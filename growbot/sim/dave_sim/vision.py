@@ -84,7 +84,7 @@ def geom_labels(model: Any) -> np.ndarray:
 
 
 def camera_pose(model: Any, data: Any) -> tuple[float, float]:
-    """The front camera's pitch (degrees above level) and height off the floor (metres)."""
+    """The front camera's pitch (degrees above level) and height off the floor (meters)."""
     cam = model.camera("front").id
     fwd = -data.cam_xmat[cam].reshape(3, 3)[:, 2]
     pitch = math.degrees(math.asin(max(-1.0, min(1.0, float(fwd[2])))))
@@ -134,7 +134,7 @@ class Maps:
         self.labels = geom_labels(model)
         self.r = mujoco.Renderer(model, H, W)
         self.vfov = float(model.cam_fovy[model.camera("front").id])
-        # The walls' boxes: his lens can poke a centimetre or two into one as he presses it,
+        # The walls' boxes: his lens can poke a centimeter or two into one as he presses it,
         # and the renderer then sees through to the next room, which no phone can.
         wall = _IDX["wall"]
         self.walls = [
@@ -183,7 +183,7 @@ class Maps:
         cam = self.model.camera("front").id
         fwd = -data.cam_xmat[cam].reshape(3, 3)[:, 2]
         return {
-            # Where the lens was for this very frame, as the map's pose (metres, and degrees
+            # Where the lens was for this very frame, as the map's pose (meters, and degrees
             # counter-clockwise from +x): the body's pose is its middle, 8 cm or more behind
             # the lens, and a frame is fed a moment after it was taken.
             "lens": {

@@ -1,6 +1,6 @@
 // The Mark up screen, after a Pixel's screenshot editor (owner, 2026-12-25): Delete, Undo, Redo
 // and Save across the top; the picture with rounded crop corners on it; one pill of Crop · Pen ·
-// Highlighter · Eraser · Text at the bottom, and a colour and size card over it for the marking
+// Highlighter · Eraser · Text at the bottom, and a color and size card over it for the marking
 // tools. Save hands back the marked-up picture as a new file.
 
 import {
@@ -377,7 +377,7 @@ export function MarkupSheet({
   };
 
   const down = (e: PointerEvent<HTMLDivElement>) => {
-    // The words being typed and the colour card sit on the stage too; they keep their taps.
+    // The words being typed and the color card sit on the stage too; they keep their taps.
     if (e.target !== canvas.current && e.target !== e.currentTarget && e.target !== viewEl.current)
       return;
     // No mouse events after a touch: their mousedown would take focus from the words a tap
@@ -704,7 +704,7 @@ export function MarkupSheet({
           )}
         </div>
         {(panel || editing) && marker && (
-          <fieldset className="markup-panel" aria-label={`${marker} colour and size`}>
+          <fieldset className="markup-panel" aria-label={`${marker} color and size`}>
             <div className="markup-swatches">
               {COLORS.map((c) => (
                 <button

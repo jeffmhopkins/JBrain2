@@ -152,7 +152,7 @@ def test_uninstalling_the_gufo_qwen4_takes_its_hidden_base_with_it() -> None:
     c, store = _authed_client(_settings(local_llm_enabled=True, local_models=[BASE, GUFO_Q4]))
     assert c.post(f"/api/settings/llm/local-models/{GUFO_Q4}/uninstall").status_code == 200
     assert store.values["llm_local_remove_requested"] == [GUFO_Q4, BASE]
-    # Cancelling the removal keeps the base as well.
+    # Canceling the removal keeps the base as well.
     c.delete(f"/api/settings/llm/local-models/{GUFO_Q4}/uninstall")
     assert store.values["llm_local_remove_requested"] == []
 

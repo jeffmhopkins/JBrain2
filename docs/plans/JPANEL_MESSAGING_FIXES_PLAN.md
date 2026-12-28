@@ -97,7 +97,7 @@ Each item is testable and is cited in §3 and in the tests.
   - **In a pair younger than 10 s, a hold opens nothing**, as today (0.3.35). The press belongs
     to whatever it landed on:
     - on the reply quadrant (lower right) it opens a reply recording, which shows the
-      recipient's face and can be cancelled with the cross;
+      recipient's face and can be canceled with the cross;
     - on the again quadrant (lower left) it replays;
     - on the exit quadrant (upper right, `x ≥ 184, y < 224`) it dismisses the pair with
       `CUE_STOP`;
@@ -118,7 +118,7 @@ Each item is testable and is cited in §3 and in the tests.
   - Nothing chains on.
   - The sound is cut by the gen within that bound whatever the network does. With the socket
     disabled from F0 (§6a) the HTTPS rule applies; where the socket runs, a WebSocket request
-    is cancelled at its next 250 ms wait step, plus however long `ws_send` takes to deliver the
+    is canceled at its next 250 ms wait step, plus however long `ws_send` takes to deliver the
     cancel under its own clamp (HTTPS: §7.6).
   - Sends are exempt (E1.2).
 - **E2.3** The top-left face comes, every frame, from the same function that addresses reply
@@ -490,7 +490,7 @@ cmd { kind PLAY|REPLAY|SEND, seq (never 0), gen, expires_at, id[48], at, to,
 - "Poll soon" is an atomic flag, not a command. `jpanel_poll_soon()` keeps its name.
 - **Expiry before claim:**
   - PLAY and REPLAY expire 35 s after posting, so they are claimable for 32 s (the claim
-    margin below). That still exceeds the longest ordinary predecessor that cannot be cancelled:
+    margin below). That still exceeds the longest ordinary predecessor that cannot be canceled:
     an HTTPS poll (20 s) plus an ack (10 s), with slop. Both are enforced
     deadlines (§7.5). On the HTTPS fallback a poll's body can stall a further `LINK_STALL_MS`
     after its head, since cancellation is checked only between steps; a PLAY behind it can expire
@@ -512,7 +512,7 @@ eng_view {
   cur  { seq, stream_id, id, from[32], from_dad, replay, run_continues, pos, in_waiting }
   last_begun { id, from[32], from_dad }  // set at a non-replay stream's first byte
   play_outcome { seq, id, kind heard|heard_unacked|stopped_heard|returned|short|empty
-                                |cancelled|failed, reason }  // a replay uses heard|short|cancelled|failed
+                                |canceled|failed, reason }  // a replay uses heard|short|canceled|failed
                                 // heard_unacked: heard whole, but the head carried no
                                 // X-Jpanel-Id, so there is nothing to acknowledge. A positional
                                 // fetch (an old box) still acks the head's X-Jpanel-Id, as 0.3.39
@@ -791,7 +791,7 @@ stays. `link_types.h` gains:
 ```
 deadline_ms; upload_mode LINK_DEADLINE_ABSOLUTE|LINK_DEADLINE_PROGRESS; head_budget_ms;
 void (*on_progress)(void *ctx, link_phase_t phase, uint32_t deadline_ms);
-bool (*cancelled)(void *ctx);
+bool (*canceled)(void *ctx);
 ```
 
 - Every wait is clamped to `left`:

@@ -328,7 +328,7 @@ async def _flush_later() -> None:
 
 async def close() -> None:
     """Land everything and unwire, for a process shutting down: a write already under way is
-    awaited, not cancelled (its rows have left the buffer), then the rest is written."""
+    awaited, not canceled (its rows have left the buffer), then the rest is written."""
     task = _flush_task
     if task is not None and not task.done():
         if _sleeping:

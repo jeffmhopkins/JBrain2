@@ -17,11 +17,11 @@ filters and rows to open their sheets. All numbers and dates are invented (365 d
   type what the food is. It would count the calories and present it to me. If I approve, I can log
   it. Once it's logged, I can hit the little button or long press on it to make it a favorite, and
   once it's a favorite, I can name it and it saves it for easy addition later."
-  - **Frame 3, the docked bar, is the pick:** four labelled columns, Photo, Type, Favourites and
+  - **Frame 3, the docked bar, is the pick:** four labeled columns, Photo, Type, Favorites and
     Weight. Frames 1 and 2 (the omnibox bar and the four-way pill) are the options he passed over.
   - The other frames are binding as drawn: Type a meal, Review (edit a line, Discard or Approve and
     log), Photo (the review fills in under the photo; a closed sheet leaves the meal on Today as
-    *Needs review*), Make a favourite, and Favourites.
+    *Needs review*), Make a favorite, and Favorites.
 
 Two things are not drawn and come from the owner's choices since: the Trends **tap cursor and
 readout** (Day / Slept / Eaten · burned / Weight) taken from direction C, and the **resting heart

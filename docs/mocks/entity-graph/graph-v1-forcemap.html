@@ -210,14 +210,14 @@ for(const n of N){const c=document.createElementNS('http://www.w3.org/2000/svg',
   c.addEventListener('pointerenter',()=>{if(!drag&&!focusId){hoverId=n.id;applyLit();}});c.addEventListener('pointerleave',()=>{if(!drag&&!focusId){hoverId=null;applyLit();}});}
 
 const disabled=new Set();
-// v1 focus filter: BFS the neighbourhood out to `depth` hops (99 = whole graph)
+// v1 focus filter: BFS the neighborhood out to `depth` hops (99 = whole graph)
 function neighborhood(id,d){if(d>=99)return null;const seen=new Set([id]);let frontier=[id];for(let h=0;h<d;h++){const next=[];for(const x of frontier)for(const y of adj[x])if(!seen.has(y)){seen.add(y);next.push(y);}frontier=next;}return seen;}
 function ring1(id){const s=new Set([id]);for(const y of adj[id])s.add(y);return s;}
 
 let litSet=null;
 function applyLit(){
   const lit=focusId||hoverId;
-  // focus → hop-depth neighbourhood; hover → just the 1-ring (a light preview)
+  // focus → hop-depth neighborhood; hover → just the 1-ring (a light preview)
   litSet=focusId?neighborhood(focusId,depth):(hoverId?ring1(hoverId):null);
   const litColor=lit?`var(${TYPE[byId[lit].kind]})`:'var(--border)';
   for(const n of N){const on=!disabled.has(n.kind),inset=!litSet||litSet.has(n.id);const c=nEls[n.id];c.style.opacity=on?(inset?1:.07):.04;c.style.pointerEvents=on?'auto':'none';c.classList.toggle('focus',n.id===focusId);if(n.id===focusId){c.setAttribute('stroke',`var(${TYPE[n.kind]})`);}else{c.setAttribute('stroke','var(--bg)');}}
@@ -252,7 +252,7 @@ document.getElementById('zin').onclick=()=>zc(1.25);document.getElementById('zou
 function zc(f){const r=svg.getBoundingClientRect(),mx=r.width/2,my=r.height/2,ns=Math.min(4,Math.max(.25,scale*f)),k=ns/scale;tx=mx-(mx-tx)*k;ty=my-(my-ty)*k;scale=ns;}
 function fit(set){let a=1e9,b=1e9,c=-1e9,d=-1e9;const pool=set?N.filter(n=>set.has(n.id)):N.filter(n=>!disabled.has(n.kind));for(const n of pool){a=Math.min(a,n.x);b=Math.min(b,n.y);c=Math.max(c,n.x);d=Math.max(d,n.y);}const r=svg.getBoundingClientRect(),pad=set?80:46;scale=Math.min(3,Math.max(.2,Math.min((r.width-pad)/(c-a||1),(r.height-pad)/(d-b||1))));tx=r.width/2-((a+c)/2)*scale;ty=r.height/2-((b+d)/2)*scale;}
 
-// tap: first tap focuses (filter to neighbourhood); tap focused node again → open
+// tap: first tap focuses (filter to neighborhood); tap focused node again → open
 function tapNode(id){
   if(focusId===id){openPeek(id);return;}
   focusId=id;hoverId=null;applyLit();
@@ -266,7 +266,7 @@ function openPeek(id){const n=byId[id];document.getElementById('pt').textContent
   document.getElementById('prels').innerHTML=rels.slice(0,12).map(([p,o])=>`<div class="rel"><span class="pred">${p}</span><span style="flex:1"></span><span class="obj">${o}</span></div>`).join('');
   peek.classList.add('on');}
 document.getElementById('pclose').onclick=()=>{peek.classList.remove('on');};
-// "Isolate neighbourhood" → frame just the focus's hop-depth set
+// "Isolate neighborhood" → frame just the focus's hop-depth set
 document.getElementById('bfocus').onclick=()=>{if(focusId){const s=neighborhood(focusId,depth)||new Set(N.map(n=>n.id));fit(s);peek.classList.remove('on');}};
 
 applyLit();fit();requestAnimationFrame(tick);

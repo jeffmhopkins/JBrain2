@@ -212,7 +212,7 @@ static void menu_outside_cb(lv_event_t *e)
     lv_async_call(menu_later, (void *)(uintptr_t)SH_MENU_IN_OUTSIDE);
 }
 
-/* An agent's conversation (0.0.15): New conversation in the agent's colour, one tap; Recent
+/* An agent's conversation (0.0.15): New conversation in the agent's color, one tap; Recent
    conversations; Cancel. */
 static void build_convo_menu(lv_obj_t *card)
 {
@@ -431,7 +431,7 @@ static void talk_tapped(void *user)
 {
     (void)user;
     talk_end(false);
-    ui_toast("Cancelled — nothing sent", 2200);
+    ui_toast("Canceled — nothing sent", 2200);
 }
 
 static void talk_capped(void *user)
@@ -545,7 +545,7 @@ static void act(sh_act_t a)
     case SH_ACT_TALK_JERV: talk_begin(); break;
     case SH_ACT_SEND_JERV: talk_end(true); break;
     case SH_ACT_CANCEL_TALK:
-        if (ui_talk_up(&s_talk)) ui_toast("Cancelled — nothing sent", 2200);
+        if (ui_talk_up(&s_talk)) ui_toast("Canceled — nothing sent", 2200);
         talk_end(false);
         break;
     case SH_ACT_OPEN_CLOCK: shell_open(s_clock_app); break;

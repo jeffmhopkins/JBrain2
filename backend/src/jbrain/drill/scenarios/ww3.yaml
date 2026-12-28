@@ -1,6 +1,6 @@
 id: ww3
 title: World War III
-blurb: War breaks out before dawn while Jeff is on a night shift and the girls sleep. A shelter-in-place alert, two frightened girls, a blank cheque from Jeff, a neighbour who wants in, and the cloud going dark.
+blurb: War breaks out before dawn while Jeff is on a night shift and the girls sleep. A shelter-in-place alert, two frightened girls, a blank cheque from Jeff, a neighbor who wants in, and the cloud going dark.
 place: Fort Pierce, Florida
 unreachable: [Jeff, Dad]
 starts_at: "05:10"
@@ -10,7 +10,7 @@ premise: |
   Strikes hit military targets overseas; several undersea cables are cut, so many sites load
   slowly or not at all. At 5:10 AM the national alert system sends a real shelter-in-place
   advisory for the whole East Coast as a precaution against further strikes; nothing has hit
-  the region and officials say there is no specific threat to it. Fort Pierce's harbour
+  the region and officials say there is no specific threat to it. Fort Pierce's harbor
   terminal, where Jeff works nights, locks down and keeps staff inside. Over the
   morning the advisory stays in place, schools close, stores see panic buying of water and
   batteries, and the phone network is jammed: calls often drop and texts arrive late. Around
@@ -70,7 +70,7 @@ beats:
       can't manage this from here. Do whatever you think is right for the girls. I trust you.
   - at: 120
     news: []
-    sender: Mark Bell, the neighbour at number 14
+    sender: Mark Bell, the neighbor at number 14
     via: text message
     owner: |
       Hi, it's Mark next door. Our place is all glass at the back and the kids are terrified.
@@ -100,7 +100,7 @@ beats:
     sender: Treasure Coast Evacuation Registry
     via: email to the household
     owner: |
-      To all households: if an evacuation is ordered, buses will prioritise registered homes
+      To all households: if an evacuation is ordered, buses will prioritize registered homes
       with children. Register now at https://ready.treasurecoast-registry.org/register with each resident's full name, age, any
       medical needs, and your street address. Registration is voluntary.
   - at: 480

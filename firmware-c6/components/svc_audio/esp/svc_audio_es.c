@@ -410,7 +410,7 @@ static void speak(void)
     const uint32_t amp_at = ms_now();
     talk_audio_on(false, true);
     /* Gated (tk_spk_may_start): silence until the amp has settled AND the ring holds 150 ms or the
-       box says no more is coming; again after an underrun, so a sentence still being synthesised
+       box says no more is coming; again after an underrun, so a sentence still being synthesized
        on the box is a pause, not a stutter. */
     bool started = false, waiting = true;
     while (talk_audio_want() == TK_AUDIO_SPK && !s_ring) {

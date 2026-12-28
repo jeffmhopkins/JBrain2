@@ -22,14 +22,14 @@
 .bbP button { display: flex; align-items: center; gap: 7px; padding: 0 14px; border-radius: 25px; color: var(--text-2) !important; font-size: var(--fs-note); }
 .bbP .pri { background: var(--steel-tint) !important; color: var(--steel-text) !important; padding: 0 20px; font-weight: 500; }
 
-/* 3 · Docked bar, four labelled columns, Photo filled. */
+/* 3 · Docked bar, four labeled columns, Photo filled. */
 .bbD { left: 0; right: 0; bottom: 0; border-width: 1px 0 0; padding: 8px 12px 30px; display: grid; grid-template-columns: repeat(4, 1fr); }
 .bbD button { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: var(--fs-micro); color: var(--text-2) !important; }
 .bbD .ib { width: 52px; height: 34px; border-radius: 17px; display: grid; place-items: center; }
 .bbD .pri .ib { background: var(--steel-tint); color: var(--steel-text); }
 .bbD .pri { color: var(--steel-text) !important; font-weight: 600; }
 
-/* Meal rows grow a star: filled once it is a favourite. Holding the row does the same. */
+/* Meal rows grow a star: filled once it is a favorite. Holding the row does the same. */
 .meal .star { width: 40px; height: 40px; margin: -6px -8px -6px 0; display: grid; place-items: center; color: var(--text-3); flex: none; }
 .meal .star.on { color: var(--amber); }
 .meal .star.on svg { fill: currentColor; }
@@ -73,7 +73,7 @@ Object.assign(P, {
 });
 const MEALS2 = [
   { when: 'Breakfast', t: '7:40 AM', img: 'steak', name: 'Steak and eggs, greens', k: 610, sub: '42 g protein' },
-  { when: 'Snack', t: '10:15 AM', img: null, name: 'Morning latte', k: 190, sub: 'favourite · typed', fav: true },
+  { when: 'Snack', t: '10:15 AM', img: null, name: 'Morning latte', k: 190, sub: 'favorite · typed', fav: true },
   { when: 'Lunch', t: '12:29 PM', img: 'sausage', name: 'Sausage, almonds, fruit', k: 740, sub: 'photo · approved' },
 ];
 const mrow = (m, held) => `<div class="when">${m.when} · ${m.t}</div>
@@ -145,14 +145,14 @@ Object.assign(SHEETS, {
     <div class="note" style="padding:0">One tap logs it now, no review. Swipe a row to rename or delete it.</div>`,
 });
 RENDER = { today: (s) => `${aBody(s.bar === 'dock' ? 120 : 110, s.held)}<div class="bb-fade"></div>${BARS[s.bar]()}${s.toast ? `<div class="toast2">${ic('check')}<span class="grow">Logged Morning latte · 190 kcal</span><span style="color:var(--steel-text)">Undo</span></div>` : ''}<div class="homeind"></div>` };
-page('Health tabs · logging a meal on Today', 'Two ways in, <b>a photo or a few typed words</b>; both come back as a count to <b>approve</b> before anything is logged. A logged meal gets a star (or a long press) to <b>make it a favourite</b> with a name, and favourites add again in one tap. The bar holds all four actions: Photo, Type, Favourites, Weight.', [
+page('Health tabs · logging a meal on Today', 'Two ways in, <b>a photo or a few typed words</b>; both come back as a count to <b>approve</b> before anything is logged. A logged meal gets a star (or a long press) to <b>make it a favorite</b> with a name, and favorites add again in one tap. The bar holds all four actions: Photo, Type, Favorites, Weight.', [
   { cap: '1 · Omnibox bar', note: 'type into it; camera inside.', state: { tab: 'today', bar: 'omni', toast: true } },
-  { cap: '2 · Four-way pill', note: 'Type and Photo labelled.', state: { tab: 'today', bar: 'pill' } },
-  { cap: '3 · Docked bar', note: 'four labelled columns, Photo filled.', state: { tab: 'today', bar: 'dock' } },
-  { cap: 'Type a meal', note: 'a sentence, or a favourite chip.', state: { tab: 'today', bar: 'omni', sheet: 'type' } },
+  { cap: '2 · Four-way pill', note: 'Type and Photo labeled.', state: { tab: 'today', bar: 'pill' } },
+  { cap: '3 · Docked bar', note: 'four labeled columns, Photo filled.', state: { tab: 'today', bar: 'dock' } },
+  { cap: 'Type a meal', note: 'a sentence, or a favorite chip.', state: { tab: 'today', bar: 'omni', sheet: 'type' } },
   { cap: 'Review', note: 'items and kcal; tap a line to fix it, then approve.', state: { tab: 'today', bar: 'omni', sheet: 'review' } },
   { cap: 'Photo', note: 'the same review, filling in; the photo is kept.', state: { tab: 'today', bar: 'omni', sheet: 'est' } },
-  { cap: 'Make a favourite', note: 'star or hold a meal, name it.', state: { tab: 'today', bar: 'omni', sheet: 'name', held: true } },
+  { cap: 'Make a favorite', note: 'star or hold a meal, name it.', state: { tab: 'today', bar: 'omni', sheet: 'name', held: true } },
   { cap: 'Favourites', note: 'most used first; one tap adds.', state: { tab: 'today', bar: 'omni', sheet: 'favs' } },
   { cap: 'Light', note: 'Today with the omnibox bar.', state: { tab: 'today', bar: 'omni', theme: 'light' } },
 ]);

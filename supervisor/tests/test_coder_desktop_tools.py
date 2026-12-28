@@ -805,7 +805,7 @@ def test_the_desktop_goes_down_with_xvfb(
     sent: list[tuple[int, int]] = []
     monkeypatch.setattr(launcher.os, "killpg", lambda pid, sig: sent.append((pid, sig)))
     box.desktop.stop()
-    # Every child still running is signalled, the newest first.
+    # Every child still running is signaled, the newest first.
     assert [pid for pid, _ in sent] == [
         box.latest(n).pid for n in ("chromium", "x11vnc", "matchbox-window-manager")
     ]

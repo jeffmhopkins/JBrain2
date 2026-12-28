@@ -20,7 +20,7 @@ poses = {k: Matrix(v) for k, v in json.loads((parts / "poses.json").read_text())
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
-scene.unit_settings.scale_length = 0.001  # 1 unit = 1 mm: the glTF importer and DOF honour it
+scene.unit_settings.scale_length = 0.001  # 1 unit = 1 mm: the glTF importer and DOF honor it
 
 
 def Tz(z):
@@ -71,7 +71,7 @@ def pla(color, rough):
     return m
 
 
-# Filament: base colour and roughness. Black prints a touch glossier than a pigmented colour.
+# Filament: base color and roughness. Black prints a touch glossier than a pigmented color.
 FILAMENTS = {"orange": ((0.86, 0.20, 0.07), 0.48), "black": ((0.03, 0.03, 0.032), 0.40)}
 mat_pla = pla(*FILAMENTS[colour])
 mat_shell, _ = principled("Shell", (0.012, 0.012, 0.013), 0.42)
@@ -154,7 +154,7 @@ for p in me.polygons:
             lo.x, lo.y, hi.x, hi.y = min(lo.x, q.x), min(lo.y, q.y), max(hi.x, q.x), max(hi.y, q.y)
 me.polygons.foreach_set("use_smooth", [False] * len(me.polygons))
 
-# The lit area, centred under the glass: 368 x 448 px on a 1.8" panel is 0.0789 mm a pixel.
+# The lit area, centered under the glass: 368 x 448 px on a 1.8" panel is 0.0789 mm a pixel.
 pw, ph = 368 * 0.0789, 448 * 0.0789
 cx, cy = (lo.x + hi.x) / 2, (lo.y + hi.y) / 2
 bm = bmesh.new()
@@ -170,7 +170,7 @@ screen = bpy.data.objects.new("screen", screen_mesh)
 scene.collection.objects.link(screen)
 screen.matrix_world = step
 
-# ---------- the unit in the world: on the floor, centred ----------
+# ---------- the unit in the world: on the floor, centered ----------
 hero = bpy.data.objects.new("hero", None)
 scene.collection.objects.link(hero)
 for o in list(scene.objects):
@@ -230,7 +230,7 @@ else:
     cam_loc, look = Vector((220, -120, 165)), Vector((8, 0, h * 0.32))
     area("key", (-60, -230, 230), 170, 1.6e6, warm)
     area("rim", (-170, 150, 140), 70, 1.6e6, cool, 220)
-    # Low and to the side: the glass faces up here, and a fill behind the camera greys it out.
+    # Low and to the side: the glass faces up here, and a fill behind the camera grays it out.
     area("fill", (120, -260, 30), 200, 0.3e6)
 if len(sys.argv) > 7:
     cam_loc, look = Vector(map(float, sys.argv[7].split(","))), Vector((0, 0, h * 0.5))

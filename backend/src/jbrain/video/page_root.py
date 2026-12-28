@@ -90,7 +90,7 @@ def _read_tag(text: str, start: int) -> tuple[str, int, list[Span]] | None:
 
 def _tags(text: str) -> Iterator[tuple[int, int, list[Span]]]:
     """(start, end, attribute spans) of each start tag the browser would build an element
-    from, outside templates. Comments, end tags and `<!…>`/`<?…>` are recognised only where
+    from, outside templates. Comments, end tags and `<!…>`/`<?…>` are recognized only where
     markup can start, so a `<!--` inside a script or a value hides nothing; raw-text content
     is skipped to its end tag. Foreign content (`<svg><style>`) is read as HTML: close enough
     for finding a root."""
@@ -220,7 +220,7 @@ def canonical_root(page: str) -> str:
     values = {k: root.attrs[k] for k in _CANONICAL if k in root.attrs}
     if (seconds := root.seconds()) is not None:
         values["data-duration"] = _number(seconds)
-    # Each cut leaves a space, so neighbours written with no gap (`"5"a=1`) stay apart.
+    # Each cut leaves a space, so neighbors written with no gap (`"5"a=1`) stay apart.
     kept, at = [], 0
     for name, start, end, _ in root.spans:
         if name in _CANONICAL:

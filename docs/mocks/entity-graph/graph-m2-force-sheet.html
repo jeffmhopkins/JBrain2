@@ -176,7 +176,7 @@ function genGraph(TARGET){
 }
 const {N,E,byId}=genGraph(150);
 const deg={};N.forEach(n=>deg[n.id]=0);E.forEach(([a,b])=>{deg[a]++;deg[b]++});
-// adjacency: 1-ring neighbourhood lighting + the sheet's relationship list
+// adjacency: 1-ring neighborhood lighting + the sheet's relationship list
 const adj={};N.forEach(n=>adj[n.id]=[]);E.forEach(([a,b])=>{adj[a].push(b);adj[b].push(a);});
 document.getElementById('countpill').textContent=`${N.length} entities · ${E.length} links`;
 
@@ -224,7 +224,7 @@ function render(){view.setAttribute('transform',`translate(${tx},${ty}) scale(${
   for(const[a,b]of E){const el=eEls[a+'>'+b];el.setAttribute('x1',byId[a].x);el.setAttribute('y1',byId[a].y);el.setAttribute('x2',byId[b].x);el.setAttribute('y2',byId[b].y);}
   for(const n of N){const c=nEls[n.id],l=lEls[n.id],h=hEls[n.id];c.setAttribute('cx',n.x);c.setAttribute('cy',n.y);h.setAttribute('cx',n.x);h.setAttribute('cy',n.y);h.setAttribute('r',Math.max(22/scale,radius(n)+8/scale));
     l.setAttribute('x',n.x);l.setAttribute('y',n.y+radius(n)+10/scale);l.setAttribute('font-size',11/scale);
-    // label discipline: focus + neighbours always; otherwise fade in with zoom, hub-weighted
+    // label discipline: focus + neighbors always; otherwise fade in with zoom, hub-weighted
     const force=(n.id===focusId||(litSet&&litSet.has(n.id)));const showAt=Math.max(.95,2.0-deg[n.id]*0.1);
     l.style.opacity=(force||scale>=showAt)?(litSet&&!litSet.has(n.id)?.1:1):0;}
 }
@@ -244,11 +244,11 @@ function loop(){
   if(busy){requestAnimationFrame(loop);}else{rafActive=false;alpha=0;}
 }
 
-// ---- camera fly: animate tx/ty/scale to centre a node ----
+// ---- camera fly: animate tx/ty/scale to center a node ----
 let camAnim=null;
 function flyTo(id,targetScale){
   const n=byId[id];const r=svg.getBoundingClientRect();
-  const cy=mapCenterY();                                  // centre within the visible map (above the sheet)
+  const cy=mapCenterY();                                  // center within the visible map (above the sheet)
   const ns=targetScale!=null?targetScale:Math.max(scale,1.15);
   const ntx=r.width/2-n.x*ns, nty=cy-n.y*ns;
   if(reduce){tx=ntx;ty=nty;scale=ns;render();return;}

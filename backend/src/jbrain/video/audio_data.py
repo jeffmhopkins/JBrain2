@@ -177,7 +177,7 @@ def _pcm(code: int | None, out: bytes, err: bytes) -> np.ndarray:
 
 def decode(audio: bytes) -> np.ndarray:
     """`audio` as mono float32 at `RATE`. Blocking: run it off the event loop, or use
-    `decode_async`, which a cancelled job can kill."""
+    `decode_async`, which a canceled job can kill."""
     _check_input(audio)
     with tempfile.TemporaryDirectory(prefix="jbrain-audio-") as tmp:
         # A file rather than a pipe: MP4/M4A keep their index at the end.
@@ -313,7 +313,7 @@ def _pooling(edges: np.ndarray) -> np.ndarray:
 def _frames(
     x: np.ndarray, hop: int, frames: int, edges: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Per-frame rms and band amplitudes, each frame a `WINDOW` centred on i * hop."""
+    """Per-frame rms and band amplitudes, each frame a `WINDOW` centered on i * hop."""
     half = WINDOW // 2
     need = (frames - 1) * hop + WINDOW
     xp = np.zeros(need, dtype=np.float32)
@@ -333,7 +333,7 @@ def _frames(
 
 
 def _onset_envelope(x: np.ndarray) -> np.ndarray:
-    """Log-magnitude spectral flux at `_ONSET_FPS`, frame j centred on j * `_ONSET_HOP`."""
+    """Log-magnitude spectral flux at `_ONSET_FPS`, frame j centered on j * `_ONSET_HOP`."""
     half = _ONSET_WINDOW // 2
     count = max(1, math.ceil(len(x) / _ONSET_HOP))
     need = (count - 1) * _ONSET_HOP + _ONSET_WINDOW

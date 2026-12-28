@@ -62,8 +62,8 @@
   ].join("\n");
   var CUT_MAIN = "\nvoid main() { gl_FragColor = transition(v_uv); }";
   // The canvas is straight alpha. The older shaders mix a picture with u_pick's empty
-  // vec4(0) and so return premultiplied colour, which would darken a letterbox twice: those
-  // divide it back out. The ones below already return straight colour.
+  // vec4(0) and so return premultiplied color, which would darken a letterbox twice: those
+  // divide it back out. The ones below already return straight color.
   var CUT_MAIN_PREMUL = "\nvoid main() { vec4 c = transition(v_uv);" +
     " gl_FragColor = c.a > 0.0 ? vec4(c.rgb / c.a, c.a) : vec4(0.0); }";
   var STRAIGHT = { LiquidFill: 1, VhsTracking: 1, ImpactFrames: 1, WaterDrop: 1, HeatHaze: 1,
@@ -294,7 +294,7 @@
     return { box: [x + ox * sx * kx, y + oy * sy * ky, w * sx * kx, h * sy * ky], clip: clip };
   }
 
-  // A colour param may be "#f80", "#ff8800" or "rgb(255, 136, 0)" as well as [1, 0.53, 0].
+  // A color param may be "#f80", "#ff8800" or "rgb(255, 136, 0)" as well as [1, 0.53, 0].
   function numbers(v) {
     if (typeof v !== "string") return [].concat(v).map(Number);
     var h = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(v.trim()), c = [];
@@ -311,7 +311,7 @@
     return [Number(v)];
   }
 
-  // A cut's params by its uniforms' names and types: one it has no uniform for, or a colour it
+  // A cut's params by its uniforms' names and types: one it has no uniform for, or a color it
   // cannot read ("orange"), was dropped and the cut drew with its default.
   function checkParams(key, params) {
     var types = GLT[key].types, kept = {};
@@ -538,7 +538,7 @@
 
   // name: [the look's GLSL, does the beat drive it ("hit") or is it a style held at `amount`]
   var LOOKS = {
-    // A ring of refraction racing out from the centre on each hit.
+    // A ring of refraction racing out from the center on each hit.
     shockwave: ["hit", [
       "vec4 look(vec2 uv) {",
       "  vec2 d = u_asp(uv - 0.5); float r = u_since * 1.6, dist = length(d);",
@@ -548,7 +548,7 @@
       "  vec4 c = pic(uv - normalize(d) / vec2(ratio, 1.0) * w * 0.04 * sign(x));",
       "  return vec4(c.rgb * (1.0 + 0.25 * w), c.a);",
       "}"]],
-    // A radial motion blur toward the centre: the punch-in of a kick.
+    // A radial motion blur toward the center: the punch-in of a kick.
     zoomBlur: ["hit", [
       "vec4 look(vec2 uv) {",
       "  vec4 s = vec4(0.0);",
@@ -561,7 +561,7 @@
       "  vec2 o = vec2(0.014 * u_k, 0.0); vec4 c = pic(uv);",
       "  return vec4(pic(uv + o).r, c.g, pic(uv - o).b, c.a);",
       "}"]],
-    // Rows torn sideways by seeded amounts that change 15 times a second, with a colour split.
+    // Rows torn sideways by seeded amounts that change 15 times a second, with a color split.
     glitch: ["hit", [
       "vec4 look(vec2 uv) {",
       "  float row = floor(uv.y * 28.0), f = floor(u_t * 15.0);",
@@ -578,7 +578,7 @@
       "  d = mat2(c, -s, s, c) * d;",
       "  return pic(d / vec2(ratio, 1.0) + 0.5);",
       "}"]],
-    // A fish-eye swell from the centre.
+    // A fish-eye swell from the center.
     bulge: ["hit", [
       "vec4 look(vec2 uv) {",
       "  vec2 d = u_asp(uv - 0.5); float r = length(d), R = 0.55;",
@@ -603,7 +603,7 @@
       "  vec4 o = pic(uv);",
       "  return vec4(mix(o.rgb, mix(vec3(0.96, 0.94, 0.88), c.rgb * 0.55, dot_), u_k), o.a);",
       "}"]],
-    // A curved tube: barrel bend, scanlines, a little colour fringe and a dark rim.
+    // A curved tube: barrel bend, scanlines, a little color fringe and a dark rim.
     crt: ["style", [
       "vec4 look(vec2 uv) {",
       "  vec2 d = uv - 0.5; d *= 1.0 + 0.12 * u_k * dot(d, d) * 4.0; vec2 q = d + 0.5;",
@@ -642,7 +642,7 @@
   // GLSL ES 1.00 has no transpose(): halftone's rotation is orthonormal, so it is this.
   var LOOK_LIB = "mat2 transpose_(mat2 m) { return mat2(m[0][0], m[1][0], m[0][1], m[1][1]); }\n";
   // Straight alpha, as for the cuts: a look that averages samples past the picture's edge
-  // (pic's empty vec4(0)) returns premultiplied colour, so it is divided back out.
+  // (pic's empty vec4(0)) returns premultiplied color, so it is divided back out.
   var LOOK_MAIN = "\nvoid main() { vec4 c = look(v_uv);" +
     " gl_FragColor = c.a > 0.0 ? vec4(c.rgb / c.a, c.a) : vec4(0.0); }";
 

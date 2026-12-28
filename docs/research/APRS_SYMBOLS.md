@@ -133,7 +133,7 @@ APRS_PRIMARY = {
     "l": "Laptop",                  # added Jan 03
     "m": "Mic-E repeater",
     "n": "Node",
-    "o": "Emergency operations centre",
+    "o": "Emergency operations center",
     "p": "Dog / rover",
     "q": "Grid square (above 128 m)",
     "r": "Repeater",                # S1 said "Antenna"; renamed Feb 07
@@ -157,7 +157,7 @@ APRS_ALTERNATE = {
     "#": "Digipeater (green star)",
     "$": "Bank or ATM",
     "%": "Power plant",
-    "&": "Gateway station",         # S1 said "HF Gateway (diamond)"; generalised 29 Jan 04
+    "&": "Gateway station",         # S1 said "HF Gateway (diamond)"; generalized 29 Jan 04
     "'": "Crash / incident site",
     "(": "Cloudy",
     ")": "Firenet MEO / MODIS Earth observation",
@@ -216,14 +216,14 @@ APRS_ALTERNATE = {
     "^": "Aircraft (top view)",
     "_": "Weather station with digipeater",
     "`": "Rain",
-    "a": "Diamond — organisation / affiliation",
+    "a": "Diamond — organization / affiliation",
     "b": "Blowing dust / sand",
     "c": "CD triangle (RACES / CERT / SATERN)",
     "d": "DX spot",
     "e": "Sleet",
     "f": "Funnel cloud",
     "g": "Gale (two red flags)",
-    "h": "Store / hamfest",         # S1 said "Ham Store"; generalised
+    "h": "Store / hamfest",         # S1 said "Ham Store"; generalized
     "i": "Point of interest",
     "j": "Work zone",
     "k": "Special vehicle (SUV / ATV / 4x4)",  # was blank in S1
@@ -285,7 +285,7 @@ APRS_OVERLAY = {
     "F>": "Fuel cell / hydrogen", "H>": "Hybrid", "L>": "Nissan Leaf",
     "P>": "Plug-in hybrid", "S>": "Solar powered", "T>": "Tesla", "V>": "Chevy Volt",
     "X>": "Tesla Model X",
-    # Civil defence triangle (\c)
+    # Civil defense triangle (\c)
     "Dc": "Decontamination", "Rc": "RACES", "Sc": "SATERN mobile canteen",
     # Depots (\D)
     "AD": "Airport", "FD": "Ferry landing", "HD": "Heliport", "RD": "Rail depot",
@@ -536,7 +536,7 @@ job, and the README warns the file uses Illustrator effects (blur, shadow) that 
 | | |
 |---|---|
 | **Size** | 1× 24px sheets: 53 735 + 43 979 + 11 744 = **~107 KB**; @2× (48px, needed for retina): **~228 KB**. Already-compressed PNG, so no gzip win. |
-| **Dark theme** | Bad. The set is full-color raster with drop shadows and white fills tuned for a light map background. On `--bg #0E0F11` the white-cored digi star and the blue WX station glow; nothing can be recoloured, and it collides head-on with the "muted, desaturated pastels — never saturated/neon" rule. |
+| **Dark theme** | Bad. The set is full-color raster with drop shadows and white fills tuned for a light map background. On `--bg #0E0F11` the white-cored digi star and the blue WX station glow; nothing can be recolored, and it collides head-on with the "muted, desaturated pastels — never saturated/neon" rule. |
 | **Overlays** | Supported in principle — sheet `-2` is the overlay characters — but as a *third* composited raster layer, and the README admits *"The aprs.fi symbol graphics set does not contain additional symbols for overlays yet."* |
 | **Accessibility** | Sprite via `background-position` on a `<span>`; needs an explicit `aria-label` either way. No worse, no better. |
 | **Verdict** | **Reject.** Unclear license on the majority of the artwork, brand logos inside it, wrong visual register for a dark-first desaturated system, 107–228 KB of raster in an offline bundle, and vector work required to use it properly anyway. |
@@ -712,7 +712,7 @@ stroke must be canceled or the letter renders outlined and muddy at this size).
 
 // 8. Da  D-STAR  (6 pkt — KM4OSL-S, N1MPR-S)
 //    Base \a is the SAME diamond as \& in the standard set — they differ only by
-//    colour there. We differ by disc tint (--violet vs --steel) plus the label.
+//    color there. We differ by disc tint (--violet vs --steel) plus the label.
 <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
      stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" role="img">
   <title>D-STAR</title>
@@ -733,7 +733,7 @@ stroke must be canceled or the letter renders outlined and muddy at this size).
 </svg>
 
 // 10. I#  IGate  (4 pkt — N4TDX)
-//     Base \# = the digi star, drawn with a wide open centre so the overlay
+//     Base \# = the digi star, drawn with a wide open center so the overlay
 //     character sits inside it the way the standard set does.
 <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
      stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" role="img">

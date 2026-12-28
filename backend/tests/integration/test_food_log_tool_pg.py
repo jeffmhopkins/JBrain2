@@ -2,7 +2,7 @@
 proposed from a chat photo or words lands held and unapproved with its provenance; a photo
 from another chat or outside `general` makes nothing; a typed yes logs a meal only when the
 owner's own words, this chat's previous turn, the meal's state and a direct owner turn all
-agree, each broken alone refused; favourites log at once only on the owner naming them."""
+agree, each broken alone refused; favorites log at once only on the owner naming them."""
 
 import asyncio
 import hashlib

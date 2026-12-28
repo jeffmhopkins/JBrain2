@@ -1028,7 +1028,7 @@ static void test_heard_unacked_only_without_header_id(void)
     const uint32_t seq = post_play("", 0);
     drive_done(seq, 20000);
     CHECK(snap().play.kind == JP_PLAY_HEARD_UNACKED, "no id on the head: heard, nothing to ack");
-    CHECK(count_req("/jpanel/played", 0) == 0, "no acknowledgement without an id");
+    CHECK(count_req("/jpanel/played", 0) == 0, "no acknowledgment without an id");
 }
 
 static void test_against_0_3_39_box_short_stop_acks(void)
@@ -2111,12 +2111,12 @@ static void test_poll_cancelled_mid_body_is_a_yield(void)
             cut_mid_body = true;
         }
     }
-    CHECK(cut_mid_body, "mid-body: the command cancelled the poll after its 200 head");
+    CHECK(cut_mid_body, "mid-body: the command canceled the poll after its 200 head");
     int fails = 0;
     const char *err = "";
     uint32_t ago = 0;
     reach_faults(REACH_POLL, &fails, &err, &ago, g_now);
-    CHECK(fails == 0, "mid-body: a cancelled poll body is not a reach failure");
+    CHECK(fails == 0, "mid-body: a canceled poll body is not a reach failure");
     const int polls = count_req("/jpanel/waiting", 0);
     drive(2000);
     CHECK(count_req("/jpanel/waiting", 0) > polls, "mid-body: and the poll is asked for again");

@@ -411,7 +411,7 @@ export function createLocationMap(
       }
     } else if (state.mode === "heat" && track.length > 0) {
       // Built for the zoom it is seen at, and rebuilt on every zoom (below): the
-      // ribbon spacing is in metres per screen pixel, and Leaflet.heat fades points by
+      // ribbon spacing is in meters per screen pixel, and Leaflet.heat fades points by
       // how far the map sits below `maxZoom`.
       heatSource = {
         track: track.map((ll) => ({ lat: ll.lat, lon: ll.lng })),

@@ -241,8 +241,8 @@ def build_sdr_handlers(
     """Bind the radio tools to the sidecar. Empty base_url => no radio => no tools,
     the same graceful degrade the image and transcription tools use.
 
-    `pick_radio` is how these tools honour the owner's radio settings. Without it they
-    take whichever radio librtlsdr enumerates first — which is the historical behaviour
+    `pick_radio` is how these tools honor the owner's radio settings. Without it they
+    take whichever radio librtlsdr enumerates first — which is the historical behavior
     and correct on a one-dongle box, and is why it stays optional rather than required.
     On a two-dongle box it is the bug: this is the CONVERSATIONAL path to APRS logging
     (`APRS_CONTROL_PLAN.md` P1a), so an unwired picker means asking the assistant to

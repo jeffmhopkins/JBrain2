@@ -222,7 +222,7 @@ states the product cannot produce.
   - A death tapped while scrubbing reads *Forest · X 150 Z −200*: no cause, no *Replay the
     minutes before*.
   - The crosshair is not on the skull either. The tray resizes the map after centering, so the
-    centre moves (`c-320-dark-tl-tap-death`).
+    center moves (`c-320-dark-tl-tap-death`).
   - **Fix:** re-center after any change to the map's height, and let the mini readout show the
     snapped marker's title.
 

@@ -424,7 +424,7 @@ TIDES = replace(
     name="tide-times",
     title="Tide times",
     topic="Weather",
-    description="High and low water at the harbour this week.",
+    description="High and low water at the harbor this week.",
 )
 SHELF = [(ISS, 1), (AIRSPACE, 0), (TIDES, 3)]
 
@@ -441,7 +441,7 @@ def test_the_owners_loose_words_find_the_widget_he_means() -> None:
     assert _top("TIDE") == ["Tide times"]
     assert _top("airspce sweap") == ["Airspace sweep"]
     assert _top("the space staton")[0] == "Where's the ISS"
-    # One word starting another is a match ("harb" for harbour).
+    # One word starting another is a match ("harb" for harbor).
     assert _top("harb") == ["Tide times"]
 
 

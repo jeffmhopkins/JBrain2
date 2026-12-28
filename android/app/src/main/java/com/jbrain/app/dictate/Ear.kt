@@ -232,7 +232,7 @@ object Ear {
         val makeup = min(LEVEL_TARGET_DB - top + squeezed, LEVEL_MAX_GAIN_DB)
         val gain = DoubleArray(n) { Math.pow(10.0, (g[it] + makeup) / 20) }
         val out = FloatArray(wave.size) { i ->
-            // Between window centres, as numpy's interp: flat past the first and last.
+            // Between window centers, as numpy's interp: flat past the first and last.
             val at = (i - win / 2.0) / win
             val lo = at.toInt().coerceIn(0, n - 1)
             val hi = min(lo + 1, n - 1)

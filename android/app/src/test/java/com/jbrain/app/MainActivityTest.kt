@@ -89,7 +89,7 @@ class MainActivityTest {
         app.webViewReady = { true }
         shadowOf(app).grantPermissions(Manifest.permission.CAMERA)
         app.getSharedPreferences("pairing", Context.MODE_PRIVATE).edit(commit = true) {
-            putString("words", "harbour copper meadow lantern orchid thunder")
+            putString("words", "harbor copper meadow lantern orchid thunder")
         }
         val qr = JSONObject(javaClass.getResource("/enrollment.json")!!.readText()).getString("qr")
         open {
@@ -120,7 +120,7 @@ class MainActivityTest {
     fun `also on a small phone in the dark`() = words("words-dark")
 
     private fun words(name: String) = open { activity ->
-        val words = listOf("harbour", "copper", "meadow", "lantern", "orchid", "thunder")
+        val words = listOf("harbor", "copper", "meadow", "lantern", "orchid", "thunder")
         activity.setContentView(Screens(activity).words(words) {})
         activity.shows(R.string.words_title, name)
         val root = activity.findViewById<View>(android.R.id.content)

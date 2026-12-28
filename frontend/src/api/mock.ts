@@ -6979,7 +6979,7 @@ function applyMockPetCommand(command: PetCommand): void {
   }
   if (command.action === "say") {
     const said = (command.text ?? "").trim().toLowerCase();
-    // Mirror the backend's fast classifier: a color word in the message recolours.
+    // Mirror the backend's fast classifier: a color word in the message recolors.
     const spoken = MOCK_COLORS.find((c) => said.includes(c));
     if (spoken) {
       mockPet.color = spoken;

@@ -33,7 +33,7 @@ const night: Night = {
 };
 
 describe("the night's lanes", () => {
-  it("folds Health Connect's stages into four lanes and merges neighbours in one", () => {
+  it("folds Health Connect's stages into four lanes and merges neighbors in one", () => {
     const list = stretches(night);
     expect(list.map((x) => x.lane)).toEqual([
       "awake",

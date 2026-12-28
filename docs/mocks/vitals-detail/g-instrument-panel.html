@@ -450,7 +450,7 @@
 var TURNS = [
   { id:'r1', depth:0, kind:'agent', tag:'AGT', status:'running',
     name:'Deep research · soil amendments', started:252, steps:14, tokens:41200,
-    note:'synthesising 6 sources', trigger:'owner · omnibox', triggerId:'trg_owner_5f21',
+    note:'synthesizing 6 sources', trigger:'owner · omnibox', triggerId:'trg_owner_5f21',
     session:'Raised beds', domain:'general', ranAs:'owner', parent:'—',
     model:'gpt-oss-120b', provider:'on-box (vLLM)', effort:'high', ctx:'131 072',
     tools:'brain.search, brain.fetch, wiki.read, subagent.spawn', persona:'Researcher',
@@ -470,7 +470,7 @@ var TURNS = [
     tools:'brain.search, brain.fetch', persona:'Sweeper', promptV:'subagent.sweep/v3',
     msg:'(fan-out) Sweep sources newer than the April notes for raised-bed soil guidance.',
     raw:'<span class="tool">▸ brain.fetch(note=2025-11-02) → 1.2 kB</span>\n' +
-        'Nov note repeats the 3-2-1 mix but adds leaf mould in year two.\n' +
+        'Nov note repeats the 3-2-1 mix but adds leaf mold in year two.\n' +
         '<span class="tool">▸ brain.fetch(note=2026-03-18) → 0.8 kB</span>\n' +
         'March note is about the fence, not the beds — discarding.\n' +
         'Reading 4 of 9' },
@@ -483,7 +483,7 @@ var TURNS = [
     msg:'(fan-out) Check the April mix against anything the sweep returns that disagrees.',
     raw:'<span class="tool">▸ registry.lookup(pred="amended_with") → 3 rows</span>\n' +
         'Claim A (April): coarse sand for drainage.\n' +
-        'Claim B (Nov): leaf mould in year two — additive, not a contradiction.\n' +
+        'Claim B (Nov): leaf mold in year two — additive, not a contradiction.\n' +
         'Continuing',
     errName:'contradiction check',
     errNote:'failed after 3 steps',

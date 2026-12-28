@@ -251,7 +251,7 @@ narrow, owner-only case, recorded rather than silently overridden:
     pinned to `library` mode over the (usually small) analysed-video corpus and carries its
     substance in the EMR seed, so its gather fan is light; the ~1M left after the reserve
     seats it. Raising curator's global `budget_multiplier` would inflate *every* curator turn's
-    guardrail, a broad behaviour change unjustified by the seeded case. If real usage shows a
+    guardrail, a broad behavior change unjustified by the seeded case. If real usage shows a
     heavy *general* (no-seed, web) curator produce clamping breadth, revisit with a proportional
     `DR_*_RESERVE` (keyed on `tree.children_budget()`) rather than a blanket multiplier bump.
 - **Relocated cost profile:** a curator produce can peg the box for the full

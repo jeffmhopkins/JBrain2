@@ -170,7 +170,7 @@
         nodes.push(node); ringNodes[ring].push(node);
       }
     }
-    // edges: connect each node to nearest neighbours in same ring + inward links
+    // edges: connect each node to nearest neighbors in same ring + inward links
     function link(a,b,ring){
       const len=Math.hypot(a.bx-b.bx,a.by-b.by);
       edges.push({a,b,ring,len,glow:0});
@@ -198,7 +198,7 @@
   }
 
   /* ---------------------------------------------------------------------- *
-   * Pulses — glowing data travelling along edges (object pool, no GC churn)
+   * Pulses — glowing data traveling along edges (object pool, no GC churn)
    * ---------------------------------------------------------------------- */
   const POOL_MAX = 520;
   const pulses = [];            // active

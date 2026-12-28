@@ -214,7 +214,7 @@ class SqlMapPlaces:
                     text(
                         "WITH o AS (SELECT ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)::geography"
                         " AS g)"
-                        # A place with no region on its address lands in each neighbouring
+                        # A place with no region on its address lands in each neighboring
                         # state downloaded: one answer per place.
                         " SELECT name, kind, street, city, d FROM ("
                         "  SELECT DISTINCT ON (p.id) p.name, p.kind, p.street, p.city,"

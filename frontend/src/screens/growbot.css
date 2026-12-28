@@ -2216,7 +2216,7 @@ a.gb-btn {
 }
 /* Test recognition (FACE_ID_PLAN F1b, mock d-test-face-and-voice.html B, one screen): one
    button starts the camera and mic; a small live preview with each face boxed (green known,
-   amber dashed a maybe, grey a stranger), the live bar, then who's here, one line a person. */
+   amber dashed a maybe, gray a stranger), the live bar, then who's here, one line a person. */
 .gb-vo-go {
   width: 100%;
   min-height: 48px;
@@ -2300,7 +2300,7 @@ a.gb-btn {
   background: rgba(0, 0, 0, 0.55);
   color: #fff;
   /* A glyph sits on its font's baseline, off the circle's middle (Jeff, 2026-12-24); an
-     icon placed in a grid cell is centred on every phone. */
+     icon placed in a grid cell is centered on every phone. */
   display: grid;
   place-items: center;
   padding: 0;

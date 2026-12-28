@@ -755,7 +755,7 @@ def _shots(
     starts = _cuts(count, length, _grid(assets.track, cut_on, length), MIN_SHOT_S, caps)
     shortest = min([b - a for a, b in zip(starts, [*starts[1:], length], strict=True)])
     xf = _r(max(0.12, min(top, 0.35 * shortest))) if top else 0.0
-    # The transition is centred on the cut, so the music's bar lands mid-blend.
+    # The transition is centered on the cut, so the music's bar lands mid-blend.
     clip_starts = [0.0] + [_r(max(0.0, s - xf / 2)) for s in starts[1:]]
     ends = [_r(min(length, s + xf)) for s in clip_starts[1:]] + [length]
     return length, _Shots(clip_starts, ends, xf, asked)
@@ -1113,7 +1113,7 @@ def _place_lines(
     lines: list[tuple[str, float | None]], length: float, grid: list[float]
 ) -> list[float]:
     """Each line's start: a timed line where it says; untimed ones spread between their
-    neighbours and moved onto the nearest bar."""
+    neighbors and moved onto the nearest bar."""
     n = len(lines)
     starts: list[float | None] = [at for _, at in lines]
     prev_t = -1.0
@@ -1280,7 +1280,7 @@ def _lyric_backgrounds(p: _Params, assets: _Assets) -> list[str]:
 
 
 def _blobs(f: _Frame) -> str:
-    """Three soft colour fields over a near-black ground: a moving background with no photo."""
+    """Three soft color fields over a near-black ground: a moving background with no photo."""
     size = max(f.w, f.h) * 0.9
     colors = ("rgba(64,96,200,.55)", "rgba(150,60,170,.45)", "rgba(20,150,160,.4)")
     spots = ((0.15, 0.2), (0.75, 0.6), (0.45, 0.85))
@@ -1308,7 +1308,7 @@ def _blobs_js(length: float) -> str:
 # Spectrum
 
 # Stateless smoothing: a peak held over the last few frames with an exponential release, then
-# resampled from 16 bands to n bars with a cosine blend and a 3-tap blur across neighbours.
+# resampled from 16 bands to n bars with a cosine blend and a 3-tap blur across neighbors.
 _SPECTRUM_JS = """const cv=document.getElementById('cv'),cx=cv.getContext('2d'),W=$w,H=$h,U=$u,
 ST='$style',C1=$c1,C2=$c2,NB=$bars,bgp=document.getElementById('bgp');
 function bands(t){const o=new Array(16).fill(0);if(!A)return o;

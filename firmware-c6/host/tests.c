@@ -1,4 +1,4 @@
-/* Host suite for the panel's pure modules. One behaviour per test, named as a sentence; every
+/* Host suite for the panel's pure modules. One behavior per test, named as a sentence; every
  * CHECK message says what is true. */
 #include <stdarg.h>
 #include <stdio.h>
@@ -304,7 +304,7 @@ static void test_the_night_face_wraps_past_midnight(void)
     CHECK(!clock_face(true, from, to, 0, 21 * 60 + 29, false).night, "21:29 is still day");
     CHECK(!clock_face(false, from, to, 0, 23 * 60, false).night, "switched off, it is never night");
     CHECK(clock_face(false, from, to, 1, 12 * 60, true).color == 0xA47A3E, "forced amber is amber");
-    CHECK(clock_face(true, from, to, 9, 23 * 60, false).color == 0xB23A3A, "a bad colour falls back to red");
+    CHECK(clock_face(true, from, to, 9, 23 * 60, false).color == 0xB23A3A, "a bad color falls back to red");
     CHECK(clock_face(true, 600, 600, 0, 600, false).night == false, "an empty window is never night");
     CHECK(min_window_contains(600, 540, 720) && !min_window_contains(720, 540, 720),
           "a same-day window is [from, to)");
@@ -2629,9 +2629,9 @@ static void test_a_name_is_what_the_panel_can_draw(void)
     CHECK(sib_initial("quorra") == 'Q' && sib_initial("  2nd") == '2' && sib_initial("??") == '?',
           "the tile's letter: the first letter or digit, upper-cased");
     const uint8_t a = sib_accent_for("Quorra", 0);
-    CHECK(a < SIB_MAX && sib_accent_for("Quorra", 0) == a, "a colour from the name, the same every boot");
+    CHECK(a < SIB_MAX && sib_accent_for("Quorra", 0) == a, "a color from the name, the same every boot");
     CHECK(sib_accent_for("Quorra", (uint8_t)(1u << a)) != a, "and never one a sibling already has");
-    CHECK(sib_accent_for("Quorra", 0x0F) < SIB_MAX, "with all four taken, still a colour");
+    CHECK(sib_accent_for("Quorra", 0x0F) < SIB_MAX, "with all four taken, still a color");
 }
 
 static void test_a_thread_follows_its_panel_not_its_slot(void)
@@ -4813,7 +4813,7 @@ static void test_the_calibration_screen_counts_taps_that_agree(void)
     calib_target(2, &x, &y);
     CHECK(x == 436 && y == 436, "the third the bottom-right");
     CHECK(calib_flow_tap(&f, 200, 200) == CALF_MISSED && f.taps == 0, "a tap nowhere near is not counted");
-    CHECK(!strcmp(calib_flow_title(CALF_MISSED), "Tap the centre of the cross"), "and says so");
+    CHECK(!strcmp(calib_flow_title(CALF_MISSED), "Tap the center of the cross"), "and says so");
     CHECK(calib_flow_tap(&f, 50, 40) == CALF_COUNTED && calib_flow_tap(&f, 48, 42) == CALF_COUNTED,
           "two taps on the cross");
     CHECK(calib_flow_tap(&f, 90, 44) == CALF_DISAGREED && f.taps == 0 && f.target == 0,
@@ -5063,7 +5063,7 @@ static void jn_end(jn_t *s)
     jn_rec(s, JN1_END, e, sizeof e);
 }
 
-/* One stripe of `rows` x `w` in a single colour, as runs of at most 128. */
+/* One stripe of `rows` x `w` in a single color, as runs of at most 128. */
 static void jn_stripe(jn_t *s, uint16_t y0, uint16_t rows, uint16_t w, int extra)
 {
     uint8_t p[4096];
@@ -5871,7 +5871,7 @@ static void test_the_notice_overlay_reads_like_the_mock(void)
     CHECK(!strcmp(l.hint, "Tap to hide · hides in 18 s") && l.timer && l.timer_permille == 900,
           "a plain notice two seconds in: 18 s left, the line nine tenths full (NotifyInfo)");
     CHECK(l.accent == UI_C_STEEL && l.title == UI_C_TEXT && l.ink_opa == 255 && !l.count[0],
-          "by day: steel, the text colours, alone in the queue");
+          "by day: steel, the text colors, alone in the queue");
     notice_look(&n, 1, false, NOTICE_NIGHT_RED, false, 20000, &l);
     CHECK(l.timer_permille == 0 && strstr(l.hint, "hides in 0 s"), "and empty when its time is up");
 
@@ -5893,13 +5893,13 @@ static void test_the_notice_overlay_reads_like_the_mock(void)
     notice_look(&n, 1, false, NOTICE_NIGHT_RED, false, 0, &l);
     CHECK(l.banner && !l.full_picture, "a banner over the words (NotifyBanner)");
 
-    /* Inside the night clock's hours every notice takes its colour, and a picture waits. */
+    /* Inside the night clock's hours every notice takes its color, and a picture waits. */
     uint32_t c;
     uint8_t opa;
     for (uint8_t k = 0; k < 3; k++) {
         notice_night_palette(k, &c, &opa);
         const clock_face_t f = clock_face(true, 0, 1439, k, 600, true);
-        CHECK(c == f.color && opa == f.opa, "the night colours are the clock face's own");
+        CHECK(c == f.color && opa == f.opa, "the night colors are the clock face's own");
     }
     n = view_notice(0, 20, 1);
     notice_look(&n, 1, true, NOTICE_NIGHT_RED, false, 2000, &l);
@@ -5912,7 +5912,7 @@ static void test_the_notice_overlay_reads_like_the_mock(void)
     n = view_notice(2, 0, 2);
     notice_look(&n, 1, true, NOTICE_NIGHT_AMBER, false, 0, &l);
     notice_night_palette(NOTICE_NIGHT_AMBER, &c, &opa);
-    CHECK(l.ask_picture && !l.banner && l.accent == c, "a banner waits too, in the colour chosen");
+    CHECK(l.ask_picture && !l.banner && l.accent == c, "a banner waits too, in the color chosen");
     n = view_notice(0, 20, 0);
     notice_look(&n, 1, true, NOTICE_NIGHT_GREY, false, 0, &l);
     CHECK(l.night && !l.ask_picture && l.title != UI_C_TEXT, "and words alone are dimmed as well");
@@ -6364,7 +6364,7 @@ static void test_the_pwa_s_settings_reach_the_panel_and_the_glass_wins(void)
           "X-Panel-Settings: the version, or nothing");
     CHECK(settings_sync_due(7, 0, 0) && !settings_sync_due(7, 7, 1000) && settings_sync_due(7, 7, SYNC_REFETCH_MS) &&
               !settings_sync_due(0, 0, 99999),
-          "fetched when signalled anew, again only after a while");
+          "fetched when signaled anew, again only after a while");
 
     static const char J[] = "{\"v\":9,\"s\":{\"br\":[30,50],\"nk\":[1,0],\"vo\":[60,80],\"zz\":[1,0],\"mg\":[30,24]}}";
     sync_pending_t p;

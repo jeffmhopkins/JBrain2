@@ -299,7 +299,7 @@ footer{padding:30px 0 50px;color:var(--ink-2);font-size:14px}
 
 <section id="base"><div class="wrap">
 <h2>The base class</h2>
-<p class="lede">Today a child's shape is spread across the persona profile, <code>tree.py</code> constants and <code>NEVER_HELPER_TOOLS</code>. Step one gathers it into one role, with no change in behaviour. The builder is that role extended. <code>spawn_subagent</code> gains <code>role</code>, defaulting to <code>"helper"</code>, so every brief and eval written so far still means the same.</p>
+<p class="lede">Today a child's shape is spread across the persona profile, <code>tree.py</code> constants and <code>NEVER_HELPER_TOOLS</code>. Step one gathers it into one role, with no change in behavior. The builder is that role extended. <code>spawn_subagent</code> gains <code>role</code>, defaulting to <code>"helper"</code>, so every brief and eval written so far still means the same.</p>
 <div class="code"><span class="k">@dataclass</span>(frozen=True)
 <span class="k">class</span> CrewRole:
     name: str                       <span class="c"># "helper" | "builder"</span>
@@ -358,7 +358,7 @@ BUILDER = HELPER.extend(name=<span class="s">"builder"</span>, persona=<span cla
 <section id="waves"><div class="wrap">
 <h2>Waves</h2>
 <div class="waves">
-<div class="wave"><b class="w">B1</b><p><strong>The base and the desk.</strong> CrewRole with no change in behaviour, the desk with one writer per file and framed reads, <code>desk:</code> references, helpers' stash, jerv's share and hand-over, desk files in <code>wait_subagents</code>, the Desk sheet. This alone answers "can helpers pass artifacts": yes, by name.</p></div>
+<div class="wave"><b class="w">B1</b><p><strong>The base and the desk.</strong> CrewRole with no change in behavior, the desk with one writer per file and framed reads, <code>desk:</code> references, helpers' stash, jerv's share and hand-over, desk files in <code>wait_subagents</code>, the Desk sheet. This alone answers "can helpers pass artifacts": yes, by name.</p></div>
 <div class="wave"><b class="w">B2</b><p><strong>The builder.</strong> Its persona and prompt, the role and caps, artifacts on the chat's shelf with the builder mark, <code>role</code> on <code>spawn_subagent</code>, jerv's prompt for when to pick which, about 12 new eval cases.</p></div>
 <div class="wave"><b class="w">B3</b><p><strong>The PWA, two kinds.</strong> Role marks on lanes, the builder's current file, its files as cards in its chat, the Crew shelf filter. Built to whichever mock you pick here.</p></div>
 <div class="wave"><b class="w">B4</b><p><strong>The render queue</strong>, only with option B.</p></div>

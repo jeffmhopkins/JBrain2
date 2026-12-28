@@ -85,7 +85,7 @@ async def test_aclose_cancels_running_helpers_and_waits_for_them() -> None:
     await crew.aclose()
     assert settled == ["closed"]
     assert crew.running() == []
-    # A cancelled helper has no result to hand back.
+    # A canceled helper has no result to hand back.
     assert await crew.collect() == []
 
 

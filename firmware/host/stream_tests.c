@@ -88,7 +88,7 @@ static void fill_reply(int n, int16_t v)
     for (int i = 0; i < n; i++) reply_pcm[i] = v;
 }
 
-/* A ramp no cue or reply contains, so a message sample is recognisable wherever it lands. */
+/* A ramp no cue or reply contains, so a message sample is recognizable wherever it lands. */
 static int16_t ramp(uint32_t i)
 {
     return (int16_t)(20000 + (i % 5000));

@@ -58,7 +58,7 @@ describe("markdown_document card", () => {
     expect(screen.getByText("line 30")).toBeInTheDocument();
   });
 
-  it("shows the whole document with labelled actions when opened from Artifacts", () => {
+  it("shows the whole document with labeled actions when opened from Artifacts", () => {
     const lines = Array.from({ length: 30 }, (_, i) => `line ${i + 1}`).join("\n\n");
     render(<DocumentCard data={{ title: "Long", markdown: lines }} full />);
     expect(screen.getByText("line 30")).toBeInTheDocument();

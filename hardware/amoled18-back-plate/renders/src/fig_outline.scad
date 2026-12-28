@@ -5,7 +5,7 @@ $fn = 48;
 z = 40;
 red = "DarkRed";
 color("SteelBlue") back_plate();
-// Hole centres.
+// Hole centers.
 for (sx = [-1, 1], sy = [-1, 1]) color(red) translate([sx * 12, sy * 18, z]) sphere(r = 0.8, $fn = 16);
 color(red) translate([0, 0, z]) sphere(r = 0.6, $fn = 12);
 label([0, -2.5, z], "centre", size = 1.8, c = red);

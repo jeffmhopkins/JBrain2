@@ -181,9 +181,9 @@ def test_decisions_are_read_from_the_first_lines() -> None:
     )
     assert read_decision("**QUIET:** just the cat") == ("quiet", "just the cat")
     assert read_decision("`tell: box on the path`") == ("tell", "box on the path")
-    assert read_decision("I looked.\nQUIET: a neighbour walking past") == (
+    assert read_decision("I looked.\nQUIET: a neighbor walking past") == (
         "quiet",
-        "a neighbour walking past",
+        "a neighbor walking past",
     )
     assert read_decision("Nothing much there.") == ("unclear", "")
     assert read_decision("Note: TELL later") == ("unclear", "")
@@ -248,7 +248,7 @@ async def test_a_tell_reaches_the_phone_from_the_camera_alerts_chat() -> None:
 
 
 async def test_quiet_tells_nobody() -> None:
-    rig = Rig("QUIET: the neighbour's cat.")
+    rig = Rig("QUIET: the neighbor's cat.")
     event = await rig.wake()
     await rig.run()
     assert rig.bus.notes == []

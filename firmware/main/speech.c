@@ -369,7 +369,7 @@ static void detect_task(void *arg)
             if (v > peak) peak = v;
             /* CLIPPING, COUNTED RATHER THAN INFERRED. A peak of 32768 says the loudest
                sample hit the rail; it does not say whether one sample did or ten thousand
-               did, and those are a healthy transient and an unrecognisable phrase. The
+               did, and those are a healthy transient and an unrecognizable phrase. The
                owner's first successful decode came with peak 32768 at -2.0 dBFS, which is
                why this number exists. */
             if (v >= 32000) s_clipped++;
@@ -414,7 +414,7 @@ static void detect_task(void *arg)
                 if (!s_muted) {
                     publish(r->command_id[0], v->phrase);
                 } else {
-                    ESP_LOGI(TAG, "muted: '%s' recognised but not published", v->phrase);
+                    ESP_LOGI(TAG, "muted: '%s' recognized but not published", v->phrase);
                 }
             }
             /* MUST be cleaned after a detection or the next phrase decodes against this
@@ -484,7 +484,7 @@ static void load_vocabulary(void)
      * the phonemes on the settings poll (`vocab_set_name`), which is why the check below is
      * on the string being non-empty rather than on the entry being the wake phrase. Empty
      * means the box could not — an invented name is in no dictionary — and that entry then
-     * takes the runtime path, the behaviour every entry had until now, rather than being
+     * takes the runtime path, the behavior every entry had until now, rather than being
      * refused or registered with a guess.
      *
      * WHY THIS LANDED: "tell dad" fired at p=17 while "tell sister" never appeared once, with
@@ -533,7 +533,7 @@ static void load_vocabulary(void)
 bool speech_start(void)
 {
     /* THE RECOGNISER IS NEVER ALLOWED TO COST THE PANEL ITS RADIO. Everything else here is
-       an optimisation; this is the invariant. A panel that cannot reach the box is the one
+       an optimization; this is the invariant. A panel that cannot reach the box is the one
        state this whole design calls unrecoverable, because it is the one an OTA cannot fix
        — so if starting would leave too little internal RAM for Wi-Fi and a TLS handshake,
        the ticker simply does not exist and the panel says so. Measured on a working

@@ -276,7 +276,7 @@ half-spectrum, no special case in `iq.py`.**
 
 **But the underlying stream is real, so a capture is only honest inside a window:**
 
-> A capture at centre `fc`, rate `R`, is non-redundant iff **`R/2 ≤ fc ≤ 14.4 MHz − R/2`**.
+> A capture at center `fc`, rate `R`, is non-redundant iff **`R/2 ≤ fc ≤ 14.4 MHz − R/2`**.
 
 Legal rates are **225001–300000 Hz** or **900001–3200000 Hz** (`rtlsdr_set_sample_rate`
 rejects the rest, identically in direct sampling). At 2.4 MS/s the honest window is
@@ -466,7 +466,7 @@ None of that is optional work, and none of it is fixed by changing the sample so
 15. **`SoapySDR::Device::setFrequency(dir, chan, hz)` — the 3-arg overload — writes the
     remainder to `CORR`**, because SoapyRTLSDR lists `{"RF","CORR"}`. `radio.py` must use
     the named overload, `setFrequency(SOAPY_SDR_RX, 0, "RF", hz)`. And
-    `rtlsdr_set_direct_sampling` ends by re-applying the *previous* mode's centre, so
+    `rtlsdr_set_direct_sampling` ends by re-applying the *previous* mode's center, so
     `direct_samp` must be set **before** `setFrequency`, not after.
 16. **F2's "u8 LUT → complex64" stage cannot exist on this path.** `setupStream` accepts
     CF32/CS16/CS8 only; the u8→float conversion is SoapyRTLSDR's own C++ loop. The
@@ -744,7 +744,7 @@ second draft still assigned it to none. `live_bin_hz`'s power-of-two ladder, `_s
 lie by the plan's own standard.
 ⚠ **Shipped ahead of its engine, and corrected after review.** F7 landed while F6 had
 not, so `_span` was handing `rate / N` — 250-600 Hz — straight to `rtl_power -f
-start:stop:bin`, which honours it: `air-tower` went from 512 bins a frame to 4096, and
+start:stop:bin`, which honors it: `air-tower` went from 512 bins a frame to 4096, and
 `csv_dbm` prints `i1..i2` INCLUSIVE and then repeats `avg[i2]`, so the block is **4097**
 columns — ~29 kB per frame instead of ~3.6, relayed on the api's event loop and rounded
 value by value in pure Python, for a width the tool labels `%.2f` (488.28 read back as

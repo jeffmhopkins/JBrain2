@@ -66,7 +66,7 @@ growbot/
   firmware/        upstream's MicroPython, patched to dial the box with its key (also built)
   server/          serve.py: static app + /api shim + relay
   sync.sh          fetch upstream at the pin and re-run apply.py; a sync is its own PR
-  LICENSE, UPSTREAM  upstream's licence and the pin, carried with the copy
+  LICENSE, UPSTREAM  upstream's license and the pin, carried with the copy
   README.md        the sidecar's Living doc (what it is, env, security)
 ```
 
@@ -157,7 +157,7 @@ The owner (2026-11-10) did not like upstream's face and chose the panels' ostric
 mocks (`docs/mocks/growbot-face/`; binding spec in `docs/reference/DESIGN.md` "GrowBot — the
 creature's face"). `patches/growbot-face.js` draws it at full resolution over upstream's pixel
 sky from the same state upstream drew its own eyes from, so the brain still sets only
-`emotion`; the first new brain verb is `coat`, which recolours it. Since 2026-11-11 the face is
+`emotion`; the first new brain verb is `coat`, which recolors it. Since 2026-11-11 the face is
 each persona's own (migration 0259, `growbot_personas.face`), lantern by default (owner): picked
 on the persona's *Manage* tab, read by the phone with the soul and changed at its next poll.
 The fifth face, the ember (migration 0264), is a single glowing lens for the owner's adult
@@ -576,7 +576,7 @@ town instead, so only the town leaves the box. `gps` reads the owner's own phone
 (OwnTracks), and answers the saved place they are at, the town, speed in mph and an eight-point
 heading when moving faster than a walk, altitude while moving, up to three saved places within
 2 km, and how old the fix is; a fix over 30 minutes old is where they *were*, with no speed
-and no neighbours. A phone's -1 for an unknown speed or course is said as nothing. It
+and no neighbors. A phone's -1 for an unknown speed or course is said as nothing. It
 answers in names and miles, never a coordinate, because a robot in a room is heard by whoever is
 there, and the follow-up is told to say only the part that was asked. Both follow-ups are quiet
 like a notes search's (a web page's words are anyone's; where the owner is stays out of the

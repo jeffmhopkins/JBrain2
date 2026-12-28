@@ -52,7 +52,7 @@ function writeSeen(at: number): void {
 }
 
 /** The watches whose newest push came today and after the owner last looked: an older one
- *  lights nothing, as it colours no row (`watchTone`). */
+ *  lights nothing, as it colors no row (`watchTone`). */
 export function unseenPushes(rows: readonly BoxWatch[], seen: number): BoxWatch[] {
   return rows.filter((w) => w.pushed_today && w.last_push_at && Date.parse(w.last_push_at) > seen);
 }

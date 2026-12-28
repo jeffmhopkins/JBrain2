@@ -602,7 +602,10 @@ def test_chart_story_steps_and_units() -> None:
     [
         (None, "needs steps"),
         (["x"], "must be an object"),
-        ([{"title": "t", "labels": ["a"], "values": [1], "colour": "red"}], "has colour"),
+        (
+            [{"title": "t", "labels": ["a"], "values": [1], "colour": "red"}],
+            "has colour",  # spelling-ok
+        ),
         ([{"labels": "a", "values": [1]}], "labels must be a list"),
         ([{"labels": ["a"], "values": ["1"]}], "list of numbers"),
         ([{"labels": ["a", "b"], "values": [1]}], "one value per label"),

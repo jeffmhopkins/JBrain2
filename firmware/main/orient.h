@@ -17,8 +17,8 @@
  *
  * So the quarter is chosen from the ANGLE of gravity in the XY plane, and the current quarter
  * keeps it until the angle is more than 45 + `ORIENT_HYST_DEG` away from that quarter's own
- * centre. Turning from upright toward landscape, the flip lands at 65 degrees; coming back, you
- * are then 65 degrees from the landscape centre at 25 degrees from upright. A 40 degree band
+ * center. Turning from upright toward landscape, the flip lands at 65 degrees; coming back, you
+ * are then 65 degrees from the landscape center at 25 degrees from upright. A 40 degree band
  * either side of the boundary, which is exactly what was asked for.
  *
  * Pure C, no ESP headers, because `display.c` cannot be linked by the host suite and an
@@ -40,7 +40,7 @@ int orient_quarter(int quarter, int ax, int ay);
 /* ON ITS SIDE the figure renders into a SQUARE of the portrait frame — `ORIENT_SQ` wide, at
    rows `ORIENT_SQ_Y0`.. — which a quarter turn maps onto itself (`display.c`'s
    `blit_frame_rotated`). The glass is 448 long, so the square has 40 px of band either side,
-   and it SLIDES into them with the lean, `win` panel rows from centre: the owner's *"his
+   and it SLIDES into them with the lean, `win` panel rows from center: the owner's *"his
    feathers are cutting off before we even get into the left extent of the screen."* */
 #define ORIENT_SQ 368
 #define ORIENT_SQ_Y0 40

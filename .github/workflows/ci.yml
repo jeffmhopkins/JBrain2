@@ -798,13 +798,16 @@ jobs:
   # counters in prose, no shipped plan still labeled active, every doc carries a
   # freshness header, every directory index names its folder. Pure bash/grep/awk
   # over docs/ — no deps to install, so it always runs (fast, and a code change can
-  # still leave a doc stale). Errors fail; warnings don't.
+  # still leave a doc stale). Errors fail; warnings don't. The same job holds the
+  # American-spelling gate (docs/reference/DEVELOPMENT.md "Spelling"): stdlib Python over
+  # every tracked file's prose, ~20s.
   docs:
     runs-on: ubuntu-latest
     timeout-minutes: 5  # ~10s observed
     steps:
       - uses: actions/checkout@v5
       - run: bash scripts/docs-freshness.sh
+      - run: python3 scripts/american_spelling.py
 
   images:
     # stable channel = release tags; edge channel = every green main build.

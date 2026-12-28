@@ -1272,7 +1272,7 @@ export function WatchWokeDivider({ marker }: { marker: WatchWoke }): ReactNode {
 }
 
 /** The hairline above the turn a reminder started when it went off, so the owner sees when the
- * timer fired and why jerv spoke unasked (owner 2026-12-20). Amber, the reminder's colour. */
+ * timer fired and why jerv spoke unasked (owner 2026-12-20). Amber, the reminder's color. */
 export function ReminderDivider({ marker }: { marker: ReminderWentOff }): ReactNode {
   return (
     <div className="fb-plan-continue fb-reminder-off">

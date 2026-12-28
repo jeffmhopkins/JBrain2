@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { RATE } from "./dictation";
 import { CLIP_EVERY_S, CLIP_S, ClipCutter, SpeechCount, takeToWav } from "./voiceLine";
 
-// A line read to teach a voice: what the box is sent (a 16 kHz mono 16-bit WAV, levelled) and
+// A line read to teach a voice: what the box is sent (a 16 kHz mono 16-bit WAV, leveled) and
 // the sheet's count of seconds of speech, which only a voice moves.
 
 function tone(secs: number, amp: number): Float32Array {
@@ -21,7 +21,7 @@ function read(b: Blob): Promise<ArrayBuffer> {
 }
 
 describe("takeToWav", () => {
-  it("joins the chunks into one 16 kHz mono 16-bit WAV, levelled toward full scale", async () => {
+  it("joins the chunks into one 16 kHz mono 16-bit WAV, leveled toward full scale", async () => {
     const wav = takeToWav([tone(0.5, 0.1), tone(0.5, 0.1)]);
     expect(wav.type).toBe("audio/wav");
     const v = new DataView(await read(wav));

@@ -31,7 +31,7 @@ h2 { font-family: var(--font-display); font-weight: 600; font-size: 13px; text-t
 .bench { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 24px; align-items: start; }
 @media (max-width: 900px) { .bench { grid-template-columns: minmax(0, 1fr); } }
 .unit { display: grid; justify-items: center; gap: 10px; }
-/* The aluminium puck, drawn in CSS around the glass; the glass is the canvas's circle. */
+/* The aluminum puck, drawn in CSS around the glass; the glass is the canvas's circle. */
 .puck { position: relative; width: min(560px, calc(100vw - 32px)); aspect-ratio: 1; border-radius: 50%;
   background: radial-gradient(circle at 32% 28%, #f3f4f6, #b9bec5 45%, #8d939b 70%, #c9cdd2 100%);
   box-shadow: 0 14px 34px rgba(0,0,0,.28), inset 0 -6px 14px rgba(0,0,0,.25); }
@@ -188,7 +188,7 @@ function compose(ctx, size, reveal) {
     ctx.beginPath(); ctx.arc(C / 2, C / 2, R, 0, Math.PI * 2); ctx.clip();
     draw();
     ctx.restore();
-    // The black ring between the glass and the aluminium, as the vendor's case has it.
+    // The black ring between the glass and the aluminum, as the vendor's case has it.
     ctx.strokeStyle = '#0b0c0e';
     ctx.lineWidth = 16;
     ctx.beginPath(); ctx.arc(C / 2, C / 2, R + 8, 0, Math.PI * 2); ctx.stroke();

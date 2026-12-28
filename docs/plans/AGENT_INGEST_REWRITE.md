@@ -1139,7 +1139,7 @@ rule for this block is inertness, and the submit is borrowed from the composer (
 **Candidate context is the point, not an ornament.** The candidates rendered here are the
 ones `_disambiguate` already assembles as `{id, name, kind, summary}`
 (`pipeline.py:1688-1691`) and the retired `ambiguous_mention` card already displayed — *Dr.
-Alice Chen, cardiology, 4 notes* against *Dr. Ray Chen, paediatrics, 2 notes*. §2 hands them
+Alice Chen, cardiology, 4 notes* against *Dr. Ray Chen, pediatrics, 2 notes*. §2 hands them
 to the AGENT in the resolve result; this hands the same set to the OWNER, which is the half
 that makes a one-tap answer possible at all.
 
@@ -1163,7 +1163,7 @@ declares `candidates` as a **string** — "the candidates as a short comma-separ
 and the ledger stores what the model wrote (`questions_from_args` `_one_line`s it). So §2
 hands the structured set to the AGENT and the agent retypes it as prose for the owner.
 `asked.parseCandidates` therefore splits on TOP-LEVEL commas and semicolons only (the
-detail carries its own: *"Dr. Alice Chen (cardiology, 4 notes), Dr. Ray Chen (paediatrics,
+detail carries its own: *"Dr. Alice Chen (cardiology, 4 notes), Dr. Ray Chen (pediatrics,
 2 notes)"* is two candidates, not four; the semicolon is R3f's review, finding 4 again — a
 semicolon-joined list parsed as ONE candidate naming both people, which a tap would have
 written into the note as the owner's answer) and answers with the name, falling back to the
@@ -3099,7 +3099,7 @@ already committed sit unprojected in between.
 Batching also *improves the answers*, which is the part that is not just efficiency: the
 owner sees the whole ambiguity at once, so an answer to one question can inform another
 ("it's the cardiologist" changes how "the new med" reads), and the candidate context the
-resolver already has — *Dr. Alice Chen, cardiology, 4 notes* vs *Dr. Ray Chen, paediatrics,
+resolver already has — *Dr. Alice Chen, cardiology, 4 notes* vs *Dr. Ray Chen, pediatrics,
 2 notes* — is the information the retired `ambiguous_mention` card was carrying and the
 agent was never handed. Mocked end to end for the owner (an interactive walkthrough of a
 three-question note) rather than argued.

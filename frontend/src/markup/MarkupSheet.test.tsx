@@ -103,10 +103,10 @@ describe("MarkupSheet", () => {
     expect(onDone.mock.calls[0]?.[0].name).toBe("screen-marked.jpg");
   });
 
-  it("gives the pen, highlighter and text each a colour and size card", async () => {
+  it("gives the pen, highlighter and text each a color and size card", async () => {
     await open();
     tool("Highlighter");
-    expect(screen.getByRole("group", { name: "highlighter colour and size" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "highlighter color and size" })).toBeInTheDocument();
     tool("Blue");
     expect(button("Blue")).toHaveAttribute("aria-pressed", "true");
     tool("Extra large");
@@ -162,7 +162,7 @@ describe("MarkupSheet", () => {
     const { canvas, onDone } = await open();
     tool("Text");
     const tap = fireEvent.pointerDown(canvas, { clientX: px(200), clientY: px(300), pointerId: 1 });
-    // Cancelled, so the browser sends no mousedown to take focus from the words after it.
+    // Canceled, so the browser sends no mousedown to take focus from the words after it.
     expect(tap).toBe(false);
     fireEvent.pointerUp(canvas, { clientX: px(200), clientY: px(300), pointerId: 1 });
     fireEvent.change(screen.getByRole("textbox", { name: "Text" }), { target: { value: "here" } });
@@ -194,7 +194,7 @@ describe("MarkupSheet", () => {
     expect(button("Undo")).toBeEnabled();
   });
 
-  it("draws with one finger at a time, and keeps nothing from a cancelled gesture", async () => {
+  it("draws with one finger at a time, and keeps nothing from a canceled gesture", async () => {
     const { canvas } = await open();
     tool("Pen");
     fireEvent.pointerDown(canvas, { clientX: px(100), clientY: px(100), pointerId: 1 });

@@ -132,7 +132,7 @@ reminder is (migration 0336): one row per run sharing `series_id`, run `repeat_i
 `repeat_count`, `repeat_every_minutes` apart, counted from `repeat_anchor`. Only the next run
 is ever open. The run after one opens when that run is claimed or marked missed
 (`next_occurrence`, which skips slots that already passed, so a late run never fires the rest
-in a row). Cancelling the open row ends the series. The unique `(series_id, repeat_index)` index
+in a row). Canceling the open row ends the series. The unique `(series_id, repeat_index)` index
 keeps the insert idempotent. `_open_series` and `MAX_SERIES_PER_CHAT` gain a `kind` filter, so a
 chat's three repeating reminders and its three future tasks are counted apart.
 
@@ -212,7 +212,7 @@ A repeat is checked as a whole when it is booked: its last run, `fire_at` plus
 `(runs - 1) × cadence`, must be inside the year. So a 90-day cadence holds at most 5 runs. A
 repeat is never extended from its last run; a new series is a new booking, under the same rules.
 
-Every refusal names the limit and offers the nearest way forward: cancelling one of the chat's
+Every refusal names the limit and offers the nearest way forward: canceling one of the chat's
 three, fewer runs or a shorter gap for a repeat, or a plain reminder instead (mock H).
 
 Both caps are counted under two advisory locks of their own, taken in this order: the chat's
@@ -302,7 +302,7 @@ Layout **A** (mock A), chosen by the owner on 2026-12-22. Alternatives B (two ta
 agenda by day) stay in the mocks folder, marked not chosen.
 
 - **Chip row.** *All · Upcoming N · the owner's groups · Ungrouped*. Upcoming is amber, the
-  pending colour, and filters to future tasks only.
+  pending color, and filters to future tasks only.
 - **In *All*, Upcoming comes first**, above the standing tasks. One card per chat, soonest-due
   chat first. Its head is the chat's name, its agent chip (or the domain chip for a firewalled
   chat), and a chevron that opens the chat. Its rows are soonest first: a date block (amber when
@@ -511,7 +511,7 @@ Backend (real Postgres via testcontainers, LLM faked):
 - **Repeats**: 1 and 2 runs, 10 and 11; a 59 and a 60 minute cadence, 90 days and a minute over;
   a last run a minute past the year refused; a series counts once toward the chat's 3 and the
   50; a repeating reminder and a repeating future task do not share `MAX_SERIES_PER_CHAT`; the
-  next run opens on claim and on miss, and skips slots already passed; cancelling the open run
+  next run opens on claim and on miss, and skips slots already passed; canceling the open run
   ends the series; a non-owner turn's repeat is a proposal.
 - **Who schedules**: owner turn with policy *Yes* schedules; *Ask first* proposes; *Never*
   hides the tool; a reminder turn, plan step, Task run and relay turn each only propose.

@@ -166,7 +166,7 @@ the plan must own; none of it is designed around in the HTML.
 11. **An empty lane shows a `0` today.** `ReviewScreen.tsx:534` renders the count pill whenever
     the count is defined; only the tile badge gates on `> 0` (`Launcher.tsx:370-371`). The
     mocks hide the pill at zero. That is a small deliberate improvement, not existing
-    behaviour.
+    behavior.
 
 *(Superseded-only: B's Waiting bucket carved out `SessionsPanel`'s `tab ?? first non-empty`
 default at `SessionsPanel.tsx:273-281` so Chats kept landing on Today. Moot now that A is

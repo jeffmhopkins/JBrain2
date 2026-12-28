@@ -61,9 +61,9 @@ export function cadencePill(w: WatchLike): { text: string; tone: Tone } {
   return { text: cadence(w.every_seconds), tone: w.pushed_today ? "amb" : "ok" };
 }
 
-/** The dot's and the bar's colour: red while failing, amber once it pushed today (the owner's
- *  day, as the box reads it: `pushed_today`), grey paused. An older push is news, not a
- *  warning, so it colours nothing. */
+/** The dot's and the bar's color: red while failing, amber once it pushed today (the owner's
+ *  day, as the box reads it: `pushed_today`), gray paused. An older push is news, not a
+ *  warning, so it colors nothing. */
 export function watchTone(w: WatchLike): Tone {
   if (w.state === "paused" || w.state === "asking") return "grey";
   if (w.failing) return "bad";

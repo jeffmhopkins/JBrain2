@@ -1,6 +1,6 @@
 ---
 name: run_python
-version: 6
+version: 7
 permission: web
 params:
   type: object
@@ -92,7 +92,7 @@ what you cannot hear: loudness over time, where it goes silent, a spectrum, its 
 quicker.
 
 With `artifacts`, any artifact of this chat is there as stored under artifacts/, named in the
-result: a picture to measure (Pillow, numpy: size, colour, brightness, a region), a track in
+result: a picture to measure (Pillow, numpy: size, color, brightness, a region), a track in
 its own format and channels, a video's frames (`cv2.VideoCapture`: black or frozen stretches,
 scene cuts, timing), narration lines, or an uploaded file (a CSV into pandas, a text file to
 count). A text document or report is not a file here: put it in the pad and use `pad: true`.

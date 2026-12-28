@@ -153,7 +153,7 @@ async def test_a_song_runs_as_a_job_and_comes_back_as_mp3_with_its_score() -> No
 
 
 async def test_the_request_carries_only_fields_gufo_takes() -> None:
-    """No bpm, key, metre or language: Gufo answers 400 for a field YuE2 doesn't declare."""
+    """No bpm, key, meter or language: Gufo answers 400 for a field YuE2 doesn't declare."""
     bodies: list[dict[str, Any]] = []
     inner = _server([_job("completed", finish="complete")])
 
@@ -421,7 +421,7 @@ def test_a_score_with_no_header_lines_falls_back_on_every_field() -> None:
 
 
 def test_only_the_header_is_read() -> None:
-    """A tune body can change key or metre inline; the stored values are the opening ones."""
+    """A tune body can change key or meter inline; the stored values are the opening ones."""
     header = score_header("X:1\nM:3/4\nK:G\nV:1\nM:4/4\nK:Dm\nCDEF|\n", RANGE)
     assert header == ScoreHeader(None, "G major", "3")
 

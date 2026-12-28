@@ -10,7 +10,7 @@
 
 void svc_display_set_brightness(uint8_t pct);
 uint8_t svc_display_brightness(void);
-/* Dark is brightness 0 with the controller left initialised — never display-off, whose wake
+/* Dark is brightness 0 with the controller left initialized — never display-off, whose wake
  * path is the transition this controller family fails to come back from. */
 void svc_display_set_dark(bool dark);
 bool svc_display_dark(void);

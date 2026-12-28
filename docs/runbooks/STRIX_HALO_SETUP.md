@@ -370,7 +370,7 @@ both resides and warms it.
 >
 > A false abort is not cheap: it unloads a healthy model **and** strands the weights it had
 > already read in the page cache, which `read_memory_gb` counts as used — so the next load sees
-> less headroom and is likelier to abort in turn. That ratchet is why the fix is serialisation
+> less headroom and is likelier to abort in turn. That ratchet is why the fix is serialization
 > rather than a wider multiple: the ceiling exists to catch an order-of-magnitude balloon, and
 > loosening it enough to absorb a second model's allocation would blind it to exactly that.
 >
@@ -425,7 +425,7 @@ both resides and warms it.
 >   `/props`'s dead `speculative.types` field, one layer along.
 > - **~243 tok/s prefill is this hardware, not a fault.** Published figures for a 27B-class Q4 on
 >   Strix Halo Vulkan are 250–330 tok/s, and 243 tok/s is ~44% of the 8060S's 29.7 TFLOPS FP16
->   peak — high utilisation for llama.cpp on an iGPU. A cold 24.5k-token prefill costing ~100 s is
+>   peak — high utilization for llama.cpp on an iGPU. A cold 24.5k-token prefill costing ~100 s is
 >   arithmetic, not a bug. Linear attention is also FLATTER with depth than dense attention
 >   (263→260 tok/s from pp2048 to pp8192, against a dense model's 884→490), so the hybrid helps
 >   here rather than hurting.
@@ -492,7 +492,7 @@ both resides and warms it.
 > times out around 100 s and returns 524, and `/upstream/…` has its own hard 180 s ceiling
 > (observed: `POST …/v1/chat/completions 502` at exactly `3m0.003s`). A cold prime exceeds both,
 > so the client gives up while the server keeps working — and on a one-slot model the next request
-> queues behind a task that may already have been dropped. Measure cold behaviour from the gateway
+> queues behind a task that may already have been dropped. Measure cold behavior from the gateway
 > log and `/metrics` deltas, never from the debug client's own wall time.
 
 The cache is keyed by FILENAME — the digest described above (prompt, tool schemas,
@@ -1902,7 +1902,7 @@ costs nothing.
 > unnoticed. The asymmetry is the argument: a missed harmony regression breaks gpt-oss tool
 > turns, which you can route around from Settings in seconds, while the load that would have
 > caught it can hard-lock a box you operate remotely with no terminal. If you ever want the
-> old behaviour back, the probe target is `smoketest.TOOL_PROBE_MODEL_ID`.
+> old behavior back, the probe target is `smoketest.TOOL_PROBE_MODEL_ID`.
 
 **Why the `api` is paused for step 4 anyway.** It is deliberately kept up through the build
 so you can watch the log — but it runs the keep-warm prime, which retries every five seconds

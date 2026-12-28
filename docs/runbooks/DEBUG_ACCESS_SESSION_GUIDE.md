@@ -117,7 +117,7 @@ scripts/debug-connect.sh complete --strength high --system "Be terse." "Say hi"
 # Multi-line prompts: pipe them in (no shell-quoting pain).
 cat my-prompt.txt | scripts/debug-connect.sh complete --task agent.turn
 
-# Ask for JSON and validate the model honours a schema.
+# Ask for JSON and validate the model honors a schema.
 scripts/debug-connect.sh complete --strength low \
   --json-schema '{"type":"object","properties":{"ok":{"type":"boolean"}}}' \
   "Reply with {\"ok\": true}"
@@ -159,7 +159,7 @@ scripts/debug-connect.sh tool-probe --task agent.turn --raw-tools-file /tmp/muta
 # Why it exists: tool-probe returns ONE call, and jmolt's first move is pinned by the
 # prologue's "Start by reading your files" — measured at 100% scratchpad across 160 probes
 # whatever else changed. Two pre-registered studies (460 probes) failed to reach the
-# behaviour they targeted; one had zero posts in EVERY arm INCLUDING the control, which
+# behavior they targeted; one had zero posts in EVERY arm INCLUDING the control, which
 # measures the harness, not the hypothesis. Replaying from the record fixes that: the stubs
 # are what the night saw, so an unedited replay reproduces the sitting and a counterfactual
 # differs by exactly one edit.

@@ -1,6 +1,6 @@
 ---
 name: pad_write
-version: 4
+version: 5
 permission: web
 params:
   type: object
@@ -16,7 +16,7 @@ params:
       description: true adds content to the end of the file (making it if needed) instead of replacing it.
   required: [name, content]
 examples:
-  - {name: notes.md, content: "# Shot list\n\n1. Dawn over the harbour\n"}
+  - {name: notes.md, content: "# Shot list\n\n1. Dawn over the harbor\n"}
   - {name: notes.md, content: "2. Gulls on the pier\n", append: true}
 ---
 Write a file in this chat's pad, which keeps it across turns and plan steps. Put any long

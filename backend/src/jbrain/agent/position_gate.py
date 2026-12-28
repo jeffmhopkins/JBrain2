@@ -5,7 +5,7 @@ The `current_location` prose told jerv never to web-search raw coordinates, and 
 chosen how much of their position may leave the box for a nearby lookup ("OpenStreetMap,
 coarse area only"), so the same line is held here, in code, for every tool that carries
 its arguments to the outside: a call whose arguments hold a coordinate pair near this
-turn's fix, to two or more decimals (about a kilometre or finer), is refused before it
+turn's fix, to two or more decimals (about a kilometer or finer), is refused before it
 runs. One decimal (about 11 km) is city level, which the tools already share.
 """
 
@@ -75,7 +75,7 @@ def _numbers(text: str) -> list[float]:
 
 
 def carries_position(arguments: object, here: tuple[float, float] | None) -> bool:
-    """True when the arguments hold both halves of the fix to about a kilometre."""
+    """True when the arguments hold both halves of the fix to about a kilometer."""
     if here is None:
         return False
     try:

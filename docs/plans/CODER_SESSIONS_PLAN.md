@@ -182,7 +182,7 @@ container.
      outside its held set), answers a hard error the PWA shows ("jcode code mode is holding
      the box"), never a held 503. The non-model admission entry respects that hold too, and
      both are tested. The transient ones are held by the gateway like `update`, instead
-     of today's proxy behaviour of a 200 followed by an error in the body, which no client
+     of today's proxy behavior of a 200 followed by an error in the body, which no client
      could retry. C3 tests a pool-busy refusal and a model switch arriving mid-request.
    - Responses the gateway relays (preview, `/llm`) are streamed without decoding, with a
      32 MiB cap **per response**, so a compressed bomb cannot balloon it. A turn is many
@@ -295,7 +295,7 @@ container.
      sees a byte the sandbox wrote;
    - a per-turn budget (`CODER_TURN_MAX_COMPLETIONS`, default 200; `CODER_TURN_MAX_MINUTES`,
      default 60, counted on time not held for `update` or `reattach`, so a turn waiting out
-     an update is not cancelled for it; `busy` holds **do** count, so a sandbox cannot keep
+     an update is not canceled for it; `busy` holds **do** count, so a sandbox cannot keep
      a turn open forever on a busy pool), after which the runner cancels the turn; `turn_open_until` is
      extended while a hold is in force and when the runner reattaches;
    - `stream_options.include_usage` upstream, the final SSE chunk parsed for usage and handed
@@ -693,7 +693,7 @@ builds?) before anything else is built. No model, no egress, no gateway.
     turn 2 hit the jcode slot's prefix cache (llama.cpp's reported cached tokens);
   - wall time per turn (the gVisor build timing was C0's);
   - what OpenCode does when a completion is held for 6 minutes (past the 5-minute default
-    timeout some versions use), and when one fails (its retry behaviour), using a fixed
+    timeout some versions use), and when one fails (its retry behavior), using a fixed
     delay-and-fail hook on the smoke token only, since real holds arrive in C3;
   - the box's own public address and hostnames, and a port-forwarded LAN service, are
     refused through `coder-egress`;
@@ -951,7 +951,7 @@ open, and what it does differently:*
   once across the api, 8 per update and 200 per turn; any other edit gets the too-large note,
   whose changed-line count is taken inline only when both sides are under 1 MiB (else just
   "too large to show"); the plan is a new `plan`
-  event and a relabelled tool call a new `tool_call_patch` event. The frontend's types know
+  event and a relabeled tool call a new `tool_call_patch` event. The frontend's types know
   them; C4 renders them.*
 - *`web_fetch` is a small fetcher of its own (`web_tools.CoderFetcher`) rather than a flag on
   jerv's `WebFetcher`, reusing only its pure text helpers: it has no PDF branch to disable
@@ -1193,7 +1193,7 @@ the share renderer for the new events; starting a
   - the PWA's iframe sandbox drops `allow-modals`, `allow-popups`,
     `allow-popups-to-escape-sandbox` and `allow-downloads`;
   - a persistent banner over it reads "Untrusted page from the sandbox", and preview-host
-    links in the chat are labelled "sandbox".
+    links in the chat are labeled "sandbox".
 - Stop and Delete in the session's menu; the context meter fed from the proxy's usage.
 - A link the agent writes is shown with its host beside it, so a convincing https link
   cannot pass as a box link.
@@ -1443,7 +1443,7 @@ stdio MCP server in the image's config as `shell`, so the model gets `shell_star
   command down with it.
 - The model's input is bounded: at most eight running (sixteen kept), the command and
   input 4000 characters, a read at most 16 KB (the newest; more than that unread says how
-  much was skipped), colour codes stripped, a wait at most 30 s and cut short once output
+  much was skipped), color codes stripped, a wait at most 30 s and cut short once output
   goes quiet.
 - The tools are recorded into the coder route's allowlist like the rest
   (`record_tools.py` runs the server from the checkout; a backend test fails if it moves
@@ -1531,7 +1531,7 @@ allowlist is unchanged.
   keeps it), since a running runsc container's limits are not changed live. The launch
   reserves 7.25 GB instead of 6.25 and asks the supervisor for the desktop.
 - **The supervisor** runs a desktop session's sandbox from `jbrain2-coder-desktop:local`
-  (503 `image` while it is not built) with 7 GB and seven cores, labelled
+  (503 `image` while it is not built) with 7 GB and seven cores, labeled
   `jbrain.coder.desktop=1`; a live desktop session counts 7.25 GB against the slice's
   budget wherever live sessions are counted (a create, `set_budget`, the desktop probe),
   and its sandbox is current against the desktop image's build label, not the plain one's.

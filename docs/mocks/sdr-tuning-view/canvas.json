@@ -46,14 +46,14 @@
       "x": 490,
       "y": -250,
       "w": 390,
-      "text": "Why the strip earns its height: 6.2 kHz off a 25 kHz channel is inaudible as a fault - the audio just sounds thin - but half the signal sitting outside the shading is unmissable. The caret is amber and tapping Centre it retunes to the peak."
+      "text": "Why the strip earns its height: 6.2 kHz off a 25 kHz channel is inaudible as a fault - the audio just sounds thin - but half the signal sitting outside the shading is unmissable. The caret is amber and tapping Center it retunes to the peak."
     },
     {
       "id": "wide",
       "x": 980,
       "y": -250,
       "w": 390,
-      "text": "On the broadcast dial the same rule puts the neighbours exactly at the frame edges: 192 kHz half-span, 200 kHz raster. Tuning between two stations is then visible rather than guessed at."
+      "text": "On the broadcast dial the same rule puts the neighbors exactly at the frame edges: 192 kHz half-span, 200 kHz raster. Tuning between two stations is then visible rather than guessed at."
     },
     {
       "id": "fork",

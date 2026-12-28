@@ -1,5 +1,5 @@
 // generated_video — jerv's generate_video card (docs/plans/HTML_VIDEO_PLAN.md §6): a player
-// card in generated_music's mould, with no mock gate (owner: no UI design work here). The
+// card in generated_music's mold, with no mock gate (owner: no UI design work here). The
 // player with its poster, then the title, length, size and quality, and Download, Share and,
 // on a draft, Render full quality. A render too heavy to stream plays a lighter re-encode; then
 // the meta line marks its size as the stream's and Download names the original's. A render still

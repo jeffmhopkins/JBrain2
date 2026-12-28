@@ -1,6 +1,6 @@
 # JBrain2 — Development Standards
 
-> **Status:** Living · **Last verified:** 2026-12-27
+> **Status:** Living · **Last verified:** 2026-12-28
 
 These standards bind human and AI contributors equally. CI is the gatekeeper:
 lint, typecheck, and tests must be green before merge — no exceptions.
@@ -112,6 +112,19 @@ and a Living doc is corrected in the PR that changes what it asserts. The `docs`
 CI gate (`scripts/docs-freshness.sh`, run it locally first) enforces the
 mechanical failure modes; the definition-of-done bullet above and the PR template
 carry the rest.
+
+## Spelling
+
+Everything is written in **American English** (owner, 2026-12-28): UI text, what the
+panels, watch and phone say, prompts and tool text, docs and comments — *color*,
+*center*, *favorite*, *behavior*, *canceled*, *-ize*. The `docs` CI job runs
+`python3 scripts/american_spelling.py`, which fails on a British spelling in prose and
+fixes it with `--fix`. It reads only prose (docs, prompts, comments, strings with
+spaces, JSX text), never identifiers or single-word values, because a stored value or
+an outside contract keeps its spelling: a `cancelled` status already in the database,
+`CancelledError`, `aria-labelledby`, a tool parameter, a merged migration. A line that
+must keep a British spelling (a brand, text matched against a British site) carries
+`spelling-ok`.
 
 ## Dependency security updates
 

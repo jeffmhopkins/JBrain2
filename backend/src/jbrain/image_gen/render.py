@@ -381,7 +381,7 @@ def _free_gb(read_memory: MemoryReader) -> float | None:
 
 
 async def _to_completion(coro: Coroutine[Any, Any, None]) -> None:
-    """Await `coro` to the end even if this task is cancelled meanwhile, then re-raise the
+    """Await `coro` to the end even if this task is canceled meanwhile, then re-raise the
     cancel. Unlike a bare `shield`, the caller does not move on (and release its lock) while
     the work is still running."""
     task = asyncio.ensure_future(coro)
@@ -956,7 +956,7 @@ class ImageRenderService:
     ) -> tuple[bytes, float, int, str, str, tuple[float, float] | None]:
         """The source song with the new take cut in over `window`, or carried on from
         `extend_from` to the take's end, on the source's own bar grid, the tempo, key and
-        metre it keeps (the start of it is still the source), and a window as cut, widened to
+        meter it keeps (the start of it is still the source), and a window as cut, widened to
         those bar lines (None for an extension, which redoes no stretch)."""
         async with scoped_session(self._maker, ctx) as session:
             source = await self._music_repo.get(session, str(source_id))
@@ -1017,9 +1017,9 @@ class ImageRenderService:
         agent_session_id: str | None = None,
         row_id: uuid.UUID | None = None,
     ) -> GeneratedMusic:
-        """A YuE2 song stored as a row. The stored tempo, key and metre are what its score's
+        """A YuE2 song stored as a row. The stored tempo, key and meter are what its score's
         header says the song was written in (plan §2); with no header, the caller's tempo and
-        key and the default metre (the caller never names one for YuE2). The loop cutter (Y4)
+        key and the default meter (the caller never names one for YuE2). The loop cutter (Y4)
         reads its bar grid from them. The prompt is stored as the caller wrote it, so a Reuse
         folds the tempo and key in again rather than twice."""
         result, spec, stats = await self.render_gufo_music(
@@ -1166,7 +1166,7 @@ class ImageRenderService:
             try:
                 stats = await self._admit(model, extra_gb, released=released)
             except BaseException:
-                # A refused (or cancelled) admission must not strand a warm model with no timer,
+                # A refused (or canceled) admission must not strand a warm model with no timer,
                 # at exactly the moment memory is tight: put it back on the current setting.
                 await _to_completion(self._retime_warm())
                 raise
@@ -1291,7 +1291,7 @@ class ImageRenderService:
                 await self._retime_warm()
             return
         if not succeeded and not breached.is_set():
-            # A cancelled or failed request must not leave its prompt running in ComfyUI under
+            # A canceled or failed request must not leave its prompt running in ComfyUI under
             # the next render's admission reading (the watchdog sends its own interrupt).
             await self._interrupt_quietly(model)
         if model.backend == GUFO_BACKEND:
@@ -1568,7 +1568,7 @@ class ImageRenderService:
         cold: bool = False,
     ) -> None:
         """Sample free memory, shed the weights' page-cache copy, and stop the render at the
-        floor, through its own backend. Runs until cancelled; an interrupt is sent once. On a
+        floor, through its own backend. Runs until canceled; an interrupt is sent once. On a
         cold load, what free memory has fallen by is how much of the weights are in so far."""
         while True:
             await self._sleep(self._watch_interval)

@@ -2,7 +2,7 @@
 
 The owner chose this source on 2026-12-23 ("OpenStreetMap, coarse area only"): the box
 asks a public Overpass server for everything of one kind inside a square of whole cells of
-a fixed 0.05-degree grid, centred on the fix's own cell, then ranks the answer by distance
+a fixed 0.05-degree grid, centered on the fix's own cell, then ranks the answer by distance
 on the box. Every position inside one cell sends the identical request for a given radius,
 so what leaves the box says only which cell (about 5 km) the owner is in.
 
@@ -230,7 +230,7 @@ def _kind_label(tags: dict[str, str]) -> str | None:
 def rank(
     elements: list[dict], lat: float, lon: float, *, radius_m: float, limit: int
 ) -> list[Place]:
-    """The elements within `radius_m` of the fix, nearest first, unnamed ones labelled
+    """The elements within `radius_m` of the fix, nearest first, unnamed ones labeled
     by their brand or operator so a chain's station still reads as itself."""
     out: list[Place] = []
     for el in elements:

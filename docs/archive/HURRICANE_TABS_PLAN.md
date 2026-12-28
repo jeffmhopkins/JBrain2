@@ -109,7 +109,7 @@ the same coarseness the old projected pin already revealed. `[r-B2-sec]`
 
   "track": [ { "x": 0.30, "y": 0.86, "label": "Now", "cat": "3", "past": false }, … ],
   "cone":  [ { "x": 0.31, "y": 0.80 }, … ],     // [] when unavailable
-  "you":   { "x": 0.58, "y": 0.42 },            // projected geocoded city centre
+  "you":   { "x": 0.58, "y": 0.42 },            // projected geocoded city center
 
   "timeline": [ { "label": "9 PM", "wind_mph": 35, "gust_mph": 50, "rain_in": 0.2,
                   "peak": false }, … ],          // place-local labels; [] when global

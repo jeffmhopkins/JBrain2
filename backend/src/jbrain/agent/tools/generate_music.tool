@@ -1,6 +1,6 @@
 ---
 name: generate_music
-version: 9
+version: 10
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -66,7 +66,7 @@ time once warm; the first one loads the model (~15-30 s more).
 
 **YuE2** writes a score (melody, chords and words in ABC) and sings it, at about real time. It
 chooses its own length up to 360 s, so leave `seconds` out unless the owner set a maximum. It
-sings only English (`en`) or Chinese (`zh`), its score sets the metre, and `bpm` and `key` are
+sings only English (`en`) or Chinese (`zh`), its score sets the meter, and `bpm` and `key` are
 hints. A YuE2 song can be changed afterwards with `edit_music` (style, words or score) and read
 with `track_score`. `make_loop` doesn't take it.
 
@@ -77,7 +77,7 @@ only when the owner asks for a song.
 
 **Writing the prompt.** Tags, not sentences or instructions. Cover several dimensions: a
 genre, a mood, two or three instruments, a timbre or texture word (warm, gritty, airy), and a
-production word (spacious reverb, lo-fi, cinematic), and for a song the voice. Put the tempo, key and metre in their own
+production word (spacious reverb, lo-fi, cinematic), and for a song the voice. Put the tempo, key and meter in their own
 arguments, never in the prompt.
 
 You cannot hear the result. Describe it from what you asked for, and offer a new seed or a

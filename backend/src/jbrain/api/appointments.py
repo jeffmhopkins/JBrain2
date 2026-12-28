@@ -107,7 +107,7 @@ async def list_appointments(
     include_cancelled: bool = True,
 ) -> list[AppointmentOut]:
     """In-scope appointments, soonest first. Defaults to the last year forward;
-    cancelled are included so the calendar can show them struck through."""
+    canceled are included so the calendar can show them struck through."""
     repo = get_appointments_repo(request)
     start = _parse(since) or (datetime.now(UTC) - _DEFAULT_HISTORY)
     rows = await repo.list_appointments(

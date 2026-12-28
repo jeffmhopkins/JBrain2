@@ -114,7 +114,7 @@
   .domain-dot { width: 7px; height: 7px; border-radius: var(--r-pill); flex: none; }
   .entity-kind { color: var(--text-2); }
 
-  /* Per-set icon-container treatments. --dc = domain colour, set inline. */
+  /* Per-set icon-container treatments. --dc = domain color, set inline. */
   [data-set="1"] .etype-icon { border-radius: var(--r-pill); background: color-mix(in srgb, var(--dc) 14%, transparent); color: var(--dc); }
   [data-set="2"] .etype-icon { border-radius: 11px; background: color-mix(in srgb, var(--dc) 18%, transparent); color: var(--dc); }
   [data-set="3"] .etype-icon { border-radius: var(--r-pill); background: transparent; border: 1px solid var(--border); color: var(--text-2); }
@@ -202,7 +202,7 @@
   </div>
 
 <script>
-  // ── Domain colour map (frontend/src/notes/modes.ts) ──────────────────────
+  // ── Domain color map (frontend/src/notes/modes.ts) ──────────────────────
   const DOMAIN = {
     general:  { dc: "var(--green)",  title: "General" },
     health:   { dc: "var(--rose)",   title: "Medical" },
@@ -257,9 +257,9 @@
   };
 
   const SET_NOTE = {
-    1: "Set 1 — outline glyph in a domain-tinted disc. Closest to today’s Lucide chrome; colour carries the domain, the ring keeps it soft.",
+    1: "Set 1 — outline glyph in a domain-tinted disc. Closest to today’s Lucide chrome; color carries the domain, the ring keeps it soft.",
     2: "Set 2 — duotone glyph in a rounded squircle. Filled bodies read at small sizes and feel a touch more “app”; still muted by the 18% tint.",
-    3: "Set 3 — single-weight monochrome glyph in a hairline disc. Most restrained: icons stay neutral, the domain dot alone carries colour.",
+    3: "Set 3 — single-weight monochrome glyph in a hairline disc. Most restrained: icons stay neutral, the domain dot alone carries color.",
   };
 
   // ── Sample search results (realistic JBrain content) ─────────────────────

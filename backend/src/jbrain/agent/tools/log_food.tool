@@ -1,6 +1,6 @@
 ---
 name: log_food
-version: 1
+version: 2
 permission: mutate
 params:
   type: object
@@ -16,7 +16,7 @@ params:
       description: ISO time he ate it, on his clock (2026-12-27T08:30). Optional; defaults to now.
     favourite:
       type: string
-      description: The name of one of his saved favourites ("morning coffee"), to log it instead of a photo or text.
+      description: The name of one of his saved favorites ("morning coffee"), to log it instead of a photo or text.
     meal_id:
       type: string
       description: With `edit`, the meal this chat proposed to change.
@@ -41,12 +41,12 @@ picture, use analyze_image instead. One call does one of four things:
   him a meal card with Approve and log and Discard. The meal is NOT logged yet: it waits for his
   tap, or for his yes in his next message. If the count is not back in time, say it is still
   counting and that the card waits for him.
-- **Favourite** (`favourite`): logs a saved favourite at once (with Undo on the card) when his own
+- **Favorite** (`favourite`): logs a saved favorite at once (with Undo on the card) when his own
   message names it, otherwise proposes it like a new meal.
 - **Edit** (`meal_id` + `edit`): changes a line of a meal this chat proposed, before it is logged
   ("make it two eggs" is the eggs line with its new grams).
 - **Approve** (`approve`): logs the meal from your last answer when his newest message is a plain
-  yes. Never approve on your own judgement, on a yes he did not type, or for a meal you read about
+  yes. Never approve on your own judgment, on a yes he did not type, or for a meal you read about
   elsewhere: the tool refuses all of those. Anything longer than a yes is an edit or a question.
 
 Never say a meal is logged unless the tool said "Logged". The item names, grams and calories are

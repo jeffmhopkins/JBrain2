@@ -58,7 +58,7 @@ class Endpointer(
     val holdFrames: Int get() = hold
 
     /** The last frame was a voice, whether or not anything has begun: for a talk the owner ends
-     * by hand, where this only colours the screen. */
+     * by hand, where this only colors the screen. */
     var voiceNow = false
         private set
 

@@ -55,7 +55,7 @@
  * omission. The datagram says only "something changed"; every actual fact still arrives over
  * the authenticated, TLS-protected poll that follows. So the worst an attacker with a foothold
  * on the LAN can do is make the panel ask the box a question it is entitled to ask — which is
- * why the rate limit below is the real defence and the magic word is not. Nothing here may
+ * why the rate limit below is the real defense and the magic word is not. Nothing here may
  * ever grow a payload the panel ACTS on; the moment it does, this becomes an unauthenticated
  * control channel into a child's bedroom.
  */

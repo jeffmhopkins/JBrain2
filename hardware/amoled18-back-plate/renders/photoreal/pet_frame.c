@@ -1,5 +1,5 @@
 /* One frame of the pet, drawn by the firmware's own face.c, as a PPM for the screen texture.
- * Usage: pet_frame <colour> <out.ppm> <form: 0 ostrich, 1 robot> [side]
+ * Usage: pet_frame <color> <out.ppm> <form: 0 ostrich, 1 robot> [side]
  * With "side" the figure is fitted into the 368 px square the firmware uses on its side
  * (display.c's landscape blit), still upright in the frame; the caller turns it. */
 #include "face.h"

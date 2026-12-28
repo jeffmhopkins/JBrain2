@@ -43,7 +43,7 @@ bool cadence_retry_due(uint32_t now_ms, uint32_t last_ms, uint32_t backoff_ms);
  *
  * `main.c` used to LATCH: one failed `apply_settings` set `box_answering = false`, and
  * `cadence_slice_ms(left, 0)` then slept out the whole remainder of the fifteen-minute cycle. The
- * defence was that this "puts an offline panel back on exactly the single-sleep behaviour it had
+ * defense was that this "puts an offline panel back on exactly the single-sleep behavior it had
  * before settings got their own cadence" — true, and right for a panel with no network. It is
  * wrong for a panel whose box is up, which is what 2026-09-29 was: the settings fetch failed at
  * 03:27 while the jpanel task went on polling the SAME BOX every thirty seconds, and the panel
@@ -59,5 +59,5 @@ bool cadence_retry_due(uint32_t now_ms, uint32_t last_ms, uint32_t backoff_ms);
  * to the base rate immediately rather than climbing back down.
  *
  * Saturating on purpose: `fails` is unbounded and an unguarded shift by 32 or more is undefined
- * behaviour, not a large number. */
+ * behavior, not a large number. */
 uint32_t cadence_backoff_ms(uint32_t base_ms, int fails, uint32_t cap_ms);

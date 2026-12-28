@@ -188,7 +188,7 @@ const band = (hi, lo) => `${smooth(hi)}L${lo.at(-1)[0].toFixed(1)},${lo.at(-1)[1
 
 // ---------- sleep ----------
 // A night as stage runs. Health Connect hands over slivers of a minute or two; the card merges
-// any run under 5 minutes into its longer neighbour so the shape survives at phone size.
+// any run under 5 minutes into its longer neighbor so the shape survives at phone size.
 const LEVEL = { awake: 0, rem: 1, light: 2, deep: 3 };
 function genNight(seed, total, mix) {
   const r = rng(seed), raw = [];
@@ -235,7 +235,7 @@ function merge(raw, min) {
 }
 const STAGE_COL = { awake: "var(--amber)", rem: "var(--teal)", light: "var(--light-stage)", deep: "var(--violet)" };
 
-// Smoothed hypnogram: one glowing line stepping between depth lanes, coloured by depth through a
+// Smoothed hypnogram: one glowing line stepping between depth lanes, colored by depth through a
 // vertical gradient (amber awake at the top, deep violet at the bottom).
 function hypnogram(n, w, h, o = {}) {
   const id = uid("h"), padL = o.labels ? 44 : 2, padR = 4, top = 8, bot = o.axis ? 20 : 6;
@@ -455,7 +455,7 @@ function mealSheet(s, i) {
   return `<div class="grab"></div><div class="lab">${g.slot} · ${clock(m.t)}</div><h3>${m.name}</h3>
   ${m.photo ? `<div class="sh-photo">${plate(400, 190)}</div>` : ""}
   <div class="sh-line"><div class="nm">${m.name.split(",")[0]}<small>${m.protein} g protein${m.fixed ? " · fixed by you" : ""}</small></div><b class="num">${m.kcal} kcal</b></div>
-  <span class="chipbtn">Fix a line</span><span class="chipbtn">${m.fav ? "★ In favourites" : "☆ Favourite"}</span><span class="chipbtn">Move to…</span>
+  <span class="chipbtn">Fix a line</span><span class="chipbtn">${m.fav ? "★ In favorites" : "☆ Favorite"}</span><span class="chipbtn">Move to…</span>
   <div class="stub">Meal sheet stub: the existing MealSheet opens here unchanged.</div><button class="done" data-close>Done</button>`;
 }
 function nightSheet(s) {
@@ -475,7 +475,7 @@ function phone(s, theme, renderToday) {
   <div class="ph-top"><span class="back">‹</span><h2>${s.title}${s.isToday ? "" : `<small>${s.date}</small>`}</h2><button class="dayb">‹</button><button class="dayb" ${s.next ? "" : "disabled"}>›</button></div>
   <div class="segtabs"><button class="on" data-tab="today">Today</button><button data-tab="trends">Trends</button><button data-tab="log">Log</button></div>
   <div class="ph-body"><div class="pane on" data-pane="today">${renderToday(s, theme)}</div><div class="pane" data-pane="trends">${trendsPane()}</div><div class="pane" data-pane="log">${logPane(s)}</div></div>
-  <div class="dock"><button>${ICON.weight}Weight</button><button>${ICON.fav}Favourites</button><button>${ICON.type}Type</button><button class="main">${ICON.photo}Photo</button></div>
+  <div class="dock"><button>${ICON.weight}Weight</button><button>${ICON.fav}Favorites</button><button>${ICON.type}Type</button><button class="main">${ICON.photo}Photo</button></div>
   <div class="scrim" data-close></div><div class="sheet"></div></div>`;
   return h;
 }

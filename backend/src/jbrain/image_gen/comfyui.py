@@ -122,7 +122,7 @@ _EDIT_GRAPHS: dict[str, tuple[str, _Binding]] = {
 }
 
 # ACE-Step's graph is one KSampler, with the music's own knobs on its text encoder: the tags,
-# BPM, key, metre, length and the planner's seed all ride node 5, the latent's length node 7.
+# BPM, key, meter, length and the planner's seed all ride node 5, the latent's length node 7.
 _MUSIC_ENCODE = "5"
 _MUSIC_LATENT = "7"
 _MUSIC_SAMPLER = "8"

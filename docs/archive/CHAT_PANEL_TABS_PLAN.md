@@ -84,7 +84,7 @@ coordinator's pick of the two offered, 2026-12-22, easy to move later).
   meantime, or the delete failed). A copy that fails raises, so nothing kept is deleted unsaved. A crew member's kept
   work is found in its transcript.
 - **The shelf:** *📌 Kept · N* under ＋ New chat once anything is kept (`agent/KeptShelf.tsx`),
-  tiles labelled with the chat they came from; a tap opens the card (a document whole) or the
+  tiles labeled with the chat they came from; a tap opens the card (a document whole) or the
   file, with a two-tap *Remove from Kept*. Routes: `GET /api/kept`, `GET /api/kept/{id}/file`,
   `DELETE /api/kept/{id}`, owner only.
 - **The delete prompt:** the Settings tab's *Tap again to delete* says how many kept artifacts

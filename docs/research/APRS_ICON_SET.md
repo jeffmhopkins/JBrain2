@@ -143,7 +143,7 @@ same exposure, so:
 | `/[` `\[` | person | Same object; `\[` adds an overlay slot for Baby/Skier/Runner/Hiker. |
 | `/^` `\^` | airliner | Side vs top view is a distinction without a difference in a plan-view outline set. |
 | `/W` `\W` | radome on a tower | Both are literally "NWS site". |
-| `/k` `\u` | box truck | Both are literally "truck"; `\u` adds an overlay slot (bulldozer, tanker, snowplough…). |
+| `/k` `\u` | box truck | Both are literally "truck"; `\u` adds an overlay slot (bulldozer, tanker, snowplow…). |
 | `/v` `\v` | van | Both are literally "van". |
 | `/z` `\z` | open pavilion | Same shelter; `\z` adds the overlay slot (clinic, morgue, triage…). |
 
@@ -393,7 +393,7 @@ export const APRS_GLYPHS: Record<string, string> = {
   '/n':
     '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/>',  // Node
   '/o':
-    '<path d="M4 20.5v-9l8-4.5 8 4.5v9Z"/><path d="M12 7V3.2"/><path d="M9.8 3.8a3.6 3.6 0 0 1 4.4 0"/><path d="M9.6 20.5V16h4.8v4.5"/>',  // Emergency operations centre
+    '<path d="M4 20.5v-9l8-4.5 8 4.5v9Z"/><path d="M12 7V3.2"/><path d="M9.8 3.8a3.6 3.6 0 0 1 4.4 0"/><path d="M9.6 20.5V16h4.8v4.5"/>',  // Emergency operations center
   '/p':
     '<path d="M6.5 9.6c0-3 2.5-5.2 5.5-5.2s5.5 2.2 5.5 5.2v2.8a5.5 5.5 0 0 1-11 0Z"/><path d="M6.6 9.8C4.6 8.8 4 6.2 5 4.6c1.5.4 2.6 1.5 3.2 2.8"/><path d="M17.4 9.8c2-1 2.6-3.6 1.6-5.2-1.5.4-2.6 1.5-3.2 2.8"/><circle cx="9.8" cy="11.4" r="0.8" fill="currentColor" stroke="none"/><circle cx="14.2" cy="11.4" r="0.8" fill="currentColor" stroke="none"/><path d="M12 13.8v1.4"/><path d="M9.9 15a2.6 2.6 0 0 0 4.2 0"/>',  // Dog / rover
   '/q':
@@ -419,15 +419,15 @@ export const APRS_GLYPHS: Record<string, string> = {
 
   // ─── ALTERNATE TABLE  \  — 79 codes with a standard meaning ────────────────────
   '\\!':
-    '<path d="M12 3.5 21.5 20H2.5Z"/><path d="M12 9.8v4.6"/><circle cx="12" cy="17.4" r="0.85" fill="currentColor" stroke="none"/>',  // Emergency   [overlay: centre]
+    '<path d="M12 3.5 21.5 20H2.5Z"/><path d="M12 9.8v4.6"/><circle cx="12" cy="17.4" r="0.85" fill="currentColor" stroke="none"/>',  // Emergency   [overlay: center]
   '\\#':
-    '<path d="M12 2 16.6 7.4 22 12 16.6 16.6 12 22 7.4 16.6 2 12 7.4 7.4Z"/>',  // Digipeater (green star)   [overlay: centre]
+    '<path d="M12 2 16.6 7.4 22 12 16.6 16.6 12 22 7.4 16.6 2 12 7.4 7.4Z"/>',  // Digipeater (green star)   [overlay: center]
   '\\$':
-    '<rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M5.4 9h1.8M16.8 15h1.8"/>',  // Bank or ATM   [overlay: centre]
+    '<rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M5.4 9h1.8M16.8 15h1.8"/>',  // Bank or ATM   [overlay: center]
   '\\%':
     '<path d="M2.5 20V11l4.6-2.6V11l4.6-2.6V20Z"/><path d="M12 20V4.6h2.9V20"/><path d="M5.2 14.4h1.4M9.8 14.4h1.4"/>',  // Power plant   [overlay: badge]
   '\\&':
-    '<path d="M12 2.5 21.5 12 12 21.5 2.5 12Z"/>',  // Gateway station   [overlay: centre]
+    '<path d="M12 2.5 21.5 12 12 21.5 2.5 12Z"/>',  // Gateway station   [overlay: center]
   '\\\'':
     '<path d="m12 3 2.2 4.6 5-.6-2.6 4.3 2.6 4.3-5-.6L12 20l-2.2-4.6-5 .6 2.6-4.3L4.8 7l5 .6Z"/>',  // Crash / incident site   [overlay: badge]
   '\\(':
@@ -441,13 +441,13 @@ export const APRS_GLYPHS: Record<string, string> = {
   '\\,':
     '<circle cx="12" cy="6.4" r="3"/><circle cx="7.2" cy="12" r="3"/><circle cx="16.8" cy="12" r="3"/><path d="M12 15v5.6"/>',  // Girl Scouts
   '\\-':
-    '<path d="M3.5 11 12 4.5l8.5 6.5V20.5h-17Z"/><path d="M17.6 7.6V3"/><path d="M15.6 4a3 3 0 0 1 4 0"/>',  // House (HF)   [overlay: centre]
+    '<path d="M3.5 11 12 4.5l8.5 6.5V20.5h-17Z"/><path d="M17.6 7.6V3"/><path d="M15.6 4a3 3 0 0 1 4 0"/>',  // House (HF)   [overlay: center]
   '\\.':
     '<circle cx="12" cy="12" r="8.5" stroke-dasharray="2.5 3"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/>',  // Ambiguous / indeterminate position
   '\\/':
     '<circle cx="12" cy="12" r="7"/><path d="M12 2v3.4M12 18.6V22M2 12h3.4M18.6 12H22"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/>',  // Waypoint destination
   '\\0':
-    '<circle cx="12" cy="12" r="9"/>',  // Circle (IRLP / EchoLink / WIRES)   [overlay: centre]
+    '<circle cx="12" cy="12" r="9"/>',  // Circle (IRLP / EchoLink / WIRES)   [overlay: center]
   '\\8':
     '<rect x="3.5" y="13" width="17" height="7.5" rx="1.5"/><path d="M7.6 4.6a6.5 6.5 0 0 1 8.8 0M10.1 7.8a3 3 0 0 1 3.8 0"/><path d="M12 10.4v.01"/>',  // Network node (802.11)   [overlay: badge]
   '\\9':
@@ -465,13 +465,13 @@ export const APRS_GLYPHS: Record<string, string> = {
   '\\@':
     '<circle cx="12" cy="12" r="1.8"/><path d="M12 10.2c0-3.6 1.8-6.6 6-6.6-2.8 1.7-4 3.8-4.1 6.6"/><path d="M12 13.8c0 3.6-1.8 6.6-6 6.6 2.8-1.7 4-3.8 4.1-6.6"/>',  // Hurricane / tropical storm
   '\\A':
-    '<rect x="3.5" y="3.5" width="17" height="17" rx="2"/>',  // Box   [overlay: centre]
+    '<rect x="3.5" y="3.5" width="17" height="17" rx="2"/>',  // Box   [overlay: center]
   '\\B':
     '<path d="M3 6.5h9.6a2.4 2.4 0 1 0-2.4-2.4"/><path d="M3 11.5h13"/><path d="M7 15.200000000000001v4.8M4.912 16.400000000000002l4.176 2.4M9.088000000000001 16.400000000000002l-4.176 2.4"/><path d="M15.5 15.200000000000001v4.8M13.411999999999999 16.400000000000002l4.176 2.4M17.588 16.400000000000002l-4.176 2.4"/>',  // Blowing snow
   '\\C':
     '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 3v5M12 16v5M3 12h5M16 12h5"/>',  // Coast Guard
   '\\D':
-    '<path d="M3 9.8 12 5l9 4.8"/><path d="M5 9.8V17h14V9.8"/><path d="M3 17h18"/><path d="M4.5 20.5h15"/>',  // Depot   [overlay: centre]
+    '<path d="M3 9.8 12 5l9 4.8"/><path d="M5 9.8V17h14V9.8"/><path d="M3 17h18"/><path d="M4.5 20.5h15"/>',  // Depot   [overlay: center]
   '\\E':
     '<path d="M3.5 21h17"/><path d="M8 21c0-3.6 3-4.2 3-7.4S8 9.6 8 6.4"/><path d="M14.5 21c0-3.6 3-4.2 3-7.4s-3-4-3-7.2"/>',  // Smoke / visibility
   '\\F':
@@ -489,7 +489,7 @@ export const APRS_GLYPHS: Record<string, string> = {
   '\\L':
     '<path d="M9 20.5 10 9h4l1 11.5Z"/><path d="M9.6 13h4.8"/><path d="M10 9V6.4h4V9"/><path d="M12 6.4V4"/><path d="M6.6 6 4.2 4.6M17.4 6l2.4-1.4M6.6 9.2H4M17.4 9.2H20"/><path d="M7 20.5h10"/>',  // Lighthouse
   '\\M':
-    '<path d="M12 2.8 4.5 5.8v6.4c0 4 3 6.8 7.5 8.5 4.5-1.7 7.5-4.5 7.5-8.5V5.8Z"/>',  // MARS   [overlay: centre]
+    '<path d="M12 2.8 4.5 5.8v6.4c0 4 3 6.8 7.5 8.5 4.5-1.7 7.5-4.5 7.5-8.5V5.8Z"/>',  // MARS   [overlay: center]
   '\\N':
     '<path d="M12 20.5V13"/><path d="M9 13h6l-1-4h-4Z"/><path d="M12 9V6.4"/><circle cx="12" cy="4.6" r="1.5"/><path d="M4 18c2.7-2 5.3 2 8 0s5.3-2 8 0"/>',  // Navigation buoy
   '\\O':
@@ -525,7 +525,7 @@ export const APRS_GLYPHS: Record<string, string> = {
   '\\`':
     '<path d="M7 14a3.5 3.5 0 0 1 .3-6.98 4.7 4.7 0 0 1 8.9-.5A3.9 3.9 0 0 1 17 14Z"/><path d="M8.5 16.6l0.0 3.2M12 16.6l0.0 3.2M15.5 16.6l0.0 3.2"/>',  // Rain
   '\\a':
-    '<path d="M12 2.5 21.5 12 12 21.5 2.5 12Z"/>',  // Diamond — organisation / affiliation   [overlay: centre]
+    '<path d="M12 2.5 21.5 12 12 21.5 2.5 12Z"/>',  // Diamond — organization / affiliation   [overlay: center]
   '\\b':
     '<path d="M3 6.5h9.6a2.4 2.4 0 1 0-2.4-2.4"/><path d="M3 11.5h11a2.4 2.4 0 1 1-2.4 2.4"/><circle cx="6" cy="18.4" r="0.9" fill="currentColor" stroke="none"/><circle cx="11" cy="19.4" r="0.9" fill="currentColor" stroke="none"/><circle cx="16" cy="18.2" r="0.9" fill="currentColor" stroke="none"/>',  // Blowing dust / sand
   '\\c':
@@ -549,9 +549,9 @@ export const APRS_GLYPHS: Record<string, string> = {
   '\\l':
     '<rect x="3.5" y="6" width="17" height="12" rx="1" stroke-dasharray="3 2.5"/>',  // Area symbol
   '\\m':
-    '<path d="M12 21v-6.6"/><rect x="3" y="4" width="18" height="10.4" rx="1.5"/>',  // Value signpost (3-digit)   [overlay: centre]
+    '<path d="M12 21v-6.6"/><rect x="3" y="4" width="18" height="10.4" rx="1.5"/>',  // Value signpost (3-digit)   [overlay: center]
   '\\n':
-    '<path d="M12 4 21 19.5H3Z"/>',  // Triangle   [overlay: centre]
+    '<path d="M12 4 21 19.5H3Z"/>',  // Triangle   [overlay: center]
   '\\o':
     '<circle cx="12" cy="12" r="4.5"/>',  // Small circle
   '\\p':
@@ -573,7 +573,7 @@ export const APRS_GLYPHS: Record<string, string> = {
   '\\y':
     '<path d="M3 8s3.6-4.6 9-4.6S21 8 21 8s-3.6 4.6-9 4.6S3 8 3 8Z"/><circle cx="12" cy="8" r="2"/><path d="M8.6 15.2c.6 3.2 1.8 5 3.4 5.9M15.4 15.2c-.6 3.2-1.8 5-3.4 5.9"/>',  // Skywarn
   '\\z':
-    '<path d="M2.5 11.5 12 4l9.5 7.5"/><path d="M5.5 11.5V20M18.5 11.5V20"/><path d="M3.5 20h17"/>',  // Shelter   [overlay: centre]
+    '<path d="M2.5 11.5 12 4l9.5 7.5"/><path d="M5.5 11.5V20M18.5 11.5V20"/><path d="M3.5 20h17"/>',  // Shelter   [overlay: center]
   '\\{':
     '<path d="M3 7.6c2-1.6 4-1.6 6 0s4 1.6 6 0 4-1.6 6 0"/><path d="M3 12.6c2-1.6 4-1.6 6 0s4 1.6 6 0 4-1.6 6 0"/><path d="M3 17.6c2-1.6 4-1.6 6 0s4 1.6 6 0 4-1.6 6 0"/>',  // Fog
 
@@ -622,7 +622,7 @@ export const APRS_OVERLAY_SLOT: Record<string, OverlaySlot> = {
   '\\': ["badge"],                // \\  GPS / navigation device
   '^': ["badge"],                 // \^  Aircraft (top view)
   '_': ["badge"],                 // \_  Weather station with digipeater
-  'a': ["centre", 15.7, 10.0],    // \a  Diamond — organisation / affiliation
+  'a': ["centre", 15.7, 10.0],    // \a  Diamond — organization / affiliation
   'c': ["badge"],                 // \c  CD triangle (RACES / CERT / SATERN)
   'h': ["badge"],                 // \h  Store / hamfest
   'i': ["badge"],                 // \i  Point of interest

@@ -240,7 +240,7 @@ button:focus-visible{outline:2px solid var(--steel);outline-offset:2px}
   const ta = $('ta');
   ta.addEventListener('input', () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 160) + 'px'; });
 
-  // Stand-in video: bright moving colour so the blur is tested against something that
+  // Stand-in video: bright moving color so the blur is tested against something that
   // repaints every frame, the way a playing <video> does.
   const cv = $('vid'), cx = cv.getContext('2d');
   let playing = true, t0 = performance.now(), paused = 0, pauseAt = 0;

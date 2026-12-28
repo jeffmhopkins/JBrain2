@@ -415,9 +415,9 @@ const neuronPoints = new THREE.Points(neuronGeo, neuronMat);
 cortex.add(neuronPoints);
 
 /* ----------------------------------------------------------------------------
-   2) SYNAPSE LINES — connect each neuron to a few nearest neighbours
+   2) SYNAPSE LINES — connect each neuron to a few nearest neighbors
    -------------------------------------------------------------------------- */
-// Build neighbour links with a coarse spatial hash for speed.
+// Build neighbor links with a coarse spatial hash for speed.
 const MAX_LINKS = 20000;
 const linkA = [];          // index of endpoint a
 const linkB = [];
@@ -511,7 +511,7 @@ const linkMat = new THREE.ShaderMaterial({
       float base = 0.0275 + uFire * 0.0875;
       float flick = 0.5 + 0.5*sin(uTime*3.0 + aSeed);
       // aAct is this endpoint's flood activation, so the segment lights from the
-      // firing neuron toward its neighbour — the ping travelling down the edge
+      // firing neuron toward its neighbor — the ping traveling down the edge
       float intensity = base * (0.5 + 0.5*flick) + aAct * 1.1;
       // RAM density deactivates synapses to switched-off neurons
       intensity *= 1.0 - smoothstep(uDensity - 0.02, uDensity + 0.02, aRank);
@@ -736,7 +736,7 @@ function updateTendrils(dt) {
 
 /* ============================================================================
    FLOOD-PING — activation ignites at a random neuron and floods hop-by-hop
-   through the synapse graph (BFS), so the brain fires in travelling cascades
+   through the synapse graph (BFS), so the brain fires in traveling cascades
    rather than all at once. GPU util drives how often floods spawn; LLM
    tokens/sec drive how fast each front propagates.
    ========================================================================== */
@@ -776,7 +776,7 @@ function spawnFlood(seed, speed, strength, branchK, maxHops, density) {
   let frontier = [seed];
   const cap = slot.order.length;
   for (let hop = 0; hop < maxHops && frontier.length && oi < cap; hop++) {
-    // gather every unvisited, ACTIVE neighbour of the current frontier (v, arrival)
+    // gather every unvisited, ACTIVE neighbor of the current frontier (v, arrival)
     const cand = [];
     for (let fi = 0; fi < frontier.length; fi++) {
       const u = frontier[fi], nb = adj[u], du = slot.dist[u];
@@ -809,7 +809,7 @@ function spawnFlood(seed, speed, strength, branchK, maxHops, density) {
   slot.speed = speed; slot.strength = strength; slot.active = true;
 }
 
-// A flood is a travelling SHELL, not a fill: only neurons within TAIL hops behind
+// A flood is a traveling SHELL, not a fill: only neurons within TAIL hops behind
 // the advancing wavefront glow (brightest right at the front, ramping to dark
 // behind it), so each cascade reads as a ring of fire sweeping through the graph.
 const FLOOD_TAIL = 8.0;

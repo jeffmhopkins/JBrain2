@@ -21,7 +21,7 @@ night); and a **vacuum** tool the pet uses to tidy loose blocks.
 ball", "turn red" act with no LLM; only open-ended input reaches the LLM, wrapped so a
 slow/failed model degrades to a friendly wiggle instead of a 500 — this is the fix for
 "talk does nothing"); **color change** on command (a `color` column, a palette action,
-and color words recognized inside `say`; the wall recolours the robot, rainbow cycling);
+and color words recognized inside `say`; the wall recolors the robot, rainbow cycling);
 and two **activities** — a **jump rope** (a real rope arc swings around the pet as it hops)
 and a **playable synth** (a keyboard fixture with mouse-clickable pentatonic keys, WebAudio
 tones, and the pet playing it — on command and on its own). The phone Control screen gains
@@ -137,7 +137,7 @@ Biases behavior selection by time of day. The manual light switch overrides. (De
 day/night lighting deferred from v1.)
 
 **Change color on command.** "Turn red" / "go blue" / "rainbow!" by voice, a phone palette,
-or a wall click → the wireframe + glow recolours instantly; sticks until changed (a `color`
+or a wall click → the wireframe + glow recolors instantly; sticks until changed (a `color`
 on durable state). Prime cause-and-effect delight.
 
 ## Borrowed patterns (prior-art hybrid, keeping our robot)

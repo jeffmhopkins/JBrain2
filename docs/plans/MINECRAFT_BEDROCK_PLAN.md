@@ -291,7 +291,7 @@ short section added to this doc.
 
 7. **Map and biome inputs** (for M8):
    - Where does a block→color table come from? Does BDS ship a vanilla pack with usable
-     textures or map colours, or do we keep our own table?
+     textures or map colors, or do we keep our own table?
    - Do `cubiomes` biome answers (Java 1.18+ generation) match `locate biome` on the
      known-seed world at ~10 sample points?
 
@@ -367,7 +367,7 @@ also reachable over the debug router (§3a).
     marketing number: BDS `1.26.52.3` is "Minecraft Bedrock Edition **26.52** … Changelog".
     So the box can find the article for the new version and show:
     - a **short "what changed"**: the first few bullet points of that article, taken
-      **verbatim**, with no model summarising them;
+      **verbatim**, with no model summarizing them;
     - a **Release notes** link to the full article.
 
     If the article isn't posted yet, the card says "release notes not published yet" and
@@ -390,7 +390,7 @@ also reachable over the debug router (§3a).
     down mid-session, no leave line is ever logged, so on startup any open session is
     closed at the last time the server was seen running. Totals never count downtime.
   - **Lifetime stats** (deaths and causes, mobs killed, blocks mined and placed, distance
-    travelled) appear here **once the M5 add-on exists**. Bedrock keeps no player
+    traveled) appear here **once the M5 add-on exists**. Bedrock keeps no player
     statistics and its console exposes none, so they can only be counted by the
     behavior-pack script from in-game events. They feed the same per-player rows, and
     Dave's `playtime / leaderboard` tool (§3b).
@@ -863,7 +863,7 @@ win:
     and owners are fenced.
   - **Cost, in game:** both look within 48 blocks of the asker first, free (the
     Tricorder's short-range scan). If that finds nothing and the ask reaches farther (no
-    radius, a wider one, or a centre elsewhere), the search is a deep scan through
+    radius, a wider one, or a center elsewhere), the search is a deep scan through
     `scans.deep_scan`: a repeat of the same search from within 256 blocks is free, and a
     search that matched nothing anywhere is given back (as §M23's unknown item id). An
     owner Dave hasn't learned yet is said, and costs nothing.
@@ -1091,7 +1091,7 @@ the log starts as soon as it's cheap to (right after M2/M3). M8 draws it.
     of play sessions.
 - **What it gives:**
   - **M8 map layers:** *explored by* (one player, or everyone, each in their own
-    colour), *trail* (a session's path, or a day's), and *heat* (where time was spent).
+    color), *trail* (a session's path, or a day's), and *heat* (where time was spent).
   - **Dave and the agent:** "where was I an hour ago?", "how did I get to that village?",
     "has anyone been east of the river?" (the M6 `my_track` and `explored_by` tools).
   - **PWA:** each player's lifetime stats gain distance traveled per dimension.
@@ -1500,7 +1500,7 @@ biomes.**
 - **Layers**:
   - `terrain` (top blocks)
   - `biome`, from the per-subchunk biome palettes (`Data3D`), using the conventional
-    biome-map colours with a legend
+    biome-map colors with a legend
   - `height` (contours)
   - `slice@Y`, a cave or ore layer, which is gated by fair play (§3b)
   - `explored`, the fog of war: what has been generated at all
@@ -1959,7 +1959,7 @@ The private chest is the design below. The cargo chest follows it.
 - **The private chest itself** is a custom block, `jbrain:td_chest`, with a `color` state. Its
   model and colors come in the join-download resource pack (§3c rule 2).
   - **Dyeing:** use a dye on it (`playerInteractWithBlock`) to set the color, which
-    switches the chest to that colour's channel. A channel's items stay in its vault, so
+    switches the chest to that color's channel. A channel's items stay in its vault, so
     re-dyeing a chest never moves or loses anything.
   - Breaking the chest drops only the chest; the contents stay in the vault.
 - **Spike first (an M0-style check, needs a player):**
@@ -1984,7 +1984,7 @@ The private chest is the design below. The cargo chest follows it.
     receiver. An existing sender is never silently promoted, so items never start
     piling up somewhere unexpected.
   - **Re-dyeing follows the same rule:** a cargo chest dyed to a new color becomes that
-    colour's receiver only if the colour has none, and otherwise it's a sender. Its
+    color's receiver only if the color has none, and otherwise it's a sender. Its
     contents stay in it either way.
 - **Moves are real `Container.moveItem` calls**, stable, run inside one script tick.
   Items keep all their data and can't be duplicated.
@@ -1994,7 +1994,7 @@ The private chest is the design below. The cargo chest follows it.
   unloaded area (another dimension, a far base) is kept loaded with a `tickingarea`.
   - There's one receiver per player per color, so one ticking area each. BDS limits how
     many ticking areas there are, so each player gets a small number of **active
-    colours** (for example 4).
+    colors** (for example 4).
   - That limit is also a natural cost lever.
 - **The container:** a custom block with an inventory, if the M11 spike shows custom
   blocks can hold one on stable and hoppers see it. Otherwise it's a vanilla barrel the
@@ -3057,12 +3057,12 @@ and dig, with no deep scan spent. Chests and containers stay on `mc_find_item`'s
   - **Dave:** `mc_tricorder_scan` v2 gains `status` (read-only; in game only the asker's
     own): what it scans for, the reach (16 across, and the y range 16 up and down from
     where they stand, cut at the world's floor and ceiling), and what the last scan found
-    with the held Tricorder's distance (across, to the block's centre), the compass word
+    with the held Tricorder's distance (across, to the block's center), the compass word
     and how far below or above them it is; offline, that it picks up again when they're
     back on. `mc_show_map` v3 gains the focus `scan` (the gamertag in `label`): the card is
-    centred on the scanner and draws the scan live. Prompt `agent-minecraft-dave-v23` (merged with §M4e's v22).
+    centered on the scanner and draws the scan live. Prompt `agent-minecraft-dave-v23` (merged with §M4e's v22).
   - **The map** (DESIGN.md "The Tricorder's live scan on the Minecraft map"): every online
-    scanner's 33 × 33 square (viewfinder corners and a hairline in their colour, a 10 %
+    scanner's 33 × 33 square (viewfinder corners and a hairline in their color, a 10 %
     wash while something's found), the found block in §M21's target grammar, the bearing
     only for the tapped player, and the waypoint under a scan hidden. One plate,
     *BlockyFox · Scanning: diamond* (*· none nearby*), in the name's place, falling back

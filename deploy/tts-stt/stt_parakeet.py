@@ -79,7 +79,7 @@ SLOT_WAIT_S = 30.0
 # A remainder shorter than this joins the chunk before it: a sliver of trailing noise decoded
 # on its own comes back as an invented word ("Uh", "Yeah.").
 MIN_TAIL_S = 5
-# The leveller (`level`) ahead of the model, tuned on this model with LibriSpeech made quiet,
+# The leveler (`level`) ahead of the model, tuned on this model with LibriSpeech made quiet,
 # uneven and noisy (docs/plans/PARAKEET_STT_PLAN.md): 10 ms windows. The room is the 10th
 # percentile window, loud speech the 95th of those LEVEL_SPEECH_DB over it. Anything louder
 # than LEVEL_BELOW_DB under loud speech, and never within LEVEL_OVER_ROOM_DB of the room, is

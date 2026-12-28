@@ -130,7 +130,7 @@ def _note(conn: sqlalchemy.Connection, domain: str, body: str, state: str = "ind
 
 def _seed_health_tracker(conn: sqlalchemy.Connection) -> dict[str, str]:
     """A logged meal with a photo, an extract, an answer, a chunk and a fact (which another
-    note's fact supersedes into), a held meal, a weigh-in, a usual and a favourite: the
+    note's fact supersedes into), a held meal, a weigh-in, a usual and a favorite: the
     tracker as F4 left it, all in health."""
     ids: dict[str, str] = {
         "meal_note": _note(conn, "health", "2 eggs"),

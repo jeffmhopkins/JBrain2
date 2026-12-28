@@ -12,7 +12,7 @@
  * standing in for `talk.c`'s request), the recogniser (the page's buttons stand in for the
  * phrases and the VAD), the screen's dim/dark stages, and the accelerometer (a tilt slider, upright
  * only — the lean and the head's righting, not the quarter turns). Calibration, the maintenance
- * gestures, voice actions and colours are not modelled at all.
+ * gestures, voice actions and colors are not modeled at all.
  *
  * TIME IS THE SCRIPTED BOX'S CLOCK. Everything — the engine's waits, the box's latency, the
  * render frame — advances through `advance()`, which ticks the arbiter and calls the frame every

@@ -80,3 +80,9 @@ they disagree the code and docs here are fixed to match it.
     agent (owner, 2026-10-17). Read the PR's comments anyway, and work any GitHub issue that
     names a PR you opened ("Introduced in #N") as a new PR: failing test first, `Fixes #N`,
     merge, deploy, verify. See `docs/reference/PROCESS.md` "Review".
+13. **American English spelling everywhere people read** — UI, what the panels, watch and
+    phone say, prompts, tool text, docs, comments (*color*, *favorite*, *canceled*, *-ize*).
+    Stored values and outside contracts keep theirs (a `cancelled` status in the database,
+    `CancelledError`, a merged migration). `python3 scripts/american_spelling.py` runs in
+    the `docs` CI job and fails on a British spelling; `--fix` rewrites them. See
+    `docs/reference/DEVELOPMENT.md` "Spelling".

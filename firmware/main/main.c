@@ -106,7 +106,7 @@ static unsigned s_relinks;
  * nothing, and the socket's own events (`{"t":"ev"}`) say when there is something to ask. */
 #define PUSH_SETTLED_MS (60 * 1000)
 /* THE WIDEST THE SETTINGS ASK GETS WHILE THE BOX IS NOT ANSWERING, doubling from `POLL_PERIOD_MS`.
- * The old behaviour was to stop asking for the rest of the fifteen-minute period, which is
+ * The old behavior was to stop asking for the rest of the fifteen-minute period, which is
  * `cadence_backoff_ms`'s whole story; this is the other end of the trade.
  *
  * A minute, because the thing being protected is the BOX and not the panel. Fifteen minutes of

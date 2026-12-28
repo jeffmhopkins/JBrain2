@@ -4,7 +4,7 @@ It holds the session maker + embed client and forwards to the existing
 `external.research_corpus` / `external.corpus` callables (list / search / fetch / delete),
 so the API router depends on one collaborator on `app.state` (the `RunLogReader` precedent)
 and a unit test can inject a fake without monkeypatching module internals. It adds no
-behaviour of its own — the RLS scoping lives in the corpus functions (reads build the
+behavior of its own — the RLS scoping lives in the corpus functions (reads build the
 `external` scope from `principal_id`; deletes run under the caller-supplied owner context).
 """
 

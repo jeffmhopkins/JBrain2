@@ -1950,7 +1950,7 @@ async def _run_tool_eval(
 # One eval at a time: a run is hundreds of calls, and two at once would hold two of the workshop
 # slots the box's own note and wiki work runs in. Set when a run is accepted and cleared by the job
 # however it ends, including a failure while it builds the prompt, since a guard left set would 409
-# every later run until a restart the owner can't do. Job tasks are only cancelled at process exit,
+# every later run until a restart the owner can't do. Job tasks are only canceled at process exit,
 # which resets it.
 _TOOL_EVAL_RUNNING = asyncio.Event()
 

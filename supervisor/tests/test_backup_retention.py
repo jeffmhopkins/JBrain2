@@ -147,7 +147,7 @@ def test_older_than_keep_days_goes(tmp_path: Path) -> None:
 
 
 FAKE_DOCKER = r"""#!/bin/sh
-# Stands in for the docker CLI backup.sh calls; behaviour set by FAKE_* env vars.
+# Stands in for the docker CLI backup.sh calls; behavior set by FAKE_* env vars.
 # The blob sync runs the REAL script backup.sh hands to `sh -c`, on FAKE_VOLUME.
 case "$1" in
   compose)

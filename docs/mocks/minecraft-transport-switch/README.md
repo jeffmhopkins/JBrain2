@@ -9,7 +9,7 @@
 > ("Power Pack teleport"). The off line keeps *Saved places still work with the Tricorder*,
 > and the switch is offered at creation. Built as `TransportRow` in
 > `frontend/src/screens/MinecraftWorlds.tsx`. The independent review is `REVIEW.md` in this
-> folder. Behaviour source:
+> folder. Behavior source:
 > `docs/plans/MINECRAFT_BEDROCK_PLAN.md` §M10, "Teleport to a known place, one Power Pack per
 > trip" and its "Shipped (wave mc-transport, 2026-10-11)" note, which ends *Next: the PWA
 > toggle, through its own GUI gate.*
@@ -68,8 +68,8 @@ default is on), so a normal world's glance lines don't grow.
 
 - **Every variant:**
   - The light PNGs are re-taken. The first set lost the 13 % tints (the rose refusal, the
-    steel switch track) when they were reduced to 256 colours. They are now palette PNGs
-    that keep every frequent exact colour.
+    steel switch track) when they were reduced to 256 colors. They are now palette PNGs
+    that keep every frequent exact color.
   - The toast is shorter, and *Power&nbsp;Pack* never breaks, so the On line has no lone
     *Pack.*
   - A new **Worlds list** state (`scr=list`) shows the glance with teleport off: *… ·

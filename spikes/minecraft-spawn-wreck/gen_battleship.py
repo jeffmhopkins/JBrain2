@@ -1,5 +1,5 @@
 """The mothership over spawn, Battlestar-style: a long slab-sided gunmetal carrier.
-An armoured prow, a dorsal spine of twin turrets, a stepped command tower, a flight
+An armored prow, a dorsal spine of twin turrets, a stepped command tower, a flight
 pod on each flank with a lit hangar slot, and a blue-glowing engine cluster. Battle-damaged
 but still flying, hanging over spawn. Axis-aligned (nose +x) so the slab sides stay crisp. Hollow shell.
 
@@ -43,7 +43,7 @@ solid |= cbox(30, 172, -12.5, -9, 7, 2)  # ventral keel
 # flight pods: slabs off each flank, tapering at their forward ends
 pods = cbox(56, 138, -6, 6, 25, 3, zmin=11.5) & ((X <= 126) | (AZ <= 25 - (X - 126) * 0.9))
 solid |= pods
-# prow: armoured head, top sloping down to a flat, bevelled nose
+# prow: armored head, top sloping down to a flat, beveled nose
 top = 16 - np.maximum(0, X - 156) * 0.16
 prow = (X >= 156) & (X <= 204) & (Y >= -13) & (Y <= top) & (AZ <= 18 - np.maximum(0, X - 186) * 0.15)
 prow &= (np.abs(AZ - 9) - 5) + (np.abs(Y - (top - 13) / 2) - ((top + 13) / 2 - 5)) <= 5
@@ -156,7 +156,7 @@ def top_y(x, z):
     return None
 
 
-TURRET_SPOTS = []  # (centre x, centre z, facing: +1 starboard / -1 port, deck y)
+TURRET_SPOTS = []  # (center x, center z, facing: +1 starboard / -1 port, deck y)
 
 
 def turret(cx, cz, ybase, face):
@@ -212,7 +212,7 @@ for y in (-8, 8):  # pipe runs along the spine flanks
                 blocks.setdefault((x, y, (13) * side), "polished_basalt")
 
 # navigation lights: red to port, green to starboard, at the prow, the pod tips and
-# the stern. In-game a coloured glass pane over a sea lantern reads as a coloured lamp.
+# the stern. In-game a colored glass pane over a sea lantern reads as a colored lamp.
 NAV = []
 
 
@@ -344,7 +344,7 @@ for x in range(108, 113):
     put(x, -1, 5, "cyan_concrete")
 INTERIOR_SHOTS["in_medbay"] = ((101.5, 0.62, 4.5), (115, -0.7, 10), 16)
 
-# armoury, starboard, x 120..140: racks and crates
+# armory, starboard, x 120..140: racks and crates
 walls(120, 140, -1, 2, 3, 12, "polished_deepslate")
 clear(121, 139, -1, 2, 4, 11)
 door(124, 3)
@@ -433,7 +433,7 @@ for x in (42, 46):
         put(x, 25, z, "sea_lantern", force=True)
 INTERIOR_SHOTS["in_bridge"] = ((40.8, 21.9, -4.2), (49, 20.8, 1.5), 14)
 
-# combat information centre, the tier below the bridge
+# combat information center, the tier below the bridge
 for x in range(35, 56):
     for z in range(-7, 8):
         put(x, 15, z, "black_concrete", force=True)
@@ -471,12 +471,12 @@ clear(54, 60, -7, -3, 2, 8)  # keep the crate stacks off the foot of the ladder
 ladder(57, 5, -7, 8, 0, 1, holes=(-2, 4))
 blocks.pop((57, -1, 3), None)  # door from the corridor
 blocks.pop((57, 0, 3), None)
-# shaft 2: upper deck -> up through the neck and tower tier -> combat centre
+# shaft 2: upper deck -> up through the neck and tower tier -> combat center
 for y in range(5, 16):
     blocks.pop((37, y, -5), None)
 ladder(37, -5, 5, 15, 0, -1, holes=(11, 15))
 put(37, 16, -6, "gray_concrete", force=True)
-# shaft 3: combat centre -> bridge
+# shaft 3: combat center -> bridge
 for y in range(16, 20):
     blocks.pop((40, y, -4), None)
 ladder(40, -4, 16, 19, 0, -1, holes=(19,))
@@ -650,7 +650,7 @@ for x in range(123, 137, 4):
     put(x, 2, -19, "shroomlight")
 INTERIOR_SHOTS["in_readyroom"] = ((123, 0.62, -16.5), (135, -0.5, -22), 16)
 
-# maintenance bay, starboard pod forward of the hangar (x 122..137), off the armoury;
+# maintenance bay, starboard pod forward of the hangar (x 122..137), off the armory;
 # the pod breach blows its outer wall open
 clear(130, 130, -1, 0, 12, 12)
 walls(121, 137, -1, 3, 13, 24, "gray_concrete")
@@ -684,7 +684,7 @@ def was_solid(x, y, z):
     return 0 <= i < NX and 0 <= j < NY and 0 <= k < NZ and bool(solid[i, j, k])
 
 
-BREACHES = [  # centre (local), radius: holes punched through the plating
+BREACHES = [  # center (local), radius: holes punched through the plating
     ((50, 3, -14), 6.5),  # port flank, aft of the tower
     ((176, 6, 17), 7.3),  # starboard prow
     ((128, 1, 25), 6.0),  # starboard flight pod, forward of the hangar

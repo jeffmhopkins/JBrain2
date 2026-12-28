@@ -55,7 +55,7 @@ means the repo giving up owning the append's, and that is a bigger change than t
 
 0204's unprompted ADDITION takes the thread by the other door (`reopen`, from `settled`)
 and so inherits this same window, with one consequence of its own: the note's thread
-reads *analysing* in the PWA for the whole `STALE_CONVERSATION` before the reclaim, where
+reads *analyzing* in the PWA for the whole `STALE_CONVERSATION` before the reclaim, where
 before it simply stayed settled and lost his words. Only on a process death — an ordinary
 exception in the append returns an `OwnerReply` with `claimed` set, and `/chat` runs
 `close_owner_reply` on it, which settles the thread on the way out. Named here rather than
@@ -1467,7 +1467,7 @@ async def settle_conversation(
     `sweep_note` says why: `entity_mentions.chunk_id` is ON DELETE CASCADE, so a
     re-ingest of the note wipes that chunk generation outright.
 
-    **The gate: fail toward not sweeping.** Every degraded ending lands on the behaviour
+    **The gate: fail toward not sweeping.** Every degraded ending lands on the behavior
     this producer had before R3 — facts commit, projections run, nothing is retracted:
 
     - `state != SETTLED`: `state_for_stop` gives `SETTLED` to a clean stop alone, so a

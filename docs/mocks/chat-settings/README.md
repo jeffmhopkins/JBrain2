@@ -2,7 +2,7 @@
 
 Three calmer versions of a chat's Settings tab (the left-swipe panel), after the owner's
 screenshots of the old one: every setting a full card with a paragraph of help, caps
-section labels, grey and white row titles mixed, uneven bottom padding, and a section label
+section labels, gray and white row titles mixed, uneven bottom padding, and a section label
 showing through under the tab bar when scrolled. Interactive on the Claude canvas *Chat
 settings, three calmer layouts*; the `.dc.html` files are its artboards, kept as the record.
 

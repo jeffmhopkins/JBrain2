@@ -10,7 +10,7 @@ import gen  # the static mock's CSS, map and chat chrome (importing it rebuilds 
 HERE = Path(__file__).parent
 
 PLANES = [
-    # tail, x, y, heading, colour, nm, alt ft
+    # tail, x, y, heading, color, nm, alt ft
     ("N100DZ", 192, 112, 249, "#ff6b6b", 12.0, 7200),
     ("XSN82", 232, 52, 341, "#7fb2ff", 20.8, 15700),
     ("N615AJ", 282, 92, 142, "#7fb2ff", 23.3, 7650),

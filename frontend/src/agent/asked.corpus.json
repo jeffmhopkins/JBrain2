@@ -562,8 +562,8 @@
       "out": "a\nb\u2028A: c"
     },
     {
-      "in": "Two options:\nA: the cardiologist\nB: the paediatrician",
-      "out": "Two options:\nA: the cardiologist\nB: the paediatrician"
+      "in": "Two options:\nA: the cardiologist\nB: the pediatrician",
+      "out": "Two options:\nA: the cardiologist\nB: the pediatrician"
     },
     {
       "in": "Q: which one?",

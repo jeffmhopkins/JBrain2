@@ -123,7 +123,7 @@ async def decode(line: bytes | str) -> dict[str, Any] | None:
 
 
 def permission_reply(params: object) -> dict[str, Any]:
-    """`allow_always`, else `allow_once`, else cancelled: the sandbox is the boundary."""
+    """`allow_always`, else `allow_once`, else canceled: the sandbox is the boundary."""
     options = params.get("options") if isinstance(params, dict) else None
     for kind in ("allow_always", "allow_once"):
         for option in options if isinstance(options, list) else []:

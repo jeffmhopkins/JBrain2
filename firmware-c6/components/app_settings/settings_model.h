@@ -74,7 +74,7 @@ bool settings_notif_row_live(int row, bool accept);
 const char *settings_rotate_note(bool on, bool available);
 
 /* ---- touch calibration (0.0.18, mock Calib.dc.html) ----
- * A cross at each corner, tapped until three taps agree, BOOT cancelling. The four corners are the
+ * A cross at each corner, tapped until three taps agree, BOOT canceling. The four corners are the
  * mock's outer knots (44 and 436 px in from the glass's edges): far enough apart to fit a scale
  * and a shear, inside the bezel's reach. The fit itself is svc_calib's. */
 #define CAL_TARGETS 4

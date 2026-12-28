@@ -98,7 +98,7 @@ class Agent:
             }
         )
 
-    # --- OpenCode's behaviour ---
+    # --- OpenCode's behavior ---
 
     def handle(self, msg: dict[str, Any]) -> None:
         self.received.append(msg)

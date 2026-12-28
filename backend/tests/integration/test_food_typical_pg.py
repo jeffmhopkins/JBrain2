@@ -95,7 +95,7 @@ async def test_the_day_carries_the_owners_own_week_at_this_hour(
         # A day whose week holds nothing has no "usual" at all, never a zero.
         empty = await repo.day(owner, DAY - timedelta(days=150), 0, now=NOW)
         assert empty.typical_eaten is None and empty.typical_burned is None
-        # The route carries the fields; the favourite flag rides on every meal.
+        # The route carries the fields; the favorite flag rides on every meal.
         got = client.get("/api/food/day", params={"date": d1.isoformat()}).json()
         assert "typical_eaten" in got and got["meals"][0]["favourite"] is False
     finally:

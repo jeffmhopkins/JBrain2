@@ -5,7 +5,7 @@
 > Decision: **B**, with C's player table (owner, 2026-10-10). Three variants below
 > (revision 2, after an independent review). The chosen one becomes the binding spec for
 > M1's frontend, and its reasoning lands in `docs/reference/DESIGN.md` in the implementing
-> PR. Behaviour source:
+> PR. Behavior source:
 > `docs/plans/MINECRAFT_BEDROCK_PLAN.md` §M1.
 
 These are three interactive mocks of a **Minecraft** surface on the Ops screen. They cover:
@@ -287,7 +287,7 @@ The reviewer's assessment, recorded here as written in substance:
 > world slots (M2), backups and restore (M3), remote play (R1) and the companion (M4–M8) all
 > land on this surface, and DESIGN already records the Data screen being lifted off Ops when
 > it grew. A, when it opens itself for an update, was ~1,450 px — 1.8 phone screens, every
-> Mojang release. B is the only variant that uses the centre Dialog for the riskiest act
+> Mojang release. B is the only variant that uses the center Dialog for the riskiest act
 > (disconnecting family mid-game), and it held up best at 320 px.
 
 ## Recommendation (revised)

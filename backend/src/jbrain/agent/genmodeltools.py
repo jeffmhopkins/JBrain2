@@ -182,8 +182,8 @@ def report(render: ImageRenderService, off: frozenset[str] = frozenset()) -> str
             f"{_line(m, render.installed(m.id), m.id in off)} model={_music_arg(m.id, off)}."
         )
     parts.append(
-        f"Length {MUSIC_MIN_S:g} to {MUSIC_MAX_S:g} s; BPM, key and metre are arguments. YuE2 is"
-        " the exception: it chooses its own length up to 360 s, its score sets the metre, and"
+        f"Length {MUSIC_MIN_S:g} to {MUSIC_MAX_S:g} s; BPM, key and meter are arguments. YuE2 is"
+        " the exception: it chooses its own length up to 360 s, its score sets the meter, and"
         " make_loop doesn't take it. With no `model`, a song with lyrics goes to YuE2 and"
         " anything else to ACE-Step; an ACE-Step take the owner isn't happy with is worth"
         " trying again on YuE2."

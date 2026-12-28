@@ -17,7 +17,7 @@
  * reached, with the score it started at.
  *
  * Pure, and host-tested. Coordinates are field pixels from its top-left (`fw` by `fh`), which
- * `game.c` turns into the centred ones the figure is placed by; `face.c` draws it. */
+ * `game.c` turns into the centered ones the figure is placed by; `face.c` draws it. */
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -55,7 +55,7 @@ enum { JET_LASER_OFF = 0, JET_LASER_WARN, JET_LASER_ON };
 typedef struct {
     float x, w;    /* left edge and width, px */
     float gap;     /* the opening, px, where there is one */
-    float y0, y1;  /* the kind's heights: a gap's centre, a tower's length, a window, a path */
+    float y0, y1;  /* the kind's heights: a gap's center, a tower's length, a window, a path */
     float amp;     /* a slide's or a tunnel's swing */
     float rate;    /* a slide's speed (rad/s), a riser's (px/s), a tunnel's waves */
     float len, va; /* a spinner's half-length and turn rate */
@@ -85,7 +85,7 @@ typedef struct {
     float burn;         /* how hard he is climbing, 0..1: the flame */
     float fw, fh;       /* the field, as the last step had it */
     float scroll;       /* px scrolled, for the backdrop's parallax */
-    float last_gap;     /* the last pipe's gap centre, so the next one is somewhere else */
+    float last_gap;     /* the last pipe's gap center, so the next one is somewhere else */
     jet_obj_t obj[JET_MAX_OBJ];
 } jet_t;
 

@@ -269,7 +269,7 @@ export const parseKnown = (raw) => {
 };
 
 // The unlocks after a look at what the player carries: never fewer than before, sorted
-// so an unchanged set is recognisably the same.
+// so an unchanged set is recognizably the same.
 export const unlocksFrom = (known, typeIds) => {
   const out = new Set(known);
   out.add("tricorder");

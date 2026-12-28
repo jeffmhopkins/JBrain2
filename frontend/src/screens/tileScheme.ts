@@ -5,7 +5,7 @@
 
 export type TileScheme = "dark" | "light";
 
-/** The tiles' credit, which OpenStreetMap's licence and CARTO's free tiles both require. */
+/** The tiles' credit, which OpenStreetMap's license and CARTO's free tiles both require. */
 export const MAP_CREDIT = "© OpenStreetMap contributors © CARTO";
 
 const TILE_SCHEME_KEY = "jbrain.map.tileScheme";

@@ -9,7 +9,7 @@ The code lives only in this process's memory, never on disk or in the database, 
 `/sql` or a backup can read derives it, and a restart simply closes the window. The api runs
 one process, so this is the one copy.
 
-Both directions of the exchange are bound to the code with labelled MACs: the phone's over
+Both directions of the exchange are bound to the code with labeled MACs: the phone's over
 its certificate request, the box's over the phone's MAC and everything it hands back. The
 labels stop either side's MAC being reflected as the other's.
 

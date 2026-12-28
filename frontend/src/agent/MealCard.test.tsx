@@ -82,7 +82,7 @@ describe("meal_card", () => {
     expect(await screen.findByText("Discarded")).toBeInTheDocument();
   });
 
-  it("waits while counting, and offers Undo for a favourite logged at once", async () => {
+  it("waits while counting, and offers Undo for a favorite logged at once", async () => {
     vi.spyOn(api, "foodMeal").mockResolvedValue(meal({ status: "estimating", items: [] }));
     render(<ToolView payload={view({ ...CARD, status: "estimating", items: [] })} />);
     expect(screen.getByText("Counting calories…")).toBeInTheDocument();
@@ -112,7 +112,7 @@ describe("meal_card", () => {
     expect(SHARE_WITHHELD_VIEWS.has("meal_card")).toBe(true);
   });
 
-  it("offers no Undo for an older day's favourite, and logs a filled-in failed count", async () => {
+  it("offers no Undo for an older day's favorite, and logs a filled-in failed count", async () => {
     const old = "2020-01-01T08:00:00Z";
     vi.spyOn(api, "foodMeal").mockResolvedValue(meal({ approved_at: old, eaten_at: old }));
     render(

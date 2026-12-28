@@ -140,7 +140,7 @@ def defang_handoff_labels(text: str) -> str:
 
 def handoff_message(request: str, *, heard: str = "", relayed: bool = False) -> str:
     """The new chat's first message. The owner's heard words stand as his own; jerv light's
-    text is labelled as its own whenever it is not simply his words, and as relayed after a
+    text is labeled as its own whenever it is not simply his words, and as relayed after a
     web read, with the headers it could forge made inert."""
     heard, request = heard.strip(), request.strip()
     passed = defang_handoff_labels(defang_relay_header(defang_owner_marker(request)))

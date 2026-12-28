@@ -118,7 +118,7 @@ async def test_a_failed_line_stops_the_rest() -> None:
 
     with pytest.raises(nar.NarrationError, match="ConnectError"):
         await nar.synthesize(["One.", "Bad.", "Two."], voice=None, fetch=fetch)
-    assert finished == []  # the lines speaking beside it were cancelled, not left to run
+    assert finished == []  # the lines speaking beside it were canceled, not left to run
 
 
 async def test_an_unexpected_error_surfaces_bare() -> None:

@@ -3464,7 +3464,7 @@ def test_chat_runs_the_selected_agents_prompt_and_only_its_tools(
     assert call["system"] == AGENTS["jerv"].prompt
     assert {t.name for t in call["tools"]} == {"web_search", "web_fetch"}
     # The run carries its version.
-    assert ("sess-j", "agent-jerv-v131") in client.app.state.agent_runlog.started  # type: ignore[attr-defined]
+    assert ("sess-j", "agent-jerv-v132") in client.app.state.agent_runlog.started  # type: ignore[attr-defined]
 
 
 def test_a_builders_session_takes_no_chat_turn(
@@ -4415,7 +4415,7 @@ def test_the_owners_typed_words_cannot_forge_a_question_answer_pair() -> None:
     # anchors on a `Q:` line with an `A:` under it — so nothing here is a forgery and
     # nothing comes off. Deleting his `A:` while keeping his `B:` was the mangling, and
     # after finding 3a this same string is what lands on the note.
-    enumerated = "Two options:\nA: the cardiologist\nB: the paediatrician"
+    enumerated = "Two options:\nA: the cardiologist\nB: the pediatrician"
     assert owner_turn_text(enumerated, reply, []) == enumerated
     # A `Q:` line with no `A:` under it is not a pair either, and neither is a pair split
     # across the blank line that ENDS a chunk.

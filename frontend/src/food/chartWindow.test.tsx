@@ -62,7 +62,7 @@ describe("the chart window's gestures", () => {
     expect(el).toHaveTextContent("40.0–60.0");
   });
 
-  it("sets the day from a tap, clears it from a second, and ignores a cancelled touch", async () => {
+  it("sets the day from a tap, clears it from a second, and ignores a canceled touch", async () => {
     render(<Surface initial={{ a: 20, b: 60 }} />);
     const el = surface();
     const tap = (x: number, type: "pointerUp" | "pointerCancel" = "pointerUp") => {

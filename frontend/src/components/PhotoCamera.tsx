@@ -158,7 +158,7 @@ export function PhotoCamera({
   // On the body, so no transformed sheet it opens from can trap its fixed, full-screen box.
   if (away)
     return createPortal(
-      // Still a way out where the page never loses focus (a cancelled picker over the page).
+      // Still a way out where the page never loses focus (a canceled picker over the page).
       <section className="photo-camera" aria-label="Camera">
         <div className="photo-camera-top">
           <button

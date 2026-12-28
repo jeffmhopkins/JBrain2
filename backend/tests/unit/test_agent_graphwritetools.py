@@ -1,6 +1,6 @@
 """The three tools that write the graph, at the level that needs no database.
 
-The write behaviour itself is `tests/integration/test_note_graph_write_pg.py` — it goes
+The write behavior itself is `tests/integration/test_note_graph_write_pg.py` — it goes
 through `commit_facts` and `decide()`, and faking those would test the fake. What is
 here is everything that is decided BEFORE a row is written and everything the registry
 enforces around it:

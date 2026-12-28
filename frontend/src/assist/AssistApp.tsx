@@ -147,7 +147,7 @@ export const withQuote = (quote: string | null, words: string): string =>
   quote
     ? `${quote
         .trim()
-        // Every line break Markdown honours, or a line could step out of the quote and read as
+        // Every line break Markdown honors, or a line could step out of the quote and read as
         // the owner's own words.
         .split(/\r\n|[\n\r\u2028\u2029\u0085\v\f]/)
         .map((line) => `> ${line}`)

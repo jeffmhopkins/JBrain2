@@ -49,7 +49,7 @@ call, and whether it reads the owner's knowledge base:
   its own notes, not the owner's (docs/archive/EMAIL_ARCHIVIST_PLAN.md).
 
 The set is closed and code-defined: a session's stored `agent` is validated
-against `AGENT_NAMES` before it is honoured.
+against `AGENT_NAMES` before it is honored.
 """
 
 from dataclasses import dataclass, replace
@@ -1469,7 +1469,7 @@ def narrow_for_unlanded_reply(profile: AgentProfile) -> AgentProfile:
       the reading is of a note that does not say it, and no correction note can reach it.
       Pinning would make it survive AND be permanent.
 
-    So the honest behaviour is to refuse the WRITE and say so, which is what removing the
+    So the honest behavior is to refuse the WRITE and say so, which is what removing the
     verb does. The agent keeps every read, `ask_owner`, `merge_entities` (which stages a
     fold of two rows already on file and mints no fact) and `correct_fact` — but only for
     what it is FOR. ⟲ The first round left that last verb whole, and the comment on

@@ -114,7 +114,7 @@ object AddWatch {
 
     enum class Bar { DONE, NOW, TO_DO }
 
-    /** What survives the app being closed: where the walk stopped and what it learnt. Not a busy or
+    /** What survives the app being closed: where the walk stopped and what it learned. Not a busy or
      * failed step, which is shown afresh. A record from a later or broken build starts a new walk. */
     fun save(walk: Walk): Map<String, String> = buildMap {
         put("mode", walk.mode.name)

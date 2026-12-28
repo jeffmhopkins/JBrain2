@@ -35,9 +35,9 @@ clearances between the battery pocket and the parts on the back of the board.
 
 ```
 PCB: 33.01 x 40.62 x 1.20 mm
-  hole centre: (-12.05, -18.05) mm from board centre
-  hole centre: (-12.09, +18.10) mm from board centre
-  hole centre: (+12.06, -18.05) mm from board centre
-  hole centre: (+12.01, +18.00) mm from board centre
+  hole center: (-12.05, -18.05) mm from board center
+  hole center: (-12.09, +18.10) mm from board center
+  hole center: (+12.06, -18.05) mm from board center
+  hole center: (+12.01, +18.00) mm from board center
 Case corner radius: 8.8 mm (fit error 0.23 px²)
 ```

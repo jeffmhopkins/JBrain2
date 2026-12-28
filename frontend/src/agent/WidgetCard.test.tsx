@@ -87,7 +87,7 @@ describe("widget_card", () => {
     expect(screen.queryByText(/Stale/)).toBeNull();
   });
 
-  it("goes stale past 15 minutes: amber chip, grey picture, the data's time below", async () => {
+  it("goes stale past 15 minutes: amber chip, gray picture, the data's time below", async () => {
     const old = new Date(NOW.getTime() - STALE_MS - 60_000);
     vi.spyOn(api, "widgetCard").mockResolvedValue(
       state({ as_of: old.toISOString(), fetched_at: old.toISOString() }),

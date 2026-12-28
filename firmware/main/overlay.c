@@ -42,7 +42,7 @@ static void draw_thinking(uint16_t *fb, int y0, int h, uint32_t now, bool failed
     const int cy = by + bh / 2;
     if (failed) {
         /* A single flat dash: it tried and has nothing. Deliberately not a third dot — the
-           shape has to differ from thinking at a glance, not merely in colour. */
+           shape has to differ from thinking at a glance, not merely in color. */
         for (int y = cy - 2; y <= cy + 2; y++) {
             for (int x = bx + 34; x < bx + bw - 34; x++) fb[y * FACE_W + x] = SWAP16(0xF800);
         }
@@ -116,13 +116,13 @@ static void draw_indicator(uint16_t *fb, int y0, uint32_t now, uint16_t colour, 
  * or the robot up on there."*
  *
  * THE WORD WAS NEVER READABLE BY THE READERS. "LISTENING" and "TO DAD" are shapes a
- * pre-literate four-year-old memorises, and the panel already has a picture of each of these
+ * pre-literate four-year-old memorizes, and the panel already has a picture of each of these
  * three people that the child picked out of a menu themselves. The same face, in the same
- * colour, in the place that says who is listening: no reading required, and it matches what
+ * color, in the place that says who is listening: no reading required, and it matches what
  * they just pressed.
  *
  * TOP LEFT, opposite the pulsing dot that still says whether it is a message or a turn — the
- * face says WHO, the dot and its colour say WHAT, and neither has to carry both. */
+ * face says WHO, the dot and its color say WHAT, and neither has to carry both. */
 static void draw_who(uint16_t *fb, int y0, int over_h, sendto_hit_t who)
 {
     const int r = (FACE_W / 2) / 2 - 8;
@@ -135,10 +135,10 @@ static void draw_who(uint16_t *fb, int y0, int over_h, sendto_hit_t who)
  * Listening to the pet was red and recording a message was blue, and the blue was carrying the
  * RECIPIENT — pet or person — because for a while it was the only thing that could. It is not any
  * more: the sender's face is drawn above the word, so who this is for is a picture now. The owner:
- * *"now that we have icons the colour differential is not important, and blue kind of doesn't have
+ * *"now that we have icons the color differential is not important, and blue kind of doesn't have
  * the same effect as red as knowing when we are recording."*
  *
- * So the colour is freed to mean the thing every other device in a child's life uses it for. Red
+ * So the color is freed to mean the thing every other device in a child's life uses it for. Red
  * is recording, whoever is listening. */
 #define REC_COLOUR SWAP16(0xF800)
 
@@ -198,7 +198,7 @@ static void draw_recording(uint16_t *fb, int y0, int over_h, uint32_t now, jp_to
  * noise in a bedroom at a moment nobody chose; the pop-up survives a reboot (the state lives
  * on the box) and waits.
  *
- * Drawn centred in the SQUARE, not the frame, so a side-mounted panel keeps it — the same
+ * Drawn centered in the SQUARE, not the frame, so a side-mounted panel keeps it — the same
  * rule the caption and the label were moved to obey. */
 #define POPUP_SCALE 3
 #define POPUP_NAME_SCALE 4
@@ -219,7 +219,7 @@ static void draw_popup(uint16_t *fb, int y0, int h, const char *from, int count,
     bubble(fb, bx + 5, by + 5, bw - 10, bh - 10, 18, SWAP16(0x0010));
 
     /* WHOSE MESSAGE IT IS, as the same picture they pressed to send one. Above the name rather
-       than beside it: centred and large is what a four-year-old reads across a room, and the
+       than beside it: centered and large is what a four-year-old reads across a room, and the
        name underneath is for the adult and for the child who is learning to. */
     /* BIGGER THAN THE BADGE'S, because this is the notice that arrives first and the badge is
        what it shrinks into; a primary notification with a smaller picture than its own
@@ -320,7 +320,7 @@ static void draw_popup_badge(uint16_t *fb, int y0, int over_h, const char *from,
     draw_sender_face(fb, y0, over_h, who);
 }
 
-/* PLAYING, AND THE SAME PAIR THE ENDED STATE CARRIES — see `confirm.h`. A lone centred STOP
+/* PLAYING, AND THE SAME PAIR THE ENDED STATE CARRIES — see `confirm.h`. A lone centered STOP
  * disc used to sit here, and it answered the wrong question: a child listening to Dad wants to
  * hold it for a second, or answer him, far more often than they want it gone. Stopping is what
  * pausing already does to the sound; the queue simply waits rather than being thrown away.

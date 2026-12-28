@@ -1420,10 +1420,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v5: `artifacts`, any of the chat's artifacts under artifacts/, and the analysis
         # libraries (numpy, scipy, pandas, Pillow, soundfile, OpenCV) in the sandbox.
         # v6: sympy and sgp4 in the sandbox, and never an orbit model rebuilt by hand.
+        # v7: American spelling, no change in what it does.
         "run_python.tool": (
             "run_python",
-            6,
-            "cf4e2d523b6d1cf7e662d0f373222113f6b3679a10dd759c4482729c41d632e2",
+            7,
+            "22b0e328ea85d7f3554c088c1b94e58b3dc659812cbff1694d93a7a52412d35e",
         ),
         # The chat's pad (agent/padtools.py): text files kept, read by line, edited in
         # place and versioned, so long work is never retyped from memory.
@@ -1435,10 +1436,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         # v2: only a tool that builds on the box takes a pad: reference.
         # v4: text over ~3,000 characters goes here first, and a tool moves it here if not.
+        # v5: American spelling, no change in what it does.
         "pad_write.tool": (
             "pad_write",
-            4,
-            "192bc50bf6187ca6a5510f93edca1518a8408931e42f7031908a6cc56fc337fd",
+            5,
+            "4c4ddcc1fb334b9b387cd9c5d7e77faab13078d656c1e78271050a712cb33d35",
         ),
         "pad_edit.tool": (
             "pad_edit",
@@ -1462,10 +1464,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             7,
             "3c3afcf27074fbbf0f4b711f3480b891a78c36608217f74e7fc520bc3f46525e",
         ),
+        # v2: American spelling, no change in what it does.
         "nearby_places.tool": (
             "nearby_places",
-            1,
-            "46ee6808b9355d53fc61e92e1d9a9da66cb824b009ec4e06ba0be8b1f9768400",
+            2,
+            "d66fa6982eadb25a85564b07aaaf4b2e9dd12c86472e5b26c239240dcfdadd52",
         ),
         # v5: Tavily became the primary index, so the tool exposes its controls — `sites`,
         # `exclude_sites`, `exact`, `depth` — and teaches when to reach for each instead of
@@ -1611,10 +1614,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # Names, notes and Final / Source marks on a chat's artifacts, and the search over them.
         # v2: a picture, track or video made earlier in the same turn is named by its id.
         # v3: Final / Source replace the keeper mark (`role`, `source_for`).
+        # v4: American spelling, no change in what it does.
         "name_artifact.tool": (
             "name_artifact",
-            3,
-            "d549c4560d3e1e1120af003831466c6d6b3ee3fe22da7d6a8acd427b6bad54fb",
+            4,
+            "ce52c60cfb6ab9fcd45d63ce14780bb6b6df2cbc624334b27517fdf8fa8bedf0",
         ),
         # v2: a chat's plans are artifacts, and `plan` lists what one plan's steps made.
         # v3: filter by `role`, or to one final's sources (`source_for`).
@@ -1688,10 +1692,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "7102e57c6207a5a519701ccc8d2d9df812a8f414818c060ad17a339677f155fe",
         ),
+        # v3: American spelling, no change in what it does.
         "track_score.tool": (
             "track_score",
-            2,
-            "71c0585ae54bda916148a72a93708efa748951b540f7f4ecdb35c2e19fa8ca0f",
+            3,
+            "43ef20e8e9e1c47445987cb6c81e606a02f31463fb59ad2152669460c4effe9d",
         ),
         "generation_models.tool": (
             "generation_models",
@@ -1704,10 +1709,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v7: no `model` sends a song with lyrics to YuE2 and the rest to ACE-Step; YuE2 never
         # takes an instrumental; an ACE song that missed goes to YuE2, an instrumental to xl.
         # v8: in a chat it returns as the render starts; music_status and stop_music follow it.
+        # v10: American spelling, no change in what it does.
         "generate_music.tool": (
             "generate_music",
-            9,
-            "17be808398d69a48245c59aa4df836a21ac5d221e6ab8244f6c6beb6b76819d7",
+            10,
+            "e9c895cb9f449c0f961e8b6f259a6dfeabbe9ef0d0e6998675442abf28614b34",
         ),
         # v2: a caption on an attached photo goes through render_html by its id now.
         # v3: ...on a canvas page, since render_html folded into canvas (FIGURE_TOOL_PLAN F2).
@@ -1781,10 +1787,10 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # page_error); ids hold no dots; a tween's duration is a length, never an end time.
         # v22: the mix is automatic (measured gain, riding, ducking, a limiter); data-volume
         # is a trim, a page's own lane replaces riding, data-mix="off" turns it off.
-        # v23: drawers all take t, `colors` takes one colour, a `duration` option takes `dur`
+        # v23: drawers all take t, `colors` takes one color, a `duration` option takes `dur`
         # (and a length's `dur` takes `duration`), and transition names are forgiving (an
         # explicit hard `cut`).
-        # v24: the JBFX catalogue moved to `reference=true` (helper names only here), a
+        # v24: the JBFX catalog moved to `reference=true` (helper names only here), a
         # page's unknown options and names come back as `JBFX issues`, a draft follows its pad
         # file, its one copy, and a whole-frame grade, grain or vignette is the root's
         # data-finish, applied as the frames are encoded.
@@ -1812,10 +1818,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v10: a window runs up to 120 s, "listen for a minute" passes that length, and a
         # window past the default runs in the background.
         # v11: whisper retired; full mode falls back to on-box Parakeet (English only).
+        # v12: American spelling, no change in what it does.
         "analyze_stream.tool": (
             "analyze_stream",
-            11,
-            "c09b7b9f287299d9dd7e18656cfc9c3d99220d5fe6e79042c1b55940cce122b0",
+            12,
+            "1782af948808d8814fb04b6fe66eb9ea9561ba801017f4744fb061a5adcebdbd",
         ),
         "grab_frame.tool": (
             "grab_frame",
@@ -1969,10 +1976,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v18: `reopen` reaches an earlier turn's helpers, ones a Stop cut off too.
         # v19: name a role on every task; a review is a reviewer, desk file alone or not.
         # v20: `label` may be left out; a role-less check of a desk file is a reviewer.
+        # v21: American spelling, no change in what it does.
         "spawn_subagent.tool": (
             "spawn_subagent",
-            20,
-            "99828bd30abbf0fb47da2bff4741461725a3193e41eb0e56d554075b9f467ac1",
+            21,
+            "555933adeda4fad9ee38c1eaf449274b1cbd647c18c6dcdb1236e42d6d0f9caa",
         ),
         # v2 takes `timeout_s`: a wait that runs out hands back what finished and how the
         # rest are doing, so jerv decides again instead of blocking.
@@ -2095,10 +2103,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # owner's timers and alarms are the alarm tool's (OWNER_NOTIFICATIONS_PLAN N3).
         # v7: a phone timer pops up once when done; only an alarm rings until stopped.
         # v8: the alarm tool is gone; a timer or a wake-up is a reminder (owner 2026-12-23).
+        # v9: American spelling, no change in what it does.
         "reminder.tool": (
             "reminder",
-            8,
-            "9c5062824057ca287e3666851f9a5a6db79d37113514738d189efc16dec9dfcc",
+            9,
+            "38a7ba9f44d2a06419bef7355a7fc2d13f57f612db6d9b59a1f397a9b5522551",
         ),
         # Work a chat books for later (FUTURE_TASKS_PLAN.md F1).
         "future_task.tool": (
@@ -2526,10 +2535,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "5a8c2482776395201986e1d60d2223cfa3c8f77b312c4de34135b2be195c7b6f",
         ),
         # A meal from the chat (F6): proposed with a card, approved only by the owner.
+        # v2: American spelling, no change in what it does.
         "log_food.tool": (
             "log_food",
-            1,
-            "287a0f76f599af0e085d6a51b5b9cfca07717c11f11b21f066e8cfe80e527628",
+            2,
+            "96c8d235174284e35c74f1323368c347fb56b0853b5fdb12e0ffa13e8c1de1cd",
         ),
         # The box's food tables (F8a): reference data, read-only.
         "lookup_food.tool": (
