@@ -1029,7 +1029,10 @@ async def _start_reel(
         plan = plan_reel(stack, lambda c: c.crop_sha256 in held)
     except ReelError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
-    manifest = await gather(plan, blobs, speak)
+    try:
+        manifest = await gather(plan, blobs, speak)
+    except ReelError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
     try:
         html, length = reel_page(plan, manifest)
     except RecipeError as exc:
@@ -1097,15 +1100,17 @@ async def make_reel(
     service: VideoRenderService | None = getattr(request.app.state, "video_render", None)
     if service is None or not service.enabled:
         raise HTTPException(status_code=409, detail="Video rendering is off on this box.")
-    if stack_id in _REELS_STARTING:
+    # Keyed by the stored id: the path accepts other spellings of the same uuid.
+    key = stack.id
+    if key in _REELS_STARTING:
         raise HTTPException(status_code=409, detail="A reel of this stack is already starting.")
-    _REELS_STARTING.add(stack_id)
+    _REELS_STARTING.add(key)
     try:
         # Read again inside the guard: a tap that finished a moment ago changed the reel.
         stack = await _get(repo, ctx, stack_id)
         row, plan = await _start_reel(request, repo, ctx, maker, blobs, service, speak, stack)
     finally:
-        _REELS_STARTING.discard(stack_id)
+        _REELS_STARTING.discard(key)
     log.info("cards.reel", stack_id=stack_id, video_id=str(row.id), cards=len(plan.cards))
     stack = await _get(repo, ctx, stack_id)
     return stack_out(stack, await _share_url(request, settings, ctx, stack))

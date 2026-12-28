@@ -17,6 +17,7 @@ own `/s/<slug>/` folder.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import zipfile
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -77,9 +78,9 @@ _BUFFER_LIMIT = 1024**2
 _CHUNK = 1 << 20
 # A zip member's local file header, before its name and extra field (APPNOTE 4.3.7).
 _LOCAL_HEADER = 30
-# One ranged answer's most: a player asks again from where it got to, so a range left open
-# ("bytes=0-") never holds a whole video in memory.
-_RANGE_LIMIT = 8 * 1024**2
+# One ranged answer's most, the streaming path's own chunk: a player asks again from where it
+# got to, so a range left open ("bytes=0-") never holds more than a chunk per request.
+_RANGE_LIMIT = _CHUNK
 # Every zip read opens the archive and parses its directory on the shared thread pool. The
 # per-client limit cannot bound that across many clients; this does, so a crowd on one share
 # queues here instead of starving the api's other blocking work.
@@ -182,6 +183,14 @@ def _byte_range(header: str | None, size: int) -> tuple[int, int] | None:
     return (start, min(end, size - 1))
 
 
+def _member_names(info: zipfile.ZipInfo) -> set[bytes]:
+    """The bytes a local header may name `info` by: UTF-8 when flagged, else cp437."""
+    names = {info.orig_filename.encode("utf-8")}
+    with contextlib.suppress(UnicodeEncodeError):
+        names.add(info.orig_filename.encode("cp437"))
+    return names
+
+
 async def _ranged_member(
     blob: Path, info: zipfile.ZipInfo, wanted: tuple[int, int], media: str, headers: dict[str, str]
 ) -> Response:
@@ -200,10 +209,16 @@ async def _ranged_member(
                 raise _not_found()
             name_len = int.from_bytes(local[26:28], "little")
             extra_len = int.from_bytes(local[28:30], "little")
+            name = f.read(name_len)
+            if name not in _member_names(info):
+                raise _not_found()
             f.seek(info.header_offset + _LOCAL_HEADER + name_len + extra_len + start)
             return f.read(min(end - start + 1, _RANGE_LIMIT))
 
     body = await asyncio.to_thread(read)
+    if not body:
+        # The blob is shorter than its directory says: nothing honest to answer with.
+        raise _not_found()
     end = start + len(body) - 1
     return Response(
         body,
@@ -244,13 +259,23 @@ async def _site_file_locked(
     media = site_media_type(info.filename)
     etag = f'"{item.blob_sha256[:16]}-{info.CRC:08x}-{info.file_size:x}"'
     headers = {**_HEADERS, "ETag": etag}
-    stored = info.compress_type == zipfile.ZIP_STORED
+    # Only a plain stored member is cut by offset: what `ZipFile.open` would check (sizes
+    # that agree, no encryption, the local header naming it) is checked before a read.
+    stored = (
+        info.compress_type == zipfile.ZIP_STORED
+        and info.compress_size == info.file_size
+        and not info.flag_bits & 1
+    )
     if stored:
         headers["Accept-Ranges"] = "bytes"
     if request.headers.get("if-none-match") == etag:
         zf.close()
         return Response(status_code=304, headers=headers)
     wanted = _byte_range(request.headers.get("range"), info.file_size) if stored else None
+    if_range = request.headers.get("if-range")
+    if if_range is not None and if_range != etag:
+        # A player resuming a page rebuilt since: the whole new file, not a splice of two.
+        wanted = None
     if wanted is not None and request.method != "HEAD":
         zf.close()
         return await _ranged_member(blob, info, wanted, media, headers)

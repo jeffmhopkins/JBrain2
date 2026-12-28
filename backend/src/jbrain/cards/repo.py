@@ -782,14 +782,16 @@ class CardStackRepo:
     async def set_reel(
         self, ctx: SessionContext, stack_id: str, *, video_id: str, seen: str | None
     ) -> bool:
-        """Point the stack at its new reel, only if it still points where this request saw it:
-        False when another tap's reel landed first."""
+        """Point the stack at its new reel, only if it still points where this request saw it
+        (or at nothing, its last reel deleted meanwhile): False when another tap's reel landed
+        first."""
         async with scoped_session(self._maker, ctx) as session:
             won = await session.execute(
                 text(
                     "UPDATE app.card_stacks SET reel_video_id = cast(:video AS uuid)"
                     " WHERE id = cast(:id AS uuid)"
-                    " AND reel_video_id IS NOT DISTINCT FROM cast(:seen AS uuid) RETURNING id"
+                    " AND (reel_video_id IS NULL"
+                    " OR reel_video_id = cast(:seen AS uuid)) RETURNING id"
                 ),
                 {"id": stack_id, "video": video_id, "seen": seen},
             )

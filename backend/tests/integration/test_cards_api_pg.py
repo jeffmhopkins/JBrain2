@@ -485,6 +485,24 @@ async def _reel_flow(
     renders: _FakeRenders,
     said: list[list[str]],
 ) -> None:
+    # One Make reel per stack at a time.
+    cards_api._REELS_STARTING.add(sid)
+    try:
+        twice = client.post(f"/api/cards/stacks/{sid}/reel")
+        assert twice.status_code == 409 and "already starting" in twice.json()["detail"]
+    finally:
+        cards_api._REELS_STARTING.discard(sid)
+
+    # A crop that is no longer a picture is said plainly, not a server error.
+    crop = Path(blobs.path_for(hashlib.sha256(_jpeg("red")).hexdigest()))
+    good = crop.read_bytes()  # noqa: ASYNC240
+    crop.write_bytes(b"not a picture")  # noqa: ASYNC240
+    try:
+        unreadable = client.post(f"/api/cards/stacks/{sid}/reel")
+        assert unreadable.status_code == 409 and "could not be read" in unreadable.json()["detail"]
+    finally:
+        crop.write_bytes(good)  # noqa: ASYNC240
+
     # A full render queue refuses the reel but keeps its chat, so the retry makes no other.
     renders.busy = True
     full = client.post(f"/api/cards/stacks/{sid}/reel")

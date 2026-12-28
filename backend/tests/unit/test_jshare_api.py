@@ -403,9 +403,33 @@ def test_a_stored_site_file_answers_byte_ranges(
     # Two ranges, or nonsense, get the whole file.
     assert client.get(url, headers={"Range": "bytes=0-1,3-4"}).content == b"0123456789"
     assert client.get(url, headers={"Range": "bytes=a-b"}).content == b"0123456789"
+    # A player resuming a file that has since changed gets the whole new one.
+    etag = whole.headers["etag"]
+    assert client.get(url, headers={"Range": "bytes=2-4", "If-Range": etag}).status_code == 206
+    stale = client.get(url, headers={"Range": "bytes=2-4", "If-Range": '"old"'})
+    assert stale.status_code == 200 and stale.content == b"0123456789"
     # A compressed member cannot be cut without inflating it, so it is answered whole.
     page = client.get(url.replace("reel.mp4", "index.html"), headers={"Range": "bytes=0-1"})
     assert page.status_code == 200 and "accept-ranges" not in page.headers
+
+
+def test_a_ranged_read_skips_the_local_extra_field_and_checks_the_name(
+    blobs: FsBlobStore, table: _Table
+) -> None:
+    info = zipfile.ZipInfo("reel.mp4")
+    info.extra = b"\xfe\xca\x04\x00abcd"  # an extra field, as Info-ZIP writes
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("index.html", b"x")
+        zf.writestr(info, b"0123456789")
+    client = TestClient(_app(blobs))
+    url = f"/s/{_upload(client, 's.zip', buf.getvalue())['slug']}/reel.mp4"
+    assert client.get(url, headers={"Range": "bytes=1-3"}).content == b"123"
+
+    # A local header that names another file than the directory does is not read from.
+    forged = buf.getvalue().replace(b"reel.mp4", b"reel.mp5", 1)
+    url = f"/s/{_upload(client, 'f.zip', forged)['slug']}/reel.mp4"
+    assert client.get(url, headers={"Range": "bytes=1-3"}).status_code == 404
 
 
 def test_a_missing_blob_is_a_404_not_a_500(blobs: FsBlobStore, table: _Table) -> None:
