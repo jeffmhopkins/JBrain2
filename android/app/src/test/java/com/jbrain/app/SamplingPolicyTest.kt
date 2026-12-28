@@ -103,26 +103,57 @@ class SamplingPolicyTest {
         p.onFix(base.first, base.second, atMs = 300_000) // -> STATIONARY
         assertEquals(p.movingParams, p.onMotion())
         assertEquals(Motion.MOVING, p.motion)
-        // The next fix re-anchors where the phone now is: it stays moving until it has held
-        // still there for the full settle time, measured from that fix, not the old anchor.
-        val (lat, lon) = north(5.0)
-        assertEquals(p.movingParams, p.onFix(lat, lon, atMs = 305_000))
-        p.onFix(lat, lon, atMs = 600_000)
+        // The next fix re-anchors where the phone now is, and the drive leaves it: from then on a
+        // stop needs the full settle time, measured from where it stopped.
+        assertEquals(p.movingParams, p.onFix(base.first, base.second, atMs = 305_000))
+        val (lat, lon) = north(200.0)
+        p.onFix(lat, lon, atMs = 320_000)
+        p.onFix(lat, lon, atMs = 615_000)
         assertEquals(Motion.MOVING, p.motion)
-        p.onFix(lat, lon, atMs = 605_000)
+        p.onFix(lat, lon, atMs = 620_000)
         assertEquals(Motion.STATIONARY, p.motion)
     }
 
     @Test
-    fun aFalseWakeSettlesAfterOneSettleTime() {
+    fun aWakeThatGoesNowhereSettlesWithinAMinute() {
         val p = SamplingPolicy()
         p.onFix(base.first, base.second, atMs = 0)
         p.onFix(base.first, base.second, atMs = 300_000) // -> STATIONARY
-        p.onMotion() // walked across the room
-        // Fixes keep coming at the same spot; five minutes of them settle it again, for good.
-        for (t in 305_000L..605_000L step 5_000L) p.onFix(base.first, base.second, atMs = t)
+        p.onMotion() // picked up off the table
+        val (lat, lon) = north(5.0)
+        for (t in 305_000L until 365_000L step 5_000L) p.onFix(lat, lon, atMs = t)
+        assertEquals(Motion.MOVING, p.motion)
+        p.onFix(lat, lon, atMs = 365_000)
         assertEquals(Motion.STATIONARY, p.motion)
-        p.onFix(base.first, base.second, atMs = 1_505_000) // the next heartbeat
+        p.onFix(lat, lon, atMs = 1_265_000) // the next heartbeat
+        assertEquals(Motion.STATIONARY, p.motion)
+    }
+
+    @Test
+    fun aDriveStartedSlowlyIsNotTakenForAFalseWake() {
+        val p = SamplingPolicy()
+        p.onFix(base.first, base.second, atMs = 0)
+        p.onFix(base.first, base.second, atMs = 300_000) // -> STATIONARY
+        p.onMotion()
+        // Backing out and creeping across a lot at 1 m/s, then waiting at the exit.
+        for (t in 0L..50_000L step 5_000L) {
+            val (lat, lon) = north(t / 1000.0)
+            p.onFix(lat, lon, atMs = 305_000 + t)
+        }
+        val (lat, lon) = north(50.0)
+        for (t in 360_000L..600_000L step 5_000L) p.onFix(lat, lon, atMs = t)
+        // Once it has left the spot it woke at, a wait is a stop like any other: five minutes.
+        assertEquals(Motion.MOVING, p.motion)
+    }
+
+    @Test
+    fun theWakeSettleTimeIsTunable() {
+        val p = SamplingPolicy(wakeSettleMs = 30_000L)
+        p.onFix(base.first, base.second, atMs = 0)
+        p.onFix(base.first, base.second, atMs = 300_000)
+        p.onMotion()
+        p.onFix(base.first, base.second, atMs = 305_000)
+        p.onFix(base.first, base.second, atMs = 335_000)
         assertEquals(Motion.STATIONARY, p.motion)
     }
 
