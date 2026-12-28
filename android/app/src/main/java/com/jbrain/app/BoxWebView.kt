@@ -1,5 +1,6 @@
 package com.jbrain.app
 
+import com.jbrain.app.notify.OnScreen
 import com.jbrain.boxlink.DeviceKey
 import com.jbrain.boxlink.OWNER_HOST
 import com.jbrain.app.assist.AssistQuote
@@ -61,7 +62,11 @@ class BoxWebView(
         fun drawn(path: String) = Unit
     }
 
-    private val bridge = PageBridge(web, host, ::openCreature, ::askToTrack, ::openAddWatch, ::askForTiles)
+    // The power button's sheet sits over another app's screen, so a chat open there says nothing
+    // about the app proper's: only the app's own page names the chat on screen.
+    private val bridge = PageBridge(web, host, ::openCreature, ::askToTrack, ::openAddWatch, ::askForTiles) {
+        if (!assistant) OnScreen.viewing = it
+    }
 
     /** The power button's sheet has no watch to walk, so only the app proper offers it. */
     private val native = if (assistant) null else NativeBridge(web, app, host::askHealth)

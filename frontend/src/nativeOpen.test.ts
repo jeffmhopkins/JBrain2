@@ -1,6 +1,6 @@
 import { renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { parseOpenTarget, useNativeOpen } from "./nativeOpen";
+import { parseOpenTarget, useNativeOpen, useNativeViewing } from "./nativeOpen";
 
 const SID = "0b8f4a2e-1c3d-4e5f-8a9b-0c1d2e3f4a5b";
 
@@ -97,5 +97,27 @@ describe("useNativeOpen", () => {
     expect(onOpen).not.toHaveBeenCalled();
     rerender({ ready: true });
     expect(onOpen).toHaveBeenCalledExactlyOnceWith({ kind: "screen", screen: "ops" });
+  });
+});
+
+describe("useNativeViewing", () => {
+  it("tells the app the chat on screen, and none once it leaves", () => {
+    const told = vi.fn();
+    window.__jbrainViewing = told;
+    const { rerender, unmount } = renderHook(({ id }) => useNativeViewing(id), {
+      initialProps: { id: SID as string | null },
+    });
+    expect(told).toHaveBeenLastCalledWith(SID);
+    rerender({ id: null });
+    expect(told).toHaveBeenLastCalledWith("");
+    rerender({ id: SID });
+    unmount();
+    expect(told).toHaveBeenLastCalledWith("");
+    window.__jbrainViewing = undefined;
+  });
+
+  it("is a no-op outside the app", () => {
+    window.__jbrainViewing = undefined;
+    expect(() => renderHook(() => useNativeViewing(SID)).unmount()).not.toThrow();
   });
 });
