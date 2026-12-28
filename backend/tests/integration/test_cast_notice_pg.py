@@ -133,6 +133,8 @@ class FakeSidecar:
                 "live": True,
                 "live_start": 0.0,
                 "live_end": 60.5,
+                "loop": body["op"] == "loop",
+                "can_loop": True,
             }
             return httpx.Response(200, json={"id": tv, "done": True, "player": player})
         if leaf == "volume":
@@ -692,8 +694,26 @@ def test_a_youtube_video_is_sent_by_id_and_kept_for_hours(box: Box) -> None:
         OFF: ("Xq3sZr7Kp0w", 43200),
         NETFLIX: ("Xq3sZr7Kp0w", 43200),
     }
+    # Played once unless asked: the sidecar is only told to loop when it should.
+    assert all("loop" not in c for c in box.sidecar.casts)
     frame = box.as_owner().get(f"/api/cast/{view.id}/frame")
     assert frame.status_code == 200
+
+
+def test_a_youtube_video_asked_to_loop_tells_each_tv_to_loop(box: Box) -> None:
+    asyncio.run(
+        box.client.app.state.cast_notices.youtube(  # type: ignore[attr-defined]
+            sender="jerv",
+            title="Excavator song",
+            poster=base64.b64decode(_png_b64()),
+            video_id="Xq3sZr7Kp0w",
+            seconds=12 * 3600,
+            tv_ids=[OFF],
+            loop=True,
+        )
+    )
+    (sent,) = box.sidecar.casts
+    assert sent["video_id"] == "Xq3sZr7Kp0w" and sent["loop"] is True
 
 
 def test_a_camera_goes_live_by_its_stream_name_and_more_time_takes_its_place(box: Box) -> None:
@@ -1024,10 +1044,15 @@ def test_the_remote_works_the_player_of_a_tv_the_notice_is_on(box: Box) -> None:
     assert out["done"] is True and out["player"]["player_state"] == "PAUSED"
     assert (out["player"]["live"], out["player"]["live_end"]) == (True, 60.5)
     assert row["live"] is False and row["live_start"] is None
+    assert row["loop"] is False and out["player"]["loop"] is False
     owner.post(path, json={"tv_id": IDLE, "op": "jump", "seconds": -30})
+    looped = owner.post(path, json={"tv_id": IDLE, "op": "loop"}).json()
+    assert looped["done"] is True and looped["player"]["loop"] is True
+    assert looped["player"]["can_loop"] is True and row["can_loop"] is False
     assert box.sidecar.controls == [
         (IDLE, {"cast_id": "cast-1", "op": "pause"}),
         (IDLE, {"cast_id": "cast-1", "op": "jump", "seconds": -30.0}),
+        (IDLE, {"cast_id": "cast-1", "op": "loop"}),
     ]
     for bad in (
         {"tv_id": IDLE, "op": "eject"},
@@ -1041,4 +1066,4 @@ def test_the_remote_works_the_player_of_a_tv_the_notice_is_on(box: Box) -> None:
     owner.post(f"/api/cast/{notice['id']}/stop")
     gone = owner.post(path, json={"tv_id": IDLE, "op": "play"}).json()
     assert (gone["done"], gone["why"]) == (False, "not_ours")
-    assert len(box.sidecar.controls) == 2
+    assert len(box.sidecar.controls) == 3

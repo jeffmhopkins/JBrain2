@@ -58,6 +58,13 @@ TEST_TITLE = "jbrain cast test"
 #: first look, for a TV still waking and buffering.
 YOUTUBE_POLL_S = 30
 YOUTUBE_GRACE_S = 90
+#: A video set to loop is looked at this often, and from this soon after the launch: a
+#: two-minute song must start over in seconds, not sit on YouTube's end screen for a
+#: minute. Seeked back to the start this far ahead of its end, so the end screen and
+#: autoplay never come up; one that ends anyway is started again.
+YOUTUBE_LOOP_POLL_S = 3
+YOUTUBE_LOOP_GRACE_S = 15
+YOUTUBE_LOOP_LEAD_S = 1.0
 #: How long the YouTube app may take to open, from off included.
 YOUTUBE_LAUNCH_S = 45
 #: How long the Default Media Receiver may take to open, from off included.
@@ -180,6 +187,9 @@ class Tv:
     #: YouTube video id) and the app that plays it, until it is quit or taken down: the
     #: only one a quit may end.
     casting: tuple[str, str, str] | None = None
+    #: The YouTube cast set to start over each time it ends, by its cast id: never
+    #: carried to the next cast, which starts as it was asked.
+    loop: str | None = None
     #: Held from the gate's check to the cast being up, and over a quit: a YouTube
     #: launch takes seconds, and a second cast must not slip in while it does.
     lock: threading.RLock = field(default_factory=threading.RLock)
@@ -351,6 +361,14 @@ def reading(tv: Tv) -> gate.Reading:
         live=live,
         live_start=live_start,
         live_end=live_end,
+        looping=tv.loop is not None
+        and tv.casting is not None
+        and tv.loop == tv.casting[0],
+        can_loop=not live
+        and tv.casting is not None
+        and tv.casting[2] == APP_YOUTUBE
+        and st is not None
+        and st.app_id == APP_YOUTUBE,
     )
 
 
@@ -366,6 +384,8 @@ def _player(tv: Tv) -> dict[str, Any]:
         "live": r.live,
         "live_start": r.live_start,
         "live_end": r.live_end,
+        "loop": r.looping,
+        "can_loop": r.can_loop,
     }
 
 
@@ -539,11 +559,17 @@ class Fleet:
         return {"id": key, **out}
 
     def youtube(
-        self, key: str, video_id: str, seconds: int, replace: bool = False
+        self,
+        key: str,
+        video_id: str,
+        seconds: int,
+        replace: bool = False,
+        loop: bool = False,
     ) -> dict[str, Any]:
         """A YouTube video (live or not) in the TV's own YouTube app, under the same
         gate. Blocking for a few seconds: the app is launched and handed the video
-        through YouTube's lounge API, which needs the box online."""
+        through YouTube's lounge API, which needs the box online. `loop` starts it over
+        each time it ends, until it is stopped or reaches its ceiling."""
         tv = self._get(key)
 
         def start() -> None:
@@ -560,7 +586,9 @@ class Fleet:
                 tv.cc.socket_client.unregister_handler(yt)
 
         seconds = gate.clamp_youtube_seconds(seconds)
-        out = self._play(tv, seconds, "youtube", start, video_id, APP_YOUTUBE, replace)
+        out = self._play(
+            tv, seconds, "youtube", start, video_id, APP_YOUTUBE, replace, loop
+        )
         return {"id": key, **out}
 
     def stop(self, key: str, cast_id: str) -> bool:
@@ -660,6 +688,8 @@ class Fleet:
             return answer(False, "not_ours")
         r = reading(tv)
         mc = tv.cc.media_controller
+        if op in ("loop", "unloop"):
+            return self._set_loop(tv, cast_id, op == "loop", answer)
         try:
             if op in ("mute", "unmute"):
                 if r.volume_control == "fixed":
@@ -703,6 +733,17 @@ class Fleet:
         tv.history.note(op, **({"seconds": round(seconds, 1)} if seconds else {}))
         return answer(True)
 
+    def _set_loop(
+        self, tv: Tv, cast_id: str, on: bool, answer: Callable[..., dict[str, Any]]
+    ) -> dict[str, Any]:
+        # Only a YouTube video loops (its watch starts it over); a live stream has no end.
+        casting = tv.casting
+        if on and (casting is None or casting[2] != APP_YOUTUBE or reading(tv).live):
+            return answer(False, "cant_loop")
+        tv.loop = cast_id if on else None
+        tv.history.note("loop" if on else "unloop")
+        return answer(True)
+
     def _volume_ours(self, tv: Tv, cast_id: str) -> bool:
         """Whether `cast_id` is ours to set the volume under: as strict as a quit (our
         own content, playing in the app we started), or a cast just sent and not yet
@@ -728,6 +769,7 @@ class Fleet:
         content: str,
         app_id: str,
         replace: bool | str = False,
+        loop: bool = False,
     ) -> dict[str, Any]:
         # Outside the lock: a stop must not queue behind a reconnect. The gate reads
         # the TV under the lock, after.
@@ -740,7 +782,7 @@ class Fleet:
             raise gate.Refused("busy", "another cast is starting")
         try:
             return self._play_checked(
-                tv, seconds, kind, start, content, app_id, replace, since
+                tv, seconds, kind, start, content, app_id, replace, since, loop
             )
         finally:
             tv.lock.release()
@@ -755,6 +797,7 @@ class Fleet:
         app_id: str,
         replace: bool | str,
         since: tuple[str, str, str] | None,
+        loop: bool = False,
     ) -> dict[str, Any]:
         if tv.casting is not since:
             # Another cast went up while this one checked the TV, so what the TV
@@ -770,7 +813,7 @@ class Fleet:
                 raise gate.Refused("busy", "another cast is starting")
             self._answers(tv, ANSWER_S)
         return self._play_locked(
-            tv, seconds, kind, start, content, app_id, replace
+            tv, seconds, kind, start, content, app_id, replace, loop
         )
 
     def _play_locked(
@@ -782,6 +825,7 @@ class Fleet:
         content: str,
         app_id: str,
         replace: bool | str,
+        loop: bool = False,
     ) -> dict[str, Any]:
         before = reading(tv)
         state, why = gate.verdict(before)
@@ -806,6 +850,8 @@ class Fleet:
         )
         tv.cast_at = time.monotonic()
         tv.casting = (cast_id, content, app_id)
+        # Set before the watch starts, so its first look already knows.
+        loop_before, tv.loop = tv.loop, cast_id if loop else None
         # A new cast starts at live: no pin or judgment carries over from the last one.
         with tv.live_lock:
             tv.live_mark = tv.live_judged = None
@@ -819,6 +865,7 @@ class Fleet:
             # the lounge API): what was ours before still is, and only that.
             if tv.casting is not None and tv.casting[0] == cast_id:
                 tv.casting = casting
+                tv.loop = loop_before
             # The launch's own words can carry the lounge session's ids: kept out.
             tv.history.note(f"{kind}_failed", error=type(exc).__name__)
             # Only the app the box itself opened: when it replaced our own YouTube
@@ -1034,7 +1081,7 @@ class Fleet:
         start: Callable[[], None] | None = None,
     ) -> None:
         if kind == "youtube":
-            self._watch_youtube(tv, seconds, cast_id, state_before)
+            self._watch_youtube(tv, seconds, cast_id, state_before, start)
             return
         try:
             self._run(tv, seconds, cast_id, kind, state_before, start)
@@ -1172,18 +1219,25 @@ class Fleet:
             return True
 
     def _watch_youtube(
-        self, tv: Tv, seconds: int, cast_id: str, state_before: str
+        self,
+        tv: Tv,
+        seconds: int,
+        cast_id: str,
+        state_before: str,
+        start_again: Callable[[], None] | None = None,
     ) -> None:
         """Look every so often rather than sleep to the ceiling: a video that ended
         leaves the app open on its end screen, which reads busy, so it is quit when it
         ends (the media status keeps our content id after playback ends, so the
         player state says it is over); and once it is no longer ours, it is left
-        alone."""
+        alone. One set to loop is started over instead, until it is stopped."""
         start = time.time()
-        time.sleep(min(seconds, YOUTUBE_GRACE_S))
+        grace = YOUTUBE_LOOP_GRACE_S if tv.loop == cast_id else YOUTUBE_GRACE_S
+        time.sleep(min(seconds, grace))
         # Idle on two looks in a row, not one: the app may idle for a moment between an
         # ad and the video.
         idle_looks = 0
+        looping = False
         while True:
             with tv.lock:
                 if tv.casting is None or tv.casting[0] != cast_id:
@@ -1195,7 +1249,11 @@ class Fleet:
                 ):
                     break
                 idle_looks = idle_looks + 1 if status.player_state == "IDLE" else 0
-                if idle_looks >= 2:
+                looping = tv.loop == cast_id
+                if idle_looks >= 2 and looping and start_again is not None:
+                    self._loop_again(tv, start_again)
+                    idle_looks = 0
+                elif idle_looks >= 2:
                     self._quit(tv, "youtube", state_before=state_before, ended=True)
                     return
             # Playing, paused or still loading: ours, and left to run.
@@ -1207,7 +1265,11 @@ class Fleet:
                 if ok:
                     return
                 break
-            time.sleep(min(YOUTUBE_POLL_S, left))
+            if looping:
+                self._loop_near_end(tv, cast_id, left)
+                time.sleep(min(YOUTUBE_LOOP_POLL_S, left))
+            else:
+                time.sleep(min(YOUTUBE_POLL_S, left))
         r = reading(tv)
         # The content id says whether the app moved on by itself (autoplay) or was
         # taken over; either way it is not ours to quit.
@@ -1217,6 +1279,44 @@ class Fleet:
             display_name=r.display_name,
             content_id=tv.cc.media_controller.status.content_id,
         )
+
+    def _loop_near_end(self, tv: Tv, cast_id: str, left: float) -> None:
+        """Seek a looping video back to its start just short of its end, when that end
+        comes before the next look: the end screen, and autoplay's next video, never
+        show. Best-effort: a video that ends anyway is started again from idle."""
+        r = reading(tv)
+        if r.player_state != "PLAYING" or r.live or not r.media_duration:
+            return
+        to_end = r.media_duration - (r.media_position or 0.0)
+        if to_end > YOUTUBE_LOOP_POLL_S + YOUTUBE_LOOP_LEAD_S:
+            return
+        wait = to_end - YOUTUBE_LOOP_LEAD_S
+        if wait >= left:
+            return
+        time.sleep(max(0.0, wait))
+        with tv.lock:
+            if tv.loop != cast_id or not self._ours_on_screen(tv):
+                return
+            try:
+                _media_command(
+                    tv.cc.media_controller,
+                    {"type": "SEEK", "currentTime": 0, "resumeState": "PLAYBACK_START"},
+                )
+            except (ControlRefused, PyChromecastError) as exc:
+                tv.history.note("youtube_loop_seek_failed", error=type(exc).__name__)
+                return
+            tv.history.note("youtube_looped", how="seek")
+
+    def _loop_again(self, tv: Tv, start_again: Callable[[], None]) -> None:
+        """Hand a looping video that ended to the YouTube app again, under the lock: it is
+        still ours, still loaded, and nobody else's."""
+        try:
+            start_again()
+        except Exception as exc:  # noqa: BLE001 - the watch's next look decides what is up
+            tv.history.note("youtube_loop_failed", error=type(exc).__name__)
+            return
+        tv.cast_at = time.monotonic()
+        tv.history.note("youtube_looped", how="again")
 
     def _on_screen(self, tv: Tv) -> str | None:
         """Which of the box's casts this TV shows now, for the floating cast button:
@@ -1284,4 +1384,5 @@ class Fleet:
         # Ours until the TV has let go: a quit that fails can then be asked for again.
         tv.cc.quit_app()
         tv.casting = None
+        tv.loop = None
         tv.history.note(f"{kind}_quit", **extra)

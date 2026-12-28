@@ -7045,6 +7045,9 @@ export interface CastNow {
   live?: boolean;
   live_start?: number | null;
   live_end?: number | null;
+  /** Our YouTube video starts over each time it ends, and whether what is up could. */
+  loop?: boolean;
+  can_loop?: boolean;
 }
 
 /** POST/GET /api/cast/briefing: a report read aloud on one TV, a screen per story. The box
@@ -7065,17 +7068,33 @@ export interface BriefingCast {
   why: string;
 }
 
-export type CastControlOp = "play" | "pause" | "seek" | "jump" | "mute" | "unmute";
+export type CastControlOp =
+  | "play"
+  | "pause"
+  | "seek"
+  | "jump"
+  | "mute"
+  | "unmute"
+  | "loop"
+  | "unloop";
 
 /** POST /api/cast/{id}/control: `why` is "" when done, else "not_ours", "cant_pause",
- *  "cant_seek", "fixed", "busy" or "no_answer". */
+ *  "cant_seek", "cant_loop", "fixed", "busy" or "no_answer". */
 export interface CastControl {
   done: boolean;
   why: string;
   player: Partial<
     Pick<
       CastNow,
-      "player_state" | "position" | "duration" | "muted" | "live" | "live_start" | "live_end"
+      | "player_state"
+      | "position"
+      | "duration"
+      | "muted"
+      | "live"
+      | "live_start"
+      | "live_end"
+      | "loop"
+      | "can_loop"
     >
   >;
 }

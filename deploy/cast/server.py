@@ -27,7 +27,7 @@ long as its cast. A clip is the same, at `/media/<nonce>.mp4`, with byte ranges.
                                       a clip with sound or motion, the MP4 itself as
                                       the body (media.py), on disk until its cast is
                                       over; 202 carries the `cast_id`
-    POST /tvs/<id>/youtube {"video_id", "seconds"[, "replace": true]}
+    POST /tvs/<id>/youtube {"video_id", "seconds"[, "replace": true][, "loop": true]}
                                       a YouTube video, live or not, in the TV's own
                                       YouTube app (tvs.py); 202 carries the `cast_id`
     POST /tvs/<id>/live {"src", "seconds", "title"[, "replace": true]}
@@ -43,7 +43,9 @@ long as its cast. A clip is the same, at `/media/<nonce>.mp4`, with byte ranges.
     POST /tvs/<id>/control {"cast_id", "op"[, "seconds"]}
                                       a remote's button for that cast's player, under
                                       the same rule: play, pause, seek (to `seconds`),
-                                      jump (by `seconds`), mute, unmute
+                                      jump (by `seconds`), mute, unmute, loop and
+                                      unloop (a YouTube video starts over each
+                                      time it ends, until stopped)
     GET  /mdns/jstream                every JStream announcing itself on the LAN
                                       (mdns.py): name, address, port
 """
@@ -111,7 +113,12 @@ class FleetLike(Protocol):
         self, key: str, url: str, seconds: int, title: str, replace: bool | str = False
     ) -> dict[str, Any]: ...
     def youtube(
-        self, key: str, video_id: str, seconds: int, replace: bool = False
+        self,
+        key: str,
+        video_id: str,
+        seconds: int,
+        replace: bool = False,
+        loop: bool = False,
     ) -> dict[str, Any]: ...
     def stop(self, key: str, cast_id: str) -> bool: ...
     def volume(
@@ -279,6 +286,7 @@ def route(
                 video_id = str(req["video_id"])
                 seconds = int(req.get("seconds", gate.MAX_YOUTUBE_S))
                 replace = req.get("replace") is True
+                loop = req.get("loop") is True
             except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
                 return _json(400, {"error": 'body must be {"video_id", "seconds"}'})
             if not _VIDEO_ID.fullmatch(video_id):
@@ -286,7 +294,7 @@ def route(
             # Looked up first: only an unknown TV is a 404, never a launch's KeyError.
             fleet.host_of(key)
             try:
-                out = fleet.youtube(key, video_id, seconds, replace=replace)
+                out = fleet.youtube(key, video_id, seconds, replace=replace, loop=loop)
             except gate.Refused as exc:
                 return _refused(exc)
             except Exception as exc:  # noqa: BLE001 - the launch's failure is the reply

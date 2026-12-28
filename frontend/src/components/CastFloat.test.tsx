@@ -274,6 +274,54 @@ describe("CastFloat", () => {
     expect(castControl.mock.calls).toEqual([["n1", "parents", "seek", 320]]);
   });
 
+  it("loops a YouTube video, and offers no loop for anything else", async () => {
+    const video = {
+      player_state: "PLAYING",
+      position: 30,
+      duration: 120,
+      can_pause: true,
+      can_seek: true,
+    };
+    castNow.mockResolvedValue([
+      row({ ...video, can_loop: true, loop: false }),
+      row({ ...video, notice_id: "n2", tv_id: "den", tv_name: "Den", title: "Clip" }),
+    ]);
+    render(<CastFloat />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: /Casting to 2 TVs/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Remote for Parents" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remote for Den" }));
+    expect(screen.queryByRole("button", { name: "Loop Clip on Den" })).toBeNull();
+    const loop = screen.getByRole("button", { name: "Loop Starbase pad cam on Parents" });
+    expect(loop).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(loop);
+    await settle();
+    expect(castControl).toHaveBeenLastCalledWith("n1", "parents", "loop", undefined);
+  });
+
+  it("turns a loop that is on off", async () => {
+    castNow.mockResolvedValue([
+      row({
+        player_state: "PLAYING",
+        position: 30,
+        duration: 120,
+        can_pause: true,
+        can_seek: true,
+        can_loop: true,
+        loop: true,
+      }),
+    ]);
+    render(<CastFloat />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: /Casting to 1 TV/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Remote for Parents" }));
+    const loop = screen.getByRole("button", { name: "Loop Starbase pad cam on Parents" });
+    expect(loop).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(loop);
+    await settle();
+    expect(castControl).toHaveBeenLastCalledWith("n1", "parents", "unloop", undefined);
+  });
+
   it("offers no remote for a still, and no scrub bar for a live stream", async () => {
     castNow.mockResolvedValue([
       row({ volume: 40 }),

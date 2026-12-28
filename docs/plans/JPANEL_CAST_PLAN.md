@@ -231,6 +231,17 @@ Not yet checked on the house's TVs: that each one's YouTube app takes a lounge-A
 Philips Google TVs and the Vizio all ship YouTube), and how long a wake from off takes with the
 app launch on top.
 
+**On a loop** (owner, 2026-12-28: *"My kids love watching this blippy excavator song, but it
+keeps on having to be reset every two minutes"*). A YouTube video can start over each time it
+ends: `cast_to_tv` v14 takes `loop` with `youtube`, and a `loop` / `unloop` action for the one
+already up; the floating cast button's remote has a Loop key for a YouTube video of ours (the
+sidecar's reading says `can_loop`). The sidecar keeps the loop on the TV's own watch, so it runs
+with the phone locked or the app closed: it looks every 3 s instead of 30, seeks the video back
+to 0:00 a second before its end (so the end screen and autoplay never show), and hands the video
+to the app again if it ends anyway. It loops until it is stopped, somebody else takes the TV, a
+new cast replaces it, or its ceiling (12 h by default) runs out. Not yet checked on the house's
+TVs: that the YouTube app takes the seek to 0:00 that close to the end.
+
 ## KB ✅ — a briefing read aloud on a TV
 
 The owner asked (2026-12-28), from a spoken news briefing in the chat: *"Can we make it so that

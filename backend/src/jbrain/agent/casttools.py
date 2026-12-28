@@ -226,8 +226,9 @@ def _youtube_seconds(raw: Any) -> int | str:
         return f"`seconds` must be a whole number ({SECONDS_MIN}-{YOUTUBE_SECONDS_MAX})."
 
 
-def youtube_words(view: CastView) -> tuple[str, bool]:
-    """How the one TV took a YouTube cast: it plays until it ends, so no time is promised."""
+def youtube_words(view: CastView, loop: bool = False) -> tuple[str, bool]:
+    """How the one TV took a YouTube cast: it plays until it ends (or, looping, until it is
+    stopped), so no time is promised."""
     if not view.tvs or view.tvs[0].outcome not in _UP or _unseen(view):
         return outcome_words(view)
     tv = view.tvs[0]
@@ -239,6 +240,8 @@ def youtube_words(view: CastView) -> tuple[str, bool]:
         )
     hours = view.seconds / 3600
     limit = f"{hours:g} h" if hours >= 1 else f"{round(view.seconds / 60)} min"
+    if loop:
+        said += " It starts over each time it ends, until it is stopped."
     return f"{said} The box takes it down after {limit} if it is still on.", True
 
 
@@ -525,6 +528,7 @@ def tv_players(tvs: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
             "player_state": r.get("player_state"),
             "position": r.get("media_position"),
             "duration": r.get("media_duration"),
+            "loop": r.get("looping") is True,
         }
     return out
 
@@ -694,6 +698,8 @@ REMOTE_OPS = {
     "seek": "seek",
     "mute": "mute",
     "unmute": "unmute",
+    "loop": "loop",
+    "unloop": "unloop",
 }
 _CLOCK = re.compile(r"^(-)?(?:(\d+):)?(\d{1,2}):(\d{2})$")
 _REMOTE_WHY = {
@@ -704,6 +710,7 @@ _REMOTE_WHY = {
     "busy": "a cast to it is still starting; try again in a few seconds",
     "no_answer": "the TV didn't confirm it",
     "refused": "the TV's player turned it down",
+    "cant_loop": "only a YouTube video loops, and not a live stream",
 }
 
 
@@ -754,14 +761,16 @@ def player_words(player: dict[str, Any]) -> str:
         return state
     if not isinstance(end, (int, float)):
         end = None
-    return f"{state} at {clock_words(at)}" + (f" of {clock_words(end)}" if end else "")
+    looping = ", on a loop" if player.get("loop") is True else ""
+    return f"{state} at {clock_words(at)}" + (f" of {clock_words(end)}" if end else "") + looping
 
 
 async def press_remote(
     casts: CastService, tvs: list[dict[str, Any]], wanted: str, action: str, args: dict[str, Any]
 ) -> str | ToolOutput:
     """The remote for the box's own cast: pause, resume, seek (`to` a time, or `by` a jump),
-    mute and unmute. No card, like stop: only while that cast is still on the screen."""
+    mute, unmute, and loop or unloop a YouTube video. No card, like stop: only while that
+    cast is still on the screen."""
     op = REMOTE_OPS[action]
     seconds: float | None = None
     if action == "seek":
@@ -806,6 +815,8 @@ async def press_remote(
         "seek": "Moved",
         "mute": "Muted",
         "unmute": "Unmuted",
+        "loop": "Looping",
+        "unloop": "Stopped looping",
     }[action]
     return ToolOutput(
         f"{done} “{view.title}” on {tv_name}" + (f"; it's {where}." if where else "."),
@@ -1023,6 +1034,7 @@ def build_cast_handlers(
         seconds = _youtube_seconds(arguments.get("seconds"))
         if isinstance(seconds, str):
             return seconds
+        loop = arguments.get("loop") is True
         raw = str(arguments.get("youtube") or "")
         video_id = youtube_id(raw)
         if video_id is None:
@@ -1075,12 +1087,13 @@ def build_cast_handlers(
                     seconds=seconds,
                     tv_ids=[tv_id],
                     replace=replace,
+                    loop=loop,
                 )
             except CastRefused as exc:
                 return ToolOutput(refusal_words(exc), result_brief=f"refused: {exc.reason}")
             except HTTPException as exc:
                 return f"The TVs can't be reached right now ({exc.detail}). Nothing was cast."
-            said, shown = youtube_words(view)
+            said, shown = youtube_words(view, loop)
             return ToolOutput(
                 said,
                 view=chat_image_view(row) if arguments.get("show") is True else None,
@@ -1106,6 +1119,7 @@ def build_cast_handlers(
                 # goes to the TV.
                 "youtube": video_id,
                 "replace": replace,
+                **({"loop": True} if loop else {}),
             },
         )
 
@@ -1276,7 +1290,7 @@ def build_cast_handlers(
         if action not in ("cast", "update"):
             return (
                 "`action` is cast (the default), update, status, stop, volume, pause, resume,"
-                " seek, mute or unmute."
+                " seek, mute, unmute, loop or unloop."
             )
         if action == "update" and not wanted:
             return "Name the `tv` to update."
@@ -1541,7 +1555,8 @@ def cast_executor(
             return
         video_id = str(p.get("youtube") or "")
         if video_id:
-            await _enact_youtube(tv_id, title, frame, video_id, p.get("seconds"), replace)
+            loop = p.get("loop") is True
+            await _enact_youtube(tv_id, title, frame, video_id, p.get("seconds"), replace, loop)
             return
         if sound_ref or video_ref or say:
             hold = _seconds(p.get("hold_s")) if p.get("hold_s") is not None else None
@@ -1595,7 +1610,13 @@ def cast_executor(
             raise LeafRefused(briefing_refusal(exc.reason)) from None
 
     async def _enact_youtube(
-        tv_id: str, title: str, frame: bytes, video_id: str, raw_seconds: Any, replace: bool
+        tv_id: str,
+        title: str,
+        frame: bytes,
+        video_id: str,
+        raw_seconds: Any,
+        replace: bool,
+        loop: bool = False,
     ) -> None:
         # The card is stored data: only a well-formed id ever reaches the sidecar.
         if not valid_id(video_id):
@@ -1610,12 +1631,13 @@ def cast_executor(
                 seconds=seconds if isinstance(seconds, int) else YOUTUBE_SECONDS_MAX,
                 tv_ids=[tv_id],
                 replace=replace,
+                loop=loop,
             )
         except CastRefused as exc:
             raise LeafRefused(refusal_words(exc)) from None
         except HTTPException as exc:
             raise LeafRefused(f"the TVs can't be reached ({exc.detail})") from None
-        said, shown = youtube_words(view)
+        said, shown = youtube_words(view, loop)
         if not shown:
             raise LeafRefused(said)
 

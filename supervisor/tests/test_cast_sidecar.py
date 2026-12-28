@@ -145,6 +145,7 @@ class FakeFleet:
         self.lives: list[tuple[str, str, int, str]] = []
         self.volumes: list[tuple[str, float | None]] = []
         self.controls: list[tuple[str, str, float | None]] = []
+        self.loops: list[bool] = []
 
     def snapshot(self) -> list[dict[str, Any]]:
         return [{"id": TV, "state": "idle"}]
@@ -198,7 +199,12 @@ class FakeFleet:
         return {"id": key, "seconds": seconds, "cast_id": "c1"}
 
     def youtube(
-        self, key: str, video_id: str, seconds: int, replace: bool = False
+        self,
+        key: str,
+        video_id: str,
+        seconds: int,
+        replace: bool = False,
+        loop: bool = False,
     ) -> dict[str, Any]:
         if key != TV:
             raise KeyError(key)
@@ -207,6 +213,7 @@ class FakeFleet:
         if video_id == "explodes_xx":
             raise RuntimeError("screen id never came")
         self.videos.append((video_id, seconds, replace))
+        self.loops.append(loop)
         return {"id": key, "seconds": seconds, "cast_id": "c1"}
 
     def stop(self, key: str, cast_id: str) -> bool:
@@ -666,7 +673,7 @@ def test_the_reading_ignores_media_left_behind_by_a_closed_app() -> None:
             supports_seek=True,
         )
         cc = NS(status=status, media_controller=NS(status=media))
-        return NS(cc=cc, connected=True)
+        return NS(cc=cc, connected=True, casting=None, loop=None)
 
     assert tvs.reading(tv(None, "PLAYING")).player_state is None
     assert gate.verdict(tvs.reading(tv(None, "PLAYING")))[0] == "idle"
@@ -1083,6 +1090,159 @@ def test_a_youtube_app_somebody_took_over_is_left_alone(
     fleet, cc = _watched(monkeypatch, ["PLAYING", (tvs.APP_YOUTUBE, "theirVideo1")])
     assert cc.quits == 0
     assert any(e.get("event") == "youtube_left" for e in fleet.history(TV))
+
+
+def _looped(
+    monkeypatch: pytest.MonkeyPatch, states: list[Any], loop: bool = True
+) -> tuple[Any, Any, list[float]]:
+    """Run a YouTube cast's watch to its ceiling as the box does, its own relaunch
+    included, the player reading `states` one look at a time (a string is the player
+    state; a number is where it is, playing, in a 120 s video). The sleeps it asked for
+    come back too, and each video handed to the app lands in `cc.plays`."""
+    fleet, cc = _youtube_fleet(monkeypatch)
+    timers: list[dict[str, Any]] = []
+
+    def thread(**kw: Any) -> SimpleThread:
+        timers.append(kw)
+        return SimpleThread()
+
+    monkeypatch.setattr(tvs.threading, "Thread", thread)
+    cc.plays = []
+    original = FakeYouTube.play_video
+
+    def play_video(self: Any, video_id: str) -> None:
+        cc.plays.append(video_id)
+        original(self, video_id)
+
+    monkeypatch.setattr(FakeYouTube, "play_video", play_video)
+    fleet.youtube(TV, STARSHIP, 60, loop=loop)
+    st = cc.media_controller.status
+    st.duration, st.adjusted_current_time = 120.0, 10.0
+    looks = iter(states)
+    slept: list[float] = []
+
+    def sleep(s: float) -> None:
+        slept.append(s)
+        look = next(looks, "PLAYING")
+        if isinstance(look, float):
+            st.player_state, st.adjusted_current_time = "PLAYING", look
+        else:
+            st.player_state = look
+
+    clock = iter(range(1, 10**6, 3))
+    monkeypatch.setattr(tvs.time, "sleep", sleep)
+    monkeypatch.setattr(tvs.time, "time", lambda: float(next(clock)))
+    watch = next(t for t in timers if t.get("name") == "cast-youtube")
+    watch["target"](*watch["args"])
+    return fleet, cc, slept
+
+
+def test_a_looping_video_that_ends_is_started_over_not_quit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fleet, cc, slept = _looped(monkeypatch, ["PLAYING", "IDLE", "IDLE", "PLAYING"])
+    # Once for the cast, once more when it ended; then quit only at its ceiling.
+    assert cc.plays == [STARSHIP, STARSHIP]
+    assert cc.quits == 1
+    # Looked at every few seconds, never the half-minute a plain video waits.
+    assert max(slept) <= tvs.YOUTUBE_LOOP_GRACE_S
+    looped = [e for e in fleet.history(TV) if e.get("event") == "youtube_looped"]
+    assert [e["how"] for e in looped] == ["again"]
+
+
+def test_a_looping_video_is_seeked_to_its_start_just_short_of_its_end(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fleet, cc = _youtube_fleet(monkeypatch)
+    _youtube_up(fleet, cc)
+    tv = fleet._tvs[TV]
+    tv.loop = "y1"
+    st = cc.media_controller.status
+    st.adjusted_current_time = 598.0
+    slept: list[float] = []
+    monkeypatch.setattr(tvs.time, "sleep", slept.append)
+    fleet._loop_near_end(tv, "y1", 3600)
+    assert slept == [pytest.approx(1.0)]
+    assert _seeks(cc.media_controller.sent) == [(0, "PLAYBACK_START")]
+    # Far from the end, nothing is sent and nothing waited on.
+    st.adjusted_current_time = 300.0
+    fleet._loop_near_end(tv, "y1", 3600)
+    assert len(cc.media_controller.sent) == 1 and len(slept) == 1
+
+
+def test_a_loop_turned_off_meanwhile_is_not_seeked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fleet, cc = _youtube_fleet(monkeypatch)
+    _youtube_up(fleet, cc)
+    tv = fleet._tvs[TV]
+    tv.loop = "y1"
+    cc.media_controller.status.adjusted_current_time = 599.0
+
+    def sleep(_s: float) -> None:
+        tv.loop = None
+
+    monkeypatch.setattr(tvs.time, "sleep", sleep)
+    fleet._loop_near_end(tv, "y1", 3600)
+    assert cc.media_controller.sent == []
+
+
+def test_a_video_not_set_to_loop_still_ends_and_is_quit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, cc, _ = _looped(monkeypatch, ["PLAYING", "IDLE", "IDLE"], loop=False)
+    assert cc.plays == [STARSHIP] and cc.quits == 1
+
+
+def test_the_remote_turns_a_youtube_loop_on_and_off() -> None:
+    fleet, cc = _fleet_with_tv()
+    cast_id = _youtube_up(fleet, cc)
+    tv = fleet._tvs[TV]
+    assert tvs.reading(tv).can_loop is True
+    out = fleet.control(TV, cast_id, "loop")
+    assert out["done"] is True and out["player"]["loop"] is True and tv.loop == cast_id
+    out = fleet.control(TV, cast_id, "unloop")
+    assert out["done"] is True and out["player"]["loop"] is False and tv.loop is None
+    # Nobody else's cast: only ours loops.
+    assert fleet.control(TV, "theirs", "loop")["why"] == "not_ours"
+    # Nothing was sent to the TV for either: the box's own watch does the looping.
+    assert cc.media_controller.sent == []
+
+
+def test_a_live_stream_or_a_clip_is_never_set_to_loop() -> None:
+    fleet, cc = _fleet_with_tv()
+    cast_id = _youtube_live(fleet, cc)
+    tv = fleet._tvs[TV]
+    assert tvs.reading(tv).can_loop is False
+    assert fleet.control(TV, cast_id, "loop")["why"] == "cant_loop"
+    tv.casting = (cast_id, "abcdefghijk", tvs.APP_MEDIA_RECEIVER)
+    cc.status.app_id = tvs.APP_MEDIA_RECEIVER
+    assert tvs.reading(tv).can_loop is False
+    assert fleet.control(TV, cast_id, "loop")["why"] == "cant_loop"
+    assert tv.loop is None
+
+
+def test_a_loop_ends_with_its_cast_and_never_carries_to_the_next(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fleet, _ = _youtube_fleet(monkeypatch)
+    out = fleet.youtube(TV, STARSHIP, 3600, loop=True)
+    tv = fleet._tvs[TV]
+    assert tv.loop == out["cast_id"] and tvs.reading(tv).looping is True
+    again = fleet.youtube(TV, STARSHIP, 3600, replace=True)
+    assert tv.loop is None and tvs.reading(tv).looping is False
+    fleet.control(TV, again["cast_id"], "loop")
+    assert fleet.stop(TV, again["cast_id"]) is True and tv.loop is None
+
+
+def test_the_youtube_route_passes_loop_on_only_when_asked() -> None:
+    fleet = FakeFleet()
+    for loop in (True, "yes", None):
+        body = json.dumps({"video_id": STARSHIP, "seconds": 60, "loop": loop})
+        path = f"/tvs/{TV}/youtube"
+        code, _, _ = _route("POST", path, body=body.encode(), fleet=fleet)
+        assert code == 202
+    assert fleet.loops == [True, False, False]
 
 
 def _ended(
