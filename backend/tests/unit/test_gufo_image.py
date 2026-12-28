@@ -89,7 +89,7 @@ def test_video_frames_reach_the_vision_tower_and_the_image_tests_the_parser() ->
     is the wording the adapter falls back on, so the patch must change it."""
     text = (_PATCHES / "0008-video-frames.patch").read_text()
     assert '+        if kind == "input_video" {' in text
-    assert "+  const std::uint8_t* frame = temporal == 0 ? pixels : second;" in text
+    assert "+        upload.Copy(memory + pixels_at + items[i].second_pixels," in text
     assert f'-            return invalid("{retry._GUFO_NO_VIDEO}");' in text
     added = [line for line in text.splitlines() if line.startswith("+")]
     assert not any(f'"{retry._GUFO_NO_VIDEO}"' in line for line in added)

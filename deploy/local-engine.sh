@@ -218,8 +218,6 @@ local_engine_retire() {
     rm -f -- "$PWD/local-models/llama-swap.flash-next.yaml" \
       && local_engine_say "removed the retired Pooled engine's llama-swap.flash-next.yaml"
   fi
-  # The marker of the days the image held two Gufos (GUFO_ENGINE_PLAN G8).
-  rm -f -- "$PWD/local-models/gufo-next.txt"
   for _le_img in $LOCAL_ENGINE_RETIRED_IMAGES; do
     _le_size="$(docker image inspect -f '{{.Size}}' "$_le_img" 2>/dev/null || true)"
     case "$_le_size" in '' | *[!0-9]*) continue ;; esac
@@ -230,6 +228,22 @@ local_engine_retire() {
     fi
   done
   return 0
+}
+
+# The days the image held two Gufos (GUFO_ENGINE_PLAN G8) can leave launch lines that name the
+# second, `gufo-next`, which this image no longer has. The api writes them again as it boots, but
+# only when it can read its settings then, and an engine started on the old lines never loads a
+# model. So the update calls this after its builds and before it starts the engine; `gufo` is a
+# program of the previous image too, when the build failed. Best-effort, like the retire.
+local_engine_drop_next() {
+  rm -f -- "$PWD/local-models/gufo-next.txt" || true
+  _le_cfg="$PWD/local-models/llama-swap.gufo.yaml"
+  grep -q -e gufo-next -e prompt-next "$_le_cfg" 2>/dev/null || return 0
+  if sed -i -e 's/gufo-next/gufo/g' -e 's#/prompt-next#/prompt#g' "$_le_cfg"; then
+    local_engine_say "the launch lines named the removed gufo-next; they now name gufo"
+  else
+    local_engine_say "WARNING: could not take gufo-next out of the launch lines"
+  fi
 }
 
 # The update's first release, while the api is still up with Coder admission closed: wait

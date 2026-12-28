@@ -2713,6 +2713,30 @@ def test_retiring_removes_the_old_images_job_containers_and_config(
     assert not any("gufo" in c and "rm" in c for c in calls)
 
 
+def test_launch_lines_naming_the_removed_second_gufo_name_the_one_left(
+    tmp_path: Path,
+) -> None:
+    models = tmp_path / "local-models"
+    models.mkdir()
+    (models / "gufo-next.txt").write_text("c887aed9\n")
+    config = models / "llama-swap.gufo.yaml"
+    config.write_text(
+        "cmd: gufo-next serve --cache-disk /home/gufo/.cache/prompt-next/m\n"
+    )
+    proc, _ = _run_engine(tmp_path, "local_engine_drop_next\nlocal_engine_drop_next")
+    assert proc.returncode == 0, proc.stderr
+    assert (
+        config.read_text()
+        == "cmd: gufo serve --cache-disk /home/gufo/.cache/prompt/m\n"
+    )
+    assert not (models / "gufo-next.txt").exists()
+    assert proc.stdout.count("they now name gufo") == 1
+    text = (DEPLOY / "update-inner.sh").read_text()
+    drop = text.index("\n  local_engine_drop_next\n")
+    assert text.index("\n  local_engine_select\n") < drop
+    assert drop < text.index('local_engine_start "$_ready_final"')
+
+
 def test_retiring_is_a_quiet_no_op_on_a_clean_box(tmp_path: Path) -> None:
     proc, calls = _run_engine(tmp_path, "local_engine_retire")
     assert proc.returncode == 0, proc.stderr
