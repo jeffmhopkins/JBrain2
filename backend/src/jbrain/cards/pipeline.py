@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Literal
@@ -147,11 +147,18 @@ def _lookup_words(card: ScannedCard) -> str:
 
 class CardScanner:
     def __init__(
-        self, router: LlmRouter, catalog: CardCatalog, graded: GradedPrices | None = None
+        self,
+        router: LlmRouter,
+        catalog: CardCatalog,
+        graded: GradedPrices | None = None,
+        known: Mapping[str, Graded] | None = None,
     ) -> None:
         self._router = router
         self._catalog = catalog
         self._graded = graded
+        # Fresh graded prices the stack already holds, by product id: a rescan reuses them
+        # rather than spending the day's credits on them again.
+        self._known = dict(known or {})
 
     async def _grade(self, result: ScanResult, trace: ScanTrace) -> None:
         """Graded prices for the matched cards, most valuable first, when a key is set. A
@@ -167,7 +174,11 @@ class CardScanner:
         ]
         if not wanted:
             return
-        found: dict[str, Graded | None] = {}
+        # Slabs first: their value is nothing without this lookup, and a scan that runs out
+        # of credits must not spend them on raw cards before the slabs.
+        wanted.sort(key=lambda c: (c.grade is None, -(c.value or 0.0)))
+        found: dict[str, Graded | None] = dict(self._known)
+        asked = 0
         labels = [card_label(c.read.name, c.read.number) for c in wanted]
         async with trace.step("graded", "Looking up graded prices", labels) as step:
             stopped = ""
@@ -175,9 +186,10 @@ class CardScanner:
                 product = card.lookup.match.price.product_id  # type: ignore[union-attr]
                 if product is None or product in found:
                     continue
-                if len(found) >= MAX_PER_SCAN:
+                if asked >= MAX_PER_SCAN:
                     stopped = f"Stopped after {MAX_PER_SCAN} cards to save the day's credits."
                     break
+                asked += 1
                 try:
                     found[product] = await self._graded.fetch(product)
                 except OutOfCredits as exc:
@@ -197,7 +209,7 @@ class CardScanner:
                 priced += 1 if graded.prices else 0
                 lookup = replace(card.lookup, match=replace(match, graded=graded))
                 result.cards[i] = replace(card, lookup=lookup)
-            words = f"Found graded sales for {_plural(priced, 'card')} of {len(found)} asked."
+            words = f"Found graded sales for {_plural(priced, 'card')}; asked about {asked}."
             if stopped:
                 step.fail(f"{words} {stopped}")
             else:

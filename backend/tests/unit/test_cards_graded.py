@@ -104,6 +104,8 @@ def test_old_prices_are_stale() -> None:
     assert Graded("1", old).stale
     assert not Graded("1", datetime.now(UTC).isoformat()).stale
     assert Graded("1", "not a date").stale
+    # A stored time with no zone is read as UTC, not a crash.
+    assert not Graded("1", datetime.now(UTC).replace(tzinfo=None).isoformat()).stale
 
 
 def _tracker(status: int = 200, body: Any = None, seen: list[httpx.Request] | None = None):
@@ -156,10 +158,15 @@ async def test_a_spent_or_refused_key_stops_the_lookups(status: int, words: str)
 
 
 async def test_an_unknown_card_or_an_answer_about_another_is_no_price() -> None:
-    assert await GradedPrices(_key, transport=_tracker(404, {})).fetch("610516") is None
-    other = {"data": [{"tcgPlayerId": "1", "ebay": EBAY}]}
-    assert await GradedPrices(_key, transport=_tracker(body=other)).fetch("610516") is None
-    assert await GradedPrices(_key, transport=_tracker(body={"data": []})).fetch("610516") is None
+    # Kept as "asked, nothing sold", so the card is not asked about again this week.
+    for transport in (
+        _tracker(404, {}),
+        _tracker(body={"data": [{"tcgPlayerId": "1", "ebay": EBAY}]}),
+        _tracker(body={"data": []}),
+    ):
+        found = await GradedPrices(_key, transport=transport).fetch("610516")
+        assert found is not None and found.prices == () and not found.stale
+    assert await GradedPrices(_key).fetch("٦١٠٥١٦") is None
     with pytest.raises(httpx.HTTPStatusError):
         await GradedPrices(_key, transport=_tracker(500, {})).fetch("610516")
 
@@ -259,6 +266,56 @@ async def test_a_raw_card_keeps_its_raw_price_and_gains_its_graded_ones() -> Non
     assert graded is not None and graded.price("PSA", "10") is not None
 
 
+async def test_prices_the_stack_already_has_are_reused_not_bought_again() -> None:
+    seen: list[httpx.Request] = []
+    known = {"610516": parse_graded({"ebay": EBAY}, "610516", datetime.now(UTC).isoformat())}
+    fake = FakeLlmClient([json.dumps({"cards": [_read(slab_company="PSA", slab_grade="10")]})])
+    router = LlmRouter({"local": fake}, {CARDS_TASK: ("local", "test-vision")})
+    scanner = CardScanner(
+        router,
+        CardCatalog(transport=httpx.MockTransport(_tcgdex)),
+        GradedPrices(_key, transport=_tracker(seen=seen)),
+        known,
+    )
+    (card,) = (await scanner.scan_photos([_jpeg()])).cards
+    assert card.value == 320.0 and seen == []
+
+
+async def test_slabs_are_asked_about_before_raw_cards(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[httpx.Request] = []
+    cheap = {**UMBREON, "id": "x-1", "localId": "1", "name": "Eevee"}
+    cheap["pricing"] = {
+        "tcgplayer": {"unit": "USD", "holofoil": {"marketPrice": 5000.0, "productId": 1}}
+    }
+
+    def tcgdex(request: httpx.Request) -> httpx.Response:
+        eevee = "Eevee" in str(request.url)
+        if request.url.path.endswith("/cards"):
+            card = cheap if eevee else UMBREON
+            return httpx.Response(200, json=[{"id": card["id"], "localId": card["localId"]}])
+        return httpx.Response(200, json=cheap if request.url.path.endswith("x-1") else UMBREON)
+
+    answer = {
+        "cards": [
+            _read(name="Eevee", number="1/131", condition="NM"),
+            _read(slab_company="PSA", slab_grade="10"),
+        ]
+    }
+    fake = FakeLlmClient([json.dumps(answer)])
+    router = LlmRouter({"local": fake}, {CARDS_TASK: ("local", "test-vision")})
+    scanner = CardScanner(
+        router,
+        CardCatalog(transport=httpx.MockTransport(tcgdex)),
+        GradedPrices(_key, transport=_tracker(seen=seen)),
+    )
+    monkeypatch.setattr("jbrain.cards.pipeline.MAX_PER_SCAN", 1)
+    result = await scanner.scan_photos([_jpeg()])
+    # The raw card is worth more, but the slab's price depends on this lookup.
+    assert [r.url.params["tcgPlayerId"] for r in seen] == ["610516"]
+    slab = next(c for c in result.cards if c.grade is not None)
+    assert slab.value == 320.0
+
+
 async def test_a_spent_key_leaves_the_scan_whole_and_says_why() -> None:
     from jbrain.cards.trace import ScanTrace
 
@@ -334,7 +391,7 @@ def test_the_key_is_stored_never_echoed_and_can_be_cleared(
         ("k", 200, None, True, "3 grades"),
         ("k", 401, {}, False, "refused"),
         ("k", 500, {}, False, "did not answer"),
-        ("k", 404, {}, False, "missing"),
+        ("k", 404, {}, False, "no graded prices"),
     ],
 )
 def test_the_test_button_says_what_happened(

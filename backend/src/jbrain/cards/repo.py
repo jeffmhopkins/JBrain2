@@ -486,7 +486,7 @@ class CardStackRepo:
                         prior.question,
                     )
                     condition, removed = prior.condition, prior.removed
-                    slab = prior.grade
+                    slab = prior.grade or card.grade
                 await session.execute(
                     text(
                         "INSERT INTO app.card_stack_cards (stack_id, position, kind, name,"

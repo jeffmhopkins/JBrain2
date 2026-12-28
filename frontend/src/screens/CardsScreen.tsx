@@ -1232,7 +1232,9 @@ function GradePicker({
   onAnswer: (body: CardAnswer) => void;
 }) {
   const [company, setCompany] = useState<GradeCompany | null>(card.grade_company ?? null);
-  useEffect(() => setCompany(card.grade_company ?? null), [card.grade_company]);
+  // Back in step with what the box saved whenever the card comes back, a refused answer too.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: card.grade is the resync cue
+  useEffect(() => setCompany(card.grade_company ?? null), [card.grade_company, card.grade, card]);
   const label = gradeLabel(card);
   const sold = card.match?.graded?.find(
     (p) => p.company === card.grade_company && p.grade === card.grade,
@@ -1359,7 +1361,7 @@ function CardSheet({
           {card.first_edition ? " · 1st Edition" : ""}
         </p>
 
-        <GradePicker card={card} busy={busy} onAnswer={onAnswer} />
+        <GradePicker key={card.id} card={card} busy={busy} onAnswer={onAnswer} />
 
         {gradeLabel(card) === null && <h3 className="cv-h">Condition</h3>}
         {gradeLabel(card) === null && (

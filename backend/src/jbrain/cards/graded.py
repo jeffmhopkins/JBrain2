@@ -65,6 +65,8 @@ class Graded:
             when = datetime.fromisoformat(self.fetched)
         except ValueError:
             return True
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=UTC)
         return (datetime.now(UTC) - when).days >= FRESH_DAYS
 
 
@@ -192,11 +194,12 @@ class GradedPrices:
         return bool(self._base and await self._key())
 
     async def fetch(self, product_id: str) -> Graded | None:
-        """Graded prices for one TCGplayer product, or None when there is no key or the
-        tracker does not know the card. Raises `OutOfCredits` on a spent or refused key and
+        """Graded prices for one TCGplayer product, or None when there is no key. A card the
+        tracker does not know comes back with no prices, so it is not asked about again
+        within the week. Raises `OutOfCredits` on a spent or refused key and
         `httpx.HTTPError` when the tracker could not be reached."""
         key = await self._key()
-        if not key or not self._base or not product_id.isdigit():
+        if not key or not self._base or not (product_id.isascii() and product_id.isdigit()):
             return None
         async with httpx.AsyncClient(timeout=_TIMEOUT_S, transport=self._transport) as client:
             resp = await client.get(
@@ -208,17 +211,18 @@ class GradedPrices:
             raise OutOfCredits("the graded price key was refused")
         if resp.status_code == 429:
             raise OutOfCredits("the graded price credits for today are used up")
+        now = datetime.now(UTC).isoformat()
         if resp.status_code == 404:
-            return None
+            return Graded(product_id, now)
         resp.raise_for_status()
         body = resp.json()
         data = body.get("data") if isinstance(body, dict) and "data" in body else body
         if isinstance(data, list):
             data = data[0] if data else None
         if not isinstance(data, dict):
-            return None
+            return Graded(product_id, now)
         if str(data.get("tcgPlayerId", product_id)) != product_id:
             # An answer about some other card is no answer about this one.
             log.warning("cards.graded_mismatch", asked=product_id)
-            return None
-        return parse_graded(data, product_id, datetime.now(UTC).isoformat())
+            return Graded(product_id, now)
+        return parse_graded(data, product_id, now)

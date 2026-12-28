@@ -77,8 +77,10 @@ async def test_card_prices_settings(request: Request, principal: OwnerDep) -> Ca
         return CardPricesTestOut(ok=False, detail=f"It didn't work: {exc}.")
     except (httpx.HTTPError, ValueError):
         return CardPricesTestOut(ok=False, detail="PokemonPriceTracker did not answer.")
-    if found is None:
-        return CardPricesTestOut(ok=False, detail="The key worked, but the test card was missing.")
+    if found is None or not found.prices:
+        return CardPricesTestOut(
+            ok=False, detail="The key worked, but no graded prices came back for the test card."
+        )
     return CardPricesTestOut(
         ok=True, detail=f"The key works: graded prices for {len(found.prices)} grades came back."
     )

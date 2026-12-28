@@ -67,7 +67,7 @@ class _StubbedScan(CardScanJob):
         self.seen: list[list[tuple[SourceKind, bytes | Path]]] = []
 
     async def _scan(
-        self, sources: list[tuple[SourceKind, bytes | Path]], trace: ScanTrace
+        self, sources: list[tuple[SourceKind, bytes | Path]], trace: ScanTrace, known: object = None
     ) -> ScanResult:
         self.kinds.extend(kind for kind, _ in sources)
         self.seen.append(sources)
@@ -302,7 +302,7 @@ class _BrokenScan(CardScanJob):
         self.error = error
 
     async def _scan(
-        self, sources: list[tuple[SourceKind, bytes | Path]], trace: ScanTrace
+        self, sources: list[tuple[SourceKind, bytes | Path]], trace: ScanTrace, known: object = None
     ) -> ScanResult:
         async with trace.step("frames", "Pulling the held, sharp frames from the clip"):
             raise self.error

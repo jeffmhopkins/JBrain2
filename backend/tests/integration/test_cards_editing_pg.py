@@ -71,7 +71,7 @@ class _Queued(CardScanJob):
         self.seen: list[list[tuple[SourceKind, bytes | Path]]] = []
 
     async def _scan(
-        self, sources: list[tuple[SourceKind, bytes | Path]], trace: ScanTrace
+        self, sources: list[tuple[SourceKind, bytes | Path]], trace: ScanTrace, known: object = None
     ) -> ScanResult:
         self.seen.append(sources)
         result = self.results.pop(0)
@@ -395,6 +395,14 @@ async def test_a_graded_copy_is_priced_at_its_grade_and_keeps_it_through_a_resca
         login = client.post("/api/auth/session", json={"owner_key": owner_key, "device_label": "t"})
         assert login.status_code == 204
         url = f"/api/cards/stacks/{stack.id}/cards/{umbreon.id}"
+        # A tracker that is spent or down leaves the answer saved and the card unpriced.
+        for status in (429, 500):
+            app.state.graded_prices = GradedPrices(
+                key, transport=httpx.MockTransport(lambda _r, s=status: httpx.Response(s))
+            )
+            down = client.patch(url, json={"grade_company": "PSA", "grade": "10"})
+            assert down.status_code == 200 and down.json()["value"] is None
+        app.state.graded_prices = GradedPrices(key, transport=httpx.MockTransport(tracker))
         assert client.patch(url, json={"grade_company": "PSA"}).status_code == 422
         assert client.patch(url, json={"grade_company": "PSA", "grade": "11"}).status_code == 422
         both = {"grade_company": "PSA", "grade": "10", "raw": True}
