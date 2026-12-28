@@ -34,7 +34,8 @@ list) and the Keystore key (`DeviceKey`).
   the Google Health app, and reads nothing else. Today is read only up to now (`HealthBridge.spans`): Health
   Connect's aggregate pads every uncovered stretch with its own resting estimate, and a range to midnight counted
   the evening's by afternoon. A `health.burned` Trail line sets it beside the aggregate to midnight and each app's
-  own records. It asks, on Health Connect's own screen when the page's *Connect
+  own records, and at most hourly a `health.probe` line per held type says how finely it arrives (records, samples
+  and the gaps between them over the last day). It asks, on Health Connect's own screen when the page's *Connect
   Health Connect* or *Allow more health data* is tapped, for every Health Connect read type (`HealthBridge.ALL_READS`,
   for later integration; never a write or a background read), and needs only calories burned. Health Connect shows `health/HealthPrivacy` as the app's privacy screen. The page
   sends the days to the box (`PUT /api/food/burned`); the app sends nothing itself.

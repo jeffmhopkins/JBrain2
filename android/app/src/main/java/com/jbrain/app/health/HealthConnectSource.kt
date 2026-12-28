@@ -9,10 +9,26 @@ import androidx.health.connect.client.HealthConnectFeatures
 import androidx.health.connect.client.feature.ExperimentalMindfulnessSessionApi
 import androidx.health.connect.client.feature.ExperimentalPersonalHealthRecordApi
 import androidx.health.connect.client.aggregate.AggregateMetric
+import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
+import androidx.health.connect.client.records.BasalMetabolicRateRecord
+import androidx.health.connect.client.records.BodyFatRecord
+import androidx.health.connect.client.records.DistanceRecord
+import androidx.health.connect.client.records.ElevationGainedRecord
+import androidx.health.connect.client.records.ExerciseSessionRecord
+import androidx.health.connect.client.records.FloorsClimbedRecord
 import androidx.health.connect.client.records.HeartRateRecord
+import androidx.health.connect.client.records.HeartRateVariabilityRmssdRecord
+import androidx.health.connect.client.records.OxygenSaturationRecord
+import androidx.health.connect.client.records.PowerRecord
+import androidx.health.connect.client.records.Record
+import androidx.health.connect.client.records.RespiratoryRateRecord
 import androidx.health.connect.client.records.RestingHeartRateRecord
 import androidx.health.connect.client.records.SleepSessionRecord
+import androidx.health.connect.client.records.SpeedRecord
+import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
+import androidx.health.connect.client.records.Vo2MaxRecord
+import androidx.health.connect.client.records.WeightRecord
 import androidx.health.connect.client.request.AggregateGroupByDurationRequest
 import androidx.health.connect.client.request.AggregateGroupByPeriodRequest
 import androidx.health.connect.client.request.AggregateRequest
@@ -20,13 +36,16 @@ import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import com.jbrain.app.Trail
 import java.time.Duration
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.Period
 import java.time.ZoneId
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToLong
+import kotlin.reflect.KClass
 import kotlinx.coroutines.runBlocking
 
 /** [HealthBridge.Source] on the phone's own Health Connect. Read only: it may ask for every type
@@ -104,8 +123,105 @@ class HealthConnectSource(
             // Never the reason a sync fails: it only explains the figure.
             runCatching { trace(midnight, now, toNow, zone) }
                 .onFailure { Trail.of(context).failed("health.burned", it) }
+            probeSoon()
         }
         return out
+    }
+
+    /** A `health.probe` line per held type in [probes] at most every [HealthBridge.PROBE_EVERY]:
+     * how many records and samples the last [HealthBridge.PROBE_WINDOW] holds and the gaps between
+     * them, so how finely the watch app writes each type is read from `GET /api/debug/phone-logs
+     * ?event=health.probe` rather than guessed. Never the reason a sync fails. */
+    private fun probeSoon() {
+        val now = SystemClock.elapsedRealtime()
+        val last = lastProbe
+        if (last != null && now - last < HealthBridge.PROBE_EVERY.toMillis()) return
+        lastProbe = now
+        // Its own thread: a day of every type is many reads, and the sync's answer waits on none.
+        probing.execute { runCatching { probe() } }
+    }
+
+    private fun probe() {
+        val held = granted()
+        val end = Instant.now()
+        val start = end.minus(HealthBridge.PROBE_WINDOW)
+        val trail = Trail.of(context)
+        probes.filterKeys { "${PERMISSION}$it" in held }.forEach { (name, probed) ->
+            runCatching {
+                val r = HealthBridge.resolution(probed.read(start, end))
+                trail.note(
+                    "health.probe",
+                    "type" to name,
+                    "records" to r.records,
+                    "points" to r.points,
+                    "gap_min_s" to r.gapMin,
+                    "gap_med_s" to r.gapMedian,
+                    "gap_p90_s" to r.gapP90,
+                    "span_med_s" to r.spanMedian,
+                    "origins" to r.origins.size,
+                    *r.origins.entries.take(MAX_TRAIL_ORIGINS)
+                        .map { (o, n) -> HealthBridge.originKey(o) to n }.toTypedArray(),
+                )
+            }.onFailure { trail.failed("health.probe", it, "type" to name) }
+        }
+    }
+
+    private fun <T : Record> readAll(type: KClass<T>, start: Instant, end: Instant): List<T> {
+        val out = mutableListOf<T>()
+        var token: String? = null
+        var pages = 0
+        do {
+            val request = ReadRecordsRequest(type, TimeRangeFilter.between(start, end), pageSize = PAGE_SIZE, pageToken = token)
+            val page = runBlocking { client.readRecords(request) }
+            out += page.records
+            token = page.pageToken?.takeIf { it.isNotEmpty() }
+            check(++pages <= MAX_PROBE_PAGES) { "too many pages of ${type.simpleName}" }
+        } while (token != null)
+        return out
+    }
+
+    /** One type's read for the probe. Health Connect's own interval and instant interfaces are
+     * internal to it, so each record class says where its times are. */
+    private inner class Probe<T : Record>(
+        private val type: KClass<T>,
+        private val times: (T) -> Triple<Instant, Instant, List<Instant>>,
+    ) {
+        fun read(start: Instant, end: Instant): List<HealthBridge.Probed> = readAll(type, start, end).map {
+            val (from, to, points) = times(it)
+            HealthBridge.Probed(it.metadata.dataOrigin.packageName, from, to, points)
+        }
+    }
+
+    private fun <T : Record> span(type: KClass<T>, start: (T) -> Instant, end: (T) -> Instant) =
+        Probe(type) { Triple(start(it), end(it), emptyList()) }
+
+    private fun <T : Record> at(type: KClass<T>, time: (T) -> Instant) =
+        Probe(type) { Triple(time(it), time(it), emptyList()) }
+
+    /** The types a probe measures, by the suffix of their read permission: the watch's and the
+     * scale's, which a feature would chart. */
+    private val probes: Map<String, Probe<*>> by lazy {
+        mapOf(
+            "HEART_RATE" to Probe(HeartRateRecord::class) { Triple(it.startTime, it.endTime, it.samples.map { s -> s.time }) },
+            "RESTING_HEART_RATE" to at(RestingHeartRateRecord::class) { it.time },
+            "HEART_RATE_VARIABILITY" to at(HeartRateVariabilityRmssdRecord::class) { it.time },
+            "OXYGEN_SATURATION" to at(OxygenSaturationRecord::class) { it.time },
+            "RESPIRATORY_RATE" to at(RespiratoryRateRecord::class) { it.time },
+            "STEPS" to span(StepsRecord::class, { it.startTime }, { it.endTime }),
+            "DISTANCE" to span(DistanceRecord::class, { it.startTime }, { it.endTime }),
+            "FLOORS_CLIMBED" to span(FloorsClimbedRecord::class, { it.startTime }, { it.endTime }),
+            "ELEVATION_GAINED" to span(ElevationGainedRecord::class, { it.startTime }, { it.endTime }),
+            "ACTIVE_CALORIES_BURNED" to span(ActiveCaloriesBurnedRecord::class, { it.startTime }, { it.endTime }),
+            "TOTAL_CALORIES_BURNED" to span(TotalCaloriesBurnedRecord::class, { it.startTime }, { it.endTime }),
+            "BASAL_METABOLIC_RATE" to at(BasalMetabolicRateRecord::class) { it.time },
+            "SLEEP" to span(SleepSessionRecord::class, { it.startTime }, { it.endTime }),
+            "EXERCISE" to span(ExerciseSessionRecord::class, { it.startTime }, { it.endTime }),
+            "SPEED" to Probe(SpeedRecord::class) { Triple(it.startTime, it.endTime, it.samples.map { s -> s.time }) },
+            "POWER" to Probe(PowerRecord::class) { Triple(it.startTime, it.endTime, it.samples.map { s -> s.time }) },
+            "VO2_MAX" to at(Vo2MaxRecord::class) { it.time },
+            "WEIGHT" to at(WeightRecord::class) { it.time },
+            "BODY_FAT" to at(BodyFatRecord::class) { it.time },
+        )
     }
 
     private fun total(filter: TimeRangeFilter): Double? = runBlocking {
@@ -283,6 +399,13 @@ class HealthConnectSource(
 
         @Volatile private var pendingSince = 0L
         private const val SETTLE_AFTER_MS = 2_000L
+
+        /** The last probe, by the clock that does not jump; null until this process probes. */
+        @Volatile private var lastProbe: Long? = null
+        private val probing = Executors.newSingleThreadExecutor()
+        private const val MAX_PROBE_PAGES = 50
+        private const val PERMISSION = "android.permission.health.READ_"
+
 
         private const val PAGE_SIZE = 1000
         /** Origins named in the daily Trail line; the Trail keeps 16 fields a line. */
