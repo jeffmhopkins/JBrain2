@@ -271,9 +271,9 @@ rest of the plan rests on, and the answers are written back into this section.
 ### B1 — The body: the verb set, safely
 
 B1 lands in two PRs: **B1a** is `go_to`, `collect`, `craft`, `place`, `say`, `stop`,
-`respawn`, the reflexes (B0 saw the bot killed at night within 30 s), the following ticking
-area, the kept inventory, the skip rules and the routes; **B1b** is `smelt`, `attack`, `eat`
-and `follow`.
+`respawn`, `eat` and the reflexes (B0 saw the bot killed at night within 30 s), the following ticking
+area, the kept inventory, the skip rules and the routes; **B1b** is `smelt`, `attack` and
+`follow`.
 
 What B0 found on the box shapes the body:
 - **A ticking area follows the bot.** With no real player on, it loads almost nothing
@@ -413,7 +413,8 @@ The bot has no camera, so the pictures are drawn from world data:
   fenced as untrusted. That needs the beta `chatSend` event, which is fine because it lives
   only in `jbrain-bot`.
 - **The owner's screen**: a Bot card on the Minecraft screen (spawn and despawn, a goal box,
-  the live run with each step, stop). **GUI gate first**: three mocks, and the owner picks.
+  the live run with each step, stop), and the Worlds screen's *test world (experimental)*
+  label for a flagged slot. **GUI gate first**: three mocks, and the owner picks.
 - **A Jerv tool** to start a goal from the owner's chat. Per the project rule, any tool that
   both fetches data and shows a component has a data-only mode.
 
