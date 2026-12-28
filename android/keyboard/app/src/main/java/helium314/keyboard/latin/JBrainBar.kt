@@ -10,6 +10,7 @@ import android.text.TextUtils
 import android.util.TypedValue
 import android.view.View
 import android.view.Gravity
+import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
@@ -23,6 +24,7 @@ import androidx.core.graphics.ColorUtils
 import helium314.keyboard.event.HapticEvent
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
 import helium314.keyboard.latin.common.ColorType
+import helium314.keyboard.latin.utils.ToolbarKey
 import helium314.keyboard.latin.common.Constants
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.utils.prefs
@@ -216,7 +218,26 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
             lit(mic, look.takeIf { live || voice.transcribing > 0 }, if (voice.state == JBrainVoice.State.LISTENING) voice.level else 0f)
             lit(askMic, look.takeIf { live || voice.transcribing > 0 }, if (voice.state == JBrainVoice.State.LISTENING) voice.level else 0f)
         }
+        stripMic()?.let { strip ->
+            val on = look.takeIf { live || voice.transcribing > 0 || voice.connecting }
+            if (on != null) {
+                lit(strip, on, if (voice.state == JBrainVoice.State.LISTENING) voice.level else 0f)
+                stripLit = strip
+            } else if (stripLit === strip) {
+                colors.setColor(strip, ColorType.TOOL_BAR_KEY)
+                colors.setBackground(strip, ColorType.STRIP_BACKGROUND)
+                stripLit = null
+            }
+        }
     }
+
+    private var stripLit: ImageButton? = null
+
+    /** The strip's own pinned mic, there in this bar's place while suggestions or a copied clip
+     * show: it wears the bar mic's look, so the mic's state reads whatever the strip holds (owner,
+     * 2026-12-27: "it also doesn't indicate the dictation is turned on"). */
+    private fun stripMic(): ImageButton? =
+        (parent as? ViewGroup)?.findViewById<ViewGroup>(R.id.pinned_keys)?.findViewWithTag<View>(ToolbarKey.VOICE) as? ImageButton
 
     private fun spin(button: ImageButton) {
         val ring = if (button === mic) arc else arcAsk
