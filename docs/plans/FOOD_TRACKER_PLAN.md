@@ -971,6 +971,11 @@ confirmation would be fine"*.
   for every tool that both reads and shows. A card it can't draw (too few nights, no stages)
   is named after the data so Jerv answers anyway. `agent/SleepChatCard.tsx` draws them, in the
   Today tab's stage colors, every duration in h m, with no tabs.
+- **The calorie chart on request.** The owner, 2026-12-28, of the *Calories by day* card on
+  "what about eating the last couple days": *"by default we should just make it not show it and
+  just give it data."* `read_food_log` v7's `show` defaults to false, so Jerv answers from the
+  numbers, and only a literal `show: true`, set when the owner asks to see a chart, posts the
+  `bar_chart`. `read_weight` and `read_heart_rate` still post theirs by default.
 - **Health statistics per chat.** The owner, 2026-12-27: *"a toggle in session settings for
   health statistics, default off, but if I ask about it, presents me with an approval card with
   just once/all chat (include all health stat)"*. `read_food_log`, `read_weight`, `read_sleep`
