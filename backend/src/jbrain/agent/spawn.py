@@ -511,6 +511,7 @@ _TOOL_ARG_KEY = {
     "find_when_at": "place",
     "time_at_place": "place",
     "where_are_my_tiles": "tile",
+    "ring_tile": "tile",
     "location_query": "place",
     "where_is": "subject",
     "weather": "location",

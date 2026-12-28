@@ -139,6 +139,7 @@ from jbrain.sdr.tuner import MAX_MHZ, TUNABLE_MIN_MHZ, nodes_in, out_of_range
 from jbrain.settings_store import SqlSettingsStore
 from jbrain.storage import BlobStore, FsOwnerKeyFiles
 from jbrain.tile_trackers import ids as tile_ids
+from jbrain.tile_trackers.ring import TileRinger, outcome_text
 from jbrain.transcribe import STT_MODEL, SttClient
 from jbrain.web.fetch import WebFetcher, WebFetchError
 from jbrain.web.moltbook import scrub_secret
@@ -3194,6 +3195,36 @@ async def ble_scan(
         raise HTTPException(resp.status_code, _supervisor_detail(resp))
     scan = cast(dict[str, Any], resp.json())
     return name_owner_tiles(scan, await _store(request).tile_trackers(_OWNER_CTX))
+
+
+class BleRingIn(BaseModel):
+    tile: str = Field(min_length=1, max_length=80)
+
+
+@router.post("/ble/ring")
+async def ble_ring(body: BleRingIn, request: Request, _p: DebugDep) -> dict[str, Any]:
+    """Ring one of the owner's Tiles by name (TILE_TRACKERS_PLAN.md T4) and show each step
+    the box took, so a ring that fails says where. The Tile's key never appears here."""
+    request.state.debug_detail = "ble ring"
+    ringer = cast(TileRinger | None, getattr(request.app.state, "tile_ringer", None))
+    if ringer is None:
+        raise HTTPException(503, "no Tile ringer on this box")
+    linked = await ringer.linked(_OWNER_CTX)
+    want = body.tile.strip().casefold()
+    picked = [r for r in linked if want in r["name"].casefold()]
+    if len(picked) != 1:
+        raise HTTPException(
+            404 if not picked else 409,
+            f"{len(picked)} linked Tiles match; linked: {[r['name'] for r in linked]}",
+        )
+    out = await ringer.ring(_OWNER_CTX, picked[0]["tile_uuid"])
+    return {
+        "status": out.status,
+        "name": out.name,
+        "detail": out.detail,
+        "steps": out.steps,
+        "message": outcome_text(out),
+    }
 
 
 def name_owner_tiles(scan: dict[str, Any], linked: list[dict[str, str]]) -> dict[str, Any]:

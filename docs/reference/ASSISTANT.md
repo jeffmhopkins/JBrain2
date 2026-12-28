@@ -959,7 +959,10 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   the owner (a non-string one too) and drops it before the handler parses it, then reads as the
   full owner with place names held to `general` + `location`; a stop inside a fence those hide
   is told as "a private place", never by the map's shop beside it. The
-  household tools (`where_is`, `device_status`, `home_status`) and `save_place` stay Brain-only.
+  household tools (`where_is`, `device_status`, `home_status`) and `save_place` stay Brain-only. Jerv's
+  `ring_tile` (`agent/tiletools.py`, TILE_TRACKERS_PLAN.md T4) makes one of those Tiles play its song
+  from the box; it reads no location, so it is not behind the switch, and runs uncarded for the
+  owner only.
   Background turns read the chat's switch and a relay reads none. A Jerv task reads them only
   once the owner switches on *My location history* in that task's *Without asking* (owner,
   2026-12-27: standing permissions belong in the task's own screen; `tools_on: ["location"]`,

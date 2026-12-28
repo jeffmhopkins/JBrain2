@@ -1346,6 +1346,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "ba03b37e3d24dcdefd64ac9a5c8b551d033603156bb284f60541a4147bdbc326",
         ),
         # v2: refused only in a chat without the location domain (2026-12-25).
+        # v1: one of the owner's Tiles plays its song from the box (T4).
+        "ring_tile.tool": (
+            "ring_tile",
+            1,
+            "7cfe55bef7862d5112844e931c6a1e58271aa789ed7a47b71b242869df8ab8b2",
+        ),
         # v1: the owner's Tile Bluetooth trackers, behind the chat's Location switch.
         "where_are_my_tiles.tool": (
             "where_are_my_tiles",

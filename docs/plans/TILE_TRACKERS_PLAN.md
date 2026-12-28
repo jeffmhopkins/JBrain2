@@ -1,6 +1,6 @@
 # Tile trackers: the owner's Tiles found by the box and the phone (in progress)
 
-> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** T0✅ T1✅ T2✅ T3✅ T4◻️ T5◻️ T6🟡
+> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** T0✅ T1✅ T2✅ T3✅ T4🟡 T5◻️ T6🟡
 
 The owner, 2026-12-27: *"Are you able to try and do something where we use that Bluetooth to see the
 tiles around?"*, then *"we should be able to use the actual phone as well"*. The box's MediaTek radio
@@ -60,8 +60,18 @@ Ringing also needs the key, because the Tile authenticates commands against it.
   route. The phone holds no keys: the box matches each advert against the owner's and drops the
   rest, records `phone` sightings, and drops a hearing from while the switch was off. A fix more than
   15 minutes from the hearing places it as "Near your phone" rather than at a stale spot. Built.
-- **T4 ◻️ Ring.** Connect to a Tile in range of the box or the phone and ring it through the TOA/MEP
-  command channel, authenticated with its key (tile-ble-ha's `toa_protocol.py` is the reference).
+- **T4 🟡 Ring.** From the box, built (2026-12-28): Jerv's `ring_tile`, a **Ring** button beside
+  each Tile in Settings → Connections → Tile (`POST /api/tile-trackers/{id}/ring`), and the debug
+  console's `POST /api/debug/ble/ring`, all through `tile_trackers/ring.py`. It scans 8 s to find the
+  Tile's current address by its key (the scan now reports each address's type), then the
+  supervisor's `POST /ble/ring` runs `supervisor/ble_ring.py` in the scan's throwaway helper, under
+  the same one-radio lock: an LE link over the kernel's own L2CAP socket on the ATT channel (no
+  bluetoothd), the two Tile characteristics found by ATT discovery, then the TOA/MEP handshake and
+  the song command, each channel command tagged with an HMAC keyed from the Tile's `auth_key`
+  (ported from tile-ble-ha's `toa_protocol.py` and `ring_ble.py`, MIT, verified there on live
+  Tiles). The key reaches the helper in its environment, never its command line or any answer. Not
+  yet proven on the owner's own Tiles; the debug route's `steps` say how far a ring got. Ringing
+  from the phone, for a Tile away from home, is the next step.
 - **T5 ◻️ Tile's own network.** Optional and off by default: sign in to Tile with the stored pair on a
   schedule and read each Tile's crowd-sourced last location as `network` sightings.
 

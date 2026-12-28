@@ -79,6 +79,7 @@ from jbrain.agent.rpgtools import build_rpg_handlers
 from jbrain.agent.runlog import AgentRunLog
 from jbrain.agent.session import AgentSessionRepo
 from jbrain.agent.spawn import SpawnRef, SpawnService
+from jbrain.agent.tiletools import OPTIONAL_TILE_RING_TOOL
 from jbrain.agent.toolguide import ExplainRef
 from jbrain.agent.toolregistry import ToolRegistry, load_registry
 from jbrain.agent.transcript_store import AgentTranscript
@@ -1303,6 +1304,7 @@ def build_registry(
     crop_handlers: dict[str, ToolHandler] | None = None,
     panel_handlers: dict[str, ToolHandler] | None = None,
     cast_handlers: dict[str, ToolHandler] | None = None,
+    tile_ring_handlers: dict[str, ToolHandler] | None = None,
     gmail_handlers: dict[str, ToolHandler] | None = None,
     minecraft_handlers: dict[str, ToolHandler] | None = None,
     external_handlers: dict[str, ToolHandler] | None = None,
@@ -1454,6 +1456,9 @@ def build_registry(
             # jerv's `cast_to_tv` (agent/casttools.py): a picture on one of the house's TVs,
             # on the owner's approval card. Dropped where the cast service is not wired.
             **(cast_handlers or {}),
+            # jerv's `ring_tile` (agent/tiletools.py): one of the owner's Tiles plays its song
+            # from the box's Bluetooth. Dropped where the ringer is not wired.
+            **(tile_ring_handlers or {}),
             # jerv's search over the external-source video corpus (`web`-gated). Reads the
             # general-domain corpus via a purpose-built scope (EXTERNAL_VIDEO_INGESTION_PLAN.md).
             **(external_handlers or {}),
@@ -1601,6 +1606,7 @@ def build_registry(
             | OPTIONAL_CROP_TOOLS
             | OPTIONAL_PANEL_TOOL
             | OPTIONAL_CAST_TOOL
+            | OPTIONAL_TILE_RING_TOOL
             | OPTIONAL_READ_ARTIFACT_TOOL
             | OPTIONAL_GMAIL_TOOLS
             | OPTIONAL_MINECRAFT_TOOLS

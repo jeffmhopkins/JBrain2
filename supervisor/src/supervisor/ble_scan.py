@@ -118,10 +118,16 @@ def _addr(raw: bytes) -> str:
 def parse_le_meta(payload: bytes) -> list[tuple[str, int, bytes]]:
     """(address, rssi, advert data) for each report in one LE meta event, legacy or
     extended. Anything truncated is dropped rather than guessed at."""
+    return [(a, r, d) for a, r, d, _random in parse_le_reports(payload)]
+
+
+def parse_le_reports(payload: bytes) -> list[tuple[str, int, bytes, bool]]:
+    """`parse_le_meta` plus whether each address is a random one, which a connection
+    to it (ringing, `ble_ring`) has to name."""
     if not payload:
         return []
     sub, rest = payload[0], payload[1:]
-    out: list[tuple[str, int, bytes]] = []
+    out: list[tuple[str, int, bytes, bool]] = []
     if not rest:
         return out
     count, i = rest[0], 1
@@ -129,6 +135,7 @@ def parse_le_meta(payload: bytes) -> list[tuple[str, int, bytes]]:
         if sub == LE_ADV_REPORT:
             if i + 9 > len(rest):
                 break
+            kind = rest[i + 1]
             addr = rest[i + 2 : i + 8]
             dlen = rest[i + 8]
             data = rest[i + 9 : i + 9 + dlen]
@@ -139,6 +146,7 @@ def parse_le_meta(payload: bytes) -> list[tuple[str, int, bytes]]:
         elif sub == LE_EXT_ADV_REPORT:
             if i + 24 > len(rest):
                 break
+            kind = rest[i + 2]
             addr = rest[i + 3 : i + 9]
             rssi = struct.unpack_from("<b", rest, i + 13)[0]
             dlen = rest[i + 23]
@@ -148,7 +156,8 @@ def parse_le_meta(payload: bytes) -> list[tuple[str, int, bytes]]:
             i += 24 + dlen
         else:
             return out
-        out.append((_addr(addr), rssi, data))
+        # 0 public, 1 random, 2 and 3 the same resolved from a private one.
+        out.append((_addr(addr), rssi, data, kind in (1, 3)))
     return out
 
 
@@ -161,6 +170,7 @@ class Sighting:
     name: str | None = None
     service_data: dict[int, str] = field(default_factory=dict)
     tile: bool = False
+    random: bool = True
 
 
 class Tally:
@@ -171,13 +181,16 @@ class Tally:
         self.seen: dict[str, Sighting] = {}
         self.adverts = 0
 
-    def add(self, address: str, rssi: int, data: bytes, at_s: float) -> None:
+    def add(
+        self, address: str, rssi: int, data: bytes, at_s: float, random: bool = True
+    ) -> None:
         self.adverts += 1
         ad = parse_ad(data)
         s = self.seen.get(address)
         if s is None:
             s = self.seen[address] = Sighting(address, at_s, at_s)
         s.last_s = at_s
+        s.random = random
         # 127 is the spec's "RSSI not available".
         if rssi != 127:
             s.rssi.append(rssi)
@@ -199,6 +212,7 @@ class Tally:
             "tiles": [
                 {
                     "address": s.address,
+                    "address_type": "random" if s.random else "public",
                     "rssi_max": max(s.rssi, default=None),
                     "rssi_median": sorted(s.rssi)[len(s.rssi) // 2] if s.rssi else None,
                     "heard": len(s.rssi),
@@ -336,15 +350,15 @@ def scan(seconds: float, dev_id: int = 0) -> dict[str, Any]:
         out.update(mode=mode, notes=notes)
         while (left := seconds - (time.monotonic() - t0)) > 0:
             while hci.pending:
-                for addr, rssi, data in parse_le_meta(hci.pending.pop(0)):
-                    tally.add(addr, rssi, data, time.monotonic() - t0)
+                for addr, rssi, data, rnd in parse_le_reports(hci.pending.pop(0)):
+                    tally.add(addr, rssi, data, time.monotonic() - t0, rnd)
             ready, _, _ = select.select([hci.sock], [], [], min(left, 0.5))
             if not ready:
                 continue
             pkt = hci.sock.recv(1024)
             if len(pkt) > 3 and pkt[0] == HCI_EVENT_PKT and pkt[1] == EVT_LE_META:
-                for addr, rssi, data in parse_le_meta(pkt[3:]):
-                    tally.add(addr, rssi, data, time.monotonic() - t0)
+                for addr, rssi, data, rnd in parse_le_reports(pkt[3:]):
+                    tally.add(addr, rssi, data, time.monotonic() - t0, rnd)
     except OSError as exc:
         # A downed or rfkill-blocked radio fails its first send with ENETDOWN. The
         # adapter list is what explains that, so it must still reach the caller.
@@ -394,7 +408,54 @@ class BleScans:
         finally:
             self._lock.release()
 
+    def ring(
+        self,
+        address: str,
+        address_type: str,
+        auth_key: str,
+        *,
+        volume: str,
+        seconds: int,
+    ) -> dict[str, Any]:
+        """Ring one Tile (`ble_ring`), under the same lock: a ring and a scan would
+        fight over the one radio as two scans would."""
+        if not self._lock.acquire(blocking=False):
+            raise BleScanBusyError("the Bluetooth radio is busy")
+        try:
+            return self._helper(
+                [
+                    "supervisor.ble_ring",
+                    "--address",
+                    address,
+                    "--address-type",
+                    address_type,
+                    "--volume",
+                    volume,
+                    "--seconds",
+                    str(int(seconds)),
+                ],
+                # Connecting, the handshake and the song itself.
+                timeout_s=seconds + 60,
+                # The key goes in the environment, not the command line any host
+                # process can read; the container is gone seconds later.
+                environment={"JBRAIN_TILE_KEY": auth_key},
+            )
+        finally:
+            self._lock.release()
+
     def _run(self, seconds: int) -> dict[str, Any]:
+        return self._helper(
+            ["supervisor.ble_scan", "--seconds", str(int(seconds))],
+            timeout_s=seconds + 20,
+        )
+
+    def _helper(
+        self,
+        module_args: list[str],
+        *,
+        timeout_s: float,
+        environment: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
         from docker.types import LogConfig
 
         with contextlib.suppress(Exception):
@@ -404,15 +465,10 @@ class BleScans:
                 stale.remove(force=True)
         container = self._client.containers.create(
             BLE_HELPER_IMAGE,
-            command=[
-                "/app/.venv/bin/python",
-                "-m",
-                "supervisor.ble_scan",
-                "--seconds",
-                str(int(seconds)),
-            ],
+            command=["/app/.venv/bin/python", "-m", *module_args],
             name=f"jbrain-blescan-{time.time_ns()}",
             labels={BLE_HELPER_LABEL: "1"},
+            environment=environment or {},
             network_mode="host",
             read_only=True,
             cap_drop=["ALL"],
@@ -425,11 +481,14 @@ class BleScans:
         try:
             container.start()
             try:
-                container.wait(timeout=seconds + 20)
+                container.wait(timeout=timeout_s)
             except Exception:
                 with contextlib.suppress(Exception):
                     container.kill()
-                return {"ok": False, "error": "the scan helper did not finish in time"}
+                return {
+                    "ok": False,
+                    "error": "the Bluetooth helper did not finish in time",
+                }
             stdout = cast(bytes, container.logs(stdout=True, stderr=False))
             stderr = cast(bytes, container.logs(stdout=False, stderr=True))
         finally:

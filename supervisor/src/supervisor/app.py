@@ -262,6 +262,16 @@ class BleScanRequest(BaseModel):
     seconds: int = Field(default=15, ge=3, le=60)
 
 
+class BleRingRequest(BaseModel):
+    # A Tile's address as the scan reported it, colon-separated hex.
+    address: str = Field(pattern=r"^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$")
+    address_type: Literal["public", "random"] = "random"
+    # Its key from the owner's Tile account, base64; only ever passed to the helper.
+    auth_key: str = Field(min_length=16, max_length=128, pattern=r"^[A-Za-z0-9+/=]+$")
+    volume: Literal["low", "medium", "high"] = "high"
+    seconds: int = Field(default=8, ge=2, le=30)
+
+
 class UsbResponse(BaseModel):
     """Every USB device sysfs reports, plus the SDR-family subset called out.
 
@@ -1008,6 +1018,21 @@ def create_app(
             raise HTTPException(status_code=503, detail="Bluetooth scan not configured")
         try:
             return ble.run(body.seconds)
+        except BleScanBusyError as busy:
+            raise HTTPException(status_code=409, detail=str(busy)) from busy
+
+    @authed.post("/ble/ring")
+    def ble_ring(body: BleRingRequest) -> dict[str, Any]:
+        if ble is None:
+            raise HTTPException(status_code=503, detail="Bluetooth not configured")
+        try:
+            return ble.ring(
+                body.address,
+                body.address_type,
+                body.auth_key,
+                volume=body.volume,
+                seconds=body.seconds,
+            )
         except BleScanBusyError as busy:
             raise HTTPException(status_code=409, detail=str(busy)) from busy
 

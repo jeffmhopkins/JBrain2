@@ -1206,6 +1206,10 @@ print(json.dumps(body))
     case "$secs" in *[!0-9]*|'') echo "usage: debug-connect.sh ble-scan [seconds]" >&2; exit 2 ;; esac
     _call POST /api/debug/ble/scan "{\"seconds\": $secs}" | _pp ;;
 
+  ble-ring) # <tile name> — ring one of the owner's Tiles from the box, showing each step
+    t="${1:?usage: debug-connect.sh ble-ring <tile name>}"
+    _call POST /api/debug/ble/ring "$(python3 -c 'import json,sys; print(json.dumps({"tile": sys.argv[1]}))' "$t")" | _pp ;;
+
   sdr) _call GET /api/debug/sdr | _pp ;;   # is the USB radio there, and is anything holding it?
   sdr-sessions) _call GET /api/debug/sdr/sessions | _pp ;;  # which radios are held, and which the icon shows
 

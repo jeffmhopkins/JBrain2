@@ -194,6 +194,7 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "panel_notify",
             # A picture on one of the house's TVs, on the owner's card (agent/casttools.py).
             "cast_to_tv",
+            "ring_tile",
             "camera_look",
             "camera_move",
             "camera_events",
@@ -900,9 +901,10 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # the compute and citation rules are unchanged (TOOL_CATALOG_PLAN.md T3).
         # v132: "Tile" means the owner's Bluetooth trackers, read by where_are_my_tiles.
         # v133: American spelling, no change in what it asks.
+        # v134: ring_tile makes one play its song from the box.
         "jerv": (
-            "agent-jerv-v133",
-            "33895d116dba7127100e508b5cfcb3e32e477223c1cba4f4c39ae80cae473d19",
+            "agent-jerv-v134",
+            "612972d45215be22b6d38000a79fa61048ff6107b0cf46e0e92fe04394aa2657",
         ),
         "archivist": (
             "agent-archivist-v16",

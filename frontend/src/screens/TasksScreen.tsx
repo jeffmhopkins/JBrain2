@@ -718,7 +718,11 @@ type ToolGroup =
 /** jerv's tool groups a task can switch off; the box owns which tools each one holds. */
 const TOOL_GROUPS: { id: ToolGroup; title: string; desc?: string }[] = [
   { id: "web", title: "Web, news and weather", desc: "Search, read pages, news feeds, forecast." },
-  { id: "cast", title: "TV casting", desc: "Casting to a TV, and notices on the panel." },
+  {
+    id: "cast",
+    title: "TV casting",
+    desc: "Casting to a TV, notices on the panel, and ringing a Tile.",
+  },
   { id: "chats", title: "Past chats", desc: "Searching your chats, and asking one a question." },
   {
     id: "making",
