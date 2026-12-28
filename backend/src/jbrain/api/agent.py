@@ -1640,6 +1640,9 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
             status_code=409,
             detail="a builder's chat is jerv's record of its work; talk to jerv instead",
         )
+    if body.card_answer is not None and session.agent == NOTE_CONVERSE_AGENT:
+        # A note's thread files the owner's words to the note: a card's words are not his.
+        raise HTTPException(status_code=422, detail="a card's answer is its own turn")
     if not runs_in_agent_loop(session.agent):
         # A Coder chat's turns run in its sandbox (the Coder runner, C3), never here.
         return await _coder_chat(request, principal.id, str(session.id), body)
@@ -2141,7 +2144,8 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # analysis resume, a chat-search answer, an approval's outcome) leaves them for the next
     # one that does.
     shelved: list[AttachmentInfo] = []
-    if body.owner_authored:
+    # A card's tap records no message the chat draws, so the shelf waits for a typed one too.
+    if body.owner_authored and body.card_answer is None:
         # Best-effort, like the attachments above: a failed read leaves them for the next
         # turn rather than failing this one with its run already open.
         try:

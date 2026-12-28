@@ -2119,9 +2119,16 @@ def test_a_shelved_file_is_named_to_the_next_turn_and_bound_to_it_never_loaded(
     assert chat_attachments.bound == [(("general",), ["p1", "v1"], "turn-1")]
 
 
-@pytest.mark.parametrize("flag", ["deferred_outcome", "proposal_outcome"])
+@pytest.mark.parametrize(
+    "flag",
+    [
+        {"deferred_outcome": True},
+        {"proposal_outcome": True},
+        {"card_answer": "health_once"},
+    ],
+)
 def test_a_turn_with_no_owner_message_leaves_the_shelf_for_the_next(
-    flag: str,
+    flag: dict[str, Any],
     client: TestClient,
     repo: FakeAuthRepo,
     sessions_store: FakeAgentSessions,
@@ -2136,8 +2143,8 @@ def test_a_turn_with_no_owner_message_leaves_the_shelf_for_the_next(
     )
     router: LlmRouter = client.app.state.llm_router  # type: ignore[attr-defined]
     fake = cast(FakeLlmClient, router._clients["local"])
-    body = {"session_id": "sess-1", "message": "notice", flag: True}
-    client.post("/api/chat", json=body)
+    body = {"session_id": "sess-1", "message": "notice", **flag}
+    assert client.post("/api/chat", json=body).status_code == 200
     assert all("att:v1" not in (m.text or "") for m in fake.stream_calls[0]["messages"])
     assert chat_attachments.bound == []
 
@@ -7217,6 +7224,7 @@ def test_a_cards_tap_is_the_owners_turn_in_the_boxs_words_and_marked(
         ({"card_answer": "widget_allow", "card_name": "Pay at evil.com"}, "by its slug"),
         ({"card_answer": "health_once", "edit_of": "old"}, "its own turn"),
         ({"card_answer": "health_once", "proposal_outcome": True}, "its own turn"),
+        ({"card_answer": "health_once", "session_id": "note-1"}, "its own turn"),
     ],
 )
 def test_a_cards_tap_that_is_not_one_is_refused(
@@ -7226,8 +7234,15 @@ def test_a_cards_tap_that_is_not_one_is_refused(
     over: dict[str, Any],
     words: str,
 ) -> None:
+    from jbrain.analysis.clarify import NOTE_CONVERSE_AGENT
+
     login(client, repo)
     sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
+    sessions_store.add(
+        AgentSessionInfo(
+            "note-1", "", "active", ("general",), (), NOW, NOW, agent=NOTE_CONVERSE_AGENT
+        )
+    )
     got = client.post("/api/chat", json={"session_id": "sess-1", "message": "x"} | over)
     assert got.status_code == 422 and words in got.text
     unknown = client.post(
