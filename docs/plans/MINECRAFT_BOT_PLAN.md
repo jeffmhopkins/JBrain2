@@ -732,7 +732,13 @@ After B1b, since it builds on B1a's verbs (owner's direction, 2026-12-28).
     near spawn ran out, so it walked about 130 blocks), crafted planks, sticks and a
     table, placed the table and crafted the pickaxe. 51 steps, 25 model calls, 379 s
     (6.3 minutes), 13,116 cost tokens. That is inside the Done-when's 40 calls and 10
-    minutes; the second of three runs at normal is still to do.
+    minutes.
+  - **Run 3, at normal, with `bot_respawn`:** it **finished** in 276 s (4.6 minutes), 57
+    steps, 29 model calls and 16,531 cost tokens, holding a wooden pickaxe, sticks, planks
+    and logs. That makes two of three runs inside the Done-when. Eleven seconds after it
+    ended, idle, a mob killed it (an enderman, a skeleton and a spider were within 13
+    blocks at daylight), so a finished goal should leave the bot somewhere safe; B2b's
+    home base is where that belongs.
   - **What it changed:** a `bot_respawn` tool (the `respawn` verb, which B1a already had),
     and two primer lines: respawn and go back for your drops, and craft a wooden sword
     early where mobs are about. Prompt `agent-minecraft-bot-v2`.
