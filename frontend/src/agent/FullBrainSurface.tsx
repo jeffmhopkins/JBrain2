@@ -260,7 +260,9 @@ interface TranscriptProps extends Props {
    * pass has not started, which is a different sentence entirely — and a `ReactNode`, so
    * that surface can offer the one thing there IS to do with such a note: open it. */
   noSessionText?: ReactNode;
-  /** What it says when a session is open but has no turns. */
+  /** What it says when a session is open but has no turns. Left out, it says nothing: a new
+   * Research or Brain session opens on an empty column, the composer below already says what
+   * to do (owner, 2026-12-29). */
   emptyText?: ReactNode;
 }
 
@@ -373,7 +375,7 @@ export function AgentTranscript({
   modelLoad,
   messageMenu,
   noSessionText = "Choose a session to start asking about your brain.",
-  emptyText = "Talk it out below — full tool access.",
+  emptyText,
 }: TranscriptProps): ReactNode {
   const chatRef = useRef<HTMLElement | null>(null);
 
@@ -774,7 +776,7 @@ export function AgentTranscript({
                     />
                   );
                 })}
-                {fb.messages.length === 0 && <p className="fb-empty">{emptyText}</p>}
+                {fb.messages.length === 0 && emptyText && <p className="fb-empty">{emptyText}</p>}
                 {popover}
                 {/* A working helper's chat takes no message; this is its one control. */}
                 {fb.helperRunning && (
