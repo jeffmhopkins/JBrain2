@@ -915,8 +915,8 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # v136: a video longer than its track plays it again back to back; the mix crossfades.
         # v137: songs that follow one another go in video_assets more_audio.
         "jerv": (
-            "agent-jerv-v137",
-            "c0e954a5c2db335aee9d3394c3477efdfe953d647d281db531be114276f9d6ee",
+            "agent-jerv-v138",
+            "206fdf71b10417948ae647a7a5bff83acc79977cec0e8ed7f4cbbf051154dea6",
         ),
         "archivist": (
             "agent-archivist-v16",

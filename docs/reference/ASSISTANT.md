@@ -1347,7 +1347,8 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   `narration_lines` card, one Artifacts tile per recording, `narr:<manifest_id>` to
   `find_artifacts`); **`make_video`** (`agent/videomaketools.py`)
   renders a recipe (`video/recipes.py`: `slideshow`, `title_card`, `lyrics`, `spectrum`,
-  `parallax`, `chart_story`) or a draft of the chat through `VideoRenderService`, waits up
+  `parallax`, `chart_story`, `puppet`; slideshow, parallax and chart_story also take a
+  `presenter` puppet, `video/puppets.py`) or a draft of the chat through `VideoRenderService`, waits up
   to 240 s reporting frames as a tool step, and returns the `generated_video` card (a
   longer render hands over to the card, which updates and notifies); with `span=[from_s, to_s]` on a
   revised draft it renders only those seconds and splices them into the chat's earlier

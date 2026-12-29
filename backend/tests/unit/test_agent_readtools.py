@@ -1774,8 +1774,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v10: slideshow's motion pan and crossfade_s, and when to pick them for slow music.
         "make_video.tool": (
             "make_video",
-            10,
-            "c3bd63224434645295ddb6386ed248f556c9a13f522b6938d55ce487865855fe",
+            11,
+            "11f1068923013f0829ccc253195318721f07f999748721300d2e76c87f6fd7dc",
         ),
         # Where a render started in the chat stands, checked while the turn does other work.
         # v2: waits with wait_s until the render ends. v3: a made video's `audio` (loudness,
@@ -1817,8 +1817,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # 0-1 strength; data-finish's presets and keys moved to the reference's finish section.
         "check_video.tool": (
             "check_video",
-            25,
-            "a765873f8c8ea59de5dffae5289887386c0c6473d1e748a0f45f86d259f1e0c7",
+            26,
+            "9acafc7aee5416fdb95aa976a91c4fe9f3baea759175fb83f330f5a32d856109",
         ),
         # v2: names the pad file the draft follows (video-<id8>.html).
         "read_video.tool": (

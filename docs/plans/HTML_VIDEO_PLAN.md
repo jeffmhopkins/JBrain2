@@ -294,6 +294,8 @@ to jerv's list in `agent/agents.py`. Each has a `.tool` file in `agent/tools/`.
      - `spectrum`: bars, a ring or a waveform, over a still or a color
      - `parallax`
      - `chart_story`
+     - `puppet`: Tinker Tom or Scout speaking the narration full frame; slideshow, parallax
+       and chart_story also take a `presenter` puppet in a corner (`PUPPETS_PLAN.md`)
    - **Free-form HTML** for richer asks. It references a `draft_id` that `check_video`
      made, never the whole page again.
 

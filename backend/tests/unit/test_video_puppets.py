@@ -1,0 +1,337 @@
+"""`jbrain.video.puppets`: the rig fence, two puppets on one page, and the corner presenter."""
+
+from __future__ import annotations
+
+import json
+import re
+
+import pytest
+
+from jbrain.video import puppets as pp
+from jbrain.video.recipes import RecipeError, build_recipe
+
+RIG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+    '<defs><linearGradient id="shade"><stop offset="0" stop-color="#fff"/></linearGradient>'
+    "</defs>"
+    '<g id="body"><rect width="10" height="10" fill="url(#shade)"/></g>'
+    '<g id="head"><circle id="eye-l" cx="30" cy="30" r="5"/>'
+    '<circle id="eye-r" cx="70" cy="30" r="5"/>'
+    '<rect id="mouth" x="40" y="60" width="20" height="10" fill="none"/></g></svg>'
+)
+
+
+def _rig(extra: str = "", *, head: str = "") -> str:
+    return RIG.replace('<g id="head">', f'<g id="head">{head}').replace("</svg>", f"{extra}</svg>")
+
+
+# --- the fence ----------------------------------------------------------------------------
+
+
+def test_the_locked_pair_pass_the_fence_with_every_part() -> None:
+    names = pp.builtins()
+    assert list(names) == ["tom", "scout"]
+    for puppet in names.values():
+        assert puppet.locked and puppet.mouth["style"] in pp.MOUTH_STYLES
+        clean = pp.sanitize_rig(puppet.rig)
+        for part in ("head", "mouth", "eye-l", "eye-r", "pupil-l", "brow-r", "body"):
+            assert f'id="{part}"' in clean
+
+
+def test_a_clean_rig_survives_a_second_pass_unchanged() -> None:
+    once = pp.sanitize_rig(_rig())
+    assert pp.sanitize_rig(once) == once
+    assert once.startswith('<svg viewBox="0 0 100 100">')
+
+
+@pytest.mark.parametrize(
+    "evil",
+    [
+        "<script>alert(1)</script>",
+        "<foreignObject><div>hi</div></foreignObject>",
+        "<style>body{display:none}</style>",
+        '<animate attributeName="href" to="javascript:alert(1)"/>',
+        '<set attributeName="fill" to="red"/>',
+        '<image href="x.png"/>',
+        '<filter id="f"><feImage href="x.png"/><feTurbulence baseFrequency="9"/></filter>',
+    ],
+)
+def test_dangerous_elements_are_dropped(evil: str) -> None:
+    clean = pp.sanitize_rig(_rig(evil))
+    for word in ("script", "foreignObject", "style", "animate", "<set", "image", "feImage", "Turb"):
+        assert word not in clean
+
+
+def test_event_attributes_classes_and_unknown_attributes_are_dropped() -> None:
+    clean = pp.sanitize_rig(_rig('<rect onclick="x()" class="hero" data-x="1" onload="y"/>'))
+    assert "onclick" not in clean and "class" not in clean and "data-x" not in clean
+    assert "onload" not in clean
+
+
+def test_inline_style_keeps_only_paint() -> None:
+    clean = pp.sanitize_rig(
+        _rig('<rect style="fill:red; position:fixed; stroke-width:3; top:0; nonsense"/>')
+    )
+    assert 'style="fill:red;stroke-width:3"' in clean
+    assert "position" not in clean
+    assert 'style="' not in pp.sanitize_rig(_rig('<rect style="position:fixed"/>'))
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        '<rect fill="url(http://evil.example/x.svg#a)"/>',
+        '<rect fill="url(#ok) url(evil)"/>',
+        '<rect fill="url(#a b)"/>',
+        '<rect fill="javascript:alert(1)"/>',
+        '<rect style="fill:url(https://evil.example/a)"/>',
+        '<rect fill="data:text/html,hi"/>',
+        '<rect fill="expression(alert(1))"/>',
+        '<rect fill="url(evil"/>',
+    ],
+)
+def test_a_reference_off_the_rig_is_refused(bad: str) -> None:
+    with pytest.raises(pp.RigError):
+        pp.sanitize_rig(_rig(bad))
+
+
+def test_use_points_only_at_the_rigs_own_parts() -> None:
+    kept = pp.sanitize_rig(
+        _rig('<use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#body"/>')
+    )
+    assert '<use href="#body">' in kept
+    for bad in ('<use href="http://evil.example/#x"/>', '<use href="#bad id"/>'):
+        with pytest.raises(pp.RigError, match="own parts"):
+            pp.sanitize_rig(_rig(bad))
+    with pytest.raises(pp.RigError, match="own parts"):
+        pp.sanitize_rig(_rig('<rect href="#body"/>'))
+
+
+@pytest.mark.parametrize(
+    ("svg", "why"),
+    [
+        ('<!DOCTYPE svg [<!ENTITY a "b">]>' + RIG, "declarations"),
+        (RIG.replace("<defs>", "<!-- hi --><defs>"), "declarations"),
+        (RIG.replace("<defs>", "<?pi x?><defs>"), "declarations"),
+        ("<svg", "well-formed"),
+        ('<g viewBox="0 0 1 1"/>', "outermost"),
+        ("", "empty"),
+        (RIG.replace(' viewBox="0 0 100 100"', ""), "viewBox"),
+        (RIG.replace('id="mouth"', 'id="lips"'), "missing the part mouth"),
+        (RIG.replace('id="eye-l"', 'id="x"').replace('id="eye-r"', 'id="y"'), "parts eye-l"),
+        (RIG.replace('<rect id="mouth"', '<circle id="mouth"'), "must be a <rect>"),
+        (RIG.replace('id="shade"', 'id="body2"').replace('id="body"', 'id="body2"'), "both"),
+        (RIG.replace('id="shade"', 'id="9bad"'), "plain name"),
+        (RIG.replace('<svg xmlns="http://www.w3.org/2000/svg"', '<svg xmlns="urn:x"'), "outside"),
+    ],
+)
+def test_broken_rigs_are_refused_with_why(svg: str, why: str) -> None:
+    with pytest.raises(pp.RigError, match=why):
+        pp.sanitize_rig(svg)
+
+
+def test_a_face_off_the_head_is_refused() -> None:
+    off = RIG.replace('<g id="body">', '<g id="body"><rect id="brow-l" width="1" height="1"/>')
+    with pytest.raises(pp.RigError, match="brow-l must sit inside its head"):
+        pp.sanitize_rig(off)
+
+
+def test_an_xml_declaration_is_allowed() -> None:
+    assert pp.sanitize_rig('<?xml version="1.0"?>' + RIG).startswith("<svg")
+
+
+def test_size_count_depth_and_blur_are_capped(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(pp.RigError, match="KB"):
+        pp.sanitize_rig(_rig("<rect/>" * 40_000))
+    monkeypatch.setattr(pp, "MAX_ELEMENTS", 8)
+    with pytest.raises(pp.RigError, match="elements"):
+        pp.sanitize_rig(_rig("<rect/>" * 5))
+    monkeypatch.setattr(pp, "MAX_ELEMENTS", 4000)
+    monkeypatch.setattr(pp, "MAX_DEPTH", 3)
+    with pytest.raises(pp.RigError, match="nests"):
+        pp.sanitize_rig(_rig("<g><g><g><rect/></g></g></g>"))
+    monkeypatch.setattr(pp, "MAX_DEPTH", 40)
+    with pytest.raises(pp.RigError, match="blur"):
+        pp.sanitize_rig(_rig('<filter id="f"><feGaussianBlur stdDeviation="2 40"/></filter>'))
+    with pytest.raises(pp.RigError, match="number"):
+        pp.sanitize_rig(_rig('<filter id="f"><feGaussianBlur stdDeviation="lots"/></filter>'))
+    soft = pp.sanitize_rig(_rig('<filter id="f"><feGaussianBlur stdDeviation="4"/></filter>'))
+    assert 'stdDeviation="4"' in soft
+    with pytest.raises(pp.RigError, match="too long"):
+        pp.sanitize_rig(_rig(f'<path d="{"M0 0 " * 5000}"/>'))
+
+
+def test_text_is_kept_short_and_escaped() -> None:
+    clean = pp.sanitize_rig(
+        _rig('<text x="1">Hi &amp; <tspan>there</tspan> &lt;b&gt;</text><title>Tom</title>')
+    )
+    assert '<text x="1">Hi &amp; <tspan>there</tspan> &lt;b&gt;</text>' in clean
+    assert "<title>Tom</title>" in clean
+    long = pp.sanitize_rig(_rig(f"<text>{'a' * 500}</text>"))
+    assert "a" * pp.MAX_TEXT in long and "a" * (pp.MAX_TEXT + 1) not in long
+
+
+# --- on a page ---------------------------------------------------------------------------
+
+
+def test_a_rig_on_a_page_has_its_ids_and_references_prefixed() -> None:
+    out = pp.rig_for_page(
+        _rig('<use href="#body"/>').replace(
+            'viewBox="0 0 100 100"', 'viewBox="0 0 100 100" width="5"'
+        ),
+        "pp1",
+    )
+    assert out.startswith(
+        '<svg xmlns="http://www.w3.org/2000/svg" id="pp1" width="100%" height="100%"'
+    )
+    assert 'width="5"' not in out
+    assert 'preserveAspectRatio="xMidYMax meet"' in out
+    assert 'id="pp1-head"' in out and 'id="pp1-mouth"' in out and 'id="pp1-shade"' in out
+    assert 'fill="url(#pp1-shade)"' in out and 'href="#pp1-body"' in out
+    assert not re.search(r'id="(head|mouth|shade)"', out)
+    with pytest.raises(pp.RigError, match="plain name"):
+        pp.rig_for_page(RIG, "1 bad")
+
+
+def _page(narration: int = 2) -> tuple[str, dict[str, object]]:
+    manifest = {
+        "pictures": [],
+        "clips": [],
+        "track": None,
+        "narration": [
+            {
+                "name": f"n{i + 1}.wav",
+                "sha256": "d" * 64,
+                "text": f"line {i + 1}",
+                "duration_s": 2.0,
+                "suggested_start_s": 1.0 + 4 * i,
+                **(
+                    {"mouth": [{"start": 0.1, "end": 0.4, "value": "C"}, {"bad": 1}]}
+                    if i == 0
+                    else {}
+                ),
+            }
+            for i in range(narration)
+        ],
+    }
+    steps = [{"title": "Books", "labels": ["a", "b"], "values": [1, 2]}]
+    page = build_recipe("chart_story", {"steps": steps}, manifest, width=640, height=360)
+    return page.html, manifest
+
+
+def test_spoken_lines_carry_their_starts_and_cues() -> None:
+    page, manifest = _page()
+    lines = pp.spoken_lines(page, manifest)
+    assert [ln["dur"] for ln in lines] == [2.0, 2.0]
+    assert lines[0]["cues"] == [[0.1, 0.4, "C"]] and lines[1]["cues"] == []
+    assert lines[0]["start"] < lines[1]["start"]
+    assert pp.spoken_lines('<audio data-scene="narration" data-start="x">', manifest) == []
+    assert pp.spoken_lines('<audio src="assets/t.mp3" data-start="0">', None) == []
+    odd = {"narration": ["text", {"name": 3}]}
+    assert pp.spoken_lines(page, odd)[0]["cues"] == []
+
+
+def test_a_presenter_goes_on_in_its_corner_and_talks() -> None:
+    page, manifest = _page()
+    out = pp.with_presenter(page, {"puppet": "scout", "corner": "top_left", "size": 0.3}, manifest)
+    assert out.count('<script src="vendor/jb-puppet.js"></script>') == 1
+    assert out.index("vendor/jb-puppet.js") < out.index("</head>")
+    assert "top:2%;left:2%;height:30.0%" in out
+    assert out.index('class="pp"') < out.index('<div id="fin">')
+    mount = out.index("JBPuppet.mount(tl,")
+    assert mount < out.index("window.__timelines.main=tl;")
+    spec = json.loads(out[mount + len("JBPuppet.mount(tl,") : out.index(");\n", mount)])
+    assert spec["key"] == "pp1" and spec["mouth"]["style"] == "screen" and spec["seed"] == 217
+    assert spec["lines"][0]["cues"] == [[0.1, 0.4, "C"]]
+    assert pp.with_presenter(page, "tom", manifest).count("vendor/jb-puppet.js") == 1
+
+
+@pytest.mark.parametrize(
+    ("raw", "why"),
+    [
+        (3, "object"),
+        ({"puppet": "tom", "hat": 1}, "does not take hat"),
+        ({"puppet": "bob"}, "one of tom, scout"),
+        ({"puppet": "tom", "corner": "middle"}, "corner"),
+        ({"puppet": "tom", "size": 2}, "size"),
+        ({"puppet": "tom", "size": True}, "size"),
+    ],
+)
+def test_presenter_params_are_checked(raw: object, why: str) -> None:
+    with pytest.raises(pp.PresenterError, match=why):
+        pp.presenter_spec(raw)
+
+
+def test_a_presenter_needs_narration_and_a_recipe_page() -> None:
+    page, manifest = _page(narration=0)
+    with pytest.raises(pp.PresenterError, match="has none"):
+        pp.with_presenter(page, "tom", manifest)
+    with pytest.raises(pp.PresenterError, match="recipe's page"):
+        pp.place("<html><body>hi</body></html>", "", "")
+
+
+def test_the_mount_script_cannot_close_its_script_tag() -> None:
+    tom = pp.builtins()["tom"]
+    evil = pp.Puppet(key="x", name="x", rig=tom.rig, mouth={"line": "</script><b>"})
+    assert "</script>" not in pp.mount_script(evil, "pp1", [])
+
+
+def test_the_helper_ships() -> None:
+    js = pp.jb_puppet_js().decode()
+    assert "window.JBPuppet" in js
+    for banned in ("Math.random", "Date.now", "setTimeout", "requestAnimationFrame"):
+        assert banned not in js
+
+
+# --- recipes ------------------------------------------------------------------------------
+
+
+def test_the_puppet_recipe_speaks_the_narration_full_frame() -> None:
+    _, manifest = _page()
+    page = build_recipe(
+        "puppet",
+        {"puppet": "scout", "title": "Hi <there>", "background": "#123456"},
+        manifest,
+        width=1280,
+        height=720,
+    )
+    html = page.html
+    assert 'data-recipe="puppet"' in html and 'id="pp1-mouth"' in html
+    assert "Hi &lt;there&gt;" in html and "height:78%" in html
+    assert html.count("JBPuppet.mount(tl,") == 1 and '"style":"screen"' in html
+    assert page.outline and any(o["what"] == "puppet" for o in page.outline)
+    bare = build_recipe("puppet", {}, manifest, width=640, height=360).html
+    assert '"style":"lips"' in bare and "height:92%" in bare
+
+
+def test_the_puppet_recipe_needs_narration_and_takes_no_presenter() -> None:
+    _, manifest = _page()
+    with pytest.raises(RecipeError, match="gather narration"):
+        build_recipe("puppet", {}, _page(narration=0)[1], width=640, height=360)
+    with pytest.raises(RecipeError, match="no presenter"):
+        build_recipe("puppet", {"presenter": "tom"}, manifest, width=640, height=360)
+
+
+def test_recipes_take_a_presenter_and_say_why_not() -> None:
+    _, manifest = _page()
+    steps = [{"title": "Books", "labels": ["a", "b"], "values": [1, 2]}]
+    page = build_recipe(
+        "chart_story",
+        {"steps": steps, "presenter": {"puppet": "tom"}},
+        manifest,
+        width=640,
+        height=360,
+    )
+    assert "JBPuppet.mount(tl," in page.html and 'data-scene="presenter"' in page.html
+    with pytest.raises(RecipeError, match="corner"):
+        build_recipe(
+            "chart_story",
+            {"steps": steps, "presenter": {"puppet": "tom", "corner": "x"}},
+            manifest,
+            width=640,
+            height=360,
+        )
+    with pytest.raises(RecipeError, match="has none"):
+        build_recipe(
+            "title_card", {"title": "Hi", "presenter": "tom"}, manifest, width=640, height=360
+        )

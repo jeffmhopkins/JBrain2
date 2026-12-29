@@ -1,6 +1,6 @@
 # Talking puppets — build plan
 
-> **Status:** In progress · **Last verified:** 2026-12-29 · **Waves:** P0✅ P1🟡 P2◻️ P3◻️ P4◻️
+> **Status:** In progress · **Last verified:** 2026-12-29 · **Waves:** P0✅ P1✅ P2◻️ P3◻️ P4◻️
 
 The owner wants a character that speaks the owner's narration in the videos Jerv makes, and asked
 for a puppet look over a lifelike talking head (2026-12-29: "a puppet might be the best
@@ -84,16 +84,18 @@ look is free.
 **Sanitizing.** It renders in the owner's browser and in the renderer, so this is a security
 path and gets 100% test coverage. The sanitizer:
 
-- parses with `defusedxml` (no DOCTYPE, no entities) and writes out the parsed tree, never the
-  original text, so a parser difference can't carry anything through;
+- refuses any `<!` declaration or `<?` instruction before parsing, so there is no DOCTYPE and no
+  entity to expand, then parses with the standard library (no new dependency) and writes out
+  the parsed tree, never the original text, so a parser difference can't carry anything
+  through;
 - keeps an element and attribute allowlist (shapes, paths, groups, gradients, a short list of
   filter primitives, text, clip paths, masks, and `use` pointing at a local fragment only);
 - drops `script`, `foreignObject`, `style` elements (they would restyle the whole PWA page),
   SMIL (`animate`, `set`), `feImage`, event attributes, any `href` that is not a `#` fragment,
   and any `url()` that is not a local `#` reference;
 - keeps inline `style` attributes only for an allowlist of paint properties;
-- caps the size, the element count, the nesting depth, and filter cost (blur radius, at most
-  one `feTurbulence`), so one rig can't stall a render worker.
+- caps the size, the element count, the nesting depth, and filter cost (a blur radius cap and
+  no `feTurbulence` at all), so one rig can't stall a render worker.
 
 It runs again every time a rig is read or embedded, not only when it is generated, so a
 tightened sanitizer covers puppets kept before the change.
@@ -142,7 +144,8 @@ a test until the owner has tried it.
   with the new puppet talking and Keep and Try again buttons, and `show=false` returns the
   draft's id and details so Jerv can use it in a video without a card. Both tools go to Jerv,
   not to the panel or GrowBot personas.
-- **In videos.** `make_video`'s slideshow, title_card and parallax recipes take
+- **In videos.** `make_video`'s slideshow, parallax and chart_story recipes (the ones that play
+  narration; a title card plays none) take
   `presenter: {puppet, corner, size}`, and a new `puppet` recipe makes a full-frame talking
   character over a background. The recipe embeds the rig and the narration's cues; the
   video card names the presenter.
@@ -151,16 +154,21 @@ a test until the owner has tried it.
 
 - **P0 ✅ — plan and mocks.** This plan; the picked mock E and the video-chat mock D in
   `../mocks/puppets/`.
-- **P1 🟡 — the talking puppet.** Built: Rhubarb in `tts-stt` (`/mouth`, baked by Ops → Update,
+- **P1 ✅ — the talking puppet.** Rhubarb in `tts-stt` (`/mouth`, baked by Ops → Update,
   fetched by `dev-setup.sh` for the real-binary test) and each narration line's cues saved as
-  `mouth` in the manifest. Next: `jb_puppet.js` with the four mouth styles and the rig; Tom and Scout
-  ported to rig SVG; the sanitizer; the `presenter` option and the `puppet` recipe with
-  Tom and Scout only. Done when Jerv can make a video with Tom presenting.
+  `mouth` in the manifest; `jb_puppet.js` with the four mouth styles, driven by a tween's
+  property setter so a seek that suppresses callbacks still draws it; Tom and Scout as rig SVG
+  (`video/puppet_rigs/`); the sanitizer and id prefixing (`video/puppets.py`); the `presenter`
+  option and the `puppet` recipe, with Tom and Scout only. On-box check: a video with Tom
+  presenting.
 - **P2 — the generator.** The `puppets` table and API, `generate_puppet` and `puppets`
   (with `show`), the prompt file, the model measurement (§3 open decision), and generated
   puppets accepted by the recipes.
-- **P3 — the Puppets screen.** Mock E in the PWA from a launcher tile: preview, test-speak,
-  Generate, Keep or Try again, the saved strip with rename and delete.
+- **P3 — the Puppets screen.** Mock E in the PWA from a launcher tile: preview, Generate, Keep
+  or Try again, the saved strip with rename and delete, and a **Say something** box under the
+  puppet: any typed line is spoken in that puppet's voice through Kokoro and Rhubarb and played
+  with the puppet talking, for a saved puppet or a draft before it is kept (owner, 2026-12-29:
+  "we can just put in text and have him talk it and make sure it looks okay there").
 - **P4 — picture mode.** The `edit_image` path as a test switch on the screen.
 
 ## 6. Risks

@@ -57,7 +57,7 @@ from jbrain.models.video import (
 )
 from jbrain.notify import Notification, NotifyBus, notify_owner
 from jbrain.storage import BlobStore
-from jbrain.video import finish, page_root
+from jbrain.video import finish, page_root, puppets
 from jbrain.video.audio_data import (
     AUDIO_DATA_PATH,
     DOWNBEAT_TRUST,
@@ -525,6 +525,8 @@ async def build_project(
         files[JB_AUDIO_PATH] = jb_audio if jb_audio is not None else _helper()
         html = inject_audio_scripts(html)
     files[JB_FX_PATH] = jb_fx if jb_fx is not None else _fx()
+    if puppets.JB_PUPPET_PATH in html:
+        files[puppets.JB_PUPPET_PATH] = puppets.jb_puppet_js()
     files["index.html"] = page_root.canonical_root(html).encode()
     return files
 

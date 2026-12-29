@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from jbrain.video import audio_data, page_root, render
+from jbrain.video import audio_data, page_root, puppets, render
 from jbrain.video.recipes import with_track
 from jbrain.video.render import (
     AUDIO_DATA_PATH,
@@ -128,6 +128,13 @@ async def test_no_track_means_no_audio_scripts() -> None:
 async def test_no_manifest_is_a_page_and_the_fx_library() -> None:
     files = await build_project(PAGE, None, MemBlobs())
     assert files == {"index.html": PAGE.encode(), JB_FX_PATH: audio_data.jb_fx_js()}
+
+
+async def test_a_page_with_a_puppet_ships_the_puppet_helper() -> None:
+    page = PAGE.replace("</head>", '<script src="vendor/jb-puppet.js"></script></head>')
+    files = await build_project(page, None, MemBlobs())
+    assert files["vendor/jb-puppet.js"] == puppets.jb_puppet_js()
+    assert "vendor/jb-puppet.js" not in await build_project(PAGE, None, MemBlobs())
 
 
 async def test_the_fx_library_ships_without_a_track_and_is_never_injected() -> None:
