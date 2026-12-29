@@ -190,6 +190,7 @@ def test_holes_flipbooks_and_odd_sizes() -> None:
         b"not a zip",
         _zip({}, {}, {})[:-30],
     ],
+    ids=["not a zip", "truncated"],
 )
 def test_a_bad_zip_is_refused(data: bytes) -> None:
     with pytest.raises(ValueError):

@@ -1164,6 +1164,21 @@ a time, the backend caps the zip's JSON, unpacked size and picture count, Pillow
 PNG and TGA only, a set that won't build draws flat (and isn't rebuilt on every look),
 looks stay textured during a refetch, and side faces read unmirrored.
 
+**B3c, `bot_look` (in review).** The tool (no arguments; the POV from the bot's eyes,
+textured when the box keeps the set), its one line (notable blocks by id, nearby mobs
+and players by kind, never a name), the cap of 8 a goal on top of the 80 calls, the
+prompt's line on when a look helps (v4), and `bot_look` in `VISION_ONLY`. The line names
+what the look's box holds, seen or not (the box reaches behind and below the bot), and
+says so. The image-floor field is left out of this step. The router's in-process slot
+admission books every picture at its flat 4,096 tokens, on any engine, while the model's
+usage counts what a picture really cost. So the goal's one compaction (`BotCompaction`)
+comes early by 4,096 for each picture still in the context, so looks can't push the
+booked prompt past the 64k `MINECRAFT_BOT` cap before it; after it, which drops the
+pictures and is the goal's only one, a goal holds at most 3 more. A per-picture charge sized
+from the picture, for the engines that take a floor and for Gufo's own counts, is the
+proper fix and a later step. The tokens a look really costs on the box are measured after
+the update and written here.
+
 **Built in steps:** B3a the `look` op, the wrapper's view store and the renderer in flat
 colors, with the debug look route and the line-length check; B3b textures; B3c
 `bot_look` and the image floor; B3d recording, the video, `app.bot_media` and its sweep.

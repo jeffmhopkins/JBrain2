@@ -2624,6 +2624,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "bb297982f2f72c9307ed395550837338bdff120c32c532e0c45ddec29aa906e1",
         ),
+        "bot_look.tool": (
+            "bot_look",
+            1,
+            "a7f16d614aa024d4f527f6e5797cbd8c491789f2e0ec9e995998ea485bf28a4b",
+        ),
         "bot_observe.tool": (
             "bot_observe",
             1,

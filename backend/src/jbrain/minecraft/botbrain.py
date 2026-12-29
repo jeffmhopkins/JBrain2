@@ -3,7 +3,8 @@
 
 The owner gives a goal ("get 10 oak logs, make a crafting table and a wooden pickaxe")
 through the debug API. It runs as one `minecraft_bot` turn on `LoopTurnExecutor`, in its own
-slot role, at low effort, whose only tools are the bot's verbs and `bot_observe`. Each tool
+slot role, at low effort, whose only tools are the bot's verbs, `bot_observe` and `bot_look`
+(a picture of its view, §B3). Each verb
 sends one verb through the wrapper (`minecraft/bot.py`, the same path and protected-points
 send as the debug console's), waits for its outcome in short long-polls, and answers with
 the outcome and the fresh observation.
@@ -27,6 +28,7 @@ A goal's context is append-only, and compacts once past `COMPACT_AT_TOKENS`
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import json
 import re
@@ -52,12 +54,14 @@ from jbrain.agent.runlog import AgentRunLog
 from jbrain.agent.session import AgentSessionRepo, read_context
 from jbrain.agent.transcript_store import AgentTranscript
 from jbrain.db.session import SessionContext, scoped_session
-from jbrain.llm import LlmRouter, UserMessage
+from jbrain.llm import LlmRouter, UserMessage, slot_roles
 from jbrain.llm.router import MINECRAFT_BOT_EFFORT, MINECRAFT_BOT_TASK
 from jbrain.llm.slot_roles import SlotRole
-from jbrain.llm.types import LlmMessage
+from jbrain.llm.types import LlmImage, LlmMessage
 from jbrain.minecraft import bot as mc_bot
 from jbrain.minecraft import client as mc
+from jbrain.minecraft import textures
+from jbrain.storage import BlobStore
 from jbrain.tasks.runner import LoopTurnExecutor, TurnExecutor
 
 log = structlog.get_logger(__name__)
@@ -95,6 +99,19 @@ STRIP_DOWN_MAX = 48
 STRIP_LENGTH_MAX = 32
 BRANCH_LEN_MAX = 4
 FINAL = ("done", "failed", "refused")
+# A look is a picture in the model's context until the goal's one compaction: a few
+# hundred tokens each (§B3), so a goal gets a handful, on top of the verb cap.
+LOOKS_PER_GOAL = 8
+# After the one compaction nothing drops pictures again, and the router books each at
+# 4,096: past this many more, the rest of a long goal's steps would no longer fit the slot.
+PICTURES_AFTER_COMPACTION = 3
+# Blocks a look's line names when its box holds them, seen or not (the box reaches a few
+# blocks behind and below the bot): what the model may go looking for next.
+_NOTABLE = re.compile(
+    r"(_ore$|^ancient_debris$|^lava$|^flowing_lava$|^water$|chest$|_bed$|^bed$"
+    r"|^crafting_table$|^furnace$|_door$|^torch$)"
+)
+NOTABLE_NAMED = 10
 
 # The halt reasons a goal's turn can end on, besides the loop's own.
 TOOL_CAP = "tool_cap"
@@ -137,6 +154,11 @@ class Goal:
     clock: Callable[[], float] = time.monotonic
     calls: int = 0
     says: int = 0
+    looks: int = 0
+    # Pictures in the context now: the compaction drops them, and until it does the router
+    # books each at its flat image charge (see BotCompaction).
+    pictures: int = 0
+    compacted: bool = False
     # The owner's say-so to play with nobody online (the debug route's `alone`): the empty-
     # world pause exists so the GPU never runs unasked, and this goal was asked for.
     alone: bool = False
@@ -363,10 +385,42 @@ async def run_verb(
     return answer, False
 
 
+def view_line(view: dict[str, Any]) -> str:
+    """One line on what a look's box holds: the notable blocks and the mobs and players by
+    kind. Pack-written ids and kinds only; a view carries no names or text."""
+    names = [str(n) for n in view.get("p") or []]
+    notable = sorted({n for n in names if _NOTABLE.search(n)})[:NOTABLE_NAMED]
+    kinds: dict[str, int] = {}
+    for e in view.get("ents") or []:
+        if isinstance(e, dict) and isinstance(e.get("k"), str):
+            kinds[e["k"]] = kinds.get(e["k"], 0) + 1
+    parts = [f"notable blocks: {', '.join(notable) if notable else 'none'}"]
+    parts.append(
+        "nearby: " + (", ".join(f"{k} x{n}" for k, n in sorted(kinds.items())) or "nobody")
+    )
+    return "; ".join(parts)
+
+
+async def _gate(settings: Any, goal: Goal) -> ToolOutput | None:
+    """The caps every tool call passes first: the verb count, the deadline, the pause."""
+    goal.calls += 1
+    if goal.calls > GOAL_TOOL_CALLS:
+        return _halt(TOOL_CAP, f"This goal has used its {GOAL_TOOL_CALLS} verbs.")
+    if goal.left_s() <= 0:
+        await stop_body(settings)
+        return _halt(TIMEOUT, "This goal has run out of time.")
+    if not goal.alone and not await real_players(settings):
+        await stop_body(settings)
+        return _halt(PAUSED, "Nobody is online, so the goal is paused.")
+    return None
+
+
 def build_bot_handlers(
-    settings: Any, maker: async_sessionmaker[AsyncSession]
+    settings: Any, maker: async_sessionmaker[AsyncSession], blobs: BlobStore | None = None
 ) -> dict[str, ToolHandler]:
-    """The bot's tools: each sends one verb inside a running goal, under the goal's caps."""
+    """The bot's tools: each sends one verb inside a running goal, under the goal's caps,
+    and `bot_look` draws the bot's view as a picture (textured with the box's set, kept in
+    `blobs`, when it has one)."""
 
     def handler(tool: str) -> ToolHandler:
         verb = TOOL_VERBS[tool]
@@ -375,15 +429,9 @@ def build_bot_handlers(
             goal = _goal.get()
             if goal is None:
                 raise ValueError("the bot's verbs run only inside a bot goal")
-            goal.calls += 1
-            if goal.calls > GOAL_TOOL_CALLS:
-                return _halt(TOOL_CAP, f"This goal has used its {GOAL_TOOL_CALLS} verbs.")
-            if goal.left_s() <= 0:
-                await stop_body(settings)
-                return _halt(TIMEOUT, "This goal has run out of time.")
-            if not goal.alone and not await real_players(settings):
-                await stop_body(settings)
-                return _halt(PAUSED, "Nobody is online, so the goal is paused.")
+            stop = await _gate(settings, goal)
+            if stop is not None:
+                return stop
             args = check_args(tool, arguments)
             if verb == "say":
                 if goal.says >= SAYS_PER_GOAL:
@@ -415,7 +463,59 @@ def build_bot_handlers(
 
         return run
 
-    return {tool: handler(tool) for tool in TOOL_VERBS}
+    async def look(arguments: dict, ctx: ToolContext) -> str:
+        goal = _goal.get()
+        if goal is None:
+            raise ValueError("the bot's verbs run only inside a bot goal")
+        stop = await _gate(settings, goal)
+        if stop is not None:
+            return stop
+        _only(arguments or {}, set(), "bot_look")
+        if goal.looks >= LOOKS_PER_GOAL:
+            return ToolOutput(
+                f"Not looked: a goal looks at most {LOOKS_PER_GOAL} times.",
+                result_brief="looked too much",
+                failed=True,
+            )
+        if goal.compacted and goal.pictures >= PICTURES_AFTER_COMPACTION:
+            return ToolOutput(
+                "Not looked: this goal has no room for more pictures. Use bot_observe.",
+                result_brief="looked too much",
+                failed=True,
+            )
+        goal.looks += 1
+        png: bytes | None = None
+        try:
+            view = await mc_bot.look(settings)
+            atlas = await textures.atlas(settings, blobs) if blobs is not None else None
+            png = await mc_bot.picture(view, "pov", "PNG", atlas)
+            line = view_line(view)
+            text_ = (
+                "The picture is what you see from your eyes now. In the blocks around you"
+                f" (some behind you, below or out of sight), {line}."
+            )
+        except HTTPException as exc:
+            line = text_ = f"No picture: {exc.detail}"
+        except ValueError as exc:
+            line = text_ = f"No picture: the view couldn't be drawn ({exc})"
+        goal.note(f"look -> {line}")
+        if png is not None:
+            goal.pictures += 1
+        # The next model call follows this result, so the owner's turn goes first here too.
+        waited = await owner_turns.wait_idle(goal.deadline, clock=goal.clock)
+        halt = None if waited else TIMEOUT
+        return ToolOutput(
+            text_,
+            result_brief="looked" if png is not None else "no picture",
+            images=(LlmImage("image/png", base64.b64encode(png).decode()),)
+            if png is not None
+            else (),
+            failed=png is None,
+            halt=halt,
+            hold_round=halt is not None,
+        )
+
+    return {**{tool: handler(tool) for tool in TOOL_VERBS}, "bot_look": look}
 
 
 def _halt(reason: str, why: str) -> ToolOutput:
@@ -467,6 +567,28 @@ def make_summarizer(router: LlmRouter) -> Callable[[Sequence[LlmMessage]], Await
     return summarize
 
 
+@dataclass
+class BotCompaction(InTurnCompaction):
+    """The goal's one compaction, due early by the pictures in its context. The model's
+    usage counts a picture at what it really cost (a few hundred tokens), but the router's
+    slot admission books every picture at the flat `IMAGE_TOKENS_CHARGE` (4,096). Due on
+    usage alone, a few looks would push the booked prompt past the slot's cap before the
+    compaction came, and the goal would end on a SlotCapError."""
+
+    def due(self, context_tokens: int) -> bool:
+        goal = _goal.get()
+        booked = goal.pictures * slot_roles.IMAGE_TOKENS_CHARGE if goal is not None else 0
+        return super().due(context_tokens + booked)
+
+    async def compact(self, messages: Sequence[LlmMessage]) -> list[LlmMessage]:
+        out = await super().compact(messages)
+        goal = _goal.get()
+        if goal is not None:
+            goal.pictures = 0
+            goal.compacted = True
+        return out
+
+
 def bot_executor(router: LlmRouter, registry: Any) -> LoopTurnExecutor:
     """The executor a goal runs on: its own lane, compacting once."""
     summarize = make_summarizer(router)
@@ -474,7 +596,7 @@ def bot_executor(router: LlmRouter, registry: Any) -> LoopTurnExecutor:
         router,
         registry,
         slot_role=SlotRole.MINECRAFT_BOT,
-        compaction=lambda: InTurnCompaction(COMPACT_AT_TOKENS, summarize),
+        compaction=lambda: BotCompaction(COMPACT_AT_TOKENS, summarize),
     )
 
 
