@@ -556,15 +556,17 @@ What B0 found on the box shapes the body:
 - **Built (the forest, 2026-12-29, tried on the box by pack push before the PR):**
   - **Off a canopy:** a direct move that would walk off a drop of more than 3 digs the
     leaf block holding it up (under its center, or under a corner of its body at an
-    edge) when the floor below is at most 3 further down, and drops a level
-    (`descendPlan`). Same checks as a climb, and it counts as one.
+    edge) when the fall is at most 3 and lands on neither deep water nor, under any
+    column its body overlaps, a hazard, and drops a level (`descendPlan`). Same checks as
+    a climb, and it counts as one.
   - **Leaves at head height** over open feet (under a low canopy) are a wall now: the
     climb digs just that block and walks on with no jump.
   - **Vines, glow lichen and hanging roots** are walked through, as ground cover is; a
     dark oak forest hangs them in every gap, and the walk read them as walls.
-  - **Water 2 or more deep is a hazard,** never waded into: on the box a swimmer jumping
-    every step still sank in a lake and drowned. The plan's swim across shallow water
-    stays (1 deep).
+  - **Water 2 or more deep is never walked into** (nor a lake level with the shore): on
+    the box a swimmer jumping every step still sank in a lake and drowned. One already
+    swimming swims on, so it can reach the shore. Wading 1 deep stays.
+  - Vines being ground cover, `place` may set a block where one hangs, as a player can.
   - **On the box, from spawn:** the three open-ground trips of 60 blocks still arrive.
     The three into the dark oak forest north and west each get further, with dozens of
     climbs on the way, but still end `stuck` or `timeout`: the bot climbs up vines it

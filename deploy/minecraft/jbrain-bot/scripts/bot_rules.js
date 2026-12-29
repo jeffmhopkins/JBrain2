@@ -345,14 +345,16 @@ export const aheadOf = (idAt) => {
   const head = idAt(1);
   if (isHazard(foot) || isHazard(head)) return { hazard: true };
   if (!passable(foot)) return { solid: true, step: passable(head), drop: 0 };
+  // A lake level with the shore: water at the feet and under them.
+  if (WATER.test(bare(foot)) && WATER.test(bare(idAt(-1)))) return { solid: false, step: false, drop: 0, deep: true };
   // Open at the feet but not at the head (leaves under a canopy): no body gets through.
   if (!passable(head)) return { solid: true, step: false, drop: 0 };
   for (let dy = 1; dy <= DROP_MAX + 1; dy++) {
     const id = idAt(-dy);
     if (isHazard(id)) return { hazard: true };
     // Water over water is too deep to wade: on the box (2026-12-29) a swimmer jumping
-    // every step still sank in a lake and drowned.
-    if (WATER.test(bare(id)) && WATER.test(bare(idAt(-dy - 1)))) return { hazard: true };
+    // every step still sank in a lake and drowned. directStep lets one already in it on.
+    if (WATER.test(bare(id)) && WATER.test(bare(idAt(-dy - 1)))) return { solid: false, step: false, drop: 0, deep: true };
     if (!AIRS.has(bare(id)) && !COVER.has(bare(id))) return { solid: false, step: false, drop: dy - 1 };
   }
   return { solid: false, step: false, drop: Infinity };
@@ -396,7 +398,8 @@ export const aheadAll = (columns) => {
   const drop = columns.reduce((m, c) => Math.max(m, c.drop), 0);
   const wall = columns.some((c) => c.solid && !c.step);
   const step = columns.some((c) => c.step) && !wall;
-  return { step, wall, drop };
+  const deep = columns.some((c) => c.deep);
+  return deep ? { step, wall, drop, deep } : { step, wall, drop };
 };
 
 /** A direct move's state at its start. */
@@ -408,6 +411,8 @@ export const directStart = (to, from, tick) => ({ to, mark: tick, best: flat(fro
  * are walkStep's, as for any hop. */
 export const directStep = (walk, { pos, tick, ahead, targetHazard, inWater }) => {
   if (targetHazard || ahead.hazard) return { walk, act: "fail", why: "hazard" };
+  // Into deep water only if already swimming: one in it may swim on to the shore.
+  if (ahead.deep && !inWater) return { walk, act: "fail", why: "deep water" };
   if (ahead.drop > DROP_MAX) return { walk, act: "fail", why: "drop" };
   const d = flat(pos, walk.to);
   let w = walk;
@@ -477,23 +482,29 @@ export const climbPlan = (pos, to, idAt) => {
  * canopy is otherwise a dead end: every way off it is a fall. */
 export const descendPlan = (pos, idAt) => {
   const y = Math.floor(pos.y);
-  // The block holding the bot up: under its center, or (at an edge, as on the box) under
-  // a corner of its body, half a body to each side.
+  // Every column the body overlaps, half a body to each side: the one holding it up is
+  // dug, and a hazard under any of them, where it may land, rules the drop out.
+  const cols = [];
   const seen = new Set();
   for (const [ox, oz] of [[0, 0], [SWEEP_SIDE, 0], [-SWEEP_SIDE, 0], [0, SWEEP_SIDE], [0, -SWEEP_SIDE], [SWEEP_SIDE, SWEEP_SIDE], [SWEEP_SIDE, -SWEEP_SIDE], [-SWEEP_SIDE, SWEEP_SIDE], [-SWEEP_SIDE, -SWEEP_SIDE]]) {
     const x = Math.floor(pos.x + ox);
     const z = Math.floor(pos.z + oz);
-    if (seen.has(`${x},${z}`)) continue;
-    seen.add(`${x},${z}`);
-    const under = bare(idAt(x, y - 1, z));
-    if (AIRS.has(under) || COVER.has(under)) continue;
-    if (!LEAVES.test(under)) return null;
-    for (let dy = 2; dy <= DROP_MAX + 2; dy++) {
-      const id = idAt(x, y - dy, z);
-      if (isHazard(id)) return null;
-      if (!AIRS.has(bare(id)) && !COVER.has(bare(id))) return { blocks: [{ x, y: y - 1, z }] };
+    if (!seen.has(`${x},${z}`)) {
+      seen.add(`${x},${z}`);
+      cols.push({ x, z });
     }
-    return null;
+  }
+  for (const c of cols) {
+    for (let dy = 1; dy <= DROP_MAX + 2; dy++) if (isHazard(idAt(c.x, y - dy, c.z))) return null;
+  }
+  const held = cols.find((c) => !AIRS.has(bare(idAt(c.x, y - 1, c.z))) && !COVER.has(bare(idAt(c.x, y - 1, c.z))));
+  if (!held || !LEAVES.test(bare(idAt(held.x, y - 1, held.z)))) return null;
+  // The floor it lands on: a fall of dy - 1, DROP_MAX at most, and never deep water.
+  for (let dy = 2; dy <= DROP_MAX + 1; dy++) {
+    const id = bare(idAt(held.x, y - dy, held.z));
+    if (AIRS.has(id) || COVER.has(id)) continue;
+    if (WATER.test(id) && WATER.test(bare(idAt(held.x, y - dy - 1, held.z)))) return null;
+    return { blocks: [{ x: held.x, y: y - 1, z: held.z }] };
   }
   return null;
 };
