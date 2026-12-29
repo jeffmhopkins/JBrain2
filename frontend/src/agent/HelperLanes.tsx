@@ -100,21 +100,26 @@ export function laneLine(c: SubagentChild): string {
 /** A helper's own words as one plain line: its summary and stream are markdown, and a lane
  * line is too short for the marks to mean anything, so they read as stray `**` and backticks. */
 export function plain(text: string): string {
-  return text
-    .replace(/\*\*|__|`/g, "")
-    .replace(/^#+\s*/gm, "")
-    .replace(/\bpad:(desk\/)/g, "$1")
-    .replace(/\s+/g, " ")
-    .trim();
+  return (
+    text
+      .replace(/\*\*|`/g, "")
+      // Only paired emphasis, so a file like __init__.py keeps its name.
+      .replace(/(^|[\s(])__(\S(?:.*?\S)?)__(?=[\s,;:!?)]|\.(?:\s|$)|$)/g, "$1$2")
+      .replace(/^#{1,6}\s+/gm, "")
+      .replace(/\bpad:(desk\/)/g, "$1")
+      .replace(/\s+/g, " ")
+      .trim()
+  );
 }
 
 /** Started by jerv but not yet running: the crew runs a few at a time, and the rest wait for
- * a slot (backend agent/spawn.py flips a child off "queued" only once it really starts). */
+ * a slot (backend agent/spawn.py flips a child off "queued" only once it really starts). No
+ * phase at all reads the same, as the accordion reads it (SubagentFan). */
 export function isQueued(c: SubagentChild): boolean {
   // Anything it has streamed means it started, whichever event reached us first.
   return (
     c.status === "running" &&
-    c.phase === "queued" &&
+    (!c.phase || c.phase === "queued") &&
     !c.step &&
     !c.liveTrace?.length &&
     !c.liveText?.trim() &&
@@ -240,6 +245,8 @@ export function deskPlaces(
     loose.push(f);
     if (read.length > 1) readBy.set(f.name, read.length);
   }
+  // A file the crew shares leads jerv's line, so its "read by N" is never behind the +N.
+  loose.sort((x, y) => Number(readBy.has(y.name)) - Number(readBy.has(x.name)));
   return { byChild, loose, readBy };
 }
 
@@ -467,10 +474,20 @@ export function HelperLanes({
   const [sheet, setSheet] = useState<string | null | undefined>(undefined);
   // The whole tree folded to one line (owner 2026-12-29: "collapsible if I click on it").
   const [folded, setFolded] = useState(false);
+  // Each toggle swaps one button for another, so focus would fall to the page: the control
+  // that takes its place is focused instead, named by a selector inside this section.
+  const section = useRef<HTMLElement>(null);
+  const refocus = useRef("");
+  useEffect(() => {
+    if (!refocus.current) return;
+    section.current?.querySelector<HTMLElement>(refocus.current)?.focus();
+    refocus.current = "";
+  });
   // The helpers whose whole file list is open on their branch; the rest show their newest.
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(() => new Set());
   const fold = (id: string) =>
     setUnfolded((was) => {
+      refocus.current = `[data-fold="${CSS.escape(id)}"]`;
       const next = new Set(was);
       if (!next.delete(id)) next.add(id);
       return next;
@@ -500,7 +517,7 @@ export function HelperLanes({
   const rest = loose.length - 1;
   const gist = crewGist(children, deskCount);
   return (
-    <section className="fb-hl" id={anchor} aria-label="Helpers">
+    <section className="fb-hl" id={anchor} aria-label="Helpers" ref={section}>
       <output className="fb-hl-sr">
         {live > 0
           ? `${live} helper${live === 1 ? "" : "s"} running`
@@ -512,7 +529,10 @@ export function HelperLanes({
             type="button"
             className="fb-hl-folded"
             aria-expanded={false}
-            onClick={() => setFolded(false)}
+            onClick={() => {
+              refocus.current = ".fb-hl-fold";
+              setFolded(false);
+            }}
             aria-label={`${gist}. Show the helpers`}
           >
             <span className={`fb-hl-folded-dot${live > 0 ? "" : " done"}`} aria-hidden="true" />
@@ -532,7 +552,10 @@ export function HelperLanes({
             type="button"
             className="fb-hl-fold"
             aria-expanded
-            onClick={() => setFolded(true)}
+            onClick={() => {
+              refocus.current = ".fb-hl-folded";
+              setFolded(true);
+            }}
             aria-label={`Fold the helpers to one line: ${gist}`}
           />
           {children.map((c) => {
@@ -547,7 +570,7 @@ export function HelperLanes({
                 : c.status;
             const mine = byChild.get(c.childId) ?? [];
             const more = mine.length - 1;
-            const open = more > 0 && unfolded.has(c.childId);
+            const showAll = more > 0 && unfolded.has(c.childId);
             const fromOf = (f: PadFile) =>
               f.author?.split(":", 2)[1] === c.childId ? "" : who(f.author, labels);
             return (
@@ -583,7 +606,7 @@ export function HelperLanes({
                 </button>
                 {mine.length > 0 && (
                   <div className="fb-hl-files">
-                    {(open ? mine : mine.slice(0, 1)).map((f, i) => (
+                    {(showAll ? mine : mine.slice(0, 1)).map((f, i) => (
                       <DeskFile
                         key={f.name}
                         f={f}
@@ -592,11 +615,12 @@ export function HelperLanes({
                         more={
                           i === 0 &&
                           more > 0 &&
-                          !open && (
+                          !showAll && (
                             <button
                               type="button"
                               className="fb-hl-fl-more"
                               aria-expanded={false}
+                              data-fold={c.childId}
                               onClick={() => fold(c.childId)}
                               aria-label={`${more} more of ${c.label}'s files. Show them`}
                             >
@@ -606,12 +630,13 @@ export function HelperLanes({
                         }
                       />
                     ))}
-                    {open && (
+                    {showAll && (
                       <div className="fb-hl-fl">
                         <button
                           type="button"
                           className="fb-hl-fl-more"
                           aria-expanded
+                          data-fold={c.childId}
                           onClick={() => fold(c.childId)}
                           aria-label={`Show only ${c.label}'s newest file`}
                         >

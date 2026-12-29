@@ -83,7 +83,8 @@ describe("laneLine", () => {
       "Found three facts",
     );
     expect(laneLine(child({ childId: "a", status: "failed", phase: "error" }))).toBe("error");
-    expect(laneLine(child({ childId: "a", phase: "" }))).toBe("queued");
+    // No phase yet reads as waiting, as the accordion reads it.
+    expect(laneLine(child({ childId: "a", phase: "" }))).toBe("Waiting to start");
   });
 });
 
@@ -232,8 +233,13 @@ describe("the crew's desk", () => {
     fireEvent.click(screen.getByRole("button", { name: "2 more of Specs's files. Show them" }));
     expect(screen.getByText("b.md")).toBeInTheDocument();
     expect(screen.getByText("c.md")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Show only Specs's newest file" }));
+    const less = screen.getByRole("button", { name: "Show only Specs's newest file" });
+    expect(document.activeElement).toBe(less);
+    fireEvent.click(less);
     expect(screen.queryByText("c.md")).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "2 more of Specs's files. Show them" }),
+    );
     // Nothing is left for jerv's own line, which still names the desk and opens it.
     expect(screen.queryByText(/shared$/)).not.toBeInTheDocument();
     const all = screen.getByRole("button", { name: "desk of 3 files. Open the desk" });
@@ -259,6 +265,19 @@ describe("the crew's desk", () => {
     await screen.findByRole("button", { name: /^page\.html, shared by jerv, / });
     expect(container.querySelectorAll(".fb-hl-item .fb-hl-fl")).toHaveLength(0);
     expect(container.querySelector(".fb-hl-desk-by")?.textContent).toContain("read by 2");
+  });
+
+  it("leads jerv's line with the file the crew shares, ahead of a newer unread one", () => {
+    const reads = [{ kind: "tool" as const, name: "pad_read", arg: "desk/page.html", ok: true }];
+    const { loose, readBy } = deskPlaces(
+      [
+        desk("desk/page.html", "jerv", "2026-12-21T05:00:00Z"),
+        desk("desk/notes.md", "jerv", "2026-12-21T05:09:00Z"),
+      ],
+      [child({ childId: "a", liveTrace: reads }), child({ childId: "b", liveTrace: reads })],
+    );
+    expect(loose.map((f) => f.name)).toEqual(["desk/page.html", "desk/notes.md"]);
+    expect(readBy.get("desk/page.html")).toBe(2);
   });
 
   it("opens the desk with who saved each file, by the helper's label", async () => {
@@ -362,6 +381,9 @@ describe("the rail", () => {
     });
     expect(laneLine(c)).toBe("Review written to desk/review-a.md. Summary for jerv");
     expect(plain("__a__ `b`")).toBe("a b");
+    // A dunder name and a leading issue number are not markdown.
+    expect(plain("edited __init__.py")).toBe("edited __init__.py");
+    expect(plain("#3157 merged")).toBe("#3157 merged");
   });
 
   it("names the file a builder is on only until its own row shows it", async () => {
@@ -400,8 +422,11 @@ describe("the rail", () => {
     const line = screen.getByRole("button", {
       name: "3 builders · 1 working · 1 waiting · 1 done. Show the helpers",
     });
+    // Each toggle hands focus to the control that replaced the one pressed.
+    expect(document.activeElement).toBe(line);
     fireEvent.click(line);
     expect(container.querySelectorAll(".fb-hl-lane")).toHaveLength(3);
+    expect(document.activeElement).toBe(container.querySelector(".fb-hl-fold"));
   });
 
   it("sums a mixed crew as helpers, with the desk", () => {

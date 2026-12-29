@@ -60,10 +60,12 @@
 .fb-shell .fb-hl-fold {
   position: absolute;
   z-index: 1;
-  left: calc(-16px * var(--font-scale));
+  /* The 44px tap floor never scales (DESIGN.md "Principles"); it ends where the lanes
+     start and reaches left past the rail into the chat's margin. */
+  left: calc(20px * var(--font-scale) - 44px);
   top: 0;
   bottom: 0;
-  width: calc(32px * var(--font-scale));
+  width: 44px;
   padding: 0;
   border: 0;
   background: none;
