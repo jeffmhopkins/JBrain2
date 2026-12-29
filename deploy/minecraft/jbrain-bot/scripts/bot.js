@@ -367,6 +367,8 @@ const walker = (target, arrived, tries = R.HOP_TRIES, turns = R.DETOUR_TURNS, di
 /** Why a strip mine stops before digging `loc`, or null: B1a's protected points and
  * window, the mine's own block rules, and a tool that gets the block's drop. */
 const mineBlocked = (b, loc) => {
+  // A new set half sent: home, rather than dig against points about to be replaced.
+  if (!protect.loaded) return "the protected points are being replaced";
   const id = b.dimension.getBlock(loc)?.typeId;
   const near = R.FACES.map(([dx, dy, dz]) => b.dimension.getBlock({ x: loc.x + dx, y: loc.y + dy, z: loc.z + dz }));
   const around = near.map((n) => (n?.isWaterlogged ? "minecraft:water" : n?.typeId));
@@ -419,6 +421,9 @@ const stripMineTask = (q, b, tick) => {
   const goHome = (b, tick, why) => {
     s.stop = why;
     s.home = R.stripHome(origin, moves, s.i);
+    // Cut off mid-step, the bot may already be down in the next spot: back to the last
+    // one it stood on first, or the way home starts two corners up.
+    if (s.phase === "step") s.home.unshift(s.i > 0 ? moves[s.i - 1].to : origin);
     s.homeBy = tick + R.homeTicks(s.home.length + 1);
     s.j = 0;
     s.phase = "home";

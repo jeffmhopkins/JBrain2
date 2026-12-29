@@ -1500,3 +1500,23 @@ test("a strip mine digs falling gravel again, and out of time it still walks hom
   assert.match(final("m").outcome, /out of time|kept falling/);
   assert.deepEqual([Math.floor(again.location.x), Math.floor(again.location.z)], [0, 0]);
 });
+
+test("a strip mine stuck mid-stair walks home from the step it last stood on", () => {
+  sim.overworld.solidGround = true;
+  const bot = mine({ down: 3, length: 2 });
+  const plan = R.stripPlan({ x: 0, y: 64, z: 0 }, { dir: "east", down: 3, length: 2 });
+  const third = plan[2].to;
+  const move = bot.moveToLocation.bind(bot);
+  // The third stair step: the bot drops in, then never gets its feet there.
+  bot.moveToLocation = (to, o) => {
+    if (Math.floor(to.x) === third.x && Math.floor(to.z) === third.z && to.y === third.y) {
+      bot.location = { x: third.x + 0.9, y: third.y + 0.4, z: third.z + 0.5 };
+      return;
+    }
+    move(to, o);
+  };
+  for (let i = 0; i < 200 && !final("m"); i++) loops(1);
+  assert.equal(final("m").status, "done", JSON.stringify(final("m")));
+  assert.match(final("m").outcome, /couldn't step/);
+  assert.deepEqual([Math.floor(bot.location.x), bot.location.y, Math.floor(bot.location.z)], [0, 64, 0]);
+});
