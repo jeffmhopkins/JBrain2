@@ -190,16 +190,24 @@ async def generate(
     jobs = _jobs(request)
     if any(j.status == "drawing" for j in jobs.values()):
         raise HTTPException(status_code=409, detail="a puppet is already being drawn")
-    base = None
-    if body.start_from:
-        base = await find(repo, ctx, body.start_from)
-        if base is None:
-            raise HTTPException(status_code=404, detail="no such puppet to start from")
-    # Checked before the model spends minutes on a drawing that could not be saved.
-    if await repo.count(ctx) >= puppet_store.MAX_PUPPETS:
-        raise HTTPException(status_code=409, detail=PuppetLimit.sentence())
-    llm = cast(LlmRouter, request.app.state.llm_router)
+    # Claimed before the first await, so a second tap arriving meanwhile sees it.
     job = DrawJob(id=uuid.uuid4().hex, words=body.words)
+    for old in list(jobs)[: max(0, len(jobs) - JOBS_KEPT + 1)]:
+        del jobs[old]
+    jobs[job.id] = job
+    try:
+        base = None
+        if body.start_from:
+            base = await find(repo, ctx, body.start_from)
+            if base is None:
+                raise HTTPException(status_code=404, detail="no such puppet to start from")
+        # Checked before the model spends minutes on a drawing that could not be saved.
+        if await repo.count(ctx) >= puppet_store.MAX_PUPPETS:
+            raise HTTPException(status_code=409, detail=PuppetLimit.sentence())
+    except BaseException:
+        jobs.pop(job.id, None)
+        raise
+    llm = cast(LlmRouter, request.app.state.llm_router)
 
     async def run() -> None:
         try:
@@ -212,9 +220,6 @@ async def generate(
             log.warning("puppets.generate_failed", error=type(e).__name__)
             job.status, job.error = "failed", "The model could not draw it; try again."
 
-    for old in list(jobs)[: max(0, len(jobs) - JOBS_KEPT + 1)]:
-        del jobs[old]
-    jobs[job.id] = job
     job.task = asyncio.create_task(run())
     return job.out()
 
