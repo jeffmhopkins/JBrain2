@@ -308,6 +308,11 @@
 .lan-gap {
   color: var(--text-2);
 }
+/* The online rows' word, in the same place, so the day reads as one alternating timeline. */
+.lan-onw {
+  color: color-mix(in srgb, var(--ok-text) 70%, var(--text-3));
+  font-size: var(--fs-micro);
+}
 .lan-gapw {
   color: color-mix(in srgb, var(--danger-text) 70%, var(--text-3));
   font-size: var(--fs-micro);

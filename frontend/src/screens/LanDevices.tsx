@@ -844,6 +844,7 @@ export function LanDevicePage({
                 <Dot tone="ok" />
                 {clock(r.a)} →{" "}
                 {r.b === now && d.online ? <span className="lan-ok">now</span> : clock(r.b)}
+                <span className="lan-onw">online</span>
                 <span className="lan-d">{dur(r.b - r.a)}</span>
               </div>
             ) : (

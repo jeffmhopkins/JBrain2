@@ -194,9 +194,9 @@ describe("Watched devices on Home network", () => {
       (r) => r.textContent,
     );
     expect(rows).toEqual([
-      "5:44 PM → now13 min",
+      "5:44 PM → nowonline13 min",
       "3:09 PM → 5:44 PMoffline2 h 35 min",
-      "1:24 PM → 3:09 PM1 h 45 min",
+      "1:24 PM → 3:09 PMonline1 h 45 min",
     ]);
   });
 

@@ -213,8 +213,12 @@ export function durShort(millis: number | null): string {
   return h ? `${d}d ${h}h` : `${d}d`;
 }
 
+/** A share as a whole percent. Any downtime at all reads 99% at most: 100% beside
+ *  "4m off" says two things at once. */
 export function pct(f: number | null): string {
-  return f === null ? "—" : `${Math.round(f * 100)}%`;
+  if (f === null) return "—";
+  const p = Math.round(f * 100);
+  return `${f < 1 && p === 100 ? 99 : p}%`;
 }
 
 /** A tick's label: "12 AM", "6 AM", "noon", "6 PM"; "2:30 PM" off the hour. */

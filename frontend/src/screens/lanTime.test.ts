@@ -215,4 +215,14 @@ describe("downtime", () => {
     expect(durShort(2 * HOUR)).toBe("2h");
     expect(durShort(DAY + 3 * HOUR)).toBe("1d 3h");
   });
+
+  it("never reads 100% with any downtime at all", () => {
+    // Four minutes off in a day rounds to 100%; beside "4m off" it reads 99%.
+    expect(pct(1 - (4 * MINUTE) / DAY)).toBe("99%");
+    expect(pct(0.9999)).toBe("99%");
+    expect(pct(1)).toBe("100%");
+    expect(pct(0.994)).toBe("99%");
+    expect(pct(0.43)).toBe("43%");
+    expect(pct(null)).toBe("—");
+  });
 });
