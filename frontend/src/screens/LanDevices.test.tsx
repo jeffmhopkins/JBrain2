@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type LanDevice, type LanDevices, type Task, api } from "../api/client";
 import { HomeNetworkScreen } from "./HomeNetworkScreen";
-import { POLL_MS, SLOW_POLL_MS } from "./LanDevices";
+import { POLL_MS, REREAD_MS, SLOW_POLL_MS, STEADY_MS } from "./LanDevices";
 import { DAY, HOUR, MINUTE } from "./lanTime";
 
 const NOW = new Date(2026, 11, 29, 14, 40).getTime();
@@ -341,6 +341,9 @@ describe("the box's event stream", () => {
     await flush();
     expect(reads()).toBe(first);
     act(() => latest().onmessage?.({ data: '{"type":"change"}' }));
+    act(() => {
+      vi.advanceTimersByTime(REREAD_MS);
+    });
     await flush();
     expect(reads()).toBe(first + 1);
     // A read a minute still backs the stream up.
@@ -381,6 +384,94 @@ describe("the box's event stream", () => {
     act(() => s3.onopen?.());
     await flush();
     expect(reads()).toBe(before + 2);
+  });
+
+  it("reads once for a burst of events, and once more for one during the read", async () => {
+    let finish: () => void = () => {};
+    render(<HomeNetworkScreen />);
+    await flush();
+    act(() => latest().onopen?.());
+    const first = reads();
+    const real = vi.mocked(api.lanDevices).getMockImplementation();
+    vi.mocked(api.lanDevices).mockImplementation(
+      (range) =>
+        new Promise((resolve) => {
+          finish = () => resolve(real ? real(range) : (undefined as never));
+        }),
+    );
+    for (let i = 0; i < 5; i++) act(() => latest().onmessage?.({ data: "{}" }));
+    act(() => {
+      vi.advanceTimersByTime(REREAD_MS);
+    });
+    expect(reads()).toBe(first + 1);
+    // Events while that read is out: one more read, after it.
+    for (let i = 0; i < 3; i++) act(() => latest().onmessage?.({ data: "{}" }));
+    act(() => {
+      vi.advanceTimersByTime(REREAD_MS);
+    });
+    expect(reads()).toBe(first + 1);
+    if (real) vi.mocked(api.lanDevices).mockImplementation(real);
+    await act(async () => {
+      finish();
+    });
+    await flush();
+    act(() => {
+      vi.advanceTimersByTime(REREAD_MS);
+    });
+    await flush();
+    expect(reads()).toBe(first + 2);
+  });
+
+  it("resets its backoff only after a stream stays up", async () => {
+    render(<HomeNetworkScreen />);
+    await flush();
+    const opened = () => FakeSource.made.length;
+    // Accepted and cut at once, over and over: the waits keep doubling.
+    act(() => latest().onopen?.());
+    act(() => latest().onerror?.());
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(opened()).toBe(2);
+    act(() => latest().onopen?.());
+    act(() => latest().onerror?.());
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(opened()).toBe(2);
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(opened()).toBe(3);
+    // Up for STEADY_MS: the next drop reopens after the shortest wait again.
+    act(() => latest().onopen?.());
+    act(() => {
+      vi.advanceTimersByTime(STEADY_MS);
+    });
+    act(() => latest().onerror?.());
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(opened()).toBe(4);
+  });
+
+  it("keeps the stream open across a change of range", async () => {
+    render(<HomeNetworkScreen />);
+    await flush();
+    act(() => latest().onopen?.());
+    const stream = latest();
+    fireEvent.click(screen.getByRole("button", { name: "7 days" }));
+    await flush();
+    expect(api.lanDevices).toHaveBeenLastCalledWith("7d");
+    expect(FakeSource.made).toHaveLength(1);
+    expect(stream.closed).toBe(false);
+    // And an event reads the range now shown.
+    act(() => stream.onmessage?.({ data: "{}" }));
+    act(() => {
+      vi.advanceTimersByTime(REREAD_MS);
+    });
+    await flush();
+    expect(api.lanDevices).toHaveBeenLastCalledWith("7d");
   });
 });
 

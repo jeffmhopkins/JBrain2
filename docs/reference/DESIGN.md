@@ -7584,8 +7584,11 @@ part, whose banners stay with it (`screens/LanDevices.tsx`, `screens/LanStrip.ts
 - **The screens are live** [decided]. While the page is visible, the overview and a device's
   page hold the box's event stream open (`GET /api/lan-devices/events`; owner, 2026-12-29: "do
   this via push, at least for the pushing out to the UI aspect") and re-read on each change
-  or watch-status event, with a read a minute behind it; while the stream is down they
-  re-read every 5 s and reopen it on a backoff. They read at once when the page comes back
+  or watch-status event (a burst of events within 250 ms is one re-read, and an event
+  during a read is one more after it), with a read a minute behind it; while the stream is
+  down they re-read every 5 s and reopen it on a backoff that resets only once a stream has
+  stayed up 30 s. A change of range keeps the stream; the box ends a stream after 30
+  minutes, and the screen reopens it. They read at once when the page comes back
   (`visibilitychange`, focus) and close the stream while hidden: the watch notices a device
   back on the Wi-Fi within a few seconds, and the page opened from that push must not show
   what it read before the phone was put away (owner, 2026-12-29: still *Offline since 9:28

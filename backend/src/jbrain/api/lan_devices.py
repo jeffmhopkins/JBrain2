@@ -55,6 +55,9 @@ MAX_HISTORY = 31 * _DAY
 MAX_WAIT_S = 86400
 # A comment down a quiet stream this often, under Caddy's and the tunnel's idle cuts.
 HEARTBEAT_S = 25.0
+# A stream ends after this and the screen reopens it (as api/rpg_games.py does): a
+# forgotten tab, or a token revoked meanwhile, doesn't hold a stream for good.
+STREAM_S = 30 * 60.0
 
 
 def store_of(request: Request) -> SqlLanDevices:
@@ -186,16 +189,26 @@ async def stream_events(
     is_disconnected: Callable[[], Awaitable[bool]],
     *,
     heartbeat_s: float = HEARTBEAT_S,
+    stream_s: float = STREAM_S,
 ) -> AsyncGenerator[bytes, None]:
-    """SSE frames for one screen until it goes: an opening comment (it flushes the headers
-    past a buffering proxy), each event, and a heartbeat comment when quiet. A subscriber the
-    broadcaster dropped for falling behind gets its stream ended, and reconnects."""
+    """SSE frames for one screen until it goes or `stream_s` passes: an opening comment (it
+    flushes the headers past a buffering proxy), each event, and a heartbeat comment when
+    quiet. A subscriber the broadcaster dropped for falling behind gets its stream ended,
+    and reconnects. Subscribed here, inside the generator, so a response never iterated
+    never holds one of the places."""
     q = events.subscribe()
+    if q is None:
+        return
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + stream_s
     try:
         yield b": connected\n\n"
         while not await is_disconnected():
+            left = deadline - loop.time()
+            if left <= 0:
+                return
             try:
-                event = await asyncio.wait_for(q.get(), timeout=heartbeat_s)
+                event = await asyncio.wait_for(q.get(), timeout=min(heartbeat_s, left))
             except TimeoutError:
                 yield b": heartbeat\n\n"
                 continue
@@ -213,6 +226,8 @@ async def device_events(request: Request, principal: OwnerDep) -> StreamingRespo
     events = getattr(request.app.state, "lan_events", None)
     if events is None:
         raise HTTPException(503, "the device watch hasn't started on this box")
+    if events.full:
+        raise HTTPException(429, "as many screens are following the watch as it allows")
     return StreamingResponse(
         stream_events(events, request.is_disconnected),
         media_type="text/event-stream",

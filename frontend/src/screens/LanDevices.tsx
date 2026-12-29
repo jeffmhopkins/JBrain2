@@ -84,6 +84,10 @@ const REOPEN_MIN_MS = 1000;
 const REOPEN_MAX_MS = 60_000;
 /** A page coming back that read this recently doesn't read again. */
 const BACK_DEDUPE_MS = 1000;
+/** Events this close together are one re-read. */
+export const REREAD_MS = 250;
+/** A stream up this long resets the reopening backoff. */
+export const STEADY_MS = 30_000;
 /** The feed's first page; the rest behind "Show N more". */
 const FEED_FIRST = 7;
 
@@ -130,17 +134,48 @@ export function useLanDevices(range: LaneRange): {
       if (mine === asked.current) setError(errorText(e));
     }
   }, [range]);
+  // The stream outlives a change of range: it reads through this, always the latest load.
+  const loadRef = useRef(load);
   useEffect(() => {
+    loadRef.current = load;
     void load();
+  }, [load]);
+  useEffect(() => {
+    const read = () => loadRef.current();
     const visible = () => document.visibilityState === "visible";
     let source: EventSource | null = null;
     let live = false;
     let reopen: number | null = null;
+    let steady: number | null = null;
     let backoff = REOPEN_MIN_MS;
     let dropped = false;
+    // A burst of events (a round applying several changes) is one read, and an event during
+    // a read is one more read after it, not one each.
+    let soon: number | null = null;
+    let reading = false;
+    let again = false;
+    const reread = () => {
+      if (soon !== null) return;
+      soon = window.setTimeout(() => {
+        soon = null;
+        if (reading) {
+          again = true;
+          return;
+        }
+        reading = true;
+        void read().finally(() => {
+          reading = false;
+          if (again) {
+            again = false;
+            reread();
+          }
+        });
+      }, REREAD_MS);
+    };
     const close = () => {
       if (reopen !== null) window.clearTimeout(reopen);
-      reopen = null;
+      if (steady !== null) window.clearTimeout(steady);
+      reopen = steady = null;
       source?.close();
       source = null;
       live = false;
@@ -152,17 +187,25 @@ export function useLanDevices(range: LaneRange): {
       source = s;
       s.onopen = () => {
         live = true;
-        backoff = REOPEN_MIN_MS;
+        // Only a stream that stays up earns a quick reopen next time: a proxy that accepts
+        // and then cuts every stream would otherwise be reopened every second.
+        if (steady !== null) window.clearTimeout(steady);
+        steady = window.setTimeout(() => {
+          steady = null;
+          backoff = REOPEN_MIN_MS;
+        }, STEADY_MS);
         // Whatever happened while it was down was never sent: read it.
-        if (dropped) void load();
+        if (dropped) void read();
         dropped = false;
       };
-      s.onmessage = () => void load();
+      s.onmessage = reread;
       // EventSource would retry on its own at its own pace, forever: closed here and opened
       // again on a backoff, and the fast poll covers the gap.
       s.onerror = () => {
         s.close();
         if (source !== s) return;
+        if (steady !== null) window.clearTimeout(steady);
+        steady = null;
         source = null;
         live = false;
         dropped = true;
@@ -176,7 +219,7 @@ export function useLanDevices(range: LaneRange): {
     open();
     const t = window.setInterval(() => {
       if (!visible()) return;
-      if (!live || Date.now() - askedAt.current >= SLOW_POLL_MS) void load();
+      if (!live || Date.now() - askedAt.current >= SLOW_POLL_MS) void read();
     }, POLL_MS);
     // Coming back fires both visibilitychange and focus: one read answers them.
     const back = () => {
@@ -185,17 +228,18 @@ export function useLanDevices(range: LaneRange): {
         return;
       }
       open();
-      if (Date.now() - askedAt.current > BACK_DEDUPE_MS) void load();
+      if (Date.now() - askedAt.current > BACK_DEDUPE_MS) void read();
     };
     document.addEventListener("visibilitychange", back);
     window.addEventListener("focus", back);
     return () => {
       close();
+      if (soon !== null) window.clearTimeout(soon);
       window.clearInterval(t);
       document.removeEventListener("visibilitychange", back);
       window.removeEventListener("focus", back);
     };
-  }, [load]);
+  }, []);
   return { data, error, reload: load };
 }
 

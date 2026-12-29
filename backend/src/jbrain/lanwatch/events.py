@@ -10,7 +10,9 @@ dropped or coalesced costs nothing but a re-read.
 
 In process: the api runs one process, and the watch runs in it. Each subscriber has a small
 queue, and one that falls that far behind (a phone on a dying link) is dropped rather than
-held: its stream ends, and the screen reconnects and re-reads.
+held: its stream ends, and the screen reconnects and re-reads. At most MAX_SUBSCRIBERS
+streams are open at once (a screen per open tab or phone, and the owner has a few): past
+that a new one is a 429, so a client that reopens in a loop can't hold a queue apiece.
 """
 
 from __future__ import annotations
@@ -20,19 +22,28 @@ from typing import Any
 
 # A screen re-reads on each event, so a handful queued is already more than it needs.
 QUEUE_MAX = 16
+MAX_SUBSCRIBERS = 16
 
 
 class LanEvents:
-    def __init__(self, maxsize: int = QUEUE_MAX) -> None:
+    def __init__(self, maxsize: int = QUEUE_MAX, cap: int = MAX_SUBSCRIBERS) -> None:
         self._subscribers: set[asyncio.Queue[dict[str, Any] | None]] = set()
         self._maxsize = maxsize
+        self._cap = cap
         self._state: str | None = None
 
     @property
     def listening(self) -> int:
         return len(self._subscribers)
 
-    def subscribe(self) -> asyncio.Queue[dict[str, Any] | None]:
+    @property
+    def full(self) -> bool:
+        return len(self._subscribers) >= self._cap
+
+    def subscribe(self) -> asyncio.Queue[dict[str, Any] | None] | None:
+        """A queue of this stream's events, or None when MAX_SUBSCRIBERS are open already."""
+        if self.full:
+            return None
         q: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue(maxsize=self._maxsize)
         self._subscribers.add(q)
         return q
