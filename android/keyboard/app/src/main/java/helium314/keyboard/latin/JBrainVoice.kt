@@ -487,6 +487,11 @@ class JBrainVoice(private val ime: LatinIME) {
         override fun phrase(text: String) {
             if (fromApp()) main.post {
                 if (mine == session) {
+                    if (sentWith.drops(text, SystemClock.uptimeMillis())) {
+                        noted("phrase_dropped", "chars" to text.length)
+                        livePaused = false
+                        return@post
+                    }
                     // One edit: the live words taken out and the final ones put in apart had the
                     // field draw without them a moment, and the text flashed (owner, 2026-12-28).
                     val connection = ime.mInputLogic.mConnection
@@ -667,6 +672,28 @@ class JBrainVoice(private val ime: LatinIME) {
         livePaused = true
     }
 
+    /** The message the live words were in went (Enter sent it, or the app emptied the box): the
+     * words stay as they were sent, and that phrase's late answer is dropped, not typed into the
+     * empty box after it (owner, 2026-12-29: "the message sent, and then the message was
+     * rewritten as the keyboard finished the dictation"). */
+    private val sentWith = SentWith()
+
+    private fun sent(how: String) {
+        main.removeCallbacks(easeOn)
+        val connection = ime.mInputLogic.mConnection
+        if (how == "enter" && connection.isConnected) {
+            connection.finishComposingText()
+            typeHeld()
+        } else {
+            held = null
+        }
+        noted("sent_over", "how" to how, "chars" to liveText.length)
+        sentWith.sent(liveText, SystemClock.uptimeMillis())
+        liveShown = false
+        // Until the phrase lands: its own late guesses would otherwise show in the empty box.
+        livePaused = true
+    }
+
     private fun clearLive() {
         main.removeCallbacks(easeOn)
         if (!liveShown) return
@@ -718,6 +745,12 @@ class JBrainVoice(private val ime: LatinIME) {
         // Enter as a new line, not the field's send: typed now it went before the words still
         // coming, and the phrase landed after it (owner, 2026-12-28).
         if (code == '\n'.code && newLineEnter()) return holdsNewLine()
+        // Enter as the field's send: the message goes as it shows, live words and held keys in it,
+        // and the phrase's own final words, landing after, are not typed into the box it left.
+        if (code == '\n'.code) {
+            sent("enter")
+            return false
+        }
         if (code !in HELD_KEYS) return false
         val mark = String(Character.toChars(code))
         if (now == null) {
@@ -795,10 +828,16 @@ class JBrainVoice(private val ime: LatinIME) {
         // its own, and what was said before the move is not cleaned from wherever it now is.
         runMoved = true
         if (!liveShown) return false
+        // The app's own Send emptied the box under the live words.
+        val field = ime.jbrainTypingConnection()
+        if (field != null && emptied(selStart, selEnd, composingStart, field.getTextBeforeCursor(1, 0), field.getTextAfterCursor(1, 0))) {
+            sent("cleared")
+            return false
+        }
         liveShown = false
         livePaused = true
         val connection = ime.mInputLogic.mConnection
-        val ic = ime.jbrainTypingConnection() ?: return false
+        val ic = field ?: return false
         // Only a composing span that is still exactly the live words is taken out. Anything else
         // is let go as it stands, so the next key can't replace it.
         if (composingStart < 0 || composingEnd - composingStart != liveText.length) {
@@ -1104,6 +1143,39 @@ class JBrainVoice(private val ime: LatinIME) {
         }
 
         fun words(text: String): Int = text.split(' ', '\n').count { it.isNotEmpty() }
+
+        /** The box is empty, with nothing composing in it: whatever showed there was sent. */
+        fun emptied(selStart: Int, selEnd: Int, composingStart: Int, before: CharSequence?, after: CharSequence?): Boolean =
+            selStart == 0 && selEnd == 0 && composingStart < 0 && before.isNullOrEmpty() && after.isNullOrEmpty()
+
+        /** The phrases a sent message took with it. Every answer that lands after the send is one
+         * of them until the one whose live words were sent (answers land in the order said), or a
+         * few, or a while: a phrase begun after the send is the next message's. */
+        class SentWith {
+            private var words: String? = null
+            private var until = 0L
+            private var dropped = 0
+
+            fun sent(live: String, now: Long) {
+                words = live
+                until = now + SENT_FOR_MS
+                dropped = 0
+            }
+
+            fun drops(landing: String, now: Long): Boolean {
+                val sentWords = words ?: return false
+                if (now > until) {
+                    words = null
+                    return false
+                }
+                dropped++
+                if (samePhrase(sentWords, landing) || dropped >= SENT_PHRASES) words = null
+                return true
+            }
+        }
+
+        private const val SENT_FOR_MS = 15_000L
+        private const val SENT_PHRASES = 3
 
         /** The phrase landing is the one whose live words showed: their first words begin alike
          * (the final hearing may change the rest, "gonna" to "Going"). */

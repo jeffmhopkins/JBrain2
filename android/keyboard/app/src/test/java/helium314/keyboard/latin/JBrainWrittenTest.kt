@@ -67,4 +67,32 @@ class JBrainWrittenTest {
         assertEquals(10_750L, JBrainVoice.noteMs("x".repeat(65)))
         assertEquals(20_000L, JBrainVoice.noteMs("x".repeat(500)))
     }
+
+    @Test fun aSentMessageTakesItsLatePhraseWithIt() {
+        val sent = JBrainVoice.Companion.SentWith()
+        assertFalse(sent.drops("Anything.", 0))
+        sent.sent("see you at", 1_000)
+        // An earlier phrase still out lands first, then the one whose live words went.
+        assertTrue(sent.drops("Okay.", 1_500))
+        assertTrue(sent.drops("See you at six.", 2_000))
+        // The next phrase is the next message's.
+        assertFalse(sent.drops("Thanks.", 2_500))
+    }
+
+    @Test fun aSentMessageLetsGoAfterAWhileOrAFew() {
+        val late = JBrainVoice.Companion.SentWith()
+        late.sent("see you", 0)
+        assertFalse(late.drops("See you.", 60_000))
+        val many = JBrainVoice.Companion.SentWith()
+        many.sent("see you", 0)
+        repeat(3) { assertTrue(many.drops("Other.", 100)) }
+        assertFalse(many.drops("Other.", 200))
+    }
+
+    @Test fun anEmptiedBoxIsOneThatWasSent() {
+        assertTrue(JBrainVoice.emptied(0, 0, -1, "", ""))
+        assertFalse(JBrainVoice.emptied(0, 0, 0, "", ""))
+        assertFalse(JBrainVoice.emptied(3, 3, -1, "hey", ""))
+        assertFalse(JBrainVoice.emptied(0, 0, -1, "", "rest"))
+    }
 }
