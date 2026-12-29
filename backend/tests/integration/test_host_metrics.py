@@ -438,3 +438,54 @@ async def test_a_bucket_without_the_breakdown_reports_no_cache(maker: async_sess
     )
     assert raw["points"][0]["mem_cached_bytes"] is None
     assert raw["points"][0]["mem_in_use_max_bytes"] is None
+
+
+async def test_history_charts_the_chip_temperatures_on_every_tier(
+    maker: async_sessionmaker,
+) -> None:
+    """The supervisor's `temps_c` is stored (migration 0425) and rolled up, so the Ops
+    history can chart CPU against GPU and show a sensor that never moves. Tctl is kept
+    raw only, apart from the CPU figure."""
+    now = datetime.now(tz=UTC)
+    temps = {"temps_c": {"GPU": 36.0, "CPU": 51.5, "CPU Tctl": 98.0}}
+    recent = (now - timedelta(hours=1, minutes=23)).replace(second=0, microsecond=0)
+    old = (now - timedelta(days=3, hours=13)).replace(second=0, microsecond=0)
+    for at in (recent, old):
+        await ops_metrics.store_sample(maker, OWNER, {**_sample(), **temps}, captured_at=at)
+    await ops_metrics.rollup(maker, OWNER, window=timedelta(days=10), now=now)
+
+    raw = await ops_metrics.history(
+        maker, OWNER, since=recent, until=recent + timedelta(seconds=5), max_points=1
+    )
+    assert raw["resolution"] == "raw"
+    (point,) = raw["points"]
+    assert (point["cpu_temp_c"], point["gpu_temp_c"]) == (51.5, 36.0)
+    assert point["cpu_temp_max_c"] == 51.5
+    async with scoped_session(maker, OWNER) as session:
+        tctl = (
+            await session.execute(
+                text("SELECT cpu_tctl_c FROM app.host_metrics WHERE captured_at = :at"),
+                {"at": recent},
+            )
+        ).scalar_one()
+    assert tctl == 98.0
+
+    minute = await ops_metrics.history(
+        maker, OWNER, since=old - timedelta(days=2), until=old + timedelta(minutes=1)
+    )
+    assert minute["resolution"] == "minute"
+    assert any(p["gpu_temp_max_c"] == 36.0 for p in minute["points"])
+    hourly = await ops_metrics.history(maker, OWNER, since=now - timedelta(days=60), until=now)
+    assert hourly["resolution"] == "hourly"
+    assert any(p["cpu_temp_max_c"] == 51.5 for p in hourly["points"])
+
+
+async def test_a_sample_without_temperatures_stores_null(maker: async_sessionmaker) -> None:
+    now = datetime.now(tz=UTC)
+    at = (now - timedelta(hours=1, minutes=47)).replace(second=0, microsecond=0)
+    await ops_metrics.store_sample(maker, OWNER, _sample(), captured_at=at)
+    raw = await ops_metrics.history(
+        maker, OWNER, since=at, until=at + timedelta(seconds=5), max_points=1
+    )
+    assert raw["points"][0]["cpu_temp_c"] is None
+    assert raw["points"][0]["gpu_temp_c"] is None

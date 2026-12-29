@@ -1,4 +1,5 @@
-// The standard host-metrics series (CPU / memory / disk / GPU / fan) mapped from
+// The standard host-metrics series (load, memory, disk, GPU, power, temperature, fan,
+// network, disk I/O) mapped from
 // raw MetricPoints into TimeSeriesPlot's PlotSeries. Shared by the Ops history
 // card and the agent's `server_metrics` tool view so both render identically; the
 // palette lives here (the component, not model data, owns colors — DESIGN.md).
@@ -103,6 +104,26 @@ export function serverMetricSeries(points: MetricPoint[]): PlotSeries[] {
         },
       ],
       fmt: (v) => `${v.toFixed(1)} W`,
+    },
+    {
+      // CPU and GPU in one panel: on one package they should move together, so a line
+      // that sits flat while the other climbs is a sensor to doubt (2026-12-29).
+      label: "Temperature",
+      lines: [
+        {
+          label: "CPU",
+          color: "var(--terracotta)",
+          values: points.map((p) => p.cpu_temp_c ?? null),
+          band: points.map((p) => p.cpu_temp_max_c ?? null),
+        },
+        {
+          label: "GPU",
+          color: "var(--location)",
+          values: points.map((p) => p.gpu_temp_c ?? null),
+          band: points.map((p) => p.gpu_temp_max_c ?? null),
+        },
+      ],
+      fmt: (v) => `${Math.round(v)} °C`,
     },
     {
       label: "Fan",

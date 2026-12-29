@@ -103,6 +103,10 @@ def _format(range_label: str, data: dict[str, Any]) -> str:
     fan = _stats(_series(points, "fan_rpm_max"))
     if fan:
         lines.append(f"- Fan (hottest): now {fan[0]:.0f} rpm, peak {fan[1]:.0f} rpm")
+    for key, name in (("cpu_temp_max_c", "CPU temp"), ("gpu_temp_max_c", "GPU temp")):
+        temp = _stats(_series(points, key))
+        if temp:
+            lines.append(f"- {name}: now {temp[0]:.0f} °C, peak {temp[1]:.0f} °C")
 
     swap = _stats(_series(points, "swap_used_bytes"))
     if swap and swap[1] > 0:
