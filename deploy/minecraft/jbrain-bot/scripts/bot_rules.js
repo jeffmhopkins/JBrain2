@@ -424,6 +424,13 @@ export const directStep = (walk, { pos, tick, ahead, targetHazard, inWater }) =>
 export const CLIMBS_MAX = 8;
 // One climb's digging, all three blocks and any sand or gravel that falls in.
 export const CLIMB_TICKS = 30 * TPS;
+// How recently the protected points must have landed for a go_to to climb: the backend
+// sends them just before the verb.
+export const PROTECT_FRESH_TICKS = 10 * TPS;
+// Blocks that fall when what holds them up is dug.
+const GRAVITY = /(^|_)(sand|gravel|concrete_powder)$|anvil|pointed_dripstone|scaffolding/;
+// Water by another name: plants that only grow in it, and its current.
+const WET = /^(flowing_)?water$|kelp|seagrass|bubble_column|sea_pickle/;
 
 /** Where a step is dug, from foot position `pos` toward `to`: `col`, the next column
  * along the heading's larger axis, and the blocks to clear in order (the headroom over
@@ -438,6 +445,8 @@ export const climbPlan = (pos, to, idAt) => {
   if (dx === 0 && dz === 0) return null;
   const col = Math.abs(dx) >= Math.abs(dz) ? { x: x + Math.sign(dx), z } : { x, z: z + Math.sign(dz) };
   if (passable(idAt(col.x, y, col.z))) return null;
+  // Sand or gravel over the headroom would fall onto the bot's head once it is dug.
+  if (!passable(idAt(x, y + 2, z)) && GRAVITY.test(bare(idAt(x, y + 3, z)))) return null;
   const blocks = [
     { x, y: y + 2, z },
     { x: col.x, y: y + 1, z: col.z },
@@ -451,7 +460,7 @@ export const climbPlan = (pos, to, idAt) => {
  * step. `around` is the ids of its six neighbors. */
 export const climbRefusal = (id, around) => {
   if (!NATURAL.has(bare(id))) return `${bare(id)} isn't a natural block the bot may dig through`;
-  if (around.some((n) => isHazard(n) || WATER.test(bare(n)))) return "lava or water is behind it";
+  if (around.some((n) => isHazard(n) || WET.test(bare(n)))) return "lava or water is behind it";
   return null;
 };
 

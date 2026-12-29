@@ -15,6 +15,7 @@ import contextlib
 import re
 from typing import Any
 
+import httpx
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -204,6 +205,7 @@ async def send_verb(
     elif verb == "go_to":
         # A trip digs a step into a face it can't jump only where the points were sent.
         # A walk needs none, so a trip with them unsent still goes, and never digs.
-        with contextlib.suppress(HTTPException):
+        # Any failure to send: a refusal, the sidecar erroring, or a body that isn't JSON.
+        with contextlib.suppress(HTTPException, httpx.HTTPError, ValueError):
             await send_protected(settings, maker, folder)
     return await mc.call(settings, "POST", "/bot/verb", json={"verb": verb, "args": args})

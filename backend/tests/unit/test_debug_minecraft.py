@@ -896,11 +896,17 @@ async def test_go_to_sends_the_points_for_its_climbs_and_goes_without_them(
     await mc.minecraft_bot_verb(body, _bot_req(), SETTINGS, PRINCIPAL)
     assert [w[0] for w in _writes(seen)] == ["/bot/verb", "/bot/protect", "/bot/verb"]
     assert _writes(seen)[-1][1]["verb"] == "go_to"
-    # Points the pack didn't confirm: the trip goes anyway, and the pack digs nothing.
-    replies["/bot/protect"] = httpx.Response(200, json={"points": 0, "loaded": False})
-    seen.clear()
-    await mc.minecraft_bot_verb(body, _bot_req(), SETTINGS, PRINCIPAL)
-    assert _writes(seen)[-1][1]["verb"] == "go_to"
+    # Points the pack didn't confirm, or a sidecar error or a body that isn't JSON on the
+    # way: the trip goes anyway, and the pack digs nothing.
+    for answer in (
+        httpx.Response(200, json={"points": 0, "loaded": False}),
+        httpx.Response(502, json={"detail": "bad gateway"}),
+        httpx.Response(200, text="not json"),
+    ):
+        replies["/bot/protect"] = answer
+        seen.clear()
+        await mc.minecraft_bot_verb(body, _bot_req(), SETTINGS, PRINCIPAL)
+        assert _writes(seen)[-1][1]["verb"] == "go_to"
 
 
 async def test_collect_is_refused_when_the_bot_cant_be_observed(

@@ -257,6 +257,8 @@ test("a climb never digs a player's block, near a protected point, without a pic
     ["protected", () => send({ op: "protect", id: "pp", mode: "replace", center: [0, 0, 0], points: [[3, 65, 3, 0]], done: true })],
     ["lava", () => { sim.overworld.setBlockAt({ x: 1, y: 66, z: 0 }, "minecraft:lava"); protectNone(); }],
     ["not sent", () => {}],
+    // Points from long before the trip may lack a bed or a place saved since.
+    ["stale", () => { protectNone(); sim.advance(R.PROTECT_FRESH_TICKS + R.LOOP_TICKS); }],
   ];
   for (const [name, set] of cases) {
     const bot = face();
@@ -271,7 +273,35 @@ test("a climb never digs a player's block, near a protected point, without a pic
   }
 });
 
-test("a climb digs again what falls in, and gives up on a face it can't clear", () => {
+test("a climb digs again what falls back in, checking it first", () => {
+  const bot = face();
+  protectNone();
+  send({ op: "go_to", id: "g", to: { x: 50, z: 0 } });
+  toDirect();
+  loops(3);
+  assert.deepEqual(bot.breaking, [{ x: 1, y: 65, z: 0 }]);
+  // Gravel falls into the cleared block before the climb's next loop.
+  sim.overworld.setBlockAt({ x: 1, y: 65, z: 0 }, "minecraft:gravel");
+  const jumps = bot.jumps;
+  loops(1);
+  assert.equal(bot.breaking.length, 2);
+  assert.equal(bot.jumps, jumps);
+  loops(1);
+  assert.equal(bot.jumps, jumps + 1);
+  // What falls back in is checked like the first: a player's block is left, and the try ends.
+  send({ op: "stop", id: "st" });
+  sim.overworld.setBlockAt({ x: 1, y: 65, z: 0 }, "minecraft:stone");
+  protectNone();
+  send({ op: "go_to", id: "g2", to: { x: 50, z: 0 } });
+  toDirect();
+  loops(3);
+  sim.overworld.setBlockAt({ x: 1, y: 65, z: 0 }, "minecraft:cobblestone");
+  const broke = bot.breaking.length;
+  loops(2);
+  assert.equal(bot.breaking.length, broke);
+});
+
+test("a climb gives up on a face it can't clear", () => {
   const bot = face();
   protectNone();
   bot.breaks = false;

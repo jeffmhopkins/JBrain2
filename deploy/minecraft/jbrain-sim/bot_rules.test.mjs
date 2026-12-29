@@ -180,6 +180,10 @@ test("a climb digs the headroom, then the face's two blocks above its foot, on t
   // An open foot block is no face to step onto.
   assert.equal(r.climbPlan({ x: 0.5, y: 64, z: 0.5 }, { x: -16, y: 64, z: 0 }, stone), null);
   assert.equal(r.climbPlan({ x: 0.5, y: 64, z: 0.5 }, { x: 0.5, y: 64, z: 0.5 }, stone), null);
+  // Gravel over solid headroom would fall on the bot once dug; over open headroom it can't.
+  const gravelOver = (open) => (x, y, z) => (x === 0 && y === 67 ? "minecraft:gravel" : x === 0 && y === 66 && !open ? "minecraft:dirt" : stone(x, y, z));
+  assert.equal(r.climbPlan({ x: 0.5, y: 64, z: 0.5 }, { x: 16, y: 64, z: 0 }, gravelOver(false)), null);
+  assert.notEqual(r.climbPlan({ x: 0.5, y: 64, z: 0.5 }, { x: 16, y: 64, z: 0 }, gravelOver(true)), null);
 });
 
 test("a climb digs only natural blocks with no lava, fire or water behind them", () => {
@@ -188,7 +192,7 @@ test("a climb digs only natural blocks with no lava, fire or water behind them",
   assert.equal(r.climbRefusal("minecraft:dirt", air), null);
   assert.match(r.climbRefusal("minecraft:cobblestone", air), /isn't a natural block/);
   assert.match(r.climbRefusal("minecraft:oak_planks", air), /isn't a natural block/);
-  for (const n of ["minecraft:lava", "minecraft:flowing_water", "minecraft:fire"]) {
+  for (const n of ["minecraft:lava", "minecraft:flowing_water", "minecraft:fire", "minecraft:kelp", "minecraft:seagrass"]) {
     assert.match(r.climbRefusal("minecraft:stone", [...air.slice(1), n]), /lava or water/);
   }
 });

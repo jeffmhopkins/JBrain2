@@ -535,9 +535,14 @@ What B0 found on the box shapes the body:
     protected radius and inside the window the points were sent for. Every block is
     checked before the first is dug and again just before it is. A block with lava, fire
     or water beside it is never dug, so nothing pours into the step.
-  - **So a `go_to` now sends the protected points first,** as `collect` and `place` do.
-    When they can't be sent (the bot can't be observed, or too many points are near), the
-    trip still goes, and a face it meets is a failed try, as before.
+  - **So a `go_to` now sends the protected points first,** as `collect` and `place` do,
+    and climbs only with points that landed in the last 10 s: an older set may lack a bed
+    or a place saved since. When they can't be sent (the bot can't be observed, too many
+    points are near, the sidecar errs), the trip still goes, and a face it meets is a
+    failed try, as before. The flee and retreat reflexes and `collect`'s walk never dig.
+  - It won't dig headroom with sand or gravel over it, which would fall on the bot, and it
+    counts kelp, seagrass and a waterlogged block as water. Sand or gravel that falls back
+    into the step is checked again before it is dug.
   - The window is the 40 blocks around where the points were sent from, so a trip
     longer than that climbs only in its first part. Sending the points again partway is
     later work, and so is pillaring out of a hole with no face to dig into (B1c).

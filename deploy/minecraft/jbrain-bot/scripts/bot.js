@@ -32,7 +32,7 @@ const recentBreaks = [];
 // Protected points (§B1 "No griefing"), sent by the backend before each collect. Kept in
 // memory only: after a reload collect waits for the next send rather than trusting a copy.
 // `center` is the spot the loaded set was sent for; outside its window it says nothing.
-const protect = { points: [], pending: [], loaded: false, center: null, pendingCenter: null };
+const protect = { points: [], pending: [], loaded: false, loadedAt: -Infinity, center: null, pendingCenter: null };
 // Per reflex kind: until when a kind that couldn't start (eat with no food) isn't tried.
 const reflexQuietUntil = {};
 // The last hit the bot took from an entity, for the defend reflex: { tick, by }.
@@ -199,7 +199,9 @@ const lookAhead = (b, to) => {
  * its drop) and climbRefusal's. */
 const climbBlocked = (b, loc) => {
   const id = b.dimension.getBlock(loc)?.typeId;
-  const around = R.FACES.map(([dx, dy, dz]) => b.dimension.getBlock({ x: loc.x + dx, y: loc.y + dy, z: loc.z + dz })?.typeId);
+  const near = R.FACES.map(([dx, dy, dz]) => b.dimension.getBlock({ x: loc.x + dx, y: loc.y + dy, z: loc.z + dz }));
+  // A waterlogged block (a slab, a fence, a leaf) holds water under its own name.
+  const around = near.map((n) => (n?.isWaterlogged ? "minecraft:water" : n?.typeId));
   const why = R.climbRefusal(id, around);
   if (why) return why;
   const spot = { ...loc, dim: b.dimension.id };
@@ -220,20 +222,28 @@ const climbStart = (b, to, tick) => {
   return { blocks: plan.blocks, start: tick, cur: null };
 };
 
-/** One loop of a climb: the first block still in the way is dug (checked again, since
- * sand or gravel may have fallen in), and "done" once none is. */
+/** One loop of a climb: a block being dug that is now open was taken; then the first
+ * block still in the way (sand or gravel may have fallen back in) is checked again and
+ * dug, and the climb is "done" once none is. */
 const climbStep = (b, c, tick) => {
   if (tick - c.start > R.CLIMB_TICKS) return "fail";
+  if (c.cur) {
+    const now = b.dimension.getBlock(c.cur)?.typeId;
+    // Still the block it began on: the dig goes on. Another (gravel fallen into the hole
+    // it made) is checked and dug as a new one.
+    if (now === c.curId) return null;
+    tookBlock(b, c.cur, tick);
+    c.cur = null;
+  }
   const loc = c.blocks.find((l) => !R.passable(b.dimension.getBlock(l)?.typeId));
-  if (c.cur && c.cur !== loc) tookBlock(b, c.cur, tick);
   if (!loc) return "done";
-  if (c.cur === loc) return null;
   if (climbBlocked(b, loc)) return "fail";
   const id = b.dimension.getBlock(loc)?.typeId;
   toHotbar(b, R.bestTool(String(id).replace(/^minecraft:/, ""), slots(b)).slot ?? -1);
   b.lookAtBlock?.(loc);
   b.breakBlock(loc);
   c.cur = loc;
+  c.curId = id;
   return null;
 };
 
@@ -241,7 +251,7 @@ const climbStep = (b, c, tick) => {
  * stalled hop is tried again bent to each side (DETOUR_TURNS), then, with `direct`, walked
  * straight at with no pathing, then shorter. A hop that failed every heading at `tries`
  * lengths is stuck. */
-const walker = (target, arrived, tries = R.HOP_TRIES, turns = R.DETOUR_TURNS, direct = true) => {
+const walker = (target, arrived, tries = R.HOP_TRIES, turns = R.DETOUR_TURNS, direct = true, climb = false) => {
   const s = { len: R.HOP_MAX, tries: 0, turn: 0, hop: null, last: false, move: null, climb: null, climbs: 0 };
   // The direct move is the heading after the last turn.
   const headings = turns.length + (direct ? 1 : 0);
@@ -308,7 +318,7 @@ const walker = (target, arrived, tries = R.HOP_TRIES, turns = R.DETOUR_TURNS, di
       s.move = d.walk;
       if (d.act === "jump") b.jump();
       if (d.act === "climb") {
-        const plan = s.climbs < R.CLIMBS_MAX ? climbStart(b, s.hop.to, tick) : null;
+        const plan = climb && s.climbs < R.CLIMBS_MAX ? climbStart(b, s.hop.to, tick) : null;
         if (!plan) return fail(b);
         b.stopMoving();
         s.climbs += 1;
@@ -324,7 +334,7 @@ const walker = (target, arrived, tries = R.HOP_TRIES, turns = R.DETOUR_TURNS, di
       // from there): another hop would be zero blocks long, so it is a failed try.
       if (s.last) return fail(b);
       if (s.move) b.stopMoving();
-      Object.assign(s, { hop: null, move: null, tries: 0, turn: 0, len: R.HOP_MAX });
+      Object.assign(s, { hop: null, move: null, tries: 0, turn: 0, len: R.HOP_MAX, climbs: 0 });
       return null;
     }
     return outcome === "stuck" ? fail(b) : null;
@@ -334,7 +344,10 @@ const walker = (target, arrived, tries = R.HOP_TRIES, turns = R.DETOUR_TURNS, di
 const goToTask = (q, b, tick) => {
   const target = q.to;
   const deadline = tick + R.goToTicks(b.location, target);
-  const step = walker(target, (pos) => R.dist(pos, target) <= R.ARRIVE_BLOCKS);
+  // Only with points sent for this trip: the backend sends them just before a go_to, and
+  // an older set may lack a bed or a place saved since. A reflex's walk never digs.
+  const fresh = protect.loaded && tick - protect.loadedAt <= R.PROTECT_FRESH_TICKS;
+  const step = walker(target, (pos) => R.dist(pos, target) <= R.ARRIVE_BLOCKS, R.HOP_TRIES, R.DETOUR_TURNS, true, fresh);
   return {
     kind: "go_to",
     step(b, tick) {
@@ -1169,6 +1182,7 @@ const ops = {
       protect.points = protect.pending;
       protect.center = protect.pendingCenter;
       protect.loaded = true;
+      protect.loadedAt = system.currentTick;
     }
     reply(q.id, "done", { protected: protect.pending.length, loaded: protect.loaded });
   },
