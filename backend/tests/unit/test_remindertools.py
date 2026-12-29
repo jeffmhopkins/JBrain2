@@ -197,11 +197,30 @@ async def test_set_refuses_without_a_chat_a_message_or_room() -> None:
     assert "under 300" in await tool({"message": "x" * 301, "in_minutes": 1}, _ctx())
     assert "set, list or cancel" in await tool({"action": "snooze"}, _ctx())
     assert "cancel needs" in await tool({"action": "cancel"}, _ctx())
-    for _ in range(MAX_PENDING_PER_CHAT):
-        await tool({"message": "x", "in_minutes": 5}, _ctx())
+    for n in range(MAX_PENDING_PER_CHAT):
+        await tool({"message": f"x{n}", "in_minutes": 5}, _ctx())
     assert "already has" in await tool({"message": "x", "in_minutes": 5}, _ctx())
     repo.visible = False
     assert "can't be reached" in await tool({"action": "list"}, _ctx())
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("frozen")
+async def test_the_same_reminder_twice_is_set_once() -> None:
+    repo = FakeRepo()
+    tool = build_reminder_handlers(repo)["reminder"]  # type: ignore[arg-type]
+    await tool({"message": "Starship hourly update", "at": "12:00"}, _ctx())
+    twin = await tool({"message": "  starship   HOURLY update", "at": "12:00"}, _ctx())
+    assert "already set for 12:00" in twin and "id is 00000000" in twin
+    assert len(repo.rows) == 1
+    # Another time, or other words at the same time, are different reminders.
+    await tool({"message": "Starship hourly update", "at": "13:00"}, _ctx())
+    await tool({"message": "Take the pizza out", "at": "12:00"}, _ctx())
+    assert len(repo.rows) == 3
+    # Once the first is canceled, the same one can be set again.
+    await tool({"action": "cancel", "id": "00000000"}, _ctx())
+    again = await tool({"message": "Starship hourly update", "at": "12:00"}, _ctx())
+    assert isinstance(again, ToolOutput) and len(repo.rows) == 4
 
 
 @pytest.mark.asyncio
@@ -386,8 +405,8 @@ async def test_a_repeat_is_held_to_its_limits() -> None:
         assert "Only the owner's own turn" in refused and "don't promise" in refused
     finally:
         reminder_depth.reset(token)
-    for _ in range(MAX_SERIES_PER_CHAT):
-        await tool({"message": "x", "every_minutes": 60, "times": 3}, _ctx())
+    for n in range(MAX_SERIES_PER_CHAT):
+        await tool({"message": f"x{n}", "every_minutes": 60, "times": 3}, _ctx())
     assert "repeating reminders" in await tool(
         {"message": "x", "every_minutes": 60, "times": 3}, _ctx()
     )

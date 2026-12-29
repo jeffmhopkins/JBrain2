@@ -207,6 +207,18 @@ def _span(arguments: dict) -> tuple[float, float] | None:
     return float(raw[0]), float(raw[1])
 
 
+# What a model writes in draft_id when it has none yet (it sent "none" beside a new page,
+# tool-use review 2026-12-21): read as no draft_id rather than as a bad one.
+_NO_DRAFT_WORDS = frozenset({"none", "null", "nil", "new", "undefined", "n/a", "-", "0", "false"})
+
+
+def without_placeholder_draft(arguments: dict) -> dict:
+    raw = arguments.get("draft_id")
+    if isinstance(raw, str) and raw.strip().lower() in _NO_DRAFT_WORDS:
+        return {k: v for k, v in arguments.items() if k != "draft_id"}
+    return arguments
+
+
 def _draft_wanted(arguments: dict) -> str:
     wanted = _text(arguments, "draft_id").lower()
     if len(wanted) < _PREFIX_MIN or not _HEX_PREFIX.match(wanted):
@@ -254,19 +266,31 @@ def _clock(seconds: float | None) -> str:
 
 
 def snapshot_times(arguments: dict, duration: float) -> list[float]:
-    """The stills' times: the model's own (3 to 8), else four spread over the video, each kept
-    inside it so a still never lands past the end."""
+    """The stills' times: the model's own, else four spread over the video, each kept inside
+    it so a still never lands past the end.
+
+    A count outside 3 to 8 is fitted rather than refused: the tool-use review saw 1 and 12
+    times sent, each refusal costing a whole check_video round (2026-12-21). Too many keep an
+    even spread from first to last; too few are topped up from the default spread."""
     raw = arguments.get("at")
     last = max(0.0, duration - 0.05)
+    spread = [round(duration * (i + 0.5) / DEFAULT_SNAPSHOTS, 2) for i in range(4)]
     if raw is None or raw == []:
-        return [round(duration * (i + 0.5) / DEFAULT_SNAPSHOTS, 2) for i in range(4)]
+        return spread
     if not isinstance(raw, list) or not all(
         isinstance(t, int | float) and not isinstance(t, bool) for t in raw
     ):
         raise _Invalid("at must be a list of times in seconds.")
-    if not MIN_SNAPSHOTS <= len(raw) <= MAX_SNAPSHOTS:
-        raise _Invalid(f"at takes {MIN_SNAPSHOTS} to {MAX_SNAPSHOTS} times.")
-    return [round(min(max(0.0, float(t)), last), 2) for t in raw]
+    times = [round(min(max(0.0, float(t)), last), 2) for t in raw]
+    if len(times) > MAX_SNAPSHOTS:
+        step = (len(times) - 1) / (MAX_SNAPSHOTS - 1)
+        return [times[round(i * step)] for i in range(MAX_SNAPSHOTS)]
+    for t in spread:
+        if len(times) >= MIN_SNAPSHOTS:
+            break
+        if t not in times:
+            times.append(t)
+    return sorted(times)
 
 
 # HyperFrames warnings about how its Studio editor would show a page, not how it renders: one
@@ -715,6 +739,7 @@ def build_video_make_handlers(
             return await assets.latest(session, chat)
 
     async def make_video_tool(arguments: dict, ctx: ToolContext) -> str:
+        arguments = without_placeholder_draft(arguments)
         chat = _chat(ctx)
         if chat is None:
             return _NO_CHAT
@@ -948,6 +973,7 @@ def build_video_make_handlers(
         return f"Video {row.id} is not rendering ({row.error or 'it failed'}): nothing to stop."
 
     async def check_video_tool(arguments: dict, ctx: ToolContext) -> str:
+        arguments = without_placeholder_draft(arguments)
         chat = _chat(ctx)
         if chat is None:
             return _NO_CHAT
