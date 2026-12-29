@@ -3,6 +3,7 @@ back (`puppets.checked_fields`). The model is faked (rule 5)."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from pathlib import Path
@@ -111,3 +112,35 @@ def test_the_voice_roster_is_the_speech_services_own() -> None:
     names = re.findall(r'"([a-z]{2}_[a-z]+)"', roster.group(1))
     assert tuple(f"kokoro-{n}" for n in names) == pp.VOICES
     assert all(p.voice in pp.VOICES for p in pp.builtins().values())
+
+
+async def test_one_drawing_runs_at_a_time() -> None:
+    gate = asyncio.Event()
+
+    class _Slow(_Router):
+        async def complete(self, task: str, **kw: Any) -> Any:
+            await gate.wait()
+            return await super().complete(task, **kw)
+
+    first = asyncio.create_task(gen.draw(_Slow(_answer()), "a kettle"))  # type: ignore[arg-type]
+    try:
+        await asyncio.sleep(0)
+        assert gen.drawing() and not gen.claim()
+        with pytest.raises(gen.DrawBusy, match="already being drawn"):
+            await gen.draw(_Router(_answer()), "a teapot")  # type: ignore[arg-type]
+    finally:
+        gate.set()
+        assert (await first).name == "Captain Kettle"
+    assert not gen.drawing()
+    # A caller that claimed first hands the hold over, and it goes even when the words fail.
+    assert gen.claim()
+    with pytest.raises(gen.DrawError, match="Say what"):
+        await gen.draw(_Router(_answer()), " ", claimed=True)  # type: ignore[arg-type]
+    assert not gen.drawing()
+
+
+@pytest.fixture(autouse=True)
+def _no_drawing_held() -> Any:
+    """A failed test must not leave the one drawing's hold taken for the next."""
+    yield
+    gen.release()

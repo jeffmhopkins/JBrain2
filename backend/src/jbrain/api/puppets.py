@@ -30,7 +30,7 @@ from jbrain.api.panel_agent import Voice
 from jbrain.db.session import SessionContext
 from jbrain.llm import LlmRouter, local_catalog
 from jbrain.video import narration as speech
-from jbrain.video import puppet_store, puppets
+from jbrain.video import puppet_gen, puppet_store, puppets
 from jbrain.video.puppet_gen import WORDS_MAX, DrawError, draw
 from jbrain.video.puppet_store import PuppetLimit, PuppetRepo, StoredPuppet
 
@@ -188,9 +188,10 @@ async def generate(
     """Start drawing a puppet; poll `GET /puppets/jobs/{job_id}` for the draft."""
     ctx = ctx_for(principal)
     jobs = _jobs(request)
-    if any(j.status == "drawing" for j in jobs.values()):
+    # The one drawing's hold, shared with jerv's generate_puppet, claimed before the first
+    # await so a second tap arriving meanwhile sees it; the drawing lets it go.
+    if not puppet_gen.claim():
         raise HTTPException(status_code=409, detail="a puppet is already being drawn")
-    # Claimed before the first await, so a second tap arriving meanwhile sees it.
     job = DrawJob(id=uuid.uuid4().hex, words=body.words)
     for old in list(jobs)[: max(0, len(jobs) - JOBS_KEPT + 1)]:
         del jobs[old]
@@ -206,12 +207,15 @@ async def generate(
             raise HTTPException(status_code=409, detail=PuppetLimit.sentence())
     except BaseException:
         jobs.pop(job.id, None)
+        puppet_gen.release()
         raise
     llm = cast(LlmRouter, request.app.state.llm_router)
 
     async def run() -> None:
         try:
-            drawn = await draw(llm, body.words, base=base, model=_model_spec(body.model))
+            drawn = await draw(
+                llm, body.words, base=base, model=_model_spec(body.model), claimed=True
+            )
             job.puppet = _stored(await repo.add_draft(ctx, drawn, body.words))
             job.status = "done"
         except (DrawError, PuppetLimit) as e:
@@ -219,6 +223,10 @@ async def generate(
         except Exception as e:  # noqa: BLE001 - the router's typed refusals and faults alike
             log.warning("puppets.generate_failed", error=type(e).__name__)
             job.status, job.error = "failed", "The model could not draw it; try again."
+        finally:
+            # draw lets the hold go too; this covers a failure before it is entered. Nothing
+            # awaits between the two, so it never frees another caller's hold.
+            puppet_gen.release()
 
     job.task = asyncio.create_task(run())
     return job.out()

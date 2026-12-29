@@ -283,6 +283,10 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         "stop_video",
         "check_video",
         "read_video",
+        # The cartoon puppets a video can put on screen talking (PUPPETS_PLAN.md §4): list
+        # them, or draw a new one as a draft whose id a video takes at once.
+        "puppets",
+        "generate_puppet",
         # Watch a render or an attached video in jerv's own context, a span at a time. Hidden
         # on a turn whose model cannot take video; dropped from the registry without ffmpeg.
         "watch_video",

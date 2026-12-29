@@ -102,6 +102,7 @@ from jbrain.agent.portaltools import build_portal_handlers
 from jbrain.agent.priming import persona_prompts
 from jbrain.agent.proposals import ProposalRepo
 from jbrain.agent.publicrecordstools import build_public_records_handlers
+from jbrain.agent.puppettools import build_puppet_handlers
 from jbrain.agent.pythontools import build_python_handlers, music_audio
 from jbrain.agent.readtools import build_registry
 from jbrain.agent.relay_turns import RelayRunner, run_relay_loop
@@ -1837,6 +1838,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 videos=app.state.generated_video_repo,
                 narrations=app.state.narration_jobs,
             )
+            # The puppets a video puts on screen talking, and drawing a new one (PUPPETS_PLAN
+            # §4): only where videos are made, since a puppet is only ever drawn in one.
+            video_handlers |= build_puppet_handlers(maker=maker, router=app.state.llm_router)
         # jerv's own watch of a render or an attached video (agent/videowatchtools.py): needs
         # ffmpeg to cut the span; renders only where the sidecar makes them.
         if ffmpeg_available():

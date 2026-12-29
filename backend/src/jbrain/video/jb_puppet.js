@@ -155,7 +155,9 @@
   function mount(tl, spec) {
     const key = String(spec.key), root = document.getElementById(key);
     if (!root || !tl) return null;
-    const part = (name) => root.querySelector(`#${key}-${name}`);
+    // By id, never a selector built in a template literal: HyperFrames' bundler refuses a
+    // page whose script has one (its lint rule template_literal_selector).
+    const part = (name) => document.getElementById(key + "-" + name);
     const head = part("head"), body = part("body"), rect = part("mouth");
     const eyes = [part("eye-l"), part("eye-r")], pupils = [part("pupil-l"), part("pupil-r")];
     const brows = [part("brow-l"), part("brow-r")];

@@ -23,7 +23,9 @@ import html as htmllib
 import json
 import re
 import unicodedata
+import uuid
 import xml.etree.ElementTree as ET
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
@@ -596,8 +598,43 @@ def spoken_lines(page: str, manifest: dict[str, Any] | None) -> list[dict[str, A
     return out
 
 
-def presenter_spec(raw: object) -> tuple[Puppet, str, float]:
-    """(puppet, corner, size) from a recipe's `presenter` param, or a sentence why not."""
+def is_saved_id(value: object) -> bool:
+    """A saved puppet's id as the table writes it. Only that spelling is looked up: Python
+    reads `urn:uuid:` and braced forms Postgres refuses."""
+    if not isinstance(value, str):
+        return False
+    try:
+        return str(uuid.UUID(value)) == value.lower()
+    except ValueError:
+        return False
+
+
+def unknown_puppet(key: object) -> str:
+    """Why a puppet a page names is not one, for the model to act on."""
+    if is_saved_id(key):
+        return (
+            f"There is no saved puppet {key} any more (a draft goes a day after it was drawn);"
+            " call puppets for the ids there are."
+        )
+    return (
+        f"The puppet must be {' or '.join(builtins())}, or a saved puppet's id from the puppets"
+        " tool."
+    )
+
+
+def wanted(raw: object) -> str | None:
+    """The puppet a `presenter` param names, before it is checked: what the caller looks up
+    among the owner's saved puppets to hand in as `cast`."""
+    if isinstance(raw, dict):
+        raw = raw.get("puppet")
+    return raw if isinstance(raw, str) else None
+
+
+def presenter_spec(
+    raw: object, cast: Mapping[str, Puppet] | None = None
+) -> tuple[Puppet, str, float]:
+    """(puppet, corner, size) from a recipe's `presenter` param, or a sentence why not.
+    `cast` is the owner's saved puppets the caller looked up, by id, beside Tom and Scout."""
     if isinstance(raw, str):
         raw = {"puppet": raw}
     if not isinstance(raw, dict):
@@ -607,10 +644,10 @@ def presenter_spec(raw: object) -> tuple[Puppet, str, float]:
         raise PresenterError(
             f"presenter does not take {', '.join(unknown)}; it takes puppet, corner and size."
         )
-    names = builtins()
+    names = {**(cast or {}), **builtins()}
     key = raw.get("puppet")
     if key not in names:
-        raise PresenterError(f"presenter's puppet must be one of {', '.join(names)}.")
+        raise PresenterError(unknown_puppet(key))
     corner = raw.get("corner", "bottom_right")
     if corner not in CORNERS:
         raise PresenterError(f"presenter's corner must be one of {', '.join(CORNERS)}.")
@@ -701,7 +738,12 @@ def _landmarks(page: str) -> tuple[int, int, int]:
     return close, head, body
 
 
-def add_presenter(page: str, raw: object, manifest: dict[str, Any] | None) -> str:
+def add_presenter(
+    page: str,
+    raw: object,
+    manifest: dict[str, Any] | None,
+    cast: Mapping[str, Puppet] | None = None,
+) -> str:
     """A puppet presenting on any video page, recipe-made or written by hand, talking over its
     voiceover lines. On a hand-written page the box goes last inside the composition root, so
     it draws over the page's own scenes, and the mount runs after the page's scripts, on the
@@ -709,8 +751,8 @@ def add_presenter(page: str, raw: object, manifest: dict[str, Any] | None) -> st
     if 'data-scene="presenter"' in page:
         raise PresenterError("This page already has a presenter.")
     if page.rfind(_TIMELINE + "\n</script>") > page.rfind('<div id="fin"></div>') >= 0:
-        return with_presenter(page, raw, manifest)
-    puppet, corner, size = presenter_spec(raw)
+        return with_presenter(page, raw, manifest, cast)
+    puppet, corner, size = presenter_spec(raw, cast)
     lines = spoken_lines(page, manifest)
     if not lines:
         raise PresenterError(
@@ -758,9 +800,14 @@ def add_presenter(page: str, raw: object, manifest: dict[str, Any] | None) -> st
     return page
 
 
-def with_presenter(page: str, raw: object, manifest: dict[str, Any] | None) -> str:
+def with_presenter(
+    page: str,
+    raw: object,
+    manifest: dict[str, Any] | None,
+    cast: Mapping[str, Puppet] | None = None,
+) -> str:
     """The recipe page with a puppet presenting in a corner, talking over its narration."""
-    puppet, corner, size = presenter_spec(raw)
+    puppet, corner, size = presenter_spec(raw, cast)
     lines = spoken_lines(page, manifest)
     if not lines:
         raise PresenterError("A presenter speaks the narration, and this video has none.")

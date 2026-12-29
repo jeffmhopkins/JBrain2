@@ -53,6 +53,34 @@ class DrawError(ValueError):
     """No usable puppet came back; the message is a sentence for the owner."""
 
 
+class DrawBusy(DrawError):
+    """Another drawing holds the model; one runs at a time, from the screen or from jerv."""
+
+
+# One drawing at a time across the screen's jobs and jerv's tool: each holds the box's model
+# for minutes, and a second would only queue behind it on the GPU.
+_drawing = False
+
+
+def drawing() -> bool:
+    return _drawing
+
+
+def claim() -> bool:
+    """Take the one drawing's hold; False when another holds it. A caller that claims hands
+    `claimed=True` to `draw`, which lets the hold go when it ends."""
+    global _drawing
+    if _drawing:
+        return False
+    _drawing = True
+    return True
+
+
+def release() -> None:
+    global _drawing
+    _drawing = False
+
+
 def brief(words: str, base: puppets.Puppet | None) -> str:
     """The user message. Pure, for the tests."""
     said = " ".join(words.split())[:WORDS_MAX]
@@ -80,11 +108,30 @@ async def draw(
     base: puppets.Puppet | None = None,
     model: str | None = None,
     seed: int | None = None,
+    claimed: bool = False,
 ) -> puppets.Puppet:
     """A new puppet from `words`, refining `base` if given, on `model` (a router spec; None
-    is the task's own routing)."""
-    if not words.strip():
-        raise DrawError("Say what the puppet should look like.")
+    is the task's own routing). `claimed` says the caller already holds the drawing's hold
+    (`claim`); either way it is let go when the drawing ends."""
+    # Claimed before the first await, so a caller arriving meanwhile sees it.
+    if not claimed and not claim():
+        raise DrawBusy("A puppet is already being drawn; try again once it is done.")
+    try:
+        if not words.strip():
+            raise DrawError("Say what the puppet should look like.")
+        return await _draw(router, words, base=base, model=model, seed=seed)
+    finally:
+        release()
+
+
+async def _draw(
+    router: LlmRouter,
+    words: str,
+    *,
+    base: puppets.Puppet | None,
+    model: str | None,
+    seed: int | None,
+) -> puppets.Puppet:
     seed = random.randrange(1, 2_000_000_000) if seed is None else seed
     system = _PROMPT.render(
         contract=CONTRACT,

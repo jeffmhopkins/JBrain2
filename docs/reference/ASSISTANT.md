@@ -1374,6 +1374,12 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   (silent, loud, length, black ends, `video/qc.py`) and asks jerv to watch it before saying it
   is done (`video_status` v4). A page comes in only as text, a recipe or the chat's own draft, and assets only as
   the chat's current manifest: none of the tools takes a blob sha from the model.
+  Beside them, **`puppets`** lists the cartoon characters a video can put on screen talking
+  (Tinker Tom and Scout, then the owner's kept ones) and **`generate_puppet`** draws a new one
+  from words as a draft, both data only (`agent/puppettools.py`, `PUPPETS_PLAN.md` §4;
+  `puppets keep=true` keeps a draft the owner wants past its day); a
+  saved puppet's id goes into `make_video`'s presenter or puppet recipe and `check_video`'s
+  presenter.
   Its URL-sourced
   sibling **`analyze_stream`** reads a video **URL** — a live stream or an on-demand
   video — the same way, resolving it with yt-dlp and sampling frames (+ optional audio)

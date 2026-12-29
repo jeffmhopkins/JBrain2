@@ -72,6 +72,7 @@ from jbrain.models.video import (
 from jbrain.storage import BlobStore
 from jbrain.video import page_root, puppets, qc
 from jbrain.video.audio_data import gl_transitions, jb_fx_reference
+from jbrain.video.puppet_store import PuppetRepo
 from jbrain.video.recipes import (
     RECIPES,
     RecipeError,
@@ -584,7 +585,8 @@ def _rendered(
         )
         brief = "rendering"
     else:
-        text = f"Video {row.id} failed: {row.error or 'the renderer could not make it'}." + (
+        why = (row.error or "the renderer could not make it").rstrip(".")
+        text = f"Video {row.id} failed: {why}." + (
             f" It was the {row.recipe} recipe: make_video recipe={row.recipe} again with"
             " changed params."
             if row.recipe
@@ -594,7 +596,13 @@ def _rendered(
             else f" read_video video_id={row.id} gives a draft of its page to check_video."
         )
         brief = "failed"
-    return ToolOutput(text, view=video_view(row) if card else None, result_brief=brief)
+    # A render that failed is a failed step on the strip (red), though the call itself worked.
+    return ToolOutput(
+        text,
+        view=video_view(row) if card else None,
+        result_brief=brief,
+        failed=brief == "failed",
+    )
 
 
 def _checked(audio: dict[str, Any] | None, flags: list[str]) -> str:
@@ -681,10 +689,34 @@ def build_video_make_handlers(
     videos: GeneratedVideoRepo,
     pad: PadRepo | None = None,
     narrations: NarrationJobs | None = None,
+    puppet_repo: PuppetRepo | None = None,
 ) -> dict[str, ToolHandler]:
     """main.py builds these only when the videorender sidecar is configured, so a box without
     it drops them all from the registry."""
     pad_files = pad or PadRepo()
+    saved_puppets = puppet_repo or PuppetRepo(maker)
+
+    async def cast_for(ctx: ToolContext, *names: object) -> dict[str, puppets.Puppet]:
+        """The owner's saved puppets a page names, by id, drafts too: generate_puppet hands
+        back a draft's id for a video. Tom and Scout, a short id or a typo are left for the
+        page's own check to name."""
+        found: dict[str, puppets.Puppet] = {}
+        for name in {n for n in names if isinstance(n, str)}:
+            if name in puppets.builtins() or not puppets.is_saved_id(name):
+                continue
+            stored = await saved_puppets.get(ctx.session, name)
+            if stored is not None:
+                found[name] = stored.puppet
+        return found
+
+    async def recipe_cast(
+        ctx: ToolContext, recipe: str, params: dict[str, object]
+    ) -> dict[str, puppets.Puppet]:
+        return await cast_for(
+            ctx,
+            puppets.wanted(params.get("presenter")),
+            params.get("puppet") if recipe == "puppet" else None,
+        )
 
     def pad_name(ctx: ToolContext, name: str) -> str | None:
         """Where a page the tool puts in the pad goes: a builder's pad is the desk, in jerv's
@@ -812,6 +844,7 @@ def build_video_make_handlers(
         if recipe is not None:
             manifest = await current_manifest(ctx, chat)
             manifest_id = manifest.id if manifest else None
+            cast = await recipe_cast(ctx, recipe, params)
             try:
                 html = build_recipe(
                     recipe,
@@ -819,6 +852,7 @@ def build_video_make_handlers(
                     manifest.manifest if manifest else None,
                     width=width,
                     height=height,
+                    cast=cast,
                 ).html
             except RecipeError as exc:
                 return str(exc)
@@ -1056,7 +1090,12 @@ def build_video_make_handlers(
                             if own is not None and own.agent_session_id == chat:
                                 cues_from = own.manifest
                         try:
-                            page = puppets.add_presenter(page, presenter, cues_from)
+                            page = puppets.add_presenter(
+                                page,
+                                presenter,
+                                cues_from,
+                                await cast_for(ctx, puppets.wanted(presenter)),
+                            )
                         except (puppets.PresenterError, puppets.RigError) as exc:
                             return f"{exc} Nothing was changed."
                 if len(page.encode()) > MAX_HTML_BYTES:
@@ -1089,6 +1128,7 @@ def build_video_make_handlers(
                 else:
                     width, height = _size(arguments)
                     recipe, params = _recipe(arguments)
+                    cast = await recipe_cast(ctx, recipe, params)
                     try:
                         page = build_recipe(
                             recipe,
@@ -1096,6 +1136,7 @@ def build_video_make_handlers(
                             manifest.manifest if manifest else None,
                             width=width,
                             height=height,
+                            cast=cast,
                         ).html
                     except RecipeError as exc:
                         return str(exc)

@@ -184,6 +184,8 @@ STEP_LABELS: dict[str, str] = {
     "stop_music": "Stopped a track",
     "check_video": "Checked a video page",
     "read_video": "Read a video",
+    "puppets": "Looked at the puppets",
+    "generate_puppet": "Drew a puppet",
     "watch_video": "Watched a video",
     "analyze_stream": "Analyzed a stream",
     "compare_images": "Compared images",
