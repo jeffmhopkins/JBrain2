@@ -53,6 +53,10 @@ JPEG_QUALITY = 80
 # A blob no row names is garbage once it is older than this: `add` writes its row first and
 # the blob just after, and a run's rows can go with its chat (ON DELETE CASCADE) unseen here.
 ORPHAN_AGE_S = 3600.0
+# Held by every write that adds a blob or deletes one: identical frames share a file, so "no
+# row names it" and the unlink must not be split by another frame's row and its no-op put.
+_BLOB_LOCK = 0x6D63_6D65_6469_61  # "mcmedia"
+_LOCK_SQL = text("SELECT pg_advisory_xact_lock(:k)")
 CAPTION_H = 22
 
 
@@ -93,6 +97,7 @@ class Media:
         # The row first, so a refused or duplicate one leaves no blob that nothing names.
         sha = hashlib.sha256(data).hexdigest()
         async with scoped_session(self._maker, ctx) as s:
+            await s.execute(_LOCK_SQL, {"k": _BLOB_LOCK})
             made = (
                 await s.execute(
                     text(
@@ -103,8 +108,8 @@ class Media:
                     {"run": run_id, "kind": kind, "n": n, "sha": sha, "bytes": len(data)},
                 )
             ).first()
-        if made is not None:
-            await self._blobs.put(data)
+            if made is not None:
+                await self._blobs.put(data)
 
     async def listing(self, ctx: SessionContext, run_id: str) -> list[dict[str, Any]]:
         async with scoped_session(self._maker, ctx) as s:
@@ -141,6 +146,7 @@ class Media:
     async def _drop(self, ctx: SessionContext, where: str, params: dict[str, Any]) -> int:
         """Delete the rows `where` picks, then each blob no row names any more."""
         async with scoped_session(self._maker, ctx) as s:
+            await s.execute(_LOCK_SQL, {"k": _BLOB_LOCK})
             gone = (
                 (
                     await s.execute(
@@ -159,9 +165,9 @@ class Media:
                     )
                 ).scalars()
             )
-        for sha in shas:
-            if sha not in held:
-                await self._blobs.delete(sha)
+            for sha in shas:
+                if sha not in held:
+                    await self._blobs.delete(sha)
         return len(gone)
 
     async def delete_run(self, ctx: SessionContext, run_id: str) -> int:
@@ -193,6 +199,7 @@ class Media:
     ) -> int:
         """Keep the newest `runs_kept` recorded goals' media, then drop the oldest of those
         until all of it is under `bytes_kept`. Returns the rows dropped."""
+        _owner_only(ctx)
         async with scoped_session(self._maker, ctx) as s:
             runs = (
                 await s.execute(
@@ -220,12 +227,16 @@ class Media:
         """Delete the namespace's blobs that no row names and that are past `ORPHAN_AGE_S`:
         a goal's chat deleted, or its retention lapsed, takes its rows with it but not its
         files. Only this namespace's, which no other feature can name."""
+        # Rows another principal cannot see would read as none, and every file as garbage.
+        _owner_only(ctx)
         now = time.time() if now is None else now
         files = await asyncio.to_thread(self._blobs.digests)
         old = [sha for sha, at in files if now - at > ORPHAN_AGE_S]
         if not old:
             return 0
+        gone = 0
         async with scoped_session(self._maker, ctx) as s:
+            await s.execute(_LOCK_SQL, {"k": _BLOB_LOCK})
             held = set(
                 (
                     await s.execute(
@@ -234,12 +245,16 @@ class Media:
                     )
                 ).scalars()
             )
-        gone = 0
-        for sha in old:
-            if sha not in held:
-                await self._blobs.delete(sha)
-                gone += 1
+            for sha in old:
+                if sha not in held:
+                    await self._blobs.delete(sha)
+                    gone += 1
         return gone
+
+
+def _owner_only(ctx: SessionContext) -> None:
+    if ctx.principal_kind != "owner":
+        raise PermissionError("only the owner sweeps the bot's media")
 
 
 @dataclass

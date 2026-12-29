@@ -99,6 +99,12 @@ async def test_media_is_owner_only_and_goes_with_its_run(
     # The rows went with the run; the file is collected once it is old enough to be sure.
     assert await store.collect_orphans(owner) == 0 and await blobs.exists(sha)
     later = time.time() + timelapse.ORPHAN_AGE_S + 60
+    # A non-owner sees no rows, so it may not judge any file garbage.
+    with pytest.raises(PermissionError):
+        await store.collect_orphans(NON_OWNER, now=later)
+    with pytest.raises(PermissionError):
+        await store.sweep(NON_OWNER)
+    assert await blobs.exists(sha)
     assert await store.collect_orphans(owner, now=later) == 1
     assert not await blobs.exists(sha)
 
