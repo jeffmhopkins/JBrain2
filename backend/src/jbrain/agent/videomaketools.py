@@ -585,7 +585,8 @@ def _rendered(
         )
         brief = "rendering"
     else:
-        text = f"Video {row.id} failed: {row.error or 'the renderer could not make it'}." + (
+        why = (row.error or "the renderer could not make it").rstrip(".")
+        text = f"Video {row.id} failed: {why}." + (
             f" It was the {row.recipe} recipe: make_video recipe={row.recipe} again with"
             " changed params."
             if row.recipe

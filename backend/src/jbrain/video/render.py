@@ -205,7 +205,8 @@ class VideoBusyError(VideoProjectError):
 
 
 class _Stopped(Exception):
-    """A render ended for a reason the row states in `message`; `detail` goes to the log."""
+    """A render ended for a reason the row states in `message`; `detail` goes to the log, and
+    a lint refusal's finding from it to the row too (`lint_refusal`)."""
 
     def __init__(self, message: str, detail: str = "") -> None:
         super().__init__(detail or message)
@@ -722,7 +723,12 @@ def splice_misfit(row: GeneratedVideo, *, width: int, height: int, fps: int, sec
     return ""
 
 
-_LINT_REFUSAL = re.compile(r"Cannot render: [^.]*\.\s*(.+?)(?:\s*Run hyperframes lint|$)", re.S)
+# The finding runs to the CLI's "Run hyperframes lint" trailer, its diagnostic line or a blank
+# line, whichever comes first: never into the diagnostic's JSON, which names work paths.
+_LINT_REFUSAL = re.compile(
+    r"Cannot render: [^.]*\.\s*(.+?)(?:\s*Run hyperframes lint|\s*@hf-diagnostic|\n\s*\n|$)",
+    re.S,
+)
 
 
 def lint_refusal(detail: str) -> str | None:

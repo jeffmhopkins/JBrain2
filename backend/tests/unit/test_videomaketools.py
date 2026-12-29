@@ -771,12 +771,15 @@ async def test_a_page_the_lint_refused_says_which_finding(recipe_calls: list) ->
         " querySelector uses a template literal variable" in out
     )
     assert "Run hyperframes lint" not in out and "@hf-diagnostic" not in out
+    assert "instead.." not in out
 
 
 def test_only_a_lint_refusal_is_named() -> None:
     assert render.lint_refusal("chrome died") is None
     assert render.lint_refusal("Cannot render: 1 error(s). ") is None
     assert render.lint_refusal("Cannot render: 2 error(s). a: b.") == "a: b."
+    bare = 'Cannot render: 1 error(s). bad_rule: x\n@hf-diagnostic {"path": "/work/j/index.html"}'
+    assert render.lint_refusal(bare) == "bad_rule: x"
 
 
 @pytest.mark.parametrize(
