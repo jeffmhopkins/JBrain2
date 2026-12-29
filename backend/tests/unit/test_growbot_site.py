@@ -8296,7 +8296,7 @@ def test_talking_over_a_held_reply_leaves_him_with_what_was_heard(say: str) -> N
     # rest of the reply he never got to is named.
     assert json.loads(got["caption"]) == [
         "Earlier.",
-        f"{first}\u2026 (you stopped: they talked over you after \u201c{tail}\u201d;"
+        f"{first} (you stopped: they talked over you after \u201c{tail}\u201d;"
         f" you never said: \u201c{rest}\u201d)",
     ]
 
@@ -8315,7 +8315,7 @@ def test_talking_over_him_while_he_still_writes_is_remembered_as_a_cut() -> None
         "caption.textContent=JSON.stringify([tr.a,_bgCut()]);"
     )
     assert json.loads(got["caption"]) == [
-        "I like tacos.\u2026 (you stopped: they talked over you after \u201cI like tacos.\u201d;"
+        "I like tacos. (you stopped: they talked over you after \u201cI like tacos.\u201d;"
         " you never said: \u201cThey are great.\u201d)",
         True,
     ]
@@ -8373,11 +8373,45 @@ def test_a_cut_before_any_word_or_with_nothing_left_keeps_the_plain_marker_shape
     assert got[3] is None and got[4] is None
 
 
+def test_the_cut_reads_the_sentence_as_written_not_as_voiced() -> None:
+    # The voice gets the line made speakable; the chain item keeps the written sentence, and a
+    # dash said as a comma still matches the record.
+    got = _cut(
+        "window._gbFishLine='Hi, there, friend.';"
+        "window._gbChainLine={t:'Hi, there, friend.',raw:'Hi \u2014 there \u2014 friend.'};"
+        "fishAud={duration:3,currentTime:1};"
+        "console.log(JSON.stringify(gbCutSaid('Hi \u2014 there \u2014 friend.',"
+        "'Hi \u2014 there \u2014 friend. Bye.',{at:gbCutAt('fa')})))"
+    )
+    assert got == (
+        "Hi,\u2026 (you stopped: they talked over you after \u201cHi,\u201d; you never said:"
+        " \u201cthere, friend. Bye.\u201d)"
+    )
+
+
+def test_his_last_words_stop_at_the_cut() -> None:
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    fn = page[page.index("function gbSayOf(a){") : page.index("function gbDepthCue(")]
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    prog = fn + (
+        "console.log(JSON.stringify([gbSayOf('I want to see\u2026 (you stopped: they talked over"
+        " you after \u201cI want to see\u201d; you never said: \u201cwhat you got.\u201d)'),"
+        "gbSayOf('Hi. (you stopped: they talked over you)'),gbSayOf('(you stopped: they talked"
+        " over you)'),gbSayOf('Plain words.')]))"
+    )
+    out = subprocess.run([node, "-e", prog], capture_output=True, text=True, check=True)
+    assert json.loads(out.stdout) == ["I want to see", "Hi.", "", "Plain words."]
+
+
 def test_the_barge_reads_the_lines_position_before_it_stops_the_voice() -> None:
     page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
     stop = page[page.index("function _bgStop(") : page.index("function _bgCut(")]
     assert stop.index("r.at=gbCutAt(rt)") < stop.index("silence();")
-    assert "tr.a=gbCutSaid(s,tr.a,_bgRep);" in page
+    # A record already cut is never cut again (a later barge on the same reply).
+    assert 'if(String(tr.a||"").indexOf("(you stopped:")<0) tr.a=gbCutSaid(s,tr.a,_bgRep);' in page
+    assert "_chainQ.push({t:t,raw:text," in page and "window._gbChainLine=it;" in page
     speak = page[page.index("function fishSpeak(") :][:400]
     assert "window._gbFishLine=t;" in speak
 

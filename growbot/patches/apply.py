@@ -3910,7 +3910,7 @@ PATCHES += DREAM_READ_PATCHES
 # walking forward now") with no walk field. On those turns' replays the cue now puts doing it
 # first and forbids claiming a move the reply does not make, and the quote note says a repeated
 # ask still gets answered (the "do it" stays in the grown-up cue, never kid talk): walks went from 0 of 6 to 4 of 6, silent replies from 2 of 8 to 1.
-_GB_FLOOR_SAID_JS = r"""function gbSayOf(a){ a=String(a||"").trim(); if(a.charAt(0)==="(") return ""; if(a.charAt(0)!=="{") return a;
+_GB_FLOOR_SAID_JS = r"""function gbSayOf(a){ a=String(a||"").trim().replace(/\u2026? ?\(you stopped: they talked over you[^]*$/,"").trim(); if(a.charAt(0)==="(") return ""; if(a.charAt(0)!=="{") return a;
   try{ var m=JSON.parse(a); return m&&typeof m.say==="string"?m.say.trim():""; }catch(e){ return ""; } }
 function gbDepthCue(extra){ return (extra&&extra.humanReq&&typeof gbTalkGrown==="function"&&gbTalkGrown())?GB_DEPTH_CUE:""; }
 function gbRecentSays(now){ var t=_live&&_live.scratch&&_live.scratch.traces, out=[], i, s;
@@ -6965,8 +6965,23 @@ PATCHES += VOICE_DEFAULT_PATCHES
 # (its currentTime over its duration) and keeps that share of the line's words; his turn record
 # then says the last words heard and what he never said, so he can pick up there or let it go.
 # The fishwa and decoded routes keep no position, so there the line stays whole, and the unsaid
-# rest of the reply is still named. The day log keeps its short copy as before.
+# rest of the reply is still named. The day log keeps its short copy as before. The voice gets
+# the line made speakable (dashes, units, sound tags), so the chain item carries the sentence as
+# written, which is what his record holds; a record already cut is never cut again, and his
+# "last words" (gbSayOf) stop at the marker, so the words he never said are not words to avoid.
 BARGE_WHERE_PATCHES: list[tuple[str, str, str, int]] = [
+    (
+        "v3/next.html",
+        "_chainQ.push({t:t,emo:emo,lang:typeof replyLang",
+        "_chainQ.push({t:t,raw:text,emo:emo,lang:typeof replyLang",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "if(window.gbTalk) gbTalk.start(it);",
+        "if(window.gbTalk) gbTalk.start(it); try{ window._gbChainLine=it; }catch(_gcl){}",
+        1,
+    ),
     (
         "v3/next.html",
         "var k=fishKey(t,emo,vc), calledDone=false, pendingUrl=null;",
@@ -6983,28 +6998,30 @@ BARGE_WHERE_PATCHES: list[tuple[str, str, str, int]] = [
     (
         "v3/next.html",
         "function _bgAmend(tr,s){ var D, i, d; tr.a=_bgSaid(s);",
-        "function _bgAmend(tr,s){ var D, i, d; tr.a=gbCutSaid(s,tr.a,_bgRep);",
+        "function _bgAmend(tr,s){ var D, i, d; if(String(tr.a||\"\").indexOf(\"(you stopped:\")<0) tr.a=gbCutSaid(s,tr.a,_bgRep);",
         1,
     ),
     (
         "v3/next.html",
         'function _bgSaid(s){ s=String(s||"").replace(/\\s+/g," ").trim(); return s?(s+" "+BARGE_MARK):BARGE_MARK; }',
         'function _bgSaid(s){ s=String(s||"").replace(/\\s+/g," ").trim(); return s?(s+" "+BARGE_MARK):BARGE_MARK; }\n'
-        "function gbCutAt(rt){ var a=fishAud, l=window._gbFishLine, d=a&&a.duration;"
+        "function gbCutAt(rt){ var a=fishAud, l=window._gbFishLine, c=window._gbChainLine, d=a&&a.duration;"
+        ' if(c&&c.t===l&&typeof c.raw==="string") l=c.raw;'
         ' if(rt!=="fa"||typeof l!=="string"||!(d>0)||!isFinite(d)) return null;'
         " return {l:l,f:Math.max(0,Math.min(1,(+a.currentTime||0)/d))}; }\n"
-        'function gbCutSaid(s,full,r){ var sp=/\\s+/g, at=r&&r.at, line="", said, rest="", w, k, tail;'
-        ' s=String(s||"").replace(sp," ").trim(); full=String(full||"").replace(sp," ").trim();'
+        'function gbCutSaid(s,full,r){ var at=r&&r.at, line="", said, rest="", w, k, tail, mid=false;'
+        ' function n(x){ return String(x||"").replace(/\\s*\u2014\\s*/g,", ").replace(/\\s+/g," ").trim(); }'
+        " s=n(s); full=n(full);"
         ' if(full.indexOf(BARGE_MARK)>=0||full.indexOf("(you stopped:")>=0) full="";'
-        ' if(at) line=String(at.l||"").replace(sp," ").trim(); said=s;'
+        " if(at) line=n(at.l); said=s;"
         " if(line&&s.slice(-line.length)===line&&at.f<1){ w=line.split(\" \");"
         " k=Math.max(0,Math.min(w.length,Math.round(w.length*at.f)));"
-        ' if(k<w.length){ said=(s.slice(0,s.length-line.length)+w.slice(0,k).join(" ")).trim(); rest=w.slice(k).join(" "); } }'
+        ' if(k<w.length){ said=(s.slice(0,s.length-line.length)+w.slice(0,k).join(" ")).trim(); rest=w.slice(k).join(" "); mid=true; } }'
         ' if(full&&full.indexOf(s)===0&&full.length>s.length) rest=(rest+" "+full.slice(s.length).trim()).trim();'
         " if(!rest) return _bgSaid(s);"
         ' if(rest.length>240) rest=rest.slice(0,240).replace(/\\s+\\S*$/,"")+"\\u2026";'
         ' tail=said.split(" ").slice(-6).join(" ");'
-        ' return (said?said+"\\u2026 ":"")+"(you stopped: they talked over you"'
+        ' return (said?said+(mid?"\\u2026 ":" "):"")+"(you stopped: they talked over you"'
         '+(said?" after \\u201c"+tail+"\\u201d":" before you said anything")'
         '+"; you never said: \\u201c"+rest+"\\u201d)"; }',
         1,
