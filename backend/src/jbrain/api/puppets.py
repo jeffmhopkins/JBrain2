@@ -79,7 +79,7 @@ def page_key(puppet_id: str) -> str:
     return puppet_id if puppet_id in puppets.builtins() else "p" + puppet_id.replace("-", "")[:14]
 
 
-@functools.lru_cache(maxsize=512)
+@functools.lru_cache(maxsize=64)
 def _on_page(rig: str, key: str) -> str:
     """The rig fenced for the screen, or "" when a rule added since it was saved refuses it:
     one old rig must not take the whole list down. Cached, because every list re-sends each

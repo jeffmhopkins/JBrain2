@@ -16,8 +16,6 @@ const HOLD_SLOP_PX = 10;
 const SAY_MAX = 300;
 
 function errorText(err: unknown, fallback: string): string {
-  if (err instanceof ApiError && err.status === 409)
-    return "A puppet is being drawn already. Wait for it.";
   if (err instanceof ApiError && err.status === 503)
     return "The box has no voice service running right now.";
   if (!(err instanceof Error) || !err.message) return fallback;
@@ -131,6 +129,7 @@ export function PuppetsScreen() {
 
   const shown = fresh ?? current;
   const shownId = useRef<string | null>(null);
+  const held = useRef<{ id: string; el: HTMLAudioElement; out: PuppetSaid } | null>(null);
   shownId.current = shown?.id ?? null;
 
   function pick(p: Puppet) {
@@ -189,9 +188,25 @@ export function PuppetsScreen() {
     }
   }
 
+  function playHeld(): boolean {
+    const line = held.current;
+    held.current = null;
+    if (!line || line.id !== shown?.id) return false;
+    setError(null);
+    setSaid(line.out);
+    setAudio(line.el);
+    line.el.currentTime = 0;
+    line.el.play().catch(() => {
+      setAudio(null);
+      setSaid(null);
+    });
+    return true;
+  }
+
   async function say(text: string) {
     const words = text.trim().slice(0, SAY_MAX);
     if (!shown || !words || saying) return;
+    held.current = null;
     stop();
     setError(null);
     setSaying(true);
@@ -209,11 +224,16 @@ export function PuppetsScreen() {
       setAudio(el);
       try {
         await el.play();
-      } catch {
+      } catch (err) {
         // A phone can refuse sound that starts after a wait; the stage must not freeze on it.
+        // The line is held, so the next tap on play starts it inside that tap, which a phone
+        // allows, rather than asking the box again and waiting into the same refusal.
         setAudio(null);
         setSaid(null);
-        if (alive.current) setError("The phone held the sound back. Tap play to hear it.");
+        if (err instanceof DOMException && err.name === "NotAllowedError" && alive.current) {
+          held.current = { id: asked, el, out };
+          setError("The phone held the sound back. Tap play to hear it.");
+        }
       }
     } catch (err) {
       if (alive.current) setError(errorText(err, "The puppet couldn't say that."));
@@ -296,7 +316,7 @@ export function PuppetsScreen() {
             className="pup-ghost pup-play"
             aria-label={talking ? "Stop" : "Play"}
             disabled={saying}
-            onClick={() => (talking ? stop() : void say(line || greeting))}
+            onClick={() => (talking ? stop() : playHeld() || void say(line || greeting))}
           >
             {talking ? <StopIcon size={18} /> : <PlayIcon size={18} />}
           </button>
@@ -357,6 +377,7 @@ export function PuppetsScreen() {
           <button
             type="button"
             className="pup-ghost"
+            disabled={keeping}
             onClick={() => void generate(fresh.prompt || prompt)}
           >
             <RefreshIcon size={18} />

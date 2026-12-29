@@ -209,13 +209,19 @@ describe("PuppetsScreen when things go sideways", () => {
   const SAID = { audio: "UklGRg==", media_type: "audio/wav", duration_s: 1, cues: [] };
 
   it("a phone that holds the sound back leaves the puppet idle with a way to retry", async () => {
-    vi.spyOn(api, "puppetSay").mockResolvedValue(SAID);
-    vi.mocked(HTMLMediaElement.prototype.play).mockRejectedValue(new Error("NotAllowedError"));
+    const say = vi.spyOn(api, "puppetSay").mockResolvedValue(SAID);
+    vi.mocked(HTMLMediaElement.prototype.play).mockRejectedValueOnce(
+      new DOMException("refused", "NotAllowedError"),
+    );
     render(<PuppetsScreen />);
     await screen.findByText("Tinker Tom", { selector: ".pup-name" });
     fireEvent.click(screen.getByRole("button", { name: "Play" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Tap play to hear it.");
-    expect(screen.getByRole("button", { name: "Play" })).toBeInTheDocument();
+    // The retry plays the held line inside the tap instead of asking the box again.
+    fireEvent.click(screen.getByRole("button", { name: "Play" }));
+    expect(say).toHaveBeenCalledTimes(1);
+    expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
   });
 
   it("a line voiced for one puppet never plays on the next", async () => {
