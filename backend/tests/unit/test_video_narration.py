@@ -41,8 +41,11 @@ async def test_lines_speak_in_the_owner_voice() -> None:
 
 async def test_through_the_tts_service() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
-        assert request.url.path == "/tts"
         assert request.url.params["text"] == "Hello."
+        if request.url.path == "/mouth":
+            assert request.method == "POST" and request.content[:4] == b"RIFF"
+            return httpx.Response(200, json={"cues": [{"start": 0, "end": 0.4, "value": "C"}]})
+        assert request.url.path == "/tts"
         return httpx.Response(200, content=kokoro_wav(1.25, subtype="FLOAT"))
 
     real = httpx.AsyncClient
@@ -57,6 +60,70 @@ async def test_through_the_tts_service() -> None:
     finally:
         mp.undo()
     assert clips[0].duration_s == 1.25
+    assert clips[0].mouth == [{"start": 0.0, "end": 0.4, "value": "C"}]
+
+
+async def test_each_line_gets_its_mouth_cues() -> None:
+    lip_read: list[tuple[int, str]] = []
+
+    async def fetch(params: dict[str, str]) -> bytes:
+        return kokoro_wav(0.5)
+
+    async def mouth(wav: bytes, text: str) -> list[dict[str, object]] | None:
+        lip_read.append((len(wav), text))
+        if text == "Quiet.":
+            return None
+        return [{"start": 0, "end": 0.2, "value": "B"}, {"start": 0.2, "end": 0.1, "value": "A"}]
+
+    clips = await nar.synthesize(["Hi.", "Quiet."], voice=None, fetch=fetch, mouth=mouth)
+    assert [c.mouth for c in clips] == [[{"start": 0.0, "end": 0.2, "value": "B"}], None]
+    assert sorted(t for _, t in lip_read) == ["Hi.", "Quiet."]
+
+
+async def test_a_failed_lip_read_keeps_the_line() -> None:
+    async def fetch(params: dict[str, str]) -> bytes:
+        return kokoro_wav(0.5)
+
+    async def mouth(wav: bytes, text: str) -> list[dict[str, object]] | None:
+        raise httpx.ConnectError("down")
+
+    clips = await nar.synthesize(["Hi."], voice=None, fetch=fetch, mouth=mouth)
+    assert clips[0].duration_s == 0.5 and clips[0].mouth is None
+
+
+async def test_a_service_without_lip_sync_speaks_without_cues() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/mouth":
+            return httpx.Response(503, content=b"lip sync unavailable")
+        return httpx.Response(200, content=kokoro_wav(0.5))
+
+    real = httpx.AsyncClient
+
+    def client(**kw: object) -> httpx.AsyncClient:
+        return real(transport=httpx.MockTransport(handler), **kw)  # type: ignore[arg-type]
+
+    mp = pytest.MonkeyPatch()
+    mp.setattr(nar.httpx, "AsyncClient", client)
+    try:
+        clips = await nar.synthesize(["Hello."], voice=None, tts_url="http://tts-stt:8000")
+    finally:
+        mp.undo()
+    assert clips[0].mouth is None
+
+
+def test_clean_cues_keeps_only_known_forward_shapes() -> None:
+    raw = [
+        {"start": "0.1", "end": 0.3, "value": "X"},
+        {"start": 0.3, "end": 0.3, "value": "A"},
+        {"start": -1, "end": 0.2, "value": "A"},
+        {"start": 0.3, "end": 0.5, "value": "Z"},
+        {"start": "soon", "end": 0.5, "value": "A"},
+        {"end": 0.5, "value": "A"},
+        "C",
+    ]
+    assert nar.clean_cues(raw) == [{"start": 0.1, "end": 0.3, "value": "X"}]
+    assert nar.clean_cues({"cues": []}) is None
+    assert nar.clean_cues([{"start": 0, "end": 1, "value": "Q"}]) is None
 
 
 async def test_a_failing_service() -> None:

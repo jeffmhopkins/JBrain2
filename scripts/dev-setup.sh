@@ -88,6 +88,30 @@ if ! { [ -f "$yolox_path" ] && echo "${yolox_sha}  ${yolox_path}" | sha256sum -c
   fi
 fi
 
+# --- Rhubarb Lip Sync (a talking puppet's mouth cues, PUPPETS_PLAN.md §1) ---
+# The tts-stt image bakes it (deploy/Dockerfile.tts-stt, same version and sha256: bump both
+# together) and serves it as /mouth. Fetched here only so the real-binary case of
+# backend/tests/unit/test_tts_server.py can run on a workstation; it skips without it.
+# Only the binary and its `res` model are kept. Never fatal.
+rhubarb_dir="$HOME/.cache/jbrain/rhubarb"
+rhubarb_sha=a9a9074862cff47b2d59b8bf399a678a3b0b74f9452ad6ad94cb292913dd8667
+if [ ! -x "$rhubarb_dir/rhubarb" ] && command -v unzip >/dev/null 2>&1; then
+  rhubarb_zip="$(mktemp)"
+  rhubarb_tmp="$(mktemp -d)"
+  if curl -fsSL --retry 3 -o "$rhubarb_zip" \
+      "https://github.com/DanielSWolf/rhubarb-lip-sync/releases/download/v1.14.0/Rhubarb-Lip-Sync-1.14.0-Linux.zip" \
+    && echo "${rhubarb_sha}  ${rhubarb_zip}" | sha256sum -c - >/dev/null 2>&1 \
+    && unzip -q "$rhubarb_zip" 'Rhubarb-Lip-Sync-1.14.0-Linux/rhubarb' 'Rhubarb-Lip-Sync-1.14.0-Linux/res/*' -d "$rhubarb_tmp"; then
+    mkdir -p "$(dirname "$rhubarb_dir")"
+    rm -rf "$rhubarb_dir"
+    mv "$rhubarb_tmp/Rhubarb-Lip-Sync-1.14.0-Linux" "$rhubarb_dir"
+    log "fetched Rhubarb Lip Sync to ${rhubarb_dir}"
+  else
+    log "WARNING: could not fetch Rhubarb Lip Sync — the real lip-sync test will skip"
+  fi
+  rm -rf "$rhubarb_zip" "$rhubarb_tmp"
+fi
+
 # --- direwolf (the APRS soft-TNC the sdr sidecar decodes with) ---
 # Only needed to REGENERATE the captured KISS fixture
 # (supervisor/tests/fixtures/aprs_kiss_frames.hex): the tests themselves parse that

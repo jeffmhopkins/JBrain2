@@ -374,6 +374,60 @@ for name, sha in want.items():
         raise SystemExit(f"[stt-live] giving up on {name}")
 PY
 
+# Rhubarb Lip Sync (DanielSWolf/rhubarb-lip-sync, MIT): a narration line's WAV and words in, a
+# talking puppet's mouth cues out, served by tts_server.py's /mouth (docs/plans/PUPPETS_PLAN.md
+# §1). The release zip is pinned by version and SHA-256, and only the binary and its `res`
+# acoustic model are kept (about 90 MB; the zip's tests and extras are dropped). NON-FATAL like
+# the other fetches: on failure /opt/rhubarb is removed, /mouth answers 503, and a puppet's
+# mouth follows the audio's loudness instead. Keep the path in step with tts_server.py's
+# RHUBARB (the test guards this).
+RUN python3 - <<'PY' \
+ || { echo >&2 "!!!!! [rhubarb] =========================================================="; \
+      echo >&2 "!!!!! [rhubarb] lip sync fetch FAILED — /opt/rhubarb removed"; \
+      echo >&2 "!!!!! [rhubarb] puppets still talk, with a mouth that follows loudness"; \
+      echo >&2 "!!!!! [rhubarb] only, until the next successful build"; \
+      echo >&2 "!!!!! [rhubarb] =========================================================="; \
+      rm -rf /opt/rhubarb; }
+import hashlib
+import io
+import shutil
+import time
+import urllib.request
+import zipfile
+from pathlib import Path
+
+version = "1.14.0"
+sha = "a9a9074862cff47b2d59b8bf399a678a3b0b74f9452ad6ad94cb292913dd8667"
+url = (
+    "https://github.com/DanielSWolf/rhubarb-lip-sync/releases/download/"
+    f"v{version}/Rhubarb-Lip-Sync-{version}-Linux.zip"
+)
+for attempt in range(4):
+    try:
+        print(f"[rhubarb] fetching {version} (attempt {attempt + 1})", flush=True)
+        data = urllib.request.urlopen(url, timeout=300).read()
+        if hashlib.sha256(data).hexdigest() != sha:
+            raise ValueError("the zip does not match its pinned SHA-256")
+        break
+    except Exception as exc:  # noqa: BLE001
+        print(f"[rhubarb] failed: {exc}", flush=True)
+        time.sleep(2 * (attempt + 1))
+else:
+    raise SystemExit("[rhubarb] giving up")
+root = f"Rhubarb-Lip-Sync-{version}-Linux/"
+dest = Path("/opt/rhubarb")
+with zipfile.ZipFile(io.BytesIO(data)) as zf:
+    for info in zf.infolist():
+        rel = info.filename[len(root):] if info.filename.startswith(root) else ""
+        if info.is_dir() or not (rel == "rhubarb" or rel.startswith("res/")):
+            continue
+        out = dest / rel
+        out.parent.mkdir(parents=True, exist_ok=True)
+        with zf.open(info) as src, out.open("wb") as dst:
+            shutil.copyfileobj(src, dst)
+(dest / "rhubarb").chmod(0o755)
+PY
+
 # No app COPY: tts_server.py + entrypoint.sh are bind-mounted at /tts and launched via the
 # compose entrypoint. Only the baked Kokoro, CED, CAM++ and both Parakeets' weights and their runtimes
 # live in the image.
