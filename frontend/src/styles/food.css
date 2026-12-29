@@ -185,7 +185,7 @@
   right: 0;
   bottom: 0;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   padding: 8px 12px calc(24px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--border);
   background: color-mix(in srgb, var(--surface) 80%, transparent);
@@ -2586,19 +2586,6 @@ button.food-est-note {
 }
 .fm-waiting .fm-nm small {
   color: var(--warn-text);
-}
-/* Where the page can't open a camera of its own: the phone's camera or its photos, one tap. */
-.food-pick {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.food-pick-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 48px;
 }
 /* A chosen photo logged now: its own time, one tap away. */
 .food-est-when-use {

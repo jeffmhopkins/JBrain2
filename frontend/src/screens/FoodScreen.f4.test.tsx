@@ -174,7 +174,7 @@ describe("FoodScreen F4: typed meals and favorites", () => {
     render(<FoodScreen onClose={() => {}} />);
     await screen.findByText(/Nothing logged yet/);
 
-    fireEvent.click(screen.getByRole("button", { name: "Type a meal" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add a meal" }));
     const sheet = screen.getByRole("dialog");
     expect(within(sheet).getByRole("button", { name: "Count calories" })).toBeDisabled();
     fireEvent.change(within(sheet).getByLabelText("What you ate"), {
@@ -201,7 +201,7 @@ describe("FoodScreen F4: typed meals and favorites", () => {
     render(<FoodScreen onClose={() => {}} />);
     await screen.findByText(/Nothing logged yet/);
 
-    fireEvent.click(screen.getByRole("button", { name: "Type a meal" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add a meal" }));
     fireEvent.change(screen.getByLabelText("What you ate"), { target: { value: "morning c" } });
     const match = within(screen.getByLabelText("Matching favorites")).getByRole("button");
     expect(match).toHaveTextContent("Morning coffee");
@@ -392,8 +392,7 @@ describe("FoodScreen F4: tabs and the Log", () => {
     ).toEqual([
       expect.stringContaining("Weight"),
       expect.stringContaining("Favorites"),
-      "Type a meal",
-      "Photograph a meal",
+      "Add a meal",
     ]);
   });
 

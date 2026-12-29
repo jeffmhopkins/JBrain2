@@ -3209,8 +3209,8 @@ three lines' names, and a second line that is always the protein, with a `--stee
 favorite; the kcal on the right. A meal still being estimated shows a pulsing bar and
 *Estimating…*; one not yet approved reads *Needs review · tap to approve* in `--warn-text`. A held
 press makes a logged meal a favorite, as does *Make a favorite* in its sheet. An empty day
-reads *Nothing logged yet. Photo or Type below.* (*Nothing was logged this day.*). The
-**Photo** column of the docked bar (below) opens JBrain's own full-screen viewfinder (`components/PhotoCamera.tsx`): the picture edge to edge and always dark, X and a
+reads *Nothing logged yet. Tap Add below.* (*Nothing was logged this day.*). The composer's
+**Camera** (below), and the `/food/camera` shortcut, open JBrain's own full-screen viewfinder (`components/PhotoCamera.tsx`): the picture edge to edge and always dark, X and a
 **Phone camera** pill across the top, the lens's zoom stops (from 1× or its widest, among 0.5, 1,
 2, 5, 10, where the browser lets a page zoom) over a 76px shutter, and Flip beside it. On Food
 (`review`) the shutter freezes the frame as a still over the paused lens, at once, the frame's own
@@ -3238,8 +3238,7 @@ is at its taken time (EXIF DateTimeOriginal with OffsetTimeOriginal, read on the
 `food/photoTime.ts`, else the file's date, never later than now), and Today moves to that day;
 one taken more than 3 days ago is logged now, and its hint reads *Photo taken Dec 19, logged now ·
 **Use that time*** (a `--steel-text` text button that moves it). Where the page can't open a
-camera, Photo opens an *Add a photo* sheet: **Camera** (primary) and **Choose from phone**, 48px
-each with their icons.
+camera, the composer's Camera hands straight off to the phone's.
 The review sheet carries an **Eaten** line under the words (*Eaten Yesterday 8:10 AM* in
 `--text-2`, *Change* in `--steel-text`, 44px tall): a tap opens a `datetime-local` with Cancel and
 Save (`PUT /meals/{id}/time`). Under it, for a chosen picture only, a `food-hint` says where the
@@ -3254,9 +3253,12 @@ right.*, or *The picture had no time on it. Set when you ate it.*).
   reload land on it. The title reads the day on Today, else the tab's name; the day chevrons show
   on Today only.
 - **The docked bar** (F4, frame 3 of the logging flow, the owner's pick 2026-12-27): a full-width
-  glass bar (`--surface` at 80% under a 24px blur, a hairline top) with four labeled columns in
-  the mock's order, **Weight**, **Favorites**, **Type** and **Photo**, the last the primary
-  (steel-text label over a steel-tint 52×34 pill). It keeps 24px clear of the gesture handle; the
+  glass bar (`--surface` at 80% under a 24px blur, a hairline top) with three labeled columns,
+  **Weight**, **Favorites** and **Add** (`PlusIcon`), the last the primary (steel-text label over
+  a steel-tint 52×34 pill) and the one way into a meal: it opens the composer, whose Camera takes
+  the pictures. The dock's **Photo** went on 2026-12-29 (owner: *"get rid of the camera button
+  ... that way I can actually type what I want easier"*), and **Type** became Add. Landing from
+  the Food shortcut where the phone's camera needs a tap, Add pulses (`food-fab-cue`). It keeps 24px clear of the gesture handle; the
   list fades into `--bg` behind it and is padded so the last entry scrolls clear. It shows on
   Today and Log, not Trends. It replaced F1's camera button and floating Weight pill.
 - **Approve before log** (F4): a photo or a typed meal is saved to the box at once but is not

@@ -8,15 +8,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, foodPhotoUrl } from "../api/client";
 import { PhotoCamera, type Shot } from "../components/PhotoCamera";
-import { Sheet } from "../components/Sheet";
 import { TopBarVitals } from "../components/TopBarVitals";
-import {
-  CameraIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  DatabaseIcon,
-  ImageIcon,
-} from "../components/icons";
+import { ChevronLeftIcon, ChevronRightIcon, DatabaseIcon } from "../components/icons";
 import { type StartCamera, cameraSupported, startCamera } from "../faceCam";
 import { DockedBar } from "../food/DockedBar";
 import { EnergyCard } from "../food/EnergyCard";
@@ -97,7 +90,6 @@ type SheetState =
   | { kind: "favourites" }
   | { kind: "makeFav"; mealId: string }
   | { kind: "refs" }
-  | { kind: "photoPick" }
   | { kind: "energy" }
   | null;
 
@@ -723,13 +715,6 @@ export function FoodScreen({
     flush();
   }
 
-  function takePhoto() {
-    setCue(false);
-    if (cameraSupported()) setShooting("screen");
-    // No viewfinder of our own, so no gallery slot beside its shutter: ask which, in one tap.
-    else setSheet({ kind: "photoPick" });
-  }
-
   /** Every picture of a meal: the ones just sent from here, else the box's, first first. */
   const photosOf = (m: Meal): string[] =>
     photos[m.id] ??
@@ -973,11 +958,11 @@ export function FoodScreen({
               loadFavourites();
               setSheet({ kind: "favourites" });
             }}
-            onType={() => {
+            onAdd={() => {
+              setCue(false);
               loadFavourites();
               setSheet({ kind: "type" });
             }}
-            onPhoto={takePhoto}
           />
         </>
       )}
@@ -1119,32 +1104,6 @@ export function FoodScreen({
         />
       )}
       {sheet?.kind === "refs" && <FoodRefsSheet onClose={() => setSheet(null)} />}
-      {sheet?.kind === "photoPick" && (
-        <Sheet title="Add a photo" onClose={() => setSheet(null)}>
-          <div className="food-pick">
-            <button
-              type="button"
-              className="food-btn food-btn-primary food-pick-btn"
-              onClick={() => {
-                setSheet(null);
-                fileRef.current?.click();
-              }}
-            >
-              <CameraIcon size={18} /> Camera
-            </button>
-            <button
-              type="button"
-              className="food-btn food-pick-btn"
-              onClick={() => {
-                setSheet(null);
-                libraryRef.current?.click();
-              }}
-            >
-              <ImageIcon size={18} /> Choose from phone
-            </button>
-          </div>
-        </Sheet>
-      )}
       {sheet?.kind === "favourites" && (
         <FavouritesSheet
           favourites={favourites}

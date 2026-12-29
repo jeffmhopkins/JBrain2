@@ -300,7 +300,7 @@ export function MealsCard({
       </div>
       {meals.length === 0 ? (
         <p className="fm-empty">
-          {isToday ? "Nothing logged yet. Photo or Type below." : "Nothing was logged this day."}
+          {isToday ? "Nothing logged yet. Tap Add below." : "Nothing was logged this day."}
         </p>
       ) : (
         <>

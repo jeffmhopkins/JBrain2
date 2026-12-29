@@ -12,8 +12,8 @@ read these two logs and nothing else in health (§6).
 - **JHealth** (named *Food & weight* until the owner renamed it, 2026-12-27) is a launcher card
   that opens on **Today**: the day's running calories, this
   morning's weight with its 7-day average, and the day's meals as photos (mock B). Since F4 it is
-  the first of three tabs (Today, Trends, Log) over a docked bar of Weight, Favorites, Type and
-  Photo.
+  the first of three tabs (Today, Trends, Log) over a docked bar of Weight, Favorites and Add (Type
+  and Photo until 2026-12-29, "The dock's Add" below).
 - **Camera** opens JBrain's own full-screen viewfinder straight away (`getUserMedia`, with zoom
   stops and Flip). It was first the system camera through `<input capture="environment">`, but
   Android opens that in a cramped 4:3 capture mode (owner, 2026-12-27), so the system camera is now
@@ -1209,6 +1209,29 @@ a check mark to approve it."*
   go) and `FoodScreen.test.tsx` (each shot accepted
   before it reaches the composer, no composer before the check, Retake, and a meal retyped after
   its poll gave up polled again until Approve comes back with no Try again).
+
+### The dock's Add: no camera button (2026-12-29)
+
+The owner, 2026-12-29: *"At the bottom of the food screen, I think I want to get rid of the camera
+button. I think I like it better having it in the entry section where I can just click the button
+and say 'camera' from there, and that way I can actually type what I want easier."*
+
+- **The dock** (`food/DockedBar.tsx`) is now **Weight**, **Favorites** and **Add**. Add takes
+  Photo's place and its filled look, with a plus icon, and is the one way into a meal: it opens
+  the composer (*Log a meal*). The composer's **Camera** and **Choose from phone** take the
+  pictures, and the words typed so far are kept through them, because the draft lives on the
+  screen, not the sheet.
+- **Gone with Photo:** the dock-only path into the screen's camera (`takePhoto`), and the *Add a
+  photo* sheet it opened where the page has no camera of its own. The composer's Camera already
+  hands off to the phone's camera there. The `/food/camera` shortcut still opens the viewfinder
+  straight away (`shooting: "screen"`, with no composer behind it). Where the phone's camera
+  needs a tap, it pulses Add instead of Photo. `PhotoCamera`'s `onShot` stays, used by both
+  cameras. The empty day reads *Nothing logged yet. Tap Add below.*
+- **Tests:** `FoodScreen.test.tsx` (no camera in the dock; Add, then words, then Camera handing
+  off to the phone's, with the words still there when the picture lands; Choose from phone; Add
+  pulsing from the shortcut; the shortcut's camera backed out of opening no composer; every
+  camera test reaching the viewfinder through the composer) and `FoodScreen.f4.test.tsx` (the
+  dock's three buttons).
 
 ### The last weigh-in, and a heart line that doesn't loop (2026-12-29)
 
