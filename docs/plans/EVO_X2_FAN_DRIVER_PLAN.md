@@ -15,20 +15,37 @@ and any power-mode change each wait for it (§6).
 ## 1. What the driver is (read from its source, commit `f62c2c2`, 2026-08-20)
 
 - One file, `src/ec_su_axb35.c` (660 lines). It uses the kernel's own ACPI EC
-  `ec_read`/`ec_write`, so it does **not** need `ec_sys` or its `write_support` trap.
+  `ec_read`/`ec_write`, which are built into the kernel and exported. So it does **not**
+  need `ec_sys` or its `write_support` trap. It binds to no device and depends on no other
+  module, so a plain `insmod` loads it.
 - It makes `/sys/class/ec_su_axb35/`:
   - `fan1`-`fan3`: `rpm` (read), plus `mode` (`auto`/`fixed`/`curve`), `level` (0-5) and
     the ramp curves (all writable);
   - `temp1`: `temp`, `min`, `max` (read);
   - `apu`: `power_mode` (`quiet`/`balanced`/`performance`, writable).
-- **Loading it writes nothing.** Init reads each fan's mode and starts a 1 s worker that
-  reads the EC temperature. The worker writes only for a fan someone has put in `curve` mode.
-  Unloading writes `auto` to all three fans, which is the firmware default. That reset is
-  the `f62c2c2` fix for a fan left on a dead curve (strix-halo-guide THERMAL_STABILITY).
-- **It has no board check.** It loads on any machine and pokes registers 0x21-0x25 and the
-  power-mode register. Our loader must check the board itself (§3, F1).
-- Its sysfs files are root-writable (0644), and the supervisor reads `/sys` without writing.
-  So in F1 nothing in the stack can change a fan.
+- **Loading it writes nothing, as long as every fan's mode register reads `auto`.** Init
+  reads each fan's mode (`update_fan_mode`) and starts a 1 s worker that reads the EC
+  temperature.
+  - If a fan's register reads a manual value (0x11, 0x21 or 0x31), the driver marks that
+    fan as `curve`, because it never starts in `fixed`. From then on the worker drives that
+    fan with the driver's built-in curve, which for fans 1 and 2 reaches 100% only at 97 °C.
+  - Every read of `fanN/mode` re-runs the same check.
+  - If `ec_read` fails, the value it compares is uninitialized.
+  - So F1 checks the modes right after loading and unloads on any `curve` (§3). Our readers
+    never read `mode`.
+- **Unloading writes `auto` to all three fans** (0x10/0x20/0x30 to registers
+  0x21/0x23/0x25), which is the firmware default. That reset is the `f62c2c2` fix for a fan
+  left on a dead curve (strix-halo-guide THERMAL_STABILITY).
+- **It has no board check.** It loads on any machine. It writes registers 0x21-0x26 and
+  0x31, and reads 0x28/0x29, 0x35-0x38 and 0x70. Our loader must check the board itself
+  (§3, F0/F1).
+- **Its sysfs files can be written by root.** `rpm`, `temp`, `min` and `max` are 0444;
+  `mode`, `level`, the two ramp curves and `power_mode` are 0644. The supervisor's `/sys`
+  is read-only, but it holds the Docker socket, so the only guard is that no code path
+  writes them. F1 adds a test that the supervisor never opens `/sys/class/ec_su_axb35/*`
+  for writing.
+- **Loading it taints the kernel** (out-of-tree, unsigned). That is harmless, but it shows
+  in `dmesg`.
 
 ## 2. Evidence worth carrying, and what it does not prove
 
@@ -53,51 +70,82 @@ and any power-mode change each wait for it (§6).
   gate on:
   - the DMI `board_name` / `board_vendor` / `product_name` (`/sys/class/dmi/id`);
   - the kernel release;
-  - the lockdown state (`/sys/kernel/security/lockdown`). Secure Boot is off on this box
-    (STRIX_HALO_SETUP Phase 0), so an unsigned module should load; this row proves it;
+  - the lockdown state (`/sys/kernel/security/lockdown`) and
+    `/sys/module/module/parameters/sig_enforce`. This box boots the unsigned mainline 7.3.9,
+    which needs Secure Boot off (STRIX_HALO_SETUP Phase 2), so an unsigned module should
+    load; these rows prove it;
   - whether `ec_su_axb35` is loaded (`/sys/module/ec_su_axb35`).
 - Read it through the debug API. If the board name is not the AXB35-02 family, the plan
   stops here.
 
-**F1 — build and load in Ops → Update, read-only.**
-- **Build.** A builder stage in the updater:
-  - fetches the source at a pinned commit, `f62c2c2` or later, by checksum;
-  - takes the **matching mainline `linux-headers` `.deb`s** for `uname -r` and *extracts*
-    them (`dpkg-deb -x`) instead of installing them. Installing them fails on 26.04
-    (mainline headers need a newer libssl, Phase 0), and an extract needs no package
-    dependencies;
-  - runs `make -C <headers> M=<src> modules` in a throwaway container (`--network none`
-    once the inputs are fetched);
-  - caches the `.ko` under the data dir, keyed by kernel release plus driver commit, so
-    an update on an unchanged kernel does no build.
-- **Load.** `host_exec insmod <cached .ko>` (deploy/host-helpers.sh), only when *all* of
-  these hold:
-  - the owner's switch is on: Settings → Host → "EVO-X2 fan readings", off by default;
-  - the DMI board check from F0 passes;
-  - the module is not already loaded.
-
-  We use `insmod` from the cache rather than installing into `/lib/modules`, so nothing
-  outlives the cache and a bad build is one file to delete.
-- **Unload.** The same switch turned off runs `host_module_unload ec_su_axb35`. The
-  unload's reset to `auto` is a write, but only to the firmware's own default.
+**F1 — build in Ops → Update, load from the supervisor, read-only.**
+- **Build** (an updater stage, only when the cache has no `.ko` for this kernel and commit):
+  - Fetch the driver source at a pinned commit, `f62c2c2` or later, by checksum.
+  - Fetch the headers for `uname -r`:
+    - for a mainline kernel (`-0703xx-generic`), the `linux-headers-<ver>_all` and
+      `linux-headers-<ver>-generic_amd64` `.deb`s from kernel.ubuntu.com, checked against
+      that version's `CHECKSUMS` file (they cannot be pinned ahead of time);
+    - for a stock Ubuntu kernel (a fallback boot into 7.0, say), the archive's
+      `linux-headers` packages.
+  - *Extract* both debs into one root (`dpkg-deb -x`) instead of installing them. The
+    generic deb's symlinks point into the `_all` one, and `/lib/modules/*/build` is an
+    absolute link, so the build runs with `-C <root>/usr/src/linux-headers-<ver>-generic`.
+  - **Build on the Ubuntu release the headers came from**, not the box's 26.04. The headers
+    ship prebuilt `fixdep`, `modpost` and `objtool`, which need that release's glibc and
+    libssl. That is the real libssl problem in STRIX_HALO_SETUP Phase 2, and extracting the
+    debs alone does not avoid it. The image is chosen from the headers' `Depends:` or the
+    gcc in `CONFIG_CC_VERSION_TEXT`, so the compiler matches too.
+  - Run `make modules` in that throwaway container, `--network none` once the inputs are in.
+    If the kernel sets `CONFIG_WERROR`, build with `KCFLAGS=-Wno-error`: the driver
+    declares variables after statements and has a maybe-uninitialized `val`.
+  - Cache the `.ko` under the data dir on the host (`/opt/jbrain2/...`), keyed by kernel
+    release plus driver commit. A failed build is reported and never blocks the rest of
+    Update.
+- **Load and unload are a supervisor route, not an Update step.** An `insmod` does not
+  survive a reboot, so an Update-only load would lose the readings at every boot.
+  - The supervisor runs the same privileged one-shot `host_exec` does, through its Docker
+    socket, with the cache's **host** path, since `nsenter` enters the host's mount
+    namespace.
+  - It runs on supervisor start, which is every boot, on every switch change, and at the end
+    of Update.
+  - It loads only when *all* of these hold:
+    - the owner's switch is on: Settings → Host → "EVO-X2 fan readings", off by default;
+    - the DMI board check from F0 passes;
+    - a `.ko` is cached for the running kernel, and its `modinfo -F vermagic` matches
+      `uname -r`.
+  - If the loaded module came from an older driver commit, it is unloaded and the new one
+    loaded.
+  - **Right after loading, it reads `fan1`-`fan3/mode` once.** Any `curve` means the EC was
+    in manual mode and the driver took the fan over, so it unloads at once (the unload
+    resets that fan to `auto`) and reports it.
+- **Unload** is `rmmod ec_su_axb35`, with its exit status checked and
+  `/sys/module/ec_su_axb35` confirmed gone. It is not `host_module_unload`: that helper's
+  `modprobe -r` only finds modules in the `depmod` index, and it discards errors.
 - **Readings.**
-  - `host_metrics.read_fan_rpm` reads `fanN/rpm` and fills the existing `fan_rpm`: the
-    first fan, or all three as `fans_rpm`.
+  - The three EC fans merge into the existing `fan_rpm` dict as `EC fan1` to `EC fan3`.
+    That dict is keyed by label, and `ops_metrics.fan_rpm_max_of` already reads it. Today's
+    `read_fan_rpm` reads only `/sys/class/hwmon`, and this driver doesn't register there,
+    which is why the field reads `null`.
   - `temps_c` gains `EC` from `temp1/temp`.
-  - `power_mode` is read and shown in Ops vitals.
+  - `power_mode` is read and shown in Ops vitals. An EINVAL, the EC holding a value the
+    driver doesn't know, reads as `None`.
 - **Tests.**
-  - The build script runs against a fake headers tree.
-  - The loader's gate is tested: wrong board, switch off, already loaded.
-  - The readers are tested against a fake `/sys/class/ec_su_axb35`.
+  - The build script runs against a fake headers tree, including a wrong-toolchain case.
+  - The loader's gate is tested: wrong board, switch off, no cached `.ko`, vermagic
+    mismatch, already loaded, stale commit, and a fan found in `curve`, which unloads.
+  - The readers are tested against a fake `/sys/class/ec_su_axb35` and never read `mode`.
+  - The never-written test from §1.
   - A route test shows the fan figures.
 
 **F2 — the health check watches the driver.**
 - Box health gains these findings:
-  - `fans.driver_missing` (warning): the switch is on, the board matches, and
-    `/sys/module/ec_su_axb35` is absent, as after a kernel update whose build failed. The
-    advice is to run Ops → Update, which rebuilds it.
-  - `fans.stopped` (critical): any fan reads 0 rpm while the EC temperature or Tctl is
-    above 70 °C.
+  - `thermal.fan_driver_missing` (warning): the switch is on, the board matches, and
+    `/sys/module/ec_su_axb35` is absent after the supervisor's load attempt. It names the
+    reason (no `.ko` for this kernel, a vermagic mismatch, an EC in manual mode). For a
+    missing build, the advice is to run Ops → Update, which builds it. A fresh boot on the
+    same kernel loads from the cache with no Update.
+  - `thermal.fan_stopped` (critical): any fan reads 0 rpm while the EC temperature or Tctl
+    is above 70 °C.
   - The heat findings carry the fan speeds as evidence.
 - Update's summary names a failed build in plain words. A failed build never blocks the
   rest of the update.
@@ -105,7 +153,8 @@ and any power-mode change each wait for it (§6).
 **F3 — power mode from the PWA (needs the owner's yes to build).**
 - Ops → Host gets quiet / balanced / performance, written to `apu/power_mode` through a new
   authed supervisor route.
-- The setting persists, and Update reapplies it after a load.
+- The setting persists.
+- The supervisor reapplies the setting after each load, which includes each boot.
 - Measure first, on the box, whether the firmware keeps the mode or reverts it.
   KyaniteLabs re-asserts every 30 s on an EVO-X2, but that may be its own setup.
 - Debug API: `GET`/`POST /host/power-mode`.
@@ -129,7 +178,10 @@ and any power-mode change each wait for it (§6).
 ## 5. Risks
 
 - **A kernel update breaks the build.** F2 makes that visible, and in F1-F3 the cost is
-  only the readings or the power-mode setting.
+  only the readings or the power-mode setting. A new kernel is a host step today
+  (STRIX_HALO_SETUP Phase 2), so a build always follows a moment the owner chose.
+- **The EC is in manual mode when the driver loads.** The post-load mode check unloads, and
+  the unload hands the fan back to `auto` (§1).
 - **A different board revision with other registers.** The DMI gate stops the load. The
   driver's README points to a board list.
 - **The kernel worker's EC reads once a second.** This is in-tree EC traffic the firmware
