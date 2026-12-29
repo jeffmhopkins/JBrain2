@@ -1164,6 +1164,15 @@ a time, the backend caps the zip's JSON, unpacked size and picture count, Pillow
 PNG and TGA only, a set that won't build draws flat (and isn't rebuilt on every look),
 looks stay textured during a refetch, and side faces read unmirrored.
 
+**B3c, `bot_look` (in review).** The tool (no arguments; the POV from the bot's eyes,
+textured when the box keeps the set), its one line (notable blocks by id, nearby mobs
+and players by kind, never a name), the cap of 8 a goal on top of the 80 calls, the
+prompt's line on when a look helps (v4), and `bot_look` in `VISION_ONLY`. The image
+floor field is left out of this step: the bot's lane is served by Qwen4 on the Gufo
+engine, which takes no floor and charges its own image counts, so the field lands only
+if the lane moves to a llama.cpp-served model. The tokens a look costs on the box are
+measured after the update and written here.
+
 **Built in steps:** B3a the `look` op, the wrapper's view store and the renderer in flat
 colors, with the debug look route and the line-length check; B3b textures; B3c
 `bot_look` and the image floor; B3d recording, the video, `app.bot_media` and its sweep.

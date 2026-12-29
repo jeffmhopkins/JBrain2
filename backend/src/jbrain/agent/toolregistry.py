@@ -127,7 +127,9 @@ VIDEO_REPLACED: frozenset[str] = frozenset({"analyze_video"})
 # image back in its own view; the reads that ask a second model to describe or compare images
 # are for one that cannot, and their "you cannot see" wording sent Qwen4 to them for pictures
 # it could look at itself (owner, 2026-12-16).
-VISION_ONLY: frozenset[str] = frozenset({"view_images"})
+# `bot_look` too: the Minecraft bot's picture of its view is no use to a model that can't see
+# it, and its one line alone is what `bot_observe` already says.
+VISION_ONLY: frozenset[str] = frozenset({"view_images", "bot_look"})
 VISION_REPLACED: frozenset[str] = frozenset({"analyze_image", "compare_images"})
 
 

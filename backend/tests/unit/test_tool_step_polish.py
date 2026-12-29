@@ -191,6 +191,7 @@ _AUTHORS_BRIEF = {
     "bot_say",
     "bot_stop",
     "bot_observe",
+    "bot_look",
     "add_list_item",
     "add_source_exclusion",
     "analyze_image",

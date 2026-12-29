@@ -696,6 +696,7 @@ MINECRAFT_BOT_TOOLS = frozenset(
         "bot_say",
         "bot_stop",
         "bot_observe",
+        "bot_look",
     }
 )
 # A goal's caps (§B2): at most 80 verbs, so 80 tool rounds and the answer, with a few to

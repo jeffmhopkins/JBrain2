@@ -25,7 +25,7 @@ from jbrain.db.session import SessionContext
 from jbrain.llm import FakeLlmClient, LlmRouter, LlmTurn, LlmUsage, ToolCall, UserMessage
 from jbrain.llm.types import AssistantMessage, ToolResultMessage
 from jbrain.minecraft import bot as mc_bot
-from jbrain.minecraft import botbrain
+from jbrain.minecraft import botbrain, render
 from jbrain.minecraft import client as mc_client
 from jbrain.tasks.runner import ExecutedTurn
 
@@ -59,6 +59,22 @@ class Wrapper:
         self._ids: dict[str, str] = {}
         self.protects = 0
         self.protect_fails = False
+        pal = render.PAL
+        # A look's box: a grass floor with an iron ore in it, a zombie and a player.
+        self.view: dict[str, Any] = {
+            "o": [-2, 63, -2],
+            "s": [5, 3, 5],
+            "p": ["grass_block", "air", "iron_ore"],
+            "r": f"{pal[0]}o{pal[2]}{pal[1]}1e",
+            "c": [[95, 159, 53], None, [130, 120, 110]],
+            "clear": [False, False, False],
+            "bot": {"x": 0.5, "y": 64, "z": 0.5, "d": [0, -0.5, -0.9]},
+            "ents": [
+                {"k": "zombie", "x": 1, "y": 64, "z": -1},
+                {"k": "player", "x": 0, "y": 64, "z": 1},
+            ],
+            "t": 6000,
+        }
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
@@ -77,6 +93,8 @@ class Wrapper:
             vid = f"v{len(self.sent):016x}"
             self._ids[vid] = body["verb"]
             return httpx.Response(200, json={"id": vid, "result": {"status": "sent"}})
+        if path.startswith("/bot/view/"):
+            return httpx.Response(200, json=self.view)
         if path.startswith("/bot/result/"):
             vid = path.rsplit("/", 1)[1]
             verb = self._ids[vid]
@@ -117,8 +135,10 @@ def _goal(clock: Clock | None = None) -> botbrain.Goal:
     return botbrain.Goal(text="get wood", deadline=c() + botbrain.GOAL_S, clock=c)
 
 
-async def _call(tool: str, args: dict[str, Any], goal: botbrain.Goal) -> ToolOutput:
-    handlers = botbrain.build_bot_handlers(SETTINGS, object())  # type: ignore[arg-type]
+async def _call(
+    tool: str, args: dict[str, Any], goal: botbrain.Goal, blobs: Any = None
+) -> ToolOutput:
+    handlers = botbrain.build_bot_handlers(SETTINGS, object(), blobs)  # type: ignore[arg-type]
     token = botbrain._goal.set(goal)
     try:
         out = await handlers[tool](args, CTX)
@@ -1021,3 +1041,58 @@ async def test_a_stop_that_fails_oddly_still_closes_the_run(
     await brain.wait()
     assert parts["runlog"].finished[0]["stop_reason"] == botbrain.PAUSED
     assert parts["transcript"].exchanges and brain.busy() is False
+
+
+# ---- the look ------------------------------------------------------------------------------
+
+
+async def test_a_look_answers_a_picture_and_a_line_of_what_it_holds(
+    wrapper: Wrapper, tmp_path: Path
+) -> None:
+    from jbrain.storage import FsBlobStore
+
+    goal = _goal()
+    out = await _call("bot_look", {}, goal, FsBlobStore(tmp_path))
+    assert wrapper.sent == [("look", {})]
+    assert len(out.images) == 1 and out.images[0].media_type == "image/png"
+    import base64
+
+    assert base64.b64decode(out.images[0].data).startswith(b"\x89PNG")
+    assert "notable blocks: iron_ore" in out and "player x1, zombie x1" in out
+    assert out.result_brief == "looked" and not out.failed and out.halt is None
+    assert (
+        goal.calls == 1
+        and goal.looks == 1
+        and goal.steps == ["look -> notable blocks: iron_ore; nearby: player x1, zombie x1"]
+    )
+
+
+async def test_looks_have_their_own_cap_and_count_against_the_verbs(wrapper: Wrapper) -> None:
+    goal = _goal()
+    goal.looks = botbrain.LOOKS_PER_GOAL
+    out = await _call("bot_look", {}, goal)
+    assert out.failed and "at most 8" in out and not out.images
+    assert wrapper.sent == [] and goal.calls == 1
+    goal = _goal()
+    goal.calls = botbrain.GOAL_TOOL_CALLS
+    out = await _call("bot_look", {}, goal)
+    assert out.halt == botbrain.TOOL_CAP and wrapper.sent == []
+    with pytest.raises(ValueError):
+        await _call("bot_look", {"camera": "chase"}, _goal())
+
+
+async def test_a_look_that_cant_be_had_is_a_failed_result(wrapper: Wrapper) -> None:
+    wrapper.outcomes["look"] = {"status": "refused", "why": "too varied: a smaller look fits"}
+    out = await _call("bot_look", {}, _goal())
+    assert out.failed and "too varied" in out and not out.images
+
+
+def test_the_view_line_names_only_ids_and_kinds() -> None:
+    line = botbrain.view_line(
+        {
+            "p": ["stone", "diamond_ore", "chest", "lava", "oak_door", "dirt"],
+            "ents": [{"k": "cow"}, {"k": "cow"}, {"bad": 1}, "junk"],
+        }
+    )
+    assert line == "notable blocks: chest, diamond_ore, lava, oak_door; nearby: cow x2"
+    assert botbrain.view_line({}) == "notable blocks: none; nearby: nobody"

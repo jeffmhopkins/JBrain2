@@ -27,6 +27,7 @@ A goal's context is append-only, and compacts once past `COMPACT_AT_TOKENS`
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import json
 import re
@@ -55,9 +56,11 @@ from jbrain.db.session import SessionContext, scoped_session
 from jbrain.llm import LlmRouter, UserMessage
 from jbrain.llm.router import MINECRAFT_BOT_EFFORT, MINECRAFT_BOT_TASK
 from jbrain.llm.slot_roles import SlotRole
-from jbrain.llm.types import LlmMessage
+from jbrain.llm.types import LlmImage, LlmMessage
 from jbrain.minecraft import bot as mc_bot
 from jbrain.minecraft import client as mc
+from jbrain.minecraft import textures
+from jbrain.storage import BlobStore
 from jbrain.tasks.runner import LoopTurnExecutor, TurnExecutor
 
 log = structlog.get_logger(__name__)
@@ -95,6 +98,15 @@ STRIP_DOWN_MAX = 48
 STRIP_LENGTH_MAX = 32
 BRANCH_LEN_MAX = 4
 FINAL = ("done", "failed", "refused")
+# A look is a picture in the model's context until the goal's one compaction: a few
+# hundred tokens each (§B3), so a goal gets a handful, on top of the verb cap.
+LOOKS_PER_GOAL = 8
+# Blocks a look's line names when the picture holds them: what the model may act on next.
+_NOTABLE = re.compile(
+    r"(_ore$|^ancient_debris$|^lava$|^flowing_lava$|^water$|chest$|_bed$|^bed$"
+    r"|^crafting_table$|^furnace$|_door$|^torch$)"
+)
+NOTABLE_NAMED = 10
 
 # The halt reasons a goal's turn can end on, besides the loop's own.
 TOOL_CAP = "tool_cap"
@@ -137,6 +149,7 @@ class Goal:
     clock: Callable[[], float] = time.monotonic
     calls: int = 0
     says: int = 0
+    looks: int = 0
     # The owner's say-so to play with nobody online (the debug route's `alone`): the empty-
     # world pause exists so the GPU never runs unasked, and this goal was asked for.
     alone: bool = False
@@ -363,10 +376,42 @@ async def run_verb(
     return answer, False
 
 
+def view_line(view: dict[str, Any]) -> str:
+    """One line on what a look's box holds: the notable blocks and the mobs and players by
+    kind. Pack-written ids and kinds only; a view carries no names or text."""
+    names = [str(n) for n in view.get("p") or []]
+    notable = sorted({n for n in names if _NOTABLE.search(n)})[:NOTABLE_NAMED]
+    kinds: dict[str, int] = {}
+    for e in view.get("ents") or []:
+        if isinstance(e, dict) and isinstance(e.get("k"), str):
+            kinds[e["k"]] = kinds.get(e["k"], 0) + 1
+    parts = [f"notable blocks: {', '.join(notable) if notable else 'none'}"]
+    parts.append(
+        "nearby: " + (", ".join(f"{k} x{n}" for k, n in sorted(kinds.items())) or "nobody")
+    )
+    return "; ".join(parts)
+
+
+async def _gate(settings: Any, goal: Goal) -> ToolOutput | None:
+    """The caps every tool call passes first: the verb count, the deadline, the pause."""
+    goal.calls += 1
+    if goal.calls > GOAL_TOOL_CALLS:
+        return _halt(TOOL_CAP, f"This goal has used its {GOAL_TOOL_CALLS} verbs.")
+    if goal.left_s() <= 0:
+        await stop_body(settings)
+        return _halt(TIMEOUT, "This goal has run out of time.")
+    if not goal.alone and not await real_players(settings):
+        await stop_body(settings)
+        return _halt(PAUSED, "Nobody is online, so the goal is paused.")
+    return None
+
+
 def build_bot_handlers(
-    settings: Any, maker: async_sessionmaker[AsyncSession]
+    settings: Any, maker: async_sessionmaker[AsyncSession], blobs: BlobStore | None = None
 ) -> dict[str, ToolHandler]:
-    """The bot's tools: each sends one verb inside a running goal, under the goal's caps."""
+    """The bot's tools: each sends one verb inside a running goal, under the goal's caps,
+    and `bot_look` draws the bot's view as a picture (textured with the box's set, kept in
+    `blobs`, when it has one)."""
 
     def handler(tool: str) -> ToolHandler:
         verb = TOOL_VERBS[tool]
@@ -375,15 +420,9 @@ def build_bot_handlers(
             goal = _goal.get()
             if goal is None:
                 raise ValueError("the bot's verbs run only inside a bot goal")
-            goal.calls += 1
-            if goal.calls > GOAL_TOOL_CALLS:
-                return _halt(TOOL_CAP, f"This goal has used its {GOAL_TOOL_CALLS} verbs.")
-            if goal.left_s() <= 0:
-                await stop_body(settings)
-                return _halt(TIMEOUT, "This goal has run out of time.")
-            if not goal.alone and not await real_players(settings):
-                await stop_body(settings)
-                return _halt(PAUSED, "Nobody is online, so the goal is paused.")
+            stop = await _gate(settings, goal)
+            if stop is not None:
+                return stop
             args = check_args(tool, arguments)
             if verb == "say":
                 if goal.says >= SAYS_PER_GOAL:
@@ -415,7 +454,40 @@ def build_bot_handlers(
 
         return run
 
-    return {tool: handler(tool) for tool in TOOL_VERBS}
+    async def look(arguments: dict, ctx: ToolContext) -> str:
+        goal = _goal.get()
+        if goal is None:
+            raise ValueError("the bot's verbs run only inside a bot goal")
+        stop = await _gate(settings, goal)
+        if stop is not None:
+            return stop
+        _only(arguments or {}, set(), "bot_look")
+        if goal.looks >= LOOKS_PER_GOAL:
+            return ToolOutput(
+                f"Not looked: a goal looks at most {LOOKS_PER_GOAL} times.",
+                result_brief="looked too much",
+                failed=True,
+            )
+        goal.looks += 1
+        try:
+            view = await mc_bot.look(settings)
+            atlas = await textures.atlas(settings, blobs) if blobs is not None else None
+            png = await mc_bot.picture(view, "pov", "PNG", atlas)
+        except HTTPException as exc:
+            return ToolOutput(f"No picture: {exc.detail}", result_brief="no picture", failed=True)
+        line = view_line(view)
+        goal.note(f"look -> {line}")
+        waited = await owner_turns.wait_idle(goal.deadline, clock=goal.clock)
+        halt = None if waited else TIMEOUT
+        return ToolOutput(
+            f"The picture is what you see from your eyes now. In view, {line}.",
+            result_brief="looked",
+            images=(LlmImage("image/png", base64.b64encode(png).decode()),),
+            halt=halt,
+            hold_round=halt is not None,
+        )
+
+    return {**{tool: handler(tool) for tool in TOOL_VERBS}, "bot_look": look}
 
 
 def _halt(reason: str, why: str) -> ToolOutput:
