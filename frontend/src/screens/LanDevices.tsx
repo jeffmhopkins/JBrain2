@@ -34,6 +34,7 @@ import {
   DAY,
   type DeviceStatus,
   type LanEvent,
+  MINUTE,
   type Tone,
   WAITS,
   clip,
@@ -41,16 +42,18 @@ import {
   daysBefore,
   deviceStatus,
   dur,
+  durShort,
+  gaps,
   liveWatch,
   midnights,
   normalMac,
-  pct,
   privateMac,
+  share,
   stretches,
   ticks,
   transitions,
   unknownFrom,
-  uptime,
+  watchedTime,
   weekday,
   when,
 } from "./lanTime";
@@ -296,6 +299,29 @@ function lanesOf(data: LanDevices, now: number): Lane[] {
   }));
 }
 
+/** A lane's share over the time shown, and the watched time of it spent offline. */
+function LaneShare({ t }: { t: ReturnType<typeof watchedTime> }) {
+  return (
+    <span className="lan-r lan-faint">
+      · {share(t)}
+      {t !== null && t.offline >= MINUTE ? ` · ${durShort(t.offline)} off` : ""}
+    </span>
+  );
+}
+
+/** A day's share, the main figure, with its offline time small under it: a dash when none
+ *  of the day was watched, nothing under a minute (as the lanes leave it out). */
+function DayShare({ t }: { t: ReturnType<typeof watchedTime> }) {
+  return (
+    <span className="lan-pc">
+      {share(t)}
+      <span className="lan-off">
+        {t === null ? "—" : t.offline >= MINUTE ? durShort(t.offline) : ""}
+      </span>
+    </span>
+  );
+}
+
 /** The top of Home network: the lanes, Watch a device, and the comings and goings. */
 export function WatchedSection({
   data,
@@ -395,9 +421,7 @@ export function WatchedSection({
                     <Dot tone={l.status.tone} />
                     <span className="lan-n">{l.device.name}</span>
                     <span className={`lan-r ${TONE_TEXT[l.status.tone]}`}>{l.status.short}</span>
-                    <span className="lan-r lan-faint">
-                      · {pct(uptime(l.st, l.created, shareFrom, to, upTo))}
-                    </span>
+                    <LaneShare t={watchedTime(l.st, l.created, shareFrom, to, upTo)} />
                   </span>
                   <span className="lan-bar">
                     <Strip
@@ -666,8 +690,17 @@ export function LanDevicePage({
   // The stretches listed are the picked lane's whole day, however far the lanes are zoomed.
   const dayStart = day?.start ?? daysBefore(now, 0);
   const dayAgo = day?.ago ?? 0;
-  const onToday = clip(st, dayStart, daysBefore(now, dayAgo - 1), now).reverse();
-  const total = onToday.reduce((t, [a, b]) => t + b - a, 0);
+  const dayEnd = daysBefore(now, dayAgo - 1);
+  const onToday = clip(st, dayStart, dayEnd, now).reverse();
+  // The day's offline time is the watched time it wasn't online, as its share counts it.
+  const dayTime = watchedTime(st, created, dayStart, dayEnd, upTo);
+  // Each gap as a row between the stretches; under a minute (the first check after adding
+  // it, a blip between two rounds) is no row.
+  const away = gaps(st, created, dayStart, dayEnd, upTo).filter(([a, b]) => b - a >= MINUTE);
+  const rows = [
+    ...onToday.map(([a, b]) => ({ a, b, on: true })),
+    ...away.map(([a, b]) => ({ a, b, on: false })),
+  ].sort((x, y) => y.a - x.a);
 
   async function change(patch: Parameters<typeof api.changeLanDevice>[1], done?: string) {
     try {
@@ -717,7 +750,7 @@ export function LanDevicePage({
           <div className="hn-faint">{status.line}</div>
         </div>
         <div className="lan-week">
-          <div className="lan-big">{pct(uptime(st, created, shareFrom, now, upTo))}</div>
+          <div className="lan-big">{share(watchedTime(st, created, shareFrom, now, upTo))}</div>
           <div className="hn-faint">
             {created > shareFrom ? "since you started watching it" : "this week"}
           </div>
@@ -768,7 +801,7 @@ export function LanDevicePage({
               missedFrom={x.ago === 0 ? status.missedFrom : null}
               unknownFrom={x.ago === 0 ? gone : null}
             />
-            <span className="lan-pc">{pct(uptime(st, created, x.from, x.to, upTo))}</span>
+            <DayShare t={watchedTime(st, created, x.from, x.to, upTo)} />
           </button>
         ))}
         {win !== null && (
@@ -786,8 +819,8 @@ export function LanDevicePage({
         )}
         <p className="lan-hint">
           {win === null
-            ? "Each day midnight to midnight; the share it answered on the right."
-            : `Each day ${clock(top.from)} to ${clock(top.to)}; the share it answered then on the right.`}
+            ? "Each day midnight to midnight; the share it answered on the right, the time offline under it."
+            : `Each day ${clock(top.from)} to ${clock(top.to)}; the share it answered then on the right, the time offline under it.`}
           {created > (days[DAY_LANES - 1]?.from ?? top.from)
             ? " A day you started watching it on counts from then."
             : ""}{" "}
@@ -795,20 +828,34 @@ export function LanDevicePage({
         </p>
       </section>
       <div className="lan-hrow">
-        <h2 className="hn-h">{dayName(dayAgo, dayStart)} · online</h2>
-        <span className="hn-faint">
-          {onToday.length} stretch{onToday.length === 1 ? "" : "es"} · {dur(total)}
+        <h2 className="hn-h lan-nowrap">{dayName(dayAgo, dayStart)}</h2>
+        <span className="hn-faint lan-daytotal">
+          {dur(dayTime?.online ?? 0)} online
+          {dayTime && dayTime.offline >= MINUTE ? ` · ${dur(dayTime.offline)} offline` : ""}
         </span>
       </div>
       <section className="hn-card lan-list">
-        {onToday.length ? (
-          onToday.map(([a, b]) => (
-            <div key={a} className="lan-away">
-              <Dot tone="ok" />
-              {clock(a)} → {b === now && d.online ? <span className="lan-ok">now</span> : clock(b)}
-              <span className="lan-d">{dur(b - a)}</span>
-            </div>
-          ))
+        {rows.length ? (
+          rows.map((r) =>
+            r.on ? (
+              <div key={`on-${r.a}`} className="lan-away">
+                <Dot tone="ok" />
+                {clock(r.a)} →{" "}
+                {r.b === now && d.online ? <span className="lan-ok">now</span> : clock(r.b)}
+                <span className="lan-onw">online</span>
+                <span className="lan-d">{dur(r.b - r.a)}</span>
+              </div>
+            ) : (
+              <div key={`off-${r.a}`} className="lan-away lan-gap">
+                <Dot tone="bad" />
+                <span>
+                  {clock(r.a)} → {r.b === upTo && upTo === now ? "now" : clock(r.b)}
+                </span>
+                <span className="lan-gapw">offline</span>
+                <span className="lan-d">{dur(r.b - r.a)}</span>
+              </div>
+            ),
+          )
         ) : (
           <p className="hn-empty">Not online that day.</p>
         )}

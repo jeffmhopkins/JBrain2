@@ -7597,11 +7597,25 @@ part, whose banners stay with it (`screens/LanDevices.tsx`, `screens/LanStrip.ts
   over 150 s old) or *Location sharing is off* (steel; nothing is checked while it is). Either
   way the lanes turn gray from the last check that looked, and that gray is left out of every
   share rather than counted as away.
+- **Downtime is the watched time it wasn't online** [decided] (owner, 2026-12-29: "Wi-Fi devices
+  should also show the amount of downtime in hours too"). Each lane's share reads *· 43% · 2h
+  35m off*, a day lane has it under its share, and the picked day says it in full. Time before
+  watching began (the device's first check, when that came within 90 s of adding it, else
+  when it was added), and the gray, count as neither online nor offline, so a device online
+  since its first check reads 100% with no offline row. Downtime under a minute is not
+  shown; with a minute or more the share never reads 100% (`pct` holds it at 99%), so the
+  share and the *off* text always agree, and Brain's Wi-Fi tools read it the same way. The
+  share, the downtime, the day's totals and the rows always add up: one pass over the
+  stretches, merged where they overlap (`lanTime.watchedTime` and `gaps`).
 - **A device** (back chevron, its name, a rename pencil): a head card (kind tile, the state word
   in its tone with its line, the week's share large on the right); **Each day**, seven day lanes
-  midnight to midnight with each day's share, today first and picked (steel tint), tap a day;
-  **{Day} · online**, its stretches *12:50 PM → 2:05 PM* with their length (*→ now* in green for
-  the open one); **Settings**: *Wait before offline* as a `PickOne` of 1, 2, 3, 5, 10, 15 min
+  midnight to midnight with each day's share, and its time offline small under it in muted rose
+  (*2h 35m*; a dash for a day it wasn't watched), today first and picked (steel tint), tap a
+  day; **{Day}** with *1 h 58 min online · 2 h 35 min offline*, then its stretches *12:50 PM →
+  2:05 PM* each with an *online* word in muted green and its length (*→ now* in green for the
+  open one), and between them each gap a minute or longer as an *offline* row (rose dot, the
+  word in muted rose), newest first: one alternating timeline, like a person's day of home
+  and traveling; **Settings**: *Wait before offline* as a `PickOne` of 1, 2, 3, 5, 10, 15 min
   (*checked every 30 s*; phones 5, other devices 1; the box's floor is 60 s), two switch
   rows, one push each way (owner, 2026-12-29: "I want options for push on off and on network
   separate"): *Left the Wi-Fi* and *Back on the Wi-Fi*, each *A push to this phone* or

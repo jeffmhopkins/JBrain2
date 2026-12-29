@@ -430,3 +430,25 @@ def test_only_the_brain_chat_is_offered_them() -> None:
             continue
         got = registry.allowed_names(("general", "location"), profile.tools, profile.extra_tools)
         assert got == set(), name
+
+
+def test_a_share_with_a_minute_down_never_reads_100() -> None:
+    # Four minutes off in a day rounds to 100%; the screens say 99%, and so do the tools.
+    assert lantools._pct((1 - 240 / 86400, 240.0)) == "99%"
+    # Under a minute down is no downtime the screens show: it rounds as it is.
+    assert lantools._pct((1 - 30 / 86400, 30.0)) == "100%"
+    assert lantools._pct((1.0, 0.0)) == "100%"
+    assert lantools._pct((0.43, 9000.0)) == "43%"
+    assert lantools._pct(None) == "no share yet"
+
+
+def test_the_seconds_before_the_first_check_are_not_downtime() -> None:
+    added = NOW - timedelta(hours=4)
+    first = Span(added + timedelta(seconds=40), NOW, None, None)
+    share = lantools._share([first], added, NOW - timedelta(days=1), NOW)
+    assert share is not None and share[1] == 0
+    assert lantools._pct(share) == "100%"
+    # A first stretch long after adding it (the box was down) is time away.
+    late = Span(added + timedelta(hours=1), NOW, None, None)
+    share = lantools._share([late], added, NOW - timedelta(days=1), NOW)
+    assert share is not None and lantools._pct(share) == "75%"
