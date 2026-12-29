@@ -22,6 +22,7 @@ import structlog
 
 from jbrain.agent.chat_message_pass import ASK_BACK, LINK_BACK, AskBackPass, ChatMessagePass
 from jbrain.agent.chat_search_pass import ChatSearchPass, mentions_past_chats
+from jbrain.agent.compaction import InTurnCompaction
 from jbrain.agent.contracts import (
     ChatEvent,
     DoneEvent,
@@ -1363,6 +1364,12 @@ class AgentLoop:
         self._notes_may_ask = False
         self._spoken = False
         self._owner_voice = False
+        self._compaction: InTurnCompaction | None = None
+
+    def allow_compaction(self, compaction: InTurnCompaction | None) -> None:
+        """Compact the streamed turn's context once, past the compaction's size
+        (agent/compaction.py). Every turn that sets none stays append-only to the end."""
+        self._compaction = compaction
 
     def speak_aloud(self, spoken: bool, *, owner_voice: bool = False) -> None:
         """Whether this turn's answer is spoken, for `ToolContext.spoken`, and whether the
@@ -2194,8 +2201,14 @@ class AgentLoop:
         loop_retries = 0
         cut_retries = 0
         nudge: str | None = None
+        # The last step's prompt and output, which is what the next step's context holds
+        # before its new results: what a compaction is measured against.
+        context_tokens = 0
 
         for _step in range(self._g.max_steps):
+            if self._compaction is not None and self._compaction.due(context_tokens):
+                messages = await self._compaction.compact(messages)
+                log.info("agent.compacted", run_id=run_id, step=_step, tokens=context_tokens)
             turn: LlmTurn | None = None
             prose.mark()
             # Whether this round followed some answer, for a reclassified round to put back.
@@ -2389,6 +2402,7 @@ class AgentLoop:
                 return
             spent_call = _billable_tokens(turn)
             last_real_input = turn.usage.input_tokens  # floor for the next step's live ticks
+            context_tokens = turn.usage.input_tokens + turn.usage.output_tokens
             cost += spent_call
             if tree is not None:
                 tree.charge(spent_call)

@@ -1066,8 +1066,8 @@ def test_a_pooled_models_slots_and_window_are_fixed_on_the_debug_twin() -> None:
             resp = client.put(url, headers=_auth(key), json={"slots": change})
             assert resp.status_code == 409 and "slot count is fixed" in resp.json()["detail"]
         assert "llm_local_parallel_slots" not in store.values
-        resp = client.put(url, headers=_auth(key), json={"slots": 11})
-        assert {m["id"]: m for m in resp.json()["local_models"]}[flash]["parallel_slots"] == 11
+        resp = client.put(url, headers=_auth(key), json={"slots": 12})
+        assert {m["id"]: m for m in resp.json()["local_models"]}[flash]["parallel_slots"] == 12
         window = f"/api/debug/llm/local-models/{flash}/context-window"
         resp = client.put(window, headers=_auth(key), json={"context_window": 65536})
         assert resp.status_code == 409 and "context window is fixed" in resp.json()["detail"]

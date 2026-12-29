@@ -420,6 +420,7 @@ from jbrain.mapplaces import SqlMapPlaces
 from jbrain.mapplaces.loader import PlaceLoader
 from jbrain.media import ffmpeg_available
 from jbrain.medical import refs as medical_refs
+from jbrain.minecraft.botbrain import BotBrain, bot_executor, build_bot_handlers
 from jbrain.minecraft.changelog import Changelog as MinecraftChangelog
 from jbrain.minecraft.door import DaveDoor, run_dave_door
 from jbrain.minecraft.sessions import SessionDrain, run_session_drain
@@ -2239,6 +2240,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 **build_minecraft_wormhole_handlers(maker, settings, settings_store),
                 **build_minecraft_markers_handlers(maker, settings, settings_store),
                 **build_minecraft_admin_handlers(settings, app.state.agent_proposals),
+                **build_bot_handlers(settings, maker),
             },
             moltbook_handlers=moltbook_handlers,
             moltbook_write_handlers=moltbook_write_handlers,
@@ -2598,6 +2600,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # The travel log (§T1): position samples into trails and per-player fog of war,
         # recorded from now so the maps (M8) and timeline (M8a) have history to draw.
         minecraft_track_task = asyncio.create_task(run_track_drain(TrackDrain(maker, settings)))
+        # The Minecraft bot's brain (MINECRAFT_BOT_PLAN.md §B2): a goal from the debug API is one
+        # headless minecraft_bot turn on its own lane, one at a time, canceled at shutdown.
+        app.state.bot_brain = BotBrain(
+            maker,
+            settings,
+            sessions=app.state.agent_sessions,
+            runlog=app.state.agent_runlog,
+            transcript=app.state.agent_transcript,
+            executor=bot_executor(app.state.llm_router, app.state.agent_registry),
+            owner_principal_id=lambda: _owner_principal_id(maker),
+        )
         # The in-game door (§M5/§P2): each `/jb:dave` question is a headless Minecraft_Dave
         # turn in the asker's own session, at player tier, answered by a private tellraw.
         minecraft_door_task = asyncio.create_task(
@@ -3199,6 +3212,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         minecraft_drain_task.cancel()
         minecraft_track_task.cancel()
         minecraft_door_task.cancel()
+        app.state.bot_brain.cancel()
         jmolt_integrity_loop_task.cancel()
         await app.state.jmolt_night_lane.drain()
         plan_continuation_task.cancel()
@@ -3269,6 +3283,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         for lt in live_turns:
             lt.cancel()
         tasks += [lt.task for lt in live_turns if getattr(lt, "task", None) is not None]
+        # A bot goal canceled above stops its verb and closes its run row in its own cleanup,
+        # which needs the engine too (MINECRAFT_BOT_PLAN.md §B2).
+        if app.state.bot_brain.task is not None:
+            tasks.append(app.state.bot_brain.task)
         if tasks:
             with suppress(asyncio.TimeoutError):
                 await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), timeout=10.0)

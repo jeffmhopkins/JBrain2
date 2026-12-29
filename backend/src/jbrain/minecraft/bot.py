@@ -11,10 +11,13 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
+from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from jbrain.minecraft import client as mc
 from jbrain.minecraft import markers, places, spawnpoints
 
 DIMS = ("overworld", "nether", "the_end")
@@ -24,6 +27,13 @@ POINTS_MAX = 512
 # protects 8 blocks around it, so the pack's bot_rules.js holds collect and place to
 # NEAR_BLOCKS - 8 of that spot: the two numbers must stay the same on both sides.
 NEAR_BLOCKS = 48
+VERB_ID = r"v[0-9a-f]{16}"
+# The wrapper waits at most this long on a result, under the sidecar client's timeout.
+WAIT_MAX_S = 20.0
+# Protected points go over a few console lines before a collect.
+PROTECT_TIMEOUT_S = 60.0
+# The observe that fixes where the protected points are sent for answers in a tick or two.
+OBSERVE_WAIT_S = 5.0
 
 
 def protected_points(
@@ -98,3 +108,95 @@ def find_place(saved: list[dict[str, Any]], name: str, by: str | None) -> dict[s
         raise ValueError(f"{name} is a saved place of {', '.join(owners)}: say whose (by)")
     p = hits[0]
     return {"name": p["name"], "dim": p["dim"], "x": p["x"], "y": p.get("y"), "z": p["z"]}
+
+
+# ---- driving the body through the wrapper (the debug routes and B2's tools alike) ------
+
+
+async def bot_world(settings: Any) -> dict[str, Any]:
+    """The loaded slot's record, when it is a test world with the bot on; else 409. The
+    wrapper refuses too; checked here first so nothing is read for an owner world."""
+    worlds = await mc.call(settings, "GET", "/worlds")
+    rec = next((s for s in worlds.get("slots", []) if s.get("active")), None)
+    if rec is None or not (rec.get("test") and rec.get("bot")):
+        raise HTTPException(409, "the loaded world isn't a test world with the bot on")
+    return rec
+
+
+async def result(settings: Any, vid: str, wait_s: float) -> dict[str, Any]:
+    """A verb's latest answer, waiting up to `wait_s` (capped at WAIT_MAX_S)."""
+    wait = min(max(wait_s, 0.0), WAIT_MAX_S)
+    return await mc.call(
+        settings,
+        "GET",
+        f"/bot/result/{vid}",
+        params={"wait_s": wait},
+        timeout_s=wait + mc.SIDECAR_TIMEOUT_S,
+    )
+
+
+async def observe_spot(settings: Any) -> dict[str, Any]:
+    """Where a fresh observe says the bot stands, never the wrapper's last-seen position:
+    a protected set is only good for the window around where the bot stands now, and the
+    pack holds collect and place to that window. 409 when there is no answer."""
+    sent = await mc.call(settings, "POST", "/bot/verb", json={"verb": "observe", "args": {}})
+    vid = sent.get("id")
+    if not isinstance(vid, str) or not re.fullmatch(VERB_ID, vid):
+        raise HTTPException(409, "the wrapper didn't take the observe")
+    got = await result(settings, vid, OBSERVE_WAIT_S)
+    obs = got.get("obs") if got.get("status") == "done" else None
+    spot = spot_of(obs)
+    if spot is None:
+        raise HTTPException(409, f"can't tell where the bot is: {got.get('why') or 'no answer'}")
+    return spot
+
+
+async def send_protected(
+    settings: Any, maker: async_sessionmaker[AsyncSession], folder: str
+) -> None:
+    """Send the pack the protected points near the bot. Only those near it, so a busy
+    world never runs past the pack's cap; past it the verb is refused rather than sent
+    with some left out."""
+    spot = await observe_spot(settings)
+    points = near(await gather(maker, folder), spot)
+    if len(points) > POINTS_MAX:
+        raise HTTPException(
+            409, f"{len(points)} protected points near the bot, over the pack's {POINTS_MAX}"
+        )
+    got = await mc.call(
+        settings,
+        "POST",
+        "/bot/protect",
+        json={"points": points, "center": spot},
+        timeout_s=PROTECT_TIMEOUT_S,
+    )
+    if not got.get("loaded"):
+        raise HTTPException(409, "the bot's pack didn't confirm the protected points")
+
+
+async def send_verb(
+    settings: Any,
+    maker: async_sessionmaker[AsyncSession],
+    folder: str,
+    verb: str,
+    args: dict[str, Any],
+) -> dict[str, Any]:
+    """Send one verb as the debug route and the bot's tools both do: `go_to {place, by?}`
+    becomes the saved place's coordinates, and a `collect` or `place` sends the protected
+    points first. Answers the wrapper's id and the pack's first answer. 404/409/422 for a
+    place that can't be named, and the wrapper's own refusals pass through."""
+    args = dict(args)
+    if verb == "go_to" and "place" in args:
+        name, by = args.pop("place"), args.pop("by", None)
+        if not isinstance(name, str) or (by is not None and not isinstance(by, str)):
+            raise HTTPException(422, "place (and by) are names")
+        saved = (await places.for_world(maker, folder))["places"]
+        try:
+            args["place"] = find_place(saved, name, by)
+        except LookupError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+    if verb in ("collect", "place"):
+        await send_protected(settings, maker, folder)
+    return await mc.call(settings, "POST", "/bot/verb", json={"verb": verb, "args": args})

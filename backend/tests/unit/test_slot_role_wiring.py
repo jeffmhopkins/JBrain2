@@ -50,6 +50,8 @@ EXECUTOR_ROLES = {
     "analysis/converse.py": ["SlotRole.WORKSHOP", "SlotRole.WORKSHOP"],
     # A crisis drill is a headless background run like a task; named so the slot is a choice.
     "drill/runner.py": ["SlotRole.SCHEDULED"],
+    # A Minecraft bot goal runs in its own lane (MINECRAFT_BOT_PLAN.md §B2).
+    "minecraft/botbrain.py": ["SlotRole.MINECRAFT_BOT"],
 }
 
 

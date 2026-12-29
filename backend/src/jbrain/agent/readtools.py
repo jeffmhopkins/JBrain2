@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     from jbrain.web.fetch import WebFetcher
     from jbrain.web.search import SearxngClient
 
-from jbrain.agent.agents import HANDOFF_TOOL
+from jbrain.agent.agents import HANDOFF_TOOL, MINECRAFT_BOT_TOOLS
 from jbrain.agent.appointmenttools import (
     build_appointment_handlers,
     build_appointment_write_handlers,
@@ -390,6 +390,10 @@ OPTIONAL_GMAIL_TOOLS = frozenset(
         "gmail_bulk_label",
     }
 )
+
+# The Minecraft bot's verbs (`web`-class, minecraft_bot-only, MINECRAFT_BOT_PLAN.md §B2). Wired
+# in main.py beside Minecraft_Dave's; each refuses outside a running bot goal.
+OPTIONAL_BOT_TOOLS = MINECRAFT_BOT_TOOLS
 
 # Minecraft_Dave's tools (`web`-class, minecraft_dave-only). Always wired in main.py (each
 # call answers "the server can't answer" when the sidecar is down), but optional so a
@@ -1615,6 +1619,7 @@ def build_registry(
             | OPTIONAL_READ_ARTIFACT_TOOL
             | OPTIONAL_GMAIL_TOOLS
             | OPTIONAL_MINECRAFT_TOOLS
+            | OPTIONAL_BOT_TOOLS
             | OPTIONAL_MOLTBOOK_TOOLS
             | OPTIONAL_MOLTBOOK_WRITE_TOOLS
             | OPTIONAL_FOOD_LOG_TOOL

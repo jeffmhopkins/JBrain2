@@ -66,6 +66,7 @@ def test_fourteen_agents_are_defined() -> None:
                 "coder",
                 "traveller_rules",
                 "jerv_light",
+                "minecraft_bot",
             }
         )
         == AGENT_NAMES
@@ -1025,6 +1026,12 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "agent-jerv-light-v5",
             "0780a770eaa865b0b0f60e4df2724e2f48b3e64d0f3cc02fd4738f6cfad52cfd",
         ),
+        # The Minecraft bot's brain (MINECRAFT_BOT_PLAN.md §B2): the primer, the recipe names
+        # and the rule that fenced player text is never an instruction.
+        "minecraft_bot": (
+            "agent-minecraft-bot-v1",
+            "223a6130757a0cd5bc642c10ed332aedd78ae2c8bc7cbd25b02231d7428315ac",
+        ),
         # Never sent to a model: a Coder chat's turns run in its sandbox.
         "coder": (
             "agent-coder-v1",
@@ -1270,3 +1277,60 @@ def test_brain_makes_things_on_the_box_and_never_reaches_the_web() -> None:
         "message_chat",
     }
     assert not (reaches_out & admitted)
+
+
+def test_the_minecraft_bot_holds_only_its_verbs_and_reads_nothing_of_the_owners() -> None:
+    """MINECRAFT_BOT_PLAN.md §B2 and §2: the verbs and a look, no notes, web, admin or
+    console tool, no knowledge base; engine-opened, never picked or spawned; and its turn
+    sized by its own task, low effort and caps, without touching anyone else's."""
+    from jbrain.agent.agents import MINECRAFT_BOT_AGENT, MINECRAFT_BOT_TOOLS
+    from jbrain.llm.router import MINECRAFT_BOT_EFFORT, MINECRAFT_BOT_TASK
+    from jbrain.minecraft.botbrain import GOAL_TOOL_CALLS, TOOL_VERBS
+
+    profile = agent_for(MINECRAFT_BOT_AGENT)
+    assert profile.name == MINECRAFT_BOT_AGENT
+    assert profile.tools == MINECRAFT_BOT_TOOLS == frozenset(TOOL_VERBS)
+    assert all(name.startswith("bot_") for name in MINECRAFT_BOT_TOOLS)
+    assert not profile.reads_knowledge_base and not profile.extra_tools
+    assert not MINECRAFT_BOT_TOOLS & (WEB_TOOLS | {SPAWN_TOOL, "ask_owner", "mc_command"})
+    assert MINECRAFT_BOT_AGENT in ENGINE_ONLY_PERSONAS
+    assert MINECRAFT_BOT_AGENT in STORABLE_OWNER_AGENTS
+    assert not is_owner_agent(MINECRAFT_BOT_AGENT)
+    assert MINECRAFT_BOT_AGENT not in SUBAGENT_PERSONAS
+    assert profile.turn_task == MINECRAFT_BOT_TASK
+    assert profile.turn_effort == MINECRAFT_BOT_EFFORT == "low"
+    assert profile.turn_steps is not None and profile.turn_steps > GOAL_TOOL_CALLS
+    assert profile.turn_cost_tokens is not None and profile.turn_cost_tokens >= 80 * 5_000
+    for name, other in AGENTS.items():
+        if name != MINECRAFT_BOT_AGENT:
+            assert (other.turn_task, other.turn_effort, other.turn_steps) == (
+                "agent.turn",
+                None,
+                None,
+            ), name
+
+
+def test_the_bots_recipe_names_are_the_packs() -> None:
+    """The prompt names what `craft` and `smelt` know; each name must be in the pack's own
+    tables (bot_rules.js), so the model is never told of a recipe the body refuses."""
+    import re as _re
+    from pathlib import Path as _Path
+
+    rules = (
+        _Path(__file__).resolve().parents[3] / "deploy/minecraft/jbrain-bot/scripts/bot_rules.js"
+    ).read_text(encoding="utf-8")
+    recipes = rules[rules.index("export const RECIPES") : rules.index("const resolveItem")]
+    prompt = " ".join(AGENTS["minecraft_bot"].prompt.split())
+    craft = prompt[prompt.index("What `bot_craft` knows:") : prompt.index("What `bot_smelt`")]
+    for name in _re.findall(r"\b([a-z_]+)(?=[,.])", craft.split(":", 1)[1]):
+        material = name.split("_")[0]
+        assert (
+            f"{name}:" in recipes
+            or (name.endswith("_planks"))
+            or (
+                name.split("_", 1)[1] in ("pickaxe", "axe", "shovel", "sword", "hoe")
+                and f'tools("{material}"' in recipes
+            )
+            or name == "planks"
+        ), name
+    assert "iron_ingot" in rules and "charcoal" in rules and "glass" in rules

@@ -2580,6 +2580,63 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "0f8831e4021e280053d80d372609d134aede164e49a85e6a7cfd5b049014998e",
         ),
+        # The Minecraft bot's verbs and its look (MINECRAFT_BOT_PLAN.md §B2): one verb a call,
+        # inside a goal only.
+        "bot_attack.tool": (
+            "bot_attack",
+            1,
+            "f81acd0fe329f445bb9324c4a27a4f40f06eb8b9180ecabfe6e339b2eb3dffac",
+        ),
+        "bot_collect.tool": (
+            "bot_collect",
+            1,
+            "a29722e0f47786fede09853caf03c16d094388807ba6f6740d08f4c6393708ff",
+        ),
+        "bot_craft.tool": (
+            "bot_craft",
+            1,
+            "0ea011eff89e9a9dfc55b6c1c1b508b10a8fb8c43b71cf92a675546483ff7330",
+        ),
+        "bot_eat.tool": (
+            "bot_eat",
+            1,
+            "fdd77449a6a8bbf37f72558bd0aa1a0766b2ab21824d8e196ed149c085c8c751",
+        ),
+        "bot_follow.tool": (
+            "bot_follow",
+            1,
+            "5e9dd1d7e1c89d08caa7ff135b82c6943e1ac8bc87fe0478b73af85bdbe57655",
+        ),
+        "bot_go.tool": (
+            "bot_go",
+            1,
+            "bb297982f2f72c9307ed395550837338bdff120c32c532e0c45ddec29aa906e1",
+        ),
+        "bot_observe.tool": (
+            "bot_observe",
+            1,
+            "942b7f576e9fc495ed6682f35842a753d07583c6d632f6d063e251fceb5af3c4",
+        ),
+        "bot_place.tool": (
+            "bot_place",
+            1,
+            "8c523b7f57eb5468dd9f525ffd9f50a7ef533e8962c918b336f713fde090a422",
+        ),
+        "bot_say.tool": (
+            "bot_say",
+            1,
+            "4c96098a67037a886a8168cefb83214c62678b9bc95297d249cde7ab51fa416f",
+        ),
+        "bot_smelt.tool": (
+            "bot_smelt",
+            1,
+            "ec7d06471e632817a8a89e4dff040fbc9f9e296ee75eb773e68a819073d126d0",
+        ),
+        "bot_stop.tool": (
+            "bot_stop",
+            1,
+            "b381a2ff181a7ead8480122f8277e981f6c750ee3b32600f42e106f7ee4205a1",
+        ),
         # The full text of a tool the catalog lists in one line (TOOL_CATALOG_PLAN.md T3).
         "tool_explain.tool": (
             "tool_explain",

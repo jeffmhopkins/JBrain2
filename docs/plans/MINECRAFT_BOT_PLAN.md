@@ -651,6 +651,57 @@ After B1b, since it builds on B1a's verbs (owner's direction, 2026-12-28).
 - **Done when** the daylight wood-to-pickaxe goal finishes on the box in at most 40 model
   calls and 10 minutes, at least two runs out of three, and the numbers are written here. If
   it doesn't, the numbers and where it stalled go to the owner before B3.
+- **Built (B2, 2026-12-29; waiting for the box):**
+  - **The agent** is `minecraft_bot` (`agents.py`, `minecraft_bot.prompt`): the eleven tools
+    above and nothing else, no knowledge base, engine-only (a goal opens its session; no
+    picker offers it). Its tools are `web`-class sidecars, so no wildcard agent can hold one,
+    and each refuses outside a running goal. The handlers are `minecraft/botbrain.py`; each
+    verb goes through `minecraft/bot.py`'s `send_verb`, the same path, saved-place lookup
+    and protected-points send the debug console's verb route now uses too.
+  - **A goal** is one turn on `LoopTurnExecutor` (`BotBrain.play`). The first message is the
+    goal and the first observation. The primer and the recipe names are in the system
+    prompt, which never changes, so it stays cached across goals. Each tool result is one
+    outcome line from the pack's own fields, then the fresh observation, with each
+    `{"untrusted": …}` value taken out and fenced on its own (`obs_text`).
+  - **The knobs** are on `AgentProfile` (`turn_task`, `turn_effort`, `turn_steps`,
+    `turn_cost_tokens`), read by `LoopTurnExecutor`. Every other persona leaves them at their
+    defaults, so its turns are sized from `agent.turn` exactly as before. The bot runs on its
+    own router task, `agent.minecraft_bot` (which follows `agent.turn`'s model, like jerv
+    light's), at `low` on every call, with 84 rounds and 640,000 cost tokens (8k a step).
+  - **Its lane** is `SlotRole.MINECRAFT_BOT`, capped at 65,536 on every pool. Its warm slot
+    is freed third, after the small and browse ones.
+  - **The caps**, all in code: the 81st verb, and the first after 20 minutes, end the turn
+    (`tool_cap`, `timeout`), with a 60 s hard backstop over the whole goal. One goal runs
+    at a time (409). There are 10 in any 24 hours, counted from the run log (429). `say`
+    is held to 5 lines a goal. The owner's turns are a roster (`agent/owner_turns.py`)
+    that `/chat` opens and closes around each turn. Before its first step a goal waits
+    for it to empty, and so does each tool after its verb, since a model call always
+    follows a result. A tool that finds nobody but the bot online `stop`s the verb and
+    ends the turn `paused`. Model calls are `model_calls.about(activity=GAMES,
+    kind="minecraft_bot", via=DEBUG_TOKEN)`.
+  - **The compaction** is `agent/compaction.py`, hooked into `AgentLoop`
+    (`allow_compaction`). Before each model call, if the last step's prompt and output
+    passed 48,000 tokens, the context becomes the opening message plus a summary of
+    what's done and what's left, once per turn. The summary is a low-effort call over the
+    goal's step log (each verb, its arguments and the pack's outcome line, never the
+    observations, so no player text is restated), falling back to the log's tail.
+  - **The routes** are `POST /api/debug/minecraft/bot/goal` (202 with the run id),
+    `GET …/bot/runs` and `GET …/bot/runs/{id}`, each with a `DEBUG_ACCESS.md` row. Runs
+    are `app.runs` rows of each goal's own session, so there is no new table. Migration
+    0422 adds `minecraft_bot` to the two agent CHECKs. The on-box steps are
+    `MINECRAFT_HOME_TEST.md`, "The bot's brain (B2)".
+  - **Changes from the text above:**
+    - Flash-Next's pool now serves 12 slots, not 11, because `KvPool` needs a slot per role
+      and its 11 were all taken. On a Flash-Next box this orphans the saved prefix files
+      once. Qwen4's 14 are unchanged. The eviction ranks are renumbered with their order
+      kept.
+    - The daily cap is a rolling 24 hours, since the box's day has no fixed time zone here.
+    - A goal spawns the body when `observe` says there is none, so "from a fresh spawn"
+      needs no separate step.
+    - `bot_place` takes `x`, `y`, `z` beside `block`, not a nested `at`, as flat arguments
+      are easier for a small model.
+    - `bot_attack` checks only the id's shape. The mob list stays the wrapper's and the
+      pack's, which already refuse a mob off it.
 
 ### B2b — Home base: a bot that lives in the world (owner, 2026-12-28)
 

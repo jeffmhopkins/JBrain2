@@ -256,3 +256,36 @@ the plan's B1b bullets, the guesses first.
    the ravine is expected until B1c's pillaring. Write the answers into the plan's
    "Built (walking fallback)" guesses.
 7. `despawn`, then turn the switch off and load the owner's world back.
+
+## The bot's brain (B2)
+
+The goals of `../plans/MINECRAFT_BOT_PLAN.md` §B2, on the bot test world from "The bot
+(B0)" (loaded, Beta APIs on, the switch on). The owner must be online in that world: a goal
+pauses when nobody but the bot is. Every goal is
+`POST /api/debug/minecraft/bot/goal {"goal": …}`, which answers with a `run_id` at once;
+`GET /api/debug/minecraft/bot/runs/{run_id}` shows it as it goes and when it ends
+(`running`, `stop_reason`, `run_steps`, `transcript`), and `GET …/bot/runs` lists them all.
+The model calls are on Box vitals under Games as `minecraft_bot`. Write the numbers back
+into the plan's B2 section.
+
+1. **The first goal, in daylight.** From a fresh spawn (`time set day`, `difficulty
+   easy`, `despawn` first so the goal spawns a new body):
+   `{"goal": "get 10 oak logs, make a crafting table and a wooden pickaxe"}`. Poll
+   `…/bot/runs/{run_id}` until `running` is false. Record whether it ends `end_turn` with
+   the pickaxe in `obs.inv` (the last tool result in the transcript shows it), the wall
+   time (`seconds`), the model calls (the `model` rows in `run_steps`), the prefill and
+   decode tokens (Box vitals' calls for the run), and the verb where it got stuck if it
+   did. Run it three times; done is at most 40 model calls and 10 minutes in two of three.
+2. **The same goal at night.** `time set night`, the same goal. Note any `reflex` in the
+   tool results and whether it still finishes.
+3. **`{"goal": "get 3 iron ingots"}`.** Note how far it gets (stone tools, an ore found,
+   a furnace placed) and where it stops.
+4. **The caps.** Start a goal and, while it runs, post a second: 409. Log out of the
+   world mid-goal: within one verb it ends `paused` and the bot stands still. Send a chat
+   message in the PWA mid-goal: the goal's next model call waits for that chat turn to
+   finish (its `run_steps` times show the gap).
+5. **A long goal compacts once.** A goal of many steps (`"collect 64 oak logs, 64
+   cobblestone and 20 sand, then make a chest and a furnace"`) passes the 48k mark: the
+   api log (`GET /api/debug/logs/api`) has one `agent.compacted` line for its run, and its
+   later steps keep running.
+6. `despawn`, then turn the switch off and load the owner's world back.

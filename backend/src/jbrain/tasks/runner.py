@@ -25,10 +25,11 @@ from jbrain.agent.camera_alerts import MAX_LINE_CHARS, without_links
 from jbrain.agent.chat_message_pass import AskBackPass
 from jbrain.agent.chat_search_pass import ChatSearchPass
 from jbrain.agent.clock import now_block
+from jbrain.agent.compaction import InTurnCompaction
 from jbrain.agent.contracts import ChatEvent, UsageEvent
 from jbrain.agent.health_pass import HealthStatsPass
 from jbrain.agent.location_pass import LocationPass
-from jbrain.agent.loop import AgentLoop, AgentResult, guardrails_for_effort
+from jbrain.agent.loop import AgentLoop, AgentResult, Guardrails, guardrails_for_effort
 from jbrain.agent.owner_notes import OwnerInbox
 from jbrain.agent.readtools import canvas_hidden_tools, compose_hidden_tools
 from jbrain.agent.runlog import AgentRunLog, StepTally
@@ -184,6 +185,9 @@ class LoopTurnExecutor:
     # Where the owner is for a turn nobody typed (`locations/turnposition.py`): set for the
     # owner's own background turns, left None where no position belongs (drills, notes).
     position: OwnerTurnPosition | None = None
+    # A fresh once-per-turn compaction for each turn (agent/compaction.py), for an executor
+    # whose turns run long (the Minecraft bot's); None keeps every turn append-only.
+    compaction: Callable[[], InTurnCompaction] | None = None
 
     async def run_turn(
         self,
@@ -211,12 +215,15 @@ class LoopTurnExecutor:
         health_stats: HealthStatsPass | None = None,
         location_access: LocationPass | None = None,
     ) -> ExecutedTurn:
-        effort = await self.router.effective_reasoning_effort("agent.turn")
+        # A persona with its own sizing (`AgentProfile.turn_*`, the Minecraft bot) runs on its
+        # own task at its own level; every other turn is sized from agent.turn as before.
+        task = profile.turn_task
+        effort = profile.turn_effort or await self.router.effective_reasoning_effort(task)
         # The context window the turn runs against — the meter's denominator, resolved exactly
         # as /chat does. Passing it into run_stream is what makes the loop EMIT UsageEvents on
         # this path (the loop suppresses them when the window is None); without it a continuation
         # streamed to a reattached client left the context meter frozen at the last /chat value.
-        context_window = await self.router.context_window("agent.turn", slot_role=self.slot_role)
+        context_window = await self.router.context_window(task, slot_role=self.slot_role)
         # The loop yields ChatEvents, not the step/cost tallies the run summary needs,
         # so count them as the loop records each step (as /chat does).
         tally = StepTally(recorder)
@@ -226,6 +233,11 @@ class LoopTurnExecutor:
         guardrails = guardrails_for_effort(
             effort, scale=profile.budget_multiplier, supervised=supervised
         )
+        if profile.turn_steps is not None:
+            guardrails = Guardrails(
+                max_steps=profile.turn_steps,
+                max_cost_tokens=profile.turn_cost_tokens or Guardrails.max_cost_tokens,
+            )
         # The model-gated canvas trio, hidden exactly as /chat and the WarmKeeper's prime hide
         # it. Without this provider the loop hides NOTHING, so a scheduled task or a plan
         # continuation sends a tool array three entries longer than the primed prefix — and
@@ -243,6 +255,8 @@ class LoopTurnExecutor:
             # tool array once per turn, so this is the one place they can be left out.
             hidden_tools_provider=compose_hidden_tools(canvas_hidden | hidden_tools),
             slot_role=self.slot_role,
+            task=task,
+            effort_override=profile.turn_effort,
             # A step of a plan the owner approved in chat is their own work, watched or not: it
             # gets the room their chat turn would (`router._output_budget`). A 16k cap cut a
             # figure step off mid-think, unwatched only because the app had not polled in the
@@ -252,7 +266,7 @@ class LoopTurnExecutor:
         # The same tool set /chat offers this model, so a plan step or task extends the prefix
         # the keeper primed (watch_video only for a model that watches video), and the pictures
         # and clips its tools return reach a model that can see them, as in chat.
-        sees = await self.router.supports_vision("agent.turn")
+        sees = await self.router.supports_vision(task)
         loop.see_tool_images(sees)
         if owner_notes is not None:
             # A picture the owner attaches to a message mid-step goes to a model that sees it.
@@ -274,11 +288,13 @@ class LoopTurnExecutor:
         # switch.
         if location_access is not None:
             loop.allow_location_access(location_access)
-        takes_video = sees and await self.router.supports_video("agent.turn")
-        watches = sees and await self.router.watches_video("agent.turn")
+        takes_video = sees and await self.router.supports_video(task)
+        watches = sees and await self.router.watches_video(task)
         loop.see_tool_videos(takes_video, stills=watches and not takes_video)
         loop.allow_ask_back(ask_back)
         loop.reveal(reveal)
+        if self.compaction is not None:
+            loop.allow_compaction(self.compaction())
         # `root_tree` seeds this turn as the ROOT of a sub-agent fan (depth 0), exactly as /chat
         # does — the budget sized off the turn's own per-turn cap. Without it `ctx.tree` is None,
         # and `spawn_subagent` refuses with "only available in an interactive owner turn",

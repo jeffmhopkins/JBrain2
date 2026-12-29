@@ -805,7 +805,7 @@ async def test_go_to_a_place_sends_its_coordinates_not_its_name(
             ]
         }
 
-    monkeypatch.setattr(mc.places, "for_world", for_world)
+    monkeypatch.setattr(mc.mc_bot.places, "for_world", for_world)
     req = _bot_req()
     with pytest.raises(HTTPException) as exc:
         await mc.minecraft_bot_verb(

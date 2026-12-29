@@ -100,6 +100,10 @@ TASK_DEFAULTS: dict[str, str] = {
     # apart. On the default route it follows agent.turn (`_follows_primary`); a pick of its own
     # in Settings still wins.
     "agent.voice_turn": DEFAULT_SPEC,
+    # The Minecraft bot's goal turn (docs/plans/MINECRAFT_BOT_PLAN.md §B2): its own task so it
+    # runs in its own role (`SlotRole.MINECRAFT_BOT`) at its own level, and the call log
+    # tells it apart. Follows agent.turn on the default route, like jerv light's.
+    "agent.minecraft_bot": DEFAULT_SPEC,
     # jerv's `analyze_image` tool: a vision read the turn delegates so a text-only
     # agent model (e.g. local gpt-oss) can still "see" an attached/generated image.
     # An operator with a text-only primary model points it at a local vision model
@@ -227,6 +231,7 @@ TASK_REASONING_BUCKET: dict[str, str] = {
     "pet.turn": "low",
     "pet.thought": "low",
     "agent.voice_turn": "low",
+    "agent.minecraft_bot": "low",
 }
 
 # The deviations the router must ACTIVELY put on the wire. Medium is omitted on
@@ -309,6 +314,10 @@ AGENT_TURN_TASK = "agent.turn"
 # in the rendered prompt.
 VOICE_TURN_TASK = "agent.voice_turn"
 VOICE_TURN_EFFORT = "low"
+# The Minecraft bot's goal turn: a step is a short decision (the next verb), never an essay,
+# so every call carries low effort, as GrowBot's dial does (MINECRAFT_BOT_PLAN.md §B2).
+MINECRAFT_BOT_TASK = "agent.minecraft_bot"
+MINECRAFT_BOT_EFFORT = "low"
 
 JSON_NUDGE = (
     "\n\nYour previous reply was not valid JSON."

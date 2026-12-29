@@ -629,7 +629,7 @@ def test_drawer_reports_each_models_default_sessions() -> None:
         m["parallel_slots"] == local_catalog.get(mid).default_slots  # type: ignore[union-attr]
         for mid, m in by_id.items()
     )
-    assert by_id["qwen3.8-flash-next-gufo"]["parallel_slots"] == 11
+    assert by_id["qwen3.8-flash-next-gufo"]["parallel_slots"] == 12
 
 
 def test_the_meter_reports_the_same_kv_the_eviction_budget_uses() -> None:

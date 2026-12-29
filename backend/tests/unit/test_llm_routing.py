@@ -19,6 +19,7 @@ EXPECTED_TASKS = {
     "vision.cards",
     "agent.turn",
     "agent.voice_turn",
+    "agent.minecraft_bot",
     "agent.vision",
     "video.summarize",
     "research.title",

@@ -31,6 +31,11 @@ call, and whether it reads the owner's knowledge base:
   server, players and worldgen tools, each player's goals, progress log and line-level
   memory, and the web for game knowledge. KB-less and closed, because world text is
   player-authored (docs/plans/MINECRAFT_BEDROCK_PLAN.md §P1).
+- `minecraft_bot` — the Minecraft bot's brain (docs/plans/MINECRAFT_BOT_PLAN.md §B2): one
+  goal is one headless turn that plays the bot's body one verb at a time, under its own router
+  task (`agent.minecraft_bot`) at low effort. Only the verbs and `bot_observe`: no notes, no
+  memory, no web, no admin or console, and it reads no scopes, because anything in its
+  context can come out through `bot_say` to every player. Engine-opened, never picked.
 - `traveller_rules` — the owner's Traveller (Mongoose 2e) rules companion: the rules books on
   the box in its system prompt (whole when the turn's model has room, else their contents with
   a search and a section reader), read-only tools over the owner's RPG characters, campaigns
@@ -672,6 +677,32 @@ MINECRAFT_DAVE_INGAME_TOOLS = frozenset(
     }
 )
 
+MINECRAFT_BOT_AGENT = "minecraft_bot"
+# The bot's verbs (MINECRAFT_BOT_PLAN.md §B1's table) and a fresh look, and nothing else: no
+# notes, web, admin or console tool. Each verb goes through the same wrapper routes and the
+# same protected-points send as the debug console's (`minecraft/bot.py`).
+MINECRAFT_BOT_TOOLS = frozenset(
+    {
+        "bot_go",
+        "bot_collect",
+        "bot_craft",
+        "bot_smelt",
+        "bot_place",
+        "bot_attack",
+        "bot_eat",
+        "bot_follow",
+        "bot_say",
+        "bot_stop",
+        "bot_observe",
+    }
+)
+# A goal's caps (§B2): at most 80 verbs, so 80 tool rounds and the answer, with a few to
+# spare for a round the loop retries. The cost cap is sized for 80 cached steps: a step
+# bills its fresh prompt (one verb's result and observation, ~1k) and its short output, so
+# 8k a step leaves room for the one full prefill after the compaction and a few cache misses.
+MINECRAFT_BOT_STEPS = 84
+MINECRAFT_BOT_COST_TOKENS = 80 * 8_000
+
 # The closed set of spawnable child personas. `spawn_subagent` validates a requested
 # persona against this set BEFORE calling `agent_for` — which falls back to the
 # KB-capable curator on an unknown name — so a malformed or injected persona is
@@ -1006,6 +1037,15 @@ class AgentProfile:
     # Whether the server names this persona's unnamed chats from their first message
     # (agent/chat_title.py). The two that held the old `name_session` tool.
     names_chats: bool = False
+    # A headless turn's own sizing (`tasks.runner.LoopTurnExecutor`), for a persona whose
+    # turns are unlike a chat's: the router task its calls run on, the reasoning level every
+    # call carries, and the step and cost caps. Left at these defaults, a turn is sized
+    # from `agent.turn`'s effort exactly as before. Only the Minecraft bot sets them
+    # (docs/plans/MINECRAFT_BOT_PLAN.md §B2): many short steps at low effort.
+    turn_task: str = "agent.turn"
+    turn_effort: str | None = None
+    turn_steps: int | None = None
+    turn_cost_tokens: int | None = None
 
 
 def _profile(
@@ -1017,6 +1057,10 @@ def _profile(
     budget_multiplier: int = 1,
     extra_tools: frozenset[str] = frozenset(),
     names_chats: bool = False,
+    turn_task: str = "agent.turn",
+    turn_effort: str | None = None,
+    turn_steps: int | None = None,
+    turn_cost_tokens: int | None = None,
 ) -> AgentProfile:
     pf = load_prompt(_PROMPTS / filename)
     return AgentProfile(
@@ -1029,6 +1073,10 @@ def _profile(
         budget_multiplier=budget_multiplier,
         extra_tools=extra_tools,
         names_chats=names_chats,
+        turn_task=turn_task,
+        turn_effort=turn_effort,
+        turn_steps=turn_steps,
+        turn_cost_tokens=turn_cost_tokens,
     )
 
 
@@ -1118,6 +1166,18 @@ AGENTS: dict[str, AgentProfile] = {
         tools=MINECRAFT_DAVE_TOOLS,
         reads_knowledge_base=False,
         budget_multiplier=2,
+    ),
+    # The Minecraft bot's brain (MINECRAFT_BOT_PLAN.md §B2): KB-less, closed, engine-opened by
+    # the goal route. Its turn is sized by its own task, level and caps, not agent.turn's.
+    MINECRAFT_BOT_AGENT: _profile(
+        MINECRAFT_BOT_AGENT,
+        "minecraft_bot.prompt",
+        tools=MINECRAFT_BOT_TOOLS,
+        reads_knowledge_base=False,
+        turn_task="agent.minecraft_bot",
+        turn_effort="low",
+        turn_steps=MINECRAFT_BOT_STEPS,
+        turn_cost_tokens=MINECRAFT_BOT_COST_TOKENS,
     ),
     # traveller_rules — the owner's Traveller rules companion (Research picker). KB-less and
     # closed; its turn's system prompt gains the rules books at /chat time (api/agent.py), so
@@ -1285,8 +1345,12 @@ CITES_COMPUTATIONS = frozenset({"curator", "jerv", "archivist"})
 #
 # `jerv_light` is one because its prompt speaks: a chat typed at it would get one-line spoken
 # answers with no Markdown, and its Watch chat is the voice route's to open (W1).
+#
+# `minecraft_bot` is one because a goal is only itself with the bot's world behind it: the
+# goal route opens its session with no scopes, under the caps (one at a time, ten a day), and
+# a chat typed at it would drive the body around every one of them.
 ENGINE_ONLY_PERSONAS = frozenset(
-    {"note_ingest", CODER_AGENT, "builder", "reviewer", JERV_LIGHT_AGENT}
+    {"note_ingest", CODER_AGENT, "builder", "reviewer", JERV_LIGHT_AGENT, MINECRAFT_BOT_AGENT}
 )
 
 # Personas only jerv's crew runs: a session of one is a child's record, never a chat the owner
