@@ -281,7 +281,8 @@ def snapshot_times(arguments: dict, duration: float) -> list[float]:
         isinstance(t, int | float) and not isinstance(t, bool) for t in raw
     ):
         raise _Invalid("at must be a list of times in seconds.")
-    times = [round(min(max(0.0, float(t)), last), 2) for t in raw]
+    # Sorted and deduplicated first: clamping folds every time past the end onto one frame.
+    times = sorted({round(min(max(0.0, float(t)), last), 2) for t in raw})
     if len(times) > MAX_SNAPSHOTS:
         step = (len(times) - 1) / (MAX_SNAPSHOTS - 1)
         return [times[round(i * step)] for i in range(MAX_SNAPSHOTS)]

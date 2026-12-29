@@ -2566,6 +2566,9 @@ class AgentLoop:
                             {wait_call.id: wait_images} if wait_images else None,
                         )
                     )
+                # The helpers' results are in now, so a call refused for running ahead of them
+                # may be sent again as it was (agent/failed_repeat.py).
+                tool_ctx.failed_calls.record(WAIT_TOOL, {}, ok=True, said="", error=False)
                 await self._record(idx, "tool", WAIT_TOOL, ok=True, cost_tokens=0)
                 idx += 1
                 continue
@@ -3359,8 +3362,17 @@ class AgentLoop:
         if not held and (refused := tool_ctx.failed_calls.refusal(call.name, call.arguments)):
             log.info("agent.tool_repeat_refused", tool=call.name)
             self._log_call(call, ok=False, duration_ms=0, result_chars=0)
-            err = ToolResult(tool_call_id=call.id, content=refused, is_error=True)
-            return _Dispatched(err, (), None, (), None, None, result_brief="same failed call")
+            err = ToolResult(tool_call_id=call.id, content=refused.text, is_error=refused.error)
+            return _Dispatched(
+                err,
+                (),
+                None,
+                (),
+                None,
+                None,
+                result_brief="same failed call",
+                failed=not refused.error,
+            )
         d = await self._dispatch_call(call, tool_ctx, allowed, held=held)
         if not held:
             tool_ctx.failed_calls.record(
@@ -3368,7 +3380,7 @@ class AgentLoop:
                 call.arguments,
                 ok=d.shown_ok,
                 said=d.result.content,
-                writes=self._is_mutating(call.name),
+                error=d.result.is_error,
             )
         if tool_ctx.shared_pads is not None and reads_outside(call.name):
             # Whatever the call brought in is in the chat now, so a shared pad it writes

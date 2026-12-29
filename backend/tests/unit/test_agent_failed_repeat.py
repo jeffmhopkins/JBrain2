@@ -79,6 +79,26 @@ async def test_changed_arguments_still_run() -> None:
     assert canvas.runs == 4
 
 
+async def test_a_failed_step_is_refused_as_a_failed_step_not_an_error() -> None:
+    # Spawn's refusals and a 429 stay out of the consecutive-error cap; their stand-in does too.
+    canvas = Counting()
+    same = ("canvas", {"x": 1})
+    got = await results(calling(same, same, same), tool("canvas", canvas))
+    assert got[2].failed and "Not run" in got[2].summary
+
+
+async def test_another_tool_working_lets_the_failed_call_run_again() -> None:
+    # A search that puts a URL in provenance before a save, or helpers collected first.
+    query, waited = Counting(), Counting(fail=False)
+    same = ("location_query", {"q": "home"})
+    await results(
+        calling(same, same, ("web_search", {}), same, same, same),
+        tool("location_query", query),
+        tool("web_search", waited),
+    )
+    assert query.runs == 4
+
+
 async def test_a_success_of_the_same_tool_lets_the_failed_call_run_again() -> None:
     canvas = Counting()
     ok = Counting(fail=False)
@@ -91,22 +111,21 @@ async def test_a_success_of_the_same_tool_lets_the_failed_call_run_again() -> No
     assert canvas.runs == 3
 
 
-def test_a_write_clears_every_tool_and_a_read_only_its_own() -> None:
+def test_failures_in_a_row_are_counted_and_any_success_clears_them() -> None:
     memo = FailedCalls()
-    for _ in range(REPEATS_ALLOWED):
-        memo.record("a", {}, ok=False, said="no", writes=False)
-        memo.record("b", {}, ok=False, said="no", writes=False)
-    memo.record("c", {"x": 1}, ok=True, said="", writes=False)
-    assert memo.refusal("a", {}) and memo.refusal("b", {})
-    memo.record("a", {"other": 1}, ok=True, said="", writes=False)
-    assert memo.refusal("a", {}) is None and memo.refusal("b", {})
-    memo.record("pad_write", {}, ok=True, said="", writes=True)
-    assert memo.refusal("b", {}) is None
+    memo.record("a", {}, ok=False, said="no", error=True)
+    memo.record("b", {}, ok=False, said="no", error=False)
+    memo.record("a", {}, ok=False, said="no", error=False)
+    memo.record("b", {}, ok=False, said="no", error=False)
+    a, b = memo.refusal("a", {}), memo.refusal("b", {})
+    assert a and a.error and b and not b.error
+    memo.record("c", {"x": 1}, ok=True, said="", error=False)
+    assert memo.refusal("a", {}) is None and memo.refusal("b", {}) is None
 
 
 def test_argument_order_does_not_make_a_new_call() -> None:
     memo = FailedCalls()
     for _ in range(REPEATS_ALLOWED):
-        memo.record("t", {"a": 1, "b": 2}, ok=False, said="bad   \n  input", writes=False)
+        memo.record("t", {"a": 1, "b": 2}, ok=False, said="bad   \n  input", error=True)
     refused = memo.refusal("t", {"b": 2, "a": 1})
-    assert refused and "bad input" in refused
+    assert refused and "bad input" in refused.text

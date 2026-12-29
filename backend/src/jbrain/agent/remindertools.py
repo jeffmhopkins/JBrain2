@@ -858,7 +858,7 @@ async def set_reminder(
             " can't set another until tomorrow. Tell the owner where things stand."
         )
     pending = await repo.pending(scoped, session_id)
-    if twin := _same_reminder(pending, message, when):
+    if repeat is None and (twin := _same_reminder(pending, message, prompt, when)):
         # Seen live: an hourly launch-day chain set a second 12:00 and 13:00 reminder beside
         # the ones it had already set, and each pair ran two identical turns (tool-use review,
         # 2026-12-21). The same words at the same minute is never two different reminders.
@@ -896,7 +896,11 @@ async def set_reminder(
 _SAME_MINUTE = timedelta(seconds=60)
 
 
-def _same_reminder(pending: list[Reminder], message: str, when: datetime) -> Reminder | None:
+def _same_reminder(
+    pending: list[Reminder], message: str, prompt: str, when: datetime
+) -> Reminder | None:
+    """A one-off that would fire beside a waiting one with the same words and the same
+    follow-up work. A new series is never a twin: its repeats are new."""
     words = message.casefold()
     return next(
         (
@@ -904,6 +908,7 @@ def _same_reminder(pending: list[Reminder], message: str, when: datetime) -> Rem
             for r in pending
             if abs(r.fire_at - when) < _SAME_MINUTE
             and " ".join(r.message.split()).casefold() == words
+            and r.prompt.strip() == prompt
         ),
         None,
     )

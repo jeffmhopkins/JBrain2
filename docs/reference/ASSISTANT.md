@@ -224,7 +224,9 @@ next turn.
 is not run a third time: the loop answers it with the last failure's text, as an error, so a
 model that misread an error reads it again instead of buying it again (`agent/failed_repeat.py`,
 from the tool-use review's blind retries, 2026-12-29). One identical retry still runs, since a
-failure can be transient; a success of that tool, or of any writing tool, clears the memo. Every run writes a full step log (prompt/tool versions, calls,
+failure can be transient, and any call that succeeds (the loop's own helper join included)
+clears the memo, so a call meant to be sent again once something else ran is not held. The
+stand-in fails as the originals did: an error only when they were errors. Every run writes a full step log (prompt/tool versions, calls,
 costs, outcome) — at Phase 4 to an agent-run table; from Phase 5 these **are**
 workflow-engine `runs` rows — the audit trail for every turn.
 

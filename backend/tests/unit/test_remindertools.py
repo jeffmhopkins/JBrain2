@@ -217,10 +217,13 @@ async def test_the_same_reminder_twice_is_set_once() -> None:
     await tool({"message": "Starship hourly update", "at": "13:00"}, _ctx())
     await tool({"message": "Take the pizza out", "at": "12:00"}, _ctx())
     assert len(repo.rows) == 3
+    # The same words with other follow-up work are a different reminder.
+    await tool({"message": "Starship hourly update", "at": "12:00", "prompt": "check X"}, _ctx())
+    assert len(repo.rows) == 4
     # Once the first is canceled, the same one can be set again.
     await tool({"action": "cancel", "id": "00000000"}, _ctx())
     again = await tool({"message": "Starship hourly update", "at": "12:00"}, _ctx())
-    assert isinstance(again, ToolOutput) and len(repo.rows) == 4
+    assert isinstance(again, ToolOutput) and len(repo.rows) == 5
 
 
 @pytest.mark.asyncio

@@ -1211,6 +1211,10 @@ def test_snapshot_times_fit_a_count_outside_three_to_eight() -> None:
     assert thinned == sorted(thinned) and set(thinned) <= {float(t) for t in twelve}
     # One time keeps it, topped up from the default spread to three.
     assert snapshot_times({"at": [505]}, 600.0) == [75.0, 225.0, 505.0]
+    # Times past the end fold onto one frame, and the stills come back in order.
+    folded = snapshot_times({"at": [30, 1, 29, 2, 28, 3, 27, 4, 26, 5, 25, 6]}, 10.0)
+    assert folded == [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 9.95]
+    assert snapshot_times({"at": [50, 60, 70]}, 10.0) == [1.25, 3.75, 9.95]
     # A given time that is already one of the spread is not doubled.
     assert snapshot_times({"at": [1, 3]}, 8.0) == [1.0, 3.0, 5.0]
 
