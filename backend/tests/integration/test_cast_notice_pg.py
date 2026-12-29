@@ -39,6 +39,7 @@ from jbrain.auth import service
 from jbrain.auth.repo import SqlAuthRepo
 from jbrain.cast import service as cast_service
 from jbrain.cast import sidecar as cast_sidecar
+from jbrain.cast.screens import COULDNT_PLAY
 from jbrain.cast.service import CastService
 from jbrain.cast.sidecar import Sidecar
 from jbrain.config import Settings
@@ -259,7 +260,8 @@ def test_each_tv_takes_the_notice_as_the_sidecar_found_it(box: Box) -> None:
     assert tvs[IDLE] == {"tv_id": IDLE, "name": "Big TV", "outcome": "shown", "why": "home screen"}
     assert tvs[OFF]["outcome"] == "woke" and tvs[OFF]["why"] == "was off"
     assert tvs[NETFLIX]["outcome"] == "skipped" and tvs[NETFLIX]["why"] == "Netflix open"
-    assert tvs[BROKEN]["outcome"] == "failed" and "socket closed" in tvs[BROKEN]["why"]
+    # The exception's own text stays in the box's log, never in what the owner reads.
+    assert tvs[BROKEN]["outcome"] == "failed" and tvs[BROKEN]["why"] == COULDNT_PLAY
     assert tvs[GONE] == {
         "tv_id": GONE,
         "name": "TV",
