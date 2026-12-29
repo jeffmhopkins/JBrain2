@@ -2140,11 +2140,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # owner reads on the card, the Tasks tab and the push; v6: `show`; v7: the box-wide
         # library (library_save, library_find, library_add); v8: rename, a library add that
         # doesn't ask again after outside text, and the pad files a library copy carries; v9:
-        # a picture of the chat as a file (img:<id>), and no sources in a chat with no internet.
+        # a picture of the chat as a file (img:<id>), and no sources in a chat with no internet;
+        # v10: a card that paints its own background runs edge to edge, so it pads its text.
         "widget.tool": (
             "widget",
-            9,
-            "9e902a2b2a102928c8f951fa3ee61cfb40a6cadd338938cfc077b0a35b873b69",
+            10,
+            "dc452270b53e5edbfc97342a84c633a83aefe6a054c3ffc4b13efed047760ffc",
         ),
         # v11: the one figure tool (FIGURE_TOOL_PLAN F2): it absorbed render_html (a page,
         # flowing or fixed, of id'd html components and marks) and show_canvas (`show`),
