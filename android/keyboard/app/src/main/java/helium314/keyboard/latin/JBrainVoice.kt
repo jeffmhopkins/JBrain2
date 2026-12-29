@@ -543,7 +543,18 @@ class JBrainVoice(private val ime: LatinIME) {
         }
 
         override fun working(phrases: Int) {
-            if (fromApp()) main.post { if (mine == session && listen == listening) heardAll(phrases) }
+            if (fromApp()) main.post {
+                if (mine == session && listen == listening) {
+                    // None still out: every phrase said before a send has been answered, an empty
+                    // one with no words to drop included, so the next message's are its own.
+                    if (phrases == 0 && pausedBySend) {
+                        sentWith.reset()
+                        pausedBySend = false
+                        livePaused = false
+                    }
+                    heardAll(phrases)
+                }
+            }
         }
 
         override fun partial(text: String) {
@@ -709,7 +720,7 @@ class JBrainVoice(private val ime: LatinIME) {
     /** The app restarted the field (some empty the box that way on Send): an empty one is sent. */
     fun restarted() {
         if (!liveShown && transcribing == 0) return
-        val text = ime.jbrainTypingConnection()?.getExtractedText(ExtractedTextRequest(), 0)?.text
+        val text = ime.jbrainTypingConnection()?.getExtractedText(ExtractedTextRequest().apply { hintMaxChars = 1 }, 0)?.text
         if (text != null && text.isEmpty()) sent("cleared")
     }
 
@@ -851,7 +862,7 @@ class JBrainVoice(private val ime: LatinIME) {
         val field = ime.jbrainTypingConnection()
         // Asked twice: a WebView can answer the text around the cursor from before its last set.
         if (field != null && emptied(selStart, selEnd, composingStart, field.getTextBeforeCursor(1, 0), field.getTextAfterCursor(1, 0)) &&
-            field.getExtractedText(ExtractedTextRequest(), 0)?.text?.isEmpty() == true) {
+            field.getExtractedText(ExtractedTextRequest().apply { hintMaxChars = 1 }, 0)?.text?.isEmpty() == true) {
             sent("cleared")
             return false
         }
@@ -971,7 +982,7 @@ class JBrainVoice(private val ime: LatinIME) {
         val voice = service ?: return show(ime.getString(R.string.jbrain_voice_no_app)).also { shown() }
         ime.mInputLogic.finishInput()
         val selected = ic.getSelectedText(0)?.toString().orEmpty()
-        val read = ic.getExtractedText(ExtractedTextRequest(), 0)?.text?.toString()
+        val read = ic.getExtractedText(ExtractedTextRequest().apply { hintMaxChars = 1 }, 0)?.text?.toString()
         val whole = read.orEmpty()
         val text = selected.ifEmpty { whole }
         // Ask in an empty box writes what it asks for, where there is nothing to rewrite (owner,
@@ -1062,7 +1073,7 @@ class JBrainVoice(private val ime: LatinIME) {
         placed.clear() // the field's word of this edit is a move the typing engine must hear
         ic.beginBatchEdit()
         if (!wasSelection) {
-            val now = ic.getExtractedText(ExtractedTextRequest(), 0)?.text?.toString() ?: ""
+            val now = ic.getExtractedText(ExtractedTextRequest().apply { hintMaxChars = 1 }, 0)?.text?.toString() ?: ""
             // Changed while the box was thinking: replacing it all would throw that away.
             if (now != original) {
                 ic.endBatchEdit()
