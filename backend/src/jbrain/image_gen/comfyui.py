@@ -35,7 +35,7 @@ from jbrain.image_gen import stage
 log = structlog.get_logger()
 
 # A live-progress callback the WebSocket path calls as sampling advances:
-# (step, total_steps, latest_preview_jpeg_or_None). Sync + best-effort — the tool
+# (step, total_steps, preview_jpeg_or_None). Sync + best-effort — the tool
 # turns it into an ephemeral ToolProgressEvent; it must never raise into the driver.
 OnProgress = Callable[[int, int, bytes | None], None]
 
@@ -512,29 +512,31 @@ class ComfyUiImageGen:
         samplers: frozenset[str] = frozenset(),
         classes: dict[str, str] | None = None,
     ) -> None:
-        """Relay sampling progress: emit `on_progress` once per sampler step with the
-        latest preview, and return when our prompt finishes (executing → node null).
-        Raises ImageGenInterrupted on a stop, ImageGenError on a run error.
+        """Relay sampling progress: emit `on_progress` once per sampler step, and again with
+        that step's preview when it lands; return when our prompt finishes (executing → node
+        null). Raises ImageGenInterrupted on a stop, ImageGenError on a run error.
 
-        Per-step is cheap: ComfyUI already decodes a preview (a fast TAESD/latent2rgb
-        approximation, not the full VAE) and sends a progress + b_preview frame every
-        step over /ws, so relaying each one is just a base64 + SSE — no extra render
-        cost. We only suppress a repeat at the same step so a duplicate message isn't a
-        redundant tick. With `samplers`, a tick from any other node (the decode) is dropped;
-        a tick naming no node is kept, as older ComfyUI builds omit it.
+        ComfyUI sends a step's progress message FIRST and its preview frame right after it,
+        so pairing a tick with the preview already in hand showed every step the one before
+        it, and the last step's picture never at all. The step's tick carries no picture (the
+        card holds its last frame) and the preview is relayed under the step it belongs to.
+        Per-step is cheap: the preview is ComfyUI's own fast latent2rgb approximation, so
+        relaying it is a base64 + SSE. A repeat at the same step isn't a redundant tick.
+        With `samplers`, a tick from any other node (the decode) is dropped; a tick naming
+        no node is kept, as older ComfyUI builds omit it.
 
         Everything else the run does goes to the render's stage (`stage.report`): which node is
         running, and the count of one that reports its own (ACE-Step's planner writes its
         2,400 tokens under the text encode, minutes before the sampler's first step)."""
         classes = classes or {}
         last_value = -1
-        preview: bytes | None = None
+        last_total = 0
         doing = ""
         async for raw in ws:
             if isinstance(raw, bytes | bytearray):
                 pv = _parse_preview(bytes(raw))
-                if pv is not None:
-                    preview = pv
+                if pv is not None and last_value >= 0:
+                    on_progress(last_value, last_total, pv)
                 continue
             try:
                 msg = json.loads(raw)
@@ -557,8 +559,8 @@ class ComfyUiImageGen:
                         stage.report(doing, done=value, total=total, before_start=_before(doing))
                     continue
                 if total > 0 and value != last_value:
-                    last_value = value
-                    on_progress(value, total, preview)
+                    last_value, last_total = value, total
+                    on_progress(value, total, None)
             elif mtype == "execution_interrupted":
                 raise ImageGenInterrupted("the render was stopped")
             elif mtype == "execution_error":

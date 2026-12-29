@@ -223,7 +223,7 @@ opted in. Full runbook: `../runbooks/STRIX_HALO_SETUP.md`; prompting behavior:
   beside Gufo keeps its GPU queues resident (`deploy/Dockerfile.comfyui`); Ops → Update builds
   it while image generation is on. It runs with `GPU_MAX_HW_QUEUES=1` (two of the GPU's eight compute queues, leaving room beside Gufo). Serving FLUX.2 [klein] 4B for generate and edit,
   co-loaded beside the LLM under a memory budget and a floor watchdog, kept warm
-  for the owner's keep-warm time after a render (default 5 minutes), then freed. Emits live `b_preview` frames. Ops → Update runs
+  for the owner's keep-warm time after a render (default 5 minutes), then freed. Emits live `b_preview` frames, each copied off the GPU before it is read (`deploy/comfyui_nodes/jbrain_preview_sync`). Ops → Update runs
   `deploy/image-models-sync.sh`, which prunes retired weights and downloads missing
   ones. See `../runbooks/STRIX_HALO_SETUP.md` ("Image generation").
 - **`tts-stt`** — Parakeet speech-to-text on the CPU (plus warm TTS) so transcription
