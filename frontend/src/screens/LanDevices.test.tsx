@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type LanDevice, type LanDevices, type Task, api } from "../api/client";
 import { HomeNetworkScreen } from "./HomeNetworkScreen";
+import { POLL_MS } from "./LanDevices";
 import { DAY, HOUR, MINUTE } from "./lanTime";
 
 const NOW = new Date(2026, 11, 29, 14, 40).getTime();
@@ -214,6 +215,79 @@ describe("Watched devices on Home network", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await flush();
     expect(change).toHaveBeenCalledWith("d1", { name: "Quorra's phone" });
+  });
+});
+
+describe("the screens stay live", () => {
+  let hidden = false;
+  beforeEach(() => {
+    hidden = false;
+    vi.spyOn(document, "visibilityState", "get").mockImplementation(() =>
+      hidden ? "hidden" : "visible",
+    );
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("re-reads every few seconds while visible, and at once on coming back", async () => {
+    render(<HomeNetworkScreen />);
+    await flush();
+    const reads = () => vi.mocked(api.lanDevices).mock.calls.length;
+    const first = reads();
+    vi.advanceTimersByTime(POLL_MS);
+    await flush();
+    expect(reads()).toBe(first + 1);
+    // Put away: the timer reads nothing.
+    hidden = true;
+    vi.advanceTimersByTime(3 * POLL_MS);
+    await flush();
+    expect(reads()).toBe(first + 1);
+    // Opened again (from a push, say): read at once, not at the next tick.
+    hidden = false;
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await flush();
+    expect(reads()).toBe(first + 2);
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await flush();
+    expect(reads()).toBe(first + 3);
+  });
+
+  it("a device's page follows it back online, its day's stretches with it", async () => {
+    const away = device({
+      online: false,
+      state_since: iso(NOW - 30 * MINUTE),
+      last_seen_at: iso(NOW - 30 * MINUTE),
+      spans: [
+        {
+          online_at: iso(NOW - 6 * HOUR),
+          last_seen_at: iso(NOW - 30 * MINUTE),
+          offline_at: iso(NOW - 30 * MINUTE),
+          closed_at: iso(NOW - 25 * MINUTE),
+        },
+      ],
+    });
+    vi.mocked(api.lanDevices).mockResolvedValue(list([away]));
+    vi.mocked(api.lanDeviceSpans).mockResolvedValue(away.spans);
+    render(<HomeNetworkScreen />);
+    await flush();
+    fireEvent.click(screen.getAllByRole("button", { name: /Jeff's Pixel/ })[0] as HTMLElement);
+    await flush();
+    expect(screen.getByText(/^Offline since/)).toBeInTheDocument();
+    const back = device({ state_since: iso(NOW - MINUTE), last_seen_at: iso(NOW) });
+    vi.mocked(api.lanDevices).mockResolvedValue(list([back], { now: iso(NOW + 5000) }));
+    vi.mocked(api.lanDeviceSpans).mockResolvedValue(back.spans);
+    const spanReads = vi.mocked(api.lanDeviceSpans).mock.calls.length;
+    vi.advanceTimersByTime(POLL_MS);
+    await flush();
+    expect(screen.getByText(/^Online since/)).toBeInTheDocument();
+    expect(vi.mocked(api.lanDeviceSpans).mock.calls.length).toBeGreaterThan(spanReads);
+    expect(screen.getByText("now")).toBeInTheDocument();
   });
 });
 

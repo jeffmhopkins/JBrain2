@@ -71,8 +71,10 @@ import {
 } from "./lanWindow";
 import "./lan.css";
 
-/** The watch checks every 30 s, so the lanes re-read as often. */
-const POLL_MS = 30_000;
+/** The screens re-read this often while they are on screen: the watch's fast lane notices a
+ *  device coming back within seconds, and its push should not beat the page (owner,
+ *  2026-12-29: the page still said "Offline since 9:28 AM" after the online push). */
+export const POLL_MS = 5000;
 /** The feed's first page; the rest behind "Show N more". */
 const FEED_FIRST = 7;
 
@@ -91,8 +93,10 @@ function Dot({ tone }: { tone: Tone }) {
   return <span className={`lan-dot ${tone}`} aria-hidden="true" />;
 }
 
-/** The watched devices over a range, re-read every check. A failed re-read keeps the last
- *  answer on screen and says why. */
+/** The watched devices over a range, re-read every few seconds while the page is visible
+ *  and at once when it comes back (a phone freezes a hidden page's timers, so a screen opened
+ *  from a push would otherwise show what it read before it was put away). A failed re-read
+ *  keeps the last answer on screen and says why. */
 export function useLanDevices(range: LaneRange): {
   data: LanDevices | null;
   error: string;
@@ -114,8 +118,20 @@ export function useLanDevices(range: LaneRange): {
   }, [range]);
   useEffect(() => {
     void load();
-    const t = window.setInterval(() => void load(), POLL_MS);
-    return () => window.clearInterval(t);
+    const visible = () => document.visibilityState === "visible";
+    const t = window.setInterval(() => {
+      if (visible()) void load();
+    }, POLL_MS);
+    const back = () => {
+      if (visible()) void load();
+    };
+    document.addEventListener("visibilitychange", back);
+    window.addEventListener("focus", back);
+    return () => {
+      window.clearInterval(t);
+      document.removeEventListener("visibilitychange", back);
+      window.removeEventListener("focus", back);
+    };
   }, [load]);
   return { data, error, reload: load };
 }

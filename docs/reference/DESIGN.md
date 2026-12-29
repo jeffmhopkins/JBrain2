@@ -7568,6 +7568,11 @@ part, whose banners stay with it (`screens/LanDevices.tsx`, `screens/LanStrip.ts
   two-tap destructive button (*Tap again: stop and delete its history*). The mock turned a
   device's tasks to On demand; the box keeps them on the device kind, never running, so the
   hint says *Its task stays, but won't run until you give it another device*.
+- **The screens are live** [decided]. The overview and a device's page re-read every 5 s while
+  the page is visible, and at once when it comes back (`visibilitychange`, focus): the watch
+  notices a device back on the Wi-Fi within a few seconds (its fast lane), and the page opened
+  from that push must not show what it read before the phone was put away (owner, 2026-12-29:
+  still *Offline since 9:28 AM*, and *Missed a check* on the overview, after the online push).
 - **Watch a device is a Sheet** with two tabs: *On the network now* (sweeps on open, *Look
   again*; *This box* and *The router* and watched devices listed but not pickable; a
   *private address* pill; a row is its hostname, else its address in mono with *no hostname*;
