@@ -1,10 +1,12 @@
 // Helpers that run beside jerv (docs/plans/JERV_HELPERS_PLAN.md H2): while a chat turn's
-// helpers work, each hangs off jerv's card as a hook line (owner's pick A of
-// docs/mocks/helper-hooks/: glyph, label, role, state, the newest line of its work, and a short
-// step underline while it works) instead of the full accordion, so jerv's own stream stays the
-// thing you read; the desk files each one holds or read hook in under it. A tap opens that
-// helper's own chat (owner 2026-12-19: "the clicking of them brings to that entire chat view"),
-// back returning here; with no chat to open it shows the accordion. Semantic color only, as the
+// helpers work, each branches off one rail down from jerv's card (owner 2026-12-29, pick B of
+// docs/mocks/helper-rail/, after pick A's separate hooks read as loose pieces with three
+// builders: glyph, label, role, state, the newest line of its work, and a short step underline
+// while it works) instead of the full accordion, so jerv's own stream stays the thing you read.
+// Each helper's newest desk file branches off it, the rest a tap away; the rail ends on jerv's
+// own desk line, and a tap on the rail folds the whole tree to one line. A tap on a helper opens
+// its own chat (owner 2026-12-19: "the clicking of them brings to that entire chat view"), back
+// returning here; with no chat to open it shows the accordion. Semantic color only, as the
 // fan: steel running, green done, rose failed (DESIGN.md "Sub-agent spawning surfaces"); the
 // role mark is the one exception, helper violet and builder amber (BUILDER_AGENTS_PLAN B3).
 
@@ -79,19 +81,45 @@ export function laneFile(c: SubagentChild): string {
  * thinking or answer, else its phase. */
 export function laneLine(c: SubagentChild): string {
   if (c.status !== "running") {
-    const s = (c.summary ?? "").replace(/\s+/g, " ").trim();
+    const s = plain(c.summary ?? "");
     return s.slice(0, LINE_MAX) || c.phase;
   }
   if (c.activity) return c.activity;
+  if (isQueued(c)) return "Waiting to start";
   const trace = c.liveTrace ?? [];
   const last = trace.at(-1);
-  if (c.liveText?.trim()) return tail(c.liveText);
+  if (c.liveText?.trim()) return tail(plain(c.liveText));
   if (last?.kind === "tool") {
     const word = TOOL_WORD[last.name] ?? last.name;
     return last.arg ? `${word} · ${last.arg}` : word;
   }
   if (last?.kind === "reasoning") return tail(last.text);
   return c.phase || "queued";
+}
+
+/** A helper's own words as one plain line: its summary and stream are markdown, and a lane
+ * line is too short for the marks to mean anything, so they read as stray `**` and backticks. */
+export function plain(text: string): string {
+  return text
+    .replace(/\*\*|__|`/g, "")
+    .replace(/^#+\s*/gm, "")
+    .replace(/\bpad:(desk\/)/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Started by jerv but not yet running: the crew runs a few at a time, and the rest wait for
+ * a slot (backend agent/spawn.py flips a child off "queued" only once it really starts). */
+export function isQueued(c: SubagentChild): boolean {
+  // Anything it has streamed means it started, whichever event reached us first.
+  return (
+    c.status === "running" &&
+    c.phase === "queued" &&
+    !c.step &&
+    !c.liveTrace?.length &&
+    !c.liveText?.trim() &&
+    !c.activity
+  );
 }
 
 function tail(text: string): string {
@@ -112,6 +140,7 @@ function glyph(c: SubagentChild): ReactNode {
         ✕
       </span>
     );
+  if (isQueued(c)) return <span className="fb-hl-g wait" aria-hidden="true" />;
   return (
     <span className="fb-hl-g live" aria-hidden="true">
       <i />
@@ -170,14 +199,20 @@ export function stepFile(arg: string): string {
   return isDesk(name) ? name : "";
 }
 
-/** Where each desk file shows (owner 2026-12-24, pick A of `docs/mocks/helper-hooks/`, files
- * "tabbed over to the helper it was shared to"): under the helper that owns it, which is the one
- * that saved it or was handed it; a file jerv or the owner shared, under each helper that read
- * it; one nobody has read yet, on jerv's own line after the crew. Each list is newest first. */
+/** Where each desk file shows (owner 2026-12-24, files "tabbed over to the helper it was shared
+ * to"): under the helper that owns it, which is the one that saved it or was handed it; a file
+ * jerv or the owner shared, under the one helper that read it. A file two or more read is the
+ * crew's common reference, so it shows once on jerv's own line with how many read it (owner
+ * 2026-12-29: the same page.html under every builder read as noise); so does one nobody has read
+ * yet. Each list is newest first. */
 export function deskPlaces(
   files: readonly PadFile[],
   crew: readonly SubagentChild[],
-): { byChild: Map<string, PadFile[]>; loose: PadFile[] } {
+): {
+  byChild: Map<string, PadFile[]>;
+  loose: PadFile[];
+  readBy: Map<string, number>;
+} {
   const ids = new Set(crew.map((c) => c.childId));
   const readers = new Map<string, string[]>();
   for (const c of crew)
@@ -189,53 +224,77 @@ export function deskPlaces(
     }
   const byChild = new Map<string, PadFile[]>();
   const loose: PadFile[] = [];
+  const readBy = new Map<string, number>();
   // ISO stamps from one clock sort as text; the pad lists by name.
   const newest = files
     .filter((f) => isDesk(f.name))
     .sort((x, y) => y.updated_at.localeCompare(x.updated_at) || x.name.localeCompare(y.name));
   for (const f of newest) {
     const owner = f.author?.split(":", 2)[1];
-    const under = owner && ids.has(owner) ? [owner] : (readers.get(f.name) ?? []);
-    if (under.length === 0) loose.push(f);
-    for (const id of under) byChild.set(id, [...(byChild.get(id) ?? []), f]);
+    const read = readers.get(f.name) ?? [];
+    const under = owner && ids.has(owner) ? owner : read.length === 1 ? read[0] : undefined;
+    if (under) {
+      byChild.set(under, [...(byChild.get(under) ?? []), f]);
+      continue;
+    }
+    loose.push(f);
+    if (read.length > 1) readBy.set(f.name, read.length);
   }
-  return { byChild, loose };
+  return { byChild, loose, readBy };
 }
 
-// A helper's own hook shows this many of its files; the rest are one tap away in the sheet.
-const FILES_SHOWN = 2;
-
-/** One desk file on its hook: its name, who it came from when that is not the helper above,
- * and its age; a tap reads it in the Desk sheet. */
+/** One desk file on its helper's branch: its name, who it came from when that is not the
+ * helper above, and its age; a tap reads it in the Desk sheet. The newest one's row also holds
+ * "+N more", which opens the rest of that helper's files in place. */
 function DeskFile({
   f,
   from,
   onOpen,
+  more,
 }: {
   f: PadFile;
   from: string;
   onOpen: (name: string) => void;
+  more?: ReactNode;
 }): ReactNode {
   const name = f.name.slice(DESK.length);
   const age = shortAgo(f.updated_at);
   return (
-    <button
-      type="button"
-      className="fb-hl-fl"
-      onClick={() => onOpen(f.name)}
-      aria-label={`${name}${from ? `, from ${from}` : ""}, ${age}. Read it`}
-    >
-      <span className="fb-hl-hook" aria-hidden="true" />
-      <span className="fb-hl-fl-ic" aria-hidden="true">
-        ▤
-      </span>
-      <span className="fb-hl-fl-nm">{name}</span>
-      <span className="fb-hl-fl-by" aria-hidden="true">
-        {from && `from ${from} · `}
-        {age}
-      </span>
-    </button>
+    <div className="fb-hl-fl">
+      <button
+        type="button"
+        className="fb-hl-fl-open"
+        onClick={() => onOpen(f.name)}
+        aria-label={`${name}${from ? `, from ${from}` : ""}, ${age}. Read it`}
+      >
+        <span className="fb-hl-fl-ic" aria-hidden="true">
+          ▤
+        </span>
+        <span className="fb-hl-fl-nm">{name}</span>
+        <span className="fb-hl-fl-by" aria-hidden="true">
+          {from && `from ${from} · `}
+          {age}
+        </span>
+      </button>
+      {more}
+    </div>
   );
+}
+
+/** The crew in one line, for the folded tree: "3 builders · 1 working · 2 done · Desk 4". */
+export function crewGist(crew: readonly SubagentChild[], deskCount: number): string {
+  const n = crew.length;
+  const noun = crew.every(isBuilder) ? "builder" : "helper";
+  const count = (want: (c: SubagentChild) => boolean) => crew.filter(want).length;
+  const parts = [
+    [count((c) => c.status === "running" && !isQueued(c)), "working"],
+    [count(isQueued), "waiting"],
+    [count((c) => c.status === "done"), "done"],
+    [count((c) => c.status === "failed"), "failed"],
+  ] as const;
+  const said = parts.filter(([k]) => k > 0).map(([k, w]) => `${k} ${w}`);
+  const desk = deskCount > 0 ? [`Desk ${deskCount}`] : [];
+  return [`${n} ${noun}${n === 1 ? "" : "s"}`, ...said, ...desk].join(" · ");
 }
 
 /** The id the lanes of one spawn call carry, so its start marker can scroll to them. */
@@ -274,9 +333,10 @@ export function HelperStartMarker({
       data-hsm={pinned ? undefined : callId}
       onClick={() => {
         const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-        document
-          .getElementById(lanesAnchor(callId))
-          ?.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "nearest" });
+        document.getElementById(lanesAnchor(callId))?.scrollIntoView({
+          behavior: still ? "auto" : "smooth",
+          block: "nearest",
+        });
       }}
       aria-label={`${head}, ${ended} of ${n} done. ${pinned ? "Show their live work" : allEnded ? "Show them below" : "Show their live work below"}`}
     >
@@ -405,6 +465,16 @@ export function HelperLanes({
   const [files, reread] = usePadFiles(chatId, Boolean(chatId) && children.length > 0, stamp);
   // undefined: closed; null: the sheet's list; a name: that file, read in the sheet.
   const [sheet, setSheet] = useState<string | null | undefined>(undefined);
+  // The whole tree folded to one line (owner 2026-12-29: "collapsible if I click on it").
+  const [folded, setFolded] = useState(false);
+  // The helpers whose whole file list is open on their branch; the rest show their newest.
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(() => new Set());
+  const fold = (id: string) =>
+    setUnfolded((was) => {
+      const next = new Set(was);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
   // A file's age ("4m") goes stale once the turn stops repainting, so it re-renders each minute.
   const [, setMinute] = useState(0);
   const deskCount = files.filter((f) => isDesk(f.name)).length;
@@ -414,7 +484,7 @@ export function HelperLanes({
     return () => window.clearInterval(id);
   }, [deskCount, open]);
   const labels = useMemo(() => new Map(children.map((c) => [c.childId, c.label])), [children]);
-  const { byChild, loose } = useMemo(() => deskPlaces(files, children), [files, children]);
+  const { byChild, loose, readBy } = useMemo(() => deskPlaces(files, children), [files, children]);
   if (children.length === 0) return null;
   if (open)
     return (
@@ -428,6 +498,7 @@ export function HelperLanes({
   const live = children.filter((c) => c.status === "running").length;
   const first = loose[0];
   const rest = loose.length - 1;
+  const gist = crewGist(children, deskCount);
   return (
     <section className="fb-hl" id={anchor} aria-label="Helpers">
       <output className="fb-hl-sr">
@@ -435,104 +506,161 @@ export function HelperLanes({
           ? `${live} helper${live === 1 ? "" : "s"} running`
           : `${children.length} helpers finished`}
       </output>
-      <div className="fb-hl-lanes">
-        {children.map((c) => {
-          const builder = isBuilder(c);
-          const file = laneFile(c);
-          const kind = builder ? "builder" : c.persona === "reviewer" ? "reviewer" : "helper";
-          const state = c.status === "running" ? c.phase || "running" : c.status;
-          const mine = byChild.get(c.childId) ?? [];
-          const more = mine.length - FILES_SHOWN;
-          return (
-            <div key={c.childId} className="fb-hl-item">
-              <button
-                type="button"
-                className={`fb-hl-lane ${c.status}${builder ? " bld" : ""}`}
-                onClick={() => (onOpen ? onOpen(c.childId) : setOpen(true))}
-                aria-label={`${c.label}, ${kind}, ${state}${file ? `, on ${file}` : ""}. ${onOpen ? "Open its chat" : "Show details"}`}
-              >
-                <span className="fb-hl-hook" aria-hidden="true" />
-                <span className="fb-hl-body">
-                  <span className="fb-hl-top">
-                    {glyph(c)}
-                    <span className="fb-hl-nm">{c.label}</span>
-                    <span className={`fb-hl-role${builder ? " b" : ""}`} aria-hidden="true">
-                      {kind}
-                    </span>
-                    <span className="fb-hl-st" aria-hidden="true">
-                      {c.status === "running" ? "working" : c.status}
-                    </span>
-                  </span>
-                  {file && (
-                    <span className="fb-hl-file" aria-hidden="true">
-                      {file}
-                    </span>
-                  )}
-                  <span className="fb-hl-tx">{laneLine(c)}</span>
-                  <span className="fb-hl-pr" aria-hidden="true">
-                    <i style={{ width: `${progress(c)}%` }} />
-                  </span>
-                </span>
-              </button>
-              {mine.length > 0 && (
-                <div className="fb-hl-files">
-                  {mine.slice(0, FILES_SHOWN).map((f) => (
-                    <DeskFile
-                      key={f.name}
-                      f={f}
-                      from={f.author?.split(":", 2)[1] === c.childId ? "" : who(f.author, labels)}
-                      onOpen={setSheet}
-                    />
-                  ))}
-                  {more > 0 && (
-                    <button
-                      type="button"
-                      className="fb-hl-fl-more"
-                      onClick={() => setSheet(null)}
-                      aria-label={`${more} more of ${c.label}'s files. Open the desk`}
-                    >
-                      +{more} more ›
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-      {/* jerv's own line: the files no helper holds or read yet, and always the way to the
-          whole desk once anything is on it. */}
-      {deskCount > 0 && (
-        <div className="fb-hl-desk">
-          <span className="fb-hl-hook" aria-hidden="true" />
-          {first && (
-            <>
-              <span className="fb-hl-desk-w">{who(first.author, labels)} shared</span>
-              <button
-                type="button"
-                className="fb-hl-desk-nm"
-                onClick={() => setSheet(first.name)}
-                aria-label={`${first.name.slice(DESK.length)}, shared by ${who(first.author, labels)}, ${shortAgo(first.updated_at)}. Read it`}
-              >
-                <span>{first.name.slice(DESK.length)}</span>
-              </button>
-              <span className="fb-hl-desk-by" aria-hidden="true">
-                · {shortAgo(first.updated_at)}
-              </span>
-            </>
-          )}
+      {folded ? (
+        <div className="fb-hl-lanes">
           <button
             type="button"
-            className="fb-hl-desk-all"
-            onClick={() => setSheet(null)}
-            aria-label={
-              first
-                ? `${rest > 0 ? `+${rest} more, ` : ""}desk of ${deskCount} file${deskCount === 1 ? "" : "s"}. Open the desk`
-                : `Desk, ${deskCount} file${deskCount === 1 ? "" : "s"}. Open the desk`
-            }
+            className="fb-hl-folded"
+            aria-expanded={false}
+            onClick={() => setFolded(false)}
+            aria-label={`${gist}. Show the helpers`}
           >
-            {first ? (rest > 0 ? `+${rest} ›` : "›") : `Desk · ${deskCount} ›`}
+            <span className={`fb-hl-folded-dot${live > 0 ? "" : " done"}`} aria-hidden="true" />
+            <span className="fb-hl-folded-tx" aria-hidden="true">
+              {gist}
+            </span>
+            <span className="fb-hl-folded-go" aria-hidden="true">
+              ›
+            </span>
           </button>
+        </div>
+      ) : (
+        <div className="fb-hl-lanes">
+          {/* The rail itself folds the tree: a strip down its whole length, so it never needs a
+            header of its own. */}
+          <button
+            type="button"
+            className="fb-hl-fold"
+            aria-expanded
+            onClick={() => setFolded(true)}
+            aria-label={`Fold the helpers to one line: ${gist}`}
+          />
+          {children.map((c) => {
+            const builder = isBuilder(c);
+            const file = laneFile(c);
+            const kind = builder ? "builder" : c.persona === "reviewer" ? "reviewer" : "helper";
+            const waiting = isQueued(c);
+            const state = waiting
+              ? "waiting"
+              : c.status === "running"
+                ? c.phase || "running"
+                : c.status;
+            const mine = byChild.get(c.childId) ?? [];
+            const more = mine.length - 1;
+            const open = more > 0 && unfolded.has(c.childId);
+            const fromOf = (f: PadFile) =>
+              f.author?.split(":", 2)[1] === c.childId ? "" : who(f.author, labels);
+            return (
+              <div key={c.childId} className="fb-hl-item">
+                <button
+                  type="button"
+                  className={`fb-hl-lane ${c.status}${waiting ? " wait" : ""}${builder ? " bld" : ""}`}
+                  onClick={() => (onOpen ? onOpen(c.childId) : setOpen(true))}
+                  aria-label={`${c.label}, ${kind}, ${state}${file ? `, on ${file}` : ""}. ${onOpen ? "Open its chat" : "Show details"}`}
+                >
+                  <span className="fb-hl-body">
+                    <span className="fb-hl-top">
+                      {glyph(c)}
+                      <span className="fb-hl-nm">{c.label}</span>
+                      <span className={`fb-hl-role${builder ? " b" : ""}`} aria-hidden="true">
+                        {kind}
+                      </span>
+                      <span className="fb-hl-st" aria-hidden="true">
+                        {waiting ? "waiting" : c.status === "running" ? "working" : c.status}
+                      </span>
+                    </span>
+                    {/* Named here only until its own row below shows it. */}
+                    {file && !mine.some((f) => f.name === file) && (
+                      <span className="fb-hl-file" aria-hidden="true">
+                        {file}
+                      </span>
+                    )}
+                    <span className="fb-hl-tx">{laneLine(c)}</span>
+                    <span className="fb-hl-pr" aria-hidden="true">
+                      <i style={{ width: `${progress(c)}%` }} />
+                    </span>
+                  </span>
+                </button>
+                {mine.length > 0 && (
+                  <div className="fb-hl-files">
+                    {(open ? mine : mine.slice(0, 1)).map((f, i) => (
+                      <DeskFile
+                        key={f.name}
+                        f={f}
+                        from={fromOf(f)}
+                        onOpen={setSheet}
+                        more={
+                          i === 0 &&
+                          more > 0 &&
+                          !open && (
+                            <button
+                              type="button"
+                              className="fb-hl-fl-more"
+                              aria-expanded={false}
+                              onClick={() => fold(c.childId)}
+                              aria-label={`${more} more of ${c.label}'s files. Show them`}
+                            >
+                              +{more} more ›
+                            </button>
+                          )
+                        }
+                      />
+                    ))}
+                    {open && (
+                      <div className="fb-hl-fl">
+                        <button
+                          type="button"
+                          className="fb-hl-fl-more"
+                          aria-expanded
+                          onClick={() => fold(c.childId)}
+                          aria-label={`Show only ${c.label}'s newest file`}
+                        >
+                          Show less ‹
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          {/* jerv's own line, where the rail ends: the files no one helper holds, and always the
+            way to the whole desk once anything is on it. */}
+          {deskCount > 0 && (
+            <div className="fb-hl-desk">
+              {first ? (
+                <>
+                  <span className="fb-hl-desk-w">{who(first.author, labels)} shared</span>
+                  <button
+                    type="button"
+                    className="fb-hl-desk-nm"
+                    onClick={() => setSheet(first.name)}
+                    aria-label={`${first.name.slice(DESK.length)}, shared by ${who(first.author, labels)}, ${shortAgo(first.updated_at)}. Read it`}
+                  >
+                    <span>{first.name.slice(DESK.length)}</span>
+                  </button>
+                  <span className="fb-hl-desk-by" aria-hidden="true">
+                    · {shortAgo(first.updated_at)}
+                    {readBy.has(first.name) && ` · read by ${readBy.get(first.name)}`}
+                  </span>
+                </>
+              ) : (
+                <span className="fb-hl-desk-w" aria-hidden="true">
+                  <span className="fb-hl-fl-ic">▤</span> Desk
+                </span>
+              )}
+              <button
+                type="button"
+                className="fb-hl-desk-all"
+                onClick={() => setSheet(null)}
+                aria-label={`${first && rest > 0 ? `+${rest} more, ` : ""}desk of ${deskCount} file${deskCount === 1 ? "" : "s"}. Open the desk`}
+              >
+                {first
+                  ? `${rest > 0 ? `+${rest} · ` : ""}Desk · ${deskCount} ›`
+                  : `${deskCount} file${deskCount === 1 ? "" : "s"} ›`}
+              </button>
+            </div>
+          )}
         </div>
       )}
       {chatId && sheet !== undefined && (

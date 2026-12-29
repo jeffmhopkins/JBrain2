@@ -1,0 +1,437 @@
+/* The helper lanes beside jerv (agent/HelperLanes.tsx), on their own: styles.css sits at
+   biome's 1 MiB file limit. */
+/* Helpers beside jerv (JERV_HELPERS_PLAN H2): compact lanes in place of the accordion while
+   they run. The same semantic colors as the fan. */
+.fb-shell .fb-hl {
+  margin-top: calc(8px * var(--font-scale));
+}
+.fb-shell .fb-hl-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+/* Helpers on one rail down from jerv's card (owner 2026-12-29, pick B of
+   docs/mocks/helper-rail/): no boxes, one stroke with a tee into each helper and a curve into
+   jerv's desk line where it ends; each helper's files branch again off a short rail of their
+   own. */
+.fb-shell .fb-hl-lanes {
+  --rail: 1.5px solid var(--text-3);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  margin-left: calc(16px * var(--font-scale));
+}
+.fb-shell .fb-hl-item,
+.fb-shell .fb-hl-desk {
+  position: relative;
+  padding-left: calc(20px * var(--font-scale));
+}
+.fb-shell .fb-hl-item::before,
+.fb-shell .fb-hl-desk::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-left: var(--rail);
+}
+.fb-shell .fb-hl-item::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: calc(19px * var(--font-scale));
+  width: calc(12px * var(--font-scale));
+  border-top: var(--rail);
+}
+.fb-shell .fb-hl-item:last-child::before,
+.fb-shell .fb-hl-desk::before {
+  bottom: auto;
+  width: calc(12px * var(--font-scale));
+  height: calc(20px * var(--font-scale));
+  border-bottom: var(--rail);
+  border-bottom-left-radius: calc(10px * var(--font-scale));
+}
+.fb-shell .fb-hl-item:last-child::after {
+  display: none;
+}
+/* The rail is the fold: a strip down its whole length, over the gutter beside the lanes. */
+.fb-shell .fb-hl-fold {
+  position: absolute;
+  z-index: 1;
+  left: calc(-16px * var(--font-scale));
+  top: 0;
+  bottom: 0;
+  width: calc(32px * var(--font-scale));
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.fb-shell .fb-hl-fold:focus-visible {
+  outline: 2px solid var(--steel);
+  outline-offset: -2px;
+  border-radius: 6px;
+}
+@media (hover: hover) {
+  .fb-shell .fb-hl-lanes:has(.fb-hl-fold:hover) {
+    --rail: 1.5px solid var(--text-2);
+  }
+}
+/* Folded: the whole crew in one line on a single curve. */
+.fb-shell .fb-hl-folded {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: calc(8px * var(--font-scale));
+  width: 100%;
+  min-height: 44px;
+  padding: 0 0 0 calc(20px * var(--font-scale));
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+  text-align: left;
+  cursor: pointer;
+}
+.fb-shell .fb-hl-folded::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: calc(12px * var(--font-scale));
+  height: 50%;
+  border-left: var(--rail);
+  border-bottom: var(--rail);
+  border-bottom-left-radius: calc(10px * var(--font-scale));
+}
+.fb-shell .fb-hl-folded:focus-visible {
+  outline: 2px solid var(--steel);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+.fb-shell .fb-hl-folded-dot {
+  flex: none;
+  width: calc(7px * var(--font-scale));
+  height: calc(7px * var(--font-scale));
+  border-radius: 50%;
+  background: var(--steel);
+}
+.fb-shell .fb-hl-folded-dot.done {
+  background: var(--green);
+}
+.fb-shell .fb-hl-folded-tx {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fb-shell .fb-hl-folded-go {
+  flex: none;
+  margin-left: auto;
+  padding-right: calc(4px * var(--font-scale));
+  color: var(--steel-text);
+}
+.fb-shell .fb-hl-lane {
+  display: flex;
+  align-items: flex-start;
+  gap: calc(8px * var(--font-scale));
+  width: 100%;
+  min-height: 44px;
+  padding: 0 0 calc(6px * var(--font-scale));
+  border: 0;
+  background: none;
+  text-align: left;
+  font: inherit;
+  color: var(--text);
+  cursor: pointer;
+}
+.fb-shell .fb-hl-lane:focus-visible,
+.fb-shell .fb-hl-fl-open:focus-visible,
+.fb-shell .fb-hl-fl-more:focus-visible,
+.fb-shell .fb-hl-desk button:focus-visible {
+  outline: 2px solid var(--steel);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+.fb-shell .fb-hl-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(2px * var(--font-scale));
+  padding-top: calc(8px * var(--font-scale));
+}
+.fb-shell .fb-hl-top {
+  display: flex;
+  align-items: center;
+  gap: calc(6px * var(--font-scale));
+  min-width: 0;
+}
+.fb-shell .fb-hl-nm {
+  font-size: var(--fs-secondary);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fb-shell .fb-hl-role {
+  flex: none;
+  font-size: var(--fs-micro);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--violet-text);
+}
+.fb-shell .fb-hl-role.b {
+  color: var(--warn-text);
+}
+.fb-shell .fb-hl-st {
+  flex: none;
+  margin-left: auto;
+  font-size: var(--fs-micro);
+  color: var(--steel-text);
+}
+.fb-shell .fb-hl-lane.done .fb-hl-st {
+  color: var(--text-3);
+}
+.fb-shell .fb-hl-lane.failed .fb-hl-st {
+  color: var(--danger-text);
+}
+.fb-shell .fb-hl-file {
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  color: var(--warn-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fb-shell .fb-hl-tx {
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* A short underline, not a full bar: how far into its step budget a working helper is. */
+.fb-shell .fb-hl-pr {
+  display: block;
+  width: calc(90px * var(--font-scale));
+  height: calc(3px * var(--font-scale));
+  margin-top: calc(2px * var(--font-scale));
+  border-radius: 2px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.fb-shell .fb-hl-pr i {
+  display: block;
+  height: 100%;
+  background: var(--steel);
+  transition: width 0.4s ease;
+}
+.fb-shell .fb-hl-lane.wait .fb-hl-pr,
+.fb-shell .fb-hl-lane.done .fb-hl-pr,
+.fb-shell .fb-hl-lane.failed .fb-hl-pr {
+  display: none;
+}
+/* A helper's desk files on a short rail of their own: its newest, the rest unfolded in place. */
+.fb-shell .fb-hl-files {
+  display: flex;
+  flex-direction: column;
+  /* Up into the lane's foot: a 44px row centers its name well below its top. */
+  margin: calc(-12px * var(--font-scale)) 0 calc(-4px * var(--font-scale))
+    calc(2px * var(--font-scale));
+  padding-left: calc(16px * var(--font-scale));
+}
+.fb-shell .fb-hl-fl {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: calc(6px * var(--font-scale));
+  min-height: 44px;
+}
+.fb-shell .fb-hl-fl::before {
+  content: "";
+  position: absolute;
+  left: calc(-16px * var(--font-scale));
+  top: 0;
+  bottom: 0;
+  border-left: var(--rail);
+}
+.fb-shell .fb-hl-fl::after {
+  content: "";
+  position: absolute;
+  left: calc(-16px * var(--font-scale));
+  top: 50%;
+  width: calc(10px * var(--font-scale));
+  border-top: var(--rail);
+}
+.fb-shell .fb-hl-fl:last-child::before {
+  bottom: 50%;
+  width: calc(10px * var(--font-scale));
+  border-bottom: var(--rail);
+  border-bottom-left-radius: calc(8px * var(--font-scale));
+}
+.fb-shell .fb-hl-fl:last-child::after {
+  display: none;
+}
+.fb-shell .fb-hl-fl-open,
+.fb-shell .fb-hl-fl-more {
+  display: flex;
+  align-items: center;
+  gap: calc(7px * var(--font-scale));
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--fs-micro);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.fb-shell .fb-hl-fl-open {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.fb-shell .fb-hl-fl-ic {
+  flex: none;
+  color: var(--text-3);
+}
+.fb-shell .fb-hl-fl-nm {
+  min-width: 0;
+  font-family: var(--font-mono);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-decoration: underline;
+  text-decoration-color: var(--text-3);
+  text-underline-offset: 3px;
+}
+.fb-shell .fb-hl-fl-by {
+  flex: none;
+  max-width: 50%;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fb-shell .fb-hl-fl-more {
+  flex: none;
+  margin-left: auto;
+  padding: 0 calc(4px * var(--font-scale));
+  color: var(--steel-text);
+}
+.fb-shell .fb-hl-fl > .fb-hl-fl-more:only-child {
+  margin-left: 0;
+}
+/* jerv's own line where the rail ends: the files no one helper holds, and the whole desk. */
+.fb-shell .fb-hl-desk {
+  display: flex;
+  align-items: flex-start;
+  gap: calc(6px * var(--font-scale));
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+}
+.fb-shell .fb-hl-desk-w,
+.fb-shell .fb-hl-desk-by {
+  flex: none;
+  padding-top: calc(10px * var(--font-scale));
+  white-space: nowrap;
+}
+.fb-shell .fb-hl-desk-by {
+  color: var(--text-3);
+}
+.fb-shell .fb-hl-desk-nm,
+.fb-shell .fb-hl-desk-all {
+  display: flex;
+  align-items: flex-start;
+  /* The 44px tap floor, both ways, never scales (DESIGN.md "Principles"). */
+  min-width: 44px;
+  min-height: 44px;
+  padding: calc(10px * var(--font-scale)) calc(2px * var(--font-scale)) 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+.fb-shell .fb-hl-desk-nm {
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--text);
+  font-family: var(--font-mono);
+}
+.fb-shell .fb-hl-desk-nm span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-decoration: underline;
+  text-decoration-color: var(--text-3);
+  text-underline-offset: 3px;
+}
+.fb-shell .fb-hl-desk-all {
+  flex: none;
+  justify-content: center;
+  margin-left: auto;
+  padding-right: calc(4px * var(--font-scale));
+  color: var(--steel-text);
+}
+.fb-shell .fb-hl-g {
+  flex: none;
+  font-size: var(--fs-micro);
+}
+.fb-shell .fb-hl-g.done {
+  color: var(--green);
+}
+.fb-shell .fb-hl-g.bad {
+  color: var(--rose);
+}
+.fb-shell .fb-hl-g.wait {
+  width: calc(8px * var(--font-scale));
+  height: calc(8px * var(--font-scale));
+  border: 1.5px solid var(--text-3);
+  border-radius: 50%;
+}
+.fb-shell .fb-hl-lane.wait .fb-hl-st,
+.fb-shell .fb-hl-lane.wait .fb-hl-tx {
+  color: var(--text-3);
+}
+.fb-shell .fb-hl-g.live {
+  display: inline-flex;
+  gap: calc(2px * var(--font-scale));
+}
+.fb-shell .fb-hl-g.live i {
+  width: calc(4px * var(--font-scale));
+  height: calc(4px * var(--font-scale));
+  border-radius: 50%;
+  background: var(--steel);
+  animation: fb-sa-bounce 1s infinite;
+}
+.fb-shell .fb-hl-g.live i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.fb-shell .fb-hl-g.live i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+.fb-shell .fb-hl-less {
+  margin-top: calc(4px * var(--font-scale));
+  min-height: 44px;
+  border: 0;
+  background: none;
+  color: var(--steel-text);
+  font: inherit;
+  font-size: var(--fs-micro);
+  cursor: pointer;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fb-shell .fb-hl-g.live i {
+    animation: none;
+    opacity: 0.85;
+  }
+  .fb-shell .fb-hl-pr i {
+    transition: none;
+  }
+}
