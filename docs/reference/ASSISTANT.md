@@ -1,6 +1,6 @@
 # JBrain2 — Assistant
 
-> **Status:** Living · **Last verified:** 2026-12-28
+> **Status:** Living · **Last verified:** 2026-12-29
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/ASSISTANT.md`; later ones are in git.
 
@@ -656,6 +656,7 @@ taken-back GM line left out) and writes one thing, a character's `look` or `hist
 (`rpg_character_describe`, never the sheet, the history not while a game still going seats
 them, and only on a `/chat` turn: `agent_for_owner_reply` adds it); no web, no KB — `../plans/TRAVELLER_PLAN.md`),
 **`jerv_light`** (jerv on the owner's watch, spoken answers and a hand-off to a new jerv chat;
+engine-opened, below), **`minecraft_bot`** (the Minecraft bot's brain, one goal a turn;
 engine-opened, below), **`note_ingest`** (the note conversation,
 below), the non-owner **`intake`**
 interviewer (no tools, no KB), and the **`research`** persona `jerv` spawns — the full persona table is in `SERVICES.md`.
@@ -921,6 +922,23 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   **Engine-only** (`ENGINE_ONLY_PERSONAS`): no picker offers it and `POST /sessions` refuses it;
   the voice route opens its Watch chat (below, "Ways into a turn"). Admitted by the agent CHECKs
   since 0374.
+- **`minecraft_bot`** — the Minecraft bot's brain (`../plans/MINECRAFT_BOT_PLAN.md` §B2). A
+  goal from `POST /api/debug/minecraft/bot/goal` is one headless turn
+  (`minecraft/botbrain.py`, `BotBrain.play`) on `LoopTurnExecutor`, in its own session with
+  no scopes and no memory. Its only tools are the bot's verbs and `bot_observe` (`bot_*`,
+  `web`-class). Each one sends one verb through the wrapper and answers with its outcome and
+  the fresh observation, with player text fenced value by value. It has no notes, web,
+  admin or console tool, because anything in its context can come out through `bot_say`.
+  It is the one persona that sizes its own turn (`AgentProfile.turn_task`, `turn_effort`,
+  `turn_steps`, `turn_cost_tokens`): its own router task `agent.minecraft_bot` at `low` on
+  every call, 84 rounds and 640k cost tokens, in `SlotRole.MINECRAFT_BOT` (65,536). Every
+  other persona keeps `agent.turn`'s sizing. The caps are in code: 80 verbs and 20 minutes
+  a goal, one at a time, 10 in 24 hours, 5 `say` lines. The turn waits while an owner chat
+  turn runs (`agent/owner_turns.py`, the roster `/chat` opens and closes around each turn)
+  and ends `paused` when no real player is online. It is the one turn that compacts inside
+  itself (`agent/compaction.py`, `AgentLoop.allow_compaction`): once, past 48k tokens, into
+  the opening message plus what's done and what's left. **Engine-only**, admitted by the
+  agent CHECKs since 0422.
 - **`jerv`** — a sandboxed general-purpose web chatbot: the internet tools
   (`web_search`, `news`, `science_search`, `web_fetch`), the dataless `current_time` and `wait`, `reminder` (its pending reminders also
   show in a strip pinned under the chat's title, where the owner can push one 5 minutes later,

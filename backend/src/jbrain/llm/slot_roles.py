@@ -47,6 +47,7 @@ class SlotRole(StrEnum):
     BROWSE = "browse"  # the browse sub-agent's steps (one run at a time)
     GROWBOT = "growbot"  # the desk robot's creature (api/growbot_llm.py)
     VOICE = "voice"  # jerv light, the watch's spoken turns (agent.voice_turn)
+    MINECRAFT_BOT = "minecraft_bot"  # the Minecraft bot's goal turns (agent.minecraft_bot)
 
 
 @dataclass(frozen=True)
@@ -155,10 +156,10 @@ class KvPool:
 # (cache_idx_k_l3) in a buffer (Vulkan0) that cannot run the operation (SET_ROWS)", the same
 # sparse-attention indexer buffer limit a 3M pool hits at 11 — so Flash-Next stays at the eleven
 # that load; Qwen4's own measured count is `QWEN4_POOL_SLOTS`. `-np` is in the disk store's
-# fingerprint, so any change orphans saved prefix and conversation files once. Since jerv light's
-# role, eleven is also Flash-Next's role count: no slot is spare, so the next role needs a slot
-# (`KvPool` refuses fewer slots than roles).
-POOL_SLOTS: Final = 11
+# fingerprint, so any change orphans saved prefix and conversation files once. The Minecraft
+# bot's role made twelve roles, so Flash-Next serves twelve (`KvPool` refuses fewer slots than
+# roles): 1M x 12 is well under the Vulkan indexer limit measured below.
+POOL_SLOTS: Final = 12
 # 512k cells by default, not the 1M first shipped: a unified pool allocates all its cells at
 # load, and on the box the 1M load drove host free memory to 5.3 GB, under the load guard's
 # 6 GB floor, so it was aborted every time. 512k is the 2 x 262k size F2 measured loading cleanly
@@ -173,31 +174,37 @@ FLASH_NEXT_POOL: Final = KvPool(
     reservations=(
         # jerv: the first stable-prefix role. Its warm slot and its conversations generalize
         # the chat pair (owner, 2026-10-06), which kept one of each in two fixed slots.
-        RoleReservation(SlotRole.INTERACTIVE, 262_144, 10, "jerv chat", stable_prefix=True),
-        RoleReservation(SlotRole.INGEST, 131_072, 7, "Ingest and analysis", stable_prefix=True),
+        RoleReservation(SlotRole.INTERACTIVE, 262_144, 11, "jerv chat", stable_prefix=True),
+        RoleReservation(SlotRole.INGEST, 131_072, 8, "Ingest and analysis", stable_prefix=True),
         # Its calls vary per task, but the keeper keeps jerv's prefix restored in a warm slot
         # of this role (`warm_keeper.DISK_RESTORED_ROLES`): plan steps and the daily briefing
         # send jerv's prompt from the worker, where no router restore runs.
-        RoleReservation(SlotRole.SCHEDULED, 262_144, 6, "Scheduled tasks", stable_prefix=True),
-        RoleReservation(SlotRole.RESEARCH, 262_144, 4, "Research and sub-agents"),
-        RoleReservation(SlotRole.JCODE, 262_144, 5, "Coder"),
-        RoleReservation(SlotRole.WORKSHOP, 131_072, 3, "Wiki, notes, intake", stable_prefix=True),
-        RoleReservation(SlotRole.PET, 32_768, 2, "Kid pet", stable_prefix=True),
+        RoleReservation(SlotRole.SCHEDULED, 262_144, 7, "Scheduled tasks", stable_prefix=True),
+        RoleReservation(SlotRole.RESEARCH, 262_144, 5, "Research and sub-agents"),
+        RoleReservation(SlotRole.JCODE, 262_144, 6, "Coder"),
+        RoleReservation(SlotRole.WORKSHOP, 131_072, 4, "Wiki, notes, intake", stable_prefix=True),
+        RoleReservation(SlotRole.PET, 32_768, 3, "Kid pet", stable_prefix=True),
         RoleReservation(SlotRole.SMALL, 65_536, 0, "Small prompts"),
         # Research-sized cap, though a browse prompt compacts at ~24k (agent/browse.py). Freed
         # early: its prefix is worth something only while a run is going.
         RoleReservation(SlotRole.BROWSE, 131_072, 1, "Browser agent"),
+        # The Minecraft bot's goal turns (docs/plans/MINECRAFT_BOT_PLAN.md §B2): a goal is one
+        # turn of up to 80 short steps, compacted once past ~48k tokens, so the cap holds the
+        # compaction point, the ~10k prompt and a step's output. Its own role so a 20-minute
+        # goal never pushes the door's, the wiki's and intake's prefixes out of the workshop
+        # slot. Freed early among the warm slots: a world can wait a prefill.
+        RoleReservation(SlotRole.MINECRAFT_BOT, 65_536, 2, "Minecraft bot", stable_prefix=True),
         # The desk robot's creature (docs/plans/GROWBOT_PLAN.md G1). A turn is ~9k tokens of
         # prompt, up to ~16k of the day's talk and the looks he has kept since his last dream,
         # ~45k in all, so a pet-sized cap doubled for the images. The owner gave it priority
         # (2026-11-11): his warm slot is freed after every other role's but jerv's and jerv
         # light's.
-        RoleReservation(SlotRole.GROWBOT, 65_536, 8, "GrowBot", stable_prefix=True),
+        RoleReservation(SlotRole.GROWBOT, 65_536, 9, "GrowBot", stable_prefix=True),
         # jerv light on the watch (docs/plans/WATCH_APP_PLAN.md W1): a short persona with three
         # tools and a talk of a few spoken turns, so the pet's cap holds it. Its own role so its
         # prefix is primed on its own (`warm_keeper`) and a jerv chat never stands in its way;
         # freed after GrowBot's, since the owner waits on its first word with the watch raised.
-        RoleReservation(SlotRole.VOICE, 32_768, 9, "jerv light (watch)", stable_prefix=True),
+        RoleReservation(SlotRole.VOICE, 32_768, 10, "jerv light (watch)", stable_prefix=True),
     ),
 )
 
@@ -332,6 +339,7 @@ TASK_ROLES: Final[Mapping[str, SlotRole]] = {
     "pet.thought": SlotRole.PET,
     "pet.statue": SlotRole.PET,
     "agent.voice_turn": SlotRole.VOICE,
+    "agent.minecraft_bot": SlotRole.MINECRAFT_BOT,
 }
 
 # Unknown names (debug routes, a task added without a row) get a big cap in a slot whose prefix
@@ -340,6 +348,7 @@ UNKNOWN_TASK_ROLE: Final = SlotRole.WORKSHOP
 JCODE_ROLE: Final = SlotRole.JCODE
 GROWBOT_ROLE: Final = SlotRole.GROWBOT
 VOICE_ROLE: Final = SlotRole.VOICE
+MINECRAFT_BOT_ROLE: Final = SlotRole.MINECRAFT_BOT
 WARM_ROLE: Final = SlotRole.INTERACTIVE
 PROBE_ROLE: Final = SlotRole.SMALL
 

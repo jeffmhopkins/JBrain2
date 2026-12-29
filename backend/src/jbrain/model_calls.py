@@ -131,6 +131,7 @@ _TASKS: set[asyncio.Task[None]] = set()
 _TASK_LABELS: dict[str, str] = {
     "agent.turn": "assistant turn",
     "agent.voice_turn": "jerv light answering",
+    "agent.minecraft_bot": "the Minecraft bot playing",
     "agent.vision": "looking at an image",
     "browse.step": "browsing a page",
     "agent.tool_review": "reviewing tool use",

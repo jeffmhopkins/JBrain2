@@ -24,7 +24,7 @@ from jbrain.llm.types import (
 
 def test_flash_next_pool_shape() -> None:
     assert FLASH_NEXT_POOL.n_ctx == 524_288
-    assert FLASH_NEXT_POOL.n_slots == slot_roles.POOL_SLOTS == 11
+    assert FLASH_NEXT_POOL.n_slots == slot_roles.POOL_SLOTS == 12
     assert {r.role for r in FLASH_NEXT_POOL.reservations} == set(SlotRole)
 
 
@@ -43,6 +43,7 @@ def test_the_stable_prefix_roles_are_the_ones_kept_warm() -> None:
         SlotRole.PET,
         SlotRole.GROWBOT,
         SlotRole.VOICE,
+        SlotRole.MINECRAFT_BOT,
     }
     assert FLASH_NEXT_POOL.stable(SlotRole.INTERACTIVE)
     assert not FLASH_NEXT_POOL.stable(SlotRole.SMALL)
@@ -171,7 +172,7 @@ def test_catalog_carries_the_pool_and_it_survives_the_manifest() -> None:
     assert entry.kv_pool is slot_roles.GUFO_FLASH_NEXT_POOL
     assert entry.default_slots == slot_roles.GUFO_FLASH_NEXT_POOL.n_slots
     assert local_catalog.pool_of(entry.served_model) is entry.kv_pool
-    assert pool_shape(asdict(entry)) == (262_144, 11)
+    assert pool_shape(asdict(entry)) == (262_144, 12)
 
 
 def test_every_served_entry_is_pooled() -> None:
@@ -259,3 +260,19 @@ def test_only_catalog_models_replay_reasoning() -> None:
     assert local_catalog.replays_reasoning("local", local_catalog.GUFO_FLASH_NEXT_ID)
     assert local_catalog.replays_reasoning("local", local_catalog.GUFO_QWEN4_ID)
     assert not local_catalog.replays_reasoning("local", "not-in-the-catalog")
+
+
+def test_the_minecraft_bot_has_its_own_lane_above_its_compaction_point() -> None:
+    """A goal compacts once past ~48k (MINECRAFT_BOT_PLAN.md §B2), so its cap holds that
+    plus the prompt and a step, on every pool; its warm slot goes early, after the small
+    and browse ones, and its task lands in it."""
+    from jbrain.minecraft.botbrain import COMPACT_AT_TOKENS
+
+    for pool in (FLASH_NEXT_POOL, slot_roles.QWEN4_POOL, slot_roles.GUFO_QWEN4_POOL):
+        bot = pool.reservation(SlotRole.MINECRAFT_BOT)
+        assert bot.cap_tokens == 65_536 > COMPACT_AT_TOKENS + 10_000
+        assert bot.stable_prefix
+    ranked = sorted(FLASH_NEXT_POOL.reservations, key=lambda r: r.eviction_rank)
+    assert ranked[2].role is SlotRole.MINECRAFT_BOT
+    assert role_for("agent.minecraft_bot") is SlotRole.MINECRAFT_BOT
+    assert slot_roles.MINECRAFT_BOT_ROLE is SlotRole.MINECRAFT_BOT

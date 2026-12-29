@@ -38,6 +38,7 @@ from jbrain.agent import (
     jcontroltools,
     jstreamtools,
     message_refs,
+    owner_turns,
     reply_fields,
     url_provenance,
 )
@@ -2999,9 +3000,12 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         finally:
             owner_turn.reset(owner_token)
     request.app.state.live_turns[run_id] = live
+    # The Minecraft bot waits out an owner turn, tools included (agent/owner_turns.py).
+    owner_turns.opened(run_id)
     runs = getattr(request.app.state, "run_bus", None)
 
     def _settled(_t: object) -> None:
+        owner_turns.closed(run_id)
         request.app.state.live_turns.pop(run_id, None)
         announce(runs, principal.id, str(session.id), run_id, "ended")
 

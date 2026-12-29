@@ -13,19 +13,20 @@ token — snapshots are listed, not downloaded, the same rule as `/debug/backup`
 
 from __future__ import annotations
 
-import re
+import uuid
 from typing import Annotated, Any, Literal, cast
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from jbrain import model_calls
 from jbrain.api.deps import DebugDep, SettingsDep
 from jbrain.api.minecraft import WORLD_JOB_TIMEOUT_S
 from jbrain.config import Settings
 from jbrain.minecraft import bot as mc_bot
+from jbrain.minecraft import botbrain, markers, scans, timeline, travel, visited
 from jbrain.minecraft import client as mc
-from jbrain.minecraft import markers, places, scans, timeline, travel, visited
 
 router = APIRouter(prefix="/debug/minecraft")
 
@@ -427,13 +428,9 @@ BotVerb = Literal[
     "attack",
     "follow",
 ]
-_VERB_ID = r"v[0-9a-f]{16}"
-# The wrapper waits at most this long on a result, under the sidecar client's timeout.
-BOT_WAIT_MAX_S = 20.0
-# Protected points go over a few console lines before a collect.
-BOT_PROTECT_TIMEOUT_S = 60.0
-# The observe that fixes where the protected points are sent for answers in a tick or two.
-BOT_OBSERVE_WAIT_S = 5.0
+_VERB_ID = mc_bot.VERB_ID
+BOT_WAIT_MAX_S = mc_bot.WAIT_MAX_S
+BOT_OBSERVE_WAIT_S = mc_bot.OBSERVE_WAIT_S
 
 
 class BotVerbIn(BaseModel):
@@ -443,66 +440,13 @@ class BotVerbIn(BaseModel):
     args: dict[str, Any] = Field(default_factory=dict)
 
 
-async def _bot_world(settings: Settings) -> dict[str, Any]:
-    # The wrapper refuses too; checked here first so nothing is read for an owner world.
-    worlds = await _sidecar(settings, "GET", "/worlds")
-    rec = next((s for s in worlds.get("slots", []) if s.get("active")), None)
-    if rec is None or not (rec.get("test") and rec.get("bot")):
-        raise HTTPException(409, "the loaded world isn't a test world with the bot on")
-    return rec
-
-
-async def _bot_spot(settings: Settings) -> dict[str, Any]:
-    # A fresh observe, never the wrapper's last-seen position: the set is only good for
-    # the window around where the bot stands now, and the pack holds collect and place to
-    # that window.
-    sent = await _sidecar(settings, "POST", "/bot/verb", json={"verb": "observe", "args": {}})
-    vid = sent.get("id")
-    if not isinstance(vid, str) or not re.fullmatch(_VERB_ID, vid):
-        raise HTTPException(409, "the wrapper didn't take the observe")
-    got = await _sidecar(
-        settings,
-        "GET",
-        f"/bot/result/{vid}",
-        params={"wait_s": BOT_OBSERVE_WAIT_S},
-        timeout_s=BOT_OBSERVE_WAIT_S + SIDECAR_TIMEOUT_S,
-    )
-    obs = got.get("obs") if got.get("status") == "done" else None
-    spot = mc_bot.spot_of(obs)
-    if spot is None:
-        raise HTTPException(409, f"can't tell where the bot is: {got.get('why') or 'no answer'}")
-    return spot
-
-
-async def _send_protected(
-    settings: Settings, maker: async_sessionmaker[AsyncSession], folder: str
-) -> None:
-    # Only the points near the bot, so a busy world never runs past the pack's cap; past
-    # it the verb is refused rather than sent with some left out.
-    spot = await _bot_spot(settings)
-    points = mc_bot.near(await mc_bot.gather(maker, folder), spot)
-    if len(points) > mc_bot.POINTS_MAX:
-        raise HTTPException(
-            409, f"{len(points)} protected points near the bot, over the pack's {mc_bot.POINTS_MAX}"
-        )
-    got = await _sidecar(
-        settings,
-        "POST",
-        "/bot/protect",
-        json={"points": points, "center": spot},
-        timeout_s=BOT_PROTECT_TIMEOUT_S,
-    )
-    if not got.get("loaded"):
-        raise HTTPException(409, "the bot's pack didn't confirm the protected points")
-
-
 @router.get("/bot")
 async def minecraft_bot(request: Request, settings: SettingsDep, _p: DebugDep) -> dict[str, Any]:
     """The bot as the wrapper sees it: spawned, its entity id and last position, the verb
     it is running, and the beta modules' state. 409 unless the loaded world is a test
     world with the bot on, so nothing it saw is read from another world."""
     request.state.debug_detail = "minecraft bot status"
-    await _bot_world(settings)
+    await mc_bot.bot_world(settings)
     return await _sidecar(settings, "GET", "/bot")
 
 
@@ -518,24 +462,9 @@ async def minecraft_bot_verb(
     or a `place`, the protected points near the bot go to the pack first; until they land,
     both refuse."""
     request.state.debug_detail = f"minecraft bot {body.verb}"
-    rec = await _bot_world(settings)
-    folder = str(rec["folder"])
+    rec = await mc_bot.bot_world(settings)
     maker = cast(async_sessionmaker[AsyncSession], request.app.state.session_maker)
-    args = dict(body.args)
-    if body.verb == "go_to" and "place" in args:
-        name, by = args.pop("place"), args.pop("by", None)
-        if not isinstance(name, str) or (by is not None and not isinstance(by, str)):
-            raise HTTPException(422, "place (and by) are names")
-        saved = (await places.for_world(maker, folder))["places"]
-        try:
-            args["place"] = mc_bot.find_place(saved, name, by)
-        except LookupError as exc:
-            raise HTTPException(404, str(exc)) from exc
-        except ValueError as exc:
-            raise HTTPException(409, str(exc)) from exc
-    if body.verb in ("collect", "place"):
-        await _send_protected(settings, maker, folder)
-    return await _sidecar(settings, "POST", "/bot/verb", json={"verb": body.verb, "args": args})
+    return await mc_bot.send_verb(settings, maker, str(rec["folder"]), body.verb, body.args)
 
 
 @router.get("/bot/result/{vid}")
@@ -557,6 +486,66 @@ async def minecraft_bot_result(
         params={"wait_s": wait_s},
         timeout_s=wait_s + SIDECAR_TIMEOUT_S,
     )
+
+
+# ---- the bot's brain: a goal is one agent turn (docs/plans/MINECRAFT_BOT_PLAN.md §B2) ------
+
+
+class BotGoalIn(BaseModel):
+    goal: str = Field(min_length=1, max_length=botbrain.GOAL_MAX_CHARS)
+
+
+def _brain(request: Request) -> botbrain.BotBrain:
+    brain = getattr(request.app.state, "bot_brain", None)
+    if brain is None:
+        raise HTTPException(503, "the bot's brain isn't running in this api")
+    return cast(botbrain.BotBrain, brain)
+
+
+@router.post("/bot/goal", status_code=202)
+async def minecraft_bot_goal(body: BotGoalIn, request: Request, _p: DebugDep) -> dict[str, str]:
+    """Give the bot a goal: one headless `minecraft_bot` turn, played one verb at a time
+    in the loaded test world. Answers at once with the run's id; read it back with
+    `GET /bot/runs/{id}`. 409 while a goal runs (one at a time), 429 past 10 goals in 24
+    hours. Its model calls are listed as the debug token's, never as the owner's."""
+    request.state.debug_detail = f"minecraft bot goal: {body.goal[:80]}"
+    try:
+        return await _brain(request).start(body.goal, via=model_calls.DEBUG_TOKEN)
+    except botbrain.GoalRefused as exc:
+        raise HTTPException(exc.status, exc.why) from exc
+
+
+@router.get("/bot/runs")
+async def minecraft_bot_runs(
+    request: Request,
+    _p: DebugDep,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> dict[str, Any]:
+    """The bot's goals, newest first: each one's status, why it stopped, its steps,
+    tokens and wall time, and whether one is running now."""
+    request.state.debug_detail = "minecraft bot runs"
+    brain = _brain(request)
+    try:
+        return {"running": brain.busy(), "runs": await brain.runs(limit)}
+    except botbrain.GoalRefused as exc:
+        raise HTTPException(exc.status, exc.why) from exc
+
+
+@router.get("/bot/runs/{run_id}")
+async def minecraft_bot_run(
+    run_id: Annotated[uuid.UUID, Path()], request: Request, _p: DebugDep
+) -> dict[str, Any]:
+    """One goal: its run row, each model and tool step with its tokens and time, and the
+    transcript (the goal, the answer and the Worked steps). Player text in it stays fenced
+    as the model read it, and the transcript is owner-only, like every run."""
+    request.state.debug_detail = f"minecraft bot run {run_id}"
+    try:
+        got = await _brain(request).run(str(run_id))
+    except botbrain.GoalRefused as exc:
+        raise HTTPException(exc.status, exc.why) from exc
+    if got is None:
+        raise HTTPException(404, "no bot goal with that id")
+    return got
 
 
 @router.post("/worlds/{slot}/load")
