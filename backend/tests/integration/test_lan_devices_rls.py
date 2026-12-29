@@ -24,6 +24,7 @@ from jbrain.lanwatch.devices import (
     TooManyDevicesError,
     online_seconds,
 )
+from jbrain.lanwatch.watch import WatchStatus
 from tests.conftest import docker_available
 from tests.integration.test_location_rls import _device, maker  # noqa: F401
 from tests.integration.test_rls import OWNER, UNSCOPED, database_url, scoped_owner  # noqa: F401
@@ -165,7 +166,9 @@ async def test_the_brain_chats_wifi_reads_follow_the_firewall(
         await store.remove(OWNER, old.id)
     d = await store.add(OWNER, name="Brain Pixel", mac="6a:00:00:00:00:07")
     await store.seen(OWNER, d, ip="192.168.1.57", at=datetime.now(UTC))
-    handlers = build_lan_handlers(store)
+    now = datetime.now(UTC)
+    # The api's watch has looked just now, so the state now is known.
+    handlers = build_lan_handlers(store, status=lambda: WatchStatus("ok", now, now))
     location = scoped_owner("general", "location")
     chat = ToolContext(session=location, scopes=("general", "location"))
     out = await handlers["wifi_devices"]({}, chat)
