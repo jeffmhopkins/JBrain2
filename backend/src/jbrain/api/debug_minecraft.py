@@ -409,7 +409,7 @@ async def minecraft_world_bot(
     return await _sidecar(settings, "POST", f"/worlds/{slot}/bot", json={"on": body.on})
 
 
-# ---- driving the bot by hand (docs/plans/MINECRAFT_BOT_PLAN.md §B1a) -------------------
+# ---- driving the bot by hand (docs/plans/MINECRAFT_BOT_PLAN.md §B1a, §B1b) -------------
 
 BotVerb = Literal[
     "spawn",
@@ -423,6 +423,9 @@ BotVerb = Literal[
     "stop",
     "respawn",
     "eat",
+    "smelt",
+    "attack",
+    "follow",
 ]
 _VERB_ID = r"v[0-9a-f]{16}"
 # The wrapper waits at most this long on a result, under the sidecar client's timeout.
@@ -510,8 +513,10 @@ async def minecraft_bot_verb(
     """Send the bot one verb (§B1a's table). Answers with the wrapper's id for it and the
     pack's first answer; poll `GET /bot/result/{id}` for the outcome. `go_to` takes
     `{x, z}` (or `{x, y, z}`), `{player}` (an online gamertag) or `{place, by?}` (a saved
-    place, of player `by` when two have the name). Before a `collect` or a `place`, the
-    protected points near the bot go to the pack first; until they land, both refuse."""
+    place, of player `by` when two have the name). `follow` takes `{player}` the same way,
+    `smelt` `{item, count}` and `attack` `{mob}` (a hostile mob type). Before a `collect`
+    or a `place`, the protected points near the bot go to the pack first; until they land,
+    both refuse."""
     request.state.debug_detail = f"minecraft bot {body.verb}"
     rec = await _bot_world(settings)
     folder = str(rec["folder"])

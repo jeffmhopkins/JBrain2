@@ -1,5 +1,5 @@
 """The wrapper's side of the bot's verbs, `deploy/minecraft/botverbs.py`, and the
-console reader's strict bot-line path in `bds.py` (MINECRAFT_BOT_PLAN §B1a, §2's
+console reader's strict bot-line path in `bds.py` (MINECRAFT_BOT_PLAN §B1a, §B1b, §2's
 security rules). Every check here is a security path: what a model may ask the
 bot to do, and which console lines the wrapper believes came from the bot's pack. The
 routes and the Rig's side are in test_minecraft_sidecar.py."""
@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -60,6 +61,20 @@ def test_each_verb_takes_its_own_arguments_and_nothing_else() -> None:
     assert bv.check_verb("say", {"text": "§ahi\nthere"}) == {"text": "hi there"}
     for verb in ("despawn", "stop", "respawn", "eat"):
         assert bv.check_verb(verb, {}) == {}
+    assert bv.check_verb("smelt", {"item": "Raw_Iron", "count": 3}) == {
+        "item": "raw_iron",
+        "count": 3,
+    }
+    assert bv.check_verb("attack", {"mob": "minecraft:zombie"}) == {"mob": "zombie"}
+    assert bv.check_verb("follow", {"player": "Steve 42"}) == {"player": "Steve 42"}
+
+
+def test_the_attack_list_is_the_packs() -> None:
+    """The wrapper refuses early what the pack would refuse anyway: the two lists of
+    hostile mobs are one list, kept in two languages."""
+    rules = (MC / "jbrain-bot" / "scripts" / "bot_rules.js").read_text()
+    block = rules.split("export const ATTACKABLE = new Set([", 1)[1].split("]);", 1)[0]
+    assert set(re.findall(r'"([a-z_0-9]+)"', block)) == bv.ATTACKABLE
 
 
 @pytest.mark.parametrize(
@@ -99,6 +114,25 @@ def test_each_verb_takes_its_own_arguments_and_nothing_else() -> None:
         ("say", {"text": "§§"}),
         ("say", {"text": 3}),
         ("spawn", {"at": {"x": 1, "z": 2}}),
+        ("smelt", {"item": "raw_iron", "count": 0}),
+        ("smelt", {"item": "raw_iron", "count": 65}),
+        ("smelt", {"item": "raw_iron", "count": "3"}),
+        ("smelt", {"item": "Raw Iron", "count": 1}),
+        ("smelt", {"item": "raw_iron"}),
+        ("smelt", {"item": "raw_iron", "count": 1, "fuel": "coal"}),
+        ("attack", {}),
+        ("attack", {"mob": "player"}),
+        ("attack", {"mob": "villager"}),
+        ("attack", {"mob": "wolf"}),
+        ("attack", {"mob": "zombie", "count": 2}),
+        ("attack", {"mob": 3}),
+        ("attack", {"mob": "zombie villager"}),
+        ("follow", {}),
+        ("follow", {"player": "@a"}),
+        ("follow", {"player": "Steve\n/op me"}),
+        ("follow", {"player": "x" * 33}),
+        ("follow", {"player": ["Steve"]}),
+        ("follow", {"player": "Steve", "x": 1}),
     ],
 )
 def test_a_bad_verb_or_argument_is_refused(verb: str, args: Any) -> None:
@@ -171,6 +205,8 @@ def test_a_result_keeps_only_known_fields_of_the_right_type() -> None:
             "obs": {"pos": {"x": 1}},
             "reflex": "dance",
             "evil": "x",
+            "hits": -1,
+            "mob": "Zombie Lord",
         }
     )
     assert got == {
@@ -180,6 +216,20 @@ def test_a_result_keeps_only_known_fields_of_the_right_type() -> None:
         "picked": {"oak_log": 2},
         "at": {"x": 1, "y": 64, "z": 2},
         "obs": {"pos": {"x": 1}},
+    }
+    smelt = {"output": "iron_ingot", "fuel": "coal", "made": 3, "item": "raw_iron"}
+    assert bv.result_fields({"ev": "bot", "status": "done", **smelt}) == {
+        "status": "done",
+        **smelt,
+    }
+    fight = {"mob": "zombie", "hits": 3, "reflex": "defend", "outcome": "killed"}
+    assert bv.result_fields({"ev": "bot", "status": "done", **fight}) == {
+        "status": "done",
+        **fight,
+    }
+    assert bv.result_fields({"ev": "bot", "status": "failed", "reflex": "retreat"}) == {
+        "status": "failed",
+        "reflex": "retreat",
     }
     assert bv.result_fields({"ev": "death", "status": "done"}) is None
     assert bv.result_fields({"ev": "bot", "status": "won"}) is None

@@ -4,7 +4,7 @@
 // picks up what lies there, as walking over a drop does in the game. The supervisor's
 // test_minecraft_jbrain_bot.py installs it as node_modules/@minecraft/server-gametest
 // beside fake_server.mjs.
-import { ItemStack, Player } from "@minecraft/server";
+import { ItemStack, Player, sim } from "@minecraft/server";
 
 let next = 1;
 
@@ -56,6 +56,33 @@ export class SimulatedPlayer extends Player {
       this.inventory.addItem(e.item);
       return false;
     });
+  }
+  // Toward a mob or a player: with `auto` on it arrives a block short of it.
+  navigateToEntity(entity) {
+    const to = entity.location;
+    this.navigations.push({ entity: entity.id ?? entity.name });
+    if (this.fullPath && this.auto) {
+      const d = Math.hypot(to.x - this.location.x, to.z - this.location.z) || 1;
+      this.location = { x: to.x - (to.x - this.location.x) / d, y: to.y, z: to.z - (to.z - this.location.z) / d };
+    }
+    return { isFullPath: this.fullPath, path: [] };
+  }
+  lookAtEntity() {}
+  // A hit as the game's, from where the bot stands: the held weapon's damage, and a mob at
+  // 0 health is dead and gone.
+  attackEntity(entity) {
+    this.attacks = (this.attacks ?? 0) + 1;
+    const rec = entity.record;
+    const d = Math.hypot(rec.loc.x - this.location.x, rec.loc.y - this.location.y, rec.loc.z - this.location.z);
+    if (d > 3.5 || rec.dead) return false;
+    const held = this.inventory.getItem(this.selectedSlotIndex)?.typeId ?? "";
+    rec.health -= /_sword$/.test(held) ? 7 : /_axe$/.test(held) ? 6 : 1;
+    if (rec.health <= 0) {
+      rec.dead = true;
+      this.dimension.entities = this.dimension.entities.filter((e) => e !== rec);
+      sim.die(entity);
+    }
+    return true;
   }
   stopMoving() {
     this.stopped += 1;
