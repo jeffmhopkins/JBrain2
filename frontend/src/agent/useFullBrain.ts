@@ -2193,6 +2193,11 @@ export function useFullBrain(
   }
 
   function open(session: AgentSession): void {
+    // Opening another chat drops a targeted open still waiting on the list: the owner moved on,
+    // and the list landing must not take them back.
+    if (pendingOpenRef.current !== null && pendingOpenRef.current !== session.id) {
+      pendingOpenRef.current = null;
+    }
     const switching = session.id !== active?.id;
     setActive(session);
     setPanel("none");
@@ -2226,7 +2231,11 @@ export function useFullBrain(
     }
     // Shown now, and still pending: the fulfill effect swaps in the list's copy once it lands,
     // and meanwhile the mode's own auto-open can't put the newest chat over it.
-    if (known?.id === id) open(known);
+    if (known?.id === id) {
+      open(known);
+      // The first list read is already on its way: a second of thousands of chats only slows it.
+      if (enabled && !loaded) return;
+    }
     // Not in the loaded list (or the surface was off screen) — fetch so the fulfill
     // effect can open it. Best-effort: a failed fetch just leaves the request pending.
     listSessions()

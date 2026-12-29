@@ -2226,6 +2226,37 @@ describe("useFullBrain — opening a chat already read", () => {
     expect(result.current.active?.id).toBe("N");
   });
 
+  it("lets the owner move on before the list lands, and the list doesn't take them back", async () => {
+    let answer: (all: AgentSession[]) => void = () => {};
+    const later = new Promise<AgentSession[]>((resolve) => {
+      answer = resolve;
+    });
+    let reads = 0;
+    const listSessions = vi.fn(async () =>
+      reads++ === 0 ? [session({ id: "A" }), session({ id: "B" })] : later,
+    );
+    const d = deps({ listSessions });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.active?.id).toBe("A"));
+    // A chat newer than the list: shown from its own read while the list is fetched again.
+    act(() => result.current.requestOpen("N", session({ id: "N" })));
+    expect(result.current.active?.id).toBe("N");
+    act(() => result.current.open(session({ id: "B" })));
+    await act(async () =>
+      answer([session({ id: "N" }), session({ id: "A" }), session({ id: "B" })]),
+    );
+    expect(result.current.active?.id).toBe("B");
+  });
+
+  it("starts no second list read while the first is still out", async () => {
+    const listSessions = vi.fn(() => new Promise<AgentSession[]>(() => {}));
+    const d = deps({ listSessions });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    act(() => result.current.requestOpen("N", session({ id: "N" })));
+    expect(result.current.active?.id).toBe("N");
+    expect(listSessions).toHaveBeenCalledTimes(1);
+  });
+
   it("ignores a read of some other chat and waits for the list", async () => {
     const { result } = renderHook(() => useFullBrain("fullbrain", deps()));
     await waitFor(() => expect(result.current.active?.id).toBe("A"));
