@@ -31,8 +31,8 @@ import java.util.concurrent.Executors
  * Everything runs on the phone. */
 object JBrainFutoSwipe {
     const val PREF_ENGINE = "jbrain_swipe_engine"
-    // Google's library, no longer a choice (owner 2026-12-27: FUTO swipes better); it runs only in
-    // a build that carries neither engine below.
+    // Google's library, a choice again when it is loaded (2026-12-29): until then every swipe had
+    // gone to it whatever was chosen (Suggest.swipeEngine), so it is the one the owner knew.
     const val ENGINE_GOOGLE = "google"
     const val ENGINE_FUTO = "futo"
     const val ENGINE_CLEVERKEYS = "cleverkeys" // JBrainCleverSwipe
@@ -64,14 +64,16 @@ object JBrainFutoSwipe {
         context.assets.list(ASSETS)?.contains(ENCODER.substringBefore('/')) == true
     }.getOrDefault(false).also { bundled = it }
 
-    /** The engine that runs: CleverKeys' when chosen and in this APK, else FUTO Swipe; a stored
-     * "google" from before it was dropped reads as the default. */
+    /** The engine that runs: the one chosen when this APK and phone have it (Google's when its
+     * library loaded), else FUTO Swipe. */
     @JvmStatic
     fun engine(context: Context, prefs: SharedPreferences): String =
-        pick(prefs.getString(PREF_ENGINE, DEFAULT_ENGINE), isBundled(context), JBrainCleverSwipe.isBundled(context))
+        pick(prefs.getString(PREF_ENGINE, DEFAULT_ENGINE), isBundled(context), JBrainCleverSwipe.isBundled(context),
+            JniUtils.sHaveGoogleGestureLib)
 
     @JvmStatic
-    fun pick(chosen: String?, futo: Boolean, clever: Boolean): String = when {
+    fun pick(chosen: String?, futo: Boolean, clever: Boolean, google: Boolean = false): String = when {
+        chosen == ENGINE_GOOGLE && google -> ENGINE_GOOGLE
         chosen == ENGINE_CLEVERKEYS && clever -> ENGINE_CLEVERKEYS
         futo -> ENGINE_FUTO
         clever -> ENGINE_CLEVERKEYS
