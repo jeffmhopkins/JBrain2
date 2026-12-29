@@ -538,6 +538,9 @@ _NOT_BLOB_DIGESTS: frozenset[tuple[str, str]] = frozenset(
         ("chat_widgets", "last_html_sha"),  # a hash of a run's HTML, to skip a re-render
         # A hash of the chat widget a library copy was saved from, for its save card's state.
         ("widget_library", "source_digest"),
+        # A file in its own namespace (`ns-minecraft-media`), which no delete in the main
+        # store can reach; `minecraft.timelapse` deletes only what its own rows let go.
+        ("bot_media", "sha256"),
     }
 )
 
