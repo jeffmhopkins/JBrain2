@@ -8,12 +8,15 @@ are home is location data, and the store's rows sit behind the location firewall
 narrowed session would see nothing anyway.
 
 `POST /discover` is the one route that names devices the owner hasn't chosen: the "On the
-network now" picker. It sweeps the LAN once when the owner opens the picker, shows the answer
-once, and nothing about it is stored.
+network now" picker. It sweeps the LAN once when the owner opens the picker and shows the
+answer once; the box keeps no list of it. Its reverse lookups go through the house's resolver,
+which is the home DNS, so they may show in AdGuard's query log. It is refused while the owner's
+location sharing is off, as the watch itself rests then.
 """
 
 from __future__ import annotations
 
+import ipaddress
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 
@@ -22,6 +25,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from jbrain.api.deps import OwnerDep, SettingsDep
 from jbrain.api.notes import ctx_for
+from jbrain.db.session import SessionContext
 from jbrain.lanwatch import sidecar
 from jbrain.lanwatch.devices import (
     DEFAULT_OFFLINE_AFTER_S,
@@ -34,6 +38,7 @@ from jbrain.lanwatch.devices import (
     online_seconds,
 )
 from jbrain.lanwatch.mac import normal_mac
+from jbrain.lanwatch.watch import sharing_allows
 
 router = APIRouter(prefix="/lan-devices", tags=["lan-devices"])
 
@@ -60,6 +65,9 @@ def _clean_name(v: str) -> str:
     v = " ".join(v.split())
     if not v:
         raise ValueError("a name is needed")
+    # A name reaches pushes and a task's prompt; a control character has no place in one.
+    if not v.isprintable():
+        raise ValueError("a name of printable characters")
     return v
 
 
@@ -217,8 +225,20 @@ async def device_spans(
     return {"now": now, "since": start, "spans": [span_json(s) for s in spans]}
 
 
-def _text(value: object, limit: int) -> str | None:
-    return value[:limit] if isinstance(value, str) and value else None
+def _ip(value: object) -> str | None:
+    if not isinstance(value, str) or len(value) > 45:
+        return None
+    try:
+        return str(ipaddress.ip_address(value))
+    except ValueError:
+        return None
+
+
+def _hostname(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    name = "".join(c for c in value if c.isprintable()).strip()[:64]
+    return name or None
 
 
 def discovered(result: dict[str, Any], watched: dict[str, str]) -> dict[str, Any]:
@@ -230,7 +250,7 @@ def discovered(result: dict[str, Any], watched: dict[str, str]) -> dict[str, Any
         if not isinstance(item, dict):
             continue
         mac = normal_mac(item.get("mac"))
-        ip = _text(item.get("ip"), 45)
+        ip = _ip(item.get("ip"))
         if mac is None or ip is None:
             continue
         rows.append(
@@ -238,20 +258,31 @@ def discovered(result: dict[str, Any], watched: dict[str, str]) -> dict[str, Any
                 "ip": ip,
                 "mac": mac,
                 "private": private_mac(mac),
-                "hostname": _text(item.get("hostname"), 64),
+                "hostname": _hostname(item.get("hostname")),
                 "watched": watched.get(mac),
             }
         )
     lan = result.get("lan")
     return {
         "devices": rows,
-        "address": _text(lan.get("address"), 45) if isinstance(lan, dict) else None,
-        "gateway": _text(result.get("gateway"), 45),
+        "address": _ip(lan.get("address")) if isinstance(lan, dict) else None,
+        "gateway": _ip(result.get("gateway")),
     }
 
 
-async def discover_now(request: Request, settings: Any, ctx: Any) -> dict[str, Any]:
+async def require_sharing(request: Request, ctx: SessionContext) -> None:
+    """409 while the owner's location sharing is off: the same switch the watch rests on."""
+    source = getattr(request.app.state, "location_app_source", None)
+    if not await sharing_allows(source, ctx, datetime.now(UTC)):
+        raise HTTPException(409, "location sharing is off")
+
+
+async def discover_now(
+    request: Request, settings: Any, ctx: Any, sharing_ctx: SessionContext | None = None
+) -> dict[str, Any]:
+    """`sharing_ctx` is whose sharing switch decides; the caller's own by default."""
     store = store_of(request)
+    await require_sharing(request, sharing_ctx or ctx)
     try:
         result = await sidecar.for_app(request.app.state, settings).discover()
     except sidecar.LanwatchError as exc:
@@ -265,5 +296,6 @@ async def discover(request: Request, settings: SettingsDep, principal: OwnerDep)
     """Who is on the home Wi-Fi right now (~10 s), for the "On the network now" picker.
 
     The one route that names devices the owner hasn't chosen. Acceptable because the owner
-    asks for it by opening the picker, sees it once, and nothing about it is stored."""
+    asks for it by opening the picker and sees it once; the box keeps no list of it (its
+    reverse lookups may show in the home DNS's query log)."""
     return await discover_now(request, settings, ctx_for(principal))

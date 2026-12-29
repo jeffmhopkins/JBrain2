@@ -32,9 +32,36 @@ class Secrets:
         return self.token
 
 
-def _request(token: bytes | None = b"lan-tok") -> Any:
+class Sharing:
+    def __init__(self, on: bool = True) -> None:
+        self.on = on
+        self.asked: list[Any] = []
+
+    async def sharing(self, ctx: Any, now: Any) -> Any:
+        self.asked.append(ctx)
+        return SimpleNamespace(allows=lambda _at: self.on)
+
+
+OWNER_ID = "11111111-1111-4111-8111-111111111111"
+
+
+@pytest.fixture(autouse=True)
+def _owner(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def owner(_maker: Any) -> str:
+        return OWNER_ID
+
+    monkeypatch.setattr(debug_lanwatch, "owner_principal_id", owner)
+
+
+def _request(token: bytes | None = b"lan-tok", sharing: bool = True) -> Any:
     return SimpleNamespace(
-        app=SimpleNamespace(state=SimpleNamespace(lanwatch_secrets=Secrets(token))),
+        app=SimpleNamespace(
+            state=SimpleNamespace(
+                lanwatch_secrets=Secrets(token),
+                location_app_source=Sharing(sharing),
+                session_maker=object(),
+            )
+        ),
         state=SimpleNamespace(),
     )
 
@@ -67,6 +94,19 @@ async def test_asks_with_the_minted_token(replies) -> None:
     assert seen[0].headers["authorization"] == "Bearer lan-tok"
     assert seen[0].url.path == "/presence"
     assert seen[0].read() == b'{"macs":["aa:bb:cc:dd:ee:01"],"hints":["10.0.0.5"],"sweep":true}'
+
+
+async def test_presence_rests_while_location_sharing_is_off(replies) -> None:
+    seen, _ = replies
+    req = _request(sharing=False)
+    with pytest.raises(HTTPException) as err:
+        await debug_lanwatch.lan_presence(
+            req, SETTINGS, PRINCIPAL, debug_lanwatch.PresenceIn(macs=[MAC])
+        )
+    assert err.value.status_code == 409 and "sharing is off" in str(err.value.detail)
+    assert seen == []
+    # Decided on the owner's own switch, not the console's made-up principal.
+    assert req.app.state.location_app_source.asked[0].principal_id == OWNER_ID
 
 
 async def test_no_token_yet_never_calls(replies) -> None:

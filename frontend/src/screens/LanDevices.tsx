@@ -4,7 +4,7 @@
 // 24-hour or 7-day clock with a now line, so who was home together reads at a glance; under
 // it, the comings and goings. A device's page stacks its week as lanes with each day's share,
 // its stretches that day, and its settings. Adding one is a sheet: who is on the Wi-Fi now (a
-// sweep shown once, never stored) or a typed MAC.
+// sweep shown once, of which the box keeps no list) or a typed MAC.
 
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -40,6 +40,7 @@ import {
   daysBefore,
   deviceStatus,
   dur,
+  liveWatch,
   midnights,
   normalMac,
   pct,
@@ -47,6 +48,7 @@ import {
   stretches,
   ticks,
   transitions,
+  unknownFrom,
   uptime,
   weekday,
   when,
@@ -104,12 +106,13 @@ export function useLanDevices(range: "24h" | "7d"): {
 
 /** The watch's own trouble, above the lanes: a box that can't look, or isn't allowed to. */
 export function WatchBanner({
-  watch,
+  watch: reported,
   now,
 }: {
   watch: LanWatchStatus | null;
   now: number;
 }) {
+  const watch = liveWatch(reported, now);
   if (watch?.state === "failed") {
     const since = watch.checked_at ? Date.parse(watch.checked_at) : null;
     return (
@@ -154,11 +157,6 @@ function lanesOf(data: LanDevices, now: number): Lane[] {
   }));
 }
 
-function unknownFrom(watch: LanWatchStatus | null, now: number): number | null {
-  if (watch?.state !== "failed") return null;
-  return watch.checked_at ? Date.parse(watch.checked_at) : now;
-}
-
 /** The top of Home network: the lanes, Watch a device, and the comings and goings. */
 export function WatchedSection({
   data,
@@ -178,6 +176,8 @@ export function WatchedSection({
   const [more, setMore] = useState(false);
   const now = data ? Date.parse(data.now) : Date.now();
   const from = range === "24h" ? now - DAY : daysBefore(now, 6);
+  // The share is over the last 24 hours or 7 days, as the box counts them, whatever the axis.
+  const shareFrom = range === "24h" ? now - DAY : now - 7 * DAY;
   const lanes = data ? lanesOf(data, now) : [];
   const events = useMemo(
     () =>
@@ -186,6 +186,8 @@ export function WatchedSection({
   );
   const shown = more ? events : events.slice(0, FEED_FIRST);
   const gone = unknownFrom(data?.watch ?? null, now);
+  // What the box couldn't see is left out of the share, not counted as away.
+  const upTo = gone ?? now;
   return (
     <>
       {data && <WatchBanner watch={data.watch} now={now} />}
@@ -231,7 +233,7 @@ export function WatchedSection({
                   <span className="lan-n">{l.device.name}</span>
                   <span className={`lan-r ${TONE_TEXT[l.status.tone]}`}>{l.status.short}</span>
                   <span className="lan-r lan-faint">
-                    · {pct(uptime(l.st, l.created, from, now, now))}
+                    · {pct(uptime(l.st, l.created, shareFrom, now, upTo))}
                   </span>
                 </span>
                 <Strip
@@ -415,6 +417,9 @@ export function LanDevicePage({
 }) {
   useBackLayer(onBack);
   const weekFrom = daysBefore(now, 6);
+  // The week's share is the last 7 days, as the box counts online_s_7d; it reaches further
+  // back than the day lanes do.
+  const shareFrom = now - 7 * DAY;
   const [spans, setSpans] = useState<LanSpan[] | null>(null);
   const [error, setError] = useState("");
   const [sel, setSel] = useState(0);
@@ -426,7 +431,7 @@ export function LanDevicePage({
     // Each check of the list moves `now`; the week re-reads with it.
     void now;
     api
-      .lanDeviceSpans(d.id, new Date(weekFrom).toISOString())
+      .lanDeviceSpans(d.id, new Date(Math.min(weekFrom, shareFrom)).toISOString())
       .then((s) => {
         if (!live) return;
         setSpans(s);
@@ -436,7 +441,7 @@ export function LanDevicePage({
     return () => {
       live = false;
     };
-  }, [d.id, weekFrom, now]);
+  }, [d.id, weekFrom, shareFrom, now]);
 
   useEffect(() => {
     let live = true;
@@ -456,6 +461,7 @@ export function LanDevicePage({
   const created = Date.parse(d.created_at);
   const status = deviceStatus(d, now, watch);
   const gone = unknownFrom(watch, now);
+  const upTo = gone ?? now;
   const phone = isPhone(d);
   const days = [0, 1, 2, 3, 4, 5, 6].map((k) => ({
     k,
@@ -514,7 +520,7 @@ export function LanDevicePage({
           <div className="hn-faint">{status.line}</div>
         </div>
         <div className="lan-week">
-          <div className="lan-big">{pct(uptime(st, created, weekFrom, now, now))}</div>
+          <div className="lan-big">{pct(uptime(st, created, shareFrom, now, upTo))}</div>
           <div className="hn-faint">this week</div>
         </div>
       </section>
@@ -523,7 +529,7 @@ export function LanDevicePage({
       <section className="hn-card lan-pad lan-days">
         <div className="lan-dayrow lan-dayaxis">
           <span />
-          <AxisTicks from={day.start} to={day.start + DAY} now={now} showNow={false} />
+          <AxisTicks from={day.start} to={day.end} now={now} showNow={false} />
           <span />
         </div>
         {days.map((x) => (
@@ -545,7 +551,7 @@ export function LanDevicePage({
               missedFrom={x.k === 0 ? status.missedFrom : null}
               unknownFrom={x.k === 0 ? gone : null}
             />
-            <span className="lan-pc">{pct(uptime(st, created, x.start, x.end, now))}</span>
+            <span className="lan-pc">{pct(uptime(st, created, x.start, x.end, upTo))}</span>
           </button>
         ))}
         <p className="lan-hint">
@@ -746,11 +752,13 @@ export function WatchSheet({
     }
   }, []);
 
+  // Once per sheet: StrictMode's second mount would start a second sweep, which waits behind
+  // the first on the sidecar and doubles what the picker waits for.
+  const looked = useRef(false);
   useEffect(() => {
+    if (looked.current) return;
+    looked.current = true;
     void look();
-    return () => {
-      asked.current += 1;
-    };
   }, [look]);
 
   if (pick) {

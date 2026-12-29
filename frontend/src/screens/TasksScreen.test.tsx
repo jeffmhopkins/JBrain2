@@ -913,6 +913,47 @@ describe("TasksScreen", () => {
     expect(body?.allowances?.tools_on).toContain("location");
   });
 
+  it("says a failed read of the devices, and reads again on Try again", async () => {
+    const read = vi
+      .spyOn(api, "lanDevices")
+      .mockRejectedValueOnce(new Error("the device watch hasn't started on this box"))
+      .mockResolvedValue(watched(Date.now()));
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "New task" }));
+    openRow("Schedule");
+    fireEvent.click(screen.getByRole("tab", { name: "Device" }));
+    expect(await screen.findByText(/Couldn't read your watched devices/)).toBeInTheDocument();
+    expect(screen.queryByText("No watched devices yet.")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    // Read again, the first device is picked for the sentence.
+    expect(await screen.findByText("Runs when Jeff's Pixel goes offline.")).toBeInTheDocument();
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it("re-reads the device names when the screen comes back into view", async () => {
+    const read = vi.spyOn(api, "lanDevices").mockResolvedValue(watched(Date.now()));
+    mount([
+      {
+        ...COMMAND_TASK,
+        id: "d1",
+        name: "Phone left",
+        schedule_kind: "on_device",
+        command_word: null,
+        device_id: DEVICE_ID,
+        device_transition: "offline",
+      },
+    ]);
+    expect(await screen.findByText("When Jeff's Pixel goes offline")).toBeInTheDocument();
+    const renamed = watched(Date.now());
+    renamed.devices[0] = {
+      ...(renamed.devices[0] as (typeof renamed.devices)[0]),
+      name: "Old Pixel",
+    };
+    read.mockResolvedValue(renamed);
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(await screen.findByText("When Old Pixel goes offline")).toBeInTheDocument();
+  });
+
   it("says there is nothing to pick before a device is watched", async () => {
     vi.spyOn(api, "lanDevices").mockResolvedValue({ ...watched(Date.now()), devices: [] });
     mount();

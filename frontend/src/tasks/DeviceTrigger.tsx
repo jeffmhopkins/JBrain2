@@ -8,6 +8,8 @@ import { PickOne } from "../components/PickOne";
 import { WifiIcon, WifiOffIcon } from "../components/icons";
 import { AxisDays, Strip } from "../screens/LanStrip";
 import { daysBefore, deviceStatus, runsOf, stretches, transitions, when } from "../screens/lanTime";
+// The cards, rows and hints are Home network's own (homenet.css), as on that screen.
+import "../screens/homenet.css";
 import "../screens/lan.css";
 
 /** Past this many the bar can't name them all in a phone's width; a list is clearer. */
@@ -17,13 +19,17 @@ const OFTEN = 14;
 
 export function DeviceTrigger({
   devices,
+  error = "",
+  onRetry,
   deviceId,
   transition,
   orphan,
   onChange,
 }: {
-  /** Null while loading; a failed read is an empty list. */
+  /** Null while loading or after a failed read (then `error` says why). */
   devices: LanDevices | null;
+  error?: string;
+  onRetry?: () => void;
   deviceId: string;
   transition: DeviceTransition;
   /** The task's device was removed: it stays, and never runs until given another. */
@@ -33,6 +39,16 @@ export function DeviceTrigger({
     deviceTransition?: DeviceTransition;
   }) => void;
 }) {
+  if (error) {
+    return (
+      <div className="hn-card lan-pad lan-col">
+        <p className="hn-error">Couldn't read your watched devices: {error}</p>
+        <button type="button" className="hn-btn" onClick={onRetry}>
+          Try again
+        </button>
+      </div>
+    );
+  }
   if (devices === null) return <p className="ted-hint">Loading your watched devices…</p>;
   if (!devices.devices.length) {
     return (

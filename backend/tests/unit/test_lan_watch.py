@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -298,3 +299,68 @@ def test_online_seconds() -> None:
 )
 def test_normal_mac_matches_the_sidecars(raw: Any, want: str | None) -> None:
     assert normal_mac(raw) == want
+
+
+async def test_a_check_meeting_a_discover_is_busy_not_failed(monkeypatch) -> None:
+    from jbrain.lanwatch.sidecar import LanwatchError
+
+    busy = LanwatchError("a check is already running", 429)
+    with pytest.raises(watch.Busy):
+        await watch.check_once(Store(_device()), Car(busy), CTX, now=NOW)  # pyright: ignore[reportArgumentType]
+    # Any other refusal still reads as a check that couldn't look.
+    down = LanwatchError("The lanwatch sidecar didn't answer", None)
+    assert await watch.check_once(Store(_device()), Car(down), CTX, now=NOW) is None  # pyright: ignore[reportArgumentType]
+
+    statuses: list[watch.WatchStatus] = []
+    rounds = {"n": 0}
+
+    class Done(Exception):
+        pass
+
+    answers = iter(["busy", "boom", "ok"])
+
+    async def fake_check(store: Any, car: Any, ctx: Any, **kw: Any) -> list[watch.Change]:
+        what = next(answers)
+        if what == "busy":
+            raise watch.Busy("a check is already running")
+        if what == "boom":
+            raise RuntimeError("the database blinked")
+        return []
+
+    async def stop(_s: float) -> None:
+        rounds["n"] += 1
+        if rounds["n"] >= 3:
+            raise Done
+
+    async def owner() -> SessionContext:
+        return CTX
+
+    async def tz(_c: SessionContext) -> str:
+        return "UTC"
+
+    monkeypatch.setattr(watch, "check_once", fake_check)
+    monkeypatch.setattr(watch.asyncio, "sleep", stop)
+    with pytest.raises(Done):
+        await watch.run_loop(
+            Store(),  # pyright: ignore[reportArgumentType]
+            lambda: Car(),
+            owner,
+            bus=None,
+            timezone=tz,
+            on_status=statuses.append,
+        )
+    # Busy says nothing; a round that blew up says it failed; then it looked.
+    assert [s.state for s in statuses] == ["failed", "ok"]
+
+
+async def test_sharing_allows_fails_closed_without_a_source() -> None:
+    class Source:
+        def __init__(self, on: bool) -> None:
+            self.on = on
+
+        async def sharing(self, ctx: Any, now: Any) -> Any:
+            return SimpleNamespace(allows=lambda _at: self.on)
+
+    assert await watch.sharing_allows(Source(True), CTX, NOW) is True
+    assert await watch.sharing_allows(Source(False), CTX, NOW) is False
+    assert await watch.sharing_allows(None, CTX, NOW) is False

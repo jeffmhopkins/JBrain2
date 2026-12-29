@@ -2544,8 +2544,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return car if settings.lanwatch_url.strip() else None
 
         async def _lan_allowed(ctx: SessionContext, now: dt.datetime) -> bool:
-            # The owner's location sharing switch, as the Tile listener's.
-            return (await app.state.location_app_source.sharing(ctx, now)).allows(now)
+            # The owner's location sharing switch, as the Tile listener's (and discover's).
+            return await lan_watch.sharing_allows(app.state.location_app_source, ctx, now)
 
         lan_watch_task = asyncio.create_task(
             lan_watch.run_loop(

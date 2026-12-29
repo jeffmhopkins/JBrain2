@@ -8,6 +8,7 @@ import {
   daysBefore,
   deviceStatus,
   dur,
+  liveWatch,
   midnights,
   normalMac,
   pct,
@@ -17,6 +18,7 @@ import {
   tickLabel,
   ticks,
   transitions,
+  unknownFrom,
   uptime,
   when,
 } from "./lanTime";
@@ -132,5 +134,19 @@ describe("lanTime", () => {
     expect(normalMac("6a:00:00:00:00")).toBeNull();
     expect(privateMac("6a:00:00:00:00:01")).toBe(true);
     expect(privateMac("a8:00:00:00:00:01")).toBe(false);
+  });
+
+  it("reads a stale watch report as failed, and grays from the last good check", () => {
+    const ok = { state: "ok" as const, at: iso(NOW - 30_000), checked_at: iso(NOW - 30_000) };
+    expect(liveWatch(ok, NOW)?.state).toBe("ok");
+    expect(unknownFrom(ok, NOW)).toBeNull();
+    const stale = { ...ok, at: iso(NOW - 5 * MINUTE), checked_at: iso(NOW - 5 * MINUTE) };
+    expect(liveWatch(stale, NOW)?.state).toBe("failed");
+    expect(unknownFrom(stale, NOW)).toBe(NOW - 5 * MINUTE);
+    expect(deviceStatus(device(), NOW, stale).word).toBe("Unknown");
+    const paused = { state: "paused" as const, at: iso(NOW), checked_at: iso(NOW - HOUR) };
+    expect(unknownFrom(paused, NOW)).toBe(NOW - HOUR);
+    expect(unknownFrom({ ...paused, checked_at: null }, NOW)).toBe(NOW);
+    expect(unknownFrom(null, NOW)).toBeNull();
   });
 });

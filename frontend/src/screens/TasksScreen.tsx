@@ -83,13 +83,6 @@ function errorMessage(err: unknown): string {
 
 // The agents that can hold the owner's yes to follow his location, so a place trigger can run.
 const PLACE_AGENTS: readonly TaskAgent[] = ["jerv", "curator"];
-/** A failed read of the watched devices: the trigger says there are none to pick. */
-const NO_DEVICES: LanDevices = {
-  now: new Date(0).toISOString(),
-  range: "7d",
-  devices: [],
-  watch: null,
-};
 
 const AGENT_LABEL: Record<TaskAgent, string> = {
   jerv: "Jerv",
@@ -1425,24 +1418,38 @@ function Editor({ draft, onChange, onClose, onSave, saving }: EditorProps) {
     };
   }, []);
   // The watched devices a device trigger picks from, with a week of history for its dry run.
-  // Read once the schedule is opened or the task already is one; [] on a failed read.
+  // Read once the schedule is opened or the task already is one; a failed read says so, with
+  // a retry, rather than reading as "no devices".
   const [lanDevices, setLanDevices] = useState<LanDevices | null>(null);
+  const [lanError, setLanError] = useState("");
+  const [lanAsk, setLanAsk] = useState(0);
   const wantsDevices = sheet === "schedule" || draft.kind === "on_device";
+  const lanRead = lanDevices !== null;
   useEffect(() => {
-    if (!wantsDevices || lanDevices !== null) return;
+    if (!wantsDevices || lanRead) return;
     let live = true;
+    // A retry counts as a dependency so a failed read is asked again.
+    void lanAsk;
+    setLanError("");
     api
       .lanDevices("7d")
       .then((r) => {
         if (live) setLanDevices(r);
       })
-      .catch(() => {
-        if (live) setLanDevices(NO_DEVICES);
+      .catch((e: unknown) => {
+        if (live) setLanError(e instanceof Error ? e.message : String(e));
       });
     return () => {
       live = false;
     };
-  }, [wantsDevices, lanDevices]);
+  }, [wantsDevices, lanRead, lanAsk]);
+  // The devices landing after the Device tab was picked: the first one, so the sentence reads
+  // whole, as picking the tab with them already read does.
+  const firstDevice = lanDevices?.devices[0]?.id ?? "";
+  const needsDevice = draft.kind === "on_device" && !draft.deviceId && !draft.deviceOrphan;
+  useEffect(() => {
+    if (needsDevice && firstDevice) onChange({ ...draft, deviceId: firstDevice });
+  }, [needsDevice, firstDevice, draft, onChange]);
   // Picking a place trigger is the owner saying this task may follow where he goes, so it
   // turns on the standing permission the box asks for: a Jerv task's My location history, a
   // Brain task's location scope. He can still see it, and switch it off, in Without asking.
@@ -1741,6 +1748,8 @@ function Editor({ draft, onChange, onClose, onSave, saving }: EditorProps) {
             {draft.kind === "on_device" && (
               <DeviceTrigger
                 devices={lanDevices}
+                error={lanError}
+                onRetry={() => setLanAsk((n) => n + 1)}
                 deviceId={draft.deviceId}
                 transition={draft.deviceTransition}
                 orphan={draft.deviceOrphan}
@@ -2047,9 +2056,21 @@ export function TasksScreen({
   const hasPlaceTask = (tasks ?? []).some((t) => t.schedule_kind === "on_place");
   const [deviceNames, setDeviceNames] = useState<Record<string, string>>({});
   const hasDeviceTask = (tasks ?? []).some((t) => t.schedule_kind === "on_device" && t.device_id);
+  // Renamed on Home network since: the names are read again whenever this screen comes back
+  // into view, and with each reload of the list.
+  const [namesAsk, setNamesAsk] = useState(0);
+  useEffect(() => {
+    const back = () => {
+      if (document.visibilityState === "visible") setNamesAsk((n) => n + 1);
+    };
+    document.addEventListener("visibilitychange", back);
+    return () => document.removeEventListener("visibilitychange", back);
+  }, []);
   useEffect(() => {
     if (!hasDeviceTask) return;
     let live = true;
+    void namesAsk;
+    void tasks;
     api
       .lanDevices()
       .then((r) => {
@@ -2059,7 +2080,7 @@ export function TasksScreen({
     return () => {
       live = false;
     };
-  }, [hasDeviceTask]);
+  }, [hasDeviceTask, namesAsk, tasks]);
   const hasTileTask = (tasks ?? []).some((t) => t.place_tile_uuid);
   useEffect(() => {
     if (!hasTileTask) return;

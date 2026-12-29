@@ -22,7 +22,8 @@ answered, and every other device on the LAN is reduced to a count. Nothing is st
 `discover` is the one exception, and the only function here that names other devices: the
 owner, picking a device to watch on the Home network screen, asks for who is on the Wi-Fi
 right now. It is acceptable because the owner starts it by hand, the answer is shown to them
-once in a picker, and nothing about it is kept, here or by the api.
+once in a picker, and the box keeps no list of it, here or in the api. Its reverse lookups do
+go through the home DNS, so they may show in AdGuard's query log.
 """
 
 from __future__ import annotations
@@ -80,6 +81,10 @@ DISCARD_PORT = 9
 NAME_BUDGET_S = 3.0
 NAME_WORKERS = 16
 NAME_MAX = 64
+# One pool for the life of the sidecar: a lookup the resolver never answers holds its thread
+# until the resolver gives up, and a pool per discover would let those pile up against the
+# container's pids limit. Here they are capped at NAME_WORKERS, and queued ones are dropped.
+_NAMES = ThreadPoolExecutor(max_workers=NAME_WORKERS, thread_name_prefix="lanwatch-name")
 
 
 def normal_mac(value: object) -> str | None:
@@ -383,16 +388,25 @@ def hostnames(
     *,
     lookup: Callable[[str], tuple[str, list[str], list[str]]] = socket.gethostbyaddr,
     budget: float = NAME_BUDGET_S,
+    pool: ThreadPoolExecutor | None = None,
 ) -> dict[str, str]:
     """Each address's name, where the host's resolver answers a reverse lookup within
     `budget` for all of them together. `gethostbyaddr` takes no timeout, so the lookups run
-    on a pool that is left to finish on its own; an answer after the budget is dropped."""
+    on the long-lived pool and are left to finish on their own; an answer after the budget is
+    dropped, and a lookup still queued then is canceled.
+
+    The lookups go through the host's resolver, which on this house is the home DNS: the
+    box keeps no list, but the reverse lookups themselves may show in AdGuard's query log."""
     if not ips:
         return {}
-    pool = ThreadPoolExecutor(max_workers=min(NAME_WORKERS, len(ips)))
-    futures = {pool.submit(lookup, ip): ip for ip in ips}
-    done, _ = wait(futures, timeout=budget)
-    pool.shutdown(wait=False, cancel_futures=True)
+    pool = pool or _NAMES
+    try:
+        futures = {pool.submit(lookup, ip): ip for ip in ips}
+    except RuntimeError:
+        return {}
+    done, pending = wait(futures, timeout=budget)
+    for f in pending:
+        f.cancel()
     out: dict[str, str] = {}
     for f in done:
         ip = futures[f]
@@ -422,7 +436,8 @@ def discover(
     private one, and its name when the resolver gives one.
 
     THE ONE ROUTE THAT NAMES OTHER DEVICES (see the module docstring): it runs only when the
-    owner asks, to fill the "On the network now" picker, and nothing about it is stored."""
+    owner asks, to fill the "On the network now" picker; the box keeps no list of it (the
+    reverse lookups may show in the home DNS's query log)."""
     lan = lan_of()
     if lan is None:
         return {

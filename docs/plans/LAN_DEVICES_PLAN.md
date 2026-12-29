@@ -44,8 +44,12 @@ until its entry ages, so "offline" always lags by at least that plus the wait. O
 an access point the owner controls could tell weak signal from sleep for sure; that is out
 of scope until the owner has one.
 
-**Privacy.** Only devices the owner deliberately adds are checked or kept. Nothing about
-any other device leaves the sidecar, and nothing is stored about them.
+**Privacy.** Only devices the owner deliberately adds are checked or kept. The watch's checks
+let nothing about any other device leave the sidecar. The one exception is *On the network
+now* (L3), which the owner opens by hand to pick a device: it lists who answered, shown once,
+and the box keeps no list of it; its reverse lookups go through the home DNS, so they may show
+in AdGuard's query log. It and the debug presence check are refused while location sharing is
+off.
 
 ## Waves
 
@@ -90,12 +94,16 @@ any other device leaves the sidecar, and nothing is stored about them.
   goings; a device's page with its week as day lanes, the picked day's stretches, its wait
   before offline (1-15 min), its push switch, rename, the tasks that use it, and a two-tap Stop
   watching that deletes its history (a task that named it stays, and never runs until given
-  another device). Adding one is a sheet: *On the network now*, a sweep shown once and never
-  stored, or a typed MAC. The task editor's Device kind (`frontend/src/tasks/DeviceTrigger.tsx`,
+  another device). Adding one is a sheet: *On the network now*, a sweep shown once (the box
+  keeps no list of it, though its reverse lookups go through the home DNS and may show in
+  AdGuard's query log; refused while location sharing is off), or a typed MAC. The task editor's Device kind (`frontend/src/tasks/DeviceTrigger.tsx`,
   Jerv or Curator only) reads as a sentence and counts how often it would have run over the
   device's past week. The owner's routes are `/api/lan-devices` (`api/lan_devices.py`: list
   with state, the last day's and week's time online and the range's stretches; add, change,
   remove; a device's stretches since a time; and `POST /discover`, the one route that names
   devices nobody chose, behind the sidecar's new `/discover`, with a debug twin
-  `POST /api/debug/lan/discover`). The watch reports how its last check went, so the screen says
-  when the box can't look or location sharing is off rather than showing stale states.
+  `POST /api/debug/lan/discover`). The sidecar runs one check at a time, and a check that meets
+  another waits its turn (up to 25 s) instead of failing; a watch round that still finds it
+  busy is skipped, not counted as failed. The watch reports how each round went, so the screen
+  says when the box can't look (or the report has gone stale) or location sharing is off, grays
+  the lanes from the last good check, and leaves that gap out of the shares.

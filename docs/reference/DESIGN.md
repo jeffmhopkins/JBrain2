@@ -7515,8 +7515,10 @@ part, whose banners stay with it (`screens/LanDevices.tsx`, `screens/LanStrip.ts
   first, seven then *Show N more*; an offline row adds *Last seen … · noticed …* (the wait is
   the gap). The first check finding a new device is not a "came back online".
 - **The watch's own trouble is a banner above the lanes**, never stale states: *The box can't
-  see the Wi-Fi right now* (amber; every device reads *Unknown*) or *Location sharing is off*
-  (steel; nothing is checked while it is).
+  see the Wi-Fi right now* (amber; every device reads *Unknown*; also when the watch's report is
+  over 90 s old) or *Location sharing is off* (steel; nothing is checked while it is). Either
+  way the lanes turn gray from the last check that looked, and that gray is left out of every
+  share rather than counted as away.
 - **A device** (back chevron, its name, a rename pencil): a head card (kind tile, the state word
   in its tone with its line, the week's share large on the right); **Each day**, seven day lanes
   midnight to midnight with each day's share, today first and picked (steel tint), tap a day;
@@ -7531,7 +7533,8 @@ part, whose banners stay with it (`screens/LanDevices.tsx`, `screens/LanStrip.ts
 - **Watch a device is a Sheet** with two tabs: *On the network now* (sweeps on open, *Look
   again*; *This box* and *The router* and watched devices listed but not pickable; a
   *private address* pill; a row is its hostname, else its address in mono with *no hostname*;
-  nothing about the list is kept) and *Type a MAC* (any common spelling; a wrong one says what a
+  the box keeps no list of it, though its reverse lookups may show in the home DNS's log;
+  refused while location sharing is off) and *Type a MAC* (any common spelling; a wrong one says what a
   MAC looks like). Either leads to *Watch this device*: name (required), wait, push, *Start
   watching*, then its page opens with a *Watching {name}* toast.
 - **The task trigger reads as a sentence** (`tasks/DeviceTrigger.tsx`, the Schedule sheet's

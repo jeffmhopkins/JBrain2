@@ -216,8 +216,31 @@ def sweep(monkeypatch: pytest.MonkeyPatch):
     return box, seen
 
 
-def _picker_req(store: Store) -> Any:
-    return _req(store, lanwatch_secrets=Secrets())
+class Sharing:
+    def __init__(self, on: bool = True) -> None:
+        self.on = on
+        self.asked: list[Any] = []
+
+    async def sharing(self, ctx: Any, now: Any) -> Any:
+        self.asked.append(ctx)
+        return SimpleNamespace(allows=lambda _at: self.on)
+
+
+@pytest.fixture(autouse=True)
+def _owner(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def owner(_maker: Any) -> str:
+        return "owner-1"
+
+    monkeypatch.setattr(debug_lanwatch, "owner_principal_id", owner)
+
+
+def _picker_req(store: Store, sharing: bool = True) -> Any:
+    return _req(
+        store,
+        lanwatch_secrets=Secrets(),
+        location_app_source=Sharing(sharing),
+        session_maker=object(),
+    )
 
 
 async def test_discover_marks_the_watched_and_drops_the_malformed(sweep) -> None:
@@ -232,6 +255,8 @@ async def test_discover_marks_the_watched_and_drops_the_malformed(sweep) -> None
                 {"ip": "192.168.1.54", "mac": "6A:00:00:00:00:01", "hostname": None},
                 {"ip": "192.168.1.30", "mac": "a8:00:00:00:00:03", "hostname": "Samsung-TV"},
                 {"ip": "192.168.1.31", "mac": "nope"},
+                {"ip": "not-an-ip", "mac": "a8:00:00:00:00:06"},
+                {"ip": "192.168.1.32", "mac": "a8:00:00:00:00:07", "hostname": "\x1b[31mtv\n"},
                 {"mac": "a8:00:00:00:00:05"},
                 "junk",
             ],
@@ -256,6 +281,13 @@ async def test_discover_marks_the_watched_and_drops_the_malformed(sweep) -> None
                 "mac": "a8:00:00:00:00:03",
                 "private": False,
                 "hostname": "Samsung-TV",
+                "watched": None,
+            },
+            {
+                "ip": "192.168.1.32",
+                "mac": "a8:00:00:00:00:07",
+                "private": False,
+                "hostname": "[31mtv",
                 "watched": None,
             },
         ],
@@ -284,3 +316,39 @@ def test_the_routes_are_owner_only() -> None:
     for r in lan_devices.router.routes:
         deps = {d.call for d in r.dependant.dependencies}  # pyright: ignore[reportAttributeAccessIssue]
         assert owner_only in deps, r.path  # pyright: ignore[reportAttributeAccessIssue]
+
+
+async def test_discover_rests_while_location_sharing_is_off(sweep) -> None:
+    _, seen = sweep
+    req = _picker_req(Store(), sharing=False)
+    for call in (
+        lambda: lan_devices.discover(req, SETTINGS, OWNER),
+        lambda: debug_lanwatch.lan_discover(req, SETTINGS, OWNER),
+    ):
+        with pytest.raises(HTTPException) as err:
+            await call()
+        assert err.value.status_code == 409 and "sharing is off" in str(err.value.detail)
+    assert seen == []
+    # No location source on the box fails closed too.
+    bare = _req(Store(), lanwatch_secrets=Secrets())
+    with pytest.raises(HTTPException):
+        await lan_devices.discover(bare, SETTINGS, OWNER)
+
+
+async def test_the_debug_discover_needs_an_owner(monkeypatch: pytest.MonkeyPatch, sweep) -> None:
+    async def nobody(_maker: Any) -> None:
+        return None
+
+    monkeypatch.setattr(debug_lanwatch, "owner_principal_id", nobody)
+    with pytest.raises(HTTPException) as err:
+        await debug_lanwatch.lan_discover(_picker_req(Store()), SETTINGS, OWNER)
+    assert err.value.status_code == 409
+
+
+def test_a_name_of_control_characters_is_refused() -> None:
+    with pytest.raises(ValidationError):
+        lan_devices.DeviceIn(name="Jeff\x07s Pixel", mac="a80000000001")
+    with pytest.raises(ValidationError):
+        lan_devices.DevicePatch(name="TV\u202e")
+    # Whitespace of any kind folds to one space rather than refusing.
+    assert lan_devices.DevicePatch(name="Living\troom  TV").name == "Living room TV"

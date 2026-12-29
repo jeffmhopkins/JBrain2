@@ -373,7 +373,11 @@ def test_route_normalizes_and_dedupes() -> None:
     )
 
 
-def test_route_reports_a_failed_read_and_a_busy_check() -> None:
+def test_route_reports_a_failed_read_and_a_busy_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(server, "LOCK_WAIT_S", 0.05)
+
     def broken(_m: list[str], _h: list[str], sweep: bool) -> dict[str, Any]:
         raise OSError("netlink")
 
@@ -482,6 +486,15 @@ def test_hostnames_keeps_quick_answers_and_drops_the_rest() -> None:
     assert lan.hostnames([]) == {}
 
 
+def test_hostnames_share_one_pool_and_give_up_on_a_closed_one() -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    assert lan._NAMES._max_workers == lan.NAME_WORKERS
+    closed = ThreadPoolExecutor(max_workers=1)
+    closed.shutdown()
+    assert lan.hostnames(["192.168.1.1"], pool=closed) == {}
+
+
 def test_default_gateway_reads_the_lans_default_route(tmp_path: Path) -> None:
     table = tmp_path / "route"
     table.write_text(
@@ -495,7 +508,11 @@ def test_default_gateway_reads_the_lans_default_route(tmp_path: Path) -> None:
     assert lan.default_gateway("wlan0", str(tmp_path / "missing")) is None
 
 
-def test_route_discover_is_gated_like_presence_and_one_at_a_time() -> None:
+def test_route_discover_is_gated_like_presence_and_one_at_a_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(server, "LOCK_WAIT_S", 0.05)
+
     def look() -> dict[str, Any]:
         return {"ok": True, "devices": []}
 
@@ -517,3 +534,37 @@ def test_route_discover_is_gated_like_presence_and_one_at_a_time() -> None:
         401,
         b'{"error": "unauthorized"}',
     )
+
+
+def test_a_presence_check_waits_for_a_discover_rather_than_failing() -> None:
+    import threading
+    import time
+
+    started = threading.Event()
+
+    def slow_look() -> dict[str, Any]:
+        started.set()
+        time.sleep(0.2)
+        return {"ok": True, "devices": []}
+
+    replies: list[int] = []
+    t = threading.Thread(
+        target=lambda: replies.append(
+            server.route("POST", "/discover", b"{}", _check, slow_look)[0]
+        )
+    )
+    t.start()
+    assert started.wait(2)
+    body = b'{"macs": ["6a8a0a4fa0f0"]}'
+    # The watch's check lands mid-discover: it waits its turn and answers.
+    assert server.route("POST", "/presence", body, _check)[0] == 200
+    t.join(2)
+    assert replies == [200]
+
+
+def test_a_name_pool_refusing_work_is_a_503() -> None:
+    def refused() -> dict[str, Any]:
+        raise RuntimeError("cannot schedule new futures after shutdown")
+
+    code, raw = server.route("POST", "/discover", b"{}", _check, refused)
+    assert code == 503 and b"look the network up" in raw

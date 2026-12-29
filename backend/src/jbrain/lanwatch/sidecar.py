@@ -14,9 +14,12 @@ import httpx
 from jbrain.api import internal_auth
 from jbrain.storage import InternalSecrets
 
-# The sidecar nudges the LAN and waits ~10 s for the kernel's probes to run out; a discover
-# adds at most a few seconds of reverse lookups.
-PRESENCE_TIMEOUT_S = 30.0
+# The sidecar nudges the LAN and waits ~10 s for the kernel's probes to run out (a discover
+# adds at most a few seconds of reverse lookups), after waiting up to 25 s for a check already
+# running (its LOCK_WAIT_S).
+PRESENCE_TIMEOUT_S = 45.0
+# The sidecar's answer when another check held it past its wait.
+BUSY_STATUS = 429
 MAX_RESPONSE_BYTES = 256 * 1024
 # Tests swap in an httpx.MockTransport; None is the real network.
 _transport: httpx.AsyncBaseTransport | None = None
@@ -47,7 +50,8 @@ class LanwatchSidecar:
         that MAC is a private one, and a hostname where one resolves (lanwatch's `discover`).
 
         The one call that names devices the owner hasn't chosen: it fills the "On the
-        network now" picker the owner opened, and its answer is never stored."""
+        network now" picker the owner opened, and the box keeps no list of it. Its reverse
+        lookups go through the home DNS, so they may show in AdGuard's query log."""
         return await self._post("/discover", {})
 
     async def _post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:

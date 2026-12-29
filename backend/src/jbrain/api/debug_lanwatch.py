@@ -7,7 +7,9 @@ which address (the sidecar answers only for the addresses asked about; nothing i
 changing or removing one, so a session holding the token can set a test up and read it.
 `POST /discover` is the owner's "On the network now" picker's twin (api/lan_devices.py): every
 device answering on the LAN now, the one read that names devices nobody chose. It is there so
-a session can confirm the picker's sweep on the real box; nothing about it is stored.
+a session can confirm the picker's sweep on the real box; the box keeps no list of it (its
+reverse lookups may show in the home DNS's query log), and it is refused while location
+sharing is off, as `/presence` is.
 """
 
 from __future__ import annotations
@@ -19,7 +21,8 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from jbrain.api.deps import DebugDep, SettingsDep
-from jbrain.api.lan_devices import DeviceIn, DevicePatch, discover_now, store_of
+from jbrain.api.lan_devices import DeviceIn, DevicePatch, discover_now, require_sharing, store_of
+from jbrain.auth.owner import owner_principal_id
 from jbrain.db.session import SessionContext
 from jbrain.lanwatch import sidecar
 from jbrain.lanwatch.devices import (
@@ -46,6 +49,7 @@ async def lan_presence(
 ) -> dict[str, Any]:
     """Nudge the home network and say whether each MAC answered (~10 s)."""
     request.state.debug_detail = f"lan presence x{len(body.macs)}"
+    await require_sharing(request, await _sharing_ctx(request))
     try:
         return await sidecar.for_app(request.app.state, settings).presence(
             body.macs, body.hints, sweep=body.sweep
@@ -59,6 +63,16 @@ _DAY = timedelta(days=1)
 
 
 _store = store_of
+
+
+async def _sharing_ctx(request: Request) -> SessionContext:
+    """The owner's own context, whose location sharing switch decides: the console's
+    principal is not a user, so it has no switch of its own."""
+    maker = getattr(request.app.state, "session_maker", None)
+    pid = await owner_principal_id(maker) if maker is not None else None
+    if pid is None:
+        raise HTTPException(409, "there is no owner on this box yet")
+    return SessionContext(principal_id=str(pid), principal_kind="owner")
 
 
 @router.get("/devices")
@@ -143,4 +157,4 @@ async def lan_remove_device(request: Request, _p: DebugDep, device_id: str) -> N
 async def lan_discover(request: Request, settings: SettingsDep, _p: DebugDep) -> dict[str, Any]:
     """Who answers on the home network now (~10 s), as the picker shows it. Never stored."""
     request.state.debug_detail = "lan discover"
-    return await discover_now(request, settings, _OWNER_CTX)
+    return await discover_now(request, settings, _OWNER_CTX, await _sharing_ctx(request))

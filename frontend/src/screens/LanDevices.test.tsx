@@ -123,6 +123,34 @@ describe("Watched devices on Home network", () => {
     expect(screen.getByText("Location sharing is off")).toBeInTheDocument();
   });
 
+  it("reads a watch that stopped reporting as failed, and leaves the gap out of the share", async () => {
+    vi.mocked(api.lanDevices).mockResolvedValue(
+      list(
+        [
+          device({
+            spans: [
+              {
+                online_at: iso(NOW - DAY),
+                last_seen_at: iso(NOW),
+                offline_at: null,
+                closed_at: null,
+              },
+            ],
+          }),
+        ],
+        {
+          watch: { state: "ok", at: iso(NOW - 6 * HOUR), checked_at: iso(NOW - 6 * HOUR) },
+        },
+      ),
+    );
+    render(<HomeNetworkScreen />);
+    await flush();
+    expect(screen.getByText("The box can't see the Wi-Fi right now")).toBeInTheDocument();
+    expect(screen.getByText("Unknown")).toBeInTheDocument();
+    // Online all of the 18 hours it could see: 100%, not 75%.
+    expect(screen.getByText("· 100%")).toBeInTheDocument();
+  });
+
   it("asks for a first device when none is watched", async () => {
     vi.mocked(api.lanDevices).mockResolvedValue(list([]));
     render(<HomeNetworkScreen />);

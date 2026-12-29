@@ -24,8 +24,10 @@ not hold every other caller's token.
                    a private-MAC flag and a hostname where a reverse lookup answers.
                    THE ONE ROUTE THAT NAMES OTHER DEVICES. It is acceptable because the
                    owner starts it by hand to pick a device to watch, sees it once, and
-                   nothing about it is stored; it sits behind the same peer and bearer
-                   gate as /presence. Takes ~10 s plus at most lan.NAME_BUDGET_S.
+                   the box keeps no list of it (its reverse lookups go through the home
+                   DNS and may show in its query log); it sits behind the same peer and
+                   bearer gate as /presence. Both routes wait their turn for the one
+                   check at a time (LOCK_WAIT_S) before a 429. Takes ~10 s plus at most lan.NAME_BUDGET_S.
 """
 
 from __future__ import annotations
@@ -57,6 +59,10 @@ BRIDGE_NAME = re.compile(r"docker\d+|br-[0-9a-f]{12}")
 Reply = tuple[int, bytes]
 # One check at a time: two sweeps at once would only double the LAN traffic.
 _checking = threading.Lock()
+# A presence check meeting the owner's discover (or the other way round) waits its turn
+# rather than failing: the watch would otherwise read a busy sidecar as "can't see the
+# Wi-Fi", and the picker would refuse. Past this it is still a 429.
+LOCK_WAIT_S = 25.0
 
 
 def read_token(path: str = TOKEN_PATH) -> bytes | None:
@@ -170,12 +176,15 @@ def _hints(value: object) -> list[str] | None:
 
 
 def _one_at_a_time(run: Callable[[], dict[str, Any]]) -> Reply:
-    if not _checking.acquire(blocking=False):
+    if not _checking.acquire(timeout=LOCK_WAIT_S):
         return _json(429, {"error": "a check is already running"})
     try:
         result = run()
     except OSError as exc:
         return _json(503, {"error": f"couldn't read the network: {exc}"})
+    except RuntimeError as exc:
+        # The name lookups' pool refusing work (the interpreter shutting down).
+        return _json(503, {"error": f"couldn't look the network up: {exc}"})
     finally:
         _checking.release()
     return _json(200 if result.get("ok") else 503, result)

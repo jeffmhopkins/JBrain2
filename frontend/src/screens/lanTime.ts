@@ -10,6 +10,9 @@ export const DAY = 24 * HOUR;
 // A check every 30 s, ~10 s each, ~20 s when it also sweeps: past this a device online has
 // missed one, and counts as offline once its own wait runs out.
 const MISSED_MS = 75_000;
+// The watch reports every round (30 s); a report older than this means the loop itself has
+// stopped, so the last good check must not be shown as current.
+const STALE_MS = 90_000;
 // The first stretch opens at the device's first check, seconds after it was added, which is
 // it being found, not it coming back.
 const FIRST_CHECK_MS = 90_000;
@@ -186,6 +189,22 @@ export function midnights(from: number, to: number): number[] {
   return out;
 }
 
+/** The watch's report as it stands now: one gone stale reads as failed. */
+export function liveWatch(w: LanWatchStatus | null, now: number): LanWatchStatus | null {
+  if (w && w.state !== "failed" && now - Date.parse(w.at) > STALE_MS) {
+    return { ...w, state: "failed" };
+  }
+  return w;
+}
+
+/** Where the lanes turn gray: from the last check that looked, while the box can't look or
+ *  isn't allowed to (location sharing off). Null while it is watching. */
+export function unknownFrom(watch: LanWatchStatus | null, now: number): number | null {
+  const w = liveWatch(watch, now);
+  if (w === null || w.state === "ok") return null;
+  return w.checked_at ? Math.min(now, Date.parse(w.checked_at)) : now;
+}
+
 export type Tone = "ok" | "bad" | "warn" | "unk";
 
 export interface DeviceStatus {
@@ -202,9 +221,10 @@ export interface DeviceStatus {
 export function deviceStatus(
   d: LanDevice,
   now: number,
-  watch: LanWatchStatus | null,
+  reported: LanWatchStatus | null,
 ): DeviceStatus {
   const none = { missedFrom: null };
+  const watch = liveWatch(reported, now);
   if (watch?.state === "failed") {
     const since = ms(watch.checked_at);
     return {

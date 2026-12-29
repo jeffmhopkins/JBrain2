@@ -26,7 +26,7 @@ import structlog
 
 from jbrain.db.session import SessionContext
 from jbrain.lanwatch.devices import Device, SqlLanDevices
-from jbrain.lanwatch.sidecar import LanwatchError
+from jbrain.lanwatch.sidecar import BUSY_STATUS, LanwatchError
 from jbrain.notify.bus import Notification, NotifyBus, notify_owner
 
 log = structlog.get_logger()
@@ -37,6 +37,20 @@ INTERVAL_S = 30.0
 # How often a device already offline is swept for, in case it came back on a new address.
 SWEEP_EVERY_S = 300.0
 KIND = "lan_device"
+
+
+class Busy(Exception):
+    """The sidecar was running another check (the owner's discover) past its wait: this
+    round is skipped, which is not the box failing to see the Wi-Fi."""
+
+
+async def sharing_allows(source: Any, ctx: SessionContext, now: datetime) -> bool:
+    """The owner's location sharing switch, as the Tile listener's: whether the household is
+    home is location data, so nothing on the LAN is looked at while it is paused. No source
+    on the box is "paused": the check fails closed."""
+    if source is None:
+        return False
+    return bool((await source.sharing(ctx, now)).allows(now))
 
 
 class Presence(Protocol):
@@ -134,6 +148,8 @@ async def check_once(
     try:
         found = await look(sidecar, devices, sweep_all=sweep_all)
     except LanwatchError as exc:
+        if exc.status == BUSY_STATUS:
+            raise Busy(str(exc)) from exc
         log.warning("lan.check_failed", error=str(exc))
         return None
     now = now or datetime.now(UTC)
@@ -216,7 +232,12 @@ async def run_loop(
                     report("paused")
             if ok and ctx is not None and car is not None:
                 sweep_all = started - swept >= SWEEP_EVERY_S
-                changes = await check_once(store, car, ctx, sweep_all=sweep_all)
+                try:
+                    changes = await check_once(store, car, ctx, sweep_all=sweep_all)
+                except Busy:
+                    log.info("lan.check_skipped_busy")
+                    await asyncio.sleep(max(1.0, interval - (clock() - started)))
+                    continue
                 if changes is not None:
                     checked_at = datetime.now(UTC)
                 report("failed" if changes is None else "ok")
@@ -229,4 +250,6 @@ async def run_loop(
                         await on_changes(ctx, changes)
         except Exception as exc:  # noqa: BLE001 - one bad check must not end the watching
             log.warning("lan.loop_error", error=repr(exc))
+            # Said, so the screen doesn't go on showing the last good check as current.
+            report("failed")
         await asyncio.sleep(max(1.0, interval - (clock() - started)))
