@@ -54,8 +54,8 @@ params:
         each source's final url, status, bytes and fetched_at) and ends with
         print(json.dumps({"html": ..., "values": {...}, "as_of": ..., "alert": ...})) on one
         line. html is the card (HTML or inline SVG, no scripts, no outside images); wrapped in
-        one outer element with its own background, it runs to the picture's edges, so give
-        its text its own padding. values are
+        one outer block element with its own background, it runs to the picture's edges, so
+        give its text its own padding and leave its outer corners square. values are
         the numbers you want back, as_of is the data's own time from the feed. alert is for a
         watch: {"level": "none" | "push" | "wake", "key": "N100DZ", "fields": {"tail":
         "N100DZ", "dist_nm": 4.1}}, or {"alerts": [...]} for several keys; key names the one

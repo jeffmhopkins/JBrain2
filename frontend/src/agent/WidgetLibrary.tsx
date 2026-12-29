@@ -15,6 +15,7 @@ import {
   api,
   libraryPreviewUrl,
 } from "../api/client";
+import { useBackLayer } from "../backLayers";
 import { ChevronLeftIcon, GridIcon, RefreshIcon, SearchIcon } from "../components/icons";
 import { ARM_MS } from "./FutureTasks";
 import { Lightbox } from "./views/Lightbox";
@@ -224,6 +225,9 @@ export function LibraryDetailView({
   const [refreshing, setRefreshing] = useState(false);
   const [failed, setFailed] = useState("");
   const [zoom, setZoom] = useState(false);
+  // The library is a launcher card of its own, so back from a widget's page goes to the list,
+  // not out of the card.
+  useBackLayer(onBack);
   useEffect(() => {
     let live = true;
     api.widgetLibraryItem(id).then(

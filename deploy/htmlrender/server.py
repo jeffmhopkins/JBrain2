@@ -97,9 +97,12 @@ _MEASURE = """(() => {
 # ground that read as a frame once the picture was opened full screen on a black
 # backdrop (owner, 2026-12-29). Markup that is bare text, or several blocks, keeps the
 # gutter, since it is all that stands between its words and the edge. Playwright's own
-# evaluate, like the measure, so it runs with page scripts off.
-_BLEED = """(() => {
-  const b = document.body;
+# evaluate, like the measure, so it runs with page scripts off. A lone inline element (a
+# <span> with a background paints only behind its line), one that paints nothing itself
+# (`display: contents`, hidden, taken out of flow) or a ground with no alpha is no card.
+# Any surprise keeps the gutter: the check must never turn a good render into a failed one.
+_BLEED = """(() => { try {
+  const b = document.querySelector("html > body");
   const quiet = new Set(["STYLE", "LINK", "META", "TITLE", "SCRIPT", "TEMPLATE", "BR"]);
   const kids = [...b.children].filter((e) => !quiet.has(e.tagName.toUpperCase()));
   const words = [...b.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
@@ -107,11 +110,15 @@ _BLEED = """(() => {
   const card = kids[0];
   const s = getComputedStyle(card);
   const picture = ["IMG", "SVG", "PICTURE", "VIDEO", "CANVAS"].includes(card.tagName.toUpperCase());
-  const clear = s.backgroundColor === "transparent" || /^rgba\(.*,\s*0\)$/.test(s.backgroundColor);
+  if (s.display === "none" || s.display === "contents") return false;
+  if (s.display.startsWith("inline") && !picture) return false;
+  if (s.position === "absolute" || s.position === "fixed") return false;
+  const ground = s.backgroundColor.replace(/\s+/g, "");
+  const clear = ground === "transparent" || /[,/]0(\.0+)?%?\)$/.test(ground);
   if (!picture && s.backgroundImage === "none" && clear) return false;
   b.style.padding = "0";
   return true;
-})()"""
+} catch (e) { return false; } })()"""
 
 # Opaque page grounds, keyed by a NAME rather than taking a color string: nothing a caller
 # sends is interpolated into our stylesheet, and each ground comes paired with an ink that
