@@ -296,6 +296,7 @@ from jbrain.api import tavily_settings as tavily_settings_api
 from jbrain.api import themes as themes_api
 from jbrain.api import tile_settings as tile_settings_api
 from jbrain.api import widget_library as widget_library_api
+from jbrain.api import widget_share as widget_share_api
 from jbrain.api import widgets as widgets_api
 from jbrain.api.debug_activity import DebugActivity
 from jbrain.api.research_service import ResearchLibrary
@@ -2381,6 +2382,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # the viewer polls players and the live log, and a pan pulls a screenful of tiles.
         app.state.mc_share_rate_limiter = TokenBucket(capacity=60, refill_per_sec=2.0)
         app.state.mc_share_tile_rate_limiter = TokenBucket(capacity=400, refill_per_sec=20.0)
+        # Per-IP bounds on the unauthenticated widget-share routes (api/widget_share.py): the
+        # page and its picture, and the redraw an open asks for (the item's own two-minute
+        # floor is the real bound on runs; this one stops a client hammering the lookup).
+        app.state.widget_share_rate_limiter = TokenBucket(capacity=30, refill_per_sec=1.0)
+        app.state.widget_share_redraw_rate_limiter = TokenBucket(capacity=6, refill_per_sec=0.1)
         # The Automations operator surface: projects the live trigger/schedule/
         # pipeline config + the run log into the "when -> do" cards, and the action
         # registry into the Catalog. `seeded_names` is the subset mirrored into
@@ -3719,6 +3725,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(widgets_api.cards, prefix="/api")
     app.include_router(widgets_api.watches, prefix="/api")
     app.include_router(widget_library_api.router, prefix="/api")
+    # The public widget-share reads and redraw (token-in-path, rate-limited, noindex).
+    app.include_router(widget_share_api.router, prefix="/api")
     app.include_router(shared_pads_api.router, prefix="/api")
     app.include_router(chat_search_api.sessions_router, prefix="/api")
     app.include_router(chat_search_api.router, prefix="/api")

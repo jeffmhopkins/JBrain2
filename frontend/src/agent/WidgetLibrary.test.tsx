@@ -199,4 +199,24 @@ describe("a widget's page", () => {
     done({ item: DETAIL, error: null });
     expect(await screen.findByRole("button", { name: "Refresh Where's the ISS" })).toBeTruthy();
   });
+
+  it("shares a general widget from a sheet, and says why a firewalled one can't be", async () => {
+    stubList();
+    vi.spyOn(api, "widgetLibraryItem").mockResolvedValue(DETAIL);
+    vi.spyOn(api, "widgetShares").mockResolvedValue([]);
+    render(<WidgetLibraryPage onClose={() => undefined} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Open Where's the ISS" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Share Where's the ISS" }));
+    expect(await screen.findByRole("button", { name: /Create share link/ })).toBeTruthy();
+    expect(screen.getByText(/turns off its share links/)).toBeTruthy();
+  });
+
+  it("offers no Share for a widget saved from a health chat", async () => {
+    stubList();
+    vi.spyOn(api, "widgetLibraryItem").mockResolvedValue({ ...DETAIL, domain: "health" });
+    render(<WidgetLibraryPage onClose={() => undefined} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Open Where's the ISS" }));
+    expect(await screen.findByText(/saved from a health chat, so it can't be shared/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Share Where's the ISS" })).toBeNull();
+  });
 });

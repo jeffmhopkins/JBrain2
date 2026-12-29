@@ -15,6 +15,7 @@ import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
+from jbrain.agent import widget_shares
 from jbrain.agent.widgetlibrary import (
     MAX_ITEMS,
     LibraryItem,
@@ -296,3 +297,63 @@ async def remove_from_library(
     if not removed:
         raise HTTPException(status_code=404, detail="no such library widget")
     return {"removed": True}
+
+
+# --- share links (a no-login view of one widget's picture) ---------------------------------
+# The public read side is `api/widget_share.py`; these are the owner's mint, list and revoke.
+
+
+class WidgetShareOut(BaseModel):
+    id: str
+    created_at: str
+    last_viewed_at: str | None
+    view_count: int
+
+
+class MintedWidgetShareOut(WidgetShareOut):
+    # The bearer secret, shown exactly once; only its hash is kept.
+    token: str
+
+
+def _share_out(link: widget_shares.ShareLink) -> WidgetShareOut:
+    return WidgetShareOut(
+        id=link.id,
+        created_at=link.created_at.isoformat(),
+        last_viewed_at=link.last_viewed_at.isoformat() if link.last_viewed_at else None,
+        view_count=link.view_count,
+    )
+
+
+@router.get("/{item_id}/shares")
+async def list_widget_shares(
+    request: Request, principal: PrincipalDep, item_id: str
+) -> list[WidgetShareOut]:
+    links = await widget_shares.list_shares(
+        request.app.state.session_maker, ctx_for(principal), _key(item_id, "library widget")
+    )
+    return [_share_out(link) for link in links]
+
+
+@router.post("/{item_id}/shares", status_code=201)
+async def mint_widget_share(
+    request: Request, principal: PrincipalDep, item_id: str
+) -> MintedWidgetShareOut:
+    """A link anyone can open to see the item's picture, redrawn when they do. 422 for an
+    item saved from a firewalled chat."""
+    owner = ctx_for(principal)
+    item = await _library(request).repo.get(owner, _key(item_id, "library widget"))
+    if item is None:
+        raise HTTPException(status_code=404, detail="no such library widget")
+    try:
+        secret, link = await widget_shares.mint_share(request.app.state.session_maker, owner, item)
+    except widget_shares.ShareRefused as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return MintedWidgetShareOut(**_share_out(link).model_dump(), token=secret)
+
+
+@router.delete("/shares/{share_id}", status_code=204)
+async def revoke_widget_share(request: Request, principal: PrincipalDep, share_id: str) -> None:
+    if not await widget_shares.revoke_share(
+        request.app.state.session_maker, ctx_for(principal), share_id
+    ):
+        raise HTTPException(status_code=404, detail="unknown share link")

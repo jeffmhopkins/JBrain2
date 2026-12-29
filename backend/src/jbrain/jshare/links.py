@@ -1,7 +1,7 @@
 """Every live share link the box has handed out, in one list, and one way to revoke any of them.
 
 Each feature mints its own links into its own table (chats, research, Minecraft maps, jlaunch
-results, intake), with its own mint sheet; this module only reads across them
+results, library widgets, intake), with its own mint sheet; this module only reads across them
 and revokes through each feature's own revoke, so a revoke here does exactly what one in the
 feature's sheet does. JShare's own items are not here: the owner list already carries them.
 
@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 import structlog
 from sqlalchemy import text
 
-from jbrain.agent import chat_shares
+from jbrain.agent import chat_shares, widget_shares
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.external import jlaunch_shares, research_shares
 from jbrain.intake import service as intake_service
@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 log = structlog.get_logger()
 
 #: In the order the JShare screen lists them.
-KINDS = ("chat", "research", "minecraft", "jlaunch", "intake")
+KINDS = ("chat", "research", "minecraft", "jlaunch", "widget", "intake")
 
 
 @dataclass(frozen=True)
@@ -138,6 +138,21 @@ async def _jlaunch(src: Sources, ctx: SessionContext) -> list[SharedLink]:
     ]
 
 
+async def _widgets(src: Sources, ctx: SessionContext) -> list[SharedLink]:
+    rows = await _rows(
+        src.maker,
+        ctx,
+        "SELECT l.id, coalesce(nullif(w.title, ''), 'Widget') AS title, l.created_at,"
+        " l.last_viewed_at, l.view_count FROM app.widget_share_links l"
+        " LEFT JOIN app.widget_library w ON w.id = l.item_id"
+        " WHERE l.revoked_at IS NULL",
+    )
+    return [
+        SharedLink("widget", str(r.id), r.title, r.created_at, None, r.last_viewed_at, r.view_count)
+        for r in rows
+    ]
+
+
 async def _intake(src: Sources, ctx: SessionContext) -> list[SharedLink]:
     out: list[SharedLink] = []
     for link in await src.intake_repo.list_links(ctx):
@@ -164,6 +179,7 @@ _READERS: dict[str, Callable[[Sources, SessionContext], Awaitable[list[SharedLin
     "research": _research,
     "minecraft": _minecraft,
     "jlaunch": _jlaunch,
+    "widget": _widgets,
     "intake": _intake,
 }
 
@@ -194,6 +210,8 @@ async def revoke(src: Sources, ctx: SessionContext, kind: str, link_id: str) -> 
         return await mc_shares.revoke_share(src.maker, ctx, link_id)
     if kind == "jlaunch":
         return await jlaunch_shares.revoke_share(src.maker, ctx, link_id)
+    if kind == "widget":
+        return await widget_shares.revoke_share(src.maker, ctx, link_id)
     if kind == "intake":
         return await intake_service.revoke_intake_link(src.intake_repo, ctx, link_id)
     return False
