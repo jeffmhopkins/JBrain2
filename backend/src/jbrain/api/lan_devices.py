@@ -16,12 +16,16 @@ location sharing is off, as the watch itself rests then.
 
 from __future__ import annotations
 
+import asyncio
 import ipaddress
+import json
 import unicodedata
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
 from jbrain.api.deps import OwnerDep, SettingsDep
@@ -38,6 +42,7 @@ from jbrain.lanwatch.devices import (
     TooManyDevicesError,
     online_seconds,
 )
+from jbrain.lanwatch.events import LanEvents
 from jbrain.lanwatch.mac import normal_mac
 from jbrain.lanwatch.watch import sharing_allows
 
@@ -48,6 +53,8 @@ RANGES = {"24h": _DAY, "7d": 7 * _DAY}
 # A device's page reads a week; a month is plenty for any later view, and bounds the read.
 MAX_HISTORY = 31 * _DAY
 MAX_WAIT_S = 86400
+# A comment down a quiet stream this often, under Caddy's and the tunnel's idle cuts.
+HEARTBEAT_S = 25.0
 
 
 def store_of(request: Request) -> SqlLanDevices:
@@ -172,6 +179,45 @@ async def list_devices(
     since = now - RANGES[range]
     devices = [await _with_week(store, ctx, d, now, since) for d in await store.list(ctx)]
     return {"now": now, "range": range, "devices": devices, "watch": watch_json(request)}
+
+
+async def stream_events(
+    events: LanEvents,
+    is_disconnected: Callable[[], Awaitable[bool]],
+    *,
+    heartbeat_s: float = HEARTBEAT_S,
+) -> AsyncGenerator[bytes, None]:
+    """SSE frames for one screen until it goes: an opening comment (it flushes the headers
+    past a buffering proxy), each event, and a heartbeat comment when quiet. A subscriber the
+    broadcaster dropped for falling behind gets its stream ended, and reconnects."""
+    q = events.subscribe()
+    try:
+        yield b": connected\n\n"
+        while not await is_disconnected():
+            try:
+                event = await asyncio.wait_for(q.get(), timeout=heartbeat_s)
+            except TimeoutError:
+                yield b": heartbeat\n\n"
+                continue
+            if event is None:
+                return
+            yield f"data: {json.dumps(event)}\n\n".encode()
+    finally:
+        events.unsubscribe(q)
+
+
+@router.get("/events")
+async def device_events(request: Request, principal: OwnerDep) -> StreamingResponse:
+    """The watch's changes as they happen, for the open screens to re-read on (owner only).
+    An event names a device and which way it went, or the watch's new status; nothing else."""
+    events = getattr(request.app.state, "lan_events", None)
+    if events is None:
+        raise HTTPException(503, "the device watch hasn't started on this box")
+    return StreamingResponse(
+        stream_events(events, request.is_disconnected),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.post("", status_code=201)

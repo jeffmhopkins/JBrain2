@@ -71,10 +71,17 @@ import {
 } from "./lanWindow";
 import "./lan.css";
 
-/** The screens re-read this often while they are on screen: the watch's fast lane notices a
- *  device coming back within seconds, and its push should not beat the page (owner,
- *  2026-12-29: the page still said "Offline since 9:28 AM" after the online push). */
+/** The screens re-read this often while they are on screen and the box's event stream isn't
+ *  open: the watch notices a device coming back within seconds, and its push should not beat
+ *  the page (owner, 2026-12-29: the page still said "Offline since 9:28 AM" after the online
+ *  push). */
 export const POLL_MS = 5000;
+/** With the stream open, each change arrives as an event; this read only backs it up. */
+export const SLOW_POLL_MS = 60_000;
+/** A stream that drops is opened again after this, doubling to the cap while it keeps
+ *  failing (the box mid-update). */
+const REOPEN_MIN_MS = 1000;
+const REOPEN_MAX_MS = 60_000;
 /** A page coming back that read this recently doesn't read again. */
 const BACK_DEDUPE_MS = 1000;
 /** The feed's first page; the rest behind "Show N more". */
@@ -95,10 +102,13 @@ function Dot({ tone }: { tone: Tone }) {
   return <span className={`lan-dot ${tone}`} aria-hidden="true" />;
 }
 
-/** The watched devices over a range, re-read every few seconds while the page is visible
- *  and at once when it comes back (a phone freezes a hidden page's timers, so a screen opened
- *  from a push would otherwise show what it read before it was put away). A failed re-read
- *  keeps the last answer on screen and says why. */
+/** The watched devices over a range. While the page is visible it holds the box's event
+ *  stream open (owner, 2026-12-29: "do this via push, at least for the pushing out to the UI
+ *  aspect") and re-reads on each event, with a read a minute behind it; without the stream
+ *  it re-reads every few seconds. It reads at once when the page comes back (a phone freezes
+ *  a hidden page's timers and streams, so a screen opened from a push would otherwise show
+ *  what it read before it was put away), and closes the stream while hidden. A failed
+ *  re-read keeps the last answer on screen and says why. */
 export function useLanDevices(range: LaneRange): {
   data: LanDevices | null;
   error: string;
@@ -123,16 +133,64 @@ export function useLanDevices(range: LaneRange): {
   useEffect(() => {
     void load();
     const visible = () => document.visibilityState === "visible";
+    let source: EventSource | null = null;
+    let live = false;
+    let reopen: number | null = null;
+    let backoff = REOPEN_MIN_MS;
+    let dropped = false;
+    const close = () => {
+      if (reopen !== null) window.clearTimeout(reopen);
+      reopen = null;
+      source?.close();
+      source = null;
+      live = false;
+    };
+    const open = () => {
+      if (source !== null || reopen !== null || !visible()) return;
+      if (typeof EventSource === "undefined") return;
+      const s = new EventSource("/api/lan-devices/events");
+      source = s;
+      s.onopen = () => {
+        live = true;
+        backoff = REOPEN_MIN_MS;
+        // Whatever happened while it was down was never sent: read it.
+        if (dropped) void load();
+        dropped = false;
+      };
+      s.onmessage = () => void load();
+      // EventSource would retry on its own at its own pace, forever: closed here and opened
+      // again on a backoff, and the fast poll covers the gap.
+      s.onerror = () => {
+        s.close();
+        if (source !== s) return;
+        source = null;
+        live = false;
+        dropped = true;
+        reopen = window.setTimeout(() => {
+          reopen = null;
+          open();
+        }, backoff);
+        backoff = Math.min(REOPEN_MAX_MS, backoff * 2);
+      };
+    };
+    open();
     const t = window.setInterval(() => {
-      if (visible()) void load();
+      if (!visible()) return;
+      if (!live || Date.now() - askedAt.current >= SLOW_POLL_MS) void load();
     }, POLL_MS);
     // Coming back fires both visibilitychange and focus: one read answers them.
     const back = () => {
-      if (visible() && Date.now() - askedAt.current > BACK_DEDUPE_MS) void load();
+      if (!visible()) {
+        close();
+        return;
+      }
+      open();
+      if (Date.now() - askedAt.current > BACK_DEDUPE_MS) void load();
     };
     document.addEventListener("visibilitychange", back);
     window.addEventListener("focus", back);
     return () => {
+      close();
       window.clearInterval(t);
       document.removeEventListener("visibilitychange", back);
       window.removeEventListener("focus", back);
