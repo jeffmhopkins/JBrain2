@@ -1,0 +1,55 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Puppets E · Generate</title>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="studio.css">
+<style>
+.gen { display:flex; gap:8px; align-items:stretch; }
+.gen textarea { flex:1; min-height:76px; resize:none; background:var(--surface-2); border:1px solid var(--border); border-radius:var(--r-input); padding:10px 12px; font:inherit; font-size:var(--fs-body); color:var(--text); }
+.gen textarea::placeholder { color:var(--text-3); }
+.gen .btn { min-width:104px; flex-direction:column; gap:4px; }
+.strip { display:flex; gap:8px; overflow:hidden; }
+.strip .th { width:76px; flex:none; border-radius:12px; overflow:hidden; border:1px solid var(--border); background:var(--surface-2); }
+.strip .th.on { outline:2px solid var(--steel); outline-offset:-1px; }
+.strip .th span { display:block; font-size:11px; color:var(--text-2); padding:3px 6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.busy { position:absolute; inset:0; display:grid; place-items:center; background:rgba(10,10,12,.55); color:#fff; font-size:14px; }
+.spin { width:28px; height:28px; border-radius:50%; border:3px solid rgba(255,255,255,.25); border-top-color:#fff; margin:0 auto 8px; }
+.namebig { font-size:22px; font-weight:600; }
+</style></head><body>
+<p class="dir">Puppets E · One screen: a puppet and a Generate button</p>
+<p class="dirsub">The whole thing is one screen. The current puppet sits on top and talks when you tap play. Under it, you type what you want and tap <b>Generate</b>. Jerv picks the template (old man or robot) and fills in every setting: hair, beard, hat, clothes, colors and voice. The new puppet replaces the preview, and you <b>Keep</b> it or <b>Try again</b>. Kept puppets go in the strip at the bottom, where you tap one to switch to it or long-press to rename or delete it. Tom and Scout are locked, so a generate never changes them; it always makes a new puppet.</p>
+<div class="frames">
+  <div><p class="cap"><b>Start</b> · Tom, with the prompt box.</p><div class="phone" data-theme="dark" data-mock="start"></div></div>
+  <div><p class="cap"><b>Generating</b> · a few seconds.</p><div class="phone" data-theme="dark" data-mock="busy"></div></div>
+  <div><p class="cap"><b>Result</b> · keep it or try again.</p><div class="phone" data-theme="dark" data-mock="done"></div></div>
+  <div><p class="cap"><b>A robot prompt</b> · Jerv picks the robot template.</p><div class="phone" data-theme="light" data-mock="robot"></div></div>
+</div>
+<script src="data.js"></script><script src="engine.js"></script><script src="studio.js"></script>
+<script>
+const { icon } = Studio;
+const CAPTAIN = { ...ELDER_BASE, name:'Captain Bill', hairStyle:'short', hair:'#f4f4f2', beard:'full', stache:100, hat:'captain', clothes:'peacoat', skin:'#e0a679', seed:151, bg:['#dfe8ef','#9fb3c4'] };
+const SUNNY = { ...ROVER_BASE, name:'Sunny', caseCol:'#ffd7a8', face:'#ffb84d', eyes:'tall', ears:'#ff6f91', base:'wheels', seed:233, bg:['#fbeedd','#f0c99a'] };
+const SAVED = [TOM, SCOUT, { ...ELDER_BASE, name:'Grandpa Walt', hairStyle:'tufts', hair:'#f4f4f2', skin:'#f2c9a4', stache:95, glasses:'round', clothes:'cardigan', seed:71, bg:['#f6ead7','#e0c9a5'] }];
+const MOCK = {
+  start: { cur:TOM, prompt:'', state:'idle', strip:SAVED, on:0 },
+  busy:  { cur:TOM, prompt:'A grumpy old sea captain with a big white beard', state:'busy', strip:SAVED, on:0 },
+  done:  { cur:CAPTAIN, prompt:'A grumpy old sea captain with a big white beard', state:'done', strip:SAVED, on:-1 },
+  robot: { cur:SUNNY, prompt:'A cheerful little orange robot on wheels', state:'done', strip:SAVED, on:-1 },
+};
+document.querySelectorAll('[data-mock]').forEach((ph, n) => {
+  const m = MOCK[ph.dataset.mock], ch = makeChar(m.cur);
+  const api = Studio.frame(ph, 'Puppets', { right:`<button class="ibtn" aria-label="More">${icon('more')}</button>` });
+  const lockTag = m.cur.locked ? `<span class="chip">${icon('lock')}Locked</span>` : m.state === 'done' ? `<span class="chip violet">${icon('spark')}New</span>` : '';
+  const actions = m.state === 'done'
+    ? `<div class="row" style="gap:8px"><button class="btn primary" style="flex:1">${icon('check')}Keep</button><button class="btn ghost" style="flex:1">${icon('spark')}Try again</button></div>`
+    : '';
+  api.body.innerHTML = `
+    <div class="stage"><div data-st></div>${m.state === 'busy' ? '<div class="busy"><div><div class="spin"></div>Making a new puppet…</div></div>' : ''}</div>
+    <div class="row" style="gap:10px"><span class="namebig grow">${m.state === 'busy' ? 'Tinker Tom' : m.cur.name}</span>${lockTag}<button class="btn ghost" style="min-width:44px;padding:0 12px" aria-label="Play">${icon('play')}</button></div>
+    <div class="gen"><textarea placeholder="Describe a new puppet…">${m.prompt}</textarea>
+      <button class="btn primary" ${m.state === 'busy' ? 'style="opacity:.6"' : ''}>${icon('spark')}${m.state === 'busy' ? 'Working' : 'Generate'}</button></div>
+    ${actions}
+    <div class="xs dim3" style="padding:0 2px">Saved</div>
+    <div class="strip">${m.strip.map((p, i) => `<div class="th ${i === m.on ? 'on' : ''}"><div data-th="${i}"></div><span>${p.name}</span></div>`).join('')}</div>`;
+  Studio.stage(api.body.querySelector('[data-st]'), () => ch, { w:640, h:440, cy:235, sc:0.62, id:'g' + n, talk:m.state === 'done' });
+  m.strip.forEach((p, i) => { const c = makeChar(p); Studio.stage(api.body.querySelector(`[data-th="${i}"]`), () => c, { w:200, h:170, cy:95, sc:0.24, id:'t' + n + i, talk:false }); });
+  api.body.querySelector('.stage').onclick = () => Studio.toggle();
+});
+</script></body></html>

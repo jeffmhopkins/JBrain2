@@ -1,0 +1,144 @@
+# Talking puppets — build plan
+
+> **Status:** Scheduled · **Last verified:** 2026-12-29 · **Waves:** P0✅ P1◻️ P2◻️ P3◻️ P4◻️
+
+The owner wants a character that speaks the owner's narration in the videos Jerv makes, and asked
+for a puppet look over a lifelike talking head (2026-12-29: "a puppet might be the best
+description of what I'm looking for"). The research behind this plan (open-source talking
+heads, stylized avatars, and a 2D puppet driven by Rhubarb Lip Sync) is the Claude Doc
+"Talking avatars for narrated videos"; it recommends the puppet, and the owner agreed.
+
+What he picked, in order:
+
+- **Two locked puppets.** *Tinker Tom* (an old tinkerer: tufts of gray hair, full beard,
+  loupe, apron) and *Scout* (a white phone-faced robot with a violet face light, orange
+  ears and treads). Locked means nothing ever overwrites them; they are also the examples
+  the generator learns from.
+- **One screen, mock E** (`../mocks/puppets/e-generate.html`, 2026-12-29): "I kind of just
+  want a puppet and then a button next to it says generate … put in a text prompt and then
+  it will go ahead and generate a new puppet from that." The puppet sits on top and talks
+  when tapped, a prompt box and **Generate** sit under it, the result is kept or tried
+  again, and kept puppets sit in a strip at the bottom. The earlier four-screen set
+  (library, test screen, tabbed editor) was not picked.
+- **An open prompt.** "I do want to make sure the prompt isn't locked down too hard because
+  I want to probably push the aesthetic different ways with the generator and see where we
+  can go." So the generator draws the whole character, not a pick from fixed options (§2).
+- **Puppets in videos.** Jerv adds one as a presenter in a corner, or as a full-frame
+  talking character, when asked in chat (mock D's chat frames, `../mocks/puppets/d-video.html`).
+
+Out of scope here: the J panels' live mouth (a firmware change answered in the same thread;
+it gets its own plan if the owner wants it), and photo-real talking heads.
+
+## 1. How a puppet talks
+
+Rhubarb Lip Sync (MIT, v1.14) reads a WAV and its text and returns mouth cues: a list of
+`{start, end, value}` with values A to H and X (rest). Measured in a sandbox with 4 cores,
+14 s of Kokoro speech took 8.4 s, so it runs once per narration line at narration time and
+never at render time. Its cues are saved beside each line in the narration manifest.
+
+Rhubarb goes in the `tts-stt` container as `POST /mouth` (a WAV plus the line's text in,
+the cues out), because that container already holds every narration WAV's voice and runs
+on the CPU. The binary and its acoustic model are baked into the image like the Kokoro
+weights; `scripts/dev-setup.sh` gets the same download for local tests.
+
+The page draws the puppet with one helper, `jb_puppet.js`, beside `jb_fx.js`. It puts every
+mouth change, blink, brow lift and head bob on the paused GSAP timeline from the cues and a
+seeded clock, so a frame looks the same in every render worker and in `check_video`'s
+stills. The PWA's preview uses the same file (a test pins the frontend copy to the backend
+one byte for byte), so what the owner sees on the Puppets screen is what renders.
+
+## 2. The rig: an open look with a fixed skeleton
+
+A generated puppet is a sanitized SVG with a few named parts the helper animates. Anything
+else in it is the generator's to draw: species, style, shape, colors, outfit, props, a
+background. The rig:
+
+| Part | Required | What the helper does with it |
+|---|---|---|
+| `#head` | yes | bobs and tilts it a little with speech |
+| `#mouth` | yes | a rectangle that marks where the mouth goes and how big; the helper draws the mouth there in the rig's `mouth` style and colors |
+| `#eye-l`, `#eye-r` | yes | blinks each by squashing it around its center; `#pupil-l`/`#pupil-r` inside, if present, glance about |
+| `#brow-l`, `#brow-r` | no | lifts them on stressed words |
+| `#body` | no | stays still; breathing is a slight scale |
+
+Mouth styles the helper draws (the generator picks one and its colors): `lips` (an
+outlined mouth with a soft fill and a tinted tongue, no teeth, per the owner's "I didn't
+like the detailed mouth with the teeth"), `screen` (a glowing line on a robot's face, like
+Scout's), `bars` (an LED bar), and `beak`. Each maps the nine cue values to its own shapes,
+blended over 70 ms so diction reads.
+
+Why the mouth and eyes stay engine-drawn: they are the parts that must move per frame, and
+a model drawing nine mouth shapes per character would be slow and uneven. The rest of the
+look is free.
+
+**Sanitizing.** The SVG is parsed with an element and attribute allowlist (shapes, paths,
+groups, gradients, filters, text, clip paths, masks): no `script`, no `foreignObject`, no
+event attributes, no `href` outside `#` fragments, no external URLs in styles, a size cap
+and a depth cap. It renders in the owner's browser and in the renderer, so this is a
+security path and gets 100% test coverage.
+
+## 3. Generating
+
+`generate_puppet` takes the owner's words and returns a new puppet: name, rig SVG, mouth
+style, Kokoro voice and speed, and a motion profile (bob, blink rate, brow lift). It runs
+through the LLM adapter as one call with a dedicated prompt file. The prompt carries the
+rig contract, Tom's and Scout's SVG as worked examples, and a note that the examples show
+the format, not a style to copy. The answer is sanitized and checked for the rig's
+required parts; one failure is retried once with the checker's message, and a second
+failure tells the owner what went wrong.
+
+**Try again** reruns the same words with a new seed. A kept puppet stores its prompt, so
+the owner can refine it ("same, but taller and green"), which sends the kept puppet's SVG
+back with the new words.
+
+Open decision for P2: which model draws. The on-box model (Qwen4 on Gufo) keeps it local;
+the cloud route may draw better. P2 measures both on ten prompts across styles and
+reports to the owner before choosing a default.
+
+**Picture mode (P4, test feature).** For a richer, painted look, the box's image editor
+(FLUX.2 klein through `edit_image`) repaints a still of the puppet from the owner's words,
+and the helper draws the mouth and eyes live on top at the rig's anchors. It is marked as
+a test until the owner has tried it.
+
+## 4. Storage and tools
+
+- **`puppets` table**: owner-scoped, `general` domain, RLS-fenced with its isolation test.
+  Columns: id, owner, name, prompt, rig (sanitized SVG text), mouth style, voice, motion,
+  source (`generated` or `picture`), a picture blob for picture mode (through the storage
+  abstraction), created and updated times. Tom and Scout are not rows: they ship as files
+  in the backend and are always listed first, locked.
+- **Box API** for the screen: list, get, generate, keep, rename, delete, and test-speak
+  (speaks a line in the puppet's voice through Kokoro and Rhubarb and returns the WAV and
+  cues).
+- **Agent tools.** `puppets` lists or gets characters. Per the project rule it has
+  `show`: `show=false` returns data only, and `show=true` posts a small picker card.
+  `generate_puppet` is the generator above, returning the new puppet for the owner to keep.
+- **In videos.** `make_video`'s slideshow, title_card and parallax recipes take
+  `presenter: {puppet, corner, size}`, and a new `puppet` recipe makes a full-frame talking
+  character over a background. The recipe embeds the rig and the narration's cues; the
+  video card names the presenter.
+
+## 5. Waves
+
+- **P0 ✅ — plan and mocks.** This plan; the picked mock E and the video-chat mock D in
+  `../mocks/puppets/`.
+- **P1 — the talking puppet.** Rhubarb in `tts-stt` (`/mouth`) and `dev-setup.sh`; cues saved
+  per narration line; `jb_puppet.js` with the four mouth styles and the rig; Tom and Scout
+  ported to rig SVG; the sanitizer; the `presenter` option and the `puppet` recipe with
+  Tom and Scout only. Done when Jerv can make a video with Tom presenting.
+- **P2 — the generator.** The `puppets` table and API, `generate_puppet` and `puppets`
+  (with `show`), the prompt file, the model measurement (§3 open decision), and generated
+  puppets accepted by the recipes.
+- **P3 — the Puppets screen.** Mock E in the PWA from a launcher tile: preview, test-speak,
+  Generate, Keep or Try again, the saved strip with rename and delete.
+- **P4 — picture mode.** The `edit_image` path as a test switch on the screen.
+
+## 6. Risks
+
+- **The model draws badly.** Measured in P2 before any default is chosen; the locked pair
+  keep the feature useful either way.
+- **Rhubarb on the box's CPU** competes with Kokoro during long narrations. It runs after
+  each line lands, in the same background job; if it slows a long script past the owner's
+  patience, the fallback is Kokoro's own phoneme timings.
+- **A hostile SVG** in a prompt-injected generation. The sanitizer is the fence, tested at
+  100%, and the PWA and the renderer only ever draw a rig that passed it.

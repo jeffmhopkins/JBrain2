@@ -1,0 +1,54 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Puppets D · In a video</title>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="studio.css"></head><body>
+<p class="dir">Puppets D · Putting a puppet in a video</p>
+<p class="dirsub">In chat, you name a presenter and Jerv does the rest. When it speaks the narration, it also works out the mouth timings. It then adds the puppet to the page through the slideshow, title or parallax recipe's new <b>presenter</b> option, or as a full-frame talking character. The draft and the finished video come back on the usual video card, with a line naming the presenter. If you don't name one, Jerv can offer the library as a small picker card. Below the phones is the list of tools this adds.</p>
+<div class="frames">
+  <div><p class="cap"><b>Asking for a presenter</b> · Tom presents the workshop video.</p><div class="phone" data-theme="dark" data-mock="chat"></div></div>
+  <div><p class="cap"><b>Picker</b> · Jerv offers the library when no presenter was named.</p><div class="phone" data-theme="dark" data-mock="pick"></div></div>
+  <div><p class="cap"><b>Light</b> · the same video card.</p><div class="phone" data-theme="light" data-mock="chat"></div></div>
+</div>
+<div style="max-width:1300px;margin-top:28px;color:#c9cbd0;font-size:15px;line-height:1.55">
+  <p class="dir" style="font-size:18px">Tools and pieces this adds</p>
+  <ul>
+    <li><b>Mouth timings at narration time.</b> Rhubarb Lip Sync (MIT) runs on each narration line's WAV with the line's text, in the same background job that speaks long scripts. The cues are saved in the narration manifest beside each line's length.</li>
+    <li><b><code>puppets</code></b> (new agent tool) lists or gets saved characters. Per the project rule, it has a <code>show</code> option: <code>show=false</code> only returns the data (names, templates, voices) so Jerv can pick without posting anything, and <code>show=true</code> posts the picker card.</li>
+    <li><b><code>edit_puppet</code></b> (new agent tool) applies settings to a character, or turns your words into settings, and returns the proposed change for you to apply. It never saves over a locked character.</li>
+    <li><b><code>presenter</code> option</b> on <code>make_video</code>'s slideshow, title_card and parallax recipes: <code>{puppet, corner, size}</code>. A new <code>puppet</code> recipe makes a full-frame talking character. <code>check_video</code> stills show the puppet, so Jerv sees it before rendering.</li>
+    <li><b><code>jb-puppet.js</code></b>, a helper beside <code>jb-fx.js</code> in the video renderer. It draws the character and puts every mouth change, blink and nod on the paused timeline, so each frame comes out the same in every render worker.</li>
+    <li><b>Puppets screen</b> (library, test, editor) in the app, from a new launcher tile, plus the box API it calls: list, get, save, delete and test-speak. Characters are stored per owner, and the new table gets its RLS isolation test.</li>
+    <li><b>Picture edit (test feature)</b> uses <code>edit_image</code> on a still of the character and keeps the mouth and eyes drawn live on top.</li>
+  </ul>
+</div>
+<script src="data.js"></script><script src="engine.js"></script><script src="studio.js"></script>
+<script>
+const { icon } = Studio;
+const tom = makeChar(TOM);
+const LIB = [TOM, SCOUT, { ...ELDER_BASE, name:'Grandpa Walt', hairStyle:'tufts', hair:'#f4f4f2', skin:'#f2c9a4', stache:95, glasses:'round', clothes:'cardigan', seed:71, bg:['#f6ead7','#e0c9a5'] }];
+const slide = (t) => `<rect width="640" height="360" fill="#20263a"/><circle cx="${120+20*Math.sin(t*0.3)}" cy="90" r="190" fill="#fff" opacity="0.04"/>
+  <text x="34" y="80" font-size="42" font-weight="800" fill="#fff" font-family="DejaVu Sans">The Workshop</text><text x="36" y="118" font-size="22" fill="#c9c3e6" font-family="DejaVu Sans">Episode 12 · soldering a bot</text>
+  ${['Pick the right tip','Tin it first','Heat the joint, not the solder'].map((s,i)=>`<g opacity="${(t % 15) > 2 + i*3 ? 1 : 0.2}"><circle cx="46" cy="${176+i*48}" r="7" fill="#7ed957"/><text x="66" y="${185+i*48}" font-size="24" fill="#fff" font-family="DejaVu Sans">${s}</text></g>`).join('')}`;
+document.querySelectorAll('[data-mock]').forEach((ph, n) => {
+  const api = Studio.frame(ph, 'Workshop video', { dock:`<div class="ask" style="color:var(--text-3)">Message Jerv</div><button class="ibtn">${icon('send')}</button>` });
+  if (ph.dataset.mock === 'chat') {
+    api.body.innerHTML = `
+      <div class="bub me">Make the workshop video from these photos and my script, with Tinker Tom presenting in the corner.</div>
+      <div class="toolline">${icon('voice')}narration · 14 lines · 1 min 52 s · mouth timings ready</div>
+      <div class="toolline">${icon('puppet')}puppets · Tinker Tom · Elder · am_michael</div>
+      <div class="toolline">${icon('film')}make_video · slideshow · presenter Tom, bottom right, 30%</div>
+      <div class="vcard"><div data-st></div><div class="vb">
+        <div class="row"><span class="grow" style="font-weight:500">The Workshop · Episode 12</span><span class="xs dim3 mono">1:52</span></div>
+        <div class="chips"><span class="chip">${icon('puppet')}Presenter · Tinker Tom</span><span class="chip">Draft</span><span class="chip">−16 LUFS</span></div>
+        <div class="row" style="gap:8px"><button class="btn primary" style="flex:1">${icon('play')}Play</button><button class="btn ghost" style="flex:1">Make it full quality</button></div></div></div>
+      <div class="bub jerv">Here's the draft. Tom sits bottom right and talks through each step. Want him bigger, or on the other side?</div>`;
+    Studio.stage(api.body.querySelector('[data-st]'), () => tom, { w:640, h:360, cx:540, cy:268, sc:0.3, bg:false, scene:slide, id:'v' + n });
+  } else {
+    api.body.innerHTML = `
+      <div class="bub me">Make a short video explaining the new garden sensors, with a presenter.</div>
+      <div class="bub jerv">Who should present it?</div>
+      <div class="tiles">${LIB.map((p, i) => `<div class="tile"><div data-st="${i}"></div><div class="meta"><span class="nm">${p.name}</span><span class="sub">${p.template === 'elder' ? 'Elder' : 'Rover'}</span></div></div>`).join('')}
+        <div class="tile" style="display:grid;place-items:center;min-height:150px;color:var(--text-2)"><div style="text-align:center"><span style="display:inline-block;width:28px;height:28px">${icon("plus")}</span><div class="sm" style="margin-top:6px">Make a new one</div></div></div></div>
+      <div class="xs dim3" style="padding:0 4px">Posted by puppets with show=true. With show=false, Jerv gets the same list without a card.</div>`;
+    LIB.forEach((p, i) => { const c = makeChar(p); Studio.stage(api.body.querySelector(`[data-st="${i}"]`), () => c, { w:400, h:300, cy:165, sc:0.45, id:'p' + n + i, talk:false }); });
+  }
+});
+</script></body></html>
