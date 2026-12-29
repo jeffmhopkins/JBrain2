@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from jbrain.db.session import SessionContext, device_context, scoped_session
 from jbrain.tasks.allowances import TaskAllowances
 from jbrain.tasks.repo import TaskRepo
-from jbrain.tile_trackers.places import TILE_TRANSITION, TilePlaces
+from jbrain.tile_trackers.places import AWAY_AFTER, TILE_TRANSITION, TilePlaces
 from jbrain.tile_trackers.sightings import Heard
 from jbrain.workflow import events as wf_events
 from tests.conftest import docker_available
@@ -33,6 +33,7 @@ pytestmark = [
 ]
 
 NOW = datetime.now(UTC)
+_MINUTE = timedelta(minutes=1)
 # Somewhere no other test puts a fence: each test's places stand alone.
 LAT, LON = 12.5, 101.25
 
@@ -158,11 +159,11 @@ async def test_the_box_puts_a_tile_at_home_and_its_silence_takes_it_away(
         await places.heard(OWNER, box)
         await places.heard(OWNER, _phone(left_at_park, LAT + 3, LON, NOW))
         assert (
-            await places.box_silence(OWNER, NOW + timedelta(minutes=10), listening_since=NOW) == []
+            await places.box_silence(OWNER, NOW + AWAY_AFTER - _MINUTE, listening_since=NOW) == []
         )
-        later = NOW + timedelta(minutes=25)
-        # Listening only resumed ten minutes ago: the silence before it isn't evidence.
-        resumed = later - timedelta(minutes=10)
+        later = NOW + AWAY_AFTER + timedelta(minutes=5)
+        # Listening only resumed a little ago: the silence before it isn't evidence.
+        resumed = later - AWAY_AFTER + _MINUTE
         assert await places.box_silence(OWNER, later, listening_since=resumed) == []
         # Heard by this very scan: never gone.
         assert (

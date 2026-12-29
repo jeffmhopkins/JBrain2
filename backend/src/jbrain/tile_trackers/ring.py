@@ -72,6 +72,10 @@ class TileRinger:
     async def linked(self, ctx: SessionContext) -> list[dict[str, str]]:
         return await self._store.tile_trackers(ctx)
 
+    def busy(self) -> bool:
+        """A ring holds the radio: the box's listener stands aside until it ends."""
+        return self._lock.locked()
+
     async def ring(
         self, ctx: SessionContext, tile_uuid: str, *, volume: str = "high"
     ) -> RingOutcome:

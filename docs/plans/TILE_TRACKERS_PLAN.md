@@ -41,8 +41,9 @@ Ringing also needs the key, because the Tile authenticates commands against it.
   latest row while it comes within 15 minutes and 150 m of it; otherwise it opens a new one, so an
   arrive/leave alert for a widget or a watch (`WIDGETS_PLAN.md`) is a row opening or closing. The
   table takes the location firewall: only a full owner reads or writes it, and the isolation test is
-  `tests/integration/test_tile_sightings_rls.py`. The box listens for 12 s every 2 minutes through
-  the supervisor's scan, and only once a Tile is linked and the location switch allows it; a busy
+  `tests/integration/test_tile_sightings_rls.py`. The box listens all the time, 20 s scans back to
+  back through the supervisor's scan, standing aside while a ring holds the radio (owner,
+  2026-12-28; it was 12 s every 2 minutes), and only once a Tile is linked and the location switch allows it; a busy
   radio or a scan that fails is skipped. Only the owner's matched Tiles are stored. `GET
   /api/tile-trackers` now fills `last_heard`, `signal` (while heard in the last 5 minutes) and
   `recent` (the last 5 visits). Unlinking deletes every sighting. Jerv reads them with `where_are_my_tiles`
@@ -99,7 +100,9 @@ Ringing also needs the key, because the Tile authenticates commands against it.
   saved place named Home: its hearings carry Home's center (accuracy: Home's radius) so home Tiles
   show on the map (Tiles within 15 m of each other share one square, every name listed beside
   it and each name its own tap target), and they put the Tile at Home and outside every other place. Silence is a
-  departure only from Home, and only after 20 minutes of a box that kept scanning (a gap in its
+  departure only from Home, and only after 10 minutes of a box that kept scanning (20 before it
+  listened all the time: the faintest Tile, at -83 dBm, went 15 to 27 minutes unheard by the
+  two-minute scans) (a gap in its
   scans restarts the count, and a Tile the scan heard is never gone); elsewhere silence just means
   the phone walked away. A hearing older than a Tile's state at a place (a phone's backlog) changes
   nothing. The crossing events are for a full owner alone (a restrictive policy on `app.events`),

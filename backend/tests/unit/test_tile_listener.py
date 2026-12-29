@@ -137,12 +137,25 @@ async def test_no_scan_runs_before_a_tile_is_linked_or_with_the_switch_off() -> 
 
 async def test_a_box_with_no_radio_rests_instead_of_scanning_every_tick() -> None:
     lst, _, seen = _listener(body={"ok": False, "error": "no adapter"})
+    clock = [NOW]
+    lst._now = lambda: clock[0]  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
     await lst.tick()
-    for _ in range(listener_mod.NO_RADIO_REST):
-        await lst.tick()
+    assert lst.scanned is False  # the loop idles rather than breathing
+    clock[0] = NOW + listener_mod.NO_RADIO_REST - timedelta(seconds=1)
+    await lst.tick()
     assert len(seen) == 1
+    clock[0] = NOW + listener_mod.NO_RADIO_REST
     await lst.tick()
     assert len(seen) == 2
+
+
+async def test_the_listener_stands_aside_while_a_ring_holds_the_radio() -> None:
+    lst, _, seen = _listener(body=_scan(_advert(4)))
+    ringing = [True]
+    lst._paused = lambda: ringing[0]  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    assert await lst.tick() == 0 and seen == [] and lst.scanned is False
+    ringing[0] = False
+    assert await lst.tick() == 1 and len(seen) == 1 and lst.scanned is True
 
 
 async def test_an_unlink_during_the_scan_records_nothing() -> None:
@@ -172,29 +185,38 @@ async def test_an_unreachable_supervisor_is_a_quiet_miss() -> None:
     assert await lst.tick() == 0
 
 
-async def test_the_loop_waits_first_and_outlives_a_failing_tick(
+async def test_the_loop_waits_first_scans_back_to_back_and_outlives_a_failing_tick(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls: list[str] = []
 
-    class _Boom:
+    class _Ticks:
+        scanned = False
+
         async def tick(self) -> int:
             calls.append("tick")
-            raise RuntimeError("x")
+            self.scanned = not self.scanned
+            if not self.scanned:
+                raise RuntimeError("x")
+            return 0
 
-    sleeps = 0
+    sleeps: list[float] = []
 
-    async def fake_sleep(_s: float) -> None:
-        nonlocal sleeps
-        sleeps += 1
-        calls.append("sleep")
-        if sleeps > 2:
+    async def fake_sleep(s: float) -> None:
+        sleeps.append(s)
+        if len(sleeps) > 3:
             raise asyncio.CancelledError
 
     monkeypatch.setattr(listener_mod.asyncio, "sleep", fake_sleep)
     with pytest.raises(asyncio.CancelledError):
-        await run_tile_listener_loop(_Boom(), interval=1)  # pyright: ignore[reportArgumentType]
-    assert calls[:4] == ["sleep", "tick", "sleep", "tick"]
+        await run_tile_listener_loop(
+            _Ticks(),  # pyright: ignore[reportArgumentType]
+            interval=1,
+            idle=50,
+            first_wait=9,
+        )
+    # A scan is followed by a breath, a failed tick by an idle wait.
+    assert sleeps[:4] == [9, 1, 50, 1] and calls[:3] == ["tick", "tick", "tick"]
 
 
 def _row(**kw: Any) -> SimpleNamespace:

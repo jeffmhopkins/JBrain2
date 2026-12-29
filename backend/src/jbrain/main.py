@@ -3116,9 +3116,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             engine_api.HttpSupervisor(app.state.supervisor_client, settings.supervisor_token),
         )
 
-        # The box listening for the owner's Tiles (TILE_TRACKERS_PLAN.md T2): a short scan
-        # every couple of minutes, idle until a Tile is linked or while the location
-        # switch is off. Built here because it scans through the supervisor client above.
+        # The box listening for the owner's Tiles (TILE_TRACKERS_PLAN.md T2): scan after
+        # scan, standing aside while a ring holds the radio, idle until a Tile is linked or
+        # while the location switch is off. Built here because it scans through the
+        # supervisor client above.
         async def _tile_owner() -> SessionContext | None:
             pid = await owner_principal_id(maker)
             return None if pid is None else SessionContext(principal_id=pid, principal_kind="owner")
@@ -3136,6 +3137,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     owner_ctx=_tile_owner,
                     allowed=_tile_allowed,
                     spot=lambda ctx: home_spot(maker, ctx),
+                    paused=app.state.tile_ringer.busy,
                 )
             )
         )
