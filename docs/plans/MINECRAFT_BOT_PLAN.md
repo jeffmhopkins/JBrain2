@@ -1064,14 +1064,22 @@ the model asks for, the frames of a goal's time-lapse, and a picture the owner a
   colors where it doesn't. Mojang publishes the textures in `Mojang/bedrock-samples`
   under the Minecraft EULA, so they are **never committed to this repo**. Tests use
   synthetic 16 × 16 PNGs, never Mojang's.
-- The sidecar downloads one pinned `bedrock-samples` tag's tarball (sha256-pinned, and
-  large, so streamed with stdlib `tarfile`, never unpacked whole) into its data volume, on install and on Ops → Update,
-  as it does BDS. It keeps only `textures/blocks/`, `blocks.json` and
-  `terrain_texture.json`, and serves them on `GET /bot/textures`.
-- The backend maps blocks to face textures with those two JSON files. It crops a
-  flipbook's first frame (water, lava, magma) and tints grass, leaves, vines and water
-  with the plains tint, as the wreck spike's `spikes/minecraft-spawn-wreck/prep_tex.py`
-  does. It caches the result through the storage abstraction.
+- The sidecar (`deploy/minecraft/textures.py`) downloads one pinned `bedrock-samples`
+  tag's tarball (sha256-pinned, and large, so streamed with stdlib `tarfile`, never
+  unpacked whole) into its data volume, on its start when the pinned tag isn't kept (so a
+  new pin arrives with Ops → Update), beside the BDS install rather than in its way. It
+  keeps only `textures/blocks/` (color pictures, no PBR maps), `blocks.json` and
+  `terrain_texture.json`, as one zip of about 1.3 MB written in one rename once the whole
+  stream matched the pin, and serves it on `GET /bot/textures`.
+- The backend (`jbrain/minecraft/textures.py`) maps blocks to face textures (top, side,
+  bottom) with those two JSON files. It prefers a block's `carried_textures`, which come
+  already tinted, crops a flipbook's first frame (lava, magma), tints the gray grass,
+  leaves and vines that have no carried picture with the plains colors, as the wreck
+  spike's `prep_tex.py` does, and fills a leaf's see-through texels with its own color,
+  darker, since the camera draws every solid block as a cube. Water keeps the renderer's
+  see-through tint. The zip is cached through the storage abstraction (namespace
+  `minecraft-textures`, by its digest) and the atlas is built from it in memory, in about
+  0.2 s.
 - `GET /minecraft` reports `textures: ok|missing|failed`, and a debug route fetches
   them again. A box without them still renders, in flat colors.
 
@@ -1144,6 +1152,13 @@ blocks; the chase camera backs off at head height, then up, and cuts away whole 
 from the bot's feet up that stand between it and the bot), and
 `POST /api/debug/minecraft/bot/look`. The debug verb list also gains `strip_mine`, which
 B1c left out.
+
+**B3b, the textures (in review).** The sidecar's fetch and `GET`/`POST /bot/textures`,
+the backend's atlas, textured faces in both cameras (the darker block edges stay for
+flat-colored blocks only), `GET`/`POST /api/debug/minecraft/bot/textures`, and the debug
+look's `textures` switch. Of the 40 blocks in the test world's spawn look, 38 drew
+textured (air and `sea_lantern`, which has no color picture, stay flat). Rendering costs
+the same with textures as without.
 
 **Built in steps:** B3a the `look` op, the wrapper's view store and the renderer in flat
 colors, with the debug look route and the line-length check; B3b textures; B3c

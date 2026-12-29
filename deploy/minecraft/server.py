@@ -45,6 +45,7 @@ import entities
 import install
 import mapping
 import structure_sweep
+import textures
 import worlds
 
 DATA = Path(os.environ.get("MC_DATA_DIR", "/data"))
@@ -61,6 +62,8 @@ PLAYER_IDS = DATA / "player-ids.json"
 UPLOAD_DIR = DATA / "uploads"
 # The saved structure sweeps (§M8), one file per world folder.
 STRUCTURE_DIR = DATA / "structures"
+# Bedrock's block textures for the bot's camera (§B3), fetched like BDS, never shipped.
+TEXTURE_DIR = DATA / "textures"
 # A sweep that failed (the server stopped mid-way) is retried by a view no sooner than this.
 SWEEP_RETRY_S = 900.0
 PORT = int(os.environ.get("MC_PORT", "8000"))
@@ -197,6 +200,7 @@ class Rig:
         # The scripts a debug push put in the loaded world's bot pack (name -> sha256),
         # until the next install puts the shipped ones back.
         self.bot_pushed: dict[str, str] | None = None
+        self.textures = textures.Textures(TEXTURE_DIR)
         self.update_state: dict[str, Any] = {"state": "idle"}
         # One lifecycle at a time: first-boot install, Start/Stop/Restart, an update,
         # the probe pack. `_busy` names the holder so a refusal can say why.
@@ -457,6 +461,7 @@ class Rig:
             "snapshots": len(self.index.listing()),
             "pending_restart": self.pending_restart(),
             "bot_api": self.bot_api,
+            "textures": self.textures.status(),
             "last_job": self.last_job,
             "job": {
                 "what": self._busy,
@@ -2826,6 +2831,17 @@ class Handler(BaseHTTPRequestHandler):
             )
         elif url.path == "/bot":
             self._send(200, rig.bot_view())
+        elif url.path == "/bot/textures":
+            try:
+                data = rig.textures.data()
+            except FileNotFoundError:
+                self._send(404, {"detail": "no textures kept; POST /bot/textures fetches"})
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
         elif m := _BOT_VIEW.match(url.path):
             try:
                 self._send(200, rig.bot_look_view(m.group(1)))
@@ -2979,6 +2995,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, rig.bot_verb(body.get("verb"), body.get("args")))
             elif self.path == "/bot/pack":
                 self._send(200, rig.bot_push(body.get("files"), body.get("reset")))
+            elif self.path == "/bot/textures":
+                self._send(200, rig.textures.start(force=True))
             elif self.path == "/bot/protect":
                 self._send(200, rig.bot_protect(body.get("points"), body.get("center")))
             else:
@@ -3183,6 +3201,8 @@ def main() -> None:
 
     signal.signal(signal.SIGTERM, _term)
     signal.signal(signal.SIGINT, _term)
+    # Beside the install, never in its way: a box without textures renders flat colors.
+    rig.textures.start()
     rig.bring_up()
 
     def _tracker() -> None:

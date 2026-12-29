@@ -22,7 +22,7 @@ from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.minecraft import client as mc
-from jbrain.minecraft import markers, places, render, spawnpoints
+from jbrain.minecraft import markers, places, render, spawnpoints, textures
 
 DIMS = ("overworld", "nether", "the_end")
 # The pack takes at most this many. Past it a collect is refused, never cut short.
@@ -252,7 +252,10 @@ async def _turn(lock: asyncio.Lock) -> AsyncIterator[None]:
         lock.release()
 
 
-async def picture(view: dict[str, Any], camera: str, fmt: str = "PNG") -> bytes:
-    """A view drawn from `camera` (`pov` or `chase`), off the event loop, one at a time."""
+async def picture(
+    view: dict[str, Any], camera: str, fmt: str = "PNG", atlas: textures.Atlas | None = None
+) -> bytes:
+    """A view drawn from `camera` (`pov` or `chase`), off the event loop, one at a time;
+    textured when `atlas` is given (`textures.atlas`), flat colors when not."""
     async with _turn(_render_lock):
-        return await asyncio.to_thread(render.render_bytes, view, camera, fmt)
+        return await asyncio.to_thread(render.render_bytes, view, camera, fmt, atlas)
