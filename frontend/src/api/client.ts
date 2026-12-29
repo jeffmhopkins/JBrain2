@@ -1958,10 +1958,31 @@ export interface HostSetting {
   needs_host: boolean;
 }
 
+/** One finding of the read-only box health check (supervisor.box_health): something this
+ *  boot's kernel log or the GPU's sensors say is wrong, with the lines that show it. */
+export interface HealthFinding {
+  id: string;
+  /** A note is worth knowing but asks for nothing, so it is not counted as an issue. */
+  severity: "warning" | "critical" | "note";
+  title: string;
+  advice: string;
+  evidence: string[];
+}
+
+export interface BoxHealth {
+  findings: HealthFinding[];
+  /** False when the kernel log could not be read, so its rules did not run. */
+  log_read: boolean;
+  /** Seconds since boot of the oldest kernel message still held, or null. */
+  log_reaches_s: number | null;
+}
+
 export interface HostSettings {
   settings: HostSetting[];
   ok: boolean;
   needs_host: string[];
+  /** Absent from an older api; null when the supervisor could not run the check. */
+  health?: BoxHealth | null;
 }
 
 export interface OpsMetrics {

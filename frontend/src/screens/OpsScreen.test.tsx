@@ -1444,6 +1444,76 @@ describe("OpsScreen", () => {
     expect(tile.querySelector(".ops-tile-dot")).toBeNull();
   });
 
+  it("counts a box health finding on the Host tile and shows its evidence", async () => {
+    const health = {
+      findings: [
+        {
+          id: "gpu.reset",
+          severity: "critical",
+          title: "The GPU hung or was reset (2 times)",
+          advice: "Run Ops → Update, which restarts the engines.",
+          evidence: ["1 h ago: amdgpu: GPU reset begin!"],
+        },
+      ],
+      log_read: true,
+      log_reaches_s: 0,
+    };
+    serve((path) =>
+      path === "/api/ops/host-settings" ? json({ ...HOST_SETTINGS_OK, health }) : null,
+    );
+    render(<OpsScreen />);
+
+    const tile = await screen.findByRole("button", { name: /^Host: 1 issue/ });
+    fireEvent.click(tile);
+    expect(await screen.findByText("The GPU hung or was reset (2 times)")).toBeInTheDocument();
+    expect(screen.getByText("1 h ago: amdgpu: GPU reset begin!")).toBeInTheDocument();
+  });
+
+  it("shows a note without counting it as an issue", async () => {
+    const health = {
+      findings: [
+        {
+          id: "memory.fragmented",
+          severity: "note",
+          title: "Free memory is scattered (no action needed)",
+          advice: "Nothing needs doing unless the model feels slow.",
+          evidence: ["0.4 of 44.0 GiB free is in runs of 2 MiB or more"],
+        },
+      ],
+      log_read: true,
+      log_reaches_s: 0,
+    };
+    serve((path) =>
+      path === "/api/ops/host-settings" ? json({ ...HOST_SETTINGS_OK, health }) : null,
+    );
+    render(<OpsScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Host: all good/ }));
+    expect(
+      await screen.findByText("Free memory is scattered (no action needed)"),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/No problems in the kernel log/)).toBeInTheDocument();
+  });
+
+  it("says when the box is clean and when the check could not run", async () => {
+    const clean = { findings: [], log_read: true, log_reaches_s: 2 * 86400 };
+    serve((path) =>
+      path === "/api/ops/host-settings" ? json({ ...HOST_SETTINGS_OK, health: clean }) : null,
+    );
+    const { unmount } = render(<OpsScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Host: all good/ }));
+    expect(
+      await screen.findByText(/No problems in the kernel log \(since 2 d after boot\)/),
+    ).toBeInTheDocument();
+    unmount();
+
+    serve((path) =>
+      path === "/api/ops/host-settings" ? json({ ...HOST_SETTINGS_OK, health: null }) : null,
+    );
+    render(<OpsScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Host: all good/ }));
+    expect(await screen.findByText("The box health check could not run.")).toBeInTheDocument();
+  });
+
   it("survives the host-settings check being unavailable", async () => {
     // Best-effort: an older box without the endpoint must not break the Ops screen.
     serve();

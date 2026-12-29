@@ -6055,6 +6055,10 @@ button.small {
   color: var(--danger);
 }
 
+.ops-host-impact code {
+  overflow-wrap: anywhere;
+}
+
 .ops-host-impact {
   margin: 4px 0 0;
   font-size: var(--fs-micro);

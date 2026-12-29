@@ -2,6 +2,7 @@ import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { useStitchedTail, useTailWindow } from "../agent/useStitchedTail";
 import {
   ApiError,
+  type BoxHealth,
   type BoxUpdates,
   type ContainerStatus,
   type GrowbotStatus,
@@ -1507,6 +1508,50 @@ function PanelsBody({ panels, error }: { panels: PanelStatusOut[] | null; error:
   );
 }
 
+/** The box health check: what this boot's kernel log and the GPU's sensors say is wrong.
+ *  It sits above the settings because a GPU reset or an OOM kill is news, and a setting
+ *  is not. A check that could not run says so rather than reading as clean. */
+function HealthRows({ health }: { health: BoxHealth | null }) {
+  if (health === null) {
+    return <p className="ops-host-row muted">The box health check could not run.</p>;
+  }
+  return (
+    <>
+      {health.findings.map((f) => (
+        <div
+          key={f.id}
+          className={`ops-host-row${f.severity === "note" ? "" : " bad"} ops-health-${f.severity}`}
+        >
+          <div className="ops-host-head">
+            <span className="ops-host-key">{f.title}</span>
+            <span className="ops-host-value">{f.severity}</span>
+          </div>
+          <p className="ops-host-impact">{f.advice}</p>
+          {f.evidence.map((line) => (
+            <p key={line} className="ops-host-impact">
+              <code>{line}</code>
+            </p>
+          ))}
+        </div>
+      ))}
+      {!health.findings.some((f) => f.severity !== "note") && (
+        <p className="ops-host-row muted">
+          {health.log_read
+            ? `No problems in the kernel log${reachLabel(health.log_reaches_s)} or the GPU sensors.`
+            : "No problems from the GPU sensors. The kernel log could not be read."}
+        </p>
+      )}
+    </>
+  );
+}
+
+function reachLabel(s: number | null): string {
+  if (s === null || s < 3600) return "";
+  return s < 86400
+    ? ` (since ${Math.floor(s / 3600)} h after boot)`
+    : ` (since ${Math.floor(s / 86400)} d after boot)`;
+}
+
 /** Host settings the app depends on and cannot always apply.
  *
  *  This card exists because the setting that mattered was invisible. Our own installer put
@@ -1521,6 +1566,7 @@ function HostBody({ data, error }: { data: HostSettings | null; error: string | 
   return (
     <section className="ops-card">
       {error && <p className="muted ops-vrow-empty">{error}</p>}
+      {data && <HealthRows health={data.health ?? null} />}
       {data?.settings.map((c) => (
         <div key={c.key} className={`ops-host-row${c.ok ? "" : " bad"}`}>
           <div className="ops-host-head">
@@ -2214,7 +2260,10 @@ export function OpsScreen({
   const memPct = mem && mem.total > 0 ? Math.round((mem.used / mem.total) * 100) : null;
   const engineTile = engineGlance(es, engine.error, engine.dismissed);
   const panelTile = panelsGlance(panels, panelsError);
-  const hostBad = host ? host.settings.filter((c) => !c.ok).length : 0;
+  const hostBad = host
+    ? host.settings.filter((c) => !c.ok).length +
+      (host.health?.findings.filter((f) => f.severity !== "note").length ?? 0)
+    : 0;
   const showMc =
     onOpenMinecraft !== undefined &&
     mc.status?.container !== null &&

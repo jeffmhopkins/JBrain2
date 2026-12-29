@@ -1,6 +1,6 @@
 # Running JBrain's local models on an AMD Strix Halo box
 
-> **Status:** Living · **Last verified:** 2026-12-28
+> **Status:** Living · **Last verified:** 2026-12-29
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/STRIX_HALO_SETUP.md`; later ones are in git.
 
@@ -1746,6 +1746,12 @@ steps below are what the hardening does and how to verify:
 > fix. It exists because the one that mattered was invisible: `ttm.pages_limit` sat at 124 GiB
 > on a 121 GiB box — **disabled**, since the over-commit it refuses can never occur above
 > MemTotal — and nothing said so until a freeze was traced back to it weeks later.
+>
+> **The same card opens with a box health check** (`/api/ops/host-settings` → `health`,
+> `GET /api/debug/box-health`): it reads the kernel log for OOM kills, GPU resets and ring
+> timeouts, GPU page faults and thermal throttling, and the live sensors for heat, a stuck-low
+> GPU clock, memory pressure and fragmented free memory, so a hang's cause shows on the phone instead of in `dmesg`.
+> Reading the log needs the supervisor's `cap_add: [SYSLOG]`, which an Update applies.
 
 2. **Reclaim headroom (sysctl)** — start reclaiming earlier, thrash into swap less.
    Written to `/etc/sysctl.d/99-jbrain-oom.conf` by the setup script; verify:
