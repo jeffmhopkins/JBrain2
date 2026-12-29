@@ -12,7 +12,7 @@
 // Words the box already showed never fade again: a dictated phrase that lands over its own live
 // words, or a live guess that revises one word, fades only what is new. And a letter typed into
 // a word the keyboard is composing doesn't fade, because the composing underline is drawn in the
-// text's color and would vanish with it; whole words it composes do, which is how JBrain
+// text's color and would vanish with it; whole words it adds do, which is how JBrain
 // Keyboard shows its live dictation (owner, 2026-12-29: "the fade-in of transcribed words only
 // worked for the initial and then after that, it just came in solid").
 //
@@ -93,10 +93,15 @@ export function changed(prev: string, next: string): Change | null {
   return { at: a, was: prev.slice(a, prev.length - b), text: next.slice(a, next.length - b) };
 }
 
-/** More than a letter or two at once: a keyboard's live dictation or a swiped word, not a
- *  word being typed letter by letter. */
-export function wholeWords(added: string): boolean {
-  return added.trim().length > 2 || /\S\s+\S/.test(added);
+/** Words a keyboard added to what it is composing, rather than a word it is still making: its
+ *  live dictation puts in a word and its space at a time (" it"), or a first word whole. Letters
+ *  typed one by one, a completion of the word under the caret ("hel" to "helicopter"), or a
+ *  correction (something taken out too) are the keyboard's own and keep its underline. */
+export function addsWords(change: Change, before: string): boolean {
+  if (change.was !== "") return false;
+  if (/\s\S/.test(change.text)) return true;
+  const atWordStart = change.at === 0 || /\s/.test(before[change.at - 1] ?? "");
+  return atWordStart && change.text.trim().length > 1;
 }
 
 /** A word as the eye takes it: "Hello," reads as the "hello" that was there. */
@@ -263,7 +268,7 @@ export function BoxFade({
       gone.current = { words: new Set([...recent(), ...words]), at: now };
     }
     const fresh =
-      reducedMotion() || (composing.current && !wholeWords(change.text))
+      reducedMotion() || (composing.current && !addsWords(change, before))
         ? []
         : wordsOf(change.text, change.at, now, recent());
     const kept = carried(live.current, change, now);

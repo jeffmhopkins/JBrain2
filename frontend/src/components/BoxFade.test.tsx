@@ -128,7 +128,9 @@ describe("the box", () => {
     const box = screen.getByLabelText("Composer") as HTMLTextAreaElement;
     fireEvent.compositionStart(box);
     fireEvent.compositionUpdate(box);
-    fireEvent.change(box, { target: { value: "How's it going" } });
+    // Word by word, as the keyboard eases them in: short words too.
+    for (const v of ["How's", "How's it", "How's it going"])
+      fireEvent.change(box, { target: { value: v } });
     expect(fading()).toEqual(["How's", " it", " going"]);
     fireEvent.compositionEnd(box);
     act(() => {
@@ -141,6 +143,20 @@ describe("the box", () => {
     expect(fading()).toEqual([" testing"]);
     fireEvent.change(box, { target: { value: "How's it going testing 1, 2, 3" } });
     expect(fading()).toEqual([" testing", " 1,", " 2,", " 3"]);
+  });
+
+  it("keeps a composed word's completion or correction solid", () => {
+    draw();
+    const box = screen.getByLabelText("Composer") as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "hel" } });
+    act(() => {
+      vi.advanceTimersByTime(FADE_MS + 500);
+    });
+    fireEvent.compositionStart(box);
+    fireEvent.compositionUpdate(box);
+    fireEvent.change(box, { target: { value: "helicopter" } });
+    fireEvent.change(box, { target: { value: "helicoptor" } });
+    expect(document.querySelector(".box-fade")).toBeNull();
   });
 
   it("still fades a phrase when the keyboard only opened a composition on a resting caret", () => {
