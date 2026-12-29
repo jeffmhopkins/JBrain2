@@ -118,9 +118,29 @@ describe("weighInAge", () => {
     expect(ago(2)).toBe("2 days ago");
     expect(ago(13)).toBe("13 days ago");
     expect(ago(14)).toBe("2 weeks ago");
-    expect(ago(59)).toBe("8 weeks ago");
-    expect(ago(61)).toBe("2 months ago");
-    expect(ago(800)).toBe("2 years ago");
+    expect(ago(55)).toBe("7 weeks ago");
+    expect(ago(56)).toBe("2 months ago");
+    expect(ago(60)).toBe("2 months ago");
+    expect(ago(364)).toBe("12 months ago");
+    expect(ago(365)).toBe("1 year ago");
+    expect(ago(730)).toBe("2 years ago");
+  });
+
+  it("never reads less as a weigh-in grows older", () => {
+    const amount = (t: string) => {
+      const [k, unit] = t.split(" ");
+      const days = { day: 1, week: 7, month: 30.44, year: 365.25 }[
+        (unit ?? "").replace(/s$/, "") as "day"
+      ];
+      return Number(k) * (days ?? 0);
+    };
+    let last = 0;
+    for (let n = 2; n <= 800; n++) {
+      const got = amount(ago(n));
+      // 12 months and a year are the same span, a few hours apart in average days.
+      expect(got).toBeGreaterThanOrEqual(last * 0.99);
+      last = got;
+    }
   });
 
   it("says before, against the day shown, on a past day", () => {

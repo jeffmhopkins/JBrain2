@@ -68,14 +68,16 @@ export function weighInAge(measuredAt: string, day: string, today: string): stri
   if (n <= 0) return past ? "that day" : "today";
   if (n === 1) return past ? "the day before" : "yesterday";
   const plural = (k: number, unit: string) => `${k} ${unit}${k === 1 ? "" : "s"}`;
+  // Each unit takes over where it reads at least as much as the last one did: 7 weeks, then 2
+  // months at 56 days; 12 months, then a year at 365. Rounded, so 730 days is 2 years.
   const span =
     n < 14
       ? plural(n, "day")
-      : n < 60
+      : n < 56
         ? plural(Math.floor(n / 7), "week")
-        : n < 730
-          ? plural(Math.floor(n / 30.44), "month")
-          : plural(Math.floor(n / 365.25), "year");
+        : n < 365
+          ? plural(Math.round(n / 30.44), "month")
+          : plural(Math.round(n / 365.25), "year");
   return `${span} ${past ? "before" : "ago"}`;
 }
 
