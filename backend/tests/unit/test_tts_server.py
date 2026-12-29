@@ -1098,7 +1098,7 @@ def test_a_backlog_of_lip_reads_is_refused(
     server: types.ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(server, "RHUBARB", _fake_rhubarb(tmp_path))
-    monkeypatch.setattr(server, "RHUBARB_TIMEOUT_S", 0.05)
+    monkeypatch.setattr(server, "RHUBARB_LOCK_WAIT_S", 0.05)
     server._rhubarb_lock.acquire()
     try:
         assert server.mouth_cues(_pcm_wav([0] * 800), "hi") is None

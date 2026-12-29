@@ -1106,7 +1106,10 @@ def _voice_kind(samples: list[float], spans: list[dict[str, Any]]) -> str:
 # answers /mouth with 503 and the puppet's mouth falls back to the audio's loudness.
 RHUBARB = Path(os.environ.get("BRAIN_RHUBARB", "/opt/rhubarb/rhubarb"))
 RHUBARB_THREADS = 2
-RHUBARB_TIMEOUT_S = 120
+# The read's own budget plus the wait for the one before it stay inside the client's 120 s
+# (narration._MOUTH_TIMEOUT_S), so nothing is read for a caller that already gave up.
+RHUBARB_TIMEOUT_S = 100
+RHUBARB_LOCK_WAIT_S = 10
 MOUTH_MAX_BYTES = 16 * 1024 * 1024
 MOUTH_TEXT_CHARS = 2000
 MOUTH_SHAPES = frozenset("ABCDEFGHX")
@@ -1133,7 +1136,7 @@ def mouth_cues(wav: bytes, text: str) -> list[dict[str, Any]] | None:
         cmd.append(str(clip))
         # A caller that gave up has no way to cancel its read, so a backlog is refused here
         # rather than read for nobody.
-        if not _rhubarb_lock.acquire(timeout=RHUBARB_TIMEOUT_S):
+        if not _rhubarb_lock.acquire(timeout=RHUBARB_LOCK_WAIT_S):
             print("[mouth] lip sync busy; refused", file=sys.stderr)
             return None
         try:
