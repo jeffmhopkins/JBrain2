@@ -808,6 +808,13 @@ describe("FullBrainSurface", () => {
     expect(document.querySelector(".panel.left.open")).not.toBeInTheDocument();
   });
 
+  it("opens a new session on an empty column, with no line in the middle", async () => {
+    render(<Harness d={deps()} />);
+    await waitFor(() => expect(screen.getByLabelText("Conversation")).toBeInTheDocument());
+    expect(document.querySelector(".fb-empty")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Talk it out/)).not.toBeInTheDocument();
+  });
+
   it("streams an external send into the transcript and folds tools into a Worked line", async () => {
     async function* answer(): AsyncGenerator<ChatEvent> {
       yield { type: "text_delta", text: "checking" };
