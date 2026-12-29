@@ -223,6 +223,10 @@ async def generate(
         except Exception as e:  # noqa: BLE001 - the router's typed refusals and faults alike
             log.warning("puppets.generate_failed", error=type(e).__name__)
             job.status, job.error = "failed", "The model could not draw it; try again."
+        finally:
+            # draw lets the hold go too; this covers a failure before it is entered. Nothing
+            # awaits between the two, so it never frees another caller's hold.
+            puppet_gen.release()
 
     job.task = asyncio.create_task(run())
     return job.out()
