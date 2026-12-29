@@ -1,4 +1,4 @@
-"""Migration 0423 against real Postgres: an `on_device` task reads its watched device's
+"""Migration 0424 against real Postgres: an `on_device` task reads its watched device's
 history (`app.lan_device_spans`) once per change, through its cursor.
 
 A change before the task existed is not its to read; another device's or the other

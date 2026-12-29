@@ -1046,7 +1046,7 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   history* group, a Brain task's location scope; the API refuses a place task without it).
   Arming, re-aiming or re-enabling one starts its cursor at that moment. A task can fire the
   same way on a **watched home-network device going offline or coming back** (`on_device`,
-  migration 0423, `tasks/device_trigger.py`, docs/plans/LAN_DEVICES_PLAN.md L2b): its cursor
+  migration 0424, `tasks/device_trigger.py`, docs/plans/LAN_DEVICES_PLAN.md L2b): its cursor
   `device_seen_at` reads the device's `app.lan_device_spans`, the LAN watch wakes the tick on a
   change, and the same location allowance gates it (fresh under 15 minutes, an "offline"
   decided on time, no cooldown). A place task can

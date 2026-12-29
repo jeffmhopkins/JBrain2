@@ -1,5 +1,5 @@
 """Watched home-network devices against real Postgres: RLS isolation per CLAUDE.md rule 3
-(migration 0422), and the history SQL.
+(migration 0423), and the history SQL.
 
 Whether a household's phones are home is location data, so both tables take the location
 firewall: only a full owner reads or writes them. A location-scoped read, a general one, a

@@ -1,4 +1,4 @@
-"""The devices the owner watches on the home Wi-Fi, and their history (migration 0422).
+"""The devices the owner watches on the home Wi-Fi, and their history (migration 0423).
 
 Location data behind the location firewall: every query runs on a full-owner session, and a
 narrowed one (an agent's, a device key's) sees nothing. Only devices the owner added are

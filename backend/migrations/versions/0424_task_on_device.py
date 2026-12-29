@@ -1,7 +1,7 @@
 """`on_device`: a task fired when a watched home-network device goes offline or comes back.
 
 docs/plans/LAN_DEVICES_PLAN.md L2b. A sixth trigger kind on the one task list, as `on_place`
-was (0407). What fires it is the device's history in `app.lan_device_spans` (0422): a stretch
+was (0407). What fires it is the device's history in `app.lan_device_spans` (0423): a stretch
 opened past the task's cursor is the device coming online, one closed past it is the device
 going offline. `device_seen_at` is that cursor, so each change is read once and a restart
 reads the ones it missed; like `on_place` its `next_run_at` stays NULL and the clock never
@@ -10,15 +10,15 @@ fires it.
 `device_id` is SET NULL when the owner stops watching the device, so the task stays (with
 its prompt) but never fires; that is also why the completeness CHECK can't ask for one.
 
-Revision ID: 0423
-Revises: 0422
+Revision ID: 0424
+Revises: 0423
 Create Date: 2026-12-29
 """
 
 from alembic import op
 
-revision = "0423"
-down_revision = "0422"
+revision = "0424"
+down_revision = "0423"
 branch_labels = None
 depends_on = None
 

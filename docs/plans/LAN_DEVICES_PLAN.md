@@ -68,7 +68,7 @@ off.
   device whose switch is on pushes when it leaves ("Last seen at …, the box noticed at …")
   and when it comes back. Debug routes add, change, remove and read devices, so the first
   test (the owner's phone, Wi-Fi off and on) needs no screen.
-- **L2b — task triggers (✅).** `schedule_kind = "on_device"` (migration 0423,
+- **L2b — task triggers (✅).** `schedule_kind = "on_device"` (migration 0424,
   `tasks/device_trigger.py`): a task names a watched device (`device_id`, set to NULL when
   the device is removed, which leaves the task but never fires it) and `offline` or `online`.
   The tasks tick reads the device's history by the task's own cursor (`device_seen_at`): a

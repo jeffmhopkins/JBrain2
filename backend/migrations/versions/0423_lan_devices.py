@@ -10,15 +10,15 @@ other device on the network reaches the database.
 Whether a household's phones are home is location data, so both take the location
 firewall, as app.tile_sightings does: only a full owner reads or writes them.
 
-Revision ID: 0422
-Revises: 0421
+Revision ID: 0423
+Revises: 0422
 Create Date: 2026-12-29
 """
 
 from alembic import op
 
-revision = "0422"
-down_revision = "0421"
+revision = "0423"
+down_revision = "0422"
 branch_labels = None
 depends_on = None
 
