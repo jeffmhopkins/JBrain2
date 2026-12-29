@@ -749,7 +749,11 @@ async def test_a_verb_passes_through_with_its_args(sidecar) -> None:
     body = mc.BotVerbIn(verb="go_to", args={"x": 10, "z": -4})
     out = await mc.minecraft_bot_verb(body, req, SETTINGS, PRINCIPAL)
     assert out["id"] == "v1"
-    assert _writes(seen) == [("/bot/verb", {"verb": "go_to", "args": {"x": 10, "z": -4}})]
+    # The bot can't be observed here, so no points are sent, and the trip still goes.
+    assert _writes(seen) == [
+        ("/bot/verb", {"verb": "observe", "args": {}}),
+        ("/bot/verb", {"verb": "go_to", "args": {"x": 10, "z": -4}}),
+    ]
     assert req.state.debug_detail == "minecraft bot go_to"
 
 
@@ -824,15 +828,13 @@ async def test_go_to_a_place_sends_its_coordinates_not_its_name(
     assert exc.value.status_code == 422
     body = mc.BotVerbIn(verb="go_to", args={"place": "home", "by": "mira_p"})
     await mc.minecraft_bot_verb(body, req, SETTINGS, PRINCIPAL)
-    assert _writes(seen) == [
-        (
-            "/bot/verb",
-            {
-                "verb": "go_to",
-                "args": {"place": {"name": "home", "dim": "overworld", "x": 1, "y": None, "z": 2}},
-            },
-        )
-    ]
+    assert _writes(seen)[-1] == (
+        "/bot/verb",
+        {
+            "verb": "go_to",
+            "args": {"place": {"name": "home", "dim": "overworld", "x": 1, "y": None, "z": 2}},
+        },
+    )
     assert asked == ["slot4"] * 3  # a bad name is refused before any read
 
 
@@ -876,6 +878,29 @@ async def test_collect_and_place_send_the_points_near_the_bot_first(
         "/bot/protect",
         {"points": [{**near, "dim": "nether"}], "center": {"dim": "nether", "x": 120, "z": 10}},
     )
+
+
+async def test_go_to_sends_the_points_for_its_climbs_and_goes_without_them(
+    sidecar, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen, replies = sidecar
+    replies["/worlds"] = _worlds(BOT_LAB)
+    _observed(replies, {"pos": {"x": 100, "y": 64, "z": 0}, "dim": "overworld"})
+    replies["/bot/protect"] = httpx.Response(200, json={"points": 0, "loaded": True})
+
+    async def gather(_maker: Any, _world: str) -> list[dict[str, Any]]:
+        return []
+
+    monkeypatch.setattr(mc.mc_bot, "gather", gather)
+    body = mc.BotVerbIn(verb="go_to", args={"x": 140, "z": 0})
+    await mc.minecraft_bot_verb(body, _bot_req(), SETTINGS, PRINCIPAL)
+    assert [w[0] for w in _writes(seen)] == ["/bot/verb", "/bot/protect", "/bot/verb"]
+    assert _writes(seen)[-1][1]["verb"] == "go_to"
+    # Points the pack didn't confirm: the trip goes anyway, and the pack digs nothing.
+    replies["/bot/protect"] = httpx.Response(200, json={"points": 0, "loaded": False})
+    seen.clear()
+    await mc.minecraft_bot_verb(body, _bot_req(), SETTINGS, PRINCIPAL)
+    assert _writes(seen)[-1][1]["verb"] == "go_to"
 
 
 async def test_collect_is_refused_when_the_bot_cant_be_observed(

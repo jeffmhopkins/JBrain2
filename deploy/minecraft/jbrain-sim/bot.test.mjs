@@ -36,6 +36,8 @@ const protectNone = () => send({ op: "protect", id: "pn", mode: "replace", cente
 beforeEach(() => {
   send({ op: "stop", id: "cleanup-stop" });
   send({ op: "despawn", id: "cleanup" });
+  // A replace with no last chunk: no test starts with another's protected points loaded.
+  send({ op: "protect", id: "cleanup-protect", mode: "replace", center: [0, 0, 0], points: [] });
   // Not sim.reset(): that drops pending timeouts, and the pack's step loop is one.
   sim.logs.length = 0;
   sim.props.clear();
@@ -199,7 +201,7 @@ test("a direct move that arrives carries the trip on, hop by hop", () => {
   assert.equal(final("g").outcome, "arrived");
 });
 
-test("a direct move jumps a 1-block step once it stalls there, never a 2-block wall", () => {
+test("a direct move jumps a 1-block step once it stalls there, and only climbs a 2-block wall", () => {
   const bot = direct();
   sim.overworld.setBlockAt({ x: 1, y: 64, z: 0 }, "minecraft:stone");
   send({ op: "go_to", id: "g", to: { x: 50, z: 0 } });
@@ -211,10 +213,76 @@ test("a direct move jumps a 1-block step once it stalls there, never a 2-block w
   assert.equal(bot.jumps, 1);
   send({ op: "stop", id: "st" });
   sim.overworld.setBlockAt({ x: 1, y: 65, z: 0 }, "minecraft:stone");
+  const n0 = bot.navigations.length;
   send({ op: "go_to", id: "g2", to: { x: 50, z: 0 } });
   toDirect();
-  loops(10);
-  assert.deepEqual([bot.moves.length, bot.jumps], [2, 1]);
+  loops(4);
+  // No protected points and no pickaxe: the wall isn't dug, and the length's try is over.
+  assert.deepEqual([bot.jumps, bot.breaking.length], [1, 0]);
+  assert.equal(bot.navigations[n0 + R.DETOUR_TURNS.length].x, 8);
+});
+
+// A 2-block stone face one column east of a bot at (0, 64, 0) on the plain ground.
+const face = () => {
+  const bot = direct();
+  sim.overworld.setBlockAt({ x: 1, y: 64, z: 0 }, "minecraft:stone");
+  sim.overworld.setBlockAt({ x: 1, y: 65, z: 0 }, "minecraft:stone");
+  bot.inventory.setItem(20, new ItemStack("minecraft:wooden_pickaxe", 1));
+  return bot;
+};
+
+test("a direct move stalled at a 2-block face digs a step into it and climbs on", () => {
+  const bot = face();
+  protectNone();
+  send({ op: "go_to", id: "g", to: { x: 50, z: 0 } });
+  toDirect();
+  loops(3);
+  // Only the block in the way: the headroom over the bot and the one above it are open.
+  assert.deepEqual(bot.breaking, [{ x: 1, y: 65, z: 0 }]);
+  assert.equal(bot.inventory.getItem(8).typeId, "minecraft:wooden_pickaxe");
+  assert.equal(sim.overworld.getBlock({ x: 1, y: 65, z: 0 }).typeId, "minecraft:air");
+  const [jumps, moves] = [bot.jumps, bot.moves.length];
+  loops(1);
+  // Then the jump onto the step, and the straight walk again.
+  assert.deepEqual([bot.jumps, bot.moves.length], [jumps + 1, moves + 1]);
+  assert.equal(bot.moves.at(-1).x, 16);
+  assert.equal(final("g"), undefined);
+});
+
+test("a climb never digs a player's block, near a protected point, without a pickaxe, or by lava", () => {
+  // First: a despawn keeps the inventory, so a later body comes back with the pickaxe.
+  const cases = [
+    ["no pickaxe", (bot) => { bot.inventory.setItem(20, undefined); protectNone(); }],
+    ["cobblestone", (bot) => { sim.overworld.setBlockAt({ x: 1, y: 65, z: 0 }, "minecraft:cobblestone"); protectNone(); }],
+    ["protected", () => send({ op: "protect", id: "pp", mode: "replace", center: [0, 0, 0], points: [[3, 65, 3, 0]], done: true })],
+    ["lava", () => { sim.overworld.setBlockAt({ x: 1, y: 66, z: 0 }, "minecraft:lava"); protectNone(); }],
+    ["not sent", () => {}],
+  ];
+  for (const [name, set] of cases) {
+    const bot = face();
+    set(bot);
+    send({ op: "go_to", id: "g", to: { x: 50, z: 0 } });
+    toDirect();
+    loops(4);
+    assert.deepEqual(bot.breaking, [], name);
+    assert.equal(bot.navigations[R.DETOUR_TURNS.length].x, 8, name);
+    send({ op: "stop", id: "st" });
+    send({ op: "despawn", id: "d" });
+  }
+});
+
+test("a climb digs again what falls in, and gives up on a face it can't clear", () => {
+  const bot = face();
+  protectNone();
+  bot.breaks = false;
+  send({ op: "go_to", id: "g", to: { x: 50, z: 0 } });
+  toDirect();
+  loops(3);
+  assert.equal(bot.breaking.length, 1);
+  // The break never takes: the climb's time runs out and the try is over.
+  sim.advance(R.CLIMB_TICKS + 2 * R.LOOP_TICKS);
+  assert.ok(bot.stoppedBreaking >= 1);
+  assert.equal(bot.navigations[R.DETOUR_TURNS.length].x, 8);
 });
 
 test("in water a direct move jumps every step while it swims on, and stop ends it", () => {

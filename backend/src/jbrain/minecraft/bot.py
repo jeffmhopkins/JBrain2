@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import re
 from typing import Any
 
@@ -183,8 +184,9 @@ async def send_verb(
 ) -> dict[str, Any]:
     """Send one verb as the debug route and the bot's tools both do: `go_to {place, by?}`
     becomes the saved place's coordinates, and a `collect` or `place` sends the protected
-    points first. Answers the wrapper's id and the pack's first answer. 404/409/422 for a
-    place that can't be named, and the wrapper's own refusals pass through."""
+    points first (a `go_to` tries to, for its climbs). Answers the wrapper's id and the
+    pack's first answer. 404/409/422 for a place that can't be named, and the wrapper's own
+    refusals pass through."""
     args = dict(args)
     if verb == "go_to" and "place" in args:
         name, by = args.pop("place"), args.pop("by", None)
@@ -199,4 +201,9 @@ async def send_verb(
             raise HTTPException(409, str(exc)) from exc
     if verb in ("collect", "place"):
         await send_protected(settings, maker, folder)
+    elif verb == "go_to":
+        # A trip digs a step into a face it can't jump only where the points were sent.
+        # A walk needs none, so a trip with them unsent still goes, and never digs.
+        with contextlib.suppress(HTTPException):
+            await send_protected(settings, maker, folder)
     return await mc.call(settings, "POST", "/bot/verb", json={"verb": verb, "args": args})

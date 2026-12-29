@@ -141,9 +141,9 @@ test("all the swept columns together: any hazard or drop counts, a wall beside a
   const wall = { solid: true, step: false, drop: 0 };
   assert.deepEqual(r.aheadAll([ground, { hazard: true }]), { hazard: true });
   assert.equal(r.aheadAll([ground, { ...ground, drop: Infinity }]).drop, Infinity);
-  assert.deepEqual(r.aheadAll([step, ground]), { step: true, drop: 0 });
-  assert.deepEqual(r.aheadAll([step, wall]), { step: false, drop: 0 });
-  assert.deepEqual(r.aheadAll([]), { step: false, drop: 0 });
+  assert.deepEqual(r.aheadAll([step, ground]), { step: true, wall: false, drop: 0 });
+  assert.deepEqual(r.aheadAll([step, wall]), { step: false, wall: true, drop: 0 });
+  assert.deepEqual(r.aheadAll([]), { step: false, wall: false, drop: 0 });
 });
 
 test("a direct move jumps a stalled step and in water, and fails at a hazard, a drop or a deep hole", () => {
@@ -163,6 +163,34 @@ test("a direct move jumps a stalled step and in water, and fails at a hazard, a 
   assert.equal(at({ x: 0, y: 64, z: 0 }, 1, { step: false, drop: 3 }).act, "walk");
   assert.equal(at({ x: 0, y: 60, z: 0 }, r.JUMP_STALL_TICKS).why, "too deep");
   assert.equal(at({ x: 0, y: 61, z: 0 }, r.JUMP_STALL_TICKS).act, "walk");
+  // A stalled wall is climbed, even deep in a hole, and the stall starts over.
+  const wall = { step: false, wall: true, drop: 0 };
+  const c = at({ x: 0, y: 60, z: 0 }, r.JUMP_STALL_TICKS, wall);
+  assert.deepEqual([c.act, c.walk.mark], ["climb", r.JUMP_STALL_TICKS]);
+  assert.equal(at({ x: 0, y: 64, z: 0 }, 5, wall).act, "walk");
+});
+
+test("a climb digs the headroom, then the face's two blocks above its foot, on the larger axis", () => {
+  const stone = (x, y, z) => (x === 1 && y <= 65) || (z === 1 && y <= 64) ? "minecraft:stone" : "minecraft:air";
+  const p = r.climbPlan({ x: 0.5, y: 64, z: 0.5 }, { x: 16, y: 66, z: 3 }, stone);
+  assert.deepEqual(p.col, { x: 1, z: 0 });
+  assert.deepEqual(p.blocks, [{ x: 0, y: 66, z: 0 }, { x: 1, y: 65, z: 0 }, { x: 1, y: 66, z: 0 }]);
+  // Heading mostly south, toward -x: the column at z+1.
+  assert.deepEqual(r.climbPlan({ x: 0.5, y: 64, z: 0.5 }, { x: -2, y: 64, z: 16 }, stone).col, { x: 0, z: 1 });
+  // An open foot block is no face to step onto.
+  assert.equal(r.climbPlan({ x: 0.5, y: 64, z: 0.5 }, { x: -16, y: 64, z: 0 }, stone), null);
+  assert.equal(r.climbPlan({ x: 0.5, y: 64, z: 0.5 }, { x: 0.5, y: 64, z: 0.5 }, stone), null);
+});
+
+test("a climb digs only natural blocks with no lava, fire or water behind them", () => {
+  const air = Array(6).fill("minecraft:air");
+  assert.equal(r.climbRefusal("minecraft:stone", air), null);
+  assert.equal(r.climbRefusal("minecraft:dirt", air), null);
+  assert.match(r.climbRefusal("minecraft:cobblestone", air), /isn't a natural block/);
+  assert.match(r.climbRefusal("minecraft:oak_planks", air), /isn't a natural block/);
+  for (const n of ["minecraft:lava", "minecraft:flowing_water", "minecraft:fire"]) {
+    assert.match(r.climbRefusal("minecraft:stone", [...air.slice(1), n]), /lava or water/);
+  }
 });
 
 test("the ticking area moves once the bot is within a chunk of its edge", () => {

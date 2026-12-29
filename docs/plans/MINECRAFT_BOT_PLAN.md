@@ -523,6 +523,25 @@ What B0 found on the box shapes the body:
     which a jump can't climb, after 16 to 40 blocks. So the next walking step is
     climbing: dig a step into a face, or pillar up with a placed block, which B1c needs
     anyway.
+- **Built (climbing, 2026-12-29):** a direct move stalled at a face of 2 or more blocks
+  (a swept column solid at foot and head height) **digs a step** into it, as a player
+  stairs up a hill. It clears the headroom over itself and the two blocks above the face's
+  foot block, in the next column along the heading's larger axis, then jumps onto the
+  step and walks on (`climbPlan`, `climbRefusal`, the walker's `climbStart` and
+  `climbStep`). One level a climb, at most 8 in a hop and 30 s of digging in one, and
+  sand or gravel that falls in is dug again.
+  - **It digs** only what `collect` may break: a natural block (no cobblestone, planks or
+    anything a player builds with), with the tool that gets its drop, outside the
+    protected radius and inside the window the points were sent for. Every block is
+    checked before the first is dug and again just before it is. A block with lava, fire
+    or water beside it is never dug, so nothing pours into the step.
+  - **So a `go_to` now sends the protected points first,** as `collect` and `place` do.
+    When they can't be sent (the bot can't be observed, or too many points are near), the
+    trip still goes, and a face it meets is a failed try, as before.
+  - The window is the 40 blocks around where the points were sent from, so a trip
+    longer than that climbs only in its first part. Sending the points again partway is
+    later work, and so is pillaring out of a hole with no face to dig into (B1c).
+  - On the box: the three `stuck` trips again.
 
 - **Built (B1b, 2026-12-28; run on the box 2026-12-29, below):**
   - **`smelt {item, count}`** takes an input (`raw_iron`) or an output (`iron_ingot`, read
