@@ -271,9 +271,11 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         if (Settings.getValues().mToolbarMode != ToolbarMode.SUGGESTION_STRIP) return bar
         val key = jbrainMenuKey ?: ImageButton(context, null, R.attr.suggestionWordStyle).also { key ->
             key.layoutParams = LinearLayout.LayoutParams(toolbarKeyLayoutParams)
+            // The icon before setupKey: its tint is set on the key's drawable, and with none the
+            // keyboard crashed each time it opened.
+            key.setImageDrawable(jbrainBarIcon)
             setupKey(key, Settings.getValues().mColors)
             key.setOnLongClickListener(null)
-            key.setImageDrawable(jbrainBarIcon)
             key.contentDescription = context.getString(R.string.jbrain_show_bar)
             jbrainMenuKey = key
         }
