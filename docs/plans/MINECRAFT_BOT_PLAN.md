@@ -490,8 +490,9 @@ What B0 found on the box shapes the body:
   - **It never** moves into lava, fire or magma at the feet, the head or the floor ahead,
     or at a target standing on one, and never walks off a drop of more than 3 blocks
     (the floor under each swept column is read 4 blocks down; water counts as floor). Any
-    of them in any swept column
-    stops it at once, and the try fails. **At the bottom of a ravine or a hole**, more
+    of them in any swept column stops it at once, and the try fails. Reading 0.3 to each
+    side also keeps it off a cliff edge or a 1-wide ledge, which is the safe way to err.
+    **At the bottom of a ravine or a hole**, more
     than 3 blocks under the hop target's standing height, stalled and with no step to
     jump, the try fails too. Pillaring up out of one with placed blocks is later (B1c).
   - `stop`, a reflex and a verb's end cancel it with `stopMoving`, and the jumping ends
