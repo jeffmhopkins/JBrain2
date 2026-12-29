@@ -1,6 +1,6 @@
 # JBrain2 — Roadmap
 
-> **Status:** Living · **Last verified:** 2026-12-28
+> **Status:** Living · **Last verified:** 2026-12-29
 
 Each phase ends with something used daily. Phases 1–4 make it a daily phone
 companion; 5–6 add the self-organizing wiki; 7 extends to family and devices.
@@ -298,6 +298,7 @@ The location + family + intake slices shipped; build records are under
 
 - **GrowBot face ID** — In progress, F1 shipped (`plans/FACE_ID_PLAN.md`) — a profile photo per person on the Voices tab, an SFace face print of it in `rapidocr`, and a line on every creature turn with a picture naming the faces in its newest look, with a maybe's photo beside it to compare. F2 is the field checks with the children and across a room.
 - **GrowBot voice ID** — In progress, V1 and V2 shipped (`plans/VOICE_ID_PLAN.md`) — the GrowBot knows who is talking: a CAM++ voiceprint of each speech clip beside Parakeet, matched to the family voices taught from the PWA, else CED-tiny's guess of a man, a woman or a child, on the turn's sense lines, taught on the GrowBot screen's Voices tab. V3 is the field checks with a real child and across the room.
+- **EVO-X2 fans and power mode** — Scheduled (`plans/EVO_X2_FAN_DRIVER_PLAN.md`) — the box's fan speeds, EC temperature and APU power mode through the ec-su_axb35 driver, built for its kernel in Ops → Update and loaded by the supervisor behind a board check and an owner switch. Read-only first; power mode from the PWA next; fan curves parked.
 - **Live dictation** — In progress (`plans/LIVE_DICTATION_PLAN.md`) — Gboard-style words while dictating, from Parakeet Unified in `tts-stt`, chosen against Parakeet TDT under LLM Settings → Models → Speech and shown by JBrain Keyboard as composing text; measured on the box next.
 - **Parakeet speech-to-text** — In progress, whisper retired, leftovers pending (`plans/PARAKEET_STT_PLAN.md`) — NVIDIA Parakeet TDT 0.6B v2 on the CPU in `tts-stt` is the box's only, English-only speech-to-text. Its encoder costs in proportion to the clip, where whisper's fixed 30 s window cost the room panel about 10 s per utterance. Whisper, its Settings switch, its fallback and its 1.6 GB model are gone.
 - **Gufo engine for Qwen4** — In progress, G0 passed and G1 measured on the box (`plans/GUFO_ENGINE_PLAN.md`) — Qwen4-35B-A3B on Gufo, an MIT Strix Halo engine with about 3.5-4x llama.cpp's prefill and 2x its decode with speculation (published numbers), first as a third engine in Ops → Engine and since 2026-12-22 the only on-box engine (`plans/GUFO_ONLY_ENGINE_PLAN.md`), patched for a fixed-size shared 2M pool and the Q8 engram table, and a q8_0 K/V cache from G1 so klein fits beside the full 2M pool. G0 measured stock Gufo on the box: about 3.5x our prefill, 2x our speculative decode, and the needle found at 1M. G1's on-box run passed everything but q8_0's greedy agreement with F16 (0.31 against llama.cpp's 0.40 over 43 prompts, borderline; F16 fallback deferred to the owner) and a forced pool reclaim: patched equals stock token for token, q8_0 is within 2% of F16's speed, 14 x 1M fits over the 2M pool (q8_0 24.8 GiB, F16 45.4 GiB), and needles are found to 1M.
