@@ -4,11 +4,12 @@ import { openedPages, pageKey } from "./openedPages";
 describe("openedPages", () => {
   it("counts a page read under a slightly different address as the same page", () => {
     expect(pageKey("https://Example.org/a/#top")).toBe(pageKey("https://example.org/a"));
+    expect(pageKey("http://www.example.org/a")).toBe(pageKey("https://example.org/a"));
     expect(pageKey("https://example.org/a?x=1")).not.toBe(pageKey("https://example.org/a"));
     expect(pageKey("not a url ")).toBe("not a url");
   });
 
-  it("holds only the pages a tool of the turn read", () => {
+  it("holds only the pages a tool read", () => {
     const opened = openedPages([
       { webSources: [{ url: "https://a.example/x", title: "", read: false }] },
       { webSources: [{ url: "https://a.example/x/", title: "", read: true }] },
@@ -16,5 +17,17 @@ describe("openedPages", () => {
       {},
     ]);
     expect([...opened]).toEqual([pageKey("https://a.example/x")]);
+  });
+
+  it("counts the address a working web_fetch was sent to, whatever it redirected to", () => {
+    const fetched = {
+      name: "web_fetch",
+      args: { url: "http://old.example/a" },
+      webSources: [{ url: "https://new.example/a", title: "", read: true }],
+    };
+    expect(openedPages([{ ...fetched, ok: true }]).has(pageKey("http://old.example/a"))).toBe(true);
+    expect(openedPages([{ ...fetched, ok: false }]).has(pageKey("http://old.example/a"))).toBe(
+      false,
+    );
   });
 });

@@ -738,6 +738,15 @@ export function AgentTranscript({
     readAloud,
   );
   const streaming = fb.messages[fb.messages.length - 1]?.streaming === true;
+  // Pages read anywhere in this chat: jerv has an earlier turn's fetch in its context, so a
+  // later citation of the same page's search hit is not "not read" (save_report agrees).
+  // Keyed by its contents, so a streaming delta (a new messages array, the same pages) hands
+  // every settled turn the same set and redraws none of them.
+  const openedKey = useMemo(
+    () => [...openedPages(fb.messages.flatMap((m) => m.tools))].sort().join("\n"),
+    [fb.messages],
+  );
+  const chatOpened = useMemo(() => new Set(openedKey ? openedKey.split("\n") : []), [openedKey]);
   useStreamFrameMeter(streaming, fb.messages.length, fb.active?.id);
   const skipOffScreen = useLaidOut(fb.active?.id, fb.messages.length) && streaming;
 
@@ -760,37 +769,39 @@ export function AgentTranscript({
                 onMouseDown={readerStart}
                 onWheel={readerNudge}
               >
-                {fb.messages.map((m, i) => {
-                  // A card's tap starts a turn the owner never typed: the card shows the answer.
-                  if (m.role === "user" && m.cardAnswer) return null;
-                  const isLast = i === fb.messages.length - 1;
-                  const next = fb.messages[i + 1];
-                  return (
-                    <TranscriptRow
-                      // Append-only but for an edit's rerun, which `turnKey` marks with a new generation.
-                      key={fb.turnKey(i)}
-                      turnKey={fb.turnKey(i)}
-                      index={i}
-                      message={m}
-                      isLast={isLast}
-                      replyText={next?.role === "user" ? next.text : undefined}
-                      // Only the last turn's questions are live, so only it re-renders as they fill.
-                      answers={isLast ? fb.answers : NO_ANSWERS}
-                      isHelperTurn={helperTurn === i}
-                      isHelperBrief={isHelperChat && i === 0 && m.role === "user"}
-                      busy={fb.busy}
-                      chatBusy={fb.busy || fb.activeTurns.length >= MAX_LIVE_TURNS}
-                      chatId={fb.active?.id}
-                      noteDomainCode={threadDomain}
-                      readAloud={rowReadAloud}
-                      actions={actions}
-                      refTargets={links.targets[i]}
-                      backs={links.backs[i]}
-                      onJump={jumpTo}
-                      editing={editing?.index === i ? editing.row : null}
-                    />
-                  );
-                })}
+                <OpenedPagesContext.Provider value={chatOpened}>
+                  {fb.messages.map((m, i) => {
+                    // A card's tap starts a turn the owner never typed: the card shows the answer.
+                    if (m.role === "user" && m.cardAnswer) return null;
+                    const isLast = i === fb.messages.length - 1;
+                    const next = fb.messages[i + 1];
+                    return (
+                      <TranscriptRow
+                        // Append-only but for an edit's rerun, which `turnKey` marks with a new generation.
+                        key={fb.turnKey(i)}
+                        turnKey={fb.turnKey(i)}
+                        index={i}
+                        message={m}
+                        isLast={isLast}
+                        replyText={next?.role === "user" ? next.text : undefined}
+                        // Only the last turn's questions are live, so only it re-renders as they fill.
+                        answers={isLast ? fb.answers : NO_ANSWERS}
+                        isHelperTurn={helperTurn === i}
+                        isHelperBrief={isHelperChat && i === 0 && m.role === "user"}
+                        busy={fb.busy}
+                        chatBusy={fb.busy || fb.activeTurns.length >= MAX_LIVE_TURNS}
+                        chatId={fb.active?.id}
+                        noteDomainCode={threadDomain}
+                        readAloud={rowReadAloud}
+                        actions={actions}
+                        refTargets={links.targets[i]}
+                        backs={links.backs[i]}
+                        onJump={jumpTo}
+                        editing={editing?.index === i ? editing.row : null}
+                      />
+                    );
+                  })}
+                </OpenedPagesContext.Provider>
                 {fb.messages.length === 0 && emptyText && <p className="fb-empty">{emptyText}</p>}
                 {popover}
                 {/* A working helper's chat takes no message; this is its one control. */}
@@ -1787,6 +1798,8 @@ function focusComposer(): void {
 // The transcript row a bubble belongs to, set on its element so the chat's one long-press
 // listener knows which message was held (`useMessageLongPress`).
 const MsgIndexContext = createContext<number | undefined>(undefined);
+// The pages any turn of the open chat read (`openedPages`), for the "not read in full" pill.
+const OpenedPagesContext = createContext<ReadonlySet<string>>(new Set());
 /** Where an owner message's quotes point: they draw inside the top of its own bubble, so the
  * quote reads as part of that message and not as a line hanging off the reply above it. */
 const MsgRefsContext = createContext<{
@@ -1871,6 +1884,7 @@ function Bubble({
   /** The note's own domain, for the rule down turn 0's left edge. Null = no color. */
   noteDomainCode?: string | null | undefined;
 }): ReactNode {
+  const chatOpened = useContext(OpenedPagesContext);
   // The open computation popover, if any — one at a time per turn, because it is a glance
   // at one number rather than a panel you leave up.
   const [calc, setCalc] = useState<{ target: CalcTarget; anchor: () => Element | null } | null>(
@@ -2069,7 +2083,7 @@ function Bubble({
   // just notes); a web source (jerv) renders as a favicon that opens the page (handled
   // in Markdown). Within a tool, notes precede web precede entities, so a note-only
   // turn keeps its original numbering.
-  const opened = openedPages(turn.tools);
+  const opened = new Set([...chatOpened, ...openedPages(turn.tools)]);
   const citeTargets: CiteTarget[] = turn.tools.flatMap((t) => [
     ...(t.sources ?? []).map((s): CiteTarget => ({ kind: "note", noteId: s.noteId })),
     ...(t.webSources ?? []).map(

@@ -870,16 +870,15 @@ function WebCite({
   }, [url]);
   const [failed, setFailed] = useState(false);
   return (
-    // A page jerv cited from its search-result snippet without opening it carries a quiet
-    // dashed pill and says so in its box: the tool-use review found answers built on
-    // snippets the search itself labels unverified, and the owner keeps jerv free of ⚠
-    // flags, so the mark is provenance, not a warning (2026-12-29).
+    // A page jerv cited without reading it in full (a search snippet, a listing row, a page
+    // the browser passed through) carries a quiet dashed pill and says so in its box: the
+    // tool-use review found answers built on snippets the search itself labels unverified,
+    // and the owner keeps jerv free of ⚠ flags, so the mark is provenance, not a warning
+    // (2026-12-29).
     <sup className={unopened ? "md-cite md-webcite md-webcite-unopened" : "md-cite md-webcite"}>
       <ExtLink
         href={url}
-        label={
-          unopened ? `Search result, not opened${title ? ` · ${title}` : ""}` : title || undefined
-        }
+        label={unopened ? `Not read in full${title ? ` · ${title}` : ""}` : title || undefined}
         chip={
           <>
             {host && !failed && (
