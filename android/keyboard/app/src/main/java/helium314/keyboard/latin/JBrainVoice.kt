@@ -654,8 +654,9 @@ class JBrainVoice(private val ime: LatinIME) {
             phraseSoFar = ""
             return clearLive()
         }
+        // A late guess for the phrase that just ended carries on its words; a new phrase's doesn't.
+        if (!samePhrase(phraseSoFar, heard) || phraseSoFar.isBlank()) liveEnded = false
         phraseSoFar = heard
-        liveEnded = false
         // Words of this phrase that already went with a sent message never show again; the rest of
         // what is said shows in the next one.
         val text = sentWith.forLive(listen, heard, SystemClock.uptimeMillis())
