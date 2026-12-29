@@ -144,7 +144,30 @@ class JBrainWrittenTest {
         val sent = JBrainVoice.Companion.SentWith()
         sent.sent(1, "pick up the rye", 0, 0)
         // Nothing was still out, so this is the phrase that went: its first four words went with it.
-        assertEquals("And the butter.", sent.lands(1, "I'll grab a loaf. And the butter.", 100))
+        assertEquals("And the butter.", sent.lands(1, "Pick up a loaf. And the butter.", 100))
+    }
+
+    @Test fun aLastLiveWordCutShortIsThatWord() {
+        assertEquals("Bye.", JBrainVoice.afterSent("see you at si", "See you at six. Bye."))
+        assertEquals("", JBrainVoice.afterSent("see you tomor", "See you tomorrow."))
+    }
+
+    @Test fun anEarlierPhraseIsNotTakenForAShortSend() {
+        val sent = JBrainVoice.Companion.SentWith()
+        sent.sent(1, "thank you", 1, 0)
+        assertEquals("you know what", sent.forLive(1, "you know what", 50))
+        val earlier = sent.forPhrase(1, "Can you call me?", 100)
+        assertNull(earlier.text)
+        assertTrue(earlier.earlier)
+        assertEquals("Bye.", sent.lands(1, "Thank you. Bye.", 200))
+    }
+
+    @Test fun aPhraseAnsweredBlankStillCounts() {
+        val sent = JBrainVoice.Companion.SentWith()
+        sent.sent(1, "see you", 0, 0)
+        // The phrase that went was answered with nothing heard: the next one is new.
+        sent.blank(1)
+        assertEquals("Next one.", sent.lands(1, "Next one.", 100))
     }
 
     @Test fun anEmptiedBoxIsOneThatWasSent() {
