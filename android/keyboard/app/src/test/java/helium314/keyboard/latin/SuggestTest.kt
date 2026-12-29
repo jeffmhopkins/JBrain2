@@ -58,7 +58,12 @@ class SuggestTest {
     }
 
     @BeforeTest fun reset() {
-        latinIME.prefs().edit { clear() }
+        // JBrain Keyboard: upstream's tests check upstream's defaults; JBrain's own are tested below.
+        latinIME.prefs().edit {
+            clear()
+            putBoolean(Settings.PREF_CENTER_SUGGESTION_TEXT_TO_ENTER, false)
+            putBoolean(Settings.PREF_SUGGEST_EMOJIS, false)
+        }
         currentTypingLocale = Locale.ENGLISH
         tapTypingSuggestions = suggestionResults(emptyList())
         glideTypingSuggestions = suggestionResults(emptyList())
@@ -274,6 +279,29 @@ class SuggestTest {
             confidenceAggressive
         )
         assert(!result.last()) // should not be corrected
+    }
+
+    @Test fun `JBrain - the typed word stays in the middle and its emoji takes the right-hand slot`() {
+        latinIME.prefs().edit { clear() }
+        tapTypingSuggestions = suggestionResults(listOf(
+            suggestion("Lil", 1000),
+            suggestion("Look", 935),
+            suggestion("All", 925),
+        ))
+        val results = getSuggestedWords(false, "Lol", CapsMode.OFF)
+        // index 0 is not shown; 1 is the middle, 2 its left and 3 its right
+        assertEquals(listOf("Lol", "Lol", "Lil", "😂", "🤣", "😆", "Look", "All"), results.suggestedWordInfoList.map { it.word })
+        assert(!results.willAutoCorrect)
+    }
+
+    @Test fun `JBrain - no emoji for a word that has none, or with emoji suggestions off`() {
+        latinIME.prefs().edit { clear() }
+        tapTypingSuggestions = suggestionResults(listOf(suggestion("they", 1000), suggestion("then", 900)))
+        assertEquals(listOf("the", "the", "they", "then"), getSuggestedWords(false, "the", CapsMode.OFF).suggestedWordInfoList.map { it.word })
+
+        latinIME.prefs().edit { putBoolean(Settings.PREF_SUGGEST_EMOJIS, false) }
+        tapTypingSuggestions = suggestionResults(listOf(suggestion("Lil", 1000), suggestion("Look", 935)))
+        assertEquals(listOf("Lol", "Lol", "Lil", "Look"), getSuggestedWords(false, "Lol", CapsMode.OFF).suggestedWordInfoList.map { it.word })
     }
 
     @Test fun `typed word is first suggestion`() { // first suggestion will not be shown to the user
