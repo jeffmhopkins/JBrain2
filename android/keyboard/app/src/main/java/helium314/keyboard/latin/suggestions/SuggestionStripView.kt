@@ -250,6 +250,9 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         updateKeys()
         // JBrain Keyboard: set before the words are laid out, which they are for the room left.
         val bar = jbrainBarKey()
+        // Any new suggestions replace the clipboard's, as they did upstream's pill: an icon kept
+        // past a field change would paste the old clip into the new field, a password's too.
+        bar?.offerPaste(null, null)
         startIndexOfMoreSuggestions = layoutHelper.layoutAndReturnStartIndexOfMoreSuggestions(
             context, suggestedWords, suggestionsStrip, this
         )

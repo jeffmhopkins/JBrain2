@@ -45,7 +45,7 @@ Each is marked `JBrain Keyboard` where it is made.
 - The clipboard's suggestion (something copied in the last minute) is one paste icon in the JBrain
   bar, just left of Clean up, in place of upstream's pill across the whole strip
   (`SuggestionStripView.setExternalSuggestionView`, `JBrainBar.offerPaste`): a tap pastes it, a
-  long press drops it, and typing a word takes it down. Autofill's chips still show over the bar.
+  long press drops it, and any new suggestions take it down, as they did the pill. Autofill's chips still show over the bar.
 - `donottranslate.xml`: the name, JBrain Keyboard.
 - `AndroidManifest.xml`: sees the JBrain app and its swipe provider (package visibility).
 - Voice typing inside the keyboard, as Gboard's mic key does it: `JBrainVoice.kt` (new) records

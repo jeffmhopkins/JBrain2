@@ -224,8 +224,6 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
     fun suggesting(words: Boolean, predictions: Boolean = false) {
         suggesting = words
         predicting = predictions
-        // A word typed is not the copied text; Gboard's paste chip goes then too.
-        if (words) offerPaste(null, null)
         // A look at the bar over the words lasts until the next letter is typed, or the strip empties.
         if (words || !predictions) peeking = false
         draw()
