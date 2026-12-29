@@ -645,8 +645,10 @@ const smeltTask = (q, b, tick) => {
   return {
     kind: "smelt",
     step(b, tick) {
-      const now = furnaceContainer(b, loc);
-      if (!now) return ["failed", fields("the furnace is gone")];
+      // Still on the record (no break or blast took it), and still a furnace.
+      const entry = R.placedAt(R.parsePlaced(world.getDynamicProperty(BOT_PLACED)), loc, b.dimension.id);
+      const now = entry && R.isFurnace(entry[4]) ? furnaceContainer(b, loc) : undefined;
+      if (!now) return [s.made > 0 ? "done" : "failed", fields("the furnace is gone")];
       const got = takeOut(b, now, R.FURNACE_OUTPUT);
       s.made += got;
       const inputLeft = now.getItem(R.FURNACE_INPUT)?.amount ?? 0;
@@ -1095,6 +1097,29 @@ world.afterEvents.entityHurt?.subscribe((ev) => {
   if (!b || ev.hurtEntity?.id !== b.id) return;
   const by = ev.damageSource?.damagingEntity;
   if (by && by.id !== b.id) lastHurt = { tick: system.currentTick, by };
+});
+
+// A block of the bot's that a player broke, or a blast took, is off the record at once:
+// a player could otherwise put their own furnace or chest on the spot between two reads.
+const unrecord = (dim, locs) => {
+  let mine = R.parsePlaced(world.getDynamicProperty(BOT_PLACED));
+  const before = mine.length;
+  for (const l of locs) mine = R.withoutSpot(mine, { x: l.x, y: l.y, z: l.z }, dim);
+  if (mine.length !== before) savePlaced(mine);
+};
+world.afterEvents.playerBreakBlock?.subscribe((ev) => {
+  try {
+    unrecord(ev.dimension?.id ?? ev.block.dimension.id, [ev.block.location]);
+  } catch {
+    // A break this pack can't read leaves the lazy check on the next read.
+  }
+});
+world.afterEvents.explosion?.subscribe((ev) => {
+  try {
+    unrecord(ev.dimension.id, ev.getImpactedBlocks().map((bl) => bl.location));
+  } catch {
+    // As above.
+  }
 });
 
 system.afterEvents.scriptEventReceive.subscribe((ev) => {

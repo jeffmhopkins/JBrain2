@@ -377,7 +377,7 @@ export class Player {
   }
 }
 
-const subs = { die: [], spawn: [], script: [], startup: [], interact: [], break: [], leave: [], hurt: [] };
+const subs = { die: [], spawn: [], script: [], startup: [], interact: [], break: [], leave: [], hurt: [], explode: [] };
 const intervals = [];
 let queued = [];
 // runTimeout's clock: nothing due runs until a test advances it (sim.advance).
@@ -393,6 +393,7 @@ export const world = {
   afterEvents: {
     entityDie: { subscribe: (fn) => subs.die.push(fn) },
     entityHurt: { subscribe: (fn) => subs.hurt.push(fn) },
+    explosion: { subscribe: (fn) => subs.explode.push(fn) },
     playerSpawn: { subscribe: (fn) => subs.spawn.push(fn) },
     playerLeave: { subscribe: (fn) => subs.leave.push(fn) },
     playerInteractWithBlock: { subscribe: (fn) => subs.interact.push(fn) },
@@ -489,6 +490,12 @@ export const sim = {
     for (const fn of subs.spawn) fn({ player, initialSpawn });
     sim.flush();
     if (initialSpawn) sim.advance(sim.joinTicks);
+  },
+  // As the game: a blast in `dim` took these blocks.
+  explode(dim, locs) {
+    for (const fn of subs.explode) {
+      fn({ dimension: dim, getImpactedBlocks: () => locs.map((l) => ({ location: { ...l }, dimension: dim })) });
+    }
   },
   // As the game: an entity took damage from `by` (an entity view, or undefined).
   hurt(entity, by, damage = 3) {

@@ -475,14 +475,18 @@ What B0 found on the box shapes the body:
     0 input, 1 fuel, 2 output). It takes back whatever an earlier run left in the furnace
     first. `place` now records `[x, y, z, dim, typeId]`. A furnace counts only on a spot
     recorded in the bot's dimension as a furnace, with a furnace or lit furnace there now. A
-    spot whose block is no longer the kind recorded is dropped when the record is read, and
-    a block the bot collects back is dropped at once. A B1a entry (a bare `[x, y, z]`)
+    spot whose block is no longer the kind recorded is dropped when the record is read. A
+    block the bot collects back, one a player breaks (`playerBreakBlock`) and one a blast
+    takes (`explosion`) are dropped at once, so a furnace broken and rebuilt between two
+    reads is never the bot's. A running smelt checks every step that its spot is still on
+    the record, and stops with "the furnace is gone" when it isn't. A B1a entry (a bare `[x, y, z]`)
     counts for nothing, for furnaces and for `place`'s "a block it placed" alike. Fuel is one kind, best first (coal, charcoal, planks, logs, sticks): the first
     that covers the whole count, else the one that covers most. The output is taken out
     every step. It ends `smelted` (only once `made` reaches the count), `out of fuel` (an
     empty fuel slot and nothing cooked for 15 s), `inventory full; output left in the
     furnace`, or `timeout` at 10 s an item plus 30 s (at most 11 minutes, so a stack of 64
-    fits), and takes back what didn't cook, as `stop` does. A
+    fits), and takes back what didn't cook, as `stop` does. Any end with `made` above 0 is
+    `done`, with its reason. A
     furnace with no reachable container fails with that reason.
   - **`attack {mob}`** picks the nearest mob of that type within 16 blocks that the attack
     rules allow, holds the best weapon (a sword by tier, then an axe), and chases it with
@@ -513,14 +517,15 @@ What B0 found on the box shapes the body:
     zombie), the bot gets away with the flee walker (`reflex: "retreat"`). It works idle or
     mid-verb, interrupts the verb with the reason, and answers each hit once. No reflex cuts
     into a fight, and the eat reflex waits for one to end. A reflex that can't start is
-    quiet for 10 s, per kind: an eat with nothing to eat never mutes the flee or defend.
+    quiet for 10 s, per kind: an eat with nothing to eat never mutes the flee or defend,
+    and a quiet defend still leaves the retreat.
   - The debug verb route takes the three verbs (`DEBUG_ACCESS.md`), and the on-box steps
     are `MINECRAFT_HOME_TEST.md`, "The bot (B1b)".
   - **Guesses for the box to confirm:** that a furnace block answers
     `minecraft:inventory` with slots in that order, and that a script-filled furnace
     starts cooking; the names `navigateToEntity`, `attackEntity` and `lookAtEntity`, and
     that `attackEntity` hits from 3 blocks; that `entityHurt`'s `damagingEntity` is the
-    mob (a skeleton for its arrow); that `isValid` goes false on a mob's death; and the
+    mob (a skeleton for its arrow); that `isValid` goes false on a mob's death; that `world.afterEvents.explosion` exists and its `getImpactedBlocks()` lists the blocks; and the
     ids `zombie_villager_v2` and `villager_v2`.
 
 ### B1c — Strip mining

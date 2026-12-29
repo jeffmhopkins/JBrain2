@@ -340,7 +340,9 @@ test("a smelt ends done, out of fuel, or at 120 s", () => {
   assert.deepEqual(r.smeltStep({ ...s, made: 3, inputLeft: 0 }), { status: "done", outcome: "smelted" });
   // The input cooked but the output stayed in the furnace: never "smelted".
   assert.deepEqual(r.smeltStep({ ...s, inputLeft: 0, outputLeft: 3 }), { status: "failed", outcome: "inventory full; output left in the furnace" });
-  assert.deepEqual(r.smeltStep({ ...s, made: 1, inputLeft: 0, outputLeft: 0 }), { status: "failed", outcome: "the input is gone" });
+  assert.deepEqual(r.smeltStep({ ...s, made: 1, inputLeft: 0, outputLeft: 0 }), { status: "done", outcome: "the input is gone" });
+  assert.deepEqual(r.smeltStep({ ...s, made: 1, inputLeft: 0, outputLeft: 2 }), { status: "done", outcome: "inventory full; output left in the furnace" });
+  assert.equal(r.smeltStep({ ...s, inputLeft: 0, outputLeft: 0 }).status, "failed");
   assert.equal(r.smeltStep({ ...s, fuelLeft: 0, stallTicks: r.SMELT_STALL_TICKS - 1 }), null);
   assert.deepEqual(r.smeltStep({ ...s, made: 1, fuelLeft: 0, stallTicks: r.SMELT_STALL_TICKS }), { status: "done", outcome: "out of fuel" });
   assert.deepEqual(r.smeltStep({ ...s, fuelLeft: 0, stallTicks: r.SMELT_STALL_TICKS }), { status: "failed", outcome: "out of fuel" });
@@ -380,6 +382,8 @@ test("a reflex that couldn't start quiets only its own kind", () => {
   assert.equal(r.reflex({ hunger: 2, hasFood: true, quiet }), null);
   assert.equal(r.reflex({ creeper: 2, quiet: new Set(["flee"]) }), null);
   assert.equal(r.reflex({ hurt, health: 20, armed: false, quiet: new Set(["defend"]) }), "retreat");
+  // Armed and healthy but defend is quiet: away, never on to eating or nothing.
+  assert.equal(r.reflex({ hurt, health: 20, armed: true, hunger: 2, hasFood: true, quiet: new Set(["defend"]) }), "retreat");
 });
 
 test("only listed hostile mobs are attacked: never the bot, a player, a villager, a named or tamed mob", () => {

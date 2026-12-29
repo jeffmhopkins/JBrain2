@@ -567,7 +567,7 @@ export const smeltStep = (s) => {
   if (s.made >= s.target) return { status: "done", outcome: "smelted" };
   if (s.inputLeft === 0) {
     const outcome = s.outputLeft > 0 ? "inventory full; output left in the furnace" : "the input is gone";
-    return { status: "failed", outcome };
+    return { status: s.made > 0 ? "done" : "failed", outcome };
   }
   if (s.fuelLeft === 0 && s.stallTicks >= SMELT_STALL_TICKS) {
     return { status: s.made > 0 ? "done" : "failed", outcome: "out of fuel" };
@@ -773,7 +773,9 @@ const ESCAPING = new Set(["flee", "retreat"]);
 export const reflex = ({ hunger, hasFood, creeper, running, hurt, health, armed, fightingCreeper, quiet = new Set() }) => {
   // `quiet` holds the kinds that failed to start a moment ago: one failing never mutes another.
   if (creeper !== undefined && creeper <= CREEPER_NEAR && running !== "flee" && !fightingCreeper && !quiet.has("flee")) return "flee";
-  const answer = hurt?.ok && armed && health >= DEFEND_HEALTH ? "defend" : "retreat";
+  // A fight that can't start right now still leaves getting away.
+  const fight = hurt?.ok && armed && health >= DEFEND_HEALTH && !quiet.has("defend");
+  const answer = fight ? "defend" : "retreat";
   if (
     !quiet.has(answer) && hurt && hurt.d <= DEFEND_NEAR && ATTACKABLE.has(bare(hurt.type)) && bare(hurt.type) !== "creeper" &&
     !FIGHTING.has(running) && !ESCAPING.has(running)

@@ -993,3 +993,44 @@ test("one reflex that can't start never mutes the others", () => {
   loops(1);
   assert.ok(of(null).some((l) => l.status === "reflex" && l.reflex === "flee"));
 });
+
+// ---- B1b re-review: a break or a blast takes a spot off the record at once ------------
+
+test("a player breaking the bot's furnace takes it off the record, so their own there is never opened", () => {
+  const bot = spawn();
+  bot.inventory.setItem(0, new ItemStack("minecraft:raw_iron", 2));
+  bot.inventory.setItem(1, new ItemStack("minecraft:coal", 1));
+  const spot = { x: 2, y: 64, z: 0 };
+  ownFurnace(spot);
+  const steve = sim.player("Breaker", "-41");
+  try {
+    // Broken and rebuilt between two reads: the same kind of block stands there again.
+    sim.breakBlock({ block: sim.overworld.getBlock(spot), dimension: sim.overworld, player: steve });
+    const theirs = sim.overworld.placeFurnace(spot);
+    assert.deepEqual(JSON.parse(world.getDynamicProperty("jb:bot:placed")), []);
+    send({ op: "smelt", id: "x", item: "raw_iron", count: 1 });
+    assert.equal(last().why, "needs a furnace it placed within 4 blocks");
+    assert.equal(theirs.getItem(0), undefined);
+    // A break in another dimension at the same spot leaves the record alone.
+    ownFurnace(spot);
+    sim.breakBlock({ block: sim.overworld.getBlock(spot), dimension: new Dimension("minecraft:nether"), player: steve });
+    assert.equal(JSON.parse(world.getDynamicProperty("jb:bot:placed")).length, 1);
+  } finally {
+    sim.leave(steve);
+  }
+});
+
+test("a blast takes the spots it hit off the record, and a running smelt stops on it", () => {
+  const bot = spawn();
+  bot.inventory.setItem(0, new ItemStack("minecraft:raw_iron", 3));
+  bot.inventory.setItem(1, new ItemStack("minecraft:coal", 1));
+  const spot = { x: 2, y: 64, z: 0 };
+  const f = ownFurnace(spot);
+  send({ op: "smelt", id: "sm", item: "raw_iron", count: 3 });
+  sim.advance(sim.cookTicks + R.LOOP_TICKS);
+  sim.explode(sim.overworld, [spot, { x: 9, y: 64, z: 9 }]);
+  loops(1);
+  // One ingot was out: done with it, and nothing more is taken from that spot.
+  assert.deepEqual([final("sm").status, final("sm").outcome, final("sm").made], ["done", "the furnace is gone", 1]);
+  assert.equal(f.getItem(0).amount, 2);
+});
