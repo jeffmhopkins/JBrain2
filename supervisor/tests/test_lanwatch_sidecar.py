@@ -332,8 +332,8 @@ def test_body_length(header: str | None, want: int | None) -> None:
     assert server.body_length(str(server.MAX_BODY + 1)) is None
 
 
-def _check(macs: list[str], hints: list[str]) -> dict[str, Any]:
-    return {"ok": True, "macs": macs, "hints": hints}
+def _check(macs: list[str], hints: list[str], sweep: bool = True) -> dict[str, Any]:
+    return {"ok": True, "macs": macs, "hints": hints, "sweep": sweep}
 
 
 @pytest.mark.parametrize(
@@ -348,6 +348,7 @@ def _check(macs: list[str], hints: list[str]) -> dict[str, Any]:
         ("POST", "/presence", b'{"macs": ["6a8a0a4fa0f0"], "hints": ["x"]}', 400),
         ("POST", "/presence", b'{"macs": ["6a8a0a4fa0f0"], "hints": [1]}', 400),
         ("POST", "/presence", b'{"macs": ["6a8a0a4fa0f0"], "hints": "1.2.3.4"}', 400),
+        ("POST", "/presence", b'{"macs": ["6a8a0a4fa0f0"], "sweep": "no"}', 400),
     ],
 )
 def test_route_refuses(method: str, path: str, body: bytes, code: int) -> None:
@@ -364,16 +365,24 @@ def test_route_normalizes_and_dedupes() -> None:
         "ok": True,
         "macs": ["6a:8a:0a:4f:a0:f0"],
         "hints": ["192.168.1.54"],
+        "sweep": True,
     }
+    body = b'{"macs": ["6a8a0a4fa0f0"], "sweep": false}'
+    assert (
+        json.loads(server.route("POST", "/presence", body, _check)[1])["sweep"] is False
+    )
 
 
 def test_route_reports_a_failed_read_and_a_busy_check() -> None:
-    def broken(_m: list[str], _h: list[str]) -> dict[str, Any]:
+    def broken(_m: list[str], _h: list[str], sweep: bool) -> dict[str, Any]:
         raise OSError("netlink")
 
     body = b'{"macs": ["6a8a0a4fa0f0"]}'
     assert server.route("POST", "/presence", body, broken)[0] == 503
-    assert server.route("POST", "/presence", body, lambda m, h: {"ok": False})[0] == 503
+    assert (
+        server.route("POST", "/presence", body, lambda m, h, sweep: {"ok": False})[0]
+        == 503
+    )
     assert server._checking.acquire(blocking=False)
     try:
         assert server.route("POST", "/presence", body, _check)[0] == 429

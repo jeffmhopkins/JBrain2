@@ -34,8 +34,11 @@ class LanwatchSidecar:
         self._secrets = secrets
         self._base = base_url.strip().rstrip("/")
 
-    async def presence(self, macs: list[str], hints: list[str] | None = None) -> dict[str, Any]:
-        """Whether each MAC answers on the home network now, and on which address."""
+    async def presence(
+        self, macs: list[str], hints: list[str] | None = None, *, sweep: bool = True
+    ) -> dict[str, Any]:
+        """Whether each MAC answers on the home network now, and on which address.
+        `sweep=False` asks only at `hints` (lanwatch's `presence`)."""
         if not self._base:
             raise LanwatchError("There is no lanwatch sidecar on this box.")
         token = self._secrets.read(internal_auth.LANWATCH)
@@ -48,7 +51,9 @@ class LanwatchSidecar:
                 transport=_transport,
                 headers={"Authorization": f"Bearer {token.decode()}"},
             ) as client:
-                resp = await client.post("/presence", json={"macs": macs, "hints": hints or []})
+                resp = await client.post(
+                    "/presence", json={"macs": macs, "hints": hints or [], "sweep": sweep}
+                )
         except httpx.TransportError as exc:
             raise LanwatchError(
                 f"The lanwatch sidecar didn't answer ({type(exc).__name__}). Is it running?"

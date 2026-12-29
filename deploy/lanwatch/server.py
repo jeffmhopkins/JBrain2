@@ -14,10 +14,11 @@ reading any body. That volume holds that one token: a container on the host netw
 not hold every other caller's token.
 
     GET  /healthz
-    POST /presence {"macs": [...], "hints": [...]}
+    POST /presence {"macs": [...], "hints": [...], "sweep": true}
                    whether each MAC answers on the LAN now (lan.presence), with the
-                   address it answered on; `hints` are the addresses the caller last
-                   saw them on, used only on a LAN too wide to sweep. Takes ~10 s.
+                   address it answered on. `hints` are the addresses the caller last
+                   saw them on; `sweep: false` nudges only those (the minute check),
+                   and a LAN too wide to sweep is nudged only at them. Takes ~10 s.
 """
 
 from __future__ import annotations
@@ -165,7 +166,7 @@ def route(
     method: str,
     path: str,
     body: bytes,
-    check: Callable[[list[str], list[str]], dict[str, Any]] = lan.presence,
+    check: Callable[..., dict[str, Any]] = lan.presence,
 ) -> Reply:
     if method != "POST" or path != "/presence":
         return _json(404, {"error": "no such route"})
@@ -188,10 +189,13 @@ def route(
     hints = _hints(req.get("hints"))
     if hints is None:
         return _json(400, {"error": "hints must be a list of IPv4 addresses"})
+    sweep = req.get("sweep", True)
+    if not isinstance(sweep, bool):
+        return _json(400, {"error": "sweep must be true or false"})
     if not _checking.acquire(blocking=False):
         return _json(429, {"error": "a check is already running"})
     try:
-        result = check(macs, hints)
+        result = check(macs, hints, sweep=sweep)
     except OSError as exc:
         return _json(503, {"error": f"couldn't read the network: {exc}"})
     finally:

@@ -238,12 +238,13 @@ def find_lan(
     return None
 
 
-def sweep_targets(lan: Lan, hints: Iterable[str]) -> list[str]:
-    """Every host address on the LAN but the box's own, or only the hints on a wide LAN.
-    A hint off the LAN's subnet is dropped: the nudge must never leave the house."""
+def sweep_targets(lan: Lan, hints: Iterable[str], *, sweep: bool = True) -> list[str]:
+    """Every host address on the LAN but the box's own, or only the hints (on a wide LAN,
+    or when the caller asked for just those). A hint off the LAN's subnet is dropped: the
+    nudge must never leave the house."""
     net = lan.network
     own = ipaddress.IPv4Address(lan.address)
-    if net.num_addresses <= MAX_SWEEP:
+    if sweep and net.num_addresses <= MAX_SWEEP:
         return [str(a) for a in net.hosts() if a != own]
     out: list[str] = []
     for h in hints:
@@ -280,7 +281,11 @@ def presence(
     table: Callable[[], list[Neighbor]] = neighbors,
     send: Callable[[Iterable[str]], int] = nudge,
     sleep: Callable[[float], None] = time.sleep,
+    sweep: bool = True,
 ) -> dict[str, Any]:
+    """`sweep=False` nudges only the hints: the every-minute check of devices whose
+    address is known, which keeps ~250 ARP broadcasts a minute off the house's Wi-Fi (a
+    broadcast wakes every dozing phone). The caller sweeps when a device isn't found."""
     lan = lan_of()
     if lan is None:
         return {
@@ -288,7 +293,7 @@ def presence(
             "error": "no home network found: no default route over an Ethernet or Wi-Fi"
             " link with a private address",
         }
-    targets = sweep_targets(lan, hints)
+    targets = sweep_targets(lan, hints, sweep=sweep)
     send(targets)
     sleep(RENUDGE_S)
     first = [n for n in table() if n.index == lan.index and n.state in PRESENT]

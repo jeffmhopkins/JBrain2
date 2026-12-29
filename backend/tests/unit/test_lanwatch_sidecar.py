@@ -66,7 +66,7 @@ async def test_asks_with_the_minted_token(replies) -> None:
     assert out["devices"][0]["present"] is True
     assert seen[0].headers["authorization"] == "Bearer lan-tok"
     assert seen[0].url.path == "/presence"
-    assert seen[0].read() == b'{"macs":["aa:bb:cc:dd:ee:01"],"hints":["10.0.0.5"]}'
+    assert seen[0].read() == b'{"macs":["aa:bb:cc:dd:ee:01"],"hints":["10.0.0.5"],"sweep":true}'
 
 
 async def test_no_token_yet_never_calls(replies) -> None:
