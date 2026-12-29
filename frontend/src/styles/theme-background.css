@@ -172,7 +172,7 @@
   line-height: 1.35;
   text-align: left;
 }
-/* The set before it's made: one swatch per picture, labelled with what changes in it. */
+/* The set before it's made: one swatch per picture, labeled with what changes in it. */
 .th-bg-series {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
