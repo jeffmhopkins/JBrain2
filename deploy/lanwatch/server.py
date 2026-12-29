@@ -205,6 +205,10 @@ def serve(
     networks: Callable[[], list[ipaddress.IPv4Network]] = bridge_networks,
 ) -> None:
     class Handler(BaseHTTPRequestHandler):
+        # A client that opens a connection and never finishes must not hold its thread for
+        # good: any container on a docker bridge can reach this port before the gate runs.
+        timeout = 15
+
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             pass
 

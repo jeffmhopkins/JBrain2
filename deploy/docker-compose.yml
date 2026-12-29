@@ -1508,6 +1508,8 @@ services:
       dockerfile: deploy/Dockerfile.lanwatch
     restart: unless-stopped
     mem_limit: ${LANWATCH_MEM_LIMIT:-64m}
+    # A thread per connection; a cap, so idle connections can't pile up past it.
+    pids_limit: 64
     network_mode: host
     read_only: true
     cap_drop: [ALL]

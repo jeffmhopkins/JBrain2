@@ -83,15 +83,13 @@ async def test_no_token_yet_never_calls(replies) -> None:
 async def test_no_sidecar_configured() -> None:
     with pytest.raises(sidecar.LanwatchError, match="no lanwatch sidecar"):
         await sidecar.for_app(_request().app.state, NO_SIDECAR).presence([MAC])
-    secrets: Any = Secrets(b"t")
-    assert sidecar.LanwatchSidecar(secrets, "").configured is False
 
 
 @pytest.mark.parametrize(
     ("reply", "status", "words"),
     [
         (httpx.Response(400, json={"error": "each mac must be"}), 400, "each mac must be"),
-        (httpx.Response(401, json={"error": "unauthorized"}), 401, "refused the api's token"),
+        (httpx.Response(401, json={"error": "unauthorized"}), 502, "refused the api's token"),
         (httpx.Response(503, text="boom"), 503, "boom"),
         (httpx.Response(429, json={"error": "a check is already running"}), 429, "already"),
     ],

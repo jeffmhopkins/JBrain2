@@ -38,7 +38,9 @@ every other device is a count. Matching by MAC survives a new DHCP lease.
 
 **What a gap means.** A phone on the edge of the Wi-Fi and a phone in deep sleep can both
 miss a check. Each watched device has its own wait before it counts as offline (a phone a
-few minutes, an always-on device one), so a missed check or two is not a departure. Only
+few minutes, an always-on device one), so a missed check or two is not a departure. The
+other way round, a device that just left still reads `reachable` for the kernel's 15-45 s
+until its entry ages, so "offline" always lags by at least that plus the wait. Only
 an access point the owner controls could tell weak signal from sleep for sure; that is out
 of scope until the owner has one.
 
@@ -54,7 +56,9 @@ any other device leaves the sidecar, and nothing is stored about them.
   address, offline wait) and their online spans, RLS owner-only with an isolation test; a
   worker tick each minute that checks them and records online/offline transitions; a task
   trigger on a device going offline or coming back online (the notification says when the
-  box noticed); debug routes to add a device and read its history.
+  box noticed); debug routes to add a device and read its history. The minute tick nudges
+  each device's last address only (unicast), and sweeps the subnet only for a device it
+  can't find there, so the mesh isn't woken by ~250 ARP broadcasts a minute.
 - **L3 — the screens (◻️, GUI gate).** Name a device from the ones on the network now or
   by hand, see each one's uptime, and pick a device in a task's trigger. Three mocks first
   (`../reference/PROCESS.md` "GUI gate").

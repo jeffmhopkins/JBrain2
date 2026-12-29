@@ -34,10 +34,6 @@ class LanwatchSidecar:
         self._secrets = secrets
         self._base = base_url.strip().rstrip("/")
 
-    @property
-    def configured(self) -> bool:
-        return bool(self._base)
-
     async def presence(self, macs: list[str], hints: list[str] | None = None) -> dict[str, Any]:
         """Whether each MAC answers on the home network now, and on which address."""
         if not self._base:
@@ -66,7 +62,8 @@ class LanwatchSidecar:
         if not isinstance(parsed, dict):
             raise LanwatchError("The lanwatch sidecar answered with something other than JSON.")
         if resp.status_code == 401:
-            raise LanwatchError("The lanwatch sidecar refused the api's token.", 401)
+            # Not a 401 to the api's own caller: their credential was fine, the box's wasn't.
+            raise LanwatchError("The lanwatch sidecar refused the api's token.", 502)
         if resp.status_code >= 400:
             raise LanwatchError(
                 str(parsed.get("error") or f"HTTP {resp.status_code}"), resp.status_code

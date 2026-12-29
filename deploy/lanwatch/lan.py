@@ -50,9 +50,10 @@ STATES = {
     0x40: "noarp",
     0x80: "permanent",
 }
-# Confirmed within the last ~30 s: only these count as "there". A STALE entry is the kernel
-# remembering an answer from minutes ago, which says nothing about now.
-PRESENT = frozenset({"reachable", "permanent"})
+# Confirmed within the last ~15-45 s: the only state that counts as "there". A STALE entry
+# is the kernel remembering an answer from minutes ago, and a PERMANENT one is a static
+# entry someone typed, so neither says anything about now.
+PRESENT = frozenset({"reachable"})
 
 # A stale entry waits 5 s (delay_first_probe_time) then sends 3 probes 1 s apart
 # (ucast_solicit); an unknown one sends 3 broadcasts 1 s apart. 10 s sees both through.
@@ -60,9 +61,13 @@ SETTLE_S = float(os.environ.get("LANWATCH_SETTLE_S", "10"))
 # The second nudge re-asks anything still unanswered half way, for a device whose Wi-Fi
 # chip missed the first round while it dozed.
 RENUDGE_S = SETTLE_S / 2
-# A /22 is 1022 addresses: still one quick burst. A wider LAN is nudged only at the
-# addresses the caller last saw its devices on.
-MAX_SWEEP = 1024
+# A /24. Every address swept leaves a neighbor entry for a minute, and past the kernel's
+# gc_thresh2 (512, the whole table's) forced collection can evict the very entry a watched
+# device is being judged on. A wider LAN is nudged only at the caller's hints.
+MAX_SWEEP = 256
+# ARPHRD_ETHER: Wi-Fi and wired alike. A VPN's tun/wg interface is not, and a default route
+# through one must never turn the sweep into a sweep of the tunnel's far side.
+ARPHRD_ETHER = 1
 DISCARD_PORT = 9
 
 
@@ -76,11 +81,6 @@ def normal_mac(value: object) -> str | None:
     if len(hexes) != 12:
         return None
     return ":".join(hexes[i : i + 2] for i in range(0, 12, 2))
-
-
-def private_mac(mac: str) -> bool:
-    """The locally-administered bit: set on a phone's private (randomized) Wi-Fi address."""
-    return bool(int(mac[:2], 16) & 0x02)
 
 
 @dataclass(frozen=True)
@@ -208,9 +208,21 @@ def default_iface(route_table: str = "/proc/net/route") -> str | None:
     return best[1] if best else None
 
 
-def find_lan(iface: str | None = None) -> Lan | None:
+def link_type(name: str, sys_net: str = "/sys/class/net") -> int | None:
+    try:
+        with open(f"{sys_net}/{name}/type") as f:
+            return int(f.read().strip())
+    except (OSError, ValueError):
+        return None
+
+
+def find_lan(
+    iface: str | None = None, kind: Callable[[str], int | None] = link_type
+) -> Lan | None:
+    """The house's network: the default route's interface, if it is an Ethernet-type link
+    (Wi-Fi counts) holding a private address. Anything else is not swept."""
     name = os.environ.get("LANWATCH_IFACE", "").strip() or iface or default_iface()
-    if not name:
+    if not name or kind(name) != ARPHRD_ETHER:
         return None
     try:
         index = socket.if_nametoindex(name)
@@ -219,8 +231,10 @@ def find_lan(iface: str | None = None) -> Lan | None:
     body = struct.pack("=BBBBI", socket.AF_INET, 0, 0, 0, 0)
     for payload in _dump(RTM_GETADDR, RTM_NEWADDR, body):
         got = parse_address(payload)
-        if got and got[0] == index and not ipaddress.IPv4Address(got[1]).is_loopback:
-            return Lan(iface=name, index=index, address=got[1], prefix=got[2])
+        if got and got[0] == index:
+            addr = ipaddress.IPv4Address(got[1])
+            if addr.is_private and not addr.is_loopback:
+                return Lan(iface=name, index=index, address=got[1], prefix=got[2])
     return None
 
 
@@ -237,7 +251,8 @@ def sweep_targets(lan: Lan, hints: Iterable[str]) -> list[str]:
             addr = ipaddress.IPv4Address(h)
         except ValueError:
             continue
-        if addr in net and addr != own and str(addr) not in out:
+        edges = (net.network_address, net.broadcast_address, own)
+        if addr in net and addr not in edges and str(addr) not in out:
             out.append(str(addr))
     return out
 
@@ -268,14 +283,22 @@ def presence(
 ) -> dict[str, Any]:
     lan = lan_of()
     if lan is None:
-        return {"ok": False, "error": "no home network interface found (no default route)"}
+        return {
+            "ok": False,
+            "error": "no home network found: no default route over an Ethernet or Wi-Fi"
+            " link with a private address",
+        }
     targets = sweep_targets(lan, hints)
     send(targets)
     sleep(RENUDGE_S)
-    answered = {n.ip for n in table() if n.index == lan.index and n.state in PRESENT}
+    first = [n for n in table() if n.index == lan.index and n.state in PRESENT]
+    answered = {n.ip for n in first}
     send([t for t in targets if t not in answered])
     sleep(SETTLE_S - RENUDGE_S)
-    rows = [n for n in table() if n.index == lan.index]
+    # A device confirmed at the first read counts even if its entry aged to STALE since:
+    # the kernel does not re-probe an entry it confirmed under 5 s ago, so the second read
+    # can catch it in between, and that is not the device leaving.
+    rows = [n for n in table() if n.index == lan.index] + first
     by_mac: dict[str, Neighbor] = {}
     for n in rows:
         # One MAC can sit on two addresses for a while after a new lease; the confirmed one

@@ -76,9 +76,16 @@ def test_normal_mac(raw: Any, want: str | None) -> None:
     assert lan.normal_mac(raw) == want
 
 
-def test_private_mac_is_the_locally_administered_bit() -> None:
-    assert lan.private_mac("6a:8a:0a:4f:a0:f0")
-    assert not lan.private_mac("00:1a:2b:3c:4d:5e")
+def test_find_lan_refuses_a_link_that_is_not_the_house(tmp_path: Path) -> None:
+    # A VPN's default route (tun/wg are not Ethernet-type) is never swept.
+    assert lan.find_lan("lo", kind=lambda _n: 65534) is None
+    assert lan.find_lan("nosuchif0", kind=lambda _n: 1) is None
+    # Loopback has an address, but not a private non-loopback one.
+    assert lan.find_lan("lo", kind=lambda _n: 1) is None
+    (tmp_path / "eth9").mkdir()
+    (tmp_path / "eth9" / "type").write_text("1\n")
+    assert lan.link_type("eth9", str(tmp_path)) == 1
+    assert lan.link_type("none", str(tmp_path)) is None
 
 
 def test_parses_a_neighbor_dump_the_kernel_way() -> None:
@@ -223,6 +230,21 @@ def test_a_stale_memory_is_not_present_and_a_confirmed_address_wins() -> None:
         "ip": "192.168.1.40",
         "state": "stale",
     }
+
+
+def test_confirmed_at_the_first_read_still_counts_once_stale() -> None:
+    # The entry aged from REACHABLE to STALE between the reads; the kernel won't probe
+    # it again that soon, and the device has not left.
+    first = [lan.Neighbor("192.168.1.54", MINE, "reachable", 3)]
+    last = [lan.Neighbor("192.168.1.54", MINE, "stale", 3)]
+    out, _ = _presence([first, last], [MINE])
+    assert out["devices"][0]["present"] is True
+
+
+def test_a_static_entry_is_not_presence() -> None:
+    last = [lan.Neighbor("192.168.1.54", MINE, "permanent", 3)]
+    out, _ = _presence([[], last], [MINE])
+    assert out["devices"][0]["present"] is False
 
 
 def test_presence_without_a_lan() -> None:
