@@ -408,13 +408,19 @@ def _chip_temp_c(chip: Path, want_label: str) -> float | None:
     return None
 
 
+def _hwmon_index(path: Path) -> int:
+    digits = path.name.removeprefix("hwmon")
+    return int(digits) if digits.isdigit() else 1 << 30
+
+
 def read_temps_c(hwmon: Path = Path("/sys/class/hwmon")) -> dict[str, float] | None:
     """GPU and CPU temperature in °C, or None when neither chip is present. A reading of
     0 or below is dropped: a sensor that is not ready reports it, and 0 °C would read as
     a real number on the Ops page."""
     temps: dict[str, float] = {}
     try:
-        chips = sorted(hwmon.glob("hwmon*"))
+        # Numeric order (hwmon2 before hwmon10): the first chip of a kind wins.
+        chips = sorted(hwmon.glob("hwmon*"), key=_hwmon_index)
     except OSError:
         return None
     for chip in chips:

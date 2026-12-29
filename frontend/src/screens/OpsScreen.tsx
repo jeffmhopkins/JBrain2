@@ -1011,11 +1011,13 @@ const HOT_C = 85;
 
 function Temp({ c }: { c: number | undefined }) {
   if (c == null) return null;
-  const hot = c >= HOT_C;
+  // Judged on the shown figure, so "85 °C" is never shown without "hot".
+  const shown = Math.round(c);
+  const hot = shown >= HOT_C;
   return (
     <small className={hot ? "ops-temp-hot" : undefined}>
       {" · "}
-      {Math.round(c)} °C{hot ? " hot" : ""}
+      {shown} °C{hot ? " hot" : ""}
     </small>
   );
 }
