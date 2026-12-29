@@ -108,7 +108,8 @@ class JBrainWrittenTest {
         assertEquals("See you.", late.lands(1, "See you.", 60_000))
         val many = JBrainVoice.Companion.SentWith()
         many.sent(1, "see you", 1, 0)
-        repeat(3) { assertNull(many.lands(1, "Other.", 100)) }
+        // The one phrase still out when it went, then the phrase that went, heard past recognizing.
+        repeat(2) { assertNull(many.lands(1, "Other.", 100)) }
         assertEquals("Other.", many.lands(1, "Other.", 200))
     }
 
@@ -117,10 +118,33 @@ class JBrainWrittenTest {
         sent.sent(1, "see you", 1, 0)
         // The mic started again in the next field: its words land.
         assertEquals("Hello.", sent.lands(2, "Hello.", 100))
-        assertEquals("See you.", sent.lands(1, "See you.", 200))
+        assertEquals("Hi", sent.forLive(2, "Hi", 150))
+        // The listening that sent still has its late final hearing kept out.
+        assertNull(sent.lands(1, "See you.", 200))
         sent.sent(3, "see you", 1, 0)
         sent.reset()
         assertEquals("See you.", sent.lands(3, "See you.", 100))
+    }
+
+    @Test fun aShortSendStillLinesUpWhenAWordIsHeardDifferently() {
+        val sent = JBrainVoice.Companion.SentWith()
+        sent.sent(1, "gonna be late", 0, 0)
+        assertEquals("start without", sent.forLive(1, "gonna be late start without", 100))
+        assertEquals("Start without me.", sent.lands(1, "Going to be late. Start without me.", 200))
+    }
+
+    @Test fun aFillerTheFinalHearingDropsTakesNoNewWord() {
+        assertEquals(
+            "home safe.",
+            JBrainVoice.afterSent("text me when you get uh", "Text me when you get home safe."),
+        )
+    }
+
+    @Test fun thePhraseThatWentIsCutByItsWordsWhenItCantLineUp() {
+        val sent = JBrainVoice.Companion.SentWith()
+        sent.sent(1, "pick up the rye", 0, 0)
+        // Nothing was still out, so this is the phrase that went: its first four words went with it.
+        assertEquals("And the butter.", sent.lands(1, "I'll grab a loaf. And the butter.", 100))
     }
 
     @Test fun anEmptiedBoxIsOneThatWasSent() {
