@@ -38,6 +38,7 @@ from jbrain.agent.videomaketools import (
     page_source,
     snapshot_times,
     video_watch,
+    without_placeholder_draft,
 )
 from jbrain.db.session import SessionContext
 from jbrain.models.video import VideoAssets, VideoDraft
@@ -1001,8 +1002,12 @@ async def test_check_video_failures_on_the_way_are_sentences() -> None:
     rig.sidecar.lint_status = 403
     assert "could not lint it" in await rig.call("check_video", {"html": PAGE})
     rig.sidecar.lint_status = 200
-    bad_at = await rig.call("check_video", {"html": PAGE, "at": [1]})
-    assert "at takes 3 to 8 times" in bad_at
+    # Too few times are topped up rather than refused, so the stills are still taken.
+    one_at = await rig.call("check_video", {"html": PAGE, "at": [1]})
+    assert "Stills at 1, 1.5, 4.5 s" in one_at
+    # A placeholder draft_id beside a new page is no draft_id, not a bad one.
+    placeholder = await rig.call("check_video", {"html": PAGE, "draft_id": "none"})
+    assert placeholder.startswith("Draft ") and "stored" in placeholder
     gone = rig.drafts.add("f" * 64)
     out = await rig.call(
         "check_video", {"draft_id": str(gone.id), "edits": [{"find": "a", "replace": "b"}]}
@@ -1193,9 +1198,34 @@ async def test_read_video_an_ambiguous_prefix_and_a_lost_page() -> None:
 def test_snapshot_times_default_and_clamp() -> None:
     assert snapshot_times({}, 8.0) == [1.0, 3.0, 5.0, 7.0]
     assert snapshot_times({"at": [-1, 4, 50]}, 10.0) == [0.0, 4.0, 9.95]
-    for bad in ([1, 2], list(range(9)), ["a", 1, 2], [True, 1, 2], "1,2,3"):
+    for bad in (["a", 1, 2], [True, 1, 2], "1,2,3"):
         with pytest.raises(ValueError):
             snapshot_times({"at": bad}, 10.0)
+
+
+def test_snapshot_times_fit_a_count_outside_three_to_eight() -> None:
+    # Twelve times thin to eight, keeping the first and the last.
+    twelve = [6, 40, 105, 175, 240, 300, 340, 420, 500, 580, 630, 655]
+    thinned = snapshot_times({"at": twelve}, 660.0)
+    assert len(thinned) == 8 and thinned[0] == 6.0 and thinned[-1] == 655.0
+    assert thinned == sorted(thinned) and set(thinned) <= {float(t) for t in twelve}
+    # One time keeps it, topped up from the default spread to three.
+    assert snapshot_times({"at": [505]}, 600.0) == [75.0, 225.0, 505.0]
+    # Times past the end fold onto one frame, and the stills come back in order.
+    folded = snapshot_times({"at": [30, 1, 29, 2, 28, 3, 27, 4, 26, 5, 25, 6]}, 10.0)
+    assert folded == [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 9.95]
+    assert snapshot_times({"at": [50, 60, 70]}, 10.0) == [1.25, 3.75, 9.95]
+    # A given time that is already one of the spread is not doubled.
+    assert snapshot_times({"at": [1, 3]}, 8.0) == [1.0, 3.0, 5.0]
+
+
+def test_a_placeholder_draft_id_reads_as_none() -> None:
+    assert without_placeholder_draft({"html": "pad:v.html", "draft_id": "none"}) == {
+        "html": "pad:v.html"
+    }
+    assert without_placeholder_draft({"draft_id": " Null "}) == {}
+    kept = {"draft_id": "6f1c2a9e"}
+    assert without_placeholder_draft(kept) is kept
 
 
 def test_edits_and_durations() -> None:
