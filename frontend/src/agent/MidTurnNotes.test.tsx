@@ -1,10 +1,13 @@
 import { act, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { MidTurnNotes, READ_FADE_MS, READ_LINE_MS } from "./MidTurnNotes";
 
 describe("MidTurnNotes", () => {
   it("shows a waiting message dashed with a clock, and a read one with when jerv read it", () => {
     vi.useFakeTimers({ now: new Date(2026, 11, 21, 14, 41, 5) });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const { container } = render(
       <MidTurnNotes
         notes={[
@@ -23,7 +26,6 @@ describe("MidTurnNotes", () => {
     expect(read).toHaveTextContent(/skip Estero.*Read by jerv · 2:41/);
     expect(waiting).toHaveClass("waiting");
     expect(screen.getByText("Sent · jerv reads it after this step")).toBeInTheDocument();
-    vi.useRealTimers();
   });
 });
 
@@ -45,11 +47,15 @@ describe("the read line", () => {
     expect(container.querySelector(".bubble.me.midturn")).toHaveTextContent("hi");
   });
 
-  it("never shows on a chat opened after the window", () => {
+  it("never shows on a chat opened after the window, not even for a frame", () => {
+    vi.useFakeTimers();
     const readAt = Date.now() - READ_LINE_MS - READ_FADE_MS - 1;
     const { container } = render(
       <MidTurnNotes notes={[{ id: "a", text: "hi", sentAt: 0, readAt }]} />,
     );
+    expect(container.querySelector(".midturn-state")).toBeNull();
+    // Nothing left to step it back through "fading", which would show the line for a frame.
+    expect(vi.getTimerCount()).toBe(0);
     expect(container.querySelector(".midturn-state")).toBeNull();
   });
 

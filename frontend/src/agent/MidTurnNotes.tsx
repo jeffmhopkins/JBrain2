@@ -32,15 +32,16 @@ function useReadPhase(readAt: number | undefined): ReadPhase {
   const [phase, setPhase] = useState(() => phaseAt(readAt, Date.now()));
   useEffect(() => {
     const now = Date.now();
-    setPhase(phaseAt(readAt, now));
-    if (readAt === undefined) return;
+    const at = phaseAt(readAt, now);
+    setPhase(at);
+    // A line already gone stays gone: a timer stepping it back through "fading" would bring
+    // it back for a frame and glide the bubble open and shut.
+    if (readAt === undefined || at === "gone") return;
     // The box's clock and the phone's can disagree: a read stamped ahead of the phone still
     // shows for no longer than the window.
     const since = Math.max(0, now - readAt);
-    const timers = [
-      setTimeout(() => setPhase("fading"), Math.max(0, READ_LINE_MS - since)),
-      setTimeout(() => setPhase("gone"), Math.max(0, READ_LINE_MS + READ_FADE_MS - since)),
-    ];
+    const timers = [setTimeout(() => setPhase("gone"), READ_LINE_MS + READ_FADE_MS - since)];
+    if (at === "shown") timers.push(setTimeout(() => setPhase("fading"), READ_LINE_MS - since));
     return () => {
       for (const t of timers) clearTimeout(t);
     };
