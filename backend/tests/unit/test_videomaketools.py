@@ -835,8 +835,9 @@ def test_the_reference_names_every_helper_the_library_checks() -> None:
 def test_check_video_tool_text_stays_small() -> None:
     # The JBFX catalog moved to `reference=true` (2026-12-23): the tool text rides on every
     # turn of every chat, so it holds the page rules and the helper names only.
+    # v27 added `presenter` (one line, its options in make_video's text).
     tool = Path(videomaketools.__file__).parent / "tools" / "check_video.tool"
-    assert len(tool.read_bytes()) < 7_000
+    assert len(tool.read_bytes()) < 7_200
 
 
 async def test_editor_only_warnings_are_counted_in_one_line_not_listed() -> None:
@@ -870,6 +871,31 @@ async def test_edits_revise_the_draft_and_take_fresh_stills() -> None:
     assert draft.rounds == 1 and ">deux<" in rig.blobs.data[draft.html_sha256].decode()
     assert isinstance(out, ToolOutput) and len(out.images) == 4
     assert len(rig.sidecar.snapshot_calls) == 2
+
+
+async def test_a_presenter_joins_a_hand_written_draft() -> None:
+    rig = _rig()
+    await rig.call("check_video", {"html": PAGE})
+    (draft,) = rig.drafts.rows.values()
+    first = draft.html_sha256
+    none = await rig.call("check_video", {"draft_id": str(draft.id), "presenter": "tom"})
+    assert "voiceover lines" in none and "Nothing was changed." in none
+    assert draft.html_sha256 == first
+    voice = '<audio src="assets/n1.wav" data-audio-group="voiceover" data-start="1"'
+    voice += ' data-duration="3"></audio>'
+    out = await rig.call(
+        "check_video",
+        {
+            "draft_id": str(draft.id),
+            "edits": [{"find": ">two</div>", "replace": f">two</div>{voice}"}],
+            "presenter": {"puppet": "tom", "corner": "bottom_left"},
+        },
+    )
+    assert out.startswith(f"Draft {draft.id} stored.")
+    page = rig.blobs.data[draft.html_sha256].decode()
+    assert 'data-scene="presenter"' in page and "JBPuppet.mount(tl," in page
+    refused = await rig.call("check_video", {"html": PAGE, "presenter": "tom"})
+    assert "presenter goes with a draft_id" in refused
 
 
 async def test_a_find_must_occur_exactly_once_and_nothing_lands_otherwise() -> None:

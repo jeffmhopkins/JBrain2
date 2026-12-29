@@ -151,7 +151,10 @@ a test until the owner has tried it.
   narration; a title card plays none) take
   `presenter: {puppet, corner, size}`, and a new `puppet` recipe makes a full-frame talking
   character over a background. The recipe embeds the rig and the narration's cues; the
-  page's outline lists the presenter, so `check_video` names it.
+  page's outline lists the presenter, so `check_video` names it. A hand-written page takes one
+  too, through `check_video draft_id presenter` (`puppets.add_presenter`): the box goes last
+  inside the composition root and the mount runs after the page's scripts, on the timeline the
+  page hands the renderer (owner, 2026-12-29: "add a tom presenter to the news report").
 
 ## 5. Waves
 

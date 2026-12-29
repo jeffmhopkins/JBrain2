@@ -493,3 +493,56 @@ def test_text_is_plain_and_the_stored_rig_is_capped_too(monkeypatch: pytest.Monk
     monkeypatch.setattr(pp, "MAX_RIG_BYTES", len(rig.encode()) + 10)
     with pytest.raises(pp.RigError, match="KB"):
         pp.sanitize_rig(rig)
+
+
+HAND = (
+    "<!doctype html><html><head><title>News</title></head><body>"
+    '<div id="root" data-composition-id="main" data-start="0" data-duration="12"'
+    ' data-width="1920" data-height="1080">'
+    '<div class="scene"><div>Top story</div></div>'
+    "<!-- <div> left in a comment -->"
+    '<audio src="assets/n1.wav" data-audio-group="voiceover" data-start="1" data-duration="2">'
+    "</audio>"
+    "<script>var tl = gsap.timeline({paused: true}); var s = '<div>';"
+    " window.__timelines = {main: tl};</script>"
+    "</div><footer>after</footer></body></html>"
+)
+
+
+def test_a_presenter_goes_on_a_hand_written_page() -> None:
+    _, manifest = _page()
+    out = pp.add_presenter(HAND, {"puppet": "scout", "corner": "top_left"}, manifest)
+    box = out.index('data-scene="presenter"')
+    # Last inside the root: after the page's own script, before the root's own </div>.
+    assert out.index("window.__timelines = {main: tl}") < box < out.index("<footer>")
+    assert out.rindex("</div>", 0, out.index("<footer>")) > box
+    mount = out.index("JBPuppet.mount(tl,")
+    assert out.index("<footer>") < mount < out.index("</body>")
+    assert "(window.__timelines&&window.__timelines.main)" in out
+    assert out.index(f'<script src="{pp.JB_PUPPET_PATH}">') < out.index("</head>")
+    assert 'data-duration="12"' in out[box - 200 : box + 200] and "top:2%;left:2%" in out
+    assert '"cues":[[0.1,0.4,"C"]]' in out and '"duration":12.0' in out
+    with pytest.raises(pp.PresenterError, match="already has a presenter"):
+        pp.add_presenter(out, "tom", manifest)
+
+
+def test_a_recipe_page_takes_the_recipe_presenter() -> None:
+    page, manifest = _page()
+    assert pp.add_presenter(page, "tom", manifest) == pp.with_presenter(page, "tom", manifest)
+
+
+@pytest.mark.parametrize(
+    ("page", "says"),
+    [
+        (HAND.replace("data-audio-group", "data-group"), "voiceover lines"),
+        (HAND.replace('<div id="root"', '<section id="root"', 1), "composition root"),
+        (HAND.replace("</div><footer>", "<footer>"), "composition root"),
+        (HAND.replace("data-composition-id", "data-x"), "composition root"),
+        (HAND.replace("</body>", ""), "composition root"),
+        (HAND.replace("<head><title>News</title></head>", ""), "composition root"),
+    ],
+)
+def test_a_hand_page_says_what_a_presenter_needs(page: str, says: str) -> None:
+    _, manifest = _page()
+    with pytest.raises(pp.PresenterError, match=says):
+        pp.add_presenter(page, "tom", manifest)

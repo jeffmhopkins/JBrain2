@@ -29,6 +29,8 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
+from jbrain.video import page_root
+
 JB_PUPPET_PATH = "vendor/jb-puppet.js"
 
 MAX_RIG_BYTES = 200_000
@@ -668,6 +670,75 @@ def place(page: str, markup: str, script: str) -> str:
         raise PresenterError("A presenter goes only on a recipe's page.")
     page = page[:at] + script + page[at:]
     page = page[:fin] + markup + page[fin:]
+    if JB_PUPPET_PATH not in page[: head.start()]:
+        tag = f'<script src="{JB_PUPPET_PATH}"></script>\n'
+        page = page[: head.start()] + tag + page[head.start() :]
+    return page
+
+
+_RAW_BLOCK = re.compile(r"<(script|style)\b[^>]*>.*?</\1\s*>", re.I | re.S)
+_DIV = re.compile(r"<(/?)div\b", re.I)
+_BODY_END = re.compile(r"</body\s*>", re.I)
+
+
+def _root_close(page: str) -> int:
+    """Where the composition root's own `</div>` starts, or -1. Scripts, styles and comments
+    are blanked first, so a `<div` in a script string or a comment is not counted."""
+    root = page_root.find_root(page)
+    if root is None or not root.tag.lower().startswith("<div"):
+        return -1
+    seen = page_root.visible(page)
+    seen = _RAW_BLOCK.sub(lambda m: " " * len(m.group(0)), seen)
+    depth = 1
+    for m in _DIV.finditer(seen, root.end):
+        depth += -1 if m.group(1) else 1
+        if depth == 0:
+            return m.start()
+    return -1
+
+
+def add_presenter(page: str, raw: object, manifest: dict[str, Any] | None) -> str:
+    """A puppet presenting on any video page, recipe-made or written by hand, talking over its
+    voiceover lines. On a hand-written page the box goes last inside the composition root, so
+    it draws over the page's own scenes, and the mount runs after the page's scripts, on the
+    timeline the page hands the renderer."""
+    if 'data-scene="presenter"' in page:
+        raise PresenterError("This page already has a presenter.")
+    if page.rfind(_TIMELINE + "\n</script>") > page.rfind('<div id="fin"></div>') >= 0:
+        return with_presenter(page, raw, manifest)
+    puppet, corner, size = presenter_spec(raw)
+    lines = spoken_lines(page, manifest)
+    if not lines:
+        raise PresenterError(
+            "A presenter speaks the narration: give the page its voiceover lines first (each"
+            ' <audio data-audio-group="voiceover">).'
+        )
+    root = page_root.find_root(page)
+    close = _root_close(page)
+    body = _BODY_END.search(page, max(close, 0))
+    head = _HEAD_END.search(page)
+    if root is None or close < 0 or body is None or head is None or head.start() > close:
+        raise PresenterError(
+            "A presenter needs a <head>, and the composition root as a <div> closed before </body>."
+        )
+    seconds = root.seconds()
+    key = "pp1"
+    vert, horiz = corner.split("_")
+    box = (
+        f'<div class="pp" data-scene="presenter" data-text="{htmllib.escape(puppet.name)}"'
+        f' data-start="0" data-duration="{seconds or 0:g}"'
+        f' style="position:absolute;{vert}:2%;{horiz}:2%;height:{size * 100:.1f}%;'
+        f'aspect-ratio:0.85;max-width:96%;z-index:20;pointer-events:none">'
+        f"{rig_for_page(puppet.rig, key)}</div>"
+    )
+    mount = mount_script(puppet, key, lines, seconds)
+    script = (
+        "<script>(function(tl){" + mount.strip() + "})"
+        "(window.__timelines&&window.__timelines.main);</script>\n"
+    )
+    # Spliced from the end, so the earlier offsets stay true.
+    page = page[: body.start()] + script + page[body.start() :]
+    page = page[:close] + box + page[close:]
     if JB_PUPPET_PATH not in page[: head.start()]:
         tag = f'<script src="{JB_PUPPET_PATH}"></script>\n'
         page = page[: head.start()] + tag + page[head.start() :]

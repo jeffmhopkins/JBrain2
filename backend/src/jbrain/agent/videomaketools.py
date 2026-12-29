@@ -70,7 +70,7 @@ from jbrain.models.video import (
     VideoDraftRepo,
 )
 from jbrain.storage import BlobStore
-from jbrain.video import page_root, qc
+from jbrain.video import page_root, puppets, qc
 from jbrain.video.audio_data import gl_transitions, jb_fx_reference
 from jbrain.video.recipes import (
     RECIPES,
@@ -1002,6 +1002,12 @@ def build_video_make_handlers(
                 "edits go with a draft_id alone: they change a stored draft's page. To replace"
                 " the page, give draft_id and html instead."
             )
+        presenter = arguments.get("presenter")
+        if presenter is not None and (mode != "draft_id" or replacing):
+            return (
+                "presenter goes with a draft_id (and its edits, if any): it adds a puppet to a"
+                " stored draft's page. A recipe takes it in its params."
+            )
         manifest = await current_manifest(ctx, chat)
         manifest_id = manifest.id if manifest else None
         source: str | None = None
@@ -1033,7 +1039,7 @@ def build_video_make_handlers(
                     there = await pad_text(ctx, source) if source else None
                     if there is not None:
                         page = there
-                    elif not edits:
+                    elif not edits and presenter is None:
                         return (
                             f"Draft {key} has no pad file to read"
                             + (f" ({source} is not in the pad)" if source else "")
@@ -1041,6 +1047,13 @@ def build_video_make_handlers(
                         )
                     if edits:
                         page = apply_edits(page, edits, "page")
+                    if presenter is not None:
+                        try:
+                            page = puppets.add_presenter(
+                                page, presenter, manifest.manifest if manifest else None
+                            )
+                        except (puppets.PresenterError, puppets.RigError) as exc:
+                            return f"{exc} Nothing was changed."
                 if len(page.encode()) > MAX_HTML_BYTES:
                     return "Those edits take the page over 2 MB; nothing was changed."
                 sha = await blobs.put(with_source(page, source).encode())
