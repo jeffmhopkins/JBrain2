@@ -250,7 +250,8 @@ class NoRoomError(Exception):
     alone is the answer that sends the owner looking for a shell.
 
     `model_id` is set only on an admission refusal for room, the one a caller can act on: with
-    a model's weights nearly all of the need, only a smaller model asks for less."""
+    a picture model's weights nearly all of its need, only a smaller model asks for less (a
+    track also asks for less when shorter)."""
 
     def __init__(self, message: str, *, model_id: str | None = None) -> None:
         super().__init__(message)
