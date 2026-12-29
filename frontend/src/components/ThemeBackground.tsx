@@ -5,9 +5,23 @@
 // removes one, and the phone reads the set back.
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { type ThemeBackgroundJob, api, generatedImageThumbUrl } from "../api/client";
+import {
+  type ThemeBackgroundJob,
+  type ThemeSeriesTake,
+  api,
+  generatedImageThumbUrl,
+} from "../api/client";
 import { phoneSize } from "../chatBackdrop";
-import { type Background, COUNT_MAX, DIM_MAX, DIM_MIN, IDEA_MAX, type Theme } from "../themeColors";
+import {
+  type Background,
+  COUNT_MAX,
+  DIM_MAX,
+  DIM_MIN,
+  IDEA_MAX,
+  type Palette,
+  type Theme,
+  type Vary,
+} from "../themeColors";
 import { flushThemes } from "../themeSync";
 import { PickOne } from "./PickOne";
 import { ConfirmButton, SettingSlider, SettingSwitch } from "./SettingsControls";
@@ -16,6 +30,25 @@ const POLL_MS = 4000;
 const DEFAULTS: Background = { dim: 55, idea: "", count: 4, nightly: false, images: [] };
 const HOW_MANY = ["1", "4", "10"] as const;
 const NIGHTLY_COUNTS = ["4", "6", "10"] as const;
+// What changes from picture to picture in a set (mock "3A. Pick what changes", owner pick
+// 2026-12-29), so ten from one idea are a series you can tell apart.
+const VARY_LABELS: { key: Vary; label: string; what: string }[] = [
+  { key: "color", label: "Main color", what: "a different main color" },
+  { key: "time", label: "Time of day", what: "a different time of day" },
+  { key: "season", label: "Season", what: "a different season" },
+  { key: "look", label: "Look", what: "a different look" },
+  { key: "none", label: "Nothing", what: "a different light" },
+];
+
+type Gen = { idea: string; count: string; vary: Vary; palette: Palette };
+// A picture's idea, read from the box: undefined while it's read, null for a photo.
+type Peek = { id: string; idea: string | null | undefined };
+
+function swatch(t: ThemeSeriesTake): string {
+  return t.hue === null
+    ? "var(--surface-2)"
+    : `linear-gradient(160deg, hsl(${t.hue} 45% 38%), hsl(${t.hue} 35% 12%))`;
+}
 
 function summary(bg: Background | undefined): string {
   const n = bg?.images.length ?? 0;
@@ -46,7 +79,11 @@ export function ThemeBackground({
   const bg = theme.background;
   const [open, setOpen] = useState(false);
   const [dim, setDim] = useState(bg?.dim ?? DEFAULTS.dim);
-  const [gen, setGen] = useState<{ idea: string; count: string } | null>(null);
+  const [gen, setGen] = useState<Gen | null>(null);
+  const [peek, setPeek] = useState<Peek | null>(null);
+  const [ideas, setIdeas] = useState<string[] | null>(null);
+  const [thinking, setThinking] = useState(false);
+  const [plan, setPlan] = useState<ThemeSeriesTake[]>([]);
   const [jobs, setJobs] = useState<ThemeBackgroundJob[]>([]);
   const [available, setAvailable] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -94,6 +131,63 @@ export function ThemeBackground({
     };
   }, [open, theme.id, onSynced, following]);
 
+  const planKey = gen ? `${gen.count}:${gen.vary}:${gen.palette}` : "";
+  // The series shown before it's made: the box's own plan, so the labels are what it draws.
+  useEffect(() => {
+    if (!planKey) return;
+    const [count = "1", vary = "none", palette = "wheel"] = planKey.split(":");
+    if (count === "1") {
+      setPlan([]);
+      return;
+    }
+    let live = true;
+    api
+      .themeBackgroundSeries(theme.id, { count: Number(count), vary, palette })
+      .then((got) => live && setPlan(got))
+      .catch(() => live && setPlan([]));
+    return () => {
+      live = false;
+    };
+  }, [planKey, theme.id]);
+
+  async function think(draft: string) {
+    setThinking(true);
+    try {
+      await flushThemes();
+      setIdeas(await api.suggestThemeIdeas(theme.id, draft));
+    } catch {
+      setIdeas([]);
+    } finally {
+      setThinking(false);
+    }
+  }
+
+  function openGen(idea: string) {
+    setPeek(null);
+    setGen({
+      idea,
+      count: String(bg?.count ?? 4),
+      vary: bg?.vary ?? "color",
+      palette: bg?.palette ?? "wheel",
+    });
+    if (ideas === null) void think(idea);
+  }
+
+  async function look(id: string) {
+    if (peek?.id === id) {
+      setPeek(null);
+      return;
+    }
+    setPeek({ id, idea: undefined });
+    try {
+      const idea = await api.themePictureIdea(theme.id, id);
+      setPeek((p) => (p?.id === id ? { id, idea } : p));
+    } catch (e) {
+      setPeek(null);
+      setError(why(e));
+    }
+  }
+
   function save(patch: Partial<Background>, now = false) {
     onSave({ ...DEFAULTS, ...bg, ...patch, size: phoneSize() }, now);
   }
@@ -118,9 +212,16 @@ export function ThemeBackground({
     const idea = gen.idea.trim().replace(/\s+/g, " ").slice(0, IDEA_MAX);
     const count = Number(gen.count);
     if (!idea) return;
-    save({ idea }, true);
+    // Kept on the theme, so the nightly set varies the same way.
+    save({ idea, vary: gen.vary, palette: gen.palette }, true);
     await act(async () => {
-      const got = await api.generateThemeBackground(theme.id, { idea, count, size: phoneSize() });
+      const got = await api.generateThemeBackground(theme.id, {
+        idea,
+        count,
+        size: phoneSize(),
+        vary: count > 1 ? gen.vary : "none",
+        palette: gen.palette,
+      });
       setJobs(got.jobs);
       setGen(null);
     });
@@ -187,13 +288,21 @@ export function ThemeBackground({
                 Pictures · {images.length}
                 {images.length > 1 && <span> · a new one for each conversation</span>}
               </p>
+              {images.length > 0 && <p className="sl-hint">Tap a picture to see its idea.</p>}
               <div className="th-bg-grid">
                 {images.map((id, i) => (
                   <div
                     key={id}
-                    className="th-bg-t"
+                    className={`th-bg-t${peek?.id === id ? " on" : ""}`}
                     style={{ backgroundImage: `url("${generatedImageThumbUrl(id)}")` }}
                   >
+                    <button
+                      type="button"
+                      className="th-bg-look"
+                      aria-label={`Picture ${i + 1}: see its idea`}
+                      aria-pressed={peek?.id === id}
+                      onClick={() => void look(id)}
+                    />
                     <button
                       type="button"
                       className="th-bg-x"
@@ -224,9 +333,7 @@ export function ThemeBackground({
                   className="th-bg-add"
                   disabled={busy || !!making || available === false}
                   aria-expanded={!!gen}
-                  onClick={() =>
-                    setGen(gen ? null : { idea: bg?.idea ?? "", count: String(bg?.count ?? 4) })
-                  }
+                  onClick={() => (gen ? setGen(null) : openGen(bg?.idea ?? ""))}
                 >
                   <span aria-hidden="true">✦</span>
                   Generate
@@ -244,6 +351,36 @@ export function ThemeBackground({
                   if (file) void act(() => api.addThemePhoto(theme.id, file, phoneSize()));
                 }}
               />
+              {peek && (
+                <div className="th-bg-peek" aria-live="polite">
+                  {peek.idea === undefined ? (
+                    <p className="sl-hint">Reading its idea…</p>
+                  ) : peek.idea === null ? (
+                    <p className="sl-hint">This one is a photo, so it wasn't made from an idea.</p>
+                  ) : (
+                    <>
+                      <p className="th-bg-peek-l">Made from this idea</p>
+                      <p className="th-bg-peek-idea">{peek.idea}</p>
+                    </>
+                  )}
+                  <span className="sl-btns">
+                    <button type="button" className="sl-btn-sm ghost" onClick={() => setPeek(null)}>
+                      Close
+                    </button>
+                    <span className="sl-btns-gap" />
+                    {typeof peek.idea === "string" && (
+                      <button
+                        type="button"
+                        className="sl-btn-sm th-primary"
+                        disabled={!!making || available === false}
+                        onClick={() => openGen(peek.idea as string)}
+                      >
+                        Use this idea
+                      </button>
+                    )}
+                  </span>
+                </div>
+              )}
               {available === false && (
                 <p className="sl-hint">
                   This box has no image model, so pictures can't be made here. Photos still work.
@@ -274,16 +411,88 @@ export function ThemeBackground({
                       onChange={(e) => setGen({ ...gen, idea: e.target.value })}
                     />
                   </label>
+                  <div className="th-bg-ideas">
+                    <span className="th-bg-ideas-h">
+                      <span>Suggestions for this theme</span>
+                      <button
+                        type="button"
+                        className="sl-btn-sm ghost"
+                        disabled={thinking}
+                        onClick={() => void think(gen.idea)}
+                      >
+                        {thinking ? "Thinking…" : "More ideas"}
+                      </button>
+                    </span>
+                    {ideas?.map((idea) => (
+                      <button
+                        key={idea}
+                        type="button"
+                        className="th-bg-idea"
+                        onClick={() => setGen({ ...gen, idea })}
+                      >
+                        {idea}
+                      </button>
+                    ))}
+                    {ideas?.length === 0 && !thinking && (
+                      <p className="sl-hint">No suggestions right now. Try More ideas again.</p>
+                    )}
+                  </div>
                   <PickOne
                     label="How many"
                     value={gen.count as (typeof HOW_MANY)[number]}
                     onPick={(k) => setGen({ ...gen, count: k })}
                     options={HOW_MANY.map((k) => ({ key: k, label: k }))}
                   />
+                  {gen.count !== "1" && (
+                    <>
+                      <PickOne
+                        label="Each picture differs by"
+                        value={gen.vary}
+                        onPick={(k) => setGen({ ...gen, vary: k })}
+                        options={VARY_LABELS.map((v) => ({ key: v.key, label: v.label }))}
+                      />
+                      {gen.vary === "color" && (
+                        <span className="th-bg-ideas-h">
+                          <span>
+                            {gen.palette === "theme"
+                              ? "Colors from this theme"
+                              : "Colors spread around the wheel"}
+                          </span>
+                          <button
+                            type="button"
+                            className="sl-btn-sm ghost"
+                            onClick={() =>
+                              setGen({
+                                ...gen,
+                                palette: gen.palette === "theme" ? "wheel" : "theme",
+                              })
+                            }
+                          >
+                            {gen.palette === "theme"
+                              ? "Use the full wheel"
+                              : "Use the theme's colors"}
+                          </button>
+                        </span>
+                      )}
+                      {plan.length > 0 && gen.vary !== "none" && (
+                        <ul className="th-bg-series" aria-label="How each picture differs">
+                          {plan.map((t, i) => (
+                            // biome-ignore lint/suspicious/noArrayIndexKey: one per picture, in order.
+                            <li key={i}>
+                              <span className="th-bg-sw" style={{ background: swatch(t) }} />
+                              <span>{t.label}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </>
+                  )}
                   <p className="sl-hint">
-                    Made at this phone's screen size, {size.w} × {size.h}, each a different take on
-                    the idea, with the busy parts kept away from the message box and the chat text.
-                    They're made on the box while you keep chatting, and show up here as they
+                    Made at this phone's screen size, {size.w} × {size.h}
+                    {gen.count === "1"
+                      ? ""
+                      : `, each with ${VARY_LABELS.find((v) => v.key === gen.vary)?.what ?? "its own take"}`}
+                    . They're made on the box while you keep chatting, and show up here as they
                     finish.
                   </p>
                   <span className="sl-btns">
@@ -306,7 +515,7 @@ export function ThemeBackground({
                 title="New pictures every night"
                 sub={
                   bg?.nightly
-                    ? `A fresh set of ${bg.count} from the idea at 2:30 AM. Chats you've opened keep theirs; if a night fails, today's set stays.`
+                    ? `A fresh set of ${bg.count} from the idea at 2:30 AM, each with ${VARY_LABELS.find((v) => v.key === (bg.vary ?? "color"))?.what}, shifted a little each night. Chats you've opened keep theirs; if a night fails, today's set stays.`
                     : "A fresh set from the idea, made at 2:30 AM"
                 }
                 checked={bg?.nightly ?? false}

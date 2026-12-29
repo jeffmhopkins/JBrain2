@@ -2159,7 +2159,16 @@ export interface ThemeOut {
     size?: { w: number; h: number };
     images: string[];
     next?: number;
+    vary?: "color" | "time" | "season" | "look" | "none";
+    palette?: "wheel" | "theme";
   };
+}
+
+/** One picture's place in a series: what changes in it, and its swatch's hue (none for a
+ *  look, which has no color of its own). */
+export interface ThemeSeriesTake {
+  label: string;
+  hue: number | null;
 }
 
 /** A set of background pictures being made on the box (api/themes.py). */
@@ -8905,13 +8914,50 @@ export const api = {
   /** Start making `count` background pictures from `idea`; they join the set as each lands. */
   async generateThemeBackground(
     id: string,
-    body: { idea: string; count: number; size?: { w: number; h: number } },
+    body: {
+      idea: string;
+      count: number;
+      size?: { w: number; h: number };
+      vary?: "color" | "time" | "season" | "look" | "none";
+      palette?: "wheel" | "theme";
+    },
   ): Promise<ThemeBackgroundJobs> {
     const response = await request(
       `/api/themes/${encodeURIComponent(id)}/background/generate`,
       jsonInit("POST", body),
     );
     return (await response.json()) as ThemeBackgroundJobs;
+  },
+
+  /** How a set of `count` would differ, picture by picture: the plan generate draws from. */
+  async themeBackgroundSeries(
+    id: string,
+    q: { count: number; vary: string; palette: string },
+  ): Promise<ThemeSeriesTake[]> {
+    const qs = new URLSearchParams({
+      count: String(q.count),
+      vary: q.vary,
+      palette: q.palette,
+    });
+    const response = await request(`/api/themes/${encodeURIComponent(id)}/background/series?${qs}`);
+    return ((await response.json()) as { takes: ThemeSeriesTake[] }).takes;
+  },
+
+  /** The idea one of the theme's pictures was made from; null for a photo. */
+  async themePictureIdea(id: string, imageId: string): Promise<string | null> {
+    const response = await request(
+      `/api/themes/${encodeURIComponent(id)}/background/${encodeURIComponent(imageId)}/idea`,
+    );
+    return ((await response.json()) as { idea: string | null }).idea;
+  },
+
+  /** Three ideas for the theme's pictures, from its colors and the owner's earlier ideas. */
+  async suggestThemeIdeas(id: string, draft: string): Promise<string[]> {
+    const response = await request(
+      `/api/themes/${encodeURIComponent(id)}/background/ideas`,
+      jsonInit("POST", { draft }),
+    );
+    return ((await response.json()) as { ideas: string[] }).ideas;
   },
 
   async themeBackgroundJobs(): Promise<ThemeBackgroundJobs> {

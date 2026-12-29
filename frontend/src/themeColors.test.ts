@@ -6,6 +6,7 @@ import {
   COLOR_KEYS,
   type Colors,
   STYLESHEET_THEMES,
+  asBackground,
   asColors,
   checks,
   contrast,
@@ -72,6 +73,17 @@ describe("color math", () => {
   it("tells light from dark by the background", () => {
     expect(isLightColors(theme("paper"))).toBe(true);
     expect(isLightColors(theme("midnight"))).toBe(false);
+  });
+
+  it("a background keeps how its set varies, and drops a value it doesn't know", () => {
+    const base = { dim: 55, idea: "dunes", count: 4, nightly: true, images: [] };
+    expect(asBackground({ ...base, vary: "season", palette: "theme" })).toMatchObject({
+      vary: "season",
+      palette: "theme",
+    });
+    const odd = asBackground({ ...base, vary: "mood", palette: "rainbow" });
+    expect(odd && "vary" in odd).toBe(false);
+    expect(odd && "palette" in odd).toBe(false);
   });
 
   it("asColors wants all twelve, as hex", () => {

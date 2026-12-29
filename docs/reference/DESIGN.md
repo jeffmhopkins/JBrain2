@@ -108,8 +108,19 @@ Dual theme, dark-first. Implementation:
   (`jbrain/theme_backgrounds.py`); the prompt asks for a lower half that is deeper and calmer.
   It describes only the picture, never the interface or what to leave out: the image model
   (no negative prompt) draws whatever is named, so naming a message box or a watermark drew
-  them, and an idea's own "no …" clauses are taken out before it is drawn. *New pictures every night* makes a fresh set of the theme's
-  count from its idea at 02:30 owner-local (the `nightly_theme_backgrounds` automation on
+  them, and an idea's own "no …" clauses are taken out before it is drawn. A set of more than
+  one is a series (owner, 2026-12-29; mock "3A. Pick what changes"): *Each picture differs by*
+  picks one thing that changes from picture to picture, its main color (from a fixed wheel,
+  or *Use the theme's colors* for the theme's five accents by name), time of day, season or
+  look, or *Nothing* for the older lighting takes, spread evenly so four are as far apart as
+  ten (`jbrain/theme_series.py`). Swatches under the picker show the box's own plan
+  (`GET …/background/series`), and the choice is kept on the theme for the nightly set, which
+  turns the list three places a night. Tapping a picture shows the idea it was made from
+  (`GET …/background/{image}/idea`, read back from its stored prompt; a photo has none) with
+  *Use this idea*, and the Generate form offers three suggestions written by the box's model
+  from the theme's colors and earlier ideas (`POST …/background/ideas`, the `theme.ideas`
+  small-slot one-shot, `jbrain/theme_ideas.py`), with *More ideas*. *New pictures every
+  night* makes a fresh set of the theme's count from its idea at 02:30 owner-local (the `nightly_theme_backgrounds` automation on
   Ops; clear of the 01:00 tool review, the 02:13 wiki jobs and the tasks from 03:00); a set
   replaces the old only once one picture is made, so a failed night keeps today's, and a
   replaced picture a chat still wears is kept for that chat. Removing a picture by hand

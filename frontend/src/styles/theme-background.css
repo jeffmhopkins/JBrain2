@@ -1,0 +1,197 @@
+/* ===== A theme's chat background (components/ThemeBackground.tsx; DESIGN.md "Theming") ===== */
+/* The chat background row (ThemeBackground.tsx): up to three of the set's pictures fanned
+   where a color row has its dot, then the set itself, phone-shaped, in a grid. */
+.th-bg-thumbs {
+  flex: none;
+  display: flex;
+  width: 46px;
+  height: 36px;
+  position: relative;
+}
+.th-bg-thumbs i {
+  position: absolute;
+  top: 0;
+  width: 18px;
+  height: 36px;
+  border-radius: 4px;
+  background: var(--surface-2) center / cover no-repeat;
+  border: 1px solid var(--surface);
+}
+.th-bg-thumbs i:nth-child(1) {
+  left: 0;
+}
+.th-bg-thumbs i:nth-child(2) {
+  left: 13px;
+}
+.th-bg-thumbs i:nth-child(3) {
+  left: 26px;
+}
+.th-bg-none {
+  width: 18px;
+  height: 36px;
+  border-radius: 4px;
+  border: 1px dashed var(--border);
+}
+.th-bg-ends {
+  display: flex;
+  justify-content: space-between;
+  margin: calc(-4px * var(--font-scale)) 0 0;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+.th-bg-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: calc(8px * var(--font-scale));
+}
+.th-bg-t,
+.th-bg-add {
+  position: relative;
+  aspect-ratio: 9 / 20;
+  border-radius: 10px;
+}
+.th-bg-t {
+  background: var(--surface-2) center / cover no-repeat;
+  border: 1px solid var(--border);
+}
+.th-bg-wait {
+  animation: th-bg-wait 1.6s ease-in-out infinite;
+}
+@keyframes th-bg-wait {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .th-bg-wait {
+    animation: none;
+  }
+}
+/* A 44px tap target around a small round mark, so it doesn't cover the picture. */
+.th-bg-x {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: none;
+  color: var(--text);
+}
+.th-bg-x span {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
+  font-size: 16px;
+  line-height: 1;
+}
+.th-bg-add {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  background: none;
+  border: 1px dashed var(--border);
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-secondary);
+}
+.th-bg-add span {
+  font-size: 18px;
+  color: var(--steel-text, var(--steel));
+}
+.th-bg-add:disabled {
+  opacity: 0.45;
+}
+.th-bg-gen textarea {
+  resize: none;
+}
+/* The whole picture is the tap that shows its idea; the remove mark sits above it. */
+.th-bg-look {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  padding: 0;
+}
+.th-bg-t.on {
+  outline: 2px solid var(--steel-text, var(--steel));
+  outline-offset: 1px;
+}
+.th-bg-peek {
+  display: flex;
+  flex-direction: column;
+  gap: calc(6px * var(--font-scale));
+  padding: calc(10px * var(--font-scale)) calc(12px * var(--font-scale));
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+.th-bg-peek p {
+  margin: 0;
+}
+.th-bg-peek-l {
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+.th-bg-peek-idea {
+  color: var(--text);
+  line-height: 1.4;
+}
+.th-bg-ideas {
+  display: flex;
+  flex-direction: column;
+  gap: calc(6px * var(--font-scale));
+}
+.th-bg-ideas-h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(8px * var(--font-scale));
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+}
+.th-bg-idea {
+  min-height: 44px;
+  padding: calc(8px * var(--font-scale)) calc(12px * var(--font-scale));
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-secondary);
+  line-height: 1.35;
+  text-align: left;
+}
+/* The set before it's made: one swatch per picture, labelled with what changes in it. */
+.th-bg-series {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: calc(6px * var(--font-scale));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.th-bg-series li {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+  text-align: center;
+  line-height: 1.2;
+}
+.th-bg-series .th-bg-sw {
+  aspect-ratio: 9 / 14;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+}

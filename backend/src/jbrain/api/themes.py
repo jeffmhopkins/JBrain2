@@ -12,21 +12,25 @@ other phone had deleted, or drop what it had just added. A background's pictures
 added and removed by their own routes here (theme_store.py says why).
 """
 
-from typing import Annotated
+from typing import Annotated, cast
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Request
+import structlog
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.datastructures import UploadFile as StarletteUploadFile
 
 from jbrain.api.deps import PrincipalDep, owner_only
 from jbrain.api.images import sniff_image_type
 from jbrain.api.notes import ctx_for
+from jbrain.llm import LlmRouter
 from jbrain.theme_backgrounds import (
     PHOTO_MAX_BYTES,
     BackgroundPainter,
     Busy,
     NotAvailable,
 )
+from jbrain.theme_ideas import suggest
+from jbrain.theme_series import Palette, Vary, series
 from jbrain.theme_store import (
     COUNT_MAX,
     ID_PATTERN,
@@ -41,6 +45,7 @@ from jbrain.theme_store import (
     TooManyThemes,
 )
 
+log = structlog.get_logger(__name__)
 router = APIRouter(dependencies=[Depends(owner_only)])
 # The multipart framing around the photo itself.
 _FORM_SLACK = 64 * 1024
@@ -121,6 +126,8 @@ class GenerateBody(BaseModel):
     idea: str = Field(min_length=1, max_length=IDEA_MAX)
     count: int = Field(ge=1, le=COUNT_MAX)
     size: Size | None = None
+    vary: Vary = "none"
+    palette: Palette = "wheel"
 
 
 class JobOut(BaseModel):
@@ -177,10 +184,18 @@ async def generate(
     """Start making `count` pictures from `idea`, added to the theme's set as each lands. The
     chat goes on meanwhile; GET /themes/backgrounds/jobs says how far it got."""
     p = _painter(painter)
-    if all(t.id != theme_id for t in await store.themes(ctx_for(principal))):
+    theme = next((t for t in await store.themes(ctx_for(principal)) if t.id == theme_id), None)
+    if theme is None:
         raise HTTPException(status_code=404, detail="no such theme")
+    plan = series(body.vary, body.count, palette=body.palette, colors=theme.colors)
     try:
-        await p.start(theme_id, " ".join(body.idea.split()), body.count, body.size)
+        await p.start(
+            theme_id,
+            " ".join(body.idea.split()),
+            body.count,
+            body.size,
+            takes=[t.phrase for t in plan],
+        )
     except NotAvailable:
         raise HTTPException(
             status_code=409, detail="This box has no image model to make pictures with."
@@ -254,6 +269,83 @@ async def remove_picture(
     except NoSuchTheme:
         raise HTTPException(status_code=404, detail="no such theme") from None
     return Themes(themes=await store.themes(ctx_for(principal)))
+
+
+class TakeOut(BaseModel):
+    label: str
+    hue: int | None
+
+
+class Series(BaseModel):
+    takes: list[TakeOut]
+
+
+@router.get("/themes/{theme_id}/background/series")
+async def read_series(
+    theme_id: ThemeId,
+    principal: PrincipalDep,
+    store: ThemeStoreDep,
+    count: Annotated[int, Query(ge=1, le=COUNT_MAX)] = 4,
+    vary: Vary = "color",
+    palette: Palette = "wheel",
+) -> Series:
+    """How a set of `count` would differ, picture by picture, for the phone to show before
+    it's made. The same plan generate draws from."""
+    theme = next((t for t in await store.themes(ctx_for(principal)) if t.id == theme_id), None)
+    if theme is None:
+        raise HTTPException(status_code=404, detail="no such theme")
+    plan = series(vary, count, palette=palette, colors=theme.colors)
+    return Series(takes=[TakeOut(label=t.label, hue=t.hue) for t in plan])
+
+
+class Idea(BaseModel):
+    # None for a photo: it wasn't made from an idea.
+    idea: str | None
+
+
+@router.get("/themes/{theme_id}/background/{image_id}/idea")
+async def read_idea(theme_id: ThemeId, image_id: ImageId, painter: PainterDep) -> Idea:
+    """The idea one of the theme's pictures was made from, to make more like it."""
+    try:
+        return Idea(idea=await _painter(painter).idea_for(theme_id, image_id))
+    except NoSuchTheme:
+        raise HTTPException(status_code=404, detail="no such picture") from None
+
+
+class IdeasBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # The idea being written, so one suggestion can be a variation of it.
+    draft: str = Field(default="", max_length=IDEA_MAX)
+
+
+class Ideas(BaseModel):
+    ideas: list[str]
+
+
+@router.post("/themes/{theme_id}/background/ideas")
+async def suggest_ideas(
+    theme_id: ThemeId,
+    body: IdeasBody,
+    request: Request,
+    principal: PrincipalDep,
+    store: ThemeStoreDep,
+) -> Ideas:
+    """Three ideas for this theme's pictures, from its colors and the owner's earlier ideas."""
+    themes = await store.themes(ctx_for(principal))
+    theme = next((t for t in themes if t.id == theme_id), None)
+    if theme is None:
+        raise HTTPException(status_code=404, detail="no such theme")
+    earlier = [t.background.idea for t in themes if t.background and t.background.idea]
+    try:
+        llm = cast(LlmRouter, request.app.state.llm_router)
+        ideas = await suggest(llm, theme.colors, body.draft, earlier)
+    except Exception as e:  # noqa: BLE001 - the router's typed refusals and faults alike
+        log.warning("themes.ideas_failed", error=repr(e))
+        ideas = []
+    if not ideas:
+        raise HTTPException(status_code=503, detail="Couldn't think of ideas right now.")
+    return Ideas(ideas=ideas)
 
 
 class PickBody(BaseModel):

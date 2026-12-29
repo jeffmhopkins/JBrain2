@@ -25,6 +25,7 @@ EXPECTED_TASKS = {
     "research.title",
     "session.title",
     "tasks.rule",
+    "theme.ideas",
     "music.title",
     "music.lyrics",
     "agent.script_repair",

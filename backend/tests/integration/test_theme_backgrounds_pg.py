@@ -51,9 +51,15 @@ async def test_pictures_are_hidden_owner_rows_swept_by_age(
     assert not {made, photo} & set(await rows.older_than(datetime.now(UTC) - timedelta(days=1)))
     assert {made, photo} <= set(await rows.older_than(datetime.now(UTC) + timedelta(days=1)))
 
-    # A non-owner context finds and deletes nothing.
+    # A made picture's prompt reads back for "use this idea"; a photo has none.
+    assert await rows.prompt(made) == "tide pools"
+    assert await rows.prompt(photo) is None
+    assert await rows.prompt("not-a-uuid") is None
+
+    # A non-owner context finds and deletes nothing, and reads no prompt.
     outsider = SqlPictureRows(FsBlobStore(tmp_path), repo, maker, NON_OWNER)
     assert await outsider.older_than(datetime.now(UTC) + timedelta(days=1)) == []
+    assert await outsider.prompt(made) is None
     assert await outsider.delete([made, photo]) == 0
 
     assert await rows.delete([made, photo, "not-a-uuid"]) == 2

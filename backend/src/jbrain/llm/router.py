@@ -133,6 +133,9 @@ TASK_DEFAULTS: dict[str, str] = {
     # on the task editor's "say it". A one-shot like the chat title: it follows agent.turn, in
     # the small slot.
     "tasks.rule": DEFAULT_SPEC,
+    # Suggesting ideas for a theme's background pictures (theme_ideas.py): a one-shot like the
+    # chat title, following agent.turn in the small slot.
+    "theme.ideas": DEFAULT_SPEC,
     # Naming a track from the Music launcher (music/title.py): a song title from its lyrics, or
     # its style when instrumental. It follows agent.turn like the report title and runs in the
     # small slot, so it never evicts the chat's primed prefix. jerv's own tracks need no call:
@@ -219,6 +222,7 @@ TASK_REASONING_BUCKET: dict[str, str] = {
     "research.title": "low",
     "session.title": "low",
     "tasks.rule": "low",
+    "theme.ideas": "low",
     "music.title": "low",
     "music.lyrics": "low",
     "door.reply": "low",
@@ -278,6 +282,7 @@ _FOLLOW_PRIMARY_MODEL = frozenset(
         "research.title",
         "session.title",
         "tasks.rule",
+        "theme.ideas",
         "music.title",
         "music.lyrics",
         "door.reply",

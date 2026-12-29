@@ -237,3 +237,74 @@ def test_removing_the_background_takes_its_pictures_and_picks(client: Box) -> No
     _put(test_client, _theme())
     assert test_client.get("/api/themes").json()["themes"][0]["background"] is None
     assert test_client.delete("/api/themes/mine-gone/background").status_code == 200
+
+
+def test_a_series_is_shown_before_it_is_made_and_drawn_as_shown(client: Box) -> None:
+    test_client, store = client
+    painter, _ = _painter(test_client, store, FakeRenderer())
+    url = "/api/themes/mine-a/background/series"
+    assert test_client.get(url).status_code == 404
+    _put(test_client, _theme())
+    got = test_client.get(url, params={"count": 4, "vary": "color"}).json()["takes"]
+    assert [t["label"] for t in got] == ["deep teal", "ember orange", "rose", "slate blue"]
+    assert all(isinstance(t["hue"], int) for t in got)
+    looks = test_client.get(url, params={"count": 2, "vary": "look"}).json()["takes"]
+    assert [t["hue"] for t in looks] == [None, None]
+    for bad in ({"count": 11}, {"vary": "mood"}, {"palette": "rainbow"}):
+        assert test_client.get(url, params=bad).status_code == 422
+    body = {"idea": "dunes", "count": 4, "vary": "color"}
+    assert test_client.post("/api/themes/mine-a/background/generate", json=body).status_code == 202
+    [job] = asyncio.run(painter.jobs())
+    assert job.takes == [f"in {t['label']} tones" for t in got]
+
+
+def test_a_pictures_idea_comes_back_for_making_more_like_it(client: Box) -> None:
+    test_client, store = client
+    painter, _ = _painter(test_client, store, FakeRenderer())
+    _put(test_client, _theme(background={"dim": 40}))
+    asyncio.run(painter.start("mine-a", "dunes at noon", 1, None, takes=["in rose tones"]))
+    for job in asyncio.run(painter.jobs()):
+        asyncio.run(painter._work(job))  # noqa: SLF001
+    [made] = test_client.get("/api/themes").json()["themes"][0]["background"]["images"]
+    assert test_client.get(f"/api/themes/mine-a/background/{made}/idea").json() == {
+        "idea": "dunes at noon"
+    }
+    other = "00000000-0000-0000-0000-000000000099"
+    assert test_client.get(f"/api/themes/mine-a/background/{other}/idea").status_code == 404
+
+
+class _FakeLlm:
+    def __init__(self, text: str | Exception) -> None:
+        self.text = text
+        self.calls: list[dict[str, Any]] = []
+
+    async def complete(self, task: str, **kw: Any) -> Any:
+        self.calls.append({"task": task, **kw})
+        if isinstance(self.text, Exception):
+            raise self.text
+        return type("R", (), {"text": self.text})()
+
+
+def test_ideas_are_suggested_from_the_themes_colors_and_earlier_ideas(client: Box) -> None:
+    test_client, _store = client
+    app = cast(FastAPI, test_client.app)
+    url = "/api/themes/mine-a/background/ideas"
+    assert test_client.post(url, json={}).status_code == 404
+    _put(test_client, _theme(background={"idea": "tide pools"}))
+    llm = _FakeLlm(
+        '{"ideas": ["Low hills under a violet sky.", "Ocean swell, no boats", "Low hills '
+        'under a violet sky"]}'
+    )
+    app.state.llm_router = llm
+    got = test_client.post(url, json={"draft": "misty  ridge"})
+    assert got.status_code == 200
+    # Cleaned, a "no …" taken off, and a repeat dropped.
+    assert got.json() == {"ideas": ["Low hills under a violet sky", "Ocean swell"]}
+    [call] = llm.calls
+    assert call["task"] == "theme.ideas"
+    assert '"writing_now": "misty ridge"' in call["user_text"]
+    assert "tide pools" in call["user_text"]
+    for broken in ("not json", RuntimeError("model is off")):
+        app.state.llm_router = _FakeLlm(broken)
+        assert test_client.post(url, json={}).status_code == 503
+    assert test_client.post(url, json={"draft": "x" * 301}).status_code == 422
