@@ -418,7 +418,8 @@ export function Omnibox({
   // keeping the words so far in the box. Where the mic always shows, there is nothing to hold.
   const [micShown, setMicShown] = useState(readMicShown);
   const micLive = dictation.state !== "off" || dictation.opening;
-  const hold = useHold(dictation.supported && !micAlways, () => {
+  const canHold = dictation.supported && !micAlways;
+  const hold = useHold(canHold, () => {
     const hide = micShown || micLive;
     if (hide && micLive) dictation.stop();
     setMicShown(!hide);
@@ -1072,7 +1073,7 @@ export function Omnibox({
                     sendMidTurn ? "Send to jerv now" : busy ? "Send when jerv finishes" : "Send"
                   }
                   aria-disabled={nothingToSend || undefined}
-                  disabled={(busy && nothingToSend) || (nothingToSend && !dictation.supported)}
+                  disabled={(busy && nothingToSend) || (nothingToSend && !canHold)}
                   {...hold.props(tapSend)}
                 >
                   <SendIcon size={24} />

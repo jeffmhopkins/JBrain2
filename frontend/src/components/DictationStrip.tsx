@@ -50,7 +50,7 @@ export function useHold(enabled: boolean, onHold: () => void): Hold {
   const fired = useRef(false);
   const holdId = useRef(0);
 
-  // A hold in progress when the composer goes away must not start the mic afterwards.
+  // A hold in progress when the composer goes away must not fire afterwards.
   useEffect(
     () => () => {
       if (timer.current) clearTimeout(timer.current);
@@ -79,6 +79,8 @@ export function useHold(enabled: boolean, onHold: () => void): Hold {
     props: (onTap) => ({
       onPointerDown: (e) => {
         if (!enabled || e.button > 0) return;
+        // A second finger mid-hold starts over, so one hold can never fire twice.
+        release();
         fired.current = false;
         holdId.current += 1;
         ringTimer.current = setTimeout(() => {

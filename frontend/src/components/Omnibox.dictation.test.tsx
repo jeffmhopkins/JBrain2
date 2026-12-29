@@ -446,13 +446,15 @@ describe("Omnibox hold-to-dictate", () => {
   it("leaves focus in the box when a dictation button is pressed, so the keyboard stays up", () => {
     // A press that moves focus is a mousedown left to run; fireEvent returns false once one
     // was canceled.
-    const { rerender } = render(box({ micAlways: true }));
+    // A hold left the mic shown, so both it and an empty box's Send can be pressed.
+    localStorage.setItem("jbrain.omniboxMicShown", "1");
+    const { rerender } = render(box());
     expect(fireEvent.mouseDown(screen.getByRole("button", { name: "Start listening" }))).toBe(
       false,
     );
     expect(fireEvent.mouseDown(screen.getByRole("button", { name: "Send" }))).toBe(false);
     fake.state = "listening";
-    rerender(box({ micAlways: true }));
+    rerender(box());
     expect(fireEvent.mouseDown(screen.getByRole("button", { name: "Pause listening" }))).toBe(
       false,
     );
