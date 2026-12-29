@@ -154,6 +154,52 @@ describe("Watched devices on Home network", () => {
     expect(screen.getByText("· 100%")).toBeInTheDocument();
   });
 
+  it("shows the downtime beside the uptime, as the owner's screenshot day reads", async () => {
+    // Added at 1:23 PM, online 1:24 PM → 3:09 PM and 5:44 PM → now, at 5:57 PM.
+    const at = (h: number, m: number, sec = 0) => new Date(2026, 11, 29, h, m, sec).getTime();
+    const now = at(17, 57);
+    const spans = [
+      { online_at: iso(at(17, 44)), last_seen_at: iso(now), offline_at: null, closed_at: null },
+      {
+        online_at: iso(at(13, 24)),
+        last_seen_at: iso(at(15, 9)),
+        offline_at: iso(at(15, 9)),
+        closed_at: iso(at(15, 14)),
+      },
+    ];
+    const pixel = device({
+      created_at: iso(at(13, 23, 50)),
+      state_since: iso(at(17, 44)),
+      last_seen_at: iso(now - 10_000),
+      spans,
+    });
+    vi.mocked(api.lanDevices).mockResolvedValue(
+      list([pixel], { now: iso(now), watch: { state: "ok", at: iso(now), checked_at: iso(now) } }),
+    );
+    vi.mocked(api.lanDeviceSpans).mockResolvedValue(spans);
+    render(<HomeNetworkScreen />);
+    await flush();
+    // The overview lane, over its 24 h: the share, then the time offline.
+    expect(screen.getByText("· 43% · 2h 35m off")).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: /Jeff's Pixel/ })[0] as HTMLElement);
+    await flush();
+    expect(screen.getByText("1 h 58 min online · 2 h 35 min offline")).toBeInTheDocument();
+    // Today's lane: 43%, with 2h 35m under it; a day before it was added is a dash.
+    const today = screen.getByRole("button", { name: /^Today/, pressed: true });
+    expect(today).toHaveTextContent("43%2h 35m");
+    const yesterday = screen.getByRole("button", { name: /^Yest\./ });
+    expect(yesterday).toHaveTextContent("——");
+    // The gap is a row between the two stretches, newest first.
+    const rows = Array.from(document.querySelectorAll(".lan-list .lan-away")).map(
+      (r) => r.textContent,
+    );
+    expect(rows).toEqual([
+      "5:44 PM → now13 min",
+      "3:09 PM → 5:44 PMoffline2 h 35 min",
+      "1:24 PM → 3:09 PM1 h 45 min",
+    ]);
+  });
+
   it("asks for a first device when none is watched", async () => {
     vi.mocked(api.lanDevices).mockResolvedValue(list([]));
     render(<HomeNetworkScreen />);
@@ -172,7 +218,7 @@ describe("Watched devices on Home network", () => {
     expect(screen.getByRole("heading", { name: "Jeff's Pixel" })).toBeInTheDocument();
     expect(screen.getByText("Each day")).toBeInTheDocument();
     expect(screen.getAllByRole("button", { pressed: true })[0]).toHaveTextContent("Today");
-    expect(screen.getByText("Today · online")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Today" })).toBeInTheDocument();
     expect(screen.getByText("now")).toBeInTheDocument();
     expect(api.lanDeviceSpans).toHaveBeenCalledWith("d1", expect.any(String));
 

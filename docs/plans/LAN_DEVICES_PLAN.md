@@ -1,6 +1,6 @@
 # Home network devices — watch chosen devices come and go on the Wi-Fi
 
-> **Status:** In progress · **Last verified:** 2026-12-29 · **Waves:** L1✅ L2a🟡 L2b✅ L3✅ L4🟡 L5🟡 L6🟡 L7🟡
+> **Status:** In progress · **Last verified:** 2026-12-29 · **Waves:** L1✅ L2a🟡 L2b✅ L3✅ L4🟡 L5🟡 L6🟡 L7🟡 L8🟡
 
 The owner, 2026-12-29: "set up a way to monitor specific devices on my home network … so
 if something goes offline or when something goes back online", first with their own phone
@@ -244,3 +244,11 @@ box's link), and send forged frames. The code limits it like this, and no furthe
   a return, the shares ending at the last check that looked; with no report from the watch at
   all, nobody's state now is known and an open stretch ends where it was last seen). A past
   window reads only to its own end (`SqlLanDevices.spans(until=)`), and never starts after now. Text only, like `home_status`.
+- **L8 — downtime in hours (🟡).** The owner: "Wi-Fi devices should also show the amount of
+  downtime in hours too." Frontend only. Beside each share the screens now show the watched
+  time the device wasn't online: on the overview lanes (*· 43% · 2h 35m off*), under each day's
+  share in *Each day* (a dash for a day it wasn't watched), and in full in the picked day's
+  header (*1 h 58 min online · 2 h 35 min offline*), whose list interleaves each gap of a minute
+  or more as an *offline* row. Time before the device was added, and time the box couldn't look
+  (the gray), is neither, as the shares already count it: one function (`lanTime.watchedTime`,
+  with `gaps` for the rows) gives the share and the downtime both.

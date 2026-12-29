@@ -8,6 +8,8 @@ import {
   daysBefore,
   deviceStatus,
   dur,
+  durShort,
+  gaps,
   liveWatch,
   midnights,
   normalMac,
@@ -20,6 +22,7 @@ import {
   transitions,
   unknownFrom,
   uptime,
+  watchedTime,
   when,
 } from "./lanTime";
 
@@ -155,5 +158,61 @@ describe("lanTime", () => {
     expect(unknownFrom(paused, NOW)).toBe(NOW - HOUR);
     expect(unknownFrom({ ...paused, checked_at: null }, NOW)).toBe(NOW);
     expect(unknownFrom(null, NOW)).toBeNull();
+  });
+});
+
+describe("downtime", () => {
+  // The owner's screenshot (2026-12-29): added at 1:23 PM, online 1:24 PM → 3:09 PM and
+  // 5:44 PM → now at 5:57 PM. Today's lane read 43%; the downtime is the gap between.
+  const at = (h: number, m: number, sec = 0) => new Date(2026, 11, 29, h, m, sec).getTime();
+  const now = at(17, 57);
+  const created = at(13, 23, 50);
+  const st = [
+    { on: at(13, 24), off: at(15, 9), noticed: at(15, 14) },
+    { on: at(17, 44), off: null, noticed: null },
+  ];
+  const day = [daysBefore(now, 0), daysBefore(now, -1)] as const;
+
+  it("reads the screenshot's day: 43%, 1 h 58 min online, 2 h 35 min offline", () => {
+    const t = watchedTime(st, created, day[0], day[1], now);
+    expect(t).not.toBeNull();
+    expect(dur(t?.online ?? 0)).toBe("1 h 58 min");
+    expect(dur(t?.offline ?? 0)).toBe("2 h 35 min");
+    expect(durShort(t?.offline ?? null)).toBe("2h 35m");
+    expect(pct(uptime(st, created, day[0], day[1], now))).toBe("43%");
+  });
+
+  it("lists the gaps between stretches, and none before it was added or after now", () => {
+    expect(gaps(st, created, day[0], day[1], now)).toEqual([
+      [created, at(13, 24)],
+      [at(15, 9), at(17, 44)],
+    ]);
+    // Offline at the end of the day runs to now, not to midnight.
+    const left = [{ on: at(13, 24), off: at(15, 9), noticed: at(15, 14) }];
+    expect(gaps(left, created, day[0], day[1], now).at(-1)).toEqual([at(15, 9), now]);
+  });
+
+  it("leaves out the time the box couldn't look, as the share does", () => {
+    // The watch paused at 5:00 PM: the gray after it is neither online nor offline.
+    const upTo = at(17, 0);
+    const t = watchedTime(st, created, day[0], day[1], upTo);
+    expect(dur(t?.online ?? 0)).toBe("1 h 45 min");
+    expect(dur(t?.offline ?? 0)).toBe("1 h 51 min");
+    expect(gaps(st, created, day[0], day[1], upTo).at(-1)).toEqual([at(15, 9), upTo]);
+    // A day before it was added was never watched: a dash, not a whole day offline.
+    const before = [daysBefore(now, 1), day[0]] as const;
+    expect(watchedTime(st, created, before[0], before[1], now)).toBeNull();
+    expect(gaps(st, created, before[0], before[1], now)).toEqual([]);
+    expect(durShort(null)).toBe("—");
+  });
+
+  it("counts online and offline to the watched time, so they always add up", () => {
+    const t = watchedTime(st, created, day[0], day[1], now);
+    expect((t?.online ?? 0) + (t?.offline ?? 0)).toBe(now - created);
+    expect(durShort(0)).toBe("0m");
+    expect(durShort(20_000)).toBe("<1m");
+    expect(durShort(35 * MINUTE)).toBe("35m");
+    expect(durShort(2 * HOUR)).toBe("2h");
+    expect(durShort(DAY + 3 * HOUR)).toBe("1d 3h");
   });
 });

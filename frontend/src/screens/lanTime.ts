@@ -49,6 +49,51 @@ export function clip(st: Stretch[], from: number, to: number, now: number): [num
   return out;
 }
 
+/** The part of [from, to] that was watched: from when it was added, up to `upTo` (now, or
+ *  where the box stopped being able to look). Null when none of it was. */
+function watched(created: number, from: number, to: number, upTo: number): [number, number] | null {
+  const a = Math.max(from, created);
+  const b = Math.min(to, upTo);
+  return b > a ? [a, b] : null;
+}
+
+/** The offline parts of [from, to]: watched time with no stretch online, oldest first.
+ *  Before it was added, and after `upTo` (the gray), it is neither online nor offline. */
+export function gaps(
+  st: Stretch[],
+  created: number,
+  from: number,
+  to: number,
+  upTo: number,
+): [number, number][] {
+  const w = watched(created, from, to, upTo);
+  if (w === null) return [];
+  const out: [number, number][] = [];
+  let at = w[0];
+  for (const [x, y] of clip(st, w[0], w[1], upTo)) {
+    if (x > at) out.push([at, x]);
+    at = Math.max(at, y);
+  }
+  if (w[1] > at) out.push([at, w[1]]);
+  return out;
+}
+
+/** The watched time of [from, to] split into online and offline milliseconds; null when
+ *  none of the window has happened while it was watched. The share, the downtime and the
+ *  offline rows all come from here, so they always add up. */
+export function watchedTime(
+  st: Stretch[],
+  created: number,
+  from: number,
+  to: number,
+  upTo: number,
+): { online: number; offline: number } | null {
+  const w = watched(created, from, to, upTo);
+  if (w === null) return null;
+  const online = clip(st, w[0], w[1], upTo).reduce((t, [x, y]) => t + y - x, 0);
+  return { online, offline: w[1] - w[0] - online };
+}
+
 /** The share of [from, to] it was online, counted only from when it was added and up to
  *  now; null when none of the window has happened while it was watched. */
 export function uptime(
@@ -58,10 +103,8 @@ export function uptime(
   to: number,
   now: number,
 ): number | null {
-  const a = Math.max(from, created);
-  const b = Math.min(to, now);
-  if (b <= a) return null;
-  return clip(st, a, b, now).reduce((t, [x, y]) => t + y - x, 0) / (b - a);
+  const t = watchedTime(st, created, from, to, now);
+  return t === null ? null : t.online / (t.online + t.offline);
 }
 
 export interface LanEvent {
@@ -151,6 +194,23 @@ export function dur(millis: number): string {
   const d = Math.floor(mins / 1440);
   const h = Math.floor((mins % 1440) / 60);
   return h ? `${d} d ${h} h` : `${d} d`;
+}
+
+/** A duration where a phone has room for six characters: "2h 35m", "35m", "<1m", "1d 3h".
+ *  Null (no watched time) is a dash. */
+export function durShort(millis: number | null): string {
+  if (millis === null) return "—";
+  const mins = Math.round(millis / MINUTE);
+  if (mins < 1) return millis > 0 ? "<1m" : "0m";
+  if (mins < 60) return `${mins}m`;
+  if (mins < 1440) {
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    return m ? `${h}h ${m}m` : `${h}h`;
+  }
+  const d = Math.floor(mins / 1440);
+  const h = Math.floor((mins % 1440) / 60);
+  return h ? `${d}d ${h}h` : `${d}d`;
 }
 
 export function pct(f: number | null): string {

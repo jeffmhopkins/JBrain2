@@ -262,7 +262,7 @@
 .lan-dayrow {
   appearance: none;
   display: grid;
-  grid-template-columns: 4.2em 1fr 3.2em;
+  grid-template-columns: 4.2em 1fr 3.6em;
   align-items: center;
   gap: 8px;
   min-height: 32px;
@@ -292,6 +292,25 @@
 }
 .lan-pc {
   text-align: right;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+/* A day's offline time under its share: smaller, and the lanes' muted rose. */
+.lan-off {
+  font-size: 0.85em;
+  color: color-mix(in srgb, var(--danger-text) 70%, var(--text-3));
+}
+.lan-daytotal {
+  text-align: right;
+}
+/* An offline gap between two stretches: muted, its word in rose. */
+.lan-gap {
+  color: var(--text-2);
+}
+.lan-gapw {
+  color: color-mix(in srgb, var(--danger-text) 70%, var(--text-3));
+  font-size: var(--fs-micro);
 }
 .lan-dayrow[aria-pressed="true"] .lan-dn {
   color: var(--steel-text);
