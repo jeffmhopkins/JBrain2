@@ -578,6 +578,8 @@ class JBrainVoice(private val ime: LatinIME) {
                         repeat(answered - landed) { sentWith.blank(listen) }
                         landed = maxOf(0, landed - answered)
                     }
+                    // A phrase ended since the last live words: they were its, now waiting too.
+                    if (phrases > counted && listen == listening) liveEnded = true
                     counted = phrases
                 }
                 if (mine == session && listen == listening) {
@@ -653,6 +655,7 @@ class JBrainVoice(private val ime: LatinIME) {
             return clearLive()
         }
         phraseSoFar = heard
+        liveEnded = false
         // Words of this phrase that already went with a sent message never show again; the rest of
         // what is said shows in the next one.
         val text = sentWith.forLive(listen, heard, SystemClock.uptimeMillis())
@@ -745,7 +748,11 @@ class JBrainVoice(private val ime: LatinIME) {
         if (how == "enter") typeHeld() else held = null
         noted("sent_over", "how" to how, "chars" to words.length, "waiting" to transcribing, "live" to liveShown, "heard" to phraseSoFar.length)
         // Only words the box showed went; a phrase it never showed lands in the next message whole.
-        if (words.isNotEmpty()) sentWith.sent(listening, words, transcribing, SystemClock.uptimeMillis())
+        // The phrase shown, if it had ended, is one of those still out, not one after them.
+        val before = if (liveEnded) maxOf(0, transcribing - 1) else transcribing
+        if (words.isNotEmpty()) sentWith.sent(listening, words, before, SystemClock.uptimeMillis())
+        // The words that went are no longer the box's: emptied again, it sent nothing more.
+        livePrefix = phraseShown
         sentAt = SystemClock.uptimeMillis()
         liveShown = false
         livePaused = false
@@ -764,6 +771,9 @@ class JBrainVoice(private val ime: LatinIME) {
     private fun inFlight(): Boolean = liveShown || phraseSoFar.isNotEmpty() || transcribing > 0
 
     private var sentAt = 0L
+
+    // The phrase whose live words last showed has ended, and is being transcribed.
+    private var liveEnded = false
 
     /** The box holds live words of the open phrase that haven't gone with a send: a box emptied
      * now went with them. Not just after a send, when the app empties it late. */
@@ -1317,15 +1327,10 @@ class JBrainVoice(private val ime: LatinIME) {
                 dropped++
                 // The phrase that went, carried on past the send: only what came after goes in.
                 val rest = afterSent(sentWords, landing)
-                    // Heard too differently to line up, but every phrase still out when it went has
+                    // Heard too differently to line up, but every phrase still out before it has
                     // landed, so this is it: as many words as went, off its front. Before then, an
-                    // earlier phrase that only starts alike must not be taken for it.
-                    ?: if (dropped > waiting && samePhrase(sentWords, landing)) afterWords(landing, wordCount(sentWords)) else null
-                // Past every phrase that was still out and heard past recognizing: it went, whole.
-                if (rest == null && dropped > waiting) {
-                    words = null
-                    return Landing(null, landing.length)
-                }
+                    // earlier phrase must not be taken for it.
+                    ?: if (dropped > waiting) afterWords(landing, wordCount(sentWords)) else null
                 if (rest != null) {
                     words = null
                     return Landing(rest.ifBlank { null }, landing.length - rest.length)
