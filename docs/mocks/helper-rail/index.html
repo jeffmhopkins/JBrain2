@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>One rail, with many files</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+:root{--font-scale:1}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#050506;color:var(--text);font:15px/1.45 system-ui,-apple-system,Roboto,sans-serif}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-align:left;padding:0}
+button:focus-visible{outline:2px solid var(--steel);outline-offset:2px;border-radius:6px}
+.wrap{max-width:1600px;margin:0 auto;padding:16px 14px 30px}
+h1{font-size:22px;margin:0 2px 4px}.lede{color:var(--text-2);font-size:13.5px;margin:0 2px 14px;max-width:820px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:14px;align-items:start}
+.col h2{font-size:15px;margin:0 2px 2px}.col p{font-size:12.5px;color:var(--text-2);margin:0 2px 8px;min-height:38px}
+.phone{background:var(--bg);border:1px solid #222;border-radius:22px;overflow:hidden;padding:12px 12px 16px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:10px 12px;font-size:14px}
+.card .say{margin:0 0 8px}
+.tk{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--text-2)}
+.tk .p{border:1px solid var(--violet);color:var(--violet);border-radius:999px;padding:1px 9px}
+.status{font-size:12px;color:var(--text-2);margin-top:12px}.status b{color:var(--text)}
+.g{display:inline-flex;gap:2px;flex:none}.g i{width:4px;height:4px;border-radius:50%;background:var(--steel);animation:b 1s infinite}
+.g i:nth-child(2){animation-delay:.15s}.g i:nth-child(3){animation-delay:.3s}
+@keyframes b{50%{opacity:.25}}@media (prefers-reduced-motion:reduce){.g i{animation:none}}
+.ok{color:var(--green)}.bad{color:var(--rose)}
+.wait{flex:none;width:8px;height:8px;border-radius:50%;border:1.5px solid var(--text-3)}
+.top{display:flex;align-items:center;gap:6px;min-width:0}
+.nm{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.role{flex:none;font-size:11px;font-weight:700;letter-spacing:.04em;color:var(--warn-text)}.role.h{color:var(--violet-text)}
+.st{flex:none;margin-left:auto;font-size:12px;color:var(--steel-text)}.st.done,.st.wt{color:var(--text-3)}.st.failed{color:var(--danger-text)}
+.tx{font-size:12px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tx.dim{color:var(--text-3)}
+.pr{display:block;width:90px;height:3px;border-radius:2px;background:var(--surface-2);overflow:hidden;margin-top:3px}.pr i{display:block;height:100%;background:var(--steel)}
+.fn{font-family:var(--font-mono);font-size:12px;text-decoration:underline;text-decoration-color:var(--text-3);text-underline-offset:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.m3{color:var(--text-3);font-size:12px;white-space:nowrap;flex:none}
+.ic{color:var(--text-3);font-size:12px;flex:none}
+.lnk{color:var(--steel-text);font-size:12px;white-space:nowrap;flex:none}
+/* the rail: one stroke from jerv's card, a tee into each helper, a curve into the desk line */
+.rail{position:relative;margin-left:16px}
+.br{position:relative;padding-left:20px;display:flow-root}
+.br:before{content:"";position:absolute;left:0;top:0;bottom:0;border-left:1.5px solid var(--text-3)}
+.br:after{content:"";position:absolute;left:0;top:19px;width:12px;border-top:1.5px solid var(--text-3)}
+.br.last:before{bottom:auto;height:20px;width:12px;border-bottom:1.5px solid var(--text-3);border-bottom-left-radius:10px}
+.br.last:after{display:none}
+.hl{display:flex;flex-direction:column;gap:2px;width:100%;min-height:44px;padding:9px 0 6px}
+/* a helper's own files: a short rail of their own off the helper's body */
+.files{position:relative;margin:-4px 0 6px 2px;padding-left:16px}
+.files .f{position:relative;display:flex;gap:6px;align-items:center;min-height:36px;width:100%}
+.files .f:before{content:"";position:absolute;left:-16px;top:0;bottom:0;border-left:1.5px solid var(--text-3)}
+.files .f:after{content:"";position:absolute;left:-16px;top:17px;width:10px;border-top:1.5px solid var(--text-3)}
+.files .f:last-child:before{bottom:auto;height:19px;width:10px;border-bottom:1.5px solid var(--text-3);border-bottom-left-radius:8px}
+.files .f:last-child:after{display:none}
+.files .more{color:var(--steel-text);font-size:12px}
+.dk{display:flex;gap:6px;align-items:center;min-height:44px;width:100%;padding-top:2px}
+.dk .lnk:last-child{margin-left:auto}
+.legend{font-size:12px;color:var(--text-2);margin:10px 2px 0;padding-left:16px}.legend li{margin:2px 0}
+.note{font-size:12.5px;color:var(--text-3);margin:14px 4px 0;max-width:820px}
+</style></head><body>
+<div class="wrap">
+<h1>One rail, with many files</h1>
+<p class="lede">Option B with a full desk. Each builder shows only its newest file. "+N more" on that row opens the rest right there, on the builder's own little branch, and "Show less" folds them back. Files jerv shared with the whole crew sit once on jerv's line at the end. A file jerv handed to one builder sits under that builder, marked "from jerv".</p>
+<div class="cols" id="cols"></div>
+<p class="note">Sample text. Tap targets stay 44px in the real thing; the file rows here are 36px to show the shape and will grow to 44px. In the live page, tap any "+N more" to open it.</p>
+</div>
+<script>
+const mark=b=>b.s==="done"?'<span class="ok">✓</span>':b.s==="failed"?'<span class="bad">✕</span>':b.s==="queued"?'<span class="wait"></span>':'<span class="g"><i></i><i></i><i></i></span>';
+const stw=b=>b.s==="queued"?'<span class="st wt">waiting</span>':b.s==="run"?'<span class="st">working</span>':`<span class="st ${b.s}">${b.s}</span>`;
+const line=b=>b.s==="queued"?'<span class="tx dim">Starts when a builder slot frees up</span>':`<span class="tx">${b.line}</span>`;
+const bar=b=>b.s==="run"?`<span class="pr"><i style="width:${b.p}%"></i></span>`:'';
+function files(b,key){
+ const fs=b.files||[];if(!fs.length)return'';
+ const more=fs.length-1,open=b.open&&more>0;
+ const row=(f,tail)=>`<button class="f"><span class="ic">▤</span><span class="fn">${f.n}</span><span class="m3">${f.from?`from ${f.from} · `:''}${f.age}</span>${tail||''}</button>`;
+ if(open)return `<div class="files">${fs.map(f=>row(f)).join('')}<button class="f more" data-t="${key}">Show less ‹</button></div>`;
+ return `<div class="files">${row(fs[0],more>0?`<span class="lnk" style="margin-left:auto" data-t="${key}">+${more} more ›</span>`:'')}</div>`;
+}
+function rail(crew,shared,total){
+ const first=shared[0];
+ const dk=first?`<span class="m3" style="color:var(--text-2)">jerv shared</span><button class="fn">${first.n}</button><span class="m3">· ${first.age}${first.readers?` · ${first.readers} reading`:''}</span>${shared.length>1?`<button class="lnk">+${shared.length-1}</button>`:''}<button class="lnk">Desk · ${total} ›</button>`
+  :`<span class="ic">▤</span><span class="m3" style="color:var(--text-2)">Desk</span><button class="lnk">${total} file${total===1?'':'s'} ›</button>`;
+ return `<div class="rail">${crew.map(b=>`<div class="br"><button class="hl"><span class="top">${mark(b)}<span class="nm">${b.n}</span><span class="role${b.h?' h':''}">${b.h?'HELPER':'BUILDER'}</span>${stw(b)}</span>${line(b)}${bar(b)}</button>${files(b,b.key)}</div>`).join('')}<div class="br last"><div class="dk">${dk}</div></div></div>`;
+}
+const S=[
+ {t:"Mid-build, a few files each",d:"Each builder shows its newest file. Builder 2’s “+1 more” is tapped open here, showing a file jerv handed it.",
+  crew:[
+   {n:"Builder",s:"run",p:55,line:"Editing desk/review-a.md, the opening titles",files:[{n:"review-a.md",age:"now"},{n:"shots-a.csv",age:"1m"},{n:"notes-a.md",age:"4m"}]},
+   {n:"Builder 2",s:"run",p:30,open:true,line:"…shot21_1 ends at 412.37, shot22_0 starts at 411.82",files:[{n:"review-b.md",age:"2m"},{n:"segment-2.json",from:"jerv",age:"5m"}]},
+   {n:"Builder 3",s:"queued",files:[]},
+  ],shared:[{n:"page.html",age:"5m",readers:2}],total:6},
+ {t:"A busy desk",d:"Every builder folded to its newest file. jerv shared three files with everyone, so its line shows the newest and +2. The whole desk is 14 files, one tap away.",
+  crew:[
+   {n:"Builder",s:"done",line:"Segment 1: two timing overlaps, one title too early",files:[{n:"review-a.md",age:"now"},{n:"shots-a.csv",age:"3m"},{n:"notes-a.md",age:"6m"},{n:"frame-012.png",age:"8m"}]},
+   {n:"Builder 2",s:"run",p:70,line:"Keeping a photo · frame-221.png",files:[{n:"frame-221.png",age:"now"},{n:"review-b.md",age:"2m"},{n:"shots-b.csv",age:"5m"}]},
+   {n:"Builder 3",s:"failed",line:"Stopped: the page wouldn't load in the preview",files:[{n:"review-c.md",age:"9m"}]},
+  ],shared:[{n:"page.html",age:"12m",readers:3},{n:"style-guide.md"},{n:"timings.json"}],total:14},
+ {t:"Five builders, all done",d:"Same rail, longer. Builders with no files take one line, so a big crew stays short.",
+  crew:[
+   {n:"Builder",s:"done",line:"Segment 1 reviewed",files:[{n:"review-a.md",age:"1m"}]},
+   {n:"Builder 2",s:"done",line:"Segment 2 reviewed",files:[{n:"review-b.md",age:"1m"},{n:"shots-b.csv",age:"3m"}]},
+   {n:"Builder 3",s:"done",line:"Segment 3 reviewed",files:[{n:"review-c.md",age:"2m"}]},
+   {n:"Builder 4",s:"done",line:"Nothing to change in segment 4",files:[]},
+   {n:"fact check",h:true,s:"done",line:"All 9 claims hold up",files:[]},
+  ],shared:[],total:5},
+];
+S.forEach((x,i)=>x.crew.forEach((b,j)=>b.key=i+"-"+j));
+function draw(){document.getElementById("cols").innerHTML=S.map(s=>`<div class="col"><h2>${s.t}</h2><p>${s.d}</p><div class="phone"><div class="card"><p class="say">The three review builders are watching their segments now. Waiting for their findings:</p><div class="tk"><span class="p">Thinking…</span>Working · 9 steps</div></div>${rail(s.crew,s.shared,s.total)}<div class="status">Using <b>wait_subagents</b>… 22m 54s</div></div></div>`).join('');}
+draw();
+document.addEventListener('click',e=>{const t=e.target.closest('[data-t]');if(!t)return;const[i,j]=t.dataset.t.split('-');const b=S[i].crew[j];b.open=!b.open;draw();});
+</script>
+</body></html>

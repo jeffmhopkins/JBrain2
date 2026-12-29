@@ -432,6 +432,7 @@ from jbrain.mapplaces import SqlMapPlaces
 from jbrain.mapplaces.loader import PlaceLoader
 from jbrain.media import ffmpeg_available
 from jbrain.medical import refs as medical_refs
+from jbrain.minecraft import textures as mc_textures
 from jbrain.minecraft.botbrain import BotBrain, bot_executor, build_bot_handlers
 from jbrain.minecraft.changelog import Changelog as MinecraftChangelog
 from jbrain.minecraft.door import DaveDoor, run_dave_door
@@ -2265,7 +2266,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 **build_minecraft_wormhole_handlers(maker, settings, settings_store),
                 **build_minecraft_markers_handlers(maker, settings, settings_store),
                 **build_minecraft_admin_handlers(settings, app.state.agent_proposals),
-                **build_bot_handlers(settings, maker),
+                **build_bot_handlers(
+                    settings, maker, app.state.blob_store.namespace(mc_textures.NAMESPACE)
+                ),
             },
             moltbook_handlers=moltbook_handlers,
             moltbook_write_handlers=moltbook_write_handlers,

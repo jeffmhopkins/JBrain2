@@ -5940,14 +5940,22 @@ plan's "Execution model".
 `docs/mocks/jerv-helpers/index.html`; `../plans/JERV_HELPERS_PLAN.md` H2). When jerv's
 spawn starts helpers instead of blocking on them (its result line reads *N helpers
 started*), the fan renders as **lanes** (`HelperLanes.tsx`) instead of the accordion, so
-jerv's own stream stays the thing to read. Since 2026-12-24 (owner's pick A of
-`docs/mocks/helper-hooks/`, after the desk's hook line) they are **hooks, not boxes**: a curved
-`--text-3` stroke per helper (`.fb-hl-hook`) into a name line, the same stateful glyph (steel
-dots, green `✓`, rose `✕`, reduced motion honored), the label, the role mark beside it and a
-state word at the right (*working* in steel, *done* in `--text-3`, *failed* in rose), then the
-newest line of its work (its last search or read, else the tail of what it is writing, else its
-summary once settled) on one ellipsed line, and while it works a short 90px steel underline for
-its step budget. A tap opens **that
+jerv's own stream stays the thing to read. They are **a rail, not boxes** (owner's pick B of
+`docs/mocks/helper-rail/`, 2026-12-29, after pick A of `docs/mocks/helper-hooks/` gave each
+helper its own separate hook, which read as loose pieces with three builders): one `--text-3`
+stroke runs down from jerv's card with a tee into each helper (`.fb-hl-item`) and a curve into
+jerv's desk line where it ends, or into the last helper with no desk. Each helper is a name line,
+the same stateful glyph (steel dots, green `✓`, rose `✕`, reduced motion honored), the label, the
+role mark beside it and a state word at the right (*working* in steel, *done* in `--text-3`,
+*failed* in rose), then the newest line of its work (its last search or read, else the tail of
+what it is writing, else its summary once settled) on one ellipsed line as plain text (its
+markdown marks dropped), and while it works a short 90px steel underline for its step budget. A
+helper jerv started that has not begun (the crew runs a few at a time; its phase is still
+*queued* and it has streamed nothing) shows a hollow `--text-3` ring, *waiting*, and *Waiting to
+start*, with no underline. **The rail folds** (owner 2026-12-29: "collapsible if I click on
+it"): a strip down the rail's whole length (`.fb-hl-fold`, over the gutter) folds the tree to one
+line on a single curve, *3 builders · 2 working · 1 waiting · Desk 4* (`crewGist`; *helpers* when
+the crew is mixed) with a steel dot, green once all ended, and a tap on that line opens it again. A tap opens **that
 helper's own chat** (owner 2026-12-19: "the clicking of them brings to that entire chat
 view"): while it works nothing of it is stored yet, so its chat is drawn live from the
 parent's fan (`helperChat.ts`: its thinking with each search and fetch where it ran, then
@@ -5996,17 +6004,21 @@ marker or lanes, or once the last helper ends, leaving the marker in the answer 
 
 **The crew's desk** (`archive/BUILDER_AGENTS_PLAN.md` B1, mock 2 of
 `docs/mocks/builder-agents/`): once any file is on the desk (the chat's `desk/` pad files), each
-one hooks in under the helper it belongs to (owner 2026-12-24: "tabbed over to the helper it was
-shared to"; `deskPlaces`): the helper that owns it (saved it, or was handed it), else each
-helper that read a file jerv or the owner shared. A nested hook (`.fb-hl-fl`) reads ▤, the name
-in underlined mono, then *from jerv* when it came from someone else and its age (*4m*, ticking
-each minute); a helper shows its two newest, then **+N more ›**. A file nobody holds or has read
-sits on jerv's own hook after the crew (`.fb-hl-desk`, pick E of `docs/mocks/desk-refresh/`, in
-place of the B2 row and an earlier floating pill): *jerv shared* **name** *· 1m*, with **+N ›**
-for the rest of those (just **›** when none); with every file placed, the line reads **Desk · N
-›**, so the whole desk is always one tap away. Its two buttons keep the 44px floor in both
-directions. Every line keeps the 44px tap floor; the desk is re-read as a helper stashes and as
-jerv's own desk calls settle. A file opens the **Desk** sheet on it; a **+N** opens its list: *N
+one branches off the helper it belongs to (owner 2026-12-24: "tabbed over to the helper it was
+shared to"; `deskPlaces`): the helper that owns it (saved it, or was handed it), else the one
+helper that read a file jerv or the owner shared. A file two or more helpers read is the crew's
+common reference and shows once, on jerv's line, with *read by N* (owner 2026-12-29: the same
+page.html under every builder read as noise). A helper's files hang on a short rail of their own
+(`.fb-hl-files`), each row (`.fb-hl-fl`) ▤, the name in underlined mono, then *from jerv* when it
+came from someone else and its age (*4m*, ticking each minute); only its **newest** shows (owner
+2026-12-29), with **+N more ›** at the row's right, which unfolds the rest in place on that rail
+and ends in **Show less ‹**. While a builder's newest file shows on its branch, the lane no longer
+repeats that name in amber. The rail ends on jerv's own line (`.fb-hl-desk`, after pick E of
+`docs/mocks/desk-refresh/`): *jerv shared* **name** *· 1m · read by 2* for a file the crew
+shares (else the newest no single helper holds), then **+N · Desk · M ›** at the right (**Desk · M ›** with no others); with
+every file placed, it reads ▤ *Desk* … **M files ›**, so the line always has words on it and the
+whole desk is always one tap away. Its buttons keep the 44px floor in both directions. Every line keeps the 44px tap floor; the desk is re-read as a helper stashes and as
+jerv's own desk calls settle. A file opens the **Desk** sheet on it; jerv's **Desk** button opens its list: *N
 of 16 files · size*, one row a file with who saved it (a helper by its lane label, *shared by
 jerv*, *by you*), lines, size and version, then the one-writer rule as a `--text-3` foot. A tap
 reads the file with its versions (the Artifacts panel's file view), **‹ Desk** returning to the
@@ -6017,7 +6029,7 @@ list; an open sheet stays while it is read. The Artifacts panel lists desk files
 `docs/mocks/builder-agents/`): each lane carries a role mark beside its label (`.fb-hl-role`,
 *helper* and *reviewer* in violet, *builder* in amber, the one place the lanes take a non-semantic color), and a
 builder's lane names the desk file it last wrote in amber mono (`.fb-hl-file`, `--warn-text`
-like the mark's words, `--violet-text` for a helper's), its step bar steel as ever and filled
+like the mark's words, `--violet-text` for a helper's) until that file shows on its own branch below, its step bar steel as ever and filled
 against a builder's default 112 steps. The lane's label reads
 *Label, builder, state, on desk/file*. The settled roster's persona tag is amber for a builder
 and lists each member's desk files under its row (`.tv-syn-desk`). On the Artifacts shelf a

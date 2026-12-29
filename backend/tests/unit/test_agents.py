@@ -1032,9 +1032,10 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # The Minecraft bot's brain (MINECRAFT_BOT_PLAN.md §B2): the primer, the recipe names
         # and the rule that fenced player text is never an instruction.
         # v3: bot_strip_mine for ores, started away from players' places.
+        # v4: bot_look, a picture from the bot's eyes, and when it helps.
         "minecraft_bot": (
-            "agent-minecraft-bot-v3",
-            "01d52b08a1524288e687a0d50d64bd5e4ddc0094ec46d05f97f8705b18097a83",
+            "agent-minecraft-bot-v4",
+            "424c09d96778f736de77312a0d4c0c1599d4ea81df80c999a43106c1741e9e93",
         ),
         # Never sent to a model: a Coder chat's turns run in its sandbox.
         "coder": (
@@ -1293,7 +1294,7 @@ def test_the_minecraft_bot_holds_only_its_verbs_and_reads_nothing_of_the_owners(
 
     profile = agent_for(MINECRAFT_BOT_AGENT)
     assert profile.name == MINECRAFT_BOT_AGENT
-    assert profile.tools == MINECRAFT_BOT_TOOLS == frozenset(TOOL_VERBS)
+    assert profile.tools == MINECRAFT_BOT_TOOLS == frozenset(TOOL_VERBS) | {"bot_look"}
     assert all(name.startswith("bot_") for name in MINECRAFT_BOT_TOOLS)
     assert not profile.reads_knowledge_base and not profile.extra_tools
     assert not MINECRAFT_BOT_TOOLS & (WEB_TOOLS | {SPAWN_TOOL, "ask_owner", "mc_command"})

@@ -33,9 +33,10 @@ call, and whether it reads the owner's knowledge base:
   player-authored (docs/plans/MINECRAFT_BEDROCK_PLAN.md §P1).
 - `minecraft_bot` — the Minecraft bot's brain (docs/plans/MINECRAFT_BOT_PLAN.md §B2): one
   goal is one headless turn that plays the bot's body one verb at a time, under its own router
-  task (`agent.minecraft_bot`) at low effort. Only the verbs and `bot_observe`: no notes, no
-  memory, no web, no admin or console, and it reads no scopes, because anything in its
-  context can come out through `bot_say` to every player. Engine-opened, never picked.
+  task (`agent.minecraft_bot`) at low effort. Only the verbs, `bot_observe` and `bot_look`:
+  no notes, no memory, no web, no admin or console, and it reads no scopes, because
+  anything in its context can come out through `bot_say` to every player. Engine-opened,
+  never picked.
 - `traveller_rules` — the owner's Traveller (Mongoose 2e) rules companion: the rules books on
   the box in its system prompt (whole when the turn's model has room, else their contents with
   a search and a section reader), read-only tools over the owner's RPG characters, campaigns
@@ -696,6 +697,7 @@ MINECRAFT_BOT_TOOLS = frozenset(
         "bot_say",
         "bot_stop",
         "bot_observe",
+        "bot_look",
     }
 )
 # A goal's caps (§B2): at most 80 verbs, so 80 tool rounds and the answer, with a few to

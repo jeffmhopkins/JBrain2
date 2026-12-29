@@ -190,7 +190,8 @@ def test_a_seeing_model_gets_view_images_and_a_blind_one_the_reads() -> None:
     # 2026-12-16: Qwen4 saw its own renders yet reached for compare_images, whose wording says
     # it cannot see. The two pairs never share a turn.
     assert vision_hidden(True) == {"analyze_image", "compare_images"}
-    assert vision_hidden(False) == {"view_images"}
+    # The Minecraft bot's picture of its view too: a model that can't see it gets nothing.
+    assert vision_hidden(False) == {"view_images", "bot_look"}
 
 
 def _view_harness(monkeypatch, can_see: bool, pictures: dict[str, bytes]):

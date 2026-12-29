@@ -5,10 +5,12 @@ import {
   HelperLanes,
   HelperStartMarker,
   PinnedHelperMarkers,
+  crewGist,
   deskPlaces,
   isCrewFan,
   laneFile,
   laneLine,
+  plain,
   shortAgo,
   stepFile,
 } from "./HelperLanes";
@@ -81,7 +83,8 @@ describe("laneLine", () => {
       "Found three facts",
     );
     expect(laneLine(child({ childId: "a", status: "failed", phase: "error" }))).toBe("error");
-    expect(laneLine(child({ childId: "a", phase: "" }))).toBe("queued");
+    // No phase yet reads as waiting, as the accordion reads it.
+    expect(laneLine(child({ childId: "a", phase: "" }))).toBe("Waiting to start");
   });
 });
 
@@ -172,7 +175,7 @@ describe("the crew's desk", () => {
     await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
   });
 
-  it("hooks each file under the helper it belongs to, and the rest on jerv's line", async () => {
+  it("branches each file off the helper it belongs to, and the rest on jerv's line", async () => {
     vi.spyOn(api, "listPad").mockResolvedValue([
       desk("desk/brief.md", "jerv", "2026-12-21T05:00:00Z"),
       desk("desk/specs.csv", "helper:a", "2026-12-21T05:09:00Z"),
@@ -209,7 +212,7 @@ describe("the crew's desk", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "+1 more, desk of 4 files. Open the desk" }).textContent,
-    ).toBe("+1 ›");
+    ).toBe("+1 · Desk · 4 ›");
     fireEvent.click(own);
     await waitFor(() =>
       expect(read).toHaveBeenCalledWith("chat1", "desk/specs.csv", undefined, undefined),
@@ -218,7 +221,7 @@ describe("the crew's desk", () => {
     expect(screen.getByText("4 of 16 files · 4.8 KB")).toBeInTheDocument();
   });
 
-  it("shows two of a helper's files and points to the desk for the rest", async () => {
+  it("shows a helper's newest file and unfolds the rest in place", async () => {
     vi.spyOn(api, "listPad").mockResolvedValue([
       desk("desk/a.md", "helper:a", "2026-12-21T05:03:00Z"),
       desk("desk/b.md", "helper:a", "2026-12-21T05:02:00Z"),
@@ -226,15 +229,55 @@ describe("the crew's desk", () => {
     ]);
     render(<HelperLanes fan={fan([child({ childId: "a", label: "Specs" })])} running chatId="c" />);
     await screen.findByText("a.md");
+    expect(screen.queryByText("b.md")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "2 more of Specs's files. Show them" }));
     expect(screen.getByText("b.md")).toBeInTheDocument();
+    expect(screen.getByText("c.md")).toBeInTheDocument();
+    const less = screen.getByRole("button", { name: "Show only Specs's newest file" });
+    expect(document.activeElement).toBe(less);
+    fireEvent.click(less);
     expect(screen.queryByText("c.md")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "1 more of Specs's files. Open the desk" }));
-    expect(screen.getByText("3 of 16 files · 3.6 KB")).toBeInTheDocument();
-    // Nothing is left for jerv's own line, which still opens the whole desk.
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "2 more of Specs's files. Show them" }),
+    );
+    // Nothing is left for jerv's own line, which still names the desk and opens it.
     expect(screen.queryByText(/shared$/)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    const all = screen.getByRole("button", { name: "Desk, 3 files. Open the desk" });
-    expect(all.textContent).toBe("Desk · 3 ›");
+    const all = screen.getByRole("button", { name: "desk of 3 files. Open the desk" });
+    expect(all.textContent).toBe("3 files ›");
+    fireEvent.click(all);
+    expect(screen.getByText("3 of 16 files · 3.6 KB")).toBeInTheDocument();
+  });
+
+  it("shows a file the whole crew read once, on jerv's line, with how many read it", async () => {
+    vi.spyOn(api, "listPad").mockResolvedValue([desk("desk/page.html", "jerv")]);
+    const reads = [{ kind: "tool" as const, name: "pad_read", arg: "desk/page.html", ok: true }];
+    const { container } = render(
+      <HelperLanes
+        fan={fan([
+          child({ childId: "a", persona: "builder", liveTrace: reads }),
+          child({ childId: "b", persona: "builder", liveTrace: reads }),
+          child({ childId: "c", persona: "builder", phase: "queued" }),
+        ])}
+        running
+        chatId="c"
+      />,
+    );
+    await screen.findByRole("button", { name: /^page\.html, shared by jerv, / });
+    expect(container.querySelectorAll(".fb-hl-item .fb-hl-fl")).toHaveLength(0);
+    expect(container.querySelector(".fb-hl-desk-by")?.textContent).toContain("read by 2");
+  });
+
+  it("leads jerv's line with the file the crew shares, ahead of a newer unread one", () => {
+    const reads = [{ kind: "tool" as const, name: "pad_read", arg: "desk/page.html", ok: true }];
+    const { loose, readBy } = deskPlaces(
+      [
+        desk("desk/page.html", "jerv", "2026-12-21T05:00:00Z"),
+        desk("desk/notes.md", "jerv", "2026-12-21T05:09:00Z"),
+      ],
+      [child({ childId: "a", liveTrace: reads }), child({ childId: "b", liveTrace: reads })],
+    );
+    expect(loose.map((f) => f.name)).toEqual(["desk/page.html", "desk/notes.md"]);
+    expect(readBy.get("desk/page.html")).toBe(2);
   });
 
   it("opens the desk with who saved each file, by the helper's label", async () => {
@@ -311,6 +354,88 @@ describe("the crew's desk", () => {
     expect(shortAgo("2026-12-21T09:00:00Z", now)).toBe("3h");
     expect(shortAgo("2026-12-18T12:00:00Z", now)).toBe("3d");
     expect(shortAgo("not a time", now)).toBe("now");
+  });
+});
+
+describe("the rail", () => {
+  it("shows a helper still waiting for a slot as waiting, not working", () => {
+    const { container } = render(
+      <HelperLanes
+        fan={fan([child({ childId: "q", persona: "builder", label: "B3", phase: "queued" })])}
+        running
+        onOpen={vi.fn()}
+      />,
+    );
+    const lane = screen.getByRole("button", { name: "B3, builder, waiting. Open its chat" });
+    expect(lane.className).toContain("wait");
+    expect(lane.textContent).toContain("Waiting to start");
+    expect(lane.querySelector(".fb-hl-st")?.textContent).toBe("waiting");
+    expect(container.querySelector(".fb-hl-g.wait")).not.toBeNull();
+  });
+
+  it("reads a summary as plain text, without markdown marks", () => {
+    const c = child({
+      childId: "a",
+      status: "done",
+      summary: "Review written to **`pad:desk/review-a.md`**.\n## Summary for jerv",
+    });
+    expect(laneLine(c)).toBe("Review written to desk/review-a.md. Summary for jerv");
+    expect(plain("__a__ `b`")).toBe("a b");
+    expect(plain("__a__ and __b__")).toBe("a and b");
+    // A dunder name and a leading issue number are not markdown.
+    expect(plain("edited __init__.py")).toBe("edited __init__.py");
+    expect(plain("#3157 merged")).toBe("#3157 merged");
+  });
+
+  it("names the file a builder is on only until its own row shows it", async () => {
+    vi.spyOn(api, "listPad").mockResolvedValue([
+      {
+        name: "desk/review-a.md",
+        size: 1,
+        lines: 1,
+        version: 1,
+        updated_at: "2026-12-21T05:00:00Z",
+        author: "builder:b",
+      },
+    ]);
+    const b = child({
+      childId: "b",
+      persona: "builder",
+      label: "Builder",
+      liveTrace: [{ kind: "tool", name: "pad_write", arg: "desk/review-a.md", ok: true }],
+    });
+    const { container } = render(<HelperLanes fan={fan([b])} running chatId="c" />);
+    expect(container.querySelector(".fb-hl-file")?.textContent).toBe("desk/review-a.md");
+    await screen.findByText("review-a.md");
+    expect(container.querySelector(".fb-hl-file")).toBeNull();
+    vi.restoreAllMocks();
+  });
+
+  it("folds the whole tree to one line from the rail, and opens it again", () => {
+    const kids = [
+      child({ childId: "a", persona: "builder", status: "done", phase: "end_turn" }),
+      child({ childId: "b", persona: "builder" }),
+      child({ childId: "c", persona: "builder", phase: "queued" }),
+    ];
+    const { container } = render(<HelperLanes fan={fan(kids)} running />);
+    fireEvent.click(screen.getByRole("button", { name: /^Fold the helpers to one line/ }));
+    expect(container.querySelectorAll(".fb-hl-lane")).toHaveLength(0);
+    const line = screen.getByRole("button", {
+      name: "3 builders · 1 working · 1 waiting · 1 done. Show the helpers",
+    });
+    // Each toggle hands focus to the control that replaced the one pressed.
+    expect(document.activeElement).toBe(line);
+    fireEvent.click(line);
+    expect(container.querySelectorAll(".fb-hl-lane")).toHaveLength(3);
+    expect(document.activeElement).toBe(container.querySelector(".fb-hl-fold"));
+  });
+
+  it("sums a mixed crew as helpers, with the desk", () => {
+    const kids = [
+      child({ childId: "a", persona: "builder", status: "failed" }),
+      child({ childId: "b" }),
+    ];
+    expect(crewGist(kids, 4)).toBe("2 helpers · 1 working · 1 failed · Desk 4");
   });
 });
 

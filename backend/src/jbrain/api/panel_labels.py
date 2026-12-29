@@ -254,6 +254,7 @@ STEP_LABELS: dict[str, str] = {
     "bot_say": "Said in chat",
     "bot_stop": "Stopped the bot",
     "bot_observe": "Looked around",
+    "bot_look": "Looked ahead",
     "mc_replicator_program": "Programmed a replicator",
     "mc_command": "Ran a server command",
     "mc_server_action": "Asked to change the server",
