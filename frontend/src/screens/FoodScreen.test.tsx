@@ -492,7 +492,8 @@ describe("FoodScreen", () => {
     }
   });
 
-  /** The dock's Photo, a shot and its check, with the encode held open; the composer it opens. */
+  /** Add, the composer's Camera, a shot and its check, with the encode held open; the composer
+   *  the shot lands in. */
   async function shotInComposer() {
     Object.defineProperty(navigator, "mediaDevices", {
       value: { getUserMedia: vi.fn() },
@@ -1136,6 +1137,22 @@ describe("FoodScreen", () => {
     fireEvent.click(add);
     expect(add).not.toHaveClass("food-fab-cue");
     expect(screen.getByRole("dialog", { name: "Log a meal" })).toBeInTheDocument();
+  });
+
+  it("keeps the keyboard off Camera when Add answers the shortcut's cue", async () => {
+    vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate() }));
+    // React's autoFocus is a focus() on the words as the sheet mounts.
+    const focused = vi.spyOn(HTMLTextAreaElement.prototype, "focus");
+    render(<FoodScreen onClose={() => {}} cameraCue />);
+    await screen.findByText(/Nothing logged yet/);
+    fireEvent.click(screen.getByRole("button", { name: "Add a meal" }));
+    const composer = screen.getByRole("dialog", { name: "Log a meal" });
+    expect(focused).not.toHaveBeenCalled();
+    fireEvent.click(within(composer).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Log a meal" })).toBeNull());
+    // Any other Add is for typing, and puts the keyboard up on the words.
+    fireEvent.click(screen.getByRole("button", { name: "Add a meal" }));
+    expect(focused).toHaveBeenCalled();
   });
 
   it("has no camera in the dock: photos start from the composer, the words kept", async () => {

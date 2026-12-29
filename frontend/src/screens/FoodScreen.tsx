@@ -86,7 +86,8 @@ type SheetState =
   | { kind: "meal"; id: string }
   | { kind: "fix"; mealId: string; itemId: string }
   | { kind: "weight" }
-  | { kind: "type" }
+  /** `cued`: opened by Add while the shortcut's cue pulsed. */
+  | { kind: "type"; cued?: true }
   | { kind: "favourites" }
   | { kind: "makeFav"; mealId: string }
   | { kind: "refs" }
@@ -166,7 +167,7 @@ export function FoodScreen({
   // Bumped when something was logged or fixed here, so the Log tab reads its first page again.
   const [logged, setLogged] = useState(0);
   // A browser opens the file picker only inside a tap, and a shortcut launch is not one, so
-  // the shortcut usually lands here with the camera button pulsing for the owner's one tap.
+  // the shortcut usually lands here with Add pulsing for the owner's one tap.
   const [cue, setCue] = useState(false);
   const [date, setDate] = useState(today);
   // The dock logs onto the day Today shows; on the Log tab, whose day picker is hidden,
@@ -961,7 +962,8 @@ export function FoodScreen({
             onAdd={() => {
               setCue(false);
               loadFavourites();
-              setSheet({ kind: "type" });
+              // From the shortcut he came for the camera: no keyboard over Camera.
+              setSheet(cue ? { kind: "type", cued: true } : { kind: "type" });
             }}
           />
         </>
@@ -1082,6 +1084,7 @@ export function FoodScreen({
       )}
       {sheet?.kind === "type" && (
         <TypeSheet
+          focusText={!sheet.cued}
           guessed={guessLabel(composeBase(new Date()).base)}
           favourites={favourites}
           text={draft.text}

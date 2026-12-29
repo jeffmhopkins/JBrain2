@@ -1103,8 +1103,8 @@
   color: var(--text-2);
 }
 
-/* The shortcut's landing: the camera button pulses until tapped, since a browser opens the
-   picker only inside a tap. */
+/* The shortcut's landing: Add pulses until tapped, since a browser opens the picker only inside a
+   tap. */
 .food-fab-cue {
   border-color: var(--steel);
   animation: food-cue 1.6s ease-out infinite;

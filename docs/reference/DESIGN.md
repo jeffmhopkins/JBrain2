@@ -3269,7 +3269,7 @@ right.*, or *The picture had no time on it. Set when you ate it.*).
   the meal's words), since an approved meal must count something. Its row then says
   *Logged* (below, "Said on the row").
 - **The composer, *Log a meal*** (F4's *Type a meal*, one sheet for Photo and Type since
-  2026-12-27; owner: *"attach the image to the text input … pull up the camera … more than one
+  2026-12-27, opened from the dock's **Add** since 2026-12-29; owner: *"attach the image to the text input … pull up the camera … more than one
   picture"*): a meal-slot chip (from the hour, or the first picture's time; a tap cycles it and
   then sticks), the pictures as a row of square thumbnails (four columns, `--r-input` corners,
   each with a dark disc ✕ in a 44px corner target), the sentence box, then **Camera** and
@@ -3364,8 +3364,9 @@ right.*, or *The picture had no time on it. Set when you ate it.*).
   *No meals estimated in this span*; a failed read says so with Try again.
 - **The "Food" home-screen shortcut** (manifest `shortcuts`, `/food/camera`) opens Food & weight
   on Today. A browser opens the file picker only inside a tap and a shortcut launch is not one,
-  so the camera button pulses (a steel ring; a static outline under reduced motion) until it is
-  tapped; it opens the picker directly only when the launch still carries user activation.
+  so Add pulses (a steel ring; a static outline under reduced motion) until it is tapped, and the
+  composer it opens doesn't focus the words, so the keyboard leaves Camera in reach; it opens the
+  picker directly only when the launch still carries user activation.
 - **Calories burned** (F3, from Android Health Connect through the phone app's `health.v1`
   bridge; `food/healthConnect.ts`): the energy hero's burned lane, shown only on a day the box
   holds a figure for. On a phone whose Health Connect has not granted
