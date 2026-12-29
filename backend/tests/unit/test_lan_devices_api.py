@@ -349,6 +349,11 @@ def test_a_name_of_control_characters_is_refused() -> None:
     with pytest.raises(ValidationError):
         lan_devices.DeviceIn(name="Jeff\x07s Pixel", mac="a80000000001")
     with pytest.raises(ValidationError):
-        lan_devices.DevicePatch(name="TV\u202e")
+        lan_devices.DevicePatch(name="TV\x1b[2J")
+    with pytest.raises(ValidationError):
+        lan_devices.DevicePatch(name="TV\ue000")
+    # An emoji joined with a zero-width joiner is a name, not a control character.
+    family = "\U0001f468\u200d\U0001f469\u200d\U0001f467 tablet"
+    assert lan_devices.DevicePatch(name=family).name == family
     # Whitespace of any kind folds to one space rather than refusing.
     assert lan_devices.DevicePatch(name="Living\troom  TV").name == "Living room TV"

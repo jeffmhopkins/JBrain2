@@ -12,7 +12,7 @@ export const DAY = 24 * HOUR;
 const MISSED_MS = 75_000;
 // The watch reports every round (30 s); a report older than this means the loop itself has
 // stopped, so the last good check must not be shown as current.
-const STALE_MS = 90_000;
+const STALE_MS = 150_000;
 // The first stretch opens at the device's first check, seconds after it was added, which is
 // it being found, not it coming back.
 const FIRST_CHECK_MS = 90_000;

@@ -2055,9 +2055,19 @@ export function TasksScreen({
   const [tileNames, setTileNames] = useState<Record<string, string>>({});
   const hasPlaceTask = (tasks ?? []).some((t) => t.schedule_kind === "on_place");
   const [deviceNames, setDeviceNames] = useState<Record<string, string>>({});
-  const hasDeviceTask = (tasks ?? []).some((t) => t.schedule_kind === "on_device" && t.device_id);
+  // The watched devices the list names, as a stable key, so a poll that changes nothing
+  // doesn't read Home network again.
+  const deviceKey = [
+    ...new Set(
+      (tasks ?? []).flatMap((t) =>
+        t.schedule_kind === "on_device" && t.device_id ? [t.device_id] : [],
+      ),
+    ),
+  ]
+    .sort()
+    .join(",");
   // Renamed on Home network since: the names are read again whenever this screen comes back
-  // into view, and with each reload of the list.
+  // into view, and when the list's set of watched devices changes.
   const [namesAsk, setNamesAsk] = useState(0);
   useEffect(() => {
     const back = () => {
@@ -2067,10 +2077,9 @@ export function TasksScreen({
     return () => document.removeEventListener("visibilitychange", back);
   }, []);
   useEffect(() => {
-    if (!hasDeviceTask) return;
+    if (!deviceKey) return;
     let live = true;
     void namesAsk;
-    void tasks;
     api
       .lanDevices()
       .then((r) => {
@@ -2080,7 +2089,7 @@ export function TasksScreen({
     return () => {
       live = false;
     };
-  }, [hasDeviceTask, namesAsk, tasks]);
+  }, [deviceKey, namesAsk]);
   const hasTileTask = (tasks ?? []).some((t) => t.place_tile_uuid);
   useEffect(() => {
     if (!hasTileTask) return;

@@ -27,7 +27,8 @@ not hold every other caller's token.
                    the box keeps no list of it (its reverse lookups go through the home
                    DNS and may show in its query log); it sits behind the same peer and
                    bearer gate as /presence. Both routes wait their turn for the one
-                   check at a time (LOCK_WAIT_S) before a 429. Takes ~10 s plus at most lan.NAME_BUDGET_S.
+                   check at a time (LOCK_WAIT_S) before a 429. Takes ~10 s plus at
+                   most lan.NAME_BUDGET_S.
 """
 
 from __future__ import annotations

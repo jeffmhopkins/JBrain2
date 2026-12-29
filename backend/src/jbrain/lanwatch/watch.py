@@ -216,12 +216,17 @@ async def run_loop(
     swept = float("-inf")
     checked_at: datetime | None = None
 
+    reported = False
+
     def report(state: str) -> None:
+        nonlocal reported
+        reported = True
         if on_status is not None:
             on_status(WatchStatus(state, datetime.now(UTC), checked_at))
 
     while True:
         started = clock()
+        reported = False
         try:
             ctx = await owner_ctx()
             car = sidecar()
@@ -250,6 +255,9 @@ async def run_loop(
                         await on_changes(ctx, changes)
         except Exception as exc:  # noqa: BLE001 - one bad check must not end the watching
             log.warning("lan.loop_error", error=repr(exc))
-            # Said, so the screen doesn't go on showing the last good check as current.
-            report("failed")
+            # Said, so the screen doesn't go on showing the last good check as current. A
+            # hook that throws after the round already reported (the push, the tasks) only
+            # logs: the check itself still looked.
+            if not reported:
+                report("failed")
         await asyncio.sleep(max(1.0, interval - (clock() - started)))

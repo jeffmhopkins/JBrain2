@@ -353,6 +353,46 @@ async def test_a_check_meeting_a_discover_is_busy_not_failed(monkeypatch) -> Non
     assert [s.state for s in statuses] == ["failed", "ok"]
 
 
+async def test_a_hook_failing_after_the_check_keeps_its_ok(monkeypatch) -> None:
+    statuses: list[watch.WatchStatus] = []
+    rounds = {"n": 0}
+
+    class Done(Exception):
+        pass
+
+    async def fake_check(store: Any, car: Any, ctx: Any, **kw: Any) -> list[watch.Change]:
+        return [watch.Change(_device(notify=False), "online", NOW, NOW)]
+
+    async def stop(_s: float) -> None:
+        rounds["n"] += 1
+        if rounds["n"] >= 1:
+            raise Done
+
+    async def owner() -> SessionContext:
+        return CTX
+
+    async def tz(_c: SessionContext) -> str:
+        return "UTC"
+
+    async def changed(_c: SessionContext, _ch: list[watch.Change]) -> None:
+        raise RuntimeError("the task runner blinked")
+
+    monkeypatch.setattr(watch, "check_once", fake_check)
+    monkeypatch.setattr(watch.asyncio, "sleep", stop)
+    with pytest.raises(Done):
+        await watch.run_loop(
+            Store(),  # pyright: ignore[reportArgumentType]
+            lambda: Car(),
+            owner,
+            bus=None,
+            timezone=tz,
+            on_changes=changed,
+            on_status=statuses.append,
+        )
+    # The check looked, so the round stays ok; the hook's error is only logged.
+    assert [s.state for s in statuses] == ["ok"]
+
+
 async def test_sharing_allows_fails_closed_without_a_source() -> None:
     class Source:
         def __init__(self, on: bool) -> None:

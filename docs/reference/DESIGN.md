@@ -7516,7 +7516,7 @@ part, whose banners stay with it (`screens/LanDevices.tsx`, `screens/LanStrip.ts
   the gap). The first check finding a new device is not a "came back online".
 - **The watch's own trouble is a banner above the lanes**, never stale states: *The box can't
   see the Wi-Fi right now* (amber; every device reads *Unknown*; also when the watch's report is
-  over 90 s old) or *Location sharing is off* (steel; nothing is checked while it is). Either
+  over 150 s old) or *Location sharing is off* (steel; nothing is checked while it is). Either
   way the lanes turn gray from the last check that looked, and that gray is left out of every
   share rather than counted as away.
 - **A device** (back chevron, its name, a rename pencil): a head card (kind tile, the state word

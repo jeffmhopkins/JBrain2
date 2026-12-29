@@ -944,6 +944,8 @@ describe("TasksScreen", () => {
       },
     ]);
     expect(await screen.findByText("When Jeff's Pixel goes offline")).toBeInTheDocument();
+    // Read once for the list's one device, not again for every reload of the same list.
+    expect(read).toHaveBeenCalledTimes(1);
     const renamed = watched(Date.now());
     renamed.devices[0] = {
       ...(renamed.devices[0] as (typeof renamed.devices)[0]),
@@ -952,6 +954,7 @@ describe("TasksScreen", () => {
     read.mockResolvedValue(renamed);
     document.dispatchEvent(new Event("visibilitychange"));
     expect(await screen.findByText("When Old Pixel goes offline")).toBeInTheDocument();
+    expect(read).toHaveBeenCalledTimes(2);
   });
 
   it("says there is nothing to pick before a device is watched", async () => {

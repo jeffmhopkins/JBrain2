@@ -17,6 +17,7 @@ location sharing is off, as the watch itself rests then.
 from __future__ import annotations
 
 import ipaddress
+import unicodedata
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 
@@ -61,13 +62,18 @@ def private_mac(mac: str) -> bool:
     return bool(int(mac[:2], 16) & 0x02)
 
 
+_NOT_IN_A_NAME = frozenset({"Cc", "Cs", "Co"})
+
+
 def _clean_name(v: str) -> str:
     v = " ".join(v.split())
     if not v:
         raise ValueError("a name is needed")
     # A name reaches pushes and a task's prompt; a control character has no place in one.
-    if not v.isprintable():
-        raise ValueError("a name of printable characters")
+    # Only control, surrogate and private-use code points are refused, so an emoji joined
+    # with a zero-width joiner still makes a name.
+    if any(unicodedata.category(c) in _NOT_IN_A_NAME for c in v):
+        raise ValueError("a name without control characters")
     return v
 
 
