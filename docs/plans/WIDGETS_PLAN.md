@@ -618,8 +618,8 @@ dropped; the page browses, and Dave adds when the owner asks. As built in W6 (`a
   *used in N chats* counts chats, not copies.
   **Remove** (owner-only `DELETE`, tap twice) takes the item out; the chats keep their copies and
   their `library_id` clears.
-- **Where.** The Tasks page has a *Widget library* row under its chips (the page opens over it,
-  ending *Ask Dave to add one to a chat*); a widget's page shows its picture (tap for full
+- **Where.** The launcher's **Widgets** tile opens the library (a row on Tasks until the owner
+  gave it its own door, 2026-12-29), its list ending *Ask Dave to add one to a chat*); a widget's page shows its picture (tap for full
   screen) with when it was drawn (`preview_at`) and a **Refresh**, then *Saved … from
   "<chat>"*, *Fetches*, *Files*, *Inputs*, *In chats*, *Ask Dave to add it to a chat* and
   **Remove**. **Refresh** (owner-only `POST /api/agent/widget-library/{id}/refresh`) runs the

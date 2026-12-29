@@ -15,7 +15,7 @@ import {
   api,
   libraryPreviewUrl,
 } from "../api/client";
-import { ChevronLeftIcon, GridIcon, SearchIcon } from "../components/icons";
+import { ChevronLeftIcon, GridIcon, RefreshIcon, SearchIcon } from "../components/icons";
 import { ARM_MS } from "./FutureTasks";
 import { Lightbox } from "./views/Lightbox";
 
@@ -316,13 +316,13 @@ export function LibraryDetailView({
               <span className="wl-age">{item.has_preview ? pictureAge(item) : ""}</span>
               <button
                 type="button"
-                className={`wg-chip${refreshing ? " spin" : ""}`}
+                className={`wg-chip${refreshing ? " wg-busy" : ""}`}
                 disabled={refreshing}
                 aria-busy={refreshing}
                 aria-label={refreshing ? `Refreshing ${item.title}` : `Refresh ${item.title}`}
                 onClick={() => void refresh()}
               >
-                <span aria-hidden="true">↻</span> {refreshing ? "Refreshing…" : "Refresh"}
+                <RefreshIcon size={15} /> {refreshing ? "Refreshing…" : "Refresh"}
               </button>
             </div>
             {failed && <RefreshFailed error={failed} />}
@@ -416,7 +416,7 @@ export function WidgetLibraryPage({ onClose }: { onClose: () => void }): ReactNo
   return (
     <section className="runs-screen wl-page" aria-label="Widget library">
       <header className="runs-bar">
-        <button type="button" className="icon-btn" onClick={onClose} aria-label="Back to Tasks">
+        <button type="button" className="icon-btn" onClick={onClose} aria-label="Back">
           <ChevronLeftIcon size={22} />
         </button>
         <h2 className="runs-bar-title">Widget library</h2>

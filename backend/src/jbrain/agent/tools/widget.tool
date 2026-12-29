@@ -1,6 +1,6 @@
 ---
 name: widget
-version: 9
+version: 10
 permission: web
 side_effecting: true
 # No `enum` on `action`: a flat object of many optional properties, like canvas.tool (an enum
@@ -53,7 +53,9 @@ params:
         For save: Python that reads each source from artifacts/<name> (and artifacts/meta.json:
         each source's final url, status, bytes and fetched_at) and ends with
         print(json.dumps({"html": ..., "values": {...}, "as_of": ..., "alert": ...})) on one
-        line. html is the card (HTML or inline SVG, no scripts, no outside images), values are
+        line. html is the card (HTML or inline SVG, no scripts, no outside images); wrapped in
+        one outer element with its own background, it runs to the picture's edges, so give
+        its text its own padding. values are
         the numbers you want back, as_of is the data's own time from the feed. alert is for a
         watch: {"level": "none" | "push" | "wake", "key": "N100DZ", "fields": {"tail":
         "N100DZ", "dist_nm": 4.1}}, or {"alerts": [...]} for several keys; key names the one

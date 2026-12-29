@@ -178,4 +178,25 @@ describe("a widget's page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Refresh Where's the ISS" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/already refreshing/);
   });
+
+  it("turns only the arrow while it refreshes, never the app's tiny spinner on the chip", async () => {
+    stubList();
+    vi.spyOn(api, "widgetLibraryItem").mockResolvedValue(DETAIL);
+    let done: (v: { item: LibraryDetail; error: string | null }) => void = () => undefined;
+    vi.spyOn(api, "refreshLibraryItem").mockReturnValue(
+      new Promise((resolve) => {
+        done = resolve;
+      }),
+    );
+    render(<WidgetLibraryPage onClose={() => undefined} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Open Where's the ISS" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Refresh Where's the ISS" }));
+    const chip = await screen.findByRole("button", { name: "Refreshing Where's the ISS" });
+    // `.spin` is the app's 9px amber spinner: on the chip it shrank and spun the whole button.
+    expect(chip.classList.contains("spin")).toBe(false);
+    expect(chip.classList.contains("wg-busy")).toBe(true);
+    expect(chip.querySelector("svg")).toBeTruthy();
+    done({ item: DETAIL, error: null });
+    expect(await screen.findByRole("button", { name: "Refresh Where's the ISS" })).toBeTruthy();
+  });
 });

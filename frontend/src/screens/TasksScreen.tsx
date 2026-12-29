@@ -11,7 +11,6 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Initial, MODES, SharedPadsSheet } from "../agent/SharedPads";
-import { WidgetLibraryPage } from "../agent/WidgetLibrary";
 import {
   ApiError,
   type BoxWatch,
@@ -52,7 +51,6 @@ import {
   ClipIcon,
   ClockIcon,
   GripIcon,
-  LayersIcon,
   MoreIcon,
   PencilIcon,
   PlayIcon,
@@ -2044,8 +2042,6 @@ export function TasksScreen({
   // Every chat's future tasks (FUTURE_TASKS_PLAN §7): null until read, or when the read failed,
   // which leaves the standing tasks as they were.
   const [board, setBoard] = useState<FutureTaskBoard | null>(null);
-  // The box-wide widget library (WIDGETS_PLAN "Widget library"), opened over this page.
-  const [library, setLibrary] = useState(false);
   const [sheetRow, setSheetRow] = useState<FutureTaskRow | null>(null);
   // Every chat's open watches (WIDGETS_PLAN §7): only a count and the chats that hold them, for
   // the Watching chip. Null until read, or when the read failed, which shows no chip.
@@ -2676,15 +2672,6 @@ export function TasksScreen({
                 </p>
               )}
 
-              {!reordering && (
-                <button type="button" className="task-libline" onClick={() => setLibrary(true)}>
-                  <LayersIcon size={16} />
-                  <span>Widget library</span>
-                  <small>Saved widgets Dave can add to any chat</small>
-                  <ChevronRightIcon size={16} />
-                </button>
-              )}
-
               {reordering && (
                 <p className="task-reorder-note">
                   Drag the grip to reorder within a group, or focus it and use ↑ ↓. Rename or delete
@@ -2754,8 +2741,6 @@ export function TasksScreen({
             {keyReveal !== null && (
               <CommandKeySheet keyed={keyReveal} onClose={() => setKeyReveal(null)} />
             )}
-
-            {library && <WidgetLibraryPage onClose={() => setLibrary(false)} />}
 
             {moveFor !== null && (
               <MoveTaskSheet

@@ -42990,8 +42990,31 @@ button.lyc-pill {
 .wg-chip.stale {
   color: var(--warn-text);
 }
-.wg-chip.spin {
+/* Busy: only the arrow turns. Not `.spin`, which is the app's own 9px amber spinner and once
+   shrank and spun the whole chip (owner, 2026-12-29). */
+.wg-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.wg-chip > svg {
+  flex: none;
+}
+.wg-chip.wg-busy {
   opacity: 0.6;
+}
+.wg-chip.wg-busy > svg {
+  animation: wg-turn 0.9s linear infinite;
+}
+@keyframes wg-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wg-chip.wg-busy > svg {
+    animation: none;
+  }
 }
 .wg-foot {
   margin: 0 4px;

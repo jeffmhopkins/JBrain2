@@ -493,6 +493,8 @@ async def test_a_run_hands_the_sandbox_the_literal_sources_and_draws_the_card(
     assert render.calls[0]["html"] == "<b>12 nm</b>"
     assert (render.calls[0]["width"], render.calls[0]["theme"]) == (600, "dark")
     assert render.calls[0]["transparent"] is False
+    # One card painting its own ground runs edge to edge; the sidecar decides (owner, 2026-12-29).
+    assert render.calls[0]["bleed"] is True
     assert persisted[0]["provenance"] == "widget" and persisted[0]["data"] == b"png"
     assert isinstance(out, ToolOutput) and out.view is not None
     assert out.view.view == "widget_card" and out.view.data["image_id"] == FakeImage.id

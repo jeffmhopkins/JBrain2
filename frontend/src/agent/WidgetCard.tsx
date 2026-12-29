@@ -32,6 +32,7 @@ import {
 } from "../api/client";
 import { PickOne } from "../components/PickOne";
 import { Sheet } from "../components/Sheet";
+import { RefreshIcon } from "../components/icons";
 import { Lightbox } from "./views/Lightbox";
 import {
   type LiveWidget,
@@ -283,7 +284,7 @@ export function WidgetCardView({ data }: ViewProps): ReactNode {
         )}
         <button
           type="button"
-          className={`wg-chip wg-time${stale && !running ? " stale" : ""}${running ? " spin" : ""}`}
+          className={`wg-chip wg-time${stale && !running ? " stale" : ""}${running ? " wg-busy" : ""}`}
           aria-label={
             running
               ? `Refreshing ${shown}`
@@ -292,7 +293,7 @@ export function WidgetCardView({ data }: ViewProps): ReactNode {
           aria-busy={running}
           onClick={refresh}
         >
-          <span aria-hidden="true">↻</span> {chipText}
+          <RefreshIcon size={15} /> {chipText}
         </button>
       </div>
       {stale && at && <p className="wg-foot">Stale · data as of {time}</p>}

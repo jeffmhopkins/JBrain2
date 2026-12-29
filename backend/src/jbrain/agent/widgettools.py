@@ -770,6 +770,10 @@ class WidgetRunner:
                 theme=widget.theme,
                 pad=DEFAULT_PAD,
                 scale=RENDER_SCALE,
+                # A widget is one card painting its own ground nearly always: the page's
+                # gutter around it read as a frame once its picture was opened full screen
+                # (owner, 2026-12-29). Bare text keeps the gutter (the sidecar decides).
+                bleed=True,
             )
         except HtmlRenderError as exc:
             return None, [], f"the card didn't render: {exc}"
