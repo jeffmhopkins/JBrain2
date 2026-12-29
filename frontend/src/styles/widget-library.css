@@ -301,3 +301,31 @@
 .wl-pic .wg-none {
   line-height: normal;
 }
+
+/* A widget's share sheet (agent/WidgetShareSheet.tsx) reuses the chat share sheet's `cshare`
+   rows; the Share button sits beside Remove. The public page (screens/WidgetShareApp.tsx)
+   reuses the chat share page's band and footer, with the picture as its body. */
+.ws-body {
+  flex: 1;
+  width: 100%;
+  margin: 0 auto;
+  padding: 16px 14px 8px;
+  box-sizing: border-box;
+}
+.ws-pic {
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--surface);
+}
+.ws-pic img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.ws-dsc {
+  margin: calc(12px * var(--font-scale)) 0 0;
+  color: var(--text-2);
+  font-size: var(--fs-body);
+  line-height: 1.45;
+}

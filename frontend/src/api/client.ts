@@ -273,6 +273,25 @@ export function libraryPreviewUrl(id: string, version?: string | null): string {
   return version ? `${base}?v=${encodeURIComponent(version)}` : base;
 }
 
+/** A library widget's share link (api/widget_library.py): the chat share's shape. */
+export type WidgetShareLink = ChatShareLink;
+export type MintedWidgetShare = MintedChatShare;
+
+/** What a widget-share visitor sees (GET /api/widget-share/{token}). */
+export interface SharedWidget {
+  title: string;
+  description: string;
+  has_picture: boolean;
+  drawn_at: string | null;
+  width: number;
+}
+
+/** A shared widget's picture; `version` (its `drawn_at`) changes the address on a redraw. */
+export function sharedWidgetPictureUrl(token: string, version?: string | null): string {
+  const base = `/api/widget-share/${encodeURIComponent(token)}/picture`;
+  return version ? `${base}?v=${encodeURIComponent(version)}` : base;
+}
+
 /** A widget's watch as its card shows it (api/widgets.py WatchLine). */
 export interface WidgetWatchLine {
   id: string;
@@ -3914,7 +3933,7 @@ export interface ShareItem {
 /** Every other live share link on the box (`/api/jshare/links`): chats, research, maps, job
  *  results, code sessions and intake forms. No URL: those features keep only a hash of each
  *  token, so a link is shown once when it is made and can only be revoked from here. */
-export type SharedLinkKind = "chat" | "research" | "minecraft" | "jlaunch" | "intake";
+export type SharedLinkKind = "chat" | "research" | "minecraft" | "jlaunch" | "widget" | "intake";
 
 export interface SharedLink {
   kind: SharedLinkKind;
@@ -12389,6 +12408,36 @@ export const api = {
     const path = `/api/agent/widget-library/${encodeURIComponent(id)}/refresh`;
     const response = await request(path, { method: "POST" });
     return (await response.json()) as { item: LibraryDetail; error: string | null };
+  },
+
+  /** A library widget's live share links, newest first. */
+  async widgetShares(id: string): Promise<WidgetShareLink[]> {
+    const path = `/api/agent/widget-library/${encodeURIComponent(id)}/shares`;
+    return (await (await request(path)).json()) as WidgetShareLink[];
+  },
+
+  /** Mint a no-login link to a library widget's picture; the token is shown this once. */
+  async mintWidgetShare(id: string): Promise<MintedWidgetShare> {
+    const path = `/api/agent/widget-library/${encodeURIComponent(id)}/shares`;
+    return (await (await request(path, { method: "POST" })).json()) as MintedWidgetShare;
+  },
+
+  /** Revoke a widget share link; it stops working at once. */
+  async revokeWidgetShare(shareId: string): Promise<void> {
+    const path = `/api/agent/widget-library/shares/${encodeURIComponent(shareId)}`;
+    await request(path, { method: "DELETE" });
+  },
+
+  /** PUBLIC: a shared widget as it stands. 404 (ApiError) when the link is unknown or revoked. */
+  async widgetShareView(token: string): Promise<SharedWidget> {
+    const path = `/api/widget-share/${encodeURIComponent(token)}`;
+    return (await (await request(path)).json()) as SharedWidget;
+  },
+
+  /** PUBLIC: redraw the shared widget if its picture is over two minutes old. */
+  async redrawWidgetShare(token: string): Promise<SharedWidget> {
+    const path = `/api/widget-share/${encodeURIComponent(token)}/redraw`;
+    return (await (await request(path, { method: "POST" })).json()) as SharedWidget;
   },
 
   /** Take a widget out of the library; the chats' copies stay. */

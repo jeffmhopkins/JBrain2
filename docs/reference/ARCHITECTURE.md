@@ -166,6 +166,13 @@ as they stand at each load — and none of its notes, attachments, generated
 images or sub-agent children. Its tool steps travel verbatim, so the mint refuses
 (409) a chat whose stored turns read a firewalled domain, mail or memory — or whose
 current scope can — until the owner confirms (`chat_shares.share_sensitivity`).
+A widget share link (`/api/widget-share`, migration 0429) is the same shape again:
+`widget_library_share` admits the pinned link's one library item, and only a `general`
+one, and the visitor reads its title, description and picture. Its `redraw` is the one
+share route that causes a write: it reruns the item as the library page's Refresh does
+(approved sources and files, inputs at their defaults, no LLM turn), at most every two
+minutes per item, under the minting owner narrowed to `general`
+(`agent/widget_shares.py`).
 JShare (`/s/<slug>/`, migration 0252, `docs/runbooks/JSHARE.md`) is the same shape with
 no resolve step: the slug in the path is the pin, and `jshare_items_public_read` admits the
 one item it names. It is the one public surface outside `/api` and the one that serves code
@@ -291,7 +298,7 @@ is the Android app (and the watch), whose phone-bound session rides its own end-
 inside the tunnel, so Cloudflare never sees a credential or serves the owner a page.
 
 What still answers the internet with no owner session: every share link (research, chat,
-Minecraft map, JLaunch, JShare sites including the card-stack showcase, intake links, seat
+Minecraft map, JLaunch, library widget, JShare sites including the card-stack showcase, intake links, seat
 links, the appointments feed), the debug console's bearer token, the external-LLM endpoint,
 panels' device keys and Google's Gmail callback (its single-use state is the credential).
 

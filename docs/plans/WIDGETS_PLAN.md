@@ -631,6 +631,38 @@ dropped; the page browses, and Dave adds when the owner asks. As built in W6 (`a
   Debug: `GET /api/debug/widget-library`
   (`runbooks/DEBUG_ACCESS.md`). `widget.tool` v7 documents the three actions.
 
+### Share links (2026-12-29)
+
+The owner's ask: *"I want to be able to have a share link for widgets."* A widget's page in the
+Library has **Share** (beside Remove), which opens the chat share sheet's layout
+(`agent/WidgetShareSheet.tsx`): **Create share link** mints a link shown once (only its SHA-256
+is kept), **Send with…** and **Copy**, how often each link was opened, and **Revoke**. Links are
+also listed and revoked on the JShare screen (kind `widget`), and Remove takes them with the item
+(the table cascades). Built in migration `0429_widget_share_links`, `agent/widget_shares.py`, the
+owner's routes at the end of `api/widget_library.py` (`GET`/`POST /{id}/shares`,
+`DELETE /shares/{share_id}`) and the public ones in `api/widget_share.py`.
+
+- **What a visitor gets.** `/widget/s/<token>` (`screens/WidgetShareApp.tsx`, no login, the chat
+  share page's band and footer) shows the title, the description, the picture and when it was
+  drawn. Not its code, sources, hosts, files, inputs, topic or the chats using it. The public
+  routes are `GET /api/widget-share/{token}`, `GET .../picture` and `POST .../redraw`, each
+  rate-limited per address, `no-referrer`, `noindex` and `no-store`.
+- **Redraw on open** (picked 2026-12-29 over showing only the last picture; easy to change):
+  the page asks for a redraw when it opens and every two minutes
+  while it is on screen, and the box runs the item at most once every two minutes per item,
+  whoever asks (`REDRAW_FLOOR`; a failed run is floored too, kept in memory). The run is the
+  library page's Refresh: the sources and files the owner approved at save, the inputs'
+  defaults, no LLM turn, the new picture kept as the item's. It runs under the owner who minted
+  the link, narrowed to `general`. The visitor never sees the run's error, which can quote what
+  the code read; a failed, busy or sandbox-less redraw answers with the picture as it was.
+- **Only `general` items.** An item saved from a health, finance or location chat may draw that
+  chat's files into its picture, so the mint refuses it (422, *It was saved from a health chat,
+  so it can't be shared outside the box*), the page shows no Share for it, and the RLS policy
+  admits only a `general` item even for a link row written by hand.
+- **Known gap.** Until the first redraw succeeds, a visitor sees the picture the item already
+  holds, which may be the one packed at save, drawn with the owner's own inputs in that chat.
+  It is the same picture the owner sees on the page where they tap Share.
+
 ## 8. Waves
 
 - **W0 ✅, owner picks the mocks.** Card A/B/C, Controls A/B/C and Tasks A/B/C in `mocks/widgets/`.
