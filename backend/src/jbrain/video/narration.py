@@ -142,7 +142,7 @@ def clean_cues(raw: object) -> list[dict[str, Any]] | None:
 
 
 async def _mouth_of(mouth: MouthFetch, wav: bytes, text: str) -> list[dict[str, Any]] | None:
-    # A line without cues still narrates: the puppet's mouth then follows the loudness.
+    # A line without cues still narrates: a puppet then babbles in time with it.
     try:
         return clean_cues(await mouth(wav, text))
     except Exception as exc:  # noqa: BLE001 - lip sync is never worth a lost narration

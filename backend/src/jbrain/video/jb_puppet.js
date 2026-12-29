@@ -40,9 +40,15 @@
     return o;
   }
 
+  // mulberry32: 32-bit integer math throughout, so every seed has its own long sequence.
   function rng(seed) {
-    let x = (seed >>> 0) % 2147483648 || 1;
-    return () => (x = (x * 1103515245 + 12345) % 2147483648) / 2147483648;
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
   }
 
   // The cue a time falls in, by binary search, or -1.
@@ -57,16 +63,20 @@
     return -1;
   }
 
-  // The mouth's shape at a time in a line, blended from the cue before over BLEND_S, so the
-  // lips travel between shapes the way speech does instead of snapping.
+  function blend(a, b, k) {
+    const s = k * k * (3 - 2 * k), o = {};
+    for (const key of KEYS) o[key] = a[key] + (b[key] - a[key]) * s;
+    return o;
+  }
+
+  // The mouth's shape at a time in a line, blended from the shape before over BLEND_S (rest,
+  // for the first cue), so the lips travel between shapes the way speech does.
   function mouthAt(cues, t) {
     const i = find(cues, t);
     if (i < 0) return shape("X");
     const cur = shape(cues[i][2]), d = t - cues[i][0];
-    if (i === 0 || d >= BLEND_S) return cur;
-    const prev = shape(cues[i - 1][2]), k = d / BLEND_S, s = k * k * (3 - 2 * k), o = {};
-    for (const key of KEYS) o[key] = prev[key] + (cur[key] - prev[key]) * s;
-    return o;
+    if (d >= BLEND_S) return cur;
+    return blend(shape(i === 0 ? "X" : cues[i - 1][2]), cur, d / BLEND_S);
   }
 
   function babble(dur, seed) {
@@ -125,6 +135,12 @@
       ` fill="${st.fill}" stroke="${st.line}" stroke-width="5" stroke-linejoin="round"/>`;
   }
 
+  // Only plain colors reach the markup, whatever the spec says.
+  const COLOR = /^(?:#[0-9a-fA-F]{3,8}|rgba?\(\s*[0-9.,\s%]{1,60}\))$/;
+  function color(value, fallback) {
+    return typeof value === "string" && COLOR.test(value.trim()) ? value.trim() : fallback;
+  }
+
   function drawMouth(style, p, st, clip) {
     if (style === "bars") return bars(p, st);
     if (style === "beak") return beak(p, st);
@@ -144,7 +160,7 @@
     const eyes = [part("eye-l"), part("eye-r")], pupils = [part("pupil-l"), part("pupil-r")];
     const brows = [part("brow-l"), part("brow-r")];
     const m = spec.mouth || {}, style = ["lips", "screen", "bars", "beak"].includes(m.style) ? m.style : "lips";
-    const st = { line: m.line || "#3e2718", fill: m.fill || "#4a1616", tongue: m.tongue || "#c9605a" };
+    const st = { line: color(m.line, "#3e2718"), fill: color(m.fill, "#4a1616"), tongue: color(m.tongue, "#c9605a") };
     const motion = spec.motion || {};
     const bob = clamp01(motion.bob, 0.5), blinkRate = clamp01(motion.blink, 0.5), browLift = clamp01(motion.brow, 0.5);
     const seed = Math.abs(Math.floor(Number(spec.seed) || 7));
@@ -161,7 +177,9 @@
       rect.parentNode.insertBefore(mouth, rect.nextSibling);
       if (style === "screen") {
         const defs = document.createElementNS(NS, "defs");
-        defs.innerHTML = `<filter id="${clip}-glow" x="-50%" y="-50%" width="200%" height="200%">` +
+        // A region in the mouth's own units: the default box of a nearly flat closed mouth
+        // would cut its stroke and glow to a sliver.
+        defs.innerHTML = `<filter id="${clip}-glow" filterUnits="userSpaceOnUse" x="-90" y="-70" width="180" height="150">` +
           `<feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/>` +
           `<feMergeNode in="SourceGraphic"/></feMerge></filter>`;
         root.insertBefore(defs, root.firstChild);
@@ -194,18 +212,36 @@
       }
       return 1;
     }
+    // Where the eyes rest, eased over LOOK_S from the last glance so the head that follows
+    // them never jumps between frames.
+    const LOOK_S = 0.3;
     function lookAt(t) {
       let lo = 0, hi = looks.length - 1;
       while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (looks[mid][0] <= t) lo = mid; else hi = mid - 1; }
-      return looks[lo];
+      const cur = looks[lo], d = t - cur[0];
+      if (lo === 0 || d >= LOOK_S) return cur;
+      const prev = looks[lo - 1], k = d / LOOK_S, s = k * k * (3 - 2 * k);
+      return [cur[0], prev[1] + (cur[1] - prev[1]) * s, prev[2] + (cur[2] - prev[2]) * s];
     }
     function speaking(t) {
       for (const ln of lines) if (t >= ln.start && t < ln.start + ln.dur) return ln;
       return null;
     }
+    // The shape at a time: a line's, or after one ends, its last shape easing shut.
+    function mouthShape(t) {
+      const ln = speaking(t);
+      if (ln) return mouthAt(ln.cues, t - ln.start);
+      for (const done of lines) {
+        const after = t - (done.start + done.dur);
+        if (after >= 0 && after < BLEND_S) {
+          return blend(mouthAt(done.cues, Math.max(0, done.dur - 0.001)), shape("X"), after / BLEND_S);
+        }
+      }
+      return shape("X");
+    }
 
     function draw(t) {
-      const ln = speaking(t), p = ln ? mouthAt(ln.cues, t - ln.start) : shape("X");
+      const p = mouthShape(t);
       const talk = Math.min(1, (p.top + p.bot) / 50);
       if (mouth) mouth.innerHTML = drawMouth(style, p, st, clip);
       const look = lookAt(t), open = openAt(t);

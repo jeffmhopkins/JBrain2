@@ -177,7 +177,7 @@ a test until the owner has tried it.
   keep the feature useful either way.
 - **Rhubarb on the box's CPU** competes with Kokoro during long narrations. It runs after
   each line lands, in the same background job; if it slows a long script past the owner's
-  patience, the fallback is a mouth driven by the WAV's loudness alone (open and close, no
-shapes), which costs nothing. Kokoro (kokoro-onnx) gives no per-phoneme timings to use.
+  patience, the fallback is the seeded babble a line without cues already gets (mouth shapes
+  in time with the line, not its words), which costs nothing. Kokoro (kokoro-onnx) gives no per-phoneme timings to use.
 - **A hostile SVG** in a prompt-injected generation. The sanitizer is the fence, tested at
   100%, and the PWA and the renderer only ever draw a rig that passed it.

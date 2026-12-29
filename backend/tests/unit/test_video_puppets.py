@@ -189,8 +189,8 @@ def test_a_rig_on_a_page_has_its_ids_and_references_prefixed() -> None:
     assert 'id="pp1-head"' in out and 'id="pp1-mouth"' in out and 'id="pp1-shade"' in out
     assert 'fill="url(#pp1-shade)"' in out and 'href="#pp1-body"' in out
     assert not re.search(r'id="(head|mouth|shade)"', out)
-    with pytest.raises(pp.RigError, match="plain name"):
-        pp.rig_for_page(RIG, "1 bad")
+    with pytest.raises(pp.RigError, match="short lowercase name"):
+        pp.rig_for_page(RIG, "a-b")
 
 
 def _page(narration: int = 2) -> tuple[str, dict[str, object]]:
@@ -270,12 +270,6 @@ def test_a_presenter_needs_narration_and_a_recipe_page() -> None:
         pp.place("<html><body>hi</body></html>", "", "")
 
 
-def test_the_mount_script_cannot_close_its_script_tag() -> None:
-    tom = pp.builtins()["tom"]
-    evil = pp.Puppet(key="x", name="x", rig=tom.rig, mouth={"line": "</script><b>"})
-    assert "</script>" not in pp.mount_script(evil, "pp1", [])
-
-
 def test_the_helper_ships() -> None:
     js = pp.jb_puppet_js().decode()
     assert "window.JBPuppet" in js
@@ -297,9 +291,12 @@ def test_the_puppet_recipe_speaks_the_narration_full_frame() -> None:
     )
     html = page.html
     assert 'data-recipe="puppet"' in html and 'id="pp1-mouth"' in html
-    assert "Hi &lt;there&gt;" in html and "height:78%" in html
+    assert "Hi &lt;there&gt;" in html and "top:auto;bottom:0;height:78%" in html
     assert html.count("JBPuppet.mount(tl,") == 1 and '"style":"screen"' in html
-    assert page.outline and any(o["what"] == "puppet" for o in page.outline)
+    whats = [o["what"] for o in page.outline]
+    assert "puppet" in whats and "title" in whats
+    # No track: the video is as long as its narration plus the tail, not a silent minute.
+    assert page.duration_s < 12
     bare = build_recipe("puppet", {}, manifest, width=640, height=360).html
     assert '"style":"lips"' in bare and "height:92%" in bare
 
@@ -323,6 +320,7 @@ def test_recipes_take_a_presenter_and_say_why_not() -> None:
         height=360,
     )
     assert "JBPuppet.mount(tl," in page.html and 'data-scene="presenter"' in page.html
+    assert "presenter" in [o["what"] for o in page.outline]
     with pytest.raises(RecipeError, match="corner"):
         build_recipe(
             "chart_story",
@@ -335,3 +333,109 @@ def test_recipes_take_a_presenter_and_say_why_not() -> None:
         build_recipe(
             "title_card", {"title": "Hi", "presenter": "tom"}, manifest, width=640, height=360
         )
+
+
+# --- the fence, against what a review found ---------------------------------------------------
+
+
+def test_the_root_keeps_only_its_viewbox() -> None:
+    rig = RIG.replace(
+        'viewBox="0 0 100 100"',
+        'viewBox="0 0 100 100" transform="scale(8)" filter="url(#shade)" style="fill:red"'
+        ' mask="none" opacity="0.5"',
+    )
+    assert pp.sanitize_rig(rig).startswith('<svg viewBox="0 0 100 100"><defs>')
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "<rect mask=\"image-set('http://evil.example/x.png' 1x)\"/>",
+        '<rect mask="url(#shade), url(http://evil.example/x.png"/>',
+        '<rect filter="url(#shade) url(//evil/x"/>',
+        '<rect filter="blur(500px)"/>',
+        '<rect filter="drop-shadow(-2000px -2000px 0 red)"/>',
+        '<rect clip-path="circle(50%)"/>',
+        '<rect fill="url(#shade) image-set(x)"/>',
+        '<rect style="fill:image-set(x)"/>',
+        '<rect transform="translate(1 2) url(#shade)"/>',
+        '<rect transform="perspective(9)"/>',
+        '<text font-family="a;b">x</text>',
+        '<rect width="calc(1px)"/>',
+        '<rect x="1:2"/>',
+    ],
+)
+def test_values_follow_their_own_grammar(bad: str) -> None:
+    with pytest.raises(pp.RigError):
+        pp.sanitize_rig(_rig(bad))
+
+
+def test_good_values_pass() -> None:
+    clean = pp.sanitize_rig(
+        _rig(
+            '<rect fill="url(#shade) #fff" stroke="rgba(1, 2, 3, .5)" mask="none"'
+            ' transform="translate(1 2) rotate(-3, 4, 5)" style="stroke:hsl(10 20% 30%)"/>'
+            "<text font-family=\"'Noto Sans', serif\">x</text>"
+        )
+    )
+    assert 'fill="url(#shade) #fff"' in clean and "rotate(-3, 4, 5)" in clean
+
+
+def test_references_must_land_inside_the_rig() -> None:
+    for bad in ('<use href="#hostsvg"/>', '<rect fill="url(#nope)"/>', '<rect mask="url(#nope)"/>'):
+        with pytest.raises(pp.RigError, match="does not have"):
+            pp.sanitize_rig(_rig(bad))
+    with pytest.raises(pp.RigError, match="reserved"):
+        pp.sanitize_rig(_rig('<clipPath id="mclip"/>'))
+
+
+def test_copies_and_filters_are_capped_by_what_they_draw(monkeypatch: pytest.MonkeyPatch) -> None:
+    chain = '<g id="l0"><rect/></g><g id="l1"><use href="#l0"/></g><use href="#l1"/>'
+    with pytest.raises(pp.RigError, match="itself uses"):
+        pp.sanitize_rig(_rig(chain))
+    with pytest.raises(pp.RigError, match="<use> copies"):
+        pp.sanitize_rig(_rig('<g id="a"><rect/></g>' + '<use href="#a"/>' * 65))
+    monkeypatch.setattr(pp, "MAX_ELEMENTS", 40)
+    with pytest.raises(pp.RigError, match="with its copies"):
+        pp.sanitize_rig(_rig('<g id="a">' + "<rect/>" * 10 + "</g>" + '<use href="#a"/>' * 3))
+    monkeypatch.setattr(pp, "MAX_ELEMENTS", 4000)
+    blur = '<feGaussianBlur stdDeviation="2"/>'
+    with pytest.raises(pp.RigError, match="steps"):
+        pp.sanitize_rig(_rig(f'<filter id="f">{blur * 9}</filter>'))
+    with pytest.raises(pp.RigError, match="filters"):
+        pp.sanitize_rig(_rig("".join(f'<filter id="f{i}">{blur}</filter>' for i in range(9))))
+    with pytest.raises(pp.RigError, match="filtered"):
+        pp.sanitize_rig(_rig(f'<filter id="f">{blur}</filter>' + '<rect filter="url(#f)"/>' * 65))
+    wide = pp.sanitize_rig(
+        _rig(
+            '<filter id="f" x="-20" y="-20" width="40" height="40" filterUnits="userSpaceOnUse">'
+            f"{blur}</filter>"
+        )
+    )
+    assert '<filter id="f">' in wide
+
+
+def test_a_marker_in_the_models_text_cannot_move_the_presenter() -> None:
+    _, manifest = _page()
+    steps = [{"title": "Recap window.__timelines.main=tl; done", "labels": ["a"], "values": [1]}]
+    page = build_recipe(
+        "chart_story", {"steps": steps, "presenter": "tom"}, manifest, width=640, height=360
+    ).html
+    mount = page.index("JBPuppet.mount(tl,")
+    assert page.index("<script>", page.index('<div id="fin">')) < mount
+    assert page.index('data-scene="presenter"') < page.index('<div id="fin">')
+    assert page.count("JBPuppet.mount(tl,") == 1
+    with pytest.raises(pp.PresenterError):
+        pp.place('<html><head></head><body><div id="fin"></div></body></html>', "", "")
+
+
+def test_the_mount_data_is_inert_in_a_script_and_its_colors_are_plain() -> None:
+    tom = pp.builtins()["tom"]
+    line = [{"start": 0, "dur": 1, "cues": [[0, 1, "<!--&"]]}]
+    out = pp.mount_script(tom, "pp1", line, 4.0)
+    assert "<" not in out.split("mount(tl,", 1)[1] and "&" not in out
+    assert '"duration":4.0' in out
+    for mouth in ({"line": '#000"/><img src=x onerror=alert(1)>'}, {"style": "laser"}):
+        with pytest.raises(pp.RigError, match="plain colors"):
+            pp.mount_script(pp.Puppet(key="x", name="x", rig=tom.rig, mouth=mouth), "pp1", [])
+    assert pp.is_color("rgba(1,2,3,0.5)") and not pp.is_color("red;x") and not pp.is_color(3)

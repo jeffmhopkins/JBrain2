@@ -379,13 +379,13 @@ PY
 # §1). The release zip is pinned by version and SHA-256, and only the binary and its `res`
 # acoustic model are kept (about 90 MB; the zip's tests and extras are dropped). NON-FATAL like
 # the other fetches: on failure /opt/rhubarb is removed, /mouth answers 503, and a puppet's
-# mouth follows the audio's loudness instead. Keep the path in step with tts_server.py's
+# mouth babbles in time with the line instead. Keep the path in step with tts_server.py's
 # RHUBARB (the test guards this).
 RUN python3 - <<'PY' \
  || { echo >&2 "!!!!! [rhubarb] =========================================================="; \
       echo >&2 "!!!!! [rhubarb] lip sync fetch FAILED — /opt/rhubarb removed"; \
-      echo >&2 "!!!!! [rhubarb] puppets still talk, with a mouth that follows loudness"; \
-      echo >&2 "!!!!! [rhubarb] only, until the next successful build"; \
+      echo >&2 "!!!!! [rhubarb] puppets still talk, with a babbling mouth in place of"; \
+      echo >&2 "!!!!! [rhubarb] real mouth shapes, until the next successful build"; \
       echo >&2 "!!!!! [rhubarb] =========================================================="; \
       rm -rf /opt/rhubarb; }
 import hashlib

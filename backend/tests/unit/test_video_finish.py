@@ -66,7 +66,7 @@ def test_every_recipe_takes_a_finish_on_its_root(recipe: str) -> None:
         "chart_story": {"steps": [{"title": "A", "labels": ["x"], "values": [1]}]},
     }.get(recipe, {})
     look = {"grade": "warm", "grain": 0.2, "vignette": 0.3}
-    assets = _manifest(track=_track())
+    assets = _manifest(track=_track(), narration=2 if recipe == "puppet" else 0)
     page = recipes.build_recipe(
         recipe, {**params, "finish": look}, assets, width=1920, height=1080
     ).html

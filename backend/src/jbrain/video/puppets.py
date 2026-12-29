@@ -79,9 +79,40 @@ _STYLE_PROPS = frozenset(
     }
 )  # fmt: skip
 _ID = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,63}$")
-_URL = re.compile(r"url\(\s*(['\"]?)([^)'\"]*)\1\s*\)", re.I)
-_BAD_VALUE = re.compile(r"javascript:|expression\s*\(|@import|\\|<|data:", re.I)
+# A page key has no dash, so a key and a part's id can never join two ways into one name.
+_KEY = re.compile(r"^[a-z][a-z0-9]{0,15}$")
+# Ids jb_puppet.js gives its own mouth clip and glow; a rig may not take them.
+_RESERVED = re.compile(r"^mclip", re.I)
+_NUM = r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?"
+_HEX = re.compile(r"^#[0-9a-fA-F]{3,8}$")
+_COLOR_FN = re.compile(
+    rf"^(?:rgb|rgba|hsl|hsla)\(\s*{_NUM}%?(?:\s*[,/\s]\s*{_NUM}%?){{2,3}}\s*\)$", re.I
+)
+_WORD = re.compile(r"^[a-zA-Z]{3,20}$")
+_REF = re.compile(r"^url\(#([A-Za-z][A-Za-z0-9_-]{0,63})\)$")
+_PAINT_REF = re.compile(r"^url\(#([A-Za-z][A-Za-z0-9_-]{0,63})\)(?:\s+(.+))?$")
+_TRANSFORM = re.compile(
+    rf"^(?:\s*(?:matrix|translate|scale|rotate|skewX|skewY)\(\s*{_NUM}(?:[\s,]+{_NUM}){{0,5}}"
+    r"\s*\)\s*,?)+\s*$"
+)
+# Everything else is numbers, path letters, units and plain words: no parenthesis, colon,
+# semicolon, slash or backslash, so no CSS function (image-set, blur, drop-shadow) and no URL.
+_PLAIN = re.compile(r"^[A-Za-z0-9 .,#%+_-]*$")
+_FONT = re.compile(r"""^[A-Za-z0-9 ,'"_-]*$""")
+_PAINT = frozenset({"fill", "stroke", "stop-color", "flood-color"})
+_REFS = frozenset({"mask", "clip-path", "filter"})
 _DECL = re.compile(r"^\s*([a-zA-Z-]+)\s*:\s*(.+?)\s*$")
+MAX_FILTERS = 8
+MAX_PRIMITIVES = 8
+MAX_FILTERED = 64
+MAX_USES = 64
+# A filter's region is its default (10% past the shape); a rig may not widen it.
+_FILTER_DROP = frozenset({"x", "y", "width", "height", "filterUnits", "primitiveUnits"})
+_FILTER_PRIMITIVES = frozenset(
+    {"feGaussianBlur", "feOffset", "feFlood", "feComposite", "feMerge", "feColorMatrix",
+     "feBlend", "feDropShadow"}
+)  # fmt: skip
+_COLOR_SAFE = re.compile(r"^(?:#[0-9a-fA-F]{3,8}|rgba?\(\s*[0-9.,\s%]{1,60}\))$")
 
 
 class RigError(ValueError):
@@ -157,48 +188,89 @@ def _local(tag: str) -> str:
     return tag
 
 
-def _clean_value(name: str, value: str) -> str:
+def is_color(value: object) -> bool:
+    """A color a mouth may be drawn in: hex, rgb() or rgba(), nothing that can carry markup."""
+    return isinstance(value, str) and bool(_COLOR_SAFE.match(value.strip()))
+
+
+def _color(value: str) -> bool:
+    return bool(_HEX.match(value) or _COLOR_FN.match(value) or _WORD.match(value))
+
+
+def _value(name: str, value: str, refs: list[str]) -> str:
+    """`value` for attribute `name`, checked against that attribute's own grammar, with any
+    `url(#id)` it points at added to `refs`."""
     value = " ".join(value.split())
     if len(value) > 20_000:
         raise RigError(f"The rig's {name} attribute is too long.")
-    if _BAD_VALUE.search(value):
+    if name in _PAINT:
+        ref = _PAINT_REF.match(value)
+        if ref is not None:
+            if ref.group(2) is not None and not _color(ref.group(2)):
+                raise RigError(f"The rig's {name} has a fallback that is not a color.")
+            refs.append(ref.group(1))
+            return value
+        if not _color(value):
+            raise RigError(f"The rig's {name} must be a color, none, or url(#part).")
+        return value
+    if name in _REFS:
+        ref = _REF.match(value)
+        if ref is not None:
+            refs.append(ref.group(1))
+            return value
+        if value != "none":
+            raise RigError(f"The rig's {name} must be none or url(#part).")
+        return value
+    if name in ("transform", "gradientTransform"):
+        if not _TRANSFORM.match(value):
+            raise RigError(f"The rig's {name} must be plain transforms like translate(1 2).")
+        return value
+    if name == "font-family":
+        if not _FONT.match(value):
+            raise RigError("The rig's font-family must be plain font names.")
+        return value
+    if not _PLAIN.match(value):
         raise RigError(f"The rig's {name} attribute holds something a rig may not.")
-    for match in _URL.finditer(value):
-        if not match.group(2).startswith("#") or not _ID.match(match.group(2)[1:]):
-            raise RigError("A rig may only point at its own parts, like url(#shade).")
-    if "url(" in value.lower() and not _URL.search(value):
-        raise RigError("A rig may only point at its own parts, like url(#shade).")
     return value
 
 
-def _clean_style(value: str) -> str:
+def _style(value: str, refs: list[str]) -> str:
     kept: list[str] = []
     for decl in value.split(";"):
-        if not decl.strip():
-            continue
         m = _DECL.match(decl)
         if m is None or m.group(1).lower() not in _STYLE_PROPS:
             continue
-        kept.append(f"{m.group(1).lower()}:{_clean_value('style', m.group(2))}")
+        prop = m.group(1).lower()
+        kept.append(f"{prop}:{_value(prop, m.group(2), refs)}")
     return ";".join(kept)
 
 
-def _attrs(tag: str, raw: dict[str, str]) -> dict[str, str]:
+def _attrs(tag: str, raw: dict[str, str], refs: list[str], *, root: bool) -> dict[str, str]:
     out: dict[str, str] = {}
     for name, value in raw.items():
         if name == _XLINK:
             name = "href"
-        if name.startswith("{") or name not in _ATTRS or name.lower().startswith("on"):
+        if name.startswith("{") or name not in _ATTRS:
+            continue
+        # The root is laid out as CSS by the page around it: a transform, filter or mask
+        # there reaches past the rig's own box, so it keeps its viewBox alone.
+        if root and name != "viewBox":
+            continue
+        if tag == "filter" and name in _FILTER_DROP:
             continue
         if name == "href":
             if tag != "use" or not value.startswith("#") or not _ID.match(value[1:]):
                 raise RigError("A rig's <use> may only point at its own parts, like #leaf.")
+            refs.append(value[1:])
             out[name] = value
             continue
-        if name == "id" and not _ID.match(value):
-            raise RigError(f"The rig id {value[:40]!r} is not a plain name.")
+        if name == "id":
+            if not _ID.match(value):
+                raise RigError(f"The rig id {value[:40]!r} is not a plain name.")
+            if _RESERVED.match(value):
+                raise RigError(f"The rig id {value} is reserved for the puppet's mouth.")
         if name == "style":
-            cleaned = _clean_style(value)
+            cleaned = _style(value, refs)
             if cleaned:
                 out[name] = cleaned
             continue
@@ -209,7 +281,7 @@ def _attrs(tag: str, raw: dict[str, str]) -> dict[str, str]:
                 raise RigError("A blur's stdDeviation must be a number.") from None
             if blur > MAX_BLUR:
                 raise RigError(f"A blur in the rig is over {MAX_BLUR:g}; keep it softer.")
-        out[name] = _clean_value(name, value)
+        out[name] = _value(name, value, refs)
     return out
 
 
@@ -220,6 +292,7 @@ class _Node:
     text: str = ""
     children: list[_Node] = field(default_factory=list)
     tail: str = ""
+    refs: list[str] = field(default_factory=list)
 
 
 def _walk(el: ET.Element, depth: int, count: list[int]) -> _Node | None:
@@ -231,7 +304,8 @@ def _walk(el: ET.Element, depth: int, count: list[int]) -> _Node | None:
         raise RigError(f"The rig has over {MAX_ELEMENTS} elements; simplify it.")
     if depth > MAX_DEPTH:
         raise RigError(f"The rig nests deeper than {MAX_DEPTH}; flatten it.")
-    node = _Node(tag, _attrs(tag, dict(el.attrib)))
+    refs: list[str] = []
+    node = _Node(tag, _attrs(tag, dict(el.attrib), refs, root=depth == 0), refs=refs)
     if tag in _TEXT_ELEMENTS:
         node.text = (el.text or "")[:MAX_TEXT]
     for child in el:
@@ -243,18 +317,19 @@ def _walk(el: ET.Element, depth: int, count: list[int]) -> _Node | None:
     return node
 
 
+_URL_REF = re.compile(r"url\(#([A-Za-z][A-Za-z0-9_-]{0,63})\)")
+
+
 def _write(node: _Node, rename: dict[str, str] | None = None) -> str:
     attrs = []
     for name, value in node.attrs.items():
         if rename is not None:
             if name == "id":
-                value = rename.get(value, value)
+                value = rename[value]
             elif name == "href":
-                value = "#" + rename.get(value[1:], value[1:])
+                value = "#" + rename[value[1:]]
             else:
-                value = _URL.sub(
-                    lambda m: f"url(#{rename.get(m.group(2)[1:], m.group(2)[1:])})", value
-                )
+                value = _URL_REF.sub(lambda m: f"url(#{rename[m.group(1)]})", value)
         attrs.append(f' {name}="{htmllib.escape(value, quote=True)}"')
     inner = htmllib.escape(node.text, quote=False) + "".join(
         _write(c, rename) + htmllib.escape(c.tail, quote=False) for c in node.children
@@ -281,6 +356,13 @@ def _parse(svg: str) -> _Node:
     return node
 
 
+def _nodes(node: _Node) -> list[_Node]:
+    out = [node]
+    for child in node.children:
+        out.extend(_nodes(child))
+    return out
+
+
 def _ids(node: _Node, into: dict[str, list[str]], path: list[str]) -> None:
     ident = node.attrs.get("id")
     if ident is not None:
@@ -291,18 +373,33 @@ def _ids(node: _Node, into: dict[str, list[str]], path: list[str]) -> None:
         _ids(child, into, [*path, ident or ""])
 
 
-def _find(node: _Node, ident: str) -> _Node | None:
-    if node.attrs.get("id") == ident:
-        return node
-    for child in node.children:
-        found = _find(child, ident)
-        if found is not None:
-            return found
-    return None
+def _check_cost(root: _Node, by_id: dict[str, _Node]) -> None:
+    """What the rig costs to draw, not just to store: copies made by <use>, filter primitives
+    and how many shapes run through a filter."""
+    every = _nodes(root)
+    uses = [n for n in every if n.tag == "use"]
+    if len(uses) > MAX_USES:
+        raise RigError(f"The rig has over {MAX_USES} <use> copies; draw the parts instead.")
+    drawn = len(every)
+    for use in uses:
+        target = _nodes(by_id[use.attrs["href"][1:]])
+        if any(n.tag == "use" for n in target):
+            raise RigError("A rig's <use> may not copy something that itself uses a copy.")
+        drawn += len(target)
+    if drawn > MAX_ELEMENTS:
+        raise RigError(f"The rig draws over {MAX_ELEMENTS} shapes with its copies; simplify it.")
+    filters = [n for n in every if n.tag == "filter"]
+    if len(filters) > MAX_FILTERS:
+        raise RigError(f"The rig has over {MAX_FILTERS} filters.")
+    for f in filters:
+        if sum(1 for n in _nodes(f) if n.tag in _FILTER_PRIMITIVES) > MAX_PRIMITIVES:
+            raise RigError(f"A filter in the rig has over {MAX_PRIMITIVES} steps.")
+    filtered = sum(1 for n in every if "filter" in n.attrs or "filter:" in n.attrs.get("style", ""))
+    if filtered > MAX_FILTERED:
+        raise RigError(f"Over {MAX_FILTERED} parts of the rig are filtered; filter a group.")
 
 
-def sanitize_rig(svg: str) -> str:
-    """The rig as safe SVG with its required parts checked (§2), or RigError with why."""
+def _checked(svg: str) -> tuple[_Node, dict[str, list[str]]]:
     node = _parse(svg)
     if "viewBox" not in node.attrs:
         raise RigError("A rig's <svg> needs a viewBox.")
@@ -315,26 +412,35 @@ def sanitize_rig(svg: str) -> str:
     for part in ON_HEAD:
         if part in seen and "head" not in seen[part]:
             raise RigError(f"The rig's {part} must sit inside its head, so it nods with it.")
-    mouth = _find(node, "mouth")
-    if mouth is None or mouth.tag != "rect":
+    by_id = {n.attrs["id"]: n for n in _nodes(node) if "id" in n.attrs}
+    if by_id["mouth"].tag != "rect":
         raise RigError("The rig's mouth must be a <rect> marking where the mouth goes.")
+    for n in _nodes(node):
+        for ref in n.refs:
+            if ref not in by_id:
+                raise RigError(f"The rig points at #{ref}, which it does not have.")
+    _check_cost(node, by_id)
+    return node, seen
+
+
+def sanitize_rig(svg: str) -> str:
+    """The rig as safe SVG with its required parts checked (§2), or RigError with why."""
+    node, _ = _checked(svg)
     return _write(node)
 
 
 def rig_for_page(svg: str, key: str) -> str:
     """The rig sanitized again and ready to inline: every id and reference prefixed with
     `key`, so two puppets on one page never share a part, and the root named `key`."""
-    if not _ID.match(key):
-        raise RigError("A puppet's key must be a plain name.")
-    node = _parse(sanitize_rig(svg))
-    seen: dict[str, list[str]] = {}
-    _ids(node, seen, [])
+    if not _KEY.match(key):
+        raise RigError("A puppet's key must be a short lowercase name.")
+    node, seen = _checked(svg)
     rename = {ident: f"{key}-{ident}" for ident in seen}
-    node.attrs.pop("width", None)
-    node.attrs.pop("height", None)
-    node.attrs["preserveAspectRatio"] = "xMidYMax meet"
     body = _write(node, rename)
-    return f'<svg xmlns="{_SVG_NS}" id="{key}" width="100%" height="100%"' + body[len("<svg") :]
+    return (
+        f'<svg xmlns="{_SVG_NS}" id="{key}" width="100%" height="100%"'
+        ' preserveAspectRatio="xMidYMax meet"' + body[len("<svg") :]
+    )
 
 
 # ---------------------------------------------------------------------------------------------
@@ -383,9 +489,9 @@ def spoken_lines(page: str, manifest: dict[str, Any] | None) -> list[dict[str, A
         start, dur = _number(attrs.get("data-start")), _number(attrs.get("data-duration"))
         if start is None or dur is None or dur <= 0:
             continue
-        out.append(
-            {"start": round(start, 3), "dur": round(dur, 3), "cues": cues_by_name.get(name, [])}
-        )
+        # jb_puppet.js finds a cue by binary search, so they go in time order.
+        cues = sorted(cues_by_name.get(name, []), key=lambda c: float(c[0]))
+        out.append({"start": round(start, 3), "dur": round(dur, 3), "cues": cues})
     return out
 
 
@@ -413,26 +519,53 @@ def presenter_spec(raw: object) -> tuple[Puppet, str, float]:
     return names[str(key)], str(corner), float(size)
 
 
-def mount_script(puppet: Puppet, key: str, lines: list[dict[str, Any]]) -> str:
+_SCRIPT_UNSAFE = {
+    "<": "\\u003c",
+    ">": "\\u003e",
+    "&": "\\u0026",
+    "\u2028": "\\u2028",
+    "\u2029": "\\u2029",
+}
+_ROOT_SECONDS = re.compile(r'<div id="root"[^>]*?\sdata-duration="([0-9.]+)"')
+
+
+def _root_seconds(page: str) -> str:
+    found = _ROOT_SECONDS.search(page)
+    return found.group(1) if found else "0"
+
+
+def mount_script(
+    puppet: Puppet, key: str, lines: list[dict[str, Any]], duration: float | None = None
+) -> str:
+    bad = [
+        k for k in ("line", "fill", "tongue") if k in puppet.mouth and not is_color(puppet.mouth[k])
+    ]
+    if bad or puppet.mouth.get("style", "lips") not in MOUTH_STYLES:
+        raise RigError("A puppet's mouth needs a known style and plain colors.")
     spec = {
         "key": key,
+        "duration": duration,
         "mouth": puppet.mouth,
         "motion": puppet.motion,
         "seed": puppet.seed,
         "lines": lines,
     }
-    # Escaped for a <script>: a stray "</" in a color can't close it.
-    data = json.dumps(spec, separators=(",", ":")).replace("</", "<\\/")
+    # Nothing in the data can end the <script> or open a comment in it.
+    data = json.dumps(spec, separators=(",", ":"))
+    for ch, esc in _SCRIPT_UNSAFE.items():
+        data = data.replace(ch, esc)
     return f"if(window.JBPuppet)JBPuppet.mount(tl,{data});\n"
 
 
 def place(page: str, markup: str, script: str) -> str:
     """`markup` before the page's fade-out, the helper's tag in its head, and `script` just
     before the timeline is handed to the renderer, after the recipe's own drawing is set up."""
-    fin = page.find('<div id="fin">')
-    at = page.find(_TIMELINE)
+    # The shell's own markers are the last ones on the page: anything the model wrote (a
+    # title, a caption) comes before them. Spliced from the end, so no offset goes stale.
+    fin = page.rfind('<div id="fin"></div>')
+    at = page.rfind(_TIMELINE + "\n</script>")
     head = _HEAD_END.search(page)
-    if fin < 0 or at < 0 or head is None:
+    if fin < 0 or at < fin or head is None or head.start() > fin:
         raise PresenterError("A presenter goes only on a recipe's page.")
     page = page[:at] + script + page[at:]
     page = page[:fin] + markup + page[fin:]
@@ -452,6 +585,7 @@ def with_presenter(page: str, raw: object, manifest: dict[str, Any] | None) -> s
     vert, horiz = corner.split("_")
     box = (
         f'<div class="pp" data-scene="presenter" data-text="{htmllib.escape(puppet.name)}"'
+        f' data-start="0" data-duration="{_root_seconds(page)}"'
         f' style="position:absolute;{vert}:2%;{horiz}:2%;height:{size * 100:.1f}%;'
         f'aspect-ratio:0.85;z-index:5;pointer-events:none">'
         f"{rig_for_page(puppet.rig, key)}</div>"

@@ -1668,9 +1668,6 @@ def _chart_story(params: dict[str, object], assets: _Assets, f: _Frame) -> tuple
 
 
 # ---------------------------------------------------------------------------------------------
-# Public API
-
-# ---------------------------------------------------------------------------------------------
 # Puppet: a full-frame talking character (PUPPETS_PLAN.md §4)
 
 
@@ -1682,12 +1679,13 @@ def _puppet(params: dict[str, object], assets: _Assets, f: _Frame) -> tuple[str,
         raise RecipeError("puppet speaks the narration; gather narration lines first.")
     title = p.text("title", limit=MAX_TITLE)
     kind, value = _color_or_picture(p, "background", assets)
-    length, asked = _length(p, assets, DEFAULT_S, narration=True)
+    # Its length is the narration's own (plus the tail), or the track's, never a silent minute.
+    length, asked = _length(p, assets, MIN_SECONDS, narration=True)
     bg_body, bg_js, root_bg = _background(kind, value, assets, f, length, dim=0.7)
     audio, _ = _audio(assets, length, narration=True, asked=asked)
     u = f.u
     css = (
-        f"#stage{{position:absolute;left:0;right:0;bottom:0;height:{78 if title else 92}%;"
+        f"#stage{{position:absolute;left:0;right:0;top:auto;bottom:0;height:{78 if title else 92}%;"
         "display:flex;"
         "justify-content:center}#stage .pp{height:100%;aspect-ratio:0.85}"
         f"#ttl{{position:absolute;left:0;right:0;top:{_px(5 * u)};margin:0;text-align:center;"
@@ -1702,18 +1700,21 @@ def _puppet(params: dict[str, object], assets: _Assets, f: _Frame) -> tuple[str,
         + puppets.rig_for_page(puppet.rig, "pp1")
         + "</div></div>"
         + (
-            f'<h1 id="ttl" data-scene="title" data-text="{_esc(title)}">{_esc(title)}</h1>'
+            f'<h1 id="ttl" data-scene="title" data-text="{_esc(title)}" data-start="0"'
+            f' data-duration="{_num(length)}">{_esc(title)}</h1>'
             if title
             else ""
         )
         + audio
     )
     page = _shell("puppet", f, length, css=css, body=body, js=bg_js, bg=root_bg)
-    script = puppets.mount_script(
-        puppet, "pp1", puppets.spoken_lines(page, {"narration": assets.narration})
-    )
+    lines = puppets.spoken_lines(page, {"narration": assets.narration})
+    script = puppets.mount_script(puppet, "pp1", lines, length)
     return puppets.place(page, "", script), length
 
+
+# ---------------------------------------------------------------------------------------------
+# Public API
 
 _BUILDERS: dict[str, Callable[[dict[str, object], _Assets, _Frame], tuple[str, float]]] = {
     "title_card": _title_card,
