@@ -236,6 +236,12 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         paste.visibility = if (now != null) VISIBLE else GONE
     }
 
+    /** The strip's Clean up key, beside the mic while the words show: the bar's own Clean up. */
+    fun cleanUp() = voice.rewrite(JBrainVoice.CLEAN_UP)
+
+    /** Its long press, as on the bar's: Clean up held on, run each time dictation stops. */
+    fun toggleAutoClean() = voice.toggleAutoClean()
+
     /** The strip's bar key: the bar over the words or guesses, until the next letter is typed. */
     fun peek() {
         peeking = true
@@ -260,8 +266,11 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
 
     fun draw() {
         val live = voice.state != JBrainVoice.State.OFF
-        // Suggestions take its place, mic on or not, except while the Ask box is typed in: they would hide it.
-        visibility = if (stripShown && (asking || peeking || (!suggesting && !predictionsShowing()))) VISIBLE else GONE
+        // Suggestions take its place, mic on or not, except while the Ask box is typed in: they would
+        // hide it. A rewrite running shows it too, its button pulsing, as one started from the
+        // strip's Clean up key would otherwise run with no sign.
+        visibility = if (stripShown && (asking || peeking || voice.rewriting != null ||
+            (!suggesting && !predictionsShowing()))) VISIBLE else GONE
         val note = voice.note
         if (toolNote.text?.toString() != note) toolNote.text = note
         toolNote.visibility = if (note != null) VISIBLE else GONE

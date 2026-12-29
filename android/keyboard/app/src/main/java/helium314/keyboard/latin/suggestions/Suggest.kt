@@ -393,7 +393,7 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
 
     private fun offerEmoji(suggestions: MutableList<SuggestedWordInfo>, vararg words: String?) {
         if (!Settings.getValues().mSuggestEmojis) return
-        val app = App.getApp() ?: return
+        val app = App.jbrain() ?: return
         val locale = mDictionaryFacilitator.mainLocale
         val emoji = words.firstNotNullOfOrNull { word ->
             word?.let { JBrainEmoji.forWord(app, it, locale) }?.takeIf { it.isNotEmpty() }
