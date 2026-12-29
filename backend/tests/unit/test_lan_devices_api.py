@@ -30,6 +30,12 @@ SETTINGS: Any = SimpleNamespace(lanwatch_url="http://host.docker.internal:19192"
 NOW = datetime.now(UTC)
 
 
+@pytest.fixture(autouse=True)
+def _pinned_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    # NOW is fixed at import; a run that reaches these tests minutes later would drift.
+    monkeypatch.setattr(lan_devices, "_now", lambda: NOW)
+
+
 class Store:
     def __init__(self) -> None:
         self.devices: dict[str, Device] = {}

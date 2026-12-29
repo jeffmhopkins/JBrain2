@@ -119,6 +119,11 @@ def span_json(s: Span) -> dict[str, Any]:
     }
 
 
+def _now() -> datetime:
+    # One seam, so tests can pin the clock their fixture stretches are measured against.
+    return datetime.now(UTC)
+
+
 def device_json(d: Device, spans: list[Span], now: datetime, since: datetime) -> dict[str, Any]:
     """A device with its state, its last day's and week's time online (from `spans`, read
     a week back), and its stretches still going at or after `since`."""
@@ -163,7 +168,7 @@ async def list_devices(
     """Every watched device with its stretches over the range asked, for the lanes."""
     store = store_of(request)
     ctx = ctx_for(principal)
-    now = datetime.now(UTC)
+    now = _now()
     since = now - RANGES[range]
     devices = [await _with_week(store, ctx, d, now, since) for d in await store.list(ctx)]
     return {"now": now, "range": range, "devices": devices, "watch": watch_json(request)}
@@ -182,7 +187,7 @@ async def add_device(request: Request, principal: OwnerDep, body: DeviceIn) -> d
         )
     except (DuplicateDeviceError, TooManyDevicesError) as exc:
         raise HTTPException(409, str(exc)) from exc
-    now = datetime.now(UTC)
+    now = _now()
     return device_json(d, [], now, now)
 
 
@@ -197,7 +202,7 @@ async def change_device(
     )
     if d is None:
         raise HTTPException(404, "no such watched device")
-    now = datetime.now(UTC)
+    now = _now()
     return await _with_week(store, ctx, d, now, now - _DAY)
 
 
@@ -222,7 +227,7 @@ async def device_spans(
     ctx = ctx_for(principal)
     if await store.get(ctx, device_id) is None:
         raise HTTPException(404, "no such watched device")
-    now = datetime.now(UTC)
+    now = _now()
     start = since if since is not None else now - 7 * _DAY
     if start.tzinfo is None:
         start = start.replace(tzinfo=UTC)
@@ -279,7 +284,7 @@ def discovered(result: dict[str, Any], watched: dict[str, str]) -> dict[str, Any
 async def require_sharing(request: Request, ctx: SessionContext) -> None:
     """409 while the owner's location sharing is off: the same switch the watch rests on."""
     source = getattr(request.app.state, "location_app_source", None)
-    if not await sharing_allows(source, ctx, datetime.now(UTC)):
+    if not await sharing_allows(source, ctx, _now()):
         raise HTTPException(409, "location sharing is off")
 
 
