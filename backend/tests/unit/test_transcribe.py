@@ -91,20 +91,20 @@ def test_whisper_cpp_words_array_is_used_over_integer_tokens() -> None:
     # The real whisper.cpp verbose_json shape: integer token IDs PLUS a per-word
     # `words` array. The words array is the source of truth (the IDs carry no text).
     body = {
-        "text": "Sammy talked",
+        "text": "Pippa talked",
         "segments": [
             {
                 "avg_logprob": -0.04,
                 "tokens": [2411, 50],
                 "words": [
-                    {"word": " Sammy", "start": 0.0, "end": 0.5, "probability": 0.9},
+                    {"word": " Pippa", "start": 0.0, "end": 0.5, "probability": 0.9},
                     {"word": " talked", "start": 0.5, "end": 1.0, "probability": 0.4},
                 ],
             }
         ],
     }
     tr = parse_transcript(json.dumps(body))
-    assert tr.words == (Word("Sammy", 0, 500, 0.9), Word("talked", 500, 1000, 0.4))
+    assert tr.words == (Word("Pippa", 0, 500, 0.9), Word("talked", 500, 1000, 0.4))
 
 
 def test_integer_tokens_without_words_fall_back_to_one_word_per_segment() -> None:

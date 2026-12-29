@@ -138,6 +138,52 @@ class Container {
   }
 }
 
+// The bot pack's smelt (§B1b): what the fake furnace cooks, and how many items a fuel cooks.
+const COOKS = {
+  "minecraft:raw_iron": "minecraft:iron_ingot", "minecraft:sand": "minecraft:glass",
+  "minecraft:oak_log": "minecraft:charcoal", "minecraft:beef": "minecraft:cooked_beef",
+};
+const BURNS = {
+  "minecraft:coal": 8, "minecraft:charcoal": 8, "minecraft:oak_planks": 1.5, "minecraft:oak_log": 1.5,
+  "minecraft:stick": 0.5,
+};
+
+/** A furnace's container as Bedrock orders it: 0 input, 1 fuel, 2 output. `cook()` is one
+ * item's worth of cooking, which the sim's clock runs every `sim.cookTicks`; the block is
+ * `lit_furnace` while it has heat left, as the game swaps it. */
+class Furnace extends Container {
+  constructor(light) {
+    super(3);
+    this.heat = 0;
+    this.light = light;
+  }
+  cook() {
+    this.cookOne();
+    this.light(this.heat > 0);
+  }
+  cookOne() {
+    const input = this.slots[0];
+    const out = COOKS[input?.typeId];
+    if (!out) return;
+    const done = this.slots[2];
+    if (done && (done.typeId !== out || done.amount >= 64)) return;
+    // Fuel is burned until there is heat for a whole item; short of that nothing cooks.
+    while (this.heat < 1 && this.slots[1] && BURNS[this.slots[1].typeId]) {
+      this.heat += BURNS[this.slots[1].typeId];
+      if (this.slots[1].amount > 1) this.slots[1].amount -= 1;
+      else this.slots[1] = undefined;
+    }
+    if (this.heat < 1) return;
+    this.heat -= 1;
+    if (input.amount > 1) input.amount -= 1;
+    else this.slots[0] = undefined;
+    if (done) done.amount += 1;
+    else this.slots[2] = new ItemStack(out, 1);
+  }
+}
+
+let entityIds = 1;
+
 export class Dimension {
   constructor(id = "minecraft:overworld") {
     this.id = id;
@@ -149,6 +195,52 @@ export class Dimension {
     this.commands = []; // runCommand's lines, for the bot pack's ticking area
     // The bot pack's walks stand on the ground: a column with no block set tops out here.
     this.groundY = 63;
+    this.containers = new Map(); // "x,y,z" -> a block's container (a furnace)
+  }
+  // A furnace with its container, as a block the bot placed would be.
+  placeFurnace(loc) {
+    this.setBlockAt(loc, "minecraft:furnace");
+    const k = `${loc.x},${loc.y},${loc.z}`;
+    const f = new Furnace((lit) => {
+      if (this.blocks.get(k)?.endsWith("furnace")) this.blocks.set(k, lit ? "minecraft:lit_furnace" : "minecraft:furnace");
+    });
+    this.containers.set(k, f);
+    return f;
+  }
+  cookAll() {
+    for (const [k, c] of this.containers) if (this.blocks.get(k)?.endsWith("furnace")) c.cook();
+  }
+  // A mob a test spawns, with a health and an id; getEntities hands out live views of it.
+  spawnMob(typeId, loc, extra = {}) {
+    const e = { id: typeId, loc: { ...loc }, uid: `m${entityIds++}`, health: 20, ...extra };
+    this.entities.push(e);
+    return e;
+  }
+  // The live view of an entity record, as the game's Entity: its location, validity and
+  // health read the record each time.
+  handle(e) {
+    const dim = this;
+    return {
+      id: e.uid,
+      typeId: e.id,
+      get nameTag() {
+        return e.nameTag;
+      },
+      get location() {
+        return { ...e.loc };
+      },
+      get isValid() {
+        return !e.dead && dim.entities.includes(e);
+      },
+      dimension: dim,
+      getComponent: (n) => {
+        if (n === "minecraft:item" && e.item) return { itemStack: e.item.clone() };
+        if (n === "minecraft:health" && e.health !== undefined) return { currentValue: e.health };
+        if (n === "minecraft:tameable" && e.tamed !== undefined) return { isTamed: e.tamed };
+        return undefined;
+      },
+      record: e,
+    };
   }
   runCommand(line) {
     this.commands.push(line);
@@ -172,7 +264,12 @@ export class Dimension {
   }
   getBlock(loc) {
     const k = `${Math.floor(loc.x)},${Math.floor(loc.y)},${Math.floor(loc.z)}`;
-    return { typeId: this.blocks.get(k) ?? "minecraft:air", location: { ...loc } };
+    const box = this.containers.get(k);
+    return {
+      typeId: this.blocks.get(k) ?? "minecraft:air",
+      location: { ...loc },
+      getComponent: (n) => (n === "minecraft:inventory" && box && this.blocks.has(k) ? { container: box } : undefined),
+    };
   }
   // The game's getBlocks for the filter the pack passes: the locations in the volume
   // (inclusive) of the included types, as a ListBlockVolume's iterator.
@@ -205,13 +302,8 @@ export class Dimension {
       .filter((e) => (!type || e.id === type) && (!maxDistance || d(e) <= maxDistance))
       .sort((a, b) => d(a) - d(b))
       .slice(0, closest ?? Infinity)
-      .map((e) => ({
-        typeId: e.id,
-        nameTag: e.nameTag,
-        location: { ...e.loc },
-        // An item entity's stack (`dropItem` below), as 2.0.0's minecraft:item component.
-        getComponent: (n) => (n === "minecraft:item" && e.item ? { itemStack: e.item.clone() } : undefined),
-      }));
+      // An item entity's stack (`dropItem` below) reads as 2.0.0's minecraft:item component.
+      .map((e) => this.handle(e));
   }
   // A stack lying on the ground: an item entity the pack's look-around can find.
   dropItem(item, loc) {
@@ -285,7 +377,7 @@ export class Player {
   }
 }
 
-const subs = { die: [], spawn: [], script: [], startup: [], interact: [], break: [], leave: [] };
+const subs = { die: [], spawn: [], script: [], startup: [], interact: [], break: [], leave: [], hurt: [], explode: [] };
 const intervals = [];
 let queued = [];
 // runTimeout's clock: nothing due runs until a test advances it (sim.advance).
@@ -300,6 +392,8 @@ const rules = { keepInventory: false };
 export const world = {
   afterEvents: {
     entityDie: { subscribe: (fn) => subs.die.push(fn) },
+    entityHurt: { subscribe: (fn) => subs.hurt.push(fn) },
+    explosion: { subscribe: (fn) => subs.explode.push(fn) },
     playerSpawn: { subscribe: (fn) => subs.spawn.push(fn) },
     playerLeave: { subscribe: (fn) => subs.leave.push(fn) },
     playerInteractWithBlock: { subscribe: (fn) => subs.interact.push(fn) },
@@ -337,6 +431,8 @@ export const sim = {
   logs: [],
   joinTicks: 3,
   timeOfDay: 1000,
+  // A furnace cooks one item every 10 s, as the game's does.
+  cookTicks: 200,
   overworld: new Dimension(),
   reset() {
     props.clear();
@@ -374,6 +470,7 @@ export const sim = {
       timers = timers.filter((t) => t.due > now);
       for (const t of due) t.fn();
       sim.flush();
+      if (now % sim.cookTicks === 0) sim.overworld.cookAll();
     }
   },
   // As the game: the entity goes invalid, then the after-event names who left.
@@ -393,6 +490,16 @@ export const sim = {
     for (const fn of subs.spawn) fn({ player, initialSpawn });
     sim.flush();
     if (initialSpawn) sim.advance(sim.joinTicks);
+  },
+  // As the game: a blast in `dim` took these blocks.
+  explode(dim, locs) {
+    for (const fn of subs.explode) {
+      fn({ dimension: dim, getImpactedBlocks: () => locs.map((l) => ({ location: { ...l }, dimension: dim })) });
+    }
+  },
+  // As the game: an entity took damage from `by` (an entity view, or undefined).
+  hurt(entity, by, damage = 3) {
+    for (const fn of subs.hurt) fn({ hurtEntity: entity, damage, damageSource: { cause: "entityAttack", damagingEntity: by } });
   },
   die(player) {
     for (const fn of subs.die) fn({ deadEntity: player, damageSource: { cause: "fall" } });

@@ -105,7 +105,7 @@ worked example — `docs/mocks/wiki-reader-example-priya.html`.)*
 
 ```yaml
 type: Person
-lead: "Who they are + relation to the owner (e.g. 'Celine Hopkins is the owner's spouse, a software engineer in Denver.')."
+lead: "Who they are + relation to the owner (e.g. 'Odette Hopkins is the owner's spouse, a software engineer in Denver.')."
 sections:
   - {name: Early life,    domain: general, include_if: birth / family-of-origin / hometown facts}
   - {name: Career,        domain: general, include_if: employers, roles, professional work}

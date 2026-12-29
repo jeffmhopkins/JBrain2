@@ -55,7 +55,7 @@ tabs — Devices · Timeline · Map**:
   add / rotate / revoke, key-shown-once + OwnTracks HTTP+Basic config).
 - **Timeline** — C's chronological feed with a presence strip and on-box-geocoded
   addresses (the default landing tab). Entries read as **natural sentences**
-  ("Jeff left Office", "Celine arrived at Mom’s house") — the verb carries the
+  ("Jeff left Office", "Odette arrived at Mom’s house") — the verb carries the
   meaning, not a color code; icons are monochrome.
 - **Map** — B's self-rendered schematic map (no tile servers) with a **date-range
   picker** and three modes: **Live** (last-seen pins), **Trail** (the device's

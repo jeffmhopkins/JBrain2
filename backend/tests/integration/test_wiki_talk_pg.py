@@ -159,7 +159,7 @@ async def _notable(maker: async_sessionmaker, name: str) -> str:
 
 async def test_build_posts_a_build_log_entry(maker: async_sessionmaker) -> None:
     await _owner_pid(maker)
-    eid = await _notable(maker, "Celine")
+    eid = await _notable(maker, "Odette")
     await _builder(maker).refresh()
     board = await WikiTalkStore(maker).get_board(OWNER, await _article_id(maker, eid))
     assert board is not None

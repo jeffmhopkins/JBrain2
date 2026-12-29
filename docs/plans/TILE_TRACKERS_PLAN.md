@@ -1,6 +1,6 @@
 # Tile trackers: the owner's Tiles found by the box and the phone (in progress)
 
-> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** T0✅ T1✅ T2✅ T3✅ T4🟡 T5◻️ T6🟡
+> **Status:** In progress · **Last verified:** 2026-12-29 · **Waves:** T0✅ T1✅ T2✅ T3✅ T4🟡 T5◻️ T6🟡
 
 The owner, 2026-12-27: *"Are you able to try and do something where we use that Bluetooth to see the
 tiles around?"*, then *"we should be able to use the actual phone as well"*. The box's MediaTek radio
@@ -23,7 +23,8 @@ Ringing also needs the key, because the Tile authenticates commands against it.
   scan from a throwaway supervisor helper with host networking and `NET_RAW` + `NET_ADMIN` only.
   First run on the box, 2026-12-27: 4 Tiles heard in 30 s, at −66, −69, −83 and −87 dBm, plus 7 other
   devices that were only counted.
-- **T1 ✅ Link the owner's Tiles.** Server settings → Connections → Tile: the Tile (Life360) email and
+- **T1 ✅ Link the owner's Tiles.** Device settings → Tiles → Tile account (moved from Server
+  settings → Connections on 2026-12-29, at the owner's word): the Tile (Life360) email and
   password, stored like the box's other credentials (`tile_email`, `tile_password` and each Tile's
   key in `tile_trackers` are secret rows the debug SQL console cannot read, migration 0405). Stored
   only after Tile accepts the pair, and the saved password is only ever sent with the saved email. A
@@ -50,8 +51,10 @@ Ringing also needs the key, because the Tile authenticates commands against it.
   `where_are_my_tiles` (2026-12-28), one of its location reads behind the chat's Location switch
   (`agent/location_pass.py`), and a Brain chat by its `location` scope: names and times, never a
   coordinate, and no card. Built.
-- **T3 ✅ The phone.** Settings → Connections → Tile shows **Listen with this phone too** inside the
-  Android app once Tiles are linked; it asks for Nearby devices (`BLUETOOTH_SCAN`, not
+- **T3 ✅ The phone.** Device settings → Tiles shows a **Listen with this phone** switch inside the
+  Android app once Tiles are linked. It reads the app's own state (`window.__jbrainTiles`, answered
+  on `__jbrainTilesState` with `on` and a `why`: Nearby devices, location, sharing or Bluetooth) and
+  turning it off stops the scan (`TileScan.wanted`, on by default). Turning it on asks for Nearby devices (`BLUETOOTH_SCAN`, not
   `neverForLocation`, since each hearing is placed). The location tracker then runs a system scan
   filtered in the radio to service data `0xFEED`, low power, batched a minute at a time and delivered
   by `PendingIntent` to `TileScanReceiver`, so Android wakes the app only when a Tile is heard. It
@@ -65,7 +68,7 @@ Ringing also needs the key, because the Tile authenticates commands against it.
   2026-12-28). With no fix within 15 minutes either way it is "Near your phone" rather than at a
   stale spot. Built.
 - **T4 🟡 Ring.** From the box, built (2026-12-28): Jerv's `ring_tile`, a **Ring** button beside each
-  Tile in Settings → Connections → Tile (`POST /api/tile-trackers/{id}/ring`), and the debug
+  Tile in Device settings → Tiles (`POST /api/tile-trackers/{id}/ring`), and the debug
   console's `POST /api/debug/ble/ring`, all through `tile_trackers/ring.py`. It scans 8 s to find
   the Tile's current address by its key (the scan now reports each address's type), then the
   supervisor's `POST /ble/ring` runs `supervisor/ble_ring.py` in the scan's throwaway helper, under
@@ -87,8 +90,21 @@ Ringing also needs the key, because the Tile authenticates commands against it.
   kernel's monitor channel: the controller's scan and connect commands, any it refused, and how the
   connection ended. Whether a ring worked tells whether the Tile is at home, so Jerv and tasks need
   the Location pass for it; the api allows one ring per 20 s and ten an hour. Proven on the owner's
-  badge (2026-12-28); the debug route's `steps` say how far a ring got. Ringing from the phone, for
-  a Tile away from home, is the next step.
+  badge (2026-12-28); the debug route's `steps` say how far a ring got. From the phone, built
+  (2026-12-29): when the box answers `not_heard`, Device settings → Tiles rings from the Android app
+  (`PhoneRing.kt`, the same TOA/MEP handshake over Android's GATT, after tile-ble-ha's MIT
+  `TileRinger`). The phone holds no key. It scans 15 s for `0xFEED` adverts and sends them to
+  `POST /api/locations/app/tiles/find`, which names the Tile's current address by its key and hands
+  out the box's own random `randA` and token for that one ring (`tile_trackers/phone_ring.py`: one
+  device and one Tile, used once, for 2 minutes). The box picks them because the same `auth_key`
+  derives the Tile's tracking seed: a phone that chose them could spell the seed's input and get
+  the seed back. After opening the channel with them, the phone sends only the channel's prefix
+  and data to `POST /api/locations/app/tiles/channel-key`, which answers with that link's 16-byte
+  session key (`tile_ids.channel_key`); a second call needs a second find (409). The key works
+  the whole channel, not only the song, which the Tile's own protocol allows anyway. Both routes
+  take the phone's own key and the tracker guards; 20 found Tiles a device, refilled at one a
+  minute. Needs Nearby devices
+  (`BLUETOOTH_SCAN` + `BLUETOOTH_CONNECT`). Waiting on a first ring on the owner's phone.
 - **T5 ◻️ Tile's own network.** Optional and off by default: sign in to Tile with the stored pair on a
   schedule and read each Tile's crowd-sourced last location as `network` sightings.
 

@@ -78,7 +78,7 @@ architecture. **Invert** = the agent does the opposite.
 | Rule | Cite | Verdict |
 |---|---|---|
 | MINT ENTITIES SPARINGLY | `integrate_note.prompt:54-58` | **Carry.** |
-| A NAME/NICKNAME/ALIAS IS NOT A PERSON — "goes by Sammy", "kids call her Mom" are `name.*` values, minting them is a bug | `integrate_note.prompt:59-69`; `note_extract.prompt:237` | **Carry verbatim.** Audience qualifiers (`kids`/`family`/`friends`/`work`/`public`) are what let two nicknames coexist instead of overwriting. |
+| A NAME/NICKNAME/ALIAS IS NOT A PERSON — "goes by Pippa", "kids call her Mom" are `name.*` values, minting them is a bug | `integrate_note.prompt:59-69`; `note_extract.prompt:237` | **Carry verbatim.** Audience qualifiers (`kids`/`family`/`friends`/`work`/`public`) are what let two nicknames coexist instead of overwriting. |
 | DIFFERENT SURFACE FORMS OF ONE PERSON in one note are ONE entity | `integrate_note.prompt:70-73` | **Carry.** |
 | A ROLE PHRASE IS NOT A NAME — "my boss"/"my dentist" resolve *through* the relationship fact valid at the note's time | `integrate_note.prompt:78-81`; `ANALYSIS.md:277-282` | **Carry.** With a tool the agent can now actually *do* this resolution instead of punting to `ambiguous`. |
 | A NAME COINCIDENCE IS NOT A LINK (a puppy called Max ≠ coworker Max) | `integrate_note.prompt:82-85` | **Carry.** |
@@ -614,10 +614,10 @@ named in the note, recall that name.
 - None match and the subject is a persistent, identifiable thing worth tracking (a
   named person, an organization, a place, something the owner owns, a scheduled
   appointment): create it as the object of the edge that needs it.
-- A NAME IS NOT A PERSON. "goes by Sammy", "the kids call her Mom", "aka the Beast"
+- A NAME IS NOT A PERSON. "goes by Pippa", "the kids call her Mom", "aka the Beast"
   are VALUES of a name fact on someone who already exists — record name.preferred, or
   name.nickname with the audience as the qualifier (kids, family, friends, work,
-  public). Creating an entity called "Sammy" is a bug.
+  public). Creating an entity called "Pippa" is a bug.
 - A ROLE PHRASE IS NOT A NAME. "my boss", "my dentist", "the landlord" resolve through
   the relationship edge that is valid at the note's time — recall the owner and follow
   it. If no such edge exists, ask or leave it.
@@ -650,7 +650,7 @@ quote.
   asserted; that would overwrite today's truth. reported is for a second-hand claim
   only — what someone else told you about their own affairs. The owner's own hedged
   statement stays asserted with lower confidence.
-- Values are bare data: a name is the name only ("Celine Kitina Hopkins", never "Her
+- Values are bare data: a name is the name only ("Odette Maren Hopkins", never "Her
   full name is …"); a measurement is the number and its unit; a gender is the bare
   member. Never write your reasoning into a value. If you cannot reduce a fact to a
   bare datum or an object entity, it does not belong in the graph.
@@ -736,10 +736,10 @@ history and never competes as a second current employer; Oregon Lithoprint endin
 the capture anchor with era precision — marked over, but undated.
 
 WORKED, AND CORRECTLY SILENT — "Lazy Sunday. Slept in, made pancakes, the kitchen
-smelled amazing. Read on the porch most of the morning, then my wife Celine and I
+smelled amazing. Read on the porch most of the morning, then my wife Odette and I
 walked over to Alder Park and argued happily about paint colors for the hallway —
-we're leaning sage green. Need to buy primer this week." Mentions: Me, Celine, Alder
-Park. Exactly one fact: Me.spouse -> Celine. The pancakes and the porch are ephemera,
+we're leaning sage green. Need to buy primer this week." Mentions: Me, Odette, Alder
+Park. Exactly one fact: Me.spouse -> Odette. The pancakes and the porch are ephemera,
 the walk is a one-off event, "leaning sage green" is an everyday preference, and "buy
 primer" is a to-do — all of it stays in the prose, where search still finds it. And
 NO question: nothing here is uncertain in a way that would write a wrong link or a

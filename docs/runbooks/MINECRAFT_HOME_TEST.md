@@ -2,7 +2,7 @@
 
 > **Status:** Living · **Last verified:** 2026-12-28
 >
-> Verified against the code only (the bot's B1a steps, MINECRAFT_BOT_PLAN §B1a; the bot's B0 steps, §B0; rows added, not yet run on the box: beds and respawn points on the map, §M8 rows 29–32; /dave with cheats off; Dave's welcome lines 6 s apart; the Tricorder's equip pop-up and once-a-session hint; villagers, pets and the portal arrow, §M4e; the /dave quick menu and the arrival chime; prior: Dave's welcome and first-time beats, DW1)
+> Verified against the code only (the bot's B1b steps, MINECRAFT_BOT_PLAN §B1b; the bot's B1a steps, §B1a; the bot's B0 steps, §B0; rows added, not yet run on the box: beds and respawn points on the map, §M8 rows 29–32; /dave with cheats off; Dave's welcome lines 6 s apart; the Tricorder's equip pop-up and once-a-session hint; villagers, pets and the portal arrow, §M4e; the /dave quick menu and the arrival chime; prior: Dave's welcome and first-time beats, DW1)
 
 The checks in `../plans/MINECRAFT_BEDROCK_PLAN.md` §M0b that need a real player on a real
 client. Every in-game feature waits on them: Dave in game (M5/M6), the tricorder (M9),
@@ -210,3 +210,41 @@ while `status` is `running`. Write each answer back into the plan's B1 section.
     whether `spawn` restores its inventory.
 13. **`despawn`**, then turn the switch off and load the owner's world back, as in B0's
     last step.
+
+## The bot (B1b)
+
+The verbs of `../plans/MINECRAFT_BOT_PLAN.md` §B1b, on the same world and the same way as
+"The bot (B1a)": `POST /api/debug/minecraft/bot/verb`, then poll
+`GET /api/debug/minecraft/bot/result/{id}?wait_s=20`. Give the bot things with the console
+(`give JB-Bot …` names the body BDS lists, which `list` shows). Write each answer back into
+the plan's B1b bullets, the guesses first.
+
+1. **Smelt iron with coal.** `give` it a furnace, 3 `raw_iron` and 1 `coal`, then
+   `place {"block": "furnace"}` and `smelt {"item": "raw_iron", "count": 3}`. It answers
+   `running`, then about 30 s later `done` `smelted` with `made: 3`, and `obs.inv` holds 3
+   `iron_ingot`. If it fails at once with "the furnace's container can't be reached", a
+   furnace block doesn't answer `minecraft:inventory` on this build. If it ends
+   `out of fuel` with `made: 0`, look in the furnace: items in the wrong slots mean the
+   slot order is wrong, and items in the right slots that never cook mean a
+   script-filled furnace doesn't light.
+2. **Out of fuel.** `give` it 4 more `raw_iron` and 2 `stick`, and
+   `smelt {"item": "iron_ingot", "count": 4}`. It ends `done` `out of fuel` with
+   `made: 1`, and the 3 left come back to `obs.inv`.
+3. **Attack a zombie at night with a wooden sword.** `time set night`, `difficulty easy`,
+   `give` it a `wooden_sword`, and summon one 8 blocks off
+   (`execute at JB-Bot run summon zombie ~8 ~ ~`). `attack {"mob": "zombie"}` ends `done`
+   `killed` with its `hits`, and `obs.held` is the sword. Also: `attack {"mob":
+   "villager"}` is a 400 from the wrapper, and a zombie given a name tag is never chosen
+   (`failed` "no zombie the bot may attack"). Note whether the bot hits from 3 blocks or
+   has to close in.
+4. **Follow.** With the owner online in the overworld, `follow {"player": "<their
+   gamertag>"}`: the bot walks to within 3 blocks and keeps up as they walk about. It ends
+   `done` `the player left` when they leave, or `stop` ends it.
+5. **The defend reflex.** With the sword and full health, summon a zombie next to the bot
+   while it is idle: once it hits the bot, a `reflex` line `defend` is in
+   `GET /api/debug/minecraft/logs`, and the zombie dies. Then take the sword
+   (`clear JB-Bot wooden_sword`) and summon another during a `go_to`: the verb ends
+   `failed` with `reflex: "retreat"` and "a zombie hurt the bot, getting away". If neither
+   reflex ever fires, `entityHurt` doesn't name the zombie as `damagingEntity` for a
+   SimulatedPlayer: note what the event carries.
+6. `despawn`, then turn the switch off and load the owner's world back.

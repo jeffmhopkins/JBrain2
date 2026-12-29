@@ -105,7 +105,7 @@ function placePayload(over: Partial<Record<string, unknown>> = {}): ViewPayload 
         { value: "214", label: "visits 90d" },
       ],
       chips: [
-        { label: "Celine", kind: "person" },
+        { label: "Odette", kind: "person" },
         { label: "Maple", kind: "animal" },
       ],
       ...over,
@@ -286,7 +286,7 @@ describe("place_card (owner-gated stats)", () => {
     expect(screen.getByText("1412 Linden Ave, Boulder, CO")).toBeTruthy();
     expect(screen.getByText("visits 90d")).toBeTruthy();
     expect(screen.getByText("owner-only stats")).toBeTruthy();
-    expect(screen.getByText("Celine")).toBeTruthy();
+    expect(screen.getByText("Odette")).toBeTruthy();
     // The mini-map got the center; no coordinate is in the rendered text.
     expect(placeSpy).toHaveBeenCalledWith(expect.anything(), [40.019, -105.27], 110);
   });

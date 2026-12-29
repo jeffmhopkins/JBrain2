@@ -1,20 +1,20 @@
 {
   "name": "superseding a source edge propagates to its derived reciprocal",
-  "description": "spouse is functional, so Jeff.spouse Celine -> Dana supersedes the source edge. The old reciprocal Celine.spouse -> Jeff (a derived shadow) must close too, chained onto the new Dana.spouse -> Jeff. A reciprocal that did not move would be a stale lie (docs/research/fix-options/2, Phase B). Asserts Celine's shadow superseded and Dana's open.",
+  "description": "spouse is functional, so Jeff.spouse Odette -> Dana supersedes the source edge. The old reciprocal Odette.spouse -> Jeff (a derived shadow) must close too, chained onto the new Dana.spouse -> Jeff. A reciprocal that did not move would be a stale lie (docs/research/fix-options/2, Phase B). Asserts Odette's shadow superseded and Dana's open.",
   "steps": [
     {
       "domain": "general",
       "created_at": "2026-05-01T12:00:00-06:00",
-      "body": "Jeff is married to Celine.",
+      "body": "Jeff is married to Odette.",
       "extraction": {
-        "title": "Jeff and Celine",
-        "tags": ["jeff", "celine"],
+        "title": "Jeff and Odette",
+        "tags": ["jeff", "odette"],
         "mentions": [
           {"name": "Jeff", "kind": "Person", "surface_text": "Jeff"},
-          {"name": "Celine", "kind": "Person", "surface_text": "Celine"}
+          {"name": "Odette", "kind": "Person", "surface_text": "Odette"}
         ],
         "facts": [
-          {"predicate": "spouse", "qualifier": "", "kind": "relationship", "statement": "Jeff's spouse is Celine.", "value_json": null, "assertion": "asserted", "entity_ref": "Jeff", "object_entity_ref": "Celine", "temporal": {"phrase": "", "resolved_start": "2026-05-01T00:00:00-06:00", "resolved_end": null, "precision": "day"}, "domain": "general", "confidence": 0.95}
+          {"predicate": "spouse", "qualifier": "", "kind": "relationship", "statement": "Jeff's spouse is Odette.", "value_json": null, "assertion": "asserted", "entity_ref": "Jeff", "object_entity_ref": "Odette", "temporal": {"phrase": "", "resolved_start": "2026-05-01T00:00:00-06:00", "resolved_end": null, "precision": "day"}, "domain": "general", "confidence": 0.95}
         ],
         "temporal_tokens": []
       }
@@ -39,13 +39,13 @@
   ],
   "expect": {
     "facts": [
-      {"entity": "Jeff", "predicate": "spouse", "value_contains": "Celine", "status": "superseded", "chained": true},
+      {"entity": "Jeff", "predicate": "spouse", "value_contains": "Odette", "status": "superseded", "chained": true},
       {"entity": "Jeff", "predicate": "spouse", "value_contains": "Dana", "status": "active", "chained": false},
-      {"entity": "Celine", "predicate": "spouse", "value_contains": "Jeff", "status": "superseded", "chained": true},
+      {"entity": "Odette", "predicate": "spouse", "value_contains": "Jeff", "status": "superseded", "chained": true},
       {"entity": "Dana", "predicate": "spouse", "value_contains": "Jeff", "status": "active", "chained": false}
     ],
     "absent_facts": [
-      {"entity": "Celine", "predicate": "spouse", "status": "active"}
+      {"entity": "Odette", "predicate": "spouse", "status": "active"}
     ]
   }
 }

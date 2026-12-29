@@ -33,8 +33,8 @@ describe("reviewSubject", () => {
 
   it("title-cases an entity_ref slug from an inference card", () => {
     expect(
-      reviewSubject(item("4", "low_confidence_inference", { entity_ref: "celine_dubois" })),
-    ).toEqual({ label: "Celine Dubois", kind: "Thing" });
+      reviewSubject(item("4", "low_confidence_inference", { entity_ref: "odette_dubois" })),
+    ).toEqual({ label: "Odette Dubois", kind: "Thing" });
     expect(reviewSubject(item("5", "low_confidence_inference", { entity_ref: "me" }))?.label).toBe(
       "Me",
     );
@@ -61,22 +61,22 @@ describe("reviewSubject", () => {
 describe("groupByEntity", () => {
   it("folds items under their subject and sinks subjectless items into Other", () => {
     const groups = groupByEntity([
-      item("a", "low_confidence_inference", { entity_ref: "celine" }),
+      item("a", "low_confidence_inference", { entity_ref: "odette" }),
       item("b", "merge_proposal", {}),
-      item("c", "new_predicate", { subject: "Celine" }),
+      item("c", "new_predicate", { subject: "Odette" }),
       item("d", "ambiguous_mention", { name: "Marcus" }),
     ]);
 
-    // Celine wins on size (2 items), Marcus next, Other last regardless of size.
-    expect(groups.map((g) => g.label)).toEqual(["Celine", "Marcus", "Other"]);
+    // Odette wins on size (2 items), Marcus next, Other last regardless of size.
+    expect(groups.map((g) => g.label)).toEqual(["Odette", "Marcus", "Other"]);
     expect(groups[0]?.items.map((i) => i.id)).toEqual(["a", "c"]);
     expect(groups.at(-1)?.key).toBe(OTHER_GROUP_KEY);
   });
 
   it("matches a slug ref and a display name onto the same group, case-insensitively", () => {
     const groups = groupByEntity([
-      item("a", "low_confidence_inference", { entity_ref: "celine" }),
-      item("b", "new_predicate", { subject: "Celine" }),
+      item("a", "low_confidence_inference", { entity_ref: "odette" }),
+      item("b", "new_predicate", { subject: "Odette" }),
     ]);
     expect(groups).toHaveLength(1);
     expect(groups[0]?.items).toHaveLength(2);
@@ -92,9 +92,9 @@ describe("groupByEntity", () => {
 
   it("sorts equal-sized groups alphabetically", () => {
     const groups = groupByEntity([
-      item("a", "new_predicate", { subject: "Marcus" }),
-      item("b", "new_predicate", { subject: "Celine" }),
+      item("a", "new_predicate", { subject: "Odette" }),
+      item("b", "new_predicate", { subject: "Marcus" }),
     ]);
-    expect(groups.map((g) => g.label)).toEqual(["Celine", "Marcus"]);
+    expect(groups.map((g) => g.label)).toEqual(["Marcus", "Odette"]);
   });
 });

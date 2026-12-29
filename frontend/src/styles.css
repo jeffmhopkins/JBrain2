@@ -20817,7 +20817,7 @@ input.ld-title {
   font-weight: 500;
   color: var(--text-2);
   text-align: center;
-  /* up to two lines so names like "Celine Hopkins" aren't clipped to "Celine…" */
+  /* up to two lines so names like "Odette Hopkins" aren't clipped to "Odette…" */
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;

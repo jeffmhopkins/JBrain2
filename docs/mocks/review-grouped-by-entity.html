@@ -216,7 +216,7 @@
     </div>
     <p class="demo-note">
       The pending inbox today is a flat, chronological list — but every item is <b>about an entity</b>
-      (Celine, Marcus, a place, an org). This collapses the list into <b>entity groups</b>: one card per
+      (Odette, Marcus, a place, an org). This collapses the list into <b>entity groups</b>: one card per
       subject, a count badge, the rows folded underneath, and a per-group
       <b>approve high-confidence</b> shortcut. Tap a group header to fold/unfold, flip
       <code>group&nbsp;by</code> to compare against the flat list, tap a row to "open" it.
@@ -276,12 +276,12 @@
       // app's ListRow: kind, domain, when, summary, optional fact edge, confidence.
       const ENTITIES = [
         {
-          name: "Celine", initials: "C", type: "Person", domain: "general", source: "💬",
+          name: "Odette", initials: "O", type: "Person", domain: "general", source: "💬",
           items: [
-            { kind: "low_confidence_inference", when: "9:32a", sum: "Goes by Celine Dubois on the project.", edge: "name.full", value: "Celine Dubois", conf: 0.64 },
+            { kind: "low_confidence_inference", when: "9:32a", sum: "Goes by Odette Dubois on the project.", edge: "name.full", value: "Odette Dubois", conf: 0.64 },
             { kind: "low_confidence_inference", when: "9:32a", sum: "Inferred gender from context.", edge: "gender", value: "female", conf: 0.60 },
             { kind: "low_confidence_inference", when: "Tue", sum: "Based in Lyon since last spring.", edge: "residence.city", value: "Lyon", conf: 0.55 },
-            { kind: "merge_proposal", when: "Tue", sum: "“Celine D.” may be the same person.", edge: null, value: null, conf: 0.71 },
+            { kind: "merge_proposal", when: "Tue", sum: "“Odette D.” may be the same person.", edge: null, value: null, conf: 0.71 },
           ],
         },
         {

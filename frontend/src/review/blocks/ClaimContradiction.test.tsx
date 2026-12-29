@@ -17,7 +17,7 @@ function marked(text: string, names: string[]): string[] {
 describe("highlightSource", () => {
   it("does not highlight a short name inside other words", () => {
     // The self-entity "Me" must not tint "ca<me>ra", "geo<me>tric", "na<me>d".
-    expect(marked("A camera and a geometric shirt; I have a wife named Celine.", ["Me"])).toEqual(
+    expect(marked("A camera and a geometric shirt; I have a wife named Odette.", ["Me"])).toEqual(
       [],
     );
   });

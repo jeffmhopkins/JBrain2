@@ -479,7 +479,7 @@ async def test_where_was_i_unlinked_owner_device() -> None:
 
 
 async def test_device_status_labels_and_tones() -> None:
-    devices = FakeDevices(linked={"s1": "Jeff", "s2": "Celine"})
+    devices = FakeDevices(linked={"s1": "Jeff", "s2": "Odette"})
     activity = {
         # s1: fresh fix, low battery; s2: stale fix, ok battery.
         "s1": DeviceActivity("s1", _NOW - timedelta(minutes=5), 12, "wifi", None, 100),
@@ -488,7 +488,7 @@ async def test_device_status_labels_and_tones() -> None:
     locations = FakeLocations(activity=activity)
     handlers = _handlers(locations=locations, devices=devices)
     out = await handlers["device_status"]({}, FULL_OWNER)
-    assert "Jeff" in out and "Celine" in out
+    assert "Jeff" in out and "Odette" in out
     assert "fresh" in out and "stale" in out
     assert "(low)" in out and "(ok)" in out
 
@@ -513,12 +513,12 @@ async def test_home_status_reports_place_and_freshness() -> None:
         RosterEntry(
             "s1", "Jeff", "p1", "Home", _NOW - timedelta(minutes=10), _NOW - timedelta(minutes=2)
         ),
-        RosterEntry("s2", "Celine", None, None, None, _NOW - timedelta(hours=4)),
+        RosterEntry("s2", "Odette", None, None, None, _NOW - timedelta(hours=4)),
     ]
     out = await _handlers(locations=FakeLocations(roster=roster))["home_status"]({}, FULL_OWNER)
     assert "Jeff: Home" in out
-    assert "Celine: not at a saved place" in out
-    # Celine's last fix is 4h old → flagged stale, never "here now".
+    assert "Odette: not at a saved place" in out
+    # Odette's last fix is 4h old → flagged stale, never "here now".
     assert "STALE" in out
 
 

@@ -327,3 +327,55 @@
   font-size: var(--fs-body);
   text-decoration: none;
 }
+
+/* Device settings → Tiles (TileSettings.tsx): one row a Tile, with its Ring beside it. */
+.ts-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+.ts-list > :first-child .ts-row {
+  border-top: 0;
+}
+.ts-ok {
+  color: var(--ok-text);
+}
+.ts-warn,
+.lt-heard.ts-warn {
+  color: var(--warn-text);
+}
+.ts-ring {
+  flex: none;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--steel-tint);
+  color: var(--steel);
+  font: inherit;
+  font-size: var(--fs-secondary);
+  font-weight: 600;
+  cursor: pointer;
+}
+.ts-ring.on {
+  background: var(--green-tint);
+  color: var(--ok-text);
+}
+.ts-ring:disabled:not(.on) {
+  opacity: 0.5;
+  cursor: default;
+}
+.ts-status {
+  display: block;
+  padding: 0 0 10px 52px;
+  color: var(--text-2);
+  font-size: var(--fs-micro);
+}
+.ts-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}

@@ -372,7 +372,7 @@ non-idiomatic; per-hop caps/paths are awkward; scale is personal-corpus small).
 (graph_context's two-layer idiom; repo.py is already large — keep BFS out of it):
 takes per-hop edge batches, returns entities `{id, name, kind, domain, hop,
 path}` + notes `{note_id, hop, connects}`. First-visit-wins dedup with a parent
-map (one connecting path per node: `Me —spouse→ Celine —co-mention(note X)→
+map (one connecting path per node: `Me —spouse→ Odette —co-mention(note X)→
 Dr. Patel`). Caps: `per_hop_limit` (typed-ref candidates rank above co-mention;
 co-mention ordered by count desc then recency), `total_cap` ~75, all arguments
 with defaults so evals can tune without code churn. Unit tests: hub-note

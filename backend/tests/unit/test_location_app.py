@@ -10,7 +10,7 @@ import json
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from fastapi.testclient import TestClient
@@ -541,3 +541,151 @@ def test_a_trail_fix_from_a_pause_does_not_place_a_hearing(
     )
     assert resp.json() == {"stored": 1, "dropped": 0}
     assert sightings.heard[0].lat is None and sightings.heard[0].place_name == "Near your phone"
+
+
+# ---- Ringing a Tile from the phone ------------------------------------------------------
+
+FIND = "/api/locations/app/tiles/find"
+CHANNEL_KEY = "/api/locations/app/tiles/channel-key"
+
+
+def _find(client: TestClient) -> dict[str, str]:
+    from tests.unit.test_tile_trackers import UUID, _advert
+
+    heard = [{"address": "c6:19:3a:00:00:02", "service_data": _advert(7), "rssi": -70}]
+    resp = client.post(FIND, json={"tile_id": UUID, "heard": heard}, headers=_site(PHONE))
+    assert resp.status_code == 200, resp.text
+    return cast(dict[str, str], resp.json())
+
+
+def test_the_box_names_which_heard_device_is_the_tile_to_ring(
+    tile_client: tuple[TestClient, FakeSightings],
+) -> None:
+    from tests.unit.test_tile_trackers import UUID, _advert
+
+    client, _ = tile_client
+    body = {
+        "tile_id": UUID,
+        "heard": [
+            {"address": "aa:00:00:00:00:01", "service_data": "02" + "00" * 9, "rssi": -40},
+            {"address": "c6:19:3a:00:00:02", "service_data": _advert(7), "rssi": -70},
+        ],
+    }
+    resp = client.post(FIND, json=body, headers=_site(PHONE))
+    assert resp.status_code == 200, resp.text
+    out = resp.json()
+    assert (out["address"], out["name"]) == ("C6:19:3A:00:00:02", "Keys")
+    # The box's own randA and token for this ring.
+    assert len(bytes.fromhex(out["rand_a"])) == 14 and len(bytes.fromhex(out["local_token"])) == 4
+    unheard = {"tile_id": UUID, "heard": body["heard"][:1]}
+    assert client.post(FIND, json=unheard, headers=_site(PHONE)).status_code == 404
+
+
+def test_the_box_keys_one_channel_once_and_never_sends_the_tiles_own_key(
+    tile_client: tuple[TestClient, FakeSightings],
+) -> None:
+    import base64
+    import hashlib
+    import hmac as hmac_mod
+
+    from tests.unit.test_tile_trackers import KEY, UUID
+
+    client, _ = tile_client
+    found = _find(client)
+    rand_a, token = bytes.fromhex(found["rand_a"]), bytes.fromhex(found["local_token"])
+    data = bytes([9, 8, 7])
+    body = {"tile_id": UUID, "channel_prefix": 33, "channel_data": data.hex()}
+    resp = client.post(CHANNEL_KEY, json=body, headers=_site(PHONE))
+    assert resp.status_code == 200, resp.text
+    # The same derivation as the box's own ringer (supervisor/ble_ring.py), built here apart.
+    msg = (rand_a + data + bytes([33]) + token).ljust(32, b"\0")
+    want = hmac_mod.new(base64.b64decode(KEY), msg, hashlib.sha256).digest()[:16]
+    assert resp.json() == {"session_key": want.hex()}
+    assert KEY not in resp.text and base64.b64decode(KEY).hex() not in resp.text
+    # Once: a second key needs a second find.
+    assert client.post(CHANNEL_KEY, json=body, headers=_site(PHONE)).status_code == 409
+
+
+def test_the_phone_cannot_steer_the_key_to_the_tiles_tracking_seed(
+    tile_client: tuple[TestClient, FakeSightings],
+) -> None:
+    """The seed is HMAC(auth_key, uuid ‖ "identity"): were randA and the token the phone's,
+    one request spelling that would return it. They are the box's, and the phone's own are
+    ignored."""
+    import base64
+
+    from jbrain.tile_trackers import ids
+    from tests.unit.test_tile_trackers import ROW, UUID
+
+    client, _ = tile_client
+    seed_shaped = {
+        "tile_id": UUID,
+        "rand_a": (bytes.fromhex(UUID) + b"identi").hex(),
+        "channel_prefix": 0,
+        "channel_data": b"ty".hex(),
+        "local_token": "00000000",
+    }
+    assert client.post(CHANNEL_KEY, json=seed_shaped, headers=_site(PHONE)).status_code == 409
+    _find(client)
+    resp = client.post(CHANNEL_KEY, json=seed_shaped, headers=_site(PHONE))
+    assert resp.status_code == 200
+    seed = ids._hmac(base64.b64decode(ROW["auth_key"]), bytes.fromhex(UUID) + b"identity")[:16]
+    assert resp.json()["session_key"] != seed.hex()
+
+
+def test_ringing_from_the_phone_is_refused_for_an_unknown_tile_or_odd_values(
+    tile_client: tuple[TestClient, FakeSightings],
+) -> None:
+    from tests.unit.test_tile_trackers import UUID
+
+    client, _ = tile_client
+    _find(client)
+    good = {"tile_id": UUID, "channel_prefix": 1, "channel_data": ""}
+    path = CHANNEL_KEY
+    assert (
+        client.post(path, json={**good, "tile_id": "ffff"}, headers=_site(PHONE)).status_code == 404
+    )
+    too_long = {**good, "channel_data": "00" * 14}
+    assert client.post(path, json=too_long, headers=_site(PHONE)).status_code == 422
+    # Only the tracker itself: no page, no session.
+    assert client.post(path, json=good).status_code == 403
+    page = {**_site(PHONE), "origin": "https://example.com"}
+    assert client.post(path, json=good, headers=page).status_code == 403
+
+
+def test_a_find_lapses(tile_client: tuple[TestClient, FakeSightings]) -> None:
+    from jbrain.tile_trackers.phone_ring import CHALLENGE_TTL_S, RingChallenges
+
+    now = [0.0]
+    c = RingChallenges(clock=lambda: now[0])
+    c.issue("d", "t")
+    now[0] = CHALLENGE_TTL_S + 1
+    assert c.take("d", "t") is None
+    c.issue("d", "t")
+    assert c.take("d", "other") is None and c.take("d", "t") is not None
+
+
+def test_ringing_from_the_phone_has_a_ceiling(
+    tile_client: tuple[TestClient, FakeSightings],
+) -> None:
+    client, _ = tile_client
+    codes = []
+    for _ in range(23):
+        from tests.unit.test_tile_trackers import UUID, _advert
+
+        heard = [{"address": "c6:19:3a:00:00:02", "service_data": _advert(7), "rssi": -70}]
+        resp = client.post(FIND, json={"tile_id": UUID, "heard": heard}, headers=_site(PHONE))
+        codes.append(resp.status_code)
+    assert codes[:20] == [200] * 20 and 429 in codes[20:]
+
+
+def test_a_phone_that_piles_up_finds_loses_the_oldest() -> None:
+    from jbrain.tile_trackers.phone_ring import MAX_OPEN, RingChallenges
+
+    now = [0.0]
+    c = RingChallenges(clock=lambda: now[0])
+    for i in range(MAX_OPEN + 1):
+        now[0] = float(i)
+        c.issue("d", f"t{i}")
+    assert c.take("d", "t0") is None
+    assert c.take("d", f"t{MAX_OPEN}") is not None

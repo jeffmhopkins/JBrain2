@@ -142,7 +142,7 @@ Two consequences worth stating:
 
 ## 4. Grouping and batching
 
-**Group by entity, not by note.** The owner thinks "what's going on with Celine", never "what
+**Group by entity, not by note.** The owner thinks "what's going on with Odette", never "what
 did note #4821 want". This is also the shipped default — pending triage groups by subject
 entity, with `time` as the alternative (`ReviewScreen.tsx:308, 357, 371-401`) — and
 `grouping.ts:37-52` already resolves the subject across the four payload key conventions.
@@ -180,7 +180,7 @@ phone screen, ≥44px targets (`DESIGN.md:11-12`).
 | **correct-a-value** | **Yes, but one level down.** It needs a keyboard, so it belongs on the entity page / detail, not on a deck card. | Behind "Say more…", opening the composer at `Action.tsx:92-118` | **The expensive one**: mints an `owner_correction` note (`api/analysis.py:194-240`) → emits `note.created` → full re-ingest → extract → integrate → force-supersede + pin. One tap costs a pipeline run. That is the right price for the right answer, and the wrong price to pay by accident — hence one level down. |
 | **free text** | **Yes, same slot as above.** It is the "you've misunderstood the situation" escape. | Same composer | Same as above. |
 | **ask me later** | **No — recommend cutting it.** | — | Already built (`0024_review_deferred.py`) and already silently dropped from the UI (§2.3). Every question is *already* "later" by default; a snooze button only re-surfaces the item, which is the nagging we're avoiding. |
-| **pick-many** | **No.** | — | It decomposes: "which of these 4 is Celine" is pick-one; "which of these 6 facts are wrong" is a stack. Building a real multi-select means a new payload shape and a per-kind backend action for no case that doesn't already have a cheaper form. |
+| **pick-many** | **No.** | — | It decomposes: "which of these 4 is Odette" is pick-one; "which of these 6 facts are wrong" is a stack. Building a real multi-select means a new payload shape and a per-kind backend action for no case that doesn't already have a cheaper form. |
 
 **The card's answer bar, concretely:** `[✗ no] [✓ yes]` as a 2-up pair, then a 2-up ghost row
 `[drop it] [say more…]`. Four targets, two rows, all in the bottom third. A pick-one card
@@ -196,7 +196,7 @@ Of the three options posed:
   owner's reasonable disinterest into a permanent accusation, and — worse — the knowledge is
   *still* missing.
 - ❌ **Silently dropped, the fact never exists.** The most dangerous option, precisely because
-  it is invisible. The owner never learns the graph is wrong about Celine's employer; they
+  it is invisible. The owner never learns the graph is wrong about Odette's employer; they
   learn it when the wiki tells them something false. Notes stay the sources of truth, but the
   graph is the spine the agent navigates by (`ENTITY_GRAPH_REFOCUS_PLAN.md:41-47`) — a
   silently-absent spine fact is a silently-wrong answer later.
@@ -255,7 +255,7 @@ solution.
 > becomes the ranking function.**
 
 The entities the owner opens are, by definition, the entities they care about right now. A
-question rendered on Celine's page is answered because they were already looking at Celine —
+question rendered on Odette's page is answered because they were already looking at Odette —
 it costs one extra tap on a screen they chose to open, not a trip to a chore list. No ranking
 model can beat that signal, because the signal *is* the owner's attention, measured directly.
 

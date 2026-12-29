@@ -17,18 +17,16 @@ def test_animal_name_fact_detected_by_species_key() -> None:
     assert _is_animal_name_fact("name", '{"name": "R", "species": "rat"}') is True  # jsonb as str
     # Not an animal: no species, a non-name predicate, or a plain person name.
     assert _is_animal_name_fact("name", {"name": "Bella"}) is False
-    assert _is_animal_name_fact("name.full", {"value": "Celine"}) is False
+    assert _is_animal_name_fact("name.full", {"value": "Odette"}) is False
     assert _is_animal_name_fact("birthDate", {"species": "rat"}) is False
 
 
 def test_name_fact_value_reads_the_whole_name_family() -> None:
-    assert (
-        name_fact_value("name.full", {"value": "Celine Kitina Hopkins"}) == "Celine Kitina Hopkins"
-    )
+    assert name_fact_value("name.full", {"value": "Odette Maren Hopkins"}) == "Odette Maren Hopkins"
     assert name_fact_value("name.family", {"value": "Hopkins"}) == "Hopkins"  # not alias-eligible
     assert name_fact_value("name", {"name": "Bella", "species": "dog"}) == "Bella"
     # A jsonb column handed back as a string is parsed.
-    assert name_fact_value("name.given", '{"value": "Celine"}') == "Celine"
+    assert name_fact_value("name.given", '{"value": "Odette"}') == "Odette"
 
 
 def test_name_fact_value_ignores_non_name_and_empty() -> None:
@@ -44,13 +42,13 @@ def test_projection_follows_precedence() -> None:
     assert project_display_name(precedence, {"name.preferred": "Sam", "name.full": "C"}) == "Sam"
     # No preferred -> compose given + family.
     assert (
-        project_display_name(precedence, {"name.given": "Celine", "name.family": "Hopkins"})
-        == "Celine Hopkins"
+        project_display_name(precedence, {"name.given": "Odette", "name.family": "Hopkins"})
+        == "Odette Hopkins"
     )
     # Composite needs BOTH parts; a lone given falls through to full.
     assert (
-        project_display_name(precedence, {"name.given": "Celine", "name.full": "Celine K Hopkins"})
-        == "Celine K Hopkins"
+        project_display_name(precedence, {"name.given": "Odette", "name.full": "Odette K Hopkins"})
+        == "Odette K Hopkins"
     )
     # Nothing usable -> no projection (caller keeps the existing name).
     assert project_display_name(precedence, {}) is None
