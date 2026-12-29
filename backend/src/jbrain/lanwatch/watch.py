@@ -15,7 +15,8 @@ sleeping phone misses checks. Both share one lock, which the round lets go betwe
 unicast and its sweep, and each re-reads the devices under it before writing, so a change is
 applied, pushed and woken on once.
 
-A device that goes offline or comes back raises a push when its `notify` switch is on, saying
+A device that goes offline raises a push when its `notify_offline` switch is on, and one that
+comes back when its `notify_online` switch is (the owner sets each way apart), saying
 when the box noticed and when it was last seen, so the owner can read the delay. The first
 check after a device is added only learns its state, and says nothing.
 """
@@ -309,7 +310,8 @@ def announce(
         log.info("lan.device_changed", device_id=c.device.id, transition=c.transition)
         if events is not None:
             events.change(c.device.id, c.transition)
-        if c.device.notify:
+        wants = c.device.notify_online if c.transition == "online" else c.device.notify_offline
+        if wants:
             notify_owner(bus, note_for(c, tz))
 
 

@@ -36,7 +36,8 @@ def _device(mac: str = MAC, **kw: Any) -> Device:
         mac=mac,
         last_ip="192.168.1.54",
         offline_after_s=120,
-        notify=True,
+        notify_offline=True,
+        notify_online=True,
         online=True,
         state_since=NOW - timedelta(hours=1),
         last_seen_at=NOW - timedelta(seconds=30),
@@ -170,10 +171,29 @@ def test_announce_only_for_a_device_with_its_switch_on() -> None:
         def publish(self, note: Any) -> None:
             sent.append(note)
 
-    quiet = watch.Change(_device(TV, notify=False, name="TV"), "offline", NOW, NOW)
+    quiet = watch.Change(_device(TV, notify_offline=False, name="TV"), "offline", NOW, NOW)
     loud = watch.Change(_device(), "online", NOW, NOW)
     watch.announce(Bus(), [quiet, loud], "UTC")  # pyright: ignore[reportArgumentType]
     assert [n.title for n in sent] == ["Jeff's Pixel is on the Wi-Fi"]
+
+
+def test_each_way_pushes_only_with_its_own_switch_on() -> None:
+    sent: list[Any] = []
+
+    class Bus:
+        def publish(self, note: Any) -> None:
+            sent.append(note)
+
+    only_leaving = _device(notify_online=False)
+    only_back = _device(TV, notify_offline=False, name="TV")
+    changes = [
+        watch.Change(only_leaving, "online", NOW, NOW),
+        watch.Change(only_leaving, "offline", NOW, NOW),
+        watch.Change(only_back, "offline", NOW, NOW),
+        watch.Change(only_back, "online", NOW, NOW),
+    ]
+    watch.announce(Bus(), changes, "UTC")  # pyright: ignore[reportArgumentType]
+    assert [n.title for n in sent] == ["Jeff's Pixel left the Wi-Fi", "TV is on the Wi-Fi"]
 
 
 async def test_the_loop_survives_a_blip_and_reports_changes(monkeypatch) -> None:
@@ -184,7 +204,7 @@ async def test_the_loop_survives_a_blip_and_reports_changes(monkeypatch) -> None
         rounds["n"] += 1
         if rounds["n"] == 1:
             raise RuntimeError("blip")
-        return [watch.Change(_device(notify=False), "online", NOW, NOW)]
+        return [watch.Change(_device(notify_online=False), "online", NOW, NOW)]
 
     class Done(Exception):
         pass
@@ -370,7 +390,7 @@ async def test_a_hook_failing_after_the_check_keeps_its_ok(monkeypatch) -> None:
         pass
 
     async def fake_check(store: Any, car: Any, ctx: Any, **kw: Any) -> list[watch.Change]:
-        return [watch.Change(_device(notify=False), "online", NOW, NOW)]
+        return [watch.Change(_device(notify_online=False), "online", NOW, NOW)]
 
     async def stop(_s: float) -> None:
         rounds["n"] += 1

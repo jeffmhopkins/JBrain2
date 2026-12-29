@@ -16,7 +16,8 @@ function device(over: Partial<LanDevice> = {}): LanDevice {
     private: true,
     last_ip: "192.168.1.54",
     offline_after_s: 300,
-    notify: true,
+    notify_offline: true,
+    notify_online: true,
     online: true,
     state_since: iso(NOW - 2 * HOUR),
     last_seen_at: iso(NOW - 10_000),
@@ -44,7 +45,8 @@ const TV = device({
   online: false,
   state_since: iso(NOW - 35 * MINUTE),
   offline_after_s: 60,
-  notify: false,
+  notify_offline: false,
+  notify_online: false,
   spans: [],
 });
 
@@ -177,9 +179,13 @@ describe("Watched devices on Home network", () => {
     fireEvent.click(screen.getByRole("button", { name: "10 min" }));
     await flush();
     expect(change).toHaveBeenCalledWith("d1", { offline_after_s: 600 });
-    fireEvent.click(screen.getByRole("switch", { name: "Push when it leaves or comes back" }));
+    // Each way is its own switch.
+    fireEvent.click(screen.getByRole("switch", { name: "Back on the Wi-Fi" }));
     await flush();
-    expect(change).toHaveBeenCalledWith("d1", { notify: false });
+    expect(change).toHaveBeenCalledWith("d1", { notify_online: false });
+    fireEvent.click(screen.getByRole("switch", { name: "Left the Wi-Fi" }));
+    await flush();
+    expect(change).toHaveBeenCalledWith("d1", { notify_offline: false });
 
     fireEvent.click(screen.getByRole("button", { name: /Phone off the Wi-Fi/ }));
     expect(onOpenTask).toHaveBeenCalledWith("t1");
@@ -685,7 +691,8 @@ describe("Watch a device", () => {
       name: "Kitchen TV",
       mac: "a8:00:00:00:00:11",
       offline_after_s: 60,
-      notify: false,
+      notify_offline: true,
+      notify_online: true,
     });
     await waitFor(() => expect(screen.getByText("Watching Kitchen TV")).toBeInTheDocument());
   });
@@ -712,14 +719,17 @@ describe("Watch a device", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Name" }), {
       target: { value: "Quorra's phone" },
     });
-    fireEvent.click(screen.getByRole("switch", { name: "Push when it leaves or comes back" }));
+    // Both ways start on; this one only says when it's back.
+    expect(screen.getByRole("switch", { name: "Back on the Wi-Fi" })).toBeChecked();
+    fireEvent.click(screen.getByRole("switch", { name: "Left the Wi-Fi" }));
     fireEvent.click(screen.getByRole("button", { name: "Start watching" }));
     await flush();
     expect(add).toHaveBeenCalledWith({
       name: "Quorra's phone",
       mac: "6a:00:00:00:00:20",
       offline_after_s: 300,
-      notify: true,
+      notify_offline: false,
+      notify_online: true,
     });
   });
 });

@@ -237,14 +237,14 @@ class FakeStore:
     async def spans(self, ctx: Any, device_id: str, *, since: Any) -> list[Any]:
         return [self.span]
 
-    async def add(self, ctx: Any, *, name: str, mac: str, offline_after_s: int, notify: bool):
+    async def add(self, ctx: Any, *, name: str, mac: str, offline_after_s: int, **push: bool):
         from jbrain.lanwatch.devices import DuplicateDeviceError
 
         if any(d.mac == mac for d in self.devices.values()):
             raise DuplicateDeviceError("that device is already watched")
         d = self._Device(
-            str(len(self.devices) + 1), name, mac, None, offline_after_s, notify, None,
-            None, None, self._now,
+            str(len(self.devices) + 1), name, mac, None, offline_after_s,
+            push["notify_offline"], push["notify_online"], None, None, None, self._now,
         )  # fmt: skip
         self.devices[d.id] = d
         return d
@@ -280,9 +280,11 @@ async def test_debug_devices_add_list_change_remove() -> None:
     assert err.value.status_code == 409
     listed = await debug_lanwatch.lan_devices(req, PRINCIPAL)
     assert listed["devices"][0]["online_s_24h"] >= 0 and len(listed["devices"][0]["spans"]) == 1
-    patch = debug_lanwatch.DevicePatch(offline_after_s=60, name=" Phone ")
+    assert listed["devices"][0]["notify_offline"] and listed["devices"][0]["notify_online"]
+    patch = debug_lanwatch.DevicePatch(offline_after_s=60, name=" Phone ", notify_offline=False)
     changed = await debug_lanwatch.lan_change_device(req, PRINCIPAL, added["id"], patch)
     assert changed["offline_after_s"] == 60 and changed["name"] == "Phone"
+    assert (changed["notify_offline"], changed["notify_online"]) == (False, True)
     with pytest.raises(HTTPException):
         await debug_lanwatch.lan_change_device(req, PRINCIPAL, "nope", patch)
     await debug_lanwatch.lan_remove_device(req, PRINCIPAL, added["id"])

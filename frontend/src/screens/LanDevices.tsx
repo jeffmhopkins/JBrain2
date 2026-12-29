@@ -829,10 +829,16 @@ export function LanDevicePage({
           </p>
         </div>
         <SwitchRow
-          title="Push when it leaves or comes back"
-          sub={d.notify ? "To this phone, both ways" : "Off · history is still kept"}
-          checked={d.notify}
-          onChange={(notify) => void change({ notify })}
+          title="Left the Wi-Fi"
+          sub={d.notify_offline ? "A push to this phone" : "No push · history is still kept"}
+          checked={d.notify_offline}
+          onChange={(on) => void change({ notify_offline: on })}
+        />
+        <SwitchRow
+          title="Back on the Wi-Fi"
+          sub={d.notify_online ? "A push to this phone" : "No push · history is still kept"}
+          checked={d.notify_online}
+          onChange={(on) => void change({ notify_online: on })}
         />
         <button type="button" className="hn-row" onClick={() => setRenaming(true)}>
           <span className="hn-main">
@@ -1187,7 +1193,9 @@ function NameStep({
   const phone = pick.private;
   const [name, setName] = useState("");
   const [wait, setWait] = useState((phone ? 5 : 1) * 60);
-  const [notify, setNotify] = useState(false);
+  // Both ways on, as the box adds a device; either can be turned off here or later.
+  const [pushOffline, setPushOffline] = useState(true);
+  const [pushOnline, setPushOnline] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const trimmed = name.trim();
@@ -1205,7 +1213,8 @@ function NameStep({
           name: trimmed,
           mac: pick.mac,
           offline_after_s: wait,
-          notify,
+          notify_offline: pushOffline,
+          notify_online: pushOnline,
         }),
       );
     } catch (e) {
@@ -1242,9 +1251,16 @@ function NameStep({
           </p>
         </div>
         <SwitchRow
-          title="Push when it leaves or comes back"
-          checked={notify}
-          onChange={setNotify}
+          title="Left the Wi-Fi"
+          sub={pushOffline ? "A push to this phone" : "No push"}
+          checked={pushOffline}
+          onChange={setPushOffline}
+        />
+        <SwitchRow
+          title="Back on the Wi-Fi"
+          sub={pushOnline ? "A push to this phone" : "No push"}
+          checked={pushOnline}
+          onChange={setPushOnline}
         />
         {error && <p className="hn-error">{error}</p>}
         <div className="hn-acts">

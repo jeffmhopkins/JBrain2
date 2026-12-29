@@ -26,8 +26,8 @@ MIN_OFFLINE_AFTER_S = 60
 MAX_DEVICES = 64
 
 _COLS = (
-    "id, name, mac, host(last_ip) AS last_ip, offline_after_s, notify, online, state_since,"
-    " last_seen_at, created_at"
+    "id, name, mac, host(last_ip) AS last_ip, offline_after_s, notify_offline, notify_online,"
+    " online, state_since, last_seen_at, created_at"
 )
 
 
@@ -46,7 +46,9 @@ class Device:
     mac: str
     last_ip: str | None
     offline_after_s: int
-    notify: bool
+    # A push when it leaves the Wi-Fi, and when it is back on it: each its own switch.
+    notify_offline: bool
+    notify_online: bool
     # None until the first check after it was added.
     online: bool | None
     state_since: datetime | None
@@ -73,7 +75,8 @@ def _device(row: object) -> Device:
         mac=r["mac"],
         last_ip=r["last_ip"],
         offline_after_s=int(r["offline_after_s"]),
-        notify=bool(r["notify"]),
+        notify_offline=bool(r["notify_offline"]),
+        notify_online=bool(r["notify_online"]),
         online=r["online"],
         state_since=r["state_since"],
         last_seen_at=r["last_seen_at"],
@@ -116,7 +119,8 @@ class SqlLanDevices:
         name: str,
         mac: str,
         offline_after_s: int = DEFAULT_OFFLINE_AFTER_S,
-        notify: bool = False,
+        notify_offline: bool = True,
+        notify_online: bool = True,
     ) -> Device:
         try:
             async with scoped_session(self._maker, ctx) as s:
@@ -126,10 +130,17 @@ class SqlLanDevices:
                 row = (
                     await s.execute(
                         text(
-                            "INSERT INTO app.lan_devices (name, mac, offline_after_s, notify)"
-                            f" VALUES (:name, :mac, :wait, :notify) RETURNING {_COLS}"
+                            "INSERT INTO app.lan_devices"
+                            " (name, mac, offline_after_s, notify_offline, notify_online)"
+                            f" VALUES (:name, :mac, :wait, :off, :on) RETURNING {_COLS}"
                         ),
-                        {"name": name, "mac": mac, "wait": offline_after_s, "notify": notify},
+                        {
+                            "name": name,
+                            "mac": mac,
+                            "wait": offline_after_s,
+                            "off": notify_offline,
+                            "on": notify_online,
+                        },
                     )
                 ).one()
                 return _device(row)
@@ -145,7 +156,8 @@ class SqlLanDevices:
         *,
         name: str | None = None,
         offline_after_s: int | None = None,
-        notify: bool | None = None,
+        notify_offline: bool | None = None,
+        notify_online: bool | None = None,
     ) -> Device | None:
         did = _uuid(device_id)
         if did is None:
@@ -156,10 +168,17 @@ class SqlLanDevices:
                     text(
                         "UPDATE app.lan_devices SET name = COALESCE(:name, name),"
                         " offline_after_s = COALESCE(:wait, offline_after_s),"
-                        " notify = COALESCE(:notify, notify)"
+                        " notify_offline = COALESCE(:off, notify_offline),"
+                        " notify_online = COALESCE(:on, notify_online)"
                         f" WHERE id = :id RETURNING {_COLS}"
                     ),
-                    {"id": did, "name": name, "wait": offline_after_s, "notify": notify},
+                    {
+                        "id": did,
+                        "name": name,
+                        "wait": offline_after_s,
+                        "off": notify_offline,
+                        "on": notify_online,
+                    },
                 )
             ).first()
             return _device(row) if row else None

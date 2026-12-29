@@ -63,7 +63,9 @@ def test_a_subscriber_that_falls_behind_is_dropped() -> None:
 def test_announce_tells_the_screens() -> None:
     events = LanEvents()
     q = _sub(events)
-    watch.announce(None, [watch.Change(_device(notify=False), "offline", NOW, NOW)], "UTC", events)
+    watch.announce(
+        None, [watch.Change(_device(notify_offline=False), "offline", NOW, NOW)], "UTC", events
+    )
     assert q.get_nowait() == {"type": "change", "device_id": "d-01", "transition": "offline"}
 
 

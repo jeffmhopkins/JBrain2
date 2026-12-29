@@ -129,7 +129,8 @@ async def lan_devices(request: Request, _p: DebugDep) -> dict[str, Any]:
                 "mac": d.mac,
                 "last_ip": d.last_ip,
                 "offline_after_s": d.offline_after_s,
-                "notify": d.notify,
+                "notify_offline": d.notify_offline,
+                "notify_online": d.notify_online,
                 "online": d.online,
                 "state_since": d.state_since,
                 "last_seen_at": d.last_seen_at,
@@ -153,13 +154,15 @@ async def lan_devices(request: Request, _p: DebugDep) -> dict[str, Any]:
 async def lan_add_device(request: Request, _p: DebugDep, body: DeviceIn) -> dict[str, Any]:
     """Watch a device by its MAC. Its first check only learns its state."""
     request.state.debug_detail = "lan add device"
+    off, on = body.pushes()
     try:
         d = await _store(request).add(
             _OWNER_CTX,
             name=body.name,
             mac=body.mac,
             offline_after_s=body.offline_after_s,
-            notify=body.notify,
+            notify_offline=off,
+            notify_online=on,
         )
     except (DuplicateDeviceError, TooManyDevicesError) as exc:
         raise HTTPException(409, str(exc)) from exc
@@ -171,16 +174,24 @@ async def lan_change_device(
     request: Request, _p: DebugDep, device_id: str, body: DevicePatch
 ) -> dict[str, Any]:
     request.state.debug_detail = "lan change device"
+    off, on = body.pushes()
     d = await _store(request).update(
         _OWNER_CTX,
         device_id,
         name=body.name,
         offline_after_s=body.offline_after_s,
-        notify=body.notify,
+        notify_offline=off,
+        notify_online=on,
     )
     if d is None:
         raise HTTPException(404, "no such watched device")
-    return {"id": d.id, "name": d.name, "offline_after_s": d.offline_after_s, "notify": d.notify}
+    return {
+        "id": d.id,
+        "name": d.name,
+        "offline_after_s": d.offline_after_s,
+        "notify_offline": d.notify_offline,
+        "notify_online": d.notify_online,
+    }
 
 
 @router.delete("/devices/{device_id}", status_code=204)

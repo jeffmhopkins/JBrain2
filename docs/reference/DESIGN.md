@@ -7576,8 +7576,10 @@ part, whose banners stay with it (`screens/LanDevices.tsx`, `screens/LanStrip.ts
   midnight to midnight with each day's share, today first and picked (steel tint), tap a day;
   **{Day} · online**, its stretches *12:50 PM → 2:05 PM* with their length (*→ now* in green for
   the open one); **Settings**: *Wait before offline* as a `PickOne` of 1, 2, 3, 5, 10, 15 min
-  (*checked every 30 s*; phones 5, other devices 1; the box's floor is 60 s), *Push when it
-  leaves or comes back* as a switch row, *Name*, a row per task that uses it (opens it in
+  (*checked every 30 s*; phones 5, other devices 1; the box's floor is 60 s), two switch
+  rows, one push each way (owner, 2026-12-29: "I want options for push on off and on network
+  separate"): *Left the Wi-Fi* and *Back on the Wi-Fi*, each *A push to this phone* or
+  *No push · history is still kept*, *Name*, a row per task that uses it (opens it in
   Tasks), the MAC, *private address* and last address in mono; then **Stop watching**, the
   two-tap destructive button (*Tap again: stop and delete its history*). The mock turned a
   device's tasks to On demand; the box keeps them on the device kind, never running, so the
@@ -7599,8 +7601,8 @@ part, whose banners stay with it (`screens/LanDevices.tsx`, `screens/LanStrip.ts
   *private address* pill; a row is its hostname, else its address in mono with *no hostname*;
   the box keeps no list of it, though its reverse lookups may show in the home DNS's log;
   refused while location sharing is off) and *Type a MAC* (any common spelling; a wrong one says what a
-  MAC looks like). Either leads to *Watch this device*: name (required), wait, push, *Start
-  watching*, then its page opens with a *Watching {name}* toast.
+  MAC looks like). Either leads to *Watch this device*: name (required), wait, the same two push
+  switches (both on to start), *Start watching*, then its page opens with a *Watching {name}* toast.
 - **The task trigger reads as a sentence** (`tasks/DeviceTrigger.tsx`, the Schedule sheet's
   *Device* tab, Jerv or Curator only, like Place, and it turns the same location yes on):
   *When* over a `PickOne` of the watched devices (each with its state dot; past nine, a select)

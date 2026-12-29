@@ -7060,7 +7060,9 @@ export interface LanDevice {
   private: boolean;
   last_ip: string | null;
   offline_after_s: number;
-  notify: boolean;
+  /** A push when it leaves the Wi-Fi, and one when it is back on it: two switches. */
+  notify_offline: boolean;
+  notify_online: boolean;
   /** Null until its first check. */
   online: boolean | null;
   state_since: string | null;
@@ -7108,7 +7110,8 @@ export interface LanDeviceInput {
   name: string;
   mac: string;
   offline_after_s: number;
-  notify: boolean;
+  notify_offline: boolean;
+  notify_online: boolean;
 }
 
 export interface HomeNetRules {
@@ -14085,7 +14088,9 @@ export const api = {
 
   async changeLanDevice(
     id: string,
-    patch: Partial<Pick<LanDevice, "name" | "offline_after_s" | "notify">>,
+    patch: Partial<
+      Pick<LanDevice, "name" | "offline_after_s" | "notify_offline" | "notify_online">
+    >,
   ): Promise<LanDevice> {
     const response = await request(
       `/api/lan-devices/${encodeURIComponent(id)}`,
