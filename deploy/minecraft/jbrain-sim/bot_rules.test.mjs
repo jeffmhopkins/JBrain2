@@ -667,3 +667,45 @@ test("no strip mine digs out a floor it stood on, and its way home is walkable",
     }
   }
 });
+
+test("a look's box leans toward the facing and stays under its cap", () => {
+  assert.deepEqual(r.lookArgs({}), r.LOOK_DEFAULT);
+  assert.throws(() => r.lookArgs({ ahead: 49 }), /ahead/);
+  assert.throws(() => r.lookArgs({ ahead: 48, side: 16, up: 12, down: 12 }), /at most/);
+  assert.deepEqual(r.parseBot(JSON.stringify({ op: "look", id: "l", ahead: 8 })), { op: "look", id: "l", ...r.LOOK_DEFAULT, ahead: 8 });
+  const a = { ahead: 4, behind: 1, side: 2, up: 3, down: 2 };
+  // Facing north (-z): 4 ahead is z -4..-1 past the bot's own block, 1 behind.
+  assert.deepEqual(r.lookBox({ x: 0.5, y: 64, z: 0.5 }, { x: 0, y: 0, z: -1 }, a), { o: [-2, 62, -4], s: [5, 6, 6] });
+  assert.deepEqual(r.lookBox({ x: 0.5, y: 64, z: 0.5 }, { x: 0.9, y: -0.2, z: 0.1 }, a), { o: [-1, 62, -2], s: [6, 6, 5] });
+});
+
+test("a view's runs decode to the ids, the rarest past the palette go out as other", () => {
+  const decode = ({ p, r: runs }) => {
+    const out = [];
+    for (let i = 0; i < runs.length; ) {
+      const c = r.PAL.indexOf(runs[i++]);
+      let len = "";
+      while (i < runs.length && /[0-9a-z]/.test(runs[i])) len += runs[i++];
+      for (let k = 0; k < (len ? parseInt(len, 36) : 1); k++) out.push(p[c]);
+    }
+    return out;
+  };
+  const ids = ["stone", "stone", "air", ...Array(40).fill("dirt"), "air"];
+  assert.deepEqual(decode(r.encodeRuns(ids)), ids);
+  assert.equal(r.PAL.length, 57);
+  assert.ok(!/[0-9a-z"\\]/.test(r.PAL));
+  const many = [...Array(70)].map((_, i) => `b${i}`).flatMap((id, i) => Array(70 - i).fill(id));
+  const e = r.encodeRuns(many);
+  assert.equal(e.p.length, 57);
+  assert.equal(e.p.at(-1), r.OTHER);
+  assert.deepEqual(decode(e).slice(0, 70), Array(70).fill("b0"));
+  assert.equal(decode(e).at(-1), r.OTHER);
+});
+
+test("a view is cut in parts that stay under the line cap once escaped", () => {
+  const text = JSON.stringify({ p: Array(200).fill("stone"), r: "x".repeat(3000) });
+  const parts = r.viewParts(text, 500);
+  assert.equal(parts.join(""), text);
+  for (const part of parts) assert.ok(JSON.stringify(part).length - 2 <= 500);
+  assert.equal(r.viewParts("x".repeat(r.VIEW_PART_MAX * r.VIEW_PARTS_MAX + 1)), null);
+});

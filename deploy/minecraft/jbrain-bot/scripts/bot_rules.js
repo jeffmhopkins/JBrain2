@@ -8,7 +8,7 @@ export const VERBS = new Set([
   "go_to", "collect", "craft", "place", "say", "eat", "respawn", "smelt", "attack", "follow",
   "strip_mine",
 ]);
-export const OPS = new Set(["spawn", "despawn", "observe", "stop", "protect", ...VERBS]);
+export const OPS = new Set(["spawn", "despawn", "observe", "stop", "protect", "look", ...VERBS]);
 export const BOT_NAME = "JB-Bot";
 // The ticking area that keeps the bot's ground loaded (B0 question 4): one, named for it.
 export const AREA_NAME = "jb_bot";
@@ -217,6 +217,7 @@ export const parseBot = (message) => {
   }
   if (raw.op === "say") out.text = sayText(raw.text);
   if (raw.op === "strip_mine") Object.assign(out, stripArgs(raw));
+  if (raw.op === "look") Object.assign(out, lookArgs(raw));
   if (raw.op === "smelt") Object.assign(out, { item: itemId(raw.item, "item"), count: count(raw.count) });
   if (raw.op === "attack") out.mob = itemId(raw.mob, "mob");
   if (raw.op === "follow") {
@@ -673,6 +674,86 @@ export const stripTicks = (moves) =>
   Math.min(STRIP_MAX_TICKS, moves.reduce((t, m) => t + STRIP_MOVE_TICKS + m.dig.length * STRIP_BLOCK_TICKS, 0));
 /** The way home's own allowance, from when it starts: a step each, and a margin. */
 export const homeTicks = (spots) => (spots + 4) * STRIP_MOVE_TICKS;
+
+// ---- the camera's view (§B3) ----------------------------------------------------------
+// A box of blocks around the bot, leaning toward its facing, read a few layers a tick and
+// sent as a palette and one run string over a few `view` lines. The backend draws it.
+
+export const LOOK_DEFAULT = { ahead: 32, behind: 8, side: 12, up: 10, down: 6 };
+const LOOK_RANGE = { ahead: [4, 48], behind: [0, 8], side: [2, 16], up: [2, 12], down: [2, 12] };
+export const LOOK_BLOCKS_MAX = 25_600;
+export const LOOK_READS_PER_TICK = 1024;
+export const VIEW_PART_MAX = 1700;
+export const VIEW_PARTS_MAX = 32;
+export const VIEW_ENTITIES_MAX = 32;
+// Palette characters: printable ASCII that is no base36 digit (lengths are lowercase
+// base36), and nothing JSON escapes.
+export const PAL = [...Array(95)].map((_, i) => String.fromCharCode(32 + i)).filter((c) => !/[0-9a-z"\\]/.test(c)).join("");
+export const OTHER = "other";
+
+/** A look's box sizes, each in its range, the whole at most LOOK_BLOCKS_MAX. */
+export const lookArgs = (raw) => {
+  const out = {};
+  for (const [k, [lo, hi]] of Object.entries(LOOK_RANGE)) out[k] = whole(raw[k] ?? LOOK_DEFAULT[k], k, lo, hi);
+  const [sx, sy, sz] = [out.ahead + out.behind + 1, out.up + out.down + 1, 2 * out.side + 1];
+  if (sx * sy * sz > LOOK_BLOCKS_MAX) throw new Error(`a look is at most ${LOOK_BLOCKS_MAX} blocks`);
+  return out;
+};
+
+/** The look's box from the bot's feet and view direction: `ahead` blocks along the
+ * nearest compass axis it faces, `behind` back, `side` to each side. */
+export const lookBox = (pos, dir, a) => {
+  const fx = Math.floor(pos.x);
+  const fy = Math.floor(pos.y);
+  const fz = Math.floor(pos.z);
+  const alongX = Math.abs(dir.x) >= Math.abs(dir.z);
+  const sign = (alongX ? dir.x : dir.z) >= 0 ? 1 : -1;
+  const [lo, hi] = sign > 0 ? [-a.behind, a.ahead] : [-a.ahead, a.behind];
+  const y0 = fy - a.down;
+  const sy = a.up + a.down + 1;
+  if (alongX) return { o: [fx + lo, y0, fz - a.side], s: [hi - lo + 1, sy, 2 * a.side + 1] };
+  return { o: [fx - a.side, y0, fz + lo], s: [2 * a.side + 1, sy, hi - lo + 1] };
+};
+
+/** Block ids in y, z, x order as a palette and one run string: the commonest ids get a
+ * character each, the rest go out as `other`. */
+export const encodeRuns = (ids) => {
+  const n = new Map();
+  for (const id of ids) n.set(id, (n.get(id) ?? 0) + 1);
+  const ranked = [...n.keys()].sort((a, b) => n.get(b) - n.get(a));
+  const p = ranked.length <= PAL.length ? ranked : [...ranked.slice(0, PAL.length - 1), OTHER];
+  const at = new Map(p.map((id, i) => [id, i]));
+  const other = at.get(OTHER);
+  let r = "";
+  for (let i = 0; i < ids.length; ) {
+    const c = at.get(ids[i]) ?? other;
+    let j = i + 1;
+    while (j < ids.length && (at.get(ids[j]) ?? other) === c) j++;
+    r += PAL[c] + (j - i > 1 ? (j - i).toString(36) : "");
+    i = j;
+  }
+  return { p, r };
+};
+
+/** The view's JSON cut into parts that each stay under VIEW_PART_MAX once escaped in
+ * their line, or null when it takes more than VIEW_PARTS_MAX. */
+export const viewParts = (text, max = VIEW_PART_MAX) => {
+  const parts = [];
+  let cur = "";
+  let len = 0;
+  for (const ch of text) {
+    const w = ch === '"' || ch === "\\" ? 2 : 1;
+    if (len + w > max) {
+      parts.push(cur);
+      cur = "";
+      len = 0;
+    }
+    cur += ch;
+    len += w;
+  }
+  if (cur) parts.push(cur);
+  return parts.length > VIEW_PARTS_MAX ? null : parts;
+};
 
 /** Which tool breaks a block best, and the least tier that gets its drop. */
 const toolFor = (id) => {

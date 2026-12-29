@@ -60,6 +60,13 @@ _BOT_LINE = re.compile(
     + r"\[\d{4}-\d{2}-\d{2} [^\[\]]* INFO\] \[Scripting\] \[jbrain\] "
     + r'(\{"ev":"bot",.*\})\s*$'
 )
+# A part of a bot `look`'s view (§B3), behind the same full prefix. Kept off the log
+# ring, the console replies and the printed log: a stub stands in for each.
+_VIEW_LINE = re.compile(
+    _NO_LOG
+    + r"\[\d{4}-\d{2}-\d{2} [^\[\]]* INFO\] \[Scripting\] \[jbrain\] "
+    + r'(\{"ev":"view",.*\})\s*$'
+)
 # `wreck` is the spawn wreck reporting its build (plan §SW1): loaded, pod, ship, done.
 # `beacon` and `gate` are a No-Spawn Beacon or a wormhole gate changing, `beacons` and
 # `gates` every one of them, sent after each load (§M26): the map's and Dave's record.
@@ -231,6 +238,9 @@ class Bds:
             self._cv.notify_all()
 
     def _record(self, text: str) -> None:
+        if m := _VIEW_LINE.match(text):
+            self.bot.offer_view(m.group(1))
+            text = f"[jbrain] view part, {len(m.group(1))} chars"
         with self._cv:
             self._seq += 1
             self._lines.append(Line(self._seq, time.time(), time.monotonic(), text))

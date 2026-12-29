@@ -35,6 +35,7 @@ from pathlib import Path
 from collections.abc import Callable
 from typing import Any
 
+import blockcolors
 import blocks
 import bds
 import botapi
@@ -1457,8 +1458,11 @@ class Rig:
         return {"id": vid, "verb": verb, "result": self.bot.wait(vid, 0.0)}
 
     def _bot_send(self, op: str, vid: str, fields: dict[str, Any]) -> None:
+        # A look is read over ticks beside the running verb: its sender doesn't wait a
+        # second for a reply it doesn't need (a frame every few seconds).
+        wait_s = 0.0 if op == "look" else 1.0
         try:
-            self.bds.command(botverbs.scriptevent(op, vid, fields), wait_s=1.0)
+            self.bds.command(botverbs.scriptevent(op, vid, fields), wait_s=wait_s)
         except (bds.ConsoleError, ValueError):
             self.bot.forget(vid)
             raise
@@ -1478,6 +1482,22 @@ class Rig:
         if pos is None or pos.get("dim") != "overworld":
             raise ValueError(f"can't tell where {real} is in the overworld")
         return real, {"x": pos["x"], "y": pos["y"], "z": pos["z"]}
+
+    def bot_look_view(self, vid: str) -> dict[str, Any]:
+        """A finished look's view, with each palette id's flat color (`blockcolors`;
+        None to see through, or unknown), for the backend's renderer."""
+        if not botverbs.is_verb_id(vid):
+            raise KeyError(vid)
+        view = self.bot.view(vid)
+        if view is None:
+            raise KeyError(vid)
+        colors: list[list[int] | None] = []
+        for name in view["p"]:
+            rgb = blockcolors.color(name)
+            seen = rgb is not None and rgb != blockcolors.CLEAR
+            colors.append(list(rgb) if seen and rgb is not None else None)
+        clear = [blockcolors.color(n) == blockcolors.CLEAR for n in view["p"]]
+        return {**view, "c": colors, "clear": clear}
 
     def bot_result(self, vid: str, wait_s: float) -> dict[str, Any]:
         if not botverbs.is_verb_id(vid):
@@ -2806,6 +2826,11 @@ class Handler(BaseHTTPRequestHandler):
             )
         elif url.path == "/bot":
             self._send(200, rig.bot_view())
+        elif m := _BOT_VIEW.match(url.path):
+            try:
+                self._send(200, rig.bot_look_view(m.group(1)))
+            except KeyError:
+                self._send(404, {"detail": "no such view, or it has expired"})
         elif m := _BOT_RESULT.match(url.path):
             try:
                 wait_s = float(query.get("wait_s", ["0"])[0])
@@ -3037,6 +3062,7 @@ _WORLD_IMPORT = re.compile(r"^/worlds/(slot\d+)/import$")
 _WORLD_EXPERIMENTS = re.compile(r"^/worlds/(slot\d+)/experiments$")
 _WORLD_BOT = re.compile(r"^/worlds/(slot\d+)/bot$")
 _BOT_RESULT = re.compile(r"^/bot/result/([A-Za-z0-9_-]{1,40})$")
+_BOT_VIEW = re.compile(r"^/bot/view/([A-Za-z0-9_-]{1,40})$")
 _BLOCK_NAME = re.compile(r"^(minecraft:)?[a-z0-9_]{2,60}$")
 # An item id, its namespace optional (the box's own items are `jbrain:`).
 _ITEM_NAME = re.compile(r"^([a-z0-9_]{1,32}:)?[a-z0-9_]{2,64}$")

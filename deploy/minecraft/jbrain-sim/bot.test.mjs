@@ -519,7 +519,7 @@ test("one verb at a time: a second waits for stop", () => {
   assert.deepEqual(last(), { ev: "bot", id: "x", status: "done", stopped: "g" });
   assert.ok(bot.stopped >= 1);
   send({ op: "go_to", id: "g3", to: { x: 1, z: 0 } });
-  assert.equal(last().status, "running");
+  assert.equal(last().status, "running", JSON.stringify(last()));
 });
 
 test("collect waits for the protected points, then takes the nearest unprotected natural block", () => {
@@ -539,7 +539,7 @@ test("collect waits for the protected points, then takes the nearest unprotected
   // Something a player dropped when they died: not the bot's to take.
   sim.overworld.dropItem(new ItemStack("minecraft:diamond", 3), { x: 6, y: 64, z: 9 });
   send({ op: "collect", id: "c", block: "minecraft:oak_log", count: 2 });
-  assert.equal(last().status, "running");
+  assert.equal(last().status, "running", JSON.stringify(last()));
   loops(30);
   const done = final("c");
   assert.deepEqual(strip(done), {
@@ -632,7 +632,7 @@ test("place puts a block ahead, and refuses fire, a full spot, and a container i
   bot.inventory.setItem(4, new ItemStack("minecraft:tnt", 1));
   sim.overworld.setBlockAt({ x: 0, y: 63, z: -1 }, "minecraft:grass_block");
   send({ op: "place", id: "p", block: "dirt" });
-  assert.equal(last().status, "running");
+  assert.equal(last().status, "running", JSON.stringify(last()));
   loops(3);
   assert.deepEqual(strip(final("p")), { ev: "bot", id: "p", status: "done", placed: "dirt", at: { x: 0, y: 64, z: -1 } });
   send({ op: "place", id: "p2", block: "dirt" });
@@ -703,7 +703,7 @@ test("eat takes the best food, and says when there is none or no need", () => {
   assert.equal(last().why, "not hungry");
   bot.hunger.currentValue = 10;
   send({ op: "eat", id: "e" });
-  assert.equal(last().status, "running");
+  assert.equal(last().status, "running", JSON.stringify(last()));
   sim.advance(R.EAT_TICKS + 2 * R.LOOP_TICKS);
   assert.deepEqual(strip(final("e")), { ev: "bot", id: "e", status: "done", ate: "cooked_beef", hunger: 18 });
 });
@@ -1519,4 +1519,57 @@ test("a strip mine stuck mid-stair walks home from the step it last stood on", (
   assert.equal(final("m").status, "done", JSON.stringify(final("m")));
   assert.match(final("m").outcome, /couldn't step/);
   assert.deepEqual([Math.floor(bot.location.x), bot.location.y, Math.floor(bot.location.z)], [0, 64, 0]);
+});
+
+// §B3: the camera's look, an op beside any verb.
+const viewOf = (id) => {
+  const parts = lines().filter((l) => l.ev === "view" && l.id === id).sort((a, b) => a.part - b.part);
+  return parts.length && parts.length === parts[0].of ? JSON.parse(parts.map((p) => p.data).join("")) : null;
+};
+const decodeView = (v) => {
+  const out = [];
+  for (let i = 0; i < v.r.length; ) {
+    const c = R.PAL.indexOf(v.r[i++]);
+    let len = "";
+    while (i < v.r.length && /[0-9a-z]/.test(v.r[i])) len += v.r[i++];
+    for (let k = 0; k < (len ? parseInt(len, 36) : 1); k++) out.push(v.p[c]);
+  }
+  return out;
+};
+
+test("a look reads the box around the bot over a few ticks and sends it as view parts", () => {
+  const bot = spawn();
+  sim.overworld.solidGround = true;
+  sim.overworld.setBlockAt({ x: 2, y: 64, z: -3 }, "minecraft:oak_log");
+  sim.overworld.spawnEntity("minecraft:zombie", { x: 1, y: 64, z: -2 });
+  const friend = sim.player("Quorra", "-9");
+  friend.location = { x: -1, y: 64, z: -1 };
+  bot.view = { x: 0, y: 0, z: -1 };
+  // Beside a running verb, never "busy".
+  send({ op: "go_to", id: "g", to: { x: 0, z: -40 } });
+  send({ op: "look", id: "l", ahead: 40 });
+  assert.equal(last().status, "running", JSON.stringify(last()));
+  send({ op: "look", id: "l2" });
+  assert.match(final("l2").why, /already being read/);
+  loops(1);
+  assert.equal(final("l"), undefined, "a big box takes more than one tick");
+  for (let i = 0; i < 10 && !final("l"); i++) loops(1);
+  assert.equal(final("l").status, "done");
+  const v = viewOf("l");
+  assert.equal(final("l").count, lines().filter((x) => x.ev === "view" && x.id === "l").length);
+  const ids = decodeView(v);
+  assert.equal(ids.length, v.s[0] * v.s[1] * v.s[2]);
+  const at = (x, y, z) => ids[((y - v.o[1]) * v.s[2] + (z - v.o[2])) * v.s[0] + (x - v.o[0])];
+  assert.equal(at(2, 64, -3), "oak_log");
+  assert.equal(at(0, 63, 0), "grass_block");
+  assert.equal(at(0, 65, 0), "air");
+  assert.deepEqual(v.bot.d, [0, 0, -1]);
+  assert.equal(typeof v.t, "number");
+  // Kinds and places only: the player is "player", never Quorra.
+  assert.ok(v.ents.some((e) => e.k === "zombie" && e.x === 1 && e.z === -2));
+  assert.ok(v.ents.some((e) => e.k === "player" && e.x === -1 && e.z === -1));
+  for (const e of v.ents) assert.deepEqual(Object.keys(e).sort(), ["k", "x", "y", "z"]);
+  assert.ok(!JSON.stringify(v).includes("Quorra"));
+  for (const l of sim.logs.filter((x) => x.includes('"ev":"view"'))) assert.ok(l.length < R.VIEW_PART_MAX + 200);
+  assert.equal(final("g"), undefined, "the walk is still going");
 });

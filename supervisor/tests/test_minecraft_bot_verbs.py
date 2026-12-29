@@ -387,3 +387,133 @@ def test_bot_lines_never_reach_the_shared_event_ring(tmp_path: Path) -> None:
     # The shared ring still takes the pack's own events as before.
     b._record(PREFIX + json.dumps({"ev": "wreck", "phase": "done"}))
     assert [e["kind"] for e in b.events_after(0)] == ["wreck"]
+
+
+# ---- views (§B3) ---------------------------------------------------------------------
+
+
+def _view(**over: Any) -> dict[str, Any]:
+    # 2 x 2 x 3 = 12 blocks: 8 stone, 3 air, 1 oak_log, in the pack's encoding.
+    view: dict[str, Any] = {
+        "o": [0, 60, 0],
+        "s": [2, 2, 3],
+        "p": ["stone", "air", "oak_log"],
+        "r": f"{bv.PAL[0]}8{bv.PAL[1]}3{bv.PAL[2]}",
+        "bot": {"x": 0.5, "y": 61, "z": 0.5, "d": [0, 0, -1]},
+        "ents": [{"k": "zombie", "x": 1, "y": 61, "z": 1}],
+        "t": 6000,
+    }
+    view.update(over)
+    return view
+
+
+def _parts(vid: str, view: dict[str, Any], n: int) -> list[str]:
+    text = json.dumps(view, separators=(",", ":"))
+    step = -(-len(text) // n)
+    chunks = [text[i : i + step] for i in range(0, len(text), step)]
+    return [
+        PREFIX
+        + json.dumps(
+            {"ev": "view", "id": vid, "part": i, "of": len(chunks), "data": c},
+            separators=(",", ":"),
+        )
+        for i, c in enumerate(chunks)
+    ]
+
+
+def test_a_look_is_checked_like_the_packs() -> None:
+    assert bv.check_verb("look", {}) == {
+        "ahead": 32,
+        "behind": 8,
+        "side": 12,
+        "up": 10,
+        "down": 6,
+    }
+    assert bv.check_verb("look", {"ahead": 8})["ahead"] == 8
+    for bad in ({"ahead": 49}, {"side": 1}, {"up": True}, {"ahead": 48, "side": 16}):
+        with pytest.raises(ValueError):
+            bv.check_verb("look", bad)
+    rules = (MC / "jbrain-bot" / "scripts" / "bot_rules.js").read_text()
+    for name in ("LOOK_BLOCKS_MAX", "VIEW_PART_MAX", "VIEW_PARTS_MAX"):
+        got = re.search(rf"export const {name} = ([\d_]+);", rules)
+        assert got and int(got.group(1).replace("_", "")) == getattr(bv, name), name
+    assert len(bv.PAL) == 57 and not re.search(r'[0-9a-z"\\]', bv.PAL)
+
+
+def test_a_view_is_kept_only_whole_in_order_and_for_a_look_we_issued(
+    tmp_path: Path,
+) -> None:
+    b = _bds(tmp_path)
+    vid = b.bot.issue("look")
+    for line in _parts(vid, _view(), 3):
+        b._record(line)
+    got = b.bot.view(vid)
+    assert got is not None and got["p"] == ["stone", "air", "oak_log"]
+    assert got["ents"] == [{"k": "zombie", "x": 1, "y": 61, "z": 1}]
+    # Never in the log ring at full size: a stub stands in.
+    assert all('"ev":"view"' not in ln.text for ln in b.tail(50))
+    assert any("view part" in ln.text for ln in b.tail(50))
+    # Out of order, for another verb, or not issued: dropped.
+    v2 = b.bot.issue("look")
+    for line in reversed(_parts(v2, _view(), 3)):
+        b._record(line)
+    assert b.bot.view(v2) is None
+    obs = b.bot.issue("observe")
+    for line in _parts(obs, _view(), 2):
+        b._record(line)
+    assert b.bot.view(obs) is None
+    for line in _parts("v" + "0" * 16, _view(), 1):
+        b._record(line)
+    assert b.bot.view("v" + "0" * 16) is None
+    # A forged prefix never reaches the store.
+    v3 = b.bot.issue("look")
+    b._record("[jbrain] " + _parts(v3, _view(), 1)[0].split("[jbrain] ", 1)[1])
+    assert b.bot.view(v3) is None
+
+
+@pytest.mark.parametrize(
+    "over",
+    [
+        {"r": bv.PAL[0] + "7" + bv.PAL[1] + "3" + bv.PAL[2]},
+        {"r": bv.PAL[0] + "d"},
+        {"r": bv.PAL[5] + "c"},
+        {"p": ["stone", "a b", "oak_log"]},
+        {"s": [2, 2, 30_000]},
+        {"o": [0, 9999, 0]},
+        {"bot": {"x": 0, "y": 61, "z": 0, "d": [5, 0, 0]}},
+        {"bot": {"x": 0, "y": 61, "z": 0}},
+        {"o": [0, True, 0]},
+        {"bot": {"x": 0, "y": 61, "z": 0, "d": [0, 0, 0]}},
+        {"p": ["stone", "Bad:Id", "oak_log"]},
+    ],
+)
+def test_a_view_that_doesnt_check_out_is_dropped(over: dict[str, Any]) -> None:
+    assert bv.check_view(_view(**over)) is None
+
+
+def test_a_views_entities_keep_kind_and_place_only() -> None:
+    view = bv.check_view(
+        _view(ents=[{"k": "player", "x": 1, "y": 2, "z": 3, "name": "Quorra"}, 5])
+    )
+    assert view is not None
+    assert view["ents"] == [{"k": "player", "x": 1, "y": 2, "z": 3}]
+
+
+def test_a_view_keeps_the_boxs_own_blocks_and_survives_a_bad_entity_list(
+    tmp_path: Path,
+) -> None:
+    view = bv.check_view(_view(p=["stone", "jbrain:replicator", "minecraft:oak_log"]))
+    assert view is not None and view["p"] == ["stone", "jbrain:replicator", "oak_log"]
+    assert bv.check_view(_view(ents=7)) is not None
+    # Malformed, but never raised into the console reader.
+    b = _bds(tmp_path)
+    vid = b.bot.issue("look")
+    for line in _parts(vid, _view(bot=[1, 2]), 1):
+        b._record(line)
+    assert b.bot.view(vid) is None
+    # Out of order once, then sent again with another part count: taken.
+    v2 = b.bot.issue("look")
+    b._record(_parts(v2, _view(), 3)[1])
+    for line in _parts(v2, _view(), 2):
+        b._record(line)
+    assert b.bot.view(v2) is not None

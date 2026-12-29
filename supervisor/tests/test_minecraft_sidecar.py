@@ -49,6 +49,7 @@ install = _load("install", "install.py")
 worlds = _load("worlds", "worlds.py")
 bds = _load("bds", "bds.py")
 server = _load("mc_server", "server.py")
+botverbs = sys.modules["botverbs"]
 
 
 JBRAIN_PACK_ID = json.loads(
@@ -3191,6 +3192,25 @@ def test_the_bot_routes(monkeypatch: pytest.MonkeyPatch) -> None:
         assert code == 200 and got["status"] == "done"
         code, got = call(f"/bot/result/{vid}?wait_s=soon")
         assert code == 400
+        # A look's view, with the flat colors the renderer draws when it has no
+        # textures: None to see through.
+        assert call("/bot/view/v0000000000000000")[0] == 404
+        look = rig.bot.issue("look")
+        view = {
+            "o": [0, 60, 0],
+            "s": [1, 1, 2],
+            "p": ["stone", "glass"],
+            "r": botverbs.PAL[0] + botverbs.PAL[1],
+            "bot": {"x": 0, "y": 61, "z": 0, "d": [0, 0, 1]},
+            "ents": [],
+            "t": 100,
+        }
+        part = {"ev": "view", "id": look, "part": 0, "of": 1}
+        rig.bot.offer_view(json.dumps({**part, "data": json.dumps(view)}))
+        code, got = call(f"/bot/view/{look}")
+        assert code == 200 and got["p"] == ["stone", "glass"]
+        assert got["c"][0] is not None and got["c"][1] is None
+        assert got["clear"] == [False, True]
         monkeypatch.setattr(rig, "_bot_ready", lambda: None)
         code, got = call("/bot/verb", {"verb": "collect", "args": {"count": 99}})
         assert code == 400 and "block" in got["detail"]
