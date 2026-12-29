@@ -12,6 +12,7 @@ itself.
 from __future__ import annotations
 
 import base64
+import re
 from collections.abc import Awaitable
 from dataclasses import dataclass
 from pathlib import Path
@@ -26,18 +27,19 @@ log = structlog.get_logger()
 
 #: A clip of up to 2 GB crosses to the sidecar in one request, which then casts
 #: it under the cast's own allowance (sidecar.CAST_TIMEOUT_S) before it answers.
-CLIP_UPLOAD_TIMEOUT_S = 270.0
-#: The sidecar launches the TV's YouTube app (up to 45 s from off, and once more if a waking TV
-#: closes it), waits for it to speak YouTube, hands it the video over YouTube's lounge API (a
-#: few 10 s requests), and watches it stay up (up to 15 s, never resent) before it answers,
-#: after the same connection and queue checks as any cast: about 210 s at worst.
-YOUTUBE_TIMEOUT_S = 240.0
+CLIP_UPLOAD_TIMEOUT_S = 390.0
+#: The sidecar launches the TV's YouTube app (up to 45 s from off, 30 s more for one slow to
+#: answer, and once more if a waking TV closes it), waits for it to speak YouTube, hands it the
+#: video over YouTube's lounge API (a few 10 s requests), and watches it stay up (up to 15 s,
+#: never resent) before it answers, after the same connection and queue checks as any cast:
+#: about 270 s at worst.
+YOUTUBE_TIMEOUT_S = 300.0
 #: A live cast opens the receiver like a still does.
 LIVE_TIMEOUT_S = CAST_TIMEOUT_S
-#: A take-down waits on the TV's lock, which a YouTube launch, its lounge pairing and the
-#: watch that it stays up can hold for about 180 s at worst (deploy/cast/tvs.py). One that
+#: A take-down waits on the TV's lock, which a cast's launches and the watch that it stays up
+#: can hold for about 280 s at worst (deploy/cast/tvs.py). One that
 #: times out is still remembered by the sidecar and taken down at the cast's next look.
-STOP_TIMEOUT_S = 210.0
+STOP_TIMEOUT_S = 300.0
 #: A volume change waits up to 10 s behind a cast launching, then the TV has 5 s for the
 #: level and 5 s more for an unmute (deploy/cast/tvs.py).
 VOLUME_TIMEOUT_S = 30.0
@@ -49,6 +51,14 @@ NOT_ON_NETWORK = "not on the network"
 #: closes it (deploy/cast/tvs.py CONFIRM_STEADY_S): these are the two answers that are not
 #: "it's playing".
 CLOSED_BY_TV = "the TV closed it as it opened, and again on the retry"
+#: A launch the TV never finished: pychromecast's RequestTimeout, the sidecar's AppNotReady.
+NO_PLAYER = "the TV didn't open its player in time"
+#: Any other failure the sidecar answers as `<exception name>: <its text>`.
+COULDNT_PLAY = "the TV couldn't play it"
+_LAUNCH_ERRORS = frozenset({"RequestTimeout", "AppNotReady"})
+_RAISED = re.compile(r"([A-Za-z_]\w*): ")
+#: The YouTube route's words end in the exception's name alone (deploy/cast/server.py).
+_NAMED = re.compile(r"(.*) \(([A-Za-z_]\w*)\)")
 NOT_SEEN_YET = "sent, but the TV hasn't shown it playing yet"
 
 
@@ -216,7 +226,7 @@ class Screens:
                 return TvOutcome(tv_id, name, "skipped", str(detail.get("why") or "in use"))
             if exc.status_code == 404:
                 return TvOutcome(tv_id, name, "skipped", NOT_ON_NETWORK)
-            return TvOutcome(tv_id, name, "failed", str(detail.get("error") or detail)[:200])
+            return TvOutcome(tv_id, name, "failed", _plain(str(detail.get("error") or detail)))
         if out.get("on_tv") == "closed":
             return TvOutcome(tv_id, name, "failed", CLOSED_BY_TV)
         woke = out.get("state_before") == "standby"
@@ -234,3 +244,15 @@ class Screens:
             else str(out.get("why_before") or ""),
             str(out.get("cast_id") or "") or None,
         )
+
+
+def _plain(error: str) -> str:
+    """What a failed cast says to whoever pressed it: never an exception's own text, which
+    the log keeps by name."""
+    if named := _NAMED.fullmatch(error):
+        log.warning("cast.failed", error=named.group(2))
+        return NO_PLAYER if named.group(2) in _LAUNCH_ERRORS else named.group(1)[:200]
+    if raised := _RAISED.match(error):
+        log.warning("cast.failed", error=raised.group(1))
+        return NO_PLAYER if raised.group(1) in _LAUNCH_ERRORS else COULDNT_PLAY
+    return error[:200]

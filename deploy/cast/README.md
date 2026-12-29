@@ -1,6 +1,6 @@
 # cast — the house's Chromecast TVs
 
-> **Status:** Living · **Last verified:** 2026-12-28
+> **Status:** Living · **Last verified:** 2026-12-29
 
 The `cast` sidecar is the first build of jpanel Cast (`docs/mocks/jpanel-cast/README.md`): a
 spike that answers what each real TV reports before any notice is cast to one. It finds every
@@ -31,7 +31,7 @@ once more. The same set also closed a clip that had loaded and played for a seco
 (2026-12-25 19:31), so a cast answers only once its own media has stayed up 4 s: one the TV
 closes first is sent again once, and the answer says `on_tv` (`playing`, `loading` when
 nothing showed within 15 s, or `closed` when the TV closed the retry too, which the api
-reports as a failure). Jerv says a cast is up only on `playing`. The TV shows "JBrain" as who is casting YouTube (casttube's own name for itself was "Python").
+reports as a failure). Jerv says a cast is up only on `playing`. A launch can also be slow to answer: on 2026-12-29 the same set, lit but reading standby, opened the receiver 30 s after the launch, past its 20 s, and the box closed it when it came up empty, so the briefing cast needed a second press. A launch that times out is now waited on 30 s more (`LAUNCH_LATE_S`) without being asked for again, and nothing is sent until the app is up, so a slow start never plays twice. The api turns a launch the TV never finished into "the TV didn't open its player in time" and any other raised error into "the TV couldn't play it" (`jbrain.cast.screens`), never the exception's own text. The TV shows "JBrain" as who is casting YouTube (casttube's own name for itself was "Python").
 Every cast also first asks the TV for its status and waits up to 3 s for the answer.
 A TV left sitting on can hold a connection that is dead without either end knowing yet. A cast
 sent into it used to be lost with no error, and the second try, after the reconnect, worked.

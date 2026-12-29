@@ -52,6 +52,26 @@ async def test_a_frame_goes_as_base64_with_the_reconnect_allowance() -> None:
         (HTTPException(409, {"why": "Netflix · playing"}), "skipped", "Netflix · playing"),
         (HTTPException(404, {"error": "no such TV"}), "skipped", S.NOT_ON_NETWORK),
         (HTTPException(503, "cast sidecar unreachable"), "failed", "cast sidecar unreachable"),
+        # The Parents set, 2026-12-29: the raw text reached the phone.
+        (
+            HTTPException(
+                502, {"error": "RequestTimeout: Execution of start app CC1AD845 timed out"}
+            ),
+            "failed",
+            S.NO_PLAYER,
+        ),
+        (HTTPException(502, {"error": "AppNotReady: CC1AD845"}), "failed", S.NO_PLAYER),
+        (HTTPException(502, {"error": "OSError: [Errno 113] host"}), "failed", S.COULDNT_PLAY),
+        (
+            HTTPException(502, {"error": "the TV's YouTube app didn't take it (RequestTimeout)"}),
+            "failed",
+            S.NO_PLAYER,
+        ),
+        (
+            HTTPException(502, {"error": "the TV's YouTube app didn't take it (KeyError)"}),
+            "failed",
+            "the TV's YouTube app didn't take it",
+        ),
     ],
 )
 async def test_each_reply_reads_as_an_outcome(reply: Any, outcome: str, why: str) -> None:

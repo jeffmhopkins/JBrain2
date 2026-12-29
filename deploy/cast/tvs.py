@@ -35,7 +35,7 @@ from pychromecast.controllers.media import MediaStatus, MediaStatusListener
 from pychromecast.controllers.receiver import CastStatus, CastStatusListener
 from pychromecast.controllers.youtube import YOUTUBE_NAMESPACE, YouTubeController
 from pychromecast.dial import get_cast_type
-from pychromecast.error import PyChromecastError
+from pychromecast.error import PyChromecastError, RequestTimeout
 from pychromecast.response_handler import WaitResponse
 from pychromecast.discovery import CastBrowser, SimpleCastListener
 from pychromecast.socket_client import (
@@ -72,6 +72,13 @@ YOUTUBE_LOOP_TRIES = 3
 YOUTUBE_LAUNCH_S = 45
 #: How long the Default Media Receiver may take to open, from off included.
 RECEIVER_LAUNCH_S = 20
+#: Measured 2026-12-29 on the Parents set, lit though it read standby: the receiver
+#: opened 30 s after the launch, past its 20 s. The launch failed, the box closed the
+#: receiver when it came up empty, and the second press played. A launch that times out
+#: has still been asked for, so the box waits this much longer for the app to come up,
+#: without asking again: nothing is sent to it until it has, so a slow start never plays
+#: twice.
+LAUNCH_LATE_S = 30.0
 #: An app the TV says is open may not yet list what it speaks. Measured 2026-12-22 on
 #: the Parents set, waking from off: the Default Media Receiver and YouTube were each
 #: reported up first with only the Cast framework's namespaces. pychromecast sent the
@@ -1021,7 +1028,7 @@ class Fleet:
         `namespace`, asking the TV again meanwhile: the status that lists it is not
         always pushed. One a waking TV closes meanwhile is opened again (APP_RELAUNCHES).
         Raises AppNotReady if it never does."""
-        tv.cc.start_app(app_id, timeout=launch_s)
+        self._launch(tv, app_id, launch_s)
         deadline = time.monotonic() + APP_READY_S
         waited = False
         seen = False
@@ -1039,7 +1046,7 @@ class Fleet:
                 relaunches += 1
                 seen = False
                 tv.history.note("app_closed_relaunching", app_id=app_id)
-                tv.cc.start_app(app_id, timeout=launch_s)
+                self._launch(tv, app_id, launch_s)
                 deadline = time.monotonic() + APP_READY_S
                 continue
             if time.monotonic() >= deadline:
@@ -1050,6 +1057,23 @@ class Fleet:
             self._answers(tv, ANSWER_S)
         if waited:
             tv.history.note("app_ready_after_wait", app_id=app_id)
+
+    def _launch(self, tv: Tv, app_id: str, launch_s: float) -> None:
+        """Ask the TV to open `app_id`, and give one slow to answer LAUNCH_LATE_S more
+        to show it up, asking for a status meanwhile but never for the launch again."""
+        try:
+            tv.cc.start_app(app_id, timeout=launch_s)
+            return
+        except RequestTimeout:
+            tv.history.note("app_launch_slow", app_id=app_id)
+            deadline = time.monotonic() + LAUNCH_LATE_S
+            while time.monotonic() < deadline:
+                time.sleep(APP_READY_POLL_S)
+                self._answers(tv, ANSWER_S)
+                if tv.cc.status is not None and tv.cc.status.app_id == app_id:
+                    tv.history.note("app_up_late", app_id=app_id)
+                    return
+            raise
 
     def _close_if_empty(self, tv: Tv, app_id: str = APP_YOUTUBE) -> None:
         """After a failed launch on a TV that was idle or off: if the app the box
