@@ -542,7 +542,8 @@ What B0 found on the box shapes the body:
     failed try, as before. The flee and retreat reflexes and `collect`'s walk never dig.
   - It won't dig headroom with sand or gravel over it, which would fall on the bot, and it
     counts kelp, seagrass and a waterlogged block as water. Sand or gravel that falls back
-    into the step is checked again before it is dug.
+    into the step is checked again before it is dug: another kind at once, the same kind
+    once 6 s pass with it unchanged, longer than any natural block takes with its tool.
   - The window is the 40 blocks around where the points were sent from, so a trip
     longer than that climbs only in its first part. Sending the points again partway is
     later work, and so is pillaring out of a hole with no face to dig into (B1c).

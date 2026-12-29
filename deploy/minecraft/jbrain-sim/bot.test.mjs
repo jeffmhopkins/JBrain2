@@ -288,6 +288,22 @@ test("a climb digs again what falls back in, checking it first", () => {
   assert.equal(bot.jumps, jumps);
   loops(1);
   assert.equal(bot.jumps, jumps + 1);
+  // The same kind falling back in looks like a dig still going: it is dug again once no
+  // dig would take that long.
+  send({ op: "stop", id: "st0" });
+  sim.overworld.setBlockAt({ x: 1, y: 65, z: 0 }, "minecraft:stone");
+  protectNone();
+  const n0 = bot.breaking.length;
+  send({ op: "go_to", id: "g1", to: { x: 50, z: 0 } });
+  toDirect();
+  loops(3);
+  const n1 = bot.breaking.length;
+  assert.equal(n1, n0 + 1);
+  sim.overworld.setBlockAt({ x: 1, y: 65, z: 0 }, "minecraft:stone");
+  loops(1);
+  assert.equal(bot.breaking.length, n1);
+  sim.advance(R.REDIG_TICKS);
+  assert.equal(bot.breaking.length, n1 + 1);
   // What falls back in is checked like the first: a player's block is left, and the try ends.
   send({ op: "stop", id: "st" });
   sim.overworld.setBlockAt({ x: 1, y: 65, z: 0 }, "minecraft:stone");

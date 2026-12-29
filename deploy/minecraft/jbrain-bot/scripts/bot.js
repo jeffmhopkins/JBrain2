@@ -229,10 +229,11 @@ const climbStep = (b, c, tick) => {
   if (tick - c.start > R.CLIMB_TICKS) return "fail";
   if (c.cur) {
     const now = b.dimension.getBlock(c.cur)?.typeId;
-    // Still the block it began on: the dig goes on. Another (gravel fallen into the hole
-    // it made) is checked and dug as a new one.
-    if (now === c.curId) return null;
-    tookBlock(b, c.cur, tick);
+    // Still the block it began on: the dig goes on, for as long as any natural block takes
+    // with its tool. Past that it was dug and the same kind fell back in (gravel on
+    // gravel), so it is checked and dug again. Another kind is a new block at once.
+    if (now === c.curId && tick - c.since < R.REDIG_TICKS) return null;
+    if (now !== c.curId) tookBlock(b, c.cur, tick);
     c.cur = null;
   }
   const loc = c.blocks.find((l) => !R.passable(b.dimension.getBlock(l)?.typeId));
@@ -244,6 +245,7 @@ const climbStep = (b, c, tick) => {
   b.breakBlock(loc);
   c.cur = loc;
   c.curId = id;
+  c.since = tick;
   return null;
 };
 

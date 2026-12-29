@@ -427,6 +427,9 @@ export const CLIMB_TICKS = 30 * TPS;
 // How recently the protected points must have landed for a go_to to climb: the backend
 // sends them just before the verb.
 export const PROTECT_FRESH_TICKS = 10 * TPS;
+// Longer than any natural block takes to dig with the tool for it (deepslate with a
+// wooden pickaxe, about 4.5 s): a block unchanged past this fell back in, the same kind.
+export const REDIG_TICKS = 6 * TPS;
 // Blocks that fall when what holds them up is dug.
 const GRAVITY = /(^|_)(sand|gravel|concrete_powder)$|anvil|pointed_dripstone|scaffolding/;
 // Water by another name: plants that only grow in it, and its current.
