@@ -43,10 +43,18 @@ log = logging.getLogger(__name__)
 
 NAMESPACE = "minecraft-textures"
 SIZE = 16
-# Ids the game renamed after `blocks.json`'s keys were set.
-ALIASES = {"grass_block": "grass", "sugar_cane": "reeds"}
+# Ids the game renamed after `blocks.json`'s keys were set, tried after the id itself.
+ALIASES = {
+    "grass_block": "grass",
+    "sugar_cane": "reeds",
+    "sea_lantern": "seaLantern",
+    "trip_wire": "tripWire",
+    "invisible_bedrock": "invisibleBedrock",
+}
 GRASS_TINT = (145, 189, 89)
 FOLIAGE_TINT = (119, 171, 47)
+# Leaves the game draws in their own colors, never the biome's.
+UNTINTED_LEAVES = ("pale_oak", "cherry", "azalea")
 LEAF_TINTS = {"spruce": (97, 153, 97), "birch": (128, 167, 85), "mangrove": (146, 193, 68)}
 # A texel more see-through than this is a hole; holes take the picture's mean, darker.
 HOLE_ALPHA = 128
@@ -56,6 +64,11 @@ GRAY_SPREAD = 12.0
 # Past these a zip is not one the sidecar made.
 ZIP_MAX_BYTES = 32 * 1024 * 1024
 FILES_MAX = 6000
+JSON_MAX_BYTES = 2 * 1024 * 1024
+PICTURE_MAX_BYTES = 1024 * 1024
+# What the members say they unpack to, all told: a zip can't claim gigabytes.
+UNPACKED_MAX_BYTES = 64 * 1024 * 1024
+PICTURES_MAX = 8000
 PICTURE_MAX_PIXELS = 512 * 512
 FACES = ("up", "side", "down")
 
@@ -69,7 +82,7 @@ class Atlas:
     sha256: str
 
     def lookup(self, name: str) -> tuple[int, int, int] | None:
-        return self.faces.get(ALIASES.get(name, name))
+        return self.faces.get(name) or self.faces.get(ALIASES.get(name, ""))
 
 
 def _json(data: bytes) -> Any:
@@ -120,6 +133,8 @@ def _hex(color: str) -> tuple[int, int, int] | None:
 
 def _biome_tint(block: str) -> tuple[int, int, int] | None:
     if "leaves" in block:
+        if any(k in block for k in UNTINTED_LEAVES):
+            return None
         for kind, rgb in LEAF_TINTS.items():
             if kind in block:
                 return rgb
@@ -133,7 +148,8 @@ def picture(data: bytes, overlay: tuple[int, int, int] | None) -> np.ndarray | N
     """One file as a 16 × 16 RGBA float picture: a flipbook's first frame, overlay tinted
     where the alpha marks it. None for a file Pillow can't read or that's oversized."""
     try:
-        with Image.open(io.BytesIO(data)) as im:
+        # Only the two formats the set holds: no other Pillow decoder is reachable.
+        with Image.open(io.BytesIO(data), formats=["PNG", "TGA"]) as im:
             if im.width * im.height > PICTURE_MAX_PIXELS or im.width < 1:
                 return None
             # Flipbooks (water, lava, fire) stack their frames down the picture.
@@ -177,11 +193,16 @@ def build(data: bytes) -> Atlas:
         if len(infos) > FILES_MAX:
             raise ValueError("the textures zip holds too many files")
         sizes = {i.filename: i.file_size for i in infos}
+        if sum(sizes.values()) > UNPACKED_MAX_BYTES:
+            raise ValueError("the textures zip unpacks too big")
         try:
+            if max(sizes["blocks.json"], sizes["terrain_texture.json"]) > JSON_MAX_BYTES:
+                raise ValueError("the textures zip's JSON is too big")
             blocks = _json(zf.read("blocks.json"))
-            terrain = _json(zf.read("terrain_texture.json")).get("texture_data")
-        except (KeyError, ValueError, UnicodeDecodeError) as exc:
+            terrain = _json(zf.read("terrain_texture.json"))
+        except (KeyError, ValueError, UnicodeDecodeError, zipfile.BadZipFile) as exc:
             raise ValueError("the textures zip has no readable blocks.json") from exc
+        terrain = terrain.get("texture_data") if isinstance(terrain, dict) else None
         if not isinstance(blocks, dict) or not isinstance(terrain, dict):
             raise ValueError("the textures zip's JSON isn't Bedrock's")
         pics: list[np.ndarray] = []
@@ -192,9 +213,11 @@ def build(data: bytes) -> Atlas:
             if key in made:
                 return made[key]
             made[key] = -1
+            if len(pics) >= PICTURES_MAX:
+                return -1
             rel = path.removeprefix("textures/")
             for name in (f"{rel}.png", f"{rel}.tga"):
-                if name in sizes and sizes[name] <= 1024 * 1024:
+                if name in sizes and sizes[name] <= PICTURE_MAX_BYTES:
                     a = picture(zf.read(name), _hex(overlay) if overlay else None)
                     done = _finish(a, tint) if a is not None else None
                     if done is not None:
@@ -233,6 +256,8 @@ def build(data: bytes) -> Atlas:
 
 
 _cache: Atlas | None = None
+# Sets that wouldn't build, by digest, so a bad one isn't rebuilt on every look.
+_bad: set[str] = set()
 _lock = asyncio.Lock()
 
 
@@ -244,8 +269,9 @@ async def atlas(settings: Any, blobs: BlobStore) -> Atlas | None:
         status = (await mc.call(settings, "GET", "/status")).get("textures") or {}
     except HTTPException:
         return None
+    # A digest, not `ok`: during a refetch the sidecar still serves the kept set.
     sha = status.get("sha256")
-    if status.get("state") != "ok" or not isinstance(sha, str):
+    if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{64}", sha) or sha in _bad:
         return None
     if _cache is not None and _cache.sha256 == sha:
         return _cache
@@ -253,7 +279,7 @@ async def atlas(settings: Any, blobs: BlobStore) -> Atlas | None:
         if _cache is not None and _cache.sha256 == sha:
             return _cache
         try:
-            if re.fullmatch(r"[0-9a-f]{64}", sha) and await blobs.exists(sha):
+            if await blobs.exists(sha):
                 data = await blobs.get(sha)
             else:
                 data = await mc.image(settings, "/bot/textures")
@@ -261,8 +287,13 @@ async def atlas(settings: Any, blobs: BlobStore) -> Atlas | None:
                     # Fetched again between the status and the read: next time.
                     return None
                 await blobs.put(data)
+        except (HTTPException, OSError) as exc:
+            log.warning("minecraft textures unreachable: %s", exc)
+            return None
+        try:
             _cache = await asyncio.to_thread(build, data)
-        except (HTTPException, ValueError, OSError) as exc:
+        except Exception as exc:  # noqa: BLE001 — a bad set means flat colors, never a failed look
             log.warning("minecraft textures unusable: %s", exc)
+            _bad.add(sha)
             return None
         return _cache

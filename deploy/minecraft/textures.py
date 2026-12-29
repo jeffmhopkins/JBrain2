@@ -4,7 +4,7 @@ Mojang publishes them in `Mojang/bedrock-samples` under the Minecraft EULA, so t
 never committed to the repo: the sidecar fetches one pinned tag into its data volume, the
 way it fetches BDS itself. The tarball is about 160 MB, almost all of it things the camera
 never draws (PBR maps, entities, UI, sounds), so it is streamed through `tarfile` and only
-the block textures and the two JSON files that name them are kept, about a megabyte.
+the block textures and the two JSON files that name them are kept, about 1.3 MB.
 Nothing is written until the whole stream has matched the pinned sha256, and what is
 written is one zip, replaced in one rename, so the backend never reads half a set.
 
@@ -39,8 +39,13 @@ META = "textures.json"
 MEMBER_MAX_BYTES = 512 * 1024
 KEPT_MAX_BYTES = 16 * 1024 * 1024
 KEPT_MAX_FILES = 4000
-# PBR maps and the texture-set files that name them: the camera draws color only.
-_SKIP = re.compile(r"(_mers|_mer|_normal|_heightmap)\.(png|tga)$")
+# The pin is only checked once the stream ends, so the stream itself is bounded: about
+# twice the real tarball, and a deadline a slow drip can't stretch.
+DOWNLOAD_MAX_BYTES = 384 * 1024 * 1024
+FETCH_MAX_S = 600.0
+# PBR maps: the camera draws color only. Not `_normal`: `sandstone_normal` and a few
+# others are plain color pictures that terrain_texture.json names.
+_SKIP = re.compile(r"(_mers|_mer|_heightmap)\.(png|tga)$")
 _BLOCK = re.compile(r"^textures/blocks/((?:[a-z0-9_]+/)*[a-z0-9_]+\.(?:png|tga))$")
 _JSON = {
     "blocks.json": "blocks.json",
@@ -54,9 +59,16 @@ class _Hashing:
     def __init__(self, raw: IO[bytes]) -> None:
         self.raw = raw
         self.sha = hashlib.sha256()
+        self.size = 0
+        self.until = time.monotonic() + FETCH_MAX_S
 
     def read(self, n: int = -1) -> bytes:
-        data = self.raw.read(n)
+        data = self.raw.read(n if n >= 0 else 1 << 20)
+        self.size += len(data)
+        if self.size > DOWNLOAD_MAX_BYTES:
+            raise ValueError("the download is bigger than any bedrock-samples tag")
+        if time.monotonic() > self.until:
+            raise TimeoutError("the download took too long")
         self.sha.update(data)
         return data
 
@@ -128,7 +140,9 @@ class Textures:
     def __init__(self, root: Path, opener=_open) -> None:
         self.root = root
         self._open = opener
-        self._lock = threading.Lock()
+        # Guards `fetching`, which is set before a fetch starts: one fetch at a time,
+        # however many POSTs arrive together.
+        self._flag = threading.Lock()
         self.fetching = False
         self.error = ""
 
@@ -168,28 +182,32 @@ class Textures:
         return (self.root / BUNDLE).read_bytes()
 
     def ensure(self, force: bool = False) -> None:
-        """Fetch the pinned tag unless it is kept already (or `force`). Blocking; callers
-        that must not wait use `start`."""
-        with self._lock:
-            if not force and self.status()["state"] == "ok":
-                return
-            self.fetching = True
-            try:
-                self._fetch()
-                self.error = ""
-            except Exception as exc:  # noqa: BLE001 — a missing set only means flat colors
-                self.error = f"{type(exc).__name__}: {exc}"
-                print(f"[textures] fetch failed: {self.error}", flush=True)
-            finally:
-                self.fetching = False
+        """Fetch the pinned tag unless it is kept already (or `force`), or a fetch is
+        running. Blocking; callers that must not wait use `start`."""
+        if self._claim(force):
+            self._run()
 
     def start(self, force: bool = False) -> dict[str, Any]:
-        if self.fetching:
-            return self.status()
-        threading.Thread(
-            target=self.ensure, args=(force,), name="textures", daemon=True
-        ).start()
-        return {**self.status(), "state": "fetching"}
+        if self._claim(force):
+            threading.Thread(target=self._run, name="textures", daemon=True).start()
+        return self.status()
+
+    def _claim(self, force: bool) -> bool:
+        with self._flag:
+            if self.fetching or (not force and self.status()["state"] == "ok"):
+                return False
+            self.fetching = True
+            return True
+
+    def _run(self) -> None:
+        try:
+            self._fetch()
+            self.error = ""
+        except Exception as exc:  # noqa: BLE001 — a missing set only means flat colors
+            self.error = f"{type(exc).__name__}: {exc}"
+            print(f"[textures] fetch failed: {self.error}", flush=True)
+        finally:
+            self.fetching = False
 
     def _fetch(self) -> None:
         with self._open(URL.format(tag=TAG)) as resp:

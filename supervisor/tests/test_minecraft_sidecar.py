@@ -3246,14 +3246,12 @@ def test_the_texture_routes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
         assert rig is not None
         started: list[bool] = []
         rig.textures = textures.Textures(tmp_path / "textures")
-        monkeypatch.setattr(
-            rig.textures, "ensure", lambda force=False: started.append(force)
-        )
+        monkeypatch.setattr(rig.textures, "_fetch", lambda: started.append(True))
         code, body = call("/bot/textures")
         assert code == 404 and b"POST /bot/textures" in body
         assert json.loads(call("/status")[1])["textures"]["state"] == "missing"
         code, body = call("/bot/textures", {})
-        assert code == 200 and json.loads(body)["state"] == "fetching"
+        assert code == 200 and json.loads(body)["state"] in ("fetching", "missing")
         for th in threading.enumerate():
             if th.name == "textures":
                 th.join(5)

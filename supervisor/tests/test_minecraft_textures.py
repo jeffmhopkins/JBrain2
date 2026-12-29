@@ -76,7 +76,11 @@ GOOD = {
         (f"{TOP}/resource_pack/textures/blocks/stone.png", "blocks/stone.png"),
         (f"{TOP}/resource_pack/textures/blocks/a/b.tga", "blocks/a/b.tga"),
         (f"{TOP}/resource_pack/textures/blocks/stone_mers.tga", None),
-        (f"{TOP}/resource_pack/textures/blocks/stone_normal.png", None),
+        # A plain color picture despite its name: sandstone's side.
+        (
+            f"{TOP}/resource_pack/textures/blocks/sandstone_normal.png",
+            "blocks/sandstone_normal.png",
+        ),
         (f"{TOP}/resource_pack/textures/blocks/stone_heightmap.png", None),
         (f"{TOP}/resource_pack/textures/blocks/stone.texture_set.json", None),
         (f"{TOP}/resource_pack/textures/blocks/../../../../etc/x.png", None),
@@ -200,3 +204,35 @@ def test_start_fetches_in_the_background(tmp_path: Path, monkeypatch) -> None:
     t.fetching = True
     assert t.start()["state"] == "fetching"
     assert json.loads((tmp_path / "textures" / tx.META).read_text())["tag"] == tx.TAG
+
+
+def test_the_stream_is_bounded_before_the_pin_is_checked(monkeypatch) -> None:
+    monkeypatch.setattr(tx, "DOWNLOAD_MAX_BYTES", 100)
+    with pytest.raises(ValueError, match="bigger"):
+        tx.read_tarball(io.BytesIO(_tarball(GOOD)))
+    monkeypatch.setattr(tx, "DOWNLOAD_MAX_BYTES", 10**9)
+    monkeypatch.setattr(tx, "FETCH_MAX_S", -1.0)
+    with pytest.raises(TimeoutError):
+        tx.read_tarball(io.BytesIO(_tarball(GOOD)))
+
+
+def test_posts_arriving_together_start_one_fetch(tmp_path: Path, monkeypatch) -> None:
+    import threading
+
+    gate = threading.Event()
+    calls: list[int] = []
+    t = tx.Textures(tmp_path / "textures")
+
+    def slow() -> None:
+        calls.append(1)
+        gate.wait(5)
+
+    monkeypatch.setattr(t, "_fetch", slow)
+    for _ in range(5):
+        assert t.start(force=True)["state"] == "fetching"
+    t.ensure(force=True)  # a fetch is running: nothing more
+    gate.set()
+    for th in threading.enumerate():
+        if th.name == "textures":
+            th.join(5)
+    assert calls == [1] and not t.fetching

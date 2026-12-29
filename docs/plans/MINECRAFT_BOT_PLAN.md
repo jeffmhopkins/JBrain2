@@ -1080,7 +1080,7 @@ the model asks for, the frames of a goal's time-lapse, and a picture the owner a
   see-through tint. The zip is cached through the storage abstraction (namespace
   `minecraft-textures`, by its digest) and the atlas is built from it in memory, in about
   0.2 s.
-- `GET /minecraft` reports `textures: ok|missing|failed`, and a debug route fetches
+- `GET /minecraft` reports `textures: ok|fetching|missing|failed`, and a debug route fetches
   them again. A box without them still renders, in flat colors.
 
 **The model's view: `bot_look`.**
@@ -1156,9 +1156,13 @@ B1c left out.
 **B3b, the textures (in review).** The sidecar's fetch and `GET`/`POST /bot/textures`,
 the backend's atlas, textured faces in both cameras (the darker block edges stay for
 flat-colored blocks only), `GET`/`POST /api/debug/minecraft/bot/textures`, and the debug
-look's `textures` switch. Of the 40 blocks in the test world's spawn look, 38 drew
-textured (air and `sea_lantern`, which has no color picture, stay flat). Rendering costs
-the same with textures as without.
+look's `textures` switch. Every block in the test world's spawn look (39, besides air)
+draws textured; `blocks.json` keys a few blocks by old names (`seaLantern`), which an
+alias table covers. Rendering costs the same with textures as without. Review folded in:
+the stream is bounded (bytes and a deadline) before the pin is checked, one fetch runs at
+a time, the backend caps the zip's JSON, unpacked size and picture count, Pillow decodes
+PNG and TGA only, a set that won't build draws flat (and isn't rebuilt on every look),
+looks stay textured during a refetch, and side faces read unmirrored.
 
 **Built in steps:** B3a the `look` op, the wrapper's view store and the renderer in flat
 colors, with the debug look route and the line-length check; B3b textures; B3c

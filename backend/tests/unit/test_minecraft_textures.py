@@ -249,6 +249,7 @@ def sidecar(monkeypatch: pytest.MonkeyPatch):
 
     monkeypatch.setattr(mc_client, "_transport", httpx.MockTransport(handler))
     monkeypatch.setattr(textures, "_cache", None)
+    monkeypatch.setattr(textures, "_bad", set())
     return seen, replies
 
 
@@ -296,3 +297,118 @@ async def test_a_set_that_changed_mid_fetch_or_is_broken_draws_flat(
     replies["/status"] = httpx.Response(200, json={"textures": {"state": "ok", "sha256": "../x"}})
     replies["/bot/textures"] = httpx.Response(200, content=junk)
     assert await textures.atlas(SETTINGS, blobs) is None
+
+
+def test_aliases_come_after_the_id_and_some_leaves_keep_their_own_color() -> None:
+    gray = _png((150, 150, 150, 255))
+    a = textures.build(
+        _zip(
+            {
+                "seaLantern": {"textures": "g"},
+                "grass_block": {"textures": "g"},
+                "grass": {"textures": "other"},
+                "pale_oak_leaves": {"textures": "g"},
+            },
+            {"g": _t("textures/blocks/g"), "other": _t("textures/blocks/o")},
+            {"blocks/g.png": gray, "blocks/o.png": _png((1, 1, 1, 255))},
+        )
+    )
+    assert a.lookup("sea_lantern") is not None
+    assert _rgb(a, "grass_block", 0) != (1, 1, 1)  # its own entry wins
+    assert _rgb(a, "pale_oak_leaves", 0) == (150, 150, 150)
+
+
+def test_oversized_or_misshapen_json_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    data = _zip({"s": {"textures": "s"}}, {}, {})
+    monkeypatch.setattr(textures, "JSON_MAX_BYTES", 10)
+    with pytest.raises(ValueError, match="readable"):
+        textures.build(data)
+    monkeypatch.setattr(textures, "JSON_MAX_BYTES", 10**6)
+    monkeypatch.setattr(textures, "UNPACKED_MAX_BYTES", 10)
+    with pytest.raises(ValueError, match="unpacks"):
+        textures.build(data)
+    monkeypatch.setattr(textures, "UNPACKED_MAX_BYTES", 10**6)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("blocks.json", "{}")
+        zf.writestr("terrain_texture.json", "[1, 2]")
+    with pytest.raises(ValueError, match="Bedrock"):
+        textures.build(buf.getvalue())
+
+
+def test_each_face_gets_its_picture_and_sides_read_unmirrored() -> None:
+    """A block's top, bottom and sides from each side, with a side picture whose left
+    half is red and right half blue: whichever way the camera faces it, red is left."""
+    from tests.unit.test_minecraft_render import _view
+
+    half = Image.new("RGBA", (16, 16), (20, 20, 240, 255))
+    for y in range(16):
+        for x in range(8):
+            half.putpixel((x, y), (240, 20, 20, 255))
+    hb = io.BytesIO()
+    half.save(hb, "PNG")
+    a = textures.build(
+        _zip(
+            {"oak_log": {"textures": {"up": "t", "down": "b", "side": "s"}}},
+            {
+                "t": _t("textures/blocks/t"),
+                "b": _t("textures/blocks/b"),
+                "s": _t("textures/blocks/s"),
+            },
+            {
+                "blocks/t.png": _png((20, 240, 20, 255)),
+                "blocks/b.png": _png((240, 240, 20, 255)),
+                "blocks/s.png": hb.getvalue(),
+            },
+        )
+    )
+
+    def log_at(cell: tuple[int, int, int]):
+        return lambda x, y, z: 3 if (x, y, z) == cell else 0
+
+    # Bot at (0.5, 64, 0.5), eye 65.62. A log 3 away each way, at eye height.
+    for d, cell in (
+        ([0.0, 0.0, -1.0], (0, 65, -3)),
+        ([0.0, 0.0, 1.0], (0, 65, 3)),
+        ([1.0, 0.0, 0.0], (3, 65, 0)),
+        ([-1.0, 0.0, 0.0], (-3, 65, 0)),
+    ):
+        img = np.asarray(render.render(_view(log_at(cell), d=d), "pov", a)).astype(int)
+        row = img[img.shape[0] // 2]
+        cols = np.nonzero(np.abs(row - row[0]).sum(axis=1) > 40)[0]
+        left, right = row[cols[2]], row[cols[-3]]
+        assert left[0] > left[2] and right[2] > right[0], d
+    up = np.asarray(render.render(_view(log_at((0, 62, 0)), d=[0, -1, 0.01]), "pov", a))
+    mid = up[up.shape[0] // 2, up.shape[1] // 2].astype(int)
+    assert mid[1] > mid[0] + 60  # looking down: the green top
+    down = np.asarray(render.render(_view(log_at((0, 68, 0)), d=[0, 1, 0.01]), "pov", a))
+    mid = down[down.shape[0] // 2, down.shape[1] // 2].astype(int)
+    assert mid[0] > mid[2] + 60 and mid[1] > mid[2] + 60  # looking up: the yellow bottom
+
+
+async def test_a_refetch_keeps_the_kept_set_and_a_bad_set_isnt_rebuilt(
+    sidecar, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen, replies = sidecar
+    blobs = FsBlobStore(tmp_path)
+    data = _zip(
+        {"stone": {"textures": "s"}},
+        {"s": _t("textures/blocks/s")},
+        {"blocks/s.png": _png((1, 2, 3, 255))},
+    )
+    sha = hashlib.sha256(data).hexdigest()
+    replies["/status"] = httpx.Response(
+        200, json={"textures": {"state": "fetching", "sha256": sha}}
+    )
+    replies["/bot/textures"] = httpx.Response(200, content=data)
+    assert await textures.atlas(SETTINGS, blobs) is not None
+    junk = b"PK not really"
+    bad = hashlib.sha256(junk).hexdigest()
+    replies["/status"] = httpx.Response(200, json={"textures": {"state": "ok", "sha256": bad}})
+    replies["/bot/textures"] = httpx.Response(200, content=junk)
+    calls: list[int] = []
+    real = textures.build
+    monkeypatch.setattr(textures, "build", lambda d: calls.append(1) or real(d))
+    assert await textures.atlas(SETTINGS, blobs) is None
+    assert await textures.atlas(SETTINGS, blobs) is None
+    assert calls == [1]

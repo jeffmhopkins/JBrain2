@@ -334,12 +334,13 @@ def _texels(
     frac: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Each pixel's texel and whether it has one. Tops and bottoms are laid on x and z,
-    sides on the face's own horizontal axis and y, upright."""
+    sides on the face's own horizontal axis and y, upright and left to right as one faces
+    them, so a furnace's front isn't drawn mirrored on half its sides."""
     face = np.where(axis == 1, np.where(sign < 0, 0, 2), 1)
     ti = faces[np.clip(hit, 0, None), face]
     has = (hit >= 0) & (ti >= 0)
     fx, fy, fz = frac[..., 0], frac[..., 1], frac[..., 2]
-    u = np.where(axis == 0, fz, fx)
+    u = np.where(axis == 0, np.where(sign < 0, 1 - fz, fz), np.where(sign > 0, 1 - fx, fx))
     v = np.where(axis == 1, fz, 1 - fy)
     ui = np.clip((u * SIZE).astype(np.int64), 0, SIZE - 1)
     vi = np.clip((v * SIZE).astype(np.int64), 0, SIZE - 1)
