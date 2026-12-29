@@ -39,6 +39,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import httpx
 import numpy as np
 import structlog
 from fastapi import HTTPException
@@ -381,6 +382,7 @@ async def run_verb(
         and answer.get("status") == "failed"
         and _BUSY_REFLEX.fullmatch(str(answer.get("why") or ""))
         and await _reflex_over(settings, goal)
+        and goal.left_s() > 0
     ):
         answer, out_of_time = await _send_and_wait(settings, maker, verb, args, goal)
     return answer, out_of_time
@@ -406,8 +408,10 @@ async def _reflex_over(settings: Any, goal: Goal) -> bool:
             vid = sent.get("id")
             if not isinstance(vid, str) or not re.fullmatch(mc_bot.VERB_ID, vid):
                 return False
-            got = await mc_bot.result(settings, vid, mc_bot.OBSERVE_WAIT_S)
-        except HTTPException:
+            wait = min(mc_bot.OBSERVE_WAIT_S, max(until - goal.clock(), 0.0))
+            got = await mc_bot.result(settings, vid, wait)
+        except (HTTPException, httpx.HTTPError, ValueError):
+            # The verb's own answer stands: a read that failed is no reason to fail the goal.
             return False
         if got.get("status") == "done" and got.get("running") not in _REFLEXES:
             return True

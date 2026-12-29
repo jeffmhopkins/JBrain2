@@ -919,7 +919,7 @@ export const planCraft = (rawItem, wanted, have) => {
  * it carries, or the sticks made from planks, or the planks from a log; the fewest steps
  * first, so it spends as little of what the goal gathered as it can. Null when it can't. */
 export const armPlan = (have) => {
-  for (const steps of [["wooden_sword"], ["stick", "wooden_sword"], ["planks", "stick", "wooden_sword"]]) {
+  for (const steps of [["wooden_sword"], ["stick", "wooden_sword"], ["planks", "wooden_sword"], ["planks", "stick", "wooden_sword"]]) {
     const left = new Map(have);
     const plans = [];
     for (const item of steps) {

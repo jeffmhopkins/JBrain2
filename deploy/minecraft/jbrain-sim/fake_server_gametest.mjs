@@ -126,6 +126,8 @@ export class SimulatedPlayer extends Player {
     const at = REPLACEABLE.has(clicked) ? { ...loc } : { x: loc.x, y: loc.y + 1, z: loc.z };
     // A test can make the game take the use and place nothing there, as the box saw.
     if (this.placesNothingAt?.has(`${at.x},${at.y},${at.z}`)) return true;
+    // Or refuse to replace the cover it was used on.
+    if (this.refuseOnCover && REPLACEABLE.has(clicked)) return true;
     this.dimension.setBlockAt(at, it.typeId);
     this.useOne(slot, it);
     return true;

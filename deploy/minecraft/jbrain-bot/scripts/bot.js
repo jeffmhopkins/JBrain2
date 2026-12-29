@@ -764,11 +764,13 @@ const takeItems = (inv, id, n) => {
   }
 };
 
+/** One craft into the inventory: true when all of it fit (the rest is dropped). */
 const give = (b, inv, plan) => {
   for (const [id, n] of plan.take) takeItems(inv, id, n);
   const [item, n] = plan.give;
   const rest = inv.addItem(new ItemStack(R.full(item), n));
   if (rest) b.dimension.spawnItem(rest, b.location);
+  return !rest;
 };
 
 /** A wooden sword for a bot with no weapon, made at a crafting table from what it carries.
@@ -778,12 +780,14 @@ const give = (b, inv, plan) => {
  * made, or undefined. */
 const armIfBare = (b, keep) => {
   if (R.bestWeapon(slots(b)) || !near(b, ["crafting_table"], R.TABLE_REACH)) return undefined;
+  const inv = inventory(b);
+  // Room for what the chain makes on the way, so no step runs on planks that were dropped.
+  if (inv.size - slots(b).length < 2) return undefined;
   const have = counts(b);
   if (keep) have.set(keep[0], Math.max(0, (have.get(keep[0]) ?? 0) - keep[1]));
   const plans = R.armPlan(have);
   if (!plans) return undefined;
-  const inv = inventory(b);
-  for (const p of plans) give(b, inv, p);
+  for (const p of plans) if (!give(b, inv, p)) return undefined;
   return "wooden_sword";
 };
 
@@ -856,7 +860,9 @@ const placeTask = (q, b) => {
     // player clicking leaf litter replaces it. On the box a crafting table aimed at the
     // block under a forest-floor spot was used and never appeared.
     const below = { x: s.x, y: s.y - 1, z: s.z };
-    if (R.isCover(b.dimension.getBlock(s)?.typeId)) tries.push({ spot: s, on: s });
+    // Not snow: only a single layer is replaced, and a deeper one would take the block on top.
+    const cover = b.dimension.getBlock(s)?.typeId;
+    if (R.isCover(cover) && !/snow_layer$/.test(cover)) tries.push({ spot: s, on: s });
     tries.push({ spot: s, on: below });
   }
   if (!tries.length) return first;
@@ -886,7 +892,8 @@ const placeTask = (q, b) => {
         }
         const under = b.dimension.getBlock({ x: spot.x, y: spot.y - 1, z: spot.z })?.typeId?.replace(/^minecraft:/, "");
         const why = used ? "the game didn't place it" : "the game refused the placement";
-        return ["failed", { why, at: spot, tried: tries.length, ...(under ? { under } : {}) }];
+        const tried = new Set(tries.map((t) => `${t.spot.x},${t.spot.y},${t.spot.z}`)).size;
+        return ["failed", { why, at: spot, tried, ...(under ? { under } : {}) }];
       }
       const dim = b.dimension.id;
       savePlaced([...R.withoutSpot(placedSpots(b), spot, dim), R.placedEntry(spot, dim, got)]);

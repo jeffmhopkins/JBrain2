@@ -715,6 +715,7 @@ test("an unarmed bot's sword comes from the fewest crafts it can make", () => {
   assert.deepEqual(steps([["oak_planks", 2], ["stick", 1]]), ["wooden_sword"]);
   assert.deepEqual(steps([["birch_planks", 4]]), ["stick", "wooden_sword"]);
   assert.deepEqual(steps([["dark_oak_log", 3]]), ["dark_oak_planks", "stick", "wooden_sword"]);
+  assert.deepEqual(steps([["oak_planks", 1], ["stick", 1], ["oak_log", 1]]), ["oak_planks", "wooden_sword"]);
   assert.equal(steps([["oak_planks", 3]]), null);
   assert.equal(steps([["cobblestone", 9]]), null);
 });

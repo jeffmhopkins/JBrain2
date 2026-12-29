@@ -108,6 +108,8 @@ class Wrapper:
             if verb != "observe" and self.polls[vid] <= self.running_polls:
                 return httpx.Response(200, json={"status": "running"})
             out = self._vid_out.get(vid) or self.outcomes.get(verb, {"status": "done"})
+            if out.get("error"):
+                return httpx.Response(500, json={"detail": "the wrapper fell over"})
             return httpx.Response(200, json={**out, "obs": OBS})
         return httpx.Response(404, json={"detail": path})
 
@@ -1247,8 +1249,17 @@ async def test_a_verb_sent_mid_escape_waits_for_it_and_goes_once_more(
         clock.t += 1
 
     monkeypatch.setattr(botbrain, "_sleep", tick)
+    sent = wrapper.verbs().count("collect")
     out = await _call("bot_collect", {"block": "oak_log", "count": 2}, goal)
     assert out.failed and "busy with retreat" in str(out)
+    assert wrapper.verbs().count("collect") == sent + 1
+
+    # An observe that errors ends the wait with the verb's own answer.
+    wrapper.queued["collect"] = [{"status": "failed", "why": "busy with eat"}]
+    wrapper.outcomes.pop("observe")
+    wrapper.queued["observe"] = [{"status": "done"}, {"error": True}]
+    out = await _call("bot_collect", {"block": "oak_log", "count": 2}, _goal())
+    assert out.failed and "busy with eat" in str(out)
 
 
 async def test_a_verb_names_itself_for_the_caption_and_pokes_the_recorder(

@@ -629,6 +629,18 @@ test("arming never spends what a craft just made", () => {
   assert.deepEqual([last().armed, last().obs.inv.crafting_table, last().obs.inv.wooden_sword], ["wooden_sword", 1, 1]);
 });
 
+test("arming waits for room: a full inventory never makes a sword from dropped planks", () => {
+  const bot = spawn();
+  sim.overworld.setBlockAt({ x: 2, y: 64, z: 1 }, "minecraft:crafting_table");
+  for (let i = 0; i < bot.inventory.size; i++) bot.inventory.setItem(i, new ItemStack("minecraft:cobblestone", 64));
+  bot.inventory.setItem(0, new ItemStack("minecraft:oak_log", 1));
+  bot.inventory.setItem(1, new ItemStack("minecraft:oak_log", 1));
+  send({ op: "craft", id: "p", item: "planks", count: 4 });
+  assert.equal(last().status, "done");
+  assert.equal(last().armed, undefined);
+  assert.equal(last().obs.inv.wooden_sword, undefined);
+});
+
 test("an unarmed bot arms itself from a log when it places a crafting table", () => {
   const bot = spawn();
   protectNone();
@@ -658,6 +670,15 @@ test("place replaces leaf litter, and tries the next spot when the game places n
   loops(3);
   assert.deepEqual(strip(final("a")), { ev: "bot", id: "a", status: "done", placed: "dirt", at: { x: 0, y: 64, z: -1 } });
   assert.deepEqual(bot.uses.at(-1).loc, { x: 0, y: 64, z: -1 });
+  // Leaf litter the game won't replace: the block under it is used next.
+  sim.overworld.setBlockAt({ x: 1, y: 64, z: 0 }, "minecraft:leaf_litter");
+  bot.refuseOnCover = true;
+  send({ op: "place", id: "r", block: "dirt" });
+  loops(6);
+  assert.deepEqual(strip(final("r")), { ev: "bot", id: "r", status: "done", placed: "dirt", at: { x: 1, y: 64, z: 0 } });
+  assert.deepEqual(bot.uses.slice(-2).map((u) => u.loc), [{ x: 1, y: 64, z: 0 }, { x: 1, y: 63, z: 0 }]);
+  bot.refuseOnCover = false;
+  sim.overworld.setBlockAt({ x: 1, y: 64, z: 0 }, "minecraft:air");
   // The game takes the use on its right and places nothing: it goes to the left.
   bot.placesNothingAt = new Set(["1,64,0"]);
   send({ op: "place", id: "b", block: "dirt" });
