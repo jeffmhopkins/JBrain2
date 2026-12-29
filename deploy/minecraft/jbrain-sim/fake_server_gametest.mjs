@@ -4,7 +4,7 @@
 // picks up what lies there, as walking over a drop does in the game. The supervisor's
 // test_minecraft_jbrain_bot.py installs it as node_modules/@minecraft/server-gametest
 // beside fake_server.mjs.
-import { ItemStack, Player } from "@minecraft/server";
+import { ItemStack, Player, sim } from "@minecraft/server";
 
 let next = 1;
 
@@ -80,6 +80,7 @@ export class SimulatedPlayer extends Player {
     if (rec.health <= 0) {
       rec.dead = true;
       this.dimension.entities = this.dimension.entities.filter((e) => e !== rec);
+      sim.die(entity);
     }
     return true;
   }

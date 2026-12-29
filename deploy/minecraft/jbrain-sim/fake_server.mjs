@@ -149,13 +149,19 @@ const BURNS = {
 };
 
 /** A furnace's container as Bedrock orders it: 0 input, 1 fuel, 2 output. `cook()` is one
- * item's worth of cooking, which the sim's clock runs every `sim.cookTicks`. */
+ * item's worth of cooking, which the sim's clock runs every `sim.cookTicks`; the block is
+ * `lit_furnace` while it has heat left, as the game swaps it. */
 class Furnace extends Container {
-  constructor() {
+  constructor(light) {
     super(3);
     this.heat = 0;
+    this.light = light;
   }
   cook() {
+    this.cookOne();
+    this.light(this.heat > 0);
+  }
+  cookOne() {
     const input = this.slots[0];
     const out = COOKS[input?.typeId];
     if (!out) return;
@@ -194,8 +200,11 @@ export class Dimension {
   // A furnace with its container, as a block the bot placed would be.
   placeFurnace(loc) {
     this.setBlockAt(loc, "minecraft:furnace");
-    const f = new Furnace();
-    this.containers.set(`${loc.x},${loc.y},${loc.z}`, f);
+    const k = `${loc.x},${loc.y},${loc.z}`;
+    const f = new Furnace((lit) => {
+      if (this.blocks.get(k)?.endsWith("furnace")) this.blocks.set(k, lit ? "minecraft:lit_furnace" : "minecraft:furnace");
+    });
+    this.containers.set(k, f);
     return f;
   }
   cookAll() {

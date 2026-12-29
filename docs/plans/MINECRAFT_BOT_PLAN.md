@@ -294,7 +294,7 @@ What B0 found on the box shapes the body:
   | `go_to {x,z}` / `{player}` / `{place}` | The pack finds the standing height itself (`dimension.getTopmostBlock`, skipping leaves) and walks a long trip as a chain of `navigateToLocation` hops of at most 16 blocks, because B0 saw a farther or wrongly-high target leave the bot standing still. A hop that comes back partial is re-planned shorter, up to 3 times. The backend resolves a player from the wrapper's online list (never from text) and a place from the saved places of the player who set the goal (the owner's, for a debug-started goal) | arrived within 2 blocks, stuck (a hop failed 3 times), or 5 s a block of the straight-line distance, at most 180 s |
   | `collect {block, count}` | nearest matching block within 32 → walk next to it → pick the best tool in the inventory → `breakBlock` → pick up the drops → repeat | count reached, none left in range, or 120 s |
   | `craft {item, count}` | **our own recipe table** for the early game: planks, sticks, crafting table, wooden and stone tools, furnace, torch, chest, bread. 3×3 recipes need a crafting table within 4 blocks. The pack checks the inputs, takes them out of the inventory and puts the output in. | done, or which input is missing |
-  | `smelt {item, count}` | uses a furnace within 4 blocks: puts fuel and input in through its container, then waits | done, out of fuel, or 120 s |
+  | `smelt {item, count}` | uses a furnace within 4 blocks: puts fuel and input in through its container, then waits | done, out of fuel, or 10 s an item plus 30 s (at most 11 min) |
   | `place {block, at}` | `useItemInSlotOnBlock` at a spot next to the bot, or one block ahead. Refuses lava, fire, TNT, flint and steel and buckets, and never uses an item on a door, lever, button, trapdoor or container it didn't place | placed, or why not |
   | `attack {mob}` | `navigateToEntity` and `attackEntity` until it dies or flees. Hostile mobs only, from an allowlist: never a player, a tamed animal, a villager or a mob with a name tag | dead, lost, the bot's health under 6, or 30 s |
   | `eat` | the best food in the inventory | eaten, or no food |
@@ -473,16 +473,24 @@ What B0 found on the box shapes the body:
     meats and fish to cooked. It uses only a furnace within 4 blocks whose spot `place`
     recorded, and moves items through the block's `minecraft:inventory` container (slots
     0 input, 1 fuel, 2 output). It takes back whatever an earlier run left in the furnace
-    first. Fuel is one kind, best first (coal, charcoal, planks, logs, sticks): the first
+    first. `place` now records `[x, y, z, dim, typeId]`. A furnace counts only on a spot
+    recorded in the bot's dimension as a furnace, with a furnace or lit furnace there now. A
+    spot whose block is no longer the kind recorded is dropped when the record is read, and
+    a block the bot collects back is dropped at once. A B1a entry (a bare `[x, y, z]`)
+    counts for nothing, for furnaces and for `place`'s "a block it placed" alike. Fuel is one kind, best first (coal, charcoal, planks, logs, sticks): the first
     that covers the whole count, else the one that covers most. The output is taken out
-    every step. It ends `smelted`, `out of fuel` (an empty fuel slot and no new output for
-    15 s), or `timeout` at 120 s, and takes back what didn't cook, as `stop` does. A
+    every step. It ends `smelted` (only once `made` reaches the count), `out of fuel` (an
+    empty fuel slot and nothing cooked for 15 s), `inventory full; output left in the
+    furnace`, or `timeout` at 10 s an item plus 30 s (at most 11 minutes, so a stack of 64
+    fits), and takes back what didn't cook, as `stop` does. A
     furnace with no reachable container fails with that reason.
   - **`attack {mob}`** picks the nearest mob of that type within 16 blocks that the attack
     rules allow, holds the best weapon (a sword by tier, then an axe), and chases it with
     `navigateToEntity` (one hop toward it when that path is partial), swinging with
     `attackEntity` every 10 ticks within 3 blocks. It ends `killed`, `lost` (past 24
-    blocks), `health low` (under 6) or `timeout` at 30 s. The rules are checked again every
+    blocks, or a handle that went invalid with no death seen: a despawn or an unloaded
+    chunk), `health low` (under 6) or `timeout` at 30 s. `killed` needs the game's
+    `entityDie` for that entity's id, or a valid handle at 0 health. The rules are checked again every
     step, so a mob named mid-fight ends it.
   - **The attack rules** (`targetRefusal`): the allowlist is the zombie family, skeleton,
     stray, spider, cave spider, creeper, slime, magma cube, witch, drowned, husk, phantom,
@@ -504,7 +512,8 @@ What B0 found on the box shapes the body:
     and it has a weapon. Otherwise, or when the attack rules refuse that mob (a named
     zombie), the bot gets away with the flee walker (`reflex: "retreat"`). It works idle or
     mid-verb, interrupts the verb with the reason, and answers each hit once. No reflex cuts
-    into a fight, and the eat reflex waits for one to end.
+    into a fight, and the eat reflex waits for one to end. A reflex that can't start is
+    quiet for 10 s, per kind: an eat with nothing to eat never mutes the flee or defend.
   - The debug verb route takes the three verbs (`DEBUG_ACCESS.md`), and the on-box steps
     are `MINECRAFT_HOME_TEST.md`, "The bot (B1b)".
   - **Guesses for the box to confirm:** that a furnace block answers

@@ -16,7 +16,8 @@ const reply = (id, status, fields) => emit(R.botLine(id, status, fields));
 const BOT_ID = "jb:bot:id";
 // Its inventory, kept across a despawn and a death (B0 saw a fresh body come back empty).
 const BOT_INV = "jb:bot:inv";
-// The spots it placed blocks at: the only doors, chests and the like it may use.
+// The blocks it placed, as [x, y, z, dim, typeId]: the only doors, chests, furnaces and
+// the like it may use.
 const BOT_PLACED = "jb:bot:placed";
 const PLACED_MAX = 64;
 
@@ -32,7 +33,8 @@ const recentBreaks = [];
 // memory only: after a reload collect waits for the next send rather than trusting a copy.
 // `center` is the spot the loaded set was sent for; outside its window it says nothing.
 const protect = { points: [], pending: [], loaded: false, center: null, pendingCenter: null };
-let reflexQuietUntil = 0;
+// Per reflex kind: until when a kind that couldn't start (eat with no food) isn't tried.
+const reflexQuietUntil = {};
 // The last hit the bot took from an entity, for the defend reflex: { tick, by }.
 let lastHurt;
 
@@ -349,6 +351,9 @@ const collectTask = (q, b, tick) => {
       if (R.isAir(b.dimension.getBlock(s.target)?.typeId)) {
         s.broken += 1;
         recentBreaks.push({ loc: { ...s.target }, tick });
+        // A block it placed and took back is no longer its own.
+        const mine = R.parsePlaced(world.getDynamicProperty(BOT_PLACED));
+        if (R.placedAt(mine, s.target, b.dimension.id)) savePlaced(R.withoutSpot(mine, s.target, b.dimension.id));
         Object.assign(s, { phase: "pickup", since: tick, chasing: null });
       } else if (tick - s.since > R.BREAK_MAX_TICKS) {
         b.stopBreakingBlock?.();
@@ -444,13 +449,21 @@ const craft = (q, b) => {
   return ["done", { item, made: n, crafts: plan.crafts }];
 };
 
-const placedSpots = () => {
-  try {
-    const v = JSON.parse(world.getDynamicProperty(BOT_PLACED) ?? "[]");
-    return Array.isArray(v) ? v : [];
-  } catch {
-    return [];
-  }
+const savePlaced = (entries) => world.setDynamicProperty(BOT_PLACED, JSON.stringify(entries.slice(-PLACED_MAX)));
+
+/** The record, less any spot in the bot's dimension whose block is no longer the kind it
+ * placed (a player broke it and may have put their own there), which is dropped for good. */
+const placedSpots = (b) => {
+  const all = R.parsePlaced(world.getDynamicProperty(BOT_PLACED));
+  const kept = R.stillPlaced(all, b.dimension.id, (e) => {
+    try {
+      return b.dimension.getBlock({ x: e[0], y: e[1], z: e[2] })?.typeId;
+    } catch {
+      return undefined;
+    }
+  });
+  if (kept.length !== all.length) savePlaced(kept);
+  return kept;
 };
 
 const placeCheck = (b, spot) => {
@@ -462,7 +475,7 @@ const placeCheck = (b, spot) => {
   }
   if (!R.isOpen(b.dimension.getBlock(spot)?.typeId)) return { fail: "that spot isn't empty, and the bot never removes a block to place one" };
   const below = { x: spot.x, y: spot.y - 1, z: spot.z };
-  const mine = placedSpots().some((p) => p[0] === below.x && p[1] === below.y && p[2] === below.z);
+  const mine = Boolean(R.placedAt(placedSpots(b), below, b.dimension.id));
   const touch = R.touchRefusal(b.dimension.getBlock(below)?.typeId, mine);
   return touch ? { fail: touch } : null;
 };
@@ -502,7 +515,8 @@ const placeTask = (q, b) => {
       }
       const got = b.dimension.getBlock(spot)?.typeId;
       if (R.isOpen(got)) return ["failed", { why: used ? "the game didn't place it" : "the game refused the placement", at: spot }];
-      world.setDynamicProperty(BOT_PLACED, JSON.stringify([...placedSpots(), [spot.x, spot.y, spot.z]].slice(-PLACED_MAX)));
+      const dim = b.dimension.id;
+      savePlaced([...R.withoutSpot(placedSpots(b), spot, dim), R.placedEntry(spot, dim, got)]);
       return ["done", { placed: got.replace(/^minecraft:/, ""), at: spot }];
     },
   };
@@ -565,9 +579,13 @@ const ownFurnace = (b) => {
   } catch {
     return undefined;
   }
-  const mine = placedSpots();
+  const mine = placedSpots(b);
+  const dim = b.dimension.id;
   return hits
-    .filter((h) => mine.some((m) => m[0] === h.x && m[1] === h.y && m[2] === h.z))
+    .filter((h) => {
+      const e = R.placedAt(mine, h, dim);
+      return e && R.isFurnace(e[4]) && R.isFurnace(b.dimension.getBlock(h)?.typeId);
+    })
     .sort((a, c) => R.dist(p, a) - R.dist(p, c))[0];
 };
 
@@ -630,14 +648,16 @@ const smeltTask = (q, b, tick) => {
       const now = furnaceContainer(b, loc);
       if (!now) return ["failed", fields("the furnace is gone")];
       const got = takeOut(b, now, R.FURNACE_OUTPUT);
-      if (got > 0) {
-        s.made += got;
-        s.grew = tick;
-      }
+      s.made += got;
+      const inputLeft = now.getItem(R.FURNACE_INPUT)?.amount ?? 0;
+      // Input going down is cooking too, even when the output can't be taken out.
+      if (got > 0 || inputLeft < (s.input ?? plan.count)) s.grew = tick;
+      s.input = inputLeft;
       const end = R.smeltStep({
         made: s.made,
         target: plan.count,
-        inputLeft: now.getItem(R.FURNACE_INPUT)?.amount ?? 0,
+        inputLeft,
+        outputLeft: now.getItem(R.FURNACE_OUTPUT)?.amount ?? 0,
         fuelLeft: now.getItem(R.FURNACE_FUEL)?.amount ?? 0,
         stallTicks: tick - s.grew,
         elapsed: tick - s.start,
@@ -689,18 +709,25 @@ const fightTask = (b, target, tick, kind = "attack") => {
   const weapon = R.bestWeapon(slots(b));
   if (weapon) toHotbar(b, weapon.slot);
   const mob = target.typeId.replace(/^minecraft:/, "");
-  const s = { hits: 0, hit: -Infinity, nav: -Infinity, start: tick };
+  const s = { hits: 0, hit: -Infinity, nav: -Infinity, start: tick, died: false };
+  const id = target.id;
   return {
     kind,
     creeper: mob === "creeper",
+    // From the entityDie subscription: the game's word that this target died.
+    onDeath(deadId) {
+      if (deadId === id) s.died = true;
+    },
     step(b, tick) {
-      const up = alive(target);
+      const valid = Boolean(target.isValid);
+      const dead = s.died || (valid && !alive(target));
+      const up = valid && !dead;
       if (up) {
         const why = R.targetRefusal(facts(b, target));
         if (why) return ["failed", { outcome: why, mob, hits: s.hits }];
       }
       const d = up ? R.dist(b.location, target.location) : 0;
-      const end = R.fightStep({ alive: up, d, health: healthOf(b), elapsed: tick - s.start });
+      const end = R.fightStep({ alive: up, dead, d, health: healthOf(b), elapsed: tick - s.start });
       if (end) return [end.status, { outcome: end.outcome, mob, hits: s.hits }];
       if (d > R.ATTACK_REACH) {
         if (tick - s.nav >= R.RENAV_TICKS) {
@@ -789,7 +816,6 @@ const interrupt = (b, why, extra = {}) => {
 };
 
 const reflexes = (b, tick) => {
-  if (tick < reflexQuietUntil) return;
   let creeper;
   try {
     [creeper] = b.dimension.getEntities({ type: "minecraft:creeper", location: b.location, maxDistance: R.CREEPER_NEAR, closest: 1 });
@@ -818,6 +844,7 @@ const reflexes = (b, tick) => {
     health: healthOf(b),
     armed: Boolean(R.bestWeapon(slots(b))),
     fightingCreeper: Boolean(task?.creeper),
+    quiet: new Set(Object.keys(reflexQuietUntil).filter((k) => tick < reflexQuietUntil[k])),
   });
   if (!kind) return;
   const mob = by?.typeId.replace(/^minecraft:/, "");
@@ -838,7 +865,7 @@ const reflexes = (b, tick) => {
   }[kind]();
   if (t.fail) {
     // A reflex that can't run isn't tried again every step.
-    reflexQuietUntil = tick + R.REFLEX_QUIET_TICKS;
+    reflexQuietUntil[kind] = tick + R.REFLEX_QUIET_TICKS;
     return;
   }
   task = { ...t, id: null, kind };
@@ -1041,6 +1068,11 @@ const ops = {
 };
 
 world.afterEvents.entityDie.subscribe((ev) => {
+  try {
+    task?.onDeath?.(ev.deadEntity?.id);
+  } catch {
+    // A dead entity's id read can throw; then the fight reads the handle instead.
+  }
   const b = bot;
   if (!b || ev.deadEntity?.id !== b.id || ev.deadEntity.id !== world.getDynamicProperty(BOT_ID)) return;
   const { x, y, z } = b.location;

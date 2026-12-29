@@ -338,10 +338,48 @@ test("a smelt ends done, out of fuel, or at 120 s", () => {
   const s = { made: 0, target: 3, inputLeft: 3, fuelLeft: 1, stallTicks: 0, elapsed: 0 };
   assert.equal(r.smeltStep(s), null);
   assert.deepEqual(r.smeltStep({ ...s, made: 3, inputLeft: 0 }), { status: "done", outcome: "smelted" });
+  // The input cooked but the output stayed in the furnace: never "smelted".
+  assert.deepEqual(r.smeltStep({ ...s, inputLeft: 0, outputLeft: 3 }), { status: "failed", outcome: "inventory full; output left in the furnace" });
+  assert.deepEqual(r.smeltStep({ ...s, made: 1, inputLeft: 0, outputLeft: 0 }), { status: "failed", outcome: "the input is gone" });
   assert.equal(r.smeltStep({ ...s, fuelLeft: 0, stallTicks: r.SMELT_STALL_TICKS - 1 }), null);
   assert.deepEqual(r.smeltStep({ ...s, made: 1, fuelLeft: 0, stallTicks: r.SMELT_STALL_TICKS }), { status: "done", outcome: "out of fuel" });
   assert.deepEqual(r.smeltStep({ ...s, fuelLeft: 0, stallTicks: r.SMELT_STALL_TICKS }), { status: "failed", outcome: "out of fuel" });
-  assert.deepEqual(r.smeltStep({ ...s, elapsed: r.SMELT_MAX_S * r.TPS }), { status: "failed", outcome: "timeout" });
+  assert.deepEqual(r.smeltStep({ ...s, elapsed: r.smeltTicks(3) }), { status: "failed", outcome: "timeout" });
+  // 10 s an item and 30 s over, at most 11 minutes: a full stack of 64 still fits.
+  assert.deepEqual([r.smeltTicks(1), r.smeltTicks(12), r.smeltTicks(64)], [40 * r.TPS, 150 * r.TPS, 660 * r.TPS]);
+  assert.equal(r.smeltStep({ ...s, target: 64, inputLeft: 10, elapsed: 600 * r.TPS }), null);
+});
+
+test("a placed spot is believed only in its dimension and while its kind of block stands there", () => {
+  const ow = "minecraft:overworld";
+  const raw = JSON.stringify([[1, 64, 0], [2, 64, 0, ow, "furnace"], [3, 64, 0, "minecraft:nether", "chest"], [4, 64, 0, "mars", "dirt"], "x"]);
+  const entries = r.parsePlaced(raw);
+  // A pre-B1b [x, y, z] says nothing of its dimension or block, so counts for nothing.
+  assert.deepEqual(entries, [[2, 64, 0, ow, "furnace"], [3, 64, 0, "minecraft:nether", "chest"]]);
+  assert.deepEqual(r.parsePlaced("{bad"), []);
+  assert.deepEqual(r.placedEntry({ x: 1, y: 2, z: 3 }, ow, "minecraft:chest"), [1, 2, 3, ow, "chest"]);
+  assert.ok(r.placedAt(entries, { x: 2, y: 64, z: 0 }, ow));
+  assert.equal(r.placedAt(entries, { x: 3, y: 64, z: 0 }, ow), undefined);
+  assert.deepEqual(r.withoutSpot(entries, { x: 2, y: 64, z: 0 }, ow), [entries[1]]);
+  assert.ok(r.sameKind("minecraft:lit_furnace", "furnace"));
+  assert.ok(!r.sameKind("minecraft:chest", "furnace"));
+  assert.ok(r.isFurnace("minecraft:lit_furnace") && !r.isFurnace("blast_furnace"));
+  const ids = { 2: "minecraft:lit_furnace" };
+  assert.deepEqual(r.stillPlaced(entries, ow, (e) => ids[e[0]]), entries);
+  ids[2] = "minecraft:air";
+  // Gone in the bot's dimension: dropped. The nether's can't be read from here: kept.
+  assert.deepEqual(r.stillPlaced(entries, ow, (e) => ids[e[0]]), [entries[1]]);
+  assert.deepEqual(r.stillPlaced(entries, ow, () => undefined), entries);
+});
+
+test("a reflex that couldn't start quiets only its own kind", () => {
+  const hurt = { type: "zombie", d: 2, ok: true };
+  const quiet = new Set(["eat"]);
+  assert.equal(r.reflex({ creeper: 2, quiet }), "flee");
+  assert.equal(r.reflex({ hurt, health: 20, armed: true, quiet }), "defend");
+  assert.equal(r.reflex({ hunger: 2, hasFood: true, quiet }), null);
+  assert.equal(r.reflex({ creeper: 2, quiet: new Set(["flee"]) }), null);
+  assert.equal(r.reflex({ hurt, health: 20, armed: false, quiet: new Set(["defend"]) }), "retreat");
 });
 
 test("only listed hostile mobs are attacked: never the bot, a player, a villager, a named or tamed mob", () => {
@@ -374,7 +412,9 @@ test("the best weapon is a sword, the best tier first, then an axe", () => {
 test("a fight ends killed, lost, at low health or at 30 s; a follow on leaving, lost or at 5 min", () => {
   const f = { alive: true, d: 2, health: 20, elapsed: 0 };
   assert.equal(r.fightStep(f), null);
-  assert.equal(r.fightStep({ ...f, alive: false }).outcome, "killed");
+  assert.equal(r.fightStep({ ...f, alive: false, dead: true }).outcome, "killed");
+  // Gone with no death seen: despawned or its chunk unloaded, never counted as a kill.
+  assert.deepEqual(r.fightStep({ ...f, alive: false }), { status: "failed", outcome: "lost" });
   assert.equal(r.fightStep({ ...f, d: 24.5 }).outcome, "lost");
   assert.equal(r.fightStep({ ...f, health: 5 }).outcome, "health low");
   assert.equal(r.fightStep({ ...f, health: 6 }), null);

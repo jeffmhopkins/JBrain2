@@ -613,7 +613,7 @@ test("place refuses a spot past the window the protected set was sent for", () =
 // A furnace the bot placed: its spot is in the record place keeps.
 const ownFurnace = (loc = { x: 2, y: 64, z: 0 }) => {
   const f = sim.overworld.placeFurnace(loc);
-  world.setDynamicProperty("jb:bot:placed", JSON.stringify([[loc.x, loc.y, loc.z]]));
+  world.setDynamicProperty("jb:bot:placed", JSON.stringify([[loc.x, loc.y, loc.z, "minecraft:overworld", "furnace"]]));
   return f;
 };
 
@@ -625,7 +625,11 @@ test("smelt uses its own furnace: input and fuel in through the container, the o
   send({ op: "smelt", id: "sm", item: "raw_iron", count: 3 });
   assert.deepEqual(last(), { ev: "bot", id: "sm", status: "running", verb: "smelt" });
   assert.deepEqual([f.getItem(0).typeId, f.getItem(0).amount, f.getItem(1).typeId, f.getItem(1).amount], ["minecraft:raw_iron", 3, "minecraft:coal", 1]);
-  sim.advance(3 * sim.cookTicks + 2 * R.LOOP_TICKS);
+  sim.advance(sim.cookTicks + R.LOOP_TICKS);
+  // Burning, the block is a lit furnace: still the one the bot placed.
+  assert.equal(sim.overworld.getBlock({ x: 2, y: 64, z: 0 }).typeId, "minecraft:lit_furnace");
+  sim.advance(2 * sim.cookTicks + R.LOOP_TICKS);
+  assert.equal(R.parsePlaced(world.getDynamicProperty("jb:bot:placed")).length, 1);
   const done = final("sm");
   assert.deepEqual(strip(done), {
     ev: "bot", id: "sm", status: "done", outcome: "smelted", item: "raw_iron", output: "iron_ingot", made: 3, fuel: "coal",
@@ -695,7 +699,7 @@ test("smelt opens only a furnace it placed, and says what is missing", () => {
   assert.equal(last().why, "no smelting recipe for diamond");
   // A furnace block whose container a script can't reach on this build.
   sim.overworld.setBlockAt({ x: -2, y: 64, z: 0 }, "minecraft:furnace");
-  world.setDynamicProperty("jb:bot:placed", JSON.stringify([[-2, 64, 0]]));
+  world.setDynamicProperty("jb:bot:placed", JSON.stringify([[-2, 64, 0, "minecraft:overworld", "furnace"]]));
   send({ op: "smelt", id: "c", item: "raw_iron", count: 1 });
   assert.deepEqual(last(), { ev: "bot", id: "c", status: "failed", why: "the furnace's container can't be reached from a script on this server" });
 });
@@ -896,4 +900,96 @@ test("an unarmed, hurt or named attacker is fled instead, idle or not, and a far
   far.loc = { x: 0, y: 64, z: 2 };
   loops(1);
   assert.ok(!lines().slice(n).some((l) => l.status === "reflex"));
+});
+
+// ---- B1b review: the placed record, long smelts, a full inventory, kills, quiet kinds --
+
+test("smelt never opens a furnace on a spot recorded in another dimension, as another block, or before B1b", () => {
+  const bot = spawn();
+  bot.inventory.setItem(0, new ItemStack("minecraft:raw_iron", 2));
+  bot.inventory.setItem(1, new ItemStack("minecraft:coal", 1));
+  const theirs = sim.overworld.placeFurnace({ x: 2, y: 64, z: 0 });
+  const tries = [
+    [[2, 64, 0]],
+    [[2, 64, 0, "minecraft:nether", "furnace"]],
+    [[2, 64, 0, "minecraft:overworld", "chest"]],
+  ];
+  for (const record of tries) {
+    world.setDynamicProperty("jb:bot:placed", JSON.stringify(record));
+    send({ op: "smelt", id: "x", item: "raw_iron", count: 1 });
+    assert.equal(last().why, "needs a furnace it placed within 4 blocks", JSON.stringify(record));
+    assert.equal(theirs.getItem(0), undefined);
+  }
+  // The chest spot now holds a furnace, so it was dropped for good; the nether one stays.
+  world.setDynamicProperty("jb:bot:placed", JSON.stringify([...tries[1], ...tries[2]]));
+  send({ op: "smelt", id: "y", item: "raw_iron", count: 1 });
+  assert.deepEqual(JSON.parse(world.getDynamicProperty("jb:bot:placed")), tries[1]);
+});
+
+test("a placed spot whose block went is dropped, and so is one the bot collected back", () => {
+  const bot = spawn();
+  protectNone();
+  bot.inventory.setItem(3, new ItemStack("minecraft:dirt", 1));
+  sim.overworld.setBlockAt({ x: 0, y: 63, z: -1 }, "minecraft:grass_block");
+  send({ op: "place", id: "p", block: "dirt" });
+  loops(3);
+  assert.deepEqual(JSON.parse(world.getDynamicProperty("jb:bot:placed")), [[0, 64, -1, "minecraft:overworld", "dirt"]]);
+  bot.auto = true;
+  send({ op: "collect", id: "c", block: "dirt", count: 1 });
+  loops(10);
+  assert.equal(final("c").broken, 1);
+  assert.deepEqual(JSON.parse(world.getDynamicProperty("jb:bot:placed")), []);
+  // A furnace a player broke: gone from the record at the next read.
+  ownFurnace({ x: 2, y: 64, z: 0 });
+  sim.overworld.setBlockAt({ x: 2, y: 64, z: 0 }, undefined);
+  bot.inventory.setItem(0, new ItemStack("minecraft:raw_iron", 1));
+  bot.inventory.setItem(1, new ItemStack("minecraft:coal", 1));
+  send({ op: "smelt", id: "s2", item: "raw_iron", count: 1 });
+  assert.deepEqual(JSON.parse(world.getDynamicProperty("jb:bot:placed")), []);
+});
+
+test("a smelt of more than 12 items has the time to finish", () => {
+  const bot = spawn();
+  bot.inventory.setItem(0, new ItemStack("minecraft:raw_iron", 20));
+  bot.inventory.setItem(1, new ItemStack("minecraft:coal", 3));
+  ownFurnace();
+  send({ op: "smelt", id: "sm", item: "raw_iron", count: 20 });
+  sim.advance(20 * sim.cookTicks + 2 * R.LOOP_TICKS);
+  assert.deepEqual([final("sm").status, final("sm").outcome, final("sm").made], ["done", "smelted", 20]);
+});
+
+test("a smelt whose output can't fit in the inventory fails, never 'smelted' with nothing", () => {
+  const bot = spawn();
+  bot.inventory.setItem(0, new ItemStack("minecraft:raw_iron", 5));
+  bot.inventory.setItem(1, new ItemStack("minecraft:coal", 2));
+  for (let i = 2; i < bot.inventory.size; i++) bot.inventory.setItem(i, new ItemStack("minecraft:dirt", 64));
+  const f = ownFurnace();
+  send({ op: "smelt", id: "sm", item: "raw_iron", count: 3 });
+  sim.advance(3 * sim.cookTicks + 2 * R.LOOP_TICKS);
+  assert.deepEqual([final("sm").status, final("sm").outcome, final("sm").made], ["failed", "inventory full; output left in the furnace", 0]);
+  assert.equal(f.getItem(2).amount, 3);
+});
+
+test("a target that despawns is lost, not killed", () => {
+  spawn();
+  const z = sim.overworld.spawnMob("minecraft:zombie", { x: 8, y: 64, z: 0 });
+  send({ op: "attack", id: "a", mob: "zombie" });
+  loops(1);
+  sim.overworld.entities = sim.overworld.entities.filter((e) => e !== z);
+  loops(1);
+  assert.deepEqual([final("a").status, final("a").outcome], ["failed", "lost"]);
+});
+
+test("one reflex that can't start never mutes the others", () => {
+  const bot = spawn();
+  bot.inventory.setItem(0, new ItemStack("minecraft:bread", 1));
+  // Hungry to the reflex, full to the eat that follows: the eat fails and is quieted.
+  let reads = 0;
+  const real = bot.getComponent.bind(bot);
+  bot.getComponent = (name) => (name === "minecraft:player.hunger" ? { currentValue: reads++ % 2 ? 20 : 5 } : real(name));
+  loops(1);
+  assert.ok(!of(null).some((l) => l.status === "reflex"));
+  sim.overworld.spawnEntity("minecraft:creeper", { x: 2, y: 64, z: 0 });
+  loops(1);
+  assert.ok(of(null).some((l) => l.status === "reflex" && l.reflex === "flee"));
 });

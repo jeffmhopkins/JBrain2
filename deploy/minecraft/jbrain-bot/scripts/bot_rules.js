@@ -85,7 +85,11 @@ export const SCAN_HEIGHT = 8;
 export const MOB_RANGE = 16;
 export const PLAYER_RANGE = 32;
 // smelt: a furnace this close, and the slots of its container (Bedrock's furnace order).
-export const SMELT_MAX_S = 120;
+// A furnace cooks one item every SMELT_S_PER_ITEM, so the deadline grows with the count:
+// a flat 120 s could never finish more than 12.
+export const SMELT_S_PER_ITEM = 10;
+export const SMELT_SLACK_S = 30;
+export const SMELT_MAX_S = 11 * 60;
 export const FURNACE_INPUT = 0;
 export const FURNACE_FUEL = 1;
 export const FURNACE_OUTPUT = 2;
@@ -553,15 +557,22 @@ export const planSmelt = (item, wanted, have) => {
   return { input, output: SMELTS[input], count: wanted, ...fuel };
 };
 
+/** How long a smelt of `n` items may take, in ticks. */
+export const smeltTicks = (n) => Math.min(n * SMELT_S_PER_ITEM + SMELT_SLACK_S, SMELT_MAX_S) * TPS;
+
 /** How a smelt ends this step, or null while it goes on: { status, outcome }. `s` holds
- * `made` (output so far), `target`, `inputLeft`, `fuelLeft`, `stallTicks` (since the
- * output last grew) and `elapsed`. */
+ * `made` (output taken so far), `target`, `inputLeft`, `outputLeft` (output the inventory
+ * had no room for), `fuelLeft`, `stallTicks` (since the furnace last cooked one) and `elapsed`. */
 export const smeltStep = (s) => {
-  if (s.made >= s.target || s.inputLeft === 0) return { status: "done", outcome: "smelted" };
+  if (s.made >= s.target) return { status: "done", outcome: "smelted" };
+  if (s.inputLeft === 0) {
+    const outcome = s.outputLeft > 0 ? "inventory full; output left in the furnace" : "the input is gone";
+    return { status: "failed", outcome };
+  }
   if (s.fuelLeft === 0 && s.stallTicks >= SMELT_STALL_TICKS) {
     return { status: s.made > 0 ? "done" : "failed", outcome: "out of fuel" };
   }
-  if (s.elapsed >= SMELT_MAX_S * TPS) return { status: s.made > 0 ? "done" : "failed", outcome: "timeout" };
+  if (s.elapsed >= smeltTicks(s.target)) return { status: s.made > 0 ? "done" : "failed", outcome: "timeout" };
   return null;
 };
 
@@ -609,9 +620,12 @@ export const attackRefusal = (mob, weapon) => {
   return null;
 };
 
-/** How a fight ends this step, or null while it goes on. */
-export const fightStep = ({ alive, d, health, elapsed }) => {
-  if (!alive) return { status: "done", outcome: "killed" };
+/** How a fight ends this step, or null while it goes on. Only a death the game reported
+ * (or a valid handle at 0 health) is a kill: a handle that just went invalid is a mob that
+ * despawned or whose chunk unloaded, and reads as lost. */
+export const fightStep = ({ alive, dead, d, health, elapsed }) => {
+  if (dead) return { status: "done", outcome: "killed" };
+  if (!alive) return { status: "failed", outcome: "lost" };
   if (d > ATTACK_LOST) return { status: "failed", outcome: "lost" };
   if (health < LOW_HEALTH) return { status: "failed", outcome: "health low" };
   if (elapsed >= ATTACK_MAX_S * TPS) return { status: "failed", outcome: "timeout" };
@@ -646,6 +660,48 @@ export const touchRefusal = (id, placedByBot) => {
 };
 
 export const isAir = (id) => AIRS.has(bare(id));
+
+// ---- the spots the bot placed ---------------------------------------------------------
+
+// What the record keeps of a block the bot placed: [x, y, z, dim, typeId]. The only
+// doors, chests and furnaces it may use (§B1 "No griefing"), so a spot is believed only in
+// its own dimension and only while the same kind of block stands there.
+const DIM_IDS = new Set(DIMS);
+const isPlaced = (e) =>
+  Array.isArray(e) && e.length === 5 && e.slice(0, 3).every(Number.isInteger) && DIM_IDS.has(e[3]) &&
+  typeof e[4] === "string" && ITEM.test(e[4]);
+
+export const placedEntry = (spot, dim, typeId) => [spot.x, spot.y, spot.z, dim, bare(typeId)];
+
+/** The record's entries. One from before B1b, a bare [x, y, z], says nothing about its
+ * dimension or block, so it counts for nothing. */
+export const parsePlaced = (raw) => {
+  try {
+    const v = JSON.parse(raw ?? "[]");
+    return Array.isArray(v) ? v.filter(isPlaced) : [];
+  } catch {
+    return [];
+  }
+};
+
+/** A lit furnace is still the furnace the bot placed. */
+export const sameKind = (a, b) => bare(a).replace(/^lit_/, "") === bare(b).replace(/^lit_/, "");
+
+export const isFurnace = (id) => /^(lit_)?furnace$/.test(bare(id));
+
+export const placedAt = (entries, loc, dim) =>
+  entries.find((e) => e[0] === loc.x && e[1] === loc.y && e[2] === loc.z && e[3] === dim);
+
+export const withoutSpot = (entries, loc, dim) => entries.filter((e) => e !== placedAt(entries, loc, dim));
+
+/** The entries still true: in `dim`, those whose block (`idAt(entry)`, undefined when it
+ * can't be read) is the kind recorded. Another dimension's can't be read here, so stay. */
+export const stillPlaced = (entries, dim, idAt) =>
+  entries.filter((e) => {
+    if (e[3] !== dim) return true;
+    const now = idAt(e);
+    return now === undefined || sameKind(now, e[4]);
+  });
 
 /** A spot a block can go into: air, or ground cover the placement replaces. */
 export const isOpen = (id) => AIRS.has(bare(id)) || COVER.has(bare(id));
@@ -714,15 +770,17 @@ const ESCAPING = new Set(["flee", "retreat"]);
  * that hurt the bot (`hurt`: { type, d, ok } where ok is whether the attack rules allow
  * it), then eating. A fight with a creeper, which the bot starts only with a sword, isn't
  * fled. */
-export const reflex = ({ hunger, hasFood, creeper, running, hurt, health, armed, fightingCreeper }) => {
-  if (creeper !== undefined && creeper <= CREEPER_NEAR && running !== "flee" && !fightingCreeper) return "flee";
+export const reflex = ({ hunger, hasFood, creeper, running, hurt, health, armed, fightingCreeper, quiet = new Set() }) => {
+  // `quiet` holds the kinds that failed to start a moment ago: one failing never mutes another.
+  if (creeper !== undefined && creeper <= CREEPER_NEAR && running !== "flee" && !fightingCreeper && !quiet.has("flee")) return "flee";
+  const answer = hurt?.ok && armed && health >= DEFEND_HEALTH ? "defend" : "retreat";
   if (
-    hurt && hurt.d <= DEFEND_NEAR && ATTACKABLE.has(bare(hurt.type)) && bare(hurt.type) !== "creeper" &&
+    !quiet.has(answer) && hurt && hurt.d <= DEFEND_NEAR && ATTACKABLE.has(bare(hurt.type)) && bare(hurt.type) !== "creeper" &&
     !FIGHTING.has(running) && !ESCAPING.has(running)
   ) {
-    return hurt.ok && armed && health >= DEFEND_HEALTH ? "defend" : "retreat";
+    return answer;
   }
-  if (hunger !== undefined && hunger <= HUNGRY_AT && hasFood && running !== "eat" && !ESCAPING.has(running) && !FIGHTING.has(running)) {
+  if (!quiet.has("eat") && hunger !== undefined && hunger <= HUNGRY_AT && hasFood && running !== "eat" && !ESCAPING.has(running) && !FIGHTING.has(running)) {
     return "eat";
   }
   return null;

@@ -46,6 +46,8 @@ VERBS = (
 )
 STATUSES = ("running", "done", "failed", "refused")
 FINAL = ("done", "failed", "refused")
+# Every counted verb takes up to a stack. A smelt of 64 fits too: the pack gives it 10 s
+# an item and 30 s over, at most 11 minutes (bot_rules.js smeltTicks).
 COUNT_MAX = 64
 COORD_MAX = 30_000_000
 Y_MIN = -64
