@@ -212,6 +212,26 @@ describe("the draft", () => {
     expect(URL.createObjectURL).toHaveBeenCalledOnce();
   });
 
+  it("holds a picked picture's time as soon as it's read, before its shrink", async () => {
+    URL.createObjectURL = vi.fn(() => "blob:p");
+    URL.revokeObjectURL = vi.fn();
+    const shrink = vi.fn(() => new Promise<Blob>(() => undefined));
+    const { result } = renderHook(() => useDraft(shrink));
+    const at = new Date(2026, 11, 28, 8, 10).getTime();
+    const file = new File(["x"], "a.jpg", { type: "image/jpeg", lastModified: at });
+    act(() => result.current.add([file], true));
+    await vi.waitFor(() => expect(result.current.photos[0]?.taken).not.toBeNull());
+    expect(result.current.photos[0]).toMatchObject({ blob: null, taken: { from: "file" } });
+    expect(result.current.photos[0]?.taken?.at.getTime()).toBe(at);
+  });
+
+  it("moves to a new draft on each clear", () => {
+    const { result } = renderHook(() => useDraft(async (f) => f));
+    const first = result.current.generation();
+    act(() => result.current.clear());
+    expect(result.current.generation()).toBe(first + 1);
+  });
+
   it("forgets the picked slot with the rest when cleared", () => {
     const { result } = renderHook(() => useDraft(async (f) => f));
     act(() => result.current.setSlot("dinner"));

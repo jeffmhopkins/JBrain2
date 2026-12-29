@@ -60,6 +60,8 @@ export function useDraft(shrink: (f: Blob) => Promise<Blob>) {
   const live = useRef<DraftPhoto[]>([]);
   const jobs = useRef(new Map<string, Promise<void>>());
   const mounted = useRef(true);
+  // Counts clears, so a send waiting on its pictures can tell the draft went from under it.
+  const generation = useRef(0);
   const commit = useCallback((next: DraftPhoto[]) => {
     live.current = next;
     setPhotos(next);
@@ -69,10 +71,15 @@ export function useDraft(shrink: (f: Blob) => Promise<Blob>) {
   const finish = useCallback(
     async (id: string, item: File | Shot, chosen: boolean): Promise<void> => {
       let blob: Blob | null = null;
-      let taken: TakenAt | null = null;
       if (item instanceof Blob) {
-        // Read before shrinking: a redrawn picture has lost its EXIF.
-        if (chosen) taken = await photoTakenAt(item);
+        // Read before shrinking: a redrawn picture has lost its EXIF. Held at once, not after
+        // the shrink, so the slot it guesses is right while the shrink runs.
+        if (chosen) {
+          const taken = await photoTakenAt(item);
+          const cur = live.current.find((p) => p.id === id);
+          if (!mounted.current || !cur) return;
+          commit(live.current.map((p) => (p.id === id ? { ...cur, taken } : p)));
+        }
         try {
           blob = await shrink(item);
         } catch {
@@ -94,7 +101,7 @@ export function useDraft(shrink: (f: Blob) => Promise<Blob>) {
       // A picture that went up as picked keeps the thumbnail it has, which is already of it.
       const same = blob === item && cur.url !== "";
       if (!same) drop(cur.url);
-      const done = { ...cur, blob, url: same ? cur.url : URL.createObjectURL(blob), taken };
+      const done = { ...cur, blob, url: same ? cur.url : URL.createObjectURL(blob) };
       commit(live.current.map((p) => (p.id === id ? done : p)));
     },
     [shrink, commit],
@@ -116,8 +123,12 @@ export function useDraft(shrink: (f: Blob) => Promise<Blob>) {
       }));
       if (made.length === 0) return;
       commit([...live.current, ...made.map((m) => m.photo)]);
-      for (const { item, photo } of made)
-        jobs.current.set(photo.id, finish(photo.id, item, chosen));
+      for (const { item, photo } of made) {
+        const job: Promise<void> = finish(photo.id, item, chosen).finally(() => {
+          if (jobs.current.get(photo.id) === job) jobs.current.delete(photo.id);
+        });
+        jobs.current.set(photo.id, job);
+      }
     },
     [commit, finish],
   );
@@ -142,6 +153,7 @@ export function useDraft(shrink: (f: Blob) => Promise<Blob>) {
   const clear = useCallback(
     (keepUrls = false) => {
       if (!keepUrls) for (const p of live.current) drop(p.url);
+      generation.current += 1;
       jobs.current.clear();
       commit([]);
       setText("");
@@ -167,6 +179,8 @@ export function useDraft(shrink: (f: Blob) => Promise<Blob>) {
     setSlot,
     add,
     ready,
+    /** Which draft this is: it moves on with each clear. */
+    generation: () => generation.current,
     remove,
     clear,
     full: photos.length >= MAX_MEAL_PHOTOS,

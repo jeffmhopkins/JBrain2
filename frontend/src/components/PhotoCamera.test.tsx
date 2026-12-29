@@ -444,6 +444,30 @@ describe("PhotoCamera", () => {
       expect(onPhoto).not.toHaveBeenCalled();
     });
 
+    it("snaps once for a double tap on the shutter", async () => {
+      const c = snapper();
+      render(
+        <PhotoCamera
+          camera={c.camera}
+          onPhoto={vi.fn()}
+          onClose={vi.fn()}
+          onPhoneCamera={vi.fn()}
+          review
+        />,
+      );
+      await act(async () => undefined);
+      const video = screen.getByLabelText("Viewfinder") as HTMLVideoElement;
+      vi.spyOn(video, "pause").mockImplementation(() => undefined);
+      fireEvent.playing(video);
+      const shutter = screen.getByRole("button", { name: "Take photo" });
+      await act(async () => {
+        shutter.click();
+        shutter.click();
+      });
+      expect(c.snap).toHaveBeenCalledTimes(1);
+      expect(encodeJpeg).toHaveBeenCalledTimes(1);
+    });
+
     it("drops the still's canvas on Retake and snaps a fresh one", async () => {
       const c = snapper();
       render(

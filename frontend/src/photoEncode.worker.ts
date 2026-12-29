@@ -31,3 +31,6 @@ scope.onmessage = (e) => {
     }
   })();
 };
+
+// A module, so a test can import it to run its handler.
+export {};

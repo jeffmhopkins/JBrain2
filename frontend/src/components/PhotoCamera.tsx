@@ -198,7 +198,8 @@ export function PhotoCamera({
 
   async function shoot() {
     const c = cam.current;
-    if (!c || busy) return;
+    // A second tap before the still has rendered would snap over the first.
+    if (!c || busy || stillRef.current) return;
     const v = preview.current;
     const resume = () => void v?.play().catch(() => undefined);
     // Held on the frame it takes, so the viewfinder never runs on past the tap.
@@ -215,6 +216,7 @@ export function PhotoCamera({
       file.catch(() => undefined);
       const shot: Still = { file, canvas, url: null, jpeg: null };
       if (review) {
+        stillRef.current = shot;
         setStill(shot);
         measure("photo:still", t0);
         return;

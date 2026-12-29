@@ -468,7 +468,16 @@ export function FoodScreen({
   /** The composer's send: its pictures and words as one meal, counted on the box. */
   async function onCompose(text: string, slot: MealLabel) {
     // Long made by the time he's typed; a shot sent at once waits here for its JPEG.
-    const pics = draft.photos.every((p) => p.blob) ? draft.photos : await draft.ready();
+    const had = draft.photos;
+    const gen = draft.generation();
+    const pics = had.every((p) => p.blob) ? had : await draft.ready();
+    // Closed while its pictures were made: the owner backed out, so nothing is sent.
+    if (draft.generation() !== gen) return;
+    // A shot whose JPEG couldn't be made has left the draft: say so rather than log the meal
+    // without it, or log nothing at all.
+    if (pics.length < had.length || (pics.length === 0 && !text)) {
+      throw new Error("That photo couldn’t be saved; take it again.");
+    }
     const clientId = crypto.randomUUID();
     const pid = `${PENDING}${clientId}`;
     const { base, taken } = composeBase(new Date(), pics);

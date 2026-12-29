@@ -1228,7 +1228,11 @@ check to the composer, with Today bare between.
   there is none. Use photo hands the composer a `Shot` (a small thumbnail now, the file a promise),
   and the composer opens at once. A picked picture shows as itself while its shrink runs. Count
   calories waits for any JPEG still out (`useDraft.ready`). A shot that couldn't be encoded leaves
-  the draft. `performance.measure` marks `photo:still` and `photo:encoded` from the shutter, for a
+  the draft, and Count says *That photo couldn't be saved; take it again.* rather than log the
+  meal without it. A composer closed during that wait sends nothing (the draft's `generation`).
+  A worker that hasn't answered in 10 s is passed over, and the page encodes the shot. A picked
+  picture's EXIF time is held as soon as it is read, so the slot is right while the shrink runs,
+  and a second shutter tap before the still is up is ignored. `performance.measure` marks `photo:still` and `photo:encoded` from the shutter, for a
   phone's inspector.
 - **Tests:** `photoEncode.test.ts` (the worker at the size kept, the page's fallback, a failing or
   unloadable worker, the thumbnail), `PhotoCamera.test.tsx` (the still and check up with the encode

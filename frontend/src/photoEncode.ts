@@ -12,6 +12,10 @@ interface Reply {
   error?: string;
 }
 
+/** How long a worker gets before the page encodes the shot itself: a worker that never answers
+ *  would otherwise hold Count calories for good. */
+export const WORKER_TIMEOUT_MS = 10_000;
+
 type Waiting = { resolve: (b: Blob) => void; reject: (e: Error) => void };
 
 let worker: Worker | null | undefined;
@@ -81,10 +85,19 @@ export async function encodeJpeg(
     try {
       const bmp = await createImageBitmap(canvas);
       const id = next++;
-      return await new Promise<Blob>((resolve, reject) => {
-        waiting.set(id, { resolve, reject });
-        enc.postMessage({ id, bmp, w, h, quality }, [bmp]);
-      });
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        return await new Promise<Blob>((resolve, reject) => {
+          waiting.set(id, { resolve, reject });
+          timer = setTimeout(() => {
+            waiting.delete(id);
+            reject(new Error("encoder timed out"));
+          }, WORKER_TIMEOUT_MS);
+          enc.postMessage({ id, bmp, w, h, quality }, [bmp]);
+        });
+      } finally {
+        clearTimeout(timer);
+      }
     } catch {
       // the page can still encode it, only slower
     }
