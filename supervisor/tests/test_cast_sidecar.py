@@ -2016,6 +2016,71 @@ def test_youtube_waits_for_its_app_to_speak_youtube_before_the_video(
     assert cc.media_controller.status.content_id == "abcdefghijk"
 
 
+def _slow_launch(cc: Any, looks: int | None) -> list[str]:
+    """The Parents set, 2026-12-29, lit though it read standby: the launch's reply never
+    came in its time and the receiver came up `looks` asks for a status later (never,
+    for None). Returns the launches the box asked for."""
+    launches: list[str] = []
+    start, ask = cc.start_app, cc.receiver.update_status
+    left = looks
+
+    def start_app(app_id: str, timeout: float) -> None:
+        launches.append(app_id)
+        raise tvs.RequestTimeout(f"start app {app_id}", timeout)
+
+    def update_status(callback_function: Any) -> None:
+        nonlocal left
+        if left is not None and launches:
+            left -= 1
+            if left <= 0:
+                start(launches[-1], 0)
+        ask(callback_function)
+
+    cc.start_app, cc.receiver.update_status = start_app, update_status
+    return launches
+
+
+def test_a_receiver_slow_to_open_is_waited_on_and_played_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The first press of a briefing cast failed on RequestTimeout after 20 s; the
+    receiver opened 10 s later and the box closed it. Now the first press plays."""
+    _quick_apps(monkeypatch)
+    monkeypatch.setattr(tvs, "LAUNCH_LATE_S", 2.0)
+    fleet, cc = _fleet_with_tv()
+    cc.status.app_id = None
+    cc.status.is_stand_by = True
+    launches = _slow_launch(cc, 3)
+    fleet.cast(TV, "http://x/1.png", 30, "One")
+    assert launches == [tvs.APP_MEDIA_RECEIVER]
+    assert [u for u, _ in cc.played] == ["http://x/1.png"]
+    events = _events(fleet)
+    assert "app_launch_slow" in events and "app_up_late" in events
+
+
+def test_a_receiver_that_never_opens_fails_without_asking_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _quick_apps(monkeypatch)
+    monkeypatch.setattr(tvs, "LAUNCH_LATE_S", 0.2)
+    fleet, cc = _fleet_with_tv()
+    cc.status.app_id = None
+    launches = _slow_launch(cc, None)
+    with pytest.raises(tvs.RequestTimeout):
+        fleet.cast(TV, "http://x/1.png", 30, "One")
+    assert launches == [tvs.APP_MEDIA_RECEIVER] and cc.played == []
+
+
+def test_youtube_slow_to_open_is_waited_on_too(monkeypatch: pytest.MonkeyPatch) -> None:
+    _quick_apps(monkeypatch)
+    monkeypatch.setattr(tvs, "LAUNCH_LATE_S", 2.0)
+    fleet, cc = _youtube_fleet(monkeypatch)
+    launches = _slow_launch(cc, 2)
+    fleet.youtube(TV, STARSHIP, 600)
+    assert launches == [tvs.APP_YOUTUBE]
+    assert cc.media_controller.status.content_id == STARSHIP
+
+
 def _closed_by_waking_tv(cc: Any, times: int) -> list[str]:
     """The TV opens the app, then drops back to its home screen while it wakes, before
     the app has listed its namespace: `times` launches go that way. Returns the launches

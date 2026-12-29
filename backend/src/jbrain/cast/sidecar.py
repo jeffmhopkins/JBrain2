@@ -22,11 +22,12 @@ from jbrain.storage import InternalSecrets
 SIDECAR_TIMEOUT_S = 15.0
 #: A cast first makes sure the TV's connection is alive (reconnecting a dead one, up to about
 #: 18 s), waits up to 10 s on another cast to that TV still launching, then opens the
-#: receiver (up to 20 s from off) and waits for it to speak media (up to about 13 s), opening
-#: it once more if a waking TV closes it meanwhile, then watches the cast stay up (up to 15 s,
-#: and the whole open again if the TV closes it) before it answers (deploy/cast/tvs.py):
-#: about 190 s at worst.
-CAST_TIMEOUT_S = 200.0
+#: receiver (up to 20 s from off, and 30 s more for one slow to answer) and waits for it to
+#: speak media (up to about 13 s), opening it once more if a waking TV closes it meanwhile,
+#: then watches the cast stay up (up to 15 s, and the whole open again if the TV closes it)
+#: before it answers (deploy/cast/tvs.py): about 310 s at worst, and up to 20 s more spent
+#: polling past those deadlines.
+CAST_TIMEOUT_S = 340.0
 #: A clip on disk crosses in pieces this size, so a gigabyte video never sits in memory.
 UPLOAD_CHUNK = 1024 * 1024
 # Tests swap in an httpx.MockTransport; None is the real network.
