@@ -1,9 +1,12 @@
 // The owner's mid-turn messages under jerv's live turn (docs/mocks/midturn-message/, the
 // owner's pick 2026-12-21): dashed with a clock while they wait for jerv's next step, solid
-// with a check once that step read them (one check, not two: owner 2026-12-21).
+// with a check once that step read them (one check, not two: owner 2026-12-21). The check
+// line is news, not a record: it shows for READ_LINE_MS after the read, fades, and the bubble
+// glides down to its text (owner, 2026-12-29), so a chat opened later never shows it.
 
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { CheckIcon, ClockIcon } from "../components/icons";
+import { useHeightGlide } from "../heightGlide";
 import { AttachmentChip } from "./AttachmentChip";
 import { RelayReadNote } from "./ChatMessage";
 import type { MidTurnNote } from "./transcript";
@@ -12,25 +15,70 @@ function clock(ms: number): string {
   return new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
+export const READ_LINE_MS = 15_000;
+export const READ_FADE_MS = 400;
+
+type ReadPhase = "shown" | "fading" | "gone";
+
+function phaseAt(readAt: number | undefined, now: number): ReadPhase {
+  if (readAt === undefined) return "shown";
+  const since = now - readAt;
+  if (since >= READ_LINE_MS + READ_FADE_MS) return "gone";
+  return since >= READ_LINE_MS ? "fading" : "shown";
+}
+
+/** Where the read line is in its showing, from jerv's read and the time now. */
+function useReadPhase(readAt: number | undefined): ReadPhase {
+  const [phase, setPhase] = useState(() => phaseAt(readAt, Date.now()));
+  useEffect(() => {
+    const now = Date.now();
+    setPhase(phaseAt(readAt, now));
+    if (readAt === undefined) return;
+    // The box's clock and the phone's can disagree: a read stamped ahead of the phone still
+    // shows for no longer than the window.
+    const since = Math.max(0, now - readAt);
+    const timers = [
+      setTimeout(() => setPhase("fading"), Math.max(0, READ_LINE_MS - since)),
+      setTimeout(() => setPhase("gone"), Math.max(0, READ_LINE_MS + READ_FADE_MS - since)),
+    ];
+    return () => {
+      for (const t of timers) clearTimeout(t);
+    };
+  }, [readAt]);
+  return phase;
+}
+
 export function MidTurnNotes({ notes }: { notes: readonly MidTurnNote[] }): ReactNode {
   return notes.map((n) =>
     n.relay ? (
       <RelayReadNote key={n.id} note={n.relay} text={n.text} />
     ) : (
-      <div
-        key={n.id}
-        className={`bubble me midturn${n.readAt === undefined ? " waiting" : ""}`}
-        data-note={n.id}
-      >
-        {n.files && n.files.length > 0 && (
-          <div className="att-chips">
-            {n.files.map((att) => (
-              <AttachmentChip key={att.id} att={att} />
-            ))}
-          </div>
-        )}
-        {n.text}
-        <output className="midturn-state">
+      <OwnNote key={n.id} n={n} />
+    ),
+  );
+}
+
+function OwnNote({ n }: { n: MidTurnNote }): ReactNode {
+  const box = useRef<HTMLDivElement | null>(null);
+  const phase = useReadPhase(n.readAt);
+  // Glides only for the line going, so the chat follows the bubble down by the pixel.
+  useHeightGlide(box, phase === "gone");
+  return (
+    <div
+      ref={box}
+      className={`bubble me midturn${n.readAt === undefined ? " waiting" : ""}`}
+      data-note={n.id}
+    >
+      {n.files && n.files.length > 0 && (
+        <div className="att-chips">
+          {n.files.map((att) => (
+            <AttachmentChip key={att.id} att={att} />
+          ))}
+        </div>
+      )}
+      {n.text}
+      {phase !== "gone" && (
+        <output className={`midturn-state${phase === "fading" ? " fading" : ""}`}>
           {n.readAt === undefined ? (
             <>
               <ClockIcon size={13} />
@@ -43,8 +91,8 @@ export function MidTurnNotes({ notes }: { notes: readonly MidTurnNote[] }): Reac
             </>
           )}
         </output>
-      </div>
-    ),
+      )}
+    </div>
   );
 }
 

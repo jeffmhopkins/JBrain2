@@ -1,0 +1,6 @@
+/* A mid-turn message's read line fades before its bubble glides shut over it
+   (agent/MidTurnNotes.tsx, READ_FADE_MS). */
+.midturn-state.fading {
+  opacity: 0;
+  transition: opacity 0.4s ease;
+}

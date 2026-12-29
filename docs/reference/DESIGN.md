@@ -2265,6 +2265,10 @@ hint and mic-in-the-send-slot disagree with this section, this section wins.
 - **A send mid-turn that the turn can't take queues.** A steel pill *Queued · sends when jerv
   finishes* with *Send now* (stops the turn, then sends) and ✕ (unqueue); the queued words
   dim to `--text-3`.
+- **A send mid-turn that the turn takes** sits under the live turn, dashed with a clock until
+  jerv's next step reads it, then solid with *Read by jerv · time*. That line shows for 15 s
+  from the read, fades, and the bubble glides down to its words (owner, 2026-12-29); a chat
+  opened after the window never shows it.
 - Listening turns itself off after two minutes with nothing said (or two minutes paused), and
   when the composer unmounts.
 
