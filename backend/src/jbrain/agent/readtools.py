@@ -55,6 +55,7 @@ from jbrain.agent.jmoltobservetools import build_jmolt_observe_handlers
 from jbrain.agent.jmoltscratchtools import build_jmolt_scratch_handlers
 from jbrain.agent.jmolttimetools import build_jmolt_time_handlers
 from jbrain.agent.labtools import build_lab_handlers
+from jbrain.agent.lantools import WatchReport, build_lan_handlers
 from jbrain.agent.listtools import build_list_handlers
 from jbrain.agent.locationtools import build_location_handlers, chat_location_switch
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
@@ -97,6 +98,7 @@ from jbrain.appointments.service import AppointmentsRepo
 from jbrain.connectors.base import ConnectorRegistry
 from jbrain.db.session import SessionContext
 from jbrain.devices.repo import SqlDeviceRepo
+from jbrain.lanwatch.devices import SqlLanDevices
 from jbrain.lists.service import ListsRepo
 from jbrain.locations import SqlLocationRepo
 from jbrain.locations.appsource import SqlAppSource
@@ -1321,6 +1323,7 @@ def build_registry(
     food_log_handlers: dict[str, ToolHandler] | None = None,
     card_handlers: dict[str, ToolHandler] | None = None,
     wait_watches: Sequence[Watch] = (),
+    lan_watch_status: Callable[[], WatchReport | None] | None = None,
 ) -> ToolRegistry:
     """The agent's tool registry: every shipped sidecar bound to its handler — the
     read tools, the Tier-A memory tools, the list tools (which write the owner's
@@ -1387,6 +1390,10 @@ def build_registry(
                 LinkedTiles(_settings_store(maker), SqlSightings(maker)),
                 maker=maker,
             ),
+            # The home Wi-Fi watch, read only (LAN_DEVICES_PLAN.md L7): location-domain, so
+            # the Brain chat holds it by scope. The watch's status lives in the api process;
+            # a registry without it (a worker) tells the devices with the watch unknown.
+            **build_lan_handlers(SqlLanDevices(maker), lan_watch_status, SqlAppSource(maker)),
             # jerv's owner-approved, jerv-only location read (a `web`-gated, opt-in
             # tool, never offered to the curator). It names the live PWA fix the turn
             # carried via the offline city geocoder (no saved-place / device read),

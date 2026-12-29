@@ -14,6 +14,8 @@ from sqlalchemy import CursorResult, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from jbrain.agent.lantools import build_lan_handlers
+from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.db.session import SessionContext, device_context, scoped_session
 from jbrain.lanwatch.devices import (
     MAX_DEVICES,
@@ -145,3 +147,33 @@ async def test_the_wait_floor_and_the_cap(
         await store.add(OWNER, name=f"Device {i}", mac=f"02:00:00:00:00:{i:02x}")
     with pytest.raises(TooManyDevicesError):
         await store.add(OWNER, name="One more", mac="02:00:00:00:01:00")
+
+
+async def test_the_brain_chats_wifi_reads_follow_the_firewall(
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    """The chat tools (agent/lantools.py) on the real store: a chat holding `location` reads
+    the devices as the full owner; one without it is refused, and its own narrowed session
+    could read nothing anyway."""
+    store = SqlLanDevices(maker)
+    for old in await store.list(OWNER):
+        await store.remove(OWNER, old.id)
+    d = await store.add(OWNER, name="Brain Pixel", mac="6a:00:00:00:00:07")
+    await store.seen(OWNER, d, ip="192.168.1.57", at=datetime.now(UTC))
+    handlers = build_lan_handlers(store)
+    location = scoped_owner("general", "location")
+    chat = ToolContext(session=location, scopes=("general", "location"))
+    out = await handlers["wifi_devices"]({}, chat)
+    assert "Brain Pixel: online since" in out
+    out = await handlers["wifi_device_history"]({"device": "brain pixel"}, chat)
+    assert isinstance(out, ToolOutput) and not out.failed and out.startswith("Brain Pixel, ")
+    general = ToolContext(session=scoped_owner("general"), scopes=("general",))
+    for name in ("wifi_devices", "wifi_device_history"):
+        out = await handlers[name]({"device": "brain pixel"}, general)
+        assert (
+            isinstance(out, ToolOutput)
+            and out.failed
+            and "Location isn't available in this chat" in out
+        )
+    # The gate is what widens the session: the chat's own narrowed one sees no device.
+    assert await store.list(location) == []

@@ -1025,6 +1025,8 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         "find_when_at",
         "save_place",
         "where_are_my_tiles",
+        "wifi_devices",
+        "wifi_device_history",
         # The note persona's standing instructions (AGENT_INGEST_CONVERSATION_PLAN D15).
         # Registered — a handler must exist for the sidecar — but reachable by nobody:
         # both are in NEVER_DEFAULT and in no profile's allowlist, so registration here
@@ -1060,6 +1062,8 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         "find_when_at",
         "save_place",
         "where_are_my_tiles",
+        "wifi_devices",
+        "wifi_device_history",
     }
     # The standing-instruction tools are `read`/`sensitive`, not `web`, so only
     # NEVER_DEFAULT keeps them out of the wildcard's set — which is the whole reason
@@ -2671,6 +2675,17 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "bot_stop",
             1,
             "b381a2ff181a7ead8480122f8277e981f6c750ee3b32600f42e106f7ee4205a1",
+        ),
+        # The home Wi-Fi watch, read only (LAN_DEVICES_PLAN.md L7).
+        "wifi_devices.tool": (
+            "wifi_devices",
+            1,
+            "8a2deb6f8538378847ef90a61c834710ad0912ac7f9c6534aefaea8e43547ab0",
+        ),
+        "wifi_device_history.tool": (
+            "wifi_device_history",
+            1,
+            "8061ca485b77c1a8ca18496443b14494ff9fe2da7140d1c2c60cb288adad3c4c",
         ),
         # The full text of a tool the catalog lists in one line (TOOL_CATALOG_PLAN.md T3).
         "tool_explain.tool": (
