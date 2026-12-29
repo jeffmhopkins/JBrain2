@@ -79,7 +79,7 @@ class Car:
         }
 
 
-async def _check(store: Store, car: Car) -> list[watch.Change]:
+async def _check(store: Store, car: Car) -> list[watch.Change] | None:
     return await watch.check_once(store, car, CTX, now=NOW)  # pyright: ignore[reportArgumentType]
 
 
@@ -93,7 +93,7 @@ async def test_an_answer_keeps_it_online_without_news() -> None:
 async def test_coming_back_is_news_and_a_new_address_is_found_by_sweeping() -> None:
     store = Store(_device(online=False))
     car = Car({}, {MAC: "192.168.1.77"})
-    changes = await _check(store, car)
+    changes = await _check(store, car) or []
     assert [(c.transition, c.noticed_at) for c in changes] == [("online", NOW)]
     assert store.calls == [("seen", MAC, "192.168.1.77")]
     assert [a[2] for a in car.asked] == [False, True]
@@ -108,7 +108,7 @@ async def test_missing_within_its_wait_is_still_online() -> None:
 async def test_missing_past_its_wait_goes_offline_from_when_last_seen() -> None:
     seen = NOW - timedelta(seconds=150)
     store = Store(_device(last_seen_at=seen))
-    changes = await _check(store, Car({}, {}))
+    changes = await _check(store, Car({}, {})) or []
     assert [(c.transition, c.last_seen_at) for c in changes] == [("offline", seen)]
     assert store.calls == [("gone", MAC, NOW)]
 
@@ -128,7 +128,7 @@ async def test_a_check_that_could_not_run_changes_nothing(fail_at: int) -> None:
     store = Store(_device(last_seen_at=gone))
     answers: list[dict[str, str] | Exception] = [{}, {}]
     answers[fail_at] = LanwatchError("down")
-    assert await _check(store, Car(*answers)) == []
+    assert await _check(store, Car(*answers)) is None
     assert store.calls == []
 
 
@@ -213,13 +213,14 @@ async def test_the_loop_rests_while_location_sharing_is_paused(monkeypatch) -> N
     class Done(Exception):
         pass
 
-    async def fake_check(store: Any, car: Any, ctx: Any, **kw: Any) -> list[watch.Change]:
+    async def fake_check(store: Any, car: Any, ctx: Any, **kw: Any) -> list[watch.Change] | None:
         checked.append(kw["sweep_all"])
-        return []
+        # The first check couldn't look, so the next one sweeps again.
+        return None if len(checked) == 1 else []
 
     async def stop(_s: float) -> None:
         rounds["n"] += 1
-        if rounds["n"] >= 3:
+        if rounds["n"] >= 4:
             raise Done
 
     async def owner() -> SessionContext:
@@ -228,12 +229,12 @@ async def test_the_loop_rests_while_location_sharing_is_paused(monkeypatch) -> N
     async def tz(_c: SessionContext) -> str:
         return "UTC"
 
-    sharing = iter([False, True, True])
+    sharing = iter([False, True, True, True])
 
     async def allowed(_c: SessionContext, _now: datetime) -> bool:
         return next(sharing)
 
-    ticks = iter([0.0, 0.0, 10.0, 10.0, 40.0, 40.0])
+    ticks = iter([0.0, 0.0, 10.0, 10.0, 40.0, 40.0, 70.0, 70.0])
     monkeypatch.setattr(watch, "check_once", fake_check)
     monkeypatch.setattr(watch.asyncio, "sleep", stop)
     with pytest.raises(Done):
@@ -246,8 +247,9 @@ async def test_the_loop_rests_while_location_sharing_is_paused(monkeypatch) -> N
             allowed=allowed,
             clock=lambda: next(ticks),
         )
-    # Paused: no check. Then a first check sweeps for everyone; 30 s later it doesn't.
-    assert checked == [True, False]
+    # Paused: no check. A first check that couldn't look, so the next sweeps again; then
+    # 30 s later it doesn't.
+    assert checked == [True, True, False]
 
 
 async def test_an_offline_device_is_swept_for_only_now_and_then() -> None:
@@ -266,7 +268,7 @@ async def test_one_device_failing_to_write_keeps_the_others_change() -> None:
 
     store = Flaky(_device(TV, online=False), _device(online=False))
     car = Car({TV: "192.168.1.30", MAC: "192.168.1.54"})
-    changes = await _check(store, car)
+    changes = await _check(store, car) or []
     assert [c.device.mac for c in changes] == [MAC]
 
 

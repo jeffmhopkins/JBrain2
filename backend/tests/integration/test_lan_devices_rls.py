@@ -15,7 +15,13 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from jbrain.db.session import SessionContext, device_context, scoped_session
-from jbrain.lanwatch.devices import DuplicateDeviceError, SqlLanDevices, online_seconds
+from jbrain.lanwatch.devices import (
+    MAX_DEVICES,
+    DuplicateDeviceError,
+    SqlLanDevices,
+    TooManyDevicesError,
+    online_seconds,
+)
 from tests.conftest import docker_available
 from tests.integration.test_location_rls import _device, maker  # noqa: F401
 from tests.integration.test_rls import OWNER, UNSCOPED, database_url, scoped_owner  # noqa: F401
@@ -73,7 +79,8 @@ async def test_a_stretch_opens_extends_closes_and_goes_with_the_device(
     await store.seen(OWNER, d, ip="192.168.1.30", at=NOW + timedelta(seconds=30))
     await store.gone(OWNER, d, at=NOW + timedelta(seconds=120))
     d = await store.get(OWNER, d.id)
-    assert d is not None and d.online is False
+    # Offline since it was last seen, not since the box decided.
+    assert d is not None and d.online is False and d.state_since == NOW + timedelta(seconds=30)
     await store.seen(OWNER, d, ip="192.168.1.31", at=NOW + timedelta(seconds=300))
     spans = await store.spans(OWNER, d.id, since=NOW - timedelta(days=1))
     assert [(s.online_at, s.offline_at, s.closed_at) for s in spans] == [
@@ -106,3 +113,32 @@ async def test_a_new_device_that_never_answered(
     assert await store.update(OWNER, "not-a-uuid", name="x") is None
     assert await store.remove(OWNER, "not-a-uuid") is False
     assert await store.spans(OWNER, "not-a-uuid", since=NOW) == []
+
+
+async def test_two_overlapping_checks_keep_one_open_stretch(
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    store = SqlLanDevices(maker)
+    d = await store.add(OWNER, name="Tablet", mac="00:11:22:33:44:77", offline_after_s=60)
+    # Both checks read it offline before either wrote: the second opens nothing new.
+    await store.seen(OWNER, d, ip="192.168.1.40", at=NOW)
+    await store.seen(OWNER, d, ip="192.168.1.40", at=NOW + timedelta(seconds=5))
+    spans = await store.spans(OWNER, d.id, since=NOW - timedelta(days=1))
+    assert [s.online_at for s in spans] == [NOW]
+    await store.remove(OWNER, d.id)
+    # A device removed mid-check gets no stretch, and no error.
+    await store.seen(OWNER, d, ip="192.168.1.40", at=NOW + timedelta(seconds=10))
+
+
+async def test_the_wait_floor_and_the_cap(
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    store = SqlLanDevices(maker)
+    with pytest.raises(DBAPIError):
+        await store.add(OWNER, name="Too eager", mac="00:11:22:33:44:88", offline_after_s=30)
+    for d in await store.list(OWNER):
+        await store.remove(OWNER, d.id)
+    for i in range(MAX_DEVICES):
+        await store.add(OWNER, name=f"Device {i}", mac=f"02:00:00:00:00:{i:02x}")
+    with pytest.raises(TooManyDevicesError):
+        await store.add(OWNER, name="One more", mac="02:00:00:00:01:00")

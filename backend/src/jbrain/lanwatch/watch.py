@@ -115,7 +115,8 @@ async def check_once(
     *,
     now: datetime | None = None,
     sweep_all: bool = True,
-) -> list[Change]:
+) -> list[Change] | None:
+    """The changes this check found, or None when it couldn't look at the network."""
     devices = await store.list(ctx)
     if not devices:
         return []
@@ -123,7 +124,7 @@ async def check_once(
         found = await look(sidecar, devices, sweep_all=sweep_all)
     except LanwatchError as exc:
         log.warning("lan.check_failed", error=str(exc))
-        return []
+        return None
     now = now or datetime.now(UTC)
     changes: list[Change] = []
     for d in devices:
@@ -195,9 +196,10 @@ async def run_loop(
                 ok = await allowed(ctx, datetime.now(UTC))
             if ok and ctx is not None and car is not None:
                 sweep_all = started - swept >= SWEEP_EVERY_S
-                if sweep_all:
-                    swept = started
                 changes = await check_once(store, car, ctx, sweep_all=sweep_all)
+                # Only a check that looked counts as the sweep; a failed one tries again next.
+                if sweep_all and changes is not None:
+                    swept = started
                 if changes:
                     announce(bus, changes, await timezone(ctx))
                     if on_changes is not None:
