@@ -39,13 +39,16 @@ never at render time. Its cues are saved beside each line in the narration manif
 Rhubarb goes in the `tts-stt` container as `POST /mouth` (a WAV plus the line's text in,
 the cues out), because that container already holds every narration WAV's voice and runs
 on the CPU. The binary and its acoustic model are baked into the image like the Kokoro
-weights; `scripts/dev-setup.sh` gets the same download for local tests.
+weights, so it arrives with Ops → Update's image rebuild and needs no terminal step;
+`scripts/dev-setup.sh` gets the same download for local tests.
 
 The page draws the puppet with one helper, `jb_puppet.js`, beside `jb_fx.js`. It puts every
 mouth change, blink, brow lift and head bob on the paused GSAP timeline from the cues and a
 seeded clock, so a frame looks the same in every render worker and in `check_video`'s
-stills. The PWA's preview uses the same file (a test pins the frontend copy to the backend
-one byte for byte), so what the owner sees on the Puppets screen is what renders.
+stills. The PWA's preview runs the same file, so what the owner sees on the Puppets screen is
+what renders. It is copied into the frontend at build time rather than fetched from the box,
+because the PWA's script policy loads only its own bundle; a test pins the copy to the backend
+file byte for byte.
 
 ## 2. The rig: an open look with a fixed skeleton
 
@@ -55,7 +58,7 @@ background. The rig:
 
 | Part | Required | What the helper does with it |
 |---|---|---|
-| `#head` | yes | bobs and tilts it a little with speech |
+| `#head` | yes | bobs and tilts it a little with speech; the mouth, eyes and brows must sit inside it |
 | `#mouth` | yes | a rectangle that marks where the mouth goes and how big; the helper draws the mouth there in the rig's `mouth` style and colors |
 | `#eye-l`, `#eye-r` | yes | blinks each by squashing it around its center; `#pupil-l`/`#pupil-r` inside, if present, glance about |
 | `#brow-l`, `#brow-r` | no | lifts them on stressed words |
@@ -67,15 +70,33 @@ like the detailed mouth with the teeth"), `screen` (a glowing line on a robot's 
 Scout's), `bars` (an LED bar), and `beak`. Each maps the nine cue values to its own shapes,
 blended over 70 ms so diction reads.
 
+The parts are named by id in the generator's SVG, but ids are global in a page, and two
+puppets can share one (the saved strip, a presenter beside a full-frame puppet). So when a rig
+is drawn, every id in it (the parts and the generator's own gradients, filters, clips and
+masks) is prefixed with the puppet's own key, and every `#…` and `url(#…)` reference is
+rewritten to match. The mouth box is read in the head's own coordinates, so it stays put
+under the generator's transforms.
+
 Why the mouth and eyes stay engine-drawn: they are the parts that must move per frame, and
 a model drawing nine mouth shapes per character would be slow and uneven. The rest of the
 look is free.
 
-**Sanitizing.** The SVG is parsed with an element and attribute allowlist (shapes, paths,
-groups, gradients, filters, text, clip paths, masks): no `script`, no `foreignObject`, no
-event attributes, no `href` outside `#` fragments, no external URLs in styles, a size cap
-and a depth cap. It renders in the owner's browser and in the renderer, so this is a
-security path and gets 100% test coverage.
+**Sanitizing.** It renders in the owner's browser and in the renderer, so this is a security
+path and gets 100% test coverage. The sanitizer:
+
+- parses with `defusedxml` (no DOCTYPE, no entities) and writes out the parsed tree, never the
+  original text, so a parser difference can't carry anything through;
+- keeps an element and attribute allowlist (shapes, paths, groups, gradients, a short list of
+  filter primitives, text, clip paths, masks, and `use` pointing at a local fragment only);
+- drops `script`, `foreignObject`, `style` elements (they would restyle the whole PWA page),
+  SMIL (`animate`, `set`), `feImage`, event attributes, any `href` that is not a `#` fragment,
+  and any `url()` that is not a local `#` reference;
+- keeps inline `style` attributes only for an allowlist of paint properties;
+- caps the size, the element count, the nesting depth, and filter cost (blur radius, at most
+  one `feTurbulence`), so one rig can't stall a render worker.
+
+It runs again every time a rig is read or embedded, not only when it is generated, so a
+tightened sanitizer covers puppets kept before the change.
 
 ## 3. Generating
 
@@ -84,16 +105,21 @@ style, Kokoro voice and speed, and a motion profile (bob, blink rate, brow lift)
 through the LLM adapter as one call with a dedicated prompt file. The prompt carries the
 rig contract, Tom's and Scout's SVG as worked examples, and a note that the examples show
 the format, not a style to copy. The answer is sanitized and checked for the rig's
-required parts; one failure is retried once with the checker's message, and a second
+required parts. The other fields are untrusted too: the voice must be one of the box's Kokoro
+voices, speed and motion are clamped to their ranges, and the name is escaped wherever it
+lands in a page. One failure is retried once with the checker's message, and a second
 failure tells the owner what went wrong.
 
-**Try again** reruns the same words with a new seed. A kept puppet stores its prompt, so
+A generated puppet is saved at once as a draft row on the server; **Keep** marks it kept, and
+drafts not kept are deleted after a day. The screen and the tools never send a rig back to the
+box, only a puppet's id. **Try again** reruns the same words with a new seed. A kept puppet stores its prompt, so
 the owner can refine it ("same, but taller and green"), which sends the kept puppet's SVG
 back with the new words.
 
 Open decision for P2: which model draws. The on-box model (Qwen4 on Gufo) keeps it local;
 the cloud route may draw better. P2 measures both on ten prompts across styles and
-reports to the owner before choosing a default.
+reports to the owner before choosing a default. The default is a setting on the Puppets
+screen, not fixed in code.
 
 **Picture mode (P4, test feature).** For a richer, painted look, the box's image editor
 (FLUX.2 klein through `edit_image`) repaints a still of the puppet from the owner's words,
@@ -112,7 +138,10 @@ a test until the owner has tried it.
   cues).
 - **Agent tools.** `puppets` lists or gets characters. Per the project rule it has
   `show`: `show=false` returns data only, and `show=true` posts a small picker card.
-  `generate_puppet` is the generator above, returning the new puppet for the owner to keep.
+  `generate_puppet` is the generator above. It also takes `show`: `show=true` posts a card
+  with the new puppet talking and Keep and Try again buttons, and `show=false` returns the
+  draft's id and details so Jerv can use it in a video without a card. Both tools go to Jerv,
+  not to the panel or GrowBot personas.
 - **In videos.** `make_video`'s slideshow, title_card and parallax recipes take
   `presenter: {puppet, corner, size}`, and a new `puppet` recipe makes a full-frame talking
   character over a background. The recipe embeds the rig and the narration's cues; the
@@ -139,6 +168,7 @@ a test until the owner has tried it.
   keep the feature useful either way.
 - **Rhubarb on the box's CPU** competes with Kokoro during long narrations. It runs after
   each line lands, in the same background job; if it slows a long script past the owner's
-  patience, the fallback is Kokoro's own phoneme timings.
+  patience, the fallback is a mouth driven by the WAV's loudness alone (open and close, no
+shapes), which costs nothing. Kokoro (kokoro-onnx) gives no per-phoneme timings to use.
 - **A hostile SVG** in a prompt-injected generation. The sanitizer is the fence, tested at
   100%, and the PWA and the renderer only ever draw a rig that passed it.
