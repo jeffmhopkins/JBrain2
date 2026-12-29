@@ -464,8 +464,14 @@ What B0 found on the box shapes the body:
     and in the middle of a `collect` just after dawn. Its only reflex is to flee a creeper. B1b's `attack`, plus a
     flee from any hostile mob at low health, comes before any trip at night. Until then, a
     box test runs at peaceful or easy.
-  - Still to see: `go_to` across rough ground with the detours (the next box check), and
-    the client join (5), which waits on the owner.
+  - **The detours on the box (2026-12-29, after the update):** 1 of 4 trips of 57 to 60
+    blocks arrived, against 0 of 4 before. The other three each got 16 to 37 blocks along
+    before ending `stuck`, at lake shores and in a ravine at y 60. Detours help, but
+    `navigateToLocation` still won't plan across water or out of a deep hole. So the next
+    walking fix is a fallback for a hop with no full path: walk straight with
+    `moveToLocation` and jump, and swim across shallow water. That goes in with B1c, whose
+    tunnels need it too.
+  - Still to see: the client join (5), which waits on the owner.
 - **Built (B1b, 2026-12-28; waiting for the box):**
   - **`smelt {item, count}`** takes an input (`raw_iron`) or an output (`iron_ingot`, read
     as the input the bot has most of). Our table: iron, gold and copper ores and raw metals
@@ -479,7 +485,10 @@ What B0 found on the box shapes the body:
     block the bot collects back, one a player breaks (`playerBreakBlock`) and one a blast
     takes (`explosion`) are dropped at once, so a furnace broken and rebuilt between two
     reads is never the bot's. A running smelt checks every step that its spot is still on
-    the record, and stops with "the furnace is gone" when it isn't. A B1a entry (a bare `[x, y, z]`)
+    the record, and stops with "the furnace is gone" when it isn't. What it still can't see, accepted for a test
+    world: a furnace or chest swapped by a piston, `/setblock`, `/fill`, a structure or a
+    script, or broken and rebuilt while the pack isn't running. Each needs deliberate setup,
+    and the record's size cap only ever shrinks what the bot thinks is its own. A B1a entry (a bare `[x, y, z]`)
     counts for nothing, for furnaces and for `place`'s "a block it placed" alike. Fuel is one kind, best first (coal, charcoal, planks, logs, sticks): the first
     that covers the whole count, else the one that covers most. The output is taken out
     every step. It ends `smelted` (only once `made` reaches the count), `out of fuel` (an
