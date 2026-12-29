@@ -1,6 +1,6 @@
 ---
 name: generate_image
-version: 6
+version: 7
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -55,6 +55,6 @@ crashing waves, oil painting", not "make me a picture of…"). No negative promp
 you want, and add "no text" when the image must stay clean for an overlay.
 
 If the box is short on memory the tool refuses with the numbers and nothing is unloaded:
-tell the owner, and offer a smaller resolution (or the standard model after hd). An hd render you chose yourself that is refused for memory, or a 9B that is not installed, is redone with the standard model at once; say so. The result's `image_id` works for the rest of
+tell the owner. A smaller resolution needs no less memory, so don't retry at another size; after hd, the standard model does need less. An hd render you chose yourself that is refused for memory, or a 9B that is not installed, is redone with the standard model at once; say so. The result's `image_id` works for the rest of
 the chat with `edit_image`, `view_images` (or `analyze_image` when you can't see pictures)
 and `canvas`.

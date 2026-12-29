@@ -203,6 +203,35 @@ async def test_every_documented_failure_is_a_sentence(monkeypatch, error, said) 
 
 
 @pytest.mark.asyncio
+async def test_a_refusal_for_memory_never_suggests_a_smaller_size(monkeypatch) -> None:
+    # The weights are the need, so a smaller size is refused the same: six identical
+    # refusals at "small" on 2026-12-29 came from advice that said otherwise.
+    render = _Render(error=NoRoomError("Not enough free memory."))
+    generate, edit, _ = _build(monkeypatch, render, images={SRC: PNG})
+    for said in (
+        await generate({"prompt": "x", "resolution": "small"}, _ctx()),
+        await edit({"prompt": "x", "resolution": "small", "source_image_id": SRC}, _ctx()),
+    ):
+        assert "A smaller resolution needs no less memory" in said
+        assert "don't retry at another size" in said
+        assert "model standard" not in said
+
+
+@pytest.mark.asyncio
+async def test_an_hd_refusal_for_memory_points_at_the_standard_model(monkeypatch) -> None:
+    render = _Render(error=NoRoomError("Not enough free memory."))
+    generate, edit, _ = _build(monkeypatch, render, images={SRC: PNG})
+    for said in (
+        await generate({"prompt": "x", "resolution": "small", "model": "hd"}, _ctx()),
+        await edit(
+            {"prompt": "x", "resolution": "small", "model": "hd", "source_image_id": SRC}, _ctx()
+        ),
+    ):
+        assert "redo it with model standard" in said
+        assert "smaller resolution" not in said
+
+
+@pytest.mark.asyncio
 async def test_an_unexpected_error_propagates(monkeypatch) -> None:
     # A bug is the loop's to report, not dressed up as an image-model failure.
     generate, _, _ = _build(monkeypatch, _Render(error=KeyError("bug")))
