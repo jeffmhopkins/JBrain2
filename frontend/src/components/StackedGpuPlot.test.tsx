@@ -116,6 +116,32 @@ describe("pinching and dragging the plot", () => {
     expect(screen.getByText("column 30")).toBeTruthy();
   });
 
+  it("lets go of a mouse whose button came up outside the plot", () => {
+    render(<Harness initial={{ from: 30, to: 60 }} />);
+    const el = plotBox();
+    const mouse = { pointerId: 9, pointerType: "mouse", button: 0 };
+    fireEvent.pointerDown(el, { ...mouse, clientX: 300, buttons: 1 });
+    // Released off the plot: back over it with no button down, it hovers, never pans.
+    fireEvent.pointerMove(el, { ...mouse, clientX: 600, buttons: 0 });
+    expect(screen.getByTestId("view").textContent).toBe("30-60");
+    expect(screen.getByText("column 50")).toBeTruthy();
+    fireEvent.pointerMove(el, { ...mouse, clientX: 0, buttons: 0 });
+    expect(screen.getByTestId("view").textContent).toBe("30-60");
+  });
+
+  it("lets go of a press that left before it dragged, and ignores a right button", () => {
+    render(<Harness initial={{ from: 30, to: 60 }} />);
+    const el = plotBox();
+    const mouse = { pointerId: 9, pointerType: "mouse" };
+    fireEvent.pointerDown(el, { ...mouse, clientX: 300, button: 0, buttons: 1 });
+    fireEvent.pointerLeave(el, { ...mouse, clientX: 302 });
+    fireEvent.pointerMove(el, { ...mouse, clientX: 600, buttons: 1 });
+    expect(screen.getByTestId("view").textContent).toBe("30-60");
+    fireEvent.pointerDown(el, { ...mouse, clientX: 300, button: 2, buttons: 2 });
+    fireEvent.pointerMove(el, { ...mouse, clientX: 600, buttons: 2 });
+    expect(screen.getByTestId("view").textContent).toBe("30-60");
+  });
+
   it("ignores a third finger during a pinch", () => {
     render(<Harness />);
     const el = plotBox();

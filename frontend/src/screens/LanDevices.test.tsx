@@ -244,13 +244,22 @@ describe("the screens stay live", () => {
     vi.advanceTimersByTime(3 * POLL_MS);
     await flush();
     expect(reads()).toBe(first + 1);
-    // Opened again (from a push, say): read at once, not at the next tick.
+    // Opened again (from a push, say), a while later: read at once, not at the next tick.
+    const t0 = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(t0 + 20_000);
     hidden = false;
     act(() => {
       document.dispatchEvent(new Event("visibilitychange"));
     });
     await flush();
     expect(reads()).toBe(first + 2);
+    // The focus that comes with it is the same coming back: no second read.
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await flush();
+    expect(reads()).toBe(first + 2);
+    clock.mockReturnValue(t0 + 40_000);
     act(() => {
       window.dispatchEvent(new Event("focus"));
     });
@@ -336,7 +345,7 @@ describe("pinching and dragging the lanes", () => {
     fireEvent.pointerMove(lane, touch(1, 200));
     fireEvent.pointerUp(lane, touch(1, 200));
     // A drag is not a tap: the lane's device stays closed.
-    fireEvent.click(lane);
+    fireEvent.click(lane, { detail: 1 });
     await flush();
     expect(screen.queryByRole("heading", { name: "Jeff's Pixel" })).not.toBeInTheDocument();
     expect(api.lanDevices).toHaveBeenLastCalledWith("7d");
@@ -348,6 +357,18 @@ describe("pinching and dragging the lanes", () => {
     expect(el.isConnected).toBe(true);
     // A tap still opens the device.
     fireEvent.click(screen.getAllByRole("button", { name: /Jeff's Pixel/ })[0] as HTMLElement);
+    await flush();
+    expect(screen.getByRole("heading", { name: "Jeff's Pixel" })).toBeInTheDocument();
+  });
+
+  it("a keyboard's click after a drag still opens the device", async () => {
+    render(<HomeNetworkScreen />);
+    await flush();
+    const lane = screen.getAllByRole("button", { name: /Jeff's Pixel/ })[0] as HTMLElement;
+    fireEvent.pointerDown(lane, touch(1, 50));
+    fireEvent.pointerMove(lane, touch(1, 200));
+    fireEvent.pointerUp(lane, touch(1, 200));
+    fireEvent.click(lane, { detail: 0 });
     await flush();
     expect(screen.getByRole("heading", { name: "Jeff's Pixel" })).toBeInTheDocument();
   });

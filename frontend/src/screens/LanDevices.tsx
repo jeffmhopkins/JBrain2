@@ -75,6 +75,8 @@ import "./lan.css";
  *  device coming back within seconds, and its push should not beat the page (owner,
  *  2026-12-29: the page still said "Offline since 9:28 AM" after the online push). */
 export const POLL_MS = 5000;
+/** A page coming back that read this recently doesn't read again. */
+const BACK_DEDUPE_MS = 1000;
 /** The feed's first page; the rest behind "Show N more". */
 const FEED_FIRST = 7;
 
@@ -105,8 +107,10 @@ export function useLanDevices(range: LaneRange): {
   const [data, setData] = useState<LanDevices | null>(null);
   const [error, setError] = useState("");
   const asked = useRef(0);
+  const askedAt = useRef(0);
   const load = useCallback(async () => {
     const mine = ++asked.current;
+    askedAt.current = Date.now();
     try {
       const d = await api.lanDevices(range);
       if (mine !== asked.current) return;
@@ -122,8 +126,9 @@ export function useLanDevices(range: LaneRange): {
     const t = window.setInterval(() => {
       if (visible()) void load();
     }, POLL_MS);
+    // Coming back fires both visibilitychange and focus: one read answers them.
     const back = () => {
-      if (visible()) void load();
+      if (visible() && Date.now() - askedAt.current > BACK_DEDUPE_MS) void load();
     };
     document.addEventListener("visibilitychange", back);
     window.addEventListener("focus", back);
@@ -267,6 +272,8 @@ export function WatchedSection({
             onPointerMove={g.move}
             onPointerUp={(e) => g.up(e, false)}
             onPointerCancel={(e) => g.up(e, true)}
+            onPointerLeave={g.leave}
+            onLostPointerCapture={g.leave}
             onClickCapture={g.clickCapture}
           >
             {step === null ? (
@@ -623,6 +630,8 @@ export function LanDevicePage({
         onPointerMove={g.move}
         onPointerUp={(e) => g.up(e, false)}
         onPointerCancel={(e) => g.up(e, true)}
+        onPointerLeave={g.leave}
+        onLostPointerCapture={g.leave}
         onClickCapture={g.clickCapture}
       >
         <div className="lan-dayrow lan-dayaxis">

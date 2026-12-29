@@ -186,8 +186,10 @@ export function StackedGpuPlot({
       onPointerUp={(e) => g.up(e, false)}
       onPointerCancel={(e) => g.up(e, true)}
       onPointerLeave={(e) => {
+        g.leave(e);
         if (e.pointerType === "mouse" && !g.busy()) setPinned(null);
       }}
+      onLostPointerCapture={g.leave}
     >
       <svg
         viewBox={`${from} 0 ${span} ${HEIGHT}`}

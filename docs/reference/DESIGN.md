@@ -7535,7 +7535,7 @@ part, whose banners stay with it (`screens/LanDevices.tsx`, `screens/LanStrip.ts
   the GPU graph, over `components/plotView.ts`; the window math is `screens/lanWindow.ts`):
   two fingers pinch the window's width between 15 minutes and 7 days, one finger drags it
   back through the week the overview reads (a window reaching past a day reads `range=7d`),
-  and a tapped preset or a double tap puts it back on the preset at now. While the window is
+  and a tapped preset puts it back on the preset at now. While the window is
   away from now, a row under the lanes reads its start and end (*yesterday 6:03 PM · Back to
   now · 2:03 AM*), no preset is lit, the ticks re-space to the width (5 minutes to 12 hours,
   day names past two days) and each share is over the time shown. A device's **Each day**
@@ -7545,8 +7545,9 @@ part, whose banners stay with it (`screens/LanDevices.tsx`, `screens/LanStrip.ts
   with `spans?since=` once the bottom lane leaves what was loaded; *Back to now* and a double
   tap return to today midnight to midnight, and the picked day's stretches stay its whole day.
   A lane is a button, so a finger is captured only once it drags or a second lands, and the
-  click a drag ends in is swallowed: a tap still opens a device or picks a day (which is why a
-  double tap on an overview lane opens the device; the axis and *Back to now* reset there).
+  click a drag ends in is swallowed (never a keyboard's): a tap still opens a device or picks
+  a day. On the overview a tap opens the device, so a tapped preset or *Back to now* is the
+  way back there.
   Vertical drags stay the page's (`touch-action: pan-y`); ctrl + wheel zooms and a sideways
   scroll drags on a desktop.
 - **The screen's parts may not shrink** [decided]. `.hn-screen` is a column flex container

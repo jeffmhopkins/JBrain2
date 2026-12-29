@@ -45,6 +45,9 @@ export interface PlotGestures {
   /** False when the pointer is none of the gesture's fingers (a hovering mouse). */
   move: (e: PointerEvent<HTMLElement>) => boolean;
   up: (e: PointerEvent<HTMLElement>, canceled: boolean) => void;
+  /** For pointerleave and lostpointercapture: a finger that left before it was captured
+   *  (a mouse drag that never moved far enough) is let go, or it would stay down for good. */
+  leave: (e: PointerEvent<HTMLElement>) => void;
   /** Swallows the click a drag or a pinch would otherwise end in. */
   clickCapture: (e: React.MouseEvent) => void;
   /** Whether fingers are on the plot now. */
@@ -93,8 +96,15 @@ export function usePlotGestures(o: PlotGestureOptions): PlotGestures {
   const on = (): boolean =>
     latest.current.onView !== undefined && latest.current.bounds !== undefined;
 
+  const drop = (id: number): void => {
+    fingers.current.delete(id);
+    if (fingers.current.size === 0) gesture.current = null;
+  };
+
   const down = (e: PointerEvent<HTMLElement>): void => {
     if (!on()) return;
+    // A right or middle press is no drag.
+    if (e.pointerType === "mouse" && e.button !== 0) return;
     swallow.current = false;
     // A third finger or a palm during a pinch is ignored: the pinch is measured between two.
     if (fingers.current.size >= 2) return;
@@ -112,6 +122,11 @@ export function usePlotGestures(o: PlotGestureOptions): PlotGestures {
     const { onView, bounds } = latest.current;
     if (onView === undefined || bounds === undefined || !fingers.current.has(e.pointerId))
       return false;
+    // A mouse whose button came up outside the plot, where its pointerup never reached us.
+    if (e.pointerType === "mouse" && e.buttons === 0) {
+      drop(e.pointerId);
+      return false;
+    }
     fingers.current.set(e.pointerId, e.clientX);
     const g = gesture.current;
     if (g?.kind === "pinch") {
@@ -151,9 +166,17 @@ export function usePlotGestures(o: PlotGestureOptions): PlotGestures {
     lastTap.current = { at: e.timeStamp, x: e.clientX };
   };
 
+  const leave = (e: PointerEvent<HTMLElement>): void => {
+    const g = gesture.current;
+    if (!fingers.current.has(e.pointerId) || g === null) return;
+    if (g.kind === "drag" && !g.moved) drop(e.pointerId);
+  };
+
   const clickCapture = (e: React.MouseEvent): void => {
     if (!swallow.current) return;
     swallow.current = false;
+    // A keyboard's click (detail 0) is never the end of a drag.
+    if (e.detail === 0) return;
     e.preventDefault();
     e.stopPropagation();
   };
@@ -197,6 +220,7 @@ export function usePlotGestures(o: PlotGestureOptions): PlotGestures {
     down,
     move,
     up,
+    leave,
     clickCapture,
     busy: () => gesture.current !== null,
   };
