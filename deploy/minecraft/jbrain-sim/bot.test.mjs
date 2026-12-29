@@ -317,6 +317,56 @@ test("a climb digs again what falls back in, checking it first", () => {
   assert.equal(bot.breaking.length, broke);
 });
 
+test("a direct move on a canopy digs the leaf underfoot instead of walking off its edge", () => {
+  const bot = direct();
+  // Standing on leaves at y 70 over open air down to the ground at 63... too far, then
+  // a lower layer 2 under the leaf.
+  for (let x = -2; x <= 2; x++) for (let y = 64; y <= 69; y++) sim.overworld.setBlockAt({ x, y, z: 0 }, "minecraft:air");
+  sim.overworld.setBlockAt({ x: 0, y: 69, z: 0 }, "minecraft:oak_leaves");
+  sim.overworld.setBlockAt({ x: 0, y: 67, z: 0 }, "minecraft:oak_leaves");
+  bot.location = { x: 0.5, y: 70, z: 0.5 };
+  protectNone();
+  send({ op: "go_to", id: "g", to: { x: 50, z: 0 } });
+  toDirect();
+  loops(2);
+  assert.deepEqual(bot.breaking, [{ x: 0, y: 69, z: 0 }]);
+  const jumps = bot.jumps;
+  loops(1);
+  // Dug and dropped: no jump, the straight walk again.
+  assert.equal(bot.jumps, jumps);
+  assert.equal(final("g"), undefined);
+  // Without fresh points it never digs: the drop ends the try.
+  send({ op: "stop", id: "st" });
+  sim.overworld.setBlockAt({ x: 0, y: 69, z: 0 }, "minecraft:oak_leaves");
+  send({ op: "protect", id: "pz", mode: "replace", center: [0, 0, 0], points: [] });
+  const n = bot.breaking.length;
+  send({ op: "go_to", id: "g2", to: { x: 50, z: 0 } });
+  toDirect();
+  loops(3);
+  assert.equal(bot.breaking.length, n);
+});
+
+test("leaves at head height over open feet are dug, and the walk goes on with no jump", () => {
+  const bot = direct();
+  sim.overworld.setBlockAt({ x: 1, y: 65, z: 0 }, "minecraft:oak_leaves");
+  protectNone();
+  send({ op: "go_to", id: "g", to: { x: 50, z: 0 } });
+  toDirect();
+  loops(3);
+  assert.deepEqual(bot.breaking, [{ x: 1, y: 65, z: 0 }]);
+  const [jumps, moves] = [bot.jumps, bot.moves.length];
+  loops(1);
+  assert.deepEqual([bot.jumps, bot.moves.length], [jumps, moves + 1]);
+});
+
+test("a direct move never wades into water 2 deep", () => {
+  const bot = direct();
+  for (const y of [62, 63]) sim.overworld.setBlockAt({ x: 1, y, z: 0 }, "minecraft:water");
+  send({ op: "go_to", id: "g", to: { x: 50, z: 0 } });
+  toDirect();
+  assert.equal(bot.moves.length, 0);
+});
+
 test("a climb gives up on a face it can't clear", () => {
   const bot = face();
   protectNone();
