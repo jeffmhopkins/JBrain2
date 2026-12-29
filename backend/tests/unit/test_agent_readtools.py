@@ -2593,6 +2593,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "a29722e0f47786fede09853caf03c16d094388807ba6f6740d08f4c6393708ff",
         ),
+        "bot_strip_mine.tool": (
+            "bot_strip_mine",
+            1,
+            "f63de566c230402e8faa97515a12846e38ab1eeec1c315446b2b86d77e3ba743",
+        ),
         "bot_craft.tool": (
             "bot_craft",
             1,

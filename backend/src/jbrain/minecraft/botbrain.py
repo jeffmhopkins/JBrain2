@@ -88,6 +88,12 @@ COUNT_MAX = 64
 COORD_MAX = 30_000_000
 Y_MIN, Y_MAX = -64, 320
 SAY_MAX = 200
+# A strip mine's caps, the pack's and the wrapper's (bot_rules.js stripArgs): every block
+# it digs stays inside the window the protected points cover.
+STRIP_DIRS = ("north", "south", "east", "west")
+STRIP_DOWN_MAX = 48
+STRIP_LENGTH_MAX = 32
+BRANCH_LEN_MAX = 4
 FINAL = ("done", "failed", "refused")
 
 # The halt reasons a goal's turn can end on, besides the loop's own.
@@ -99,6 +105,7 @@ PAUSED = "paused"
 TOOL_VERBS: dict[str, str] = {
     "bot_go": "go_to",
     "bot_collect": "collect",
+    "bot_strip_mine": "strip_mine",
     "bot_craft": "craft",
     "bot_smelt": "smelt",
     "bot_place": "place",
@@ -195,6 +202,28 @@ def _only(args: dict[str, Any], allowed: set[str], tool: str) -> None:
         raise ValueError(f"{tool} takes no {', '.join(sorted(extra))}")
 
 
+def _whole(raw: Any, what: str, lo: int, hi: int) -> int:
+    if isinstance(raw, bool) or not isinstance(raw, int) or not lo <= raw <= hi:
+        raise ValueError(f"{what} is a whole number from {lo} to {hi}")
+    return raw
+
+
+def _strip_mine(args: dict[str, Any]) -> dict[str, Any]:
+    _only(args, {"dir", "down", "length", "branch_every", "branch_len"}, "bot_strip_mine")
+    if args.get("dir") not in STRIP_DIRS:
+        raise ValueError("dir is north, south, east or west")
+    every = _whole(args.get("branch_every", 0), "branch_every", 0, STRIP_LENGTH_MAX)
+    if every == 1:
+        raise ValueError("branch_every is 0 (no branches) or at least 2")
+    return {
+        "dir": args["dir"],
+        "down": _whole(args.get("down"), "down", 0, STRIP_DOWN_MAX),
+        "length": _whole(args.get("length"), "length", 1, STRIP_LENGTH_MAX),
+        "branch_every": every,
+        "branch_len": _whole(args.get("branch_len", 0), "branch_len", 0, BRANCH_LEN_MAX),
+    }
+
+
 def check_args(tool: str, raw: Any) -> dict[str, Any]:
     """The verb's arguments as the wrapper takes them, or ValueError naming what's wrong."""
     args = dict(raw) if isinstance(raw, dict) else {}
@@ -219,6 +248,8 @@ def check_args(tool: str, raw: Any) -> dict[str, Any]:
         key = "block" if tool == "bot_collect" else "item"
         _only(args, {key, "count"}, tool)
         return {key: check_id(args.get(key), key), "count": check_count(args.get("count"))}
+    if tool == "bot_strip_mine":
+        return _strip_mine(args)
     if tool == "bot_place":
         _only(args, {"block", "x", "y", "z"}, tool)
         block = check_id(args.get("block"), "block")
