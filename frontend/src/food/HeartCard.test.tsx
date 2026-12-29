@@ -38,6 +38,21 @@ describe("Today's heart rate card", () => {
     expect(open).toHaveBeenCalledTimes(1);
   });
 
+  it("breaks the line where the watch was off, rather than curve across the gap", async () => {
+    const gapped = line(30);
+    gapped.samples = [
+      ...gapped.samples,
+      ...Array.from({ length: 30 }, (_, m) => ({
+        at: new Date(2026, 11, 28, 9, m).toISOString(),
+        bpm: 70,
+      })),
+    ];
+    vi.spyOn(api, "foodHeartDay").mockResolvedValue(gapped);
+    render(<HeartCard date={DATE} restingBpm={72} onOpen={() => {}} />);
+    await waitFor(() => expect(screen.getByTestId("fh-line").getAttribute("d")).toMatch(/^M/));
+    expect(screen.getByTestId("fh-line").getAttribute("d")?.match(/M/g)).toHaveLength(2);
+  });
+
   it("keeps its resting rate when the line won't load, and hides with neither", async () => {
     const read = vi.spyOn(api, "foodHeartDay").mockRejectedValue(new Error("502"));
     const { rerender } = render(<HeartCard date={DATE} restingBpm={70} onOpen={() => {}} />);

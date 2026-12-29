@@ -54,6 +54,33 @@ export function dayTitle(date: string, today: string): string {
   });
 }
 
+/** Whole local days from `from` to `to` (both YYYY-MM-DD); noon to noon, so a DST day counts as
+ *  one. */
+export function daysBetween(from: string, to: string): number {
+  return Math.round((parseDate(to).getTime() - parseDate(from).getTime()) / 86_400_000);
+}
+
+/** How old a weigh-in is on the day shown: "yesterday", "3 days ago", "2 weeks ago" on today; on a
+ *  past day, against that day ("the day before", "3 days before"), never against now. */
+export function weighInAge(measuredAt: string, day: string, today: string): string {
+  const n = daysBetween(localDate(new Date(measuredAt)), day);
+  const past = day !== today;
+  if (n <= 0) return past ? "that day" : "today";
+  if (n === 1) return past ? "the day before" : "yesterday";
+  const plural = (k: number, unit: string) => `${k} ${unit}${k === 1 ? "" : "s"}`;
+  // Each unit takes over where it reads at least as much as the last one did: 7 weeks, then 2
+  // months at 56 days; 12 months, then a year at 365. Rounded, so 730 days is 2 years.
+  const span =
+    n < 14
+      ? plural(n, "day")
+      : n < 56
+        ? plural(Math.floor(n / 7), "week")
+        : n < 365
+          ? plural(Math.round(n / 30.44), "month")
+          : plural(Math.round(n / 365.25), "year");
+  return `${span} ${past ? "before" : "ago"}`;
+}
+
 /** Noon on a past local day: a weigh-in logged while looking back at it. */
 export function noonOf(date: string): string {
   return parseDate(date).toISOString();

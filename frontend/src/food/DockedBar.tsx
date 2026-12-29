@@ -1,22 +1,22 @@
 // The docked bar (FOOD_TRACKER_PLAN.md F4; binding mock docs/mocks/food-tracker/health-tabs/
-// logging-flow.html frame 3, the owner's pick): four labeled columns across a full-width glass
-// bar, Photo filled as the action used most. It replaces F1's floating camera tile and Weight
-// pill, which were two shapes at two heights with meals sliding under them.
+// logging-flow.html frame 3, the owner's pick): three labeled columns across a full-width glass
+// bar. It replaces F1's floating camera tile and Weight pill, which were two shapes at two heights
+// with meals sliding under them. Add, filled, is the one way into a meal: photos start from the
+// composer's own Camera, beside the words (owner, 2026-12-29: "get rid of the camera button ...
+// that way I can actually type what I want easier").
 
-import { CameraIcon, PencilIcon, ScaleIcon, StarIcon } from "../components/icons";
+import { PlusIcon, ScaleIcon, StarIcon } from "../components/icons";
 
 export function DockedBar({
   onWeight,
   onFavourites,
-  onType,
-  onPhoto,
+  onAdd,
   cue = false,
 }: {
   onWeight: () => void;
   onFavourites: () => void;
-  onType: () => void;
-  onPhoto: () => void;
-  /** Opened from the Food shortcut where the camera needs the owner's own tap. */
+  onAdd: () => void;
+  /** Opened from the Food shortcut where the camera needs the owner's own tap: Add is it. */
   cue?: boolean;
 }) {
   return (
@@ -33,22 +33,16 @@ export function DockedBar({
         </span>
         Favorites
       </button>
-      <button type="button" className="food-dock-btn" aria-label="Type a meal" onClick={onType}>
-        <span className="food-dock-ico">
-          <PencilIcon />
-        </span>
-        Type
-      </button>
       <button
         type="button"
         className={`food-dock-btn food-dock-pri${cue ? " food-fab-cue" : ""}`}
-        aria-label="Photograph a meal"
-        onClick={onPhoto}
+        aria-label="Add a meal"
+        onClick={onAdd}
       >
         <span className="food-dock-ico">
-          <CameraIcon />
+          <PlusIcon />
         </span>
-        Photo
+        Add
       </button>
     </nav>
   );

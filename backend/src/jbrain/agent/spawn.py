@@ -117,10 +117,10 @@ def _handover_for(given: object, role: str) -> list[str] | str:
     """A `handover` argument as grant keys, each once, or why it is refused. A builder takes
     every artifact a key names (owner 2026-12-23: "Builders should be able to take all
     artifacts"): pictures (`img:`, `att:`), tracks (`music:`), made videos (`genvideo:`) and
-    narration (`narr:`); a reviewer takes pictures, which it looks at; a plain helper holds no
-    tool that reads any. A refusal names the exact change, so one retry lands: jerv took three
-    launches to hand a canvas render to a check (2026-12-23), the first refusal saying only
-    who may take one."""
+    narration (`narr:`); a reviewer takes pictures and made videos, which it looks at and
+    watches; a plain helper holds no tool that reads any. A refusal names the exact change, so
+    one retry lands: jerv took three launches to hand a canvas render to a check (2026-12-23),
+    the first refusal saying only who may take one."""
     if not isinstance(given, list):
         return f"`handover` is a list of at most {_MAX_HANDOVER} keys."
     keys = [handover_key(k) for k in given]
@@ -139,22 +139,22 @@ def _handover_for(given: object, role: str) -> list[str] | str:
     granted = list(dict.fromkeys(k for k in keys if k is not None))
     if len(granted) > _MAX_HANDOVER:
         return f"`handover` is a list of at most {_MAX_HANDOVER} keys."
-    beyond_pictures = any(not k.startswith(("img:", "att:")) for k in granted)
+    beyond_looking = any(not k.startswith(("img:", "att:", "genvideo:")) for k in granted)
     if role == "helper" and granted:
-        if beyond_pictures:
+        if beyond_looking:
             return (
                 'a helper cannot read what is handed over: give this task `"role": "builder"`'
-                " to use a track, video or narration."
+                " to use a track or narration."
             )
         return (
             'a helper cannot read what is handed over: give this task `"role": "reviewer"` to'
-            ' check or proofread the pictures, or `"role": "builder"` to make something with'
-            " them."
+            ' check the pictures or watch the video, or `"role": "builder"` to make something'
+            " with them."
         )
-    if role == "reviewer" and beyond_pictures:
+    if role == "reviewer" and beyond_looking:
         return (
-            'a reviewer looks only at pictures: give this task `"role": "builder"` to use a'
-            " track, video or narration, or leave it out."
+            'a reviewer looks at pictures and watches videos only: give this task `"role":'
+            ' "builder"` to use a track or narration, or leave it out.'
         )
     return granted
 
@@ -445,6 +445,19 @@ class _ChildResult:
     # The desk files it stashed this turn (name, version, size), listed with its summary so
     # jerv knows what to read rather than finding out from the pad.
     desk: tuple[str, ...] = ()
+
+
+async def _watches_video(router: Any) -> tuple[bool, bool]:
+    """Whether a child's `agent.turn` model takes a clip, and whether it watches one as
+    pictures instead, as an owner's turn on it is told (`api/agent.py`). A probe failure counts
+    it unable, which hides `watch_video` rather than costing the child its run."""
+    try:
+        sees = bool(await router.supports_video("agent.turn", SYSTEM_STRENGTH))
+        watches = bool(await router.watches_video("agent.turn", SYSTEM_STRENGTH))
+    except Exception:  # noqa: BLE001 — a routing probe must not cost the child its run
+        log.warning("spawn.video_probe_failed", exc_info=True)
+        return False, False
+    return sees, watches and not sees
 
 
 async def _sees_images(router: Any) -> bool:
@@ -807,8 +820,8 @@ class SpawnService:
             )
         if handover and not beside:
             return _refuse(
-                "this turn's helpers run one at a time, and a helper reads pictures only "
-                "beside you; look at it yourself, or drop `handover`."
+                "this turn's helpers run one at a time, and a helper reads what is handed over "
+                "only beside you; look at it yourself, or drop `handover`."
             )
         for name, n in sorted(wanted.items()):
             role = ROLES[name]
@@ -1541,7 +1554,13 @@ class SpawnService:
             # loop counted it blind and hid `view_images`, and jerv's seeing turn had no
             # `analyze_image` to pass down, so a reviewer handed a render had no way to look
             # (owner 2026-12-23, "reviewer couldn't see an image").
-            loop.see_tool_images(await _sees_images(self._router))
+            sees_images = await _sees_images(self._router)
+            loop.see_tool_images(sees_images)
+            # Likewise a clip: without it the loop hid `watch_video`, and a reviewer handed a
+            # render to check could not watch it (owner 2026-12-29).
+            if sees_images:
+                sees_clip, watches_stills = await _watches_video(self._router)
+                loop.see_tool_videos(sees_clip, stills=watches_stills)
             # A spoken turn's helper answers into that spoken reply, so it refuses what the
             # turn itself would.
             loop.speak_aloud(ctx.spoken)

@@ -49,6 +49,7 @@ install = _load("install", "install.py")
 worlds = _load("worlds", "worlds.py")
 bds = _load("bds", "bds.py")
 server = _load("mc_server", "server.py")
+botverbs = sys.modules["botverbs"]
 
 
 JBRAIN_PACK_ID = json.loads(
@@ -3191,6 +3192,25 @@ def test_the_bot_routes(monkeypatch: pytest.MonkeyPatch) -> None:
         assert code == 200 and got["status"] == "done"
         code, got = call(f"/bot/result/{vid}?wait_s=soon")
         assert code == 400
+        # A look's view, with the flat colors the renderer draws when it has no
+        # textures: None to see through.
+        assert call("/bot/view/v0000000000000000")[0] == 404
+        look = rig.bot.issue("look")
+        view = {
+            "o": [0, 60, 0],
+            "s": [1, 1, 2],
+            "p": ["stone", "glass"],
+            "r": botverbs.PAL[0] + botverbs.PAL[1],
+            "bot": {"x": 0, "y": 61, "z": 0, "d": [0, 0, 1]},
+            "ents": [],
+            "t": 100,
+        }
+        part = {"ev": "view", "id": look, "part": 0, "of": 1}
+        rig.bot.offer_view(json.dumps({**part, "data": json.dumps(view)}))
+        code, got = call(f"/bot/view/{look}")
+        assert code == 200 and got["p"] == ["stone", "glass"]
+        assert got["c"][0] is not None and got["c"][1] is None
+        assert got["clear"] == [False, True]
         monkeypatch.setattr(rig, "_bot_ready", lambda: None)
         code, got = call("/bot/verb", {"verb": "collect", "args": {"count": 99}})
         assert code == 400 and "block" in got["detail"]
@@ -3198,5 +3218,51 @@ def test_the_bot_routes(monkeypatch: pytest.MonkeyPatch) -> None:
         assert call("/bot/protect", {"points": []})[0] == 400  # no center
         code, got = call("/bot/pack", {"files": {"scripts/bot.js": "x"}})
         assert code == 409 and "isn't installed" in got["detail"]
+    finally:
+        httpd.shutdown()
+
+
+def test_the_texture_routes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    import urllib.error
+    import urllib.request
+
+    textures = sys.modules["textures"]
+    httpd, _get = _serve(monkeypatch, "s3cret")
+    base = f"http://127.0.0.1:{httpd.server_port}"
+
+    def call(path: str, body: dict[str, Any] | None = None) -> tuple[int, bytes]:
+        data = json.dumps(body).encode() if body is not None else None
+        req = urllib.request.Request(
+            base + path, data=data, headers={"Authorization": "Bearer s3cret"}
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                return resp.status, resp.read()
+        except urllib.error.HTTPError as exc:
+            return exc.code, exc.read()
+
+    try:
+        rig = server.RIG
+        assert rig is not None
+        started: list[bool] = []
+        rig.textures = textures.Textures(tmp_path / "textures")
+        monkeypatch.setattr(rig.textures, "_fetch", lambda: started.append(True))
+        code, body = call("/bot/textures")
+        assert code == 404 and b"POST /bot/textures" in body
+        assert json.loads(call("/status")[1])["textures"]["state"] == "missing"
+        code, body = call("/bot/textures", {})
+        assert code == 200 and json.loads(body)["state"] in ("fetching", "missing")
+        for th in threading.enumerate():
+            if th.name == "textures":
+                th.join(5)
+        assert started == [True]
+        (tmp_path / "textures").mkdir()
+        (tmp_path / "textures" / textures.BUNDLE).write_bytes(b"PK zip")
+        (tmp_path / "textures" / textures.META).write_text(
+            json.dumps({"tag": textures.TAG, "sha256": "ab", "files": 1})
+        )
+        code, body = call("/bot/textures")
+        assert code == 200 and body == b"PK zip"
+        assert json.loads(call("/status")[1])["textures"]["state"] == "ok"
     finally:
         httpd.shutdown()

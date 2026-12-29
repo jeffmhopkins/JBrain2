@@ -664,6 +664,19 @@ async def test_weight_round_trip(
         assert day["weight_avg7"] == 183.0
         assert day["last_weight"]["id"] == second["id"]
         assert day["kcal_avg28"] is None
+        assert day["weight_latest"]["id"] == second["id"]
+        # A later day without a weigh-in shows the newest before it; an earlier one, none of
+        # these, though the newest of all is still there for the sheet.
+        later = client.get(
+            "/api/food/day",
+            params={"date": (now + timedelta(days=3)).date().isoformat(), "tz_offset_minutes": 0},
+        ).json()
+        assert later["weight"] is None and later["weight_latest"]["id"] == second["id"]
+        earlier = client.get(
+            "/api/food/day",
+            params={"date": (now - timedelta(days=3)).date().isoformat(), "tz_offset_minutes": 0},
+        ).json()
+        assert earlier["weight_latest"] is None and earlier["last_weight"]["id"] == second["id"]
 
         assert client.delete(f"/api/food/weight/{second['id']}").status_code == 204
         assert client.delete(f"/api/food/weight/{second['id']}").status_code == 404

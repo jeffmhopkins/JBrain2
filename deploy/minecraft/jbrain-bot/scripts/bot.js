@@ -1336,7 +1336,93 @@ const verbs = {
   },
 };
 
+// ---- look (§B3) -------------------------------------------------------------------------
+// The one look being read: a few layers a tick, beside whatever verb is running.
+let looking;
+
+const lookStep = () => {
+  const l = looking;
+  if (!l) return;
+  try {
+    const b = live();
+    if (!b) {
+      looking = undefined;
+      return reply(l.q.id, "failed", { why: "no bot" });
+    }
+    const [x0, y0, z0] = l.box.o;
+    const [sx, sy, sz] = l.box.s;
+    const total = sx * sy * sz;
+    const end = Math.min(total, l.ids.length + R.LOOK_READS_PER_TICK);
+    for (let i = l.ids.length; i < end; i++) {
+      const x = x0 + (i % sx);
+      const z = z0 + (Math.floor(i / sx) % sz);
+      const y = y0 + Math.floor(i / (sx * sz));
+      let id;
+      try {
+        id = b.dimension.getBlock({ x, y, z })?.typeId;
+      } catch {
+        // Unloaded or past the build height: drawn as air.
+      }
+      l.ids.push(String(id ?? "minecraft:air").replace(/^minecraft:/, ""));
+    }
+    if (l.ids.length < total) return system.runTimeout(lookStep, 1);
+    looking = undefined;
+    sendView(b, l);
+  } catch (e) {
+    looking = undefined;
+    reply(l.q.id, "failed", { why: String(e?.message ?? e).slice(0, 200) });
+  }
+};
+
+// What is in the box besides blocks, by kind and place only: never a name or a name tag.
+const inBox = (box, p) =>
+  [0, 1, 2].every((k) => {
+    const v = Math.floor([p.x, p.y, p.z][k]);
+    return v >= box.o[k] && v < box.o[k] + box.s[k];
+  });
+const viewEntities = (b, box) => {
+  const out = [];
+  const round = (p) => ({ x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, z: Math.round(p.z * 10) / 10 });
+  for (const e of b.dimension.getEntities({ location: b.location, maxDistance: 64 })) {
+    if (out.length >= R.VIEW_ENTITIES_MAX) break;
+    if (e.id === b.id || ["minecraft:item", "minecraft:xp_orb", "minecraft:player"].includes(e.typeId)) continue;
+    if (inBox(box, e.location)) out.push({ k: e.typeId.replace(/^minecraft:/, ""), ...round(e.location) });
+  }
+  for (const p of world.getAllPlayers()) {
+    if (out.length >= R.VIEW_ENTITIES_MAX) break;
+    if (p.id !== b.id && p.dimension?.id === b.dimension.id && inBox(box, p.location)) out.push({ k: "player", ...round(p.location) });
+  }
+  return out;
+};
+
+const sendView = (b, l) => {
+  const { p, r } = R.encodeRuns(l.ids);
+  const d = b.getViewDirection();
+  const at = b.location;
+  const view = {
+    o: l.box.o,
+    s: l.box.s,
+    p,
+    r,
+    bot: { x: at.x, y: at.y, z: at.z, d: [d.x, d.y, d.z] },
+    ents: viewEntities(b, l.box),
+    t: world.getTimeOfDay(),
+  };
+  const parts = R.viewParts(JSON.stringify(view));
+  if (!parts) return reply(l.q.id, "refused", { why: "too varied: a smaller look fits" });
+  parts.forEach((data, part) => emit({ ev: "view", id: l.q.id, part, of: parts.length, data }));
+  reply(l.q.id, "done", { count: parts.length });
+};
+
 const ops = {
+  look(q) {
+    const b = live();
+    if (!b) return reply(q.id, "failed", { why: "no bot" });
+    if (looking) return reply(q.id, "refused", { why: "a look is already being read" });
+    looking = { q, box: R.lookBox(b.location, b.getViewDirection(), q), ids: [] };
+    reply(q.id, "running", { verb: "look" });
+    system.runTimeout(lookStep, 1);
+  },
   spawn(q) {
     if (live()) return reply(q.id, "failed", { why: "already spawned" });
     // A script /reload drops the handle but may leave the old body standing: found by

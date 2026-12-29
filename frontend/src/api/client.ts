@@ -12102,6 +12102,19 @@ export const api = {
     return (await response.json()) as AgentSession[];
   },
 
+  /** One chat, shaped as the list shows it; null when there is no such chat. A notification's
+   * tap opens from this, not from the whole list, which takes seconds once chats number in the
+   * thousands. */
+  async getSession(id: string): Promise<AgentSession | null> {
+    try {
+      const response = await request(`/api/sessions/${encodeURIComponent(id)}`);
+      return (await response.json()) as AgentSession;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) return null;
+      throw e;
+    }
+  },
+
   async createSession(body: SessionCreate): Promise<AgentSession> {
     const response = await request("/api/sessions", jsonInit("POST", body));
     return (await response.json()) as AgentSession;

@@ -182,8 +182,8 @@ class FakeAgentSessions:
             info = replace(info, future_tasks_listed=listed)
         self._by_id[session_id] = info
 
-    async def list(self, ctx):  # type: ignore[no-untyped-def]
-        return list(self._by_id.values())
+    async def list(self, ctx, only=None):  # type: ignore[no-untyped-def]
+        return [i for i in self._by_id.values() if only is None or i.id == only]
 
     async def get(self, ctx, session_id):  # type: ignore[no-untyped-def]
         return self._by_id.get(session_id)
@@ -3057,6 +3057,20 @@ def test_create_and_list_sessions(
     assert [s["title"] for s in listed.json()] == ["labs"]
 
 
+def test_one_session_reads_as_its_list_row(client: TestClient, repo: FakeAuthRepo) -> None:
+    login(client, repo)
+    sid = client.post("/api/sessions", json={"title": "labs"}).json()["id"]
+    client.post("/api/sessions", json={"title": "other"})
+    one = client.get(f"/api/sessions/{sid}")
+    assert one.status_code == 200
+    assert one.json() == next(s for s in client.get("/api/sessions").json() if s["id"] == sid)
+    assert client.get("/api/sessions/00000000-0000-4000-8000-000000000000").status_code == 404
+
+
+def test_one_session_requires_owner(client: TestClient) -> None:
+    assert client.get("/api/sessions/00000000-0000-4000-8000-000000000000").status_code == 401
+
+
 def test_a_chat_from_the_power_button_sheet_is_marked(
     client: TestClient, repo: FakeAuthRepo, sessions_store: FakeAgentSessions
 ) -> None:
@@ -3503,7 +3517,7 @@ def test_chat_runs_the_selected_agents_prompt_and_only_its_tools(
     assert call["system"] == AGENTS["jerv"].prompt
     assert {t.name for t in call["tools"]} == {"web_search", "web_fetch"}
     # The run carries its version.
-    assert ("sess-j", "agent-jerv-v138") in client.app.state.agent_runlog.started  # type: ignore[attr-defined]
+    assert ("sess-j", "agent-jerv-v139") in client.app.state.agent_runlog.started  # type: ignore[attr-defined]
 
 
 def test_a_builders_session_takes_no_chat_turn(

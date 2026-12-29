@@ -1036,9 +1036,11 @@ the model asks for, the frames of a goal's time-lapse, and a picture the owner a
 - The wrapper adds each palette id's flat color from `blockcolors.color` (and `CLEAR`
   for see-through blocks) to the view it serves on `GET /bot/view/{id}`. So the backend
   needs no color table of its own.
-- **B3a's box check:** the longest `console.log` line BDS passes uncut (2k, 4k, 8k). If
-  longer lines survive, parts grow and there are fewer of them. Written here and in
-  `MINECRAFT_HOME_TEST.md`.
+- **B3a's box check (answered 2026-12-29, by pack push in the test world):** a
+  4,700-character `console.log` line came through BDS's log whole, so 1,700 is well
+  inside what survives. Parts stay at 1,700 for now. The default box at the test world's
+  spawn (dark oak forest) was 40 palette ids and 3 parts, read and sent in under a
+  second, and the renderer drew it from those parts.
 
 **The renderer (backend, `jbrain/minecraft/render.py`).**
 - A vectorized numpy ray caster (DDA through the box's grid) and Pillow. It shades the
@@ -1062,15 +1064,23 @@ the model asks for, the frames of a goal's time-lapse, and a picture the owner a
   colors where it doesn't. Mojang publishes the textures in `Mojang/bedrock-samples`
   under the Minecraft EULA, so they are **never committed to this repo**. Tests use
   synthetic 16 × 16 PNGs, never Mojang's.
-- The sidecar downloads one pinned `bedrock-samples` tag's tarball (sha256-pinned, and
-  large, so streamed with stdlib `tarfile`, never unpacked whole) into its data volume, on install and on Ops → Update,
-  as it does BDS. It keeps only `textures/blocks/`, `blocks.json` and
-  `terrain_texture.json`, and serves them on `GET /bot/textures`.
-- The backend maps blocks to face textures with those two JSON files. It crops a
-  flipbook's first frame (water, lava, magma) and tints grass, leaves, vines and water
-  with the plains tint, as the wreck spike's `spikes/minecraft-spawn-wreck/prep_tex.py`
-  does. It caches the result through the storage abstraction.
-- `GET /minecraft` reports `textures: ok|missing|failed`, and a debug route fetches
+- The sidecar (`deploy/minecraft/textures.py`) downloads one pinned `bedrock-samples`
+  tag's tarball (sha256-pinned, and large, so streamed with stdlib `tarfile`, never
+  unpacked whole) into its data volume, on its start when the pinned tag isn't kept (so a
+  new pin arrives with Ops → Update), beside the BDS install rather than in its way. It
+  keeps only `textures/blocks/` (color pictures, no PBR maps), `blocks.json` and
+  `terrain_texture.json`, as one zip of about 1.3 MB written in one rename once the whole
+  stream matched the pin, and serves it on `GET /bot/textures`.
+- The backend (`jbrain/minecraft/textures.py`) maps blocks to face textures (top, side,
+  bottom) with those two JSON files. It prefers a block's `carried_textures`, which come
+  already tinted, crops a flipbook's first frame (lava, magma), tints the gray grass,
+  leaves and vines that have no carried picture with the plains colors, as the wreck
+  spike's `prep_tex.py` does, and fills a leaf's see-through texels with its own color,
+  darker, since the camera draws every solid block as a cube. Water keeps the renderer's
+  see-through tint. The zip is cached through the storage abstraction (namespace
+  `minecraft-textures`, by its digest) and the atlas is built from it in memory, in about
+  0.2 s.
+- `GET /minecraft` reports `textures: ok|fetching|missing|failed`, and a debug route fetches
   them again. A box without them still renders, in flat colors.
 
 **The model's view: `bot_look`.**
@@ -1135,12 +1145,31 @@ the model asks for, the frames of a goal's time-lapse, and a picture the owner a
 **Limits:** test world only until B5, like every op of the bot pack. One look at a time.
 No player text in a view.
 
+**B3a's first cut (in review).** The `look` op, the wrapper's `Views` store (parts kept off
+the log ring, the console replies and the printed log), `GET /bot/view/{id}` with flat
+colors, the renderer with both cameras (block edges drawn darker so flat colors read as
+blocks; the chase camera backs off at head height, then up, and cuts away whole blocks
+from the bot's feet up that stand between it and the bot), and
+`POST /api/debug/minecraft/bot/look`. The debug verb list also gains `strip_mine`, which
+B1c left out.
+
+**B3b, the textures (in review).** The sidecar's fetch and `GET`/`POST /bot/textures`,
+the backend's atlas, textured faces in both cameras (the darker block edges stay for
+flat-colored blocks only), `GET`/`POST /api/debug/minecraft/bot/textures`, and the debug
+look's `textures` switch. Every block in the test world's spawn look (39, besides air)
+draws textured; `blocks.json` keys a few blocks by old names (`seaLantern`), which an
+alias table covers. Rendering costs the same with textures as without. Review folded in:
+the stream is bounded (bytes and a deadline) before the pin is checked, one fetch runs at
+a time, the backend caps the zip's JSON, unpacked size and picture count, Pillow decodes
+PNG and TGA only, a set that won't build draws flat (and isn't rebuilt on every look),
+looks stay textured during a refetch, and side faces read unmirrored.
+
 **Built in steps:** B3a the `look` op, the wrapper's view store and the renderer in flat
 colors, with the debug look route and the line-length check; B3b textures; B3c
 `bot_look` and the image floor; B3d recording, the video, `app.bot_media` and its sweep.
 
 **Done when:**
-- the line-length check is answered and written here;
+- the line-length check is answered and written here (done);
 - a goal on the box makes a time-lapse the owner can play;
 - a strip mine's time-lapse shows the bot, not stone;
 - a goal where the model calls `bot_look` answers with something only the picture
