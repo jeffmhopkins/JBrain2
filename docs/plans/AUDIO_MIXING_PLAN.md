@@ -1,6 +1,6 @@
 # Audio mixing for generated videos: loudness, riding, ducking, a limiter, and a check
 
-> **Status:** In progress · **Last verified:** 2026-12-29 (a page's audio reactions read a master out of every song it plays, §Several songs; prior: 2026-12-28) — M0 measured, M1 and M2 built in one PR (`video/mix.py`, the `audio_check` column, the card's sound line); M3 is tuning real videos on the box · **Waves:** M0✅ M1✅ M2✅ M3◻️
+> **Status:** In progress · **Last verified:** 2026-12-29 — M0 measured, M1 and M2 built in one PR (`video/mix.py`, the `audio_check` column, the card's sound line); M3 is tuning real videos on the box · **Waves:** M0✅ M1✅ M2✅ M3◻️
 
 Jeff (2026-12-21): "We need to add audio effects for video generation capability. Specifically
 looking for compression, agc, ducking, mixing over time etc. This way we can generate a
