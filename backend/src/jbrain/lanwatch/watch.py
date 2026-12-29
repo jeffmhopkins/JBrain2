@@ -27,8 +27,8 @@ import ipaddress
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
-from typing import Any, Protocol
+from datetime import UTC, datetime, timedelta
+from typing import Any, NamedTuple, Protocol
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import structlog
@@ -58,6 +58,10 @@ FAST_SETTLE_S = 1.5
 # broadcasts on, so the listener can be deaf to one device and not another).
 FAST_BACKUP_INTERVAL_S = 15.0
 HEARD_TRUST_S = 86400.0
+# ...and only while the listener is hearing frames at all. A home LAN carries ARP every few
+# seconds, so ten minutes of none is a listener gone deaf (an interface it no longer sees,
+# a child process wedged) that hasn't said so: the fast lane goes back to 2 s.
+LISTENER_QUIET_S = 600.0
 # The listener's long poll, how old a sighting may be to count, and how long to wait before
 # asking again when there's nothing to ask about or the listener can't hear.
 SEEN_WAIT_S = 25.0
@@ -433,23 +437,49 @@ async def run_fast_loop(
 
 
 class Hearing:
-    """Whether the sidecar's listener has delivered a sighting lately, which sets the fast
-    lane's pace."""
+    """Whether the sidecar's listener can be trusted to hear a return, which sets the fast
+    lane's pace: it has delivered a sighting in the last day, and it has heard some frame on
+    the LAN in the last LISTENER_QUIET_S."""
 
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         self._clock = clock
         self.at: float | None = None
+        self._alive_until = 0.0
 
     def heard(self) -> None:
-        self.at = self._clock()
+        now = self._clock()
+        self.at = now
+        self._alive_until = max(self._alive_until, now + LISTENER_QUIET_S)
+
+    def listener(self, report: object) -> None:
+        """The listener's own health, from a poll's answer: {frames_seen, last_frame_ago_s}.
+        No frame ever, or no report, is a listener not to rely on."""
+        ago = report.get("last_frame_ago_s") if isinstance(report, dict) else None
+        if isinstance(ago, bool) or not isinstance(ago, int | float) or not ago >= 0:
+            self._alive_until = 0.0
+            return
+        self._alive_until = self._clock() - ago + LISTENER_QUIET_S
+
+    def deaf(self) -> None:
+        self._alive_until = 0.0
 
     def fast_interval(self) -> float:
-        trusted = self.at is not None and self._clock() - self.at < HEARD_TRUST_S
+        now = self._clock()
+        trusted = self.at is not None and now - self.at < HEARD_TRUST_S and now < self._alive_until
         return FAST_BACKUP_INTERVAL_S if trusted else FAST_INTERVAL_S
 
 
 class Listener(Protocol):
     async def seen(self, macs: list[str], since: int, wait_s: float) -> dict[str, Any]: ...
+
+
+class Seen(NamedTuple):
+    changes: list[Change]
+    # The cursor to ask from next, and the offline MACs this poll asked about.
+    cursor: int
+    heard: int
+    away: frozenset[str]
+    listener: object = None
 
 
 def _sighting_ip(raw: object) -> str | None:
@@ -471,33 +501,48 @@ async def seen_once(
     allowed: Callable[[SessionContext, datetime], Awaitable[bool]] | None = None,
     now: datetime | None = None,
     wait_s: float = SEEN_WAIT_S,
-) -> tuple[list[Change], int, int] | None:
-    """One long poll of the listener for the offline devices: (the changes, the next cursor,
-    how many fresh sightings it delivered), or None when there's nothing to ask about
-    (nothing offline, or location sharing off). Raises LanwatchError if the sidecar refused.
+    away_before: frozenset[str] | None = None,
+) -> Seen | None:
+    """One long poll of the listener for the offline devices, or None when there's nothing
+    to ask about (nothing offline, or location sharing off). Raises LanwatchError if the
+    sidecar refused.
 
-    A sighting of an offline device is applied as it is, without a confirming probe: the
-    device sent a DHCP request or an ARP frame from its own MAC on the house's network, which
-    is the same evidence a probe would wait for (an ARP answer), a second sooner and without
-    queueing for the sidecar's one check at a time. It goes through the round's own `_apply`,
-    under the shared lock, against the devices read again there, so a return the round or
-    the fast lane already applied is not applied twice."""
+    The cursor is the sidecar's count of every sighting it kept, not only these devices':
+    a device that just went offline may have been heard while an earlier poll (not asking
+    about it) moved the cursor past that, so a device not in `away_before` starts the poll
+    over from 0. A sighting from before the box decided a device was offline (its
+    `state_since`) is never news.
+
+    A fresh sighting of an offline device is applied as it is, without a confirming probe.
+    The sidecar keeps a frame only if its Ethernet source is the MAC it names (an ARP
+    sender, a DHCP client not relayed), so it is the device itself on the house's network,
+    a second or so after it joined, which a probe would only confirm later and through the
+    sidecar's one check at a time. It goes through the round's own `_apply`, under the
+    shared lock, against the devices read again there, so a return the round or the fast
+    lane already applied is not applied twice."""
     away = [d for d in await store.list(ctx) if d.online is False]
     if not away or (allowed is not None and not await allowed(ctx, datetime.now(UTC))):
         return None
+    asking = frozenset(d.mac for d in away)
+    if away_before is not None and not asking <= away_before:
+        cursor = 0
     answer = await listener.seen([d.mac for d in away], cursor, wait_s)
     nxt = answer.get("cursor")
     cursor = nxt if isinstance(nxt, int) and not isinstance(nxt, bool) else 0
-    fresh: dict[str, str | None] = {}
+    report = answer.get("listener")
+    at_now = now or datetime.now(UTC)
+    fresh: dict[str, tuple[str | None, datetime]] = {}
     for row in answer.get("sightings") or []:
         if not isinstance(row, dict):
             continue
         ago = row.get("ago_s")
-        if not isinstance(ago, int | float) or ago > SEEN_FRESH_S:
+        if isinstance(ago, bool) or not isinstance(ago, int | float) or not ago >= 0:
             continue
-        fresh[str(row.get("mac"))] = _sighting_ip(row.get("ip"))
+        if ago > SEEN_FRESH_S:
+            continue
+        fresh[str(row.get("mac"))] = (_sighting_ip(row.get("ip")), at_now - timedelta(seconds=ago))
     if not fresh:
-        return [], cursor, 0
+        return Seen([], cursor, 0, asking, report)
     # The poll waited up to 25 s: sharing may have been switched off meanwhile.
     if allowed is not None and not await allowed(ctx, datetime.now(UTC)):
         return None
@@ -506,7 +551,10 @@ async def seen_once(
         for d in await store.list(ctx):
             if d.mac not in fresh or d.online is not False:
                 continue
-            ip = fresh[d.mac] or d.last_ip
+            ip, heard_at = fresh[d.mac]
+            if d.state_since is not None and heard_at <= d.state_since:
+                continue
+            ip = ip or d.last_ip
             if ip is None:
                 continue
             try:
@@ -516,7 +564,7 @@ async def seen_once(
                 continue
             if change is not None:
                 changes.append(change)
-    return changes, cursor, len(fresh)
+    return Seen(changes, cursor, len(fresh), asking, report)
 
 
 async def run_seen_loop(
@@ -537,6 +585,7 @@ async def run_seen_loop(
     hear (no CAP_NET_RAW, an older sidecar) it asks again a minute later, and the fast lane
     alone watches for returns."""
     cursor = 0
+    away: frozenset[str] | None = None
     deaf = False
     while True:
         wait = 0.0
@@ -546,11 +595,16 @@ async def run_seen_loop(
             car = sidecar()
             out = None
             if ctx is not None and car is not None:
-                out = await seen_once(store, car, ctx, cursor=cursor, lock=lock, allowed=allowed)
+                out = await seen_once(
+                    store, car, ctx, cursor=cursor, lock=lock, allowed=allowed, away_before=away
+                )
             if out is None or ctx is None:
+                # Nothing offline (or sharing off): whatever goes offline next starts over.
+                away = frozenset()
                 wait = SEEN_IDLE_S
             else:
-                changes, cursor, heard = out
+                changes, cursor, heard, away = out.changes, out.cursor, out.heard, out.away
+                hearing.listener(out.listener)
                 if deaf:
                     log.info("lan.listener_hearing")
                     deaf = False
@@ -568,6 +622,7 @@ async def run_seen_loop(
                 if not deaf:
                     log.info("lan.listener_deaf", error=str(exc))
                 deaf = True
+                hearing.deaf()
                 wait = SEEN_DEAF_S
             else:
                 log.debug("lan.seen_failed", error=str(exc))

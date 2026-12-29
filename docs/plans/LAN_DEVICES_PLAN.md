@@ -28,7 +28,7 @@ home").
 
 **`lanwatch`, a sidecar on the host network** (`deploy/lanwatch`), kept small and alone
 because it is the one container whose job is to look at the LAN: our own stdlib code, no
-capability once it is serving (L5's listener opens its socket first, below), read-only, no
+capability once it is serving (L5's listener child holds one socket, below), read-only, no
 data, its port on the docker bridge gateway only with its own
 token (`lanwatch.token`, in a volume holding nothing else). A check nudges every address
 on the LAN's subnet with an empty UDP datagram, which makes the kernel ARP for it (a
@@ -57,25 +57,45 @@ In the host's network namespace, that capability lets a process open a packet so
 read every frame on every interface (anyone's web, DNS and mail traffic that crosses the
 box's link), and send forged frames. The code limits it like this, and no further:
 
-- **It is held for milliseconds.** Docker gives a non-root user no capability (it sets no
-  ambient capabilities, and with `no-new-privileges` the kernel ignores a file capability),
-  so the container starts as root with exactly `NET_RAW`, `SETUID` and `SETGID` (no
-  `DAC_OVERRIDE`: that root can't read the token). `server.py` opens one socket and becomes
-  uid 1000 for good, which clears every capability, and refuses to serve if `CapEff` isn't
-  zero after. The process answering requests can't open another socket or send a frame on
-  this one beyond what it already could; an exploit of it gets uid 1000 with nothing.
-- **The kernel filters before the process sees anything.** The socket has a classic BPF
-  filter attached before it is bound (`hear.BPF_PROGRAM`, tested byte for byte), passing
-  only ARP and unfragmented IPv4 UDP to port 67 (DHCP requests). Web, DNS and everything
-  else a device says never reaches the process.
-- **Only watched MACs are kept.** A frame from a MAC the backend hasn't registered is
-  dropped in the read loop, unlogged. For a registered MAC only its latest sighting (MAC,
-  the address it asked for or announced, the frame's kind, when) is kept, in memory, and
+- **The capability is held for milliseconds.** Docker gives a non-root user no capability
+  (it sets no ambient capabilities, and with `no-new-privileges` the kernel ignores a file
+  capability), so the container starts as root with exactly `NET_RAW`, `SETUID` and
+  `SETGID` (no `DAC_OVERRIDE`: that root can't read the token; `test_lanwatch_hear.py`
+  pins the grant). `server.py` opens one packet socket, attaches the filter and locks it,
+  and forks. Each side then gives up root for good, which clears every capability, and
+  refuses to go on if it didn't (`drop_privileges`: no permitted, effective or ambient
+  capability, every real, effective and saved uid and gid the new one, no groups).
+- **The server answering requests holds no raw socket.** It closes its copy before it
+  drops to uid 1000 (the api's, for the token), and hears the listener only over a
+  socketpair, checking each message again (a MAC, an address, a kind it knows). An exploit
+  of it gets uid 1000 with nothing on the LAN it didn't already have.
+- **The listener child is uid 1001 with one socket.** It can't open another, read the token
+  (0600, uid 1000), or signal or trace the server (another uid). Its filter is locked
+  (`SO_LOCK_FILTER`), so it can't widen what the socket passes. What it can still do with
+  that socket is send frames on the LAN; that is the whole of what is left. It takes no
+  input from the network but the frames the filter passes, and parses those with short,
+  bounded code (fixed offsets, length-checked, a frame that won't parse skipped).
+- **The kernel filters before any process sees anything.** The filter (`hear.BPF_PROGRAM`,
+  tested byte for byte) passes only ARP and unfragmented IPv4 UDP to port 67 (DHCP
+  requests). Web, DNS and everything else a device says never reaches the listener. The
+  socket is bound to every interface under it, and a frame counts only if it came in on
+  the LAN interface as it is now (looked up again every minute), so the docker bridges'
+  own ARP never counts.
+- **Only a device's own frame counts.** An ARP frame counts only if its Ethernet source is
+  the sender it names, a DHCP request only if its Ethernet source is its client (unless a
+  relay sent it on). An access point answering ARP for a dozing client (proxy ARP) does it
+  from its own MAC, which is not the client arriving. An address off the LAN's subnet (a
+  phone asking for its last network's address) is dropped; the sighting still counts.
+- **Only watched MACs are kept.** A sighting of a MAC the backend hasn't registered is
+  dropped, unlogged. The backend registers only its offline devices, and the debug twin
+  only a MAC the owner watches; at most 256 are registered at once. For a registered MAC
+  only its latest sighting (MAC, address, the frame's kind, when) is kept, in memory, and
   dropped a minute after the backend stops renewing it (location sharing off, the api
   down). Nothing is written or logged.
 - **What it can't stop.** Anyone on the LAN can send ARP or DHCP from a watched phone's MAC,
-  and the box would record that phone as home. That is equally true of the probes, which
-  trust an ARP answer, so it is no new weakness; the watch was never an authentication.
+  Ethernet source included, and the box would record that phone as home. That is equally
+  true of the probes, which trust an ARP answer from that MAC, so it is no new weakness; the
+  watch was never an authentication.
 
 ## Waves
 
@@ -174,11 +194,18 @@ box's link), and send forged frames. The code limits it like this, and no furthe
   long poll of up to 25 s that answers as soon as one is heard, outside the one-check lock,
   and registers the MACs asked about. The api long-polls it for the offline devices
   (`watch.run_seen_loop`) and applies a fresh sighting directly, through the same `_apply`
-  under the shared lock, with the devices read again there: a DHCP request or ARP frame from
-  the device's own MAC is the evidence a probe would wait for, a second sooner, and a probe
-  would queue behind the round. Location sharing off, it asks nothing and applies nothing.
-  The 2 s fast lane stays as the backup, and backs off to every 15 s once the listener has
-  delivered a sighting in the last day (a mesh access point may not pass a phone's
-  broadcasts on; to be checked on the real box with `POST /api/debug/lan/seen`). Without
-  CAP_NET_RAW, `/seen` is a 503 and the api asks again a minute later, on the fast lane
-  meanwhile.
+  under the shared lock, with the devices read again there. No confirming probe: a frame
+  the device itself put on the house's network (its own Ethernet source, above) is the
+  device present a second or so after it joined, which a probe would only confirm later
+  and in the sidecar's queue behind the round. A sighting from before the box decided the
+  device was offline is never news, and a device newly offline asks from the start (the
+  cursor counts every device's sightings). Location sharing off, it asks nothing and
+  applies nothing. The 2 s fast lane stays as the backup, and backs off to every 15 s only
+  while the listener has delivered a sighting in the last day and reports hearing some
+  frame in the last 10 minutes (each `/seen` answer carries `{frames_seen,
+  last_frame_ago_s}`; a mesh access point may not pass a phone's broadcasts on, to be
+  checked on the real box with `POST /api/debug/lan/seen`). Without CAP_NET_RAW, or with
+  the listener process gone, `/seen` is a 503 and the api asks again a minute later, on
+  the 2 s fast lane meanwhile. The screens' stream ends after 30 minutes and reopens, and at
+  most 16 are open at once (then a 429); a burst of events is one re-read (250 ms), and the
+  reopening backoff resets only after a stream has stayed up 30 s.

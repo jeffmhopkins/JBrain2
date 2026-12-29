@@ -649,8 +649,19 @@ class Ear:
         return a
 
 
-def _heard(mac: str = MAC, ip: str | None = "192.168.1.54", ago: float = 0.4, cursor: int = 1):
-    return {"ok": True, "cursor": cursor, "sightings": [{"mac": mac, "ip": ip, "ago_s": ago}]}
+def _heard(
+    mac: str = MAC,
+    ip: str | None = "192.168.1.54",
+    ago: float = 0.4,
+    cursor: int = 1,
+    frame_ago: float | None = 0.1,
+):
+    return {
+        "ok": True,
+        "cursor": cursor,
+        "sightings": [{"mac": mac, "ip": ip, "ago_s": ago}],
+        "listener": {"frames_seen": 40, "last_frame_ago_s": frame_ago},
+    }
 
 
 async def test_a_sighting_of_an_offline_device_is_applied_once() -> None:
@@ -658,9 +669,8 @@ async def test_a_sighting_of_an_offline_device_is_applied_once() -> None:
     ear = Ear(_heard(ip="192.168.1.77"))
     out = await watch.seen_once(store, ear, CTX, cursor=0, lock=asyncio.Lock(), now=NOW)  # pyright: ignore[reportArgumentType]
     assert out is not None
-    changes, cursor, heard = out
-    assert [(c.device.mac, c.transition) for c in changes] == [(MAC, "online")]
-    assert (cursor, heard) == (1, 1)
+    assert [(c.device.mac, c.transition) for c in out.changes] == [(MAC, "online")]
+    assert (out.cursor, out.heard, out.away) == (1, 1, frozenset({MAC}))
     # Only the offline device is asked about; its new address is kept.
     assert ear.asked == [([MAC], 0, watch.SEEN_WAIT_S)]
     assert store.calls == [("seen", MAC, "192.168.1.77")]
@@ -796,9 +806,66 @@ def test_the_fast_lane_backs_off_only_after_a_sighting_in_the_last_day() -> None
     assert hearing.fast_interval() == watch.FAST_INTERVAL_S
     hearing.heard()
     t["v"] = watch.HEARD_TRUST_S - 1
+    hearing.listener({"frames_seen": 9, "last_frame_ago_s": 1.0})
     assert hearing.fast_interval() == watch.FAST_BACKUP_INTERVAL_S
     t["v"] = watch.HEARD_TRUST_S + 1
     assert hearing.fast_interval() == watch.FAST_INTERVAL_S
+
+
+def test_a_listener_hearing_no_frames_is_not_trusted() -> None:
+    t = {"v": 0.0}
+    hearing = watch.Hearing(lambda: t["v"])
+    hearing.heard()
+    assert hearing.fast_interval() == watch.FAST_BACKUP_INTERVAL_S
+    # Ten minutes of no frame at all on the LAN: back to 2 s, though it heard one today.
+    t["v"] = watch.LISTENER_QUIET_S + 1
+    assert hearing.fast_interval() == watch.FAST_INTERVAL_S
+    hearing.listener({"frames_seen": 9, "last_frame_ago_s": 2.0})
+    assert hearing.fast_interval() == watch.FAST_BACKUP_INTERVAL_S
+    hearing.listener({"frames_seen": 9, "last_frame_ago_s": watch.LISTENER_QUIET_S})
+    assert hearing.fast_interval() == watch.FAST_INTERVAL_S
+    for bad in (None, {}, {"last_frame_ago_s": None}, {"last_frame_ago_s": True}):
+        hearing.listener({"frames_seen": 9, "last_frame_ago_s": 2.0})
+        hearing.listener(bad)
+        assert hearing.fast_interval() == watch.FAST_INTERVAL_S, bad
+    hearing.listener({"frames_seen": 9, "last_frame_ago_s": 2.0})
+    hearing.deaf()
+    assert hearing.fast_interval() == watch.FAST_INTERVAL_S
+
+
+async def test_a_device_newly_offline_asks_from_the_start() -> None:
+    store = Applied(_device(online=False), _device(TV, online=False))
+    ear = Ear(
+        {"ok": True, "cursor": 7, "sightings": []}, {"ok": True, "cursor": 7, "sightings": []}
+    )
+    out = await watch.seen_once(
+        store,  # pyright: ignore[reportArgumentType]
+        ear,
+        CTX,
+        cursor=7,
+        lock=asyncio.Lock(),
+        away_before=frozenset({MAC}),
+    )
+    assert out is not None and out.away == frozenset({MAC, TV})
+    # The same devices still away: the cursor holds.
+    await watch.seen_once(
+        store,  # pyright: ignore[reportArgumentType]
+        ear,
+        CTX,
+        cursor=7,
+        lock=asyncio.Lock(),
+        away_before=out.away,
+    )
+    assert [since for _m, since, _w in ear.asked] == [0, 7]
+
+
+async def test_a_sighting_from_before_the_device_went_offline_is_no_news() -> None:
+    store = Applied(_device(online=False, state_since=NOW - timedelta(seconds=5)))
+    ear = Ear(_heard(ago=10), _heard(ago=2))
+    out = await watch.seen_once(store, ear, CTX, cursor=0, lock=asyncio.Lock(), now=NOW)  # pyright: ignore[reportArgumentType]
+    assert out is not None and out.changes == []
+    out = await watch.seen_once(store, ear, CTX, cursor=0, lock=asyncio.Lock(), now=NOW)  # pyright: ignore[reportArgumentType]
+    assert out is not None and [c.transition for c in out.changes] == ["online"]
 
 
 async def test_the_fast_lane_follows_its_pace(monkeypatch) -> None:

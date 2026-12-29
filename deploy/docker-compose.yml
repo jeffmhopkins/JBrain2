@@ -1519,12 +1519,15 @@ services:
     network_mode: host
     read_only: true
     cap_drop: [ALL]
-    # NET_RAW for the listener's one packet socket (deploy/lanwatch/hear.py: a kernel filter
-    # passes it ARP and DHCP requests only, and it keeps only watched MACs' sightings), and
-    # SETUID + SETGID to drop to uid 1000 right after opening it, which clears all three.
-    # Docker gives a non-root user no capability, and no-new-privileges voids a file
-    # capability, so the process has to start as root to hold NET_RAW at all
-    # (Dockerfile.lanwatch). Without NET_RAW it still runs, and the watch probes instead.
+    # NET_RAW to open the listener's one packet socket (deploy/lanwatch/hear.py: a kernel
+    # filter, locked, passes it ARP and DHCP requests only), and SETUID + SETGID to give up
+    # root right after: the process forks, the listener child keeps the socket as uid 1001,
+    # and the server answering requests closes it and becomes uid 1000. Each uid change from
+    # root clears all three capabilities, and server.drop_privileges refuses to go on if any
+    # is left. Docker gives a non-root user no capability, and no-new-privileges voids a file
+    # capability, so it has to start as root to hold NET_RAW at all (Dockerfile.lanwatch;
+    # test_lanwatch_hear.py pins this grant). Without NET_RAW it still runs, deaf, and the
+    # watch probes instead; without SETUID or SETGID it refuses to start.
     cap_add: [NET_RAW, SETUID, SETGID]
     security_opt: [no-new-privileges:true]
     environment:

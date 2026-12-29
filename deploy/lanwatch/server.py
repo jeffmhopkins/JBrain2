@@ -10,11 +10,17 @@ which needs a capability.
 
 CAP_NET_RAW, for hear.py's listener alone (L5). Docker can't hand a capability to a non-root
 user (it sets no ambient capabilities, and no-new-privileges makes the kernel ignore a file
-capability), so the process starts as root holding exactly NET_RAW, SETUID and SETGID, opens
-the one filtered packet socket, and then becomes uid 1000 for good, which clears every
-capability it had (`drop_privileges` checks that CapEff is zero, and refuses to serve
-otherwise). The open socket keeps working; the server answering requests can't open
-another, read a file root owns, or regain root.
+capability), so the process starts as root holding exactly NET_RAW, SETUID and SETGID and
+opens the one packet socket, its filter attached and locked. It then forks: the child keeps
+that socket and becomes LISTEN_AS_UID, the parent closes it and becomes RUN_AS_UID (the
+api's uid, for lanwatch.token). A full change of uid from root clears every capability,
+and `drop_privileges` checks that it did (no permitted, effective or ambient capability
+left, every real, effective and saved id the new one) or refuses to go on. So the server
+answering requests holds no raw socket, and the child holding one can't read the token,
+signal or trace the server (another uid), open a socket, or change its filter: all it can
+still do with that socket is send a frame on the LAN, and it takes no input but the frames
+the filter passes. The two talk over a socketpair, the child sending sightings one way
+(hear.listen and hear.receive).
 
 Its port is NOT for the LAN (jcontrol's rule): it listens on the docker bridge gateway
 alone, the address the api reaches as host.docker.internal, answers only peers on a docker
@@ -38,8 +44,10 @@ not hold every other caller's token.
                    out: {cursor, sightings: [{mac, ip, kind, ago_s}]}. It registers the
                    MACs as watched (only registered MACs are kept, and a registration
                    lapses a minute after the poll that renewed it). It never takes the
-                   one-check lock. 503 when the listener can't hear the LAN (no
-                   CAP_NET_RAW, no home network found at start).
+                   one-check lock. Each answer carries the listener's health,
+                   {frames_seen, last_frame_ago_s}. 503 when the listener can't hear
+                   the LAN (no CAP_NET_RAW, no home network found at start, the
+                   listener process gone); 429 past hear.MAX_WATCHED registered MACs.
     POST /discover {}
                    every device answering on the LAN now (lan.discover): address, MAC,
                    a private-MAC flag and a hostname where a reverse lookup answers.
@@ -86,8 +94,10 @@ _checking = threading.Lock()
 # rather than failing: the watch would otherwise read a busy sidecar as "can't see the
 # Wi-Fi", and the picker would refuse. Past this it is still a 429.
 LOCK_WAIT_S = 25.0
-# The uid the server runs as once the packet socket is open (the api's, for lanwatch.token).
+# The uid the server runs as once the packet socket is open (the api's, for lanwatch.token),
+# and the listener's own, so neither can read, signal or trace the other's process.
 RUN_AS_UID = 1000
+LISTEN_AS_UID = 1001
 # Long polls held at once: the watch holds one and a debug session another; past this a
 # poll is a 429 rather than a thread more (the compose file caps the container's threads).
 MAX_POLLS = 4
@@ -282,6 +292,8 @@ def seen_route(
         return _json(429, {"error": "too many polls are waiting already"})
     try:
         answer = seen(macs, since, min(hear.MAX_WAIT_S, max(0.0, float(timeout))))
+    except hear.Crowded:
+        return _json(429, {"error": f"more than {hear.MAX_WATCHED} devices are registered"})
     finally:
         _polls.release()
     if answer is None:
@@ -380,35 +392,46 @@ def serve(
 
 def start_ear(
     lan_of: Callable[[], lan.Lan | None] = lan.find_lan,
-    opener: Callable[[str], Any] = hear.open_ear,
+    opener: Callable[[], Any] = hear.open_ear,
 ) -> tuple[Any, str | None]:
     """The listener's socket, or None and why. Called while the process still holds
-    CAP_NET_RAW, before drop_privileges."""
-    found = lan_of()
+    CAP_NET_RAW, before drop_privileges. Any failure here is a listener that can't hear,
+    never a sidecar that won't start: the probes don't need it."""
+    try:
+        found = lan_of()
+    except Exception as exc:  # noqa: BLE001 - the reason is all a deaf listener needs
+        return None, f"couldn't look the home network up: {exc!r}"
     if found is None:
         return None, "no home network found when the sidecar started"
     try:
-        return opener(found.iface), None
+        return opener(), None
     except PermissionError:
         return None, "no CAP_NET_RAW (the compose file grants it to this service)"
     except OSError as exc:
         return None, f"couldn't open the packet socket: {exc}"
 
 
-def cap_eff(status_path: str = "/proc/self/status") -> int | None:
+def _status_fields(status_path: str) -> dict[str, int]:
+    out: dict[str, int] = {}
     try:
         with open(status_path) as f:
             for row in f:
-                if row.startswith("CapEff:"):
-                    return int(row.split()[1], 16)
-    except (OSError, ValueError):
-        return None
-    return None
+                name, _, value = row.partition(":")
+                if name in ("CapPrm", "CapEff", "CapAmb"):
+                    out[name] = int(value.split()[0], 16)
+    except (OSError, ValueError, IndexError):
+        return {}
+    return out
+
+
+def cap_eff(status_path: str = "/proc/self/status") -> int | None:
+    return _status_fields(status_path).get("CapEff")
 
 
 def drop_privileges(uid: int = RUN_AS_UID, status_path: str = "/proc/self/status") -> None:
-    """Root becomes `uid` for good, which clears every capability; anyone else is left as
-    is. Refuses to go on as root, or with a capability left."""
+    """Root becomes `uid` (and gid `uid`, no other groups) for good, which clears every
+    capability; anyone else is left as is. Refuses to go on as root, with any id left
+    unchanged, or with a capability left in the permitted, effective or ambient set."""
     if os.geteuid() != 0:
         return
     try:
@@ -420,8 +443,67 @@ def drop_privileges(uid: int = RUN_AS_UID, status_path: str = "/proc/self/status
             f"[lanwatch] started as root without CAP_SETUID/CAP_SETGID, so it can't drop to"
             f" uid {uid}: {exc}"
         ) from exc
-    if os.geteuid() == 0 or cap_eff(status_path) != 0:
-        raise SystemExit("[lanwatch] a capability survived dropping root; refusing to serve")
+    caps = _status_fields(status_path)
+    if (
+        os.getresuid() != (uid, uid, uid)
+        or os.getresgid() != (uid, uid, uid)
+        or os.getgroups()
+        or any(caps.get(k) != 0 for k in ("CapPrm", "CapEff", "CapAmb"))
+    ):
+        raise SystemExit("[lanwatch] root or a capability survived the drop; refusing to go on")
+
+
+def _listener_child(ear: Any, conn: Any, server_pid: int) -> None:
+    """The forked listener: drop to its own uid before reading a single frame, then listen
+    until the server goes. Never returns: it must not run the server's code."""
+    code = 1
+    try:
+        drop_privileges(LISTEN_AS_UID)
+        ear.settimeout(1.0)
+        hear.listen(ear, conn.send, lan.find_lan, alive=lambda: os.getppid() == server_pid)
+        code = 0
+    except BaseException as exc:  # noqa: BLE001 - it exits either way; the log says why
+        print(f"[lanwatch] the listener stopped: {exc!r}", flush=True)
+    finally:
+        os._exit(code)
+
+
+def spawn_listener(
+    ear: Any,
+    fork: Callable[[], int] = os.fork,
+    child: Callable[[Any, Any, int], None] = _listener_child,
+) -> tuple[Any, int]:
+    """Fork the listener with the packet socket and return the server's end of their
+    socketpair and the child's pid. The server closes its copy of the packet socket here."""
+    server_end, listener_end = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+    parent = os.getpid()
+    pid = fork()
+    if pid == 0:
+        server_end.close()
+        child(ear, listener_end, parent)
+    ear.close()
+    listener_end.close()
+    return server_end, pid
+
+
+def hear_from(conn: Any, pid: int | None, waitpid: Callable[[int, int], Any] = os.waitpid) -> None:
+    """The server's thread reading the listener's sightings. When it ends, for any reason
+    (the child exited, a read failed), the listener is deaf, and /seen says so."""
+    global _deaf
+    try:
+        hear.receive(conn, _sightings)
+    except Exception as exc:  # noqa: BLE001 - the reason is the deaf state
+        _deaf = f"the listener stopped: {exc!r}"
+    else:
+        _deaf = "the listener stopped"
+    finally:
+        conn.close()
+        if pid is not None:
+            try:
+                waitpid(pid, 0)
+            except ChildProcessError:
+                pass
+    print(f"[lanwatch] not hearing the LAN: {_deaf}", flush=True)
 
 
 def main() -> None:
@@ -429,10 +511,13 @@ def main() -> None:
     address = bridge_address()
     if address is None:
         raise SystemExit("[lanwatch] no docker0 address: nowhere to listen")
-    ear, _deaf = start_ear()
+    ear, why = start_ear()
+    conn, pid = spawn_listener(ear) if ear is not None else (None, None)
     drop_privileges()
-    if ear is not None:
-        threading.Thread(target=hear.listen, args=(ear, _sightings), daemon=True).start()
+    _deaf = why
+    if conn is not None:
+        _deaf = None
+        threading.Thread(target=hear_from, args=(conn, pid), daemon=True).start()
         print("[lanwatch] hearing ARP and DHCP requests for watched devices", flush=True)
     else:
         print(f"[lanwatch] not hearing the LAN: {_deaf}", flush=True)

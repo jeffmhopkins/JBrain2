@@ -42,6 +42,16 @@ class Sharing:
         return SimpleNamespace(allows=lambda _at: self.on)
 
 
+class Watched:
+    """The owner's watched devices, as the debug twin of the long poll reads them."""
+
+    def __init__(self, *macs: str) -> None:
+        self.macs = macs
+
+    async def list(self, _ctx: Any) -> list[Any]:
+        return [SimpleNamespace(mac=m) for m in self.macs]
+
+
 OWNER_ID = "11111111-1111-4111-8111-111111111111"
 
 
@@ -60,6 +70,7 @@ def _request(token: bytes | None = b"lan-tok", sharing: bool = True) -> Any:
                 lanwatch_secrets=Secrets(token),
                 location_app_source=Sharing(sharing),
                 session_maker=object(),
+                lan_devices=Watched(MAC),
             )
         ),
         state=SimpleNamespace(),
@@ -126,6 +137,14 @@ async def test_the_listeners_long_poll_and_its_debug_twin(replies) -> None:
             _request(), SETTINGS, PRINCIPAL, debug_lanwatch.SeenIn(macs=["nope"])
         )
     assert err.value.status_code == 422
+    # A MAC the owner doesn't watch is never registered with the listener.
+    asked = len(seen)
+    with pytest.raises(HTTPException) as err:
+        await debug_lanwatch.lan_seen(
+            _request(), SETTINGS, PRINCIPAL, debug_lanwatch.SeenIn(macs=[MAC, "6a0000000002"])
+        )
+    assert err.value.status_code == 422 and "watched" in str(err.value.detail)
+    assert len(seen) == asked
     with pytest.raises(HTTPException) as err:
         await debug_lanwatch.lan_seen(_request(sharing=False), SETTINGS, PRINCIPAL, body)
     assert err.value.status_code == 409

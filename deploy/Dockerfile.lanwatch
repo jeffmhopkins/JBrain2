@@ -4,13 +4,15 @@
 # HOST NETWORK (compose): the LAN and the kernel's neighbor table exist only in the host's
 # network namespace. The nudge is a plain UDP send and the table is read over netlink.
 #
-# STARTS AS ROOT, on purpose, and is uid 1000 (the api's uid, so it can read the 0600
-# `lanwatch.token` the api mints into `lanwatch_secrets`) a moment later. The listener
-# (hear.py) needs CAP_NET_RAW for its one packet socket, and Docker gives a non-root user no
+# STARTS AS ROOT, on purpose, and is no longer root a moment later. The listener (hear.py)
+# needs CAP_NET_RAW for its one packet socket, and Docker gives a non-root user no
 # capability: it sets no ambient set, and with no-new-privileges the kernel ignores a file
 # capability (setcap) too. So compose grants root exactly NET_RAW, SETUID and SETGID (no
-# DAC override: root can't even read the token), server.py opens the socket and then drops
-# to uid 1000 for good, which clears every capability, and refuses to serve if one is left.
+# DAC override: root can't even read the token). server.py opens the socket, locks its
+# filter, and forks: the listener child keeps it as uid 1001, the server closes it and
+# becomes uid 1000 (the api's uid, so it can read the 0600 `lanwatch.token` the api mints
+# into `lanwatch_secrets`). Both drops clear every capability, and each refuses to go on
+# if one is left. There is no USER line for that reason (test_lanwatch_hear.py pins it).
 FROM python:3.12-slim
 
 # The token's folder, owned like the api's copy (backend/Dockerfile): whichever container

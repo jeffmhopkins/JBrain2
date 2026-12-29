@@ -74,14 +74,19 @@ async def lan_seen(
     request: Request, settings: SettingsDep, _p: DebugDep, body: SeenIn
 ) -> dict[str, Any]:
     """Has the sidecar's listener heard these devices arrive (DHCP or ARP from their MAC)?
-    A long poll of up to `timeout` s; ask with the phone's Wi-Fi off, then turn it on."""
+    A long poll of up to `timeout` s; ask with the phone's Wi-Fi off, then turn it on.
+    Only a watched device's MAC: asking registers it with the listener for a minute, and the
+    listener keeps nothing about a MAC the owner didn't choose."""
     request.state.debug_detail = f"lan seen x{len(body.macs)}"
     await require_sharing(request, await _sharing_ctx(request))
+    watched = {d.mac for d in await _store(request).list(_OWNER_CTX)}
     macs = []
     for m in body.macs:
         mac = normal_mac(m)
         if mac is None:
             raise HTTPException(422, f"not a hardware address: {m}")
+        if mac not in watched:
+            raise HTTPException(422, f"not a watched device's address: {m}")
         macs.append(mac)
     try:
         return await sidecar.for_app(request.app.state, settings).seen(
