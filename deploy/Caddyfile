@@ -54,10 +54,11 @@
 		# unauthenticated caller could otherwise stream an unbounded JSON body into the api.
 		# Scoped to exactly these paths, never /api/*, so uploads and imports keep their size.
 		# A seat link's guest (/api/rpg-seat/*) is a stranger too, whose body is read before
-		# its token is checked, so its moves are capped the same.
+		# its token is checked, so its moves are capped the same. A widget share's redraw
+		# reads no body, but a stranger can still send one.
 		@unauthed_post {
 			method POST
-			path /api/auth/session /api/intake/redeem /api/pairing/redeem /api/owner-devices/session /api/owner-devices/enroll /api/rpg-seat/*
+			path /api/auth/session /api/intake/redeem /api/pairing/redeem /api/owner-devices/session /api/owner-devices/enroll /api/rpg-seat/* /api/widget-share/*/redraw
 		}
 		request_body @unauthed_post {
 			max_size 64KB
