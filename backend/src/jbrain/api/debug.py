@@ -139,6 +139,7 @@ from jbrain.sdr.tuner import MAX_MHZ, TUNABLE_MIN_MHZ, nodes_in, out_of_range
 from jbrain.settings_store import SqlSettingsStore
 from jbrain.storage import BlobStore, FsOwnerKeyFiles
 from jbrain.tile_trackers import ids as tile_ids
+from jbrain.tile_trackers.listener import RadioHold
 from jbrain.tile_trackers.ring import TileRinger, outcome_text
 from jbrain.transcribe import STT_MODEL, SttClient
 from jbrain.web.fetch import WebFetcher, WebFetchError
@@ -3164,6 +3165,12 @@ class SdrCaptureOut(BaseModel):
     device_log: str
 
 
+# Time a debug scan may spend waiting out the listener's scan, plus its own listen, kept
+# under the tunnel's ~100 s edge limit.
+DEBUG_SCAN_BUDGET_S = 85.0
+DEBUG_SCAN_RETRY_S = 3.0
+
+
 class BleScanIn(BaseModel):
     seconds: int = Field(default=15, ge=3, le=60)
 
@@ -3183,15 +3190,24 @@ async def ble_scan(
 
     Synchronous, because the 60 s cap keeps it inside the tunnel's ~100 s edge limit."""
     request.state.debug_detail = f"ble scan {body.seconds}s"
-    try:
-        resp = await _supervisor(request).post(
-            "/ble/scan",
-            json={"seconds": body.seconds},
-            headers={"Authorization": f"Bearer {settings.supervisor_token}"},
-            timeout=body.seconds + 30.0,
-        )
-    except httpx.HTTPError as exc:
-        raise HTTPException(503, f"supervisor unreachable: {exc}") from exc
+    # The box's listener scans back to back: claim the radio so it stands aside, and wait
+    # out the scan it already has under way, inside the tunnel's limit.
+    hold = cast(RadioHold, request.app.state.tile_radio_hold)
+    with hold.claim():
+        deadline = time.monotonic() + max(0.0, DEBUG_SCAN_BUDGET_S - body.seconds)
+        while True:
+            try:
+                resp = await _supervisor(request).post(
+                    "/ble/scan",
+                    json={"seconds": body.seconds},
+                    headers={"Authorization": f"Bearer {settings.supervisor_token}"},
+                    timeout=body.seconds + 30.0,
+                )
+            except httpx.HTTPError as exc:
+                raise HTTPException(503, f"supervisor unreachable: {exc}") from exc
+            if resp.status_code != 409 or time.monotonic() >= deadline:
+                break
+            await asyncio.sleep(DEBUG_SCAN_RETRY_S)
     if resp.status_code != 200:
         raise HTTPException(resp.status_code, _supervisor_detail(resp))
     scan = cast(dict[str, Any], resp.json())

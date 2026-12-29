@@ -13,7 +13,8 @@ switch that stops their phone's fixes.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol, cast
 
@@ -36,11 +37,31 @@ IDLE = 60.0
 FIRST_WAIT = 60.0
 SCAN_SECONDS = 20
 BOX_PLACE = "Near the box"
-# No adapter, or it would not start: looking again sooner would find the same.
-NO_RADIO_REST = timedelta(hours=1)
+# No adapter, or it would not start: looking again every scan would find the same, while a
+# passing hiccup (a helper that timed out) shouldn't cost long.
+NO_RADIO_REST = timedelta(minutes=15)
 # A scan this long after the last one means the box stopped listening in between, so the
-# silence before it says nothing (a ring holds the radio for up to two minutes).
+# silence before it says nothing (a ring holds it for half a minute, two at worst).
 LISTEN_GAP = timedelta(minutes=3)
+
+
+class RadioHold:
+    """Someone else wants the radio (the debug console's scan): the listener stands aside
+    for as long as any claim is held, so a scan from it gets the next turn."""
+
+    def __init__(self) -> None:
+        self._claims = 0
+
+    def held(self) -> bool:
+        return self._claims > 0
+
+    @contextmanager
+    def claim(self) -> Iterator[None]:
+        self._claims += 1
+        try:
+            yield
+        finally:
+            self._claims -= 1
 
 
 class _Store(Protocol):
@@ -71,7 +92,8 @@ class BoxListener:
         self._spot = spot
         self._paused = paused
         self._rest_until: datetime | None = None
-        # Whether the last tick ran a scan: the loop breathes after one and idles otherwise.
+        # Whether to try again soon: after a scan, and while a ring or another scan holds
+        # the radio (so listening resumes as it ends); the loop idles otherwise.
         self.scanned = False
         # When the scans last ran unbroken from: silence before it isn't evidence of a Tile
         # leaving home (TilePlaces.box_silence). None until the first scan completes.
@@ -82,6 +104,7 @@ class BoxListener:
         """One scan; how many of the owner's Tiles it recorded."""
         self.scanned = False
         if self._paused():
+            self.scanned = True
             return 0
         ctx = await self._owner_ctx()
         if ctx is None:

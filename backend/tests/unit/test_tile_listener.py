@@ -153,7 +153,8 @@ async def test_the_listener_stands_aside_while_a_ring_holds_the_radio() -> None:
     lst, _, seen = _listener(body=_scan(_advert(4)))
     ringing = [True]
     lst._paused = lambda: ringing[0]  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-    assert await lst.tick() == 0 and seen == [] and lst.scanned is False
+    # Not scanned, but tried again soon, so listening resumes as the ring ends.
+    assert await lst.tick() == 0 and seen == [] and lst.scanned is True
     ringing[0] = False
     assert await lst.tick() == 1 and len(seen) == 1 and lst.scanned is True
 
@@ -277,6 +278,16 @@ async def test_silence_counts_only_from_when_the_box_last_resumed_listening() ->
     await lst.tick()
     lst._now = lambda: NOW + timedelta(hours=1)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
     await lst.tick()
+    lst._now = lambda: NOW + timedelta(hours=1, minutes=4)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    await lst.tick()
     since = [s for s, _ in sightings.listening]
-    assert since == [NOW, NOW, NOW + timedelta(hours=1)]
+    # Four minutes without a scan is past LISTEN_GAP: the count starts again.
+    assert since == [NOW, NOW, NOW + timedelta(hours=1), NOW + timedelta(hours=1, minutes=4)]
     assert sightings.listening[0][1] == frozenset({ROW["tile_uuid"]})
+
+
+@pytest.mark.parametrize("status", [409, 500])
+async def test_a_refused_scan_idles_rather_than_retrying_at_once(status: int) -> None:
+    lst, _, seen = _listener(status=status)
+    assert await lst.tick() == 0 and len(seen) == 1
+    assert lst.scanned is False
