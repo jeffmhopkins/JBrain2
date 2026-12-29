@@ -547,7 +547,12 @@ What B0 found on the box shapes the body:
   - The window is the 40 blocks around where the points were sent from, so a trip
     longer than that climbs only in its first part. Sending the points again partway is
     later work, and so is pillaring out of a hole with no face to dig into (B1c).
-  - On the box: the three `stuck` trips again.
+  - **On the box (2026-12-29, after the update, test world slot 4, peaceful, a stone
+    pickaxe and shovel given):** 4 trips of 60 blocks from spawn, one each way: **3 of 4
+    arrived**, against 1 of 4 before. The bot dug through 9 logs and some dirt on the
+    way. The fourth, north into a dark oak forest, ended `stuck` 37 blocks along, standing
+    on the canopy's leaves at y 75 with every way down a drop of more than 3. Getting down
+    from a canopy (dig the leaves under it, or step down a trunk) is the next walking fix.
 - **Built (pushing the pack without an update, 2026-12-29, owner's ask):** the bot's body
   is the pack's scripts, so a change to it no longer waits on an Ops → Update.
   `POST /api/debug/minecraft/bot/pack` sends new `scripts/*.js` to the sidecar, which
@@ -557,6 +562,8 @@ What B0 found on the box shapes the body:
   of the shipped pack (a start, a world load, an update) undoes it, so main always wins.
   A box test of a pack change is then: push the branch's scripts, run the trials, and
   merge the PR as usual. The brain, the tools and the backend still ship in an update.
+  - **On the box (2026-12-29):** a push of `bot_rules.js` and a reset each reloaded the
+    pack in under a second, and `pushed` showed the file's sha256 as sent.
 
 - **Built (B1b, 2026-12-28; run on the box 2026-12-29, below):**
   - **`smelt {item, count}`** takes an input (`raw_iron`) or an output (`iron_ingot`, read
