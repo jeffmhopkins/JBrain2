@@ -3279,6 +3279,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         for lt in live_turns:
             lt.cancel()
         tasks += [lt.task for lt in live_turns if getattr(lt, "task", None) is not None]
+        # A bot goal canceled above stops its verb and closes its run row in its own cleanup,
+        # which needs the engine too (MINECRAFT_BOT_PLAN.md §B2).
+        if app.state.bot_brain.task is not None:
+            tasks.append(app.state.bot_brain.task)
         if tasks:
             with suppress(asyncio.TimeoutError):
                 await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), timeout=10.0)

@@ -621,7 +621,9 @@ class BotBrain:
         finally:
             _goal.reset(token)
             if stop_reason != "end_turn":
-                await stop_body(self._settings)
+                # Any failure here still leaves the transcript and the run row to close.
+                with contextlib.suppress(Exception):
+                    await stop_body(self._settings)
             with contextlib.suppress(Exception):
                 await self._transcript.record_exchange(
                     owner,

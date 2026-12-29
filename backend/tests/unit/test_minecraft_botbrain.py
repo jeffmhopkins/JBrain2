@@ -898,3 +898,66 @@ async def test_the_goal_route_starts_a_goal_as_the_debug_tokens() -> None:
     with pytest.raises(HTTPException) as exc:
         await dm.minecraft_bot_run(uuid.UUID(int=1), req, None)  # type: ignore[arg-type]
     assert exc.value.status_code == 404
+
+
+# ---- a goal that ends badly still closes its run -----------------------------------------
+
+
+async def test_an_executor_that_raises_closes_the_run_as_an_error(wrapper: Wrapper) -> None:
+    class Raises(RecordingExecutor):
+        async def run_turn(self, **kw: Any) -> ExecutedTurn:
+            raise RuntimeError("the model fell over")
+
+    brain, parts = _brain(Raises())
+    await brain.start("get wood")
+    await brain.wait()
+    assert parts["runlog"].finished == [
+        {"status": "error", "stop_reason": "error", "step_count": 0, "cost_tokens": 0}
+    ]
+    assert parts["transcript"].exchanges[0]["user_text"] == "get wood"
+    assert wrapper.verbs()[-1] == "stop" and brain.busy() is False
+
+
+async def test_a_canceled_goal_stops_the_body_and_closes_its_run(wrapper: Wrapper) -> None:
+    gate = asyncio.Event()
+    brain, parts = _brain(RecordingExecutor(gate))
+    await brain.start("get wood")
+    await asyncio.sleep(0.02)
+    brain.cancel()
+    await brain.wait()
+    assert parts["runlog"].finished == [
+        {"status": "error", "stop_reason": "stopped", "step_count": 0, "cost_tokens": 0}
+    ]
+    assert wrapper.verbs()[-1] == "stop" and brain.busy() is False
+
+
+async def test_a_goal_past_its_backstop_ends_on_timeout(
+    wrapper: Wrapper, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The backstop is GOAL_S plus GOAL_GRACE_S (21 minutes); shrunk here so the hung turn
+    # meets it in milliseconds.
+    assert botbrain.GOAL_S + botbrain.GOAL_GRACE_S == 21 * 60
+    monkeypatch.setattr(botbrain, "GOAL_S", 0.02)
+    monkeypatch.setattr(botbrain, "GOAL_GRACE_S", 0.02)
+    brain, parts = _brain(RecordingExecutor(asyncio.Event()))  # never set: the turn hangs
+    await brain.start("get wood")
+    await asyncio.wait_for(brain.wait(), 2)
+    assert parts["runlog"].finished == [
+        {"status": "done", "stop_reason": "timeout", "step_count": 0, "cost_tokens": 0}
+    ]
+    assert wrapper.verbs()[-1] == "stop" and brain.busy() is False
+
+
+async def test_a_stop_that_fails_oddly_still_closes_the_run(
+    wrapper: Wrapper, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def broken(_settings: Any) -> None:
+        raise RuntimeError("not an HTTPException")
+
+    monkeypatch.setattr(botbrain, "stop_body", broken)
+    wrapper.players = [{"name": "JB-Bot"}]
+    brain, parts = _brain(RecordingExecutor())
+    await brain.start("get wood")
+    await brain.wait()
+    assert parts["runlog"].finished[0]["stop_reason"] == botbrain.PAUSED
+    assert parts["transcript"].exchanges and brain.busy() is False
