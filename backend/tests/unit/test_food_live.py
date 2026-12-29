@@ -1,0 +1,134 @@
+"""The meal estimate's live stream, without a database (FOOD_TRACKER_PLAN.md F8b): slices that
+fit a NOTIFY, a publisher that batches and never breaks the estimate, a trace that publishes
+exactly what it keeps, and a hub that hands each sheet only its own meal."""
+
+import asyncio
+from typing import Any
+
+from jbrain.food import analyze as an
+from jbrain.food import live
+from tests.unit.test_food_estimate import CTX
+
+
+def test_a_slice_too_big_for_one_notify_splits_in_order() -> None:
+    big = live.Slice("m", 2, 100, 'é\n"' * 3000)
+    parts = live.split(big)
+    assert len(parts) > 1
+    assert all(len(p.payload().encode()) <= live.MAX_PAYLOAD_BYTES for p in parts)
+    assert "".join(p.text for p in parts) == big.text
+    offsets = [p.offset for p in parts]
+    assert offsets[0] == 100
+    assert all(b == a + len(p.text) for a, b, p in zip(offsets, offsets[1:], parts, strict=False))
+    assert [live.parse(p.payload()) for p in parts] == parts
+
+
+def test_a_malformed_payload_is_dropped() -> None:
+    assert live.parse("not json") is None
+    assert live.parse('{"m": "x"}') is None
+
+
+class _Notified:
+    def __init__(self, fail: bool = False) -> None:
+        self.payloads: list[str] = []
+        self.fail = fail
+
+    def __call__(self, *_a: Any, **_k: Any) -> "_Notified":
+        return self
+
+    async def __aenter__(self) -> "_Notified":
+        if self.fail:
+            raise ConnectionError("db down")
+        return self
+
+    async def __aexit__(self, *_a: Any) -> bool:
+        return False
+
+    async def execute(self, _sql: Any, params: dict[str, Any]) -> None:
+        assert params["channel"] == live.CHANNEL
+        self.payloads.append(params["payload"])
+
+
+def _publisher(monkeypatch: Any, notified: _Notified, now: list[float]) -> live.LivePublisher:
+    monkeypatch.setattr(live, "scoped_session", notified)
+    return live.LivePublisher(object(), CTX, "meal-1", 3, clock=lambda: now[0])  # type: ignore[arg-type]
+
+
+async def test_the_publisher_batches_within_its_cadence_and_keeps_offsets(
+    monkeypatch: Any,
+) -> None:
+    notified, now = _Notified(), [10.0]
+    pub = _publisher(monkeypatch, notified, now)
+    pub.push(0, "Two ")
+    await pub.flush()
+    pub.push(4, "eggs")
+    await pub.flush()
+    now[0] += live.LIVE_S / 2
+    pub.push(8, ", toast")
+    await pub.flush()
+    now[0] += live.LIVE_S
+    await pub.flush()
+    await pub.flush(force=True)
+    got = [live.parse(p) for p in notified.payloads]
+    assert got == [
+        live.Slice("meal-1", 3, 0, "Two "),
+        live.Slice("meal-1", 3, 4, "eggs, toast"),
+    ]
+
+
+async def test_a_failed_publish_never_reaches_the_estimate(monkeypatch: Any) -> None:
+    notified, now = _Notified(fail=True), [0.0]
+    pub = _publisher(monkeypatch, notified, now)
+    pub.push(0, "x")
+    await pub.flush(force=True)
+    pub.push(1, "y")
+    await pub.flush(force=True)
+    assert notified.payloads == []
+
+
+class _Sink:
+    def __init__(self) -> None:
+        self.pushed: list[tuple[int, str]] = []
+        self.flushes = 0
+
+    def push(self, offset: int, piece: str) -> None:
+        self.pushed.append((offset, piece))
+
+    async def flush(self, *, force: bool = False) -> None:
+        self.flushes += 1
+
+
+async def _always(_text: str) -> bool:
+    return True
+
+
+async def test_the_trace_publishes_exactly_what_it_keeps() -> None:
+    sink = _Sink()
+    trace = an.Trace(_always, live=sink)
+    trace.think("Looks like eggs.")
+    trace.step("Looked up eggs")
+    trace.think("x\x00" * (an.MAX_TRACE + 10))
+    await trace.flush()
+    rebuilt = ""
+    for offset, piece in sink.pushed:
+        assert offset == len(rebuilt)
+        rebuilt += piece
+    assert rebuilt == trace.text and len(rebuilt) == an.MAX_TRACE
+    # The live view is flushed on every flush, not only when the stored account is written.
+    await trace.flush()
+    assert sink.flushes == 2
+
+
+def test_the_hub_hands_each_sheet_only_its_own_meal() -> None:
+    hub = live.LiveHub(engine=None, maxsize=2)  # type: ignore[arg-type]
+    mine: asyncio.Queue[live.Slice] = asyncio.Queue(maxsize=2)
+    other: asyncio.Queue[live.Slice] = asyncio.Queue(maxsize=2)
+    hub._subscribers[mine] = "meal-1"
+    hub._subscribers[other] = "meal-2"
+    for i in range(3):
+        hub.deliver(live.Slice("meal-1", 1, i, str(i)).payload())
+    hub.deliver("garbage")
+    assert other.empty()
+    # A slow sheet loses its oldest slices, never the newest.
+    assert [mine.get_nowait().text for _ in range(mine.qsize())] == ["1", "2"]
+    hub.unsubscribe(mine)
+    assert hub.subscriber_count == 1

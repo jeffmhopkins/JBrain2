@@ -304,3 +304,11 @@ export interface FoodRefSource {
   error: string;
   finished_at: string | null;
 }
+
+/** One frame of a meal estimate's live reasoning (GET /api/food/meals/{id}/live). A delta's
+ *  `offset` is where its text starts in the whole account, so a repeat or a gap shows. */
+export type MealLiveEvent =
+  | { type: "snapshot"; run: number; text: string }
+  | { type: "delta"; run: number | null; offset: number; text: string }
+  | { type: "end" }
+  | { type: "unavailable" };

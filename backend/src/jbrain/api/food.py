@@ -8,6 +8,8 @@ A photo or typed meal waits for the owner's approval (F4): its note is created `
 nothing ingests it, and it is announced only when `POST /meals/{id}/approve` logs it.
 """
 
+import asyncio
+import json
 from collections.abc import AsyncIterator
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Annotated, cast
@@ -21,6 +23,7 @@ from fastapi import (
     Request,
     Response,
 )
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
 from starlette.datastructures import FormData
 from starlette.datastructures import UploadFile as StarletteUploadFile
@@ -39,6 +42,7 @@ from jbrain.auth.service import PrincipalInfo
 from jbrain.db.session import SessionContext
 from jbrain.food import capture, refs
 from jbrain.food.capture import CaptureBusy, CaptureDeleted, StoredPhoto
+from jbrain.food.live import LiveHub, Slice
 from jbrain.food.logic import (
     MAX_GRAMS,
     MAX_KCAL,
@@ -48,7 +52,7 @@ from jbrain.food.logic import (
     meal_time_refusal,
     weight_body,
 )
-from jbrain.food.repo import FoodConflict, FoodRepo
+from jbrain.food.repo import FoodConflict, FoodRepo, LiveState
 from jbrain.food.sleep import MAX_STAGES, SessionIn
 from jbrain.food.trends import local_day
 from jbrain.food.views import (
@@ -286,6 +290,71 @@ async def _meal_or_404(food: FoodRepo, ctx: SessionContext, meal_id: str) -> Mea
 @router.get("/meals/{meal_id}")
 async def get_meal(meal_id: str, principal: PrincipalDep, food: FoodRepoDep) -> MealOut:
     return await _meal_or_404(food, ctx_for(principal), meal_id)
+
+
+# A sheet's live stream rides the tunnel, which drops a quiet connection: chat's cadence.
+LIVE_KEEPALIVE_S = 10.0
+# How often the stream rereads the meal to notice the estimate has finished.
+LIVE_STATUS_S = 2.0
+
+
+def _sse(event: dict[str, object]) -> bytes:
+    return f"data: {json.dumps(event, ensure_ascii=False)}\n\n".encode()
+
+
+async def _live_events(
+    hub: LiveHub, food: FoodRepo, ctx: SessionContext, meal_id: str, queue: asyncio.Queue[Slice]
+) -> AsyncIterator[bytes]:
+    try:
+        if not await hub.ready():
+            yield _sse({"type": "unavailable"})
+            return
+        # Read AFTER subscribing, so nothing lands between the snapshot and the first slice;
+        # a slice the snapshot already holds is told apart by its offset.
+        state = await food.live_state(ctx, meal_id)
+        if state is None:
+            yield _sse({"type": "end"})
+            return
+        yield _sse({"type": "snapshot", "run": state.run, "text": state.analysis})
+        loop = asyncio.get_running_loop()
+        checked = quiet = loop.time()
+        while state.status == "estimating":
+            try:
+                piece = await asyncio.wait_for(queue.get(), timeout=LIVE_STATUS_S)
+            except TimeoutError:
+                piece = None
+            now = loop.time()
+            if piece is not None and piece.run == state.run:
+                yield _sse(piece.wire())
+                quiet = now
+            elif now - quiet >= LIVE_KEEPALIVE_S:
+                yield b": keepalive\n\n"
+                quiet = now
+            if now - checked >= LIVE_STATUS_S:
+                checked = now
+                state = await food.live_state(ctx, meal_id) or LiveState("gone", state.run, "")
+        yield _sse({"type": "end"})
+    finally:
+        hub.unsubscribe(queue)
+
+
+@router.get("/meals/{meal_id}/live")
+async def meal_live(
+    meal_id: str, request: Request, principal: PrincipalDep, food: FoodRepoDep
+) -> StreamingResponse:
+    """The estimate's reasoning as the worker writes it (`food.live`): a `snapshot` of the
+    stored account, then `delta`s each with its offset into it, then `end` once the meal is
+    no longer estimating. `unavailable` means no live feed right now; the sheet polls."""
+    ctx = ctx_for(principal)
+    if await food.live_state(ctx, meal_id) is None:
+        raise HTTPException(status_code=404, detail="meal not found")
+    hub = cast(LiveHub, request.app.state.food_live)
+    queue = hub.subscribe(meal_id)
+    return StreamingResponse(
+        _live_events(hub, food, ctx, meal_id, queue),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.post("/meals/{meal_id}/approve")
