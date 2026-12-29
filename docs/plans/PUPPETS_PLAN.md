@@ -45,7 +45,11 @@ weights, so it arrives with Ops → Update's image rebuild and needs no terminal
 The page draws the puppet with one helper, `jb_puppet.js`, beside `jb_fx.js`. It puts every
 mouth change, blink, brow lift and head bob on the paused GSAP timeline from the cues and a
 seeded clock, so a frame looks the same in every render worker and in `check_video`'s
-stills. The PWA's preview runs the same file, so what the owner sees on the Puppets screen is
+stills. The jaw does the opening (the top lip barely moves and the bottom one drops), so a
+mouth under a mustache or a visor stays tucked against it, and each shape shows 60 ms
+before its sound, which reads as on time where a mouth landing with the sound reads late
+(owner, 2026-12-29: "the mouth needs a little bit of work to get it lined up").
+The PWA's preview runs the same file, so what the owner sees on the Puppets screen is
 what renders. It is copied into the frontend at build time rather than fetched from the box,
 because the PWA's script policy loads only its own bundle; a test pins the copy to the backend
 file byte for byte.

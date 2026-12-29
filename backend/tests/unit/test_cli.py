@@ -5,11 +5,13 @@ inside the api container against the owner-scoped settings store. Here we stub t
 engine/sessionmaker/store so the command logic is exercised without a real DB.
 """
 
+import sys
 from dataclasses import replace
 from typing import Any, cast
 
 import httpx
 import pytest
+import structlog
 
 from jbrain import cli
 from jbrain.llm import local_catalog
@@ -25,6 +27,17 @@ def _overrides(store: FakeSettingsStore) -> dict[str, dict[str, str]]:
 class _FakeEngine:
     async def dispose(self) -> None:
         return None
+
+
+@pytest.fixture(autouse=True)
+def _logs_off_stdout() -> Any:
+    """The CLI's stdout is data a script reads (the update script starts whatever
+    local-engine prints). A log line from a loop another test on this worker left running
+    landed in it and failed these tests by test order, so logs go to stderr meanwhile."""
+    before = structlog.get_config()
+    structlog.configure(logger_factory=lambda *_: structlog.PrintLogger(sys.stderr))
+    yield
+    structlog.configure(**before)
 
 
 @pytest.fixture
@@ -391,3 +404,11 @@ def test_unload_with_the_coder_wait(monkeypatch: pytest.MonkeyPatch) -> None:
     assert waited == []
     assert cli.main(["local-llm-unload", "--wait-for-coder"]) == 0
     assert waited == [True]
+
+
+def test_a_stray_log_line_stays_out_of_the_printed_answer(
+    patched_store: FakeSettingsStore, capsys: Any
+) -> None:
+    structlog.get_logger().info("lan.fast_error", error="a loop another test left running")
+    assert cli.main(["local-engine"]) == 0
+    assert capsys.readouterr().out.strip() == "gufo"

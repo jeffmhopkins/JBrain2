@@ -34,7 +34,10 @@ CONTRACT: Final = f"""The rig contract. The svg must:
   height, no background rectangle behind the character;
 - have a group id="head" holding the whole face; the engine tilts it from its chin;
 - inside the head, a <rect id="mouth"> marking where the mouth goes and how big (about 100
-  wide by 60 tall at the rig's scale); draw no mouth of your own, the engine draws it there;
+  wide by 60 tall at the rig's scale); draw no mouth of your own, the engine draws it there.
+  Its vertical middle is where the closed lips rest, tucked just under any upper lip,
+  mustache or visor edge; the jaw opens downward from there by up to the rect's height, so
+  leave chin room below it;
 - inside the head, eyes id="eye-l" and id="eye-r" (any shape or group), each blinked by
   squashing it about its center, with optional pupils id="pupil-l" and id="pupil-r" inside;
 - optionally brows id="brow-l" and id="brow-r" in the head, and a group id="body" for the
