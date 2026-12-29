@@ -195,6 +195,9 @@ export class Dimension {
     this.commands = []; // runCommand's lines, for the bot pack's ticking area
     // The bot pack's walks stand on the ground: a column with no block set tops out here.
     this.groundY = 63;
+    // getBlock reads that ground as air unless this is on: the place tests lean on an empty
+    // spot under the bot, the direct-move tests on ground that stops a fall.
+    this.solidGround = false;
     this.containers = new Map(); // "x,y,z" -> a block's container (a furnace)
   }
   // A furnace with its container, as a block the bot placed would be.
@@ -266,7 +269,7 @@ export class Dimension {
     const k = `${Math.floor(loc.x)},${Math.floor(loc.y)},${Math.floor(loc.z)}`;
     const box = this.containers.get(k);
     return {
-      typeId: this.blocks.get(k) ?? "minecraft:air",
+      typeId: this.blocks.get(k) ?? (this.solidGround && Math.floor(loc.y) <= this.groundY ? "minecraft:grass_block" : "minecraft:air"),
       location: { ...loc },
       getComponent: (n) => (n === "minecraft:inventory" && box && this.blocks.has(k) ? { container: box } : undefined),
     };

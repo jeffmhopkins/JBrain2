@@ -22,9 +22,9 @@ message; they are never skipped.
 
 | File | Stands in for |
 | --- | --- |
-| `fake_server.mjs` | `@minecraft/server`: players, inventories, equipment, dynamic properties, scriptevents, custom commands, ticks. It is strict where the game is strict: an item read from a container is a copy, so a change only sticks once it is written back. |
+| `fake_server.mjs` | `@minecraft/server`: players, inventories, equipment, dynamic properties, scriptevents, custom commands, ticks, and blocks (unset ground reads as air unless a test turns `solidGround` on). It is strict where the game is strict: an item read from a container is a copy, so a change only sticks once it is written back. |
 | `fake_server_ui.mjs` | `@minecraft/server-ui`: action and modal forms. A test picks each answer with `forms.answer`. |
-| `fake_server_gametest.mjs` | `@minecraft/server-gametest`, for the bot pack: `spawnSimulatedPlayer` and a `SimulatedPlayer` that records what it was told. It moves only when a test moves it, or, with `auto` on, arrives where it was sent and picks up the drops there. It also breaks, places, eats, chats and respawns. |
+| `fake_server_gametest.mjs` | `@minecraft/server-gametest`, for the bot pack: `spawnSimulatedPlayer` and a `SimulatedPlayer` that records what it was told. It moves only when a test moves it, or, with `auto` on, arrives where it was sent and picks up the drops there. It also breaks, places, eats, chats and respawns, and records the walking fallback's straight moves (`moveToLocation`, which arrives at once with `straight` on), jumps and `isInWater`. |
 | `replicator_fake.mjs` | `fake_server.mjs` plus placed blocks with states, block containers (chests, hoppers), stack sizes and loaded chunks, for the Replicator. It is installed with `fake_server.mjs` beside it as `base.mjs`. |
 
 The beacon, spawn-point and wormhole tests add the few extra game pieces they need in

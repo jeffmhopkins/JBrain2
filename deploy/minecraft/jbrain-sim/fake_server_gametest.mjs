@@ -32,6 +32,12 @@ export class SimulatedPlayer extends Player {
     this.auto = false;
     // breakBlock takes the block at once, or leaves it (a test of the break timeout).
     this.breaks = true;
+    // moveToLocation's straight walks and the jumps, as told; with `straight` on a move
+    // arrives at once, as auto does for a path.
+    this.moves = [];
+    this.jumps = 0;
+    this.straight = false;
+    this.isInWater = false;
   }
   getComponent(name) {
     if (name === "minecraft:health") return this.health;
@@ -45,6 +51,14 @@ export class SimulatedPlayer extends Player {
       this.pickUp();
     }
     return { isFullPath: this.fullPath, path: [] };
+  }
+  moveToLocation(location, options) {
+    this.moves.push({ ...location, ...options });
+    if (this.straight) this.location = { ...location };
+  }
+  jump() {
+    this.jumps += 1;
+    return true;
   }
   // As the game: an item entity within reach of the player goes into its inventory.
   pickUp() {
