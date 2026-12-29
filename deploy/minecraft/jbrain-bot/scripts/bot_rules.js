@@ -336,8 +336,8 @@ const WATER = /^(flowing_)?water$/;
 export const passable = (id) => AIRS.has(bare(id)) || COVER.has(bare(id)) || WATER.test(bare(id));
 
 /** One column ahead of a direct move, read as `idAt(dy)` from foot height: { hazard } for
- * lava, fire or magma at the feet, the head or the floor it would land on, or water 2 or
- * more deep; else `solid`
+ * lava, fire or magma at the feet, the head or the floor it would land on; `deep` for
+ * water 2 or more deep; else `solid`
  * (the foot block is), `step` (solid with open above: a 1-block step) and `drop`, how far
  * down the floor is, Infinity past DROP_MAX. Water counts as floor. */
 export const aheadOf = (idAt) => {
@@ -345,10 +345,10 @@ export const aheadOf = (idAt) => {
   const head = idAt(1);
   if (isHazard(foot) || isHazard(head)) return { hazard: true };
   if (!passable(foot)) return { solid: true, step: passable(head), drop: 0 };
-  // A lake level with the shore: water at the feet and under them.
-  if (WATER.test(bare(foot)) && WATER.test(bare(idAt(-1)))) return { solid: false, step: false, drop: 0, deep: true };
   // Open at the feet but not at the head (leaves under a canopy): no body gets through.
   if (!passable(head)) return { solid: true, step: false, drop: 0 };
+  // A lake level with the shore: water at the feet and under them.
+  if (WATER.test(bare(foot)) && WATER.test(bare(idAt(-1)))) return { solid: false, step: false, drop: 0, deep: true };
   for (let dy = 1; dy <= DROP_MAX + 1; dy++) {
     const id = idAt(-dy);
     if (isHazard(id)) return { hazard: true };
@@ -409,10 +409,11 @@ export const directStart = (to, from, tick) => ({ to, mark: tick, best: flat(fro
  * standing block is a hazard, and whether the body is in water. `act` is "fail" (with
  * `why`), "jump" or "walk"; `walk` is the next state. Arrival and the stall that ends a try
  * are walkStep's, as for any hop. */
-export const directStep = (walk, { pos, tick, ahead, targetHazard, inWater }) => {
+export const directStep = (walk, { pos, tick, ahead, targetHazard, inWater, deepHere = false }) => {
   if (targetHazard || ahead.hazard) return { walk, act: "fail", why: "hazard" };
-  // Into deep water only if already swimming: one in it may swim on to the shore.
-  if (ahead.deep && !inWater) return { walk, act: "fail", why: "deep water" };
+  // Into deep water only from deep water (`deepHere`): a swimmer may swim on to the
+  // shore, but one wading at its edge never walks in.
+  if (ahead.deep && !deepHere) return { walk, act: "fail", why: "deep water" };
   if (ahead.drop > DROP_MAX) return { walk, act: "fail", why: "drop" };
   const d = flat(pos, walk.to);
   let w = walk;

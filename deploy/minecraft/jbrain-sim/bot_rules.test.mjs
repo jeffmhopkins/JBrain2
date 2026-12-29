@@ -121,6 +121,7 @@ test("what lies ahead of a direct move: a step, a drop, water, and lava, fire or
   assert.equal(r.aheadOf(column({ [-1]: "minecraft:water", [-2]: "minecraft:sand" })).deep, undefined);
   assert.equal(r.aheadOf(column({ [-1]: "minecraft:water", [-2]: "minecraft:water" })).deep, true);
   assert.equal(r.aheadOf(column({ 0: "minecraft:water", [-1]: "minecraft:water" })).deep, true);
+  assert.deepEqual(r.aheadOf(column({ 0: "minecraft:water", [-1]: "minecraft:water", 1: "minecraft:oak_leaves" })), { solid: true, step: false, drop: 0 });
   assert.deepEqual(r.aheadOf(column({ [-4]: "minecraft:stone" })), { solid: false, step: false, drop: 3 });
   assert.equal(r.aheadOf(column({ [-5]: "minecraft:stone" })).drop, Infinity);
   // Ground cover is walked through; water is a floor, never a step.
@@ -172,7 +173,9 @@ test("a direct move jumps a stalled step and in water, and fails at a hazard, a 
   assert.equal(at({ x: 0, y: 64, z: 0 }, 1, { step: false, drop: 3 }).act, "walk");
   // Deep water: never walked into, but a swimmer already in it swims on.
   assert.equal(at({ x: 0, y: 64, z: 0 }, 1, { step: false, drop: 0, deep: true }).why, "deep water");
-  assert.equal(at({ x: 0, y: 64, z: 0 }, 1, { step: false, drop: 0, deep: true }, { inWater: true }).act, "jump");
+  assert.equal(at({ x: 0, y: 64, z: 0 }, 1, { step: false, drop: 0, deep: true }, { inWater: true, deepHere: true }).act, "jump");
+  // Wading 1 deep at a lake's edge is in water too, and still never walks in.
+  assert.equal(at({ x: 0, y: 64, z: 0 }, 1, { step: false, drop: 0, deep: true }, { inWater: true }).why, "deep water");
   assert.equal(at({ x: 0, y: 60, z: 0 }, r.JUMP_STALL_TICKS).why, "too deep");
   assert.equal(at({ x: 0, y: 61, z: 0 }, r.JUMP_STALL_TICKS).act, "walk");
   // A stalled wall is climbed, even deep in a hole, and the stall starts over.

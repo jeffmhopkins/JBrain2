@@ -191,7 +191,8 @@ const lookAhead = (b, to) => {
   const read = (col) => R.aheadOf((dy) => b.dimension.getBlock({ x: col.x, y: y + dy, z: col.z })?.typeId);
   const ahead = R.aheadAll(R.sweptColumns(pos, to).map(read));
   const under = b.dimension.getBlock({ x: Math.floor(to.x), y: Math.floor(to.y) - 1, z: Math.floor(to.z) })?.typeId;
-  return { ahead, targetHazard: R.isHazard(under) };
+  const here = read({ x: Math.floor(pos.x), z: Math.floor(pos.z) });
+  return { ahead, targetHazard: R.isHazard(under), deepHere: Boolean(here.deep) };
 };
 
 /** Why the bot may not dig `loc` to climb, or null if it may: B1a's rules for any break
