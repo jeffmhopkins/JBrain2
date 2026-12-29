@@ -20,6 +20,9 @@ export interface Camera {
   /** The newest frame, or null before the camera has one. `from` is the on-page preview,
    *  read first: a phone may never paint frames into a video that isn't on the page. */
   grab: (from?: HTMLVideoElement | null) => Promise<Frame | null>;
+  /** The newest frame drawn on a canvas of its own, at once and not yet encoded: a still to
+   *  show the moment the shutter is tapped, its JPEG made after. Null before a frame. */
+  snap?: (from?: HTMLVideoElement | null) => HTMLCanvasElement | null;
   stop: () => void;
   /** The lens's own zoom range, when the camera lets a page set it (Chrome on Android does,
    *  once asked for with `zoom`); absent everywhere else. */
@@ -80,20 +83,30 @@ export const startCamera: StartCamera = async (facing, onLost, maxSide, opts) =>
   }
   for (const t of stream.getVideoTracks()) t.addEventListener("ended", onLost);
   const canvas = document.createElement("canvas");
+  const draw = (from: HTMLVideoElement | null | undefined, to: HTMLCanvasElement) => {
+    // Only the preview when there is one: a fallback to the off-page video would send black
+    // frames, and the sheet could never say the camera gives no picture.
+    const src = from ?? video;
+    if (!src.videoWidth || !src.videoHeight || src.readyState < 2) return null;
+    const size = frameSize(src.videoWidth, src.videoHeight, max);
+    to.width = size.w;
+    to.height = size.h;
+    const ctx = to.getContext("2d");
+    if (!ctx) return null;
+    ctx.drawImage(src, 0, 0, size.w, size.h);
+    return size;
+  };
   return {
     stream,
     ...(opts?.zoom ? zoomOf(stream) : {}),
+    snap: (from) => {
+      // A canvas per shot: the still shown keeps it while the next shot is taken.
+      const still = document.createElement("canvas");
+      return draw(from, still) ? still : null;
+    },
     grab: async (from) => {
-      // Only the preview when there is one: a fallback to the off-page video would send black
-      // frames, and the sheet could never say the camera gives no picture.
-      const src = from ?? video;
-      if (!src.videoWidth || !src.videoHeight || src.readyState < 2) return null;
-      const size = frameSize(src.videoWidth, src.videoHeight, max);
-      canvas.width = size.w;
-      canvas.height = size.h;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return null;
-      ctx.drawImage(src, 0, 0, size.w, size.h);
+      const size = draw(from, canvas);
+      if (!size) return null;
       const jpeg = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/jpeg", QUALITY));
       return jpeg ? { jpeg, width: size.w, height: size.h } : null;
     },

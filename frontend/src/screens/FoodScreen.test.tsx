@@ -5,7 +5,11 @@ import { queueCancel, queuedCancels } from "../food/cancelQueue";
 import { localDate } from "../food/format";
 import { foodDay, item, lunch } from "../food/testMeals";
 import type { Meal } from "../food/types";
+import { encodeJpeg } from "../photoEncode";
 import { FoodScreen, POLL_GIVE_UP_MS, POLL_MS, guessLabel } from "./FoodScreen";
+
+// Only the cameras that snap their frame encode through it; each such test holds it open.
+vi.mock("../photoEncode", () => ({ encodeJpeg: vi.fn(), thumbnail: vi.fn(() => "data:thumb") }));
 
 const at = (h: number, m: number) => new Date(new Date().setHours(h, m, 0, 0)).toISOString();
 
@@ -403,6 +407,131 @@ describe("FoodScreen", () => {
     } finally {
       Reflect.deleteProperty(navigator, "mediaDevices");
     }
+  });
+
+  it("opens the composer with a shot at once, and counts it once its JPEG is made", async () => {
+    Object.defineProperty(navigator, "mediaDevices", {
+      value: { getUserMedia: vi.fn() },
+      configurable: true,
+    });
+    try {
+      vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate() }));
+      const create = vi
+        .spyOn(api, "foodCreateMeal")
+        .mockResolvedValue(lunch({ approved_at: null, id: "m-new" }));
+      let encoded: (b: Blob) => void = () => undefined;
+      vi.mocked(encodeJpeg).mockImplementation(
+        () =>
+          new Promise<Blob>((r) => {
+            encoded = r;
+          }),
+      );
+      const shrink = vi.fn(async (f: Blob) => f);
+      const camera = vi.fn(async () => ({
+        stream: null,
+        stop: vi.fn(),
+        grab: vi.fn(),
+        snap: () => document.createElement("canvas"),
+      }));
+      render(<FoodScreen onClose={() => {}} shrink={shrink} camera={camera} />);
+      await screen.findByText(/Nothing logged yet/);
+      fireEvent.click(screen.getByRole("button", { name: "Photograph a meal" }));
+      await act(async () => undefined);
+      const video = screen.getByLabelText("Viewfinder") as HTMLVideoElement;
+      vi.spyOn(video, "pause").mockImplementation(() => undefined);
+      fireEvent.playing(video);
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Take photo" })));
+      // The encode is still out, and neither the check nor the composer waits for it.
+      expect(encodeJpeg).toHaveBeenCalledWith(expect.any(HTMLCanvasElement), 1280);
+      fireEvent.click(screen.getByRole("button", { name: "Use photo" }));
+      const composer = screen.getByRole("dialog", { name: "Log a meal" });
+      expect(within(composer).getByRole("img", { name: "Shot 1" })).toHaveAttribute(
+        "src",
+        "data:thumb",
+      );
+
+      fireEvent.click(within(composer).getByRole("button", { name: "Count calories" }));
+      await act(async () => undefined);
+      expect(create).not.toHaveBeenCalled();
+      const jpeg = new Blob(["x"], { type: "image/jpeg" });
+      await act(async () => encoded(jpeg));
+      await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+      const sent = create.mock.calls[0]?.[0]?.photos?.[0];
+      expect(sent).toBeInstanceOf(File);
+      expect(sent?.size).toBe(1);
+      // Encoded at the size the box keeps, so not shrunk a second time.
+      expect(shrink).not.toHaveBeenCalled();
+    } finally {
+      Reflect.deleteProperty(navigator, "mediaDevices");
+    }
+  });
+
+  /** The dock's Photo, a shot and its check, with the encode held open; the composer it opens. */
+  async function shotInComposer() {
+    Object.defineProperty(navigator, "mediaDevices", {
+      value: { getUserMedia: vi.fn() },
+      configurable: true,
+    });
+    onTestFinished(() => {
+      Reflect.deleteProperty(navigator, "mediaDevices");
+    });
+    vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate() }));
+    const create = vi
+      .spyOn(api, "foodCreateMeal")
+      .mockResolvedValue(lunch({ approved_at: null, id: "m-new" }));
+    let encoded: (b: Blob) => void = () => undefined;
+    let failed: () => void = () => undefined;
+    vi.mocked(encodeJpeg).mockImplementation(
+      () =>
+        new Promise<Blob>((resolve, reject) => {
+          encoded = resolve;
+          failed = () => reject(new Error("no"));
+        }),
+    );
+    const camera = vi.fn(async () => ({
+      stream: null,
+      stop: vi.fn(),
+      grab: vi.fn(),
+      snap: () => document.createElement("canvas"),
+    }));
+    render(<FoodScreen onClose={() => {}} shrink={async (f) => f} camera={camera} />);
+    await screen.findByText(/Nothing logged yet/);
+    fireEvent.click(screen.getByRole("button", { name: "Photograph a meal" }));
+    await act(async () => undefined);
+    const video = screen.getByLabelText("Viewfinder") as HTMLVideoElement;
+    vi.spyOn(video, "pause").mockImplementation(() => undefined);
+    fireEvent.playing(video);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Take photo" })));
+    fireEvent.click(screen.getByRole("button", { name: "Use photo" }));
+    const composer = screen.getByRole("dialog", { name: "Log a meal" });
+    return {
+      create,
+      composer,
+      encode: () => act(async () => encoded(new Blob(["x"], { type: "image/jpeg" }))),
+      fail: () => act(async () => failed()),
+    };
+  }
+
+  it("says a shot that couldn't be saved, and logs nothing without it", async () => {
+    const { create, composer, fail } = await shotInComposer();
+    fireEvent.click(within(composer).getByRole("button", { name: "Count calories" }));
+    await fail();
+    expect(await within(composer).findByRole("alert")).toHaveTextContent(
+      "That photo couldn’t be saved; take it again.",
+    );
+    expect(create).not.toHaveBeenCalled();
+    expect(within(composer).queryByRole("img", { name: "Shot 1" })).toBeNull();
+  });
+
+  it("sends nothing when the composer is closed while its shot is still being made", async () => {
+    const { create, composer, encode } = await shotInComposer();
+    fireEvent.click(within(composer).getByRole("button", { name: "Count calories" }));
+    await act(async () => undefined);
+    fireEvent.click(within(composer).getByRole("button", { name: "Close" }));
+    await encode();
+    await act(async () => undefined);
+    expect(create).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog", { name: "Log a meal" })).toBeNull();
   });
 
   it("keeps the picked slot through the composer's camera, backed out of or shot", async () => {

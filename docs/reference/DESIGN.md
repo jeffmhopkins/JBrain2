@@ -3211,7 +3211,8 @@ reads *Nothing logged yet. Photo or Type below.* (*Nothing was logged this day.*
 **Photo** column of the docked bar (below) opens JBrain's own full-screen viewfinder (`components/PhotoCamera.tsx`): the picture edge to edge and always dark, X and a
 **Phone camera** pill across the top, the lens's zoom stops (from 1× or its widest, among 0.5, 1,
 2, 5, 10, where the browser lets a page zoom) over a 76px shutter, and Flip beside it. On Food
-(`review`) the shutter freezes the frame as a still over the paused lens: the zoom stops, Phone
+(`review`) the shutter freezes the frame as a still over the paused lens, at once, the frame's own
+canvas with its JPEG made behind it (FOOD_TRACKER_PLAN.md "The shot without the waits"): the zoom stops, Phone
 camera and Flip give way to an 84px white **Use photo** check (`photo-camera-accept`, black
 `CheckIcon` 40, a 6px translucent ring, centered where the shutter was) with a 48px dark-glass
 **Retake** pill (`RefreshIcon`) to its left, above the safe area like the shutter. The check

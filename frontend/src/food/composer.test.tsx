@@ -109,6 +109,12 @@ describe("the composer", () => {
     expect(p.onCount).toHaveBeenCalledWith("soup", "dinner");
   });
 
+  it("holds a shot's place while its picture is made", () => {
+    composer([shot({ url: "", blob: null })]);
+    expect(screen.getByRole("img", { name: "Shot 1" }).tagName).toBe("SPAN");
+    expect(screen.getByRole("button", { name: "Count calories" })).toBeEnabled();
+  });
+
   it("is not sent empty", () => {
     composer([]);
     expect(screen.getByRole("button", { name: "Count calories" })).toBeDisabled();
@@ -139,6 +145,91 @@ describe("the draft", () => {
     expect(made).toHaveBeenCalledOnce();
     expect(revoked).toHaveBeenCalledWith("blob:late");
     expect(errors).not.toHaveBeenCalled();
+  });
+
+  function pending() {
+    let done: (f: File) => void = () => undefined;
+    let fail: () => void = () => undefined;
+    const file = new Promise<File>((resolve, reject) => {
+      done = resolve;
+      fail = () => reject(new Error("no"));
+    });
+    return { shot: { file, preview: "data:thumb" }, done, fail };
+  }
+
+  it("holds a shot at once by its preview, and its upload once encoded", async () => {
+    URL.createObjectURL = vi.fn(() => "blob:shot");
+    URL.revokeObjectURL = vi.fn();
+    const shrink = vi.fn(async (f: Blob) => f);
+    const { result } = renderHook(() => useDraft(shrink));
+    const p = pending();
+    act(() => result.current.add([p.shot], false));
+    expect(result.current.photos).toMatchObject([{ url: "data:thumb", blob: null }]);
+    let sent: DraftPhoto[] | null = null;
+    const ready = result.current.ready().then((r) => {
+      sent = r;
+    });
+    await act(async () => undefined);
+    expect(sent).toBeNull();
+    const jpeg = new File(["x"], "photo.jpg", { type: "image/jpeg" });
+    await act(async () => p.done(jpeg));
+    await ready;
+    expect(sent).toMatchObject([{ url: "blob:shot", blob: jpeg }]);
+    expect(result.current.photos).toMatchObject([{ url: "blob:shot", blob: jpeg }]);
+    // Encoded at the size kept: never shrunk again, and a data URL is nothing to let go.
+    expect(shrink).not.toHaveBeenCalled();
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+  });
+
+  it("drops a shot that couldn't be encoded", async () => {
+    const { result } = renderHook(() => useDraft(async (f) => f));
+    const p = pending();
+    act(() => result.current.add([p.shot], false));
+    await act(async () => p.fail());
+    expect(result.current.photos).toEqual([]);
+    expect(await result.current.ready()).toEqual([]);
+  });
+
+  it("shows a picked picture as itself at once, and lets go of a shrink it was removed during", async () => {
+    let n = 0;
+    URL.createObjectURL = vi.fn(() => `blob:${++n}`);
+    URL.revokeObjectURL = vi.fn();
+    let shrunk: (b: Blob) => void = () => undefined;
+    const shrink = vi.fn(
+      () =>
+        new Promise<Blob>((r) => {
+          shrunk = r;
+        }),
+    );
+    const { result } = renderHook(() => useDraft(shrink));
+    act(() => result.current.add([new File(["x"], "a.jpg", { type: "image/jpeg" })], false));
+    expect(result.current.photos).toMatchObject([{ url: "blob:1", blob: null }]);
+    const id = result.current.photos[0]?.id ?? "";
+    act(() => result.current.remove(id));
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:1");
+    await act(async () => shrunk(new Blob(["y"])));
+    expect(result.current.photos).toEqual([]);
+    expect(URL.createObjectURL).toHaveBeenCalledOnce();
+  });
+
+  it("holds a picked picture's time as soon as it's read, before its shrink", async () => {
+    URL.createObjectURL = vi.fn(() => "blob:p");
+    URL.revokeObjectURL = vi.fn();
+    const shrink = vi.fn(() => new Promise<Blob>(() => undefined));
+    const { result } = renderHook(() => useDraft(shrink));
+    const at = new Date(2026, 11, 28, 8, 10).getTime();
+    const file = new File(["x"], "a.jpg", { type: "image/jpeg", lastModified: at });
+    act(() => result.current.add([file], true));
+    await vi.waitFor(() => expect(result.current.photos[0]?.taken).not.toBeNull());
+    expect(result.current.photos[0]).toMatchObject({ blob: null, taken: { from: "file" } });
+    expect(result.current.photos[0]?.taken?.at.getTime()).toBe(at);
+  });
+
+  it("moves to a new draft on each clear", () => {
+    const { result } = renderHook(() => useDraft(async (f) => f));
+    const first = result.current.generation();
+    act(() => result.current.clear());
+    expect(result.current.generation()).toBe(first + 1);
   });
 
   it("forgets the picked slot with the rest when cleared", () => {

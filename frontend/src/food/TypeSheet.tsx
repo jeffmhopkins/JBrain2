@@ -113,7 +113,12 @@ export function TypeSheet({
           <ul className="food-cmp-shots" aria-label="Photos">
             {photos.map((p, i) => (
               <li key={p.id} className="food-cmp-shot">
-                <img src={p.url} alt={`Shot ${i + 1}`} />
+                {p.url ? (
+                  <img src={p.url} alt={`Shot ${i + 1}`} />
+                ) : (
+                  // A shot whose picture is still being made holds its place.
+                  <span role="img" aria-label={`Shot ${i + 1}`} />
+                )}
                 <button
                   type="button"
                   className="food-cmp-x"
