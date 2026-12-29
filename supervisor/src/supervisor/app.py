@@ -8,6 +8,7 @@ daemon, no real token in the environment.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hmac
 import re
 import threading
@@ -712,6 +713,8 @@ def create_app(
                 await watchdog.stop(task)
             if sampler is not None:
                 sampler.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await sampler
 
     app = FastAPI(title="jbrain-supervisor", lifespan=lifespan)
 

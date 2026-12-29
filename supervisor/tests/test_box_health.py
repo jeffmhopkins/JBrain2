@@ -53,7 +53,8 @@ def test_kernel_log_faults_become_findings_with_their_evidence(tmp_path: Path) -
     assert set(by_id) == {"gpu.reset", "memory.oom_killer"}
     reset = by_id["gpu.reset"]
     assert reset.severity == "critical"
-    assert reset.title.endswith("(2 times)")
+    # The timeout and the reset a second later are one incident, counted once.
+    assert reset.title == "The GPU hung or was reset"
     assert reset.evidence[0].startswith("1 h ago: amdgpu")
     assert by_id["memory.oom_killer"].evidence == [
         "1 h ago: Out of memory: Killed process 4242 (python3) total-vm:9GB"
@@ -62,7 +63,7 @@ def test_kernel_log_faults_become_findings_with_their_evidence(tmp_path: Path) -
 
 def test_evidence_keeps_the_newest_lines(tmp_path: Path) -> None:
     log = "\n".join(
-        f"<3>[ {i}.000000] amdgpu: VM_L2_PROTECTION_FAULT_STATUS:0x{i}"
+        f"<3>[ {i * 60}.000000] amdgpu: [gfxhub] page fault (src_id:0) at 0x{i}"
         for i in range(9)
     )
     health = box_health.check(
@@ -80,7 +81,7 @@ def test_an_unreadable_log_says_so_and_still_checks_the_sensors(tmp_path: Path) 
     hwmon = tmp_path / "hwmon"
     (hwmon / "hwmon0").mkdir(parents=True)
     (hwmon / "hwmon0" / "name").write_text("amdgpu\n")
-    (hwmon / "hwmon0" / "temp1_input").write_text("91000\n")
+    (hwmon / "hwmon0" / "temp1_input").write_text("96000\n")
     health = box_health.check(
         read_log=lambda: None,
         proc=_proc(tmp_path),
@@ -89,14 +90,14 @@ def test_an_unreadable_log_says_so_and_still_checks_the_sensors(tmp_path: Path) 
     )
     assert not health.log_read and health.log_reaches_s is None
     (hot,) = health.findings
-    assert hot.id == "thermal.gpu" and hot.severity == "critical"
-    assert hot.title == "The GPU is at 91 °C"
+    assert hot.id == "thermal.gpu" and hot.severity == "warning"
+    assert hot.title == "The GPU is at 96 °C"
 
 
 def test_sensor_rules_fire_only_past_their_lines() -> None:
     gib = 1 << 30
     quiet = box_health.sensor_findings(
-        temps_c={"GPU": 70.0, "CPU": 84.9},
+        temps_c={"GPU": 70.0, "CPU": 94.9},
         gpu_busy=95.0,
         sclk_mhz=2900,
         psi_avg10=2.0,
@@ -104,7 +105,7 @@ def test_sensor_rules_fire_only_past_their_lines() -> None:
     )
     assert quiet == []
     loud = box_health.sensor_findings(
-        temps_c={"CPU": 86.0},
+        temps_c={"CPU": 96.0},
         gpu_busy=97.0,
         sclk_mhz=800,
         psi_avg10=55.0,
@@ -113,7 +114,7 @@ def test_sensor_rules_fire_only_past_their_lines() -> None:
     by_id = {f.id: f.severity for f in loud}
     assert by_id == {
         "thermal.cpu": "warning",
-        "power.gpu_clock_stuck": "warning",
+        "power.gpu_clock_stuck": "note",
         "memory.pressure": "critical",
         "memory.gtt_pressure": "warning",
     }
@@ -125,7 +126,7 @@ def test_an_idle_gpu_at_a_low_clock_is_fine() -> None:
 
 def test_critical_findings_come_first(tmp_path: Path) -> None:
     log = "<3>[ 10.000000] amdgpu: [gfxhub] page fault (src_id:0)\n" + (
-        "<3>[ 20.000000] oom-kill:constraint=CONSTRAINT_NONE"
+        "<3>[ 20.000000] Out of memory: Killed process 9 (gufo)"
     )
     health = box_health.check(
         read_log=lambda: log,
@@ -240,7 +241,7 @@ def test_scattered_memory_without_gpu_pauses_is_only_a_note() -> None:
     found = box_health.fragmentation_finding(h)
     assert found is not None
     assert (found.severity, "no action needed" in found.title) == ("note", True)
-    assert "paused 2 s in that hour" in found.evidence[-1]
+    assert "paused 2 s in the last hour" in found.evidence[-1]
 
 
 def test_scattered_memory_that_pauses_the_gpu_needs_action() -> None:
@@ -260,7 +261,7 @@ def test_a_restarted_model_does_not_count_as_a_pause() -> None:
 def test_no_baseline_yet_or_unscattered_memory() -> None:
     fresh = box_health.fragmentation_finding(_hist((0, 44, 0.4, {7: 99_000})))
     assert fresh is not None and fresh.severity == "note"
-    assert "an hour of readings first" in fresh.advice
+    assert "half an hour of GPU readings first" in fresh.advice
     assert box_health.fragmentation_finding(_hist((0, 44, 30.0, {}))) is None
     assert box_health.fragmentation_finding(_hist((0, 4, 0.1, {}))) is None
     assert box_health.fragmentation_finding(box_health.FragHistory()) is None
@@ -274,3 +275,54 @@ def test_reads_gpu_eviction_time_per_process(tmp_path: Path) -> None:
         (stats / "evicted_ms").write_text(ms)
     assert box_health.read_kfd_evicted_ms(tmp_path) == {7: 120, 8: 5}
     assert box_health.read_kfd_evicted_ms(tmp_path / "none") == {}
+
+
+def test_a_service_at_its_own_cap_is_not_the_box_running_out(tmp_path: Path) -> None:
+    log = "\n".join(
+        [
+            "<3>[ 100.0] oom-kill:constraint=CONSTRAINT_MEMCG,task_memcg=/docker/ab",
+            "<3>[ 100.1] Memory cgroup out of memory: Killed process 77 (demucs)",
+        ]
+    )
+    health = box_health.check(
+        read_log=lambda: log,
+        proc=_proc(tmp_path),
+        drm=_empty(tmp_path, "drm"),
+        hwmon=_empty(tmp_path, "hwmon"),
+    )
+    (limit,) = health.findings
+    assert (limit.id, limit.severity) == ("memory.service_limit", "warning")
+    assert limit.title == "A service hit its own memory cap"
+
+
+def test_an_old_log_finding_stays_visible_but_stops_counting(tmp_path: Path) -> None:
+    log = "<3>[ 100.0] amdgpu 0000:c5:00.0: amdgpu: GPU reset begin!"
+    health = box_health.check(
+        read_log=lambda: log,
+        proc=_proc(tmp_path, uptime=f"{3 * 86400}.0 1.0"),
+        drm=_empty(tmp_path, "drm"),
+        hwmon=_empty(tmp_path, "hwmon"),
+    )
+    (old,) = health.findings
+    assert old.severity == "note"
+    assert old.title == "The GPU hung or was reset, last 2 d ago"
+
+
+def test_kernel_addresses_are_scrubbed_from_evidence() -> None:
+    lines = [(10.0, "amdgpu: [gfxhub] page fault at address 0x00007f3a9c2e1000")]
+    (fault,) = box_health.log_findings(lines, 20.0)
+    assert fault.evidence == ["0 min ago: amdgpu: [gfxhub] page fault at address 0x…"]
+
+
+def test_amdgpu_throttling_counts_as_a_thermal_event() -> None:
+    lines = [
+        (5.0, "amdgpu 0000:c5:00.0: GPU is throttled, expect performance decrease")
+    ]
+    assert [f.id for f in box_health.log_findings(lines, 10.0)] == ["thermal.kernel"]
+
+
+def test_no_gpu_programs_means_no_pause_figure() -> None:
+    h = _hist((0, 44, 0.4, {}), (3600, 44, 0.4, {}))
+    found = box_health.fragmentation_finding(h)
+    assert found is not None and found.severity == "note"
+    assert found.evidence[-1] == "no GPU pause data in the last hour"

@@ -511,7 +511,7 @@ describe("OpsScreen", () => {
             ...METRICS,
             cpu_busy_percent: 12,
             cpu_threads: 32,
-            temps_c: { GPU: 88.4, CPU: 61 },
+            temps_c: { GPU: 96.4, CPU: 61 },
           })
         : null,
     );
@@ -519,7 +519,7 @@ describe("OpsScreen", () => {
 
     const vitals = await screen.findByRole("region", { name: "Vitals" });
     await waitFor(() => expect(vitals).toHaveTextContent("61 °C"));
-    expect(vitals).toHaveTextContent("88 °C hot");
+    expect(vitals).toHaveTextContent("96 °C hot");
     expect(vitals).not.toHaveTextContent("61 °C hot");
   });
 

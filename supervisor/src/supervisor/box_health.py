@@ -21,6 +21,8 @@ from __future__ import annotations
 import asyncio
 import ctypes
 import ctypes.util
+import functools
+import logging
 import re
 import threading
 import time
@@ -38,11 +40,22 @@ _SYSLOG_ACTION_SIZE_BUFFER = 10
 # Evidence lines kept per finding: enough to see the pattern, short enough for a phone.
 _EVIDENCE_MAX = 5
 _LINE_MAX = 240
+# One incident writes several matching lines within a second or two (a ring timeout,
+# then the reset, then its result), so hits this close together count once.
+_EVENT_GAP_S = 10.0
+# A log finding whose newest hit is older than this is history, not a live problem: it
+# stays visible as a note but stops counting as an issue, since only a reboot clears
+# the log and the app has no reboot.
+_LOG_STALE_S = 86400.0
+# Long hex runs are kernel or GPU addresses: no use to the owner, and they leave the
+# box through the debug API.
+_HEX_ADDR = re.compile(r"0x[0-9a-fA-F]{12,}")
 
-# The GPU temperature lines, in °C. The firmware throttles near 95-100; 85 is where a
-# sustained render or decode is worth a look (strixhalo-doctor's warning line).
-TEMP_WARN_C = 85.0
-TEMP_CRITICAL_C = 90.0
+# The chip temperature lines, in °C. Tctl sits in the low 90s through a long build on
+# this chip, so lower lines would turn the tile red on routine load; the firmware
+# throttles near 95-100.
+TEMP_WARN_C = 95.0
+TEMP_CRITICAL_C = 100.0
 
 # A busy GPU whose shader clock sits at or below this is stuck in a low power state.
 _SCLK_STUCK_MHZ = 1000
@@ -100,22 +113,36 @@ _LOG_RULES: tuple[_LogRule, ...] = (
         severity="critical",
         title="The kernel killed a process for memory",
         advice=(
-            "The box ran out of memory this boot and the kernel chose a process to "
-            "kill. Ops → Memory shows what holds memory now; a model or render "
-            "that does not fit is the usual cause."
+            "The box ran out of memory and the kernel chose a process to kill. "
+            "Ops → Memory shows what holds memory now; a model or render that does "
+            "not fit is the usual cause."
         ),
-        pattern=re.compile(r"Out of memory: Killed process|oom-kill:", re.IGNORECASE),
+        # Case-sensitive: the whole-box kill reads "Out of memory: Killed process";
+        # a service at its own cap reads "Memory cgroup out of memory: ...", below.
+        pattern=re.compile(r"(?<!cgroup )Out of memory: Killed process"),
+    ),
+    _LogRule(
+        id="memory.service_limit",
+        severity="warning",
+        title="A service hit its own memory cap",
+        advice=(
+            "One service used all the memory it is allowed and the kernel stopped a "
+            "process inside it. The box itself was not short; the line below names "
+            "the process. Docker restarts the service on its own."
+        ),
+        pattern=re.compile(r"Memory cgroup out of memory: Killed process"),
     ),
     _LogRule(
         id="gpu.reset",
         severity="critical",
         title="The GPU hung or was reset",
         advice=(
-            "The GPU stopped answering this boot. If the local model or images "
-            "misbehave, run Ops → Update, which restarts the engines."
+            "The GPU stopped answering. If the local model or images misbehave, "
+            "restart gufo (and comfyui) from Ops → Services. If it hangs again, "
+            "power-cycle the box: the app cannot restart the machine yet."
         ),
         pattern=re.compile(
-            r"amdgpu.*(ring \S+ timeout|GPU reset|gpu recover|GPU hang|"
+            r"amdgpu.*(ring \S+ timeout|GPU reset begin|gpu recover|GPU hang|"
             r"MES failed|failed to (halt|suspend|resume))",
             re.IGNORECASE,
         ),
@@ -128,9 +155,7 @@ _LOG_RULES: tuple[_LogRule, ...] = (
             "A GPU program read memory it did not own. One fault during a crash is "
             "expected; repeated ones point at an engine bug or the GPU firmware."
         ),
-        pattern=re.compile(
-            r"amdgpu.*(page fault|VM_L2_PROTECTION_FAULT)", re.IGNORECASE
-        ),
+        pattern=re.compile(r"amdgpu.*page fault", re.IGNORECASE),
     ),
     _LogRule(
         id="gpu.memory_alloc",
@@ -154,7 +179,8 @@ _LOG_RULES: tuple[_LogRule, ...] = (
             "vents are clear; Ops vitals show the temperatures now."
         ),
         pattern=re.compile(
-            r"thermal.*(critical|shutdown|throttl)|temperature above threshold",
+            r"thermal.*(critical|shutdown|throttl)|temperature above threshold|"
+            r"amdgpu.*throttled",
             re.IGNORECASE,
         ),
     ),
@@ -164,13 +190,22 @@ _LOG_RULES: tuple[_LogRule, ...] = (
 _KMSG_LINE = re.compile(r"^(?:<\d+>)?\[\s*(\d+\.\d+)\]\s?(.*)$")
 
 
-def _syslog_read_all() -> str | None:
-    """The kernel ring buffer, or None when syslog(2) is refused (no CAP_SYSLOG) or libc
-    cannot be loaded."""
+@functools.cache
+def _libc() -> ctypes.CDLL | None:
+    # find_library runs ldconfig, too slow to repeat on every Host card load.
     name = ctypes.util.find_library("c") or "libc.so.6"
     try:
-        libc = ctypes.CDLL(name, use_errno=True)
+        return ctypes.CDLL(name, use_errno=True)
     except OSError:
+        return None
+
+
+def _syslog_read_all() -> str | None:
+    """The kernel ring buffer, or None when syslog(2) is refused (no CAP_SYSLOG) or libc
+    cannot be loaded. Only actions 10 (size) and 3 (read all) are ever passed: 3
+    leaves the buffer intact, where 4 and 5 would wipe the record this check shows."""
+    libc = _libc()
+    if libc is None:
         return None
     klogctl = libc.klogctl
     klogctl.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int]
@@ -203,6 +238,16 @@ def _ago(at_s: float, uptime_s: float) -> str:
     return f"{ago // 86400} d ago"
 
 
+def _events(hits: list[tuple[float, str]]) -> int:
+    count = 0
+    last: float | None = None
+    for t, _ in hits:
+        if last is None or t - last > _EVENT_GAP_S:
+            count += 1
+        last = t
+    return count
+
+
 def log_findings(lines: list[tuple[float, str]], uptime_s: float) -> list[Finding]:
     findings: list[Finding] = []
     for rule in _LOG_RULES:
@@ -211,11 +256,17 @@ def log_findings(lines: list[tuple[float, str]], uptime_s: float) -> list[Findin
             continue
         # The newest are the ones worth reading; the count says how many there were.
         shown = hits[-_EVIDENCE_MAX:]
-        evidence = [f"{_ago(t, uptime_s)}: {msg[:_LINE_MAX]}" for t, msg in shown]
-        title = rule.title if len(hits) == 1 else f"{rule.title} ({len(hits)} times)"
-        findings.append(
-            Finding(rule.id, rule.severity, title, rule.advice, evidence=evidence)
-        )
+        evidence = [
+            f"{_ago(t, uptime_s)}: {_HEX_ADDR.sub('0x…', msg)[:_LINE_MAX]}"
+            for t, msg in shown
+        ]
+        events = _events(hits)
+        title = rule.title if events == 1 else f"{rule.title} ({events} times)"
+        severity = rule.severity
+        if uptime_s - hits[-1][0] > _LOG_STALE_S:
+            severity = "note"
+            title = f"{title}, last {_ago(hits[-1][0], uptime_s)}"
+        findings.append(Finding(rule.id, severity, title, rule.advice, evidence))
     return findings
 
 
@@ -308,7 +359,10 @@ def sensor_findings(
         findings.append(
             Finding(
                 id="power.gpu_clock_stuck",
-                severity="warning",
+                # A note: decode is bound by memory speed, so the power manager may
+                # rightly hold the clock low while the GPU reads busy; one instant
+                # cannot tell that from a stuck state.
+                severity="note",
                 title="The GPU is busy but its clock is low",
                 advice=(
                     "The GPU is working flat out at a low clock, so the local model "
@@ -444,20 +498,26 @@ def fragmentation_finding(history: FragHistory) -> Finding | None:
         return None
     now = samples[-1]
     scattered_share = sum(map(_scattered, samples)) / len(samples)
-    span_h = (now.at - samples[0].at) / 3600
+    span_min = (now.at - samples[0].at) / 60
+    span = f"{span_min / 60:.0f} h" if span_min >= 90 else f"{span_min:.0f} min"
     evidence = [
         f"now: {now.huge_gib:.1f} of {now.free_gib:.1f} GiB free is in runs of 2 MiB "
         "or more",
-        f"scattered in {scattered_share:.0%} of readings over the last {span_h:.0f} h",
+        f"scattered in {scattered_share:.0%} of {len(samples)} readings over {span}",
     ]
     window = [s for s in samples if now.at - s.at <= _IMPACT_WINDOW_S]
     paused = None
     # Only judge impact over most of an hour; a fresh supervisor has no baseline.
     if window and now.at - window[0].at >= _IMPACT_WINDOW_S / 2:
-        paused = _paused_ms(window[0], now)
-        evidence.append(
-            f"the local model was paused {paused / 1000:.0f} s in that hour"
-        )
+        if not window[0].evicted_ms and not now.evicted_ms:
+            # No GPU programs at either end (or KFD unreadable): 0 s would be a
+            # guess dressed as a measurement.
+            evidence.append("no GPU pause data in the last hour")
+        else:
+            paused = _paused_ms(window[0], now)
+            evidence.append(
+                f"GPU programs were paused {paused / 1000:.0f} s in the last hour"
+            )
     if paused is not None and paused >= _EVICTED_ACTION_MS:
         return Finding(
             id="memory.fragmented",
@@ -465,8 +525,9 @@ def fragmentation_finding(history: FragHistory) -> Finding | None:
             title="Scattered memory is pausing the local model (needs action)",
             advice=(
                 "Free memory is in small scraps, and in the last hour the GPU had to "
-                "stop the local model while memory was rearranged often enough to "
-                "be felt as slowness. A reboot of the box clears it for certain. "
+                "stop its programs while memory was rearranged often enough to be "
+                "felt as slowness. Power-cycling the box clears it for certain; the "
+                "app cannot restart the machine yet. "
                 "Ops → Update only drops the file cache, which helps a little: it "
                 "keeps the local model loaded when there is room, so it does not "
                 "free that memory back up."
@@ -482,7 +543,11 @@ def fragmentation_finding(history: FragHistory) -> Finding | None:
             "than big runs, which is normal after days of uptime. It only matters "
             "if it pauses the local model; this check watches for that and will "
             "say needs action if it does."
-            + ("" if paused is not None else " It needs an hour of readings first.")
+            + (
+                ""
+                if paused is not None
+                else " It needs half an hour of GPU readings first."
+            )
         ),
         evidence=evidence,
     )
@@ -490,7 +555,12 @@ def fragmentation_finding(history: FragHistory) -> Finding | None:
 
 async def sample_forever(history: FragHistory = HISTORY) -> None:
     while True:
-        got = await asyncio.to_thread(sample)
+        try:
+            got = await asyncio.to_thread(sample)
+        except Exception:
+            # A dead sampler would leave the check saying "needs readings" for good.
+            logging.getLogger(__name__).exception("box health sample failed")
+            got = None
         if got is not None:
             history.record(got)
         await asyncio.sleep(SAMPLE_EVERY_S)

@@ -1030,13 +1030,13 @@ function VitalsCard({
   );
 }
 
-// Strix Halo throttles near 95-100 °C; 85 is where a sustained render or decode is worth a
-// look, the same line strixhalo-doctor warns at.
-const HOT_C = 85;
+// Matches the box health check's warning line: Tctl sits in the low 90s through a long
+// build, so a lower mark would call routine load hot.
+const HOT_C = 95;
 
 function Temp({ c }: { c: number | undefined }) {
   if (c == null) return null;
-  // Judged on the shown figure, so "85 °C" is never shown without "hot".
+  // Judged on the shown figure, so "95 °C" is never shown without "hot".
   const shown = Math.round(c);
   const hot = shown >= HOT_C;
   return (
@@ -1527,8 +1527,9 @@ function HealthRows({ health }: { health: BoxHealth | null }) {
             <span className="ops-host-value">{f.severity}</span>
           </div>
           <p className="ops-host-impact">{f.advice}</p>
-          {f.evidence.map((line) => (
-            <p key={line} className="ops-host-impact">
+          {f.evidence.map((line, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: identical log lines repeat, and the list never reorders.
+            <p key={i} className="ops-host-impact">
               <code>{line}</code>
             </p>
           ))}
