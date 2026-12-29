@@ -1,0 +1,31 @@
+# The `lanwatch` sidecar: whether the devices the owner chose are on the home network
+# (deploy/lanwatch/server.py). Python's standard library only, our own code only.
+#
+# HOST NETWORK (compose): the LAN and the kernel's neighbor table exist only in the host's
+# network namespace. No capabilities: the nudge is a plain UDP send and the table is read
+# over netlink. Runs unprivileged as uid 1000, the api's uid, so it can read the 0600
+# `lanwatch.token` the api mints into the `lanwatch_secrets` volume.
+FROM python:3.12-slim
+
+# The token's folder, owned like the api's copy (backend/Dockerfile): whichever container
+# first mounts the fresh `lanwatch_secrets` volume, it takes uid 1000 and 0700, so the api
+# can always mint into it.
+RUN useradd --uid 1000 --create-home --shell /usr/sbin/nologin lanwatch \
+    && mkdir -p /run/jbrain-lanwatch && chown lanwatch /run/jbrain-lanwatch \
+    && chmod 0700 /run/jbrain-lanwatch
+
+WORKDIR /app
+COPY deploy/lanwatch/lan.py ./lan.py
+COPY deploy/lanwatch/server.py ./server.py
+COPY deploy/lanwatch/health.py ./health.py
+
+# Fail the BUILD, not the first probe: the box builds this during Ops -> Update with no
+# terminal to read a traceback with (CLAUDE.md #10).
+RUN python -c "import server, lan, health; assert lan.normal_mac('AA-BB-CC-DD-EE-0F') == 'aa:bb:cc:dd:ee:0f'"
+
+USER lanwatch
+
+HEALTHCHECK --interval=30s --timeout=10s --start-period=15s --retries=3 \
+    CMD ["python", "health.py"]
+
+CMD ["python", "server.py"]

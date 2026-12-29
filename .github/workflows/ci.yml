@@ -209,6 +209,9 @@ jobs:
               # The jcontrol sidecar, for the same reason (test_jcontrol_sidecar.py).
               - 'deploy/jcontrol/**'
               - 'deploy/Dockerfile.jcontrol'
+              # The lanwatch sidecar, likewise (test_lanwatch_sidecar.py).
+              - 'deploy/lanwatch/**'
+              - 'deploy/Dockerfile.lanwatch'
               # The house's DNS, likewise: its config pinning is tested here
               # (test_adguard_deploy.py), and its image is built on the box.
               - 'deploy/adguard/**'
@@ -596,6 +599,9 @@ jobs:
       # The jcontrol sidecar's image: built on the box, and its build imports its modules.
       - working-directory: .
         run: docker build -f deploy/Dockerfile.jcontrol .
+      # The lanwatch sidecar's image: built on the box, and its build imports its modules.
+      - working-directory: .
+        run: docker build -f deploy/Dockerfile.lanwatch .
       # The house's DNS: built on the box, and its build runs htpasswd and pin.awk.
       - working-directory: .
         run: docker build -f deploy/Dockerfile.adguard .

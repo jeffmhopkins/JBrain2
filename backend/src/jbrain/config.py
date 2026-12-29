@@ -44,6 +44,9 @@ class Settings(BaseSettings):
     # The jcontrol sidecar's token alone, in a volume only the api and that sidecar mount:
     # the sidecar runs a binary fetched from GitHub (docs/runbooks/JCONTROL.md).
     jcontrol_secrets_dir: str = "/run/jbrain-jcontrol"
+    # The lanwatch sidecar's token alone, in a volume only the api and that sidecar mount:
+    # the sidecar is on the host network (docs/plans/LAN_DEVICES_PLAN.md).
+    lanwatch_secrets_dir: str = "/run/jbrain-lanwatch"
     camaudio_secrets_dir: str = "/run/jbrain-camaudio"
     # The Coder relay-secret key, in the `coder_secrets` volume only the api mounts
     # (docs/plans/CODER_SESSIONS_PLAN.md §3 step 1).
@@ -355,6 +358,10 @@ class Settings(BaseSettings):
     # JControl. Host-networked for mDNS, listening on the bridge gateway only; its bearer
     # is `jcontrol.token`. Empty drops the `jcontrol` tool.
     jcontrol_url: str = "http://host.docker.internal:19191"
+    # The lanwatch sidecar (deploy/lanwatch): whether chosen devices are on the home
+    # network. Host-networked, listening on the bridge gateway only; its bearer is
+    # `lanwatch.token`. Empty turns the device checks off.
+    lanwatch_url: str = "http://host.docker.internal:19192"
     # The house's DNS (deploy/adguard). Host-networked for port 53 on the LAN; its UI and
     # API listen only on the docker bridge gateway, which is what host.docker.internal
     # names. Its password is `adguard.token`, so there is no setting for it. Empty
