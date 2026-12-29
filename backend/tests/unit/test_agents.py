@@ -919,7 +919,7 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # v139: a video to check goes to a reviewer, which watches it.
         "jerv": (
             "agent-jerv-v139",
-            "bde29396484a977ab81a781a7e6779ad5a55779ef2122501558d0a8a5c4312d1",
+            "2f269d0292c6f47b716d3d3fec358c9b3c45b77cae44c301e6d4927ef1a708be",
         ),
         "archivist": (
             "agent-archivist-v16",
@@ -935,7 +935,7 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # v2: image_search, as a helper has it. v3: watches a handed-over video.
         "reviewer": (
             "agent-reviewer-v3",
-            "fff3cf421d97399a2259cb27ae6c6d9f5f4d186d2f8ba30d6d40a65d484daeeb",
+            "fdcb4efa6bf3bcd84aa620b59f036e63bde943573b1aafaf198a645e3c0e210a",
         ),
         # A helper with the making tools and more room (BUILDER_AGENTS_PLAN.md B2).
         # v10: a draft follows its desk file; a made video is watched before the summary; the

@@ -40,7 +40,7 @@ import structlog
 from jbrain import media
 from jbrain.agent.attachments import TurnAttachmentRepo, is_video_media_type
 from jbrain.agent.briefs import FEED_TAG, neutralize_boundary
-from jbrain.agent.chat_images import crew_reach
+from jbrain.agent.chat_images import crew_reach, id_prefix
 from jbrain.agent.inline_video import INLINE_VIDEO_BUDGET_TOKENS
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.agent.videomaketools import StillsLog, find_chat_video
@@ -273,11 +273,14 @@ def build_video_watch_handlers(
                 )
             elif reach.chat is None:
                 row = _CREW_MISS
+            elif (prefix := id_prefix(wanted)) is None:
+                # Hex only: the lookup matches a prefix with LIKE, where `%` would be a wildcard.
+                row = _CREW_MISS
             else:
                 # A reviewer's own session holds no video: what it watches is one jerv handed
                 # over or its crew made, never another of the owner's by a guessed id.
                 found = await videos.get_in_crew(
-                    session, wanted, chat=reach.chat, granted=reach.videos
+                    session, prefix, chat=reach.chat, granted=reach.videos
                 )
                 row = found if found is not None else _CREW_MISS
         if isinstance(row, str):
@@ -344,7 +347,7 @@ def build_video_watch_handlers(
         if watches.this_hour(chat) >= MAX_WATCHES_PER_HOUR:
             return (
                 f"This chat has watched {MAX_WATCHES_PER_HOUR} spans this hour, the most it may;"
-                " nothing was watched. Answer from what you have seen, and tell the owner."
+                " nothing was watched. Answer from what you have seen, and say so."
             )
         if video_id:
             if len(video_id) < 8:

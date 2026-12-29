@@ -268,9 +268,9 @@ rules above apply to them too, and none runs when helpers run one at a time.
 REVIEWERS. To have work CHECKED (proofread a canvas render, look for cut-off or overlapping
 text, compare a page with its brief, watch a video for mistakes), start a reviewer with `role:
 "reviewer"`, never a builder or a role-less helper (which cannot look at the work): put the
-picture or video (`genvideo:<id>`) in its `handover` and name the desk files to read. It looks
-with `view_images`, watches with `watch_video`, changes nothing, and hands back
-findings with where and the fix; you make the fixes. To recheck, reopen the SAME reviewer: a
+picture or video (`genvideo:<id>`, or `att:<id>` for an upload) in its `handover` and name
+the desk files to read. It looks with `view_images`, watches with `watch_video`, changes
+nothing, and hands back findings with where and the fix; you make the fixes. To recheck, reopen the SAME reviewer: a
 `tasks` entry `{"reopen": "<its id>", "brief": "<what you changed, what to check>",
 "handover": ["img:<the new render>"]}`. Any finished helper of this chat can be reopened the
 same way, including ones cut off when the owner stopped a turn ("carry on"), rather than

@@ -628,6 +628,11 @@ async def test_a_reviewer_cannot_watch_a_render_it_was_not_handed() -> None:
     other = await _render(rig)
     out = await rig.call({"video_id": str(row.id)}, _reviewer(rig, f"genvideo:{other.id}"))
     assert "yours to watch" in out and "genvideo:<id>" in out
+    # A LIKE wildcard is no id: it never reaches the lookup.
+    asked = _crew_lookup(rig)
+    wild = _reviewer(rig, f"genvideo:{row.id}")
+    assert "yours to watch" in await rig.call({"video_id": "%%%%%%%%"}, wild)
+    assert asked == []
     # Its crew link lost (a blocking fan's child), it reaches nothing.
     unlinked = _reviewer(rig, f"genvideo:{row.id}", crew_chat=None)
     assert "yours to watch" in await rig.call({"video_id": str(row.id)}, unlinked)
