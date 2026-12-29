@@ -57,6 +57,8 @@ class Wrapper:
         self.running_polls = 0
         self.world = {"active": True, "test": True, "bot": True, "folder": "slot4"}
         self._ids: dict[str, str] = {}
+        self.protects = 0
+        self.protect_fails = False
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
@@ -65,6 +67,9 @@ class Wrapper:
         if path == "/status":
             return httpx.Response(200, json={"players": self.players})
         if path == "/bot/protect":
+            self.protects += 1
+            if self.protect_fails:
+                return httpx.Response(409, json={"detail": "no answer from the pack"})
             return httpx.Response(200, json={"loaded": True})
         if path == "/bot/verb":
             body = json.loads(request.content)
@@ -147,6 +152,20 @@ async def test_collect_sends_the_protected_points_first_and_answers_outcome_and_
     assert goal.calls == 1 and goal.steps[0].startswith('collect {"block":"oak_log"')
 
 
+async def test_a_strip_mine_needs_its_protected_points_and_reports_the_ores(
+    wrapper: Wrapper,
+) -> None:
+    ore = {"block": "iron_ore", "at": {"x": 3, "y": 12, "z": 1}}
+    wrapper.outcomes["strip_mine"] = {"status": "done", "outcome": "finished", "ores": [ore]}
+    out = await _call("bot_strip_mine", {"dir": "east", "down": 40, "length": 16}, _goal())
+    assert wrapper.protects == 1
+    assert out.startswith('strip_mine: done {"outcome":"finished","ores":[{"block":"iron_ore"')
+    # Unlike a walk, a mine never goes with its points unsent.
+    wrapper.protect_fails = True
+    out = await _call("bot_strip_mine", {"dir": "east", "down": 40, "length": 16}, _goal())
+    assert out.failed and wrapper.verbs().count("strip_mine") == 1
+
+
 async def test_a_refusal_is_an_ordinary_failed_result_the_model_can_read(
     wrapper: Wrapper,
 ) -> None:
@@ -213,6 +232,16 @@ def test_every_bot_tool_is_web_classed_so_no_wildcard_agent_holds_one() -> None:
         ("bot_say", {"text": "§ahello\n  there"}, {"text": "hello there"}),
         ("bot_eat", {}, {}),
         ("bot_respawn", {}, {}),
+        (
+            "bot_strip_mine",
+            {"dir": "east", "down": 20, "length": 32},
+            {"dir": "east", "down": 20, "length": 32, "branch_every": 0, "branch_len": 0},
+        ),
+        (
+            "bot_strip_mine",
+            {"dir": "north", "down": 0, "length": 8, "branch_every": 2, "branch_len": 4},
+            {"dir": "north", "down": 0, "length": 8, "branch_every": 2, "branch_len": 4},
+        ),
     ],
 )
 def test_good_arguments_come_out_as_the_wrapper_takes_them(
@@ -238,6 +267,13 @@ def test_good_arguments_come_out_as_the_wrapper_takes_them(
         ("bot_collect", {"block": "oak_log", "count": 0}, "1 to 64"),
         ("bot_collect", {"block": "oak_log", "count": "5"}, "1 to 64"),
         ("bot_collect", {"block": "oak_log", "count": 5, "radius": 9}, "takes no radius"),
+        ("bot_strip_mine", {"dir": "up", "down": 1, "length": 1}, "north, south"),
+        ("bot_strip_mine", {"dir": "east", "down": 49, "length": 1}, "0 to 48"),
+        ("bot_strip_mine", {"dir": "east", "down": 1, "length": 33}, "1 to 32"),
+        ("bot_strip_mine", {"dir": "east", "down": True, "length": 3}, "0 to 48"),
+        ("bot_strip_mine", {"dir": "east", "down": 1, "length": 3, "branch_every": 1}, "least 2"),
+        ("bot_strip_mine", {"dir": "east", "down": 1, "length": 3, "branch_len": 5}, "0 to 4"),
+        ("bot_strip_mine", {"dir": "east", "down": 1, "length": 3, "torch": 1}, "takes no torch"),
         ("bot_craft", {"item": "../x", "count": 1}, "isn't a item id"),
         ("bot_place", {"block": "torch", "x": 1, "z": 2}, "the spot y"),
         ("bot_attack", {"mob": "Zombie Pigman!"}, "isn't a mob id"),

@@ -180,6 +180,7 @@ _AUTHORS_BRIEF = {
     # The Minecraft bot's verbs: the row's answer is how the verb came out.
     "bot_go",
     "bot_collect",
+    "bot_strip_mine",
     "bot_craft",
     "bot_smelt",
     "bot_place",

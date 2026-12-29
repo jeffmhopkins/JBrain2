@@ -682,11 +682,39 @@ After B1b, since it builds on B1a's verbs (owner's direction, 2026-12-28).
 - **Done when** a 64-block tunnel with branches finishes on the box, and its ore list
   matches what was mined.
 
+**The first cut (shipped 2026-12-29).** `strip_mine {dir, down, length, branch_every,
+branch_len}` and the `bot_strip_mine` tool:
+- From the block the bot stands on, it digs a 2×2 spiral stair `down` blocks (at most 48),
+  then a 1×2 tunnel `length` blocks `dir`ward (at most 32), with 1×2 side branches of
+  `branch_len` (at most 4) to each side every `branch_every` blocks. Then it walks back up
+  the stair to where it began. The plan is pure (`bot_rules.js` `stripPlan`,
+  `stripHome`), and the pack digs it block by block.
+- Before each block, it checks the same things as a climb: the block is one a strip mine
+  digs (stone and its kinds, dirt, gravel, clay and ores; never sand, which falls, or
+  anything placed), no lava, fire or water is beside it, the block is inside the window
+  the protected points were sent for and not near a protected point, and the bot has a
+  tool that gets its drop. Before each step it checks the floor: a one-block gap (the
+  ground sloping away at the start) is filled once with a plain block the bot carries,
+  and a deeper drop or a cave ends the mine. Any of these, a full inventory or a stuck
+  step, ends the mine, and the bot walks home and says why.
+- It answers with what it broke and picked up, and every ore it dug or saw beside the
+  tunnel (at most 32), with coordinates.
+- **What it leaves for later:** torches, sealing a fluid face with cobblestone, swapping
+  pickaxes before one wears out, pillaring out of a hole, handing the haul over, and
+  tunnels past 32. A longer tunnel needs the protected set sent for its own bounding box,
+  not B1a's window around the bot; until then the caps keep every block in that window.
+- **On the box** (test world, by pack push): a mine 8 down with an 8-block tunnel and
+  branches finished and came home (53 blocks, 43 cobblestone). A mine 30 down with a
+  16-block tunnel and branches dug 132 blocks, found and dug a lapis vein at y 35 (25
+  lapis), and came home when its stone pickaxe wore out. Two earlier tries ended on
+  zombies in the dark oak forest at night, and the trial finished on peaceful. The
+  first try showed the start problem the floor fill and the stand-block check fix.
+
 ### B2 — The brain: a goal becomes one agent turn on Qwen4
 
 - **A `Minecraft_Bot` agent** (`agents.py`) whose only tools are the verbs (`bot_go`,
   `bot_collect`, `bot_craft`, `bot_smelt`, `bot_place`, `bot_attack`, `bot_eat`,
-  `bot_follow`, `bot_say`, `bot_stop`, and since the first box goal `bot_respawn`) and `bot_observe`. It has no notes, web, admin or
+  `bot_follow`, `bot_say`, `bot_stop`, since the first box goal `bot_respawn`, and since B1c `bot_strip_mine`) and `bot_observe`. It has no notes, web, admin or
   console tools, and reads no scopes (§2). It is kept out of the owner's chat agents (the
   engine-only set in `agents.py`, or a new one).
   Each tool is a `.tool` sidecar with a `toolSummary.ts` entry (the `test_tool_step_polish`

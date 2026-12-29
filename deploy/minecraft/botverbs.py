@@ -43,6 +43,7 @@ VERBS = (
     "smelt",
     "attack",
     "follow",
+    "strip_mine",
 )
 STATUSES = ("running", "done", "failed", "refused")
 FINAL = ("done", "failed", "refused")
@@ -58,6 +59,13 @@ LINE_MAX = 1800
 PROTECT_MAX = 512
 PROTECT_CHUNK = 64
 WAIT_MAX_S = 20.0
+# A strip mine's caps (bot_rules.js stripArgs): every dug block stays inside the window
+# the protected points cover around the spot they were sent for.
+STRIP_DIRS = ("north", "south", "east", "west")
+STRIP_DOWN_MAX = 48
+STRIP_LENGTH_MAX = 32
+BRANCH_LEN_MAX = 4
+ORES_MAX = 32
 # The results kept: a few minutes of verbs, enough for a goal's polling to catch up.
 KEEP = 64
 TTL_S = 600.0
@@ -162,6 +170,7 @@ _ARGS: dict[str, frozenset[str]] = {
     "smelt": frozenset({"item", "count"}),
     "attack": frozenset({"mob"}),
     "follow": frozenset({"player"}),
+    "strip_mine": frozenset({"dir", "down", "length", "branch_every", "branch_len"}),
 }
 
 
@@ -210,7 +219,30 @@ def check_verb(verb: Any, args: Any) -> dict[str, Any]:
         return {"mob": mob}
     if verb == "follow":
         return {"player": _gamertag(args.get("player"))}
+    if verb == "strip_mine":
+        return _strip_mine(args)
     return {}
+
+
+def _whole(v: Any, what: str, lo: int, hi: int) -> int:
+    if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
+        raise ValueError(f"{what} is a whole number from {lo} to {hi}")
+    return v
+
+
+def _strip_mine(args: dict[str, Any]) -> dict[str, Any]:
+    if args.get("dir") not in STRIP_DIRS:
+        raise ValueError("dir is north, south, east or west")
+    every = _whole(args.get("branch_every", 0), "branch_every", 0, STRIP_LENGTH_MAX)
+    if every == 1:
+        raise ValueError("branch_every is 0 (no branches) or at least 2")
+    return {
+        "dir": args["dir"],
+        "down": _whole(args.get("down"), "down", 0, STRIP_DOWN_MAX),
+        "length": _whole(args.get("length"), "length", 1, STRIP_LENGTH_MAX),
+        "branch_every": every,
+        "branch_len": _whole(args.get("branch_len", 0), "branch_len", 0, BRANCH_LEN_MAX),
+    }
 
 
 def _gamertag(name: Any) -> str:
@@ -362,6 +394,16 @@ def _missing(v: Any) -> list[dict[str, Any]] | None:
     return out
 
 
+def _ores(v: Any) -> list[dict[str, Any]] | None:
+    if not isinstance(v, list):
+        return None
+    out = []
+    for o in v[:ORES_MAX]:
+        if isinstance(o, dict) and _id(o.get("block")) and (at := _pt(o.get("at"))):
+            out.append({"block": _id(o["block"]), "at": at})
+    return out
+
+
 def _obs(v: Any) -> dict[str, Any] | None:
     # Player-written text in it is marked {"untrusted": …} by the pack; the backend
     # fences it. Here only its shape and size are held to.
@@ -372,7 +414,7 @@ def _obs(v: Any) -> dict[str, Any] | None:
 
 _FIELDS: dict[str, Callable[[Any], Any]] = {
     "why": _str(240),
-    "outcome": _str(80),
+    "outcome": _str(160),
     "verb": lambda v: v if v in VERBS else None,
     "at": _pt,
     "died_at": _pt,
@@ -403,6 +445,7 @@ _FIELDS: dict[str, Callable[[Any], Any]] = {
     "running": _word,
     "reflex": lambda v: v if v in REFLEXES else None,
     "missing": _missing,
+    "ores": _ores,
 }
 
 

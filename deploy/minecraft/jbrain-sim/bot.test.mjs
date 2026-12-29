@@ -1,5 +1,5 @@
 // node --test: the bot pack's bot.js end to end against the fake server and the fake
-// server-gametest (plan MINECRAFT_BOT_PLAN §B0, §B1a, §B1b). Laid out and run by the supervisor's
+// server-gametest (plan MINECRAFT_BOT_PLAN §B0, §B1a, §B1b, §B1c). Laid out and run by the supervisor's
 // test_minecraft_jbrain_bot.py, which copies the pack to ./bot.
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
@@ -1378,4 +1378,89 @@ test("collect's walk has no direct move", () => {
   loops(10);
   assert.equal(bot.moves.length, 0);
   assert.equal(final("c").status, "failed");
+});
+
+// §B1c: a strip mine on the plain ground (grass down to 63), with the points just sent.
+const mine = (args = {}) => {
+  const bot = spawn();
+  sim.overworld.solidGround = true;
+  bot.straight = true;
+  protectNone();
+  send({ op: "strip_mine", id: "m", dir: "east", down: 2, length: 3, branch_every: 0, branch_len: 0, ...args });
+  return bot;
+};
+
+test("a strip mine digs its stair and tunnel block by block, notes ores, and walks back", () => {
+  sim.overworld.setBlockAt({ x: 3, y: 61, z: 1 }, "minecraft:iron_ore");
+  const bot = mine();
+  for (let i = 0; i < 80 && !final("m"); i++) loops(1);
+  const got = final("m");
+  assert.equal(got.status, "done", JSON.stringify(got));
+  assert.equal(got.outcome, "finished");
+  // 1 + 2 on the stair (air above the ground is passed over), 2 a tunnel block.
+  assert.equal(got.broken, 9);
+  assert.deepEqual(got.ores, [{ block: "iron_ore", at: { x: 3, y: 61, z: 1 } }]);
+  assert.equal(sim.overworld.getBlock({ x: 4, y: 63, z: 1 }).typeId, "minecraft:air");
+  // Back where it began.
+  assert.deepEqual([Math.floor(bot.location.x), bot.location.y, Math.floor(bot.location.z)], [0, 64, 0]);
+});
+
+test("a strip mine stops and comes back at water, a build, a cave or a protected point", () => {
+  const cases = [
+    ["water", () => sim.overworld.setBlockAt({ x: 2, y: 61, z: 1 }, "minecraft:water"), /water/],
+    ["build", () => sim.overworld.setBlockAt({ x: 3, y: 62, z: 1 }, "minecraft:cobblestone"), /digs only/],
+    ["cave", () => sim.overworld.setBlockAt({ x: 3, y: 61, z: 1 }, "minecraft:air"), /cave/],
+  ];
+  for (const [name, set, why] of cases) {
+    set();
+    mine();
+    for (let i = 0; i < 80 && !final("m"); i++) loops(1);
+    assert.equal(final("m").status, "done", name);
+    assert.match(final("m").outcome, why, name);
+    send({ op: "despawn", id: "d" });
+    sim.overworld = new Dimension();
+    sim.logs.length = 0;
+  }
+  const bot = spawn();
+  sim.overworld.solidGround = true;
+  send({ op: "protect", id: "pp", mode: "replace", center: [0, 0, 0], points: [[4, 62, 1, 0]], done: true });
+  send({ op: "strip_mine", id: "m", dir: "east", down: 2, length: 3, branch_every: 0, branch_len: 0 });
+  bot.straight = true;
+  for (let i = 0; i < 80 && !final("m"); i++) loops(1);
+  assert.match(final("m").outcome, /protected point/);
+});
+
+test("a strip mine needs points sent for it, and stop ends it", () => {
+  const bot = spawn();
+  sim.overworld.solidGround = true;
+  send({ op: "strip_mine", id: "m", dir: "east", down: 2, length: 3, branch_every: 0, branch_len: 0 });
+  assert.equal(final("m").status, "refused");
+  protectNone();
+  send({ op: "strip_mine", id: "m2", dir: "east", down: 2, length: 3, branch_every: 0, branch_len: 0 });
+  loops(1);
+  const stopped = bot.stopped;
+  send({ op: "stop", id: "st" });
+  assert.ok(bot.stopped > stopped);
+  assert.match(final("m2").why, /stopped/);
+});
+
+test("a strip mine fills a one-block gap under a stair step once, with a plain block", () => {
+  sim.overworld.solidGround = true;
+  sim.overworld.setBlockAt({ x: 1, y: 62, z: 0 }, "minecraft:air");
+  const bot = mine();
+  bot.inventory.setItem(5, new ItemStack("minecraft:dirt", 3));
+  for (let i = 0; i < 80 && !final("m"); i++) loops(1);
+  assert.equal(final("m").outcome, "finished", JSON.stringify(final("m")));
+  assert.equal(sim.overworld.getBlock({ x: 1, y: 62, z: 0 }).typeId, "minecraft:dirt");
+  // Two open blocks under the step is a drop, never filled.
+  send({ op: "despawn", id: "d" });
+  sim.overworld = new Dimension();
+  sim.logs.length = 0;
+  sim.overworld.solidGround = true;
+  for (const y of [62, 61]) sim.overworld.setBlockAt({ x: 1, y, z: 0 }, "minecraft:air");
+  const again = mine();
+  again.inventory.setItem(5, new ItemStack("minecraft:dirt", 3));
+  for (let i = 0; i < 80 && !final("m"); i++) loops(1);
+  assert.match(final("m").outcome, /cave or a drop/);
+  assert.equal(sim.overworld.getBlock({ x: 1, y: 62, z: 0 }).typeId, "minecraft:air");
 });

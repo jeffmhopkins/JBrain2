@@ -106,7 +106,8 @@ export class SimulatedPlayer extends Player {
     this.breaking.push({ ...loc });
     if (!this.breaks) return true;
     const id = this.dimension.getBlock(loc).typeId;
-    this.dimension.setBlockAt(loc, undefined);
+    // Air, not unset: under solid ground an unset block reads as grass again.
+    this.dimension.setBlockAt(loc, "minecraft:air");
     const drop = DROPS[id] ?? id;
     if (!/_leaves$/.test(drop)) this.dimension.dropItem(new ItemStack(drop, 1), { x: loc.x + 0.5, y: loc.y, z: loc.z + 0.5 });
     return true;

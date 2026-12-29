@@ -1,4 +1,4 @@
-// The bot pack's pure rules (docs/plans/MINECRAFT_BOT_PLAN.md §B0, §B1a, §B1b): what a
+// The bot pack's pure rules (docs/plans/MINECRAFT_BOT_PLAN.md §B0, §B1a, §B1b, §B1c): what a
 // `jb:bot` message may say, how a walk is planned and when it ends, which blocks the bot may
 // take and with what, its recipes, smelting and food, what it may attack, its reflexes, and
 // what an observation holds. No
@@ -6,6 +6,7 @@
 
 export const VERBS = new Set([
   "go_to", "collect", "craft", "place", "say", "eat", "respawn", "smelt", "attack", "follow",
+  "strip_mine",
 ]);
 export const OPS = new Set(["spawn", "despawn", "observe", "stop", "protect", ...VERBS]);
 export const BOT_NAME = "JB-Bot";
@@ -215,6 +216,7 @@ export const parseBot = (message) => {
     out.at = raw.at === undefined || raw.at === "ahead" ? "ahead" : point(raw.at, "at");
   }
   if (raw.op === "say") out.text = sayText(raw.text);
+  if (raw.op === "strip_mine") Object.assign(out, stripArgs(raw));
   if (raw.op === "smelt") Object.assign(out, { item: itemId(raw.item, "item"), count: count(raw.count) });
   if (raw.op === "attack") out.mob = itemId(raw.mob, "mob");
   if (raw.op === "follow") {
@@ -229,6 +231,25 @@ export const parseBot = (message) => {
     Object.assign(out, { mode: raw.mode, points: raw.points.map(protectedPoint), done: raw.done === true });
     if (raw.mode === "replace") out.center = protectCenter(raw.center);
   }
+  return out;
+};
+
+const whole = (v, name, lo, hi) => {
+  if (!Number.isInteger(v) || v < lo || v > hi) throw new Error(`${name} is a whole number ${lo} to ${hi}`);
+  return v;
+};
+
+/** A strip mine's shape, inside the caps that keep every dug block in the protected window. */
+export const stripArgs = (raw) => {
+  if (!Object.hasOwn(STRIP_DIRS, raw.dir)) throw new Error("dir is north, south, east or west");
+  const out = {
+    dir: raw.dir,
+    down: whole(raw.down, "down", 0, STRIP_DOWN_MAX),
+    length: whole(raw.length, "length", 1, STRIP_LENGTH_MAX),
+    branch_every: whole(raw.branch_every ?? 0, "branch_every", 0, STRIP_LENGTH_MAX),
+    branch_len: whole(raw.branch_len ?? 0, "branch_len", 0, BRANCH_LEN_MAX),
+  };
+  if (out.branch_every === 1) throw new Error("branch_every is 0 (no branches) or at least 2");
   return out;
 };
 
@@ -365,7 +386,7 @@ export const aheadOf = (idAt) => {
 export const SWEEP_AHEAD = 2;
 const SWEEP_STEP = 0.5;
 // Half a player's width: a diagonal move clips the columns beside its line.
-const SWEEP_SIDE = 0.3;
+export const SWEEP_SIDE = 0.3;
 
 /** Every block column the body sweeps over the next SWEEP_AHEAD blocks toward `to` (never
  * past it), sampled along the line and half a body to each side, nearest first, the
@@ -547,6 +568,98 @@ export const NATURAL = new Set([
   "netherrack",
   ...ORE_IDS,
 ]);
+
+// ---- strip mining (§B1c) ---------------------------------------------------------------
+// Down a 2x2 spiral stair to the depth asked, then a 1x2 tunnel with 1x2 side branches,
+// planned block by block here and dug by the pack with no model call per block. The way
+// back is the stand spots in reverse: every stair step is one jump up.
+
+// What a strip mine digs: the ground on the way down and the stone around ores, never a
+// player's build. Sand is left out: it falls in on the bot.
+export const MINE = new Set([
+  "stone", "deepslate", "tuff", "granite", "diorite", "andesite", "calcite", "dirt",
+  "coarse_dirt", "grass_block", "podzol", "gravel", "clay", ...ORES.map((o) => `${o}_ore`),
+  ...ORES.map((o) => `deepslate_${o}_ore`),
+]);
+export const isOre = (id) => /_ore$/.test(bare(id));
+// What a strip mine lays where a stair step's floor is missing (a slope at the start):
+// the plain blocks it digs up.
+export const FILL = new Set(["cobblestone", "cobbled_deepslate", "dirt", "stone", "deepslate", "tuff", "granite", "diorite", "andesite"]);
+/** Whether a missing floor (one open block over solid ground, no fluid) may be filled. */
+export const fillable = (floor, below) =>
+  passable(floor) && !WET.test(bare(floor)) && !passable(below) && !isHazard(below) && !WET.test(bare(below));
+// Every dug block stays within the 40 blocks the protected points cover around the spot
+// they were sent for (the bot's, just before the verb): 2 for the stair, the rest tunnel.
+export const STRIP_LENGTH_MAX = 32;
+export const STRIP_DOWN_MAX = 48;
+export const BRANCH_LEN_MAX = 4;
+// Per move: a dig of up to 3 blocks and a step.
+export const STRIP_MOVE_TICKS = 8 * TPS;
+export const STRIP_MAX_TICKS = 15 * 60 * TPS;
+export const ORES_REPORTED = 32;
+const STRIP_DIRS = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] };
+
+/** Why a strip mine may not dig this block, or null if it may (open blocks are passed
+ * over by the caller): only MINE, and never with lava, fire or water beside it, which
+ * ends the mine instead of flooding it. */
+export const mineRefusal = (id, around) => {
+  if (around.some((n) => isHazard(n))) return "lava or fire is next to the next block";
+  if (around.some((n) => WET.test(bare(n)))) return "water is next to the next block";
+  if (!MINE.has(bare(id))) return `${bare(id)} is in the way, and a strip mine digs only stone, dirt and ores`;
+  return null;
+};
+
+/** The moves of a strip mine from the floor-level spot `start` (where the bot stands):
+ * each { dig: [blocks, in order], to: the spot to stand at after }. `down` stair steps
+ * round a 2x2 spiral (each one block lower, its column cleared from the new floor to one
+ * over the old head), then `length` tunnel blocks `dir`ward, and every `branchEvery`
+ * blocks a branch of `branchLen` to each side and back. */
+export const stripPlan = (start, { dir, down, length, branchEvery = 0, branchLen = 0 }) => {
+  const [dx, dz] = STRIP_DIRS[dir];
+  const moves = [];
+  const x0 = Math.floor(start.x);
+  const z0 = Math.floor(start.z);
+  let y = Math.floor(start.y);
+  // The spiral's corners, turning toward `dir`'s right so its last step faces `dir`.
+  const ring = [[0, 0], [dx, dz], [dx - dz, dz + dx], [-dz, dx]];
+  let i = 0;
+  for (let n = 0; n < down; n++) {
+    i = (i + 1) % 4;
+    const c = { x: x0 + ring[i][0], z: z0 + ring[i][1] };
+    moves.push({ dig: [{ ...c, y: y + 1 }, { ...c, y }, { ...c, y: y - 1 }], to: { ...c, y: y - 1 } });
+    y -= 1;
+  }
+  const base = { x: x0 + ring[i][0], z: z0 + ring[i][1] };
+  const tunnel = (c) => ({ dig: [{ ...c, y: y + 1 }, { ...c, y }], to: { ...c, y } });
+  for (let k = 1; k <= length; k++) {
+    const c = { x: base.x + dx * k, z: base.z + dz * k };
+    moves.push(tunnel(c));
+    if (branchEvery > 0 && branchLen > 0 && k % branchEvery === 0) {
+      for (const side of [1, -1]) {
+        const [sx, sz] = [-dz * side, dx * side];
+        for (let j = 1; j <= branchLen; j++) moves.push(tunnel({ x: c.x + sx * j, z: c.z + sz * j }));
+        for (let j = branchLen - 1; j >= 0; j--) moves.push({ dig: [], to: { x: c.x + sx * j, y, z: c.z + sz * j } });
+      }
+    }
+  }
+  return moves;
+};
+
+/** The way back: every spot stood at, newest first, ending where the mine began, with
+ * the branches' out-and-back left out (they end where they started). */
+export const stripHome = (start, moves, done) => {
+  const spots = [{ x: Math.floor(start.x), y: Math.floor(start.y), z: Math.floor(start.z) }];
+  for (const m of moves.slice(0, done)) {
+    const k = `${m.to.x},${m.to.y},${m.to.z}`;
+    const at = spots.findIndex((p) => `${p.x},${p.y},${p.z}` === k);
+    if (at >= 0) spots.length = at + 1;
+    else spots.push(m.to);
+  }
+  return spots.reverse().slice(1);
+};
+
+/** A strip mine's deadline: a move's allowance each way, capped. */
+export const stripTicks = (moves) => Math.min(STRIP_MAX_TICKS, 2 * moves * STRIP_MOVE_TICKS);
 
 /** Which tool breaks a block best, and the least tier that gets its drop. */
 const toolFor = (id) => {
