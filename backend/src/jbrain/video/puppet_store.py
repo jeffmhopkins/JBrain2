@@ -1,4 +1,4 @@
-"""The single reader and writer of `app.puppets` (migration 0426; PUPPETS_PLAN.md §4).
+"""The single reader and writer of `app.puppets` (migration 0427; PUPPETS_PLAN.md §4).
 
 Every call runs under the caller's context, so RLS (`has_domain_scope('general')`) decides
 whether a puppet is visible. A rig is sanitized again, and its other fields checked again,

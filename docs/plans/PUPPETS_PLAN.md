@@ -170,7 +170,7 @@ a test until the owner has tried it.
   on-box check (a video with Tom presenting) rides with P3's first "Say something" test.
 - **P2 🟡 — the generator.** The `puppets` table and API, `generate_puppet` and `puppets`
   (with `show`), the prompt file, the model measurement (§3 open decision), and generated
-  puppets accepted by the recipes. Landed first (P2a): `app.puppets` (migration 0426), the
+  puppets accepted by the recipes. Landed first (P2a): `app.puppets` (migration 0427), the
   repo (`video/puppet_store.py`, drafts swept after a day), the generator
   (`video/puppet_gen.py`, `puppet_draw.prompt`, its own `puppet.draw` route so the model is a
   pick in LLM settings, and a per-call `model` for the measurement), and `/api/puppets` (list,

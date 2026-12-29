@@ -9,15 +9,15 @@ Tinker Tom and Scout are not rows: they ship as files.
 A puppet is a drawing, nothing more sensitive: `general`, one `has_domain_scope` policy, as
 the card stacks have.
 
-Revision ID: 0426
-Revises: 0425
+Revision ID: 0427
+Revises: 0426
 Create Date: 2026-12-29
 """
 
 from alembic import op
 
-revision = "0426"
-down_revision = "0425"
+revision = "0427"
+down_revision = "0426"
 branch_labels = None
 depends_on = None
 

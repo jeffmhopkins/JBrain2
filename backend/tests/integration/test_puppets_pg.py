@@ -1,4 +1,4 @@
-"""The owner's puppets against real Postgres (migration 0426): RLS isolation per CLAUDE.md
+"""The owner's puppets against real Postgres (migration 0427): RLS isolation per CLAUDE.md
 rule 3, the repo's draft, keep, rename, sweep and delete, and /api/puppets end to end with the
 model and the speech service faked (PUPPETS_PLAN.md §4, P2).
 
