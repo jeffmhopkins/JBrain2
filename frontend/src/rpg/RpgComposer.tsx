@@ -129,6 +129,9 @@ export function RpgComposer<M extends string = MoveMode>({
           <textarea
             ref={inputRef}
             className="composer-input"
+            // The CSS floor (one line) decides the empty height, as in the chat's box; the
+            // browser's default of two rows would otherwise outvote it.
+            rows={1}
             placeholder={enabled ? meta?.placeholder : (waiting ?? "Waiting for the table…")}
             value={text}
             maxLength={meta?.maxLength}
