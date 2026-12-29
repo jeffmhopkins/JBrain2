@@ -8,6 +8,7 @@ daemon, no real token in the environment.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hmac
 import re
 import threading
@@ -34,7 +35,7 @@ from fastapi.responses import (
 )
 from pydantic import BaseModel, ConfigDict, Field
 
-from supervisor import host_metrics, usb_devices, watchdog
+from supervisor import box_health, host_metrics, usb_devices, watchdog
 from supervisor.ble_scan import BleScanBusyError, BleScans
 from supervisor.coder import CoderProbes, ProbeBusyError, ProbeUnavailableError
 from supervisor.coder_desktop import (
@@ -202,6 +203,21 @@ class DiskCountersOut(BaseModel):
     # turns their delta into a read/write throughput rate for Ops history.
     read_bytes: int
     write_bytes: int
+
+
+class HealthFindingOut(BaseModel):
+    id: str
+    severity: str
+    title: str
+    advice: str
+    evidence: list[str]
+
+
+class BoxHealthResponse(BaseModel):
+    findings: list[HealthFindingOut]
+    # False when the kernel log was unreadable, so its rules did not run.
+    log_read: bool
+    log_reaches_s: float | None
 
 
 class MetricsResponse(BaseModel):
@@ -672,6 +688,11 @@ def create_app(
         # here
         # adds no externally reachable surface and no new credential.
         task = watchdog.start(gateway) if watch_api else None
+        # The fragmentation check needs a day of readings to tell a scattered but
+        # harmless memory from one that is pausing the GPU; one reading cannot.
+        sampler = (
+            asyncio.create_task(box_health.sample_forever()) if watch_api else None
+        )
         if coder is not None:
             # A probe's thread dies with this process; its container would run on
             # with nobody to read or remove it.
@@ -690,6 +711,10 @@ def create_app(
         finally:
             if task is not None:
                 await watchdog.stop(task)
+            if sampler is not None:
+                sampler.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await sampler
 
     app = FastAPI(title="jbrain-supervisor", lifespan=lifespan)
 
@@ -955,6 +980,26 @@ def create_app(
     def stop_service(body: ServiceRequest) -> ServiceActionResponse:
         gateway.stop(body.service)
         return ServiceActionResponse(service=body.service, action="stop")
+
+    @authed.get("/box-health")
+    def box_health_check() -> BoxHealthResponse:
+        """The read-only health check (supervisor.box_health): this boot's kernel log
+        and the GPU's own sensors turned into findings, for Ops and the debug API."""
+        health = box_health.check()
+        return BoxHealthResponse(
+            findings=[
+                HealthFindingOut(
+                    id=f.id,
+                    severity=f.severity,
+                    title=f.title,
+                    advice=f.advice,
+                    evidence=f.evidence,
+                )
+                for f in health.findings
+            ],
+            log_read=health.log_read,
+            log_reaches_s=health.log_reaches_s,
+        )
 
     @authed.get("/metrics")
     def metrics(containers: bool = True) -> MetricsResponse:

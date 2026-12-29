@@ -186,6 +186,12 @@ class _FakeSupervisor:
                     "errors": ["du helper: exit 1 (partial): denied"],
                 },
             )
+        if url == "/box-health":
+            return _FakeResp(
+                200,
+                "",
+                json_body={"findings": [], "log_read": False, "log_reaches_s": None},
+            )
         if url.endswith("/nope") or any(url == f"/logs/{s}" for s in self.down):
             return _FakeResp(404, "")
         if url == "/update/status":
@@ -1437,6 +1443,19 @@ def test_host_proxies_and_sorts_processes(debug_client: tuple[TestClient, str]) 
     assert "gpt-oss-120b" in body["processes"][0]["command"]
     calls = [u for u, _ in _state(client).supervisor_client.calls]
     assert "/metrics" in calls and "/processes" in calls
+
+
+def test_box_health_is_proxied_with_the_supervisor_token(
+    debug_client: tuple[TestClient, str],
+) -> None:
+    client, key = debug_client
+    assert client.get("/api/debug/box-health").status_code == 401
+    resp = client.get("/api/debug/box-health", headers=_auth(key))
+    assert resp.status_code == 200
+    assert resp.json() == {"findings": [], "log_read": False, "log_reaches_s": None}
+    sup = _state(client).supervisor_client
+    assert sup.calls[-1][0] == "/box-health"
+    assert sup.headers["Authorization"].startswith("Bearer ")
 
 
 def test_host_requires_the_debug_token(debug_client: tuple[TestClient, str]) -> None:

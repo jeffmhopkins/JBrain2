@@ -43,6 +43,19 @@ class FakeSupervisor:
         self.provision_state = {"state": "none", "exit_code": None, "log_tail": ""}
         self.rebuild_state = {"state": "none", "exit_code": None, "log_tail": ""}
         self.busy = False
+        self.health: dict[str, object] | None = {
+            "findings": [
+                {
+                    "id": "gpu.reset",
+                    "severity": "critical",
+                    "title": "The GPU hung or was reset",
+                    "advice": "Run Ops → Update.",
+                    "evidence": ["1 h ago: amdgpu: GPU reset begin!"],
+                }
+            ],
+            "log_read": True,
+            "log_reaches_s": 0.0,
+        }
         self.import_started_with: list[str] = []
         self.resets_started = 0
         self.provisions_started = 0
@@ -103,6 +116,10 @@ class FakeSupervisor:
             (self.started if path == "/start" else self.stopped).append(service)
             action = "start" if path == "/start" else "stop"
             return httpx.Response(202, json={"service": service, "action": action})
+        if path == "/box-health":
+            if self.health is None:
+                return httpx.Response(503)
+            return httpx.Response(200, json=self.health)
         if path == "/metrics":
             return httpx.Response(
                 200,
@@ -291,6 +308,18 @@ def test_metrics_merges_per_process_breakdown(client: TestClient) -> None:
     assert len(body["processes"][0]["command"]) <= 200
     # db/blobs are best-effort and unwired in this fake → null, never a 500.
     assert body["db"] is None
+
+
+def test_host_settings_carry_the_box_health_check(
+    client: TestClient, supervisor: FakeSupervisor
+) -> None:
+    body = client.get("/api/ops/host-settings").json()
+    assert body["health"]["findings"][0]["id"] == "gpu.reset"
+    assert body["health"]["log_read"] is True
+    # A supervisor that cannot answer leaves the settings readable and says nothing ran.
+    supervisor.health = None
+    body = client.get("/api/ops/host-settings").json()
+    assert body["health"] is None and "settings" in body
 
 
 def test_export_start_and_busy_conflict(client: TestClient, supervisor: FakeSupervisor) -> None:

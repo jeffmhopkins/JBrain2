@@ -451,6 +451,12 @@ services:
       # and host init is in the root netns, so /host/proc/1/net/dev spans every host
       # interface regardless of this container's netns.
       HOST_NET_DEV: /host/proc/1/net/dev
+    # SYSLOG lets the box health check read the kernel's log through syslog(2)
+    # (supervisor.box_health). It adds nothing a container holding the docker socket
+    # could not already reach, and Docker's default seccomp allows the call only with it.
+    # Only syslog actions 3 (read) and 10 (size) are used, never 4/5 (clear). If the
+    # socket is ever proxied down, revisit this: it also unmasks kptr_restrict.
+    cap_add: [SYSLOG]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       # Host /proc (read-only) so HOST_NET_DEV can reach host PID 1's net counters.

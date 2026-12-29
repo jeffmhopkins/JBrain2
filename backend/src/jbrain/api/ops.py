@@ -335,7 +335,7 @@ async def status(request: Request, settings: SettingsDep) -> dict[str, object]:
 
 
 @router.get("/host-settings")
-async def host_settings() -> dict[str, object]:
+async def host_settings(request: Request, settings: SettingsDep) -> dict[str, object]:
     """Host settings the app depends on and cannot always apply (jbrain.host_settings).
 
     Exists because the one that mattered was invisible: `ttm.pages_limit` had been set to
@@ -351,7 +351,20 @@ async def host_settings() -> dict[str, object]:
         # than offering a button that will not help.
         "needs_host": [c.key for c in checks if not c.ok and c.needs_host],
         "gpu": gpu_sharing(),
+        "health": await box_health(request, settings),
     }
+
+
+async def box_health(request: Request, settings: Settings) -> dict[str, object] | None:
+    """The supervisor's read-only health check: this boot's kernel log and the GPU's own
+    sensors as findings (supervisor.box_health). None when the supervisor cannot answer,
+    so the host settings above still render; a missing check is not a clean one."""
+    try:
+        resp = await _client(request).get("/box-health", headers=_headers(settings))
+        resp.raise_for_status()
+    except httpx.HTTPError:
+        return None
+    return cast(dict[str, object], resp.json())
 
 
 def gpu_sharing() -> dict[str, object]:

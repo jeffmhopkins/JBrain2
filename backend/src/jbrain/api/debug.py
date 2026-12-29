@@ -4994,6 +4994,20 @@ async def host(request: Request, settings: SettingsDep, _p: DebugDep) -> HostMet
     return HostMetricsOut(**data)
 
 
+@router.get("/box-health")
+async def box_health(request: Request, settings: SettingsDep, _p: DebugDep) -> dict[str, object]:
+    """The read-only box health check Ops shows under Host: this boot's kernel log (GPU
+    resets and page faults, failed GPU allocations, OOM kills, thermal events) and the
+    GPU's sensors (heat, a busy GPU at a low clock, memory pressure, GTT nearly full) as
+    findings with evidence, proxied from the supervisor (supervisor.box_health)."""
+    request.state.debug_detail = "box health"
+    resp = await _supervisor(request).get(
+        "/box-health", headers={"Authorization": f"Bearer {settings.supervisor_token}"}
+    )
+    resp.raise_for_status()
+    return cast(dict[str, object], resp.json())
+
+
 @router.get("/gpu")
 async def gpu(request: Request, _p: DebugDep) -> dict[str, object]:
     """GPU-sharing health without a shell: the kernel, GPU firmware and BIOS carve-out rows of
