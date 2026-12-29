@@ -436,6 +436,8 @@ from jbrain.minecraft.botbrain import BotBrain, bot_executor, build_bot_handlers
 from jbrain.minecraft.changelog import Changelog as MinecraftChangelog
 from jbrain.minecraft.door import DaveDoor, run_dave_door
 from jbrain.minecraft.sessions import SessionDrain, run_session_drain
+from jbrain.minecraft.timelapse import NAMESPACE as TIMELAPSE_NAMESPACE
+from jbrain.minecraft.timelapse import Media
 from jbrain.minecraft.travel import TrackDrain, run_track_drain
 from jbrain.models.images import GeneratedImageRepo
 from jbrain.models.music import GeneratedMusic, GeneratedMusicRepo
@@ -2714,6 +2716,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             transcript=app.state.agent_transcript,
             executor=bot_executor(app.state.llm_router, app.state.agent_registry),
             owner_principal_id=lambda: _owner_principal_id(maker),
+            media=Media(maker, app.state.blob_store.namespace(TIMELAPSE_NAMESPACE)),
+            atlas_blobs=app.state.blob_store.namespace(mc_textures.NAMESPACE),
         )
         # The in-game door (§M5/§P2): each `/jb:dave` question is a headless Minecraft_Dave
         # turn in the asker's own session, at player tier, answered by a private tellraw.
