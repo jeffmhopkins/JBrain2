@@ -1519,6 +1519,13 @@ services:
     network_mode: host
     read_only: true
     cap_drop: [ALL]
+    # NET_RAW for the listener's one packet socket (deploy/lanwatch/hear.py: a kernel filter
+    # passes it ARP and DHCP requests only, and it keeps only watched MACs' sightings), and
+    # SETUID + SETGID to drop to uid 1000 right after opening it, which clears all three.
+    # Docker gives a non-root user no capability, and no-new-privileges voids a file
+    # capability, so the process has to start as root to hold NET_RAW at all
+    # (Dockerfile.lanwatch). Without NET_RAW it still runs, and the watch probes instead.
+    cap_add: [NET_RAW, SETUID, SETGID]
     security_opt: [no-new-privileges:true]
     environment:
       LANWATCH_PORT: ${LANWATCH_PORT:-19192}

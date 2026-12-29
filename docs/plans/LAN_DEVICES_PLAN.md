@@ -1,6 +1,6 @@
 # Home network devices — watch chosen devices come and go on the Wi-Fi
 
-> **Status:** In progress · **Last verified:** 2026-12-29 · **Waves:** L1✅ L2a🟡 L2b✅ L3✅ L4🟡
+> **Status:** In progress · **Last verified:** 2026-12-29 · **Waves:** L1✅ L2a🟡 L2b✅ L3✅ L4🟡 L5🟡
 
 The owner, 2026-12-29: "set up a way to monitor specific devices on my home network … so
 if something goes offline or when something goes back online", first with their own phone
@@ -28,7 +28,8 @@ home").
 
 **`lanwatch`, a sidecar on the host network** (`deploy/lanwatch`), kept small and alone
 because it is the one container whose job is to look at the LAN: our own stdlib code, no
-capabilities, read-only, no data, its port on the docker bridge gateway only with its own
+capability once it is serving (L5's listener opens its socket first, below), read-only, no
+data, its port on the docker bridge gateway only with its own
 token (`lanwatch.token`, in a volume holding nothing else). A check nudges every address
 on the LAN's subnet with an empty UDP datagram, which makes the kernel ARP for it (a
 sleeping phone's Wi-Fi chip still answers ARP, where it ignores a ping), waits ~10 s for
@@ -50,6 +51,31 @@ now* (L3), which the owner opens by hand to pick a device: it lists who answered
 and the box keeps no list of it; its reverse lookups go through the home DNS, so they may show
 in AdGuard's query log. It and the debug presence check are refused while location sharing is
 off.
+
+**Privacy and threat model of the listener (L5).** The sidecar holds CAP_NET_RAW at start-up.
+In the host's network namespace, that capability lets a process open a packet socket and
+read every frame on every interface (anyone's web, DNS and mail traffic that crosses the
+box's link), and send forged frames. The code limits it like this, and no further:
+
+- **It is held for milliseconds.** Docker gives a non-root user no capability (it sets no
+  ambient capabilities, and with `no-new-privileges` the kernel ignores a file capability),
+  so the container starts as root with exactly `NET_RAW`, `SETUID` and `SETGID` (no
+  `DAC_OVERRIDE`: that root can't read the token). `server.py` opens one socket and becomes
+  uid 1000 for good, which clears every capability, and refuses to serve if `CapEff` isn't
+  zero after. The process answering requests can't open another socket or send a frame on
+  this one beyond what it already could; an exploit of it gets uid 1000 with nothing.
+- **The kernel filters before the process sees anything.** The socket has a classic BPF
+  filter attached before it is bound (`hear.BPF_PROGRAM`, tested byte for byte), passing
+  only ARP and unfragmented IPv4 UDP to port 67 (DHCP requests). Web, DNS and everything
+  else a device says never reaches the process.
+- **Only watched MACs are kept.** A frame from a MAC the backend hasn't registered is
+  dropped in the read loop, unlogged. For a registered MAC only its latest sighting (MAC,
+  the address it asked for or announced, the frame's kind, when) is kept, in memory, and
+  dropped a minute after the backend stops renewing it (location sharing off, the api
+  down). Nothing is written or logged.
+- **What it can't stop.** Anyone on the LAN can send ARP or DHCP from a watched phone's MAC,
+  and the box would record that phone as home. That is equally true of the probes, which
+  trust an ARP answer, so it is no new weakness; the watch was never an authentication.
 
 ## Waves
 
@@ -133,3 +159,26 @@ off.
   the online push, which is a hidden PWA's frozen 30 s timer showing the read it made
   while the Wi-Fi was off. Both graphs pinch and pan (DESIGN.md "Home network — watched
   devices"), and the device page's cards no longer shrink to fit the screen.
+- **L5 — push to the screens, and hearing a device arrive (🟡).** The owner: "instead of
+  doing fast polling every two seconds … do this via push, at least for the pushing out to
+  the UI aspect", and "when a network device goes online, it starts broadcasting a bunch of
+  stuff … that should just be scriptable". *Push to the screens:* `GET
+  /api/lan-devices/events` (owner only) streams each applied change, from any path, and each
+  change of the watch's status (`lanwatch/events.py`: in process, a queue of 16 per screen,
+  a screen that falls behind is dropped and reconnects, a heartbeat every 25 s for Caddy and
+  the tunnel). The screens hold it open while visible, re-read on each event, read once a
+  minute behind it, and fall back to the 5 s poll while it is down (reopened on a backoff
+  from 1 s to a minute). *Hearing a device arrive:* the sidecar's listener (`hear.py`,
+  threat model above) hears a watched device's DHCP DISCOVER or REQUEST and its ARP
+  (gratuitous, probe, or a request for the gateway). `POST /seen {macs, since, timeout}` is a
+  long poll of up to 25 s that answers as soon as one is heard, outside the one-check lock,
+  and registers the MACs asked about. The api long-polls it for the offline devices
+  (`watch.run_seen_loop`) and applies a fresh sighting directly, through the same `_apply`
+  under the shared lock, with the devices read again there: a DHCP request or ARP frame from
+  the device's own MAC is the evidence a probe would wait for, a second sooner, and a probe
+  would queue behind the round. Location sharing off, it asks nothing and applies nothing.
+  The 2 s fast lane stays as the backup, and backs off to every 15 s once the listener has
+  delivered a sighting in the last day (a mesh access point may not pass a phone's
+  broadcasts on; to be checked on the real box with `POST /api/debug/lan/seen`). Without
+  CAP_NET_RAW, `/seen` is a 503 and the api asks again a minute later, on the fast lane
+  meanwhile.

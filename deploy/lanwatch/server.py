@@ -3,9 +3,18 @@
 HOST NETWORK, because a container on a docker bridge sees only its own bridge: the house's
 LAN, and the kernel's table of who answers on it, exist only in the host's network
 namespace. That makes this the one container whose job is to look at the LAN, so it is kept
-small and alone: Python's standard library, our own code only, no capabilities at all (the
-nudge is an ordinary UDP send and the table is read over netlink, neither of which needs
-one), a read-only filesystem, and no data of its own (lan.py stores nothing).
+small and alone: Python's standard library, our own code only, a read-only filesystem, and no
+data of its own (lan.py stores nothing, hear.py keeps a watched MAC's latest sighting in
+memory). The nudge is an ordinary UDP send and the table is read over netlink, neither of
+which needs a capability.
+
+CAP_NET_RAW, for hear.py's listener alone (L5). Docker can't hand a capability to a non-root
+user (it sets no ambient capabilities, and no-new-privileges makes the kernel ignore a file
+capability), so the process starts as root holding exactly NET_RAW, SETUID and SETGID, opens
+the one filtered packet socket, and then becomes uid 1000 for good, which clears every
+capability it had (`drop_privileges` checks that CapEff is zero, and refuses to serve
+otherwise). The open socket keeps working; the server answering requests can't open
+another, read a file root owns, or regain root.
 
 Its port is NOT for the LAN (jcontrol's rule): it listens on the docker bridge gateway
 alone, the address the api reaches as host.docker.internal, answers only peers on a docker
@@ -23,6 +32,14 @@ not hold every other caller's token.
                    to 0.5-10). `wait: false` is the watch's fast look at offline devices:
                    it never queues, so it is a 429 at once while a check runs or one is
                    waiting its turn.
+    POST /seen {"macs": [...], "since": 0, "timeout": 25}
+                   a long poll: the sightings (hear.py) of these MACs after cursor
+                   `since`, as soon as one is heard or `timeout` (at most 25 s) runs
+                   out: {cursor, sightings: [{mac, ip, kind, ago_s}]}. It registers the
+                   MACs as watched (only registered MACs are kept, and a registration
+                   lapses a minute after the poll that renewed it). It never takes the
+                   one-check lock. 503 when the listener can't hear the LAN (no
+                   CAP_NET_RAW, no home network found at start).
     POST /discover {}
                    every device answering on the LAN now (lan.discover): address, MAC,
                    a private-MAC flag and a hostname where a reverse lookup answers.
@@ -50,6 +67,7 @@ from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
+import hear
 import lan
 
 PORT = int(os.environ.get("LANWATCH_PORT", "19192"))
@@ -68,6 +86,15 @@ _checking = threading.Lock()
 # rather than failing: the watch would otherwise read a busy sidecar as "can't see the
 # Wi-Fi", and the picker would refuse. Past this it is still a 429.
 LOCK_WAIT_S = 25.0
+# The uid the server runs as once the packet socket is open (the api's, for lanwatch.token).
+RUN_AS_UID = 1000
+# Long polls held at once: the watch holds one and a debug session another; past this a
+# poll is a 429 rather than a thread more (the compose file caps the container's threads).
+MAX_POLLS = 4
+_polls = threading.BoundedSemaphore(MAX_POLLS)
+_sightings = hear.Sightings()
+# Why the listener isn't hearing, or None while it is.
+_deaf: str | None = "the listener hasn't started"
 # The fast look's shortest, and the longest a caller may ask for: the normal check's 10 s, or
 # more where LANWATCH_SETTLE_S set the box's own wait longer.
 MIN_SETTLE_S = 0.5
@@ -218,14 +245,59 @@ def _one_at_a_time(run: Callable[[], dict[str, Any]], *, wait: bool = True) -> R
     return _json(200 if result.get("ok") else 503, result)
 
 
+def _macs(raw: object) -> list[str] | None:
+    if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_MACS:
+        return None
+    macs: list[str] = []
+    for m in raw:
+        mac = lan.normal_mac(m)
+        if mac is None:
+            return None
+        if mac not in macs:
+            macs.append(mac)
+    return macs
+
+
+def _seen_now(macs: list[str], since: int, timeout: float) -> dict[str, Any] | None:
+    """The real listener's answer, or None when it isn't hearing."""
+    if _deaf is not None:
+        return None
+    return _sightings.wait(macs, since, timeout)
+
+
+def seen_route(
+    req: dict[str, Any],
+    seen: Callable[[list[str], int, float], dict[str, Any] | None] = _seen_now,
+) -> Reply:
+    macs = _macs(req.get("macs"))
+    if macs is None:
+        return _json(400, {"error": f"macs must be 1 to {MAX_MACS} hardware addresses"})
+    since = req.get("since", 0)
+    if isinstance(since, bool) or not isinstance(since, int) or since < 0:
+        return _json(400, {"error": "since must be the cursor of the last answer, or 0"})
+    timeout = req.get("timeout", hear.MAX_WAIT_S)
+    if isinstance(timeout, bool) or not isinstance(timeout, int | float) or timeout != timeout:
+        return _json(400, {"error": "timeout must be a number of seconds"})
+    if not _polls.acquire(blocking=False):
+        return _json(429, {"error": "too many polls are waiting already"})
+    try:
+        answer = seen(macs, since, min(hear.MAX_WAIT_S, max(0.0, float(timeout))))
+    finally:
+        _polls.release()
+    if answer is None:
+        return _json(503, {"error": f"the listener can't hear the LAN: {_deaf}"})
+    return _json(200, answer)
+
+
 def route(
     method: str,
     path: str,
     body: bytes,
     check: Callable[..., dict[str, Any]] = lan.presence,
     look: Callable[[], dict[str, Any]] = lan.discover,
+    seen: Callable[[list[str], int, float], dict[str, Any] | None] = _seen_now,
 ) -> Reply:
-    if method != "POST" or path not in ("/presence", "/discover"):
+    if method != "POST" or path not in ("/presence", "/discover", "/seen"):
         return _json(404, {"error": "no such route"})
     try:
         req = json.loads(body or b"{}")
@@ -235,16 +307,14 @@ def route(
         return _json(400, {"error": "body must be a JSON object"})
     if path == "/discover":
         return _one_at_a_time(look)
+    if path == "/seen":
+        return seen_route(req, seen)
     raw = req.get("macs")
     if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_MACS:
         return _json(400, {"error": f"macs must be a list of 1 to {MAX_MACS} addresses"})
-    macs: list[str] = []
-    for m in raw:
-        mac = lan.normal_mac(m)
-        if mac is None:
-            return _json(400, {"error": "each mac must be a hardware address like aa:bb:cc:dd:ee:ff"})
-        if mac not in macs:
-            macs.append(mac)
+    macs = _macs(raw)
+    if macs is None:
+        return _json(400, {"error": "each mac must be a hardware address like aa:bb:cc:dd:ee:ff"})
     hints = _hints(req.get("hints"))
     if hints is None:
         return _json(400, {"error": "hints must be a list of IPv4 addresses"})
@@ -308,10 +378,64 @@ def serve(
     ThreadingHTTPServer((address, port), Handler).serve_forever()
 
 
+def start_ear(
+    lan_of: Callable[[], lan.Lan | None] = lan.find_lan,
+    opener: Callable[[str], Any] = hear.open_ear,
+) -> tuple[Any, str | None]:
+    """The listener's socket, or None and why. Called while the process still holds
+    CAP_NET_RAW, before drop_privileges."""
+    found = lan_of()
+    if found is None:
+        return None, "no home network found when the sidecar started"
+    try:
+        return opener(found.iface), None
+    except PermissionError:
+        return None, "no CAP_NET_RAW (the compose file grants it to this service)"
+    except OSError as exc:
+        return None, f"couldn't open the packet socket: {exc}"
+
+
+def cap_eff(status_path: str = "/proc/self/status") -> int | None:
+    try:
+        with open(status_path) as f:
+            for row in f:
+                if row.startswith("CapEff:"):
+                    return int(row.split()[1], 16)
+    except (OSError, ValueError):
+        return None
+    return None
+
+
+def drop_privileges(uid: int = RUN_AS_UID, status_path: str = "/proc/self/status") -> None:
+    """Root becomes `uid` for good, which clears every capability; anyone else is left as
+    is. Refuses to go on as root, or with a capability left."""
+    if os.geteuid() != 0:
+        return
+    try:
+        os.setgroups([])
+        os.setgid(uid)
+        os.setuid(uid)
+    except PermissionError as exc:
+        raise SystemExit(
+            f"[lanwatch] started as root without CAP_SETUID/CAP_SETGID, so it can't drop to"
+            f" uid {uid}: {exc}"
+        ) from exc
+    if os.geteuid() == 0 or cap_eff(status_path) != 0:
+        raise SystemExit("[lanwatch] a capability survived dropping root; refusing to serve")
+
+
 def main() -> None:
+    global _deaf
     address = bridge_address()
     if address is None:
         raise SystemExit("[lanwatch] no docker0 address: nowhere to listen")
+    ear, _deaf = start_ear()
+    drop_privileges()
+    if ear is not None:
+        threading.Thread(target=hear.listen, args=(ear, _sightings), daemon=True).start()
+        print("[lanwatch] hearing ARP and DHCP requests for watched devices", flush=True)
+    else:
+        print(f"[lanwatch] not hearing the LAN: {_deaf}", flush=True)
     print(f"[lanwatch] listening on {address}:{PORT}", flush=True)
     serve(address)
 

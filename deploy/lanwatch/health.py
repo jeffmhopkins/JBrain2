@@ -17,6 +17,9 @@ import server
 
 
 def main() -> int:
+    # Docker runs the probe as the image's user, root holding the server's start-up
+    # capabilities: it needs none of them to make one local call.
+    server.drop_privileges()
     address = server.bridge_address()
     if address is None:
         print("no docker0 address: the server has nowhere to listen")

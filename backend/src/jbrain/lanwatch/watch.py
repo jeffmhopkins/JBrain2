@@ -23,6 +23,7 @@ check after a device is added only learns its state, and says nothing.
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
@@ -34,6 +35,7 @@ import structlog
 
 from jbrain.db.session import SessionContext
 from jbrain.lanwatch.devices import Device, SqlLanDevices
+from jbrain.lanwatch.events import LanEvents
 from jbrain.lanwatch.sidecar import BUSY_STATUS, LanwatchError
 from jbrain.notify.bus import Notification, NotifyBus, notify_owner
 
@@ -51,6 +53,17 @@ SWEEP_EVERY_S = 300.0
 # second; the 30 s round keeps the full 10 s for one dozing.
 FAST_INTERVAL_S = 2.0
 FAST_SETTLE_S = 1.5
+# Once the sidecar's listener has heard a watched device arrive in the last day, it is the
+# fast path, and the fast lane only backs it up (a mesh access point may not pass a phone's
+# broadcasts on, so the listener can be deaf to one device and not another).
+FAST_BACKUP_INTERVAL_S = 15.0
+HEARD_TRUST_S = 86400.0
+# The listener's long poll, how old a sighting may be to count, and how long to wait before
+# asking again when there's nothing to ask about or the listener can't hear.
+SEEN_WAIT_S = 25.0
+SEEN_FRESH_S = 30.0
+SEEN_IDLE_S = 5.0
+SEEN_DEAF_S = 60.0
 KIND = "lan_device"
 
 
@@ -282,9 +295,16 @@ def note_for(change: Change, tz: str | None) -> Notification:
     return Notification(kind=KIND, title=title, body=body)
 
 
-def announce(bus: NotifyBus | None, changes: Sequence[Change], tz: str | None) -> None:
+def announce(
+    bus: NotifyBus | None,
+    changes: Sequence[Change],
+    tz: str | None,
+    events: LanEvents | None = None,
+) -> None:
     for c in changes:
         log.info("lan.device_changed", device_id=c.device.id, transition=c.transition)
+        if events is not None:
+            events.change(c.device.id, c.transition)
         if c.device.notify:
             notify_owner(bus, note_for(c, tz))
 
@@ -302,6 +322,7 @@ async def run_loop(
     interval: float = INTERVAL_S,
     clock: Callable[[], float] = time.monotonic,
     lock: asyncio.Lock | None = None,
+    events: LanEvents | None = None,
 ) -> None:
     """Check forever. A blip is logged and the next check goes on.
 
@@ -353,7 +374,7 @@ async def run_loop(
                 if sweep_all and changes is not None:
                     swept = started
                 if changes:
-                    announce(bus, changes, await timezone(ctx))
+                    announce(bus, changes, await timezone(ctx), events)
                     if on_changes is not None:
                         await on_changes(ctx, changes)
         except Exception as exc:  # noqa: BLE001 - one bad check must not end the watching
@@ -378,12 +399,17 @@ async def run_fast_loop(
     on_changes: Callable[[SessionContext, list[Change]], Awaitable[None]] | None = None,
     interval: float = FAST_INTERVAL_S,
     clock: Callable[[], float] = time.monotonic,
+    pace: Callable[[], float] | None = None,
+    events: LanEvents | None = None,
 ) -> None:
-    """Look for the offline devices coming back, a tick every `interval`, forever. A tick
-    that finds the 30 s round (or the sidecar) busy is skipped, and it never reports the
-    watch's status: the round alone says whether the box can see the Wi-Fi."""
+    """Look for the offline devices coming back, a tick every `interval` (or what `pace`
+    says: slower while the listener is hearing devices arrive), forever. A tick that finds
+    the 30 s round (or the sidecar) busy is skipped, and it never reports the watch's
+    status: the round alone says whether the box can see the Wi-Fi."""
     while True:
         started = clock()
+        if pace is not None:
+            interval = pace()
         try:
             if not lock.locked():
                 changes: list[Change] | None = None
@@ -397,10 +423,157 @@ async def run_fast_loop(
                         except Busy:
                             changes = None
                 if changes and ctx is not None:
-                    announce(bus, changes, await timezone(ctx))
+                    announce(bus, changes, await timezone(ctx), events)
                     if on_changes is not None:
                         await on_changes(ctx, changes)
         except Exception as exc:  # noqa: BLE001 - one bad look must not end the watching
             log.warning("lan.fast_error", error=repr(exc))
         # Ticks start `interval` apart, so a look's own 1.5 s doesn't stretch them to 3.5 s.
         await asyncio.sleep(max(0.0, interval - (clock() - started)))
+
+
+class Hearing:
+    """Whether the sidecar's listener has delivered a sighting lately, which sets the fast
+    lane's pace."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+        self.at: float | None = None
+
+    def heard(self) -> None:
+        self.at = self._clock()
+
+    def fast_interval(self) -> float:
+        trusted = self.at is not None and self._clock() - self.at < HEARD_TRUST_S
+        return FAST_BACKUP_INTERVAL_S if trusted else FAST_INTERVAL_S
+
+
+class Listener(Protocol):
+    async def seen(self, macs: list[str], since: int, wait_s: float) -> dict[str, Any]: ...
+
+
+def _sighting_ip(raw: object) -> str | None:
+    if not isinstance(raw, str):
+        return None
+    try:
+        return str(ipaddress.IPv4Address(raw))
+    except ValueError:
+        return None
+
+
+async def seen_once(
+    store: SqlLanDevices,
+    listener: Listener,
+    ctx: SessionContext,
+    *,
+    cursor: int,
+    lock: asyncio.Lock,
+    allowed: Callable[[SessionContext, datetime], Awaitable[bool]] | None = None,
+    now: datetime | None = None,
+    wait_s: float = SEEN_WAIT_S,
+) -> tuple[list[Change], int, int] | None:
+    """One long poll of the listener for the offline devices: (the changes, the next cursor,
+    how many fresh sightings it delivered), or None when there's nothing to ask about
+    (nothing offline, or location sharing off). Raises LanwatchError if the sidecar refused.
+
+    A sighting of an offline device is applied as it is, without a confirming probe: the
+    device sent a DHCP request or an ARP frame from its own MAC on the house's network, which
+    is the same evidence a probe would wait for (an ARP answer), a second sooner and without
+    queueing for the sidecar's one check at a time. It goes through the round's own `_apply`,
+    under the shared lock, against the devices read again there, so a return the round or
+    the fast lane already applied is not applied twice."""
+    away = [d for d in await store.list(ctx) if d.online is False]
+    if not away or (allowed is not None and not await allowed(ctx, datetime.now(UTC))):
+        return None
+    answer = await listener.seen([d.mac for d in away], cursor, wait_s)
+    nxt = answer.get("cursor")
+    cursor = nxt if isinstance(nxt, int) and not isinstance(nxt, bool) else 0
+    fresh: dict[str, str | None] = {}
+    for row in answer.get("sightings") or []:
+        if not isinstance(row, dict):
+            continue
+        ago = row.get("ago_s")
+        if not isinstance(ago, int | float) or ago > SEEN_FRESH_S:
+            continue
+        fresh[str(row.get("mac"))] = _sighting_ip(row.get("ip"))
+    if not fresh:
+        return [], cursor, 0
+    # The poll waited up to 25 s: sharing may have been switched off meanwhile.
+    if allowed is not None and not await allowed(ctx, datetime.now(UTC)):
+        return None
+    changes: list[Change] = []
+    async with lock:
+        for d in await store.list(ctx):
+            if d.mac not in fresh or d.online is not False:
+                continue
+            ip = fresh[d.mac] or d.last_ip
+            if ip is None:
+                continue
+            try:
+                change = await _apply(store, ctx, d, ip, now or datetime.now(UTC))
+            except Exception as exc:  # noqa: BLE001 - the rest of the sightings still count
+                log.warning("lan.device_write_failed", device_id=d.id, error=repr(exc))
+                continue
+            if change is not None:
+                changes.append(change)
+    return changes, cursor, len(fresh)
+
+
+async def run_seen_loop(
+    store: SqlLanDevices,
+    sidecar: Callable[[], Listener | None],
+    owner_ctx: Callable[[], Awaitable[SessionContext | None]],
+    *,
+    bus: NotifyBus | None,
+    timezone: Callable[[SessionContext], Awaitable[str | None]],
+    lock: asyncio.Lock,
+    hearing: Hearing,
+    allowed: Callable[[SessionContext, datetime], Awaitable[bool]] | None = None,
+    on_changes: Callable[[SessionContext, list[Change]], Awaitable[None]] | None = None,
+    events: LanEvents | None = None,
+    clock: Callable[[], float] = time.monotonic,
+) -> None:
+    """Long-poll the sidecar's listener forever, applying what it hears. While it can't
+    hear (no CAP_NET_RAW, an older sidecar) it asks again a minute later, and the fast lane
+    alone watches for returns."""
+    cursor = 0
+    deaf = False
+    while True:
+        wait = 0.0
+        started = clock()
+        try:
+            ctx = await owner_ctx()
+            car = sidecar()
+            out = None
+            if ctx is not None and car is not None:
+                out = await seen_once(store, car, ctx, cursor=cursor, lock=lock, allowed=allowed)
+            if out is None or ctx is None:
+                wait = SEEN_IDLE_S
+            else:
+                changes, cursor, heard = out
+                if deaf:
+                    log.info("lan.listener_hearing")
+                    deaf = False
+                if heard:
+                    hearing.heard()
+                if changes:
+                    announce(bus, changes, await timezone(ctx), events)
+                    if on_changes is not None:
+                        await on_changes(ctx, changes)
+                # A sidecar answering at once with nothing must not become a busy loop.
+                if not heard and clock() - started < 1.0:
+                    wait = 1.0
+        except LanwatchError as exc:
+            if exc.status == 503 or exc.status == 404:
+                if not deaf:
+                    log.info("lan.listener_deaf", error=str(exc))
+                deaf = True
+                wait = SEEN_DEAF_S
+            else:
+                log.debug("lan.seen_failed", error=str(exc))
+                wait = SEEN_IDLE_S
+        except Exception as exc:  # noqa: BLE001 - one bad poll must not end the listening
+            log.warning("lan.seen_error", error=repr(exc))
+            wait = SEEN_IDLE_S
+        if wait:
+            await asyncio.sleep(wait)

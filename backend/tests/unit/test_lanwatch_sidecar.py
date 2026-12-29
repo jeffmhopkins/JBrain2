@@ -111,6 +111,30 @@ async def test_a_fast_look_asks_for_a_short_settle_and_never_queues(replies) -> 
         debug_lanwatch.PresenceIn(macs=[MAC], settle=0.1)
 
 
+async def test_the_listeners_long_poll_and_its_debug_twin(replies) -> None:
+    seen, box = replies
+    box["reply"] = httpx.Response(200, json={"ok": True, "cursor": 2, "sightings": []})
+    car = sidecar.for_app(_request().app.state, SETTINGS)
+    assert (await car.seen([MAC], 1, 25))["cursor"] == 2
+    assert seen[0].url.path == "/seen"
+    assert seen[0].read() == b'{"macs":["aa:bb:cc:dd:ee:01"],"since":1,"timeout":25}'
+    body = debug_lanwatch.SeenIn(macs=["AA-BB-CC-DD-EE-01"], timeout=3)
+    await debug_lanwatch.lan_seen(_request(), SETTINGS, PRINCIPAL, body)
+    assert seen[1].read() == b'{"macs":["aa:bb:cc:dd:ee:01"],"since":0,"timeout":3.0}'
+    with pytest.raises(HTTPException) as err:
+        await debug_lanwatch.lan_seen(
+            _request(), SETTINGS, PRINCIPAL, debug_lanwatch.SeenIn(macs=["nope"])
+        )
+    assert err.value.status_code == 422
+    with pytest.raises(HTTPException) as err:
+        await debug_lanwatch.lan_seen(_request(sharing=False), SETTINGS, PRINCIPAL, body)
+    assert err.value.status_code == 409
+    box["reply"] = httpx.Response(503, json={"error": "the listener can't hear the LAN"})
+    with pytest.raises(HTTPException) as err:
+        await debug_lanwatch.lan_seen(_request(), SETTINGS, PRINCIPAL, body)
+    assert err.value.status_code == 503 and "can't hear" in str(err.value.detail)
+
+
 async def test_presence_rests_while_location_sharing_is_off(replies) -> None:
     seen, _ = replies
     req = _request(sharing=False)
