@@ -2516,10 +2516,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # remote, pause / resume / seek / mute / unmute, under the same rule. v12: a full-size
         # video casts at its own quality, streamed from disk. v13: `briefing`, a report read
         # aloud on the TV. v14: `loop`, and the loop / unloop actions, a YouTube video on repeat.
+        # v15: `loop` with a video or track too, which the TV loops itself (no reminder).
         "cast_to_tv.tool": (
             "cast_to_tv",
-            14,
-            "42f56a5aab30f7ce38c0f6182676259acd6f8fdb8466ef05aeaf0fe159941532",
+            15,
+            "12f49348b41540b7ae1608bf0920102e58a296b1b2b8632639628b2e177fc5a7",
         ),
         "mc_server_status.tool": (
             "mc_server_status",

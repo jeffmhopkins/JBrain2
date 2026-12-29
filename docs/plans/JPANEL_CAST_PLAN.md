@@ -1,6 +1,6 @@
 # jpanel Cast — notices on the house's Chromecast TVs
 
-> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** K0✅ K1◻️ K2◻️ K3✅ KY✅ KB✅
+> **Status:** In progress · **Last verified:** 2026-12-29 · **Waves:** K0✅ K1◻️ K2◻️ K3✅ KY✅ KB✅
 
 The owner's ask (2026-10-14): *"I don't want an app. I want the ability to just cast. We'd check
 to make sure the TV wasn't in use … I'd be okay to also cast to a TV that is off if it turns it
@@ -241,6 +241,16 @@ to 0:00 a second before its end (so the end screen and autoplay never show), and
 to the app again if it ends anyway. It loops until it is stopped, somebody else takes the TV, a
 new cast replaces it, or its ceiling (12 h by default) runs out. Not yet checked on the house's
 TVs: that the YouTube app takes the seek to 0:00 that close to the end.
+
+**A video or track on a loop** (owner, 2026-12-29: two takes of a song were to loop on the
+Parents' TV; jerv set a reminder to cast it again at each end, and the TV, still reading
+"playing" on its last frame, refused the recast). `cast_to_tv` v15 takes `loop` with an
+`artifact` that is a video or a track too, and its tool text says the TV loops it itself, so no
+reminder is needed. The sidecar's `/play` takes `loop=1`: the clip's file stays on offer for the
+loop's ceiling (12 h), and after its first 12 s resend check the clip is watched the same way as a
+looping YouTube video (every 3 s, seeked to 0:00 a second before its end, loaded again if it ends
+anyway, quit once it ends with the loop turned off). The remote's Loop key works on it
+(`loopable`); a clip not cast to loop can't be looped later, since its file goes when it ends.
 
 ## KB ✅ — a briefing read aloud on a TV
 
