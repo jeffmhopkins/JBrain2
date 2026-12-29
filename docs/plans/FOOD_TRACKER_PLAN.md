@@ -1210,6 +1210,33 @@ a check mark to approve it."*
   before it reaches the composer, no composer before the check, Retake, and a meal retyped after
   its poll gave up polled again until Approve comes back with no Try again).
 
+### The last weigh-in, and a heart line that doesn't loop (2026-12-29)
+
+The owner, 2026-12-29: *"Weight should show last weigh in, and how long ago if not today."*
+
+- **The weight row.** `/api/food/day` gains `weight_latest`. It is the newest weigh-in measured
+  before the day's end, read in the same RLS-scoped session as the day's own weight, so never a
+  later one. `last_weight` stays the newest of all, which the weight sheet starts from. On a day
+  without its own weigh-in, `WeightRow` shows `weight_latest` with its age (`format.weighInAge`):
+  *yesterday*, *3 days ago*, *2 weeks ago*, then months and years. On a past day the age is
+  against that day: *the day before*, *3 days before*. A weigh-in on the day itself shows its
+  time, as before. *Not weighed yet* is left for no weigh-in at all. No agent tool returns `/day`.
+- **The heart line looped.** `bands.smoothPath` was a uniform Catmull-Rom. Its control points
+  are offset by the neighbors' spacing, so at each end of an hour without readings a control
+  point landed far past its own segment, and the line curled back on itself. It is now a
+  Hermite curve in x: each tangent is a slope over x, and each control point sits a third of
+  the way into its own segment. On even spacing it is the same curve, Trends included, and it
+  can't run backwards. The heart lines on the Today card, the day sheet and the night also
+  break at a silence over 15 minutes (`HEART_GAP_MIN`, `runs`, `runPaths`), each run with its
+  own fill and nothing drawn across the gap. A lone reading shows as a dot. Trends' band charts
+  share `smoothPath`, so the bucket means across an empty bucket no longer overshoot either.
+- **Tests:** `test_food_api_pg.py` (the newest before a later day, none before an earlier
+  one), `test_food_rls.py` (a health-only or unscoped session reads no `weight_latest`),
+  `WeightRow.test.tsx` (the age on today and on a past day, the day's own weigh-in, the
+  `weighInAge` steps), `FoodScreen.test.tsx`, `bands.test.ts` (never back in x on uneven
+  points, Catmull-Rom on even ones, the runs and their fills) and `HeartCard.test.tsx` (two
+  subpaths across a gap).
+
 ### The shot without the waits (2026-12-29)
 
 The owner, 2026-12-29: *"several long delays in the process of taking a picture and trying to add

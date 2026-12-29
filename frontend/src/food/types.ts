@@ -89,6 +89,9 @@ export interface FoodDay {
   weight_avg7: number | null;
   kcal_avg28: number | null;
   last_weight: WeightEntry | null;
+  /** The newest weigh-in on or before this day (`last_weight` is the newest of all); absent from a
+   *  box older than it. */
+  weight_latest?: WeightEntry | null;
   /** Total calories burned that day (resting included), from Health Connect; null when the
    *  phone has sent none. */
   burned_kcal: number | null;

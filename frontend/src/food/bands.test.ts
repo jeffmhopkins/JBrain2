@@ -7,6 +7,8 @@ import {
   clampWindow,
   dayTicks,
   niceTicks,
+  runPaths,
+  runs,
   smoothPath,
   summarize,
   withTrail,
@@ -106,5 +108,53 @@ describe("band arithmetic", () => {
     const year = dayTicks({ a: 0, b: 365 }, 300, dateOf);
     expect(year.length).toBeGreaterThan(3);
     expect(year.every((t) => dateOf(t.i).getDate() === 1 && t.month)).toBe(true);
+  });
+});
+
+/** Every x a path's commands name, in order: points and control points alike. */
+function xs(d: string): number[] {
+  return [...d.matchAll(/(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/g)].map((m) => Number(m[1]));
+}
+
+describe("the heart line across a gap", () => {
+  it("never runs back in x, however unevenly the points fall", () => {
+    // A minute apart, then an hour's silence, then a minute apart: the old Catmull-Rom put a
+    // control point far past its segment at both ends of the gap, and the line looped back.
+    const pts: [number, number][] = [
+      [0, 50],
+      [1, 52],
+      [2, 51],
+      [62, 40],
+      [63, 42],
+      [64, 41],
+    ];
+    const x = xs(smoothPath(pts));
+    for (let i = 1; i < x.length; i++) expect(x[i]).toBeGreaterThanOrEqual(x[i - 1] as number);
+  });
+
+  it("matches Catmull-Rom on even spacing", () => {
+    const d = smoothPath([
+      [0, 0],
+      [10, 10],
+      [20, 0],
+      [30, 10],
+    ]);
+    // The middle segment's controls: p1 + (p2 - p0) / 6 and p2 - (p3 - p1) / 6.
+    expect(d).toContain("C13.3,10.0 16.7,0.0 20.0,0.0");
+  });
+
+  it("breaks at a silence longer than the gap, and bridges nothing", () => {
+    const pts = [0, 1, 2, 40, 41, 90].map((m) => ({ m, v: 60 }));
+    const cut = runs(pts, 15);
+    expect(cut.map((r) => r.map((p) => p.m))).toEqual([[0, 1, 2], [40, 41], [90]]);
+    const { line, area } = runPaths(
+      cut.map((r) => r.map((p) => [p.m, p.v] as const)),
+      100,
+    );
+    expect(line.match(/M/g)).toHaveLength(3);
+    // A fill for each run with a line, closed down to the base; none for a lone reading.
+    expect(area.match(/Z/g)).toHaveLength(2);
+    expect(area).not.toContain("90.0");
+    expect(line).toContain("M90.0,60.0h0.1");
   });
 });

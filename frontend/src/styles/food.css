@@ -2441,6 +2441,10 @@ button.food-est-note {
 .fw-none {
   opacity: 0.55;
 }
+/* A weigh-in from before the day shown: there, but not the day's own. */
+.fw-old .fw-v {
+  color: var(--text-2);
+}
 .fw-u {
   font-size: var(--fs-micro);
   color: var(--text-3);

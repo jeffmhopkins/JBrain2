@@ -925,6 +925,9 @@ export function FoodScreen({
               )}
               <WeightRow
                 weight={shown.weight}
+                latest={shown.weight_latest ?? null}
+                day={logDate}
+                today={today}
                 avg7={shown.weight_avg7}
                 onOpen={() => setSheet({ kind: "weight" })}
               />

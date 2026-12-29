@@ -3195,8 +3195,10 @@ key says burned is drawn as a steady climb because Health Connect sends one runn
 that the usual burn by now is past days' totals scaled to the hour. The
 difference is the day's own arithmetic, never a deficit to act on: no goal or target appears.
 Then **Last night** (below), **weight** as a slim row (`food/WeightRow.tsx`: *Weight · 11:13a*,
-the weigh-in at 20px, *7-day avg 255.8 · level* or *· +0.3* on the right; *not weighed yet* at
-55% opacity; the row opens the weight sheet), and **Meals** in one card (`food/MealsCard.tsx`):
+the weigh-in at 20px, *7-day avg 255.8 · level* or *· +0.3* on the right. A day without a
+weigh-in shows the newest one before it, in `--text-2`, with its age: *Weight · yesterday*, *· 3 days
+ago*, *· 2 weeks ago*, or on a past day *· the day before*, *· 3 days before*. *not weighed yet* at
+55% opacity is only for no weigh-in at all; the row opens the weight sheet), and **Meals** in one card (`food/MealsCard.tsx`):
 *N entries · N estimating · N not estimated · N to review · N kcal* on the right; a strip of the
 waking day (6a, noon, 6p, mid) with a `--amber` dot per counted meal sized by its kcal and, on
 today, the day gone in `--text-3` up to a now dot; then one heading per slot, newest first, its meals
@@ -3387,7 +3389,8 @@ right.*, or *The picture had no time on it. Set when you ate it.*).
   bar (deep `--violet`, light `--violet` at 45%, REM `--teal`, awake `--amber`; Health Connect's
   *sleeping* and *unknown* read as light, *out of bed* and *awake in bed* as awake), a micro key
   with each band's minutes, bed and wake in micro `--text-3` at the bar's two ends, and the
-  hairline *Resting heart rate **58 bpm** · 7-day 61* line. The card hides until the phone has sent either. Trends gains a **Sleep** card as its
+  hairline *Resting heart rate **58 bpm** · 7-day 61* line. Every heart line (the Today card, the day sheet, the night) breaks at a silence of over
+  15 minutes (`HEART_GAP_MIN`, the watch off the wrist), with no fill or bridge across it. The card hides until the phone has sent either. Trends gains a **Sleep** card as its
   third row on the shared axis (*Nh MMm asleep · nightly avg*, `--violet` bars, a dashed 8h
   reference line, weekly averages past 90 days; a night is filed under the day it ended, so
   today's bar is last night), the readout reads *Day · Slept Nh MMm · Eaten … · Weight …*

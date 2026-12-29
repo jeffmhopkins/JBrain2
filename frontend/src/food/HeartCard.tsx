@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api/client";
 import { dayBounds, dayPoints } from "./HeartDaySheet";
-import { type Pt, smoothPath } from "./bands";
+import { type Pt, runPaths, runs } from "./bands";
 import { useWidth } from "./chartWindow";
 import { tzOffsetMinutes } from "./format";
 import type { HeartLine } from "./types";
@@ -86,7 +86,11 @@ function Spark({ date, pts }: { date: string; pts: { m: number; v: number }[] })
   const hi = Math.max(...vs) + 2;
   const X = (m: number) => (m / minutes) * width;
   const Y = (v: number) => 2 + (1 - (v - lo) / (hi - lo)) * (H - 4);
-  const path = smoothPath(pts.map((p): Pt => [X(p.m), Y(p.v)]));
+  // Broken where the watch was off: a curve across the gap looped back on itself at both ends.
+  const { line, area } = runPaths(
+    runs(pts).map((run) => run.map((p): Pt => [X(p.m), Y(p.v)])),
+    H,
+  );
   return (
     <div className="fh-spark" ref={box}>
       <svg
@@ -96,11 +100,8 @@ function Spark({ date, pts }: { date: string; pts: { m: number; v: number }[] })
         role="img"
         aria-label={`Heart rate through the day, ${Math.min(...vs)} to ${Math.max(...vs)} bpm`}
       >
-        <path
-          className="sn-heart-area"
-          d={`${path}L${X(pts.at(-1)?.m ?? 0)},${H}L${X(pts[0]?.m ?? 0)},${H}Z`}
-        />
-        <path className="sn-heart-line fh-line" data-testid="fh-line" d={path} />
+        <path className="sn-heart-area" d={area} />
+        <path className="sn-heart-line fh-line" data-testid="fh-line" d={line} />
       </svg>
     </div>
   );

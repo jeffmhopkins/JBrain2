@@ -10,7 +10,7 @@ import { useEffect, useId, useMemo, useState } from "react";
 import { api } from "../api/client";
 import { Sheet } from "../components/Sheet";
 import { BAND } from "./SleepCard";
-import { type Pt, smoothPath } from "./bands";
+import { type Pt, runPaths, runs } from "./bands";
 import { useChartWindow, useGestures, useWidth } from "./chartWindow";
 import {
   clockTime,
@@ -240,7 +240,6 @@ function NightHeart({
   const hi = Math.max(...pts.map((p) => p.v)) + 2;
   const X = (m: number) => ((m - a) / (b - a)) * width;
   const Y = (v: number) => 6 + (1 - (v - lo) / (hi - lo)) * (HEART_H - 18);
-  const line: Pt[] = pts.map((p) => [X(p.m), Y(p.v)]);
   const low = pts.reduce((m, p) => (p.v < m.v ? p : m));
   const near =
     cursor === null
@@ -252,7 +251,10 @@ function NightHeart({
               : m,
           undefined,
         );
-  const path = smoothPath(line);
+  const { line: path, area } = runPaths(
+    runs(pts).map((run) => run.map((p): Pt => [X(p.m), Y(p.v)])),
+    HEART_H,
+  );
   return (
     <div className="sn-heart" ref={box}>
       <span className="food-lab">
@@ -266,10 +268,7 @@ function NightHeart({
         role="img"
         aria-label={`Heart rate overnight, lowest ${low.v} bpm`}
       >
-        <path
-          className="sn-heart-area"
-          d={`${path}L${line.at(-1)?.[0] ?? width},${HEART_H}L${line[0]?.[0] ?? 0},${HEART_H}Z`}
-        />
+        <path className="sn-heart-area" d={area} />
         <path className="sn-heart-line" data-testid="sn-heart-line" d={path} />
         <text
           className="fb-axis sn-heart-low"

@@ -188,6 +188,25 @@ describe("FoodScreen", () => {
     }
   });
 
+  it("shows the last weigh-in with its age when today has none", async () => {
+    const before = new Date();
+    before.setDate(before.getDate() - 1);
+    before.setHours(7, 5, 0, 0);
+    const last = {
+      id: "w0",
+      note_id: "n",
+      measured_at: before.toISOString(),
+      value: 184.2,
+      unit: "lb" as const,
+    };
+    vi.spyOn(api, "foodDay").mockResolvedValue(
+      foodDay({ date: localDate(), weight_latest: last, last_weight: last }),
+    );
+    render(<FoodScreen onClose={() => {}} />);
+    expect(await screen.findByText("Weight · yesterday")).toBeInTheDocument();
+    expect(screen.queryByText("not weighed yet")).toBeNull();
+  });
+
   it("says when there is no weigh-in and walks back a day", async () => {
     const day = vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate() }));
     render(<FoodScreen onClose={() => {}} />);

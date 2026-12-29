@@ -551,6 +551,7 @@ function day(date: string, tz: number): FoodDay {
     weight_avg7: avg7 === null ? null : Math.round(avg7 * 10) / 10,
     kcal_avg28: scenario() === "empty" ? null : 2230,
     last_weight: sorted.at(-1) ?? null,
+    weight_latest: sorted.filter((w) => localDate(new Date(w.measured_at)) <= date).at(-1) ?? null,
     burned_kcal: burned.get(date) ?? null,
     needs_review: that.filter((m) => !m.approved_at),
     sleep: night(date),
