@@ -153,8 +153,8 @@ async def test_a_spot_with_nothing_near_it_is_an_unsaved_spot() -> None:
 
 
 async def test_a_tile_never_heard_says_so() -> None:
-    text = str(await _handlers(FakeTiles([("Sammy's Keys", [])]))[TOOL]({}, _brain()))
-    assert "- Sammy's Keys: not heard yet" in text
+    text = str(await _handlers(FakeTiles([("Tamsin's Keys", [])]))[TOOL]({}, _brain()))
+    assert "- Tamsin's Keys: not heard yet" in text
 
 
 async def test_one_tile_is_picked_by_part_of_its_name() -> None:
@@ -224,7 +224,7 @@ async def test_jerv_allowed_reads_as_the_owner_with_names_held_to_general_and_lo
     assert "Corner Grocer" not in str(out) and map_places.asked == []
 
 
-@pytest.mark.parametrize("subject", ["Sammy", "Quorra"])
+@pytest.mark.parametrize("subject", ["Tamsin", "Quorra"])
 async def test_jerv_never_reads_someone_elses_tiles_by_subject(subject: str) -> None:
     tiles = FakeTiles([("Jeff's Keys", [])])
     out = await _handlers(tiles)[TOOL]({"subject": subject}, _jerv(LocationPass(allowed=True)))
