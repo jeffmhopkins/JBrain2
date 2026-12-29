@@ -1,6 +1,6 @@
 # JBrain2 — GUI Design System
 
-> **Status:** Living · **Last verified:** 2026-12-28
+> **Status:** Living · **Last verified:** 2026-12-29
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/DESIGN.md`; later ones are in git.
 
@@ -2575,6 +2575,14 @@ There is no Service settings screen: a service's own settings stay on its launch
     *Revoke*, and the trash that arms a Delete saying how many fixes go with it. The
     tracker the Location screen follows (`pickDevice`, the app phone) is Rename-only, as that
     sheet never listed it. Replaying one, the map, history and sharing stay on Location.
+  - **Tiles** (`screens/TileSettings.tsx`, mock `docs/mocks/tile-settings/`, moved from Server
+    settings → Connections on 2026-12-29), its value the count and how many were left behind:
+    inside the Android app the *Listen with this phone* switch, which shows the app's own state
+    and says why it can't hear (Nearby devices, location sharing, Bluetooth); *Your Tiles*, one
+    row each with its badge, where · when · by what it was last heard, signal while in range, and
+    a Ring pill whose outcome shows under that row; then the Tile account, one *Linked* line
+    (Refresh, Unlink) whose sign-in fields show only when nothing is linked or a refresh is
+    refused. The account stays here because linking it is what makes Tiles appear.
 - Tokens only, every size `calc(Npx * var(--font-scale))`, no emoji; rows that open are
   `<button>`s with `aria-expanded`, switch rows are `role="switch"` buttons, and every icon
   button names its item (*Test Kokoro*, *Delete Kokoro*).

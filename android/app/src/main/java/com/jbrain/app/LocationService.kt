@@ -204,7 +204,7 @@ class LocationService : Service() {
     private var restartTiles = false
 
     private fun tiles(on: Boolean) {
-        val want = on && TileScan.permitted(this)
+        val want = on && TileScan.permitted(this) && TileScan.wanted(this)
         if (want == scanningTiles && !restartTiles) return
         restartTiles = false
         // A scan that didn't start (Bluetooth off) is tried again at the next apply.
@@ -416,8 +416,9 @@ class LocationService : Service() {
             runCatching { context.startForegroundService(Intent(context, LocationService::class.java)) }
         }
 
-        /** The leave to scan for Tiles was just given: a running tracker starts the scan now. */
-        fun tilesAllowed(context: Context) {
+        /** The leave to scan for Tiles, or the owner's switch, just changed: a running tracker
+         * starts or stops the scan now. */
+        fun tilesChanged(context: Context) {
             if (!allowed(context)) return
             runCatching {
                 context.startForegroundService(Intent(context, LocationService::class.java).setAction(TILES))

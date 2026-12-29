@@ -37,7 +37,7 @@ export interface TileStatus {
   bars: number;
 }
 
-const BY: Record<TileSighting["by"], string> = {
+export const BY: Record<TileSighting["by"], string> = {
   box: "the box",
   phone: "your phone",
   network: "Tile's network",
@@ -128,7 +128,7 @@ function ByIcon({ by }: { by: TileSighting["by"] }) {
   return <GlobeIcon size={16} />;
 }
 
-function Bars({ n, word }: { n: number; word: string }) {
+export function Bars({ n, word }: { n: number; word: string }) {
   return (
     <span className="lt-bars">
       <svg viewBox="0 0 22 22" aria-hidden="true">
@@ -149,7 +149,7 @@ function Bars({ n, word }: { n: number; word: string }) {
   );
 }
 
-function TileBadge({ state }: { state: TileState }) {
+export function TileBadge({ state }: { state: TileState }) {
   return (
     <span className={`lt-badge is-${state}`} aria-hidden="true">
       <TagIcon size={20} />
