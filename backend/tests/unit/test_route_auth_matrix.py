@@ -82,6 +82,11 @@ COOKIE_EXEMPT: dict[tuple[str, str], str] = {
     ("POST", "/api/owner-devices/session"): "the guard-verified phone key is the credential",
     ("POST", "/api/locations/app/fixes"): "the guard-verified phone key is the credential",
     ("POST", "/api/locations/app/tiles"): "the guard-verified phone key is the credential",
+    ("POST", "/api/locations/app/tiles/find"): "the guard-verified phone key is the credential",
+    (
+        "POST",
+        "/api/locations/app/tiles/channel-key",
+    ): "the guard-verified phone key is the credential",
     ("GET", "/api/locations/app/sharing"): "the guard-verified phone key is the credential",
     ("PUT", "/api/locations/app/sharing"): "the guard-verified phone key is the credential",
     ("POST", "/api/app/logs"): "the guard-verified phone key is the credential",

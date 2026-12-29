@@ -280,7 +280,7 @@ class BoxWebView(
         val need = listOf(android.Manifest.permission.BLUETOOTH_SCAN, android.Manifest.permission.BLUETOOTH_CONNECT)
         host.ask(need) { granted ->
             if (granted.size < need.size) return@ask rang(id, false, "Allow Nearby devices for JBrain to ring from this phone.")
-            if (ringing) return@ask
+            if (ringing) return@ask rang(id, false, "Already ringing a Tile from this phone.")
             ringing = true
             Thread {
                 val (ok, said) = try {

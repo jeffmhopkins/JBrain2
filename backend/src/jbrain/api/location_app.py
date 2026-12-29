@@ -32,6 +32,7 @@ from jbrain.locations.ratelimit import TokenBucket
 from jbrain.owner_tunnel.devices import OwnerDeviceInfo
 from jbrain.owner_tunnel.guard import STATE_KEY
 from jbrain.tile_trackers import ids as tile_ids
+from jbrain.tile_trackers.phone_ring import RingChallenges
 from jbrain.tile_trackers.sightings import Heard, SqlSightings
 
 log = structlog.get_logger()
@@ -438,16 +439,17 @@ class TileFindIn(BaseModel):
 class TileFindOut(BaseModel):
     address: str
     name: str
+    # The box's own for this one ring: the phone opens the channel with them (phone_ring.py).
+    rand_a: str
+    local_token: str
 
 
 class ChannelKeyIn(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     tile_id: str = Field(max_length=64)
-    rand_a: str = Field(pattern=r"^[0-9a-fA-F]{28}$")
     channel_prefix: int = Field(ge=0, le=255)
     channel_data: str = Field(max_length=26, pattern=r"^([0-9a-fA-F]{2})*$")
-    local_token: str = Field(pattern=r"^[0-9a-fA-F]{8}$")
 
 
 class ChannelKeyOut(BaseModel):
@@ -456,20 +458,20 @@ class ChannelKeyOut(BaseModel):
 
 async def _ring_row(
     request: Request, phone: tuple[OwnerDeviceInfo, str], store: Any, tile_id: str
-) -> tuple[SessionContext, dict[str, str]]:
+) -> dict[str, str]:
     device, owner_id = phone
     limiter = cast(TokenBucket, request.app.state.location_rate_limiter)
     if not limiter.allow(f"app:{device.id}"):
         raise HTTPException(status_code=429, detail="rate limited")
-    ringing = cast(TokenBucket, request.app.state.phone_ring_limiter)
-    if not ringing.allow(f"ring:{device.id}"):
-        raise HTTPException(status_code=429, detail="too many rings")
-    ctx = _owner_ctx(owner_id)
-    rows = await store.tile_trackers(ctx)
+    rows = await store.tile_trackers(_owner_ctx(owner_id))
     row = next((r for r in rows if r.get("tile_uuid") == tile_id), None)
     if row is None:
         raise HTTPException(status_code=404, detail="no such Tile")
-    return ctx, row
+    return row
+
+
+def _challenges(request: Request) -> RingChallenges:
+    return cast(RingChallenges, request.app.state.tile_ring_challenges)
 
 
 @phone_router.post("/tiles/find")
@@ -485,35 +487,50 @@ async def phone_find_tile(
         body = TileFindIn.model_validate_json(raw)
     except (ValueError, ValidationError) as exc:
         raise HTTPException(status_code=422, detail="invalid request") from exc
-    _ctx, row = await _ring_row(request, phone, store, body.tile_id)
+    row = await _ring_row(request, phone, store, body.tile_id)
     loudest = sorted(body.heard, key=lambda h: -(h.rssi if h.rssi is not None else -128))
-    for seen in loudest:
-        if tile_ids.match(seen.service_data, [row]) is not None:
-            return TileFindOut(address=seen.address.upper(), name=str(row.get("name", "")))
-    raise HTTPException(status_code=404, detail="not heard")
+    seen = next((h for h in loudest if tile_ids.match(h.service_data, [row]) is not None), None)
+    if seen is None:
+        raise HTTPException(status_code=404, detail="not heard")
+    # A found Tile starts a ring: the ceiling counts rings, not the looking before one.
+    device, _owner = phone
+    ringing = cast(TokenBucket, request.app.state.phone_ring_limiter)
+    if not ringing.allow(f"ring:{device.id}"):
+        raise HTTPException(status_code=429, detail="too many rings")
+    c = _challenges(request).issue(device.id, body.tile_id)
+    return TileFindOut(
+        address=seen.address.upper(),
+        name=str(row.get("name", "")),
+        rand_a=c.rand_a.hex(),
+        local_token=c.token.hex(),
+    )
 
 
 @phone_router.post("/tiles/channel-key")
 async def phone_tile_channel_key(
     request: Request, phone: PhoneDep, store: SettingsStoreDep
 ) -> ChannelKeyOut:
-    """The key of the one channel the phone has opened to a Tile, from the values it opened
-    with: enough to ring the Tile over that connection, and worthless once it closes."""
+    """The key of the one channel the phone opened to a Tile with the box's own randA and
+    token from `/tiles/find`, once: enough to ring the Tile over that link, and worthless
+    once it closes. 409 without a live find for this Tile."""
     from_the_tracker(request)
     raw = await capped_body(request, limit=4 * 1024)
     try:
         body = ChannelKeyIn.model_validate_json(raw)
     except (ValueError, ValidationError) as exc:
         raise HTTPException(status_code=422, detail="invalid request") from exc
-    _ctx, row = await _ring_row(request, phone, store, body.tile_id)
+    row = await _ring_row(request, phone, store, body.tile_id)
     device, _owner = phone
+    c = _challenges(request).take(device.id, body.tile_id)
+    if c is None:
+        raise HTTPException(status_code=409, detail="find the Tile first")
     try:
         key = tile_ids.channel_key(
             row["auth_key"],
-            bytes.fromhex(body.rand_a),
+            c.rand_a,
             bytes.fromhex(body.channel_data),
             body.channel_prefix,
-            bytes.fromhex(body.local_token),
+            c.token,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="invalid channel") from exc

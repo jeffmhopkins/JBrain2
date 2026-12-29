@@ -43,8 +43,9 @@ export interface PhoneRang {
   message?: string;
 }
 
-// The phone scans 15 s, waits up to 35 s to connect, then the handshake and the song.
-const PHONE_RING_MS = 120_000;
+// The phone scans 15 s, waits up to 35 s to connect, then the handshake (a minute at its
+// slowest) and the song.
+const PHONE_RING_MS = 180_000;
 
 /** Rings a Tile from the phone, when the app can. Null outside an app that rings. */
 export function phoneRinger(): ((id: string, step: (s: string) => void) => Promise<string>) | null {

@@ -21,7 +21,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.security.SecureRandom
 import java.util.UUID
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.Semaphore
@@ -55,8 +54,10 @@ class PhoneRing(
     @Volatile private var gone = false
     private val frames = LinkedBlockingQueue<Frame>()
 
-    private val random = SecureRandom()
-    private val token = ByteArray(4).also(random::nextBytes)
+    // The box's own randA and token for this ring, from /tiles/find (backend phone_ring.py):
+    // were they the phone's, the key route could be steered to sign anything.
+    private var randA = ByteArray(0)
+    private var token = ByteArray(0)
     @Volatile private var channel: Int? = null
     private var key = ByteArray(0)
     private var nonce = 0L
@@ -65,9 +66,9 @@ class PhoneRing(
 
     /** The Tile's name, once rung. */
     fun ring(): String {
-        val (address, name) = find()
+        val (device, name) = find()
         try {
-            connect(address)
+            connect(device)
             authenticate()
             val payload = VOLUME_HIGH + if (supported("TSD")) byteArrayOf(RING_SECONDS.toByte()) else ByteArray(0)
             cid(CMD_SONG, byteArrayOf(2) + payload, wait = RSP_SONG)
@@ -83,21 +84,21 @@ class PhoneRing(
     // ---- Finding it ---------------------------------------------------------------------
 
     @SuppressLint("MissingPermission")
-    private fun find(): Pair<String, String> {
+    private fun find(): Pair<BluetoothDevice, String> {
         val scanner = context.getSystemService(BluetoothManager::class.java)?.adapter
             ?.takeIf { it.isEnabled }?.bluetoothLeScanner ?: throw RingError("Bluetooth is off")
-        val heard = LinkedHashMap<String, JSONObject>()
+        val heard = LinkedHashMap<String, ScanResult>()
+        val failed = java.util.concurrent.atomic.AtomicInteger(0)
         val feed = ParcelUuid.fromString(TileHearing.FEED)
         val callback = object : ScanCallback() {
             override fun onScanResult(type: Int, result: ScanResult) {
                 val data = result.scanRecord?.getServiceData(feed) ?: return
                 if (data.size > MAX_SERVICE_DATA) return
-                synchronized(heard) {
-                    heard[result.device.address] = JSONObject()
-                        .put("address", result.device.address)
-                        .put("service_data", hex(data))
-                        .put("rssi", result.rssi)
-                }
+                synchronized(heard) { heard[result.device.address] = result }
+            }
+
+            override fun onScanFailed(errorCode: Int) {
+                failed.set(errorCode)
             }
         }
         val filter = ScanFilter.Builder().setServiceData(feed, ByteArray(0), ByteArray(0)).build()
@@ -109,13 +110,33 @@ class PhoneRing(
             var asked = 0
             while (System.currentTimeMillis() < end) {
                 Thread.sleep(FIND_ASK_MS)
-                val batch = synchronized(heard) { JSONArray(heard.values.toList()) }
+                failed.get().takeIf { it != 0 }?.let { throw RingError("Android wouldn't start a Bluetooth scan (error $it)") }
+                val seen = synchronized(heard) { heard.values.toList() }
                 // Only what's new since the box last said no is worth another round trip.
-                if (batch.length() == asked) continue
-                asked = batch.length()
+                if (seen.size == asked) continue
+                asked = seen.size
+                val batch = JSONArray()
+                seen.sortedByDescending { it.rssi }.take(MAX_FIND).forEach {
+                    batch.put(
+                        JSONObject()
+                            .put("address", it.device.address)
+                            .put("service_data", hex(it.scanRecord?.getServiceData(feed) ?: ByteArray(0)))
+                            .put("rssi", it.rssi),
+                    )
+                }
                 val answer = call("POST", FIND, JSONObject().put("tile_id", tileId).put("heard", batch).toString())
                 when (answer.status) {
-                    200 -> JSONObject(answer.body).let { return it.getString("address") to it.optString("name") }
+                    200 -> {
+                        val o = JSONObject(answer.body)
+                        randA = unhex(o.getString("rand_a"))
+                        token = unhex(o.getString("local_token"))
+                        if (randA.size != 14 || token.size != 4) throw RingError("the box sent a bad challenge")
+                        val address = o.getString("address")
+                        // The scan's own device keeps the Tile's random address type.
+                        val device = seen.firstOrNull { it.device.address.equals(address, ignoreCase = true) }?.device
+                            ?: throw RingError("the box named a Tile this phone didn't hear")
+                        return device to o.optString("name")
+                    }
                     404 -> Unit
                     429 -> throw RingError("the box says too many rings; try again later")
                     else -> throw RingError("the box answered ${answer.status}")
@@ -124,7 +145,8 @@ class PhoneRing(
         } finally {
             runCatching { scanner.stopScan(callback) }
         }
-        throw RingError("this phone can't hear it")
+        // Android drops scan results without location leave and with location off.
+        throw RingError("this phone can't hear it (is location on?)")
     }
 
     // ---- GATT ---------------------------------------------------------------------------
@@ -141,9 +163,9 @@ class PhoneRing(
             }
         }
 
-        override fun onServicesDiscovered(g: BluetoothGatt, status: Int) = done.release()
-        override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) = done.release()
-        override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) = done.release()
+        override fun onServicesDiscovered(g: BluetoothGatt, status: Int) = finished(status)
+        override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) = finished(status)
+        override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) = finished(status)
         override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) = this@PhoneRing.mtu.release()
 
         @Deprecated("Before API 33")
@@ -155,6 +177,13 @@ class PhoneRing(
             onNote(value)
     }
 
+    @Volatile private var status = BluetoothGatt.GATT_SUCCESS
+
+    private fun finished(s: Int) {
+        status = s
+        done.release()
+    }
+
     private fun onNote(raw: ByteArray) {
         parse(raw, token, channel)?.let { (prefix, data) -> frames.offer(Frame(prefix, data)) }
     }
@@ -162,14 +191,12 @@ class PhoneRing(
     private fun await(sem: Semaphore, ms: Long, what: String) {
         if (!sem.tryAcquire(ms, TimeUnit.MILLISECONDS)) throw RingError("no answer while $what")
         if (gone) throw RingError("the Tile hung up while $what")
+        if (sem === done && status != BluetoothGatt.GATT_SUCCESS) throw RingError("the Tile refused $what (GATT $status)")
     }
 
     @SuppressLint("MissingPermission")
-    private fun connect(address: String) {
+    private fun connect(device: BluetoothDevice) {
         step("connecting")
-        val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
-            ?: throw RingError("this phone has no Bluetooth")
-        val device: BluetoothDevice = adapter.getRemoteDevice(address)
         gatt = device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
         // A Tile at rest is connectable only now and then (the box's own lesson, 2026-12-28).
         await(linked, CONNECT_MS, "connecting")
@@ -182,15 +209,22 @@ class PhoneRing(
         val response = service.getCharacteristic(MEP_RESPONSE) ?: throw RingError("no Tile response")
         g.setCharacteristicNotification(response, true)
         val cccd = response.getDescriptor(CCCD) ?: throw RingError("no Tile notifications")
-        val enable = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-        if (Build.VERSION.SDK_INT >= 33) {
-            g.writeDescriptor(cccd, enable)
+        // As the box does: indications when the Tile offers only those.
+        val notify = response.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0
+        val enable = if (notify) {
+            BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+        } else {
+            BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
+        }
+        val asked = if (Build.VERSION.SDK_INT >= 33) {
+            g.writeDescriptor(cccd, enable) == BluetoothStatusCodes.SUCCESS
         } else {
             @Suppress("DEPRECATION")
             cccd.value = enable
             @Suppress("DEPRECATION")
             g.writeDescriptor(cccd)
         }
+        if (!asked) throw RingError("couldn't turn on the Tile's notifications")
         await(done, 5_000, "turning on notifications")
     }
 
@@ -280,13 +314,12 @@ class PhoneRing(
         step("signing in to it")
         val avail = preAuth(CMD_TDI, byteArrayOf(1), RSP_TDI).firstOrNull()?.toInt() ?: 0
         for ((bit, req) in TDI_FIELDS) if (avail and (1 shl bit) != 0) preAuth(CMD_TDI, byteArrayOf(req.toByte()), RSP_TDI)
-        val randA = ByteArray(14).also(random::nextBytes)
         preAuth(CMD_AUTH, randA, RSP_AUTH)
         val opened = preAuth(CMD_OPEN_CHANNEL, randA, RSP_OPEN_CHANNEL)
         if (opened.isEmpty()) throw RingError("the Tile opened no channel")
         val prefix = opened[0].toInt() and 0xFF
         val data = opened.copyOfRange(1, opened.size)
-        key = channelKey(randA, prefix, data)
+        key = channelKey(prefix, data)
         channel = prefix
         val ready = cid(CMD_READY_ACK, byteArrayOf(19), wait = RSP_READY)
         features = readyFeatures(ready)
@@ -304,13 +337,11 @@ class PhoneRing(
         if (supported("TPFS")) tolerant(CMD_SONG, byteArrayOf(6), RSP_SONG, 5_000)
     }
 
-    private fun channelKey(randA: ByteArray, prefix: Int, data: ByteArray): ByteArray {
+    private fun channelKey(prefix: Int, data: ByteArray): ByteArray {
         val body = JSONObject()
             .put("tile_id", tileId)
-            .put("rand_a", hex(randA))
             .put("channel_prefix", prefix)
             .put("channel_data", hex(data))
-            .put("local_token", hex(token))
         val answer = call("POST", CHANNEL_KEY, body.toString())
         if (answer.status != 200) throw RingError("the box gave no key (${answer.status})")
         val k = unhex(JSONObject(answer.body).getString("session_key"))
@@ -328,6 +359,8 @@ class PhoneRing(
         // tile-ble-ha and the box both wait this long for a Tile that rarely advertises.
         private const val CONNECT_MS = 35_000L
         private const val MAX_SERVICE_DATA = 32
+        // The box takes this many a call (location_app.py MAX_FIND).
+        private const val MAX_FIND = 50
         // The box rings for the same time (tile_trackers/ring.py RING_SECONDS).
         const val RING_SECONDS = 8
 
