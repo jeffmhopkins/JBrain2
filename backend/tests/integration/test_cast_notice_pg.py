@@ -121,6 +121,7 @@ class FakeSidecar:
                 "title": request.url.params["title"],
                 "clip": len(request.content),
                 "replace": request.url.params.get("replace") == "1",
+                "loop": request.url.params.get("loop") == "1",
             }
         else:
             body = json.loads(request.content)
@@ -661,6 +662,29 @@ def test_an_update_asks_the_sidecar_to_replace_and_reads_as_shown(box: Box) -> N
         (tv,) = view.tvs
         assert (tv.outcome, tv.why) == ("shown", "updated in place")
     assert plain.tvs[0].why == "home screen"
+
+
+def test_a_clip_cast_to_loop_asks_for_the_loops_ceiling(box: Box) -> None:
+    """A video on a loop plays until it is stopped, so its record and the sidecar's timer run
+    to the loop's ceiling, not the clip's length (box, 2026-12-29)."""
+    svc = box.client.app.state.cast_notices  # type: ignore[attr-defined]
+    mp4 = b"\x00\x00\x00\x18ftypisom" + b"\x00" * 64
+    poster = base64.b64decode(_png_b64())
+    for loop in (True, False):
+        asyncio.run(
+            svc.play(
+                sender="jerv",
+                title="Song",
+                poster=poster,
+                clip=mp4,
+                clip_seconds=20,
+                tv_ids=[IDLE],
+                loop=loop,
+            )
+        )
+    looped, once = box.sidecar.casts[-2:]
+    assert looped["loop"] is True and looped["seconds"] == cast_service.LOOP_SECONDS_MAX
+    assert once["loop"] is False and once["seconds"] < 60
 
 
 def test_taking_it_down_from_one_tv_leaves_the_rest_and_the_notice_open(box: Box) -> None:

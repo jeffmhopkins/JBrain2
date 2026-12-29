@@ -1743,7 +1743,7 @@ async def test_a_loop_the_tv_cannot_do_says_why() -> None:
     casts = LiveCasts(VIEWS)
     casts.refuse_control = "cant_loop"
     out = str(await _tool(casts)({"action": "loop", "tv": "Parents"}, _ctx()))
-    assert "only a YouTube video loops" in out
+    assert "only a YouTube video, or a video or track cast with loop, loops" in out
 
 
 def test_a_looping_player_says_so() -> None:
@@ -1962,3 +1962,43 @@ def test_status_lists_where_each_story_of_a_briefing_starts() -> None:
         == "“Daily news” is a briefing; seek `to` a story's start: 1 Intro 0:05, 2 Weather 1:35."
     )
     assert C.chapter_words(None, [(view, 600, frozenset({BIG}))]) == ""
+
+
+# ---- a video on a loop (2026-12-29) --------------------------------------------------------------
+# On the box, two takes of a song were meant to loop on the Parents' TV: jerv set a reminder to
+# cast it again each time it ended, and the TV, still reading "playing", refused the recast.
+
+
+async def test_a_granted_video_asked_for_on_a_loop_is_cast_to_loop(clips: list[Any]) -> None:
+    casts = FakeCasts()
+    out = await _tool(casts, Grants((CHAT, BIG)), fetch=fake_fetch)(
+        {"tv": "Big TV", "artifact": "genvideo:feed1234", "loop": True}, _ctx()
+    )
+    (sent,) = casts.sent
+    assert sent["play"] and sent["loop"] is True
+    assert "on a loop" in str(out) and "No reminder is needed" in str(out)
+
+
+async def test_a_video_not_asked_to_loop_is_cast_once(clips: list[Any]) -> None:
+    casts = FakeCasts()
+    await _tool(casts, Grants((CHAT, BIG)), fetch=fake_fetch)(
+        {"tv": "Big TV", "artifact": "genvideo:feed1234"}, _ctx()
+    )
+    assert casts.sent[0]["loop"] is False
+
+
+async def test_a_still_is_never_looped() -> None:
+    out = await _tool(fetch=fake_fetch)({"tv": "Big TV", "title": "Hi", "loop": True}, _ctx())
+    assert "a still doesn't end" in str(out)
+
+
+async def test_a_loop_rides_the_card_to_the_approved_cast(no_db: None, clips: list[Any]) -> None:
+    cards = FakeProposals()
+    await _tool(proposals=cards, fetch=fake_fetch)(
+        {"tv": "Big TV", "artifact": "genvideo:feed1234", "loop": True}, _ctx()
+    )
+    assert cards.staged[0][1].nodes[0].preview["loop"] is True
+    casts = FakeCasts()
+    await _media_executor(casts)(OWNER_CTX, *_card(video="genvideo:feed1234", loop=True))
+    await _media_executor(casts)(OWNER_CTX, *_card(video="genvideo:feed1234"))
+    assert [s["loop"] for s in casts.sent] == [True, False]

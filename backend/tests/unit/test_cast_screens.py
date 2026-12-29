@@ -150,3 +150,10 @@ async def test_a_clip_on_disk_streams_with_its_length_declared(
     ((headers, body),) = seen
     assert body == b"0123456789"
     assert headers["content-length"] == "10" and "transfer-encoding" not in headers
+
+
+async def test_a_clip_cast_to_loop_says_so_and_only_then() -> None:
+    side = _Sidecar({"cast_id": "c"})
+    await S.Screens(side).clip(TV, "Big TV", b"mp4", 40, "Song", False, loop=True)
+    await S.Screens(side).clip(TV, "Big TV", b"mp4", 40, "Song", False)
+    assert side.calls[0]["params"]["loop"] == "1" and "loop" not in side.calls[1]["params"]

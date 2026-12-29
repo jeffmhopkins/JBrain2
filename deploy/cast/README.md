@@ -60,6 +60,9 @@ already up (a live stream is refused). Its watch then looks every 3 s instead of
 seeks it back to the start a second short of its end, so YouTube's end screen and autoplay never
 show, and hands it to the app again if it ends anyway. It loops until it is stopped, somebody
 else takes the TV, or its ceiling (12 h at most); the reading's `looping` says whether it is set.
+A clip can loop too: `loop=1` on `/play` keeps its file on offer for up to 12 h, and the same
+watch starts it over (the `loop` and `unloop` ops work on it; a clip not cast to loop can't be
+looped later, since its file is gone when it ends).
 A live stream (the receiver says `LIVE`; its place is past YouTube's 12 h upload cap or well
 past its own duration; or, in the YouTube app, its first place sits exactly an hour short of
 its duration) also carries `live`, `live_end` (where live is now) and `live_start` (how far

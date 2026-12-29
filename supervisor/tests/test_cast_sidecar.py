@@ -141,6 +141,7 @@ class FakeFleet:
         self.casts: list[tuple[str, str, int, str]] = []
         self.mimes: list[str] = []
         self.replaces: list[bool | str] = []
+        self.clip_loops: list[bool] = []
         self.videos: list[tuple[str, int, bool]] = []
         self.lives: list[tuple[str, str, int, str]] = []
         self.volumes: list[tuple[str, float | None]] = []
@@ -178,8 +179,10 @@ class FakeFleet:
         mime: str = "image/png",
         long: bool = False,
         replace: bool | str = False,
+        loop: bool = False,
     ) -> dict[str, Any]:
         self.replaces.append(replace)
+        self.clip_loops.append(loop)
         if key != TV:
             raise KeyError(key)
         if self.refuse:
@@ -3111,3 +3114,135 @@ def test_a_full_store_reads_off_the_upload_before_it_answers(tmp_path: Path) -> 
         token=lambda: b"tok",
     )
     assert reply[0] == 507 and body.tell() == len(MP4)
+
+
+# ---- a clip on a loop (2026-12-29) ---------------------------------------------------
+# On the box, a song video was meant to loop on the Parents' TV: a reminder recast it
+# each time it ended, and the TV, still reading "playing" on its last frame, refused.
+
+
+def test_the_play_route_passes_loop_and_a_loops_ceiling_only_when_asked() -> None:
+    fleet = FakeFleet()
+    _play(f"/tvs/{TV}/play?seconds=90000&title=S&loop=1", fleet=fleet)
+    _play(f"/tvs/{TV}/play?seconds=90000&title=S", fleet=fleet)
+    assert fleet.clip_loops == [True, False]
+    assert [c[2] for c in fleet.casts] == [gate.MAX_LOOP_S, gate.MAX_MEDIA_S]
+
+
+def test_a_clip_cast_to_loop_can_be_looped_and_unlooped_from_the_remote() -> None:
+    fleet, cc = _fleet_with_tv()
+    out = fleet.cast(
+        TV, "http://x/1.mp4", 600, "Song", "video/mp4", long=True, loop=True
+    )
+    tv = fleet._tvs[TV]
+    cc.media_controller.status.player_state = "PLAYING"
+    assert tv.loop == out["cast_id"] and tv.loopable == out["cast_id"]
+    r = tvs.reading(tv)
+    assert r.looping is True and r.can_loop is True
+    assert (
+        fleet.control(TV, out["cast_id"], "unloop")["done"] is True and tv.loop is None
+    )
+    assert fleet.control(TV, out["cast_id"], "loop")["done"] is True
+    assert tv.loop == out["cast_id"]
+
+
+def test_a_still_or_a_clip_not_cast_to_loop_never_loops() -> None:
+    fleet, cc = _fleet_with_tv()
+    still = fleet.cast(TV, "http://x/1.png", 30, "One", loop=True)
+    tv = fleet._tvs[TV]
+    assert tv.loop is None and tv.loopable is None
+    cc.media_controller.status.player_state = "PLAYING"
+    assert fleet.control(TV, still["cast_id"], "loop")["why"] == "cant_loop"
+    clip = fleet.cast(
+        TV, "http://x/2.mp4", 60, "Clip", "video/mp4", long=True, replace=True
+    )
+    assert fleet.control(TV, clip["cast_id"], "loop")["why"] == "cant_loop"
+
+
+def _clip_looped(
+    monkeypatch: pytest.MonkeyPatch, states: list[Any], loop: bool = True
+) -> tuple[Any, Any, list[float]]:
+    """A looping clip's run to its ceiling: the player reads `states` one look at a
+    time (a string is the player state; a number is where it is, in a 120 s clip)."""
+    timers: list[dict[str, Any]] = []
+
+    def thread(**kw: Any) -> SimpleThread:
+        timers.append(kw)
+        return SimpleThread()
+
+    monkeypatch.setattr(tvs.threading, "Thread", thread)
+    fleet, cc = _fleet_with_tv()
+    fleet.cast(TV, "http://x/1.mp4", 300, "Song", "video/mp4", long=True, loop=loop)
+    st = cc.media_controller.status
+    st.duration, st.adjusted_current_time, st.player_state = 120.0, 10.0, "PLAYING"
+    sent: list[dict[str, Any]] = []
+    cc.media_controller.sent = sent
+
+    def send(command: dict[str, Any], callback: Any) -> None:
+        sent.append(command)
+        callback(True, {"type": "MEDIA_STATUS"})
+
+    cc.media_controller._send_command = send
+    looks = iter(states)
+    slept: list[float] = []
+
+    def sleep(s: float) -> None:
+        slept.append(s)
+        look = next(looks, "PLAYING")
+        if isinstance(look, float):
+            st.player_state, st.adjusted_current_time = "PLAYING", look
+        else:
+            st.player_state = look
+
+    clock = iter(range(1, 10**6, 3))
+    monkeypatch.setattr(tvs.time, "sleep", sleep)
+    monkeypatch.setattr(tvs.time, "time", lambda: float(next(clock)))
+    run = next(t for t in timers if t.get("name") == "cast-notice")
+    run["target"](*run["args"])
+    return fleet, cc, slept
+
+
+def test_a_looping_clip_that_ends_is_played_again_not_left_on_its_last_frame(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fleet, cc, slept = _clip_looped(monkeypatch, ["PLAYING", "PLAYING", "IDLE", "IDLE"])
+    # Once for the cast, once more when it ended; quit only at its ceiling.
+    assert [u for u, _ in cc.played] == ["http://x/1.mp4", "http://x/1.mp4"]
+    assert cc.quits == 1
+    # Its first look is the resend check; then every few seconds, never its length.
+    assert slept[0] == tvs.RESEND_AFTER_S and max(slept[1:]) <= tvs.YOUTUBE_LOOP_POLL_S
+    looped = [e for e in fleet.history(TV) if e.get("event") == "notice_looped"]
+    assert [e["how"] for e in looped] == ["again"]
+
+
+def test_a_looping_clip_is_seeked_to_its_start_just_short_of_its_end(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fleet, cc, _ = _clip_looped(monkeypatch, ["PLAYING", 118.0])
+    assert _seeks(cc.media_controller.sent)[0] == (0, "PLAYBACK_START")
+    assert any(e.get("event") == "notice_looped" for e in fleet.history(TV))
+
+
+def test_a_clip_whose_loop_was_turned_off_ends_and_is_quit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    timers: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        tvs.threading, "Thread", lambda **kw: timers.append(kw) or SimpleThread()
+    )
+    fleet, cc = _fleet_with_tv()
+    out = fleet.cast(
+        TV, "http://x/1.mp4", 300, "Song", "video/mp4", long=True, loop=True
+    )
+    st = cc.media_controller.status
+    st.player_state = "PLAYING"
+    fleet.control(TV, out["cast_id"], "unloop")
+    looks = iter(["PLAYING", "IDLE", "IDLE"])
+    monkeypatch.setattr(
+        tvs.time, "sleep", lambda _s: setattr(st, "player_state", next(looks, "IDLE"))
+    )
+    run = next(t for t in timers if t.get("name") == "cast-notice")
+    run["target"](*run["args"])
+    assert len(cc.played) == 1 and cc.quits == 1
+    quit_ = [e for e in fleet.history(TV) if e.get("event") == "notice_quit"]
+    assert quit_[0]["ended"] is True
