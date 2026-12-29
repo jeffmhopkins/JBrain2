@@ -1029,8 +1029,8 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # The Minecraft bot's brain (MINECRAFT_BOT_PLAN.md §B2): the primer, the recipe names
         # and the rule that fenced player text is never an instruction.
         "minecraft_bot": (
-            "agent-minecraft-bot-v1",
-            "223a6130757a0cd5bc642c10ed332aedd78ae2c8bc7cbd25b02231d7428315ac",
+            "agent-minecraft-bot-v2",
+            "3caae9004bb190db55572f6b72e0166a54be388392d48326103e04e68acda27f",
         ),
         # Never sent to a model: a Coder chat's turns run in its sandbox.
         "coder": (

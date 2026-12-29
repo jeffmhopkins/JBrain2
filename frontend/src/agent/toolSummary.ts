@@ -317,6 +317,7 @@ const STEP_LABELS: Record<string, string> = {
   bot_place: "Placed a block",
   bot_attack: "Fought a mob",
   bot_eat: "Ate",
+  bot_respawn: "Respawned",
   bot_follow: "Followed a player",
   bot_say: "Said in chat",
   bot_stop: "Stopped the bot",
@@ -555,6 +556,7 @@ const PRESENT: Record<string, string> = {
   reported: "reporting",
   requested: "requesting",
   resolved: "resolving",
+  respawned: "respawning",
   retraced: "retracing",
   said: "saying",
   saved: "saving",
@@ -937,6 +939,7 @@ const NO_INLINE: ReadonlySet<string> = new Set([
   "decompose_research",
   // Minecraft reads with no argument, or only a number (days, a limit, a goal number)
   "bot_eat",
+  "bot_respawn",
   "bot_stop",
   "bot_observe",
   "mc_server_status",

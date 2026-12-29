@@ -2602,6 +2602,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "fdd77449a6a8bbf37f72558bd0aa1a0766b2ab21824d8e196ed149c085c8c751",
         ),
+        "bot_respawn.tool": (
+            "bot_respawn",
+            1,
+            "eec15b6d91404dcf63f837656dfc9fce3fbfc7146a558f54383e33cb37b2182f",
+        ),
         "bot_follow.tool": (
             "bot_follow",
             1,

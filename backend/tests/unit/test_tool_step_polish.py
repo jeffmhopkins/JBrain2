@@ -185,6 +185,7 @@ _AUTHORS_BRIEF = {
     "bot_place",
     "bot_attack",
     "bot_eat",
+    "bot_respawn",
     "bot_follow",
     "bot_say",
     "bot_stop",

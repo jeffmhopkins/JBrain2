@@ -624,7 +624,7 @@ After B1b, since it builds on B1a's verbs (owner's direction, 2026-12-28).
 
 - **A `Minecraft_Bot` agent** (`agents.py`) whose only tools are the verbs (`bot_go`,
   `bot_collect`, `bot_craft`, `bot_smelt`, `bot_place`, `bot_attack`, `bot_eat`,
-  `bot_follow`, `bot_say`, `bot_stop`) and `bot_observe`. It has no notes, web, admin or
+  `bot_follow`, `bot_say`, `bot_stop`, and since the first box goal `bot_respawn`) and `bot_observe`. It has no notes, web, admin or
   console tools, and reads no scopes (§2). It is kept out of the owner's chat agents (the
   engine-only set in `agents.py`, or a new one).
   Each tool is a `.tool` sidecar with a `toolSummary.ts` entry (the `test_tool_step_polish`
@@ -721,6 +721,23 @@ After B1b, since it builds on B1a's verbs (owner's direction, 2026-12-28).
       are easier for a small model.
     - `bot_attack` checks only the id's shape. The mob list stays the wrapper's and the
       pack's, which already refuse a mob off it.
+
+- **The first goal on the box (2026-12-29, test world slot 4, daylight, empty inventory,
+  `"alone": true`):** *"get 10 oak logs, make a crafting table and a wooden pickaxe."*
+  - **Run 1, at easy:** it collected 6 logs, made 12 planks, then wandered south-west
+    looking for more trees, was mobbed by zombies under the canopy and died. It had no
+    verb to respawn with, so it ended there (45 steps, 23 model calls, 237 s, 11,460
+    cost tokens) with a correct account of where it stopped.
+  - **Run 2, at peaceful:** it **finished**. It collected 10 logs over 6 trips (the trees
+    near spawn ran out, so it walked about 130 blocks), crafted planks, sticks and a
+    table, placed the table and crafted the pickaxe. 51 steps, 25 model calls, 379 s
+    (6.3 minutes), 13,116 cost tokens. That is inside the Done-when's 40 calls and 10
+    minutes; the second of three runs at normal is still to do.
+  - **What it changed:** a `bot_respawn` tool (the `respawn` verb, which B1a already had),
+    and two primer lines: respawn and go back for your drops, and craft a wooden sword
+    early where mobs are about. Prompt `agent-minecraft-bot-v2`.
+  - The box's CPU sensor read 97 to 98 °C throughout, at 4 % load, with the GPU at 35 to
+    56 °C. Another thread is looking at that reading; the bot made no difference to it.
 
 - **First on the box (2026-12-29):** the first goal ended `paused` in half a second,
   because nobody but the bot was online, exactly as written. A goal the owner sends

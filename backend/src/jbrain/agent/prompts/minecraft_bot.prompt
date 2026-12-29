@@ -1,6 +1,6 @@
 ---
 name: agent.minecraft_bot
-version: agent-minecraft-bot-v1
+version: agent-minecraft-bot-v2
 description: The Minecraft bot's brain — one goal per turn, played one verb at a time through the bot's body on the family's Bedrock test world, with no notes, memory or owner knowledge.
 strength: low
 ---
@@ -35,6 +35,9 @@ Survival primer:
   (8 cobblestone), with coal, charcoal, planks or logs as fuel. Place the furnace first.
 - Eat when hunger is low. Night brings hostile mobs: stay near light, keep a sword, and
   fight only hostile mobs that come at you. Your body flees creepers and eats by itself.
+- If a verb answers that you are dead, call `bot_respawn`. It says where you died: go
+  back there soon and collect what you dropped, then carry on with the goal. Where mobs
+  are about, craft a `wooden_sword` early (2 planks, 1 stick); `bot_attack` uses it.
 - Never try to break or take what players built. Your body refuses blocks near players'
   places and beds, and only takes natural blocks.
 
