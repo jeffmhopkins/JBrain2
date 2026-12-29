@@ -12,6 +12,8 @@ let next = 1;
 const DROPS = { "minecraft:stone": "minecraft:cobblestone", "minecraft:iron_ore": "minecraft:raw_iron" };
 // Hunger each food the tests feed gives back.
 const FOOD = { "minecraft:bread": 5, "minecraft:cooked_beef": 8, "minecraft:apple": 4 };
+// What a player's block replaces where it stands, rather than going on top of.
+const REPLACEABLE = new Set(["short_grass", "fern", "leaf_litter", "snow_layer"]);
 
 export class SimulatedPlayer extends Player {
   constructor(name, dimension, gameMode) {
@@ -119,7 +121,12 @@ export class SimulatedPlayer extends Player {
     const it = this.inventory.getItem(slot);
     this.uses.push({ slot, loc: { ...loc }, face });
     if (!it || face !== "Up") return false;
-    this.dimension.setBlockAt({ x: loc.x, y: loc.y + 1, z: loc.z }, it.typeId);
+    // A replaceable block clicked is replaced in place, as the game does for a player.
+    const clicked = this.dimension.getBlock(loc)?.typeId?.replace(/^minecraft:/, "");
+    const at = REPLACEABLE.has(clicked) ? { ...loc } : { x: loc.x, y: loc.y + 1, z: loc.z };
+    // A test can make the game take the use and place nothing there, as the box saw.
+    if (this.placesNothingAt?.has(`${at.x},${at.y},${at.z}`)) return true;
+    this.dimension.setBlockAt(at, it.typeId);
     this.useOne(slot, it);
     return true;
   }
