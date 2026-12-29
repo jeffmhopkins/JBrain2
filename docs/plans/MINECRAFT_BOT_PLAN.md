@@ -703,6 +703,11 @@ After B1b, since it builds on B1a's verbs (owner's direction, 2026-12-28).
     - `bot_attack` checks only the id's shape. The mob list stays the wrapper's and the
       pack's, which already refuse a mob off it.
 
+- **First on the box (2026-12-29):** the first goal ended `paused` in half a second,
+  because nobody but the bot was online, exactly as written. A goal the owner sends
+  through the debug route can now say `"alone": true` to play an empty test world. That
+  is a one-goal say-so with the same caps, not B2b's standing switch.
+
 ### B2b — Home base: a bot that lives in the world (owner, 2026-12-28)
 
 The owner's goal: *"survive, collect enough to make a bed and chests, put all the inventory

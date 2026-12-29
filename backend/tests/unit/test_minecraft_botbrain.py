@@ -319,6 +319,15 @@ async def test_nobody_but_the_bot_online_pauses_the_goal(wrapper: Wrapper) -> No
     assert wrapper.verbs() == ["stop"]
 
 
+async def test_a_goal_the_owner_sent_alone_plays_with_nobody_online(wrapper: Wrapper) -> None:
+    wrapper.players = [{"name": "JB-Bot"}]
+    goal = _goal()
+    goal.alone = True
+    out = await _call("bot_collect", {"block": "oak_log", "count": 5}, goal)
+    assert out.halt != botbrain.PAUSED
+    assert wrapper.verbs()[-1] == "collect"
+
+
 async def test_an_unreadable_server_counts_as_nobody(monkeypatch: pytest.MonkeyPatch) -> None:
     def down(_r: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("refused")
@@ -658,6 +667,15 @@ async def test_a_goal_with_nobody_online_ends_paused_without_a_model_call(
     assert wrapper.verbs() == ["stop"]
 
 
+async def test_an_alone_goal_starts_with_nobody_online(wrapper: Wrapper) -> None:
+    wrapper.players = [{"name": "JB-Bot"}]
+    executor = RecordingExecutor()
+    brain, _parts = _brain(executor)
+    await brain.start("get wood", alone=True)
+    await brain.wait()
+    assert executor.kwargs != {}
+
+
 async def test_a_goal_off_a_bot_world_ends_at_once(wrapper: Wrapper) -> None:
     wrapper.world["test"] = False
     executor = RecordingExecutor()
@@ -841,11 +859,13 @@ class _Brain:
     def __init__(self, refuse: botbrain.GoalRefused | None = None) -> None:
         self.refuse = refuse
         self.started: list[tuple[str, str]] = []
+        self.alone: list[bool] = []
 
-    async def start(self, goal: str, *, via: str = "") -> dict[str, str]:
+    async def start(self, goal: str, *, via: str = "", alone: bool = False) -> dict[str, str]:
         if self.refuse is not None:
             raise self.refuse
         self.started.append((goal, via))
+        self.alone.append(alone)
         return {"run_id": "r1", "session_id": "s1"}
 
     def busy(self) -> bool:
@@ -877,6 +897,9 @@ async def test_the_goal_route_starts_a_goal_as_the_debug_tokens() -> None:
     got = await dm.minecraft_bot_goal(dm.BotGoalIn(goal="get wood"), req, None)  # type: ignore[arg-type]
     assert got == {"run_id": "r1", "session_id": "s1"}
     assert brain.started == [("get wood", model_calls.DEBUG_TOKEN)]
+    assert brain.alone == [False]
+    await dm.minecraft_bot_goal(dm.BotGoalIn(goal="get wood", alone=True), req, None)  # type: ignore[arg-type]
+    assert brain.alone == [False, True]
     assert req.state.debug_detail == "minecraft bot goal: get wood"
     for status in (409, 429, 503):
         with pytest.raises(HTTPException) as exc:

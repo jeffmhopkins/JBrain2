@@ -129,6 +129,9 @@ class Goal:
     clock: Callable[[], float] = time.monotonic
     calls: int = 0
     says: int = 0
+    # The owner's say-so to play with nobody online (the debug route's `alone`): the empty-
+    # world pause exists so the GPU never runs unasked, and this goal was asked for.
+    alone: bool = False
     # One line per verb, for the compaction's summary: the verb, its arguments and how it
     # came out. Pack-written only, never an observation's player text.
     steps: list[str] = field(default_factory=list)
@@ -346,7 +349,7 @@ def build_bot_handlers(
             if goal.left_s() <= 0:
                 await stop_body(settings)
                 return _halt(TIMEOUT, "This goal has run out of time.")
-            if not await real_players(settings):
+            if not goal.alone and not await real_players(settings):
                 await stop_body(settings)
                 return _halt(PAUSED, "Nobody is online, so the goal is paused.")
             args = check_args(tool, arguments)
@@ -512,7 +515,7 @@ class BotBrain:
             )
             return int(got.scalar_one())
 
-    async def start(self, goal: str, *, via: str = "") -> dict[str, str]:
+    async def start(self, goal: str, *, via: str = "", alone: bool = False) -> dict[str, str]:
         """Open a goal's session and run row, and play it in the background. GoalRefused
         when one is already running, the day's goals are used up, or the goal is empty."""
         goal = " ".join(goal.split())
@@ -536,7 +539,7 @@ class BotBrain:
                 owner, session_id=str(session.id), prompt_version=profile.version
             )
             self.task = asyncio.create_task(
-                self.play(owner, str(session.id), run_id, goal, via=via)
+                self.play(owner, str(session.id), run_id, goal, via=via, alone=alone)
             )
         return {"run_id": run_id, "session_id": str(session.id)}
 
@@ -557,7 +560,7 @@ class BotBrain:
             await mc_bot.bot_world(self._settings)
         except HTTPException as exc:
             return "no_bot_world", str(exc.detail)
-        if not await real_players(self._settings):
+        if not goal.alone and not await real_players(self._settings):
             return PAUSED, "Nobody is online, so the goal is paused."
         if not await owner_turns.wait_idle(goal.deadline, clock=goal.clock):
             return TIMEOUT, "The goal ran out of time waiting for the owner's chat."
@@ -573,9 +576,16 @@ class BotBrain:
         return None, goal.last_obs
 
     async def play(
-        self, owner: SessionContext, session_id: str, run_id: str, text_: str, *, via: str = ""
+        self,
+        owner: SessionContext,
+        session_id: str,
+        run_id: str,
+        text_: str,
+        *,
+        via: str = "",
+        alone: bool = False,
     ) -> None:
-        goal = Goal(text=text_, deadline=self._clock() + GOAL_S, clock=self._clock)
+        goal = Goal(text=text_, deadline=self._clock() + GOAL_S, clock=self._clock, alone=alone)
         token = _goal.set(goal)
         status, stop_reason, steps, cost, answer = "error", "error", 0, 0, ""
         tools: list[dict[str, Any]] = []
