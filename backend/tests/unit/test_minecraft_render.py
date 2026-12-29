@@ -176,3 +176,118 @@ async def test_a_busy_camera_answers_429_rather_than_queueing(
     finally:
         mc_bot._render_lock.release()
     assert (await mc_bot.picture(_view(_flat), "pov")).startswith(b"\x89PNG")
+
+
+def test_the_light_is_the_sun_by_day_and_a_dimmer_moon_by_night() -> None:
+    noon, share = render.sun(6000)
+    assert noon[1] > 0.9 and noon[2] > 0 and share == render.SUN_SHARE  # a little south
+    morning, _ = render.sun(1000)
+    assert morning[0] > 0.5  # low in the east
+    night, share = render.sun(18000)
+    assert night[1] > 0 and share == render.MOON_SHARE
+    # Just after sunrise it is the sun, faint, not a sudden moon.
+    dawn, share = render.sun(50)
+    assert dawn[0] > 0.9 and 0 < share < render.SUN_SHARE
+
+
+def test_a_roof_shades_the_ground_under_it_from_the_sun() -> None:
+    def roofed(x: int, y: int, z: int) -> int:
+        if y < 63:
+            return 1
+        if y == 63:
+            return 2
+        return 1 if y == 67 and -3 <= z <= -1 else 0
+
+    g = render.grid(_view(roofed))
+    up, _ = render.sun(6000)
+    starts = np.array([[0.5, 64.001, -1.5], [0.5, 64.001, 4.0], [3.0, 64.001, -1.5]])
+    assert render.shadowed(g, starts, up).tolist() == [True, False, True]
+    # A start on the box's own top face looks straight out to open sky.
+    assert not render.shadowed(g, np.array([[0.5, 71.001, 0.5]]), up).any()
+
+
+def test_the_sun_lights_the_side_turned_to_it_and_not_the_other() -> None:
+    def pillar(x: int, y: int, z: int) -> int:
+        if y < 63:
+            return 1
+        if y == 63:
+            return 2
+        return 3 if (x, z) == (0, -5) and y < 70 else 0
+
+    for facing, lit in (([1.0, 0.0, 0.0], False), ([-1.0, 0.0, 0.0], True)):
+        # Morning sun from the east: from the west, the pillar's west face is in shade;
+        # from the east, its east face is lit.
+        view = _view(pillar, t=1500, d=facing)
+        view["bot"].update({"x": -4.5 if facing[0] > 0 else 5.5, "z": -4.5})
+        g = render.grid(view)
+        eye, forward, _ = render.camera(g, view, "pov")
+        dirs = render._rays(forward, render.POV_SIZE)
+        hits = render.cast(g, eye, dirs)
+        point = eye + dirs * np.where(hits.index >= 0, hits.dist, 0)[..., None]
+        direct = render._direct(g, hits, point, 1500)
+        face = (hits.index == 3) & (hits.axis == 0)
+        assert face.any()
+        assert bool(direct[face].mean() > 0.1) is lit
+
+
+def test_the_corners_of_a_floor_by_a_wall_go_darker() -> None:
+    def walled(x: int, y: int, z: int) -> int:
+        if y < 63:
+            return 1
+        if y == 63:
+            return 2
+        return 1 if z == -3 and y == 64 else 0
+
+    view = _view(walled, d=[0.0, -0.6, -0.8])
+    g = render.grid(view)
+    eye, forward, _ = render.camera(g, view, "pov")
+    dirs = render._rays(forward, render.POV_SIZE)
+    hits = render.cast(g, eye, dirs)
+    point = eye + dirs * np.where(hits.index >= 0, hits.dist, 0)[..., None]
+    ao = render.occlusion(g, hits, point - np.floor(point))
+    floor = (hits.index == 2) & (hits.axis == 1)
+    by_wall = floor & (hits.cell[..., 2] == -2 - g.origin[2]) & (point[..., 2] < -1.8)
+    open_floor = floor & (hits.cell[..., 2] == -1 - g.origin[2])
+    assert by_wall.any() and open_floor.any()
+    assert ao[by_wall].mean() < ao[open_floor].mean() - 0.04
+    assert ao.min() >= 1 - 3 * render.AO_STEP - 1e-6
+
+
+def test_an_inside_corner_is_closed_and_the_bot_is_never_shaded() -> None:
+    def corner(x: int, y: int, z: int) -> int:
+        if y < 63:
+            return 1
+        if y == 63:
+            return 2
+        return 1 if y == 64 and (z == -3 or x == -3) else 0
+
+    view = _view(corner, d=[-0.5, -0.6, -0.6])
+    g = render.grid(view)
+    eye, forward, _ = render.camera(g, view, "pov")
+    dirs = render._rays(forward, render.POV_SIZE)
+    hits = render.cast(g, eye, dirs)
+    point = eye + dirs * np.where(hits.index >= 0, hits.dist, 0)[..., None]
+    frac = point - np.floor(point)
+    ao = render.occlusion(g, hits, frac)
+    # The floor cell in the corner, at its corner against both walls.
+    o = g.origin
+    nook = (
+        (hits.index == 2)
+        & (hits.cell[..., 0] == -2 - o[0])
+        & (hits.cell[..., 2] == -2 - o[2])
+        & (frac[..., 0] < 0.1)
+        & (frac[..., 2] < 0.1)
+    )
+    assert nook.any()
+    assert ao[nook].min() < 1 - 2.5 * render.AO_STEP
+
+    # Seen from the chase camera, the bot stands on the floor by the walls, unshaded.
+    g = render.grid(view)
+    eye, forward, _ = render.camera(g, view, "chase")
+    render.place_bot(g, view)
+    dirs = render._rays(forward, render.CHASE_SIZE)
+    hits = render.cast(g, eye, dirs)
+    point = eye + dirs * np.where(hits.index >= 0, hits.dist, 0)[..., None]
+    ao = render.occlusion(g, hits, point - np.floor(point))
+    bot = hits.index == len(view["p"])
+    assert bot.any() and (ao[bot] == 1).all()

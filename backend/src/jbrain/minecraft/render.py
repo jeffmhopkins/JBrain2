@@ -35,15 +35,25 @@ OPEN = frozenset({"air", "cave_air", "void_air", "light_block"})
 # Seen through with a tint, not stopped at.
 TINTED = {"water": (48, 90, 200), "flowing_water": (48, 90, 200)}
 TINT = 0.35
-# Light on a face by its side: tops brightest, as the game shades them.
+# Light on a face by its side: tops brightest, as the game shades them. This is the sky's
+# share; the sun's comes on top, on the faces turned to it and only where it reaches.
 SIDE_LIGHT = {0: 0.8, 1: 1.0, 2: 0.65}
 BOTTOM_LIGHT = 0.5
+SKY_SHARE = 0.85
+SUN_SHARE = 0.3
+MOON_SHARE = 0.18
+# Corners closed in by the blocks around them go darker, as the game's smooth lighting
+# does: each of the up-to-three neighbors takes this much off. Not so much that a tunnel,
+# closed in at every corner, goes too dark to work in.
+AO_STEP = 0.1
 # Night never goes dark: the renderer has no torch light, and night work must still show.
 NIGHT_FLOOR = 0.6
 SKY_DAY = np.array([132, 182, 240], np.float32)
 SKY_NIGHT = np.array([46, 58, 104], np.float32)
 GROUND = np.array([70, 62, 54], np.float32)
-FOG = 0.012
+# Distance haze toward the sky's color: near blocks keep their contrast, far ones fade, so
+# depth reads at a glance.
+FOG = 0.018
 # Block edges drawn a little darker: flat colors alone give no sense of size or distance.
 EDGE = 0.06
 EDGE_LIGHT = 0.82
@@ -230,6 +240,8 @@ class Hits:
     dist: np.ndarray
     tint: np.ndarray
     tint_w: np.ndarray
+    # The grid cell hit, in the box's own coordinates (-1 for none).
+    cell: np.ndarray
 
 
 def cast(
@@ -253,6 +265,7 @@ def cast(
     axis = np.zeros(n, np.int64)
     sign = np.zeros(n, np.int64)
     dist = np.full(n, np.inf)
+    hit_cell = np.full((n, 3), -1, np.int64)
     tint = np.zeros((n, 3), np.float32)
     tint_w = np.zeros(n, np.float32)
     alive = np.ones(n, bool)
@@ -293,6 +306,7 @@ def cast(
                 axis[si] = last_axis[si]
                 sign[si] = step[si, last_axis[si]]
                 dist[si] = t[si]
+                hit_cell[si] = c[solid]
                 alive[si] = False
         a = np.argmin(t_max, axis=1)
         rows = np.arange(n)
@@ -310,7 +324,98 @@ def cast(
         dist.reshape(h, w),
         tint.reshape(h, w, 3),
         tint_w.reshape(h, w),
+        hit_cell.reshape(h, w, 3),
     )
+
+
+def sun(tick: int) -> tuple[np.ndarray, float]:
+    """Toward the light that's up, and its share: the sun by day, the moon by night. It
+    crosses east to west (+x to -x) with the day clock, a little to the south."""
+    a = (tick % 24_000) / 24_000 * 2 * math.pi
+    # +z is south: the tilt sets north and south walls apart.
+    d = np.array([math.cos(a), math.sin(a), 0.3])
+    if d[1] < 0:
+        # Below the horizon: the moon is opposite, and dimmer.
+        return _norm(np.array([-d[0], -d[1], d[2]])), MOON_SHARE * min(1.0, -d[1] / 0.1)
+    # Faded in and out at the horizon, so the light doesn't jump at sunrise and sunset.
+    return _norm(d), SUN_SHARE * min(1.0, d[1] / 0.1)
+
+
+def _solid_at(pad: np.ndarray, c: np.ndarray) -> np.ndarray:
+    """Whether each cell is solid, from the grid padded one open cell all round (so a
+    neighbor just outside the box reads as open with no bounds check)."""
+    return pad[c[:, 0] + 1, c[:, 1] + 1, c[:, 2] + 1]
+
+
+# Per hit axis, the face's two own axes.
+_TANGENTS = np.array([[1, 2], [0, 2], [0, 1]])
+
+
+def occlusion(g: Grid, hits: Hits, frac: np.ndarray) -> np.ndarray:
+    """Per pixel, 1 for an open corner down to 1 - 3*AO_STEP for a closed one, blended
+    across the face from its four corners. The bot and the mobs are left unshaded, so
+    they stand out from the blocks they stand among."""
+    got = (hits.index >= 0) & (hits.index < g.blocks)
+    out = np.ones(hits.index.shape, np.float32)
+    if not got.any():
+        return out
+    cell = hits.cell[got]
+    axis = hits.axis[got]
+    rows = np.arange(len(axis))
+    # The open cell the face looks into.
+    front = cell.copy()
+    front[rows, axis] -= hits.sign[got]
+    t = _TANGENTS[axis]
+    eye3 = np.eye(3, dtype=np.int64)
+    e1, e2 = eye3[t[:, 0]], eye3[t[:, 1]]
+    f = frac[got]
+    f1, f2 = f[rows, t[:, 0]], f[rows, t[:, 1]]
+    pad = np.pad(g.kind == 1, 1)
+    total = np.zeros(len(axis), np.float32)
+    s2s = {dv: _solid_at(pad, front + dv * e2) for dv in (-1, 1)}
+    for du in (-1, 1):
+        s1 = _solid_at(pad, front + du * e1)
+        w1 = f1 if du > 0 else 1 - f1
+        for dv in (-1, 1):
+            s2 = s2s[dv]
+            corner = _solid_at(pad, front + du * e1 + dv * e2)
+            closed = np.where(s1 & s2, 3, s1.astype(int) + s2 + corner)
+            w = w1 * (f2 if dv > 0 else 1 - f2)
+            total += w * (1 - AO_STEP * closed)
+    out[got] = total
+    return out
+
+
+def shadowed(g: Grid, starts: np.ndarray, toward: np.ndarray) -> np.ndarray:
+    """Whether a solid block stands between each start and the light; out of the box is
+    open sky. Every ray at once, as `cast` does."""
+    n = len(starts)
+    o = np.asarray(g.origin, np.float64)
+    shape = np.asarray(g.kind.shape)
+    local = starts - o
+    cell = np.floor(local).astype(np.int64)
+    step = np.where(toward >= 0, 1, -1).astype(np.int64)
+    with np.errstate(divide="ignore"):
+        inv = np.where(np.abs(toward) > 1e-12, 1.0 / np.abs(toward), np.inf)
+    nxt = np.where(toward >= 0, cell + 1 - local, local - cell)
+    # Never 0 * inf: an axis the ray doesn't move along is never stepped.
+    t_max = np.where(np.isinf(inv), np.inf, nxt * inv)
+    out = np.zeros(n, bool)
+    alive = np.ones(n, bool)
+    rows = np.arange(n)
+    for _ in range(int(shape.sum()) + 2):
+        a = np.argmin(t_max, axis=1)
+        cell[rows, a] += step[a]
+        t_max[rows, a] += inv[a]
+        inside = np.all((cell >= 0) & (cell < shape), axis=1)
+        alive &= inside
+        if not alive.any():
+            break
+        c = np.clip(cell, 0, shape - 1)
+        blocked = alive & (g.kind[c[:, 0], c[:, 1], c[:, 2]] == 1)
+        out |= blocked
+        alive &= ~blocked
+    return out
 
 
 def _face_textures(view: dict[str, Any], g: Grid, atlas: Atlas | None) -> np.ndarray:
@@ -364,7 +469,8 @@ def render(view: dict[str, Any], kind: str = "pov", atlas: Atlas | None = None) 
     cut = math.floor(view["bot"]["y"]) if kind == "chase" else None
     hits = cast(g, eye, dirs, bot_dist, cut)
     hit, axis, sign, dist = hits.index, hits.axis, hits.sign, hits.dist
-    light = _brightness(int(view.get("t") or 0))
+    tick = int(view.get("t") or 0)
+    light = _brightness(tick)
     sky = SKY_NIGHT + (SKY_DAY - SKY_NIGHT) * (light - NIGHT_FLOOR) / (1 - NIGHT_FLOOR)
     below = dirs[..., 1] < 0
     out = np.where(below[..., None], GROUND * light, sky).astype(np.float32)
@@ -373,6 +479,7 @@ def render(view: dict[str, Any], kind: str = "pov", atlas: Atlas | None = None) 
     side = np.where((axis == 1) & (sign > 0), BOTTOM_LIGHT, side)
     point = eye[None, None, :] + dirs * np.where(got, dist, 0)[..., None]
     frac = point - np.floor(point)
+    side = side * SKY_SHARE * occlusion(g, hits, frac) + _direct(g, hits, point, tick)
     near = (frac < EDGE) | (frac > 1 - EDGE)
     # An edge on either of the face's own two axes (the hit axis is always at 0 or 1).
     ax = np.arange(3)[None, None, :] != axis[..., None]
@@ -390,6 +497,23 @@ def render(view: dict[str, Any], kind: str = "pov", atlas: Atlas | None = None) 
     out = np.where(got[..., None], shaded, out)
     out = out * (1 - hits.tint_w[..., None]) + hits.tint * hits.tint_w[..., None]
     return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8), "RGB")
+
+
+def _direct(g: Grid, hits: Hits, point: np.ndarray, tick: int) -> np.ndarray:
+    """The sun's (or moon's) light on each face turned to it that nothing shades."""
+    toward, share = sun(tick)
+    got = hits.index >= 0
+    normal = np.zeros((*hits.index.shape, 3))
+    rows, cols = np.nonzero(got)
+    normal[rows, cols, hits.axis[got]] = -hits.sign[got]
+    facing = np.clip(normal @ toward, 0, None)
+    lit = got & (facing > 0)
+    out = np.zeros(hits.index.shape)
+    if lit.any():
+        # Off the face a little, so the ray starts in the open cell it looks into.
+        starts = point[lit] + normal[lit] * 1e-3
+        out[lit] = share * facing[lit] * ~shadowed(g, starts, toward)
+    return out
 
 
 def render_bytes(
