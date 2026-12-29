@@ -4,7 +4,7 @@
 // puppet talks is checked here before a video spends minutes rendering it.
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { type Puppet, type PuppetSaid, api } from "../api/client";
+import { ApiError, type Puppet, type PuppetSaid, api } from "../api/client";
 import { Sheet } from "../components/Sheet";
 import { CheckIcon, LockIcon, PlayIcon, RefreshIcon, StopIcon, ZapIcon } from "../components/icons";
 import { mountPuppet } from "../puppets/puppet";
@@ -12,11 +12,24 @@ import "./puppets.css";
 
 const POLL_MS = 1500;
 const HOLD_MS = 500;
+const HOLD_SLOP_PX = 10;
 const SAY_MAX = 300;
 
 function errorText(err: unknown, fallback: string): string {
-  return err instanceof Error && err.message ? err.message : fallback;
+  if (err instanceof ApiError && err.status === 409)
+    return "A puppet is being drawn already. Wait for it.";
+  if (err instanceof ApiError && err.status === 503)
+    return "The box has no voice service running right now.";
+  if (!(err instanceof Error) || !err.message) return fallback;
+  // The box answers in short lowercase phrases; on screen each is a sentence.
+  const m = err.message.trim();
+  return `${m.charAt(0).toUpperCase()}${m.slice(1)}${/[.!?]$/.test(m) ? "" : "."}`;
 }
+
+const REDUCED =
+  typeof window !== "undefined" && typeof window.matchMedia === "function"
+    ? () => window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    : () => false;
 
 /** One puppet, inlined and driven by the renderer's own driver. While `said` plays, its mouth
  *  follows the line's cues off the audio's clock; otherwise it idles, blinking. */
@@ -36,8 +49,14 @@ function PuppetStage({
     if (!el) return;
     // A fresh copy on every mount: the driver rewrites the mouth's insides as it draws.
     el.innerHTML = puppet.svg;
+    if (!puppet.svg) return;
     const draw = mountPuppet(puppet, puppet.key, said);
     if (!draw) return;
+    // Reduced motion keeps the puppet still while idle; talking is the point, so it stays.
+    if (!said && REDUCED()) {
+      draw(0);
+      return;
+    }
     const begun = performance.now();
     let frame = 0;
     const tick = () => {
@@ -50,7 +69,12 @@ function PuppetStage({
     return () => cancelAnimationFrame(frame);
   }, [puppet, said, audio]);
 
-  return <div className="pup-svg" ref={host} />;
+  if (!puppet.svg) {
+    return (
+      <p className="muted pup-empty">This puppet's drawing no longer passes the box's checks.</p>
+    );
+  }
+  return <div className="pup-svg" ref={host} role="img" aria-label={puppet.name} />;
 }
 
 /** A still of a puppet for the Saved strip, under its own key so it never shares an id with
@@ -79,6 +103,7 @@ export function PuppetsScreen() {
   const [audio, setAudio] = useState<HTMLAudioElement | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<Puppet | null>(null);
+  const [keeping, setKeeping] = useState(false);
   const alive = useRef(true);
 
   useEffect(() => {
@@ -105,6 +130,8 @@ export function PuppetsScreen() {
   useEffect(() => () => audio?.pause(), [audio]);
 
   const shown = fresh ?? current;
+  const shownId = useRef<string | null>(null);
+  shownId.current = shown?.id ?? null;
 
   function pick(p: Puppet) {
     stop();
@@ -142,14 +169,23 @@ export function PuppetsScreen() {
   }
 
   async function keep() {
-    if (!fresh) return;
+    if (!fresh || keeping) return;
+    setKeeping(true);
     try {
       const kept = await api.puppetUpdate(fresh.id, { kept: true });
-      setSaved((list) => [...list, kept]);
+      if (!alive.current) return;
+      // Where the box lists it on the next load: newest of the owner's, after Tom and Scout.
+      setSaved((list) => {
+        const rest = list.filter((x) => x.id !== kept.id);
+        const at = rest.findIndex((x) => !x.locked);
+        return at < 0 ? [...rest, kept] : [...rest.slice(0, at), kept, ...rest.slice(at)];
+      });
       setCurrent(kept);
       setFresh(null);
     } catch (err) {
-      setError(errorText(err, "That puppet wasn't saved."));
+      if (alive.current) setError(errorText(err, "That puppet wasn't saved."));
+    } finally {
+      if (alive.current) setKeeping(false);
     }
   }
 
@@ -160,8 +196,10 @@ export function PuppetsScreen() {
     setError(null);
     setSaying(true);
     try {
-      const out = await api.puppetSay(shown.id, words);
-      if (!alive.current) return;
+      const asked = shown.id;
+      const out = await api.puppetSay(asked, words);
+      // The owner moved to another puppet while it was voiced: this one's line is not theirs.
+      if (!alive.current || shownId.current !== asked) return;
       const el = new Audio(`data:${out.media_type};base64,${out.audio}`);
       el.onended = () => {
         setAudio(null);
@@ -169,7 +207,14 @@ export function PuppetsScreen() {
       };
       setSaid(out);
       setAudio(el);
-      await el.play().catch(() => undefined);
+      try {
+        await el.play();
+      } catch {
+        // A phone can refuse sound that starts after a wait; the stage must not freeze on it.
+        setAudio(null);
+        setSaid(null);
+        if (alive.current) setError("The phone held the sound back. Tap play to hear it.");
+      }
     } catch (err) {
       if (alive.current) setError(errorText(err, "The puppet couldn't say that."));
     } finally {
@@ -198,7 +243,11 @@ export function PuppetsScreen() {
       await api.puppetDelete(p.id);
       const rest = saved.filter((x) => x.id !== p.id);
       setSaved(rest);
-      if (current?.id === p.id && rest[0]) pick(rest[0]);
+      if (current?.id === p.id && rest[0]) {
+        // A drawing on the stage stays there; only what sits under it changes.
+        if (fresh) setCurrent(rest[0]);
+        else pick(rest[0]);
+      }
       setEditing(null);
     } catch (err) {
       setError(errorText(err, "That puppet wasn't deleted."));
@@ -296,18 +345,31 @@ export function PuppetsScreen() {
 
       {fresh && !drawing && (
         <div className="pup-actions">
-          <button type="button" className="pup-primary" onClick={() => void keep()}>
+          <button
+            type="button"
+            className="pup-primary"
+            disabled={keeping}
+            onClick={() => void keep()}
+          >
             <CheckIcon size={18} />
             Keep
           </button>
-          <button type="button" className="pup-ghost" onClick={() => void generate(prompt)}>
+          <button
+            type="button"
+            className="pup-ghost"
+            onClick={() => void generate(fresh.prompt || prompt)}
+          >
             <RefreshIcon size={18} />
             Try again
           </button>
         </div>
       )}
 
-      {error && <p className="pup-error">{error}</p>}
+      {error && (
+        <p className="pup-error" role="alert">
+          {error}
+        </p>
+      )}
 
       {saved.length > 0 && (
         <>
@@ -352,25 +414,42 @@ function SavedThumb({
 }) {
   const timer = useRef<number | null>(null);
   const held = useRef(false);
+  const start = useRef<[number, number] | null>(null);
   const clear = () => {
     if (timer.current !== null) window.clearTimeout(timer.current);
     timer.current = null;
+    start.current = null;
   };
+  // A tile removed mid-press must not open the sheet for a puppet that is gone.
+  useEffect(
+    () => () => {
+      if (timer.current !== null) window.clearTimeout(timer.current);
+    },
+    [],
+  );
   return (
     <button
       type="button"
       className={`pup-th${on ? " on" : ""}`}
       aria-pressed={on}
-      onPointerDown={() => {
+      title={puppet.locked ? puppet.name : `${puppet.name}: long press to rename or delete`}
+      onPointerDown={(e) => {
         held.current = false;
         clear();
+        start.current = [e.clientX, e.clientY];
         timer.current = window.setTimeout(() => {
           held.current = true;
           onHold();
         }, HOLD_MS);
       }}
+      onPointerMove={(e) => {
+        // A swipe along the strip is a scroll, not a press.
+        const at = start.current;
+        if (at && Math.hypot(e.clientX - at[0], e.clientY - at[1]) > HOLD_SLOP_PX) clear();
+      }}
       onPointerUp={clear}
       onPointerLeave={clear}
+      onPointerCancel={clear}
       onContextMenu={(e) => {
         e.preventDefault();
         clear();

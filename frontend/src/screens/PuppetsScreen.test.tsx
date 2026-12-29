@@ -205,6 +205,95 @@ describe("PuppetsScreen", () => {
   });
 });
 
+describe("PuppetsScreen when things go sideways", () => {
+  const SAID = { audio: "UklGRg==", media_type: "audio/wav", duration_s: 1, cues: [] };
+
+  it("a phone that holds the sound back leaves the puppet idle with a way to retry", async () => {
+    vi.spyOn(api, "puppetSay").mockResolvedValue(SAID);
+    vi.mocked(HTMLMediaElement.prototype.play).mockRejectedValue(new Error("NotAllowedError"));
+    render(<PuppetsScreen />);
+    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    fireEvent.click(screen.getByRole("button", { name: "Play" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Tap play to hear it.");
+    expect(screen.getByRole("button", { name: "Play" })).toBeInTheDocument();
+  });
+
+  it("a line voiced for one puppet never plays on the next", async () => {
+    let answer: (v: typeof SAID) => void = () => undefined;
+    vi.spyOn(api, "puppetSay").mockReturnValue(
+      new Promise((r) => {
+        answer = r;
+      }),
+    );
+    render(<PuppetsScreen />);
+    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    fireEvent.click(screen.getByRole("button", { name: "Play" }));
+    fireEvent.click(screen.getByText("Scout", { selector: ".pup-th span" }));
+    await act(async () => answer(SAID));
+    expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
+  });
+
+  it("Keep tapped twice saves the puppet once", async () => {
+    const fresh = puppet("5e1f0c2a-0000-4000-8000-000000000001", "Captain Bill", {
+      key: "pcap",
+      kept: false,
+    });
+    vi.spyOn(api, "puppetGenerate").mockResolvedValue(job({ status: "done", puppet: fresh }));
+    const update = vi.spyOn(api, "puppetUpdate").mockResolvedValue({ ...fresh, kept: true });
+    render(<PuppetsScreen />);
+    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    fireEvent.change(screen.getByLabelText("Describe a new puppet"), { target: { value: "x" } });
+    fireEvent.click(screen.getByRole("button", { name: /Generate/ }));
+    const keep = await screen.findByRole("button", { name: /Keep/ });
+    fireEvent.click(keep);
+    fireEvent.click(keep);
+    await screen.findByText("Captain Bill", { selector: ".pup-th span" });
+    expect(update).toHaveBeenCalledTimes(1);
+    // Kept puppets sit after Tom and Scout, newest first, as the box lists them.
+    const names = [...document.querySelectorAll(".pup-th span")].map((e) => e.textContent);
+    expect(names).toEqual(["Tinker Tom", "Scout", "Captain Bill", "Grandpa Walt"]);
+    const ids = [...document.querySelectorAll("[id]")].map((e) => e.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("a swipe along the strip is a scroll, not a long press", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(<PuppetsScreen />);
+    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    const tile = screen.getByText("Grandpa Walt", { selector: ".pup-th span" });
+    fireEvent.pointerDown(tile, { clientX: 100, clientY: 10 });
+    fireEvent.pointerMove(tile, { clientX: 140, clientY: 10 });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(800);
+    });
+    expect(screen.queryByRole("button", { name: "Rename" })).toBeNull();
+
+    fireEvent.pointerDown(tile, { clientX: 100, clientY: 10 });
+    fireEvent.pointerCancel(tile);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(800);
+    });
+    expect(screen.queryByRole("button", { name: "Rename" })).toBeNull();
+
+    fireEvent.pointerDown(tile, { clientX: 100, clientY: 10 });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(800);
+    });
+    expect(screen.getByRole("button", { name: "Rename" })).toBeInTheDocument();
+  });
+
+  it("a puppet whose drawing the box now refuses says so instead of a blank stage", async () => {
+    vi.mocked(api.puppets).mockResolvedValue({
+      puppets: [{ ...WALT, svg: "", thumb: "" }],
+      voices: [],
+    });
+    render(<PuppetsScreen />);
+    expect(
+      await screen.findAllByText("This puppet's drawing no longer passes the box's checks."),
+    ).not.toHaveLength(0);
+  });
+});
+
 describe("mountPuppet", () => {
   it("runs the renderer's driver on the inlined rig and draws its mouth", () => {
     const host = document.createElement("div");

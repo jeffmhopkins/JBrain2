@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import functools
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -78,6 +79,17 @@ def page_key(puppet_id: str) -> str:
     return puppet_id if puppet_id in puppets.builtins() else "p" + puppet_id.replace("-", "")[:14]
 
 
+@functools.lru_cache(maxsize=512)
+def _on_page(rig: str, key: str) -> str:
+    """The rig fenced for the screen, or "" when a rule added since it was saved refuses it:
+    one old rig must not take the whole list down. Cached, because every list re-sends each
+    rig twice and the fence walks the whole tree."""
+    try:
+        return puppets.rig_for_page(rig, key)
+    except puppets.RigError:
+        return ""
+
+
 def _out(puppet: puppets.Puppet, *, prompt: str = "", kept: bool = True) -> dict[str, Any]:
     key = page_key(puppet.key)
     return {
@@ -88,10 +100,10 @@ def _out(puppet: puppets.Puppet, *, prompt: str = "", kept: bool = True) -> dict
         # Fenced again and ready to inline as the screen draws it: jb_puppet.js finds its
         # parts by `key`.
         "key": key,
-        "svg": puppets.rig_for_page(puppet.rig, key),
+        "svg": _on_page(puppet.rig, key),
         # The same puppet under a key of its own for the Saved strip, which sits on the
         # screen beside the preview: shared ids would hand the preview's mouth to a thumbnail.
-        "thumb": puppets.rig_for_page(puppet.rig, key + "t"),
+        "thumb": _on_page(puppet.rig, key + "t"),
         "mouth": puppet.mouth,
         "motion": puppet.motion,
         "voice": puppet.voice,

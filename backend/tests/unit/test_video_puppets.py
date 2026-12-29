@@ -628,3 +628,13 @@ def test_each_puppet_gets_its_own_key_on_the_screen() -> None:
     assert page_key("tom") == "tom" and page_key("scout") == "scout"
     a = page_key("0b6a54f2-5d1e-4c8e-9f0a-3e2d1c4b5a69")
     assert a == "p0b6a54f25d1e4c" and pp.rig_for_page(pp.builtins()["tom"].rig, a + "t")
+
+
+def test_a_rig_a_newer_fence_refuses_shows_blank_instead_of_failing_the_list() -> None:
+    from dataclasses import replace
+
+    from jbrain.api.puppets import _out
+
+    tom = pp.builtins()["tom"]
+    out = _out(replace(tom, rig='<svg xmlns="http://www.w3.org/2000/svg"><script/></svg>'))
+    assert out["svg"] == "" and out["thumb"] == "" and out["name"] == tom.name
