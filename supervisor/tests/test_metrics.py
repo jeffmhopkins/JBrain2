@@ -287,7 +287,7 @@ def test_read_fan_rpm_is_none_without_telemetry(tmp_path: Path) -> None:
     assert host_metrics.read_fan_rpm(tmp_path) is None
 
 
-def test_read_temps_takes_gpu_edge_and_cpu_tctl(tmp_path: Path) -> None:
+def test_read_temps_takes_gpu_edge_and_the_hottest_core_die(tmp_path: Path) -> None:
     hwmon = _hwmon_with_fans(
         tmp_path,
         {
@@ -304,17 +304,95 @@ def test_read_temps_takes_gpu_edge_and_cpu_tctl(tmp_path: Path) -> None:
                 "temp1_label": "Tctl\n",
                 "temp3_input": "55000\n",
                 "temp3_label": "Tccd1\n",
+                "temp4_input": "57400\n",
+                "temp4_label": "Tccd2\n",
             },
         },
     )
-    assert host_metrics.read_temps_c(hwmon) == {"GPU": 52.0, "CPU": 61.2}
+    assert host_metrics.read_temps_c(hwmon) == {
+        "GPU": 52.0,
+        "CPU": 57.4,
+        "CPU Tctl": 61.2,
+    }
 
 
-def test_read_temps_falls_back_to_the_first_unlabeled_sensor(tmp_path: Path) -> None:
-    hwmon = _hwmon_with_fans(
-        tmp_path, {"hwmon0": {"name": "k10temp\n", "temp1_input": "48000\n"}}
+def test_cpu_falls_back_to_tdie_and_keeps_tctl_apart(tmp_path: Path) -> None:
+    # Tctl read a steady 98 °C (the chip's limit) at idle on the box: not a die.
+    tdie = _hwmon_with_fans(
+        tmp_path / "a",
+        {
+            "hwmon0": {
+                "name": "k10temp\n",
+                "temp1_input": "98000\n",
+                "temp1_label": "Tctl\n",
+                "temp2_input": "44000\n",
+                "temp2_label": "Tdie\n",
+            }
+        },
     )
-    assert host_metrics.read_temps_c(hwmon) == {"CPU": 48.0}
+    assert host_metrics.read_temps_c(tdie) == {"CPU": 44.0, "CPU Tctl": 98.0}
+    tctl_only = _hwmon_with_fans(
+        tmp_path / "b",
+        {
+            "hwmon0": {
+                "name": "k10temp\n",
+                "temp1_input": "98000\n",
+                "temp1_label": "Tctl\n",
+            }
+        },
+    )
+    # Recorded, never as "CPU", so Ops shows no CPU heat it cannot trust.
+    assert host_metrics.read_temps_c(tctl_only) == {"CPU Tctl": 98.0}
+
+
+def test_gpu_falls_back_to_the_first_unlabeled_sensor(tmp_path: Path) -> None:
+    hwmon = _hwmon_with_fans(
+        tmp_path, {"hwmon0": {"name": "amdgpu\n", "temp1_input": "48000\n"}}
+    )
+    assert host_metrics.read_temps_c(hwmon) == {"GPU": 48.0}
+
+
+def test_sensor_dump_lists_every_chip_and_zone(tmp_path: Path) -> None:
+    hwmon = _hwmon_with_fans(
+        tmp_path / "h",
+        {
+            "hwmon1": {
+                "name": "k10temp\n",
+                "temp1_input": "98000\n",
+                "temp1_label": "Tctl\n",
+                "temp1_crit": "100000\n",
+            },
+            "hwmon0": {"name": "nvme\n", "temp1_input": "41850\n"},
+        },
+    )
+    zone = tmp_path / "t" / "thermal_zone0"
+    zone.mkdir(parents=True)
+    (zone / "type").write_text("acpitz\n")
+    (zone / "temp").write_text("53000\n")
+    dump = host_metrics.read_sensor_dump(hwmon, tmp_path / "t")
+    assert dump["chips"] == [
+        {
+            "hwmon": "hwmon0",
+            "name": "nvme",
+            "temps": [
+                {"label": "temp1", "input_c": 41.9, "max_c": None, "crit_c": None}
+            ],
+        },
+        {
+            "hwmon": "hwmon1",
+            "name": "k10temp",
+            "temps": [
+                {"label": "Tctl", "input_c": 98.0, "max_c": None, "crit_c": 100.0}
+            ],
+        },
+    ]
+    assert dump["thermal_zones"] == [
+        {"zone": "thermal_zone0", "type": "acpitz", "temp_c": 53.0}
+    ]
+    assert host_metrics.read_sensor_dump(tmp_path / "x", tmp_path / "y") == {
+        "chips": [],
+        "thermal_zones": [],
+    }
 
 
 def test_read_temps_drops_a_sensor_that_is_not_ready(tmp_path: Path) -> None:
@@ -553,3 +631,10 @@ def test_the_process_list_is_redacted_at_its_source() -> None:
     assert [p.command for p in gateway.container_processes()] == [
         "cloudflared run --token [hidden]"
     ]
+
+
+def test_sensors_route_needs_the_token(client: TestClient, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    dump = {"chips": [{"hwmon": "hwmon0", "name": "k10temp", "temps": []}]}
+    monkeypatch.setattr(host_metrics, "read_sensor_dump", lambda: dump)
+    assert client.get("/sensors").status_code == 401
+    assert client.get("/sensors", headers=AUTH).json() == dump

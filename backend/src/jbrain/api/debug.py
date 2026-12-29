@@ -5008,6 +5008,19 @@ async def box_health(request: Request, settings: SettingsDep, _p: DebugDep) -> d
     return cast(dict[str, object], resp.json())
 
 
+@router.get("/host/sensors")
+async def host_sensors(request: Request, settings: SettingsDep, _p: DebugDep) -> dict[str, object]:
+    """Every temperature the kernel offers, raw (each hwmon chip's labeled inputs with
+    max and crit, and each ACPI thermal zone), proxied from the supervisor: how to tell
+    which sensor reads the real die without a shell."""
+    request.state.debug_detail = "host sensors"
+    resp = await _supervisor(request).get(
+        "/sensors", headers={"Authorization": f"Bearer {settings.supervisor_token}"}
+    )
+    resp.raise_for_status()
+    return cast(dict[str, object], resp.json())
+
+
 @router.get("/gpu")
 async def gpu(request: Request, _p: DebugDep) -> dict[str, object]:
     """GPU-sharing health without a shell: the kernel, GPU firmware and BIOS carve-out rows of

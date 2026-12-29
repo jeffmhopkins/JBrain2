@@ -53,9 +53,10 @@ class HostMetrics:
     # On Strix Halo the CPU+iGPU share one die, so this is the whole-chip draw —
     # the dominant consumer, though not wall power.
     apu_power_w: float | None = None
-    # Chip temperatures in °C, "GPU" (amdgpu edge) and "CPU" (k10temp Tctl), or None
-    # when neither sensor is readable. Both drivers load on every Strix Halo kernel, so
-    # they need no extra module, unlike the board's fan controller.
+    # Chip temperatures in °C, or None when no sensor is readable: "GPU" (amdgpu
+    # edge), "CPU" (the hottest k10temp core die, else Tdie) and, recorded but neither
+    # shown nor judged, "CPU Tctl" (see _cpu_temps_c). Both drivers load on every Strix
+    # Halo kernel, so they need no extra module, unlike the board's fan controller.
     temps_c: dict[str, float] | None = None
     # Bytes the iGPU has pinned out of system RAM through the amdgpu GTT (and the
     # small VRAM carveout), or None when the driver exposes no mem_info counters.
@@ -381,31 +382,71 @@ def read_apu_power_w(hwmon: Path = Path("/sys/class/hwmon")) -> float | None:
     return None
 
 
-# hwmon chip -> (the Ops label, the temp*_label to prefer). k10temp's Tctl is the
-# temperature the firmware throttles on; amdgpu's only sensor on an APU is "edge".
-_TEMP_CHIPS: dict[str, tuple[str, str]] = {
-    "amdgpu": ("GPU", "edge"),
-    "k10temp": ("CPU", "Tctl"),
-}
+def _read_c(path: Path) -> float | None:
+    try:
+        return round(int(path.read_text().strip()) / 1000, 1)
+    except (OSError, ValueError):
+        return None
 
 
-def _chip_temp_c(chip: Path, want_label: str) -> float | None:
-    inputs = sorted(chip.glob("temp*_input"))
-    for path in inputs:
+def _labeled_inputs(chip: Path) -> list[tuple[str, Path]]:
+    out: list[tuple[str, Path]] = []
+    for path in sorted(chip.glob("temp*_input")):
         label_path = path.with_name(path.name.replace("_input", "_label"))
         try:
             label = label_path.read_text().strip()
         except OSError:
             label = ""
-        if label == want_label:
-            inputs = [path]
-            break
-    for path in inputs:
-        try:
-            return round(int(path.read_text().strip()) / 1000, 1)
-        except (OSError, ValueError):
-            continue
+        out.append((label, path))
+    return out
+
+
+def _gpu_temp_c(chip: Path) -> float | None:
+    inputs = _labeled_inputs(chip)
+    edge = [p for label, p in inputs if label == "edge"]
+    for path in edge or [p for _, p in inputs]:
+        value = _read_c(path)
+        if value is not None:
+            return value
     return None
+
+
+def _cpu_temps_c(chip: Path) -> dict[str, float]:
+    """ "CPU" is the hottest core die (Tccd*), else Tdie. Tctl is kept apart as "CPU
+    Tctl": on this box's Ryzen AI Max+ 395 it read a steady 98 °C, the chip's limit, at
+    5% load and 30 W while the GPU on the same package read 36 °C (2026-12-29), so it
+    is not shown as the CPU's temperature or judged as heat. It is still recorded, in
+    case that reading turns out to be real."""
+    inputs = _labeled_inputs(chip)
+    out: dict[str, float] = {}
+    dies = [
+        v
+        for label, p in inputs
+        if label.startswith("Tccd") and (v := _read_c(p)) is not None
+    ]
+    tdie = [
+        v for label, p in inputs if label == "Tdie" and (v := _read_c(p)) is not None
+    ]
+    if dies or tdie:
+        out["CPU"] = max(dies) if dies else tdie[0]
+    tctl = [
+        v for label, p in inputs if label == "Tctl" and (v := _read_c(p)) is not None
+    ]
+    if tctl:
+        out["CPU Tctl"] = tctl[0]
+    return out
+
+
+def _gpu_temps_c(chip: Path) -> dict[str, float]:
+    value = _gpu_temp_c(chip)
+    return {} if value is None else {"GPU": value}
+
+
+# hwmon chip name -> its readings. amdgpu's only sensor on an APU is "edge".
+_TEMP_CHIPS = {
+    "amdgpu": _gpu_temps_c,
+    "k10temp": _cpu_temps_c,
+}
 
 
 def _hwmon_index(path: Path) -> int:
@@ -428,13 +469,59 @@ def read_temps_c(hwmon: Path = Path("/sys/class/hwmon")) -> dict[str, float] | N
             name = (chip / "name").read_text().strip()
         except OSError:
             continue
-        spec = _TEMP_CHIPS.get(name)
-        if spec is None or spec[0] in temps:
+        read = _TEMP_CHIPS.get(name)
+        if read is None:
             continue
-        value = _chip_temp_c(chip, spec[1])
-        if value is not None and value > 0:
-            temps[spec[0]] = value
+        for key, value in read(chip).items():
+            # The first chip of a kind wins; 0 or below is a sensor not ready.
+            if key not in temps and value > 0:
+                temps[key] = value
     return temps or None
+
+
+def read_sensor_dump(
+    hwmon: Path = Path("/sys/class/hwmon"),
+    thermal: Path = Path("/sys/class/thermal"),
+) -> dict[str, list[dict[str, object]]]:
+    """Every temperature the kernel offers, raw, for judging which one to trust from
+    the debug API, which has no shell: each hwmon chip's labeled inputs with their max
+    and crit lines, and each ACPI thermal zone."""
+    chips: list[dict[str, object]] = []
+    try:
+        dirs = sorted(hwmon.glob("hwmon*"), key=_hwmon_index)
+    except OSError:
+        dirs = []
+    for chip in dirs:
+        try:
+            name = (chip / "name").read_text().strip()
+        except OSError:
+            continue
+        sensors: list[dict[str, object]] = []
+        for label, path in _labeled_inputs(chip):
+            stem = path.name.removesuffix("_input")
+            sensors.append(
+                {
+                    "label": label or stem,
+                    "input_c": _read_c(path),
+                    "max_c": _read_c(path.with_name(f"{stem}_max")),
+                    "crit_c": _read_c(path.with_name(f"{stem}_crit")),
+                }
+            )
+        chips.append({"hwmon": chip.name, "name": name, "temps": sensors})
+    zones: list[dict[str, object]] = []
+    try:
+        zone_dirs = sorted(thermal.glob("thermal_zone*"))
+    except OSError:
+        zone_dirs = []
+    for zone in zone_dirs:
+        try:
+            kind = (zone / "type").read_text().strip()
+        except OSError:
+            kind = ""
+        zones.append(
+            {"zone": zone.name, "type": kind, "temp_c": _read_c(zone / "temp")}
+        )
+    return {"chips": chips, "thermal_zones": zones}
 
 
 def _cpu_times(stat: Path) -> tuple[int, int, int] | None:

@@ -37,6 +37,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+from supervisor.self_image import (
+    SELF_IMAGE_HELPER_HEALTHCHECK,
+    SELF_IMAGE_HELPER_LABELS,
+)
+
 if TYPE_CHECKING:
     import docker
 
@@ -494,7 +499,8 @@ class BleScans:
             BLE_HELPER_IMAGE,
             command=["/app/.venv/bin/python", "-m", *module_args],
             name=f"jbrain-blescan-{time.time_ns()}",
-            labels={BLE_HELPER_LABEL: "1"},
+            labels={**SELF_IMAGE_HELPER_LABELS, BLE_HELPER_LABEL: "1"},
+            healthcheck=SELF_IMAGE_HELPER_HEALTHCHECK,
             environment=environment or {},
             network_mode="host",
             read_only=True,

@@ -981,6 +981,12 @@ def create_app(
         gateway.stop(body.service)
         return ServiceActionResponse(service=body.service, action="stop")
 
+    @authed.get("/sensors")
+    def sensors() -> dict[str, list[dict[str, object]]]:
+        """Every hwmon temperature and ACPI thermal zone, raw, so which sensor to trust
+        can be judged from the debug API."""
+        return host_metrics.read_sensor_dump()
+
     @authed.get("/box-health")
     def box_health_check() -> BoxHealthResponse:
         """The read-only health check (supervisor.box_health): this boot's kernel log
