@@ -253,15 +253,19 @@ class BoxWebView(
             PageBridge.Tiles.STATE -> tellTiles()
             PageBridge.Tiles.OFF -> {
                 TileScan.want(app, false)
-                // The scan is the system's, so it stops even with no tracker running to do it.
+                // The scan is the system's, so it stops even with no tracker running to do it;
+                // telling the tracker would start one that sharing may not want.
                 TileScan.stop(app)
-                LocationService.tilesChanged(app)
                 tellTiles()
             }
             PageBridge.Tiles.ON -> {
                 TileScan.want(app, true)
+                val askedAt = android.os.SystemClock.elapsedRealtime()
                 host.ask(listOf(android.Manifest.permission.BLUETOOTH_SCAN)) { granted ->
                     if (granted.isNotEmpty()) LocationService.tilesChanged(app)
+                    // Once refused twice, Android answers the ask itself with nothing shown: only
+                    // the app's own settings page can allow it then.
+                    else if (android.os.SystemClock.elapsedRealtime() - askedAt < SILENT_ASK_MS) host.openAppSettings()
                     tellTiles()
                 }
             }

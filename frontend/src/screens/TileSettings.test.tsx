@@ -129,6 +129,11 @@ describe("Tiles in Device settings", () => {
     expect(link).toHaveBeenCalledWith({});
     expect(await screen.findByRole("alert")).toHaveTextContent("didn't accept");
     expect(screen.getByLabelText("Password")).toBeInTheDocument();
+    // A retry keeps the fields while it signs in.
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "new" } });
+    link.mockReturnValue(new Promise(() => {}));
+    fireEvent.click(screen.getByRole("button", { name: "Link Tiles" }));
+    expect(screen.getByLabelText("Password")).toBeInTheDocument();
   });
 
   it("unlinks", async () => {
@@ -184,6 +189,21 @@ describe("Tiles in Device settings", () => {
   });
 });
 
+describe("tilesSummary", () => {
+  const read = () => {};
+  const base = { setSettings: read, places: [], read };
+  it("counts the Tiles, and only this account's left behind", () => {
+    expect(tilesSummary({ ...base, settings: null, heard: [] }, NOW)).toBe("");
+    expect(tilesSummary({ ...base, settings: EMPTY, heard: HEARD }, NOW)).toBe("Not linked");
+    expect(tilesSummary({ ...base, settings: LINKED, heard: [] }, NOW)).toBe("3");
+    expect(tilesSummary({ ...base, settings: LINKED, heard: HEARD }, NOW)).toBe(
+      "3 · 1 left behind",
+    );
+    const other = { ...LINKED, tiles: LINKED.tiles.filter((x) => x.id !== "b") };
+    expect(tilesSummary({ ...base, settings: other, heard: HEARD }, NOW)).toBe("2");
+  });
+});
+
 describe("Listen with this phone", () => {
   function app() {
     const hooks = { state: vi.fn(), on: vi.fn(), off: vi.fn() };
@@ -231,6 +251,21 @@ describe("Listen with this phone", () => {
     expect(sw).toHaveTextContent("Not listening · waiting for location sharing to be on");
     answer({ on: true, why: "bluetooth" });
     expect(sw).toHaveTextContent("turn on Bluetooth");
+  });
+
+  it("stays after an unlink only while the phone still listens, so it can be stopped", async () => {
+    vi.spyOn(api, "getTileSettings").mockResolvedValue(EMPTY);
+    const { hooks, answer } = app();
+    render(<Harness />);
+    await waitFor(() => expect(hooks.state).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(screen.getByLabelText("Tile status")).toHaveTextContent("Not linked"),
+    );
+    answer({ on: false, why: null });
+    expect(screen.queryByRole("switch")).toBeNull();
+    answer({ on: true, why: null });
+    fireEvent.click(screen.getByRole("switch", { name: "Listen with this phone" }));
+    expect(hooks.off).toHaveBeenCalledOnce();
   });
 
   it("keeps an older app's one-way button, and says it asked", async () => {

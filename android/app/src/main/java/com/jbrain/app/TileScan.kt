@@ -123,6 +123,8 @@ class TileScanReceiver : BroadcastReceiver() {
         ) ?: return
         // The switch as the tracker last knew it: a pause or an off keeps nothing heard either.
         if (!PrefsTrackState(context).sharing.recording(System.currentTimeMillis())) return
+        // A stop that never reached the radio (Bluetooth off at the time) still means off.
+        if (!TileScan.wanted(context)) return
         val places = context.getSystemService(LocationManager::class.java)
         // Each on its own: a phone with no fused provider throws, and GPS may still know.
         val fix = runCatching { places.getLastKnownLocation(LocationManager.FUSED_PROVIDER) }.getOrNull()

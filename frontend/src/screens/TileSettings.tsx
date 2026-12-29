@@ -82,7 +82,10 @@ export function tilesSummary(t: Tiles, now: number): string {
   const s = t.settings;
   if (s === null) return "";
   if (!s.linked) return "Not linked";
-  const left = t.heard.filter((x) => tileStatus(x, [], now).state === "left").length;
+  const mine = new Set(s.tiles.map((x) => x.id));
+  const left = t.heard.filter(
+    (x) => mine.has(x.id) && tileStatus(x, [], now).state === "left",
+  ).length;
   const n = s.tiles.length;
   return left ? `${n} · ${left} left behind` : String(n);
 }
@@ -119,10 +122,19 @@ const WHY: Record<NonNullable<PhoneTiles["why"]>, string> = {
   bluetooth: "turn on Bluetooth",
 };
 
-function PhoneSwitch({ heard, now }: { heard: TileTracker[]; now: number }): ReactNode {
+function PhoneSwitch({
+  heard,
+  now,
+  linked,
+}: {
+  heard: TileTracker[];
+  now: number;
+  linked: boolean;
+}): ReactNode {
   const phone = usePhoneTiles();
   const [asked, setAsked] = useState(false);
   if (phone === null) {
+    if (!linked) return null;
     const old = typeof window === "undefined" ? undefined : window.__jbrainListenTiles;
     if (typeof old !== "function") return null;
     // An older app can only start listening, and can't say whether it did.
@@ -153,6 +165,8 @@ function PhoneSwitch({ heard, now }: { heard: TileTracker[]; now: number }): Rea
     );
   }
   const s = phone.state;
+  // Unlinked, it shows only while the phone still listens, so there is a way to stop it.
+  if (!linked && !s?.on) return null;
   const recent = heard.filter((t) =>
     [t.last_heard, ...t.recent].some((x) => x?.by === "phone" && now - Date.parse(x.at) < HOUR),
   ).length;
@@ -236,26 +250,30 @@ function Account({ t }: { t: Tiles }): ReactNode {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Set by a refused sign-in, cleared only by one that works, so a retry keeps its fields.
+  const [refused, setRefused] = useState(false);
 
   function run(work: Promise<TileSettings>) {
     setError(null);
     setBusy(true);
     void work
       .then((next) => {
+        setRefused(false);
         t.setSettings(shaped(next));
         setPassword("");
         setEmail("");
         t.read();
       })
-      .catch((err: unknown) =>
-        setError(err instanceof Error ? err.message : "Couldn't reach the box."),
-      )
+      .catch((err: unknown) => {
+        setRefused(true);
+        setError(err instanceof Error ? err.message : "Couldn't reach the box.");
+      })
       .finally(() => setBusy(false));
   }
 
   const linked = Boolean(tiles?.linked);
   // A refused refresh means the saved sign-in no longer works: offer the fields again.
-  const fields = !linked || error !== null;
+  const fields = !linked || refused;
   const typed = email.trim();
   // The saved password goes only with the saved email.
   const sameAccount = !typed || typed === tiles?.email;
@@ -362,7 +380,7 @@ export function TileLines({ t, now = Date.now() }: { t: Tiles; now?: number }): 
   const byId = new Map(t.heard.map((x) => [x.id, x]));
   return (
     <>
-      {settings?.linked && <PhoneSwitch heard={t.heard} now={now} />}
+      {settings !== null && <PhoneSwitch heard={t.heard} now={now} linked={settings.linked} />}
       {settings?.linked && settings.tiles.length > 0 && (
         <>
           <SettingsSub title="Your Tiles" />
