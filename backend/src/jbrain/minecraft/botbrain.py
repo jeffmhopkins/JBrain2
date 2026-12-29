@@ -104,6 +104,7 @@ TOOL_VERBS: dict[str, str] = {
     "bot_place": "place",
     "bot_attack": "attack",
     "bot_eat": "eat",
+    "bot_respawn": "respawn",
     "bot_follow": "follow",
     "bot_say": "say",
     "bot_stop": "stop",

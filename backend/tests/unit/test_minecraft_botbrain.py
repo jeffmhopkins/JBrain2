@@ -212,6 +212,7 @@ def test_every_bot_tool_is_web_classed_so_no_wildcard_agent_holds_one() -> None:
         ("bot_follow", {"player": "Mira_P"}, {"player": "Mira_P"}),
         ("bot_say", {"text": "§ahello\n  there"}, {"text": "hello there"}),
         ("bot_eat", {}, {}),
+        ("bot_respawn", {}, {}),
     ],
 )
 def test_good_arguments_come_out_as_the_wrapper_takes_them(

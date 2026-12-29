@@ -690,6 +690,7 @@ MINECRAFT_BOT_TOOLS = frozenset(
         "bot_place",
         "bot_attack",
         "bot_eat",
+        "bot_respawn",
         "bot_follow",
         "bot_say",
         "bot_stop",
