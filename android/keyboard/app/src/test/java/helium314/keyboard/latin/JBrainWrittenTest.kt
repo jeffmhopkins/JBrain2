@@ -70,23 +70,43 @@ class JBrainWrittenTest {
 
     @Test fun aSentMessageTakesItsLatePhraseWithIt() {
         val sent = JBrainVoice.Companion.SentWith()
-        assertFalse(sent.drops("Anything.", 0))
-        sent.sent("see you at", 1_000)
+        assertFalse(sent.drops(1, "Anything.", 0))
+        sent.sent(1, "see you at", 2, 1_000)
         // An earlier phrase still out lands first, then the one whose live words went.
-        assertTrue(sent.drops("Okay.", 1_500))
-        assertTrue(sent.drops("See you at six.", 2_000))
+        assertTrue(sent.drops(1, "Okay.", 1_500))
+        assertTrue(sent.drops(1, "See you at six.", 2_000))
         // The next phrase is the next message's.
-        assertFalse(sent.drops("Thanks.", 2_500))
+        assertFalse(sent.drops(1, "Thanks.", 2_500))
     }
 
     @Test fun aSentMessageLetsGoAfterAWhileOrAFew() {
         val late = JBrainVoice.Companion.SentWith()
-        late.sent("see you", 0)
-        assertFalse(late.drops("See you.", 60_000))
+        late.sent(1, "see you", 1, 0)
+        assertFalse(late.drops(1, "See you.", 60_000))
         val many = JBrainVoice.Companion.SentWith()
-        many.sent("see you", 0)
-        repeat(3) { assertTrue(many.drops("Other.", 100)) }
-        assertFalse(many.drops("Other.", 200))
+        many.sent(1, "see you", 1, 0)
+        repeat(3) { assertTrue(many.drops(1, "Other.", 100)) }
+        assertFalse(many.drops(1, "Other.", 200))
+    }
+
+    @Test fun anotherListeningsPhrasesAreItsOwn() {
+        val sent = JBrainVoice.Companion.SentWith()
+        sent.sent(1, "see you", 1, 0)
+        // The mic started again in the next field: its words land.
+        assertFalse(sent.drops(2, "Hello.", 100))
+        assertFalse(sent.drops(1, "See you.", 200))
+        sent.sent(3, "see you", 1, 0)
+        sent.reset()
+        assertFalse(sent.drops(3, "See you.", 100))
+    }
+
+    @Test fun aSendWithNoLiveWordsTakesThePhrasesStillOut() {
+        val sent = JBrainVoice.Companion.SentWith()
+        sent.sent(1, "", 2, 0)
+        assertTrue(sent.drops(1, "One.", 100))
+        assertTrue(sent.active(100))
+        assertTrue(sent.drops(1, "Two.", 200))
+        assertFalse(sent.drops(1, "Next message.", 300))
     }
 
     @Test fun anEmptiedBoxIsOneThatWasSent() {
