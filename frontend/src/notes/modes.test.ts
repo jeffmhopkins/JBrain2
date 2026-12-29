@@ -42,3 +42,9 @@ describe("MODES", () => {
     expect(MODES.fullbrain.domain).toBeNull();
   });
 });
+
+describe("MODES", () => {
+  it("gives Brain's box no hint", () => {
+    expect(MODES.fullbrain.placeholder).toBe("");
+  });
+});
