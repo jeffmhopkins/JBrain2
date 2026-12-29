@@ -171,7 +171,7 @@ async def test_add_change_remove() -> None:
     changed = await lan_devices.change_device(req, OWNER, added["id"], patch)
     assert changed["offline_after_s"] == 60
     assert (changed["notify_offline"], changed["notify_online"]) == (True, False)
-    assert "notify" not in changed
+    assert changed["notify"] is True
     assert changed["name"] == "Living room TV"
     with pytest.raises(HTTPException) as err:
         await lan_devices.change_device(req, OWNER, "missing", patch)

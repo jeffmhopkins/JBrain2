@@ -167,6 +167,8 @@ def device_json(d: Device, spans: list[Span], now: datetime, since: datetime) ->
         "offline_after_s": d.offline_after_s,
         "notify_offline": d.notify_offline,
         "notify_online": d.notify_online,
+        # For a PWA cached from before the two switches, which reads one.
+        "notify": d.notify_offline or d.notify_online,
         "online": d.online,
         "state_since": d.state_since,
         "last_seen_at": d.last_seen_at,
