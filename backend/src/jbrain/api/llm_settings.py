@@ -95,6 +95,7 @@ TASK_LABELS: dict[str, str] = {
     "research.title": "Research report title",
     "session.title": "Chat title",
     "tasks.rule": "Task rule from words",
+    "theme.ideas": "Background picture ideas",
     "music.title": "Song title",
     "music.lyrics": "Song lyric check",
     "door.reply": "Door visitor reply",
@@ -119,7 +120,7 @@ TASK_LABELS: dict[str, str] = {
 # It stays in TASK_DEFAULTS (the router still routes it).
 #
 # `session.title` follows agent.turn the same way (agent/chat_title.py), and so does
-# `tasks.rule` (tasks/rule_words.py).
+# `tasks.rule` (tasks/rule_words.py), and `theme.ideas` (theme_ideas.py).
 #
 # `music.title` follows agent.turn the same way (music/title.py).
 #
@@ -135,6 +136,7 @@ _HIDDEN_TASKS: frozenset[str] = frozenset(
         "research.title",
         "session.title",
         "tasks.rule",
+        "theme.ideas",
         "music.title",
         "music.lyrics",
         "door.reply",

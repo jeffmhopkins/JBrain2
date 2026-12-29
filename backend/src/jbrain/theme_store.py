@@ -28,6 +28,7 @@ from pydantic import (
 
 from jbrain.db.session import SessionContext
 from jbrain.settings_store import THEMES_KEY
+from jbrain.theme_series import Palette, Vary
 
 # Which picture each conversation wears under each theme ({"<theme id>/<session id>": image
 # id}), so a chat keeps the picture it was given, on every phone. Stored as [key, id] pairs,
@@ -84,6 +85,9 @@ class BackgroundSettings(BaseModel):
     count: int = Field(default=4, ge=1, le=COUNT_MAX)
     nightly: bool = False
     size: Size | None = None
+    # What changes from picture to picture in a set, and which colors (theme_series.py).
+    vary: Vary = "color"
+    palette: Palette = "wheel"
 
     @field_validator("idea")
     @classmethod

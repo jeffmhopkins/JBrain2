@@ -8612,6 +8612,47 @@ export const mockFetch: typeof fetch = async (input, init) => {
   if (path === "/api/map-places" || path.startsWith("/api/map-places/")) return mockMapPlaces();
   if (path === "/api/themes" && method === "GET") return json({ themes: THEMES });
   if (path === "/api/themes/backgrounds/jobs") return json({ available: true, jobs: [] });
+  const bgExtra = path.match(
+    /^\/api\/themes\/([a-z0-9-]+)\/background\/(?:series|ideas|[^/]+\/idea)$/,
+  );
+  if (bgExtra) {
+    const theme = THEMES.find((t) => t.id === bgExtra[1]);
+    if (!theme) return json({ detail: "no such theme" }, 404);
+    if (path.endsWith("/series")) {
+      const q = url.searchParams;
+      const n = Number(q.get("count") ?? 4);
+      const wheel: [string, number][] = [
+        ["deep teal", 190],
+        ["violet", 265],
+        ["ember orange", 22],
+        ["moss green", 105],
+        ["midnight blue", 225],
+        ["rose", 340],
+        ["amber", 42],
+        ["slate blue", 210],
+        ["crimson", 355],
+        ["jade", 160],
+      ];
+      const looks = ["paper cut", "watercolor", "glass", "low poly", "ink wash"];
+      const vary = q.get("vary");
+      const takes = Array.from({ length: n }, (_, i) => {
+        const [label, hue] = wheel[Math.floor((i * 10) / n)] ?? ["teal", 190];
+        if (vary === "look") return { label: looks[i % looks.length], hue: null };
+        if (vary === "none") return { label: "", hue: null };
+        return { label: vary === "color" ? label : `${vary} ${i + 1}`, hue };
+      });
+      return json({ takes });
+    }
+    if (path.endsWith("/ideas"))
+      return json({
+        ideas: [
+          "Low hills under a violet night sky, soft stars",
+          "Ocean swell at blue hour, long calm waves",
+          "Paper-cut layers of teal and slate, gentle light",
+        ],
+      });
+    return json({ idea: theme.background?.idea || "Misty mountains at dusk, deep teal" });
+  }
   const bgRoute = path.match(/^\/api\/themes\/([a-z0-9-]+)\/background(?:\/([^/]+))?$/);
   if (bgRoute) {
     const [, id, rest] = bgRoute;

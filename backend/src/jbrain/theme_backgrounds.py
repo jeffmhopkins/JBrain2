@@ -32,7 +32,7 @@ import re
 import secrets
 import uuid
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final, Protocol, cast
 
@@ -44,6 +44,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.models.images import GeneratedImage, GeneratedImageRepo
 from jbrain.storage import BlobStore
+from jbrain.theme_series import ALL_TAKES, LIGHT_TAKES, night_turn, series
 from jbrain.theme_store import COUNT_MAX, KeyValueStore, NoSuchTheme, Size, ThemeStore
 from jbrain.workflow.registry import ActionSpec
 
@@ -87,19 +88,6 @@ FAILS_IN_ROW: Final = 2
 POLL_S: Final = 60.0
 JOBS_KEPT: Final = 10
 
-# Each picture of a set leans a different way, so ten from one idea aren't ten near-copies.
-_TAKES: Final = (
-    "in soft early-morning light",
-    "at dusk with a warm glow",
-    "under a clear night sky",
-    "wrapped in gentle mist",
-    "seen from high above",
-    "close up and intimate",
-    "wide, open and calm",
-    "in muted, quiet colors",
-    "in deep, rich colors",
-    "with light falling in soft rays",
-)
 # What every picture is asked to be. It describes only the picture, never what will sit on it:
 # the model draws whatever a prompt names, so asking it to keep "text and a message box"
 # readable, or for "no watermark", put a pale message-box panel and a little watermark bar into
@@ -134,9 +122,37 @@ def positive_idea(idea: str) -> str:
     return kept.strip(" ,.;:!") or "Soft abstract color"
 
 
-def prompt_for(idea: str, n: int) -> str:
-    take = _TAKES[n % len(_TAKES)]
+# The frame every prompt ended with before 2026-12-27, kept only so its pictures' ideas read back.
+_OLD_FRAME: Final = (
+    "A tall phone wallpaper. Keep the lower half and the center calm and simple, with little "
+    "detail, so text and a message box stay readable over it. No text, no letters, no words, "
+    "no watermark, no frame, no people looking at the camera."
+)
+
+
+def prompt_for(idea: str, n: int, take: str | None = None) -> str:
+    """Picture `n`'s prompt: the idea, its take (the series', else a lighting one), the frame."""
+    take = take or LIGHT_TAKES[n % len(LIGHT_TAKES)]
     return f"{positive_idea(idea)}, {take}. {_FRAME}"
+
+
+def idea_of(prompt: str) -> str:
+    """The idea a picture was made from, read back from its prompt: the frame and the take
+    come off, so "Use this idea" makes a new set of it rather than of one picture's take."""
+    text = prompt.strip()
+    for frame in (_FRAME, _OLD_FRAME):
+        if text.endswith(frame):
+            text = text[: -len(frame)].rstrip().rstrip(".").rstrip()
+            break
+    # Matched on the ending, not split at the last comma: three lighting takes hold a comma.
+    take = next((t for t in ALL_TAKES if text.endswith(f", {t}")), None)
+    if take:
+        text = text[: -len(take) - 2]
+    else:
+        head, sep, tail = text.rpartition(", in ")
+        if sep and tail.endswith(" tones"):
+            text = head
+    return text.strip()
 
 
 def fit(data: bytes, size: Size) -> bytes:
@@ -181,6 +197,8 @@ class Job:
     state: str = "waiting"  # waiting | making | done | failed
     error: str = ""
     started_at: str = ""
+    # Each picture's take, in order (theme_series.py); empty for the lighting takes.
+    takes: list[str] = field(default_factory=list)
 
     def out(self) -> dict[str, Any]:
         return {
@@ -195,6 +213,7 @@ class Job:
             "state": self.state,
             "error": self.error,
             "started_at": self.started_at,
+            "takes": self.takes,
         }
 
     @classmethod
@@ -213,6 +232,7 @@ class Job:
                 state=str(d.get("state", "waiting")),
                 error=str(d.get("error", "")),
                 started_at=str(d.get("started_at", "")),
+                takes=[str(t) for t in d.get("takes", [])],
             )
         except (KeyError, TypeError, ValueError):
             return None
@@ -230,6 +250,10 @@ class PictureRows(Protocol):
     async def delete(self, image_ids: list[str]) -> int: ...
 
     async def older_than(self, cutoff: datetime) -> list[str]: ...
+
+    async def prompt(self, image_id: str) -> str | None:
+        """What a made picture was drawn from; None for a photo or a picture that's gone."""
+        ...
 
 
 class SqlPictureRows:
@@ -282,6 +306,13 @@ class SqlPictureRows:
                 )
             )
             return [str(r) for (r,) in rows.all()]
+
+    async def prompt(self, image_id: str) -> str | None:
+        async with scoped_session(self._maker, self._ctx) as session:
+            row = await self._images.get(session, image_id)
+        if row is None or row.provenance != PROVENANCE_MADE:
+            return None
+        return row.prompt
 
 
 class NotAvailable(Exception):
@@ -341,7 +372,14 @@ class BackgroundPainter:
             )
 
     async def start(
-        self, theme_id: str, idea: str, count: int, size: Size | None, *, replace: bool = False
+        self,
+        theme_id: str,
+        idea: str,
+        count: int,
+        size: Size | None,
+        *,
+        replace: bool = False,
+        takes: list[str] | None = None,
     ) -> Job:
         if not self.available():
             raise NotAvailable
@@ -357,6 +395,7 @@ class BackgroundPainter:
             replace=replace,
             made=[],
             started_at=self._now().isoformat(),
+            takes=list(takes or []),
         )
         await self._save_job(job)
         self._wake.set()
@@ -395,8 +434,22 @@ class BackgroundPainter:
             for theme in await self._themes.themes(self._ctx):
                 bg = theme.background
                 if bg and bg.nightly and bg.idea and theme.id not in open_themes:
+                    plan = series(
+                        bg.vary,
+                        bg.count,
+                        turn=night_turn(self._now().date().toordinal()),
+                        palette=bg.palette,
+                        colors=theme.colors,
+                    )
                     try:
-                        await self.start(theme.id, bg.idea, bg.count, bg.size, replace=True)
+                        await self.start(
+                            theme.id,
+                            bg.idea,
+                            bg.count,
+                            bg.size,
+                            replace=True,
+                            takes=[t.phrase for t in plan],
+                        )
                     except Busy:
                         log.info("theme_backgrounds.nightly_deferred", theme=theme.id)
         else:
@@ -418,18 +471,17 @@ class BackgroundPainter:
                 await self._clean(job.made)
                 return
             n = len(job.made) + job.failed
+            prompt = prompt_for(job.idea, n, job.takes[n] if n < len(job.takes) else None)
             try:
                 png, _spec, _stats = await renderer.render_generate(
-                    prompt=prompt_for(job.idea, n),
+                    prompt=prompt,
                     aspect=ASPECT,
                     resolution=RESOLUTION,
                     seed=secrets.randbits(62),
                 )
                 # Off the event loop: a decode, resize and encode would stall every request.
                 jpeg = await asyncio.to_thread(fit, png, job.size)
-                image_id = await self._store(
-                    jpeg, prompt_for(job.idea, n), PROVENANCE_MADE, job.size
-                )
+                image_id = await self._store(jpeg, prompt, PROVENANCE_MADE, job.size)
             except asyncio.CancelledError:
                 raise
             except Exception as e:  # noqa: BLE001 - the render core's typed refusals and faults
@@ -509,6 +561,15 @@ class BackgroundPainter:
         )
         await self._themes.drop_picks(self._ctx, image_id)
         await self._clean(left)
+
+    async def idea_for(self, theme_id: str, image_id: str) -> str | None:
+        """The idea one of this theme's pictures was made from; None for a photo. Only a
+        picture in the theme's own set is read, so an id can't fish out another prompt."""
+        theme = next((t for t in await self._themes.themes(self._ctx) if t.id == theme_id), None)
+        if theme is None or theme.background is None or image_id not in theme.background.images:
+            raise NoSuchTheme
+        prompt = await self._rows.prompt(image_id)
+        return idea_of(prompt) if prompt else None
 
     async def sweep(self) -> int:
         """Delete theme pictures nothing holds any more: ones a conversation wore until its

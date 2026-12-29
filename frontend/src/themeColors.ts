@@ -57,7 +57,15 @@ export interface Background {
   images: string[];
   /** The picture the box gives the next new chat, as an index into `images`. */
   next?: number;
+  /** What changes from picture to picture in a set, by hand or each night. */
+  vary?: Vary;
+  /** Where a color series takes its colors: the full wheel or the theme's own accents. */
+  palette?: Palette;
 }
+
+export const VARIES = ["color", "time", "season", "look", "none"] as const;
+export type Vary = (typeof VARIES)[number];
+export type Palette = "wheel" | "theme";
 
 export interface Theme {
   id: string;
@@ -92,6 +100,8 @@ export function asBackground(v: unknown): Background | undefined {
       : {}),
     images,
     ...(int(r.next, 0, 10_000) ? { next: r.next as number } : {}),
+    ...((VARIES as readonly unknown[]).includes(r.vary) ? { vary: r.vary as Vary } : {}),
+    ...(r.palette === "wheel" || r.palette === "theme" ? { palette: r.palette } : {}),
   };
 }
 

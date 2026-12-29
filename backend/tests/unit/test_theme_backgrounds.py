@@ -10,6 +10,7 @@ from PIL import Image
 from jbrain.db.session import SessionContext
 from jbrain.settings_store import THEMES_KEY
 from jbrain.theme_backgrounds import (
+    _OLD_FRAME,
     JOBS_KEY,
     NIGHTLY_DONE_KEY,
     NIGHTLY_DUE_KEY,
@@ -17,10 +18,12 @@ from jbrain.theme_backgrounds import (
     Busy,
     NotAvailable,
     fit,
+    idea_of,
     nightly_handler,
     positive_idea,
     prompt_for,
 )
+from jbrain.theme_series import VARIES, color_name, night_turn, series
 from jbrain.theme_store import (
     COLOR_KEYS,
     PICKS_KEY,
@@ -65,6 +68,10 @@ class FakeRows:
 
     async def older_than(self, cutoff: datetime) -> list[str]:
         return [i for i, r in self.rows.items() if r[3] < cutoff]
+
+    async def prompt(self, image_id: str) -> str | None:
+        row = self.rows.get(image_id)
+        return row[1] if row and row[2] == "theme_background" else None
 
 
 class FakeRenderer:
@@ -542,3 +549,125 @@ async def test_the_sweep_spares_a_replacing_set_still_being_made(
     await painter._save_job(job)  # noqa: SLF001
     await painter.sweep()
     assert _uuid(500) in rows.rows
+
+
+# ---- a set as a series ----
+
+
+@pytest.mark.parametrize("vary", VARIES)
+@pytest.mark.parametrize("count", [1, 4, 6, 10])
+def test_every_picture_of_a_series_differs_from_the_rest(vary: str, count: int) -> None:
+    plan = series(vary, count)  # type: ignore[arg-type]
+    assert len(plan) == count
+    assert len({t.phrase for t in plan}) == count
+
+
+def test_a_short_series_spreads_across_the_wheel_and_a_night_turns_it() -> None:
+    assert [t.label for t in series("color", 4)] == [
+        "deep teal",
+        "ember orange",
+        "rose",
+        "slate blue",
+    ]
+    tonight = series("color", 4, turn=night_turn(739000))
+    tomorrow = series("color", 4, turn=night_turn(739001))
+    assert {t.phrase for t in tonight} != {t.phrase for t in tomorrow}
+    assert len({night_turn(d) for d in range(739000, 739010)}) == 10
+
+
+def test_the_themes_own_colors_name_a_series_of_ten_with_no_repeats() -> None:
+    colors = {
+        **COLORS,
+        "steel": "#7aa7d6",
+        "green": "#8fc79a",
+        "amber": "#d6b36a",
+        "rose": "#d68a96",
+        "violet": "#a990d6",
+    }
+    plan = series("color", 10, palette="theme", colors=colors)
+    assert len({t.label for t in plan}) == 10
+    assert plan[0].label == "sky blue" and plan[5].label == "deep sky blue"
+    assert plan[0].phrase == "in sky blue tones" and plan[0].hue is not None
+    # A theme of grays names one gray, and still makes a set that differs.
+    gray = series("color", 4, palette="theme", colors=COLORS)
+    assert len({t.label for t in gray}) == 4
+    assert color_name("#808080")[0] == "slate gray"
+    assert color_name("#101830")[0].startswith("deep ")
+
+
+@pytest.mark.parametrize(
+    ("idea", "n", "take"),
+    [
+        ("Misty mountains, deep teal", 0, "in jade tones"),
+        ("Tide pools", 3, None),
+        ("A lake, at dusk", 2, "in watercolor"),
+    ],
+)
+def test_a_pictures_idea_reads_back_from_its_prompt(idea: str, n: int, take: str | None) -> None:
+    assert idea_of(prompt_for(idea, n, take)) == idea
+
+
+@pytest.mark.parametrize("n", range(10))
+def test_every_lighting_takes_idea_reads_back_commas_and_all(n: int) -> None:
+    assert idea_of(prompt_for("Sea cliffs, gulls", n)) == "Sea cliffs, gulls"
+
+
+def test_accents_that_share_a_shade_still_name_ten_colors() -> None:
+    colors = {**COLORS, "steel": "#20b2aa", "green": "#0a4a4a"}
+    labels = [t.label for t in series("color", 10, palette="theme", colors=colors)]
+    assert len(set(labels)) == 10
+
+
+def test_an_idea_reads_back_from_a_picture_made_before_the_series_too() -> None:
+    old = f"Tide pools at dawn, wrapped in gentle mist. {_OLD_FRAME}"
+    assert idea_of(old) == "Tide pools at dawn"
+    assert idea_of("Something from elsewhere") == "Something from elsewhere"
+
+
+async def test_a_set_draws_each_pictures_own_take(
+    store: ThemeStore, settings: FakeSettingsStore
+) -> None:
+    renderer = FakeRenderer()
+    painter = _painter(store, settings, FakeRows(), renderer)
+    await store.put(CTX, "mine-a", _body(dim=40))
+    takes = [t.phrase for t in series("season", 3)]
+    await painter.start("mine-a", "tide pools", 3, PHONE, takes=takes)
+    # A job saved by an older box has no takes, and gets the lighting ones.
+    assert [j.takes for j in await painter.jobs()] == [takes]
+    await _work_all(painter)
+    assert [c["prompt"].split(". ")[0] for c in renderer.calls] == [
+        f"tide pools, {t}" for t in takes
+    ]
+
+
+async def test_a_night_makes_its_set_the_way_the_theme_varies(
+    store: ThemeStore, settings: FakeSettingsStore
+) -> None:
+    renderer = FakeRenderer()
+    now = datetime(2026, 12, 29, 7, 30, tzinfo=UTC)
+    painter = _painter(store, settings, FakeRows(), renderer, now=now)
+    await store.put(
+        CTX, "mine-a", _body(idea="dunes", count=4, nightly=True, vary="time", palette="wheel")
+    )
+    await nightly_handler(lambda: settings, CTX)({})
+    await painter._nightly()  # noqa: SLF001
+    turn = night_turn(now.date().toordinal())
+    [job] = await painter.jobs()
+    assert job.takes == [t.phrase for t in series("time", 4, turn=turn)]
+
+
+async def test_a_pictures_idea_is_read_only_from_the_themes_own_set(
+    store: ThemeStore, settings: FakeSettingsStore
+) -> None:
+    rows = FakeRows()
+    painter = _painter(store, settings, rows, FakeRenderer())
+    await store.put(CTX, "mine-a", _body(dim=40))
+    await store.put(CTX, "mine-b", _body(dim=40))
+    await painter.start("mine-a", "tide pools, no boats", 1, PHONE, takes=["in jade tones"])
+    await _work_all(painter)
+    [made] = (await store.themes(CTX))[0].background.images  # type: ignore[union-attr]
+    assert await painter.idea_for("mine-a", made) == "tide pools"
+    with pytest.raises(NoSuchTheme):
+        await painter.idea_for("mine-b", made)
+    photo = await painter.add_photo("mine-a", _png(800, 600), PHONE)
+    assert await painter.idea_for("mine-a", photo) is None

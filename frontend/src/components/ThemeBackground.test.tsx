@@ -71,6 +71,21 @@ function box(initial: Theme[], opts: { available?: boolean } = {}) {
         });
         return json({ available: true, jobs: state.jobs }, 202);
       }
+      if (path.endsWith("/background/series")) {
+        const q = new URL(url, "http://x").searchParams;
+        const n = Number(q.get("count"));
+        const vary = q.get("vary");
+        return json({
+          takes: Array.from({ length: n }, (_, i) => ({
+            label: `${vary} ${i + 1}`,
+            hue: vary === "look" ? null : i * 30,
+          })),
+        });
+      }
+      if (path.endsWith("/background/ideas"))
+        return json({ ideas: ["Dunes at blue hour", "Moss on stone, morning fog"] });
+      m = path.match(/^\/api\/themes\/([^/]+)\/background\/([^/]+)\/idea$/);
+      if (m) return json({ idea: m[2] === PIC(2) ? null : "Misty mountains at dusk" });
       m = path.match(/^\/api\/themes\/([^/]+)\/background\/photo$/);
       if (m) {
         find(m[1] as string)?.background?.images.push(PIC(99));
@@ -186,7 +201,13 @@ describe("ThemeBackground", () => {
       expect(calls.some((c) => c.path.endsWith("/background/generate"))).toBe(true),
     );
     const gen = calls.find((c) => c.path.endsWith("/background/generate"))?.body;
-    expect(gen).toEqual({ idea: "tide pools", count: 10, size: { w: 1082, h: 2402 } });
+    expect(gen).toEqual({
+      idea: "tide pools",
+      count: 10,
+      size: { w: 1082, h: 2402 },
+      vary: "color",
+      palette: "wheel",
+    });
     expect(
       await screen.findByRole("button", { name: /^Background picture Making 1 of 10/ }),
     ).toBeInTheDocument();
@@ -255,5 +276,73 @@ describe("ThemeBackground", () => {
     expect(await screen.findByText(/no image model/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Generate/ })).toBeDisabled();
     expect(screen.getByRole("button", { name: /Photo/ })).toBeEnabled();
+  });
+
+  it("shows the idea a picture was made from, and makes more from it", async () => {
+    const { calls } = box([mine({ images: [PIC(1), PIC(2)] })]);
+    setOwnThemes([mine({ images: [PIC(1), PIC(2)] })]);
+    setThemePref("mine-a");
+    render(<ThemeEditor onLabel={() => {}} />);
+    openBackground();
+    fireEvent.click(screen.getByRole("button", { name: "Picture 2: see its idea" }));
+    expect(await screen.findByText(/This one is a photo/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Use this idea" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Picture 1: see its idea" }));
+    expect(await screen.findByText("Misty mountains at dusk")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Use this idea" }));
+    expect(screen.getByLabelText("Idea")).toHaveValue("Misty mountains at dusk");
+    // Suggestions are asked for with the idea in hand, so one can be a variation of it.
+    await waitFor(() => expect(calls.some((c) => c.path.endsWith("/ideas"))).toBe(true));
+    expect(calls.find((c) => c.path.endsWith("/ideas"))?.body).toEqual({
+      draft: "Misty mountains at dusk",
+    });
+  });
+
+  it("fills the idea from a suggestion, and asks again for more", async () => {
+    const { calls } = box([mine({ dim: 40 })]);
+    setOwnThemes([mine({ dim: 40 })]);
+    setThemePref("mine-a");
+    render(<ThemeEditor onLabel={() => {}} />);
+    openBackground();
+    fireEvent.click(await screen.findByRole("button", { name: /Generate/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Dunes at blue hour" }));
+    expect(screen.getByLabelText("Idea")).toHaveValue("Dunes at blue hour");
+    fireEvent.click(screen.getByRole("button", { name: "More ideas" }));
+    await waitFor(() => expect(calls.filter((c) => c.path.endsWith("/ideas"))).toHaveLength(2));
+    expect(calls.filter((c) => c.path.endsWith("/ideas")).at(-1)?.body).toEqual({
+      draft: "Dunes at blue hour",
+    });
+  });
+
+  it("shows how each picture of a set will differ, and keeps the choice for the nightly set", async () => {
+    const { calls } = box([mine({ dim: 40 })]);
+    setOwnThemes([mine({ dim: 40 })]);
+    setThemePref("mine-a");
+    render(<ThemeEditor onLabel={() => {}} />);
+    openBackground();
+    fireEvent.click(await screen.findByRole("button", { name: /Generate/ }));
+    const list = await screen.findByRole("list", { name: "How each picture differs" });
+    expect(list.querySelectorAll("li")).toHaveLength(4);
+    expect(screen.getByText("color 1")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Use the theme's colors" }));
+    await waitFor(() => expect(calls.some((c) => c.path.includes("palette=theme"))).toBe(true));
+    fireEvent.click(screen.getByRole("button", { name: "Time of day" }));
+    expect(await screen.findByText("time 1")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Use the full wheel" })).toBeNull();
+    // One picture is no series: nothing to vary.
+    fireEvent.click(screen.getByRole("button", { name: "1" }));
+    expect(screen.queryByRole("button", { name: "Time of day" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "10" }));
+    fireEvent.change(screen.getByLabelText("Idea"), { target: { value: "dunes" } });
+    fireEvent.click(screen.getAllByRole("button", { name: "Generate" }).at(-1) as HTMLElement);
+    await waitFor(() =>
+      expect(calls.some((c) => c.path.endsWith("/background/generate"))).toBe(true),
+    );
+    expect(calls.find((c) => c.path.endsWith("/background/generate"))?.body).toMatchObject({
+      count: 10,
+      vary: "time",
+      palette: "theme",
+    });
+    expect(getOwnThemes()[0]?.background).toMatchObject({ vary: "time", palette: "theme" });
   });
 });
