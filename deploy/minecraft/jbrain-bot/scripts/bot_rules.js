@@ -467,6 +467,7 @@ export const PROTECT_FRESH_TICKS = 10 * TPS;
 export const REDIG_TICKS = 6 * TPS;
 // Blocks that fall when what holds them up is dug.
 const GRAVITY = /(^|_)(sand|gravel|concrete_powder)$|anvil|pointed_dripstone|scaffolding/;
+export const falls = (id) => GRAVITY.test(bare(id));
 // Water by another name: plants that only grow in it, and its current.
 const WET = /^(flowing_)?water$|kelp|seagrass|bubble_column|sea_pickle/;
 
@@ -595,6 +596,10 @@ export const STRIP_DOWN_MAX = 48;
 export const BRANCH_LEN_MAX = 4;
 // Per move: a dig of up to 3 blocks and a step.
 export const STRIP_MOVE_TICKS = 8 * TPS;
+// A block's allowance in the mine's deadline: deepslate with a wooden pickaxe is ~4.5 s.
+export const STRIP_BLOCK_TICKS = 6 * TPS;
+// Falling gravel or sand refills a dug block: dug again at most this many times a move.
+export const REDIGS_MAX = 8;
 export const STRIP_MAX_TICKS = 15 * 60 * TPS;
 export const ORES_REPORTED = 32;
 const STRIP_DIRS = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] };
@@ -620,16 +625,20 @@ export const stripPlan = (start, { dir, down, length, branchEvery = 0, branchLen
   const x0 = Math.floor(start.x);
   const z0 = Math.floor(start.z);
   let y = Math.floor(start.y);
-  // The spiral's corners, turning toward `dir`'s right so its last step faces `dir`.
+  // The spiral's corners, turning toward `dir`'s right. The bot starts at the corner
+  // that makes the last step land on ring[1], the square's front corner: a tunnel from
+  // any other corner would run through the stair and dig out a step's floor.
   const ring = [[0, 0], [dx, dz], [dx - dz, dz + dx], [-dz, dx]];
-  let i = 0;
+  let i = (((1 - down) % 4) + 4) % 4;
+  const [ox, oz] = ring[i];
+  const corner = (k) => ({ x: x0 + ring[k][0] - ox, z: z0 + ring[k][1] - oz });
   for (let n = 0; n < down; n++) {
     i = (i + 1) % 4;
-    const c = { x: x0 + ring[i][0], z: z0 + ring[i][1] };
+    const c = corner(i);
     moves.push({ dig: [{ ...c, y: y + 1 }, { ...c, y }, { ...c, y: y - 1 }], to: { ...c, y: y - 1 } });
     y -= 1;
   }
-  const base = { x: x0 + ring[i][0], z: z0 + ring[i][1] };
+  const base = corner(i);
   const tunnel = (c) => ({ dig: [{ ...c, y: y + 1 }, { ...c, y }], to: { ...c, y } });
   for (let k = 1; k <= length; k++) {
     const c = { x: base.x + dx * k, z: base.z + dz * k };
@@ -658,8 +667,12 @@ export const stripHome = (start, moves, done) => {
   return spots.reverse().slice(1);
 };
 
-/** A strip mine's deadline: a move's allowance each way, capped. */
-export const stripTicks = (moves) => Math.min(STRIP_MAX_TICKS, 2 * moves * STRIP_MOVE_TICKS);
+/** The digging's deadline: a step and each block's allowance per move, capped. The way
+ * home has its own. */
+export const stripTicks = (moves) =>
+  Math.min(STRIP_MAX_TICKS, moves.reduce((t, m) => t + STRIP_MOVE_TICKS + m.dig.length * STRIP_BLOCK_TICKS, 0));
+/** The way home's own allowance, from when it starts: a step each, and a margin. */
+export const homeTicks = (spots) => (spots + 4) * STRIP_MOVE_TICKS;
 
 /** Which tool breaks a block best, and the least tier that gets its drop. */
 const toolFor = (id) => {

@@ -696,7 +696,10 @@ branch_len}` and the `bot_strip_mine` tool:
   tool that gets its drop. Before each step it checks the floor: a one-block gap (the
   ground sloping away at the start) is filled once with a plain block the bot carries,
   and a deeper drop or a cave ends the mine. Any of these, a full inventory or a stuck
-  step, ends the mine, and the bot walks home and says why.
+  step, ends the mine, and the bot walks home and says why. Gravel that falls back in is
+  dug again a few times. Running out of time ends the digging, not the walk home, which
+  has its own allowance. The stair starts at whichever corner of its 2×2 makes it end at
+  the front corner, so the tunnel never runs through a step.
 - It answers with what it broke and picked up, and every ore it dug or saw beside the
   tunnel (at most 32), with coordinates.
 - **What it leaves for later:** torches, sealing a fluid face with cobblestone, swapping

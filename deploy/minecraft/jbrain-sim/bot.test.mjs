@@ -1391,7 +1391,7 @@ const mine = (args = {}) => {
 };
 
 test("a strip mine digs its stair and tunnel block by block, notes ores, and walks back", () => {
-  sim.overworld.setBlockAt({ x: 3, y: 61, z: 1 }, "minecraft:iron_ore");
+  sim.overworld.setBlockAt({ x: 3, y: 61, z: -1 }, "minecraft:iron_ore");
   const bot = mine();
   for (let i = 0; i < 80 && !final("m"); i++) loops(1);
   const got = final("m");
@@ -1399,17 +1399,17 @@ test("a strip mine digs its stair and tunnel block by block, notes ores, and wal
   assert.equal(got.outcome, "finished");
   // 1 + 2 on the stair (air above the ground is passed over), 2 a tunnel block.
   assert.equal(got.broken, 9);
-  assert.deepEqual(got.ores, [{ block: "iron_ore", at: { x: 3, y: 61, z: 1 } }]);
-  assert.equal(sim.overworld.getBlock({ x: 4, y: 63, z: 1 }).typeId, "minecraft:air");
+  assert.deepEqual(got.ores, [{ block: "iron_ore", at: { x: 3, y: 61, z: -1 } }]);
+  assert.equal(sim.overworld.getBlock({ x: 4, y: 63, z: -1 }).typeId, "minecraft:air");
   // Back where it began.
   assert.deepEqual([Math.floor(bot.location.x), bot.location.y, Math.floor(bot.location.z)], [0, 64, 0]);
 });
 
 test("a strip mine stops and comes back at water, a build, a cave or a protected point", () => {
   const cases = [
-    ["water", () => sim.overworld.setBlockAt({ x: 2, y: 61, z: 1 }, "minecraft:water"), /water/],
-    ["build", () => sim.overworld.setBlockAt({ x: 3, y: 62, z: 1 }, "minecraft:cobblestone"), /digs only/],
-    ["cave", () => sim.overworld.setBlockAt({ x: 3, y: 61, z: 1 }, "minecraft:air"), /cave/],
+    ["water", () => sim.overworld.setBlockAt({ x: 2, y: 61, z: -1 }, "minecraft:water"), /water/],
+    ["build", () => sim.overworld.setBlockAt({ x: 3, y: 62, z: -1 }, "minecraft:cobblestone"), /digs only/],
+    ["cave", () => sim.overworld.setBlockAt({ x: 3, y: 61, z: -1 }, "minecraft:air"), /cave/],
   ];
   for (const [name, set, why] of cases) {
     set();
@@ -1423,7 +1423,7 @@ test("a strip mine stops and comes back at water, a build, a cave or a protected
   }
   const bot = spawn();
   sim.overworld.solidGround = true;
-  send({ op: "protect", id: "pp", mode: "replace", center: [0, 0, 0], points: [[4, 62, 1, 0]], done: true });
+  send({ op: "protect", id: "pp", mode: "replace", center: [0, 0, 0], points: [[4, 62, -1, 0]], done: true });
   send({ op: "strip_mine", id: "m", dir: "east", down: 2, length: 3, branch_every: 0, branch_len: 0 });
   bot.straight = true;
   for (let i = 0; i < 80 && !final("m"); i++) loops(1);
@@ -1446,21 +1446,57 @@ test("a strip mine needs points sent for it, and stop ends it", () => {
 
 test("a strip mine fills a one-block gap under a stair step once, with a plain block", () => {
   sim.overworld.solidGround = true;
-  sim.overworld.setBlockAt({ x: 1, y: 62, z: 0 }, "minecraft:air");
+  sim.overworld.setBlockAt({ x: 0, y: 62, z: -1 }, "minecraft:air");
   const bot = mine();
   bot.inventory.setItem(5, new ItemStack("minecraft:dirt", 3));
   for (let i = 0; i < 80 && !final("m"); i++) loops(1);
   assert.equal(final("m").outcome, "finished", JSON.stringify(final("m")));
-  assert.equal(sim.overworld.getBlock({ x: 1, y: 62, z: 0 }).typeId, "minecraft:dirt");
+  assert.equal(sim.overworld.getBlock({ x: 0, y: 62, z: -1 }).typeId, "minecraft:dirt");
   // Two open blocks under the step is a drop, never filled.
   send({ op: "despawn", id: "d" });
   sim.overworld = new Dimension();
   sim.logs.length = 0;
   sim.overworld.solidGround = true;
-  for (const y of [62, 61]) sim.overworld.setBlockAt({ x: 1, y, z: 0 }, "minecraft:air");
+  for (const y of [62, 61]) sim.overworld.setBlockAt({ x: 0, y, z: -1 }, "minecraft:air");
   const again = mine();
   again.inventory.setItem(5, new ItemStack("minecraft:dirt", 3));
   for (let i = 0; i < 80 && !final("m"); i++) loops(1);
   assert.match(final("m").outcome, /cave or a drop/);
-  assert.equal(sim.overworld.getBlock({ x: 1, y: 62, z: 0 }).typeId, "minecraft:air");
+  assert.equal(sim.overworld.getBlock({ x: 0, y: 62, z: -1 }).typeId, "minecraft:air");
+});
+
+test("a strip mine digs falling gravel again, and out of time it still walks home", () => {
+  sim.overworld.solidGround = true;
+  const bot = mine({ down: 0, length: 2 });
+  const gravel = { x: 1, y: 64, z: 0 };
+  sim.overworld.setBlockAt(gravel, "minecraft:gravel");
+  // Twice more gravel falls into the dug block, then it stays open.
+  let refills = 2;
+  const breakBlock = bot.breakBlock.bind(bot);
+  bot.breakBlock = (loc) => {
+    const was = sim.overworld.getBlock(loc).typeId;
+    breakBlock(loc);
+    if (was === "minecraft:gravel" && refills-- > 0) sim.overworld.setBlockAt(loc, "minecraft:gravel");
+    return true;
+  };
+  for (let i = 0; i < 200 && !final("m"); i++) loops(1);
+  assert.equal(final("m").outcome, "finished", JSON.stringify(final("m")));
+  assert.equal(sim.overworld.getBlock(gravel).typeId, "minecraft:air");
+  // Gravel that never stops: the mine runs out of time first, and comes home.
+  send({ op: "despawn", id: "d" });
+  sim.overworld = new Dimension();
+  sim.logs.length = 0;
+  sim.overworld.solidGround = true;
+  const again = mine({ down: 0, length: 1 });
+  sim.overworld.setBlockAt(gravel, "minecraft:gravel");
+  const brk = again.breakBlock.bind(again);
+  again.breakBlock = (loc) => {
+    brk(loc);
+    sim.overworld.setBlockAt(loc, "minecraft:gravel");
+    return true;
+  };
+  for (let i = 0; i < 400 && !final("m"); i++) loops(1);
+  assert.equal(final("m").status, "done", JSON.stringify(final("m")));
+  assert.match(final("m").outcome, /out of time|kept falling/);
+  assert.deepEqual([Math.floor(again.location.x), Math.floor(again.location.z)], [0, 0]);
 });

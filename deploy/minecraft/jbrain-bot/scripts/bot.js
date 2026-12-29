@@ -395,10 +395,10 @@ const stripMineTask = (q, b, tick) => {
   });
   if (!origin) return { refuse: "stand on solid ground to start a mine" };
   const moves = R.stripPlan(origin, { dir: q.dir, down: q.down, length: q.length, branchEvery: q.branch_every, branchLen: q.branch_len });
-  const deadline = tick + R.stripTicks(moves.length);
+  const deadline = tick + R.stripTicks(moves);
   const before = counts(b);
   // i: the move being made; cur/curId/since: the block being dug; home: the way back.
-  const s = { i: 0, phase: "center", cur: null, curId: null, since: tick, broken: 0, ores: new Map(), stop: null, home: null, j: 0, moveAt: tick };
+  const s = { i: 0, phase: "center", cur: null, curId: null, since: tick, broken: 0, ores: new Map(), stop: null, home: null, homeBy: 0, j: 0, moveAt: tick, filled: false, redigs: 0 };
   const idAt = (l) => b.dimension.getBlock(l)?.typeId;
   const noteOres = (l) => {
     for (const [dx, dy, dz] of R.FACES) {
@@ -419,6 +419,7 @@ const stripMineTask = (q, b, tick) => {
   const goHome = (b, tick, why) => {
     s.stop = why;
     s.home = R.stripHome(origin, moves, s.i);
+    s.homeBy = tick + R.homeTicks(s.home.length + 1);
     s.j = 0;
     s.phase = "home";
     s.moveAt = tick;
@@ -450,11 +451,15 @@ const stripMineTask = (q, b, tick) => {
       }
       if (s.cur) {
         const now = idAt(s.cur);
-        if (now === s.curId && tick - s.since < R.BREAK_MAX_TICKS) return null;
-        if (now === s.curId) {
-          goHome(b, tick, "a block wouldn't break");
+        // Gravel refills a dug block with its own kind: after REDIG_TICKS it is dug again,
+        // as a climb does, a few times a move at most.
+        const refill = now === s.curId && R.falls(now) && tick - s.since >= R.REDIG_TICKS;
+        if (now === s.curId && !refill && tick - s.since < R.BREAK_MAX_TICKS) return null;
+        if (now === s.curId && (!refill || s.redigs >= R.REDIGS_MAX)) {
+          goHome(b, tick, refill ? "gravel kept falling in" : "a block wouldn't break");
           return null;
         }
+        if (refill) s.redigs += 1;
         s.broken += 1;
         tookBlock(b, s.cur, tick);
         s.cur = null;
@@ -484,7 +489,9 @@ const stripMineTask = (q, b, tick) => {
       const floor = idAt(under);
       if (R.passable(floor) || R.isHazard(floor)) {
         const fill = slots(b).find((it) => R.FILL.has(it.typeId.replace(/^minecraft:/, "")));
-        if (!s.filled && fill && R.fillable(floor, idAt({ ...under, y: under.y - 1 }))) {
+        const spot = { ...under, dim: b.dimension.id };
+        const mayFill = R.inWindow(protect.center, spot) && !R.isProtected(spot, protectedPoints(b));
+        if (!s.filled && fill && mayFill && R.fillable(floor, idAt({ ...under, y: under.y - 1 }))) {
           s.filled = true;
           toHotbar(b, fill.slot);
           b.useItemInSlotOnBlock(b.selectedSlotIndex, { ...under, y: under.y - 1 }, Direction.Up);
@@ -493,7 +500,7 @@ const stripMineTask = (q, b, tick) => {
         goHome(b, tick, "a cave or a drop is under the next spot");
         return null;
       }
-      Object.assign(s, { phase: "step", moveAt: tick, filled: false });
+      Object.assign(s, { phase: "step", moveAt: tick, filled: false, redigs: 0 });
       return null;
     },
     step(b, tick) {
@@ -529,7 +536,12 @@ const stripMineTask = (q, b, tick) => {
   return {
     kind: "strip_mine",
     step(b, tick) {
-      if (tick >= deadline) return result(b, "failed", "timeout");
+      // Out of time digging: still walk home, on the way home's own allowance.
+      if (s.phase === "home" && tick >= s.homeBy) return result(b, "failed", `out of time on the way back (${s.stop})`);
+      if (s.phase !== "home" && tick >= deadline) {
+        goHome(b, tick, "out of time");
+        return null;
+      }
       return steps[s.phase](b, tick);
     },
     cancel(b) {
