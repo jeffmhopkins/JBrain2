@@ -3,7 +3,8 @@
 `build_project` turns a page and its asset manifest into the project layout the v1 contract
 fixes: every asset fetched through the BlobStore (rule 2) into `assets/`, and, when there is
 a track, `audio/audio-data.js` and `vendor/jb-audio.js` with their script tags first in the
-page's head, and always `vendor/jb-fx.js`, which a page loads itself. A page that reaches for
+page's head, always `vendor/jb-fx.js`, which a page loads itself, and `vendor/jb-puppet.js`
+when the page names it (a puppet recipe or presenter). A page that reaches for
 the internet is refused here, before the sidecar sees it.
 
 `VideoRenderService` runs the render as an api background task: the CPU work is the sidecar's,
@@ -492,8 +493,9 @@ async def build_project(
     depth: DepthFn | None = None,
     step: Callable[[], None] | None = None,
 ) -> dict[str, bytes]:
-    """The project's files (path -> bytes), laid out as the v1 contract says. `jb_audio` and
-    `jb_fx` override the packaged helpers, for tests and for a build that ships them elsewhere;
+    """The project's files (path -> bytes), laid out as the v1 contract says (with the puppet
+    helper when the page loads it). `jb_audio` and `jb_fx` override the packaged helpers, for
+    tests and for a build that ships them elsewhere;
     `depth` makes the depth maps for pictures marked data-depth (None leaves them flat).
     `step` is called between the build's long steps and may raise to stop it there: a render
     stopped while it packs frees the renderer at the next one, not after the whole build."""

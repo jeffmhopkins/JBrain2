@@ -148,7 +148,7 @@ a test until the owner has tried it.
   narration; a title card plays none) take
   `presenter: {puppet, corner, size}`, and a new `puppet` recipe makes a full-frame talking
   character over a background. The recipe embeds the rig and the narration's cues; the
-  video card names the presenter.
+  page's outline lists the presenter, so `check_video` names it.
 
 ## 5. Waves
 
@@ -159,8 +159,9 @@ a test until the owner has tried it.
   `mouth` in the manifest; `jb_puppet.js` with the four mouth styles, driven by a tween's
   property setter so a seek that suppresses callbacks still draws it; Tom and Scout as rig SVG
   (`video/puppet_rigs/`); the sanitizer and id prefixing (`video/puppets.py`); the `presenter`
-  option and the `puppet` recipe, with Tom and Scout only. On-box check: a video with Tom
-  presenting.
+  option and the `puppet` recipe, with Tom and Scout only. The fence prices a rig by what it
+  draws, copies and masks included, and refuses dashes and transforms on moving parts. The
+  on-box check (a video with Tom presenting) rides with P3's first "Say something" test.
 - **P2 — the generator.** The `puppets` table and API, `generate_puppet` and `puppets`
   (with `show`), the prompt file, the model measurement (§3 open decision), and generated
   puppets accepted by the recipes.

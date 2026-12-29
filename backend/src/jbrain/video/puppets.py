@@ -38,6 +38,8 @@ MAX_TEXT = 200
 REQUIRED = ("head", "mouth", "eye-l", "eye-r")
 # Parts that must move with the head when it nods.
 ON_HEAD = ("mouth", "eye-l", "eye-r", "brow-l", "brow-r", "pupil-l", "pupil-r")
+# Parts jb_puppet.js moves by setting their transform, which would throw away one of their own.
+DRIVEN = ("head", "body", "eye-l", "eye-r", "pupil-l", "pupil-r", "brow-l", "brow-r")
 MOUTH_STYLES = ("lips", "screen", "bars", "beak")
 CORNERS = ("bottom_right", "bottom_left", "top_right", "top_left")
 
@@ -58,7 +60,7 @@ _ATTRS = frozenset(
         "id", "transform", "d", "x", "y", "x1", "y1", "x2", "y2", "cx", "cy", "r", "rx", "ry",
         "fx", "fy", "width", "height", "points", "viewBox", "preserveAspectRatio",
         "fill", "fill-opacity", "fill-rule", "stroke", "stroke-width", "stroke-opacity",
-        "stroke-linecap", "stroke-linejoin", "stroke-dasharray", "stroke-dashoffset",
+        "stroke-linecap", "stroke-linejoin",
         "stroke-miterlimit", "opacity", "clip-path", "clip-rule", "mask", "filter",
         "offset", "stop-color", "stop-opacity", "gradientUnits", "gradientTransform",
         "spreadMethod", "maskUnits", "maskContentUnits", "clipPathUnits", "filterUnits",
@@ -73,7 +75,7 @@ _ATTRS = frozenset(
 _STYLE_PROPS = frozenset(
     {
         "fill", "fill-opacity", "fill-rule", "stroke", "stroke-width", "stroke-opacity",
-        "stroke-linecap", "stroke-linejoin", "stroke-dasharray", "opacity", "stop-color",
+        "stroke-linecap", "stroke-linejoin", "opacity", "stop-color",
         "stop-opacity", "font-size", "font-family", "font-weight", "font-style",
         "text-anchor", "visibility", "display",
     }
@@ -374,28 +376,49 @@ def _ids(node: _Node, into: dict[str, list[str]], path: list[str]) -> None:
 
 
 def _check_cost(root: _Node, by_id: dict[str, _Node]) -> None:
-    """What the rig costs to draw, not just to store: copies made by <use>, filter primitives
-    and how many shapes run through a filter."""
+    """What the rig costs to draw, not just to store. Every reference is drawn again where
+    it is used: a <use> copy, a mask or clip path (each a whole drawing), a filter, so a
+    part's cost takes in everything it points at. Nested masks multiply, which is why a
+    plain element count is not enough."""
     every = _nodes(root)
     uses = [n for n in every if n.tag == "use"]
     if len(uses) > MAX_USES:
         raise RigError(f"The rig has over {MAX_USES} <use> copies; draw the parts instead.")
-    drawn = len(every)
     for use in uses:
-        target = _nodes(by_id[use.attrs["href"][1:]])
-        if any(n.tag == "use" for n in target):
+        if any(n.tag == "use" for n in _nodes(by_id[use.attrs["href"][1:]])):
             raise RigError("A rig's <use> may not copy something that itself uses a copy.")
-        drawn += len(target)
-    if drawn > MAX_ELEMENTS:
-        raise RigError(f"The rig draws over {MAX_ELEMENTS} shapes with its copies; simplify it.")
     filters = [n for n in every if n.tag == "filter"]
     if len(filters) > MAX_FILTERS:
         raise RigError(f"The rig has over {MAX_FILTERS} filters.")
     for f in filters:
         if sum(1 for n in _nodes(f) if n.tag in _FILTER_PRIMITIVES) > MAX_PRIMITIVES:
             raise RigError(f"A filter in the rig has over {MAX_PRIMITIVES} steps.")
-    filtered = sum(1 for n in every if "filter" in n.attrs or "filter:" in n.attrs.get("style", ""))
-    if filtered > MAX_FILTERED:
+
+    memo: dict[int, tuple[int, int]] = {}
+    busy: set[int] = set()
+
+    def cost(node: _Node) -> tuple[int, int]:
+        key = id(node)
+        if key in memo:
+            return memo[key]
+        if key in busy:
+            raise RigError("A part of the rig points back at itself.")
+        busy.add(key)
+        drawn = 1
+        filtered = int("filter" in node.attrs or "filter:" in node.attrs.get("style", ""))
+        for part in [*node.children, *(by_id[ref] for ref in node.refs)]:
+            d, f = cost(part)
+            drawn, filtered = drawn + d, filtered + f
+            if drawn > MAX_ELEMENTS:
+                raise RigError(
+                    f"The rig draws over {MAX_ELEMENTS} shapes with its copies and masks;"
+                    " simplify it."
+                )
+        busy.discard(key)
+        memo[key] = drawn, filtered
+        return drawn, filtered
+
+    if cost(root)[1] > MAX_FILTERED:
         raise RigError(f"Over {MAX_FILTERED} parts of the rig are filtered; filter a group.")
 
 
@@ -413,6 +436,12 @@ def _checked(svg: str) -> tuple[_Node, dict[str, list[str]]]:
         if part in seen and "head" not in seen[part]:
             raise RigError(f"The rig's {part} must sit inside its head, so it nods with it.")
     by_id = {n.attrs["id"]: n for n in _nodes(node) if "id" in n.attrs}
+    for part in DRIVEN:
+        if part in by_id and "transform" in by_id[part].attrs:
+            raise RigError(
+                f"The rig's {part} has its own transform, which the puppet replaces as it"
+                " moves; put it on a <g> around the part instead."
+            )
     if by_id["mouth"].tag != "rect":
         raise RigError("The rig's mouth must be a <rect> marking where the mouth goes.")
     for n in _nodes(node):
@@ -583,11 +612,12 @@ def with_presenter(page: str, raw: object, manifest: dict[str, Any] | None) -> s
         raise PresenterError("A presenter speaks the narration, and this video has none.")
     key = "pp1"
     vert, horiz = corner.split("_")
+    # No z-index: placed last before the fade-out, it stacks over the recipe and under #fin.
     box = (
         f'<div class="pp" data-scene="presenter" data-text="{htmllib.escape(puppet.name)}"'
         f' data-start="0" data-duration="{_root_seconds(page)}"'
         f' style="position:absolute;{vert}:2%;{horiz}:2%;height:{size * 100:.1f}%;'
-        f'aspect-ratio:0.85;z-index:5;pointer-events:none">'
+        f'aspect-ratio:0.85;max-width:96%;pointer-events:none">'
         f"{rig_for_page(puppet.rig, key)}</div>"
     )
     return place(page, box, mount_script(puppet, key, lines))

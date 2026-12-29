@@ -439,3 +439,45 @@ def test_the_mount_data_is_inert_in_a_script_and_its_colors_are_plain() -> None:
         with pytest.raises(pp.RigError, match="plain colors"):
             pp.mount_script(pp.Puppet(key="x", name="x", rig=tom.rig, mouth=mouth), "pp1", [])
     assert pp.is_color("rgba(1,2,3,0.5)") and not pp.is_color("red;x") and not pp.is_color(3)
+
+
+def test_masks_cost_what_they_draw_however_deep() -> None:
+    # Each mask holds ten shapes masked by the next: 10^6 draws in about seventy elements.
+    chain = (
+        "".join(
+            f'<mask id="m{d}">' + f'<rect mask="url(#m{d + 1})"/>' * 10 + "</mask>"
+            for d in range(6)
+        )
+        + '<mask id="m6"><rect/></mask><rect mask="url(#m0)"/>'
+    )
+    with pytest.raises(pp.RigError, match="copies and masks"):
+        pp.sanitize_rig(_rig(chain))
+    with pytest.raises(pp.RigError, match="back at itself"):
+        pp.sanitize_rig(_rig('<mask id="m"><rect mask="url(#m)"/></mask>'))
+    blur = '<filter id="f"><feGaussianBlur stdDeviation="2"/></filter>'
+    fanned = blur + '<mask id="m">' + '<rect filter="url(#f)"/>' * 10 + "</mask>"
+    with pytest.raises(pp.RigError, match="filtered"):
+        pp.sanitize_rig(_rig(fanned + '<rect mask="url(#m)"/>' * 7))
+    copied = blur + '<g id="g">' + '<rect filter="url(#f)"/>' * 10 + "</g>"
+    with pytest.raises(pp.RigError, match="filtered"):
+        pp.sanitize_rig(_rig(copied + '<use href="#g"/>' * 7))
+    assert pp.sanitize_rig(_rig(fanned + '<rect mask="url(#m)"/>' * 5))
+
+
+def test_dashes_and_transforms_on_moving_parts_are_refused() -> None:
+    dashed = pp.sanitize_rig(_rig('<circle r="3" stroke-dasharray="0.01 0.01"/>'))
+    assert "dasharray" not in dashed
+    with pytest.raises(pp.RigError, match="its own transform"):
+        pp.sanitize_rig(RIG.replace('<g id="head">', '<g id="head" transform="scale(2)">'))
+    assert pp.sanitize_rig(_rig('<g transform="scale(2)"><rect/></g>'))
+
+
+def test_the_presenter_sits_under_the_fade_and_inside_the_frame() -> None:
+    _, manifest = _page()
+    steps = [{"title": "A", "labels": ["a"], "values": [1]}]
+    page = build_recipe(
+        "chart_story", {"steps": steps, "presenter": "tom"}, manifest, width=1080, height=1920
+    ).html
+    box = page[page.index('data-scene="presenter"') :]
+    box = box[: box.index(">")]
+    assert "z-index" not in box and "max-width:96%" in box
