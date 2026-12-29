@@ -13,7 +13,8 @@ caller's own scope before it subscribes. Nothing here is a source of truth: the 
 `food_meals.analysis` is still written exactly as before, and a sheet that loses the stream
 falls back to polling it.
 
-A slice carries its offset into the account, so a subscriber can tell a repeat from a gap.
+A slice carries its offset into the account, in UTF-16 units as the sheet's JavaScript counts
+them, so a subscriber can tell a repeat from a gap.
 The stored account trails the live one by up to a second, so a sheet that opens mid-estimate
 is sent the stored snapshot and then the hub's recent slices of that run, which carry it from
 wherever the snapshot stops.
@@ -78,13 +79,20 @@ class Slice:
         return {"type": "delta", "run": self.run, "offset": self.offset, "text": self.text}
 
 
+def units(text_: str) -> int:
+    """`text_`'s length as the sheet counts it: JavaScript strings are UTF-16, so an emoji is
+    two there and one here, and every offset on the wire is in the sheet's units."""
+    return len(text_.encode("utf-16-le")) // 2
+
+
 def split(piece: Slice) -> list[Slice]:
-    """`piece` as slices each small enough for one NOTIFY, in order."""
+    """`piece` as slices each small enough for one NOTIFY, in order. Cut between code points,
+    so never inside a surrogate pair."""
     if len(piece.payload().encode()) <= MAX_PAYLOAD_BYTES or len(piece.text) <= 1:
         return [piece]
     half = len(piece.text) // 2
     head = Slice(piece.meal_id, piece.run, piece.offset, piece.text[:half])
-    tail = Slice(piece.meal_id, piece.run, piece.offset + half, piece.text[half:])
+    tail = Slice(piece.meal_id, piece.run, piece.offset + units(head.text), piece.text[half:])
     return split(head) + split(tail)
 
 
@@ -143,7 +151,7 @@ class LivePublisher:
             return
         self._last = now
         whole = Slice(self._meal_id, self._run, self._offset, "".join(self._buf))
-        self._offset += len(whole.text)
+        self._offset += units(whole.text)
         self._buf = []
         try:
             # On the meal's RLS-scoped session like every other write of the job, though
@@ -184,6 +192,11 @@ class LiveHub:
         self._task: asyncio.Task[None] | None = None
         self._listening = asyncio.Event()
         self._persistent = False
+        self._closed = False
+
+    @property
+    def closed(self) -> bool:
+        return self._closed
 
     def start(self) -> None:
         self._persistent = True
@@ -290,16 +303,25 @@ class LiveHub:
                         await asyncio.wait_for(lost.wait(), timeout=RELISTEN_S)
                     if loop.time() - probed >= HEARTBEAT_S and not lost.is_set():
                         probed = loop.time()
-                        await asyncio.wait_for(driver.execute("SELECT 1"), timeout=RELISTEN_S)
+                        try:
+                            await asyncio.wait_for(driver.execute("SELECT 1"), timeout=RELISTEN_S)
+                        except Exception:
+                            lost.set()
+                            raise
             finally:
                 with contextlib.suppress(Exception):
                     driver.remove_termination_listener(on_close)
                 with contextlib.suppress(Exception):
                     await driver.remove_listener(CHANNEL, on_notify)
+                if lost.is_set():
+                    # Never back into the pool: the socket under it is gone.
+                    with contextlib.suppress(Exception):
+                        await conn.invalidate()
             if lost.is_set():
                 raise ConnectionError("the LISTEN connection closed")
 
     async def close(self) -> None:
+        self._closed = True
         self._persistent = False
         self._subscribers.clear()
         if self._task is not None:

@@ -57,6 +57,21 @@ describe("foldLive", () => {
   });
 });
 
+describe("an emoji in the account", () => {
+  it("lines up, because both ends count UTF-16 units", () => {
+    // "🍕 pizza" is 8 units long here, and the box's offset for what follows says 8 too.
+    const start = foldLive(EMPTY_LIVE, { type: "snapshot", run: 2, text: "🍕 pizza" });
+    expect(fold(start, delta(8, ", two slices")).text).toBe("🍕 pizza, two slices");
+    const gapped = foldLive(foldLive(EMPTY_LIVE, { type: "snapshot", run: 2, text: "🍕" }), {
+      type: "delta",
+      run: 2,
+      offset: 8,
+      text: ", two",
+    });
+    expect(shownText("🍕 pizza", 2, gapped)).toBe("🍕 pizza, two");
+  });
+});
+
 describe("shownText", () => {
   const live = (text: string, run = 2, ahead: LiveText["ahead"] = null): LiveText => ({
     run,
@@ -136,6 +151,21 @@ describe("useMealLive", () => {
     vi.spyOn(api, "foodMealLive").mockImplementation(async function* () {});
     rerender({ id: "b" });
     expect(result.current).toBe("");
+  });
+
+  it("opens the stream again for a new run after the old one ended", async () => {
+    const spy = feed(
+      [{ type: "snapshot", run: 1, text: "Soup" }, { type: "end" }],
+      [{ type: "snapshot", run: 2, text: "Noodles" }],
+    );
+    const { result, rerender } = renderHook(({ run }) => useMealLive("m", true, "", run), {
+      initialProps: { run: 1 },
+    });
+    await act(async () => {});
+    rerender({ run: 2 });
+    await act(async () => {});
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(result.current).toBe("Noodles");
   });
 
   it("shows the stored account, not the old stream, once a retext moves the run on", async () => {

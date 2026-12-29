@@ -1469,12 +1469,15 @@ As built (`food/analyze.py`, migration `food_meal_analysis`):
   under the caller's own scope, since NOTIFY sits beneath RLS.
   - **Opening mid-estimate.** The stored account trails the live one by up to a second, so the
     hub keeps each meal's current run (up to 48,000 characters, 16 meals) and replays it after
-    the snapshot. The sheet (`food/mealLive.ts`) folds slices by offset: it ignores a repeat,
+    the snapshot. Offsets are UTF-16 units, as the sheet's JavaScript counts a string, so an
+    emoji in the account cannot shift a merge. The sheet (`food/mealLive.ts`) folds slices by
+    offset: it ignores a repeat,
     and keeps a slice past a hole aside until the snapshot, a replayed slice or the next poll
     reaches it.
   - **A retext or Try again mid-estimate** bumps `estimate_run` while the meal stays
-    `estimating`. The stream notices the new run on its 2 s recheck and starts over with that
-    run's snapshot and replay. The sheet shows live text only while its run matches the meal's
+    `estimating`. The stream notices the new run on its 2 s recheck, or at once when a slice of
+    a newer run arrives, and starts over with that run's snapshot and replay; the sheet reopens
+    its stream for a new run even after the old one ended. The sheet shows live text only while its run matches the meal's
     `estimate_run`, which `GET /meals/{id}` now carries.
   - It is drawn with chat's word fade (`streamFade.ts`), and a turn's last words are sent the
     moment the turn is whole, not held behind the tool it calls. The 2 s poll stays underneath,

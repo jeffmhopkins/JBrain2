@@ -333,6 +333,10 @@ async def _live_events(
                 quiet = loop.time()
             if state.status != "estimating":
                 break
+            if hub.closed:
+                # The api is shutting down: the sheet's poll carries it until it is back.
+                yield _sse({"type": "unavailable"})
+                return
             try:
                 piece = await asyncio.wait_for(queue.get(), timeout=LIVE_STATUS_S)
             except TimeoutError:
@@ -344,7 +348,11 @@ async def _live_events(
             elif now - quiet >= LIVE_KEEPALIVE_S:
                 yield b": keepalive\n\n"
                 quiet = now
-            if now - checked >= LIVE_STATUS_S:
+            # A slice of a newer run means a retext or Try again already started: resync now
+            # rather than at the next recheck, and the replay brings this slice along.
+            if now - checked >= LIVE_STATUS_S or (
+                piece is not None and run is not None and piece.run > run
+            ):
                 checked = now
                 state = await food.live_state(ctx, meal_id) or LiveState("gone", state.run, "")
         yield _sse({"type": "end"})

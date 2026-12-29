@@ -8,7 +8,7 @@ import json
 import threading
 import time
 import uuid
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from pathlib import Path
 
 import pytest
@@ -347,3 +347,59 @@ async def test_a_bad_or_differently_spelled_meal_id(
         # Upper case is the same meal: the hub keys slices on the canonical spelling.
         events = _collect(client, f"/api/food/meals/{meal.upper()}/live")
     assert [e["type"] for e in events] == ["snapshot", "end"]
+
+
+def _event(raw: bytes) -> dict[str, object]:
+    return json.loads(raw.decode()[6:])
+
+
+async def _next_event(events: AsyncGenerator[bytes], seconds: float) -> dict[str, object]:
+    while True:
+        raw = await asyncio.wait_for(anext(events), timeout=seconds)
+        if raw.startswith(b"data: "):
+            return _event(raw)
+
+
+async def test_a_newer_run_s_slice_resyncs_at_once(
+    engine: AsyncEngine, maker: async_sessionmaker[AsyncSession]
+) -> None:
+    """A retext's first slice must not sit out the 2 s recheck: the stream rereads the meal
+    the moment a newer run speaks, and replays that slice with the new snapshot."""
+    meal = await _estimating_meal(maker, "Soup")
+    state = await FoodRepo(maker).live_state(OWNER, meal)
+    assert state is not None
+    hub = live.LiveHub(engine)
+    events = food_api._live_events(hub, FoodRepo(maker), OWNER, meal)
+    try:
+        assert (await _next_event(events, 10))["type"] == "snapshot"
+        async with scoped_session(maker, OWNER) as s:
+            await s.execute(
+                text("UPDATE app.food_meals SET estimate_run = :r, analysis = '' WHERE id = :m"),
+                {"m": meal, "r": state.run + 1},
+            )
+        hub.deliver(live.Slice(meal, state.run + 1, 0, "🍕 pizza").payload())
+        started = time.monotonic()
+        snap = await _next_event(events, 5)
+        assert snap == {"type": "snapshot", "run": state.run + 1, "text": ""}
+        assert time.monotonic() - started < food_api.LIVE_STATUS_S / 2
+        replay = await _next_event(events, 5)
+        assert replay == {"type": "delta", "run": state.run + 1, "offset": 0, "text": "🍕 pizza"}
+    finally:
+        await events.aclose()
+        await hub.close()
+
+
+async def test_a_closing_hub_tells_the_sheet_to_poll(
+    engine: AsyncEngine, maker: async_sessionmaker[AsyncSession]
+) -> None:
+    meal = await _estimating_meal(maker, "Soup")
+    hub = live.LiveHub(engine)
+    events = food_api._live_events(hub, FoodRepo(maker), OWNER, meal)
+    try:
+        assert (await _next_event(events, 10))["type"] == "snapshot"
+        await hub.close()
+        assert (await _next_event(events, 5))["type"] == "unavailable"
+        with pytest.raises(StopAsyncIteration):
+            await anext(events)
+    finally:
+        await events.aclose()

@@ -167,3 +167,34 @@ def test_the_hub_s_memory_is_bounded() -> None:
         hub.deliver(live.Slice(f"meal-{i}", 1, 0, "a").payload())
     assert hub.recent("m", 1) == []
     assert hub.recent(f"meal-{live.RECENT_MEALS + 2}", 1)
+
+
+def test_offsets_are_counted_the_way_the_sheet_counts() -> None:
+    """The sheet is JavaScript, whose strings are UTF-16: "🍕" is one character here and two
+    there. Every offset on the wire is in its units, so an emoji cannot shift a merge."""
+    assert live.units("🍕 pizza") == 8 and len("🍕 pizza") == 7
+    parts = live.split(live.Slice("m", 1, 0, "🍕" * 3000 + " pizza"))
+    assert len(parts) > 1
+    for a, b in zip(parts, parts[1:], strict=False):
+        assert b.offset == a.offset + live.units(a.text)
+        # Python strings hold no lone surrogate, and each slice round-trips through UTF-16.
+        assert a.text.encode("utf-16-le").decode("utf-16-le") == a.text
+
+
+async def test_the_publisher_advances_in_utf16_units(monkeypatch: Any) -> None:
+    notified, now = _Notified(), [0.0]
+    pub = _publisher(monkeypatch, notified, now)
+    pub.push(0, "🍕 pizza")
+    await pub.flush(force=True)
+    pub.push(8, ", more")
+    await pub.flush(force=True)
+    assert [live.parse(p).offset for p in notified.payloads] == [0, 8]  # type: ignore[union-attr]
+
+
+async def test_the_trace_hands_the_live_view_utf16_offsets() -> None:
+    sink = _Sink()
+    trace = an.Trace(_always, live=sink)
+    trace.think("🍕 pizza")
+    trace.think(", two slices")
+    assert sink.pushed == [(0, "🍕 pizza"), (8, ", two slices")]
+    assert trace.text == "🍕 pizza, two slices"

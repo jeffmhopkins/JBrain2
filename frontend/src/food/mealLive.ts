@@ -5,7 +5,8 @@
 //
 // The stored account trails the live one by up to a second. A slice that starts past what the
 // sheet holds is kept aside (`ahead`) rather than dropped, and joins on as soon as the snapshot,
-// a replayed slice or the next poll reaches its offset.
+// a replayed slice or the next poll reaches its offset. Offsets are UTF-16 units, which is what
+// a JavaScript string's length counts, so the box counts them the same way.
 
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
@@ -91,9 +92,11 @@ export function useMealLive(
     mealId,
     text: EMPTY_LIVE,
   });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new run reopens the stream.
   useEffect(() => {
-    // A new meal, or the same one estimating again, starts from nothing: what an earlier
-    // stream held belongs to an estimate that is over.
+    // A new meal, the same one estimating again, or a new run of it (a stream that already
+    // ended does not restart by itself) starts from nothing: what an earlier stream held
+    // belongs to an estimate that is over.
     setLive({ mealId, text: EMPTY_LIVE });
     if (!estimating) return;
     const abort = new AbortController();
@@ -121,7 +124,7 @@ export function useMealLive(
       abort.abort();
       clearTimeout(timer);
     };
-  }, [mealId, estimating]);
+  }, [mealId, estimating, storedRun]);
   if (!estimating || live.mealId !== mealId) return stored;
   return shownText(stored, storedRun, live.text);
 }

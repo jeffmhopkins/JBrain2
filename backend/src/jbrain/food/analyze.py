@@ -28,6 +28,7 @@ import structlog
 from jbrain.agent.briefs import FEED_TAG, neutralize_boundary
 from jbrain.db.session import SessionContext
 from jbrain.food import refs
+from jbrain.food.live import units
 from jbrain.food.logic import Basis, ItemDraft, UsualRef, parse_estimate, ref_key
 from jbrain.llm import LlmImage, LlmRouter
 from jbrain.llm.promptfile import load_prompt
@@ -268,6 +269,9 @@ class Trace:
         self._live = live
         self._parts: list[str] = []
         self._size = 0
+        # The same length in UTF-16 units, the live view's offsets (`food.live.units`); the cap
+        # above stays in characters, as the stored account counts them.
+        self._units = 0
         self._dirty = False
         self._last = 0.0
 
@@ -281,7 +285,8 @@ class Trace:
             return
         text = text.replace("\x00", "")[:room]
         if self._live is not None:
-            self._live.push(self._size, text)
+            self._live.push(self._units, text)
+            self._units += units(text)
         self._parts.append(text)
         self._size += len(text)
         self._dirty = True

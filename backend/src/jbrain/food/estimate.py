@@ -182,7 +182,7 @@ class FoodEstimator:
             return
         trace = Trace(
             lambda text: self._repo.set_analysis(ctx, meal_id, text, inp.run),
-            live=LivePublisher(self._maker, ctx, meal_id, inp.run or 0),
+            live=LivePublisher(self._maker, ctx, inp.meal_id, inp.run or 0),
         )
         try:
             photos = [await self._blobs.get(sha) for sha, _ in inp.photos]
