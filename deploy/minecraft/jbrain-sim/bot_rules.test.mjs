@@ -112,6 +112,13 @@ test("what lies ahead of a direct move: a step, a drop, water, and lava, fire or
   assert.deepEqual(r.aheadOf(column({ [-1]: "minecraft:grass_block" })), { solid: false, step: false, drop: 0 });
   assert.deepEqual(r.aheadOf(column({ 0: "minecraft:stone" })), { solid: true, step: true, drop: 0 });
   assert.deepEqual(r.aheadOf(column({ 0: "minecraft:stone", 1: "minecraft:stone" })), { solid: true, step: false, drop: 0 });
+  // Leaves at head height over open feet: no body gets through, so it is a wall.
+  assert.deepEqual(r.aheadOf(column({ [-1]: "minecraft:grass_block", 1: "minecraft:oak_leaves" })), { solid: true, step: false, drop: 0 });
+  // Vines hang in the way but are walked through.
+  assert.deepEqual(r.aheadOf(column({ [-1]: "minecraft:grass_block", 0: "minecraft:vine", 1: "minecraft:vine" })), { solid: false, step: false, drop: 0 });
+  // Water 1 deep is waded; 2 deep is a hazard (a swimmer sank and drowned on the box).
+  assert.equal(r.aheadOf(column({ [-1]: "minecraft:water", [-2]: "minecraft:sand" })).hazard, undefined);
+  assert.deepEqual(r.aheadOf(column({ [-1]: "minecraft:water", [-2]: "minecraft:water" })), { hazard: true });
   assert.deepEqual(r.aheadOf(column({ [-4]: "minecraft:stone" })), { solid: false, step: false, drop: 3 });
   assert.equal(r.aheadOf(column({ [-5]: "minecraft:stone" })).drop, Infinity);
   // Ground cover is walked through; water is a floor, never a step.
@@ -180,10 +187,33 @@ test("a climb digs the headroom, then the face's two blocks above its foot, on t
   // An open foot block is no face to step onto.
   assert.equal(r.climbPlan({ x: 0.5, y: 64, z: 0.5 }, { x: -16, y: 64, z: 0 }, stone), null);
   assert.equal(r.climbPlan({ x: 0.5, y: 64, z: 0.5 }, { x: 0.5, y: 64, z: 0.5 }, stone), null);
+  // Open feet, leaves at the head: only that block is dug, and the bot walks on.
+  const low = (x, y, z) => (x === 1 && y === 65 ? "minecraft:oak_leaves" : "minecraft:air");
+  assert.deepEqual(r.climbPlan({ x: 0.5, y: 64, z: 0.5 }, { x: 16, y: 64, z: 0 }, low), {
+    col: { x: 1, z: 0 },
+    blocks: [{ x: 1, y: 65, z: 0 }],
+    flat: true,
+  });
   // Gravel over solid headroom would fall on the bot once dug; over open headroom it can't.
   const gravelOver = (open) => (x, y, z) => (x === 0 && y === 67 ? "minecraft:gravel" : x === 0 && y === 66 && !open ? "minecraft:dirt" : stone(x, y, z));
   assert.equal(r.climbPlan({ x: 0.5, y: 64, z: 0.5 }, { x: 16, y: 64, z: 0 }, gravelOver(false)), null);
   assert.notEqual(r.climbPlan({ x: 0.5, y: 64, z: 0.5 }, { x: 16, y: 64, z: 0 }, gravelOver(true)), null);
+});
+
+test("off a canopy, the leaf underfoot is dug only onto a floor at most 3 further down", () => {
+  const at = (floorY, under = "minecraft:oak_leaves", landing = "minecraft:grass_block") => (x, y, z) =>
+    y === 74 ? under : y === floorY ? landing : "minecraft:air";
+  const pos = { x: 0.5, y: 75, z: 0.5 };
+  assert.deepEqual(r.descendPlan(pos, at(73)).blocks, [{ x: 0, y: 74, z: 0 }]);
+  assert.notEqual(r.descendPlan(pos, at(70)), null);
+  assert.equal(r.descendPlan(pos, at(69)), null);
+  assert.equal(r.descendPlan(pos, at(73, "minecraft:stone")), null);
+  assert.equal(r.descendPlan(pos, at(72, "minecraft:oak_leaves", "minecraft:lava")), null);
+  // At a canopy's edge the leaf under a corner of the body holds it up.
+  const edge = (x, y, z) => (x === 0 && y === 74 ? "minecraft:oak_leaves" : y === 72 ? "minecraft:grass_block" : "minecraft:air");
+  assert.deepEqual(r.descendPlan({ x: -0.05, y: 75, z: 0.5 }, edge).blocks, [{ x: 0, y: 74, z: 0 }]);
+  // Another canopy layer below is a floor too.
+  assert.notEqual(r.descendPlan(pos, at(72, "minecraft:dark_oak_leaves", "minecraft:dark_oak_leaves")), null);
 });
 
 test("a climb digs only natural blocks with no lava, fire or water behind them", () => {

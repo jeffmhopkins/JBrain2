@@ -211,15 +211,17 @@ const climbBlocked = (b, loc) => {
   return tool.missing ? `needs a ${tool.missing}` : null;
 };
 
-/** A climb at the face ahead: its blocks, every one checked before the first is dug, or
- * null when there is no face to step onto or any of them may not be dug. */
-const climbStart = (b, to, tick) => {
-  const plan = R.climbPlan(b.location, to, (x, y, z) => b.dimension.getBlock({ x, y, z })?.typeId);
+/** A climb at the face ahead (or, `down`, off the canopy underfoot): its blocks, every
+ * one checked before the first is dug, or null when there is no face to step onto or any
+ * of them may not be dug. */
+const climbStart = (b, to, tick, down = false) => {
+  const idAt = (x, y, z) => b.dimension.getBlock({ x, y, z })?.typeId;
+  const plan = down ? R.descendPlan(b.location, idAt) : R.climbPlan(b.location, to, idAt);
   if (!plan) return null;
   for (const loc of plan.blocks) {
     if (!R.passable(b.dimension.getBlock(loc)?.typeId) && climbBlocked(b, loc)) return null;
   }
-  return { blocks: plan.blocks, start: tick, cur: null };
+  return { blocks: plan.blocks, start: tick, cur: null, down, flat: Boolean(plan.flat) };
 };
 
 /** One loop of a climb: a block being dug that is now open was taken; then the first
@@ -280,9 +282,23 @@ const walker = (target, arrived, tries = R.HOP_TRIES, turns = R.DETOUR_TURNS, di
     s.last = last;
     return { x: col.x, y, z: col.z };
   };
+  // On a canopy every way off is a fall: dig the leaf underfoot and drop a level.
+  const goDown = (b, tick) => {
+    const down = climb && s.climbs < R.CLIMBS_MAX ? climbStart(b, s.hop.to, tick, true) : null;
+    if (!down) return false;
+    b.stopMoving();
+    s.climbs += 1;
+    s.climb = down;
+    return true;
+  };
   const startDirect = (b, pos, tick) => {
     const to = plan(b, pos, 0);
     const first = R.directStep(R.directStart(to, pos, tick), { pos, tick, inWater: false, ...lookAhead(b, to) });
+    if (first.act === "fail" && first.why === "drop") {
+      s.hop = R.walkStart(to, pos, tick);
+      s.move = R.directStart(to, pos, tick);
+      if (goDown(b, tick)) return null;
+    }
     if (first.act === "fail") return fail(b);
     b.moveToLocation(to, { faceTarget: true });
     s.hop = R.walkStart(to, pos, tick);
@@ -305,8 +321,9 @@ const walker = (target, arrived, tries = R.HOP_TRIES, turns = R.DETOUR_TURNS, di
       const r = climbStep(b, s.climb, tick);
       if (r === "fail") return fail(b);
       if (r === "done") {
+        const up = !s.climb.down && !s.climb.flat;
         s.climb = null;
-        b.jump();
+        if (up) b.jump();
         b.moveToLocation(s.hop.to, { faceTarget: true });
         // The digging was no stall: the hop and the move count progress from here.
         s.hop = R.walkStart(s.hop.to, pos, tick);
@@ -316,6 +333,7 @@ const walker = (target, arrived, tries = R.HOP_TRIES, turns = R.DETOUR_TURNS, di
     }
     if (s.move) {
       const d = R.directStep(s.move, { pos, tick, inWater: Boolean(b.isInWater), ...lookAhead(b, s.hop.to) });
+      if (d.act === "fail" && d.why === "drop" && goDown(b, tick)) return null;
       if (d.act === "fail") return fail(b);
       s.move = d.walk;
       if (d.act === "jump") b.jump();

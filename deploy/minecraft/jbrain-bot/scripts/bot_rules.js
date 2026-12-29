@@ -285,9 +285,11 @@ export const shorter = (len) => Math.max(2, Math.floor(len / 2));
 const LEAVES = /_leaves$/;
 const AIRS = new Set(["air", "cave_air", "void_air", "light_block", "structure_void"]);
 // Ground cover a placement takes the place of, as the game does for a player. On the box
-// a forest floor was leaf litter wherever the bot stood, so no spot was ever empty.
+// a forest floor was leaf litter wherever the bot stood, so no spot was ever empty. Vines
+// too: they hang in a dark oak forest's every gap, and a walk read them as walls.
 const COVER = new Set([
   "short_grass", "fern", "dead_bush", "leaf_litter", "short_dry_grass", "snow_layer",
+  "vine", "glow_lichen", "hanging_roots",
 ]);
 
 /** The height to stand at in a column: above its topmost block, looking past leaves (a
@@ -334,7 +336,8 @@ const WATER = /^(flowing_)?water$/;
 export const passable = (id) => AIRS.has(bare(id)) || COVER.has(bare(id)) || WATER.test(bare(id));
 
 /** One column ahead of a direct move, read as `idAt(dy)` from foot height: { hazard } for
- * lava, fire or magma at the feet, the head or the floor it would land on; else `solid`
+ * lava, fire or magma at the feet, the head or the floor it would land on, or water 2 or
+ * more deep; else `solid`
  * (the foot block is), `step` (solid with open above: a 1-block step) and `drop`, how far
  * down the floor is, Infinity past DROP_MAX. Water counts as floor. */
 export const aheadOf = (idAt) => {
@@ -342,9 +345,14 @@ export const aheadOf = (idAt) => {
   const head = idAt(1);
   if (isHazard(foot) || isHazard(head)) return { hazard: true };
   if (!passable(foot)) return { solid: true, step: passable(head), drop: 0 };
+  // Open at the feet but not at the head (leaves under a canopy): no body gets through.
+  if (!passable(head)) return { solid: true, step: false, drop: 0 };
   for (let dy = 1; dy <= DROP_MAX + 1; dy++) {
     const id = idAt(-dy);
     if (isHazard(id)) return { hazard: true };
+    // Water over water is too deep to wade: on the box (2026-12-29) a swimmer jumping
+    // every step still sank in a lake and drowned.
+    if (WATER.test(bare(id)) && WATER.test(bare(idAt(-dy - 1)))) return { hazard: true };
     if (!AIRS.has(bare(id)) && !COVER.has(bare(id))) return { solid: false, step: false, drop: dy - 1 };
   }
   return { solid: false, step: false, drop: Infinity };
@@ -447,7 +455,12 @@ export const climbPlan = (pos, to, idAt) => {
   const dz = to.z - pos.z;
   if (dx === 0 && dz === 0) return null;
   const col = Math.abs(dx) >= Math.abs(dz) ? { x: x + Math.sign(dx), z } : { x, z: z + Math.sign(dz) };
-  if (passable(idAt(col.x, y, col.z))) return null;
+  if (passable(idAt(col.x, y, col.z))) {
+    // Open at the feet, shut at the head: the head block is dug and the bot walks on.
+    if (passable(idAt(col.x, y + 1, col.z))) return null;
+    if (GRAVITY.test(bare(idAt(col.x, y + 2, col.z)))) return null;
+    return { col, blocks: [{ x: col.x, y: y + 1, z: col.z }], flat: true };
+  }
   // Sand or gravel over the headroom would fall onto the bot's head once it is dug.
   if (!passable(idAt(x, y + 2, z)) && GRAVITY.test(bare(idAt(x, y + 3, z)))) return null;
   const blocks = [
@@ -456,6 +469,33 @@ export const climbPlan = (pos, to, idAt) => {
     { x: col.x, y: y + 2, z: col.z },
   ];
   return { col, blocks };
+};
+
+/** Down off a leaf canopy, from foot position `pos`: the leaf block under the bot to dig,
+ * when the floor below it is at most DROP_MAX further down and no hazard. Null when the
+ * bot stands on anything but leaves, or the fall would be longer. A drop ahead off a
+ * canopy is otherwise a dead end: every way off it is a fall. */
+export const descendPlan = (pos, idAt) => {
+  const y = Math.floor(pos.y);
+  // The block holding the bot up: under its center, or (at an edge, as on the box) under
+  // a corner of its body, half a body to each side.
+  const seen = new Set();
+  for (const [ox, oz] of [[0, 0], [SWEEP_SIDE, 0], [-SWEEP_SIDE, 0], [0, SWEEP_SIDE], [0, -SWEEP_SIDE], [SWEEP_SIDE, SWEEP_SIDE], [SWEEP_SIDE, -SWEEP_SIDE], [-SWEEP_SIDE, SWEEP_SIDE], [-SWEEP_SIDE, -SWEEP_SIDE]]) {
+    const x = Math.floor(pos.x + ox);
+    const z = Math.floor(pos.z + oz);
+    if (seen.has(`${x},${z}`)) continue;
+    seen.add(`${x},${z}`);
+    const under = bare(idAt(x, y - 1, z));
+    if (AIRS.has(under) || COVER.has(under)) continue;
+    if (!LEAVES.test(under)) return null;
+    for (let dy = 2; dy <= DROP_MAX + 2; dy++) {
+      const id = idAt(x, y - dy, z);
+      if (isHazard(id)) return null;
+      if (!AIRS.has(bare(id)) && !COVER.has(bare(id))) return { blocks: [{ x, y: y - 1, z }] };
+    }
+    return null;
+  }
+  return null;
 };
 
 /** Why the bot may not dig this block out of its way, or null if it may: only natural
