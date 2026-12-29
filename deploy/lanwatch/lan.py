@@ -296,8 +296,8 @@ def presence(
     send([t for t in targets if t not in answered])
     sleep(SETTLE_S - RENUDGE_S)
     # A device confirmed at the first read counts even if its entry aged to STALE since:
-    # the kernel does not re-probe an entry it confirmed under 5 s ago, so the second read
-    # can catch it in between, and that is not the device leaving.
+    # the second nudge skips what already answered, so nothing makes the kernel re-probe
+    # it, and an entry aging is not the device leaving.
     rows = [n for n in table() if n.index == lan.index] + first
     by_mac: dict[str, Neighbor] = {}
     for n in rows:
