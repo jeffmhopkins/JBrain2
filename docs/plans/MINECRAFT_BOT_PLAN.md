@@ -472,7 +472,7 @@ What B0 found on the box shapes the body:
     `moveToLocation` and jump, and swim across shallow water. It is built ahead of B1c,
     whose tunnels need it too: see "Built (walking fallback)" below.
   - Still to see: the client join (5), which waits on the owner.
-- **Built (walking fallback, 2026-12-29; waiting for the box):**
+- **Built (walking fallback, 2026-12-29; run on the box the same morning, below):**
   - When every heading at a length came back without a full path, and before the hop is
     halved, the walker tries one more heading: a **direct move** at the straight-line hop
     target with `moveToLocation(to, {faceTarget: true})`, which walks straight with no
@@ -505,7 +505,26 @@ What B0 found on the box shapes the body:
     and after a `jump()`; that a `jump()` every 5 ticks keeps a body swimming at the
     surface; and that `stopMoving` ends a `moveToLocation`.
   - On the box: the home test's B1b step 6 retakes the four trips that ended `stuck`.
-- **Built (B1b, 2026-12-28; waiting for the box):**
+- **What the box answered for B1b and the walking fallback (2026-12-29, test world slot 4,
+  nobody online, peaceful and then easy):**
+  - **`place` of a furnace** went to the bot's side, because the spot ahead was full: the
+    side fallback works.
+  - **`smelt raw_iron 3`** with coal made 3 iron ingots in 31 s. So a furnace answers
+    `minecraft:inventory`, a script-filled furnace lights and cooks, and the slot guess
+    (0 input, 1 fuel, 2 output) is right.
+  - **`attack husk`** killed a summoned husk in 5 hits and 6 s with a wooden sword; the bot
+    kept 18.5 health. `navigateToEntity` and `attackEntity` work under those names, and
+    `killed` came from a real death. `attack cow` and `attack villager` were refused.
+  - **The defend reflex**, with the bot standing idle, killed a husk that hit it, in 4
+    hits. So `entityHurt` names the mob as `damagingEntity`.
+  - **`follow`** is untested: it needs a real player online.
+  - **The walking fallback:** the same 4 trips again gave 1 of 4 arrived, as with the
+    detours alone. The other three stopped against stone faces 2 or more blocks high,
+    which a jump can't climb, after 16 to 40 blocks. So the next walking step is
+    climbing: dig a step into a face, or pillar up with a placed block, which B1c needs
+    anyway.
+
+- **Built (B1b, 2026-12-28; run on the box 2026-12-29, below):**
   - **`smelt {item, count}`** takes an input (`raw_iron`) or an output (`iron_ingot`, read
     as the input the bot has most of). Our table: iron, gold and copper ores and raw metals
     to ingots, sand and red sand to glass, cobblestone to stone, logs to charcoal, and raw
@@ -702,6 +721,11 @@ After B1b, since it builds on B1a's verbs (owner's direction, 2026-12-28).
       are easier for a small model.
     - `bot_attack` checks only the id's shape. The mob list stays the wrapper's and the
       pack's, which already refuse a mob off it.
+
+- **First on the box (2026-12-29):** the first goal ended `paused` in half a second,
+  because nobody but the bot was online, exactly as written. A goal the owner sends
+  through the debug route can now say `"alone": true` to play an empty test world. That
+  is a one-goal say-so with the same caps, not B2b's standing switch.
 
 ### B2b — Home base: a bot that lives in the world (owner, 2026-12-28)
 

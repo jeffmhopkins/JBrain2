@@ -493,6 +493,9 @@ async def minecraft_bot_result(
 
 class BotGoalIn(BaseModel):
     goal: str = Field(min_length=1, max_length=botbrain.GOAL_MAX_CHARS)
+    # Play even with no real player online. The bot is in a test world, and the caps
+    # (80 verbs, 20 minutes, 10 goals a day) still hold.
+    alone: bool = False
 
 
 def _brain(request: Request) -> botbrain.BotBrain:
@@ -507,10 +510,11 @@ async def minecraft_bot_goal(body: BotGoalIn, request: Request, _p: DebugDep) ->
     """Give the bot a goal: one headless `minecraft_bot` turn, played one verb at a time
     in the loaded test world. Answers at once with the run's id; read it back with
     `GET /bot/runs/{id}`. 409 while a goal runs (one at a time), 429 past 10 goals in 24
-    hours. Its model calls are listed as the debug token's, never as the owner's."""
+    hours. Its model calls are listed as the debug token's, never as the owner's. With
+    `alone`, it plays even with nobody online."""
     request.state.debug_detail = f"minecraft bot goal: {body.goal[:80]}"
     try:
-        return await _brain(request).start(body.goal, via=model_calls.DEBUG_TOKEN)
+        return await _brain(request).start(body.goal, via=model_calls.DEBUG_TOKEN, alone=body.alone)
     except botbrain.GoalRefused as exc:
         raise HTTPException(exc.status, exc.why) from exc
 
