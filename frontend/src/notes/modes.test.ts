@@ -42,7 +42,8 @@ describe("MODES", () => {
     expect(MODES.fullbrain.domain).toBeNull();
   });
 
-  it("gives Brain's box no hint", () => {
-    expect(MODES.fullbrain.placeholder).toBe("");
+  it("gives every tab's empty box a hint, and Brain's is not the old Talk it out line", () => {
+    for (const meta of Object.values(MODES)) expect(meta.placeholder).not.toBe("");
+    expect(MODES.fullbrain.placeholder).not.toMatch(/Talk it out/);
   });
 });
