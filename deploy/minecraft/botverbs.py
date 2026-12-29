@@ -44,6 +44,7 @@ VERBS = (
     "attack",
     "follow",
     "strip_mine",
+    "look",
 )
 STATUSES = ("running", "done", "failed", "refused")
 FINAL = ("done", "failed", "refused")
@@ -66,6 +67,22 @@ STRIP_DOWN_MAX = 48
 STRIP_LENGTH_MAX = 32
 BRANCH_LEN_MAX = 4
 ORES_MAX = 32
+# A look's box (bot_rules.js lookArgs) and its view parts (§B3).
+LOOK_RANGE = {
+    "ahead": (4, 48),
+    "behind": (0, 8),
+    "side": (2, 16),
+    "up": (2, 12),
+    "down": (2, 12),
+}
+LOOK_BLOCKS_MAX = 25_600
+VIEW_PART_MAX = 1700
+VIEW_PARTS_MAX = 32
+VIEW_ENTITIES_MAX = 32
+VIEWS_KEPT = 4
+# The palette characters, as the pack's PAL: printable ASCII but base36 digits and the
+# two JSON escapes.
+PAL = "".join(chr(c) for c in range(32, 127) if not re.match(r'[0-9a-z"\\]', chr(c)))
 # The results kept: a few minutes of verbs, enough for a goal's polling to catch up.
 KEEP = 64
 TTL_S = 600.0
@@ -171,6 +188,7 @@ _ARGS: dict[str, frozenset[str]] = {
     "attack": frozenset({"mob"}),
     "follow": frozenset({"player"}),
     "strip_mine": frozenset({"dir", "down", "length", "branch_every", "branch_len"}),
+    "look": frozenset(LOOK_RANGE),
 }
 
 
@@ -221,7 +239,24 @@ def check_verb(verb: Any, args: Any) -> dict[str, Any]:
         return {"player": _gamertag(args.get("player"))}
     if verb == "strip_mine":
         return _strip_mine(args)
+    if verb == "look":
+        return _look(args)
     return {}
+
+
+def _look(args: dict[str, Any]) -> dict[str, Any]:
+    out = {k: _whole(args.get(k, d), k, lo, hi) for k, (lo, hi), d in _look_rows()}
+    size = (out["ahead"] + out["behind"] + 1) * (out["up"] + out["down"] + 1)
+    if size * (2 * out["side"] + 1) > LOOK_BLOCKS_MAX:
+        raise ValueError(f"a look is at most {LOOK_BLOCKS_MAX} blocks")
+    return out
+
+
+_LOOK_DEFAULT = {"ahead": 32, "behind": 8, "side": 12, "up": 10, "down": 6}
+
+
+def _look_rows() -> list[tuple[str, tuple[int, int], int]]:
+    return [(k, r, _LOOK_DEFAULT[k]) for k, r in LOOK_RANGE.items()]
 
 
 def _whole(v: Any, what: str, lo: int, hi: int) -> int:
@@ -465,6 +500,77 @@ def result_fields(data: Any) -> dict[str, Any] | None:
     return out
 
 
+# ---- views (§B3) ---------------------------------------------------------------------
+
+_RUN = re.compile(r"(.)([0-9a-z]*)", re.S)
+
+
+def _coord(v: Any, lo: float = -COORD_MAX, hi: float = COORD_MAX) -> float | None:
+    n = _number(v)
+    return n if n is not None and lo <= n <= hi else None
+
+
+def check_view(data: Any) -> dict[str, Any] | None:
+    """A whole view as the pack sent it, every field held to its shape, or None. The
+    runs must decode to exactly the box, in palette characters the palette has."""
+    if not isinstance(data, dict):
+        return None
+    o, size, pal, runs = data.get("o"), data.get("s"), data.get("p"), data.get("r")
+    if not isinstance(o, list) or not isinstance(size, list):
+        return None
+    if not len(o) == len(size) == 3:
+        return None
+    if not all(isinstance(v, int) and not isinstance(v, bool) for v in o + size):
+        return None
+    if not all(abs(v) <= COORD_MAX for v in o) or not Y_MIN - 16 <= o[1] <= Y_MAX:
+        return None
+    if not all(1 <= v <= 97 for v in size) or math.prod(size) > LOOK_BLOCKS_MAX:
+        return None
+    if not isinstance(pal, list) or not 1 <= len(pal) <= len(PAL):
+        return None
+    ids = [_id(p) if p != "other" else "other" for p in pal]
+    if any(i is None for i in ids) or not isinstance(runs, str):
+        return None
+    total = 0
+    for m in _RUN.finditer(runs):
+        idx = PAL.find(m.group(1))
+        if idx < 0 or idx >= len(ids):
+            return None
+        total += int(m.group(2), 36) if m.group(2) else 1
+        if total > LOOK_BLOCKS_MAX:
+            return None
+    if total != math.prod(size):
+        return None
+    bot = data.get("bot")
+    if not isinstance(bot, dict):
+        return None
+    pos = [_coord(bot.get(k)) for k in ("x", "y", "z")]
+    d = bot.get("d")
+    if None in pos or not isinstance(d, list) or len(d) != 3:
+        return None
+    look = [_coord(v, -1.0001, 1.0001) for v in d]
+    if None in look:
+        return None
+    ents = []
+    for e in data.get("ents") or []:
+        if not isinstance(e, dict) or len(ents) >= VIEW_ENTITIES_MAX:
+            continue
+        kind = _id(e.get("k"))
+        at = [_coord(e.get(k)) for k in ("x", "y", "z")]
+        if kind and None not in at:
+            ents.append({"k": kind, "x": at[0], "y": at[1], "z": at[2]})
+    t = _int(data.get("t"))
+    return {
+        "o": o,
+        "s": size,
+        "p": ids,
+        "r": runs,
+        "bot": {"x": pos[0], "y": pos[1], "z": pos[2], "d": look},
+        "ents": ents,
+        "t": t if t is not None and t < 24_000 else 0,
+    }
+
+
 class BotResults:
     """The verbs this wrapper issued and what the pack said about each."""
 
@@ -480,6 +586,10 @@ class BotResults:
         self.entity: str | None = None
         self._bodies: collections.deque[str] = collections.deque(maxlen=BODIES_KEPT)
         self.last_obs: dict[str, Any] | None = None
+        # Views of `look`s, by verb id, newest last.
+        self._views: collections.OrderedDict[str, dict[str, Any]] = (
+            collections.OrderedDict()
+        )
 
     def issue(self, verb: str) -> str:
         """A fresh random id for a verb about to be sent."""
@@ -528,6 +638,49 @@ class BotResults:
             self._note(entry["verb"], fields)
             self._cv.notify_all()
         return True
+
+    def offer_view(self, raw: str) -> bool:
+        """A strictly-matched view part. Taken only for an outstanding `look` this
+        wrapper issued, in order, within the part caps; the view counts once its last
+        part has landed and the whole checks out."""
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            return False
+        if not isinstance(data, dict) or data.get("ev") != "view":
+            return False
+        vid, part, of, chunk = (data.get(k) for k in ("id", "part", "of", "data"))
+        if not isinstance(vid, str) or not isinstance(chunk, str):
+            return False
+        if not (isinstance(part, int) and isinstance(of, int) and 0 <= part < of):
+            return False
+        if of > VIEW_PARTS_MAX or len(chunk) > VIEW_PART_MAX:
+            return False
+        with self._cv:
+            entry = self._entries.get(vid)
+            if entry is None or entry["verb"] != "look" or entry["status"] in FINAL:
+                return False
+            got = entry.setdefault("_parts", [])
+            if part != len(got) or entry.setdefault("_of", of) != of:
+                entry.pop("_parts", None)
+                return False
+            got.append(chunk)
+            if len(got) == of:
+                entry.pop("_parts")
+                try:
+                    view = check_view(json.loads("".join(got)))
+                except ValueError:
+                    view = None
+                if view is not None:
+                    self._views[vid] = view
+                    while len(self._views) > VIEWS_KEPT:
+                        self._views.popitem(last=False)
+            self._cv.notify_all()
+        return True
+
+    def view(self, vid: str) -> dict[str, Any] | None:
+        with self._cv:
+            return self._views.get(vid)
 
     def _note(self, verb: str, fields: dict[str, Any]) -> None:
         if fields.get("entity") and fields["status"] == "done":

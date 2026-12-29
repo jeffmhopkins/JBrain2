@@ -18,7 +18,7 @@ from fastapi import HTTPException
 
 from jbrain.api import debug_minecraft as mc
 from jbrain.minecraft import client as mc_client
-from jbrain.minecraft import visited
+from jbrain.minecraft import render, visited
 
 SETTINGS: Any = SimpleNamespace(
     minecraft_url="http://host.docker.internal:19180",
@@ -1017,3 +1017,41 @@ async def test_a_pack_push_goes_to_the_sidecar_only_for_the_bot_world(sidecar) -
 def test_a_pack_push_takes_only_plain_scripts(files: dict[str, str]) -> None:
     with pytest.raises(ValueError):
         mc.BotPackIn(files=files)
+
+
+async def test_a_look_renders_the_bots_view_as_a_png(sidecar) -> None:
+    seen, replies = sidecar
+    replies["/worlds"] = _worlds(BOT_LAB)
+    replies["/bot/verb"] = httpx.Response(200, json={"id": VID, "result": {"status": "running"}})
+    replies[f"/bot/result/{VID}"] = httpx.Response(200, json={"status": "done", "count": 1})
+    pal = render.PAL
+    view = {
+        "o": [-1, 63, -1],
+        "s": [3, 3, 3],
+        "p": ["grass_block", "air"],
+        "r": f"{pal[0]}9{pal[1]}i",
+        "c": [[95, 159, 53], None],
+        "clear": [False, False],
+        "bot": {"x": 0.5, "y": 64, "z": 0.5, "d": [0, 0, -1]},
+        "ents": [],
+        "t": 6000,
+    }
+    replies[f"/bot/view/{VID}"] = httpx.Response(200, json=view)
+    req = _bot_req()
+    out = await mc.minecraft_bot_look(mc.BotLookIn(camera="chase"), req, SETTINGS, PRINCIPAL)
+    assert out.media_type == "image/png" and bytes(out.body).startswith(b"\x89PNG")
+    assert _writes(seen) == [("/bot/verb", {"verb": "look", "args": {}})]
+    assert req.state.debug_detail == "minecraft bot look chase"
+    # A look that didn't finish is a 409 with the pack's reason.
+    replies[f"/bot/result/{VID}"] = httpx.Response(
+        200, json={"status": "refused", "why": "too varied: a smaller look fits"}
+    )
+    with pytest.raises(HTTPException) as exc:
+        await mc.minecraft_bot_look(mc.BotLookIn(), _bot_req(), SETTINGS, PRINCIPAL)
+    assert exc.value.status_code == 409 and "too varied" in str(exc.value.detail)
+    # Not the bot's world: no look is sent.
+    replies["/worlds"] = _worlds({"id": "slot1", "name": "Castle Hill", "exists": True})
+    seen.clear()
+    with pytest.raises(HTTPException):
+        await mc.minecraft_bot_look(mc.BotLookIn(), _bot_req(), SETTINGS, PRINCIPAL)
+    assert _writes(seen) == []

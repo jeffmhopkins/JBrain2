@@ -13,6 +13,7 @@ token — snapshots are listed, not downloaded, the same rule as `/debug/backup`
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from typing import Annotated, Any, Literal, cast
 
@@ -25,7 +26,7 @@ from jbrain.api.deps import DebugDep, SettingsDep
 from jbrain.api.minecraft import WORLD_JOB_TIMEOUT_S
 from jbrain.config import Settings
 from jbrain.minecraft import bot as mc_bot
-from jbrain.minecraft import botbrain, markers, scans, timeline, travel, visited
+from jbrain.minecraft import botbrain, markers, render, scans, timeline, travel, visited
 from jbrain.minecraft import client as mc
 
 router = APIRouter(prefix="/debug/minecraft")
@@ -430,6 +431,7 @@ BotVerb = Literal[
     "smelt",
     "attack",
     "follow",
+    "strip_mine",
 ]
 _VERB_ID = mc_bot.VERB_ID
 BOT_WAIT_MAX_S = mc_bot.WAIT_MAX_S
@@ -489,6 +491,26 @@ async def minecraft_bot_result(
         params={"wait_s": wait_s},
         timeout_s=wait_s + SIDECAR_TIMEOUT_S,
     )
+
+
+class BotLookIn(BaseModel):
+    camera: Literal["pov", "chase"] = "pov"
+    # The box's sizes (the wrapper checks them); unset ones take the pack's defaults.
+    args: dict[str, int] = Field(default_factory=dict, max_length=5)
+
+
+@router.post("/bot/look")
+async def minecraft_bot_look(
+    body: BotLookIn, request: Request, settings: SettingsDep, _p: DebugDep
+) -> Response:
+    """A picture from the bot's camera now (§B3): the blocks around it, read live and drawn
+    by the box's own renderer, from its eyes (`pov`) or behind it (`chase`). A PNG. 409
+    unless the loaded world is a test world with the bot on and the bot is up."""
+    request.state.debug_detail = f"minecraft bot look {body.camera}"
+    await mc_bot.bot_world(settings)
+    view = await mc_bot.look(settings, body.args)
+    png = await asyncio.to_thread(render.render_bytes, view, body.camera)
+    return Response(png, media_type="image/png")
 
 
 # A push's files, as the sidecar takes them: plain scripts in the pack's scripts/ folder.

@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import re
 from typing import Any
@@ -36,6 +37,11 @@ WAIT_MAX_S = 20.0
 PROTECT_TIMEOUT_S = 60.0
 # The observe that fixes where the protected points are sent for answers in a tick or two.
 OBSERVE_WAIT_S = 5.0
+# A look's box is read in under 2 s of ticks; past this the server is struggling.
+LOOK_WAIT_S = 8.0
+# One look at a time box-wide (the pack reads one at a time), whoever asks: the debug
+# route, the model's bot_look, a goal's time-lapse.
+_look_lock = asyncio.Lock()
 
 
 def protected_points(
@@ -209,3 +215,21 @@ async def send_verb(
         with contextlib.suppress(HTTPException, httpx.HTTPError, ValueError):
             await send_protected(settings, maker, folder)
     return await mc.call(settings, "POST", "/bot/verb", json={"verb": verb, "args": args})
+
+
+async def look(settings: Any, args: dict[str, Any] | None = None) -> dict[str, Any]:
+    """A fresh view of the blocks around the bot (§B3): sends a `look`, waits for the pack
+    to read and send its box, and answers the wrapper's checked view with its flat
+    colors. 409 when it couldn't (no bot, too varied); the wrapper checks the box's
+    sizes."""
+    async with _look_lock:
+        sent = await mc.call(
+            settings, "POST", "/bot/verb", json={"verb": "look", "args": args or {}}
+        )
+        vid = sent.get("id")
+        if not isinstance(vid, str) or not re.fullmatch(VERB_ID, vid):
+            raise HTTPException(502, "the wrapper didn't take the look")
+        got = await result(settings, vid, LOOK_WAIT_S)
+        if got.get("status") != "done":
+            raise HTTPException(409, f"no view: {got.get('why') or got.get('status')}")
+        return await mc.call(settings, "GET", f"/bot/view/{vid}")
