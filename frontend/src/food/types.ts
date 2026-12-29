@@ -50,6 +50,9 @@ export interface Meal {
   favourite?: boolean;
   /** That favorite, while it exists (the box clears it when the favorite is deleted). */
   favourite_id?: string | null;
+  /** Which estimate `analysis` belongs to; a retext or Try again starts another. Absent from an
+   *  older box. */
+  estimate_run?: number;
 }
 
 /** The owner's own last 7 complete days at this hour (box `food/typical.py`): never a goal. */

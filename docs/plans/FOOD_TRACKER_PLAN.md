@@ -1464,11 +1464,20 @@ As built (`food/analyze.py`, migration `food_meal_analysis`):
   `food/live.py` crosses that boundary with Postgres NOTIFY. The worker's `Trace` hands every
   piece it keeps to a `LivePublisher`, which sends what is new about every 50 ms with
   `pg_notify` on the meal's RLS-scoped session, split under NOTIFY's 8000-byte limit. The api
-  holds one LISTEN connection (`LiveHub`, opened with the first subscriber, reopened after a
+  holds one LISTEN connection for its life (`LiveHub`, probed every 30 s and reopened after a
   drop) and fans the slices out by meal to `GET /meals/{id}/live`, which first reads the meal
-  under the caller's own scope, since NOTIFY sits beneath RLS. The sheet (`food/mealLive.ts`)
-  folds the slices by offset, ignoring a repeat and leaving a gap for the stored account to
-  fill, and draws them with chat's word fade (`streamFade.ts`). The 2 s poll stays underneath,
+  under the caller's own scope, since NOTIFY sits beneath RLS.
+  - **Opening mid-estimate.** The stored account trails the live one by up to a second, so the
+    hub keeps each meal's current run (up to 48,000 characters, 16 meals) and replays it after
+    the snapshot. The sheet (`food/mealLive.ts`) folds slices by offset: it ignores a repeat,
+    and keeps a slice past a hole aside until the snapshot, a replayed slice or the next poll
+    reaches it.
+  - **A retext or Try again mid-estimate** bumps `estimate_run` while the meal stays
+    `estimating`. The stream notices the new run on its 2 s recheck and starts over with that
+    run's snapshot and replay. The sheet shows live text only while its run matches the meal's
+    `estimate_run`, which `GET /meals/{id}` now carries.
+  - It is drawn with chat's word fade (`streamFade.ts`), and a turn's last words are sent the
+    moment the turn is whole, not held behind the tool it calls. The 2 s poll stays underneath,
   so a dropped or unavailable stream costs only smoothness, and the sheet retries the stream
   every 3 s. The stored account is written exactly as before. The single call's reasoning still
   lands whole when it answers, because that call does not stream.

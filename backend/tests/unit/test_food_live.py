@@ -25,6 +25,16 @@ def test_a_slice_too_big_for_one_notify_splits_in_order() -> None:
 def test_a_malformed_payload_is_dropped() -> None:
     assert live.parse("not json") is None
     assert live.parse('{"m": "x"}') is None
+    for bad in (
+        '{"m":"x","r":1,"o":-1,"t":"a"}',
+        '{"m":"x","r":"1","o":0,"t":"a"}',
+        '{"m":"x","r":true,"o":0,"t":"a"}',
+        '{"m":"x","r":1,"o":1e400,"t":"a"}',
+        '{"m":"x","r":1,"o":0,"t":5}',
+        '{"m":"x","r":1,"o":' + "9" * 5000 + ',"t":"a"}',
+    ):
+        assert live.parse(bad) is None, bad
+    assert live.parse('{"m":"x","r":1,"o":0,"t":"a"}') == live.Slice("x", 1, 0, "a")
 
 
 class _Notified:
@@ -132,3 +142,28 @@ def test_the_hub_hands_each_sheet_only_its_own_meal() -> None:
     assert [mine.get_nowait().text for _ in range(mine.qsize())] == ["1", "2"]
     hub.unsubscribe(mine)
     assert hub.subscriber_count == 1
+
+
+def test_the_hub_remembers_a_meal_s_current_run_for_a_late_sheet() -> None:
+    hub = live.LiveHub(engine=None)  # type: ignore[arg-type]
+    hub.deliver(live.Slice("m", 1, 0, "old run").payload())
+    hub.deliver(live.Slice("m", 2, 0, "Two ").payload())
+    hub.deliver(live.Slice("m", 2, 4, "eggs").payload())
+    # A straggler from the run a retext replaced changes nothing.
+    hub.deliver(live.Slice("m", 1, 7, " late").payload())
+    assert [p.text for p in hub.recent("m", 2)] == ["Two ", "eggs"]
+    assert hub.recent("m", 1) == [] and hub.recent("other", 2) == []
+
+
+def test_the_hub_s_memory_is_bounded() -> None:
+    hub = live.LiveHub(engine=None)  # type: ignore[arg-type]
+    chunk = "x" * 1000
+    for i in range(live.RECENT_CHARS // 1000 + 10):
+        hub.deliver(live.Slice("m", 1, i * 1000, chunk).payload())
+    kept = hub.recent("m", 1)
+    assert sum(len(p.text) for p in kept) <= live.RECENT_CHARS
+    assert kept[-1].offset == (live.RECENT_CHARS // 1000 + 9) * 1000
+    for i in range(live.RECENT_MEALS + 3):
+        hub.deliver(live.Slice(f"meal-{i}", 1, 0, "a").payload())
+    assert hub.recent("m", 1) == []
+    assert hub.recent(f"meal-{live.RECENT_MEALS + 2}", 1)

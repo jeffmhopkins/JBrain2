@@ -194,6 +194,7 @@ def meal_out(meal: FoodMeal, *, analysis: bool = True) -> MealOut:
         status=meal.status,  # type: ignore[arg-type]  # the column's CHECK holds it to the three
         photo_attachment_id=str(meal.photo_attachment_id) if meal.photo_attachment_id else None,
         photo_attachment_ids=_photo_ids(meal),
+        estimate_run=meal.estimate_run or 0,
         kcal=meal.kcal,
         protein_g=meal.protein_g,
         carbs_g=meal.carbs_g,

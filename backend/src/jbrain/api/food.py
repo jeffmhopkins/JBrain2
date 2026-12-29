@@ -10,7 +10,8 @@ nothing ingests it, and it is announced only when `POST /meals/{id}/approve` log
 
 import asyncio
 import json
-from collections.abc import AsyncIterator
+import uuid
+from collections.abc import AsyncGenerator, AsyncIterator
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Annotated, cast
 
@@ -42,7 +43,7 @@ from jbrain.auth.service import PrincipalInfo
 from jbrain.db.session import SessionContext
 from jbrain.food import capture, refs
 from jbrain.food.capture import CaptureBusy, CaptureDeleted, StoredPhoto
-from jbrain.food.live import LiveHub, Slice
+from jbrain.food.live import LiveHub
 from jbrain.food.logic import (
     MAX_GRAMS,
     MAX_KCAL,
@@ -303,28 +304,41 @@ def _sse(event: dict[str, object]) -> bytes:
 
 
 async def _live_events(
-    hub: LiveHub, food: FoodRepo, ctx: SessionContext, meal_id: str, queue: asyncio.Queue[Slice]
-) -> AsyncIterator[bytes]:
+    hub: LiveHub, food: FoodRepo, ctx: SessionContext, meal_id: str
+) -> AsyncGenerator[bytes]:
+    # Subscribed inside the generator, so its `finally` is the one place it is undone: a
+    # response that is never iterated holds no subscription.
+    queue = hub.subscribe(meal_id)
     try:
         if not await hub.ready():
             yield _sse({"type": "unavailable"})
             return
         # Read AFTER subscribing, so nothing lands between the snapshot and the first slice;
-        # a slice the snapshot already holds is told apart by its offset.
+        # a slice the snapshot or the replay already holds is told apart by its offset.
         state = await food.live_state(ctx, meal_id)
         if state is None:
             yield _sse({"type": "end"})
             return
-        yield _sse({"type": "snapshot", "run": state.run, "text": state.analysis})
         loop = asyncio.get_running_loop()
         checked = quiet = loop.time()
-        while state.status == "estimating":
+        run: int | None = None
+        while True:
+            if state.run != run:
+                # A first read, or a retext or Try again that started another estimate while
+                # the meal stayed `estimating`: begin again from that run's own account.
+                run = state.run
+                yield _sse({"type": "snapshot", "run": run, "text": state.analysis})
+                for piece in hub.recent(meal_id, run):
+                    yield _sse(piece.wire())
+                quiet = loop.time()
+            if state.status != "estimating":
+                break
             try:
                 piece = await asyncio.wait_for(queue.get(), timeout=LIVE_STATUS_S)
             except TimeoutError:
                 piece = None
             now = loop.time()
-            if piece is not None and piece.run == state.run:
+            if piece is not None and piece.run == run:
                 yield _sse(piece.wire())
                 quiet = now
             elif now - quiet >= LIVE_KEEPALIVE_S:
@@ -343,15 +357,20 @@ async def meal_live(
     meal_id: str, request: Request, principal: PrincipalDep, food: FoodRepoDep
 ) -> StreamingResponse:
     """The estimate's reasoning as the worker writes it (`food.live`): a `snapshot` of the
-    stored account, then `delta`s each with its offset into it, then `end` once the meal is
-    no longer estimating. `unavailable` means no live feed right now; the sheet polls."""
+    stored account and the slices heard since, then `delta`s each with its offset into it, a
+    fresh `snapshot` if the meal is asked again, and `end` once it is no longer estimating.
+    `unavailable` means no live feed right now; the sheet polls."""
+    try:
+        # The hub matches slices by this string, so it must be the worker's spelling of it.
+        meal_id = str(uuid.UUID(meal_id))
+    except ValueError:
+        raise HTTPException(status_code=404, detail="meal not found") from None
     ctx = ctx_for(principal)
     if await food.live_state(ctx, meal_id) is None:
         raise HTTPException(status_code=404, detail="meal not found")
     hub = cast(LiveHub, request.app.state.food_live)
-    queue = hub.subscribe(meal_id)
     return StreamingResponse(
-        _live_events(hub, food, ctx, meal_id, queue),
+        _live_events(hub, food, ctx, meal_id),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )

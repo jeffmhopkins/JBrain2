@@ -14,6 +14,9 @@ caller's own scope before it subscribes. Nothing here is a source of truth: the 
 falls back to polling it.
 
 A slice carries its offset into the account, so a subscriber can tell a repeat from a gap.
+The stored account trails the live one by up to a second, so a sheet that opens mid-estimate
+is sent the stored snapshot and then the hub's recent slices of that run, which carry it from
+wherever the snapshot stops.
 """
 
 from __future__ import annotations
@@ -22,8 +25,9 @@ import asyncio
 import contextlib
 import json
 import time
+from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import structlog
@@ -44,12 +48,21 @@ MAX_PAYLOAD_BYTES = 7000
 RELISTEN_S = 2.0
 # How long a new subscriber waits for the LISTEN before it is told to poll instead.
 READY_S = 5.0
+# A quiet LISTEN connection is probed this often, so one the network dropped without a word
+# is noticed and reopened rather than trusted.
+HEARTBEAT_S = 30.0
+# What the hub remembers of each meal's current run, so a sheet opened (or reconnected)
+# mid-estimate is replayed what the stored account, written once a second, has not caught up
+# to. The whole account fits (`analyze.MAX_TRACE`); a few meals at once is the most a person
+# has estimating.
+RECENT_CHARS = 48_000
+RECENT_MEALS = 16
 
 
 @dataclass(frozen=True)
 class Slice:
     meal_id: str
-    run: int | None
+    run: int
     offset: int
     text: str
 
@@ -76,10 +89,19 @@ def split(piece: Slice) -> list[Slice]:
 
 
 def parse(payload: str) -> Slice | None:
+    """A slice off the channel, or None for anything malformed: the channel is the database's,
+    so what arrives on it is checked rather than trusted."""
     try:
         raw = json.loads(payload)
-        return Slice(str(raw["m"]), raw.get("r"), int(raw["o"]), str(raw["t"]))
-    except (ValueError, KeyError, TypeError):
+        run, offset, text_ = raw["r"], raw["o"], raw["t"]
+        if not isinstance(run, int) or isinstance(run, bool):
+            return None
+        if not isinstance(offset, int) or isinstance(offset, bool) or offset < 0:
+            return None
+        if not isinstance(text_, str):
+            return None
+        return Slice(str(raw["m"]), run, offset, text_)
+    except (ValueError, KeyError, TypeError, OverflowError):
         return None
 
 
@@ -93,7 +115,7 @@ class LivePublisher:
         maker: async_sessionmaker[AsyncSession],
         ctx: SessionContext,
         meal_id: str,
-        run: int | None,
+        run: int,
         clock: Callable[[], float] = time.monotonic,
     ):
         self._maker = maker
@@ -124,6 +146,8 @@ class LivePublisher:
         self._offset += len(whole.text)
         self._buf = []
         try:
+            # On the meal's RLS-scoped session like every other write of the job, though
+            # pg_notify reads no table: one path for the worker's database use, not two.
             async with scoped_session(self._maker, self._ctx) as session:
                 for piece in split(whole):
                     await session.execute(
@@ -136,26 +160,45 @@ class LivePublisher:
                 log.warning("food.live_publish_failed", meal_id=self._meal_id, error=repr(exc))
 
 
+@dataclass
+class _Recent:
+    run: int
+    slices: deque[Slice] = field(default_factory=deque)
+    chars: int = 0
+
+
 class LiveHub:
     """The api's half: one LISTEN connection, fanned out to each subscribed sheet's bounded
-    queue. A slow sheet loses its oldest slices (it sees the gap by offset and polls), and the
-    listener never blocks on a subscriber. The connection opens with the first subscriber and
-    reopens after a drop."""
+    queue. A slow sheet loses its oldest slices (it sees the gap by offset and the stored
+    account fills it), and the listener never blocks on a subscriber.
+
+    `start()` keeps the LISTEN up for the app's life, so the hub has heard a meal's estimate
+    from its first slice and can replay it (`recent`) to a sheet opened halfway through.
+    Without it the connection opens with the first subscriber and closes with the last."""
 
     def __init__(self, engine: AsyncEngine, maxsize: int = 512):
         self._engine = engine
         self._maxsize = maxsize
         self._subscribers: dict[asyncio.Queue[Slice], str] = {}
+        self._recent: dict[str, _Recent] = {}
         self._task: asyncio.Task[None] | None = None
         self._listening = asyncio.Event()
+        self._persistent = False
+
+    def start(self) -> None:
+        self._persistent = True
+        self._ensure()
+
+    def _ensure(self) -> None:
+        if self._task is None or self._task.done():
+            self._task = asyncio.create_task(self._listen())
 
     def subscribe(self, meal_id: str) -> asyncio.Queue[Slice]:
         """A queue of `meal_id`'s slices. The caller has already read the meal under its own
         RLS scope: this hub never checks, because NOTIFY is beneath RLS."""
         q: asyncio.Queue[Slice] = asyncio.Queue(maxsize=self._maxsize)
         self._subscribers[q] = meal_id
-        if self._task is None or self._task.done():
-            self._task = asyncio.create_task(self._listen())
+        self._ensure()
         return q
 
     def unsubscribe(self, q: asyncio.Queue[Slice]) -> None:
@@ -165,16 +208,38 @@ class LiveHub:
     def subscriber_count(self) -> int:
         return len(self._subscribers)
 
+    def recent(self, meal_id: str, run: int) -> list[Slice]:
+        """What this hub heard of `meal_id`'s estimate run `run`, oldest first."""
+        kept = self._recent.get(meal_id)
+        return list(kept.slices) if kept is not None and kept.run == run else []
+
     async def ready(self, wait_s: float = READY_S) -> bool:
         """Whether the LISTEN is in place, waiting up to `wait_s` for it."""
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(self._listening.wait(), wait_s)
         return self._listening.is_set()
 
+    def _remember(self, piece: Slice) -> None:
+        kept = self._recent.get(piece.meal_id)
+        if kept is not None and piece.run < kept.run:
+            return
+        if kept is None or piece.run > kept.run:
+            kept = _Recent(piece.run)
+        # Re-inserted, so the dict's order is least recently heard first.
+        self._recent.pop(piece.meal_id, None)
+        self._recent[piece.meal_id] = kept
+        kept.slices.append(piece)
+        kept.chars += len(piece.text)
+        while kept.chars > RECENT_CHARS and len(kept.slices) > 1:
+            kept.chars -= len(kept.slices.popleft().text)
+        while len(self._recent) > RECENT_MEALS:
+            self._recent.pop(next(iter(self._recent)))
+
     def deliver(self, payload: str) -> None:
         piece = parse(payload)
         if piece is None:
             return
+        self._remember(piece)
         for q, meal_id in list(self._subscribers.items()):
             if meal_id != piece.meal_id:
                 continue
@@ -183,6 +248,9 @@ class LiveHub:
                     q.get_nowait()
             with contextlib.suppress(asyncio.QueueFull):
                 q.put_nowait(piece)
+
+    def _wanted(self) -> bool:
+        return self._persistent or bool(self._subscribers)
 
     async def _listen(self) -> None:
         while True:
@@ -193,7 +261,7 @@ class LiveHub:
             except Exception as exc:  # noqa: BLE001 — a dropped LISTEN is retried; sheets poll
                 log.warning("food.live_listen_failed", error=repr(exc))
             self._listening.clear()
-            if not self._subscribers:
+            if not self._wanted():
                 return
             await asyncio.sleep(RELISTEN_S)
 
@@ -208,20 +276,31 @@ class LiveHub:
             def on_notify(_conn: object, _pid: int, _channel: str, payload: str) -> None:
                 self.deliver(payload)
 
+            def on_close(_conn: object) -> None:
+                lost.set()
+
             await driver.add_listener(CHANNEL, on_notify)
-            driver.add_termination_listener(lambda _c: lost.set())
+            driver.add_termination_listener(on_close)
             self._listening.set()
+            loop = asyncio.get_running_loop()
+            probed = loop.time()
             try:
-                while self._subscribers and not lost.is_set():
+                while self._wanted() and not lost.is_set():
                     with contextlib.suppress(TimeoutError):
                         await asyncio.wait_for(lost.wait(), timeout=RELISTEN_S)
+                    if loop.time() - probed >= HEARTBEAT_S and not lost.is_set():
+                        probed = loop.time()
+                        await asyncio.wait_for(driver.execute("SELECT 1"), timeout=RELISTEN_S)
             finally:
+                with contextlib.suppress(Exception):
+                    driver.remove_termination_listener(on_close)
                 with contextlib.suppress(Exception):
                     await driver.remove_listener(CHANNEL, on_notify)
             if lost.is_set():
                 raise ConnectionError("the LISTEN connection closed")
 
     async def close(self) -> None:
+        self._persistent = False
         self._subscribers.clear()
         if self._task is not None:
             self._task.cancel()

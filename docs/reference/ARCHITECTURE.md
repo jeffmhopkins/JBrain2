@@ -38,7 +38,7 @@ phone-location spine (`mqtt` + `mqtt-ingest`), and the tunnel (`cloudflared`).
 
 The worker and the api share nothing but the database, so the one live path between them
 rides it too: the meal estimate's reasoning is published with Postgres `NOTIFY` on an
-RLS-scoped session and fanned out by the api's single `LISTEN` to the sheet's SSE
+RLS-scoped session and fanned out by the api's single, always-open `LISTEN` to the sheet's SSE
 (`backend/src/jbrain/food/live.py`, `../plans/FOOD_TRACKER_PLAN.md` F8b). It is ephemeral: the
 rows stay the record, and a client that loses the feed polls them.
 

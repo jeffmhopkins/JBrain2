@@ -890,6 +890,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.run_bus = RunBus()
         # The meal estimate's live reasoning, LISTENed for from the worker (food.live).
         app.state.food_live = LiveHub(engine)
+        app.state.food_live.start()
         # "A turn is starting for this session" markers (session_id → monotonic ts), set by
         # /chat before it registers in live_turns, read by the plan-continuation sweep so it
         # yields to an owner turn mid-startup (JERV_PLANNING_TOOL_PLAN.md).

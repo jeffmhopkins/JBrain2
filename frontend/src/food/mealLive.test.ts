@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
-import { RETRY_MS, foldLive, shownText, useMealLive } from "./mealLive";
+import { EMPTY_LIVE, type LiveText, RETRY_MS, foldLive, shownText, useMealLive } from "./mealLive";
 import type { MealLiveEvent } from "./types";
 
 afterEach(() => {
@@ -9,41 +9,78 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+const fold = (state: LiveText, ...events: MealLiveEvent[]) => events.reduce(foldLive, state);
+const delta = (offset: number, text: string, run = 2): MealLiveEvent => ({
+  type: "delta",
+  run,
+  offset,
+  text,
+});
+
 describe("foldLive", () => {
-  const start = foldLive({ run: null, text: "" }, { type: "snapshot", run: 2, text: "Two" });
+  const start = foldLive(EMPTY_LIVE, { type: "snapshot", run: 2, text: "Two" });
 
   it("starts from the snapshot and appends at its offset", () => {
-    expect(start).toEqual({ run: 2, text: "Two" });
-    const next = foldLive(start, { type: "delta", run: 2, offset: 3, text: " eggs" });
-    expect(next.text).toBe("Two eggs");
+    expect(start).toEqual({ run: 2, text: "Two", ahead: null });
+    expect(fold(start, delta(3, " eggs")).text).toBe("Two eggs");
   });
 
-  it("ignores a repeat, a gap and another run", () => {
-    const held = { run: 2, text: "Two eggs" };
-    expect(foldLive(held, { type: "delta", run: 2, offset: 0, text: "Two" })).toBe(held);
-    expect(foldLive(held, { type: "delta", run: 2, offset: 20, text: "later" })).toBe(held);
-    expect(foldLive(held, { type: "delta", run: 3, offset: 8, text: " x" })).toBe(held);
+  it("ignores a repeat and another run's slice", () => {
+    const held = fold(start, delta(3, " eggs"));
+    expect(foldLive(held, delta(0, "Two"))).toBe(held);
+    expect(foldLive(held, delta(8, " x", 3))).toBe(held);
   });
 
-  it("takes the overlap of a slice that starts inside what it holds", () => {
-    const held = { run: 2, text: "Two eg" };
-    expect(foldLive(held, { type: "delta", run: 2, offset: 4, text: "eggs" }).text).toBe(
-      "Two eggs",
-    );
+  it("keeps a slice past the snapshot aside and joins it once the hole is filled", () => {
+    // The stored account said "Two"; the worker is already at offset 8.
+    const gapped = fold(start, delta(8, ", rice"), delta(14, " too"));
+    expect(gapped.text).toBe("Two");
+    expect(gapped.ahead).toEqual({ offset: 8, text: ", rice too" });
+    expect(fold(gapped, delta(3, " eggs")).text).toBe("Two eggs, rice too");
+    expect(fold(gapped, delta(3, " eggs")).ahead).toBeNull();
   });
 
-  it("keeps a reconnect's shorter snapshot of the same run from erasing text", () => {
-    const held = { run: 2, text: "Two eggs" };
+  it("joins the held text when a later snapshot reaches it", () => {
+    const gapped = fold(start, delta(8, ", rice"));
+    const caught = foldLive(gapped, { type: "snapshot", run: 2, text: "Two eggs" });
+    expect(caught).toEqual({ run: 2, text: "Two eggs, rice", ahead: null });
+  });
+
+  it("starts over on a snapshot of another run and never shortens on its own run", () => {
+    const held = fold(start, delta(3, " eggs"));
     expect(foldLive(held, { type: "snapshot", run: 2, text: "Two" })).toBe(held);
-    expect(foldLive(held, { type: "snapshot", run: 3, text: "" })).toEqual({ run: 3, text: "" });
+    expect(foldLive(held, { type: "snapshot", run: 3, text: "" })).toEqual({
+      run: 3,
+      text: "",
+      ahead: null,
+    });
   });
 });
 
 describe("shownText", () => {
-  it("shows the stream only while it is ahead on the same words", () => {
-    expect(shownText("Two", "Two eggs")).toBe("Two eggs");
-    expect(shownText("Two eggs, toast", "Two eggs")).toBe("Two eggs, toast");
-    expect(shownText("Soup", "Two eggs")).toBe("Soup");
+  const live = (text: string, run = 2, ahead: LiveText["ahead"] = null): LiveText => ({
+    run,
+    text,
+    ahead,
+  });
+
+  it("carries the stored account further on the same run", () => {
+    expect(shownText("Two", 2, live("Two eggs"))).toBe("Two eggs");
+    expect(shownText("Two eggs, toast", 2, live("Two eggs"))).toBe("Two eggs, toast");
+    expect(shownText("Soup", 2, live("Two eggs"))).toBe("Soup");
+  });
+
+  it("joins the held slice onto the stored account once the poll reaches it", () => {
+    const gapped = live("Two", 2, { offset: 8, text: ", rice" });
+    expect(shownText("Two", 2, gapped)).toBe("Two");
+    expect(shownText("Two eggs", 2, gapped)).toBe("Two eggs, rice");
+  });
+
+  it("never shows another estimate's words", () => {
+    expect(shownText("", 3, live("Two eggs", 2))).toBe("");
+    expect(shownText("", 3, EMPTY_LIVE)).toBe("");
+    // An older box sends no run: the stream's own is trusted.
+    expect(shownText("", null, live("Two eggs"))).toBe("Two eggs");
   });
 });
 
@@ -61,12 +98,9 @@ describe("useMealLive", () => {
     vi.useFakeTimers();
     const spy = feed(
       [{ type: "unavailable" }],
-      [
-        { type: "snapshot", run: 1, text: "Two" },
-        { type: "delta", run: 1, offset: 3, text: " eggs" },
-      ],
+      [{ type: "snapshot", run: 1, text: "Two" }, delta(3, " eggs", 1)],
     );
-    const { result } = renderHook(() => useMealLive("m", true, "Tw"));
+    const { result } = renderHook(() => useMealLive("m", true, "Tw", 1));
     await act(async () => {});
     expect(result.current).toBe("Tw");
     await act(async () => {
@@ -80,7 +114,7 @@ describe("useMealLive", () => {
     vi.useFakeTimers();
     const spy = feed([{ type: "snapshot", run: 1, text: "Two eggs" }, { type: "end" }]);
     const { result, rerender } = renderHook(
-      ({ estimating, stored }) => useMealLive("m", estimating, stored),
+      ({ estimating, stored }) => useMealLive("m", estimating, stored, 1),
       { initialProps: { estimating: true, stored: "" } },
     );
     await act(async () => {
@@ -90,5 +124,28 @@ describe("useMealLive", () => {
     expect(result.current).toBe("Two eggs");
     rerender({ estimating: false, stored: "Two eggs, done" });
     expect(result.current).toBe("Two eggs, done");
+  });
+
+  it("drops what it held for one meal when the sheet moves to another", async () => {
+    feed([{ type: "snapshot", run: 1, text: "Two eggs" }]);
+    const { result, rerender } = renderHook(({ id }) => useMealLive(id, true, "", 1), {
+      initialProps: { id: "a" },
+    });
+    await act(async () => {});
+    expect(result.current).toBe("Two eggs");
+    vi.spyOn(api, "foodMealLive").mockImplementation(async function* () {});
+    rerender({ id: "b" });
+    expect(result.current).toBe("");
+  });
+
+  it("shows the stored account, not the old stream, once a retext moves the run on", async () => {
+    feed([{ type: "snapshot", run: 1, text: "Two eggs" }]);
+    const { result, rerender } = renderHook(({ run }) => useMealLive("m", true, "", run), {
+      initialProps: { run: 1 },
+    });
+    await act(async () => {});
+    expect(result.current).toBe("Two eggs");
+    rerender({ run: 2 });
+    expect(result.current).toBe("");
   });
 });

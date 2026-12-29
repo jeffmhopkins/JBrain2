@@ -93,6 +93,9 @@ class MealOut(BaseModel):
     # How the estimate was worked out (F8b): live while estimating, kept afterwards. None in
     # a list of meals, which leaves it out; the one meal's own GET carries it.
     analysis: str | None = None
+    # Which estimate `analysis` belongs to (`food_meals.estimate_run`): a retext or Try again
+    # starts another, and the sheet's live stream is shown only while it is on the same one.
+    estimate_run: int = 0
     # False once its note carries clarification answers, or a waiting meal moved out of the
     # food log (its recount could not see it): retyping it is refused (409).
     note_editable: bool = True

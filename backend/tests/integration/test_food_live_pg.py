@@ -8,10 +8,11 @@ import json
 import threading
 import time
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import (
@@ -22,6 +23,7 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.pool import NullPool
 
+from jbrain.api import food as food_api
 from jbrain.auth import service
 from jbrain.auth.repo import SqlAuthRepo
 from jbrain.config import Settings
@@ -188,3 +190,160 @@ async def test_a_finished_meal_streams_its_snapshot_and_ends(
             events = [json.loads(x[6:]) for x in resp.iter_lines() if x.startswith("data: ")]
     assert [e["type"] for e in events] == ["snapshot", "end"]
     assert events[0]["text"] == "All counted."
+
+
+def _app(url: str, tmp_path: Path) -> FastAPI:
+    return create_app(Settings(secure_cookies=False, database_url=url, blob_dir=str(tmp_path)))
+
+
+async def _until(check: Callable[[], bool], seconds: float = 10) -> bool:
+    """`check` polled until it holds: the app runs on the test client's own thread."""
+    for _ in range(int(seconds / 0.05)):
+        if check():
+            return True
+        await asyncio.sleep(0.05)
+    return check()
+
+
+def _collect(client: TestClient, url: str, until: int = 30) -> list[dict[str, object]]:
+    events: list[dict[str, object]] = []
+    started = time.monotonic()
+    with client.stream("GET", url) as resp:
+        assert resp.status_code == 200
+        for line in resp.iter_lines():
+            if line.startswith("data: "):
+                events.append(json.loads(line[6:]))
+                if events[-1]["type"] == "end":
+                    break
+            assert time.monotonic() - started < until
+    return events
+
+
+async def _publish(maker: async_sessionmaker[AsyncSession], meal: str, run: int, *parts: str):
+    pub = live.LivePublisher(maker, OWNER, meal, run)
+    offset = 0
+    for part in parts:
+        pub.push(offset, part)
+        offset += len(part)
+    await pub.flush(force=True)
+
+
+async def test_a_sheet_opened_mid_estimate_is_replayed_past_the_stored_account(
+    maker: async_sessionmaker[AsyncSession],
+    database_url: str,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    """The stored account trails the live one by up to a second: here it holds only "Two",
+    while the worker has already published "Two eggs, rice". The sheet must be carried from
+    the snapshot by the hub's replay, not left waiting on a gap."""
+    meal = await _estimating_meal(maker, "Two")
+    state = await FoodRepo(maker).live_state(OWNER, meal)
+    assert state is not None
+    key = await service.rotate_owner_key(SqlAuthRepo(maker))
+    with TestClient(_app(database_url, tmp_path)) as client:
+        client.post("/api/auth/session", json={"owner_key": key, "device_label": "t"})
+        hub = client.app.state.food_live  # type: ignore[attr-defined]
+        # Published while no sheet is open: only the always-on LISTEN hears it.
+        assert await _until(hub._listening.is_set)
+        await _publish(maker, meal, state.run, "Two eggs", ", rice")
+        assert await _until(lambda: bool(hub.recent(meal, state.run)))
+        worker = _finish_later(database_url, meal, state.run)
+        events = _collect(client, f"/api/food/meals/{meal}/live")
+        worker.join(timeout=10)
+    assert events[0] == {"type": "snapshot", "run": state.run, "text": "Two"}
+    replay = events[1]
+    assert replay["type"] == "delta" and replay["offset"] == 0
+    assert replay["text"] == "Two eggs, rice"
+
+
+def _retext_later(url: str, meal: str, run: int) -> threading.Thread:
+    """A retext while the meal estimates: the run moves on, the account starts empty, then the
+    new run's slice, then the estimate ends."""
+
+    async def go() -> None:
+        eng = create_async_engine(url, poolclass=NullPool)
+        try:
+            mk = async_sessionmaker(eng, expire_on_commit=False)
+            await asyncio.sleep(1.0)
+            async with scoped_session(mk, OWNER) as s:
+                await s.execute(
+                    text(
+                        "UPDATE app.food_meals SET estimate_run = :r, analysis = '' WHERE id = :m"
+                    ),
+                    {"m": meal, "r": run + 1},
+                )
+            # Before or after the stream notices the new run: the hub's replay covers both.
+            await asyncio.sleep(0.3)
+            await _publish(mk, meal, run + 1, "Noodles.")
+            await asyncio.sleep(0.5)
+            async with scoped_session(mk, OWNER) as s:
+                await s.execute(
+                    text("UPDATE app.food_meals SET status = 'ready' WHERE id = :m"), {"m": meal}
+                )
+        finally:
+            await eng.dispose()
+
+    thread = threading.Thread(target=lambda: asyncio.run(go()))
+    thread.start()
+    return thread
+
+
+async def test_a_retext_mid_estimate_starts_the_stream_again_on_the_new_run(
+    maker: async_sessionmaker[AsyncSession],
+    database_url: str,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    meal = await _estimating_meal(maker, "Soup")
+    state = await FoodRepo(maker).live_state(OWNER, meal)
+    assert state is not None
+    key = await service.rotate_owner_key(SqlAuthRepo(maker))
+    with TestClient(_app(database_url, tmp_path)) as client:
+        client.post("/api/auth/session", json={"owner_key": key, "device_label": "t"})
+        worker = _retext_later(database_url, meal, state.run)
+        events = _collect(client, f"/api/food/meals/{meal}/live")
+        worker.join(timeout=10)
+    snaps = [e for e in events if e["type"] == "snapshot"]
+    assert snaps == [
+        {"type": "snapshot", "run": state.run, "text": "Soup"},
+        {"type": "snapshot", "run": state.run + 1, "text": ""},
+    ]
+    deltas = [e for e in events if e["type"] == "delta"]
+    assert deltas == [{"type": "delta", "run": state.run + 1, "offset": 0, "text": "Noodles."}]
+    assert events[-1] == {"type": "end"}
+
+
+async def test_a_closed_sheet_leaves_no_subscription(
+    engine: AsyncEngine, maker: async_sessionmaker[AsyncSession]
+) -> None:
+    """The subscription belongs to the stream's generator: none before it is iterated, one
+    while it is, and none once the client goes and the server closes it."""
+    meal = await _estimating_meal(maker, "Soup")
+    hub = live.LiveHub(engine)
+    try:
+        events = food_api._live_events(hub, FoodRepo(maker), OWNER, meal)
+        assert hub.subscriber_count == 0
+        first = json.loads((await anext(events)).decode()[6:])
+        assert first["type"] == "snapshot" and hub.subscriber_count == 1
+        await events.aclose()
+        assert hub.subscriber_count == 0
+    finally:
+        await hub.close()
+
+
+async def test_a_bad_or_differently_spelled_meal_id(
+    maker: async_sessionmaker[AsyncSession],
+    database_url: str,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    meal = await _estimating_meal(maker, "All counted.")
+    async with scoped_session(maker, OWNER) as s:
+        await s.execute(
+            text("UPDATE app.food_meals SET status = 'ready' WHERE id = :m"), {"m": meal}
+        )
+    key = await service.rotate_owner_key(SqlAuthRepo(maker))
+    with TestClient(_app(database_url, tmp_path)) as client:
+        client.post("/api/auth/session", json={"owner_key": key, "device_label": "t"})
+        assert client.get("/api/food/meals/not-a-uuid/live").status_code == 404
+        # Upper case is the same meal: the hub keys slices on the canonical spelling.
+        events = _collect(client, f"/api/food/meals/{meal.upper()}/live")
+    assert [e["type"] for e in events] == ["snapshot", "end"]

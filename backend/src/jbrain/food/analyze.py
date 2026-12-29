@@ -408,6 +408,10 @@ async def analyze(
                     trace.think(part.text)
                 elif isinstance(part, LlmTurn):
                     turn = part
+                    # The turn is whole: put its last words out now, before a tool runs and
+                    # holds them back for its length.
+                    await trace.flush(force=True)
+                    continue
                 await trace.flush()
         if turn is None:
             return None

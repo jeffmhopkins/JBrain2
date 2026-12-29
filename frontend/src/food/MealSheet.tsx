@@ -209,7 +209,12 @@ export function MealSheet({
   const canEdit = !logged && !saving && !unsaved && meal.status !== "estimating";
   const analysis = meal.analysis?.trim() ?? "";
   // While it counts, the account streams in like a chat reply; the stored one is the record.
-  const working = useMealLive(meal.id, meal.status === "estimating", meal.analysis ?? "").trim();
+  const working = useMealLive(
+    meal.id,
+    meal.status === "estimating",
+    meal.analysis ?? "",
+    meal.estimate_run ?? null,
+  ).trim();
 
   return (
     <Sheet title={`${mealLabel(meal.meal_label)} · ${clockTime(meal.eaten_at)}`} onClose={onClose}>
