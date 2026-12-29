@@ -1,5 +1,5 @@
 """Canonical-name projection and provisional -> confirmed promotion against
-real Postgres: a frozen first-mention name (the "Sammy" bug) reprojects from
+real Postgres: a frozen first-mention name (the "Pippa" bug) reprojects from
 the entity's current name.* facts, the owner "Me" override is preserved, and a
 second note's corroboration confirms a provisional entity."""
 
@@ -191,26 +191,26 @@ async def test_reproject_replaces_frozen_nickname_with_legal_name(
     maker: async_sessionmaker[AsyncSession],
 ) -> None:
     note = await seed_note(maker)
-    entity = await seed_entity(maker, name="Sammy")  # frozen first surface form
+    entity = await seed_entity(maker, name="Pippa")  # frozen first surface form
     await seed_fact(
         maker,
         entity_id=entity,
         note_id=note,
         predicate="name.full",
-        value_json={"value": "Celine Kitina Hopkins"},
+        value_json={"value": "Odette Maren Hopkins"},
     )
     async with scoped_session(maker, SYSTEM_CTX) as s:
-        assert await reproject_canonical_name(s, entity) == "Celine Kitina Hopkins"
-    assert await _canonical(maker, entity) == "Celine Kitina Hopkins"
+        assert await reproject_canonical_name(s, entity) == "Odette Maren Hopkins"
+    assert await _canonical(maker, entity) == "Odette Maren Hopkins"
 
 
 async def test_reproject_prefers_preferred_name(
     maker: async_sessionmaker[AsyncSession],
 ) -> None:
     note = await seed_note(maker)
-    entity = await seed_entity(maker, name="Sammy")
+    entity = await seed_entity(maker, name="Pippa")
     await seed_fact(maker, entity_id=entity, note_id=note, predicate="name.full",
-                    value_json={"value": "Celine Kitina Hopkins"})  # fmt: skip
+                    value_json={"value": "Odette Maren Hopkins"})  # fmt: skip
     await seed_fact(maker, entity_id=entity, note_id=note, predicate="name.preferred",
                     value_json={"value": "Sam"})  # fmt: skip
     async with scoped_session(maker, SYSTEM_CTX) as s:
@@ -221,14 +221,14 @@ async def test_reproject_composes_given_and_family(
     maker: async_sessionmaker[AsyncSession],
 ) -> None:
     note = await seed_note(maker)
-    entity = await seed_entity(maker, name="Celine Hopkins")
+    entity = await seed_entity(maker, name="Odette Hopkins")
     await seed_fact(maker, entity_id=entity, note_id=note, predicate="name.given",
-                    value_json={"value": "Celine"})  # fmt: skip
+                    value_json={"value": "Odette"})  # fmt: skip
     await seed_fact(maker, entity_id=entity, note_id=note, predicate="name.family",
-                    value_json={"value": "Kitina"})  # fmt: skip
+                    value_json={"value": "Maren"})  # fmt: skip
     async with scoped_session(maker, SYSTEM_CTX) as s:
-        # No legal/preferred -> compose; differs from the seeded "Celine Hopkins".
-        assert await reproject_canonical_name(s, entity) == "Celine Kitina"
+        # No legal/preferred -> compose; differs from the seeded "Odette Hopkins".
+        assert await reproject_canonical_name(s, entity) == "Odette Maren"
 
 
 async def test_owner_me_keeps_its_override(
@@ -258,14 +258,14 @@ async def test_unknown_kind_is_left_alone(
 async def test_no_usable_value_keeps_existing_name(
     maker: async_sessionmaker[AsyncSession],
 ) -> None:
-    # The real-world Sammy case: the legal name lived only in the statement, with
+    # The real-world Pippa case: the legal name lived only in the statement, with
     # a null value_json -> nothing to project, so the name is left untouched.
     note = await seed_note(maker)
-    entity = await seed_entity(maker, name="Sammy")
+    entity = await seed_entity(maker, name="Pippa")
     await seed_fact(maker, entity_id=entity, note_id=note, predicate="name.full", value_json=None)
     async with scoped_session(maker, SYSTEM_CTX) as s:
         assert await reproject_canonical_name(s, entity) is None
-    assert await _canonical(maker, entity) == "Sammy"
+    assert await _canonical(maker, entity) == "Pippa"
 
 
 async def test_animal_reprojects_via_species_signal(

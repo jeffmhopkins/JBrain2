@@ -26,14 +26,14 @@ section restates only what is needed to evaluate each option.
 
 The two observed failures confirm these gaps:
 
-- `"Jeff is married to Celine Hopkins"` → only `Jeff` in mentions; `spouse`
-  fact with `object_entity_ref=null`; Celine folded into `value_json`.
-- `"Jeff ate Celine's dinner last night"` → `celine` appears in tags
+- `"Jeff is married to Odette Hopkins"` → only `Jeff` in mentions; `spouse`
+  fact with `object_entity_ref=null`; Odette folded into `value_json`.
+- `"Jeff ate Odette's dinner last night"` → `odette` appears in tags
   (smoking gun: the model saw the token) but was never promoted to a Person
   mention; no `object_entity_ref`.
 
 The tag-smoking-gun case is particularly important for option 3: the model
-tokenized and classified Celine correctly (hence the tag) but silently
+tokenized and classified Odette correctly (hence the tag) but silently
 suppressed the mention, confirming the failure is at the mention-emission
 decision, not at entity recognition.
 
@@ -52,9 +52,9 @@ Insert immediately after the "never normalize a reference mention" sentence:
 ```
 Every person named or referred to in ANY grammatical role must be emitted as
 a mention — not only the grammatical subject. This includes: the object of a
-preposition ("married to Celine", "lives with Marcus"), a possessor
-("Celine's dinner" → emit Celine), an appositive ("Jeff's wife, Monica"),
-a by-phrase ("hired by Jeff"), and a conjoined subject ("Jeff and Celine
+preposition ("married to Odette", "lives with Marcus"), a possessor
+("Odette's dinner" → emit Odette), an appositive ("Jeff's wife, Monica"),
+a by-phrase ("hired by Jeff"), and a conjoined subject ("Jeff and Odette
 married"). A person who appears only in a tag is not a mention: if the name
 appeared in the note, it belongs in mentions.
 ```
@@ -62,14 +62,14 @@ appeared in the note, it belongs in mentions.
 **A2 — New Person-to-Person relationship worked example (after line 132)**
 
 ```
-Worked example — "Jeff is married to Celine Hopkins." (a Person-to-Person
+Worked example — "Jeff is married to Odette Hopkins." (a Person-to-Person
 relationship; both parties must be mentions):
   mentions: [{"name":"Jeff","kind":"Person","surface_text":"Jeff"},
-             {"name":"Celine Hopkins","kind":"Person","surface_text":"Celine Hopkins"}]
+             {"name":"Odette Hopkins","kind":"Person","surface_text":"Odette Hopkins"}]
   fact: {"predicate":"spouse","qualifier":"","kind":"relationship",
-         "statement":"Jeff's spouse is Celine Hopkins.","value_json":null,
+         "statement":"Jeff's spouse is Odette Hopkins.","value_json":null,
          "assertion":"asserted","entity_ref":"Jeff",
-         "object_entity_ref":"Celine Hopkins","temporal":null,
+         "object_entity_ref":"Odette Hopkins","temporal":null,
          "domain":"general","confidence":0.95}
 RULE: whenever object_entity_ref names a person, that person MUST appear in
 mentions. Never fold a person's name into value_json when they could be
@@ -80,11 +80,11 @@ object_entity_ref.
 tag smoking gun)**
 
 ```
-Worked example — "Jeff ate Celine's dinner." (possessor is a person; emit
-a mention for Celine even if she has no fact):
+Worked example — "Jeff ate Odette's dinner." (possessor is a person; emit
+a mention for Odette even if she has no fact):
   mentions: [{"name":"Jeff","kind":"Person","surface_text":"Jeff"},
-             {"name":"Celine","kind":"Person","surface_text":"Celine's"}]
-  (note surface_text is verbatim from the note — "Celine's" — per the
+             {"name":"Odette","kind":"Person","surface_text":"Odette's"}]
+  (note surface_text is verbatim from the note — "Odette's" — per the
   surface_text rule; name strips the possessive suffix.)
 ```
 
@@ -103,7 +103,7 @@ migration for existing notes.
 
 - Addresses the root model-reasoning failure directly; few-shot examples are
   the strongest signal available for guiding LLM extraction behavior.
-- A3 directly addresses the tag smoking gun (Celine in tags, not mentions).
+- A3 directly addresses the tag smoking gun (Odette in tags, not mentions).
 - No schema changes; no pipeline changes; no DB migrations beyond re-extraction.
 - Cheap to verify: a single "be the model" pass with `scripts/llm-harness.sh
   prompt` will show whether the new text is clear.
@@ -283,7 +283,7 @@ What can code enforce WITHOUT the model — and what it cannot.
 After `parse_extraction`, compare `tags` to `mentions`. If a tag matches a
 name in no mention (case-insensitive, stripping possessives), flag it as a
 "possible missed mention" and route to the review inbox. This is not
-auto-promotion (the tag "celine" could refer to a place, film, or brand —
+auto-promotion (the tag "odette" could refer to a place, film, or brand —
 the resolver must decide), but it surfaces the gap for human or LLM-review
 action.
 
@@ -317,7 +317,7 @@ if kind == "relationship" and object_ref and object_ref not in mention_names:
 **What code CANNOT enforce:**
 
 - **Recovering a person the model never surfaced.** If the model silently
-  swallowed "Celine" and never produced any string token for her (no tag, no
+  swallowed "Odette" and never produced any string token for her (no tag, no
   `object_entity_ref`, no `value_json` key), deterministic code has nothing to
   work with. This is the irreducible failure case.
 - **Distinguishing a legitimate null `object_entity_ref` from a dropped one.**
@@ -330,10 +330,10 @@ if kind == "relationship" and object_ref and object_ref not in mention_names:
 
 ### The tag smoking-gun as a specific detection path
 
-The "Jeff ate Celine's dinner" failure is uniquely recoverable by C1 because
-the model DID produce the token "celine" (as a tag). C1 would have flagged
-`tag="celine"` not appearing in `mentions` and routed to review. For the
-`"Jeff is married to Celine Hopkins"` case, Celine may OR may not appear in
+The "Jeff ate Odette's dinner" failure is uniquely recoverable by C1 because
+the model DID produce the token "odette" (as a tag). C1 would have flagged
+`tag="odette"` not appearing in `mentions` and routed to review. For the
+`"Jeff is married to Odette Hopkins"` case, Odette may OR may not appear in
 tags — if she does not (the model suppresses her everywhere), C1 is also a
 no-op. C1 is therefore a partial, opportunistic safety net, not a full fix.
 
@@ -387,7 +387,7 @@ the five highest-priority failure constructions:
 | Scenario file | Construction | Covers |
 |---|---|---|
 | `person_to_person_relationship.json` | Copular state ("is married to") | Case 1 / the exact known lapse |
-| `possessor_person_mention.json` | Possessive ("Celine's dinner") | The tag smoking gun |
+| `possessor_person_mention.json` | Possessive ("Odette's dinner") | The tag smoking gun |
 | `appositive_relationship.json` | Appositive ("Jeff's wife, Monica") | Case 5 |
 | `passive_voice_person.json` | Passive with by-phrase | Case 3 |
 | `conjoined_subject_relationship.json` | "X and Y married" | Case 4 |
@@ -397,11 +397,11 @@ Each scenario has the `extraction` field hand-authored to the CORRECT shape
 
 ```jsonc
 "entities": [
-  {"name": "Celine Hopkins", "kind": "Person", "status": "provisional"}
+  {"name": "Odette Hopkins", "kind": "Person", "status": "provisional"}
 ],
 "facts": [
   {"entity": "Jeff", "predicate": "spouse", "kind": "relationship",
-   "value_contains": "Celine Hopkins", "status": "active"}
+   "value_contains": "Odette Hopkins", "status": "active"}
 ]
 ```
 
@@ -435,7 +435,7 @@ non-subject person appears in `mentions` AND is wired as `object_entity_ref`
 on the corresponding relationship fact.
 
 Target: ≥ 0.90 recall on the 10 taxonomy cases before shipping a prompt
-change. Current baseline is approximately 0.10–0.20 (Celine-case failures on
+change. Current baseline is approximately 0.10–0.20 (Odette-case failures on
 xai:grok-4.3 are confirmed at 0/2 in session evidence).
 
 This eval is NOT in CI. It is a pre-merge gate run by the developer. It

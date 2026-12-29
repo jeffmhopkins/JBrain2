@@ -93,7 +93,7 @@ async def test_stub_lead_summary_names_the_entity() -> None:
 
 
 def test_linkify_wraps_first_occurrence_live_and_red() -> None:
-    body = "Celine works at Globex and later left Globex. Tom married her.[2]"
+    body = "Odette works at Globex and later left Globex. Tom married her.[2]"
     out = _linkify(body, [("Globex", "wiki:globex-ab12cd"), ("Tom", "redlink")])
     # The live target becomes a wiki link, the article-less one a redlink — first hit only,
     # and the trailing [2] citation marker is left untouched.

@@ -128,7 +128,7 @@
 > 11. **Gap 5 below is not the only thing `object` being one string costs.** A literal that
 >     happens to equal a resolved surface silently became an EDGE to that entity — an
 >     entity's own nickname became a self-edge, and the display projection then had no name
->     fact to read (the Sammy bug). That is a validation fix, not a schema change: the
+>     fact to read (the Pippa bug). That is a validation fix, not a schema change: the
 >     registry already declares which predicates take an edge (`value_shape: ref`), so a
 >     declared non-ref predicate takes its object literally whatever it spells. An explicit
 >     handle still wins everywhere, and an undeclared tier-2 predicate keeps the permissive

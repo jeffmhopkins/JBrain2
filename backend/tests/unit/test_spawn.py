@@ -1061,7 +1061,7 @@ def test_tool_arg_previews_the_human_readable_target_not_opaque_ids():
     assert _tool_arg("web_search", {"query": "rust"}) == "rust"
     assert _tool_arg("web_fetch", {"url": " https://x.example/a "}) == "https://x.example/a"
     assert _tool_arg("gmail_search", {"query": "from:wellsfargo", "limit": 20}) == "from:wellsfargo"
-    assert _tool_arg("find_entity", {"name": "Celine"}) == "Celine"
+    assert _tool_arg("find_entity", {"name": "Odette"}) == "Odette"
     assert _tool_arg("where_is", {"subject": "Jeff"}) == "Jeff"
     # A builder's lane names the desk file it is writing.
     assert _tool_arg("pad_write", {"name": "desk/ebikes.html", "content": "x"}) == (

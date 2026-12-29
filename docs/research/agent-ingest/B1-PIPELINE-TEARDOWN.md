@@ -510,7 +510,7 @@ low severity.**
 
 `canonical.reproject_canonical_name` (:88) and `promote_if_corroborated` (:233)
 run only at `pipeline.py:954-955`. Without a new hook: entity display names
-freeze at first-mention surface form (the "Sammy" bug the module's docstring
+freeze at first-mention surface form (the "Pippa" bug the module's docstring
 names), and provisional entities never get confirmed — which in turn means
 `purge.sweep_orphaned_entities` (:272, the nightly `entity_hygiene` action) will
 happily hard-delete them. **This is a data-loss interaction, not a cosmetic one.**

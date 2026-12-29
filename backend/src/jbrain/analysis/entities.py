@@ -495,8 +495,8 @@ async def near_duplicate_entity(
 
     Powers declared-name merge *proposals*: a self-declared name that is a near
     — but not exact — match for a different entity is the same-person signal the
-    exact-alias collision check misses ("Celine Kitina Hopkins" vs the existing
-    "Celine Hopkins"). It only ever PROPOSES (the caller files a review card); a
+    exact-alias collision check misses ("Odette Maren Hopkins" vs the existing
+    "Odette Hopkins"). It only ever PROPOSES (the caller files a review card); a
     near match is never an auto-link (docs/reference/ANALYSIS.md "Alias resolution").
 
     Firewall: a subject-bearing candidate is proposed only against the SAME

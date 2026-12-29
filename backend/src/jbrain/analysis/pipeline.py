@@ -2585,7 +2585,7 @@ class AnalysisPipeline:
             # This note DIRECTLY asserts what so far was only a derived shadow of
             # another note's edge: adopt it as a primary fact owned by THIS note,
             # so the human-stated claim survives deletion of the source that
-            # first reflected it (red-team Finding 1). Without this, "Celine's
+            # first reflected it (red-team Finding 1). Without this, "Odette's
             # spouse is Jeff" in its own note would silently ride Jeff's note and
             # vanish when his note is deleted.
             if refreshed is not None and refreshed.derived:

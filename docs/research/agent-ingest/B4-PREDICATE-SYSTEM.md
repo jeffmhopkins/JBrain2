@@ -216,7 +216,7 @@ and the deterministic resolver is only the fallback (`pipeline.py:560-609`).
 - **Cut** `near_duplicate_entity` (`entities.py:482-520`) — a second embedding band for the same job.
 - **Cut** the declared-name sniffing (`_NAMING_PREDICATES`/`_CANONICAL_NAMING`/`_NAME_VALUE_KEYS`,
   `entities.py:669-716`): a hand-maintained list of ten spellings and five value keys, kept "in
-  lockstep" with the registry by comment. The agent calls `add_alias(entity, "Celine Kitina Hopkins")`.
+  lockstep" with the registry by comment. The agent calls `add_alias(entity, "Odette Maren Hopkins")`.
 - **Keep** `register_declared_alias`'s collision refusal (`entities.py:731-742`), `alias_owner`,
   `are_distinct` (`entities.py:772-786`), `plan_merge`'s more-anchored-side-wins
   (`entities.py:788-826`), and `merge_entity_pair`'s tombstone+repoint (`entities.py:828-862`).

@@ -3,7 +3,7 @@
 `canonical_name` is a denormalized projection of an entity's current name.*
 facts (docs/reference/ANALYSIS.md "Entity-row fields", docs/reference/entity.md "Names") — NOT the
 frozen first-mention surface form the early pipeline left it as (the bug where a
-spouse stayed displayed as the nickname "Sammy"). After a note's facts land, the
+spouse stayed displayed as the nickname "Pippa"). After a note's facts land, the
 touched entities are reprojected by their type's `display_name` precedence. The
 owner "Me" keeps its explicit override (the graph's deliberate center).
 

@@ -10,7 +10,7 @@ ranking/caps are awkward in SQL for no benefit at personal-corpus scale.
 
 The engine owns frontier management, first-visit-wins dedup with a parent map
 (exactly ONE connecting path per node, e.g.
-``Me -spouse-> Celine -co-mention(note X)-> Dr. Patel``), hop stamping, and
+``Me -spouse-> Odette -co-mention(note X)-> Dr. Patel``), hop stamping, and
 the caps. Caps are arguments with owner-ratified defaults (plan §8 decision
 11) so evals can tune them without code churn.
 """

@@ -930,19 +930,19 @@ def test_inverse_lookup_is_case_insensitive() -> None:
 
 
 def test_derived_inverse_supersedes_existing_head_on_functional_key() -> None:
-    # Celine already has a spouse edge; a newer derived candidate supersedes
+    # Odette already has a spouse edge; a newer derived candidate supersedes
     # on the functional key — the pipeline inspects supersede_ids' derived
     # flags to decide whether to honor or demote this.
     existing = view(
         kind="relationship",
         object_entity_id="old-jeff",
-        statement="Celine's spouse is OldJeff.",
+        statement="Odette's spouse is OldJeff.",
         valid_from=T0,
     )
     candidate = cand(
         kind="relationship",
         object_entity_id="jeff",
-        statement="Celine's spouse is Jeff.",
+        statement="Odette's spouse is Jeff.",
         valid_from=T1,
     )
     d = decide(candidate, [existing], predicate="spouse")

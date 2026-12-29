@@ -261,14 +261,14 @@ describe("Markdown", () => {
     const onEntity = vi.fn();
     render(
       <Markdown
-        text={"| Who | Note |\n|-----|------|\n| Celine | **busy** |"}
+        text={"| Who | Note |\n|-----|------|\n| Odette | **busy** |"}
         onEntity={onEntity}
-        entities={[{ entity_id: "e2", label: "Celine", domain: "health" }]}
+        entities={[{ entity_id: "e2", label: "Odette", domain: "health" }]}
       />,
     );
     expect(document.querySelector(".md-table")).not.toBeNull();
     expect(document.querySelector("td strong")?.textContent).toBe("busy");
-    fireEvent.click(screen.getByRole("button", { name: "Celine" }));
+    fireEvent.click(screen.getByRole("button", { name: "Odette" }));
     expect(onEntity).toHaveBeenCalledWith("e2");
   });
 
@@ -614,11 +614,11 @@ describe("Markdown", () => {
     const onEntity = vi.fn();
     render(
       <Markdown
-        text="You are **Jeff Hopkins**, married to Celine."
+        text="You are **Jeff Hopkins**, married to Odette."
         onEntity={onEntity}
         entities={[
           { entity_id: "e1", label: "Jeff Hopkins", domain: "general" },
-          { entity_id: "e2", label: "Celine", domain: "health" },
+          { entity_id: "e2", label: "Odette", domain: "health" },
           // surfaced but never named in the text — no inline link to make
           { entity_id: "e3", label: "Acme Corp", domain: "general" },
         ]}
@@ -627,7 +627,7 @@ describe("Markdown", () => {
     // The name inside bold is still linked (matching recurses through emphasis).
     fireEvent.click(screen.getByRole("button", { name: "Jeff Hopkins" }));
     expect(onEntity).toHaveBeenCalledWith("e1");
-    fireEvent.click(screen.getByRole("button", { name: "Celine" }));
+    fireEvent.click(screen.getByRole("button", { name: "Odette" }));
     expect(onEntity).toHaveBeenCalledWith("e2");
     // An entity that isn't mentioned makes no link.
     expect(screen.queryByRole("button", { name: "Acme Corp" })).toBeNull();
@@ -855,16 +855,16 @@ describe("Markdown", () => {
     const onEntity = vi.fn();
     render(
       <Markdown
-        text="Celine Hopkins waved. Unceline is not a match."
+        text="Odette Hopkins waved. Unodette is not a match."
         onEntity={onEntity}
         entities={[
-          { entity_id: "short", label: "Celine", domain: "general" },
-          { entity_id: "long", label: "Celine Hopkins", domain: "general" },
+          { entity_id: "short", label: "Odette", domain: "general" },
+          { entity_id: "long", label: "Odette Hopkins", domain: "general" },
         ]}
       />,
     );
-    // "Celine Hopkins" wins over the bare "Celine"; "Unceline" is not matched.
-    fireEvent.click(screen.getByRole("button", { name: "Celine Hopkins" }));
+    // "Odette Hopkins" wins over the bare "Odette"; "Unodette" is not matched.
+    fireEvent.click(screen.getByRole("button", { name: "Odette Hopkins" }));
     expect(onEntity).toHaveBeenCalledWith("long");
     expect(screen.getAllByRole("button")).toHaveLength(1);
   });

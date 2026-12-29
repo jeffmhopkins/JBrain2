@@ -1,7 +1,7 @@
 # Fix Options: Issue 3 — Relative-time phrases resolve to the wrong absolute date
 
 **Status:** Design only — no source files modified.  
-**Observed failure:** Note "Jeff ate Celine's dinner last night", captured
+**Observed failure:** Note "Jeff ate Odette's dinner last night", captured
 2026-06-11 07:13 AM. The model resolved "last night" → Jun 11 (the capture
 day) instead of Jun 10 (the prior evening). Off by one.  
 **Root:** The prompt instructs the model to resolve every relative phrase

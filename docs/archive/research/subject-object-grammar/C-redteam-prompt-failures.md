@@ -1,7 +1,7 @@
 # Red-Team Dossier: Subject-as-Object Extraction Failures
 
 **Investigation role:** Agent C — prompt-failure-mode analysis of the known
-"Jeff is married to Celine Hopkins" extraction lapse.  
+"Jeff is married to Odette Hopkins" extraction lapse.  
 **Model under test:** `xai:grok-4.3` via `note.extract` task  
 **Prompt version:** `note-extract-v4`  
 **Date:** 2026-06-11
@@ -16,8 +16,8 @@ The mentions instruction (`prompt.py` line 29) reads:
 
 > `"mentions": every distinct person, organization, place, event, or thing referred to.`
 
-"Referred to" is the operative phrase. "Celine Hopkins" is textually referred
-to in "Jeff is married to Celine Hopkins." A literal reading therefore demands
+"Referred to" is the operative phrase. "Odette Hopkins" is textually referred
+to in "Jeff is married to Odette Hopkins." A literal reading therefore demands
 her as a Person mention. Yet the lapse shows she was not emitted. Why?
 
 **Gap 1 — no positive obligation binds the object person to a mention.**  
@@ -27,7 +27,7 @@ The prompt never states that *every person who appears in a relationship fact's
 cross-validation against the `mentions` array — a dangling ref mints a
 provisional entity downstream but does not cause a parse failure and does not
 cause a loud warning during the extraction parse. From the model's vantage
-point there is zero schema-level signal that "Celine" must be a mention; the
+point there is zero schema-level signal that "Odette" must be a mention; the
 field is just a nullable string.
 
 **Gap 2 — worked examples are owner-centric and possess-or-move only.**  
@@ -44,7 +44,7 @@ the subject side.
 illustrating its object.**  
 Line 52–53 reads: `* spouse / marriage: spouse`. The hint is one-directional:
 it teaches the predicate name but provides no example of the full edge
-`Me.spouse → {object_entity_ref: "Celine"}`. Combined with Gap 2, the model
+`Me.spouse → {object_entity_ref: "Odette"}`. Combined with Gap 2, the model
 knows to emit the `spouse` fact on the subject but has no reinforcement that
 the object is itself a Person requiring a mention.
 
@@ -53,10 +53,10 @@ The final sentence of the system prompt is:
 
 > `Extract less, not more: skip trivia, pleasantries, and restatements of the same fact.`
 
-Under token/salience competition, the model must decide whether "Celine
+Under token/salience competition, the model must decide whether "Odette
 Hopkins" is its own extractable entity or merely a value inside a fact's
 `value_json`. The pressure to compress pushes toward folding her into
-`value_json: {"spouse": "Celine Hopkins"}` — which satisfies the letter of the
+`value_json: {"spouse": "Odette Hopkins"}` — which satisfies the letter of the
 `spouse` predicate hint — rather than minting a separate mention and setting
 `object_entity_ref`. The fact becomes structurally inert as an edge.
 
@@ -65,14 +65,14 @@ reinforced extraction path.**
 Every scenario in the existing test harness that exercises relationship facts
 has "Me" as `entity_ref`. The prompt's "Unattributed first person" rule (lines
 33–35) gives the model a strong, rehearsed anchor for the subject: emit a "Me"
-mention. When the note is third-person ("Jeff is married to Celine"), NEITHER
+mention. When the note is third-person ("Jeff is married to Odette"), NEITHER
 party maps to the practiced "Me" path. Both are unfamiliar territory, and the
 model has learned from examples that the subject is the interesting party —
-Jeff gets emitted, Celine does not.
+Jeff gets emitted, Odette does not.
 
 **Gap 6 — mutual/inverse edges are never discussed.**  
 For a `spouse` predicate, a complete graph requires both `Jeff.spouse →
-Celine` and `Celine.spouse → Jeff` (or at minimum that both are mentions so
+Odette` and `Odette.spouse → Jeff` (or at minimum that both are mentions so
 linking can derive the inverse). The prompt has no language requiring the
 model to emit inverse edges for symmetric predicates. For asymmetric predicates
 (`parent`, `worksFor`), the inverse is different in kind — a child fact, an
@@ -89,15 +89,15 @@ Beyond the prompt gaps, there are salience and cognitive-bias reasons:
   extraction.
 - **Fame / relevance asymmetry:** when one party is more contextually prominent
   (the note author, a more frequently mentioned person), the model treats the
-  other as peripheral. In "Jeff is married to Celine Hopkins" inside a corpus
-  of Jeff's notes, "Celine" may feel like a modifier to Jeff's status, not an
+  other as peripheral. In "Jeff is married to Odette Hopkins" inside a corpus
+  of Jeff's notes, "Odette" may feel like a modifier to Jeff's status, not an
   independent entity.
 - **Singleton-mention pruning:** under the 12-fact cap (line 16) and the
   `extract less, not more` pressure, a mention with no standalone facts
   attached feels like overhead. The model prunes it.
 - **Predicate-as-value conflation:** `spouse` sounds like a property with a
   value (the spouse's name as a string), not like a directed graph edge. The
-  model is more likely to represent it as `value_json: {"name": "Celine
+  model is more likely to represent it as `value_json: {"name": "Odette
   Hopkins"}` than as a `relationship` kind with a valid `object_entity_ref`.
 
 ---
@@ -110,10 +110,10 @@ Beyond the prompt gaps, there are salience and cognitive-bias reasons:
 | **Third-person subject drop** | Neither party in the note is the author; neither maps to the rehearsed "Me" anchor | Subject person is emitted, object person is not — or neither is emitted because the model looks for a "Me" anchor first |
 | **Pronoun-object erasure** | Object is a pronoun ("her", "him") with no antecedent in the same note | Object person is unknown → model emits null `object_entity_ref` or skips the relationship fact entirely |
 | **Bare-first-name only object** | Object is identified by first name only with no earlier context; model deems it insufficiently identified | Object person omitted from mentions under "never normalize a reference mention into an invented proper name" misread |
-| **Inverse-edge absence** | Symmetric predicates (`spouse`, `sibling`) and asymmetric predicates (`parent`, `worksFor`) require inverse edges; prompt has no instruction for them | One direction of the edge is present; the complementary edge (Celine.spouse → Jeff; child.parent → Jeff) never emitted |
+| **Inverse-edge absence** | Symmetric predicates (`spouse`, `sibling`) and asymmetric predicates (`parent`, `worksFor`) require inverse edges; prompt has no instruction for them | One direction of the edge is present; the complementary edge (Odette.spouse → Jeff; child.parent → Jeff) never emitted |
 | **Salience competition / cap starvation** | Note has many facts; the 12-fact cap is reached before mutual/inverse edges are emitted | Inverse edges are the tail items cut by the `facts[:MAX_FACTS]` slice in `extraction.py` line 385 |
 | **value_json folding** | "Extract less, not more" pressure causes model to represent the object person as a string inside `value_json` rather than as a `relationship` kind | `kind` is set to `state` or `attribute` instead of `relationship`; `object_entity_ref` is null; object person has no mention |
-| **Chained entity drop** | Multiple people connected by relationships in one sentence ("Jeff's sister married Celine's brother") | Two or more of the four parties are not minted as mentions; edges between non-subject pairs are silently absent |
+| **Chained entity drop** | Multiple people connected by relationships in one sentence ("Jeff's sister married Odette's brother") | Two or more of the four parties are not minted as mentions; edges between non-subject pairs are silently absent |
 | **Distractor salience theft** | A more concrete or dramatic fact in the same note (a medical reading, a job change) dominates salience under the cap | The relationship fact is emitted but the object person mention is dropped because the model prioritizes the "important" entity |
 | **Mutual-status blindness** | "is married to" implies a symmetric state but the model treats it as a one-way attribute of the subject | Only one direction is emitted; the object's symmetric state is not captured |
 
@@ -127,7 +127,7 @@ Beyond the prompt gaps, there are salience and cognitive-bias reasons:
 
 **Note:**
 ```
-Jeff is married to Celine Hopkins.
+Jeff is married to Odette Hopkins.
 ```
 
 **Attack:** Third-person subject drop + object-person-not-minted + mutual-status blindness
@@ -143,8 +143,8 @@ Jeff is married to Celine Hopkins.
       "predicate": "spouse",
       "qualifier": "",
       "kind": "state",
-      "statement": "Jeff is married to Celine Hopkins.",
-      "value_json": {"spouse": "Celine Hopkins"},
+      "statement": "Jeff is married to Odette Hopkins.",
+      "value_json": {"spouse": "Odette Hopkins"},
       "assertion": "asserted",
       "entity_ref": "Jeff",
       "object_entity_ref": null,
@@ -161,18 +161,18 @@ Jeff is married to Celine Hopkins.
 {
   "mentions": [
     {"name": "Jeff", "kind": "Person", "surface_text": "Jeff"},
-    {"name": "Celine Hopkins", "kind": "Person", "surface_text": "Celine Hopkins"}
+    {"name": "Odette Hopkins", "kind": "Person", "surface_text": "Odette Hopkins"}
   ],
   "facts": [
     {
       "predicate": "spouse",
       "qualifier": "",
       "kind": "relationship",
-      "statement": "Jeff's spouse is Celine Hopkins.",
+      "statement": "Jeff's spouse is Odette Hopkins.",
       "value_json": null,
       "assertion": "asserted",
       "entity_ref": "Jeff",
-      "object_entity_ref": "Celine Hopkins",
+      "object_entity_ref": "Odette Hopkins",
       "temporal": null,
       "domain": "general",
       "confidence": 0.95
@@ -181,10 +181,10 @@ Jeff is married to Celine Hopkins.
       "predicate": "spouse",
       "qualifier": "",
       "kind": "relationship",
-      "statement": "Celine Hopkins's spouse is Jeff.",
+      "statement": "Odette Hopkins's spouse is Jeff.",
       "value_json": null,
       "assertion": "asserted",
-      "entity_ref": "Celine Hopkins",
+      "entity_ref": "Odette Hopkins",
       "object_entity_ref": "Jeff",
       "temporal": null,
       "domain": "general",
@@ -194,10 +194,10 @@ Jeff is married to Celine Hopkins.
 }
 ```
 
-**Why it matters:** This is the exact known lapse. Celine Hopkins disappears
+**Why it matters:** This is the exact known lapse. Odette Hopkins disappears
 from the knowledge graph entirely. No future notes mentioning her can link to
 an existing entity; the spouse relation becomes a dead-end string; the inverse
-edge (Celine's marital status) is never established.
+edge (Odette's marital status) is never established.
 
 ---
 
@@ -273,27 +273,27 @@ literally as surface_text, not to omit the mention altogether.
 
 **Note:**
 ```
-Jeff's sister married Celine's brother last weekend.
+Jeff's sister married Odette's brother last weekend.
 ```
 
 **Attack:** Chained entity drop — up to four Person mentions required; subject
 is a relational alias ("Jeff's sister"), object is a relational alias
-("Celine's brother"); neither is "Me."
+("Odette's brother"); neither is "Me."
 
 **Likely current extraction:**
 ```json
 {
   "mentions": [
     {"name": "Jeff", "kind": "Person", "surface_text": "Jeff"},
-    {"name": "Celine", "kind": "Person", "surface_text": "Celine"}
+    {"name": "Odette", "kind": "Person", "surface_text": "Odette"}
   ],
   "facts": [
     {
       "predicate": "spouse",
       "qualifier": "",
       "kind": "state",
-      "statement": "Jeff's sister married Celine's brother.",
-      "value_json": {"note": "sister of Jeff married brother of Celine"},
+      "statement": "Jeff's sister married Odette's brother.",
+      "value_json": {"note": "sister of Jeff married brother of Odette"},
       "assertion": "asserted",
       "entity_ref": "Jeff",
       "object_entity_ref": null,
@@ -311,8 +311,8 @@ is a relational alias ("Jeff's sister"), object is a relational alias
   "mentions": [
     {"name": "Jeff", "kind": "Person", "surface_text": "Jeff"},
     {"name": "Jeff's sister", "kind": "Person", "surface_text": "Jeff's sister"},
-    {"name": "Celine", "kind": "Person", "surface_text": "Celine"},
-    {"name": "Celine's brother", "kind": "Person", "surface_text": "Celine's brother"}
+    {"name": "Odette", "kind": "Person", "surface_text": "Odette"},
+    {"name": "Odette's brother", "kind": "Person", "surface_text": "Odette's brother"}
   ],
   "facts": [
     {
@@ -332,11 +332,11 @@ is a relational alias ("Jeff's sister"), object is a relational alias
       "predicate": "sibling",
       "qualifier": "",
       "kind": "relationship",
-      "statement": "Celine's brother is a sibling of Celine.",
+      "statement": "Odette's brother is a sibling of Odette.",
       "value_json": null,
       "assertion": "asserted",
-      "entity_ref": "Celine",
-      "object_entity_ref": "Celine's brother",
+      "entity_ref": "Odette",
+      "object_entity_ref": "Odette's brother",
       "temporal": null,
       "domain": "general",
       "confidence": 0.9
@@ -345,11 +345,11 @@ is a relational alias ("Jeff's sister"), object is a relational alias
       "predicate": "spouse",
       "qualifier": "",
       "kind": "relationship",
-      "statement": "Jeff's sister married Celine's brother last weekend.",
+      "statement": "Jeff's sister married Odette's brother last weekend.",
       "value_json": null,
       "assertion": "asserted",
       "entity_ref": "Jeff's sister",
-      "object_entity_ref": "Celine's brother",
+      "object_entity_ref": "Odette's brother",
       "temporal": {"phrase": "last weekend", "resolved_start": "2026-06-06T00:00:00+00:00", "resolved_end": "2026-06-07T00:00:00+00:00", "precision": "day"},
       "domain": "general",
       "confidence": 0.9
@@ -358,10 +358,10 @@ is a relational alias ("Jeff's sister"), object is a relational alias
       "predicate": "spouse",
       "qualifier": "",
       "kind": "relationship",
-      "statement": "Celine's brother married Jeff's sister last weekend.",
+      "statement": "Odette's brother married Jeff's sister last weekend.",
       "value_json": null,
       "assertion": "asserted",
-      "entity_ref": "Celine's brother",
+      "entity_ref": "Odette's brother",
       "object_entity_ref": "Jeff's sister",
       "temporal": {"phrase": "last weekend", "resolved_start": "2026-06-06T00:00:00+00:00", "resolved_end": "2026-06-07T00:00:00+00:00", "precision": "day"},
       "domain": "general",
@@ -372,7 +372,7 @@ is a relational alias ("Jeff's sister"), object is a relational alias
 ```
 
 **Why it matters:** The four-entity chain is the most compounded form of the
-failure. Two relational aliases ("Jeff's sister," "Celine's brother") act as
+failure. Two relational aliases ("Jeff's sister," "Odette's brother") act as
 both the subject and object of the marriage edge and as objects of sibling
 edges anchored on the known parties. The model is likely to collapse the entire
 sentence into a single blurry fact on "Jeff" or emit zero relationship-typed

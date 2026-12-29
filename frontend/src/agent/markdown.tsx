@@ -435,7 +435,7 @@ function surfaceForms(e: MdEntity): string[] {
 }
 
 /** Index the entities by surface form into a case-insensitive, word-bounded
- * matcher (longest form first, so "Celine Hopkins" wins over "Celine"). The
+ * matcher (longest form first, so "Odette Hopkins" wins over "Odette"). The
  * first entity to claim a form keeps it. */
 function buildIndex(entities: MdEntity[]): EntityIndex {
   const byForm = new Map<string, MdEntity>();

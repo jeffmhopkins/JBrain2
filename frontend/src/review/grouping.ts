@@ -1,5 +1,5 @@
 // Group the pending review list by the entity each item is about, so triage
-// reads as "everything held about Celine" instead of a flat chronological wall.
+// reads as "everything held about Odette" instead of a flat chronological wall.
 // Entity identity isn't uniform across review kinds — the payload carries it
 // under different keys (entity_name, subject, name, entity_ref) and some kinds
 // (merges, domain promotions) name no single subject at all. We read the
@@ -21,7 +21,7 @@ export interface ReviewGroup {
   items: ReviewItem[];
 }
 
-/** Title-case an extractor ref slug ("celine_dubois" → "Celine Dubois", "me" →
+/** Title-case an extractor ref slug ("odette_dubois" → "Odette Dubois", "me" →
  * "Me") so a slug-only kind reads like a name on the header. */
 function titleCase(ref: string): string {
   return ref

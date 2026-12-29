@@ -60,27 +60,27 @@ async def test_anchor_only_when_no_edges() -> None:
 
 
 async def test_path_reconstruction_mixed_edge_kinds() -> None:
-    """The plan's canonical example: Me -spouse-> Celine -co-mention(note X)->
+    """The plan's canonical example: Me -spouse-> Odette -co-mention(note X)->
     Dr. Patel — one connecting path per node, hop-stamped, both edge kinds and
     both ref directions rendered."""
-    celine, patel, kid = ent("celine", "Celine"), ent("patel", "Dr. Patel"), ent("kid", "Kid")
+    odette, patel, kid = ent("odette", "Odette"), ent("patel", "Dr. Patel"), ent("kid", "Kid")
     result = await traverse(
         ME,
         make_fetch(
             refs=[
-                RefEdge("me", celine, "spouse"),
+                RefEdge("me", odette, "spouse"),
                 # An inbound fact (Kid -parent-> Me) renders with the arrow flipped.
                 RefEdge("me", kid, "parent", direction="in"),
             ],
-            co_mentions=[CoMentionEdge("celine", patel, "note-x", 3, noted_at=at(10))],
+            co_mentions=[CoMentionEdge("odette", patel, "note-x", 3, noted_at=at(10))],
         ),
         depth=2,
     )
     got = by_id(result)
-    assert got["celine"].hop == 1 and got["celine"].path == "Me -spouse-> Celine"
+    assert got["odette"].hop == 1 and got["odette"].path == "Me -spouse-> Odette"
     assert got["kid"].path == "Me <-parent- Kid"
     assert got["patel"].hop == 2
-    assert got["patel"].path == "Me -spouse-> Celine -co-mention(note note-x)-> Dr. Patel"
+    assert got["patel"].path == "Me -spouse-> Odette -co-mention(note note-x)-> Dr. Patel"
     assert got["patel"].kind == "person" and got["patel"].domain == "general"
 
 
@@ -240,7 +240,7 @@ def neighbor(eid: str, name: str, hop: int) -> NeighborEntity:
 
 
 def test_assemble_notes_stamps_min_hop_and_connecting_names() -> None:
-    entities = [neighbor("me", "Me", 0), neighbor("c", "Celine", 1), neighbor("p", "Dr. Patel", 2)]
+    entities = [neighbor("me", "Me", 0), neighbor("c", "Odette", 1), neighbor("p", "Dr. Patel", 2)]
     notes = assemble_notes(
         entities,
         [
@@ -251,13 +251,13 @@ def test_assemble_notes_stamps_min_hop_and_connecting_names() -> None:
         ],
     )
     assert [(n.note_id, n.hop, n.connects) for n in notes] == [
-        ("note-x", 1, ("Celine", "Dr. Patel")),
+        ("note-x", 1, ("Odette", "Dr. Patel")),
         ("note-y", 2, ("Dr. Patel",)),
     ]
 
 
 def test_assemble_notes_orders_hop_then_recency_and_caps() -> None:
-    entities = [neighbor("me", "Me", 0), neighbor("c", "Celine", 1)]
+    entities = [neighbor("me", "Me", 0), neighbor("c", "Odette", 1)]
     notes = assemble_notes(
         entities,
         [
@@ -281,8 +281,8 @@ def test_assemble_notes_empty_inputs() -> None:
 async def test_degenerate_caps_still_return_the_anchor() -> None:
     """Caps are advertised as freely tunable for evals: a zero/negative cap
     clamps instead of producing an impossible empty result."""
-    celine = ent("celine", "Celine")
-    fetch = make_fetch(refs=[RefEdge("me", celine, "spouse")])
+    odette = ent("odette", "Odette")
+    fetch = make_fetch(refs=[RefEdge("me", odette, "spouse")])
     zero_total = await traverse(ME, fetch, total_cap=0)
     assert [e.id for e in zero_total] == ["me"]
     zero_hop = await traverse(ME, fetch, per_hop_limit=-1)
