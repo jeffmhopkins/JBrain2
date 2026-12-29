@@ -659,6 +659,9 @@ owner's routes at the end of `api/widget_library.py` (`GET`/`POST /{id}/shares`,
   chat's files into its picture, so the mint refuses it (422, *It was saved from a health chat,
   so it can't be shared outside the box*), the page shows no Share for it, and the RLS policy
   admits only a `general` item even for a link row written by hand.
+- **Known gap.** Until the first redraw succeeds, a visitor sees the picture the item already
+  holds, which may be the one packed at save, drawn with the owner's own inputs in that chat.
+  It is the same picture the owner sees on the page where they tap Share.
 
 ## 8. Waves
 

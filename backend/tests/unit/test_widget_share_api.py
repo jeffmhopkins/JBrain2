@@ -276,3 +276,17 @@ async def test_mint_refuses_a_firewalled_item_before_touching_the_database() -> 
             SessionContext(principal_id=OWNER_ID, principal_kind="owner"),
             replace(ITEM, domain_code="finance"),
         )
+
+
+def test_a_box_without_the_library_answers_404(box: Box) -> None:
+    client = _app(box)
+    del client.app.state.widget_library  # type: ignore[attr-defined]
+    assert client.get("/api/widget-share/good").status_code == 404
+
+
+def test_an_item_removed_mid_redraw_is_a_404(box: Box, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def gone(ctx: SessionContext, item_id: str, runner: Any) -> Any:
+        raise LookupError("no such library widget")
+
+    monkeypatch.setattr(box, "refresh", gone)
+    assert _app(box).post("/api/widget-share/good/redraw").status_code == 404

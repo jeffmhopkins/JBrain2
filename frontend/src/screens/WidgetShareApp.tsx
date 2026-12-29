@@ -32,25 +32,28 @@ export function WidgetShareApp(): ReactNode {
   const token = parseWidgetSharePath();
   const [state, setState] = useState<State>({ phase: "loading" });
   const [drawing, setDrawing] = useState(false);
-  const live = useRef(true);
+  // Each run of the effect owns its own flag, so a StrictMode remount (or a new token) never
+  // lets the first run's answers land after its cleanup.
+  const active = useRef<{ on: boolean }>({ on: false });
 
   const redraw = useCallback(async () => {
-    if (!token) return;
+    const run = active.current;
+    if (!token || !run.on) return;
     setDrawing(true);
     try {
       const widget = await api.redrawWidgetShare(token);
-      if (live.current) setState({ phase: "widget", widget });
+      if (run.on) setState({ phase: "widget", widget });
     } catch (err) {
-      if (live.current && err instanceof ApiError && err.status === 404)
-        setState({ phase: "gone" });
+      if (run.on && err instanceof ApiError && err.status === 404) setState({ phase: "gone" });
       // Anything else (a rate limit, a dropped connection) keeps the picture already shown.
     } finally {
-      if (live.current) setDrawing(false);
+      if (run.on) setDrawing(false);
     }
   }, [token]);
 
   useEffect(() => {
-    live.current = true;
+    const run = { on: true };
+    active.current = run;
     if (!token) {
       setState({ phase: "gone" });
       return;
@@ -58,20 +61,26 @@ export function WidgetShareApp(): ReactNode {
     void (async () => {
       try {
         const widget = await api.widgetShareView(token);
-        if (!live.current) return;
+        if (!run.on) return;
         setState({ phase: "widget", widget });
         void redraw();
       } catch (err) {
-        if (!live.current) return;
+        if (!run.on) return;
         setState({ phase: err instanceof ApiError && err.status === 404 ? "gone" : "error" });
       }
     })();
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") void redraw();
     }, REDRAW_EVERY_MS);
+    // A visitor coming back to the tab gets a current picture without waiting out the timer.
+    const back = (): void => {
+      if (document.visibilityState === "visible") void redraw();
+    };
+    document.addEventListener("visibilitychange", back);
     return () => {
-      live.current = false;
+      run.on = false;
       window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", back);
     };
   }, [token, redraw]);
 
