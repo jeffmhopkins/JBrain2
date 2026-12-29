@@ -221,7 +221,7 @@ next turn.
 `wall_clock_timeout` (~60s interactive; slower work defers to the job queue),
 `max_consecutive_tool_errors` (~3, breaks self-repair loops), and a per-session
 `tool_allowlist`. A call that failed twice this turn with the very same tool and arguments
-is not run a third time: the loop answers it with the last failure's text, as an error, so a
+is not run a third time: the loop answers it with the last failure's text, so a
 model that misread an error reads it again instead of buying it again (`agent/failed_repeat.py`,
 from the tool-use review's blind retries, 2026-12-29). One identical retry still runs, since a
 failure can be transient, and any call that succeeds (the loop's own helper join included)
