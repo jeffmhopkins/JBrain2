@@ -97,7 +97,7 @@ def test_an_unreadable_log_says_so_and_still_checks_the_sensors(tmp_path: Path) 
 def test_sensor_rules_fire_only_past_their_lines() -> None:
     gib = 1 << 30
     quiet = box_health.sensor_findings(
-        temps_c={"GPU": 70.0, "CPU": 94.9},
+        temps_c={"GPU": 70.0, "CPU": 94.4},
         gpu_busy=95.0,
         sclk_mhz=2900,
         psi_avg10=2.0,
@@ -261,7 +261,7 @@ def test_a_restarted_model_does_not_count_as_a_pause() -> None:
 def test_no_baseline_yet_or_unscattered_memory() -> None:
     fresh = box_health.fragmentation_finding(_hist((0, 44, 0.4, {7: 99_000})))
     assert fresh is not None and fresh.severity == "note"
-    assert "half an hour of GPU readings first" in fresh.advice
+    assert "half an hour of readings first" in fresh.advice
     assert box_health.fragmentation_finding(_hist((0, 44, 30.0, {}))) is None
     assert box_health.fragmentation_finding(_hist((0, 4, 0.1, {}))) is None
     assert box_health.fragmentation_finding(box_health.FragHistory()) is None
@@ -306,6 +306,7 @@ def test_an_old_log_finding_stays_visible_but_stops_counting(tmp_path: Path) -> 
     (old,) = health.findings
     assert old.severity == "note"
     assert old.title == "The GPU hung or was reset, last 2 d ago"
+    assert old.advice.startswith("From earlier this boot")
 
 
 def test_kernel_addresses_are_scrubbed_from_evidence() -> None:
@@ -325,4 +326,37 @@ def test_no_gpu_programs_means_no_pause_figure() -> None:
     h = _hist((0, 44, 0.4, {}), (3600, 44, 0.4, {}))
     found = box_health.fragmentation_finding(h)
     assert found is not None and found.severity == "note"
-    assert found.evidence[-1] == "no GPU pause data in the last hour"
+    assert found.evidence[-1] == "no GPU programs ran through the last hour"
+
+
+def test_a_fault_repeating_for_an_hour_counts_as_many() -> None:
+    lines = [(i * 5.0, "amdgpu: [gfxhub] page fault (src_id:0)") for i in range(720)]
+    (fault,) = box_health.log_findings(lines, 3600.0)
+    assert fault.title == "The GPU reported a page fault (240 times)"
+
+
+def test_a_model_started_mid_hour_is_measured_from_its_first_reading() -> None:
+    h = _hist(
+        (0, 44, 0.4, {}), (1800, 44, 0.4, {77: 10_000}), (3600, 44, 0.4, {77: 55_000})
+    )
+    found = box_health.fragmentation_finding(h)
+    assert found is not None and found.severity == "warning"
+    assert "paused 45 s" in found.evidence[-1]
+
+
+def test_a_model_seen_only_once_gives_no_pause_figure() -> None:
+    h = _hist((0, 44, 0.4, {}), (3600, 44, 0.4, {77: 90_000}))
+    found = box_health.fragmentation_finding(h)
+    assert found is not None and found.severity == "note"
+    assert found.evidence[-1] == "no GPU programs ran through the last hour"
+    assert "readings first" not in found.advice
+
+
+def test_the_allocating_task_oom_kill_is_a_box_oom() -> None:
+    lines = [(1.0, "Out of memory (oom_kill_allocating_task): Killed process 5 (x)")]
+    assert [f.id for f in box_health.log_findings(lines, 2.0)] == ["memory.oom_killer"]
+
+
+def test_heat_is_judged_on_the_rounded_figure() -> None:
+    (hot,) = box_health.sensor_findings({"CPU": 94.6}, None, None, None, None)
+    assert hot.severity == "warning"

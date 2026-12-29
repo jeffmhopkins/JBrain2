@@ -1491,7 +1491,7 @@ describe("OpsScreen", () => {
     expect(
       await screen.findByText("Free memory is scattered (no action needed)"),
     ).toBeInTheDocument();
-    expect(screen.getByText(/No problems in the kernel log/)).toBeInTheDocument();
+    expect(screen.getByText(/No current problems in the kernel log/)).toBeInTheDocument();
   });
 
   it("says when the box is clean and when the check could not run", async () => {

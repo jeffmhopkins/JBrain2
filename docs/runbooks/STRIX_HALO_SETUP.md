@@ -1749,8 +1749,8 @@ steps below are what the hardening does and how to verify:
 >
 > **The same card opens with a box health check** (`/api/ops/host-settings` → `health`,
 > `GET /api/debug/box-health`): it reads the kernel log for OOM kills, GPU resets and ring
-> timeouts, GPU page faults and thermal throttling, and the live sensors for heat, a stuck-low
-> GPU clock, memory pressure and fragmented free memory, so a hang's cause shows on the phone instead of in `dmesg`.
+> timeouts, GPU page faults and thermal throttling, and the live sensors for heat, memory pressure,
+> scattered free memory and (as a note) a busy GPU at a low clock, so a hang's cause shows on the phone instead of in `dmesg`.
 > Reading the log needs the supervisor's `cap_add: [SYSLOG]`, which an Update applies.
 
 2. **Reclaim headroom (sysctl)** — start reclaiming earlier, thrash into swap less.

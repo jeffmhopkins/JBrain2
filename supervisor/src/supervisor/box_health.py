@@ -119,7 +119,7 @@ _LOG_RULES: tuple[_LogRule, ...] = (
         ),
         # Case-sensitive: the whole-box kill reads "Out of memory: Killed process";
         # a service at its own cap reads "Memory cgroup out of memory: ...", below.
-        pattern=re.compile(r"(?<!cgroup )Out of memory: Killed process"),
+        pattern=re.compile(r"(?<!cgroup )Out of memory(?: \([^)]*\))?: Killed process"),
     ),
     _LogRule(
         id="memory.service_limit",
@@ -239,12 +239,14 @@ def _ago(at_s: float, uptime_s: float) -> str:
 
 
 def _events(hits: list[tuple[float, str]]) -> int:
+    # Measured from an incident's first line, so a fault repeating every few seconds
+    # for an hour counts as many, not one.
     count = 0
-    last: float | None = None
+    start: float | None = None
     for t, _ in hits:
-        if last is None or t - last > _EVENT_GAP_S:
+        if start is None or t - start > _EVENT_GAP_S:
             count += 1
-        last = t
+            start = t
     return count
 
 
@@ -262,11 +264,12 @@ def log_findings(lines: list[tuple[float, str]], uptime_s: float) -> list[Findin
         ]
         events = _events(hits)
         title = rule.title if events == 1 else f"{rule.title} ({events} times)"
-        severity = rule.severity
+        severity, advice = rule.severity, rule.advice
         if uptime_s - hits[-1][0] > _LOG_STALE_S:
             severity = "note"
             title = f"{title}, last {_ago(hits[-1][0], uptime_s)}"
-        findings.append(Finding(rule.id, severity, title, rule.advice, evidence))
+            advice = "From earlier this boot. Nothing to do unless it comes back."
+        findings.append(Finding(rule.id, severity, title, advice, evidence))
     return findings
 
 
@@ -337,11 +340,14 @@ def sensor_findings(
 ) -> list[Finding]:
     findings: list[Finding] = []
     for chip, value in sorted((temps_c or {}).items()):
-        if value >= TEMP_WARN_C:
+        # Rounded, as the vitals show it, so "95 °C hot" there always has a finding.
+        if round(value) >= TEMP_WARN_C:
             findings.append(
                 Finding(
                     id=f"thermal.{chip.lower()}",
-                    severity="critical" if value >= TEMP_CRITICAL_C else "warning",
+                    severity="critical"
+                    if round(value) >= TEMP_CRITICAL_C
+                    else "warning",
                     title=f"The {chip} is at {value:.0f} °C",
                     advice=(
                         "Hot enough to slow down soon. If it stays there, check the "
@@ -365,9 +371,9 @@ def sensor_findings(
                 severity="note",
                 title="The GPU is busy but its clock is low",
                 advice=(
-                    "The GPU is working flat out at a low clock, so the local model "
-                    "and images run slower than they should. Heat or a power limit "
-                    "is the usual cause; read it again in a minute to see if it holds."
+                    "This may be normal while the local model writes text, which waits "
+                    "on memory rather than the clock. It is worth a look only if it "
+                    "holds while images render."
                 ),
                 evidence=[f"busy {gpu_busy:.0f}%, shader clock {sclk_mhz} MHz"],
             )
@@ -484,12 +490,20 @@ def _scattered(s: MemSample) -> bool:
     )
 
 
-def _paused_ms(old: MemSample, new: MemSample) -> int:
-    return sum(
-        max(0, ms - old.evicted_ms[pid])
-        for pid, ms in new.evicted_ms.items()
-        if pid in old.evicted_ms
-    )
+def _paused_ms(window: list[MemSample]) -> int | None:
+    """GPU pause time across the window, each process from its earliest reading in
+    it, so one started mid-hour still counts. None when no process was seen twice."""
+    now = window[-1]
+    total = 0
+    seen = False
+    for pid, ms in now.evicted_ms.items():
+        first = next(
+            (s.evicted_ms[pid] for s in window[:-1] if pid in s.evicted_ms), None
+        )
+        if first is not None:
+            seen = True
+            total += max(0, ms - first)
+    return total if seen else None
 
 
 def fragmentation_finding(history: FragHistory) -> Finding | None:
@@ -508,16 +522,14 @@ def fragmentation_finding(history: FragHistory) -> Finding | None:
     window = [s for s in samples if now.at - s.at <= _IMPACT_WINDOW_S]
     paused = None
     # Only judge impact over most of an hour; a fresh supervisor has no baseline.
-    if window and now.at - window[0].at >= _IMPACT_WINDOW_S / 2:
-        if not window[0].evicted_ms and not now.evicted_ms:
-            # No GPU programs at either end (or KFD unreadable): 0 s would be a
-            # guess dressed as a measurement.
-            evidence.append("no GPU pause data in the last hour")
-        else:
-            paused = _paused_ms(window[0], now)
-            evidence.append(
-                f"GPU programs were paused {paused / 1000:.0f} s in the last hour"
-            )
+    long_enough = now.at - window[0].at >= _IMPACT_WINDOW_S / 2
+    if long_enough:
+        paused = _paused_ms(window)
+        evidence.append(
+            "no GPU programs ran through the last hour"
+            if paused is None
+            else f"GPU programs were paused {paused / 1000:.0f} s in the last hour"
+        )
     if paused is not None and paused >= _EVICTED_ACTION_MS:
         return Finding(
             id="memory.fragmented",
@@ -543,11 +555,7 @@ def fragmentation_finding(history: FragHistory) -> Finding | None:
             "than big runs, which is normal after days of uptime. It only matters "
             "if it pauses the local model; this check watches for that and will "
             "say needs action if it does."
-            + (
-                ""
-                if paused is not None
-                else " It needs half an hour of GPU readings first."
-            )
+            + ("" if long_enough else " It needs half an hour of readings first.")
         ),
         evidence=evidence,
     )

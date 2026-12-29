@@ -1538,7 +1538,7 @@ function HealthRows({ health }: { health: BoxHealth | null }) {
       {!health.findings.some((f) => f.severity !== "note") && (
         <p className="ops-host-row muted">
           {health.log_read
-            ? `No problems in the kernel log${reachLabel(health.log_reaches_s)} or the GPU sensors.`
+            ? `No ${health.findings.length > 0 ? "current " : ""}problems in the kernel log${reachLabel(health.log_reaches_s)} or the GPU sensors.`
             : "No problems from the GPU sensors. The kernel log could not be read."}
         </p>
       )}
