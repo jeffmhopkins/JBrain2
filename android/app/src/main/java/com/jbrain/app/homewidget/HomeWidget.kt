@@ -28,7 +28,7 @@ import com.jbrain.app.Trail
 class HomeWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         for (id in ids) {
-            draw(context, id)
+            runCatching { draw(context, id) }
             schedule(context, id, tapped = false)
         }
     }
@@ -38,7 +38,7 @@ class HomeWidget : AppWidgetProvider() {
         if (intent.action != REFRESH) return
         val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
         if (id == AppWidgetManager.INVALID_APPWIDGET_ID) return
-        draw(context, id, note = context.getString(R.string.home_widget_refreshing))
+        runCatching { draw(context, id, note = context.getString(R.string.home_widget_refreshing)) }
         schedule(context, id, tapped = true)
     }
 
@@ -55,8 +55,7 @@ class HomeWidget : AppWidgetProvider() {
         const val REFRESH = "com.jbrain.app.homewidget.REFRESH"
         // JobScheduler ids are app-wide; this block is the home widgets' alone.
         private const val JOB_BASE = 0x4A570000
-        // The longest side a picture is drawn at: sharp on a phone-wide widget, and well inside
-        // what a launcher accepts in one update.
+        // The longest side a picture is drawn at: sharp on a phone-wide widget.
         private const val MAX_SIDE = 1280
 
         fun schedule(context: Context, widgetId: Int, tapped: Boolean) {
@@ -75,7 +74,10 @@ class HomeWidget : AppWidgetProvider() {
             val store = HomeWidgetStore(context)
             val shown = store.shown(widgetId)
             val views = RemoteViews(context.packageName, R.layout.home_widget)
-            val picture = store.png(widgetId)?.let(::bitmap)
+            // Android refuses an update whose bitmaps pass 1.5 screens of pixels; a third of a screen
+            // leaves the launcher room and is still sharper than the widget is drawn.
+            val screen = context.resources.displayMetrics
+            val picture = store.png(widgetId)?.let { bitmap(it, screen.widthPixels.toLong() * screen.heightPixels / 3) }
             views.setViewVisibility(R.id.home_widget_picture, if (picture != null) View.VISIBLE else View.GONE)
             views.setViewVisibility(R.id.home_widget_empty, if (picture != null) View.GONE else View.VISIBLE)
             picture?.let { views.setImageViewBitmap(R.id.home_widget_picture, it) }
@@ -110,7 +112,7 @@ class HomeWidget : AppWidgetProvider() {
             AppWidgetManager.getInstance(context).updateAppWidget(widgetId, views)
         }
 
-        private fun bitmap(png: ByteArray): Bitmap? {
+        private fun bitmap(png: ByteArray, maxPixels: Long): Bitmap? {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(png, 0, png.size, bounds)
             val longest = maxOf(bounds.outWidth, bounds.outHeight)
@@ -120,8 +122,9 @@ class HomeWidget : AppWidgetProvider() {
             val decoded = BitmapFactory.decodeByteArray(png, 0, png.size, BitmapFactory.Options().apply { inSampleSize = sample })
                 ?: return null
             val side = maxOf(decoded.width, decoded.height)
-            if (side <= MAX_SIDE) return decoded
-            val scale = MAX_SIDE.toFloat() / side
+            val pixels = decoded.width.toLong() * decoded.height
+            val scale = minOf(1f, MAX_SIDE.toFloat() / side, kotlin.math.sqrt(maxPixels.toFloat() / pixels))
+            if (scale >= 1f) return decoded
             return decoded.scale((decoded.width * scale).toInt(), (decoded.height * scale).toInt())
         }
     }
@@ -134,22 +137,30 @@ class HomeWidgetJob : JobService() {
         val widgetId = params.extras.getInt(WIDGET, AppWidgetManager.INVALID_APPWIDGET_ID)
         val shown = HomeWidgetStore(this).shown(widgetId) ?: return false
         Thread {
-            runCatching { fetch(widgetId, shown.itemId) }
-                .onFailure { Trail.of(this).note("widget.home", "ok" to false, "error" to it.javaClass.simpleName) }
-            // Drawn whatever came back: a box out of reach leaves the old picture, whose time says how old it is.
-            HomeWidget.draw(this, widgetId)
-            jobFinished(params, false)
+            try {
+                runCatching { fetch(widgetId, shown.itemId) }
+                    .onFailure { Trail.of(this).note("widget.home", "ok" to false, "error" to it.javaClass.simpleName) }
+                // Drawn whatever came back: a box out of reach leaves the old picture, whose time says how old it is.
+                runCatching { HomeWidget.draw(this, widgetId) }
+            } finally {
+                jobFinished(params, false)
+            }
         }.start()
         return true
     }
 
     private fun fetch(widgetId: Int, itemId: String) {
-        val answer = (application as App).ownerSite.call("POST", HomeWidgets.refreshPath(itemId), "{}", HomeWidgets.MAX_REPLY)
+        val answer = (application as App).ownerSite.call(
+            "POST", HomeWidgets.refreshPath(itemId), "{}", HomeWidgets.MAX_REPLY, HomeWidgets.REFRESH_TIMEOUT_MS,
+        )
         Trail.of(this).note("widget.home", "ok" to (answer.status == 200), "status" to answer.status)
+        val store = HomeWidgetStore(this)
         // Removed from the library: the widget goes back to asking which one to show.
-        if (answer.status == 404) HomeWidgetStore(this).forget(widgetId)
+        if (HomeWidgets.removed(answer.status, answer.body)) store.forget(widgetId)
         if (answer.status != 200) return
-        HomeWidgets.picture(answer.body)?.let { HomeWidgetStore(this).drew(widgetId, it) }
+        // Kept only if the widget still shows this item: it may have been removed or re-picked meanwhile.
+        if (store.shown(widgetId)?.itemId != itemId) return
+        HomeWidgets.picture(answer.body)?.let { store.drew(widgetId, it) }
     }
 
     override fun onStopJob(params: JobParameters): Boolean = true

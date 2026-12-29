@@ -20,6 +20,11 @@ object HomeWidgets {
 
     // A picture is a few hundred kilobytes of PNG, a third more as base64; this leaves room.
     const val MAX_REPLY = 8 * 1024 * 1024
+    // The box gives a run up to 120 s (agent/widgets.py RUN_WALL_SECONDS), then draws it.
+    const val REFRESH_TIMEOUT_MS = 150_000
+
+    /** A 404 that means the item is gone, not a box without these routes or any other miss. */
+    fun removed(status: Int, body: String) = status == 404 && body.contains("no such library widget")
 
     private val ID = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 

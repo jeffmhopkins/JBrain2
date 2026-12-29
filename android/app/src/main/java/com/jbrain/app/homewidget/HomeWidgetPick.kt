@@ -2,6 +2,7 @@ package com.jbrain.app.homewidget
 
 import android.app.Activity
 import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Intent
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
@@ -25,7 +26,10 @@ class HomeWidgetPick : Activity() {
         widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
         // Backing out leaves no widget behind.
         setResult(RESULT_CANCELED, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId))
-        if (widgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return finish()
+        // The picker must be exported for the launcher, so another app could open it; only one of
+        // this app's own widgets may be set up here.
+        val provider = AppWidgetManager.getInstance(this).getAppWidgetInfo(widgetId)?.provider
+        if (provider != ComponentName(this, HomeWidget::class.java)) return finish()
         setTitle(R.string.home_widget_pick_title)
         val pad = dp(20)
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, pad) }

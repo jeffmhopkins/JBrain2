@@ -5,7 +5,9 @@ import java.time.ZonedDateTime
 import java.util.Locale
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -75,5 +77,12 @@ class HomeWidgetsTest {
         assertNull(store.png(7))
         store.forget(7)
         assertNull(store.shown(7))
+    }
+
+    @Test
+    fun `only the library's own 404 forgets the pick`() {
+        assertTrue(HomeWidgets.removed(404, """{"detail":"no such library widget"}"""))
+        assertFalse(HomeWidgets.removed(404, """{"detail":"Not Found"}"""))
+        assertFalse(HomeWidgets.removed(500, "no such library widget"))
     }
 }

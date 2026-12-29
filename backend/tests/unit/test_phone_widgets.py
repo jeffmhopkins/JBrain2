@@ -35,7 +35,8 @@ def _post(c: TestClient, path: str, headers: dict[str, str] | None = None) -> An
 
 @pytest.mark.usefixtures("library")
 def test_only_the_app_on_an_enrolled_phone_may_ask(client: TestClient, owner_session: str) -> None:  # noqa: F811
-    for path in ("/api/app/widgets/list", f"/api/app/widgets/{LID}/picture"):
+    paths = ("list", f"{LID}/picture", f"{LID}/refresh")
+    for path in (f"/api/app/widgets/{p}" for p in paths):
         # Off the owner site there is no phone, whatever a session says.
         assert client.post(path, json={}).status_code == 403
         cookie = {"cookie": f"jbrain_session={owner_session}"}
