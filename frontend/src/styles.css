@@ -901,7 +901,7 @@ button.chip-ask {
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  /* No fixed height: the box is sized by its content, floored at two lines of
+  /* No fixed height: the box is sized by its content, floored at one line of
      typing room (see .composer-input) and growing from there. */
   box-shadow: var(--shadow-card);
 }
@@ -1162,10 +1162,11 @@ button.chip-ask {
   border: none;
   outline: none;
   resize: none;
-  /* JS grows this to fit; min-height is the two-line floor (border-box, so the
-     min includes the top padding). Hidden overflow keeps the box, not the
-     field, in charge of scrolling. */
-  min-height: calc(2 * 1.4em + 14px * var(--font-scale));
+  /* JS grows this to fit; min-height is the one-line floor (border-box, so the
+     min includes the top padding), the assistant sheet's: an empty box is one line
+     tall and only what is typed makes it taller (owner, 2026-12-29). Hidden overflow
+     keeps the box, not the field, in charge of scrolling. */
+  min-height: calc(1.4em + 14px * var(--font-scale));
   overflow: hidden;
   color: var(--text);
   font-size: var(--fs-composer);
@@ -1174,21 +1175,10 @@ button.chip-ask {
   border-radius: 0;
 }
 
-/* No destination row to occupy space — hand that height back to the field so
-   the overall box keeps the same minimum across every mode. The handed-back
-   height has to travel with the text-size setting like the row it stands in
-   for; left at a flat 38px it was the void under the placeholder at 75%. */
-.omnibox:not(:has(.dest-row)) .composer-input {
-  min-height: calc(2 * 1.4em + (14px + 38px) * var(--font-scale));
-}
-
-/* A phone on its side is about 400px tall: the two-line floor (plus the handed-back row
-   height) and an unbounded grow left the transcript above a sliver. On a short viewport the
-   field floors at one line and scrolls itself once it passes a third of the screen. */
+/* A phone on its side is about 400px tall: an unbounded grow left the transcript above a
+   sliver. On a short viewport the field scrolls itself once it passes a third of the screen. */
 @media (max-height: 500px) {
-  .composer-input,
-  .omnibox:not(:has(.dest-row)) .composer-input {
-    min-height: calc(1.4em + 14px * var(--font-scale));
+  .composer-input {
     max-height: 33dvh;
     overflow-y: auto;
   }
@@ -46129,13 +46119,6 @@ button.msgref:focus-visible,
   font-size: var(--fs-secondary);
   font-weight: 500;
   cursor: pointer;
-}
-
-/* The sheet's box floats over another app: one line to start (it grows as words come), not the
-   chat's two-line floor, which left a blank band above a screenshot's chips. */
-.assist-box .composer-input,
-.assist-box .omnibox:not(:has(.dest-row)) .composer-input {
-  min-height: calc(1.4em + 14px * var(--font-scale));
 }
 
 /* The window comes and goes without Android's slide (that moved the screenshot under the glass
