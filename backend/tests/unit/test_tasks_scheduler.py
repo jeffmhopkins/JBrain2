@@ -24,6 +24,9 @@ class _RecordingRepo:
         self.claimed = True
         return []
 
+    async def claim_device_changes(self, ctx: object) -> list:
+        return []
+
 
 async def _fake_owner_pid(_maker: object) -> str:
     return "owner-1"

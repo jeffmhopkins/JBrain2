@@ -1,6 +1,6 @@
 # Home network devices — watch chosen devices come and go on the Wi-Fi
 
-> **Status:** In progress · **Last verified:** 2026-12-29 · **Waves:** L1✅ L2a🟡 L2b◻️ L3◻️
+> **Status:** In progress · **Last verified:** 2026-12-29 · **Waves:** L1✅ L2a🟡 L2b✅ L3◻️
 
 The owner, 2026-12-29: "set up a way to monitor specific devices on my home network … so
 if something goes offline or when something goes back online", first with their own phone
@@ -64,8 +64,21 @@ any other device leaves the sidecar, and nothing is stored about them.
   device whose switch is on pushes when it leaves ("Last seen at …, the box noticed at …")
   and when it comes back. Debug routes add, change, remove and read devices, so the first
   test (the owner's phone, Wi-Fi off and on) needs no screen.
-- **L2b — task triggers (◻️).** A task kind fired by a device going offline or coming back
-  online, through the tasks tick, with the run told which device and when.
+- **L2b — task triggers (✅).** `schedule_kind = "on_device"` (migration 0423,
+  `tasks/device_trigger.py`): a task names a watched device (`device_id`, set to NULL when
+  the device is removed, which leaves the task but never fires it) and `offline` or `online`.
+  The tasks tick reads the device's history by the task's own cursor (`device_seen_at`): a
+  stretch opened past it is "online", one closed past it is "offline", so a change made
+  while the api restarted is still read after. The LAN watch wakes the tick when it records a
+  change, so the run starts within seconds. It runs when the box noticed the change under 15
+  minutes ago and the task didn't run in the last 2 (short, since the device's own wait is
+  what rides out a flaky phone, and the owner's test is the Wi-Fi off and on a few times),
+  and only when the task may follow location, as a place task: a Jerv task's *My location
+  history*, a Brain task's location scope; the API refuses it otherwise, and refuses a device
+  that isn't watched. Arming, re-aiming or re-enabling one starts its cursor then. The run
+  is told the device, which way, and when the box noticed and last saw it, on the task's
+  clock. The Tasks list heads one "When a device goes offline" / "comes back online"; the
+  editor for it is L3's.
 - **L3 — the screens (◻️).** The owner chose direction C, timeline lanes (2026-12-29): every
   watched device a lane on one 24 h / 7 day axis with a comings-and-goings feed, a device
   page with its week as lanes, adding from "On the network now" (a sweep shown once, never

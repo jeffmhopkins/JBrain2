@@ -4712,9 +4712,18 @@ export interface AutomationsResponse {
 export type TaskAgent = "jerv" | "curator" | "teacher" | "archivist" | "jmolt_observer";
 /** The fourth kind, `on_command`, is fired by a verified radio packet rather than the
  * clock (docs/plans/APRS_CONTROL_PLAN.md P4) — so it never carries a next-run time. */
-export type ScheduleKind = "on_demand" | "once" | "repeat" | "on_command" | "on_place";
+export type ScheduleKind =
+  | "on_demand"
+  | "once"
+  | "repeat"
+  | "on_command"
+  | "on_place"
+  | "on_device";
 /** Arriving at ("enter") or leaving ("exit") a saved place, for an `on_place` task. */
 export type PlaceTransition = "enter" | "exit";
+/** A watched home-network device going offline or coming back online, for an `on_device`
+ * task (docs/plans/LAN_DEVICES_PLAN.md). */
+export type DeviceTransition = "online" | "offline";
 
 /** One "only if" piece of a task's trigger (backend tasks/conditions.py). Days are 0 Sunday to
  * 6 Saturday; times are 24-hour HH:MM and a window may pass midnight; a Tile is left behind or
@@ -4801,6 +4810,10 @@ export interface Task {
   place_tile_uuid?: string | null;
   /** The "only if" rule a crossing must also meet; null runs on every crossing. */
   conditions?: RuleGroup | null;
+  /** The watched device and the change that fire an `on_device` task; the device is null
+   * once the owner stopped watching it. */
+  device_id?: string | null;
+  device_transition?: DeviceTransition | null;
   next_run_at: string | null;
   last_run_at: string | null;
   /** The most recent run, embedded by the server so the card's "latest result" band
@@ -4868,6 +4881,8 @@ export interface TaskInput {
   place_transition?: PlaceTransition | null;
   place_tile_uuid?: string | null;
   conditions?: RuleGroup | null;
+  device_id?: string | null;
+  device_transition?: DeviceTransition | null;
   allowances?: TaskAllowances;
 }
 

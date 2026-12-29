@@ -18,8 +18,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 # `next_run_after` returns None for it exactly as it does for `on_demand`
 # (docs/plans/APRS_CONTROL_PLAN.md P4).
 # `on_place` never auto-fires either: arriving at or leaving a saved place does
-# (tasks/place_trigger.py).
-KINDS = frozenset({"on_demand", "once", "repeat", "on_command", "on_place"})
+# (tasks/place_trigger.py). Nor does `on_device`: a watched device going offline or coming
+# back does (tasks/device_trigger.py).
+KINDS = frozenset({"on_demand", "once", "repeat", "on_command", "on_place", "on_device"})
 FREQS = frozenset({"daily", "weekdays", "weekly"})
 
 # Monday..Friday in the Sunday=0 convention.

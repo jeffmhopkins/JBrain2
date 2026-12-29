@@ -75,6 +75,11 @@ class TaskInfo:
     place_tile_uuid: str | None = None
     # The "only if" rule tree (tasks/conditions.py); None runs on every crossing.
     conditions: dict[str, Any] | None = None
+    # The device trigger, when `schedule_kind == "on_device"` (tasks/device_trigger.py): a
+    # watched home-network device, None once the owner stopped watching it, and "online" or
+    # "offline".
+    device_id: str | None = None
+    device_transition: str | None = None
 
 
 @dataclass(frozen=True)
@@ -130,6 +135,8 @@ def _info(row: Task) -> TaskInfo:
         place_transition=row.place_transition,
         place_tile_uuid=row.place_tile_uuid,
         conditions=row.conditions,
+        device_id=str(row.device_id) if row.device_id is not None else None,
+        device_transition=row.device_transition,
     )
 
 
@@ -256,6 +263,42 @@ def _is_uuid(value: str) -> bool:
     return True
 
 
+@dataclass(frozen=True)
+class DeviceChange:
+    """A device task's newest unread change: which device, and when the box saw it happen.
+
+    For "online", `noticed_at` is when the box first saw it back and `last_seen_at` its newest
+    answer since; for "offline", `last_seen_at` is when it really left and `noticed_at` when
+    the box decided so, its wait later."""
+
+    task: TaskInfo
+    device_name: str
+    noticed_at: datetime
+    last_seen_at: datetime
+
+
+# A device's newest change of the task's direction past its cursor: a stretch online opened
+# (online) or closed (offline). `newest` is what the cursor moves to; the box wrote both
+# times itself, so no device's clock can date one ahead.
+_DEVICE_ONLINE_SQL = text(
+    "SELECT s.online_at AS newest, s.online_at AS noticed_at, s.last_seen_at, d.name"
+    " FROM app.lan_device_spans s JOIN app.lan_devices d ON d.id = s.device_id"
+    " WHERE s.device_id = :device AND s.online_at > :seen"
+    " ORDER BY s.online_at DESC LIMIT 1"
+)
+_DEVICE_OFFLINE_SQL = text(
+    "SELECT s.closed_at AS newest, s.closed_at AS noticed_at, s.offline_at AS last_seen_at,"
+    "   d.name"
+    " FROM app.lan_device_spans s JOIN app.lan_devices d ON d.id = s.device_id"
+    " WHERE s.device_id = :device AND s.closed_at > :seen"
+    " ORDER BY s.closed_at DESC LIMIT 1"
+)
+
+
+def _device_aim(row: Task) -> tuple[object, ...]:
+    return (row.schedule_kind, row.device_id, row.device_transition, row.enabled)
+
+
 def _place_aim(row: Task) -> tuple[object, ...]:
     return (
         row.schedule_kind,
@@ -356,6 +399,8 @@ class TaskRepo:
         place_transition: str | None = None,
         place_tile_uuid: str | None = None,
         conditions: dict[str, Any] | None = None,
+        device_id: str | None = None,
+        device_transition: str | None = None,
         now: datetime | None = None,
     ) -> TaskInfo:
         now = now or datetime.now(UTC)
@@ -388,6 +433,10 @@ class TaskRepo:
             conditions=conditions or None,
             # Crossings before the task existed are not its to read.
             place_seen_at=now if schedule_kind == "on_place" else None,
+            device_id=uuid.UUID(device_id) if device_id else None,
+            device_transition=device_transition,
+            # Nor are a device's changes before it.
+            device_seen_at=now if schedule_kind == "on_device" else None,
         )
         row.next_run_at = _compute_next(_info(row), now=now) if enabled else None
         async with scoped_session(self._maker, ctx) as session:
@@ -482,6 +531,8 @@ class TaskRepo:
                 "place_transition",
                 "place_tile_uuid",
                 "conditions",
+                "device_id",
+                "device_transition",
             )
             if k in fields
         }
@@ -490,17 +541,24 @@ class TaskRepo:
             cols["allowances"] = allow.to_json()
         if isinstance(cols.get("place_entity_id"), str):
             cols["place_entity_id"] = uuid.UUID(str(cols["place_entity_id"]))
+        if isinstance(cols.get("device_id"), str):
+            cols["device_id"] = uuid.UUID(str(cols["device_id"]))
         async with scoped_session(self._maker, ctx) as session:
             row = await session.get(Task, uuid.UUID(task_id))
             if row is None:
                 return None
             was = _place_aim(row)
+            was_device = _device_aim(row)
             for k, v in cols.items():
                 setattr(row, k, list(v) if isinstance(v, (list, tuple)) else v)
             # A place trigger newly armed, re-aimed or switched back on reads from now: a
             # crossing made before the owner pointed it there is not its to fire on.
             if row.schedule_kind == "on_place" and _place_aim(row) != was:
                 row.place_seen_at = now
+            # The same for a device trigger: a change from before it was pointed there isn't
+            # its to fire on, nor one made while it was off.
+            if row.schedule_kind == "on_device" and _device_aim(row) != was_device:
+                row.device_seen_at = now
             # A crossing held for a Tile check was judged by the rule and aim it had; an edit
             # to either drops it rather than run it on a rule it no longer fits.
             if _place_aim(row) != was or "conditions" in cols:
@@ -588,6 +646,52 @@ class TaskRepo:
                         at=min(hit.captured_at or hit.newest, hit.newest),
                         tile_name=getattr(hit, "tile_name", None) if row.place_tile_uuid else None,
                         event_at=hit.newest,
+                    )
+                )
+        return found
+
+    async def claim_device_changes(self, ctx: SessionContext) -> list[DeviceChange]:
+        """Every enabled device task with a change of its device it hasn't read yet: the
+        newest such change, with the task's cursor moved past it before the lock is released,
+        as `claim_crossings` does. A task whose device is no longer watched reads nothing.
+
+        The history is behind the location firewall, so only a full owner's session reads
+        any; on any other this finds nothing and moves no cursor."""
+        found: list[DeviceChange] = []
+        async with scoped_session(self._maker, ctx) as session:
+            rows = (
+                (
+                    await session.execute(
+                        select(Task)
+                        .where(
+                            Task.enabled.is_(True),
+                            Task.schedule_kind == "on_device",
+                            Task.device_id.is_not(None),
+                        )
+                        .with_for_update(skip_locked=True)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            for row in rows:
+                if row.device_transition == "online":
+                    sql = _DEVICE_ONLINE_SQL
+                elif row.device_transition == "offline":
+                    sql = _DEVICE_OFFLINE_SQL
+                else:
+                    continue
+                params = {"device": row.device_id, "seen": row.device_seen_at or _BEFORE_ANY}
+                hit = (await session.execute(sql, params)).first()
+                if hit is None:
+                    continue
+                row.device_seen_at = hit.newest
+                found.append(
+                    DeviceChange(
+                        task=_info(row),
+                        device_name=hit.name,
+                        noticed_at=hit.noticed_at,
+                        last_seen_at=hit.last_seen_at,
                     )
                 )
         return found

@@ -123,6 +123,13 @@ class Task(Base):
     place_pending: Mapped[dict[str, Any] | None] = mapped_column(
         JSONB(none_as_null=True), nullable=True
     )
+    # The watched home-network device whose going offline or coming back fires this task, when
+    # `schedule_kind == "on_device"` (migration 0423); NULL once the owner stops watching it.
+    # `device_seen_at` is the newest change of its history the task has read.
+    # (The FK lives in the migration only: `app.lan_devices` has no ORM model to point at.)
+    device_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    device_transition: Mapped[str | None] = mapped_column(Text, nullable=True)
+    device_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

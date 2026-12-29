@@ -2509,6 +2509,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await app.state.rpg_runner.resume_playing(SYSTEM_CTX)
         except Exception:  # noqa: BLE001 — a game that cannot resume must not block boot
             structlog.get_logger().warning("rpg.resume_failed", exc_info=True)
+        # Set by the LAN watch when a watched device changes, so its device tasks run now
+        # rather than at the next minute's tick.
+        tasks_wake = asyncio.Event()
         tasks_loop_task = asyncio.create_task(
             run_tasks_loop(
                 maker,
@@ -2518,6 +2521,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 settings_store=app.state.settings_store,
                 # The owner's own devices, whose arrivals and departures fire place tasks.
                 subjects=app.state.device_repo.owner_device_subjects,
+                wake=tasks_wake,
             )
         )
         # The devices the owner watches on the home Wi-Fi (docs/plans/LAN_DEVICES_PLAN.md).
@@ -2539,6 +2543,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # The owner's location sharing switch, as the Tile listener's.
             return (await app.state.location_app_source.sharing(ctx, now)).allows(now)
 
+        async def _lan_changed(_ctx: SessionContext, _changes: list[lan_watch.Change]) -> None:
+            # Only a nudge: the tick reads the change from the stored history itself.
+            tasks_wake.set()
+
         lan_watch_task = asyncio.create_task(
             lan_watch.run_loop(
                 app.state.lan_devices,
@@ -2547,6 +2555,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 bus=app.state.notify_bus,
                 timezone=app.state.settings_store.owner_timezone,
                 allowed=_lan_allowed,
+                on_changes=_lan_changed,
             )
         )
         # The box updating itself at five when its Ops → Updates switch is on (box_updates).

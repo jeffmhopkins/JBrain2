@@ -17,6 +17,7 @@ import {
   type BoxWatch,
   type CastTv,
   type CommandKey,
+  type DeviceTransition,
   type FutureTaskBoard,
   type FutureTaskRow,
   type PlaceGeofence,
@@ -151,6 +152,7 @@ function scheduleLabel(
     const tile = t.place_tile_uuid ? (tiles[t.place_tile_uuid] ?? "a Tile") : null;
     return placeLabel(t.place_transition, places[id] ?? "a saved place", tile);
   }
+  if (t.schedule_kind === "on_device") return deviceLabel(t.device_transition, t.device_id);
   if (t.schedule_kind === "on_command") {
     // The word is the headline because it is what the owner actually keys into a radio.
     return `On command · ${t.command_word ?? "—"} · ${commandArmed(t)}`;
@@ -165,6 +167,13 @@ function scheduleLabel(
   if (t.schedule_freq === "weekdays") return `Weekdays · ${time}`;
   const days = t.schedule_days.map((d) => DAY_LABELS[d]).join("");
   return `Weekly ${days} · ${time}`;
+}
+
+/** A device task's headline. The device's name lives behind the location firewall on its
+ * own routes, so the list says what kind of change fires it. */
+function deviceLabel(transition: DeviceTransition | null | undefined, id?: string | null): string {
+  if (!id) return "When a device changes · no longer watched";
+  return transition === "online" ? "When a device comes back online" : "When a device goes offline";
 }
 
 /** When a command is LISTENING, in the words the mock uses. The days matter: a command
@@ -189,6 +198,7 @@ function metaLine(t: Task): string {
   if (!t.enabled) parts.push("paused");
   else if (t.schedule_kind === "on_demand") parts.push("run it any time");
   else if (t.schedule_kind === "on_place") parts.push("armed");
+  else if (t.schedule_kind === "on_device") parts.push(t.device_id ? "armed" : "never fires");
   else if (t.schedule_kind === "on_command") {
     // A lockout is the one thing on this card the owner has to act on, so it displaces
     // everything else rather than sitting third in a list of statuses.
@@ -536,6 +546,10 @@ interface Draft {
   placeTile: string;
   /** The "only if" rule a crossing must also meet (src/tasks/TriggerRule.tsx). */
   conditions: RuleGroup | null;
+  /** The watched device and its change (kind `on_device`), kept as the task has them: this
+   * screen has no device picker yet, so an edit saves them back untouched. */
+  deviceId: string;
+  deviceTransition: DeviceTransition;
 }
 
 function tomorrowISODate(): string {
@@ -576,6 +590,8 @@ function draftFrom(task: Task | null): Draft {
       placeTransition: "enter",
       placeTile: "",
       conditions: null,
+      deviceId: "",
+      deviceTransition: "offline",
     };
   }
   return {
@@ -615,6 +631,8 @@ function draftFrom(task: Task | null): Draft {
     placeTransition: task.place_transition ?? "enter",
     placeTile: task.place_tile_uuid ?? "",
     conditions: task.conditions ?? null,
+    deviceId: task.device_id ?? "",
+    deviceTransition: task.device_transition ?? "offline",
   };
 }
 
@@ -686,6 +704,9 @@ function draftToInput(d: Draft): TaskInput {
     base.place_transition = d.placeTransition;
     base.place_tile_uuid = d.placeTile || null;
     base.conditions = tidyRule(d.conditions);
+  } else if (d.kind === "on_device") {
+    base.device_id = d.deviceId || null;
+    base.device_transition = d.deviceTransition;
   } else if (d.kind === "on_command") {
     base.command_word = d.word.trim().toUpperCase() || null;
     base.command_callsign = d.callsign.trim().toUpperCase() || null;
@@ -774,6 +795,7 @@ function agentSummary(d: Draft): string {
 function scheduleSummary(d: Draft, places: PlaceGeofence[] | null = null): string {
   if (d.kind === "on_demand") return "On demand";
   if (d.kind === "on_command") return `On command · ${d.word.trim() || "no word yet"}`;
+  if (d.kind === "on_device") return deviceLabel(d.deviceTransition, d.deviceId);
   if (d.kind === "on_place") {
     if (!d.placeId) return "At a place · none picked";
     const name = places?.find((p) => p.place_entity_id === d.placeId)?.name ?? "a saved place";

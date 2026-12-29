@@ -777,6 +777,64 @@ describe("TasksScreen", () => {
     expect(await screen.findByText("When I arrive at Home")).toBeInTheDocument();
   });
 
+  const DEVICE_ID = "22222222-2222-4222-8222-222222222222";
+
+  it("heads a device task with which change fires it", async () => {
+    mount([
+      {
+        ...COMMAND_TASK,
+        id: "d1",
+        name: "Phone left",
+        schedule_kind: "on_device",
+        command_word: null,
+        device_id: DEVICE_ID,
+        device_transition: "offline",
+      },
+      {
+        ...COMMAND_TASK,
+        id: "d2",
+        name: "Phone back",
+        schedule_kind: "on_device",
+        command_word: null,
+        device_id: DEVICE_ID,
+        device_transition: "online",
+      },
+      {
+        ...COMMAND_TASK,
+        id: "d3",
+        name: "Old phone",
+        schedule_kind: "on_device",
+        command_word: null,
+        device_id: null,
+        device_transition: "offline",
+      },
+    ]);
+    expect(await screen.findByText("When a device goes offline")).toBeInTheDocument();
+    expect(screen.getByText("When a device comes back online")).toBeInTheDocument();
+    expect(screen.getByText("When a device changes · no longer watched")).toBeInTheDocument();
+  });
+
+  it("saves a device task's device and change back untouched on an edit", async () => {
+    const task = {
+      ...COMMAND_TASK,
+      name: "Phone left",
+      schedule_kind: "on_device" as const,
+      command_word: null,
+      device_id: DEVICE_ID,
+      device_transition: "online" as const,
+    };
+    const replace = vi.spyOn(api, "replaceTask").mockResolvedValue(task);
+    mount([task]);
+    fireEvent.click(await screen.findByText("Phone left"));
+    fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
+    fireEvent.click(screen.getByText("Save changes"));
+    await waitFor(() => expect(replace).toHaveBeenCalled());
+    const body = replace.mock.calls[0]?.[1];
+    expect(body?.schedule_kind).toBe("on_device");
+    expect(body?.device_id).toBe(DEVICE_ID);
+    expect(body?.device_transition).toBe("online");
+  });
+
   it("saves a place trigger with its place and direction, and turns on location", async () => {
     vi.spyOn(api, "listLocationPlaces").mockResolvedValue(PLACES);
     const createTask = vi.spyOn(api, "createTask").mockResolvedValue(COMMAND_TASK);
