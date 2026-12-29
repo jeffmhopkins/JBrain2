@@ -92,6 +92,11 @@ export function ThemeBackground({
   const seen = useRef("");
 
   useEffect(() => setDim(bg?.dim ?? DEFAULTS.dim), [bg?.dim]);
+  // A picture removed (here or on another phone) takes its idea panel with it.
+  const peekGone = peek !== null && !(bg?.images ?? []).includes(peek.id);
+  useEffect(() => {
+    if (peekGone) setPeek(null);
+  }, [peekGone]);
 
   const mine = jobs.filter((j) => j.theme_id === theme.id);
   const making = mine.find((j) => j.state === "waiting" || j.state === "making") ?? null;
@@ -136,10 +141,9 @@ export function ThemeBackground({
   useEffect(() => {
     if (!planKey) return;
     const [count = "1", vary = "none", palette = "wheel"] = planKey.split(":");
-    if (count === "1") {
-      setPlan([]);
-      return;
-    }
+    // The last plan's swatches never stand in for this one while it's read.
+    setPlan([]);
+    if (count === "1") return;
     let live = true;
     api
       .themeBackgroundSeries(theme.id, { count: Number(count), vary, palette })
@@ -164,6 +168,11 @@ export function ThemeBackground({
 
   function openGen(idea: string) {
     setPeek(null);
+    // An open form keeps what was picked in it; only the idea changes.
+    if (gen) {
+      setGen({ ...gen, idea });
+      return;
+    }
     setGen({
       idea,
       count: String(bg?.count ?? 4),

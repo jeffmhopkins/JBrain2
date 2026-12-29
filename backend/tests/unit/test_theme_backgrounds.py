@@ -607,6 +607,17 @@ def test_a_pictures_idea_reads_back_from_its_prompt(idea: str, n: int, take: str
     assert idea_of(prompt_for(idea, n, take)) == idea
 
 
+@pytest.mark.parametrize("n", range(10))
+def test_every_lighting_takes_idea_reads_back_commas_and_all(n: int) -> None:
+    assert idea_of(prompt_for("Sea cliffs, gulls", n)) == "Sea cliffs, gulls"
+
+
+def test_accents_that_share_a_shade_still_name_ten_colors() -> None:
+    colors = {**COLORS, "steel": "#20b2aa", "green": "#0a4a4a"}
+    labels = [t.label for t in series("color", 10, palette="theme", colors=colors)]
+    assert len(set(labels)) == 10
+
+
 def test_an_idea_reads_back_from_a_picture_made_before_the_series_too() -> None:
     old = f"Tide pools at dawn, wrapped in gentle mist. {_OLD_FRAME}"
     assert idea_of(old) == "Tide pools at dawn"

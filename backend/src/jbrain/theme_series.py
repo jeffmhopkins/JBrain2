@@ -142,9 +142,11 @@ def _theme_colors(colors: dict[str, str]) -> list[tuple[str, int]]:
     # Ten from five: each again, darker, so a set of ten never repeats a picture. A theme whose
     # accents share a name is topped up from the wheel.
     deeper = [(f"deep {n}" if not n.startswith("deep ") else f"dark {n[5:]}", h) for n, h in out]
-    out += deeper
-    out += [w for w in _WHEEL if all(w[0] != n for n, _ in out)]
-    return out[: len(_WHEEL)]
+    out += deeper + list(_WHEEL)
+    # Kept once by name: a "teal" and a "deep teal" accent would otherwise both bring a
+    # "deep teal".
+    named = {n: (n, h) for n, h in reversed(out)}
+    return [named[n] for n in dict.fromkeys(n for n, _ in out)][: len(_WHEEL)]
 
 
 def series(
@@ -180,15 +182,14 @@ def night_turn(day_ordinal: int) -> int:
     return (day_ordinal * 3) % 10
 
 
-_ALL_PHRASES: Final = frozenset(
-    [p for _n, _h, p in _TIME]
-    + [p for _n, _h, p in _SEASON]
-    + [p for _n, p in _LOOK]
-    + list(LIGHT_TAKES)
+# Every fixed take, longest first so one that ends another is tried first ("idea_of").
+ALL_TAKES: Final = tuple(
+    sorted(
+        {p for _n, _h, p in _TIME}
+        | {p for _n, _h, p in _SEASON}
+        | {p for _n, p in _LOOK}
+        | set(LIGHT_TAKES),
+        key=len,
+        reverse=True,
+    )
 )
-
-
-def known_take(phrase: str) -> bool:
-    """Whether a prompt's last clause is one of ours: a series take or a color's."""
-    phrase = phrase.strip()
-    return phrase in _ALL_PHRASES or (phrase.startswith("in ") and phrase.endswith(" tones"))

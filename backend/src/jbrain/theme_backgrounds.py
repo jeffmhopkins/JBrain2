@@ -44,7 +44,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.models.images import GeneratedImage, GeneratedImageRepo
 from jbrain.storage import BlobStore
-from jbrain.theme_series import LIGHT_TAKES, known_take, night_turn, series
+from jbrain.theme_series import ALL_TAKES, LIGHT_TAKES, night_turn, series
 from jbrain.theme_store import COUNT_MAX, KeyValueStore, NoSuchTheme, Size, ThemeStore
 from jbrain.workflow.registry import ActionSpec
 
@@ -144,9 +144,14 @@ def idea_of(prompt: str) -> str:
         if text.endswith(frame):
             text = text[: -len(frame)].rstrip().rstrip(".").rstrip()
             break
-    head, sep, tail = text.rpartition(", ")
-    if sep and known_take(tail):
-        text = head
+    # Matched on the ending, not split at the last comma: three lighting takes hold a comma.
+    take = next((t for t in ALL_TAKES if text.endswith(f", {t}")), None)
+    if take:
+        text = text[: -len(take) - 2]
+    else:
+        head, sep, tail = text.rpartition(", in ")
+        if sep and tail.endswith(" tones"):
+            text = head
     return text.strip()
 
 
