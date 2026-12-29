@@ -66,7 +66,8 @@ _OWNER_READS = frozenset(
         "query_server_metrics",
         "transcribe",
         "analyze_video",
-        "watch_video",
+        # Not `watch_video`: the reviewer's allowlist holds it, and it reaches only a video jerv
+        # handed over or the crew made (`videowatchtools`, by `chat_images.crew_reach`).
         "analyze_stream",
         "read_video",
         "grab_frame",
@@ -153,8 +154,9 @@ BUILDER = HELPER.extend(
     desk_tools=BUILDER_DESK_TOOLS,
 )
 
-# The helper extended with eyes: it looks at the pictures jerv hands it and reads the desk, and
-# writes nothing there, so a review can never change the work it checks. A helper's caps.
+# The helper extended with eyes: it looks at the pictures and watches the videos jerv hands it
+# and reads the desk, and writes nothing there, so a review can never change the work it
+# checks. A helper's caps.
 REVIEWER = HELPER.extend(
     name="reviewer",
     persona="reviewer",

@@ -16,6 +16,10 @@ chat's hour are bounded. Every failure is a sentence for the model.
 A model that sees pictures but whose engine takes no clip (`local_catalog.watches_stills`) gets
 the same pictures as images, from the same ffmpeg chain. Nothing merges two of them there, so
 each is charged as an image and a watch holds about half the span.
+
+A reviewer jerv starts holds it too, and watches only what its crew reaches
+(`chat_images.crew_reach`): a video jerv handed it or the crew made, never one by a guessed id.
+Its watches count against its own session's hour, not jerv's.
 """
 
 from __future__ import annotations
@@ -36,13 +40,14 @@ import structlog
 from jbrain import media
 from jbrain.agent.attachments import TurnAttachmentRepo, is_video_media_type
 from jbrain.agent.briefs import FEED_TAG, neutralize_boundary
+from jbrain.agent.chat_images import crew_reach
 from jbrain.agent.inline_video import INLINE_VIDEO_BUDGET_TOKENS
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.agent.videomaketools import StillsLog, find_chat_video
 from jbrain.db.session import scoped_session
 from jbrain.ingest.video import build_timeline, transcribe_audio
 from jbrain.llm import LlmImage, LlmVideo, slot_roles
-from jbrain.models.video import GeneratedVideoRepo
+from jbrain.models.video import GeneratedVideo, GeneratedVideoRepo
 from jbrain.storage import BlobStore
 
 if TYPE_CHECKING:
@@ -72,6 +77,11 @@ Hear = Callable[[bytes, str, str], Awaitable[list[dict[str, Any]]]]
 _NO_CHAT = "Videos are watched in a chat; this turn has none."
 _NO_VIDEO = "No video with that id is in this chat."
 _TOO_LARGE = "That video is too large to watch (over 500 MB)."
+_CREW_MISS = (
+    "No video with that id is yours to watch: a helper watches only a video its crew made or"
+    " jerv handed over (`genvideo:<id>` or `att:<id>` in your task's handover). Say in your"
+    " findings which video you needed."
+)
 
 Transcoder = Callable[..., Awaitable[media.NativeClip]]
 StillsCutter = Callable[..., Awaitable[list[bytes]]]
@@ -255,8 +265,21 @@ def build_video_watch_handlers(
     async def render_source(ctx: ToolContext, chat: uuid.UUID, wanted: str) -> _Source | str:
         if maker is None or videos is None:
             return "This box makes no videos, so only an attached video can be watched."
+        reach = crew_reach(ctx)
         async with scoped_session(maker, ctx.session) as session:
-            row = await find_chat_video(session, videos, wanted, chat, crew=ctx.depth == 0)
+            if reach is None:
+                row: GeneratedVideo | str = await find_chat_video(
+                    session, videos, wanted, chat, crew=True
+                )
+            elif reach.chat is None:
+                row = _CREW_MISS
+            else:
+                # A reviewer's own session holds no video: what it watches is one jerv handed
+                # over or its crew made, never another of the owner's by a guessed id.
+                found = await videos.get_in_crew(
+                    session, wanted, chat=reach.chat, granted=reach.videos
+                )
+                row = found if found is not None else _CREW_MISS
         if isinstance(row, str):
             return row
         if row.status != "ready" or not row.blob_sha256:
@@ -271,9 +294,16 @@ def build_video_watch_handlers(
 
     async def attachment_source(ctx: ToolContext, chat: uuid.UUID, wanted: str) -> _Source | str:
         try:
-            uuid.UUID(wanted)
+            key = uuid.UUID(wanted)
         except ValueError:
             return "source_attachment_id must be the id of a video attached in this chat."
+        reach = crew_reach(ctx)
+        if reach is not None:
+            # A child sees an owner's upload only once jerv hands it over, read in jerv's chat
+            # where it was attached (`chat_images.crew_reach`).
+            if reach.chat is None or key not in reach.attachments:
+                return _CREW_MISS
+            chat = reach.chat
         att_ctx = await attachments.session_read_context(ctx.session, str(chat))
         info = await attachments.get(att_ctx, wanted) if att_ctx is not None else None
         # RLS scopes an attachment by domain, not chat: the chat check keeps it to this one.

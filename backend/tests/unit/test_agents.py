@@ -400,11 +400,13 @@ def test_builder_persona_is_research_plus_the_making_tools() -> None:
     assert "builder" in STORABLE_OWNER_AGENTS
 
 
-def test_reviewer_persona_is_research_plus_the_picture_reads() -> None:
-    """A reviewer reads the web like a helper and looks at handed pictures; it makes nothing,
-    never reads the knowledge base, never holds the location, and cannot spawn."""
+def test_reviewer_persona_is_research_plus_the_picture_reads_and_watching() -> None:
+    """A reviewer reads the web like a helper, looks at handed pictures and watches handed
+    videos; it makes nothing, never reads the knowledge base, never holds the location, and
+    cannot spawn."""
     reviewer = AGENTS["reviewer"]
-    assert reviewer.tools == REVIEW_TOOLS == RESEARCH_TOOLS | {"view_images", "analyze_image"}
+    assert reviewer.tools == REVIEW_TOOLS
+    assert RESEARCH_TOOLS | {"view_images", "analyze_image", "watch_video"} == REVIEW_TOOLS
     # image_search is a helper's search (it returns addresses), not a making tool.
     assert not REVIEW_TOOLS & (BUILD_TOOLS - {"view_images", "analyze_image", "image_search"})
     assert reviewer.reads_knowledge_base is False
@@ -914,9 +916,10 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # v135: letter, spelling, count, alphabetical and decimal questions go to run_python.
         # v136: a video longer than its track plays it again back to back; the mix crossfades.
         # v137: songs that follow one another go in video_assets more_audio.
+        # v139: a video to check goes to a reviewer, which watches it.
         "jerv": (
-            "agent-jerv-v138",
-            "206fdf71b10417948ae647a7a5bff83acc79977cec0e8ed7f4cbbf051154dea6",
+            "agent-jerv-v139",
+            "bde29396484a977ab81a781a7e6779ad5a55779ef2122501558d0a8a5c4312d1",
         ),
         "archivist": (
             "agent-archivist-v16",
@@ -929,10 +932,10 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "a0979ce26a956c404ce5346ed63861f0a845403c29a9b43bfe40646015bf7ec9",
         ),
         # A helper that looks at handed pictures and reports, never edits (owner 2026-12-23).
-        # v2: image_search, as a helper has it.
+        # v2: image_search, as a helper has it. v3: watches a handed-over video.
         "reviewer": (
-            "agent-reviewer-v2",
-            "a680de7241e0956332e19f66150e0cf198391d62a85603ed86ae297d875ae971",
+            "agent-reviewer-v3",
+            "fff3cf421d97399a2259cb27ae6c6d9f5f4d186d2f8ba30d6d40a65d484daeeb",
         ),
         # A helper with the making tools and more room (BUILDER_AGENTS_PLAN.md B2).
         # v10: a draft follows its desk file; a made video is watched before the summary; the

@@ -1996,10 +1996,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v19: name a role on every task; a review is a reviewer, desk file alone or not.
         # v20: `label` may be left out; a role-less check of a desk file is a reviewer.
         # v21: American spelling, no change in what it does.
+        # v22: a reviewer takes a made video (`genvideo:`) and watches it.
         "spawn_subagent.tool": (
             "spawn_subagent",
-            21,
-            "555933adeda4fad9ee38c1eaf449274b1cbd647c18c6dcdb1236e42d6d0f9caa",
+            22,
+            "f4da26183e2ed5b24eda61a70928556b8ca35e228d773932856c7267d58083ec",
         ),
         # v2 takes `timeout_s`: a wait that runs out hands back what finished and how the
         # rest are doing, so jerv decides again instead of blocking.

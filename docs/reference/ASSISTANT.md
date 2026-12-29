@@ -359,15 +359,19 @@ jerv, share a finding on the crew board, or tell another helper. A helper never 
 approval tool (`plan`, `update_task`, `ask_owner`): anything it needs decided goes to jerv,
 and only jerv brings it to the owner. Three kinds run (`agent/crewroles.py`): a helper finds things
 out; a builder makes one big thing on the desk; a **reviewer** checks one piece of work jerv hands
-it and reports findings, changing nothing (it looks with `view_images`/`analyze_image` and only
-reads the desk). A task with no `role` is a helper, except one
+it and reports findings, changing nothing (it looks with `view_images`/`analyze_image`, watches
+a handed video with `watch_video`, and only reads the desk). A task with no `role` is a helper, except one
 whose label or brief opening asks to review or check a desk file, which starts a reviewer when
 helpers run beside jerv (a blocking fan has no desk to check): jerv
 once checked a desk page with a web-only helper that could not look at it. A task with no
 `label` is named for its role ("Reviewer", "Helper 2") rather than refused. A child's loop knows whether its own model sees pictures, and the parent⊆child
 clamp counts those two look tools as one, so a child keeps whichever look its model can use even
-when jerv's turn holds only the other. jerv hands a child artifacts by `handover` (beside jerv only): a reviewer takes
-`img:`/`att:` keys, a builder every kind (`img:`, `att:`, `music:`, `genvideo:`, `narr:`), a plain
+when jerv's turn holds only the other. It also knows whether that model takes a clip (or watches
+one as pictures), which is what offers a reviewer `watch_video`; a reviewer watches only a video
+jerv handed it or its crew made (`chat_images.crew_reach`), and builders and helpers never hold
+it (owner 2026-12-29: jerv, refused a reviewer for a render, sent builders that could not watch
+it). jerv hands a child artifacts by `handover` (beside jerv only): a reviewer takes
+`img:`/`att:`/`genvideo:` keys, a builder every kind (`img:`, `att:`, `music:`, `genvideo:`, `narr:`), a plain
 helper none, and a refusal names the `role` that would take them; a document or report goes by the
 desk (`desk_share`) instead. A refused spawn is a plain result to the model but a failed step on
 the owner's screen. An exact repeat of a call refused this turn is answered as a repeat with
