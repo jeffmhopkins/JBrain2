@@ -776,7 +776,10 @@ BUILDER_TOOLS = RESEARCH_TOOLS | BUILD_TOOLS
 # only reads (crewroles.REVIEWER), and its picture reads resolve within its crew's reach like
 # a builder's (`chat_images.crew_reach`).
 LOOK_TOOLS: frozenset[str] = frozenset({"view_images", "analyze_image"})
-REVIEW_TOOLS = RESEARCH_TOOLS | LOOK_TOOLS
+# It watches a video jerv hands it too (owner 2026-12-29: "have a reviewer also take things
+# like videos"): jerv sent three builders to review a render because a reviewer took only
+# pictures, and none of them could watch it. `watch_video` resolves within the crew's reach.
+REVIEW_TOOLS = RESEARCH_TOOLS | LOOK_TOOLS | {"watch_video"}
 
 # The guided-intake interviewer's allowlist: EMPTY. A non-owner stranger drives this
 # persona, so it reads no knowledge base and may call no tool at all — capture is the
