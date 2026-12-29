@@ -753,6 +753,28 @@ async def test_a_verb_passes_through_with_its_args(sidecar) -> None:
     assert req.state.debug_detail == "minecraft bot go_to"
 
 
+@pytest.mark.parametrize(
+    ("verb", "args"),
+    [
+        ("smelt", {"item": "raw_iron", "count": 3}),
+        ("attack", {"mob": "zombie"}),
+        ("follow", {"player": "Steve42"}),
+    ],
+)
+async def test_smelt_attack_and_follow_pass_through_with_no_protected_points(
+    sidecar, verb: str, args: dict[str, Any]
+) -> None:
+    # None of them breaks or places a block, so nothing is read before the verb: the
+    # wrapper checks the args and resolves follow's player from its own online list.
+    seen, replies = sidecar
+    replies["/worlds"] = _worlds(BOT_LAB)
+    replies["/bot/verb"] = httpx.Response(200, json={"id": "v1", "result": {"status": "running"}})
+    req = _bot_req()
+    await mc.minecraft_bot_verb(mc.BotVerbIn(verb=verb, args=args), req, SETTINGS, PRINCIPAL)  # type: ignore[arg-type]
+    assert _writes(seen) == [("/bot/verb", {"verb": verb, "args": args})]
+    assert req.state.debug_detail == f"minecraft bot {verb}"
+
+
 async def test_go_to_a_place_sends_its_coordinates_not_its_name(
     sidecar, monkeypatch: pytest.MonkeyPatch
 ) -> None:

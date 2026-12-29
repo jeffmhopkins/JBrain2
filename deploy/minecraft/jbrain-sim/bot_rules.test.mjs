@@ -1,5 +1,5 @@
 // node --test: the bot pack's pure rules (jbrain-bot/scripts/bot_rules.js, plan
-// MINECRAFT_BOT_PLAN §B0, §B1a). The supervisor's test_minecraft_jbrain_bot.py runs this file.
+// MINECRAFT_BOT_PLAN §B0, §B1a, §B1b). The supervisor's test_minecraft_jbrain_bot.py runs this file.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as r from "../jbrain-bot/scripts/bot_rules.js";
@@ -291,4 +291,117 @@ test("the kept inventory round-trips and drops anything malformed", () => {
   ]);
   assert.deepEqual(r.unpackInventory("not json"), []);
   assert.deepEqual(r.unpackInventory('{"a":1}'), []);
+});
+
+// ---- B1b: smelt, attack, follow and the defend reflex ---------------------------------
+
+test("smelt, attack and follow take checked arguments", () => {
+  assert.deepEqual(parse({ op: "smelt", id: "s", item: "minecraft:raw_iron", count: 3 }), { op: "smelt", id: "s", item: "raw_iron", count: 3 });
+  assert.deepEqual(parse({ op: "attack", id: "a", mob: "minecraft:zombie" }), { op: "attack", id: "a", mob: "zombie" });
+  assert.deepEqual(parse({ op: "follow", id: "f", player: "Steve 42" }), { op: "follow", id: "f", player: "Steve 42" });
+  const bad = [
+    { op: "smelt", id: "s", item: "raw_iron", count: 0 }, { op: "smelt", id: "s", item: "Raw Iron", count: 1 },
+    { op: "smelt", id: "s", count: 1 }, { op: "attack", id: "a" }, { op: "attack", id: "a", mob: "zombie\n" },
+    { op: "follow", id: "f" }, { op: "follow", id: "f", player: "@a" }, { op: "follow", id: "f", player: "x".repeat(33) },
+    { op: "follow", id: "f", player: 7 },
+  ];
+  for (const b of bad) assert.throws(() => parse(b), Error, JSON.stringify(b));
+});
+
+test("smelt plans from our table, by input or output, with the best fuel that covers it", () => {
+  const have = (o) => new Map(Object.entries(o));
+  assert.deepEqual(r.planSmelt("raw_iron", 3, have({ raw_iron: 5, coal: 2, oak_planks: 9 })), {
+    input: "raw_iron", output: "iron_ingot", count: 3, fuel: "coal", fuelN: 1, covers: 3,
+  });
+  // An output names the input the bot has most of.
+  assert.equal(r.planSmelt("iron_ingot", 2, have({ iron_ore: 1, raw_iron: 4, coal: 1 })).input, "raw_iron");
+  assert.equal(r.planSmelt("glass", 1, have({ sand: 1, stick: 2 })).fuel, "stick");
+  assert.equal(r.planSmelt("cooked_beef", 1, have({ beef: 1, coal: 1 })).input, "beef");
+  assert.equal(r.planSmelt("stone", 1, have({ cobblestone: 1, coal: 1 })).output, "stone");
+  // Planks before logs before sticks; logs smelted for charcoal aren't burned as their fuel.
+  assert.deepEqual(
+    [r.planSmelt("sand", 3, have({ sand: 3, oak_log: 2, oak_planks: 2, stick: 9 })).fuel, r.planSmelt("sand", 3, have({ sand: 3, oak_log: 2, stick: 9 })).fuel],
+    ["oak_planks", "oak_log"],
+  );
+  assert.deepEqual(r.planSmelt("oak_log", 2, have({ oak_log: 2 })), { nofuel: true, input: "oak_log" });
+  assert.equal(r.planSmelt("oak_log", 2, have({ oak_log: 4 })).fuel, "oak_log");
+  // Nothing covers it all: the fuel that covers most, and the furnace runs out partway.
+  assert.deepEqual(r.planSmelt("raw_iron", 5, have({ raw_iron: 5, stick: 2 })), {
+    input: "raw_iron", output: "iron_ingot", count: 5, fuel: "stick", fuelN: 2, covers: 1,
+  });
+  assert.deepEqual(r.planSmelt("raw_iron", 4, have({ raw_iron: 1, coal: 1 })).missing, [{ need: "raw_iron", n: 4, have: 1 }]);
+  assert.deepEqual(r.planSmelt("diamond", 1, have({ diamond: 1 })), { unknown: "diamond" });
+  assert.deepEqual(r.planSmelt("raw_iron", 1, have({ raw_iron: 1, stick: 1 })), { nofuel: true, input: "raw_iron" });
+});
+
+test("a smelt ends done, out of fuel, or at 120 s", () => {
+  const s = { made: 0, target: 3, inputLeft: 3, fuelLeft: 1, stallTicks: 0, elapsed: 0 };
+  assert.equal(r.smeltStep(s), null);
+  assert.deepEqual(r.smeltStep({ ...s, made: 3, inputLeft: 0 }), { status: "done", outcome: "smelted" });
+  assert.equal(r.smeltStep({ ...s, fuelLeft: 0, stallTicks: r.SMELT_STALL_TICKS - 1 }), null);
+  assert.deepEqual(r.smeltStep({ ...s, made: 1, fuelLeft: 0, stallTicks: r.SMELT_STALL_TICKS }), { status: "done", outcome: "out of fuel" });
+  assert.deepEqual(r.smeltStep({ ...s, fuelLeft: 0, stallTicks: r.SMELT_STALL_TICKS }), { status: "failed", outcome: "out of fuel" });
+  assert.deepEqual(r.smeltStep({ ...s, elapsed: r.SMELT_MAX_S * r.TPS }), { status: "failed", outcome: "timeout" });
+});
+
+test("only listed hostile mobs are attacked: never the bot, a player, a villager, a named or tamed mob", () => {
+  for (const m of ["zombie", "minecraft:husk", "skeleton", "spider", "witch", "piglin_brute", "zombie_villager_v2"]) {
+    assert.equal(r.targetRefusal({ typeId: m }), null, m);
+  }
+  assert.match(r.targetRefusal({ typeId: "minecraft:zombie", isBot: true }), /itself/);
+  assert.match(r.targetRefusal({ typeId: "minecraft:player" }), /never attacks a player/);
+  assert.match(r.targetRefusal({ typeId: "villager_v2" }), /never attacks a villager/);
+  assert.match(r.targetRefusal({ typeId: "wandering_trader" }), /wandering trader/);
+  assert.match(r.targetRefusal({ typeId: "zombie", nameTag: "Bob" }), /name tag/);
+  assert.match(r.targetRefusal({ typeId: "zombie", tamed: true }), /tamed/);
+  for (const m of ["wolf", "cow", "enderman", "zombified_piglin", "iron_golem", "warden"]) {
+    assert.match(r.targetRefusal({ typeId: m }), /isn't a hostile mob on the bot's list/, m);
+  }
+  assert.match(r.attackRefusal("creeper", undefined), /only with a sword/);
+  assert.match(r.attackRefusal("creeper", { kind: "axe", slot: 1 }), /only with a sword/);
+  assert.equal(r.attackRefusal("creeper", { kind: "sword", slot: 1 }), null);
+  assert.equal(r.attackRefusal("zombie", undefined), null);
+});
+
+test("the best weapon is a sword, the best tier first, then an axe", () => {
+  const items = (...ids) => ids.map((typeId, slot) => ({ slot, typeId: `minecraft:${typeId}` }));
+  assert.deepEqual(r.bestWeapon(items("stone_axe", "wooden_sword", "iron_pickaxe")), { slot: 1, kind: "sword" });
+  assert.deepEqual(r.bestWeapon(items("wooden_sword", "stone_sword")), { slot: 1, kind: "sword" });
+  assert.deepEqual(r.bestWeapon(items("dirt", "wooden_axe", "iron_axe")), { slot: 2, kind: "axe" });
+  assert.equal(r.bestWeapon(items("dirt", "stone_pickaxe")), undefined);
+});
+
+test("a fight ends killed, lost, at low health or at 30 s; a follow on leaving, lost or at 5 min", () => {
+  const f = { alive: true, d: 2, health: 20, elapsed: 0 };
+  assert.equal(r.fightStep(f), null);
+  assert.equal(r.fightStep({ ...f, alive: false }).outcome, "killed");
+  assert.equal(r.fightStep({ ...f, d: 24.5 }).outcome, "lost");
+  assert.equal(r.fightStep({ ...f, health: 5 }).outcome, "health low");
+  assert.equal(r.fightStep({ ...f, health: 6 }), null);
+  assert.equal(r.fightStep({ ...f, elapsed: 30 * r.TPS }).outcome, "timeout");
+  const g = { here: true, d: 2, elapsed: 0 };
+  assert.equal(r.followStep(g), null);
+  assert.deepEqual(r.followStep({ ...g, here: false }), { status: "done", outcome: "the player left" });
+  assert.equal(r.followStep({ ...g, d: 65 }).outcome, "lost");
+  assert.deepEqual(r.followStep({ ...g, elapsed: 300 * r.TPS }), { status: "done", outcome: "timeout" });
+});
+
+test("a listed mob that hurt the bot close by is fought back, armed and healthy, and fled otherwise", () => {
+  const hurt = { type: "minecraft:zombie", d: 2, ok: true };
+  assert.equal(r.reflex({ hurt, health: 20, armed: true }), "defend");
+  assert.equal(r.reflex({ hurt, health: 9, armed: true }), "retreat");
+  assert.equal(r.reflex({ hurt, health: 20, armed: false }), "retreat");
+  // A named zombie is never fought: the bot gets away from it instead.
+  assert.equal(r.reflex({ hurt: { ...hurt, ok: false }, health: 20, armed: true }), "retreat");
+  assert.equal(r.reflex({ hurt: { ...hurt, d: 3.5 }, health: 20, armed: true }), null);
+  // Not a creeper (its own reflex), nor a player or anything off the list.
+  for (const type of ["creeper", "player", "wolf"]) assert.equal(r.reflex({ hurt: { ...hurt, type }, health: 20, armed: true }), null);
+  for (const running of ["attack", "defend", "flee", "retreat"]) assert.equal(r.reflex({ hurt, health: 20, armed: true, running }), null);
+  assert.equal(r.reflex({ hurt, health: 20, armed: true, running: "collect" }), "defend");
+  // A creeper first; but not one the bot is fighting with its sword.
+  assert.equal(r.reflex({ hurt, creeper: 3, health: 20, armed: true }), "flee");
+  assert.equal(r.reflex({ creeper: 3, running: "attack", fightingCreeper: true }), null);
+  // No eating mid-fight.
+  assert.equal(r.reflex({ hunger: 4, hasFood: true, running: "attack" }), null);
+  assert.equal(r.reflex({ hunger: 4, hasFood: true, running: "follow" }), "eat");
 });

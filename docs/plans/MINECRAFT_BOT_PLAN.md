@@ -466,6 +466,53 @@ What B0 found on the box shapes the body:
     box test runs at peaceful or easy.
   - Still to see: `go_to` across rough ground with the detours (the next box check), and
     the client join (5), which waits on the owner.
+- **Built (B1b, 2026-12-28; waiting for the box):**
+  - **`smelt {item, count}`** takes an input (`raw_iron`) or an output (`iron_ingot`, read
+    as the input the bot has most of). Our table: iron, gold and copper ores and raw metals
+    to ingots, sand and red sand to glass, cobblestone to stone, logs to charcoal, and raw
+    meats and fish to cooked. It uses only a furnace within 4 blocks whose spot `place`
+    recorded, and moves items through the block's `minecraft:inventory` container (slots
+    0 input, 1 fuel, 2 output). It takes back whatever an earlier run left in the furnace
+    first. Fuel is one kind, best first (coal, charcoal, planks, logs, sticks): the first
+    that covers the whole count, else the one that covers most. The output is taken out
+    every step. It ends `smelted`, `out of fuel` (an empty fuel slot and no new output for
+    15 s), or `timeout` at 120 s, and takes back what didn't cook, as `stop` does. A
+    furnace with no reachable container fails with that reason.
+  - **`attack {mob}`** picks the nearest mob of that type within 16 blocks that the attack
+    rules allow, holds the best weapon (a sword by tier, then an axe), and chases it with
+    `navigateToEntity` (one hop toward it when that path is partial), swinging with
+    `attackEntity` every 10 ticks within 3 blocks. It ends `killed`, `lost` (past 24
+    blocks), `health low` (under 6) or `timeout` at 30 s. The rules are checked again every
+    step, so a mob named mid-fight ends it.
+  - **The attack rules** (`targetRefusal`): the allowlist is the zombie family, skeleton,
+    stray, spider, cave spider, creeper, slime, magma cube, witch, drowned, husk, phantom,
+    pillager, vindicator, silverfish, endermite, hoglin, zoglin, blaze, ghast, wither
+    skeleton and piglin brute. Never the bot, a player, a villager, a wandering trader, a
+    mob with a name tag or a tamed one. A creeper only with a sword in the inventory, and
+    the creeper reflex doesn't flee a creeper the bot is fighting. The wrapper refuses a
+    mob off the list too (`botverbs.ATTACKABLE`, tested to equal the pack's list).
+  - **`follow {player}`:** the wrapper resolves the name from its online list and
+    `querytarget` (overworld only), as `go_to {player}` does, and sends the pack the name
+    as the server lists it. The pack follows that player's entity id, never the bot (which
+    BDS lists among the players), re-navigating at most once a second while they're more
+    than 3 blocks off. It ends on `stop`, `the player left` (or changed dimension),
+    `timeout` at 5 minutes (a `done`), or `lost` past 64 blocks, which a gate or a
+    teleport causes and no path covers.
+  - **The defend reflex** reads `world.afterEvents.entityHurt`, filtered to the bot's id,
+    for the entity that hurt it. A listed mob (not a creeper) within 3 blocks that hurt it
+    in the last 2 s is fought back (`reflex: "defend"`) when the bot's health is 10 or more
+    and it has a weapon. Otherwise, or when the attack rules refuse that mob (a named
+    zombie), the bot gets away with the flee walker (`reflex: "retreat"`). It works idle or
+    mid-verb, interrupts the verb with the reason, and answers each hit once. No reflex cuts
+    into a fight, and the eat reflex waits for one to end.
+  - The debug verb route takes the three verbs (`DEBUG_ACCESS.md`), and the on-box steps
+    are `MINECRAFT_HOME_TEST.md`, "The bot (B1b)".
+  - **Guesses for the box to confirm:** that a furnace block answers
+    `minecraft:inventory` with slots in that order, and that a script-filled furnace
+    starts cooking; the names `navigateToEntity`, `attackEntity` and `lookAtEntity`, and
+    that `attackEntity` hits from 3 blocks; that `entityHurt`'s `damagingEntity` is the
+    mob (a skeleton for its arrow); that `isValid` goes false on a mob's death; and the
+    ids `zombie_villager_v2` and `villager_v2`.
 
 ### B1c — Strip mining
 

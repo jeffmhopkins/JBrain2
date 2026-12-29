@@ -3016,6 +3016,29 @@ def test_go_to_a_player_reads_where_they_are_from_the_server_never_the_bot(
         rig.bot_verb("go_to", {"player": "Steve42"})
 
 
+def test_follow_names_the_player_as_the_server_lists_them_and_only_when_online(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rig, sent, replies = _bot_rig(monkeypatch)
+    rig.bot_verb("spawn", {})
+    with pytest.raises(ValueError, match="isn't online"):
+        rig.bot_verb("follow", {"player": "Steve42"})
+    rig.bds.players = {"Steve42": {"xuid": "111"}}
+    replies["querytarget"] = [
+        '[x INFO] Target data: [{"dimension":0,"position":{"x":3,"y":64,"z":1},'
+        '"uniqueId":"-5"}]'
+    ]
+    got = rig.bot_verb("follow", {"player": "steve42"})
+    msg = json.loads(sent[-1].removeprefix("scriptevent jb:bot "))
+    # The pack tracks them itself: no position, and the name the server knows.
+    assert msg == {"op": "follow", "id": got["id"], "player": "Steve42"}
+    replies["querytarget"] = [
+        '[x INFO] [{"dimension":2,"position":{"x":1,"y":2,"z":3},"uniqueId":"-5"}]'
+    ]
+    with pytest.raises(ValueError, match="overworld"):
+        rig.bot_verb("follow", {"player": "Steve42"})
+
+
 def test_protected_points_go_over_in_chunks_and_say_when_loaded(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

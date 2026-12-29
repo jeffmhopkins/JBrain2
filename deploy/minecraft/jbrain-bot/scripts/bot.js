@@ -1,4 +1,4 @@
-// The bot's body (docs/plans/MINECRAFT_BOT_PLAN.md §B0, §B1a): one Mojang SimulatedPlayer,
+// The bot's body (docs/plans/MINECRAFT_BOT_PLAN.md §B0, §B1a, §B1b): one Mojang SimulatedPlayer,
 // driven by `scriptevent jb:bot {json}` from the server console and answering with one
 // `[jbrain] {"ev":"bot",…}` line per outcome. Beta script modules, so this pack goes
 // only into a test world with Beta APIs on; the stable jbrain pack never depends on it.
@@ -33,6 +33,8 @@ const recentBreaks = [];
 // `center` is the spot the loaded set was sent for; outside its window it says nothing.
 const protect = { points: [], pending: [], loaded: false, center: null, pendingCenter: null };
 let reflexQuietUntil = 0;
+// The last hit the bot took from an entity, for the defend reflex: { tick, by }.
+let lastHurt;
 
 const live = () => {
   if (!bot) return undefined;
@@ -76,6 +78,8 @@ const hunger = (b) => {
     return undefined;
   }
 };
+
+const healthOf = (b) => b.getComponent("minecraft:health")?.currentValue ?? 0;
 
 const nearby = (b) => {
   const pos = b.location;
@@ -405,6 +409,23 @@ const near = (b, ids, reach) => {
   }
 };
 
+const takeItems = (inv, id, n) => {
+  let left = n;
+  for (let i = 0; i < inv.size && left > 0; i++) {
+    const it = inv.getItem(i);
+    if (!it || it.typeId !== R.full(id)) continue;
+    const k = Math.min(left, it.amount);
+    left -= k;
+    // Bedrock refuses an amount under 1: a used-up stack is emptied, never set to 0.
+    if (it.amount > k) {
+      it.amount -= k;
+      inv.setItem(i, it);
+    } else {
+      inv.setItem(i, undefined);
+    }
+  }
+};
+
 const craft = (q, b) => {
   const plan = R.planCraft(q.item, q.count, counts(b));
   if (plan.unknown) return ["failed", { why: `no recipe for ${plan.unknown}` }];
@@ -416,22 +437,7 @@ const craft = (q, b) => {
     return ["failed", { why: `${plan.item} needs a crafting table within ${R.TABLE_REACH} blocks`, item: plan.item }];
   }
   const inv = inventory(b);
-  for (const [id, n] of plan.take) {
-    let left = n;
-    for (let i = 0; i < inv.size && left > 0; i++) {
-      const it = inv.getItem(i);
-      if (!it || it.typeId !== R.full(id)) continue;
-      const k = Math.min(left, it.amount);
-      left -= k;
-      // Bedrock refuses an amount under 1: a used-up stack is emptied, never set to 0.
-      if (it.amount > k) {
-        it.amount -= k;
-        inv.setItem(i, it);
-      } else {
-        inv.setItem(i, undefined);
-      }
-    }
-  }
+  for (const [id, n] of plan.take) takeItems(inv, id, n);
   const [item, n] = plan.give;
   const rest = inv.addItem(new ItemStack(R.full(item), n));
   if (rest) b.dimension.spawnItem(rest, b.location);
@@ -526,17 +532,239 @@ const eatTask = (b, tick) => {
   };
 };
 
-const fleeTask = (b, creeper, tick) => {
+const fleeTask = (b, creeper, tick, kind = "flee") => {
   const target = R.fleeFrom(b.location, creeper);
   const step = walker(target, (pos) => R.dist(pos, target) <= R.ARRIVE_BLOCKS);
   const until = tick + R.FLEE_MAX_TICKS;
   return {
-    kind: "flee",
+    kind,
     step(b, tick) {
       const r = step(b, tick);
       const far = R.dist(b.location, creeper) > R.FLEE_TO;
       if (r === "arrived" || far) return ["done", { outcome: "got away", at: at(b) }];
       if (r === "stuck" || tick >= until) return ["failed", { outcome: "couldn't get away", at: at(b) }];
+      return null;
+    },
+  };
+};
+
+// ---- smelt --------------------------------------------------------------------------
+
+const FURNACES = ["furnace", "lit_furnace"];
+
+/** The nearest furnace within reach that the bot placed itself: the only container it
+ * opens (§B1 "No griefing"). */
+const ownFurnace = (b) => {
+  const p = b.location;
+  const r = R.TABLE_REACH;
+  const from = { x: Math.floor(p.x) - r, y: Math.floor(p.y) - r, z: Math.floor(p.z) - r };
+  const to = { x: Math.floor(p.x) + r, y: Math.floor(p.y) + r, z: Math.floor(p.z) + r };
+  let hits = [];
+  try {
+    hits = [...b.dimension.getBlocks(new BlockVolume(from, to), { includeTypes: FURNACES.map(R.full) }, true).getBlockLocationIterator()];
+  } catch {
+    return undefined;
+  }
+  const mine = placedSpots();
+  return hits
+    .filter((h) => mine.some((m) => m[0] === h.x && m[1] === h.y && m[2] === h.z))
+    .sort((a, c) => R.dist(p, a) - R.dist(p, c))[0];
+};
+
+const furnaceContainer = (b, loc) => {
+  try {
+    const block = b.dimension.getBlock(loc);
+    if (!FURNACES.includes(String(block?.typeId).replace(/^minecraft:/, ""))) return undefined;
+    return block.getComponent?.("minecraft:inventory")?.container ?? null;
+  } catch {
+    return null;
+  }
+};
+
+/** Moves a furnace slot's stack into the bot's inventory, putting back what doesn't fit.
+ * Returns how many moved. */
+const takeOut = (b, container, slot) => {
+  const it = container.getItem(slot);
+  if (!it) return 0;
+  const rest = inventory(b).addItem(it);
+  container.setItem(slot, rest);
+  return it.amount - (rest?.amount ?? 0);
+};
+
+const smeltTask = (q, b, tick) => {
+  const plan = R.planSmelt(q.item, q.count, counts(b));
+  if (plan.unknown) return { fail: `no smelting recipe for ${plan.unknown}` };
+  if (plan.missing) {
+    const [m] = plan.missing;
+    return { fail: `missing ${m.n} ${m.need} (has ${m.have})` };
+  }
+  if (plan.nofuel) return { fail: "no fuel: coal, charcoal, planks, logs or sticks" };
+  const loc = ownFurnace(b);
+  if (!loc) return { fail: `needs a furnace it placed within ${R.TABLE_REACH} blocks` };
+  const box = furnaceContainer(b, loc);
+  // B1b's box check: whether a furnace block answers minecraft:inventory on this build.
+  if (!box) return { fail: "the furnace's container can't be reached from a script on this server" };
+  // Its own furnace: whatever an earlier run left in it comes back to the bot first.
+  for (const slot of [R.FURNACE_INPUT, R.FURNACE_FUEL, R.FURNACE_OUTPUT]) takeOut(b, box, slot);
+  if ([R.FURNACE_INPUT, R.FURNACE_FUEL].some((slot) => box.getItem(slot))) {
+    return { fail: "the furnace isn't empty and the inventory is full" };
+  }
+  const inv = inventory(b);
+  takeItems(inv, plan.input, plan.count);
+  takeItems(inv, plan.fuel, plan.fuelN);
+  box.setItem(R.FURNACE_INPUT, new ItemStack(R.full(plan.input), plan.count));
+  box.setItem(R.FURNACE_FUEL, new ItemStack(R.full(plan.fuel), plan.fuelN));
+  const s = { made: 0, grew: tick, start: tick };
+  const settle = (b) => {
+    const now = furnaceContainer(b, loc);
+    if (!now) return false;
+    s.made += takeOut(b, now, R.FURNACE_OUTPUT);
+    takeOut(b, now, R.FURNACE_INPUT);
+    takeOut(b, now, R.FURNACE_FUEL);
+    return true;
+  };
+  const fields = (outcome) => ({ outcome, item: plan.input, output: plan.output, made: s.made, fuel: plan.fuel });
+  return {
+    kind: "smelt",
+    step(b, tick) {
+      const now = furnaceContainer(b, loc);
+      if (!now) return ["failed", fields("the furnace is gone")];
+      const got = takeOut(b, now, R.FURNACE_OUTPUT);
+      if (got > 0) {
+        s.made += got;
+        s.grew = tick;
+      }
+      const end = R.smeltStep({
+        made: s.made,
+        target: plan.count,
+        inputLeft: now.getItem(R.FURNACE_INPUT)?.amount ?? 0,
+        fuelLeft: now.getItem(R.FURNACE_FUEL)?.amount ?? 0,
+        stallTicks: tick - s.grew,
+        elapsed: tick - s.start,
+      });
+      if (!end) return null;
+      settle(b);
+      return [end.status, fields(end.outcome)];
+    },
+    cancel(b) {
+      settle(b);
+    },
+  };
+};
+
+// ---- attack and follow ----------------------------------------------------------------
+
+const tamed = (e) => {
+  try {
+    return Boolean(e.getComponent?.("minecraft:is_tamed") || e.getComponent?.("minecraft:tameable")?.isTamed);
+  } catch {
+    return false;
+  }
+};
+
+const alive = (e) => {
+  try {
+    if (!e?.isValid) return false;
+    const h = e.getComponent?.("minecraft:health");
+    return h ? h.currentValue > 0 : true;
+  } catch {
+    return false;
+  }
+};
+
+const facts = (b, e) => ({ typeId: e.typeId, nameTag: e.nameTag, tamed: tamed(e), isBot: e.id === b.id });
+
+/** Walks at an entity: straight at it, or when that path is partial (B0: farther than about
+ * 20 blocks), one hop toward where it stands. */
+const chase = (b, e) => {
+  const nav = b.navigateToEntity(e);
+  if (nav?.isFullPath) return;
+  const col = R.hopToward(b.location, e.location);
+  b.navigateToLocation({ x: col.x, y: standAt(b.dimension, col) ?? e.location.y, z: col.z });
+};
+
+/** A fight with one entity, until it dies, is lost, the bot's health runs low or 30 s pass.
+ * The target rules are checked again every step, since a mob can be named or tamed. */
+const fightTask = (b, target, tick, kind = "attack") => {
+  const weapon = R.bestWeapon(slots(b));
+  if (weapon) toHotbar(b, weapon.slot);
+  const mob = target.typeId.replace(/^minecraft:/, "");
+  const s = { hits: 0, hit: -Infinity, nav: -Infinity, start: tick };
+  return {
+    kind,
+    creeper: mob === "creeper",
+    step(b, tick) {
+      const up = alive(target);
+      if (up) {
+        const why = R.targetRefusal(facts(b, target));
+        if (why) return ["failed", { outcome: why, mob, hits: s.hits }];
+      }
+      const d = up ? R.dist(b.location, target.location) : 0;
+      const end = R.fightStep({ alive: up, d, health: healthOf(b), elapsed: tick - s.start });
+      if (end) return [end.status, { outcome: end.outcome, mob, hits: s.hits }];
+      if (d > R.ATTACK_REACH) {
+        if (tick - s.nav >= R.RENAV_TICKS) {
+          chase(b, target);
+          s.nav = tick;
+        }
+        return null;
+      }
+      if (tick - s.hit >= R.ATTACK_GAP_TICKS) {
+        b.lookAtEntity?.(target);
+        if (b.attackEntity(target)) s.hits += 1;
+        s.hit = tick;
+      }
+      return null;
+    },
+  };
+};
+
+const attackTask = (q, b, tick) => {
+  const weapon = R.bestWeapon(slots(b));
+  const refusal = R.attackRefusal(q.mob, weapon);
+  if (refusal) return { refuse: refusal };
+  if (healthOf(b) < R.LOW_HEALTH) return { fail: `the bot's health is under ${R.LOW_HEALTH}` };
+  let found = [];
+  try {
+    found = b.dimension.getEntities({ type: R.full(q.mob), location: b.location, maxDistance: R.ATTACK_RANGE });
+  } catch {
+    found = [];
+  }
+  const [target] = found
+    .filter((e) => alive(e) && !R.targetRefusal(facts(b, e)))
+    .sort((a, c) => R.dist(b.location, a.location) - R.dist(b.location, c.location));
+  if (!target) return { fail: `no ${q.mob} the bot may attack within ${R.ATTACK_RANGE} blocks` };
+  return fightTask(b, target, tick);
+};
+
+/** A real player by name: never the bot, which BDS lists among the players too. */
+const playerNamed = (b, name) =>
+  world.getAllPlayers().find((p) => p.id !== b.id && p.isValid !== false && p.name.toLowerCase() === name.toLowerCase());
+
+const followTask = (q, b, tick) => {
+  const first = playerNamed(b, q.player);
+  // The name isn't echoed: it is player text, and the wrapper already knows which it sent.
+  if (!first) return { fail: "that player isn't online" };
+  if (first.dimension?.id !== b.dimension.id) return { fail: "that player isn't in the bot's dimension" };
+  const id = first.id;
+  const s = { nav: -Infinity, start: tick };
+  return {
+    kind: "follow",
+    step(b, tick) {
+      const p = world.getAllPlayers().find((x) => x.id === id && x.isValid !== false);
+      const here = Boolean(p && p.dimension?.id === b.dimension.id);
+      const d = here ? R.dist(b.location, p.location) : 0;
+      const end = R.followStep({ here, d, elapsed: tick - s.start });
+      if (end) return [end.status, { outcome: end.outcome, at: at(b) }];
+      if (d > R.FOLLOW_NEAR) {
+        if (tick - s.nav >= R.RENAV_TICKS) {
+          chase(b, p);
+          s.nav = tick;
+        }
+      } else if (s.nav > -Infinity) {
+        b.stopMoving();
+        s.nav = -Infinity;
+      }
       return null;
     },
   };
@@ -568,6 +796,11 @@ const reflexes = (b, tick) => {
   } catch {
     creeper = undefined;
   }
+  // A hit from a listed mob in the last 2 s. Its name and tamed state go through the attack
+  // rules: one the bot may not attack is fled, never fought.
+  let hurt;
+  const by = lastHurt && tick - lastHurt.tick <= R.HURT_TICKS && alive(lastHurt.by) ? lastHurt.by : undefined;
+  if (by) hurt = { type: by.typeId, d: R.dist(b.location, by.location), ok: !R.targetRefusal(facts(b, by)) };
   const h = hunger(b);
   if (h === undefined && !hungerUnread) {
     hungerUnread = true;
@@ -581,10 +814,28 @@ const reflexes = (b, tick) => {
     hasFood: Boolean(R.bestFood(slots(b))),
     creeper: creeper ? R.dist(b.location, creeper.location) : undefined,
     running: task?.kind,
+    hurt,
+    health: healthOf(b),
+    armed: Boolean(R.bestWeapon(slots(b))),
+    fightingCreeper: Boolean(task?.creeper),
   });
   if (!kind) return;
-  interrupt(b, `interrupted: ${kind === "eat" ? "hungry, eating" : "a creeper is close, getting away"}`, { reflex: kind });
-  const t = kind === "eat" ? eatTask(b, tick) : fleeTask(b, creeper.location, tick);
+  const mob = by?.typeId.replace(/^minecraft:/, "");
+  const why = {
+    eat: "hungry, eating",
+    flee: "a creeper is close, getting away",
+    defend: `a ${mob} hurt the bot, fighting back`,
+    retreat: `a ${mob} hurt the bot, getting away`,
+  }[kind];
+  interrupt(b, `interrupted: ${why}`, { reflex: kind });
+  // Answered once: only a fresh hit starts another.
+  if (kind === "defend" || kind === "retreat") lastHurt = undefined;
+  const t = {
+    eat: () => eatTask(b, tick),
+    flee: () => fleeTask(b, creeper.location, tick),
+    defend: () => fightTask(b, by, tick, "defend"),
+    retreat: () => fleeTask(b, by.location, tick, "retreat"),
+  }[kind]();
   if (t.fail) {
     // A reflex that can't run isn't tried again every step.
     reflexQuietUntil = tick + R.REFLEX_QUIET_TICKS;
@@ -699,6 +950,9 @@ const verbs = {
   collect: (q, b, tick) => start(q, collectTask(q, b, tick)),
   place: (q, b) => start(q, placeTask(q, b)),
   eat: (q, b, tick) => start(q, eatTask(b, tick)),
+  smelt: (q, b, tick) => start(q, smeltTask(q, b, tick)),
+  attack: (q, b, tick) => start(q, attackTask(q, b, tick)),
+  follow: (q, b, tick) => start(q, followTask(q, b, tick)),
   craft(q, b) {
     const [status, fields] = craft(q, b);
     reply(q.id, status, { ...fields, obs: observe(b) });
@@ -800,6 +1054,15 @@ world.afterEvents.entityDie.subscribe((ev) => {
     if (t.id) reply(t.id, "failed", { why: "the bot died", died_at: died });
   }
   reply(null, "died", { at: died, cause: ev.damageSource?.cause ?? null });
+});
+
+// The defend reflex's input: who last hurt the bot. Filtered by id here rather than with
+// the event's entity filter, which would hold a handle that a respawn or reload replaces.
+world.afterEvents.entityHurt?.subscribe((ev) => {
+  const b = bot;
+  if (!b || ev.hurtEntity?.id !== b.id) return;
+  const by = ev.damageSource?.damagingEntity;
+  if (by && by.id !== b.id) lastHurt = { tick: system.currentTick, by };
 });
 
 system.afterEvents.scriptEventReceive.subscribe((ev) => {

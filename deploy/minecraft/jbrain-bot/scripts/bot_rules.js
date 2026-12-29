@@ -1,9 +1,12 @@
-// The bot pack's pure rules (docs/plans/MINECRAFT_BOT_PLAN.md §B0, §B1a): what a `jb:bot`
-// message may say, how a walk is planned and when it ends, which blocks the bot may take
-// and with what, its recipes and food, its reflexes, and what an observation holds. No
+// The bot pack's pure rules (docs/plans/MINECRAFT_BOT_PLAN.md §B0, §B1a, §B1b): what a
+// `jb:bot` message may say, how a walk is planned and when it ends, which blocks the bot may
+// take and with what, its recipes, smelting and food, what it may attack, its reflexes, and
+// what an observation holds. No
 // game API here, so jbrain-sim tests every rule without a server.
 
-export const VERBS = new Set(["go_to", "collect", "craft", "place", "say", "eat", "respawn"]);
+export const VERBS = new Set([
+  "go_to", "collect", "craft", "place", "say", "eat", "respawn", "smelt", "attack", "follow",
+]);
 export const OPS = new Set(["spawn", "despawn", "observe", "stop", "protect", ...VERBS]);
 export const BOT_NAME = "JB-Bot";
 // The ticking area that keeps the bot's ground loaded (B0 question 4): one, named for it.
@@ -12,6 +15,8 @@ export const AREA_CHUNKS = 4;
 // The wrapper issues ids itself; here they only have to be safe to echo back.
 const ID = /^[A-Za-z0-9_-]{1,40}$/;
 const ITEM = /^(minecraft:)?[a-z0-9_]{1,64}$/;
+// A gamertag as Xbox allows it, the wrapper's own pattern for `follow {player}`.
+const GAMERTAG = /^[A-Za-z0-9 _]{1,32}$/;
 // Bedrock's world border and build height: a target outside them is a typo or worse.
 const XZ_MAX = 30_000_000;
 const Y_MIN = -64;
@@ -79,6 +84,35 @@ export const SCAN_RADIUS = 16;
 export const SCAN_HEIGHT = 8;
 export const MOB_RANGE = 16;
 export const PLAYER_RANGE = 32;
+// smelt: a furnace this close, and the slots of its container (Bedrock's furnace order).
+export const SMELT_MAX_S = 120;
+export const FURNACE_INPUT = 0;
+export const FURNACE_FUEL = 1;
+export const FURNACE_OUTPUT = 2;
+// A furnace cooks one item in 10 s: an empty fuel slot and no new output for longer than
+// that means the fire went out.
+export const SMELT_STALL_TICKS = 15 * TPS;
+// attack: the target is the nearest of its type this close, given up past LOST.
+export const ATTACK_RANGE = 16;
+export const ATTACK_LOST = 24;
+export const ATTACK_MAX_S = 30;
+export const ATTACK_REACH = 3;
+// Under this health the bot stops fighting (the plan's "health under 6").
+export const LOW_HEALTH = 6;
+// A mob takes a hit at most every 10 ticks (its hurt time), so faster swings are wasted.
+export const ATTACK_GAP_TICKS = 10;
+// A chase re-plans its path this often: every step would restart the walk each time.
+export const RENAV_TICKS = 20;
+// The defend reflex: a listed mob this close that hurt the bot this recently is fought
+// back at this much health with a weapon, and fled otherwise.
+export const DEFEND_NEAR = 3;
+export const HURT_TICKS = 2 * TPS;
+export const DEFEND_HEALTH = 10;
+// follow: kept within FOLLOW_NEAR, for at most FOLLOW_MAX_S; a player farther than
+// FOLLOW_LOST (a teleport, a gate) is beyond any path a SimulatedPlayer finds.
+export const FOLLOW_NEAR = 3;
+export const FOLLOW_MAX_S = 300;
+export const FOLLOW_LOST = 64;
 // A gamertag is at most 16 characters and a name tag is the player's to choose: kept
 // short so one can't fill the observation.
 const UNTRUSTED_MAX = 32;
@@ -177,6 +211,12 @@ export const parseBot = (message) => {
     out.at = raw.at === undefined || raw.at === "ahead" ? "ahead" : point(raw.at, "at");
   }
   if (raw.op === "say") out.text = sayText(raw.text);
+  if (raw.op === "smelt") Object.assign(out, { item: itemId(raw.item, "item"), count: count(raw.count) });
+  if (raw.op === "attack") out.mob = itemId(raw.mob, "mob");
+  if (raw.op === "follow") {
+    if (typeof raw.player !== "string" || !GAMERTAG.test(raw.player)) throw new Error("player is a gamertag");
+    out.player = raw.player;
+  }
   if (raw.op === "protect") {
     if (!["replace", "add"].includes(raw.mode)) throw new Error("mode is replace or add");
     if (!Array.isArray(raw.points) || raw.points.length > PROTECT_CHUNK) {
@@ -462,6 +502,130 @@ export const planCraft = (rawItem, wanted, have) => {
   return { item, crafts, grid: r.grid, take, give: [item, crafts * r.out] };
 };
 
+// ---- smelting ------------------------------------------------------------------------
+
+const MEATS = ["beef", "porkchop", "chicken", "mutton", "rabbit", "cod", "salmon"];
+// Our own small table (§B1b): input -> output.
+export const SMELTS = {
+  iron_ore: "iron_ingot", deepslate_iron_ore: "iron_ingot", raw_iron: "iron_ingot",
+  gold_ore: "gold_ingot", deepslate_gold_ore: "gold_ingot", raw_gold: "gold_ingot",
+  copper_ore: "copper_ingot", deepslate_copper_ore: "copper_ingot", raw_copper: "copper_ingot",
+  sand: "glass", red_sand: "glass", cobblestone: "stone",
+  ...Object.fromEntries(LOGS.map((l) => [l, "charcoal"])),
+  ...Object.fromEntries(MEATS.map((m) => [m, `cooked_${m}`])),
+};
+// Fuel, best first, with the items each one smelts.
+export const FUELS = [
+  [["coal"], 8], [["charcoal"], 8], [PLANKS, 1.5], [LOGS, 1.5], [["stick"], 0.5],
+];
+// One container slot.
+const SLOT_MAX = 64;
+
+/** A smelt as a plan: { input, output, count, fuel, fuelN, covers }, or { unknown },
+ * { missing: [{ need, n, have }] } or { nofuel }. `item` is an input, or an output whose
+ * input the bot has most of. Fuel is one kind (a furnace's fuel slot holds one): the best
+ * that covers the whole count, else the one that covers most. */
+export const planSmelt = (item, wanted, have) => {
+  let input = item;
+  if (!SMELTS[item]) {
+    const inputs = Object.keys(SMELTS).filter((k) => SMELTS[k] === item);
+    if (!inputs.length) return { unknown: item };
+    input = [...inputs].sort((a, b) => (have.get(b) ?? 0) - (have.get(a) ?? 0))[0];
+  }
+  const owned = have.get(input) ?? 0;
+  if (owned < wanted) return { missing: [{ need: input, n: wanted, have: owned }] };
+  const left = new Map(have);
+  left.set(input, owned - wanted);
+  let full;
+  let most;
+  for (const [ids, per] of FUELS) {
+    for (const id of [...ids].sort((a, b) => (left.get(b) ?? 0) - (left.get(a) ?? 0))) {
+      const avail = Math.min(left.get(id) ?? 0, SLOT_MAX);
+      if (!avail) continue;
+      const need = Math.ceil(wanted / per);
+      if (!full && need <= avail) full = { fuel: id, fuelN: need, covers: wanted };
+      const covers = Math.min(wanted, Math.floor(avail * per));
+      if (!most || covers > most.covers) most = { fuel: id, fuelN: avail, covers };
+    }
+  }
+  const fuel = full ?? most;
+  if (!fuel || fuel.covers < 1) return { nofuel: true, input };
+  return { input, output: SMELTS[input], count: wanted, ...fuel };
+};
+
+/** How a smelt ends this step, or null while it goes on: { status, outcome }. `s` holds
+ * `made` (output so far), `target`, `inputLeft`, `fuelLeft`, `stallTicks` (since the
+ * output last grew) and `elapsed`. */
+export const smeltStep = (s) => {
+  if (s.made >= s.target || s.inputLeft === 0) return { status: "done", outcome: "smelted" };
+  if (s.fuelLeft === 0 && s.stallTicks >= SMELT_STALL_TICKS) {
+    return { status: s.made > 0 ? "done" : "failed", outcome: "out of fuel" };
+  }
+  if (s.elapsed >= SMELT_MAX_S * TPS) return { status: s.made > 0 ? "done" : "failed", outcome: "timeout" };
+  return null;
+};
+
+// ---- fighting -------------------------------------------------------------------------
+
+// Hostile mobs only (§B1b): the one list both the attack verb and the defend reflex use.
+export const ATTACKABLE = new Set([
+  "zombie", "zombie_villager", "zombie_villager_v2", "husk", "drowned", "skeleton", "stray",
+  "spider", "cave_spider", "creeper", "slime", "magma_cube", "witch", "phantom", "pillager",
+  "vindicator", "silverfish", "endermite", "hoglin", "zoglin", "blaze", "ghast",
+  "wither_skeleton", "piglin_brute",
+]);
+const NEVER_ATTACK = /^(player|villager|villager_v2|wandering_trader)$/;
+
+/** Why the bot may not attack this entity, or null if it may. `e` is { typeId, nameTag,
+ * tamed, isBot }: never the bot, a player, a villager, a named mob or a tamed animal. */
+export const targetRefusal = (e) => {
+  const type = bare(e.typeId);
+  if (e.isBot) return "the bot never attacks itself";
+  if (NEVER_ATTACK.test(type)) return `the bot never attacks a ${type.replace(/_v2$/, "").replace(/_/g, " ")}`;
+  if (e.nameTag) return "the bot never attacks a mob with a name tag";
+  if (e.tamed) return "the bot never attacks a tamed animal";
+  if (!ATTACKABLE.has(type)) return `${type} isn't a hostile mob on the bot's list`;
+  return null;
+};
+
+/** The best weapon in the inventory, as { slot, kind }: a sword, else an axe. */
+export const bestWeapon = (items) => {
+  let best;
+  for (const it of items) {
+    const m = /^([a-z]+)_(sword|axe)$/.exec(bare(it.typeId));
+    if (!m) continue;
+    const rank = (m[2] === "sword" ? 10 : 0) + (TIERS[m[1]] ?? 0);
+    if (!best || rank > best.rank) best = { slot: it.slot, kind: m[2], rank };
+  }
+  return best && { slot: best.slot, kind: best.kind };
+};
+
+/** Why an `attack {mob}` may not start, or null: the target rules, and a creeper only with
+ * a sword (it explodes; a sword kills it before the fuse runs out). */
+export const attackRefusal = (mob, weapon) => {
+  const why = targetRefusal({ typeId: mob });
+  if (why) return why;
+  if (bare(mob) === "creeper" && weapon?.kind !== "sword") return "the bot attacks a creeper only with a sword";
+  return null;
+};
+
+/** How a fight ends this step, or null while it goes on. */
+export const fightStep = ({ alive, d, health, elapsed }) => {
+  if (!alive) return { status: "done", outcome: "killed" };
+  if (d > ATTACK_LOST) return { status: "failed", outcome: "lost" };
+  if (health < LOW_HEALTH) return { status: "failed", outcome: "health low" };
+  if (elapsed >= ATTACK_MAX_S * TPS) return { status: "failed", outcome: "timeout" };
+  return null;
+};
+
+/** How a follow ends this step, or null while it goes on. */
+export const followStep = ({ here, d, elapsed }) => {
+  if (!here) return { status: "done", outcome: "the player left" };
+  if (d > FOLLOW_LOST) return { status: "failed", outcome: "lost" };
+  if (elapsed >= FOLLOW_MAX_S * TPS) return { status: "done", outcome: "timeout" };
+  return null;
+};
+
 // ---- placing --------------------------------------------------------------------------
 
 // Never placed or used (§B1): fire, explosives and anything that pours.
@@ -542,10 +706,25 @@ export const bestFood = (items) => {
   return best;
 };
 
-/** Which reflex fires now, if any: getting away from a creeper first, then eating. */
-export const reflex = ({ hunger, hasFood, creeper, running }) => {
-  if (creeper !== undefined && creeper <= CREEPER_NEAR && running !== "flee") return "flee";
-  if (hunger !== undefined && hunger <= HUNGRY_AT && hasFood && running !== "eat" && running !== "flee") return "eat";
+// The tasks a reflex never cuts into: another reflex already on it, or a fight.
+const FIGHTING = new Set(["attack", "defend"]);
+const ESCAPING = new Set(["flee", "retreat"]);
+
+/** Which reflex fires now, if any: getting away from a creeper first, then answering a mob
+ * that hurt the bot (`hurt`: { type, d, ok } where ok is whether the attack rules allow
+ * it), then eating. A fight with a creeper, which the bot starts only with a sword, isn't
+ * fled. */
+export const reflex = ({ hunger, hasFood, creeper, running, hurt, health, armed, fightingCreeper }) => {
+  if (creeper !== undefined && creeper <= CREEPER_NEAR && running !== "flee" && !fightingCreeper) return "flee";
+  if (
+    hurt && hurt.d <= DEFEND_NEAR && ATTACKABLE.has(bare(hurt.type)) && bare(hurt.type) !== "creeper" &&
+    !FIGHTING.has(running) && !ESCAPING.has(running)
+  ) {
+    return hurt.ok && armed && health >= DEFEND_HEALTH ? "defend" : "retreat";
+  }
+  if (hunger !== undefined && hunger <= HUNGRY_AT && hasFood && running !== "eat" && !ESCAPING.has(running) && !FIGHTING.has(running)) {
+    return "eat";
+  }
   return null;
 };
 

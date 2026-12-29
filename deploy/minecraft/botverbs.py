@@ -1,4 +1,5 @@
-"""The wrapper's side of the bot's verbs (docs/plans/MINECRAFT_BOT_PLAN.md §B1a, §2).
+"""The wrapper's side of the bot's verbs (docs/plans/MINECRAFT_BOT_PLAN.md §B1a, §B1b,
+§2).
 
 Two jobs, both security paths:
 
@@ -39,6 +40,9 @@ VERBS = (
     "stop",
     "respawn",
     "eat",
+    "smelt",
+    "attack",
+    "follow",
 )
 STATUSES = ("running", "done", "failed", "refused")
 FINAL = ("done", "failed", "refused")
@@ -68,6 +72,37 @@ _GAMERTAG = re.compile(r"^[A-Za-z0-9 _]{1,32}$")
 _PLACE_NAME_MAX = 40
 _CONTROL = re.compile(r"[\x00-\x1f\x7f\u0085\u2028\u2029]")
 _DIMS = {"overworld": 0, "nether": 1, "the_end": 2}
+# The hostile mobs `attack` may name: the same list as bot_rules.js's ATTACKABLE, which
+# the pack checks again (and with it the creeper's sword and the target's name tag).
+ATTACKABLE = frozenset(
+    {
+        "zombie",
+        "zombie_villager",
+        "zombie_villager_v2",
+        "husk",
+        "drowned",
+        "skeleton",
+        "stray",
+        "spider",
+        "cave_spider",
+        "creeper",
+        "slime",
+        "magma_cube",
+        "witch",
+        "phantom",
+        "pillager",
+        "vindicator",
+        "silverfish",
+        "endermite",
+        "hoglin",
+        "zoglin",
+        "blaze",
+        "ghast",
+        "wither_skeleton",
+        "piglin_brute",
+    }
+)
+REFLEXES = ("eat", "flee", "defend", "retreat")
 
 
 def _num(v: Any, what: str) -> float:
@@ -122,13 +157,16 @@ _ARGS: dict[str, frozenset[str]] = {
     "craft": frozenset({"item", "count"}),
     "place": frozenset({"block", "at"}),
     "say": frozenset({"text"}),
+    "smelt": frozenset({"item", "count"}),
+    "attack": frozenset({"mob"}),
+    "follow": frozenset({"player"}),
 }
 
 
 def check_verb(verb: Any, args: Any) -> dict[str, Any]:
     """The pack message's fields for a verb, or ValueError naming what's wrong. A
-    `go_to {player}` comes back as {"player": name}, for the caller to look up in the
-    server's own online list."""
+    `go_to {player}` and a `follow {player}` come back as {"player": name}, for the
+    caller to look up in the server's own online list."""
     if verb not in VERBS:
         raise ValueError(f"unknown verb: {verb}")
     if not isinstance(args, dict):
@@ -158,7 +196,25 @@ def check_verb(verb: Any, args: Any) -> dict[str, Any]:
         }
     if verb == "say":
         return {"text": say_text(args.get("text"))}
+    if verb == "smelt":
+        return {
+            "item": _item(args.get("item"), "item"),
+            "count": _count(args.get("count")),
+        }
+    if verb == "attack":
+        mob = _item(args.get("mob"), "mob")
+        if mob not in ATTACKABLE:
+            raise ValueError(f"{mob} isn't a hostile mob on the bot's list")
+        return {"mob": mob}
+    if verb == "follow":
+        return {"player": _gamertag(args.get("player"))}
     return {}
+
+
+def _gamertag(name: Any) -> str:
+    if not isinstance(name, str) or not _GAMERTAG.fullmatch(name):
+        raise ValueError("player is a gamertag")
+    return name
 
 
 def _go_to(args: dict[str, Any]) -> dict[str, Any]:
@@ -169,10 +225,7 @@ def _go_to(args: dict[str, Any]) -> dict[str, Any]:
     if coords:
         return {"to": point(args, "the target", need_y=False)}
     if "player" in args:
-        name = args["player"]
-        if not isinstance(name, str) or not _GAMERTAG.fullmatch(name):
-            raise ValueError("player is a gamertag")
-        return {"player": name}
+        return {"player": _gamertag(args["player"])}
     place = args["place"]
     # The backend looked the name up in the saved places; here it is only coordinates.
     if not isinstance(place, dict):
@@ -339,10 +392,14 @@ _FIELDS: dict[str, Callable[[Any], Any]] = {
     "item": _id,
     "ate": _id,
     "placed": _id,
+    "output": _id,
+    "fuel": _id,
+    "mob": _id,
+    "hits": _int,
     "said": _str(SAY_MAX),
     "stopped": _word,
     "running": _word,
-    "reflex": lambda v: v if v in ("eat", "flee") else None,
+    "reflex": lambda v: v if v in REFLEXES else None,
     "missing": _missing,
 }
 

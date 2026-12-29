@@ -1381,7 +1381,10 @@ class Rig:
         self._bot_ready()
         fields = botverbs.check_verb(verb, args if args is not None else {})
         if "player" in fields:
-            fields = {"to": self._player_spot(fields.pop("player"))}
+            real, spot = self._player_spot(fields.pop("player"))
+            # follow tracks the player as they move, so the pack gets the name as the
+            # server lists it; go_to gets only where they stand now.
+            fields = {"player": real} if verb == "follow" else {"to": spot}
         vid = self.bot.issue(str(verb))
         self._bot_send(str(verb), vid, fields)
         return {"id": vid, "verb": verb, "result": self.bot.wait(vid, 0.0)}
@@ -1393,9 +1396,10 @@ class Rig:
             self.bot.forget(vid)
             raise
 
-    def _player_spot(self, name: str) -> dict[str, float]:
-        """Where an online player stands, from the server's own connected list and
-        querytarget: never from text the model passed along."""
+    def _player_spot(self, name: str) -> tuple[str, dict[str, float]]:
+        """An online player's name as the server lists it, and where they stand, from
+        the server's own connected list and querytarget: never from text the model
+        passed along."""
         online = {n.lower(): n for n in self.bds.players}
         real = online.get(name.lower())
         if real is None:
@@ -1406,7 +1410,7 @@ class Rig:
         )
         if pos is None or pos.get("dim") != "overworld":
             raise ValueError(f"can't tell where {real} is in the overworld")
-        return {"x": pos["x"], "y": pos["y"], "z": pos["z"]}
+        return real, {"x": pos["x"], "y": pos["y"], "z": pos["z"]}
 
     def bot_result(self, vid: str, wait_s: float) -> dict[str, Any]:
         if not botverbs.is_verb_id(vid):
