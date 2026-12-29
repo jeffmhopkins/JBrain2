@@ -27,7 +27,8 @@ Each is marked `JBrain Keyboard` where it is made.
   on, so the typed word stays in the strip's middle (or beside a correction) to be kept as typed.
 - Emoji suggestions, as Gboard's: `JBrainEmoji.kt` (new) looks the typed word (or, when it has
   none, the word a space would enter) up in `assets/jbrain/emoji_en.tsv` and puts up to three emoji
-  in the suggestions from index 3 on, the strip's right-hand slot, the rest under the long press;
+  in the suggestions from index 3 on, the strip's right-hand slot, the rest under the long press
+  (plurals are listed under their own spelling, a possessive's 's dropped);
   picking one puts it in the word's place, as upstream's emoji suggestions do. Hooked in at
   `Suggest.kt` (typing and swiping), under Text correction → Emoji suggestions, English only.
   `emoji/build_emoji_words.py` builds the list from emojibase-data's English tags (MIT, from
@@ -39,8 +40,8 @@ Each is marked `JBrain Keyboard` where it is made.
   `JBrainBar.suggesting` let the predictions take the JBrain bar's place too (it gave way only to a
   word being typed), except in an empty box, while the mic is on or the box still hearing, and
   while the bar has a note up. The strip's left key (`suggestions_strip_toolbar_key`, unused in
-  this toolbar mode) shows `jbrain_ic_bar` over the guesses and brings the bar back until the next
-  word is typed (`JBrainBar.peek`).
+  this toolbar mode) shows `jbrain_ic_bar` beside the words and guesses, as Gboard's toolbar key
+  does, and brings the bar back over them until the next letter is typed (`JBrainBar.peek`).
 - `donottranslate.xml`: the name, JBrain Keyboard.
 - `AndroidManifest.xml`: sees the JBrain app and its swipe provider (package visibility).
 - Voice typing inside the keyboard, as Gboard's mic key does it: `JBrainVoice.kt` (new) records

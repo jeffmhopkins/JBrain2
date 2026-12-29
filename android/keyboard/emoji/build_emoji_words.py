@@ -67,6 +67,15 @@ FIRST = {
     "work": "💼👷",
     "dinner": "🍽️🍴",
     "lunch": "🥪🍴",
+    "car": "🚗🚙",
+    "time": "⏰⌚⌛",
+    "call": "📞🤙📲",
+    "morning": "🌅☀️☕",
+    "night": "🌙🌃😴",
+    "day": "☀️🌞",
+    "cold": "🥶❄️",
+    "white": "⚪🤍",
+    "people": "🧑‍🤝‍🧑👥",
 }
 
 # Words too common to carry an emoji: one would sit in the strip after nearly every
@@ -76,12 +85,14 @@ STOP_WORDS = (
     " not of off on one or our out she so than that the their them then there they this to"
     " too up us was we what when who will with you your can all just have has had get got"
     " over under down left right top new old more most other some any each every way"
+    " two long mean know"
 )
 STOP = set(STOP_WORDS.split())
 # Label words that name a kind of emoji rather than mean something on their own.
 GENERIC_WORDS = "face button sign symbol mark person with without keycap flag"
 GENERIC = set(GENERIC_WORDS.split())
 
+GENDERED = re.compile("\u200d[\u2640\u2642]")
 WORD = re.compile(r"^[a-z][a-z']*$")
 
 
@@ -117,18 +128,37 @@ def main(data_path: str) -> None:
         emoji, label = e["emoji"], e["label"].lower()
         version, order = e.get("version", 0), e.get("order", 1 << 20)
         offer(label, emoji, 0, version, order)
+        # A man's or a woman's take on an emoji is offered for its own name only, or "know"
+        # and "people" fill their long press with three of the same shrug.
+        if GENDERED.search(emoji):
+            continue
+        tokens = {t for t in re.split(r"[\s:,]+", label) if len(t) >= 3}
         for tag in e.get("tags", []):
             # An all-capitals tag is a country code: "US" would become the word "us".
             if not tag.isupper():
-                offer(tag.lower(), emoji, 1, version, order)
-        for token in re.split(r"[\s:,]+", label):
-            if len(token) >= 3 and token not in GENERIC:
-                offer(token, emoji, 2, version, order)
+                # A tag the name also says is what the emoji is about ("night" for 🌃
+                # night with stars), ahead of one it merely touches (💖 for "night").
+                offer(
+                    tag.lower(),
+                    emoji,
+                    1 if tag.lower() in tokens else 2,
+                    version,
+                    order,
+                )
+        for token in tokens - GENERIC:
+            offer(token, emoji, 3, version, order)
 
     for word, run in FIRST.items():
         best = ranks.setdefault(word, {})
         for i, emoji in enumerate(graphemes(run)):
             best[emoji] = (-1, i, 0, 0)
+
+    # Plurals are listed under their own spelling, so the keyboard needn't guess at
+    # endings ("his" is not "hi" + s).
+    for word in list(ranks):
+        plural = word + ("es" if re.search(r"(s|x|z|ch|sh)$", word) else "s")
+        if "'" not in word and plural not in ranks and plural not in STOP:
+            ranks[plural] = ranks[word]
 
     lines = []
     for word in sorted(ranks):

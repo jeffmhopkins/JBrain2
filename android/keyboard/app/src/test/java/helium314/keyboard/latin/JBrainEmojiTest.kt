@@ -30,6 +30,7 @@ class JBrainEmojiTest {
     @Test fun everyWordHasAtMostFourEmoji() {
         assertTrue(asset.isNotEmpty())
         assertTrue(asset.values.all { it.size in 1..4 })
+        assertEquals("🚗", JBrainEmoji.lookup(asset, "car").first())
     }
 
     @Test fun theWordsTooCommonToCarryOneHaveNone() {
@@ -38,12 +39,20 @@ class JBrainEmojiTest {
         }
     }
 
-    @Test fun pluralsAndPossessivesFindTheirWord() {
-        val table = mapOf("pizza" to listOf("🍕"), "dog" to listOf("🐕"), "box" to listOf("📦"))
-        assertEquals(listOf("🍕"), JBrainEmoji.lookup(table, "Pizzas"))
+    @Test fun pluralsAreListedAndPossessivesFindTheirWord() {
+        assertEquals("🍕", JBrainEmoji.lookup(asset, "Pizzas").first())
+        assertEquals("❤️", JBrainEmoji.lookup(asset, "loves").first())
+        val table = mapOf("dog" to listOf("🐕"), "hi" to listOf("👋"))
         assertEquals(listOf("🐕"), JBrainEmoji.lookup(table, "dog's"))
-        assertEquals(listOf("📦"), JBrainEmoji.lookup(table, "boxes"))
         assertEquals(emptyList<String>(), JBrainEmoji.lookup(table, "s"))
+        // Not "hi" with an s.
+        assertEquals(emptyList<String>(), JBrainEmoji.lookup(table, "his"))
+        assertEquals(emptyList<String>(), JBrainEmoji.lookup(asset, "his"))
+        assertEquals(emptyList<String>(), JBrainEmoji.lookup(asset, "means"))
+    }
+
+    @Test fun aMansOrAWomansTakeIsOfferedForItsOwnNameOnly() {
+        assertTrue(asset.getValue("shrug").none { "\u200d\u2640" in it || "\u200d\u2642" in it })
     }
 
     @Test fun parseSkipsBrokenLines() {

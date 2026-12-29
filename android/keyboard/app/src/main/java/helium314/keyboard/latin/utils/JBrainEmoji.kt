@@ -42,12 +42,13 @@ object JBrainEmoji {
             if (tab <= 0) null else line.substring(0, tab) to line.substring(tab + 1).split(' ').filter { it.isNotEmpty() }
         }.toMap()
 
-    /** The word as typed in any case, then without a plural or possessive ending (pizzas, dog's). */
+    /** The word in any case, or without a possessive ending (dog's). Plurals are in the list
+     * under their own spelling: stripping an "s" here made "his" into "hi" (👋). */
     fun lookup(table: Map<String, List<String>>, word: String): List<String> {
         val plain = word.lowercase(Locale.ROOT).trimEnd('\'', '’')
         if (plain.length < 2) return emptyList()
         table[plain]?.let { return it }
-        for (ending in listOf("'s", "’s", "es", "s")) {
+        for (ending in listOf("'s", "’s")) {
             if (plain.length > ending.length + 1 && plain.endsWith(ending))
                 table[plain.dropLast(ending.length)]?.let { return it }
         }

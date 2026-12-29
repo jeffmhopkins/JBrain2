@@ -176,8 +176,9 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
             }
         }
         if (!resultsArePredictions) {
-            // JBrain Keyboard: the typed word's emoji, or the correction's when it has none.
-            offerEmoji(suggestionsList, typedWordString.takeIf { it.isNotEmpty() }, suggestionsList.getOrNull(1)?.word)
+            // JBrain Keyboard: the typed word's emoji, or, when it has none, the correction's.
+            offerEmoji(suggestionsList, typedWordString.takeIf { it.isNotEmpty() },
+                suggestionsList.getOrNull(1)?.word?.takeIf { hasAutoCorrection })
         }
         val isTypedWordValid = firstOccurrenceOfTypedWordInSuggestions > -1 || (!resultsArePredictions && !allowsToBeAutoCorrected)
         return SuggestedWords(suggestionsList, suggestionResults.rawSuggestions, typedWordInfo,

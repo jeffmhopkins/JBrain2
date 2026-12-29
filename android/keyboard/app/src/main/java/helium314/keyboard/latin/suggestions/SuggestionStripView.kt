@@ -246,26 +246,36 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         clear()
         setRtl(isRtlLanguage)
         suggestedWords = suggestions
+        isExternalSuggestionVisible = false
+        updateKeys()
+        // JBrain Keyboard: set before the words are laid out, which they are for the room left.
+        val bar = jbrainBarKey()
         startIndexOfMoreSuggestions = layoutHelper.layoutAndReturnStartIndexOfMoreSuggestions(
             context, suggestedWords, suggestionsStrip, this
         )
-        isExternalSuggestionVisible = false
-        updateKeys()
         // JBrain Keyboard: a word being typed, or the next-word guesses after it, show in place of
-        // JBrain's bar; with the guesses, the key at the strip's left brings the bar back.
-        val bar = jbrainBar() ?: return
-        val predictions = !suggestions.isEmpty() && suggestions.isPrediction
-        bar.suggesting(!suggestions.isEmpty() && !suggestions.isPrediction, predictions)
-        if (predictions && !Settings.getValues().mIncognitoModeEnabled) {
+        // JBrain's bar.
+        val words = !suggestions.isEmpty()
+        bar?.suggesting(words && !suggestions.isPrediction, words && suggestions.isPrediction)
+    }
+
+    /** JBrain Keyboard: the strip's left key, unused in the suggestion-strip toolbar mode, brings
+     * JBrain's bar back over the words (Gboard's toolbar key). It keeps its room while the bar
+     * is up, so the words aren't laid out for a strip that then narrows. */
+    private fun jbrainBarKey(): JBrainBar? {
+        val bar = jbrainBar() ?: return null
+        if (Settings.getValues().mToolbarMode != ToolbarMode.SUGGESTION_STRIP) return bar
+        if (!Settings.getValues().mIncognitoModeEnabled) {
             toolbarExpandKey.setImageDrawable(jbrainBarIcon)
             toolbarExpandKey.scaleX = 1f
-            toolbarExpandKey.isVisible = true
             toolbarExpandKey.contentDescription = context.getString(R.string.jbrain_show_bar)
-            toolbarExpandKey.setOnClickListener {
-                AudioAndHapticFeedbackManager.getInstance().performHapticAndAudioFeedback(KeyCode.NOT_SPECIFIED, this, HapticEvent.KEY_PRESS)
-                bar.peek()
-            }
         }
+        toolbarExpandKey.visibility = if (suggestedWords.isEmpty()) INVISIBLE else VISIBLE
+        toolbarExpandKey.setOnClickListener {
+            AudioAndHapticFeedbackManager.getInstance().performHapticAndAudioFeedback(KeyCode.NOT_SPECIFIED, this, HapticEvent.KEY_PRESS)
+            bar.peek()
+        }
+        return bar
     }
 
     private fun jbrainBar() = (parent as? ViewGroup)?.let { p -> (0 until p.childCount).map(p::getChildAt).filterIsInstance<JBrainBar>().firstOrNull() }

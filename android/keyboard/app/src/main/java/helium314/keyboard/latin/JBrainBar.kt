@@ -205,12 +205,12 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
     fun suggesting(words: Boolean, predictions: Boolean = false) {
         suggesting = words
         predicting = predictions
-        // A look at the bar over the guesses lasts until the next word is typed.
-        if (words) peeking = false
+        // A look at the bar over the words lasts until the next letter is typed, or the strip empties.
+        if (words || !predictions) peeking = false
         draw()
     }
 
-    /** The strip's bar button: the bar over the next-word guesses, until a word is typed. */
+    /** The strip's bar key: the bar over the words or guesses, until the next letter is typed. */
     fun peek() {
         peeking = true
         draw()
@@ -235,7 +235,7 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
     fun draw() {
         val live = voice.state != JBrainVoice.State.OFF
         // Suggestions take its place, mic on or not, except while the Ask box is typed in: they would hide it.
-        visibility = if (stripShown && (asking || (!suggesting && !predictionsShowing()))) VISIBLE else GONE
+        visibility = if (stripShown && (asking || peeking || (!suggesting && !predictionsShowing()))) VISIBLE else GONE
         val note = voice.note
         if (toolNote.text?.toString() != note) toolNote.text = note
         toolNote.visibility = if (note != null) VISIBLE else GONE
