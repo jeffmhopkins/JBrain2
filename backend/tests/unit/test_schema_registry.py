@@ -257,7 +257,7 @@ def test_coerce_value_normalizes_enum_prose(registry: SchemaRegistry) -> None:
     # A non-enum predicate is never touched.
     full = registry.predicate_for_kind("Person", "name.full")
     assert full is not None
-    assert registry.coerce_value(full, {"value": "Celine"}) == {"value": "Celine"}
+    assert registry.coerce_value(full, {"value": "Odette"}) == {"value": "Odette"}
 
 
 def test_person_carries_display_precedence_and_alias_seeding(registry: SchemaRegistry) -> None:
@@ -358,7 +358,7 @@ def test_validate_value_is_conservative(registry: SchemaRegistry) -> None:
     assert registry.validate_value(spouse, {"value": "Jane"}, object_present=True)
     assert not registry.validate_value(spouse, {"value": "Jane"}, object_present=False)
     # text/scalar never reject (value_fidelity lives in the statement).
-    assert registry.validate_value(full, {"value": "Celine Kitina Hopkins"}, object_present=False)
+    assert registry.validate_value(full, {"value": "Odette Maren Hopkins"}, object_present=False)
 
 
 def test_validate_value_enum_and_structured(registry: SchemaRegistry) -> None:

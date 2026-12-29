@@ -51,7 +51,7 @@ params:
   required: [query]
 examples:
   - {query: "quarterly revenue"}
-  - {query: "who is Celine"}
+  - {query: "who is Odette"}
 ---
 Search the knowledge base for notes, facts, and entities.
 """
@@ -110,7 +110,7 @@ def test_load_tool_rejects_empty_description(tmp_path: Path) -> None:
 
 def test_load_tool_parses_examples_and_keeps_them_off_the_spec(tmp_path: Path) -> None:
     tf = load_tool(write_tool(tmp_path, "s.tool", SEARCH_TOOL_WITH_EXAMPLES))
-    assert tf.examples == ({"query": "quarterly revenue"}, {"query": "who is Celine"})
+    assert tf.examples == ({"query": "quarterly revenue"}, {"query": "who is Odette"})
     assert "examples" not in tf.spec.model_dump()  # examples are not a ToolSpec/params field
 
 

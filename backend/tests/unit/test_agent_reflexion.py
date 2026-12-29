@@ -89,8 +89,8 @@ class TestClaimsFrom:
         # ONE claim (verbatim, internal "St." preserved) — the inline flag anchors on
         # the rendered prose, so a fragmented "…mother of St" would mis-anchor. The
         # final terminator (no following space, at EOS) stays on the claim, as today.
-        assert claims_from("It's also linked to Saint Celine, mother of St. Remigius.") == [
-            "It's also linked to Saint Celine, mother of St. Remigius."
+        assert claims_from("It's also linked to Saint Odette, mother of St. Remigius.") == [
+            "It's also linked to Saint Odette, mother of St. Remigius."
         ]
 
     def test_an_abbreviation_mid_answer_still_splits_real_sentences(self) -> None:

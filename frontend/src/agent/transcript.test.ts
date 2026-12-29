@@ -383,10 +383,10 @@ describe("applyEvent reducer", () => {
       tool_call_id: "c1",
       ok: true,
       summary: "1",
-      entities: [{ kind: "entity", entity_id: "e1", label: "Celine", domain: "general" }],
+      entities: [{ kind: "entity", entity_id: "e1", label: "Odette", domain: "general" }],
     });
     expect(ms[0]?.tools[0]?.entities).toEqual([
-      { kind: "entity", entity_id: "e1", label: "Celine", domain: "general" },
+      { kind: "entity", entity_id: "e1", label: "Odette", domain: "general" },
     ]);
   });
 

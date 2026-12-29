@@ -16,8 +16,8 @@ const LANDING: WikiLandingOut = {
   ],
   hubs: [
     {
-      id: "celine-hopkins",
-      title: "Celine Hopkins",
+      id: "odette-hopkins",
+      title: "Odette Hopkins",
       kind: "Person",
       domain: "general",
       blurb: "Software engineer at Globex.",
@@ -78,8 +78,8 @@ describe("WikiLandingScreen", () => {
   it("opens an article when a row is tapped", async () => {
     const { onOpenArticle } = setup();
     await screen.findByText("Most connected");
-    fireEvent.click(screen.getByText("Celine Hopkins").closest("button") as HTMLElement);
-    expect(onOpenArticle).toHaveBeenCalledWith("celine-hopkins");
+    fireEvent.click(screen.getByText("Odette Hopkins").closest("button") as HTMLElement);
+    expect(onOpenArticle).toHaveBeenCalledWith("odette-hopkins");
   });
 
   it("filters every rail as you type, and shows the empty line when nothing matches", async () => {
@@ -91,7 +91,7 @@ describe("WikiLandingScreen", () => {
     });
     // Only Brookline survives; the Places group remains, People drops out.
     expect(screen.getByText("Brookline")).toBeInTheDocument();
-    expect(screen.queryByText("Celine Hopkins")).not.toBeInTheDocument();
+    expect(screen.queryByText("Odette Hopkins")).not.toBeInTheDocument();
     expect(screen.queryByText("People")).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("Search the wiki"), {

@@ -320,7 +320,7 @@ Recorded on the same terms as the table above.
 |---|---|---|
 | `hist_idempotent_retrospective_refresh` | now GREEN | `when_end` carries the interval's end, so restating closed history refreshes in place instead of reading as a re-open. |
 | `hist_retrospective_closes_open_interval` | now GREEN, on a new column | The close is asserted on the snapshot's `closed` (`valid_to IS NOT NULL`) rather than on the word "ended" in a `value_json` an edge never stores. That is the two-axis model's own definition of current, and what the old assertion was reaching for. |
-| `name_legal_reprojects_canonical` | now GREEN, asserting the REGISTRY's kind | Two v3 behaviors: `name.nickname`'s audience rides the dotted path, and a declared value predicate takes its object literally so the nickname "Sammy" stays a value instead of becoming an edge back to the entity it names. Its `kind` assertions now name what the registry declares (`name.full` a state, `name.nickname` an attribute) rather than what the extraction scripted — the same class of tightening as the entity-kind canonicalization row above. |
+| `name_legal_reprojects_canonical` | now GREEN, asserting the REGISTRY's kind | Two v3 behaviors: `name.nickname`'s audience rides the dotted path, and a declared value predicate takes its object literally so the nickname "Pippa" stays a value instead of becoming an edge back to the entity it names. Its `kind` assertions now name what the registry declares (`name.full` a state, `name.nickname` an attribute) rather than what the extraction scripted — the same class of tightening as the entity-kind canonicalization row above. |
 
 ## Two things W3 planned here and did not do
 

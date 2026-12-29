@@ -4055,20 +4055,20 @@ describe("FullBrainSurface", () => {
   it("linkifies a named entity inline and opens it on tap", async () => {
     const onOpenEntity = vi.fn();
     async function* answer(): AsyncGenerator<ChatEvent> {
-      yield { type: "tool_call", id: "c1", name: "find_entity", arguments: { name: "celine" } };
+      yield { type: "tool_call", id: "c1", name: "find_entity", arguments: { name: "odette" } };
       yield {
         type: "tool_result",
         tool_call_id: "c1",
         ok: true,
         summary: "1",
-        entities: [{ kind: "entity", entity_id: "e9", label: "Celine", domain: "general" }],
+        entities: [{ kind: "entity", entity_id: "e9", label: "Odette", domain: "general" }],
       };
-      yield { type: "text_delta", text: "That is Celine." };
+      yield { type: "text_delta", text: "That is Odette." };
       yield { type: "done", stop_reason: "end_turn" };
     }
     render(<Harness d={deps({ chat: answer })} onOpenEntity={onOpenEntity} />);
     await waitFor(() => screen.getByLabelText("Conversation"));
-    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "who is celine?" } });
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "who is odette?" } });
     fireEvent.click(screen.getByRole("button", { name: "send" }));
 
     // Once the name lands in the prose it's linked inline (md-entity); the same
@@ -4076,12 +4076,12 @@ describe("FullBrainSurface", () => {
     await waitFor(() =>
       expect(
         screen
-          .getAllByRole("button", { name: "Celine" })
+          .getAllByRole("button", { name: "Odette" })
           .some((b) => b.classList.contains("md-entity")),
       ).toBe(true),
     );
     const inline = screen
-      .getAllByRole("button", { name: "Celine" })
+      .getAllByRole("button", { name: "Odette" })
       .find((b) => b.classList.contains("md-entity"));
     fireEvent.click(inline as HTMLElement);
     expect(onOpenEntity).toHaveBeenCalledWith("e9");
@@ -4090,25 +4090,25 @@ describe("FullBrainSurface", () => {
   it("surfaces an entity the answer never names as a link in the Worked step", async () => {
     const onOpenEntity = vi.fn();
     async function* answer(): AsyncGenerator<ChatEvent> {
-      yield { type: "tool_call", id: "c1", name: "find_entity", arguments: { name: "celine" } };
+      yield { type: "tool_call", id: "c1", name: "find_entity", arguments: { name: "odette" } };
       yield {
         type: "tool_result",
         tool_call_id: "c1",
         ok: true,
-        summary: "- Celine [Person] (general) id=e9",
-        entities: [{ kind: "entity", entity_id: "e9", label: "Celine", domain: "general" }],
+        summary: "- Odette [Person] (general) id=e9",
+        entities: [{ kind: "entity", entity_id: "e9", label: "Odette", domain: "general" }],
       };
       yield { type: "text_delta", text: "Found one match in your notes." };
       yield { type: "done", stop_reason: "end_turn" };
     }
     render(<Harness d={deps({ chat: answer })} onOpenEntity={onOpenEntity} />);
     await waitFor(() => screen.getByLabelText("Conversation"));
-    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "who is celine?" } });
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "who is odette?" } });
     fireEvent.click(screen.getByRole("button", { name: "send" }));
 
     // Not a loose pill under the prose: the entity is a tappable link inside the
     // step that resolved it, reached through the Worked drop-down.
-    const chip = await screen.findByRole("button", { name: "Celine" });
+    const chip = await screen.findByRole("button", { name: "Odette" });
     expect(chip).toHaveClass("entity-chip");
     expect(chip.closest(".fb-act-body")).not.toBeNull();
     fireEvent.click(chip);
@@ -4156,13 +4156,13 @@ describe("FullBrainSurface", () => {
       release = r;
     });
     async function* answer(): AsyncGenerator<ChatEvent> {
-      yield { type: "tool_call", id: "c1", name: "find_entity", arguments: { name: "celine" } };
+      yield { type: "tool_call", id: "c1", name: "find_entity", arguments: { name: "odette" } };
       yield {
         type: "tool_result",
         tool_call_id: "c1",
         ok: true,
-        summary: "- Celine [Person] (general) id=e9",
-        entities: [{ kind: "entity", entity_id: "e9", label: "Celine", domain: "general" }],
+        summary: "- Odette [Person] (general) id=e9",
+        entities: [{ kind: "entity", entity_id: "e9", label: "Odette", domain: "general" }],
       };
       await gate; // a tool ran, but the answer text hasn't been written yet
       yield { type: "text_delta", text: "Found one match." };
@@ -4170,20 +4170,20 @@ describe("FullBrainSurface", () => {
     }
     render(<Harness d={deps({ chat: answer })} />);
     await waitFor(() => screen.getByLabelText("Conversation"));
-    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "who is celine?" } });
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "who is odette?" } });
     fireEvent.click(screen.getByRole("button", { name: "send" }));
 
     // Mid-stream with only a tool run: no bubble, no Worked drop, no entity —
     // the status line above the omnibox carries it instead.
     await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Looking up"));
     expect(screen.queryByRole("button", { name: /Worked/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Celine" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Odette" })).toBeNull();
 
     // Once the answer text lands, the bubble appears with its Worked drop, and
     // the unnamed entity is a link inside it.
     release();
     await waitFor(() => expect(screen.getByRole("button", { name: /Worked/ })).toBeInTheDocument());
-    expect(await screen.findByRole("button", { name: "Celine" })).toHaveClass("entity-chip");
+    expect(await screen.findByRole("button", { name: "Odette" })).toHaveClass("entity-chip");
   });
 
   it("never marks the prose when a verdict fails — the owner's ruling, 2026-10-06", async () => {

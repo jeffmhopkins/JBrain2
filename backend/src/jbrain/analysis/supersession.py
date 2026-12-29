@@ -51,7 +51,7 @@ def is_functional(predicate: str) -> bool:
 # reciprocity are orthogonal — spouse is both functional and symmetric — so
 # these live beside, not inside, the functional set.
 #
-# Symmetric relations reflect with the SAME predicate (Celine.spouse -> Jeff).
+# Symmetric relations reflect with the SAME predicate (Odette.spouse -> Jeff).
 # Both the schema.org spelling the prompt steers toward and its snake_case
 # twin are listed, like FUNCTIONAL_PREDICATES, so a derived edge keyed on the
 # lowercased predicate matches whichever spelling the model emitted.

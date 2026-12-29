@@ -337,7 +337,7 @@ describe("ReviewScreen (split inbox)", () => {
         summary: "unknown predicate “marriedTo” — map it or mint it?",
         predicate: "marriedTo",
         subject: "Jeff",
-        value: "Celine",
+        value: "Odette",
         suggestions: [
           { name: "spouse", score: 0.78 },
           { name: "partner", score: 0.66 },
@@ -358,7 +358,7 @@ describe("ReviewScreen (split inbox)", () => {
     expect(screen.queryByText(/0\.78/)).not.toBeInTheDocument();
     // The top candidate is the best match and previews the edge it would write.
     const best = screen.getByRole("button", { name: /spouse.*best match/i });
-    expect(within(best).getByText("Jeff.spouse → Celine")).toBeInTheDocument();
+    expect(within(best).getByText("Jeff.spouse → Odette")).toBeInTheDocument();
 
     fireEvent.click(best);
     await waitFor(() =>
@@ -504,14 +504,14 @@ describe("ReviewScreen (split inbox)", () => {
     resolution: null,
     resolved_at: null,
     payload: {
-      entity_ref: "celine",
+      entity_ref: "odette",
       predicate: "gender",
       qualifier: "",
-      statement: "Celine's gender is female.",
+      statement: "Odette's gender is female.",
       value_json: { value: "female" },
       enum_values: ["male", "female", "unknown"],
       reasons: ["below_threshold"],
-      summary: "hold for review (below_threshold): Celine's gender is female.",
+      summary: "hold for review (below_threshold): Odette's gender is female.",
       outcomes: { accept: "recorded and pinned.", reject: "the fact is discarded." },
     },
   };
@@ -578,13 +578,13 @@ describe("ReviewScreen (split inbox)", () => {
       ...genderInference,
       id: "inf-n",
       payload: {
-        entity_ref: "celine",
+        entity_ref: "odette",
         predicate: "name.nickname",
         qualifier: "",
-        statement: "People call her Cel.",
-        value_json: { name: "Cel" },
+        statement: "People call her Odie.",
+        value_json: { name: "Odie" },
         reasons: ["below_threshold"],
-        summary: "hold for review (below_threshold): People call her Cel.",
+        summary: "hold for review (below_threshold): People call her Odie.",
         outcomes: { accept: "recorded and pinned.", reject: "the fact is discarded." },
       },
     };
@@ -596,8 +596,8 @@ describe("ReviewScreen (split inbox)", () => {
     // No enum: the value is a tap-to-edit chip. Editing flips approve to a
     // correction without any separate "correct it" detour.
     expect(screen.queryByRole("button", { name: "correct it" })).not.toBeInTheDocument();
-    fireEvent.click(within(screen.getByLabelText("proposed fact")).getByText("Cel"));
-    fireEvent.change(screen.getByLabelText("corrected value"), { target: { value: "Celery" } });
+    fireEvent.click(within(screen.getByLabelText("proposed fact")).getByText("Odie"));
+    fireEvent.change(screen.getByLabelText("corrected value"), { target: { value: "Odile" } });
     fireEvent.click(screen.getByRole("button", { name: "approve correction" }));
 
     const noteCall = await waitFor(() => {
@@ -606,7 +606,7 @@ describe("ReviewScreen (split inbox)", () => {
       return call;
     });
     const body = JSON.parse(String((noteCall[1] as RequestInit).body)) as { body: string };
-    expect(body.body).toContain("should be Celery, not Cel");
+    expect(body.body).toContain("should be Odile, not Odie");
   });
 
   // After a decision, triage flows item→item: approve/reject opens the next
@@ -803,7 +803,7 @@ describe("ReviewScreen (split inbox)", () => {
         summary: "unknown predicate “marriedTo” — map it or mint it?",
         predicate: "marriedTo",
         subject: "Jeff",
-        value: "Celine",
+        value: "Odette",
         suggestions: [{ name: "spouse", score: 0.66 }],
         choices: [{ action: "accept_as_new", label: "keep marriedTo as new" }],
       },

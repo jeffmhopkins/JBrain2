@@ -64,7 +64,7 @@ describe("toolStep", () => {
     expect(toolStep(tool({ name: "relate" })).label).toBe("Followed a relationship");
     expect(toolStep(tool({ name: "find_entity" })).label).toBe("Found an entity");
     const ents: EntityRef[] = [
-      { kind: "entity", entity_id: "e9", label: "Celine", domain: "general" },
+      { kind: "entity", entity_id: "e9", label: "Odette", domain: "general" },
     ];
     const step = toolStep(tool({ name: "relate", entities: ents }));
     expect(step.entities).toEqual(ents);

@@ -9,13 +9,13 @@ entity, and any mutual/inverse relationship between the two people is lost.
 
 | # | Note | What the model emitted | What's missing |
 |---|---|---|---|
-| 1 | "Jeff is married to Celine Hopkins" | `Jeff` (Person) + bare `spouse` fact, `object_entity_ref` null | Celine as a Person entity; `Jeff.spouse → Celine`; the mutual `Celine.spouse → Jeff` |
-| 2 | "Jeff ate Celine's dinner last night" | `Jeff` (Person) + `ate` event; **`celine` appears in tags** | Celine as a Person entity (she's a possessor, not even the verb's object) |
+| 1 | "Jeff is married to Odette Hopkins" | `Jeff` (Person) + bare `spouse` fact, `object_entity_ref` null | Odette as a Person entity; `Jeff.spouse → Odette`; the mutual `Odette.spouse → Jeff` |
+| 2 | "Jeff ate Odette's dinner last night" | `Jeff` (Person) + `ate` event; **`odette` appears in tags** | Odette as a Person entity (she's a possessor, not even the verb's object) |
 
 Both: xai:grok-4.3, Jun 11 2026. Example 2 is the sharper one — see
-`_new-example-celine-dinner.md`. It shows the lapse is **not** limited to
+`_new-example-odette-dinner.md`. It shows the lapse is **not** limited to
 relationship objects: any non-subject person is at risk, and the model
-demonstrably *noticed* Celine (it tagged her) yet never promoted her to an
+demonstrably *noticed* Odette (it tagged her) yet never promoted her to an
 entity. The gap is in mention emission, not perception.
 
 ## The lapse has two independent layers
@@ -27,14 +27,14 @@ entity. The gap is in mention emission, not perception.
    harness scenario the author plays a perfect model.
 
 2. **Pipeline layer — no mutual / inverse edge exists.** Even given a perfect
-   `Jeff.spouse → Celine` edge, there is **no reciprocal, inverse, or symmetric
+   `Jeff.spouse → Odette` edge, there is **no reciprocal, inverse, or symmetric
    edge logic anywhere** in the pipeline (`rg symmetric|inverse|reciprocal` →
    nothing). `spouse` is only a *functional* predicate (supersession.py:24) —
    "one current value", not "symmetric". So "their mutual status" is
    structurally unrepresented, independent of the prompt.
 
-These are separable: fixing the prompt seeds Celine as an entity and a directed
-edge; materializing `Celine.spouse → Jeff` (and asymmetric inverses like
+These are separable: fixing the prompt seeds Odette as an entity and a directed
+edge; materializing `Odette.spouse → Jeff` (and asymmetric inverses like
 `parent_of`/`child_of`) is a distinct pipeline/schema concern.
 
 ## The dossiers (30 note→expected cases, schema-accurate)

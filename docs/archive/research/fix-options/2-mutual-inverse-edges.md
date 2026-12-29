@@ -8,7 +8,7 @@
 ## 1. The problem, precisely
 
 The pipeline materializes exactly the edges the model emits. Given a perfect directed
-`Jeff.spouse → Celine`, nothing ever writes the reciprocal `Celine.spouse → Jeff`. Two
+`Jeff.spouse → Odette`, nothing ever writes the reciprocal `Odette.spouse → Jeff`. Two
 distinct gaps, conflated today:
 
 - **Cardinality** — `FUNCTIONAL_PREDICATES` (`supersession.py:24`) governs *how many current
@@ -21,14 +21,14 @@ distinct gaps, conflated today:
   concept of either.
 
 `spouse`'s presence in `FUNCTIONAL_PREDICATES` creates a *false sense of completeness*: the
-graph enforces "one spouse for Jeff" while Celine's side of the marriage is structurally
+graph enforces "one spouse for Jeff" while Odette's side of the marriage is structurally
 absent. For asymmetric relations the gap is sharper — the inverse predicate name (`employs`)
 is never even constructed, so it cannot be derived by reflecting the edge alone.
 
 ### Why this is architecturally subtle (the three forces every option must answer)
 
-1. **Supersession of the source must propagate.** When `Jeff.spouse` changes from Celine to
-   Dana, the reciprocal `Celine.spouse → Jeff` must *also* close, and `Dana.spouse → Jeff`
+1. **Supersession of the source must propagate.** When `Jeff.spouse` changes from Odette to
+   Dana, the reciprocal `Odette.spouse → Jeff` must *also* close, and `Dana.spouse → Jeff`
    open. A stored reciprocal that does not move is worse than no reciprocal: it is a *stale
    lie* the wiki will publish. `decide()` (`supersession.py:235`) resolves one identity key in
    isolation; it has no awareness of a paired key on another entity.
@@ -96,7 +96,7 @@ pattern. The canonical-predicate block (`prompt.py:49`) gains an inverse-pair ta
 
 **Supersession behavior.** Both edges flow through `decide()` independently and *coincidentally
 correctly* on the note that produced them. The failure is **later**: a *new* note "Jeff and
-Celine divorced; Jeff married Dana" must re-emit *all four* edges (close Jeff↔Celine both ways,
+Odette divorced; Jeff married Dana" must re-emit *all four* edges (close Jeff↔Odette both ways,
 open Jeff↔Dana both ways) for the graph to stay consistent. If any note touches only one side
 ("Jeff remarried"), the reciprocal on the other party never moves → **drift / desync**. The
 two edges are independent rows with no link, so nothing reconciles them.
@@ -132,10 +132,10 @@ shows the model currently lacks.
 inverse, writes a **derived inverse fact** on the object entity, tagged as derived with
 provenance pointing at the *source fact*, not directly at a note.
 
-The derived edge for `Jeff.spouse → Celine` is `Celine.spouse → Jeff`; for `Marcus.worksFor →
+The derived edge for `Jeff.spouse → Odette` is `Odette.spouse → Jeff`; for `Marcus.worksFor →
 Globex` it is `Globex.employs → Marcus`. It runs through `decide()` like any candidate (so it
 participates in supersession/conflict on *its own* key — `Globex.employs` accumulates,
-`Celine.spouse` is functional and supersedes), but is *marked* so the pipeline can propagate
+`Odette.spouse` is functional and supersedes), but is *marked* so the pipeline can propagate
 and purge it as a dependent of its source.
 
 **Schema / migration impact (new migration, e.g. 0011).**
@@ -167,18 +167,18 @@ chain repair — see below), and `test_supersession.py` / `test_analysis_rls.py`
    with `derived_from_fact_id = source.id`, `note_id = source.note_id`.
 2. **Source superseded** (a later note changes `Jeff.spouse`): `_apply_decision_side_effects`
    closes the old source fact. The propagation step must **also** close/supersede the old
-   *derived* edge `Celine.spouse → Jeff`. Look up `WHERE derived_from_fact_id = old_source.id`
+   *derived* edge `Odette.spouse → Jeff`. Look up `WHERE derived_from_fact_id = old_source.id`
    and apply the same close (status `superseded`, SCD-2 `valid_to`, `superseded_by` →
    *the new source's derived edge*). Because the new note also produces a new source
    (`Jeff.spouse → Dana`), its derived edge (`Dana.spouse → Jeff`) is minted in the same run,
    giving a clean inverse chain that mirrors the source chain.
 3. **Source refreshed / interval-closed** (`refresh_id` / `close_id` paths): propagate the same
    in-place update to the derived row (statement/value re-render, `valid_to` copy). The derived
-   row carries its own statement ("Celine's spouse is Jeff"), regenerated from the source.
+   row carries its own statement ("Odette's spouse is Jeff"), regenerated from the source.
 
 The invariant: **a derived edge's lifecycle is a shadow of its source's lifecycle.** It never
 makes an independent supersession decision *against the source*; it only mirrors. But on the
-object's *own* key it must still respect existing facts (e.g. if Celine already has a
+object's *own* key it must still respect existing facts (e.g. if Odette already has a
 human-authored `spouse` fact from another note, the derived candidate must not silently
 supersede it — it should route to `fact_conflict`/`pending_review` like any collision, so a
 human adjudicates a contradiction between a primary and a derived claim). **Design rule:** a
@@ -271,9 +271,9 @@ be validated under RLS.
 config (Option 4). No pipeline/supersession/purge change at all.
 
 **Supersession / conflict semantics.** **No desync — there is nothing to desync.** The reverse
-view is a pure function of the directed edge, so when `Jeff.spouse` supersedes, Celine's
+view is a pure function of the directed edge, so when `Jeff.spouse` supersedes, Odette's
 synthesized reverse changes automatically on the next read. *But:* the reverse view's
-supersession/conflict semantics must be *defined for the reader*. If Celine has a *primary*
+supersession/conflict semantics must be *defined for the reader*. If Odette has a *primary*
 `spouse` fact (from her own note) **and** a synthesized reverse from Jeff's note, which wins on
 display? The reader must merge a real chain with a virtual one and decide precedence — logic
 that Option 2 centralizes in `decide()` but Option 3 *scatters into every reader*. There is no

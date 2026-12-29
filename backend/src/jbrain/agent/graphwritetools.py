@@ -2233,9 +2233,9 @@ def _takes_entity_object(registry: Any, entity_kind: str, predicate: str) -> boo
     """Whether this predicate's object may be addressed by an entity NAME.
 
     `assert_fact.object` is one string doing two jobs, and the model writes a name for
-    both: `worksAt` → "Everlane" is an edge, `name.nickname` → "Sammy" is a value. The
+    both: `worksAt` → "Everlane" is an edge, `name.nickname` → "Pippa" is a value. The
     handle table cannot tell them apart, so a literal that happens to equal a resolved
-    surface silently became an edge pointing at that entity — the Sammy bug, where an
+    surface silently became an edge pointing at that entity — the Pippa bug, where an
     entity's own nickname became a self-edge and the display projection then had no name
     fact to read.
 

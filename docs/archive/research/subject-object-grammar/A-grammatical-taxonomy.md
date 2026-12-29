@@ -2,7 +2,7 @@
 
 ## Framing
 
-The known lapse — a note reading "Jeff is married to Celine Hopkins" producing
+The known lapse — a note reading "Jeff is married to Odette Hopkins" producing
 only one Person mention and a bare `spouse` fact with no `object_entity_ref` —
 is not an isolated hallucination. It is a *systematic* failure rooted in how
 the grammatical object of a relational predicate is handled by the extraction
@@ -32,10 +32,10 @@ for a string rendering once a `statement` has been written.
 A second structural gap reinforces the lapse: the system has **no reciprocal or
 inverse-edge logic** (confirmed in ANALYSIS.md "Entities" section and in the
 fact-grammar table). This means that even when both Person mentions are emitted
-correctly, the extractor emits only `Jeff.spouse → Celine` and never
-`Celine.spouse → Jeff`. The pipeline has no mechanism to mint the mirror edge.
+correctly, the extractor emits only `Jeff.spouse → Odette` and never
+`Odette.spouse → Jeff`. The pipeline has no mechanism to mint the mirror edge.
 This is not a prompt failure — it is an intentional architectural gap — but it
-compounds the object-person lapse: if Celine is never mentioned, she never
+compounds the object-person lapse: if Odette is never mentioned, she never
 becomes a provisional entity at all, and the marriage is represented as a
 one-party state rather than a bilateral relationship. The taxonomy below is
 therefore organized around two related but distinct failure modes: **F1 —
@@ -48,15 +48,15 @@ absent** (the second is noted but marked out-of-scope for a prompt fix).
 
 | # | Construction | Example | Why the object person is likely dropped |
 |---|---|---|---|
-| 1 | Copular state ("is married to") | "Jeff is married to Celine Hopkins." | Object follows a preposition; the copula + preposition chain makes Celine look like a value phrase, not an agent. The model renders the whole prepositional phrase as `statement` text. |
-| 2 | Transitive active ("married", "hired") | "Jeff married Celine Hopkins last spring." | Classic SVO; Jeff is agent, Celine is patient. Patient-position persons are under-represented in the training signal for the `relationship` kind; the model emits the event on Jeff only. |
-| 3 | Passive voice ("was hired by") | "Celine Hopkins was hired by Jeff's firm." | Surface subject is the patient; the agent is demoted to a by-phrase. The model may emit a `worksFor` fact on Celine (subject) but miss the employer entity entirely, or mint an Organization mention for the firm while losing Jeff as an indirect agent. |
-| 4 | Reciprocal / conjoined subject ("X and Y married") | "Jeff and Celine Hopkins got married in 2018." | No syntactic object exists; both parties are in the subject NP. The model typically anchors the fact on the first-named person only. |
-| 5 | Appositive ("Jeff's wife, Celine Hopkins, …") | "Jeff's wife, Celine Hopkins, starts her new job Monday." | Celine is introduced parenthetically; the main clause is about her job. The possessive-kinship phrase tags her as a relation of Jeff but the model treats the appositive as context, not a separate entity requiring a bilateral fact. |
-| 6 | Prepositional-object cohabitation ("lives with") | "Jeff has been living with Celine Hopkins for two years." | The prepositional object is a co-participant, not a destination or topic. The model may emit a `homeLocation` state on Jeff and omit Celine entirely. |
-| 7 | Ditransitive ("introduced Y to Z") | "Jeff introduced Celine Hopkins to his boss." | Three participants; the model tends to anchor on Jeff (agent) and the indirect object (boss) and drop Celine (direct object) from the mention list. |
-| 8 | Relative clause ("whom Jeff married") | "Celine Hopkins, whom Jeff married in 2019, lives in Austin." | The relative clause embeds the relationship; the main clause is about Celine's location. The model typically emits a `homeLocation` state on Celine and a bare `homeLocation` mention, ignoring the embedded marriage relation entirely. |
-| 9 | Possessive-of-person ("Jeff's business partner Celine") | "Jeff's business partner Celine Hopkins joined the board." | The possessive NP encodes a relationship; the predicate is the head noun ("business partner"). The model may emit a `worksFor` fact on Celine (board) but not the `colleague` or `knows` relationship to Jeff. |
+| 1 | Copular state ("is married to") | "Jeff is married to Odette Hopkins." | Object follows a preposition; the copula + preposition chain makes Odette look like a value phrase, not an agent. The model renders the whole prepositional phrase as `statement` text. |
+| 2 | Transitive active ("married", "hired") | "Jeff married Odette Hopkins last spring." | Classic SVO; Jeff is agent, Odette is patient. Patient-position persons are under-represented in the training signal for the `relationship` kind; the model emits the event on Jeff only. |
+| 3 | Passive voice ("was hired by") | "Odette Hopkins was hired by Jeff's firm." | Surface subject is the patient; the agent is demoted to a by-phrase. The model may emit a `worksFor` fact on Odette (subject) but miss the employer entity entirely, or mint an Organization mention for the firm while losing Jeff as an indirect agent. |
+| 4 | Reciprocal / conjoined subject ("X and Y married") | "Jeff and Odette Hopkins got married in 2018." | No syntactic object exists; both parties are in the subject NP. The model typically anchors the fact on the first-named person only. |
+| 5 | Appositive ("Jeff's wife, Odette Hopkins, …") | "Jeff's wife, Odette Hopkins, starts her new job Monday." | Odette is introduced parenthetically; the main clause is about her job. The possessive-kinship phrase tags her as a relation of Jeff but the model treats the appositive as context, not a separate entity requiring a bilateral fact. |
+| 6 | Prepositional-object cohabitation ("lives with") | "Jeff has been living with Odette Hopkins for two years." | The prepositional object is a co-participant, not a destination or topic. The model may emit a `homeLocation` state on Jeff and omit Odette entirely. |
+| 7 | Ditransitive ("introduced Y to Z") | "Jeff introduced Odette Hopkins to his boss." | Three participants; the model tends to anchor on Jeff (agent) and the indirect object (boss) and drop Odette (direct object) from the mention list. |
+| 8 | Relative clause ("whom Jeff married") | "Odette Hopkins, whom Jeff married in 2019, lives in Austin." | The relative clause embeds the relationship; the main clause is about Odette's location. The model typically emits a `homeLocation` state on Odette and a bare `homeLocation` mention, ignoring the embedded marriage relation entirely. |
+| 9 | Possessive-of-person ("Jeff's business partner Odette") | "Jeff's business partner Odette Hopkins joined the board." | The possessive NP encodes a relationship; the predicate is the head noun ("business partner"). The model may emit a `worksFor` fact on Odette (board) but not the `colleague` or `knows` relationship to Jeff. |
 | 10 | Pronoun object ("married her") | "Jeff married her last spring." | Object is a pronoun; there is no surface form to use as `name` or `surface_text` for a mention. The model has no candidate string for the entity and silently omits both the mention and the `object_entity_ref`. |
 
 ---
@@ -74,7 +74,7 @@ assertion, entity_ref, object_entity_ref, temporal, domain, confidence}` from
 ### Case 1 — Copular state: "X is married to Y"
 
 ```
-note: "Jeff is married to Celine Hopkins."
+note: "Jeff is married to Odette Hopkins."
 construction: copular-state ("is [predicate] to")
 ```
 
@@ -90,8 +90,8 @@ construction: copular-state ("is [predicate] to")
       "predicate": "spouse",
       "qualifier": "",
       "kind": "state",
-      "statement": "Jeff is married to Celine Hopkins.",
-      "value_json": {"spouse": "Celine Hopkins"},
+      "statement": "Jeff is married to Odette Hopkins.",
+      "value_json": {"spouse": "Odette Hopkins"},
       "assertion": "asserted",
       "entity_ref": "Jeff",
       "object_entity_ref": null,
@@ -103,8 +103,8 @@ construction: copular-state ("is [predicate] to")
 }
 ```
 
-`object_entity_ref` is null; Celine is folded into `value_json` as a bare
-string rather than a typed entity mention. No Celine mention is emitted.
+`object_entity_ref` is null; Odette is folded into `value_json` as a bare
+string rather than a typed entity mention. No Odette mention is emitted.
 
 **expected_extraction**:
 
@@ -112,18 +112,18 @@ string rather than a typed entity mention. No Celine mention is emitted.
 {
   "mentions": [
     {"name": "Jeff", "kind": "Person", "surface_text": "Jeff"},
-    {"name": "Celine Hopkins", "kind": "Person", "surface_text": "Celine Hopkins"}
+    {"name": "Odette Hopkins", "kind": "Person", "surface_text": "Odette Hopkins"}
   ],
   "facts": [
     {
       "predicate": "spouse",
       "qualifier": "",
       "kind": "relationship",
-      "statement": "Jeff's spouse is Celine Hopkins.",
+      "statement": "Jeff's spouse is Odette Hopkins.",
       "value_json": null,
       "assertion": "asserted",
       "entity_ref": "Jeff",
-      "object_entity_ref": "Celine Hopkins",
+      "object_entity_ref": "Odette Hopkins",
       "temporal": null,
       "domain": "general",
       "confidence": 0.95
@@ -132,12 +132,12 @@ string rather than a typed entity mention. No Celine mention is emitted.
 }
 ```
 
-Mutual/reciprocal note: the pipeline should also represent `Celine
+Mutual/reciprocal note: the pipeline should also represent `Odette
 Hopkins.spouse → Jeff`, but no inverse-edge mechanism exists today; this is
 an architectural gap, not a prompt gap.
 
-**why_it_matters**: Celine never becomes a provisional entity, so no future
-note about Celine can be linked to her, and the marriage is invisible from
+**why_it_matters**: Odette never becomes a provisional entity, so no future
+note about Odette can be linked to her, and the marriage is invisible from
 her side of the graph.
 
 ---
@@ -145,7 +145,7 @@ her side of the graph.
 ### Case 2 — Transitive active: "X married Y"
 
 ```
-note: "Jeff married Celine Hopkins last spring."
+note: "Jeff married Odette Hopkins last spring."
 construction: transitive-active (SVO event)
 ```
 
@@ -161,8 +161,8 @@ construction: transitive-active (SVO event)
       "predicate": "spouse",
       "qualifier": "",
       "kind": "state",
-      "statement": "Jeff married Celine Hopkins last spring.",
-      "value_json": {"spouse": "Celine Hopkins"},
+      "statement": "Jeff married Odette Hopkins last spring.",
+      "value_json": {"spouse": "Odette Hopkins"},
       "assertion": "asserted",
       "entity_ref": "Jeff",
       "object_entity_ref": null,
@@ -185,18 +185,18 @@ construction: transitive-active (SVO event)
 {
   "mentions": [
     {"name": "Jeff", "kind": "Person", "surface_text": "Jeff"},
-    {"name": "Celine Hopkins", "kind": "Person", "surface_text": "Celine Hopkins"}
+    {"name": "Odette Hopkins", "kind": "Person", "surface_text": "Odette Hopkins"}
   ],
   "facts": [
     {
       "predicate": "spouse",
       "qualifier": "",
       "kind": "relationship",
-      "statement": "Jeff's spouse is Celine Hopkins.",
+      "statement": "Jeff's spouse is Odette Hopkins.",
       "value_json": null,
       "assertion": "asserted",
       "entity_ref": "Jeff",
-      "object_entity_ref": "Celine Hopkins",
+      "object_entity_ref": "Odette Hopkins",
       "temporal": {
         "phrase": "last spring",
         "resolved_start": "2026-03-20T00:00:00-06:00",
@@ -210,11 +210,11 @@ construction: transitive-active (SVO event)
 }
 ```
 
-Mutual/reciprocal note: `Celine Hopkins.spouse → Jeff` is the missing mirror
+Mutual/reciprocal note: `Odette Hopkins.spouse → Jeff` is the missing mirror
 edge; unrepresentable without inverse-edge logic.
 
 **why_it_matters**: The marriage event anchors useful temporal data (last
-spring); if Celine is not an entity, her side of the temporal record is
+spring); if Odette is not an entity, her side of the temporal record is
 permanently missing.
 
 ---
@@ -222,7 +222,7 @@ permanently missing.
 ### Case 3 — Passive voice: "Y was hired by X"
 
 ```
-note: "Celine Hopkins was hired by Jeff's firm, Apex Partners."
+note: "Odette Hopkins was hired by Jeff's firm, Apex Partners."
 construction: passive-voice (patient as grammatical subject, agent in by-phrase)
 ```
 
@@ -231,7 +231,7 @@ construction: passive-voice (patient as grammatical subject, agent in by-phrase)
 ```json
 {
   "mentions": [
-    {"name": "Celine Hopkins", "kind": "Person", "surface_text": "Celine Hopkins"},
+    {"name": "Odette Hopkins", "kind": "Person", "surface_text": "Odette Hopkins"},
     {"name": "Apex Partners", "kind": "Organization", "surface_text": "Apex Partners"}
   ],
   "facts": [
@@ -239,10 +239,10 @@ construction: passive-voice (patient as grammatical subject, agent in by-phrase)
       "predicate": "worksFor",
       "qualifier": "",
       "kind": "state",
-      "statement": "Celine Hopkins works for Apex Partners.",
+      "statement": "Odette Hopkins works for Apex Partners.",
       "value_json": {"organization": "Apex Partners"},
       "assertion": "asserted",
-      "entity_ref": "Celine Hopkins",
+      "entity_ref": "Odette Hopkins",
       "object_entity_ref": null,
       "temporal": null,
       "domain": "general",
@@ -263,7 +263,7 @@ extracted.
 ```json
 {
   "mentions": [
-    {"name": "Celine Hopkins", "kind": "Person", "surface_text": "Celine Hopkins"},
+    {"name": "Odette Hopkins", "kind": "Person", "surface_text": "Odette Hopkins"},
     {"name": "Apex Partners", "kind": "Organization", "surface_text": "Apex Partners"},
     {"name": "Jeff", "kind": "Person", "surface_text": "Jeff's"}
   ],
@@ -272,10 +272,10 @@ extracted.
       "predicate": "worksFor",
       "qualifier": "",
       "kind": "relationship",
-      "statement": "Celine Hopkins works for Apex Partners.",
+      "statement": "Odette Hopkins works for Apex Partners.",
       "value_json": null,
       "assertion": "asserted",
-      "entity_ref": "Celine Hopkins",
+      "entity_ref": "Odette Hopkins",
       "object_entity_ref": "Apex Partners",
       "temporal": null,
       "domain": "general",
@@ -299,7 +299,7 @@ extracted.
 ```
 
 Mutual/reciprocal note: "hired by" implies Apex Partners should have a
-`employee` or `member` edge back to Celine; not representable without inverse
+`employee` or `member` edge back to Odette; not representable without inverse
 logic.
 
 **why_it_matters**: Passive voice inverts the surface subject/object; the
@@ -311,7 +311,7 @@ known person.
 ### Case 4 — Reciprocal / conjoined subject: "X and Y married"
 
 ```
-note: "Jeff and Celine Hopkins got married in 2018."
+note: "Jeff and Odette Hopkins got married in 2018."
 construction: reciprocal-verb with conjoined subject (no grammatical object)
 ```
 
@@ -328,7 +328,7 @@ construction: reciprocal-verb with conjoined subject (no grammatical object)
       "qualifier": "",
       "kind": "state",
       "statement": "Jeff got married in 2018.",
-      "value_json": {"spouse": "Celine Hopkins"},
+      "value_json": {"spouse": "Odette Hopkins"},
       "assertion": "asserted",
       "entity_ref": "Jeff",
       "object_entity_ref": null,
@@ -345,7 +345,7 @@ construction: reciprocal-verb with conjoined subject (no grammatical object)
 }
 ```
 
-Celine is in `value_json` as a string; no Celine mention; only Jeff anchors
+Odette is in `value_json` as a string; no Odette mention; only Jeff anchors
 the fact. The conjoined subject structure means neither party occupies the
 canonical object position, so the model anchors on the first-named subject.
 
@@ -355,18 +355,18 @@ canonical object position, so the model anchors on the first-named subject.
 {
   "mentions": [
     {"name": "Jeff", "kind": "Person", "surface_text": "Jeff"},
-    {"name": "Celine Hopkins", "kind": "Person", "surface_text": "Celine Hopkins"}
+    {"name": "Odette Hopkins", "kind": "Person", "surface_text": "Odette Hopkins"}
   ],
   "facts": [
     {
       "predicate": "spouse",
       "qualifier": "",
       "kind": "relationship",
-      "statement": "Jeff's spouse is Celine Hopkins.",
+      "statement": "Jeff's spouse is Odette Hopkins.",
       "value_json": null,
       "assertion": "asserted",
       "entity_ref": "Jeff",
-      "object_entity_ref": "Celine Hopkins",
+      "object_entity_ref": "Odette Hopkins",
       "temporal": {
         "phrase": "in 2018",
         "resolved_start": "2018-01-01T00:00:00-06:00",
@@ -380,8 +380,8 @@ canonical object position, so the model anchors on the first-named subject.
 }
 ```
 
-Mutual/reciprocal note: "Jeff and Celine married" is inherently symmetric;
-`Celine Hopkins.spouse → Jeff` is the mirror edge. This construction most
+Mutual/reciprocal note: "Jeff and Odette married" is inherently symmetric;
+`Odette Hopkins.spouse → Jeff` is the mirror edge. This construction most
 clearly illustrates why no single fact direction is semantically complete.
 
 **why_it_matters**: Conjoined-subject reciprocal verbs are the most common
@@ -390,10 +390,10 @@ no syntactic object position for the extractor to anchor on.
 
 ---
 
-### Case 5 — Appositive: "Jeff's wife, Celine Hopkins, …"
+### Case 5 — Appositive: "Jeff's wife, Odette Hopkins, …"
 
 ```
-note: "Jeff's wife, Celine Hopkins, starts her new job at Meridian Health on Monday."
+note: "Jeff's wife, Odette Hopkins, starts her new job at Meridian Health on Monday."
 construction: appositive (relational possessive NP introducing the entity)
 ```
 
@@ -402,7 +402,7 @@ construction: appositive (relational possessive NP introducing the entity)
 ```json
 {
   "mentions": [
-    {"name": "Celine Hopkins", "kind": "Person", "surface_text": "Celine Hopkins"},
+    {"name": "Odette Hopkins", "kind": "Person", "surface_text": "Odette Hopkins"},
     {"name": "Meridian Health", "kind": "Organization", "surface_text": "Meridian Health"}
   ],
   "facts": [
@@ -410,10 +410,10 @@ construction: appositive (relational possessive NP introducing the entity)
       "predicate": "worksFor",
       "qualifier": "",
       "kind": "state",
-      "statement": "Celine Hopkins starts working at Meridian Health on Monday.",
+      "statement": "Odette Hopkins starts working at Meridian Health on Monday.",
       "value_json": {"organization": "Meridian Health"},
       "assertion": "asserted",
-      "entity_ref": "Celine Hopkins",
+      "entity_ref": "Odette Hopkins",
       "object_entity_ref": null,
       "temporal": {
         "phrase": "on Monday",
@@ -438,7 +438,7 @@ context. `object_entity_ref` on `worksFor` is null.
 {
   "mentions": [
     {"name": "Jeff", "kind": "Person", "surface_text": "Jeff's"},
-    {"name": "Celine Hopkins", "kind": "Person", "surface_text": "Celine Hopkins"},
+    {"name": "Odette Hopkins", "kind": "Person", "surface_text": "Odette Hopkins"},
     {"name": "Meridian Health", "kind": "Organization", "surface_text": "Meridian Health"}
   ],
   "facts": [
@@ -446,11 +446,11 @@ context. `object_entity_ref` on `worksFor` is null.
       "predicate": "spouse",
       "qualifier": "",
       "kind": "relationship",
-      "statement": "Jeff's spouse is Celine Hopkins.",
+      "statement": "Jeff's spouse is Odette Hopkins.",
       "value_json": null,
       "assertion": "asserted",
       "entity_ref": "Jeff",
-      "object_entity_ref": "Celine Hopkins",
+      "object_entity_ref": "Odette Hopkins",
       "temporal": null,
       "domain": "general",
       "confidence": 0.9
@@ -459,10 +459,10 @@ context. `object_entity_ref` on `worksFor` is null.
       "predicate": "worksFor",
       "qualifier": "",
       "kind": "relationship",
-      "statement": "Celine Hopkins works for Meridian Health.",
+      "statement": "Odette Hopkins works for Meridian Health.",
       "value_json": null,
       "assertion": "asserted",
-      "entity_ref": "Celine Hopkins",
+      "entity_ref": "Odette Hopkins",
       "object_entity_ref": "Meridian Health",
       "temporal": {
         "phrase": "on Monday",
@@ -478,7 +478,7 @@ context. `object_entity_ref` on `worksFor` is null.
 ```
 
 Mutual/reciprocal note: the spouse edge here is inferred from a possessive
-NP, not a main-clause predicate; the mirror `Celine Hopkins.spouse → Jeff`
+NP, not a main-clause predicate; the mirror `Odette Hopkins.spouse → Jeff`
 is still absent.
 
 **why_it_matters**: Appositives are the most common way a note introduces a
@@ -490,7 +490,7 @@ treated as a grammatical framing device rather than a extractable fact.
 ### Case 6 — Prepositional-object cohabitation: "X lives with Y"
 
 ```
-note: "Jeff has been living with Celine Hopkins for two years."
+note: "Jeff has been living with Odette Hopkins for two years."
 construction: prepositional-object co-participant ("lives with")
 ```
 
@@ -506,8 +506,8 @@ construction: prepositional-object co-participant ("lives with")
       "predicate": "homeLocation",
       "qualifier": "",
       "kind": "state",
-      "statement": "Jeff lives with Celine Hopkins.",
-      "value_json": {"cohabitant": "Celine Hopkins"},
+      "statement": "Jeff lives with Odette Hopkins.",
+      "value_json": {"cohabitant": "Odette Hopkins"},
       "assertion": "asserted",
       "entity_ref": "Jeff",
       "object_entity_ref": null,
@@ -520,7 +520,7 @@ construction: prepositional-object co-participant ("lives with")
 ```
 
 The model maps "lives with" to `homeLocation` (plausible schema.org
-grounding) but treats Celine as a string value in `value_json`. No Celine
+grounding) but treats Odette as a string value in `value_json`. No Odette
 mention; no `relationship` fact representing the cohabitation edge.
 
 **expected_extraction**:
@@ -529,18 +529,18 @@ mention; no `relationship` fact representing the cohabitation edge.
 {
   "mentions": [
     {"name": "Jeff", "kind": "Person", "surface_text": "Jeff"},
-    {"name": "Celine Hopkins", "kind": "Person", "surface_text": "Celine Hopkins"}
+    {"name": "Odette Hopkins", "kind": "Person", "surface_text": "Odette Hopkins"}
   ],
   "facts": [
     {
       "predicate": "livesWithPerson",
       "qualifier": "",
       "kind": "relationship",
-      "statement": "Jeff lives with Celine Hopkins.",
+      "statement": "Jeff lives with Odette Hopkins.",
       "value_json": null,
       "assertion": "asserted",
       "entity_ref": "Jeff",
-      "object_entity_ref": "Celine Hopkins",
+      "object_entity_ref": "Odette Hopkins",
       "temporal": {
         "phrase": "for two years",
         "resolved_start": "2024-06-11T00:00:00-06:00",
@@ -554,7 +554,7 @@ mention; no `relationship` fact representing the cohabitation edge.
 }
 ```
 
-Mutual/reciprocal note: cohabitation is symmetric; `Celine Hopkins.livesWithPerson
+Mutual/reciprocal note: cohabitation is symmetric; `Odette Hopkins.livesWithPerson
 → Jeff` is the mirror edge.
 
 **why_it_matters**: "Lives with" is a location-domain relationship where
@@ -566,7 +566,7 @@ predicate) and drops the person-typed object entirely.
 ### Case 7 — Ditransitive: "X introduced Y to Z"
 
 ```
-note: "Jeff introduced Celine Hopkins to his business partner, Marcus Webb."
+note: "Jeff introduced Odette Hopkins to his business partner, Marcus Webb."
 construction: ditransitive (agent, direct object, indirect object)
 ```
 
@@ -596,7 +596,7 @@ construction: ditransitive (agent, direct object, indirect object)
 }
 ```
 
-Celine (the direct object — the introduced party) is dropped entirely. The
+Odette (the direct object — the introduced party) is dropped entirely. The
 model preserves the indirect object (Marcus, the recipient of the
 introduction) because he is explicitly titled "business partner" and carries
 a full name. The central event participant is lost.
@@ -607,7 +607,7 @@ a full name. The central event participant is lost.
 {
   "mentions": [
     {"name": "Jeff", "kind": "Person", "surface_text": "Jeff"},
-    {"name": "Celine Hopkins", "kind": "Person", "surface_text": "Celine Hopkins"},
+    {"name": "Odette Hopkins", "kind": "Person", "surface_text": "Odette Hopkins"},
     {"name": "Marcus Webb", "kind": "Person", "surface_text": "Marcus Webb"}
   ],
   "facts": [
@@ -615,11 +615,11 @@ a full name. The central event participant is lost.
       "predicate": "introduced",
       "qualifier": "",
       "kind": "event",
-      "statement": "Jeff introduced Celine Hopkins to Marcus Webb.",
+      "statement": "Jeff introduced Odette Hopkins to Marcus Webb.",
       "value_json": {"to": "Marcus Webb"},
       "assertion": "asserted",
       "entity_ref": "Jeff",
-      "object_entity_ref": "Celine Hopkins",
+      "object_entity_ref": "Odette Hopkins",
       "temporal": null,
       "domain": "general",
       "confidence": 0.9
@@ -641,7 +641,7 @@ a full name. The central event participant is lost.
 }
 ```
 
-Mutual/reciprocal note: introductions create a `knows` edge between Celine
+Mutual/reciprocal note: introductions create a `knows` edge between Odette
 and Marcus; that emergent relationship is also absent from any single-fact
 rendering.
 
@@ -651,10 +651,10 @@ the indirect object carries a prominent relational title.
 
 ---
 
-### Case 8 — Relative clause: "Celine, whom Jeff married, …"
+### Case 8 — Relative clause: "Odette, whom Jeff married, …"
 
 ```
-note: "Celine Hopkins, whom Jeff married in 2019, recently moved to Austin."
+note: "Odette Hopkins, whom Jeff married in 2019, recently moved to Austin."
 construction: non-restrictive relative clause embedding the relationship
 ```
 
@@ -663,7 +663,7 @@ construction: non-restrictive relative clause embedding the relationship
 ```json
 {
   "mentions": [
-    {"name": "Celine Hopkins", "kind": "Person", "surface_text": "Celine Hopkins"},
+    {"name": "Odette Hopkins", "kind": "Person", "surface_text": "Odette Hopkins"},
     {"name": "Austin", "kind": "Place", "surface_text": "Austin"}
   ],
   "facts": [
@@ -671,10 +671,10 @@ construction: non-restrictive relative clause embedding the relationship
       "predicate": "homeLocation",
       "qualifier": "",
       "kind": "state",
-      "statement": "Celine Hopkins recently moved to Austin.",
+      "statement": "Odette Hopkins recently moved to Austin.",
       "value_json": {"place": "Austin"},
       "assertion": "asserted",
-      "entity_ref": "Celine Hopkins",
+      "entity_ref": "Odette Hopkins",
       "object_entity_ref": null,
       "temporal": {
         "phrase": "recently",
@@ -698,7 +698,7 @@ not emitted as a mention. The embedded marriage event and its temporal anchor
 ```json
 {
   "mentions": [
-    {"name": "Celine Hopkins", "kind": "Person", "surface_text": "Celine Hopkins"},
+    {"name": "Odette Hopkins", "kind": "Person", "surface_text": "Odette Hopkins"},
     {"name": "Jeff", "kind": "Person", "surface_text": "Jeff"},
     {"name": "Austin", "kind": "Place", "surface_text": "Austin"}
   ],
@@ -707,10 +707,10 @@ not emitted as a mention. The embedded marriage event and its temporal anchor
       "predicate": "homeLocation",
       "qualifier": "",
       "kind": "state",
-      "statement": "Celine Hopkins lives in Austin.",
+      "statement": "Odette Hopkins lives in Austin.",
       "value_json": {"place": "Austin"},
       "assertion": "asserted",
-      "entity_ref": "Celine Hopkins",
+      "entity_ref": "Odette Hopkins",
       "object_entity_ref": null,
       "temporal": {
         "phrase": "recently",
@@ -725,11 +725,11 @@ not emitted as a mention. The embedded marriage event and its temporal anchor
       "predicate": "spouse",
       "qualifier": "",
       "kind": "relationship",
-      "statement": "Jeff's spouse is Celine Hopkins.",
+      "statement": "Jeff's spouse is Odette Hopkins.",
       "value_json": null,
       "assertion": "asserted",
       "entity_ref": "Jeff",
-      "object_entity_ref": "Celine Hopkins",
+      "object_entity_ref": "Odette Hopkins",
       "temporal": {
         "phrase": "in 2019",
         "resolved_start": "2019-01-01T00:00:00-06:00",
@@ -744,7 +744,7 @@ not emitted as a mention. The embedded marriage event and its temporal anchor
 ```
 
 Mutual/reciprocal note: the marriage temporal anchor (2019) should also seed
-`Celine Hopkins.spouse → Jeff`; the precision of that anchor is lost when the
+`Odette Hopkins.spouse → Jeff`; the precision of that anchor is lost when the
 clause is skipped.
 
 **why_it_matters**: Relative clauses that "parenthesize" a relationship are a
@@ -753,10 +753,10 @@ and extracts only the main-clause proposition.
 
 ---
 
-### Case 9 — Possessive-of-person: "Jeff's business partner Celine"
+### Case 9 — Possessive-of-person: "Jeff's business partner Odette"
 
 ```
-note: "Jeff's business partner Celine Hopkins joined the Apex Partners board last quarter."
+note: "Jeff's business partner Odette Hopkins joined the Apex Partners board last quarter."
 construction: possessive-of-person (relational noun phrase as pre-modifier)
 ```
 
@@ -765,7 +765,7 @@ construction: possessive-of-person (relational noun phrase as pre-modifier)
 ```json
 {
   "mentions": [
-    {"name": "Celine Hopkins", "kind": "Person", "surface_text": "Celine Hopkins"},
+    {"name": "Odette Hopkins", "kind": "Person", "surface_text": "Odette Hopkins"},
     {"name": "Apex Partners", "kind": "Organization", "surface_text": "Apex Partners"}
   ],
   "facts": [
@@ -773,10 +773,10 @@ construction: possessive-of-person (relational noun phrase as pre-modifier)
       "predicate": "memberOf",
       "qualifier": "",
       "kind": "state",
-      "statement": "Celine Hopkins joined the Apex Partners board last quarter.",
+      "statement": "Odette Hopkins joined the Apex Partners board last quarter.",
       "value_json": {"organization": "Apex Partners"},
       "assertion": "asserted",
-      "entity_ref": "Celine Hopkins",
+      "entity_ref": "Odette Hopkins",
       "object_entity_ref": null,
       "temporal": {
         "phrase": "last quarter",
@@ -801,7 +801,7 @@ on `memberOf` is null.
 {
   "mentions": [
     {"name": "Jeff", "kind": "Person", "surface_text": "Jeff's"},
-    {"name": "Celine Hopkins", "kind": "Person", "surface_text": "Celine Hopkins"},
+    {"name": "Odette Hopkins", "kind": "Person", "surface_text": "Odette Hopkins"},
     {"name": "Apex Partners", "kind": "Organization", "surface_text": "Apex Partners"}
   ],
   "facts": [
@@ -809,11 +809,11 @@ on `memberOf` is null.
       "predicate": "colleague",
       "qualifier": "",
       "kind": "relationship",
-      "statement": "Celine Hopkins is Jeff's business partner.",
+      "statement": "Odette Hopkins is Jeff's business partner.",
       "value_json": null,
       "assertion": "asserted",
       "entity_ref": "Jeff",
-      "object_entity_ref": "Celine Hopkins",
+      "object_entity_ref": "Odette Hopkins",
       "temporal": null,
       "domain": "general",
       "confidence": 0.88
@@ -822,10 +822,10 @@ on `memberOf` is null.
       "predicate": "memberOf",
       "qualifier": "",
       "kind": "relationship",
-      "statement": "Celine Hopkins is a member of the Apex Partners board.",
+      "statement": "Odette Hopkins is a member of the Apex Partners board.",
       "value_json": null,
       "assertion": "asserted",
-      "entity_ref": "Celine Hopkins",
+      "entity_ref": "Odette Hopkins",
       "object_entity_ref": "Apex Partners",
       "temporal": {
         "phrase": "last quarter",
@@ -840,7 +840,7 @@ on `memberOf` is null.
 }
 ```
 
-Mutual/reciprocal note: `colleague` is inherently symmetric; `Celine
+Mutual/reciprocal note: `colleague` is inherently symmetric; `Odette
 Hopkins.colleague → Jeff` is the missing mirror.
 
 **why_it_matters**: Possessive-of-person is how English encodes most kinship
@@ -946,7 +946,7 @@ by analogy with the existing "the rat" reference-mention rule.
    instead of being emitted as a mention with `object_entity_ref` set.
 2. **Passive voice** inverts surface roles; the by-phrase agent is missed even
    when named.
-3. **Conjoined-subject reciprocal** ("Jeff and Celine married") has no
+3. **Conjoined-subject reciprocal** ("Jeff and Odette married") has no
    syntactic object position at all, forcing the model to pick one participant
    as the anchor and drop the other.
 4. **Relative clause and appositive** embed the relationship as subordinate
@@ -956,10 +956,10 @@ by analogy with the existing "the rat" reference-mention rule.
    no mention can be emitted without a policy change extending the
    reference-mention rule to third-person pronouns.
 
-**Sharpest single example: Case 1** — "Jeff is married to Celine Hopkins."
+**Sharpest single example: Case 1** — "Jeff is married to Odette Hopkins."
 This is the original lapse note verbatim. It is a main-clause, fully-explicit,
-no-ambiguity sentence with both parties named; the only reason Celine is
-dropped is that "Celine Hopkins" occupies the prepositional-object position
+no-ambiguity sentence with both parties named; the only reason Odette is
+dropped is that "Odette Hopkins" occupies the prepositional-object position
 rather than the syntactic-object position, and the prompt's `relationship`
 instruction does not specify that the object noun phrase of a relational
 predicate must be scanned for personhood and emitted as a typed mention.

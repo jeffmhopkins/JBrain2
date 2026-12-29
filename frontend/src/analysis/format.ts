@@ -74,7 +74,7 @@ export function valueLabel(value: unknown, statement: string, fallbackPrecision?
 export function factValue(fact: FactOut): string {
   // A relationship/object edge's value IS its object node, so render that
   // entity's name — never the statement sentence it's buried in ("I have a
-  // wife Celine Hopkins." → "Celine Hopkins"). EdgeValue links it to the node;
+  // wife Odette Hopkins." → "Odette Hopkins"). EdgeValue links it to the node;
   // this keeps every other factValue caller on the same concise value, and is
   // the floor when the object resolved but EdgeValue isn't the renderer.
   if (fact.object_entity_name) return fact.object_entity_name;

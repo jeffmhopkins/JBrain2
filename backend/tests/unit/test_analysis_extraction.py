@@ -519,7 +519,7 @@ def test_negated_disposal_is_not_auto_closed() -> None:
 
 def test_non_interval_kinds_are_never_closed() -> None:
     # An attribute/event with a past word is not an interval to close.
-    fact = _past_rel("Formerly known as Sammy.", kind="attribute")
+    fact = _past_rel("Formerly known as Pippa.", kind="attribute")
     assert normalize_past_assertion(fact, _PAST_ANCHOR).temporal is None
 
 
@@ -853,7 +853,7 @@ def _last_night_payload() -> dict[str, Any]:
     """A note whose 'last night' the model wrongly resolved to the capture day."""
     return {
         "title": "Dinner",
-        "tags": ["dinner", "food", "celine"],
+        "tags": ["dinner", "food", "odette"],
         "mentions": [{"name": "Jeff", "kind": "Person", "surface_text": "Jeff"}],
         "facts": [
             {
@@ -1103,41 +1103,41 @@ def _person(name: str, surface: str | None = None) -> ExtractedMention:
 
 def test_link_snaps_a_near_miss_ref_to_its_mention() -> None:
     # The model named the object but case/possessive drifts off the mention.
-    mentions = [_person("Me", "I"), _person("Celine")]
-    fact = _rel(statement="Jeff owns Celine's bike.", object_ref="Celine's", predicate="owns")
+    mentions = [_person("Me", "I"), _person("Odette")]
+    fact = _rel(statement="Jeff owns Odette's bike.", object_ref="Odette's", predicate="owns")
     [linked] = link_relationship_objects([fact], mentions)
-    assert linked.object_entity_ref == "Celine"
+    assert linked.object_entity_ref == "Odette"
 
 
 def test_link_recovers_dropped_ref_from_the_statement() -> None:
     # The exact report: spouse edge with the object folded into the sentence.
-    mentions = [_person("Me", "I"), _person("Celine Hopkins")]
-    fact = _rel(statement="I have a wife Celine Hopkins.", object_ref=None)
+    mentions = [_person("Me", "I"), _person("Odette Hopkins")]
+    fact = _rel(statement="I have a wife Odette Hopkins.", object_ref=None)
     [linked] = link_relationship_objects([fact], mentions)
-    assert linked.object_entity_ref == "Celine Hopkins"
+    assert linked.object_entity_ref == "Odette Hopkins"
 
 
 def test_link_recovers_dropped_ref_from_value_json() -> None:
-    mentions = [_person("Me", "I"), _person("Celine Hopkins")]
-    fact = _rel(statement="My spouse.", object_ref=None, value_json={"value": "Celine Hopkins"})
+    mentions = [_person("Me", "I"), _person("Odette Hopkins")]
+    fact = _rel(statement="My spouse.", object_ref=None, value_json={"value": "Odette Hopkins"})
     [linked] = link_relationship_objects([fact], mentions)
-    assert linked.object_entity_ref == "Celine Hopkins"
+    assert linked.object_entity_ref == "Odette Hopkins"
 
 
 def test_link_leaves_ambiguous_statement_unlinked() -> None:
     # Two non-subject people named — never guess which one the edge points at.
-    mentions = [_person("Me", "I"), _person("Celine"), _person("Sarah")]
-    fact = _rel(statement="Celine and Sarah came over.", object_ref=None)
+    mentions = [_person("Me", "I"), _person("Odette"), _person("Sarah")]
+    fact = _rel(statement="Odette and Sarah came over.", object_ref=None)
     [linked] = link_relationship_objects([fact], mentions)
     assert linked.object_entity_ref is None
 
 
 def test_link_ignores_non_relationship_facts() -> None:
-    # "Jeff ate Celine's dinner" is an event, not a relationship — the dropped
+    # "Jeff ate Odette's dinner" is an event, not a relationship — the dropped
     # person is the separate entity-recall issue, not this net's job.
-    mentions = [_person("Me", "I"), _person("Celine")]
+    mentions = [_person("Me", "I"), _person("Odette")]
     fact = _rel(
-        statement="Jeff ate Celine's dinner.", object_ref=None, kind="event", predicate="ate"
+        statement="Jeff ate Odette's dinner.", object_ref=None, kind="event", predicate="ate"
     )
     [linked] = link_relationship_objects([fact], mentions)
     assert linked.object_entity_ref is None
@@ -1212,14 +1212,14 @@ def test_parse_extraction_links_relationship_objects() -> None:
         "tags": ["family", "marriage", "intro"],
         "mentions": [
             {"name": "Me", "kind": "Person", "surface_text": "I"},
-            {"name": "Celine Hopkins", "kind": "Person", "surface_text": "Celine Hopkins"},
+            {"name": "Odette Hopkins", "kind": "Person", "surface_text": "Odette Hopkins"},
         ],
         "facts": [
             {
                 "predicate": "spouse",
                 "qualifier": "",
                 "kind": "relationship",
-                "statement": "I have a wife Celine Hopkins.",
+                "statement": "I have a wife Odette Hopkins.",
                 "value_json": None,
                 "assertion": "asserted",
                 "entity_ref": "Me",
@@ -1232,7 +1232,7 @@ def test_parse_extraction_links_relationship_objects() -> None:
         "temporal_tokens": [],
     }
     [fact] = parse_extraction(payload).facts
-    assert fact.object_entity_ref == "Celine Hopkins"
+    assert fact.object_entity_ref == "Odette Hopkins"
 
 
 class TestRecoverScalarValue:
@@ -1241,7 +1241,7 @@ class TestRecoverScalarValue:
     the value, not the whole sentence — conservatively, never a guess."""
 
     def test_enum_member_named_in_the_statement_is_recovered(self) -> None:
-        out = recover_scalar_value("gender", "Celine's gender is female.", ("male", "female"))
+        out = recover_scalar_value("gender", "Odette's gender is female.", ("male", "female"))
         assert out == {"value": "female"}
 
     def test_enum_with_no_member_or_two_members_recovers_nothing(self) -> None:
@@ -1253,12 +1253,12 @@ class TestRecoverScalarValue:
         assert recover_scalar_value("x", "male or female", ("male", "female")) is None
 
     def test_name_leadins_strip_to_the_bare_name(self) -> None:
-        assert recover_scalar_value("name.full", "Full name is Celine Kitina Hopkins.", ()) == {
-            "value": "Celine Kitina Hopkins"
+        assert recover_scalar_value("name.full", "Full name is Odette Maren Hopkins.", ()) == {
+            "value": "Odette Maren Hopkins"
         }
-        assert recover_scalar_value("name.preferred", "Goes by Sammy.", ()) == {"value": "Sammy"}
-        assert recover_scalar_value("name.nickname", "Celine's nickname is Cel.", ()) == {
-            "value": "Cel"
+        assert recover_scalar_value("name.preferred", "Goes by Pippa.", ()) == {"value": "Pippa"}
+        assert recover_scalar_value("name.nickname", "Odette's nickname is Odie.", ()) == {
+            "value": "Odie"
         }
 
     def test_name_without_a_recoverable_tail_stays_null(self) -> None:

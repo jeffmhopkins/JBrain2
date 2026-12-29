@@ -24,7 +24,7 @@ from jbrain.analysis.weight import ConfidenceSignals
 
 def _res(ref: str = "m1", **kw) -> EntityResolution:
     base: dict[str, Any] = dict(
-        mode="existing", proposed_entity_id="e1", attested_span=AttestedSpan("c1", "Celine")
+        mode="existing", proposed_entity_id="e1", attested_span=AttestedSpan("c1", "Odette")
     )
     base.update(kw)
     return EntityResolution(mention_ref=ref, **base)
@@ -35,12 +35,12 @@ def _fact(entity_ref: str = "m1", **kw) -> IntentFact:
         predicate="spouse",
         qualifier="",
         kind="relationship",
-        statement="married to Celine",
+        statement="married to Odette",
         value_json=None,
         assertion="asserted",
         object_entity_ref=None,
         temporal=None,
-        attested_span=AttestedSpan("c1", "wife Celine"),
+        attested_span=AttestedSpan("c1", "wife Odette"),
         self_confidence=0.9,
         inferred=False,
     )

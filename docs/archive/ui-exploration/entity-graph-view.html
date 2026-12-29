@@ -334,7 +334,7 @@ const CHECK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-w
 const E={
   jeff:{kind:'Person',domain:'general',name:'Jeff Hopkins',summary:'You. Software engineer in Portland; the focal subject of most notes.',
     attrs:[['occupation','Software engineer','attribute',.98],['born','12 Apr 1986','attribute',.95],['email','jeff@hey.com','attribute',.9],['height','180 cm','measurement',.8]]},
-  celine:{kind:'Person',domain:'general',name:'Céline Hopkins',summary:'Spouse. Architect.',attrs:[['occupation','Architect','attribute',.93],['born','3 Sep 1988','attribute',.88]]},
+  odette:{kind:'Person',domain:'general',name:'Céline Hopkins',summary:'Spouse. Architect.',attrs:[['occupation','Architect','attribute',.93],['born','3 Sep 1988','attribute',.88]]},
   acme:{kind:'Organization',domain:'general',name:'Acme Robotics',summary:'Employer since 2019.',attrs:[['industry','Robotics / software','attribute',.9],['founded','2009','attribute',.85],['size','240 employees','measurement',.7]]},
   portland:{kind:'Place',domain:'location',name:'Portland, OR',summary:'Place of residence — location-domain, firewalled.',attrs:[['region','Oregon, US','attribute',.99],['coordinates','locked','attribute',.99],['population','652,000','measurement',.8]]},
   rex:{kind:'Animal',domain:'general',name:'Rex',summary:'Border collie, family dog.',attrs:[['species','Dog','attribute',.99],['breed','Border collie','attribute',.92],['born','2019','attribute',.7]]},
@@ -347,9 +347,9 @@ const E={
   book:{kind:'CreativeWork',domain:'general',name:'The Pragmatic Programmer',summary:'Book finished early 2026.',attrs:[['author','Hunt & Thomas','attribute',.95],['finished','Feb 2026','attribute',.8]]},
   vanguard:{kind:'Organization',domain:'finance',name:'Vanguard 401(k)',summary:'Retirement account — finance-domain, firewalled.',attrs:[['type','Retirement account','attribute',.95],['since','2012','attribute',.8],['balance','locked','measurement',.99]]}
 };
-const EDGES=[['jeff','spouse','celine'],['jeff','worksFor','acme'],['jeff','residence','portland'],['jeff','owns','rex'],['jeff','owns','tesla'],
+const EDGES=[['jeff','spouse','odette'],['jeff','worksFor','acme'],['jeff','residence','portland'],['jeff','owns','rex'],['jeff','owns','tesla'],
   ['jeff','physician','sarah'],['jeff','diagnosedWith','htn'],['jeff','read','book'],['jeff','retirementAccount','vanguard'],
-  ['celine','residence','portland'],['acme','location','portland'],['sarah','worksFor','maple'],['maple','location','portland'],
+  ['odette','residence','portland'],['acme','location','portland'],['sarah','worksFor','maple'],['maple','location','portland'],
   ['htn','treatedWith','lisinopril'],['jeff','attended','checkup'],['checkup','performedBy','sarah']];
 const INV={spouse:'spouse of',worksFor:'employs',residence:'home of',owns:'owned by',physician:'patient',diagnosedWith:'affects',
   read:'read by',retirementAccount:'held by',location:'located here',treatedWith:'treats',attended:'attended by',performedBy:'performed'};

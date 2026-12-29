@@ -3180,9 +3180,9 @@ function stubArticle(
 
 const WIKI_ARTICLES: Record<string, WikiArticleOut> = {
   [PRIYA_ARTICLE.id]: PRIYA_ARTICLE,
-  "celine-hopkins": stubArticle(
-    "celine-hopkins",
-    "Celine Hopkins",
+  "odette-hopkins": stubArticle(
+    "odette-hopkins",
+    "Odette Hopkins",
     "Person",
     "general",
     "Software engineer at Globex; the owner's spouse.",
@@ -3192,7 +3192,7 @@ const WIKI_ARTICLES: Record<string, WikiArticleOut> = {
     "Globex Corporation",
     "Organization",
     "general",
-    "Tech company; Celine's employer since 2019.",
+    "Tech company; Odette's employer since 2019.",
   ),
   "nair-pediatrics": stubArticle(
     "nair-pediatrics",
@@ -3208,7 +3208,7 @@ const WIKI_ARTICLES: Record<string, WikiArticleOut> = {
     "general",
     "Massachusetts town; where Priya lives and practices.",
   ),
-  denver: stubArticle("denver", "Denver", "Place", "general", "Colorado city; Celine's home."),
+  denver: stubArticle("denver", "Denver", "Place", "general", "Colorado city; Odette's home."),
 };
 
 // The wiki landing (docs/mocks/wiki-landing-a-search-rails.html): derived rails
@@ -3228,7 +3228,7 @@ const WIKI_LANDING: WikiLandingOut = {
       title: "Globex Corporation",
       kind: "Organization",
       domain: "general",
-      blurb: "Tech company; Celine's employer since 2019.",
+      blurb: "Tech company; Odette's employer since 2019.",
       when: "yesterday",
     },
     {
@@ -3242,8 +3242,8 @@ const WIKI_LANDING: WikiLandingOut = {
   ],
   hubs: [
     {
-      id: "celine-hopkins",
-      title: "Celine Hopkins",
+      id: "odette-hopkins",
+      title: "Odette Hopkins",
       kind: "Person",
       domain: "general",
       blurb: "Software engineer at Globex; the owner's spouse.",
@@ -3254,7 +3254,7 @@ const WIKI_LANDING: WikiLandingOut = {
       title: "Globex Corporation",
       kind: "Organization",
       domain: "general",
-      blurb: "Tech company; Celine's employer since 2019.",
+      blurb: "Tech company; Odette's employer since 2019.",
       links: 9,
     },
     {
@@ -3271,8 +3271,8 @@ const WIKI_LANDING: WikiLandingOut = {
       type: "People",
       entries: [
         {
-          id: "celine-hopkins",
-          title: "Celine Hopkins",
+          id: "odette-hopkins",
+          title: "Odette Hopkins",
           kind: "Person",
           domain: "general",
           blurb: "Software engineer at Globex; the owner's spouse.",
@@ -3294,7 +3294,7 @@ const WIKI_LANDING: WikiLandingOut = {
           title: "Globex Corporation",
           kind: "Organization",
           domain: "general",
-          blurb: "Tech company; Celine's employer since 2019.",
+          blurb: "Tech company; Odette's employer since 2019.",
         },
         {
           id: "nair-pediatrics",
@@ -3320,7 +3320,7 @@ const WIKI_LANDING: WikiLandingOut = {
           title: "Denver",
           kind: "Place",
           domain: "general",
-          blurb: "Colorado city; Celine's home.",
+          blurb: "Colorado city; Odette's home.",
         },
       ],
     },
@@ -6493,7 +6493,7 @@ const MOCK_DEVICES: MockDevice[] = [
   },
   {
     id: "dev-2",
-    label: "Celine's phone",
+    label: "Odette's phone",
     created_at: "2026-05-03T00:00:00Z",
     revoked: false,
     last_seen: new Date(Date.now() - 9 * 3_600_000).toISOString(),
@@ -6518,7 +6518,7 @@ let mockDeviceSeq = 4;
 
 // Mirror the backend's liveness judgment on read: an active device quiet past the
 // horizon (1h) is "silent". Derived here rather than stored so the mock ages like the
-// real read — Celine's 9h-old phone shows the silent badge.
+// real read — Odette's 9h-old phone shows the silent badge.
 const SILENT_AFTER_MS = 60 * 60_000;
 function deviceSummary(d: MockDevice): DeviceSummary {
   const ageMs =

@@ -28,13 +28,13 @@ graph that was visibly "all over the place":
    `legal_name` on one entity and `legalName` on another; "also known as"
    appearing as `alsoKnownAs` here and `nickname.from_kids` there.
 2. **Canonical names were inconsistent** — the owner displayed as `Me`, the
-   spouse displayed as the friend-nickname `Sammy`, with her legal name buried
+   spouse displayed as the friend-nickname `Pippa`, with her legal name buried
    inside a fact *value* rather than driving the display name.
 3. **Attribute values were inconsistent** — some clean (`name → Jeff Hopkins`),
-   some entire restated sentences (`legalName → Sammy's legal name is Celine
-   Kitina Hopkins.`).
-4. **Entities failed to consolidate** — `Celine Hopkins`, `Celine Kitina
-   Hopkins`, and `Sammy` became three things; one stayed `provisional` forever.
+   some entire restated sentences (`legalName → Pippa's legal name is Odette
+   Maren Hopkins.`).
+4. **Entities failed to consolidate** — `Odette Hopkins`, `Odette Maren
+   Hopkins`, and `Pippa` became three things; one stayed `provisional` forever.
 
 Root cause: **identity — the one thing a personal knowledge graph must get
 right — was the least structured part of the pipeline.** Four independent
@@ -247,7 +247,7 @@ The `name.*` family, with `name.nickname` taking `qualifier_vocab: name_audience
 currently unimplemented].** `canonical_name` is recomputed on every name-fact
 write by the type's `display_name` precedence — for Person:
 `[name.preferred, name.given+name.family, name.full, first surface form]`.
-This fixes the frozen-`Sammy` bug directly: "Sammy" becomes a
+This fixes the frozen-`Pippa` bug directly: "Pippa" becomes a
 `name.nickname.friends` edge; the display projects to her given+family or
 preferred name; "Me" remains an explicit owner override because the owner entity
 is the deliberate center of the graph **[decided: ANALYSIS]**.
@@ -277,7 +277,7 @@ the predicate is on the ANALYSIS allowlist (`employer`, `spouse`, `residence`).
 
 This prevents type explosion: there is no `Employee` type and no `Employer`
 type — there is a `Person`, an `Organization`, and an employment Role between
-them. "Sammy is married to Me" is a `spouse` Role; "Jeff works for Acme" is an
+them. "Pippa is married to Me" is a `spouse` Role; "Jeff works for Acme" is an
 employment Role with `jobTitle`.
 
 ## Recurrence is a token, never a materialized row **[proposed]**
@@ -315,8 +315,8 @@ entity, feeding the existing declared-name→alias machinery. For Person that is
 `[name.full, name.preferred, name.aka, name.maiden]`. A seeded alias that
 collides with a different live entity files a `merge_proposal` (the more-anchored
 side wins) — unchanged from ANALYSIS. The structured `name.given`/`name.family`
-edges give the resolver token-level overlap signals so `Celine Hopkins` /
-`Celine Kitina Hopkins` / `Sammy` surface as **one merge proposal** instead of
+edges give the resolver token-level overlap signals so `Odette Hopkins` /
+`Odette Maren Hopkins` / `Pippa` surface as **one merge proposal** instead of
 forking three provisional entities — but the *decision* still routes through the
 review inbox, never an auto-link.
 
@@ -327,7 +327,7 @@ review inbox, never an auto-link.
   mention. The owner "Me" keeps its explicit override.
 - **Declared-name near-duplicate merge proposals are now wired**
   (`entities.near_duplicate_entity`): when a self-declared name strongly embeds
-  to a *different* same-kind entity (`Celine Kitina Hopkins` ~ `Celine Hopkins`),
+  to a *different* same-kind entity (`Odette Maren Hopkins` ~ `Odette Hopkins`),
   the pipeline files a `merge_proposal` — the exact-alias collision check could
   not see it. Embedder-gated (skipped without one, so the harness is unaffected)
   and proposal-only: a near match is never an auto-link. The embedding
@@ -546,14 +546,14 @@ rides undeclared (tier-2: stored raw, card-free).
    the base takes a `qualifier_vocab`), so an audience-scoped nickname never mints
    a spurious new predicate.
 2. **Inconsistent canonical names** → `canonical_name` becomes the live
-   `display_name` projection; "Sammy" is a `name.nickname.friends` edge, not the
+   `display_name` projection; "Pippa" is a `name.nickname.friends` edge, not the
    identity. (Implementation gap, now a requirement.)
 3. **Inconsistent values** → every predicate declares a `value_shape`; the UI
    renders that shape and **never** falls back to the whole statement sentence.
    `statement` stays prose for embedding/citation only.
 4. **Failed consolidation** → structured `name.given`/`name.family` edges give
    the resolver token overlap; `alias_seeding_predicates` feed the
-   declared-name→merge path so the three "Celine/Sammy" fragments surface as one
+   declared-name→merge path so the three "Odette/Pippa" fragments surface as one
    merge proposal; plus the `provisional→confirmed` and embedding-layer
    implementation gaps are closed.
 

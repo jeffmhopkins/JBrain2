@@ -6,7 +6,7 @@ import { TalkScreen } from "./TalkScreen";
 // A board carrying every structural element: an open discussion (auto-expanded first), a resolved
 // discussion with an Editor post + outcome chip, and the auto Build-log with rev'd builder posts.
 const BOARD: WikiTalkOut = {
-  title: "Celine Hopkins",
+  title: "Odette Hopkins",
   topics: [
     {
       id: "t-globex",
@@ -101,8 +101,8 @@ describe("TalkScreen", () => {
     fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);
       const method = init?.method ?? "GET";
-      if (url === "/api/wiki/celine/talk") return jsonResponse(BOARD);
-      if (url === "/api/wiki/celine/talk/topics" && method === "POST") {
+      if (url === "/api/wiki/odette/talk") return jsonResponse(BOARD);
+      if (url === "/api/wiki/odette/talk/topics" && method === "POST") {
         const { title, body } = JSON.parse(String(init?.body));
         return jsonResponse(
           {
@@ -126,7 +126,7 @@ describe("TalkScreen", () => {
           201,
         );
       }
-      if (url === "/api/wiki/celine/talk/topics/t-globex/posts" && method === "POST") {
+      if (url === "/api/wiki/odette/talk/topics/t-globex/posts" && method === "POST") {
         const { body } = JSON.parse(String(init?.body));
         return jsonResponse(
           {
@@ -141,10 +141,10 @@ describe("TalkScreen", () => {
           201,
         );
       }
-      if (url === "/api/wiki/celine/talk/topics/t-globex" && method === "PATCH") {
+      if (url === "/api/wiki/odette/talk/topics/t-globex" && method === "PATCH") {
         return jsonResponse({ id: "t-globex", status: "resolved" });
       }
-      if (url === "/api/wiki/celine/talk/topics/t-globex/editor" && method === "POST") {
+      if (url === "/api/wiki/odette/talk/topics/t-globex/editor" && method === "POST") {
         return jsonResponse({
           post: {
             id: "ed1",
@@ -166,7 +166,7 @@ describe("TalkScreen", () => {
     vi.restoreAllMocks();
   });
 
-  function setup(articleId = "celine") {
+  function setup(articleId = "odette") {
     render(<TalkScreen articleId={articleId} syncStatus="synced" {...handlers} />);
   }
 
@@ -214,7 +214,7 @@ describe("TalkScreen", () => {
     expect(await screen.findByText("Wrong birthplace")).toBeInTheDocument();
     const post = fetchMock.mock.calls.find(
       ([u, init]) =>
-        String(u) === "/api/wiki/celine/talk/topics" && (init as RequestInit)?.method === "POST",
+        String(u) === "/api/wiki/odette/talk/topics" && (init as RequestInit)?.method === "POST",
     );
     expect(post).toBeTruthy();
   });
@@ -234,7 +234,7 @@ describe("TalkScreen", () => {
     expect(screen.getByText("correction filed → rebuild queued")).toBeInTheDocument();
     const editorCall = fetchMock.mock.calls.find(
       ([u, init]) =>
-        String(u) === "/api/wiki/celine/talk/topics/t-globex/editor" &&
+        String(u) === "/api/wiki/odette/talk/topics/t-globex/editor" &&
         (init as RequestInit)?.method === "POST",
     );
     // The editor call carries the just-filed owner post id as the idempotency key.
@@ -245,8 +245,8 @@ describe("TalkScreen", () => {
     fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);
       const method = init?.method ?? "GET";
-      if (url === "/api/wiki/celine/talk") return jsonResponse(BOARD);
-      if (url === "/api/wiki/celine/talk/topics/t-globex/posts" && method === "POST") {
+      if (url === "/api/wiki/odette/talk") return jsonResponse(BOARD);
+      if (url === "/api/wiki/odette/talk/topics/t-globex/posts" && method === "POST") {
         return jsonResponse(
           {
             id: "pr",
@@ -260,7 +260,7 @@ describe("TalkScreen", () => {
           201,
         );
       }
-      if (url === "/api/wiki/celine/talk/topics/t-globex/editor" && method === "POST") {
+      if (url === "/api/wiki/odette/talk/topics/t-globex/editor" && method === "POST") {
         return jsonResponse({ post: null });
       }
       throw new Error(`Unexpected fetch: ${method} ${url}`);
@@ -286,7 +286,7 @@ describe("TalkScreen", () => {
     setup();
     await screen.findByText("Outdated: still says she works at Globex");
     fireEvent.click(screen.getByRole("button", { name: "Open article" }));
-    expect(handlers.onOpenArticle).toHaveBeenCalledWith("celine");
+    expect(handlers.onOpenArticle).toHaveBeenCalledWith("odette");
   });
 
   it("renders an empty board (Build-log only, no discussion)", async () => {

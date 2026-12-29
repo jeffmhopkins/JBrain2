@@ -672,7 +672,7 @@ def dedup_facts(facts: list[ExtractedFact]) -> list[ExtractedFact]:
     return kept
 
 
-# A trailing possessive ("Celine's" -> "Celine") and case are the usual gap
+# A trailing possessive ("Odette's" -> "Odette") and case are the usual gap
 # between an object_entity_ref and the mention it means; normalize both sides
 # before matching so a near-miss links instead of orphaning the edge.
 _POSSESSIVE = re.compile(r"['’]s?$")
@@ -696,7 +696,7 @@ def link_relationship_objects(
     folding it into the statement, sometimes near-missing the mention's name.
     That run-to-run flip swings a relationship edge between linked and unlinked,
     so the property renders its whole statement sentence instead of the object
-    entity's name (the `spouse -> "I have a wife Celine Hopkins."` report). This
+    entity's name (the `spouse -> "I have a wife Odette Hopkins."` report). This
     net makes the binding a pure function of (mentions, fact): a near-miss ref
     snaps to its mention; a dropped ref is recovered from value_json or the one
     non-subject mention the statement names. The object only ever binds to a
@@ -794,9 +794,9 @@ def recover_scalar_value(
     sentence). Two conservative, deterministic signals — never a guess:
 
     - a closed-enum predicate: the ONE declared member named as a whole word in
-      the statement ("Celine's gender is female." -> {"value": "female"});
+      the statement ("Odette's gender is female." -> {"value": "female"});
     - a name.* predicate: the bare name after a name lead-in ("Full name is
-      Celine Kitina Hopkins." -> {"value": "Celine Kitina Hopkins"}).
+      Odette Maren Hopkins." -> {"value": "Odette Maren Hopkins"}).
 
     Returns {"value": ...} or None when nothing is unambiguously recoverable.
     """
