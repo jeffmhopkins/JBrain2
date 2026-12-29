@@ -7,11 +7,16 @@
 // With `review`, the shutter freezes the shot as a still with a large check (use it) and Retake
 // (owner, 2026-12-27: "take the picture and then show me the still, and then I hit a check mark
 // to approve it"). The lens keeps running under the still, so Retake is live again at once.
+//
+// The still is the frame itself, drawn on a canvas the moment the shutter is tapped; its JPEG is
+// encoded after, off the page's thread (photoEncode.ts). Encoding first held the viewfinder for
+// about 13 s on the owner's phone (2026-12-29: "several long delays ... taking a picture").
 
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useBackLayer } from "../backLayers";
 import { type Camera, type Facing, type StartCamera, type Zoom, startCamera } from "../faceCam";
+import { encodeJpeg, thumbnail } from "../photoEncode";
 import { CheckIcon, FlipIcon, ImageIcon, RefreshIcon, XIcon } from "./icons";
 
 /** The photo's long side: the screen that takes it shrinks it again to what it keeps. */
@@ -31,8 +36,19 @@ export function chip(s: number): string {
   return s < 1 ? String(r) : `${r}×`;
 }
 
+/** A shot handed over before its JPEG is ready: `preview` to show now (empty when there's none
+ *  yet), `file` once encoded. */
+export interface Shot {
+  file: Promise<File>;
+  preview: string;
+}
+
 interface Props {
   onPhoto: (file: File) => void;
+  /** Takes each shot at once, its JPEG still encoding, in place of `onPhoto`. */
+  onShot?: (shot: Shot) => void;
+  /** The long side the shot is encoded at: what the screen keeps, so it needn't shrink again. */
+  photoMax?: number;
   onClose: () => void;
   /** Hands off to the phone's own camera app instead. The camera stays up, dark, until the
    *  page has focus again: closing it would pop its history entry while the phone's camera
@@ -47,12 +63,32 @@ interface Props {
 }
 
 interface Still {
-  file: File;
-  url: string;
+  file: Promise<File>;
+  /** The frame as taken, shown as is. */
+  canvas: HTMLCanvasElement | null;
+  /** Or, from a camera that only grabs JPEGs, the JPEG's own object URL. */
+  url: string | null;
+  /** The JPEG when it was there from the start, so `onPhoto` needn't wait a tick for it. */
+  jpeg: File | null;
+}
+
+function asFile(jpeg: Blob): File {
+  return new File([jpeg], "photo.jpg", { type: "image/jpeg" });
+}
+
+/** On the Performance timeline from the shutter, for a phone's inspector to read. */
+function measure(name: string, from: number): void {
+  try {
+    performance.measure(name, { start: from, end: performance.now() });
+  } catch {
+    // a browser without the User Timing level 3 options just goes unmeasured
+  }
 }
 
 export function PhotoCamera({
   onPhoto,
+  onShot,
+  photoMax = CAMERA_PHOTO_MAX,
   onClose,
   onPhoneCamera,
   onLibrary,
@@ -83,7 +119,8 @@ export function PhotoCamera({
   // Its picture is let go however the camera closes: accepted, retaken or backed out of.
   useEffect(
     () => () => {
-      if (stillRef.current) URL.revokeObjectURL(stillRef.current.url);
+      const url = stillRef.current?.url;
+      if (url) URL.revokeObjectURL(url);
     },
     [],
   );
@@ -143,28 +180,74 @@ export function PhotoCamera({
     };
   }, [camera, facing, away]);
 
+  /** Hands a shot over: at once to `onShot`, or once encoded to `onPhoto`. */
+  function deliver(shot: Still) {
+    if (onShot) {
+      onShot({ file: shot.file, preview: shot.canvas ? thumbnail(shot.canvas) : "" });
+      return;
+    }
+    if (shot.jpeg) {
+      onPhoto(shot.jpeg);
+      return;
+    }
+    shot.file.then(
+      (f) => mounted.current && onPhoto(f),
+      () => undefined,
+    );
+  }
+
   async function shoot() {
     const c = cam.current;
     if (!c || busy) return;
-    setBusy(true);
     const v = preview.current;
-    // Held on the frame it takes, so the viewfinder never runs on past the tap while it encodes.
+    const resume = () => void v?.play().catch(() => undefined);
+    // Held on the frame it takes, so the viewfinder never runs on past the tap.
     v?.pause();
+    const t0 = performance.now();
+    if (c.snap) {
+      const canvas = c.snap(v);
+      if (!canvas) return resume();
+      const file = encodeJpeg(canvas, photoMax).then((b) => {
+        measure("photo:encoded", t0);
+        return asFile(b);
+      });
+      // Whoever takes the shot hears of a failed encode; this copy is only kept.
+      file.catch(() => undefined);
+      const shot: Still = { file, canvas, url: null, jpeg: null };
+      if (review) {
+        setStill(shot);
+        measure("photo:still", t0);
+        return;
+      }
+      if (onShot) return deliver(shot);
+      setBusy(true);
+      try {
+        const f = await file;
+        if (mounted.current) onPhoto(f);
+      } catch {
+        resume();
+      } finally {
+        if (mounted.current) setBusy(false);
+      }
+      return;
+    }
+    setBusy(true);
     try {
       const frame = await c.grab(v);
       if (!mounted.current) return;
       if (frame) {
-        const file = new File([frame.jpeg], "photo.jpg", { type: "image/jpeg" });
+        const file = asFile(frame.jpeg);
+        const shot: Still = { file: Promise.resolve(file), canvas: null, url: null, jpeg: file };
         if (review) {
-          setStill({ file, url: URL.createObjectURL(file) });
+          setStill({ ...shot, url: URL.createObjectURL(file) });
           return;
         }
-        onPhoto(file);
+        deliver(shot);
         return;
       }
-      void v?.play().catch(() => undefined);
+      resume();
     } catch {
-      void v?.play().catch(() => undefined);
+      resume();
     } finally {
       if (mounted.current) setBusy(false);
     }
@@ -172,7 +255,7 @@ export function PhotoCamera({
 
   function retake() {
     const shown = stillRef.current;
-    if (shown) URL.revokeObjectURL(shown.url);
+    if (shown?.url) URL.revokeObjectURL(shown.url);
     setStill(null);
     // The shutter waits for the lens's next frame, so a tap can't grab the paused one again.
     setPlaying(false);
@@ -183,9 +266,9 @@ export function PhotoCamera({
     const shown = stillRef.current;
     if (!shown) return;
     stillRef.current = null;
-    URL.revokeObjectURL(shown.url);
+    if (shown.url) URL.revokeObjectURL(shown.url);
     setStill(null);
-    onPhoto(shown.file);
+    deliver(shown);
   }
 
   function handOff(to: () => void) {
@@ -240,7 +323,13 @@ export function PhotoCamera({
               for the Back that closes it. Unmirrored even from the front lens: the still is
               the picture as it will be kept, not the selfie view. */}
           <StillBack onBack={retake} />
-          <img className="photo-camera-still" src={still.url} alt="The shot just taken" />
+          {still.canvas ? (
+            <StillCanvas canvas={still.canvas} />
+          ) : (
+            still.url && (
+              <img className="photo-camera-still" src={still.url} alt="The shot just taken" />
+            )
+          )}
         </>
       )}
       <div className="photo-camera-top">
@@ -340,6 +429,18 @@ export function PhotoCamera({
       )}
     </section>,
     document.body,
+  );
+}
+
+/** The shot's own canvas, put on the page as is: no encode or decode stands before it. */
+function StillCanvas({ canvas }: { canvas: HTMLCanvasElement }): ReactNode {
+  const host = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    host.current?.appendChild(canvas);
+    return () => canvas.remove();
+  }, [canvas]);
+  return (
+    <div ref={host} className="photo-camera-still" role="img" aria-label="The shot just taken" />
   );
 }
 

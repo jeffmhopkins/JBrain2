@@ -1,6 +1,6 @@
 # Food and weight tracker: photo meals, weigh-ins, trends
 
-> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** F1✅ F2✅ F3◻️ (calories burned ✅) F4✅ F5✅ F6✅ F7✅ F8✅
+> **Status:** In progress · **Last verified:** 2026-12-29 · **Waves:** F1✅ F2✅ F3◻️ (calories burned ✅) F4✅ F5✅ F6✅ F7✅ F8✅
 
 The owner, 2026-12-26: *"Let's make a food and weight tracker. … I plan on using pictures to
 estimate calories."* Picked from three directions (`../mocks/food-tracker/`): **B, the Today page,
@@ -1208,6 +1208,35 @@ a check mark to approve it."*
   go) and `FoodScreen.test.tsx` (each shot accepted
   before it reaches the composer, no composer before the check, Retake, and a meal retyped after
   its poll gave up polled again until Approve comes back with no Try again).
+
+### The shot without the waits (2026-12-29)
+
+The owner, 2026-12-29: *"several long delays in the process of taking a picture and trying to add
+something to a food log ... maybe it's trying to upload the picture before I get the ability to
+have the check"*. His recording: about 13 s from the shutter to the still, then about 4 s from the
+check to the composer, with Today bare between.
+
+- **The cause, from the code: no upload in either wait.** Nothing goes to the box before Count
+  calories. The shutter awaited `faceCam.grab`, a canvas `toBlob` JPEG of the full 1920 px frame,
+  before it showed the still. The check then awaited `useDraft.add`'s `shrinkPhoto`, which decodes
+  that JPEG, redraws it at `FOOD_PHOTO_MAX` and encodes it again, before the composer opened. On
+  the page's own thread, Chrome runs a canvas encode only in idle time, and a live viewfinder
+  leaves little of it.
+- **The fix.** The camera's `snap` draws the frame on a canvas, which is the still, so the still
+  and its check are up on the tap. One JPEG is encoded behind it, already at `FOOD_PHOTO_MAX`
+  (`photoMax`), on a worker with an `OffscreenCanvas` (`photoEncode.ts`), or on the page where
+  there is none. Use photo hands the composer a `Shot` (a small thumbnail now, the file a promise),
+  and the composer opens at once. A picked picture shows as itself while its shrink runs. Count
+  calories waits for any JPEG still out (`useDraft.ready`). A shot that couldn't be encoded leaves
+  the draft. `performance.measure` marks `photo:still` and `photo:encoded` from the shutter, for a
+  phone's inspector.
+- **Tests:** `photoEncode.test.ts` (the worker at the size kept, the page's fallback, a failing or
+  unloadable worker, the thumbnail), `PhotoCamera.test.tsx` (the still and check up with the encode
+  still out, the Shot handed over at once, Retake letting the canvas go, `onPhoto` waiting for the
+  JPEG and the viewfinder running on when it fails or there's no frame), `composer.test.tsx` (a
+  shot held by its preview until encoded and never shrunk, a failed one dropped, a picked picture
+  removed mid-shrink, the placeholder) and `FoodScreen.test.tsx` (the composer up with the shot
+  while its encode is out, Count calories sending it once made).
 
 ### Said on the row: the toast goes (2026-12-28)
 
