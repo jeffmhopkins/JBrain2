@@ -3186,13 +3186,19 @@ def _clip_looped(
     looks = iter(states)
     slept: list[float] = []
 
+    tv = fleet._tvs[TV]
+
     def sleep(s: float) -> None:
         slept.append(s)
         look = next(looks, "PLAYING")
+        tv.connected = look != "BLIP"
         if isinstance(look, float):
             st.player_state, st.adjusted_current_time = "PLAYING", look
+        elif look == "BLIP":
+            # A Wi-Fi drop, as pychromecast leaves it: an empty media status, no app.
+            st.player_state, st.content_id = None, None
         else:
-            st.player_state = look
+            st.player_state, st.content_id = look, "http://x/1.mp4"
 
     clock = iter(range(1, 10**6, 3))
     monkeypatch.setattr(tvs.time, "sleep", sleep)
@@ -3246,3 +3252,27 @@ def test_a_clip_whose_loop_was_turned_off_ends_and_is_quit(
     assert len(cc.played) == 1 and cc.quits == 1
     quit_ = [e for e in fleet.history(TV) if e.get("event") == "notice_quit"]
     assert quit_[0]["ended"] is True
+
+
+def test_a_wifi_blip_never_ends_a_looping_clips_watch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    states = ["PLAYING", "BLIP", "BLIP", "PLAYING", "IDLE", "IDLE"]
+    fleet, cc, _ = _clip_looped(monkeypatch, states)
+    assert len(cc.played) == 2 and cc.quits == 1
+    assert not any(e.get("event") == "notice_left" for e in fleet.history(TV))
+
+
+def test_a_looping_clips_file_goes_when_its_run_ends(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ended: list[str] = []
+    real = tvs.Fleet.__init__
+
+    def init(self: Any) -> None:
+        real(self)
+        self.on_clip_end = ended.append
+
+    monkeypatch.setattr(tvs.Fleet, "__init__", init)
+    fleet, _, _ = _clip_looped(monkeypatch, ["PLAYING"])
+    assert ended == [fleet._tvs[TV].loopable]

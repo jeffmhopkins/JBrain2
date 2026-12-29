@@ -580,6 +580,8 @@ def serve(fleet: FleetLike, port: int = PORT) -> None:
     streams = live.Streams()
     if hasattr(fleet, "on_live_end"):
         fleet.on_live_end = streams.drop_cast  # type: ignore[attr-defined]
+    if hasattr(fleet, "on_clip_end"):
+        fleet.on_clip_end = clips.drop_cast  # type: ignore[attr-defined]
 
     class Handler(BaseHTTPRequestHandler):
         #: A slow or stalled client gives its thread back rather than holding it.

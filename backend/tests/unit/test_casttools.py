@@ -1997,7 +1997,8 @@ async def test_a_loop_rides_the_card_to_the_approved_cast(no_db: None, clips: li
     await _tool(proposals=cards, fetch=fake_fetch)(
         {"tv": "Big TV", "artifact": "genvideo:feed1234", "loop": True}, _ctx()
     )
-    assert cards.staged[0][1].nodes[0].preview["loop"] is True
+    node = cards.staged[0][1].nodes[0]
+    assert node.preview["loop"] is True and node.label == "Play a video on Big TV, on a loop"
     casts = FakeCasts()
     await _media_executor(casts)(OWNER_CTX, *_card(video="genvideo:feed1234", loop=True))
     await _media_executor(casts)(OWNER_CTX, *_card(video="genvideo:feed1234"))

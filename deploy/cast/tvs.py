@@ -414,6 +414,9 @@ class Fleet:
         #: Told each live cast's id once its run is over, however it ended, so the
         #: server can end its unauthenticated stream with it (server.serve sets it).
         self.on_live_end: Callable[[str], None] | None = None
+        #: Told a looping clip's cast id once its run is over, so its file (up to 2 GB,
+        #: on offer for 12 h) goes with it, not at its ceiling.
+        self.on_clip_end: Callable[[str], None] | None = None
 
     def start(self) -> None:
         self._zconf = zeroconf.Zeroconf()
@@ -768,7 +771,10 @@ class Fleet:
     ) -> dict[str, Any]:
         # A YouTube video loops (its watch starts it over), and a clip cast to loop (its
         # file stays on offer); a live stream has no end, and another clip's file is gone.
-        if on and not reading(tv).can_loop:
+        casting = tv.casting
+        youtube = casting is not None and casting[2] == APP_YOUTUBE
+        clip = casting is not None and tv.loopable == casting[0]
+        if on and (not (youtube or clip) or reading(tv).live):
             return answer(False, "cant_loop")
         tv.loop = cast_id if on else None
         tv.history.note("loop" if on else "unloop")
@@ -1138,6 +1144,8 @@ class Fleet:
         finally:
             if kind == "live" and self.on_live_end is not None:
                 self.on_live_end(cast_id)
+            if tv.loopable == cast_id and self.on_clip_end is not None:
+                self.on_clip_end(cast_id)
 
     def _run(
         self,
@@ -1315,12 +1323,17 @@ class Fleet:
                 if tv.casting is None or tv.casting[0] != cast_id:
                     break
                 status = tv.cc.media_controller.status
-                if (
-                    reading(tv).app_id != app_id
-                    or status.content_id != tv.casting[1]
+                r = reading(tv)
+                # A Wi-Fi blip empties the media status and the app: no sign the video
+                # moved on, so it is looked at again rather than given up on (a 12 h loop
+                # would otherwise sit on the receiver's idle screen until somebody saw).
+                blind = not (r.connected and r.has_status)
+                if not blind and (
+                    r.app_id != app_id or status.content_id != tv.casting[1]
                 ):
                     break
-                idle_looks = idle_looks + 1 if status.player_state == "IDLE" else 0
+                if not blind:
+                    idle_looks = idle_looks + 1 if status.player_state == "IDLE" else 0
                 if status.player_state == "PLAYING":
                     tries = 0
                 looping = tv.loop == cast_id and cast_id not in tv.stopped

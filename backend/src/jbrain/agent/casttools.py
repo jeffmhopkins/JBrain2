@@ -1482,6 +1482,9 @@ def build_cast_handlers(
             label = f"Cast to {tv_name}, with sound"
         else:
             label = f"Cast to {tv_name}"
+        if loop and runs is not None:
+            # The owner approves a repeat for hours, so the card says so.
+            label += ", on a loop"
         return await stage_card(
             ctx,
             tv_id,
