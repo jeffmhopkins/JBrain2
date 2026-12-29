@@ -26,7 +26,7 @@ POV_SIZE = (384, 216)
 CHASE_SIZE = (640, 360)
 FOV_DEG = 70.0
 EYE = 1.62
-# A block the view has no color for: a neutral stone grey, never a hole.
+# A block the view has no color for: a neutral stone gray, never a hole.
 UNKNOWN = (128, 128, 128)
 OPEN = frozenset({"air", "cave_air", "void_air", "light_block"})
 # Seen through with a tint, not stopped at.
