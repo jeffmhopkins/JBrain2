@@ -2,6 +2,8 @@
 package helium314.keyboard.latin
 
 import androidx.core.content.edit
+import helium314.keyboard.latin.utils.JBrainFutoSwipe
+import helium314.keyboard.latin.utils.JniUtils
 import helium314.keyboard.ShadowBinaryDictionaryUtils
 import helium314.keyboard.ShadowInputMethodManager2
 import helium314.keyboard.ShadowLocaleManagerCompat
@@ -63,7 +65,10 @@ class SuggestTest {
             clear()
             putBoolean(Settings.PREF_CENTER_SUGGESTION_TEXT_TO_ENTER, false)
             putBoolean(Settings.PREF_SUGGEST_EMOJIS, false)
+            // Upstream's swipe cases are the dictionaries' answers, which only Google's engine gives.
+            putString(JBrainFutoSwipe.PREF_ENGINE, JBrainFutoSwipe.ENGINE_GOOGLE)
         }
+        JniUtils.sHaveGoogleGestureLib = true
         currentTypingLocale = Locale.ENGLISH
         tapTypingSuggestions = suggestionResults(emptyList())
         glideTypingSuggestions = suggestionResults(emptyList())
@@ -303,6 +308,15 @@ class SuggestTest {
         repeat(2) {
             assertEquals("😂", getSuggestedWords(false, "Lol", CapsMode.OFF).suggestedWordInfoList[3].word)
         }
+    }
+
+    @Test fun `JBrain - every swipe goes to the chosen engine, not only the first`() {
+        // 2026-12-29: the engine was picked through App.getApp(), which JniUtils had already
+        // emptied, so every swipe on the phone went to Google's library whatever was chosen.
+        // CleverKeys': the test build packs its model, not FUTO's.
+        latinIME.prefs().edit { clear(); putString(JBrainFutoSwipe.PREF_ENGINE, JBrainFutoSwipe.ENGINE_CLEVERKEYS) }
+        App.getApp()
+        repeat(2) { assertEquals(JBrainFutoSwipe.ENGINE_CLEVERKEYS, suggest.swipeEngine()) }
     }
 
     @Test fun `JBrain - no emoji for a word that has none, or with emoji suggestions off`() {

@@ -108,10 +108,11 @@ Each is marked `JBrain Keyboard` where it is made.
 - `JBrainSwipe.kt` (new), `JniUtils.java`: with no swipe library yet, the keyboard takes it from the
   JBrain app's provider (`content://com.jbrain.app.swipe/library`) and keeps it only if it hashes to
   the checksum HeliBoard already expects. The keyboard still has no internet permission.
-- FUTO Swipe, the default swipe engine (Gesture typing → Swipe engine). Google's library was
-  dropped as a choice on 2026-12-27 (the owner: FUTO swipes better), and a phone still set to it
-  gets FUTO. Google's library still loads for typing, and swipes only in a build that carries
-  neither FUTO nor CleverKeys. `futo-swipe/build.sh` builds FUTO's GPL-3.0 swipe library (gitlab.futo.org/keyboard/swipe-library,
+- FUTO Swipe, the default swipe engine (Gesture typing → Swipe engine). Google's library is a
+  choice too when it loaded (dropped 2026-12-27, back 2026-12-29: `Suggest.swipeEngine` had read
+  the app through `App.getApp()`, which JniUtils empties at startup, so every swipe had gone to
+  Google's library whatever was chosen). The engine that runs is logged each time it changes
+  ("swipe engine: futo"); a phone set to Google's without its library gets FUTO. `futo-swipe/build.sh` builds FUTO's GPL-3.0 swipe library (gitlab.futo.org/keyboard/swipe-library,
   ExecuTorch underneath) for arm64 from a pinned commit, adds `futo-swipe/jbrain_trie_jni.cpp` to it,
   and fetches its models by checksum from a pinned Hugging Face revision; the Gradle build runs it
   (`futoSwipe`, before `preBuild`) and packs `futo-swipe/out/` into the APK. The models are under the

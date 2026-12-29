@@ -136,7 +136,7 @@ class JBrainFutoSwipeTest {
     @Test
     fun googleIsNoLongerAChoice() {
         val f = JBrainFutoSwipe
-        // Someone still set to Google's, or set to nothing, gets FUTO Swipe.
+        // Set to Google's without its library, or set to nothing: FUTO Swipe.
         assertEquals(f.ENGINE_FUTO, f.pick(f.ENGINE_GOOGLE, futo = true, clever = true))
         assertEquals(f.ENGINE_FUTO, f.pick(null, futo = true, clever = true))
         assertEquals(f.ENGINE_FUTO, f.DEFAULT_ENGINE)
@@ -145,5 +145,8 @@ class JBrainFutoSwipeTest {
         assertEquals(f.ENGINE_FUTO, f.pick(f.ENGINE_CLEVERKEYS, futo = true, clever = false))
         assertEquals(f.ENGINE_CLEVERKEYS, f.pick(f.ENGINE_FUTO, futo = false, clever = true))
         assertEquals(f.ENGINE_GOOGLE, f.pick(f.ENGINE_FUTO, futo = false, clever = false))
+        // Google's when chosen and its library loaded (2026-12-29: a choice again).
+        assertEquals(f.ENGINE_GOOGLE, f.pick(f.ENGINE_GOOGLE, futo = true, clever = true, google = true))
+        assertEquals(f.ENGINE_FUTO, f.pick(f.ENGINE_FUTO, futo = true, clever = true, google = true))
     }
 }
