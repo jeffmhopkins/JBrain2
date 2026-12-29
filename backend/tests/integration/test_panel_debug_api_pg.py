@@ -317,7 +317,9 @@ def test_help_publishes_what_the_firmware_binds(box: Box) -> None:
     assert refused.status_code == 409 and refused.json()["detail"]["reason"] == "unavailable"
     listed = {p["name"]: p for p in box.client.get("/api/debug/panel", headers=box.dbg).json()}
     jeff = listed["Jeff"]
-    assert jeff["online"] and jeff["board"] == C6 and jeff["last_seen_s"] == 0
+    assert jeff["online"] and jeff["board"] == C6
+    # Whole seconds since the panel's last call: a slow machine takes more than one to get here.
+    assert 0 <= jeff["last_seen_s"] < 10
     assert {c["name"] for c in jeff["commands"]} == set(relay.COMMANDS)
     assert listed["Nora"]["board"] is None and listed["Nora"]["commands"] is None
 
