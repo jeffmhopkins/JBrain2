@@ -782,6 +782,7 @@ public class LatinIME extends InputMethodService implements
         jbrainAskClosed(); // JBrain Keyboard: the Ask box belongs to the field it opened over
         // JBrain Keyboard: another field ends what was being heard for the last one.
         if (!restarting) mJBrainVoice.hidden();
+        else mJBrainVoice.restarted(); // the app's own Send can empty the box by restarting it
         mJBrainVoice.shown();
 
         mDictionaryFacilitator.onStartInput();
