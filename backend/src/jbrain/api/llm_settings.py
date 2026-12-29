@@ -96,6 +96,7 @@ TASK_LABELS: dict[str, str] = {
     "session.title": "Chat title",
     "tasks.rule": "Task rule from words",
     "theme.ideas": "Background picture ideas",
+    "puppet.draw": "Puppet drawing",
     "music.title": "Song title",
     "music.lyrics": "Song lyric check",
     "door.reply": "Door visitor reply",

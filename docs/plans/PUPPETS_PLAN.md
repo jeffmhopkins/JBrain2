@@ -1,6 +1,6 @@
 # Talking puppets — build plan
 
-> **Status:** In progress · **Last verified:** 2026-12-29 · **Waves:** P0✅ P1✅ P2◻️ P3◻️ P4◻️
+> **Status:** In progress · **Last verified:** 2026-12-29 · **Waves:** P0✅ P1✅ P2🟡 P3◻️ P4◻️
 
 The owner wants a character that speaks the owner's narration in the videos Jerv makes, and asked
 for a puppet look over a lifelike talking head (2026-12-29: "a puppet might be the best
@@ -118,10 +118,10 @@ box, only a puppet's id. **Try again** reruns the same words with a new seed. A 
 the owner can refine it ("same, but taller and green"), which sends the kept puppet's SVG
 back with the new words.
 
-Open decision for P2: which model draws. The on-box model (Qwen4 on Gufo) keeps it local;
-the cloud route may draw better. P2 measures both on ten prompts across styles and
-reports to the owner before choosing a default. The default is a setting on the Puppets
-screen, not fixed in code.
+Open decision for P2: which model draws. The box has no cloud route any more (every router
+task runs on the box's own models), so P2 measures the box's models it can load on ten prompts
+across styles and reports to the owner before choosing a default. The pick is the
+`puppet.draw` task's model in LLM settings, not fixed in code.
 
 **Picture mode (P4, test feature).** For a richer, painted look, the box's image editor
 (FLUX.2 klein through `edit_image`) repaints a still of the puppet from the owner's words,
@@ -162,9 +162,15 @@ a test until the owner has tried it.
   option and the `puppet` recipe, with Tom and Scout only. The fence prices a rig by what it
   draws, copies and masks included, and refuses dashes and transforms on moving parts. The
   on-box check (a video with Tom presenting) rides with P3's first "Say something" test.
-- **P2 — the generator.** The `puppets` table and API, `generate_puppet` and `puppets`
+- **P2 🟡 — the generator.** The `puppets` table and API, `generate_puppet` and `puppets`
   (with `show`), the prompt file, the model measurement (§3 open decision), and generated
-  puppets accepted by the recipes.
+  puppets accepted by the recipes. Landed first (P2a): `app.puppets` (migration 0426), the
+  repo (`video/puppet_store.py`, drafts swept after a day), the generator
+  (`video/puppet_gen.py`, `puppet_draw.prompt`, its own `puppet.draw` route so the model is a
+  pick in LLM settings, and a per-call `model` for the measurement), and `/api/puppets` (list,
+  get, generate, keep and rename, delete, and `say`, a typed line in the puppet's voice with
+  its cues). Still to come: the two agent tools, recipes taking a generated puppet, and the
+  measurement.
 - **P3 — the Puppets screen.** Mock E in the PWA from a launcher tile: preview, Generate, Keep
   or Try again, the saved strip with rename and delete, and a **Say something** box under the
   puppet: any typed line is spoken in that puppet's voice through Kokoro and Rhubarb and played

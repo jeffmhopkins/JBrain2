@@ -314,6 +314,7 @@ TASK_ROLES: Final[Mapping[str, SlotRole]] = {
     "intake.materialize": SlotRole.WORKSHOP,
     "video.summarize": SlotRole.WORKSHOP,
     "wiki.rewrite": SlotRole.WORKSHOP,
+    "puppet.draw": SlotRole.WORKSHOP,
     "wiki.ground": SlotRole.WORKSHOP,
     "wiki.lint.contradiction": SlotRole.WORKSHOP,
     "wiki.lint.stale": SlotRole.WORKSHOP,

@@ -1,0 +1,169 @@
+"""The single reader and writer of `app.puppets` (migration 0426; PUPPETS_PLAN.md §4).
+
+Every call runs under the caller's context, so RLS (`has_domain_scope('general')`) decides
+whether a puppet is visible. A rig is sanitized again, and its other fields checked again,
+every time a row is read, so a tightened fence covers puppets saved before it changed.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from jbrain.db.session import SessionContext, scoped_session
+from jbrain.video import puppets
+
+PROMPT_MAX = 1000
+MAX_PUPPETS = 200
+# A draft the owner neither kept nor deleted goes after this long.
+DRAFT_HOURS = 24
+_COLS = "id::text, name, prompt, rig, mouth, voice, speed, motion, seed, kept, created_at"
+
+
+class PuppetLimit(ValueError):
+    """The box holds as many puppets as it keeps; the message is a sentence for the owner."""
+
+
+@dataclass(frozen=True)
+class StoredPuppet:
+    puppet: puppets.Puppet
+    prompt: str
+    kept: bool
+    created_at: datetime
+
+
+def _row(r: Any) -> StoredPuppet | None:
+    try:
+        rig = puppets.sanitize_rig(r.rig)
+    except puppets.RigError:
+        # A rig the fence now refuses is not drawn anywhere; the row stays for the owner to
+        # delete, but is never listed or embedded.
+        return None
+    fields = puppets.checked_fields(
+        {"name": r.name, "mouth": r.mouth, "motion": r.motion, "voice": r.voice, "speed": r.speed}
+    )
+    puppet = puppets.Puppet(key=r.id, rig=rig, seed=int(r.seed), **fields)
+    return StoredPuppet(puppet=puppet, prompt=r.prompt, kept=bool(r.kept), created_at=r.created_at)
+
+
+class PuppetRepo:
+    def __init__(self, maker: async_sessionmaker[AsyncSession]) -> None:
+        self._maker = maker
+
+    async def list(self, ctx: SessionContext, *, drafts: bool = False) -> list[StoredPuppet]:
+        """Kept puppets newest first; with `drafts`, the unkept ones from the last day too."""
+        where = (
+            "kept" if not drafts else f"kept OR created_at > now() - interval '{DRAFT_HOURS} hours'"
+        )
+        async with scoped_session(self._maker, ctx) as s:
+            rows = await s.execute(
+                text(f"SELECT {_COLS} FROM app.puppets WHERE {where} ORDER BY created_at DESC")
+            )
+            return [p for p in map(_row, rows) if p is not None]
+
+    async def get(self, ctx: SessionContext, puppet_id: str) -> StoredPuppet | None:
+        async with scoped_session(self._maker, ctx) as s:
+            row = (
+                await s.execute(
+                    text(f"SELECT {_COLS} FROM app.puppets WHERE id = cast(:id AS uuid)"),
+                    {"id": puppet_id},
+                )
+            ).first()
+        return _row(row) if row is not None else None
+
+    async def add_draft(
+        self, ctx: SessionContext, drawn: puppets.Puppet, prompt: str
+    ) -> StoredPuppet:
+        """Save a fresh drawing as a draft, sweeping old drafts first so they never pile up."""
+        rig = puppets.sanitize_rig(drawn.rig)
+        fields = puppets.checked_fields(
+            {
+                "name": drawn.name,
+                "mouth": drawn.mouth,
+                "motion": drawn.motion,
+                "voice": drawn.voice,
+                "speed": drawn.speed,
+            }
+        )
+        words = " ".join(prompt.split())[:PROMPT_MAX] or fields["name"]
+        async with scoped_session(self._maker, ctx) as s:
+            await self._sweep(s)
+            count = (await s.execute(text("SELECT count(*) FROM app.puppets"))).scalar_one()
+            if count >= MAX_PUPPETS:
+                raise PuppetLimit(f"The box keeps {MAX_PUPPETS} puppets; delete one first.")
+            row = (
+                await s.execute(
+                    text(
+                        "INSERT INTO app.puppets (name, prompt, rig, mouth, voice, speed, motion,"
+                        " seed) VALUES (:name, :prompt, :rig, cast(:mouth AS jsonb), :voice,"
+                        f" :speed, cast(:motion AS jsonb), :seed) RETURNING {_COLS}"
+                    ),
+                    {
+                        "name": fields["name"],
+                        "prompt": words,
+                        "rig": rig,
+                        "mouth": json.dumps(fields["mouth"]),
+                        "voice": fields["voice"],
+                        "speed": fields["speed"],
+                        "motion": json.dumps(fields["motion"]),
+                        "seed": int(drawn.seed) % 2_000_000_000,
+                    },
+                )
+            ).one()
+        stored = _row(row)
+        assert stored is not None  # sanitized above, by the same fence
+        return stored
+
+    async def update(
+        self,
+        ctx: SessionContext,
+        puppet_id: str,
+        *,
+        name: str | None = None,
+        kept: bool | None = None,
+    ) -> StoredPuppet | None:
+        sets: list[str] = ["updated_at = now()"]
+        params: dict[str, object] = {"id": puppet_id}
+        if name is not None:
+            sets.append("name = :name")
+            params["name"] = puppets.checked_fields({"name": name})["name"]
+        if kept is not None:
+            sets.append("kept = :kept")
+            params["kept"] = kept
+        async with scoped_session(self._maker, ctx) as s:
+            row = (
+                await s.execute(
+                    text(
+                        f"UPDATE app.puppets SET {', '.join(sets)}"
+                        f" WHERE id = cast(:id AS uuid) RETURNING {_COLS}"
+                    ),
+                    params,
+                )
+            ).first()
+        return _row(row) if row is not None else None
+
+    async def delete(self, ctx: SessionContext, puppet_id: str) -> bool:
+        async with scoped_session(self._maker, ctx) as s:
+            gone = await s.execute(
+                text("DELETE FROM app.puppets WHERE id = cast(:id AS uuid) RETURNING id"),
+                {"id": puppet_id},
+            )
+            return gone.first() is not None
+
+    async def sweep(self, ctx: SessionContext) -> None:
+        async with scoped_session(self._maker, ctx) as s:
+            await self._sweep(s)
+
+    @staticmethod
+    async def _sweep(s: AsyncSession) -> None:
+        await s.execute(
+            text(
+                "DELETE FROM app.puppets WHERE NOT kept"
+                f" AND created_at < now() - interval '{DRAFT_HOURS} hours'"
+            )
+        )
