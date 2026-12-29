@@ -38,7 +38,7 @@ async def test_only_a_full_owner_sees_or_writes_devices(
     maker: async_sessionmaker,  # noqa: F811
 ) -> None:
     store = SqlLanDevices(maker)
-    d = await store.add(OWNER, name="Jeff's Pixel", mac="6a:00:00:00:00:01", notify=True)
+    d = await store.add(OWNER, name="Jeff's Pixel", mac="6a:00:00:00:00:01", notify_online=False)
     await store.seen(OWNER, d, ip="192.168.1.54", at=NOW)
     dev_pid, dev_sid = await _device(maker, "phone")
     others: list[SessionContext] = [
@@ -88,8 +88,11 @@ async def test_a_stretch_opens_extends_closes_and_goes_with_the_device(
         (NOW, NOW + timedelta(seconds=30), NOW + timedelta(seconds=120)),
     ]
     assert online_seconds(spans, NOW, NOW + timedelta(seconds=330)) == 60
-    changed = await store.update(OWNER, d.id, name="Living room TV", notify=True)
-    assert changed is not None and changed.name == "Living room TV" and changed.notify
+    # New devices push both ways; each switch then changes on its own.
+    assert d.notify_offline and d.notify_online
+    changed = await store.update(OWNER, d.id, name="Living room TV", notify_offline=False)
+    assert changed is not None and changed.name == "Living room TV"
+    assert (changed.notify_offline, changed.notify_online) == (False, True)
     assert changed.offline_after_s == 60
     assert await store.remove(OWNER, d.id) is True
     async with scoped_session(maker, OWNER) as s:

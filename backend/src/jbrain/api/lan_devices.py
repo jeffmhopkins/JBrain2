@@ -93,12 +93,21 @@ class DeviceIn(BaseModel):
     offline_after_s: int = Field(
         default=DEFAULT_OFFLINE_AFTER_S, ge=MIN_OFFLINE_AFTER_S, le=MAX_WAIT_S
     )
-    notify: bool = False
+    # A push when it leaves the Wi-Fi, and when it is back on it; both on unless said.
+    notify_offline: bool | None = None
+    notify_online: bool | None = None
+    # The one switch an older PWA still sends: both ways at once, unless one is named.
+    notify: bool | None = None
 
     @field_validator("name")
     @classmethod
     def _name(cls, v: str) -> str:
         return _clean_name(v)
+
+    def pushes(self) -> tuple[bool, bool]:
+        """(notify_offline, notify_online) for a new device."""
+        off, on = _each_way(self.notify_offline, self.notify_online, self.notify)
+        return (True if off is None else off), (True if on is None else on)
 
     @field_validator("mac")
     @classmethod
@@ -112,12 +121,24 @@ class DeviceIn(BaseModel):
 class DevicePatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=60)
     offline_after_s: int | None = Field(default=None, ge=MIN_OFFLINE_AFTER_S, le=MAX_WAIT_S)
+    notify_offline: bool | None = None
+    notify_online: bool | None = None
     notify: bool | None = None
 
     @field_validator("name")
     @classmethod
     def _name(cls, v: str | None) -> str | None:
         return None if v is None else _clean_name(v)
+
+    def pushes(self) -> tuple[bool | None, bool | None]:
+        """(notify_offline, notify_online) to change; None leaves that way as it is."""
+        return _each_way(self.notify_offline, self.notify_online, self.notify)
+
+
+def _each_way(
+    offline: bool | None, online: bool | None, both: bool | None
+) -> tuple[bool | None, bool | None]:
+    return (both if offline is None else offline), (both if online is None else online)
 
 
 def span_json(s: Span) -> dict[str, Any]:
@@ -144,7 +165,8 @@ def device_json(d: Device, spans: list[Span], now: datetime, since: datetime) ->
         "private": private_mac(d.mac),
         "last_ip": d.last_ip,
         "offline_after_s": d.offline_after_s,
-        "notify": d.notify,
+        "notify_offline": d.notify_offline,
+        "notify_online": d.notify_online,
         "online": d.online,
         "state_since": d.state_since,
         "last_seen_at": d.last_seen_at,
@@ -238,13 +260,15 @@ async def device_events(request: Request, principal: OwnerDep) -> StreamingRespo
 @router.post("", status_code=201)
 async def add_device(request: Request, principal: OwnerDep, body: DeviceIn) -> dict[str, Any]:
     """Watch a device by its MAC. Its history starts at its first check."""
+    off, on = body.pushes()
     try:
         d = await store_of(request).add(
             ctx_for(principal),
             name=body.name,
             mac=body.mac,
             offline_after_s=body.offline_after_s,
-            notify=body.notify,
+            notify_offline=off,
+            notify_online=on,
         )
     except (DuplicateDeviceError, TooManyDevicesError) as exc:
         raise HTTPException(409, str(exc)) from exc
@@ -258,8 +282,14 @@ async def change_device(
 ) -> dict[str, Any]:
     store = store_of(request)
     ctx = ctx_for(principal)
+    off, on = body.pushes()
     d = await store.update(
-        ctx, device_id, name=body.name, offline_after_s=body.offline_after_s, notify=body.notify
+        ctx,
+        device_id,
+        name=body.name,
+        offline_after_s=body.offline_after_s,
+        notify_offline=off,
+        notify_online=on,
     )
     if d is None:
         raise HTTPException(404, "no such watched device")

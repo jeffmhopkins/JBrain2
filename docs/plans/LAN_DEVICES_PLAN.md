@@ -1,6 +1,6 @@
 # Home network devices — watch chosen devices come and go on the Wi-Fi
 
-> **Status:** In progress · **Last verified:** 2026-12-29 · **Waves:** L1✅ L2a🟡 L2b✅ L3✅ L4🟡 L5🟡
+> **Status:** In progress · **Last verified:** 2026-12-29 · **Waves:** L1✅ L2a🟡 L2b✅ L3✅ L4🟡 L5🟡 L6🟡
 
 The owner, 2026-12-29: "set up a way to monitor specific devices on my home network … so
 if something goes offline or when something goes back online", first with their own phone
@@ -112,7 +112,7 @@ box's link), and send forged frames. The code limits it like this, and no furthe
   with the debug token can confirm on the real box that it sees the owner's phone, before
   anything is built on it.
 - **L2a — watched devices, history and a push (🟡).** `app.lan_devices` (name, MAC, last
-  address, its own wait before offline, a push switch, its state) and `app.lan_device_spans`
+  address, its own wait before offline, a push switch (two since L6), its state) and `app.lan_device_spans`
   (one row per stretch online), both behind the location firewall with an isolation test.
   The api starts a check every 30 s (`jbrain.lanwatch.watch`): each device's last address
   only (unicast), and a subnet sweep only for one that was online and missed it, or was
@@ -218,3 +218,12 @@ box's link), and send forged frames. The code limits it like this, and no furthe
   the 2 s fast lane meanwhile. The screens' stream ends after 30 minutes and reopens, and at
   most 16 are open at once (then a 429); a burst of events is one re-read (250 ms), and the
   reopening backoff resets only after a stream has stayed up 30 s.
+- **L6 — a push switch each way (🟡).** The owner, having tried it ("It's working"): "I want
+  options for push on off and on network separate." A device's one `notify` becomes
+  `notify_offline` (*Left the Wi-Fi*) and `notify_online` (*Back on the Wi-Fi*), each copied
+  from `notify` by the migration, so every device pushes as it did until the owner changes
+  one. `watch.announce` pushes a change only when its own direction's switch is on; the
+  screen's event stream and the history are kept either way. New devices start with both on
+  (the add sheet shows both switches, on). The owner and debug routes take and return the
+  two switches; a POST or PATCH that sends only the old `notify` (an older PWA still
+  cached) sets both, and a named switch wins over it.
