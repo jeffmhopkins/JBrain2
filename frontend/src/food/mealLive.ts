@@ -8,7 +8,7 @@
 // a replayed slice or the next poll reaches its offset. Offsets are UTF-16 units, which is what
 // a JavaScript string's length counts, so the box counts them the same way.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { MealLiveEvent } from "./types";
 
@@ -92,12 +92,22 @@ export function useMealLive(
     mealId,
     text: EMPTY_LIVE,
   });
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new run reopens the stream.
+  // The open stream's run and whether it ended: a poll that brings a run the stream has already
+  // resynced to must not reopen it, which would blank the sheet and replay what it showed.
+  const open = useRef<{ run: number | null; ended: boolean }>({ run: null, ended: false });
+  const [epoch, setEpoch] = useState(0);
+  useEffect(() => {
+    if (storedRun === null) return;
+    const now = open.current;
+    if (now.ended || (now.run !== null && now.run !== storedRun)) setEpoch((e) => e + 1);
+  }, [storedRun]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new epoch reopens the stream.
   useEffect(() => {
     // A new meal, the same one estimating again, or a new run of it (a stream that already
     // ended does not restart by itself) starts from nothing: what an earlier stream held
     // belongs to an estimate that is over.
     setLive({ mealId, text: EMPTY_LIVE });
+    open.current = { run: null, ended: false };
     if (!estimating) return;
     const abort = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -112,19 +122,22 @@ export function useMealLive(
           }
           if (event.type === "unavailable") break;
           state = foldLive(state, event);
+          open.current = { run: state.run, ended: false };
           setLive({ mealId, text: state });
         }
       } catch {
         // a dropped stream is retried below; the poll carries the sheet meanwhile
       }
-      if (!ended && !abort.signal.aborted) timer = setTimeout(() => void run(), RETRY_MS);
+      if (abort.signal.aborted) return;
+      if (ended) open.current = { run: state.run, ended: true };
+      else timer = setTimeout(() => void run(), RETRY_MS);
     };
     void run();
     return () => {
       abort.abort();
       clearTimeout(timer);
     };
-  }, [mealId, estimating, storedRun]);
+  }, [mealId, estimating, epoch]);
   if (!estimating || live.mealId !== mealId) return stored;
   return shownText(stored, storedRun, live.text);
 }

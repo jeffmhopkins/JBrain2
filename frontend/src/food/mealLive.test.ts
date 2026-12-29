@@ -168,6 +168,21 @@ describe("useMealLive", () => {
     expect(result.current).toBe("Noodles");
   });
 
+  it("keeps a stream that already resynced to the run the poll brings", async () => {
+    const spy = feed([
+      { type: "snapshot", run: 1, text: "Soup" },
+      { type: "snapshot", run: 2, text: "Noodles" },
+    ]);
+    const { result, rerender } = renderHook(({ run }) => useMealLive("m", true, "", run), {
+      initialProps: { run: 1 },
+    });
+    await act(async () => {});
+    rerender({ run: 2 });
+    await act(async () => {});
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(result.current).toBe("Noodles");
+  });
+
   it("shows the stored account, not the old stream, once a retext moves the run on", async () => {
     feed([{ type: "snapshot", run: 1, text: "Two eggs" }]);
     const { result, rerender } = renderHook(({ run }) => useMealLive("m", true, "", run), {

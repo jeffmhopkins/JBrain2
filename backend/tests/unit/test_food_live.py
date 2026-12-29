@@ -5,6 +5,8 @@ exactly what it keeps, and a hub that hands each sheet only its own meal."""
 import asyncio
 from typing import Any
 
+import pytest
+
 from jbrain.food import analyze as an
 from jbrain.food import live
 from tests.unit.test_food_estimate import CTX
@@ -198,3 +200,82 @@ async def test_the_trace_hands_the_live_view_utf16_offsets() -> None:
     trace.think(", two slices")
     assert sink.pushed == [(0, "🍕 pizza"), (8, ", two slices")]
     assert trace.text == "🍕 pizza, two slices"
+
+
+def test_a_lone_surrogate_counts_as_its_one_unit() -> None:
+    """A model's pair cut in two is still one JavaScript unit, not an encode error."""
+    assert live.units("a\ud83c") == 2
+
+
+class _Driver:
+    def __init__(self, unlisten_hangs: bool) -> None:
+        self.unlisten_hangs = unlisten_hangs
+        self.on_close: Any = None
+        self.unlistened = False
+
+    async def add_listener(self, _channel: str, _cb: Any) -> None:
+        return None
+
+    def add_termination_listener(self, cb: Any) -> None:
+        self.on_close = cb
+
+    def remove_termination_listener(self, _cb: Any) -> None:
+        return None
+
+    async def remove_listener(self, _channel: str, _cb: Any) -> None:
+        self.unlistened = True
+        if self.unlisten_hangs:
+            await asyncio.Event().wait()
+
+
+class _Conn:
+    def __init__(self, driver: _Driver) -> None:
+        self.driver = driver
+        self.invalidated = False
+
+    async def __aenter__(self) -> "_Conn":
+        return self
+
+    async def __aexit__(self, *_: object) -> None:
+        return None
+
+    async def get_raw_connection(self) -> Any:
+        return type("Raw", (), {"driver_connection": self.driver})()
+
+    async def invalidate(self) -> None:
+        self.invalidated = True
+
+
+class _Engine:
+    def __init__(self, conn: _Conn) -> None:
+        self.conn = conn
+
+    def connect(self) -> _Conn:
+        return self.conn
+
+
+async def test_a_lost_listen_socket_is_never_unlistened_over() -> None:
+    """UNLISTEN on a dead socket could hang forever and hold the relisten up."""
+    driver = _Driver(unlisten_hangs=True)
+    conn = _Conn(driver)
+    hub = live.LiveHub(_Engine(conn))  # type: ignore[arg-type]
+    hub._persistent = True
+    held = asyncio.create_task(hub._hold())
+    await hub.ready(1)
+    driver.on_close(None)
+    with pytest.raises(ConnectionError):
+        await asyncio.wait_for(held, 2)
+    assert not driver.unlistened and conn.invalidated
+
+
+async def test_a_hung_unlisten_on_a_live_socket_gives_up(monkeypatch: Any) -> None:
+    monkeypatch.setattr(live, "RELISTEN_S", 0.05)
+    driver = _Driver(unlisten_hangs=True)
+    conn = _Conn(driver)
+    hub = live.LiveHub(_Engine(conn))  # type: ignore[arg-type]
+    hub._subscribers[asyncio.Queue()] = "m"
+    held = asyncio.create_task(hub._hold())
+    await hub.ready(1)
+    hub._subscribers.clear()
+    await asyncio.wait_for(held, 2)
+    assert driver.unlistened and not conn.invalidated

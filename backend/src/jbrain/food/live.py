@@ -82,7 +82,9 @@ class Slice:
 def units(text_: str) -> int:
     """`text_`'s length as the sheet counts it: JavaScript strings are UTF-16, so an emoji is
     two there and one here, and every offset on the wire is in the sheet's units."""
-    return len(text_.encode("utf-16-le")) // 2
+    # surrogatepass: a lone surrogate (a pair cut by a model) counts as the one unit it is in
+    # JavaScript, rather than raising here.
+    return len(text_.encode("utf-16-le", "surrogatepass")) // 2
 
 
 def split(piece: Slice) -> list[Slice]:
@@ -311,8 +313,13 @@ class LiveHub:
             finally:
                 with contextlib.suppress(Exception):
                     driver.remove_termination_listener(on_close)
-                with contextlib.suppress(Exception):
-                    await driver.remove_listener(CHANNEL, on_notify)
+                # UNLISTEN over a lost socket could wait on it for good and hold up the relisten;
+                # the invalidate below drops the listener with the connection anyway.
+                if not lost.is_set():
+                    with contextlib.suppress(Exception):
+                        await asyncio.wait_for(
+                            driver.remove_listener(CHANNEL, on_notify), timeout=RELISTEN_S
+                        )
                 if lost.is_set():
                     # Never back into the pool: the socket under it is gone.
                     with contextlib.suppress(Exception):
