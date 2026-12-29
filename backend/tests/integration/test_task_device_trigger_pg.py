@@ -142,6 +142,7 @@ async def test_a_device_task_reads_each_change_of_its_device_once(
     await _offline(store, owner, phone, off_at)
     (went,) = await _claimed(repo, owner, left)
     assert went.noticed_at == off_at and went.last_seen_at == on_at + timedelta(seconds=30)
+    assert went.offline_after_s == phone.offline_after_s
     assert await _claimed(repo, owner, left) == []
 
     # Off and on twice before a tick reads it: the newest one.
@@ -152,12 +153,18 @@ async def test_a_device_task_reads_each_change_of_its_device_once(
     (latest,) = await _claimed(repo, owner, left)
     assert latest.noticed_at == t0 + timedelta(minutes=26)
 
-    # Disabled, it reads nothing; switched back on, it reads from then.
-    await _online(store, owner, phone, t0 + timedelta(minutes=30))
+    # A change made while the task is paused isn't read after it is switched back on, but the
+    # next one is.
     await repo.update(owner, back.id, enabled=False)
+    await _online(store, owner, phone, t0 + timedelta(minutes=30))
     assert await _claimed(repo, owner, back) == []
     await repo.update(owner, back.id, enabled=True)
     assert await _claimed(repo, owner, back) == []
+    await _offline(store, owner, phone, datetime.now(UTC) + timedelta(seconds=5))
+    again = datetime.now(UTC) + timedelta(seconds=10)
+    await _online(store, owner, phone, again)
+    (resumed,) = await _claimed(repo, owner, back)
+    assert resumed.noticed_at == again and resumed.offline_after_s == phone.offline_after_s
 
 
 async def test_re_aiming_a_device_task_starts_it_over(maker: async_sessionmaker) -> None:

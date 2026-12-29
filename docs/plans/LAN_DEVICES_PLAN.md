@@ -71,11 +71,14 @@ any other device leaves the sidecar, and nothing is stored about them.
   stretch opened past it is "online", one closed past it is "offline", so a change made
   while the api restarted is still read after. The LAN watch wakes the tick when it records a
   change, so the run starts within seconds. It runs when the box noticed the change under 15
-  minutes ago and the task didn't run in the last 2 (short, since the device's own wait is
-  what rides out a flaky phone, and the owner's test is the Wi-Fi off and on a few times),
-  and only when the task may follow location, as a place task: a Jerv task's *My location
+  minutes ago, for "offline" only when that was within 3 minutes past the device's own wait
+  of when it was last seen (a box back from an outage closes a stretch hours late), and only
+  when the task may follow location, as a place task: a Jerv task's *My location
   history*, a Brain task's location scope; the API refuses it otherwise, and refuses a device
-  that isn't watched. Arming, re-aiming or re-enabling one starts its cursor then. The run
+  that isn't watched (a task whose device was removed stays editable and never fires).
+  There is no cooldown: the cursor reads each change once, the device's own wait rides out a
+  flaky phone, and the owner's test is the Wi-Fi off and on a few times, each of which should
+  run. Arming, re-aiming or re-enabling one starts its cursor then. The run
   is told the device, which way, and when the box noticed and last saw it, on the task's
   clock. The Tasks list heads one "When a device goes offline" / "comes back online"; the
   editor for it is L3's.

@@ -482,6 +482,7 @@ from jbrain.tasks.attachments import ArtifactCopier, RunFiles, TaskAttachmentRep
 from jbrain.tasks.repo import TaskGroupRepo, TaskRepo, TaskRunRepo
 from jbrain.tasks.runner import LoopTurnExecutor, TaskRunner
 from jbrain.tasks.scheduler import _owner_principal_id, run_tasks_loop
+from jbrain.tasks.scheduler import waker as tasks_waker
 from jbrain.theme_backgrounds import NIGHTLY_SPEC as THEME_BACKGROUNDS_SPEC
 from jbrain.theme_backgrounds import BackgroundPainter, SqlPictureRows
 from jbrain.theme_store import ThemeStore
@@ -2543,10 +2544,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # The owner's location sharing switch, as the Tile listener's.
             return (await app.state.location_app_source.sharing(ctx, now)).allows(now)
 
-        async def _lan_changed(_ctx: SessionContext, _changes: list[lan_watch.Change]) -> None:
-            # Only a nudge: the tick reads the change from the stored history itself.
-            tasks_wake.set()
-
         lan_watch_task = asyncio.create_task(
             lan_watch.run_loop(
                 app.state.lan_devices,
@@ -2555,7 +2552,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 bus=app.state.notify_bus,
                 timezone=app.state.settings_store.owner_timezone,
                 allowed=_lan_allowed,
-                on_changes=_lan_changed,
+                on_changes=tasks_waker(tasks_wake),
             )
         )
         # The box updating itself at five when its Ops → Updates switch is on (box_updates).

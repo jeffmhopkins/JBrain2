@@ -1048,8 +1048,8 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   same way on a **watched home-network device going offline or coming back** (`on_device`,
   migration 0423, `tasks/device_trigger.py`, docs/plans/LAN_DEVICES_PLAN.md L2b): its cursor
   `device_seen_at` reads the device's `app.lan_device_spans`, the LAN watch wakes the tick on a
-  change, and the same location allowance gates it (fresh under 15 minutes, a 2-minute
-  cooldown). A place task can
+  change, and the same location allowance gates it (fresh under 15 minutes, an "offline"
+  decided on time, no cooldown). A place task can
   instead name one of the owner's linked Tiles (`place_tile_uuid`, migration 0409): it then reads
   that Tile's `location.tile_transition` events (`tile_trackers/places.py`), needs no device,
   and its run is told which Tile moved (docs/plans/TILE_TRACKERS_PLAN.md T6). A place task can

@@ -275,23 +275,30 @@ class DeviceChange:
     device_name: str
     noticed_at: datetime
     last_seen_at: datetime
+    # The device's own wait before it counts as offline, so a departure decided long after
+    # it (the box was down) can be told from one decided on time.
+    offline_after_s: int = 0
 
 
 # A device's newest change of the task's direction past its cursor: a stretch online opened
 # (online) or closed (offline). `newest` is what the cursor moves to; the box wrote both
 # times itself, so no device's clock can date one ahead.
 _DEVICE_ONLINE_SQL = text(
-    "SELECT s.online_at AS newest, s.online_at AS noticed_at, s.last_seen_at, d.name"
+    "SELECT s.online_at AS newest, s.online_at AS noticed_at, s.last_seen_at, d.name,"
+    "   d.offline_after_s"
     " FROM app.lan_device_spans s JOIN app.lan_devices d ON d.id = s.device_id"
     " WHERE s.device_id = :device AND s.online_at > :seen"
     " ORDER BY s.online_at DESC LIMIT 1"
 )
+# Stretches never overlap and only the newest can be open, so the newest closed one is the
+# newest by `online_at`: that walks the (device_id, online_at DESC) index for one row, and
+# whether it closed past the cursor is checked on that row.
 _DEVICE_OFFLINE_SQL = text(
     "SELECT s.closed_at AS newest, s.closed_at AS noticed_at, s.offline_at AS last_seen_at,"
-    "   d.name"
+    "   d.name, d.offline_after_s"
     " FROM app.lan_device_spans s JOIN app.lan_devices d ON d.id = s.device_id"
-    " WHERE s.device_id = :device AND s.closed_at > :seen"
-    " ORDER BY s.closed_at DESC LIMIT 1"
+    " WHERE s.device_id = :device AND s.closed_at IS NOT NULL"
+    " ORDER BY s.online_at DESC LIMIT 1"
 )
 
 
@@ -681,9 +688,9 @@ class TaskRepo:
                     sql = _DEVICE_OFFLINE_SQL
                 else:
                     continue
-                params = {"device": row.device_id, "seen": row.device_seen_at or _BEFORE_ANY}
-                hit = (await session.execute(sql, params)).first()
-                if hit is None:
+                seen = row.device_seen_at or _BEFORE_ANY
+                hit = (await session.execute(sql, {"device": row.device_id, "seen": seen})).first()
+                if hit is None or hit.newest <= seen:
                     continue
                 row.device_seen_at = hit.newest
                 found.append(
@@ -692,6 +699,7 @@ class TaskRepo:
                         device_name=hit.name,
                         noticed_at=hit.noticed_at,
                         last_seen_at=hit.last_seen_at,
+                        offline_after_s=int(hit.offline_after_s),
                     )
                 )
         return found

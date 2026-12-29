@@ -835,6 +835,26 @@ describe("TasksScreen", () => {
     expect(body?.device_transition).toBe("online");
   });
 
+  it("still saves a device task whose device is no longer watched", async () => {
+    const task = {
+      ...COMMAND_TASK,
+      name: "Old phone",
+      schedule_kind: "on_device" as const,
+      command_word: null,
+      device_id: null,
+      device_transition: "offline" as const,
+    };
+    const replace = vi.spyOn(api, "replaceTask").mockResolvedValue(task);
+    mount([task]);
+    fireEvent.click(await screen.findByText("Old phone"));
+    fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
+    fireEvent.click(screen.getByText("Save changes"));
+    await waitFor(() => expect(replace).toHaveBeenCalled());
+    const body = replace.mock.calls[0]?.[1];
+    expect(body?.schedule_kind).toBe("on_device");
+    expect(body?.device_id).toBeNull();
+  });
+
   it("saves a place trigger with its place and direction, and turns on location", async () => {
     vi.spyOn(api, "listLocationPlaces").mockResolvedValue(PLACES);
     const createTask = vi.spyOn(api, "createTask").mockResolvedValue(COMMAND_TASK);

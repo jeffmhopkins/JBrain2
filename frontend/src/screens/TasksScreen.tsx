@@ -1410,9 +1410,10 @@ function Editor({ draft, onChange, onClose, onSave, saving }: EditorProps) {
     set({ kind: "on_place", ...placeYes(draft.agent) });
   }
   // Only Jerv and Brain can hold the owner's yes to follow his location, so switching a place
-  // task to another agent drops the trigger, and switching between the two carries the yes over.
+  // or device task to another agent drops the trigger, and switching between the two carries
+  // the yes over (a device's comings and goings are location data too).
   function pickAgent(agent: TaskAgent): void {
-    if (draft.kind !== "on_place") set({ agent });
+    if (draft.kind !== "on_place" && draft.kind !== "on_device") set({ agent });
     else if (PLACE_AGENTS.includes(agent)) set({ agent, ...placeYes(agent) });
     else set({ agent, kind: "on_demand" });
   }

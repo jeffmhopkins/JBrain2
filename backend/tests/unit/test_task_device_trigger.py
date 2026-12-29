@@ -47,13 +47,20 @@ def _task(**over: object) -> TaskInfo:
     return TaskInfo(**base)  # type: ignore[arg-type]
 
 
-def _change(task: TaskInfo | None = None, *, ago: float = 30.0, name: str = "Jeff's Pixel"):  # type: ignore[no-untyped-def]
+def _change(  # type: ignore[no-untyped-def]
+    task: TaskInfo | None = None,
+    *,
+    ago: float = 30.0,
+    name: str = "Jeff's Pixel",
+    lag: float = 300.0,
+):
     noticed = NOW - timedelta(seconds=ago)
     return DeviceChange(
         task=task or _task(),
         device_name=name,
         noticed_at=noticed,
-        last_seen_at=noticed - timedelta(minutes=5),
+        last_seen_at=noticed - timedelta(seconds=lag),
+        offline_after_s=300,
     )
 
 
@@ -66,13 +73,22 @@ def test_a_stale_change_never_announces_an_old_departure() -> None:
     assert not device_trigger.fires(_change(ago=device_trigger.FRESH_S + 1), now=NOW)
 
 
-def test_a_task_that_just_ran_does_not_fire_twice_but_a_retest_minutes_later_does() -> None:
-    just = _task(last_run_at=NOW - timedelta(seconds=device_trigger.COOLDOWN_S - 5))
-    assert not device_trigger.fires(_change(just), now=NOW)
-    # The owner turning the Wi-Fi off and on again a few minutes on gets the next one.
-    later = _task(last_run_at=NOW - timedelta(seconds=device_trigger.COOLDOWN_S + 5))
-    assert device_trigger.fires(_change(later), now=NOW)
-    assert device_trigger.COOLDOWN_S <= 5 * 60
+def test_a_task_that_just_ran_still_fires_on_the_next_change() -> None:
+    # The owner turning the Wi-Fi off and on again: every change runs. The cursor is what
+    # keeps one change from running twice.
+    just = _task(last_run_at=NOW - timedelta(seconds=5))
+    assert device_trigger.fires(_change(just), now=NOW)
+
+
+def test_a_departure_decided_long_after_it_happened_is_let_go() -> None:
+    # The box was down: back up, it closes the stretch at once, hours after the phone left.
+    late = 300 + device_trigger.LATE_S + 1
+    assert not device_trigger.fires(_change(lag=late), now=NOW)
+    # Decided on time, within a few checks of the wait.
+    assert device_trigger.fires(_change(lag=300 + 45), now=NOW)
+    # Coming back online is timed by the box seeing it, so the lag doesn't apply.
+    back = _task(device_transition="online")
+    assert device_trigger.fires(_change(back, lag=0), now=NOW)
 
 
 @pytest.mark.parametrize(
@@ -209,3 +225,10 @@ async def test_without_a_wake_the_loop_waits_its_interval(monkeypatch: pytest.Mo
         loop.cancel()
         with pytest.raises(asyncio.CancelledError):
             await loop
+
+
+@pytest.mark.asyncio
+async def test_the_lan_watchs_change_callback_wakes_the_tick() -> None:
+    wake = asyncio.Event()
+    await scheduler.waker(wake)(None, [])  # type: ignore[arg-type]
+    assert wake.is_set()

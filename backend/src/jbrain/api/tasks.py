@@ -240,8 +240,10 @@ class TaskBody(BaseModel):
             self.run_at = None
             self.schedule_days = []
         elif self.schedule_kind == "on_device":
-            if self.device_id is None or self.device_transition is None:
-                raise ValueError("a device trigger needs a device and offline or online")
+            # The device itself is checked by the route (`_checked_device`): an edit of a task
+            # whose device was removed may save without one.
+            if self.device_transition is None:
+                raise ValueError("a device trigger needs offline or online")
             # A device's comings and goings are location data, as a place crossing is.
             if self.agent not in ("jerv", "curator"):
                 raise ValueError("a device trigger runs only as Jerv or Curator")
@@ -548,13 +550,19 @@ def _check_place(body: TaskBody, allowances: TaskAllowances) -> TaskAllowances:
 
 
 async def _checked_device(
-    request: Request, principal: PrincipalInfo, body: TaskBody, kept: str | None = None
+    request: Request, principal: PrincipalInfo, body: TaskBody, existing: TaskInfo | None = None
 ) -> str | None:
     """A device task names a device the owner watches: an unknown id would never fire and
-    would look armed. One the task already names passes (`kept`), so its name and prompt
-    stay editable."""
-    if body.device_id is None:
+    would look armed. The device the task already names passes, so its name and prompt stay
+    editable; and so does none, on a device task whose device the owner stopped watching (it
+    stays a task that never fires, as the list says, until it is pointed at another)."""
+    if body.schedule_kind != "on_device":
         return None
+    kept = existing.device_id if existing and existing.schedule_kind == "on_device" else None
+    if body.device_id is None:
+        if existing is not None and existing.schedule_kind == "on_device" and kept is None:
+            return None
+        raise HTTPException(status_code=422, detail="A device trigger needs a device.")
     wanted = str(body.device_id)
     if wanted == kept:
         return wanted
@@ -669,7 +677,7 @@ async def replace_task(
         place_entity_id=str(body.place_entity_id) if body.place_entity_id else None,
         place_transition=body.place_transition,
         place_tile_uuid=await _checked_tile(request, principal, body, existing.place_tile_uuid),
-        device_id=await _checked_device(request, principal, body, existing.device_id),
+        device_id=await _checked_device(request, principal, body, existing),
         device_transition=body.device_transition,
         **({"allowances": allowances} if writes_allowances else {}),
         **(

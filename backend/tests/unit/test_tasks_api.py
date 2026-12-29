@@ -802,11 +802,9 @@ def _device_request(repo: FakeRepo, *ids: str) -> SimpleNamespace:
     return req
 
 
-def test_a_device_trigger_needs_a_device_and_a_direction() -> None:
+def test_a_device_trigger_needs_a_direction() -> None:
     with pytest.raises(ValidationError):
         _body(prompt="x", schedule_kind="on_device", device_id=_DEVICE)
-    with pytest.raises(ValidationError):
-        _body(prompt="x", schedule_kind="on_device", device_transition="offline")
     with pytest.raises(ValidationError):
         _body(prompt="x", schedule_kind="on_device", device_id=_DEVICE, device_transition="gone")
     with pytest.raises(ValidationError):
@@ -845,6 +843,13 @@ async def test_a_device_task_needs_the_yes_to_follow_location_and_a_watched_devi
     assert refused.value.detail.startswith("A device trigger needs My location history")
 
     allowed = bare.model_copy(update={"allowances": {"tools_on": ["location"]}})
+    nowhere = allowed.model_copy(update={"device_id": None})
+    with pytest.raises(HTTPException) as missing:
+        await tasks_api.create_task(_device_request(repo, _DEVICE), PRINCIPAL, nowhere)  # type: ignore[arg-type]
+    assert missing.value.detail == "A device trigger needs a device."
+    # An ordinary task can't become a device task without one either.
+    with pytest.raises(HTTPException):
+        await tasks_api.replace_task(_device_request(repo, _DEVICE), PRINCIPAL, "task-1", nowhere)  # type: ignore[arg-type]
     with pytest.raises(HTTPException) as unknown:
         await tasks_api.create_task(_device_request(repo), PRINCIPAL, allowed)  # type: ignore[arg-type]
     assert unknown.value.status_code == 422 and "isn't watched" in unknown.value.detail
@@ -893,3 +898,25 @@ def test_the_card_reads_a_device_task_back() -> None:
         _task(schedule_kind="on_device", device_id=_DEVICE, device_transition="online")
     )
     assert out.device_id == _DEVICE and out.device_transition == "online"
+
+
+@pytest.mark.asyncio
+async def test_a_task_whose_device_was_removed_stays_editable() -> None:
+    class Orphan(RecordingRepo):
+        async def get(self, ctx, task_id):  # type: ignore[no-untyped-def]
+            return _task(
+                id=task_id,
+                schedule_kind="on_device",
+                device_id=None,
+                device_transition="offline",
+                allowances=TaskAllowances(tools_on=("location",)),
+            )
+
+    repo = Orphan()
+    body = _body(prompt="renamed", schedule_kind="on_device", device_transition="offline")
+    await tasks_api.replace_task(_device_request(repo), PRINCIPAL, "task-1", body)  # type: ignore[arg-type]
+    assert repo.fields["device_id"] is None and repo.fields["prompt"] == "renamed"
+    # Pointed at a device that is watched, it is armed again.
+    aimed = body.model_copy(update={"device_id": _DEVICE})
+    await tasks_api.replace_task(_device_request(repo, _DEVICE), PRINCIPAL, "task-1", aimed)  # type: ignore[arg-type]
+    assert repo.fields["device_id"] == _DEVICE

@@ -12,6 +12,7 @@ runner needs (sessions/runs are owner-only). A fresh box with no owner is a no-o
 
 import asyncio
 import contextlib
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime
 
 import structlog
@@ -94,6 +95,18 @@ async def tasks_tick(
         await repo.mark_ran(task_owner, change.task.id, at=now)
         started.append(info.id)
     return started
+
+
+def waker(
+    wake: asyncio.Event,
+) -> Callable[[SessionContext, Sequence[object]], Awaitable[None]]:
+    """The LAN watch's `on_changes`: start the next tick now. Only a nudge, since the tick
+    reads each change from the stored history itself."""
+
+    async def poke(_ctx: SessionContext, _changes: Sequence[object]) -> None:
+        wake.set()
+
+    return poke
 
 
 async def run_tasks_loop(

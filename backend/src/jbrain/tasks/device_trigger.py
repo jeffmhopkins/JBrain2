@@ -11,11 +11,15 @@ seconds rather than at the next minute.
 A change still runs a task only when:
 - the box noticed it recently (`FRESH_S`): a tick that was down for an hour must not run
   "Jeff's phone left" for a departure long over;
-- the task did not just run (`COOLDOWN_S`), a guard against a double fire. It is short: the
-  device's own wait before offline is what rides out a phone on the edge of the Wi-Fi, and
-  the owner testing it turns the Wi-Fi off and on a few times in a row;
+- for "offline", the box decided it on time (`LATE_S` past the device's own wait): a box
+  back from an outage closes a stretch the moment it looks, so a fresh `noticed_at` can sit
+  on a departure hours old;
 - the task may follow the owner's location (`place_trigger.follows_location`): whether the
   household's phones are home is location data, as a place crossing is.
+
+There is no cooldown, unlike a place task: the cursor reads each change once, and the
+device's own wait before offline is what rides out a phone on the edge of the Wi-Fi. The
+owner's test is the Wi-Fi off and on a few times in a row, and every change should run.
 """
 
 from datetime import datetime
@@ -30,7 +34,9 @@ from jbrain.tasks.repo import DeviceChange, TaskRepo
 log = structlog.get_logger()
 
 FRESH_S = 15 * 60
-COOLDOWN_S = 2 * 60
+# A few checks' worth past the wait: an online device that misses is swept for at once, so
+# on a box that kept running the decision lands within a check or two of the wait.
+LATE_S = 3 * 60
 TRIGGER = "device"
 
 
@@ -67,12 +73,17 @@ def fires(change: DeviceChange, *, now: datetime) -> bool:
     if (now - change.noticed_at).total_seconds() > FRESH_S:
         log.info("task.device_stale", task_id=task.id)
         return False
-    last = task.last_run_at
-    return last is None or (now - last).total_seconds() > COOLDOWN_S
+    if task.device_transition == "offline":
+        lag = (change.noticed_at - change.last_seen_at).total_seconds()
+        if lag > change.offline_after_s + LATE_S:
+            log.info("task.device_decided_late", task_id=task.id, lag_s=int(lag))
+            return False
+    return True
 
 
 async def due_changes(
     repo: TaskRepo, owner_ctx: SessionContext, *, now: datetime
 ) -> list[DeviceChange]:
-    """The device changes that run a task this tick. A read change is spent either way."""
+    """The device changes that run a task this tick. A read change is spent either way;
+    `fires` logs each it lets go."""
     return [c for c in await repo.claim_device_changes(owner_ctx) if fires(c, now=now)]
