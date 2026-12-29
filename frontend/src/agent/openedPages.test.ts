@@ -29,5 +29,8 @@ describe("openedPages", () => {
     expect(openedPages([{ ...fetched, ok: false }]).has(pageKey("http://old.example/a"))).toBe(
       false,
     );
+    // A paywall or a 404 is an ordinary result: the call is ok, but no page was read.
+    const blocked = { ...fetched, ok: true, webSources: [] };
+    expect(openedPages([blocked]).has(pageKey("http://old.example/a"))).toBe(false);
   });
 });

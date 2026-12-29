@@ -20,12 +20,17 @@ interface Step {
 }
 
 /** The pages the given tool steps opened and read: every source a tool marked read, and the
- * address a working web_fetch was sent to, since its source carries the page's address after
- * redirects and a citation may name the search hit that led there. */
+ * address a web_fetch that read its page was sent to, since its source carries the page's
+ * address after redirects and a citation may name the search hit that led there. A fetch
+ * that came back with no read page (a paywall, a 404, a refusal, all ordinary results with
+ * `ok` true) read nothing, and that is the case the mark is for. */
 export function openedPages(tools: readonly Step[]): Set<string> {
   const keys = tools.flatMap((t) => [
     ...(t.webSources ?? []).filter((w) => w.read).map((w) => pageKey(w.url)),
-    ...(t.name === "web_fetch" && t.ok && typeof t.args?.url === "string"
+    ...(t.name === "web_fetch" &&
+    t.ok &&
+    (t.webSources ?? []).some((w) => w.read) &&
+    typeof t.args?.url === "string"
       ? [pageKey(t.args.url)]
       : []),
   ]);
