@@ -783,3 +783,140 @@ async def test_a_rules_tile_check_names_a_linked_tile() -> None:
     with pytest.raises(HTTPException) as refused:
         await tasks_api.create_task(req, PRINCIPAL, _place_body(conditions=stranger))  # type: ignore[arg-type]
     assert "isn't linked" in refused.value.detail
+
+
+_DEVICE = "22222222-2222-4222-8222-222222222222"
+
+
+class FakeLanDevices:
+    def __init__(self, *ids: str) -> None:
+        self.ids = set(ids)
+
+    async def get(self, ctx, device_id):  # type: ignore[no-untyped-def]
+        return object() if device_id in self.ids else None
+
+
+def _device_request(repo: FakeRepo, *ids: str) -> SimpleNamespace:
+    req = _request(repo)
+    req.app.state.lan_devices = FakeLanDevices(*ids)
+    return req
+
+
+def test_a_device_trigger_needs_a_direction() -> None:
+    with pytest.raises(ValidationError):
+        _body(prompt="x", schedule_kind="on_device", device_id=_DEVICE)
+    with pytest.raises(ValidationError):
+        _body(prompt="x", schedule_kind="on_device", device_id=_DEVICE, device_transition="gone")
+    with pytest.raises(ValidationError):
+        _body(
+            prompt="x",
+            agent="teacher",
+            schedule_kind="on_device",
+            device_id=_DEVICE,
+            device_transition="online",
+        )
+    body = _body(
+        prompt="x",
+        schedule_kind="on_device",
+        device_id=_DEVICE,
+        device_transition="online",
+        schedule_time="07:00",
+        place_entity_id=_PLACE,
+        place_transition="enter",
+    )
+    assert body.schedule_time is None and body.device_transition == "online"
+    assert body.place_entity_id is None and body.place_transition is None
+    # Another kind drops the device, so nothing stays armed.
+    other = _body(prompt="x", device_id=_DEVICE, device_transition="offline")
+    assert other.device_id is None and other.device_transition is None
+
+
+@pytest.mark.asyncio
+async def test_a_device_task_needs_the_yes_to_follow_location_and_a_watched_device() -> None:
+    repo = RecordingRepo()
+    bare = _body(
+        prompt="x", schedule_kind="on_device", device_id=_DEVICE, device_transition="offline"
+    )
+    with pytest.raises(HTTPException) as refused:
+        await tasks_api.create_task(_device_request(repo, _DEVICE), PRINCIPAL, bare)  # type: ignore[arg-type]
+    assert refused.value.status_code == 422
+    assert refused.value.detail.startswith("A device trigger needs My location history")
+
+    allowed = bare.model_copy(update={"allowances": {"tools_on": ["location"]}})
+    nowhere = allowed.model_copy(update={"device_id": None})
+    with pytest.raises(HTTPException) as missing:
+        await tasks_api.create_task(_device_request(repo, _DEVICE), PRINCIPAL, nowhere)  # type: ignore[arg-type]
+    assert missing.value.detail == "A device trigger needs a device."
+    # An ordinary task can't become a device task without one either.
+    with pytest.raises(HTTPException):
+        await tasks_api.replace_task(_device_request(repo, _DEVICE), PRINCIPAL, "task-1", nowhere)  # type: ignore[arg-type]
+    with pytest.raises(HTTPException) as unknown:
+        await tasks_api.create_task(_device_request(repo), PRINCIPAL, allowed)  # type: ignore[arg-type]
+    assert unknown.value.status_code == 422 and "isn't watched" in unknown.value.detail
+
+    await tasks_api.create_task(_device_request(repo, _DEVICE), PRINCIPAL, allowed)  # type: ignore[arg-type]
+    assert repo.fields["device_id"] == _DEVICE
+    assert repo.fields["device_transition"] == "offline"
+
+    brain = _body(
+        prompt="x",
+        agent="curator",
+        schedule_kind="on_device",
+        device_id=_DEVICE,
+        device_transition="online",
+    )
+    with pytest.raises(HTTPException) as scope:
+        await tasks_api.create_task(_device_request(repo, _DEVICE), PRINCIPAL, brain)  # type: ignore[arg-type]
+    assert scope.value.detail == "A device trigger needs the location scope turned on."
+
+
+@pytest.mark.asyncio
+async def test_an_edit_keeping_its_device_saves_and_another_kind_clears_it() -> None:
+    class KeepsDevice(RecordingRepo):
+        async def get(self, ctx, task_id):  # type: ignore[no-untyped-def]
+            return _task(
+                id=task_id,
+                schedule_kind="on_device",
+                device_id=_DEVICE,
+                device_transition="offline",
+                allowances=TaskAllowances(tools_on=("location",)),
+            )
+
+    repo = KeepsDevice()
+    body = _body(
+        prompt="renamed", schedule_kind="on_device", device_id=_DEVICE, device_transition="online"
+    )
+    # No longer in the watch list, but it is the task's own: the edit still saves.
+    await tasks_api.replace_task(_device_request(repo), PRINCIPAL, "task-1", body)  # type: ignore[arg-type]
+    assert repo.fields["device_id"] == _DEVICE and repo.fields["device_transition"] == "online"
+    await tasks_api.replace_task(_device_request(repo), PRINCIPAL, "task-1", TaskBody(prompt="x"))  # type: ignore[arg-type]
+    assert repo.fields["device_id"] is None and repo.fields["device_transition"] is None
+
+
+def test_the_card_reads_a_device_task_back() -> None:
+    out = tasks_api.TaskOut.of(
+        _task(schedule_kind="on_device", device_id=_DEVICE, device_transition="online")
+    )
+    assert out.device_id == _DEVICE and out.device_transition == "online"
+
+
+@pytest.mark.asyncio
+async def test_a_task_whose_device_was_removed_stays_editable() -> None:
+    class Orphan(RecordingRepo):
+        async def get(self, ctx, task_id):  # type: ignore[no-untyped-def]
+            return _task(
+                id=task_id,
+                schedule_kind="on_device",
+                device_id=None,
+                device_transition="offline",
+                allowances=TaskAllowances(tools_on=("location",)),
+            )
+
+    repo = Orphan()
+    body = _body(prompt="renamed", schedule_kind="on_device", device_transition="offline")
+    await tasks_api.replace_task(_device_request(repo), PRINCIPAL, "task-1", body)  # type: ignore[arg-type]
+    assert repo.fields["device_id"] is None and repo.fields["prompt"] == "renamed"
+    # Pointed at a device that is watched, it is armed again.
+    aimed = body.model_copy(update={"device_id": _DEVICE})
+    await tasks_api.replace_task(_device_request(repo, _DEVICE), PRINCIPAL, "task-1", aimed)  # type: ignore[arg-type]
+    assert repo.fields["device_id"] == _DEVICE

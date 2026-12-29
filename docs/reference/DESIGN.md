@@ -7498,6 +7498,53 @@ so **devices lead**, ranked by how much of their recent traffic was refused.
   apart; rows are not tappable), and nothing using it yet (steel: Spectrum's router keeps
   DNS for itself, so it says to set DNS by hand on a TV, with the box's own address).
 
+## Home network — watched devices (owner's pick C, "Timeline lanes", 2026-12-29 — binding mock: `docs/mocks/lan-devices/c-timeline-lanes.html`; rivals A "folded list" and B "ring cards" retained there; plan `docs/plans/LAN_DEVICES_PLAN.md` L3)
+
+The owner watches a few chosen devices come and go on the home Wi-Fi (their own phone first, to
+test with the Wi-Fi off and on). Built at the **top** of the Home network screen, above the DNS
+part, whose banners stay with it (`screens/LanDevices.tsx`, `screens/LanStrip.tsx`).
+
+- **One clock for every device.** *Watched devices* with a *24 h | 7 days* `PickOne`; one card
+  holds the axis (*6 AM · noon · 6 PM · now*, or the day names), every device as a lane (dot,
+  name, *Online 2 h 10 min* in its tone, *· 67%* faint, an 18 px strip), hairlines behind at
+  each tick or midnight and a 2 px steel **now** line at the right edge. Strip colors: green
+  answered, rose at 0.32 checked and absent, the surface before it was watched and after now,
+  amber from the check it just missed (*Missed a check · offline at … unless it answers*), gray
+  while the box can't look. A share counts only from when the device was added.
+- **Then the dashed *Watch a device*** and **Comings and goings**: the last 24 hours newest
+  first, seven then *Show N more*; an offline row adds *Last seen … · noticed …* (the wait is
+  the gap). The first check finding a new device is not a "came back online".
+- **The watch's own trouble is a banner above the lanes**, never stale states: *The box can't
+  see the Wi-Fi right now* (amber; every device reads *Unknown*; also when the watch's report is
+  over 150 s old) or *Location sharing is off* (steel; nothing is checked while it is). Either
+  way the lanes turn gray from the last check that looked, and that gray is left out of every
+  share rather than counted as away.
+- **A device** (back chevron, its name, a rename pencil): a head card (kind tile, the state word
+  in its tone with its line, the week's share large on the right); **Each day**, seven day lanes
+  midnight to midnight with each day's share, today first and picked (steel tint), tap a day;
+  **{Day} · online**, its stretches *12:50 PM → 2:05 PM* with their length (*→ now* in green for
+  the open one); **Settings**: *Wait before offline* as a `PickOne` of 1, 2, 3, 5, 10, 15 min
+  (*checked every 30 s*; phones 5, other devices 1; the box's floor is 60 s), *Push when it
+  leaves or comes back* as a switch row, *Name*, a row per task that uses it (opens it in
+  Tasks), the MAC, *private address* and last address in mono; then **Stop watching**, the
+  two-tap destructive button (*Tap again: stop and delete its history*). The mock turned a
+  device's tasks to On demand; the box keeps them on the device kind, never running, so the
+  hint says *Its task stays, but won't run until you give it another device*.
+- **Watch a device is a Sheet** with two tabs: *On the network now* (sweeps on open, *Look
+  again*; *This box* and *The router* and watched devices listed but not pickable; a
+  *private address* pill; a row is its hostname, else its address in mono with *no hostname*;
+  the box keeps no list of it, though its reverse lookups may show in the home DNS's log;
+  refused while location sharing is off) and *Type a MAC* (any common spelling; a wrong one says what a
+  MAC looks like). Either leads to *Watch this device*: name (required), wait, push, *Start
+  watching*, then its page opens with a *Watching {name}* toast.
+- **The task trigger reads as a sentence** (`tasks/DeviceTrigger.tsx`, the Schedule sheet's
+  *Device* tab, Jerv or Curator only, like Place, and it turns the same location yes on):
+  *When* over a `PickOne` of the watched devices (each with its state dot; past nine, a select)
+  and *goes offline | comes back online*; *Reads as: Runs when Jeff's Pixel goes offline.*; a
+  dry run *This past week it would have run N times* with a steel mark per run over the week's
+  strip, the first four times, and past fourteen *That is often. A longer wait before offline
+  would run it less.* The Tasks list names the device: *When Jeff's Pixel goes offline*.
+
 ## Cameras — the camera wall (owner's pick A, 2026-12-22 — binding mock: `docs/mocks/camera-screens/a-camera-wall.html`; rivals B "Viewfinder" and C "Folded in" retained there; plan `docs/plans/LAN_CAMERAS_PLAN.md` W3c)
 
 The owner has two pan/tilt cameras and always will (*"I'm only ever planning on having two

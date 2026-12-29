@@ -17,8 +17,10 @@ import {
   type BoxWatch,
   type CastTv,
   type CommandKey,
+  type DeviceTransition,
   type FutureTaskBoard,
   type FutureTaskRow,
+  type LanDevices,
   type PlaceGeofence,
   type PlaceTransition,
   type RuleDraft,
@@ -63,6 +65,7 @@ import {
   TrashIcon,
   XIcon,
 } from "../components/icons";
+import { DeviceTrigger } from "../tasks/DeviceTrigger";
 import { FutureTaskSheet } from "../tasks/FutureTaskSheet";
 import { RuleBlocks, SayIt, tidyRule } from "../tasks/TriggerRule";
 import { UpcomingSection, upcomingCount } from "../tasks/Upcoming";
@@ -128,6 +131,8 @@ function fmtNext(iso: string): string {
 const PlaceNames = createContext<Record<string, string>>({});
 /** The owner's Tiles by id, for naming a Tile's place task on its card. */
 const TileNames = createContext<Record<string, string>>({});
+/** The watched devices' names by id, for naming a device task's device on its card. */
+const DeviceNames = createContext<Record<string, string>>({});
 
 /** "When I arrive at Home" / "When I leave Work", or for a Tile "When Keys arrives at Home". */
 function placeLabel(
@@ -144,12 +149,16 @@ function scheduleLabel(
   t: Task,
   places: Record<string, string> = {},
   tiles: Record<string, string> = {},
+  devices: Record<string, string> = {},
 ): string {
   if (t.schedule_kind === "on_demand") return "On demand";
   if (t.schedule_kind === "on_place") {
     const id = t.place_entity_id ?? "";
     const tile = t.place_tile_uuid ? (tiles[t.place_tile_uuid] ?? "a Tile") : null;
     return placeLabel(t.place_transition, places[id] ?? "a saved place", tile);
+  }
+  if (t.schedule_kind === "on_device") {
+    return deviceLabel(t.device_transition, t.device_id, devices[t.device_id ?? ""]);
   }
   if (t.schedule_kind === "on_command") {
     // The word is the headline because it is what the owner actually keys into a radio.
@@ -165,6 +174,18 @@ function scheduleLabel(
   if (t.schedule_freq === "weekdays") return `Weekdays · ${time}`;
   const days = t.schedule_days.map((d) => DAY_LABELS[d]).join("");
   return `Weekly ${days} · ${time}`;
+}
+
+/** A device task's headline: "When Jeff's Pixel goes offline", or "a device" until the
+ * watched devices are read (they live behind the location firewall on their own routes). */
+function deviceLabel(
+  transition: DeviceTransition | null | undefined,
+  id?: string | null,
+  name?: string,
+): string {
+  if (!id) return "When a device changes · no longer watched";
+  const who = name ?? "a device";
+  return transition === "online" ? `When ${who} comes back online` : `When ${who} goes offline`;
 }
 
 /** When a command is LISTENING, in the words the mock uses. The days matter: a command
@@ -189,6 +210,7 @@ function metaLine(t: Task): string {
   if (!t.enabled) parts.push("paused");
   else if (t.schedule_kind === "on_demand") parts.push("run it any time");
   else if (t.schedule_kind === "on_place") parts.push("armed");
+  else if (t.schedule_kind === "on_device") parts.push(t.device_id ? "armed" : "never fires");
   else if (t.schedule_kind === "on_command") {
     // A lockout is the one thing on this card the owner has to act on, so it displaces
     // everything else rather than sitting third in a list of statuses.
@@ -307,6 +329,7 @@ function TaskCard({
 }: CardProps) {
   const placeNames = useContext(PlaceNames);
   const tileNames = useContext(TileNames);
+  const deviceNames = useContext(DeviceNames);
   const dot = running ? "running" : !task.enabled ? "idle" : "ok";
   return (
     <div
@@ -344,7 +367,7 @@ function TaskCard({
                   ? ` · ${task.domain_scopes.length === 4 ? "everything" : task.domain_scopes.join(", ")}`
                   : ""}
               </span>
-              <span>{scheduleLabel(task, placeNames, tileNames)}</span>
+              <span>{scheduleLabel(task, placeNames, tileNames, deviceNames)}</span>
             </span>
             <span className="task-meta">{metaLine(task)}</span>
           </span>
@@ -536,6 +559,11 @@ interface Draft {
   placeTile: string;
   /** The "only if" rule a crossing must also meet (src/tasks/TriggerRule.tsx). */
   conditions: RuleGroup | null;
+  /** The watched device and its change (kind `on_device`, tasks/DeviceTrigger.tsx). */
+  deviceId: string;
+  deviceTransition: DeviceTransition;
+  /** A device task whose device the owner stopped watching: it may save without one. */
+  deviceOrphan: boolean;
 }
 
 function tomorrowISODate(): string {
@@ -576,6 +604,9 @@ function draftFrom(task: Task | null): Draft {
       placeTransition: "enter",
       placeTile: "",
       conditions: null,
+      deviceId: "",
+      deviceTransition: "offline",
+      deviceOrphan: false,
     };
   }
   return {
@@ -615,6 +646,9 @@ function draftFrom(task: Task | null): Draft {
     placeTransition: task.place_transition ?? "enter",
     placeTile: task.place_tile_uuid ?? "",
     conditions: task.conditions ?? null,
+    deviceId: task.device_id ?? "",
+    deviceTransition: task.device_transition ?? "offline",
+    deviceOrphan: task.schedule_kind === "on_device" && !task.device_id,
   };
 }
 
@@ -686,6 +720,9 @@ function draftToInput(d: Draft): TaskInput {
     base.place_transition = d.placeTransition;
     base.place_tile_uuid = d.placeTile || null;
     base.conditions = tidyRule(d.conditions);
+  } else if (d.kind === "on_device") {
+    base.device_id = d.deviceId || null;
+    base.device_transition = d.deviceTransition;
   } else if (d.kind === "on_command") {
     base.command_word = d.word.trim().toUpperCase() || null;
     base.command_callsign = d.callsign.trim().toUpperCase() || null;
@@ -771,9 +808,18 @@ function agentSummary(d: Draft): string {
   return `Curator · ${reads.toLowerCase()}`;
 }
 
-function scheduleSummary(d: Draft, places: PlaceGeofence[] | null = null): string {
+function scheduleSummary(
+  d: Draft,
+  places: PlaceGeofence[] | null = null,
+  devices: LanDevices | null = null,
+): string {
   if (d.kind === "on_demand") return "On demand";
   if (d.kind === "on_command") return `On command · ${d.word.trim() || "no word yet"}`;
+  if (d.kind === "on_device") {
+    if (!d.deviceId && !d.deviceOrphan) return "When a device changes · none picked";
+    const name = devices?.devices.find((x) => x.id === d.deviceId)?.name;
+    return deviceLabel(d.deviceTransition, d.deviceId, name);
+  }
   if (d.kind === "on_place") {
     if (!d.placeId) return "At a place · none picked";
     const name = places?.find((p) => p.place_entity_id === d.placeId)?.name ?? "a saved place";
@@ -1371,6 +1417,39 @@ function Editor({ draft, onChange, onClose, onSave, saving }: EditorProps) {
       live = false;
     };
   }, []);
+  // The watched devices a device trigger picks from, with a week of history for its dry run.
+  // Read once the schedule is opened or the task already is one; a failed read says so, with
+  // a retry, rather than reading as "no devices".
+  const [lanDevices, setLanDevices] = useState<LanDevices | null>(null);
+  const [lanError, setLanError] = useState("");
+  const [lanAsk, setLanAsk] = useState(0);
+  const wantsDevices = sheet === "schedule" || draft.kind === "on_device";
+  const lanRead = lanDevices !== null;
+  useEffect(() => {
+    if (!wantsDevices || lanRead) return;
+    let live = true;
+    // A retry counts as a dependency so a failed read is asked again.
+    void lanAsk;
+    setLanError("");
+    api
+      .lanDevices("7d")
+      .then((r) => {
+        if (live) setLanDevices(r);
+      })
+      .catch((e: unknown) => {
+        if (live) setLanError(e instanceof Error ? e.message : String(e));
+      });
+    return () => {
+      live = false;
+    };
+  }, [wantsDevices, lanRead, lanAsk]);
+  // The devices landing after the Device tab was picked: the first one, so the sentence reads
+  // whole, as picking the tab with them already read does.
+  const firstDevice = lanDevices?.devices[0]?.id ?? "";
+  const needsDevice = draft.kind === "on_device" && !draft.deviceId && !draft.deviceOrphan;
+  useEffect(() => {
+    if (needsDevice && firstDevice) onChange({ ...draft, deviceId: firstDevice });
+  }, [needsDevice, firstDevice, draft, onChange]);
   // Picking a place trigger is the owner saying this task may follow where he goes, so it
   // turns on the standing permission the box asks for: a Jerv task's My location history, a
   // Brain task's location scope. He can still see it, and switch it off, in Without asking.
@@ -1387,10 +1466,17 @@ function Editor({ draft, onChange, onClose, onSave, saving }: EditorProps) {
   function pickPlaceKind(): void {
     set({ kind: "on_place", ...placeYes(draft.agent) });
   }
+  // A device's comings and goings are location data too, so the same yes comes with it; the
+  // first watched device is picked, so the sentence reads whole from the first tap.
+  function pickDeviceKind(): void {
+    const first = lanDevices?.devices[0]?.id ?? "";
+    set({ kind: "on_device", ...placeYes(draft.agent), deviceId: draft.deviceId || first });
+  }
   // Only Jerv and Brain can hold the owner's yes to follow his location, so switching a place
-  // task to another agent drops the trigger, and switching between the two carries the yes over.
+  // or device task to another agent drops the trigger, and switching between the two carries
+  // the yes over (a device's comings and goings are location data too).
   function pickAgent(agent: TaskAgent): void {
-    if (draft.kind !== "on_place") set({ agent });
+    if (draft.kind !== "on_place" && draft.kind !== "on_device") set({ agent });
     else if (PLACE_AGENTS.includes(agent)) set({ agent, ...placeYes(agent) });
     else set({ agent, kind: "on_demand" });
   }
@@ -1424,7 +1510,8 @@ function Editor({ draft, onChange, onClose, onSave, saving }: EditorProps) {
     draft.prompt.trim().length > 0 &&
     !saving &&
     (draft.kind !== "on_command" || draft.word.trim().length > 0) &&
-    (draft.kind !== "on_place" || draft.placeId.length > 0);
+    (draft.kind !== "on_place" || draft.placeId.length > 0) &&
+    (draft.kind !== "on_device" || draft.deviceId.length > 0 || draft.deviceOrphan);
 
   function pickScope(id: string): void {
     const found = SCOPE_PRESETS.find((p) => p.id === id);
@@ -1478,7 +1565,7 @@ function Editor({ draft, onChange, onClose, onSave, saving }: EditorProps) {
           <SummaryRow
             icon={<ClockIcon size={16} />}
             title="Schedule"
-            value={scheduleSummary(draft, places)}
+            value={scheduleSummary(draft, places, lanDevices)}
             onOpen={() => setSheet("schedule")}
           />
           {draft.agent === "jerv" && (
@@ -1611,8 +1698,20 @@ function Editor({ draft, onChange, onClose, onSave, saving }: EditorProps) {
         <Sheet title="Schedule" onClose={closeSheet}>
           <div className="ted-sheet">
             <div className="seg-row ted-seg" role="tablist">
-              {(["on_demand", "once", "repeat", "on_place", "on_command"] as ScheduleKind[])
-                .filter((k) => k !== "on_place" || PLACE_AGENTS.includes(draft.agent))
+              {(
+                [
+                  "on_demand",
+                  "once",
+                  "repeat",
+                  "on_place",
+                  "on_device",
+                  "on_command",
+                ] as ScheduleKind[]
+              )
+                .filter(
+                  (k) =>
+                    (k !== "on_place" && k !== "on_device") || PLACE_AGENTS.includes(draft.agent),
+                )
                 .map((k) => (
                   <button
                     type="button"
@@ -1620,7 +1719,13 @@ function Editor({ draft, onChange, onClose, onSave, saving }: EditorProps) {
                     role="tab"
                     aria-selected={draft.kind === k}
                     className={`seg${draft.kind === k ? " seg-on" : ""}`}
-                    onClick={() => (k === "on_place" ? pickPlaceKind() : set({ kind: k }))}
+                    onClick={() =>
+                      k === "on_place"
+                        ? pickPlaceKind()
+                        : k === "on_device"
+                          ? pickDeviceKind()
+                          : set({ kind: k })
+                    }
                   >
                     {k === "on_demand"
                       ? "On demand"
@@ -1630,7 +1735,9 @@ function Editor({ draft, onChange, onClose, onSave, saving }: EditorProps) {
                           ? "Repeats"
                           : k === "on_place"
                             ? "Place"
-                            : "On command"}
+                            : k === "on_device"
+                              ? "Device"
+                              : "On command"}
                   </button>
                 ))}
             </div>
@@ -1638,6 +1745,17 @@ function Editor({ draft, onChange, onClose, onSave, saving }: EditorProps) {
               <p className="ted-hint">No schedule — run it yourself from the task list.</p>
             )}
             {draft.kind === "on_place" && <PlaceTrigger draft={draft} set={set} places={places} />}
+            {draft.kind === "on_device" && (
+              <DeviceTrigger
+                devices={lanDevices}
+                error={lanError}
+                onRetry={() => setLanAsk((n) => n + 1)}
+                deviceId={draft.deviceId}
+                transition={draft.deviceTransition}
+                orphan={draft.deviceOrphan}
+                onChange={set}
+              />
+            )}
             {draft.kind === "once" && (
               <div className="ted-row2">
                 <input
@@ -1891,9 +2009,17 @@ interface TasksScreenProps {
   onClose: () => void;
   /** Open the agent session a run produced (hands off to Full Brain). */
   onOpenSession: (sessionId: string, agent: TaskAgent) => void;
+  /** A task to open in the editor once the list is read (from a watched device's page). */
+  openTaskId?: string | null | undefined;
+  onOpenTaskDone?: (() => void) | undefined;
 }
 
-export function TasksScreen({ onClose, onOpenSession }: TasksScreenProps) {
+export function TasksScreen({
+  onClose,
+  onOpenSession,
+  openTaskId = null,
+  onOpenTaskDone,
+}: TasksScreenProps) {
   const [tasks, setTasks] = useState<Task[] | null>(null);
   const [groups, setGroups] = useState<TaskGroup[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -1928,6 +2054,42 @@ export function TasksScreen({ onClose, onOpenSession }: TasksScreenProps) {
   const [placeNames, setPlaceNames] = useState<Record<string, string>>({});
   const [tileNames, setTileNames] = useState<Record<string, string>>({});
   const hasPlaceTask = (tasks ?? []).some((t) => t.schedule_kind === "on_place");
+  const [deviceNames, setDeviceNames] = useState<Record<string, string>>({});
+  // The watched devices the list names, as a stable key, so a poll that changes nothing
+  // doesn't read Home network again.
+  const deviceKey = [
+    ...new Set(
+      (tasks ?? []).flatMap((t) =>
+        t.schedule_kind === "on_device" && t.device_id ? [t.device_id] : [],
+      ),
+    ),
+  ]
+    .sort()
+    .join(",");
+  // Renamed on Home network since: the names are read again whenever this screen comes back
+  // into view, and when the list's set of watched devices changes.
+  const [namesAsk, setNamesAsk] = useState(0);
+  useEffect(() => {
+    const back = () => {
+      if (document.visibilityState === "visible") setNamesAsk((n) => n + 1);
+    };
+    document.addEventListener("visibilitychange", back);
+    return () => document.removeEventListener("visibilitychange", back);
+  }, []);
+  useEffect(() => {
+    if (!deviceKey) return;
+    let live = true;
+    void namesAsk;
+    api
+      .lanDevices()
+      .then((r) => {
+        if (live) setDeviceNames(Object.fromEntries(r.devices.map((d) => [d.id, d.name])));
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [deviceKey, namesAsk]);
   const hasTileTask = (tasks ?? []).some((t) => t.place_tile_uuid);
   useEffect(() => {
     if (!hasTileTask) return;
@@ -1996,6 +2158,14 @@ export function TasksScreen({ onClose, onOpenSession }: TasksScreenProps) {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  // Opened from elsewhere on one task: its editor, once the list has it.
+  useEffect(() => {
+    if (!openTaskId || tasks === null) return;
+    const t = tasks.find((x) => x.id === openTaskId);
+    if (t) setDraft(draftFrom(t));
+    onOpenTaskDone?.();
+  }, [openTaskId, tasks, onOpenTaskDone]);
 
   // The last watch ended or was stopped while its filter was open: back to everything, rather
   // than an empty view behind a chip that is gone.
@@ -2401,217 +2571,219 @@ export function TasksScreen({ onClose, onOpenSession }: TasksScreenProps) {
   return (
     <PlaceNames.Provider value={placeNames}>
       <TileNames.Provider value={tileNames}>
-        <section className="runs-screen">
-          <header className="runs-bar">
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={onClose}
-              aria-label="Back to launcher"
-            >
-              <ChevronLeftIcon size={22} />
-            </button>
-            <h2 className="runs-bar-title">Tasks</h2>
-            <button
-              type="button"
-              className={`icon-btn${reordering ? " on" : ""}`}
-              onClick={() => {
-                setReordering((r) => !r);
-                setRenamingGroup(null);
-                setArmedDelete(null);
-              }}
-              aria-label={reordering ? "Done organizing" : "Organize groups and order"}
-              aria-pressed={reordering}
-            >
-              <ReorderIcon size={20} />
-            </button>
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={() => setDraft(draftFrom(null))}
-              aria-label="New task"
-            >
-              <PlusIcon size={22} />
-            </button>
-            <button type="button" className="icon-btn" onClick={refresh} aria-label="Refresh">
-              <RefreshIcon size={20} />
-            </button>
-          </header>
-          <EngineBanner />
-
-          {(hasAny || futureCount > 0 || watchCount > 0) && (
-            <div className="task-chiprow" role="tablist" aria-label="Group filter">
+        <DeviceNames.Provider value={deviceNames}>
+          <section className="runs-screen">
+            <header className="runs-bar">
               <button
                 type="button"
-                role="tab"
-                aria-selected={filter === ALL}
-                className={`task-chip${filter === ALL ? " on" : ""}`}
-                onClick={() => setFilter(ALL)}
+                className="icon-btn"
+                onClick={onClose}
+                aria-label="Back to launcher"
               >
-                All <span className="task-chip-n">{tasks?.length ?? 0}</span>
+                <ChevronLeftIcon size={22} />
               </button>
-              {board !== null && (
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={filter === UPCOMING}
-                  className={`task-chip upcoming${filter === UPCOMING ? " on" : ""}`}
-                  onClick={() => setFilter(UPCOMING)}
-                >
-                  Upcoming <span className="task-chip-n">{futureCount}</span>
-                </button>
-              )}
-              {watchCount > 0 && (
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={filter === WATCHING}
-                  className={`task-chip watching${filter === WATCHING ? " on" : ""}`}
-                  onClick={() => setFilter(WATCHING)}
-                >
-                  Watching <span className="task-chip-n">{watchCount}</span>
-                </button>
-              )}
-              {groups.map((g) => (
-                <button
-                  type="button"
-                  key={g.id}
-                  role="tab"
-                  aria-selected={filter === g.id}
-                  className={`task-chip${filter === g.id ? " on" : ""}`}
-                  onClick={() => setFilter(g.id)}
-                >
-                  {g.name} <span className="task-chip-n">{tasksInBucket(g.id).length}</span>
-                </button>
-              ))}
-              {ungroupedCount > 0 && (
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={filter === UNGROUPED}
-                  className={`task-chip${filter === UNGROUPED ? " on" : ""}`}
-                  onClick={() => setFilter(UNGROUPED)}
-                >
-                  Ungrouped <span className="task-chip-n">{ungroupedCount}</span>
-                </button>
-              )}
-            </div>
-          )}
-
-          <div className="runs-body">
-            {error !== null && (
-              <p className="error" role="alert">
-                {error}
-              </p>
-            )}
-
-            {!reordering && (
-              <button type="button" className="task-libline" onClick={() => setLibrary(true)}>
-                <LayersIcon size={16} />
-                <span>Widget library</span>
-                <small>Saved widgets Dave can add to any chat</small>
-                <ChevronRightIcon size={16} />
+              <h2 className="runs-bar-title">Tasks</h2>
+              <button
+                type="button"
+                className={`icon-btn${reordering ? " on" : ""}`}
+                onClick={() => {
+                  setReordering((r) => !r);
+                  setRenamingGroup(null);
+                  setArmedDelete(null);
+                }}
+                aria-label={reordering ? "Done organizing" : "Organize groups and order"}
+                aria-pressed={reordering}
+              >
+                <ReorderIcon size={20} />
               </button>
-            )}
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setDraft(draftFrom(null))}
+                aria-label="New task"
+              >
+                <PlusIcon size={22} />
+              </button>
+              <button type="button" className="icon-btn" onClick={refresh} aria-label="Refresh">
+                <RefreshIcon size={20} />
+              </button>
+            </header>
+            <EngineBanner />
 
-            {reordering && (
-              <p className="task-reorder-note">
-                Drag the grip to reorder within a group, or focus it and use ↑ ↓. Rename or delete a
-                group from its header.
-              </p>
-            )}
-
-            {tasks === null && error === null ? (
-              <p className="muted">Loading tasks…</p>
-            ) : filter === UPCOMING ? (
-              upcoming(true)
-            ) : filter === WATCHING ? (
-              watching && watching.watches.length > 0 ? (
-                <WatchingSection
-                  rows={watching.watches}
-                  max={watching.max}
-                  onOpenChat={(sid, agent) => onOpenSession(sid, agent as TaskAgent)}
-                  onChanged={() => void refresh()}
-                />
-              ) : (
-                <p className="muted runs-empty">No watches run on the box now.</p>
-              )
-            ) : !hasAny ? (
-              <>
-                {upcoming(false)}
-                <p className="muted runs-empty">
-                  No tasks yet — create one to have an agent run a prompt for you.
-                </p>
-              </>
-            ) : filter === ALL ? (
-              <>
-                {upcoming(false)}
-                {groups.map((g) => renderBucket(g.id, g.name, true))}
-                {renderBucket(null, "Ungrouped", true)}
-              </>
-            ) : filter === UNGROUPED ? (
-              renderBucket(null, "Ungrouped", false)
-            ) : (
-              renderBucket(filter, groups.find((g) => g.id === filter)?.name ?? "", false)
-            )}
-
-            {openId !== null && !reordering && tasks?.some((t) => t.id === openId) && (
-              <div className="task-delwrap">
+            {(hasAny || futureCount > 0 || watchCount > 0) && (
+              <div className="task-chiprow" role="tablist" aria-label="Group filter">
                 <button
                   type="button"
-                  className="task-del"
-                  onClick={() => {
-                    const t = tasks?.find((x) => x.id === openId);
-                    if (t) void remove(t);
-                  }}
+                  role="tab"
+                  aria-selected={filter === ALL}
+                  className={`task-chip${filter === ALL ? " on" : ""}`}
+                  onClick={() => setFilter(ALL)}
                 >
-                  Delete this task
+                  All <span className="task-chip-n">{tasks?.length ?? 0}</span>
                 </button>
+                {board !== null && (
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={filter === UPCOMING}
+                    className={`task-chip upcoming${filter === UPCOMING ? " on" : ""}`}
+                    onClick={() => setFilter(UPCOMING)}
+                  >
+                    Upcoming <span className="task-chip-n">{futureCount}</span>
+                  </button>
+                )}
+                {watchCount > 0 && (
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={filter === WATCHING}
+                    className={`task-chip watching${filter === WATCHING ? " on" : ""}`}
+                    onClick={() => setFilter(WATCHING)}
+                  >
+                    Watching <span className="task-chip-n">{watchCount}</span>
+                  </button>
+                )}
+                {groups.map((g) => (
+                  <button
+                    type="button"
+                    key={g.id}
+                    role="tab"
+                    aria-selected={filter === g.id}
+                    className={`task-chip${filter === g.id ? " on" : ""}`}
+                    onClick={() => setFilter(g.id)}
+                  >
+                    {g.name} <span className="task-chip-n">{tasksInBucket(g.id).length}</span>
+                  </button>
+                ))}
+                {ungroupedCount > 0 && (
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={filter === UNGROUPED}
+                    className={`task-chip${filter === UNGROUPED ? " on" : ""}`}
+                    onClick={() => setFilter(UNGROUPED)}
+                  >
+                    Ungrouped <span className="task-chip-n">{ungroupedCount}</span>
+                  </button>
+                )}
               </div>
             )}
-          </div>
 
-          {sheetRow !== null && (
-            <FutureTaskSheet
-              row={sheetRow}
-              onClose={() => setSheetRow(null)}
-              onChanged={() => void refresh()}
-              onOpenChat={(sid, agent) => onOpenSession(sid, agent as TaskAgent)}
-            />
-          )}
+            <div className="runs-body">
+              {error !== null && (
+                <p className="error" role="alert">
+                  {error}
+                </p>
+              )}
 
-          {keyReveal !== null && (
-            <CommandKeySheet keyed={keyReveal} onClose={() => setKeyReveal(null)} />
-          )}
+              {!reordering && (
+                <button type="button" className="task-libline" onClick={() => setLibrary(true)}>
+                  <LayersIcon size={16} />
+                  <span>Widget library</span>
+                  <small>Saved widgets Dave can add to any chat</small>
+                  <ChevronRightIcon size={16} />
+                </button>
+              )}
 
-          {library && <WidgetLibraryPage onClose={() => setLibrary(false)} />}
+              {reordering && (
+                <p className="task-reorder-note">
+                  Drag the grip to reorder within a group, or focus it and use ↑ ↓. Rename or delete
+                  a group from its header.
+                </p>
+              )}
 
-          {moveFor !== null && (
-            <MoveTaskSheet
-              taskName={moveFor.name || "task"}
-              currentGroupId={moveFor.group_id}
-              groups={groups}
-              onMove={(gid) => void moveTo(moveFor, gid)}
-              onCreateAndMove={(name) => void moveToNewGroup(moveFor, name)}
-              onClose={() => setMoveFor(null)}
-            />
-          )}
+              {tasks === null && error === null ? (
+                <p className="muted">Loading tasks…</p>
+              ) : filter === UPCOMING ? (
+                upcoming(true)
+              ) : filter === WATCHING ? (
+                watching && watching.watches.length > 0 ? (
+                  <WatchingSection
+                    rows={watching.watches}
+                    max={watching.max}
+                    onOpenChat={(sid, agent) => onOpenSession(sid, agent as TaskAgent)}
+                    onChanged={() => void refresh()}
+                  />
+                ) : (
+                  <p className="muted runs-empty">No watches run on the box now.</p>
+                )
+              ) : !hasAny ? (
+                <>
+                  {upcoming(false)}
+                  <p className="muted runs-empty">
+                    No tasks yet — create one to have an agent run a prompt for you.
+                  </p>
+                </>
+              ) : filter === ALL ? (
+                <>
+                  {upcoming(false)}
+                  {groups.map((g) => renderBucket(g.id, g.name, true))}
+                  {renderBucket(null, "Ungrouped", true)}
+                </>
+              ) : filter === UNGROUPED ? (
+                renderBucket(null, "Ungrouped", false)
+              ) : (
+                renderBucket(filter, groups.find((g) => g.id === filter)?.name ?? "", false)
+              )}
 
-          {toast !== null && (
-            <output className="runs-toast">
-              <CheckIcon size={16} />
-              {toast}
-              <button
-                type="button"
-                className="runs-toast-x"
-                onClick={() => setToast(null)}
-                aria-label="Dismiss"
-              >
-                <XIcon size={14} />
-              </button>
-            </output>
-          )}
-        </section>
+              {openId !== null && !reordering && tasks?.some((t) => t.id === openId) && (
+                <div className="task-delwrap">
+                  <button
+                    type="button"
+                    className="task-del"
+                    onClick={() => {
+                      const t = tasks?.find((x) => x.id === openId);
+                      if (t) void remove(t);
+                    }}
+                  >
+                    Delete this task
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {sheetRow !== null && (
+              <FutureTaskSheet
+                row={sheetRow}
+                onClose={() => setSheetRow(null)}
+                onChanged={() => void refresh()}
+                onOpenChat={(sid, agent) => onOpenSession(sid, agent as TaskAgent)}
+              />
+            )}
+
+            {keyReveal !== null && (
+              <CommandKeySheet keyed={keyReveal} onClose={() => setKeyReveal(null)} />
+            )}
+
+            {library && <WidgetLibraryPage onClose={() => setLibrary(false)} />}
+
+            {moveFor !== null && (
+              <MoveTaskSheet
+                taskName={moveFor.name || "task"}
+                currentGroupId={moveFor.group_id}
+                groups={groups}
+                onMove={(gid) => void moveTo(moveFor, gid)}
+                onCreateAndMove={(name) => void moveToNewGroup(moveFor, name)}
+                onClose={() => setMoveFor(null)}
+              />
+            )}
+
+            {toast !== null && (
+              <output className="runs-toast">
+                <CheckIcon size={16} />
+                {toast}
+                <button
+                  type="button"
+                  className="runs-toast-x"
+                  onClick={() => setToast(null)}
+                  aria-label="Dismiss"
+                >
+                  <XIcon size={14} />
+                </button>
+              </output>
+            )}
+          </section>
+        </DeviceNames.Provider>
       </TileNames.Provider>
     </PlaceNames.Provider>
   );

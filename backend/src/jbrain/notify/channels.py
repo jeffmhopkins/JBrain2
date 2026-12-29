@@ -37,6 +37,8 @@ _BY_KIND: Final[dict[str, str]] = {
     "jmolt_digest": "health",
     "tavily_health": "health",
     "growbot_policies": "health",
+    # A watched device leaving or coming back to the home Wi-Fi (jbrain.lanwatch.watch).
+    "lan_device": "reminders",
 }
 
 # A health notice that only says the latest state replaces the one before it.

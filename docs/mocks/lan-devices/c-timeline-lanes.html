@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Watched devices · C — Timeline lanes</title>
+<!-- GUI gate mock for docs/plans/LAN_DEVICES_PLAN.md wave L3. Self-contained and offline. -->
+<link rel="stylesheet" href="tokens.css" />
+<link rel="stylesheet" href="lan.css" />
+<style>
+.lanes { position: relative; display: flex; flex-direction: column; gap: 4px; }
+.lanes .grid { position: absolute; left: 0; right: 0; top: 0; bottom: 0; pointer-events: none; }
+.lanes .grid i { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--border); }
+.lanes .grid i.now { background: var(--steel); width: 2px; }
+.lane { appearance: none; background: none; border: 0; text-align: left; display: flex; flex-direction: column; gap: 5px; padding: 6px 0; position: relative; z-index: 1; }
+.lane .lh { display: flex; align-items: center; gap: 8px; font-size: var(--fs-secondary); padding-right: 10px; }
+.lane .lh .n { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+.lane .lh .r { font-size: var(--fs-micro); flex: none; font-variant-numeric: tabular-nums; }
+.lane svg.strip { border-radius: 5px; }
+.ev { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px 14px; border-top: 1px solid var(--border); width: 100%; appearance: none; background: none; border-left: 0; border-right: 0; border-bottom: 0; text-align: left; font-size: var(--fs-secondary); }
+.ev:first-child { border-top: 0; }
+.ev .tm { width: 66px; flex: none; color: var(--text-3); font-variant-numeric: tabular-nums; font-size: var(--fs-micro); }
+.ev .main { flex: 1; min-width: 0; }
+.ev .main .s { font-size: var(--fs-micro); color: var(--text-3); }
+.days { display: flex; flex-direction: column; gap: 2px; }
+.dayrow { appearance: none; background: none; border: 0; display: grid; grid-template-columns: 52px 1fr 40px; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 10px; text-align: left; }
+.dayrow[aria-pressed="true"] { background: var(--steel-tint); }
+.dayrow .dn { font-size: var(--fs-micro); color: var(--text-2); }
+.dayrow[aria-pressed="true"] .dn { color: var(--steel-text); font-weight: 600; }
+.dayrow .pc { font-size: var(--fs-micro); color: var(--text-2); text-align: right; font-variant-numeric: tabular-nums; }
+.away { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 14px; border-top: 1px solid var(--border); font-size: var(--fs-secondary); font-variant-numeric: tabular-nums; }
+.away:first-child { border-top: 0; }
+.away .d { margin-left: auto; color: var(--text-3); font-size: var(--fs-micro); }
+.sentence { font-size: var(--fs-title); line-height: 1.5; display: flex; flex-direction: column; gap: 10px; }
+.sentence .w { color: var(--text-3); font-size: var(--fs-secondary); text-transform: uppercase; letter-spacing: .04em; }
+.marks { position: relative; height: 12px; }
+.marks i { position: absolute; top: 0; width: 2px; height: 12px; background: var(--steel); border-radius: 1px; transform: translateX(-1px); }
+</style>
+</head>
+<body>
+<div class="head">
+  <div class="intro"><span class="tag">Direction C</span><br><b>Timeline lanes.</b> Home network's watched section is one shared clock: every device is a lane on the same 24-hour (or 7-day) axis with a <i>now</i> line, so who was home together reads at a glance; under it, a feed of comings and goings. A device's page stacks its seven days as lanes on that axis with each day's uptime, and lists the day's online spans. The trigger reads as a sentence and previews when it would have run this past week.</div>
+  <div class="sim" id="sim"></div>
+</div>
+<div class="phones" id="phones"></div>
+<script src="lan.js"></script>
+<script>
+const tone = (c) => (c === 'ok' ? 'okt' : c === 'bad' ? 'badt' : c === 'warn' ? 'warnt' : 'faint');
+function gridLines(from, to, step) {
+  let r = '';
+  for (let m = Math.ceil(from / step) * step; m < to; m += step) r += `<i style="left:${((m - from) / (to - from)) * 100}%"></i>`;
+  if (to >= NOW) r += `<i class="now" style="left:calc(100% - 2px)"></i>`;
+  return `<div class="grid">${r}</div>`;
+}
+const DIRECTION = {
+  list(i, v) {
+    const range = v.range || '24h'; const from = range === '24h' ? NOW - DAY : TODAY0() - 6 * DAY, to = NOW;
+    const devs = visible();
+    const evs = devs.flatMap((d) => transitions(d, NOW - DAY, NOW)).sort((a, b) => b.at - a.at);
+    const shown = v.more ? evs : evs.slice(0, 7);
+    return header(i, 'Home network', { root: true }) + `<div class="scroll">
+      ${downBanner()}
+      <div class="hrow"><div class="h">Watched devices</div>
+        <div class="seg sm" style="width:150px"><button aria-pressed="${range === '24h'}" onclick="go(${i},{range:'24h'})">24 h</button><button aria-pressed="${range === '7d'}" onclick="go(${i},{range:'7d'})">7 days</button></div></div>
+      ${devs.length ? `<div class="card pad" style="display:flex;flex-direction:column;gap:6px">
+        ${range === '24h' ? axisTicks(from, to) : axisDays(from, to)}
+        <div class="lanes">${gridLines(from, to, range === '24h' ? 360 : DAY)}
+          ${devs.map((d) => { const st = status(d); return `<button class="lane" onclick="push(${i},{screen:'dev',dev:'${d.id}'})">
+            <span class="lh"><span class="dot ${st.cls}"></span><span class="n">${esc(d.name)}</span><span class="r ${tone(st.cls)}">${esc(st.short)}</span><span class="r faint">· ${pct(range === '24h' ? uptime(d, from, to) : uptime(d, from, to))}</span></span>
+            ${strip(d, from, to, 18, false)}</button>`; }).join('')}
+        </div>
+        <div class="hint">Green: answered. Blue line: now. The share is over the ${range === '24h' ? 'last 24 hours' : 'last 7 days'}.</div>
+      </div>` : `<div class="card"><div class="empty"><div>No devices watched yet.</div><div class="hint">Pick a device on the Wi-Fi and it gets a lane here: every 30 s the box checks it and keeps when it comes and goes.</div></div></div>`}
+      <button class="btn dashed wide" onclick="sheet(${i},'add',{tab:'net'})">${I.plus}Watch a device</button>
+      ${devs.length ? `<div class="h" style="margin-top:4px">Comings and goings</div>
+      <div class="card">${shown.map((e) => `<button class="ev" onclick="push(${i},{screen:'dev',dev:'${e.dev.id}'})"><span class="tm">${when(e.at)}</span><span class="dot ${e.edge === 'online' ? 'ok' : 'bad'}"></span>
+        <span class="main"><div>${esc(e.dev.name)} ${e.edge === 'online' ? 'came back online' : 'went offline'}</div>${e.edge === 'offline' ? `<div class="s">Last seen ${clock(e.at)} · noticed ${clock(e.noticed)}</div>` : ''}</span></button>`).join('') || '<div class="empty">Nothing came or went in the last 24 hours.</div>'}
+        ${evs.length > 7 && !v.more ? `<button class="row" style="justify-content:center;min-height:44px" onclick="go(${i},{more:true})"><span class="steelt small">Show ${evs.length - 7} more</span></button>` : ''}</div>` : ''}
+    </div>`;
+  },
+  dev(i, v, d) {
+    const st = status(d); const today = dayOf(NOW); const sel = v.day ?? today;
+    const from = sel * DAY, to = Math.min(NOW, from + DAY);
+    const segs = segments(d, from, to).filter((s) => s.on);
+    return header(i, d.name, { right: `<button class="iconbtn" aria-label="Rename" onclick="sheet(${i},'rename')">${I.pencil}</button>` }) + `<div class="scroll">
+      ${downBanner()}
+      <div class="card pad" style="display:flex;align-items:center;gap:12px">${kindTile(d)}
+        <div style="flex:1;min-width:0"><div class="${tone(st.cls)}" style="font-size:var(--fs-body);font-weight:500">${esc(st.word)}</div><div class="micro muted">${esc(st.line)}</div></div>
+        <div style="text-align:right"><div class="num" style="font-size:var(--fs-title);font-weight:500">${pct(uptime(d, TODAY0() - 6 * DAY, NOW))}</div><div class="micro faint">this week</div></div></div>
+      <div class="h">Each day</div>
+      <div class="card pad" style="display:flex;flex-direction:column;gap:4px">
+        <div style="display:grid;grid-template-columns:52px 1fr 40px;gap:8px;padding:0 6px"><span></span>${axisTicks(0, DAY, 360, false)}<span></span></div>
+        <div class="days">${DAYNAMES.map((n, k) => k).reverse().map((k) => `<button class="dayrow" aria-pressed="${k === sel}" onclick="go(${i},{day:${k}})"><span class="dn">${k === today ? 'Today' : k === today - 1 ? 'Yest.' : DAYNAMES[k] + ' ' + DATES[k]}</span>${strip(d, k * DAY, (k + 1) * DAY, 14)}<span class="pc">${pct(uptime(d, k * DAY, (k + 1) * DAY))}</span></button>`).join('')}</div>
+        <div class="hint">Each day midnight to midnight; the share it answered on the right. Tap a day.</div></div>
+      <div class="hrow"><div class="h">${dayName(sel)} · online</div><span class="micro faint">${segs.length} span${segs.length === 1 ? '' : 's'} · ${dur(segs.reduce((t, s) => t + s.e - s.s, 0))}</span></div>
+      <div class="card">${segs.length ? segs.map((s) => `<div class="away"><span class="dot ok"></span>${clock(s.s)} → ${s.e >= NOW ? '<span class="okt">now</span>' : clock(s.e)}<span class="d">${dur(s.e - s.s)}</span></div>`).join('') : '<div class="empty">Not online that day.</div>'}</div>
+      <div class="h" style="margin-top:4px">Settings</div>
+      ${settingsCard(i, v, d)}
+    </div>`;
+  },
+  add(i, v) { return DIRECTION.list(i, v); },
+  trigger(i, v, dr) {
+    const devs = visible(); if (!devs.length) return noDevicesYet(i);
+    const d = byId(dr.dev); const from = TODAY0() - 6 * DAY;
+    const runs = d ? transitions(d, from, NOW).filter((e) => e.edge === dr.edge).map((e) => (e.edge === 'offline' ? e.noticed : e.at)).filter((m) => m <= NOW).sort((a, b) => b - a) : [];
+    return `<div class="card pad sentence">
+        <span class="w">When</span>
+        <div class="chips wrap">${devs.map((x) => `<button class="chip" aria-pressed="${dr.dev === x.id}" onclick="setDraft(${i},{dev:'${x.id}'})"><span class="dot ${status(x).cls}"></span>${esc(x.name)}</button>`).join('')}</div>
+        <div class="chips wrap"><button class="chip" aria-pressed="${dr.edge === 'offline'}" onclick="setDraft(${i},{edge:'offline'})">${I.wifioff}goes offline</button><button class="chip" aria-pressed="${dr.edge === 'online'}" onclick="setDraft(${i},{edge:'online'})">${I.wifi}comes back online</button></div>
+      </div>
+      <div class="readsas"><div class="h">Reads as</div>${readsAs(dr)}</div>
+      ${d ? `<div class="card pad" style="display:flex;flex-direction:column;gap:6px">
+        <div class="small">This past week it would have run <b class="num">${runs.length}</b> time${runs.length === 1 ? '' : 's'}</div>
+        <div class="marks">${runs.map((m) => `<i style="left:${((m - from) / (NOW - from)) * 100}%"></i>`).join('')}</div>
+        ${strip(d, from, NOW, 12, true)}${axisDays(from, NOW)}
+        <div class="micro muted num">${runs.slice(0, 4).map((m) => when(m)).join(' · ')}${runs.length > 4 ? ' · …' : ''}</div>
+        ${runs.length > 14 ? '<div class="micro warnt">That is often. A longer wait before offline would run it less.</div>' : ''}
+      </div>` : ''}
+      <p class="hint">${triggerHint(dr)}</p>`;
+  },
+  sheets: {
+    add(i, v) {
+      const tab = v.tab || 'net';
+      return `<div class="shead"><h3>Watch a device</h3>${tab === 'net' ? `<button class="link" onclick="scanAgain(${i})">${v.scanning ? 'Looking…' : 'Look again'}</button>` : ''}</div>
+        <div class="seg"><button aria-pressed="${tab === 'net'}" onclick="go(${i},{tab:'net'})">On the network now</button><button aria-pressed="${tab === 'mac'}" onclick="go(${i},{tab:'mac'})">Type a MAC</button></div>
+        ${tab === 'net' ? (v.scanning ? '<div class="card"><div class="empty">Asking every address on the Wi-Fi… about 10 s</div></div>' : `<div class="card">${NETWORK_NOW.map((n) => netRow(i, n)).join('')}</div>
+          <div class="hint">Its address and, when the device gave one, its hostname. <span class="steelt">Private address</span>: a randomized MAC, most often a phone or tablet. A phone asleep or away may be missing: type its MAC instead.</div>`) : macForm(i, v)}`;
+    },
+  },
+};
+boot([
+  { screen: 'list', cap: '<b>1 · Home network</b> — every device on one clock' },
+  { screen: 'dev', dev: 'quorra', stack: [{ screen: 'list' }], cap: "<b>2 · A device</b> — Quorra's phone, a week of lanes" },
+  { screen: 'list', sheet: 'add', tab: 'net', cap: '<b>3 · Watch a device</b> — a sheet with two tabs' },
+  { screen: 'task', task: 't1', sheet: 'schedule', draft: { ...TASKS[0] }, stack: [{ screen: 'list' }], cap: '<b>4 · The task trigger</b> — a sentence and a dry run' },
+]);
+</script>
+</body>
+</html>

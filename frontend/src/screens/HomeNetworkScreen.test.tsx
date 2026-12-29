@@ -53,6 +53,13 @@ async function flush() {
 }
 
 beforeEach(() => {
+  // The watched devices sit above the DNS; these tests are about the DNS part.
+  vi.spyOn(api, "lanDevices").mockResolvedValue({
+    now: new Date().toISOString(),
+    range: "24h",
+    devices: [],
+    watch: null,
+  });
   vi.spyOn(api, "homeNetwork").mockResolvedValue(summary());
   vi.spyOn(api, "homeNetworkRules").mockResolvedValue({ blocked: [], allowed: [] });
   vi.spyOn(api, "homeNetworkDevice").mockResolvedValue({

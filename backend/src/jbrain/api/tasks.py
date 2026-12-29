@@ -22,6 +22,7 @@ from jbrain.api.deps import owner_only
 from jbrain.api.notes import ctx_for
 from jbrain.api.shared_pads import ensure_task_pad
 from jbrain.auth.service import PrincipalInfo
+from jbrain.lanwatch.devices import SqlLanDevices
 from jbrain.llm import LlmRouter
 from jbrain.llm.errors import LlmError
 from jbrain.locations import SqlLocationRepo
@@ -111,6 +112,10 @@ class TaskBody(BaseModel):
     # time window, a Tile left behind or taken along, in any/all groups. Null is no rule;
     # absent on an edit keeps the task's, so a client that predates it can't wipe it.
     conditions: dict[str, Any] | None = None
+    # A watched home-network device going "offline" or coming back "online", by its id in
+    # `app.lan_devices` (tasks/device_trigger.py).
+    device_id: uuid.UUID | None = None
+    device_transition: Literal["online", "offline"] | None = None
     # What its runs may do without a card, and which tool groups are off (tasks/allowances.py).
     # Absent on an edit keeps what the task has, and so does a key left out of it, so a client
     # that predates a key can't wipe it.
@@ -234,6 +239,18 @@ class TaskBody(BaseModel):
             self.schedule_time = None
             self.run_at = None
             self.schedule_days = []
+        elif self.schedule_kind == "on_device":
+            # The device itself is checked by the route (`_checked_device`): an edit of a task
+            # whose device was removed may save without one.
+            if self.device_transition is None:
+                raise ValueError("a device trigger needs offline or online")
+            # A device's comings and goings are location data, as a place crossing is.
+            if self.agent not in ("jerv", "curator"):
+                raise ValueError("a device trigger runs only as Jerv or Curator")
+            self.schedule_freq = None
+            self.schedule_time = None
+            self.run_at = None
+            self.schedule_days = []
         elif self.schedule_kind == "on_command":
             if not self.command_word:
                 raise ValueError("a radio command needs a word")
@@ -270,6 +287,9 @@ class TaskBody(BaseModel):
             self.place_transition = None
             self.place_tile_uuid = None
             self.conditions = None
+        if self.schedule_kind != "on_device":
+            self.device_id = None
+            self.device_transition = None
         return self
 
 
@@ -360,6 +380,8 @@ class TaskOut(BaseModel):
     place_transition: str | None = None
     place_tile_uuid: str | None = None
     conditions: dict[str, Any] | None = None
+    device_id: str | None = None
+    device_transition: str | None = None
     allowances: dict[str, Any]
     next_run_at: datetime | None
     last_run_at: datetime | None
@@ -406,6 +428,8 @@ class TaskOut(BaseModel):
             place_transition=t.place_transition,
             place_tile_uuid=t.place_tile_uuid,
             conditions=t.conditions,
+            device_id=t.device_id,
+            device_transition=t.device_transition,
             allowances=t.allowances.to_json(),
             next_run_at=t.next_run_at,
             last_run_at=t.last_run_at,
@@ -504,22 +528,48 @@ def _allowances_for(body: TaskBody, existing: TaskInfo | None = None) -> TaskAll
     return parse_allowances({**kept, **(body.allowances or {})})
 
 
+_FOLLOWS_LOCATION = {"on_place": "A place trigger", "on_device": "A device trigger"}
+
+
 def _check_place(body: TaskBody, allowances: TaskAllowances) -> TaskAllowances:
-    """A place task's runs read where the owner went, so it needs his standing yes to follow
-    his location: a Jerv task's "My location history" group, a Brain task's location scope."""
-    if body.schedule_kind != "on_place":
+    """A place task's runs read where the owner went, and a device task's whether a phone is
+    home, so either needs his standing yes to follow his location: a Jerv task's "My location
+    history" group, a Brain task's location scope."""
+    what = _FOLLOWS_LOCATION.get(body.schedule_kind)
+    if what is None:
         return allowances
     if body.agent == "jerv":
         if LOCATION_GROUP not in allowances.tools_on:
             raise HTTPException(
                 status_code=422,
-                detail="A place trigger needs My location history turned on in Without asking.",
+                detail=f"{what} needs My location history turned on in Without asking.",
             )
     elif "location" not in body.domain_scopes:
-        raise HTTPException(
-            status_code=422, detail="A place trigger needs the location scope turned on."
-        )
+        raise HTTPException(status_code=422, detail=f"{what} needs the location scope turned on.")
     return allowances
+
+
+async def _checked_device(
+    request: Request, principal: PrincipalInfo, body: TaskBody, existing: TaskInfo | None = None
+) -> str | None:
+    """A device task names a device the owner watches: an unknown id would never fire and
+    would look armed. The device the task already names passes, so its name and prompt stay
+    editable; and so does none, on a device task whose device the owner stopped watching (it
+    stays a task that never fires, as the list says, until it is pointed at another)."""
+    if body.schedule_kind != "on_device":
+        return None
+    kept = existing.device_id if existing and existing.schedule_kind == "on_device" else None
+    if body.device_id is None:
+        if existing is not None and existing.schedule_kind == "on_device" and kept is None:
+            return None
+        raise HTTPException(status_code=422, detail="A device trigger needs a device.")
+    wanted = str(body.device_id)
+    if wanted == kept:
+        return wanted
+    store = cast(SqlLanDevices, request.app.state.lan_devices)
+    if await store.get(ctx_for(principal), wanted) is None:
+        raise HTTPException(status_code=422, detail="That device isn't watched any more.")
+    return wanted
 
 
 async def _checked_tile(
@@ -583,6 +633,8 @@ async def create_task(request: Request, principal: OwnerDep, body: TaskBody) -> 
         place_transition=body.place_transition,
         place_tile_uuid=await _checked_tile(request, principal, body),
         conditions=await _checked_rule_tiles(request, principal, body),
+        device_id=await _checked_device(request, principal, body),
+        device_transition=body.device_transition,
     )
     await _own_pad(request, principal, created)
     return TaskOut.of(created)
@@ -625,6 +677,8 @@ async def replace_task(
         place_entity_id=str(body.place_entity_id) if body.place_entity_id else None,
         place_transition=body.place_transition,
         place_tile_uuid=await _checked_tile(request, principal, body, existing.place_tile_uuid),
+        device_id=await _checked_device(request, principal, body, existing),
+        device_transition=body.device_transition,
         **({"allowances": allowances} if writes_allowances else {}),
         **(
             {"conditions": await _checked_rule_tiles(request, principal, body, existing.conditions)}

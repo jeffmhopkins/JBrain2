@@ -18,6 +18,12 @@ this work at all; nothing here tries to follow one that rotates.
 
 Privacy is decided HERE, before anything leaves the sidecar: only the MACs asked about are
 answered, and every other device on the LAN is reduced to a count. Nothing is stored.
+
+`discover` is the one exception, and the only function here that names other devices: the
+owner, picking a device to watch on the Home network screen, asks for who is on the Wi-Fi
+right now. It is acceptable because the owner starts it by hand, the answer is shown to them
+once in a picker, and the box keeps no list of it, here or in the api. Its reverse lookups do
+go through the home DNS, so they may show in AdGuard's query log.
 """
 
 from __future__ import annotations
@@ -28,6 +34,7 @@ import socket
 import struct
 import time
 from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from typing import Any
 
@@ -69,6 +76,15 @@ MAX_SWEEP = 256
 # through one must never turn the sweep into a sweep of the tunnel's far side.
 ARPHRD_ETHER = 1
 DISCARD_PORT = 9
+# A reverse lookup the house's resolver doesn't answer quickly is dropped: the owner is
+# waiting on the picker, which already took the ~10 s sweep.
+NAME_BUDGET_S = 3.0
+NAME_WORKERS = 16
+NAME_MAX = 64
+# One pool for the life of the sidecar: a lookup the resolver never answers holds its thread
+# until the resolver gives up, and a pool per discover would let those pile up against the
+# container's pids limit. Here they are capped at NAME_WORKERS, and queued ones are dropped.
+_NAMES = ThreadPoolExecutor(max_workers=NAME_WORKERS, thread_name_prefix="lanwatch-name")
 
 
 def normal_mac(value: object) -> str | None:
@@ -330,4 +346,131 @@ def presence(
             1 for n in by_mac.values() if n.state in PRESENT and n.mac not in macs
         ),
         "devices": devices,
+    }
+
+
+def private_mac(mac: str) -> bool:
+    """The locally administered bit: set on the randomized ("private") Wi-Fi address a phone
+    or tablet uses per network, clear on an address burned in at the factory."""
+    try:
+        return bool(int(mac[:2], 16) & 0x02)
+    except ValueError:
+        return False
+
+
+def default_gateway(iface: str, route_table: str = "/proc/net/route") -> str | None:
+    """The router's address: the default route's gateway on the LAN's interface."""
+    try:
+        with open(route_table) as f:
+            rows = f.read().splitlines()[1:]
+    except OSError:
+        return None
+    for row in rows:
+        cols = row.split()
+        if len(cols) < 8 or cols[0] != iface or cols[1] != "00000000":
+            continue
+        try:
+            return socket.inet_ntoa(struct.pack("<I", int(cols[2], 16)))
+        except (ValueError, struct.error):
+            continue
+    return None
+
+
+def _clean_name(raw: object, ip: str) -> str | None:
+    if not isinstance(raw, str):
+        return None
+    name = "".join(c for c in raw if c.isprintable()).strip().rstrip(".")[:NAME_MAX]
+    return name if name and name != ip else None
+
+
+def hostnames(
+    ips: list[str],
+    *,
+    lookup: Callable[[str], tuple[str, list[str], list[str]]] = socket.gethostbyaddr,
+    budget: float = NAME_BUDGET_S,
+    pool: ThreadPoolExecutor | None = None,
+) -> dict[str, str]:
+    """Each address's name, where the host's resolver answers a reverse lookup within
+    `budget` for all of them together. `gethostbyaddr` takes no timeout, so the lookups run
+    on the long-lived pool and are left to finish on their own; an answer after the budget is
+    dropped, and a lookup still queued then is canceled.
+
+    The lookups go through the host's resolver, which on this house is the home DNS: the
+    box keeps no list, but the reverse lookups themselves may show in AdGuard's query log."""
+    if not ips:
+        return {}
+    pool = pool or _NAMES
+    try:
+        futures = {pool.submit(lookup, ip): ip for ip in ips}
+    except RuntimeError:
+        return {}
+    done, pending = wait(futures, timeout=budget)
+    for f in pending:
+        f.cancel()
+    out: dict[str, str] = {}
+    for f in done:
+        ip = futures[f]
+        try:
+            name = _clean_name(f.result()[0], ip)
+        except (OSError, UnicodeError, IndexError):
+            continue
+        if name:
+            out[ip] = name
+    return out
+
+
+def _ip_key(ip: str) -> int:
+    return int(ipaddress.IPv4Address(ip))
+
+
+def discover(
+    *,
+    lan_of: Callable[[], Lan | None] = find_lan,
+    table: Callable[[], list[Neighbor]] = neighbors,
+    send: Callable[[Iterable[str]], int] = nudge,
+    sleep: Callable[[float], None] = time.sleep,
+    names: Callable[[list[str]], dict[str, str]] = hostnames,
+    gateway_of: Callable[[str], str | None] = default_gateway,
+) -> dict[str, Any]:
+    """Every device answering on the LAN now: its address, its MAC, whether that MAC is a
+    private one, and its name when the resolver gives one.
+
+    THE ONE ROUTE THAT NAMES OTHER DEVICES (see the module docstring): it runs only when the
+    owner asks, to fill the "On the network now" picker; the box keeps no list of it (the
+    reverse lookups may show in the home DNS's query log)."""
+    lan = lan_of()
+    if lan is None:
+        return {
+            "ok": False,
+            "error": "no home network found: no default route over an Ethernet or Wi-Fi"
+            " link with a private address",
+        }
+    targets = sweep_targets(lan, [])
+    if not targets:
+        return {"ok": False, "error": f"the home network is wider than {MAX_SWEEP} addresses"}
+    send(targets)
+    sleep(RENUDGE_S)
+    first = [n for n in table() if n.index == lan.index and n.state in PRESENT]
+    answered = {n.ip for n in first}
+    send([t for t in targets if t not in answered])
+    sleep(SETTLE_S - RENUDGE_S)
+    by_ip: dict[str, Neighbor] = {n.ip: n for n in first}
+    for n in table():
+        if n.index == lan.index and n.state in PRESENT:
+            by_ip.setdefault(n.ip, n)
+    found = sorted(by_ip.values(), key=lambda n: _ip_key(n.ip))[:MAX_SWEEP]
+    named = names([n.ip for n in found])
+    return {
+        "ok": True,
+        "lan": {"iface": lan.iface, "address": lan.address, "prefix": lan.prefix},
+        "gateway": gateway_of(lan.iface),
+        "devices": [
+            {
+                "ip": n.ip,
+                "mac": n.mac,
+                "private": private_mac(n.mac),
+                "hostname": named.get(n.ip),
+            }
+            for n in found
+        ],
     }

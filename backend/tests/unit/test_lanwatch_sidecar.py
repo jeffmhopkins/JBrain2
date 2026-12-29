@@ -32,9 +32,36 @@ class Secrets:
         return self.token
 
 
-def _request(token: bytes | None = b"lan-tok") -> Any:
+class Sharing:
+    def __init__(self, on: bool = True) -> None:
+        self.on = on
+        self.asked: list[Any] = []
+
+    async def sharing(self, ctx: Any, now: Any) -> Any:
+        self.asked.append(ctx)
+        return SimpleNamespace(allows=lambda _at: self.on)
+
+
+OWNER_ID = "11111111-1111-4111-8111-111111111111"
+
+
+@pytest.fixture(autouse=True)
+def _owner(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def owner(_maker: Any) -> str:
+        return OWNER_ID
+
+    monkeypatch.setattr(debug_lanwatch, "owner_principal_id", owner)
+
+
+def _request(token: bytes | None = b"lan-tok", sharing: bool = True) -> Any:
     return SimpleNamespace(
-        app=SimpleNamespace(state=SimpleNamespace(lanwatch_secrets=Secrets(token))),
+        app=SimpleNamespace(
+            state=SimpleNamespace(
+                lanwatch_secrets=Secrets(token),
+                location_app_source=Sharing(sharing),
+                session_maker=object(),
+            )
+        ),
         state=SimpleNamespace(),
     )
 
@@ -67,6 +94,19 @@ async def test_asks_with_the_minted_token(replies) -> None:
     assert seen[0].headers["authorization"] == "Bearer lan-tok"
     assert seen[0].url.path == "/presence"
     assert seen[0].read() == b'{"macs":["aa:bb:cc:dd:ee:01"],"hints":["10.0.0.5"],"sweep":true}'
+
+
+async def test_presence_rests_while_location_sharing_is_off(replies) -> None:
+    seen, _ = replies
+    req = _request(sharing=False)
+    with pytest.raises(HTTPException) as err:
+        await debug_lanwatch.lan_presence(
+            req, SETTINGS, PRINCIPAL, debug_lanwatch.PresenceIn(macs=[MAC])
+        )
+    assert err.value.status_code == 409 and "sharing is off" in str(err.value.detail)
+    assert seen == []
+    # Decided on the owner's own switch, not the console's made-up principal.
+    assert req.app.state.location_app_source.asked[0].principal_id == OWNER_ID
 
 
 async def test_no_token_yet_never_calls(replies) -> None:
@@ -116,3 +156,99 @@ async def test_unreachable_and_odd_answers(replies) -> None:
     box["reply"] = httpx.Response(200, content=b"x" * (sidecar.MAX_RESPONSE_BYTES + 1))
     with pytest.raises(sidecar.LanwatchError, match="far more"):
         await sidecar.for_app(_request().app.state, SETTINGS).presence([MAC])
+
+
+# The watched devices' debug routes, against an in-memory store.
+
+
+class FakeStore:
+    def __init__(self) -> None:
+        from datetime import UTC, datetime
+
+        from jbrain.lanwatch.devices import Device, Span
+
+        now = datetime.now(UTC)
+        self.span = Span(now, now, None, None)
+        self.devices: dict[str, Device] = {}
+        self._Device = Device
+        self._now = now
+
+    async def list(self, ctx: Any) -> list[Any]:
+        return list(self.devices.values())
+
+    async def spans(self, ctx: Any, device_id: str, *, since: Any) -> list[Any]:
+        return [self.span]
+
+    async def add(self, ctx: Any, *, name: str, mac: str, offline_after_s: int, notify: bool):
+        from jbrain.lanwatch.devices import DuplicateDeviceError
+
+        if any(d.mac == mac for d in self.devices.values()):
+            raise DuplicateDeviceError("that device is already watched")
+        d = self._Device(
+            str(len(self.devices) + 1), name, mac, None, offline_after_s, notify, None,
+            None, None, self._now,
+        )  # fmt: skip
+        self.devices[d.id] = d
+        return d
+
+    async def update(self, ctx: Any, device_id: str, **kw: Any):
+        from dataclasses import replace
+
+        d = self.devices.get(device_id)
+        if d is None:
+            return None
+        d = replace(d, **{k: v for k, v in kw.items() if v is not None})
+        self.devices[device_id] = d
+        return d
+
+    async def remove(self, ctx: Any, device_id: str) -> bool:
+        return self.devices.pop(device_id, None) is not None
+
+
+def _with_store(store: Any) -> Any:
+    return SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(lan_devices=store)), state=SimpleNamespace()
+    )
+
+
+async def test_debug_devices_add_list_change_remove() -> None:
+    store = FakeStore()
+    req = _with_store(store)
+    body = debug_lanwatch.DeviceIn(name="  Jeff's   Pixel ", mac="6A-00-00-00-00-01", notify=True)
+    added = await debug_lanwatch.lan_add_device(req, PRINCIPAL, body)
+    assert added["mac"] == "6a:00:00:00:00:01" and added["name"] == "Jeff's Pixel"
+    with pytest.raises(HTTPException) as err:
+        await debug_lanwatch.lan_add_device(req, PRINCIPAL, body)
+    assert err.value.status_code == 409
+    listed = await debug_lanwatch.lan_devices(req, PRINCIPAL)
+    assert listed["devices"][0]["online_s_24h"] >= 0 and len(listed["devices"][0]["spans"]) == 1
+    patch = debug_lanwatch.DevicePatch(offline_after_s=60, name=" Phone ")
+    changed = await debug_lanwatch.lan_change_device(req, PRINCIPAL, added["id"], patch)
+    assert changed["offline_after_s"] == 60 and changed["name"] == "Phone"
+    with pytest.raises(HTTPException):
+        await debug_lanwatch.lan_change_device(req, PRINCIPAL, "nope", patch)
+    await debug_lanwatch.lan_remove_device(req, PRINCIPAL, added["id"])
+    with pytest.raises(HTTPException) as err:
+        await debug_lanwatch.lan_remove_device(req, PRINCIPAL, added["id"])
+    assert err.value.status_code == 404
+
+
+def test_debug_device_input_is_checked() -> None:
+    from pydantic import ValidationError
+
+    for bad in ({"name": " ", "mac": "6a0000000001"}, {"name": "x", "mac": "nope"}):
+        with pytest.raises(ValidationError):
+            debug_lanwatch.DeviceIn(**bad)  # pyright: ignore[reportArgumentType]
+    with pytest.raises(ValidationError):
+        debug_lanwatch.DeviceIn(name="x", mac="6a0000000001", offline_after_s=5)
+
+
+class _Bag:
+    pass
+
+
+async def test_no_watch_on_this_box_is_a_503() -> None:
+    req: Any = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace()), state=_Bag())
+    with pytest.raises(HTTPException) as err:
+        await debug_lanwatch.lan_devices(req, PRINCIPAL)
+    assert err.value.status_code == 503

@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Watched devices · B — Ring cards</title>
+<!-- GUI gate mock for docs/plans/LAN_DEVICES_PLAN.md wave L3. Self-contained and offline. -->
+<link rel="stylesheet" href="tokens.css" />
+<link rel="stylesheet" href="lan.css" />
+<style>
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.dcard { appearance: none; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); padding: 14px 12px 12px; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; min-height: 206px; position: relative; box-shadow: var(--shadow-card); }
+.dcard .rw { position: relative; }
+.dcard .rw .ic { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--text-2); }
+.dcard .rw .ic b { font-size: var(--fs-title); font-weight: 500; color: var(--text); font-variant-numeric: tabular-nums; }
+.dcard .nm { font-size: var(--fs-body); font-weight: 500; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dcard .bell { position: absolute; top: 10px; right: 10px; color: var(--text-3); }
+.dcard .bell svg { width: 14px; height: 14px; }
+.dcard.add { border-style: dashed; background: none; justify-content: center; color: var(--text-2); font-size: var(--fs-secondary); grid-column: 1 / -1; min-height: 64px; flex-direction: row; }
+.week { display: flex; gap: 3px; }
+.week i { width: 12px; height: 4px; border-radius: 2px; background: var(--green); }
+.sumline { display: flex; align-items: baseline; gap: 8px; }
+.sumline b { font-size: var(--fs-hero); font-weight: 500; }
+.hero { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 18px 14px; }
+.hero .rw { position: relative; }
+.hero .rw .ic { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.hero .rw .ic b { font-size: 34px; font-weight: 500; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.wrings { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.wrings button { appearance: none; background: none; border: 0; border-radius: 12px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 0; }
+.wrings button[aria-pressed="true"] { background: var(--steel-tint); }
+.wrings .dn { font-size: 11px; color: var(--text-3); }
+.wrings button[aria-pressed="true"] .dn { color: var(--steel-text); font-weight: 600; }
+.wrings .pc { font-size: 10.5px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.rail { display: flex; flex-direction: column; padding: 6px 14px; }
+.rail .seg2 { display: flex; gap: 12px; align-items: stretch; }
+.rail .bar2 { width: 6px; border-radius: 3px; flex: none; }
+.rail .txt { padding: 8px 0; flex: 1; display: flex; justify-content: space-between; gap: 8px; font-size: var(--fs-secondary); }
+.rail .txt .d { color: var(--text-3); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; }
+.pickgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pickgrid button { appearance: none; background: var(--surface-2); border: 1px solid transparent; border-radius: 14px; padding: 10px; display: flex; align-items: center; gap: 10px; text-align: left; min-height: 60px; }
+.pickgrid button[aria-pressed="true"] { border-color: var(--steel); background: var(--steel-tint); }
+.pickgrid .n { font-size: var(--fs-secondary); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.edges { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.edges button { appearance: none; background: var(--surface-2); border: 1px solid transparent; border-radius: 16px; padding: 14px 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; text-align: left; }
+.edges button svg { width: 26px; height: 26px; }
+.edges button[aria-pressed="true"] { border-color: var(--steel); background: var(--steel-tint); }
+.edges .t { font-size: var(--fs-body); font-weight: 500; }
+.edges .s { font-size: var(--fs-micro); color: var(--text-3); }
+</style>
+</head>
+<body>
+<div class="head">
+  <div class="intro"><span class="tag">Direction B</span><br><b>Ring cards.</b> Home network gains a <i>Watched | DNS</i> switch; Watched is a two-column grid of device cards, each a big ring of today's uptime in the device's state color, its name, how long it has been online or offline, and a seven-dash week. A device's page leads with a large ring and a row of day rings, then that day's spans on a colored rail. Adding is its own page with <i>On the network now | Type a MAC</i> tabs, and the trigger picks a device card and one of two big choices.</div>
+  <div class="sim" id="sim"></div>
+</div>
+<div class="phones" id="phones"></div>
+<script src="lan.js"></script>
+<script>
+const stCls = (c) => (c === 'ok' ? 'ok' : c === 'bad' ? 'bad' : c === 'warn' ? 'warn' : '');
+function weekDashes(d) {
+  return `<span class="week" aria-hidden="true">${DAYNAMES.map((n, k) => { const u = uptime(d, k * DAY, (k + 1) * DAY); return `<i style="opacity:${u === null ? 0.15 : 0.2 + 0.8 * u}"></i>`; }).join('')}</span>`;
+}
+const DIRECTION = {
+  list(i, v) {
+    const devs = visible(); const on = devs.filter((d) => status(d).cls === 'ok').length;
+    return header(i, 'Home network', { root: true }) + `<div class="scroll">
+      <div class="seg"><button aria-pressed="true">Watched · ${devs.length}</button><button aria-pressed="false" onclick="toast(${i},'The DNS screen, unchanged')">DNS</button></div>
+      ${downBanner()}
+      ${devs.length ? `<div class="sumline"><b class="num">${S.down ? '—' : on}</b><span class="muted small">of ${devs.length} online now · checked every 30 s</span></div>` : ''}
+      <div class="grid">${devs.map((d) => { const st = status(d); const u = todayUp(d); return `
+        <button class="dcard" onclick="push(${i},{screen:'dev',dev:'${d.id}'})">
+          ${d.notify ? `<span class="bell" title="Pushes on">${I.bell}</span>` : ''}
+          <span class="rw">${ring(u, 92, 8, ringColor(d))}<span class="ic">${kindIcon(d.kind)}<b>${pct(u)}</b></span></span>
+          <span class="nm">${esc(d.name)}</span>
+          <span class="pill ${stCls(st.cls)}">${esc(st.short)}</span>
+          ${weekDashes(d)}
+        </button>`; }).join('')}
+        <button class="dcard add" onclick="push(${i},{screen:'add',tab:'net'})">${I.plus}<span>Watch a device</span><span class="hint">${unwatchedCount()} on the Wi-Fi now</span></button>
+      </div>
+      ${devs.length ? '<div class="hint" style="text-align:center">Ring: share of today it answered. Dashes: the last seven days.</div>' : '<div class="hint" style="text-align:center">Nothing watched yet. Pick a device and the box keeps when it comes and goes.</div>'}
+    </div>`;
+  },
+  dev(i, v, d) {
+    const st = status(d); const today = dayOf(NOW); const sel = v.day ?? today;
+    const from = sel * DAY, to = Math.min(NOW, from + DAY); const u = uptime(d, from, to);
+    const segs = segments(d, from, to); const total = Math.max(1, to - Math.max(from, d.from));
+    return header(i, d.name, { right: `<button class="iconbtn" aria-label="Rename" onclick="sheet(${i},'rename')">${I.pencil}</button>` }) + `<div class="scroll">
+      ${downBanner()}
+      <div class="card hero">
+        <span class="rw">${ring(u, 168, 12, ringColor(d))}<span class="ic"><b>${pct(u)}</b><span class="micro faint">online ${sel === today ? 'today' : dayName(sel).toLowerCase()}</span></span></span>
+        <span class="pill ${stCls(st.cls)}">${esc(st.word)}</span>
+        <span class="micro muted" style="text-align:center">${esc(st.line)}</span>
+      </div>
+      <div class="card pad"><div class="wrings">${DAYNAMES.map((n, k) => { const du = uptime(d, k * DAY, (k + 1) * DAY); return `
+        <button aria-pressed="${k === sel}" onclick="go(${i},{day:${k}})" aria-label="${dayName(k)} ${pct(du)}">${ring(du, 38, 4, 'var(--green)')}<span class="pc">${pct(du)}</span><span class="dn">${k === today ? 'Today' : n}</span></button>`; }).join('')}</div></div>
+      <div class="hrow"><div class="h">${dayName(sel)}</div><span class="micro faint">${segs.filter((s) => s.on).length} online spans</span></div>
+      <div class="card"><div class="rail">${segs.length ? segs.map((s) => `
+        <div class="seg2" style="min-height:${Math.max(40, Math.min(110, ((s.e - s.s) / total) * 360))}px"><span class="bar2" style="background:${s.on ? 'var(--green)' : 'color-mix(in srgb,var(--rose) 45%,transparent)'}"></span>
+          <span class="txt"><span>${s.on ? 'Online' : '<span class="muted">Offline</span>'}<br><span class="micro muted num">${clock(s.s)} – ${s.e >= NOW ? 'now' : clock(s.e)}</span></span><span class="d">${dur(s.e - s.s)}</span></span></div>`).join('') : '<div class="empty">Not watched yet that day.</div>'}</div></div>
+      <div class="h" style="margin-top:4px">Settings</div>
+      ${settingsCard(i, v, d)}
+    </div>`;
+  },
+  add(i, v) {
+    const tab = v.tab || 'net';
+    return header(i, 'Watch a device', { right: tab === 'net' ? `<button class="iconbtn" aria-label="Look again" onclick="scanAgain(${i})">${I.refresh}</button>` : '' }) + `<div class="scroll">
+      <div class="seg"><button aria-pressed="${tab === 'net'}" onclick="go(${i},{tab:'net'})">On the network now</button><button aria-pressed="${tab === 'mac'}" onclick="go(${i},{tab:'mac'})">Type a MAC</button></div>
+      ${tab === 'net' ? `
+        ${v.scanning ? `<div class="card"><div class="empty">${ring(0.35, 40, 4, 'var(--steel)')}Asking every address on the Wi-Fi… about 10 s</div></div>` : `
+        <div class="micro faint">${NETWORK_NOW.length} answered at ${clock(NOW)}. Tap one to name it.</div>
+        <div class="card">${NETWORK_NOW.filter((n) => !n.fixed).map((n) => netRow(i, n)).join('')}</div>
+        <div class="card">${NETWORK_NOW.filter((n) => n.fixed).map((n) => netRow(i, n)).join('')}</div>`}
+        <div class="hint">A row is its address and its hostname when the device gave one. <span class="steelt">Private address</span>: a randomized MAC, most often a phone or tablet, which keeps it on this Wi-Fi. A phone that's asleep or away may be missing: wake it and look again, or type its MAC.</div>`
+      : macForm(i, v)}
+    </div>`;
+  },
+  trigger(i, v, dr) {
+    const devs = visible(); if (!devs.length) return noDevicesYet(i);
+    const d = byId(dr.dev);
+    return `<div class="h">Device</div>
+      <div class="pickgrid">${devs.map((x) => `<button aria-pressed="${dr.dev === x.id}" onclick="setDraft(${i},{dev:'${x.id}'})">${ring(todayUp(x), 34, 4, ringColor(x))}<span style="min-width:0"><div class="n">${esc(x.name)}</div><div class="micro faint">${esc(status(x).word)}</div></span></button>`).join('')}</div>
+      <div class="h">When it</div>
+      <div class="edges">
+        <button aria-pressed="${dr.edge === 'offline'}" onclick="setDraft(${i},{edge:'offline'})">${I.wifioff}<span class="t">Goes offline</span><span class="s">${d ? `after its ${d.wait} min wait` : ''}</span></button>
+        <button aria-pressed="${dr.edge === 'online'}" onclick="setDraft(${i},{edge:'online'})">${I.wifi}<span class="t">Comes back online</span><span class="s">within about 30 s</span></button>
+      </div>
+      <p class="hint">${triggerHint(dr)}</p>
+      <div class="readsas"><div class="h">Reads as</div>${readsAs(dr)}</div>`;
+  },
+};
+boot([
+  { screen: 'list', cap: '<b>1 · Home network → Watched</b>' },
+  { screen: 'dev', dev: 'pixel', stack: [{ screen: 'list' }], cap: '<b>2 · A device</b> — tap a day ring' },
+  { screen: 'add', tab: 'net', stack: [{ screen: 'list' }], cap: '<b>3 · Watch a device</b> — two tabs' },
+  { screen: 'task', task: 't1', sheet: 'schedule', draft: { ...TASKS[0] }, stack: [{ screen: 'list' }], cap: '<b>4 · The task trigger</b> — Schedule → Device' },
+]);
+</script>
+</body>
+</html>

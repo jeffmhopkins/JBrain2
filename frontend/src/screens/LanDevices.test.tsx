@@ -1,0 +1,322 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { type LanDevice, type LanDevices, type Task, api } from "../api/client";
+import { HomeNetworkScreen } from "./HomeNetworkScreen";
+import { DAY, HOUR, MINUTE } from "./lanTime";
+
+const NOW = new Date(2026, 11, 29, 14, 40).getTime();
+const iso = (t: number) => new Date(t).toISOString();
+
+function device(over: Partial<LanDevice> = {}): LanDevice {
+  return {
+    id: "d1",
+    name: "Jeff's Pixel",
+    mac: "6a:00:00:00:00:01",
+    private: true,
+    last_ip: "192.168.1.54",
+    offline_after_s: 300,
+    notify: true,
+    online: true,
+    state_since: iso(NOW - 2 * HOUR),
+    last_seen_at: iso(NOW - 10_000),
+    created_at: iso(NOW - 9 * DAY),
+    online_s_24h: 0,
+    online_s_7d: 0,
+    spans: [
+      { online_at: iso(NOW - 2 * HOUR), last_seen_at: iso(NOW), offline_at: null, closed_at: null },
+      {
+        online_at: iso(NOW - 6 * HOUR),
+        last_seen_at: iso(NOW - 5 * HOUR),
+        offline_at: iso(NOW - 5 * HOUR),
+        closed_at: iso(NOW - 5 * HOUR + 5 * MINUTE),
+      },
+    ],
+    ...over,
+  };
+}
+
+const TV = device({
+  id: "d2",
+  name: "Living room TV",
+  mac: "a8:00:00:00:00:03",
+  private: false,
+  online: false,
+  state_since: iso(NOW - 35 * MINUTE),
+  offline_after_s: 60,
+  notify: false,
+  spans: [],
+});
+
+function list(devices: LanDevice[], over: Partial<LanDevices> = {}): LanDevices {
+  return {
+    now: iso(NOW),
+    range: "24h",
+    devices,
+    watch: { state: "ok", at: iso(NOW), checked_at: iso(NOW) },
+    ...over,
+  };
+}
+
+async function flush() {
+  await act(async () => {
+    for (let i = 0; i < 4; i++) await Promise.resolve();
+  });
+}
+
+const TASK = {
+  id: "t1",
+  name: "Phone off the Wi-Fi",
+  schedule_kind: "on_device",
+  device_id: "d1",
+  device_transition: "offline",
+} as Task;
+
+beforeEach(() => {
+  vi.spyOn(api, "homeNetwork").mockRejectedValue(new Error("no AdGuard"));
+  vi.spyOn(api, "homeNetworkRules").mockResolvedValue({ blocked: [], allowed: [] });
+  vi.spyOn(api, "lanDevices").mockResolvedValue(list([device(), TV]));
+  vi.spyOn(api, "lanDeviceSpans").mockImplementation(async (id) =>
+    id === "d1" ? device().spans : [],
+  );
+  vi.spyOn(api, "tasks").mockResolvedValue([TASK]);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("Watched devices on Home network", () => {
+  it("draws a lane per device and the comings and goings", async () => {
+    render(<HomeNetworkScreen />);
+    await flush();
+    const lanes = screen.getAllByRole("button", { name: /Jeff's Pixel|Living room TV/ });
+    expect(lanes[0]).toHaveTextContent("Online 2 h");
+    expect(screen.getByText("Offline 35 min")).toBeInTheDocument();
+    expect(screen.getByText("Jeff's Pixel went offline")).toBeInTheDocument();
+    expect(screen.getAllByText("Jeff's Pixel came back online")).toHaveLength(2);
+    // The DNS part below still says its own trouble.
+    expect(screen.getByText("The house's DNS is not answering")).toBeInTheDocument();
+  });
+
+  it("reads the week when 7 days is picked", async () => {
+    render(<HomeNetworkScreen />);
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "7 days" }));
+    await flush();
+    expect(api.lanDevices).toHaveBeenLastCalledWith("7d");
+  });
+
+  it("says when the box can't look, and when sharing is off", async () => {
+    vi.mocked(api.lanDevices).mockResolvedValue(
+      list([device()], { watch: { state: "failed", at: iso(NOW), checked_at: iso(NOW - HOUR) } }),
+    );
+    const { unmount } = render(<HomeNetworkScreen />);
+    await flush();
+    expect(screen.getByText("The box can't see the Wi-Fi right now")).toBeInTheDocument();
+    expect(screen.getByText("Unknown")).toBeInTheDocument();
+    unmount();
+    vi.mocked(api.lanDevices).mockResolvedValue(
+      list([device()], { watch: { state: "paused", at: iso(NOW), checked_at: null } }),
+    );
+    render(<HomeNetworkScreen />);
+    await flush();
+    expect(screen.getByText("Location sharing is off")).toBeInTheDocument();
+  });
+
+  it("reads a watch that stopped reporting as failed, and leaves the gap out of the share", async () => {
+    vi.mocked(api.lanDevices).mockResolvedValue(
+      list(
+        [
+          device({
+            spans: [
+              {
+                online_at: iso(NOW - DAY),
+                last_seen_at: iso(NOW),
+                offline_at: null,
+                closed_at: null,
+              },
+            ],
+          }),
+        ],
+        {
+          watch: { state: "ok", at: iso(NOW - 6 * HOUR), checked_at: iso(NOW - 6 * HOUR) },
+        },
+      ),
+    );
+    render(<HomeNetworkScreen />);
+    await flush();
+    expect(screen.getByText("The box can't see the Wi-Fi right now")).toBeInTheDocument();
+    expect(screen.getByText("Unknown")).toBeInTheDocument();
+    // Online all of the 18 hours it could see: 100%, not 75%.
+    expect(screen.getByText("· 100%")).toBeInTheDocument();
+  });
+
+  it("asks for a first device when none is watched", async () => {
+    vi.mocked(api.lanDevices).mockResolvedValue(list([]));
+    render(<HomeNetworkScreen />);
+    await flush();
+    expect(screen.getByText("No devices watched yet.")).toBeInTheDocument();
+    expect(screen.queryByText("Comings and goings")).not.toBeInTheDocument();
+  });
+
+  it("opens a device: its week, its settings, and the tasks that use it", async () => {
+    const change = vi.spyOn(api, "changeLanDevice").mockResolvedValue(device());
+    const onOpenTask = vi.fn();
+    render(<HomeNetworkScreen onOpenTask={onOpenTask} />);
+    await flush();
+    fireEvent.click(screen.getAllByRole("button", { name: /Jeff's Pixel/ })[0] as HTMLElement);
+    await flush();
+    expect(screen.getByRole("heading", { name: "Jeff's Pixel" })).toBeInTheDocument();
+    expect(screen.getByText("Each day")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { pressed: true })[0]).toHaveTextContent("Today");
+    expect(screen.getByText("Today · online")).toBeInTheDocument();
+    expect(screen.getByText("now")).toBeInTheDocument();
+    expect(api.lanDeviceSpans).toHaveBeenCalledWith("d1", expect.any(String));
+
+    fireEvent.click(screen.getByRole("button", { name: "10 min" }));
+    await flush();
+    expect(change).toHaveBeenCalledWith("d1", { offline_after_s: 600 });
+    fireEvent.click(screen.getByRole("switch", { name: "Push when it leaves or comes back" }));
+    await flush();
+    expect(change).toHaveBeenCalledWith("d1", { notify: false });
+
+    fireEvent.click(screen.getByRole("button", { name: /Phone off the Wi-Fi/ }));
+    expect(onOpenTask).toHaveBeenCalledWith("t1");
+    expect(screen.getByText(/Its task stays, but won't run/)).toBeInTheDocument();
+  });
+
+  it("takes two taps to stop watching, which deletes its history", async () => {
+    const remove = vi.spyOn(api, "removeLanDevice").mockResolvedValue();
+    render(<HomeNetworkScreen />);
+    await flush();
+    fireEvent.click(screen.getAllByRole("button", { name: /Living room TV/ })[0] as HTMLElement);
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "Stop watching" }));
+    expect(remove).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Tap again: stop and delete its history" }));
+    await flush();
+    expect(remove).toHaveBeenCalledWith("d2");
+    expect(
+      screen.getByText("Stopped watching Living room TV. Its history is deleted."),
+    ).toBeInTheDocument();
+  });
+
+  it("renames a device", async () => {
+    const change = vi.spyOn(api, "changeLanDevice").mockResolvedValue(device());
+    render(<HomeNetworkScreen />);
+    await flush();
+    fireEvent.click(screen.getAllByRole("button", { name: /Jeff's Pixel/ })[0] as HTMLElement);
+    await flush();
+    fireEvent.click(screen.getAllByRole("button", { name: "Rename" })[0] as HTMLElement);
+    fireEvent.change(screen.getByRole("textbox", { name: "Device name" }), {
+      target: { value: "Quorra's phone" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await flush();
+    expect(change).toHaveBeenCalledWith("d1", { name: "Quorra's phone" });
+  });
+});
+
+describe("Watch a device", () => {
+  it("lists who is on the Wi-Fi now and watches a picked one", async () => {
+    const discover = vi.spyOn(api, "discoverLanDevices").mockResolvedValue({
+      address: "192.168.1.10",
+      gateway: "192.168.1.1",
+      devices: [
+        {
+          ip: "192.168.1.1",
+          mac: "a8:00:00:00:00:10",
+          private: false,
+          hostname: "router.lan",
+          watched: null,
+        },
+        {
+          ip: "192.168.1.54",
+          mac: "6a:00:00:00:00:01",
+          private: true,
+          hostname: null,
+          watched: "d1",
+        },
+        {
+          ip: "192.168.1.33",
+          mac: "a8:00:00:00:00:11",
+          private: false,
+          hostname: "chromecast",
+          watched: null,
+        },
+        {
+          ip: "192.168.1.61",
+          mac: "6a:00:00:00:00:13",
+          private: true,
+          hostname: null,
+          watched: null,
+        },
+      ],
+    });
+    const add = vi
+      .spyOn(api, "addLanDevice")
+      .mockResolvedValue(device({ id: "d9", name: "Kitchen TV" }));
+    render(<HomeNetworkScreen />);
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "Watch a device" }));
+    await flush();
+    expect(discover).toHaveBeenCalledTimes(1);
+    const sheet = screen.getByRole("dialog");
+    expect(within(sheet).getByText("This box")).toBeInTheDocument();
+    expect(within(sheet).getByRole("button", { name: /The router/ })).toBeDisabled();
+    expect(within(sheet).getByRole("button", { name: /Jeff's Pixel/ })).toBeDisabled();
+    expect(
+      within(sheet).getByRole("button", { name: /192\.168\.1\.61.*private address/ }),
+    ).toBeEnabled();
+    fireEvent.click(within(sheet).getByRole("button", { name: /chromecast/ }));
+    // An always-on device starts at a minute; the name is required.
+    expect(screen.getByRole("button", { name: "1 min", pressed: true })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Start watching" }));
+    expect(screen.getByText("Give it a name first.")).toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText("chromecast"), {
+      target: { value: "Kitchen TV" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Start watching" }));
+    await flush();
+    expect(add).toHaveBeenCalledWith({
+      name: "Kitchen TV",
+      mac: "a8:00:00:00:00:11",
+      offline_after_s: 60,
+      notify: false,
+    });
+    await waitFor(() => expect(screen.getByText("Watching Kitchen TV")).toBeInTheDocument());
+  });
+
+  it("takes a typed MAC, and says when it isn't one", async () => {
+    vi.spyOn(api, "discoverLanDevices").mockRejectedValue(
+      new Error("The lanwatch sidecar didn't answer"),
+    );
+    const add = vi.spyOn(api, "addLanDevice").mockResolvedValue(device({ id: "d9" }));
+    render(<HomeNetworkScreen />);
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "Watch a device" }));
+    await flush();
+    expect(screen.getByText("The lanwatch sidecar didn't answer")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Type a MAC" }));
+    const input = screen.getByRole("textbox", { name: "Wi-Fi address (MAC)" });
+    fireEvent.change(input, { target: { value: "not a mac" } });
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByText(/That isn't a MAC/)).toBeInTheDocument();
+    fireEvent.change(input, { target: { value: "6A-00-00-00-00-20" } });
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    // A private address is most often a phone: five minutes.
+    expect(screen.getByRole("button", { name: "5 min", pressed: true })).toBeInTheDocument();
+    fireEvent.change(screen.getByRole("textbox", { name: "Name" }), {
+      target: { value: "Quorra's phone" },
+    });
+    fireEvent.click(screen.getByRole("switch", { name: "Push when it leaves or comes back" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start watching" }));
+    await flush();
+    expect(add).toHaveBeenCalledWith({
+      name: "Quorra's phone",
+      mac: "6a:00:00:00:00:20",
+      offline_after_s: 300,
+      notify: true,
+    });
+  });
+});

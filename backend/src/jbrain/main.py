@@ -261,6 +261,9 @@ from jbrain.api import jcontrol as jcontrol_api
 from jbrain.api import jpanel as jpanel_api
 from jbrain.api import kept as kept_api
 from jbrain.api import keyboard as keyboard_api
+from jbrain.api import (
+    lan_devices as lan_devices_api,
+)
 from jbrain.api import lists as lists_api
 from jbrain.api import llm_settings as llm_settings_api
 from jbrain.api import map_places as map_places_api
@@ -397,6 +400,10 @@ from jbrain.jpet.broadcast import PetBroadcaster
 from jbrain.jpet.repo import SqlJpetRepo
 from jbrain.jpet.scheduler import run_jpet_loop
 from jbrain.jstream.link import JStreamLink, sidecar_discover
+from jbrain.lanwatch import sidecar as lanwatch_sidecar
+from jbrain.lanwatch import watch as lan_watch
+from jbrain.lanwatch.devices import SqlLanDevices
+from jbrain.lanwatch.sidecar import LanwatchSidecar
 from jbrain.lists.repo import SqlListsRepo
 from jbrain.llm import build_router, dictation_hold, drain, engine_switch, gpu_guard
 from jbrain.llm import engine as engine_mod
@@ -478,6 +485,7 @@ from jbrain.tasks.attachments import ArtifactCopier, RunFiles, TaskAttachmentRep
 from jbrain.tasks.repo import TaskGroupRepo, TaskRepo, TaskRunRepo
 from jbrain.tasks.runner import LoopTurnExecutor, TaskRunner
 from jbrain.tasks.scheduler import _owner_principal_id, run_tasks_loop
+from jbrain.tasks.scheduler import waker as tasks_waker
 from jbrain.theme_backgrounds import NIGHTLY_SPEC as THEME_BACKGROUNDS_SPEC
 from jbrain.theme_backgrounds import BackgroundPainter, SqlPictureRows
 from jbrain.theme_store import ThemeStore
@@ -2505,6 +2513,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await app.state.rpg_runner.resume_playing(SYSTEM_CTX)
         except Exception:  # noqa: BLE001 — a game that cannot resume must not block boot
             structlog.get_logger().warning("rpg.resume_failed", exc_info=True)
+        # Set by the LAN watch when a watched device changes, so its device tasks run now
+        # rather than at the next minute's tick.
+        tasks_wake = asyncio.Event()
         tasks_loop_task = asyncio.create_task(
             run_tasks_loop(
                 maker,
@@ -2514,6 +2525,39 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 settings_store=app.state.settings_store,
                 # The owner's own devices, whose arrivals and departures fire place tasks.
                 subjects=app.state.device_repo.owner_device_subjects,
+                wake=tasks_wake,
+            )
+        )
+        # The devices the owner watches on the home Wi-Fi (docs/plans/LAN_DEVICES_PLAN.md).
+        app.state.lan_devices = SqlLanDevices(maker)
+
+        async def _lan_owner() -> SessionContext | None:
+            pid = await owner_principal_id(maker)
+            return (
+                None
+                if pid is None
+                else SessionContext(principal_id=str(pid), principal_kind="owner")
+            )
+
+        def _lan_sidecar() -> LanwatchSidecar | None:
+            car = lanwatch_sidecar.for_app(app.state, settings)
+            return car if settings.lanwatch_url.strip() else None
+
+        async def _lan_allowed(ctx: SessionContext, now: dt.datetime) -> bool:
+            # The owner's location sharing switch, as the Tile listener's (and discover's).
+            return await lan_watch.sharing_allows(app.state.location_app_source, ctx, now)
+
+        lan_watch_task = asyncio.create_task(
+            lan_watch.run_loop(
+                app.state.lan_devices,
+                _lan_sidecar,
+                _lan_owner,
+                bus=app.state.notify_bus,
+                timezone=app.state.settings_store.owner_timezone,
+                allowed=_lan_allowed,
+                on_changes=tasks_waker(tasks_wake),
+                # Read by GET /api/lan-devices, so the screen can say the watch is failing.
+                on_status=lambda st: setattr(app.state, "lan_watch_status", st),
             )
         )
         # The box updating itself at five when its Ops → Updates switch is on (box_updates).
@@ -3207,6 +3251,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         unroled_task.cancel()
         tasks_loop_task.cancel()
         box_updates_task.cancel()
+        # Drained like the Tile listener: a check must not open a session on a disposed engine.
+        lan_watch_task.cancel()
+        with suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(
+                asyncio.gather(lan_watch_task, return_exceptions=True), timeout=5.0
+            )
         await app.state.drill_runner.shutdown()
         await app.state.rpg_runner.shutdown()
         await app.state.video_render.close()
@@ -3467,6 +3517,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(cast_notices.router, prefix="/api")
     # The house's DNS (HOME_DNS_PLAN): what AdGuard blocked, and which device asked.
     app.include_router(home_network.router, prefix="/api")
+    app.include_router(lan_devices_api.router, prefix="/api")
     app.include_router(jcontrol_api.router, prefix="/api")
     # The owner's Minecraft screen (MINECRAFT_BEDROCK_PLAN §M1). Owner-gated; a box
     # whose sidecar is stopped or unconfigured answers with that state, not a 500.

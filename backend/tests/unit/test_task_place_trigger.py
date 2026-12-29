@@ -110,6 +110,9 @@ class _Repo:
     async def mark_ran(self, ctx: object, task_id: str, *, at: datetime) -> None:
         self.ran.append(task_id)
 
+    async def claim_device_changes(self, ctx: object) -> list:
+        return []
+
     # A crossing waiting on a Tile check, kept as the real repo keeps it on the task row.
     held_by: dict[str, Crossing] = {}
     heard: set[str] = set()

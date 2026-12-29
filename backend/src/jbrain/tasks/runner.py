@@ -68,6 +68,7 @@ _TRIGGER_PURPOSE = {
     "manual": "Running because you asked",
     "command": "Running on a radio command",
     "place": "Running because you arrived or left",
+    "device": "Running because a device came or went",
 }
 
 
@@ -532,7 +533,8 @@ class TaskRunner:
         """Execute one run of `task`. `owner_ctx` must carry the owner's principal id
         (the session/run/transcript are owner-only). Returns the finished run record;
         never raises for an agent failure — that lands as an `error` run. `why` is what set
-        it off when the prompt can't know (a place crossing), read just before the prompt."""
+        it off when the prompt can't know (a place crossing, a device change), read just
+        before the prompt."""
         profile = agent_for(task.agent)
         # A non-KB agent (jerv/teacher) runs with empty read scopes: the firewall, not
         # a flag, so even a mis-scoped task touches no owner data.

@@ -14,8 +14,12 @@ import httpx
 from jbrain.api import internal_auth
 from jbrain.storage import InternalSecrets
 
-# The sidecar nudges the LAN and waits ~10 s for the kernel's probes to run out.
-PRESENCE_TIMEOUT_S = 30.0
+# The sidecar nudges the LAN and waits ~10 s for the kernel's probes to run out (a discover
+# adds at most a few seconds of reverse lookups), after waiting up to 25 s for a check already
+# running (its LOCK_WAIT_S).
+PRESENCE_TIMEOUT_S = 45.0
+# The sidecar's answer when another check held it past its wait.
+BUSY_STATUS = 429
 MAX_RESPONSE_BYTES = 256 * 1024
 # Tests swap in an httpx.MockTransport; None is the real network.
 _transport: httpx.AsyncBaseTransport | None = None
@@ -39,6 +43,18 @@ class LanwatchSidecar:
     ) -> dict[str, Any]:
         """Whether each MAC answers on the home network now, and on which address.
         `sweep=False` asks only at `hints` (lanwatch's `presence`)."""
+        return await self._post("/presence", {"macs": macs, "hints": hints or [], "sweep": sweep})
+
+    async def discover(self) -> dict[str, Any]:
+        """Every device answering on the home network now, with its address, MAC, whether
+        that MAC is a private one, and a hostname where one resolves (lanwatch's `discover`).
+
+        The one call that names devices the owner hasn't chosen: it fills the "On the
+        network now" picker the owner opened, and the box keeps no list of it. Its reverse
+        lookups go through the home DNS, so they may show in AdGuard's query log."""
+        return await self._post("/discover", {})
+
+    async def _post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
         if not self._base:
             raise LanwatchError("There is no lanwatch sidecar on this box.")
         token = self._secrets.read(internal_auth.LANWATCH)
@@ -51,9 +67,7 @@ class LanwatchSidecar:
                 transport=_transport,
                 headers={"Authorization": f"Bearer {token.decode()}"},
             ) as client:
-                resp = await client.post(
-                    "/presence", json={"macs": macs, "hints": hints or [], "sweep": sweep}
-                )
+                resp = await client.post(path, json=body)
         except httpx.TransportError as exc:
             raise LanwatchError(
                 f"The lanwatch sidecar didn't answer ({type(exc).__name__}). Is it running?"

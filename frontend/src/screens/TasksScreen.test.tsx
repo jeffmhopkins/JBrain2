@@ -112,6 +112,14 @@ function mount(
   else vi.spyOn(api, "futureTaskBoard").mockRejectedValue(new Error("offline"));
   vi.spyOn(api, "taskRuns").mockResolvedValue([RUN]);
   vi.spyOn(api, "taskAttachments").mockResolvedValue([]);
+  if (!vi.isMockFunction(api.lanDevices)) {
+    vi.spyOn(api, "lanDevices").mockResolvedValue({
+      now: new Date().toISOString(),
+      range: "7d",
+      devices: [],
+      watch: null,
+    });
+  }
   const onClose = vi.fn();
   const onOpenSession = vi.fn();
   const { unmount } = render(<TasksScreen onClose={onClose} onOpenSession={onOpenSession} />);
@@ -775,6 +783,228 @@ describe("TasksScreen", () => {
       },
     ]);
     expect(await screen.findByText("When I arrive at Home")).toBeInTheDocument();
+  });
+
+  const DEVICE_ID = "22222222-2222-4222-8222-222222222222";
+
+  it("heads a device task with which change fires it", async () => {
+    mount([
+      {
+        ...COMMAND_TASK,
+        id: "d1",
+        name: "Phone left",
+        schedule_kind: "on_device",
+        command_word: null,
+        device_id: DEVICE_ID,
+        device_transition: "offline",
+      },
+      {
+        ...COMMAND_TASK,
+        id: "d2",
+        name: "Phone back",
+        schedule_kind: "on_device",
+        command_word: null,
+        device_id: DEVICE_ID,
+        device_transition: "online",
+      },
+      {
+        ...COMMAND_TASK,
+        id: "d3",
+        name: "Old phone",
+        schedule_kind: "on_device",
+        command_word: null,
+        device_id: null,
+        device_transition: "offline",
+      },
+    ]);
+    expect(await screen.findByText("When a device goes offline")).toBeInTheDocument();
+    expect(screen.getByText("When a device comes back online")).toBeInTheDocument();
+    expect(screen.getByText("When a device changes · no longer watched")).toBeInTheDocument();
+  });
+
+  function watched(now: number) {
+    const iso = (t: number) => new Date(t).toISOString();
+    const pixel = {
+      id: DEVICE_ID,
+      name: "Jeff's Pixel",
+      mac: "6a:00:00:00:00:01",
+      private: true,
+      last_ip: "192.168.1.54",
+      offline_after_s: 300,
+      notify: true,
+      online: true,
+      state_since: iso(now - 3_600_000),
+      last_seen_at: iso(now - 5_000),
+      created_at: iso(now - 9 * 86_400_000),
+      online_s_24h: 0,
+      online_s_7d: 0,
+      // Left and came back twice this week.
+      spans: [
+        {
+          online_at: iso(now - 3_600_000),
+          last_seen_at: iso(now),
+          offline_at: null,
+          closed_at: null,
+        },
+        {
+          online_at: iso(now - 30 * 3_600_000),
+          last_seen_at: iso(now - 26 * 3_600_000),
+          offline_at: iso(now - 26 * 3_600_000),
+          closed_at: iso(now - 26 * 3_600_000 + 300_000),
+        },
+        {
+          online_at: iso(now - 50 * 3_600_000),
+          last_seen_at: iso(now - 40 * 3_600_000),
+          offline_at: iso(now - 40 * 3_600_000),
+          closed_at: iso(now - 40 * 3_600_000 + 300_000),
+        },
+      ],
+    };
+    return {
+      now: iso(now),
+      range: "7d" as const,
+      devices: [pixel, { ...pixel, id: "d-tv", name: "Living room TV", spans: [] }],
+      watch: null,
+    };
+  }
+
+  it("names a device task's device on its card once the devices are read", async () => {
+    vi.spyOn(api, "lanDevices").mockResolvedValue(watched(Date.now()));
+    mount([
+      {
+        ...COMMAND_TASK,
+        id: "d1",
+        name: "Phone left",
+        schedule_kind: "on_device",
+        command_word: null,
+        device_id: DEVICE_ID,
+        device_transition: "offline",
+      },
+    ]);
+    expect(await screen.findByText("When Jeff's Pixel goes offline")).toBeInTheDocument();
+  });
+
+  it("makes a device trigger as a sentence, with a dry run of the past week", async () => {
+    vi.spyOn(api, "lanDevices").mockResolvedValue(watched(Date.now()));
+    const createTask = vi.spyOn(api, "createTask").mockResolvedValue(COMMAND_TASK);
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "New task" }));
+    fireEvent.change(screen.getByPlaceholderText(/Tell the agent/), {
+      target: { value: "Tell me my phone left the Wi-Fi." },
+    });
+    openRow("Schedule");
+    await waitFor(() => expect(api.lanDevices).toHaveBeenCalledWith("7d"));
+    fireEvent.click(screen.getByRole("tab", { name: "Device" }));
+    // The first watched device is picked, so the sentence reads whole at once.
+    expect(await screen.findByText("Runs when Jeff's Pixel goes offline.")).toBeInTheDocument();
+    expect(screen.getByText(/would have run/)).toHaveTextContent("would have run 2 times");
+    fireEvent.click(screen.getByRole("button", { name: /comes back online/ }));
+    expect(screen.getByText("Runs when Jeff's Pixel comes back online.")).toBeInTheDocument();
+    expect(screen.getByText(/would have run/)).toHaveTextContent("would have run 3 times");
+    fireEvent.click(screen.getByRole("button", { name: /Living room TV/ }));
+    expect(screen.getByText(/would have run/)).toHaveTextContent("would have run 0 times");
+    fireEvent.click(screen.getByText("Save task"));
+    await waitFor(() => expect(createTask).toHaveBeenCalled());
+    const body = createTask.mock.calls[0]?.[0];
+    expect(body?.schedule_kind).toBe("on_device");
+    expect(body?.device_id).toBe("d-tv");
+    expect(body?.device_transition).toBe("online");
+    // Whether a phone is home is location data, so the yes to follow location comes with it.
+    expect(body?.allowances?.tools_on).toContain("location");
+  });
+
+  it("says a failed read of the devices, and reads again on Try again", async () => {
+    const read = vi
+      .spyOn(api, "lanDevices")
+      .mockRejectedValueOnce(new Error("the device watch hasn't started on this box"))
+      .mockResolvedValue(watched(Date.now()));
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "New task" }));
+    openRow("Schedule");
+    fireEvent.click(screen.getByRole("tab", { name: "Device" }));
+    expect(await screen.findByText(/Couldn't read your watched devices/)).toBeInTheDocument();
+    expect(screen.queryByText("No watched devices yet.")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    // Read again, the first device is picked for the sentence.
+    expect(await screen.findByText("Runs when Jeff's Pixel goes offline.")).toBeInTheDocument();
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it("re-reads the device names when the screen comes back into view", async () => {
+    const read = vi.spyOn(api, "lanDevices").mockResolvedValue(watched(Date.now()));
+    mount([
+      {
+        ...COMMAND_TASK,
+        id: "d1",
+        name: "Phone left",
+        schedule_kind: "on_device",
+        command_word: null,
+        device_id: DEVICE_ID,
+        device_transition: "offline",
+      },
+    ]);
+    expect(await screen.findByText("When Jeff's Pixel goes offline")).toBeInTheDocument();
+    // Read once for the list's one device, not again for every reload of the same list.
+    expect(read).toHaveBeenCalledTimes(1);
+    const renamed = watched(Date.now());
+    renamed.devices[0] = {
+      ...(renamed.devices[0] as (typeof renamed.devices)[0]),
+      name: "Old Pixel",
+    };
+    read.mockResolvedValue(renamed);
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(await screen.findByText("When Old Pixel goes offline")).toBeInTheDocument();
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it("says there is nothing to pick before a device is watched", async () => {
+    vi.spyOn(api, "lanDevices").mockResolvedValue({ ...watched(Date.now()), devices: [] });
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "New task" }));
+    openRow("Schedule");
+    fireEvent.click(screen.getByRole("tab", { name: "Device" }));
+    expect(await screen.findByText("No watched devices yet.")).toBeInTheDocument();
+  });
+
+  it("saves a device task's device and change back untouched on an edit", async () => {
+    const task = {
+      ...COMMAND_TASK,
+      name: "Phone left",
+      schedule_kind: "on_device" as const,
+      command_word: null,
+      device_id: DEVICE_ID,
+      device_transition: "online" as const,
+    };
+    const replace = vi.spyOn(api, "replaceTask").mockResolvedValue(task);
+    mount([task]);
+    fireEvent.click(await screen.findByText("Phone left"));
+    fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
+    fireEvent.click(screen.getByText("Save changes"));
+    await waitFor(() => expect(replace).toHaveBeenCalled());
+    const body = replace.mock.calls[0]?.[1];
+    expect(body?.schedule_kind).toBe("on_device");
+    expect(body?.device_id).toBe(DEVICE_ID);
+    expect(body?.device_transition).toBe("online");
+  });
+
+  it("still saves a device task whose device is no longer watched", async () => {
+    const task = {
+      ...COMMAND_TASK,
+      name: "Old phone",
+      schedule_kind: "on_device" as const,
+      command_word: null,
+      device_id: null,
+      device_transition: "offline" as const,
+    };
+    const replace = vi.spyOn(api, "replaceTask").mockResolvedValue(task);
+    mount([task]);
+    fireEvent.click(await screen.findByText("Old phone"));
+    fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
+    fireEvent.click(screen.getByText("Save changes"));
+    await waitFor(() => expect(replace).toHaveBeenCalled());
+    const body = replace.mock.calls[0]?.[1];
+    expect(body?.schedule_kind).toBe("on_device");
+    expect(body?.device_id).toBeNull();
   });
 
   it("saves a place trigger with its place and direction, and turns on location", async () => {

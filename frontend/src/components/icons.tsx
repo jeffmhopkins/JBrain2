@@ -1164,3 +1164,26 @@ export const BarChartIcon = (p: IconProps) => (
     <path d="M4 19h16M7 16v-5M12 16V7M17 16v-8" />
   </Icon>
 );
+
+// The Wi-Fi fan, for a watched device coming back online (docs/mocks/lan-devices/).
+export const WifiIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M5 12.55a11 11 0 0 1 14.08 0" />
+    <path d="M1.42 9a16 16 0 0 1 21.16 0" />
+    <path d="M8.53 16.11a6 6 0 0 1 6.95 0" />
+    <path d="M12 20h.01" />
+  </Icon>
+);
+
+// The fan struck through, for one going offline.
+export const WifiOffIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="m2 2 20 20" />
+    <path d="M8.5 16.5a5 5 0 0 1 7 0" />
+    <path d="M2 8.82a15 15 0 0 1 4.17-2.65" />
+    <path d="M10.66 5c4.01-.36 8.14.9 11.34 3.76" />
+    <path d="M16.85 11.25a10 10 0 0 1 2.22 1.68" />
+    <path d="M5 13a10 10 0 0 1 5.24-2.76" />
+    <path d="M12 20h.01" />
+  </Icon>
+);

@@ -1044,7 +1044,12 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   it off (*arrived at Home at 5:42 PM*). It runs only when the fix is under 15 minutes old, the
   task didn't run in the last 10, and the task may follow location (a Jerv task's *My location
   history* group, a Brain task's location scope; the API refuses a place task without it).
-  Arming, re-aiming or re-enabling one starts its cursor at that moment. A place task can
+  Arming, re-aiming or re-enabling one starts its cursor at that moment. A task can fire the
+  same way on a **watched home-network device going offline or coming back** (`on_device`,
+  migration 0424, `tasks/device_trigger.py`, docs/plans/LAN_DEVICES_PLAN.md L2b): its cursor
+  `device_seen_at` reads the device's `app.lan_device_spans`, the LAN watch wakes the tick on a
+  change, and the same location allowance gates it (fresh under 15 minutes, an "offline"
+  decided on time, no cooldown). A place task can
   instead name one of the owner's linked Tiles (`place_tile_uuid`, migration 0409): it then reads
   that Tile's `location.tile_transition` events (`tile_trackers/places.py`), needs no device,
   and its run is told which Tile moved (docs/plans/TILE_TRACKERS_PLAN.md T6). A place task can

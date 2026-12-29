@@ -1,6 +1,6 @@
 # Home network devices — watch chosen devices come and go on the Wi-Fi
 
-> **Status:** In progress · **Last verified:** 2026-12-29 · **Waves:** L1🟡 L2◻️ L3◻️
+> **Status:** In progress · **Last verified:** 2026-12-29 · **Waves:** L1✅ L2a🟡 L2b✅ L3✅
 
 The owner, 2026-12-29: "set up a way to monitor specific devices on my home network … so
 if something goes offline or when something goes back online", first with their own phone
@@ -44,21 +44,66 @@ until its entry ages, so "offline" always lags by at least that plus the wait. O
 an access point the owner controls could tell weak signal from sleep for sure; that is out
 of scope until the owner has one.
 
-**Privacy.** Only devices the owner deliberately adds are checked or kept. Nothing about
-any other device leaves the sidecar, and nothing is stored about them.
+**Privacy.** Only devices the owner deliberately adds are checked or kept. The watch's checks
+let nothing about any other device leave the sidecar. The one exception is *On the network
+now* (L3), which the owner opens by hand to pick a device: it lists who answered, shown once,
+and the box keeps no list of it; its reverse lookups go through the home DNS, so they may show
+in AdGuard's query log. It and the debug presence check are refused while location sharing is
+off.
 
 ## Waves
 
-- **L1 — the proof (🟡).** The sidecar and `POST /api/debug/lan/presence`, so a session
+- **L1 — the proof (✅).** The sidecar and `POST /api/debug/lan/presence`, so a session
   with the debug token can confirm on the real box that it sees the owner's phone, before
   anything is built on it.
-- **L2 — watched devices and triggers (◻️).** A table of watched devices (name, MAC, last
-  address, offline wait) and their online spans, RLS owner-only with an isolation test; a
-  worker tick each minute that checks them and records online/offline transitions; a task
-  trigger on a device going offline or coming back online (the notification says when the
-  box noticed); debug routes to add a device and read its history. The minute tick nudges
-  each device's last address only (unicast), and sweeps the subnet only for a device it
-  can't find there, so the mesh isn't woken by ~250 ARP broadcasts a minute.
-- **L3 — the screens (◻️, GUI gate).** Name a device from the ones on the network now or
-  by hand, see each one's uptime, and pick a device in a task's trigger. Three mocks first
-  (`../reference/PROCESS.md` "GUI gate").
+- **L2a — watched devices, history and a push (🟡).** `app.lan_devices` (name, MAC, last
+  address, its own wait before offline, a push switch, its state) and `app.lan_device_spans`
+  (one row per stretch online), both behind the location firewall with an isolation test.
+  The api starts a check every 30 s (`jbrain.lanwatch.watch`): each device's last address
+  only (unicast), and a subnet sweep only for one that was online and missed it, or was
+  never checked; a device already offline is swept for every 5 minutes, so a phone away
+  all day doesn't broadcast across the house twice a minute. A check the sidecar couldn't
+  run changes nothing, and nothing is checked while the owner's location sharing is off.
+  A wait before offline is at least 60 s (two checks). A
+  device whose switch is on pushes when it leaves ("Last seen at …, the box noticed at …")
+  and when it comes back. Debug routes add, change, remove and read devices, so the first
+  test (the owner's phone, Wi-Fi off and on) needs no screen.
+- **L2b — task triggers (✅).** `schedule_kind = "on_device"` (migration 0424,
+  `tasks/device_trigger.py`): a task names a watched device (`device_id`, set to NULL when
+  the device is removed, which leaves the task but never fires it) and `offline` or `online`.
+  The tasks tick reads the device's history by the task's own cursor (`device_seen_at`): a
+  stretch opened past it is "online", one closed past it is "offline", so a change made
+  while the api restarted is still read after. The LAN watch wakes the tick when it records a
+  change, so the run starts within seconds. It runs when the box noticed the change under 15
+  minutes ago, for "offline" only when that was within 3 minutes past the device's own wait
+  of when it was last seen (a box back from an outage closes a stretch hours late), and only
+  when the task may follow location, as a place task: a Jerv task's *My location
+  history*, a Brain task's location scope; the API refuses it otherwise, and refuses a device
+  that isn't watched (a task whose device was removed stays editable and never fires).
+  There is no cooldown: the cursor reads each change once, the device's own wait rides out a
+  flaky phone, and the owner's test is the Wi-Fi off and on a few times, each of which should
+  run. Arming, re-aiming or re-enabling one starts its cursor then. The run
+  is told the device, which way, and when the box noticed and last saw it, on the task's
+  clock. The Tasks list heads one "When a device goes offline" / "comes back online"; the
+  editor for it is L3's.
+- **L3 — the screens (✅).** The owner chose direction C, timeline lanes (2026-12-29); binding
+  mock `../mocks/lan-devices/c-timeline-lanes.html`, settled rules in
+  `../reference/DESIGN.md` "Home network — watched devices". Built at the top of the Home
+  network screen (`frontend/src/screens/LanDevices.tsx`): every watched device a lane on one
+  24 h / 7 day axis with a now line and each one's state and share, then the comings and
+  goings; a device's page with its week as day lanes, the picked day's stretches, its wait
+  before offline (1-15 min), its push switch, rename, the tasks that use it, and a two-tap Stop
+  watching that deletes its history (a task that named it stays, and never runs until given
+  another device). Adding one is a sheet: *On the network now*, a sweep shown once (the box
+  keeps no list of it, though its reverse lookups go through the home DNS and may show in
+  AdGuard's query log; refused while location sharing is off), or a typed MAC. The task editor's Device kind (`frontend/src/tasks/DeviceTrigger.tsx`,
+  Jerv or Curator only) reads as a sentence and counts how often it would have run over the
+  device's past week. The owner's routes are `/api/lan-devices` (`api/lan_devices.py`: list
+  with state, the last day's and week's time online and the range's stretches; add, change,
+  remove; a device's stretches since a time; and `POST /discover`, the one route that names
+  devices nobody chose, behind the sidecar's new `/discover`, with a debug twin
+  `POST /api/debug/lan/discover`). The sidecar runs one check at a time, and a check that meets
+  another waits its turn (up to 25 s) instead of failing; a watch round that still finds it
+  busy is skipped, not counted as failed. The watch reports how each round went, so the screen
+  says when the box can't look (or the report has gone stale) or location sharing is off, grays
+  the lanes from the last good check, and leaves that gap out of the shares.

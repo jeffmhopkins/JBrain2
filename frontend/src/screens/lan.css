@@ -1,0 +1,408 @@
+/* Watched devices on the home Wi-Fi (LanDevices.tsx; binding mock
+   docs/mocks/lan-devices/c-timeline-lanes.html). Built on Home network's own cards, rows and
+   buttons (homenet.css); this sheet holds only the lanes, the day rows and the feed. Green is
+   answered, rose checked and absent, amber a missed check; a state is always a word too. */
+
+.lan-hrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+}
+.lan-range {
+  width: 150px;
+}
+.lan-pad {
+  padding: 14px;
+}
+.lan-col,
+.lan-lanes-card,
+.lan-days {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.lan-grow {
+  flex: 1;
+  min-width: 0;
+}
+.lan-hint {
+  margin: 0;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  line-height: 1.5;
+}
+.lan-center {
+  text-align: center;
+  margin-top: -4px;
+}
+.lan-faint {
+  color: var(--text-3);
+}
+.lan-ok {
+  color: var(--ok-text);
+}
+.lan-bad {
+  color: var(--danger-text);
+}
+.lan-warn {
+  color: var(--warn-text);
+}
+.lan-steel {
+  color: var(--steel-text);
+}
+.lan-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--text-3);
+}
+.lan-dot.ok {
+  background: var(--green);
+}
+.lan-dot.bad {
+  background: var(--rose);
+}
+.lan-dot.warn {
+  background: var(--amber);
+}
+
+/* The strip and its axis. */
+.lan-strip {
+  display: block;
+  width: 100%;
+  border-radius: 5px;
+}
+.lan-axis {
+  position: relative;
+  height: 1.4em;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.lan-axis span {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.lan-axis .lan-axis-end {
+  transform: translateX(-100%);
+}
+.lan-axis .lan-axis-start {
+  transform: none;
+}
+
+/* The lanes: every device on one clock, the hairlines behind, the now line on top. */
+.lan-lanes {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.lan-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.lan-grid i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--border);
+}
+.lan-grid i.now {
+  width: 2px;
+  background: var(--steel);
+  z-index: 2;
+}
+.lan-lane {
+  appearance: none;
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-height: 44px;
+  padding: 6px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.lan-lh {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 10px;
+  font-size: var(--fs-secondary);
+}
+.lan-n {
+  flex: 1;
+  min-width: 0;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lan-r {
+  flex: none;
+  font-size: var(--fs-micro);
+  font-variant-numeric: tabular-nums;
+}
+.hn-btn.lan-dashed {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  border-style: dashed;
+  background: none;
+  color: var(--text-2);
+}
+
+/* Comings and goings. */
+.lan-ev {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 6px 14px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: var(--fs-secondary);
+  text-align: left;
+  cursor: pointer;
+}
+.lan-ev,
+.lan-lane,
+.lan-setrow,
+.lan-list > .hn-row {
+  border-radius: 0;
+}
+.lan-ev:first-child {
+  border-top: 0;
+}
+.lan-tm {
+  flex: none;
+  width: 5.5em;
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+  font-variant-numeric: tabular-nums;
+}
+.hn-row.lan-more {
+  justify-content: center;
+  min-height: 44px;
+  color: var(--steel-text);
+  font-size: var(--fs-secondary);
+}
+
+/* A device's page. */
+.lan-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.lan-word {
+  font-size: var(--fs-body);
+  font-weight: 500;
+}
+.lan-week {
+  text-align: right;
+}
+.lan-big {
+  font-size: var(--fs-title);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.lan-dayrow {
+  appearance: none;
+  display: grid;
+  grid-template-columns: 4.2em 1fr 3.2em;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 5px 6px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.lan-dayaxis {
+  min-height: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  cursor: default;
+}
+.lan-dayrow[aria-pressed="true"] {
+  background: var(--steel-tint);
+}
+.lan-dn,
+.lan-pc {
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.lan-pc {
+  text-align: right;
+}
+.lan-dayrow[aria-pressed="true"] .lan-dn {
+  color: var(--steel-text);
+  font-weight: 600;
+}
+.lan-away {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 14px;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.lan-away:first-child {
+  border-top: 0;
+}
+.lan-d {
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+}
+.lan-t {
+  font-size: var(--fs-body);
+}
+.lan-setcol {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-top: 1px solid var(--border);
+}
+.lan-setcol:first-child {
+  border-top: 0;
+}
+.lan-setcol-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.lan-setrow {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 14px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.hn-sheet .lan-setrow {
+  padding: 0;
+  border: 0;
+  min-height: 44px;
+}
+.lan-setrow .settings-switch {
+  pointer-events: none;
+}
+
+/* The add sheet. */
+.lan-tabs {
+  width: 100%;
+}
+.lan-link {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--steel-text);
+  font: inherit;
+  font-size: var(--fs-secondary);
+  cursor: pointer;
+}
+.lan-link:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.hn-row.lan-off {
+  cursor: default;
+  opacity: 0.6;
+}
+.lan-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+}
+.lan-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 28px 14px;
+  text-align: center;
+  color: var(--text-3);
+  font-size: var(--fs-secondary);
+}
+
+/* The task trigger's sentence (tasks/DeviceTrigger.tsx). */
+.lan-sentence {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.lan-when {
+  color: var(--text-3);
+  font-size: var(--fs-secondary);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.lan-readsas {
+  padding: 10px 12px;
+  border-radius: var(--r-input);
+  background: var(--surface-2);
+  font-size: var(--fs-secondary);
+}
+.lan-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.lan-marks {
+  position: relative;
+  height: 12px;
+}
+.lan-marks i {
+  position: absolute;
+  top: 0;
+  width: 2px;
+  height: 12px;
+  border-radius: 1px;
+  background: var(--steel);
+  transform: translateX(-1px);
+}
