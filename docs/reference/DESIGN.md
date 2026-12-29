@@ -6008,8 +6008,8 @@ came from someone else and its age (*4m*, ticking each minute); only its **newes
 2026-12-29), with **+N more ›** at the row's right, which unfolds the rest in place on that rail
 and ends in **Show less ‹**. While a builder's newest file shows on its branch, the lane no longer
 repeats that name in amber. The rail ends on jerv's own line (`.fb-hl-desk`, after pick E of
-`docs/mocks/desk-refresh/`): *jerv shared* **name** *· 1m · read by 2* for the newest file no
-single helper holds, then **+N · Desk · M ›** at the right (**Desk · M ›** with no others); with
+`docs/mocks/desk-refresh/`): *jerv shared* **name** *· 1m · read by 2* for a file the crew
+shares (else the newest no single helper holds), then **+N · Desk · M ›** at the right (**Desk · M ›** with no others); with
 every file placed, it reads ▤ *Desk* … **M files ›**, so the line always has words on it and the
 whole desk is always one tap away. Its buttons keep the 44px floor in both directions. Every line keeps the 44px tap floor; the desk is re-read as a helper stashes and as
 jerv's own desk calls settle. A file opens the **Desk** sheet on it; jerv's **Desk** button opens its list: *N
