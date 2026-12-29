@@ -2,9 +2,17 @@
 # (deploy/lanwatch/server.py). Python's standard library only, our own code only.
 #
 # HOST NETWORK (compose): the LAN and the kernel's neighbor table exist only in the host's
-# network namespace. No capabilities: the nudge is a plain UDP send and the table is read
-# over netlink. Runs unprivileged as uid 1000, the api's uid, so it can read the 0600
-# `lanwatch.token` the api mints into the `lanwatch_secrets` volume.
+# network namespace. The nudge is a plain UDP send and the table is read over netlink.
+#
+# STARTS AS ROOT, on purpose, and is no longer root a moment later. The listener (hear.py)
+# needs CAP_NET_RAW for its one packet socket, and Docker gives a non-root user no
+# capability: it sets no ambient set, and with no-new-privileges the kernel ignores a file
+# capability (setcap) too. So compose grants root exactly NET_RAW, SETUID and SETGID (no
+# DAC override: root can't even read the token). server.py opens the socket, locks its
+# filter, and forks: the listener child keeps it as uid 1001, the server closes it and
+# becomes uid 1000 (the api's uid, so it can read the 0600 `lanwatch.token` the api mints
+# into `lanwatch_secrets`). Both drops clear every capability, and each refuses to go on
+# if one is left. There is no USER line for that reason (test_lanwatch_hear.py pins it).
 FROM python:3.12-slim
 
 # The token's folder, owned like the api's copy (backend/Dockerfile): whichever container
@@ -16,14 +24,13 @@ RUN useradd --uid 1000 --create-home --shell /usr/sbin/nologin lanwatch \
 
 WORKDIR /app
 COPY deploy/lanwatch/lan.py ./lan.py
+COPY deploy/lanwatch/hear.py ./hear.py
 COPY deploy/lanwatch/server.py ./server.py
 COPY deploy/lanwatch/health.py ./health.py
 
 # Fail the BUILD, not the first probe: the box builds this during Ops -> Update with no
 # terminal to read a traceback with (CLAUDE.md #10).
-RUN python -c "import server, lan, health; assert lan.normal_mac('AA-BB-CC-DD-EE-0F') == 'aa:bb:cc:dd:ee:0f'"
-
-USER lanwatch
+RUN python -c "import server, lan, hear, health; assert lan.normal_mac('AA-BB-CC-DD-EE-0F') == 'aa:bb:cc:dd:ee:0f'; assert len(hear.bpf_bytes()) == 8 * len(hear.BPF_PROGRAM)"
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=15s --retries=3 \
     CMD ["python", "health.py"]

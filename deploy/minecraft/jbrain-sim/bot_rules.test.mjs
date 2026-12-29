@@ -585,3 +585,85 @@ test("a listed mob that hurt the bot close by is fought back, armed and healthy,
   assert.equal(r.reflex({ hunger: 4, hasFood: true, running: "attack" }), null);
   assert.equal(r.reflex({ hunger: 4, hasFood: true, running: "follow" }), "eat");
 });
+
+test("a strip mine plans a 2x2 spiral stair down, then a 1x2 tunnel with branches out and back", () => {
+  const m = r.stripPlan({ x: 0.5, y: 64, z: 0.5 }, { dir: "east", down: 4, length: 4, branchEvery: 2, branchLen: 2 });
+  // Each stair step: the next corner, cleared from one over the old head to the new floor.
+  assert.deepEqual(m[0], { dig: [{ x: 0, z: 1, y: 65 }, { x: 0, z: 1, y: 64 }, { x: 0, z: 1, y: 63 }], to: { x: 0, z: 1, y: 63 } });
+  // Started at the corner that ends the stair at the square's front (east) corner.
+  assert.deepEqual(m.slice(0, 4).map((s) => [s.to.x, s.to.z, s.to.y]), [[0, 1, 63], [-1, 1, 62], [-1, 0, 61], [0, 0, 60]]);
+  // The tunnel: 1x2 (feet and head) eastward from the stair's foot, outside the square.
+  assert.deepEqual(m[4], { dig: [{ x: 1, z: 0, y: 61 }, { x: 1, z: 0, y: 60 }], to: { x: 1, z: 0, y: 60 } });
+  // At 2 blocks: 2 out to the south, 2 back, 2 out to the north, 2 back, then on.
+  assert.deepEqual(m.slice(6, 14).map((s) => [s.to.x, s.to.z, s.dig.length]), [
+    [2, 1, 2], [2, 2, 2], [2, 1, 0], [2, 0, 0], [2, -1, 2], [2, -2, 2], [2, -1, 0], [2, 0, 0],
+  ]);
+  assert.equal(m.length, 4 + 4 + 2 * 8);
+  // Every block of a full-size mine stays inside the protected window around the start.
+  const big = r.stripPlan({ x: 0, y: 64, z: 0 }, { dir: "north", down: r.STRIP_DOWN_MAX, length: r.STRIP_LENGTH_MAX, branchEvery: 2, branchLen: r.BRANCH_LEN_MAX });
+  for (const mv of big) for (const l of mv.dig) assert.ok(r.inWindow({ x: 0, z: 0 }, l), JSON.stringify(l));
+});
+
+test("a strip mine's way back retraces the stand spots, leaving out the branches", () => {
+  const m = r.stripPlan({ x: 0.5, y: 64, z: 0.5 }, { dir: "east", down: 2, length: 3, branchEvery: 2, branchLen: 1 });
+  assert.deepEqual(r.stripHome({ x: 0.5, y: 64, z: 0.5 }, m, m.length).map((p) => [p.x, p.z, p.y]), [
+    [3, -1, 62], [2, -1, 62], [1, -1, 62], [0, -1, 63], [0, 0, 64],
+  ]);
+  // Stopped after the first stair step: back to the start.
+  assert.deepEqual(r.stripHome({ x: 0.5, y: 64, z: 0.5 }, m, 1), [{ x: 0, y: 64, z: 0 }]);
+});
+
+test("a strip mine digs stone, dirt and ores, never a build, and stops at lava or water", () => {
+  const air = Array(6).fill("minecraft:air");
+  for (const id of ["stone", "deepslate", "iron_ore", "deepslate_diamond_ore", "dirt", "gravel", "tuff"]) {
+    assert.equal(r.mineRefusal(`minecraft:${id}`, air), null, id);
+  }
+  for (const id of ["cobblestone", "oak_planks", "chest", "sand", "bedrock", "oak_log"]) {
+    assert.match(r.mineRefusal(`minecraft:${id}`, air), /digs only/, id);
+  }
+  assert.match(r.mineRefusal("minecraft:stone", [...air.slice(1), "minecraft:lava"]), /lava/);
+  assert.match(r.mineRefusal("minecraft:stone", [...air.slice(1), "minecraft:flowing_water"]), /water/);
+  assert.equal(r.isOre("minecraft:deepslate_iron_ore"), true);
+  assert.equal(r.isOre("minecraft:stone"), false);
+  const moves = [{ dig: [1, 2, 3] }, { dig: [] }];
+  assert.equal(r.stripTicks(moves), 2 * r.STRIP_MOVE_TICKS + 3 * r.STRIP_BLOCK_TICKS);
+  assert.equal(r.stripTicks(Array(10_000).fill(moves[0])), r.STRIP_MAX_TICKS);
+  assert.equal(r.falls("minecraft:gravel"), true);
+  assert.equal(r.falls("minecraft:stone"), false);
+});
+
+test("a strip mine's message is checked against the caps", () => {
+  const ok = r.parseBot(JSON.stringify({ op: "strip_mine", id: "m", dir: "west", down: 10, length: 20 }));
+  assert.deepEqual(ok, { op: "strip_mine", id: "m", dir: "west", down: 10, length: 20, branch_every: 0, branch_len: 0 });
+  for (const bad of [
+    { dir: "up", down: 1, length: 1 },
+    { dir: "west", down: 49, length: 1 },
+    { dir: "west", down: 1, length: 0 },
+    { dir: "west", down: 1, length: 33 },
+    { dir: "west", down: 1.5, length: 3 },
+    { dir: "west", down: 1, length: 3, branch_every: 1 },
+    { dir: "west", down: 1, length: 3, branch_len: 5 },
+  ]) {
+    assert.throws(() => r.parseBot(JSON.stringify({ op: "strip_mine", id: "m", ...bad })), undefined, JSON.stringify(bad));
+  }
+});
+
+test("no strip mine digs out a floor it stood on, and its way home is walkable", () => {
+  const key = (l) => `${l.x},${l.y},${l.z}`;
+  for (const dir of ["north", "south", "east", "west"]) {
+    for (let down = 0; down <= 9; down++) {
+      const start = { x: 0, y: 64, z: 0 };
+      const m = r.stripPlan(start, { dir, down, length: 6, branchEvery: 2, branchLen: 2 });
+      m.forEach((mv, i) => {
+        const floor = key({ ...mv.to, y: mv.to.y - 1 });
+        for (const later of m.slice(i + 1)) for (const l of later.dig) assert.notEqual(key(l), floor, `${dir} ${down}`);
+      });
+      const home = [...r.stripHome(start, m, m.length)];
+      let at = m.at(-1).to;
+      for (const p of home) {
+        assert.ok(Math.abs(p.x - at.x) + Math.abs(p.z - at.z) <= 1 && p.y - at.y <= 1, `${dir} ${down}`);
+        at = p;
+      }
+    }
+  }
+});

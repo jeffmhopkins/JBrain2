@@ -59,6 +59,7 @@ import type {
   ItemPatch,
   LogKind,
   Meal,
+  MealLiveEvent,
   NewItem,
   NewMeal,
   NewWeight,
@@ -7059,7 +7060,9 @@ export interface LanDevice {
   private: boolean;
   last_ip: string | null;
   offline_after_s: number;
-  notify: boolean;
+  /** A push when it leaves the Wi-Fi, and one when it is back on it: two switches. */
+  notify_offline: boolean;
+  notify_online: boolean;
   /** Null until its first check. */
   online: boolean | null;
   state_since: string | null;
@@ -7107,7 +7110,8 @@ export interface LanDeviceInput {
   name: string;
   mac: string;
   offline_after_s: number;
-  notify: boolean;
+  notify_offline: boolean;
+  notify_online: boolean;
 }
 
 export interface HomeNetRules {
@@ -14084,7 +14088,9 @@ export const api = {
 
   async changeLanDevice(
     id: string,
-    patch: Partial<Pick<LanDevice, "name" | "offline_after_s" | "notify">>,
+    patch: Partial<
+      Pick<LanDevice, "name" | "offline_after_s" | "notify_offline" | "notify_online">
+    >,
   ): Promise<LanDevice> {
     const response = await request(
       `/api/lan-devices/${encodeURIComponent(id)}`,
@@ -15548,6 +15554,19 @@ export const api = {
     form.append("tz_offset_minutes", String(meal.tzOffsetMinutes));
     const response = await request("/api/food/meals", { method: "POST", body: form });
     return (await response.json()) as Meal;
+  },
+
+  /** The meal estimate's reasoning as the worker writes it (GET /api/food/meals/{id}/live): a
+   *  snapshot, offset deltas, then end; `unavailable` when the box has no live feed. Runs until
+   *  `signal` aborts, the stream ends, or it goes silent past chat's idle limit. */
+  async *foodMealLive(id: string, signal?: AbortSignal): AsyncGenerator<MealLiveEvent> {
+    const response = await request(`/api/food/meals/${encodeURIComponent(id)}/live`, {
+      ...(signal ? { signal } : {}),
+    });
+    if (!response.body) return;
+    for await (const event of parseChatStream(response.body, { idleMs: LIVE_TURN_IDLE_MS })) {
+      yield event as unknown as MealLiveEvent;
+    }
   },
 
   async foodMeal(id: string): Promise<Meal> {

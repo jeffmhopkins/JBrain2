@@ -7,7 +7,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, foodPhotoUrl } from "../api/client";
-import { PhotoCamera } from "../components/PhotoCamera";
+import { PhotoCamera, type Shot } from "../components/PhotoCamera";
 import { Sheet } from "../components/Sheet";
 import { TopBarVitals } from "../components/TopBarVitals";
 import {
@@ -36,7 +36,7 @@ import { TypeSheet, slotTime } from "../food/TypeSheet";
 import { WeightRow } from "../food/WeightRow";
 import { WeightSheet } from "../food/WeightSheet";
 import { flushCancels, queueCancel } from "../food/cancelQueue";
-import { draftTime, useDraft } from "../food/draftPhotos";
+import { type DraftPhoto, draftTime, useDraft } from "../food/draftPhotos";
 import {
   dayTitle,
   favouriteOf,
@@ -446,32 +446,48 @@ export function FoodScreen({
 
   /** A shot or picked pictures go to the composer, not to the box: nothing is counted until
    *  the owner sends them, with his words if he has any. */
-  async function addPhotos(files: File[], chosen: boolean) {
+  function addPhotos(files: (File | Shot)[], chosen: boolean) {
     if (files.length === 0) return;
-    await draft.add(files, chosen);
+    // Up at once with the thumbnails, each upload made behind it: awaiting the shrink first left
+    // Today bare for 4 s after the check (owner, 2026-12-29).
+    draft.add(files, chosen);
     loadFavourites();
     setSheet({ kind: "type" });
   }
 
   /** The time a composed meal starts from before its slot: its first picture's (a shot is now),
    *  else now on today or noon on the day shown. */
-  function composeBase(now: Date): { base: Date; taken: Taken | undefined } {
-    const { at, taken } = draftTime(draft.photos, now);
+  function composeBase(
+    now: Date,
+    pics: readonly DraftPhoto[] = draft.photos,
+  ): { base: Date; taken: Taken | undefined } {
+    const { at, taken } = draftTime(pics, now);
     return { base: at ?? (logDate === today ? now : new Date(noonOf(logDate))), taken };
   }
 
   /** The composer's send: its pictures and words as one meal, counted on the box. */
   async function onCompose(text: string, slot: MealLabel) {
-    const pics = draft.photos;
+    // Long made by the time he's typed; a shot sent at once waits here for its JPEG.
+    const had = draft.photos;
+    const gen = draft.generation();
+    const pics = had.every((p) => p.blob) ? had : await draft.ready();
+    // Closed while its pictures were made: the owner backed out, so nothing is sent.
+    if (draft.generation() !== gen) return;
+    // A shot whose JPEG couldn't be made has left the draft: say so rather than log the meal
+    // without it. The empty case is a guard: the sheet can't send nothing, but a meal with
+    // neither words nor a picture must never be logged if it ever does.
+    if (pics.length < had.length || (pics.length === 0 && !text)) {
+      throw new Error("That photo couldn’t be saved; take it again.");
+    }
     const clientId = crypto.randomUUID();
     const pid = `${PENDING}${clientId}`;
-    const { base, taken } = composeBase(new Date());
+    const { base, taken } = composeBase(new Date(), pics);
     const when = slotTime(slot, guessLabel(base), base);
     const eatenAt = when.toISOString();
     pendingPhotos.current.set(pid, {
       clientId,
       ...(text ? { note: text } : {}),
-      ...(pics.length ? { blobs: pics.map((p) => p.blob) } : {}),
+      ...(pics.length ? { blobs: pics.flatMap((p) => (p.blob ? [p.blob] : [])) } : {}),
       eatenAt,
     });
     if (pics.length) {
@@ -972,7 +988,7 @@ export function FoodScreen({
         onChange={(e) => {
           const f = e.target.files?.[0];
           e.target.value = "";
-          if (f) void addPhotos([f], false);
+          if (f) addPhotos([f], false);
         }}
       />
       <input
@@ -985,7 +1001,7 @@ export function FoodScreen({
         onChange={(e) => {
           const files = Array.from(e.target.files ?? []);
           e.target.value = "";
-          void addPhotos(files, true);
+          addPhotos(files, true);
         }}
       />
 
@@ -999,9 +1015,14 @@ export function FoodScreen({
             // Backing out of the composer's camera goes back to it, draft and slot kept.
             if (shooting === "composer") setSheet({ kind: "type" });
           }}
+          photoMax={FOOD_PHOTO_MAX}
           onPhoto={(f) => {
             setShooting(null);
-            void addPhotos([f], false);
+            addPhotos([f], false);
+          }}
+          onShot={(shot) => {
+            setShooting(null);
+            addPhotos([shot], false);
           }}
           // The camera closes itself once the page is back from the phone's camera.
           onPhoneCamera={() => fileRef.current?.click()}

@@ -1,8 +1,9 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { api } from "../api/client";
 import { MealSheet } from "./MealSheet";
 import { item, lunch } from "./testMeals";
-import type { Meal } from "./types";
+import type { Meal, MealLiveEvent } from "./types";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -85,13 +86,40 @@ function show(meal: Meal) {
 
 const SAID = "Two eggs, scrambled.\n\n› Looked up “scrambled eggs” in the food tables: 3 matches\n";
 
+function liveFeed(...events: MealLiveEvent[]) {
+  return vi.spyOn(api, "foodMealLive").mockImplementation(async function* () {
+    for (const e of events) yield e;
+  });
+}
+
 describe("MealSheet's account of the estimate (F8b)", () => {
   it("streams it open while the box works the meal out", () => {
+    liveFeed({ type: "unavailable" });
     show(lunch({ status: "estimating", items: [], kcal: null, analysis: SAID }));
     const details = screen.getByText("Working it out…").closest("details");
     expect(details).toHaveAttribute("open");
     expect(details).toHaveTextContent("Looked up “scrambled eggs”");
     expect(screen.getByText(/the lines land here when it's done/)).toBeInTheDocument();
+  });
+
+  it("follows the live stream ahead of the stored account", async () => {
+    const feed = liveFeed(
+      { type: "snapshot", run: 1, text: "Two eggs" },
+      { type: "delta", run: 1, offset: 8, text: ", scrambled, on toast" },
+    );
+    show(lunch({ id: "m-live", status: "estimating", items: [], kcal: null, analysis: "Two" }));
+    await waitFor(() =>
+      expect(screen.getByText("Working it out…").closest("details")).toHaveTextContent(
+        "Two eggs, scrambled, on toast",
+      ),
+    );
+    expect(feed).toHaveBeenCalledWith("m-live", expect.any(AbortSignal));
+  });
+
+  it("opens no stream for a meal that is already counted", () => {
+    const feed = liveFeed();
+    show(lunch({ analysis: SAID }));
+    expect(feed).not.toHaveBeenCalled();
   });
 
   it("keeps it folded under the lines once the meal is counted", () => {

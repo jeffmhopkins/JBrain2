@@ -63,6 +63,16 @@ class LanwatchSidecar:
             timeout = (settle or 10.0) + FAST_SLACK_S
         return await self._post("/presence", body, limit_s=timeout)
 
+    async def seen(self, macs: list[str], since: int, wait_s: float) -> dict[str, Any]:
+        """A long poll of the sidecar's listener (lanwatch's `/seen`): the sightings of these
+        MACs after cursor `since`, as soon as one is heard or `wait_s` runs out. 503 when
+        the listener can't hear the LAN."""
+        return await self._post(
+            "/seen",
+            {"macs": macs, "since": since, "timeout": wait_s},
+            limit_s=wait_s + FAST_SLACK_S + 5.0,
+        )
+
     async def discover(self) -> dict[str, Any]:
         """Every device answering on the home network now, with its address, MAC, whether
         that MAC is a private one, and a hostname where one resolves (lanwatch's `discover`).

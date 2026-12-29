@@ -782,6 +782,14 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
     }
   }
 
+  // The mock has no worker writing an account live: the sheet polls, as with a box that has no
+  // feed.
+  if (/^\/api\/food\/meals\/[^/]+\/live$/.test(path) && method === "GET") {
+    return new Response('data: {"type":"unavailable"}\n\n', {
+      headers: { "Content-Type": "text/event-stream" },
+    });
+  }
+
   if (path === "/api/food/heart/day" && method === "GET") {
     return json(heartLine(url.searchParams.get("date") ?? ""));
   }

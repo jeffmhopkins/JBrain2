@@ -50,6 +50,9 @@ export interface Meal {
   favourite?: boolean;
   /** That favorite, while it exists (the box clears it when the favorite is deleted). */
   favourite_id?: string | null;
+  /** Which estimate `analysis` belongs to; a retext or Try again starts another. Absent from an
+   *  older box. */
+  estimate_run?: number;
 }
 
 /** The owner's own last 7 complete days at this hour (box `food/typical.py`): never a goal. */
@@ -304,3 +307,11 @@ export interface FoodRefSource {
   error: string;
   finished_at: string | null;
 }
+
+/** One frame of a meal estimate's live reasoning (GET /api/food/meals/{id}/live). A delta's
+ *  `offset` is where its text starts in the whole account, so a repeat or a gap shows. */
+export type MealLiveEvent =
+  | { type: "snapshot"; run: number; text: string }
+  | { type: "delta"; run: number | null; offset: number; text: string }
+  | { type: "end" }
+  | { type: "unavailable" };

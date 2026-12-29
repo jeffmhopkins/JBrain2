@@ -209,7 +209,7 @@ jobs:
               # The jcontrol sidecar, for the same reason (test_jcontrol_sidecar.py).
               - 'deploy/jcontrol/**'
               - 'deploy/Dockerfile.jcontrol'
-              # The lanwatch sidecar, likewise (test_lanwatch_sidecar.py).
+              # The lanwatch sidecar, likewise (test_lanwatch_sidecar.py, test_lanwatch_hear.py).
               - 'deploy/lanwatch/**'
               - 'deploy/Dockerfile.lanwatch'
               # The house's DNS, likewise: its config pinning is tested here

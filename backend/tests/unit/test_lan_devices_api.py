@@ -63,11 +63,27 @@ class Store:
             if s.offline_at is None or s.offline_at >= since
         ]
 
-    async def add(self, ctx: Any, *, name: str, mac: str, offline_after_s: int, notify: bool):
+    async def add(
+        self,
+        ctx: Any,
+        *,
+        name: str,
+        mac: str,
+        offline_after_s: int,
+        notify_offline: bool,
+        notify_online: bool,
+    ):
         if any(d.mac == mac for d in self.devices.values()):
             raise DuplicateDeviceError("that device is already watched")
         d = _device(str(len(self.devices) + 1), name=name, mac=mac, wait=offline_after_s)
-        d = replace(d, notify=notify, online=None, state_since=None, last_seen_at=None)
+        d = replace(
+            d,
+            notify_offline=notify_offline,
+            notify_online=notify_online,
+            online=None,
+            state_since=None,
+            last_seen_at=None,
+        )
         self.put(d, [])
         return d
 
@@ -93,7 +109,8 @@ def _device(
         mac=mac,
         last_ip="192.168.1.54",
         offline_after_s=wait,
-        notify=True,
+        notify_offline=True,
+        notify_online=True,
         online=True,
         state_since=NOW - timedelta(hours=2),
         last_seen_at=NOW,
@@ -145,12 +162,16 @@ async def test_add_change_remove() -> None:
     assert added["name"] == "Quorra's phone" and added["mac"] == "aa:bb:cc:00:00:02"
     assert added["private"] is True and added["offline_after_s"] == 300
     assert added["spans"] == [] and added["online"] is None
+    # A new device pushes both ways unless told otherwise.
+    assert (added["notify_offline"], added["notify_online"]) == (True, True)
     with pytest.raises(HTTPException) as err:
         await lan_devices.add_device(req, OWNER, body)
     assert err.value.status_code == 409
-    patch = lan_devices.DevicePatch(offline_after_s=60, notify=True, name="Living room TV")
+    patch = lan_devices.DevicePatch(offline_after_s=60, notify_online=False, name="Living room TV")
     changed = await lan_devices.change_device(req, OWNER, added["id"], patch)
-    assert changed["offline_after_s"] == 60 and changed["notify"] is True
+    assert changed["offline_after_s"] == 60
+    assert (changed["notify_offline"], changed["notify_online"]) == (True, False)
+    assert changed["notify"] is True
     assert changed["name"] == "Living room TV"
     with pytest.raises(HTTPException) as err:
         await lan_devices.change_device(req, OWNER, "missing", patch)
@@ -363,3 +384,29 @@ def test_a_name_of_control_characters_is_refused() -> None:
     assert lan_devices.DevicePatch(name=family).name == family
     # Whitespace of any kind folds to one space rather than refusing.
     assert lan_devices.DevicePatch(name="Living\troom  TV").name == "Living room TV"
+
+
+def test_the_legacy_notify_sets_both_ways_unless_one_is_named() -> None:
+    # An older PWA sends only `notify`.
+    assert lan_devices.DeviceIn(name="x", mac="6a0000000001", notify=False).pushes() == (
+        False,
+        False,
+    )
+    assert lan_devices.DeviceIn(name="x", mac="6a0000000001").pushes() == (True, True)
+    named = lan_devices.DeviceIn(name="x", mac="6a0000000001", notify=False, notify_online=True)
+    assert named.pushes() == (False, True)
+    assert lan_devices.DevicePatch(notify=True).pushes() == (True, True)
+    assert lan_devices.DevicePatch(notify_offline=False).pushes() == (False, None)
+    assert lan_devices.DevicePatch().pushes() == (None, None)
+
+
+async def test_an_older_pwas_switch_turns_both_ways_off() -> None:
+    store = Store()
+    req = _req(store)
+    added = await lan_devices.add_device(
+        req, OWNER, lan_devices.DeviceIn(name="TV", mac="00:11:22:33:44:55")
+    )
+    changed = await lan_devices.change_device(
+        req, OWNER, added["id"], lan_devices.DevicePatch(notify=False)
+    )
+    assert (changed["notify_offline"], changed["notify_online"]) == (False, False)

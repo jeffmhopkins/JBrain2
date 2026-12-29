@@ -168,6 +168,9 @@ class JBrainVoice(private val ime: LatinIME) {
     fun hidden() {
         clearLive()
         sentWith.reset()
+        phraseSoFar = ""
+        phraseShown = ""
+        livePrefix = ""
         held = null
         livePaused = false
         stop(why = "hidden")
@@ -199,6 +202,9 @@ class JBrainVoice(private val ime: LatinIME) {
     fun crossing() {
         clearLive()
         sentWith.reset()
+        phraseSoFar = ""
+        phraseShown = ""
+        livePrefix = ""
         held = null
         livePaused = false
         stop(why = "crossing")
@@ -486,13 +492,28 @@ class JBrainVoice(private val ime: LatinIME) {
     }
 
     private fun heard(mine: Int, listen: Int) = object : IHeard.Stub() {
+        // Answers counted down against phrases landed tell a phrase answered with nothing heard
+        // (never told as a phrase), which still counts toward a send's phrases.
+        private var counted = 0
+        private var landed = 0
+
         override fun phrase(text: String) {
             if (fromApp()) main.post {
                 if (mine == session) {
-                    if (sentWith.drops(listen, text, SystemClock.uptimeMillis())) {
-                        noted("phrase_dropped", "chars" to text.length, "dropped" to sentWith.dropped)
+                    landed++
+                    val after = sentWith.forPhrase(listen, text, SystemClock.uptimeMillis())
+                    val lands = after.text
+                    if (after.cut > 0) noted("phrase_dropped", "chars" to after.cut, "kept" to lands.orEmpty().length, "dropped" to sentWith.dropped)
+                    // An earlier phrase landing leaves the one still being said as it is.
+                    if (!after.earlier) {
+                        phraseSoFar = ""
+                        phraseShown = ""
+                        livePrefix = ""
+                    }
+                    if (lands == null) {
                         livePaused = false
-                        pausedBySend = false
+                        // Live words the rest of it showed in the next message go with it.
+                        clearLive()
                         return@post
                     }
                     // One edit: the live words taken out and the final ones put in apart had the
@@ -502,7 +523,7 @@ class JBrainVoice(private val ime: LatinIME) {
                     try {
                         clearLive()
                         livePaused = false
-                        type(withHeld(text))
+                        type(withHeld(lands))
                     } finally {
                         connection.endBatchEdit()
                     }
@@ -514,7 +535,11 @@ class JBrainVoice(private val ime: LatinIME) {
             if (fromApp()) main.post {
                 // A note from a listening that has since been followed by another is stale.
                 if (mine == session && listen == listening) {
-                    sentWith.reset()
+                    // A falling back mid-listening still answers the phrase that went: the window
+                    // stays, and closes on its own.
+                    phraseSoFar = ""
+                    phraseShown = ""
+                    livePrefix = ""
                     noted("trouble", "what" to what, "live" to liveShown)
                     clearLive()
                     typeHeld()
@@ -530,6 +555,9 @@ class JBrainVoice(private val ime: LatinIME) {
             if (fromApp()) main.post {
                 if (mine == session && listen == listening) {
                     sentWith.reset()
+                    phraseSoFar = ""
+                    phraseShown = ""
+                    livePrefix = ""
                     clearLive()
                     livePaused = false
                     typeHeld()
@@ -544,21 +572,26 @@ class JBrainVoice(private val ime: LatinIME) {
 
         override fun working(phrases: Int) {
             if (fromApp()) main.post {
+                if (mine == session) {
+                    val answered = counted - phrases
+                    if (answered > 0) {
+                        repeat(answered - landed) { sentWith.blank(listen) }
+                        landed = maxOf(0, landed - answered)
+                    }
+                    // A phrase ended since the last live words: they were its, now waiting too.
+                    if (phrases > counted && listen == listening) liveEnded = true
+                    counted = phrases
+                }
                 if (mine == session && listen == listening) {
                     // None still out: every phrase said before a send has been answered, an empty
                     // one with no words to drop included, so the next message's are its own.
-                    if (phrases == 0 && pausedBySend) {
-                        sentWith.reset()
-                        pausedBySend = false
-                        livePaused = false
-                    }
                     heardAll(phrases)
                 }
             }
         }
 
         override fun partial(text: String) {
-            if (fromApp()) main.post { if (mine == session) live(text) }
+            if (fromApp()) main.post { if (mine == session) live(text, listen) }
         }
     }
 
@@ -616,12 +649,19 @@ class JBrainVoice(private val ime: LatinIME) {
     /** The owner typed while a phrase was showing: no more live words until it lands. */
     private var livePaused = false
 
-    private fun live(text: String) {
-        if (text.isEmpty()) return clearLive()
-        if (pausedBySend && !sentWith.active(SystemClock.uptimeMillis())) {
-            pausedBySend = false
-            livePaused = false
+    private fun live(heard: String, listen: Int = listening) {
+        if (heard.isEmpty()) {
+            phraseSoFar = ""
+            return clearLive()
         }
+        // A late guess for the phrase that just ended carries on its words; a new phrase's doesn't.
+        if (!samePhrase(phraseSoFar, heard) || phraseSoFar.isBlank()) liveEnded = false
+        phraseSoFar = heard
+        // Words of this phrase that already went with a sent message never show again; the rest of
+        // what is said shows in the next one.
+        val text = sentWith.forLive(listen, heard, SystemClock.uptimeMillis())
+        if (text.isBlank()) return clearLive()
+        livePrefix = heard.substring(0, heard.length - text.length)
         val connection = ime.mInputLogic.mConnection
         if (livePaused || !connection.isConnected || keepsOut(ime.currentInputEditorInfo?.inputType ?: 0)) return
         if (liveShown && !stillShown()) return forgetLive("live")
@@ -659,6 +699,7 @@ class JBrainVoice(private val ime: LatinIME) {
 
     private fun showLive(text: String) {
         liveText = text
+        phraseShown = "$livePrefix$text"
         ime.mInputLogic.mConnection.setComposingText(liveText, 1)
         liveShown = true
     }
@@ -701,27 +742,72 @@ class JBrainVoice(private val ime: LatinIME) {
     private fun sent(how: String) {
         main.removeCallbacks(easeOn)
         val connection = ime.mInputLogic.mConnection
-        val words = if (liveShown) liveText else ""
+        // Everything of the open phrase the box showed: what it shows now, and what an earlier send
+        // took, so the phrase's later words are told from those even as speech carries on.
+        val words = phraseShown
         if (connection.isConnected) connection.finishComposingText()
         if (how == "enter") typeHeld() else held = null
-        noted("sent_over", "how" to how, "chars" to words.length, "waiting" to transcribing)
-        sentWith.sent(listening, words, transcribing, SystemClock.uptimeMillis())
+        noted("sent_over", "how" to how, "chars" to words.length, "waiting" to transcribing, "live" to liveShown, "heard" to phraseSoFar.length)
+        // Only words the box showed went; a phrase it never showed lands in the next message whole.
+        // The phrase shown, if it had ended, is one of those still out, not one after them.
+        val before = if (liveEnded) maxOf(0, transcribing - 1) else transcribing
+        if (words.isNotEmpty()) sentWith.sent(listening, words, before, SystemClock.uptimeMillis())
+        // The words that went are no longer the box's: emptied again, it sent nothing more.
+        livePrefix = phraseShown
+        sentAt = SystemClock.uptimeMillis()
         liveShown = false
+        livePaused = false
         // Nothing said before the send is cleaned from wherever the next message's words are.
         runMoved = true
-        // Until the phrase lands: its own late guesses would otherwise show in the empty box. The
-        // next phrase's own resume once the window closes, should that answer never come.
-        livePaused = true
-        pausedBySend = true
     }
 
-    private var pausedBySend = false
+    /** What the open phrase's live guesses last said, shown or not, and how much of it was shown
+     * in the box (what a send took); emptied as it lands. */
+    private var phraseSoFar = ""
+    private var phraseShown = ""
+    /** The front of the live guess not shown, because a sent message already took it. */
+    private var livePrefix = ""
+
+    /** Words are still coming for this field: a send now takes some of them with it. */
+    private fun inFlight(): Boolean = liveShown || phraseSoFar.isNotEmpty() || transcribing > 0
+
+    private var sentAt = 0L
+
+    // The phrase whose live words last showed has ended, and is being transcribed.
+    private var liveEnded = false
+
+    /** The box holds live words of the open phrase that haven't gone with a send: a box emptied
+     * now went with them. Not just after a send, when the app empties it late. */
+    private fun showsPhrase(): Boolean =
+        phraseShown.length > livePrefix.length && SystemClock.uptimeMillis() - sentAt >= SENT_SETTLE_MS
 
     /** The app restarted the field (some empty the box that way on Send): an empty one is sent. */
     fun restarted() {
-        if (!liveShown && transcribing == 0) return
+        if (!showsPhrase()) return
         val text = ime.jbrainTypingConnection()?.getExtractedText(ExtractedTextRequest().apply { hintMaxChars = 1 }, 0)?.text
+        noted("box_restarted", "empty" to (text?.isEmpty()), "live" to liveShown)
         if (text != null && text.isEmpty()) sent("cleared")
+    }
+
+    // The box was last seen empty with words still coming, and taken as sent: told once.
+    private var emptiedTold = false
+
+    /** The app emptied the box while words were still coming (its own Send), whatever the keyboard
+     * was showing: asked of every update, before any is taken for the keyboard's own late echo, so
+     * no filter can hide it (owner, 2026-12-29: a send while a long phrase carried on came back). */
+    private fun boxEmptied(selStart: Int, selEnd: Int, composingStart: Int) {
+        if (selStart != 0 || selEnd != 0 || composingStart >= 0) {
+            emptiedTold = false
+            return
+        }
+        // The keyboard's own clears leave the box holding none of the phrase.
+        if (emptiedTold || !showsPhrase()) return
+        val field = ime.jbrainTypingConnection() ?: return
+        // Asked twice: a WebView can answer the text around the cursor from before its last set.
+        if (!emptied(selStart, selEnd, composingStart, field.getTextBeforeCursor(1, 0), field.getTextAfterCursor(1, 0)) ||
+            field.getExtractedText(ExtractedTextRequest().apply { hintMaxChars = 1 }, 0)?.text?.isEmpty() != true) return
+        emptiedTold = true
+        sent("cleared")
     }
 
     private fun clearLive() {
@@ -737,6 +823,8 @@ class JBrainVoice(private val ime: LatinIME) {
         val shown = stillShown()
         if (!shown) noted("live_lost", "where" to "clear", "chars" to liveText.length, "cleared" to true)
         liveShown = false
+        // Taken out of the box: a send now would not take them.
+        phraseShown = livePrefix
         connection.setComposingText("", 1)
         connection.finishComposingText()
         // Where the cursor lands is known only when the words sat where they were set.
@@ -758,7 +846,7 @@ class JBrainVoice(private val ime: LatinIME) {
     fun holds(code: Int): Boolean {
         // Enter as the field's send: the message goes as it shows, live words and held keys in it,
         // and the late answers of phrases said before it are not typed into the box it left.
-        if (code == '\n'.code && !newLineEnter() && (liveShown || transcribing > 0)) {
+        if (code == '\n'.code && !newLineEnter() && inFlight()) {
             sent("enter")
             return false
         }
@@ -858,18 +946,10 @@ class JBrainVoice(private val ime: LatinIME) {
         // its own, and what was said before the move is not cleaned from wherever it now is.
         runMoved = true
         if (!liveShown) return false
-        // The app's own Send emptied the box under the live words.
-        val field = ime.jbrainTypingConnection()
-        // Asked twice: a WebView can answer the text around the cursor from before its last set.
-        if (field != null && emptied(selStart, selEnd, composingStart, field.getTextBeforeCursor(1, 0), field.getTextAfterCursor(1, 0)) &&
-            field.getExtractedText(ExtractedTextRequest().apply { hintMaxChars = 1 }, 0)?.text?.isEmpty() == true) {
-            sent("cleared")
-            return false
-        }
         liveShown = false
         livePaused = true
         val connection = ime.mInputLogic.mConnection
-        val ic = field ?: return false
+        val ic = ime.jbrainTypingConnection() ?: return false
         // Only a composing span that is still exactly the live words is taken out. Anything else
         // is let go as it stands, so the next key can't replace it.
         if (composingStart < 0 || composingEnd - composingStart != liveText.length) {
@@ -878,6 +958,7 @@ class JBrainVoice(private val ime: LatinIME) {
         }
         val cut = liveText.length
         fun after(at: Int) = if (at >= composingEnd) at - cut else if (at > composingStart) composingStart else at
+        phraseShown = livePrefix
         ic.beginBatchEdit()
         ic.setComposingText("", 1)
         ic.setSelection(after(selStart), after(selEnd))
@@ -935,8 +1016,9 @@ class JBrainVoice(private val ime: LatinIME) {
 
     /** Every selection update, the belated ones too: the field's word of the keyboard's last cursor
      * means none before it can still come. */
-    fun selectionReported(selStart: Int, selEnd: Int) {
+    fun selectionReported(selStart: Int, selEnd: Int, composingStart: Int) {
         if (selStart == selEnd && placed.lastOrNull()?.at == selStart) placed.clear()
+        boxEmptied(selStart, selEnd, composingStart)
     }
 
     private fun type(text: String) {
@@ -1191,10 +1273,14 @@ class JBrainVoice(private val ime: LatinIME) {
             var dropped = 0
                 private set
 
-            /** [live] the live words that went (empty for none showing), [waiting] how many phrases
-             * were still being heard. */
-            fun sent(listening: Int, live: String, waiting: Int, now: Long) {
-                words = live
+            /** What a phrase landing leaves to type ([text], null for nothing) and how many of its
+             * characters went with the sent message ([cut]). */
+            class Landing(val text: String?, val cut: Int, val earlier: Boolean = false)
+
+            /** [shown] the open phrase's words the sent box held (empty for none), [waiting] how
+             * many phrases were still being heard. */
+            fun sent(listening: Int, shown: String, waiting: Int, now: Long) {
+                words = shown
                 listen = listening
                 this.waiting = waiting
                 until = now + SENT_FOR_MS
@@ -1207,23 +1293,102 @@ class JBrainVoice(private val ime: LatinIME) {
                 words = null
             }
 
-            fun drops(listening: Int, landing: String, now: Long): Boolean {
-                val sentWords = words ?: return false
-                // Another listening's phrase (the mic started again in the next field) is its own.
-                if (listening != listen || now > until) {
+            /** A phrase answered with nothing heard: one fewer still to land. */
+            fun blank(listening: Int) {
+                if (words == null || listening != listen) return
+                dropped++
+                if (dropped > waiting) words = null
+            }
+
+            private fun mine(listening: Int, now: Long, settle: Boolean): String? {
+                val sentWords = words ?: return null
+                // Another listening's phrase (the mic started again in the next field) is its own;
+                // only an answer of that listening closes the window, a live guess just passes.
+                if (listening != listen) return null
+                if (now > until) {
                     words = null
-                    return false
+                    return null
+                }
+                return sentWords.takeIf { settle || it.isNotEmpty() }
+            }
+
+            /** A live guess with the words a send took taken off its front. */
+            fun forLive(listening: Int, heard: String, now: Long): String {
+                val sentWords = mine(listening, now, false)
+                if (sentWords.isNullOrEmpty()) return heard
+                return afterSent(sentWords, heard) ?: if (samePhrase(sentWords, heard)) afterWords(heard, wordCount(sentWords)) else heard
+            }
+
+            fun forPhrase(listening: Int, landing: String, now: Long): Landing {
+                val sentWords = mine(listening, now, true) ?: return Landing(landing, 0)
+                if (sentWords.isEmpty()) {
+                    words = null
+                    return Landing(landing, 0)
                 }
                 dropped++
-                // With no live words to know it by, the phrases still out when it went are the ones.
-                val last = if (sentWords.isEmpty()) dropped >= maxOf(1, waiting) else samePhrase(sentWords, landing)
-                if (last || dropped >= maxOf(SENT_PHRASES, waiting)) words = null
-                return true
+                // The phrase that went, carried on past the send: only what came after goes in.
+                val rest = afterSent(sentWords, landing)
+                    // Heard too differently to line up, but every phrase still out before it has
+                    // landed, so this is it: as many words as went, off its front. Before then, an
+                    // earlier phrase must not be taken for it.
+                    ?: if (dropped > waiting) afterWords(landing, wordCount(sentWords)) else null
+                if (rest != null) {
+                    words = null
+                    return Landing(rest.ifBlank { null }, landing.length - rest.length)
+                }
+                // An earlier phrase still out, said before the send: it was in the box already.
+                return Landing(null, landing.length, earlier = true)
             }
         }
 
+        fun wordCount(text: String): Int = Regex("\\S+").findAll(text).count()
+
+        /** [text] after its first [n] words. */
+        fun afterWords(text: String, n: Int): String {
+            val tokens = Regex("\\S+").findAll(text).toList()
+            return if (n >= tokens.size) "" else text.substring(tokens[n].range.first)
+        }
+
+        private fun alike(a: String, b: String) = a.isNotEmpty() && b.isNotEmpty() && (b.startsWith(a) || a.take(2) == b.take(2))
+
+        private fun plainWord(w: String) = w.lowercase().filter { it.isLetterOrDigit() || it == '\'' }
+
+        /** What [landing] says after the words [sent] already held, or null when it doesn't begin
+         * with them. A hearing revises a word here and there ("gonna" to "going to"), so most of
+         * them, in order, is enough. */
+        fun afterSent(sent: String, landing: String): String? {
+            val was = sent.split(Regex("\\s+")).map(::plainWord).filter { it.isNotEmpty() }
+            if (was.isEmpty()) return null
+            val tokens = Regex("\\S+").findAll(landing).toList()
+            val now = tokens.map { plainWord(it.value) }
+            var i = 0
+            var j = 0
+            var matched = 0
+            while (i < was.size && j < now.size) {
+                when {
+                    now[j].isEmpty() -> j++
+                    was[i] == now[j] -> { i++; j++; matched++ }
+                    j + 1 < now.size && was[i] == now[j + 1] -> { i++; j += 2; matched++ }
+                    i + 1 < was.size && was[i + 1] == now[j] -> { i += 2; j++; matched++ }
+                    // The last live word, cut short or heard again ("si" to "six"), is that word.
+                    i == was.size - 1 && alike(was[i], now[j]) -> { i++; j++; matched++ }
+                    // Dropped or merged by the final hearing ("uh"), it takes no new word with it.
+                    i == was.size - 1 -> i++
+                    else -> { i++; j++ }
+                }
+            }
+            // A short send can't spare a word in ten: one word of three may differ, none of two.
+            val need = when {
+                was.size <= 2 -> was.size
+                was.size == 3 -> 2
+                else -> (was.size * 7 + 9) / 10
+            }
+            if (matched < need) return null
+            return if (j >= tokens.size) "" else landing.substring(tokens[j].range.first)
+        }
+
         private const val SENT_FOR_MS = 15_000L
-        private const val SENT_PHRASES = 3
+        private const val SENT_SETTLE_MS = 2_000L
 
         /** The phrase landing is the one whose live words showed: their first words begin alike
          * (the final hearing may change the rest, "gonna" to "Going"). */

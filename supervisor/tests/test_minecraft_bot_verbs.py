@@ -67,6 +67,23 @@ def test_each_verb_takes_its_own_arguments_and_nothing_else() -> None:
     }
     assert bv.check_verb("attack", {"mob": "minecraft:zombie"}) == {"mob": "zombie"}
     assert bv.check_verb("follow", {"player": "Steve 42"}) == {"player": "Steve 42"}
+    assert bv.check_verb("strip_mine", {"dir": "west", "down": 10, "length": 20}) == {
+        "dir": "west",
+        "down": 10,
+        "length": 20,
+        "branch_every": 0,
+        "branch_len": 0,
+    }
+    mine = {"dir": "north", "down": 0, "length": 32, "branch_every": 4, "branch_len": 4}
+    assert bv.check_verb("strip_mine", mine) == mine
+
+
+def test_the_strip_mine_caps_are_the_packs() -> None:
+    rules = (MC / "jbrain-bot" / "scripts" / "bot_rules.js").read_text()
+    for name in ("STRIP_DOWN_MAX", "STRIP_LENGTH_MAX", "BRANCH_LEN_MAX"):
+        got = re.search(rf"export const {name} = (\d+);", rules)
+        assert got and int(got.group(1)) == getattr(bv, name), name
+    assert "ORES_REPORTED = 32" in rules and bv.ORES_MAX == 32
 
 
 def test_the_attack_list_is_the_packs() -> None:
@@ -133,6 +150,17 @@ def test_the_attack_list_is_the_packs() -> None:
         ("follow", {"player": "x" * 33}),
         ("follow", {"player": ["Steve"]}),
         ("follow", {"player": "Steve", "x": 1}),
+        ("strip_mine", {}),
+        ("strip_mine", {"dir": "up", "down": 1, "length": 1}),
+        ("strip_mine", {"dir": "west", "down": 49, "length": 1}),
+        ("strip_mine", {"dir": "west", "down": -1, "length": 1}),
+        ("strip_mine", {"dir": "west", "down": 1, "length": 0}),
+        ("strip_mine", {"dir": "west", "down": 1, "length": 33}),
+        ("strip_mine", {"dir": "west", "down": 1.5, "length": 3}),
+        ("strip_mine", {"dir": "west", "down": True, "length": 3}),
+        ("strip_mine", {"dir": "west", "down": 1, "length": 3, "branch_every": 1}),
+        ("strip_mine", {"dir": "west", "down": 1, "length": 3, "branch_len": 5}),
+        ("strip_mine", {"dir": "west", "down": 1, "length": 3, "torches": True}),
     ],
 )
 def test_a_bad_verb_or_argument_is_refused(verb: str, args: Any) -> None:
@@ -231,6 +259,15 @@ def test_a_result_keeps_only_known_fields_of_the_right_type() -> None:
         "status": "failed",
         "reflex": "retreat",
     }
+    ore = {"block": "minecraft:iron_ore", "at": {"x": 1, "y": 12, "z": 2}}
+    mined = bv.result_fields(
+        {"ev": "bot", "status": "done", "ores": [ore, {"block": "x y"}, 3] * 20}
+    )
+    assert mined is not None
+    assert mined["ores"][0] == {"block": "iron_ore", "at": {"x": 1, "y": 12, "z": 2}}
+    assert len(mined["ores"]) == 11
+    no_ores = bv.result_fields({"ev": "bot", "status": "done", "ores": 3})
+    assert no_ores is not None and "ores" not in no_ores
     assert bv.result_fields({"ev": "death", "status": "done"}) is None
     assert bv.result_fields({"ev": "bot", "status": "won"}) is None
     assert bv.result_fields([]) is None

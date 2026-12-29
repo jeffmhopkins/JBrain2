@@ -3211,7 +3211,8 @@ reads *Nothing logged yet. Photo or Type below.* (*Nothing was logged this day.*
 **Photo** column of the docked bar (below) opens JBrain's own full-screen viewfinder (`components/PhotoCamera.tsx`): the picture edge to edge and always dark, X and a
 **Phone camera** pill across the top, the lens's zoom stops (from 1× or its widest, among 0.5, 1,
 2, 5, 10, where the browser lets a page zoom) over a 76px shutter, and Flip beside it. On Food
-(`review`) the shutter freezes the frame as a still over the paused lens: the zoom stops, Phone
+(`review`) the shutter freezes the frame as a still over the paused lens, at once, the frame's own
+canvas with its JPEG made behind it (FOOD_TRACKER_PLAN.md "The shot without the waits"): the zoom stops, Phone
 camera and Flip give way to an 84px white **Use photo** check (`photo-camera-accept`, black
 `CheckIcon` 40, a 6px translucent ring, centered where the shutter was) with a 48px dark-glass
 **Retake** pill (`RefreshIcon`) to its left, above the safe area like the shutter. The check
@@ -7575,24 +7576,33 @@ part, whose banners stay with it (`screens/LanDevices.tsx`, `screens/LanStrip.ts
   midnight to midnight with each day's share, today first and picked (steel tint), tap a day;
   **{Day} · online**, its stretches *12:50 PM → 2:05 PM* with their length (*→ now* in green for
   the open one); **Settings**: *Wait before offline* as a `PickOne` of 1, 2, 3, 5, 10, 15 min
-  (*checked every 30 s*; phones 5, other devices 1; the box's floor is 60 s), *Push when it
-  leaves or comes back* as a switch row, *Name*, a row per task that uses it (opens it in
+  (*checked every 30 s*; phones 5, other devices 1; the box's floor is 60 s), two switch
+  rows, one push each way (owner, 2026-12-29: "I want options for push on off and on network
+  separate"): *Left the Wi-Fi* and *Back on the Wi-Fi*, each *A push to this phone* or
+  *No push · history is still kept*, *Name*, a row per task that uses it (opens it in
   Tasks), the MAC, *private address* and last address in mono; then **Stop watching**, the
   two-tap destructive button (*Tap again: stop and delete its history*). The mock turned a
   device's tasks to On demand; the box keeps them on the device kind, never running, so the
   hint says *Its task stays, but won't run until you give it another device*.
-- **The screens are live** [decided]. The overview and a device's page re-read every 5 s while
-  the page is visible, and at once when it comes back (`visibilitychange`, focus): the watch
-  notices a device back on the Wi-Fi within a few seconds (its fast lane), and the page opened
-  from that push must not show what it read before the phone was put away (owner, 2026-12-29:
-  still *Offline since 9:28 AM*, and *Missed a check* on the overview, after the online push).
+- **The screens are live** [decided]. While the page is visible, the overview and a device's
+  page hold the box's event stream open (`GET /api/lan-devices/events`; owner, 2026-12-29: "do
+  this via push, at least for the pushing out to the UI aspect") and re-read on each change
+  or watch-status event (a burst of events within 250 ms is one re-read, and an event
+  during a read is one more after it), with a read a minute behind it; while the stream is
+  down they re-read every 5 s and reopen it on a backoff that resets only once a stream has
+  stayed up 30 s. A change of range keeps the stream; the box ends a stream after 30
+  minutes, and the screen reopens it. They read at once when the page comes back
+  (`visibilitychange`, focus) and close the stream while hidden: the watch notices a device
+  back on the Wi-Fi within a few seconds, and the page opened from that push must not show
+  what it read before the phone was put away (owner, 2026-12-29: still *Offline since 9:28
+  AM*, and *Missed a check* on the overview, after the online push).
 - **Watch a device is a Sheet** with two tabs: *On the network now* (sweeps on open, *Look
   again*; *This box* and *The router* and watched devices listed but not pickable; a
   *private address* pill; a row is its hostname, else its address in mono with *no hostname*;
   the box keeps no list of it, though its reverse lookups may show in the home DNS's log;
   refused while location sharing is off) and *Type a MAC* (any common spelling; a wrong one says what a
-  MAC looks like). Either leads to *Watch this device*: name (required), wait, push, *Start
-  watching*, then its page opens with a *Watching {name}* toast.
+  MAC looks like). Either leads to *Watch this device*: name (required), wait, the same two push
+  switches (both on to start), *Start watching*, then its page opens with a *Watching {name}* toast.
 - **The task trigger reads as a sentence** (`tasks/DeviceTrigger.tsx`, the Schedule sheet's
   *Device* tab, Jerv or Curator only, like Place, and it turns the same location yes on):
   *When* over a `PickOne` of the watched devices (each with its state dot; past nine, a select)

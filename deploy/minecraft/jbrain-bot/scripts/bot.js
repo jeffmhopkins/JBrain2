@@ -362,6 +362,200 @@ const walker = (target, arrived, tries = R.HOP_TRIES, turns = R.DETOUR_TURNS, di
   };
 };
 
+// ---- strip_mine (§B1c) -----------------------------------------------------------------
+
+/** Why a strip mine stops before digging `loc`, or null: B1a's protected points and
+ * window, the mine's own block rules, and a tool that gets the block's drop. */
+const mineBlocked = (b, loc) => {
+  // A new set half sent: home, rather than dig against points about to be replaced.
+  if (!protect.loaded) return "the protected points are being replaced";
+  const id = b.dimension.getBlock(loc)?.typeId;
+  const near = R.FACES.map(([dx, dy, dz]) => b.dimension.getBlock({ x: loc.x + dx, y: loc.y + dy, z: loc.z + dz }));
+  const around = near.map((n) => (n?.isWaterlogged ? "minecraft:water" : n?.typeId));
+  const why = R.mineRefusal(id, around);
+  if (why) return why;
+  const spot = { ...loc, dim: b.dimension.id };
+  if (!R.inWindow(protect.center, spot)) return "the next block is past the area the protected points cover";
+  if (R.isProtected(spot, protectedPoints(b))) return "the next block is near a protected point";
+  const tool = R.bestTool(String(id).replace(/^minecraft:/, ""), slots(b));
+  return tool.missing ? `needs a ${tool.missing}` : null;
+};
+
+const stripMineTask = (q, b, tick) => {
+  if (!protect.loaded || tick - protect.loadedAt > R.PROTECT_FRESH_TICKS) {
+    return { refuse: "the protected points weren't sent for this mine" };
+  }
+  // The block the bot stands on, which over an edge needn't be the one under its middle:
+  // the stair is planned from that column, and the bot steps to its middle first.
+  const p = b.location;
+  const y = Math.floor(p.y + 0.01);
+  const cols = [[0, 0], [-R.SWEEP_SIDE, 0], [R.SWEEP_SIDE, 0], [0, -R.SWEEP_SIDE], [0, R.SWEEP_SIDE], [-R.SWEEP_SIDE, -R.SWEEP_SIDE], [R.SWEEP_SIDE, -R.SWEEP_SIDE], [-R.SWEEP_SIDE, R.SWEEP_SIDE], [R.SWEEP_SIDE, R.SWEEP_SIDE]]
+    .map(([dx, dz]) => ({ x: Math.floor(p.x + dx), y, z: Math.floor(p.z + dz) }));
+  const origin = cols.find((c) => {
+    const id = b.dimension.getBlock({ ...c, y: y - 1 })?.typeId;
+    return !R.passable(id) && !R.isHazard(id);
+  });
+  if (!origin) return { refuse: "stand on solid ground to start a mine" };
+  const moves = R.stripPlan(origin, { dir: q.dir, down: q.down, length: q.length, branchEvery: q.branch_every, branchLen: q.branch_len });
+  const deadline = tick + R.stripTicks(moves);
+  const before = counts(b);
+  // i: the move being made; cur/curId/since: the block being dug; home: the way back.
+  const s = { i: 0, phase: "center", cur: null, curId: null, since: tick, broken: 0, ores: new Map(), stop: null, home: null, homeBy: 0, j: 0, moveAt: tick, filled: false, redigs: 0 };
+  const idAt = (l) => b.dimension.getBlock(l)?.typeId;
+  const noteOres = (l) => {
+    for (const [dx, dy, dz] of R.FACES) {
+      const o = { x: l.x + dx, y: l.y + dy, z: l.z + dz };
+      const id = idAt(o);
+      if (R.isOre(id) && s.ores.size < R.ORES_REPORTED) s.ores.set(`${o.x},${o.y},${o.z}`, { block: String(id).replace(/^minecraft:/, ""), at: o });
+    }
+  };
+  const result = (b, status, outcome) => {
+    const after = counts(b);
+    const picked = {};
+    for (const [k, n] of after) {
+      const got = n - (before.get(k) ?? 0);
+      if (got > 0 && Object.keys(picked).length < 8) picked[k.replace(/^minecraft:/, "")] = got;
+    }
+    return [status, { outcome, broken: s.broken, ores: [...s.ores.values()], picked, at: at(b) }];
+  };
+  const goHome = (b, tick, why) => {
+    s.stop = why;
+    s.home = R.stripHome(origin, moves, s.i);
+    // Cut off mid-step, the bot may already be down in the next spot: back to the last
+    // one it stood on first, or the way home starts two corners up.
+    if (s.phase === "step") s.home.unshift(s.i > 0 ? moves[s.i - 1].to : origin);
+    s.homeBy = tick + R.homeTicks(s.home.length + 1);
+    s.j = 0;
+    s.phase = "home";
+    s.moveAt = tick;
+    if (s.cur) b.stopBreakingBlock?.();
+    s.cur = null;
+  };
+  // A step to stand at `to`: walked at straight, jumped up when it is higher.
+  const stepTo = (b, to, tick) => {
+    const p = b.location;
+    const there = Math.abs(p.x - (to.x + 0.5)) < 0.4 && Math.abs(p.z - (to.z + 0.5)) < 0.4 && Math.abs(p.y - to.y) < 0.6;
+    if (there) return "there";
+    if (tick - s.moveAt > R.STRIP_MOVE_TICKS) return "stuck";
+    b.moveToLocation({ x: to.x + 0.5, y: to.y, z: to.z + 0.5 }, { faceTarget: true });
+    if (to.y > Math.floor(p.y) && tick - s.moveAt > R.JUMP_STALL_TICKS / 2) b.jump();
+    return null;
+  };
+  const steps = {
+    center(b, tick) {
+      const r = stepTo(b, origin, tick);
+      if (r === "stuck") return result(b, "failed", "couldn't stand in the middle of the start");
+      if (r === "there") Object.assign(s, { phase: "dig", moveAt: tick });
+      return null;
+    },
+    dig(b, tick) {
+      const m = moves[s.i];
+      if (!m) {
+        goHome(b, tick, "finished");
+        return null;
+      }
+      if (s.cur) {
+        const now = idAt(s.cur);
+        // Gravel refills a dug block with its own kind: after REDIG_TICKS it is dug again,
+        // as a climb does, a few times a move at most.
+        const refill = now === s.curId && R.falls(now) && tick - s.since >= R.REDIG_TICKS;
+        if (now === s.curId && !refill && tick - s.since < R.BREAK_MAX_TICKS) return null;
+        if (now === s.curId && (!refill || s.redigs >= R.REDIGS_MAX)) {
+          goHome(b, tick, refill ? "gravel kept falling in" : "a block wouldn't break");
+          return null;
+        }
+        if (refill) s.redigs += 1;
+        s.broken += 1;
+        tookBlock(b, s.cur, tick);
+        s.cur = null;
+      }
+      if (inventory(b)?.emptySlotsCount === 0) {
+        goHome(b, tick, "inventory full");
+        return null;
+      }
+      const next = m.dig.find((l) => !R.passable(idAt(l)));
+      if (next) {
+        const why = mineBlocked(b, next);
+        if (why) {
+          goHome(b, tick, why);
+          return null;
+        }
+        const id = idAt(next);
+        if (R.isOre(id) && s.ores.size < R.ORES_REPORTED) s.ores.set(`${next.x},${next.y},${next.z}`, { block: String(id).replace(/^minecraft:/, ""), at: next });
+        toHotbar(b, R.bestTool(String(id).replace(/^minecraft:/, ""), slots(b)).slot ?? -1);
+        b.lookAtBlock?.(next);
+        b.breakBlock(next);
+        Object.assign(s, { cur: next, curId: id, since: tick });
+        return null;
+      }
+      // Cleared: never step onto open air, a fluid or a hazard under the spot. A one-block
+      // gap (the ground sloping away at the start) is filled once with a plain block.
+      const under = { x: m.to.x, y: m.to.y - 1, z: m.to.z };
+      const floor = idAt(under);
+      if (R.passable(floor) || R.isHazard(floor)) {
+        const fill = slots(b).find((it) => R.FILL.has(it.typeId.replace(/^minecraft:/, "")));
+        const spot = { ...under, dim: b.dimension.id };
+        const mayFill = R.inWindow(protect.center, spot) && !R.isProtected(spot, protectedPoints(b));
+        if (!s.filled && fill && mayFill && R.fillable(floor, idAt({ ...under, y: under.y - 1 }))) {
+          s.filled = true;
+          toHotbar(b, fill.slot);
+          b.useItemInSlotOnBlock(b.selectedSlotIndex, { ...under, y: under.y - 1 }, Direction.Up);
+          return null;
+        }
+        goHome(b, tick, "a cave or a drop is under the next spot");
+        return null;
+      }
+      Object.assign(s, { phase: "step", moveAt: tick, filled: false, redigs: 0 });
+      return null;
+    },
+    step(b, tick) {
+      const r = stepTo(b, moves[s.i].to, tick);
+      if (r === "stuck") {
+        goHome(b, tick, "couldn't step into the dug spot");
+        return null;
+      }
+      if (r === "there") {
+        noteOres(moves[s.i].to);
+        noteOres({ ...moves[s.i].to, y: moves[s.i].to.y + 1 });
+        b.stopMoving();
+        s.i += 1;
+        s.phase = "dig";
+      }
+      return null;
+    },
+    home(b, tick) {
+      const to = s.home[s.j];
+      if (!to) {
+        b.stopMoving();
+        return result(b, "done", s.stop);
+      }
+      const r = stepTo(b, to, tick);
+      if (r === "stuck") return result(b, "failed", `stuck on the way back (${s.stop})`);
+      if (r === "there") {
+        s.j += 1;
+        s.moveAt = tick;
+      }
+      return null;
+    },
+  };
+  return {
+    kind: "strip_mine",
+    step(b, tick) {
+      // Out of time digging: still walk home, on the way home's own allowance.
+      if (s.phase === "home" && tick >= s.homeBy) return result(b, "failed", `out of time on the way back (${s.stop})`);
+      if (s.phase !== "home" && tick >= deadline) {
+        goHome(b, tick, "out of time");
+        return null;
+      }
+      return steps[s.phase](b, tick);
+    },
+    cancel(b) {
+      b.stopBreakingBlock?.();
+      b.stopMoving();
+    },
+  };
+};
+
 const goToTask = (q, b, tick) => {
   const target = q.to;
   const deadline = tick + R.goToTicks(b.location, target);
@@ -1116,6 +1310,7 @@ const start = (q, made) => {
 const verbs = {
   go_to: (q, b, tick) => start(q, goToTask(q, b, tick)),
   collect: (q, b, tick) => start(q, collectTask(q, b, tick)),
+  strip_mine: (q, b, tick) => start(q, stripMineTask(q, b, tick)),
   place: (q, b) => start(q, placeTask(q, b)),
   eat: (q, b, tick) => start(q, eatTask(b, tick)),
   smelt: (q, b, tick) => start(q, smeltTask(q, b, tick)),

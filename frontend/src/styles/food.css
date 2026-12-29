@@ -656,6 +656,12 @@
   height: 100%;
   object-fit: cover;
 }
+.photo-camera-still canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
 .photo-camera-accept {
   display: grid;
   place-items: center;

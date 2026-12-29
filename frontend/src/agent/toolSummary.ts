@@ -312,6 +312,7 @@ const STEP_LABELS: Record<string, string> = {
   // The Minecraft bot's verbs (MINECRAFT_BOT_PLAN.md §B2).
   bot_go: "Walked the bot",
   bot_collect: "Collected blocks",
+  bot_strip_mine: "Mined for ores",
   bot_craft: "Crafted",
   bot_smelt: "Smelted",
   bot_place: "Placed a block",
@@ -530,6 +531,7 @@ const PRESENT: Record<string, string> = {
   managed: "managing",
   mapped: "mapping",
   measured: "measuring",
+  mined: "mining",
   messaged: "messaging",
   moved: "moving",
   named: "naming",
@@ -846,6 +848,7 @@ const INLINE_ARGS: Record<string, readonly string[]> = {
   mc_transport: ["place"],
   bot_go: ["place", "player"],
   bot_collect: ["block"],
+  bot_strip_mine: ["dir"],
   bot_craft: ["item"],
   bot_smelt: ["item"],
   bot_place: ["block"],

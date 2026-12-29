@@ -359,6 +359,7 @@ from jbrain.drill.runner import DrillRunner, web_searcher
 from jbrain.drill.store import SqlDrillRuns
 from jbrain.embed import TeiEmbedClient
 from jbrain.food import refs as food_refs
+from jbrain.food.live import LiveHub
 from jbrain.geocode import NominatimReverseClient
 from jbrain.gmail import GmailClientProvider
 from jbrain.gmail.triage import TRIAGE_INBOX_SPEC
@@ -405,6 +406,7 @@ from jbrain.jstream.link import JStreamLink, sidecar_discover
 from jbrain.lanwatch import sidecar as lanwatch_sidecar
 from jbrain.lanwatch import watch as lan_watch
 from jbrain.lanwatch.devices import SqlLanDevices
+from jbrain.lanwatch.events import LanEvents
 from jbrain.lanwatch.sidecar import LanwatchSidecar
 from jbrain.lists.repo import SqlListsRepo
 from jbrain.llm import build_router, dictation_hold, drain, engine_switch, gpu_guard
@@ -889,6 +891,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Each live turn's start and end, for an open PWA chat that did not start it (the desk
         # panel's spoken turn): GET /api/chat/events (agent.run_bus).
         app.state.run_bus = RunBus()
+        # The meal estimate's live reasoning, LISTENed for from the worker (food.live).
+        app.state.food_live = LiveHub(engine)
+        app.state.food_live.start()
         # "A turn is starting for this session" markers (session_id → monotonic ts), set by
         # /chat before it registers in live_turns, read by the plan-continuation sweep so it
         # yields to an owner turn mid-startup (JERV_PLANNING_TOOL_PLAN.md).
@@ -2549,8 +2554,31 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # The owner's location sharing switch, as the Tile listener's (and discover's).
             return await lan_watch.sharing_allows(app.state.location_app_source, ctx, now)
 
-        # The 30 s round and the fast look at offline devices take turns on the sidecar.
+        # The 30 s round and the fast look at offline devices take turns on the sidecar; the
+        # listener's sightings are applied under the same lock. The open Home network
+        # screens hear each change and status change from `lan_events` (L5).
         lan_lock = asyncio.Lock()
+        app.state.lan_events = LanEvents()
+        lan_hearing = lan_watch.Hearing()
+
+        def _lan_status(st: lan_watch.WatchStatus) -> None:
+            app.state.lan_watch_status = st
+            app.state.lan_events.status(st.state)
+
+        lan_seen_task = asyncio.create_task(
+            lan_watch.run_seen_loop(
+                app.state.lan_devices,
+                _lan_sidecar,
+                _lan_owner,
+                bus=app.state.notify_bus,
+                timezone=app.state.settings_store.owner_timezone,
+                lock=lan_lock,
+                hearing=lan_hearing,
+                allowed=_lan_allowed,
+                on_changes=tasks_waker(tasks_wake),
+                events=app.state.lan_events,
+            )
+        )
         lan_fast_task = asyncio.create_task(
             lan_watch.run_fast_loop(
                 app.state.lan_devices,
@@ -2561,6 +2589,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 lock=lan_lock,
                 allowed=_lan_allowed,
                 on_changes=tasks_waker(tasks_wake),
+                pace=lan_hearing.fast_interval,
+                events=app.state.lan_events,
             )
         )
         lan_watch_task = asyncio.create_task(
@@ -2573,8 +2603,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 allowed=_lan_allowed,
                 on_changes=tasks_waker(tasks_wake),
                 # Read by GET /api/lan-devices, so the screen can say the watch is failing.
-                on_status=lambda st: setattr(app.state, "lan_watch_status", st),
+                on_status=_lan_status,
                 lock=lan_lock,
+                events=app.state.lan_events,
             )
         )
         # The box updating itself at five when its Ops → Updates switch is on (box_updates).
@@ -3233,6 +3264,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         coder_tasks = _start_coder_tasks(app, settings, api_reservations)
         yield
+        await app.state.food_live.close()
         # Drained, so a tick inside `record` never opens a session on a disposed engine.
         tile_listener_task.cancel()
         with suppress(asyncio.TimeoutError):
@@ -3271,9 +3303,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Drained like the Tile listener: a check must not open a session on a disposed engine.
         lan_watch_task.cancel()
         lan_fast_task.cancel()
+        lan_seen_task.cancel()
         with suppress(asyncio.TimeoutError):
             await asyncio.wait_for(
-                asyncio.gather(lan_watch_task, lan_fast_task, return_exceptions=True),
+                asyncio.gather(
+                    lan_watch_task, lan_fast_task, lan_seen_task, return_exceptions=True
+                ),
                 timeout=5.0,
             )
         await app.state.drill_runner.shutdown()

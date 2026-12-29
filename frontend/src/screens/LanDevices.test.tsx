@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type LanDevice, type LanDevices, type Task, api } from "../api/client";
 import { HomeNetworkScreen } from "./HomeNetworkScreen";
-import { POLL_MS } from "./LanDevices";
+import { POLL_MS, REREAD_MS, SLOW_POLL_MS, STEADY_MS } from "./LanDevices";
 import { DAY, HOUR, MINUTE } from "./lanTime";
 
 const NOW = new Date(2026, 11, 29, 14, 40).getTime();
@@ -16,7 +16,8 @@ function device(over: Partial<LanDevice> = {}): LanDevice {
     private: true,
     last_ip: "192.168.1.54",
     offline_after_s: 300,
-    notify: true,
+    notify_offline: true,
+    notify_online: true,
     online: true,
     state_since: iso(NOW - 2 * HOUR),
     last_seen_at: iso(NOW - 10_000),
@@ -44,7 +45,8 @@ const TV = device({
   online: false,
   state_since: iso(NOW - 35 * MINUTE),
   offline_after_s: 60,
-  notify: false,
+  notify_offline: false,
+  notify_online: false,
   spans: [],
 });
 
@@ -177,9 +179,13 @@ describe("Watched devices on Home network", () => {
     fireEvent.click(screen.getByRole("button", { name: "10 min" }));
     await flush();
     expect(change).toHaveBeenCalledWith("d1", { offline_after_s: 600 });
-    fireEvent.click(screen.getByRole("switch", { name: "Push when it leaves or comes back" }));
+    // Each way is its own switch.
+    fireEvent.click(screen.getByRole("switch", { name: "Back on the Wi-Fi" }));
     await flush();
-    expect(change).toHaveBeenCalledWith("d1", { notify: false });
+    expect(change).toHaveBeenCalledWith("d1", { notify_online: false });
+    fireEvent.click(screen.getByRole("switch", { name: "Left the Wi-Fi" }));
+    await flush();
+    expect(change).toHaveBeenCalledWith("d1", { notify_offline: false });
 
     fireEvent.click(screen.getByRole("button", { name: /Phone off the Wi-Fi/ }));
     expect(onOpenTask).toHaveBeenCalledWith("t1");
@@ -297,6 +303,181 @@ describe("the screens stay live", () => {
     expect(screen.getByText(/^Online since/)).toBeInTheDocument();
     expect(vi.mocked(api.lanDeviceSpans).mock.calls.length).toBeGreaterThan(spanReads);
     expect(screen.getByText("now")).toBeInTheDocument();
+  });
+});
+
+describe("the box's event stream", () => {
+  class FakeSource {
+    static made: FakeSource[] = [];
+    onopen: (() => void) | null = null;
+    onmessage: ((e: { data: string }) => void) | null = null;
+    onerror: (() => void) | null = null;
+    closed = false;
+    constructor(readonly url: string) {
+      FakeSource.made.push(this);
+    }
+    close() {
+      this.closed = true;
+    }
+  }
+  let hidden = false;
+  beforeEach(() => {
+    hidden = false;
+    FakeSource.made = [];
+    vi.stubGlobal("EventSource", FakeSource);
+    vi.spyOn(document, "visibilityState", "get").mockImplementation(() =>
+      hidden ? "hidden" : "visible",
+    );
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+  const reads = () => vi.mocked(api.lanDevices).mock.calls.length;
+  const latest = () => FakeSource.made.at(-1) as FakeSource;
+
+  it("re-reads on each event, and drops the fast poll while the stream is open", async () => {
+    render(<HomeNetworkScreen />);
+    await flush();
+    expect(latest().url).toBe("/api/lan-devices/events");
+    act(() => latest().onopen?.());
+    const first = reads();
+    vi.advanceTimersByTime(3 * POLL_MS);
+    await flush();
+    expect(reads()).toBe(first);
+    act(() => latest().onmessage?.({ data: '{"type":"change"}' }));
+    act(() => {
+      vi.advanceTimersByTime(REREAD_MS);
+    });
+    await flush();
+    expect(reads()).toBe(first + 1);
+    // A read a minute still backs the stream up.
+    const t0 = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(t0 + SLOW_POLL_MS);
+    vi.advanceTimersByTime(POLL_MS);
+    await flush();
+    expect(reads()).toBe(first + 2);
+    clock.mockRestore();
+  });
+
+  it("closes while hidden, opens again on coming back, and reopens a dropped stream", async () => {
+    render(<HomeNetworkScreen />);
+    await flush();
+    const s1 = latest();
+    act(() => s1.onopen?.());
+    hidden = true;
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(s1.closed).toBe(true);
+    hidden = false;
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    const s2 = latest();
+    expect(s2).not.toBe(s1);
+    act(() => s2.onopen?.());
+    // Dropped: polled fast meanwhile, opened again after a backoff, and read on reopening.
+    act(() => s2.onerror?.());
+    expect(s2.closed).toBe(true);
+    const before = reads();
+    vi.advanceTimersByTime(POLL_MS);
+    await flush();
+    expect(reads()).toBe(before + 1);
+    expect(FakeSource.made).toHaveLength(3);
+    const s3 = latest();
+    act(() => s3.onopen?.());
+    await flush();
+    expect(reads()).toBe(before + 2);
+  });
+
+  it("reads once for a burst of events, and once more for one during the read", async () => {
+    let finish: () => void = () => {};
+    render(<HomeNetworkScreen />);
+    await flush();
+    act(() => latest().onopen?.());
+    const first = reads();
+    const real = vi.mocked(api.lanDevices).getMockImplementation();
+    vi.mocked(api.lanDevices).mockImplementation(
+      (range) =>
+        new Promise((resolve) => {
+          finish = () => resolve(real ? real(range) : (undefined as never));
+        }),
+    );
+    for (let i = 0; i < 5; i++) act(() => latest().onmessage?.({ data: "{}" }));
+    act(() => {
+      vi.advanceTimersByTime(REREAD_MS);
+    });
+    expect(reads()).toBe(first + 1);
+    // Events while that read is out: one more read, after it.
+    for (let i = 0; i < 3; i++) act(() => latest().onmessage?.({ data: "{}" }));
+    act(() => {
+      vi.advanceTimersByTime(REREAD_MS);
+    });
+    expect(reads()).toBe(first + 1);
+    if (real) vi.mocked(api.lanDevices).mockImplementation(real);
+    await act(async () => {
+      finish();
+    });
+    await flush();
+    act(() => {
+      vi.advanceTimersByTime(REREAD_MS);
+    });
+    await flush();
+    expect(reads()).toBe(first + 2);
+  });
+
+  it("resets its backoff only after a stream stays up", async () => {
+    render(<HomeNetworkScreen />);
+    await flush();
+    const opened = () => FakeSource.made.length;
+    // Accepted and cut at once, over and over: the waits keep doubling.
+    act(() => latest().onopen?.());
+    act(() => latest().onerror?.());
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(opened()).toBe(2);
+    act(() => latest().onopen?.());
+    act(() => latest().onerror?.());
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(opened()).toBe(2);
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(opened()).toBe(3);
+    // Up for STEADY_MS: the next drop reopens after the shortest wait again.
+    act(() => latest().onopen?.());
+    act(() => {
+      vi.advanceTimersByTime(STEADY_MS);
+    });
+    act(() => latest().onerror?.());
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(opened()).toBe(4);
+  });
+
+  it("keeps the stream open across a change of range", async () => {
+    render(<HomeNetworkScreen />);
+    await flush();
+    act(() => latest().onopen?.());
+    const stream = latest();
+    fireEvent.click(screen.getByRole("button", { name: "7 days" }));
+    await flush();
+    expect(api.lanDevices).toHaveBeenLastCalledWith("7d");
+    expect(FakeSource.made).toHaveLength(1);
+    expect(stream.closed).toBe(false);
+    // And an event reads the range now shown.
+    act(() => stream.onmessage?.({ data: "{}" }));
+    act(() => {
+      vi.advanceTimersByTime(REREAD_MS);
+    });
+    await flush();
+    expect(api.lanDevices).toHaveBeenLastCalledWith("7d");
   });
 });
 
@@ -510,7 +691,8 @@ describe("Watch a device", () => {
       name: "Kitchen TV",
       mac: "a8:00:00:00:00:11",
       offline_after_s: 60,
-      notify: false,
+      notify_offline: true,
+      notify_online: true,
     });
     await waitFor(() => expect(screen.getByText("Watching Kitchen TV")).toBeInTheDocument());
   });
@@ -537,14 +719,17 @@ describe("Watch a device", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Name" }), {
       target: { value: "Quorra's phone" },
     });
-    fireEvent.click(screen.getByRole("switch", { name: "Push when it leaves or comes back" }));
+    // Both ways start on; this one only says when it's back.
+    expect(screen.getByRole("switch", { name: "Back on the Wi-Fi" })).toBeChecked();
+    fireEvent.click(screen.getByRole("switch", { name: "Left the Wi-Fi" }));
     fireEvent.click(screen.getByRole("button", { name: "Start watching" }));
     await flush();
     expect(add).toHaveBeenCalledWith({
       name: "Quorra's phone",
       mac: "6a:00:00:00:00:20",
       offline_after_s: 300,
-      notify: true,
+      notify_offline: false,
+      notify_online: true,
     });
   });
 });
