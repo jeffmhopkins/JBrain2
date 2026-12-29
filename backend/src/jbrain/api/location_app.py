@@ -13,6 +13,7 @@ writes themselves run subject-pinned (`device_context`) as the OwnTracks ingest'
 """
 
 import uuid
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal, cast
 
@@ -313,6 +314,39 @@ def _phone_heard(item: TileHeardIn, tile_uuid: str, sharing: Sharing, now: datet
     )
 
 
+# A fix this close to the hearing places it as well as any; past it the phone's trail may
+# hold a nearer one (the phone sends its last known fix, which can be minutes stale).
+FIX_NEAR = timedelta(minutes=1)
+
+
+def _fix_gap(item: TileHeardIn, heard: Heard) -> timedelta:
+    if heard.lat is None or item.fix_tst is None:
+        return timedelta.max
+    return abs(heard.at - datetime.fromtimestamp(item.fix_tst, UTC))
+
+
+async def _placed_by_trail(
+    repo: SqlLocationRepo, ctx: SessionContext, subject_id: str, item: TileHeardIn, heard: Heard
+) -> Heard:
+    """The hearing placed by the phone's own stored fix nearest it in time, when that is
+    nearer than the one it came with. The phone uploads its fixes before its Tiles, so a
+    Tile carried around takes the phone's position even when the hearing came with no fix
+    or a stale one (owner, 2026-12-28: "it should be loaded with my phone tile location").
+    Stored fixes are already only from while the switch was on."""
+    near = await repo.nearest_fix(
+        ctx, subject_id=subject_id, at=heard.at, max_gap_seconds=FIX_FRESH.total_seconds()
+    )
+    if near is None or timedelta(seconds=near.gap_seconds) >= _fix_gap(item, heard):
+        return heard
+    return replace(
+        heard,
+        lat=near.fix.latitude,
+        lon=near.fix.longitude,
+        accuracy_m=near.fix.accuracy_m,
+        place_name=None,
+    )
+
+
 @phone_router.post("/tiles")
 async def phone_tiles(
     request: Request, phone: PhoneDep, source: AppSourceDep, store: SettingsStoreDep
@@ -345,6 +379,8 @@ async def phone_tiles(
     sharing = await source.sharing(ctx, now)
     linked = await store.tile_trackers(ctx)
     sightings = cast(SqlSightings, request.app.state.tile_sightings)
+    repo = cast(SqlLocationRepo, request.app.state.location_repo)
+    subject_id: str | None = None
     stored = 0
     for item in sorted(items, key=lambda h: h.tst):
         if not sharing.allows(datetime.fromtimestamp(item.tst, UTC)):
@@ -352,7 +388,11 @@ async def phone_tiles(
         owned = tile_ids.match(item.service_data, linked) if linked else None
         if owned is None:
             continue
-        await sightings.record(ctx, _phone_heard(item, str(owned["tile_uuid"]), sharing, now))
+        heard = _phone_heard(item, str(owned["tile_uuid"]), sharing, now)
+        if _fix_gap(item, heard) > FIX_NEAR:
+            subject_id = subject_id or await source.subject_for(ctx, device.id, device.label)
+            heard = await _placed_by_trail(repo, ctx, subject_id, item, heard)
+        await sightings.record(ctx, heard)
         stored += 1
     dropped = len(body.heard) - stored
     log.info("location.app_tiles", device=device.id, stored=stored, dropped=dropped)

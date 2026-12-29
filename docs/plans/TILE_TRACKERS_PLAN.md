@@ -58,8 +58,11 @@ Ringing also needs the key, because the Tile authenticates commands against it.
   advert (at most one a minute per advert) is queued with the phone's last fix and sent after the
   fixes to `POST /api/locations/app/tiles`, which takes the same phone key and guards as the fixes
   route. The phone holds no keys: the box matches each advert against the owner's and drops the
-  rest, records `phone` sightings, and drops a hearing from while the switch was off. A fix more than
-  15 minutes from the hearing places it as "Near your phone" rather than at a stale spot. Built.
+  rest, records `phone` sightings, and drops a hearing from while the switch was off. When the fix it
+  came with is missing or over a minute off, the hearing takes the phone's own stored fix nearest it
+  in time instead (the fixes land first), so a Tile carried around sits where the phone is (owner,
+  2026-12-28). With no fix within 15 minutes either way it is "Near your phone" rather than at a
+  stale spot. Built.
 - **T4 🟡 Ring.** From the box, built (2026-12-28): Jerv's `ring_tile`, a **Ring** button beside each
   Tile in Settings → Connections → Tile (`POST /api/tile-trackers/{id}/ring`), and the debug
   console's `POST /api/debug/ble/ring`, all through `tile_trackers/ring.py`. It scans 8 s to find
