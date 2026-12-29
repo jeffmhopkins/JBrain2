@@ -90,8 +90,16 @@ Ringing also needs the key, because the Tile authenticates commands against it.
   kernel's monitor channel: the controller's scan and connect commands, any it refused, and how the
   connection ended. Whether a ring worked tells whether the Tile is at home, so Jerv and tasks need
   the Location pass for it; the api allows one ring per 20 s and ten an hour. Proven on the owner's
-  badge (2026-12-28); the debug route's `steps` say how far a ring got. Ringing from the phone, for
-  a Tile away from home, is the next step.
+  badge (2026-12-28); the debug route's `steps` say how far a ring got. From the phone, built
+  (2026-12-29): when the box answers `not_heard`, Device settings → Tiles rings from the Android app
+  (`PhoneRing.kt`, the same TOA/MEP handshake over Android's GATT, after tile-ble-ha's MIT
+  `TileRinger`). The phone holds no key. It scans 15 s for `0xFEED` adverts and sends them to
+  `POST /api/locations/app/tiles/find`, which names the Tile's current address by its key. After
+  opening the channel it sends `randA`, the channel's prefix and data, and its own token to
+  `POST /api/locations/app/tiles/channel-key`, which answers with that one link's 16-byte session
+  key (`tile_ids.channel_key`), worthless once the link closes. Both take the phone's own key and the
+  tracker guards, and allow 20 calls a device, refilled at one every minute. Needs Nearby devices
+  (`BLUETOOTH_SCAN` + `BLUETOOTH_CONNECT`). Waiting on a first ring on the owner's phone.
 - **T5 ◻️ Tile's own network.** Optional and off by default: sign in to Tile with the stored pair on a
   schedule and read each Tile's crowd-sourced last location as `network` sightings.
 

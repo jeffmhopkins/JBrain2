@@ -541,3 +541,94 @@ def test_a_trail_fix_from_a_pause_does_not_place_a_hearing(
     )
     assert resp.json() == {"stored": 1, "dropped": 0}
     assert sightings.heard[0].lat is None and sightings.heard[0].place_name == "Near your phone"
+
+
+# ---- Ringing a Tile from the phone ------------------------------------------------------
+
+
+def test_the_box_names_which_heard_device_is_the_tile_to_ring(
+    tile_client: tuple[TestClient, FakeSightings],
+) -> None:
+    from tests.unit.test_tile_trackers import UUID, _advert
+
+    client, _ = tile_client
+    body = {
+        "tile_id": UUID,
+        "heard": [
+            {"address": "aa:00:00:00:00:01", "service_data": "02" + "00" * 9, "rssi": -40},
+            {"address": "c6:19:3a:00:00:02", "service_data": _advert(7), "rssi": -70},
+        ],
+    }
+    resp = client.post("/api/locations/app/tiles/find", json=body, headers=_site(PHONE))
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {"address": "C6:19:3A:00:00:02", "name": "Keys"}
+    unheard = {"tile_id": UUID, "heard": body["heard"][:1]}
+    resp = client.post("/api/locations/app/tiles/find", json=unheard, headers=_site(PHONE))
+    assert resp.status_code == 404
+
+
+def test_the_box_keys_one_channel_and_never_sends_the_tiles_own_key(
+    tile_client: tuple[TestClient, FakeSightings],
+) -> None:
+    import base64
+    import hashlib
+    import hmac as hmac_mod
+
+    from tests.unit.test_tile_trackers import KEY, UUID
+
+    client, _ = tile_client
+    rand_a, data, token = bytes(range(14)), bytes([9, 8, 7]), bytes([1, 2, 3, 4])
+    body = {
+        "tile_id": UUID,
+        "rand_a": rand_a.hex(),
+        "channel_prefix": 33,
+        "channel_data": data.hex(),
+        "local_token": token.hex(),
+    }
+    resp = client.post("/api/locations/app/tiles/channel-key", json=body, headers=_site(PHONE))
+    assert resp.status_code == 200, resp.text
+    # The same derivation as the box's own ringer (supervisor/ble_ring.py), built here apart.
+    msg = (rand_a + data + bytes([33]) + token).ljust(32, b"\0")
+    want = hmac_mod.new(base64.b64decode(KEY), msg, hashlib.sha256).digest()[:16]
+    assert resp.json() == {"session_key": want.hex()}
+    assert KEY not in resp.text and base64.b64decode(KEY).hex() not in resp.text
+
+
+def test_ringing_from_the_phone_is_refused_for_an_unknown_tile_or_odd_values(
+    tile_client: tuple[TestClient, FakeSightings],
+) -> None:
+    from tests.unit.test_tile_trackers import UUID
+
+    client, _ = tile_client
+    good = {
+        "tile_id": UUID,
+        "rand_a": "00" * 14,
+        "channel_prefix": 1,
+        "channel_data": "",
+        "local_token": "00" * 4,
+    }
+    path = "/api/locations/app/tiles/channel-key"
+    assert (
+        client.post(path, json={**good, "tile_id": "ffff"}, headers=_site(PHONE)).status_code == 404
+    )
+    assert client.post(path, json={**good, "rand_a": "00"}, headers=_site(PHONE)).status_code == 422
+    too_long = {**good, "channel_data": "00" * 14}
+    assert client.post(path, json=too_long, headers=_site(PHONE)).status_code == 422
+    # Only the tracker itself: no page, no session.
+    assert client.post(path, json=good).status_code == 403
+    page = {**_site(PHONE), "origin": "https://example.com"}
+    assert client.post(path, json=good, headers=page).status_code == 403
+
+
+def test_ringing_from_the_phone_has_a_ceiling(
+    tile_client: tuple[TestClient, FakeSightings],
+) -> None:
+    from tests.unit.test_tile_trackers import UUID
+
+    client, _ = tile_client
+    body = {"tile_id": UUID, "heard": []}
+    codes = [
+        client.post("/api/locations/app/tiles/find", json=body, headers=_site(PHONE)).status_code
+        for _ in range(25)
+    ]
+    assert codes[:20] == [404] * 20 and 429 in codes[20:]

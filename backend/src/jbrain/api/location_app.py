@@ -411,3 +411,111 @@ async def phone_tiles(
     dropped = len(body.heard) - stored
     log.info("location.app_tiles", device=device.id, stored=stored, dropped=dropped)
     return TilesHeardOut(stored=stored, dropped=dropped)
+
+
+# ---- Ringing a Tile from the phone (docs/plans/TILE_TRACKERS_PLAN.md T4) ---------------
+# The phone finds and connects to the Tile itself, for a Tile the box can't hear; the box
+# says which device it is and keys the one channel, so the Tile's own key never leaves it.
+
+MAX_FIND = 50
+
+
+class TileSeenIn(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    address: str = Field(pattern=r"^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$")
+    service_data: str = Field(max_length=64, pattern=r"^[0-9a-fA-F]*$")
+    rssi: int | None = None
+
+
+class TileFindIn(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    tile_id: str = Field(max_length=64)
+    heard: list[TileSeenIn] = Field(default_factory=list, max_length=MAX_FIND)
+
+
+class TileFindOut(BaseModel):
+    address: str
+    name: str
+
+
+class ChannelKeyIn(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    tile_id: str = Field(max_length=64)
+    rand_a: str = Field(pattern=r"^[0-9a-fA-F]{28}$")
+    channel_prefix: int = Field(ge=0, le=255)
+    channel_data: str = Field(max_length=26, pattern=r"^([0-9a-fA-F]{2})*$")
+    local_token: str = Field(pattern=r"^[0-9a-fA-F]{8}$")
+
+
+class ChannelKeyOut(BaseModel):
+    session_key: str
+
+
+async def _ring_row(
+    request: Request, phone: tuple[OwnerDeviceInfo, str], store: Any, tile_id: str
+) -> tuple[SessionContext, dict[str, str]]:
+    device, owner_id = phone
+    limiter = cast(TokenBucket, request.app.state.location_rate_limiter)
+    if not limiter.allow(f"app:{device.id}"):
+        raise HTTPException(status_code=429, detail="rate limited")
+    ringing = cast(TokenBucket, request.app.state.phone_ring_limiter)
+    if not ringing.allow(f"ring:{device.id}"):
+        raise HTTPException(status_code=429, detail="too many rings")
+    ctx = _owner_ctx(owner_id)
+    rows = await store.tile_trackers(ctx)
+    row = next((r for r in rows if r.get("tile_uuid") == tile_id), None)
+    if row is None:
+        raise HTTPException(status_code=404, detail="no such Tile")
+    return ctx, row
+
+
+@phone_router.post("/tiles/find")
+async def phone_find_tile(
+    request: Request, phone: PhoneDep, store: SettingsStoreDep
+) -> TileFindOut:
+    """Which of the Tiles the phone hears right now is this one, by its key: the phone
+    knows no keys, so it sends what it heard and the box names the address. The rest are
+    matched against nothing and dropped. 404 when the Tile isn't among them."""
+    from_the_tracker(request)
+    raw = await capped_body(request, limit=16 * 1024)
+    try:
+        body = TileFindIn.model_validate_json(raw)
+    except (ValueError, ValidationError) as exc:
+        raise HTTPException(status_code=422, detail="invalid request") from exc
+    _ctx, row = await _ring_row(request, phone, store, body.tile_id)
+    loudest = sorted(body.heard, key=lambda h: -(h.rssi if h.rssi is not None else -128))
+    for seen in loudest:
+        if tile_ids.match(seen.service_data, [row]) is not None:
+            return TileFindOut(address=seen.address.upper(), name=str(row.get("name", "")))
+    raise HTTPException(status_code=404, detail="not heard")
+
+
+@phone_router.post("/tiles/channel-key")
+async def phone_tile_channel_key(
+    request: Request, phone: PhoneDep, store: SettingsStoreDep
+) -> ChannelKeyOut:
+    """The key of the one channel the phone has opened to a Tile, from the values it opened
+    with: enough to ring the Tile over that connection, and worthless once it closes."""
+    from_the_tracker(request)
+    raw = await capped_body(request, limit=4 * 1024)
+    try:
+        body = ChannelKeyIn.model_validate_json(raw)
+    except (ValueError, ValidationError) as exc:
+        raise HTTPException(status_code=422, detail="invalid request") from exc
+    _ctx, row = await _ring_row(request, phone, store, body.tile_id)
+    device, _owner = phone
+    try:
+        key = tile_ids.channel_key(
+            row["auth_key"],
+            bytes.fromhex(body.rand_a),
+            bytes.fromhex(body.channel_data),
+            body.channel_prefix,
+            bytes.fromhex(body.local_token),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="invalid channel") from exc
+    log.info("location.app_tile_channel", device=device.id)
+    return ChannelKeyOut(session_key=key.hex())

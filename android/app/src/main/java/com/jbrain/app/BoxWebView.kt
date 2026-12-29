@@ -64,7 +64,7 @@ class BoxWebView(
 
     // The power button's sheet sits over another app's screen, so a chat open there says nothing
     // about the app proper's: only the app's own page names the chat on screen.
-    private val bridge = PageBridge(web, host, ::openCreature, ::askToTrack, ::openAddWatch, ::tiles) {
+    private val bridge = PageBridge(web, host, ::openCreature, ::askToTrack, ::openAddWatch, ::tiles, ::ringTile) {
         if (!assistant) OnScreen.viewing = it
     }
 
@@ -270,6 +270,47 @@ class BoxWebView(
                 }
             }
         }
+    }
+
+    /** One ring at a time: two links to one Tile would fight over its channel. */
+    @Volatile private var ringing = false
+
+    private fun ringTile(id: String) {
+        if (ringing) return rang(id, false, "Already ringing a Tile from this phone.")
+        val need = listOf(android.Manifest.permission.BLUETOOTH_SCAN, android.Manifest.permission.BLUETOOTH_CONNECT)
+        host.ask(need) { granted ->
+            if (granted.size < need.size) return@ask rang(id, false, "Allow Nearby devices for JBrain to ring from this phone.")
+            if (ringing) return@ask
+            ringing = true
+            Thread {
+                val (ok, said) = try {
+                    val name = PhoneRing(app, id, app.ownerSite::call) { step -> web.post { tellRing(id, step) } }.ring()
+                    true to "${name.ifEmpty { "The Tile" }} is ringing from this phone."
+                } catch (e: PhoneRing.RingError) {
+                    false to "Couldn't ring it from this phone: ${e.message}."
+                } catch (_: Exception) {
+                    false to "Couldn't ring it from this phone."
+                } finally {
+                    ringing = false
+                }
+                web.post { rang(id, ok, said) }
+            }.apply {
+                name = "tile-ring"
+                isDaemon = true
+            }.start()
+        }
+    }
+
+    private fun tellRing(id: String, step: String) {
+        if (!isBox(view())) return
+        val o = JSONObject().put("id", id).put("step", step)
+        web.evaluateJavascript("window.__jbrainTileRang?.($o)", null)
+    }
+
+    private fun rang(id: String, ok: Boolean, message: String) {
+        if (!isBox(view())) return
+        val o = JSONObject().put("id", id).put("done", true).put("ok", ok).put("message", message)
+        web.evaluateJavascript("window.__jbrainTileRang?.($o)", null)
     }
 
     private fun tellTiles() {
