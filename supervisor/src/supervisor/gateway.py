@@ -24,6 +24,11 @@ if TYPE_CHECKING:
     import docker
     from docker.models.containers import Container
 
+from supervisor.self_image import (
+    SELF_IMAGE_HELPER_HEALTHCHECK,
+    SELF_IMAGE_HELPER_LABELS,
+)
+
 COMPOSE_PROJECT_LABEL = "com.docker.compose.project"
 COMPOSE_SERVICE_LABEL = "com.docker.compose.service"
 # "True" on a `docker compose run` container. It carries the SAME service label as the
@@ -773,7 +778,8 @@ class ComposeDockerGateway:
             DISK_HELPER_IMAGE,
             command=list(argv),
             name=f"{DISK_HELPER_PREFIX}{time.time_ns()}",
-            labels={DISK_HELPER_LABEL: "1"},
+            labels={**SELF_IMAGE_HELPER_LABELS, DISK_HELPER_LABEL: "1"},
+            healthcheck=SELF_IMAGE_HELPER_HEALTHCHECK,
             network_mode="none",
             read_only=True,
             cap_drop=["ALL"],

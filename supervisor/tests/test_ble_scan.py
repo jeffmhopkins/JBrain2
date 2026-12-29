@@ -169,6 +169,10 @@ def test_the_helper_gets_host_networking_and_only_the_radio_caps() -> None:
     assert kw["read_only"] is True
     assert kw["command"][-2:] == ["--seconds", "10"]
     assert fake.containers.container.removed
+    # Run from the supervisor's own image: its inherited compose labels are blanked so
+    # Ops never lists the scan as a second supervisor.
+    assert kw["labels"]["com.docker.compose.service"] == ""
+    assert kw["healthcheck"] == {"test": ["NONE"]}
 
 
 def test_a_hung_helper_is_killed_and_removed() -> None:

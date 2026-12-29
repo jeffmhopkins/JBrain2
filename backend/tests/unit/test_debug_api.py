@@ -186,6 +186,8 @@ class _FakeSupervisor:
                     "errors": ["du helper: exit 1 (partial): denied"],
                 },
             )
+        if url == "/sensors":
+            return _FakeResp(200, "", json_body={"chips": [], "thermal_zones": []})
         if url == "/box-health":
             return _FakeResp(
                 200,
@@ -1455,6 +1457,19 @@ def test_box_health_is_proxied_with_the_supervisor_token(
     assert resp.json() == {"findings": [], "log_read": False, "log_reaches_s": None}
     sup = _state(client).supervisor_client
     assert sup.calls[-1][0] == "/box-health"
+    assert sup.headers["Authorization"].startswith("Bearer ")
+
+
+def test_host_sensors_are_proxied_with_the_supervisor_token(
+    debug_client: tuple[TestClient, str],
+) -> None:
+    client, key = debug_client
+    assert client.get("/api/debug/host/sensors").status_code == 401
+    resp = client.get("/api/debug/host/sensors", headers=_auth(key))
+    assert resp.status_code == 200
+    assert resp.json() == {"chips": [], "thermal_zones": []}
+    sup = _state(client).supervisor_client
+    assert sup.calls[-1][0] == "/sensors"
     assert sup.headers["Authorization"].startswith("Bearer ")
 
 
