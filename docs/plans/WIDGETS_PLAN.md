@@ -1,6 +1,6 @@
 # Widgets: saved fetch-and-draw jobs, refresh with one tap, and watches that wake only on change
 
-> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** W0✅ W1✅ W2✅ W3✅ W4◻️ W5◻️ W6✅
+> **Status:** In progress · **Last verified:** 2026-12-29 · **Waves:** W0✅ W1✅ W2✅ W3✅ W4◻️ W5✅ W6✅
 
 On 2026-12-26 the owner had Dave (jerv, the agent behind the Research tab) watch the airspace around SLC-4E
 before a Falcon 9 launch: two tail numbers, a radius sweep on the free adsb.lol feed, and a map
@@ -676,6 +676,23 @@ dropped; the page browses, and Dave adds when the owner asks. As built in W6 (`a
   app's paired device key reads only widgets the owner pinned. Android redraws home-screen
   widgets on its own schedule (no faster than every 30 minutes), so a watch's change pushes a
   redraw. Its own mocks first.
+  **As built (2026-12-29, W5 ✅)**, from the owner's ask to find JBrain in the launcher's *Add
+  widget* list and pick a widget there. A home-screen widget shows a **library** item rather than
+  a chat's widget, since the library is what the owner browses and its Refresh already runs an item
+  on its own. Android lists one entry per app widget class, so the launcher shows one *JBrain
+  widget*; adding it opens `homewidget/HomeWidgetPick`, which lists the library from the box, and
+  the long-press *Reconfigure* reopens it. The widget is the item's picture edge to edge with no
+  frame of its own, one line under it (*title · drawn at*) and a refresh button; a tap on the
+  picture opens the app. Android's update (every 30 minutes, `updatePeriodMillis`'s floor) and the
+  button both run the item through `POST /api/app/widgets/{id}/refresh`, the library page's
+  Refresh (`WidgetRunner.run_detached`, no LLM turn), in a `JobService`; the picture and its time
+  are kept in no-backup storage so a redraw paints at once. The routes (`api/phone_widgets.py`:
+  `list`, `{id}/picture`, `{id}/refresh`) are the phone's own, like `/app/logs`: only past the
+  owner site's guard, JSON POSTs only (`from_the_tracker`), as the owner. Two departures from the
+  sketch above: no mocks (the widget draws the library's own picture and nothing else), and no
+  separate pin list, because the phone's key already signs the owner's WebView in, so a pin would
+  guard nothing; the picker is the pin. A watch's change does not push a redraw yet, and a
+  countdown in the picture moves only when it is drawn again.
 
 - **W6 ✅, the widget library** (section 7b; the owner's pick Library B of
   `mocks/widgets/library.html`, without its Add buttons and C sheet, which he dropped the same day:

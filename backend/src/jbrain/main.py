@@ -216,6 +216,7 @@ from jbrain.api import (
     panel_notice,
     panel_settings,
     phone_logs,
+    phone_widgets,
     plans,
     proposals,
     research_library,
@@ -3607,6 +3608,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(location_app.owner_router, prefix="/api")
     # The phone's own trail, as its location routes: only past the owner site's guard.
     app.include_router(phone_logs.router, prefix="/api")
+    # The phone's home-screen widgets, likewise.
+    app.include_router(phone_widgets.router, prefix="/api")
     # The MQTT broker's go-auth HTTP backend calls these on the internal network
     # only — NOT under /api (Caddy never routes /internal off-box) — with its own token.
     app.include_router(mqtt.router, prefix="/internal")
