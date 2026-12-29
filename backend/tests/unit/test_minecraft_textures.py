@@ -249,7 +249,7 @@ def sidecar(monkeypatch: pytest.MonkeyPatch):
 
     monkeypatch.setattr(mc_client, "_transport", httpx.MockTransport(handler))
     monkeypatch.setattr(textures, "_cache", None)
-    monkeypatch.setattr(textures, "_bad", set())
+    monkeypatch.setattr(textures, "_bad", {})
     return seen, replies
 
 
@@ -321,7 +321,7 @@ def test_aliases_come_after_the_id_and_some_leaves_keep_their_own_color() -> Non
 def test_oversized_or_misshapen_json_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     data = _zip({"s": {"textures": "s"}}, {}, {})
     monkeypatch.setattr(textures, "JSON_MAX_BYTES", 10)
-    with pytest.raises(ValueError, match="readable"):
+    with pytest.raises(ValueError, match="too big"):
         textures.build(data)
     monkeypatch.setattr(textures, "JSON_MAX_BYTES", 10**6)
     monkeypatch.setattr(textures, "UNPACKED_MAX_BYTES", 10)
@@ -412,3 +412,31 @@ async def test_a_refetch_keeps_the_kept_set_and_a_bad_set_isnt_rebuilt(
     assert await textures.atlas(SETTINGS, blobs) is None
     assert await textures.atlas(SETTINGS, blobs) is None
     assert calls == [1]
+
+
+async def test_a_damaged_kept_copy_is_replaced_and_a_bad_set_is_retried_later(
+    sidecar, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen, replies = sidecar
+    blobs = FsBlobStore(tmp_path)
+    data = _zip(
+        {"stone": {"textures": "s"}},
+        {"s": _t("textures/blocks/s")},
+        {"blocks/s.png": _png((1, 2, 3, 255))},
+    )
+    sha = hashlib.sha256(data).hexdigest()
+    await blobs.put(data)
+    blobs.path_for(sha).write_bytes(b"damaged")
+    replies["/status"] = httpx.Response(200, json={"textures": {"state": "ok", "sha256": sha}})
+    replies["/bot/textures"] = httpx.Response(200, content=data)
+    assert await textures.atlas(SETTINGS, blobs) is not None
+    assert await blobs.get(sha) == data
+    # A set that failed to build is tried again once the retry time has passed.
+    textures._cache = None
+    textures._bad[sha] = -(10**9)
+    assert await textures.atlas(SETTINGS, blobs) is not None
+    # A status the sidecar can't give (a 5xx, a non-JSON body) is flat colors too.
+    replies["/status"] = httpx.Response(500, text="boom")
+    assert await textures.atlas(SETTINGS, blobs) is None
+    replies["/status"] = httpx.Response(200, text="not json")
+    assert await textures.atlas(SETTINGS, blobs) is None

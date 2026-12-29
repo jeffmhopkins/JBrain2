@@ -63,7 +63,10 @@ class _Hashing:
         self.until = time.monotonic() + FETCH_MAX_S
 
     def read(self, n: int = -1) -> bytes:
-        data = self.raw.read(n if n >= 0 else 1 << 20)
+        # read1: at most one recv a call, so the deadline is checked between recvs and a
+        # sender dripping a byte a minute can't hold one read open for days.
+        read = getattr(self.raw, "read1", self.raw.read)
+        data = read(n if n >= 0 else 1 << 20)
         self.size += len(data)
         if self.size > DOWNLOAD_MAX_BYTES:
             raise ValueError("the download is bigger than any bedrock-samples tag")

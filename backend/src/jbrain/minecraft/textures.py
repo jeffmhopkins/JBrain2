@@ -28,12 +28,12 @@ import itertools
 import json
 import logging
 import re
+import time
 import zipfile
 from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
-from fastapi import HTTPException
 from PIL import Image
 
 from jbrain.minecraft import client as mc
@@ -195,9 +195,9 @@ def build(data: bytes) -> Atlas:
         sizes = {i.filename: i.file_size for i in infos}
         if sum(sizes.values()) > UNPACKED_MAX_BYTES:
             raise ValueError("the textures zip unpacks too big")
+        if max(sizes.get("blocks.json", 0), sizes.get("terrain_texture.json", 0)) > JSON_MAX_BYTES:
+            raise ValueError("the textures zip's JSON is too big")
         try:
-            if max(sizes["blocks.json"], sizes["terrain_texture.json"]) > JSON_MAX_BYTES:
-                raise ValueError("the textures zip's JSON is too big")
             blocks = _json(zf.read("blocks.json"))
             terrain = _json(zf.read("terrain_texture.json"))
         except (KeyError, ValueError, UnicodeDecodeError, zipfile.BadZipFile) as exc:
@@ -256,8 +256,10 @@ def build(data: bytes) -> Atlas:
 
 
 _cache: Atlas | None = None
-# Sets that wouldn't build, by digest, so a bad one isn't rebuilt on every look.
-_bad: set[str] = set()
+# Sets that wouldn't build, by digest, and when: one isn't rebuilt on every look, but is
+# tried again later, so a passing failure (memory, a shutdown) doesn't last till restart.
+_bad: dict[str, float] = {}
+BAD_RETRY_S = 600.0
 _lock = asyncio.Lock()
 
 
@@ -267,11 +269,15 @@ async def atlas(settings: Any, blobs: BlobStore) -> Atlas | None:
     global _cache
     try:
         status = (await mc.call(settings, "GET", "/status")).get("textures") or {}
-    except HTTPException:
+    except Exception:  # noqa: BLE001 — no status (a 5xx, a non-JSON body) is flat colors
+        return None
+    if not isinstance(status, dict):
         return None
     # A digest, not `ok`: during a refetch the sidecar still serves the kept set.
     sha = status.get("sha256")
-    if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{64}", sha) or sha in _bad:
+    if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{64}", sha):
+        return None
+    if time.monotonic() - _bad.get(sha, -BAD_RETRY_S) < BAD_RETRY_S:
         return None
     if _cache is not None and _cache.sha256 == sha:
         return _cache
@@ -279,21 +285,24 @@ async def atlas(settings: Any, blobs: BlobStore) -> Atlas | None:
         if _cache is not None and _cache.sha256 == sha:
             return _cache
         try:
-            if await blobs.exists(sha):
-                data = await blobs.get(sha)
-            else:
+            kept = await blobs.exists(sha)
+            data = await blobs.get(sha) if kept else b""
+            # A kept copy is checked too: a damaged one is replaced, not kept failing.
+            if hashlib.sha256(data).hexdigest() != sha:
                 data = await mc.image(settings, "/bot/textures")
                 if hashlib.sha256(data).hexdigest() != sha:
                     # Fetched again between the status and the read: next time.
                     return None
+                if kept:
+                    await blobs.delete(sha)
                 await blobs.put(data)
-        except (HTTPException, OSError) as exc:
+        except Exception as exc:  # noqa: BLE001 — unreachable or unwritable: flat colors
             log.warning("minecraft textures unreachable: %s", exc)
             return None
         try:
             _cache = await asyncio.to_thread(build, data)
         except Exception as exc:  # noqa: BLE001 — a bad set means flat colors, never a failed look
             log.warning("minecraft textures unusable: %s", exc)
-            _bad.add(sha)
+            _bad[sha] = time.monotonic()
             return None
         return _cache
