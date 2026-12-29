@@ -35,7 +35,7 @@ def upgrade() -> None:
             mac text NOT NULL UNIQUE CHECK (mac ~ '^[0-9a-f]{2}(:[0-9a-f]{2}){5}$'),
             last_ip inet,
             offline_after_s integer NOT NULL DEFAULT 300
-                CHECK (offline_after_s BETWEEN 30 AND 86400),
+                CHECK (offline_after_s BETWEEN 60 AND 86400),
             notify boolean NOT NULL DEFAULT false,
             online boolean,
             state_since timestamptz,
@@ -62,12 +62,17 @@ def upgrade() -> None:
     op.execute(
         "CREATE INDEX lan_device_spans_recent ON app.lan_device_spans (device_id, online_at DESC)"
     )
+    # One open stretch per device, so two overlapping checks (an update's restart) can't
+    # open a second one and double-count the uptime.
+    op.execute(
+        "CREATE UNIQUE INDEX lan_device_spans_one_open ON app.lan_device_spans (device_id)"
+        " WHERE closed_at IS NULL"
+    )
     for table in ("lan_devices", "lan_device_spans"):
         op.execute(f"ALTER TABLE app.{table} ENABLE ROW LEVEL SECURITY")
         op.execute(f"ALTER TABLE app.{table} FORCE ROW LEVEL SECURITY")
         op.execute(
-            f"CREATE POLICY {table}_access ON app.{table}"
-            f" USING ({_POLICY}) WITH CHECK ({_POLICY})"
+            f"CREATE POLICY {table}_access ON app.{table} USING ({_POLICY}) WITH CHECK ({_POLICY})"
         )
         op.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON app.{table} TO jbrain_app")
 

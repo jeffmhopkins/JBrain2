@@ -55,9 +55,12 @@ any other device leaves the sidecar, and nothing is stored about them.
 - **L2a — watched devices, history and a push (🟡).** `app.lan_devices` (name, MAC, last
   address, its own wait before offline, a push switch, its state) and `app.lan_device_spans`
   (one row per stretch online), both behind the location firewall with an isolation test.
-  The api checks them every 30 s (`jbrain.lanwatch.watch`): each device's last address only
-  (unicast), and a subnet sweep only for one it can't find there, so the mesh isn't woken
-  by ~250 ARP broadcasts a minute. A check the sidecar couldn't run changes nothing. A
+  The api starts a check every 30 s (`jbrain.lanwatch.watch`): each device's last address
+  only (unicast), and a subnet sweep only for one that was online and missed it, or was
+  never checked; a device already offline is swept for every 5 minutes, so a phone away
+  all day doesn't broadcast across the house twice a minute. A check the sidecar couldn't
+  run changes nothing, and nothing is checked while the owner's location sharing is off.
+  A wait before offline is at least 60 s (two checks). A
   device whose switch is on pushes when it leaves ("Last seen at …, the box noticed at …")
   and when it comes back. Debug routes add, change, remove and read devices, so the first
   test (the owner's phone, Wi-Fi off and on) needs no screen.
@@ -66,5 +69,5 @@ any other device leaves the sidecar, and nothing is stored about them.
 - **L3 — the screens (◻️).** The owner chose direction C, timeline lanes (2026-12-29): every
   watched device a lane on one 24 h / 7 day axis with a comings-and-goings feed, a device
   page with its week as lanes, adding from "On the network now" (a sweep shown once, never
-  stored) or by hand, and the task trigger as a sentence. The mock lands in
-  `docs/mocks/lan-devices/` with the screens.
+  stored) or by hand, and the task trigger as a sentence. Binding mock:
+  `../mocks/lan-devices/c-timeline-lanes.html`.

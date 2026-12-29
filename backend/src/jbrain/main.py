@@ -2535,6 +2535,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             car = lanwatch_sidecar.for_app(app.state, settings)
             return car if settings.lanwatch_url.strip() else None
 
+        async def _lan_allowed(ctx: SessionContext, now: dt.datetime) -> bool:
+            # The owner's location sharing switch, as the Tile listener's.
+            return (await app.state.location_app_source.sharing(ctx, now)).allows(now)
+
         lan_watch_task = asyncio.create_task(
             lan_watch.run_loop(
                 app.state.lan_devices,
@@ -2542,6 +2546,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 _lan_owner,
                 bus=app.state.notify_bus,
                 timezone=app.state.settings_store.owner_timezone,
+                allowed=_lan_allowed,
             )
         )
         # The box updating itself at five when its Ops → Updates switch is on (box_updates).
@@ -3234,8 +3239,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         client_ip_task.cancel()
         unroled_task.cancel()
         tasks_loop_task.cancel()
-        lan_watch_task.cancel()
         box_updates_task.cancel()
+        # Drained like the Tile listener: a check must not open a session on a disposed engine.
+        lan_watch_task.cancel()
+        with suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(
+                asyncio.gather(lan_watch_task, return_exceptions=True), timeout=5.0
+            )
         await app.state.drill_runner.shutdown()
         await app.state.rpg_runner.shutdown()
         await app.state.video_render.close()

@@ -170,7 +170,7 @@ async def test_the_loop_survives_a_blip_and_reports_changes(monkeypatch) -> None
     seen: list[list[watch.Change]] = []
     rounds = {"n": 0}
 
-    async def fake_check(store: Any, car: Any, ctx: Any) -> list[watch.Change]:
+    async def fake_check(store: Any, car: Any, ctx: Any, **kw: Any) -> list[watch.Change]:
         rounds["n"] += 1
         if rounds["n"] == 1:
             raise RuntimeError("blip")
@@ -204,6 +204,70 @@ async def test_the_loop_survives_a_blip_and_reports_changes(monkeypatch) -> None
             on_changes=changed,
         )
     assert len(seen) == 1
+
+
+async def test_the_loop_rests_while_location_sharing_is_paused(monkeypatch) -> None:
+    checked: list[bool] = []
+    rounds = {"n": 0}
+
+    class Done(Exception):
+        pass
+
+    async def fake_check(store: Any, car: Any, ctx: Any, **kw: Any) -> list[watch.Change]:
+        checked.append(kw["sweep_all"])
+        return []
+
+    async def stop(_s: float) -> None:
+        rounds["n"] += 1
+        if rounds["n"] >= 3:
+            raise Done
+
+    async def owner() -> SessionContext:
+        return CTX
+
+    async def tz(_c: SessionContext) -> str:
+        return "UTC"
+
+    sharing = iter([False, True, True])
+
+    async def allowed(_c: SessionContext, _now: datetime) -> bool:
+        return next(sharing)
+
+    ticks = iter([0.0, 0.0, 10.0, 10.0, 40.0, 40.0])
+    monkeypatch.setattr(watch, "check_once", fake_check)
+    monkeypatch.setattr(watch.asyncio, "sleep", stop)
+    with pytest.raises(Done):
+        await watch.run_loop(
+            Store(),  # pyright: ignore[reportArgumentType]
+            lambda: Car(),
+            owner,
+            bus=None,
+            timezone=tz,
+            allowed=allowed,
+            clock=lambda: next(ticks),
+        )
+    # Paused: no check. Then a first check sweeps for everyone; 30 s later it doesn't.
+    assert checked == [True, False]
+
+
+async def test_an_offline_device_is_swept_for_only_now_and_then() -> None:
+    away = _device(online=False, last_seen_at=NOW - timedelta(hours=3))
+    car = Car({})
+    assert await watch.check_once(Store(away), car, CTX, now=NOW, sweep_all=False) == []  # pyright: ignore[reportArgumentType]
+    assert [a[2] for a in car.asked] == [False]
+
+
+async def test_one_device_failing_to_write_keeps_the_others_change() -> None:
+    class Flaky(Store):
+        async def seen(self, ctx: SessionContext, d: Device, *, ip: str, at: datetime) -> None:
+            if d.mac == TV:
+                raise RuntimeError("removed mid-check")
+            await super().seen(ctx, d, ip=ip, at=at)
+
+    store = Flaky(_device(TV, online=False), _device(online=False))
+    car = Car({TV: "192.168.1.30", MAC: "192.168.1.54"})
+    changes = await _check(store, car)
+    assert [c.device.mac for c in changes] == [MAC]
 
 
 def test_online_seconds() -> None:

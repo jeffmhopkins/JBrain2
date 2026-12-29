@@ -19,8 +19,10 @@ from jbrain.api.deps import DebugDep, SettingsDep
 from jbrain.db.session import SessionContext
 from jbrain.lanwatch import sidecar
 from jbrain.lanwatch.devices import (
+    MIN_OFFLINE_AFTER_S,
     DuplicateDeviceError,
     SqlLanDevices,
+    TooManyDevicesError,
     online_seconds,
 )
 from jbrain.lanwatch.mac import normal_mac
@@ -60,19 +62,23 @@ def _store(request: Request) -> SqlLanDevices:
     return store
 
 
+def _clean_name(v: str) -> str:
+    v = " ".join(v.split())
+    if not v:
+        raise ValueError("a name is needed")
+    return v
+
+
 class DeviceIn(BaseModel):
     name: str = Field(min_length=1, max_length=60)
     mac: str
-    offline_after_s: int = Field(default=300, ge=30, le=86400)
+    offline_after_s: int = Field(default=300, ge=MIN_OFFLINE_AFTER_S, le=86400)
     notify: bool = False
 
     @field_validator("name")
     @classmethod
     def _name(cls, v: str) -> str:
-        v = " ".join(v.split())
-        if not v:
-            raise ValueError("a name is needed")
-        return v
+        return _clean_name(v)
 
     @field_validator("mac")
     @classmethod
@@ -85,8 +91,13 @@ class DeviceIn(BaseModel):
 
 class DevicePatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=60)
-    offline_after_s: int | None = Field(default=None, ge=30, le=86400)
+    offline_after_s: int | None = Field(default=None, ge=MIN_OFFLINE_AFTER_S, le=86400)
     notify: bool | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v: str | None) -> str | None:
+        return None if v is None else _clean_name(v)
 
 
 @router.get("/devices")
@@ -137,7 +148,7 @@ async def lan_add_device(request: Request, _p: DebugDep, body: DeviceIn) -> dict
             offline_after_s=body.offline_after_s,
             notify=body.notify,
         )
-    except DuplicateDeviceError as exc:
+    except (DuplicateDeviceError, TooManyDevicesError) as exc:
         raise HTTPException(409, str(exc)) from exc
     return {"id": d.id, "name": d.name, "mac": d.mac}
 
@@ -147,11 +158,10 @@ async def lan_change_device(
     request: Request, _p: DebugDep, device_id: str, body: DevicePatch
 ) -> dict[str, Any]:
     request.state.debug_detail = "lan change device"
-    name = " ".join(body.name.split()) if body.name is not None else None
     d = await _store(request).update(
         _OWNER_CTX,
         device_id,
-        name=name or None,
+        name=body.name,
         offline_after_s=body.offline_after_s,
         notify=body.notify,
     )

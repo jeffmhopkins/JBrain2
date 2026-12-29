@@ -15,6 +15,7 @@ check after a device is added only learns its state, and says nothing.
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -30,9 +31,11 @@ from jbrain.notify.bus import Notification, NotifyBus, notify_owner
 
 log = structlog.get_logger()
 
-# Each check takes ~10 s (20 s when it also sweeps), so 30 s apart keeps the online push
-# within a minute of the phone joining.
+# Checks start 30 s apart (one takes ~10 s, ~20 s when it also sweeps), which keeps the
+# online push within a minute of the phone joining.
 INTERVAL_S = 30.0
+# How often a device already offline is swept for, in case it came back on a new address.
+SWEEP_EVERY_S = 300.0
 KIND = "lan_device"
 
 
@@ -61,8 +64,16 @@ def _answers(result: dict[str, Any]) -> dict[str, str]:
     return out
 
 
-async def look(sidecar: Presence, devices: Sequence[Device]) -> dict[str, str]:
-    """Which devices answer now, mac -> address. Raises LanwatchError if it couldn't look."""
+async def look(
+    sidecar: Presence, devices: Sequence[Device], *, sweep_all: bool = True
+) -> dict[str, str]:
+    """Which devices answer now, mac -> address. Raises LanwatchError if it couldn't look.
+
+    A device that was online and just missed its unicast is swept for at once (a new DHCP
+    lease is the likely reason), as is one never checked. One already offline (a phone
+    away all day, a wrong MAC) is swept for only when `sweep_all`: otherwise it would
+    broadcast across the house on every check for as long as it stays away. Coming back on
+    its old address it is still found at once, by the unicast."""
     found: dict[str, str] = {}
     known = [d for d in devices if d.last_ip]
     if known:
@@ -71,7 +82,7 @@ async def look(sidecar: Presence, devices: Sequence[Device]) -> dict[str, str]:
                 [d.mac for d in known], [d.last_ip for d in known if d.last_ip], sweep=False
             )
         )
-    missing = [d for d in devices if d.mac not in found]
+    missing = [d for d in devices if d.mac not in found and (sweep_all or d.online is not False)]
     if missing:
         found |= _answers(
             await sidecar.presence(
@@ -81,32 +92,50 @@ async def look(sidecar: Presence, devices: Sequence[Device]) -> dict[str, str]:
     return found
 
 
+async def _apply(
+    store: SqlLanDevices, ctx: SessionContext, d: Device, ip: str | None, now: datetime
+) -> Change | None:
+    if ip is not None:
+        await store.seen(ctx, d, ip=ip, at=now)
+        return Change(d, "online", now, now) if d.online is False else None
+    if d.online is None:
+        await store.first_absent(ctx, d, at=now)
+    elif d.online and (
+        d.last_seen_at is None or (now - d.last_seen_at).total_seconds() >= d.offline_after_s
+    ):
+        await store.gone(ctx, d, at=now)
+        return Change(d, "offline", now, d.last_seen_at)
+    return None
+
+
 async def check_once(
-    store: SqlLanDevices, sidecar: Presence, ctx: SessionContext, *, now: datetime | None = None
+    store: SqlLanDevices,
+    sidecar: Presence,
+    ctx: SessionContext,
+    *,
+    now: datetime | None = None,
+    sweep_all: bool = True,
 ) -> list[Change]:
     devices = await store.list(ctx)
     if not devices:
         return []
     try:
-        found = await look(sidecar, devices)
+        found = await look(sidecar, devices, sweep_all=sweep_all)
     except LanwatchError as exc:
         log.warning("lan.check_failed", error=str(exc))
         return []
     now = now or datetime.now(UTC)
     changes: list[Change] = []
     for d in devices:
-        ip = found.get(d.mac)
-        if ip is not None:
-            await store.seen(ctx, d, ip=ip, at=now)
-            if d.online is False:
-                changes.append(Change(d, "online", now, now))
-        elif d.online is None:
-            await store.first_absent(ctx, d, at=now)
-        elif d.online and (
-            d.last_seen_at is None or (now - d.last_seen_at).total_seconds() >= d.offline_after_s
-        ):
-            await store.gone(ctx, d, at=now)
-            changes.append(Change(d, "offline", now, d.last_seen_at))
+        # One device's write failing (removed mid-check, say) must not cost the others
+        # their change: each is committed on its own, so a lost push is never resent.
+        try:
+            change = await _apply(store, ctx, d, found.get(d.mac), now)
+        except Exception as exc:  # noqa: BLE001 - the rest of the check still counts
+            log.warning("lan.device_write_failed", device_id=d.id, error=repr(exc))
+            continue
+        if change is not None:
+            changes.append(change)
     return changes
 
 
@@ -145,20 +174,34 @@ async def run_loop(
     *,
     bus: NotifyBus | None,
     timezone: Callable[[SessionContext], Awaitable[str | None]],
+    allowed: Callable[[SessionContext, datetime], Awaitable[bool]] | None = None,
     on_changes: Callable[[SessionContext, list[Change]], Awaitable[None]] | None = None,
     interval: float = INTERVAL_S,
+    clock: Callable[[], float] = time.monotonic,
 ) -> None:
-    """Check forever. A blip is logged and the next check goes on."""
+    """Check forever. A blip is logged and the next check goes on.
+
+    `allowed` is the owner's location sharing switch, as the Tile listener's: whether the
+    household is home is location data, so while sharing is paused nothing is checked,
+    recorded or pushed."""
+    swept = float("-inf")
     while True:
+        started = clock()
         try:
             ctx = await owner_ctx()
             car = sidecar()
-            if ctx is not None and car is not None:
-                changes = await check_once(store, car, ctx)
+            ok = ctx is not None and car is not None
+            if ok and allowed is not None and ctx is not None:
+                ok = await allowed(ctx, datetime.now(UTC))
+            if ok and ctx is not None and car is not None:
+                sweep_all = started - swept >= SWEEP_EVERY_S
+                if sweep_all:
+                    swept = started
+                changes = await check_once(store, car, ctx, sweep_all=sweep_all)
                 if changes:
                     announce(bus, changes, await timezone(ctx))
                     if on_changes is not None:
                         await on_changes(ctx, changes)
         except Exception as exc:  # noqa: BLE001 - one bad check must not end the watching
             log.warning("lan.loop_error", error=repr(exc))
-        await asyncio.sleep(interval)
+        await asyncio.sleep(max(1.0, interval - (clock() - started)))

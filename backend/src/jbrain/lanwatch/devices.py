@@ -20,6 +20,10 @@ from jbrain.db.session import SessionContext, scoped_session
 # A phone asleep or on the edge of the Wi-Fi misses a check or two; five minutes rides that
 # out. An always-on device can be told a minute.
 DEFAULT_OFFLINE_AFTER_S = 300
+# Two checks' worth: a wait shorter than that turns one missed check into a departure.
+MIN_OFFLINE_AFTER_S = 60
+# What the sidecar answers for in one request.
+MAX_DEVICES = 64
 
 _COLS = (
     "id, name, mac, host(last_ip) AS last_ip, offline_after_s, notify, online, state_since,"
@@ -29,6 +33,10 @@ _COLS = (
 
 class DuplicateDeviceError(ValueError):
     """That MAC is already watched."""
+
+
+class TooManyDevicesError(ValueError):
+    """The watch list is full (`MAX_DEVICES`)."""
 
 
 @dataclass(frozen=True)
@@ -112,6 +120,9 @@ class SqlLanDevices:
     ) -> Device:
         try:
             async with scoped_session(self._maker, ctx) as s:
+                count = (await s.execute(text("SELECT count(*) FROM app.lan_devices"))).scalar()
+                if (count or 0) >= MAX_DEVICES:
+                    raise TooManyDevicesError(f"at most {MAX_DEVICES} devices can be watched")
                 row = (
                     await s.execute(
                         text(
@@ -207,10 +218,12 @@ class SqlLanDevices:
                 )
                 if done.first() is not None:
                     return
+            # Only for a device still watched: one removed mid-check has nothing to extend.
             await s.execute(
                 text(
                     "INSERT INTO app.lan_device_spans (device_id, online_at, last_seen_at)"
-                    " VALUES (:id, :at, :at)"
+                    " SELECT id, :at, :at FROM app.lan_devices WHERE id = :id"
+                    " ON CONFLICT DO NOTHING"
                 ),
                 {"id": uuid.UUID(device.id), "at": at},
             )
@@ -219,7 +232,11 @@ class SqlLanDevices:
         """It counts as offline now: close its stretch at when it was last seen."""
         async with scoped_session(self._maker, ctx) as s:
             await s.execute(
-                text("UPDATE app.lan_devices SET online = false, state_since = :at WHERE id = :id"),
+                # Offline since it was last seen, not since the box decided a wait later.
+                text(
+                    "UPDATE app.lan_devices SET online = false,"
+                    " state_since = COALESCE(last_seen_at, :at) WHERE id = :id"
+                ),
                 {"id": uuid.UUID(device.id), "at": at},
             )
             await s.execute(
