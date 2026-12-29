@@ -1172,8 +1172,9 @@ what the look's box holds, seen or not (the box reaches behind and below the bot
 says so. The image-floor field is left out of this step. The router's in-process slot
 admission books every picture at its flat 4,096 tokens, on any engine, while the model's
 usage counts what a picture really cost. So the goal's one compaction (`BotCompaction`)
-comes early by 4,096 for each picture still in the context, and a few looks can't push
-the booked prompt past the 64k `MINECRAFT_BOT` cap before it. A per-picture charge sized
+comes early by 4,096 for each picture still in the context, so looks can't push the
+booked prompt past the 64k `MINECRAFT_BOT` cap before it; after it, which drops the
+pictures and is the goal's only one, a goal holds at most 3 more. A per-picture charge sized
 from the picture, for the engines that take a floor and for Gufo's own counts, is the
 proper fix and a later step. The tokens a look really costs on the box are measured after
 the update and written here.

@@ -102,6 +102,9 @@ FINAL = ("done", "failed", "refused")
 # A look is a picture in the model's context until the goal's one compaction: a few
 # hundred tokens each (§B3), so a goal gets a handful, on top of the verb cap.
 LOOKS_PER_GOAL = 8
+# After the one compaction nothing drops pictures again, and the router books each at
+# 4,096: past this many more, the rest of a long goal's steps would no longer fit the slot.
+PICTURES_AFTER_COMPACTION = 3
 # Blocks a look's line names when its box holds them, seen or not (the box reaches a few
 # blocks behind and below the bot): what the model may go looking for next.
 _NOTABLE = re.compile(
@@ -155,6 +158,7 @@ class Goal:
     # Pictures in the context now: the compaction drops them, and until it does the router
     # books each at its flat image charge (see BotCompaction).
     pictures: int = 0
+    compacted: bool = False
     # The owner's say-so to play with nobody online (the debug route's `alone`): the empty-
     # world pause exists so the GPU never runs unasked, and this goal was asked for.
     alone: bool = False
@@ -473,6 +477,12 @@ def build_bot_handlers(
                 result_brief="looked too much",
                 failed=True,
             )
+        if goal.compacted and goal.pictures >= PICTURES_AFTER_COMPACTION:
+            return ToolOutput(
+                "Not looked: this goal has no room for more pictures. Use bot_observe.",
+                result_brief="looked too much",
+                failed=True,
+            )
         goal.looks += 1
         png: bytes | None = None
         try:
@@ -497,7 +507,9 @@ def build_bot_handlers(
         return ToolOutput(
             text_,
             result_brief="looked" if png is not None else "no picture",
-            images=(LlmImage("image/png", base64.b64encode(png).decode()),) if png else (),
+            images=(LlmImage("image/png", base64.b64encode(png).decode()),)
+            if png is not None
+            else (),
             failed=png is None,
             halt=halt,
             hold_round=halt is not None,
@@ -573,6 +585,7 @@ class BotCompaction(InTurnCompaction):
         goal = _goal.get()
         if goal is not None:
             goal.pictures = 0
+            goal.compacted = True
         return out
 
 

@@ -1134,7 +1134,18 @@ async def test_pictures_in_the_context_bring_the_compaction_forward() -> None:
         goal.pictures = 3  # booked at 4,096 each by the slot admission
         assert c.due(usage)
         await c.compact([UserMessage(text="goal"), AssistantMessage(text="ok")])
-        assert goal.pictures == 0 and not c.due(10**9)
+        assert goal.pictures == 0 and goal.compacted and not c.due(10**9)
     finally:
         botbrain._goal.reset(token)
     assert not botbrain.BotCompaction(100, summarize).due(50)  # outside a goal: usage only
+
+
+async def test_after_the_compaction_only_a_few_more_pictures_fit(wrapper: Wrapper) -> None:
+    goal = _goal()
+    goal.compacted = True
+    for _ in range(botbrain.PICTURES_AFTER_COMPACTION):
+        assert not (await _call("bot_look", {}, goal)).failed
+    out = await _call("bot_look", {}, goal)
+    assert out.failed and "no room for more pictures" in out
+    assert goal.looks == botbrain.PICTURES_AFTER_COMPACTION
+    assert wrapper.verbs().count("look") == botbrain.PICTURES_AFTER_COMPACTION
