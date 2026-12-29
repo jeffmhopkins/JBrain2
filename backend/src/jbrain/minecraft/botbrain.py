@@ -3,7 +3,8 @@
 
 The owner gives a goal ("get 10 oak logs, make a crafting table and a wooden pickaxe")
 through the debug API. It runs as one `minecraft_bot` turn on `LoopTurnExecutor`, in its own
-slot role, at low effort, whose only tools are the bot's verbs and `bot_observe`. Each tool
+slot role, at low effort, whose only tools are the bot's verbs, `bot_observe` and `bot_look`
+(a picture of its view, §B3). Each verb
 sends one verb through the wrapper (`minecraft/bot.py`, the same path and protected-points
 send as the debug console's), waits for its outcome in short long-polls, and answers with
 the outcome and the fresh observation.
@@ -53,7 +54,7 @@ from jbrain.agent.runlog import AgentRunLog
 from jbrain.agent.session import AgentSessionRepo, read_context
 from jbrain.agent.transcript_store import AgentTranscript
 from jbrain.db.session import SessionContext, scoped_session
-from jbrain.llm import LlmRouter, UserMessage
+from jbrain.llm import LlmRouter, UserMessage, slot_roles
 from jbrain.llm.router import MINECRAFT_BOT_EFFORT, MINECRAFT_BOT_TASK
 from jbrain.llm.slot_roles import SlotRole
 from jbrain.llm.types import LlmImage, LlmMessage
@@ -101,7 +102,8 @@ FINAL = ("done", "failed", "refused")
 # A look is a picture in the model's context until the goal's one compaction: a few
 # hundred tokens each (§B3), so a goal gets a handful, on top of the verb cap.
 LOOKS_PER_GOAL = 8
-# Blocks a look's line names when the picture holds them: what the model may act on next.
+# Blocks a look's line names when its box holds them, seen or not (the box reaches a few
+# blocks behind and below the bot): what the model may go looking for next.
 _NOTABLE = re.compile(
     r"(_ore$|^ancient_debris$|^lava$|^flowing_lava$|^water$|chest$|_bed$|^bed$"
     r"|^crafting_table$|^furnace$|_door$|^torch$)"
@@ -150,6 +152,9 @@ class Goal:
     calls: int = 0
     says: int = 0
     looks: int = 0
+    # Pictures in the context now: the compaction drops them, and until it does the router
+    # books each at its flat image charge (see BotCompaction).
+    pictures: int = 0
     # The owner's say-so to play with nobody online (the debug route's `alone`): the empty-
     # world pause exists so the GPU never runs unasked, and this goal was asked for.
     alone: bool = False
@@ -469,20 +474,31 @@ def build_bot_handlers(
                 failed=True,
             )
         goal.looks += 1
+        png: bytes | None = None
         try:
             view = await mc_bot.look(settings)
             atlas = await textures.atlas(settings, blobs) if blobs is not None else None
             png = await mc_bot.picture(view, "pov", "PNG", atlas)
+            line = view_line(view)
+            text_ = (
+                "The picture is what you see from your eyes now. In the blocks around you"
+                f" (some behind you, below or out of sight), {line}."
+            )
         except HTTPException as exc:
-            return ToolOutput(f"No picture: {exc.detail}", result_brief="no picture", failed=True)
-        line = view_line(view)
+            line = text_ = f"No picture: {exc.detail}"
+        except ValueError as exc:
+            line = text_ = f"No picture: the view couldn't be drawn ({exc})"
         goal.note(f"look -> {line}")
+        if png is not None:
+            goal.pictures += 1
+        # The next model call follows this result, so the owner's turn goes first here too.
         waited = await owner_turns.wait_idle(goal.deadline, clock=goal.clock)
         halt = None if waited else TIMEOUT
         return ToolOutput(
-            f"The picture is what you see from your eyes now. In view, {line}.",
-            result_brief="looked",
-            images=(LlmImage("image/png", base64.b64encode(png).decode()),),
+            text_,
+            result_brief="looked" if png is not None else "no picture",
+            images=(LlmImage("image/png", base64.b64encode(png).decode()),) if png else (),
+            failed=png is None,
             halt=halt,
             hold_round=halt is not None,
         )
@@ -539,6 +555,27 @@ def make_summarizer(router: LlmRouter) -> Callable[[Sequence[LlmMessage]], Await
     return summarize
 
 
+@dataclass
+class BotCompaction(InTurnCompaction):
+    """The goal's one compaction, due early by the pictures in its context. The model's
+    usage counts a picture at what it really cost (a few hundred tokens), but the router's
+    slot admission books every picture at the flat `IMAGE_TOKENS_CHARGE` (4,096). Due on
+    usage alone, a few looks would push the booked prompt past the slot's cap before the
+    compaction came, and the goal would end on a SlotCapError."""
+
+    def due(self, context_tokens: int) -> bool:
+        goal = _goal.get()
+        booked = goal.pictures * slot_roles.IMAGE_TOKENS_CHARGE if goal is not None else 0
+        return super().due(context_tokens + booked)
+
+    async def compact(self, messages: Sequence[LlmMessage]) -> list[LlmMessage]:
+        out = await super().compact(messages)
+        goal = _goal.get()
+        if goal is not None:
+            goal.pictures = 0
+        return out
+
+
 def bot_executor(router: LlmRouter, registry: Any) -> LoopTurnExecutor:
     """The executor a goal runs on: its own lane, compacting once."""
     summarize = make_summarizer(router)
@@ -546,7 +583,7 @@ def bot_executor(router: LlmRouter, registry: Any) -> LoopTurnExecutor:
         router,
         registry,
         slot_role=SlotRole.MINECRAFT_BOT,
-        compaction=lambda: InTurnCompaction(COMPACT_AT_TOKENS, summarize),
+        compaction=lambda: BotCompaction(COMPACT_AT_TOKENS, summarize),
     )
 
 

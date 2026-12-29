@@ -1032,7 +1032,7 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # v4: bot_look, a picture from the bot's eyes, and when it helps.
         "minecraft_bot": (
             "agent-minecraft-bot-v4",
-            "40ca1b6931543850f4fab49e5867031703a0502013b4d86bc433663cd4fe50b9",
+            "424c09d96778f736de77312a0d4c0c1599d4ea81df80c999a43106c1741e9e93",
         ),
         # Never sent to a model: a Coder chat's turns run in its sandbox.
         "coder": (

@@ -1096,3 +1096,45 @@ def test_the_view_line_names_only_ids_and_kinds() -> None:
     )
     assert line == "notable blocks: chest, diamond_ore, lava, oak_door; nearby: cow x2"
     assert botbrain.view_line({}) == "notable blocks: none; nearby: nobody"
+
+
+async def test_a_failed_look_is_noted_and_waits_its_turn_like_a_verb(
+    wrapper: Wrapper, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(view: Any, kind: str, fmt: str, atlas: Any) -> bytes:
+        raise ValueError("the runs don't fill the box")
+
+    monkeypatch.setattr(mc_bot.render, "render_bytes", broken)
+    waited: list[float] = []
+
+    async def wait_idle(deadline: float, clock: Any = None) -> bool:
+        waited.append(deadline)
+        return False
+
+    monkeypatch.setattr(owner_turns, "wait_idle", wait_idle)
+    goal = _goal()
+    out = await _call("bot_look", {}, goal)
+    assert out.failed and "couldn't be drawn" in out and not out.images
+    assert goal.steps == [f"look -> {out}"] and goal.pictures == 0
+    assert waited and out.halt == botbrain.TIMEOUT and out.hold_round
+    with pytest.raises(ValueError, match="inside a bot goal"):
+        await botbrain.build_bot_handlers(SETTINGS, object())["bot_look"]({}, CTX)  # type: ignore[arg-type]
+
+
+async def test_pictures_in_the_context_bring_the_compaction_forward() -> None:
+    async def summarize(_m: Any) -> str:
+        return "summary"
+
+    c = botbrain.BotCompaction(botbrain.COMPACT_AT_TOKENS, summarize)
+    goal = _goal()
+    token = botbrain._goal.set(goal)
+    try:
+        usage = botbrain.COMPACT_AT_TOKENS - 10_000
+        assert not c.due(usage)
+        goal.pictures = 3  # booked at 4,096 each by the slot admission
+        assert c.due(usage)
+        await c.compact([UserMessage(text="goal"), AssistantMessage(text="ok")])
+        assert goal.pictures == 0 and not c.due(10**9)
+    finally:
+        botbrain._goal.reset(token)
+    assert not botbrain.BotCompaction(100, summarize).due(50)  # outside a goal: usage only
