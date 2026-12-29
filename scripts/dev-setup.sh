@@ -95,7 +95,9 @@ fi
 # Only the binary and its `res` model are kept. Never fatal.
 rhubarb_dir="$HOME/.cache/jbrain/rhubarb"
 rhubarb_sha=a9a9074862cff47b2d59b8bf399a678a3b0b74f9452ad6ad94cb292913dd8667
-if [ ! -x "$rhubarb_dir/rhubarb" ] && command -v unzip >/dev/null 2>&1; then
+if [ ! -x "$rhubarb_dir/rhubarb" ] && ! command -v unzip >/dev/null 2>&1; then
+  log "WARNING: no unzip — Rhubarb Lip Sync not fetched; the real lip-sync test will skip"
+elif [ ! -x "$rhubarb_dir/rhubarb" ]; then
   rhubarb_zip="$(mktemp)"
   rhubarb_tmp="$(mktemp -d)"
   if curl -fsSL --retry 3 -o "$rhubarb_zip" \

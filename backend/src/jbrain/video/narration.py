@@ -41,9 +41,10 @@ _TTS_TIMEOUT_S = 60.0
 # Lines spoken at once: the speech service holds this many Kokoro sessions
 # (`BRAIN_KOKORO_SESSIONS` in deploy/tts-stt/tts_server.py), so more would only queue there.
 CONCURRENT_LINES = 3
-# Rhubarb reads one clip at a time in `tts-stt` at about 0.6 s per second of speech, so a line
-# can wait behind the two others spoken with it.
-_MOUTH_TIMEOUT_S = 240.0
+# Rhubarb reads one clip at a time in `tts-stt`, about 0.6 s per second of speech, so lines are
+# lip-read one at a time from here too: the timeout then measures one line's read, never a queue
+# of them, and a dropped narration leaves no backlog on the service.
+_MOUTH_TIMEOUT_S = 120.0
 MOUTH_SHAPES = frozenset("ABCDEFGHX")
 
 
@@ -182,15 +183,19 @@ async def synthesize(
         mouth = mouth or _mouth_fetcher(tts_url)
     speak, lips = fetch, mouth  # bound for the closure below, where pyright can't narrow them
     gate = asyncio.Semaphore(CONCURRENT_LINES)
+    lip_gate = asyncio.Semaphore(1)
 
     async def one(w: str) -> NarrationClip:
         async with gate:
             wav = await speak(panel_agent.tts_params(voice, w))
         duration = round(wav_duration_s(wav), 3)
-        # Outside the gate, so the next line starts speaking while this one is lip-read.
-        cues = await _mouth_of(lips, wav, w) if lips is not None else None
         if on_line is not None:
             on_line()
+        cues = None
+        if lips is not None:
+            # Outside the speech gate, so the next line speaks while this one is lip-read.
+            async with lip_gate:
+                cues = await _mouth_of(lips, wav, w)
         return NarrationClip(text=w, wav=wav, duration_s=duration, mouth=cues)
 
     started = time.monotonic()

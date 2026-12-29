@@ -1131,10 +1131,17 @@ def mouth_cues(wav: bytes, text: str) -> list[dict[str, Any]] | None:
             words.write_text(text[:MOUTH_TEXT_CHARS], encoding="utf-8")
             cmd += ["-d", str(words)]
         cmd.append(str(clip))
-        with _rhubarb_lock:
+        # A caller that gave up has no way to cancel its read, so a backlog is refused here
+        # rather than read for nobody.
+        if not _rhubarb_lock.acquire(timeout=RHUBARB_TIMEOUT_S):
+            print("[mouth] lip sync busy; refused", file=sys.stderr)
+            return None
+        try:
             done = subprocess.run(  # noqa: S603 - a fixed binary and our own temp files
                 cmd, capture_output=True, timeout=RHUBARB_TIMEOUT_S, check=False
             )
+        finally:
+            _rhubarb_lock.release()
     if done.returncode != 0:
         print(f"[mouth] rhubarb exited {done.returncode}: {done.stderr[-300:]!r}", file=sys.stderr)
         return None

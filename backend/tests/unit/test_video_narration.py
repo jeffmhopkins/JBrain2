@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import struct
 
@@ -326,3 +327,24 @@ def test_lines_that_fit_together_always_fit() -> None:
     assert starts[1] + 8.5 <= 10.0
     assert nar.span_s(durations) == 9.75
     assert nar.span_s([]) == 0.0
+
+
+async def test_lines_are_lip_read_one_at_a_time_and_counted_as_spoken() -> None:
+    reading, most, counted = 0, 0, []
+
+    async def fetch(params: dict[str, str]) -> bytes:
+        return kokoro_wav(0.5)
+
+    async def mouth(wav: bytes, text: str) -> list[dict[str, object]] | None:
+        nonlocal reading, most
+        reading += 1
+        most = max(most, reading)
+        await asyncio.sleep(0.01)
+        reading -= 1
+        return None
+
+    lines = [f"Line {i}." for i in range(8)]
+    await nar.synthesize(
+        lines, voice=None, fetch=fetch, mouth=mouth, on_line=lambda: counted.append(1)
+    )
+    assert most == 1 and len(counted) == 8

@@ -419,7 +419,7 @@ dest = Path("/opt/rhubarb")
 with zipfile.ZipFile(io.BytesIO(data)) as zf:
     for info in zf.infolist():
         rel = info.filename[len(root):] if info.filename.startswith(root) else ""
-        if info.is_dir() or not (rel == "rhubarb" or rel.startswith("res/")):
+        if info.is_dir() or not (rel == "rhubarb" or rel.startswith("res/")) or ".." in rel:
             continue
         out = dest / rel
         out.parent.mkdir(parents=True, exist_ok=True)
