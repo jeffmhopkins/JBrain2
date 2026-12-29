@@ -69,12 +69,21 @@ box's link), and send forged frames. The code limits it like this, and no furthe
   drops to uid 1000 (the api's, for the token), and hears the listener only over a
   socketpair, checking each message again (a MAC, an address, a kind it knows). An exploit
   of it gets uid 1000 with nothing on the LAN it didn't already have.
-- **The listener child is uid 1001 with one socket.** It can't open another, read the token
-  (0600, uid 1000), or signal or trace the server (another uid). Its filter is locked
-  (`SO_LOCK_FILTER`), so it can't widen what the socket passes. What it can still do with
-  that socket is send frames on the LAN; that is the whole of what is left. It takes no
-  input from the network but the frames the filter passes, and parses those with short,
-  bounded code (fixed offsets, length-checked, a frame that won't parse skipped).
+- **The listener child is uid 1001 with one socket.** It can't open a raw socket, read the
+  token (0600, uid 1000), or signal or trace the server (another uid; `drop_privileges`
+  refuses to go on if the child's uid is the server's, if any id is 0, or if any
+  capability is left, whoever the process started as). Its filter is locked
+  (`SO_LOCK_FILTER`), so it can't widen what the socket passes. What it can still do: send
+  frames on the LAN with that socket, open ordinary (unprivileged) sockets like any uid
+  can, and set unprivileged options on the packet socket (its buffer, its timeout), none
+  of which changes what the locked filter passes. It takes no input from the network but
+  the frames the filter passes, and parses those with short, bounded code (fixed offsets,
+  length-checked, a frame that won't parse skipped).
+- **A listener that stops stays stopped until the container restarts.** Opening its socket
+  needs the root the process gave up, so it can't be started again in place. `/seen` then
+  answers 503 and the watch is on its 2 s probes; `/healthz` stays 200 (the probes work)
+  and says `"listener": "deaf"`, and the container's health log says so on Ops →
+  Services. Restarting `lanwatch` there (*Restart lanwatch*) brings it back.
 - **The kernel filters before any process sees anything.** The filter (`hear.BPF_PROGRAM`,
   tested byte for byte) passes only ARP and unfragmented IPv4 UDP to port 67 (DHCP
   requests). Web, DNS and everything else a device says never reaches the listener. The

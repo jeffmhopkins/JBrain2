@@ -29,6 +29,10 @@ def main() -> int:
     try:
         with opener.open(url, timeout=3) as resp:
             if resp.status == 200:
+                # Healthy either way; the health log says when the listener is deaf, and
+                # that a restart of the container brings it back.
+                if b'"deaf"' in resp.read(200):
+                    print("up, but the listener is deaf: restart lanwatch from Ops → Services")
                 return 0
             print(f"{url} answered {resp.status}")
     except urllib.error.HTTPError as exc:

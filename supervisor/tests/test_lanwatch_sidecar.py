@@ -257,10 +257,8 @@ def test_presence_without_a_lan() -> None:
 
 def test_gate_fails_closed() -> None:
     tok = lambda: b"secret"  # noqa: E731
-    assert server.gate("GET", "/healthz", "1.2.3.4", False, "", tok) == (
-        200,
-        b'{"ok": true}',
-    )
+    code, raw = server.gate("GET", "/healthz", "1.2.3.4", False, "", tok)
+    assert code == 200 and json.loads(raw)["ok"] is True
     code, _ = server.gate(
         "POST", "/presence", "192.168.1.9", False, "Bearer secret", tok
     )

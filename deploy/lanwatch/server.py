@@ -15,12 +15,15 @@ opens the one packet socket, its filter attached and locked. It then forks: the 
 that socket and becomes LISTEN_AS_UID, the parent closes it and becomes RUN_AS_UID (the
 api's uid, for lanwatch.token). A full change of uid from root clears every capability,
 and `drop_privileges` checks that it did (no permitted, effective or ambient capability
-left, every real, effective and saved id the new one) or refuses to go on. So the server
-answering requests holds no raw socket, and the child holding one can't read the token,
-signal or trace the server (another uid), open a socket, or change its filter: all it can
-still do with that socket is send a frame on the LAN, and it takes no input but the frames
-the filter passes. The two talk over a socketpair, the child sending sightings one way
-(hear.listen and hear.receive).
+left, no id of 0, every real, effective and saved id the new one, the child's not the
+server's) or refuses to go on. So the server answering requests holds no raw socket, and
+the child holding one can't read the token, signal or trace the server (another uid), open
+a raw socket, or change its filter. It can still open ordinary sockets, set unprivileged
+options on its packet socket, and send a frame on the LAN with it; it takes no input but
+the frames the filter passes. The two talk over a socketpair, the child sending sightings
+one way (hear.listen and hear.receive). A listener that stopped can't be started again in
+place (opening its socket needs the root the process gave up): /healthz says `deaf`, and
+restarting the container (Ops → Services → lanwatch) brings it back.
 
 Its port is NOT for the LAN (jcontrol's rule): it listens on the docker bridge gateway
 alone, the address the api reaches as host.docker.internal, answers only peers on a docker
@@ -28,7 +31,7 @@ bridge's subnet, and checks a bearer, `lanwatch.token`, from its own secrets vol
 reading any body. That volume holds that one token: a container on the host network must
 not hold every other caller's token.
 
-    GET  /healthz
+    GET  /healthz  {"ok": true, "listener": "hearing" | "deaf"}, always 200
     POST /presence {"macs": [...], "hints": [...], "sweep": true, "settle": 10, "wait": true}
                    whether each MAC answers on the LAN now (lan.presence), with the
                    address it answered on. `hints` are the addresses the caller last
@@ -200,9 +203,10 @@ def gate(
     token: Callable[[], bytes | None] = read_token,
 ) -> Reply | None:
     """The answer a request gets before its body is read, or None to go on to route().
-    /healthz is a fixed answer that reads nothing, so Docker's probe needs no token."""
+    /healthz reads nothing but whether the listener hears, so Docker's probe needs no
+    token."""
     if method == "GET" and path == "/healthz":
-        return _json(200, {"ok": True})
+        return healthz()
     if not peer_ok:
         return _json(403, {"error": f"not from a docker bridge: {peer}"})
     if not authorized(auth_header, token()):
@@ -428,29 +432,44 @@ def cap_eff(status_path: str = "/proc/self/status") -> int | None:
     return _status_fields(status_path).get("CapEff")
 
 
-def drop_privileges(uid: int = RUN_AS_UID, status_path: str = "/proc/self/status") -> None:
-    """Root becomes `uid` (and gid `uid`, no other groups) for good, which clears every
-    capability; anyone else is left as is. Refuses to go on as root, with any id left
-    unchanged, or with a capability left in the permitted, effective or ambient set."""
-    if os.geteuid() != 0:
-        return
-    try:
-        os.setgroups([])
-        os.setgid(uid)
-        os.setuid(uid)
-    except PermissionError as exc:
-        raise SystemExit(
-            f"[lanwatch] started as root without CAP_SETUID/CAP_SETGID, so it can't drop to"
-            f" uid {uid}: {exc}"
-        ) from exc
+def _unprivileged(status_path: str, forbid: int | None) -> bool:
     caps = _status_fields(status_path)
-    if (
-        os.getresuid() != (uid, uid, uid)
-        or os.getresgid() != (uid, uid, uid)
-        or os.getgroups()
-        or any(caps.get(k) != 0 for k in ("CapPrm", "CapEff", "CapAmb"))
-    ):
-        raise SystemExit("[lanwatch] root or a capability survived the drop; refusing to go on")
+    uids, gids = os.getresuid(), os.getresgid()
+    return (
+        0 not in uids
+        and 0 not in gids
+        and (forbid is None or forbid not in uids)
+        and all(caps.get(k) == 0 for k in ("CapPrm", "CapEff", "CapAmb"))
+    )
+
+
+def drop_privileges(
+    uid: int = RUN_AS_UID,
+    status_path: str = "/proc/self/status",
+    *,
+    forbid: int | None = None,
+) -> None:
+    """Root becomes `uid` (and gid `uid`, no other groups) for good, which clears every
+    capability. Then, whoever it started as, it checks: no real, effective or saved uid
+    or gid of 0, none equal to `forbid` (the listener must not share the server's uid), and
+    no capability in the permitted, effective or ambient set. Otherwise it refuses to go on
+    (SystemExit)."""
+    if os.geteuid() == 0:
+        try:
+            os.setgroups([])
+            os.setgid(uid)
+            os.setuid(uid)
+        except PermissionError as exc:
+            raise SystemExit(
+                f"[lanwatch] started as root without CAP_SETUID/CAP_SETGID, so it can't"
+                f" drop to uid {uid}: {exc}"
+            ) from exc
+        if os.getresuid() != (uid, uid, uid) or os.getresgid() != (uid, uid, uid):
+            raise SystemExit(f"[lanwatch] an id survived the drop to {uid}; refusing to go on")
+        if os.getgroups():
+            raise SystemExit("[lanwatch] a group survived the drop; refusing to go on")
+    if not _unprivileged(status_path, forbid):
+        raise SystemExit("[lanwatch] root, a capability or the wrong uid; refusing to go on")
 
 
 def _listener_child(ear: Any, conn: Any, server_pid: int) -> None:
@@ -458,7 +477,7 @@ def _listener_child(ear: Any, conn: Any, server_pid: int) -> None:
     until the server goes. Never returns: it must not run the server's code."""
     code = 1
     try:
-        drop_privileges(LISTEN_AS_UID)
+        drop_privileges(LISTEN_AS_UID, forbid=RUN_AS_UID)
         ear.settimeout(1.0)
         hear.listen(ear, conn.send, lan.find_lan, alive=lambda: os.getppid() == server_pid)
         code = 0
@@ -472,18 +491,53 @@ def spawn_listener(
     ear: Any,
     fork: Callable[[], int] = os.fork,
     child: Callable[[Any, Any, int], None] = _listener_child,
+    exit_: Callable[[int], Any] = os._exit,
 ) -> tuple[Any, int]:
     """Fork the listener with the packet socket and return the server's end of their
-    socketpair and the child's pid. The server closes its copy of the packet socket here."""
+    socketpair and the child's pid. The server closes its copy of the packet socket here.
+    The child's branch can't be left: whatever `child` does, returning or raising, it ends
+    in `exit_`, so the forked copy never goes on to run the server."""
     server_end, listener_end = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
     parent = os.getpid()
-    pid = fork()
-    if pid == 0:
+    try:
+        pid = fork()
+    except BaseException:
         server_end.close()
-        child(ear, listener_end, parent)
+        listener_end.close()
+        raise
+    if pid == 0:
+        try:
+            server_end.close()
+            child(ear, listener_end, parent)
+        finally:
+            exit_(1)
     ear.close()
     listener_end.close()
     return server_end, pid
+
+
+def start_listener(
+    ear: Any, why: str | None, spawn: Callable[[Any], tuple[Any, int]] = spawn_listener
+) -> tuple[Any, int | None, str | None]:
+    """(the server's end of the socketpair, the listener's pid, why it can't hear). A fork
+    or socketpair that fails is a deaf listener, its packet socket closed, not a sidecar
+    that won't start."""
+    if ear is None:
+        return None, None, why
+    try:
+        conn, pid = spawn(ear)
+    except OSError as exc:
+        ear.close()
+        return None, None, f"couldn't start the listener: {exc}"
+    return conn, pid, None
+
+
+def healthz() -> Reply:
+    """Up is 200 either way: a deaf listener is not a reason for Docker to call the server
+    unhealthy (the probes still work). The body says which, for Ops → Services; the listener
+    can't be restarted in place (its socket can't be reopened without root), so a container
+    restart is what brings it back."""
+    return _json(200, {"ok": True, "listener": "deaf" if _deaf is not None else "hearing"})
 
 
 def hear_from(conn: Any, pid: int | None, waitpid: Callable[[int, int], Any] = os.waitpid) -> None:
@@ -511,8 +565,7 @@ def main() -> None:
     address = bridge_address()
     if address is None:
         raise SystemExit("[lanwatch] no docker0 address: nowhere to listen")
-    ear, why = start_ear()
-    conn, pid = spawn_listener(ear) if ear is not None else (None, None)
+    conn, pid, why = start_listener(*start_ear())
     drop_privileges()
     _deaf = why
     if conn is not None:

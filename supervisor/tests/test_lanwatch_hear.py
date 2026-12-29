@@ -555,15 +555,81 @@ def test_the_listener_is_forked_and_the_server_keeps_no_packet_socket() -> None:
     conn, pid = server.spawn_listener(ear, fork=lambda: 4321)
     with conn:
         assert pid == 4321 and ear.closed
+
+
+class Exited(BaseException):
+    pass
+
+
+def _exit(code: int) -> None:
+    raise Exited(code)
+
+
+def test_the_forked_childs_branch_can_never_be_left() -> None:
+    class Sock:
+        closed = False
+
+        def close(self) -> None:
+            self.closed = True
+
     ran: list[Any] = []
     ear = Sock()
-    child_conn, _ = server.spawn_listener(
-        ear, fork=lambda: 0, child=lambda e, c, parent: ran.append((e, c, parent))
-    )
-    child_conn.close()
+    # A child that returns still exits, before the server's code could run.
+    with pytest.raises(Exited) as out:
+        server.spawn_listener(
+            ear,
+            fork=lambda: 0,
+            child=lambda e, c, parent: ran.append((e, c, parent)),
+            exit_=_exit,
+        )
+    assert out.value.args == (1,) and not ear.closed
     ((got_ear, listener_end, parent),) = ran
     assert got_ear is ear and parent == server.os.getpid()
     listener_end.close()
+
+    # And one that raises.
+    def broken(_e: Any, c: Any, _p: int) -> None:
+        c.close()
+        raise RuntimeError("the listener fell over")
+
+    with pytest.raises(Exited):
+        server.spawn_listener(Sock(), fork=lambda: 0, child=broken, exit_=_exit)
+
+
+def test_a_listener_that_cant_be_started_is_deaf_with_its_socket_closed() -> None:
+    class Sock:
+        closed = False
+
+        def close(self) -> None:
+            self.closed = True
+
+    def no_fork(_ear: Any) -> tuple[Any, int]:
+        raise OSError("Resource temporarily unavailable")
+
+    ear = Sock()
+    conn, pid, why = server.start_listener(ear, None, no_fork)
+    assert (conn, pid) == (None, None) and ear.closed
+    assert "Resource temporarily unavailable" in (why or "")
+    assert server.start_listener(None, "no CAP_NET_RAW") == (
+        None,
+        None,
+        "no CAP_NET_RAW",
+    )
+    assert server.start_listener(ear, None, lambda _e: ("conn", 7)) == ("conn", 7, None)
+
+
+def test_healthz_says_whether_the_listener_hears_and_stays_200(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import json
+
+    monkeypatch.setattr(server, "_deaf", "the listener stopped")
+    code, raw = server.gate("GET", "/healthz", "1.2.3.4", False, "")
+    assert code == 200 and json.loads(raw) == {"ok": True, "listener": "deaf"}
+    # Nothing of why: the probe is answered before the gate checks who asks.
+    assert b"stopped" not in raw
+    monkeypatch.setattr(server, "_deaf", None)
+    assert json.loads(server.healthz()[1])["listener"] == "hearing"
 
 
 def test_start_ear_says_why_it_cant_hear() -> None:
@@ -678,6 +744,37 @@ def test_root_without_setuid_refuses_to_serve(monkeypatch: pytest.MonkeyPatch) -
         server.drop_privileges()
 
 
+def test_even_unprivileged_it_checks_before_going_on(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    ids = Ids(monkeypatch)
+    ids.uid = ids.gid = 1000
+    status = tmp_path / "status"
+    status.write_text(CLEAN)
+    server.drop_privileges(status_path=str(status))
+    # The listener must not be the server's uid.
+    with pytest.raises(SystemExit):
+        server.drop_privileges(
+            server.LISTEN_AS_UID, status_path=str(status), forbid=server.RUN_AS_UID
+        )
+    ids.uid = ids.gid = server.LISTEN_AS_UID
+    server.drop_privileges(
+        server.LISTEN_AS_UID, status_path=str(status), forbid=server.RUN_AS_UID
+    )
+    # A capability held, or a saved id of 0, without being root: refused all the same.
+    status.write_text(CLEAN.replace("CapPrm:\t0000000000000000", "CapPrm:\t2000"))
+    with pytest.raises(SystemExit):
+        server.drop_privileges(status_path=str(status))
+    status.write_text(CLEAN)
+    ids.saved_uid = 0
+    with pytest.raises(SystemExit):
+        server.drop_privileges(status_path=str(status))
+    ids.saved_uid = None
+    monkeypatch.setattr(server.os, "getresgid", lambda: (1001, 0, 1001))
+    with pytest.raises(SystemExit):
+        server.drop_privileges(status_path=str(status))
+
+
 def test_compose_grants_the_listener_exactly_what_it_drops() -> None:
     import yaml
 
@@ -689,6 +786,10 @@ def test_compose_grants_the_listener_exactly_what_it_drops() -> None:
     assert len(spec["cap_add"]) == 3
     assert "no-new-privileges:true" in spec["security_opt"]
     assert spec["read_only"] is True
+    assert spec["security_opt"] == ["no-new-privileges:true"]
+    for key in ("privileged", "pid", "ipc", "devices", "userns_mode"):
+        assert key not in spec, key
+    assert spec["volumes"] == ["lanwatch_secrets:/run/jbrain-lanwatch:ro"]
     # It starts as root to hold NET_RAW at all, and drops itself (drop_privileges).
     assert "user" not in spec
     dockerfile = (DEPLOY / "Dockerfile.lanwatch").read_text()
