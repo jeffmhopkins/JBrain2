@@ -504,6 +504,25 @@ describe("OpsScreen", () => {
     expect(screen.queryByRole("group", { name: "Local engine" })).toBeNull();
   });
 
+  it("shows the chip temperatures beside the CPU and GPU, and marks a hot one", async () => {
+    serve((path) =>
+      path === "/api/ops/metrics"
+        ? json({
+            ...METRICS,
+            cpu_busy_percent: 12,
+            cpu_threads: 32,
+            temps_c: { GPU: 88.4, CPU: 61 },
+          })
+        : null,
+    );
+    render(<OpsScreen />);
+
+    const vitals = await screen.findByRole("region", { name: "Vitals" });
+    await waitFor(() => expect(vitals).toHaveTextContent("61 °C"));
+    expect(vitals).toHaveTextContent("88 °C hot");
+    expect(vitals).not.toHaveTextContent("61 °C hot");
+  });
+
   it("opens on the last visit's numbers, then swaps in the fresh read", async () => {
     setLastValueOwner("owner-1");
     writeLastValue("ops.metrics", { ...METRICS, gpu_busy_percent: 77 }, Date.now() - 3 * 60_000);

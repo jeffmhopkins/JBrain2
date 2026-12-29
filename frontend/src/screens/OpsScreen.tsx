@@ -941,6 +941,7 @@ function VitalsCard({
             <span className="ops-vital-v">
               {Math.round(metrics.cpu_busy_percent)}%
               {metrics.cpu_threads ? <small> of {metrics.cpu_threads} threads</small> : null}
+              <Temp c={metrics.temps_c?.CPU} />
             </span>
             <Meter used={metrics.cpu_busy_percent} total={100} tone="util" />
           </div>
@@ -949,6 +950,7 @@ function VitalsCard({
           <span className="ops-vk">GPU</span>
           <span className="ops-vital-v">
             {metrics.gpu_busy_percent != null ? `${Math.round(metrics.gpu_busy_percent)}%` : "—"}
+            <Temp c={metrics.temps_c?.GPU} />
           </span>
           {metrics.gpu_busy_percent != null && (
             <Meter used={metrics.gpu_busy_percent} total={100} tone="util" />
@@ -1000,6 +1002,21 @@ function VitalsCard({
         {refresh}
       </div>
     </section>
+  );
+}
+
+// Strix Halo throttles near 95-100 °C; 85 is where a sustained render or decode is worth a
+// look, the same line strixhalo-doctor warns at.
+const HOT_C = 85;
+
+function Temp({ c }: { c: number | undefined }) {
+  if (c == null) return null;
+  const hot = c >= HOT_C;
+  return (
+    <small className={hot ? "ops-temp-hot" : undefined}>
+      {" · "}
+      {Math.round(c)} °C{hot ? " hot" : ""}
+    </small>
   );
 }
 

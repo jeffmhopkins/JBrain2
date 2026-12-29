@@ -5871,6 +5871,11 @@ button.small {
   color: var(--text-2);
 }
 
+.ops-vital-v small.ops-temp-hot {
+  color: var(--danger);
+  font-weight: 600;
+}
+
 .ops-vitals-foot {
   display: flex;
   align-items: center;
