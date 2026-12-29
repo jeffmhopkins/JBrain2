@@ -106,8 +106,9 @@ def test_a_frame_is_the_same_whatever_was_drawn_before(tmp_path: Path) -> None:
 @needs_node
 def test_a_shape_shows_just_before_its_sound(tmp_path: Path) -> None:
     # The line starts at 0.5: a frame 40 ms earlier already moves toward its first shape.
-    frames = _run(tmp_path, _spec(), ALL, [0.3, 0.46])["frames"]
-    assert frames[0]["mouth"] != frames[1]["mouth"]
+    frames = _run(tmp_path, _spec(), ALL, [0.3, 0.4, 0.46])["frames"]
+    # Still at rest 100 ms before (0.40 + 0.06 is not yet the line), moving 40 ms before.
+    assert frames[0]["mouth"] == frames[1]["mouth"] != frames[2]["mouth"]
 
 
 @needs_node

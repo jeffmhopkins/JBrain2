@@ -122,7 +122,7 @@
 
   // bars: an LED meter, taller in the middle, its height the mouth's opening.
   function bars(p, st) {
-    const open = Math.min(1, (p.top + p.bot) / 66), n = 7, bw = 10, gap = 4;
+    const open = Math.min(1, (p.top + p.bot) / 55), n = 7, bw = 10, gap = 4;
     let s = "";
     for (let i = 0; i < n; i++) {
       const mid = 1 - Math.abs(i - (n - 1) / 2) / n, h = 6 + open * 44 * mid * (0.6 + 0.4 * (p.w / 46));
@@ -134,7 +134,7 @@
 
   // beak: two halves hinged at the back, the bottom one dropping with the opening.
   function beak(p, st) {
-    const gape = (p.top + p.bot) * 0.45, w = 40 + p.w * 0.2;
+    const gape = (p.top + p.bot) * 0.54, w = 40 + p.w * 0.2;
     return `<path d="M${-w},0 Q0,${-30 - p.top * 0.3} ${w},${-2} L${w},2 Q0,-6 ${-w},0 Z"` +
       ` fill="${st.fill}" stroke="${st.line}" stroke-width="5" stroke-linejoin="round"/>` +
       `<path d="M${-w},2 Q0,${gape + 22} ${w * 0.85},${gape * 0.6 + 4} Q0,${gape * 0.5 + 6} ${-w},2 Z"` +
@@ -250,7 +250,8 @@
 
     function draw(t) {
       const p = mouthShape(t + LEAD_S);
-      const talk = Math.min(1, (p.top + p.bot) / 50);
+      // D, the widest shape, opens 55: the brows and tilt follow the opening as a share of it.
+      const talk = Math.min(1, (p.top + p.bot) / 42);
       if (mouth) mouth.innerHTML = drawMouth(style, p, st, clip);
       const look = lookAt(t), open = openAt(t);
       if (head) {
