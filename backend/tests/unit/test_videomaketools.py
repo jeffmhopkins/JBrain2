@@ -752,7 +752,31 @@ async def test_a_failed_render_says_why_and_what_next(recipe_calls: list) -> Non
     # A recipe's fix is new params, not a page to lint.
     assert "make_video recipe=slideshow again" in out
     assert "check_video" not in out and "use a recipe" not in out
-    assert isinstance(out, ToolOutput) and out.result_brief == "failed"
+    # A failed render is a failed step on the strip, though video_status itself worked.
+    assert isinstance(out, ToolOutput) and out.result_brief == "failed" and out.failed
+
+
+async def test_a_page_the_lint_refused_says_which_finding(recipe_calls: list) -> None:
+    # What the box's renderer said of every puppet page before jb_puppet.js was fixed.
+    said = (
+        "\u2717  Cannot render: 1 error(s), 1 warning(s). template_literal_selector:"
+        " querySelector uses a template literal variable (e.g. `${compId}`). Use a hardcoded"
+        " string instead. Run hyperframes lint for details.\n@hf-diagnostic {}"
+    )
+    rig = _rig()
+    rig.sidecar.scripts.append([{"state": "failed", "error": said}])
+    _, out = await rig.render({"recipe": "slideshow"})
+    assert (
+        "could not make this video: its lint refused the page. template_literal_selector:"
+        " querySelector uses a template literal variable" in out
+    )
+    assert "Run hyperframes lint" not in out and "@hf-diagnostic" not in out
+
+
+def test_only_a_lint_refusal_is_named() -> None:
+    assert render.lint_refusal("chrome died") is None
+    assert render.lint_refusal("Cannot render: 1 error(s). ") is None
+    assert render.lint_refusal("Cannot render: 2 error(s). a: b.") == "a: b."
 
 
 @pytest.mark.parametrize(

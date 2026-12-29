@@ -722,11 +722,25 @@ def splice_misfit(row: GeneratedVideo, *, width: int, height: int, fps: int, sec
     return ""
 
 
+_LINT_REFUSAL = re.compile(r"Cannot render: [^.]*\.\s*(.+?)(?:\s*Run hyperframes lint|$)", re.S)
+
+
+def lint_refusal(detail: str) -> str | None:
+    """The finding HyperFrames' strict lint refused the page for, from the render's output:
+    the model fixes a page it can read the reason for, where "could not make" alone left it
+    guessing (a puppet page, 2026-12-29)."""
+    found = _LINT_REFUSAL.search(detail)
+    if found is None:
+        return None
+    return " ".join(found.group(1).split())[:300] or None
+
+
 def _row_message(exc: BaseException) -> str:
     if isinstance(exc, VideoProjectError):
         return str(exc)
     if isinstance(exc, _Stopped):
-        return exc.message
+        why = lint_refusal(str(exc)) if exc.message == FAILED else None
+        return f"{FAILED}: its lint refused the page. {why}" if why else exc.message
     if isinstance(exc, VideoRenderError):
         if exc.status == 404:
             return RESTARTED  # the sidecar lost the job: it was recreated under the render

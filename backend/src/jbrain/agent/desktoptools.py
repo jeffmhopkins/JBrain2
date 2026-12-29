@@ -425,7 +425,9 @@ def build_desktop_handlers(
                 return await with_screen(deps, row, ctx, "Your desktop is up.", "start")
             if row is None or row.state != "creating":
                 why = (row.stopped_reason or row.state) if row is not None else "it is gone"
-                return ToolOutput(f"Your desktop didn't start ({why}).", result_brief="failed")
+                return ToolOutput(
+                    f"Your desktop didn't start ({why}).", result_brief="failed", failed=True
+                )
             if waited >= START_WAIT_S:
                 return ToolOutput(
                     "Your desktop is still starting. Check again with action=status in a minute.",

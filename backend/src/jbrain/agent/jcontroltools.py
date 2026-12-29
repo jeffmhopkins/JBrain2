@@ -1043,7 +1043,7 @@ def build_jcontrol_handlers(
             out = await run()
         except JControlError as exc:
             log.info("jcontrol.failed", action=action, status=exc.status, error=str(exc))
-            out = ToolOutput(f"JControl didn't answer: {exc}", result_brief="failed")
+            out = ToolOutput(f"JControl didn't answer: {exc}", result_brief="failed", failed=True)
         except Exception as exc:  # noqa: BLE001 - the loop's generic error invites a retry
             log.warning("jcontrol.tool_error", action=action, tool=tool, error=repr(exc))
             out = ToolOutput(
@@ -1115,7 +1115,7 @@ def build_jcontrol_handlers(
                 return await show_shot(arguments, ctx)
         except JControlError as exc:
             log.info("jcontrol.failed", action=action, status=exc.status, error=str(exc))
-            return ToolOutput(f"JControl didn't answer: {exc}", result_brief="failed")
+            return ToolOutput(f"JControl didn't answer: {exc}", result_brief="failed", failed=True)
         return ToolOutput(
             '`action` must be "status", "find", "look", "act" or "show".',
             result_brief="bad action",

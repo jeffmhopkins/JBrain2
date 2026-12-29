@@ -595,7 +595,13 @@ def _rendered(
             else f" read_video video_id={row.id} gives a draft of its page to check_video."
         )
         brief = "failed"
-    return ToolOutput(text, view=video_view(row) if card else None, result_brief=brief)
+    # A render that failed is a failed step on the strip (red), though the call itself worked.
+    return ToolOutput(
+        text,
+        view=video_view(row) if card else None,
+        result_brief=brief,
+        failed=brief == "failed",
+    )
 
 
 def _checked(audio: dict[str, Any] | None, flags: list[str]) -> str:
