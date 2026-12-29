@@ -1,4 +1,5 @@
-// Home network: the house's DNS (docs/archive/HOME_DNS_PLAN.md wave B; the binding mock is
+// Home network: the watched devices on the Wi-Fi first (LanDevices.tsx, docs/plans/
+// LAN_DEVICES_PLAN.md L3), then the house's DNS (docs/archive/HOME_DNS_PLAN.md wave B; the binding mock is
 // docs/mocks/home-network/a-devices.html, "Devices first"). The owner's question is "which
 // device is telling businesses the most", so devices lead, ranked by how much of their recent
 // traffic the lists refused. AdGuard counts lookups per device but not blocks, so that share is
@@ -16,14 +17,9 @@ import {
 import { useBackLayer } from "../backLayers";
 import { PickOne } from "../components/PickOne";
 import { Sheet } from "../components/Sheet";
-import {
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  MonitorIcon,
-  PencilIcon,
-  SmartphoneIcon,
-  ThingIcon,
-} from "../components/icons";
+import { ChevronLeftIcon, ChevronRightIcon, PencilIcon } from "../components/icons";
+import { LanDevicePage, WatchSheet, WatchedSection, useLanDevices } from "./LanDevices";
+import { KindIcon } from "./deviceKind";
 import "./homenet.css";
 
 /** A whole percent of `part` in `total`, 0 when there is nothing to divide. */
@@ -31,17 +27,7 @@ export function share(part: number, total: number): number {
   return total > 0 ? Math.round((part / total) * 100) : 0;
 }
 
-export type DeviceKind = "tv" | "phone" | "other";
-
-// Only a name says what a device is: AdGuard sees an address and whatever the router calls it.
-const TV = /\b(tv|roku|fire ?stick|chromecast|google tv|apple tv|bravia|vizio|webos|tizen)\b/i;
-const PHONE = /\b(phone|iphone|pixel|galaxy|android|ipad|tablet)\b/i;
-
-export function deviceKind(name: string): DeviceKind {
-  if (TV.test(name)) return "tv";
-  if (PHONE.test(name)) return "phone";
-  return "other";
-}
+export { type DeviceKind, deviceKind } from "./deviceKind";
 
 /** What the summary says about the router: no device yet means nothing points at the box,
  *  and one device means the router asks on everyone's behalf, so they can't be told apart. */
@@ -66,21 +52,6 @@ const fmt = (n: number) => n.toLocaleString("en-US");
 
 function deviceLabel(d: { ip: string; name: string }): string {
   return d.name || d.ip;
-}
-
-function KindIcon({ name }: { name: string }) {
-  const kind = deviceKind(name);
-  return (
-    <span className={`hn-kind${kind === "tv" ? " tv" : ""}`} aria-hidden="true">
-      {kind === "tv" ? (
-        <MonitorIcon size={20} />
-      ) : kind === "phone" ? (
-        <SmartphoneIcon size={20} />
-      ) : (
-        <ThingIcon size={20} />
-      )}
-    </span>
-  );
 }
 
 function Meter({ pct }: { pct: number }) {
@@ -112,7 +83,16 @@ function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-export function HomeNetworkScreen() {
+export function HomeNetworkScreen({
+  onOpenTask,
+}: {
+  /** Opens a task in the Tasks card, from a watched device's page. */
+  onOpenTask?: ((taskId: string) => void) | undefined;
+} = {}) {
+  const [lanRange, setLanRange] = useState<"24h" | "7d">("24h");
+  const lan = useLanDevices(lanRange);
+  const [openLan, setOpenLan] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
   const [summary, setSummary] = useState<HomeNetSummary | null>(null);
   const [rules, setRules] = useState<HomeNetRules>({ blocked: [], allowed: [] });
   const [down, setDown] = useState<string | null>(null);
@@ -171,10 +151,27 @@ export function HomeNetworkScreen() {
   }
 
   const open = openIp && summary ? summary.devices.find((d) => d.ip === openIp) : undefined;
+  const watched = openLan ? lan.data?.devices.find((d) => d.id === openLan) : undefined;
 
   return (
     <main className="screen-body hn-screen">
-      {open ? (
+      {watched && lan.data ? (
+        <LanDevicePage
+          key={watched.id}
+          device={watched}
+          watch={lan.data.watch}
+          now={Date.parse(lan.data.now)}
+          onBack={() => setOpenLan(null)}
+          onChanged={lan.reload}
+          onNotice={setNotice}
+          onOpenTask={onOpenTask}
+          onRemoved={(name) => {
+            setOpenLan(null);
+            setNotice(`Stopped watching ${name}. Its history is deleted.`);
+            void lan.reload();
+          }}
+        />
+      ) : open ? (
         <DeviceView
           key={`${open.ip}-${epoch}`}
           device={open}
@@ -193,12 +190,36 @@ export function HomeNetworkScreen() {
           }}
         />
       ) : (
-        <Overview
-          summary={summary}
-          down={down}
-          onOpen={(ip) => {
-            setNotice("");
-            setOpenIp(ip);
+        <>
+          <WatchedSection
+            data={lan.data}
+            error={lan.error}
+            range={lanRange}
+            onRange={setLanRange}
+            onOpen={(id) => {
+              setNotice("");
+              setOpenLan(id);
+            }}
+            onAdd={() => setAdding(true)}
+          />
+          <Overview
+            summary={summary}
+            down={down}
+            onOpen={(ip) => {
+              setNotice("");
+              setOpenIp(ip);
+            }}
+          />
+        </>
+      )}
+      {adding && (
+        <WatchSheet
+          names={Object.fromEntries((lan.data?.devices ?? []).map((d) => [d.id, d.name]))}
+          onClose={() => setAdding(false)}
+          onAdded={(d) => {
+            setAdding(false);
+            setNotice(`Watching ${d.name}`);
+            void lan.reload().then(() => setOpenLan(d.id));
           }}
         />
       )}

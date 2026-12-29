@@ -342,6 +342,9 @@ export function App() {
   // (`?notify=camera_motion&ref=<event>`) or through `window.__jbrainNotification` from a host
   // that is already showing the app; either is handled once signed in.
   const [cameraEvent, setCameraEvent] = useState<string | null>(null);
+  // A task to open on the Tasks card, from a watched device's page on Home network.
+  const [taskToOpen, setTaskToOpen] = useState<string | null>(null);
+  const clearTaskToOpen = useCallback(() => setTaskToOpen(null), []);
   const clearCameraEvent = useCallback(() => setCameraEvent(null), []);
   const [cameraPackage, setCameraPackage] = useState<string | null>(null);
   const clearCameraPackage = useCallback(() => setCameraPackage(null), []);
@@ -935,7 +938,14 @@ export function App() {
               {card === "llm-settings" && <LLMSettingsScreen />}
               {card === "data" && <DataScreen />}
               {card === "cast" && <CastScreen />}
-              {card === "homenet" && <HomeNetworkScreen />}
+              {card === "homenet" && (
+                <HomeNetworkScreen
+                  onOpenTask={(id) => {
+                    setTaskToOpen(id);
+                    openCard("tasks");
+                  }}
+                />
+              )}
               {card === "cameras" && (
                 <CamerasScreen
                   openEvent={cameraEvent}
@@ -1107,6 +1117,8 @@ export function App() {
       {card === "tasks" && (
         <Settle className="settle-layer">
           <TasksScreen
+            openTaskId={taskToOpen}
+            onOpenTaskDone={clearTaskToOpen}
             onClose={climbFromCard}
             onOpenSession={(sessionId, agent) => {
               // Drop both the Tasks card AND the launcher beneath it, so home/Full

@@ -7011,6 +7011,77 @@ export interface HomeNetQueries {
   oldest: string;
 }
 
+// --- Watched devices on the home Wi-Fi (docs/plans/LAN_DEVICES_PLAN.md L3; binding mock
+// docs/mocks/lan-devices/c-timeline-lanes.html). Times are ISO instants.
+
+/** One stretch online. `offline_at` is when it was last seen (when it really left) and
+ *  `closed_at` when the box decided so, a wait later; both null while it is still online. */
+export interface LanSpan {
+  online_at: string;
+  last_seen_at: string;
+  offline_at: string | null;
+  closed_at: string | null;
+}
+
+export interface LanDevice {
+  id: string;
+  name: string;
+  mac: string;
+  /** A randomized ("private") Wi-Fi address, most often a phone or tablet. */
+  private: boolean;
+  last_ip: string | null;
+  offline_after_s: number;
+  notify: boolean;
+  /** Null until its first check. */
+  online: boolean | null;
+  state_since: string | null;
+  last_seen_at: string | null;
+  created_at: string;
+  online_s_24h: number;
+  online_s_7d: number;
+  /** Newest first, over the range asked. */
+  spans: LanSpan[];
+}
+
+/** How the watch's last check went: it looked, the sidecar couldn't, or location sharing
+ *  is off so nothing is checked. `checked_at` is the last check that looked. */
+export interface LanWatchStatus {
+  state: "ok" | "failed" | "paused";
+  at: string;
+  checked_at: string | null;
+}
+
+export interface LanDevices {
+  now: string;
+  range: "24h" | "7d";
+  devices: LanDevice[];
+  watch: LanWatchStatus | null;
+}
+
+/** A device answering on the Wi-Fi now, from a sweep the owner asked for. Never stored. */
+export interface LanNeighbor {
+  ip: string;
+  mac: string;
+  private: boolean;
+  hostname: string | null;
+  /** The watched device it already is, by id. */
+  watched: string | null;
+}
+
+export interface LanDiscovery {
+  devices: LanNeighbor[];
+  /** The box's own address on the LAN, and the router's. */
+  address: string | null;
+  gateway: string | null;
+}
+
+export interface LanDeviceInput {
+  name: string;
+  mac: string;
+  offline_after_s: number;
+  notify: boolean;
+}
+
 export interface HomeNetRules {
   blocked: string[];
   allowed: string[];
@@ -13967,6 +14038,45 @@ export const api = {
       `/api/home-network/devices/${encodeURIComponent(ip)}/name`,
       jsonInit("POST", { name }),
     );
+  },
+
+  async lanDevices(range: "24h" | "7d" = "24h"): Promise<LanDevices> {
+    return (await (await request(`/api/lan-devices?range=${range}`)).json()) as LanDevices;
+  },
+
+  async lanDeviceSpans(id: string, since: string): Promise<LanSpan[]> {
+    const q = new URLSearchParams({ since });
+    const response = await request(`/api/lan-devices/${encodeURIComponent(id)}/spans?${q}`);
+    return ((await response.json()) as { spans: LanSpan[] }).spans;
+  },
+
+  async addLanDevice(body: LanDeviceInput): Promise<LanDevice> {
+    return (await (await request("/api/lan-devices", jsonInit("POST", body))).json()) as LanDevice;
+  },
+
+  async changeLanDevice(
+    id: string,
+    patch: Partial<Pick<LanDevice, "name" | "offline_after_s" | "notify">>,
+  ): Promise<LanDevice> {
+    const response = await request(
+      `/api/lan-devices/${encodeURIComponent(id)}`,
+      jsonInit("PATCH", patch),
+    );
+    return (await response.json()) as LanDevice;
+  },
+
+  /** Stop watching it; its history is deleted with it. */
+  async removeLanDevice(id: string): Promise<void> {
+    await request(`/api/lan-devices/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+  },
+
+  /** Who is on the Wi-Fi right now (~10 s), for the picker only. */
+  async discoverLanDevices(): Promise<LanDiscovery> {
+    return (await (
+      await request("/api/lan-devices/discover", { method: "POST" })
+    ).json()) as LanDiscovery;
   },
 
   async castTvs(): Promise<CastTvs> {

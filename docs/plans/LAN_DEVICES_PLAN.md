@@ -1,6 +1,6 @@
 # Home network devices — watch chosen devices come and go on the Wi-Fi
 
-> **Status:** In progress · **Last verified:** 2026-12-29 · **Waves:** L1✅ L2a🟡 L2b✅ L3◻️
+> **Status:** In progress · **Last verified:** 2026-12-29 · **Waves:** L1✅ L2a🟡 L2b✅ L3✅
 
 The owner, 2026-12-29: "set up a way to monitor specific devices on my home network … so
 if something goes offline or when something goes back online", first with their own phone
@@ -82,8 +82,20 @@ any other device leaves the sidecar, and nothing is stored about them.
   is told the device, which way, and when the box noticed and last saw it, on the task's
   clock. The Tasks list heads one "When a device goes offline" / "comes back online"; the
   editor for it is L3's.
-- **L3 — the screens (◻️).** The owner chose direction C, timeline lanes (2026-12-29): every
-  watched device a lane on one 24 h / 7 day axis with a comings-and-goings feed, a device
-  page with its week as lanes, adding from "On the network now" (a sweep shown once, never
-  stored) or by hand, and the task trigger as a sentence. Binding mock:
-  `../mocks/lan-devices/c-timeline-lanes.html`.
+- **L3 — the screens (✅).** The owner chose direction C, timeline lanes (2026-12-29); binding
+  mock `../mocks/lan-devices/c-timeline-lanes.html`, settled rules in
+  `../reference/DESIGN.md` "Home network — watched devices". Built at the top of the Home
+  network screen (`frontend/src/screens/LanDevices.tsx`): every watched device a lane on one
+  24 h / 7 day axis with a now line and each one's state and share, then the comings and
+  goings; a device's page with its week as day lanes, the picked day's stretches, its wait
+  before offline (1-15 min), its push switch, rename, the tasks that use it, and a two-tap Stop
+  watching that deletes its history (a task that named it stays, and never runs until given
+  another device). Adding one is a sheet: *On the network now*, a sweep shown once and never
+  stored, or a typed MAC. The task editor's Device kind (`frontend/src/tasks/DeviceTrigger.tsx`,
+  Jerv or Curator only) reads as a sentence and counts how often it would have run over the
+  device's past week. The owner's routes are `/api/lan-devices` (`api/lan_devices.py`: list
+  with state, the last day's and week's time online and the range's stretches; add, change,
+  remove; a device's stretches since a time; and `POST /discover`, the one route that names
+  devices nobody chose, behind the sidecar's new `/discover`, with a debug twin
+  `POST /api/debug/lan/discover`). The watch reports how its last check went, so the screen says
+  when the box can't look or location sharing is off rather than showing stale states.

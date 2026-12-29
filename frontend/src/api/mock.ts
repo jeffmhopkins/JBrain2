@@ -10375,6 +10375,11 @@ export const mockFetch: typeof fetch = async (input, init) => {
     const d = await import("./mockDrills");
     return d.drillsRoute(path, method, url, init, json);
   }
+  if (path.startsWith("/api/lan-devices")) {
+    const lan = await import("./mockLan");
+    const answer = lan.lanRoute(path, method, url, init, json);
+    if (answer) return answer;
+  }
   if (path === "/api/home-network" && method === "GET") return json(mockHnSummary());
   if (path === "/api/home-network/rules" && method === "GET") return json(MOCK_HN_RULES);
   if (path === "/api/home-network/rules" && method === "POST") {
@@ -10450,7 +10455,10 @@ export const mockFetch: typeof fetch = async (input, init) => {
       return json(row);
     }
   }
-  if (path === "/api/tasks" && method === "GET") return json([MOCK_TASK]);
+  if (path === "/api/tasks" && method === "GET") {
+    const lan = await import("./mockLan");
+    return json([MOCK_TASK, ...lan.mockLanTasks(MOCK_TASK)]);
+  }
   if (path === "/api/task-groups" && method === "GET") return json([]);
   if (/^\/api\/tasks\/[^/]+\/runs$/.test(path) && method === "GET") return json([]);
   if (/^\/api\/tasks\/[^/]+\/attachments$/.test(path) && method === "GET")
