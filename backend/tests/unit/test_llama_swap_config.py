@@ -3,8 +3,10 @@ provisioning scripts filter downloads by, the no-op write, and the deploy CLI's 
 the operator's saved overrides."""
 
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -103,18 +105,26 @@ def test_unresolved_ids_catches_missing_weights_and_incomplete_shards(tmp_path: 
     assert "sharded" in llama_swap_config.unresolved_ids(str(tmp_path), manifest)
 
 
-def test_check_cli_prints_the_incomplete_ids(tmp_path: Path, capsys: Any, monkeypatch: Any) -> None:
-    # The provisioning scripts' download filter runs through this CLI, so its contract — ids one
-    # per line on stdout, exit 0, empty when everything resolves — is what the shell parses.
+def test_check_cli_prints_the_incomplete_ids(tmp_path: Path) -> None:
+    """The provisioning scripts' download filter runs through this CLI, so its contract (ids one
+    per line on stdout, exit 0, empty when everything resolves) is what the shell parses. Run as
+    they run it: read in-process, another test's app logging from its own thread lands in the
+    same captured stdout."""
     _lay_down_plain(tmp_path)
+
+    def check(manifest: list[dict[str, object]]) -> str:
+        return subprocess.run(
+            [sys.executable, "-m", "jbrain.llm.llama_swap_config", "--check", str(tmp_path)],
+            env={**os.environ, "MANIFEST": json.dumps(manifest)},
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+
     manifest = _plain()
     manifest[1]["mmproj_include"] = "mmproj-F16.gguf"
-    monkeypatch.setenv("MANIFEST", json.dumps(manifest))
-    assert llama_swap_config._main(["--check", str(tmp_path)]) == 0
-    assert capsys.readouterr().out.split() == ["model-b"]
-    monkeypatch.setenv("MANIFEST", json.dumps(_plain()))
-    assert llama_swap_config._main(["--check", str(tmp_path)]) == 0
-    assert capsys.readouterr().out.strip() == ""
+    assert check(manifest).splitlines() == ["model-b"]
+    assert check(_plain()) == ""
 
 
 def test_dropping_an_overridden_flag_never_swallows_the_flag_after_it() -> None:
