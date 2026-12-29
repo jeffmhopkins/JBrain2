@@ -111,6 +111,7 @@ import {
 import { type BackRef, type MessageLinks, ago, messageLinks, steadyLinks } from "./messageRefs";
 import { REREAD_MARK, REREAD_TURN, noteDomain, unframeNote } from "./noteFrame";
 import { OpenChatContext, withoutChatLinks } from "./openChat";
+import { openedPages, pageKey } from "./openedPages";
 import { ShareModeContext } from "./shareMode";
 import {
   type AgentStatus,
@@ -2068,9 +2069,18 @@ function Bubble({
   // just notes); a web source (jerv) renders as a favicon that opens the page (handled
   // in Markdown). Within a tool, notes precede web precede entities, so a note-only
   // turn keeps its original numbering.
+  const opened = openedPages(turn.tools);
   const citeTargets: CiteTarget[] = turn.tools.flatMap((t) => [
     ...(t.sources ?? []).map((s): CiteTarget => ({ kind: "note", noteId: s.noteId })),
-    ...(t.webSources ?? []).map((w): CiteTarget => ({ kind: "web", url: w.url, title: w.title })),
+    ...(t.webSources ?? []).map(
+      (w): CiteTarget => ({
+        kind: "web",
+        url: w.url,
+        title: w.title,
+        // Only a row that says it was not read: one stored before the flag claims nothing.
+        unopened: w.read === false && !opened.has(pageKey(w.url)),
+      }),
+    ),
     ...(t.entities ?? []).map((e): CiteTarget => ({ kind: "entity", entityId: e.entity_id })),
   ]);
   const calcTargets = computations(turn);

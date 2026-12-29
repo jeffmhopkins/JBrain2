@@ -156,6 +156,9 @@ export interface NoteSource {
 export interface WebSource {
   url: string;
   title: string;
+  /** Whether a tool opened and read the page (`web_fetch` and the like). False for a page
+   * that only came back as a search result; absent on rows stored before the flag. */
+  read?: boolean;
 }
 /** A Proposal a tool staged this turn — surfaced as a "Review proposal" chip. */
 export interface ProposalRef {

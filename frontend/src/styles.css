@@ -12193,6 +12193,15 @@ button.small {
 :is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-webcite-btn-on {
   background: var(--accent-tint);
 }
+/* a page cited from its search-result snippet, never opened: the same pill, hollowed to a
+   dashed outline and dimmed, so a glance tells it from a page jerv read. Provenance, not a
+   warning, so no amber and no icon. */
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-webcite-unopened .md-webcite-btn {
+  box-sizing: border-box;
+  border: 1px dashed currentColor;
+  background: transparent;
+  opacity: 0.75;
+}
 :is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-cite-n {
   font-variant-numeric: tabular-nums;
 }

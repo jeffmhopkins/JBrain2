@@ -65,7 +65,7 @@ export interface CalcTarget {
 export type CiteTarget =
   | { kind: "note"; noteId: string }
   | { kind: "entity"; entityId: string }
-  | { kind: "web"; url: string; title: string };
+  | { kind: "web"; url: string; title: string; unopened?: boolean };
 
 const MONTHS =
   "Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?";
@@ -850,7 +850,17 @@ function ExtLink({
  * (`faviconUrl`); if it 404s or fails to load, the pill keeps just the number so neither
  * the link nor the reference is ever lost. A tap opens the same Open/Copy box as a short
  * link (owner 2026-12-23), so a stray touch on a pill no longer leaves the chat. */
-function WebCite({ n, url, title }: { n: number; url: string; title: string }): ReactNode {
+function WebCite({
+  n,
+  url,
+  title,
+  unopened = false,
+}: {
+  n: number;
+  url: string;
+  title: string;
+  unopened?: boolean;
+}): ReactNode {
   const host = useMemo(() => {
     try {
       return new URL(url).hostname;
@@ -860,10 +870,16 @@ function WebCite({ n, url, title }: { n: number; url: string; title: string }): 
   }, [url]);
   const [failed, setFailed] = useState(false);
   return (
-    <sup className="md-cite md-webcite">
+    // A page jerv cited from its search-result snippet without opening it carries a quiet
+    // dashed pill and says so in its box: the tool-use review found answers built on
+    // snippets the search itself labels unverified, and the owner keeps jerv free of ⚠
+    // flags, so the mark is provenance, not a warning (2026-12-29).
+    <sup className={unopened ? "md-cite md-webcite md-webcite-unopened" : "md-cite md-webcite"}>
       <ExtLink
         href={url}
-        label={title || undefined}
+        label={
+          unopened ? `Search result, not opened${title ? ` · ${title}` : ""}` : title || undefined
+        }
         chip={
           <>
             {host && !failed && (
@@ -1092,7 +1108,15 @@ function inlineRun(text: string, key: string, ctx: Ctx): ReactNode[] {
       // A web source's URL came off the web: an unsafe scheme keeps the plain chip.
       const webHref = target?.kind === "web" ? safeHref(target.url) : undefined;
       if (target?.kind === "web" && webHref) {
-        out.push(<WebCite key={k} n={num} url={webHref} title={target.title} />);
+        out.push(
+          <WebCite
+            key={k}
+            n={num}
+            url={webHref}
+            title={target.title}
+            unopened={target.unopened === true}
+          />,
+        );
       } else {
         out.push(
           <sup key={k} className="md-cite">
