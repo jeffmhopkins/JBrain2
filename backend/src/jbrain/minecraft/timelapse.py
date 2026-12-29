@@ -9,7 +9,7 @@ sweep keeps only the newest goals' media.
 
 Frames and videos are blobs in their own storage namespace (`minecraft-media`): no other
 feature can name one, so a delete asks only `app.bot_media` whether another row still holds
-its digest (identical frames share one). The rows are owner-only (migration 0427).
+its digest (identical frames share one). The rows are owner-only (migration 0428).
 """
 
 from __future__ import annotations

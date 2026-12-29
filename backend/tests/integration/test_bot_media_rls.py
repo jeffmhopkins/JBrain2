@@ -1,4 +1,4 @@
-"""Migration 0427 against real Postgres: the Minecraft bot's time-lapse media is owner-only
+"""Migration 0428 against real Postgres: the Minecraft bot's time-lapse media is owner-only
 (CLAUDE.md rule 3), goes with its run, shares a blob between identical frames without losing
 it on one row's delete, keeps a few stills once the video is made, and the sweep keeps the
 newest goals' only."""

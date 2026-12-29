@@ -9,15 +9,15 @@ rows go with it (ON DELETE CASCADE), and the sweep keeps the newest goals' only.
 Owner-only RLS, like app.runs itself: the bot plays a test world and its pictures hold no
 domain data.
 
-Revision ID: 0427
-Revises: 0426
+Revision ID: 0428
+Revises: 0427
 Create Date: 2026-12-29
 """
 
 from alembic import op
 
-revision = "0427"
-down_revision = "0426"
+revision = "0428"
+down_revision = "0427"
 branch_labels = None
 depends_on = None
 

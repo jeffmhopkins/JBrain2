@@ -1127,7 +1127,7 @@ the model asks for, the frames of a goal's time-lapse, and a picture the owner a
 - Frames and videos are blobs in their own storage namespace, `minecraft-media`
   (`jbrain.minecraft.timelapse`), listed in a new `app.bot_media` table: run_id (→
   `app.runs`, ON DELETE CASCADE), kind (`frame` or `video`), n, sha256, bytes, at. That is
-  migration 0427 (merged through `premerge-migrations.py`), owner RLS with an isolation
+  migration 0428 (merged through `premerge-migrations.py`), owner RLS with an isolation
   test (rule 3). A namespace rather than the attachment store, so no
   `blob_refs.BLOB_REFERENCES` row: no other feature can name one of its digests, and a
   delete asks only `app.bot_media` whether another row still holds it (identical frames
@@ -1199,7 +1199,7 @@ captioned with the goal's clock and the verb running, skipped when the camera is
 most 240), the MP4 made when the goal ends (`media.frames_to_mp4`: an image2 input of
 numbered files in a temp directory, local files only, H.264 at 4 frames a second, `nice`,
 a five-minute cap; skipped cleanly without ffmpeg), the stills and the sweep, migration
-0427, and the debug routes. The video is made in the api right after the goal's run row
+0428, and the debug routes. The video is made in the api right after the goal's run row
 closes, not in a worker job: it is a few seconds of one niced ffmpeg, and the frames are
 already there. Debug goals record by default (`record`, `every_s` 5 to 60).
 
