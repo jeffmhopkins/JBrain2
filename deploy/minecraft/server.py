@@ -1458,8 +1458,8 @@ class Rig:
         return {"id": vid, "verb": verb, "result": self.bot.wait(vid, 0.0)}
 
     def _bot_send(self, op: str, vid: str, fields: dict[str, Any]) -> None:
-        # A look is read over ticks beside the running verb: its sender never waits on
-        # the console lock for a reply it doesn't need (a frame every few seconds).
+        # A look is read over ticks beside the running verb: its sender doesn't wait a
+        # second for a reply it doesn't need (a frame every few seconds).
         wait_s = 0.0 if op == "look" else 1.0
         try:
             self.bds.command(botverbs.scriptevent(op, vid, fields), wait_s=wait_s)

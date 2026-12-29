@@ -483,6 +483,8 @@ def test_a_view_is_kept_only_whole_in_order_and_for_a_look_we_issued(
         {"bot": {"x": 0, "y": 61, "z": 0, "d": [5, 0, 0]}},
         {"bot": {"x": 0, "y": 61, "z": 0}},
         {"o": [0, True, 0]},
+        {"bot": {"x": 0, "y": 61, "z": 0, "d": [0, 0, 0]}},
+        {"p": ["stone", "Bad:Id", "oak_log"]},
     ],
 )
 def test_a_view_that_doesnt_check_out_is_dropped(over: dict[str, Any]) -> None:
@@ -495,3 +497,23 @@ def test_a_views_entities_keep_kind_and_place_only() -> None:
     )
     assert view is not None
     assert view["ents"] == [{"k": "player", "x": 1, "y": 2, "z": 3}]
+
+
+def test_a_view_keeps_the_boxs_own_blocks_and_survives_a_bad_entity_list(
+    tmp_path: Path,
+) -> None:
+    view = bv.check_view(_view(p=["stone", "jbrain:replicator", "minecraft:oak_log"]))
+    assert view is not None and view["p"] == ["stone", "jbrain:replicator", "oak_log"]
+    assert bv.check_view(_view(ents=7)) is not None
+    # Malformed, but never raised into the console reader.
+    b = _bds(tmp_path)
+    vid = b.bot.issue("look")
+    for line in _parts(vid, _view(bot=[1, 2]), 1):
+        b._record(line)
+    assert b.bot.view(vid) is None
+    # Out of order once, then sent again with another part count: taken.
+    v2 = b.bot.issue("look")
+    b._record(_parts(v2, _view(), 3)[1])
+    for line in _parts(v2, _view(), 2):
+        b._record(line)
+    assert b.bot.view(v2) is not None

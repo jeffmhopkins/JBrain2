@@ -13,7 +13,6 @@ token — snapshots are listed, not downloaded, the same rule as `/debug/backup`
 
 from __future__ import annotations
 
-import asyncio
 import uuid
 from typing import Annotated, Any, Literal, cast
 
@@ -26,7 +25,7 @@ from jbrain.api.deps import DebugDep, SettingsDep
 from jbrain.api.minecraft import WORLD_JOB_TIMEOUT_S
 from jbrain.config import Settings
 from jbrain.minecraft import bot as mc_bot
-from jbrain.minecraft import botbrain, markers, render, scans, timeline, travel, visited
+from jbrain.minecraft import botbrain, markers, scans, timeline, travel, visited
 from jbrain.minecraft import client as mc
 
 router = APIRouter(prefix="/debug/minecraft")
@@ -509,7 +508,7 @@ async def minecraft_bot_look(
     request.state.debug_detail = f"minecraft bot look {body.camera}"
     await mc_bot.bot_world(settings)
     view = await mc_bot.look(settings, body.args)
-    png = await asyncio.to_thread(render.render_bytes, view, body.camera)
+    png = await mc_bot.picture(view, body.camera)
     return Response(png, media_type="image/png")
 
 

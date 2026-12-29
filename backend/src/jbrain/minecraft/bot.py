@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import re
+from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
@@ -21,7 +22,7 @@ from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.minecraft import client as mc
-from jbrain.minecraft import markers, places, spawnpoints
+from jbrain.minecraft import markers, places, render, spawnpoints
 
 DIMS = ("overworld", "nether", "the_end")
 # The pack takes at most this many. Past it a collect is refused, never cut short.
@@ -39,9 +40,13 @@ PROTECT_TIMEOUT_S = 60.0
 OBSERVE_WAIT_S = 5.0
 # A look's box is read in under 2 s of ticks; past this the server is struggling.
 LOOK_WAIT_S = 8.0
-# One look at a time box-wide (the pack reads one at a time), whoever asks: the debug
-# route, the model's bot_look, a goal's time-lapse.
+# One look at a time box-wide (the pack reads one at a time), and one render at a time
+# (a chase frame is a second or two of a core on the shared box), whoever asks: the debug
+# route, the model's bot_look, a goal's time-lapse. A caller that can't get its turn
+# soon gets a 429 rather than a queue.
 _look_lock = asyncio.Lock()
+_render_lock = asyncio.Lock()
+CAMERA_WAIT_S = 10.0
 
 
 def protected_points(
@@ -222,7 +227,7 @@ async def look(settings: Any, args: dict[str, Any] | None = None) -> dict[str, A
     to read and send its box, and answers the wrapper's checked view with its flat
     colors. 409 when it couldn't (no bot, too varied); the wrapper checks the box's
     sizes."""
-    async with _look_lock:
+    async with _turn(_look_lock):
         sent = await mc.call(
             settings, "POST", "/bot/verb", json={"verb": "look", "args": args or {}}
         )
@@ -233,3 +238,21 @@ async def look(settings: Any, args: dict[str, Any] | None = None) -> dict[str, A
         if got.get("status") != "done":
             raise HTTPException(409, f"no view: {got.get('why') or got.get('status')}")
         return await mc.call(settings, "GET", f"/bot/view/{vid}")
+
+
+@contextlib.asynccontextmanager
+async def _turn(lock: asyncio.Lock) -> AsyncIterator[None]:
+    try:
+        await asyncio.wait_for(lock.acquire(), CAMERA_WAIT_S)
+    except TimeoutError as exc:
+        raise HTTPException(429, "the bot's camera is busy; try again in a moment") from exc
+    try:
+        yield
+    finally:
+        lock.release()
+
+
+async def picture(view: dict[str, Any], camera: str, fmt: str = "PNG") -> bytes:
+    """A view drawn from `camera` (`pov` or `chase`), off the event loop, one at a time."""
+    async with _turn(_render_lock):
+        return await asyncio.to_thread(render.render_bytes, view, camera, fmt)

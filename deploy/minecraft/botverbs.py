@@ -503,6 +503,15 @@ def result_fields(data: Any) -> dict[str, Any] | None:
 # ---- views (§B3) ---------------------------------------------------------------------
 
 _RUN = re.compile(r"(.)([0-9a-z]*)", re.S)
+# A view's block and entity ids keep any namespace but the game's own: the box's own
+# blocks (`jbrain:replicator`) are in the world too.
+_NS_ID = re.compile(r"^(?:[a-z0-9_]{1,32}:)?[a-z0-9_]{1,64}$")
+
+
+def _view_id(v: Any) -> str | None:
+    if not isinstance(v, str) or not _NS_ID.fullmatch(v):
+        return None
+    return v.removeprefix("minecraft:")
 
 
 def _coord(v: Any, lo: float = -COORD_MAX, hi: float = COORD_MAX) -> float | None:
@@ -528,7 +537,7 @@ def check_view(data: Any) -> dict[str, Any] | None:
         return None
     if not isinstance(pal, list) or not 1 <= len(pal) <= len(PAL):
         return None
-    ids = [_id(p) if p != "other" else "other" for p in pal]
+    ids = [_view_id(p) for p in pal]
     if any(i is None for i in ids) or not isinstance(runs, str):
         return None
     total = 0
@@ -549,13 +558,14 @@ def check_view(data: Any) -> dict[str, Any] | None:
     if None in pos or not isinstance(d, list) or len(d) != 3:
         return None
     look = [_coord(v, -1.0001, 1.0001) for v in d]
-    if None in look:
+    if None in look or not 0.9 <= math.hypot(*(v or 0.0 for v in look)) <= 1.1:
         return None
     ents = []
-    for e in data.get("ents") or []:
+    raw_ents = data.get("ents")
+    for e in raw_ents if isinstance(raw_ents, list) else []:
         if not isinstance(e, dict) or len(ents) >= VIEW_ENTITIES_MAX:
             continue
-        kind = _id(e.get("k"))
+        kind = _view_id(e.get("k"))
         at = [_coord(e.get(k)) for k in ("x", "y", "z")]
         if kind and None not in at:
             ents.append({"k": kind, "x": at[0], "y": at[1], "z": at[2]})
@@ -652,6 +662,8 @@ class BotResults:
         vid, part, of, chunk = (data.get(k) for k in ("id", "part", "of", "data"))
         if not isinstance(vid, str) or not isinstance(chunk, str):
             return False
+        if isinstance(part, bool) or isinstance(of, bool):
+            return False
         if not (isinstance(part, int) and isinstance(of, int) and 0 <= part < of):
             return False
         if of > VIEW_PARTS_MAX or len(chunk) > VIEW_PART_MAX:
@@ -663,13 +675,15 @@ class BotResults:
             got = entry.setdefault("_parts", [])
             if part != len(got) or entry.setdefault("_of", of) != of:
                 entry.pop("_parts", None)
+                entry.pop("_of", None)
                 return False
             got.append(chunk)
             if len(got) == of:
                 entry.pop("_parts")
+                # The console reader runs this: a malformed view is dropped, never raised.
                 try:
                     view = check_view(json.loads("".join(got)))
-                except ValueError:
+                except (ValueError, TypeError, AttributeError):
                     view = None
                 if view is not None:
                     self._views[vid] = view
@@ -726,8 +740,9 @@ class BotResults:
     def running(self) -> dict[str, Any] | None:
         """The newest issued verb that is still going."""
         with self._cv:
+            # A look runs beside the verb, a second or two: it never hides the verb.
             for e in reversed(self._entries.values()):
-                if e["status"] == "running":
+                if e["status"] == "running" and e["verb"] != "look":
                     return {"id": e["id"], "verb": e["verb"]}
         return None
 

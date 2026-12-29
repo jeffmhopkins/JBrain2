@@ -60,6 +60,7 @@ CHASE_UP = 3.5
 # cut away (a tree, a wall, a tunnel's roof), stopping this short of the bot itself.
 CUTAWAY_SHORT = 0.8
 MARGIN = 0.35
+CHASE_MIN = 1.5
 
 
 @dataclass(frozen=True)
@@ -72,6 +73,8 @@ class Grid:
     colors: np.ndarray
     tints: np.ndarray
     origin: tuple[int, int, int]
+    # How many of `colors` are the view's palette; the rest are entities'.
+    blocks: int
 
 
 def decode_runs(runs: str, pal_chars: str, total: int) -> np.ndarray:
@@ -122,7 +125,7 @@ def grid(view: dict[str, Any]) -> Grid:
             tints[i] = TINTED[name]
     kind = kinds[idx]
     o = view["o"]
-    g = Grid(idx, kind, table, tints, (o[0], o[1], o[2]))
+    g = Grid(idx, kind, table, tints, (o[0], o[1], o[2]), n)
     _place_entities(g, view, n, with_bot=False)
     return g
 
@@ -271,7 +274,8 @@ def cast(
             if cut_y is not None:
                 # Whole blocks, by how far their middle is from the camera.
                 near = np.linalg.norm(c + o + 0.5 - eye, axis=1) < bot_dist - CUTAWAY_SHORT
-                cut = (c[:, 1] + o[1] >= cut_y) & near
+                # Never the bot or a mob: only blocks are cut away.
+                cut = (c[:, 1] + o[1] >= cut_y) & near & (ix < g.blocks)
                 k = np.where(cut, 0, k)
             water = k == 2
             if water.any():
@@ -311,7 +315,9 @@ def render(view: dict[str, Any], kind: str = "pov") -> Image.Image:
         raise ValueError("camera is pov or chase")
     g = grid(view)
     eye, forward, bot_dist = camera(g, view, kind)
-    if kind == "chase":
+    # A wall at its back and a roof at its head leave the chase camera inside the bot's
+    # own cells: then it draws from there without the body in the way.
+    if kind == "chase" and bot_dist > CHASE_MIN:
         place_bot(g, view)
     size = POV_SIZE if kind == "pov" else CHASE_SIZE
     dirs = _rays(forward, size)

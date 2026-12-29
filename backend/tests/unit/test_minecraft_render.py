@@ -135,3 +135,44 @@ def test_runs_that_dont_fill_the_box_are_refused(runs: str) -> None:
 def test_an_unknown_camera_is_refused() -> None:
     with pytest.raises(ValueError):
         render.render(_view(_flat), "drone")
+
+
+def test_a_wall_at_its_back_in_a_low_tunnel_still_shows_the_tunnel_not_the_bot() -> None:
+    # 2 high, a wall right behind the bot (it faces north, the wall is south of it).
+    def tunnel(x: int, y: int, z: int) -> int:
+        return 0 if x == 0 and -8 <= z <= 0 and y in (64, 65) else 1
+
+    img = _png(_view(tunnel), "chase")
+    blue = (img[..., 2] > img[..., 0] + 60) & (img[..., 0] < 90)
+    assert blue.mean() < 0.5
+
+
+def test_the_cutaway_never_takes_the_bots_own_head() -> None:
+    view = _view(_flat, d=[0.7, 0.0, 0.7])
+    view["bot"]["x"], view["bot"]["z"] = 0.99, 0.99
+    g = render.grid(view)
+    eye, _, bot_dist = render.camera(g, view, "chase")
+    render.place_bot(g, view)
+    head = (0 - g.origin[0], 65 - g.origin[1], 0 - g.origin[2])
+    assert g.idx[head] >= g.blocks
+    to_head = np.array([0.5, 65.5, 0.5]) - eye
+    hits = render.cast(g, eye, (to_head / np.linalg.norm(to_head))[None, None, :], bot_dist, 64)
+    assert hits.index[0, 0] >= g.blocks
+
+
+async def test_a_busy_camera_answers_429_rather_than_queueing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from fastapi import HTTPException
+
+    from jbrain.minecraft import bot as mc_bot
+
+    monkeypatch.setattr(mc_bot, "CAMERA_WAIT_S", 0.05)
+    await mc_bot._render_lock.acquire()
+    try:
+        with pytest.raises(HTTPException) as exc:
+            await mc_bot.picture(_view(_flat), "pov")
+        assert exc.value.status_code == 429
+    finally:
+        mc_bot._render_lock.release()
+    assert (await mc_bot.picture(_view(_flat), "pov")).startswith(b"\x89PNG")
