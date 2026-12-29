@@ -14,6 +14,8 @@ from sqlalchemy import CursorResult, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from jbrain.agent.lantools import build_lan_handlers
+from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.db.session import SessionContext, device_context, scoped_session
 from jbrain.lanwatch.devices import (
     MAX_DEVICES,
@@ -22,6 +24,7 @@ from jbrain.lanwatch.devices import (
     TooManyDevicesError,
     online_seconds,
 )
+from jbrain.lanwatch.watch import WatchStatus
 from tests.conftest import docker_available
 from tests.integration.test_location_rls import _device, maker  # noqa: F401
 from tests.integration.test_rls import OWNER, UNSCOPED, database_url, scoped_owner  # noqa: F401
@@ -88,6 +91,11 @@ async def test_a_stretch_opens_extends_closes_and_goes_with_the_device(
         (NOW, NOW + timedelta(seconds=30), NOW + timedelta(seconds=120)),
     ]
     assert online_seconds(spans, NOW, NOW + timedelta(seconds=330)) == 60
+    # `until` keeps a stretch that began after the window out of it.
+    before = await store.spans(
+        OWNER, d.id, since=NOW - timedelta(days=1), until=NOW + timedelta(seconds=300)
+    )
+    assert [s.online_at for s in before] == [NOW]
     # New devices push both ways; each switch then changes on its own.
     assert d.notify_offline and d.notify_online
     changed = await store.update(OWNER, d.id, name="Living room TV", notify_offline=False)
@@ -145,3 +153,35 @@ async def test_the_wait_floor_and_the_cap(
         await store.add(OWNER, name=f"Device {i}", mac=f"02:00:00:00:00:{i:02x}")
     with pytest.raises(TooManyDevicesError):
         await store.add(OWNER, name="One more", mac="02:00:00:00:01:00")
+
+
+async def test_the_brain_chats_wifi_reads_follow_the_firewall(
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    """The chat tools (agent/lantools.py) on the real store: a chat holding `location` reads
+    the devices as the full owner; one without it is refused, and its own narrowed session
+    could read nothing anyway."""
+    store = SqlLanDevices(maker)
+    for old in await store.list(OWNER):
+        await store.remove(OWNER, old.id)
+    d = await store.add(OWNER, name="Brain Pixel", mac="6a:00:00:00:00:07")
+    await store.seen(OWNER, d, ip="192.168.1.57", at=datetime.now(UTC))
+    now = datetime.now(UTC)
+    # The api's watch has looked just now, so the state now is known.
+    handlers = build_lan_handlers(store, status=lambda: WatchStatus("ok", now, now))
+    location = scoped_owner("general", "location")
+    chat = ToolContext(session=location, scopes=("general", "location"))
+    out = await handlers["wifi_devices"]({}, chat)
+    assert "Brain Pixel: online since" in out
+    out = await handlers["wifi_device_history"]({"device": "brain pixel"}, chat)
+    assert isinstance(out, ToolOutput) and not out.failed and out.startswith("Brain Pixel, ")
+    general = ToolContext(session=scoped_owner("general"), scopes=("general",))
+    for name in ("wifi_devices", "wifi_device_history"):
+        out = await handlers[name]({"device": "brain pixel"}, general)
+        assert (
+            isinstance(out, ToolOutput)
+            and out.failed
+            and "Location isn't available in this chat" in out
+        )
+    # The gate is what widens the session: the chat's own narrowed one sees no device.
+    assert await store.list(location) == []

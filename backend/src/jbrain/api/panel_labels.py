@@ -152,6 +152,8 @@ STEP_LABELS: dict[str, str] = {
     "geocode_reverse": "Looked up coordinates",
     "home_status": "Checked home status",
     "device_status": "Checked device status",
+    "wifi_devices": "Checked the home Wi-Fi",
+    "wifi_device_history": "Read a device's Wi-Fi log",
     "query_server_metrics": "Checked server metrics",
     "panel_notify": "Posted to your panel",
     "cast_to_tv": "Cast to a TV",

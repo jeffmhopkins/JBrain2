@@ -1,6 +1,6 @@
 # Home network devices — watch chosen devices come and go on the Wi-Fi
 
-> **Status:** In progress · **Last verified:** 2026-12-29 · **Waves:** L1✅ L2a🟡 L2b✅ L3✅ L4🟡 L5🟡 L6🟡
+> **Status:** In progress · **Last verified:** 2026-12-29 · **Waves:** L1✅ L2a🟡 L2b✅ L3✅ L4🟡 L5🟡 L6🟡 L7🟡
 
 The owner, 2026-12-29: "set up a way to monitor specific devices on my home network … so
 if something goes offline or when something goes back online", first with their own phone
@@ -227,3 +227,20 @@ box's link), and send forged frames. The code limits it like this, and no furthe
   (the add sheet shows both switches, on). The owner and debug routes take and return the
   two switches; a POST or PATCH that sends only the old `notify` (an older PWA still
   cached) sets both, and a named switch wins over it.
+- **L7 — the Brain chat reads the watch (🟡).** The owner: "Brain conversations should be able
+  to query the Wi-Fi devices status and logs." Two read-only tools (`agent/lantools.py`):
+  `wifi_devices`, every watched device's state now (online, offline, not seen yet, or not
+  checked), since when, last seen, its 24 h and 7 day shares, and whether the watch is ok,
+  failing or paused; and `wifi_device_history`, one device picked by name (exact, then whole
+  words, so "Pixel 8" never finds "Pi"; a near spelling is only offered as "Did you mean", never
+  picked, and several or none answers with the watched names) over hours or local
+  days, up to 31: its share, its comings and goings and its stretches online, in the owner's time
+  zone. They read the stored rows only, never the sidecar: no sweep, no device nobody chose, no
+  write. Location data, so the location tools' owner gate holds them: a chat without `location`,
+  a device key or a guest is refused before any read. Brain (the curator) holds them by scope;
+  Jerv doesn't, as it doesn't hold `home_status` (its pass covers the owner's own device). While
+  sharing is off or paused, or the watch can't look, the present is hidden and the past kept,
+  with the screen's rules (75 s for a missed check, 150 s for a stale report, the first check not
+  a return, the shares ending at the last check that looked; with no report from the watch at
+  all, nobody's state now is known and an open stretch ends where it was last seen). A past
+  window reads only to its own end (`SqlLanDevices.spans(until=)`), and never starts after now. Text only, like `home_status`.

@@ -2264,6 +2264,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             tile_ring_handlers=build_tile_ring_handlers(
                 app.state.tile_ringer, chat_location_switch(maker)
             ),
+            # Read per call: the watch starts after the registry is built.
+            lan_watch_status=lambda: getattr(app.state, "lan_watch_status", None),
             gmail_handlers=gmail_handlers,
             minecraft_handlers={
                 **build_minecraft_handlers(maker, settings, settings_store),

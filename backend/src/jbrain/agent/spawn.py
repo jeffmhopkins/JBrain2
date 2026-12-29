@@ -525,6 +525,7 @@ _TOOL_ARG_KEY = {
     "time_at_place": "place",
     "where_are_my_tiles": "tile",
     "ring_tile": "tile",
+    "wifi_device_history": "device",
     "location_query": "place",
     "where_is": "subject",
     "weather": "location",

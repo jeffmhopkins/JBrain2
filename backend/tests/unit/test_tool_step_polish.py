@@ -277,6 +277,8 @@ _AUTHORS_BRIEF = {
     "camera_say",
     "camera_listen",
     "home_status",
+    "wifi_devices",
+    "wifi_device_history",
     "jmolt_observe",
     "journal",
     "mc_goal_create",

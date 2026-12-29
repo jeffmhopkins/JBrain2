@@ -1037,6 +1037,25 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   home, so it asks for the same Location pass (`locationtools.location_refused`), and a task needs
   its location switch on as well as TV casting; the ringer allows one ring per 20 s and ten an
   hour, since a web page Jerv reads could ask for one.
+  **The home Wi-Fi watch** (owner, 2026-12-29: "Brain conversations should be able to query the
+  Wi-Fi devices status and logs"; `agent/lantools.py`, `../plans/LAN_DEVICES_PLAN.md` L7) is two
+  Brain-only reads, split as `home_status` and `location_history` are: `wifi_devices` (every
+  watched device's state now, since when, last seen, its 24 h and 7 day shares online, its wait
+  and pushes, and whether the watch is ok, failing or paused) and `wifi_device_history` (one
+  device by name (whole words; a near spelling is only suggested), over `hours` or local `from`/`to` days up to 31: its share, its comings
+  and goings, and its stretches online). Both are `location`-domain, so the curator holds them by
+  scope and every closed-list persona (Jerv, its helpers, the guest and sandboxed ones) by
+  nothing; Jerv's pass covers the owner's own device alone and these name the household's. They
+  go through the same owner gate as the location reads (`locationtools.location_read_gate`): a
+  chat without `location`, a device key or a guest is refused in words before any read, and the
+  read runs as the full owner the tables' RLS asks for. Read only: they read the stored devices
+  and stretches, never the sidecar, so they never sweep the network or name a device nobody
+  chose (`POST /discover` has no tool twin), and can't add, change or remove one. While location
+  sharing is off or paused (the turn's `location_note`, or the switch read for a task) or the
+  watch reports paused, the present is hidden and the past kept, as `_NOW_TOOLS` does and as the
+  screen does: no device is told as online or offline now, and shares and logs stop at the last
+  check that looked. A failing or stale watch (no report for 150 s) reads as unknown, the screen's
+  rule. Text only, as `home_status` is: the Home network screen is the picture.
   Background turns read the chat's switch and a relay reads none. A Jerv task reads them only
   once the owner switches on *My location history* in that task's *Without asking* (owner,
   2026-12-27: standing permissions belong in the task's own screen; `tools_on: ["location"]`,
