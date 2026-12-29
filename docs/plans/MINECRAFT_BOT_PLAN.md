@@ -1043,9 +1043,14 @@ the model asks for, the frames of a goal's time-lapse, and a picture the owner a
   second, and the renderer drew it from those parts.
 
 **The renderer (backend, `jbrain/minecraft/render.py`).**
-- A vectorized numpy ray caster (DDA through the box's grid) and Pillow. It shades the
-  first solid face by its side (top, north/south, east/west). Fluids and glass are
-  see-through with a tint. A ray that leaves the box draws sky or fog, never a void.
+- A vectorized numpy ray caster (DDA through the box's grid) and Pillow. It lights the
+  first solid face by its side (top, north/south, east/west) from the sky, darkens its
+  corners where blocks close them in (per-corner ambient occlusion, as the game's smooth
+  lighting), and adds the sun's or moon's light on faces turned to it that a shadow ray
+  finds open to the sky (`render.sun`, `render.shadowed`). Distance haze fades far blocks
+  toward the sky, so depth reads at a glance; no blur, which would hide far blocks from the
+  model. Fluids and glass are see-through with a tint. A ray that leaves the box draws sky
+  or fog, never a void.
 - Time of day tints the sky and lowers brightness to a floor of about 60%, never to
   dark. The renderer has no torch light, and night work (B2b) must still show.
 - **POV camera:** from the bot's eyes, along its facing and pitch, 70° wide, 384 × 216.
@@ -1151,7 +1156,7 @@ the model asks for, the frames of a goal's time-lapse, and a picture the owner a
 **Limits:** test world only until B5, like every op of the bot pack. One look at a time.
 No player text in a view.
 
-**B3a's first cut (in review).** The `look` op, the wrapper's `Views` store (parts kept off
+**B3a's first cut (shipped).** The `look` op, the wrapper's `Views` store (parts kept off
 the log ring, the console replies and the printed log), `GET /bot/view/{id}` with flat
 colors, the renderer with both cameras (block edges drawn darker so flat colors read as
 blocks; the chase camera backs off at head height, then up, and cuts away whole blocks
@@ -1159,7 +1164,7 @@ from the bot's feet up that stand between it and the bot), and
 `POST /api/debug/minecraft/bot/look`. The debug verb list also gains `strip_mine`, which
 B1c left out.
 
-**B3b, the textures (in review).** The sidecar's fetch and `GET`/`POST /bot/textures`,
+**B3b, the textures (shipped).** The sidecar's fetch and `GET`/`POST /bot/textures`,
 the backend's atlas, textured faces in both cameras (the darker block edges stay for
 flat-colored blocks only), `GET`/`POST /api/debug/minecraft/bot/textures`, and the debug
 look's `textures` switch. Every block in the test world's spawn look (39, besides air)
@@ -1170,7 +1175,7 @@ a time, the backend caps the zip's JSON, unpacked size and picture count, Pillow
 PNG and TGA only, a set that won't build draws flat (and isn't rebuilt on every look),
 looks stay textured during a refetch, and side faces read unmirrored.
 
-**B3c, `bot_look` (in review).** The tool (no arguments; the POV from the bot's eyes,
+**B3c, `bot_look` (shipped).** The tool (no arguments; the POV from the bot's eyes,
 textured when the box keeps the set), its one line (notable blocks by id, nearby mobs
 and players by kind, never a name), the cap of 8 a goal on top of the 80 calls, the
 prompt's line on when a look helps (v4), and `bot_look` in `VISION_ONLY`. The line names
@@ -1182,8 +1187,11 @@ comes early by 4,096 for each picture still in the context, so looks can't push 
 booked prompt past the 64k `MINECRAFT_BOT` cap before it; after it, which drops the
 pictures and is the goal's only one, a goal holds at most 3 more. A per-picture charge sized
 from the picture, for the engines that take a floor and for Gufo's own counts, is the
-proper fix and a later step. The tokens a look really costs on the box are measured after
-the update and written here.
+proper fix and a later step. On the box (2026-12-29, Test 42), a goal told to look first
+did, described the spawn correctly from the picture (the tree ahead, the ore in the
+hollow, the base behind), and went on to its logs; the model step right after a look cost
+a few hundred tokens in the run log, so a 384 × 216 picture is far under the flat 4,096
+the router books for it.
 
 **B3c's follow-up: the look's data (owner, 2026-12-29: "when passing something like a
 image for look to the local model, make sure it also passes the actual blocks data
@@ -1193,7 +1201,7 @@ with its count and nearest three spots in world coordinates, and the mobs and pl
 kind and spot. The test world's spawn look is about 3,100 characters of it, some 1,000
 tokens.
 
-**B3d, the time-lapses (in review).** The recorder (`timelapse.Recorder`, its own task
+**B3d, the time-lapses (shipped).** The recorder (`timelapse.Recorder`, its own task
 beside the goal's turn: a chase frame at the start, every `every_s` and after each verb,
 captioned with the goal's clock and the verb running, skipped when the camera is busy, at
 most 240), the MP4 made when the goal ends (`media.frames_to_mp4`: an image2 input of
@@ -1208,9 +1216,17 @@ chat is deleted or lapses, so the sweep also collects the namespace's files no r
 once they are an hour old (`Media.collect_orphans`). Debug goals record by default
 (`record`, `every_s` 5 to 60).
 
+**B3e, the lighting (owner, 2026-12-29: "we have constant lighting in these screenshots
+... better lighting to give more depth").** Ambient occlusion, sun and moon shadows and
+stronger distance haze in the renderer (above). The sun crosses east to west with the day
+clock, a little to the south, and fades in and out at the horizon; the moon is dimmer.
+The bot and the mobs are never darkened by corners, so they stand out. A frame costs
+about a fifth more to draw (the chase about 1.4 s on the dev box at the test spawn).
+
 **Built in steps:** B3a the `look` op, the wrapper's view store and the renderer in flat
 colors, with the debug look route and the line-length check; B3b textures; B3c
-`bot_look` and the image floor; B3d recording, the video, `app.bot_media` and its sweep.
+`bot_look` and the image floor; B3d recording, the video, `app.bot_media` and its sweep;
+B3e lighting.
 
 **Done when:**
 - the line-length check is answered and written here (done);
