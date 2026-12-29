@@ -403,6 +403,8 @@ def _check_cost(root: _Node, by_id: dict[str, _Node]) -> None:
             return memo[key]
         if key in busy:
             raise RigError("A part of the rig points back at itself.")
+        if len(busy) > 2 * MAX_DEPTH:
+            raise RigError("The rig's parts point at each other too many levels deep.")
         busy.add(key)
         drawn = 1
         filtered = int("filter" in node.attrs or "filter:" in node.attrs.get("style", ""))

@@ -452,6 +452,9 @@ def test_masks_cost_what_they_draw_however_deep() -> None:
     )
     with pytest.raises(pp.RigError, match="copies and masks"):
         pp.sanitize_rig(_rig(chain))
+    deep = "".join(f'<mask id="c{i}"><rect mask="url(#c{i + 1})"/></mask>' for i in range(600))
+    with pytest.raises(pp.RigError, match="levels deep"):
+        pp.sanitize_rig(_rig(deep + '<mask id="c600"/><rect mask="url(#c0)"/>'))
     with pytest.raises(pp.RigError, match="back at itself"):
         pp.sanitize_rig(_rig('<mask id="m"><rect mask="url(#m)"/></mask>'))
     blur = '<filter id="f"><feGaussianBlur stdDeviation="2"/></filter>'
