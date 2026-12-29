@@ -220,7 +220,13 @@ next turn.
 (~8–12), `max_cost` (the task-profile cost ceiling, summed against actual usage),
 `wall_clock_timeout` (~60s interactive; slower work defers to the job queue),
 `max_consecutive_tool_errors` (~3, breaks self-repair loops), and a per-session
-`tool_allowlist`. Every run writes a full step log (prompt/tool versions, calls,
+`tool_allowlist`. A call that failed twice this turn with the very same tool and arguments
+is not run a third time: the loop answers it with the last failure's text, so a
+model that misread an error reads it again instead of buying it again (`agent/failed_repeat.py`,
+from the tool-use review's blind retries, 2026-12-29). One identical retry still runs, since a
+failure can be transient, and any call that succeeds (the loop's own helper join included)
+clears the memo, so a call meant to be sent again once something else ran is not held. The
+stand-in fails as the originals did: an error only when they were errors. Every run writes a full step log (prompt/tool versions, calls,
 costs, outcome) — at Phase 4 to an agent-run table; from Phase 5 these **are**
 workflow-engine `runs` rows — the audit trail for every turn.
 
@@ -891,7 +897,8 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   reminder in the Watch chat through the **`reminder` tool's own set**
   (`remindertools.set_reminder`, which the tool now calls too), every guard of it included (30
   days ahead, 20 waiting, 24 reminder turns a day, the chain depth, the chat's RLS-narrowed
-  context), and is said as "at 6 PM" / "tomorrow at 7 AM"; its time is a clock time, an ISO
+  context, and no second reminder with the same words at the same minute as one already
+  waiting in the chat, 2026-12-29), and is said as "at 6 PM" / "tomorrow at 7 AM"; its time is a clock time, an ISO
   date-time, "tomorrow 9:00" / "today 5pm" (the day from the box's clock in the owner's zone)
   or "in 20 min" / "in half an hour" / "in an hour". The model picks only when and the
   notification's line: the reminder's **prompt is the owner's own words as heard** (cut to one
@@ -1353,7 +1360,10 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   could not do as written (an unknown option or name, a lost WebGL context) comes back as
   `JBFX issues`, and `reference=true` answers the full JBFX catalog, kept out of the
   every-turn tool text. A draft follows one pad file, its only copy: edits are saved to it
-  and `draft_id` alone checks it again (`check_video` v24, 2026-12-23); **`read_video`**
+  and `draft_id` alone checks it again (`check_video` v24, 2026-12-23). A count of `at` times
+  outside 3 to 8 is fitted (thinned evenly to 8, or topped up from the default spread to 3)
+  rather than refused, and a placeholder `draft_id` such as "none" beside a new page reads
+  as none, on `make_video` too (2026-12-29); **`read_video`**
   gives a video's outline, sizes and asset names and a fresh draft of its page in the pad
   file it names, never the page. A made video's `video_status` names what cheap checks found
   (silent, loud, length, black ends, `video/qc.py`) and asks jerv to watch it before saying it

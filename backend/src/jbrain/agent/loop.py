@@ -49,6 +49,7 @@ from jbrain.agent.contracts import (
     WebSource,
 )
 from jbrain.agent.crew import WAIT_TOOL, HelperCrew, HelperLink
+from jbrain.agent.failed_repeat import FailedCalls
 from jbrain.agent.head_math import MAX_NUDGES
 from jbrain.agent.head_math import nudge as head_math_nudge
 from jbrain.agent.health_pass import HealthStatsPass
@@ -654,6 +655,9 @@ class ToolContext:
     # loop reuses one ToolContext for a whole turn, and the default_factory gives each turn
     # its own memo, so the scope is exactly "this run"; only failed fetches ever land here.
     failed_fetches: dict[str, int] = field(default_factory=dict)
+    # Per-turn memo of calls that failed, by tool and exact arguments, so a third identical
+    # attempt is answered with the error instead of run (agent/failed_repeat.py).
+    failed_calls: FailedCalls = field(default_factory=FailedCalls)
     # Per-turn memo of hosts that answered a picture or file fetch with HTTP 429, read by
     # `fetch_image`/`save_file` (agent/host_throttle.py) to send the model to another site
     # instead of the next file on a host that is refusing the box.
@@ -2562,6 +2566,9 @@ class AgentLoop:
                             {wait_call.id: wait_images} if wait_images else None,
                         )
                     )
+                # The helpers' results are in now, so a call refused for running ahead of them
+                # may be sent again as it was (agent/failed_repeat.py).
+                tool_ctx.failed_calls.record(WAIT_TOOL, {}, ok=True, said="", error=False)
                 await self._record(idx, "tool", WAIT_TOOL, ok=True, cost_tokens=0)
                 idx += 1
                 continue
@@ -3352,7 +3359,29 @@ class AgentLoop:
         *,
         held: bool = False,
     ) -> _Dispatched:
+        if not held and (refused := tool_ctx.failed_calls.refusal(call.name, call.arguments)):
+            log.info("agent.tool_repeat_refused", tool=call.name)
+            self._log_call(call, ok=False, duration_ms=0, result_chars=0)
+            err = ToolResult(tool_call_id=call.id, content=refused.text, is_error=refused.error)
+            return _Dispatched(
+                err,
+                (),
+                None,
+                (),
+                None,
+                None,
+                result_brief="same failed call",
+                failed=not refused.error,
+            )
         d = await self._dispatch_call(call, tool_ctx, allowed, held=held)
+        if not held:
+            tool_ctx.failed_calls.record(
+                call.name,
+                call.arguments,
+                ok=d.shown_ok,
+                said=d.result.content,
+                error=d.result.is_error,
+            )
         if tool_ctx.shared_pads is not None and reads_outside(call.name):
             # Whatever the call brought in is in the chat now, so a shared pad it writes
             # later, this turn or after, is marked (agent/outside_text.py).
