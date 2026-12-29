@@ -192,6 +192,12 @@ fade-in. Now:
   Effects that react to the music's loudness and bands (`window.__audio`) read one play of the
   file by video time, so past the first seam they follow the wrong part of the song.
 
+**Several songs in one video (2026-12-28).** `video_assets more_audio` gathers up to five songs
+to follow the soundtrack, named `track2…` (beats, bars and `body_s` measured like the track; only
+the soundtrack's audio data drives a page's audio reactions). The recipes and `with_track` play
+them in turn and round again, a recipe's untold length runs through all of them (each join
+crossed inside the music), and the mix crosses each song into the next on its own bars.
+
 **M3, next:** real asks through the debug console (a narrated story over an ACE-Step track,
 an owner MP3 music video, a hand-written page), heard on the owner's phone, and carve if it
 earns its cost.

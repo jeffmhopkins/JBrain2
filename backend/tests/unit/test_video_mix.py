@@ -867,3 +867,63 @@ def test_crossfade_curves_hold_the_power() -> None:
     inside = times < 4.0
     power = 10 ** (rising[inside] / 10) + 10 ** (falling[inside] / 10)
     assert np.allclose(power[1:], 1.0, atol=1e-6)
+
+
+def test_one_song_crossfades_into_another_inside_both() -> None:
+    page = _page(
+        '<audio id="track" src="assets/a.mp3" data-start="0" data-duration="60"></audio>'
+        '<audio id="track2" src="assets/b.flac" data-start="60" data-duration="40"></audio>'
+    )
+    a, b = _song(60, 8, 15), _song(80, 4, 10)
+    out, report = mix_page(page, {"assets/a.mp3": a, "assets/b.flac": b})
+    two = _bed(out, "track2")
+    assert float(two["data-media-start"]) == pytest.approx(mix.bed_body(b)[0], abs=0.01)
+    assert float(_bed(out, "track")["data-duration"]) == pytest.approx(mix.bed_body(a)[1], abs=0.01)
+    assert _gaps(out) == [] and _music_end(out) == pytest.approx(100, abs=0.05)
+    assert any("track2: crossfades in from track" in line for line in report.lines)
+
+
+def test_a_recipe_of_two_songs_ends_on_the_last_songs_own_ending() -> None:
+    from jbrain.video.recipes import build_recipe
+
+    a, b = _song(100, 8, 15), _song(80, 6, 12)
+    bars_a = [round(0.3 + 2.1 * i, 2) for i in range(48)]
+    bars_b = [round(0.7 + 1.9 * i, 2) for i in range(42)]
+    manifest = {
+        "pictures": [
+            {
+                "name": f"p{i}.jpg",
+                "sha256": "c" * 64,
+                "media_type": "image/jpeg",
+                "width": 4,
+                "height": 3,
+            }
+            for i in range(4)
+        ],
+        "clips": [],
+        "narration": [],
+        "track": {
+            "name": "a.mp3",
+            "sha256": "a" * 64,
+            "duration_s": 100,
+            "bpm": 114,
+            "body_s": list(mix.bed_body(a)),
+        },
+        "more_tracks": [
+            {
+                "name": "b.flac",
+                "sha256": "b" * 64,
+                "duration_s": 80,
+                "bpm": 126,
+                "body_s": list(mix.bed_body(b)),
+            }
+        ],
+    }
+    page = build_recipe("slideshow", {}, manifest, width=640, height=360).html
+    out, _ = mix_page(
+        page,
+        {"assets/a.mp3": a, "assets/b.flac": b},
+        bars={"assets/a.mp3": bars_a, "assets/b.flac": bars_b},
+    )
+    assert "-again" not in out
+    assert _gaps(out) == []

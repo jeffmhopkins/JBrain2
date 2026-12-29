@@ -464,9 +464,9 @@ def _names(manifest: dict[str, Any] | None) -> list[str]:
         for entry in manifest.get(key) or []:
             if isinstance(entry, dict) and entry.get("name"):
                 names.append(str(entry["name"]))
-    track = manifest.get("track")
-    if isinstance(track, dict) and track.get("name"):
-        names.append(str(track["name"]))
+    for track in [manifest.get("track"), *(manifest.get("more_tracks") or [])]:
+        if isinstance(track, dict) and track.get("name"):
+            names.append(str(track["name"]))
     return names
 
 

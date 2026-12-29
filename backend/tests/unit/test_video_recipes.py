@@ -961,3 +961,43 @@ def test_crossfade_s_with_push_and_clips() -> None:
     # No clip's shot outlasts the clip, with half a blend counted on each blended side.
     for shot in _shot_data(page.html)[1:]:
         assert cast(float, shot[1]) <= 6.0
+
+
+def _song(name: str, duration: float, body: tuple[float, float] | None = None) -> dict[str, object]:
+    song = {**_track(duration), "name": name}
+    song.pop("audio_data_sha256")
+    if body is not None:
+        song["body_s"] = list(body)
+    return song
+
+
+def test_songs_after_the_track_play_in_turn_then_round_again() -> None:
+    manifest = _manifest(track=_track(40))
+    manifest["more_tracks"] = [_song("track2.flac", 30)]
+    page = build_recipe("slideshow", {"seconds": 120}, manifest, width=640, height=360)
+    plays = re.findall(r'<audio id="track\d*" src="assets/([^"]*)"', page.html)
+    assert plays == ["track.mp3", "track2.flac", "track.mp3", "track2.flac"]
+
+
+def test_an_untold_length_runs_through_every_song_less_their_fades() -> None:
+    manifest = _manifest(track={**_track(100), "body_s": [5.0, 90.0]})
+    manifest["more_tracks"] = [_song("track2.flac", 80, (6.0, 70.0))]
+    page = build_recipe("slideshow", {}, manifest, width=640, height=360)
+    # The first song up to its fade-out, the second from its fade-in to its end, less the
+    # crossfade between them, a bar of each and a second for the mix moving it onto the bar.
+    assert page.duration_s == pytest.approx(90 + (80 - 6) - (4 + 2 * 240 / 96 + 1))
+
+
+def test_a_title_card_or_visualizer_stays_on_the_first_song() -> None:
+    manifest = _manifest(track=_track(100))
+    manifest["more_tracks"] = [_song("track2.flac", 200)]
+    card = build_recipe("title_card", {"title": "Hi"}, manifest, width=640, height=360)
+    assert card.duration_s == 100
+
+
+def test_an_unplayable_song_is_left_out_and_the_track_still_plays_first() -> None:
+    manifest = _manifest(track=_track(40))
+    manifest["more_tracks"] = [{"name": "track2.mp3"}, _song("track3.flac", 30)]
+    page = build_recipe("slideshow", {"seconds": 70}, manifest, width=640, height=360)
+    plays = re.findall(r'<audio id="track\d*" src="assets/([^"]*)"', page.html)
+    assert plays == ["track.mp3", "track3.flac"]
