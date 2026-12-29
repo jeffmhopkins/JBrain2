@@ -42,6 +42,7 @@ import {
   GaugeIcon,
   GlobeIcon,
   GraphIcon,
+  GridIcon,
   ImageIcon,
   LayersIcon,
   LinkIcon,
@@ -101,7 +102,8 @@ export type LauncherTarget =
   | "minecraft"
   | "jshare"
   | "cards"
-  | "food";
+  | "food"
+  | "widgets";
 
 interface Tile {
   title: string;
@@ -170,6 +172,8 @@ const TILES: Tile[] = [
   { title: "Endpoints", icon: <PinIcon size={24} />, target: "endpoints" },
   { title: "Workflow", icon: <ZapIcon size={24} />, target: "automations" },
   { title: "Tasks", icon: <CheckSquareIcon size={24} />, target: "tasks" },
+  // The box-wide widget library, its own door rather than a row on Tasks (owner, 2026-12-29).
+  { title: "Widgets", icon: <GridIcon size={24} />, target: "widgets" },
   { title: "Data", icon: <DatabaseIcon size={24} />, target: "data" },
   // The family's Bedrock server, lifted off Ops into its own screen the way Data was:
   // the waves after M1 (world slots, backups, remote play) all land there.

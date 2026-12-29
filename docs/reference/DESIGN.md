@@ -2746,8 +2746,9 @@ Cancel; **Widgets** (*2 of 5*), titled **Widgets not watched** while any watch s
 widgets no watch runs, so a watched one shows once, each a 64-wide thumbnail, *Data as of …* and
 **↻ Run**, the row opening the card's controls sheet. The footnote starts *Tap a watch to jump to where
 you set it up in the chat.* when a watch shows. The Tasks page gets a green **Watching N** chip whose
-filter draws the same cards, each with *in <chat>*, and the same jump. The Tasks page has a *Widget library* row that opens Library B
-(`widget_library_save` section below); the chat's tab has no add, since Dave adds. A chat not yet saved shows a
+filter draws the same cards, each with *in <chat>*, and the same jump. The launcher's **Widgets** tile opens Library B
+(`widget_library_save` section below; it was a row on Tasks until the owner gave it its own door,
+2026-12-29); the chat's tab has no add, since Dave adds. A chat not yet saved shows a
 one-line empty state in Settings.
 
 **Artifacts panel** (`agent/ArtifactsPanel`, `.art-*`). Per conversation: it is
@@ -4433,6 +4434,11 @@ own frame reads as a bug:
   shot at its own content height, so a short card is short. A guessed height leaves a band of
   empty ground inside the frame, which is the same second-rectangle failure by another route. The
   gutter is the page's (`pad`, default 28) so the markup needs no padded outer `<div>` either.
+- **A widget's card runs edge to edge.** A widget renders with `bleed`: when its markup is one
+  element painting its own ground (a background color or image, or a picture), the sidecar drops
+  the gutter, since around a dark photo card it was a band of `--surface` that read as a frame
+  once the picture opened full screen on the black `Lightbox` (owner, 2026-12-29). Bare text or
+  several blocks keep the gutter. `widget.tool` tells Dave to pad the card's text himself.
 
 The tool contract states the matching rule for the markup: no outer border, panel, radius or
 shadow around the whole page. Inside that, the render is free — it is an image, and unlike the
@@ -5040,8 +5046,8 @@ now**; when the name is the library's already, an amber line and **Replace it** 
 Answered, it folds to a receipt line: *Saved to the library · Where's the ISS. Ask Dave in any
 chat to add it.* or *Not saved · … stays in this chat only*; a stale card's 409 shows its words.
 
-**Library B** (`agent/WidgetLibrary.tsx`, `.wl-*`, a `runs-screen` over the Tasks page, opened by
-its *Widget library* row, `.task-libline`): back, *Widget library*, *N saved*; a search field
+**Library B** (`agent/WidgetLibrary.tsx`, `.wl-*`, a `runs-screen` card of its own, opened by
+the launcher's **Widgets** tile): back, *Widget library*, *N saved*; a search field
 (`.wl-srch`, ranked as Dave's `library_find` ranks, so loose words and a typo find it), topic
 chips (the Tasks page's `.task-chip`), and one card of rows (`.wl-row`, each one button): a
 64-wide thumbnail of the widget's last picture, the title with a steel topic pill, the description,

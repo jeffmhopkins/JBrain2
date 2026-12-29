@@ -1,4 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
+import { WidgetLibraryPage } from "./agent/WidgetLibrary";
 import { setTranscriptOwner } from "./agent/transcriptCache";
 import { pushedWatch, requestWatchJump } from "./agent/watchJump";
 import { type Principal, type SearchResult, api, setUnauthorizedHandler } from "./api/client";
@@ -130,7 +131,8 @@ type Card =
   | "jshare"
   | "cards"
   | "food"
-  | "vitals";
+  | "vitals"
+  | "widgets";
 
 // Automations, Tasks, Image, Radio and Coder bring their own full-screen overlay (own
 // back bar + slide-in), so they render outside the shared subscreen TopBar wrapper —
@@ -149,6 +151,7 @@ const SCREEN_TITLES: Record<
     | "jpanel"
     | "endpoints"
     | "food"
+    | "widgets"
   >,
   string
 > = {
@@ -196,6 +199,7 @@ const OVERLAY_CARDS: ReadonlySet<Card> = new Set<Card>([
   "jpanel",
   "endpoints",
   "food",
+  "widgets",
 ]);
 
 /** Where back from a chat a card handed a session to climbs to. */
@@ -897,6 +901,7 @@ export function App() {
         card !== "petcontrol" &&
         card !== "jpanel" &&
         card !== "endpoints" &&
+        card !== "widgets" &&
         card !== "coder" &&
         card !== "jlaunch" &&
         card !== "food" && (
@@ -1129,6 +1134,13 @@ export function App() {
               setOpenSession({ id: sessionId, agent });
             }}
           />
+        </Settle>
+      )}
+
+      {/* The widget library brings its own full-screen page and back bar. */}
+      {card === "widgets" && (
+        <Settle className="settle-layer">
+          <WidgetLibraryPage onClose={climbFromCard} />
         </Settle>
       )}
 

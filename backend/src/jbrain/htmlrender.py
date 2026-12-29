@@ -112,12 +112,15 @@ class HtmlRenderClient:
         pad: int = 0,
         wait_ms: int = 0,
         scale: float = 1.0,
+        bleed: bool = False,
     ) -> Rendered:
         """Render `html` at `width` and return the PNG with its real dimensions.
 
         `height` pins the page to exactly that many CSS pixels; omitting it measures the
         content and shoots that. Transparent by default because the canvas caller
-        composites the result over a photograph it must not send to a browser."""
+        composites the result over a photograph it must not send to a browser. `bleed`
+        drops `pad` when the markup is one card painting its own ground, so it runs to the
+        image's edges (a widget's card)."""
         if not self._base_url:
             raise HtmlRenderError("the HTML renderer is not configured on this instance")
         if not html.strip():
@@ -142,6 +145,9 @@ class HtmlRenderClient:
             "wait_ms": wait_ms,
             "scale": scale,
         }
+        if bleed:
+            # Sent only when asked, so a sidecar from before it is never handed a new field.
+            payload["bleed"] = True
         try:
             async with httpx.AsyncClient(timeout=_TIMEOUT, transport=self._transport) as client:
                 resp = await client.post(f"{self._base_url}/render", json=payload)
