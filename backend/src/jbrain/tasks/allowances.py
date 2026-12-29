@@ -88,6 +88,8 @@ TOOL_GROUPS: dict[str, frozenset[str]] = {
             "stop_video",
             "check_video",
             "read_video",
+            "puppets",
+            "generate_puppet",
         }
     ),
     "reminders": frozenset({"reminder", "future_task"}),

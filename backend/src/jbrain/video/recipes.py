@@ -22,8 +22,8 @@ import html as htmllib
 import json
 import math
 import re
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from html.parser import HTMLParser
 from string import Template
 from typing import Any, TypeGuard
@@ -145,6 +145,8 @@ class _Assets:
     narration: list[dict[str, Any]]
     # The songs that follow the track, in order, when the video outruns it.
     more_tracks: tuple[dict[str, Any], ...] = ()
+    # The owner's saved puppets the caller looked up by id, for the puppet recipe.
+    cast: Mapping[str, puppets.Puppet] = field(default_factory=dict)
 
 
 def _songs(track: dict[str, Any] | None, more: object) -> list[tuple[str, float]]:
@@ -1674,8 +1676,13 @@ def _chart_story(params: dict[str, object], assets: _Assets, f: _Frame) -> tuple
 
 def _puppet(params: dict[str, object], assets: _Assets, f: _Frame) -> tuple[str, float]:
     p = _Params("puppet", params, ["puppet", "background", "title", "seconds"])
-    names = puppets.builtins()
-    key = p.choice("puppet", tuple(names), "tom")
+    names = {**assets.cast, **puppets.builtins()}
+    key = params.get("puppet", "tom")
+    if not isinstance(key, str) or key not in names:
+        raise RecipeError(
+            f"puppet must be {' or '.join(puppets.builtins())}, or a saved puppet's id from the"
+            " puppets tool."
+        )
     if not assets.narration:
         raise RecipeError("puppet speaks the narration; gather narration lines first.")
     title = p.text("title", limit=MAX_TITLE)
@@ -1733,14 +1740,16 @@ def build_recipe(
     *,
     width: int,
     height: int,
+    cast: Mapping[str, puppets.Puppet] | None = None,
 ) -> RecipePage:
-    """The page for `recipe`, filled from `params` and the chat's asset manifest."""
+    """The page for `recipe`, filled from `params` and the chat's asset manifest. `cast` is
+    the owner's saved puppets, by id, that a presenter or the puppet recipe may name."""
     if recipe not in RECIPES:
         raise RecipeError(f"There is no {recipe!r} recipe; the recipes are {', '.join(RECIPES)}.")
     if not (64 <= width <= 4096 and 64 <= height <= 4096):
         raise RecipeError("The video size must be between 64 and 4096 pixels a side.")
     frame = _Frame(width, height, min(width, height) / 100)
-    assets = _assets(manifest)
+    assets = replace(_assets(manifest), cast=dict(cast or {}))
     if params is not None and not isinstance(params, dict):
         raise RecipeError(f"params for {recipe} must be an object.")
     params = dict(params or {})
@@ -1754,7 +1763,9 @@ def build_recipe(
         if recipe == "puppet":
             raise RecipeError("puppet is already a talking character; it takes no presenter.")
         try:
-            page = puppets.with_presenter(page, presenter, {"narration": assets.narration})
+            page = puppets.with_presenter(
+                page, presenter, {"narration": assets.narration}, assets.cast
+            )
         except (puppets.PresenterError, puppets.RigError) as exc:
             raise RecipeError(str(exc)) from None
     if look is not None:

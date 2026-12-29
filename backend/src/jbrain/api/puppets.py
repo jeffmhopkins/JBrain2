@@ -30,7 +30,7 @@ from jbrain.api.panel_agent import Voice
 from jbrain.db.session import SessionContext
 from jbrain.llm import LlmRouter, local_catalog
 from jbrain.video import narration as speech
-from jbrain.video import puppet_store, puppets
+from jbrain.video import puppet_gen, puppet_store, puppets
 from jbrain.video.puppet_gen import WORDS_MAX, DrawError, draw
 from jbrain.video.puppet_store import PuppetLimit, PuppetRepo, StoredPuppet
 
@@ -188,7 +188,7 @@ async def generate(
     """Start drawing a puppet; poll `GET /puppets/jobs/{job_id}` for the draft."""
     ctx = ctx_for(principal)
     jobs = _jobs(request)
-    if any(j.status == "drawing" for j in jobs.values()):
+    if puppet_gen.drawing() or any(j.status == "drawing" for j in jobs.values()):
         raise HTTPException(status_code=409, detail="a puppet is already being drawn")
     # Claimed before the first await, so a second tap arriving meanwhile sees it.
     job = DrawJob(id=uuid.uuid4().hex, words=body.words)

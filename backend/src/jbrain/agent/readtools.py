@@ -73,6 +73,7 @@ from jbrain.agent.presencetools import build_presence_handlers
 from jbrain.agent.pronunciationtools import build_pronunciation_handlers, lexicon_store
 from jbrain.agent.proposals import ProposalRepo
 from jbrain.agent.proposaltools import build_intake_link_handlers, build_proposal_handlers
+from jbrain.agent.puppettools import OPTIONAL_PUPPET_TOOLS
 from jbrain.agent.remindertools import ReminderRepo, build_reminder_handlers
 from jbrain.agent.replytools import build_reply_write_handlers
 from jbrain.agent.reporttools import build_report_handlers
@@ -1595,6 +1596,7 @@ def build_registry(
             | OPTIONAL_SDR_TOOLS
             | OPTIONAL_VIDEO_TOOL
             | OPTIONAL_VIDEO_MAKE_TOOLS
+            | OPTIONAL_PUPPET_TOOLS
             | OPTIONAL_VIDEO_WATCH_TOOL
             | OPTIONAL_STREAM_TOOL
             | OPTIONAL_GRAB_TOOL

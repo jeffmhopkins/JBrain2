@@ -1,6 +1,6 @@
 # Talking puppets — build plan
 
-> **Status:** In progress · **Last verified:** 2026-12-29 · **Waves:** P0✅ P1✅ P2🟡 P3◻️ P4◻️
+> **Status:** In progress · **Last verified:** 2026-12-29 (P2b: the agent tools and saved puppets in videos) · **Waves:** P0✅ P1✅ P2🟡 P3◻️ P4◻️
 
 The owner wants a character that speaks the owner's narration in the videos Jerv makes, and asked
 for a puppet look over a lifelike talking head (2026-12-29: "a puppet might be the best
@@ -141,16 +141,20 @@ a test until the owner has tried it.
   test-speak
   (speaks a line in the puppet's voice through Kokoro and Rhubarb and returns the WAV and
   cues).
-- **Agent tools.** `puppets` lists or gets characters. Per the project rule it has
-  `show`: `show=false` returns data only, and `show=true` posts a small picker card.
-  `generate_puppet` is the generator above. It also takes `show`: `show=true` posts a card
-  with the new puppet talking and Keep and Try again buttons, and `show=false` returns the
-  draft's id and details so Jerv can use it in a video without a card. Both tools go to Jerv,
-  not to the panel or GrowBot personas.
+- **Agent tools** (`agent/puppettools.py`). `puppets` lists characters, Tom and Scout first,
+  then the kept ones (the day's drafts with `drafts=true`), or gets one by id.
+  `generate_puppet` is the generator above. It saves its drawing as a draft and hands back
+  the draft's id and details, so Jerv can use it in a video at once. Its drawing shares the
+  screen's one-at-a-time hold on the model (`puppet_gen.DrawBusy`). Both return data only
+  for now. When P3 gives them cards (a small picker, and the new puppet talking with Keep and
+  Try again), each gains `show`, with `show=false` still data only, per the project rule.
+  Both go to Jerv, not to the panel or GrowBot personas, and only where videos are made.
 - **In videos.** `make_video`'s slideshow, parallax and chart_story recipes (the ones that play
   narration; a title card plays none) take
   `presenter: {puppet, corner, size}`, and a new `puppet` recipe makes a full-frame talking
-  character over a background. The recipe embeds the rig and the narration's cues; the
+  character over a background. `puppet` is Tom, Scout or a saved puppet's id, drafts too; the
+  video tools look the id up on the RLS-scoped session and hand it to the recipe as `cast`,
+  so Tom and Scout can never be stood in for. The recipe embeds the rig and the narration's cues; the
   page's outline lists the presenter, so `check_video` names it. A hand-written page takes one
   too, through `check_video draft_id presenter` (`puppets.add_presenter`): the box goes last
   inside the composition root and the mount runs after the page's scripts, on the timeline the
@@ -175,8 +179,8 @@ a test until the owner has tried it.
   (`video/puppet_gen.py`, `puppet_draw.prompt`, its own `puppet.draw` route so the model is a
   pick in LLM settings, and a per-call `model` for the measurement), and `/api/puppets` (list,
   get, generate as a polled job, keep and rename, delete, and `say`, a typed line in the
-  puppet's voice with its cues). Still to come: the two agent tools, recipes taking a generated puppet, and the
-  measurement.
+  puppet's voice with its cues). Then (P2b) the two agent tools, data only, and recipes and
+  `check_video`'s presenter taking a saved puppet's id. Still to come: the measurement.
 - **P3 — the Puppets screen.** Mock E in the PWA from a launcher tile: preview, Generate, Keep
   or Try again, the saved strip with rename and delete, and a **Say something** box under the
   puppet: any typed line is spoken in that puppet's voice through Kokoro and Rhubarb and played

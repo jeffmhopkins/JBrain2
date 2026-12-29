@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import replace
 
 import pytest
 
@@ -251,7 +252,7 @@ def test_a_presenter_goes_on_in_its_corner_and_talks() -> None:
     [
         (3, "object"),
         ({"puppet": "tom", "hat": 1}, "does not take hat"),
-        ({"puppet": "bob"}, "one of tom, scout"),
+        ({"puppet": "bob"}, "tom or scout, or a saved"),
         ({"puppet": "tom", "corner": "middle"}, "corner"),
         ({"puppet": "tom", "size": 2}, "size"),
         ({"puppet": "tom", "size": True}, "size"),
@@ -333,6 +334,37 @@ def test_recipes_take_a_presenter_and_say_why_not() -> None:
         build_recipe(
             "title_card", {"title": "Hi", "presenter": "tom"}, manifest, width=640, height=360
         )
+
+
+def test_a_saved_puppet_plays_in_the_recipes_by_its_id() -> None:
+    _, manifest = _page()
+    kelp = replace(pp.builtins()["scout"], key="9f1c", name="Captain Kelp", locked=False)
+    cast = {"9f1c": kelp}
+    full = build_recipe("puppet", {"puppet": "9f1c"}, manifest, width=640, height=360, cast=cast)
+    assert 'data-text="Captain Kelp"' in full.html
+    steps = [{"title": "Books", "labels": ["a", "b"], "values": [1, 2]}]
+    corner = build_recipe(
+        "chart_story",
+        {"steps": steps, "presenter": {"puppet": "9f1c"}},
+        manifest,
+        width=640,
+        height=360,
+        cast=cast,
+    )
+    assert 'data-scene="presenter" data-text="Captain Kelp"' in corner.html
+    # Without the lookup the id is no puppet, and the sentence says where ids come from.
+    with pytest.raises(RecipeError, match="saved puppet's id from the puppets tool"):
+        build_recipe("puppet", {"puppet": "9f1c"}, manifest, width=640, height=360)
+    with pytest.raises(RecipeError, match="saved puppet's id"):
+        build_recipe("puppet", {"puppet": 3}, manifest, width=640, height=360, cast=cast)
+    # A saved puppet can never stand in for Tom.
+    fake_tom = {"tom": kelp}
+    assert pp.presenter_spec("tom", fake_tom)[0].name == "Tinker Tom"
+
+
+def test_wanted_reads_the_puppet_a_presenter_names() -> None:
+    assert pp.wanted("tom") == "tom" and pp.wanted({"puppet": "9f1c"}) == "9f1c"
+    assert pp.wanted({"puppet": 3}) is None and pp.wanted(None) is None
 
 
 # --- the fence, against what a review found ---------------------------------------------------

@@ -14,7 +14,8 @@ import io
 import re
 import uuid
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -42,8 +43,9 @@ from jbrain.agent.videomaketools import (
 )
 from jbrain.db.session import SessionContext
 from jbrain.models.video import VideoAssets, VideoDraft
-from jbrain.video import render
+from jbrain.video import puppets, render
 from jbrain.video.audio_data import jb_fx_reference
+from jbrain.video.puppet_store import StoredPuppet
 from jbrain.video.recipes import RecipeError, RecipePage
 from jbrain.video.render import VideoBusyError, VideoRenderService
 from jbrain.videorender import VideoRenderClient
@@ -205,7 +207,35 @@ class Rig:
         return started, status
 
 
-def _rig(*, url: str = "http://videorender", narrations: NarrationJobs | None = None) -> Rig:
+class FakePuppets:
+    """The owner's saved puppets, by id, as `PuppetRepo.get` hands them back."""
+
+    def __init__(self) -> None:
+        self.rows: dict[str, StoredPuppet] = {}
+        self.asked: list[str] = []
+
+    def add(self, name: str = "Captain Kelp") -> str:
+        key = str(uuid.uuid4())
+        tom = puppets.builtins()["tom"]
+        self.rows[key] = StoredPuppet(
+            puppet=replace(tom, key=key, name=name, locked=False),
+            prompt="a seaweed captain",
+            kept=False,
+            created_at=datetime.now(UTC),
+        )
+        return key
+
+    async def get(self, ctx: object, puppet_id: str) -> StoredPuppet | None:
+        self.asked.append(puppet_id)
+        return self.rows.get(puppet_id)
+
+
+def _rig(
+    *,
+    url: str = "http://videorender",
+    narrations: NarrationJobs | None = None,
+    saved: FakePuppets | None = None,
+) -> Rig:
     sidecar = Sidecar()
     blobs = MemBlobs()
     videos, assets, drafts, pad = FakeVideos(), Assets(), Drafts(), FakePad()
@@ -230,6 +260,7 @@ def _rig(*, url: str = "http://videorender", narrations: NarrationJobs | None = 
         videos=videos,  # type: ignore[arg-type]
         pad=pad,  # type: ignore[arg-type]
         narrations=narrations,
+        puppet_repo=saved or FakePuppets(),  # type: ignore[arg-type]
     )
     return Rig(tools, service, sidecar, videos, assets, drafts, blobs, pad)
 
@@ -238,9 +269,24 @@ def _rig(*, url: str = "http://videorender", narrations: NarrationJobs | None = 
 def recipe_calls(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     calls: list[dict[str, Any]] = []
 
-    def fake(recipe: str, params: dict, manifest: dict | None, *, width: int, height: int):
+    def fake(
+        recipe: str,
+        params: dict,
+        manifest: dict | None,
+        *,
+        width: int,
+        height: int,
+        cast: dict | None = None,
+    ):
         calls.append(
-            {"recipe": recipe, "params": params, "manifest": manifest, "size": (width, height)}
+            {
+                "recipe": recipe,
+                "params": params,
+                "manifest": manifest,
+                "size": (width, height),
+            }
+            # Only a call that named a saved puppet carries one, so the rest compare as before.
+            | ({"cast": cast} if cast else {})
         )
         if params.get("bad"):
             raise RecipeError("bad is not a slideshow option; use order or title.")
@@ -897,6 +943,40 @@ async def test_a_presenter_joins_a_hand_written_draft() -> None:
     assert 'data-scene="presenter"' in page and "JBPuppet.mount(tl," in page
     refused = await rig.call("check_video", {"html": PAGE, "presenter": "tom"})
     assert "presenter goes with a draft_id" in refused
+
+
+async def test_a_saved_puppet_presents_by_its_id() -> None:
+    saved = FakePuppets()
+    kelp = saved.add()
+    rig = _rig(saved=saved)
+    voice = '<audio src="assets/n1.wav" data-audio-group="voiceover" data-start="1"'
+    voice += ' data-duration="3"></audio>'
+    voice += "<script>window.__timelines = {main: gsap.timeline({paused: true})};</script>"
+    await rig.call("check_video", {"html": PAGE.replace(">two</div>", f">two</div>{voice}")})
+    (draft,) = rig.drafts.rows.values()
+    gone = await rig.call(
+        "check_video", {"draft_id": str(draft.id), "presenter": str(uuid.uuid4())}
+    )
+    assert "a saved puppet's id from the puppets tool" in gone and "Nothing was changed." in gone
+    out = await rig.call("check_video", {"draft_id": str(draft.id), "presenter": kelp})
+    assert out.startswith(f"Draft {draft.id} stored.")
+    page = rig.blobs.data[draft.html_sha256].decode()
+    assert 'data-text="Captain Kelp"' in page
+    # Tom and Scout, and words that are no id, are never looked up.
+    await rig.call("check_video", {"draft_id": str(draft.id), "presenter": "bob"})
+    assert saved.asked.count(kelp) == 1 and "bob" not in saved.asked
+
+
+async def test_a_recipe_gets_the_saved_puppets_it_names(recipe_calls: list) -> None:
+    saved = FakePuppets()
+    kelp = saved.add()
+    rig = _rig(saved=saved)
+    rig.assets.add({"pictures": [], "clips": [], "narration": [], "track": None})
+    await rig.call("check_video", {"recipe": "puppet", "params": {"puppet": kelp}})
+    await rig.call("make_video", {"recipe": "slideshow", "params": {"presenter": {"puppet": kelp}}})
+    await rig.call("make_video", {"recipe": "slideshow", "params": {"presenter": "tom"}})
+    assert [set(c.get("cast", ())) for c in recipe_calls] == [{kelp}, {kelp}, set()]
+    assert recipe_calls[0]["cast"][kelp].name == "Captain Kelp"
 
 
 async def test_a_find_must_occur_exactly_once_and_nothing_lands_otherwise() -> None:

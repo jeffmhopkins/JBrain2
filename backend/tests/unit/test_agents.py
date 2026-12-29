@@ -158,6 +158,8 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "stop_video",
             "check_video",
             "read_video",
+            "puppets",
+            "generate_puppet",
             "watch_video",
             "analyze_stream",
             # The radio: tune the owner's USB SDR, release it, log APRS. jerv is the only

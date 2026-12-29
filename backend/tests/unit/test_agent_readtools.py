@@ -1775,10 +1775,23 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # video is this page's (into_video_id when two fit), and a changed root renders whole.
         # v10: slideshow's motion pan and crossfade_s, and when to pick them for slow music.
         # v12: a hand-written draft takes a presenter through check_video.
+        # v13: a presenter or the puppet recipe takes a saved puppet's id.
         "make_video.tool": (
             "make_video",
-            12,
-            "6b182f9639e5cf5d55b0253bf573f2489befff5dc277c810c579f2509de58308",
+            13,
+            "df79005429fe7353de0d827038d946ad7055efc45454f24bd0eaed9f9f59fe49",
+        ),
+        # The puppets a video can put on screen talking, and drawing a new one as a draft
+        # (PUPPETS_PLAN.md §4). Data only, no card yet.
+        "puppets.tool": (
+            "puppets",
+            1,
+            "36f3d57bb2c87d54bafbb95a9ce61d2425e3f90acd782c5a576c7c8f3459631a",
+        ),
+        "generate_puppet.tool": (
+            "generate_puppet",
+            1,
+            "b9690822ff4e1829f5f432b888a438f501885e844669ec8809dfb6309fbbfc6e",
         ),
         # Where a render started in the chat stands, checked while the turn does other work.
         # v2: waits with wait_s until the render ends. v3: a made video's `audio` (loudness,
