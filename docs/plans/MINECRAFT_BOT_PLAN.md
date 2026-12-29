@@ -995,16 +995,159 @@ picture needs B3, so until B3 lands the preview is the text layers alone.
     B2's caps);
   - the eval's numbers are written here.
 
-### B3 — Vision: does a picture help?
+### B3 — The camera: our own renderer, the bot's view, and time-lapses (owner, 2026-12-29)
 
-The bot has no camera, so the pictures are drawn from world data:
+Owner's ask: "a way to capture a picture every x seconds and record video of the bot's
+actions … a time lapse", rendered by our own engine ("let's try our own rendering
+engine"), and "allowing the llm to view a camera POV view if it wants".
 
-- **A map tile**: the existing map renderer (`mapping.py`) cropped to 64 blocks around the
-  bot, with the bot and mobs marked, attached to `bot_observe` when the model asks to look.
-- **A first-person sketch**: a coarse view rendered from the block data in front of the bot
-  (column heights and block colors from `blockcolors.py`). Built only if the map tile helps.
-- Tool results can already carry pictures (`ToolOutput.images`). **Measure** the B2 goals with and without pictures (success,
-  steps, tokens), keep pictures on only where they win, and write the numbers here.
+The server has no camera and Bedrock has no Linux client, so the box draws its own
+frames from block data the bot reads live. One renderer makes three things: a picture
+the model asks for, the frames of a goal's time-lapse, and a picture the owner asks for.
+
+**What the bot sends (pack and wrapper).**
+- A `look {ahead, side, up, down}` **op**. Like `observe`, it runs while a verb is
+  going and is never refused `busy`, so a time-lapse frame can be taken in the middle of
+  a long `collect`. It is not in `VERBS`. One look runs at a time; a second is refused.
+- It reads a box that leans toward the bot's facing: by default 32 ahead, 8 behind,
+  12 to each side, 6 down and 10 up (41 × 17 × 25, about 17,000 blocks); at most 48
+  ahead and 25,600 blocks. It reads at most 1,024 `getBlock`s a tick (about 17 ticks for
+  the default box, at most 25), so the server never stalls. An unloaded block or one past the build height counts as air.
+- Beside the box: the bot's position, facing and pitch, the time of day, and the mobs
+  and players in the box by kind and position only. **No name, name tag, chat or sign
+  text**: a sim test holds the entity list to that.
+- The box goes back y-major as a palette and one run string: a palette character (one
+  of the 57 printable ASCII characters that is not a base36 digit, `"` or `\`), then a
+  lowercase base36 length when over 1. At most 57 palette ids: past that the rarest go
+  out as `other` (a neutral color), and a view never fails for it. Each part is at most
+  `VIEW_PART_MAX` characters (`bot_rules.js`, 1,700 to start), at most 32 parts, or the
+  look is refused `too varied`. Estimated on synthetic terrain, the default box is 2 to
+  4 parts.
+- Parts are `{"ev":"view", id, part, of, …}` lines. They get their own strict pattern in
+  `bds.py` (the same full BDS prefix as `_BOT_LINE`) and their own bounded store,
+  `botverbs.Views`: a few views, a part cap, a byte cap and the results' TTL. It takes
+  parts only for an outstanding `look` id the wrapper issued. A view counts only once its
+  last part has arrived and every field checks out (palette ids, run lengths that fill
+  the box, coordinates in range). The `look` result line (`ev:"bot"`, `done`) follows
+  the last part.
+- View parts never fill the log: `_record` keeps them out of `_lines` (the debug
+  `/logs` ring), out of command replies and out of the printed container log, and keeps
+  a one-line stub instead (`[jbrain] view v… part 3/5, 1,700 chars`).
+- The wrapper adds each palette id's flat color from `blockcolors.color` (and `CLEAR`
+  for see-through blocks) to the view it serves on `GET /bot/view/{id}`. So the backend
+  needs no color table of its own.
+- **B3a's box check:** the longest `console.log` line BDS passes uncut (2k, 4k, 8k). If
+  longer lines survive, parts grow and there are fewer of them. Written here and in
+  `MINECRAFT_HOME_TEST.md`.
+
+**The renderer (backend, `jbrain/minecraft/render.py`).**
+- A vectorized numpy ray caster (DDA through the box's grid) and Pillow. It shades the
+  first solid face by its side (top, north/south, east/west). Fluids and glass are
+  see-through with a tint. A ray that leaves the box draws sky or fog, never a void.
+- Time of day tints the sky and lowers brightness to a floor of about 60%, never to
+  dark. The renderer has no torch light, and night work (B2b) must still show.
+- **POV camera:** from the bot's eyes, along its facing and pitch, 70° wide, 384 × 216.
+  **Chase camera:** behind and above the bot, looking at it, 640 × 360. Underground or
+  indoors it pulls in to the first open cell between the bot and its spot, and blocks
+  more than 2 over the bot's head between the camera and the bot are cut away. So a
+  strip mine's frames show the bot, not stone.
+- The bot is a simple box with a marker; mobs and players are small colored boxes.
+- It runs in the api with `asyncio.to_thread`, one render at a time, with a time cap.
+  Measured on synthetic boxes: POV 0.02–0.04 s, chase 0.26–0.30 s; textures may double
+  it. At a frame every 10 s that is under 5% of a core. The sidecar shares a 2 GB
+  container with BDS's tick and has no numpy, so it never renders.
+
+**Textures.**
+- Faces use Bedrock's own block textures where the box has them, and the view's flat
+  colors where it doesn't. Mojang publishes the textures in `Mojang/bedrock-samples`
+  under the Minecraft EULA, so they are **never committed to this repo**. Tests use
+  synthetic 16 × 16 PNGs, never Mojang's.
+- The sidecar downloads one pinned `bedrock-samples` tag's tarball (sha256-pinned, and
+  large, so streamed with stdlib `tarfile`, never unpacked whole) into its data volume, on install and on Ops → Update,
+  as it does BDS. It keeps only `textures/blocks/`, `blocks.json` and
+  `terrain_texture.json`, and serves them on `GET /bot/textures`.
+- The backend maps blocks to face textures with those two JSON files. It crops a
+  flipbook's first frame (water, lava, magma) and tints grass, leaves, vines and water
+  with the plains tint, as the wreck spike's `spikes/minecraft-spawn-wreck/prep_tex.py`
+  does. It caches the result through the storage abstraction.
+- `GET /minecraft` reports `textures: ok|missing|failed`, and a debug route fetches
+  them again. A box without them still renders, in flat colors.
+
+**The model's view: `bot_look`.**
+- A tool that sends `look`, renders the POV and answers with the picture
+  (`ToolOutput.images`) and one line on what the view holds (blocks of note, mobs).
+  Qwen4 reads images natively. The tool shows nothing in the chat, so it needs no
+  data-only option.
+- A `.tool` sidecar, in `TOOL_VERBS` and the `minecraft_bot` profile, and in
+  `toolregistry.VISION_ONLY`, so a route without vision hides it rather than handing
+  back text alone.
+- **Cost.** On a llama.cpp-served Qwen4 the picture floor is 2,048 tokens
+  (`local_catalog.image_min_tokens`), and slot admission charges a flat 4,096 an image.
+  So through the LLM adapter (rule 1), `MINECRAFT_BOT_TASK` asks for a 256 floor where
+  the serving entry has one, as GrowBot does (`api/growbot_llm.py`), and the slot fit
+  charges at that floor (`openai_slot_fit.estimate_prompt_tokens(image_floor=…)`). That
+  is a new adapter field: `LlmImage` and `openai_compat` carry no floor today. On the
+  Gufo engine, which has no floor and rejects unknown fields, the field is left out and
+  the charge uses Gufo's own image counts. Either way a 384 × 216 look costs a few
+  hundred tokens; B3c measures it on the box and writes it here. Images stay in the append-only context until the goal's one compaction,
+  which drops them.
+- A look counts against the goal's 80 tool calls and has its own cap of 8 a goal. The
+  prompt says when a look helps (a build, a place it can't name, being lost) and when
+  the observation is enough.
+
+**Time-lapses.**
+- A goal can record. Every `every_s` seconds (default 10, 5 to 60) and after each verb,
+  a recorder takes a `look` and renders a chase frame, captioned with the time and the
+  verb running ("collect oak_log ×10"). It makes no model calls.
+- The recorder is its own asyncio task beside the goal's turn, since the bot's tools
+  block in `run_verb`'s long-poll. It shares one backend look lock with `bot_look` and
+  the debug look: a frame taken while a model look is running reuses that look. The
+  wrapper sends a `look` with `wait_s=0` (not `_bot_send`'s 1 s), so a frame never holds
+  the console lock.
+- At most 240 frames a goal. When the goal ends, a worker job stitches them into an MP4
+  at 4 frames a second, through a new `jbrain.media` helper: its input-protocol and
+  demuxer guards, an image2 input from a temp directory, `nice`, a time cap, and
+  `media.ffmpeg_available()` to skip cleanly. ffmpeg, numpy and Pillow are already in
+  the api image and `dev-setup.sh`.
+- Recording is on by default for debug-API goals and a toggle for others. B2b's "work
+  while nobody's on" timer records too, so the owner can watch the night's work in the
+  morning.
+
+**Storage.**
+- Frames and videos are blobs (`jbrain.storage`), listed in a new `app.bot_media` table:
+  run_id (→ `app.runs`, ON DELETE CASCADE), n, kind (`frame` or `video`), sha256, at,
+  bytes. That is a migration (merged through `premerge-migrations.py`), owner RLS with
+  an isolation test (rule 3), and a `blob_refs.BLOB_REFERENCES` row.
+- The run log has no retention of its own, so B3 adds a sweep. It keeps the newest ~30
+  recorded goals' media, under a ~2 GB cap. Once a goal's video is made it keeps only a
+  few stills of its frames. Blobs are deleted only through `blob_referenced`. The owner
+  can delete a run's media from the debug API.
+
+**Where the owner sees them.**
+- Debug routes (rule 10): `POST /api/debug/minecraft/bot/look` renders a picture now
+  (POV or chase); `GET …/bot/runs/{id}/video` and `…/frames/{n}`; the texture status and
+  fetch; media delete. Each gets a `DEBUG_ACCESS.md` row.
+- The PWA has no bot screen yet. Playing the video there goes through the GUI gate
+  (three mocks, `PROCESS.md`) or lands with B4's Bot card. Until then the debug routes
+  serve it. The textures switch
+  starts as a debug-set setting, then joins `MinecraftServerSettings`.
+
+**Limits:** test world only until B5, like every op of the bot pack. One look at a time.
+No player text in a view.
+
+**Built in steps:** B3a the `look` op, the wrapper's view store and the renderer in flat
+colors, with the debug look route and the line-length check; B3b textures; B3c
+`bot_look` and the image floor; B3d recording, the video, `app.bot_media` and its sweep.
+
+**Done when:**
+- the line-length check is answered and written here;
+- a goal on the box makes a time-lapse the owner can play;
+- a strip mine's time-lapse shows the bot, not stone;
+- a goal where the model calls `bot_look` answers with something only the picture
+  showed.
+
+Measure goals with and without `bot_look` (success, steps, tokens), and write the numbers
+here.
 
 ### B4 — Players and the owner's screen
 
