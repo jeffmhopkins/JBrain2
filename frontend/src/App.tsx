@@ -42,7 +42,7 @@ import { FOOD_SHORTCUT_PATH, FoodScreen } from "./screens/FoodScreen";
 import { GraphScreen } from "./screens/GraphScreen";
 import { GrowbotScreen } from "./screens/GrowbotScreen";
 import { HomeNetworkScreen } from "./screens/HomeNetworkScreen";
-import { type ComposeHandoff, HomeScreen } from "./screens/HomeScreen";
+import { type ComposeHandoff, HomeScreen, type OpenSessionAsk } from "./screens/HomeScreen";
 import { ImageScreen } from "./screens/ImageScreen";
 import { IntakeLinksScreen } from "./screens/IntakeLinksScreen";
 import { JShareScreen } from "./screens/JShareScreen";
@@ -265,7 +265,7 @@ export function App() {
   const clearCompose = useCallback(() => setCompose(null), []);
   // A Tasks run → open its session in Full Brain: close the card, hand the id +
   // persona to HomeScreen, which flips to the right tab and opens it.
-  const [openSession, setOpenSession] = useState<{ id: string; agent: string } | null>(null);
+  const [openSession, setOpenSession] = useState<OpenSessionAsk | null>(null);
   const clearOpenSession = useCallback(() => setOpenSession(null), []);
   // A session opened from a self-contained card (Tasks) drops that card to reveal
   // the chat on home — leaving nothing in the layer stack to pop. Remember the card
@@ -778,19 +778,21 @@ export function App() {
     setResearchDetail(null);
     if (target.kind === "chat") {
       dropToHome();
-      // The tap carries no persona; the session list does. jerv is every reply's
-      // default host, so a list miss (or a failed read) still opens the chat.
-      void Promise.all([
-        api.listSessions().catch(() => []),
-        api.boxWatches().catch(() => null),
-      ]).then(([all, box]) => {
+      // The tap carries no persona: one chat's read does, not the whole list's, which takes
+      // seconds once chats number in the thousands. jerv is every reply's default host, so a
+      // miss (or a failed read) still opens the chat.
+      const read = api.getSession(target.id).catch(() => null);
+      void read.then((chat) => {
         if (seq !== tapSeq.current) return;
-        const chat = all.find((s) => s.id === target.id);
-        // A watch's push opens its chat at the watch: the tap names only the chat, so it is the
-        // chat's watch whose push is newer than anything else said there.
+        setOpenSession({ id: target.id, agent: chat?.agent ?? "jerv", session: chat });
+      });
+      // A watch's push opens its chat at the watch: the tap names only the chat, so it is the
+      // chat's watch whose push is newer than anything else said there. The jump waits for the
+      // receipt to draw, so it may land after the chat is open.
+      void Promise.all([read, api.boxWatches().catch(() => null)]).then(([chat, box]) => {
+        if (seq !== tapSeq.current) return;
         const pushed = pushedWatch(box?.watches ?? [], target.id, chat?.last_active_at);
         if (pushed) requestWatchJump(target.id, pushed);
-        setOpenSession({ id: target.id, agent: chat?.agent ?? "jerv" });
       });
       return;
     }

@@ -444,7 +444,9 @@ class AgentSessionRepo:
             .values(domain_scopes=list(domain_scopes), **_unsearchable_past(domain_scopes))
         )
 
-    async def list(self, ctx: SessionContext) -> list[AgentSessionInfo]:
+    async def list(self, ctx: SessionContext, only: str | None = None) -> list[AgentSessionInfo]:
+        # `only` narrows it to one chat, carrying the same counts: a notification's tap opens
+        # its chat from that, not from the whole list, which at thousands of chats takes seconds.
         # Each card carries its turn count, a resume preview (the latest turn,
         # clamped), and how many Proposals it has staged — three correlated
         # subqueries so the list is one round-trip, all under the owner's RLS.
@@ -527,19 +529,23 @@ class AgentSessionRepo:
             .correlate(AgentSession)
         )
         async with scoped_session(self._maker, ctx) as session:
-            rows = await session.execute(
-                select(
-                    AgentSession,
-                    turn_count,
-                    preview,
-                    staged_count,
-                    subagent_count,
-                    last_run_status,
-                    plan_status,
-                    shared,
-                    past_chats_allowed,
-                ).order_by(AgentSession.last_active_at.desc())
-            )
+            query = select(
+                AgentSession,
+                turn_count,
+                preview,
+                staged_count,
+                subagent_count,
+                last_run_status,
+                plan_status,
+                shared,
+                past_chats_allowed,
+            ).order_by(AgentSession.last_active_at.desc())
+            if only is not None:
+                try:
+                    query = query.where(AgentSession.id == uuid.UUID(only))
+                except ValueError:
+                    return []
+            rows = await session.execute(query)
             return [
                 _info(
                     row,
