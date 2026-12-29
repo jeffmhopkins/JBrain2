@@ -548,8 +548,6 @@ def rig_for_page(svg: str, key: str) -> str:
 # On a page
 
 
-_AUDIO = re.compile(r"<audio\b[^>]*>", re.I)
-_ATTR = re.compile(r'([a-zA-Z-]+)="([^"]*)"')
 _HEAD_END = re.compile(r"</head>", re.I)
 _TIMELINE = "window.__timelines.main=tl;"
 
@@ -576,17 +574,19 @@ def spoken_lines(page: str, manifest: dict[str, Any] | None) -> list[dict[str, A
         cues = [
             [c["start"], c["end"], c["value"]]
             for c in line.get("mouth") or []
-            if isinstance(c, dict) and {"start", "end", "value"} <= c.keys()
+            if isinstance(c, dict)
+            and {"start", "end", "value"} <= c.keys()
+            and _number(c["start"]) is not None
         ]
         cues_by_name[line["name"]] = cues
     out: list[dict[str, Any]] = []
-    for tag in _AUDIO.findall(page):
-        attrs = dict(_ATTR.findall(tag))
+    for tag in page_root.tags(page):
+        if tag.name != "audio":
+            continue
+        attrs = tag.attrs
         if attrs.get("data-scene") != "narration" and attrs.get("data-audio-group") != "voiceover":
             continue
-        name = htmllib.unescape(
-            attrs.get("data-asset") or attrs.get("src", "").removeprefix("assets/")
-        )
+        name = attrs.get("data-asset") or attrs.get("src", "").removeprefix("assets/")
         start, dur = _number(attrs.get("data-start")), _number(attrs.get("data-duration"))
         if start is None or dur is None or dur <= 0:
             continue
@@ -676,25 +676,29 @@ def place(page: str, markup: str, script: str) -> str:
     return page
 
 
-_RAW_BLOCK = re.compile(r"<(script|style)\b[^>]*>.*?</\1\s*>", re.I | re.S)
-_DIV = re.compile(r"<(/?)div\b", re.I)
-_BODY_END = re.compile(r"</body\s*>", re.I)
-
-
-def _root_close(page: str) -> int:
-    """Where the composition root's own `</div>` starts, or -1. Scripts, styles and comments
-    are blanked first, so a `<div` in a script string or a comment is not counted."""
+def _landmarks(page: str) -> tuple[int, int, int]:
+    """(the composition root's own `</div>`, the first `</head>`, the last `</body>`) as the
+    browser reads the page, each -1 when missing. Walked tag by tag, so a `</div>` in a value,
+    a comment, a script string or a textarea is never counted."""
     root = page_root.find_root(page)
-    if root is None or not root.tag.lower().startswith("<div"):
-        return -1
-    seen = page_root.visible(page)
-    seen = _RAW_BLOCK.sub(lambda m: " " * len(m.group(0)), seen)
-    depth = 1
-    for m in _DIV.finditer(seen, root.end):
-        depth += -1 if m.group(1) else 1
-        if depth == 0:
-            return m.start()
-    return -1
+    close = head = body = -1
+    depth = 0
+    for tag in page_root.tags(page):
+        if tag.name == "/head" and head < 0:
+            head = tag.start
+        elif tag.name == "/body":
+            body = tag.start
+        if root is None or tag.start < root.start or close >= 0:
+            continue
+        if tag.name == "div":
+            depth += 1
+        elif tag.name == "/div":
+            depth -= 1
+            if depth == 0:
+                close = tag.start
+    if root is not None and not root.tag.lower().startswith("<div"):
+        close = -1
+    return close, head, body
 
 
 def add_presenter(page: str, raw: object, manifest: dict[str, Any] | None) -> str:
@@ -714,34 +718,43 @@ def add_presenter(page: str, raw: object, manifest: dict[str, Any] | None) -> st
             ' <audio data-audio-group="voiceover">).'
         )
     root = page_root.find_root(page)
-    close = _root_close(page)
-    body = _BODY_END.search(page, max(close, 0))
-    head = _HEAD_END.search(page)
-    if root is None or close < 0 or body is None or head is None or head.start() > close:
+    close, head, body = _landmarks(page)
+    if root is None or close < 0 or head < 0 or head > close or body < close:
         raise PresenterError(
             "A presenter needs a <head>, and the composition root as a <div> closed before </body>."
+        )
+    if "__timelines" not in page:
+        raise PresenterError(
+            "A presenter moves on the page's paused timeline: hand it to the renderer as"
+            " window.__timelines.main first."
         )
     seconds = root.seconds()
     key = "pp1"
     vert, horiz = corner.split("_")
+    # No z-index: last in the root, it draws over the page's scenes, and a fade the page
+    # stacks above them still covers it.
     box = (
         f'<div class="pp" data-scene="presenter" data-text="{htmllib.escape(puppet.name)}"'
         f' data-start="0" data-duration="{seconds or 0:g}"'
         f' style="position:absolute;{vert}:2%;{horiz}:2%;height:{size * 100:.1f}%;'
-        f'aspect-ratio:0.85;max-width:96%;z-index:20;pointer-events:none">'
+        f'aspect-ratio:0.85;max-width:96%;pointer-events:none">'
         f"{rig_for_page(puppet.rig, key)}</div>"
     )
     mount = mount_script(puppet, key, lines, seconds)
+    # A page that hands over its timeline once the document is parsed gets the puppet then.
     script = (
-        "<script>(function(tl){" + mount.strip() + "})"
-        "(window.__timelines&&window.__timelines.main);</script>\n"
+        "<script>(function(go){var t=function(){return window.__timelines&&"
+        "window.__timelines.main};if(t())go(t());else document.addEventListener("
+        '"DOMContentLoaded",function(){if(t())go(t())})})(function(tl){'
+        + mount.strip()
+        + "});</script>\n"
     )
     # Spliced from the end, so the earlier offsets stay true.
-    page = page[: body.start()] + script + page[body.start() :]
+    page = page[:body] + script + page[body:]
     page = page[:close] + box + page[close:]
-    if JB_PUPPET_PATH not in page[: head.start()]:
+    if JB_PUPPET_PATH not in page[:head]:
         tag = f'<script src="{JB_PUPPET_PATH}"></script>\n'
-        page = page[: head.start()] + tag + page[head.start() :]
+        page = page[:head] + tag + page[head:]
     return page
 
 

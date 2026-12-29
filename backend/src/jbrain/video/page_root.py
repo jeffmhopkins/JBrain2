@@ -90,7 +90,33 @@ def _read_tag(text: str, start: int) -> tuple[str, int, list[Span]] | None:
 
 def _tags(text: str) -> Iterator[tuple[int, int, list[Span]]]:
     """(start, end, attribute spans) of each start tag the browser would build an element
-    from, outside templates. Comments, end tags and `<!…>`/`<?…>` are recognized only where
+    from, outside templates."""
+    for start, end, name, spans in tokens(text):
+        if not name.startswith("/"):
+            yield start, end, spans
+
+
+@dataclass(frozen=True)
+class Tag:
+    """A start or end tag as the browser reads it: `name` lower-cased, `/name` for an end."""
+
+    start: int
+    end: int
+    name: str
+    attrs: dict[str, str]
+
+
+def tags(text: str) -> Iterator[Tag]:
+    """Every start and end tag outside comments, templates and raw text, in page order: what
+    a splice into a model-written page walks, so a `</div>` in a value, a comment or a script
+    string is never taken for one."""
+    for start, end, name, spans in tokens(text):
+        yield Tag(start, end, name, _attrs_of(spans))
+
+
+def tokens(text: str) -> Iterator[tuple[int, int, str, list[Span]]]:
+    """(start, end, name, attribute spans) of each tag outside templates, end tags named
+    `/name`. Comments, end tags and `<!…>`/`<?…>` are recognized only where
     markup can start, so a `<!--` inside a script or a value hides nothing; raw-text content
     is skipped to its end tag. Foreign content (`<svg><style>`) is read as HTML: close enough
     for finding a root."""
@@ -124,6 +150,8 @@ def _tags(text: str) -> Iterator[tuple[int, int, list[Span]]]:
         if end_tag:
             if name == "template" and depth > 0:
                 depth -= 1
+            elif depth == 0:
+                yield start, at, f"/{name}", []
             continue
         if name == "template":
             depth += 1
@@ -131,7 +159,7 @@ def _tags(text: str) -> Iterator[tuple[int, int, list[Span]]]:
         if name == "plaintext":
             return
         if depth == 0:
-            yield start, at, spans
+            yield start, at, name, spans
         if name in _RAW_TEXT:
             shut = _RAW_CLOSE[name].search(text, at)
             if shut is None:

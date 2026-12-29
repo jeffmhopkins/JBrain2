@@ -1048,14 +1048,22 @@ def build_video_make_handlers(
                     if edits:
                         page = apply_edits(page, edits, "page")
                     if presenter is not None:
+                        # The lip-sync cues ride the manifest: the chat's, or the draft's own.
+                        cues_from = manifest.manifest if manifest else None
+                        if cues_from is None and found.manifest_id is not None:
+                            async with scoped_session(maker, ctx.session) as session:
+                                own = await assets.get(session, found.manifest_id)
+                            if own is not None and own.agent_session_id == chat:
+                                cues_from = own.manifest
                         try:
-                            page = puppets.add_presenter(
-                                page, presenter, manifest.manifest if manifest else None
-                            )
+                            page = puppets.add_presenter(page, presenter, cues_from)
                         except (puppets.PresenterError, puppets.RigError) as exc:
                             return f"{exc} Nothing was changed."
                 if len(page.encode()) > MAX_HTML_BYTES:
-                    return "Those edits take the page over 2 MB; nothing was changed."
+                    return (
+                        f"{'Those edits take' if edits else 'That takes'} the page over 2 MB;"
+                        " nothing was changed."
+                    )
                 sha = await blobs.put(with_source(page, source).encode())
                 async with scoped_session(maker, ctx.session) as session:
                     draft = await drafts.revise(

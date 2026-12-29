@@ -518,7 +518,7 @@ def test_a_presenter_goes_on_a_hand_written_page() -> None:
     assert out.rindex("</div>", 0, out.index("<footer>")) > box
     mount = out.index("JBPuppet.mount(tl,")
     assert out.index("<footer>") < mount < out.index("</body>")
-    assert "(window.__timelines&&window.__timelines.main)" in out
+    assert '"DOMContentLoaded"' in out and "z-index" not in out[box - 300 : box + 300]
     assert out.index(f'<script src="{pp.JB_PUPPET_PATH}">') < out.index("</head>")
     assert 'data-duration="12"' in out[box - 200 : box + 200] and "top:2%;left:2%" in out
     assert '"cues":[[0.1,0.4,"C"]]' in out and '"duration":12.0' in out
@@ -540,9 +540,38 @@ def test_a_recipe_page_takes_the_recipe_presenter() -> None:
         (HAND.replace("data-composition-id", "data-x"), "composition root"),
         (HAND.replace("</body>", ""), "composition root"),
         (HAND.replace("<head><title>News</title></head>", ""), "composition root"),
+        (HAND.replace("window.__timelines = {main: tl};", ""), "paused timeline"),
     ],
 )
 def test_a_hand_page_says_what_a_presenter_needs(page: str, says: str) -> None:
     _, manifest = _page()
     with pytest.raises(pp.PresenterError, match=says):
         pp.add_presenter(page, "tom", manifest)
+
+
+def test_a_hand_page_is_read_as_the_browser_reads_it() -> None:
+    _, manifest = _page()
+    tricky = (
+        HAND.replace('<div class="scene">', '<div class="scene" title="</div>">')
+        .replace("<footer>", "<!-- </body> --><textarea></div></textarea><footer>")
+        .replace('data-audio-group="voiceover"', "data-audio-group='voiceover'")
+        .replace("<title>News</title>", "<title>News</title><!-- </head> -->")
+    )
+    tricky = tricky.replace(
+        "</audio>",
+        '</audio><!-- <audio data-audio-group="voiceover" data-start="9"'
+        ' data-duration="1" src="x.wav"> -->',
+        1,
+    )
+    out = pp.add_presenter(tricky, "tom", manifest)
+    box = out.index('data-scene="presenter"')
+    # The root's own </div>, not the one in a value or a textarea.
+    assert out.index("</audio>") < box < out.index("<!-- </body> -->")
+    assert out.index("<!-- </body> -->") < out.index("JBPuppet.mount(") < out.rindex("</body>")
+    assert out.index(f'<script src="{pp.JB_PUPPET_PATH}">') > out.index("<!-- </head> -->")
+    # One line: the commented-out one is not spoken.
+    assert out.count('"start":') == 1
+    assert pp.spoken_lines(
+        '<audio data-audio-group="voiceover" data-start="1" data-duration="2" src="assets/n1.wav">',
+        {"narration": [{"name": "n1.wav", "mouth": [{"start": "x", "end": 1, "value": "B"}]}]},
+    ) == [{"start": 1.0, "dur": 2.0, "cues": []}]

@@ -883,6 +883,7 @@ async def test_a_presenter_joins_a_hand_written_draft() -> None:
     assert draft.html_sha256 == first
     voice = '<audio src="assets/n1.wav" data-audio-group="voiceover" data-start="1"'
     voice += ' data-duration="3"></audio>'
+    voice += "<script>window.__timelines = {main: gsap.timeline({paused: true})};</script>"
     out = await rig.call(
         "check_video",
         {
