@@ -499,3 +499,45 @@ def test_a_trail_too_far_from_the_hearing_leaves_it_near_the_phone(
     )
     assert resp.json() == {"stored": 1, "dropped": 0}
     assert sightings.heard[0].lat is None and sightings.heard[0].place_name == "Near your phone"
+
+
+def test_a_trail_fix_never_displaces_a_better_one(
+    tile_client: tuple[TestClient, FakeSightings], sink: FakeFixSink
+) -> None:
+    from tests.unit.test_tile_trackers import _advert
+
+    client, sightings = tile_client
+    rough = LocationFix(
+        captured_at=NOW - timedelta(seconds=30), latitude=40.0, longitude=-74.0, accuracy_m=2000
+    )
+    sink.stored.append(("owner", "subj-dev-0", rough))
+    old = LocationFix(captured_at=NOW - timedelta(minutes=14), latitude=41.0, longitude=-75.0)
+    sink.stored.append(("owner", "subj-dev-0", old))
+    sharp_at = int((NOW - timedelta(minutes=3)).timestamp())
+    body = {"heard": [_heard(_advert(4), NOW, lat=2.0, lon=2.0, accuracy_m=10, fix_tst=sharp_at)]}
+    resp = client.post("/api/locations/app/tiles", json=body, headers=_site(PHONE))
+    assert resp.json() == {"stored": 1, "dropped": 0}
+    # The rough trail fix is nearer in time, but the hearing keeps its own sharp one.
+    assert (sightings.heard[0].lat, sightings.heard[0].lon) == (2.0, 2.0)
+
+
+def test_a_trail_fix_from_a_pause_does_not_place_a_hearing(
+    tile_client: tuple[TestClient, FakeSightings], sink: FakeFixSink, source: FakeAppSource
+) -> None:
+    from tests.unit.test_tile_trackers import _advert
+
+    client, sightings = tile_client
+    source.state = Sharing(
+        state="on",
+        until=None,
+        changed_at=NOW - timedelta(minutes=2),
+        last_pause_from=NOW - timedelta(minutes=10),
+        last_pause_to=NOW - timedelta(minutes=2),
+    )
+    paused = LocationFix(captured_at=NOW - timedelta(minutes=5), latitude=40.0, longitude=-74.0)
+    sink.stored.append(("owner", "subj-dev-0", paused))
+    resp = client.post(
+        "/api/locations/app/tiles", json={"heard": [_heard(_advert(4), NOW)]}, headers=_site(PHONE)
+    )
+    assert resp.json() == {"stored": 1, "dropped": 0}
+    assert sightings.heard[0].lat is None and sightings.heard[0].place_name == "Near your phone"

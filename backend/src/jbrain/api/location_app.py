@@ -317,6 +317,9 @@ def _phone_heard(item: TileHeardIn, tile_uuid: str, sharing: Sharing, now: datet
 # A fix this close to the hearing places it as well as any; past it the phone's trail may
 # hold a nearer one (the phone sends its last known fix, which can be minutes stale).
 FIX_NEAR = timedelta(minutes=1)
+# A trail fix rougher than this (the places' own crossing gate) never displaces one the
+# hearing came with: nearer in time but kilometers wide says less.
+TRAIL_ACCURACY_M = 100.0
 
 
 def _fix_gap(item: TileHeardIn, heard: Heard) -> timedelta:
@@ -326,17 +329,28 @@ def _fix_gap(item: TileHeardIn, heard: Heard) -> timedelta:
 
 
 async def _placed_by_trail(
-    repo: SqlLocationRepo, ctx: SessionContext, subject_id: str, item: TileHeardIn, heard: Heard
+    repo: SqlLocationRepo,
+    ctx: SessionContext,
+    subject_id: str,
+    item: TileHeardIn,
+    heard: Heard,
+    sharing: Sharing,
 ) -> Heard:
     """The hearing placed by the phone's own stored fix nearest it in time, when that is
     nearer than the one it came with. The phone uploads its fixes before its Tiles, so a
     Tile carried around takes the phone's position even when the hearing came with no fix
     or a stale one (owner, 2026-12-28: "it should be loaded with my phone tile location").
-    Stored fixes are already only from while the switch was on."""
+    A trail fix is checked against the switch again (it remembers only the last pause),
+    and a rough one never replaces a sharp fix the hearing came with."""
     near = await repo.nearest_fix(
         ctx, subject_id=subject_id, at=heard.at, max_gap_seconds=FIX_FRESH.total_seconds()
     )
     if near is None or timedelta(seconds=near.gap_seconds) >= _fix_gap(item, heard):
+        return heard
+    if not sharing.allows(near.fix.captured_at):
+        return heard
+    rough = near.fix.accuracy_m is not None and near.fix.accuracy_m > TRAIL_ACCURACY_M
+    if rough and heard.lat is not None:
         return heard
     return replace(
         heard,
@@ -391,7 +405,7 @@ async def phone_tiles(
         heard = _phone_heard(item, str(owned["tile_uuid"]), sharing, now)
         if _fix_gap(item, heard) > FIX_NEAR:
             subject_id = subject_id or await source.subject_for(ctx, device.id, device.label)
-            heard = await _placed_by_trail(repo, ctx, subject_id, item, heard)
+            heard = await _placed_by_trail(repo, ctx, subject_id, item, heard, sharing)
         await sightings.record(ctx, heard)
         stored += 1
     dropped = len(body.heard) - stored
