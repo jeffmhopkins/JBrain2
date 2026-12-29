@@ -114,10 +114,19 @@ and any power-mode change each wait for it (§6).
     - a `.ko` is cached for the running kernel, and its `modinfo -F vermagic` matches
       `uname -r`.
   - If the loaded module came from an older driver commit, it is unloaded and the new one
-    loaded.
-  - **Right after loading, it reads `fan1`-`fan3/mode` once.** Any `curve` means the EC was
+    loaded. The driver has no `MODULE_VERSION`, so each load writes the `.ko`'s sha256 to a
+    stamp under the host's `/run`, which clears at every boot, and that stamp is what gets
+    compared.
+  - **Right after `insmod` returns, in the same one-shot, it reads `fan1`-`fan3/mode`
+    once.** That beats the driver's first worker run 1 s later. Any `curve` means the EC was
     in manual mode and the driver took the fan over, so it unloads at once (the unload
-    resets that fan to `auto`) and reports it.
+    resets that fan to `auto`) and reports it. If the timing ever slips, at most one fan
+    level write can land before the unload.
+  - **Where the parts live.** The supervisor container mounts no data dir, so the cache
+    check, `modinfo`, `insmod`, the mode read and the stamp all run inside that one
+    privileged one-shot. The switch is a Settings value in the backend. The backend pushes
+    it to the supervisor on change, and the supervisor keeps the last value in a state file
+    of its own, so a boot loads before the backend is up.
 - **Unload** is `rmmod ec_su_axb35`, with its exit status checked and
   `/sys/module/ec_su_axb35` confirmed gone. It is not `host_module_unload`: that helper's
   `modprobe -r` only finds modules in the `depmod` index, and it discards errors.
