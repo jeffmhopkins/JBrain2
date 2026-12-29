@@ -90,8 +90,21 @@ Ringing also needs the key, because the Tile authenticates commands against it.
   kernel's monitor channel: the controller's scan and connect commands, any it refused, and how the
   connection ended. Whether a ring worked tells whether the Tile is at home, so Jerv and tasks need
   the Location pass for it; the api allows one ring per 20 s and ten an hour. Proven on the owner's
-  badge (2026-12-28); the debug route's `steps` say how far a ring got. Ringing from the phone, for
-  a Tile away from home, is the next step.
+  badge (2026-12-28); the debug route's `steps` say how far a ring got. From the phone, built
+  (2026-12-29): when the box answers `not_heard`, Device settings → Tiles rings from the Android app
+  (`PhoneRing.kt`, the same TOA/MEP handshake over Android's GATT, after tile-ble-ha's MIT
+  `TileRinger`). The phone holds no key. It scans 15 s for `0xFEED` adverts and sends them to
+  `POST /api/locations/app/tiles/find`, which names the Tile's current address by its key and hands
+  out the box's own random `randA` and token for that one ring (`tile_trackers/phone_ring.py`: one
+  device and one Tile, used once, for 2 minutes). The box picks them because the same `auth_key`
+  derives the Tile's tracking seed: a phone that chose them could spell the seed's input and get
+  the seed back. After opening the channel with them, the phone sends only the channel's prefix
+  and data to `POST /api/locations/app/tiles/channel-key`, which answers with that link's 16-byte
+  session key (`tile_ids.channel_key`); a second call needs a second find (409). The key works
+  the whole channel, not only the song, which the Tile's own protocol allows anyway. Both routes
+  take the phone's own key and the tracker guards; 20 found Tiles a device, refilled at one a
+  minute. Needs Nearby devices
+  (`BLUETOOTH_SCAN` + `BLUETOOTH_CONNECT`). Waiting on a first ring on the owner's phone.
 - **T5 ◻️ Tile's own network.** Optional and off by default: sign in to Tile with the stored pair on a
   schedule and read each Tile's crowd-sourced last location as `network` sightings.
 

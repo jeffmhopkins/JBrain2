@@ -71,6 +71,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   window.__jbrainTiles = undefined;
   window.__jbrainListenTiles = undefined;
+  window.__jbrainTileRang = undefined;
 });
 
 describe("Tiles in Device settings", () => {
@@ -178,6 +179,54 @@ describe("Tiles in Device settings", () => {
     const rows = within(screen.getByRole("list", { name: "Your Tiles" })).getAllByRole("listitem");
     expect(rows[0]).toHaveTextContent("Keys is ringing now.");
     expect(button).toHaveTextContent("Ring");
+  });
+
+  it("rings from the phone when the box can't hear the Tile", async () => {
+    vi.spyOn(api, "getTileSettings").mockResolvedValue(LINKED);
+    vi.spyOn(api, "ringTile").mockResolvedValue({
+      status: "not_heard",
+      message: "The box can't hear Backpack right now.",
+    });
+    const ringOnPhone = vi.fn();
+    window.__jbrainTiles = { state: vi.fn(), on: vi.fn(), off: vi.fn(), ring: ringOnPhone };
+    render(<Harness />);
+    expect(await screen.findByText(/rings from this phone/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Ring Backpack" }));
+    await waitFor(() => expect(ringOnPhone).toHaveBeenCalledWith("b"));
+    // Another Tile's news is not this ring's.
+    act(() => window.__jbrainTileRang?.({ id: "k", done: true, ok: true, message: "no" }));
+    act(() => window.__jbrainTileRang?.({ id: "b", step: "connecting" }));
+    const row = () =>
+      within(screen.getByRole("list", { name: "Your Tiles" })).getAllByRole("listitem")[1];
+    expect(row()).toHaveTextContent("From this phone: connecting…");
+    await act(async () =>
+      window.__jbrainTileRang?.({
+        id: "b",
+        done: true,
+        ok: true,
+        message: "Backpack is ringing from this phone.",
+      }),
+    );
+    expect(row()).toHaveTextContent("Backpack is ringing from this phone.");
+    expect(screen.getByRole("button", { name: "Ring Backpack" })).toHaveTextContent("Ring");
+  });
+
+  it("says why the phone couldn't ring it", async () => {
+    vi.spyOn(api, "getTileSettings").mockResolvedValue(LINKED);
+    vi.spyOn(api, "ringTile").mockResolvedValue({ status: "not_heard", message: "not heard" });
+    window.__jbrainTiles = { state: vi.fn(), on: vi.fn(), off: vi.fn(), ring: vi.fn() };
+    render(<Harness />);
+    fireEvent.click(await screen.findByRole("button", { name: "Ring Keys" }));
+    await waitFor(() => expect(window.__jbrainTileRang).toBeDefined());
+    await act(async () =>
+      window.__jbrainTileRang?.({
+        id: "k",
+        done: true,
+        ok: false,
+        message: "Couldn't ring it from this phone: this phone can't hear it.",
+      }),
+    );
+    expect(screen.getByText(/this phone can't hear it/)).toBeInTheDocument();
   });
 
   it("says why a ring failed", async () => {

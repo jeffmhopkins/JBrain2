@@ -22,12 +22,55 @@ declare global {
   interface Window {
     /** Set by the Android app (android PageBridge.kt). `state` has it answer through
      *  `__jbrainTilesState`; `on` asks for Nearby devices if it must, then listens. */
-    __jbrainTiles?: { state: () => void; on: () => void; off: () => void } | undefined;
+    __jbrainTiles?:
+      | { state: () => void; on: () => void; off: () => void; ring?: (id: string) => void }
+      | undefined;
+    /** Set by this page for the app's ring from the phone: each step, then `done`. */
+    __jbrainTileRang?: ((r: PhoneRang) => void) | undefined;
     /** Set by this page for the app to answer on. */
     __jbrainTilesState?: ((s: PhoneTiles) => void) | undefined;
     /** An older app's one-way "listen", with no way to stop or to say what it is doing. */
     __jbrainListenTiles?: (() => void) | undefined;
   }
+}
+
+/** What the app says of a ring from the phone. */
+export interface PhoneRang {
+  id: string;
+  step?: string;
+  done?: boolean;
+  ok?: boolean;
+  message?: string;
+}
+
+// The phone scans 15 s, waits up to 35 s to connect, then the handshake (a minute at its
+// slowest) and the song.
+const PHONE_RING_MS = 180_000;
+
+/** Rings a Tile from the phone, when the app can. Null outside an app that rings. */
+export function phoneRinger(): ((id: string, step: (s: string) => void) => Promise<string>) | null {
+  const app = typeof window === "undefined" ? undefined : window.__jbrainTiles;
+  const ring = app?.ring;
+  if (typeof ring !== "function") return null;
+  return (id, step) =>
+    new Promise((resolve, reject) => {
+      const quit = window.setTimeout(() => {
+        window.__jbrainTileRang = undefined;
+        reject(new Error("The phone didn't say how the ring went."));
+      }, PHONE_RING_MS);
+      window.__jbrainTileRang = (r) => {
+        if (r?.id !== id) return;
+        if (!r.done) {
+          if (r.step) step(r.step);
+          return;
+        }
+        window.clearTimeout(quit);
+        window.__jbrainTileRang = undefined;
+        if (r.ok) resolve(r.message ?? "Ringing from this phone.");
+        else reject(new Error(r.message ?? "Couldn't ring it from this phone."));
+      };
+      ring(id);
+    });
 }
 
 const NOT_LINKED: TileSettings = { email: "", password_present: false, linked: false, tiles: [] };
@@ -365,12 +408,20 @@ export function TileLines({ t, now = Date.now() }: { t: Tiles; now?: number }): 
   const [rang, setRang] = useState<{ id: string; message: string } | null>(null);
   const settings = t.settings;
 
+  const phone = phoneRinger();
+
   function ring(id: string) {
     setRang(null);
     setRinging(id);
+    const say = (message: string) => setRang({ id, message });
     void api
       .ringTile(id)
-      .then((r) => setRang({ id, message: r.message }))
+      .then((r) => {
+        // The box tries first; a Tile it can't hear may be with the phone.
+        if (r.status !== "not_heard" || !phone) return say(r.message);
+        say("The box can't hear it. Trying this phone…");
+        return phone(id, (step) => say(`From this phone: ${step}…`)).then(say);
+      })
       .catch((err: unknown) =>
         setRang({ id, message: err instanceof Error ? err.message : "Couldn't reach the box." }),
       )
@@ -402,8 +453,9 @@ export function TileLines({ t, now = Date.now() }: { t: Tiles; now?: number }): 
             ))}
           </ul>
           <p className="sl-hint">
-            Ring plays a Tile's song from the box, so the Tile has to be near the box. It takes
-            about 20 seconds.
+            {phone
+              ? "Ring plays a Tile's song. The box tries first; a Tile it can't hear rings from this phone if the phone is near it."
+              : "Ring plays a Tile's song from the box, so the Tile has to be near the box. It takes about 20 seconds."}
           </p>
         </>
       )}

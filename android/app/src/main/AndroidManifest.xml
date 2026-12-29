@@ -16,6 +16,8 @@
     <!-- Tiles heard by the phone (TileScan.kt). Not neverForLocation: each hearing is placed
          with the phone's fix, which is what it is for. -->
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
+    <!-- Ringing a Tile from the phone (PhoneRing.kt): a GATT link to the owner's Tile. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
