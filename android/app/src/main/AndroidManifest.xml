@@ -343,6 +343,34 @@
             </intent-filter>
         </activity-alias>
 
+        <!-- JBrain widgets on the home screen (homewidget/HomeWidget.kt): the launcher lists them under
+             JBrain, and opens the picker for which library widget each shows. -->
+        <receiver
+            android:name=".homewidget.HomeWidget"
+            android:exported="false"
+            android:label="@string/home_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/home_widget_info" />
+        </receiver>
+        <activity
+            android:name=".homewidget.HomeWidgetPick"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:label="@string/home_widget_pick_title">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+        <service
+            android:name=".homewidget.HomeWidgetJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <!-- Hands the camera app a place to put a photo for a page's file picker. -->
         <provider
             android:name="androidx.core.content.FileProvider"

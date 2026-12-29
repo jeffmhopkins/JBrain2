@@ -19,13 +19,16 @@ class OwnerSite(
     private val credentials: () -> Pair<PrivateKey, X509Certificate>?,
     private val ownerCa: X509Certificate,
 ) {
-    fun call(method: String, path: String, body: String?): Http.Answer =
-        open().use {
+    /** One request and its answer, read whole up to [max] bytes within [timeoutMs]: the defaults fit
+     * every JSON reply but a home-screen widget's, whose picture is larger and whose run on the box
+     * can take up to two minutes. */
+    fun call(method: String, path: String, body: String?, max: Int = MAX_REPLY, timeoutMs: Int = TIMEOUT_MS): Http.Answer =
+        open(timeoutMs).use {
             it.outputStream.apply {
                 write(Http.request(method, OWNER_HOST, path, body))
                 flush()
             }
-            Http.read(it.inputStream, MAX_REPLY)
+            Http.read(it.inputStream, max)
         }
 
     /** A line to the owner site that has shown this device's key and checked the box's: for a caller

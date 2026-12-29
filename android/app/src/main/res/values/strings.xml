@@ -244,4 +244,17 @@
     <!-- Health Connect's privacy screen (health/HealthPrivacy.kt). -->
     <string name="health_privacy_title">JBrain and Health Connect</string>
     <string name="health_privacy_text">JBrain asks to read every type of data Health Connect holds (activity, body measurements, cycle tracking, nutrition, sleep, vitals, health records and the rest), so they can be used by features that come later. You can allow as many or as few as you like; calories burned is the only one the app needs today.\n\nToday JBrain reads one thing: the total calories you burned each day, which your watch puts there. It reads it only while you have JHealth open, to show it beside the calories you ate. Those daily totals go to your own JBrain box at home and nowhere else; no one else, and no other company, gets them. Every other type stays on this phone until a feature uses it, and none is read before then. JBrain writes nothing to Health Connect and reads nothing in the background.\n\nTo stop, first turn off JBrain under Health Connect\'s app permissions: while calories burned is allowed, the phone sends the last 30 days again each time you open JHealth. Then, to remove what your box already holds, tap Clear calories burned at the bottom of JHealth\'s Trends.</string>
+    <!-- Home-screen widgets (homewidget/). -->
+    <string name="home_widget_label">JBrain widget</string>
+    <string name="home_widget_description">A widget from your JBrain widget library, redrawn every 30 minutes or when you tap refresh</string>
+    <string name="home_widget_picture">Widget picture. Opens JBrain.</string>
+    <string name="home_widget_refresh">Refresh</string>
+    <string name="home_widget_refreshing">Refreshing…</string>
+    <string name="home_widget_unpicked">Tap to pick a widget from your library</string>
+    <string name="home_widget_no_picture">No picture yet. Tap refresh to draw it.</string>
+    <string name="home_widget_pick_title">Pick a widget</string>
+    <string name="home_widget_pick_hint">From your widget library. Ask Dave to save one there from any chat.</string>
+    <string name="home_widget_loading">Asking your box for the library…</string>
+    <string name="home_widget_unreachable">Couldn\'t reach your box. Check that this phone is paired, then try again.</string>
+    <string name="home_widget_library_empty">Your widget library is empty. Ask Dave to save a widget from a chat, then add this again.</string>
 </resources>
