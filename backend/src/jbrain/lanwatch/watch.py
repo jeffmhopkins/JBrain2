@@ -7,6 +7,13 @@ hasn't answered for its own `offline_after_s` is offline, with its stretch close
 was last seen. A check the sidecar couldn't run changes nothing: a box that can't see the
 network must never announce that everyone left.
 
+Coming back is also watched for fast (`run_fast_loop`): about every 2 s the devices that are
+offline are asked about at their last address alone, with a short settle, so the push lands
+within a few seconds of the phone rejoining (owner, 2026-12-29: "within a couple seconds of a
+device coming back online"). Going offline stays slow on purpose, since a sleeping phone
+misses checks. Both share one lock and each re-reads the devices under it, so a change is
+applied, pushed and woken on once.
+
 A device that goes offline or comes back raises a push when its `notify` switch is on, saying
 when the box noticed and when it was last seen, so the owner can read the delay. The first
 check after a device is added only learns its state, and says nothing.
@@ -34,8 +41,14 @@ log = structlog.get_logger()
 # Checks start 30 s apart (one takes ~10 s, ~20 s when it also sweeps), which keeps the
 # online push within a minute of the phone joining.
 INTERVAL_S = 30.0
-# How often a device already offline is swept for, in case it came back on a new address.
-SWEEP_EVERY_S = 300.0
+# How often a device already offline is swept for, in case it came back on a new address (the
+# fast lane only asks at its last one). Only a device offline is ever swept on this clock.
+SWEEP_EVERY_S = 60.0
+# The fast lane: how often it looks at the offline devices, and how long the sidecar waits for
+# their answers. A device back on the Wi-Fi answers the kernel's first broadcast ARP within a
+# second; the 30 s round keeps the full 10 s for one dozing.
+FAST_INTERVAL_S = 2.0
+FAST_SETTLE_S = 1.5
 KIND = "lan_device"
 
 
@@ -55,7 +68,13 @@ async def sharing_allows(source: Any, ctx: SessionContext, now: datetime) -> boo
 
 class Presence(Protocol):
     async def presence(
-        self, macs: list[str], hints: list[str] | None = None, *, sweep: bool = True
+        self,
+        macs: list[str],
+        hints: list[str] | None = None,
+        *,
+        sweep: bool = True,
+        settle: float | None = None,
+        wait: bool = True,
     ) -> dict[str, Any]: ...
 
 
@@ -167,6 +186,53 @@ async def check_once(
     return changes
 
 
+async def fast_once(
+    store: SqlLanDevices,
+    sidecar: Presence,
+    ctx: SessionContext,
+    *,
+    allowed: Callable[[SessionContext, datetime], Awaitable[bool]] | None = None,
+    now: datetime | None = None,
+) -> list[Change] | None:
+    """The fast lane's look: the offline devices with a known address, asked about there
+    alone, without queueing behind another check. Only a device answering changes anything;
+    one still away is the 30 s round's to judge. None when it couldn't look; Busy when the
+    sidecar was running another check."""
+    away = [d for d in await store.list(ctx) if d.online is False and d.last_ip]
+    if not away:
+        return []
+    if allowed is not None and not await allowed(ctx, datetime.now(UTC)):
+        return []
+    try:
+        found = _answers(
+            await sidecar.presence(
+                [d.mac for d in away],
+                [d.last_ip for d in away if d.last_ip],
+                sweep=False,
+                settle=FAST_SETTLE_S,
+                wait=False,
+            )
+        )
+    except LanwatchError as exc:
+        if exc.status == BUSY_STATUS:
+            raise Busy(str(exc)) from exc
+        return None
+    now = now or datetime.now(UTC)
+    changes: list[Change] = []
+    for d in away:
+        ip = found.get(d.mac)
+        if ip is None:
+            continue
+        try:
+            change = await _apply(store, ctx, d, ip, now)
+        except Exception as exc:  # noqa: BLE001 - the rest of the look still counts
+            log.warning("lan.device_write_failed", device_id=d.id, error=repr(exc))
+            continue
+        if change is not None:
+            changes.append(change)
+    return changes
+
+
 def _clock(at: datetime, zone: ZoneInfo) -> str:
     return at.astimezone(zone).strftime("%-I:%M:%S %p")
 
@@ -207,20 +273,25 @@ async def run_loop(
     on_status: Callable[[WatchStatus], None] | None = None,
     interval: float = INTERVAL_S,
     clock: Callable[[], float] = time.monotonic,
+    lock: asyncio.Lock | None = None,
 ) -> None:
     """Check forever. A blip is logged and the next check goes on.
 
     `allowed` is the owner's location sharing switch, as the Tile listener's: whether the
     household is home is location data, so while sharing is paused nothing is checked,
-    recorded or pushed."""
+    recorded or pushed. `lock` is shared with the fast lane: a round waits for its look to
+    finish, never the other way round."""
+    lock = lock or asyncio.Lock()
     swept = float("-inf")
     checked_at: datetime | None = None
+    last_state: str | None = None
 
     reported = False
 
     def report(state: str) -> None:
-        nonlocal reported
+        nonlocal reported, last_state
         reported = True
+        last_state = state
         if on_status is not None:
             on_status(WatchStatus(state, datetime.now(UTC), checked_at))
 
@@ -238,9 +309,14 @@ async def run_loop(
             if ok and ctx is not None and car is not None:
                 sweep_all = started - swept >= SWEEP_EVERY_S
                 try:
-                    changes = await check_once(store, car, ctx, sweep_all=sweep_all)
+                    async with lock:
+                        changes = await check_once(store, car, ctx, sweep_all=sweep_all)
                 except Busy:
                     log.info("lan.check_skipped_busy")
+                    # The sidecar answered, busy with the owner's discover: the watch is
+                    # still alive, so a screen open on it must not read the round as stale.
+                    if last_state == "ok":
+                        report("ok")
                     await asyncio.sleep(max(1.0, interval - (clock() - started)))
                     continue
                 if changes is not None:
@@ -261,3 +337,40 @@ async def run_loop(
             if not reported:
                 report("failed")
         await asyncio.sleep(max(1.0, interval - (clock() - started)))
+
+
+async def run_fast_loop(
+    store: SqlLanDevices,
+    sidecar: Callable[[], Presence | None],
+    owner_ctx: Callable[[], Awaitable[SessionContext | None]],
+    *,
+    bus: NotifyBus | None,
+    timezone: Callable[[SessionContext], Awaitable[str | None]],
+    lock: asyncio.Lock,
+    allowed: Callable[[SessionContext, datetime], Awaitable[bool]] | None = None,
+    on_changes: Callable[[SessionContext, list[Change]], Awaitable[None]] | None = None,
+    interval: float = FAST_INTERVAL_S,
+) -> None:
+    """Look for the offline devices coming back, every `interval`, forever. A tick that
+    finds the 30 s round (or the sidecar) busy is skipped, and it never reports the watch's
+    status: the round alone says whether the box can see the Wi-Fi."""
+    while True:
+        try:
+            if not lock.locked():
+                changes: list[Change] | None = None
+                ctx: SessionContext | None = None
+                async with lock:
+                    ctx = await owner_ctx()
+                    car = sidecar()
+                    if ctx is not None and car is not None:
+                        try:
+                            changes = await fast_once(store, car, ctx, allowed=allowed)
+                        except Busy:
+                            changes = None
+                if changes and ctx is not None:
+                    announce(bus, changes, await timezone(ctx))
+                    if on_changes is not None:
+                        await on_changes(ctx, changes)
+        except Exception as exc:  # noqa: BLE001 - one bad look must not end the watching
+            log.warning("lan.fast_error", error=repr(exc))
+        await asyncio.sleep(interval)

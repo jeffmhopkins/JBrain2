@@ -332,8 +332,10 @@ def test_body_length(header: str | None, want: int | None) -> None:
     assert server.body_length(str(server.MAX_BODY + 1)) is None
 
 
-def _check(macs: list[str], hints: list[str], sweep: bool = True) -> dict[str, Any]:
-    return {"ok": True, "macs": macs, "hints": hints, "sweep": sweep}
+def _check(
+    macs: list[str], hints: list[str], sweep: bool = True, settle: float = 10.0
+) -> dict[str, Any]:
+    return {"ok": True, "macs": macs, "hints": hints, "sweep": sweep, "settle": settle}
 
 
 @pytest.mark.parametrize(
@@ -349,6 +351,9 @@ def _check(macs: list[str], hints: list[str], sweep: bool = True) -> dict[str, A
         ("POST", "/presence", b'{"macs": ["6a8a0a4fa0f0"], "hints": [1]}', 400),
         ("POST", "/presence", b'{"macs": ["6a8a0a4fa0f0"], "hints": "1.2.3.4"}', 400),
         ("POST", "/presence", b'{"macs": ["6a8a0a4fa0f0"], "sweep": "no"}', 400),
+        ("POST", "/presence", b'{"macs": ["6a8a0a4fa0f0"], "settle": "1"}', 400),
+        ("POST", "/presence", b'{"macs": ["6a8a0a4fa0f0"], "settle": true}', 400),
+        ("POST", "/presence", b'{"macs": ["6a8a0a4fa0f0"], "wait": "no"}', 400),
     ],
 )
 def test_route_refuses(method: str, path: str, body: bytes, code: int) -> None:
@@ -366,6 +371,7 @@ def test_route_normalizes_and_dedupes() -> None:
         "macs": ["6a:8a:0a:4f:a0:f0"],
         "hints": ["192.168.1.54"],
         "sweep": True,
+        "settle": 10.0,
     }
     body = b'{"macs": ["6a8a0a4fa0f0"], "sweep": false}'
     assert (
@@ -378,15 +384,20 @@ def test_route_reports_a_failed_read_and_a_busy_check(
 ) -> None:
     monkeypatch.setattr(server, "LOCK_WAIT_S", 0.05)
 
-    def broken(_m: list[str], _h: list[str], sweep: bool) -> dict[str, Any]:
+    def broken(
+        _m: list[str], _h: list[str], sweep: bool, settle: float
+    ) -> dict[str, Any]:
         raise OSError("netlink")
 
     body = b'{"macs": ["6a8a0a4fa0f0"]}'
     assert server.route("POST", "/presence", body, broken)[0] == 503
-    assert (
-        server.route("POST", "/presence", body, lambda m, h, sweep: {"ok": False})[0]
-        == 503
-    )
+
+    def refused(
+        _m: list[str], _h: list[str], sweep: bool, settle: float
+    ) -> dict[str, Any]:
+        return {"ok": False}
+
+    assert server.route("POST", "/presence", body, refused)[0] == 503
     assert server._checking.acquire(blocking=False)
     try:
         assert server.route("POST", "/presence", body, _check)[0] == 429
@@ -560,6 +571,49 @@ def test_a_presence_check_waits_for_a_discover_rather_than_failing() -> None:
     assert server.route("POST", "/presence", body, _check)[0] == 200
     t.join(2)
     assert replies == [200]
+
+
+@pytest.mark.parametrize(
+    ("settle", "want"), [(1.5, 1.5), (0.01, 0.5), (60, 10.0), (3, 3.0)]
+)
+def test_settle_is_held_to_half_a_second_to_ten(settle: float, want: float) -> None:
+    body = json.dumps({"macs": ["6a8a0a4fa0f0"], "settle": settle}).encode()
+    reply = json.loads(server.route("POST", "/presence", body, _check)[1])
+    assert reply["settle"] == want
+
+
+def test_presence_waits_the_settle_asked_for() -> None:
+    waits: list[float] = []
+    reads = iter([[], [lan.Neighbor("192.168.1.54", MINE, "reachable", 3)]])
+    out = lan.presence(
+        [MINE],
+        ["192.168.1.54"],
+        lan_of=lambda: LAN,
+        table=lambda: next(reads),
+        send=lambda t: len(list(t)),
+        sleep=waits.append,
+        sweep=False,
+        settle=1.5,
+    )
+    assert waits == [0.75, 0.75]
+    assert out["devices"][0]["present"] is True
+
+
+def test_a_look_that_will_not_wait_gives_way(monkeypatch: pytest.MonkeyPatch) -> None:
+    body = b'{"macs": ["6a8a0a4fa0f0"], "settle": 1, "wait": false}'
+    assert server.route("POST", "/presence", body, _check)[0] == 200
+    assert server._checking.acquire(blocking=False)
+    try:
+        # A check running: refused at once, not after LOCK_WAIT_S.
+        monkeypatch.setattr(server, "LOCK_WAIT_S", 30.0)
+        assert server.route("POST", "/presence", body, _check)[0] == 429
+    finally:
+        server._checking.release()
+    # Free, but someone is queued for it: the queued one goes first.
+    monkeypatch.setattr(server, "_waiting", 1)
+    assert server.route("POST", "/presence", body, _check)[0] == 429
+    assert server._checking.acquire(blocking=False)
+    server._checking.release()
 
 
 def test_a_name_pool_refusing_work_is_a_503() -> None:

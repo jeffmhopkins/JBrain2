@@ -39,20 +39,23 @@ router = APIRouter(prefix="/debug/lan")
 class PresenceIn(BaseModel):
     macs: list[str] = Field(min_length=1, max_length=16)
     hints: list[str] = Field(default_factory=list, max_length=16)
-    # False nudges only `hints`, as the minute check does.
+    # False nudges only `hints`, as the 30 s check does.
     sweep: bool = True
+    # The sidecar's wait for answers: 10 s as the 30 s check, ~1.5 s as the fast lane's look
+    # at offline devices. None keeps the sidecar's own.
+    settle: float | None = Field(default=None, ge=0.5, le=10)
 
 
 @router.post("/presence")
 async def lan_presence(
     request: Request, settings: SettingsDep, _p: DebugDep, body: PresenceIn
 ) -> dict[str, Any]:
-    """Nudge the home network and say whether each MAC answered (~10 s)."""
+    """Nudge the home network and say whether each MAC answered (~10 s, or `settle`)."""
     request.state.debug_detail = f"lan presence x{len(body.macs)}"
     await require_sharing(request, await _sharing_ctx(request))
     try:
         return await sidecar.for_app(request.app.state, settings).presence(
-            body.macs, body.hints, sweep=body.sweep
+            body.macs, body.hints, sweep=body.sweep, settle=body.settle
         )
     except sidecar.LanwatchError as exc:
         raise HTTPException(exc.status or 503, str(exc)) from exc

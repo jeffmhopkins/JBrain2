@@ -14,11 +14,14 @@ reading any body. That volume holds that one token: a container on the host netw
 not hold every other caller's token.
 
     GET  /healthz
-    POST /presence {"macs": [...], "hints": [...], "sweep": true}
+    POST /presence {"macs": [...], "hints": [...], "sweep": true, "settle": 10, "wait": true}
                    whether each MAC answers on the LAN now (lan.presence), with the
                    address it answered on. `hints` are the addresses the caller last
-                   saw them on; `sweep: false` nudges only those (the minute check),
-                   and a LAN too wide to sweep is nudged only at them. Takes ~10 s.
+                   saw them on; `sweep: false` nudges only those (the 30 s check),
+                   and a LAN too wide to sweep is nudged only at them. Takes `settle`
+                   seconds (10 by default, held to 0.5-10). `wait: false` is the watch's
+                   fast look at offline devices: it never queues, so it is a 429 at once
+                   while a check runs or one is waiting its turn.
     POST /discover {}
                    every device answering on the LAN now (lan.discover): address, MAC,
                    a private-MAC flag and a hostname where a reverse lookup answers.
@@ -64,6 +67,14 @@ _checking = threading.Lock()
 # rather than failing: the watch would otherwise read a busy sidecar as "can't see the
 # Wi-Fi", and the picker would refuse. Past this it is still a 429.
 LOCK_WAIT_S = 25.0
+# The fast look's shortest and the normal check's own settle (lan.SETTLE_S's default).
+MIN_SETTLE_S = 0.5
+MAX_SETTLE_S = 10.0
+# How many requests are queued for the lock. A request that will not wait gives way to
+# them, so the watch's fast look every 2 s can never keep its 30 s check or the owner's
+# discover from their turn.
+_waiting = 0
+_waiting_lock = threading.Lock()
 
 
 def read_token(path: str = TOKEN_PATH) -> bytes | None:
@@ -176,8 +187,22 @@ def _hints(value: object) -> list[str] | None:
     return out
 
 
-def _one_at_a_time(run: Callable[[], dict[str, Any]]) -> Reply:
-    if not _checking.acquire(timeout=LOCK_WAIT_S):
+def _take(wait: bool) -> bool:
+    global _waiting
+    if not wait:
+        with _waiting_lock:
+            return _waiting == 0 and _checking.acquire(blocking=False)
+    with _waiting_lock:
+        _waiting += 1
+    try:
+        return _checking.acquire(timeout=LOCK_WAIT_S)
+    finally:
+        with _waiting_lock:
+            _waiting -= 1
+
+
+def _one_at_a_time(run: Callable[[], dict[str, Any]], *, wait: bool = True) -> Reply:
+    if not _take(wait):
         return _json(429, {"error": "a check is already running"})
     try:
         result = run()
@@ -224,7 +249,14 @@ def route(
     sweep = req.get("sweep", True)
     if not isinstance(sweep, bool):
         return _json(400, {"error": "sweep must be true or false"})
-    return _one_at_a_time(lambda: check(macs, hints, sweep=sweep))
+    settle = req.get("settle", MAX_SETTLE_S)
+    if isinstance(settle, bool) or not isinstance(settle, int | float) or settle != settle:
+        return _json(400, {"error": "settle must be a number of seconds"})
+    settle = min(MAX_SETTLE_S, max(MIN_SETTLE_S, float(settle)))
+    wait = req.get("wait", True)
+    if not isinstance(wait, bool):
+        return _json(400, {"error": "wait must be true or false"})
+    return _one_at_a_time(lambda: check(macs, hints, sweep=sweep, settle=settle), wait=wait)
 
 
 def serve(

@@ -8,6 +8,7 @@ says when the box noticed, only for a device whose switch is on.
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -66,11 +67,19 @@ class Car:
     def __init__(self, *answers: dict[str, str] | Exception) -> None:
         self.answers = list(answers)
         self.asked: list[tuple[list[str], list[str], bool]] = []
+        self.how: list[tuple[float | None, bool]] = []
 
     async def presence(
-        self, macs: list[str], hints: list[str] | None = None, *, sweep: bool = True
+        self,
+        macs: list[str],
+        hints: list[str] | None = None,
+        *,
+        sweep: bool = True,
+        settle: float | None = None,
+        wait: bool = True,
     ) -> dict[str, Any]:
         self.asked.append((macs, hints or [], sweep))
+        self.how.append((settle, wait))
         a = self.answers.pop(0)
         if isinstance(a, Exception):
             raise a
@@ -404,3 +413,169 @@ async def test_sharing_allows_fails_closed_without_a_source() -> None:
     assert await watch.sharing_allows(Source(True), CTX, NOW) is True
     assert await watch.sharing_allows(Source(False), CTX, NOW) is False
     assert await watch.sharing_allows(None, CTX, NOW) is False
+
+
+# The fast lane: offline devices asked about every ~2 s, at their last address only.
+
+
+class Applied(Store):
+    """A store whose writes land, so a second look sees what the first applied."""
+
+    async def seen(self, ctx: SessionContext, d: Device, *, ip: str, at: datetime) -> None:
+        await super().seen(ctx, d, ip=ip, at=at)
+        self.devices = [
+            replace(x, online=True, last_seen_at=at, last_ip=ip) if x.id == d.id else x
+            for x in self.devices
+        ]
+
+
+async def test_the_fast_look_asks_only_at_the_offline_devices_last_address() -> None:
+    store = Applied(_device(online=False), _device(TV), _device("aa:00:00:00:00:09", online=False))
+    car = Car({MAC: "192.168.1.54"})
+    changes = await watch.fast_once(store, car, CTX, now=NOW) or []  # pyright: ignore[reportArgumentType]
+    assert [(c.device.mac, c.transition) for c in changes] == [(MAC, "online")]
+    assert car.asked == [([MAC, "aa:00:00:00:00:09"], ["192.168.1.54", "192.168.1.54"], False)]
+    assert car.how == [(watch.FAST_SETTLE_S, False)]
+    # One still away is left for the 30 s round to judge: nothing written for it.
+    assert store.calls == [("seen", MAC, "192.168.1.54")]
+
+
+async def test_the_fast_look_asks_nothing_with_none_offline_or_sharing_off() -> None:
+    car = Car()
+    assert await watch.fast_once(Store(_device()), car, CTX) == []  # pyright: ignore[reportArgumentType]
+
+    async def paused(_c: SessionContext, _now: datetime) -> bool:
+        return False
+
+    away = Store(_device(online=False))
+    assert await watch.fast_once(away, car, CTX, allowed=paused) == []  # pyright: ignore[reportArgumentType]
+    assert car.asked == [] and away.calls == []
+
+
+async def test_a_fast_look_meeting_a_check_is_busy_and_a_failure_is_none() -> None:
+    away = Store(_device(online=False))
+    with pytest.raises(watch.Busy):
+        await watch.fast_once(away, Car(LanwatchError("running", 429)), CTX)  # pyright: ignore[reportArgumentType]
+    assert await watch.fast_once(away, Car(LanwatchError("down")), CTX) is None  # pyright: ignore[reportArgumentType]
+    assert away.calls == []
+
+
+async def test_the_fast_lane_and_the_round_apply_a_return_once() -> None:
+    store = Applied(_device(online=False))
+    first = await watch.fast_once(store, Car({MAC: "192.168.1.54"}), CTX, now=NOW)  # pyright: ignore[reportArgumentType]
+    assert [c.transition for c in first or []] == ["online"]
+    # The round after it reads the device online: an answer is no news.
+    assert await _check(store, Car({MAC: "192.168.1.54"})) == []
+    # And the fast lane has no offline device left to ask about.
+    car = Car()
+    assert await watch.fast_once(store, car, CTX) == []  # pyright: ignore[reportArgumentType]
+    assert car.asked == []
+
+
+class Done(Exception):
+    pass
+
+
+def _stop_after(n: int):
+    ticks = {"n": 0}
+
+    async def stop(_s: float) -> None:
+        ticks["n"] += 1
+        if ticks["n"] >= n:
+            raise Done
+
+    return stop
+
+
+async def _owner() -> SessionContext:
+    return CTX
+
+
+async def _tz(_c: SessionContext) -> str:
+    return "UTC"
+
+
+async def test_the_fast_lane_pushes_and_wakes_the_tasks(monkeypatch) -> None:
+    sent: list[Any] = []
+    woke: list[list[watch.Change]] = []
+
+    class Bus:
+        def publish(self, n: Any) -> None:
+            sent.append(n)
+
+    async def changed(_c: SessionContext, ch: list[watch.Change]) -> None:
+        woke.append(ch)
+
+    monkeypatch.setattr(watch.asyncio, "sleep", _stop_after(1))
+    monkeypatch.setattr(watch, "notify_owner", lambda _b, n: sent.append(n))
+    store = Applied(_device(online=False))
+    with pytest.raises(Done):
+        await watch.run_fast_loop(
+            store,  # pyright: ignore[reportArgumentType]
+            lambda: Car({MAC: "192.168.1.54"}),
+            _owner,
+            bus=Bus(),  # pyright: ignore[reportArgumentType]
+            timezone=_tz,
+            lock=asyncio.Lock(),
+            on_changes=changed,
+        )
+    assert [n.title for n in sent] == ["Jeff's Pixel is on the Wi-Fi"]
+    assert [c.transition for c in woke[0]] == ["online"]
+
+
+async def test_the_fast_lane_skips_a_tick_while_the_round_holds_the_lock(monkeypatch) -> None:
+    car = Car({MAC: "192.168.1.54"})
+    lock = asyncio.Lock()
+    await lock.acquire()
+    monkeypatch.setattr(watch.asyncio, "sleep", _stop_after(1))
+    with pytest.raises(Done):
+        await watch.run_fast_loop(
+            Applied(_device(online=False)),  # pyright: ignore[reportArgumentType]
+            lambda: car,
+            _owner,
+            bus=None,
+            timezone=_tz,
+            lock=lock,
+        )
+    assert car.asked == []
+
+
+async def test_the_fast_lane_never_reports_and_survives_a_busy_sidecar(monkeypatch) -> None:
+    car = Car(LanwatchError("running", 429), {MAC: "192.168.1.54"})
+    store = Applied(_device(online=False))
+    monkeypatch.setattr(watch.asyncio, "sleep", _stop_after(2))
+    with pytest.raises(Done):
+        await watch.run_fast_loop(
+            store,  # pyright: ignore[reportArgumentType]
+            lambda: car,
+            _owner,
+            bus=None,
+            timezone=_tz,
+            lock=asyncio.Lock(),
+        )
+    # The busy tick is skipped; the next one finds it back.
+    assert store.calls == [("seen", MAC, "192.168.1.54")]
+
+
+async def test_a_round_skipped_busy_keeps_an_ok_watch_fresh(monkeypatch) -> None:
+    statuses: list[watch.WatchStatus] = []
+    answers = iter(["ok", "busy"])
+
+    async def fake_check(store: Any, car: Any, ctx: Any, **kw: Any) -> list[watch.Change]:
+        if next(answers) == "busy":
+            raise watch.Busy("a discover is running")
+        return []
+
+    monkeypatch.setattr(watch, "check_once", fake_check)
+    monkeypatch.setattr(watch.asyncio, "sleep", _stop_after(2))
+    with pytest.raises(Done):
+        await watch.run_loop(
+            Store(),  # pyright: ignore[reportArgumentType]
+            lambda: Car(),
+            _owner,
+            bus=None,
+            timezone=_tz,
+            on_status=statuses.append,
+        )
+    assert [s.state for s in statuses] == ["ok", "ok"]
+    assert statuses[1].at >= statuses[0].at

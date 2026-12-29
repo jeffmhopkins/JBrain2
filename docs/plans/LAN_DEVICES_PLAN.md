@@ -1,6 +1,6 @@
 # Home network devices — watch chosen devices come and go on the Wi-Fi
 
-> **Status:** In progress · **Last verified:** 2026-12-29 · **Waves:** L1✅ L2a🟡 L2b✅ L3✅
+> **Status:** In progress · **Last verified:** 2026-12-29 · **Waves:** L1✅ L2a🟡 L2b✅ L3✅ L4🟡
 
 The owner, 2026-12-29: "set up a way to monitor specific devices on my home network … so
 if something goes offline or when something goes back online", first with their own phone
@@ -61,8 +61,8 @@ off.
   (one row per stretch online), both behind the location firewall with an isolation test.
   The api starts a check every 30 s (`jbrain.lanwatch.watch`): each device's last address
   only (unicast), and a subnet sweep only for one that was online and missed it, or was
-  never checked; a device already offline is swept for every 5 minutes, so a phone away
-  all day doesn't broadcast across the house twice a minute. A check the sidecar couldn't
+  never checked; a device already offline is swept for every minute (it was 5 minutes until
+  L4), so a phone away all day doesn't broadcast across the house twice a minute. A check the sidecar couldn't
   run changes nothing, and nothing is checked while the owner's location sharing is off.
   A wait before offline is at least 60 s (two checks). A
   device whose switch is on pushes when it leaves ("Last seen at …, the box noticed at …")
@@ -107,3 +107,23 @@ off.
   busy is skipped, not counted as failed. The watch reports how each round went, so the screen
   says when the box can't look (or the report has gone stale) or location sharing is off, grays
   the lanes from the last good check, and leaves that gap out of the shares.
+- **L4 — back within seconds, live screens, pinch and pan (🟡).** The owner's first test on the
+  real box (2026-12-29) had the offline push 2 min 10 s after last seen, as designed, and the
+  online push about 30 s after the Wi-Fi came back; they asked for it "within a couple
+  seconds of a device coming back online". A fast lane (`watch.run_fast_loop`) looks every
+  2 s at the devices that are offline, at their last address only, with no sweep and a
+  1.5 s settle (the sidecar's `/presence` takes `settle`, held to 0.5-10 s, and `wait:
+  false`, which is a 429 at once rather than queued, and gives way to any request waiting
+  its turn, so the 30 s round and the owner's discover are never starved). A device that
+  answers goes through the round's own `_apply`, push and task wake. The round and the
+  fast lane share one lock and each re-reads the devices under it, so a return is applied
+  once; a fast tick that finds the lock or the sidecar busy is skipped, never reported, and
+  the lane rests while location sharing is off like the round. Going offline stays slow on
+  purpose (a dozing phone misses checks). A device back on a new address is still found by
+  the sweep, now every minute while one is offline. A round skipped busy keeps an "ok"
+  watch fresh, so the screen's 150 s staleness rule never fires during a long discover. The
+  screens re-read every 5 s while visible and at once on `visibilitychange` or focus: the
+  owner's page still said *Offline since 9:28 AM* and the overview *Missed a check* after
+  the online push, which is a hidden PWA's frozen 30 s timer showing the read it made
+  while the Wi-Fi was off. Both graphs pinch and pan (DESIGN.md "Home network — watched
+  devices"), and the device page's cards no longer shrink to fit the screen.

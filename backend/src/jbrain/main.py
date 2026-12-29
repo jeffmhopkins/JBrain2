@@ -2547,6 +2547,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # The owner's location sharing switch, as the Tile listener's (and discover's).
             return await lan_watch.sharing_allows(app.state.location_app_source, ctx, now)
 
+        # The 30 s round and the fast look at offline devices take turns on the sidecar.
+        lan_lock = asyncio.Lock()
+        lan_fast_task = asyncio.create_task(
+            lan_watch.run_fast_loop(
+                app.state.lan_devices,
+                _lan_sidecar,
+                _lan_owner,
+                bus=app.state.notify_bus,
+                timezone=app.state.settings_store.owner_timezone,
+                lock=lan_lock,
+                allowed=_lan_allowed,
+                on_changes=tasks_waker(tasks_wake),
+            )
+        )
         lan_watch_task = asyncio.create_task(
             lan_watch.run_loop(
                 app.state.lan_devices,
@@ -2558,6 +2572,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 on_changes=tasks_waker(tasks_wake),
                 # Read by GET /api/lan-devices, so the screen can say the watch is failing.
                 on_status=lambda st: setattr(app.state, "lan_watch_status", st),
+                lock=lan_lock,
             )
         )
         # The box updating itself at five when its Ops → Updates switch is on (box_updates).
@@ -3253,9 +3268,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         box_updates_task.cancel()
         # Drained like the Tile listener: a check must not open a session on a disposed engine.
         lan_watch_task.cancel()
+        lan_fast_task.cancel()
         with suppress(asyncio.TimeoutError):
             await asyncio.wait_for(
-                asyncio.gather(lan_watch_task, return_exceptions=True), timeout=5.0
+                asyncio.gather(lan_watch_task, lan_fast_task, return_exceptions=True),
+                timeout=5.0,
             )
         await app.state.drill_runner.shutdown()
         await app.state.rpg_runner.shutdown()
