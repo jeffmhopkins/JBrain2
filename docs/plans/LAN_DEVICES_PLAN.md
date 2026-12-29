@@ -1,0 +1,60 @@
+# Home network devices — watch chosen devices come and go on the Wi-Fi
+
+> **Status:** In progress · **Last verified:** 2026-12-29 · **Waves:** L1🟡 L2◻️ L3◻️
+
+The owner, 2026-12-29: "set up a way to monitor specific devices on my home network … so
+if something goes offline or when something goes back online", first with their own phone
+("I can turn the Wi-Fi on and off and make sure everything works"), then a phone on the
+edge of the Wi-Fi ("log it over time … how much uptime she has on the network while
+home").
+
+## What the box can see, and what it can't
+
+- **The router can't help.** The house runs Spectrum's SAX2V1R with mesh extenders. It has
+  no local admin page or API: its device list (with IP and MAC) is in the My Spectrum app
+  only, with no signal strength. So the box must find devices by itself.
+- **The home DNS sees nobody yet.** AdGuard answered zero lookups on 2026-12-29: the
+  router does not hand out the box as DNS (`../runbooks/HOME_DNS.md`), so it cannot name
+  devices by their lookups either.
+- **Only the host's network namespace sees the LAN.** A container on a docker bridge sees
+  its own bridge. A device is found where the kernel keeps its table of who answers on
+  the LAN, which only a host-networked container can read.
+- **Phones keep one private Wi-Fi address per network** (Android's default, iPhone's
+  "Fixed"), so a MAC names a phone on this network. A phone's Bluetooth address rotates
+  about every 15 minutes, so Bluetooth is not part of this plan; nothing here tries to
+  follow an address that rotates.
+
+## The design
+
+**`lanwatch`, a sidecar on the host network** (`deploy/lanwatch`), kept small and alone
+because it is the one container whose job is to look at the LAN: our own stdlib code, no
+capabilities, read-only, no data, its port on the docker bridge gateway only with its own
+token (`lanwatch.token`, in a volume holding nothing else). A check nudges every address
+on the LAN's subnet with an empty UDP datagram, which makes the kernel ARP for it (a
+sleeping phone's Wi-Fi chip still answers ARP, where it ignores a ping), waits ~10 s for
+the kernel's probes to finish, and reads the neighbor table over netlink. Only an entry the
+kernel just confirmed (`reachable`) counts. It answers only for the MACs asked about;
+every other device is a count. Matching by MAC survives a new DHCP lease.
+
+**What a gap means.** A phone on the edge of the Wi-Fi and a phone in deep sleep can both
+miss a check. Each watched device has its own wait before it counts as offline (a phone a
+few minutes, an always-on device one), so a missed check or two is not a departure. Only
+an access point the owner controls could tell weak signal from sleep for sure; that is out
+of scope until the owner has one.
+
+**Privacy.** Only devices the owner deliberately adds are checked or kept. Nothing about
+any other device leaves the sidecar, and nothing is stored about them.
+
+## Waves
+
+- **L1 — the proof (🟡).** The sidecar and `POST /api/debug/lan/presence`, so a session
+  with the debug token can confirm on the real box that it sees the owner's phone, before
+  anything is built on it.
+- **L2 — watched devices and triggers (◻️).** A table of watched devices (name, MAC, last
+  address, offline wait) and their online spans, RLS owner-only with an isolation test; a
+  worker tick each minute that checks them and records online/offline transitions; a task
+  trigger on a device going offline or coming back online (the notification says when the
+  box noticed); debug routes to add a device and read its history.
+- **L3 — the screens (◻️, GUI gate).** Name a device from the ones on the network now or
+  by hand, see each one's uptime, and pick a device in a task's trigger. Three mocks first
+  (`../reference/PROCESS.md` "GUI gate").

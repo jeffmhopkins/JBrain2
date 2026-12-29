@@ -189,6 +189,8 @@ services:
       JBRAIN_ADGUARD_URL: ${ADGUARD_URL:-http://host.docker.internal:3053}
       # The `jcontrol` sidecar (Jerv on the owner's PCs), on the bridge gateway likewise.
       JBRAIN_JCONTROL_URL: ${JCONTROL_URL:-http://host.docker.internal:19191}
+      # The `lanwatch` sidecar (is a chosen device on the home network?), likewise.
+      JBRAIN_LANWATCH_URL: ${LANWATCH_URL:-http://host.docker.internal:19192}
       # The cameras' microphones and speakers (deploy/camaudio, DOOR_TALK_PLAN.md §2).
       JBRAIN_CAMAUDIO_URL: ${CAMAUDIO_URL:-http://camaudio:1984}
       JBRAIN_MINECRAFT_TOKEN: ${MINECRAFT_TOKEN:-}
@@ -288,6 +290,9 @@ services:
       # The `jcontrol` sidecar's token alone (`jcontrol.token`), mounted by the api and
       # that sidecar and nothing else: it runs a binary fetched from GitHub.
       - jcontrol_secrets:/run/jbrain-jcontrol
+      # The `lanwatch` sidecar's token alone (`lanwatch.token`), split out the same way:
+      # that sidecar is on the host network, so it holds no other caller's token.
+      - lanwatch_secrets:/run/jbrain-lanwatch
       # The `camaudio` sidecar's token alone (`camaudio.token`), split out the same way: it
       # is go2rtc's API password, and the host-networked `cast` reads it too.
       - camaudio_secrets:/run/jbrain-camaudio
@@ -1487,6 +1492,31 @@ services:
       - jcontrol_data:/data
       - jcontrol_secrets:/run/jbrain-jcontrol:ro
 
+  # Whether the devices the owner chose are on the home network (deploy/lanwatch,
+  # docs/plans/LAN_DEVICES_PLAN.md). STOCK STACK, for the CLAUDE.md #10 reason `cast` gives:
+  # it does nothing until the owner names a device. HOST NETWORK, because the LAN and the
+  # kernel's table of who answers on it exist only in the host's network namespace; it is
+  # the one container whose job is to look at the LAN, so it is kept small and alone: our
+  # own stdlib code, NO capabilities (a UDP send and a netlink read need none), read-only,
+  # no data. Its port is on the docker bridge gateway only, for docker-bridge peers with
+  # `lanwatch.token` (jcontrol's rule), from a volume holding that one token.
+  lanwatch:
+    logging: *logbound
+    image: jbrain2-lanwatch:local
+    build:
+      context: ./src
+      dockerfile: deploy/Dockerfile.lanwatch
+    restart: unless-stopped
+    mem_limit: ${LANWATCH_MEM_LIMIT:-64m}
+    network_mode: host
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      LANWATCH_PORT: ${LANWATCH_PORT:-19192}
+    volumes:
+      - lanwatch_secrets:/run/jbrain-lanwatch:ro
+
   # The house's DNS (docs/runbooks/HOME_DNS.md, docs/archive/HOME_DNS_PLAN.md): AdGuard Home
   # blocking ads and smart-TV telemetry for every device whose router hands out the box as
   # DNS, and logging which device asked for what. STOCK STACK, for the CLAUDE.md #10 reason
@@ -1699,6 +1729,8 @@ volumes:
   growbot_secrets:
   # jcontrol.token alone (api writes, jcontrol reads), split out like growbot_secrets.
   jcontrol_secrets:
+  # lanwatch.token alone (api writes, lanwatch reads), split out like jcontrol_secrets.
+  lanwatch_secrets:
   # camaudio.token alone (api writes, camaudio and cast read), split out like jcontrol_secrets.
   camaudio_secrets:
   # The jcontrol sidecar's keys (its machine identity, JBrain's agent key, the pinned PCs)

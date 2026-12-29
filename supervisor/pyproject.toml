@@ -63,6 +63,7 @@ include = [
     "../deploy/minecraft",
     "../deploy/cast",
     "../deploy/jcontrol",
+    "../deploy/lanwatch",
     "../deploy/coder",
     "../deploy/mtpgraft",
 ]
@@ -115,6 +116,12 @@ pythonVersion = "3.12"
 [[tool.pyright.executionEnvironments]]
 root = "../deploy/jcontrol"
 extraPaths = ["../deploy/jcontrol"]
+pythonVersion = "3.12"
+
+# The lanwatch sidecar, same bare-name imports. Stdlib only, on python:3.12-slim.
+[[tool.pyright.executionEnvironments]]
+root = "../deploy/lanwatch"
+extraPaths = ["../deploy/lanwatch"]
 pythonVersion = "3.12"
 
 [tool.pytest.ini_options]

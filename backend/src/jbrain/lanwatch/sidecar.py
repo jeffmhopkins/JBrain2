@@ -1,0 +1,78 @@
+"""The api's way to the host-networked `lanwatch` sidecar (deploy/lanwatch/server.py).
+
+The sidecar answers on the docker bridge gateway with `lanwatch.token` as its bearer, read
+per call so a re-mint needs no restart. Every failure is a `LanwatchError` whose text says
+what went wrong in words the owner's console can show as is.
+"""
+
+from __future__ import annotations
+
+from typing import Any, cast
+
+import httpx
+
+from jbrain.api import internal_auth
+from jbrain.storage import InternalSecrets
+
+# The sidecar nudges the LAN and waits ~10 s for the kernel's probes to run out.
+PRESENCE_TIMEOUT_S = 30.0
+MAX_RESPONSE_BYTES = 256 * 1024
+# Tests swap in an httpx.MockTransport; None is the real network.
+_transport: httpx.AsyncBaseTransport | None = None
+
+
+class LanwatchError(RuntimeError):
+    """The sidecar is missing or refused; `status` is its HTTP status when it answered."""
+
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+class LanwatchSidecar:
+    def __init__(self, secrets: InternalSecrets, base_url: str) -> None:
+        self._secrets = secrets
+        self._base = base_url.strip().rstrip("/")
+
+    @property
+    def configured(self) -> bool:
+        return bool(self._base)
+
+    async def presence(self, macs: list[str], hints: list[str] | None = None) -> dict[str, Any]:
+        """Whether each MAC answers on the home network now, and on which address."""
+        if not self._base:
+            raise LanwatchError("There is no lanwatch sidecar on this box.")
+        token = self._secrets.read(internal_auth.LANWATCH)
+        if not token:
+            raise LanwatchError("lanwatch.token is not minted yet; the api mints it at start.")
+        try:
+            async with httpx.AsyncClient(
+                base_url=self._base,
+                timeout=PRESENCE_TIMEOUT_S,
+                transport=_transport,
+                headers={"Authorization": f"Bearer {token.decode()}"},
+            ) as client:
+                resp = await client.post("/presence", json={"macs": macs, "hints": hints or []})
+        except httpx.TransportError as exc:
+            raise LanwatchError(
+                f"The lanwatch sidecar didn't answer ({type(exc).__name__}). Is it running?"
+            ) from exc
+        if len(resp.content) > MAX_RESPONSE_BYTES:
+            raise LanwatchError("The lanwatch sidecar sent far more than a device list.")
+        try:
+            parsed = resp.json()
+        except ValueError:
+            parsed = {"error": resp.text[:300]}
+        if not isinstance(parsed, dict):
+            raise LanwatchError("The lanwatch sidecar answered with something other than JSON.")
+        if resp.status_code == 401:
+            raise LanwatchError("The lanwatch sidecar refused the api's token.", 401)
+        if resp.status_code >= 400:
+            raise LanwatchError(
+                str(parsed.get("error") or f"HTTP {resp.status_code}"), resp.status_code
+            )
+        return cast(dict[str, Any], parsed)
+
+
+def for_app(state: Any, settings: Any) -> LanwatchSidecar:
+    return LanwatchSidecar(state.lanwatch_secrets, settings.lanwatch_url)

@@ -155,6 +155,7 @@ from jbrain.api import (
     debug_expiry,
     debug_image,
     debug_jlaunch,
+    debug_lanwatch,
     debug_minecraft,
     debug_panel,
     debug_tokens,
@@ -770,6 +771,14 @@ def _mint_jcontrol_secret(store: InternalSecrets) -> None:
         structlog.get_logger().error("jcontrol_secrets.mint_failed", error=repr(exc))
 
 
+def _mint_lanwatch_secret(store: InternalSecrets) -> None:
+    """Best-effort, like the others: without it the lanwatch sidecar refuses the api."""
+    try:
+        store.ensure(internal_auth.LANWATCH)
+    except OSError as exc:
+        structlog.get_logger().error("lanwatch_secrets.mint_failed", error=repr(exc))
+
+
 def _mint_camaudio_secret(store: InternalSecrets) -> None:
     """Best-effort, like the others: without it go2rtc's API and the clip route refuse."""
     try:
@@ -820,6 +829,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         _mint_enroll_secret(app.state.enroll_secrets)
         _mint_growbot_secret(app.state.growbot_secrets)
         _mint_jcontrol_secret(app.state.jcontrol_secrets)
+        _mint_lanwatch_secret(app.state.lanwatch_secrets)
         _mint_camaudio_secret(app.state.camaudio_secrets)
         # The box's narration of its own GPU work (model loads, evictions, renders), which
         # the vitals surface reads back so a pinned trace with an empty roster explains
@@ -3286,6 +3296,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.enroll_secrets = FsInternalSecrets(settings.enroll_secrets_dir)
     app.state.growbot_secrets = FsInternalSecrets(settings.growbot_secrets_dir)
     app.state.jcontrol_secrets = FsInternalSecrets(settings.jcontrol_secrets_dir)
+    app.state.lanwatch_secrets = FsInternalSecrets(settings.lanwatch_secrets_dir)
     app.state.camaudio_secrets = FsInternalSecrets(settings.camaudio_secrets_dir)
     # In memory only: the enrollment code is never written anywhere (owner_tunnel/enrollment.py).
     app.state.owner_enrollment = EnrollmentWindow()
@@ -3371,6 +3382,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.include_router(debug_jlaunch.router, prefix="/api")
         app.include_router(debug_toolreview.router, prefix="/api")
         app.include_router(debug_cast.router, prefix="/api")
+        app.include_router(debug_lanwatch.router, prefix="/api")
         app.include_router(debug_chat_relays.router, prefix="/api")
         app.include_router(debug_tracker.router, prefix="/api")
         app.include_router(debug_widgets.router, prefix="/api")

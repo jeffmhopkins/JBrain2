@@ -46,6 +46,10 @@ GROWBOT = "growbot"
 # its own `jcontrol_secrets` volume: that sidecar runs a binary fetched from GitHub, so it
 # must not mount the volume holding every other caller's token (docs/runbooks/JCONTROL.md).
 JCONTROL = "jcontrol"
+# The api's bearer TO the host-networked `lanwatch` sidecar (deploy/lanwatch), in its own
+# `lanwatch_secrets` volume: the one container whose job is to look at the home network
+# holds no other caller's token (docs/plans/LAN_DEVICES_PLAN.md).
+LANWATCH = "lanwatch"
 # Both directions with the `camaudio` go2rtc sidecar (deploy/camaudio), in its own
 # `camaudio_secrets` volume: the api's Basic password to go2rtc's API, and go2rtc's to the
 # clip route its ffmpeg fetches a saying from (it can send only what an http:// URL carries).

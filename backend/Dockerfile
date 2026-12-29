@@ -61,6 +61,9 @@ RUN mkdir -p /run/jbrain-growbot && chown appuser /run/jbrain-growbot \
 # The `jcontrol_secrets` volume: the jcontrol sidecar's token alone (docs/runbooks/JCONTROL.md).
 RUN mkdir -p /run/jbrain-jcontrol && chown appuser /run/jbrain-jcontrol \
  && chmod 0700 /run/jbrain-jcontrol
+# The `lanwatch_secrets` volume: the lanwatch sidecar's token alone (LAN_DEVICES_PLAN.md).
+RUN mkdir -p /run/jbrain-lanwatch && chown appuser /run/jbrain-lanwatch \
+ && chmod 0700 /run/jbrain-lanwatch
 # The `camaudio_secrets` volume: camaudio.token alone (DOOR_TALK_PLAN.md §2). go2rtc reads it
 # as root, cast as uid 1000 (this user).
 RUN mkdir -p /run/jbrain-camaudio && chown appuser /run/jbrain-camaudio \
