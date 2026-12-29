@@ -61,8 +61,8 @@ off.
   (one row per stretch online), both behind the location firewall with an isolation test.
   The api starts a check every 30 s (`jbrain.lanwatch.watch`): each device's last address
   only (unicast), and a subnet sweep only for one that was online and missed it, or was
-  never checked; a device already offline is swept for every minute (it was 5 minutes until
-  L4), so a phone away all day doesn't broadcast across the house twice a minute. A check the sidecar couldn't
+  never checked; a device already offline is swept for every 5 minutes, so a phone away
+  all day doesn't broadcast across the house twice a minute. A check the sidecar couldn't
   run changes nothing, and nothing is checked while the owner's location sharing is off.
   A wait before offline is at least 60 s (two checks). A
   device whose switch is on pushes when it leaves ("Last seen at …, the box noticed at …")
@@ -117,10 +117,16 @@ off.
   its turn, so the 30 s round and the owner's discover are never starved). A device that
   answers goes through the round's own `_apply`, push and task wake. The round and the
   fast lane share one lock and each re-reads the devices under it, so a return is applied
-  once; a fast tick that finds the lock or the sidecar busy is skipped, never reported, and
-  the lane rests while location sharing is off like the round. Going offline stays slow on
-  purpose (a dozing phone misses checks). A device back on a new address is still found by
-  the sweep, now every minute while one is offline. A round skipped busy keeps an "ok"
+  once; the round lets the lock go between its unicast and its sweep, so the fast lane is
+  never blind for a whole round, and its ticks start 2 s apart however long a look takes.
+  A return is typically pushed 2-4 s after the device rejoins (longer when the kernel still
+  holds a stale entry for its address, which it waits ~5 s to re-probe). A fast tick that
+  finds the lock or the sidecar busy is skipped, never reported, and the lane rests while
+  location sharing is off like the round. Each device away costs the house's Wi-Fi about
+  one ARP broadcast a second while it is away (the kernel asking for its last address).
+  Going offline stays slow on purpose (a dozing phone misses checks). A device back on a new
+  address is still found by the 5-minute sweep, which stays slow: a /24 sweep is ~250
+  broadcasts, and a phone's address on the house's network rarely changes. A round skipped busy keeps an "ok"
   watch fresh, so the screen's 150 s staleness rule never fires during a long discover. The
   screens re-read every 5 s while visible and at once on `visibilitychange` or focus: the
   owner's page still said *Offline since 9:28 AM* and the overview *Missed a check* after

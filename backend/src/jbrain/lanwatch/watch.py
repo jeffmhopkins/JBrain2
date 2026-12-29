@@ -10,8 +10,9 @@ network must never announce that everyone left.
 Coming back is also watched for fast (`run_fast_loop`): about every 2 s the devices that are
 offline are asked about at their last address alone, with a short settle, so the push lands
 within a few seconds of the phone rejoining (owner, 2026-12-29: "within a couple seconds of a
-device coming back online"). Going offline stays slow on purpose, since a sleeping phone
-misses checks. Both share one lock and each re-reads the devices under it, so a change is
+device coming back online"), typically 2-4 s. Going offline stays slow on purpose, since a
+sleeping phone misses checks. Both share one lock, which the round lets go between its
+unicast and its sweep, and each re-reads the devices under it before writing, so a change is
 applied, pushed and woken on once.
 
 A device that goes offline or comes back raises a push when its `notify` switch is on, saying
@@ -42,8 +43,9 @@ log = structlog.get_logger()
 # online push within a minute of the phone joining.
 INTERVAL_S = 30.0
 # How often a device already offline is swept for, in case it came back on a new address (the
-# fast lane only asks at its last one). Only a device offline is ever swept on this clock.
-SWEEP_EVERY_S = 60.0
+# fast lane only asks at its last one). A /24 sweep is ~250 broadcasts, and a phone's address
+# on the house's network rarely changes, so this stays slow.
+SWEEP_EVERY_S = 300.0
 # The fast lane: how often it looks at the offline devices, and how long the sidecar waits for
 # their answers. A device back on the Wi-Fi answers the kernel's first broadcast ARP within a
 # second; the 30 s round keeps the full 10 s for one dozing.
@@ -108,32 +110,36 @@ def _answers(result: dict[str, Any]) -> dict[str, str]:
     return out
 
 
-async def look(
-    sidecar: Presence, devices: Sequence[Device], *, sweep_all: bool = True
+async def _unicast(sidecar: Presence, devices: Sequence[Device]) -> dict[str, str]:
+    """Which devices answer at the address they last answered on, mac -> address."""
+    known = [d for d in devices if d.last_ip]
+    if not known:
+        return {}
+    return _answers(
+        await sidecar.presence(
+            [d.mac for d in known], [d.last_ip for d in known if d.last_ip], sweep=False
+        )
+    )
+
+
+async def _sweep(
+    sidecar: Presence, devices: Sequence[Device], found: dict[str, str], *, sweep_all: bool
 ) -> dict[str, str]:
-    """Which devices answer now, mac -> address. Raises LanwatchError if it couldn't look.
+    """The devices the unicast missed that are worth a sweep, found anywhere on the LAN.
 
     A device that was online and just missed its unicast is swept for at once (a new DHCP
     lease is the likely reason), as is one never checked. One already offline (a phone
     away all day, a wrong MAC) is swept for only when `sweep_all`: otherwise it would
     broadcast across the house on every check for as long as it stays away. Coming back on
-    its old address it is still found at once, by the unicast."""
-    found: dict[str, str] = {}
-    known = [d for d in devices if d.last_ip]
-    if known:
-        found = _answers(
-            await sidecar.presence(
-                [d.mac for d in known], [d.last_ip for d in known if d.last_ip], sweep=False
-            )
-        )
+    its old address it is still found at once, by the unicast and the fast lane."""
     missing = [d for d in devices if d.mac not in found and (sweep_all or d.online is not False)]
-    if missing:
-        found |= _answers(
-            await sidecar.presence(
-                [d.mac for d in missing], [d.last_ip for d in missing if d.last_ip], sweep=True
-            )
+    if not missing:
+        return {}
+    return _answers(
+        await sidecar.presence(
+            [d.mac for d in missing], [d.last_ip for d in missing if d.last_ip], sweep=True
         )
-    return found
+    )
 
 
 async def _apply(
@@ -159,18 +165,38 @@ async def check_once(
     *,
     now: datetime | None = None,
     sweep_all: bool = True,
+    lock: asyncio.Lock | None = None,
 ) -> list[Change] | None:
-    """The changes this check found, or None when it couldn't look at the network."""
-    devices = await store.list(ctx)
-    if not devices:
-        return []
+    """The changes this check found, or None when it couldn't look at the network.
+
+    `lock` is shared with the fast lane, and let go between the unicast and the sweep, so
+    the fast lane is never blind for a whole round. The devices are read again before
+    anything is written, so a return the fast lane applied in that gap is not applied
+    (and pushed) twice."""
+    lock = lock or asyncio.Lock()
     try:
-        found = await look(sidecar, devices, sweep_all=sweep_all)
+        async with lock:
+            devices = await store.list(ctx)
+            if not devices:
+                return []
+            found = await _unicast(sidecar, devices)
+        async with lock:
+            found |= await _sweep(sidecar, devices, found, sweep_all=sweep_all)
+            return await _apply_all(store, ctx, await store.list(ctx), found, now)
     except LanwatchError as exc:
         if exc.status == BUSY_STATUS:
             raise Busy(str(exc)) from exc
         log.warning("lan.check_failed", error=str(exc))
         return None
+
+
+async def _apply_all(
+    store: SqlLanDevices,
+    ctx: SessionContext,
+    devices: Sequence[Device],
+    found: dict[str, str],
+    now: datetime | None,
+) -> list[Change]:
     now = now or datetime.now(UTC)
     changes: list[Change] = []
     for d in devices:
@@ -216,6 +242,8 @@ async def fast_once(
     except LanwatchError as exc:
         if exc.status == BUSY_STATUS:
             raise Busy(str(exc)) from exc
+        # Every 2 s while the sidecar is down: the 30 s round already warns about it.
+        log.debug("lan.fast_failed", error=str(exc))
         return None
     now = now or datetime.now(UTC)
     changes: list[Change] = []
@@ -309,8 +337,7 @@ async def run_loop(
             if ok and ctx is not None and car is not None:
                 sweep_all = started - swept >= SWEEP_EVERY_S
                 try:
-                    async with lock:
-                        changes = await check_once(store, car, ctx, sweep_all=sweep_all)
+                    changes = await check_once(store, car, ctx, sweep_all=sweep_all, lock=lock)
                 except Busy:
                     log.info("lan.check_skipped_busy")
                     # The sidecar answered, busy with the owner's discover: the watch is
@@ -350,11 +377,13 @@ async def run_fast_loop(
     allowed: Callable[[SessionContext, datetime], Awaitable[bool]] | None = None,
     on_changes: Callable[[SessionContext, list[Change]], Awaitable[None]] | None = None,
     interval: float = FAST_INTERVAL_S,
+    clock: Callable[[], float] = time.monotonic,
 ) -> None:
-    """Look for the offline devices coming back, every `interval`, forever. A tick that
-    finds the 30 s round (or the sidecar) busy is skipped, and it never reports the watch's
-    status: the round alone says whether the box can see the Wi-Fi."""
+    """Look for the offline devices coming back, a tick every `interval`, forever. A tick
+    that finds the 30 s round (or the sidecar) busy is skipped, and it never reports the
+    watch's status: the round alone says whether the box can see the Wi-Fi."""
     while True:
+        started = clock()
         try:
             if not lock.locked():
                 changes: list[Change] | None = None
@@ -373,4 +402,5 @@ async def run_fast_loop(
                         await on_changes(ctx, changes)
         except Exception as exc:  # noqa: BLE001 - one bad look must not end the watching
             log.warning("lan.fast_error", error=repr(exc))
-        await asyncio.sleep(interval)
+        # Ticks start `interval` apart, so a look's own 1.5 s doesn't stretch them to 3.5 s.
+        await asyncio.sleep(max(0.0, interval - (clock() - started)))

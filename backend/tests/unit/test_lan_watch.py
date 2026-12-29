@@ -579,3 +579,55 @@ async def test_a_round_skipped_busy_keeps_an_ok_watch_fresh(monkeypatch) -> None
         )
     assert [s.state for s in statuses] == ["ok", "ok"]
     assert statuses[1].at >= statuses[0].at
+
+
+async def test_the_round_lets_the_fast_lane_in_between_unicast_and_sweep() -> None:
+    held: list[bool] = []
+    lock = asyncio.Lock()
+
+    class Watching(Car):
+        async def presence(self, macs: list[str], *a: Any, **kw: Any) -> dict[str, Any]:
+            held.append(lock.locked())
+            return await super().presence(macs, *a, **kw)
+
+    class Between(Applied):
+        """The fast lane finds the device back while the round has let go of the lock."""
+
+        reads = 0
+
+        async def list(self, ctx: SessionContext) -> list[Device]:
+            self.reads += 1
+            if self.reads == 2:
+                await self.seen(ctx, self.devices[0], ip="192.168.1.77", at=NOW)
+            return self.devices
+
+    store = Between(_device(online=False))
+    car = Watching({}, {MAC: "192.168.1.77"})
+    changes = await watch.check_once(store, car, CTX, now=NOW, lock=lock)  # pyright: ignore[reportArgumentType]
+    assert held == [True, True]
+    # The sweep found it too, but it already reads online: no second push.
+    assert changes == []
+    assert not lock.locked()
+
+
+async def test_the_fast_lane_keeps_its_pace(monkeypatch) -> None:
+    waits: list[float] = []
+    ticks = iter([0.0, 1.5, 2.0, 2.2])
+
+    async def sleep(s: float) -> None:
+        waits.append(s)
+        if len(waits) >= 2:
+            raise Done
+
+    monkeypatch.setattr(watch.asyncio, "sleep", sleep)
+    with pytest.raises(Done):
+        await watch.run_fast_loop(
+            Store(_device()),  # pyright: ignore[reportArgumentType]
+            lambda: Car(),
+            _owner,
+            bus=None,
+            timezone=_tz,
+            lock=asyncio.Lock(),
+            clock=lambda: next(ticks),
+        )
+    assert waits == [pytest.approx(0.5), pytest.approx(1.8)]

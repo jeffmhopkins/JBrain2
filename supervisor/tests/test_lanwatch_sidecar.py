@@ -353,6 +353,13 @@ def _check(
         ("POST", "/presence", b'{"macs": ["6a8a0a4fa0f0"], "sweep": "no"}', 400),
         ("POST", "/presence", b'{"macs": ["6a8a0a4fa0f0"], "settle": "1"}', 400),
         ("POST", "/presence", b'{"macs": ["6a8a0a4fa0f0"], "settle": true}', 400),
+        ("POST", "/presence", b'{"macs": ["6a8a0a4fa0f0"], "settle": NaN}', 400),
+        (
+            "POST",
+            "/presence",
+            b'{"macs": ["6a8a0a4fa0f0"], "settle": 1' + b"0" * 400 + b"}",
+            400,
+        ),
         ("POST", "/presence", b'{"macs": ["6a8a0a4fa0f0"], "wait": "no"}', 400),
     ],
 )
