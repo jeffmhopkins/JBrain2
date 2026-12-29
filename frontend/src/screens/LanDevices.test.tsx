@@ -217,6 +217,139 @@ describe("Watched devices on Home network", () => {
   });
 });
 
+describe("pinching and dragging the lanes", () => {
+  const touch = (pointerId: number, clientX: number) => ({
+    pointerId,
+    clientX,
+    pointerType: "touch",
+  });
+  beforeEach(() => {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      width: 300,
+    } as DOMRect);
+  });
+  const lanesArea = () => document.querySelector(".lan-zoom") as HTMLElement;
+
+  it("pinches the overview in, reads clock times at the ends, and goes back to now", async () => {
+    render(<HomeNetworkScreen />);
+    await flush();
+    const el = lanesArea();
+    fireEvent.pointerDown(el, touch(1, 100));
+    fireEvent.pointerDown(el, touch(2, 200));
+    fireEvent.pointerMove(el, touch(2, 300));
+    fireEvent.pointerUp(el, touch(2, 300));
+    fireEvent.pointerUp(el, touch(1, 100));
+    // The spread doubled: twelve hours, around the fingers, so away from now.
+    expect(screen.getByRole("button", { name: "Back to now" })).toBeInTheDocument();
+    expect(screen.getByText(/The share is over the time shown/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "24 h" })).not.toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.queryByRole("heading", { name: "Jeff's Pixel" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Back to now" }));
+    expect(screen.queryByRole("button", { name: "Back to now" })).not.toBeInTheDocument();
+    expect(screen.getByText("now")).toBeInTheDocument();
+  });
+
+  it("drags back through the week, which reads the week, and a preset resets it", async () => {
+    render(<HomeNetworkScreen />);
+    await flush();
+    const el = lanesArea();
+    const lane = screen.getAllByRole("button", { name: /Jeff's Pixel/ })[0] as HTMLElement;
+    fireEvent.pointerDown(lane, touch(1, 50));
+    fireEvent.pointerMove(lane, touch(1, 200));
+    fireEvent.pointerUp(lane, touch(1, 200));
+    // A drag is not a tap: the lane's device stays closed.
+    fireEvent.click(lane);
+    await flush();
+    expect(screen.queryByRole("heading", { name: "Jeff's Pixel" })).not.toBeInTheDocument();
+    expect(api.lanDevices).toHaveBeenLastCalledWith("7d");
+    expect(screen.getByRole("button", { name: "Back to now" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "24 h" }));
+    await flush();
+    expect(screen.queryByRole("button", { name: "Back to now" })).not.toBeInTheDocument();
+    expect(api.lanDevices).toHaveBeenLastCalledWith("24h");
+    expect(el.isConnected).toBe(true);
+    // A tap still opens the device.
+    fireEvent.click(screen.getAllByRole("button", { name: /Jeff's Pixel/ })[0] as HTMLElement);
+    await flush();
+    expect(screen.getByRole("heading", { name: "Jeff's Pixel" })).toBeInTheDocument();
+  });
+
+  it("zooms with a trackpad pinch; a plain wheel is left to the page", async () => {
+    render(<HomeNetworkScreen />);
+    await flush();
+    const el = lanesArea();
+    const plain = new WheelEvent("wheel", { deltaY: 100, cancelable: true, clientX: 150 });
+    el.dispatchEvent(plain);
+    expect(plain.defaultPrevented).toBe(false);
+    const pinch = new WheelEvent("wheel", {
+      deltaY: -100,
+      ctrlKey: true,
+      cancelable: true,
+      clientX: 150,
+    });
+    act(() => {
+      el.dispatchEvent(pinch);
+    });
+    expect(pinch.defaultPrevented).toBe(true);
+    expect(screen.getByRole("button", { name: "Back to now" })).toBeInTheDocument();
+  });
+
+  it("zooms every day together on a device, reads back further, and a double tap resets", async () => {
+    render(<HomeNetworkScreen />);
+    await flush();
+    fireEvent.click(screen.getAllByRole("button", { name: /Jeff's Pixel/ })[0] as HTMLElement);
+    await flush();
+    const el = lanesArea();
+    fireEvent.pointerDown(el, touch(1, 100));
+    fireEvent.pointerDown(el, touch(2, 200));
+    fireEvent.pointerMove(el, touch(2, 400));
+    fireEvent.pointerUp(el, touch(2, 400));
+    fireEvent.pointerUp(el, touch(1, 100));
+    await flush();
+    expect(screen.getByText(/^Each day .* to .*; the share it answered then/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Back to now" })).toBeInTheDocument();
+    // Seven lanes still, all on the same clock window.
+    expect(el.querySelectorAll("button.lan-dayrow")).toHaveLength(7);
+
+    // Dragged back past the week, the stretches are read from further back.
+    const calls = vi.mocked(api.lanDeviceSpans).mock.calls.length;
+    for (let i = 0; i < 6; i++) {
+      fireEvent.pointerDown(el, touch(1, 0));
+      fireEvent.pointerMove(el, touch(1, 300));
+      fireEvent.pointerUp(el, touch(1, 300));
+    }
+    await flush();
+    const since = vi.mocked(api.lanDeviceSpans).mock.calls.slice(calls).at(-1)?.[1];
+    expect(Date.parse(since ?? "")).toBeLessThan(NOW - 7 * DAY);
+
+    for (let i = 0; i < 2; i++) {
+      fireEvent.pointerDown(el, touch(1, 150));
+      fireEvent.pointerUp(el, touch(1, 150));
+    }
+    expect(screen.queryByRole("button", { name: "Back to now" })).not.toBeInTheDocument();
+    expect(screen.getByText(/^Each day midnight to midnight/)).toBeInTheDocument();
+  });
+
+  it("says a device watched for less than the range is counted since then", async () => {
+    vi.mocked(api.lanDevices).mockResolvedValue(
+      list([device({ created_at: iso(NOW - 9 * HOUR) }), TV]),
+    );
+    render(<HomeNetworkScreen />);
+    await flush();
+    expect(
+      screen.getByText(/for Jeff's Pixel, since you started watching it\./),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: /Jeff's Pixel/ })[0] as HTMLElement);
+    await flush();
+    expect(screen.getByText("since you started watching it")).toBeInTheDocument();
+    expect(screen.queryByText("this week")).not.toBeInTheDocument();
+  });
+});
+
 describe("Watch a device", () => {
   it("lists who is on the Wi-Fi now and watches a picked one", async () => {
     const discover = vi.spyOn(api, "discoverLanDevices").mockResolvedValue({

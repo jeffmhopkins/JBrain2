@@ -157,22 +157,25 @@ export function pct(f: number | null): string {
   return f === null ? "—" : `${Math.round(f * 100)}%`;
 }
 
-/** A tick's label: "12 AM", "6 AM", "noon", "6 PM". */
+/** A tick's label: "12 AM", "6 AM", "noon", "6 PM"; "2:30 PM" off the hour. */
 export function tickLabel(t: number): string {
   const d = new Date(t);
   const h = d.getHours();
-  if (h === 12 && d.getMinutes() === 0) return "noon";
+  if (d.getMinutes() !== 0) return clock(t);
+  if (h === 12) return "noon";
   return d.toLocaleTimeString("en-US", { hour: "numeric" });
 }
 
-/** The whole local hours in (from, to) that are a multiple of `stepH`. */
-export function ticks(from: number, to: number, stepH = 6): number[] {
+/** The local times in (from, to) that are a whole multiple of `stepMin` minutes into
+ *  their day: every six hours by default. */
+export function ticks(from: number, to: number, stepMin = 360): number[] {
   const out: number[] = [];
   const d = new Date(localMidnight(from));
   // Calendar steps, so a DST night still lands on 6 AM.
   while (d.getTime() <= to) {
     if (d.getTime() > from && d.getTime() < to) out.push(d.getTime());
-    d.setHours(d.getHours() + stepH);
+    if (stepMin >= 60) d.setHours(d.getHours() + stepMin / 60);
+    else d.setMinutes(d.getMinutes() + stepMin);
   }
   return out;
 }

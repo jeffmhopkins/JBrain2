@@ -8,6 +8,13 @@
   gap: 12px;
   padding-bottom: calc(96px + env(safe-area-inset-bottom));
 }
+/* Every part keeps its natural height and overflows into .screen-body's scroller. .screen-body
+   has a definite height, and a card clips its corners with overflow: hidden, which makes its
+   automatic minimum height zero: a default flex-shrink:1 card then shrank to fit the column,
+   cutting off a device's day lanes and its settings below the wait hint. */
+.hn-screen > * {
+  flex: none;
+}
 .hn-card {
   background: var(--surface);
   border: 1px solid var(--border);

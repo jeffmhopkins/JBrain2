@@ -7512,11 +7512,43 @@ part, whose banners stay with it (`screens/LanDevices.tsx`, `screens/LanStrip.ts
 
 - **One clock for every device.** *Watched devices* with a *24 h | 7 days* `PickOne`; one card
   holds the axis (*6 AM · noon · 6 PM · now*, or the day names), every device as a lane (dot,
-  name, *Online 2 h 10 min* in its tone, *· 67%* faint, an 18 px strip), hairlines behind at
-  each tick or midnight and a 2 px steel **now** line at the right edge. Strip colors: green
+  name, *Online 2 h 10 min* in its tone, *· 67%* faint, an 18 px strip), hairlines at each
+  tick or midnight and a 2 px steel **now** line at the right edge, laid over each lane's bar
+  only: run down the whole lane they crossed the name and *Online 8 h 51 min · 99%* (owner,
+  2026-12-29). Strip colors: green
   answered, rose at 0.32 checked and absent, the surface before it was watched and after now,
   amber from the check it just missed (*Missed a check · offline at … unless it answers*), gray
-  while the box can't look. A share counts only from when the device was added.
+  while the box can't look. A share counts only from when the device was added, and says so:
+  the hint reads *The share is over the last 24 hours; for Jeff's Pixel, since you started
+  watching it.* for a device added inside the range (a phone watched nine hours read *99%*
+  under "over the last 24 hours", owner 2026-12-29), and a device's page says *since you
+  started watching it* under its share in place of *this week*.
+- **Both graphs pinch and drag; *24 h* and *7 days* are presets** [decided] (owner,
+  2026-12-29: "on both of these graphs they should be zoomable with the pinch zoom type
+  gestures and Panable"). Box vitals' pattern (`components/usePlotGestures.ts`, shared with
+  the GPU graph, over `components/plotView.ts`; the window math is `screens/lanWindow.ts`):
+  two fingers pinch the window's width between 15 minutes and 7 days, one finger drags it
+  back through the week the overview reads (a window reaching past a day reads `range=7d`),
+  and a tapped preset or a double tap puts it back on the preset at now. While the window is
+  away from now, a row under the lanes reads its start and end (*yesterday 6:03 PM · Back to
+  now · 2:03 AM*), no preset is lit, the ticks re-space to the width (5 minutes to 12 hours,
+  day names past two days) and each share is over the time shown. A device's **Each day**
+  lanes zoom together on the clock: the top lane holds the window, a day wide at most, and
+  each lane below shows the same clock times a day earlier, named by its day; a drag past
+  midnight walks every lane back a day, as far as the stretches kept (31 days), read again
+  with `spans?since=` once the bottom lane leaves what was loaded; *Back to now* and a double
+  tap return to today midnight to midnight, and the picked day's stretches stay its whole day.
+  A lane is a button, so a finger is captured only once it drags or a second lands, and the
+  click a drag ends in is swallowed: a tap still opens a device or picks a day (which is why a
+  double tap on an overview lane opens the device; the axis and *Back to now* reset there).
+  Vertical drags stay the page's (`touch-action: pan-y`); ctrl + wheel zooms and a sideways
+  scroll drags on a desktop.
+- **The screen's parts may not shrink** [decided]. `.hn-screen` is a column flex container
+  inside `.screen-body`'s definite height, and a card's `overflow: hidden` makes its automatic
+  minimum height zero, so the cards shrank to fit: *Each day* showed Today to a clipped Fri,
+  the day's stretches a thin strip, and *Settings* ended at the wait hint, hiding the push
+  switch, *Name* and the device's tasks (owner's Pixel, 2026-12-29). Every child is
+  `flex: none` and overflows into the scroller, as on Box vitals and Cast.
 - **Then the dashed *Watch a device*** and **Comings and goings**: the last 24 hours newest
   first, seven then *Show N more*; an offline row adds *Last seen … · noticed …* (the wait is
   the gap). The first check finding a new device is not a "came back online".

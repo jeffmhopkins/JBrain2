@@ -27,6 +27,7 @@ import {
   PlusIcon,
   RefreshIcon,
 } from "../components/icons";
+import { usePlotGestures } from "../components/usePlotGestures";
 import { AxisDays, AxisTicks, LaneGrid, Strip } from "./LanStrip";
 import { KindIcon, deviceKind } from "./deviceKind";
 import {
@@ -53,6 +54,21 @@ import {
   weekday,
   when,
 } from "./lanTime";
+import {
+  type GraphWindow,
+  type LaneRange,
+  dayBounds,
+  dayWindow,
+  daysAgo,
+  laneWindow,
+  lateNames,
+  overviewBounds,
+  overviewSpan,
+  overviewWindow,
+  shareHint,
+  spansSince,
+  tickStep,
+} from "./lanWindow";
 import "./lan.css";
 
 /** The watch checks every 30 s, so the lanes re-read as often. */
@@ -77,7 +93,7 @@ function Dot({ tone }: { tone: Tone }) {
 
 /** The watched devices over a range, re-read every check. A failed re-read keeps the last
  *  answer on screen and says why. */
-export function useLanDevices(range: "24h" | "7d"): {
+export function useLanDevices(range: LaneRange): {
   data: LanDevices | null;
   error: string;
   reload: () => Promise<void>;
@@ -163,21 +179,24 @@ export function WatchedSection({
   error,
   range,
   onRange,
+  win,
+  onWin,
   onOpen,
   onAdd,
 }: {
   data: LanDevices | null;
   error: string;
-  range: "24h" | "7d";
-  onRange: (r: "24h" | "7d") => void;
+  range: LaneRange;
+  onRange: (r: LaneRange) => void;
+  /** A window pinched or dragged away from the preset, or null for the preset. */
+  win: GraphWindow | null;
+  onWin: (w: GraphWindow | null) => void;
   onOpen: (id: string) => void;
   onAdd: () => void;
 }) {
   const [more, setMore] = useState(false);
   const now = data ? Date.parse(data.now) : Date.now();
-  const from = range === "24h" ? now - DAY : daysBefore(now, 6);
-  // The share is over the last 24 hours or 7 days, as the box counts them, whatever the axis.
-  const shareFrom = range === "24h" ? now - DAY : now - 7 * DAY;
+  const { from, to, shareFrom, following } = overviewSpan(win, range, now);
   const lanes = data ? lanesOf(data, now) : [];
   const events = useMemo(
     () =>
@@ -188,6 +207,19 @@ export function WatchedSection({
   const gone = unknownFrom(data?.watch ?? null, now);
   // What the box couldn't see is left out of the share, not counted as away.
   const upTo = gone ?? now;
+  const step = win === null ? (range === "24h" ? 360 : null) : tickStep(to - from);
+  const marks = step === null ? midnights(from, to) : ticks(from, to, step);
+  const late = lateNames(
+    lanes.map((l) => ({ name: l.device.name, created: l.created })),
+    shareFrom,
+    now,
+  );
+  const g = usePlotGestures({
+    view: { from, to },
+    bounds: overviewBounds(now),
+    onView: (v) => onWin(overviewWindow(v, now)),
+    onReset: () => onWin(null),
+  });
   return (
     <>
       {data && <WatchBanner watch={data.watch} now={now} />}
@@ -200,8 +232,11 @@ export function WatchedSection({
             { key: "24h", label: "24 h" },
             { key: "7d", label: "7 days" },
           ]}
-          value={range}
-          onPick={onRange}
+          value={win === null ? range : null}
+          onPick={(r) => {
+            onWin(null);
+            onRange(r);
+          }}
         />
       </div>
       {error && <p className="hn-error">{error}</p>}
@@ -209,49 +244,69 @@ export function WatchedSection({
         !error && <p className="hn-empty">Loading…</p>
       ) : lanes.length ? (
         <section className="hn-card lan-pad lan-lanes-card">
-          {range === "24h" ? (
-            <AxisTicks from={from} to={now} now={now} />
-          ) : (
-            <AxisDays from={from} to={now} now={now} />
-          )}
-          <div className="lan-lanes">
-            <LaneGrid
-              from={from}
-              to={now}
-              now={now}
-              marks={range === "24h" ? ticks(from, now) : midnights(from, now)}
-            />
-            {lanes.map((l) => (
-              <button
-                key={l.device.id}
-                type="button"
-                className="lan-lane"
-                onClick={() => onOpen(l.device.id)}
-              >
-                <span className="lan-lh">
-                  <Dot tone={l.status.tone} />
-                  <span className="lan-n">{l.device.name}</span>
-                  <span className={`lan-r ${TONE_TEXT[l.status.tone]}`}>{l.status.short}</span>
-                  <span className="lan-r lan-faint">
-                    · {pct(uptime(l.st, l.created, shareFrom, now, upTo))}
+          <div
+            ref={g.ref}
+            className="lan-zoom"
+            onPointerDown={g.down}
+            onPointerMove={g.move}
+            onPointerUp={(e) => g.up(e, false)}
+            onPointerCancel={(e) => g.up(e, true)}
+            onClickCapture={g.clickCapture}
+          >
+            {step === null ? (
+              <AxisDays from={from} to={to} now={now} />
+            ) : (
+              <AxisTicks from={from} to={to} now={now} stepMin={step} />
+            )}
+            <div className="lan-lanes">
+              {lanes.map((l) => (
+                <button
+                  key={l.device.id}
+                  type="button"
+                  className="lan-lane"
+                  onClick={() => onOpen(l.device.id)}
+                >
+                  <span className="lan-lh">
+                    <Dot tone={l.status.tone} />
+                    <span className="lan-n">{l.device.name}</span>
+                    <span className={`lan-r ${TONE_TEXT[l.status.tone]}`}>{l.status.short}</span>
+                    <span className="lan-r lan-faint">
+                      · {pct(uptime(l.st, l.created, shareFrom, to, upTo))}
+                    </span>
                   </span>
-                </span>
-                <Strip
-                  st={l.st}
-                  created={l.created}
-                  from={from}
-                  to={now}
-                  now={now}
-                  height={18}
-                  missedFrom={l.status.missedFrom}
-                  unknownFrom={gone}
-                />
-              </button>
-            ))}
+                  <span className="lan-bar">
+                    <Strip
+                      st={l.st}
+                      created={l.created}
+                      from={from}
+                      to={to}
+                      now={now}
+                      height={18}
+                      missedFrom={l.status.missedFrom}
+                      unknownFrom={gone}
+                    />
+                    <LaneGrid from={from} to={to} now={now} marks={marks} />
+                  </span>
+                </button>
+              ))}
+            </div>
           </div>
+          {!following && (
+            <div className="lan-ends">
+              <span>{when(from, now)}</span>
+              <button
+                type="button"
+                className="lan-back"
+                onClick={() => onWin(win && { ...win, endMs: null })}
+              >
+                Back to now
+              </button>
+              <span>{when(to, now)}</span>
+            </div>
+          )}
           <p className="lan-hint">
-            Green: answered. Blue line: now. The share is over the{" "}
-            {range === "24h" ? "last 24 hours" : "last 7 days"}.
+            Green: answered. Blue line: now. {shareHint(range, win !== null, late)} Pinch or drag
+            the lanes to look closer or further back.
           </p>
         </section>
       ) : (
@@ -395,6 +450,9 @@ function dayName(k: number, start: number): string {
   return dayLabel(k, start);
 }
 
+/** A device's page shows its last seven days, a lane each. */
+const DAY_LANES = 7;
+
 /** One watched device: its week as lanes, the day's stretches, and its settings. */
 export function LanDevicePage({
   device: d,
@@ -416,10 +474,21 @@ export function LanDevicePage({
   onOpenTask?: ((taskId: string) => void) | undefined;
 }) {
   useBackLayer(onBack);
-  const weekFrom = daysBefore(now, 6);
   // The week's share is the last 7 days, as the box counts online_s_7d; it reaches further
   // back than the day lanes do.
   const shareFrom = now - 7 * DAY;
+  // The day lanes' window, pinched or dragged; null is today midnight to midnight.
+  const [win, setWin] = useState<{ from: number; to: number } | null>(null);
+  const top = dayWindow(win, now);
+  const since = spansSince(top, now, DAY_LANES);
+  const axis = useRef<HTMLDivElement>(null);
+  const g = usePlotGestures({
+    view: top,
+    bounds: dayBounds(now, DAY_LANES),
+    onView: setWin,
+    onReset: () => setWin(null),
+    measure: axis,
+  });
   const [spans, setSpans] = useState<LanSpan[] | null>(null);
   const [error, setError] = useState("");
   const [sel, setSel] = useState(0);
@@ -431,7 +500,7 @@ export function LanDevicePage({
     // Each check of the list moves `now`; the week re-reads with it.
     void now;
     api
-      .lanDeviceSpans(d.id, new Date(Math.min(weekFrom, shareFrom)).toISOString())
+      .lanDeviceSpans(d.id, new Date(since).toISOString())
       .then((s) => {
         if (!live) return;
         setSpans(s);
@@ -441,7 +510,7 @@ export function LanDevicePage({
     return () => {
       live = false;
     };
-  }, [d.id, weekFrom, shareFrom, now]);
+  }, [d.id, since, now]);
 
   useEffect(() => {
     let live = true;
@@ -463,13 +532,16 @@ export function LanDevicePage({
   const gone = unknownFrom(watch, now);
   const upTo = gone ?? now;
   const phone = isPhone(d);
-  const days = [0, 1, 2, 3, 4, 5, 6].map((k) => ({
-    k,
-    start: daysBefore(now, k),
-    end: daysBefore(now, k - 1),
-  }));
-  const day = days[sel] ?? { k: 0, start: daysBefore(now, 0), end: daysBefore(now, -1) };
-  const onToday = clip(st, day.start, day.end, now).reverse();
+  const days = Array.from({ length: DAY_LANES }, (_, k) => {
+    const w = laneWindow(top, k);
+    const ago = daysAgo(w, now);
+    return { k, ago, start: daysBefore(now, ago), from: w.from, to: w.to };
+  });
+  const day = days[sel] ?? days[0];
+  // The stretches listed are the picked lane's whole day, however far the lanes are zoomed.
+  const dayStart = day?.start ?? daysBefore(now, 0);
+  const dayAgo = day?.ago ?? 0;
+  const onToday = clip(st, dayStart, daysBefore(now, dayAgo - 1), now).reverse();
   const total = onToday.reduce((t, [a, b]) => t + b - a, 0);
 
   async function change(patch: Parameters<typeof api.changeLanDevice>[1], done?: string) {
@@ -521,15 +593,33 @@ export function LanDevicePage({
         </div>
         <div className="lan-week">
           <div className="lan-big">{pct(uptime(st, created, shareFrom, now, upTo))}</div>
-          <div className="hn-faint">this week</div>
+          <div className="hn-faint">
+            {created > shareFrom ? "since you started watching it" : "this week"}
+          </div>
         </div>
       </section>
       {error && <p className="hn-error">{error}</p>}
       <h2 className="hn-h">Each day</h2>
-      <section className="hn-card lan-pad lan-days">
+      <section
+        ref={g.ref}
+        className="hn-card lan-pad lan-days lan-zoom"
+        onPointerDown={g.down}
+        onPointerMove={g.move}
+        onPointerUp={(e) => g.up(e, false)}
+        onPointerCancel={(e) => g.up(e, true)}
+        onClickCapture={g.clickCapture}
+      >
         <div className="lan-dayrow lan-dayaxis">
           <span />
-          <AxisTicks from={day.start} to={day.end} now={now} showNow={false} />
+          <div ref={axis}>
+            <AxisTicks
+              from={top.from}
+              to={top.to}
+              now={now}
+              showNow={false}
+              stepMin={tickStep(top.to - top.from) ?? 360}
+            />
+          </div>
           <span />
         </div>
         {days.map((x) => (
@@ -540,26 +630,45 @@ export function LanDevicePage({
             aria-pressed={x.k === sel}
             onClick={() => setSel(x.k)}
           >
-            <span className="lan-dn">{dayLabel(x.k, x.start)}</span>
+            <span className="lan-dn">{dayLabel(x.ago, x.start)}</span>
             <Strip
               st={st}
               created={created}
-              from={x.start}
-              to={x.end}
+              from={x.from}
+              to={x.to}
               now={now}
               height={14}
-              missedFrom={x.k === 0 ? status.missedFrom : null}
-              unknownFrom={x.k === 0 ? gone : null}
+              missedFrom={x.ago === 0 ? status.missedFrom : null}
+              unknownFrom={x.ago === 0 ? gone : null}
             />
-            <span className="lan-pc">{pct(uptime(st, created, x.start, x.end, upTo))}</span>
+            <span className="lan-pc">{pct(uptime(st, created, x.from, x.to, upTo))}</span>
           </button>
         ))}
+        {win !== null && (
+          <div className="lan-dayrow lan-dayaxis">
+            <span />
+            <div className="lan-ends">
+              <span>{clock(top.from)}</span>
+              <button type="button" className="lan-back" onClick={() => setWin(null)}>
+                Back to now
+              </button>
+              <span>{clock(top.to)}</span>
+            </div>
+            <span />
+          </div>
+        )}
         <p className="lan-hint">
-          Each day midnight to midnight; the share it answered on the right. Tap a day.
+          {win === null
+            ? "Each day midnight to midnight; the share it answered on the right."
+            : `Each day ${clock(top.from)} to ${clock(top.to)}; the share it answered then on the right.`}
+          {created > (days[DAY_LANES - 1]?.from ?? top.from)
+            ? " A day you started watching it on counts from then."
+            : ""}{" "}
+          Tap a day; pinch or drag to zoom every day together.
         </p>
       </section>
       <div className="lan-hrow">
-        <h2 className="hn-h">{dayName(day.k, day.start)} · online</h2>
+        <h2 className="hn-h">{dayName(dayAgo, dayStart)} · online</h2>
         <span className="hn-faint">
           {onToday.length} stretch{onToday.length === 1 ? "" : "es"} · {dur(total)}
         </span>
