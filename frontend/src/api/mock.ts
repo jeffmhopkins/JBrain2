@@ -10029,6 +10029,7 @@ export const mockFetch: typeof fetch = async (input, init) => {
       uptime_seconds: 3 * 86400 + 7 * 3600,
       gpu_busy_percent: 63,
       apu_power_w: 28.5,
+      temps_c: { GPU: 52, CPU: 61 },
       fan_rpm: { "CPU fan": 2100, "System fan": 1850 },
       // A small loaded model sits in GTT; the rest of the box is cache + free.
       gpu_mem: {

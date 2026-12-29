@@ -1985,6 +1985,9 @@ export interface OpsMetrics {
   fan_rpm: Record<string, number> | null;
   /** APU/SoC package power in watts (amdgpu power1_average), or null when absent. */
   apu_power_w: number | null;
+  /** Chip temperatures in °C: "GPU" (amdgpu edge) and "CPU" (k10temp Tctl). Absent from an
+   * older supervisor; null when the host exposes neither sensor. */
+  temps_c?: { GPU?: number; CPU?: number } | null;
   /** iGPU unified-memory usage (bytes): GTT is the bulk of a loaded model's device
    * footprint, which no process RSS shows. null off AMD / when /sys isn't exposed. */
   gpu_mem: {

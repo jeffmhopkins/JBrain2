@@ -4944,6 +4944,8 @@ class HostMetricsOut(BaseModel):
     gpu_busy_percent: float | None
     fan_rpm: dict[str, int] | None
     apu_power_w: float | None
+    # GPU and CPU temperature in °C (None from an older supervisor or without sensors).
+    temps_c: dict[str, float] | None = None
     # Whole-box CPU busy 0-100 and the hardware thread count (None from an older
     # supervisor, or when /proc/stat is unreadable).
     cpu_busy_percent: float | None = None

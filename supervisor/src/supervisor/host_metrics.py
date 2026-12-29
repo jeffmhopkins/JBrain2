@@ -53,6 +53,10 @@ class HostMetrics:
     # On Strix Halo the CPU+iGPU share one die, so this is the whole-chip draw —
     # the dominant consumer, though not wall power.
     apu_power_w: float | None = None
+    # Chip temperatures in °C, "GPU" (amdgpu edge) and "CPU" (k10temp Tctl), or None
+    # when neither sensor is readable. Both drivers load on every Strix Halo kernel, so
+    # they need no extra module, unlike the board's fan controller.
+    temps_c: dict[str, float] | None = None
     # Bytes the iGPU has pinned out of system RAM through the amdgpu GTT (and the
     # small VRAM carveout), or None when the driver exposes no mem_info counters.
     # On Strix Halo the iGPU has no dedicated VRAM — a loaded model's device
@@ -377,6 +381,62 @@ def read_apu_power_w(hwmon: Path = Path("/sys/class/hwmon")) -> float | None:
     return None
 
 
+# hwmon chip -> (the Ops label, the temp*_label to prefer). k10temp's Tctl is the
+# temperature the firmware throttles on; amdgpu's only sensor on an APU is "edge".
+_TEMP_CHIPS: dict[str, tuple[str, str]] = {
+    "amdgpu": ("GPU", "edge"),
+    "k10temp": ("CPU", "Tctl"),
+}
+
+
+def _chip_temp_c(chip: Path, want_label: str) -> float | None:
+    inputs = sorted(chip.glob("temp*_input"))
+    for path in inputs:
+        label_path = path.with_name(path.name.replace("_input", "_label"))
+        try:
+            label = label_path.read_text().strip()
+        except OSError:
+            label = ""
+        if label == want_label:
+            inputs = [path]
+            break
+    for path in inputs:
+        try:
+            return round(int(path.read_text().strip()) / 1000, 1)
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+def _hwmon_index(path: Path) -> int:
+    digits = path.name.removeprefix("hwmon")
+    return int(digits) if digits.isdigit() else 1 << 30
+
+
+def read_temps_c(hwmon: Path = Path("/sys/class/hwmon")) -> dict[str, float] | None:
+    """GPU and CPU temperature in °C, or None when neither chip is present. A reading of
+    0 or below is dropped: a sensor that is not ready reports it, and 0 °C would read as
+    a real number on the Ops page."""
+    temps: dict[str, float] = {}
+    try:
+        # Numeric order (hwmon2 before hwmon10): the first chip of a kind wins.
+        chips = sorted(hwmon.glob("hwmon*"), key=_hwmon_index)
+    except OSError:
+        return None
+    for chip in chips:
+        try:
+            name = (chip / "name").read_text().strip()
+        except OSError:
+            continue
+        spec = _TEMP_CHIPS.get(name)
+        if spec is None or spec[0] in temps:
+            continue
+        value = _chip_temp_c(chip, spec[1])
+        if value is not None and value > 0:
+            temps[spec[0]] = value
+    return temps or None
+
+
 def _cpu_times(stat: Path) -> tuple[int, int, int] | None:
     """(busy jiffies, total jiffies, thread count) from /proc/stat, which is not
     namespaced: it counts the host's every thread, whatever the container's cpuset."""
@@ -493,6 +553,7 @@ def read_host_metrics(
         cpu_threads=cpu_threads,
         fan_rpm=read_fan_rpm(hwmon),
         apu_power_w=read_apu_power_w(hwmon),
+        temps_c=read_temps_c(hwmon),
         gpu_mem=read_amdgpu_mem(drm),
         mem_breakdown=breakdown or None,
         net=read_net_counters(net_dev),

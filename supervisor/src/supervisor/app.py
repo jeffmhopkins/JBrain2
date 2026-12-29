@@ -218,6 +218,8 @@ class MetricsResponse(BaseModel):
     gpu_busy_percent: float | None
     fan_rpm: dict[str, int] | None
     apu_power_w: float | None
+    # GPU and CPU temperature in °C; None when the host exposes neither sensor.
+    temps_c: dict[str, float] | None = None
     # Whole-box CPU busy 0-100 and the hardware thread count; None if unreadable.
     cpu_busy_percent: float | None = None
     cpu_threads: int | None = None
@@ -976,6 +978,7 @@ def create_app(
             cpu_threads=host.cpu_threads,
             fan_rpm=host.fan_rpm,
             apu_power_w=host.apu_power_w,
+            temps_c=host.temps_c,
             gpu_mem=(
                 GpuMemOut(
                     gtt_used_bytes=host.gpu_mem.gtt_used_bytes,

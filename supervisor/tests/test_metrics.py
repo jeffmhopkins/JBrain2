@@ -287,6 +287,51 @@ def test_read_fan_rpm_is_none_without_telemetry(tmp_path: Path) -> None:
     assert host_metrics.read_fan_rpm(tmp_path) is None
 
 
+def test_read_temps_takes_gpu_edge_and_cpu_tctl(tmp_path: Path) -> None:
+    hwmon = _hwmon_with_fans(
+        tmp_path,
+        {
+            # A drive's sensor is not one Ops shows.
+            "hwmon0": {"name": "nvme\n", "temp1_input": "41850\n"},
+            "hwmon1": {
+                "name": "amdgpu\n",
+                "temp1_input": "52000\n",
+                "temp1_label": "edge\n",
+            },
+            "hwmon2": {
+                "name": "k10temp\n",
+                "temp1_input": "61250\n",
+                "temp1_label": "Tctl\n",
+                "temp3_input": "55000\n",
+                "temp3_label": "Tccd1\n",
+            },
+        },
+    )
+    assert host_metrics.read_temps_c(hwmon) == {"GPU": 52.0, "CPU": 61.2}
+
+
+def test_read_temps_falls_back_to_the_first_unlabeled_sensor(tmp_path: Path) -> None:
+    hwmon = _hwmon_with_fans(
+        tmp_path, {"hwmon0": {"name": "k10temp\n", "temp1_input": "48000\n"}}
+    )
+    assert host_metrics.read_temps_c(hwmon) == {"CPU": 48.0}
+
+
+def test_read_temps_drops_a_sensor_that_is_not_ready(tmp_path: Path) -> None:
+    hwmon = _hwmon_with_fans(
+        tmp_path,
+        {
+            "hwmon0": {"name": "amdgpu\n", "temp1_input": "0\n"},
+            "hwmon1": {"name": "k10temp\n", "temp1_input": "garbage\n"},
+        },
+    )
+    assert host_metrics.read_temps_c(hwmon) is None
+
+
+def test_read_temps_is_none_without_sensors(tmp_path: Path) -> None:
+    assert host_metrics.read_temps_c(tmp_path) is None
+
+
 def test_read_gpu_busy_takes_the_busiest_card(tmp_path: Path) -> None:
     drm = _drm_with_busy(tmp_path, {"card0": "12\n", "card1": "88\n"})
     assert host_metrics.read_gpu_busy_percent(drm) == 88.0
@@ -380,6 +425,7 @@ def test_metrics_route(client: TestClient, monkeypatch) -> None:  # type: ignore
             cpu_threads=32,
             fan_rpm={"CPU Fan": 2100},
             apu_power_w=14.0,
+            temps_c={"GPU": 51.0, "CPU": 58.5},
             gpu_mem=host_metrics.GpuMem(
                 gtt_used_bytes=12 << 30,
                 gtt_total_bytes=100 << 30,
@@ -402,6 +448,7 @@ def test_metrics_route(client: TestClient, monkeypatch) -> None:  # type: ignore
     assert body["cpu_busy_percent"] == 31.5 and body["cpu_threads"] == 32
     assert body["fan_rpm"] == {"CPU Fan": 2100}
     assert body["apu_power_w"] == 14.0
+    assert body["temps_c"] == {"GPU": 51.0, "CPU": 58.5}
     assert body["gpu_mem"]["gtt_used_bytes"] == 12 << 30
     assert body["gpu_mem"]["vram_total_bytes"] == 4 << 30
     assert body["mem_breakdown"]["Shmem"] == 256 << 20
