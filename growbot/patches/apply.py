@@ -6958,6 +6958,60 @@ VOICE_DEFAULT_PATCHES: list[tuple[str, str, str, int]] = [
 ]
 PATCHES += VOICE_DEFAULT_PATCHES
 
+# Where he was cut off (owner, 2026-12-29: "Can you tell him where he was in his statement when
+# we interrupted too?"). A talk-over kept every sentence that had started playing, whole, then
+# the marker, so the next turn read the line he was in the middle of as said and never saw what
+# was left. At the barge the page now reads how far the Fish line on its element had played
+# (its currentTime over its duration) and keeps that share of the line's words; his turn record
+# then says the last words heard and what he never said, so he can pick up there or let it go.
+# The fishwa and decoded routes keep no position, so there the line stays whole, and the unsaid
+# rest of the reply is still named. The day log keeps its short copy as before.
+BARGE_WHERE_PATCHES: list[tuple[str, str, str, int]] = [
+    (
+        "v3/next.html",
+        "var k=fishKey(t,emo,vc), calledDone=false, pendingUrl=null;",
+        "var k=fishKey(t,emo,vc), calledDone=false, pendingUrl=null; try{ window._gbFishLine=t; }catch(_gfl){}",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "function _bgStop(now,rt,e90){ var r=_bgRep, wt;",
+        "function _bgStop(now,rt,e90){ var r=_bgRep, wt;"
+        " try{ if(r&&!r.cut&&r.vg===_voiceGen) r.at=gbCutAt(rt); }catch(_gca){}",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "function _bgAmend(tr,s){ var D, i, d; tr.a=_bgSaid(s);",
+        "function _bgAmend(tr,s){ var D, i, d; tr.a=gbCutSaid(s,tr.a,_bgRep);",
+        1,
+    ),
+    (
+        "v3/next.html",
+        'function _bgSaid(s){ s=String(s||"").replace(/\\s+/g," ").trim(); return s?(s+" "+BARGE_MARK):BARGE_MARK; }',
+        'function _bgSaid(s){ s=String(s||"").replace(/\\s+/g," ").trim(); return s?(s+" "+BARGE_MARK):BARGE_MARK; }\n'
+        "function gbCutAt(rt){ var a=fishAud, l=window._gbFishLine, d=a&&a.duration;"
+        ' if(rt!=="fa"||typeof l!=="string"||!(d>0)||!isFinite(d)) return null;'
+        " return {l:l,f:Math.max(0,Math.min(1,(+a.currentTime||0)/d))}; }\n"
+        'function gbCutSaid(s,full,r){ var sp=/\\s+/g, at=r&&r.at, line="", said, rest="", w, k, tail;'
+        ' s=String(s||"").replace(sp," ").trim(); full=String(full||"").replace(sp," ").trim();'
+        ' if(full.indexOf(BARGE_MARK)>=0||full.indexOf("(you stopped:")>=0) full="";'
+        ' if(at) line=String(at.l||"").replace(sp," ").trim(); said=s;'
+        " if(line&&s.slice(-line.length)===line&&at.f<1){ w=line.split(\" \");"
+        " k=Math.max(0,Math.min(w.length,Math.round(w.length*at.f)));"
+        ' if(k<w.length){ said=(s.slice(0,s.length-line.length)+w.slice(0,k).join(" ")).trim(); rest=w.slice(k).join(" "); } }'
+        ' if(full&&full.indexOf(s)===0&&full.length>s.length) rest=(rest+" "+full.slice(s.length).trim()).trim();'
+        " if(!rest) return _bgSaid(s);"
+        ' if(rest.length>240) rest=rest.slice(0,240).replace(/\\s+\\S*$/,"")+"\\u2026";'
+        ' tail=said.split(" ").slice(-6).join(" ");'
+        ' return (said?said+"\\u2026 ":"")+"(you stopped: they talked over you"'
+        '+(said?" after \\u201c"+tail+"\\u201d":" before you said anything")'
+        '+"; you never said: \\u201c"+rest+"\\u201d)"; }',
+        1,
+    ),
+]
+PATCHES += BARGE_WHERE_PATCHES
+
 FIRMWARE_PATCHES: list[tuple[str, str, str, int]] = [
     (
         "relay_chip.py",

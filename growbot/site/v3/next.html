@@ -2054,7 +2054,7 @@ var _fishWait=0;
 function fishSpeak(t,emo,onDone,first,vc){
   if(!fishConfigured()) return false;
   fishStop(); var owner=fishGen, voiceOwner=_voiceGen;
-  var k=fishKey(t,emo,vc), calledDone=false, pendingUrl=null;
+  var k=fishKey(t,emo,vc), calledDone=false, pendingUrl=null; try{ window._gbFishLine=t; }catch(_gfl){}
   function callDone(){ if(mine()) _fishWait=0; if(calledDone) return; calledDone=true; if(typeof onDone==='function') onDone(); }
   function finish(){ if(pendingUrl){ URL.revokeObjectURL(pendingUrl); pendingUrl=null; } callDone(); }
   function mine(){ return owner===fishGen&&voiceOwner===_voiceGen; }
@@ -10431,7 +10431,7 @@ function bargeTick(){ var now=Date.now();
   try{ _bepEnd(now,1); }catch(e){}                                                               // 12-01 barge_ep: a barge ends the stretch (f:1)
   _bgA0=0; _bgR=[]; _bgT=[];                                                                    // the stretch stays open (a ?fishwa tail is not a new one) and his echo starts over
   _bgStop(now,rt,e90); }                                                                       // he stops: see _bgStop
-function _bgStop(now,rt,e90){ var r=_bgRep, wt;
+function _bgStop(now,rt,e90){ var r=_bgRep, wt; try{ if(r&&!r.cut&&r.vg===_voiceGen) r.at=gbCutAt(rt); }catch(_gca){}
   try{ if(r&&!r.cut&&r.vg===_voiceGen){ r.cut=1; if(_chainQ.length&&typeof _chainQ[0].s0==="string") r.s=_chainQ[0].s0; } }catch(e){}   // the reply now heard is cut: it keeps only what started playing (a sentence still queued never did)
   gbCutReply(); silence();                                                                                   // every engine and queue, as before
   _bgPre=null;
@@ -10443,7 +10443,9 @@ function _bgSnap(){ return {q:_chainQ.length,s:_streamVoiced,f:!_streamSaid}; } 
 function _bgVoiced(b,s1){ try{ if(MUTED) return; if(b.f||!_bgRep) _bgRep={s:"",vg:0,cut:0,tr:null};   // the first sentence of a think's reply opens it
   _bgRep.vg=_voiceGen; _bgRep.s=s1; if(_chainQ.length>b.q) _chainQ[_chainQ.length-1].s0=b.s; }catch(e){} }   // a sentence that waits in the queue carries what was said before it
 function _bgSaid(s){ s=String(s||"").replace(/\s+/g," ").trim(); return s?(s+" "+BARGE_MARK):BARGE_MARK; }
-function _bgAmend(tr,s){ var D, i, d; tr.a=_bgSaid(s);   // the turn record, and its day-log copy when it has one (cut to 100 there, the marker kept whole): only this, nothing new
+function gbCutAt(rt){ var a=fishAud, l=window._gbFishLine, d=a&&a.duration; if(rt!=="fa"||typeof l!=="string"||!(d>0)||!isFinite(d)) return null; return {l:l,f:Math.max(0,Math.min(1,(+a.currentTime||0)/d))}; }
+function gbCutSaid(s,full,r){ var sp=/\s+/g, at=r&&r.at, line="", said, rest="", w, k, tail; s=String(s||"").replace(sp," ").trim(); full=String(full||"").replace(sp," ").trim(); if(full.indexOf(BARGE_MARK)>=0||full.indexOf("(you stopped:")>=0) full=""; if(at) line=String(at.l||"").replace(sp," ").trim(); said=s; if(line&&s.slice(-line.length)===line&&at.f<1){ w=line.split(" "); k=Math.max(0,Math.min(w.length,Math.round(w.length*at.f))); if(k<w.length){ said=(s.slice(0,s.length-line.length)+w.slice(0,k).join(" ")).trim(); rest=w.slice(k).join(" "); } } if(full&&full.indexOf(s)===0&&full.length>s.length) rest=(rest+" "+full.slice(s.length).trim()).trim(); if(!rest) return _bgSaid(s); if(rest.length>240) rest=rest.slice(0,240).replace(/\s+\S*$/,"")+"\u2026"; tail=said.split(" ").slice(-6).join(" "); return (said?said+"\u2026 ":"")+"(you stopped: they talked over you"+(said?" after \u201c"+tail+"\u201d":" before you said anything")+"; you never said: \u201c"+rest+"\u201d)"; }
+function _bgAmend(tr,s){ var D, i, d; tr.a=gbCutSaid(s,tr.a,_bgRep);   // the turn record, and its day-log copy when it has one (cut to 100 there, the marker kept whole): only this, nothing new
   try{ D=_live.scratch.day; if(Array.isArray(D)&&typeof soulClean==="function") for(i=D.length-1;i>=0;i--){ if(D[i]&&+D[i].t===+tr.t){ d=soulClean(s,99-BARGE_MARK.length).trim(); D[i].a=d?(d+" "+BARGE_MARK):BARGE_MARK; break; } } }catch(e){} }
 function _bgTurn(tr){ var r=_bgRep, a=String(tr.a||"");   // think(): this reply's turn record, just stored (the ring and the day log)
   if(_streamSaid){ if(r&&r.cut) _bgAmend(tr,r.s); else if(r) r.tr=tr; return; }   // streamed: cut already, or cut later through r.tr

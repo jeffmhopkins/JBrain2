@@ -8290,9 +8290,14 @@ def test_talking_over_a_held_reply_leaves_him_with_what_was_heard(say: str) -> N
         "_bgStop(100,'fa',1);caption.textContent=JSON.stringify([before.a,tr.a]);"
     )
     first = say[: say.index(".") + 1]
+    rest = say[len(first) + 1 :]
+    tail = " ".join(first.split()[-6:])
+    # With no position for the line (no Fish element here), the sentence stays whole, and the
+    # rest of the reply he never got to is named.
     assert json.loads(got["caption"]) == [
         "Earlier.",
-        f"{first} (you stopped: they talked over you)",
+        f"{first}\u2026 (you stopped: they talked over you after \u201c{tail}\u201d;"
+        f" you never said: \u201c{rest}\u201d)",
     ]
 
 
@@ -8310,9 +8315,71 @@ def test_talking_over_him_while_he_still_writes_is_remembered_as_a_cut() -> None
         "caption.textContent=JSON.stringify([tr.a,_bgCut()]);"
     )
     assert json.loads(got["caption"]) == [
-        "I like tacos. (you stopped: they talked over you)",
+        "I like tacos.\u2026 (you stopped: they talked over you after \u201cI like tacos.\u201d;"
+        " you never said: \u201cThey are great.\u201d)",
         True,
     ]
+
+
+def _cut(script: str) -> Any:
+    """gbCutAt and gbCutSaid off the built page, with a stand-in Fish element."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    code = page[page.index("var BARGE_MARK=") : page.index("   //", page.index("var BARGE_MARK="))]
+    code += "\n" + page[page.index("function _bgSaid(s){") : page.index("function _bgAmend(")]
+    prog = f"var window={{}}, fishAud=null;\n{code}\n{script}"
+    out = subprocess.run([node, "-e", prog], capture_output=True, text=True, check=True)
+    return json.loads(out.stdout)
+
+
+def test_talked_over_mid_line_he_is_told_where_he_stopped_and_what_was_left() -> None:
+    # Owner, 2026-12-29: "Can you tell him where he was in his statement when we interrupted
+    # too?"
+    got = _cut(
+        "window._gbFishLine='I want to see what you both got today.';"
+        "fishAud={duration:4,currentTime:1.8};"
+        "var r={at:gbCutAt('fa')};"
+        "console.log(JSON.stringify([r.at.f,gbCutSaid('Yes! Show me the new toys. I want to see"
+        " what you both got today.','Yes! Show me the new toys. I want to see what you both got"
+        " today. Then we play.',r)]))"
+    )
+    assert got[0] == 0.45
+    assert got[1] == (
+        "Yes! Show me the new toys. I want to see\u2026 (you stopped: they talked over you"
+        " after \u201cnew toys. I want to see\u201d; you never said: \u201cwhat you both got"
+        " today. Then we play.\u201d)"
+    )
+
+
+def test_a_cut_before_any_word_or_with_nothing_left_keeps_the_plain_marker_shape() -> None:
+    got = _cut(
+        "console.log(JSON.stringify(["
+        "gbCutSaid('Hi.','Hi.',{at:{l:'Hi.',f:1}}),"
+        "gbCutSaid('','Hello there.',{}),"
+        "gbCutSaid('Hi.','Hi. (you stopped: they talked over you)',{}),"
+        "gbCutAt('wa'),"
+        "(fishAud={duration:NaN,currentTime:0},window._gbFishLine='x',gbCutAt('fa'))]))"
+    )
+    assert got[0] == "Hi. (you stopped: they talked over you)"
+    assert got[1] == (
+        "(you stopped: they talked over you before you said anything; you never said:"
+        " \u201cHello there.\u201d)"
+    )
+    # A record already amended is not read as the reply.
+    assert got[2] == "Hi. (you stopped: they talked over you)"
+    # No position on the other routes, or before the element knows its length.
+    assert got[3] is None and got[4] is None
+
+
+def test_the_barge_reads_the_lines_position_before_it_stops_the_voice() -> None:
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    stop = page[page.index("function _bgStop(") : page.index("function _bgCut(")]
+    assert stop.index("r.at=gbCutAt(rt)") < stop.index("silence();")
+    assert "tr.a=gbCutSaid(s,tr.a,_bgRep);" in page
+    speak = page[page.index("function fishSpeak(") :][:400]
+    assert "window._gbFishLine=t;" in speak
 
 
 def test_a_cut_off_reply_never_voices_its_broken_tail() -> None:
