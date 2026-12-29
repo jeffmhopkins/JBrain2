@@ -78,7 +78,7 @@ describe("MealsCard", () => {
 
   it("says nothing was logged, as a live morning or a past day", () => {
     const { c } = card([]);
-    expect(c).toHaveTextContent("Nothing logged yet. Photo or Type below.");
+    expect(c).toHaveTextContent("Nothing logged yet. Tap Add below.");
     expect(c.querySelector(".fm-strip")).toBeNull();
   });
 

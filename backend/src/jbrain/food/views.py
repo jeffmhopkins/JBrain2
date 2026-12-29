@@ -152,6 +152,9 @@ class DayOut(BaseModel):
     weight_avg7: float | None
     kcal_avg28: float | None
     last_weight: WeightOut | None
+    # The newest weigh-in on or before this day, for the row to show with its age when the day
+    # has none; `last_weight` is the newest of all, which the weight sheet starts from.
+    weight_latest: WeightOut | None = None
     # Total calories burned that day, resting included, from Health Connect; None when the
     # phone has sent none (a plain browser, or no watch data for the day).
     burned_kcal: float | None = None

@@ -70,6 +70,13 @@ async function send() {
   fireEvent.click(within(composer).getByRole("button", { name: "Count calories" }));
 }
 
+/** The way to the page's own camera now: Add, then the composer's Camera. */
+async function composerCamera() {
+  fireEvent.click(screen.getByRole("button", { name: "Add a meal" }));
+  const composer = await screen.findByRole("dialog", { name: "Log a meal" });
+  fireEvent.click(within(composer).getByRole("button", { name: "Camera" }));
+}
+
 describe("FoodScreen", () => {
   it("renders Today from the day's read", async () => {
     const day = vi.spyOn(api, "foodDay").mockResolvedValue(today());
@@ -186,6 +193,25 @@ describe("FoodScreen", () => {
     } finally {
       window.__jbrainNative = undefined;
     }
+  });
+
+  it("shows the last weigh-in with its age when today has none", async () => {
+    const before = new Date();
+    before.setDate(before.getDate() - 1);
+    before.setHours(7, 5, 0, 0);
+    const last = {
+      id: "w0",
+      note_id: "n",
+      measured_at: before.toISOString(),
+      value: 184.2,
+      unit: "lb" as const,
+    };
+    vi.spyOn(api, "foodDay").mockResolvedValue(
+      foodDay({ date: localDate(), weight_latest: last, last_weight: last }),
+    );
+    render(<FoodScreen onClose={() => {}} />);
+    expect(await screen.findByText("Weight · yesterday")).toBeInTheDocument();
+    expect(screen.queryByText("not weighed yet")).toBeNull();
   });
 
   it("says when there is no weigh-in and walks back a day", async () => {
@@ -435,7 +461,7 @@ describe("FoodScreen", () => {
       }));
       render(<FoodScreen onClose={() => {}} shrink={shrink} camera={camera} />);
       await screen.findByText(/Nothing logged yet/);
-      fireEvent.click(screen.getByRole("button", { name: "Photograph a meal" }));
+      await composerCamera();
       await act(async () => undefined);
       const video = screen.getByLabelText("Viewfinder") as HTMLVideoElement;
       vi.spyOn(video, "pause").mockImplementation(() => undefined);
@@ -466,7 +492,8 @@ describe("FoodScreen", () => {
     }
   });
 
-  /** The dock's Photo, a shot and its check, with the encode held open; the composer it opens. */
+  /** Add, the composer's Camera, a shot and its check, with the encode held open; the composer
+   *  the shot lands in. */
   async function shotInComposer() {
     Object.defineProperty(navigator, "mediaDevices", {
       value: { getUserMedia: vi.fn() },
@@ -496,7 +523,7 @@ describe("FoodScreen", () => {
     }));
     render(<FoodScreen onClose={() => {}} shrink={async (f) => f} camera={camera} />);
     await screen.findByText(/Nothing logged yet/);
-    fireEvent.click(screen.getByRole("button", { name: "Photograph a meal" }));
+    await composerCamera();
     await act(async () => undefined);
     const video = screen.getByLabelText("Viewfinder") as HTMLVideoElement;
     vi.spyOn(video, "pause").mockImplementation(() => undefined);
@@ -552,7 +579,7 @@ describe("FoodScreen", () => {
       }));
       render(<FoodScreen onClose={() => {}} shrink={async (f) => f} camera={camera} />);
       await screen.findByText(/Nothing logged yet/);
-      fireEvent.click(screen.getByRole("button", { name: "Type a meal" }));
+      fireEvent.click(screen.getByRole("button", { name: "Add a meal" }));
       let composer = await screen.findByRole("dialog", { name: "Log a meal" });
       const slotButton = () => within(composer).getByRole("button", { name: /^Meal: / });
       const first = slotButton().textContent;
@@ -584,7 +611,7 @@ describe("FoodScreen", () => {
     }
   });
 
-  it("doesn't open the composer when the screen's own camera is backed out of", async () => {
+  it("doesn't open the composer when the shortcut's camera is backed out of", async () => {
     Object.defineProperty(navigator, "mediaDevices", {
       value: { getUserMedia: vi.fn() },
       configurable: true,
@@ -592,9 +619,9 @@ describe("FoodScreen", () => {
     try {
       vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate() }));
       const camera = vi.fn(async () => ({ stream: null, stop: vi.fn(), grab: vi.fn() }));
-      render(<FoodScreen onClose={() => {}} camera={camera} />);
+      // Only the Food shortcut opens the screen's own camera, with no composer behind it.
+      render(<FoodScreen onClose={() => {}} camera={camera} cameraCue />);
       await screen.findByText(/Nothing logged yet/);
-      fireEvent.click(screen.getByRole("button", { name: "Photograph a meal" }));
       await act(async () => undefined);
       fireEvent.click(screen.getByRole("button", { name: "Close camera" }));
       await act(async () => undefined);
@@ -616,7 +643,7 @@ describe("FoodScreen", () => {
     const composer = await screen.findByRole("dialog", { name: "Log a meal" });
     fireEvent.click(within(composer).getByRole("button", { name: "Close" }));
     await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalled());
-    fireEvent.click(screen.getByRole("button", { name: "Type a meal" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add a meal" }));
     const again = await screen.findByRole("dialog", { name: "Log a meal" });
     expect(within(again).queryAllByRole("img")).toHaveLength(0);
     expect(create).not.toHaveBeenCalled();
@@ -1064,7 +1091,7 @@ describe("FoodScreen", () => {
     fireEvent.click(screen.getByRole("button", { name: "Trends" }));
     expect(window.location.search).toBe("?tab=trends");
     expect(await screen.findByText("No weigh-ins in view")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Photograph a meal" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add a meal" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Today" }));
     expect(window.location.search).toBe("");
     expect(await screen.findByText(/Nothing logged yet/)).toBeInTheDocument();
@@ -1101,17 +1128,34 @@ describe("FoodScreen", () => {
     );
   });
 
-  it("lands from the Food shortcut with the camera button pulsing until tapped", async () => {
+  it("lands from the Food shortcut with Add pulsing until tapped", async () => {
     vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate() }));
     render(<FoodScreen onClose={() => {}} cameraCue />);
     await screen.findByText(/Nothing logged yet/);
-    const cam = screen.getByRole("button", { name: "Photograph a meal" });
-    expect(cam).toHaveClass("food-fab-cue");
-    fireEvent.click(cam);
-    expect(cam).not.toHaveClass("food-fab-cue");
+    const add = screen.getByRole("button", { name: "Add a meal" });
+    expect(add).toHaveClass("food-dock-pri", "food-fab-cue");
+    fireEvent.click(add);
+    expect(add).not.toHaveClass("food-fab-cue");
+    expect(screen.getByRole("dialog", { name: "Log a meal" })).toBeInTheDocument();
   });
 
-  it("offers the phone's camera or its photos where the page can't open a camera", async () => {
+  it("keeps the keyboard off Camera when Add answers the shortcut's cue", async () => {
+    vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate() }));
+    // React's autoFocus is a focus() on the words as the sheet mounts.
+    const focused = vi.spyOn(HTMLTextAreaElement.prototype, "focus");
+    render(<FoodScreen onClose={() => {}} cameraCue />);
+    await screen.findByText(/Nothing logged yet/);
+    fireEvent.click(screen.getByRole("button", { name: "Add a meal" }));
+    const composer = screen.getByRole("dialog", { name: "Log a meal" });
+    expect(focused).not.toHaveBeenCalled();
+    fireEvent.click(within(composer).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Log a meal" })).toBeNull());
+    // Any other Add is for typing, and puts the keyboard up on the words.
+    fireEvent.click(screen.getByRole("button", { name: "Add a meal" }));
+    expect(focused).toHaveBeenCalled();
+  });
+
+  it("has no camera in the dock: photos start from the composer, the words kept", async () => {
     vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate() }));
     const clicked: string[] = [];
     vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(function (
@@ -1119,17 +1163,26 @@ describe("FoodScreen", () => {
     ) {
       clicked.push(this.dataset.testid ?? "");
     });
-    render(<FoodScreen onClose={() => {}} />);
+    render(<FoodScreen onClose={() => {}} shrink={async (f) => f} />);
     await screen.findByText(/Nothing logged yet/);
-    fireEvent.click(screen.getByRole("button", { name: "Photograph a meal" }));
-    let sheet = screen.getByRole("dialog", { name: "Add a photo" });
-    fireEvent.click(within(sheet).getByRole("button", { name: /Choose from phone/ }));
-    expect(clicked).toEqual(["food-library"]);
-    expect(screen.queryByRole("dialog")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Photograph a meal" }));
-    sheet = screen.getByRole("dialog", { name: "Add a photo" });
-    fireEvent.click(within(sheet).getByRole("button", { name: /Camera/ }));
-    expect(clicked).toEqual(["food-library", "food-camera"]);
+    const dock = screen.getByRole("navigation", { name: "Log" });
+    expect(within(dock).queryByRole("button", { name: /photo|camera/i })).toBeNull();
+    fireEvent.click(within(dock).getByRole("button", { name: "Add a meal" }));
+    const composer = screen.getByRole("dialog", { name: "Log a meal" });
+    fireEvent.change(within(composer).getByLabelText("What you ate"), {
+      target: { value: "oat latte, the big one" },
+    });
+    // No viewfinder of the page's own here: Camera hands off to the phone's.
+    fireEvent.click(within(composer).getByRole("button", { name: "Camera" }));
+    expect(clicked).toEqual(["food-camera"]);
+    fireEvent.change(screen.getByTestId("food-camera"), {
+      target: { files: [new File(["x"], "p.jpg", { type: "image/jpeg" })] },
+    });
+    const back = await screen.findByRole("dialog", { name: "Log a meal" });
+    await waitFor(() => expect(within(back).getAllByRole("img")).toHaveLength(1));
+    expect(within(back).getByLabelText("What you ate")).toHaveValue("oat latte, the big one");
+    fireEvent.click(within(back).getByRole("button", { name: /Choose from phone/ }));
+    expect(clicked).toEqual(["food-camera", "food-library"]);
   });
 
   it("opens the phone's photos from its own camera's gallery slot", async () => {
@@ -1176,7 +1229,7 @@ describe("FoodScreen", () => {
       const click = vi.spyOn(HTMLInputElement.prototype, "click");
       render(<FoodScreen onClose={() => {}} shrink={async (f) => f} camera={camera} />);
       await screen.findByText(/Nothing logged yet/);
-      fireEvent.click(screen.getByRole("button", { name: "Photograph a meal" }));
+      await composerCamera();
       expect(click).not.toHaveBeenCalled();
       await act(async () => undefined);
       const video = screen.getByLabelText("Viewfinder") as HTMLVideoElement;

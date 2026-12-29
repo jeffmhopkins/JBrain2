@@ -1383,6 +1383,16 @@ class FoodRepo:
                     select(WeightEntry).order_by(WeightEntry.measured_at.desc()).limit(1)
                 )
             ).scalar_one_or_none()
+            # The row's weigh-in on a day without one: never a later one, which a past day
+            # couldn't have shown.
+            latest = (
+                await session.execute(
+                    select(WeightEntry)
+                    .where(WeightEntry.measured_at < end)
+                    .order_by(WeightEntry.measured_at.desc())
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
             burned = (
                 await session.execute(
                     # Only ever written in the tracker's domain; one day is one row there.
@@ -1433,6 +1443,7 @@ class FoodRepo:
             weight_avg7=avg7,
             kcal_avg28=round(sum(by_day.values()) / len(by_day), 1) if by_day else None,
             last_weight=weight_out(last) if last is not None else None,
+            weight_latest=weight_out(latest) if latest is not None else None,
             burned_kcal=float(burned) if burned is not None else None,
             needs_review=waiting,
             sleep=night,

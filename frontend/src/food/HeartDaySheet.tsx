@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api/client";
 import { Sheet } from "../components/Sheet";
-import { type Pt, smoothPath } from "./bands";
+import { type Pt, runPaths, runs } from "./bands";
 import { useChartWindow, useGestures, useWidth } from "./chartWindow";
 import { clockTime, dayTitle, localDate, shiftDate, tzOffsetMinutes } from "./format";
 import type { HeartLine } from "./types";
@@ -143,7 +143,10 @@ function DayLine({ date, line }: { date: string; line: HeartLine }) {
   const hi = pts.length > 0 ? Math.max(...pts.map((p) => p.v)) + 3 : 120;
   const plotH = H - TOP - AXIS;
   const Y = (v: number) => TOP + (1 - (v - lo) / (hi - lo)) * plotH;
-  const path = smoothPath(pts.map((p): Pt => [X(p.m), Y(p.v)]));
+  const { line: path, area } = runPaths(
+    runs(pts).map((run) => run.map((p): Pt => [X(p.m), Y(p.v)])),
+    TOP + plotH,
+  );
   const near =
     cursor === null
       ? undefined
@@ -200,10 +203,7 @@ function DayLine({ date, line }: { date: string; line: HeartLine }) {
           >
             {pts.length > 1 && (
               <>
-                <path
-                  className="sn-heart-area"
-                  d={`${path}L${X(pts.at(-1)?.m ?? b)},${TOP + plotH}L${X(pts[0]?.m ?? a)},${TOP + plotH}Z`}
-                />
+                <path className="sn-heart-area" d={area} />
                 <path className="sn-heart-line" data-testid="hd-line" d={path} />
               </>
             )}

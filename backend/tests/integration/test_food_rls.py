@@ -290,3 +290,19 @@ async def test_a_health_line_cannot_join_a_general_favourite(maker: async_sessio
                 ),
                 {"fav": ids["fav"]},
             )
+
+
+async def test_the_day_s_latest_weigh_in_stays_behind_the_firewall(
+    maker: async_sessionmaker,
+) -> None:
+    """The row's last weigh-in on a day without one reads under the caller's own scope."""
+    from jbrain.food.repo import FoodRepo
+
+    await seed_tracker(maker)
+    later = date.today() + timedelta(days=2)
+    repo = FoodRepo(maker)
+    owner = await repo.day(OWNER, later, 0)
+    assert owner.weight is None and owner.weight_latest is not None
+    assert owner.weight_latest.value == 183.4
+    for ctx in (HEALTH_ONLY, UNSCOPED):
+        assert (await repo.day(ctx, later, 0)).weight_latest is None

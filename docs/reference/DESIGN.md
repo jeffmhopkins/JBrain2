@@ -3195,8 +3195,10 @@ key says burned is drawn as a steady climb because Health Connect sends one runn
 that the usual burn by now is past days' totals scaled to the hour. The
 difference is the day's own arithmetic, never a deficit to act on: no goal or target appears.
 Then **Last night** (below), **weight** as a slim row (`food/WeightRow.tsx`: *Weight · 11:13a*,
-the weigh-in at 20px, *7-day avg 255.8 · level* or *· +0.3* on the right; *not weighed yet* at
-55% opacity; the row opens the weight sheet), and **Meals** in one card (`food/MealsCard.tsx`):
+the weigh-in at 20px, *7-day avg 255.8 · level* or *· +0.3* on the right. A day without a
+weigh-in shows the newest one before it, in `--text-2`, with its age: *Weight · yesterday*, *· 3 days
+ago*, *· 2 weeks ago*, or on a past day *· the day before*, *· 3 days before*. *not weighed yet* at
+55% opacity is only for no weigh-in at all; the row opens the weight sheet), and **Meals** in one card (`food/MealsCard.tsx`):
 *N entries · N estimating · N not estimated · N to review · N kcal* on the right; a strip of the
 waking day (6a, noon, 6p, mid) with a `--amber` dot per counted meal sized by its kcal and, on
 today, the day gone in `--text-3` up to a now dot; then one heading per slot, newest first, its meals
@@ -3207,8 +3209,8 @@ three lines' names, and a second line that is always the protein, with a `--stee
 favorite; the kcal on the right. A meal still being estimated shows a pulsing bar and
 *Estimating…*; one not yet approved reads *Needs review · tap to approve* in `--warn-text`. A held
 press makes a logged meal a favorite, as does *Make a favorite* in its sheet. An empty day
-reads *Nothing logged yet. Photo or Type below.* (*Nothing was logged this day.*). The
-**Photo** column of the docked bar (below) opens JBrain's own full-screen viewfinder (`components/PhotoCamera.tsx`): the picture edge to edge and always dark, X and a
+reads *Nothing logged yet. Tap Add below.* (*Nothing was logged this day.*). The composer's
+**Camera** (below), and the `/food/camera` shortcut, open JBrain's own full-screen viewfinder (`components/PhotoCamera.tsx`): the picture edge to edge and always dark, X and a
 **Phone camera** pill across the top, the lens's zoom stops (from 1× or its widest, among 0.5, 1,
 2, 5, 10, where the browser lets a page zoom) over a 76px shutter, and Flip beside it. On Food
 (`review`) the shutter freezes the frame as a still over the paused lens, at once, the frame's own
@@ -3236,8 +3238,7 @@ is at its taken time (EXIF DateTimeOriginal with OffsetTimeOriginal, read on the
 `food/photoTime.ts`, else the file's date, never later than now), and Today moves to that day;
 one taken more than 3 days ago is logged now, and its hint reads *Photo taken Dec 19, logged now ·
 **Use that time*** (a `--steel-text` text button that moves it). Where the page can't open a
-camera, Photo opens an *Add a photo* sheet: **Camera** (primary) and **Choose from phone**, 48px
-each with their icons.
+camera, the composer's Camera hands straight off to the phone's.
 The review sheet carries an **Eaten** line under the words (*Eaten Yesterday 8:10 AM* in
 `--text-2`, *Change* in `--steel-text`, 44px tall): a tap opens a `datetime-local` with Cancel and
 Save (`PUT /meals/{id}/time`). Under it, for a chosen picture only, a `food-hint` says where the
@@ -3252,9 +3253,12 @@ right.*, or *The picture had no time on it. Set when you ate it.*).
   reload land on it. The title reads the day on Today, else the tab's name; the day chevrons show
   on Today only.
 - **The docked bar** (F4, frame 3 of the logging flow, the owner's pick 2026-12-27): a full-width
-  glass bar (`--surface` at 80% under a 24px blur, a hairline top) with four labeled columns in
-  the mock's order, **Weight**, **Favorites**, **Type** and **Photo**, the last the primary
-  (steel-text label over a steel-tint 52×34 pill). It keeps 24px clear of the gesture handle; the
+  glass bar (`--surface` at 80% under a 24px blur, a hairline top) with three labeled columns,
+  **Weight**, **Favorites** and **Add** (`PlusIcon`), the last the primary (steel-text label over
+  a steel-tint 52×34 pill) and the one way into a meal: it opens the composer, whose Camera takes
+  the pictures. The dock's **Photo** went on 2026-12-29 (owner: *"get rid of the camera button
+  ... that way I can actually type what I want easier"*), and **Type** became Add. Landing from
+  the Food shortcut where the phone's camera needs a tap, Add pulses (`food-fab-cue`). It keeps 24px clear of the gesture handle; the
   list fades into `--bg` behind it and is padded so the last entry scrolls clear. It shows on
   Today and Log, not Trends. It replaced F1's camera button and floating Weight pill.
 - **Approve before log** (F4): a photo or a typed meal is saved to the box at once but is not
@@ -3265,7 +3269,7 @@ right.*, or *The picture had no time on it. Set when you ate it.*).
   the meal's words), since an approved meal must count something. Its row then says
   *Logged* (below, "Said on the row").
 - **The composer, *Log a meal*** (F4's *Type a meal*, one sheet for Photo and Type since
-  2026-12-27; owner: *"attach the image to the text input … pull up the camera … more than one
+  2026-12-27, opened from the dock's **Add** since 2026-12-29; owner: *"attach the image to the text input … pull up the camera … more than one
   picture"*): a meal-slot chip (from the hour, or the first picture's time; a tap cycles it and
   then sticks), the pictures as a row of square thumbnails (four columns, `--r-input` corners,
   each with a dark disc ✕ in a 44px corner target), the sentence box, then **Camera** and
@@ -3360,8 +3364,9 @@ right.*, or *The picture had no time on it. Set when you ate it.*).
   *No meals estimated in this span*; a failed read says so with Try again.
 - **The "Food" home-screen shortcut** (manifest `shortcuts`, `/food/camera`) opens Food & weight
   on Today. A browser opens the file picker only inside a tap and a shortcut launch is not one,
-  so the camera button pulses (a steel ring; a static outline under reduced motion) until it is
-  tapped; it opens the picker directly only when the launch still carries user activation.
+  so Add pulses (a steel ring; a static outline under reduced motion) until it is tapped, and the
+  composer it opens doesn't focus the words, so the keyboard leaves Camera in reach; it opens the
+  picker directly only when the launch still carries user activation.
 - **Calories burned** (F3, from Android Health Connect through the phone app's `health.v1`
   bridge; `food/healthConnect.ts`): the energy hero's burned lane, shown only on a day the box
   holds a figure for. On a phone whose Health Connect has not granted
@@ -3387,7 +3392,8 @@ right.*, or *The picture had no time on it. Set when you ate it.*).
   bar (deep `--violet`, light `--violet` at 45%, REM `--teal`, awake `--amber`; Health Connect's
   *sleeping* and *unknown* read as light, *out of bed* and *awake in bed* as awake), a micro key
   with each band's minutes, bed and wake in micro `--text-3` at the bar's two ends, and the
-  hairline *Resting heart rate **58 bpm** · 7-day 61* line. The card hides until the phone has sent either. Trends gains a **Sleep** card as its
+  hairline *Resting heart rate **58 bpm** · 7-day 61* line. Every heart line (the Today card, the day sheet, the night) breaks at a silence of over
+  15 minutes (`HEART_GAP_MIN`, the watch off the wrist), with no fill or bridge across it. The card hides until the phone has sent either. Trends gains a **Sleep** card as its
   third row on the shared axis (*Nh MMm asleep · nightly avg*, `--violet` bars, a dashed 8h
   reference line, weekly averages past 90 days; a night is filed under the day it ended, so
   today's bar is last night), the readout reads *Day · Slept Nh MMm · Eaten … · Weight …*
