@@ -66,6 +66,24 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
             voice.noteAgain()
         }
     }
+    // Something just copied, offered as one icon beside Clean up rather than a pill across the
+    // whole strip, which hid the bar (owner, 2026-12-28). A tap pastes it, a long press drops it.
+    private var pasteNow: (() -> Unit)? = null
+    private var pasteDrop: (() -> Unit)? = null
+    private val paste = icon(R.drawable.sym_keyboard_paste, R.string.jbrain_paste) {
+        AudioAndHapticFeedbackManager.getInstance().performHapticFeedback(this, HapticEvent.KEY_PRESS)
+        pasteNow?.invoke()
+        offerPaste(null, null)
+    }.apply {
+        tooltipText = null
+        visibility = GONE
+        setOnLongClickListener {
+            AudioAndHapticFeedbackManager.getInstance().performHapticFeedback(this, HapticEvent.KEY_PRESS)
+            pasteDrop?.invoke()
+            offerPaste(null, null)
+            true
+        }
+    }
     private val undo = icon(R.drawable.ic_undo_rounded, R.string.jbrain_undo, plain = true) { voice.undo() }
     private val presets = mutableMapOf<String, View>()
     private var busy: View? = null
@@ -161,6 +179,7 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         // Clean up sits just left of the mic, outside the buttons that scroll, under the thumb that
         // works the mic (owner, 2026-12-27).
         val pinned = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+        pinned.addView(paste)
         preset(JBrainVoice.CLEAN_UP, R.drawable.jbrain_ic_clean, R.string.jbrain_clean_up, pinned).apply {
             // Held on or off by a long press, in place of its name's tooltip: on, it runs on its
             // own each time dictation stops, and wears the accent's ring while it does.
@@ -205,9 +224,18 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
     fun suggesting(words: Boolean, predictions: Boolean = false) {
         suggesting = words
         predicting = predictions
+        // A word typed is not the copied text; Gboard's paste chip goes then too.
+        if (words) offerPaste(null, null)
         // A look at the bar over the words lasts until the next letter is typed, or the strip empties.
         if (words || !predictions) peeking = false
         draw()
+    }
+
+    /** The clipboard's suggestion, as the paste icon; null takes it down. */
+    fun offerPaste(now: (() -> Unit)?, drop: (() -> Unit)?) {
+        pasteNow = now
+        pasteDrop = drop
+        paste.visibility = if (now != null) VISIBLE else GONE
     }
 
     /** The strip's bar key: the bar over the words or guesses, until the next letter is typed. */

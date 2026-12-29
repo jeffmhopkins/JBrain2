@@ -39,9 +39,13 @@ Each is marked `JBrain Keyboard` where it is made.
 - Next-word guesses after a space, as Gboard's: `SuggestionStripView.setSuggestions` and
   `JBrainBar.suggesting` let the predictions take the JBrain bar's place too (it gave way only to a
   word being typed), except in an empty box, while the mic is on or the box still hearing, and
-  while the bar has a note up. The strip's left key (`suggestions_strip_toolbar_key`, unused in
-  this toolbar mode) shows `jbrain_ic_bar` beside the words and guesses, as Gboard's toolbar key
-  does, and brings the bar back over them until the next letter is typed (`JBrainBar.peek`).
+  while the bar has a note up. Beside the words and guesses, a menu key (`jbrain_ic_bar`, the
+  first of the strip's pinned keys) stands where the bar's Clean up does, just left of the mic,
+  and brings the bar back over them until the next letter is typed (`JBrainBar.peek`).
+- The clipboard's suggestion (something copied in the last minute) is one paste icon in the JBrain
+  bar, just left of Clean up, in place of upstream's pill across the whole strip
+  (`SuggestionStripView.setExternalSuggestionView`, `JBrainBar.offerPaste`): a tap pastes it, a
+  long press drops it, and typing a word takes it down. Autofill's chips still show over the bar.
 - `donottranslate.xml`: the name, JBrain Keyboard.
 - `AndroidManifest.xml`: sees the JBrain app and its swipe provider (package visibility).
 - Voice typing inside the keyboard, as Gboard's mic key does it: `JBrainVoice.kt` (new) records

@@ -259,32 +259,49 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         bar?.suggesting(words && !suggestions.isPrediction, words && suggestions.isPrediction)
     }
 
-    /** JBrain Keyboard: the strip's left key, unused in the suggestion-strip toolbar mode, brings
-     * JBrain's bar back over the words (Gboard's toolbar key). It keeps its room while the bar
-     * is up, so the words aren't laid out for a strip that then narrows. */
+    /** JBrain Keyboard: while the words show in place of JBrain's bar, a menu key stands where
+     * the bar's Clean up does, just left of the mic, and brings the bar back (owner, 2026-12-28).
+     * It keeps its room while the bar is up, so the words aren't laid out for a strip that then
+     * narrows. */
     private fun jbrainBarKey(): JBrainBar? {
         val bar = jbrainBar() ?: return null
         if (Settings.getValues().mToolbarMode != ToolbarMode.SUGGESTION_STRIP) return bar
-        if (!Settings.getValues().mIncognitoModeEnabled) {
-            toolbarExpandKey.setImageDrawable(jbrainBarIcon)
-            toolbarExpandKey.scaleX = 1f
-            toolbarExpandKey.contentDescription = context.getString(R.string.jbrain_show_bar)
+        val key = jbrainMenuKey ?: ImageButton(context, null, R.attr.suggestionWordStyle).also { key ->
+            key.layoutParams = LinearLayout.LayoutParams(toolbarKeyLayoutParams)
+            setupKey(key, Settings.getValues().mColors)
+            key.setOnLongClickListener(null)
+            key.setImageDrawable(jbrainBarIcon)
+            key.contentDescription = context.getString(R.string.jbrain_show_bar)
+            jbrainMenuKey = key
         }
-        toolbarExpandKey.visibility = if (suggestedWords.isEmpty()) INVISIBLE else VISIBLE
-        toolbarExpandKey.setOnClickListener {
+        if (key.parent == null) pinnedKeys.addView(key, 0)
+        key.visibility = if (suggestedWords.isEmpty()) INVISIBLE else VISIBLE
+        key.setOnClickListener {
             AudioAndHapticFeedbackManager.getInstance().performHapticAndAudioFeedback(KeyCode.NOT_SPECIFIED, this, HapticEvent.KEY_PRESS)
             bar.peek()
         }
         return bar
     }
 
+    private var jbrainMenuKey: ImageButton? = null
+
     private fun jbrainBar() = (parent as? ViewGroup)?.let { p -> (0 until p.childCount).map(p::getChildAt).filterIsInstance<JBrainBar>().firstOrNull() }
 
     fun setExternalSuggestionView(view: View?, addCloseButton: Boolean) {
         clear()
         isExternalSuggestionVisible = true
-        // JBrain Keyboard: autofill and clipboard suggestions show over JBrain's bar.
-        jbrainBar()?.suggesting(view != null)
+        // JBrain Keyboard: the clipboard's suggestion is a paste icon in JBrain's bar, which stays
+        // up (owner, 2026-12-28: not a pill across the whole bar); autofill's show over the bar.
+        val bar = jbrainBar()
+        val pasteText = view?.findViewById<View>(R.id.clipboard_suggestion_text)
+        if (bar != null && !addCloseButton && pasteText != null) {
+            val close = view.findViewById<View>(R.id.clipboard_suggestion_close)
+            bar.offerPaste({ pasteText.performClick() }, { close?.performClick() })
+            bar.suggesting(false)
+            return
+        }
+        bar?.offerPaste(null, null)
+        bar?.suggesting(view != null)
 
         if (addCloseButton) {
             val wrapper = LinearLayout(context)
@@ -552,7 +569,6 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         }
 
         toolbarExpandKey.setOnClickListener(if (!toolbarIsExpandable) null else this)
-        toolbarExpandKey.contentDescription = context.getString(R.string.more_keys_strip_description)
         pinnedKeys.visibility = suggestionsStrip.visibility
         isExternalSuggestionVisible = false
     }
