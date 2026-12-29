@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Watched devices · A — Folded into Home network</title>
+<!-- GUI gate mock for docs/plans/LAN_DEVICES_PLAN.md wave L3. Self-contained and offline. -->
+<link rel="stylesheet" href="tokens.css" />
+<link rel="stylesheet" href="lan.css" />
+<style>
+.dnsline { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 8px 14px; width: 100%; appearance: none; background: none; border: 0; text-align: left; }
+.wrow { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-top: 1px solid var(--border); width: 100%; appearance: none; background: none; border-left: 0; border-right: 0; border-bottom: 0; text-align: left; }
+.wrow:first-child { border-top: 0; }
+.wrow .top { display: flex; align-items: center; gap: 12px; }
+.wrow .main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.wrow .t { font-size: var(--fs-body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wrow .s { font-size: var(--fs-micro); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 6px; }
+.wrow .up { text-align: right; flex: none; display: flex; flex-direction: column; align-items: flex-end; }
+.wrow .up b { font-size: var(--fs-title); font-weight: 500; }
+.wrow .up span { font-size: var(--fs-micro); color: var(--text-3); }
+.wrow .stripline { padding-left: 48px; display: flex; flex-direction: column; gap: 3px; width: 100%; }
+.bars { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; align-items: end; height: 120px; }
+.bars button { appearance: none; background: none; border: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; height: 100%; padding: 0; }
+.bars .col2 { width: 100%; max-width: 30px; background: var(--surface-2); border-radius: 6px; flex: 1; display: flex; align-items: flex-end; overflow: hidden; }
+.bars .col2 i { display: block; width: 100%; background: var(--green); border-radius: 6px 6px 0 0; }
+.bars button[aria-pressed="true"] .col2 { box-shadow: 0 0 0 2px var(--steel); }
+.bars .pc { font-size: 11px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.bars .dn { font-size: 11px; color: var(--text-3); }
+.bars button[aria-pressed="true"] .dn { color: var(--steel-text); font-weight: 600; }
+.span { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 14px; border-top: 1px solid var(--border); font-size: var(--fs-secondary); }
+.span:first-child { border-top: 0; }
+.span .w { flex: 1; font-variant-numeric: tabular-nums; }
+.span .d { color: var(--text-3); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<div class="head">
+  <div class="intro"><span class="tag">Direction A</span><br><b>Folded into Home network.</b> Watched devices become a section of the existing Home network screen, above the DNS devices: a row per device with its state, since when, today's uptime and a strip (24 h or 7 days). A device opens its own page with the week's bars and its online spans; <i>Watch a device</i> is a sheet over the list. The trigger is the Place tab's twin: a device select and a pick-one.</div>
+  <div class="sim" id="sim"></div>
+</div>
+<div class="phones" id="phones"></div>
+<script src="lan.js"></script>
+<script>
+const R24 = () => [NOW - DAY, NOW];
+const R7 = () => [TODAY0() - 6 * DAY, NOW];
+const DIRECTION = {
+  list(i, v) {
+    const range = v.range || '24h'; const [from, to] = range === '24h' ? R24() : R7();
+    const devs = visible();
+    return header(i, 'Home network', { root: true }) + `<div class="scroll">
+      ${downBanner()}
+      <div class="card"><button class="dnsline" onclick="toast(${i},'The DNS status card, unchanged')"><span class="dot ok"></span><span style="flex:1"><div style="font-size:var(--fs-body);font-weight:500">Blocking ads and trackers</div><div class="micro faint">21,446 lookups this week · 18% blocked</div></span>${I.chev}</button></div>
+      <div class="hrow"><div class="h">Watched devices</div>
+        <div class="seg sm" style="width:150px"><button aria-pressed="${range === '24h'}" onclick="go(${i},{range:'24h'})">24 h</button><button aria-pressed="${range === '7d'}" onclick="go(${i},{range:'7d'})">7 days</button></div></div>
+      ${devs.length ? `<div class="card">${devs.map((d) => { const st = status(d); return `
+        <button class="wrow" onclick="push(${i},{screen:'dev',dev:'${d.id}'})">
+          <span class="top">${kindTile(d)}<span class="main"><span class="t">${esc(d.name)}${d.notify ? ` <span class="faint" title="Pushes on">${I.bell.replace('class="i"', 'class="i" style="width:14px;height:14px;vertical-align:-2px"')}</span>` : ''}</span>
+            <span class="s"><span class="dot ${st.cls}"></span><span class="${st.cls === 'ok' ? 'okt' : st.cls === 'bad' ? 'badt' : st.cls === 'warn' ? 'warnt' : 'faint'}">${esc(st.line)}</span></span></span>
+            <span class="up"><b class="num">${pct(todayUp(d))}</b><span>today</span></span></span>
+          <span class="stripline">${strip(d, from, to, 10, range === '7d')}
+            ${range === '24h' ? axisTicks(from, to) : axisDays(from, to)}</span>
+        </button>`; }).join('')}</div>` : `<div class="card"><div class="empty"><div>No devices watched yet.</div><div class="hint">Pick a device on the Wi-Fi and the box checks it every 30 s, keeps when it comes and goes, and can run a task when it does.</div></div></div>`}
+      <button class="btn dashed wide" onclick="sheet(${i},'add')">${I.plus}Watch a device</button>
+      <div class="hint" style="padding:0 4px">Checked every 30 s. Only the devices you pick are checked or kept.</div>
+      <div class="h" style="margin-top:8px">Devices · most tracking first</div>
+      <div class="card">
+        <button class="row" onclick="toast(${i},'The DNS device page, unchanged')"><span class="kind tv">${I.tv}</span><span class="main"><span class="t">Living room TV</span><span class="s num">412 of 980 recent blocked · 192.168.1.30</span></span><span class="r badt num">42%</span>${I.chev}</button>
+        <button class="row" onclick="toast(${i},'The DNS device page, unchanged')"><span class="kind">${I.phone}</span><span class="main"><span class="t">Jeff's Pixel</span><span class="s num">96 of 1,000 recent blocked · 192.168.1.54</span></span><span class="r badt num">10%</span>${I.chev}</button>
+      </div>
+    </div>`;
+  },
+  dev(i, v, d) {
+    const st = status(d); const today = dayOf(NOW); const sel = v.day ?? today;
+    const from = sel * DAY, to = Math.min(NOW, from + DAY);
+    const segs = segments(d, from, to);
+    return header(i, d.name, { right: `<button class="iconbtn" aria-label="Rename" onclick="sheet(${i},'rename')">${I.pencil}</button>` }) + `<div class="scroll">
+      ${downBanner()}
+      <div class="card pad" style="display:flex;flex-direction:column;gap:12px">
+        <div style="display:flex;align-items:center;gap:12px">${kindTile(d)}
+          <div style="flex:1;min-width:0"><div style="font-size:var(--fs-title);font-weight:500" class="${st.cls === 'ok' ? 'okt' : st.cls === 'bad' ? 'badt' : st.cls === 'warn' ? 'warnt' : 'faint'}">${esc(st.word)}</div>
+          <div class="micro muted">${esc(st.line)}</div></div>
+          <div style="text-align:right"><div class="num" style="font-size:var(--fs-title);font-weight:500">${pct(todayUp(d))}</div><div class="micro faint">online today</div></div></div>
+        <div style="display:flex;flex-direction:column;gap:3px">${strip(d, NOW - DAY, NOW, 14)}${axisTicks(NOW - DAY, NOW)}</div>
+      </div>
+      <div class="h">This week</div>
+      <div class="card pad"><div class="bars">${DAYNAMES.map((n, k) => { const u = uptime(d, k * DAY, (k + 1) * DAY); return `
+        <button aria-pressed="${k === sel}" onclick="go(${i},{day:${k}})" aria-label="${dayName(k)}: ${pct(u)} online"><span class="pc">${pct(u)}</span><span class="col2"><i style="height:${(u ?? 0) * 100}%"></i></span><span class="dn">${k === today ? 'Today' : n}</span></button>`; }).join('')}</div>
+        <div class="hint" style="margin-top:10px">Share of each day it answered. Tap a day for its spans.</div></div>
+      <div class="hrow"><div class="h">${dayName(sel)} · online spans</div><span class="micro faint">${pct(uptime(d, from, to))} online</span></div>
+      <div class="card">${segs.length ? segs.map((s) => `<div class="span"><span class="dot ${s.on ? 'ok' : 'bad'}"></span><span class="w">${s.on ? 'Online' : '<span class="muted">Offline</span>'} <span class="muted">${clock(s.s)} – ${s.e >= NOW ? 'now' : clock(s.e)}</span></span><span class="d">${dur(s.e - s.s)}</span></div>`).join('') : '<div class="empty">Not watched yet that day.</div>'}</div>
+      <div class="h" style="margin-top:4px">Settings</div>
+      ${settingsCard(i, v, d)}
+    </div>`;
+  },
+  add(i, v) { return DIRECTION.list(i, v); },
+  trigger(i, v, dr) {
+    const devs = visible();
+    if (!devs.length) return noDevicesYet(i);
+    return `<select class="input" aria-label="Device" onchange="setDraft(${i},{dev:this.value})">
+        <option value="">Pick a device</option>${devs.map((d) => `<option value="${d.id}" ${dr.dev === d.id ? 'selected' : ''}>${esc(d.name)} · ${esc(status(d).word.toLowerCase())}</option>`).join('')}</select>
+      <div class="seg" role="radiogroup" aria-label="When"><button aria-pressed="${dr.edge === 'offline'}" onclick="setDraft(${i},{edge:'offline'})">Goes offline</button><button aria-pressed="${dr.edge === 'online'}" onclick="setDraft(${i},{edge:'online'})">Comes back online</button></div>
+      <p class="hint">${triggerHint(dr)} Change its wait on its Home network page.</p>
+      <div class="readsas"><div class="h">Reads as</div>${readsAs(dr)}</div>`;
+  },
+  sheets: {
+    add(i, v) {
+      const rows = NETWORK_NOW;
+      return `<div class="shead"><h3>Watch a device</h3><button class="link" onclick="scanAgain(${i})">${v.scanning ? 'Looking…' : 'Look again'}</button></div>
+        <div class="h">On the network now · ${v.scanning ? '…' : rows.length}</div>
+        ${v.scanning ? `<div class="card"><div class="empty">Asking every address on the Wi-Fi… about 10 s</div></div>` : `<div class="card">${rows.map((n) => netRow(i, n)).join('')}</div>`}
+        <div class="hint">A row is its address and, when the device gave one, its hostname. A <span class="steelt">private address</span> is a randomized MAC, most often a phone or tablet; it keeps it on this Wi-Fi. A phone that's asleep or away may be missing.</div>
+        ${v.byMac ? `<div class="h">Type its MAC</div>${macForm(i, v)}` : `<button class="btn dashed" onclick="go(${i},{byMac:true})">Not in the list? Type its MAC</button>`}`;
+    },
+  },
+};
+boot([
+  { screen: 'list', cap: '<b>1 · Home network</b> with the watched section' },
+  { screen: 'dev', dev: 'pixel', stack: [{ screen: 'list' }], cap: "<b>2 · A device</b> — tap a day's bar" },
+  { screen: 'list', sheet: 'add', cap: '<b>3 · Watch a device</b> — tap a row to name it' },
+  { screen: 'task', task: 't1', sheet: 'schedule', draft: { ...TASKS[0] }, stack: [{ screen: 'list' }], cap: '<b>4 · The task trigger</b> — Schedule → Device' },
+]);
+</script>
+</body>
+</html>

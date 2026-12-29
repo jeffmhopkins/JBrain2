@@ -1,6 +1,6 @@
 # Home network devices — watch chosen devices come and go on the Wi-Fi
 
-> **Status:** In progress · **Last verified:** 2026-12-29 · **Waves:** L1🟡 L2◻️ L3◻️
+> **Status:** In progress · **Last verified:** 2026-12-29 · **Waves:** L1✅ L2a🟡 L2b◻️ L3◻️
 
 The owner, 2026-12-29: "set up a way to monitor specific devices on my home network … so
 if something goes offline or when something goes back online", first with their own phone
@@ -49,16 +49,22 @@ any other device leaves the sidecar, and nothing is stored about them.
 
 ## Waves
 
-- **L1 — the proof (🟡).** The sidecar and `POST /api/debug/lan/presence`, so a session
+- **L1 — the proof (✅).** The sidecar and `POST /api/debug/lan/presence`, so a session
   with the debug token can confirm on the real box that it sees the owner's phone, before
   anything is built on it.
-- **L2 — watched devices and triggers (◻️).** A table of watched devices (name, MAC, last
-  address, offline wait) and their online spans, RLS owner-only with an isolation test; a
-  worker tick each minute that checks them and records online/offline transitions; a task
-  trigger on a device going offline or coming back online (the notification says when the
-  box noticed); debug routes to add a device and read its history. The minute tick nudges
-  each device's last address only (unicast), and sweeps the subnet only for a device it
-  can't find there, so the mesh isn't woken by ~250 ARP broadcasts a minute.
-- **L3 — the screens (◻️, GUI gate).** Name a device from the ones on the network now or
-  by hand, see each one's uptime, and pick a device in a task's trigger. Three mocks first
-  (`../reference/PROCESS.md` "GUI gate").
+- **L2a — watched devices, history and a push (🟡).** `app.lan_devices` (name, MAC, last
+  address, its own wait before offline, a push switch, its state) and `app.lan_device_spans`
+  (one row per stretch online), both behind the location firewall with an isolation test.
+  The api checks them every 30 s (`jbrain.lanwatch.watch`): each device's last address only
+  (unicast), and a subnet sweep only for one it can't find there, so the mesh isn't woken
+  by ~250 ARP broadcasts a minute. A check the sidecar couldn't run changes nothing. A
+  device whose switch is on pushes when it leaves ("Last seen at …, the box noticed at …")
+  and when it comes back. Debug routes add, change, remove and read devices, so the first
+  test (the owner's phone, Wi-Fi off and on) needs no screen.
+- **L2b — task triggers (◻️).** A task kind fired by a device going offline or coming back
+  online, through the tasks tick, with the run told which device and when.
+- **L3 — the screens (◻️).** The owner chose direction C, timeline lanes (2026-12-29): every
+  watched device a lane on one 24 h / 7 day axis with a comings-and-goings feed, a device
+  page with its week as lanes, adding from "On the network now" (a sweep shown once, never
+  stored) or by hand, and the task trigger as a sentence. The mock lands in
+  `docs/mocks/lan-devices/` with the screens.

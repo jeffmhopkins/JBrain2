@@ -1,0 +1,108 @@
+"""Watched home-network devices against real Postgres: RLS isolation per CLAUDE.md rule 3
+(migration 0422), and the history SQL.
+
+Whether a household's phones are home is location data, so both tables take the location
+firewall: only a full owner reads or writes them. A location-scoped read, a general one, a
+device key and an unscoped session see nothing and can write nothing.
+"""
+
+from datetime import UTC, datetime, timedelta
+from typing import Any, cast
+
+import pytest
+from sqlalchemy import CursorResult, text
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import async_sessionmaker
+
+from jbrain.db.session import SessionContext, device_context, scoped_session
+from jbrain.lanwatch.devices import DuplicateDeviceError, SqlLanDevices, online_seconds
+from tests.conftest import docker_available
+from tests.integration.test_location_rls import _device, maker  # noqa: F401
+from tests.integration.test_rls import OWNER, UNSCOPED, database_url, scoped_owner  # noqa: F401
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(not docker_available(), reason="requires a Docker daemon"),
+]
+
+NOW = datetime(2026, 12, 29, 1, 0, tzinfo=UTC)
+
+
+async def test_only_a_full_owner_sees_or_writes_devices(
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    store = SqlLanDevices(maker)
+    d = await store.add(OWNER, name="Jeff's Pixel", mac="6a:00:00:00:00:01", notify=True)
+    await store.seen(OWNER, d, ip="192.168.1.54", at=NOW)
+    dev_pid, dev_sid = await _device(maker, "phone")
+    others: list[SessionContext] = [
+        scoped_owner("location"),
+        scoped_owner("general"),
+        UNSCOPED,
+        device_context(dev_pid, dev_sid),
+    ]
+    for ctx in others:
+        assert await store.list(ctx) == [], ctx
+        assert await store.spans(ctx, d.id, since=NOW - timedelta(days=1)) == [], ctx
+        with pytest.raises(DBAPIError):
+            await store.add(ctx, name="x", mac="6a:00:00:00:00:02")
+        assert await store.remove(ctx, d.id) is False
+        async with scoped_session(maker, ctx) as s:
+            for sql in (
+                "UPDATE app.lan_devices SET name = 'x' WHERE id = :id",
+                "UPDATE app.lan_device_spans SET last_seen_at = now() WHERE device_id = :id",
+                "DELETE FROM app.lan_device_spans WHERE device_id = :id",
+            ):
+                done = cast(CursorResult[Any], await s.execute(text(sql), {"id": d.id}))
+                assert done.rowcount == 0, (ctx, sql)
+    kept = await store.get(OWNER, d.id)
+    assert kept is not None and kept.name == "Jeff's Pixel"
+    assert len(await store.spans(OWNER, d.id, since=NOW - timedelta(days=1))) == 1
+
+
+async def test_a_stretch_opens_extends_closes_and_goes_with_the_device(
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    store = SqlLanDevices(maker)
+    d = await store.add(OWNER, name="TV", mac="00:11:22:33:44:55", offline_after_s=60)
+    with pytest.raises(DuplicateDeviceError):
+        await store.add(OWNER, name="TV again", mac="00:11:22:33:44:55")
+    await store.seen(OWNER, d, ip="192.168.1.30", at=NOW)
+    d = await store.get(OWNER, d.id)
+    assert d is not None and d.online and d.last_ip == "192.168.1.30" and d.state_since == NOW
+    await store.seen(OWNER, d, ip="192.168.1.30", at=NOW + timedelta(seconds=30))
+    await store.gone(OWNER, d, at=NOW + timedelta(seconds=120))
+    d = await store.get(OWNER, d.id)
+    assert d is not None and d.online is False
+    await store.seen(OWNER, d, ip="192.168.1.31", at=NOW + timedelta(seconds=300))
+    spans = await store.spans(OWNER, d.id, since=NOW - timedelta(days=1))
+    assert [(s.online_at, s.offline_at, s.closed_at) for s in spans] == [
+        (NOW + timedelta(seconds=300), None, None),
+        (NOW, NOW + timedelta(seconds=30), NOW + timedelta(seconds=120)),
+    ]
+    assert online_seconds(spans, NOW, NOW + timedelta(seconds=330)) == 60
+    changed = await store.update(OWNER, d.id, name="Living room TV", notify=True)
+    assert changed is not None and changed.name == "Living room TV" and changed.notify
+    assert changed.offline_after_s == 60
+    assert await store.remove(OWNER, d.id) is True
+    async with scoped_session(maker, OWNER) as s:
+        left = await s.execute(
+            text("SELECT count(*) FROM app.lan_device_spans WHERE device_id = :id"), {"id": d.id}
+        )
+        assert left.scalar() == 0
+
+
+async def test_a_new_device_that_never_answered(
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    store = SqlLanDevices(maker)
+    d = await store.add(OWNER, name="Printer", mac="00:11:22:33:44:66")
+    assert d.online is None
+    await store.first_absent(OWNER, d, at=NOW)
+    got = await store.get(OWNER, d.id)
+    assert got is not None and got.online is False and got.state_since == NOW
+    assert await store.spans(OWNER, d.id, since=NOW - timedelta(days=1)) == []
+    assert await store.get(OWNER, "not-a-uuid") is None
+    assert await store.update(OWNER, "not-a-uuid", name="x") is None
+    assert await store.remove(OWNER, "not-a-uuid") is False
+    assert await store.spans(OWNER, "not-a-uuid", since=NOW) == []

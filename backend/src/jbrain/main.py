@@ -397,6 +397,10 @@ from jbrain.jpet.broadcast import PetBroadcaster
 from jbrain.jpet.repo import SqlJpetRepo
 from jbrain.jpet.scheduler import run_jpet_loop
 from jbrain.jstream.link import JStreamLink, sidecar_discover
+from jbrain.lanwatch import sidecar as lanwatch_sidecar
+from jbrain.lanwatch import watch as lan_watch
+from jbrain.lanwatch.devices import SqlLanDevices
+from jbrain.lanwatch.sidecar import LanwatchSidecar
 from jbrain.lists.repo import SqlListsRepo
 from jbrain.llm import build_router, dictation_hold, drain, engine_switch, gpu_guard
 from jbrain.llm import engine as engine_mod
@@ -2516,6 +2520,30 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 subjects=app.state.device_repo.owner_device_subjects,
             )
         )
+        # The devices the owner watches on the home Wi-Fi (docs/plans/LAN_DEVICES_PLAN.md).
+        app.state.lan_devices = SqlLanDevices(maker)
+
+        async def _lan_owner() -> SessionContext | None:
+            pid = await owner_principal_id(maker)
+            return (
+                None
+                if pid is None
+                else SessionContext(principal_id=str(pid), principal_kind="owner")
+            )
+
+        def _lan_sidecar() -> LanwatchSidecar | None:
+            car = lanwatch_sidecar.for_app(app.state, settings)
+            return car if settings.lanwatch_url.strip() else None
+
+        lan_watch_task = asyncio.create_task(
+            lan_watch.run_loop(
+                app.state.lan_devices,
+                _lan_sidecar,
+                _lan_owner,
+                bus=app.state.notify_bus,
+                timezone=app.state.settings_store.owner_timezone,
+            )
+        )
         # The box updating itself at five when its Ops → Updates switch is on (box_updates).
         box_updates_task = asyncio.create_task(
             box_updates.run_loop(
@@ -3206,6 +3234,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         client_ip_task.cancel()
         unroled_task.cancel()
         tasks_loop_task.cancel()
+        lan_watch_task.cancel()
         box_updates_task.cancel()
         await app.state.drill_runner.shutdown()
         await app.state.rpg_runner.shutdown()
