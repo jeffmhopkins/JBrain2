@@ -2685,7 +2685,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
         "wifi_device_history.tool": (
             "wifi_device_history",
             1,
-            "8061ca485b77c1a8ca18496443b14494ff9fe2da7140d1c2c60cb288adad3c4c",
+            "f9cb1063560c54de919c181219d598833172c74c4a3cabe7b4258de367cc8b91",
         ),
         # The full text of a tool the catalog lists in one line (TOOL_CATALOG_PLAN.md T3).
         "tool_explain.tool": (

@@ -90,6 +90,11 @@ async def test_a_stretch_opens_extends_closes_and_goes_with_the_device(
         (NOW, NOW + timedelta(seconds=30), NOW + timedelta(seconds=120)),
     ]
     assert online_seconds(spans, NOW, NOW + timedelta(seconds=330)) == 60
+    # `until` keeps a stretch that began after the window out of it.
+    before = await store.spans(
+        OWNER, d.id, since=NOW - timedelta(days=1), until=NOW + timedelta(seconds=300)
+    )
+    assert [s.online_at for s in before] == [NOW]
     # New devices push both ways; each switch then changes on its own.
     assert d.notify_offline and d.notify_online
     changed = await store.update(OWNER, d.id, name="Living room TV", notify_offline=False)

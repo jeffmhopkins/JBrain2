@@ -1392,7 +1392,7 @@ def build_registry(
             ),
             # The home Wi-Fi watch, read only (LAN_DEVICES_PLAN.md L7): location-domain, so
             # the Brain chat holds it by scope. The watch's status lives in the api process;
-            # a registry without it (a worker) tells the devices with the watch unknown.
+            # a registry without it (a worker) tells nobody's state now as known.
             **build_lan_handlers(SqlLanDevices(maker), lan_watch_status, SqlAppSource(maker)),
             # jerv's owner-approved, jerv-only location read (a `web`-gated, opt-in
             # tool, never offered to the curator). It names the live PWA fix the turn

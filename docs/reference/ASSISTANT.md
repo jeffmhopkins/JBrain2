@@ -1042,7 +1042,7 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   Brain-only reads, split as `home_status` and `location_history` are: `wifi_devices` (every
   watched device's state now, since when, last seen, its 24 h and 7 day shares online, its wait
   and pushes, and whether the watch is ok, failing or paused) and `wifi_device_history` (one
-  device by name, fuzzy, over `hours` or local `from`/`to` days up to 31: its share, its comings
+  device by name (whole words; a near spelling is only suggested), over `hours` or local `from`/`to` days up to 31: its share, its comings
   and goings, and its stretches online). Both are `location`-domain, so the curator holds them by
   scope and every closed-list persona (Jerv, its helpers, the guest and sandboxed ones) by
   nothing; Jerv's pass covers the owner's own device alone and these name the household's. They

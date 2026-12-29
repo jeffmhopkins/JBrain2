@@ -26,6 +26,7 @@ from __future__ import annotations
 import difflib
 import re
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
@@ -64,7 +65,13 @@ class LanReads(Protocol):
     async def list(self, ctx: SessionContext) -> list[Device]: ...
 
     async def spans(
-        self, ctx: SessionContext, device_id: str, *, since: datetime, limit: int = 500
+        self,
+        ctx: SessionContext,
+        device_id: str,
+        *,
+        since: datetime,
+        until: datetime | None = None,
+        limit: int = 500,
     ) -> list[Span]: ...
 
 
@@ -86,10 +93,17 @@ class _Watch:
     """The watch as it stands now: its state, the line that tells it, and how far the box
     could see (`up_to`), past which nothing counts either way."""
 
-    def __init__(self, state: str, line: str, up_to: datetime) -> None:
+    def __init__(self, state: str, line: str, up_to: datetime, checked: bool) -> None:
         self.state = state
         self.line = line
         self.up_to = up_to
+        # No check that looked is known: an open stretch then ends where it was last seen.
+        self.checked = checked
+
+    @property
+    def blind(self) -> bool:
+        """Nobody's state now is known: the watch is paused, failing, or hasn't reported."""
+        return self.state != "ok"
 
 
 def _watch(report: WatchReport | None, paused: bool, now: datetime, tz: str | None) -> _Watch:
@@ -102,6 +116,7 @@ def _watch(report: WatchReport | None, paused: bool, now: datetime, tz: str | No
             "The watch is paused: location sharing is off, so the box isn't checking the Wi-Fi"
             f" and no device task runs. Nobody's state now is known.{last}",
             up_to,
+            checked is not None,
         )
     if report is not None and (report.state == "failed" or now - report.at > _STALE):
         return _Watch(
@@ -110,10 +125,23 @@ def _watch(report: WatchReport | None, paused: bool, now: datetime, tz: str | No
             " is known and no device task runs. The owner can restart lanwatch from Ops,"
             f" Services.{last}",
             up_to,
+            checked is not None,
         )
     if report is None:
-        return _Watch("unknown", "The watch hasn't reported a check yet.", now)
-    return _Watch("ok", f"The watch is ok: it checked {told_time(report.at, tz)}.", now)
+        return _Watch(
+            "unknown",
+            "The box has no report from the watch here, so nobody's state now is known.",
+            now,
+            False,
+        )
+    return _Watch("ok", f"The watch is ok: it checked {told_time(report.at, tz)}.", now, True)
+
+
+def _as_seen(spans: list[Span], w: _Watch) -> list[Span]:
+    """With no check that looked to run them to, open stretches end where last seen."""
+    if not w.blind or w.checked:
+        return spans
+    return [s if s.offline_at is not None else replace(s, offline_at=s.last_seen_at) for s in spans]
 
 
 def _share(spans: list[Span], created: datetime, start: datetime, up_to: datetime) -> float | None:
@@ -137,8 +165,8 @@ def _shares(d: Device, spans: list[Span], now: datetime, up_to: datetime) -> str
 
 
 def _state(d: Device, w: _Watch, now: datetime, tz: str | None) -> str:
-    if w.state in ("paused", "failed"):
-        word = "not checked" if w.state == "paused" else "unknown"
+    if w.blind:
+        word = {"paused": "not checked", "failed": "unknown"}.get(w.state, "not known")
         seen = f", last seen {told_time(d.last_seen_at, tz)}" if d.last_seen_at else ""
         return f"{word} now{seen}"
     if d.online is None:
@@ -171,25 +199,39 @@ def _norm(name: str) -> str:
     return " ".join(_POSSESSIVE.sub("", name.translate(_QUOTES).casefold()).split())
 
 
-def pick_device(devices: list[Device], want: str) -> list[Device]:
-    """The watched devices `want` names: an exact name wins, then one the words fit (either
-    way round, so "pixel" finds "Jeff's Pixel" and "Jeff's Pixel 8 phone" finds it too), then
-    the nearest spelling. More than one back means ask which."""
+def _words_in(inner: list[str], outer: list[str]) -> bool:
+    n = len(inner)
+    return any(outer[i : i + n] == inner for i in range(len(outer) - n + 1))
+
+
+def pick_device(devices: list[Device], want: str) -> tuple[list[Device], list[str]]:
+    """The watched devices `want` names, and when none does, the names spelled closest to it.
+    An exact name wins, then whole words either way round ("pixel" finds "Jeff's Pixel", and
+    "Jeff's Pixel 8 phone" finds it too, but "Pixel 8" never finds "Pi"), then every word of
+    `want` in the name. A near spelling is only ever a suggestion: picking it would read the
+    wrong device's log without anyone asking for it. More than one back means ask which."""
     key = _norm(want)
     if not key:
-        return []
+        return [], []
     exact = [d for d in devices if _norm(d.name) == key]
     if exact:
-        return exact
-    loose = [d for d in devices if key in _norm(d.name) or _norm(d.name) in key]
+        return exact, []
+    words = key.split()
+    loose = [
+        d
+        for d in devices
+        if _words_in(words, _norm(d.name).split()) or _words_in(_norm(d.name).split(), words)
+    ]
     if loose:
-        return loose
-    words = set(key.split())
-    overlap = [d for d in devices if words <= set(_norm(d.name).split())]
+        return loose, []
+    overlap = [d for d in devices if set(words) <= set(_norm(d.name).split())]
     if overlap:
-        return overlap
-    near = difflib.get_close_matches(key, [_norm(d.name) for d in devices], n=3, cutoff=0.6)
-    return [d for d in devices if _norm(d.name) in near]
+        return overlap, []
+    by_norm = {_norm(d.name): d.name for d in devices}
+    # A shared whole word first ("Jeff's phone" → "Jeff's Pixel"), then the nearest spelling.
+    near = [n for n in by_norm if set(words) & set(n.split())]
+    near += difflib.get_close_matches(key, list(by_norm), n=3, cutoff=0.6)
+    return [], [by_norm[n] for n in dict.fromkeys(near)][:3]
 
 
 _NONE_WATCHED = (
@@ -223,18 +265,15 @@ def build_lan_handlers(
         lines = [w.line, "Watched devices on the home Wi-Fi:"]
         online = 0
         for d in devices:
-            spans = await store.spans(ctx.session, d.id, since=now - 7 * _DAY)
-            if w.state not in ("paused", "failed") and d.online:
+            spans = _as_seen(await store.spans(ctx.session, d.id, since=now - 7 * _DAY), w)
+            if not w.blind and d.online:
                 online += 1
             wait = told_duration(d.offline_after_s)
             lines.append(
                 f"- {d.name}: {_state(d, w, now, ctx.timezone)}; {_shares(d, spans, now, w.up_to)};"
                 f" counts as offline after {wait} unheard; {_pushes(d)}."
             )
-        if w.state in ("paused", "failed"):
-            brief = f"watch {w.state}"
-        else:
-            brief = f"{online} of {len(devices)} online"
+        brief = f"watch {w.state}" if w.blind else f"{online} of {len(devices)} online"
         return ToolOutput("\n".join(lines), result_brief=brief)
 
     async def wifi_device_history(arguments: dict[str, Any], ctx: ToolContext) -> ToolOutput:
@@ -244,12 +283,15 @@ def build_lan_handlers(
             return ToolOutput(_NONE_WATCHED, result_brief="none watched")
         raw = arguments.get("device")
         want = raw.strip() if isinstance(raw, str) else ""
-        picked = pick_device(devices, want) if want else devices
+        picked, near = pick_device(devices, want) if want else (devices, [])
         if len(picked) != 1:
             names = ", ".join(d.name for d in devices)
-            said = (
-                "Which device?" if picked or not want else "No watched device is named like that."
-            )
+            if picked or not want:
+                said = "Which device?"
+            elif near:
+                said = f"No watched device named {want}. Did you mean {' or '.join(near)}?"
+            else:
+                said = "No watched device is named like that."
             return ToolOutput(
                 f"{said} The watched ones: {names}. Ask the owner which, or call again with one.",
                 result_brief="which device?",
@@ -263,20 +305,25 @@ def build_lan_handlers(
             now=now,
             tz=ctx.timezone,
         )
+        # A day still to come reads nothing past now.
+        since = min(since, now)
         w = await _state_of_watch(ctx, now)
         end = min(until, w.up_to)
         tz = ctx.timezone
-        read = await store.spans(ctx.session, d.id, since=since, limit=_SPAN_READ)
-        spans = [s for s in read if s.online_at < end]
+        spans = (
+            await store.spans(ctx.session, d.id, since=since, until=end, limit=_SPAN_READ)
+            if end > since
+            else []
+        )
         head = f"{d.name}, {told_time(since, tz)} to {told_time(until, tz)}:"
         lines = [head, w.line] if w.state != "ok" else [head]
         if d.created_at > since:
             lines.append(f"Watched since {told_time(d.created_at, tz)}.")
-        share = _share(spans, d.created_at, since, end)
+        share = _share(_as_seen(spans, w), d.created_at, since, end)
         if share is not None:
             lines.append(f"Online {_pct(share)} of the time watched in this window.")
         lines.extend(_comings_and_goings(d, spans, since, end, tz))
-        lines.extend(_stretches(spans, w, end, tz, cut=len(read) >= _SPAN_READ))
+        lines.extend(_stretches(spans, w, end, tz, cut=len(spans) >= _SPAN_READ, now=now))
         brief = f"{len(spans)} stretch{'' if len(spans) == 1 else 'es'}"
         return ToolOutput("\n".join(lines), result_brief=brief)
 
@@ -312,17 +359,17 @@ def _comings_and_goings(
     back = sum(1 for _, line in events if line.endswith("back on the Wi-Fi"))
     return [
         f"Comings and goings ({back} back, {len(events) - back} left), oldest first:",
-        *[line for _, line in events[-_STRETCHES_LISTED:]],
         *(
             [f"({len(events) - _STRETCHES_LISTED} earlier ones not listed.)"]
             if len(events) > _STRETCHES_LISTED
             else []
         ),
+        *[line for _, line in events[-_STRETCHES_LISTED:]],
     ]
 
 
 def _stretches(
-    spans: list[Span], w: _Watch, end: datetime, tz: str | None, *, cut: bool
+    spans: list[Span], w: _Watch, end: datetime, tz: str | None, *, cut: bool, now: datetime
 ) -> list[str]:
     if not spans:
         return ["No stretches online in this window."]
@@ -333,11 +380,23 @@ def _stretches(
             lines.append(
                 f"- {told_time(s.online_at, tz)} to {told_time(s.offline_at, tz)} ({took})"
             )
-        elif w.state in ("paused", "failed"):
+        elif w.blind and not w.checked:
+            took = told_duration((s.last_seen_at - s.online_at).total_seconds())
+            lines.append(
+                f"- from {told_time(s.online_at, tz)}, online when last seen"
+                f" ({told_time(s.last_seen_at, tz)}, {took}); not known since"
+            )
+        elif w.blind:
             took = told_duration((end - s.online_at).total_seconds())
             lines.append(
                 f"- from {told_time(s.online_at, tz)}, online when the box last looked"
                 f" ({told_time(end, tz)}, {took}); not checked since"
+            )
+        elif end < now:
+            took = told_duration((end - s.online_at).total_seconds())
+            lines.append(
+                f"- from {told_time(s.online_at, tz)}, still online at the end of the window"
+                f" ({told_time(end, tz)}, {took})"
             )
         else:
             took = told_duration((end - s.online_at).total_seconds())

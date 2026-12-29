@@ -197,9 +197,16 @@ class SqlLanDevices:
             return row is not None
 
     async def spans(
-        self, ctx: SessionContext, device_id: str, *, since: datetime, limit: int = 500
+        self,
+        ctx: SessionContext,
+        device_id: str,
+        *,
+        since: datetime,
+        until: datetime | None = None,
+        limit: int = 500,
     ) -> list[Span]:
-        """Its stretches online that were still going at or after `since`, newest first."""
+        """Its stretches online that were still going at or after `since` and, with `until`,
+        began before it, newest first."""
         did = _uuid(device_id)
         if did is None:
             return []
@@ -209,9 +216,10 @@ class SqlLanDevices:
                     "SELECT online_at, last_seen_at, offline_at, closed_at"
                     " FROM app.lan_device_spans WHERE device_id = :id"
                     " AND (offline_at IS NULL OR offline_at >= :since)"
+                    " AND (CAST(:until AS timestamptz) IS NULL OR online_at < :until)"
                     " ORDER BY online_at DESC LIMIT :limit"
                 ),
-                {"id": did, "since": since, "limit": limit},
+                {"id": did, "since": since, "until": until, "limit": limit},
             )
             return [Span(*r) for r in rows]
 

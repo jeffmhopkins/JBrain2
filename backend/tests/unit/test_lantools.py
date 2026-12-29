@@ -88,13 +88,20 @@ class FakeStore:
         return self.devices
 
     async def spans(
-        self, ctx: SessionContext, device_id: str, *, since: datetime, limit: int = 500
+        self,
+        ctx: SessionContext,
+        device_id: str,
+        *,
+        since: datetime,
+        until: datetime | None = None,
+        limit: int = 500,
     ) -> list[Span]:
         self.reads.append(ctx)
         rows = [
             s
             for s in self._spans.get(device_id, [])
-            if s.offline_at is None or s.offline_at >= since
+            if (s.offline_at is None or s.offline_at >= since)
+            and (until is None or s.online_at < until)
         ]
         return sorted(rows, key=lambda s: s.online_at, reverse=True)[:limit]
 
@@ -243,7 +250,8 @@ async def test_a_failing_or_stale_watch_says_so() -> None:
 
 async def test_no_report_yet_and_none_watched() -> None:
     out = await _typed(build_lan_handlers(FakeStore([_device("Pixel")])))["wifi_devices"]({}, CHAT)
-    assert "hasn't reported a check yet" in out and "online since" in out
+    assert "no report from the watch" in out and "Pixel: not known now, last seen" in out
+    assert "online since" not in out and out.result_brief == "watch unknown"
     out = await _handlers(FakeStore([]))["wifi_devices"]({}, CHAT)
     assert out.result_brief == "none watched" and "Home network screen" in out
     out = await _handlers(FakeStore([]))["wifi_device_history"]({"device": "x"}, CHAT)
@@ -311,19 +319,93 @@ async def test_which_device() -> None:
 
 def test_picking_by_name() -> None:
     devices = [_device("Jeff’s Pixel"), _device("Living room TV"), _device("Amy's iPhone")]
-    names = lambda want: [d.name for d in pick_device(devices, want)]  # noqa: E731
+    names = lambda want: [d.name for d in pick_device(devices, want)[0]]  # noqa: E731
     assert names("jeff's pixel") == ["Jeff’s Pixel"]
     assert names("pixel jeff") == ["Jeff’s Pixel"]
     assert names("the living room tv") == ["Living room TV"]
+    assert names("room") == ["Living room TV"]
+    assert names("liv") == []
     assert names("kitchen speaker") == []
     assert names("living room") == ["Living room TV"]
-    assert names("Amys iphone") == ["Amy's iPhone"]
+    # A near spelling is only offered, never picked.
+    assert names("Amys iphone") == []
+    assert pick_device(devices, "Amys iphone")[1] == ["Amy's iPhone"]
     assert names("amy iphone") == ["Amy's iPhone"]
     assert names("") == []
 
 
 async def _noop(*_: object) -> None:
     return None
+
+
+REVIEW_DEVICES = ["Pi", "Jeff's Pixel", "iPod", "Al's Laptop"]
+
+
+@pytest.mark.parametrize(
+    ("want", "suggested"),
+    [("Pixel 8", "Jeff's Pixel"), ("ipad", "iPod"), ("Jeff's phone", "Jeff's Pixel")],
+)
+async def test_a_vague_name_never_picks_a_device(want: str, suggested: str) -> None:
+    devices = [_device(n) for n in REVIEW_DEVICES]
+    picked, near = pick_device(devices, want)
+    assert picked == [] and suggested in near
+    out = await _handlers(FakeStore(devices))["wifi_device_history"]({"device": want}, CHAT)
+    assert out.failed and out.startswith(f"No watched device named {want}. Did you mean")
+    assert suggested in out and "Al's Laptop" in out
+
+
+async def test_a_past_window_ends_at_its_end() -> None:
+    d = _device("Pixel", created_at=NOW - timedelta(days=30))
+    today = NOW.astimezone(ZoneInfo(TZ)).date()
+    # An open stretch that began three days back, and one that began today.
+    spans = {
+        d.id: [
+            Span(NOW - timedelta(hours=1), NOW, None, None),
+            _closed(timedelta(days=3, hours=1), timedelta(hours=2)),
+        ]
+    }
+    day = (today - timedelta(days=2)).isoformat()
+    out = await _handlers(FakeStore([d], spans))["wifi_device_history"](
+        {"device": "Pixel", "to": day}, CHAT
+    )
+    assert out.result_brief == "1 stretch"
+    assert "Online 100% of the time watched" in out
+    assert f"{day} 00:00 to {(today - timedelta(days=1)).isoformat()} 00:00" in out
+    still = {d.id: [_open(timedelta(days=3))]}
+    out = await _handlers(FakeStore([d], still))["wifi_device_history"](
+        {"device": "Pixel", "to": day}, CHAT
+    )
+    assert "still online at the end of the window" in out and "still online (" not in out
+
+
+async def test_a_window_in_the_future_starts_no_later_than_now() -> None:
+    d = _device("Pixel")
+    tomorrow = (NOW.astimezone(ZoneInfo(TZ)).date() + timedelta(days=1)).isoformat()
+    out = await _handlers(FakeStore([d], {d.id: [_open(timedelta(hours=1))]}))[
+        "wifi_device_history"
+    ]({"device": "Pixel", "from": tomorrow, "to": tomorrow}, CHAT)
+    assert out.result_brief == "0 stretches"
+    assert out.startswith(f"Pixel, {NOW.astimezone(ZoneInfo(TZ)).strftime('%Y-%m-%d %H:%M')}")
+
+
+async def test_no_report_ends_open_stretches_where_last_seen() -> None:
+    d = _device("Pixel", last_seen_at=NOW - timedelta(hours=6))
+    spans = {d.id: [Span(NOW - timedelta(hours=12), NOW - timedelta(hours=6), None, None)]}
+    h = _typed(build_lan_handlers(FakeStore([d], spans), None, FakeSharing("off")))
+    out = await h["wifi_device_history"]({"device": "Pixel"}, CHAT)
+    assert "online when last seen" in out and "not known since" in out
+    assert "left (" not in out and "Online 25% of the time watched" in out
+    out = await h["wifi_devices"]({}, CHAT)
+    assert "online 25% of the last 24 h" in out
+
+
+async def test_the_earlier_events_line_comes_first() -> None:
+    d = _device("Pixel")
+    many = [_closed(timedelta(minutes=10 * k + 5), timedelta(minutes=10 * k)) for k in range(1, 70)]
+    out = await _handlers(FakeStore([d], {d.id: many}))["wifi_device_history"]({}, CHAT)
+    lines = out.splitlines()
+    head = next(i for i, line in enumerate(lines) if line.startswith("Comings and goings"))
+    assert lines[head + 1].endswith("earlier ones not listed.)")
 
 
 def _registry() -> ToolRegistry:

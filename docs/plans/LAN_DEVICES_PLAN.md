@@ -231,8 +231,9 @@ box's link), and send forged frames. The code limits it like this, and no furthe
   to query the Wi-Fi devices status and logs." Two read-only tools (`agent/lantools.py`):
   `wifi_devices`, every watched device's state now (online, offline, not seen yet, or not
   checked), since when, last seen, its 24 h and 7 day shares, and whether the watch is ok,
-  failing or paused; and `wifi_device_history`, one device picked by name (exact, then the words,
-  then the nearest spelling; several or none answers with the watched names) over hours or local
+  failing or paused; and `wifi_device_history`, one device picked by name (exact, then whole
+  words, so "Pixel 8" never finds "Pi"; a near spelling is only offered as "Did you mean", never
+  picked, and several or none answers with the watched names) over hours or local
   days, up to 31: its share, its comings and goings and its stretches online, in the owner's time
   zone. They read the stored rows only, never the sidecar: no sweep, no device nobody chose, no
   write. Location data, so the location tools' owner gate holds them: a chat without `location`,
@@ -240,4 +241,6 @@ box's link), and send forged frames. The code limits it like this, and no furthe
   Jerv doesn't, as it doesn't hold `home_status` (its pass covers the owner's own device). While
   sharing is off or paused, or the watch can't look, the present is hidden and the past kept,
   with the screen's rules (75 s for a missed check, 150 s for a stale report, the first check not
-  a return, the shares ending at the last check that looked). Text only, like `home_status`.
+  a return, the shares ending at the last check that looked; with no report from the watch at
+  all, nobody's state now is known and an open stretch ends where it was last seen). A past
+  window reads only to its own end (`SqlLanDevices.spans(until=)`), and never starts after now. Text only, like `home_status`.
