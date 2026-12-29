@@ -1658,10 +1658,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v3 (generate) and v4 (edit): `model`, standard or hd, the FLUX.2 klein 9B (owner,
         # 2026-12-15).
         # v6: picks hd itself for a crowded scene, a face close-up or a retry.
+        # v7: a refusal for memory no longer offers a smaller size, which needs no less.
         "generate_image.tool": (
             "generate_image",
-            6,
-            "8980bc965aaf97f104ba9c6c57a3ad1703e87d45fb22c0f2727d55107266ac92",
+            7,
+            "54a9b70b838f90c6164790c2d53b3291e5fec3ef532814e91d03449863eeb2bf",
         ),
         # v3: `seconds`, and loops cut clear of the track's intro and ending (owner, 2026-12-14).
         "make_loop.tool": (
@@ -1737,10 +1738,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v5: look at the source before editing one part of it, and at the result before
         # describing it (tool-use review 2026-12-07).
         # v6: picks hd itself for a crowded scene, a face close-up or a retry.
+        # v7: a refusal for memory no longer offers a smaller size, which needs no less.
         "edit_image.tool": (
             "edit_image",
-            6,
-            "13e9396f990b2512c55472bfb2966117283db9540dd560d7bd5156999c35b8dd",
+            7,
+            "87d1a76a70434b8a6f80c47dc8867e56408cb900cb5316bff19e7c2750893365",
         ),
         "transcribe.tool": (
             "transcribe",

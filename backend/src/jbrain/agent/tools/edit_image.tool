@@ -1,6 +1,6 @@
 ---
 name: edit_image
-version: 6
+version: 7
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -60,4 +60,4 @@ changes. For a label or caption on a picture, generated or attached, put the tex
 on a `canvas` page (`jbrain-image:<id>`, an attached photo by its full id) instead.
 
 If the box is short on memory the tool refuses with the numbers and nothing is unloaded:
-tell the owner and offer a smaller resolution (or the standard model after hd). An hd render you chose yourself that is refused for memory, or a 9B that is not installed, is redone with the standard model at once; say so. The result's `image_id` can be edited again.
+tell the owner. A smaller resolution needs no less memory, so don't retry at another size; after hd, the standard model does need less. An hd render you chose yourself that is refused for memory, or a 9B that is not installed, is redone with the standard model at once; say so. The result's `image_id` can be edited again.

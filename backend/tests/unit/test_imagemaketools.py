@@ -19,7 +19,13 @@ from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.db.session import SessionContext
 from jbrain.image_gen import stage
 from jbrain.image_gen.comfyui import ImageGenError, ImageGenInterrupted
-from jbrain.image_gen.render import ModelNotInstalledError, NoRoomError, RenderValidationError
+from jbrain.image_gen.render import (
+    EDIT_HD_MODEL,
+    GEN_HD_MODEL,
+    ModelNotInstalledError,
+    NoRoomError,
+    RenderValidationError,
+)
 
 SRC = "0a1b2c3d-0000-4000-8000-0000000000aa"
 REF = "0a1b2c3d-0000-4000-8000-0000000000bb"
@@ -200,6 +206,52 @@ async def test_every_documented_failure_is_a_sentence(monkeypatch, error, said) 
     generate, edit, _ = _build(monkeypatch, _Render(error=error), images={SRC: PNG})
     assert said in await generate({"prompt": "x", "resolution": "tiny"}, _ctx())
     assert said in await edit({"prompt": "x", "resolution": "tiny", "source_image_id": SRC}, _ctx())
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_for_room_never_suggests_a_smaller_size(monkeypatch) -> None:
+    # The weights are the need, so a smaller size is refused the same: six identical
+    # refusals at "small" on 2026-12-29 came from advice that said otherwise.
+    render = _Render(error=NoRoomError("Not enough free memory.", model_id="flux2-klein-4b"))
+    generate, edit, _ = _build(monkeypatch, render, images={SRC: PNG})
+    for said in (
+        await generate({"prompt": "x", "resolution": "small"}, _ctx()),
+        await edit({"prompt": "x", "resolution": "small", "source_image_id": SRC}, _ctx()),
+    ):
+        assert "A smaller resolution needs no less memory" in said
+        assert "don't retry at another size" in said
+        assert "model standard" not in said
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("model_id", [GEN_HD_MODEL, EDIT_HD_MODEL])
+async def test_an_hd_refusal_for_room_points_at_the_standard_model(monkeypatch, model_id) -> None:
+    render = _Render(error=NoRoomError("Not enough free memory.", model_id=model_id))
+    generate, _, _ = _build(monkeypatch, render)
+    said = await generate({"prompt": "x", "resolution": "small", "model": "hd"}, _ctx())
+    assert "redo it with model standard" in said
+    assert "smaller resolution" not in said
+
+
+@pytest.mark.asyncio
+async def test_an_hd_ask_that_fell_back_to_standard_is_not_told_to_use_standard(
+    monkeypatch,
+) -> None:
+    # The 9B switched off renders the 4B: the refusal names the model that ran, not the ask.
+    render = _Render(error=NoRoomError("Not enough free memory.", model_id="flux2-klein-4b"))
+    generate, _, _ = _build(monkeypatch, render)
+    said = await generate({"prompt": "x", "resolution": "small", "model": "hd"}, _ctx())
+    assert "model standard" not in said
+    assert "A smaller resolution needs no less memory" in said
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_no_size_or_model_fixes_gets_no_advice(monkeypatch) -> None:
+    # A pause, an unreadable reading or a floor stop mid-render carries no model.
+    render = _Render(error=NoRoomError("Can't read the box's free memory."))
+    generate, _, _ = _build(monkeypatch, render)
+    said = await generate({"prompt": "x", "resolution": "small", "model": "hd"}, _ctx())
+    assert said.endswith("nothing was unloaded.")
 
 
 @pytest.mark.asyncio
