@@ -135,16 +135,24 @@ test("go_to stands past a tree's crown, and uses a given height as it is", () =>
   assert.equal(final("g2").status, "done");
 });
 
-test("a partial hop bends to each side, then is re-planned shorter, and the third length is stuck", () => {
+test("a partial hop bends to each side, is walked straight at, then is re-planned shorter, and the third length is stuck", () => {
   const bot = spawn();
+  sim.overworld.solidGround = true;
   bot.fullPath = false;
   send({ op: "go_to", id: "g", to: { x: 50, z: 0 } });
-  loops(4 * R.DETOUR_TURNS.length);
   const n = R.DETOUR_TURNS.length;
+  // The direct move only once every heading at the length came back partial.
+  loops(n);
+  assert.deepEqual([bot.navigations.length, bot.moves.length], [n, 0]);
+  loops(1);
+  assert.deepEqual(bot.moves, [{ x: 16, y: 64, z: 0, faceTarget: true }]);
+  for (let i = 0; i < 100 && !final("g"); i++) loops(5);
   assert.equal(bot.navigations.length, 3 * n);
   assert.deepEqual([0, n, 2 * n].map((i) => bot.navigations[i].x), [16, 8, 4]);
+  assert.deepEqual(bot.moves.map((m) => m.x), [16, 8, 4]);
   // The second try at 16 blocks is bent off the straight line.
   assert.notEqual(Math.round(bot.navigations[1].z), 0);
+  assert.equal(bot.jumps, 0);
   assert.deepEqual(strip(final("g")), { ev: "bot", id: "g", status: "failed", outcome: "stuck", at: { x: 0, y: 64, z: 0 } });
 });
 
@@ -162,12 +170,127 @@ test("a hop that stops gaining fails too, and a trip that never arrives times ou
   send({ op: "go_to", id: "g", to: { x: 50, z: 0 } });
   sim.advance(R.HOP_TRIES * R.DETOUR_TURNS.length * (R.STUCK_TICKS + 2 * R.LOOP_TICKS));
   assert.equal(final("g").outcome, "stuck");
+  // No direct move here: unset ground reads as air, so every one is a drop it refuses.
+  assert.equal(bot.moves.length, 0);
   send({ op: "go_to", id: "t", to: { x: 40, z: 0 } });
   for (let t = 0; t < 40 * 5 * 20 + 100 && !final("t"); t += 30) {
     bot.location = { ...bot.location, x: bot.location.x + 0.2 };
     sim.advance(30);
   }
   assert.deepEqual([final("t").outcome, final("t").status], ["timeout", "failed"]);
+});
+
+// The direct move (§B1 "walking fallback"): a bot on solid ground whose every heading
+// came back partial, so its next step is the straight walk at the 16-block hop.
+const direct = () => {
+  const bot = spawn();
+  sim.overworld.solidGround = true;
+  bot.fullPath = false;
+  return bot;
+};
+const toDirect = () => loops(R.DETOUR_TURNS.length + 1);
+
+test("a direct move that arrives carries the trip on, hop by hop", () => {
+  const bot = direct();
+  bot.straight = true;
+  send({ op: "go_to", id: "g", to: { x: 40, z: 0 } });
+  for (let i = 0; i < 40 && !final("g"); i++) loops(1);
+  assert.deepEqual(bot.moves.map((m) => m.x), [16, 32, 40]);
+  assert.equal(final("g").outcome, "arrived");
+});
+
+test("a direct move jumps a 1-block step once it stalls there, never a 2-block wall", () => {
+  const bot = direct();
+  sim.overworld.setBlockAt({ x: 1, y: 64, z: 0 }, "minecraft:stone");
+  send({ op: "go_to", id: "g", to: { x: 50, z: 0 } });
+  toDirect();
+  assert.equal(bot.moves.length, 1);
+  loops(1);
+  assert.equal(bot.jumps, 0);
+  loops(2);
+  assert.equal(bot.jumps, 1);
+  send({ op: "stop", id: "st" });
+  sim.overworld.setBlockAt({ x: 1, y: 65, z: 0 }, "minecraft:stone");
+  send({ op: "go_to", id: "g2", to: { x: 50, z: 0 } });
+  toDirect();
+  loops(10);
+  assert.deepEqual([bot.moves.length, bot.jumps], [2, 1]);
+});
+
+test("in water a direct move jumps every step while it swims on, and stop ends it", () => {
+  const bot = direct();
+  for (let x = 0; x <= 20; x++) sim.overworld.setBlockAt({ x, y: 63, z: 0 }, "minecraft:water");
+  bot.location = { x: 0, y: 63, z: 0 };
+  bot.isInWater = true;
+  send({ op: "go_to", id: "g", to: { x: 50, z: 0 } });
+  toDirect();
+  assert.equal(bot.moves.length, 1);
+  for (let i = 0; i < 6; i++) {
+    bot.location = { ...bot.location, x: bot.location.x + 0.5 };
+    loops(1);
+  }
+  assert.equal(bot.jumps, 6);
+  assert.equal(final("g"), undefined);
+  const stopped = bot.stopped;
+  send({ op: "stop", id: "st" });
+  assert.ok(bot.stopped > stopped);
+  loops(10);
+  assert.deepEqual([bot.jumps, bot.moves.length], [6, 1]);
+  assert.match(final("g").why, /stopped/);
+});
+
+test("a direct move never starts into lava, onto magma, or at a target standing on lava", () => {
+  const n = R.DETOUR_TURNS.length;
+  const cases = [
+    [{ x: 1, y: 64, z: 0 }, "minecraft:lava"],
+    [{ x: 1, y: 63, z: 0 }, "minecraft:magma"],
+    [{ x: 16, y: 63, z: 0 }, "minecraft:lava"],
+  ];
+  for (const [loc, id] of cases) {
+    const bot = direct();
+    sim.overworld.setBlockAt(loc, id);
+    send({ op: "go_to", id: "g", to: { x: 50, z: 0 } });
+    toDirect();
+    loops(1);
+    assert.equal(bot.moves.length, 0, id);
+    // The refused move was the length's last heading: the next is half as long.
+    assert.equal(bot.navigations.length, n + 1);
+    assert.equal(bot.navigations[n].x, 8);
+    send({ op: "stop", id: "st" });
+    send({ op: "despawn", id: "d" });
+  }
+});
+
+test("a direct move never walks off a drop of more than 3 blocks, and stops at one ahead", () => {
+  const bot = direct();
+  for (let y = 59; y <= 63; y++) sim.overworld.setBlockAt({ x: 1, y, z: 0 }, "minecraft:air");
+  send({ op: "go_to", id: "g", to: { x: 50, z: 0 } });
+  toDirect();
+  assert.equal(bot.moves.length, 0);
+  send({ op: "stop", id: "st" });
+  // A floor 3 down is a drop it takes.
+  sim.overworld.setBlockAt({ x: 1, y: 60, z: 0 }, "minecraft:stone");
+  send({ op: "go_to", id: "g2", to: { x: 50, z: 0 } });
+  toDirect();
+  assert.equal(bot.moves.length, 1);
+  // The edge comes up mid-move: it stops there and the length's try is over.
+  sim.overworld.setBlockAt({ x: 1, y: 60, z: 0 }, "minecraft:air");
+  const stopped = bot.stopped;
+  loops(1);
+  assert.ok(bot.stopped > stopped);
+  loops(1);
+  assert.equal(bot.navigations.at(-1).x, 8);
+});
+
+test("at the bottom of a hole, a direct move with no step to climb gives up soon", () => {
+  const bot = direct();
+  bot.location = { x: 0, y: 58, z: 0 };
+  send({ op: "go_to", id: "g", to: { x: 50, z: 0 } });
+  toDirect();
+  assert.equal(bot.moves.length, 1);
+  loops(4);
+  assert.ok(bot.navigations.length > R.DETOUR_TURNS.length);
+  assert.equal(bot.navigations[R.DETOUR_TURNS.length].x, 8);
 });
 
 test("one verb at a time: a second waits for stop", () => {
@@ -1033,4 +1156,14 @@ test("a blast takes the spots it hit off the record, and a running smelt stops o
   // One ingot was out: done with it, and nothing more is taken from that spot.
   assert.deepEqual([final("sm").status, final("sm").outcome, final("sm").made], ["done", "the furnace is gone", 1]);
   assert.equal(f.getItem(0).amount, 2);
+});
+
+test("collect's walk has no direct move", () => {
+  const bot = direct();
+  protectNone();
+  sim.overworld.setBlockAt({ x: 6, y: 64, z: 0 }, "minecraft:oak_log");
+  send({ op: "collect", id: "c", block: "oak_log", count: 1 });
+  loops(10);
+  assert.equal(bot.moves.length, 0);
+  assert.equal(final("c").status, "failed");
 });

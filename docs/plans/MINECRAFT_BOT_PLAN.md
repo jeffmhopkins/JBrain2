@@ -1,6 +1,6 @@
 # Minecraft bot — the box's own model plays on our Bedrock server
 
-> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** B0✅ B1◻️ B1c◻️ B2◻️ B2b◻️ B2c◻️ B3◻️ B4◻️ B5◻️
+> **Status:** In progress · **Last verified:** 2026-12-29 · **Waves:** B0✅ B1◻️ B1c◻️ B2◻️ B2b◻️ B2c◻️ B3◻️ B4◻️ B5◻️
 
 The owner wants the box's local model (Qwen4 35B-A3B on Gufo: native vision, about 90 tokens
 a second for one chat) to **actually play Minecraft on our own Bedrock server** (owner,
@@ -291,7 +291,7 @@ What B0 found on the box shapes the body:
 
   | Verb | Does | Ends when |
   |---|---|---|
-  | `go_to {x,z}` / `{player}` / `{place}` | The pack finds the standing height itself (`dimension.getTopmostBlock`, skipping leaves) and walks a long trip as a chain of `navigateToLocation` hops of at most 16 blocks, because B0 saw a farther or wrongly-high target leave the bot standing still. A hop that comes back partial is re-planned shorter, up to 3 times. The backend resolves a player from the wrapper's online list (never from text) and a place from the saved places of the player who set the goal (the owner's, for a debug-started goal) | arrived within 2 blocks, stuck (a hop failed 3 times), or 5 s a block of the straight-line distance, at most 180 s |
+  | `go_to {x,z}` / `{player}` / `{place}` | The pack finds the standing height itself (`dimension.getTopmostBlock`, skipping leaves) and walks a long trip as a chain of `navigateToLocation` hops of at most 16 blocks, because B0 saw a farther or wrongly-high target leave the bot standing still. A hop that comes back partial is tried bent to each side, then walked straight at (the walking fallback), then re-planned shorter, up to 3 times. The backend resolves a player from the wrapper's online list (never from text) and a place from the saved places of the player who set the goal (the owner's, for a debug-started goal) | arrived within 2 blocks, stuck (a hop failed 3 times), or 5 s a block of the straight-line distance, at most 180 s |
   | `collect {block, count}` | nearest matching block within 32 → walk next to it → pick the best tool in the inventory → `breakBlock` → pick up the drops → repeat | count reached, none left in range, or 120 s |
   | `craft {item, count}` | **our own recipe table** for the early game: planks, sticks, crafting table, wooden and stone tools, furnace, torch, chest, bread. 3×3 recipes need a crafting table within 4 blocks. The pack checks the inputs, takes them out of the inventory and puts the output in. | done, or which input is missing |
   | `smelt {item, count}` | uses a furnace within 4 blocks: puts fuel and input in through its container, then waits | done, out of fuel, or 10 s an item plus 30 s (at most 11 min) |
@@ -469,9 +469,36 @@ What B0 found on the box shapes the body:
     before ending `stuck`, at lake shores and in a ravine at y 60. Detours help, but
     `navigateToLocation` still won't plan across water or out of a deep hole. So the next
     walking fix is a fallback for a hop with no full path: walk straight with
-    `moveToLocation` and jump, and swim across shallow water. That goes in with B1c, whose
-    tunnels need it too.
+    `moveToLocation` and jump, and swim across shallow water. It is built ahead of B1c,
+    whose tunnels need it too: see "Built (walking fallback)" below.
   - Still to see: the client join (5), which waits on the owner.
+- **Built (walking fallback, 2026-12-29; waiting for the box):**
+  - When every heading at a length came back without a full path, and before the hop is
+    halved, the walker tries one more heading: a **direct move** at the straight-line hop
+    target with `moveToLocation(to, {faceTarget: true})`, which walks straight with no
+    pathing. It has the same stall and stuck checks as any hop (`walkStep`), and one that
+    arrives carries the trip on. `go_to` and the flee and retreat reflexes use it;
+    `collect`'s one straight try doesn't.
+  - Each step reads the next block along the line and the target column (`aheadOf`,
+    `directStep`). It **jumps** when it has gained under 0.2 blocks for 0.5 s and the
+    block ahead at foot height is solid with air above it (a 1-block step). **In water**
+    (`isInWater`) it jumps every step, to stay at the surface while it goes on.
+  - **It never** moves into lava, fire or magma at the feet, the head or the floor ahead,
+    or at a target standing on one, and never walks off a drop of more than 3 blocks
+    (the floor under the next step is read 4 blocks down; water counts as floor). Either
+    stops it at once, and the try fails. **At the bottom of a ravine or a hole**, more
+    than 3 blocks under the hop target's standing height, stalled and with no step to
+    jump, the try fails too. Pillaring up out of one with placed blocks is later (B1c).
+  - `stop`, a reflex and a verb's end cancel it with `stopMoving`, and the jumping ends
+    with the task.
+  - **Guesses for the box to confirm:** the names `moveToLocation`, `jump` and
+    `isInWater` are in the 1.0.0-beta typings (`@minecraft/server-gametest`
+    1.0.0-beta.1.26.71-stable, `@minecraft/server` 2.12), so these are about behavior:
+    that `moveToLocation` takes world coordinates for a body spawned outside a GameTest,
+    as `navigateToLocation` does; that it keeps walking when it meets water or a step
+    and after a `jump()`; that a `jump()` every 5 ticks keeps a body swimming at the
+    surface; and that `stopMoving` ends a `moveToLocation`.
+  - On the box: the home test's B1b step 6 retakes the four trips that ended `stuck`.
 - **Built (B1b, 2026-12-28; waiting for the box):**
   - **`smelt {item, count}`** takes an input (`raw_iron`) or an output (`iron_ingot`, read
     as the input the bot has most of). Our table: iron, gold and copper ores and raw metals
@@ -551,6 +578,8 @@ After B1b, since it builds on B1a's verbs (owner's direction, 2026-12-28).
   - stops and backs off when lava or water is next to the block it would dig next,
     and seals that face with cobblestone if it has some;
   - stops when the inventory is full;
+  - climbs out of a ravine or a hole the walking fallback can't (B1) by pillaring up:
+    jumping and placing a block under itself;
   - reports each ore it found, with its coordinates.
 - **Coming home:** it can come back to a named player or to a chest it placed, and hand
   over what it found (dropped at the player, or put in the chest).

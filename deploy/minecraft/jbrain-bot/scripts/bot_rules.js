@@ -317,6 +317,69 @@ export const walkStep = (walk, pos, tick, near = ARRIVE_BLOCKS) => {
   return { walk, outcome: null };
 };
 
+// ---- the direct move ------------------------------------------------------------------
+// On the box (2026-12-29) navigateToLocation planned no path across water, out of a
+// ravine or up a 2-block step, at any heading. The walker's last try at a length is
+// then a straight walk at the hop's target (moveToLocation), jumping where a player would.
+
+// The most a direct move steps down, as a player walks off a ledge without fall damage.
+export const DROP_MAX = 3;
+// Horizontal progress this slow for this long, at a 1-block step, is a jump.
+export const JUMP_STALL_TICKS = 10;
+export const JUMP_STALL_MOVE = 0.2;
+const HAZARDS = new Set(["lava", "flowing_lava", "fire", "soul_fire", "magma"]);
+export const isHazard = (id) => HAZARDS.has(bare(id));
+const WATER = /^(flowing_)?water$/;
+// What a body walks through: air, ground cover and water.
+const passable = (id) => AIRS.has(bare(id)) || COVER.has(bare(id)) || WATER.test(bare(id));
+
+/** The next block along a direct move, read as `idAt(dy)` from foot height in that column:
+ * { hazard } for lava, fire or magma at the feet, the head or the floor it would land on;
+ * { step } when the foot block is solid and the one above it open (a 1-block step); else
+ * { drop }, how far down the floor is, Infinity past DROP_MAX. Water counts as floor. */
+export const aheadOf = (idAt) => {
+  const foot = idAt(0);
+  const head = idAt(1);
+  if (isHazard(foot) || isHazard(head)) return { hazard: true };
+  if (!passable(foot)) return { step: passable(head), drop: 0 };
+  for (let dy = 1; dy <= DROP_MAX + 1; dy++) {
+    const id = idAt(-dy);
+    if (isHazard(id)) return { hazard: true };
+    if (!AIRS.has(bare(id)) && !COVER.has(bare(id))) return { step: false, drop: dy - 1 };
+  }
+  return { step: false, drop: Infinity };
+};
+
+/** The point one block along the straight line from `from` to `to`, as a block column. */
+export const oneAhead = (from, to) => {
+  const d = flat(from, to);
+  if (d === 0) return { x: Math.floor(from.x), z: Math.floor(from.z) };
+  const n = Math.min(1, d);
+  return { x: Math.floor(from.x + ((to.x - from.x) / d) * n), z: Math.floor(from.z + ((to.z - from.z) / d) * n) };
+};
+
+/** A direct move's state at its start. */
+export const directStart = (to, from, tick) => ({ to, mark: tick, best: flat(from, to) });
+
+/** One step of a direct move, given what lies ahead (`aheadOf`), whether the target's own
+ * standing block is a hazard, and whether the body is in water. `act` is "fail" (with
+ * `why`), "jump" or "walk"; `walk` is the next state. Arrival and the stall that ends a try
+ * are walkStep's, as for any hop. */
+export const directStep = (walk, { pos, tick, ahead, targetHazard, inWater }) => {
+  if (targetHazard || ahead.hazard) return { walk, act: "fail", why: "hazard" };
+  if (ahead.drop > DROP_MAX) return { walk, act: "fail", why: "drop" };
+  const d = flat(pos, walk.to);
+  let w = walk;
+  if (walk.best - d >= JUMP_STALL_MOVE) w = { ...walk, best: d, mark: tick };
+  // Held jump keeps a swimmer at the surface while it goes on toward the target.
+  if (inWater) return { walk: w, act: "jump" };
+  if (tick - w.mark < JUMP_STALL_TICKS) return { walk: w, act: "walk" };
+  if (ahead.step) return { walk: { ...w, mark: tick }, act: "jump" };
+  // At the bottom of a ravine or a hole, with no step to climb: pillaring up is B1c's.
+  if (walk.to.y - pos.y > DROP_MAX) return { walk: w, act: "fail", why: "too deep" };
+  return { walk: w, act: "walk" };
+};
+
 // ---- the ticking area -----------------------------------------------------------------
 
 /** The area is moved once the bot is within a chunk of its edge. */

@@ -105,6 +105,41 @@ test("a hop arrives, or is stuck when it stops gaining", () => {
   assert.equal(r.walkStep(w, { x: 18.5, y: 64, z: 0 }, 50).outcome, "arrived");
 });
 
+// A column read from foot height: `ids[dy]`, air where unset.
+const column = (ids) => (dy) => ids[dy] ?? "minecraft:air";
+
+test("what lies ahead of a direct move: a step, a drop, water, and lava, fire or magma", () => {
+  assert.deepEqual(r.aheadOf(column({ [-1]: "minecraft:grass_block" })), { step: false, drop: 0 });
+  assert.deepEqual(r.aheadOf(column({ 0: "minecraft:stone" })), { step: true, drop: 0 });
+  assert.deepEqual(r.aheadOf(column({ 0: "minecraft:stone", 1: "minecraft:stone" })), { step: false, drop: 0 });
+  assert.deepEqual(r.aheadOf(column({ [-4]: "minecraft:stone" })), { step: false, drop: 3 });
+  assert.equal(r.aheadOf(column({ [-5]: "minecraft:stone" })).drop, Infinity);
+  // Ground cover is walked through; water is a floor, never a step.
+  assert.deepEqual(r.aheadOf(column({ 0: "minecraft:short_grass", [-1]: "minecraft:water" })), { step: false, drop: 0 });
+  for (const ids of [{ 0: "minecraft:lava" }, { 1: "minecraft:fire" }, { [-1]: "minecraft:magma" }, { [-3]: "minecraft:flowing_lava" }]) {
+    assert.deepEqual(r.aheadOf(column(ids)), { hazard: true }, JSON.stringify(ids));
+  }
+});
+
+test("a direct move jumps a stalled step and in water, and fails at a hazard, a drop or a deep hole", () => {
+  const to = { x: 16, y: 64, z: 0 };
+  const start = r.directStart(to, { x: 0, y: 64, z: 0 }, 0);
+  const flat = { step: false, drop: 0 };
+  const at = (pos, tick, ahead = flat, more = {}) => r.directStep(start, { pos, tick, ahead, targetHazard: false, inWater: false, ...more });
+  assert.equal(at({ x: 0, y: 64, z: 0 }, 5, { step: true, drop: 0 }).act, "walk");
+  assert.equal(at({ x: 0, y: 64, z: 0 }, r.JUMP_STALL_TICKS, { step: true, drop: 0 }).act, "jump");
+  assert.equal(at({ x: 0, y: 64, z: 0 }, r.JUMP_STALL_TICKS).act, "walk");
+  // Moving on, a step isn't jumped yet.
+  assert.equal(at({ x: 1, y: 64, z: 0 }, r.JUMP_STALL_TICKS, { step: true, drop: 0 }).act, "walk");
+  assert.equal(at({ x: 1, y: 64, z: 0 }, 1, flat, { inWater: true }).act, "jump");
+  assert.equal(at({ x: 0, y: 64, z: 0 }, 1, { hazard: true }).act, "fail");
+  assert.equal(at({ x: 0, y: 64, z: 0 }, 1, flat, { targetHazard: true }).act, "fail");
+  assert.equal(at({ x: 0, y: 64, z: 0 }, 1, { step: false, drop: Infinity }).why, "drop");
+  assert.equal(at({ x: 0, y: 64, z: 0 }, 1, { step: false, drop: 3 }).act, "walk");
+  assert.equal(at({ x: 0, y: 60, z: 0 }, r.JUMP_STALL_TICKS).why, "too deep");
+  assert.equal(at({ x: 0, y: 61, z: 0 }, r.JUMP_STALL_TICKS).act, "walk");
+});
+
 test("the ticking area moves once the bot is within a chunk of its edge", () => {
   assert.equal(r.areaNeedsMove(undefined, { x: 0, z: 0 }), true);
   assert.equal(r.areaNeedsMove({ x: 0, z: 0 }, { x: 47, z: 0 }), false);
