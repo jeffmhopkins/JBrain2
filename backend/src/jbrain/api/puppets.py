@@ -4,13 +4,20 @@ List the puppets (Tinker Tom and Scout first, locked, then the owner's kept ones
 asked, the day's drafts), draw a new one from words, keep, rename or delete one, and speak a
 line in a puppet's voice with its mouth cues, so the screen can play the puppet saying it.
 The screen only ever sends a puppet's id back, never a rig. All owner-only.
+
+A drawing takes minutes on the box's own model, longer than a request may stay open through
+the tunnel, so Generate starts a job and the screen polls it. One drawing runs at a time: a
+double tap must not queue a second long GPU call. Jobs live in the process; a restart drops
+one mid-drawing, and the screen says so when its poll 404s.
 """
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import uuid
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
 from typing import Annotated, Any, cast
 
 import structlog
@@ -21,9 +28,9 @@ from jbrain.api.deps import PrincipalDep, SettingsDep, owner_only
 from jbrain.api.notes import SessionMakerDep, ctx_for
 from jbrain.api.panel_agent import Voice
 from jbrain.db.session import SessionContext
-from jbrain.llm import LlmRouter
+from jbrain.llm import LlmRouter, local_catalog
 from jbrain.video import narration as speech
-from jbrain.video import puppets
+from jbrain.video import puppet_store, puppets
 from jbrain.video.puppet_gen import WORDS_MAX, DrawError, draw
 from jbrain.video.puppet_store import PuppetLimit, PuppetRepo, StoredPuppet
 
@@ -31,6 +38,7 @@ log = structlog.get_logger(__name__)
 router = APIRouter(prefix="/puppets", dependencies=[Depends(owner_only)])
 
 SAY_MAX = 300
+JOBS_KEPT = 20
 # (wav, its length in seconds, mouth cues or None) for a line in a puppet's voice.
 Said = tuple[bytes, float, list[dict[str, Any]] | None]
 Say = Callable[[puppets.Puppet, str], Awaitable[Said]]
@@ -137,33 +145,86 @@ class GenerateBody(BaseModel):
     words: str = Field(min_length=1, max_length=WORDS_MAX)
     # A puppet to refine ("same, but taller and green"), by id.
     start_from: str | None = Field(default=None, max_length=64)
-    # A router spec to draw on instead of the task's own route: how the models are compared.
-    model: str | None = Field(default=None, max_length=200)
+    # A model to draw on instead of the task's own route, by its catalog id: how the models
+    # are compared. An unknown id is dropped, never routed, as the chat's model pick is.
+    model: str | None = Field(default=None, max_length=100)
 
 
-@router.post("/generate", status_code=201)
+@dataclass
+class DrawJob:
+    id: str
+    words: str
+    status: str = "drawing"  # drawing, done or failed
+    puppet: dict[str, Any] | None = None
+    error: str = ""
+    task: asyncio.Task[None] | None = field(default=None, repr=False)
+
+    def out(self) -> dict[str, Any]:
+        return {
+            "job_id": self.id,
+            "words": self.words,
+            "status": self.status,
+            "puppet": self.puppet,
+            "error": self.error,
+        }
+
+
+def _jobs(request: Request) -> dict[str, DrawJob]:
+    jobs = getattr(request.app.state, "puppet_jobs", None)
+    if jobs is None:
+        jobs = request.app.state.puppet_jobs = {}
+    return jobs
+
+
+def _model_spec(model_id: str | None) -> str | None:
+    entry = local_catalog.get(model_id) if model_id else None
+    return entry.spec if entry is not None else None
+
+
+@router.post("/generate", status_code=202)
 async def generate(
     body: GenerateBody, request: Request, principal: PrincipalDep, repo: RepoDep
 ) -> dict[str, Any]:
+    """Start drawing a puppet; poll `GET /puppets/jobs/{job_id}` for the draft."""
     ctx = ctx_for(principal)
+    jobs = _jobs(request)
+    if any(j.status == "drawing" for j in jobs.values()):
+        raise HTTPException(status_code=409, detail="a puppet is already being drawn")
     base = None
     if body.start_from:
         base = await find(repo, ctx, body.start_from)
         if base is None:
             raise HTTPException(status_code=404, detail="no such puppet to start from")
+    # Checked before the model spends minutes on a drawing that could not be saved.
+    if await repo.count(ctx) >= puppet_store.MAX_PUPPETS:
+        raise HTTPException(status_code=409, detail=PuppetLimit.sentence())
     llm = cast(LlmRouter, request.app.state.llm_router)
-    try:
-        drawn = await draw(llm, body.words, base=base, model=body.model)
-    except DrawError as e:
-        raise HTTPException(status_code=422, detail=str(e)) from None
-    except Exception as e:  # noqa: BLE001 - the router's typed refusals and faults alike
-        log.warning("puppets.generate_failed", error=type(e).__name__)
-        raise HTTPException(status_code=502, detail="the model could not draw it") from None
-    try:
-        saved = await repo.add_draft(ctx, drawn, body.words)
-    except PuppetLimit as e:
-        raise HTTPException(status_code=409, detail=str(e)) from None
-    return _stored(saved)
+    job = DrawJob(id=uuid.uuid4().hex, words=body.words)
+
+    async def run() -> None:
+        try:
+            drawn = await draw(llm, body.words, base=base, model=_model_spec(body.model))
+            job.puppet = _stored(await repo.add_draft(ctx, drawn, body.words))
+            job.status = "done"
+        except (DrawError, PuppetLimit) as e:
+            job.status, job.error = "failed", str(e)
+        except Exception as e:  # noqa: BLE001 - the router's typed refusals and faults alike
+            log.warning("puppets.generate_failed", error=type(e).__name__)
+            job.status, job.error = "failed", "The model could not draw it; try again."
+
+    for old in list(jobs)[: max(0, len(jobs) - JOBS_KEPT + 1)]:
+        del jobs[old]
+    jobs[job.id] = job
+    job.task = asyncio.create_task(run())
+    return job.out()
+
+
+@router.get("/jobs/{job_id}")
+async def get_job(job_id: str, request: Request) -> dict[str, Any]:
+    job = _jobs(request).get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="no such drawing; the box may have restarted")
+    return job.out()
 
 
 class UpdateBody(BaseModel):
@@ -200,13 +261,16 @@ async def say_line(
 ) -> dict[str, Any]:
     """The line spoken in the puppet's voice, as a WAV with its mouth cues, for the screen to
     play with the puppet talking. A line without cues still plays; the puppet babbles."""
+    words = " ".join(body.text.split())
+    if not words:
+        raise HTTPException(status_code=422, detail="say something for the puppet to say")
     if say is None:
         raise HTTPException(status_code=503, detail="this box has no speech service")
     puppet = await find(repo, ctx_for(principal), puppet_id)
     if puppet is None:
         raise HTTPException(status_code=404, detail="no such puppet")
     try:
-        wav, duration, cues = await say(puppet, " ".join(body.text.split()))
+        wav, duration, cues = await say(puppet, words)
     except speech.NarrationError as e:
         raise HTTPException(status_code=502, detail=str(e)) from None
     return {

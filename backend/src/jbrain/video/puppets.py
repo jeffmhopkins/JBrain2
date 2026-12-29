@@ -22,6 +22,7 @@ from __future__ import annotations
 import html as htmllib
 import json
 import re
+import unicodedata
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from functools import cache
@@ -155,6 +156,15 @@ NAME_MAX = 40
 _MOUTH_DEFAULTS = {"line": "#3e2718", "fill": "#4a1616", "tongue": "#c9605a"}
 
 
+def plain(value: object) -> str:
+    """One line of text with no control or format characters: a NUL would fail Postgres, and a
+    bidi override would flip how a name reads."""
+    text = "".join(
+        c for c in str(value) if not unicodedata.category(c).startswith("C") or c.isspace()
+    )
+    return " ".join(text.split())
+
+
 def _clamp(value: object, low: float, high: float, fallback: float) -> float:
     if isinstance(value, bool) or not isinstance(value, int | float) or value != value:
         return fallback
@@ -181,7 +191,7 @@ def checked_fields(raw: dict[str, Any]) -> dict[str, Any]:
     voice = raw.get("voice")
     if isinstance(voice, str) and not voice.startswith("kokoro-"):
         voice = f"kokoro-{voice}"
-    name = " ".join(str(raw.get("name") or "").split())[:NAME_MAX] or "New puppet"
+    name = plain(raw.get("name") or "")[:NAME_MAX] or "New puppet"
     return {
         "name": name,
         "mouth": mouth,
@@ -511,7 +521,11 @@ def _checked(svg: str) -> tuple[_Node, dict[str, list[str]]]:
 def sanitize_rig(svg: str) -> str:
     """The rig as safe SVG with its required parts checked (§2), or RigError with why."""
     node, _ = _checked(svg)
-    return _write(node)
+    out = _write(node)
+    # Writing it out normalizes quoting and can lengthen it: the stored copy is capped too.
+    if len(out) > MAX_RIG_BYTES:
+        raise RigError(f"The rig is over {MAX_RIG_BYTES // 1000} KB; simplify it.")
+    return out
 
 
 def rig_for_page(svg: str, key: str) -> str:

@@ -20,13 +20,20 @@ from jbrain.video import puppets
 
 PROMPT_MAX = 1000
 MAX_PUPPETS = 200
-# A draft the owner neither kept nor deleted goes after this long.
+# A draft the owner neither kept nor deleted goes after this long, counted from its last
+# change, so a puppet the owner un-keeps gets a fresh day rather than vanishing.
 DRAFT_HOURS = 24
+# Serializes the count-then-insert, so two drawings landing together can't pass the cap.
+_LOCK_KEY = 0x70757070
 _COLS = "id::text, name, prompt, rig, mouth, voice, speed, motion, seed, kept, created_at"
 
 
 class PuppetLimit(ValueError):
     """The box holds as many puppets as it keeps; the message is a sentence for the owner."""
+
+    @staticmethod
+    def sentence() -> str:
+        return f"The box keeps {MAX_PUPPETS} puppets; delete one first."
 
 
 @dataclass(frozen=True)
@@ -58,7 +65,7 @@ class PuppetRepo:
     async def list(self, ctx: SessionContext, *, drafts: bool = False) -> list[StoredPuppet]:
         """Kept puppets newest first; with `drafts`, the unkept ones from the last day too."""
         where = (
-            "kept" if not drafts else f"kept OR created_at > now() - interval '{DRAFT_HOURS} hours'"
+            "kept" if not drafts else f"kept OR updated_at > now() - interval '{DRAFT_HOURS} hours'"
         )
         async with scoped_session(self._maker, ctx) as s:
             rows = await s.execute(
@@ -90,12 +97,13 @@ class PuppetRepo:
                 "speed": drawn.speed,
             }
         )
-        words = " ".join(prompt.split())[:PROMPT_MAX] or fields["name"]
+        words = puppets.plain(prompt)[:PROMPT_MAX] or fields["name"]
         async with scoped_session(self._maker, ctx) as s:
+            await s.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": _LOCK_KEY})
             await self._sweep(s)
             count = (await s.execute(text("SELECT count(*) FROM app.puppets"))).scalar_one()
             if count >= MAX_PUPPETS:
-                raise PuppetLimit(f"The box keeps {MAX_PUPPETS} puppets; delete one first.")
+                raise PuppetLimit(PuppetLimit.sentence())
             row = (
                 await s.execute(
                     text(
@@ -118,6 +126,10 @@ class PuppetRepo:
         stored = _row(row)
         assert stored is not None  # sanitized above, by the same fence
         return stored
+
+    async def count(self, ctx: SessionContext) -> int:
+        async with scoped_session(self._maker, ctx) as s:
+            return int((await s.execute(text("SELECT count(*) FROM app.puppets"))).scalar_one())
 
     async def update(
         self,
@@ -164,6 +176,6 @@ class PuppetRepo:
         await s.execute(
             text(
                 "DELETE FROM app.puppets WHERE NOT kept"
-                f" AND created_at < now() - interval '{DRAFT_HOURS} hours'"
+                f" AND updated_at < now() - interval '{DRAFT_HOURS} hours'"
             )
         )

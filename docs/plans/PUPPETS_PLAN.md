@@ -130,12 +130,15 @@ a test until the owner has tried it.
 
 ## 4. Storage and tools
 
-- **`puppets` table**: owner-scoped, `general` domain, RLS-fenced with its isolation test.
-  Columns: id, owner, name, prompt, rig (sanitized SVG text), mouth style, voice, motion,
-  source (`generated` or `picture`), a picture blob for picture mode (through the storage
-  abstraction), created and updated times. Tom and Scout are not rows: they ship as files
+- **`puppets` table**: box-wide under the `general` domain's policy (the box has one owner),
+  RLS-fenced with its isolation test. Columns: id, name, prompt, rig (sanitized SVG text),
+  mouth style and colors, voice and speed, motion, seed, source (`generated` or `picture`),
+  kept, created and updated times; picture mode (P4) adds its picture's blob through the
+  storage abstraction. Tom and Scout are not rows: they ship as files
   in the backend and are always listed first, locked.
-- **Box API** for the screen: list, get, generate, keep, rename, delete, and test-speak
+- **Box API** for the screen: list, get, generate (a background job the screen polls, one at
+  a time, since a drawing outlasts a request through the tunnel), keep, rename, delete, and
+  test-speak
   (speaks a line in the puppet's voice through Kokoro and Rhubarb and returns the WAV and
   cues).
 - **Agent tools.** `puppets` lists or gets characters. Per the project rule it has
@@ -168,8 +171,8 @@ a test until the owner has tried it.
   repo (`video/puppet_store.py`, drafts swept after a day), the generator
   (`video/puppet_gen.py`, `puppet_draw.prompt`, its own `puppet.draw` route so the model is a
   pick in LLM settings, and a per-call `model` for the measurement), and `/api/puppets` (list,
-  get, generate, keep and rename, delete, and `say`, a typed line in the puppet's voice with
-  its cues). Still to come: the two agent tools, recipes taking a generated puppet, and the
+  get, generate as a polled job, keep and rename, delete, and `say`, a typed line in the
+  puppet's voice with its cues). Still to come: the two agent tools, recipes taking a generated puppet, and the
   measurement.
 - **P3 — the Puppets screen.** Mock E in the PWA from a launcher tile: preview, Generate, Keep
   or Try again, the saved strip with rename and delete, and a **Say something** box under the

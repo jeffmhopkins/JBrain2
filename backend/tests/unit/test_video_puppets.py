@@ -484,3 +484,12 @@ def test_the_presenter_sits_under_the_fade_and_inside_the_frame() -> None:
     box = page[page.index('data-scene="presenter"') :]
     box = box[: box.index(">")]
     assert "z-index" not in box and "max-width:96%" in box
+
+
+def test_text_is_plain_and_the_stored_rig_is_capped_too(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert pp.plain("Sir\x00 \u202eKettle\n  ") == "Sir Kettle"
+    # Raw ">" in text is written back as "&gt;", so the written rig can outgrow its input.
+    rig = _rig("<text>" + ">" * 150 + "</text>")
+    monkeypatch.setattr(pp, "MAX_RIG_BYTES", len(rig.encode()) + 10)
+    with pytest.raises(pp.RigError, match="KB"):
+        pp.sanitize_rig(rig)

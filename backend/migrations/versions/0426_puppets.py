@@ -44,8 +44,8 @@ def upgrade() -> None:
         )
         """
     )
-    # The sweep's lookup: drafts by age.
-    op.execute("CREATE INDEX puppets_drafts_idx ON app.puppets (created_at) WHERE NOT kept")
+    # The sweep's lookup: drafts by when they last changed.
+    op.execute("CREATE INDEX puppets_drafts_idx ON app.puppets (updated_at) WHERE NOT kept")
     op.execute("ALTER TABLE app.puppets ENABLE ROW LEVEL SECURITY")
     op.execute("ALTER TABLE app.puppets FORCE ROW LEVEL SECURITY")
     op.execute(

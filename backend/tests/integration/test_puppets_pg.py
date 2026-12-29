@@ -6,8 +6,11 @@ A puppet is `general`: a full owner and a general-scoped session read and write 
 health-only session, a device key and an unscoped session see nothing and write nothing.
 """
 
+import asyncio
 import base64
 import json
+import time
+import uuid
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -19,10 +22,13 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from jbrain.api import puppets as puppets_api
+from jbrain.api.deps import current_principal
 from jbrain.auth import service
 from jbrain.auth.repo import SqlAuthRepo
+from jbrain.auth.service import PrincipalInfo
 from jbrain.config import Settings
 from jbrain.db.session import SessionContext, device_context, scoped_session
+from jbrain.llm import local_catalog
 from jbrain.main import create_app
 from jbrain.video import puppet_store
 from jbrain.video import puppets as pp
@@ -102,13 +108,25 @@ async def test_drafts_are_kept_renamed_swept_and_deleted(
     # A day-old draft goes at the next sweep; a kept puppet of any age stays.
     async with scoped_session(maker, OWNER) as s:
         await s.execute(
-            text("UPDATE app.puppets SET created_at = now() - interval '25 hours'"
+            text("UPDATE app.puppets SET updated_at = now() - interval '25 hours'"
                  " WHERE id IN (cast(:a AS uuid), cast(:b AS uuid))"),
             {"a": a.puppet.key, "b": b.puppet.key},
         )  # fmt: skip
     await repo.sweep(OWNER)
     assert await repo.get(OWNER, b.puppet.key) is None
     assert await repo.get(OWNER, a.puppet.key) is not None
+    # Un-keeping an old puppet gives it a fresh day as a draft, not an instant sweep.
+    async with scoped_session(maker, OWNER) as s:
+        await s.execute(
+            text("UPDATE app.puppets SET updated_at = now() - interval '30 hours'"
+                 " WHERE id = cast(:a AS uuid)"),
+            {"a": a.puppet.key},
+        )  # fmt: skip
+    unkept = await repo.update(OWNER, a.puppet.key, kept=False)
+    assert unkept is not None and not unkept.kept
+    await repo.sweep(OWNER)
+    assert a.puppet.key in {p.puppet.key for p in await repo.list(OWNER, drafts=True)}
+    assert await repo.update(OWNER, a.puppet.key, kept=True) is not None
     # A row the fence now refuses is never drawn.
     async with scoped_session(maker, OWNER) as s:
         await s.execute(
@@ -120,21 +138,44 @@ async def test_drafts_are_kept_renamed_swept_and_deleted(
     assert await repo.delete(OWNER, a.puppet.key) is True
     async with scoped_session(maker, OWNER) as s:
         count = (await s.execute(text("SELECT count(*) FROM app.puppets"))).scalar_one()
+    assert await repo.count(OWNER) == count
     monkeypatch.setattr(puppet_store, "MAX_PUPPETS", count)
     with pytest.raises(PuppetLimit):
         await repo.add_draft(OWNER, _drawn(), "one too many")
+    # Control characters never reach a row: Postgres would refuse a NUL.
+    monkeypatch.setattr(puppet_store, "MAX_PUPPETS", count + 1)
+    odd = await repo.add_draft(OWNER, _drawn("Sir\x00\u202e Kettle"), "a\x00 kettle")
+    assert odd.puppet.name == "Sir Kettle" and odd.prompt == "a kettle"
 
 
 class _Router:
     def __init__(self, reply: str) -> None:
         self.reply = reply
+        self.delay = 0.0
         self.calls: list[dict[str, Any]] = []
 
     async def complete(self, task: str, **kw: Any) -> Any:
         self.calls.append({"task": task, **kw})
+        await asyncio.sleep(self.delay)
         if self.reply == "boom":
             raise RuntimeError("down")
         return SimpleNamespace(text=self.reply)
+
+
+def _drawn_job(client: TestClient, body: dict[str, Any]) -> dict[str, Any]:
+    """Start a drawing and poll it to its end, as the screen does."""
+    started = client.post("/api/puppets/generate", json=body)
+    assert started.status_code == 202, started.text
+    return _wait(client, started.json()["job_id"])
+
+
+def _wait(client: TestClient, job_id: str) -> dict[str, Any]:
+    for _ in range(200):
+        job = client.get(f"/api/puppets/jobs/{job_id}").json()
+        if job["status"] != "drawing":
+            return job
+        time.sleep(0.02)
+    raise AssertionError("the drawing never finished")
 
 
 def _answer(name: str = "Captain Kettle") -> str:
@@ -167,29 +208,40 @@ async def test_the_puppets_api_end_to_end(
 
     app.dependency_overrides[puppets_api.puppet_speaker] = lambda: say
     with TestClient(app) as client:
-        assert client.post("/api/auth/session", json={"owner_key": key, "device_label": "t"})
+        login = client.post("/api/auth/session", json={"owner_key": key, "device_label": "t"})
+        assert login.status_code < 300, login.text
         router = _Router(_answer())
         app.state.llm_router = router
         first = client.get("/api/puppets").json()
         assert [p["id"] for p in first["puppets"][:2]] == ["tom", "scout"]
         assert first["puppets"][0]["locked"] and "kokoro-af_heart" in first["voices"]
 
-        made = client.post("/api/puppets/generate", json={"words": "a kettle captain"})
-        assert made.status_code == 201, made.text
-        draft = made.json()
+        made = _drawn_job(client, {"words": "a kettle captain", "model": "not-a-catalog-id"})
+        assert made["status"] == "done", made
+        draft = made["puppet"]
+        # An unknown model id is dropped, never routed.
+        assert router.calls[-1]["spec_override"] is None
         assert draft["name"] == "Captain Kettle" and draft["kept"] is False
         assert draft["voice"] == "kokoro-af_sky" and 'id="mouth"' in draft["rig"]
         assert draft["id"] not in [p["id"] for p in client.get("/api/puppets").json()["puppets"]]
         listed = client.get("/api/puppets", params={"drafts": True}).json()["puppets"]
         assert draft["id"] in [p["id"] for p in listed]
 
-        refined = client.post(
-            "/api/puppets/generate",
-            json={"words": "same, but green", "start_from": "tom", "model": "local:x"},
+        model = local_catalog.CATALOG[0]
+        refined = _drawn_job(
+            client, {"words": "same, but green", "start_from": "tom", "model": model.id}
         )
-        assert refined.status_code == 201
-        assert router.calls[-1]["spec_override"] == "local:x"
+        assert refined["status"] == "done"
+        assert router.calls[-1]["spec_override"] == model.spec
         assert "Tinker Tom" in router.calls[-1]["user_text"]
+        # One drawing at a time: a double tap is refused, not queued.
+        router.delay = 0.3
+        first_tap = client.post("/api/puppets/generate", json={"words": "a cat"})
+        assert first_tap.status_code == 202
+        assert client.post("/api/puppets/generate", json={"words": "a cat"}).status_code == 409
+        router.delay = 0.0
+        assert _wait(client, first_tap.json()["job_id"])["status"] == "done"
+        assert client.get("/api/puppets/jobs/nope").status_code == 404
         assert (
             client.post(
                 "/api/puppets/generate", json={"words": "x", "start_from": "nope"}
@@ -213,11 +265,16 @@ async def test_the_puppets_api_end_to_end(
         assert client.post("/api/puppets/scout/say", json={"text": "hi"}).status_code == 200
         assert said[-1][0] == "kokoro-af_bella"
 
+        assert (
+            client.post(f"/api/puppets/{draft['id']}/say", json={"text": "   "}).status_code == 422
+        )
+
         router.reply = "not json"
-        bad = client.post("/api/puppets/generate", json={"words": "a robot"})
-        assert bad.status_code == 422 and "failed twice" in bad.json()["detail"]
+        bad = _drawn_job(client, {"words": "a robot"})
+        assert bad["status"] == "failed" and "failed twice" in bad["error"]
         router.reply = "boom"
-        assert client.post("/api/puppets/generate", json={"words": "a robot"}).status_code == 502
+        down = _drawn_job(client, {"words": "a robot"})
+        assert down["status"] == "failed" and "could not draw" in down["error"]
 
         assert client.delete(f"/api/puppets/{draft['id']}").status_code == 204
         assert client.delete(f"/api/puppets/{draft['id']}").status_code == 404
@@ -228,5 +285,30 @@ async def test_the_puppets_api_end_to_end(
 
     app.dependency_overrides[puppets_api.puppet_speaker] = lambda: None
     with TestClient(app) as client:
-        assert client.post("/api/auth/session", json={"owner_key": key, "device_label": "t"})
+        login = client.post("/api/auth/session", json={"owner_key": key, "device_label": "t"})
+        assert login.status_code < 300, login.text
         assert client.post("/api/puppets/tom/say", json={"text": "hi"}).status_code == 503
+
+
+async def test_only_the_owner_reaches_the_puppets(
+    database_url: str,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    app = create_app(
+        Settings(secure_cookies=False, database_url=database_url, blob_dir=str(tmp_path))
+    )
+    app.dependency_overrides[current_principal] = lambda: PrincipalInfo(
+        id=str(uuid.uuid4()), kind="capability", label="a token"
+    )
+    with TestClient(app) as client:
+        for method, path, body in (
+            ("GET", "/api/puppets", None),
+            ("GET", "/api/puppets/tom", None),
+            ("POST", "/api/puppets/generate", {"words": "a cat"}),
+            ("GET", "/api/puppets/jobs/x", None),
+            ("PATCH", f"/api/puppets/{uuid.uuid4()}", {"kept": True}),
+            ("DELETE", f"/api/puppets/{uuid.uuid4()}", None),
+            ("POST", "/api/puppets/tom/say", {"text": "hi"}),
+        ):
+            got = client.request(method, path, json=body)
+            assert got.status_code == 403, (method, path, got.status_code)
