@@ -10,10 +10,11 @@
 // FADE_MS of the last new word.
 //
 // Words the box already showed never fade again: a dictated phrase that lands over its own live
-// words, or a live guess that revises one word, fades only what is new. And nothing fades while
-// the keyboard is composing a word, because the composing underline is drawn in the text's color
-// and would vanish with it: a keyboard that types through composition (Gboard, JBrain Keyboard)
-// keeps its own look, and dictation, pastes and plain key presses fade.
+// words, or a live guess that revises one word, fades only what is new. And a letter typed into
+// a word the keyboard is composing doesn't fade, because the composing underline is drawn in the
+// text's color and would vanish with it; whole words it composes do, which is how JBrain
+// Keyboard shows its live dictation (owner, 2026-12-29: "the fade-in of transcribed words only
+// worked for the initial and then after that, it just came in solid").
 //
 // Its own component, so a keystroke re-renders the copy and not the whole composer.
 
@@ -90,6 +91,12 @@ export function changed(prev: string, next: string): Change | null {
   let b = 0;
   while (b < most - a && prev[prev.length - 1 - b] === next[next.length - 1 - b]) b++;
   return { at: a, was: prev.slice(a, prev.length - b), text: next.slice(a, next.length - b) };
+}
+
+/** More than a letter or two at once: a keyboard's live dictation or a swiped word, not a
+ *  word being typed letter by letter. */
+export function wholeWords(added: string): boolean {
+  return added.trim().length > 2 || /\S\s+\S/.test(added);
 }
 
 /** A word as the eye takes it: "Hello," reads as the "hello" that was there. */
@@ -256,7 +263,9 @@ export function BoxFade({
       gone.current = { words: new Set([...recent(), ...words]), at: now };
     }
     const fresh =
-      composing.current || reducedMotion() ? [] : wordsOf(change.text, change.at, now, recent());
+      reducedMotion() || (composing.current && !wholeWords(change.text))
+        ? []
+        : wordsOf(change.text, change.at, now, recent());
     const kept = carried(live.current, change, now);
     // A letter that joined a word still coming up is that word's, not one of its own.
     const words = [
