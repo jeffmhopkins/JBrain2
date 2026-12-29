@@ -190,6 +190,9 @@ def test_holes_flipbooks_and_odd_sizes() -> None:
         b"not a zip",
         _zip({}, {}, {})[:-30],
     ],
+    # A zip carries the second it was made, so its bytes as an id differ between xdist
+    # workers collecting a moment apart, and the run refuses to start.
+    ids=["not a zip", "truncated"],
 )
 def test_a_bad_zip_is_refused(data: bytes) -> None:
     with pytest.raises(ValueError):
