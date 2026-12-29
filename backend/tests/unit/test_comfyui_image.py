@@ -113,6 +113,58 @@ def test_the_build_checks_the_streamed_weights_against_the_file() -> None:
     assert "python /tmp/check_stream_weights.py" in text
 
 
+def _preview_sync() -> ModuleType:
+    path = _NODES / "jbrain_preview_sync" / "__init__.py"
+    spec = importlib.util.spec_from_file_location("jbrain_preview_sync", path)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class _GpuTensor:
+    """Stands in for a preview on the GPU: says whether it was brought to the CPU first."""
+
+    def __init__(self, device: str = "cuda") -> None:
+        self.device = device
+        self.moves: list[tuple[tuple[object, ...], dict[str, object]]] = []
+
+    def to(self, *args: object, **kwargs: object) -> "_GpuTensor":
+        self.moves.append((args, kwargs))
+        return _GpuTensor("cpu")
+
+
+def test_a_preview_is_on_the_cpu_before_comfyui_reads_it() -> None:
+    # ComfyUI copies with non_blocking=True and reads the bytes before they land: a black
+    # first preview, then the last render's picture in every later one (owner, 2026-12-29).
+    ps = _preview_sync()
+    seen: list[tuple[str, tuple[object, ...]]] = []
+    module = ModuleType("latent_preview")
+    module.preview_to_image = lambda t, *a: seen.append((t.device, a)) or "img"  # type: ignore[attr-defined]
+    ps.install(module)
+    gpu = _GpuTensor()
+    assert module.preview_to_image(gpu, False) == "img"  # type: ignore[attr-defined]
+    assert gpu.moves == [(("cpu",), {})]  # blocking: no non_blocking flag
+    assert seen == [("cpu", (False,))]
+
+
+def test_the_preview_sync_installs_once() -> None:
+    ps = _preview_sync()
+    module = ModuleType("latent_preview")
+    module.preview_to_image = lambda t: t  # type: ignore[attr-defined]
+    ps.install(module)
+    wrapped = module.preview_to_image  # type: ignore[attr-defined]
+    ps.install(module)
+    assert module.preview_to_image is wrapped  # type: ignore[attr-defined]
+
+
+def test_the_build_loads_and_checks_the_preview_sync() -> None:
+    text = _DOCKERFILE.read_text()
+    assert "COPY deploy/comfyui_nodes/jbrain_preview_sync /opt/ComfyUI/custom_nodes/" in text
+    assert "grep -q 'custom_nodes/jbrain_preview_sync$' /tmp/boot.log" in text
+    assert "python /tmp/check_preview_sync.py" in text
+
+
 def test_compose_builds_the_patched_image_on_the_same_base() -> None:
     svc = _comfyui_service()
     assert "image: jbrain2-comfyui:local" in svc

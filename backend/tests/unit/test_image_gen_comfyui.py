@@ -351,22 +351,34 @@ def _bare() -> ComfyUiImageGen:
     return ComfyUiImageGen(BASE, http)
 
 
-async def test_drive_ws_emits_every_step_with_latest_preview() -> None:
+async def test_drive_ws_relays_each_preview_under_its_own_step() -> None:
+    # ComfyUI sends a step's progress message, then that step's preview. Pairing a tick with
+    # the preview already in hand showed every step the one before it and never the last.
     ticks: list[tuple[int, int, bytes | None]] = []
     frames: list[str | bytes] = [
-        _prog(1, 4),  # step 1 — before any preview frame
-        _preview_frame(b"jpeg-a"),
-        _prog(2, 4),  # step 2 — preview now present
+        _preview_frame(b"stray"),  # before any step: nothing to file it under
+        _prog(1, 4),
+        _preview_frame(b"jpeg-1"),
+        _prog(2, 4),
         _prog(2, 4),  # a duplicate of the same step — suppressed, not a redundant tick
-        _preview_frame(b"jpeg-b"),
-        _prog(3, 4),  # step 3 — newest preview
-        _prog(4, 4),  # step 4
+        _preview_frame(b"jpeg-2"),
+        _prog(3, 4),
+        _preview_frame(b"jpeg-3"),
+        _prog(4, 4),
+        _preview_frame(b"jpeg-4"),
         _executing_null(),
     ]
     await _bare()._drive_ws(_FakeWs(frames), PID, lambda s, t, p: ticks.append((s, t, p)))
-    # One emit per sampler step, each carrying the most recent preview (None until one
-    # lands); a repeated step value does not re-tick.
-    assert ticks == [(1, 4, None), (2, 4, b"jpeg-a"), (3, 4, b"jpeg-b"), (4, 4, b"jpeg-b")]
+    assert ticks == [
+        (1, 4, None),
+        (1, 4, b"jpeg-1"),
+        (2, 4, None),
+        (2, 4, b"jpeg-2"),
+        (3, 4, None),
+        (3, 4, b"jpeg-3"),
+        (4, 4, None),
+        (4, 4, b"jpeg-4"),
+    ]
 
 
 async def test_drive_ws_ignores_another_runs_messages() -> None:
@@ -550,7 +562,7 @@ async def test_generate_over_websocket_drives_progress_and_returns_final() -> No
         ticks: list[tuple[int, int, bytes | None]] = []
         out = await gen.generate(GEN, on_progress=lambda s, t, p: ticks.append((s, t, p)))
         assert out == PNG
-        assert [(s, t) for s, t, _ in ticks] == [(5, 20), (20, 20)]
+        assert ticks == [(5, 20, None), (5, 20, b"jpg"), (20, 20, None)]
 
 
 async def _no_sleep_module(_: float) -> None:

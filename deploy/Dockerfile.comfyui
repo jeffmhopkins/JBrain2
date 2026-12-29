@@ -114,6 +114,8 @@ RUN set -eux; \
 # Weights are read from disk layer by layer rather than through safetensors' mmap; the module
 # says why.
 COPY deploy/comfyui_nodes/jbrain_stream_weights /opt/ComfyUI/custom_nodes/jbrain_stream_weights
+# Each live preview is copied off the GPU before it is read; the module says why.
+COPY deploy/comfyui_nodes/jbrain_preview_sync /opt/ComfyUI/custom_nodes/jbrain_preview_sync
 COPY --from=rocr /out/libhsa-runtime64.so.1 /opt/venv/lib/python3.13/site-packages/_rocm_sdk_core/lib/libhsa-runtime64.so.1
 # Names the patched runtime and its hash, so the box can check that the library a running
 # ComfyUI maps (/proc/<pid>/maps) is this one.
@@ -143,6 +145,7 @@ RUN set -eu; cd /opt/ComfyUI; \
         || { cat /tmp/boot.log; echo "FATAL: ComfyUI does not start"; exit 1; }; \
     grep -q 'custom_nodes/ComfyUI-GGUF$' /tmp/boot.log \
         && grep -q 'custom_nodes/jbrain_stream_weights$' /tmp/boot.log \
+        && grep -q 'custom_nodes/jbrain_preview_sync$' /tmp/boot.log \
         && ! grep -E '(IMPORT|PRESTARTUP) FAILED' /tmp/boot.log \
         || { cat /tmp/boot.log; echo "FATAL: a custom node does not load"; exit 1; }; \
     rm -rf /tmp/pins /tmp/boot.log
@@ -151,4 +154,8 @@ RUN set -eu; cd /opt/ComfyUI; \
 COPY deploy/comfyui_nodes/check_stream_weights.py /tmp/check_stream_weights.py
 RUN cd /opt/ComfyUI && PYTHONPATH=. python /tmp/check_stream_weights.py \
     && rm /tmp/check_stream_weights.py
+# ComfyUI's previewers must go through the preview sync, and a preview must still be the latent's.
+COPY deploy/comfyui_nodes/check_preview_sync.py /tmp/check_preview_sync.py
+RUN cd /opt/ComfyUI && PYTHONPATH=. python /tmp/check_preview_sync.py \
+    && rm /tmp/check_preview_sync.py
 # The base's ENTRYPOINT/CMD carry over; compose sets the command.
