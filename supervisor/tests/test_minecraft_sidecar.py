@@ -3070,6 +3070,7 @@ def test_the_bot_view_shows_its_body_place_and_running_verb(
         "position": None,
         "running": None,
         "bot_api": None,
+        "pushed": None,
     }
     replies["spawn"] = {"status": "done", "entity": "-9"}
     rig.bot_verb("spawn", {})
@@ -3077,6 +3078,60 @@ def test_the_bot_view_shows_its_body_place_and_running_verb(
     rig.bot_verb("observe", {})
     view = rig.bot_view()
     assert (view["spawned"], view["entity"], view["position"]) == (True, "-9", {"x": 4})
+
+
+def test_a_push_replaces_the_bot_packs_scripts_and_reloads_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rig, sent, _ = _bot_rig(monkeypatch, on=False)
+    with pytest.raises(RuntimeError, match="isn't on"):
+        rig.bot_push({"scripts/bot.js": "x"}, None)
+    rig.set_bot("slot1", True)
+    with pytest.raises(RuntimeError, match="isn't installed"):
+        rig.bot_push({"scripts/bot.js": "x"}, None)
+    monkeypatch.setattr(rig, "_pin_bot_api", lambda: None)
+    rig.install_pack(server.BOT_PACK_SRC, server.BOT_PACK_DIR, True)
+    scripts = rig.world_dir() / "behavior_packs/jbrain_bot/scripts"
+    shipped = (server.BOT_PACK_SRC / "scripts/bot.js").read_text()
+    got = rig.bot_push(
+        {"scripts/bot.js": "// new body", "scripts/extra.js": "export {}"}, None
+    )
+    assert (scripts / "bot.js").read_text() == "// new body"
+    assert (scripts / "extra.js").read_text() == "export {}"
+    assert sent[-1] == "reload"
+    assert set(got["pushed"]) == {"scripts/bot.js", "scripts/extra.js"}
+    assert rig.bot_view()["pushed"] == got["pushed"]
+    assert not list(scripts.glob("*.tmp"))
+    # Reset puts the shipped scripts back, and so does any install (a start, a load).
+    assert rig.bot_push(None, True)["pushed"] is None
+    assert (scripts / "bot.js").read_text() == shipped
+    assert not (scripts / "extra.js").exists()
+    rig.bot_push({"scripts/bot.js": "// again"}, None)
+    rig._install_bot()
+    assert (scripts / "bot.js").read_text() == shipped
+    assert rig.bot_view()["pushed"] is None
+    with pytest.raises(ValueError, match="not both"):
+        rig.bot_push({"scripts/bot.js": "x"}, True)
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        None,
+        {},
+        "scripts/bot.js",
+        {"manifest.json": "{}"},
+        {"scripts/../manifest.json": "{}"},
+        {"scripts/sub/bot.js": "x"},
+        {"/etc/passwd": "x"},
+        {"scripts/Bot.js": "x"},
+        {"scripts/bot.js": 3},
+        {"scripts/bot.js": "x" * (server.BOT_PUSH_MAX_BYTES + 1)},
+    ],
+)
+def test_a_push_takes_only_plain_scripts_within_the_cap(files: Any) -> None:
+    with pytest.raises(ValueError):
+        server.check_push(files)
 
 
 def test_travel_sampling_skips_the_bot_by_its_id() -> None:
@@ -3131,5 +3186,7 @@ def test_the_bot_routes(monkeypatch: pytest.MonkeyPatch) -> None:
         assert code == 400 and "block" in got["detail"]
         assert call("/bot/protect", {"points": "everything"})[0] == 400
         assert call("/bot/protect", {"points": []})[0] == 400  # no center
+        code, got = call("/bot/pack", {"files": {"scripts/bot.js": "x"}})
+        assert code == 409 and "isn't installed" in got["detail"]
     finally:
         httpd.shutdown()

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import collections
 import contextlib
+import hashlib
 import hmac
 import io
 import ipaddress
@@ -120,6 +121,11 @@ WRECK_PACK_DIR = "jbrain_wreck"
 # It goes only into a test world whose level.dat carries the Beta APIs flag.
 BOT_PACK_SRC = Path(__file__).resolve().parent / "jbrain-bot"
 BOT_PACK_DIR = "jbrain_bot"
+# What a debug push may replace in the installed bot pack: its scripts, never its
+# manifest, whose modules and API pins this sidecar owns. A name is one plain file in
+# scripts/, so nothing lands outside the pack.
+BOT_PUSH_NAME = re.compile(r"^scripts/[a-z][a-z0-9_]{0,40}\.js$")
+BOT_PUSH_MAX_BYTES = 512 * 1024
 # How long a brand-new armed world's first start may take to generate (a slow box), and
 # then how long its pack has to say it loaded.
 WRECK_START_S = 600.0
@@ -152,6 +158,23 @@ TRACK_KEPT = 20000
 _DIMENSIONS = {0: "overworld", 1: "nether", 2: "the_end"}
 
 
+
+def check_push(files: Any) -> dict[str, str]:
+    """A debug push's files, checked: a non-empty map of BOT_PUSH_NAME paths to script
+    text, BOT_PUSH_MAX_BYTES at most in all."""
+    if not isinstance(files, dict) or not files:
+        raise ValueError("files is a map of scripts/<name>.js to its text")
+    total = 0
+    for name, text in files.items():
+        if not isinstance(name, str) or not BOT_PUSH_NAME.match(name):
+            raise ValueError(f"{name!r} isn't a script the bot's pack may take")
+        if not isinstance(text, str):
+            raise ValueError(f"{name} must be text")
+        total += len(text.encode("utf-8"))
+    if total > BOT_PUSH_MAX_BYTES:
+        raise ValueError(f"{total} bytes is over the {BOT_PUSH_MAX_BYTES} a push may send")
+    return dict(files)
+
 class Rig:
     def __init__(self, env: dict[str, str] | None = None) -> None:
         self.env = dict(os.environ if env is None else env)
@@ -170,6 +193,9 @@ class Rig:
         # world has no bot.
         self.bot_resolver = botapi.Resolver()
         self.bot_api: dict[str, Any] | None = None
+        # The scripts a debug push put in the loaded world's bot pack (name -> sha256),
+        # until the next install puts the shipped ones back.
+        self.bot_pushed: dict[str, str] | None = None
         self.update_state: dict[str, Any] = {"state": "idle"}
         # One lifecycle at a time: first-boot install, Start/Stop/Restart, an update,
         # the probe pack. `_busy` names the holder so a refusal can say why.
@@ -1321,6 +1347,7 @@ class Rig:
             self.slots.update(rec["id"], bot=False)
         if not want:
             self.bot_api = None
+        self.bot_pushed = None
         try:
             self.install_pack(BOT_PACK_SRC, BOT_PACK_DIR, want)
             if want:
@@ -1372,7 +1399,36 @@ class Rig:
             "position": obs.get("pos"),
             "running": self.bot.running(),
             "bot_api": self.bot_api,
+            "pushed": self.bot_pushed,
         }
+
+    def bot_push(self, files: Any, reset: Any) -> dict[str, Any]:
+        """Replace scripts in the loaded test world's bot pack and reload them, so the
+        bot's body is tried on the box without an update (owner, 2026-12-29). Only where
+        the bot is on, which is only a test world; `reset` puts the shipped scripts back
+        instead. Any start or world load reinstalls the shipped pack, so an update
+        always undoes a push."""
+        self._bot_ready()
+        dest = self.world_dir() / "behavior_packs" / BOT_PACK_DIR
+        if not (dest / "manifest.json").is_file():
+            raise RuntimeError("the bot's pack isn't installed in the loaded world")
+        if reset is True:
+            if files:
+                raise ValueError("send files or reset, not both")
+            self.install_pack(BOT_PACK_SRC, BOT_PACK_DIR, True)
+            self._pin_bot_api()
+            self.bot_pushed = None
+        else:
+            checked = check_push(files)
+            for name, text in checked.items():
+                target = dest / name
+                tmp = target.with_suffix(".js.tmp")
+                tmp.write_text(text, encoding="utf-8")
+                tmp.replace(target)
+            sums = {n: hashlib.sha256(t.encode()).hexdigest() for n, t in checked.items()}
+            self.bot_pushed = {**(self.bot_pushed or {}), **sums}
+        lines = self.bds.command("reload", wait_s=5.0)
+        return {"pushed": self.bot_pushed, "reload": lines}
 
     def bot_verb(self, verb: Any, args: Any) -> dict[str, Any]:
         """Check a verb, give it a fresh id, and send it to the pack. The pack's first
@@ -2885,6 +2941,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, rig.set_bot(m.group(1), body.get("on")))
             elif self.path == "/bot/verb":
                 self._send(200, rig.bot_verb(body.get("verb"), body.get("args")))
+            elif self.path == "/bot/pack":
+                self._send(200, rig.bot_push(body.get("files"), body.get("reset")))
             elif self.path == "/bot/protect":
                 self._send(200, rig.bot_protect(body.get("points"), body.get("center")))
             else:
