@@ -281,3 +281,22 @@ async def test_a_project_that_plays_two_songs_ships_the_master() -> None:
     _, data = _bands(files[AUDIO_DATA_PATH])
     assert data["duration"] == pytest.approx(6.0, abs=0.05)
     assert math.isfinite(data["bpm"])
+
+
+def test_a_play_cut_by_the_page_still_fades_where_its_element_ends() -> None:
+    x = np.ones(4 * RATE, dtype=np.float32)
+    out = mixdown([_play("x", 0.0, 4.0, fade_out=1.0)], {"x": x}, 2.0)
+    assert out[-1] == pytest.approx(1.0)  # the fade is at 3-4 s, past the page's end
+
+
+def test_a_play_inside_the_one_before_it_speaks_for_nothing() -> None:
+    plays_ = [_play("a", 0.0, 10.0), _play("a", 2.0, 3.0), _play("a", 9.0, 5.0)]
+    owned = master._owned(plays_, {"a": 20.0})
+    assert [(lo, hi) for _, lo, hi in owned] == [(0.0, 9.5), (9.5, 14.0)]
+
+
+async def test_a_page_that_plays_none_of_the_songs_keeps_the_stored_data() -> None:
+    manifest = {"track": {"name": "track.mp3", "sha256": "x"}}
+    page = _page(_tag("n1.wav", 0, 3) + _tag("n2.wav", 3, 3))
+    files = {"assets/n1.wav": b"a", "assets/n2.wav": b"b"}
+    assert await master.master_data(page, manifest, files, Blobs()) is None

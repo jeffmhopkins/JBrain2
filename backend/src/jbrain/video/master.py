@@ -127,15 +127,15 @@ def is_plain(found: Sequence[Play], track_src: str) -> bool:
     )
 
 
-def _gain(p: Play, n: int) -> np.ndarray:
-    """The gain over a play's `n` samples: its volume, its lane, and its fades."""
-    t = np.arange(n, dtype=np.float64) / audio_data.RATE
-    gain = np.full(n, p.volume, dtype=np.float64)
+def _gain(p: Play, n: int, span: float) -> np.ndarray:
+    """The gain over a play's first `n` samples: its volume, its lane, and its fades. `span`
+    is the play's whole length, past the page's end too, since that is where it fades out."""
+    t = np.arange(n, dtype=np.float32) / np.float32(audio_data.RATE)
+    gain = np.full(n, p.volume, dtype=np.float32)
     if p.lane:
-        times = np.array([pt[0] for pt in p.lane])
-        values = np.array([pt[1] for pt in p.lane])
-        gain *= np.interp(t, times, values)
-    span = n / audio_data.RATE
+        times = np.array([pt[0] for pt in p.lane], dtype=np.float32)
+        values = np.array([pt[1] for pt in p.lane], dtype=np.float32)
+        gain *= np.interp(t, times, values).astype(np.float32)
     if p.fade_in > 0:
         gain *= np.clip(t / p.fade_in, 0.0, 1.0)
     if p.fade_out > 0:
@@ -144,10 +144,11 @@ def _gain(p: Play, n: int) -> np.ndarray:
 
 
 def mixdown(found: Sequence[Play], pcm: Mapping[str, np.ndarray], seconds: float) -> np.ndarray:
-    """The plays summed into one mono signal at `audio_data.RATE`, `seconds` long."""
+    """The plays summed into one mono signal at `audio_data.RATE`, `seconds` long. Float32
+    throughout and added in place: a 900 s page is 40 M samples, 160 MB an array."""
     rate = audio_data.RATE
     total = max(1, round(min(seconds, audio_data.MAX_SECONDS) * rate))
-    out = np.zeros(total, dtype=np.float64)
+    out = np.zeros(total, dtype=np.float32)
     for p in found:
         x = pcm.get(p.src)
         if x is None or not len(x):
@@ -155,20 +156,21 @@ def mixdown(found: Sequence[Play], pcm: Mapping[str, np.ndarray], seconds: float
         at = round(p.start * rate)
         if at >= total:
             continue
-        end = round(p.end(len(x) / rate) * rate)
-        n = min(end, total) - at
+        span = p.end(len(x) / rate) - p.start
+        n = min(round(span * rate), total - at)
         if n <= 0:
             continue
         first = p.media_start * rate
         if abs(p.rate - 1.0) < 1e-6:
             a = round(first)
-            seg = x[a : a + n].astype(np.float64)
+            seg = np.asarray(x[a : a + n], dtype=np.float32)
         else:
             where = first + np.arange(n, dtype=np.float64) * p.rate
-            seg = np.interp(where, np.arange(len(x), dtype=np.float64), x)
+            seg = np.interp(where, np.arange(len(x), dtype=np.float64), x).astype(np.float32)
         n = len(seg)
-        out[at : at + n] += seg * _gain(p, n)
-    return out.astype(np.float32)
+        seg *= _gain(p, n, span)
+        out[at : at + n] += seg
+    return out
 
 
 def _owned(found: Sequence[Play], lengths: Mapping[str, float]) -> list[tuple[Play, float, float]]:
@@ -176,11 +178,15 @@ def _owned(found: Sequence[Play], lengths: Mapping[str, float]) -> list[tuple[Pl
     lines: all of itself, except that two overlapping plays (a crossfade) hand over halfway
     through the overlap, so a grid never doubles up across a join."""
     ordered = sorted((p for p in found if p.src in lengths), key=lambda p: (p.start, p.media_start))
-    spans = [[p, p.start, p.end(lengths[p.src])] for p in ordered]
-    for prev, nxt in zip(spans, spans[1:], strict=False):
-        if nxt[1] < prev[2]:
-            middle = (nxt[1] + prev[2]) / 2
-            prev[2], nxt[1] = middle, max(nxt[1], middle)
+    spans: list[list[Any]] = []
+    for p in ordered:
+        here = [p, p.start, p.end(lengths[p.src])]
+        if spans and here[2] <= spans[-1][2]:
+            continue  # inside the play before it, which speaks for its whole span
+        if spans and here[1] < spans[-1][2]:
+            middle = (here[1] + spans[-1][2]) / 2
+            spans[-1][2], here[1] = middle, middle
+        spans.append(here)
     return [(s[0], s[1], s[2]) for s in spans if s[2] > s[1]]
 
 
@@ -273,8 +279,10 @@ def _songs(manifest: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
     return out
 
 
-def _key(found: Sequence[Play], files: Mapping[str, bytes], songs: Mapping[str, Any]) -> str:
-    h = hashlib.sha256()
+def _key(
+    found: Sequence[Play], files: Mapping[str, bytes], songs: Mapping[str, Any], seconds: object
+) -> str:
+    h = hashlib.sha256(repr(seconds).encode())
     h.update(repr(sorted(found, key=repr)).encode())
     for src in sorted({p.src for p in found}):
         h.update(src.encode())
@@ -300,7 +308,12 @@ async def master_data(
     if not found or is_plain(found, f"assets/{track['name']}"):
         return None
     songs = _songs(manifest or {})
-    key = _key(found, files, songs)
+    if not any(p.src in songs for p in found):
+        # The page plays none of the songs as the build names them: a master of its other
+        # sounds alone would set the bars dancing to the narration.
+        return None
+    root = page_root.find_root(page)
+    key = await asyncio.to_thread(_key, found, files, songs, root.seconds() if root else None)
     if (hit := _CACHE.get(key)) is not None:
         _CACHE.move_to_end(key)
         return hit
@@ -333,13 +346,14 @@ async def _make(
     lengths = {src: len(x) / audio_data.RATE for src, x in pcm.items()}
     root = page_root.find_root(page)
     seconds = (root.seconds() if root else None) or max(p.end(lengths[p.src]) for p in found)
-    signal = mixdown(found, pcm, seconds)
+    signal = await asyncio.to_thread(mixdown, found, pcm, seconds)
     analysis = await asyncio.to_thread(audio_data.analyze_samples, signal, bpm_hint=hint)
     owned = _owned([p for p in found if p.src in songs], lengths)
     beats, bars, sure = grid(owned, songs)
-    if len(beats) >= 2:
-        # The tempo the songs play at, by their own beats: one figure for a page whose songs
-        # differ only by a hair, and the middle one where they differ more.
+    gridded = all(_floats(songs[p.src].get("beats")) for p, _, _ in owned)
+    if gridded and len(beats) >= 2:
+        # Only when every play has its song's grid, since one without would leave a hole the
+        # beats found in the mix fill. The tempo is the middle of the songs' own intervals.
         bpm = 60.0 / float(np.median(np.diff(beats)))
         analysis = dataclasses.replace(
             analysis,
