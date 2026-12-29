@@ -8,6 +8,7 @@ the tween setter GSAP calls."""
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -127,3 +128,12 @@ def test_only_plain_colors_reach_the_markup(tmp_path: Path) -> None:
     ok = {"style": "lips", "line": "#b48cff", "fill": "rgba(180,140,255,0.16)"}
     mouth = _run(tmp_path, _spec(mouth=ok), ALL, [1.0])["frames"][0]["mouth"]
     assert "#b48cff" in mouth and "rgba(180,140,255,0.16)" in mouth
+
+
+def test_no_shipped_helper_builds_a_selector_in_a_template_literal() -> None:
+    """HyperFrames refuses to render a page whose script calls querySelector with a template
+    literal (lint rule template_literal_selector); jb_puppet.js shipped one and every puppet
+    video failed on the box (2026-12-29)."""
+    pattern = re.compile(r"querySelector(?:All)?\(\s*`")
+    for js in sorted(Path(puppets.__file__).parent.glob("*.js")):
+        assert not pattern.search(js.read_text(encoding="utf-8")), js.name
