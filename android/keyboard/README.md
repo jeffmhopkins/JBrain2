@@ -31,6 +31,7 @@ Each is marked `JBrain Keyboard` where it is made.
   (plurals are listed under their own spelling, a possessive's 's dropped);
   picking one puts it in the word's place, as upstream's emoji suggestions do. Hooked in at
   `Suggest.kt` (typing and swiping), under Text correction → Emoji suggestions, English only.
+  It reads the list through `App.jbrain()`: upstream's `App.getApp()` hands the app out once.
   `emoji/build_emoji_words.py` builds the list from emojibase-data's English tags (MIT, from
   Unicode CLDR's annotations; both licenses packed as `jbrain/emoji_en_LICENSE.txt`): a word's
   emoji by how closely it names them, then how often people send them, with a short hand-ordered
@@ -39,9 +40,11 @@ Each is marked `JBrain Keyboard` where it is made.
 - Next-word guesses after a space, as Gboard's: `SuggestionStripView.setSuggestions` and
   `JBrainBar.suggesting` let the predictions take the JBrain bar's place too (it gave way only to a
   word being typed), except in an empty box, while the mic is on or the box still hearing, and
-  while the bar has a note up. Beside the words and guesses, a menu key (`jbrain_ic_bar`, the
-  first of the strip's pinned keys) stands where the bar's Clean up does, just left of the mic,
-  and brings the bar back over them until the next letter is typed (`JBrainBar.peek`).
+  while the bar has a note up. Beside the words and guesses, a menu key (`jbrain_ic_bar`) on the
+  far left, where the bar has its settings key, brings the bar back over them until the next letter
+  is typed (`JBrainBar.peek`), and a Clean up key stays just left of the mic, where the bar has it
+  (`JBrainBar.cleanUp`; a long press holds it on). Either brings the bar up, until the next letter,
+  so Clean up's pulse or ring shows.
 - The clipboard's suggestion (something copied in the last minute) is one paste icon in the JBrain
   bar, just left of Clean up, in place of upstream's pill across the whole strip
   (`SuggestionStripView.setExternalSuggestionView`, `JBrainBar.offerPaste`): a tap pastes it, a

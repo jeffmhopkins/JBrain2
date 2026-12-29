@@ -236,6 +236,20 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         paste.visibility = if (now != null) VISIBLE else GONE
     }
 
+    /** The strip's Clean up key, beside the mic while the words show: the bar's own Clean up, the
+     * bar brought up over the words so its button's pulse shows it working, until a letter is typed. */
+    fun cleanUp() {
+        peek()
+        voice.rewrite(JBrainVoice.CLEAN_UP)
+    }
+
+    /** Its long press, as on the bar's: Clean up held on, run each time dictation stops. The bar
+     * comes up, as only its button wears the ring that says so. */
+    fun toggleAutoClean() {
+        voice.toggleAutoClean()
+        peek()
+    }
+
     /** The strip's bar key: the bar over the words or guesses, until the next letter is typed. */
     fun peek() {
         peeking = true

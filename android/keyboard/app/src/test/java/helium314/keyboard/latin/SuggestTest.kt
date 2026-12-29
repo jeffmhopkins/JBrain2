@@ -294,6 +294,17 @@ class SuggestTest {
         assert(!results.willAutoCorrect)
     }
 
+    @Test fun `JBrain - every word gets its emoji, not only the first one typed`() {
+        // 2026-12-29: the list was read through App.getApp(), which hands the app out once, so
+        // on the phone no word after the first ever got an emoji.
+        latinIME.prefs().edit { clear() }
+        App.getApp()
+        tapTypingSuggestions = suggestionResults(listOf(suggestion("Lil", 1000), suggestion("Look", 935)))
+        repeat(2) {
+            assertEquals("😂", getSuggestedWords(false, "Lol", CapsMode.OFF).suggestedWordInfoList[3].word)
+        }
+    }
+
     @Test fun `JBrain - no emoji for a word that has none, or with emoji suggestions off`() {
         latinIME.prefs().edit { clear() }
         tapTypingSuggestions = suggestionResults(listOf(suggestion("they", 1000), suggestion("then", 900)))

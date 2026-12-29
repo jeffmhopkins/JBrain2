@@ -122,6 +122,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     private val incognitoIcon = KeyboardIconsSet.instance.getNewDrawable(ToolbarKey.INCOGNITO.name, context)
     private val toolbarArrowIcon = KeyboardIconsSet.instance.getNewDrawable(KeyboardIconsSet.NAME_TOOLBAR_KEY, context)
     private val jbrainBarIcon = ContextCompat.getDrawable(context, R.drawable.jbrain_ic_bar)
+    private val jbrainCleanIcon = ContextCompat.getDrawable(context, R.drawable.jbrain_ic_clean)
     private val defaultToolbarBackground: Drawable = toolbarExpandKey.background
     private val enabledToolKeyBackground = GradientDrawable()
     private var direction = 1 // 1 if LTR, -1 if RTL
@@ -262,33 +263,54 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         bar?.suggesting(words && !suggestions.isPrediction, words && suggestions.isPrediction)
     }
 
-    /** JBrain Keyboard: while the words show in place of JBrain's bar, a menu key stands where
-     * the bar's Clean up does, just left of the mic, and brings the bar back (owner, 2026-12-28).
-     * It keeps its room while the bar is up, so the words aren't laid out for a strip that then
-     * narrows. */
+    /** JBrain Keyboard: while the words show in place of JBrain's bar, a menu key on the far left,
+     * where the bar has its settings key, brings the bar back, and Clean up stays just left of the
+     * mic, where the bar has it too (owner, 2026-12-29). Both keep their room while the bar is up,
+     * so the words aren't laid out for a strip that then narrows. */
     private fun jbrainBarKey(): JBrainBar? {
         val bar = jbrainBar() ?: return null
         if (Settings.getValues().mToolbarMode != ToolbarMode.SUGGESTION_STRIP) return bar
-        val key = jbrainMenuKey ?: ImageButton(context, null, R.attr.suggestionWordStyle).also { key ->
-            key.layoutParams = LinearLayout.LayoutParams(toolbarKeyLayoutParams)
-            // The icon before setupKey: its tint is set on the key's drawable, and with none the
-            // keyboard crashed each time it opened.
-            key.setImageDrawable(jbrainBarIcon)
-            setupKey(key, Settings.getValues().mColors)
-            key.setOnLongClickListener(null)
-            key.contentDescription = context.getString(R.string.jbrain_show_bar)
-            jbrainMenuKey = key
-        }
-        if (key.parent == null) pinnedKeys.addView(key, 0)
-        key.visibility = if (suggestedWords.isEmpty()) INVISIBLE else VISIBLE
-        key.setOnClickListener {
+        val menu = jbrainMenuKey ?: jbrainKey(jbrainBarIcon, R.string.jbrain_show_bar).also { jbrainMenuKey = it }
+        val clean = jbrainCleanKey ?: jbrainKey(jbrainCleanIcon, R.string.jbrain_clean_up).also { jbrainCleanKey = it }
+        val wrapper = suggestionsStrip.parent as ViewGroup
+        if (menu.parent == null) wrapper.addView(menu, 0)
+        if (clean.parent == null) pinnedKeys.addView(clean, 0)
+        val shown = if (suggestedWords.isEmpty()) INVISIBLE else VISIBLE
+        menu.visibility = shown
+        clean.visibility = shown
+        menu.setOnClickListener {
             AudioAndHapticFeedbackManager.getInstance().performHapticAndAudioFeedback(KeyCode.NOT_SPECIFIED, this, HapticEvent.KEY_PRESS)
             bar.peek()
+        }
+        clean.setOnClickListener {
+            AudioAndHapticFeedbackManager.getInstance().performHapticAndAudioFeedback(KeyCode.NOT_SPECIFIED, this, HapticEvent.KEY_PRESS)
+            bar.cleanUp()
+        }
+        clean.setOnLongClickListener {
+            AudioAndHapticFeedbackManager.getInstance().performHapticFeedback(this, HapticEvent.KEY_PRESS)
+            bar.toggleAutoClean()
+            true
         }
         return bar
     }
 
+    private fun jbrainKey(icon: Drawable?, description: Int) =
+        ImageButton(context, null, R.attr.suggestionWordStyle).also { key ->
+            key.layoutParams = LinearLayout.LayoutParams(toolbarKeyLayoutParams)
+            // The icon before setupKey: its tint is set on the key's drawable, and with none the
+            // keyboard crashed each time it opened.
+            key.setImageDrawable(icon)
+            setupKey(key, Settings.getValues().mColors)
+            // setupKey's weight would have the far-left key share the words' room.
+            (key.layoutParams as LinearLayout.LayoutParams).weight = 0f
+            key.setOnLongClickListener(null)
+            // Upstream's keys are activated as they're made; the strip's key colors dim one that isn't.
+            key.isActivated = true
+            key.contentDescription = context.getString(description)
+        }
+
     private var jbrainMenuKey: ImageButton? = null
+    private var jbrainCleanKey: ImageButton? = null
 
     private fun jbrainBar() = (parent as? ViewGroup)?.let { p -> (0 until p.childCount).map(p::getChildAt).filterIsInstance<JBrainBar>().firstOrNull() }
 
