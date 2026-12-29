@@ -14,6 +14,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.os.ParcelUuid
+import androidx.core.content.edit
+import org.json.JSONObject
 import java.io.File
 
 /** The phone listening for Tiles while the location tracker runs (TILE_TRACKERS_PLAN.md T3).
@@ -26,6 +28,37 @@ object TileScan {
 
     fun permitted(context: Context): Boolean =
         context.checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
+
+    private const val PREFS = "tile_scan"
+    private const val WANTED = "wanted"
+
+    /** The owner's own switch (Device settings → Tiles). On by default, so a phone that was
+     * given leave before the switch existed keeps listening. */
+    fun wanted(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(WANTED, true)
+
+    fun want(context: Context, on: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean(WANTED, on) }
+    }
+
+    fun bluetoothOn(context: Context): Boolean =
+        context.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled == true
+
+    /** What Device settings shows: `on` is the owner's switch with leave given; `why` is what
+     * stops an on switch hearing, or the missing leave behind an off one. */
+    fun state(context: Context, now: Long = System.currentTimeMillis()): JSONObject {
+        val wanted = wanted(context)
+        val permitted = permitted(context)
+        val why = when {
+            !wanted -> null
+            !permitted -> "nearby"
+            !LocationService.allowed(context) -> "location"
+            !PrefsTrackState(context).sharing.recording(now) -> "sharing"
+            !bluetoothOn(context) -> "bluetooth"
+            else -> null
+        }
+        return JSONObject().put("on", wanted && permitted).put("why", why ?: JSONObject.NULL)
+    }
 
     private fun scanner(context: Context): BluetoothLeScanner? =
         context.getSystemService(BluetoothManager::class.java)?.adapter?.takeIf { it.isEnabled }?.bluetoothLeScanner

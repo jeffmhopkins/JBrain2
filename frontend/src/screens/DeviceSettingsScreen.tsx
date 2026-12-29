@@ -39,6 +39,7 @@ import { DeviceGrowbots, growbotsSummary, useGrowbots } from "./DeviceGrowbots";
 import { DeviceTrackers, trackersSummary, useTrackers } from "./DeviceTrackers";
 import { NotificationsLine, PhonesAndWatch } from "./DevicesSettings";
 import { StorageLine, bytesText } from "./StorageLine";
+import { TileLines, tilesSummary, useTiles } from "./TileSettings";
 import { type TileScheme, readTileScheme, writeTileScheme } from "./tileScheme";
 
 export type DeviceCategory =
@@ -49,7 +50,8 @@ export type DeviceCategory =
   | "radio"
   | "growbots"
   | "pcs"
-  | "trackers";
+  | "trackers"
+  | "tiles";
 
 export const WAITING_WARNING = "A phone is waiting to be let in.";
 
@@ -94,6 +96,7 @@ export function DeviceSettingsScreen({
   const noticesShown = useCallback(() => setNoticesFor(undefined), []);
   const growbots = useGrowbots();
   const trackers = useTrackers();
+  const tiles = useTiles();
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -135,6 +138,7 @@ export function DeviceSettingsScreen({
     else if (id === "pcs") readPcs();
     else if (id === "growbots") growbots.read();
     else if (id === "cameras") cameras.read();
+    else if (id === "tiles") tiles.read();
   });
   const readPanels = panels.read;
   const readGrowbots = growbots.read;
@@ -326,6 +330,14 @@ export function DeviceSettingsScreen({
             failed={trackers.failed}
             onChanged={trackers.read}
           />
+        </SettingsCategory>
+        <SettingsCategory
+          title="Tiles"
+          value={tilesSummary(tiles, Date.now())}
+          open={open === "tiles"}
+          onToggle={() => toggle("tiles")}
+        >
+          <TileLines t={tiles} />
         </SettingsCategory>
       </SettingsSection>
     </main>

@@ -23,11 +23,13 @@ class PageBridge(
     private val trackLocation: () -> Unit,
     /** Add a watch, or with `true` Update the watch. */
     private val addWatch: (update: Boolean) -> Unit,
-    /** Ask for leave to hear the owner's Tiles over Bluetooth, then start listening. */
-    private val listenForTiles: () -> Unit = {},
+    /** Device settings → Tiles: listen, stop, or say which. */
+    private val tiles: (Tiles) -> Unit = {},
     /** The chat the page shows, as its tap target, or null for none (notify/OnScreen.kt). */
     private val viewing: (String?) -> Unit = {},
 ) {
+    enum class Tiles { ON, OFF, STATE }
+
     interface Host {
         fun started(answer: StartPage.Answer, homeAddress: String?, awayUrl: String?)
         fun share(title: String?, text: String)
@@ -137,7 +139,9 @@ class PageBridge(
                 o.optLong("mount"), o.optLong("shot"), o.optLong("shown"), o.optString("by").take(8),
             )
             "location" -> trackLocation()
-            "tiles" -> listenForTiles()
+            "tiles" -> tiles(Tiles.ON)
+            "tiles_off" -> tiles(Tiles.OFF)
+            "tiles_state" -> tiles(Tiles.STATE)
             "watch" -> addWatch(false)
             "watch_update" -> addWatch(true)
             "viewing" -> viewing(o.optString("chat").takeIf(String::isNotEmpty)?.let(::assistTarget))
@@ -249,6 +253,11 @@ class PageBridge(
               };
               window.__jbrainTrackLocation = () => tell({ do: "location" });
               window.__jbrainListenTiles = () => tell({ do: "tiles" });
+              window.__jbrainTiles = {
+                state: () => tell({ do: "tiles_state" }),
+                on: () => tell({ do: "tiles" }),
+                off: () => tell({ do: "tiles_off" }),
+              };
               // The chat on screen, "" for none: its question needs no notification while it shows.
               window.__jbrainViewing = (chat) => tell({ do: "viewing", chat: String(chat ?? "") });
               window.__jbrainAddWatch = () => tell({ do: "watch" });
