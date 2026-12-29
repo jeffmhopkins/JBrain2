@@ -48,6 +48,13 @@ _SETTLED: dict[str, object] = {
 }
 
 
+@pytest.fixture(autouse=True)
+def _fresh_ratios(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The measured ratios are process-wide, and any router test that calls a model named "m"
+    # calibrates it; these tests read the default ratio, so each starts from none.
+    monkeypatch.setattr(prefill, "_ratio", {})
+
+
 # A tool round, captured on 2026-08-29: the same prompt as a previous turn plus a new tail,
 # so the KV cache carried 18,054 of its 22,561 tokens and the box had only 4,507 left to eat.
 # This is the ordinary shape of every round of an agent's tool loop, not an edge case.
