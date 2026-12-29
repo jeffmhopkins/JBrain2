@@ -1,6 +1,6 @@
 # Audio mixing for generated videos: loudness, riding, ducking, a limiter, and a check
 
-> **Status:** In progress · **Last verified:** 2026-12-28 — M0 measured, M1 and M2 built in one PR (`video/mix.py`, the `audio_check` column, the card's sound line); M3 is tuning real videos on the box · **Waves:** M0✅ M1✅ M2✅ M3◻️
+> **Status:** In progress · **Last verified:** 2026-12-29 — M0 measured, M1 and M2 built in one PR (`video/mix.py`, the `audio_check` column, the card's sound line); M3 is tuning real videos on the box · **Waves:** M0✅ M1✅ M2✅ M3◻️
 
 Jeff (2026-12-21): "We need to add audio effects for video generation capability. Specifically
 looking for compression, agc, ducking, mixing over time etc. This way we can generate a
@@ -189,14 +189,24 @@ fade-in. Now:
 - The recipes and `with_track` play the track again, back to back, for as long as the video
   outruns it, so the mix crossfades their repeats too. The slideshow's cut grid past the first
   play continues the track's bar spacing, which the bar-aligned seams keep close to in step.
-  Effects that react to the music's loudness and bands (`window.__audio`) read one play of the
-  file by video time, so past the first seam they follow the wrong part of the song.
+  Effects that react to the music's loudness and bands (`window.__audio`) read the master out
+  (below), so every repeat drives them as it is heard.
 
 **Several songs in one video (2026-12-28).** `video_assets more_audio` gathers up to five songs
-to follow the soundtrack, named `track2…` (beats, bars and `body_s` measured like the track; only
-the soundtrack's audio data drives a page's audio reactions). The recipes and `with_track` play
-them in turn and round again, a recipe's untold length runs through all of them (each join
-crossed inside the music), and the mix crosses each song into the next on its own bars.
+to follow the soundtrack, named `track2…` (beats, bars, `body_s` and its own audio data measured
+like the track). The recipes and `with_track` play them in turn and round again, a recipe's untold
+length runs through all of them (the spectrum's too, since 2026-12-29), and the mix crosses each
+song into the next on its own bars.
+
+**The master out (2026-12-29).** A page's audio reactions used to read the soundtrack's own
+analysis alone, so with two songs back to back the bars froze on the first song's last frame from
+the moment it ended, and jerv hand-rolled a spectrum in `run_python` that looked far less
+reactive (owner, on the box). Now `video/master.py` runs at build, right after the mix: unless the
+page plays only the soundtrack, once from 0 s, it decodes every `<audio>` element the page plays,
+sums them as the mix left them (start, media start, rate, volume, lane, fades) into one mono
+signal, and analyzes that as `audio/audio-data.js`. Beats, bars and sung lines are not found again
+in the mix: each song's own are laid out where the page plays it, two overlapping plays handing
+over halfway through their crossfade. A master that can't be made keeps the soundtrack's data.
 
 **M3, next:** real asks through the debug console (a narrated story over an ACE-Step track,
 an owner MP3 music video, a hand-written page), heard on the owner's phone, and carve if it

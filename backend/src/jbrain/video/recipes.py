@@ -341,7 +341,8 @@ def _length(
     if songs and assets.more_tracks and _track_s(assets.track) > 0:
         # Songs given to follow the track are meant to be heard: a show of pictures runs
         # through them all, as they play once the mix has crossed each join inside the music.
-        # A title card or a visualizer (which reads only the first song) stays on the track.
+        # So does a visualizer, whose bars read the master out of every song (`video.master`).
+        # A title card stays on the track.
         length = max(MIN_SECONDS, min(_songs_s(assets), MAX_SECONDS))
     elif (track_s := _track_s(assets.track)) > 0:
         length = max(MIN_SECONDS, min(track_s, AUTO_CAP_S))
@@ -1460,7 +1461,7 @@ def _spectrum(params: dict[str, object], assets: _Assets, f: _Frame) -> tuple[st
     kind, value = _color_or_picture(p, "background", assets)
     color = _colors(p, "color")
     title = p.text("title", limit=MAX_TITLE)
-    length, _ = _length(p, assets, DEFAULT_S)
+    length, _ = _length(p, assets, DEFAULT_S, songs=True)
     u = f.u
     bg_body, bg_js, root_bg = _background(kind, value, assets, f, length, dim=0.42)
     c1, c2 = color or ("#8ad8ff", "#b48cff")

@@ -144,10 +144,12 @@ BLOB_REFERENCES: tuple[BlobRef, ...] = (
                 "$.clips[*].sha256",
                 "$.track.sha256",
                 "$.track.audio_data_sha256",
+                "$.more_tracks[*].sha256",
+                "$.more_tracks[*].audio_data_sha256",
                 "$.narration[*].sha256",
             )
         ),
-        "a video's picture, clip, track, narration or audio data",
+        "a video's picture, clip, track (or a song after it), narration or audio data",
     ),
     # The pictures and clips a jerv turn's tool results showed the model, named only inside the
     # turn's replay record so the next turn can show them again (agent/history_replay.py).

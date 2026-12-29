@@ -1,6 +1,7 @@
 JBFX reference: `vendor/jb-fx.js`, loaded after gsap with
 `<script src="vendor/jb-fx.js"></script>`. Every helper is a pure function of t that follows
-the track when there is one. An option or name not listed here is ignored (a default plays
+the soundtrack when there is one: the whole mix as heard, every song, repeat and narration line
+on the page, so never analyze the audio yourself or paste a spectrum into the page. An option or name not listed here is ignored (a default plays
 instead) and check_video lists it under `JBFX issues`. Use JBFX for everything below; never
 redefine lerp, ease or noise or draw a scope or bars by hand. Drawers take `(ctx, t, {x, y, w, h, ...})` inside
 `JBFX.drawLoop(tl, (t) => ...)` on `JBFX.canvas(el)` (`glow(ctx, t, (ctx) => ..., {...})`); a

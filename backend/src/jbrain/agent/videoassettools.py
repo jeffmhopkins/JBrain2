@@ -38,6 +38,7 @@ from jbrain.agent.chat_images import (
     CrewReach,
     ImageTooLarge,
     UndecodableImage,
+    bare_id,
     crew_reach,
     id_prefix,
     image_dimensions,
@@ -344,7 +345,7 @@ def build_video_asset_handlers(
         try:
             picture_ids = _ids(arguments, "pictures", MAX_PICTURES)
             clip_ids = _ids(arguments, "clips", MAX_CLIPS)
-            audio_id = str(arguments.get("audio") or "").strip()
+            audio_id = bare_id(str(arguments.get("audio") or ""))
             more_given = arguments.get("more_audio") is not None
             more_ids = _ids(arguments, "more_audio", MAX_MORE_TRACKS)
             lines = _lines(arguments)
@@ -513,8 +514,9 @@ def build_video_asset_handlers(
 
     async def _track(source: _Source, ctx: ToolContext, *, number: int = 1) -> dict:
         """The manifest entry of a song: `track.<ext>` for the soundtrack, `track<number>`
-        for one that follows it. Only the soundtrack's audio data drives a page's audio
-        reactions, so only it is stored."""
+        for one that follows it. Each keeps its own audio data: the soundtrack's is a page's
+        when it plays that song alone, and a page that plays more is read from a master mixed
+        at build (`video.master`), which lays each song's sung lines out from its own."""
         path, sha, media_type, hint, sung = source
         if ctx.emit_progress is not None:
             ctx.emit_progress(0, 0, None, "Finding the track's beats and bars")
@@ -534,8 +536,7 @@ def build_video_asset_handlers(
             "media_type": media_type,
             **analysis.track_fields(),
         }
-        if number == 1:
-            entry["audio_data_sha256"] = await blobs.put(audio_data.to_js(analysis, sung))
+        entry["audio_data_sha256"] = await blobs.put(audio_data.to_js(analysis, sung))
         if sung:
             entry["lyric_lines"] = len(sung)
         # A bed whose music stops early reads as a full-length file everywhere else (owner,
@@ -642,7 +643,7 @@ def _ids(arguments: dict, name: str, cap: int) -> list[str]:
     items = re.split(r"[,\s]+", raw) if isinstance(raw, str) else raw
     if not isinstance(items, list) or not all(isinstance(i, str) for i in items):
         raise _Refused(f"`{name}` must be a list of ids.")
-    ids = [i.strip() for i in items if i.strip()]
+    ids = [bare_id(i) for i in items if bare_id(i)]
     if len(ids) > cap:
         raise _Refused(f"`{name}` takes at most {cap}; {len(ids)} were given.")
     return ids
@@ -983,8 +984,10 @@ def _summary(
     if manifest.get("more_tracks"):
         out.append(
             "Each song follows the one before it, back to back (the recipes play them in"
-            " order, then start over): the mix crossfades each join inside the music. Cuts and"
-            " narration timed on the bar follow the first song's bars."
+            " order, then start over): the mix crossfades each join inside the music. A page's"
+            " audio reactions (JBFX, JBAudio: bars, beats, lyrics) follow every song as it is"
+            " heard, so never analyze the audio yourself; a recipe's cuts and narration timed on"
+            " the bar follow the first song's bars."
         )
     if lines:
         shown = "; ".join(
