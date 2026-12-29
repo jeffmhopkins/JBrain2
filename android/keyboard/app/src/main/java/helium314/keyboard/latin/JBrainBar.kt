@@ -45,6 +45,8 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
     private val accent = JBrainAi.accent(context.prefs())
     private val transcribing = JBrainAi.transcribing(accent)
     private var suggesting = false
+    private var predicting = false
+    private var peeking = false
     private var stripShown = true
 
     private val tools = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
@@ -198,11 +200,29 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
     }
 
     /** The suggestion strip has words to offer (a word is being typed, or the cursor put on one):
-     * it shows instead, the mic on or not (owner, 2026-12-27). */
-    fun suggesting(now: Boolean) {
-        suggesting = now
+     * it shows instead, the mic on or not (owner, 2026-12-27). Next-word guesses after a space
+     * show instead too, as Gboard's do (owner, 2026-12-29), unless [predictionsGiveWay]. */
+    fun suggesting(words: Boolean, predictions: Boolean = false) {
+        suggesting = words
+        predicting = predictions
+        // A look at the bar over the guesses lasts until the next word is typed.
+        if (words) peeking = false
         draw()
     }
+
+    /** The strip's bar button: the bar over the next-word guesses, until a word is typed. */
+    fun peek() {
+        peeking = true
+        draw()
+    }
+
+    /** Whether the next-word guesses are what shows, the bar under them. */
+    fun predictionsShowing() = stripShown && !asking && predicting && !predictionsGiveWay()
+
+    /** The bar keeps its place over the guesses in an empty box (Gboard's toolbar does), while
+     * the mic is on or the box still hearing, and while it has a note to read. */
+    private fun predictionsGiveWay() = peeking || voice.state != JBrainVoice.State.OFF || voice.transcribing > 0 ||
+        voice.connecting || voice.note != null || ime.mInputLogic.mConnection.expectedSelectionStart <= 0
 
     /** The suggestion strip itself is up (not the emoji or clipboard strips in its place). */
     fun stripShown(now: Boolean) {
@@ -215,7 +235,7 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
     fun draw() {
         val live = voice.state != JBrainVoice.State.OFF
         // Suggestions take its place, mic on or not, except while the Ask box is typed in: they would hide it.
-        visibility = if (stripShown && (asking || !suggesting)) VISIBLE else GONE
+        visibility = if (stripShown && (asking || (!suggesting && !predictionsShowing()))) VISIBLE else GONE
         val note = voice.note
         if (toolNote.text?.toString() != note) toolNote.text = note
         toolNote.visibility = if (note != null) VISIBLE else GONE

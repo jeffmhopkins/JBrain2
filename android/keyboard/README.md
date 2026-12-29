@@ -23,7 +23,24 @@ Each is marked `JBrain Keyboard` where it is made.
 - `RichInputMethodManager.kt` `updateShortcutIme`: where the JBrain app can't hear in the keyboard
   (an older app), the mic key opens JBrain voice typing (`com.jbrain.app/.dictate.DictateIme`)
   ahead of any other voice input that is on.
-- `Defaults.kt`: key borders and the emoji key on, closer to Gboard.
+- `Defaults.kt`: key borders and the emoji key on, closer to Gboard; "Always use middle suggestion"
+  on, so the typed word stays in the strip's middle (or beside a correction) to be kept as typed.
+- Emoji suggestions, as Gboard's: `JBrainEmoji.kt` (new) looks the typed word (or, when it has
+  none, the word a space would enter) up in `assets/jbrain/emoji_en.tsv` and puts up to three emoji
+  in the suggestions from index 3 on, the strip's right-hand slot, the rest under the long press;
+  picking one puts it in the word's place, as upstream's emoji suggestions do. Hooked in at
+  `Suggest.kt` (typing and swiping), under Text correction → Emoji suggestions, English only.
+  `emoji/build_emoji_words.py` builds the list from emojibase-data's English tags (MIT, from
+  Unicode CLDR's annotations; both licenses packed as `jbrain/emoji_en_LICENSE.txt`): a word's
+  emoji by how closely it names them, then how often people send them, with a short hand-ordered
+  list for words like happy and love, and none for words as common as "the". Upstream's emoji
+  dictionaries are a download the keyboard (no internet permission) never makes.
+- Next-word guesses after a space, as Gboard's: `SuggestionStripView.setSuggestions` and
+  `JBrainBar.suggesting` let the predictions take the JBrain bar's place too (it gave way only to a
+  word being typed), except in an empty box, while the mic is on or the box still hearing, and
+  while the bar has a note up. The strip's left key (`suggestions_strip_toolbar_key`, unused in
+  this toolbar mode) shows `jbrain_ic_bar` over the guesses and brings the bar back until the next
+  word is typed (`JBrainBar.peek`).
 - `donottranslate.xml`: the name, JBrain Keyboard.
 - `AndroidManifest.xml`: sees the JBrain app and its swipe provider (package visibility).
 - Voice typing inside the keyboard, as Gboard's mic key does it: `JBrainVoice.kt` (new) records

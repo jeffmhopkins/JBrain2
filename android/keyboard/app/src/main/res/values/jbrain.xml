@@ -7,6 +7,7 @@
     <string name="jbrain_ai_buttons">Voice and AI buttons</string>
     <string name="jbrain_voice_typing">Voice typing</string>
     <string name="jbrain_ask">Ask</string>
+    <string name="jbrain_show_bar">Show the JBrain bar</string>
     <string name="jbrain_ask_description">Ask: say what to do with the highlighted text</string>
     <string name="jbrain_ask_close">Close Ask</string>
     <string name="jbrain_ask_send">Rewrite</string>

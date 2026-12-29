@@ -28,6 +28,7 @@ import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.settings.SettingsValuesForSuggestion
 import helium314.keyboard.latin.utils.AutoCorrectionUtils
 import helium314.keyboard.latin.utils.JBrainCleverSwipe
+import helium314.keyboard.latin.utils.JBrainEmoji
 import helium314.keyboard.latin.utils.JBrainFutoSwipe
 import helium314.keyboard.latin.utils.JniUtils
 import helium314.keyboard.latin.utils.Log
@@ -173,6 +174,10 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
                         Dictionary.DICTIONARY_USER_TYPED, SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE)
                 )
             }
+        }
+        if (!resultsArePredictions) {
+            // JBrain Keyboard: the typed word's emoji, or the correction's when it has none.
+            offerEmoji(suggestionsList, typedWordString.takeIf { it.isNotEmpty() }, suggestionsList.getOrNull(1)?.word)
         }
         val isTypedWordValid = firstOccurrenceOfTypedWordInSuggestions > -1 || (!resultsArePredictions && !allowsToBeAutoCorrected)
         return SuggestedWords(suggestionsList, suggestionResults.rawSuggestions, typedWordInfo,
@@ -379,9 +384,20 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
             suggestionsContainer
         }
 
+        offerEmoji(suggestionsList, pseudoTypedWordInfo?.word, suggestionsList.firstOrNull()?.word)
         val autocorrectCapitalization = addCapitalizedSuggestion && Settings.getValues().mAutoCorrectCapitalizedSuggestion && isCorrectionEnabled && !wordComposer.isCursorFrontOrMiddleOfComposingWord
         return SuggestedWords(suggestionsList, suggestionResults.rawSuggestions, pseudoTypedWordInfo, true,
             autocorrectCapitalization, false, inputStyle, sequenceNumber)
+    }
+
+    private fun offerEmoji(suggestions: MutableList<SuggestedWordInfo>, vararg words: String?) {
+        if (!Settings.getValues().mSuggestEmojis) return
+        val app = App.getApp() ?: return
+        val locale = mDictionaryFacilitator.mainLocale
+        val emoji = words.firstNotNullOfOrNull { word ->
+            word?.let { JBrainEmoji.forWord(app, it, locale) }?.takeIf { it.isNotEmpty() }
+        } ?: return
+        JBrainEmoji.place(suggestions, emoji.map { getEmojiDefaultVersion(it) })
     }
 
     private fun useDefaultEmojiSkinTone(suggestionsList: ArrayList<SuggestedWordInfo>) {
