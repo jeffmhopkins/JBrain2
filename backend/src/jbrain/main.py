@@ -481,6 +481,7 @@ from jbrain.theme_backgrounds import NIGHTLY_SPEC as THEME_BACKGROUNDS_SPEC
 from jbrain.theme_backgrounds import BackgroundPainter, SqlPictureRows
 from jbrain.theme_store import ThemeStore
 from jbrain.tile_trackers.listener import BoxListener, RadioHold, run_tile_listener_loop
+from jbrain.tile_trackers.phone_ring import RingChallenges
 from jbrain.tile_trackers.places import TilePlaces, home_spot
 from jbrain.tile_trackers.ring import TileRinger
 from jbrain.tile_trackers.sightings import SqlSightings
@@ -930,6 +931,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # offline backfill (up to MAX_BATCH=100 fixes in one POST) is accepted at
         # once. A flooding device still 429s and backs off; one token per fix.
         app.state.location_rate_limiter = TokenBucket(capacity=120, refill_per_sec=1.0)
+        # Rings from the phone, counted at each found Tile: a ceiling, not a pace.
+        app.state.phone_ring_limiter = TokenBucket(capacity=20, refill_per_sec=60 / 3600)
+        app.state.tile_ring_challenges = RingChallenges()
         # The phone sends its trail in a few batches each time the box answers it; a phone whose
         # line keeps dropping may connect every minute, and still fits.
         app.state.phone_trail = PhoneTrail(maker=maker, ctx=SYSTEM_CTX)

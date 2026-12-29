@@ -20,7 +20,7 @@ Crucially, `spouse` appears in *both* the `FUNCTIONAL_PREDICATES` set and belong
 
 ### Why dropping the object-person mention compounds the predicate gap
 
-The lapse has two layers. Layer one: the object party (Celine, in the original example) is frequently extracted as a bare `value_json` string rather than as a `mentions` entry with `{name, kind, surface_text}`. Without a mention, there is no entity node in the graph; without an entity node, `object_entity_ref` cannot point to a resolved row; without a resolved row, no inverse fact can ever be attached to that party's fact stream. Layer two: even when the object party *is* correctly mentioned, the pipeline emits no reciprocal edge.
+The lapse has two layers. Layer one: the object party (Odette, in the original example) is frequently extracted as a bare `value_json` string rather than as a `mentions` entry with `{name, kind, surface_text}`. Without a mention, there is no entity node in the graph; without an entity node, `object_entity_ref` cannot point to a resolved row; without a resolved row, no inverse fact can ever be attached to that party's fact stream. Layer two: even when the object party *is* correctly mentioned, the pipeline emits no reciprocal edge.
 
 The severity of layer one varies by relation type. For symmetric relations the missing inverse edge has the *same predicate* — so a single-fact gap is recoverable if the object person is at least mentioned and the prompt later learns to emit the reverse edge using the same predicate name. For asymmetric relations the inverse predicate is *different*: a note that says "Sam's boss is Dana" and the system emits only `Sam.worksFor → Dana` leaves the system unable to infer `Dana.manages → Sam` even in principle without knowing that `worksFor` inverts to `manages`. The inverse-predicate gap is therefore hardest to close for asymmetric relations, because naming it requires relational ontology the prompt currently does not carry.
 
@@ -51,7 +51,7 @@ The system prompt's canonical predicate guidance (lines 47–57 of `prompt.py`) 
 
 ### Case 1 — Spouse (Symmetric): first-person subject
 
-**Note:** `"Jeff is married to Celine Hopkins."`
+**Note:** `"Jeff is married to Odette Hopkins."`
 
 **relation_type:** Symmetric
 
@@ -67,8 +67,8 @@ The system prompt's canonical predicate guidance (lines 47–57 of `prompt.py`) 
       "predicate": "spouse",
       "qualifier": "",
       "kind": "relationship",
-      "statement": "Jeff is married to Celine Hopkins.",
-      "value_json": {"spouse": "Celine Hopkins"},
+      "statement": "Jeff is married to Odette Hopkins.",
+      "value_json": {"spouse": "Odette Hopkins"},
       "assertion": "asserted",
       "entity_ref": "Jeff",
       "object_entity_ref": null,
@@ -80,7 +80,7 @@ The system prompt's canonical predicate guidance (lines 47–57 of `prompt.py`) 
 }
 ```
 
-*Lapse: Celine has no mention entry; `object_entity_ref` is null (bare string in `value_json` instead); no reciprocal edge.*
+*Lapse: Odette has no mention entry; `object_entity_ref` is null (bare string in `value_json` instead); no reciprocal edge.*
 
 **expected_extraction:**
 
@@ -88,18 +88,18 @@ The system prompt's canonical predicate guidance (lines 47–57 of `prompt.py`) 
 {
   "mentions": [
     {"name": "Jeff",   "kind": "Person", "surface_text": "Jeff"},
-    {"name": "Celine Hopkins", "kind": "Person", "surface_text": "Celine Hopkins"}
+    {"name": "Odette Hopkins", "kind": "Person", "surface_text": "Odette Hopkins"}
   ],
   "facts": [
     {
       "predicate": "spouse",
       "qualifier": "",
       "kind": "relationship",
-      "statement": "Jeff's spouse is Celine Hopkins.",
+      "statement": "Jeff's spouse is Odette Hopkins.",
       "value_json": null,
       "assertion": "asserted",
       "entity_ref": "Jeff",
-      "object_entity_ref": "Celine Hopkins",
+      "object_entity_ref": "Odette Hopkins",
       "temporal": null,
       "domain": "general",
       "confidence": 0.95
@@ -108,10 +108,10 @@ The system prompt's canonical predicate guidance (lines 47–57 of `prompt.py`) 
       "predicate": "spouse",
       "qualifier": "",
       "kind": "relationship",
-      "statement": "Celine Hopkins's spouse is Jeff.",
+      "statement": "Odette Hopkins's spouse is Jeff.",
       "value_json": null,
       "assertion": "asserted",
-      "entity_ref": "Celine Hopkins",
+      "entity_ref": "Odette Hopkins",
       "object_entity_ref": "Jeff",
       "temporal": null,
       "domain": "general",
@@ -121,9 +121,9 @@ The system prompt's canonical predicate guidance (lines 47–57 of `prompt.py`) 
 }
 ```
 
-*The inverse predicate is identical (`spouse`) because the relation is symmetric. Both Jeff and Celine are functional on `spouse`, so each edge participates in supersession.*
+*The inverse predicate is identical (`spouse`) because the relation is symmetric. Both Jeff and Odette are functional on `spouse`, so each edge participates in supersession.*
 
-**why_it_matters:** The `spouse` predicate is in `FUNCTIONAL_PREDICATES`, meaning the system enforces "one current spouse" — but only for the subject. Celine's side of the marriage is invisible to the graph; a query for Celine's current spouse returns nothing even though the information is in the corpus.
+**why_it_matters:** The `spouse` predicate is in `FUNCTIONAL_PREDICATES`, meaning the system enforces "one current spouse" — but only for the subject. Odette's side of the marriage is invisible to the graph; a query for Odette's current spouse returns nothing even though the information is in the corpus.
 
 ---
 

@@ -94,7 +94,7 @@ async def test_run_editor_turn_returns_prose_when_no_tool_used() -> None:
         ToolRegistry([]),
         OWNER,
         article_id="a1",
-        article_title="Celine",
+        article_title="Odette",
         topic_title="Outdated",
         posts=[_post("owner", "explain the Globex claim")],
     )
@@ -109,7 +109,7 @@ async def test_run_editor_turn_none_on_empty_prose_and_no_lever() -> None:
         ToolRegistry([]),
         OWNER,
         article_id="a1",
-        article_title="Celine",
+        article_title="Odette",
         topic_title="Outdated",
         posts=[_post("owner", "hi")],
     )
@@ -207,7 +207,7 @@ async def test_run_editor_turn_chip_only_when_lever_fires_with_empty_prose() -> 
         registry,
         OWNER,
         article_id="a1",
-        article_title="Celine",
+        article_title="Odette",
         topic_title="Outdated",
         posts=[_post("owner", "she left")],
     )
@@ -223,7 +223,7 @@ async def test_run_editor_turn_none_without_posts() -> None:
         ToolRegistry([]),
         OWNER,
         article_id="a1",
-        article_title="Celine",
+        article_title="Odette",
         topic_title="Empty",
         posts=[],
     )

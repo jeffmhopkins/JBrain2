@@ -23,11 +23,15 @@ class PageBridge(
     private val trackLocation: () -> Unit,
     /** Add a watch, or with `true` Update the watch. */
     private val addWatch: (update: Boolean) -> Unit,
-    /** Ask for leave to hear the owner's Tiles over Bluetooth, then start listening. */
-    private val listenForTiles: () -> Unit = {},
+    /** Device settings → Tiles: listen, stop, or say which. */
+    private val tiles: (Tiles) -> Unit = {},
+    /** Ring the owner's Tile with this id from the phone. */
+    private val ringTile: (String) -> Unit = {},
     /** The chat the page shows, as its tap target, or null for none (notify/OnScreen.kt). */
     private val viewing: (String?) -> Unit = {},
 ) {
+    enum class Tiles { ON, OFF, STATE }
+
     interface Host {
         fun started(answer: StartPage.Answer, homeAddress: String?, awayUrl: String?)
         fun share(title: String?, text: String)
@@ -137,7 +141,10 @@ class PageBridge(
                 o.optLong("mount"), o.optLong("shot"), o.optLong("shown"), o.optString("by").take(8),
             )
             "location" -> trackLocation()
-            "tiles" -> listenForTiles()
+            "tiles" -> tiles(Tiles.ON)
+            "tiles_off" -> tiles(Tiles.OFF)
+            "tiles_state" -> tiles(Tiles.STATE)
+            "tiles_ring" -> o.optString("id").takeIf { TILE_ID.matches(it) }?.let(ringTile)
             "watch" -> addWatch(false)
             "watch_update" -> addWatch(true)
             "viewing" -> viewing(o.optString("chat").takeIf(String::isNotEmpty)?.let(::assistTarget))
@@ -161,6 +168,7 @@ class PageBridge(
 
     companion object {
         private const val NAME = "jbrainApp"
+        private val TILE_ID = Regex("^[0-9A-Za-z_-]{1,64}$")
 
         /** Only a chat, in the tap-target grammar: the page can steer the app nowhere a notification couldn't. */
         internal fun assistTarget(chat: String) = "chat:$chat".takeIf(Tapped::allowed)
@@ -249,6 +257,12 @@ class PageBridge(
               };
               window.__jbrainTrackLocation = () => tell({ do: "location" });
               window.__jbrainListenTiles = () => tell({ do: "tiles" });
+              window.__jbrainTiles = {
+                state: () => tell({ do: "tiles_state" }),
+                on: () => tell({ do: "tiles" }),
+                off: () => tell({ do: "tiles_off" }),
+                ring: (id) => tell({ do: "tiles_ring", id: String(id) }),
+              };
               // The chat on screen, "" for none: its question needs no notification while it shows.
               window.__jbrainViewing = (chat) => tell({ do: "viewing", chat: String(chat ?? "") });
               window.__jbrainAddWatch = () => tell({ do: "watch" });

@@ -342,7 +342,7 @@ the single carrier of "was a clock stated", which is what `all_day` reads.
 - **Relationship object binding is deterministic [decided: a pipeline net, not
   the model's job]**: a `relationship` fact's value IS its object node, so the
   property must render the object entity's NAME, never the statement sentence
-  it's buried in (`spouse → "I have a wife Celine Hopkins."` is the bug). The
+  it's buried in (`spouse → "I have a wife Odette Hopkins."` is the bug). The
   model sets `object_entity_ref` inconsistently — sometimes naming the object,
   sometimes folding it into the statement, sometimes near-missing the mention —
   and that run-to-run flip swings an edge between linked and unlinked across

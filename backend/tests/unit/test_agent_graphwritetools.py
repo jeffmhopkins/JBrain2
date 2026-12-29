@@ -845,7 +845,7 @@ def test_no_end_is_the_common_case_and_changes_nothing() -> None:
 
 
 def test_a_declared_value_predicate_takes_its_object_literally() -> None:
-    """The Sammy bug. `object` is one string doing two jobs and the model writes a name
+    """The Pippa bug. `object` is one string doing two jobs and the model writes a name
     for both, so a literal that happened to equal a resolved surface silently became an
     edge — an entity's own nickname became a self-edge, and the display projection then
     had no name fact to read. The registry already knows which predicates take an edge:
@@ -875,16 +875,16 @@ def test_a_handle_still_addresses_an_entity_under_a_value_predicate() -> None:
     handle = gw.Handle(
         handle="e1",
         entity=gw.ResolvedEntity(id=gw.uuid.uuid4(), subject_id=None),
-        surface="Sammy",
+        surface="Pippa",
         kind="Person",
-        name="Celine Kitina Hopkins",
+        name="Odette Maren Hopkins",
         domain="general",
         visible=True,
     )
     writer._remember(handle)
     assert writer.lookup("e1", by_name=False) is handle
-    assert writer.lookup("Sammy", by_name=False) is None
-    assert writer.lookup("Sammy", by_name=True) is handle
+    assert writer.lookup("Pippa", by_name=False) is None
+    assert writer.lookup("Pippa", by_name=True) is handle
 
 
 # --- the correction-note elevation --------------------------------------------

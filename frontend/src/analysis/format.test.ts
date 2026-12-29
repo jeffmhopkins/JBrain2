@@ -129,24 +129,24 @@ describe("fmtQuantity / factValue imperial display", () => {
 
   it("name.* facts stored under the backend's other name keys render the bare name", () => {
     // entities._NAME_VALUE_KEYS also accepts fullname/alias/text; a name fact
-    // under those shapes must not fall through to "Full name Celine Kitina Hopkins.".
-    expect(factValue(fact({ fullname: "Celine Kitina Hopkins" }))).toBe("Celine Kitina Hopkins");
-    expect(factValue(fact({ alias: "Sammy" }))).toBe("Sammy");
-    expect(factValue(fact({ text: "Sammy" }))).toBe("Sammy");
+    // under those shapes must not fall through to "Full name Odette Maren Hopkins.".
+    expect(factValue(fact({ fullname: "Odette Maren Hopkins" }))).toBe("Odette Maren Hopkins");
+    expect(factValue(fact({ alias: "Pippa" }))).toBe("Pippa");
+    expect(factValue(fact({ text: "Pippa" }))).toBe("Pippa");
   });
 
   it("a relationship edge renders its object entity name, never the statement", () => {
-    // The 'spouse → "I have a wife Celine Hopkins."' report: the value IS the
+    // The 'spouse → "I have a wife Odette Hopkins."' report: the value IS the
     // linked object node, so a resolved object name wins over the prose.
     const spouse: FactOut = {
       ...fact(null),
       predicate: "spouse",
       kind: "relationship",
-      statement: "I have a wife Celine Hopkins.",
-      object_entity_id: "ent-celine",
-      object_entity_name: "Celine Hopkins",
+      statement: "I have a wife Odette Hopkins.",
+      object_entity_id: "ent-odette",
+      object_entity_name: "Odette Hopkins",
     };
-    expect(factValue(spouse)).toBe("Celine Hopkins");
+    expect(factValue(spouse)).toBe("Odette Hopkins");
   });
 
   it("a date-valued fact (scheduledTime) renders the time, not the sentence", () => {

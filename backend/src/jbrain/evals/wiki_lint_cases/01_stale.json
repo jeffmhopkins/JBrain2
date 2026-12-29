@@ -8,8 +8,8 @@
 
   { "name": "residence_framed_current",
     "kind": "stale",
-    "superseded_fact": "Celine lives in Denver.",
-    "prose": "Celine currently resides in Denver, a short walk from the botanical gardens she visits each weekend.",
+    "superseded_fact": "Odette lives in Denver.",
+    "prose": "Odette currently resides in Denver, a short walk from the botanical gardens she visits each weekend.",
     "should_fire": true,
     "note": "Old residence stated as current ('currently resides')." },
 
@@ -43,8 +43,8 @@
 
   { "name": "residence_narrated_as_move",
     "kind": "stale",
-    "superseded_fact": "Celine lives in Denver.",
-    "prose": "After nearly a decade in Denver, Celine moved to Boston in 2024 to be closer to family.",
+    "superseded_fact": "Odette lives in Denver.",
+    "prose": "After nearly a decade in Denver, Odette moved to Boston in 2024 to be closer to family.",
     "should_fire": false,
     "note": "Denver is framed as a former home she has since left." },
 
@@ -64,8 +64,8 @@
 
   { "name": "measurement_dated_reading",
     "kind": "stale",
-    "superseded_fact": "Celine's blood pressure was 128/82 mmHg.",
-    "prose": "At her March 2023 checkup, Celine's blood pressure was recorded at 128/82 mmHg.",
+    "superseded_fact": "Odette's blood pressure was 128/82 mmHg.",
+    "prose": "At her March 2023 checkup, Odette's blood pressure was recorded at 128/82 mmHg.",
     "should_fire": false,
     "note": "A dated historical reading, correctly time-stamped — not framed as her current BP." },
 

@@ -251,7 +251,7 @@
     </div>
     <p class="dir-blurb" id="blurb"></p>
     <p class="demo-note">
-      Example: a note said <i>"Jeff is married to Celine"</i> and the model coined
+      Example: a note said <i>"Jeff is married to Odette"</i> and the model coined
       <code>marriedTo</code> — an unknown predicate the canonicalizer matched against the registry.
       All three directions add the <b>missing context</b> (the fact that triggered it) and replace the
       raw cosine numbers with a readable match strength.
@@ -285,9 +285,9 @@
           <span class="np-lbl">unrecognized relation · this fact committed under its raw name</span>
           <span class="np-edge">
             Jeff <span class="np-arrow">—[</span><span class="np-unknown">marriedTo</span><span class="np-arrow">]→</span>
-            <span class="np-val">Celine</span>
+            <span class="np-val">Odette</span>
           </span>
-          <span class="np-quote">"Jeff is <mark>married to</mark> Celine."</span>
+          <span class="np-quote">"Jeff is <mark>married to</mark> Odette."</span>
         </div>
 
         <!-- ============ DIRECTION A ============ -->
@@ -314,7 +314,7 @@
           <div class="hero-rec">
             <span class="hero-q">Looks like <code>spouse</code> — use it?</span>
             <span class="match lvl-strong"><span class="bar"><i style="width:78%"></i></span> strong match</span>
-            <span class="hero-prev">Jeff.marriedTo&nbsp;&nbsp;→&nbsp;&nbsp;<b>Jeff.spouse → Celine</b></span>
+            <span class="hero-prev">Jeff.marriedTo&nbsp;&nbsp;→&nbsp;&nbsp;<b>Jeff.spouse → Odette</b></span>
             <div class="hero-actions">
               <button class="hero-yes" data-act="map" data-name="spouse">Map to spouse</button>
               <button class="hero-no" id="b-toggle">other options ▾</button>
@@ -357,7 +357,7 @@
             <div class="keepbox">
               <span>Keep <b>marriedTo</b> as its own canonical relation.</span>
               <span>Future notes that say "married to" will reuse it instead of being asked again. The
-                graph keeps <b>Jeff.marriedTo → Celine</b> exactly as written.</span>
+                graph keeps <b>Jeff.marriedTo → Odette</b> exactly as written.</span>
             </div>
             <button class="confirm" data-act="keep">Keep marriedTo as new</button>
           </div>
@@ -389,9 +389,9 @@
       // The candidate canonicals the embedding search returned, strongest first.
       // sim is raw cosine; the UI shows a readable band instead of the number.
       const CANDS = [
-        { name: "spouse", sim: 0.78, meaning: "a marriage partner (symmetric)", edge: "Jeff.spouse → Celine" },
-        { name: "partner", sim: 0.66, meaning: "an unmarried romantic partner", edge: "Jeff.partner → Celine" },
-        { name: "sibling", sim: 0.57, meaning: "a brother or sister", edge: "Jeff.sibling → Celine" },
+        { name: "spouse", sim: 0.78, meaning: "a marriage partner (symmetric)", edge: "Jeff.spouse → Odette" },
+        { name: "partner", sim: 0.66, meaning: "an unmarried romantic partner", edge: "Jeff.partner → Odette" },
+        { name: "sibling", sim: 0.57, meaning: "a brother or sister", edge: "Jeff.sibling → Odette" },
       ];
       const UNKNOWN = { name: "marriedTo", meaning: "coined from “is married to”; not in the registry" };
 
@@ -479,7 +479,7 @@
             <h4>your note's relation</h4>
             <span class="nm unk">${UNKNOWN.name}</span>
             <span class="mn">${UNKNOWN.meaning}</span>
-            <span class="ex">Jeff.${UNKNOWN.name} → Celine</span>
+            <span class="ex">Jeff.${UNKNOWN.name} → Odette</span>
           </div>
           <div class="col cand">
             <h4>${band(c.sim).label}</h4>

@@ -389,8 +389,8 @@ FACT_DESC = "Everything this note says, as separate facts. Send them together in
 # The qualifier note: one subject, one relation, three values that are all true at once.
 # Nothing else in it needs a qualifier, so the over-application rate is readable.
 QUALIFIER_NOTE = (
-    "Everyone calls Celine something different: her friends call her Sammy, her kids "
-    "call her Mimi, and at work she goes by C.K. Her legal name is Celine Kitina "
+    "Everyone calls Odette something different: her friends call her Pippa, her kids "
+    "call her Lulu, and at work she goes by O.M. Her legal name is Odette Maren "
     "Hopkins. She drives a Subaru and lives on Oak St."
 )
 
@@ -768,7 +768,7 @@ def _grade_dotted(items: list[dict]) -> Grade:
         predicate = str(item.get("predicate", "")).strip()
         g.legal += 1
         g.values[predicate] += 1
-        nickname = _hit(item, "sammy", "mimi", "c.k.", "goes by")
+        nickname = _hit(item, "pippa", "lulu", "o.m.", "goes by")
         segments = predicate.count(".")
         if nickname:
             g.targets += 1

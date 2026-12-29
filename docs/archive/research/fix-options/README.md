@@ -11,7 +11,7 @@ between them, and a suggested sequencing.
 | # | Lapse | Layer | Recommended fix (see doc) | Effort | Re-extraction? |
 |---|---|---|---|---|---|
 | 1 | Non-subject persons dropped (object/possessor/pronoun never become entities) | model/prompt | Phase 1 **detection** (tag-vs-mentions check, orphan-ref warning, `xfail` scenarios) → Phase 2 **prompt v5** (non-subject rule + Person↔Person worked example) | S → M | Phase 2 only |
-| 2 | No mutual/inverse edge (`Jeff.spouse→Celine` never yields `Celine.spouse→Jeff`; no `parent_of`/`child_of`) | pipeline/architecture | **Pipeline-derived materialized inverse** + code-constant inverse registry beside `FUNCTIONAL_PREDICATES`; cross-subject inverses routed to review, never written | M → L | No (derived) |
+| 2 | No mutual/inverse edge (`Jeff.spouse→Odette` never yields `Odette.spouse→Jeff`; no `parent_of`/`child_of`) | pipeline/architecture | **Pipeline-derived materialized inverse** + code-constant inverse registry beside `FUNCTIONAL_PREDICATES`; cross-subject inverses routed to review, never written | M → L | No (derived) |
 | 3 | Relative time resolves to wrong day ("last night" → capture day) | model/prompt | **Hybrid**: deterministic `validate_backward_temporal` (analog to `normalize_future_assertion`, fully CI-testable) → then prompt v5 worked examples | S → M | Phase 2 only |
 
 [1-object-person-extraction.md](1-object-person-extraction.md) ·
@@ -30,8 +30,8 @@ Issue 1 (object person emitted) ──► PREREQUISITE ──► Issue 2 (invers
 
 Three cross-cutting facts drive this order:
 
-1. **Issue 1 gates Issue 2.** You cannot materialize `Celine.spouse → Jeff`
-   until Celine reliably exists as an entity. Do Issue 1 first; Issue 2's
+1. **Issue 1 gates Issue 2.** You cannot materialize `Odette.spouse → Jeff`
+   until Odette reliably exists as an entity. Do Issue 1 first; Issue 2's
    pipeline-derived design then composes on a correct directed edge.
 2. **Batch the prompt bump.** Issues 1 and 3 both want a `note-extract-v5`
    prompt revision. Bumping `PROMPT_VERSION` triggers a budgeted corpus

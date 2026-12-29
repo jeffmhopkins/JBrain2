@@ -271,17 +271,17 @@ async def test_reproject_ignores_a_negated_name_fact(
     (here a `name.preferred`, which would outrank the asserted `name.full` by
     precedence if counted) must be excluded, so the asserted name still wins."""
     note = await seed_note(maker)
-    e = await seed_entity(maker, name="Sammy")
+    e = await seed_entity(maker, name="Pippa")
     await seed_fact(
         maker, entity_id=e, note_id=note, predicate="name.full",
-        statement="full name", value_json={"value": "Celine Hopkins"},
+        statement="full name", value_json={"value": "Odette Hopkins"},
     )  # fmt: skip
     await seed_fact(
         maker, entity_id=e, note_id=note, predicate="name.preferred",
         statement="not called Sam", assertion="negated", value_json={"value": "Sam"},
     )  # fmt: skip
     async with scoped_session(maker, SYSTEM_CTX) as s:
-        assert await reproject_canonical_name(s, uuid.UUID(e)) == "Celine Hopkins"
+        assert await reproject_canonical_name(s, uuid.UUID(e)) == "Odette Hopkins"
 
 
 async def test_reproject_does_not_project_a_negated_only_name(
@@ -290,7 +290,7 @@ async def test_reproject_does_not_project_a_negated_only_name(
     """An entity whose only name fact is negated has no positive name to
     project, so the existing canonical_name is left untouched."""
     note = await seed_note(maker)
-    e = await seed_entity(maker, name="Sammy")
+    e = await seed_entity(maker, name="Pippa")
     await seed_fact(
         maker, entity_id=e, note_id=note, predicate="name.full",
         statement="not Bob", assertion="negated", value_json={"value": "Bob"},
@@ -300,7 +300,7 @@ async def test_reproject_does_not_project_a_negated_only_name(
         name = (
             await s.execute(text("SELECT canonical_name FROM app.entities WHERE id = :i"), {"i": e})
         ).scalar_one()
-    assert name == "Sammy"
+    assert name == "Pippa"
 
 
 async def test_corroboration_counts_only_asserted_facts(

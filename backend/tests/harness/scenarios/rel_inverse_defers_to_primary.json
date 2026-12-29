@@ -1,20 +1,20 @@
 {
   "name": "a derived reciprocal never auto-overwrites a primary fact",
-  "description": "Celine already has a PRIMARY spouse edge (-> Aldo) from her own note. A later note 'Jeff married Celine' would reflect a derived Celine.spouse -> Jeff, which on the functional key would supersede the primary. The derived-defers-to-primary rule forbids that (docs/research/fix-options/2): the primary stays active and the reflection parks in pending_review, reported on the result line of the fact whose reciprocal was refused \u2014 the reflection is a row the model never named, so it has no result line of its own. ONE CHANNEL (AGENT_INGEST_REWRITE R1b): the harness IS the note conversation, and a conversation's write path no longer files a review card \u2014 `decide()` reports the hold back in the tool result and the AGENT settles it, by re-reading the note or by asking the owner. So the count is 0 and the ROW STATUSES above are the whole assertion, which is exactly the point: `decide()`'s authority over what LANDS is untouched, only who is told moved.",
+  "description": "Odette already has a PRIMARY spouse edge (-> Aldo) from her own note. A later note 'Jeff married Odette' would reflect a derived Odette.spouse -> Jeff, which on the functional key would supersede the primary. The derived-defers-to-primary rule forbids that (docs/research/fix-options/2): the primary stays active and the reflection parks in pending_review, reported on the result line of the fact whose reciprocal was refused \u2014 the reflection is a row the model never named, so it has no result line of its own. ONE CHANNEL (AGENT_INGEST_REWRITE R1b): the harness IS the note conversation, and a conversation's write path no longer files a review card \u2014 `decide()` reports the hold back in the tool result and the AGENT settles it, by re-reading the note or by asking the owner. So the count is 0 and the ROW STATUSES above are the whole assertion, which is exactly the point: `decide()`'s authority over what LANDS is untouched, only who is told moved.",
   "steps": [
     {
       "domain": "general",
       "created_at": "2026-03-01T12:00:00-06:00",
-      "body": "Celine's spouse is Aldo.",
+      "body": "Odette's spouse is Aldo.",
       "extraction": {
-        "title": "Celine and Aldo",
-        "tags": ["celine", "aldo"],
+        "title": "Odette and Aldo",
+        "tags": ["odette", "aldo"],
         "mentions": [
-          {"name": "Celine", "kind": "Person", "surface_text": "Celine"},
+          {"name": "Odette", "kind": "Person", "surface_text": "Odette"},
           {"name": "Aldo", "kind": "Person", "surface_text": "Aldo"}
         ],
         "facts": [
-          {"predicate": "spouse", "qualifier": "", "kind": "relationship", "statement": "Celine's spouse is Aldo.", "value_json": null, "assertion": "asserted", "entity_ref": "Celine", "object_entity_ref": "Aldo", "temporal": {"phrase": "", "resolved_start": "2026-03-01T00:00:00-06:00", "resolved_end": null, "precision": "day"}, "domain": "general", "confidence": 0.95}
+          {"predicate": "spouse", "qualifier": "", "kind": "relationship", "statement": "Odette's spouse is Aldo.", "value_json": null, "assertion": "asserted", "entity_ref": "Odette", "object_entity_ref": "Aldo", "temporal": {"phrase": "", "resolved_start": "2026-03-01T00:00:00-06:00", "resolved_end": null, "precision": "day"}, "domain": "general", "confidence": 0.95}
         ],
         "temporal_tokens": []
       }
@@ -22,16 +22,16 @@
     {
       "domain": "general",
       "created_at": "2026-06-01T12:00:00-06:00",
-      "body": "Jeff married Celine.",
+      "body": "Jeff married Odette.",
       "extraction": {
-        "title": "Jeff and Celine",
-        "tags": ["jeff", "celine"],
+        "title": "Jeff and Odette",
+        "tags": ["jeff", "odette"],
         "mentions": [
           {"name": "Jeff", "kind": "Person", "surface_text": "Jeff"},
-          {"name": "Celine", "kind": "Person", "surface_text": "Celine"}
+          {"name": "Odette", "kind": "Person", "surface_text": "Odette"}
         ],
         "facts": [
-          {"predicate": "spouse", "qualifier": "", "kind": "relationship", "statement": "Jeff's spouse is Celine.", "value_json": null, "assertion": "asserted", "entity_ref": "Jeff", "object_entity_ref": "Celine", "temporal": {"phrase": "", "resolved_start": "2026-06-01T00:00:00-06:00", "resolved_end": null, "precision": "day"}, "domain": "general", "confidence": 0.95}
+          {"predicate": "spouse", "qualifier": "", "kind": "relationship", "statement": "Jeff's spouse is Odette.", "value_json": null, "assertion": "asserted", "entity_ref": "Jeff", "object_entity_ref": "Odette", "temporal": {"phrase": "", "resolved_start": "2026-06-01T00:00:00-06:00", "resolved_end": null, "precision": "day"}, "domain": "general", "confidence": 0.95}
         ],
         "temporal_tokens": []
       }
@@ -39,12 +39,12 @@
   ],
   "expect": {
     "facts": [
-      {"entity": "Celine", "predicate": "spouse", "value_contains": "Aldo", "status": "active", "chained": false},
-      {"entity": "Celine", "predicate": "spouse", "value_contains": "Jeff", "status": "pending_review", "chained": false},
-      {"entity": "Jeff", "predicate": "spouse", "value_contains": "Celine", "status": "active", "chained": false}
+      {"entity": "Odette", "predicate": "spouse", "value_contains": "Aldo", "status": "active", "chained": false},
+      {"entity": "Odette", "predicate": "spouse", "value_contains": "Jeff", "status": "pending_review", "chained": false},
+      {"entity": "Jeff", "predicate": "spouse", "value_contains": "Odette", "status": "active", "chained": false}
     ],
     "absent_facts": [
-      {"entity": "Celine", "predicate": "spouse", "value_contains": "Aldo", "status": "superseded"}
+      {"entity": "Odette", "predicate": "spouse", "value_contains": "Aldo", "status": "superseded"}
     ],
     "review_items": [
       {"kind": "fact_conflict", "count": 0}

@@ -183,38 +183,71 @@ const standAt = (dimension, col) => {
   return R.standingY(top.location.y, idAt);
 };
 
+/** What lies in every column a direct move sweeps next, and whether its target stands on a
+ * hazard. */
+const lookAhead = (b, to) => {
+  const pos = b.location;
+  const y = Math.floor(pos.y);
+  const read = (col) => R.aheadOf((dy) => b.dimension.getBlock({ x: col.x, y: y + dy, z: col.z })?.typeId);
+  const ahead = R.aheadAll(R.sweptColumns(pos, to).map(read));
+  const under = b.dimension.getBlock({ x: Math.floor(to.x), y: Math.floor(to.y) - 1, z: Math.floor(to.z) })?.typeId;
+  return { ahead, targetHazard: R.isHazard(under) };
+};
+
 /** A trip as hops of at most HOP_MAX blocks: each hop's height is found, and a partial or
- * stalled hop is tried again bent to each side (DETOUR_TURNS), then shorter. A hop that
- * failed every heading at `tries` lengths is stuck. */
-const walker = (target, arrived, tries = R.HOP_TRIES, turns = R.DETOUR_TURNS) => {
-  const s = { len: R.HOP_MAX, tries: 0, turn: 0, hop: null, last: false };
+ * stalled hop is tried again bent to each side (DETOUR_TURNS), then, with `direct`, walked
+ * straight at with no pathing, then shorter. A hop that failed every heading at `tries`
+ * lengths is stuck. */
+const walker = (target, arrived, tries = R.HOP_TRIES, turns = R.DETOUR_TURNS, direct = true) => {
+  const s = { len: R.HOP_MAX, tries: 0, turn: 0, hop: null, last: false, move: null };
+  // The direct move is the heading after the last turn.
+  const headings = turns.length + (direct ? 1 : 0);
   const fail = (b) => {
     b.stopMoving();
     s.hop = null;
+    s.move = null;
     // The hop onto the target's own column isn't bent: a detour from a block or two short
     // "arrives" at once and would start the straight try over, until the deadline.
-    s.turn = s.last ? turns.length : s.turn + 1;
-    if (s.turn < turns.length) return null;
+    s.turn = s.last && s.turn < turns.length ? turns.length : s.turn + 1;
+    if (s.turn < headings) return null;
     s.turn = 0;
     s.tries += 1;
     s.len = R.shorter(s.len);
     return s.tries >= tries ? "stuck" : null;
   };
+  const plan = (b, pos, turn) => {
+    const col = R.hopToward(pos, target, s.len, turn);
+    const last = col.x === target.x && col.z === target.z;
+    const y = last && target.y !== undefined ? target.y : (standAt(b.dimension, col) ?? pos.y);
+    s.last = last;
+    return { x: col.x, y, z: col.z };
+  };
+  const startDirect = (b, pos, tick) => {
+    const to = plan(b, pos, 0);
+    const first = R.directStep(R.directStart(to, pos, tick), { pos, tick, inWater: false, ...lookAhead(b, to) });
+    if (first.act === "fail") return fail(b);
+    b.moveToLocation(to, { faceTarget: true });
+    s.hop = R.walkStart(to, pos, tick);
+    s.move = first.walk;
+    return null;
+  };
   return (b, tick) => {
     const pos = b.location;
     if (arrived(pos)) return "arrived";
     if (!s.hop) {
-      const col = R.hopToward(pos, target, s.len, turns[s.turn]);
-      const last = col.x === target.x && col.z === target.z;
-      const y = last && target.y !== undefined ? target.y : (standAt(b.dimension, col) ?? pos.y);
-      const to = { x: col.x, y, z: col.z };
-      s.last = last;
+      if (s.turn === turns.length) return startDirect(b, pos, tick);
+      const to = plan(b, pos, turns[s.turn]);
       const nav = b.navigateToLocation(to);
       // B0: a partial path leaves the bot standing still, so it counts as a failed hop.
       if (!nav?.isFullPath) return fail(b);
       s.hop = R.walkStart(to, pos, tick);
-      s.last = last;
       return null;
+    }
+    if (s.move) {
+      const d = R.directStep(s.move, { pos, tick, inWater: Boolean(b.isInWater), ...lookAhead(b, s.hop.to) });
+      if (d.act === "fail") return fail(b);
+      s.move = d.walk;
+      if (d.act === "jump") b.jump();
     }
     const { walk, outcome } = R.walkStep(s.hop, pos, tick);
     s.hop = walk;
@@ -223,7 +256,8 @@ const walker = (target, arrived, tries = R.HOP_TRIES, turns = R.DETOUR_TURNS) =>
       // At the target's own column and still short of the goal (a block out of reach
       // from there): another hop would be zero blocks long, so it is a failed try.
       if (s.last) return fail(b);
-      Object.assign(s, { hop: null, tries: 0, turn: 0, len: R.HOP_MAX });
+      if (s.move) b.stopMoving();
+      Object.assign(s, { hop: null, move: null, tries: 0, turn: 0, len: R.HOP_MAX });
       return null;
     }
     return outcome === "stuck" ? fail(b) : null;
@@ -327,7 +361,7 @@ const collectTask = (q, b, tick) => {
       target,
       // One try, straight: a block the bot can't get to is skipped, not walked at again,
       // and a detour beside a block a few steps off is no way to reach it.
-      walk: walker(stand, (p) => R.dist(p, center) <= R.REACH + 0.5, 1, [0]),
+      walk: walker(stand, (p) => R.dist(p, center) <= R.REACH + 0.5, 1, [0], false),
     });
     return null;
   };

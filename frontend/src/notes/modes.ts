@@ -56,7 +56,9 @@ export const MODES: Record<Mode, ModeMeta> = {
     label: "Brain",
     color: "var(--steel)",
     tint: "var(--steel-tint)",
-    placeholder: "Talk it out — full tool access…",
+    // No hint: Brain's box starts empty (owner, 2026-12-29). The textarea keeps its
+    // "Composer" aria-label, so the hint was never its accessible name.
+    placeholder: "",
     domain: null,
     dest: null,
   },

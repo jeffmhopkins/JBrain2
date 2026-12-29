@@ -116,10 +116,10 @@ def entity_view(entity_id: str = "e1") -> dict:
     return {
         "id": entity_id,
         "kind": "Person",
-        "canonical_name": "Celine Hopkins",
+        "canonical_name": "Odette Hopkins",
         "status": "active",
         "domain": "general",
-        "aliases": ["Celine"],
+        "aliases": ["Odette"],
         "predicates": [
             {
                 "predicate": "spouse",
@@ -141,21 +141,21 @@ def entity_view(entity_id: str = "e1") -> dict:
             # DISTINCT notes newest-first, first mention per note winning.
             {
                 "note_id": "n1",
-                "snippet": "met **Celine** at the lake",
+                "snippet": "met **Odette** at the lake",
                 "created_at": datetime(2026, 6, 20, tzinfo=UTC),
                 "domain": "general",
                 "note_created_at": datetime(2026, 6, 20, tzinfo=UTC),
             },
             {
                 "note_id": "n1",
-                "snippet": "Celine again",
+                "snippet": "Odette again",
                 "created_at": datetime(2026, 6, 20, tzinfo=UTC),
                 "domain": "general",
                 "note_created_at": datetime(2026, 6, 20, tzinfo=UTC),
             },
             {
                 "note_id": "n2",
-                "snippet": "Celine started lisinopril",
+                "snippet": "Odette started lisinopril",
                 "created_at": datetime(2026, 6, 1, tzinfo=UTC),
                 "domain": "health",
                 "note_created_at": datetime(2026, 6, 1, tzinfo=UTC),
@@ -475,8 +475,8 @@ async def test_search_tool_flags_value_facts_by_chunk_not_note() -> None:
 
 def test_format_entity_shows_kind_aliases_and_edges() -> None:
     out = format_entity(entity_view())
-    assert "Celine Hopkins [Person]" in out  # the schema.org kind
-    assert "also known as: Celine" in out
+    assert "Odette Hopkins [Person]" in out  # the schema.org kind
+    assert "also known as: Odette" in out
     # A relationship edge surfaces the target's id so the model can chain into
     # read_entity (the "my wife's name" traversal).
     assert "- spouse: married to Jeff → Jeff (id=e2)" in out
@@ -484,8 +484,8 @@ def test_format_entity_shows_kind_aliases_and_edges() -> None:
     # Source notes list DISTINCT notes with ids the model can read_note —
     # the entity is the doorway into the prose, not just a mention count.
     assert "source notes (2 total, newest first" in out
-    assert "- note n1 [general] 2026-06-20: met **Celine** at the lake" in out
-    assert "- note n2 [health] 2026-06-01: Celine started lisinopril" in out
+    assert "- note n1 [general] 2026-06-20: met **Odette** at the lake" in out
+    assert "- note n2 [health] 2026-06-01: Odette started lisinopril" in out
     assert out.count("note n1") == 1  # two mentions in n1 collapse to one line
 
 
@@ -539,8 +539,8 @@ def test_format_entity_caps_source_notes_and_counts_the_rest() -> None:
 def test_entity_view_sources_are_note_cards_for_the_listed_notes() -> None:
     sources = entity_view_sources(entity_view())
     assert sources == (
-        NoteSource(note_id="n1", domain="general", snippet="met **Celine** at the lake"),
-        NoteSource(note_id="n2", domain="health", snippet="Celine started lisinopril"),
+        NoteSource(note_id="n1", domain="general", snippet="met **Odette** at the lake"),
+        NoteSource(note_id="n2", domain="health", snippet="Odette started lisinopril"),
     )
 
 
@@ -555,9 +555,9 @@ def test_entity_view_ref_carries_the_subjects_facts_for_grounding() -> None:
     ref = entity_view_ref(entity_view("abc"))
     assert ref == EntityRef(
         entity_id="abc",
-        label="Celine Hopkins",
+        label="Odette Hopkins",
         domain="general",
-        aliases=["Celine"],
+        aliases=["Odette"],
         facts=["married to Jeff"],
     )
 
@@ -566,7 +566,7 @@ async def test_read_entity_found_and_missing() -> None:
     tools = build_entity_handlers(FakeEntities(entity_view("abc")))  # type: ignore[arg-type]
     found = await tools["read_entity"]({"entity_id": "abc"}, CTX)
     assert isinstance(found, ToolOutput)
-    assert "Celine Hopkins" in found
+    assert "Odette Hopkins" in found
     # The listed source notes ride along as openable cards.
     assert [s.note_id for s in found.sources] == ["n1", "n2"]
     # The subject leads — carrying its current-fact statements so an answer from one
@@ -575,9 +575,9 @@ async def test_read_entity_found_and_missing() -> None:
     assert found.entities == (
         EntityRef(
             entity_id="abc",
-            label="Celine Hopkins",
+            label="Odette Hopkins",
             domain="general",
-            aliases=["Celine"],
+            aliases=["Odette"],
             facts=["married to Jeff"],
         ),
         EntityRef(entity_id="e2", label="Jeff", domain="general"),
@@ -597,7 +597,7 @@ async def test_read_entity_resolves_the_owner_sentinel() -> None:
     tools = build_entity_handlers(fake)  # type: ignore[arg-type]
     for sentinel in ("me", "Me", "owner", "myself"):
         out = await tools["read_entity"]({"entity_id": sentinel}, CTX)
-        assert "Celine Hopkins" in out, sentinel
+        assert "Odette Hopkins" in out, sentinel
 
 
 async def test_read_entity_sentinel_without_a_me_entity_reports_absent() -> None:
@@ -612,24 +612,24 @@ async def test_find_entity_surfaces_refs_and_passes_the_query() -> None:
         {
             "id": "e1",
             "kind": "Person",
-            "canonical_name": "Celine",
+            "canonical_name": "Odette",
             "domain": "general",
-            "aliases": ["Celine Hopkins"],
+            "aliases": ["Odette Hopkins"],
         },
-        {"id": "e2", "kind": "Person", "canonical_name": "Celine R.", "domain": "health"},
+        {"id": "e2", "kind": "Person", "canonical_name": "Odette R.", "domain": "health"},
     ]
     fake = FakeEntities(None, matches)
     out = await build_entity_handlers(fake)["find_entity"](  # type: ignore[arg-type]
-        {"name": "celine", "kind": "Person"}, CTX
+        {"name": "odette", "kind": "Person"}, CTX
     )
     assert isinstance(out, ToolOutput)
     assert "id=e1" in out  # the model gets ids to chain into read_entity
     # Aliases ride along so the PWA can link a prose name that isn't the label.
     assert out.entities == (
-        EntityRef(entity_id="e1", label="Celine", domain="general", aliases=["Celine Hopkins"]),
-        EntityRef(entity_id="e2", label="Celine R.", domain="health"),
+        EntityRef(entity_id="e1", label="Odette", domain="general", aliases=["Odette Hopkins"]),
+        EntityRef(entity_id="e2", label="Odette R.", domain="health"),
     )
-    assert fake.searched == [("celine", "Person", 8)]
+    assert fake.searched == [("odette", "Person", 8)]
 
 
 async def test_find_entity_handles_no_match_and_empty_name() -> None:
@@ -646,9 +646,9 @@ async def test_relate_anchors_on_the_owner_and_maps_the_relationship_word() -> N
         {
             "id": "e9",
             "kind": "Person",
-            "canonical_name": "Celine",
+            "canonical_name": "Odette",
             "domain": "general",
-            "aliases": ["Celine Hopkins"],
+            "aliases": ["Odette Hopkins"],
             "predicate": "spouse",
         }
     ]
@@ -656,9 +656,9 @@ async def test_relate_anchors_on_the_owner_and_maps_the_relationship_word() -> N
     out = await build_entity_handlers(fake)["relate"]({"relationship": "wife"}, CTX)  # type: ignore[arg-type]
     assert isinstance(out, ToolOutput)
     # The edge → entity line carries the id so the model can read it for the name.
-    assert "spouse → Celine [Person] (general) id=e9" in out
+    assert "spouse → Odette [Person] (general) id=e9" in out
     assert out.entities == (
-        EntityRef(entity_id="e9", label="Celine", domain="general", aliases=["Celine Hopkins"]),
+        EntityRef(entity_id="e9", label="Odette", domain="general", aliases=["Odette Hopkins"]),
     )
     # No `from` → anchored on the owner ("Me"); "wife" mapped to the spouse predicate.
     anchor, preds, _ = fake.traversed[0]
@@ -686,13 +686,13 @@ def test_format_relations_shows_the_edge_and_ids() -> None:
             {
                 "id": "e9",
                 "kind": "Person",
-                "canonical_name": "Celine",
+                "canonical_name": "Odette",
                 "domain": "general",
                 "predicate": "spouse",
             }
         ]
     )
-    assert out == "- spouse → Celine [Person] (general) id=e9"
+    assert out == "- spouse → Odette [Person] (general) id=e9"
 
 
 # --- neighborhood (the n-hop vicinity tool) --------------------------------
@@ -715,11 +715,11 @@ def vicinity(anchor_id: str = "e0") -> dict:
             },
             {
                 "id": "e2",
-                "name": "Celine",
+                "name": "Odette",
                 "kind": "person",
                 "domain": "general",
                 "hop": 1,
-                "path": "Me -spouse-> Celine",
+                "path": "Me -spouse-> Odette",
             },
             {
                 "id": "e3",
@@ -727,11 +727,11 @@ def vicinity(anchor_id: str = "e0") -> dict:
                 "kind": "person",
                 "domain": "health",
                 "hop": 2,
-                "path": "Me -spouse-> Celine -co-mention(note n7)-> Dr. Patel",
+                "path": "Me -spouse-> Odette -co-mention(note n7)-> Dr. Patel",
             },
         ],
         "notes": [
-            {"note_id": "n7", "domain": "health", "hop": 1, "connects": ["Celine", "Dr. Patel"]},
+            {"note_id": "n7", "domain": "health", "hop": 1, "connects": ["Odette", "Dr. Patel"]},
         ],
     }
 
@@ -742,13 +742,13 @@ def test_format_neighborhood_groups_hops_and_lists_connecting_notes() -> None:
     assert "hop 1:" in lines and "hop 2:" in lines
     # format_relations' line idiom: name, kind, domain, a chainable id — plus
     # the one connecting path the traversal kept.
-    assert "- Celine [person] (general) id=e2 — Me -spouse-> Celine" in lines
+    assert "- Odette [person] (general) id=e2 — Me -spouse-> Odette" in lines
     assert (
-        "- Dr. Patel [person] (health) id=e3 — Me -spouse-> Celine -co-mention(note n7)-> Dr. Patel"
+        "- Dr. Patel [person] (health) id=e3 — Me -spouse-> Odette -co-mention(note n7)-> Dr. Patel"
     ) in lines
     # The connecting note carries a read_note-able id and WHO it ties together.
     assert "connecting notes:" in lines
-    assert "- note n7 (hop 1) — Celine, Dr. Patel" in lines
+    assert "- note n7 (hop 1) — Odette, Dr. Patel" in lines
 
 
 def test_format_neighborhood_lonely_anchor() -> None:
@@ -761,12 +761,12 @@ def test_format_neighborhood_lonely_anchor() -> None:
 def test_neighborhood_chips_are_entities_and_note_sources() -> None:
     assert neighborhood_entities(vicinity()) == (
         EntityRef(entity_id="e0", label="Me", domain="general"),
-        EntityRef(entity_id="e2", label="Celine", domain="general"),
+        EntityRef(entity_id="e2", label="Odette", domain="general"),
         EntityRef(entity_id="e3", label="Dr. Patel", domain="health"),
     )
     # The snippet names why the note surfaced — the body was never fetched.
     assert neighborhood_sources(vicinity()) == (
-        NoteSource(note_id="n7", domain="health", snippet="connects Celine, Dr. Patel"),
+        NoteSource(note_id="n7", domain="health", snippet="connects Odette, Dr. Patel"),
     )
 
 
@@ -1199,10 +1199,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             5,
             "6945efaa7e62f9290326119c779ea17f4e7e186e3fc1e3c71b2c4d0be02b03a6",
         ),
+        # find_entity v3: the example name in the description is a placeholder.
         "find_entity.tool": (
             "find_entity",
-            2,
-            "0390b739d089e4185aac81918b0614384d0ef4889bf21bb09d5d43c492856da0",
+            3,
+            "09aa8a04bb421f3fc310f1d2a81091c7da7d2c56193ccca648d02ededbdb096b",
         ),
         "relate.tool": (
             "relate",

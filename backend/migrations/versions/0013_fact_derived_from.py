@@ -1,7 +1,7 @@
 """Mark a fact as the pipeline-materialized inverse of another fact.
 
-A directed relationship edge (Jeff.spouse -> Celine) needs its reciprocal
-(Celine.spouse -> Jeff) to exist on the object's stream, kept consistent by
+A directed relationship edge (Jeff.spouse -> Odette) needs its reciprocal
+(Odette.spouse -> Jeff) to exist on the object's stream, kept consistent by
 construction (docs/archive/research/fix-options/2-mutual-inverse-edges.md, Option 2).
 derived_from_fact_id is NULL for a primary, note-sourced fact and points at
 the source fact for a derived inverse. The derived row copies the source's

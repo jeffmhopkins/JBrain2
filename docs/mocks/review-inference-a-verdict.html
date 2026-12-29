@@ -275,9 +275,9 @@
         </div>
 
         <div class="subject">
-          <span class="avatar" id="ava"><span id="ava-i">C</span><span class="src">💬</span></span>
+          <span class="avatar" id="ava"><span id="ava-i">O</span><span class="src">💬</span></span>
           <span class="subject-main">
-            <span class="subject-name" id="subj">Celine</span>
+            <span class="subject-name" id="subj">Odette</span>
             <span class="subject-sub"><span class="etype">Person</span> · <span class="domain-dot"></span> general</span>
           </span>
         </div>
@@ -348,31 +348,31 @@
       // inference shown there. Each carries the structured edge + a 3-stage trace.
       const ITEMS = [
         {
-          subj: "Celine", initials: "C", color: "#a493c9",
-          statement: "Celine goes by Celine Dubois on the project.",
-          edge: "name.full", value: "Celine Dubois", conf: 0.64,
+          subj: "Odette", initials: "O", color: "#a493c9",
+          statement: "Odette goes by Odette Dubois on the project.",
+          edge: "name.full", value: "Odette Dubois", conf: 0.64,
           why: "inferred from a project mention, not stated as her name — held under the 0.80 bar to auto-save.",
-          evidence: "Added <mark>Celine Dubois</mark> to the migration project today.",
+          evidence: "Added <mark>Odette Dubois</mark> to the migration project today.",
           trace: [
-            ["extract", "Extraction", "note-extract-v16", "found a full-name shape “Celine Dubois”, self-confidence 0.95",
-              [["value", "Celine Dubois"], ["kind", "state"], ["self_conf", "0.95"]]],
-            ["integrate", "Integration", "integrate-v7", "resolved “Celine” → existing person · normalized to name.full · inferred",
-              [["entity", "Celine → person-44"], ["predicate", "name → name.full"], ["self_conf", "0.80"]]],
+            ["extract", "Extraction", "note-extract-v16", "found a full-name shape “Odette Dubois”, self-confidence 0.95",
+              [["value", "Odette Dubois"], ["kind", "state"], ["self_conf", "0.95"]]],
+            ["integrate", "Integration", "integrate-v7", "resolved “Odette” → existing person · normalized to name.full · inferred",
+              [["entity", "Odette → person-44"], ["predicate", "name → name.full"], ["self_conf", "0.80"]]],
             ["arbiter", "Arbiter", "weight model", "ceiling 0.60 raised by corroboration → 0.64 < 0.80 → hold",
               [["weight", "0.64"], ["threshold", "0.80"], ["status", "pending_review"]]],
           ],
         },
         {
-          subj: "Celine", initials: "C", color: "#a493c9",
-          statement: "People here call Celine “Cel.”",
-          edge: "name.nickname", value: "Cel", conf: 0.58,
+          subj: "Odette", initials: "O", color: "#a493c9",
+          statement: "People here call Odette “Odie.”",
+          edge: "name.nickname", value: "Odie", conf: 0.58,
           why: "a nickname inferred from chat, not a stated alias — held under the 0.80 bar.",
-          evidence: "everyone on the team just calls her <mark>Cel</mark>.",
+          evidence: "everyone on the team just calls her <mark>Odie</mark>.",
           trace: [
-            ["extract", "Extraction", "note-extract-v16", "found nickname token “Cel”, self-confidence 0.90",
-              [["value", "Cel"], ["kind", "state"], ["self_conf", "0.90"]]],
+            ["extract", "Extraction", "note-extract-v16", "found nickname token “Odie”, self-confidence 0.90",
+              [["value", "Odie"], ["kind", "state"], ["self_conf", "0.90"]]],
             ["integrate", "Integration", "integrate-v7", "attached to person-44 · audience = team · inferred",
-              [["entity", "Celine → person-44"], ["audience", "team"], ["self_conf", "0.72"]]],
+              [["entity", "Odette → person-44"], ["audience", "team"], ["self_conf", "0.72"]]],
             ["arbiter", "Arbiter", "weight model", "ceiling 0.60 → weight 0.58 < 0.80 → hold",
               [["weight", "0.58"], ["threshold", "0.80"], ["status", "pending_review"]]],
           ],
@@ -393,26 +393,26 @@
           ],
         },
         {
-          subj: "Celine", initials: "C", color: "#a493c9",
-          statement: "Celine is based in Lyon.",
+          subj: "Odette", initials: "O", color: "#a493c9",
+          statement: "Odette is based in Lyon.",
           edge: "residence.city", value: "Lyon", conf: 0.55,
           why: "location inferred from “moved back”, not stated as current — held under the 0.80 bar.",
-          evidence: "Celine <mark>moved back</mark> to <mark>Lyon</mark> last spring.",
+          evidence: "Odette <mark>moved back</mark> to <mark>Lyon</mark> last spring.",
           trace: [
             ["extract", "Extraction", "note-extract-v16", "found a place token “Lyon” with a move cue",
               [["value", "Lyon"], ["kind", "state"], ["self_conf", "0.88"]]],
             ["integrate", "Integration", "integrate-v7", "attached to person-44 · residence.city · inferred",
-              [["entity", "Celine → person-44"], ["predicate", "residence.city"], ["self_conf", "0.70"]]],
+              [["entity", "Odette → person-44"], ["predicate", "residence.city"], ["self_conf", "0.70"]]],
             ["arbiter", "Arbiter", "weight model", "ceiling 0.60 → weight 0.55 < 0.80 → hold",
               [["weight", "0.55"], ["threshold", "0.80"], ["status", "pending_review"]]],
           ],
         },
         {
-          subj: "Celine", initials: "C", color: "#a493c9",
-          statement: "Celine's gender is female.",
+          subj: "Odette", initials: "O", color: "#a493c9",
+          statement: "Odette's gender is female.",
           edge: "gender", value: "female", conf: 0.6,
           why: "inferred from context, not stated outright — gender is a closed set, and the value sits under the 0.80 bar to auto-save.",
-          evidence: "Celine's <mark>gender</mark> is <mark>female</mark>.",
+          evidence: "Odette's <mark>gender</mark> is <mark>female</mark>.",
           trace: [
             ["extract", "Extraction", "note-extract-v16", "found gender → “Female (inferred from 'wife')”, self-confidence 1.00",
               [["predicate", "gender"], ["value", "female"], ["kind", "state"], ["self_conf", "1.00"]]],

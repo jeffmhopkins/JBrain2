@@ -60,3 +60,16 @@ def match(
         except (ValueError, binascii.Error):
             continue
     return None
+
+
+def channel_key(
+    auth_key_b64: str, rand_a: bytes, channel_data: bytes, channel_prefix: int, token: bytes
+) -> bytes:
+    """The key of one authenticated channel to a Tile, so the phone can ring it without
+    ever holding the Tile's own key (as tile-ble-ha's app does). Good only for the channel
+    opened with these very values; the box's own ringer derives it the same way
+    (`supervisor/ble_ring.py`)."""
+    msg = rand_a + channel_data + bytes([channel_prefix]) + token
+    if len(msg) > 32:
+        raise ValueError("channel values longer than 32 bytes")
+    return _hmac(base64.b64decode(auth_key_b64), msg)[:16]

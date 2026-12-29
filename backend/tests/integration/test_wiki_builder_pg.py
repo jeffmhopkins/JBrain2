@@ -766,10 +766,10 @@ async def test_link_resolves_to_article_id_when_target_has_an_article(
     target = await _entity(maker, "general", "Globex")
     for i in range(3):  # make the target notable so it gets an article
         await _fact(maker, target, "general", f"Globex fact {i}")
-    subject = await _entity(maker, "general", "Celine")
+    subject = await _entity(maker, "general", "Odette")
     for i in range(2):
-        await _fact(maker, subject, "general", f"Celine fact {i}")
-    await _fact(maker, subject, "general", "Celine works at Globex", object_entity_id=target)
+        await _fact(maker, subject, "general", f"Odette fact {i}")
+    await _fact(maker, subject, "general", "Odette works at Globex", object_entity_id=target)
     builder, _ = _builder(maker)
     await builder.refresh()
     async with scoped_session(maker, OWNER) as s:

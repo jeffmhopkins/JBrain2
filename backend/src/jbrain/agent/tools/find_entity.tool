@@ -1,6 +1,6 @@
 ---
 name: find_entity
-version: 2
+version: 3
 permission: read
 params:
   type: object
@@ -8,7 +8,7 @@ params:
     name:
       type: string
       description: >-
-        An entity's actual name or alias — a proper name like "Celine" or
+        An entity's actual name or alias — a proper name like "Odette" or
         "Acme Corp", never a relationship word like "wife" or "boss".
     kind:
       type: string
@@ -16,7 +16,7 @@ params:
   required: [name]
 ---
 Find one of the owner's entities by its NAME or ALIAS — a person, organization,
-place, event, medical condition, drug, and so on (e.g. "Celine", "Acme Corp",
+place, event, medical condition, drug, and so on (e.g. "Odette", "Acme Corp",
 "Dr. Patel"). Use it to turn a proper name into an entity id you can then read
 (read_entity) or refer to. Returns the matching entities with their id, canonical
 name, kind, and domain, as tappable chips — so don't paste ids into your prose.

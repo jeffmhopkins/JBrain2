@@ -64,7 +64,7 @@ class BoxWebView(
 
     // The power button's sheet sits over another app's screen, so a chat open there says nothing
     // about the app proper's: only the app's own page names the chat on screen.
-    private val bridge = PageBridge(web, host, ::openCreature, ::askToTrack, ::openAddWatch, ::askForTiles) {
+    private val bridge = PageBridge(web, host, ::openCreature, ::askToTrack, ::openAddWatch, ::tiles, ::ringTile) {
         if (!assistant) OnScreen.viewing = it
     }
 
@@ -245,11 +245,77 @@ class BoxWebView(
         }
     }
 
-    /** Nearby devices, for the Tile scan; the tracker then starts it, and keeps it with the switch. */
-    private fun askForTiles() {
-        host.ask(listOf(android.Manifest.permission.BLUETOOTH_SCAN)) { granted ->
-            if (granted.isNotEmpty()) LocationService.tilesAllowed(app)
+    /** Device settings → Tiles: on asks for Nearby devices if it must, and the tracker then
+     * starts the scan and keeps it with the location switch; off stops it. Each answers with
+     * what the switch now shows. */
+    private fun tiles(ask: PageBridge.Tiles) {
+        when (ask) {
+            PageBridge.Tiles.STATE -> tellTiles()
+            PageBridge.Tiles.OFF -> {
+                TileScan.want(app, false)
+                // The scan is the system's, so it stops even with no tracker running to do it;
+                // telling the tracker would start one that sharing may not want.
+                TileScan.stop(app)
+                tellTiles()
+            }
+            PageBridge.Tiles.ON -> {
+                TileScan.want(app, true)
+                val askedAt = android.os.SystemClock.elapsedRealtime()
+                host.ask(listOf(android.Manifest.permission.BLUETOOTH_SCAN)) { granted ->
+                    if (granted.isNotEmpty()) LocationService.tilesChanged(app)
+                    // Once refused twice, Android answers the ask itself with nothing shown: only
+                    // the app's own settings page can allow it then.
+                    else if (android.os.SystemClock.elapsedRealtime() - askedAt < SILENT_ASK_MS) host.openAppSettings()
+                    tellTiles()
+                }
+            }
         }
+    }
+
+    /** One ring at a time: two links to one Tile would fight over its channel. */
+    @Volatile private var ringing = false
+
+    private fun ringTile(id: String) {
+        if (ringing) return rang(id, false, "Already ringing a Tile from this phone.")
+        val need = listOf(android.Manifest.permission.BLUETOOTH_SCAN, android.Manifest.permission.BLUETOOTH_CONNECT)
+        host.ask(need) { granted ->
+            if (granted.size < need.size) return@ask rang(id, false, "Allow Nearby devices for JBrain to ring from this phone.")
+            if (ringing) return@ask rang(id, false, "Already ringing a Tile from this phone.")
+            ringing = true
+            Thread {
+                val (ok, said) = try {
+                    val name = PhoneRing(app, id, app.ownerSite::call) { step -> web.post { tellRing(id, step) } }.ring()
+                    true to "${name.ifEmpty { "The Tile" }} is ringing from this phone."
+                } catch (e: PhoneRing.RingError) {
+                    false to "Couldn't ring it from this phone: ${e.message}."
+                } catch (_: Exception) {
+                    false to "Couldn't ring it from this phone."
+                } finally {
+                    ringing = false
+                }
+                web.post { rang(id, ok, said) }
+            }.apply {
+                name = "tile-ring"
+                isDaemon = true
+            }.start()
+        }
+    }
+
+    private fun tellRing(id: String, step: String) {
+        if (!isBox(view())) return
+        val o = JSONObject().put("id", id).put("step", step)
+        web.evaluateJavascript("window.__jbrainTileRang?.($o)", null)
+    }
+
+    private fun rang(id: String, ok: Boolean, message: String) {
+        if (!isBox(view())) return
+        val o = JSONObject().put("id", id).put("done", true).put("ok", ok).put("message", message)
+        web.evaluateJavascript("window.__jbrainTileRang?.($o)", null)
+    }
+
+    private fun tellTiles() {
+        if (!isBox(view())) return
+        web.evaluateJavascript("window.__jbrainTilesState?.(${TileScan.state(app)})", null)
     }
 
     private fun isBox(uri: Uri) = NavigationPolicy.sameOrigin(OWNER_ORIGIN, uri.toString())

@@ -2,7 +2,7 @@
 
 > **Status:** Living · **Last verified:** 2026-12-29
 >
-> Verified against the code only (the bot's B1b steps, MINECRAFT_BOT_PLAN §B1b; the bot's B1a steps, §B1a; the bot's B0 steps, §B0; rows added, not yet run on the box: beds and respawn points on the map, §M8 rows 29–32; /dave with cheats off; Dave's welcome lines 6 s apart; the Tricorder's equip pop-up and once-a-session hint; villagers, pets and the portal arrow, §M4e; the /dave quick menu and the arrival chime; prior: Dave's welcome and first-time beats, DW1)
+> Verified against the code only (the bot's walking fallback, B1b step 6, MINECRAFT_BOT_PLAN §B1 "Built (walking fallback)"; the bot's B1b steps, MINECRAFT_BOT_PLAN §B1b; the bot's B1a steps, §B1a; the bot's B0 steps, §B0; rows added, not yet run on the box: beds and respawn points on the map, §M8 rows 29–32; /dave with cheats off; Dave's welcome lines 6 s apart; the Tricorder's equip pop-up and once-a-session hint; villagers, pets and the portal arrow, §M4e; the /dave quick menu and the arrival chime; prior: Dave's welcome and first-time beats, DW1)
 
 The checks in `../plans/MINECRAFT_BEDROCK_PLAN.md` §M0b that need a real player on a real
 client. Every in-game feature waits on them: Dave in game (M5/M6), the tricorder (M9),
@@ -247,7 +247,15 @@ the plan's B1b bullets, the guesses first.
    `failed` with `reflex: "retreat"` and "a zombie hurt the bot, getting away". If neither
    reflex ever fires, `entityHurt` doesn't name the zombie as `damagingEntity` for a
    SimulatedPlayer: note what the event carries.
-6. `despawn`, then turn the switch off and load the owner's world back.
+6. **The walking fallback.** `difficulty peaceful`, on the test world (seed 42). From
+   spawn at (-44, -7), send `go_to` to (16, -7), then (16, 50), then (-44, -7), then
+   (-44, 50), each after the last ends. These are the four trips that crossed lake shores
+   and a ravine at y 60 and ended `stuck`. Note each outcome and its `at`. Most should end
+   `done` `arrived`. One that ends `stuck` beside water or a step means `moveToLocation`
+   stopped there or a jump didn't lift it: note where it stood. `stuck` at the bottom of
+   the ravine is expected until B1c's pillaring. Write the answers into the plan's
+   "Built (walking fallback)" guesses.
+7. `despawn`, then turn the switch off and load the owner's world back.
 
 ## The bot's brain (B2)
 

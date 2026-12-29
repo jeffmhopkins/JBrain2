@@ -23,7 +23,7 @@ from jbrain.wiki.talkstore import (
 )
 from tests.unit.fakes import FakeAuthRepo
 
-BOARD = {"title": "Celine", "topics": [{"id": "t1", "kind": "build_log", "posts": []}]}
+BOARD = {"title": "Odette", "topics": [{"id": "t1", "kind": "build_log", "posts": []}]}
 
 
 class StubTalkStore:
@@ -53,7 +53,7 @@ class StubTalkStore:
     ) -> Any:
         if self.raise_with:
             raise self.raise_with
-        return ("Outdated", "Celine", [{"author": "owner", "body": "fix it"}])
+        return ("Outdated", "Odette", [{"author": "owner", "body": "fix it"}])
 
     async def add_editor_post(
         self, ctx: Any, article_id: str, topic_id: str, *, body: str, outcome: str | None
@@ -98,7 +98,7 @@ def test_talk_requires_auth() -> None:
 
 def test_get_board(api: tuple[TestClient, StubTalkStore]) -> None:
     client, _ = api
-    assert client.get("/api/wiki/a1/talk").json()["title"] == "Celine"
+    assert client.get("/api/wiki/a1/talk").json()["title"] == "Odette"
     assert client.get("/api/wiki/nope/talk").status_code == 404
 
 
