@@ -479,13 +479,18 @@ What B0 found on the box shapes the body:
     pathing. It has the same stall and stuck checks as any hop (`walkStep`), and one that
     arrives carries the trip on. `go_to` and the flee and retreat reflexes use it;
     `collect`'s one straight try doesn't.
-  - Each step reads the next block along the line and the target column (`aheadOf`,
-    `directStep`). It **jumps** when it has gained under 0.2 blocks for 0.5 s and the
-    block ahead at foot height is solid with air above it (a 1-block step). **In water**
-    (`isInWater`) it jumps every step, to stay at the surface while it goes on.
+  - Each step (5 ticks, about 1.1 blocks at full speed) reads every column the body
+    sweeps over the next 2 blocks, sampled every 0.5 block along the line and 0.3 to
+    each side (half a body, so a diagonal move's clipped corners count), and the target
+    column (`sweptColumns`, `aheadOf`, `aheadAll`, `directStep`). It **jumps** when it
+    has gained under 0.2 blocks for 0.5 s and a column ahead is a 1-block step (solid at
+    foot height, air above) with no 2-block wall beside it. **In water** (`isInWater`) it
+    jumps every step, since the game has no held jump, to stay at the surface while it
+    goes on.
   - **It never** moves into lava, fire or magma at the feet, the head or the floor ahead,
     or at a target standing on one, and never walks off a drop of more than 3 blocks
-    (the floor under the next step is read 4 blocks down; water counts as floor). Either
+    (the floor under each swept column is read 4 blocks down; water counts as floor). Any
+    of them in any swept column
     stops it at once, and the try fails. **At the bottom of a ravine or a hole**, more
     than 3 blocks under the hop target's standing height, stalled and with no step to
     jump, the try fails too. Pillaring up out of one with placed blocks is later (B1c).

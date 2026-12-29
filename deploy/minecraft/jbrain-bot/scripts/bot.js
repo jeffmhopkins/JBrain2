@@ -183,12 +183,13 @@ const standAt = (dimension, col) => {
   return R.standingY(top.location.y, idAt);
 };
 
-/** What lies one block along a direct move, and whether its target stands on a hazard. */
+/** What lies in every column a direct move sweeps next, and whether its target stands on a
+ * hazard. */
 const lookAhead = (b, to) => {
   const pos = b.location;
-  const col = R.oneAhead(pos, to);
   const y = Math.floor(pos.y);
-  const ahead = R.aheadOf((dy) => b.dimension.getBlock({ x: col.x, y: y + dy, z: col.z })?.typeId);
+  const read = (col) => R.aheadOf((dy) => b.dimension.getBlock({ x: col.x, y: y + dy, z: col.z })?.typeId);
+  const ahead = R.aheadAll(R.sweptColumns(pos, to).map(read));
   const under = b.dimension.getBlock({ x: Math.floor(to.x), y: Math.floor(to.y) - 1, z: Math.floor(to.z) })?.typeId;
   return { ahead, targetHazard: R.isHazard(under) };
 };

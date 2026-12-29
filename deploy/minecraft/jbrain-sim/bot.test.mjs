@@ -261,6 +261,54 @@ test("a direct move never starts into lava, onto magma, or at a target standing 
   }
 });
 
+test("a moving direct move stops short of lava 2 columns ahead, at 1.1 blocks a step", () => {
+  const bot = direct();
+  // From 0.8 at 1.1 a step, a one-block look read columns 1 and 2, then stood in 3.
+  bot.location = { x: 0.8, y: 64, z: 0.5 };
+  sim.overworld.setBlockAt({ x: 3, y: 64, z: 0 }, "minecraft:lava");
+  send({ op: "go_to", id: "g", to: { x: 50, z: 0.5 } });
+  toDirect();
+  assert.equal(bot.moves.length, 1);
+  const stopped = bot.stopped;
+  for (let i = 0; i < 5 && bot.stopped === stopped; i++) {
+    bot.location = { ...bot.location, x: bot.location.x + 1.1 };
+    loops(1);
+  }
+  assert.ok(bot.stopped > stopped);
+  assert.ok(bot.location.x < 3, JSON.stringify(bot.location));
+});
+
+test("a diagonal direct move reads the columns beside its line", () => {
+  const bot = direct();
+  bot.location = { x: 0.5, y: 64, z: 0.5 };
+  // The line runs through column (1, 1); the body's side clips (1, 0).
+  sim.overworld.setBlockAt({ x: 1, y: 64, z: 0 }, "minecraft:lava");
+  send({ op: "go_to", id: "g", to: { x: 50, z: 50 } });
+  toDirect();
+  assert.equal(bot.moves.length, 0);
+  send({ op: "stop", id: "st" });
+  sim.overworld.setBlockAt({ x: 1, y: 64, z: 0 }, undefined);
+  send({ op: "go_to", id: "g2", to: { x: 50, z: 50 } });
+  toDirect();
+  assert.equal(bot.moves.length, 1);
+});
+
+test("a creeper cuts into a direct move with stopMoving, and the flee walks straight too", () => {
+  const bot = direct();
+  send({ op: "go_to", id: "g", to: { x: 50, z: 0 } });
+  toDirect();
+  assert.equal(bot.moves.length, 1);
+  const stopped = bot.stopped;
+  sim.overworld.spawnEntity("minecraft:creeper", { x: 2, y: 64, z: 0 });
+  loops(1);
+  assert.ok(bot.stopped > stopped);
+  assert.equal(final("g").reflex, "flee");
+  // The flee's hop is onto its own target, so after its one straight path it moves direct.
+  loops(1);
+  assert.equal(bot.moves.length, 2);
+  assert.deepEqual([bot.moves[1].x, bot.moves[1].z], [-8, 0]);
+});
+
 test("a direct move never walks off a drop of more than 3 blocks, and stops at one ahead", () => {
   const bot = direct();
   for (let y = 59; y <= 63; y++) sim.overworld.setBlockAt({ x: 1, y, z: 0 }, "minecraft:air");

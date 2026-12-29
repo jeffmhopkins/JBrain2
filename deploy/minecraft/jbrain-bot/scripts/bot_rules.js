@@ -333,35 +333,67 @@ const WATER = /^(flowing_)?water$/;
 // What a body walks through: air, ground cover and water.
 const passable = (id) => AIRS.has(bare(id)) || COVER.has(bare(id)) || WATER.test(bare(id));
 
-/** The next block along a direct move, read as `idAt(dy)` from foot height in that column:
- * { hazard } for lava, fire or magma at the feet, the head or the floor it would land on;
- * { step } when the foot block is solid and the one above it open (a 1-block step); else
- * { drop }, how far down the floor is, Infinity past DROP_MAX. Water counts as floor. */
+/** One column ahead of a direct move, read as `idAt(dy)` from foot height: { hazard } for
+ * lava, fire or magma at the feet, the head or the floor it would land on; else `solid`
+ * (the foot block is), `step` (solid with open above: a 1-block step) and `drop`, how far
+ * down the floor is, Infinity past DROP_MAX. Water counts as floor. */
 export const aheadOf = (idAt) => {
   const foot = idAt(0);
   const head = idAt(1);
   if (isHazard(foot) || isHazard(head)) return { hazard: true };
-  if (!passable(foot)) return { step: passable(head), drop: 0 };
+  if (!passable(foot)) return { solid: true, step: passable(head), drop: 0 };
   for (let dy = 1; dy <= DROP_MAX + 1; dy++) {
     const id = idAt(-dy);
     if (isHazard(id)) return { hazard: true };
-    if (!AIRS.has(bare(id)) && !COVER.has(bare(id))) return { step: false, drop: dy - 1 };
+    if (!AIRS.has(bare(id)) && !COVER.has(bare(id))) return { solid: false, step: false, drop: dy - 1 };
   }
-  return { step: false, drop: Infinity };
+  return { solid: false, step: false, drop: Infinity };
 };
 
-/** The point one block along the straight line from `from` to `to`, as a block column. */
-export const oneAhead = (from, to) => {
+// How far ahead a direct move reads, and how finely: a loop is 5 ticks, about 1.1 blocks
+// at a sprint, so a one-column look skipped a column at some starting offsets.
+export const SWEEP_AHEAD = 2;
+const SWEEP_STEP = 0.5;
+// Half a player's width: a diagonal move clips the columns beside its line.
+const SWEEP_SIDE = 0.3;
+
+/** Every block column the body sweeps over the next SWEEP_AHEAD blocks toward `to` (never
+ * past it), sampled along the line and half a body to each side, nearest first, the
+ * column it stands in left out. */
+export const sweptColumns = (from, to) => {
   const d = flat(from, to);
-  if (d === 0) return { x: Math.floor(from.x), z: Math.floor(from.z) };
-  const n = Math.min(1, d);
-  return { x: Math.floor(from.x + ((to.x - from.x) / d) * n), z: Math.floor(from.z + ((to.z - from.z) / d) * n) };
+  if (d === 0) return [];
+  const ux = (to.x - from.x) / d;
+  const uz = (to.z - from.z) / d;
+  const seen = new Set([`${Math.floor(from.x)},${Math.floor(from.z)}`]);
+  const out = [];
+  const reach = Math.min(SWEEP_AHEAD, d);
+  for (let t = SWEEP_STEP; t <= reach + 1e-9; t += SWEEP_STEP) {
+    for (const side of [0, SWEEP_SIDE, -SWEEP_SIDE]) {
+      const x = Math.floor(from.x + ux * t - uz * side);
+      const z = Math.floor(from.z + uz * t + ux * side);
+      const k = `${x},${z}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push({ x, z });
+    }
+  }
+  return out;
+};
+
+/** What lies ahead over all the swept columns: a hazard or a drop in any of them counts,
+ * and it is a step only when some column is one and none is a wall. */
+export const aheadAll = (columns) => {
+  if (columns.some((c) => c.hazard)) return { hazard: true };
+  const drop = columns.reduce((m, c) => Math.max(m, c.drop), 0);
+  const step = columns.some((c) => c.step) && !columns.some((c) => c.solid && !c.step);
+  return { step, drop };
 };
 
 /** A direct move's state at its start. */
 export const directStart = (to, from, tick) => ({ to, mark: tick, best: flat(from, to) });
 
-/** One step of a direct move, given what lies ahead (`aheadOf`), whether the target's own
+/** One step of a direct move, given what lies ahead (`aheadAll`), whether the target's own
  * standing block is a hazard, and whether the body is in water. `act` is "fail" (with
  * `why`), "jump" or "walk"; `walk` is the next state. Arrival and the stall that ends a try
  * are walkStep's, as for any hop. */
@@ -371,7 +403,7 @@ export const directStep = (walk, { pos, tick, ahead, targetHazard, inWater }) =>
   const d = flat(pos, walk.to);
   let w = walk;
   if (walk.best - d >= JUMP_STALL_MOVE) w = { ...walk, best: d, mark: tick };
-  // Held jump keeps a swimmer at the surface while it goes on toward the target.
+  // The game has no held jump: a jump every step keeps a swimmer at the surface.
   if (inWater) return { walk: w, act: "jump" };
   if (tick - w.mark < JUMP_STALL_TICKS) return { walk: w, act: "walk" };
   if (ahead.step) return { walk: { ...w, mark: tick }, act: "jump" };

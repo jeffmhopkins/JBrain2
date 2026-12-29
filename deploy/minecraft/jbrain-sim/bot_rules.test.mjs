@@ -109,16 +109,41 @@ test("a hop arrives, or is stuck when it stops gaining", () => {
 const column = (ids) => (dy) => ids[dy] ?? "minecraft:air";
 
 test("what lies ahead of a direct move: a step, a drop, water, and lava, fire or magma", () => {
-  assert.deepEqual(r.aheadOf(column({ [-1]: "minecraft:grass_block" })), { step: false, drop: 0 });
-  assert.deepEqual(r.aheadOf(column({ 0: "minecraft:stone" })), { step: true, drop: 0 });
-  assert.deepEqual(r.aheadOf(column({ 0: "minecraft:stone", 1: "minecraft:stone" })), { step: false, drop: 0 });
-  assert.deepEqual(r.aheadOf(column({ [-4]: "minecraft:stone" })), { step: false, drop: 3 });
+  assert.deepEqual(r.aheadOf(column({ [-1]: "minecraft:grass_block" })), { solid: false, step: false, drop: 0 });
+  assert.deepEqual(r.aheadOf(column({ 0: "minecraft:stone" })), { solid: true, step: true, drop: 0 });
+  assert.deepEqual(r.aheadOf(column({ 0: "minecraft:stone", 1: "minecraft:stone" })), { solid: true, step: false, drop: 0 });
+  assert.deepEqual(r.aheadOf(column({ [-4]: "minecraft:stone" })), { solid: false, step: false, drop: 3 });
   assert.equal(r.aheadOf(column({ [-5]: "minecraft:stone" })).drop, Infinity);
   // Ground cover is walked through; water is a floor, never a step.
-  assert.deepEqual(r.aheadOf(column({ 0: "minecraft:short_grass", [-1]: "minecraft:water" })), { step: false, drop: 0 });
+  assert.deepEqual(r.aheadOf(column({ 0: "minecraft:short_grass", [-1]: "minecraft:water" })), { solid: false, step: false, drop: 0 });
   for (const ids of [{ 0: "minecraft:lava" }, { 1: "minecraft:fire" }, { [-1]: "minecraft:magma" }, { [-3]: "minecraft:flowing_lava" }]) {
     assert.deepEqual(r.aheadOf(column(ids)), { hazard: true }, JSON.stringify(ids));
   }
+});
+
+test("a direct move reads every column it sweeps 2 blocks ahead, beside its line too", () => {
+  const key = (cs) => cs.map((c) => `${c.x},${c.z}`);
+  // From 0.8, a one-column look one block ahead read column 1, then from 1.9 column 2, then
+  // from 3.0 stood in column 3 unread. The sweep reads 1 and 2 at once, and 3 from 1.9.
+  assert.deepEqual(key(r.sweptColumns({ x: 0.8, z: 0.5 }, { x: 16, z: 0.5 })), ["1,0", "2,0"]);
+  assert.ok(key(r.sweptColumns({ x: 1.9, z: 0.5 }, { x: 16, z: 0.5 })).includes("3,0"));
+  // A diagonal clips the corner columns either side of its line.
+  const diag = key(r.sweptColumns({ x: 0.5, z: 0.5 }, { x: 10.5, z: 10.5 }));
+  for (const c of ["1,0", "0,1", "1,1", "1,2", "2,1"]) assert.ok(diag.includes(c), `${c} in ${diag}`);
+  // Never past the target, never the column it stands in.
+  assert.deepEqual(key(r.sweptColumns({ x: 0.5, z: 0.5 }, { x: 1.5, z: 0.5 })), ["1,0"]);
+  assert.deepEqual(r.sweptColumns({ x: 0.5, z: 0.5 }, { x: 0.5, z: 0.5 }), []);
+});
+
+test("all the swept columns together: any hazard or drop counts, a wall beside a step isn't one", () => {
+  const ground = { solid: false, step: false, drop: 0 };
+  const step = { solid: true, step: true, drop: 0 };
+  const wall = { solid: true, step: false, drop: 0 };
+  assert.deepEqual(r.aheadAll([ground, { hazard: true }]), { hazard: true });
+  assert.equal(r.aheadAll([ground, { ...ground, drop: Infinity }]).drop, Infinity);
+  assert.deepEqual(r.aheadAll([step, ground]), { step: true, drop: 0 });
+  assert.deepEqual(r.aheadAll([step, wall]), { step: false, drop: 0 });
+  assert.deepEqual(r.aheadAll([]), { step: false, drop: 0 });
 });
 
 test("a direct move jumps a stalled step and in water, and fails at a hazard, a drop or a deep hole", () => {
