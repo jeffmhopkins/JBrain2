@@ -106,6 +106,85 @@ describe("encodeJpeg's timeout", () => {
   });
 });
 
+/** A worker the test answers by hand, each new one counted. */
+function heldWorker(bitmap: () => Promise<unknown> = async () => ({ close: vi.fn() })) {
+  const made: { asks: number[]; terminated: boolean; answer: (id: number) => void }[] = [];
+  class FakeWorker {
+    onmessage: ((e: MessageEvent) => void) | null = null;
+    onerror: (() => void) | null = null;
+    readonly me: (typeof made)[number];
+    constructor() {
+      this.me = {
+        asks: [],
+        terminated: false,
+        answer: (id) => this.onmessage?.({ data: { id, blob: FROM_WORKER } } as MessageEvent),
+      };
+      made.push(this.me);
+    }
+    terminate() {
+      this.me.terminated = true;
+    }
+    postMessage(m: { id: number }) {
+      this.me.asks.push(m.id);
+    }
+  }
+  vi.stubGlobal("Worker", FakeWorker);
+  vi.stubGlobal("OffscreenCanvas", class {});
+  vi.stubGlobal("createImageBitmap", vi.fn(bitmap));
+  return made;
+}
+
+describe("the worker's watchdog", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("gives a silent worker up for every shot waiting, and the next shot starts a fresh one", async () => {
+    vi.useFakeTimers();
+    const made = heldWorker();
+    stubToBlob();
+    const a = encodeJpeg(canvasOf(4, 3), 1280);
+    const b = encodeJpeg(canvasOf(4, 3), 1280);
+    await vi.advanceTimersByTimeAsync(WORKER_TIMEOUT_MS);
+    expect(await a).toBe(FROM_PAGE);
+    expect(await b).toBe(FROM_PAGE);
+    expect(made).toHaveLength(1);
+    expect(made[0]?.terminated).toBe(true);
+
+    const c = encodeJpeg(canvasOf(4, 3), 1280);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(made).toHaveLength(2);
+    const fresh = made[1];
+    fresh?.answer(fresh.asks[0] ?? -1);
+    expect(await c).toBe(FROM_WORKER);
+  });
+
+  it("doesn't time out a shot queued behind another while the worker keeps answering", async () => {
+    vi.useFakeTimers();
+    const made = heldWorker();
+    const toBlob = stubToBlob();
+    const a = encodeJpeg(canvasOf(4, 3), 1280);
+    const b = encodeJpeg(canvasOf(4, 3), 1280);
+    await vi.advanceTimersByTimeAsync(WORKER_TIMEOUT_MS - 2000);
+    const w = made[0];
+    w?.answer(w.asks[0] ?? -1);
+    expect(await a).toBe(FROM_WORKER);
+    // Sixteen seconds after it was asked, but never ten without an answer.
+    await vi.advanceTimersByTimeAsync(WORKER_TIMEOUT_MS - 2000);
+    w?.answer(w.asks[1] ?? -1);
+    expect(await b).toBe(FROM_WORKER);
+    expect(toBlob).not.toHaveBeenCalled();
+    expect(w?.terminated).toBe(false);
+  });
+
+  it("counts a bitmap that never comes against the worker too", async () => {
+    vi.useFakeTimers();
+    heldWorker(() => new Promise(() => undefined));
+    stubToBlob();
+    const out = encodeJpeg(canvasOf(4, 3), 1280);
+    await vi.advanceTimersByTimeAsync(WORKER_TIMEOUT_MS);
+    expect(await out).toBe(FROM_PAGE);
+  });
+});
+
 describe("the encode worker", () => {
   afterEach(() => vi.resetModules());
 

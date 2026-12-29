@@ -1230,9 +1230,11 @@ check to the composer, with Today bare between.
   calories waits for any JPEG still out (`useDraft.ready`). A shot that couldn't be encoded leaves
   the draft, and Count says *That photo couldn't be saved; take it again.* rather than log the
   meal without it. A composer closed during that wait sends nothing (the draft's `generation`).
-  A worker that hasn't answered in 10 s is passed over, and the page encodes the shot. A picked
-  picture's EXIF time is held as soon as it is read, so the slot is right while the shrink runs,
-  and a second shutter tap before the still is up is ignored. `performance.measure` marks `photo:still` and `photo:encoded` from the shutter, for a
+  One watchdog watches the worker, restarting on each answer: a worker silent for 10 s while shots
+  wait on it (the bitmap included) is let go, every waiting shot is encoded by the page, and the
+  next shot starts a fresh worker. A picked picture's EXIF time is held as soon as it is read, so
+  the slot is right while the shrink runs, and a second shutter tap before the still is up is
+  ignored. `performance.measure` marks `photo:still` and `photo:encoded` from the shutter, for a
   phone's inspector.
 - **Tests:** `photoEncode.test.ts` (the worker at the size kept, the page's fallback, a failing or
   unloadable worker, the thumbnail), `PhotoCamera.test.tsx` (the still and check up with the encode

@@ -474,7 +474,8 @@ export function FoodScreen({
     // Closed while its pictures were made: the owner backed out, so nothing is sent.
     if (draft.generation() !== gen) return;
     // A shot whose JPEG couldn't be made has left the draft: say so rather than log the meal
-    // without it, or log nothing at all.
+    // without it. The empty case is a guard: the sheet can't send nothing, but a meal with
+    // neither words nor a picture must never be logged if it ever does.
     if (pics.length < had.length || (pics.length === 0 && !text)) {
       throw new Error("That photo couldn’t be saved; take it again.");
     }
