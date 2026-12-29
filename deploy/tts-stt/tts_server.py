@@ -32,6 +32,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import heapq
 import threading
 import time
@@ -1098,6 +1099,68 @@ def _voice_kind(samples: list[float], spans: list[dict[str, Any]]) -> str:
     return best[1] if best[0] in index and scores[index[best[0]]] > 0.0 else ""
 
 
+# Rhubarb Lip Sync (MIT, v1.14), baked at /opt/rhubarb by Dockerfile.tts-stt: a narration line's
+# WAV and its words in, a talking puppet's mouth cues out (docs/plans/PUPPETS_PLAN.md §1). It
+# measured about 0.6 s of CPU per second of speech, so it runs once per line at narration time,
+# one clip at a time on two threads, and Kokoro keeps the rest of the cores. A box without it
+# answers /mouth with 503 and the puppet's mouth falls back to the audio's loudness.
+RHUBARB = Path(os.environ.get("BRAIN_RHUBARB", "/opt/rhubarb/rhubarb"))
+RHUBARB_THREADS = 2
+# The read's own budget plus the wait for the one before it stay inside the client's 120 s
+# (narration._MOUTH_TIMEOUT_S), so nothing is read for a caller that already gave up.
+RHUBARB_TIMEOUT_S = 100
+RHUBARB_LOCK_WAIT_S = 10
+MOUTH_MAX_BYTES = 16 * 1024 * 1024
+MOUTH_TEXT_CHARS = 2000
+MOUTH_SHAPES = frozenset("ABCDEFGHX")
+_rhubarb_lock = threading.Lock()
+
+
+def rhubarb_available() -> bool:
+    return RHUBARB.is_file() and os.access(RHUBARB, os.X_OK)
+
+
+def mouth_cues(wav: bytes, text: str) -> list[dict[str, Any]] | None:
+    """`[{"start", "end", "value"}]` for a WAV, `value` one of A-H or X (rest), or None when
+    Rhubarb is missing or fails. The words steer its recognizer toward what was really said."""
+    if not rhubarb_available():
+        return None
+    with tempfile.TemporaryDirectory(prefix="mouth-") as work:
+        clip, words = Path(work) / "line.wav", Path(work) / "line.txt"
+        clip.write_bytes(wav)
+        cmd = [str(RHUBARB), "-q", "-f", "json", "--extendedShapes", "GHX"]
+        cmd += ["--threads", str(RHUBARB_THREADS)]
+        if text.strip():
+            words.write_text(text[:MOUTH_TEXT_CHARS], encoding="utf-8")
+            cmd += ["-d", str(words)]
+        cmd.append(str(clip))
+        # A caller that gave up has no way to cancel its read, so a backlog is refused here
+        # rather than read for nobody.
+        if not _rhubarb_lock.acquire(timeout=RHUBARB_LOCK_WAIT_S):
+            print("[mouth] lip sync busy; refused", file=sys.stderr)
+            return None
+        try:
+            done = subprocess.run(  # noqa: S603 - a fixed binary and our own temp files
+                cmd, capture_output=True, timeout=RHUBARB_TIMEOUT_S, check=False
+            )
+        finally:
+            _rhubarb_lock.release()
+    if done.returncode != 0:
+        print(f"[mouth] rhubarb exited {done.returncode}: {done.stderr[-300:]!r}", file=sys.stderr)
+        return None
+    raw = json.loads(done.stdout).get("mouthCues")
+    if not isinstance(raw, list):
+        return None
+    cues = []
+    for cue in raw:
+        value = str(cue.get("value", ""))
+        if value not in MOUTH_SHAPES:
+            continue
+        start, end = round(float(cue["start"]), 3), round(float(cue["end"]), 3)
+        cues.append({"start": start, "end": end, "value": value})
+    return cues
+
+
 def multipart_file(content_type: str, body: bytes) -> bytes | None:
     """The `file` part of a multipart/form-data body, or None. The stdlib `cgi` module is gone
     (3.13), so the MIME parser reads the form, as it reads any multipart message."""
@@ -1195,6 +1258,9 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, b"not found", "text/plain")
 
     def do_POST(self) -> None:  # noqa: N802
+        if self.path.split("?", 1)[0] == "/mouth":
+            self._mouth()
+            return
         if self.path.split("?", 1)[0] == "/tag":
             self._tag()
             return
@@ -1228,6 +1294,33 @@ class Handler(BaseHTTPRequestHandler):
             self._send(204, b"", "text/plain")
         else:
             self._send(400, b"unknown kind", "text/plain")
+
+    def _mouth(self) -> None:
+        """A narration line's mouth cues: the WAV as the body, its words as `?text=`.
+        `{"cues": [...]}`; 503 when Rhubarb is not baked, 422 when it could not read the clip."""
+        try:
+            n = int(self.headers.get("Content-Length", 0))
+        except ValueError:
+            n = -1
+        if n <= 0 or n > MOUTH_MAX_BYTES:
+            self.close_connection = True
+            self._send(413 if n > MOUTH_MAX_BYTES else 400, b"bad clip", "text/plain")
+            return
+        raw = self.rfile.read(n)
+        if not rhubarb_available():
+            self._send(503, b"lip sync unavailable", "text/plain")
+            return
+        qs = urllib.parse.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
+        text = (qs.get("text") or [""])[0]
+        try:
+            cues = mouth_cues(raw, text)
+        except Exception as exc:  # noqa: BLE001 - a failed read is a 422, never a dead server
+            print(f"[mouth] lip sync failed: {exc}", file=sys.stderr)
+            cues = None
+        if cues is None:
+            self._send(422, b"no mouth cues", "text/plain")
+            return
+        self._send(200, json.dumps({"cues": cues}).encode(), "application/json")
 
     def _tag(self) -> None:
         try:

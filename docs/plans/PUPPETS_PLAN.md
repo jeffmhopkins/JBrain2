@@ -1,6 +1,6 @@
 # Talking puppets — build plan
 
-> **Status:** Scheduled · **Last verified:** 2026-12-29 · **Waves:** P0✅ P1◻️ P2◻️ P3◻️ P4◻️
+> **Status:** In progress · **Last verified:** 2026-12-29 · **Waves:** P0✅ P1🟡 P2◻️ P3◻️ P4◻️
 
 The owner wants a character that speaks the owner's narration in the videos Jerv makes, and asked
 for a puppet look over a lifelike talking head (2026-12-29: "a puppet might be the best
@@ -151,8 +151,9 @@ a test until the owner has tried it.
 
 - **P0 ✅ — plan and mocks.** This plan; the picked mock E and the video-chat mock D in
   `../mocks/puppets/`.
-- **P1 — the talking puppet.** Rhubarb in `tts-stt` (`/mouth`) and `dev-setup.sh`; cues saved
-  per narration line; `jb_puppet.js` with the four mouth styles and the rig; Tom and Scout
+- **P1 🟡 — the talking puppet.** Built: Rhubarb in `tts-stt` (`/mouth`, baked by Ops → Update,
+  fetched by `dev-setup.sh` for the real-binary test) and each narration line's cues saved as
+  `mouth` in the manifest. Next: `jb_puppet.js` with the four mouth styles and the rig; Tom and Scout
   ported to rig SVG; the sanitizer; the `presenter` option and the `puppet` recipe with
   Tom and Scout only. Done when Jerv can make a video with Tom presenting.
 - **P2 — the generator.** The `puppets` table and API, `generate_puppet` and `puppets`

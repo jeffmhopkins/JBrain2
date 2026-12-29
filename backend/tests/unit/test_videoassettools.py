@@ -237,6 +237,8 @@ class _Env:
     narrations: NarrationJobs = field(default_factory=NarrationJobs)
     # Set to hold every TTS call until released, so a background narration can be seen mid-way.
     gate: asyncio.Event | None = None
+    # Each line's puppet mouth cues by its words; a line not here gets none.
+    mouths: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
 
     def tool(self):
         async def analyze(_data: bytes, *, bpm_hint: float | None = None) -> AudioAnalysis:
@@ -254,6 +256,9 @@ class _Env:
         async def probe(_path: Path):
             return self.probe
 
+        async def mouth(_wav: bytes, text: str) -> list[dict[str, Any]] | None:
+            return self.mouths.get(text)
+
         return vat.build_video_asset_handlers(
             blobs=cast(Any, self.blobs),
             maker=cast(Any, None),
@@ -264,6 +269,7 @@ class _Env:
             settings_store=cast(Any, None),
             tts_url=self.tts_url,
             tts_fetch=fetch,
+            mouth_fetch=mouth,
             analyze=analyze,
             probe_clip=probe,
             drafts=cast(Any, self.drafts),
@@ -747,6 +753,14 @@ async def test_recorded_lines_come_back_as_one_card_of_only_the_new_lines(env: _
     assert "sha256" not in str(data) and "/api/" not in str(data)
     env.attachments.add(ATT_SONG, env.blobs.add(b"song"), "audio/mpeg")
     assert (await env.call(audio=ATT_SONG)).view is None
+
+
+async def test_a_line_keeps_its_puppet_mouth_cues(env: _Env) -> None:
+    env.mouths["Tom here."] = [{"start": 0.0, "end": 0.3, "value": "C"}]
+    await env.call(narration=["Tom here.", "No lips."])
+    first, second = env.manifest()["narration"]
+    assert first["mouth"] == [{"start": 0.0, "end": 0.3, "value": "C"}]
+    assert "mouth" not in second
 
 
 async def test_narration_without_a_track_spreads_over_its_own_length(env: _Env) -> None:

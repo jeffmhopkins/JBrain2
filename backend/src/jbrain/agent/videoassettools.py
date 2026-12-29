@@ -136,6 +136,7 @@ def build_video_asset_handlers(
     settings_store: SqlSettingsStore,
     tts_url: str,
     tts_fetch: TtsFetch | None = None,
+    mouth_fetch: narration.MouthFetch | None = None,
     analyze: Analyze | None = None,
     probe_clip: ProbeClip | None = None,
     drafts: VideoDraftRepo | None = None,
@@ -143,7 +144,8 @@ def build_video_asset_handlers(
     narrations: NarrationJobs | None = None,
 ) -> dict[str, ToolHandler]:
     """`{"video_assets": handler}`. `tts_url` is `settings.brain_tts_url` (blank: narration is
-    refused with a sentence); `tts_fetch` replaces the HTTP call to it. `narrations` holds the
+    refused with a sentence); `tts_fetch` replaces the HTTP call to it, and `mouth_fetch` the
+    lip-sync call each line's puppet mouth cues come from. `narrations` holds the
     long narrations speaking in the background (main.py shares it with the chat's `wait`).
     Two seams for tests and for a box without ffmpeg: `analyze` replaces
     `audio_data.analyze_async` (same signature) and `probe_clip` replaces the ffprobe of a
@@ -554,12 +556,22 @@ def build_video_asset_handlers(
     ) -> list[dict[str, Any]]:
         try:
             clips = await narration.synthesize(
-                lines, voice=voice, tts_url=tts_url, fetch=tts_fetch, on_line=on_line
+                lines,
+                voice=voice,
+                tts_url=tts_url,
+                fetch=tts_fetch,
+                on_line=on_line,
+                mouth=mouth_fetch,
             )
         except narration.NarrationError as exc:
             raise _Refused(f"{exc} {_WITHOUT_NARRATION}") from None
         return [
-            {"sha256": await blobs.put(c.wav), "text": c.text, "duration_s": c.duration_s}
+            {
+                "sha256": await blobs.put(c.wav),
+                "text": c.text,
+                "duration_s": c.duration_s,
+                **({"mouth": c.mouth} if c.mouth else {}),
+            }
             for c in clips
         ]
 
