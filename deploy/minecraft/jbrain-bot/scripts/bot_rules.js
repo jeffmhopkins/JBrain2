@@ -331,7 +331,7 @@ const HAZARDS = new Set(["lava", "flowing_lava", "fire", "soul_fire", "magma"]);
 export const isHazard = (id) => HAZARDS.has(bare(id));
 const WATER = /^(flowing_)?water$/;
 // What a body walks through: air, ground cover and water.
-const passable = (id) => AIRS.has(bare(id)) || COVER.has(bare(id)) || WATER.test(bare(id));
+export const passable = (id) => AIRS.has(bare(id)) || COVER.has(bare(id)) || WATER.test(bare(id));
 
 /** One column ahead of a direct move, read as `idAt(dy)` from foot height: { hazard } for
  * lava, fire or magma at the feet, the head or the floor it would land on; else `solid`
@@ -386,8 +386,9 @@ export const sweptColumns = (from, to) => {
 export const aheadAll = (columns) => {
   if (columns.some((c) => c.hazard)) return { hazard: true };
   const drop = columns.reduce((m, c) => Math.max(m, c.drop), 0);
-  const step = columns.some((c) => c.step) && !columns.some((c) => c.solid && !c.step);
-  return { step, drop };
+  const wall = columns.some((c) => c.solid && !c.step);
+  const step = columns.some((c) => c.step) && !wall;
+  return { step, wall, drop };
 };
 
 /** A direct move's state at its start. */
@@ -407,9 +408,63 @@ export const directStep = (walk, { pos, tick, ahead, targetHazard, inWater }) =>
   if (inWater) return { walk: w, act: "jump" };
   if (tick - w.mark < JUMP_STALL_TICKS) return { walk: w, act: "walk" };
   if (ahead.step) return { walk: { ...w, mark: tick }, act: "jump" };
-  // At the bottom of a ravine or a hole, with no step to climb: pillaring up is B1c's.
+  // A face of 2 or more blocks: the driver digs a step into it (climbPlan).
+  if (ahead.wall) return { walk: { ...w, mark: tick }, act: "climb" };
+  // At the bottom of a hole with no face to dig into: pillaring up is B1c's.
   if (walk.to.y - pos.y > DROP_MAX) return { walk: w, act: "fail", why: "too deep" };
   return { walk: w, act: "walk" };
+};
+
+// ---- climbing: a step dug into a face ------------------------------------------------
+// On the box (2026-12-29) 3 of 4 straight walks stopped at stone faces of 2 or more
+// blocks. A player gets up one by digging a stair: clear the two blocks above the face's
+// first one, and the headroom over themself for the jump, then step up. One level a climb.
+
+// Climbs in one hop (16 blocks): a face taller than this is no hill to stair up.
+export const CLIMBS_MAX = 8;
+// One climb's digging, all three blocks and any sand or gravel that falls in.
+export const CLIMB_TICKS = 30 * TPS;
+// How recently the protected points must have landed for a go_to to climb: the backend
+// sends them just before the verb.
+export const PROTECT_FRESH_TICKS = 10 * TPS;
+// Longer than any natural block takes to dig with the tool for it (deepslate with a
+// wooden pickaxe, about 4.5 s): a block unchanged past this fell back in, the same kind.
+export const REDIG_TICKS = 6 * TPS;
+// Blocks that fall when what holds them up is dug.
+const GRAVITY = /(^|_)(sand|gravel|concrete_powder)$|anvil|pointed_dripstone|scaffolding/;
+// Water by another name: plants that only grow in it, and its current.
+const WET = /^(flowing_)?water$|kelp|seagrass|bubble_column|sea_pickle/;
+
+/** Where a step is dug, from foot position `pos` toward `to`: `col`, the next column
+ * along the heading's larger axis, and the blocks to clear in order (the headroom over
+ * the bot, then the column's two above its foot block). Null when that column's foot
+ * block is open, so there is no face to step onto. `idAt(x, y, z)` reads a block. */
+export const climbPlan = (pos, to, idAt) => {
+  const x = Math.floor(pos.x);
+  const y = Math.floor(pos.y);
+  const z = Math.floor(pos.z);
+  const dx = to.x - pos.x;
+  const dz = to.z - pos.z;
+  if (dx === 0 && dz === 0) return null;
+  const col = Math.abs(dx) >= Math.abs(dz) ? { x: x + Math.sign(dx), z } : { x, z: z + Math.sign(dz) };
+  if (passable(idAt(col.x, y, col.z))) return null;
+  // Sand or gravel over the headroom would fall onto the bot's head once it is dug.
+  if (!passable(idAt(x, y + 2, z)) && GRAVITY.test(bare(idAt(x, y + 3, z)))) return null;
+  const blocks = [
+    { x, y: y + 2, z },
+    { x: col.x, y: y + 1, z: col.z },
+    { x: col.x, y: y + 2, z: col.z },
+  ];
+  return { col, blocks };
+};
+
+/** Why the bot may not dig this block out of its way, or null if it may: only natural
+ * blocks, and never one with lava, fire or water beside it, which would pour into the
+ * step. `around` is the ids of its six neighbors. */
+export const climbRefusal = (id, around) => {
+  if (!NATURAL.has(bare(id))) return `${bare(id)} isn't a natural block the bot may dig through`;
+  if (around.some((n) => isHazard(n) || WET.test(bare(n)))) return "lava or water is behind it";
+  return null;
 };
 
 // ---- the ticking area -----------------------------------------------------------------

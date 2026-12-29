@@ -297,7 +297,7 @@ async def test_a_verb_still_running_at_the_deadline_is_stopped(
     monkeypatch.setattr(mc_bot, "result", result)
     out = await _call("bot_go", {"x": 500, "z": 500}, goal)
     assert out.halt == botbrain.TIMEOUT
-    assert wrapper.verbs() == ["go_to", "stop"]
+    assert wrapper.verbs()[-2:] == ["go_to", "stop"]
     assert "the goal ran out of time" in out
 
 
