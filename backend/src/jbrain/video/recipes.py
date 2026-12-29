@@ -1677,12 +1677,9 @@ def _chart_story(params: dict[str, object], assets: _Assets, f: _Frame) -> tuple
 def _puppet(params: dict[str, object], assets: _Assets, f: _Frame) -> tuple[str, float]:
     p = _Params("puppet", params, ["puppet", "background", "title", "seconds"])
     names = {**assets.cast, **puppets.builtins()}
-    key = params.get("puppet", "tom")
+    key = params.get("puppet") or "tom"
     if not isinstance(key, str) or key not in names:
-        raise RecipeError(
-            f"puppet must be {' or '.join(puppets.builtins())}, or a saved puppet's id from the"
-            " puppets tool."
-        )
+        raise RecipeError(puppets.unknown_puppet(key))
     if not assets.narration:
         raise RecipeError("puppet speaks the narration; gather narration lines first.")
     title = p.text("title", limit=MAX_TITLE)

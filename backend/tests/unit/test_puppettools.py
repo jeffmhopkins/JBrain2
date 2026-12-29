@@ -14,6 +14,7 @@ import pytest
 from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.agent.puppettools import OPTIONAL_PUPPET_TOOLS, build_puppet_handlers
 from jbrain.db.session import SessionContext
+from jbrain.video import puppet_gen as gen
 from jbrain.video import puppet_store, puppets
 from jbrain.video.puppet_store import PuppetLimit, StoredPuppet
 from tests.unit.test_puppet_gen import _answer, _Router
@@ -41,6 +42,12 @@ class FakeRepo:
 
     async def get(self, ctx: object, puppet_id: str) -> StoredPuppet | None:
         return self.rows.get(puppet_id)
+
+    async def update(self, ctx: object, puppet_id: str, *, kept: bool) -> StoredPuppet | None:
+        if puppet_id not in self.rows:
+            return None
+        self.rows[puppet_id] = replace(self.rows[puppet_id], kept=kept)
+        return self.rows[puppet_id]
 
     async def count(self, ctx: object) -> int:
         return puppet_store.MAX_PUPPETS if self.full else len(self.rows)
@@ -75,7 +82,7 @@ async def test_the_list_starts_with_tom_and_scout_and_drafts_are_asked_for() -> 
     assert f"id {kept}, kept" in str(out) and draft not in str(out)
     assert "presenter {puppet: <id>}" in str(out) and "drafts=true" in str(out)
     with_drafts = str(await tools["puppets"]({"drafts": True}, _ctx()))
-    assert f"id {draft}, draft" in with_drafts and "swept a day after" in with_drafts
+    assert f"id {draft}, draft" in with_drafts and "keep=true" in with_drafts
 
 
 async def test_one_puppet_is_looked_up_by_its_id() -> None:
@@ -96,8 +103,33 @@ async def test_generate_draws_a_draft_whose_id_a_video_takes() -> None:
     assert isinstance(out, ToolOutput) and out.result_brief == "Captain Kettle"
     out = str(out)
     assert out.startswith("Drew a draft puppet:\n- Captain Kettle (id " + key + ", draft")
-    assert "presenter {puppet: <id>}" in out and "keeps it on the Puppets screen" in out
+    assert "presenter {puppet: <id>}" in out and "keep=true" in out
     assert router.calls[0]["user_text"] == "a kettle captain"
+
+
+async def test_a_draft_is_kept_when_asked() -> None:
+    tools, repo = _tools()
+    draft = repo.add("Drafty", kept=False)
+    out = await tools["puppets"]({"puppet_id": draft, "keep": True}, _ctx())
+    assert isinstance(out, ToolOutput) and out.startswith("Kept, so it is no longer swept:")
+    assert repo.rows[draft].kept and f"id {draft}, kept" in out
+    assert "goes with a puppet_id" in await tools["puppets"]({"keep": True}, _ctx())
+    assert "built in and always kept" in await tools["puppets"](
+        {"puppet_id": "tom", "keep": True}, _ctx()
+    )
+    for missing in ("bob", str(uuid.uuid4()), "urn:uuid:" + draft):
+        said = await tools["puppets"]({"puppet_id": missing, "keep": True}, _ctx())
+        assert "nothing was changed" in said
+
+
+async def test_a_drawing_already_running_is_said_and_nothing_saved() -> None:
+    assert gen.claim()
+    try:
+        tools, repo = _tools(_Router(_answer()))
+        out = await tools["generate_puppet"]({"words": "a kettle"}, _ctx())
+    finally:
+        gen.release()
+    assert "already being drawn" in out and out.endswith("Nothing was saved.") and not repo.rows
 
 
 async def test_generate_refines_a_puppet_it_starts_from() -> None:
@@ -117,7 +149,7 @@ async def test_generate_refines_a_puppet_it_starts_from() -> None:
     [
         ({}, "words must say"),
         ({"words": "   "}, "words must say"),
-        ({"words": "x" * 1001}, "keep it under 1000"),
+        ({"words": "x" * 1001}, "1000 at most"),
     ],
 )
 async def test_generate_checks_its_words(args: dict, says: str) -> None:

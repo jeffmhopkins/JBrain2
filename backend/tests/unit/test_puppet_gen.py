@@ -123,10 +123,24 @@ async def test_one_drawing_runs_at_a_time() -> None:
             return await super().complete(task, **kw)
 
     first = asyncio.create_task(gen.draw(_Slow(_answer()), "a kettle"))  # type: ignore[arg-type]
-    await asyncio.sleep(0)
-    assert gen.drawing()
-    with pytest.raises(gen.DrawBusy, match="already being drawn"):
-        await gen.draw(_Router(_answer()), "a teapot")  # type: ignore[arg-type]
-    gate.set()
-    assert (await first).name == "Captain Kettle"
+    try:
+        await asyncio.sleep(0)
+        assert gen.drawing() and not gen.claim()
+        with pytest.raises(gen.DrawBusy, match="already being drawn"):
+            await gen.draw(_Router(_answer()), "a teapot")  # type: ignore[arg-type]
+    finally:
+        gate.set()
+        assert (await first).name == "Captain Kettle"
     assert not gen.drawing()
+    # A caller that claimed first hands the hold over, and it goes even when the words fail.
+    assert gen.claim()
+    with pytest.raises(gen.DrawError, match="Say what"):
+        await gen.draw(_Router(_answer()), " ", claimed=True)  # type: ignore[arg-type]
+    assert not gen.drawing()
+
+
+@pytest.fixture(autouse=True)
+def _no_drawing_held() -> Any:
+    """A failed test must not leave the one drawing's hold taken for the next."""
+    yield
+    gen.release()

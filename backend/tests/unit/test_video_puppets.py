@@ -357,9 +357,22 @@ def test_a_saved_puppet_plays_in_the_recipes_by_its_id() -> None:
         build_recipe("puppet", {"puppet": "9f1c"}, manifest, width=640, height=360)
     with pytest.raises(RecipeError, match="saved puppet's id"):
         build_recipe("puppet", {"puppet": 3}, manifest, width=640, height=360, cast=cast)
+    gone = "0b6a54f2-5d1e-4c8e-9f0a-3e2d1c4b5a69"
+    with pytest.raises(RecipeError, match=f"no saved puppet {gone} any more"):
+        build_recipe("puppet", {"puppet": gone}, manifest, width=640, height=360)
+    # An explicit null is the default, Tom.
+    plain = build_recipe("puppet", {"puppet": None}, manifest, width=640, height=360)
+    assert 'data-text="Tinker Tom"' in plain.html
     # A saved puppet can never stand in for Tom.
     fake_tom = {"tom": kelp}
     assert pp.presenter_spec("tom", fake_tom)[0].name == "Tinker Tom"
+
+
+def test_only_the_tables_spelling_of_an_id_is_a_saved_id() -> None:
+    good = "0b6a54f2-5d1e-4c8e-9f0a-3e2d1c4b5a69"
+    assert pp.is_saved_id(good) and pp.is_saved_id(good.upper())
+    for bad in (f"urn:uuid:{good}", "{" + good + "}", good.replace("-", ""), "tom", 7):
+        assert not pp.is_saved_id(bad)
 
 
 def test_wanted_reads_the_puppet_a_presenter_names() -> None:

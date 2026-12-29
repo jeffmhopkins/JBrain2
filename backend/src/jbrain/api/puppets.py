@@ -188,9 +188,10 @@ async def generate(
     """Start drawing a puppet; poll `GET /puppets/jobs/{job_id}` for the draft."""
     ctx = ctx_for(principal)
     jobs = _jobs(request)
-    if puppet_gen.drawing() or any(j.status == "drawing" for j in jobs.values()):
+    # The one drawing's hold, shared with jerv's generate_puppet, claimed before the first
+    # await so a second tap arriving meanwhile sees it; the drawing lets it go.
+    if not puppet_gen.claim():
         raise HTTPException(status_code=409, detail="a puppet is already being drawn")
-    # Claimed before the first await, so a second tap arriving meanwhile sees it.
     job = DrawJob(id=uuid.uuid4().hex, words=body.words)
     for old in list(jobs)[: max(0, len(jobs) - JOBS_KEPT + 1)]:
         del jobs[old]
@@ -206,12 +207,15 @@ async def generate(
             raise HTTPException(status_code=409, detail=PuppetLimit.sentence())
     except BaseException:
         jobs.pop(job.id, None)
+        puppet_gen.release()
         raise
     llm = cast(LlmRouter, request.app.state.llm_router)
 
     async def run() -> None:
         try:
-            drawn = await draw(llm, body.words, base=base, model=_model_spec(body.model))
+            drawn = await draw(
+                llm, body.words, base=base, model=_model_spec(body.model), claimed=True
+            )
             job.puppet = _stored(await repo.add_draft(ctx, drawn, body.words))
             job.status = "done"
         except (DrawError, PuppetLimit) as e:

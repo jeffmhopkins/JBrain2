@@ -957,7 +957,7 @@ async def test_a_saved_puppet_presents_by_its_id() -> None:
     gone = await rig.call(
         "check_video", {"draft_id": str(draft.id), "presenter": str(uuid.uuid4())}
     )
-    assert "a saved puppet's id from the puppets tool" in gone and "Nothing was changed." in gone
+    assert "no saved puppet" in gone and "Nothing was changed." in gone
     out = await rig.call("check_video", {"draft_id": str(draft.id), "presenter": kelp})
     assert out.startswith(f"Draft {draft.id} stored.")
     page = rig.blobs.data[draft.html_sha256].decode()

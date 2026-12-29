@@ -23,6 +23,7 @@ import html as htmllib
 import json
 import re
 import unicodedata
+import uuid
 import xml.etree.ElementTree as ET
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -597,6 +598,30 @@ def spoken_lines(page: str, manifest: dict[str, Any] | None) -> list[dict[str, A
     return out
 
 
+def is_saved_id(value: object) -> bool:
+    """A saved puppet's id as the table writes it. Only that spelling is looked up: Python
+    reads `urn:uuid:` and braced forms Postgres refuses."""
+    if not isinstance(value, str):
+        return False
+    try:
+        return str(uuid.UUID(value)) == value.lower()
+    except ValueError:
+        return False
+
+
+def unknown_puppet(key: object) -> str:
+    """Why a puppet a page names is not one, for the model to act on."""
+    if is_saved_id(key):
+        return (
+            f"There is no saved puppet {key} any more (a draft goes a day after it was drawn);"
+            " call puppets for the ids there are."
+        )
+    return (
+        f"The puppet must be {' or '.join(builtins())}, or a saved puppet's id from the puppets"
+        " tool."
+    )
+
+
 def wanted(raw: object) -> str | None:
     """The puppet a `presenter` param names, before it is checked: what the caller looks up
     among the owner's saved puppets to hand in as `cast`."""
@@ -622,10 +647,7 @@ def presenter_spec(
     names = {**(cast or {}), **builtins()}
     key = raw.get("puppet")
     if key not in names:
-        raise PresenterError(
-            f"presenter's puppet must be {' or '.join(builtins())}, or a saved puppet's id"
-            " from the puppets tool."
-        )
+        raise PresenterError(unknown_puppet(key))
     corner = raw.get("corner", "bottom_right")
     if corner not in CORNERS:
         raise PresenterError(f"presenter's corner must be one of {', '.join(CORNERS)}.")

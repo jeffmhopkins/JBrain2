@@ -695,7 +695,7 @@ def build_video_make_handlers(
         page's own check to name."""
         found: dict[str, puppets.Puppet] = {}
         for name in {n for n in names if isinstance(n, str)}:
-            if name in puppets.builtins() or not _is_uuid(name):
+            if name in puppets.builtins() or not puppets.is_saved_id(name):
                 continue
             stored = await saved_puppets.get(ctx.session, name)
             if stored is not None:
@@ -1313,14 +1313,6 @@ def build_video_make_handlers(
         "check_video": check_video_tool,
         "read_video": read_video_tool,
     }
-
-
-def _is_uuid(value: str) -> bool:
-    try:
-        uuid.UUID(value)
-    except ValueError:
-        return False
-    return True
 
 
 async def _page(blobs: BlobStore, sha: str) -> str:

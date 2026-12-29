@@ -4,7 +4,9 @@ screen talking (docs/plans/PUPPETS_PLAN.md §4).
 `puppets` lists them, Tinker Tom and Scout first, then the owner's kept ones, and the day's
 drafts when asked. `generate_puppet` draws a new one from words through the same generator
 as the Puppets screen and saves it as a draft, so its id goes straight into `make_video`'s
-`presenter` or `puppet` recipe without the owner keeping it first. Both return data only:
+`presenter` or `puppet` recipe without the owner keeping it first. A draft goes a day after
+it was drawn; `puppets keep=true` keeps one when the owner says to, which until the Puppets
+screen lands (P3) is the only way to keep one. Both return data only:
 neither posts a card yet. When one gains a card it comes with a `show` switch, so jerv can
 still read the data without putting anything in the chat (the project's rule).
 
@@ -13,7 +15,6 @@ Every failure is a sentence for the model.
 
 from __future__ import annotations
 
-import uuid
 from typing import TYPE_CHECKING, Any
 
 import structlog
@@ -32,14 +33,6 @@ log = structlog.get_logger(__name__)
 
 OPTIONAL_PUPPET_TOOLS = frozenset({"puppets", "generate_puppet"})
 _PROMPT_SHOWN = 160
-
-
-def _is_uuid(value: str) -> bool:
-    try:
-        uuid.UUID(value)
-    except ValueError:
-        return False
-    return True
 
 
 def _line(puppet: puppets.Puppet, *, kind: str, prompt: str = "") -> str:
@@ -74,12 +67,29 @@ def build_puppet_handlers(
         built = puppets.builtins().get(puppet_id)
         if built is not None:
             return built
-        if not _is_uuid(puppet_id):
+        if not puppets.is_saved_id(puppet_id):
             return None
         return await saved.get(ctx.session, puppet_id)
 
     async def puppets_tool(arguments: dict[str, Any], ctx: ToolContext) -> ToolOutput | str:
         wanted = str(arguments.get("puppet_id") or "").strip()
+        keep = arguments.get("keep") is True
+        if keep and not wanted:
+            return "keep goes with a puppet_id: the draft to keep."
+        if keep:
+            if wanted in puppets.builtins():
+                return f"{puppets.builtins()[wanted].name} is built in and always kept."
+            kept = (
+                await saved.update(ctx.session, wanted, kept=True)
+                if puppets.is_saved_id(wanted)
+                else None
+            )
+            if kept is None:
+                return f"There is no saved puppet {wanted!r} to keep; nothing was changed."
+            return ToolOutput(
+                f"Kept, so it is no longer swept:\n{_stored_line(kept)}",
+                result_brief=kept.puppet.name,
+            )
         if wanted:
             found = await find(ctx, wanted)
             if found is None:
@@ -98,8 +108,8 @@ def build_puppet_handlers(
         lines = [_line(p, kind="built in") for p in puppets.builtins().values()]
         lines += [_stored_line(p) for p in mine]
         note = (
-            " Drafts are swept a day after they were drawn unless the owner keeps them on the"
-            " Puppets screen."
+            " Drafts are swept a day after they were drawn unless kept: when the owner says to"
+            " keep one, call puppets with its puppet_id and keep=true."
             if drafts
             else " Pass drafts=true for the day's unkept drawings too."
         )
@@ -113,7 +123,7 @@ def build_puppet_handlers(
         if not isinstance(words, str) or not words.strip():
             return "words must say what the puppet should look like and sound like."
         if len(words) > WORDS_MAX:
-            return f"words is {len(words)} characters; keep it under {WORDS_MAX}."
+            return f"words is {len(words)} characters; keep it to {WORDS_MAX} at most."
         base: puppets.Puppet | None = None
         start = str(arguments.get("start_from") or "").strip()
         if start:
@@ -136,9 +146,9 @@ def build_puppet_handlers(
             log.warning("puppets.tool_draw_failed", error=type(exc).__name__)
             return "The model could not draw it; nothing was saved. Try again, or other words."
         return ToolOutput(
-            f"Drew a draft puppet:\n{_stored_line(stored)}\n{_USE} It is a draft: it is swept"
-            " a day after it was drawn unless the owner keeps it on the Puppets screen, so"
-            " tell them its name if it should stay.",
+            f"Drew a draft puppet:\n{_stored_line(stored)}\n{_USE} It is a draft, swept a day"
+            " after it was drawn: ask the owner whether to keep it, and when they say so, call"
+            " puppets with its puppet_id and keep=true.",
             result_brief=stored.puppet.name,
         )
 

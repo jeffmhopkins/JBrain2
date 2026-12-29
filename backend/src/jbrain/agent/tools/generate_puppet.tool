@@ -21,6 +21,6 @@ examples:
 Draws a new cartoon puppet from words on the box's own model and saves it as a draft;
 data only, it shows no card. It takes a few minutes and one runs at a time. It answers with
 the draft's id, name, voice and mouth style: use the id at once as make_video's presenter or
-puppet recipe, or check_video's presenter. A draft is swept a day after it was drawn unless
-the owner keeps it on the Puppets screen. Only when the owner asks for a new character;
-Tom and Scout come free.
+puppet recipe, or check_video's presenter. A draft is swept a day after it was drawn: ask
+the owner whether to keep it, and keep it with puppets keep=true when they say so. Only when
+the owner asks for a new character; Tom and Scout come free.

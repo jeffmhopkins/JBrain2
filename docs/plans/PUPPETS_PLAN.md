@@ -145,7 +145,9 @@ a test until the owner has tried it.
   then the kept ones (the day's drafts with `drafts=true`), or gets one by id.
   `generate_puppet` is the generator above. It saves its drawing as a draft and hands back
   the draft's id and details, so Jerv can use it in a video at once. Its drawing shares the
-  screen's one-at-a-time hold on the model (`puppet_gen.DrawBusy`). Both return data only
+  screen's one-at-a-time hold on the model (`puppet_gen.claim`, `DrawBusy`). A draft goes a
+  day after it was drawn, so `puppets keep=true` keeps one when the owner says to: until P3's
+  screen it is the only no-terminal way to keep one (rule 10). Both return data only
   for now. When P3 gives them cards (a small picker, and the new puppet talking with Keep and
   Try again), each gains `show`, with `show=false` still data only, per the project rule.
   Both go to Jerv, not to the panel or GrowBot personas, and only where videos are made.

@@ -30,7 +30,7 @@ from jbrain.config import Settings
 from jbrain.db.session import SessionContext, device_context, scoped_session
 from jbrain.llm import local_catalog
 from jbrain.main import create_app
-from jbrain.video import puppet_store
+from jbrain.video import puppet_gen, puppet_store
 from jbrain.video import puppets as pp
 from jbrain.video.puppet_store import PuppetLimit, PuppetRepo
 from tests.conftest import docker_available
@@ -241,6 +241,12 @@ async def test_the_puppets_api_end_to_end(
         assert client.post("/api/puppets/generate", json={"words": "a cat"}).status_code == 409
         router.delay = 0.0
         assert _wait(client, first_tap.json()["job_id"])["status"] == "done"
+        # jerv's generate_puppet holds the same one drawing: the screen is told, not queued.
+        assert puppet_gen.claim()
+        try:
+            assert client.post("/api/puppets/generate", json={"words": "a cat"}).status_code == 409
+        finally:
+            puppet_gen.release()
         assert client.get("/api/puppets/jobs/nope").status_code == 404
         assert (
             client.post(
