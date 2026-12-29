@@ -304,6 +304,8 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             // setupKey's weight would have the far-left key share the words' room.
             (key.layoutParams as LinearLayout.LayoutParams).weight = 0f
             key.setOnLongClickListener(null)
+            // Upstream's keys are activated as they're made; the strip's key colors dim one that isn't.
+            key.isActivated = true
             key.contentDescription = context.getString(description)
         }
 

@@ -43,8 +43,8 @@ Each is marked `JBrain Keyboard` where it is made.
   while the bar has a note up. Beside the words and guesses, a menu key (`jbrain_ic_bar`) on the
   far left, where the bar has its settings key, brings the bar back over them until the next letter
   is typed (`JBrainBar.peek`), and a Clean up key stays just left of the mic, where the bar has it
-  (`JBrainBar.cleanUp`; a long press holds it on). A rewrite running shows the bar, its button
-  pulsing.
+  (`JBrainBar.cleanUp`; a long press holds it on). Either brings the bar up, until the next letter,
+  so Clean up's pulse or ring shows.
 - The clipboard's suggestion (something copied in the last minute) is one paste icon in the JBrain
   bar, just left of Clean up, in place of upstream's pill across the whole strip
   (`SuggestionStripView.setExternalSuggestionView`, `JBrainBar.offerPaste`): a tap pastes it, a

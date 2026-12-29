@@ -236,11 +236,19 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         paste.visibility = if (now != null) VISIBLE else GONE
     }
 
-    /** The strip's Clean up key, beside the mic while the words show: the bar's own Clean up. */
-    fun cleanUp() = voice.rewrite(JBrainVoice.CLEAN_UP)
+    /** The strip's Clean up key, beside the mic while the words show: the bar's own Clean up, the
+     * bar brought up over the words so its button's pulse shows it working, until a letter is typed. */
+    fun cleanUp() {
+        peek()
+        voice.rewrite(JBrainVoice.CLEAN_UP)
+    }
 
-    /** Its long press, as on the bar's: Clean up held on, run each time dictation stops. */
-    fun toggleAutoClean() = voice.toggleAutoClean()
+    /** Its long press, as on the bar's: Clean up held on, run each time dictation stops. The bar
+     * comes up, as only its button wears the ring that says so. */
+    fun toggleAutoClean() {
+        voice.toggleAutoClean()
+        peek()
+    }
 
     /** The strip's bar key: the bar over the words or guesses, until the next letter is typed. */
     fun peek() {
@@ -266,11 +274,8 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
 
     fun draw() {
         val live = voice.state != JBrainVoice.State.OFF
-        // Suggestions take its place, mic on or not, except while the Ask box is typed in: they would
-        // hide it. A rewrite running shows it too, its button pulsing, as one started from the
-        // strip's Clean up key would otherwise run with no sign.
-        visibility = if (stripShown && (asking || peeking || voice.rewriting != null ||
-            (!suggesting && !predictionsShowing()))) VISIBLE else GONE
+        // Suggestions take its place, mic on or not, except while the Ask box is typed in: they would hide it.
+        visibility = if (stripShown && (asking || peeking || (!suggesting && !predictionsShowing()))) VISIBLE else GONE
         val note = voice.note
         if (toolNote.text?.toString() != note) toolNote.text = note
         toolNote.visibility = if (note != null) VISIBLE else GONE
