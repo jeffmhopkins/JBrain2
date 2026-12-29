@@ -34,6 +34,9 @@ SERVICE = mc.SERVICE
 SIDECAR_TIMEOUT_S = mc.SIDECAR_TIMEOUT_S
 SNAPSHOT_TIMEOUT_S = mc.SNAPSHOT_TIMEOUT_S
 _sidecar = mc.call
+# A push writes the scripts and waits up to 5 s for the console's reload; a reset may
+# first look up the running build's API pins, up to 15 s cold.
+PUSH_TIMEOUT_S = 30.0
 _container = mc.container
 _lifecycle = mc.lifecycle
 
@@ -486,6 +489,37 @@ async def minecraft_bot_result(
         params={"wait_s": wait_s},
         timeout_s=wait_s + SIDECAR_TIMEOUT_S,
     )
+
+
+# A push's files, as the sidecar takes them: plain scripts in the pack's scripts/ folder.
+_PUSH_NAME = r"^scripts/[a-z][a-z0-9_]{0,40}\.js$"
+PUSH_MAX_CHARS = 512 * 1024
+
+
+class BotPackIn(BaseModel):
+    files: dict[
+        Annotated[str, Field(pattern=_PUSH_NAME)], Annotated[str, Field(max_length=PUSH_MAX_CHARS)]
+    ] = Field(default_factory=dict, max_length=8)
+    reset: bool = False
+
+
+@router.post("/bot/pack")
+async def minecraft_bot_pack(
+    body: BotPackIn, request: Request, settings: SettingsDep, _p: DebugDep
+) -> dict[str, Any]:
+    """Replace scripts in the loaded test world's bot pack and reload them, so a change
+    to the bot's body is tried on the box without an update; `reset` puts the shipped
+    ones back. 409 unless the loaded world is a test world with the bot on. Any start or
+    world load, an update's included, reinstalls the shipped pack. Answers each pushed
+    file's sha256 and the reload's console lines."""
+    if bool(body.files) == body.reset:
+        raise HTTPException(422, "send files or reset")
+    request.state.debug_detail = (
+        "minecraft bot pack reset" if body.reset else f"minecraft bot pack {sorted(body.files)}"
+    )
+    await mc_bot.bot_world(settings)
+    payload: dict[str, Any] = {"reset": True} if body.reset else {"files": body.files}
+    return await _sidecar(settings, "POST", "/bot/pack", json=payload, timeout_s=PUSH_TIMEOUT_S)
 
 
 # ---- the bot's brain: a goal is one agent turn (docs/plans/MINECRAFT_BOT_PLAN.md §B2) ------

@@ -976,3 +976,44 @@ async def test_a_result_is_polled_with_its_wait(sidecar) -> None:
     with pytest.raises(HTTPException) as exc:
         await mc.minecraft_bot_result("v0123456789abcdef", req, SETTINGS, PRINCIPAL, 0.0)
     assert exc.value.status_code == 404
+
+
+async def test_a_pack_push_goes_to_the_sidecar_only_for_the_bot_world(sidecar) -> None:
+    seen, replies = sidecar
+    replies["/worlds"] = _worlds(BOT_LAB)
+    replies["/bot/pack"] = httpx.Response(
+        200, json={"pushed": {"scripts/bot.js": "ab"}, "reload": []}
+    )
+    req = _bot_req()
+    body = mc.BotPackIn(files={"scripts/bot.js": "// body"})
+    out = await mc.minecraft_bot_pack(body, req, SETTINGS, PRINCIPAL)
+    assert out["pushed"] == {"scripts/bot.js": "ab"}
+    assert _writes(seen) == [("/bot/pack", {"files": {"scripts/bot.js": "// body"}})]
+    assert req.state.debug_detail == "minecraft bot pack ['scripts/bot.js']"
+    seen.clear()
+    await mc.minecraft_bot_pack(mc.BotPackIn(reset=True), _bot_req(), SETTINGS, PRINCIPAL)
+    assert _writes(seen) == [("/bot/pack", {"reset": True})]
+    for bad in (mc.BotPackIn(), mc.BotPackIn(files={"scripts/bot.js": "x"}, reset=True)):
+        with pytest.raises(HTTPException) as exc:
+            await mc.minecraft_bot_pack(bad, _bot_req(), SETTINGS, PRINCIPAL)
+        assert exc.value.status_code == 422
+    # Not the bot's world: nothing is written.
+    replies["/worlds"] = _worlds({"id": "slot1", "name": "Castle Hill", "exists": True})
+    seen.clear()
+    with pytest.raises(HTTPException):
+        await mc.minecraft_bot_pack(body, _bot_req(), SETTINGS, PRINCIPAL)
+    assert _writes(seen) == []
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        {"manifest.json": "{}"},
+        {"scripts/../manifest.json": "{}"},
+        {"scripts/sub/bot.js": "x"},
+        {f"scripts/f{i}.js": "x" for i in range(9)},
+    ],
+)
+def test_a_pack_push_takes_only_plain_scripts(files: dict[str, str]) -> None:
+    with pytest.raises(ValueError):
+        mc.BotPackIn(files=files)

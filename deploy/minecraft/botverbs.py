@@ -498,6 +498,17 @@ class BotResults:
         if "obs" in fields:
             self.last_obs = fields["obs"]
 
+    def lost(self, why: str) -> None:
+        """The pack restarted (a script reload): its body and any verb it was running
+        are gone, so a verb still open ends `failed` with `why`."""
+        with self._cv:
+            for e in self._entries.values():
+                if e["status"] not in FINAL:
+                    e.update(status="failed", why=why, updated_at=time.time())
+            self.entity = None
+            self.last_obs = None
+            self._cv.notify_all()
+
     def get(self, vid: str) -> dict[str, Any] | None:
         with self._cv:
             e = self._entries.get(vid)

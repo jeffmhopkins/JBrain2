@@ -548,6 +548,15 @@ What B0 found on the box shapes the body:
     longer than that climbs only in its first part. Sending the points again partway is
     later work, and so is pillaring out of a hole with no face to dig into (B1c).
   - On the box: the three `stuck` trips again.
+- **Built (pushing the pack without an update, 2026-12-29, owner's ask):** the bot's body
+  is the pack's scripts, so a change to it no longer waits on an Ops → Update.
+  `POST /api/debug/minecraft/bot/pack` sends new `scripts/*.js` to the sidecar, which
+  writes them into the loaded test world's installed bot pack and runs `reload`;
+  `{"reset": true}` puts the shipped ones back. Never the manifest (its modules and API
+  pins are the sidecar's), only where the bot is on (a `test` world), and every install
+  of the shipped pack (a start, a world load, an update) undoes it, so main always wins.
+  A box test of a pack change is then: push the branch's scripts, run the trials, and
+  merge the PR as usual. The brain, the tools and the backend still ship in an update.
 
 - **Built (B1b, 2026-12-28; run on the box 2026-12-29, below):**
   - **`smelt {item, count}`** takes an input (`raw_iron`) or an output (`iron_ingot`, read
