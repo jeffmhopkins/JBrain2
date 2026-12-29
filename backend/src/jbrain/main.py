@@ -273,6 +273,7 @@ from jbrain.api import minecraft as minecraft_api
 from jbrain.api import moltbook_settings as moltbook_settings_api
 from jbrain.api import panel_ws as panel_ws_api
 from jbrain.api import pet as pet_api
+from jbrain.api import puppets as puppets_api
 from jbrain.api import reddit_settings as reddit_settings_api
 from jbrain.api import rpg_campaigns as rpg_campaigns_api
 from jbrain.api import rpg_characters as rpg_characters_api
@@ -3696,6 +3697,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(food.router, prefix="/api")
     app.include_router(medical_refs_api.router, prefix="/api")
     app.include_router(cards_api.router, prefix="/api")
+    app.include_router(puppets_api.router, prefix="/api")
     app.include_router(notifications.router, prefix="/api")
     app.include_router(ops.router, prefix="/api")
     # Before nothing: /ops/updates is its own prefix, no ops route shadows it.

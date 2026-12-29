@@ -147,7 +147,7 @@ reads as a deviation (the card shows "mixed"):
 | Bucket · default effort | Model | Tasks |
 |---|---|---|
 | **High reasoning** · high | gpt-oss-120b | `fact.adjudicate`, `wiki.ground`, `wiki.lint.*`, `pet.statue` |
-| **Medium reasoning** · medium | gpt-oss-120b | `agent.turn`, `correction_note.extract`, `video.summarize`, `wiki.rewrite`, `intake.materialize`, `entity.disambiguate` |
+| **Medium reasoning** · medium | gpt-oss-120b | `agent.turn`, `correction_note.extract`, `video.summarize`, `wiki.rewrite`, `intake.materialize`, `entity.disambiguate`, `puppet.draw` |
 | **Low reasoning** · low | gpt-oss-120b | `research.title`, `music.title`, `agent.script_repair`, `triage.classify`, `agent.voice_turn`, `agent.minecraft_bot` |
 | **Vision** · low (dropped for a model with no thinking channel) | Qwen3-VL-30B-A3B | `vision.ocr`, `vision.caption`, `vision.meal`, `vision.cards`, `agent.vision` |
 

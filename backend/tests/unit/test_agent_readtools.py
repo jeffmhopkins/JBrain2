@@ -1658,10 +1658,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v3 (generate) and v4 (edit): `model`, standard or hd, the FLUX.2 klein 9B (owner,
         # 2026-12-15).
         # v6: picks hd itself for a crowded scene, a face close-up or a retry.
+        # v7: a refusal for memory no longer offers a smaller size, which needs no less.
         "generate_image.tool": (
             "generate_image",
-            6,
-            "8980bc965aaf97f104ba9c6c57a3ad1703e87d45fb22c0f2727d55107266ac92",
+            7,
+            "54a9b70b838f90c6164790c2d53b3291e5fec3ef532814e91d03449863eeb2bf",
         ),
         # v3: `seconds`, and loops cut clear of the track's intro and ending (owner, 2026-12-14).
         "make_loop.tool": (
@@ -1737,10 +1738,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v5: look at the source before editing one part of it, and at the result before
         # describing it (tool-use review 2026-12-07).
         # v6: picks hd itself for a crowded scene, a face close-up or a retry.
+        # v7: a refusal for memory no longer offers a smaller size, which needs no less.
         "edit_image.tool": (
             "edit_image",
-            6,
-            "13e9396f990b2512c55472bfb2966117283db9540dd560d7bd5156999c35b8dd",
+            7,
+            "87d1a76a70434b8a6f80c47dc8867e56408cb900cb5316bff19e7c2750893365",
         ),
         "transcribe.tool": (
             "transcribe",
@@ -1772,10 +1774,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # full-quality video (into_video_id names it), or as a draft clip alone. v9: the earlier
         # video is this page's (into_video_id when two fit), and a changed root renders whole.
         # v10: slideshow's motion pan and crossfade_s, and when to pick them for slow music.
+        # v12: a hand-written draft takes a presenter through check_video.
         "make_video.tool": (
             "make_video",
-            11,
-            "11f1068923013f0829ccc253195318721f07f999748721300d2e76c87f6fd7dc",
+            12,
+            "6b182f9639e5cf5d55b0253bf573f2489befff5dc277c810c579f2509de58308",
         ),
         # Where a render started in the chat stands, checked while the turn does other work.
         # v2: waits with wait_s until the render ends. v3: a made video's `audio` (loudness,
@@ -1815,10 +1818,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # data-finish, applied as the frames are encoded.
         # v25: a look on one layer is JBFX.grade/vignette/grain on that element, each with a
         # 0-1 strength; data-finish's presets and keys moved to the reference's finish section.
+        # v27: `presenter` with a draft_id puts a talking puppet on any page, hand-written too.
         "check_video.tool": (
             "check_video",
-            26,
-            "9acafc7aee5416fdb95aa976a91c4fe9f3baea759175fb83f330f5a32d856109",
+            27,
+            "2602e1c4e9293f58edd541280d10b584d9bf80ae74b90f02461459202a88315e",
         ),
         # v2: names the pad file the draft follows (video-<id8>.html).
         "read_video.tool": (

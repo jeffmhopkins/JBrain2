@@ -67,6 +67,7 @@ from jbrain.video.audio_data import (
     jb_audio_js,
     jb_fx_js,
 )
+from jbrain.video.master import master_data
 from jbrain.video.mix import LoudnessError, apply_mix, audio_check, measure_file
 from jbrain.video.recipes import with_track
 from jbrain.videorender import (
@@ -522,6 +523,11 @@ async def build_project(
     html = await add_depth(html, files, depth, pictures)
     tick()
     html, _ = await apply_mix(html, files, stored=stored, bars=_track_bars(manifest))
+    tick()
+    # Read after the mix, which moves the joins: the reactions follow what is heard.
+    master = await master_data(html, manifest, files, blobs, stored=stored)
+    if master is not None:
+        files[AUDIO_DATA_PATH] = master
     tick()
     if manifest and manifest.get("track"):
         files[JB_AUDIO_PATH] = jb_audio if jb_audio is not None else _helper()

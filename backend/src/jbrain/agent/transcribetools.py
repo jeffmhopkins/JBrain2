@@ -20,6 +20,7 @@ from jbrain.agent.attachments import (
     is_transcribable_media_type,
     is_video_media_type,
 )
+from jbrain.agent.chat_images import bare_id
 from jbrain.agent.contracts import ViewPayload
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.llm.local_gateway import LocalGateway, LocalGatewayError
@@ -57,7 +58,9 @@ def build_transcribe_handlers(
     it, the same best-effort posture as the image tools); `max_bytes` caps the clip."""
 
     async def transcribe_tool(arguments: dict, ctx: ToolContext) -> str:
-        attachment_id = str(arguments.get("source_attachment_id", "")).strip()
+        # The chat names an upload `att:<id>` (find_artifacts, the shelf), and a model copies
+        # that whole: on the box every transcribe of a song failed that way (2026-12-29).
+        attachment_id = bare_id(str(arguments.get("source_attachment_id", "")))
         # A chat attachment is domain-scoped, so it is read under the session's
         # attachment context (its scopes + the file's stamped domain), the same
         # widening the chat turn uses; RLS still hides a foreign id as a clean miss.
