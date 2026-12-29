@@ -467,6 +467,26 @@ describe("Markdown", () => {
     expect(document.querySelector(".md-linkpop")).not.toBeNull();
   });
 
+  it("marks a page cited without being read in full, and says so in its box", () => {
+    const { container } = render(
+      <Markdown
+        text="Read.[^1] Snippet.[^2]"
+        cites={[
+          { kind: "web", url: "https://example.org/a", title: "Read" },
+          { kind: "web", url: "https://example.org/b", title: "Hit", unopened: true },
+        ]}
+      />,
+    );
+    const [read, hit] = [...container.querySelectorAll(".md-webcite")];
+    expect(read?.classList.contains("md-webcite-unopened")).toBe(false);
+    expect(hit?.classList.contains("md-webcite-unopened")).toBe(true);
+    const btn = hit?.querySelector(".md-webcite-btn") as HTMLElement;
+    expect(btn.getAttribute("aria-label")).toBe("Source: Not read in full · Hit");
+    fireEvent.click(btn);
+    const pop = document.querySelector(".md-linkpop") as HTMLElement;
+    expect(pop.querySelector(".md-linkpop-label")?.textContent).toBe("Not read in full · Hit");
+  });
+
   it("leaves a web pill with no title without a label line in its box", () => {
     const { container } = render(
       <Markdown

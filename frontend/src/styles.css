@@ -12193,6 +12193,18 @@ button.small {
 :is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-webcite-btn-on {
   background: var(--accent-tint);
 }
+/* a page cited without being read in full: the same pill, hollowed to a dashed outline, so
+   a glance tells it from a page jerv read. Provenance, not a warning, so no amber and no
+   icon; dimmed by token, not opacity, so the number keeps its contrast on light. */
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-webcite-unopened .md-webcite-btn {
+  box-sizing: border-box;
+  border: 1px dashed var(--steel);
+  background: transparent;
+  color: var(--text-2);
+}
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-webcite-unopened .md-webcite-btn-on {
+  background: var(--accent-tint);
+}
 :is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-cite-n {
   font-variant-numeric: tabular-nums;
 }

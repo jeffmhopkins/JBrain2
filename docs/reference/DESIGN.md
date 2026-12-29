@@ -5243,7 +5243,13 @@ came from the children's tool calls, never model prose; #9). A synthesizer on **
 cites in its native harmony notation (`【410†L1-L8】`) instead of `[^n]`; the report render
 path opts into `harmonyToFootnotes` (`Markdown harmonyCitations`), which rewrites `【N†…】` →
 `[^N]` so those land on the same favicon path — a browse turn, where `【N†…】` is the model's
-private cursor, still strips it. The old `deep_research` pipeline (deleted in
+private cursor, still strips it. A pill whose page was never read in full in the chat (`WebSource.read`
+false: a search snippet, a listing row, a page the browser passed through; and no read of the
+same page, or working `web_fetch` sent to it, in any turn of the chat, `agent/openedPages.ts`)
+is drawn **hollow**: a dashed `--steel` outline, no fill and `--text-2` digits, no amber and no
+icon, since jerv's surface carries no ⚠ flags; its Open/Copy box labels it "Not read in full"
+(`.md-webcite-unopened`, 2026-12-29). A row stored
+before the flag claims nothing and draws as before. The old `deep_research` pipeline (deleted in
 `../plans/JERV_PLANS_AND_TASKS_PLAN.md` P4; its cards still render in old chats) streamed a live
 `ToolProgressEvent` phase line per stage (Planning → Researching → Cross-checking → Checking coverage
 → Filling gaps → Writing → Reviewing → Revising), rendered by `DeepResearchProgress` as a
