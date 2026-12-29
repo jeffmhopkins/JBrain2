@@ -2072,6 +2072,12 @@ export interface MetricPoint {
   net_tx_bps: number | null;
   disk_read_bps: number | null;
   disk_write_bps: number | null;
+  /** Chip temperatures in °C, bucket mean and peak; absent from an older server, null
+   * before the box kept them or without the sensor. */
+  gpu_temp_c?: number | null;
+  gpu_temp_max_c?: number | null;
+  cpu_temp_c?: number | null;
+  cpu_temp_max_c?: number | null;
 }
 
 export interface MetricsHistory {

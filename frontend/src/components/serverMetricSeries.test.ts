@@ -53,6 +53,18 @@ describe("serverMetricSeries", () => {
     expect(gpu?.lines[0]?.band?.[0]).toBe(70);
   });
 
+  it("charts the CPU and GPU temperatures together, empty for an older server", () => {
+    const temps = serverMetricSeries([
+      point({ cpu_temp_c: 55, cpu_temp_max_c: 61, gpu_temp_c: 48, gpu_temp_max_c: 52 }),
+    ]).find((s) => s.label === "Temperature");
+    expect(temps?.lines.map((l) => l.label)).toEqual(["CPU", "GPU"]);
+    expect(temps?.lines[0]?.values[0]).toBe(55);
+    expect(temps?.lines[1]?.band?.[0]).toBe(52);
+    expect(temps?.fmt(54.6)).toBe("55 °C");
+    const old = serverMetricSeries([point()]).find((s) => s.label === "Temperature");
+    expect(old?.lines[0]?.values[0]).toBeNull();
+  });
+
   it("draws memory outside the cache as the line and the cache as a band on top", () => {
     const mem = serverMetricSeries([
       point({ mem_cached_bytes: 16 * 2 ** 30, mem_in_use_max_bytes: 56 * 2 ** 30 }),

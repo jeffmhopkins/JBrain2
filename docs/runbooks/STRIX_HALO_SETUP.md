@@ -1225,7 +1225,10 @@ Three things follow, all now fixed in code:
   the history graph draws that total as two parts: memory outside the page cache as its line, and
   the cache as a pale band stacked on it, so the band's top edge is still the same `used`. One
   line through both read as a leak while the cache refilled after an update (migration 0386
-  added the cache to the minute and hourly rollups; older buckets draw the plain total). The meter's segments are
+  added the cache to the minute and hourly rollups; older buckets draw the plain total). Since
+  2026-12-29 it also charts CPU and GPU temperature in one panel (migration 0425), so a sensor
+  that sits flat while the other climbs stands out; k10temp's Tctl is stored on the raw tier
+  only, apart from the CPU line, and buckets from before then have no temperature line. The meter's segments are
   cut from measured memory and always add up to `used`: a resident model's catalog estimate is
   capped at what the GPU holds (GTT + VRAM), and the image segment is ComfyUI's own torch pool,
   never `vram_total − vram_free`, which ComfyUI reads device-wide and so includes the LLM.

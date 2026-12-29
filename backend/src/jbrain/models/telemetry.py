@@ -134,6 +134,11 @@ class HostMetric(Base):
     net_tx_bps: Mapped[float | None] = mapped_column(nullable=True)
     disk_read_bps: Mapped[float | None] = mapped_column(nullable=True)
     disk_write_bps: Mapped[float | None] = mapped_column(nullable=True)
+    # Chip temperatures in °C (migration 0425). `cpu_tctl_c` is kept apart from the CPU
+    # figure: on this box's chip Tctl read its 98 °C limit at idle (2026-12-29).
+    gpu_temp_c: Mapped[float | None] = mapped_column(nullable=True)
+    cpu_temp_c: Mapped[float | None] = mapped_column(nullable=True)
+    cpu_tctl_c: Mapped[float | None] = mapped_column(nullable=True)
 
 
 class HostMetricHourly(Base):
@@ -180,6 +185,11 @@ class HostMetricHourly(Base):
     disk_read_bps_max: Mapped[float | None] = mapped_column(nullable=True)
     disk_write_bps_avg: Mapped[float | None] = mapped_column(nullable=True)
     disk_write_bps_max: Mapped[float | None] = mapped_column(nullable=True)
+    # Chip temperatures in °C, avg + max per hour (migration 0425).
+    gpu_temp_avg: Mapped[float | None] = mapped_column(nullable=True)
+    gpu_temp_max: Mapped[float | None] = mapped_column(nullable=True)
+    cpu_temp_avg: Mapped[float | None] = mapped_column(nullable=True)
+    cpu_temp_max: Mapped[float | None] = mapped_column(nullable=True)
 
 
 class BoxEvent(Base):

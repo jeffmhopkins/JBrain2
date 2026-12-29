@@ -9457,6 +9457,10 @@ export const mockFetch: typeof fetch = async (input, init) => {
         net_tx_bps: Math.max(0, Math.round((2 + wave * 1.5) * 2 ** 20)),
         disk_read_bps: Math.max(0, Math.round((30 + wave * 20) * 2 ** 20)),
         disk_write_bps: Math.max(0, Math.round((12 + wave * 8) * 2 ** 20)),
+        gpu_temp_c: Math.round(48 + wave * 10),
+        gpu_temp_max_c: Math.round(54 + wave * 12),
+        cpu_temp_c: Math.round(55 + wave * 12),
+        cpu_temp_max_c: Math.round(62 + wave * 14),
       };
     });
     return json({
