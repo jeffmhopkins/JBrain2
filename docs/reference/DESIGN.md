@@ -3752,6 +3752,27 @@ It is **not** a chat surface: one quiet line says jerv will take track requests 
   as a lost render, not as music being off. Closing the screen stops the polling, not the render,
   and the track still lands in the library.
 
+## Puppets — the talking presenters' screen (owner's pick E of `docs/mocks/puppets/`, 2026-12-29; plan `docs/plans/PUPPETS_PLAN.md` P3)
+
+A **card-launcher destination** (the Puppets tile, beside Cast) on one screen, top to bottom:
+the puppet on a stage, its name with **Locked** (Tom and Scout) or **New** (a drawing not kept
+yet, violet, the screen's one accent) and a play button; a **Say something** line; the prompt
+box and **Generate**; **Keep** and **Try again** while a new drawing shows; and the **Saved**
+strip. The prompt is open text and never a form of fixed choices, because the owner means to
+push the look in directions nobody listed (owner, 2026-12-29: "I want to make sure the prompt
+isn't locked down too hard").
+
+- **The stage runs the renderer's own `jb_puppet.js`**, so the mouth the owner checks here is
+  the one a video draws. It idles (blinks, a slow bob) and talks off the audio's own clock.
+- **Say something** speaks any typed line in the shown puppet's voice, a draft's too; play with
+  nothing typed has the puppet say its name.
+- **Generate** dims the stage under "Making a new puppet…" and the button reads Working. A
+  drawing always makes a new puppet; Try again throws away the unkept drawing it replaces.
+- **The Saved strip**: a tap switches the stage, a long press opens rename and delete in a
+  sheet. Tom and Scout take neither.
+- Each puppet is inlined twice (stage and strip), so the box sends it under two keys and no two
+  parts on the screen share an id.
+
 ## Surface paradigms (which container for which job)
 
 | Job | Paradigm |

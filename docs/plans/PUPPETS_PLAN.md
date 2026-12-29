@@ -1,6 +1,6 @@
 # Talking puppets — build plan
 
-> **Status:** In progress · **Last verified:** 2026-12-29 (P2b: the agent tools and saved puppets in videos) · **Waves:** P0✅ P1✅ P2🟡 P3◻️ P4◻️
+> **Status:** In progress · **Last verified:** 2026-12-29 (P3: the Puppets screen) · **Waves:** P0✅ P1✅ P2🟡 P3✅ P4◻️
 
 The owner wants a character that speaks the owner's narration in the videos Jerv makes, and asked
 for a puppet look over a lifelike talking head (2026-12-29: "a puppet might be the best
@@ -50,9 +50,10 @@ mouth under a mustache or a visor stays tucked against it, and each shape shows 
 before its sound, which reads as on time where a mouth landing with the sound reads late
 (owner, 2026-12-29: "the mouth needs a little bit of work to get it lined up").
 The PWA's preview runs the same file, so what the owner sees on the Puppets screen is
-what renders. It is copied into the frontend at build time rather than fetched from the box,
-because the PWA's script policy loads only its own bundle; a test pins the copy to the backend
-file byte for byte.
+what renders. A copy lives in the frontend (`frontend/src/puppets/jb_puppet.js`, bundled with
+the app rather than fetched from the box), and a backend test pins it to this file byte for
+byte. The screen has no GSAP timeline, so it hands the driver a stand-in and calls the draw it
+returns with the audio's clock.
 
 ## 2. The rig: an open look with a fixed skeleton
 
@@ -187,7 +188,10 @@ a test until the owner has tried it.
   get, generate as a polled job, keep and rename, delete, and `say`, a typed line in the
   puppet's voice with its cues). Then (P2b) the two agent tools, data only, and recipes and
   `check_video`'s presenter taking a saved puppet's id. Still to come: the measurement.
-- **P3 — the Puppets screen.** Mock E in the PWA from a launcher tile: preview, Generate, Keep
+- **P3 ✅ — the Puppets screen.** `PuppetsScreen.tsx`, from a launcher tile beside Cast
+  (DESIGN.md "Puppets"). The list and job answers carry `svg` and `thumb`, each the rig
+  fenced again under its own key, so the stage and the strip never share an id. Mock E in the
+  PWA: preview, Generate, Keep
   or Try again, the saved strip with rename and delete, and a **Say something** box under the
   puppet: any typed line is spoken in that puppet's voice through Kokoro and Rhubarb and played
   with the puppet talking, for a saved puppet or a draft before it is kept (owner, 2026-12-29:

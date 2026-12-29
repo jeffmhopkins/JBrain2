@@ -72,12 +72,26 @@ def puppet_speaker(settings: SettingsDep) -> Say | None:
 SayDep = Annotated[Say | None, Depends(puppet_speaker)]
 
 
+def page_key(puppet_id: str) -> str:
+    """The key a puppet's parts are prefixed with on the screen, unique per puppet, so a
+    preview and its thumbnail in the strip never share an id or a clip."""
+    return puppet_id if puppet_id in puppets.builtins() else "p" + puppet_id.replace("-", "")[:14]
+
+
 def _out(puppet: puppets.Puppet, *, prompt: str = "", kept: bool = True) -> dict[str, Any]:
+    key = page_key(puppet.key)
     return {
         "id": puppet.key,
         "name": puppet.name,
         "prompt": prompt,
         "rig": puppet.rig,
+        # Fenced again and ready to inline as the screen draws it: jb_puppet.js finds its
+        # parts by `key`.
+        "key": key,
+        "svg": puppets.rig_for_page(puppet.rig, key),
+        # The same puppet under a key of its own for the Saved strip, which sits on the
+        # screen beside the preview: shared ids would hand the preview's mouth to a thumbnail.
+        "thumb": puppets.rig_for_page(puppet.rig, key + "t"),
         "mouth": puppet.mouth,
         "motion": puppet.motion,
         "voice": puppet.voice,

@@ -1,0 +1,227 @@
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { type Puppet, type PuppetJob, api } from "../api/client";
+import { mountPuppet } from "../puppets/puppet";
+import { PuppetsScreen } from "./PuppetsScreen";
+
+function rig(key: string): string {
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" id="${key}" viewBox="-260 -250 520 610">`,
+    `<g id="${key}-head"><circle r="170"/><circle id="${key}-eye-l" r="20"/>`,
+    `<circle id="${key}-eye-r" r="20"/><g><rect id="${key}-mouth" x="-50" y="-30"`,
+    ` width="100" height="60"/></g></g></svg>`,
+  ].join("");
+}
+
+function puppet(id: string, name: string, over: Partial<Puppet> = {}): Puppet {
+  const key = over.key ?? id;
+  return {
+    id,
+    key,
+    name,
+    prompt: "",
+    svg: rig(key),
+    thumb: rig(`${key}t`),
+    mouth: { style: "lips", line: "#3e2718", fill: "#4a1616", tongue: "#c9605a" },
+    motion: { bob: 0.5, blink: 0.5, brow: 0.5 },
+    voice: "kokoro-am_michael",
+    speed: 1,
+    seed: 7,
+    kept: true,
+    locked: false,
+    ...over,
+  };
+}
+
+const TOM = puppet("tom", "Tinker Tom", { locked: true });
+const SCOUT = puppet("scout", "Scout", { locked: true });
+const WALT = puppet("0b6a54f2-5d1e-4c8e-9f0a-3e2d1c4b5a69", "Grandpa Walt", {
+  key: "p0b6a54f25d1e4c",
+});
+
+function job(over: Partial<PuppetJob> = {}): PuppetJob {
+  return {
+    job_id: "j1",
+    words: "a sea captain",
+    status: "drawing",
+    puppet: null,
+    error: "",
+    ...over,
+  };
+}
+
+beforeEach(() => {
+  vi.spyOn(api, "puppets").mockResolvedValue({ puppets: [TOM, SCOUT, WALT], voices: [] });
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
+});
+
+afterEach(() => {
+  // Unmount first: the screen pauses its audio as it goes, under the stubbed pause.
+  cleanup();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe("PuppetsScreen", () => {
+  it("opens on Tom, locked, with every saved puppet in the strip", async () => {
+    render(<PuppetsScreen />);
+    expect(await screen.findByText("Tinker Tom", { selector: ".pup-name" })).toBeInTheDocument();
+    expect(screen.getByText("Locked")).toBeInTheDocument();
+    for (const name of ["Tinker Tom", "Scout", "Grandpa Walt"]) {
+      expect(screen.getByText(name, { selector: ".pup-th span" })).toBeInTheDocument();
+    }
+    // The preview and its thumbnail are both on screen, each under its own key.
+    expect(document.querySelectorAll("#tom-mouth")).toHaveLength(1);
+    expect(document.querySelectorAll("#tomt-mouth")).toHaveLength(1);
+  });
+
+  it("draws a new puppet from the words, then keeps it", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const fresh = puppet("5e1f0c2a-0000-4000-8000-000000000001", "Captain Bill", {
+      key: "p5e1f0c2a000040",
+      kept: false,
+    });
+    const generate = vi.spyOn(api, "puppetGenerate").mockResolvedValue(job());
+    const poll = vi
+      .spyOn(api, "puppetJob")
+      .mockResolvedValueOnce(job())
+      .mockResolvedValueOnce(job({ status: "done", puppet: fresh }));
+    const update = vi.spyOn(api, "puppetUpdate").mockResolvedValue({ ...fresh, kept: true });
+    render(<PuppetsScreen />);
+    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+
+    fireEvent.change(screen.getByLabelText("Describe a new puppet"), {
+      target: { value: "  a sea captain " },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Generate/ }));
+    expect(await screen.findByText("Making a new puppet…")).toBeInTheDocument();
+    expect(generate).toHaveBeenCalledWith("a sea captain");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3200);
+    });
+
+    expect(poll).toHaveBeenCalledTimes(2);
+    expect(await screen.findByText("Captain Bill", { selector: ".pup-name" })).toBeInTheDocument();
+    expect(screen.getByText("New")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Keep/ }));
+    await waitFor(() => expect(update).toHaveBeenCalledWith(fresh.id, { kept: true }));
+    expect(await screen.findByText("Captain Bill", { selector: ".pup-th span" })).toBeVisible();
+    expect(screen.queryByText("New")).toBeNull();
+  });
+
+  it("Try again throws away the drawing it was showing", async () => {
+    const first = puppet("5e1f0c2a-0000-4000-8000-000000000001", "One", { key: "pone" });
+    const second = puppet("5e1f0c2a-0000-4000-8000-000000000002", "Two", { key: "ptwo" });
+    vi.spyOn(api, "puppetGenerate")
+      .mockResolvedValueOnce(job({ status: "done", puppet: first }))
+      .mockResolvedValueOnce(job({ status: "done", puppet: second }));
+    const del = vi.spyOn(api, "puppetDelete").mockResolvedValue(undefined);
+    render(<PuppetsScreen />);
+    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    fireEvent.change(screen.getByLabelText("Describe a new puppet"), { target: { value: "x" } });
+    fireEvent.click(screen.getByRole("button", { name: /Generate/ }));
+    await screen.findByText("One", { selector: ".pup-name" });
+    expect(del).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: /Try again/ }));
+    await screen.findByText("Two", { selector: ".pup-name" });
+    expect(del).toHaveBeenCalledWith(first.id);
+  });
+
+  it("says why when a drawing fails", async () => {
+    vi.spyOn(api, "puppetGenerate").mockResolvedValue(
+      job({ status: "failed", error: "The model drew no mouth." }),
+    );
+    render(<PuppetsScreen />);
+    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    fireEvent.change(screen.getByLabelText("Describe a new puppet"), { target: { value: "x" } });
+    fireEvent.click(screen.getByRole("button", { name: /Generate/ }));
+    expect(await screen.findByText("The model drew no mouth.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Keep/ })).toBeNull();
+  });
+
+  it("says a typed line in the shown puppet's voice and plays it", async () => {
+    const say = vi.spyOn(api, "puppetSay").mockResolvedValue({
+      audio: "UklGRg==",
+      media_type: "audio/wav",
+      duration_s: 1.2,
+      cues: [{ start: 0, end: 0.4, value: "D" }],
+    });
+    render(<PuppetsScreen />);
+    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    fireEvent.change(screen.getByLabelText("Say something"), {
+      target: { value: "Hello there" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Say" }));
+    await waitFor(() => expect(say).toHaveBeenCalledWith("tom", "Hello there"));
+    await waitFor(() => expect(HTMLMediaElement.prototype.play).toHaveBeenCalled());
+    expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
+  });
+
+  it("play with nothing typed has the puppet introduce itself", async () => {
+    const say = vi.spyOn(api, "puppetSay").mockResolvedValue({
+      audio: "UklGRg==",
+      media_type: "audio/wav",
+      duration_s: 1,
+      cues: [],
+    });
+    render(<PuppetsScreen />);
+    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    fireEvent.click(screen.getByRole("button", { name: "Play" }));
+    await waitFor(() => expect(say).toHaveBeenCalledWith("tom", "Hi, I'm Tinker Tom."));
+  });
+
+  it("a long press renames or deletes the owner's own puppet, never Tom", async () => {
+    const update = vi
+      .spyOn(api, "puppetUpdate")
+      .mockResolvedValue({ ...WALT, name: "Grandpa Joe" });
+    const del = vi.spyOn(api, "puppetDelete").mockResolvedValue(undefined);
+    render(<PuppetsScreen />);
+    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+
+    fireEvent.contextMenu(screen.getByText("Tinker Tom", { selector: ".pup-th span" }));
+    expect(screen.queryByRole("button", { name: "Rename" })).toBeNull();
+
+    fireEvent.contextMenu(screen.getByText("Grandpa Walt", { selector: ".pup-th span" }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Grandpa Joe" } });
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    await waitFor(() => expect(update).toHaveBeenCalledWith(WALT.id, { name: "Grandpa Joe" }));
+    expect(await screen.findByText("Grandpa Joe", { selector: ".pup-th span" })).toBeVisible();
+
+    fireEvent.contextMenu(screen.getByText("Grandpa Joe", { selector: ".pup-th span" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(del).toHaveBeenCalledWith(WALT.id));
+    await waitFor(() =>
+      expect(screen.queryByText("Grandpa Joe", { selector: ".pup-th span" })).toBeNull(),
+    );
+  });
+
+  it("a tap on a thumbnail switches the preview", async () => {
+    render(<PuppetsScreen />);
+    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    fireEvent.click(screen.getByText("Scout", { selector: ".pup-th span" }));
+    expect(screen.getByText("Scout", { selector: ".pup-name" })).toBeInTheDocument();
+  });
+});
+
+describe("mountPuppet", () => {
+  it("runs the renderer's driver on the inlined rig and draws its mouth", () => {
+    const host = document.createElement("div");
+    host.innerHTML = TOM.svg;
+    document.body.append(host);
+    const draw = mountPuppet(TOM, "tom", {
+      audio: "",
+      media_type: "audio/wav",
+      duration_s: 1,
+      cues: [{ start: 0, end: 1, value: "D" }],
+    });
+    expect(draw).toBeTypeOf("function");
+    draw?.(0.5);
+    const rect = host.querySelector("#tom-mouth");
+    expect(rect?.getAttribute("visibility")).toBe("hidden");
+    // The drawn mouth sits beside its marker and has something in it.
+    expect(rect?.nextElementSibling?.innerHTML).not.toBe("");
+    host.remove();
+  });
+});

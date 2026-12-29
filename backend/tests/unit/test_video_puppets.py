@@ -620,3 +620,11 @@ def test_a_hand_page_is_read_as_the_browser_reads_it() -> None:
         '<audio data-audio-group="voiceover" data-start="1" data-duration="2" src="assets/n1.wav">',
         {"narration": [{"name": "n1.wav", "mouth": [{"start": "x", "end": 1, "value": "B"}]}]},
     ) == [{"start": 1.0, "dur": 2.0, "cues": []}]
+
+
+def test_each_puppet_gets_its_own_key_on_the_screen() -> None:
+    from jbrain.api.puppets import page_key
+
+    assert page_key("tom") == "tom" and page_key("scout") == "scout"
+    a = page_key("0b6a54f2-5d1e-4c8e-9f0a-3e2d1c4b5a69")
+    assert a == "p0b6a54f25d1e4c" and pp.rig_for_page(pp.builtins()["tom"].rig, a + "t")

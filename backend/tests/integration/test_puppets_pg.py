@@ -223,6 +223,10 @@ async def test_the_puppets_api_end_to_end(
         assert router.calls[-1]["spec_override"] is None
         assert draft["name"] == "Captain Kettle" and draft["kept"] is False
         assert draft["voice"] == "kokoro-af_sky" and 'id="mouth"' in draft["rig"]
+        # The screen inlines `svg`, its parts prefixed by a key of the puppet's own.
+        assert draft["key"] == "p" + draft["id"].replace("-", "")[:14]
+        assert f'id="{draft["key"]}-mouth"' in draft["svg"]
+        assert f'id="{draft["key"]}t-mouth"' in draft["thumb"]
         assert draft["id"] not in [p["id"] for p in client.get("/api/puppets").json()["puppets"]]
         listed = client.get("/api/puppets", params={"drafts": True}).json()["puppets"]
         assert draft["id"] in [p["id"] for p in listed]

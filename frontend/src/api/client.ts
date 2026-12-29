@@ -8877,6 +8877,54 @@ export interface SignInHere {
   seen: string;
 }
 
+/** A talking puppet (`/api/puppets`, docs/plans/PUPPETS_PLAN.md): Tinker Tom and Scout,
+ *  locked, then the owner's own. `svg` is the rig fenced again on the box with every part
+ *  prefixed by `key`, ready to inline and to hand `jb_puppet.js`. */
+export interface PuppetMouth {
+  style: string;
+  line: string;
+  fill: string;
+  tongue: string;
+}
+
+export interface Puppet {
+  id: string;
+  key: string;
+  name: string;
+  prompt: string;
+  svg: string;
+  thumb: string;
+  mouth: PuppetMouth;
+  motion: Record<string, number>;
+  voice: string;
+  speed: number;
+  seed: number;
+  kept: boolean;
+  locked: boolean;
+}
+
+export interface PuppetList {
+  puppets: Puppet[];
+  voices: string[];
+}
+
+/** A drawing the box is making; the screen polls it until it is done or failed. */
+export interface PuppetJob {
+  job_id: string;
+  words: string;
+  status: "drawing" | "done" | "failed";
+  puppet: Puppet | null;
+  error: string;
+}
+
+/** A line in a puppet's voice: the WAV as base64, its length, and Rhubarb's mouth cues. */
+export interface PuppetSaid {
+  audio: string;
+  media_type: string;
+  duration_s: number;
+  cues: { start: number; end: number; value: string }[];
+}
+
 export const api = {
   async login(ownerKey: string, deviceLabel: string): Promise<void> {
     await request(
@@ -11390,6 +11438,45 @@ export const api = {
       method: "POST",
     });
     return (await response.json()) as CardStack;
+  },
+
+  async puppets(drafts = false): Promise<PuppetList> {
+    const response = await request(`/api/puppets${drafts ? "?drafts=true" : ""}`);
+    return (await response.json()) as PuppetList;
+  },
+
+  /** Start drawing a puppet from words (refining `startFrom` when given); poll the job. */
+  async puppetGenerate(words: string, startFrom?: string): Promise<PuppetJob> {
+    const response = await request(
+      "/api/puppets/generate",
+      jsonInit("POST", startFrom ? { words, start_from: startFrom } : { words }),
+    );
+    return (await response.json()) as PuppetJob;
+  },
+
+  async puppetJob(jobId: string): Promise<PuppetJob> {
+    const response = await request(`/api/puppets/jobs/${encodeURIComponent(jobId)}`);
+    return (await response.json()) as PuppetJob;
+  },
+
+  async puppetUpdate(id: string, change: { name?: string; kept?: boolean }): Promise<Puppet> {
+    const response = await request(
+      `/api/puppets/${encodeURIComponent(id)}`,
+      jsonInit("PATCH", change),
+    );
+    return (await response.json()) as Puppet;
+  },
+
+  async puppetDelete(id: string): Promise<void> {
+    await request(`/api/puppets/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+
+  async puppetSay(id: string, text: string): Promise<PuppetSaid> {
+    const response = await request(
+      `/api/puppets/${encodeURIComponent(id)}/say`,
+      jsonInit("POST", { text }),
+    );
+    return (await response.json()) as PuppetSaid;
   },
 
   /** Start a narrated reel of the stack on the box's video renderer. */
