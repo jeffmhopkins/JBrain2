@@ -90,16 +90,24 @@ def _spec(**over: Any) -> dict[str, Any]:
 
 @needs_node
 def test_a_frame_is_the_same_whatever_was_drawn_before(tmp_path: Path) -> None:
-    times = [0.0, 0.55, 0.8, 1.2, 1.9, 2.05, 3.3, 7.7]
+    times = [0.0, 0.55, 0.8, 1.2, 1.9, 1.99, 3.3, 7.7]
     forward = _run(tmp_path, _spec(), ALL, times)["frames"]
-    shuffled = [7.7, 1.2, 0.0, 3.3, 2.05, 0.55, 1.9, 0.8]
+    shuffled = [7.7, 1.2, 0.0, 3.3, 1.99, 0.55, 1.9, 0.8]
     back = _run(tmp_path, _spec(), ALL, shuffled)["frames"]
     by_t = dict(zip(shuffled, back, strict=True))
     assert [by_t[t] for t in times] == forward
-    # It talks inside the line and rests outside it, easing shut just after.
+    # It talks inside the line and rests outside it, easing shut just after (shapes lead
+    # their sound by LEAD_S, so "just after" starts a moment before the line ends).
     assert forward[2]["mouth"] != forward[0]["mouth"]
     assert forward[5]["mouth"] != forward[6]["mouth"]
     assert forward[0]["mouth"] == forward[6]["mouth"]
+
+
+@needs_node
+def test_a_shape_shows_just_before_its_sound(tmp_path: Path) -> None:
+    # The line starts at 0.5: a frame 40 ms earlier already moves toward its first shape.
+    frames = _run(tmp_path, _spec(), ALL, [0.3, 0.46])["frames"]
+    assert frames[0]["mouth"] != frames[1]["mouth"]
 
 
 @needs_node

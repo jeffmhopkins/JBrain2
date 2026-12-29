@@ -17,20 +17,26 @@
 (function () {
   "use strict";
   // One mouth's shape per Rhubarb value: half-width, how far the top and bottom lips part,
-  // the corners' smile, a pressed line for M/B/P, and the tongue.
+  // the corners' smile, a pressed line for M/B/P, and the tongue. The jaw does the opening:
+  // the top lip barely moves and the bottom one drops, so a mouth under a mustache or a
+  // visor stays tucked against it instead of floating free of the face (owner, 2026-12-29:
+  // "the mouth needs a little bit of work to get it lined up").
   const SHAPES = {
-    X: { w: 34, top: 0, bot: 0, smile: 9 },
-    A: { w: 27, top: 0, bot: 0, smile: 2, press: 1 },
-    B: { w: 38, top: 6, bot: 11, smile: 3 },
-    C: { w: 42, top: 13, bot: 27, smile: 2, tongue: 1 },
-    D: { w: 46, top: 18, bot: 48, tongue: 1 },
-    E: { w: 29, top: 16, bot: 31, tongue: 0.7 },
-    F: { w: 15, top: 12, bot: 14 },
-    G: { w: 36, top: 7, bot: 12, smile: 2 },
-    H: { w: 38, top: 13, bot: 29, tongueUp: 1 },
+    X: { w: 32, top: 0, bot: 0, smile: 8 },
+    A: { w: 27, top: 0, bot: 0, smile: 1, press: 1 },
+    B: { w: 36, top: 3, bot: 11, smile: 3 },
+    C: { w: 41, top: 5, bot: 27, smile: 1, tongue: 0.8 },
+    D: { w: 45, top: 7, bot: 48, tongue: 1 },
+    E: { w: 27, top: 6, bot: 32, tongue: 0.6 },
+    F: { w: 14, top: 6, bot: 17 },
+    G: { w: 35, top: 1, bot: 8, smile: 2, press: 0.4 },
+    H: { w: 37, top: 5, bot: 28, tongueUp: 1 },
   };
   const KEYS = ["w", "top", "bot", "smile", "press", "tongue", "tongueUp"];
   const BLEND_S = 0.07;
+  // A shape shows this much before its sound: the eye reads a mouth that lands with the
+  // sound as late, and the blend into each shape would otherwise trail it by a frame or two.
+  const LEAD_S = 0.06;
   const BABBLE = ["B", "C", "E", "D", "F", "C", "B", "H", "G", "C"];
   const NS = "http://www.w3.org/2000/svg";
 
@@ -243,13 +249,15 @@
     }
 
     function draw(t) {
-      const p = mouthShape(t);
+      const p = mouthShape(t + LEAD_S);
       const talk = Math.min(1, (p.top + p.bot) / 50);
       if (mouth) mouth.innerHTML = drawMouth(style, p, st, clip);
       const look = lookAt(t), open = openAt(t);
       if (head) {
         const rot = bob * (2.5 * Math.sin(t * 1.05 + seed) + talk * 3 + look[1] * 1.5);
-        const lift = bob * (-talk * 10 + 3 * Math.sin(t * 2.0 + seed));
+        // A small lift on the open sounds: a larger one moved the whole face, mustache and
+        // all, with every syllable, so the mouth seemed to slide against the voice.
+        const lift = bob * (-talk * 4 + 3 * Math.sin(t * 2.0 + seed));
         head.setAttribute("transform", `translate(0,${lift.toFixed(2)}) rotate(${rot.toFixed(2)},${pivot[0]},${pivot[1]})`);
       }
       if (body) {
