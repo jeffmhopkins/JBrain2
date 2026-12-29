@@ -2046,9 +2046,11 @@ local append with an amber "pending sync" chip until the outbox clears.
   entry sub-types (Medical / Financial); tapping it again morphs back.**
   The row is a full-width bordered rect with hairline dividers; the active
   segment takes its mode tint, colored icon, and bold label.
-- **Fixed box height across all modes** (~300px). Medical/Financial show a
-  destination row inside the box — mode icon, path (`notes/medical/`),
-  destination select, `+ New` — and the text area absorbs the difference.
+- **One line to type until you type more** (owner 2026-12-29, matching the assistant
+  sheet's box): the empty text area is one line tall, the placeholder on it, and the box
+  grows with what is typed, staged, or dictated. Medical/Financial add their destination
+  row inside the box — mode icon, path (`notes/medical/`), destination select, `+ New` —
+  on top of that one line, so the box is that row taller there.
 - **Footer**: mode-colored dot + mode microcopy left ("Saved to your wiki ·
   no AI." / "Read-only — nothing gets written." / "Files to notes/medical/ ·
   PDFs staged."); right icons are paperclip + send (Research swaps the
