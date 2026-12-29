@@ -62,6 +62,8 @@ def test_the_video_tables_are_in_the_list_with_every_manifest_digest() -> None:
         "$.clips[*].sha256",
         "$.track.sha256",
         "$.track.audio_data_sha256",
+        "$.more_tracks[*].sha256",
+        "$.more_tracks[*].audio_data_sha256",
         "$.narration[*].sha256",
     ):
         assert f"'{path} ? (@ == $sha)'" in manifest, path

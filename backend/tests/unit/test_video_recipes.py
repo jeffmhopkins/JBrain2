@@ -995,11 +995,21 @@ def test_an_untold_length_runs_through_every_song_less_their_fades() -> None:
     assert page.duration_s == pytest.approx(90 + (80 - 6) - (4 + 2 * 240 / 96 + 1))
 
 
-def test_a_title_card_or_visualizer_stays_on_the_first_song() -> None:
+def test_a_title_card_stays_on_the_first_song() -> None:
     manifest = _manifest(track=_track(100))
     manifest["more_tracks"] = [_song("track2.flac", 200)]
     card = build_recipe("title_card", {"title": "Hi"}, manifest, width=640, height=360)
     assert card.duration_s == 100
+
+
+def test_a_visualizer_plays_through_every_song() -> None:
+    """Its bars read the master out of every song now (`video.master`), so two takes asked for
+    back to back both play (owner, 2026-12-29), not only the first."""
+    manifest = _manifest(track=_track(100))
+    manifest["more_tracks"] = [_song("track2.flac", 200)]
+    page = build_recipe("spectrum", {}, manifest, width=640, height=360)
+    plays = re.findall(r'<audio id="track\d*" src="assets/([^"]*)"', page.html)
+    assert plays == ["track.mp3", "track2.flac"] and page.duration_s > 200
 
 
 def test_an_unplayable_song_is_left_out_and_the_track_still_plays_first() -> None:

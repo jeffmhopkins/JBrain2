@@ -278,6 +278,16 @@ def chat_image_view(row: GeneratedImage) -> ViewPayload:
 _ID_PREFIX = re.compile(r"[0-9a-f]{8}[0-9a-f-]{0,28}")
 
 
+# The kind tags the chat writes before an id (`find_artifacts`, the attachment shelf, a crew
+# handover): `att:<id>`. A tool that takes the bare id must take it as written there too.
+_KIND_TAG = re.compile(r"^\s*(?:att|img|music|upload|attachment):\s*", re.IGNORECASE)
+
+
+def bare_id(value: str) -> str:
+    """`value` without the kind tag the chat names it with, and trimmed."""
+    return _KIND_TAG.sub("", value).strip()
+
+
 def id_prefix(value: str) -> str | None:
     """`value` as a lowercase id prefix the image tools can look up, or None if it isn't one."""
     cleaned = value.strip().lower().rstrip(".…")

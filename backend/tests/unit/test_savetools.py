@@ -462,3 +462,14 @@ async def test_a_picture_past_its_cap_is_refused_before_it_is_stored() -> None:
         {"url": "https://cdn.example/huge.png"}, _ctx()
     )
     assert "over 25 MB" in out
+
+
+async def test_bytes_that_are_not_the_kind_the_server_named_say_so() -> None:
+    """A song host served scrambled bytes as audio/mp4 (box, 2026-12-29): the refusal must not
+    read as "audio can't be kept" beside "save_file keeps audio"."""
+    atts = FakeAttachments()
+    out = await _tool(FakeFetcher(_got(b"j?aO_)q\xd6B\x1e\xb3G", "audio/mp4")), atts)(
+        {"url": "https://cdn.example/clip.m4a"}, _ctx()
+    )
+    assert "said it was audio/mp4" in out and "can't be kept" not in out
+    assert "attach it" in out and atts.added == []

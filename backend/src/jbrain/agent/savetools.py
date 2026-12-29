@@ -345,6 +345,15 @@ def build_save_file_handlers(
         media_type = sniff_file_type(got.body, got.content_type)
         if media_type is None or not is_allowed_media_type(media_type):
             kind = _base_type(got.content_type) or "an unknown type"
+            if is_allowed_media_type(kind):
+                # The server named a kind we keep, but the bytes are none of it: on the box a
+                # song host served scrambled bytes as audio/mp4, and the old line said audio
+                # "can't be kept" right beside "save_file keeps audio" (2026-12-29).
+                return (
+                    f"That URL said it was {kind}, but its bytes are not a {kind} file anyone"
+                    " can play: likely scrambled or locked to the site's own player. Nothing was"
+                    " saved. Ask the owner to download the file and attach it."
+                )
             return (
                 f"That URL returned {kind}, which can't be kept. save_file keeps pictures,"
                 " PDFs, audio, video, and text, CSV, JSON or Markdown files."

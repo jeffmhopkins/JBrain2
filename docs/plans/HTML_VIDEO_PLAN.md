@@ -238,6 +238,10 @@ code in `jbrain/video/audio_data.py`, using numpy only.
   `{duration, fps, totalFrames, frames[].{time, rms, bands}}`, so its examples work
   unchanged. It also adds `bandsAt(t)`, `rmsAt(t)`, `beats`, `downbeats` and
   `beatPhase(t)`.
+- **The master out.** A page that plays more than the soundtrack once from 0 s (a second song,
+  a repeat, narration) is read from a mix of everything it plays, made at build after the mix
+  (`video/master.py`, `AUDIO_MIXING_PLAN.md` "The master out"), with each song's beats and sung
+  lines laid out where it plays.
 
 **Mixing**
 - The track goes in as an `<audio>` element at `data-start="0"`.
