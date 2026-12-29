@@ -301,6 +301,9 @@
   font-size: 0.85em;
   color: color-mix(in srgb, var(--danger-text) 70%, var(--text-3));
 }
+.lan-nowrap {
+  white-space: nowrap;
+}
 .lan-daytotal {
   text-align: right;
 }

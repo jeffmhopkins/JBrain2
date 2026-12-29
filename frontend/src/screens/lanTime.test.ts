@@ -16,6 +16,7 @@ import {
   pct,
   privateMac,
   runsOf,
+  share,
   stretches,
   tickLabel,
   ticks,
@@ -182,11 +183,9 @@ describe("downtime", () => {
     expect(pct(uptime(st, created, day[0], day[1], now))).toBe("43%");
   });
 
-  it("lists the gaps between stretches, and none before it was added or after now", () => {
-    expect(gaps(st, created, day[0], day[1], now)).toEqual([
-      [created, at(13, 24)],
-      [at(15, 9), at(17, 44)],
-    ]);
+  it("lists the gaps between stretches, and none before its first check or after now", () => {
+    // The ten seconds between adding it and its first check are it being found.
+    expect(gaps(st, created, day[0], day[1], now)).toEqual([[at(15, 9), at(17, 44)]]);
     // Offline at the end of the day runs to now, not to midnight.
     const left = [{ on: at(13, 24), off: at(15, 9), noticed: at(15, 14) }];
     expect(gaps(left, created, day[0], day[1], now).at(-1)).toEqual([at(15, 9), now]);
@@ -208,7 +207,10 @@ describe("downtime", () => {
 
   it("counts online and offline to the watched time, so they always add up", () => {
     const t = watchedTime(st, created, day[0], day[1], now);
-    expect((t?.online ?? 0) + (t?.offline ?? 0)).toBe(now - created);
+    expect((t?.online ?? 0) + (t?.offline ?? 0)).toBe(now - at(13, 24));
+    // A first check long after adding it (the box was down) does count as away.
+    const late = watchedTime(st, at(12, 0), day[0], day[1], now);
+    expect(late?.offline).toBe(at(13, 24) - at(12, 0) + (at(17, 44) - at(15, 9)));
     expect(durShort(0)).toBe("0m");
     expect(durShort(20_000)).toBe("<1m");
     expect(durShort(35 * MINUTE)).toBe("35m");
@@ -216,13 +218,36 @@ describe("downtime", () => {
     expect(durShort(DAY + 3 * HOUR)).toBe("1d 3h");
   });
 
-  it("never reads 100% with any downtime at all", () => {
+  it("never reads 100% beside a minute or more of downtime", () => {
     // Four minutes off in a day rounds to 100%; beside "4m off" it reads 99%.
-    expect(pct(1 - (4 * MINUTE) / DAY)).toBe("99%");
-    expect(pct(0.9999)).toBe("99%");
+    expect(share({ online: DAY - 4 * MINUTE, offline: 4 * MINUTE })).toBe("99%");
+    expect(pct(0.9999, MINUTE)).toBe("99%");
+    // Under a minute down shows no downtime, so the share rounds as it is.
+    expect(share({ online: DAY - 30_000, offline: 30_000 })).toBe("100%");
     expect(pct(1)).toBe("100%");
-    expect(pct(0.994)).toBe("99%");
+    expect(pct(0.994, 5 * MINUTE)).toBe("99%");
     expect(pct(0.43)).toBe("43%");
-    expect(pct(null)).toBe("—");
+    expect(share(null)).toBe("—");
+  });
+
+  it("an always-online device reads 100%, with no gap before its first check", () => {
+    const always = [{ on: at(13, 24, 30), off: null, noticed: null }];
+    const t = watchedTime(always, created, day[0], day[1], now);
+    expect(t?.offline).toBe(0);
+    expect(share(t)).toBe("100%");
+    expect(gaps(always, created, day[0], day[1], now)).toEqual([]);
+  });
+
+  it("counts overlapping stretches once", () => {
+    const twice = [
+      { on: at(13, 24), off: at(15, 0), noticed: null },
+      { on: at(14, 0), off: at(15, 9), noticed: null },
+      { on: at(17, 44), off: null, noticed: null },
+    ];
+    const t = watchedTime(twice, created, day[0], day[1], now);
+    expect(dur(t?.online ?? 0)).toBe("1 h 58 min");
+    expect(dur(t?.offline ?? 0)).toBe("2 h 35 min");
+    // Out of order is the same.
+    expect(watchedTime([...twice].reverse(), created, day[0], day[1], now)).toEqual(t);
   });
 });

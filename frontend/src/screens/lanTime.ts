@@ -49,16 +49,41 @@ export function clip(st: Stretch[], from: number, to: number, now: number): [num
   return out;
 }
 
-/** The part of [from, to] that was watched: from when it was added, up to `upTo` (now, or
- *  where the box stopped being able to look). Null when none of it was. */
-function watched(created: number, from: number, to: number, upTo: number): [number, number] | null {
-  const a = Math.max(from, created);
+/** When watching it really began: its first check, when that opened its first stretch
+ *  (seconds after it was added, as `transitions` reads it), else when it was added. The
+ *  seconds before the first check are it being found, not it being away. */
+function watchStart(st: Stretch[], created: number): number {
+  let first: number | null = null;
+  for (const s of st) if (first === null || s.on < first) first = s.on;
+  return first !== null && first >= created && first - created <= FIRST_CHECK_MS ? first : created;
+}
+
+/** The watched part of [from, to] (from when watching began, up to `upTo`: now, or where
+ *  the box stopped being able to look), and its offline parts, oldest first: one pass over
+ *  the stretches, sorted here and merged where they overlap, so the online time is the
+ *  window less the gaps and can never be counted twice. */
+function split(
+  st: Stretch[],
+  created: number,
+  from: number,
+  to: number,
+  upTo: number,
+): { a: number; b: number; gaps: [number, number][] } | null {
+  const a = Math.max(from, watchStart(st, created));
   const b = Math.min(to, upTo);
-  return b > a ? [a, b] : null;
+  if (b <= a) return null;
+  const out: [number, number][] = [];
+  let at = a;
+  for (const [x, y] of clip(st, a, b, upTo).sort((p, q) => p[0] - q[0])) {
+    if (x > at) out.push([at, x]);
+    at = Math.max(at, y);
+  }
+  if (b > at) out.push([at, b]);
+  return { a, b, gaps: out };
 }
 
 /** The offline parts of [from, to]: watched time with no stretch online, oldest first.
- *  Before it was added, and after `upTo` (the gray), it is neither online nor offline. */
+ *  Before watching began, and after `upTo` (the gray), it is neither online nor offline. */
 export function gaps(
   st: Stretch[],
   created: number,
@@ -66,21 +91,12 @@ export function gaps(
   to: number,
   upTo: number,
 ): [number, number][] {
-  const w = watched(created, from, to, upTo);
-  if (w === null) return [];
-  const out: [number, number][] = [];
-  let at = w[0];
-  for (const [x, y] of clip(st, w[0], w[1], upTo)) {
-    if (x > at) out.push([at, x]);
-    at = Math.max(at, y);
-  }
-  if (w[1] > at) out.push([at, w[1]]);
-  return out;
+  return split(st, created, from, to, upTo)?.gaps ?? [];
 }
 
 /** The watched time of [from, to] split into online and offline milliseconds; null when
  *  none of the window has happened while it was watched. The share, the downtime and the
- *  offline rows all come from here, so they always add up. */
+ *  offline rows all come from `split`, so they always add up. */
 export function watchedTime(
   st: Stretch[],
   created: number,
@@ -88,10 +104,10 @@ export function watchedTime(
   to: number,
   upTo: number,
 ): { online: number; offline: number } | null {
-  const w = watched(created, from, to, upTo);
+  const w = split(st, created, from, to, upTo);
   if (w === null) return null;
-  const online = clip(st, w[0], w[1], upTo).reduce((t, [x, y]) => t + y - x, 0);
-  return { online, offline: w[1] - w[0] - online };
+  const offline = w.gaps.reduce((t, [x, y]) => t + y - x, 0);
+  return { online: w.b - w.a - offline, offline };
 }
 
 /** The share of [from, to] it was online, counted only from when it was added and up to
@@ -213,12 +229,18 @@ export function durShort(millis: number | null): string {
   return h ? `${d}d ${h}h` : `${d}d`;
 }
 
-/** A share as a whole percent. Any downtime at all reads 99% at most: 100% beside
- *  "4m off" says two things at once. */
-export function pct(f: number | null): string {
+/** A share as a whole percent. With a minute or more down (`downMs`, the downtime shown
+ *  beside it) it reads 99% at most: 100% beside "4m off" says two things at once. Under a
+ *  minute shows no downtime, and the share rounds as it is. */
+export function pct(f: number | null, downMs = 0): string {
   if (f === null) return "—";
   const p = Math.round(f * 100);
-  return `${f < 1 && p === 100 ? 99 : p}%`;
+  return `${p === 100 && downMs >= MINUTE ? 99 : p}%`;
+}
+
+/** The share of a watched time, as `pct` reads it. */
+export function share(t: { online: number; offline: number } | null): string {
+  return t === null ? pct(null) : pct(t.online / (t.online + t.offline), t.offline);
 }
 
 /** A tick's label: "12 AM", "6 AM", "noon", "6 PM"; "2:30 PM" off the hour. */

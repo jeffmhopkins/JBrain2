@@ -144,17 +144,32 @@ def _as_seen(spans: list[Span], w: _Watch) -> list[Span]:
     return [s if s.offline_at is not None else replace(s, offline_at=s.last_seen_at) for s in spans]
 
 
-def _share(spans: list[Span], created: datetime, start: datetime, up_to: datetime) -> float | None:
-    """The share of [start, up_to] it was online, from when it was added; None when none of
-    that was watched. What the box couldn't see is left out, not counted as away."""
-    lo = max(start, created)
+def _share(
+    spans: list[Span], created: datetime, start: datetime, up_to: datetime
+) -> tuple[float, float] | None:
+    """(the share of [start, up_to] it was online, the seconds of it offline), from when
+    watching began; None when none of that was watched. What the box couldn't see is left
+    out, not counted as away. Watching begins at the first check when that opened a stretch
+    (seconds after it was added, as the screens count it): those seconds are it being found."""
+    began = created
+    for s in spans:
+        if created <= s.online_at <= created + _FIRST_CHECK:
+            began = s.online_at
+            break
+    lo = max(start, began)
     if up_to <= lo:
         return None
-    return online_seconds(spans, lo, up_to) / (up_to - lo).total_seconds()
+    total = (up_to - lo).total_seconds()
+    online = online_seconds(spans, lo, up_to)
+    return online / total, max(0.0, total - online)
 
 
-def _pct(share: float | None) -> str:
-    return "no share yet" if share is None else f"{round(share * 100)}%"
+def _pct(share: tuple[float, float] | None) -> str:
+    """As the screens read it: with a minute or more down it is 99% at most, never 100%."""
+    if share is None:
+        return "no share yet"
+    p = round(share[0] * 100)
+    return f"{99 if p == 100 and share[1] >= 60 else p}%"
 
 
 def _shares(d: Device, spans: list[Span], now: datetime, up_to: datetime) -> str:

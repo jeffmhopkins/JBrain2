@@ -47,13 +47,12 @@ import {
   liveWatch,
   midnights,
   normalMac,
-  pct,
   privateMac,
+  share,
   stretches,
   ticks,
   transitions,
   unknownFrom,
-  uptime,
   watchedTime,
   weekday,
   when,
@@ -302,23 +301,23 @@ function lanesOf(data: LanDevices, now: number): Lane[] {
 
 /** A lane's share over the time shown, and the watched time of it spent offline. */
 function LaneShare({ t }: { t: ReturnType<typeof watchedTime> }) {
-  const share = t === null ? null : t.online / (t.online + t.offline);
   return (
     <span className="lan-r lan-faint">
-      · {pct(share)}
+      · {share(t)}
       {t !== null && t.offline >= MINUTE ? ` · ${durShort(t.offline)} off` : ""}
     </span>
   );
 }
 
-/** A day's share, the main figure, with its offline time small under it (a dash when none
- *  of the day was watched). */
+/** A day's share, the main figure, with its offline time small under it: a dash when none
+ *  of the day was watched, nothing under a minute (as the lanes leave it out). */
 function DayShare({ t }: { t: ReturnType<typeof watchedTime> }) {
-  const share = t === null ? null : t.online / (t.online + t.offline);
   return (
     <span className="lan-pc">
-      {pct(share)}
-      <span className="lan-off">{t === null ? "—" : durShort(t.offline)}</span>
+      {share(t)}
+      <span className="lan-off">
+        {t === null ? "—" : t.offline >= MINUTE ? durShort(t.offline) : ""}
+      </span>
     </span>
   );
 }
@@ -693,7 +692,6 @@ export function LanDevicePage({
   const dayAgo = day?.ago ?? 0;
   const dayEnd = daysBefore(now, dayAgo - 1);
   const onToday = clip(st, dayStart, dayEnd, now).reverse();
-  const total = onToday.reduce((t, [a, b]) => t + b - a, 0);
   // The day's offline time is the watched time it wasn't online, as its share counts it.
   const dayTime = watchedTime(st, created, dayStart, dayEnd, upTo);
   // Each gap as a row between the stretches; under a minute (the first check after adding
@@ -752,7 +750,7 @@ export function LanDevicePage({
           <div className="hn-faint">{status.line}</div>
         </div>
         <div className="lan-week">
-          <div className="lan-big">{pct(uptime(st, created, shareFrom, now, upTo))}</div>
+          <div className="lan-big">{share(watchedTime(st, created, shareFrom, now, upTo))}</div>
           <div className="hn-faint">
             {created > shareFrom ? "since you started watching it" : "this week"}
           </div>
@@ -830,9 +828,9 @@ export function LanDevicePage({
         </p>
       </section>
       <div className="lan-hrow">
-        <h2 className="hn-h">{dayName(dayAgo, dayStart)}</h2>
+        <h2 className="hn-h lan-nowrap">{dayName(dayAgo, dayStart)}</h2>
         <span className="hn-faint lan-daytotal">
-          {dur(total)} online
+          {dur(dayTime?.online ?? 0)} online
           {dayTime && dayTime.offline >= MINUTE ? ` · ${dur(dayTime.offline)} offline` : ""}
         </span>
       </div>

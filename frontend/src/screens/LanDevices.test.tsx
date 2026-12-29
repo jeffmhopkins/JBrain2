@@ -200,6 +200,35 @@ describe("Watched devices on Home network", () => {
     ]);
   });
 
+  it("reads a device online since its first check as 100%, with no offline row", async () => {
+    const at = (h: number, m: number, sec = 0) => new Date(2026, 11, 29, h, m, sec).getTime();
+    const now = at(17, 57);
+    const spans = [
+      { online_at: iso(at(13, 24, 30)), last_seen_at: iso(now), offline_at: null, closed_at: null },
+    ];
+    const pixel = device({
+      created_at: iso(at(13, 23, 50)),
+      state_since: iso(at(13, 24, 30)),
+      last_seen_at: iso(now - 10_000),
+      spans,
+    });
+    vi.mocked(api.lanDevices).mockResolvedValue(
+      list([pixel], { now: iso(now), watch: { state: "ok", at: iso(now), checked_at: iso(now) } }),
+    );
+    vi.mocked(api.lanDeviceSpans).mockResolvedValue(spans);
+    render(<HomeNetworkScreen />);
+    await flush();
+    expect(screen.getByText("· 100%")).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: /Jeff's Pixel/ })[0] as HTMLElement);
+    await flush();
+    expect(document.querySelector(".lan-big")).toHaveTextContent("100%");
+    expect(screen.getByRole("button", { name: /^Today/, pressed: true })).toHaveTextContent(
+      /100%$/,
+    );
+    expect(document.querySelectorAll(".lan-gap")).toHaveLength(0);
+    expect(screen.getByText("4 h 33 min online")).toBeInTheDocument();
+  });
+
   it("asks for a first device when none is watched", async () => {
     vi.mocked(api.lanDevices).mockResolvedValue(list([]));
     render(<HomeNetworkScreen />);

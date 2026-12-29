@@ -7600,10 +7600,13 @@ part, whose banners stay with it (`screens/LanDevices.tsx`, `screens/LanStrip.ts
 - **Downtime is the watched time it wasn't online** [decided] (owner, 2026-12-29: "Wi-Fi devices
   should also show the amount of downtime in hours too"). Each lane's share reads *· 43% · 2h
   35m off*, a day lane has it under its share, and the picked day says it in full. Time before
-  the device was added, and the gray, count as neither online nor offline. A share with any
-  downtime at all never reads 100% (`pct` holds it at 99%), so the share, the
-  downtime and the rows always add up (`lanTime.watchedTime` and `gaps`, which `uptime` is built
-  on).
+  watching began (the device's first check, when that came within 90 s of adding it, else
+  when it was added), and the gray, count as neither online nor offline, so a device online
+  since its first check reads 100% with no offline row. Downtime under a minute is not
+  shown; with a minute or more the share never reads 100% (`pct` holds it at 99%), so the
+  share and the *off* text always agree, and Brain's Wi-Fi tools read it the same way. The
+  share, the downtime, the day's totals and the rows always add up: one pass over the
+  stretches, merged where they overlap (`lanTime.watchedTime` and `gaps`).
 - **A device** (back chevron, its name, a rename pencil): a head card (kind tile, the state word
   in its tone with its line, the week's share large on the right); **Each day**, seven day lanes
   midnight to midnight with each day's share, and its time offline small under it in muted rose
