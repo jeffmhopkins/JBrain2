@@ -208,7 +208,7 @@ class _FakeRinger:
 ROWS = [
     ROW,
     {"tile_uuid": "b", "name": "Jeff's Wallet", "archetype": "", "auth_key": KEY},
-    {"tile_uuid": "c", "name": "Sammy's Keys", "archetype": "", "auth_key": KEY},
+    {"tile_uuid": "c", "name": "Tamsin's Keys", "archetype": "", "auth_key": KEY},
 ]
 
 
@@ -239,7 +239,7 @@ async def test_an_ambiguous_or_unknown_name_rings_nothing_and_lists_them(tile: s
     ringer = _FakeRinger(ROWS)
     out = await _tool(ringer)({"tile": tile}, _ctx())
     assert isinstance(out, ToolOutput) and out.failed and ringer.rung == []
-    assert "Jeff's Keys, Jeff's Wallet, Sammy's Keys" in str(out)
+    assert "Jeff's Keys, Jeff's Wallet, Tamsin's Keys" in str(out)
 
 
 async def test_only_the_owner_rings() -> None:
