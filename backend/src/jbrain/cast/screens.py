@@ -27,7 +27,7 @@ log = structlog.get_logger()
 
 #: A clip of up to 2 GB crosses to the sidecar in one request, which then casts
 #: it under the cast's own allowance (sidecar.CAST_TIMEOUT_S) before it answers.
-CLIP_UPLOAD_TIMEOUT_S = 390.0
+CLIP_UPLOAD_TIMEOUT_S = 410.0
 #: The sidecar launches the TV's YouTube app (up to 45 s from off, 30 s more for one slow to
 #: answer, and once more if a waking TV closes it), waits for it to speak YouTube, hands it the
 #: video over YouTube's lounge API (a few 10 s requests), and watches it stay up (up to 15 s,
@@ -226,7 +226,8 @@ class Screens:
                 return TvOutcome(tv_id, name, "skipped", str(detail.get("why") or "in use"))
             if exc.status_code == 404:
                 return TvOutcome(tv_id, name, "skipped", NOT_ON_NETWORK)
-            return TvOutcome(tv_id, name, "failed", _plain(str(detail.get("error") or detail)))
+            error = str(detail.get("error") or detail)
+            return TvOutcome(tv_id, name, "failed", _plain(tv_id, error))
         if out.get("on_tv") == "closed":
             return TvOutcome(tv_id, name, "failed", CLOSED_BY_TV)
         woke = out.get("state_before") == "standby"
@@ -246,13 +247,13 @@ class Screens:
         )
 
 
-def _plain(error: str) -> str:
+def _plain(tv_id: str, error: str) -> str:
     """What a failed cast says to whoever pressed it: never an exception's own text, which
     the log keeps by name."""
     if named := _NAMED.fullmatch(error):
-        log.warning("cast.failed", error=named.group(2))
+        log.warning("cast.failed", tv=tv_id, error=named.group(2))
         return NO_PLAYER if named.group(2) in _LAUNCH_ERRORS else named.group(1)[:200]
     if raised := _RAISED.match(error):
-        log.warning("cast.failed", error=raised.group(1))
+        log.warning("cast.failed", tv=tv_id, error=raised.group(1))
         return NO_PLAYER if raised.group(1) in _LAUNCH_ERRORS else COULDNT_PLAY
     return error[:200]

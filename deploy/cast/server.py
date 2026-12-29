@@ -78,8 +78,10 @@ TOKEN_PATH = os.environ.get("CAST_TOKEN_PATH", "/run/jbrain-internal/cast.token"
 MAX_BODY = 4096
 #: A notice carries its 1920x1080 frame, base64; nothing else may send this much.
 CAST_MAX_BODY = 8 * 1024 * 1024
-#: A card outlives its test by this much, for a TV that fetches late or twice.
-FRAME_GRACE_S = 60
+#: A card outlives its test by this much, for a TV that fetches late or twice: offered
+#: before the cast, which can spend up to about 90 s reconnecting, queued and launching
+#: (tvs.LAUNCH_LATE_S included) before the TV is first told to fetch it.
+FRAME_GRACE_S = 120
 
 _TV = re.compile(
     r"^/tvs/([0-9a-f-]{36})"
