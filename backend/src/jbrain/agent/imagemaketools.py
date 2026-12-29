@@ -152,7 +152,7 @@ def build_image_make_handlers(
                         agent_session_id=ctx.agent_session_id,
                     )
         except _RENDER_ERRORS as exc:
-            return _failure(exc, "generate_image", hd=model is not None)
+            return _failure(exc, "generate_image")
         return await _shown(row, "generated", ctx, blob_store)
 
     async def edit_image_tool(arguments: dict, ctx: ToolContext) -> str:
@@ -206,7 +206,7 @@ def build_image_make_handlers(
                         agent_session_id=ctx.agent_session_id,
                     )
         except _RENDER_ERRORS as exc:
-            return _failure(exc, "edit_image", hd=model is not None)
+            return _failure(exc, "edit_image")
         return await _shown(row, "edited", ctx, blob_store)
 
     return {"generate_image": generate_image_tool, "edit_image": edit_image_tool}
@@ -352,18 +352,22 @@ async def _shown(row: GeneratedImage, verb: str, ctx: ToolContext, blobs: BlobSt
     )
 
 
-def _failure(exc: Exception, tool: str, *, hd: bool = False) -> str:
+def _failure(exc: Exception, tool: str) -> str:
     if isinstance(exc, NoRoomError):
-        # The model's weights are nearly all of the need (the 512-to-1280 spread was 1.2 GB), so
-        # a smaller size asks for the same room. Advising one sent jerv round six identical
+        base = f"{exc} Tell the owner; nothing was unloaded."
+        # Only an admission refusal for room names its model; a pause, an unreadable reading
+        # or a floor stop mid-render has no size or model that would fix it.
+        if exc.model_id is None:
+            return base
+        if exc.model_id in (GEN_HD_MODEL, EDIT_HD_MODEL):
+            return f"{base} The standard model needs less: redo it with model standard, and say so."
+        # The weights are nearly all of the need (the 512-to-1280 spread was 1.2 GB), so a
+        # smaller size asks for the same room. Advising one sent jerv round six identical
         # refusals at "small" on 2026-12-29 before it gave up.
-        fix = (
-            "The standard model needs less: redo it with model standard, and say so."
-            if hd
-            else "A smaller resolution needs no less memory (the model's weights are what take "
-            "the room), so don't retry at another size; only freed memory helps."
+        return (
+            f"{base} A smaller resolution needs no less memory (the model's weights are what "
+            "take the room), so don't retry at another size; only freed memory helps."
         )
-        return f"{exc} Tell the owner; nothing was unloaded. {fix}"
     if isinstance(exc, ModelNotInstalledError | RenderValidationError):
         return str(exc)
     if isinstance(exc, ImageGenInterrupted):
