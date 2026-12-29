@@ -1055,7 +1055,10 @@ export function useFullBrain(
       if (creatingFor.current !== mode) {
         creatingFor.current = mode;
         void create(newSessionBody(mode))
-          .then(open)
+          // A tap's chat asked for meanwhile wins over the tab's fresh one.
+          .then((made) => {
+            if (pendingOpenRef.current === null) open(made);
+          })
           .catch(() => {})
           .finally(() => {
             if (creatingFor.current === mode) creatingFor.current = null;
@@ -2231,11 +2234,7 @@ export function useFullBrain(
     }
     // Shown now, and still pending: the fulfill effect swaps in the list's copy once it lands,
     // and meanwhile the mode's own auto-open can't put the newest chat over it.
-    if (known?.id === id) {
-      open(known);
-      // The first list read is already on its way: a second of thousands of chats only slows it.
-      if (enabled && !loaded) return;
-    }
+    if (known?.id === id) open(known);
     // Not in the loaded list (or the surface was off screen) — fetch so the fulfill
     // effect can open it. Best-effort: a failed fetch just leaves the request pending.
     listSessions()

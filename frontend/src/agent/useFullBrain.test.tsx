@@ -2248,13 +2248,20 @@ describe("useFullBrain — opening a chat already read", () => {
     expect(result.current.active?.id).toBe("B");
   });
 
-  it("starts no second list read while the first is still out", async () => {
-    const listSessions = vi.fn(() => new Promise<AgentSession[]>(() => {}));
-    const d = deps({ listSessions });
-    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+  it("keeps the tapped chat over the tab's fresh one still being made", async () => {
+    let made: (s: AgentSession) => void = () => {};
+    const createSession = vi.fn(
+      () =>
+        new Promise<AgentSession>((resolve) => {
+          made = resolve;
+        }),
+    );
+    const d = deps({ listSessions: vi.fn(async () => []), createSession });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d, true));
+    await waitFor(() => expect(createSession).toHaveBeenCalled());
     act(() => result.current.requestOpen("N", session({ id: "N" })));
+    await act(async () => made(session({ id: "fresh" })));
     expect(result.current.active?.id).toBe("N");
-    expect(listSessions).toHaveBeenCalledTimes(1);
   });
 
   it("ignores a read of some other chat and waits for the list", async () => {
