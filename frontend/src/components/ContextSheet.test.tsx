@@ -88,7 +88,9 @@ describe("ContextSheet", () => {
     render(<ContextSheet sessionId="s" usage={USAGE} onClose={vi.fn()} load={async () => VIEW} />);
     const whole = (await screen.findByText("Whole KV pool")).parentElement as HTMLElement;
     expect(whole).toHaveTextContent("90%");
-    expect(whole).toHaveTextContent("1.4M of 1.5M held, nothing running now");
+    // The helper's call is on record as running before any slot has a fill.
+    expect(whole).toHaveTextContent("1.4M of 1.5M held, a request starting");
+    expect(screen.queryByText(/While this chat waits for you/)).toBeNull();
     expect(document.querySelector(".ctxs-legend")).toHaveTextContent("Kept between turns 1.4M");
     const list = screen.getByRole("list", { name: "Streams on this engine" });
     const rows = within(list).getAllByRole("listitem");
@@ -141,7 +143,37 @@ describe("ContextSheet", () => {
     expect(legend).toHaveTextContent("Running 0");
     expect(legend).toHaveTextContent("Kept between turns 998k");
     expect(legend).toHaveTextContent("Free 26k");
-    expect(screen.getByText(/While this chat waits for you/)).toBeInTheDocument();
+    expect(screen.getByText(/its prompt can still be in the kept part/)).toBeInTheDocument();
+  });
+
+  it("counts a fill from a server too old to send busy, and never rounds a part up to the pool", async () => {
+    const cells = 1_048_576;
+    const view: SessionContextView = {
+      ...VIEW,
+      pool: {
+        n_ctx: cells,
+        now: 1000,
+        slots: [{ used: 1_022_000 }],
+        // The gauge lags a request still reading its prompt.
+        engine_cache: {
+          shared_bytes: cells * 10,
+          held_bytes: 500 * 1024 * 10,
+          idle_bytes: 0,
+          ram_bytes: null,
+          reused_tokens: null,
+          prompt_tokens: null,
+          disk_tier: false,
+        },
+        streams: [],
+      },
+    };
+    render(<ContextSheet sessionId="s" usage={USAGE} onClose={vi.fn()} load={async () => view} />);
+    const whole = (await screen.findByText("Whole KV pool")).parentElement as HTMLElement;
+    expect(whole).toHaveTextContent("998k of 1M held, 998k running now");
+    const legend = document.querySelector(".ctxs-legend") as HTMLElement;
+    expect(legend).toHaveTextContent("Running 998k");
+    expect(legend).toHaveTextContent("Kept between turns 0");
+    expect(screen.queryByText(/While this chat waits for you/)).toBeNull();
   });
 
   it("reads the running part from the busy slots, and the rest of what is held as kept", async () => {

@@ -2152,7 +2152,7 @@ local append with an amber "pending sync" chip until the outbox clears.
   (owner 2026-12-29: *Working 36k* with nothing in flight, beside a 389k chat): Gufo keeps a
   small unreclaimable floor while idle, and its reclaimable gauge also counts room mapped past
   a prompt's need, so the note under the bar says the kept part can exceed the listed streams
-  and that this chat's prompt is in it while it waits. A part of the pool never rounds up to
+  and that this chat's prompt can still be in it while it waits. A part of the pool never rounds up to
   the pool's own size (*998k of 1M*, not *1M of 1M* beside 97%). Below, **Streams
   on this engine · last hour** lists every chat, helper, creature and job that ran on it
   (`pool.streams`, from the box's model-call record): this chat first (accent row, *this

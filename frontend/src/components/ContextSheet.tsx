@@ -122,7 +122,9 @@ export function fmtCells(n: number): string {
 // fmtCells, so "1M of 1M held" sat beside 97%.
 function fmtPart(n: number, total: number): string {
   const s = fmtCells(n);
-  return n < total && s === fmtCells(total) ? `${Math.floor(n / 1024)}k` : s;
+  if (n >= total || s !== fmtCells(total)) return s;
+  const m = Math.floor((n / 1_048_576) * 10) / 10;
+  return total >= 1_048_576 * 1.5 && m > 0 ? `${m}M` : `${Math.floor(n / 1024)}k`;
 }
 
 // A terse decimal count: "850", "12.3k", "256k", "1M".
@@ -339,8 +341,9 @@ function FloatingPoolView({
   usage: ContextUsage;
 }) {
   const cache = pool.engine_cache ?? null;
-  // What is running is the prompts the engine is reading or decoding now. An idle session's
-  // slot reads 0, so a server that sends no `busy` still sums right.
+  // What is running is the prompts the engine is reading or decoding now. A slot can keep its
+  // last fill once done, so only a busy one counts; a server too old to send `busy` has its
+  // fills counted as they come.
   const running = (pool.slots ?? []).reduce(
     (a, s) => a + (s.busy === false ? 0 : (s.used ?? 0)),
     0,
@@ -366,7 +369,11 @@ function FloatingPoolView({
   const w = (n: number) => `${pool.n_ctx > 0 ? Math.min(n / pool.n_ctx, 1) * 100 : 0}%`;
   const now = pool.now || Date.now() / 1000;
   const streams = pool.streams ?? [];
-  const mineRunning = streams.some((st) => st.whose === "this chat" && st.running);
+  // The slots and the model-call record are read apart, and a request starting its prefill can
+  // be busy in one before it has a fill in the other, so either one says something runs.
+  const anyRunning = working > 0 || streams.some((st) => st.running);
+  const mine = streams.find((st) => st.whose === "this chat");
+  const mineWaits = mine !== undefined && !streams.some((st) => st.whose !== "other" && st.running);
   return (
     <>
       <div className="ctxs-tiles">
@@ -381,7 +388,11 @@ function FloatingPoolView({
           sub={
             gauged
               ? `${fmtPart(inUse, pool.n_ctx)} of ${fmtCells(pool.n_ctx)} held, ${
-                  working > 0 ? `${fmtCells(working)} running now` : "nothing running now"
+                  working > 0
+                    ? `${fmtPart(working, pool.n_ctx)} running now`
+                    : anyRunning
+                      ? "a request starting"
+                      : "nothing running now"
                 }`
               : `${fmtPart(inUse, pool.n_ctx)} of ${fmtCells(pool.n_ctx)} in use`
           }
@@ -393,7 +404,7 @@ function FloatingPoolView({
       </div>
       <div className="ctxs-legend">
         <span>
-          <i className="ctxs-key ctxs-key-conv" /> Running {fmtCells(working)}
+          <i className="ctxs-key ctxs-key-conv" /> Running {fmtPart(working, pool.n_ctx)}
         </span>
         {gauged && (
           <span>
@@ -408,7 +419,8 @@ function FloatingPoolView({
         {gauged
           ? [
               "Gufo's sessions share this pool. Between turns a session keeps its prompt here, so its next turn starts warm, until a new request needs the room.",
-              !mineRunning && "While this chat waits for you, its prompt is in the kept part too.",
+              mineWaits &&
+                "While this chat waits for you, its prompt can still be in the kept part.",
               "The kept part also counts room set aside past what each prompt needs, so it can be more than the streams below add up to.",
             ]
               .filter(Boolean)
