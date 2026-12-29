@@ -18,6 +18,7 @@ import asyncio
 import contextlib
 import hashlib
 import io
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -31,7 +32,7 @@ from jbrain import media
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.minecraft import bot as mc_bot
 from jbrain.minecraft import textures
-from jbrain.storage import BlobStore
+from jbrain.storage import BlobStore, FsBlobStore
 
 log = structlog.get_logger(__name__)
 
@@ -49,6 +50,9 @@ BYTES_KEPT = 2 * 1024**3
 # Once a goal's video is made, this many of its frames stay, evenly spread, for a glance.
 STILLS_KEPT = 8
 JPEG_QUALITY = 80
+# A blob no row names is garbage once it is older than this: `add` writes its row first and
+# the blob just after, and a run's rows can go with its chat (ON DELETE CASCADE) unseen here.
+ORPHAN_AGE_S = 3600.0
 CAPTION_H = 22
 
 
@@ -81,7 +85,7 @@ def stills(frames: list[int], keep: int = STILLS_KEPT) -> set[int]:
 class Media:
     """A goal's frames and videos: the blobs, and their rows in `app.bot_media`."""
 
-    def __init__(self, maker: async_sessionmaker[AsyncSession], blobs: BlobStore) -> None:
+    def __init__(self, maker: async_sessionmaker[AsyncSession], blobs: FsBlobStore) -> None:
         self._maker = maker
         self._blobs = blobs
 
@@ -126,9 +130,13 @@ class Media:
                     {"run": run_id, "kind": kind, "n": n},
                 )
             ).scalar_one_or_none()
-        if sha is None or not await self._blobs.exists(sha):
+        if sha is None:
             return None
-        return await self._blobs.get(sha)
+        try:
+            return await self._blobs.get(sha)
+        except FileNotFoundError:
+            # Swept between the row's read and the file's.
+            return None
 
     async def _drop(self, ctx: SessionContext, where: str, params: dict[str, Any]) -> int:
         """Delete the rows `where` picks, then each blob no row names any more."""
@@ -205,7 +213,33 @@ class Media:
         dropped = 0
         for run in drop:
             dropped += await self.delete_run(ctx, run)
+        await self.collect_orphans(ctx)
         return dropped
+
+    async def collect_orphans(self, ctx: SessionContext, now: float | None = None) -> int:
+        """Delete the namespace's blobs that no row names and that are past `ORPHAN_AGE_S`:
+        a goal's chat deleted, or its retention lapsed, takes its rows with it but not its
+        files. Only this namespace's, which no other feature can name."""
+        now = time.time() if now is None else now
+        files = await asyncio.to_thread(self._blobs.digests)
+        old = [sha for sha, at in files if now - at > ORPHAN_AGE_S]
+        if not old:
+            return 0
+        async with scoped_session(self._maker, ctx) as s:
+            held = set(
+                (
+                    await s.execute(
+                        text("SELECT DISTINCT sha256 FROM app.bot_media WHERE sha256 = ANY(:s)"),
+                        {"s": old},
+                    )
+                ).scalars()
+            )
+        gone = 0
+        for sha in old:
+            if sha not in held:
+                await self._blobs.delete(sha)
+                gone += 1
+        return gone
 
 
 @dataclass
@@ -255,7 +289,8 @@ class Recorder:
         """Frames until canceled: one at the start, then every `every_s`, or sooner when
         poked."""
         while True:
-            await self.frame()
+            # Cleared first: a verb that ends while this frame is taken still gets its own.
             self._poked.clear()
+            await self.frame()
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._poked.wait(), self.every_s)

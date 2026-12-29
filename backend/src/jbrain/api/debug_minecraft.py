@@ -1051,7 +1051,7 @@ async def minecraft_bot_run_video(run_id: RunId, request: Request, _p: DebugDep)
 @router.get("/bot/runs/{run_id}/frames/{n}")
 async def minecraft_bot_run_frame(
     run_id: RunId,
-    n: Annotated[int, Path(ge=0, le=timelapse.FRAMES_MAX)],
+    n: Annotated[int, Path(ge=0, le=timelapse.FRAMES_MAX - 1)],
     request: Request,
     _p: DebugDep,
 ) -> Response:

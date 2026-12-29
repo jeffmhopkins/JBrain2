@@ -1201,7 +1201,12 @@ numbered files in a temp directory, local files only, H.264 at 4 frames a second
 a five-minute cap; skipped cleanly without ffmpeg), the stills and the sweep, migration
 0428, and the debug routes. The video is made in the api right after the goal's run row
 closes, not in a worker job: it is a few seconds of one niced ffmpeg, and the frames are
-already there. Debug goals record by default (`record`, `every_s` 5 to 60).
+already there, in a task of its own so the goal reads as over (a new one may start) while
+it is made; a stopped goal keeps its frames only. A caption never carries what a player
+wrote (a gamertag, a saved place's name, a say's line). The rows go with their run when its
+chat is deleted or lapses, so the sweep also collects the namespace's files no row names
+once they are an hour old (`Media.collect_orphans`). Debug goals record by default
+(`record`, `every_s` 5 to 60).
 
 **Built in steps:** B3a the `look` op, the wrapper's view store and the renderer in flat
 colors, with the debug look route and the line-length check; B3b textures; B3c

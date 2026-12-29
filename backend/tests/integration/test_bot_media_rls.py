@@ -3,6 +3,8 @@
 it on one row's delete, keeps a few stills once the video is made, and the sweep keeps the
 newest goals' only."""
 
+import hashlib
+import time
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -69,7 +71,8 @@ async def test_media_is_owner_only_and_goes_with_its_run(
     maker: async_sessionmaker, tmp_path: Path
 ) -> None:
     owner = await _owner(maker)
-    store = timelapse.Media(maker, FsBlobStore(tmp_path))
+    blobs = FsBlobStore(tmp_path)
+    store = timelapse.Media(maker, blobs)
     run = await _run(maker, owner)
     await store.add(owner, run, "frame", 0, _jpeg(10))
     assert [m["n"] for m in await store.listing(owner, run)] == [0]
@@ -77,8 +80,8 @@ async def test_media_is_owner_only_and_goes_with_its_run(
     assert await store.get(NON_OWNER, run, "frame", 0) is None
     with pytest.raises(Exception):  # noqa: B017 — RLS refuses the insert
         await store.add(NON_OWNER, run, "frame", 1, _jpeg(20))
-    async with scoped_session(maker, owner) as s:
-        with pytest.raises(IntegrityError):
+    with pytest.raises(IntegrityError):
+        async with scoped_session(maker, owner) as s:
             await s.execute(
                 text(
                     "INSERT INTO app.bot_media (run_id, kind, n, sha256, bytes)"
@@ -86,9 +89,18 @@ async def test_media_is_owner_only_and_goes_with_its_run(
                 ),
                 {"r": run},
             )
+    # Nor can a non-owner delete it: the row and its blob stay.
+    assert await store.delete_run(NON_OWNER, run) == 0
+    assert await store.get(owner, run, "frame", 0) == _jpeg(10)
+    sha = hashlib.sha256(_jpeg(10)).hexdigest()
     async with scoped_session(maker, owner) as s:
         await s.execute(text("DELETE FROM app.runs WHERE id = CAST(:r AS uuid)"), {"r": run})
     assert await store.listing(owner, run) == []
+    # The rows went with the run; the file is collected once it is old enough to be sure.
+    assert await store.collect_orphans(owner) == 0 and await blobs.exists(sha)
+    later = time.time() + timelapse.ORPHAN_AGE_S + 60
+    assert await store.collect_orphans(owner, now=later) == 1
+    assert not await blobs.exists(sha)
 
 
 async def test_identical_frames_share_a_blob_until_the_last_row_goes(
@@ -106,8 +118,6 @@ async def test_identical_frames_share_a_blob_until_the_last_row_goes(
     assert await store.delete_run(owner, a) == 1
     assert await store.get(owner, b, "frame", 0) == same
     assert await store.delete_run(owner, b) == 1
-    import hashlib
-
     assert not await blobs.exists(hashlib.sha256(same).hexdigest())
 
 

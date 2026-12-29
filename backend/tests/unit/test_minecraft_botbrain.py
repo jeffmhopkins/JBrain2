@@ -1199,6 +1199,9 @@ async def test_a_recorded_goal_takes_frames_beside_its_turn_and_stitches_after(
         await asyncio.sleep(0.01)
     gate.set()
     await brain.wait()
+    # The goal is over while its video is made, so a new one need not wait on ffmpeg.
+    assert not brain.busy() and brain.stitching is not None
+    await brain.stitching
     assert calls[0] == "frame0" and calls[-2:] == ["stitch", "sweep"]
     assert "look" in wrapper.verbs()
     # Not recorded: no look, no frames.
@@ -1218,6 +1221,12 @@ async def test_a_verb_names_itself_for_the_caption_and_pokes_the_recorder(
     goal.on_step = lambda: seen.append(goal.running or "done")
     await _call("bot_collect", {"block": "oak_log", "count": 5}, goal)
     assert seen == ["done"] and goal.running == ""
+
+
+def test_a_caption_never_carries_what_a_player_wrote() -> None:
+    assert botbrain.step_label("go_to", {"place": "Bob's house"}) == "go_to"
+    assert botbrain.step_label("follow", {"player": "Steve", "by": "Alex"}) == "follow"
+    assert botbrain.step_label("collect", {"block": "oak_log", "count": 5}) == "collect oak_log 5"
 
 
 def test_a_looks_data_names_each_block_its_count_and_nearest_spots() -> None:

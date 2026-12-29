@@ -390,18 +390,20 @@ async def run_verb(
 
 
 def step_label(verb: str, args: dict[str, Any]) -> str:
-    """A verb as the time-lapse's caption names it: `collect oak_log 10`. Checked arguments
-    only (`check_args`), so no player text; a say's line is left out."""
+    """A verb as the time-lapse's caption names it: `collect oak_log 10`. Checked arguments,
+    and never one a player wrote: a gamertag (`player`, `by`), a saved place's name or a
+    say's line is left out."""
     if verb == "say":
         return "say"
     parts = [
         str(v)
-        for v in args.values()
-        if isinstance(v, str | int | float) and not isinstance(v, bool)
+        for k, v in args.items()
+        if k not in _PLAYER_WRITTEN and isinstance(v, str | int | float) and not isinstance(v, bool)
     ]
     return " ".join([verb, *parts])[:60]
 
 
+_PLAYER_WRITTEN = frozenset({"player", "by", "place", "text"})
 # What a look's data names: the most common blocks, each with its nearest few spots.
 DATA_BLOCKS = 40
 DATA_NEAREST = 3
@@ -732,6 +734,8 @@ class BotBrain:
         self._atlas_blobs = atlas_blobs
         self._lock = asyncio.Lock()
         self.task: asyncio.Task[None] | None = None
+        # The last goal's video, made after its run is over; kept so it is not collected.
+        self.stitching: asyncio.Task[None] | None = None
 
     def busy(self) -> bool:
         return self.task is not None and not self.task.done()
@@ -929,13 +933,19 @@ class BotBrain:
                 )
             with contextlib.suppress(Exception):
                 await self._sessions.touch(owner, session_id)
-            if recording is not None and self.media is not None:
-                # After the run row: the goal reads as over while its video is made.
-                try:
-                    await self.media.stitch(owner, run_id)
-                    await self.media.sweep(owner)
-                except Exception as exc:  # noqa: BLE001 — the frames stay; the run is done
-                    log.warning("minecraft.timelapse_failed", run_id=run_id, error=repr(exc))
+            if recording is not None and self.media is not None and stop_reason != "stopped":
+                # Its own task, after the run row: the goal is over, and a new one may start,
+                # while its video is made. A stopped goal (shutdown) keeps its frames only.
+                self.stitching = asyncio.create_task(self._stitch(owner, run_id))
+
+    async def _stitch(self, owner: SessionContext, run_id: str) -> None:
+        if self.media is None:
+            return
+        try:
+            await self.media.stitch(owner, run_id)
+            await self.media.sweep(owner)
+        except Exception as exc:  # noqa: BLE001 — the frames stay; the run is done
+            log.warning("minecraft.timelapse_failed", run_id=run_id, error=repr(exc))
 
     async def runs(self, limit: int = 20) -> list[dict[str, Any]]:
         owner = await self._owner()
