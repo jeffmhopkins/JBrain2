@@ -136,6 +136,10 @@ TASK_DEFAULTS: dict[str, str] = {
     # Suggesting ideas for a theme's background pictures (theme_ideas.py): a one-shot like the
     # chat title, following agent.turn in the small slot.
     "theme.ideas": DEFAULT_SPEC,
+    # Drawing a talking puppet's SVG from the owner's words (video/puppet_gen.py). Its own
+    # route, not agent.turn's: which model draws best is measured and picked on its own
+    # (PUPPETS_PLAN.md §3), and a long drawing belongs off the chat's slot.
+    "puppet.draw": DEFAULT_SPEC,
     # Naming a track from the Music launcher (music/title.py): a song title from its lyrics, or
     # its style when instrumental. It follows agent.turn like the report title and runs in the
     # small slot, so it never evicts the chat's primed prefix. jerv's own tracks need no call:
@@ -218,6 +222,7 @@ TASK_REASONING_BUCKET: dict[str, str] = {
     # Async, and a wrong merge corrupts the entity graph for every later note, so it thinks at
     # the model's default rather than racing a low budget (owner, 2026-12-21).
     "entity.disambiguate": "medium",
+    "puppet.draw": "medium",
     # Low reasoning
     "research.title": "low",
     "session.title": "low",

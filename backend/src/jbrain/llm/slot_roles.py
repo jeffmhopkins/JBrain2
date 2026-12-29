@@ -317,6 +317,7 @@ TASK_ROLES: Final[Mapping[str, SlotRole]] = {
     "wiki.ground": SlotRole.WORKSHOP,
     "wiki.lint.contradiction": SlotRole.WORKSHOP,
     "wiki.lint.stale": SlotRole.WORKSHOP,
+    "puppet.draw": SlotRole.WORKSHOP,
     # A one-shot image read with no reusable prefix: in the interactive slot it would overwrite
     # the live conversation between tool rounds.
     "agent.vision": SlotRole.SMALL,

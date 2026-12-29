@@ -1774,10 +1774,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # full-quality video (into_video_id names it), or as a draft clip alone. v9: the earlier
         # video is this page's (into_video_id when two fit), and a changed root renders whole.
         # v10: slideshow's motion pan and crossfade_s, and when to pick them for slow music.
+        # v12: a hand-written draft takes a presenter through check_video.
         "make_video.tool": (
             "make_video",
-            11,
-            "11f1068923013f0829ccc253195318721f07f999748721300d2e76c87f6fd7dc",
+            12,
+            "6b182f9639e5cf5d55b0253bf573f2489befff5dc277c810c579f2509de58308",
         ),
         # Where a render started in the chat stands, checked while the turn does other work.
         # v2: waits with wait_s until the render ends. v3: a made video's `audio` (loudness,
@@ -1817,10 +1818,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # data-finish, applied as the frames are encoded.
         # v25: a look on one layer is JBFX.grade/vignette/grain on that element, each with a
         # 0-1 strength; data-finish's presets and keys moved to the reference's finish section.
+        # v27: `presenter` with a draft_id puts a talking puppet on any page, hand-written too.
         "check_video.tool": (
             "check_video",
-            26,
-            "9acafc7aee5416fdb95aa976a91c4fe9f3baea759175fb83f330f5a32d856109",
+            27,
+            "2602e1c4e9293f58edd541280d10b584d9bf80ae74b90f02461459202a88315e",
         ),
         # v2: names the pad file the draft follows (video-<id8>.html).
         "read_video.tool": (

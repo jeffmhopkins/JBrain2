@@ -22,11 +22,14 @@ from __future__ import annotations
 import html as htmllib
 import json
 import re
+import unicodedata
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
 from typing import Any
+
+from jbrain.video import page_root
 
 JB_PUPPET_PATH = "vendor/jb-puppet.js"
 
@@ -133,8 +136,71 @@ class Puppet:
         default_factory=lambda: {"bob": 0.5, "blink": 0.5, "brow": 0.5}
     )
     seed: int = 7
-    voice: str = ""
+    voice: str = "kokoro-am_michael"
+    speed: float = 1.0
     locked: bool = False
+
+
+# The speech service's curated Kokoro roster (deploy/tts-stt/tts_server.py
+# CURATED_KOKORO_VOICES, pinned by a test): an id outside it would silently speak in the
+# service's default voice instead.
+VOICES: tuple[str, ...] = tuple(
+    f"kokoro-{v}"
+    for v in (
+        "af_heart", "af_bella", "af_nicole", "af_aoede", "af_kore", "af_sarah", "af_sky",
+        "af_nova", "af_alloy", "af_jessica", "af_river", "am_michael", "am_puck", "am_fenrir",
+        "am_echo", "am_eric", "am_liam", "am_onyx", "am_adam", "am_santa", "bf_emma",
+        "bf_isabella", "bf_alice", "bf_lily", "bm_george", "bm_fable", "bm_daniel", "bm_lewis",
+    )
+)  # fmt: skip
+SPEED_RANGE = (0.7, 1.4)
+NAME_MAX = 40
+_MOUTH_DEFAULTS = {"line": "#3e2718", "fill": "#4a1616", "tongue": "#c9605a"}
+
+
+def plain(value: object) -> str:
+    """One line of text with no control or format characters: a NUL would fail Postgres, and a
+    bidi override would flip how a name reads."""
+    text = "".join(
+        c for c in str(value) if not unicodedata.category(c).startswith("C") or c.isspace()
+    )
+    return " ".join(text.split())
+
+
+def _clamp(value: object, low: float, high: float, fallback: float) -> float:
+    if isinstance(value, bool) or not isinstance(value, int | float) or value != value:
+        return fallback
+    return round(min(high, max(low, float(value))), 3)
+
+
+def checked_fields(raw: dict[str, Any]) -> dict[str, Any]:
+    """A puppet's fields other than its rig, from untrusted input (a model's answer, a stored
+    row): a known mouth style with plain colors, a voice from the roster, speed and motion in
+    range, and a plain short name. Out-of-range values are pulled in rather than refused, so a
+    good drawing is never lost to a stray number."""
+    mouth_in = raw.get("mouth")
+    if not isinstance(mouth_in, dict):
+        mouth_in = {}
+    style = mouth_in.get("style")
+    mouth = {"style": style if style in MOUTH_STYLES else "lips"}
+    for key, fallback in _MOUTH_DEFAULTS.items():
+        value = mouth_in.get(key)
+        mouth[key] = value.strip() if isinstance(value, str) and is_color(value) else fallback
+    motion_in = raw.get("motion")
+    if not isinstance(motion_in, dict):
+        motion_in = {}
+    motion = {k: _clamp(motion_in.get(k), 0.0, 1.0, 0.5) for k in ("bob", "blink", "brow")}
+    voice = raw.get("voice")
+    if isinstance(voice, str) and not voice.startswith("kokoro-"):
+        voice = f"kokoro-{voice}"
+    name = plain(raw.get("name") or "")[:NAME_MAX] or "New puppet"
+    return {
+        "name": name,
+        "mouth": mouth,
+        "motion": motion,
+        "voice": voice if voice in VOICES else "kokoro-am_michael",
+        "speed": _clamp(raw.get("speed"), *SPEED_RANGE, 1.0),
+    }
 
 
 _RIGS = Path(__file__).parent / "puppet_rigs"
@@ -150,7 +216,7 @@ def builtins() -> dict[str, Puppet]:
             rig=(_RIGS / "tom.svg").read_text(encoding="utf-8"),
             mouth={"style": "lips", "line": "#3e2718", "fill": "#4a1616", "tongue": "#c9605a"},
             seed=139,
-            voice="am_michael",
+            voice="kokoro-am_michael",
             locked=True,
         ),
         "scout": Puppet(
@@ -165,7 +231,7 @@ def builtins() -> dict[str, Puppet]:
             },
             motion={"bob": 0.6, "blink": 0.5, "brow": 0.7},
             seed=217,
-            voice="af_bella",
+            voice="kokoro-af_bella",
             locked=True,
         ),
     }
@@ -457,7 +523,11 @@ def _checked(svg: str) -> tuple[_Node, dict[str, list[str]]]:
 def sanitize_rig(svg: str) -> str:
     """The rig as safe SVG with its required parts checked (§2), or RigError with why."""
     node, _ = _checked(svg)
-    return _write(node)
+    out = _write(node)
+    # Writing it out normalizes quoting and can lengthen it: the stored copy is capped too.
+    if len(out) > MAX_RIG_BYTES:
+        raise RigError(f"The rig is over {MAX_RIG_BYTES // 1000} KB; simplify it.")
+    return out
 
 
 def rig_for_page(svg: str, key: str) -> str:
@@ -478,8 +548,6 @@ def rig_for_page(svg: str, key: str) -> str:
 # On a page
 
 
-_AUDIO = re.compile(r"<audio\b[^>]*>", re.I)
-_ATTR = re.compile(r'([a-zA-Z-]+)="([^"]*)"')
 _HEAD_END = re.compile(r"</head>", re.I)
 _TIMELINE = "window.__timelines.main=tl;"
 
@@ -506,17 +574,19 @@ def spoken_lines(page: str, manifest: dict[str, Any] | None) -> list[dict[str, A
         cues = [
             [c["start"], c["end"], c["value"]]
             for c in line.get("mouth") or []
-            if isinstance(c, dict) and {"start", "end", "value"} <= c.keys()
+            if isinstance(c, dict)
+            and {"start", "end", "value"} <= c.keys()
+            and _number(c["start"]) is not None
         ]
         cues_by_name[line["name"]] = cues
     out: list[dict[str, Any]] = []
-    for tag in _AUDIO.findall(page):
-        attrs = dict(_ATTR.findall(tag))
+    for tag in page_root.tags(page):
+        if tag.name != "audio":
+            continue
+        attrs = tag.attrs
         if attrs.get("data-scene") != "narration" and attrs.get("data-audio-group") != "voiceover":
             continue
-        name = htmllib.unescape(
-            attrs.get("data-asset") or attrs.get("src", "").removeprefix("assets/")
-        )
+        name = attrs.get("data-asset") or attrs.get("src", "").removeprefix("assets/")
         start, dur = _number(attrs.get("data-start")), _number(attrs.get("data-duration"))
         if start is None or dur is None or dur <= 0:
             continue
@@ -603,6 +673,88 @@ def place(page: str, markup: str, script: str) -> str:
     if JB_PUPPET_PATH not in page[: head.start()]:
         tag = f'<script src="{JB_PUPPET_PATH}"></script>\n'
         page = page[: head.start()] + tag + page[head.start() :]
+    return page
+
+
+def _landmarks(page: str) -> tuple[int, int, int]:
+    """(the composition root's own `</div>`, the first `</head>`, the last `</body>`) as the
+    browser reads the page, each -1 when missing. Walked tag by tag, so a `</div>` in a value,
+    a comment, a script string or a textarea is never counted."""
+    root = page_root.find_root(page)
+    close = head = body = -1
+    depth = 0
+    for tag in page_root.tags(page):
+        if tag.name == "/head" and head < 0:
+            head = tag.start
+        elif tag.name == "/body":
+            body = tag.start
+        if root is None or tag.start < root.start or close >= 0:
+            continue
+        if tag.name == "div":
+            depth += 1
+        elif tag.name == "/div":
+            depth -= 1
+            if depth == 0:
+                close = tag.start
+    if root is not None and not root.tag.lower().startswith("<div"):
+        close = -1
+    return close, head, body
+
+
+def add_presenter(page: str, raw: object, manifest: dict[str, Any] | None) -> str:
+    """A puppet presenting on any video page, recipe-made or written by hand, talking over its
+    voiceover lines. On a hand-written page the box goes last inside the composition root, so
+    it draws over the page's own scenes, and the mount runs after the page's scripts, on the
+    timeline the page hands the renderer."""
+    if 'data-scene="presenter"' in page:
+        raise PresenterError("This page already has a presenter.")
+    if page.rfind(_TIMELINE + "\n</script>") > page.rfind('<div id="fin"></div>') >= 0:
+        return with_presenter(page, raw, manifest)
+    puppet, corner, size = presenter_spec(raw)
+    lines = spoken_lines(page, manifest)
+    if not lines:
+        raise PresenterError(
+            "A presenter speaks the narration: give the page its voiceover lines first (each"
+            ' <audio data-audio-group="voiceover">).'
+        )
+    root = page_root.find_root(page)
+    close, head, body = _landmarks(page)
+    if root is None or close < 0 or head < 0 or head > close or body < close:
+        raise PresenterError(
+            "A presenter needs a <head>, and the composition root as a <div> closed before </body>."
+        )
+    if "__timelines" not in page:
+        raise PresenterError(
+            "A presenter moves on the page's paused timeline: hand it to the renderer as"
+            " window.__timelines.main first."
+        )
+    seconds = root.seconds()
+    key = "pp1"
+    vert, horiz = corner.split("_")
+    # No z-index: last in the root, it draws over the page's scenes, and a fade the page
+    # stacks above them still covers it.
+    box = (
+        f'<div class="pp" data-scene="presenter" data-text="{htmllib.escape(puppet.name)}"'
+        f' data-start="0" data-duration="{seconds or 0:g}"'
+        f' style="position:absolute;{vert}:2%;{horiz}:2%;height:{size * 100:.1f}%;'
+        f'aspect-ratio:0.85;max-width:96%;pointer-events:none">'
+        f"{rig_for_page(puppet.rig, key)}</div>"
+    )
+    mount = mount_script(puppet, key, lines, seconds)
+    # A page that hands over its timeline once the document is parsed gets the puppet then.
+    script = (
+        "<script>(function(go){var t=function(){return window.__timelines&&"
+        "window.__timelines.main};if(t())go(t());else document.addEventListener("
+        '"DOMContentLoaded",function(){if(t())go(t())})})(function(tl){'
+        + mount.strip()
+        + "});</script>\n"
+    )
+    # Spliced from the end, so the earlier offsets stay true.
+    page = page[:body] + script + page[body:]
+    page = page[:close] + box + page[close:]
+    if JB_PUPPET_PATH not in page[:head]:
+        tag = f'<script src="{JB_PUPPET_PATH}"></script>\n'
+        page = page[:head] + tag + page[head:]
     return page
 
 
