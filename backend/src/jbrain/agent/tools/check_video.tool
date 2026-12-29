@@ -1,6 +1,6 @@
 ---
 name: check_video
-version: 25
+version: 26
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -26,7 +26,7 @@ params:
         required: [find, replace]
     recipe:
       type: string
-      description: "Make a recipe's page (slideshow, title_card, lyrics, spectrum, parallax, chart_story) into a draft, to hand-tune it."
+      description: "Make a recipe's page (slideshow, title_card, lyrics, spectrum, parallax, chart_story, puppet) into a draft, to hand-tune it."
     params:
       type: object
       description: The recipe's options, as make_video takes them.

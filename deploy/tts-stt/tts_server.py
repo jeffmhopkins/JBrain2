@@ -1103,7 +1103,7 @@ def _voice_kind(samples: list[float], spans: list[dict[str, Any]]) -> str:
 # WAV and its words in, a talking puppet's mouth cues out (docs/plans/PUPPETS_PLAN.md §1). It
 # measured about 0.6 s of CPU per second of speech, so it runs once per line at narration time,
 # one clip at a time on two threads, and Kokoro keeps the rest of the cores. A box without it
-# answers /mouth with 503 and the puppet's mouth falls back to the audio's loudness.
+# answers /mouth with 503 and the puppet's mouth babbles in time with the line.
 RHUBARB = Path(os.environ.get("BRAIN_RHUBARB", "/opt/rhubarb/rhubarb"))
 RHUBARB_THREADS = 2
 # The read's own budget plus the wait for the one before it stay inside the client's 120 s

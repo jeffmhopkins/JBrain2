@@ -78,6 +78,7 @@ PARAMS: dict[str, dict[str, object]] = {
     "spectrum": {"title": "Night Drive"},
     "parallax": {},
     "chart_story": {"steps": STEPS},
+    "puppet": {"puppet": "tom", "title": "Workshop"},
 }
 
 
@@ -88,8 +89,13 @@ def _starts(html: str, scene: str) -> list[float]:
 @pytest.mark.parametrize("recipe", RECIPES)
 @pytest.mark.parametrize(("width", "height"), SIZES)
 def test_every_recipe_builds_a_hyperframes_page(recipe: str, width: int, height: int) -> None:
+    narration = 2 if recipe == "puppet" else 0
     page = build_recipe(
-        recipe, PARAMS[recipe], _manifest(track=_track()), width=width, height=height
+        recipe,
+        PARAMS[recipe],
+        _manifest(track=_track(), narration=narration),
+        width=width,
+        height=height,
     )
     html = page.html
     assert re.search(
@@ -699,7 +705,8 @@ def test_outline_of_a_free_form_page() -> None:
 
 @pytest.mark.parametrize("recipe", RECIPES)
 def test_nearest_recipe_of_a_recipe_page_is_itself(recipe: str) -> None:
-    page = build_recipe(recipe, PARAMS[recipe], _manifest(track=_track()), width=640, height=360)
+    manifest = _manifest(track=_track(), narration=2 if recipe == "puppet" else 0)
+    page = build_recipe(recipe, PARAMS[recipe], manifest, width=640, height=360)
     assert nearest_recipe(page.html) == recipe
 
 
