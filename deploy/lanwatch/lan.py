@@ -298,10 +298,15 @@ def presence(
     send: Callable[[Iterable[str]], int] = nudge,
     sleep: Callable[[float], None] = time.sleep,
     sweep: bool = True,
+    settle: float = SETTLE_S,
 ) -> dict[str, Any]:
     """`sweep=False` nudges only the hints: the every-minute check of devices whose
     address is known, which keeps ~250 ARP broadcasts a minute off the house's Wi-Fi (a
-    broadcast wakes every dozing phone). The caller sweeps when a device isn't found."""
+    broadcast wakes every dozing phone). The caller sweeps when a device isn't found.
+
+    `settle` shortens the wait for the watch's fast look at devices that are offline: an
+    entry the kernel had given up on is re-asked by broadcast at once, so a device back on
+    the Wi-Fi answers within a second, while a sleeping one still needs the full wait."""
     lan = lan_of()
     if lan is None:
         return {
@@ -311,11 +316,11 @@ def presence(
         }
     targets = sweep_targets(lan, hints, sweep=sweep)
     send(targets)
-    sleep(RENUDGE_S)
+    sleep(settle / 2)
     first = [n for n in table() if n.index == lan.index and n.state in PRESENT]
     answered = {n.ip for n in first}
     send([t for t in targets if t not in answered])
-    sleep(SETTLE_S - RENUDGE_S)
+    sleep(settle - settle / 2)
     # A device confirmed at the first read counts even if its entry aged to STALE since:
     # the second nudge skips what already answered, so nothing makes the kernel re-probe
     # it, and an entry aging is not the device leaving.

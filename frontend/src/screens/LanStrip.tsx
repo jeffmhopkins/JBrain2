@@ -112,20 +112,23 @@ export function Strip({
 
 const at = (t: number, from: number, to: number) => ((t - from) / (to - from)) * 100;
 
-/** Hour labels every six hours, and "now" at the right edge when the axis ends now. */
+/** Clock labels every `stepMin` (six hours unless zoomed), and "now" at the right edge when
+ *  the axis ends now. */
 export function AxisTicks({
   from,
   to,
   now,
   showNow = true,
+  stepMin = 360,
 }: {
   from: number;
   to: number;
   now: number;
   showNow?: boolean;
+  stepMin?: number;
 }) {
   const nowShown = showNow && to >= now;
-  const marks = ticks(from, to).filter((t) => {
+  const marks = ticks(from, to, stepMin).filter((t) => {
     const x = at(t, from, to);
     return x >= 5 && x <= 95 && !(nowShown && x > 84);
   });
@@ -178,7 +181,8 @@ export function AxisDays({
   );
 }
 
-/** The vertical hairlines behind the lanes, and the now line at the right edge. */
+/** The vertical hairlines across a lane's bar, and the now line at its right edge. Laid over
+ *  the bar alone, never its name and share above it (owner, 2026-12-29). */
 export function LaneGrid({
   from,
   to,

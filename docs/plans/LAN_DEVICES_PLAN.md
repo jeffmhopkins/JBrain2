@@ -1,6 +1,6 @@
 # Home network devices — watch chosen devices come and go on the Wi-Fi
 
-> **Status:** In progress · **Last verified:** 2026-12-29 · **Waves:** L1✅ L2a🟡 L2b✅ L3✅
+> **Status:** In progress · **Last verified:** 2026-12-29 · **Waves:** L1✅ L2a🟡 L2b✅ L3✅ L4🟡
 
 The owner, 2026-12-29: "set up a way to monitor specific devices on my home network … so
 if something goes offline or when something goes back online", first with their own phone
@@ -107,3 +107,29 @@ off.
   busy is skipped, not counted as failed. The watch reports how each round went, so the screen
   says when the box can't look (or the report has gone stale) or location sharing is off, grays
   the lanes from the last good check, and leaves that gap out of the shares.
+- **L4 — back within seconds, live screens, pinch and pan (🟡).** The owner's first test on the
+  real box (2026-12-29) had the offline push 2 min 10 s after last seen, as designed, and the
+  online push about 30 s after the Wi-Fi came back; they asked for it "within a couple
+  seconds of a device coming back online". A fast lane (`watch.run_fast_loop`) looks every
+  2 s at the devices that are offline, at their last address only, with no sweep and a
+  1.5 s settle (the sidecar's `/presence` takes `settle`, held to 0.5-10 s, and `wait:
+  false`, which is a 429 at once rather than queued, and gives way to any request waiting
+  its turn, so the 30 s round and the owner's discover are never starved). A device that
+  answers goes through the round's own `_apply`, push and task wake. The round and the
+  fast lane share one lock and each re-reads the devices under it, so a return is applied
+  once; the round lets the lock go between its unicast and its sweep, so the fast lane is
+  never blind for a whole round, and its ticks start 2 s apart however long a look takes.
+  A return is typically pushed 2-4 s after the device rejoins (longer when the kernel still
+  holds a stale entry for its address, which it waits ~5 s to re-probe). A fast tick that
+  finds the lock or the sidecar busy is skipped, never reported, and the lane rests while
+  location sharing is off like the round. Each device away costs the house's Wi-Fi about
+  one ARP broadcast a second while it is away (the kernel asking for its last address).
+  Going offline stays slow on purpose (a dozing phone misses checks). A device back on a new
+  address is still found by the 5-minute sweep, which stays slow: a /24 sweep is ~250
+  broadcasts, and a phone's address on the house's network rarely changes. A round skipped busy keeps an "ok"
+  watch fresh, so the screen's 150 s staleness rule never fires during a long discover. The
+  screens re-read every 5 s while visible and at once on `visibilitychange` or focus: the
+  owner's page still said *Offline since 9:28 AM* and the overview *Missed a check* after
+  the online push, which is a hidden PWA's frozen 30 s timer showing the read it made
+  while the Wi-Fi was off. Both graphs pinch and pan (DESIGN.md "Home network — watched
+  devices"), and the device page's cards no longer shrink to fit the screen.

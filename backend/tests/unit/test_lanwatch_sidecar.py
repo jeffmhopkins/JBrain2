@@ -96,6 +96,21 @@ async def test_asks_with_the_minted_token(replies) -> None:
     assert seen[0].read() == b'{"macs":["aa:bb:cc:dd:ee:01"],"hints":["10.0.0.5"],"sweep":true}'
 
 
+async def test_a_fast_look_asks_for_a_short_settle_and_never_queues(replies) -> None:
+    seen, _ = replies
+    car = sidecar.for_app(_request().app.state, SETTINGS)
+    await car.presence([MAC], ["10.0.0.5"], sweep=False, settle=1.5, wait=False)
+    assert seen[0].read() == (
+        b'{"macs":["aa:bb:cc:dd:ee:01"],"hints":["10.0.0.5"],"sweep":false,'
+        b'"settle":1.5,"wait":false}'
+    )
+    body = debug_lanwatch.PresenceIn(macs=[MAC], hints=["10.0.0.5"], settle=2)
+    await debug_lanwatch.lan_presence(_request(), SETTINGS, PRINCIPAL, body)
+    assert b'"settle":2.0' in seen[1].read()
+    with pytest.raises(ValueError):
+        debug_lanwatch.PresenceIn(macs=[MAC], settle=0.1)
+
+
 async def test_presence_rests_while_location_sharing_is_off(replies) -> None:
     seen, _ = replies
     req = _request(sharing=False)

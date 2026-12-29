@@ -127,6 +127,12 @@ describe("lanTime", () => {
     expect(new Date(daysBefore(NOW, 6)).getDate()).toBe(23);
   });
 
+  it("steps a zoomed axis by minutes, and names a time off the hour", () => {
+    const from = new Date(2026, 11, 29, 14, 2).getTime();
+    expect(ticks(from, from + 40 * MINUTE, 15).map(tickLabel)).toEqual(["2:15 PM", "2:30 PM"]);
+    expect(tickLabel(new Date(2026, 11, 29, 0).getTime())).toBe("12 AM");
+  });
+
   it("reads a MAC the ways people paste one", () => {
     expect(normalMac("6A-00-00-00-00-01")).toBe("6a:00:00:00:00:01");
     expect(normalMac("6a00.0000.0001")).toBe("6a:00:00:00:00:01");
