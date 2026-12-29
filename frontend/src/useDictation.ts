@@ -40,6 +40,9 @@ import { LiveListening, type LiveStream, canStreamUploads } from "./liveDictatio
 export interface Dictation {
   supported: boolean;
   state: DictationState;
+  /** A start or resume is waiting on the mic: the button shows listening at once, since the
+   *  mic can take a good part of a second to open (owner, 2026-12-29: *"this weird delay"*). */
+  opening: boolean;
   /** The mic's level now, 0..1 over the voice's decibel span (`heardLevel`), for the mic's ring. */
   level: number;
   /** Phrases sent to the box and not yet back. */
@@ -100,6 +103,7 @@ export function useDictation(handlers: Handlers): Dictation {
   const [level, setLevel] = useState(0);
   const [writing, setWriting] = useState(0);
   const [error, setError] = useState("");
+  const [opening, setOpening] = useState(false);
 
   const hand = useRef(handlers);
   hand.current = handlers;
@@ -141,6 +145,7 @@ export function useDictation(handlers: Handlers): Dictation {
   // prompt is called off too (`openMic` checks the token).
   const closeMic = useCallback(() => {
     starting.current = null;
+    setOpening(false);
     teardown.current?.();
     teardown.current = null;
     windDown.current = null;
@@ -240,6 +245,7 @@ export function useDictation(handlers: Handlers): Dictation {
     const Ctx = audioCtor() as Ctor;
     const token = {};
     starting.current = token;
+    setOpening(true);
     void navigator.mediaDevices
       .getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
@@ -252,6 +258,7 @@ export function useDictation(handlers: Handlers): Dictation {
           return;
         }
         starting.current = null;
+        setOpening(false);
         // The app left the foreground while the prompt was up: a mic opened now would be
         // listening behind the owner's back, so it is let go and dictation waits paused.
         if (document.visibilityState === "hidden") {
@@ -400,6 +407,7 @@ export function useDictation(handlers: Handlers): Dictation {
       .catch(() => {
         if (starting.current !== token) return;
         starting.current = null;
+        setOpening(false);
         clearPausedIdle();
         setError("Microphone blocked — allow it in the browser to dictate");
         setState("off");
@@ -413,11 +421,16 @@ export function useDictation(handlers: Handlers): Dictation {
   }, [openMic]);
 
   const pause = useCallback(() => {
+    // A tap on the mic while it is still opening calls the open off; nothing was heard yet.
+    if (starting.current) {
+      closeMic();
+      return;
+    }
     if (stateRef.current !== "listening") return;
     // The words said just before the tap are still wanted, though their phrase has not
     // closed yet: the drain writes them down.
     goPaused();
-  }, [goPaused]);
+  }, [goPaused, closeMic]);
 
   // Stays paused until the fresh stream arrives, so the strip never claims to listen early.
   const resume = useCallback(() => {
@@ -476,6 +489,7 @@ export function useDictation(handlers: Handlers): Dictation {
   return {
     supported,
     state,
+    opening,
     level,
     writing,
     error,

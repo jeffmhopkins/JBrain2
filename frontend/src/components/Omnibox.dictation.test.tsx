@@ -7,6 +7,7 @@ import type { Dictation } from "../useDictation";
 // drive what it hears and check what the composer does with it.
 const fake = {
   state: "off" as DictationState,
+  opening: false,
   level: 0.5,
   writing: 0,
   error: "",
@@ -24,6 +25,7 @@ vi.mock("../useDictation", () => ({
     return {
       supported: true,
       state: fake.state,
+      opening: fake.opening,
       level: fake.level,
       writing: fake.writing,
       error: fake.error,
@@ -38,7 +40,7 @@ vi.mock("../useDictation", () => ({
 }));
 
 const { Omnibox } = await import("./Omnibox");
-const { HOLD_MS } = await import("./DictationStrip");
+const { HOLD_MS, RING_DELAY_MS } = await import("./DictationStrip");
 
 function box(
   props: {
@@ -69,6 +71,8 @@ const liveWords = (t: string) => act(() => fake.handlers?.onLive?.(t));
 beforeEach(() => {
   vi.useFakeTimers();
   fake.state = "off";
+  fake.opening = false;
+  localStorage.clear();
   fake.level = 0.5;
   fake.writing = 0;
   fake.error = "";
@@ -82,9 +86,10 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("Omnibox hold-to-dictate", () => {
-  it("starts listening when send is held, and the release is not a send", () => {
+  it("shows the mic when send is held, without listening, and the release is not a send", () => {
     const onConversation = vi.fn();
     render(box({ onConversation }));
+    expect(screen.queryByRole("button", { name: "Start listening" })).not.toBeInTheDocument();
     const send = screen.getByRole("button", { name: "Send" });
     // Live on an empty box so it can be held, but says it has nothing to send.
     expect(send).not.toBeDisabled();
@@ -93,11 +98,58 @@ describe("Omnibox hold-to-dictate", () => {
     act(() => vi.advanceTimersByTime(HOLD_MS));
     fireEvent.pointerUp(send);
     fireEvent.click(send);
-    expect(fake.start).toHaveBeenCalledTimes(1);
+    expect(fake.start).not.toHaveBeenCalled();
     expect(onConversation).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Start listening" })).toBeInTheDocument();
   });
 
-  it("keeps Send where it was once listening latches, the mic beside it", async () => {
+  it("hides the mic again on a second hold, and keeps it shown across a remount", () => {
+    const view = render(box());
+    const hold = () => {
+      const send = screen.getByRole("button", { name: "Send" });
+      fireEvent.pointerDown(send);
+      act(() => vi.advanceTimersByTime(HOLD_MS));
+      fireEvent.pointerUp(send);
+      fireEvent.click(send);
+      act(() => vi.advanceTimersByTime(500));
+    };
+    hold();
+    view.unmount();
+    render(box());
+    expect(screen.getByRole("button", { name: "Start listening" })).toBeInTheDocument();
+    hold();
+    expect(screen.queryByRole("button", { name: "Start listening" })).not.toBeInTheDocument();
+    expect(fake.start).not.toHaveBeenCalled();
+    expect(fake.stop).not.toHaveBeenCalled();
+  });
+
+  it("shows no ring for the first second of a press", () => {
+    render(box());
+    const send = screen.getByRole("button", { name: "Send" });
+    fireEvent.pointerDown(send);
+    act(() => vi.advanceTimersByTime(RING_DELAY_MS - 50));
+    expect(send).not.toHaveClass("holding");
+    act(() => vi.advanceTimersByTime(100));
+    expect(send).toHaveClass("holding");
+    fireEvent.pointerUp(send);
+    expect(send).not.toHaveClass("holding");
+  });
+
+  it("shows listening from the tap while the mic is still opening, and a tap calls it off", () => {
+    fake.state = "paused";
+    const { rerender } = render(box());
+    expect(screen.getByRole("button", { name: "Resume listening" })).toHaveClass("paused");
+    fake.opening = true;
+    rerender(box());
+    const mic = screen.getByRole("button", { name: "Pause listening" });
+    expect(mic).not.toHaveClass("paused");
+    expect(mic).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(mic);
+    expect(fake.pause).toHaveBeenCalledTimes(1);
+    expect(fake.resume).not.toHaveBeenCalled();
+  });
+
+  it("keeps Send where it was once the mic shows, the mic beside it", async () => {
     const onConversation = vi.fn();
     const view = render(box({ onConversation }));
     fake.start.mockImplementation(() => {
@@ -110,6 +162,9 @@ describe("Omnibox hold-to-dictate", () => {
     expect(screen.getByRole("button", { name: "Send" })).toBe(send);
     fireEvent.pointerUp(send);
     fireEvent.click(send);
+    act(() => vi.advanceTimersByTime(500));
+    fireEvent.click(screen.getByRole("button", { name: "Start listening" }));
+    expect(fake.start).toHaveBeenCalledTimes(1);
     expect(fake.stop).not.toHaveBeenCalled();
     expect(fake.pause).not.toHaveBeenCalled();
     const mic = screen.getByRole("button", { name: "Pause listening" });
@@ -164,13 +219,9 @@ describe("Omnibox hold-to-dictate", () => {
     fake.settle.mockImplementation(() => Promise.resolve());
   });
 
-  it("does not abort jerv's turn when a held Stop is released after listening latches", () => {
+  it("does not abort jerv's turn when a held Stop is released after the mic shows", () => {
     const onStop = vi.fn();
-    const view = render(box({ busy: true, onStop }));
-    fake.start.mockImplementation(() => {
-      fake.state = "listening";
-      view.rerender(box({ busy: true, onStop }));
-    });
+    render(box({ busy: true, onStop }));
     const stop = screen.getByRole("button", { name: "Stop generating" });
     fireEvent.pointerDown(stop);
     act(() => vi.advanceTimersByTime(HOLD_MS));
@@ -191,13 +242,9 @@ describe("Omnibox hold-to-dictate", () => {
     expect(composer().value).toBe("hello");
   });
 
-  it("keeps listening and the turn when the finger stays down long after the latch", () => {
+  it("keeps the turn when the finger stays down long after the hold fires", () => {
     const onStop = vi.fn();
-    const view = render(box({ busy: true, onStop }));
-    fake.start.mockImplementation(() => {
-      fake.state = "listening";
-      view.rerender(box({ busy: true, onStop }));
-    });
+    render(box({ busy: true, onStop }));
     const stop = screen.getByRole("button", { name: "Stop generating" });
     fireEvent.pointerDown(stop);
     act(() => vi.advanceTimersByTime(HOLD_MS + 3_000));
@@ -246,7 +293,7 @@ describe("Omnibox hold-to-dictate", () => {
     expect(onConversation).toHaveBeenCalledWith("hello", []);
   });
 
-  it("starts listening from a held Stop while jerv answers, and a tap still stops", () => {
+  it("shows the mic from a held Stop while jerv answers, and a tap still stops", () => {
     const onStop = vi.fn();
     render(box({ busy: true, onStop }));
     const stop = screen.getByRole("button", { name: "Stop generating" });
@@ -254,7 +301,8 @@ describe("Omnibox hold-to-dictate", () => {
     act(() => vi.advanceTimersByTime(HOLD_MS));
     fireEvent.pointerUp(stop);
     fireEvent.click(stop);
-    expect(fake.start).toHaveBeenCalledTimes(1);
+    expect(fake.start).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Start listening" })).toBeInTheDocument();
     expect(onStop).not.toHaveBeenCalled();
     fireEvent.click(stop);
     expect(onStop).toHaveBeenCalledTimes(1);

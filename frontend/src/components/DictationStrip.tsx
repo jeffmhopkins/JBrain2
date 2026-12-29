@@ -1,20 +1,25 @@
 // The composer's dictation chrome (docs/mocks/hold-to-dictate/): the listening mic's look, the
-// strip at the head of the box that carries a dictation error, and the hold on the send or Stop button
-// that turns it on and, held again, off (owner, 2026-12-24: *"the long press of the send
-// button turn off the dictation button again"*).
+// strip at the head of the box that carries a dictation error, and the hold on the send or Stop
+// button that shows the mic beside it and, held again, hides it. The hold only shows the mic and
+// never starts listening (owner, 2026-12-29: *"I don't want the dictation button automatically
+// enabled"*).
 
 import { type CSSProperties, type PointerEvent, useEffect, useRef, useState } from "react";
 import type { Dictation } from "../useDictation";
 
-/** How long send (or Stop) is held before listening latches on, or off. Long enough that a
- *  firm tap is still a tap. */
-export const HOLD_MS = 500;
+/** How long send (or Stop) is held before its ring shows at all: a normal send, however
+ *  slow the thumb, never flashes it (owner, 2026-12-29: *"at least a second after I press"*). */
+export const RING_DELAY_MS = 1000;
+/** How long the ring takes to close, after it shows (`dictate-hold` in styles.css). */
+export const RING_MS = 400;
+/** How long send (or Stop) is held before the hold fires. */
+export const HOLD_MS = RING_DELAY_MS + RING_MS;
 
 export interface Hold {
   holding: boolean;
-  /** True (once) for the click that ends a hold. Send and Stop keep their nodes when
-   *  listening latches, so the release lands on the held button, whose tap would undo the
-   *  hold (send a half-said turn, or abort the turn). */
+  /** True (once) for the click that ends a hold. Send and Stop keep their nodes when the
+   *  hold fires, so the release lands on the held button, whose tap would undo the hold
+   *  (send a half-written turn, or abort the turn). */
   swallow: () => boolean;
   /** Spread onto the button; `onTap` is what a short press still does. */
   props: (onTap: () => void) => {
@@ -36,10 +41,12 @@ export const keepsFocus = {
   onMouseDown: (e: { preventDefault: () => void }) => e.preventDefault(),
 };
 
-/** A press-and-hold that turns dictation on, or off, leaving the button's tap untouched. */
-export function useHoldToDictate(dictation: Dictation): Hold {
+/** A press-and-hold that runs `onHold`, leaving the button's tap untouched. Off when
+ *  `enabled` is false: the press is a plain tap then. */
+export function useHold(enabled: boolean, onHold: () => void): Hold {
   const [holding, setHolding] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const ringTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fired = useRef(false);
   const holdId = useRef(0);
 
@@ -47,6 +54,7 @@ export function useHoldToDictate(dictation: Dictation): Hold {
   useEffect(
     () => () => {
       if (timer.current) clearTimeout(timer.current);
+      if (ringTimer.current) clearTimeout(ringTimer.current);
     },
     [],
   );
@@ -59,7 +67,9 @@ export function useHoldToDictate(dictation: Dictation): Hold {
 
   const release = () => {
     if (timer.current) clearTimeout(timer.current);
+    if (ringTimer.current) clearTimeout(ringTimer.current);
     timer.current = null;
+    ringTimer.current = null;
     setHolding(false);
   };
 
@@ -68,11 +78,13 @@ export function useHoldToDictate(dictation: Dictation): Hold {
     swallow,
     props: (onTap) => ({
       onPointerDown: (e) => {
-        if (!dictation.supported || e.button > 0) return;
-        const turningOn = dictation.state === "off";
+        if (!enabled || e.button > 0) return;
         fired.current = false;
         holdId.current += 1;
-        setHolding(true);
+        ringTimer.current = setTimeout(() => {
+          ringTimer.current = null;
+          setHolding(true);
+        }, RING_DELAY_MS);
         timer.current = setTimeout(() => {
           timer.current = null;
           fired.current = true;
@@ -94,9 +106,7 @@ export function useHoldToDictate(dictation: Dictation): Hold {
           window.addEventListener("pointercancel", done, true);
           setHolding(false);
           navigator.vibrate?.(15);
-          // Off keeps what was said so far in the box, unsent.
-          if (turningOn) dictation.start();
-          else dictation.stop();
+          onHold();
         }, HOLD_MS);
       },
       onPointerUp: release,
@@ -136,9 +146,10 @@ export function micLook(dictation: Dictation): {
   className: string;
   style: CSSProperties;
 } {
-  const { state, level, writing } = dictation;
+  const { state, level, writing, opening } = dictation;
   const cls = ["icon-btn", "mic-btn"];
-  if (state === "paused") cls.push("paused");
+  // Opening shows the listening disc straight away, as the mic's own answer can lag the tap.
+  if (state === "paused" && !opening) cls.push("paused");
   else if (writing > 0) cls.push("writing");
   const heard = state === "listening" ? Math.max(0, Math.min(1, level)) : 0;
   return { className: cls.join(" "), style: { "--mic-level": String(heard) } as CSSProperties };

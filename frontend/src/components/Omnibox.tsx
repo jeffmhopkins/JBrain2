@@ -32,13 +32,7 @@ import { usePublishHeight } from "../publishHeight";
 import { useDictation } from "../useDictation";
 import { BoxFade } from "./BoxFade";
 import { ContextSheet, fmtContext } from "./ContextSheet";
-import {
-  DictatePill,
-  DictationStrip,
-  keepsFocus,
-  micLook,
-  useHoldToDictate,
-} from "./DictationStrip";
+import { DictatePill, DictationStrip, keepsFocus, micLook, useHold } from "./DictationStrip";
 import { Sheet } from "./Sheet";
 import {
   BotIcon,
@@ -72,6 +66,25 @@ const LONG_PRESS_MS = 450;
 const LONG_PRESS_SLOP_PX = 10;
 // How long Stop stays inert after the box empties under the owner's finger.
 const STOP_SETTLE_MS = 1000;
+// Whether a hold on Send has put the mic beside it, kept per device so it stays put.
+const MIC_SHOWN_KEY = "jbrain.omniboxMicShown";
+
+function readMicShown(): boolean {
+  try {
+    return localStorage.getItem(MIC_SHOWN_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function saveMicShown(shown: boolean): void {
+  try {
+    if (shown) localStorage.setItem(MIC_SHOWN_KEY, "1");
+    else localStorage.removeItem(MIC_SHOWN_KEY);
+  } catch {
+    // A private window without storage just forgets it at reload.
+  }
+}
 
 // The composer-foot plan pill's labels, keyed by `plan_status`. The status is a flag
 // enum the theme colors (`.plan-pill.flag-*`) — never a model-sent color. The three
@@ -400,7 +413,17 @@ export function Omnibox({
     },
     onLive: showLiveWords,
   });
-  const hold = useHoldToDictate(dictation);
+  // Holding Send (or Stop) shows the mic beside it, or hides it, and never starts listening:
+  // the tap on the mic does that (owner, 2026-12-29). Hiding it while it listens turns it off,
+  // keeping the words so far in the box. Where the mic always shows, there is nothing to hold.
+  const [micShown, setMicShown] = useState(readMicShown);
+  const micLive = dictation.state !== "off" || dictation.opening;
+  const hold = useHold(dictation.supported && !micAlways, () => {
+    const hide = micShown || micLive;
+    if (hide && micLive) dictation.stop();
+    setMicShown(!hide);
+    saveMicShown(!hide);
+  });
 
   // Put the caret back after the phrase just placed: setting a textarea's value moves it to
   // the end, which would make the next phrase skip past the words after it.
@@ -983,7 +1006,7 @@ export function Omnibox({
                   <ClipIcon size={24} />
                 </button>
               )}
-              {dictation.state === "off" && micAlways && dictation.supported && (
+              {!micLive && (micAlways || micShown) && dictation.supported && (
                 <button
                   key="mic"
                   type="button"
@@ -997,19 +1020,24 @@ export function Omnibox({
                   <MicIcon size={22} />
                 </button>
               )}
-              {dictation.state !== "off" && (
-                // Once a hold has turned listening on, the mic sits beside Send as its
-                // switch: a tap pauses (the words so far stay put) and another resumes. Send
-                // keeps its spot, so a turn goes with one tap whether or not the mic is on.
+              {micLive && (
+                // Once listening, the mic sits beside Send as its switch: a tap pauses (the
+                // words so far stay put) and another resumes. Send keeps its spot, so a turn
+                // goes with one tap whether or not the mic is on. It shows listening from the
+                // tap, before the mic has opened, and a tap then calls the open off.
                 <button
                   key="mic"
                   type="button"
                   {...micLook(dictation)}
-                  aria-label={dictation.state === "paused" ? "Resume listening" : "Pause listening"}
-                  aria-pressed={dictation.state === "listening"}
+                  aria-label={
+                    dictation.state === "paused" && !dictation.opening
+                      ? "Resume listening"
+                      : "Pause listening"
+                  }
+                  aria-pressed={dictation.state === "listening" || dictation.opening}
                   {...keepsFocus}
                   onClick={() => {
-                    if (dictation.state === "paused") dictation.resume();
+                    if (dictation.state === "paused" && !dictation.opening) dictation.resume();
                     else dictation.pause();
                   }}
                 >
@@ -1019,8 +1047,8 @@ export function Omnibox({
               {showStop && (
                 // While a turn streams an empty box's send button becomes Stop — one tap
                 // aborts the run (the partial answer above stays put, settled as "Stopped").
-                // Held, it turns dictating on (or off) instead, so the next turn can be
-                // spoken while this one is still being written.
+                // Held, it shows (or hides) the mic instead, so the next turn can be spoken
+                // while this one is still being written.
                 <button
                   key="stop"
                   type="button"
@@ -1033,8 +1061,8 @@ export function Omnibox({
                 </button>
               )}
               {!showStop && (
-                // Held half a second, send latches dictation on, or off again, so it stays live on an
-                // empty box wherever the browser can dictate (aria-disabled says it has
+                // Held, send shows the mic beside it, or hides it again, so it stays live on
+                // an empty box wherever the browser can dictate (aria-disabled says it has
                 // nothing to send); a tap still only sends.
                 <button
                   key="send"
