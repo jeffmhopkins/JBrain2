@@ -104,7 +104,7 @@ export function plain(text: string): string {
     text
       .replace(/\*\*|`/g, "")
       // Only paired emphasis, so a file like __init__.py keeps its name.
-      .replace(/(^|[\s(])__(\S(?:.*?\S)?)__(?=[\s,;:!?)]|\.(?:\s|$)|$)/g, "$1$2")
+      .replace(/(^|[\s(])__([^\s_](?:[^_]*[^\s_])?)__(?=[\s,;:!?)]|\.(?:\s|$)|$)/g, "$1$2")
       .replace(/^#{1,6}\s+/gm, "")
       .replace(/\bpad:(desk\/)/g, "$1")
       .replace(/\s+/g, " ")

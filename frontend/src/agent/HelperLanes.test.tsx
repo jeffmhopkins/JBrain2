@@ -381,6 +381,7 @@ describe("the rail", () => {
     });
     expect(laneLine(c)).toBe("Review written to desk/review-a.md. Summary for jerv");
     expect(plain("__a__ `b`")).toBe("a b");
+    expect(plain("__a__ and __b__")).toBe("a and b");
     // A dunder name and a leading issue number are not markdown.
     expect(plain("edited __init__.py")).toBe("edited __init__.py");
     expect(plain("#3157 merged")).toBe("#3157 merged");
