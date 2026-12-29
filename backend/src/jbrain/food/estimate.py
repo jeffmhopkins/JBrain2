@@ -2,7 +2,8 @@
 usuals, written back as the meal's lines (docs/plans/FOOD_TRACKER_PLAN.md §4, F8b).
 
 With the food tables downloaded, the estimate is `food.analyze`'s tool loop (the tables, and
-a couple of web searches beside them), its reasoning written to the meal live. Without them,
+a couple of web searches beside them), its reasoning written to the meal and streamed to the
+open sheet as it lands (`food.live`). Without them,
 or when the loop ends without an estimate, it is one `vision.meal` call, whose reasoning is
 kept the same way.
 
@@ -23,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.db.session import SessionContext
 from jbrain.food.analyze import Gone, Library, Trace, WebSearch, analyze
+from jbrain.food.live import LivePublisher
 from jbrain.food.logic import ItemDraft, local_time, parse_estimate
 from jbrain.food.repo import EstimateInput, FoodRepo
 from jbrain.ingest.imageprep import downscale_for_vision
@@ -125,6 +127,7 @@ class FoodEstimator:
         library: Library | None = None,
         web: WebSearch | None = None,
     ) -> None:
+        self._maker = maker
         self._repo = FoodRepo(maker)
         self._blobs = blobs
         self._router = router
@@ -177,7 +180,10 @@ class FoodEstimator:
         if inp is None:
             log.info("food.estimate_skipped", meal_id=meal_id, reason="meal gone")
             return
-        trace = Trace(lambda text: self._repo.set_analysis(ctx, meal_id, text, inp.run))
+        trace = Trace(
+            lambda text: self._repo.set_analysis(ctx, meal_id, text, inp.run),
+            live=LivePublisher(self._maker, ctx, inp.meal_id, inp.run or 0),
+        )
         try:
             photos = [await self._blobs.get(sha) for sha, _ in inp.photos]
             drafts = await self._work_out(ctx, inp, _images(inp, photos), trace)

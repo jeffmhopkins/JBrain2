@@ -8,9 +8,11 @@ import { useEffect, useRef, useState } from "react";
 import { BrainGlyph } from "../agent/glyphs";
 import { Sheet } from "../components/Sheet";
 import { CheckIcon, ChevronRightIcon, StarIcon } from "../components/icons";
+import { useStreamFade } from "../streamFade";
 import { FoodIcon } from "./FoodIcon";
 import { iconForMeal } from "./foodIcons";
 import { clockTime, dayTitle, kcalText, localDate, localInput, mealLabel } from "./format";
+import { useMealLive } from "./mealLive";
 import type { FoodItem, Meal } from "./types";
 
 interface MealSheetProps {
@@ -87,6 +89,8 @@ function Analysis({ text, live }: { text: string; live: boolean }) {
   const [open, setOpen] = useState(live);
   const box = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
+  // The word fade every streaming surface shares, so it reads the way chat's reasoning does.
+  useStreamFade(box, live, text);
   // biome-ignore lint/correctness/useExhaustiveDependencies: each new piece of text re-follows.
   useEffect(() => {
     const el = box.current;
@@ -204,6 +208,13 @@ export function MealSheet({
   const showItems = (ready || meal.status === "failed") && items.length > 0;
   const canEdit = !logged && !saving && !unsaved && meal.status !== "estimating";
   const analysis = meal.analysis?.trim() ?? "";
+  // While it counts, the account streams in like a chat reply; the stored one is the record.
+  const working = useMealLive(
+    meal.id,
+    meal.status === "estimating",
+    meal.analysis ?? "",
+    meal.estimate_run ?? null,
+  ).trim();
 
   return (
     <Sheet title={`${mealLabel(meal.meal_label)} · ${clockTime(meal.eaten_at)}`} onClose={onClose}>
@@ -393,8 +404,8 @@ export function MealSheet({
           </p>
         ) : meal.status === "estimating" ? (
           <>
-            {analysis ? (
-              <Analysis text={analysis} live />
+            {working ? (
+              <Analysis text={working} live />
             ) : (
               <div className="food-skel" aria-hidden="true">
                 <span className="food-pending" />
@@ -405,7 +416,7 @@ export function MealSheet({
             <p className="food-hint" aria-live="polite">
               {stale
                 ? "This is taking longer than usual."
-                : analysis
+                : working
                   ? "Working it out… the lines land here when it's done."
                   : "Estimating… the lines land here in a few seconds."}
             </p>

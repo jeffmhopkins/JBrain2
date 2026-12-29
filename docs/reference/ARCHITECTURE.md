@@ -1,6 +1,6 @@
 # JBrain2 — Architecture
 
-> **Status:** Living · **Last verified:** 2026-12-28
+> **Status:** Living · **Last verified:** 2026-12-29
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/ARCHITECTURE.md`; later ones are in git.
 
@@ -35,6 +35,12 @@ too, and an **opt-in fleet** lives behind compose profiles — the on-box model
 services (`gufo`, `comfyui`), the
 phone-location spine (`mqtt` + `mqtt-ingest`), and the tunnel (`cloudflared`).
 `SERVICES.md` is the full inventory; this table deliberately isn't.
+
+The worker and the api share nothing but the database, so the one live path between them
+rides it too: the meal estimate's reasoning is published with Postgres `NOTIFY` on an
+RLS-scoped session and fanned out by the api's single, always-open `LISTEN` to the sheet's SSE
+(`backend/src/jbrain/food/live.py`, `../plans/FOOD_TRACKER_PLAN.md` F8b). It is ephemeral: the
+rows stay the record, and a client that loses the feed polls them.
 
 Attachments are content-addressed blobs (sha256) on a disk volume behind a
 storage abstraction, so S3/MinIO can replace the filesystem without touching

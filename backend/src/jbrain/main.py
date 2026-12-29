@@ -358,6 +358,7 @@ from jbrain.drill.runner import DrillRunner, web_searcher
 from jbrain.drill.store import SqlDrillRuns
 from jbrain.embed import TeiEmbedClient
 from jbrain.food import refs as food_refs
+from jbrain.food.live import LiveHub
 from jbrain.geocode import NominatimReverseClient
 from jbrain.gmail import GmailClientProvider
 from jbrain.gmail.triage import TRIAGE_INBOX_SPEC
@@ -888,6 +889,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Each live turn's start and end, for an open PWA chat that did not start it (the desk
         # panel's spoken turn): GET /api/chat/events (agent.run_bus).
         app.state.run_bus = RunBus()
+        # The meal estimate's live reasoning, LISTENed for from the worker (food.live).
+        app.state.food_live = LiveHub(engine)
+        app.state.food_live.start()
         # "A turn is starting for this session" markers (session_id → monotonic ts), set by
         # /chat before it registers in live_turns, read by the plan-continuation sweep so it
         # yields to an owner turn mid-startup (JERV_PLANNING_TOOL_PLAN.md).
@@ -3232,6 +3236,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         coder_tasks = _start_coder_tasks(app, settings, api_reservations)
         yield
+        await app.state.food_live.close()
         # Drained, so a tick inside `record` never opens a session on a disposed engine.
         tile_listener_task.cancel()
         with suppress(asyncio.TimeoutError):

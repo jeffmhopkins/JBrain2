@@ -28,6 +28,7 @@ import structlog
 from jbrain.agent.briefs import FEED_TAG, neutralize_boundary
 from jbrain.db.session import SessionContext
 from jbrain.food import refs
+from jbrain.food.live import units
 from jbrain.food.logic import Basis, ItemDraft, UsualRef, parse_estimate, ref_key
 from jbrain.llm import LlmImage, LlmRouter
 from jbrain.llm.promptfile import load_prompt
@@ -63,7 +64,8 @@ SEARCH_HITS = 5
 SEARCH_CHARS = 80
 SEARCH_WORDS = 8
 SNIPPET_CHARS = 300
-# The sheet polls about every 2 s; writing more often than once a second buys nothing.
+# The stored account, which a sheet with no live stream polls about every 2 s: writing it
+# more often than once a second buys nothing. The live view (`food.live`) is not throttled here.
 FLUSH_S = 1.0
 MAX_TRACE = 38_000
 
@@ -91,6 +93,12 @@ class Library(Protocol):
 
 WebSearch = Callable[[str], Awaitable[Sequence[Hit]]]
 TraceWriter = Callable[[str], Awaitable[bool]]
+
+
+class LiveSink(Protocol):
+    def push(self, offset: int, piece: str) -> None: ...
+
+    async def flush(self, *, force: bool = False) -> None: ...
 
 
 _WHEN_WORDS = frozenset(
@@ -248,11 +256,22 @@ def _register(bases: dict[str, Basis], ref: refs.FoodRef) -> None:
 class Trace:
     """The running account, written through `writer` at most once a second."""
 
-    def __init__(self, writer: TraceWriter, clock: Callable[[], float] = time.monotonic):
+    def __init__(
+        self,
+        writer: TraceWriter,
+        clock: Callable[[], float] = time.monotonic,
+        live: LiveSink | None = None,
+    ):
         self._writer = writer
         self._clock = clock
+        # The sheet's live view (`food.live`): every piece as it lands, beside the stored
+        # account, which keeps its once-a-second write and stays the record.
+        self._live = live
         self._parts: list[str] = []
         self._size = 0
+        # The same length in UTF-16 units, the live view's offsets (`food.live.units`); the cap
+        # above stays in characters, as the stored account counts them.
+        self._units = 0
         self._dirty = False
         self._last = 0.0
 
@@ -265,6 +284,9 @@ class Trace:
         if room <= 0 or not text:
             return
         text = text.replace("\x00", "")[:room]
+        if self._live is not None:
+            self._live.push(self._units, text)
+            self._units += units(text)
         self._parts.append(text)
         self._size += len(text)
         self._dirty = True
@@ -278,6 +300,8 @@ class Trace:
         self._add(f"{lead}› {line}\n\n")
 
     async def flush(self, *, force: bool = False) -> None:
+        if self._live is not None:
+            await self._live.flush(force=force)
         now = self._clock()
         if not self._dirty or (not force and now - self._last < FLUSH_S):
             return
@@ -389,6 +413,10 @@ async def analyze(
                     trace.think(part.text)
                 elif isinstance(part, LlmTurn):
                     turn = part
+                    # The turn is whole: put its last words out now, before a tool runs and
+                    # holds them back for its length.
+                    await trace.flush(force=True)
+                    continue
                 await trace.flush()
         if turn is None:
             return None

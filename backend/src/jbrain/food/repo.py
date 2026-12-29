@@ -99,6 +99,13 @@ def _clean(analysis: str) -> str:
     return analysis.replace("\x00", "")[:MAX_ANALYSIS]
 
 
+@dataclass(frozen=True)
+class LiveState:
+    status: str
+    run: int
+    analysis: str
+
+
 class FoodConflict(Exception):
     """The request is valid but this meal cannot take it; the API answers 409."""
 
@@ -187,6 +194,7 @@ def meal_out(meal: FoodMeal, *, analysis: bool = True) -> MealOut:
         status=meal.status,  # type: ignore[arg-type]  # the column's CHECK holds it to the three
         photo_attachment_id=str(meal.photo_attachment_id) if meal.photo_attachment_id else None,
         photo_attachment_ids=_photo_ids(meal),
+        estimate_run=meal.estimate_run or 0,
         kcal=meal.kcal,
         protein_g=meal.protein_g,
         carbs_g=meal.carbs_g,
@@ -536,6 +544,15 @@ class FoodRepo:
             meal.estimate_run += 1
             meal.updated_at = datetime.now(UTC)
             return meal_out(meal)
+
+    async def live_state(self, ctx: SessionContext, meal_id: str) -> LiveState | None:
+        """Where the meal's estimate stands, for the sheet's live stream: read under `ctx`, so
+        a meal outside the caller's scope is None and is never subscribed to."""
+        async with scoped_session(self._maker, ctx) as session:
+            meal = await self._meal(session, meal_id)
+            if meal is None:
+                return None
+            return LiveState(meal.status, meal.estimate_run, meal.analysis or "")
 
     async def set_analysis(
         self, ctx: SessionContext, meal_id: str, analysis: str, run: int | None = None

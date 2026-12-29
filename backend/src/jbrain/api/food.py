@@ -8,7 +8,10 @@ A photo or typed meal waits for the owner's approval (F4): its note is created `
 nothing ingests it, and it is announced only when `POST /meals/{id}/approve` logs it.
 """
 
-from collections.abc import AsyncIterator
+import asyncio
+import json
+import uuid
+from collections.abc import AsyncGenerator, AsyncIterator
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Annotated, cast
 
@@ -21,6 +24,7 @@ from fastapi import (
     Request,
     Response,
 )
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
 from starlette.datastructures import FormData
 from starlette.datastructures import UploadFile as StarletteUploadFile
@@ -39,6 +43,7 @@ from jbrain.auth.service import PrincipalInfo
 from jbrain.db.session import SessionContext
 from jbrain.food import capture, refs
 from jbrain.food.capture import CaptureBusy, CaptureDeleted, StoredPhoto
+from jbrain.food.live import LiveHub
 from jbrain.food.logic import (
     MAX_GRAMS,
     MAX_KCAL,
@@ -48,7 +53,7 @@ from jbrain.food.logic import (
     meal_time_refusal,
     weight_body,
 )
-from jbrain.food.repo import FoodConflict, FoodRepo
+from jbrain.food.repo import FoodConflict, FoodRepo, LiveState
 from jbrain.food.sleep import MAX_STAGES, SessionIn
 from jbrain.food.trends import local_day
 from jbrain.food.views import (
@@ -286,6 +291,97 @@ async def _meal_or_404(food: FoodRepo, ctx: SessionContext, meal_id: str) -> Mea
 @router.get("/meals/{meal_id}")
 async def get_meal(meal_id: str, principal: PrincipalDep, food: FoodRepoDep) -> MealOut:
     return await _meal_or_404(food, ctx_for(principal), meal_id)
+
+
+# A sheet's live stream rides the tunnel, which drops a quiet connection: chat's cadence.
+LIVE_KEEPALIVE_S = 10.0
+# How often the stream rereads the meal to notice the estimate has finished.
+LIVE_STATUS_S = 2.0
+
+
+def _sse(event: dict[str, object]) -> bytes:
+    return f"data: {json.dumps(event, ensure_ascii=False)}\n\n".encode()
+
+
+async def _live_events(
+    hub: LiveHub, food: FoodRepo, ctx: SessionContext, meal_id: str
+) -> AsyncGenerator[bytes]:
+    # Subscribed inside the generator, so its `finally` is the one place it is undone: a
+    # response that is never iterated holds no subscription.
+    queue = hub.subscribe(meal_id)
+    try:
+        if not await hub.ready():
+            yield _sse({"type": "unavailable"})
+            return
+        # Read AFTER subscribing, so nothing lands between the snapshot and the first slice;
+        # a slice the snapshot or the replay already holds is told apart by its offset.
+        state = await food.live_state(ctx, meal_id)
+        if state is None:
+            yield _sse({"type": "end"})
+            return
+        loop = asyncio.get_running_loop()
+        checked = quiet = loop.time()
+        run: int | None = None
+        while True:
+            if state.run != run:
+                # A first read, or a retext or Try again that started another estimate while
+                # the meal stayed `estimating`: begin again from that run's own account.
+                run = state.run
+                yield _sse({"type": "snapshot", "run": run, "text": state.analysis})
+                for piece in hub.recent(meal_id, run):
+                    yield _sse(piece.wire())
+                quiet = loop.time()
+            if state.status != "estimating":
+                break
+            if hub.closed:
+                # The api is shutting down: the sheet's poll carries it until it is back.
+                yield _sse({"type": "unavailable"})
+                return
+            try:
+                piece = await asyncio.wait_for(queue.get(), timeout=LIVE_STATUS_S)
+            except TimeoutError:
+                piece = None
+            now = loop.time()
+            if piece is not None and piece.run == run:
+                yield _sse(piece.wire())
+                quiet = now
+            elif now - quiet >= LIVE_KEEPALIVE_S:
+                yield b": keepalive\n\n"
+                quiet = now
+            # A slice of a newer run means a retext or Try again already started: resync now
+            # rather than at the next recheck, and the replay brings this slice along.
+            if now - checked >= LIVE_STATUS_S or (
+                piece is not None and run is not None and piece.run > run
+            ):
+                checked = now
+                state = await food.live_state(ctx, meal_id) or LiveState("gone", state.run, "")
+        yield _sse({"type": "end"})
+    finally:
+        hub.unsubscribe(queue)
+
+
+@router.get("/meals/{meal_id}/live")
+async def meal_live(
+    meal_id: str, request: Request, principal: PrincipalDep, food: FoodRepoDep
+) -> StreamingResponse:
+    """The estimate's reasoning as the worker writes it (`food.live`): a `snapshot` of the
+    stored account and the slices heard since, then `delta`s each with its offset into it, a
+    fresh `snapshot` if the meal is asked again, and `end` once it is no longer estimating.
+    `unavailable` means no live feed right now; the sheet polls."""
+    try:
+        # The hub matches slices by this string, so it must be the worker's spelling of it.
+        meal_id = str(uuid.UUID(meal_id))
+    except ValueError:
+        raise HTTPException(status_code=404, detail="meal not found") from None
+    ctx = ctx_for(principal)
+    if await food.live_state(ctx, meal_id) is None:
+        raise HTTPException(status_code=404, detail="meal not found")
+    hub = cast(LiveHub, request.app.state.food_live)
+    return StreamingResponse(
+        _live_events(hub, food, ctx, meal_id),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.post("/meals/{meal_id}/approve")

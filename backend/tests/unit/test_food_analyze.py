@@ -306,3 +306,44 @@ async def test_the_trace_writes_at_most_once_a_second() -> None:
     assert writes == ["a", "ab"]
     trace.think("x\x00" * (an.MAX_TRACE + 10))
     assert len(trace.text) == an.MAX_TRACE and "\x00" not in trace.text
+
+
+async def test_a_turn_s_last_words_are_out_before_its_tool_runs() -> None:
+    """The stored account is throttled to once a second; a turn's tail must not wait out a
+    lookup (or a web search) behind that throttle. The frozen clock lets only forced writes
+    through, so what the library sees written is what the turn's end forced out."""
+    writes: list[str] = []
+
+    async def writer(text: str) -> bool:
+        writes.append(text)
+        return True
+
+    seen_at_lookup: list[str] = []
+
+    class _Watching(_Library):
+        async def lookup(self, ctx: SessionContext, query: str) -> list[FoodRef]:
+            seen_at_lookup.append(writes[-1] if writes else "")
+            return await super().lookup(ctx, query)
+
+    fake = FakeLlmClient(
+        turns=[
+            _turn((an.LOOKUP, {"query": "eggs"}), reasoning="Two eggs, scrambled."),
+            _turn((an.SUBMIT, {"items": [_item("eggs", 180, None)]})),
+        ]
+    )
+    router = LlmRouter({"local": fake}, {MEAL_TASK: ("local", "v")})
+    trace = an.Trace(writer, clock=lambda: 0.0)
+    drafts = await an.analyze(
+        router,
+        CTX,
+        task=MEAL_TASK,
+        strength=None,
+        user_text="eggs",
+        images=[],
+        usuals=[],
+        library=_Watching([EGGS]),
+        web=None,
+        trace=trace,
+    )
+    assert drafts is not None
+    assert seen_at_lookup and "Two eggs, scrambled." in seen_at_lookup[0]

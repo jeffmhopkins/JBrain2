@@ -1,6 +1,6 @@
 # Food and weight tracker: photo meals, weigh-ins, trends
 
-> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** F1✅ F2✅ F3◻️ (calories burned ✅) F4✅ F5✅ F6✅ F7✅ F8✅
+> **Status:** In progress · **Last verified:** 2026-12-29 · **Waves:** F1✅ F2✅ F3◻️ (calories burned ✅) F4✅ F5✅ F6✅ F7✅ F8✅
 
 The owner, 2026-12-26: *"Let's make a food and weight tracker. … I plan on using pictures to
 estimate calories."* Picked from three directions (`../mocks/food-tracker/`): **B, the Today page,
@@ -132,6 +132,7 @@ policy `USING/WITH CHECK (app.has_domain_scope(domain_code))`, grants to `jbrain
 |---|---|
 | `POST /meals` (multipart: `client_id`, optional `photo` (repeatable, up to 4 since the composer), `note`, `eaten_at`, `tz_offset_minutes`) | creates the health note (destination `Food`; `held` since F4, so not ingested until approved), an attachment per picture, the meal row (`estimating`), enqueues `food_estimate`; idempotent on `client_id`; returns the meal, with `photo_attachment_ids` |
 | `GET /meals/{id}` | one meal with items (the sheet polls this while `estimating`) |
+| `GET /meals/{id}/live` | SSE of the estimate's reasoning while it is `estimating`: a `snapshot` of the stored account, then `delta`s each with its `offset` into it, then `end`; `unavailable` when the box has no live feed. 404 for a meal the caller cannot read |
 | `POST /meals/{id}/estimate` | re-run the estimate (after `failed`) |
 | `DELETE /meals/{id}` | deletes the meal's note, which purges the rows |
 | `DELETE /meals/by-client/{client_id}` | cancels a capture whose POST answer the PWA never saw: 204 always (idempotent). A landed meal's note is deleted (purged); when nothing has landed it leaves a deleted note on that client_id, so a late POST gets 409 and never logs the meal. It refuses (409) to touch a capture that is not a meal |
@@ -1456,6 +1457,33 @@ As built (`food/analyze.py`, migration `food_meal_analysis`):
   starts it empty. The meal sheet shows it in chat's thinking register (violet mark, tinted mono
   box), open and following while it streams, then folded under the lines as *How this was worked
   out*. While the account keeps growing, the screen keeps polling past its two-minute give-up.
+- **It streams like chat** (owner, 2026-12-29: *"that needs to use the same real-time token
+  streaming as everything else … It currently is very slow and stuttered"*). Until then the sheet
+  saw the account only through that once-a-second write and its own 2 s poll, so it arrived in
+  lumps. Chat streams because its turn runs in the api; the estimate runs in the worker, so
+  `food/live.py` crosses that boundary with Postgres NOTIFY. The worker's `Trace` hands every
+  piece it keeps to a `LivePublisher`, which sends what is new about every 50 ms with
+  `pg_notify` on the meal's RLS-scoped session, split under NOTIFY's 8000-byte limit. The api
+  holds one LISTEN connection for its life (`LiveHub`, probed every 30 s and reopened after a
+  drop) and fans the slices out by meal to `GET /meals/{id}/live`, which first reads the meal
+  under the caller's own scope, since NOTIFY sits beneath RLS.
+  - **Opening mid-estimate.** The stored account trails the live one by up to a second, so the
+    hub keeps each meal's current run (up to 48,000 characters, 16 meals) and replays it after
+    the snapshot. Offsets are UTF-16 units, as the sheet's JavaScript counts a string, so an
+    emoji in the account cannot shift a merge. The sheet (`food/mealLive.ts`) folds slices by
+    offset: it ignores a repeat,
+    and keeps a slice past a hole aside until the snapshot, a replayed slice or the next poll
+    reaches it.
+  - **A retext or Try again mid-estimate** bumps `estimate_run` while the meal stays
+    `estimating`. The stream notices the new run on its 2 s recheck, or at once when a slice of
+    a newer run arrives, and starts over with that run's snapshot and replay; the sheet reopens
+    its stream for a new run even after the old one ended. The sheet shows live text only while its run matches the meal's
+    `estimate_run`, which `GET /meals/{id}` now carries.
+  - It is drawn with chat's word fade (`streamFade.ts`), and a turn's last words are sent the
+    moment the turn is whole, not held behind the tool it calls. The 2 s poll stays underneath,
+  so a dropped or unavailable stream costs only smoothness, and the sheet retries the stream
+  every 3 s. The stored account is written exactly as before. The single call's reasoning still
+  lands whole when it answers, because that call does not stream.
 - **A meal deleted or re-asked mid-loop** stops the loop at its next write, and nothing is applied.
   `food_meals.estimate_run` is bumped by each Try again; a job reads the run it starts on, and its
   account, lines and failure are written only while the meal is still on that run.
