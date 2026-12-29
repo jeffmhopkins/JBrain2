@@ -34,8 +34,9 @@ SERVICE = mc.SERVICE
 SIDECAR_TIMEOUT_S = mc.SIDECAR_TIMEOUT_S
 SNAPSHOT_TIMEOUT_S = mc.SNAPSHOT_TIMEOUT_S
 _sidecar = mc.call
-# A push writes the scripts and waits up to 5 s for the console's reload.
-PUSH_TIMEOUT_S = 15.0
+# A push writes the scripts and waits up to 5 s for the console's reload; a reset may
+# first look up the running build's API pins, up to 15 s cold.
+PUSH_TIMEOUT_S = 30.0
 _container = mc.container
 _lifecycle = mc.lifecycle
 

@@ -1407,27 +1407,38 @@ class Rig:
         bot's body is tried on the box without an update (owner, 2026-12-29). Only where
         the bot is on, which is only a test world; `reset` puts the shipped scripts back
         instead. Any start or world load reinstalls the shipped pack, so an update
-        always undoes a push."""
-        self._bot_ready()
-        dest = self.world_dir() / "behavior_packs" / BOT_PACK_DIR
-        if not (dest / "manifest.json").is_file():
-            raise RuntimeError("the bot's pack isn't installed in the loaded world")
-        if reset is True:
-            if files:
-                raise ValueError("send files or reset, not both")
-            self.install_pack(BOT_PACK_SRC, BOT_PACK_DIR, True)
-            self._pin_bot_api()
-            self.bot_pushed = None
-        else:
-            checked = check_push(files)
-            for name, text in checked.items():
-                target = dest / name
-                tmp = target.with_suffix(".js.tmp")
-                tmp.write_text(text, encoding="utf-8")
-                tmp.replace(target)
-            sums = {n: hashlib.sha256(t.encode()).hexdigest() for n, t in checked.items()}
-            self.bot_pushed = {**(self.bot_pushed or {}), **sums}
-        lines = self.bds.command("reload", wait_s=5.0)
+        always undoes a push. Under the lifecycle lock, checked again inside it, so a
+        world load can't swap the folder written to."""
+        checked = None if reset is True else check_push(files)
+        if reset is True and files:
+            raise ValueError("send files or reset, not both")
+        with self._locked():
+            self._bot_ready()
+            dest = self.world_dir() / "behavior_packs" / BOT_PACK_DIR
+            if not (dest / "manifest.json").is_file():
+                raise RuntimeError("the bot's pack isn't installed in the loaded world")
+            if checked is None:
+                self.install_pack(BOT_PACK_SRC, BOT_PACK_DIR, True)
+                self._pin_bot_api()
+                self.bot_pushed = None
+            else:
+                pushed = dict(self.bot_pushed or {})
+                try:
+                    for name, text in checked.items():
+                        target = dest / name
+                        tmp = target.with_suffix(".js.tmp")
+                        try:
+                            tmp.write_text(text, encoding="utf-8")
+                            tmp.replace(target)
+                        finally:
+                            tmp.unlink(missing_ok=True)
+                        pushed[name] = hashlib.sha256(text.encode()).hexdigest()
+                finally:
+                    # A push cut off partway still shows the files it did replace.
+                    self.bot_pushed = pushed
+            lines = self.bds.command("reload", wait_s=5.0)
+            # The pack starts over: its body and the verb it ran are gone.
+            self.bot.lost("the bot's scripts were reloaded")
         return {"pushed": self.bot_pushed, "reload": lines}
 
     def bot_verb(self, verb: Any, args: Any) -> dict[str, Any]:

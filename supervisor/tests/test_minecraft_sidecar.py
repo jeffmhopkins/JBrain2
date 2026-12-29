@@ -3091,6 +3091,8 @@ def test_a_push_replaces_the_bot_packs_scripts_and_reloads_them(
         rig.bot_push({"scripts/bot.js": "x"}, None)
     monkeypatch.setattr(rig, "_pin_bot_api", lambda: None)
     rig.install_pack(server.BOT_PACK_SRC, server.BOT_PACK_DIR, True)
+    rig.bot.entity = "-9"
+    walking = rig.bot_verb("go_to", {"x": 10, "z": 0})
     scripts = rig.world_dir() / "behavior_packs/jbrain_bot/scripts"
     shipped = (server.BOT_PACK_SRC / "scripts/bot.js").read_text()
     got = rig.bot_push(
@@ -3099,6 +3101,10 @@ def test_a_push_replaces_the_bot_packs_scripts_and_reloads_them(
     assert (scripts / "bot.js").read_text() == "// new body"
     assert (scripts / "extra.js").read_text() == "export {}"
     assert sent[-1] == "reload"
+    # The reload restarted the pack: the body and a running verb are gone.
+    assert rig.bot_view()["spawned"] is False
+    assert rig.bot_result(walking["id"], 0)["status"] == "failed"
+    assert "reloaded" in rig.bot_result(walking["id"], 0)["why"]
     assert set(got["pushed"]) == {"scripts/bot.js", "scripts/extra.js"}
     assert rig.bot_view()["pushed"] == got["pushed"]
     assert not list(scripts.glob("*.tmp"))
@@ -3112,6 +3118,10 @@ def test_a_push_replaces_the_bot_packs_scripts_and_reloads_them(
     assert rig.bot_view()["pushed"] is None
     with pytest.raises(ValueError, match="not both"):
         rig.bot_push({"scripts/bot.js": "x"}, True)
+    # Another world action holds the lock: the push writes nothing.
+    with rig._locked(), pytest.raises(RuntimeError, match="busy"):
+        rig.bot_push({"scripts/bot.js": "// late"}, None)
+    assert (scripts / "bot.js").read_text() == shipped
 
 
 @pytest.mark.parametrize(
