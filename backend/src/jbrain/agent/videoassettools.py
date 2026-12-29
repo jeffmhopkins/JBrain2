@@ -75,6 +75,8 @@ ProbeClip = Callable[[Path], Awaitable[tuple[float | None, int | None, int | Non
 # ceiling. This only stops a runaway list; 40 was too few for a music video (owner, 2026-12-20).
 MAX_PICTURES = 200
 MAX_CLIPS = 8
+# Songs after the soundtrack: a video that outruns one plays the next, crossfaded (2026-12-28).
+MAX_MORE_TRACKS = 5
 # §7: 100 MB per audio or video file.
 MAX_MEDIA_BYTES = 100 * 1024 * 1024
 # The bar times the model is shown: enough to see the grid start, never the whole beat list.
@@ -341,13 +343,15 @@ def build_video_asset_handlers(
             picture_ids = _ids(arguments, "pictures", MAX_PICTURES)
             clip_ids = _ids(arguments, "clips", MAX_CLIPS)
             audio_id = str(arguments.get("audio") or "").strip()
+            more_given = arguments.get("more_audio") is not None
+            more_ids = _ids(arguments, "more_audio", MAX_MORE_TRACKS)
             lines = _lines(arguments)
             keep = _keep(arguments)
             stop = _flag(arguments, "stop_narration")
         except _Refused as exc:
             return str(exc)
 
-        asked = bool(picture_ids or clip_ids or audio_id or lines)
+        asked = bool(picture_ids or clip_ids or audio_id or more_given or lines)
         if stop:
             stopped = await jobs.stop(chat)
             if stopped is None:
@@ -404,10 +408,26 @@ def build_video_asset_handlers(
             new_pictures = [await picture(raw, ctx) for raw in picture_ids]
             new_clips = [await clip(raw, ctx) for raw in clip_ids]
             source = await track_source(audio_id, ctx) if audio_id else None
+            more_sources = [await track_source(raw, ctx) for raw in more_ids]
             manifest = _merge_media(base, new_pictures, new_clips)
-            _check_counts(manifest, new_lines=len(lines), new_track=source is not None)
+            if more_ids and source is None and manifest["track"] is None:
+                raise _Refused(
+                    "more_audio follows the soundtrack: give `audio` first, then the songs to"
+                    " play after it."
+                )
+            _check_counts(
+                manifest,
+                new_lines=len(lines),
+                new_track=source is not None,
+                more=len(more_sources) if more_given else None,
+            )
             if source is not None:
                 manifest["track"] = await _track(source, ctx)
+            if more_given:
+                manifest["more_tracks"] = [
+                    await _track(more, ctx, number=i + 2) for i, more in enumerate(more_sources)
+                ]
+
             voice = await _voice(ctx) if lines else None
             predicted = predicted_speech_s(lines, voice)
             # A builder already runs beside jerv, and its chat is one nobody reads after it
@@ -489,7 +509,10 @@ def build_video_asset_handlers(
 
         return await owner_voice(settings_store, ctx.session)
 
-    async def _track(source: _Source, ctx: ToolContext) -> dict:
+    async def _track(source: _Source, ctx: ToolContext, *, number: int = 1) -> dict:
+        """The manifest entry of a song: `track.<ext>` for the soundtrack, `track<number>`
+        for one that follows it. Only the soundtrack's audio data drives a page's audio
+        reactions, so only it is stored."""
         path, sha, media_type, hint, sung = source
         if ctx.emit_progress is not None:
             ctx.emit_progress(0, 0, None, "Finding the track's beats and bars")
@@ -502,14 +525,15 @@ def build_video_asset_handlers(
             ) from None
         except audio_data.AudioDataError as exc:
             raise _Refused(f"{exc} Try another file (MP3, WAV, M4A, OGG or FLAC).") from None
-        data_sha = await blobs.put(audio_data.to_js(analysis, sung))
+        stem = "track" if number == 1 else f"track{number}"
         entry = {
-            "name": f"track.{_AUDIO_EXT.get(media_type, 'audio')}",
+            "name": f"{stem}.{_AUDIO_EXT.get(media_type, 'audio')}",
             "sha256": sha,
             "media_type": media_type,
             **analysis.track_fields(),
-            "audio_data_sha256": data_sha,
         }
+        if number == 1:
+            entry["audio_data_sha256"] = await blobs.put(audio_data.to_js(analysis, sung))
         if sung:
             entry["lyric_lines"] = len(sung)
         # A bed whose music stops early reads as a full-length file everywhere else (owner,
@@ -683,7 +707,7 @@ def _with_failed(failed: str, out: str) -> str:
 
 
 def _empty() -> dict[str, Any]:
-    return {"pictures": [], "clips": [], "track": None, "narration": []}
+    return {"pictures": [], "clips": [], "track": None, "more_tracks": [], "narration": []}
 
 
 def _copy(stored: dict[str, Any]) -> dict[str, Any]:
@@ -692,6 +716,8 @@ def _copy(stored: dict[str, Any]) -> dict[str, Any]:
         manifest[key] = [dict(e) for e in stored.get(key) or [] if isinstance(e, dict)]
     track = stored.get("track")
     manifest["track"] = dict(track) if isinstance(track, dict) else None
+    more = stored.get("more_tracks")
+    manifest["more_tracks"] = [dict(t) for t in more or [] if isinstance(t, dict)]
     return manifest
 
 
@@ -726,7 +752,9 @@ def _merge_media(
     return manifest
 
 
-def _check_counts(manifest: dict[str, Any], *, new_lines: int, new_track: bool) -> None:
+def _check_counts(
+    manifest: dict[str, Any], *, new_lines: int, new_track: bool, more: int | None = None
+) -> None:
     """The render's limits, checked before a beat analysis or a line of speech is spent on a
     manifest that could never render."""
     kept = len(manifest["narration"])
@@ -738,11 +766,12 @@ def _check_counts(manifest: dict[str, Any], *, new_lines: int, new_track: bool) 
         )
     total = len(manifest["pictures"]) + len(manifest["clips"]) + kept + new_lines
     total += 1 if new_track or manifest["track"] is not None else 0
+    total += len(manifest.get("more_tracks") or []) if more is None else more
     if total > MAX_ENTRIES:
         raise _Refused(
             f"A video takes at most {MAX_ENTRIES} assets in all (pictures, clips, narration"
-            f" lines and the track); this would be {total}. Pass keep=false to start over, or"
-            " gather fewer."
+            f" lines, the track and the songs after it); this would be {total}. Pass keep=false"
+            " to start over, or gather fewer."
         )
 
 
@@ -826,6 +855,22 @@ def _track_line(track: dict[str, Any]) -> str:
         f"{head}, {bpm:g} BPM, {len(downbeats)} bars, downbeat confidence {confidence:.2f}"
         f"{trust}; bar every {bar_s:.2f} s; bars at {shown}{more} s.{lyrics}{silence}"
     )
+
+
+def _more_line(track: dict[str, Any]) -> str:
+    """A song after the soundtrack: its length, tempo and fades, said briefly."""
+    duration = float(track.get("duration_s") or 0)
+    bpm = float(track.get("bpm") or 0)
+    tempo = f", {bpm:g} BPM" if bpm > 0 else ", no steady beat"
+    fades = ""
+    body = track.get("body_s")
+    if isinstance(body, list) and len(body) == 2:
+        fades = (
+            f"; its music runs {levels.clock(float(body[0]))}-{levels.clock(float(body[1]))}"
+            " between its fades"
+        )
+    silence = _silence_words(track, duration)
+    return f"Then: {track['name']} {duration:.1f} s ({_clock(duration)}){tempo}{fades}.{silence}"
 
 
 def _fade_words(track: dict[str, Any], duration: float) -> str:
@@ -921,6 +966,14 @@ def _summary(
         out.append(f"Clips ({len(clips)}): {shown}.")
     if track is not None:
         out.append(_track_line(track))
+    for more in manifest.get("more_tracks") or []:
+        out.append(_more_line(more))
+    if manifest.get("more_tracks"):
+        out.append(
+            "Each song follows the one before it, back to back (the recipes play them in"
+            " order, then start over): the mix crossfades each join inside the music. Cuts and"
+            " narration timed on the bar follow the first song's bars."
+        )
     if lines:
         shown = "; ".join(
             f"{n['name']} {float(n['duration_s']):.1f} s suggested start"
@@ -940,4 +993,6 @@ def _brief(manifest: dict[str, Any]) -> str:
             parts.append(f"{n} {word}{'s' if n != 1 else ''}")
     if manifest["track"] is not None:
         parts.append(f"track {_clock(float(manifest['track'].get('duration_s') or 0))}")
+    if n := len(manifest.get("more_tracks") or []):
+        parts.append(f"{n} more song{'s' if n != 1 else ''}")
     return ", ".join(parts) or "no assets"
