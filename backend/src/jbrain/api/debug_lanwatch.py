@@ -5,6 +5,9 @@ address, does the host-networked `lanwatch` sidecar find it answering on the LAN
 which address (the sidecar answers only for the addresses asked about; nothing is stored).
 `/devices` is L2's: the devices the owner watches, their state and history, and adding,
 changing or removing one, so a session holding the token can set a test up and read it.
+`POST /discover` is the owner's "On the network now" picker's twin (api/lan_devices.py): every
+device answering on the LAN now, the one read that names devices nobody chose. It is there so
+a session can confirm the picker's sweep on the real box; nothing about it is stored.
 """
 
 from __future__ import annotations
@@ -13,19 +16,19 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 
 from jbrain.api.deps import DebugDep, SettingsDep
+from jbrain.api.lan_devices import DeviceIn, DevicePatch, discover_now, store_of
 from jbrain.db.session import SessionContext
 from jbrain.lanwatch import sidecar
 from jbrain.lanwatch.devices import (
-    MIN_OFFLINE_AFTER_S,
     DuplicateDeviceError,
-    SqlLanDevices,
     TooManyDevicesError,
     online_seconds,
 )
-from jbrain.lanwatch.mac import normal_mac
+
+__all__ = ["DeviceIn", "DevicePatch", "router"]
 
 router = APIRouter(prefix="/debug/lan")
 
@@ -55,49 +58,7 @@ _OWNER_CTX = SessionContext(principal_id="debug-console", principal_kind="owner"
 _DAY = timedelta(days=1)
 
 
-def _store(request: Request) -> SqlLanDevices:
-    store = getattr(request.app.state, "lan_devices", None)
-    if store is None:
-        raise HTTPException(503, "the device watch hasn't started on this box")
-    return store
-
-
-def _clean_name(v: str) -> str:
-    v = " ".join(v.split())
-    if not v:
-        raise ValueError("a name is needed")
-    return v
-
-
-class DeviceIn(BaseModel):
-    name: str = Field(min_length=1, max_length=60)
-    mac: str
-    offline_after_s: int = Field(default=300, ge=MIN_OFFLINE_AFTER_S, le=86400)
-    notify: bool = False
-
-    @field_validator("name")
-    @classmethod
-    def _name(cls, v: str) -> str:
-        return _clean_name(v)
-
-    @field_validator("mac")
-    @classmethod
-    def _mac(cls, v: str) -> str:
-        mac = normal_mac(v)
-        if mac is None:
-            raise ValueError("a hardware address like aa:bb:cc:dd:ee:ff")
-        return mac
-
-
-class DevicePatch(BaseModel):
-    name: str | None = Field(default=None, min_length=1, max_length=60)
-    offline_after_s: int | None = Field(default=None, ge=MIN_OFFLINE_AFTER_S, le=86400)
-    notify: bool | None = None
-
-    @field_validator("name")
-    @classmethod
-    def _name(cls, v: str | None) -> str | None:
-        return None if v is None else _clean_name(v)
+_store = store_of
 
 
 @router.get("/devices")
@@ -176,3 +137,10 @@ async def lan_remove_device(request: Request, _p: DebugDep, device_id: str) -> N
     request.state.debug_detail = "lan remove device"
     if not await _store(request).remove(_OWNER_CTX, device_id):
         raise HTTPException(404, "no such watched device")
+
+
+@router.post("/discover")
+async def lan_discover(request: Request, settings: SettingsDep, _p: DebugDep) -> dict[str, Any]:
+    """Who answers on the home network now (~10 s), as the picker shows it. Never stored."""
+    request.state.debug_detail = "lan discover"
+    return await discover_now(request, settings, _OWNER_CTX)

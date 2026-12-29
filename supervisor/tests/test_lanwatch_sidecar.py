@@ -388,3 +388,132 @@ def test_route_reports_a_failed_read_and_a_busy_check() -> None:
         assert server.route("POST", "/presence", body, _check)[0] == 429
     finally:
         server._checking.release()
+
+
+# Discover: the one route that names other devices, for the owner's picker only.
+
+
+def _discover(tables: list[list[Any]], **kw: Any):
+    sent: list[list[str]] = []
+    reads = iter(tables)
+
+    def send(targets: Any) -> int:
+        sent.append(list(targets))
+        return len(sent[-1])
+
+    args: dict[str, Any] = {
+        "lan_of": lambda: LAN,
+        "table": lambda: next(reads),
+        "send": send,
+        "sleep": lambda _s: None,
+        "names": lambda ips: {"192.168.1.30": "Living-room-TV"},
+        "gateway_of": lambda _iface: "192.168.1.1",
+    }
+    args.update(kw)
+    return lan.discover(**args), sent
+
+
+def test_discover_lists_every_confirmed_device_on_the_lan() -> None:
+    first = [lan.Neighbor("192.168.1.54", MINE, "reachable", 3)]
+    last = [
+        lan.Neighbor("192.168.1.54", MINE, "stale", 3),
+        lan.Neighbor("192.168.1.30", "a8:00:00:00:00:03", "reachable", 3),
+        lan.Neighbor("192.168.1.9", "a8:00:00:00:00:04", "reachable", 3),
+        lan.Neighbor("192.168.1.61", "a8:00:00:00:00:05", "failed", 3),
+        lan.Neighbor("192.168.1.62", "a8:00:00:00:00:06", "stale", 3),
+        lan.Neighbor("172.17.0.2", "02:42:ac:11:00:02", "reachable", 9),
+    ]
+    out, sent = _discover([first, last])
+    assert out["ok"] is True and out["gateway"] == "192.168.1.1"
+    assert out["devices"] == [
+        {
+            "ip": "192.168.1.9",
+            "mac": "a8:00:00:00:00:04",
+            "private": False,
+            "hostname": None,
+        },
+        {
+            "ip": "192.168.1.30",
+            "mac": "a8:00:00:00:00:03",
+            "private": False,
+            "hostname": "Living-room-TV",
+        },
+        {"ip": "192.168.1.54", "mac": MINE, "private": True, "hostname": None},
+    ]
+    assert len(sent[0]) == 253 and "192.168.1.54" not in sent[1]
+
+
+def test_discover_without_a_lan_or_on_one_too_wide() -> None:
+    out, _ = _discover([], lan_of=lambda: None)
+    assert out["ok"] is False and "no home network" in out["error"]
+    wide = lan.Lan(iface="eth0", index=3, address="10.0.0.10", prefix=16)
+    out, sent = _discover([], lan_of=lambda: wide)
+    assert out["ok"] is False and "wider" in out["error"] and sent == []
+
+
+def test_private_mac_is_the_locally_administered_bit() -> None:
+    assert lan.private_mac("6a:00:00:00:00:01") is True
+    assert lan.private_mac("da:00:00:00:00:01") is True
+    assert lan.private_mac("a8:00:00:00:00:01") is False
+    assert lan.private_mac("zz") is False
+
+
+def test_hostnames_keeps_quick_answers_and_drops_the_rest() -> None:
+    import threading
+
+    gate = threading.Event()
+
+    def lookup(ip: str) -> tuple[str, list[str], list[str]]:
+        if ip.endswith(".2"):
+            raise socket.herror(1, "unknown host")
+        if ip.endswith(".3"):
+            gate.wait(5)
+            return ("slow.lan", [], [])
+        if ip.endswith(".4"):
+            return (ip, [], [])
+        return ("printer.lan.\x07", [], [])
+
+    ips = ["192.168.1.1", "192.168.1.2", "192.168.1.3", "192.168.1.4"]
+    try:
+        out = lan.hostnames(ips, lookup=lookup, budget=0.3)
+    finally:
+        gate.set()
+    assert out == {"192.168.1.1": "printer.lan"}
+    assert lan.hostnames([]) == {}
+
+
+def test_default_gateway_reads_the_lans_default_route(tmp_path: Path) -> None:
+    table = tmp_path / "route"
+    table.write_text(
+        "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\n"
+        "docker0\t00000000\t010011AC\t0003\t0\t0\t0\t00000000\n"
+        "wlan0\t0001A8C0\t00000000\t0001\t0\t0\t600\t00FFFFFF\n"
+        "wlan0\t00000000\t0101A8C0\t0003\t0\t0\t600\t00000000\n"
+    )
+    assert lan.default_gateway("wlan0", str(table)) == "192.168.1.1"
+    assert lan.default_gateway("eth9", str(table)) is None
+    assert lan.default_gateway("wlan0", str(tmp_path / "missing")) is None
+
+
+def test_route_discover_is_gated_like_presence_and_one_at_a_time() -> None:
+    def look() -> dict[str, Any]:
+        return {"ok": True, "devices": []}
+
+    assert server.route("POST", "/discover", b"", _check, look) == (
+        200,
+        b'{"ok": true, "devices": []}',
+    )
+    assert server.route("POST", "/discover", b"[]", _check, look)[0] == 400
+    assert server.route("GET", "/discover", b"", _check, look)[0] == 404
+    failed = server.route("POST", "/discover", b"{}", _check, lambda: {"ok": False})
+    assert failed[0] == 503
+    assert server._checking.acquire(blocking=False)
+    try:
+        assert server.route("POST", "/discover", b"{}", _check, look)[0] == 429
+    finally:
+        server._checking.release()
+    # The gate runs before any route: no token, no list.
+    assert server.gate("POST", "/discover", "172.17.0.5", True, "", lambda: b"s") == (
+        401,
+        b'{"error": "unauthorized"}',
+    )

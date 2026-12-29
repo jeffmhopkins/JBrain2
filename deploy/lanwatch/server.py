@@ -19,6 +19,13 @@ not hold every other caller's token.
                    address it answered on. `hints` are the addresses the caller last
                    saw them on; `sweep: false` nudges only those (the minute check),
                    and a LAN too wide to sweep is nudged only at them. Takes ~10 s.
+    POST /discover {}
+                   every device answering on the LAN now (lan.discover): address, MAC,
+                   a private-MAC flag and a hostname where a reverse lookup answers.
+                   THE ONE ROUTE THAT NAMES OTHER DEVICES. It is acceptable because the
+                   owner starts it by hand to pick a device to watch, sees it once, and
+                   nothing about it is stored; it sits behind the same peer and bearer
+                   gate as /presence. Takes ~10 s plus at most lan.NAME_BUDGET_S.
 """
 
 from __future__ import annotations
@@ -162,13 +169,26 @@ def _hints(value: object) -> list[str] | None:
     return out
 
 
+def _one_at_a_time(run: Callable[[], dict[str, Any]]) -> Reply:
+    if not _checking.acquire(blocking=False):
+        return _json(429, {"error": "a check is already running"})
+    try:
+        result = run()
+    except OSError as exc:
+        return _json(503, {"error": f"couldn't read the network: {exc}"})
+    finally:
+        _checking.release()
+    return _json(200 if result.get("ok") else 503, result)
+
+
 def route(
     method: str,
     path: str,
     body: bytes,
     check: Callable[..., dict[str, Any]] = lan.presence,
+    look: Callable[[], dict[str, Any]] = lan.discover,
 ) -> Reply:
-    if method != "POST" or path != "/presence":
+    if method != "POST" or path not in ("/presence", "/discover"):
         return _json(404, {"error": "no such route"})
     try:
         req = json.loads(body or b"{}")
@@ -176,6 +196,8 @@ def route(
         return _json(400, {"error": "body must be JSON"})
     if not isinstance(req, dict):
         return _json(400, {"error": "body must be a JSON object"})
+    if path == "/discover":
+        return _one_at_a_time(look)
     raw = req.get("macs")
     if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_MACS:
         return _json(400, {"error": f"macs must be a list of 1 to {MAX_MACS} addresses"})
@@ -192,15 +214,7 @@ def route(
     sweep = req.get("sweep", True)
     if not isinstance(sweep, bool):
         return _json(400, {"error": "sweep must be true or false"})
-    if not _checking.acquire(blocking=False):
-        return _json(429, {"error": "a check is already running"})
-    try:
-        result = check(macs, hints, sweep=sweep)
-    except OSError as exc:
-        return _json(503, {"error": f"couldn't read the network: {exc}"})
-    finally:
-        _checking.release()
-    return _json(200 if result.get("ok") else 503, result)
+    return _one_at_a_time(lambda: check(macs, hints, sweep=sweep))
 
 
 def serve(

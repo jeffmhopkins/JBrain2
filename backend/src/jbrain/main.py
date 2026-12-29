@@ -261,6 +261,9 @@ from jbrain.api import jcontrol as jcontrol_api
 from jbrain.api import jpanel as jpanel_api
 from jbrain.api import kept as kept_api
 from jbrain.api import keyboard as keyboard_api
+from jbrain.api import (
+    lan_devices as lan_devices_api,
+)
 from jbrain.api import lists as lists_api
 from jbrain.api import llm_settings as llm_settings_api
 from jbrain.api import map_places as map_places_api
@@ -2553,6 +2556,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 timezone=app.state.settings_store.owner_timezone,
                 allowed=_lan_allowed,
                 on_changes=tasks_waker(tasks_wake),
+                # Read by GET /api/lan-devices, so the screen can say the watch is failing.
+                on_status=lambda st: setattr(app.state, "lan_watch_status", st),
             )
         )
         # The box updating itself at five when its Ops → Updates switch is on (box_updates).
@@ -3512,6 +3517,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(cast_notices.router, prefix="/api")
     # The house's DNS (HOME_DNS_PLAN): what AdGuard blocked, and which device asked.
     app.include_router(home_network.router, prefix="/api")
+    app.include_router(lan_devices_api.router, prefix="/api")
     app.include_router(jcontrol_api.router, prefix="/api")
     # The owner's Minecraft screen (MINECRAFT_BEDROCK_PLAN §M1). Owner-gated; a box
     # whose sidecar is stopped or unconfigured answers with that state, not a 500.

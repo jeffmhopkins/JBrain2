@@ -55,6 +55,17 @@ class Change:
     last_seen_at: datetime | None
 
 
+@dataclass(frozen=True)
+class WatchStatus:
+    """How the last check went, for the Home network screen: "ok" (it looked), "failed" (the
+    sidecar couldn't), or "paused" (location sharing is off, so nothing is checked).
+    `checked_at` is the last check that looked, so a failure can say since when."""
+
+    state: str
+    at: datetime
+    checked_at: datetime | None
+
+
 def _answers(result: dict[str, Any]) -> dict[str, str]:
     """mac -> the address it answered on, for each device present."""
     out: dict[str, str] = {}
@@ -177,6 +188,7 @@ async def run_loop(
     timezone: Callable[[SessionContext], Awaitable[str | None]],
     allowed: Callable[[SessionContext, datetime], Awaitable[bool]] | None = None,
     on_changes: Callable[[SessionContext, list[Change]], Awaitable[None]] | None = None,
+    on_status: Callable[[WatchStatus], None] | None = None,
     interval: float = INTERVAL_S,
     clock: Callable[[], float] = time.monotonic,
 ) -> None:
@@ -186,6 +198,12 @@ async def run_loop(
     household is home is location data, so while sharing is paused nothing is checked,
     recorded or pushed."""
     swept = float("-inf")
+    checked_at: datetime | None = None
+
+    def report(state: str) -> None:
+        if on_status is not None:
+            on_status(WatchStatus(state, datetime.now(UTC), checked_at))
+
     while True:
         started = clock()
         try:
@@ -194,9 +212,14 @@ async def run_loop(
             ok = ctx is not None and car is not None
             if ok and allowed is not None and ctx is not None:
                 ok = await allowed(ctx, datetime.now(UTC))
+                if not ok:
+                    report("paused")
             if ok and ctx is not None and car is not None:
                 sweep_all = started - swept >= SWEEP_EVERY_S
                 changes = await check_once(store, car, ctx, sweep_all=sweep_all)
+                if changes is not None:
+                    checked_at = datetime.now(UTC)
+                report("failed" if changes is None else "ok")
                 # Only a check that looked counts as the sweep; a failed one tries again next.
                 if sweep_all and changes is not None:
                     swept = started

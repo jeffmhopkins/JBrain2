@@ -208,6 +208,7 @@ async def test_the_loop_survives_a_blip_and_reports_changes(monkeypatch) -> None
 
 async def test_the_loop_rests_while_location_sharing_is_paused(monkeypatch) -> None:
     checked: list[bool] = []
+    statuses: list[watch.WatchStatus] = []
     rounds = {"n": 0}
 
     class Done(Exception):
@@ -245,11 +246,15 @@ async def test_the_loop_rests_while_location_sharing_is_paused(monkeypatch) -> N
             bus=None,
             timezone=tz,
             allowed=allowed,
+            on_status=statuses.append,
             clock=lambda: next(ticks),
         )
     # Paused: no check. A first check that couldn't look, so the next sweeps again; then
     # 30 s later it doesn't.
     assert checked == [True, True, False]
+    # The screen reads each round: paused, failed (never looked yet), then looked.
+    assert [s.state for s in statuses] == ["paused", "failed", "ok", "ok"]
+    assert statuses[1].checked_at is None and statuses[2].checked_at is not None
 
 
 async def test_an_offline_device_is_swept_for_only_now_and_then() -> None:
