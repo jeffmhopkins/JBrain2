@@ -39,6 +39,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import numpy as np
 import structlog
 from fastapi import HTTPException
 from sqlalchemy import text
@@ -60,7 +61,7 @@ from jbrain.llm.slot_roles import SlotRole
 from jbrain.llm.types import LlmImage, LlmMessage
 from jbrain.minecraft import bot as mc_bot
 from jbrain.minecraft import client as mc
-from jbrain.minecraft import textures
+from jbrain.minecraft import render, textures, timelapse
 from jbrain.storage import BlobStore
 from jbrain.tasks.runner import LoopTurnExecutor, TurnExecutor
 
@@ -159,6 +160,9 @@ class Goal:
     # books each at its flat image charge (see BotCompaction).
     pictures: int = 0
     compacted: bool = False
+    # What the time-lapse's caption says the bot is doing, and its nudge after each verb.
+    running: str = ""
+    on_step: Callable[[], None] | None = None
     # The owner's say-so to play with nobody online (the debug route's `alone`): the empty-
     # world pause exists so the GPU never runs unasked, and this goal was asked for.
     alone: bool = False
@@ -385,6 +389,73 @@ async def run_verb(
     return answer, False
 
 
+def step_label(verb: str, args: dict[str, Any]) -> str:
+    """A verb as the time-lapse's caption names it: `collect oak_log 10`. Checked arguments,
+    and never one a player wrote: a gamertag (`player`, `by`), a saved place's name or a
+    say's line is left out."""
+    if verb == "say":
+        return "say"
+    parts = [
+        str(v)
+        for k, v in args.items()
+        if k not in _PLAYER_WRITTEN and isinstance(v, str | int | float) and not isinstance(v, bool)
+    ]
+    return " ".join([verb, *parts])[:60]
+
+
+_PLAYER_WRITTEN = frozenset({"player", "by", "place", "text"})
+# What a look's data names: the most common blocks, each with its nearest few spots.
+DATA_BLOCKS = 40
+DATA_NEAREST = 3
+_SEE_THROUGH = frozenset({"air", "cave_air", "void_air", "light_block"})
+
+
+def view_data(view: dict[str, Any]) -> dict[str, Any]:
+    """The look's blocks as data beside its picture (owner, 2026-12-29: "make sure it also
+    passes the actual blocks data structure"): where the bot is and faces, the box read,
+    each block id with its count and nearest spots (absolute coordinates, nearest first),
+    and the mobs and players by kind and spot. Ids and kinds only, never a name."""
+    sx, sy, sz = (int(v) for v in view["s"])
+    ox, oy, oz = (int(v) for v in view["o"])
+    flat = render.decode_runs(str(view["r"]), render.PAL, sx * sy * sz)
+    names = [str(n) for n in view["p"]]
+    b = view["bot"]
+    # The runs go y, then z, then x: index i is (x, y, z) = (i % sx, i // (sx*sz), i // sx % sz).
+    idx = np.arange(flat.size)
+    xs, ys, zs = idx % sx + ox, idx // (sx * sz) + oy, idx // sx % sz + oz
+    dist = (xs + 0.5 - b["x"]) ** 2 + (ys - b["y"]) ** 2 + (zs + 0.5 - b["z"]) ** 2
+    counts = np.bincount(flat, minlength=len(names))
+    order = sorted(
+        (i for i, n in enumerate(names) if n not in _SEE_THROUGH and counts[i]),
+        key=lambda i: -int(counts[i]),
+    )[:DATA_BLOCKS]
+    blocks = []
+    for i in order:
+        where = np.nonzero(flat == i)[0]
+        near = where[np.argsort(dist[where], kind="stable")[:DATA_NEAREST]]
+        blocks.append(
+            {
+                "id": names[i],
+                "count": int(counts[i]),
+                "nearest": [[int(xs[j]), int(ys[j]), int(zs[j])] for j in near],
+            }
+        )
+    mobs = [
+        {"kind": e["k"], "at": [round(float(e[a]), 1) for a in ("x", "y", "z")]}
+        for e in view.get("ents") or []
+        if isinstance(e, dict) and isinstance(e.get("k"), str)
+    ]
+    return {
+        "you": {
+            "at": [round(float(b[a]), 1) for a in ("x", "y", "z")],
+            "facing": [round(float(v), 2) for v in b["d"]],
+        },
+        "box": {"from": [ox, oy, oz], "size": [sx, sy, sz]},
+        "blocks": blocks,
+        "mobs": mobs,
+    }
+
+
 def view_line(view: dict[str, Any]) -> str:
     """One line on what a look's box holds: the notable blocks and the mobs and players by
     kind. Pack-written ids and kinds only; a view carries no names or text."""
@@ -441,10 +512,15 @@ def build_bot_handlers(
                         failed=True,
                     )
                 goal.says += 1
+            goal.running = step_label(verb, args)
             try:
                 answer, out_of_time = await run_verb(settings, maker, verb, args, goal)
             except HTTPException as exc:
                 answer, out_of_time = {"status": "refused", "why": str(exc.detail)}, False
+            finally:
+                goal.running = ""
+            if goal.on_step is not None:
+                goal.on_step()
             line = outcome_line(verb, answer)
             goal.note(f"{verb} {json.dumps(args, separators=(',', ':'))} -> {line}")
             if "obs" in answer:
@@ -490,9 +566,12 @@ def build_bot_handlers(
             atlas = await textures.atlas(settings, blobs) if blobs is not None else None
             png = await mc_bot.picture(view, "pov", "PNG", atlas)
             line = view_line(view)
+            data = json.dumps(view_data(view), separators=(",", ":"))
             text_ = (
                 "The picture is what you see from your eyes now. In the blocks around you"
-                f" (some behind you, below or out of sight), {line}."
+                f" (some behind you, below or out of sight), {line}.\n"
+                "The same look as data: each block id in the box read around you, how many,"
+                f" and its nearest spots as [x, y, z]:\n{data}"
             )
         except HTTPException as exc:
             line = text_ = f"No picture: {exc.detail}"
@@ -640,6 +719,8 @@ class BotBrain:
         executor: TurnExecutor,
         owner_principal_id: Callable[[], Awaitable[str | None]],
         clock: Callable[[], float] = time.monotonic,
+        media: timelapse.Media | None = None,
+        atlas_blobs: BlobStore | None = None,
     ) -> None:
         self._maker = maker
         self._settings = settings
@@ -649,8 +730,12 @@ class BotBrain:
         self._executor = executor
         self._owner_principal_id = owner_principal_id
         self._clock = clock
+        self.media = media
+        self._atlas_blobs = atlas_blobs
         self._lock = asyncio.Lock()
         self.task: asyncio.Task[None] | None = None
+        # The last goal's video, made after its run is over; kept so it is not collected.
+        self.stitching: asyncio.Task[None] | None = None
 
     def busy(self) -> bool:
         return self.task is not None and not self.task.done()
@@ -669,7 +754,18 @@ class BotBrain:
             )
             return int(got.scalar_one())
 
-    async def start(self, goal: str, *, via: str = "", alone: bool = False) -> dict[str, str]:
+    async def owner(self) -> SessionContext:
+        return await self._owner()
+
+    async def start(
+        self,
+        goal: str,
+        *,
+        via: str = "",
+        alone: bool = False,
+        record: bool = False,
+        every_s: float = timelapse.EVERY_S_DEFAULT,
+    ) -> dict[str, str]:
         """Open a goal's session and run row, and play it in the background. GoalRefused
         when one is already running, the day's goals are used up, or the goal is empty."""
         goal = " ".join(goal.split())
@@ -693,7 +789,15 @@ class BotBrain:
                 owner, session_id=str(session.id), prompt_version=profile.version
             )
             self.task = asyncio.create_task(
-                self.play(owner, str(session.id), run_id, goal, via=via, alone=alone)
+                self.play(
+                    owner,
+                    str(session.id),
+                    run_id,
+                    goal,
+                    via=via,
+                    alone=alone,
+                    every_s=every_s if record else None,
+                )
             )
         return {"run_id": run_id, "session_id": str(session.id)}
 
@@ -738,9 +842,25 @@ class BotBrain:
         *,
         via: str = "",
         alone: bool = False,
+        every_s: float | None = None,
     ) -> None:
         goal = Goal(text=text_, deadline=self._clock() + GOAL_S, clock=self._clock, alone=alone)
         token = _goal.set(goal)
+        recording: asyncio.Task[None] | None = None
+        if every_s is not None and self.media is not None:
+            started = self._clock()
+            recorder = timelapse.Recorder(
+                self._settings,
+                self.media,
+                owner,
+                run_id,
+                label=lambda: goal.running,
+                elapsed=lambda: self._clock() - started,
+                atlas_blobs=self._atlas_blobs,
+                every_s=every_s,
+            )
+            goal.on_step = recorder.poke
+            recording = asyncio.create_task(recorder.run())
         status, stop_reason, steps, cost, answer = "error", "error", 0, 0, ""
         tools: list[dict[str, Any]] = []
         reasoning = ""
@@ -784,6 +904,10 @@ class BotBrain:
             log.warning("minecraft.bot_goal_failed", run_id=run_id, error=repr(exc))
         finally:
             _goal.reset(token)
+            if recording is not None:
+                recording.cancel()
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await recording
             if stop_reason != "end_turn":
                 # Any failure here still leaves the transcript and the run row to close.
                 with contextlib.suppress(Exception):
@@ -809,6 +933,19 @@ class BotBrain:
                 )
             with contextlib.suppress(Exception):
                 await self._sessions.touch(owner, session_id)
+            if recording is not None and self.media is not None and stop_reason != "stopped":
+                # Its own task, after the run row: the goal is over, and a new one may start,
+                # while its video is made. A stopped goal (shutdown) keeps its frames only.
+                self.stitching = asyncio.create_task(self._stitch(owner, run_id))
+
+    async def _stitch(self, owner: SessionContext, run_id: str) -> None:
+        if self.media is None:
+            return
+        try:
+            await self.media.stitch(owner, run_id)
+            await self.media.sweep(owner)
+        except Exception as exc:  # noqa: BLE001 — the frames stay; the run is done
+            log.warning("minecraft.timelapse_failed", run_id=run_id, error=repr(exc))
 
     async def runs(self, limit: int = 20) -> list[dict[str, Any]]:
         owner = await self._owner()

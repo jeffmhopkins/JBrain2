@@ -917,12 +917,22 @@ class _Brain:
         self.refuse = refuse
         self.started: list[tuple[str, str]] = []
         self.alone: list[bool] = []
+        self.recorded: list[tuple[bool, float]] = []
 
-    async def start(self, goal: str, *, via: str = "", alone: bool = False) -> dict[str, str]:
+    async def start(
+        self,
+        goal: str,
+        *,
+        via: str = "",
+        alone: bool = False,
+        record: bool = False,
+        every_s: float = 10,
+    ) -> dict[str, str]:
         if self.refuse is not None:
             raise self.refuse
         self.started.append((goal, via))
         self.alone.append(alone)
+        self.recorded.append((record, every_s))
         return {"run_id": "r1", "session_id": "s1"}
 
     def busy(self) -> bool:
@@ -957,6 +967,7 @@ async def test_the_goal_route_starts_a_goal_as_the_debug_tokens() -> None:
     assert brain.alone == [False]
     await dm.minecraft_bot_goal(dm.BotGoalIn(goal="get wood", alone=True), req, None)  # type: ignore[arg-type]
     assert brain.alone == [False, True]
+    assert brain.recorded == [(True, 10), (True, 10)]  # debug goals record by default
     assert req.state.debug_detail == "minecraft bot goal: get wood"
     for status in (409, 429, 503):
         with pytest.raises(HTTPException) as exc:
@@ -1149,3 +1160,89 @@ async def test_after_the_compaction_only_a_few_more_pictures_fit(wrapper: Wrappe
     assert out.failed and "no room for more pictures" in out
     assert goal.looks == botbrain.PICTURES_AFTER_COMPACTION
     assert wrapper.verbs().count("look") == botbrain.PICTURES_AFTER_COMPACTION
+
+
+async def test_a_recorded_goal_takes_frames_beside_its_turn_and_stitches_after(
+    wrapper: Wrapper, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gate = asyncio.Event()
+    brain, parts = _brain(RecordingExecutor(gate))
+    calls: list[str] = []
+
+    class Store:
+        async def add(self, ctx: Any, run_id: str, kind: str, n: int, data: bytes) -> None:
+            calls.append(f"{kind}{n}")
+
+        async def stitch(self, ctx: Any, run_id: str) -> bool:
+            # The run row is already finished when the video is made.
+            assert parts["runlog"].finished
+            calls.append("stitch")
+            return True
+
+        async def sweep(self, ctx: Any) -> int:
+            calls.append("sweep")
+            return 0
+
+    async def picture(view: Any, camera: str, fmt: str = "PNG", atlas: Any = None) -> bytes:
+        from PIL import Image
+
+        buf = __import__("io").BytesIO()
+        Image.new("RGB", (64, 36)).save(buf, "JPEG")
+        return buf.getvalue()
+
+    monkeypatch.setattr(mc_bot, "picture", picture)
+    brain.media = Store()  # type: ignore[assignment]
+    await brain.start("get wood", record=True, every_s=5)
+    for _ in range(100):
+        if "frame0" in calls:
+            break
+        await asyncio.sleep(0.01)
+    gate.set()
+    await brain.wait()
+    # The goal is over while its video is made, so a new one need not wait on ffmpeg.
+    assert not brain.busy() and brain.stitching is not None
+    await brain.stitching
+    assert calls[0] == "frame0" and calls[-2:] == ["stitch", "sweep"]
+    assert "look" in wrapper.verbs()
+    # Not recorded: no look, no frames.
+    calls.clear()
+    brain2, _ = _brain(RecordingExecutor())
+    brain2.media = Store()  # type: ignore[assignment]
+    await brain2.start("get wood")
+    await brain2.wait()
+    assert calls == []
+
+
+async def test_a_verb_names_itself_for_the_caption_and_pokes_the_recorder(
+    wrapper: Wrapper,
+) -> None:
+    goal = _goal()
+    seen: list[str] = []
+    goal.on_step = lambda: seen.append(goal.running or "done")
+    await _call("bot_collect", {"block": "oak_log", "count": 5}, goal)
+    assert seen == ["done"] and goal.running == ""
+
+
+def test_a_caption_never_carries_what_a_player_wrote() -> None:
+    assert botbrain.step_label("go_to", {"place": "Bob's house"}) == "go_to"
+    assert botbrain.step_label("follow", {"player": "Steve", "by": "Alex"}) == "follow"
+    assert botbrain.step_label("collect", {"block": "oak_log", "count": 5}) == "collect oak_log 5"
+
+
+def test_a_looks_data_names_each_block_its_count_and_nearest_spots() -> None:
+    data = botbrain.view_data(Wrapper().view)
+    assert data["you"] == {"at": [0.5, 64.0, 0.5], "facing": [0, -0.5, -0.9]}
+    assert data["box"] == {"from": [-2, 63, -2], "size": [5, 3, 5]}
+    grass, ore = data["blocks"]
+    # The first layer (y 63) is 24 grass then the ore, x fastest, then z.
+    assert grass["id"] == "grass_block" and grass["count"] == 24
+    assert ore == {"id": "iron_ore", "count": 1, "nearest": [[2, 63, 2]]}
+    assert grass["nearest"][0] == [0, 63, 0] and len(grass["nearest"]) == 3
+    assert {m["kind"] for m in data["mobs"]} == {"zombie", "player"}
+    assert all("air" not in b["id"] for b in data["blocks"])
+
+
+async def test_a_looks_text_carries_its_data(wrapper: Wrapper) -> None:
+    out = await _call("bot_look", {}, _goal())
+    payload = json.loads(out.split("[x, y, z]:\n", 1)[1])
+    assert payload["blocks"][1]["id"] == "iron_ore"

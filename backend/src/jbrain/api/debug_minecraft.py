@@ -25,7 +25,7 @@ from jbrain.api.deps import DebugDep, SettingsDep
 from jbrain.api.minecraft import WORLD_JOB_TIMEOUT_S
 from jbrain.config import Settings
 from jbrain.minecraft import bot as mc_bot
-from jbrain.minecraft import botbrain, markers, scans, timeline, travel, visited
+from jbrain.minecraft import botbrain, markers, scans, timelapse, timeline, travel, visited
 from jbrain.minecraft import client as mc
 from jbrain.minecraft import textures as mc_textures
 from jbrain.storage import BlobStore
@@ -583,6 +583,12 @@ class BotGoalIn(BaseModel):
     # Play even with no real player online. The bot is in a test world, and the caps
     # (80 verbs, 20 minutes, 10 goals a day) still hold.
     alone: bool = False
+    # A time-lapse of the goal (§B3): a chase frame every `every_s` seconds and after each
+    # verb, stitched into a video when it ends. On by default for the owner's debug goals.
+    record: bool = True
+    every_s: int = Field(
+        default=timelapse.EVERY_S_DEFAULT, ge=timelapse.EVERY_S_MIN, le=timelapse.EVERY_S_MAX
+    )
 
 
 def _brain(request: Request) -> botbrain.BotBrain:
@@ -601,7 +607,13 @@ async def minecraft_bot_goal(body: BotGoalIn, request: Request, _p: DebugDep) ->
     `alone`, it plays even with nobody online."""
     request.state.debug_detail = f"minecraft bot goal: {body.goal[:80]}"
     try:
-        return await _brain(request).start(body.goal, via=model_calls.DEBUG_TOKEN, alone=body.alone)
+        return await _brain(request).start(
+            body.goal,
+            via=model_calls.DEBUG_TOKEN,
+            alone=body.alone,
+            record=body.record,
+            every_s=body.every_s,
+        )
     except botbrain.GoalRefused as exc:
         raise HTTPException(exc.status, exc.why) from exc
 
@@ -1003,3 +1015,60 @@ async def minecraft_map_tile(
         params={"slot": slot, "layer": layer, **seen},
     )
     return Response(png, media_type="image/png")
+
+
+_RUN_ID = r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+RunId = Annotated[str, Path(pattern=_RUN_ID)]
+
+
+def _media(request: Request) -> tuple[botbrain.BotBrain, timelapse.Media]:
+    brain = _brain(request)
+    if brain.media is None:
+        raise HTTPException(503, "this api keeps no bot media")
+    return brain, brain.media
+
+
+@router.get("/bot/runs/{run_id}/media")
+async def minecraft_bot_run_media(run_id: RunId, request: Request, _p: DebugDep) -> dict[str, Any]:
+    """A goal's time-lapse (§B3): its video (`kind` `video`, n 0) once made, and its frames
+    (all of them while it runs, a few stills after), each with its size and time."""
+    request.state.debug_detail = f"minecraft bot media {run_id}"
+    brain, store = _media(request)
+    return {"media": await store.listing(await brain.owner(), run_id)}
+
+
+@router.get("/bot/runs/{run_id}/video")
+async def minecraft_bot_run_video(run_id: RunId, request: Request, _p: DebugDep) -> Response:
+    """A goal's time-lapse as an MP4, 4 frames a second. 404 until it's made."""
+    request.state.debug_detail = f"minecraft bot video {run_id}"
+    brain, store = _media(request)
+    data = await store.get(await brain.owner(), run_id, "video", 0)
+    if data is None:
+        raise HTTPException(404, "no video for this goal (not recorded, or not made yet)")
+    return Response(data, media_type="video/mp4")
+
+
+@router.get("/bot/runs/{run_id}/frames/{n}")
+async def minecraft_bot_run_frame(
+    run_id: RunId,
+    n: Annotated[int, Path(ge=0, le=timelapse.FRAMES_MAX - 1)],
+    request: Request,
+    _p: DebugDep,
+) -> Response:
+    """One frame of a goal's time-lapse, a JPEG; `GET …/media` lists which are kept."""
+    request.state.debug_detail = f"minecraft bot frame {run_id} {n}"
+    brain, store = _media(request)
+    data = await store.get(await brain.owner(), run_id, "frame", n)
+    if data is None:
+        raise HTTPException(404, "no such frame")
+    return Response(data, media_type="image/jpeg")
+
+
+@router.delete("/bot/runs/{run_id}/media")
+async def minecraft_bot_run_media_delete(
+    run_id: RunId, request: Request, _p: DebugDep
+) -> dict[str, int]:
+    """Delete a goal's video and frames. The run and its transcript stay."""
+    request.state.debug_detail = f"minecraft bot media delete {run_id}"
+    brain, store = _media(request)
+    return {"deleted": await store.delete_run(await brain.owner(), run_id)}

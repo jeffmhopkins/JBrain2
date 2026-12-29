@@ -142,3 +142,13 @@ def test_free_bytes_on_an_unreadable_volume_reports_nothing_left(
     monkeypatch.setattr(storage.shutil, "disk_usage", _boom)
 
     assert FsBlobStore(tmp_path).free_bytes() == 0
+
+
+async def test_digests_lists_a_namespaces_blobs_and_nothing_else(tmp_path: Path) -> None:
+    root = FsBlobStore(tmp_path)
+    ns = root.namespace("minecraft-media")
+    assert ns.digests() == []
+    sha = await ns.put(b"frame")
+    await root.put(b"elsewhere")
+    (ns.path_for(sha).parent / f"{sha}.tmp").write_bytes(b"half")
+    assert [d for d, _ in ns.digests()] == [sha]

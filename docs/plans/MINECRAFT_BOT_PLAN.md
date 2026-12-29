@@ -1124,14 +1124,20 @@ the model asks for, the frames of a goal's time-lapse, and a picture the owner a
   morning.
 
 **Storage.**
-- Frames and videos are blobs (`jbrain.storage`), listed in a new `app.bot_media` table:
-  run_id (→ `app.runs`, ON DELETE CASCADE), n, kind (`frame` or `video`), sha256, at,
-  bytes. That is a migration (merged through `premerge-migrations.py`), owner RLS with
-  an isolation test (rule 3), and a `blob_refs.BLOB_REFERENCES` row.
-- The run log has no retention of its own, so B3 adds a sweep. It keeps the newest ~30
-  recorded goals' media, under a ~2 GB cap. Once a goal's video is made it keeps only a
-  few stills of its frames. Blobs are deleted only through `blob_referenced`. The owner
-  can delete a run's media from the debug API.
+- Frames and videos are blobs in their own storage namespace, `minecraft-media`
+  (`jbrain.minecraft.timelapse`), listed in a new `app.bot_media` table: run_id (→
+  `app.runs`, ON DELETE CASCADE), kind (`frame` or `video`), n, sha256, bytes, at. That is
+  migration 0428 (merged through `premerge-migrations.py`), owner RLS with an isolation
+  test (rule 3). A namespace rather than the attachment store, so no
+  `blob_refs.BLOB_REFERENCES` row: no other feature can name one of its digests, and a
+  delete asks only `app.bot_media` whether another row still holds it (identical frames
+  share a blob). Backups and exports leave the namespace out, as they do
+  `minecraft-textures`: the sweep turns it over, and a restore shows those goals without
+  their pictures.
+- The run log has no retention of its own, so B3 adds a sweep, run after each recorded
+  goal. It keeps the newest 30 recorded goals' media, under a 2 GB cap. Once a goal's
+  video is made it keeps 8 of its frames, evenly spread. The owner can delete a run's
+  media from the debug API.
 
 **Where the owner sees them.**
 - Debug routes (rule 10): `POST /api/debug/minecraft/bot/look` renders a picture now
@@ -1178,6 +1184,29 @@ pictures and is the goal's only one, a goal holds at most 3 more. A per-picture 
 from the picture, for the engines that take a floor and for Gufo's own counts, is the
 proper fix and a later step. The tokens a look really costs on the box are measured after
 the update and written here.
+
+**B3c's follow-up: the look's data (owner, 2026-12-29: "when passing something like a
+image for look to the local model, make sure it also passes the actual blocks data
+structure").** `bot_look` answers with the picture and, beside it, the same look as data
+(`botbrain.view_data`): where the bot is and faces, the box read, each block id in it
+with its count and nearest three spots in world coordinates, and the mobs and players by
+kind and spot. The test world's spawn look is about 3,100 characters of it, some 1,000
+tokens.
+
+**B3d, the time-lapses (in review).** The recorder (`timelapse.Recorder`, its own task
+beside the goal's turn: a chase frame at the start, every `every_s` and after each verb,
+captioned with the goal's clock and the verb running, skipped when the camera is busy, at
+most 240), the MP4 made when the goal ends (`media.frames_to_mp4`: an image2 input of
+numbered files in a temp directory, local files only, H.264 at 4 frames a second, `nice`,
+a five-minute cap; skipped cleanly without ffmpeg), the stills and the sweep, migration
+0428, and the debug routes. The video is made in the api right after the goal's run row
+closes, not in a worker job: it is a few seconds of one niced ffmpeg, and the frames are
+already there, in a task of its own so the goal reads as over (a new one may start) while
+it is made; a stopped goal keeps its frames only. A caption never carries what a player
+wrote (a gamertag, a saved place's name, a say's line). The rows go with their run when its
+chat is deleted or lapses, so the sweep also collects the namespace's files no row names
+once they are an hour old (`Media.collect_orphans`). Debug goals record by default
+(`record`, `every_s` 5 to 60).
 
 **Built in steps:** B3a the `look` op, the wrapper's view store and the renderer in flat
 colors, with the debug look route and the line-length check; B3b textures; B3c

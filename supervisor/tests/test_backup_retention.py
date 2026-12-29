@@ -865,7 +865,8 @@ def test_the_phone_speech_model_and_food_downloads_are_not_backed_up(
 ) -> None:
     # 660 MB the box fetches again from its pin (backend phone_models.py), and a food
     # or medical table's download, held only while it is read in (backend food/refs.py,
-    # medical/refs.py); other namespaces stay.
+    # medical/refs.py), and the Minecraft bot's textures and swept time-lapses (backend
+    # minecraft/); other namespaces stay.
     vol = _volume(
         tmp_path,
         {
@@ -873,6 +874,8 @@ def test_the_phone_speech_model_and_food_downloads_are_not_backed_up(
             "ns-phone-models/92/8b/928b": "weights",
             "ns-food-refs/17/f1/17f1": "usda zip mid-import",
             "ns-medical-refs/3c/9a/3c9a": "rxnorm zip mid-import",
+            "ns-minecraft-textures/5e/21/5e21": "bedrock-samples textures",
+            "ns-minecraft-media/c4/0a/c40a": "time-lapse frame",
             "ns-faces/ab/cd/abcd3": "face",
         },
     )
