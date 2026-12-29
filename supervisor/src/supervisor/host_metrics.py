@@ -53,9 +53,10 @@ class HostMetrics:
     # On Strix Halo the CPU+iGPU share one die, so this is the whole-chip draw —
     # the dominant consumer, though not wall power.
     apu_power_w: float | None = None
-    # Chip temperatures in °C, "GPU" (amdgpu edge) and "CPU" (k10temp Tctl), or None
-    # when neither sensor is readable. Both drivers load on every Strix Halo kernel, so
-    # they need no extra module, unlike the board's fan controller.
+    # Chip temperatures in °C, or None when no sensor is readable: "GPU" (amdgpu
+    # edge), "CPU" (the hottest k10temp core die, else Tdie) and, recorded but neither
+    # shown nor judged, "CPU Tctl" (see _cpu_temps_c). Both drivers load on every Strix
+    # Halo kernel, so they need no extra module, unlike the board's fan controller.
     temps_c: dict[str, float] | None = None
     # Bytes the iGPU has pinned out of system RAM through the amdgpu GTT (and the
     # small VRAM carveout), or None when the driver exposes no mem_info counters.
@@ -381,8 +382,6 @@ def read_apu_power_w(hwmon: Path = Path("/sys/class/hwmon")) -> float | None:
     return None
 
 
-# hwmon chip -> (the Ops label, the temp*_label to prefer). k10temp's Tctl is the
-# temperature the firmware throttles on; amdgpu's only sensor on an APU is "edge".
 def _read_c(path: Path) -> float | None:
     try:
         return round(int(path.read_text().strip()) / 1000, 1)
@@ -412,24 +411,41 @@ def _gpu_temp_c(chip: Path) -> float | None:
     return None
 
 
-def _cpu_temp_c(chip: Path) -> float | None:
-    """The hottest core die (Tccd*), else Tdie. Never Tctl: on this box's Ryzen AI Max+
-    395 it read a steady 98 °C, the chip's limit, at 5% load and 30 W while the GPU on
-    the same package read 36 °C (2026-12-29), so it is a control value, not a die
-    temperature."""
+def _cpu_temps_c(chip: Path) -> dict[str, float]:
+    """ "CPU" is the hottest core die (Tccd*), else Tdie. Tctl is kept apart as "CPU
+    Tctl": on this box's Ryzen AI Max+ 395 it read a steady 98 °C, the chip's limit, at
+    5% load and 30 W while the GPU on the same package read 36 °C (2026-12-29), so it
+    is not shown as the CPU's temperature or judged as heat. It is still recorded, in
+    case that reading turns out to be real."""
     inputs = _labeled_inputs(chip)
-    dies = [v for label, p in inputs if label.startswith("Tccd") and (v := _read_c(p))]
-    if dies:
-        return max(dies)
-    for label, path in inputs:
-        if label == "Tdie":
-            return _read_c(path)
-    return None
+    out: dict[str, float] = {}
+    dies = [
+        v
+        for label, p in inputs
+        if label.startswith("Tccd") and (v := _read_c(p)) is not None
+    ]
+    tdie = [
+        v for label, p in inputs if label == "Tdie" and (v := _read_c(p)) is not None
+    ]
+    if dies or tdie:
+        out["CPU"] = max(dies) if dies else tdie[0]
+    tctl = [
+        v for label, p in inputs if label == "Tctl" and (v := _read_c(p)) is not None
+    ]
+    if tctl:
+        out["CPU Tctl"] = tctl[0]
+    return out
 
 
+def _gpu_temps_c(chip: Path) -> dict[str, float]:
+    value = _gpu_temp_c(chip)
+    return {} if value is None else {"GPU": value}
+
+
+# hwmon chip name -> its readings. amdgpu's only sensor on an APU is "edge".
 _TEMP_CHIPS = {
-    "amdgpu": ("GPU", _gpu_temp_c),
-    "k10temp": ("CPU", _cpu_temp_c),
+    "amdgpu": _gpu_temps_c,
+    "k10temp": _cpu_temps_c,
 }
 
 
@@ -453,12 +469,13 @@ def read_temps_c(hwmon: Path = Path("/sys/class/hwmon")) -> dict[str, float] | N
             name = (chip / "name").read_text().strip()
         except OSError:
             continue
-        spec = _TEMP_CHIPS.get(name)
-        if spec is None or spec[0] in temps:
+        read = _TEMP_CHIPS.get(name)
+        if read is None:
             continue
-        value = spec[1](chip)
-        if value is not None and value > 0:
-            temps[spec[0]] = value
+        for key, value in read(chip).items():
+            # The first chip of a kind wins; 0 or below is a sensor not ready.
+            if key not in temps and value > 0:
+                temps[key] = value
     return temps or None
 
 

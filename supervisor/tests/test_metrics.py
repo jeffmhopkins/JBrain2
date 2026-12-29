@@ -309,10 +309,14 @@ def test_read_temps_takes_gpu_edge_and_the_hottest_core_die(tmp_path: Path) -> N
             },
         },
     )
-    assert host_metrics.read_temps_c(hwmon) == {"GPU": 52.0, "CPU": 57.4}
+    assert host_metrics.read_temps_c(hwmon) == {
+        "GPU": 52.0,
+        "CPU": 57.4,
+        "CPU Tctl": 61.2,
+    }
 
 
-def test_cpu_falls_back_to_tdie_and_never_shows_tctl(tmp_path: Path) -> None:
+def test_cpu_falls_back_to_tdie_and_keeps_tctl_apart(tmp_path: Path) -> None:
     # Tctl read a steady 98 °C (the chip's limit) at idle on the box: not a die.
     tdie = _hwmon_with_fans(
         tmp_path / "a",
@@ -326,7 +330,7 @@ def test_cpu_falls_back_to_tdie_and_never_shows_tctl(tmp_path: Path) -> None:
             }
         },
     )
-    assert host_metrics.read_temps_c(tdie) == {"CPU": 44.0}
+    assert host_metrics.read_temps_c(tdie) == {"CPU": 44.0, "CPU Tctl": 98.0}
     tctl_only = _hwmon_with_fans(
         tmp_path / "b",
         {
@@ -337,7 +341,8 @@ def test_cpu_falls_back_to_tdie_and_never_shows_tctl(tmp_path: Path) -> None:
             }
         },
     )
-    assert host_metrics.read_temps_c(tctl_only) is None
+    # Recorded, never as "CPU", so Ops shows no CPU heat it cannot trust.
+    assert host_metrics.read_temps_c(tctl_only) == {"CPU Tctl": 98.0}
 
 
 def test_gpu_falls_back_to_the_first_unlabeled_sensor(tmp_path: Path) -> None:

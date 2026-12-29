@@ -51,9 +51,9 @@ _LOG_STALE_S = 86400.0
 # box through the debug API.
 _HEX_ADDR = re.compile(r"0x[0-9a-fA-F]{12,}")
 
-# The chip temperature lines, in °C. Tctl sits in the low 90s through a long build on
-# this chip, so lower lines would turn the tile red on routine load; the firmware
-# throttles near 95-100.
+# The chip temperature lines, in °C: the firmware throttles near 95-100, and a lower
+# line would turn the tile red on a long build's routine heat. Tctl is never judged
+# (host_metrics keeps it as "CPU Tctl"): on this chip it reads the limit at idle.
 TEMP_WARN_C = 95.0
 TEMP_CRITICAL_C = 100.0
 
@@ -340,6 +340,8 @@ def sensor_findings(
 ) -> list[Finding]:
     findings: list[Finding] = []
     for chip, value in sorted((temps_c or {}).items()):
+        if chip.endswith("Tctl"):
+            continue
         # Rounded, as the vitals show it, so "95 °C hot" there always has a finding.
         if round(value) >= TEMP_WARN_C:
             findings.append(
