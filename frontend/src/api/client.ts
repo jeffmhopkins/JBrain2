@@ -3380,6 +3380,8 @@ export interface LocalModelInfo {
  * sessions float and none is a chat's. The server's other per-slot fields are not read. */
 export interface ContextSlot {
   used?: number | null;
+  /** The engine is reading or decoding in it; absent from an older server. */
+  busy?: boolean;
 }
 
 /** Gufo's shared KV pool as the Context sheet reads it. */

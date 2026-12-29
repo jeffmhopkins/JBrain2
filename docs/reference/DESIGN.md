@@ -2145,9 +2145,15 @@ local append with an amber "pending sync" chip until the outbox clears.
   chat's own prompt against its window. *Whole KV pool* reads Gufo's own gauges
   (`pool.engine_cache`, its `/metrics`; owner 2026-12-20: three helpers ran and the sheet showed
   only this chat): its sessions share one K/V block and an idle one keeps its prompt there
-  until a request needs the room, so the tile says how much is held and how much of that idle
-  sessions hold, and the pool bar is *Working* (violet), *Kept idle* (green) and *Free*; with
-  no gauges it falls back to the live `/slots` fill as *Working* and *Free*. Below, **Streams
+  until a request needs the room, so the tile says how much is held and how much of that is
+  running now, and the pool bar is *Running* (violet, the busy `/slots` fill), *Kept between
+  turns* (green, the rest of what is held) and *Free*; with no gauges it falls back to the live
+  `/slots` fill as *Running* and *Free*. Held less Gufo's reclaimable gauge is not what runs
+  (owner 2026-12-29: *Working 36k* with nothing in flight, beside a 389k chat): Gufo keeps a
+  small unreclaimable floor while idle, and its reclaimable gauge also counts room mapped past
+  a prompt's need, so the note under the bar says the kept part can exceed the listed streams
+  and that this chat's prompt can still be in it while it waits. A part of the pool never rounds up to
+  the pool's own size (*998k of 1M*, not *1M of 1M* beside 97%). Below, **Streams
   on this engine · last hour** lists every chat, helper, creature and job that ran on it
   (`pool.streams`, from the box's model-call record): this chat first (accent row, *this
   chat*), then its helpers (*helper*, named by their task), then everything else tagged by its
