@@ -1281,7 +1281,8 @@ button.chip-ask {
 
 /* ===== Hold-to-dictate (docs/mocks/hold-to-dictate/) =====
    Send and Stop take a hold as well as a tap, so neither may select text or raise the
-   long-press menu; the ring fills while held and closes when listening latches on. */
+   long-press menu; the ring shows a second into a hold and closes as it fires
+   (RING_DELAY_MS and RING_MS in DictationStrip.tsx). */
 .send-btn,
 .stop-btn {
   position: relative;
@@ -1302,7 +1303,7 @@ button.chip-ask {
   inset: 0;
   border-radius: 50%;
   border: 2px solid var(--steel);
-  animation: dictate-hold 500ms linear forwards;
+  animation: dictate-hold 400ms linear forwards;
 }
 
 @keyframes dictate-hold {

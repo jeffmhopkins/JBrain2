@@ -497,6 +497,48 @@ describe("useDictation", () => {
     expect(hook.result.current.state).toBe("listening");
   });
 
+  it("says it is opening from the start until the mic answers", async () => {
+    let grant: (s: unknown) => void = () => {};
+    Object.defineProperty(navigator, "mediaDevices", {
+      value: {
+        getUserMedia: () =>
+          new Promise((r) => {
+            grant = r;
+          }),
+      },
+      configurable: true,
+    });
+    const hook = renderHook(() => useDictation({ onText: vi.fn() }));
+    expect(hook.result.current.opening).toBe(false);
+    act(() => hook.result.current.start());
+    expect(hook.result.current.opening).toBe(true);
+    expect(hook.result.current.state).toBe("off");
+    await act(async () => grant({ getTracks: () => [{ stop: stopTrack }] }));
+    expect(hook.result.current.opening).toBe(false);
+    expect(hook.result.current.state).toBe("listening");
+  });
+
+  it("calls an open off on a pause before the mic answers, and lets the late stream go", async () => {
+    stopTrack.mockClear();
+    let grant: (s: unknown) => void = () => {};
+    Object.defineProperty(navigator, "mediaDevices", {
+      value: {
+        getUserMedia: () =>
+          new Promise((r) => {
+            grant = r;
+          }),
+      },
+      configurable: true,
+    });
+    const hook = renderHook(() => useDictation({ onText: vi.fn() }));
+    act(() => hook.result.current.start());
+    act(() => hook.result.current.pause());
+    expect(hook.result.current.opening).toBe(false);
+    await act(async () => grant({ getTracks: () => [{ stop: stopTrack }] }));
+    expect(stopTrack).toHaveBeenCalled();
+    expect(hook.result.current.state).toBe("off");
+  });
+
   it("closes a stream that arrives after the composer went away", async () => {
     stopTrack.mockClear();
     let grant: (s: unknown) => void = () => {};

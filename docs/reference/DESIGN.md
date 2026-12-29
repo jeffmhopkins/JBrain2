@@ -2229,12 +2229,18 @@ The one omnibox can be spoken into. *"If I hold down the send button, listen and
 turns on."* The mock predates the 2026-12-24 change below: where its spoken commands, command
 hint and mic-in-the-send-slot disagree with this section, this section wins.
 
-- **Starting.** A tap on send still only sends. Held for half a second (`HOLD_MS`), a
-  steel ring fills round it, the phone buzzes once and listening latches on, so the finger can
-  let go; held again, it turns listening off, leaving the words in the box unsent (owner,
-  2026-12-24). Send therefore stays live on an empty box wherever the browser can record
-  (`aria-disabled` and dimmed, not `disabled`). While a turn streams, Stop takes the same hold:
-  a tap still stops, a hold turns dictating on or off.
+- **Starting.** A tap on send still only sends. Held, send shows the mic beside it and
+  never starts listening (owner, 2026-12-29: *"I don't want the dictation button automatically
+  enabled. I just want it to hide and show the dictation button when I hold the send"*); held
+  again, it hides the mic, turning listening off if it was on and leaving the words in the box
+  unsent. Whether the mic shows is kept per device. Nothing shows for the first second of a
+  press (`RING_DELAY_MS`), so a normal send never flashes a ring (owner, 2026-12-29); then a
+  steel ring fills round it over `RING_MS`, the phone buzzes once and the hold fires. A tap on
+  the plain mic starts listening, and the mic turns to the listening disc at the tap, before
+  the phone has opened the microphone (owner, 2026-12-29: *"this weird delay"*); a tap while
+  it is still opening calls the open off. Send therefore stays live on an empty box wherever
+  the browser can record (`aria-disabled` and dimmed, not `disabled`). While a turn streams,
+  Stop takes the same hold: a tap still stops, a hold shows or hides the mic.
 - **Listening.** The box takes a steel edge and glow, and the mic says the rest, as the phone
   keyboard's does (owner, 2026-12-27: *"operate the same as my keyboard does. with the border
   that reacts to sound? and then we can remove that line that's above it"*). There is no strip
@@ -2247,7 +2253,7 @@ hint and mic-in-the-send-slot disagree with this section, this section wins.
   in the original spot"*), so a tap still sends and listening carries on (the send waits for
   the phrase being spoken and any still at the box, so the last words go with it); the filled
   mic sits just to its left (to the left of Stop while a turn streams) as listening's switch,
-  and holding Send again turns listening off.
+  and holding Send again hides it, turning listening off.
 - **Words land a phrase at a time, at the caret.** The phone cuts the mic at each ~0.7 s
   pause and the box transcribes each phrase (`POST /api/dictate`, Parakeet or whisper per
   Settings), so audio never leaves the box. A phrase goes where the caret is: a selection or a
@@ -2313,7 +2319,7 @@ whatever is on screen, not the app.
   not staged until the screen above is tapped; then it is `screen.jpg`, with the box's own ✕ and
   *Mark up* chips. The mic sits beside
   Send but off (`micAlways`: a plain icon like the paperclip, a tap to start listening, the filled
-  steel mic only while it listens); holding Send dictates as it does everywhere.
+  steel mic only while it listens). As the mic always shows here, holding Send does nothing.
 - **No snapshot says why** in the box's own placeholder, the only place left for it: *No
   screenshot: Android didn't share the screen. Ask anyway…*, or that the app blocks them, or that
   it came too late. Nothing when the page was opened without a hold.
