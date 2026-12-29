@@ -27,6 +27,8 @@ from jbrain.config import Settings
 from jbrain.minecraft import bot as mc_bot
 from jbrain.minecraft import botbrain, markers, scans, timeline, travel, visited
 from jbrain.minecraft import client as mc
+from jbrain.minecraft import textures as mc_textures
+from jbrain.storage import BlobStore
 
 router = APIRouter(prefix="/debug/minecraft")
 
@@ -496,6 +498,8 @@ class BotLookIn(BaseModel):
     camera: Literal["pov", "chase"] = "pov"
     # The box's sizes (the wrapper checks them); unset ones take the pack's defaults.
     args: dict[str, int] = Field(default_factory=dict, max_length=5)
+    # Off draws the view's flat colors even where the box has Bedrock's textures.
+    textures: bool = True
 
 
 @router.post("/bot/look")
@@ -508,8 +512,36 @@ async def minecraft_bot_look(
     request.state.debug_detail = f"minecraft bot look {body.camera}"
     await mc_bot.bot_world(settings)
     view = await mc_bot.look(settings, body.args)
-    png = await mc_bot.picture(view, body.camera)
-    return Response(png, media_type="image/png")
+    atlas = await mc_textures.atlas(settings, _texture_blobs(request)) if body.textures else None
+    png = await mc_bot.picture(view, body.camera, atlas=atlas)
+    return Response(png, media_type="image/png", headers={"X-Textured": "1" if atlas else "0"})
+
+
+def _texture_blobs(request: Request) -> BlobStore:
+    return cast(BlobStore, request.app.state.blob_store.namespace(mc_textures.NAMESPACE))
+
+
+@router.get("/bot/textures")
+async def minecraft_bot_textures(
+    request: Request, settings: SettingsDep, _p: DebugDep
+) -> dict[str, Any]:
+    """The camera's Bedrock textures as the sidecar keeps them (§B3): `state` `ok`,
+    `fetching`, `failed` or `missing`, the pinned tag, the set's digest and the last
+    error. Without them the camera draws flat colors."""
+    request.state.debug_detail = "minecraft bot textures"
+    status = await _sidecar(settings, "GET", "/status")
+    return cast(dict[str, Any], status.get("textures") or {"state": "missing"})
+
+
+@router.post("/bot/textures")
+async def minecraft_bot_textures_fetch(
+    request: Request, settings: SettingsDep, _p: DebugDep
+) -> dict[str, Any]:
+    """Fetch the pinned texture set again, in the background (about 160 MB from GitHub,
+    a megabyte kept); poll `GET /bot/textures`. The sidecar also fetches it on its own
+    start when it has none."""
+    request.state.debug_detail = "minecraft bot textures fetch"
+    return await _sidecar(settings, "POST", "/bot/textures", json={})
 
 
 # A push's files, as the sidecar takes them: plain scripts in the pack's scripts/ folder.

@@ -3220,3 +3220,49 @@ def test_the_bot_routes(monkeypatch: pytest.MonkeyPatch) -> None:
         assert code == 409 and "isn't installed" in got["detail"]
     finally:
         httpd.shutdown()
+
+
+def test_the_texture_routes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    import urllib.error
+    import urllib.request
+
+    textures = sys.modules["textures"]
+    httpd, _get = _serve(monkeypatch, "s3cret")
+    base = f"http://127.0.0.1:{httpd.server_port}"
+
+    def call(path: str, body: dict[str, Any] | None = None) -> tuple[int, bytes]:
+        data = json.dumps(body).encode() if body is not None else None
+        req = urllib.request.Request(
+            base + path, data=data, headers={"Authorization": "Bearer s3cret"}
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                return resp.status, resp.read()
+        except urllib.error.HTTPError as exc:
+            return exc.code, exc.read()
+
+    try:
+        rig = server.RIG
+        assert rig is not None
+        started: list[bool] = []
+        rig.textures = textures.Textures(tmp_path / "textures")
+        monkeypatch.setattr(rig.textures, "_fetch", lambda: started.append(True))
+        code, body = call("/bot/textures")
+        assert code == 404 and b"POST /bot/textures" in body
+        assert json.loads(call("/status")[1])["textures"]["state"] == "missing"
+        code, body = call("/bot/textures", {})
+        assert code == 200 and json.loads(body)["state"] in ("fetching", "missing")
+        for th in threading.enumerate():
+            if th.name == "textures":
+                th.join(5)
+        assert started == [True]
+        (tmp_path / "textures").mkdir()
+        (tmp_path / "textures" / textures.BUNDLE).write_bytes(b"PK zip")
+        (tmp_path / "textures" / textures.META).write_text(
+            json.dumps({"tag": textures.TAG, "sha256": "ab", "files": 1})
+        )
+        code, body = call("/bot/textures")
+        assert code == 200 and body == b"PK zip"
+        assert json.loads(call("/status")[1])["textures"]["state"] == "ok"
+    finally:
+        httpd.shutdown()

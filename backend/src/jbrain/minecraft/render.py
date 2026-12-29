@@ -4,8 +4,9 @@ draws a `look`'s view, the box of blocks the bot read around itself, as a pictur
 The game server has no camera and Bedrock has no Linux client, so the box draws its own
 frames. Two cameras: `pov` from the bot's eyes along its facing, and `chase` behind and
 above it, pulled in to open air underground and with what stands between it and the
-bot cut away, so a strip mine shows the bot, not stone. Faces are flat-shaded in the colors
-the wrapper sent with the view (textures are B3b).
+bot cut away, so a strip mine shows the bot, not stone. Faces are drawn with Bedrock's own
+block textures where the box has them (`textures.Atlas`), and in the flat colors the
+wrapper sent with the view where it doesn't.
 
 All of it is numpy over every pixel at once: each ray steps through the grid (DDA) until
 it meets a solid block or leaves the box, where it draws sky or ground. It runs off the
@@ -21,6 +22,8 @@ from typing import Any
 
 import numpy as np
 from PIL import Image
+
+from jbrain.minecraft.textures import SIZE, Atlas
 
 POV_SIZE = (384, 216)
 CHASE_SIZE = (640, 360)
@@ -310,10 +313,47 @@ def cast(
     )
 
 
-def render(view: dict[str, Any], kind: str = "pov") -> Image.Image:
+def _face_textures(view: dict[str, Any], g: Grid, atlas: Atlas | None) -> np.ndarray:
+    """Per color table entry, its (top, side, bottom) atlas indexes, -1 for flat color."""
+    out = np.full((len(g.colors), 3), -1, np.int64)
+    if atlas is None:
+        return out
+    for i, name in enumerate(view["p"]):
+        got = atlas.lookup(name)
+        if got is not None:
+            out[i] = got
+    return out
+
+
+def _texels(
+    atlas: Atlas,
+    faces: np.ndarray,
+    hit: np.ndarray,
+    axis: np.ndarray,
+    sign: np.ndarray,
+    frac: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Each pixel's texel and whether it has one. Tops and bottoms are laid on x and z,
+    sides on the face's own horizontal axis and y, upright and left to right as one faces
+    them, so a furnace's front isn't drawn mirrored on half its sides."""
+    face = np.where(axis == 1, np.where(sign < 0, 0, 2), 1)
+    ti = faces[np.clip(hit, 0, None), face]
+    has = (hit >= 0) & (ti >= 0)
+    fx, fy, fz = frac[..., 0], frac[..., 1], frac[..., 2]
+    u = np.where(axis == 0, np.where(sign < 0, 1 - fz, fz), np.where(sign > 0, 1 - fx, fx))
+    v = np.where(axis == 1, fz, 1 - fy)
+    ui = np.clip((u * SIZE).astype(np.int64), 0, SIZE - 1)
+    vi = np.clip((v * SIZE).astype(np.int64), 0, SIZE - 1)
+    tex = atlas.tex[np.clip(ti, 0, None), vi, ui] if len(atlas.tex) else np.zeros((*hit.shape, 3))
+    return tex.astype(np.float32), has
+
+
+def render(view: dict[str, Any], kind: str = "pov", atlas: Atlas | None = None) -> Image.Image:
+    """A view as a picture from `camera`, textured where `atlas` has a block's faces."""
     if kind not in ("pov", "chase"):
         raise ValueError("camera is pov or chase")
     g = grid(view)
+    faces = _face_textures(view, g, atlas)
     eye, forward, bot_dist = camera(g, view, kind)
     # A wall at its back and a roof at its head leave the chase camera inside the bot's
     # own cells: then it draws from there without the body in the way.
@@ -337,8 +377,14 @@ def render(view: dict[str, Any], kind: str = "pov") -> Image.Image:
     # An edge on either of the face's own two axes (the hit axis is always at 0 or 1).
     ax = np.arange(3)[None, None, :] != axis[..., None]
     edge = np.any(near & ax, axis=-1)
+    color = g.colors[np.clip(hit, 0, None)]
+    if atlas is not None:
+        tex, has = _texels(atlas, faces, hit, axis, sign, frac)
+        color = np.where(has[..., None], tex, color)
+        # A texture shows its own block's size; the darker edge is for flat colors.
+        edge &= ~has
     side = np.where(edge, side * EDGE_LIGHT, side)
-    base = g.colors[np.clip(hit, 0, None)] * (side * light)[..., None]
+    base = color * (side * light)[..., None]
     fog = 1 - np.exp(-FOG * np.where(got, dist, 0))
     shaded = base * (1 - fog[..., None]) + sky * fog[..., None]
     out = np.where(got[..., None], shaded, out)
@@ -346,8 +392,10 @@ def render(view: dict[str, Any], kind: str = "pov") -> Image.Image:
     return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8), "RGB")
 
 
-def render_bytes(view: dict[str, Any], kind: str = "pov", fmt: str = "PNG") -> bytes:
-    img = render(view, kind)
+def render_bytes(
+    view: dict[str, Any], kind: str = "pov", fmt: str = "PNG", atlas: Atlas | None = None
+) -> bytes:
+    img = render(view, kind, atlas)
     buf = io.BytesIO()
     img.save(buf, fmt, **({"quality": 85} if fmt == "JPEG" else {}))
     return buf.getvalue()

@@ -52,6 +52,7 @@ COPY deploy/minecraft/server.py ./server.py
 COPY deploy/minecraft/worlds.py ./worlds.py
 COPY deploy/minecraft/botapi.py ./botapi.py
 COPY deploy/minecraft/botverbs.py ./botverbs.py
+COPY deploy/minecraft/textures.py ./textures.py
 COPY deploy/minecraft/leveldb.py ./leveldb.py
 COPY deploy/minecraft/mapping.py ./mapping.py
 COPY deploy/minecraft/blocks.py ./blocks.py
