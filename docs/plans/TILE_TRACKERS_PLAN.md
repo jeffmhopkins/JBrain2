@@ -41,12 +41,13 @@ Ringing also needs the key, because the Tile authenticates commands against it.
   latest row while it comes within 15 minutes and 150 m of it; otherwise it opens a new one, so an
   arrive/leave alert for a widget or a watch (`WIDGETS_PLAN.md`) is a row opening or closing. The
   table takes the location firewall: only a full owner reads or writes it, and the isolation test is
-  `tests/integration/test_tile_sightings_rls.py`. The box listens for 12 s every 2 minutes through
-  the supervisor's scan, and only once a Tile is linked and the location switch allows it; a busy
-  radio or a scan that fails is skipped. Only the owner's matched Tiles are stored. `GET
-  /api/tile-trackers` now fills `last_heard`, `signal` (while heard in the last 5 minutes) and
-  `recent` (the last 5 visits). Unlinking deletes every sighting. Jerv reads them with `where_are_my_tiles`
-  (2026-12-28), one of its location reads behind the chat's Location switch
+  `tests/integration/test_tile_sightings_rls.py`. The box listens all the time, 20 s scans back to
+  back through the supervisor's scan, standing aside while a ring holds the radio (owner,
+  2026-12-28; it was 12 s every 2 minutes), and only once a Tile is linked and the location switch
+  allows it; a busy radio or a scan that fails is skipped. Only the owner's matched Tiles are
+  stored. `GET /api/tile-trackers` now fills `last_heard`, `signal` (while heard in the last 5
+  minutes) and `recent` (the last 5 visits). Unlinking deletes every sighting. Jerv reads them with
+  `where_are_my_tiles` (2026-12-28), one of its location reads behind the chat's Location switch
   (`agent/location_pass.py`), and a Brain chat by its `location` scope: names and times, never a
   coordinate, and no card. Built.
 - **T3 ✅ The phone.** Settings → Connections → Tile shows **Listen with this phone too** inside the
@@ -58,8 +59,11 @@ Ringing also needs the key, because the Tile authenticates commands against it.
   advert (at most one a minute per advert) is queued with the phone's last fix and sent after the
   fixes to `POST /api/locations/app/tiles`, which takes the same phone key and guards as the fixes
   route. The phone holds no keys: the box matches each advert against the owner's and drops the
-  rest, records `phone` sightings, and drops a hearing from while the switch was off. A fix more than
-  15 minutes from the hearing places it as "Near your phone" rather than at a stale spot. Built.
+  rest, records `phone` sightings, and drops a hearing from while the switch was off. When the fix it
+  came with is missing or over a minute off, the hearing takes the phone's own stored fix nearest it
+  in time instead (the fixes land first), so a Tile carried around sits where the phone is (owner,
+  2026-12-28). With no fix within 15 minutes either way it is "Near your phone" rather than at a
+  stale spot. Built.
 - **T4 🟡 Ring.** From the box, built (2026-12-28): Jerv's `ring_tile`, a **Ring** button beside each
   Tile in Settings → Connections → Tile (`POST /api/tile-trackers/{id}/ring`), and the debug
   console's `POST /api/debug/ble/ring`, all through `tile_trackers/ring.py`. It scans 8 s to find
@@ -92,18 +96,19 @@ Ringing also needs the key, because the Tile authenticates commands against it.
   of the owner's linked Tiles as who arrives or leaves (`place_tile_uuid`, migration 0409; the Tasks
   screen's **Who** picker). `tile_trackers/places.py` keeps each Tile's inside/outside per saved
   place in `app.tile_place_state` (location firewall, isolation test
-  `tests/integration/test_tile_place_alerts_pg.py`) and emits a `location.tile_transition` event
-  per crossing, a type of its own so the phone's dwell history never reads a Tile as a device. A
-  placed hearing inside a subject-less fence is an arrival and one past its 50 m buffer a departure;
-  a fix worse than 100 m says nothing. The box knows no location of its own, so it stands at the
-  saved place named Home: its hearings carry Home's center (accuracy: Home's radius) so home Tiles
-  show on the map (Tiles within 15 m of each other share one square, every name listed beside
-  it and each name its own tap target), and they put the Tile at Home and outside every other place. Silence is a
-  departure only from Home, and only after 20 minutes of a box that kept scanning (a gap in its
-  scans restarts the count, and a Tile the scan heard is never gone); elsewhere silence just means
-  the phone walked away. A hearing older than a Tile's state at a place (a phone's backlog) changes
-  nothing. The crossing events are for a full owner alone (a restrictive policy on `app.events`),
-  as the table is. The run is told which Tile moved. Places other than Home need the phone's
-  hearings (T3). Built.
+  `tests/integration/test_tile_place_alerts_pg.py`) and emits a `location.tile_transition` event per
+  crossing, a type of its own so the phone's dwell history never reads a Tile as a device. A placed
+  hearing inside a subject-less fence is an arrival and one past its 50 m buffer a departure; a fix
+  worse than 100 m says nothing. The box knows no location of its own, so it stands at the saved
+  place named Home: its hearings carry Home's center (accuracy: Home's radius) so home Tiles show on
+  the map (Tiles within 15 m of each other share one square, every name listed beside it and each
+  name its own tap target), and they put the Tile at Home and outside every other place. Silence is
+  a departure only from Home, and only after 10 minutes of a box that kept scanning (20 before it
+  listened all the time: the faintest Tile, at -83 dBm, went 15 to 27 minutes unheard by the
+  two-minute scans) (a gap in its scans restarts the count, and a Tile the scan heard is never
+  gone); elsewhere silence just means the phone walked away. A hearing older than a Tile's state at
+  a place (a phone's backlog) changes nothing. The crossing events are for a full owner alone (a
+  restrictive policy on `app.events`), as the table is. The run is told which Tile moved. Places
+  other than Home need the phone's hearings (T3). Built.
 
 The location screen launcher's design for Tiles is mocked separately before it is built.

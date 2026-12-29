@@ -20,7 +20,13 @@ from jbrain.api import debug, tile_settings
 from jbrain.api.deps import PrincipalInfo
 from jbrain.db.session import SessionContext
 from jbrain.tile_trackers import ids
-from jbrain.tile_trackers.ring import RING_SECONDS, RingOutcome, TileRinger, outcome_text
+from jbrain.tile_trackers.ring import (
+    BUSY_TRIES,
+    RING_SECONDS,
+    RingOutcome,
+    TileRinger,
+    outcome_text,
+)
 
 KEY = base64.b64encode(bytes(range(16))).decode()
 UUID = "0011223344556677"
@@ -113,12 +119,12 @@ async def test_a_busy_radio_is_waited_out_then_given_up_on() -> None:
     sup = _Supervisor(
         {
             "/ble/scan": [_r(409), _r(200, SCAN)],
-            "/ble/ring": [_r(409)] * 6,
+            "/ble/ring": [_r(409)] * BUSY_TRIES,
         }
     )
     out = await _ringer(sup).ring(OWNER, UUID)
     assert out.status == "busy" and "busy" in outcome_text(out)
-    assert [p for p, _ in sup.calls] == ["/ble/scan"] * 2 + ["/ble/ring"] * 6
+    assert [p for p, _ in sup.calls] == ["/ble/scan"] * 2 + ["/ble/ring"] * BUSY_TRIES
 
 
 @pytest.mark.parametrize(
@@ -208,7 +214,7 @@ class _FakeRinger:
 ROWS = [
     ROW,
     {"tile_uuid": "b", "name": "Jeff's Wallet", "archetype": "", "auth_key": KEY},
-    {"tile_uuid": "c", "name": "Sammy's Keys", "archetype": "", "auth_key": KEY},
+    {"tile_uuid": "c", "name": "Tamsin's Keys", "archetype": "", "auth_key": KEY},
 ]
 
 
@@ -239,7 +245,7 @@ async def test_an_ambiguous_or_unknown_name_rings_nothing_and_lists_them(tile: s
     ringer = _FakeRinger(ROWS)
     out = await _tool(ringer)({"tile": tile}, _ctx())
     assert isinstance(out, ToolOutput) and out.failed and ringer.rung == []
-    assert "Jeff's Keys, Jeff's Wallet, Sammy's Keys" in str(out)
+    assert "Jeff's Keys, Jeff's Wallet, Tamsin's Keys" in str(out)
 
 
 async def test_only_the_owner_rings() -> None:

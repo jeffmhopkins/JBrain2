@@ -479,7 +479,7 @@ from jbrain.tasks.scheduler import _owner_principal_id, run_tasks_loop
 from jbrain.theme_backgrounds import NIGHTLY_SPEC as THEME_BACKGROUNDS_SPEC
 from jbrain.theme_backgrounds import BackgroundPainter, SqlPictureRows
 from jbrain.theme_store import ThemeStore
-from jbrain.tile_trackers.listener import BoxListener, run_tile_listener_loop
+from jbrain.tile_trackers.listener import BoxListener, RadioHold, run_tile_listener_loop
 from jbrain.tile_trackers.places import TilePlaces, home_spot
 from jbrain.tile_trackers.ring import TileRinger
 from jbrain.tile_trackers.sightings import SqlSightings
@@ -2170,6 +2170,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             lambda: getattr(app.state, "supervisor_client", None),
             settings.supervisor_token,
         )
+        # A debug scan's claim on the radio, which the always-on listener stands aside for.
+        app.state.tile_radio_hold = RadioHold()
         app.state.agent_registry = build_registry(
             app.state.search_service,
             app.state.notes_repo,
@@ -3116,9 +3118,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             engine_api.HttpSupervisor(app.state.supervisor_client, settings.supervisor_token),
         )
 
-        # The box listening for the owner's Tiles (TILE_TRACKERS_PLAN.md T2): a short scan
-        # every couple of minutes, idle until a Tile is linked or while the location
-        # switch is off. Built here because it scans through the supervisor client above.
+        # The box listening for the owner's Tiles (TILE_TRACKERS_PLAN.md T2): scan after
+        # scan, standing aside while a ring holds the radio, idle until a Tile is linked or
+        # while the location switch is off. Built here because it scans through the
+        # supervisor client above.
         async def _tile_owner() -> SessionContext | None:
             pid = await owner_principal_id(maker)
             return None if pid is None else SessionContext(principal_id=pid, principal_kind="owner")
@@ -3136,6 +3139,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     owner_ctx=_tile_owner,
                     allowed=_tile_allowed,
                     spot=lambda ctx: home_spot(maker, ctx),
+                    paused=lambda: app.state.tile_ringer.busy() or app.state.tile_radio_hold.held(),
                 )
             )
         )

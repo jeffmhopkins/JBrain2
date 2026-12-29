@@ -31,7 +31,10 @@ log = structlog.get_logger()
 TILE_TRANSITION = "location.tile_transition"
 EXIT_BUFFER_M = 50.0
 ACCURACY_GATE_M = 100.0
-AWAY_AFTER = timedelta(minutes=20)
+# The box now listens all the time, so a Tile at home is heard every scan or so; the owner's
+# faintest Tile, at -83 dBm, still went 15 to 27 minutes unheard by the old two-minute
+# scans (2026-12-28), so this keeps a wide margin over a few missed scans.
+AWAY_AFTER = timedelta(minutes=10)
 # As the location screen and the dwell tools resolve "home" (api/locations.py `_HOME_NAMES`).
 HOME_NAMES = ("home",)
 

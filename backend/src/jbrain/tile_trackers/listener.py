@@ -1,6 +1,9 @@
 """The box listening for the owner's Tiles in the background (TILE_TRACKERS_PLAN.md T2).
 
-Every `INTERVAL` it asks the supervisor for a short Bluetooth scan, matches each Tile advert
+It listens all the time: scan after scan of `SCAN_SECONDS` through the supervisor, pausing
+only while a ring holds the radio (owner, 2026-12-28: a Tile at home is placed in seconds and
+its leaving seen within minutes, where a short scan every two minutes took up to 20). It
+matches each Tile advert
 against the owner's keys, and records the owner's Tiles as `box` sightings. Nothing else is
 kept: an advert that matches no key is dropped here, before any write. It does nothing until
 a Tile is linked, and nothing while the owner's location switch is off or paused, the same
@@ -10,7 +13,8 @@ switch that stops their phone's fixes.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol, cast
 
@@ -24,12 +28,40 @@ from jbrain.tile_trackers.sightings import Heard, SqlSightings
 
 log = structlog.get_logger()
 
-INTERVAL = 120.0
-SCAN_SECONDS = 12
+# The breath between one scan and the next; each scan is its own helper container.
+INTERVAL = 2.0
+# With nothing to scan for (no Tile linked, the switch off, a ring under way) it checks
+# again this often instead.
+IDLE = 60.0
+# After a start, which is usually an update's restart: the radio can wait for it.
+FIRST_WAIT = 60.0
+SCAN_SECONDS = 20
 BOX_PLACE = "Near the box"
-NO_RADIO_REST = 30
-# A scan this long after the last one means the box stopped listening in between.
-LISTEN_GAP = timedelta(seconds=2 * INTERVAL + 60)
+# No adapter, or it would not start: looking again every scan would find the same, while a
+# passing hiccup (a helper that timed out) shouldn't cost long.
+NO_RADIO_REST = timedelta(minutes=15)
+# A scan this long after the last one means the box stopped listening in between, so the
+# silence before it says nothing (a ring holds it for half a minute, two at worst).
+LISTEN_GAP = timedelta(minutes=3)
+
+
+class RadioHold:
+    """Someone else wants the radio (the debug console's scan): the listener stands aside
+    for as long as any claim is held, so a scan from it gets the next turn."""
+
+    def __init__(self) -> None:
+        self._claims = 0
+
+    def held(self) -> bool:
+        return self._claims > 0
+
+    @contextmanager
+    def claim(self) -> Iterator[None]:
+        self._claims += 1
+        try:
+            yield
+        finally:
+            self._claims -= 1
 
 
 class _Store(Protocol):
@@ -48,6 +80,7 @@ class BoxListener:
         allowed: Callable[[SessionContext, datetime], Awaitable[bool]],
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
         spot: Callable[[SessionContext], Awaitable[Spot | None]] | None = None,
+        paused: Callable[[], bool] = lambda: False,
     ):
         self._store = store
         self._sightings = sightings
@@ -57,7 +90,11 @@ class BoxListener:
         self._allowed = allowed
         self._now = now
         self._spot = spot
-        self._rest = 0
+        self._paused = paused
+        self._rest_until: datetime | None = None
+        # Whether to try again soon: after a scan, and while a ring or another scan holds
+        # the radio (so listening resumes as it ends); the loop idles otherwise.
+        self.scanned = False
         # When the scans last ran unbroken from: silence before it isn't evidence of a Tile
         # leaving home (TilePlaces.box_silence). None until the first scan completes.
         self._last_scan: datetime | None = None
@@ -65,23 +102,26 @@ class BoxListener:
 
     async def tick(self) -> int:
         """One scan; how many of the owner's Tiles it recorded."""
+        self.scanned = False
+        if self._paused():
+            self.scanned = True
+            return 0
         ctx = await self._owner_ctx()
         if ctx is None:
             return 0
-        if self._rest:
-            self._rest -= 1
+        if self._rest_until is not None and self._now() < self._rest_until:
             return 0
         linked = await self._store.tile_trackers(ctx)
         if not linked or not await self._allowed(ctx, self._now()):
             return 0
         scan = await self._scan()
+        self.scanned = scan is not None
         if scan is None:
             return 0
         if scan.get("ok") is False:
-            # No adapter, or it would not start: a helper container every two minutes would
-            # find the same, so rest for an hour before looking again.
             log.info("tile_listener.no_radio", error=str(scan.get("error", ""))[:200])
-            self._rest = NO_RADIO_REST
+            self._rest_until = self._now() + NO_RADIO_REST
+            self.scanned = False
             return 0
         # An unlink during the scan forgets every sighting; this scan must not undo it.
         linked = await self._store.tile_trackers(ctx)
@@ -138,11 +178,17 @@ class BoxListener:
         return cast(dict[str, Any], body) if isinstance(body, dict) else None
 
 
-async def run_tile_listener_loop(listener: BoxListener, *, interval: float = INTERVAL) -> None:
-    # Wait first: a start is usually an update restart, and the radio can wait for it.
+async def run_tile_listener_loop(
+    listener: BoxListener,
+    *,
+    interval: float = INTERVAL,
+    idle: float = IDLE,
+    first_wait: float = FIRST_WAIT,
+) -> None:
+    await asyncio.sleep(first_wait)
     while True:
-        await asyncio.sleep(interval)
         try:
             await listener.tick()
         except Exception as exc:  # noqa: BLE001 — the loop outlives every scan
             log.warning("tile_listener.tick_error", error=repr(exc))
+        await asyncio.sleep(interval if listener.scanned else idle)

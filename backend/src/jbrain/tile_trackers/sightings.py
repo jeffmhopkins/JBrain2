@@ -29,7 +29,8 @@ Source = Literal["box", "phone", "network"]
 
 VISIT_GAP = timedelta(minutes=15)
 SAME_PLACE_M = 150.0
-# "Near the box or the phone right now": the listener scans every couple of minutes.
+# "Near the box or the phone right now": the box hears a Tile at home every scan or so, the
+# phone sends what it heard about once a minute.
 LIVE_FOR = timedelta(minutes=5)
 RECENT = 5
 
