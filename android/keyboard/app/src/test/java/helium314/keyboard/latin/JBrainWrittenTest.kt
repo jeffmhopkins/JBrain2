@@ -68,45 +68,59 @@ class JBrainWrittenTest {
         assertEquals(20_000L, JBrainVoice.noteMs("x".repeat(500)))
     }
 
+    private fun JBrainVoice.Companion.SentWith.lands(listen: Int, text: String, now: Long) = forPhrase(listen, text, now).text
+
     @Test fun aSentMessageTakesItsLatePhraseWithIt() {
         val sent = JBrainVoice.Companion.SentWith()
-        assertFalse(sent.drops(1, "Anything.", 0))
+        assertEquals("Anything.", sent.lands(1, "Anything.", 0))
         sent.sent(1, "see you at", 2, 1_000)
         // An earlier phrase still out lands first, then the one whose live words went.
-        assertTrue(sent.drops(1, "Okay.", 1_500))
-        assertTrue(sent.drops(1, "See you at six.", 2_000))
+        assertNull(sent.lands(1, "Okay.", 1_500))
+        assertNull(sent.lands(1, "See you at.", 2_000))
         // The next phrase is the next message's.
-        assertFalse(sent.drops(1, "Thanks.", 2_500))
+        assertEquals("Thanks.", sent.lands(1, "Thanks.", 2_500))
+    }
+
+    @Test fun speechThatCarriesOnPastTheSendGoesInTheNextMessage() {
+        val sent = JBrainVoice.Companion.SentWith()
+        sent.sent(1, "The bakery is out of rye so I got the seeded loaf", 0, 0)
+        // Live guesses of the same phrase show only what came after.
+        assertEquals("", sent.forLive(1, "The bakery is out of rye so I got the seeded loaf", 100))
+        assertEquals("and some butter", sent.forLive(1, "The bakery is out of rye so I got the seeded loaf and some butter", 200))
+        // Its final hearing, punctuated and with a word heard differently, lines up all the same.
+        assertEquals(
+            "And some butter.",
+            sent.lands(1, "The bakery's out of rye, so I got the seeded loaf. And some butter.", 300),
+        )
+        assertEquals("Next.", sent.lands(1, "Next.", 400))
+    }
+
+    @Test fun afterSentFindsWhatCameAfter() {
+        assertEquals("then home.", JBrainVoice.afterSent("going to the store", "Going to the store, then home."))
+        assertEquals("", JBrainVoice.afterSent("going to the store", "Going to the store."))
+        assertEquals("then home", JBrainVoice.afterSent("gonna go to the store", "going to go to the store then home"))
+        assertNull(JBrainVoice.afterSent("going to the store", "Something else entirely."))
     }
 
     @Test fun aSentMessageLetsGoAfterAWhileOrAFew() {
         val late = JBrainVoice.Companion.SentWith()
         late.sent(1, "see you", 1, 0)
-        assertFalse(late.drops(1, "See you.", 60_000))
+        assertEquals("See you.", late.lands(1, "See you.", 60_000))
         val many = JBrainVoice.Companion.SentWith()
         many.sent(1, "see you", 1, 0)
-        repeat(3) { assertTrue(many.drops(1, "Other.", 100)) }
-        assertFalse(many.drops(1, "Other.", 200))
+        repeat(3) { assertNull(many.lands(1, "Other.", 100)) }
+        assertEquals("Other.", many.lands(1, "Other.", 200))
     }
 
     @Test fun anotherListeningsPhrasesAreItsOwn() {
         val sent = JBrainVoice.Companion.SentWith()
         sent.sent(1, "see you", 1, 0)
         // The mic started again in the next field: its words land.
-        assertFalse(sent.drops(2, "Hello.", 100))
-        assertFalse(sent.drops(1, "See you.", 200))
+        assertEquals("Hello.", sent.lands(2, "Hello.", 100))
+        assertEquals("See you.", sent.lands(1, "See you.", 200))
         sent.sent(3, "see you", 1, 0)
         sent.reset()
-        assertFalse(sent.drops(3, "See you.", 100))
-    }
-
-    @Test fun aSendWithNoLiveWordsTakesThePhrasesStillOut() {
-        val sent = JBrainVoice.Companion.SentWith()
-        sent.sent(1, "", 2, 0)
-        assertTrue(sent.drops(1, "One.", 100))
-        assertTrue(sent.active(100))
-        assertTrue(sent.drops(1, "Two.", 200))
-        assertFalse(sent.drops(1, "Next message.", 300))
+        assertEquals("See you.", sent.lands(3, "See you.", 100))
     }
 
     @Test fun anEmptiedBoxIsOneThatWasSent() {
