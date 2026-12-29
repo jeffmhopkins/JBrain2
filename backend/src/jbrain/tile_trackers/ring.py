@@ -26,8 +26,9 @@ Status = Literal["rang", "not_heard", "busy", "limited", "no_radio", "failed", "
 
 FIND_SECONDS = 8
 RING_SECONDS = 8
-# The listener holds the radio about 15 s every 2 minutes: a ring that lands on it waits.
-BUSY_TRIES = 6
+# The listener scans 20 s at a time, back to back, and stands aside once a ring begins: a
+# ring that lands mid-scan waits that one out (a slow box's helper can take 40 s).
+BUSY_TRIES = 9
 BUSY_WAIT_S = 6.0
 # A ring is a sound in the house and holds the radio for half a minute, and Jerv reads web
 # pages that could ask for one: a few an hour is all finding things needs.
@@ -71,6 +72,10 @@ class TileRinger:
 
     async def linked(self, ctx: SessionContext) -> list[dict[str, str]]:
         return await self._store.tile_trackers(ctx)
+
+    def busy(self) -> bool:
+        """A ring holds the radio: the box's listener stands aside until it ends."""
+        return self._lock.locked()
 
     async def ring(
         self, ctx: SessionContext, tile_uuid: str, *, volume: str = "high"
