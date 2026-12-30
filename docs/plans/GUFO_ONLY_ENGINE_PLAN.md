@@ -1,6 +1,6 @@
 # Gufo only: retire the Standard and Pooled engines
 
-> **Status:** In progress · **Last verified:** 2026-12-30 (Qwen4 is the v3.5 build alone, §1) · **Waves:** W1✅ W2✅ W3◻️
+> **Status:** In progress · **Last verified:** 2026-12-30 · **Waves:** W1✅ W2✅ W3◻️
 
 The owner decided on 2026-12-21: "there's no point maintaining the other engines besides
 gufo. Let's go ahead and deprecate those now", and then, of the models: "We should only
