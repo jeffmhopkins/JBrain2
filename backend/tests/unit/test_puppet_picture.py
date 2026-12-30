@@ -914,6 +914,34 @@ def test_a_photo_that_cant_be_read_is_a_sentence(raw: bytes, words: str) -> None
         pp.photo_source(raw)
 
 
+def test_a_close_up_selfie_is_set_whole_with_room_around_it() -> None:
+    # A portrait selfie, the shape that came back with its head and beard cut square.
+    with Image.open(
+        io.BytesIO(pp.photo_source(_png(Image.new("RGB", (900, 1600), (200, 30, 30)))))
+    ) as sent:
+        framed = sent.convert("RGB")
+    assert framed.size == (pp.PHOTO_SIDE, pp.PHOTO_SIDE)
+    column = [framed.getpixel((pp.PHOTO_SIDE // 2, y)) for y in range(pp.PHOTO_SIDE)]
+    tall = sum(1 for px in column if px != pp.PHOTO_BORDER)
+    # Resampling softens a few pixels at each edge.
+    assert abs(tall - pp.PHOTO_SIDE / pp.PHOTO_ROOM) <= 8
+    assert column[0] == column[-1] == pp.PHOTO_BORDER
+
+
+def test_a_photo_is_turned_upright_as_the_camera_held_it() -> None:
+    # Stored sideways with an Orientation=6 tag: shown upright, it is tall.
+    stored = Image.new("RGB", (1600, 900), (30, 200, 30))
+    exif = stored.getexif()
+    exif[0x0112] = 6
+    raw = io.BytesIO()
+    stored.save(raw, format="JPEG", exif=exif)
+    with Image.open(io.BytesIO(pp.photo_source(raw.getvalue()))) as sent:
+        framed = sent.convert("RGB")
+    middle = pp.PHOTO_SIDE // 2
+    assert framed.getpixel((middle, 120)) != pp.PHOTO_BORDER
+    assert framed.getpixel((150, middle)) == pp.PHOTO_BORDER
+
+
 async def test_paint_needs_words_or_a_photo() -> None:
     with pytest.raises(pp.PaintError, match="attach a photo"):
         await pp.paint(_Render(), _Vision(), "  ", say=_quiet)  # type: ignore[arg-type]
