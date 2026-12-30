@@ -34,8 +34,21 @@ local_engine_say() { printf '[local-engine] %s\n' "$*"; }
 #   RUNNER         short reads (settings, catalog)
 #   UNLOAD_RUNNER  the model release before a stop — walks every resident model, so longer
 #   BUILD_RUNNER   the Gufo image build
-# Outside the update they fall back to `timeout` where the platform has one.
-_le_timeout() { if command -v timeout >/dev/null 2>&1; then echo "timeout $1"; fi; }
+# Outside the update they fall back to `timeout` where the platform has one, run as
+# update-inner.sh's run_bounded runs it: --foreground where supported and stdin from
+# /dev/null, because plain `timeout` under a terminal (`sudo jbrain update`) puts compose in
+# a background process group that the kernel stops on its first terminal access, and a
+# stopped command never times out. The CODER_UNLOAD default hung an update exactly so.
+_le_bounded() {
+  _le_limit="$1"
+  shift
+  if timeout --foreground 1 true >/dev/null 2>&1; then
+    timeout --foreground "$_le_limit" "$@" </dev/null
+  else
+    timeout "$_le_limit" "$@" </dev/null
+  fi
+}
+_le_timeout() { if command -v timeout >/dev/null 2>&1; then echo "_le_bounded $1"; fi; }
 LOCAL_ENGINE_RUNNER="${LOCAL_ENGINE_RUNNER:-$(_le_timeout 120)}"
 LOCAL_ENGINE_UNLOAD_RUNNER="${LOCAL_ENGINE_UNLOAD_RUNNER:-$(_le_timeout 300)}"
 # The Coder-aware unload waits up to 300 s for in-flight Coder completions, then unloads.

@@ -4858,3 +4858,42 @@ graft_mtp
 
     assert result.returncode == 0, result.stderr
     assert (tmp_path / ".jbrain-gufo-graft-owed").exists() is owed
+
+
+# A command that does what `docker compose` did under `sudo jbrain update`: touch the
+# terminal, then touch it again when the ceiling's SIGTERM lands. Under plain `timeout`
+# it is in a background process group, so the kernel stops it the second time and the
+# ceiling never ends it (2026-12-30: the update sat stopped at the model release).
+_TTY_TOUCHER = (
+    'trap "stty sane </dev/tty; exit 1" TERM; stty -echo </dev/tty; sleep 30 & wait'
+)
+
+_BOUNDED_RUNNERS = {
+    "local-engine": '. deploy/local-engine.sh; $(_le_timeout 2) sh -c "$CMD"',
+    "update-inner": (
+        'eval "$(sed -n \'/^TIMEOUT_FG=""/,/^}$/p\' deploy/update-inner.sh)"; '
+        'run_bounded 2 sh -c "$CMD"'
+    ),
+}
+
+
+@pytest.mark.skipif(
+    shutil.which("script") is None or shutil.which("timeout") is None,
+    reason="needs util-linux script(1) for a real terminal, and timeout(1)",
+)
+@pytest.mark.parametrize("runner", sorted(_BOUNDED_RUNNERS))
+def test_bounded_runner_times_out_under_a_terminal(runner: str) -> None:
+    # script(1) gives the run a real pty, and the interactive bash runs the POSIX sh as
+    # its foreground job, as `sudo jbrain update` execs update-inner.sh; a pipe would
+    # never stop the command and so would pass the broken runner too.
+    inner = f"{_BOUNDED_RUNNERS[runner]}; echo rc=$?"
+    result = subprocess.run(
+        ["script", "-qec", 'bash -i -c "sh -c \\"\\$INNER\\""', "/dev/null"],
+        cwd=DEPLOY.parent,
+        env={**os.environ, "CMD": _TTY_TOUCHER, "INNER": inner},
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    assert "rc=124" in result.stdout
