@@ -1136,6 +1136,10 @@ sleep in a bed at all.
     in by the dig's own way out, walked the other way, as a walk can't take a stair, and
     it keeps that way for `leave_mine`. It never digs. It is tried once, got or not, and
     a death at night leaves the things lying.
+  - Fighting back underground (after trial 8): with rock overhead (not a tree's canopy)
+    the defend reflex fights a listed mob that hurt it down to `LOW_HEALTH` (6), armed or
+    not, as running down a tunnel one block wide was no escape and a zombie followed it.
+    With no sword or axe a fight holds its best pickaxe, then a shovel (`bestMelee`).
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the

@@ -1315,6 +1315,19 @@ test("a zombie that hurts an armed, healthy bot is fought back, cutting into the
   assert.ok(of(null).some((l) => l.reflex === "defend" && l.result === "done" && l.outcome === "killed"));
 });
 
+test("under rock an unarmed bot fights back with its pickaxe, as a tunnel is no way away", () => {
+  const bot = spawn();
+  bot.inventory.setItem(3, new ItemStack("minecraft:stone_pickaxe", 1));
+  bot.location = { x: 0, y: 40, z: 0 };
+  const z = sim.overworld.spawnMob("minecraft:zombie", { x: 2, y: 40, z: 0 });
+  sim.hurt(bot, sim.overworld.handle(z));
+  loops(1);
+  assert.equal(of(null).filter((l) => l.status === "reflex" && !l.result).at(-1).reflex, "defend");
+  assert.equal(bot.selectedSlotIndex, 3);
+  for (let i = 0; i < 60 && !z.dead; i++) loops(1);
+  assert.equal(z.dead, true);
+});
+
 test("an unarmed, hurt or named attacker is fled instead, idle or not, and a far one is no reason", () => {
   const bot = spawn();
   bot.auto = true;
