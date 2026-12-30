@@ -125,6 +125,13 @@ MAX_USES = 64
 # A painted puppet's two pictures (its face and its blink), and what one may weigh decoded.
 MAX_PICTURES = 2
 MAX_PICTURE_BYTES = 60_000
+# A picture's own size, read from its header: a tiny PNG can declare 20000 x 20000 and cost
+# the browser gigabytes to decode. Painting makes 512.
+MAX_PICTURE_SIDE = 1024
+# Shapes filled from patterns, and a tile's least side: a pattern redraws its picture for
+# every shape and every tile, which is what barring a <use> of a picture was to stop.
+MAX_PATTERN_FILLS = 4
+MIN_PATTERN_TILE = 16.0
 _PICTURE = re.compile(r"^data:image/(jpeg|png);base64,([A-Za-z0-9+/]+={0,2})$")
 _MAGIC = {"jpeg": b"\xff\xd8\xff", "png": b"\x89PNG\r\n\x1a\n"}
 # A filter's region is its default (10% past the shape); a rig may not widen it.
@@ -333,7 +340,45 @@ def _picture(value: str | None) -> str | None:
         return None
     if not data.startswith(_MAGIC[m.group(1)]):
         return None
+    size = _png_size(data) if m.group(1) == "png" else _jpeg_size(data)
+    if size is None:
+        return None
+    if max(size) > MAX_PICTURE_SIDE or min(size) < 1:
+        raise RigError(f"A picture in the rig is over {MAX_PICTURE_SIDE} pixels a side.")
     return f"data:image/{m.group(1)};base64,{m.group(2)}"
+
+
+def _png_size(data: bytes) -> tuple[int, int] | None:
+    if len(data) < 24 or data[12:16] != b"IHDR":
+        return None
+    return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+
+
+def _jpeg_size(data: bytes) -> tuple[int, int] | None:
+    """The first start-of-frame's height and width, walking the marker segments. A JPEG
+    whose segments don't lead to one is not a picture this rig keeps."""
+    i = 2
+    while i + 4 <= len(data):
+        if data[i] != 0xFF:
+            return None
+        marker = data[i + 1]
+        if marker == 0xFF:
+            i += 1
+            continue
+        if marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7:
+            i += 2
+            continue
+        length = int.from_bytes(data[i + 2 : i + 4], "big")
+        if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
+            if i + 9 > len(data):
+                return None
+            h = int.from_bytes(data[i + 5 : i + 7], "big")
+            w = int.from_bytes(data[i + 7 : i + 9], "big")
+            return w, h
+        if length < 2:
+            return None
+        i += 2 + length
+    return None
 
 
 def _style(value: str, refs: list[str]) -> str:
@@ -481,6 +526,18 @@ def _ids(node: _Node, into: dict[str, list[str]], path: list[str]) -> None:
         _ids(child, into, [*path, ident or ""])
 
 
+def _check_tile(pattern: _Node) -> None:
+    if pattern.attrs.get("patternUnits") != "userSpaceOnUse":
+        raise RigError('A rig\'s pattern must set patternUnits="userSpaceOnUse".')
+    for side in ("width", "height"):
+        try:
+            got = float(pattern.attrs.get(side, "0"))
+        except ValueError:
+            got = 0.0
+        if got < MIN_PATTERN_TILE:
+            raise RigError(f"A pattern tile in the rig is under {MIN_PATTERN_TILE:g} a side.")
+
+
 def _check_cost(root: _Node, by_id: dict[str, _Node]) -> None:
     """What the rig costs to draw, not just to store. Every reference is drawn again where
     it is used: a <use> copy, a mask or clip path (each a whole drawing), a filter, so a
@@ -498,6 +555,12 @@ def _check_cost(root: _Node, by_id: dict[str, _Node]) -> None:
             raise RigError("A rig's <use> may not copy a picture.")
     if sum(1 for n in every if n.tag == "image") > MAX_PICTURES:
         raise RigError(f"A rig holds at most {MAX_PICTURES} pictures.")
+    fills = sum(1 for n in every for r in n.refs if by_id[r].tag == "pattern")
+    if fills > MAX_PATTERN_FILLS:
+        raise RigError(f"A rig fills at most {MAX_PATTERN_FILLS} shapes from patterns.")
+    for n in every:
+        if n.tag == "pattern":
+            _check_tile(n)
     filters = [n for n in every if n.tag == "filter"]
     if len(filters) > MAX_FILTERS:
         raise RigError(f"The rig has over {MAX_FILTERS} filters.")

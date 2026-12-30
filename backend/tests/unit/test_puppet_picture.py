@@ -113,6 +113,73 @@ def test_pictures_are_capped_in_number_and_size(monkeypatch: pytest.MonkeyPatch)
         puppets.sanitize_rig(_rig(uri))
 
 
+def _png_uri(w: int, h: int) -> str:
+    out = io.BytesIO()
+    Image.new("1", (8, 8)).save(out, format="PNG")
+    data = bytearray(out.getvalue())
+    # A header that lies about its size: the decompression bomb's trick.
+    data[16:24] = w.to_bytes(4, "big") + h.to_bytes(4, "big")
+    return "data:image/png;base64," + base64.b64encode(bytes(data)).decode()
+
+
+def test_a_picture_that_declares_a_huge_size_is_refused() -> None:
+    with pytest.raises(puppets.RigError, match="1024 pixels"):
+        puppets.sanitize_rig(_rig(_png_uri(20000, 20000)))
+    with pytest.raises(puppets.RigError, match="1024 pixels"):
+        puppets.sanitize_rig(_rig(_jpeg_uri(Image.new("RGB", (1100, 4), "red"))))
+    assert "<image" in puppets.sanitize_rig(_rig(_png_uri(512, 512)))
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        b"\xff\xd8\xff\xe0\x00\x01",  # a segment shorter than its own length field
+        b"\xff\xd8\x00\x00\x00\x00",  # not a marker where one should be
+        b"\xff\xd8\xff\xff\xd0\xff\xc0\x00\x11\x08",  # cut off inside the frame
+        b"\xff\xd8\xff\xe0\x00\x04ab",  # segments that end without a frame
+    ],
+)
+def test_a_jpeg_with_no_readable_frame_is_dropped(data: bytes) -> None:
+    uri = "data:image/jpeg;base64," + base64.b64encode(data).decode()
+    assert "<image" not in puppets.sanitize_rig(_rig(uri))
+
+
+def test_a_png_with_no_header_is_dropped() -> None:
+    uri = "data:image/png;base64," + base64.b64encode(b"\x89PNG\r\n\x1a\nshort").decode()
+    assert "<image" not in puppets.sanitize_rig(_rig(uri))
+
+
+def _patterned(fills: int, tile: str = "100", units: str = "userSpaceOnUse") -> str:
+    shapes = "".join('<rect width="9" height="9" fill="url(#pp)"/>' for _ in range(fills))
+    return _rig(
+        extra=f'<defs><pattern id="pp" patternUnits="{units}" width="{tile}" height="{tile}">'
+        f'<image href="{_jpeg_uri()}" width="8" height="8"/></pattern></defs>{shapes}'
+    )
+
+
+def test_patterns_are_capped_in_fills_and_tile_size() -> None:
+    assert "<pattern" in puppets.sanitize_rig(_patterned(4))
+    with pytest.raises(puppets.RigError, match="at most 4 shapes"):
+        puppets.sanitize_rig(_patterned(5))
+    with pytest.raises(puppets.RigError, match="under 16"):
+        puppets.sanitize_rig(_patterned(1, tile="0.002"))
+    with pytest.raises(puppets.RigError, match="under 16"):
+        puppets.sanitize_rig(_patterned(1, tile="wide"))
+    with pytest.raises(puppets.RigError, match="userSpaceOnUse"):
+        puppets.sanitize_rig(_patterned(1, units="objectBoundingBox"))
+
+
+def test_a_textured_face_is_stepped_down_to_fit() -> None:
+    import random
+
+    rnd = random.Random(4)
+    noisy = Image.frombytes(
+        "RGB", (512, 512), bytes(rnd.randrange(256) for _ in range(512 * 512 * 3))
+    )
+    data = base64.b64decode(pp._jpeg(noisy))
+    assert len(data) <= puppets.MAX_PICTURE_BYTES
+
+
 def test_a_copy_of_a_picture_is_refused() -> None:
     extra = '<use href="#pic"/>'
     rig = _rig(extra=extra).replace(
@@ -245,6 +312,12 @@ async def test_the_mouth_is_found_by_a_vision_read_in_the_picture_s_pixels() -> 
 )
 async def test_a_read_that_found_no_plausible_mouth_is_none(vision: _Vision) -> None:
     assert await pp.find_mouth(vision, _face(), local_only=False) is None  # type: ignore[arg-type]
+
+
+async def test_a_box_that_maps_to_no_pixels_is_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(pp, "to_pixels", lambda *a, **k: [])
+    vision = _Vision('[{"bbox_2d": [440, 620, 560, 680]}]')
+    assert await pp.find_mouth(vision, _face(), local_only=True) is None  # type: ignore[arg-type]
 
 
 # ------------------------------------------------------------------ painting

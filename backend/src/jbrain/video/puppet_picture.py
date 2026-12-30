@@ -227,9 +227,20 @@ def mouth_colors(face: Image.Image, rect: Box) -> dict[str, str]:
 
 
 def _jpeg(img: Image.Image) -> str:
-    out = io.BytesIO()
-    img.save(out, format="JPEG", quality=JPEG_QUALITY, optimize=True)
-    return base64.b64encode(out.getvalue()).decode()
+    """Stepped down in quality until it fits the rig's cap: fur, leaves or paper grain at
+    the first quality can run past it, and two paid renders shouldn't fail on a size."""
+    data = b""
+    rgb = img.convert("RGB")
+    # Past the lowest quality, fewer pixels: the rig draws the picture at its own size.
+    for side in (rgb.width, rgb.width * 3 // 4, rgb.width // 2):
+        small = rgb if side == rgb.width else rgb.resize((side, side), Image.Resampling.LANCZOS)
+        for quality in (JPEG_QUALITY, 70, 58, 46, 34):
+            out = io.BytesIO()
+            small.save(out, format="JPEG", quality=quality, optimize=True)
+            data = out.getvalue()
+            if len(data) <= puppets.MAX_PICTURE_BYTES:
+                return base64.b64encode(data).decode()
+    return base64.b64encode(data).decode()
 
 
 def _eye_ellipse(box: Box, pad: float) -> tuple[float, float, float, float]:
@@ -293,10 +304,13 @@ async def find_mouth(router: LlmRouter, face: Image.Image, *, local_only: bool) 
         if not boxes:
             return None
         _provider, model = await router.effective_spec("agent.vision", "vision")
-        (found, *_rest) = to_pixels(boxes[:1], served_model=model, width=SIDE, height=SIDE)
+        pixels = to_pixels(boxes[:1], served_model=model, width=SIDE, height=SIDE)
     except (LlmError, GroundingError) as exc:
         log.info("puppet_picture.mouth_unread", error=type(exc).__name__)
         return None
+    if not pixels:
+        return None
+    found = pixels[0]
     box = Box(found.x1, found.y1, found.x2, found.y2)
     # A box the size of the face, or off it, is a misread, not a mouth.
     if box.w < 8 or box.h < 3 or box.w > SIDE * 0.6 or not 0 < box.cy < SIDE:
