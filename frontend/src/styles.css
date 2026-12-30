@@ -44099,6 +44099,13 @@ span.cm-link {
   font-size: var(--fs-secondary);
   line-height: 1.4;
 }
+/* The big-paste question's one line of why, in the send-or-shelve sheet's own look. */
+.paste-note {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+  line-height: 1.4;
+}
 .shelve-btns {
   display: flex;
   gap: 8px;

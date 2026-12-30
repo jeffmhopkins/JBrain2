@@ -236,6 +236,108 @@ describe("Omnibox", () => {
     expect(screen.getByRole("button", { name: "Attach files" })).toBeInTheDocument();
   });
 
+  describe("a big paste", () => {
+    const big = Array.from({ length: 40 }, (_, i) => `line ${i}`).join("\n");
+    const paste = (text: string) =>
+      fireEvent.paste(screen.getByLabelText("Composer"), {
+        clipboardData: { getData: (t: string) => (t === "text/plain" ? text : "") },
+      });
+
+    it("asks, and attaches it as a text file that rides the send", async () => {
+      const onConversation = vi.fn(() => Promise.resolve(true));
+      render(
+        <Omnibox
+          seg={{ row: "main", mode: "research" }}
+          onSegChange={vi.fn()}
+          onSend={vi.fn()}
+          onConversation={onConversation}
+          onOpenLauncher={vi.fn()}
+        />,
+      );
+      paste(big);
+      expect(screen.getByText("Attach this paste as a text file?")).toBeInTheDocument();
+      expect(screen.getByText(/40 lines/)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Attach as file" }));
+      expect(screen.getByLabelText("Composer")).toHaveValue("");
+      expect(screen.getByRole("button", { name: "Remove Pasted text.txt" })).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      const [, sent] = onConversation.mock.calls[0] as unknown as [string, File[]];
+      expect(sent).toHaveLength(1);
+      expect(sent[0]?.type).toBe("text/plain");
+      expect(await readText(sent[0] as File)).toBe(big);
+    });
+
+    const research = () =>
+      render(
+        <Omnibox
+          seg={{ row: "main", mode: "research" }}
+          onSegChange={vi.fn()}
+          onSend={vi.fn()}
+          onConversation={vi.fn()}
+          onOpenLauncher={vi.fn()}
+        />,
+      );
+
+    it("names a second pasted file apart from the first", () => {
+      research();
+      paste(big);
+      fireEvent.click(screen.getByRole("button", { name: "Attach as file" }));
+      paste(big);
+      fireEvent.click(screen.getByRole("button", { name: "Attach as file" }));
+      expect(screen.getByRole("button", { name: "Remove Pasted text 2.txt" })).toBeInTheDocument();
+    });
+
+    it("can still go in as text, at the caret", () => {
+      research();
+      const box = screen.getByLabelText("Composer") as HTMLTextAreaElement;
+      fireEvent.change(box, { target: { value: "before after" } });
+      box.setSelectionRange(7, 7);
+      paste(big);
+      fireEvent.click(screen.getByRole("button", { name: "Paste as text" }));
+      expect(box.value).toBe(`before ${big}after`);
+      expect(screen.queryByText("Attach this paste as a text file?")).not.toBeInTheDocument();
+      expect(box).toHaveFocus();
+    });
+
+    it("pastes where the caret is now if the box changed while it asked", () => {
+      research();
+      const box = screen.getByLabelText("Composer") as HTMLTextAreaElement;
+      fireEvent.change(box, { target: { value: "abc" } });
+      box.setSelectionRange(1, 1);
+      paste(big);
+      // Words that came in meanwhile (dictation, say) move the old caret out of true.
+      fireEvent.change(box, { target: { value: "abc def" } });
+      box.setSelectionRange(7, 7);
+      fireEvent.click(screen.getByRole("button", { name: "Paste as text" }));
+      expect(box.value).toBe(`abc def${big}`);
+    });
+
+    it("leaves a short paste, a capture note, or a box with no paperclip to the browser", () => {
+      const { unmount } = research();
+      paste("just a line");
+      expect(screen.queryByText("Attach this paste as a text file?")).not.toBeInTheDocument();
+      unmount();
+      // In Entry the paste is the note itself, and a note needs words to save.
+      const entry = render(<Harness />);
+      paste(big);
+      expect(screen.queryByText("Attach this paste as a text file?")).not.toBeInTheDocument();
+      entry.unmount();
+      render(
+        <Omnibox
+          seg={{ row: "main", mode: "fullbrain" }}
+          onSegChange={vi.fn()}
+          onSend={vi.fn()}
+          onConversation={vi.fn()}
+          onOpenLauncher={vi.fn()}
+          attachEnabled={false}
+        />,
+      );
+      paste(big);
+      expect(screen.queryByText("Attach this paste as a text file?")).not.toBeInTheDocument();
+    });
+  });
+
   it("forwards staged files on a conversational send, then clears them", async () => {
     const onConversation = vi.fn(() => Promise.resolve(true));
     render(
@@ -1057,3 +1159,12 @@ describe("the carry strip", () => {
     expect(screen.queryByText(/rides with your next send/)).not.toBeInTheDocument();
   });
 });
+
+// jsdom's File has no text(); FileReader it does have.
+function readText(f: File): Promise<string> {
+  return new Promise((resolve) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result));
+    r.readAsText(f);
+  });
+}
