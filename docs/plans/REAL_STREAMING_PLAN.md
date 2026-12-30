@@ -32,8 +32,8 @@ allowed where nobody watches it being written. Logs (Ops → Update's tail) are 
 The rule is the architectural constitution's fourth rule (DEVELOPMENT.md) and CLAUDE.md's
 fourteenth non-negotiable. `backend/tests/unit/test_real_streaming.py` enforces it: every
 backend module that reads a model's stream parts outside `llm/` must stream them straight to a
-client or through the hub, and the frontend's tail-stitching, pacing and gliding helpers, and the screens that re-read model
-text on a clock, are fenced to the files that do it today. The pending lists hold the surfaces
+client or through the hub, and the frontend's tail-stitching, pacing and gliding helpers,
+and the screens that re-read model text on a clock, are fenced to the files that do it today. The pending lists hold the surfaces
 this plan still has to move: a moved surface fails the test until its entry is removed, and a
 new entry is a review question, never a way to land a new chunked surface. The guard sees
 imports and named helpers, so a review still asks the rule's question of any new live view.
@@ -42,7 +42,7 @@ imports and named helpers, so a review still asks the rule's question of any new
 
 | Surface | How it reaches the screen now | Wave |
 |---|---|---|
-| Puppets *Thinking* (`api/puppets.py`, `PuppetsScreen.tsx`) | in-memory job, polled every 1.5 s | moved to SSE by the Puppets thread (PR 3199) |
+| Puppets *Thinking* (`api/puppets.py`, `PuppetsScreen.tsx`) | SSE since PR 3199 (the Puppets thread); polled every 1.5 s before | done |
 | Card scan trace (`cards/trace.py`) | written to the stack row, polled | S4 |
 | Briefing writer preview (`agent/daily_briefing.py`, `DeepResearchProgress.tsx`) | thinking tail every 0.5 s on `tool_progress`, stitched and paced | S3 |
 | Meal estimate (`food/live.py`, `food/mealLive.ts`) | real stream, with the stored account polled every 2 s underneath | S2 |
@@ -72,5 +72,5 @@ screen.
 - **S5 ◻️ Worker turns on the hub.** A turn the worker runs (a note's pass, a task, a helper)
   publishes its chat events to `turn:<run>`, and the run-stream route follows it there, so the
   note surface and the vitals peek follow one stream as a chat turn does. The router publishes
-a running call's text to `call:<id>` the same way, and Vitals' writing line follows it
-instead of gliding over a two-second read.
+  a running call's text to `call:<id>` the same way, and Vitals' writing line follows it
+  instead of gliding over a two-second read.
