@@ -585,6 +585,15 @@ What B0 found on the box shapes the body:
   merge the PR as usual. The brain, the tools and the backend still ship in an update.
   - **On the box (2026-12-29):** a push of `bot_rules.js` and a reset each reloaded the
     pack in under a second, and `pushed` showed the file's sha256 as sent.
+  - **New verbs with a push (2026-12-30, owner's ask):** a push may carry `verbs`, the new
+    verbs its scripts add, each arg and answer field one of `int`, `number`, `word`,
+    `flag` or `point` (`{"hole_up": {"args": {}, "fields": {"hole": "flag"}}}`). The
+    wrapper then takes them on `/bot/verb` and passes their fields back, held to those
+    shapes. A name a shipped verb, op or field already has is refused, at most 8 of each.
+    They last as long as the pushed scripts (a reset or any install of the shipped pack
+    clears them), `verbs` sent alone replaces just the list, and a verb not shipped gets
+    the protected points first, as it may dig. So a new verb is tried on the box with no
+    update; the routine's own use of it (backend policy) still ships in one.
 
 - **Built (B1b, 2026-12-28; run on the box 2026-12-29, below):**
   - **`smelt {item, count}`** takes an input (`raw_iron`) or an output (`iron_ingot`, read

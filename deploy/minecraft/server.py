@@ -1354,6 +1354,7 @@ class Rig:
         if not want:
             self.bot_api = None
         self.bot_pushed = None
+        botverbs.set_trial(None)
         try:
             self.install_pack(BOT_PACK_SRC, BOT_PACK_DIR, want)
             if want:
@@ -1406,18 +1407,29 @@ class Rig:
             "running": self.bot.running(),
             "bot_api": self.bot_api,
             "pushed": self.bot_pushed,
+            "trial_verbs": botverbs.trial_verbs(),
         }
 
-    def bot_push(self, files: Any, reset: Any) -> dict[str, Any]:
+    def bot_push(self, files: Any, reset: Any, verbs: Any = None) -> dict[str, Any]:
         """Replace scripts in the loaded test world's bot pack and reload them, so the
         bot's body is tried on the box without an update (owner, 2026-12-29). Only where
         the bot is on, which is only a test world; `reset` puts the shipped scripts back
         instead. Any start or world load reinstalls the shipped pack, so an update
         always undoes a push. Under the lifecycle lock, checked again inside it, so a
-        world load can't swap the folder written to."""
-        checked = None if reset is True else check_push(files)
-        if reset is True and files:
+        world load can't swap the folder written to. `verbs` declares the new verbs the
+        pushed scripts add (botverbs.check_trial), so they're sent with no update either
+        (owner, 2026-12-30); sent alone, it changes only that list."""
+        if reset is True and (files or verbs):
             raise ValueError("send files or reset, not both")
+        trial = None if verbs is None else botverbs.check_trial(verbs)
+        if trial is not None and not files and reset is not True:
+            with self._locked():
+                self._bot_ready()
+                if self.bot_pushed is None:
+                    raise RuntimeError("push the scripts that add these verbs first")
+                botverbs.set_trial(trial)
+            return {"pushed": self.bot_pushed, "verbs": botverbs.trial_verbs()}
+        checked = None if reset is True else check_push(files)
         with self._locked():
             self._bot_ready()
             dest = self.world_dir() / "behavior_packs" / BOT_PACK_DIR
@@ -1427,6 +1439,7 @@ class Rig:
                 self.install_pack(BOT_PACK_SRC, BOT_PACK_DIR, True)
                 self._pin_bot_api()
                 self.bot_pushed = None
+                botverbs.set_trial(None)
             else:
                 pushed = dict(self.bot_pushed or {})
                 try:
@@ -1442,10 +1455,14 @@ class Rig:
                 finally:
                     # A push cut off partway still shows the files it did replace.
                     self.bot_pushed = pushed
+                # Only once every file is in: verbs for scripts not written would be sent
+                # to the old ones.
+                if trial is not None:
+                    botverbs.set_trial(trial)
             lines = self.bds.command("reload", wait_s=5.0)
             # The pack starts over: its body and the verb it ran are gone.
             self.bot.lost("the bot's scripts were reloaded")
-        return {"pushed": self.bot_pushed, "reload": lines}
+        return {"pushed": self.bot_pushed, "reload": lines, "verbs": botverbs.trial_verbs()}
 
     def bot_verb(self, verb: Any, args: Any) -> dict[str, Any]:
         """Check a verb, give it a fresh id, and send it to the pack. The pack's first
@@ -2994,7 +3011,9 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path == "/bot/verb":
                 self._send(200, rig.bot_verb(body.get("verb"), body.get("args")))
             elif self.path == "/bot/pack":
-                self._send(200, rig.bot_push(body.get("files"), body.get("reset")))
+                self._send(
+                    200, rig.bot_push(body.get("files"), body.get("reset"), body.get("verbs"))
+                )
             elif self.path == "/bot/textures":
                 self._send(200, rig.textures.start(force=True))
             elif self.path == "/bot/protect":

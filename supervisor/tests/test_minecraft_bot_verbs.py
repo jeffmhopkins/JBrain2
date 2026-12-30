@@ -595,3 +595,69 @@ def test_a_view_keeps_the_boxs_own_blocks_and_survives_a_bad_entity_list(
     for line in _parts(v2, _view(), 2):
         b._record(line)
     assert b.bot.view(v2) is not None
+
+
+# ---- trial verbs: a pushed pack's new verbs --------------------------------------
+
+
+@pytest.fixture
+def trial():
+    yield
+    bv.set_trial(None)
+
+
+def test_a_trial_verb_is_held_to_the_shape_its_push_declared(trial) -> None:
+    spec = bv.check_trial(
+        {
+            "dig_down": {
+                "args": {"n": "int", "at": "point", "deep": "flag"},
+                "fields": {"dug": "int"},
+            }
+        }
+    )
+    bv.set_trial(spec)
+    assert bv.trial_verbs() == ["dig_down"]
+    got = bv.check_verb("dig_down", {"n": 3, "at": {"x": 1, "y": 60, "z": 2}})
+    assert got == {"n": 3, "at": {"x": 1, "y": 60, "z": 2}}
+    for bad in ({"n": True}, {"n": 2**40}, {"m": 1}, {"at": {"x": 1}}, {"deep": "yes"}):
+        with pytest.raises(ValueError):
+            bv.check_verb("dig_down", bad)
+    line = {"ev": "bot", "status": "done", "dug": 4, "broken": 2, "other": 9}
+    assert bv.result_fields(line) == {"status": "done", "dug": 4, "broken": 2}
+    assert bv.result_fields({**line, "dug": "four"}) == {"status": "done", "broken": 2}
+    bv.set_trial(None)
+    with pytest.raises(ValueError, match="unknown verb"):
+        bv.check_verb("dig_down", {})
+    assert "dug" not in bv.result_fields(line)
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [
+        [],
+        {f"v{i}": {} for i in range(bv.TRIAL_MAX + 1)},
+        {"go_to": {}},
+        {"stop": {}},
+        {"Dance": {}},
+        {"dance": {"run": {}}},
+        {"dance": {"args": {"n": "blob"}}},
+        {"dance": {"args": {"N": "int"}}},
+        {"dance": {"fields": {"broken": "int"}}},
+        {"dance": {"fields": {"status": "word"}}},
+        {"dance": {"args": {"op": "word"}}},
+        {"dance": {"args": {"id": "word"}}},
+        {"dance": {"fields": {"ev": "word"}}},
+        {"dance": {"args": {"a": ["int"]}}},
+        {"dance": {"args": {f"a{i}": "int" for i in range(bv.TRIAL_MAX + 1)}}},
+        {"dance": "int"},
+    ],
+)
+def test_a_bad_trial_verb_list_is_refused(spec: Any) -> None:
+    with pytest.raises(ValueError):
+        bv.check_trial(spec)
+
+
+def test_no_field_stands_in_for_the_messages_op_or_id() -> None:
+    for key in ("op", "id"):
+        with pytest.raises(ValueError):
+            bv.scriptevent("collect", "v0123456789abcdef", {key: "despawn"})

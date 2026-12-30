@@ -3072,6 +3072,7 @@ def test_the_bot_view_shows_its_body_place_and_running_verb(
         "running": None,
         "bot_api": None,
         "pushed": None,
+        "trial_verbs": [],
     }
     replies["spawn"] = {"status": "done", "entity": "-9"}
     rig.bot_verb("spawn", {})
@@ -3123,6 +3124,41 @@ def test_a_push_replaces_the_bot_packs_scripts_and_reloads_them(
     with rig._locked(), pytest.raises(RuntimeError, match="busy"):
         rig.bot_push({"scripts/bot.js": "// late"}, None)
     assert (scripts / "bot.js").read_text() == shipped
+
+
+def test_a_push_may_declare_its_new_verbs_until_the_shipped_pack_is_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rig, sent, replies = _bot_rig(monkeypatch)
+    monkeypatch.setattr(rig, "_pin_bot_api", lambda: None)
+    rig.install_pack(server.BOT_PACK_SRC, server.BOT_PACK_DIR, True)
+    verbs = {"dance": {"args": {"n": "int"}, "fields": {"spins": "int"}}}
+    # Verbs alone need scripts pushed first: the shipped pack has none of them.
+    with pytest.raises(RuntimeError, match="push the scripts"):
+        rig.bot_push({}, None, verbs)
+    got = rig.bot_push({"scripts/bot.js": "// dances"}, None, verbs)
+    assert got["verbs"] == ["dance"] == rig.bot_view()["trial_verbs"]
+    rig.bot.entity = "-9"
+    replies["dance"] = {"status": "done", "spins": 3, "junk": 1}
+    out = rig.bot_verb("dance", {"n": 2})
+    assert json.loads(sent[-1].split(" ", 2)[2])["n"] == 2
+    assert (out["result"]["spins"], "junk" in out["result"]) == (3, False)
+    with pytest.raises(ValueError, match="isn't a int"):
+        rig.bot_verb("dance", {"n": "two"})
+    # Sent alone, the list changes and nothing reloads.
+    reloads = sent.count("reload")
+    assert rig.bot_push({}, None, {"twirl": {}})["verbs"] == ["twirl"]
+    assert sent.count("reload") == reloads
+    with pytest.raises(ValueError, match="unknown verb"):
+        rig.bot_verb("dance", {})
+    with pytest.raises(ValueError, match="not both"):
+        rig.bot_push(None, True, verbs)
+    # A reset, or any install, puts the shipped verbs alone back.
+    rig.bot_push(None, True)
+    assert rig.bot_view()["trial_verbs"] == []
+    rig.bot_push({"scripts/bot.js": "// dances"}, None, verbs)
+    rig._install_bot()
+    assert rig.bot_view()["trial_verbs"] == []
 
 
 @pytest.mark.parametrize(
