@@ -708,6 +708,16 @@ export interface ModelCallGroup {
 }
 
 /** One model call, newest first. `ended_ms` is null while it runs. */
+/** One slice of a running call's words off Box vitals' live stream: `offset` is where `text`
+ *  starts in everything the call has written, in UTF-16 units; `end` means it settled. */
+export interface CallLiveFrame {
+  type: "delta" | "end";
+  call: string;
+  turn: string;
+  offset: number;
+  text: string;
+}
+
 export interface ModelCall {
   id: string;
   started_ms: number;
@@ -740,8 +750,8 @@ export interface ModelCall {
   output_tokens: number | null;
   /** A running call's output so far, estimated from what has streamed. */
   live_tokens: number | null;
-  /** The newest of what a running call is writing (answer, thinking or a tool call's
-   *  arguments), about a line's worth; null once it settles or before its first word. */
+  /** The newest of what a running call is writing, as the row last kept it: the record,
+   *  never the live view, which streams (`opsVitalsCallsLive`). */
   live_text: string | null;
   /** When the model started answering; before it, the call was reading its prompt. */
   first_token_ms: number | null;
@@ -11855,6 +11865,27 @@ export const api = {
   },
 
   /** One turn's calls with what it was asked, thought, called and answered. */
+  /** What every running call is writing, as the model writes it (GET
+   * /api/ops/vitals/calls/live): a `delta` per slice and `end` once a call settles. Calls
+   * inside a firewalled chat are never sent. Ends when `signal` aborts or the stream drops. */
+  async *opsVitalsCallsLive(signal?: AbortSignal): AsyncGenerator<CallLiveFrame> {
+    const response = await request("/api/ops/vitals/calls/live", {
+      ...(signal ? { signal } : {}),
+    });
+    if (!response.body) return;
+    for await (const event of parseChatStream(response.body, { idleMs: LIVE_TURN_IDLE_MS })) {
+      const e = event as unknown as Partial<CallLiveFrame>;
+      if (
+        (e.type === "delta" || e.type === "end") &&
+        typeof e.call === "string" &&
+        typeof e.offset === "number" &&
+        typeof e.text === "string"
+      ) {
+        yield { type: e.type, call: e.call, turn: e.turn ?? "", offset: e.offset, text: e.text };
+      }
+    }
+  },
+
   async opsVitalsTurn(turn: string): Promise<TurnPeek> {
     const response = await request(`/api/ops/vitals/turns/${encodeURIComponent(turn)}`);
     return (await response.json()) as TurnPeek;

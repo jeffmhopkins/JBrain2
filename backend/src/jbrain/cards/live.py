@@ -1,7 +1,7 @@
 """A card scan's thinking, streamed live to the stack's screen (REAL_STREAMING_PLAN.md S4).
 
 The scan runs in the worker, so its steps' thinking crosses to the api the way the meal
-estimate's does: through `food.live`'s NOTIFY hub, one key per step of one scan
+estimate's does: through the live hub (`live_hub.py`), one key per step of one scan
 (`cards:<stack>:<scan>:<step>`, so a rescan's replay never carries the last scan's steps, whose
 indices it reuses), with offsets in UTF-16 units into that step's thinking. The stack row
 still stores the trace once a second; that is the record a screen reads when the step is done,
@@ -13,7 +13,7 @@ from __future__ import annotations
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.db.session import SessionContext
-from jbrain.food.live import LivePublisher, units
+from jbrain.live_hub import LivePublisher, units
 
 
 def step_key(stack_id: str, scan_id: str, step: int) -> str:

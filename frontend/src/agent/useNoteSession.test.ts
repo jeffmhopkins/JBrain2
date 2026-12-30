@@ -10,6 +10,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NoteThreadOut } from "../api/client";
+import type { RunAnnouncement } from "./types";
 import { useNoteSession } from "./useNoteSession";
 
 let moved = 0;
@@ -26,6 +27,39 @@ function thread(state: string): NoteThreadOut {
   };
 }
 
+/** The run announcements a test sends by hand: the chat's turns starting and ending. */
+function announcer() {
+  const waiting: ((ev: IteratorResult<RunAnnouncement>) => void)[] = [];
+  const queued: IteratorResult<RunAnnouncement>[] = [];
+  const opened = { count: 0 };
+  const push = (ev: IteratorResult<RunAnnouncement>): void => {
+    const next = waiting.shift();
+    if (next) next(ev);
+    else queued.push(ev);
+  };
+  const events = (signal?: AbortSignal): AsyncIterable<RunAnnouncement> => {
+    opened.count += 1;
+    signal?.addEventListener("abort", () => push({ done: true, value: undefined }));
+    return {
+      [Symbol.asyncIterator]: () => ({
+        next: () =>
+          new Promise<IteratorResult<RunAnnouncement>>((resolve) => {
+            const ready = queued.shift();
+            if (ready) resolve(ready);
+            else waiting.push(resolve);
+          }),
+      }),
+    };
+  };
+  return {
+    events,
+    opened,
+    send: (type: RunAnnouncement["type"], session = "s1") =>
+      push({ done: false, value: { type, session_id: session, run_id: "r1" } }),
+    drop: () => push({ done: true, value: undefined }),
+  };
+}
+
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
 });
@@ -37,73 +71,65 @@ afterEach(() => {
 describe("which conversation a note has", () => {
   it("reports a running pass as analyzing, not as 'no conversation'", async () => {
     const lookup = vi.fn(async () => thread("running"));
-    const { result } = renderHook(() => useNoteSession("n1", lookup));
+    const { events } = announcer();
+    const { result } = renderHook(() => useNoteSession("n1", lookup, events));
     await waitFor(() => expect(result.current.looked).toBe(true));
     expect(result.current.analysing).toBe(true);
     expect(result.current.sessionId).toBe("s1");
   });
 
-  it("keeps watching a SETTLED thread, because it is not finished being written to", async () => {
-    // ⟲ This used to assert one read ever — "a finished thread does not change on its
-    // own" — and that is false for a note. The owner replies, the append re-ingests the
-    // note, and the re-reading lands in this same thread from the worker with nothing
-    // streaming to this client. He reported it: the conversation only caught up "after I
-    // had left the conversation and went back into it". Slower than a live pass, and not
-    // zero.
-    const lookup = vi.fn(async () => thread("settled"));
-    const { result } = renderHook(() => useNoteSession("n1", lookup));
+  it("reads the thread when a turn in its chat starts and ends, never on a clock", async () => {
+    // The pass streams into the open conversation now (REAL_STREAMING_PLAN.md S5); what this
+    // hook still owes the screen is the thread's state, and the announcements carry when it
+    // moves. A settled thread is not finished being written to: his reply re-ingests the
+    // note, and that re-reading is announced like the first pass.
+    let state = "settled";
+    const lookup = vi.fn(async () => thread(state));
+    const bus = announcer();
+    const { result } = renderHook(() => useNoteSession("n1", lookup, bus.events));
     await waitFor(() => expect(result.current.looked).toBe(true));
-    expect(result.current.analysing).toBe(false);
-    expect(result.current.pending).toBe(false);
-
     const opened = lookup.mock.calls.length;
     await act(async () => {
       await vi.advanceTimersByTimeAsync(11_000);
     });
-    const spent = lookup.mock.calls.length - opened;
-    // Two ticks in eleven seconds — the settled cadence, not the live one.
-    expect(spent).toBeGreaterThanOrEqual(1);
-    expect(spent).toBeLessThanOrEqual(3);
-  });
+    expect(lookup).toHaveBeenCalledTimes(opened);
 
-  it("reports a NEW movement stamp, which is what tells a screen to re-read the thread", async () => {
-    // `state` alone cannot carry this: a re-reading moves settled → running → settled, so
-    // a poll landing either side of it reads `settled` both times. Only `updated_at`
-    // separates "nothing happened" from "a whole pass happened while you watched".
-    const lookup = vi.fn(async () => thread("settled"));
-    const { result } = renderHook(() => useNoteSession("n1", lookup));
-    await waitFor(() => expect(result.current.movedAt).not.toBe(""));
-    const first = result.current.movedAt;
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(11_000);
-    });
-    expect(result.current.movedAt).not.toBe(first);
-  });
-
-  it("polls a running pass until it lands, then stops", async () => {
-    let state = "running";
-    const lookup = vi.fn(async () => thread(state));
-    const { result } = renderHook(() => useNoteSession("n1", lookup));
+    state = "running";
+    await act(async () => bus.send("run_started"));
     await waitFor(() => expect(result.current.analysing).toBe(true));
-    const during = lookup.mock.calls.length;
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(4_100);
-    });
-    expect(lookup.mock.calls.length).toBeGreaterThan(during);
+    const during = result.current.movedAt;
 
     state = "settled";
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(2_100);
-    });
+    await act(async () => bus.send("run_ended"));
     await waitFor(() => expect(result.current.analysing).toBe(false));
+    expect(result.current.movedAt).not.toBe(during);
+  });
 
-    // It drops to the settled cadence rather than stopping — see the case above.
-    const settled = lookup.mock.calls.length;
+  it("ignores another chat's turns", async () => {
+    const lookup = vi.fn(async () => thread("settled"));
+    const bus = announcer();
+    const { result } = renderHook(() => useNoteSession("n1", lookup, bus.events));
+    await waitFor(() => expect(result.current.looked).toBe(true));
+    const opened = lookup.mock.calls.length;
+    await act(async () => bus.send("run_started", "someone-else"));
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(4_000);
+      await vi.advanceTimersByTimeAsync(100);
     });
-    expect(lookup.mock.calls.length - settled).toBeLessThanOrEqual(1);
+    expect(lookup).toHaveBeenCalledTimes(opened);
+  });
+
+  it("catches up once the announcements come back after a drop", async () => {
+    const lookup = vi.fn(async () => thread("settled"));
+    const bus = announcer();
+    const { result } = renderHook(() => useNoteSession("n1", lookup, bus.events));
+    await waitFor(() => expect(result.current.looked).toBe(true));
+    const before = lookup.mock.calls.length;
+    await act(async () => bus.drop());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3_100);
+    });
+    expect(bus.opened.count).toBe(2);
+    expect(lookup.mock.calls.length).toBeGreaterThan(before);
   });
 
   it("watches a note that has no thread YET — the half he sees first", async () => {
@@ -112,7 +138,8 @@ describe("which conversation a note has", () => {
     // until he navigates away and back.
     let found: NoteThreadOut | null = null;
     const lookup = vi.fn(async () => found);
-    const { result } = renderHook(() => useNoteSession("n1", lookup));
+    const { events } = announcer();
+    const { result } = renderHook(() => useNoteSession("n1", lookup, events));
     await waitFor(() => expect(result.current.pending).toBe(true));
 
     found = thread("running");
@@ -122,33 +149,26 @@ describe("which conversation a note has", () => {
     await waitFor(() => expect(result.current.analysing).toBe(true));
   });
 
-  it("a dropped request does not end the watch or unsay what it knows", async () => {
+  it("a dropped request does not unsay what it knows", async () => {
     // The regression this hook shipped and a review caught: the failure arm blanked
-    // every field, so `analysing` went false, the interval was cleared and never
-    // re-armed, and the screen fell back to "No conversation yet" over a LIVE thread —
-    // permanently, on one dropped request out of a poll running twice a second.
+    // every field, so `analysing` went false and the screen fell back to "No
+    // conversation yet" over a LIVE thread.
     let fail = false;
     const lookup = vi.fn(async () => {
       if (fail) throw new Error("radio dropped");
       return thread("running");
     });
-    const { result } = renderHook(() => useNoteSession("n1", lookup));
+    const bus = announcer();
+    const { result } = renderHook(() => useNoteSession("n1", lookup, bus.events));
     await waitFor(() => expect(result.current.analysing).toBe(true));
 
     fail = true;
+    await act(async () => bus.send("run_started"));
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(2_100);
+      await vi.advanceTimersByTimeAsync(100);
     });
     expect(result.current.analysing).toBe(true);
     expect(result.current.sessionId).toBe("s1");
-
-    // And the poll is still alive, so it recovers on its own.
-    fail = false;
-    const before = lookup.mock.calls.length;
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(2_100);
-    });
-    expect(lookup.mock.calls.length).toBeGreaterThan(before);
   });
 
   it("gives up watching a note whose thread never arrives", async () => {
@@ -156,7 +176,8 @@ describe("which conversation a note has", () => {
     // dropped `note.ingested` — and an unbounded watch polls it every two seconds for as
     // long as the screen is open.
     const lookup = vi.fn(async () => null);
-    const { result } = renderHook(() => useNoteSession("n1", lookup));
+    const { events } = announcer();
+    const { result } = renderHook(() => useNoteSession("n1", lookup, events));
     await waitFor(() => expect(result.current.pending).toBe(true));
 
     await act(async () => {
@@ -175,7 +196,8 @@ describe("which conversation a note has", () => {
     const lookup = vi.fn(async () => {
       throw new Error("offline");
     });
-    const { result } = renderHook(() => useNoteSession("n1", lookup));
+    const { events } = announcer();
+    const { result } = renderHook(() => useNoteSession("n1", lookup, events));
     await waitFor(() => expect(result.current.looked).toBe(true));
     expect(result.current.analysing).toBe(false);
     expect(result.current.sessionId).toBeNull();
@@ -185,7 +207,8 @@ describe("which conversation a note has", () => {
     const lookup = vi.fn(async (id: string) =>
       id === "n1" ? thread("settled") : thread("running"),
     );
-    const { result, rerender } = renderHook(({ id }) => useNoteSession(id, lookup), {
+    const { events } = announcer();
+    const { result, rerender } = renderHook(({ id }) => useNoteSession(id, lookup, events), {
       initialProps: { id: "n1" },
     });
     await waitFor(() => expect(result.current.sessionId).toBe("s1"));

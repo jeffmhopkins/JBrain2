@@ -3,7 +3,7 @@ usuals, written back as the meal's lines (docs/plans/FOOD_TRACKER_PLAN.md §4, F
 
 With the food tables downloaded, the estimate is `food.analyze`'s tool loop (the tables, and
 a couple of web searches beside them), its reasoning written to the meal and streamed to the
-open sheet as it lands (`food.live`). Without them,
+open sheet as it lands (`live_hub`). Without them,
 or when the loop ends without an estimate, it is one `vision.meal` call, whose reasoning is
 kept the same way.
 
@@ -24,10 +24,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.db.session import SessionContext
 from jbrain.food.analyze import Gone, Library, Trace, WebSearch, analyze
-from jbrain.food.live import LivePublisher
 from jbrain.food.logic import ItemDraft, local_time, parse_estimate
 from jbrain.food.repo import EstimateInput, FoodRepo
 from jbrain.ingest.imageprep import downscale_for_vision
+from jbrain.live_hub import LivePublisher
 from jbrain.llm import LlmImage, LlmRouter
 from jbrain.llm.promptfile import load_prompt
 from jbrain.storage import BlobStore

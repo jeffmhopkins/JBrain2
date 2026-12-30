@@ -1,7 +1,8 @@
 // Box vitals: a turn read like the conversation it was (owner's pick A of
 // docs/mocks/vitals-turns/, 2026-12-22: "as if I'm peering into that conversation session").
 // What was asked, then each model call's thinking and the tools it called, then the answer;
-// a running turn re-reads every two seconds and shows the words being written now.
+// a running turn follows its own stream, or its calls' live stream, and shows the words being
+// written now.
 
 import { useEffect, useRef, useState } from "react";
 
@@ -9,23 +10,44 @@ import { Markdown } from "../agent/markdown";
 
 import { type ModelCall, type TurnPeek as Peek, type TurnTool, api } from "../api/client";
 import { Sheet } from "../components/Sheet";
-import { SPREAD_MS, useStreamFade } from "../streamFade";
+import { useStreamFade } from "../streamFade";
 import { CallRow, LiveLine, callTitle, formatCount, formatDuration } from "./vitalsCalls";
+import { type LiveCall, type LiveCalls, useLiveCalls } from "./vitalsCallsLive";
 import { foldPeek } from "./vitalsTurnLive";
 
-/** The server narrates a running call every two seconds; reading faster shows nothing new. */
-const RUNNING_POLL_MS = 2000;
+/** How often a running turn whose read carries no words (source "calls": a firewalled chat
+ *  shows only its calls' numbers) is read again, so its numbers move. Its words, when it has
+ *  any to show, come over the calls' live stream, never this read. */
+const NUMBERS_POLL_MS = 2000;
 
-function usePeek(turn: string): Peek | null | "gone" {
+/** This turn's calls the live stream has heard, oldest first, and the newest one's words. */
+function turnCalls(calls: LiveCalls, turn: string): { marks: string; writing: LiveCall | null } {
+  const marks: string[] = [];
+  let writing: LiveCall | null = null;
+  for (const [id, call] of calls) {
+    if (call.turn !== turn) continue;
+    marks.push(`${id}:${call.done ? 1 : 0}`);
+    if (!call.done && call.text !== "") writing = call;
+  }
+  return { marks: marks.join(","), writing };
+}
+
+function usePeek(turn: string, marks: string): Peek | null | "gone" {
   const [peek, setPeek] = useState<Peek | null | "gone">(null);
+  // The read the calls' stream asks for when one of this turn's calls starts or ends, set
+  // once the sheet knows whether it follows the turn's own stream.
+  const reread = useRef<(() => void) | null>(null);
   useEffect(() => {
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let running = false;
     const abort = new AbortController();
-    // A live turn is followed on its own stream from where the read left it; a turn with no
-    // stream to follow (a helper, a task) is re-read while it runs.
+    // A turn with a stream of its own (a chat turn, or a note's pass, a task or a helper the
+    // api mirrors) is followed on it from where the read left it. Any other running turn is
+    // read again when one of its calls starts or ends, and its newest words come over the
+    // calls' live stream.
     const follow = async (from: Peek, frames: number): Promise<void> => {
+      reread.current = null;
       let state = from;
       let seen = 0;
       const started = new Map<string, number>();
@@ -44,6 +66,8 @@ function usePeek(turn: string): Peek | null | "gone" {
       if (live) void read(seen > 0);
     };
     const read = async (stream = true): Promise<void> => {
+      if (timer !== undefined) clearTimeout(timer);
+      timer = undefined;
       try {
         const found = await api.opsVitalsTurn(turn);
         if (!live) return;
@@ -53,21 +77,28 @@ function usePeek(turn: string): Peek | null | "gone" {
           void follow(found, found.frames);
           return;
         }
-        if (running) timer = setTimeout(() => void read(), RUNNING_POLL_MS);
+        reread.current = running ? () => void read() : null;
+        if (running && found.source === "calls") {
+          timer = setTimeout(() => void read(), NUMBERS_POLL_MS);
+        }
       } catch {
         if (!live) return;
         setPeek((prev) => (prev === null ? "gone" : prev));
-        // One dropped read must not freeze a running turn's sheet.
-        if (running) timer = setTimeout(() => void read(), RUNNING_POLL_MS);
+        reread.current = running ? () => void read() : null;
       }
     };
     void read();
     return () => {
       live = false;
+      reread.current = null;
       abort.abort();
       if (timer !== undefined) clearTimeout(timer);
     };
   }, [turn]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the marks are the trigger
+  useEffect(() => {
+    reread.current?.();
+  }, [marks]);
   return peek;
 }
 
@@ -111,7 +142,7 @@ function LiveThought({ text }: { text: string }) {
       aria-expanded={false}
       onClick={() => setOpen(true)}
     >
-      <LiveLine text={text} lines={4} spreadMs={SPREAD_MS} />
+      <LiveLine text={text} lines={4} />
     </button>
   );
 }
@@ -153,7 +184,8 @@ export function TurnPeek({
   onClose: () => void;
   onOpenCall: (call: ModelCall) => void;
 }) {
-  const peek = usePeek(turn);
+  const { marks, writing } = turnCalls(useLiveCalls(), turn);
+  const peek = usePeek(turn, marks);
   const title =
     peek === null || peek === "gone"
       ? "Turn"
@@ -164,12 +196,22 @@ export function TurnPeek({
     <Sheet title={title} onClose={onClose}>
       {peek === null && <p className="vitals-quiet">reading the turn…</p>}
       {peek === "gone" && <p className="vitals-quiet">This turn is no longer on record.</p>}
-      {peek !== null && peek !== "gone" && <PeekBody peek={peek} onOpenCall={onOpenCall} />}
+      {peek !== null && peek !== "gone" && (
+        <PeekBody peek={peek} writing={writing} onOpenCall={onOpenCall} />
+      )}
     </Sheet>
   );
 }
 
-function PeekBody({ peek, onOpenCall }: { peek: Peek; onOpenCall: (call: ModelCall) => void }) {
+function PeekBody({
+  peek,
+  writing,
+  onOpenCall,
+}: {
+  peek: Peek;
+  writing: LiveCall | null;
+  onOpenCall: (call: ModelCall) => void;
+}) {
   // A round is one call of the turn's own loop; its other calls (an image looked at, the
   // chat named) are listed below, not paired with a round.
   const rounds = peek.calls.filter((c) => c.task === "agent.turn");
@@ -225,11 +267,11 @@ function PeekBody({ peek, onOpenCall }: { peek: Peek; onOpenCall: (call: ModelCa
         </section>
       )}
       {/* A turn followed on its own stream shows its words in its round; only a turn read
-          from its calls alone (a helper, a task) needs the call's newest words here. */}
-      {peek.running && !live && peek.writing && (
+          from its calls alone needs the call's newest words here, off the calls' stream. */}
+      {peek.running && !live && writing !== null && (
         <section className="vtp-round">
           <div className="vtp-mark">writing now</div>
-          <LiveLine text={peek.writing} lines={4} />
+          <LiveLine text={writing.text} written={writing.written} lines={4} />
         </section>
       )}
       <div className="vtp-head">Calls in this turn</div>

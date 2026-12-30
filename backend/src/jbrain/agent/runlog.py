@@ -59,6 +59,12 @@ class AgentRunLog:
     def __init__(self, maker: async_sessionmaker[AsyncSession]):
         self._maker = maker
 
+    @property
+    def maker(self) -> async_sessionmaker[AsyncSession]:
+        """The database the runs are on, which a turn's live feed publishes through too
+        (`agent/turn_feed.py`)."""
+        return self._maker
+
     async def start(
         self,
         ctx: SessionContext,

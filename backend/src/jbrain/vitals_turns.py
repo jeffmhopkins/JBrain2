@@ -319,3 +319,40 @@ def _peek_out(
         "calls": rows,
         "frames": None,
     }
+
+
+async def call_shown(
+    maker: async_sessionmaker[AsyncSession], ctx: SessionContext, call: str
+) -> bool:
+    """Whether a call's live words may reach Box vitals for the caller: its row is one the
+    caller's own scope reads, and neither its chat nor its turn's chat, nor any chat above
+    them, reads a firewalled domain. The words came over NOTIFY, beneath RLS, so this is the
+    check; a call written inside a firewalled chat sends none (`model_calls.About.walled`),
+    and this holds for one that slipped through. Fails closed: a row not found is hidden."""
+    try:
+        call_id = uuid.UUID(call)
+    except ValueError:
+        return False
+    async with scoped_session(maker, ctx) as session:
+        row = (
+            await session.execute(
+                text("SELECT ref, turn FROM app.model_calls WHERE id = :id"), {"id": call_id}
+            )
+        ).one_or_none()
+        if row is None:
+            return False
+        chats = {c for c in (_chat_of(row.ref or ""),) if c}
+        try:
+            run_id = uuid.UUID(row.turn) if row.turn else None
+        except ValueError:
+            run_id = None
+        if run_id is not None:
+            filed = (
+                await session.execute(
+                    text("SELECT session_id FROM app.agent_turns WHERE run_id = :run LIMIT 1"),
+                    {"run": run_id},
+                )
+            ).scalar_one_or_none()
+            if filed is not None:
+                chats.add(str(filed))
+        return not await _firewalled(session, chats)

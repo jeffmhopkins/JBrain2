@@ -5,9 +5,9 @@ publishes exactly the thinking it keeps."""
 import asyncio
 from typing import Any
 
+from jbrain import live_hub as live
 from jbrain.cards import live as cards_live
 from jbrain.cards.trace import ScanTrace
-from jbrain.food import live
 from jbrain.llm import live as live_parts
 from jbrain.llm.types import ReasoningChunk, TextChunk
 from tests.unit.test_food_estimate import CTX
@@ -27,7 +27,7 @@ def test_a_scan_s_subscription_hears_its_steps_and_no_other_scan_or_stack() -> N
     ):
         hub.deliver(live.Slice(key, 1, 0, key).payload())
     hub.deliver(live.Slice(cards_live.step_key("s1", "scan-b", 2), 1, 0, "later").payload())
-    heard = [mine.get_nowait().meal_id for _ in range(mine.qsize())]
+    heard = [mine.get_nowait().key for _ in range(mine.qsize())]
     assert heard == [cards_live.step_key("s1", "scan-b", 0), cards_live.step_key("s1", "scan-b", 2)]
     replay = hub.recent_under(cards_live.prefix("s1", "scan-b"))
     assert [p.text for p in replay] == ["cards:s1:scan-b:0", "later"]
@@ -60,8 +60,8 @@ async def test_the_trace_publishes_each_step_s_thinking_under_its_own_key(
     by_step: dict[str, str] = {}
     for piece in got:
         assert piece is not None and piece.run == 7
-        assert piece.offset == live.units(by_step.get(piece.meal_id, ""))
-        by_step[piece.meal_id] = by_step.get(piece.meal_id, "") + piece.text
+        assert piece.offset == live.units(by_step.get(piece.key, ""))
+        by_step[piece.key] = by_step.get(piece.key, "") + piece.text
     # The live view carries exactly what the stored step keeps, control characters dropped.
     assert by_step == {
         cards_live.step_key("s1", "scan", 0): trace.steps[0].reasoning,

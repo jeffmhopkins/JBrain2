@@ -1050,3 +1050,33 @@ async def test_the_ssd_view_reads_primes_and_daily_writes(wired: async_sessionma
         now.date(): 1_340,
     }
     assert await model_calls.disk_writes(wired, NON_OWNER, tz="UTC", days=7, now=now) == {}
+
+
+async def _call_of(maker: async_sessionmaker, run: str) -> str:
+    async with scoped_session(maker, OWNER) as session:
+        found = (
+            await session.execute(
+                text("SELECT id FROM app.model_calls WHERE turn = :t"), {"t": run}
+            )
+        ).scalar_one()
+    return str(found)
+
+
+async def test_a_call_s_live_words_reach_vitals_only_outside_the_firewall(
+    wired: async_sessionmaker,
+) -> None:
+    """The calls' live stream (S5) rides NOTIFY, beneath RLS: a call is sent only once its row
+    reads under the caller's scope and no chat it spoke for reads a firewalled domain."""
+    _, open_run = await _chat_turn(wired, ["general"])
+    _, walled_run = await _chat_turn(wired, ["general", "health"])
+    open_call, walled_call = await _call_of(wired, open_run), await _call_of(wired, walled_run)
+    assert await vitals_turns.call_shown(wired, OWNER, open_call) is True
+    assert await vitals_turns.call_shown(wired, OWNER, walled_call) is False
+    assert await vitals_turns.call_shown(wired, NON_OWNER, open_call) is False
+    assert await vitals_turns.call_shown(wired, OWNER, str(uuid.uuid4())) is False
+    assert await vitals_turns.call_shown(wired, OWNER, "not-an-id") is False
+
+
+async def test_a_helper_under_a_firewalled_chat_is_walled_too(wired: async_sessionmaker) -> None:
+    _, run = await _chat_turn(wired, ["general"], parent_scopes=["general", "finance"])
+    assert await vitals_turns.call_shown(wired, OWNER, await _call_of(wired, run)) is False

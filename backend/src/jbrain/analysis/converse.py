@@ -95,10 +95,12 @@ from jbrain.agent.graphwritetools import (
 )
 from jbrain.agent.prefstools import with_standing_instructions
 from jbrain.agent.readtools import build_entity_handlers
+from jbrain.agent.reflexion import SENSITIVE_SCOPES
 from jbrain.agent.runlog import AgentRunLog
 from jbrain.agent.session import AgentSessionRepo, read_context
 from jbrain.agent.toolregistry import ToolRegistry
 from jbrain.agent.transcript_store import AgentTranscript, TurnRecord
+from jbrain.agent.turn_feed import feed_for
 from jbrain.analysis.clarify import (
     PassReading,
     bind_turn_writes,
@@ -724,145 +726,163 @@ class NoteConverseRunner:
             )
         conversation.append(UserMessage(text=asked))
 
-        status, stop_reason, steps, cost = "error", "error", 0, 0
-        state = "failed"
-        ran = False
-        # Bound BEFORE the try, because the settle below reads the reading off it: a pass
-        # that died building its executor closed no reading, and `None` says so.
-        tools: NoteTurnTools | None = None
+        # The pass streams to the note's open conversation as a chat turn does
+        # (`agent/turn_feed.py`): it runs here in the worker, so its events cross to the api
+        # on the live hub rather than being re-read from the transcript on a clock. It ends
+        # once the transcript and the thread's state are written, so a screen told the turn
+        # is over reads them whole.
+        feed = feed_for(self.runlog, owner_ctx, run_id=str(run_id), session_id=session_id)
+        if feed is not None:
+            await feed.__aenter__()
         try:
-            # The owner's standing instructions (D15), read INSIDE the try so a DB blip
-            # lands the conversation `failed` — the shipped path for "this pass did not
-            # finish" — instead of raising out of the job and retrying forever. Failing
-            # closed is the right direction: a pass that ignored the owner's rules and
-            # settled anyway would write the graph the way he asked it not to, and the
-            # failed conversation costs a thread. Since R4 nothing else reads the note,
-            # so the reconciler (`backfill_pending_integration`) is what re-drives it.
-            profile = replace(
-                profile,
-                prompt=with_standing_instructions(profile.prompt, await self._rules(owner_ctx)),
-            )
-            # The hard turn ceiling. `LoopTurnExecutor` has none of its own — the one in
-            # the repo lives in `api/agent.py`, around the /chat stream — and this is the
-            # first handler to drive a full ReAct turn from the worker. Without it a
-            # wedged model holds a `running` conversation open indefinitely, which is
-            # exactly the state that suppresses every future pass over the note. The
-            # reclaim below is the backstop for a KILLED worker; this is the bound for a
-            # worker that is still alive and getting nowhere.
-            if self.executor_for_note is not None:
-                tools = self.executor_for_note(note, read_scopes)
-            executor = self.executor if tools is None else tools.executor
-            if prior and tools is not None:
-                # A RE-READING holds what this conversation already resolved. Without
-                # this the handle table starts empty every pass, so the model must
-                # re-resolve an entity its own answer — replayed directly above — has
-                # just named. The owner saw that and called it what it looks like:
-                # multiple tool calls for the same thing. `carry_over` mints nothing;
-                # every id comes off this conversation's own ledger.
-                async with scoped_session(self.maker, owner_ctx) as s:
-                    known = await self.conversations.writes(s, session_id)
-                carried = await tools.writer.carry_over(sorted(known.entities))
-                if carried:
-                    conversation.append(UserMessage(text=_already_holding(carried)))
-            with model_calls.about(
-                activity=model_calls.JOBS,
-                kind="Note reading",
-                ref=f"chat:{session_id}",
-                purpose="Re-reading your edited note" if prior else "Reading your new note",
-            ):
-                async with asyncio.timeout(NOTE_TURN_WALL_CLOCK.total_seconds()):
-                    executed = await executor.run_turn(
-                        profile=profile,
-                        read_ctx=read_context(owner_ctx.principal_id, read_scopes),
-                        read_scopes=read_scopes,
-                        conversation=conversation,
-                        timezone=None,
-                        recorder=self.runlog.bound(owner_ctx, run_id),
-                        agent_session_id=session_id,
-                    )
-            result = executed.result
-            ran = True
-            # The meter is what the turn COST, true whatever happens next.
-            steps, cost, stop_reason = result.steps, result.cost_tokens, result.stop_reason
-            # Persist BEFORE settling, never after. `settled` is a claim that the pass
-            # finished and its writes are on the record — constraint 6 hangs a whole-note
-            # retraction off it in W3, keyed on a ledger that lives in `_record`. Latched
-            # first, a `_record` that raised left `settled` + `done` with an empty
-            # transcript and an empty ledger, which reads as "the agent decided this note
-            # says nothing" and arms a retraction of the note's entire graph.
-            # RECORDED as a marker on a re-reading, never as the note again. The
-            # model is sent the whole note (`asked`, above) because `close_reading`
-            # re-derives all of it — but persisting that as the user turn put a SECOND
-            # copy of the owner's note in his own conversation, once as captured and once
-            # as re-read, and the second copy tells him nothing his reply had not already
-            # said. The transcript is the record of the CONVERSATION; the note is turn 0
-            # and it is already there.
-            await self._record(
-                owner_ctx, session_id, run_id, _reread_marker() if prior else turn_0, executed
-            )
-            status = "done"
-            # A clean turn settles; a turn `ask_owner` ended waits; everything else —
-            # truncated, out of budget, too many tool errors — fails. Constraint 6: the
-            # sweep W3 hangs off `settled` must never see a turn that asserted only a
-            # prefix, and must never see one that stopped to ask a question either.
-            #
-            # The state is derived from the STOP REASON, not from "did a tool fire", and
-            # the handler has already written `waiting_on_owner` itself. Both, on purpose:
-            # the handler's write is what makes the question durable the moment it is
-            # asked (the owner can reply before this line runs), and this mapping is what
-            # stops the settle below overwriting it — a `set_state("settled")` over a
-            # waiting thread is refused by the repo, which would leave the pass raising
-            # and retrying against a note that is simply waiting for an answer.
-            state = state_for_stop(stop_reason)
-        except TimeoutError:
-            log.warning(
-                "note_converse.turn_timeout",
-                session_id=session_id,
-                limit_s=NOTE_TURN_WALL_CLOCK.total_seconds(),
-            )
-            stop_reason = "turn_timeout"
-        except Exception as exc:  # noqa: BLE001 — a dead pass is a `failed` thread, not a crash
-            log.warning(
-                "note_converse.turn_failed", session_id=session_id, ran=ran, error=repr(exc)
-            )
-            # A turn that RAN and then failed to PERSIST is a different fault from one
-            # that never ran, and the run log is the only place it shows. Either way the
-            # pass did not finish, so the status stays `error` and the state `failed`.
-            if ran:
-                stop_reason = "record_failed"
-
-        with contextlib.suppress(Exception):
-            await self.runlog.finish(
-                owner_ctx,
-                run_id,
-                status=status,
-                stop_reason=stop_reason,
-                step_count=steps,
-                cost_tokens=cost,
-            )
-        # The state transition is NOT best-effort: a conversation stuck in `running`
-        # holds the note's one live slot forever, and nothing on a terminal-less box can
-        # release it (CLAUDE.md #10). If even this fails the job raises and retries.
-        async with scoped_session(self.maker, owner_ctx) as s:
-            current = await self.conversations.get(s, session_id)
-            asked = current is not None and current.state == "waiting_on_owner"
-            if asked and state != "waiting_on_owner":
-                # The turn asked, and then something after the ask went wrong (the classic
-                # one is `_record` raising, which lands here as `failed`). The question
-                # STANDS: it is already recorded and the owner may already be typing an
-                # answer, and `_ALLOWED_SOURCES` makes dropping one spell `abandon_question`
-                # precisely so a failure that means nothing of the sort cannot do it
-                # silently. Writing `failed` here would also raise — leaving the job to
-                # retry a note whose only problem is that it is waiting for an answer.
-                log.warning(
-                    "note_converse.question_stands",
-                    session_id=session_id,
-                    would_have_set=state,
-                    stop_reason=stop_reason,
+            status, stop_reason, steps, cost = "error", "error", 0, 0
+            state = "failed"
+            ran = False
+            # Bound BEFORE the try, because the settle below reads the reading off it: a pass
+            # that died building its executor closed no reading, and `None` says so.
+            tools: NoteTurnTools | None = None
+            try:
+                # The owner's standing instructions (D15), read INSIDE the try so a DB blip
+                # lands the conversation `failed` — the shipped path for "this pass did not
+                # finish" — instead of raising out of the job and retrying forever. Failing
+                # closed is the right direction: a pass that ignored the owner's rules and
+                # settled anyway would write the graph the way he asked it not to, and the
+                # failed conversation costs a thread. Since R4 nothing else reads the note,
+                # so the reconciler (`backfill_pending_integration`) is what re-drives it.
+                profile = replace(
+                    profile,
+                    prompt=with_standing_instructions(profile.prompt, await self._rules(owner_ctx)),
                 )
-                state = "waiting_on_owner"
-            else:
-                await self.conversations.set_state(s, session_id, state)
+                # The hard turn ceiling. `LoopTurnExecutor` has none of its own — the one in
+                # the repo lives in `api/agent.py`, around the /chat stream — and this is the
+                # first handler to drive a full ReAct turn from the worker. Without it a
+                # wedged model holds a `running` conversation open indefinitely, which is
+                # exactly the state that suppresses every future pass over the note. The
+                # reclaim below is the backstop for a KILLED worker; this is the bound for a
+                # worker that is still alive and getting nowhere.
+                if self.executor_for_note is not None:
+                    tools = self.executor_for_note(note, read_scopes)
+                executor = self.executor if tools is None else tools.executor
+                if prior and tools is not None:
+                    # A RE-READING holds what this conversation already resolved. Without
+                    # this the handle table starts empty every pass, so the model must
+                    # re-resolve an entity its own answer — replayed directly above — has
+                    # just named. The owner saw that and called it what it looks like:
+                    # multiple tool calls for the same thing. `carry_over` mints nothing;
+                    # every id comes off this conversation's own ledger.
+                    async with scoped_session(self.maker, owner_ctx) as s:
+                        known = await self.conversations.writes(s, session_id)
+                    carried = await tools.writer.carry_over(sorted(known.entities))
+                    if carried:
+                        conversation.append(UserMessage(text=_already_holding(carried)))
+                with model_calls.about(
+                    activity=model_calls.JOBS,
+                    kind="Note reading",
+                    ref=f"chat:{session_id}",
+                    purpose="Re-reading your edited note" if prior else "Reading your new note",
+                    turn=str(run_id),
+                    # A health, finance or location note: Box vitals shows the pass's numbers,
+                    # never what it wrote.
+                    walled=not SENSITIVE_SCOPES.isdisjoint(read_scopes),
+                ):
+                    async with asyncio.timeout(NOTE_TURN_WALL_CLOCK.total_seconds()):
+                        executed = await executor.run_turn(
+                            profile=profile,
+                            read_ctx=read_context(owner_ctx.principal_id, read_scopes),
+                            read_scopes=read_scopes,
+                            conversation=conversation,
+                            timezone=None,
+                            recorder=self.runlog.bound(owner_ctx, run_id),
+                            agent_session_id=session_id,
+                            on_event=feed.emit if feed is not None else None,
+                        )
+                result = executed.result
+                ran = True
+                # The meter is what the turn COST, true whatever happens next.
+                steps, cost, stop_reason = result.steps, result.cost_tokens, result.stop_reason
+                # Persist BEFORE settling, never after. `settled` is a claim that the pass
+                # finished and its writes are on the record — constraint 6 hangs a whole-note
+                # retraction off it in W3, keyed on a ledger that lives in `_record`. Latched
+                # first, a `_record` that raised left `settled` + `done` with an empty
+                # transcript and an empty ledger, which reads as "the agent decided this note
+                # says nothing" and arms a retraction of the note's entire graph.
+                # RECORDED as a marker on a re-reading, never as the note again. The
+                # model is sent the whole note (`asked`, above) because `close_reading`
+                # re-derives all of it — but persisting that as the user turn put a SECOND
+                # copy of the owner's note in his own conversation, once as captured and once
+                # as re-read, and the second copy tells him nothing his reply had not already
+                # said. The transcript is the record of the CONVERSATION; the note is turn 0
+                # and it is already there.
+                await self._record(
+                    owner_ctx, session_id, run_id, _reread_marker() if prior else turn_0, executed
+                )
+                status = "done"
+                # A clean turn settles; a turn `ask_owner` ended waits; everything else —
+                # truncated, out of budget, too many tool errors — fails. Constraint 6: the
+                # sweep W3 hangs off `settled` must never see a turn that asserted only a
+                # prefix, and must never see one that stopped to ask a question either.
+                #
+                # The state is derived from the STOP REASON, not from "did a tool fire", and
+                # the handler has already written `waiting_on_owner` itself. Both, on purpose:
+                # the handler's write is what makes the question durable the moment it is
+                # asked (the owner can reply before this line runs), and this mapping is what
+                # stops the settle below overwriting it — a `set_state("settled")` over a
+                # waiting thread is refused by the repo, which would leave the pass raising
+                # and retrying against a note that is simply waiting for an answer.
+                state = state_for_stop(stop_reason)
+            except TimeoutError:
+                log.warning(
+                    "note_converse.turn_timeout",
+                    session_id=session_id,
+                    limit_s=NOTE_TURN_WALL_CLOCK.total_seconds(),
+                )
+                stop_reason = "turn_timeout"
+            except Exception as exc:  # noqa: BLE001 — a dead pass is a `failed` thread, not a crash
+                log.warning(
+                    "note_converse.turn_failed", session_id=session_id, ran=ran, error=repr(exc)
+                )
+                # A turn that RAN and then failed to PERSIST is a different fault from one
+                # that never ran, and the run log is the only place it shows. Either way the
+                # pass did not finish, so the status stays `error` and the state `failed`.
+                if ran:
+                    stop_reason = "record_failed"
+
+            with contextlib.suppress(Exception):
+                await self.runlog.finish(
+                    owner_ctx,
+                    run_id,
+                    status=status,
+                    stop_reason=stop_reason,
+                    step_count=steps,
+                    cost_tokens=cost,
+                )
+            # The state transition is NOT best-effort: a conversation stuck in `running`
+            # holds the note's one live slot forever, and nothing on a terminal-less box can
+            # release it (CLAUDE.md #10). If even this fails the job raises and retries.
+            async with scoped_session(self.maker, owner_ctx) as s:
+                current = await self.conversations.get(s, session_id)
+                asked = current is not None and current.state == "waiting_on_owner"
+                if asked and state != "waiting_on_owner":
+                    # The turn asked, and then something after the ask went wrong (the classic
+                    # one is `_record` raising, which lands here as `failed`). The question
+                    # STANDS: it is already recorded and the owner may already be typing an
+                    # answer, and `_ALLOWED_SOURCES` makes dropping one spell `abandon_question`
+                    # precisely so a failure that means nothing of the sort cannot do it
+                    # silently. Writing `failed` here would also raise — leaving the job to
+                    # retry a note whose only problem is that it is waiting for an answer.
+                    log.warning(
+                        "note_converse.question_stands",
+                        session_id=session_id,
+                        would_have_set=state,
+                        stop_reason=stop_reason,
+                    )
+                    state = "waiting_on_owner"
+                else:
+                    await self.conversations.set_state(s, session_id, state)
+        finally:
+            if feed is not None:
+                with contextlib.suppress(Exception):
+                    await asyncio.shield(feed.__aexit__(None, None, None))
         # AFTER the state block, never before it: the `question_stands` branch above can
         # still turn a `settled` verdict into `waiting_on_owner`, and a settle run ahead
         # of it would have swept and projected a pass that is in fact still waiting for

@@ -122,6 +122,8 @@ from jbrain.agent.tiletools import build_tile_ring_handlers
 from jbrain.agent.tool_artifacts import ToolArtifactRepo
 from jbrain.agent.transcribetools import build_transcribe_handlers
 from jbrain.agent.transcript_store import AgentTranscript
+from jbrain.agent.turn_feed import PREFIX as TURN_PREFIX
+from jbrain.agent.turn_feed import RemoteTurns
 from jbrain.agent.videoassettools import build_video_asset_handlers
 from jbrain.agent.videomaketools import build_video_make_handlers, video_watch
 from jbrain.agent.videotools import build_video_handlers
@@ -362,7 +364,6 @@ from jbrain.drill.runner import DrillRunner, web_searcher
 from jbrain.drill.store import SqlDrillRuns
 from jbrain.embed import TeiEmbedClient
 from jbrain.food import refs as food_refs
-from jbrain.food.live import LiveHub
 from jbrain.geocode import NominatimReverseClient
 from jbrain.gmail import GmailClientProvider
 from jbrain.gmail.triage import TRIAGE_INBOX_SPEC
@@ -412,6 +413,7 @@ from jbrain.lanwatch.devices import SqlLanDevices
 from jbrain.lanwatch.events import LanEvents
 from jbrain.lanwatch.sidecar import LanwatchSidecar
 from jbrain.lists.repo import SqlListsRepo
+from jbrain.live_hub import LiveHub
 from jbrain.llm import build_router, dictation_hold, drain, engine_switch, gpu_guard
 from jbrain.llm import engine as engine_mod
 from jbrain.llm.engine_effort import EngineEffortCache
@@ -897,9 +899,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Each live turn's start and end, for an open PWA chat that did not start it (the desk
         # panel's spoken turn): GET /api/chat/events (agent.run_bus).
         app.state.run_bus = RunBus()
-        # The meal estimate's live reasoning, LISTENed for from the worker (food.live).
-        app.state.food_live = LiveHub(engine)
-        app.state.food_live.start()
+        # Model text written outside this process's open streams, LISTENed for (live_hub): a
+        # meal estimate, a card scan, a worker turn and a model call's newest words.
+        app.state.live_hub = LiveHub(engine)
+        # The turns with no live handle here (a note's pass, a task, a helper), mirrored off
+        # the hub so their chat and Box vitals follow them as a chat turn (agent/turn_feed).
+        app.state.remote_turns = RemoteTurns(app.state.run_bus)
+        app.state.live_hub.tap(TURN_PREFIX, app.state.remote_turns.hear)
+        app.state.remote_turns.start()
+        app.state.live_hub.start()
         # "A turn is starting for this session" markers (session_id → monotonic ts), set by
         # /chat before it registers in live_turns, read by the plan-continuation sweep so it
         # yields to an owner turn mid-startup (JERV_PLANNING_TOOL_PLAN.md).
@@ -3286,7 +3294,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         coder_tasks = _start_coder_tasks(app, settings, api_reservations)
         yield
-        await app.state.food_live.close()
+        await app.state.live_hub.close()
+        await app.state.remote_turns.close()
         # Drained, so a tick inside `record` never opens a session on a disposed engine.
         tile_listener_task.cancel()
         with suppress(asyncio.TimeoutError):

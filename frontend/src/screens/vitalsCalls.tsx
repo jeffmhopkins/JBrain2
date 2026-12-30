@@ -2,15 +2,7 @@
 // how fast it read and wrote (docs/mocks/vitals-v2/, mock A). The speeds over time are lines
 // on the graph itself (vitalsSpeedLines.ts); the range's slowest calls fold into this list.
 
-import {
-  type CSSProperties,
-  type ReactNode,
-  type RefObject,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
 
 import {
   type CallTrace,
@@ -22,7 +14,8 @@ import {
 import { ChevronLeftIcon, ChevronRightIcon } from "../components/icons";
 import { useFootFollow } from "../footFollow";
 import { vitalsClockOffset } from "../hostVitals";
-import { useStreamFade } from "../streamFade";
+import { SPREAD_MS, useStreamFade } from "../streamFade";
+import { useLiveCalls } from "./vitalsCallsLive";
 
 /** The features the page colors by, in a fixed order so a color always means one thing.
  *  The order is also the stack's, bottom up: the four busiest first. Renders hold the GPU
@@ -139,39 +132,22 @@ function Via({ via }: { via: string }) {
   return via === "" ? null : <span className="kind via">{via}</span>;
 }
 
-/** The server narrates a running call every two seconds; each read's new words ripple in
- *  across most of the wait for the next, so the line keeps moving between reads. */
-const READ_SPREAD_MS = 1800;
-/** How much of the line's old end is looked for in the new text to find where the new
- *  writing starts. Long enough that a repeated word does not match by chance. */
-const ANCHOR = 24;
-
-/** The characters `next` adds past the end of `prev`. The server keeps only the newest stretch
- *  of a call's text, so the two overlap anywhere, not at the start; with no overlap (a fresh
- *  call, or more written between reads than the stretch holds) all of it is new. */
-export function addedSince(prev: string, next: string): number {
-  if (prev === "") return next.length;
-  const anchor = prev.slice(-ANCHOR);
-  const at = next.lastIndexOf(anchor);
-  return at < 0 ? next.length : next.length - (at + anchor.length);
-}
-
-/** What a running call is writing this second, faded in as it arrives. On the Vitals list
- *  it is one line, newest words at the right edge, enough to see what is active (owner,
- *  2026-12-17: "a 1 line streaming stream of text from the turn that's active"). With
- *  `lines`, it wraps like a chat reply and shows only its last few lines, new ones riding
- *  in at the bottom and pushing the old up, so the call's own page can be read (owner,
- *  2026-12-18: "four lines … like a normal chat reply"). */
+/** What a running call is writing this second, faded in as it arrives over the call's live
+ *  stream (`vitalsCallsLive.ts`). On the Vitals list it is one line, newest words at the
+ *  right edge, enough to see what is active (owner, 2026-12-17: "a 1 line streaming stream
+ *  of text from the turn that's active"). With `lines`, it wraps like a chat reply and shows
+ *  only its last few lines, new ones riding in at the bottom and pushing the old up, so the
+ *  call's own page can be read (owner, 2026-12-18: "four lines … like a normal chat reply"). */
 export function LiveLine({
   text,
+  written = text.length,
   lines,
-  spreadMs = READ_SPREAD_MS,
 }: {
   text: string;
+  /** How much has been written in all, when `text` is only its newest stretch: the fade
+   *  counts what arrives, not the stretch's length. */
+  written?: number;
   lines?: number;
-  /** How long one arrival's new words ripple in over: a read's whole wait by default, the
-   *  chat's own spread for text that streams word by word. */
-  spreadMs?: number;
 }) {
   // The list's single line flattens every break; the wrapped view keeps paragraph breaks
   // but not runs of blank lines, which would spend the few lines it has on nothing.
@@ -182,15 +158,12 @@ export function LiveLine({
           .replace(/[ \t]+/g, " ")
           .replace(/\n\s*\n\s*/g, "\n\n")
           .trimStart();
-  // The server keeps only the newest stretch, so the fade counts what has been written, not
-  // the stretch's length. The line mounts whole: only writing read while it is on screen fades.
-  const written = useRef(0);
-  const added = useRef(0);
-  const last = useRef(flat);
-  if (flat !== last.current) {
-    added.current = addedSince(last.current, flat);
-    written.current += added.current;
-    last.current = flat;
+  // The line mounts whole: only writing that arrives while it is on screen fades.
+  const counted = useRef(0);
+  const last = useRef(written);
+  if (written !== last.current) {
+    counted.current += Math.max(0, written - last.current);
+    last.current = written;
   }
   const box = useRef<HTMLSpanElement>(null);
   // The four-line view eases each new line in rather than pushing a whole line in one frame
@@ -198,12 +171,11 @@ export function LiveLine({
   const lineBox = useRef<HTMLDivElement>(null);
   const noRunway = useRef<HTMLElement | null>(null);
   useFootFollow(lineBox, noRunway, lines !== undefined, flat);
-  useStreamFade(box, lines !== undefined, flat, {
-    total: written.current,
+  useStreamFade(box, true, flat, {
+    total: counted.current,
     fadeExisting: false,
-    spreadMs,
+    spreadMs: SPREAD_MS,
   });
-  useGlide(box, lines === undefined, flat, added);
   if (lines !== undefined) {
     return (
       <div
@@ -221,55 +193,6 @@ export function LiveLine({
       <span ref={box}>{flat}</span>
     </span>
   );
-}
-
-/** How long a read's new words take to slide in: the server narrates every two seconds, so
- *  at a steady writing speed one glide ends as the next read lands and the line never stops. */
-const GLIDE_MS = 2000;
-
-/** The x offset a computed `transform` holds: `matrix(a, b, c, d, x, y)`, or none. */
-function translateXOf(transform: string): number {
-  const parts = /^matrix\(([^)]*)\)$/.exec(transform)?.[1]?.split(",");
-  const x = Number(parts?.[4]);
-  return Number.isFinite(x) ? x : 0;
-}
-
-/** The one-line view slides along like a ticker: a read's new words enter from the right
- *  edge and the line glides left at a steady pace, instead of jumping a read's width at once
- *  and fading words in place, which the owner found hard to read (2026-12-23). A glide still
- *  running when the next read lands carries on from where it is. */
-function useGlide(
-  ref: RefObject<HTMLSpanElement | null>,
-  on: boolean,
-  text: string,
-  added: RefObject<number>,
-): void {
-  const run = useRef<Animation | null>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `text` marks each read; the DOM is read, not it
-  useLayoutEffect(() => {
-    const el = ref.current;
-    const chars = added.current ?? 0;
-    if (!on || el === null || chars <= 0 || typeof el.animate !== "function") return;
-    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
-    const node = el.firstChild;
-    if (!(node instanceof Text)) return;
-    const range = document.createRange();
-    range.setStart(node, Math.max(0, node.length - chars));
-    range.setEnd(node, node.length);
-    const width = range.getBoundingClientRect().width;
-    if (width <= 0) return;
-    // Where the glide in flight has the line now, so this one starts from there.
-    const now = translateXOf(getComputedStyle(el).transform);
-    run.current?.cancel();
-    // More than a box of new words: the oldest of them were never going to be read.
-    const box = el.parentElement?.clientWidth ?? width;
-    const from = Math.min(now + width, box);
-    run.current = el.animate(
-      [{ transform: `translateX(${from}px)` }, { transform: "translateX(0)" }],
-      { duration: GLIDE_MS, easing: "linear" },
-    );
-  }, [on, text]);
-  useEffect(() => () => run.current?.cancel(), []);
 }
 
 /** The first lines of what a turn was asked, so a card says what it is about at a glance
@@ -295,6 +218,7 @@ function RunningCall({
 }) {
   const reading = call.first_token_ms === null;
   const where = callWhere(call);
+  const live = useLiveCalls().get(call.id);
   return (
     <button type="button" className="vc-call" onClick={() => onOpen(call)}>
       <Stripe activity={call.activity} />
@@ -318,7 +242,9 @@ function RunningCall({
             </>
           )}
         </span>
-        {!reading && call.live_text && <LiveLine text={call.live_text} />}
+        {!reading && live && live.text !== "" && (
+          <LiveLine text={live.text} written={live.written} />
+        )}
         <CallNumbers call={call} />
       </span>
       <ChevronRightIcon size={16} />
@@ -755,6 +681,7 @@ export function CallDetail({
   turnAction: ReactNode;
 }) {
   const running = call.ended_ms === null;
+  const live = useLiveCalls().get(call.id);
   const end = call.ended_ms ?? now;
   const first = call.first_token_ms;
   const prefillMs = first !== null ? first - call.started_ms : end - call.started_ms;
@@ -796,7 +723,9 @@ export function CallDetail({
           {where !== "" && <div className="vc-where">{where}</div>}
           <Preview text={call.preview} />
           {call.purpose !== "" && <div className="vc-why">{call.purpose}</div>}
-          {running && call.live_text && <LiveLine text={call.live_text} lines={4} />}
+          {running && live && live.text !== "" && (
+            <LiveLine text={live.text} written={live.written} lines={4} />
+          )}
           {call.error !== "" && <div className="vc-error">{call.error}</div>}
         </section>
 

@@ -55,9 +55,9 @@ from jbrain.cards.repo import (
 )
 from jbrain.cards.uploads import record_upload
 from jbrain.db.session import SessionContext, scoped_session
-from jbrain.food.live import LiveHub, Slice
 from jbrain.jshare import store as jshare_store
 from jbrain.jshare.content import new_slug
+from jbrain.live_hub import LiveHub, Slice
 from jbrain.models.video import GeneratedVideo, GeneratedVideoRepo, VideoAssetsRepo
 from jbrain.settings_store import SqlSettingsStore
 from jbrain.storage import BlobStore
@@ -516,7 +516,7 @@ LIVE_STATUS_S = 2.0
 def _live_frame(piece: Slice) -> bytes:
     """A slice as a frame, or nothing for a key that names no step. A lone surrogate, which
     NOTIFY can carry though the worker never sends one, is replaced rather than raised on."""
-    step = step_of(piece.meal_id)
+    step = step_of(piece.key)
     if step is None:
         return b""
     event = {"type": "delta", "step": step, "run": piece.run, "offset": piece.offset}
@@ -578,7 +578,7 @@ async def stack_live(
     no live feed right now; the screen tries again."""
     ctx = ctx_for(principal)
     stack = await _get(repo, ctx, stack_id)
-    hub = cast(LiveHub, request.app.state.food_live)
+    hub = cast(LiveHub, request.app.state.live_hub)
     return StreamingResponse(
         _live_events(hub, repo, ctx, str(uuid.UUID(stack.id)), stack.scan_id),
         media_type="text/event-stream",

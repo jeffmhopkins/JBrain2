@@ -16,13 +16,20 @@ import pytest
 from fastapi.testclient import TestClient
 
 from jbrain import model_calls
-from jbrain.agent import history_replay
+from jbrain.agent import history_replay, turn_feed
 from jbrain.agent.agents import JERV_LIGHT_TOOLS
 from jbrain.agent.attachments import AttachmentInfo
 from jbrain.agent.chat_media import MediaPlan
 from jbrain.agent.clock import _CLOCK_FRAME
 from jbrain.agent.compact_override import CompactOverride
-from jbrain.agent.contracts import EntityRef, NoteSource, ProposalRef, ToolSpec, ViewPayload
+from jbrain.agent.contracts import (
+    EntityRef,
+    NoteSource,
+    ProposalRef,
+    TextDelta,
+    ToolSpec,
+    ViewPayload,
+)
 from jbrain.agent.identity import _ME_FRAME
 from jbrain.agent.loop import ToolOutput
 from jbrain.agent.owner_notes import OwnerInbox
@@ -41,6 +48,7 @@ from jbrain.api.agent import _MAX_CONCURRENT_TURNS, SPOKEN_TURN_BLOCK, _LiveTurn
 from jbrain.auth import service
 from jbrain.coder.runner import CoderRunner, TurnRefused
 from jbrain.config import Settings
+from jbrain.live_hub import Slice
 from jbrain.llm import (
     FakeLlmClient,
     LlmClient,
@@ -2625,6 +2633,51 @@ def test_chat_resume_unknown_run_is_404(client: TestClient, repo: FakeAuthRepo) 
     login(client, repo)
     # No live run by that id → 404, so the client falls back to the transcript.
     assert client.get("/api/chat/runs/ghost/stream").status_code == 404
+
+
+def _mirror_a_worker_turn(client: TestClient, session_id: str) -> str:
+    """A note's pass as the api hears it off the live hub (agent/turn_feed.py): a header, two
+    words, still running."""
+    run_id = str(uuid.uuid4())
+    head = {"session": session_id, "principal": "owner", "question": ""}
+    text = f": turn {json.dumps(head)}\n\n" + "".join(
+        f"data: {TextDelta(text=w).model_dump_json()}\n\n" for w in ("The note ", "says")
+    )
+    remote = client.app.state.remote_turns  # type: ignore[attr-defined]
+    remote.hear(Slice(turn_feed.key(run_id), 0, 0, text))
+    return run_id
+
+
+def test_a_worker_turn_is_followed_once_its_chat_reads_under_the_caller(
+    client: TestClient, repo: FakeAuthRepo, sessions_store: FakeAgentSessions
+) -> None:
+    login(client, repo)
+    chat = str(uuid.uuid4())
+    sessions_store.add(AgentSessionInfo(chat, "", "active", ("health",), (), NOW, NOW))
+    run_id = _mirror_a_worker_turn(client, chat)
+    live = client.get(f"/api/chat/sessions/{chat}/live-run")
+    assert live.status_code == 200
+    body = live.json()
+    assert (body["run_id"], body["frame_index"]) == (run_id, 2)
+    assert body["snapshot"]["content"] == "The note says"
+    assert body["takes_notes"] is False
+    remote = client.app.state.remote_turns  # type: ignore[attr-defined]
+    remote.get(run_id).finish()
+    resumed = client.get(f"/api/chat/runs/{run_id}/stream?after=1")
+    assert resumed.status_code == 200
+    assert [e["text"] for e in sse_events(resumed.text)] == ["says"]
+
+
+def test_a_worker_turn_in_a_chat_the_caller_cannot_read_is_not_served(
+    client: TestClient, repo: FakeAuthRepo
+) -> None:
+    # NOTIFY carried the turn beneath RLS: a chat the caller's scope does not read (a
+    # firewalled domain without a grant, another principal's) is as if it had no turn.
+    login(client, repo)
+    chat = str(uuid.uuid4())
+    run_id = _mirror_a_worker_turn(client, chat)
+    assert client.get(f"/api/chat/sessions/{chat}/live-run").status_code == 404
+    assert client.get(f"/api/chat/runs/{run_id}/stream").status_code == 404
 
 
 def test_chat_response_carries_the_run_id_header(

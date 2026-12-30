@@ -137,6 +137,7 @@ from jbrain.agent.transcript_store import (
     carry_image_cap,
 )
 from jbrain.agent.tree import TreeState
+from jbrain.agent.turn_feed import RemoteTurns
 from jbrain.agent.url_provenance import names_a_site
 from jbrain.agent.widgetcontrols import ask_of, fill_message
 from jbrain.analysis.clarify import (
@@ -2991,6 +2992,8 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         if body.owner_authored and SENSITIVE_SCOPES.isdisjoint(session.domain_scopes)
         else "",
         turn=run_id,
+        # Nor what its calls write, live or kept.
+        walled=not SENSITIVE_SCOPES.isdisjoint(session.domain_scopes),
     ):
         # Only a turn the owner typed (not an outcome the server composed, nor a turn the
         # debug console sent or one in a debug chat) may start a repeating reminder or book a
@@ -3278,8 +3281,39 @@ async def _sent_attachments(
     return out
 
 
+async def mirrored_turn(
+    request: Request, principal: PrincipalInfo, run_id: str
+) -> _LiveTurn | None:
+    """The turn `run_id` as the api mirrors it off the live hub (a note's pass, a task, a
+    helper: `agent/turn_feed.py`), or None when there is none or its chat is not one the
+    caller can read. NOTIFY carried it beneath RLS, so the chat is read under the caller's
+    own scope first; a firewalled chat the caller holds no grant for reads as none."""
+    remote = cast(RemoteTurns | None, getattr(request.app.state, "remote_turns", None))
+    live = remote.get(run_id) if remote is not None else None
+    if live is None:
+        return None
+    try:
+        found = await get_agent_sessions(request).get(ctx_for(principal), live.session_id)
+    except ValueError:
+        return None
+    return live if found is not None else None
+
+
+def _remote_live_run(run_id: str, live: _LiveTurn) -> LiveRunOut:
+    acc = live.acc
+    return LiveRunOut(
+        run_id=run_id,
+        snapshot=acc.render_snapshot() if acc is not None else None,
+        frame_index=live.frame_index,
+        elapsed_ms=int(max(0.0, time.monotonic() - live.started) * 1000),
+        question=live.question,
+        takes_notes=False,
+        usage=acc.meter_snapshot() if acc is not None else None,
+    )
+
+
 @router.get("/chat/sessions/{session_id}/live-run", response_model=LiveRunOut)
-async def session_live_run(request: Request, session_id: str) -> LiveRunOut:
+async def session_live_run(request: Request, session_id: str, principal: OwnerDep) -> LiveRunOut:
     """The session's currently-live turn — its run_id, a snapshot of its render so far, and
     the frame offset that snapshot reaches — so a PWA that fully RELOADED (losing its
     in-memory run handle) reattaches WITHOUT a blank chat while a detached turn runs on. It
@@ -3320,6 +3354,13 @@ async def session_live_run(request: Request, session_id: str) -> LiveRunOut:
                 takes_notes=isinstance(getattr(live, "owner_notes", None), OwnerInbox),
                 usage=acc.meter_snapshot() if acc is not None else None,
             )
+    # A turn running elsewhere in this chat (a note's pass in the worker, a task), followed
+    # the same way once the chat is read under the caller's scope.
+    remote = cast(RemoteTurns | None, getattr(request.app.state, "remote_turns", None))
+    found = remote.for_session(session_id) if remote is not None else None
+    if found is not None and await mirrored_turn(request, principal, found[0]) is not None:
+        # Read again after the await: the snapshot and its frame index must be one instant's.
+        return _remote_live_run(found[0], found[1])
     raise HTTPException(status_code=404, detail="no live run for session")
 
 
@@ -3359,14 +3400,18 @@ async def chat_events(request: Request, principal: OwnerDep) -> StreamingRespons
 
 
 @router.get("/chat/runs/{run_id}/stream")
-async def resume_chat_run(request: Request, run_id: str, after: int = 0) -> StreamingResponse:
+async def resume_chat_run(
+    request: Request, run_id: str, principal: OwnerDep, after: int = 0
+) -> StreamingResponse:
     """Reconnect to an in-flight turn the PWA lost (the OS dropped the backgrounded
     socket) and resume its live SSE stream from `after` — the count of events the client
     already saw — so thinking/render progress picks up live instead of waiting for the
     final answer. 404 once the run is no longer live; the client then recovers the
     finished exchange from the transcript. Owner-gated and run-id-keyed exactly like the
     cancel endpoint (single-owner system; server-minted run id)."""
-    live = request.app.state.live_turns.get(run_id)
+    live = request.app.state.live_turns.get(run_id) or await mirrored_turn(
+        request, principal, run_id
+    )
     if live is None:
         raise HTTPException(status_code=404, detail="run not live")
     return StreamingResponse(

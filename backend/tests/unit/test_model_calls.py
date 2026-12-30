@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import uuid
 from collections.abc import AsyncGenerator, AsyncIterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -19,7 +20,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from jbrain import model_calls
+from jbrain import live_hub, model_calls
 from jbrain.llm import FakeLlmClient, LlmRouter, live
 from jbrain.llm.types import (
     LlmTurn,
@@ -1108,3 +1109,78 @@ def test_a_loop_cut_turns_character_guess_never_reaches_the_row() -> None:
     assert outcome["output_tokens"] is None and outcome["live_tokens"] == 40
     router_mod._report(call, LlmUsage(900, 52), "end_turn")  # noqa: SLF001
     assert outcome["output_tokens"] == 52
+
+
+class _Notified:
+    """NOTIFY as the live hub's publisher sends it, kept instead of sent."""
+
+    def __init__(self) -> None:
+        self.payloads: list[str] = []
+
+    def __call__(self, *_a: Any, **_k: Any) -> _Notified:
+        return self
+
+    async def __aenter__(self) -> _Notified:
+        return self
+
+    async def __aexit__(self, *_a: Any) -> bool:
+        return False
+
+    async def execute(self, _sql: Any, params: dict[str, Any]) -> None:
+        self.payloads.append(params["payload"])
+
+
+async def test_a_running_call_streams_its_words_under_its_turn_then_ends(
+    writes: Writes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Box vitals' writing line follows the call's own words over the live hub (S5), never the
+    row's two-second narration."""
+
+    notified = _Notified()
+    monkeypatch.setattr(live_hub, "scoped_session", notified)
+    monkeypatch.setattr(model_calls, "CALL_LIVE_S", 0.01)
+    with model_calls.about(turn="run-1"):
+        async with model_calls.track(model_calls.ASSISTANT, "x", model="m") as call:
+            call.wrote("Let me ")
+            await asyncio.sleep(0.05)
+            call.wrote("look 🙂")
+            await asyncio.sleep(0.05)
+    await _drain()
+    pieces = [live_hub.parse(p) for p in notified.payloads]
+    assert all(p is not None for p in pieces)
+    row = next(p for sql, p in writes if "INSERT" in sql)
+    key = model_calls.call_key("run-1", str(row["id"]))
+    assert {p.key for p in pieces if p is not None} == {key}
+    assert model_calls.call_of(key) == ("run-1", str(row["id"]))
+    texts = [p.text for p in pieces if p is not None and not p.end]
+    assert "".join(texts) == "Let me look 🙂"
+    last = pieces[-1]
+    assert last is not None and last.end and last.offset == live_hub.units("Let me look 🙂")
+
+
+async def test_a_walled_call_keeps_and_streams_none_of_its_words(
+    writes: Writes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Host telemetry holds no domain data: a call inside a health, finance or location chat
+    shows its numbers on Box vitals and nothing it wrote, live or kept."""
+
+    notified = _Notified()
+    monkeypatch.setattr(live_hub, "scoped_session", notified)
+    monkeypatch.setattr(model_calls, "CALL_LIVE_S", 0.01)
+    monkeypatch.setattr(model_calls, "_LIVE_EVERY_SECONDS", 0.01)
+    with model_calls.about(walled=True), model_calls.about(kind="inner", walled=False):
+        assert model_calls.current().walled
+        async with model_calls.track(model_calls.ASSISTANT, "x", model="m") as call:
+            call.first_token()
+            call.wrote("your blood pressure")
+            await asyncio.sleep(0.05)
+    await _drain()
+    assert notified.payloads == []
+    assert all(not p.get("live_text") for _sql, p in writes)
+
+
+def test_a_hub_key_that_is_not_a_call_s_names_none() -> None:
+    call_id = str(uuid.uuid4())
+    assert model_calls.call_of(model_calls.call_key("", call_id)) == ("", call_id)
+    assert model_calls.call_of("call:t:not-an-id") is None
+    assert model_calls.call_of("meal-1") is None
