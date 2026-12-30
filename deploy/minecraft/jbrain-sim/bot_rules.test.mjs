@@ -755,3 +755,30 @@ test("a night skipped is the clock jumping past the time in bed, wrapping at a d
   // A sleeper is never woken to eat.
   assert.equal(r.reflex({ hunger: 2, hasFood: true, running: "sleep" }), null);
 });
+
+test("the bot shears only a grown, unsheared sheep no one named or tamed", () => {
+  const sheep = { typeId: "minecraft:sheep" };
+  assert.equal(r.shearRefusal(sheep), null);
+  assert.match(r.shearRefusal({ typeId: "minecraft:cow" }), /only sheep/);
+  assert.match(r.shearRefusal({ ...sheep, nameTag: "Jeb" }), /name tag/);
+  assert.match(r.shearRefusal({ ...sheep, tamed: true }), /tamed/);
+  assert.match(r.shearRefusal({ ...sheep, baby: true }), /lamb/);
+  assert.match(r.shearRefusal({ ...sheep, sheared: true }), /already/);
+  assert.equal(r.isWool("minecraft:light_blue_wool"), true);
+  assert.equal(r.isWool("wool"), false);
+});
+
+test("home is the last bed placed in the dimension, with its chests in reach", () => {
+  const o = "minecraft:overworld";
+  assert.equal(r.homeOf([[0, 64, 0, o, "minecraft:chest"]], o), null);
+  const rec = [
+    [0, 64, 0, o, "minecraft:bed"],
+    [1, 64, 1, "minecraft:nether", "minecraft:bed"],
+    [5, 64, 5, o, "minecraft:bed"],
+    [6, 64, 5, o, "minecraft:chest"],
+    [9, 65, 9, o, "minecraft:chest"],
+    [10, 64, 5, o, "minecraft:chest"],
+  ];
+  assert.deepEqual(r.homeOf(rec, o), { bed: [5, 64, 5], chests: 2 });
+  assert.deepEqual(r.homeOf(rec, "minecraft:nether"), { bed: [1, 64, 1], chests: 0 });
+});

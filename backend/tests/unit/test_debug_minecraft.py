@@ -777,6 +777,7 @@ async def test_a_verb_passes_through_with_its_args(sidecar) -> None:
         ("sleep", {}),
         ("deposit", {"items": "all_but_kit"}),
         ("withdraw", {"item": "bread", "count": 4}),
+        ("shear", {}),
     ],
 )
 async def test_smelt_attack_and_follow_pass_through_with_no_protected_points(

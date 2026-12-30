@@ -49,18 +49,28 @@ _render_lock = asyncio.Lock()
 CAMERA_WAIT_S = 10.0
 
 
+# The bot's own gamertag (BDS adds "(2)" on a clash). Its respawn point is its own bed,
+# which its home's chests go beside, so it protects nothing from the bot (§B2b).
+_BOT_GAMERTAG = re.compile(r"^JB-Bot(\(\d+\))?$")
+
+
 def protected_points(
     saved: list[dict[str, Any]], marks: dict[str, Any], spawns: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
     """One {dim, x, y, z} per protected point, deduplicated. A place saved without a
-    height has `y` None, and the pack protects its whole column."""
+    height has `y` None, and the pack protects its whole column. The bot's own respawn
+    point is left out."""
     seen: set[tuple[Any, ...]] = set()
     out: list[dict[str, Any]] = []
     rows = [
         *saved,
         *marks.get("beacons", []),
         *marks.get("gates", []),
-        *(s for s in spawns if s.get("kind") != "none"),
+        *(
+            s
+            for s in spawns
+            if s.get("kind") != "none" and not _BOT_GAMERTAG.fullmatch(str(s.get("gamertag") or ""))
+        ),
     ]
     for r in rows:
         if r.get("dim") not in DIMS or r.get("x") is None or r.get("z") is None:

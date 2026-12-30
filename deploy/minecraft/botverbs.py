@@ -48,6 +48,7 @@ VERBS = (
     "sleep",
     "deposit",
     "withdraw",
+    "shear",
 )
 STATUSES = ("running", "done", "failed", "refused")
 FINAL = ("done", "failed", "refused")

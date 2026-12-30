@@ -256,6 +256,8 @@ export class Dimension {
         if (n === "minecraft:item" && e.item) return { itemStack: e.item.clone() };
         if (n === "minecraft:health" && e.health !== undefined) return { currentValue: e.health };
         if (n === "minecraft:tameable" && e.tamed !== undefined) return { isTamed: e.tamed };
+        if (n === "minecraft:is_sheared" && e.sheared) return {};
+        if (n === "minecraft:is_baby" && e.baby) return {};
         return undefined;
       },
       record: e,

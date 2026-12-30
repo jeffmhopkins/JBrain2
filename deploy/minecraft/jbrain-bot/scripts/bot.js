@@ -111,6 +111,7 @@ const observe = (b) => {
     held: held?.typeId,
     items: slots(b),
     blocks: notable,
+    home: R.homeOf(placedSpots(b), b.dimension.id),
     ...nearby(b),
   });
 };
@@ -1290,6 +1291,93 @@ const attackTask = (q, b, tick) => {
   return fightTask(b, target, tick);
 };
 
+const has = (e, c) => {
+  try {
+    return Boolean(e.getComponent?.(c));
+  } catch {
+    return false;
+  }
+};
+const sheepFacts = (e) => ({
+  typeId: e.typeId,
+  nameTag: e.nameTag,
+  tamed: tamed(e),
+  sheared: has(e, "minecraft:is_sheared"),
+  baby: has(e, "minecraft:is_baby"),
+});
+const woolHeld = (b) => slots(b).reduce((n, it) => n + (R.isWool(it.typeId) ? it.amount : 0), 0);
+
+/** Shears the nearest sheep the bot may (§B2b): walks to it, uses shears on it, then walks
+ * over the wool that fell there. It never hits it. */
+const shearTask = (b, tick) => {
+  const shears = slots(b).find((it) => it.typeId === "minecraft:shears");
+  if (!shears) return { fail: "needs shears" };
+  let found = [];
+  try {
+    found = b.dimension.getEntities({ type: "minecraft:sheep", location: b.location, maxDistance: R.SHEAR_RANGE });
+  } catch {
+    found = [];
+  }
+  const [sheep] = found
+    .filter((e) => alive(e) && !R.shearRefusal(sheepFacts(e)))
+    .sort((a, c) => R.dist(b.location, a.location) - R.dist(b.location, c.location));
+  if (!sheep) return { fail: `no sheep the bot may shear within ${R.SHEAR_RANGE} blocks` };
+  const before = woolHeld(b);
+  const s = { nav: -Infinity, tried: -Infinity, shornAt: undefined, spot: undefined };
+  return {
+    kind: "shear",
+    step(b, now) {
+      if (now - tick >= R.SHEAR_TICKS) return ["failed", { outcome: "timeout", at: at(b) }];
+      if (s.shornAt !== undefined) {
+        if (now - s.shornAt >= R.SHEAR_PICKUP_TICKS) return ["done", { outcome: "sheared", count: Math.max(0, woolHeld(b) - before) }];
+        let wool = [];
+        try {
+          wool = b.dimension
+            .getEntities({ type: "minecraft:item", location: s.spot, maxDistance: R.SHEAR_DROP_REACH })
+            .filter((e) => R.isWool(e.getComponent("minecraft:item")?.itemStack?.typeId));
+        } catch {
+          wool = [];
+        }
+        if (wool.length && now - s.nav >= R.RENAV_TICKS) {
+          const l = wool[0].location;
+          b.navigateToLocation({ x: l.x, y: l.y, z: l.z });
+          s.nav = now;
+        }
+        return null;
+      }
+      if (!sheep.isValid || !alive(sheep)) return ["failed", { outcome: "the sheep went away" }];
+      const why = R.shearRefusal(sheepFacts(sheep));
+      // Sheared since the bot's last try: that try worked.
+      if (why && sheepFacts(sheep).sheared && s.tried > -Infinity) {
+        s.shornAt = now;
+        s.spot = sheep.location;
+        b.stopMoving();
+        return null;
+      }
+      if (why) return ["failed", { outcome: why }];
+      if (s.tried > -Infinity && now - s.tried >= R.SHEAR_TRY_TICKS) return ["failed", { outcome: "the game didn't shear it" }];
+      const d = R.dist(b.location, sheep.location);
+      if (d > R.SHEAR_REACH) {
+        if (now - s.nav >= R.RENAV_TICKS) {
+          chase(b, sheep);
+          s.nav = now;
+        }
+        return null;
+      }
+      if (s.tried === -Infinity) {
+        b.stopMoving();
+        const slot = slots(b).find((it) => it.typeId === "minecraft:shears");
+        if (!slot) return ["failed", { outcome: "its shears are gone" }];
+        toHotbar(b, slot.slot);
+        b.lookAtEntity(sheep);
+        b.interactWithEntity(sheep);
+        s.tried = now;
+      }
+      return null;
+    },
+  };
+};
+
 /** A real player by name: never the bot, which BDS lists among the players too. */
 const playerNamed = (b, name) =>
   world.getAllPlayers().find((p) => p.id !== b.id && p.isValid !== false && p.name.toLowerCase() === name.toLowerCase());
@@ -1506,6 +1594,7 @@ const verbs = {
   eat: (q, b, tick) => start(q, eatTask(b, tick)),
   smelt: (q, b, tick) => start(q, smeltTask(q, b, tick)),
   sleep: (q, b, tick) => start(q, sleepTask(b, tick)),
+  shear: (q, b, tick) => start(q, shearTask(b, tick)),
   deposit(q, b) {
     const [status, fields] = deposit(q, b);
     reply(q.id, status, { ...fields, obs: observe(b) });

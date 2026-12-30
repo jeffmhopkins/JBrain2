@@ -1,6 +1,6 @@
 # Minecraft bot — the box's own model plays on our Bedrock server
 
-> **Status:** In progress · **Last verified:** 2026-12-29 · **Waves:** B0✅ B1◻️ B1c◻️ B2◻️ B2b◻️ B2c◻️ B3◻️ B4◻️ B5◻️
+> **Status:** In progress · **Last verified:** 2026-12-30 · **Waves:** B0✅ B1◻️ B1c◻️ B2◻️ B2b◻️ B2c◻️ B3◻️ B4◻️ B5◻️
 
 The owner wants the box's local model (Qwen4 35B-A3B on Gufo: native vision, about 90 tokens
 a second for one chat) to **actually play Minecraft on our own Bedrock server** (owner,
@@ -949,7 +949,7 @@ sleep in a bed at all.
     once (`isSleeping` true within a second).
   - With no real player on, the night passed within 5 s (`playersSleepingPercentage`
     counts the bot alone).
-- **Built, step 1 (the home's verbs, in review):**
+- **Built, step 1 (the home's verbs):**
   - `sleep`, `deposit {items | "all_but_kit"}` and `withdraw {item, count}`.
   - Each works only on a bed or chest within 4 blocks that the bot placed (on the record).
   - The kit a deposit keeps is the best pickaxe, axe, shovel and sword, all food, and
@@ -969,6 +969,22 @@ sleep in a bed at all.
     the bot itself breaks it. Broken by anything else and replaced by a player's chest
     or furnace on the same spot, it would still count as the bot's. The home record
     (step 2) checks this.
+- **The box check for step 2 (2026-12-30): a SimulatedPlayer can shear.** On Test 42,
+  `interactWithEntity` on a summoned sheep with shears in hand sheared it, and the bot
+  walked over 3 wool.
+- **Built, step 2 (the home and wool, in review):**
+  - `shear` takes no arguments: the nearest grown, unsheared sheep within 16 blocks that
+    no one named or tamed. It walks to it, uses shears on it (never a hit), then walks
+    over the wool that fell within 3 blocks of it for 3 s, and answers `count`, the wool
+    gained. The game not shearing within a second is a failure, not a wait.
+  - The home is derived, not stored: the bed the bot placed last in its dimension, and
+    its chests within 4 blocks of it. Every observation carries it as `home {bed,
+    chests}`, so the routine and the model read the same one, and a broken bed (off the
+    record) moves home to the one before or to none.
+  - The bot's own respawn point (`JB-Bot`'s, in the respawn records) is no longer sent as
+    a protected point, so its bed doesn't keep it away from its own home. Every other
+    player's point still is.
+  - The routine (step 3) is next.
   - They're debug verbs for now; the routine (step 3) is what will use them. `shear`,
     the home record and the routine come next.
 

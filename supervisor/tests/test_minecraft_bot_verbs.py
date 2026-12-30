@@ -77,6 +77,9 @@ def test_each_verb_takes_its_own_arguments_and_nothing_else() -> None:
     mine = {"dir": "north", "down": 0, "length": 32, "branch_every": 4, "branch_len": 4}
     assert bv.check_verb("strip_mine", mine) == mine
     assert bv.check_verb("sleep", {}) == {}
+    assert bv.check_verb("shear", {}) == {}
+    with pytest.raises(ValueError):
+        bv.check_verb("shear", {"mob": "cow"})
     kit = {"items": "all_but_kit"}
     assert bv.check_verb("deposit", kit) == kit
     listed = {"items": ["Cobblestone", "minecraft:raw_iron"]}

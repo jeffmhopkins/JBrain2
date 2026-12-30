@@ -24,12 +24,17 @@ def test_every_kind_of_point_counts_once_and_no_bed_is_no_point() -> None:
         {"kind": "bed", "dim": "overworld", "x": 10, "y": 64, "z": 10},
         {"kind": "none", "dim": None, "x": None, "y": None, "z": None},
         {"kind": "other", "dim": "mars", "x": 1, "y": 1, "z": 1},
+        # The bot's own bed is its home, never a point that keeps it away.
+        {"kind": "bed", "gamertag": "JB-Bot", "dim": "overworld", "x": 40, "y": 64, "z": 0},
+        {"kind": "bed", "gamertag": "JB-Bot(2)", "dim": "overworld", "x": 41, "y": 64, "z": 0},
+        {"kind": "bed", "gamertag": "JB-Botany", "dim": "overworld", "x": 42, "y": 64, "z": 0},
     ]
     assert bot.protected_points(saved, marks, spawns) == [
         {"dim": "overworld", "x": 70, "y": 71, "z": 12},
         {"dim": "overworld", "x": 1, "y": None, "z": 2},
         {"dim": "nether", "x": -5, "y": 40, "z": 9},
         {"dim": "overworld", "x": 10, "y": 64, "z": 10},
+        {"dim": "overworld", "x": 42, "y": 64, "z": 0},
     ]
     many = [{"dim": "overworld", "x": i, "y": 64, "z": 0} for i in range(600)]
     assert len(bot.protected_points(many, {}, [])) == 600  # never cut: the route refuses

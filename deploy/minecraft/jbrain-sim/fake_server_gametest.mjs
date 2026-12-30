@@ -84,6 +84,19 @@ export class SimulatedPlayer extends Player {
     return { isFullPath: this.fullPath, path: [] };
   }
   lookAtEntity() {}
+  // Shears used on a grown sheep in reach, as the game does: sheared, with its wool on the
+  // ground beside it (sim.shearGives sets how much; the game drops 1 to 3).
+  interactWithEntity(entity) {
+    const rec = entity.record;
+    this.interacts = (this.interacts ?? 0) + 1;
+    const held = this.inventory.getItem(this.selectedSlotIndex)?.typeId;
+    const d = Math.hypot(rec.loc.x - this.location.x, rec.loc.y - this.location.y, rec.loc.z - this.location.z);
+    if (rec.id !== "minecraft:sheep" || held !== "minecraft:shears" || rec.sheared || rec.baby || d > 3.5) return false;
+    if (sim.shearRefused) return true;
+    rec.sheared = true;
+    this.dimension.dropItem(new ItemStack(`minecraft:${rec.color ?? "white"}_wool`, sim.shearGives ?? 2), { ...rec.loc });
+    return true;
+  }
   // A hit as the game's, from where the bot stands: the held weapon's damage, and a mob at
   // 0 health is dead and gone.
   attackEntity(entity) {
