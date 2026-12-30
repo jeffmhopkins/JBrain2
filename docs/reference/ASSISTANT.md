@@ -1401,7 +1401,10 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   talking as `puppet_draft`, with Keep and Try again (default true; `show=false` is data
   only); a
   saved puppet's id goes into `make_video`'s presenter or puppet recipe and `check_video`'s
-  presenter.
+  presenter. `puppets look=true` renders one through the htmlrender sidecar so Jerv judges
+  its own drawing (the picture for a model that sees, a separate `agent.vision` read in
+  words otherwise) and redraws it with `generate_puppet start_from` until it is right;
+  `puppets name` renames a saved one.
   Its URL-sourced
   sibling **`analyze_stream`** reads a video **URL** — a live stream or an on-demand
   video — the same way, resolving it with yt-dlp and sampling frames (+ optional audio)
