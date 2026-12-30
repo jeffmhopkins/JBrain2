@@ -543,8 +543,11 @@ def despill(face: Image.Image) -> Image.Image:
     backdrop, seed, _far = found
     grid = Image.new("L", (CUT_GRID, CUT_GRID), 0)
     grid.putdata([255 if cell else 0 for row in backdrop for cell in row])
-    rim = grid.resize((SIDE, SIDE), Image.Resampling.NEAREST).filter(
-        ImageFilter.MaxFilter(DESPILL_REACH)
+    # Feathered, so a green or pink coat shows no seam where the rim's change stops.
+    rim = (
+        grid.resize((SIDE, SIDE), Image.Resampling.NEAREST)
+        .filter(ImageFilter.MaxFilter(DESPILL_REACH))
+        .filter(ImageFilter.GaussianBlur(3))
     )
     r, g, b = face.convert("RGB").split()
     if seed[1] >= max(seed[0], seed[2]):
