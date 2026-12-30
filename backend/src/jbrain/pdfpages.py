@@ -7,13 +7,25 @@ owner device to read a file the box can already read. PyMuPDF is pinned for inge
 here is one render in a thread, and the viewer is plain lazy <img> tags that the media cache
 keeps like any other picture.
 
-Pure: a path in, bytes out. No DB and no network; callers resolve the file under their own
-RLS-scoped lookup (invariant #3) and pass its blob path.
+No DB and no network; callers resolve the file under their own RLS-scoped lookup
+(invariant #3) and pass its blob path.
+
+**The file is untrusted, so MuPDF never runs in the api process.** An uploaded PDF, or one
+jerv saved from the web, can be built to draw for minutes or to inflate a stream to
+gigabytes, and a thread cannot be stopped or capped. `layout_isolated` and `render_isolated`
+run each read in a child process with an address-space limit and kill it at the deadline, so
+a hostile page costs one bounded process and nothing shared (the default thread pool every
+`to_thread` uses, the api's memory, MuPDF's thread-unsafe globals).
 """
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import io
+import json
+import resource
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -30,7 +42,14 @@ MAX_SOURCE_BYTES = 200 * 1024 * 1024
 #: A page's picture, past which a wide or tall sheet (a poster, a receipt roll) is drawn
 #: smaller than asked rather than as a gigapixel bitmap.
 MAX_PAGE_PIXELS = 24_000_000
+#: WebP's own limit on either side; a sheet past it (a receipt roll) is drawn smaller.
+MAX_PAGE_SIDE = 16_383
 _WEBP_QUALITY = 82
+#: A read's deadline and memory ceiling, in its own process.
+WORKER_SECONDS = 30.0
+WORKER_MEMORY_BYTES = 1_536 * 1024 * 1024
+# The exit code a worker uses for a file it found wanting, its reason on stderr.
+_UNREADABLE = 3
 
 
 class PdfUnreadable(ValueError):
@@ -81,11 +100,77 @@ def render_page(path: Path, index: int, width: int) -> bytes:
         zoom = width / rect.width
         if rect.width * rect.height * zoom * zoom > MAX_PAGE_PIXELS:
             zoom = (MAX_PAGE_PIXELS / (rect.width * rect.height)) ** 0.5
+        zoom = min(zoom, MAX_PAGE_SIDE / rect.width, MAX_PAGE_SIDE / rect.height)
         try:
             pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False)
         except Exception as exc:  # noqa: BLE001 - a broken page stream
             raise PdfUnreadable("the page would not draw") from exc
         img = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
     buf = io.BytesIO()
-    img.save(buf, format="WEBP", quality=_WEBP_QUALITY, method=4)
+    try:
+        img.save(buf, format="WEBP", quality=_WEBP_QUALITY, method=4)
+    except (OSError, ValueError) as exc:
+        raise PdfUnreadable("the page would not encode") from exc
     return buf.getvalue()
+
+
+def _limit_memory() -> None:
+    resource.setrlimit(resource.RLIMIT_AS, (WORKER_MEMORY_BYTES, WORKER_MEMORY_BYTES))
+
+
+async def _run_worker(*args: str) -> bytes:
+    """Run this module's worker on `args` and return its output, killing it at the deadline.
+    Returns only once the child has exited, so a caller holding a slot holds it for exactly
+    as long as the work really runs."""
+    proc = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-m",
+        "jbrain.pdfpages",
+        *args,
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    try:
+        out, err = await asyncio.wait_for(proc.communicate(), WORKER_SECONDS)
+    except TimeoutError:
+        with contextlib.suppress(ProcessLookupError):
+            proc.kill()
+        await proc.wait()
+        raise PdfUnreadable("the PDF took too long to read") from None
+    if proc.returncode == _UNREADABLE:
+        raise PdfUnreadable(err.decode("utf-8", "replace").strip()[:200] or "not a readable PDF")
+    if proc.returncode != 0:
+        # Killed by its memory ceiling, or MuPDF crashed: the file is what's wrong.
+        raise PdfUnreadable("the PDF could not be read")
+    return out
+
+
+async def layout_isolated(path: Path) -> PdfLayout:
+    raw = json.loads(await _run_worker("layout", str(path)))
+    return PdfLayout(pages=int(raw["pages"]), sizes=tuple((w, h) for w, h in raw["sizes"]))
+
+
+async def render_isolated(path: Path, index: int, width: int) -> bytes:
+    return await _run_worker("page", str(path), str(index), str(width))
+
+
+def _worker(argv: list[str]) -> int:
+    # Set by the child on itself, first: a preexec hook in the api's threaded process is not
+    # safe, and nothing the file holds has been read yet.
+    _limit_memory()
+    try:
+        if argv[0] == "layout":
+            layout = pdf_layout(Path(argv[1]))
+            out = json.dumps({"pages": layout.pages, "sizes": layout.sizes}).encode()
+        else:
+            out = render_page(Path(argv[1]), int(argv[2]), int(argv[3]))
+    except (PdfUnreadable, MemoryError) as exc:
+        sys.stderr.write(str(exc) if isinstance(exc, PdfUnreadable) else "the PDF is too large")
+        return _UNREADABLE
+    sys.stdout.buffer.write(out)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(_worker(sys.argv[1:]))

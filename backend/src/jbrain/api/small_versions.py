@@ -19,7 +19,7 @@ from fastapi.responses import Response
 
 from jbrain.api.blob_cache import IMMUTABLE, if_none_match
 from jbrain.media import FrameUnavailable, first_frame, gallery_thumbnail
-from jbrain.pdfpages import PdfUnreadable, render_page
+from jbrain.pdfpages import PdfUnreadable, render_isolated
 from jbrain.storage import BlobStore, DerivedStore
 
 log = structlog.get_logger(__name__)
@@ -72,7 +72,8 @@ async def _make(blobs: BlobStore, sha: str, media_type: str, width: int) -> byte
     box couldn't make one this time."""
     if media_type == PDF_MEDIA_TYPE:
         try:
-            return await asyncio.to_thread(render_page, blobs.path_for(sha), 0, width)
+            # In its own bounded process: the file may be hostile (jbrain.pdfpages).
+            return await render_isolated(blobs.path_for(sha), 0, width)
         except PdfUnreadable:
             return None
     if media_type.startswith("video/"):

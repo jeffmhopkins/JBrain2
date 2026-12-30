@@ -5,7 +5,7 @@
 // no PDF engine shipped to the phone. Zoom is the − / + buttons, a pinch, or a double tap; past
 // fit width the box's wider drawing is asked for, so text stays sharp.
 
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   type PdfLayout,
@@ -30,8 +30,11 @@ const MIN_ZOOM = 1;
 const MAX_ZOOM = 4;
 // Past this the 1280px drawing is upscaled enough to blur on a phone, so the 2560 one loads.
 const SHARP_ZOOM = 1.25;
-// A double tap's two taps land within this long of each other.
+// A double tap's two taps land within this long of each other, and each is a tap: down for
+// less than TAP_MS and moved less than TAP_SLOP_PX, so two quick scroll flicks are not one.
 const DOUBLE_TAP_MS = 300;
+const TAP_MS = 250;
+const TAP_SLOP_PX = 10;
 // A US Letter sheet, for a page the layout didn't list (a file past the box's page cap).
 const LETTER: [number, number] = [612, 792];
 
@@ -132,76 +135,96 @@ export function PdfViewer({
     setPage(currentPage(tops, el.scrollTop, el.clientHeight));
   }, []);
 
-  // Zoom about a point of the viewport (a pinch's middle, a double tap), so what is under
-  // the fingers stays there instead of the page jumping back to its left edge.
-  const zoomAt = useCallback((next: number, cx?: number, cy?: number) => {
+  // Where the view must scroll once the new zoom's width is laid out: the content point that
+  // was under the fingers (or the tap, or the view's middle), in fit-width units, and where on
+  // screen it belongs. Applied in a layout effect, after React commits the wider pages, so the
+  // browser never clamps the scroll to the old, narrower width.
+  const anchor = useRef<{ fx: number; fy: number; x: number; y: number } | null>(null);
+  useLayoutEffect(() => {
     const el = scroller.current;
-    const before = zoomRef.current;
-    const z = clampZoom(next);
-    if (!el || z === before) {
-      setZoom(z);
-      return;
-    }
-    const x = cx ?? el.clientWidth / 2;
-    const y = cy ?? el.clientHeight / 2;
-    const fx = (el.scrollLeft + x) / before;
-    const fy = (el.scrollTop + y) / before;
-    zoomRef.current = z;
-    setZoom(z);
-    requestAnimationFrame(() => {
-      el.scrollLeft = fx * z - x;
-      el.scrollTop = fy * z - y;
-    });
+    const a = anchor.current;
+    if (!el || !a) return;
+    el.scrollLeft = a.fx * zoom - a.x;
+    el.scrollTop = a.fy * zoom - a.y;
+  }, [zoom]);
+
+  /** The content point under (x, y) of the view, in fit-width units. */
+  const pointAt = useCallback((x: number, y: number) => {
+    const el = scroller.current;
+    const z = zoomRef.current;
+    return el ? { fx: (el.scrollLeft + x) / z, fy: (el.scrollTop + y) / z, x, y } : null;
   }, []);
 
-  // A two-finger pinch zooms; one finger scrolls natively. Touch events, not pointer events,
-  // and not passive: the browser's own pinch must be stopped to read ours.
+  // Zoom about a point of the view, so what is under the fingers stays there instead of the
+  // page jumping back to its left edge. A pinch passes the point it began on.
+  const zoomAt = useCallback(
+    (next: number, at?: { fx: number; fy: number; x: number; y: number } | null) => {
+      const el = scroller.current;
+      const z = clampZoom(next);
+      if (z === zoomRef.current) return;
+      anchor.current = at ?? (el ? pointAt(el.clientWidth / 2, el.clientHeight / 2) : null);
+      zoomRef.current = z;
+      setZoom(z);
+    },
+    [pointAt],
+  );
+
+  // A two-finger pinch zooms; one finger scrolls natively, and a quick still tap twice is a
+  // double tap. Touch events, not pointer events, and not passive: the browser's own pinch
+  // must be stopped to read ours.
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    let start: { d: number; z: number; cx: number; cy: number } | null = null;
+    let pinch: { d: number; z: number; at: ReturnType<typeof pointAt> } | null = null;
+    let touch: { x: number; y: number; t: number; moved: boolean } | null = null;
     let lastTap = 0;
-    const spread = (t: TouchList) => {
-      const a = t[0];
-      const b = t[1];
-      if (!a || !b) return null;
+    const local = (cx: number, cy: number) => {
       const r = el.getBoundingClientRect();
-      return {
-        d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1,
-        cx: (a.clientX + b.clientX) / 2 - r.left,
-        cy: (a.clientY + b.clientY) / 2 - r.top,
-      };
+      return { x: cx - r.left, y: cy - r.top };
     };
     const onStart = (e: TouchEvent) => {
-      if (e.touches.length === 2) {
-        const s = spread(e.touches);
-        if (s) start = { ...s, z: zoomRef.current };
+      const [a, b] = [e.touches[0], e.touches[1]];
+      if (a && b) {
+        touch = null;
+        const m = local((a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2);
+        const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1;
+        pinch = { d, z: zoomRef.current, at: pointAt(m.x, m.y) };
         return;
       }
-      if (e.touches.length === 1) {
-        const now = Date.now();
-        const t = e.touches[0];
-        if (now - lastTap < DOUBLE_TAP_MS && t) {
-          e.preventDefault();
-          const r = el.getBoundingClientRect();
-          const next = zoomRef.current > 1.05 ? 1 : 2;
-          zoomAt(next, t.clientX - r.left, t.clientY - r.top);
-          lastTap = 0;
-        } else lastTap = now;
+      if (a && e.touches.length === 1) {
+        touch = { x: a.clientX, y: a.clientY, t: Date.now(), moved: false };
       }
     };
     const onMove = (e: TouchEvent) => {
-      if (!start || e.touches.length !== 2) return;
-      e.preventDefault();
-      const s = spread(e.touches);
-      if (s) zoomAt((start.z * s.d) / start.d, start.cx, start.cy);
+      const [a, b] = [e.touches[0], e.touches[1]];
+      if (pinch && a && b) {
+        e.preventDefault();
+        const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1;
+        zoomAt((pinch.z * d) / pinch.d, pinch.at);
+        return;
+      }
+      if (touch && a && Math.hypot(a.clientX - touch.x, a.clientY - touch.y) > TAP_SLOP_PX)
+        touch.moved = true;
     };
     const onEnd = (e: TouchEvent) => {
-      if (e.touches.length < 2) start = null;
+      if (e.touches.length < 2) pinch = null;
+      const t = touch;
+      touch = null;
+      if (!t || t.moved || e.touches.length > 0 || Date.now() - t.t > TAP_MS) {
+        lastTap = 0;
+        return;
+      }
+      const now = Date.now();
+      if (now - lastTap < DOUBLE_TAP_MS) {
+        e.preventDefault();
+        const p = local(t.x, t.y);
+        zoomAt(zoomRef.current > 1.05 ? 1 : 2, pointAt(p.x, p.y));
+        lastTap = 0;
+      } else lastTap = now;
     };
-    el.addEventListener("touchstart", onStart, { passive: false });
+    el.addEventListener("touchstart", onStart, { passive: true });
     el.addEventListener("touchmove", onMove, { passive: false });
-    el.addEventListener("touchend", onEnd);
+    el.addEventListener("touchend", onEnd, { passive: false });
     el.addEventListener("touchcancel", onEnd);
     return () => {
       el.removeEventListener("touchstart", onStart);
@@ -209,24 +232,28 @@ export function PdfViewer({
       el.removeEventListener("touchend", onEnd);
       el.removeEventListener("touchcancel", onEnd);
     };
-  }, [zoomAt]);
+  }, [zoomAt, pointAt]);
 
   const name = pdfFilename(title);
   const href = chatAttachmentUrl(attachmentId);
   const width = pageWidthFor(zoom);
   const total = layout?.pages ?? 0;
   const listed = layout?.sizes.length ?? 0;
+  const noteTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(noteTimer.current), []);
   const share = async () => {
     const out = await sharePdf(attachmentId, name, title);
     setNote(out);
-    if (out) setTimeout(() => setNote(""), 2500);
+    clearTimeout(noteTimer.current);
+    if (out) noteTimer.current = setTimeout(() => setNote(""), 2500);
   };
+  const empty = layout !== null && (total === 0 || listed === 0);
 
   return (
     <div className="pdfv">
       <div className="pdfv-bar">
         <span className="pdfv-count" aria-live="polite">
-          {total > 0 ? `${page} / ${total}` : error ? "" : "Opening…"}
+          {total > 0 ? `${page} / ${total}` : error || empty ? "" : "Opening…"}
         </span>
         <span className="pdfv-zoom">
           <button
@@ -275,9 +302,9 @@ export function PdfViewer({
           {note === "copied" ? "No share sheet here, so its link is copied" : "Couldn't share it"}
         </output>
       )}
-      {error ? (
+      {error || empty ? (
         <div className="pdfv-error">
-          <p>{error}</p>
+          <p>{error || "This PDF has no pages to show."}</p>
           <a className="pdfv-open" href={href} target="_blank" rel="noreferrer">
             <ExternalLinkIcon size={14} /> Open it outside the app
           </a>

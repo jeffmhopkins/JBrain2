@@ -12296,7 +12296,6 @@ export const api = {
     );
   },
 
-  /** The task that ran this chat, or null for a chat no task's run opened. */
   /** A PDF attachment's layout, for the viewer to hold each page's shape before it loads. */
   async chatAttachmentPdfLayout(id: string): Promise<PdfLayout> {
     if (MOCK_MODE) return { pages: 1, sizes: [[612, 792]] };
@@ -12304,6 +12303,7 @@ export const api = {
     return (await response.json()) as PdfLayout;
   },
 
+  /** The task that ran this chat, or null for a chat no task's run opened. */
   async chatTask(sessionId: string): Promise<ChatTask | null> {
     try {
       const response = await request(`/api/sessions/${encodeURIComponent(sessionId)}/task`);

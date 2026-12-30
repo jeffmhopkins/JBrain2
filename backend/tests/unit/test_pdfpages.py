@@ -3,6 +3,7 @@ drawn, and the caps that keep a hostile or enormous file from costing the box.""
 
 import io
 from pathlib import Path
+from typing import Any
 
 import pymupdf
 import pytest
@@ -64,3 +65,57 @@ def test_an_oversized_or_unreadable_file_is_refused_unread(
     junk.write_bytes(b"not a pdf at all")
     with pytest.raises(PdfUnreadable, match="not a readable PDF"):
         pdf_layout(junk)
+
+
+def test_a_tall_narrow_sheet_stays_inside_webps_side_limit(tmp_path: Path) -> None:
+    path = _write(tmp_path / "roll.pdf", [(100, 3_000)])
+    with Image.open(io.BytesIO(render_page(path, 0, 1280))) as img:
+        assert img.height <= pdfpages.MAX_PAGE_SIDE
+
+
+async def test_reads_run_in_their_own_process(tmp_path: Path) -> None:
+    path = _write(tmp_path / "a.pdf", [(612, 792), (792, 612)])
+    layout = await pdfpages.layout_isolated(path)
+    assert layout.pages == 2 and layout.sizes == ((612.0, 792.0), (792.0, 612.0))
+    with Image.open(io.BytesIO(await pdfpages.render_isolated(path, 1, 1280))) as img:
+        assert img.width == 1280
+    junk = tmp_path / "junk.pdf"
+    junk.write_bytes(b"nope")
+    with pytest.raises(PdfUnreadable, match="not a readable PDF"):
+        await pdfpages.layout_isolated(junk)
+
+
+async def test_a_read_past_its_deadline_is_killed(monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+    import sys
+
+    real = asyncio.create_subprocess_exec
+    started: list[Any] = []
+
+    async def slow(*_args: Any, **kw: Any) -> Any:
+        proc = await real(sys.executable, "-c", "import time; time.sleep(30)", **kw)
+        started.append(proc)
+        return proc
+
+    monkeypatch.setattr(pdfpages.asyncio, "create_subprocess_exec", slow)
+    monkeypatch.setattr(pdfpages, "WORKER_SECONDS", 0.3)
+    with pytest.raises(PdfUnreadable, match="too long"):
+        await pdfpages.layout_isolated(Path("/nonexistent.pdf"))
+    # The child is gone before the read returns, so a slot held around it is held honestly.
+    assert started[0].returncode is not None
+
+
+async def test_a_worker_that_dies_reads_as_an_unreadable_file(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+    import sys
+
+    real = asyncio.create_subprocess_exec
+
+    async def dies(*_args: Any, **kw: Any) -> Any:
+        return await real(sys.executable, "-c", "import os; os.abort()", **kw)
+
+    monkeypatch.setattr(pdfpages.asyncio, "create_subprocess_exec", dies)
+    with pytest.raises(PdfUnreadable, match="could not be read"):
+        await pdfpages.render_isolated(Path("/nonexistent.pdf"), 0, 1280)

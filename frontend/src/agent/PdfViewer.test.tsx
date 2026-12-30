@@ -66,6 +66,39 @@ describe("PdfViewer", () => {
     expect(pages[0]?.getAttribute("src")).toBe("/api/chat-attachments/p1/pdf/1/1280");
   });
 
+  it("zooms on a still double tap, but not on two quick scroll flicks", async () => {
+    vi.spyOn(api, "chatAttachmentPdfLayout").mockResolvedValue({ pages: 1, sizes: [[612, 792]] });
+    render(<PdfViewer attachmentId="p1" title="Report" />);
+    await screen.findByRole("img", { name: "Page 1 of 1" });
+    const scroller = document.querySelector(".pdfv-scroll") as HTMLElement;
+    const at = (x: number, y: number) => ({ touches: [{ clientX: x, clientY: y }] });
+    const flick = () => {
+      fireEvent.touchStart(scroller, at(100, 300));
+      fireEvent.touchMove(scroller, at(100, 200));
+      fireEvent.touchEnd(scroller, { touches: [] });
+    };
+    flick();
+    flick();
+    const fit = screen.getByRole("button", { name: "Fit to width" });
+    expect(fit.querySelector("svg")).not.toBeNull();
+    const tap = () => {
+      fireEvent.touchStart(scroller, at(100, 300));
+      fireEvent.touchEnd(scroller, { touches: [] });
+    };
+    await act(async () => {
+      tap();
+      tap();
+    });
+    expect(fit.textContent).toBe("200%");
+  });
+
+  it("says so when a PDF has no pages", async () => {
+    vi.spyOn(api, "chatAttachmentPdfLayout").mockResolvedValue({ pages: 0, sizes: [] });
+    render(<PdfViewer attachmentId="p1" title="Empty" />);
+    expect(await screen.findByText("This PDF has no pages to show.")).toBeInTheDocument();
+    expect(screen.queryByText("Opening…")).toBeNull();
+  });
+
   it("says when only the first pages are listed", async () => {
     vi.spyOn(api, "chatAttachmentPdfLayout").mockResolvedValue({
       pages: 900,

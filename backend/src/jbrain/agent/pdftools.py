@@ -34,6 +34,8 @@ from typing import TYPE_CHECKING, Any
 import pymupdf
 import structlog
 from markdown_it import MarkdownIt
+from markdown_it.rules_core import StateCore
+from markdown_it.token import Token
 
 from jbrain.agent.chat_images import crew_reach
 from jbrain.agent.contracts import ViewPayload
@@ -60,11 +62,8 @@ _MAX_NAME = 80
 # `[^n]` and the fullwidth forms a browsing model writes, as save_report reads them.
 _MARKER = re.compile(r"\[\^(\d+)\]|【\^?(\d+)】")
 # A footnote definition line: the report's sources live in their own list, printed once.
-_DEFINITION = re.compile(r"^\s*\[\^\d+\]:.*$", re.MULTILINE)
-# Private-use marks the Markdown renderer passes through untouched, swapped for a superscript
-# after it runs, since raw HTML in the source is off.
-_OPEN, _CLOSE = "\ue000", "\ue001"
-_PLACED = re.compile(f"{_OPEN}(\\d+){_CLOSE}")
+_DEFINITION = re.compile(r"^\s*\[\^\d+\]:.*$")
+_FENCE = re.compile(r"^\s*(```|~~~)")
 
 # No dots: a name is one segment, so a title can never spell `..` or a second extension.
 _UNSAFE_NAME = re.compile(r"[^\w\- ,()]+")
@@ -111,20 +110,62 @@ PRINT_CSS = """
 </style>
 """
 
+
+def _citations(state: StateCore) -> None:
+    """Turn `[^n]` in running text into a superscript link to source n. A core rule over the
+    parsed text tokens only, so a marker in code, a link's address or a picture's alt text
+    stays as written and never lands inside an attribute."""
+    for block in state.tokens:
+        if block.type != "inline" or not block.children:
+            continue
+        children: list[Token] = []
+        for tok in block.children:
+            if tok.type != "text" or not _MARKER.search(tok.content):
+                children.append(tok)
+                continue
+            at = 0
+            for m in _MARKER.finditer(tok.content):
+                if m.start() > at:
+                    children.append(_text(tok.content[at : m.start()]))
+                n = int(m.group(1) or m.group(2))
+                cite = Token("html_inline", "", 0)
+                cite.content = f'<sup class="pdf-cite"><a href="#src-{n}">{n}</a></sup>'
+                children.append(cite)
+                at = m.end()
+            if at < len(tok.content):
+                children.append(_text(tok.content[at:]))
+        block.children = children
+
+
+def _text(content: str) -> Token:
+    tok = Token("text", "", 0)
+    tok.content = content
+    return tok
+
+
 _md = MarkdownIt("commonmark", {"html": False, "linkify": False, "typographer": False}).enable(
     ["table", "strikethrough"]
 )
+_md.core.ruler.push("pdf_citations", _citations)
+
+
+def _drop_definitions(markdown: str) -> str:
+    """The markdown without its footnote definition lines, leaving fenced code whole."""
+    out: list[str] = []
+    fenced = False
+    for line in markdown.split("\n"):
+        if _FENCE.match(line):
+            fenced = not fenced
+        elif not fenced and _DEFINITION.match(line):
+            continue
+        out.append(line)
+    return "\n".join(out)
 
 
 def markdown_html(markdown: str) -> str:
     """The Markdown body as HTML, raw HTML off, with `[^n]` citations as superscripts that
     link to the printed source list and the definition lines dropped."""
-    text = _DEFINITION.sub("", markdown)
-    text = _MARKER.sub(lambda m: f"{_OPEN}{m.group(1) or m.group(2)}{_CLOSE}", text)
-    out = _md.render(text)
-    return _PLACED.sub(
-        lambda m: f'<sup class="pdf-cite"><a href="#src-{m.group(1)}">{m.group(1)}</a></sup>', out
-    )
+    return _md.render(_drop_definitions(markdown))
 
 
 def _href(url: str) -> str | None:
@@ -190,8 +231,9 @@ def build_pdf_handlers(
         # owner doesn't go looking on the shelf for it.
         return ToolOutput(out, failed=True, result_brief="no PDF made")
 
-    async def _source(arguments: dict, ctx: ToolContext) -> tuple[str, str] | str:
-        """(title, printable html) from whichever source the call named, or why not."""
+    async def _source(arguments: dict, ctx: ToolContext) -> tuple[str, str, bool] | str:
+        """(title, printable html, whether the model laid the page out) from whichever
+        source the call named, or why not."""
         title = " ".join(str(arguments.get("title") or "").split())
         report_ref = str(arguments.get("report") or "").strip()
         markdown = str(arguments.get("markdown") or "").strip()
@@ -220,7 +262,7 @@ def build_pdf_handlers(
             )
             body = markdown_html(record.report_md)
             sources = sources_html(record.sources)
-            return title, document_html(title, body, meta=meta, sources=sources)
+            return title, document_html(title, body, meta=meta, sources=sources), False
         if not title:
             return "make_pdf needs a `title`; it names the file too."
         if markdown:
@@ -229,10 +271,10 @@ def build_pdf_handlers(
             # A document that opens with its own title heading doesn't print it twice.
             first = markdown.lstrip().split("\n", 1)[0].strip()
             heading = "" if first.lstrip("# ").strip() == title and first.startswith("#") else title
-            return title, document_html(heading, markdown_html(markdown))
+            return title, document_html(heading, markdown_html(markdown)), False
         if len(html.encode("utf-8")) > MAX_MARKUP_BYTES:
             return f"That html is over {MAX_MARKUP_BYTES // 1000} KB; tighten it."
-        return title, html
+        return title, html, True
 
     async def _make(arguments: dict, ctx: ToolContext) -> ToolOutput | str:
         session_id = ctx.agent_session_id
@@ -248,7 +290,7 @@ def build_pdf_handlers(
         got = await _source(arguments, ctx)
         if isinstance(got, str):
             return got
-        title, page = got
+        title, page, laid_out = got
         inlined = await inline_image_refs(
             page,
             ctx.session,
@@ -261,8 +303,9 @@ def build_pdf_handlers(
         )
         if inlined.error:
             return f"No PDF made: {inlined.error}"
-        # A page the model laid out sets its own margins with `@page`; ours get the default.
-        margin = 0.0 if "@page" in inlined.html else 0.6
+        # A page the model laid out may set its own margins with `@page`; ours, and any page
+        # that doesn't, get the default (a report that merely quotes "@page" keeps them).
+        margin = 0.0 if laid_out and "@page" in inlined.html else 0.6
         try:
             data = await htmlrender.pdf(
                 inlined.html, paper=paper, landscape=landscape, margin_in=margin

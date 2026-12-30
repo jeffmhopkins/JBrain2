@@ -509,6 +509,7 @@ _TOOL_ARG_KEY = {
     "pad_edit": "name",
     "pad_delete": "name",
     "write_document": "title",
+    "make_pdf": "title",
     "image_search": "query",
     "fetch_image": "url",
     "generate_image": "prompt",

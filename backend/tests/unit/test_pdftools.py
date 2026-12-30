@@ -57,6 +57,13 @@ def test_citations_become_superscripts_and_definitions_are_dropped() -> None:
     assert "example.com/a" not in out
 
 
+def test_citations_never_land_inside_code_or_an_attribute() -> None:
+    out = markdown_html("![alt [^1] x](u.png) `code [^3]`\n\n```lang[^2]\n[^4]: kept\n```")
+    assert 'alt="alt [^1] x"' in out and "<code>code [^3]</code>" in out
+    assert 'class="language-lang[^2]"' in out and "[^4]: kept" in out
+    assert "pdf-cite" not in out
+
+
 def test_sources_link_only_web_addresses_and_escape_titles() -> None:
     out = sources_html(
         [
@@ -242,6 +249,35 @@ async def test_a_page_with_its_own_margins_prints_without_ours() -> None:
     await _tool(render)({"title": "Flyer", "html": html, "landscape": True}, _ctx())
     (call,) = render.calls
     assert call["html"] == html and call["margin_in"] == 0.0 and call["landscape"] is True
+
+
+async def test_a_report_quoting_at_page_keeps_its_margins() -> None:
+    render = FakeRender()
+    await _tool(render)({"title": "CSS", "markdown": "Use `@page { margin: 0 }`."}, _ctx())
+    assert render.calls[0]["margin_in"] == 0.6
+
+
+async def test_show_false_keeps_a_markdown_pdf_on_the_shelf_only() -> None:
+    out = await _tool(FakeRender())({"title": "x", "markdown": "a", "show": False}, _ctx())
+    assert isinstance(out, ToolOutput) and out.view is not None
+    assert out.view.data["shelf_only"] is True and "without a card" in out
+    # Only an explicit false hides it: a string "false" still shows the card.
+    shown = await _tool(FakeRender())({"title": "x", "markdown": "a", "show": "false"}, _ctx())
+    assert shown.view is not None and "shelf_only" not in shown.view.data
+
+
+async def test_a_picture_that_cannot_be_placed_makes_no_pdf(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from jbrain.agent.htmltools import InlinedHtml
+
+    async def miss(html: str, *_a: Any, **_k: Any) -> InlinedHtml:
+        return InlinedHtml(html, "No image 1234.")
+
+    monkeypatch.setattr(pdftools, "inline_image_refs", miss)
+    render = FakeRender()
+    out = await _tool(render)({"title": "x", "html": '<img src="jbrain-image:1234">'}, _ctx())
+    assert out.failed and "No PDF made: No image 1234." in out and render.calls == []
 
 
 @pytest.mark.parametrize(

@@ -299,14 +299,18 @@ async def chat_attachment_small(
 
 @router.get("/{attachment_id}/pdf")
 async def chat_attachment_pdf_layout(
-    attachment_id: str, principal: PrincipalDep, repo: TurnAttachmentsDep, blobs: BlobStoreDep
+    attachment_id: str,
+    request: Request,
+    principal: PrincipalDep,
+    repo: TurnAttachmentsDep,
+    blobs: BlobStoreDep,
 ) -> PdfLayoutOut:
     """A PDF's page count and page shapes, for the app's viewer, under the same RLS-scoped
     lookup as the file itself."""
     info = await repo.get(ctx_for(principal), attachment_id)
     if info is None:
         raise HTTPException(status_code=404, detail="attachment not found")
-    return await layout_response(blobs, info.sha256, info.media_type)
+    return await layout_response(request, blobs, info.sha256, info.media_type)
 
 
 @router.get("/{attachment_id}/pdf/{page}/{width}")

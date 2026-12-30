@@ -1051,6 +1051,8 @@ _NO_REPLAY_TOOLS = frozenset(
         "future_task",
         "widget",
         "write_document",
+        # A replay would file a second PDF.
+        "make_pdf",
         "generate_image",
         "edit_image",
         "generate_music",
