@@ -108,7 +108,7 @@ export class SimulatedPlayer extends Player {
     const d = Math.hypot(rec.loc.x - this.location.x, rec.loc.y - this.location.y, rec.loc.z - this.location.z);
     if (d > 3.5 || rec.dead) return false;
     const held = this.inventory.getItem(this.selectedSlotIndex)?.typeId ?? "";
-    rec.health -= /_sword$/.test(held) ? 7 : /_axe$/.test(held) ? 6 : 1;
+    rec.health -= /_sword$/.test(held) ? 7 : /_axe$/.test(held) ? 6 : /_pickaxe$/.test(held) ? 3 : 1;
     if (rec.health <= 0) {
       rec.dead = true;
       this.dimension.entities = this.dimension.entities.filter((e) => e !== rec);

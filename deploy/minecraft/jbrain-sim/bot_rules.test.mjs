@@ -553,6 +553,16 @@ test("only listed hostile mobs are attacked: never the bot, a player, a villager
 test("the best weapon is a sword, the best tier first, then an axe", () => {
   const items = (...ids) => ids.map((typeId, slot) => ({ slot, typeId: `minecraft:${typeId}` }));
   assert.deepEqual(r.bestWeapon(items("stone_axe", "wooden_sword", "iron_pickaxe")), { slot: 1, kind: "sword" });
+  // A fight with no weapon holds a pickaxe, then a shovel, best tier first.
+  assert.deepEqual(r.bestMelee(items("stone_axe", "iron_pickaxe")), { slot: 0, kind: "axe" });
+  assert.deepEqual(r.bestMelee(items("iron_shovel", "wooden_pickaxe", "stone_pickaxe")), { slot: 2, kind: "pickaxe" });
+  assert.equal(r.bestMelee(items("dirt")), undefined);
+  for (const id of ["minecraft:stone", "minecraft:deepslate", "minecraft:iron_ore", "minecraft:deepslate_coal_ore", "minecraft:dirt", "minecraft:cobblestone", "minecraft:tuff"]) {
+    assert.equal(r.isRock(id), true, id);
+  }
+  for (const id of ["minecraft:oak_leaves", "minecraft:oak_planks", "minecraft:glass", "minecraft:snow_layer", "minecraft:stone_bricks", "minecraft:water", undefined]) {
+    assert.equal(r.isRock(id), false, String(id));
+  }
   assert.deepEqual(r.bestWeapon(items("wooden_sword", "stone_sword")), { slot: 1, kind: "sword" });
   assert.deepEqual(r.bestWeapon(items("dirt", "wooden_axe", "iron_axe")), { slot: 2, kind: "axe" });
   assert.equal(r.bestWeapon(items("dirt", "stone_pickaxe")), undefined);
@@ -589,6 +599,11 @@ test("a listed mob that hurt the bot close by is fought back, armed and healthy,
   assert.equal(r.reflex({ hurt, health: 20, armed: true, running: "collect" }), "defend");
   // A creeper first; but not one the bot is fighting with its sword.
   assert.equal(r.reflex({ hurt, creeper: 3, health: 20, armed: true }), "flee");
+  // Under rock, getting away down a tunnel is none: fought with what it holds, to LOW_HEALTH.
+  assert.equal(r.reflex({ hurt, health: 20, armed: false, underground: true }), "defend");
+  assert.equal(r.reflex({ hurt, health: 7, armed: true, underground: true }), "defend");
+  assert.equal(r.reflex({ hurt, health: 5, armed: true, underground: true }), "retreat");
+  assert.equal(r.reflex({ hurt: { ...hurt, ok: false }, health: 20, armed: true, underground: true }), "retreat");
   assert.equal(r.reflex({ creeper: 3, running: "attack", fightingCreeper: true }), null);
   // No eating mid-fight.
   assert.equal(r.reflex({ hunger: 4, hasFood: true, running: "attack" }), null);

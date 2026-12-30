@@ -1252,6 +1252,27 @@ export const bestWeapon = (items) => {
   return best && { slot: best.slot, kind: best.kind };
 };
 
+// How far over the bot's head rock counts as underground, and what rock is: the natural
+// ground a mine is cut in, never a roof, glass, a canopy or snow.
+export const ROCK_ABOVE = 3;
+const ROCK = /(^|_)(stone|cobblestone|deepslate|dirt|gravel|tuff|granite|diorite|andesite|calcite|clay|sandstone|netherrack|basalt|blackstone|ore)$/;
+export const isRock = (id) => typeof id === "string" && ROCK.test(bare(id)) && !/(brick|slab|stairs|wall|button|pressure_plate)/.test(id);
+
+/** What a fight holds: a weapon, else a pickaxe or shovel (a stone pickaxe hits for 3 to a
+ * hand's 1), best tier first. */
+export const bestMelee = (items) => {
+  const weapon = bestWeapon(items);
+  if (weapon) return weapon;
+  let best;
+  for (const it of items) {
+    const m = /^([a-z]+)_(pickaxe|shovel)$/.exec(bare(it.typeId));
+    if (!m) continue;
+    const rank = (m[2] === "pickaxe" ? 10 : 0) + (TIERS[m[1]] ?? 0);
+    if (!best || rank > best.rank) best = { slot: it.slot, kind: m[2], rank };
+  }
+  return best && { slot: best.slot, kind: best.kind };
+};
+
 /** Why an `attack {mob}` may not start, or null: the target rules, and a creeper only with
  * a sword (it explodes; a sword kills it before the fuse runs out). */
 export const attackRefusal = (mob, weapon) => {
@@ -1447,12 +1468,14 @@ const ESCAPING = new Set(["flee", "retreat"]);
 /** Which reflex fires now, if any: getting away from a creeper first, then answering a mob
  * that hurt the bot (`hurt`: { type, d, ok } where ok is whether the attack rules allow
  * it), then eating. A fight with a creeper, which the bot starts only with a sword, isn't
- * fled. */
-export const reflex = ({ hunger, hasFood, creeper, running, hurt, health, armed, fightingCreeper, quiet = new Set() }) => {
+ * fled. `underground`: rock overhead, where it fights with what it holds down to
+ * LOW_HEALTH, as getting away down a tunnel one wide is no way out (trial 8, 2026-12-30:
+ * a zombie followed it and killed it at y 29). */
+export const reflex = ({ hunger, hasFood, creeper, running, hurt, health, armed, underground, fightingCreeper, quiet = new Set() }) => {
   // `quiet` holds the kinds that failed to start a moment ago: one failing never mutes another.
   if (creeper !== undefined && creeper <= CREEPER_NEAR && running !== "flee" && !fightingCreeper && !quiet.has("flee")) return "flee";
   // A fight that can't start right now still leaves getting away.
-  const fight = hurt?.ok && armed && health >= DEFEND_HEALTH && !quiet.has("defend");
+  const fight = hurt?.ok && !quiet.has("defend") && (underground ? health >= LOW_HEALTH : armed && health >= DEFEND_HEALTH);
   const answer = fight ? "defend" : "retreat";
   if (
     !quiet.has(answer) && hurt && hurt.d <= DEFEND_NEAR && ATTACKABLE.has(bare(hurt.type)) && bare(hurt.type) !== "creeper" &&

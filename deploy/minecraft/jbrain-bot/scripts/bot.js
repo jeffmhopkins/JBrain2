@@ -1613,7 +1613,7 @@ const chase = (b, e) => {
 /** A fight with one entity, until it dies, is lost, the bot's health runs low or 30 s pass.
  * The target rules are checked again every step, since a mob can be named or tamed. */
 const fightTask = (b, target, tick, kind = "attack") => {
-  const weapon = R.bestWeapon(slots(b));
+  const weapon = R.bestMelee(slots(b));
   if (weapon) toHotbar(b, weapon.slot);
   const mob = target.typeId.replace(/^minecraft:/, "");
   const s = { hits: 0, hit: -Infinity, nav: -Infinity, start: tick, died: false };
@@ -1828,6 +1828,22 @@ const sealedIn = (b) => {
   return Math.floor(p.x) === bottom.x && Math.floor(p.z) === bottom.z && Math.floor(p.y + 0.01) === bottom.y && !R.passable(b.dimension.getBlock(cover)?.typeId);
 };
 
+/** Rock just over the bot's head (a mine, a cave, its hole): the few blocks above it,
+ * not the column's top, which a forest's canopy or a house's roof would answer. */
+const underground = (b) => {
+  try {
+    const p = b.location;
+    const head = Math.floor(p.y + 0.01) + 2;
+    for (let dy = 0; dy < R.ROCK_ABOVE; dy++) {
+      const id = b.dimension.getBlock({ x: Math.floor(p.x), y: head + dy, z: Math.floor(p.z) })?.typeId;
+      if (R.isRock(id)) return true;
+    }
+  } catch {
+    // An unloaded block reads as open sky: the fight rules as above ground.
+  }
+  return false;
+};
+
 const reflexes = (b, tick) => {
   let creeper;
   try {
@@ -1858,6 +1874,8 @@ const reflexes = (b, tick) => {
     hurt,
     health: healthOf(b),
     armed: Boolean(R.bestWeapon(slots(b))),
+    // Only read when something hurt it: three block reads every step otherwise.
+    underground: Boolean(hurt) && underground(b),
     fightingCreeper: Boolean(task?.creeper),
     quiet: new Set(Object.keys(reflexQuietUntil).filter((k) => tick < reflexQuietUntil[k])),
   });
