@@ -39,6 +39,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import httpx
 import numpy as np
 import structlog
 from fastapi import HTTPException
@@ -372,7 +373,58 @@ async def run_verb(
     goal: Goal,
 ) -> tuple[dict[str, Any], bool]:
     """Send one verb and wait for its outcome in short long-polls. Returns the last answer
-    and whether the goal's deadline cut the wait short (the verb is stopped then)."""
+    and whether the goal's deadline cut the wait short (the verb is stopped then). A verb
+    that arrives while a reflex runs (getting away, fighting back, eating) waits for it to
+    end and is sent once more: on the box a goal spent 9 of its calls on "busy with flee"."""
+    answer, out_of_time = await _send_and_wait(settings, maker, verb, args, goal)
+    if (
+        not out_of_time
+        and answer.get("status") == "failed"
+        and _BUSY_REFLEX.fullmatch(str(answer.get("why") or ""))
+        and await _reflex_over(settings, goal)
+        and goal.left_s() > 0
+    ):
+        answer, out_of_time = await _send_and_wait(settings, maker, verb, args, goal)
+    return answer, out_of_time
+
+
+_BUSY_REFLEX = re.compile(r"busy with (flee|retreat|defend|eat)")
+_REFLEXES = frozenset({"flee", "retreat", "defend", "eat"})
+REFLEX_WAIT_S = 12.0
+REFLEX_POLL_S = 1.0
+_sleep = asyncio.sleep
+
+
+async def _reflex_over(settings: Any, goal: Goal) -> bool:
+    """Whether the running reflex ended within REFLEX_WAIT_S (and the goal's time), read
+    from fresh observes."""
+    until = goal.clock() + min(REFLEX_WAIT_S, goal.left_s())
+    while goal.clock() < until:
+        await _sleep(REFLEX_POLL_S)
+        try:
+            sent = await mc.call(
+                settings, "POST", "/bot/verb", json={"verb": "observe", "args": {}}
+            )
+            vid = sent.get("id")
+            if not isinstance(vid, str) or not re.fullmatch(mc_bot.VERB_ID, vid):
+                return False
+            wait = min(mc_bot.OBSERVE_WAIT_S, max(until - goal.clock(), 0.0))
+            got = await mc_bot.result(settings, vid, wait)
+        except (HTTPException, httpx.HTTPError, ValueError):
+            # The verb's own answer stands: a read that failed is no reason to fail the goal.
+            return False
+        if got.get("status") == "done" and got.get("running") not in _REFLEXES:
+            return True
+    return False
+
+
+async def _send_and_wait(
+    settings: Any,
+    maker: async_sessionmaker[AsyncSession],
+    verb: str,
+    args: dict[str, Any],
+    goal: Goal,
+) -> tuple[dict[str, Any], bool]:
     rec = await mc_bot.bot_world(settings)
     sent = await mc_bot.send_verb(settings, maker, str(rec["folder"]), verb, args)
     vid = sent.get("id")

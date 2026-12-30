@@ -604,11 +604,93 @@ test("craft uses our own recipes, needs a table for 3x3, and names what is missi
   send({ op: "craft", id: "w2", item: "wooden_pickaxe", count: 1 });
   assert.equal(last().status, "done");
   assert.equal(last().obs.inv.wooden_pickaxe, 1);
-  assert.equal(last().obs.inv.oak_planks, 7);
+  // At a table with no weapon, it arms itself from two of the planks and a stick.
+  assert.equal(last().armed, "wooden_sword");
+  assert.equal(last().obs.inv.wooden_sword, 1);
+  assert.equal(last().obs.inv.oak_planks, 5);
+  send({ op: "craft", id: "s2", item: "stick", count: 4 });
+  assert.equal(last().armed, undefined);
   send({ op: "craft", id: "f", item: "furnace", count: 1 });
   assert.match(last().why, /missing 8 cobble \(has 0\)/);
   send({ op: "craft", id: "d", item: "diamond_pickaxe", count: 1 });
   assert.equal(last().why, "no recipe for diamond_pickaxe");
+});
+
+test("arming never spends what a craft just made", () => {
+  const bot = spawn();
+  sim.overworld.setBlockAt({ x: 2, y: 64, z: 1 }, "minecraft:crafting_table");
+  bot.inventory.setItem(0, new ItemStack("minecraft:oak_log", 1));
+  send({ op: "craft", id: "p", item: "planks", count: 4 });
+  // The 4 planks were what was asked for, and nothing else can make a sword.
+  assert.deepEqual([last().status, last().armed, last().obs.inv.oak_planks], ["done", undefined, 4]);
+  bot.inventory.setItem(1, new ItemStack("minecraft:oak_log", 1));
+  send({ op: "craft", id: "t", item: "crafting_table", count: 1 });
+  // A log left over: that makes the sword, and the table stays.
+  assert.deepEqual([last().armed, last().obs.inv.crafting_table, last().obs.inv.wooden_sword], ["wooden_sword", 1, 1]);
+});
+
+test("arming waits for room: a full inventory never makes a sword from dropped planks", () => {
+  const bot = spawn();
+  sim.overworld.setBlockAt({ x: 2, y: 64, z: 1 }, "minecraft:crafting_table");
+  for (let i = 0; i < bot.inventory.size; i++) bot.inventory.setItem(i, new ItemStack("minecraft:cobblestone", 64));
+  bot.inventory.setItem(0, new ItemStack("minecraft:oak_log", 1));
+  bot.inventory.setItem(1, new ItemStack("minecraft:oak_log", 1));
+  send({ op: "craft", id: "p", item: "planks", count: 4 });
+  assert.equal(last().status, "done");
+  assert.equal(last().armed, undefined);
+  assert.equal(last().obs.inv.wooden_sword, undefined);
+});
+
+test("an unarmed bot arms itself from a log when it places a crafting table", () => {
+  const bot = spawn();
+  protectNone();
+  bot.inventory.setItem(3, new ItemStack("minecraft:crafting_table", 1));
+  bot.inventory.setItem(4, new ItemStack("minecraft:spruce_log", 1));
+  sim.overworld.setBlockAt({ x: 0, y: 63, z: -1 }, "minecraft:grass_block");
+  send({ op: "place", id: "t", block: "crafting_table" });
+  loops(3);
+  const got = final("t");
+  assert.deepEqual([got.status, got.placed, got.armed], ["done", "crafting_table", "wooden_sword"]);
+  assert.equal(got.obs.inv.wooden_sword, 1);
+  assert.equal(got.obs.inv.spruce_log, undefined);
+  assert.equal(got.obs.inv.spruce_planks, undefined);
+  assert.equal(got.obs.inv.stick, 3);
+});
+
+test("place replaces leaf litter, and tries the next spot when the game places nothing", () => {
+  const bot = spawn();
+  protectNone();
+  bot.inventory.setItem(3, new ItemStack("minecraft:dirt", 4));
+  for (const [x, z] of [[0, -1], [1, 0], [-1, 0], [0, 1]]) {
+    sim.overworld.setBlockAt({ x, y: 63, z }, "minecraft:grass_block");
+  }
+  // Ahead holds leaf litter: the litter itself is used, and the block takes its place.
+  sim.overworld.setBlockAt({ x: 0, y: 64, z: -1 }, "minecraft:leaf_litter");
+  send({ op: "place", id: "a", block: "dirt" });
+  loops(3);
+  assert.deepEqual(strip(final("a")), { ev: "bot", id: "a", status: "done", placed: "dirt", at: { x: 0, y: 64, z: -1 } });
+  assert.deepEqual(bot.uses.at(-1).loc, { x: 0, y: 64, z: -1 });
+  // Leaf litter the game won't replace: the block under it is used next.
+  sim.overworld.setBlockAt({ x: 1, y: 64, z: 0 }, "minecraft:leaf_litter");
+  bot.refuseOnCover = true;
+  send({ op: "place", id: "r", block: "dirt" });
+  loops(6);
+  assert.deepEqual(strip(final("r")), { ev: "bot", id: "r", status: "done", placed: "dirt", at: { x: 1, y: 64, z: 0 } });
+  assert.deepEqual(bot.uses.slice(-2).map((u) => u.loc), [{ x: 1, y: 64, z: 0 }, { x: 1, y: 63, z: 0 }]);
+  bot.refuseOnCover = false;
+  sim.overworld.setBlockAt({ x: 1, y: 64, z: 0 }, "minecraft:air");
+  // The game takes the use on its right and places nothing: it goes to the left.
+  bot.placesNothingAt = new Set(["1,64,0"]);
+  send({ op: "place", id: "b", block: "dirt" });
+  loops(6);
+  assert.deepEqual(strip(final("b")), { ev: "bot", id: "b", status: "done", placed: "dirt", at: { x: -1, y: 64, z: 0 } });
+  // Nowhere takes: the failure says what was under the last spot it tried.
+  bot.placesNothingAt = new Set(["1,64,0", "0,64,1"]);
+  send({ op: "place", id: "c", block: "dirt" });
+  loops(8);
+  assert.deepEqual(strip(final("c")), {
+    ev: "bot", id: "c", status: "failed", why: "the game didn't place it", at: { x: 0, y: 64, z: 1 }, tried: 2, under: "grass_block",
+  });
 });
 
 test("place waits for the protected points, and never places near one", () => {

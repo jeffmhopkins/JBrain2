@@ -915,6 +915,25 @@ export const planCraft = (rawItem, wanted, have) => {
   return { item, crafts, grid: r.grid, take, give: [item, crafts * r.out] };
 };
 
+/** The crafts that arm a bot with no weapon: a wooden sword, from the planks and sticks
+ * it carries, or the sticks made from planks, or the planks from a log; the fewest steps
+ * first, so it spends as little of what the goal gathered as it can. Null when it can't. */
+export const armPlan = (have) => {
+  for (const steps of [["wooden_sword"], ["stick", "wooden_sword"], ["planks", "wooden_sword"], ["planks", "stick", "wooden_sword"]]) {
+    const left = new Map(have);
+    const plans = [];
+    for (const item of steps) {
+      const p = planCraft(item, 1, left);
+      if (!p.give) break;
+      for (const [id, n] of p.take) left.set(id, (left.get(id) ?? 0) - n);
+      left.set(p.give[0], (left.get(p.give[0]) ?? 0) + p.give[1]);
+      plans.push(p);
+    }
+    if (plans.length === steps.length) return plans;
+  }
+  return null;
+};
+
 // ---- smelting ------------------------------------------------------------------------
 
 const MEATS = ["beef", "porkchop", "chicken", "mutton", "rabbit", "cod", "salmon"];
@@ -1114,6 +1133,8 @@ export const stillPlaced = (entries, dim, idAt) =>
 
 /** A spot a block can go into: air, or ground cover the placement replaces. */
 export const isOpen = (id) => AIRS.has(bare(id)) || COVER.has(bare(id));
+
+export const isCover = (id) => COVER.has(bare(id));
 
 const CARDINAL = [
   { name: "south", dx: 0, dz: 1 },

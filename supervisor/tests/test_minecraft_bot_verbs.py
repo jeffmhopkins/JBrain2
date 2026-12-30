@@ -255,6 +255,19 @@ def test_a_result_keeps_only_known_fields_of_the_right_type() -> None:
         "status": "done",
         **fight,
     }
+    armed = {"placed": "crafting_table", "armed": "wooden_sword"}
+    assert bv.result_fields({"ev": "bot", "status": "done", **armed}) == {
+        "status": "done",
+        **armed,
+    }
+    refused = {"why": "the game didn't place it", "tried": 2, "under": "grass_block"}
+    assert bv.result_fields({"ev": "bot", "status": "failed", **refused}) == {
+        "status": "failed",
+        **refused,
+    }
+    assert bv.result_fields({"ev": "bot", "status": "failed", "under": "a b"}) == {
+        "status": "failed"
+    }
     assert bv.result_fields({"ev": "bot", "status": "failed", "reflex": "retreat"}) == {
         "status": "failed",
         "reflex": "retreat",

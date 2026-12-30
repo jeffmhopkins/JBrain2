@@ -642,6 +642,28 @@ What B0 found on the box shapes the body:
     into a fight, and the eat reflex waits for one to end. A reflex that can't start is
     quiet for 10 s, per kind: an eat with nothing to eat never mutes the flee or defend,
     and a quiet defend still leaves the retreat.
+  - **Arming, and the night it was for (2026-12-29).** A recorded goal on Test 42 ran
+    from dusk to dawn in the dark oak forest with no weapon. Every hit started a
+    retreat, the zombie followed, and the bot died three times. The model sent 9 verbs
+    that came back "busy with flee" or "busy with retreat", and it never crafted the
+    sword its primer asks for. So the pack now arms the bot itself:
+    - A bot with no sword or axe that crafts or places at a crafting table makes a wooden
+      sword from what it carries (`armIfBare`, `armPlan`: planks and a stick, else sticks
+      from planks, else planks from a log). The answer says `armed`.
+    - It never spends what that craft just made, so "craft planks, then a table" still
+      gets its table, and with a sword the defend reflex fights back.
+    - The backend holds a verb that comes back busy with a reflex. It waits up to 12 s,
+      reading `running` from fresh observes, and sends the verb once more, so the model
+      no longer spends a call on each.
+  - **A place the game took and didn't do.** The same goal's crafting table, aimed at
+    the block under a forest-floor spot, was used and never appeared.
+    - Where the spot holds ground cover, the pack now uses the item on the cover itself,
+      as a player does when clicking leaf litter, then on the block under it, then on the
+      bot's other sides.
+    - A failure says how many spots it `tried` and what was `under` the last one.
+    - Pushed to the box with `POST /bot/pack`, the table placed on the forest floor at
+      once. In the same test, the bot crafted planks and armed itself from the log it
+      had left over.
   - The debug verb route takes the three verbs (`DEBUG_ACCESS.md`), and the on-box steps
     are `MINECRAFT_HOME_TEST.md`, "The bot (B1b)".
   - **Guesses for the box to confirm:** that a furnace block answers

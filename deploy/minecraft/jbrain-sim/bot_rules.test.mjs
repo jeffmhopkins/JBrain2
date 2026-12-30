@@ -709,3 +709,13 @@ test("a view is cut in parts that stay under the line cap once escaped", () => {
   for (const part of parts) assert.ok(JSON.stringify(part).length - 2 <= 500);
   assert.equal(r.viewParts("x".repeat(r.VIEW_PART_MAX * r.VIEW_PARTS_MAX + 1)), null);
 });
+
+test("an unarmed bot's sword comes from the fewest crafts it can make", () => {
+  const steps = (have) => r.armPlan(new Map(have))?.map((p) => p.give[0]) ?? null;
+  assert.deepEqual(steps([["oak_planks", 2], ["stick", 1]]), ["wooden_sword"]);
+  assert.deepEqual(steps([["birch_planks", 4]]), ["stick", "wooden_sword"]);
+  assert.deepEqual(steps([["dark_oak_log", 3]]), ["dark_oak_planks", "stick", "wooden_sword"]);
+  assert.deepEqual(steps([["oak_planks", 1], ["stick", 1], ["oak_log", 1]]), ["oak_planks", "wooden_sword"]);
+  assert.equal(steps([["oak_planks", 3]]), null);
+  assert.equal(steps([["cobblestone", 9]]), null);
+});
