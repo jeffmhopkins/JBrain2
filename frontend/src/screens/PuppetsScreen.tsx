@@ -26,6 +26,32 @@ const POLL_MISSES = 8;
 const HOLD_SLOP_PX = 10;
 const SAY_MAX = 300;
 const CHANGE_MAX = 500;
+// Which puppet each redrawn draft came from, kept on the phone so Try again still redoes the
+// change after the screen reopens. A draft is swept in a day, so the list stays short.
+const BASES_KEY = "jb.puppet-bases";
+const BASES_KEPT = 40;
+
+function bases(): [string, string][] {
+  try {
+    const got: unknown = JSON.parse(localStorage.getItem(BASES_KEY) ?? "[]");
+    return Array.isArray(got) ? (got as [string, string][]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function baseOf(draft: string): string | null {
+  return bases().find(([d]) => d === draft)?.[1] ?? null;
+}
+
+function rememberBase(draft: string, base: string) {
+  const list = [[draft, base], ...bases().filter(([d]) => d !== draft)].slice(0, BASES_KEPT);
+  try {
+    localStorage.setItem(BASES_KEY, JSON.stringify(list));
+  } catch {
+    // A phone that refuses storage only loses the base on reopening.
+  }
+}
 
 function errorText(err: unknown, fallback: string): string {
   if (err instanceof ApiError && err.status === 503)
@@ -109,6 +135,7 @@ export function PuppetsScreen() {
     stop();
     setFresh(null);
     setFreshFrom(null);
+    setChange("");
     setCurrent(p);
   }
 
@@ -118,10 +145,11 @@ export function PuppetsScreen() {
     started: PuppetJob,
     discard: Puppet | null = null,
     from: string | null = null,
-  ) {
+  ): Promise<Puppet | null> {
     // One watch per drawing: the mount's pick-up and a Generate tapped as the screen opened
     // can both find the same running job.
-    if (following.current === started.job_id) return;
+    if (following.current === started.job_id) return null;
+    const base = from ?? (started.start_from || null);
     following.current = started.job_id;
     setDrawing(true);
     setWork({ thinking: started.thinking ?? "", written: started.written ?? 0 });
@@ -130,14 +158,14 @@ export function PuppetsScreen() {
     try {
       while (job.status === "drawing") {
         await new Promise((r) => setTimeout(r, POLL_MS));
-        if (!alive.current) return;
+        if (!alive.current) return null;
         try {
           job = await api.puppetJob(job.job_id);
           misses = 0;
         } catch (err) {
           if (err instanceof ApiError && err.status === 404) {
             setError("The box restarted while it was drawing, so that drawing was lost.");
-            return;
+            return null;
           }
           misses += 1;
           if (misses >= POLL_MISSES) throw err;
@@ -145,22 +173,25 @@ export function PuppetsScreen() {
         }
         setWork({ thinking: job.thinking ?? "", written: job.written ?? 0 });
       }
-      if (!alive.current) return;
+      if (!alive.current) return null;
       const done = job;
       setTries((list) => [done, ...list.filter((t) => t.job_id !== done.job_id)]);
       if (job.status === "failed" || !job.puppet) {
         const why = (job.error || "the model gave nothing usable").replace(/[.\s]+$/, "");
         setError(`The drawing failed: ${why}. Its thinking is below.`);
-        return;
+        return null;
       }
       const made = job.puppet;
+      if (base) rememberBase(made.id, base);
       setFresh(made);
-      setFreshFrom(from);
+      setFreshFrom(base);
       setDrafts((list) => [made, ...list.filter((d) => d.id !== made.id && d.id !== discard?.id)]);
       // Try again replaces the drawing it was shown instead of piling up unkept drafts.
       if (discard) void api.puppetDelete(discard.id).catch(() => undefined);
+      return made;
     } catch (err) {
       if (alive.current) setError(errorText(err, "The box stopped answering about the drawing."));
+      return null;
     } finally {
       if (following.current === started.job_id) following.current = null;
       if (alive.current) setDrawing(false);
@@ -170,9 +201,13 @@ export function PuppetsScreen() {
   /** Draw a puppet from the words, or with `from`, redraw that puppet with the words as the
    *  change. `replace` throws away the unkept drawing on the stage once the new one lands
    *  (Try again); a change keeps it in the drafts, so a worse second version loses nothing. */
-  async function generate(words: string, from: string | null = null, replace = true) {
+  async function generate(
+    words: string,
+    from: string | null = null,
+    replace = true,
+  ): Promise<Puppet | null> {
     const trimmed = words.trim();
-    if (!trimmed || drawing) return;
+    if (!trimmed || drawing) return null;
     stop();
     setError(null);
     // Busy from the tap, not from the box's answer, so a second tap can't start a second.
@@ -187,16 +222,17 @@ export function PuppetsScreen() {
         if (!following.current) setDrawing(false);
         setError(errorText(err, "The box couldn't start a drawing."));
       }
-      return;
+      return null;
     }
-    if (alive.current) await follow(job, discard?.kept ? null : discard, from);
+    return alive.current ? follow(job, discard?.kept ? null : discard, from) : null;
   }
 
   async function redraw() {
     if (!shown || !change.trim()) return;
     const words = change;
-    await generate(words, shown.id, false);
-    if (alive.current) setChange((c) => (c === words ? "" : c));
+    // Cleared only once a version lands: a refused or failed drawing keeps the words to retry.
+    const made = await generate(words, shown.id, false);
+    if (made && alive.current) setChange((c) => (c === words ? "" : c));
   }
 
   async function keep() {
@@ -438,7 +474,7 @@ export function PuppetsScreen() {
             aria-label={`What should change about ${shown.name}`}
             onChange={(e) => setChange(e.target.value)}
           />
-          <button type="submit" className="pup-ghost" disabled={!change.trim()}>
+          <button type="submit" className="pup-ghost" disabled={keeping || !change.trim()}>
             <PencilIcon size={16} />
             Change
           </button>
@@ -481,7 +517,8 @@ export function PuppetsScreen() {
                 onClick={() => {
                   stop();
                   setFresh(p);
-                  setFreshFrom(null);
+                  setFreshFrom(baseOf(p.id));
+                  setChange("");
                   setPrompt((w) => w || p.prompt);
                 }}
               >

@@ -62,6 +62,7 @@ beforeEach(() => {
 afterEach(() => {
   // Unmount first: the screen pauses its audio as it goes, under the stubbed pause.
   cleanup();
+  localStorage.clear();
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -156,6 +157,71 @@ describe("PuppetsScreen", () => {
     await waitFor(() => expect(document.querySelector("#pthree-mouth")).not.toBeNull());
     expect(generate).toHaveBeenLastCalledWith("the collar looks funny", first.id);
     expect(del).toHaveBeenCalledWith(second.id);
+  });
+
+  it("a refused or failed change keeps the words to try again", async () => {
+    vi.spyOn(api, "puppetGenerate")
+      .mockRejectedValueOnce(new ApiError(409, "a puppet is already being drawn"))
+      .mockResolvedValueOnce(job({ status: "failed", error: "The answer was not JSON." }));
+    render(<PuppetsScreen />);
+    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    const box = () => screen.getByLabelText("What should change about Tinker Tom");
+    fireEvent.change(box(), { target: { value: "a red bow tie" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Change$/ }));
+    expect(await screen.findByText("A puppet is already being drawn.")).toBeInTheDocument();
+    expect(box()).toHaveValue("a red bow tie");
+    fireEvent.click(screen.getByRole("button", { name: /^Change$/ }));
+    expect(await screen.findByText(/The drawing failed/)).toBeInTheDocument();
+    expect(box()).toHaveValue("a red bow tie");
+  });
+
+  it("Try again still redoes the change after the version is picked from the drafts", async () => {
+    const v2 = puppet("5e1f0c2a-0000-4000-8000-000000000002", "Tom two", {
+      key: "ptwo",
+      kept: false,
+      prompt: "a red bow tie",
+    });
+    const generate = vi
+      .spyOn(api, "puppetGenerate")
+      .mockResolvedValueOnce(job({ status: "done", puppet: v2 }))
+      .mockResolvedValueOnce(job());
+    vi.spyOn(api, "puppetJob").mockResolvedValue(job());
+    const first = render(<PuppetsScreen />);
+    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    fireEvent.change(screen.getByLabelText("What should change about Tinker Tom"), {
+      target: { value: "a red bow tie" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^Change$/ }));
+    await screen.findByText("Tom two", { selector: ".pup-name" });
+    first.unmount();
+
+    // The screen reopens with the version in the drafts strip; the base comes back with it.
+    vi.spyOn(api, "puppets").mockResolvedValue({ puppets: [TOM, SCOUT, v2], voices: [] });
+    render(<PuppetsScreen />);
+    fireEvent.click(await screen.findByText("Tom two", { selector: ".pup-th span" }));
+    fireEvent.click(screen.getByRole("button", { name: /Try again/ }));
+    await waitFor(() => expect(generate).toHaveBeenLastCalledWith("a red bow tie", "tom"));
+  });
+
+  it("a change drawing picked back up on opening keeps its base", async () => {
+    const v2 = puppet("5e1f0c2a-0000-4000-8000-000000000002", "Tom two", {
+      key: "ptwo",
+      kept: false,
+      prompt: "a red bow tie",
+    });
+    vi.spyOn(api, "puppetJobs").mockResolvedValue([
+      job({ words: "a red bow tie", status: "done", puppet: v2, start_from: "tom" }),
+      job({ job_id: "j2", words: "a red bow tie", start_from: "tom" }),
+    ]);
+    vi.spyOn(api, "puppetJob").mockResolvedValue(
+      job({ job_id: "j2", status: "done", puppet: v2, start_from: "tom" }),
+    );
+    const generate = vi.spyOn(api, "puppetGenerate").mockResolvedValue(job());
+    render(<PuppetsScreen />);
+    // One poll away: the box answers the running job done.
+    await screen.findByText("Tom two", { selector: ".pup-name" }, { timeout: POLL * 3 });
+    fireEvent.click(screen.getByRole("button", { name: /Try again/ }));
+    await waitFor(() => expect(generate).toHaveBeenCalledWith("a red bow tie", "tom"));
   });
 
   it("a change to a saved puppet starts from it", async () => {
