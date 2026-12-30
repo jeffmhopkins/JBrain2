@@ -565,6 +565,15 @@ def test_an_ore_trip_too_late_goes_home_without_walking_to_the_mine_first() -> N
     assert r.decide(obs(time=late), st) == r.Step("wait", why="too late in the day for an ore trip")
 
 
+def test_an_ore_no_whole_day_could_reach_and_back_is_never_kept() -> None:
+    st = r.State()
+    start = {"x": 130, "y": 64, "z": 201}
+    near = {"block": "iron_ore", "at": {"x": 131, "y": 20, "z": 205}}
+    far = {"block": "iron_ore", "at": {"x": 150, "y": 16, "z": 225}}
+    r.learn(r.Step("strip_mine", start=start), {"status": "done", "ores": [far, near]}, st)
+    assert st.ores == [near]
+
+
 def test_walking_back_and_forth_with_nothing_else_stops_it() -> None:
     st = r.State()
     walk = r.Step("go_to", {"x": 1, "z": 1}, why=r.BACK_TO_MINE)

@@ -484,7 +484,10 @@ def learn(step: Step, answer: dict[str, Any], st: State) -> None:
         ores = [
             o
             for o in answer.get("ores") or []
-            if o.get("block") in WANTED_ORES and _reachable(step.start, o.get("at"))
+            if o.get("block") in WANTED_ORES
+            and _reachable(step.start, o.get("at"))
+            # One no whole day could fit would have it wait at home every afternoon.
+            and _trip_fits(0, step.start, o.get("at"))
         ]
         st.ores = ores[:ORE_TRIPS]
         st.ores_from = step.start
@@ -600,6 +603,9 @@ class Routine:
             if step.verb == "stop":
                 return step.why
             if step.verb == "wait":
+                # A wait is the routine choosing to stay: walks around it (home after a
+                # flee) aren't a back-and-forth.
+                self.state.walks = 0
                 self.doing = step.why
                 await self._sleep(IDLE_S)
                 continue
