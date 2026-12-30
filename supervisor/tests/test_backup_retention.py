@@ -903,3 +903,27 @@ def test_backup_drive_check_passes_on_the_drive(tmp_path: Path) -> None:
     (tmp_path / "backups.drive").touch()
     (tmp_path / "backups" / ".jbrain-backup-drive").touch()
     assert _lib("require_backup_drive backups", tmp_path).returncode == 0
+
+
+@pytest.mark.parametrize(
+    ("script", "args"),
+    [("export-inner.sh", []), ("import-inner.sh", ["import-x.jbrain.tar"])],
+)
+def test_export_and_import_stop_when_the_backup_drive_is_missing(
+    tmp_path: Path, script: str, args: list[str]
+) -> None:
+    # Both write many GB under backups/ without going through backup.sh, so they
+    # carry the same check; it must fire before any docker call or write.
+    (tmp_path / "backups").mkdir()
+    (tmp_path / "backups.drive").touch()
+    run = subprocess.run(
+        ["sh", str(DEPLOY / script), *args],
+        cwd=tmp_path,
+        env={**ENV, "PATH": "/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert run.returncode == 1
+    assert "backup drive is not mounted" in run.stderr
+    assert list((tmp_path / "backups").iterdir()) == []

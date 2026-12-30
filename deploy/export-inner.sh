@@ -15,6 +15,10 @@ WORK="backups/.export-$STAMP"
 OUT="export-$STAMP.jbrain.tar"
 
 echo "[export] starting"
+# backup.sh's require_backup_drive, inlined: with the backups on their own drive
+# (docs/runbooks/BACKUP_DRIVE.md), a missing drive must not let this land on the main one.
+[ ! -e backups.drive ] || [ -e backups/.jbrain-backup-drive ] || {
+  echo "[export] the backup drive is not mounted (backups.drive is set); stopping" >&2; exit 1; }
 mkdir -p "$WORK"
 trap 'rm -rf "$WORK"' EXIT
 
