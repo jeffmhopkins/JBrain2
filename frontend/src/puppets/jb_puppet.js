@@ -3,7 +3,9 @@
  * A puppet is a sanitized SVG rig whose ids carry its key: `<key>-head`, `<key>-mouth` (a
  * rect marking where the mouth goes), `<key>-eye-l`/`-r`, and optionally `<key>-pupil-l`/`-r`,
  * `<key>-brow-l`/`-r` and `<key>-body`. This file draws the mouth in the rig's style from
- * Rhubarb's cues and moves the rest. Every frame is a pure function of the timeline's time
+ * Rhubarb's cues and moves the rest. A painted puppet's rig (mouth style `painted`) carries
+ * `<key>-mouth-ee`, `-eh`, `-ah`, `-oh`, `-oo` and `-fv`, pictures of its mouth shapes, and
+ * its eyes are pictures of them closed: those are shown and hidden instead. Every frame is a pure function of the timeline's time
  * and the puppet's seed, so a render worker that seeks frame 900 before frame 10 draws the
  * same picture as one that plays it through, and the Puppets screen's preview runs this same
  * file.
@@ -33,6 +35,12 @@
     H: { w: 37, top: 5, bot: 28, tongueUp: 1 },
   };
   const KEYS = ["w", "top", "bot", "smile", "press", "tongue", "tongueUp"];
+  // A painted puppet's mouth shapes, and which one each open cue shows, nearest first.
+  const PAINTED = ["ee", "eh", "ah", "oh", "oo", "fv"];
+  const PAINT_OF = {
+    B: ["ee", "eh", "ah"], C: ["eh", "ee", "ah"], D: ["ah", "eh", "oh"], E: ["oh", "oo", "ah"],
+    F: ["oo", "oh", "eh"], G: ["fv", "ee", "eh"], H: ["eh", "ah", "ee"],
+  };
   const BLEND_S = 0.07;
   // A shape shows this much before its sound: the eye reads a mouth that lands with the
   // sound as late, and the blend into each shape would otherwise trail it by a frame or two.
@@ -167,7 +175,13 @@
     const head = part("head"), body = part("body"), rect = part("mouth");
     const eyes = [part("eye-l"), part("eye-r")], pupils = [part("pupil-l"), part("pupil-r")];
     const brows = [part("brow-l"), part("brow-r")];
-    const m = spec.mouth || {}, style = ["lips", "screen", "bars", "beak"].includes(m.style) ? m.style : "lips";
+    const m = spec.mouth || {};
+    // painted: the rig carries its own painted mouth shapes and closed eyes as pictures, shown
+    // and hidden here rather than drawn. A rig without the shapes talks with lips instead.
+    const layers = {};
+    for (const name of PAINTED) layers[name] = part("mouth-" + name);
+    const painted = m.style === "painted" && Object.values(layers).some(Boolean);
+    const style = painted ? "painted" : ["lips", "screen", "bars", "beak"].includes(m.style) ? m.style : "lips";
     const st = { line: color(m.line, "#3e2718"), fill: color(m.fill, "#4a1616"), tongue: color(m.tongue, "#c9605a") };
     const motion = spec.motion || {};
     const bob = clamp01(motion.bob, 0.5), blinkRate = clamp01(motion.blink, 0.5), browLift = clamp01(motion.brow, 0.5);
@@ -176,7 +190,7 @@
     // The mouth is drawn beside its marker rect, in the same parent, so whatever transforms
     // the rig's author put above it apply to the drawn mouth too.
     let mouth = null, clip = `${key}-mclip`;
-    if (rect) {
+    if (rect && !painted) {
       const x = +rect.getAttribute("x") || 0, y = +rect.getAttribute("y") || 0;
       const w = +rect.getAttribute("width") || 100, h = +rect.getAttribute("height") || 60;
       mouth = document.createElementNS(NS, "g");
@@ -248,11 +262,30 @@
       return shape("X");
     }
 
+    // One painted shape at a time, never two blended: a crossfade showed two mouths at once
+    // (owner, 2026-12-30: "this might be more to how to cross faded the images"). The shape
+    // is the cue whose mouth is nearest the one now, so a blend between cues snaps to one; a
+    // shape the image model didn't paint gives way to the next nearest it did.
+    function pickShape(p) {
+      if ((p.top + p.bot) / 55 < 0.12) return null;
+      let best = null, far = Infinity;
+      for (const v of Object.keys(PAINT_OF)) {
+        const s = SHAPES[v], d = (s.w - p.w) ** 2 + (s.top - p.top) ** 2 + (s.bot - p.bot) ** 2;
+        if (d < far) { far = d; best = v; }
+      }
+      return PAINT_OF[best].find((name) => layers[name]) || null;
+    }
+    function showShapes(p) {
+      const pick = pickShape(p);
+      for (const [name, el] of Object.entries(layers)) if (el) el.setAttribute("opacity", name === pick ? "1" : "0");
+    }
+
     function draw(t) {
       const p = mouthShape(t + LEAD_S);
       // D, the widest shape, opens 55: the brows and tilt follow the opening as a share of it.
       const talk = Math.min(1, (p.top + p.bot) / 42);
       if (mouth) mouth.innerHTML = drawMouth(style, p, st, clip);
+      if (painted) showShapes(p);
       const look = lookAt(t), open = openAt(t);
       if (head) {
         const rot = bob * (2.5 * Math.sin(t * 1.05 + seed) + talk * 3 + look[1] * 1.5);
@@ -266,8 +299,11 @@
         body.setAttribute("transform", `translate(${base[0]},${base[1]}) scale(1,${s.toFixed(4)}) translate(${-base[0]},${-base[1]})`);
       }
       eyes.forEach((el, i) => {
+        if (!el) return;
+        // A painted eye is its closed picture, shown whole or not at all, as the mouth is.
+        if (painted) { el.setAttribute("opacity", open < 0.5 ? "1" : "0"); return; }
         const c = eyeMid[i];
-        if (!el || !c) return;
+        if (!c) return;
         const k = Math.max(0.08, open);
         el.setAttribute("transform", `translate(0,${c[1]}) scale(1,${k.toFixed(3)}) translate(0,${-c[1]})`);
         if (pupils[i]) pupils[i].setAttribute("transform", `translate(${(look[1] * c[2] * 0.12).toFixed(2)},${(look[2] * c[2] * 0.08).toFixed(2)})`);

@@ -263,8 +263,8 @@ class GenerateBody(BaseModel):
     # A model to draw on instead of the task's own route, by its catalog id: how the models
     # are compared. An unknown id is dropped, never routed, as the chat's model pick is.
     model: str | None = Field(default=None, max_length=100)
-    # drawing: the language model writes the rig. picture: the image model paints the face
-    # and its blink, and the drawn mouth is locked over it (PUPPETS_PLAN P4).
+    # drawing: the language model writes the rig. picture: the image model paints the face in
+    # clay, with its blink and mouth shapes (PUPPETS_PLAN P4).
     mode: Literal["drawing", "picture"] = "drawing"
 
 

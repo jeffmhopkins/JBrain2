@@ -1,17 +1,19 @@
 """Picture mode: a puppet painted by the box's image model instead of drawn as SVG
 (docs/plans/PUPPETS_PLAN.md P4).
 
-The image model paints the face once and a copy of it blinking. Nothing else is asked of it,
-because each mouth shape it painted changed the expression with it (the 2026-12-30 test: a
-"slightly open" mouth came out a frown). The mouth is the SVG puppets' own, drawn by
-`jb_puppet.js` over the picture at a spot a vision read finds, sized and colored from the
-picture, so it talks as smoothly as a drawn puppet whatever the style (owner, 2026-12-30:
-"Can we maybe lock the mouth").
+The image model paints the face once, then edits it four times: blinking, and the mouth half
+open, wide open and rounded as for "oo". Only the part each edit changed is kept, the eyes'
+for the blink and the mouth's for the rest, each toned to the face around it, so the
+expression never moves between shapes even when an edit nudged it elsewhere (the first
+picture mode laid the SVG puppets' cartoon mouth over the painting, and on a realistic face
+it read as a sticker; owner, 2026-12-30: "need to rethink mouth with painting").
 
-The rig the screen, the cards and the videos already play: the picture with its eyes closed
-underneath, and each eye an ellipse filled with the open picture, which the driver's blink
-squashes to show the closed eyes beneath. The eyes are found by where the blink changed the
-picture, so no model has to say where they are.
+The rig is the face as one picture with the patches over it, each its own small picture with
+an id the driver knows: `eye-l` and `eye-r` hold the closed eyes, `mouth-half`,
+`mouth-open` and `mouth-oo` the mouth shapes. `jb_puppet.js`'s `painted` style fades them in
+and out with the speech and the blink instead of drawing a mouth. Where each part is comes
+from what the edits changed, so no model has to say; a vision read places the mouth only
+when the edits didn't show it.
 
 `paint` does the I/O through the image render service and the LLM adapter; the rest is pure.
 """
@@ -43,14 +45,62 @@ TOP = 88
 VIEW_H = SIDE + TOP
 JPEG_QUALITY = 82
 WORDS_MAX = 600
-STYLE_HINT = (
-    "One character, head and shoulders, facing straight at the viewer, centered, eyes open,"
-    " mouth closed in a small simple neutral line, plain uncluttered background."
+# Clay only: across photo, clay, comic and watercolor on 2026-12-30 the owner liked the
+# clay ones alone ("Kinda only liked the claymation version"); the painted mouth shapes sit
+# in plasticine without looking laid on.
+STYLE = "a claymation figure, plasticine, studio lighting"
+# Close in, so the face and its mouth are big on the stage (owner, 2026-12-30: a bust of
+# shoulders left the face small).
+FRAMING = (
+    "A close-up portrait of one character: the face fills most of the picture, facing"
+    " straight at the viewer, centered, eyes open, mouth closed and relaxed, plain"
+    " uncluttered background."
 )
-BLINK = (
-    "Close both of the character's eyes, as in a blink. Change nothing else at all: same pose,"
-    " same position, same colors, same style, same background."
+# Every edit ends so: the patches are cut to what changed, but the less changes elsewhere
+# the less tone there is to match at their edges. Asked to say "f", the model wrote the
+# letter in the mouth, hence the last line, and no prompt here names a letter to draw.
+KEEP = (
+    " Change nothing else at all: same face, same eyes, same eyebrows, same expression, same"
+    " head shape, same pose, same position, same lighting, same colors, same style, same"
+    " background. No text, letters or writing anywhere."
 )
+BLINK = "Close both of the character's eyes, as in a blink." + KEEP
+# One per mouth sound the driver tells apart (owner, 2026-12-30: "we need a couple more mouth
+# positions", "make sure the mouths dont go too wide", then "a little bigger", "more chin
+# movement", and "too much screen time with teeth visible"). Tried across photo, clay, comic
+# and watercolor that day: a kiss-like "O" looked wrong on real faces, a wide "ah" came out
+# a shout, and asking for the tongue stuck it out. A shape an edit barely changed is left
+# out, and the driver shows the nearest one there is.
+SHAPES = {
+    "ee": "Make the character's mouth say 'ee' as in 'see': the lips parted a little and"
+    " stretched slightly wider, the opening between them dark, the teeth hidden behind the"
+    " lips.",
+    "eh": "The character is talking, caught saying 'eh': the lips parted and the lower jaw and"
+    " chin dropped a little, the inside of the mouth dark, the teeth mostly hidden behind the"
+    " lips.",
+    "ah": "The character is talking, caught saying 'ah': the lower jaw and chin dropped clearly"
+    " lower so the mouth opens about halfway, the inside of the mouth dark, only the edge of"
+    " the top teeth showing. A lively talking mouth, not a shout or a yawn.",
+    "oh": "Make the character's mouth say 'oh' as in 'go': the lower jaw and chin dropped lower,"
+    " the lips open in a clear rounded oval, the inside of the mouth showing.",
+    "oo": "Make the character's mouth say 'oo' as in 'you': the lips softly rounded and pushed"
+    " slightly forward, with a small round opening between them. Natural and relaxed, not a"
+    " kiss.",
+    "fv": "The character bites their lower lip gently: the upper front teeth rest lightly on the"
+    " lower lip, lips slightly parted.",
+}
+SAID = {
+    "ee": "Painting the mouth saying “ee”…\n",
+    "eh": "Painting the mouth saying “eh”…\n",
+    "ah": "Painting the mouth saying “ah”…\n",
+    "oh": "Painting the mouth saying “oh”…\n",
+    "oo": "Painting the mouth saying “oo”…\n",
+    "fv": "Painting the mouth saying “f”…\n",
+}
+# The shapes that open the mouth most, whose changes together mark where the mouth is.
+OPENERS = ("eh", "ah", "oh")
+# A mouth shape's picture is small, and six of them sit in the rig with the face.
+PATCH_BYTES = 9_000
 MOUTH_ASK = (
     "Where is the character's mouth? Answer only with JSON like"
     ' [{"bbox_2d": [x1, y1, x2, y2], "label": "mouth"}].'
@@ -126,19 +176,11 @@ def find_eyes(face: Image.Image, blink: Image.Image) -> tuple[Box, Box]:
     """Each eye, from where the blink changed the picture in its upper part: the changed
     pixels left and right of their middle. The face's usual spots when the blink changed
     too little or too much to trust."""
-    cut = [0] * (DIFF_LEVEL + 1) + [255] * (255 - DIFF_LEVEL)
-    # Opened (shrunk, then grown back) so specks the edit scattered drop out and the eyes stay.
-    diff = (
-        ImageChops.difference(face, blink)
-        .convert("L")
-        .point(cut)
-        .filter(ImageFilter.MinFilter(5))
-        .filter(ImageFilter.MaxFilter(5))
-    )
+    diff = changed(face, blink)
     # The eyes are in the upper part; a mouth or collar the edit nudged is not an eye.
     top = diff.crop((0, 0, SIDE, int(SIDE * 0.65)))
-    changed = top.histogram()[255]
-    if changed < EYES_MIN_PX or changed > EYES_MAX_SHARE * top.width * top.height:
+    moved = top.histogram()[255]
+    if moved < EYES_MIN_PX or moved > EYES_MAX_SHARE * top.width * top.height:
         return _fallback_eyes()
     whole = top.getbbox()
     if whole is None:
@@ -183,99 +225,149 @@ def guess_mouth(eyes: tuple[Box, Box]) -> Box:
     return Box(round(cx - w / 2), round(cy - w * 0.2), round(cx + w / 2), round(cy + w * 0.2))
 
 
-def mouth_rect(found: Box, eyes: tuple[Box, Box]) -> Box:
-    """The rect the drawn mouth fills: centered on the mouth found, as wide as it within what
-    a face this size can take, and a little under half as tall as wide."""
+def changed(face: Image.Image, other: Image.Image, *, below: int = 0) -> Image.Image:
+    """Where an edit changed the face, as a mask: the difference past DIFF_LEVEL, opened
+    (shrunk, then grown back) so specks the edit scattered drop out, and above `below`
+    blanked."""
+    cut = [0] * (DIFF_LEVEL + 1) + [255] * (255 - DIFF_LEVEL)
+    diff = (
+        ImageChops.difference(face, other)
+        .convert("L")
+        .point(cut)
+        .filter(ImageFilter.MinFilter(5))
+        .filter(ImageFilter.MaxFilter(5))
+    )
+    if below > 0:
+        diff.paste(0, (0, 0, SIDE, min(SIDE, below)))
+    return diff
+
+
+def mouth_from_edits(
+    face: Image.Image, edits: dict[str, Image.Image], eyes: tuple[Box, Box]
+) -> Box | None:
+    """The mouth, from where the opening edits changed the face below the eyes; None when
+    what changed is not the size or place of a mouth on a face this size."""
     left, right = eyes
     span = max(40.0, right.cx - left.cx)
-    w = min(max(found.w, span * 0.45), span * 1.1)
-    h = w * 0.45
+    below = round(max(left.y2, right.y2) + span * 0.3)
+    boxes = [
+        found
+        for name in OPENERS
+        if name in edits and (found := changed(face, edits[name], below=below).getbbox())
+    ]
+    if not boxes:
+        return None
+    box = Box(
+        min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes),
+        max(b[3] for b in boxes),
+    )  # fmt: skip
+    mid = (left.cx + right.cx) / 2
+    if not (span * 0.25 <= box.w <= span * 1.6 and box.h >= 8 and abs(box.cx - mid) <= span * 0.5):
+        return None
+    return box
+
+
+def mouth_area(found: Box) -> Box:
+    """What a mouth shape may change: the mouth with room for the lips to part and more below
+    for the jaw and chin to drop."""
     return Box(
-        round(found.cx - w / 2), round(found.cy - h / 2), round(found.cx + w / 2),
-        round(found.cy + h / 2),
+        max(0, found.x1 - 16), max(0, found.y1 - 14), min(SIDE, found.x2 + 16),
+        min(SIDE, found.y2 + 44),
     )  # fmt: skip
 
 
-def _mix(a: tuple[int, int, int], b: tuple[int, int, int], t: float) -> tuple[int, int, int]:
-    return (
-        round(a[0] + (b[0] - a[0]) * t),
-        round(a[1] + (b[1] - a[1]) * t),
-        round(a[2] + (b[2] - a[2]) * t),
-    )
+def _area_mask(box: Box, radius: int) -> Image.Image:
+    mask = Image.new("L", (SIDE, SIDE), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((box.x1, box.y1, box.x2, box.y2), radius, fill=255)
+    return mask
 
 
-def _hex(c: tuple[int, int, int]) -> str:
-    return f"#{c[0]:02x}{c[1]:02x}{c[2]:02x}"
+def patch(face: Image.Image, edit: Image.Image, where: Image.Image) -> Image.Image:
+    """The face with the edit's pixels where `where` says, toned first so the edit matches
+    the face in a ring around that part: an edit can warm or cool the whole picture, and the
+    patch's edge would show it."""
+    inside = where.point([0] * 9 + [255] * 247)
+    ring = ImageChops.subtract(inside.filter(ImageFilter.MaxFilter(15)), inside)
+    if ring.getbbox() is not None:
+        want, got = ImageStat.Stat(face, ring).mean, ImageStat.Stat(edit, ring).mean
+        bands = [
+            band.point([min(255, round(v * w / max(1.0, g))) for v in range(256)])
+            for band, w, g in zip(edit.split(), want, got, strict=True)
+        ]
+        edit = Image.merge("RGB", bands)
+    return Image.composite(edit, face, where)
 
 
-def mouth_colors(face: Image.Image, rect: Box) -> dict[str, str]:
-    """The mouth's line, fill and tongue from the skin or fur around it: the line darker than
-    the face there, and on a dark face lighter instead, so it shows on black fur."""
-    x1, y1 = min(max(0, rect.x1), SIDE), min(max(0, rect.y1), SIDE)
-    x2, y2 = min(max(x1, rect.x2), SIDE), min(max(y1, rect.y2), SIDE)
-    patch = (
-        face.crop((x1, y1, x2, y2))
-        if x2 > x1 and y2 > y1
-        else Image.new("RGB", (1, 1), (128, 128, 128))
-    )
-    r, g, b = (round(v) for v in ImageStat.Stat(patch).mean[:3])
-    around = (r, g, b)
-    light = 0.299 * around[0] + 0.587 * around[1] + 0.114 * around[2]
-    line = _mix(around, (255, 236, 230), 0.35) if light < 70 else _mix(around, (20, 10, 12), 0.7)
-    fill = _mix((92, 22, 32), around, 0.15)
-    return {"style": "lips", "line": _hex(line), "fill": _hex(fill), "tongue": "#c45a64"}
+def shape_patch(face: Image.Image, edit: Image.Image, area: Box) -> Image.Image | None:
+    """One mouth shape, cut to the part of `area` the edit changed (grown a little and
+    feathered); None when the edit left the mouth as it was."""
+    own = changed(face, edit).filter(ImageFilter.MaxFilter(15))
+    where = ImageChops.multiply(own, _area_mask(area, 24))
+    if where.histogram()[255] < 40:
+        return None
+    return patch(face, edit, where.filter(ImageFilter.GaussianBlur(6)))
 
 
-def _jpeg(img: Image.Image) -> str:
-    """Stepped down in quality until it fits the rig's cap: fur, leaves or paper grain at
-    the first quality can run past it, and two paid renders shouldn't fail on a size."""
+def eyes_patch(face: Image.Image, blink: Image.Image, eyes: tuple[Box, Box]) -> Image.Image:
+    """The face with the blink's eyes in, each feathered at its own box."""
+    where = Image.new("L", (SIDE, SIDE), 0)
+    draw = ImageDraw.Draw(where)
+    for box in eyes:
+        draw.rounded_rectangle((box.x1 - 6, box.y1 - 6, box.x2 + 6, box.y2 + 6), 14, fill=255)
+    return patch(face, blink, where.filter(ImageFilter.GaussianBlur(4)))
+
+
+def _jpeg(img: Image.Image, budget: int | None = None) -> str:
+    """Stepped down in quality until it fits `budget` (the rig's cap for one picture by
+    default): fur, leaves or paper grain at the first quality can run past it, and paid
+    renders shouldn't fail on a size."""
+    cap = puppets.MAX_PICTURE_BYTES if budget is None else budget
     data = b""
     rgb = img.convert("RGB")
     # Past the lowest quality, fewer pixels: the rig draws the picture at its own size.
-    for side in (rgb.width, rgb.width * 3 // 4, rgb.width // 2):
-        small = rgb if side == rgb.width else rgb.resize((side, side), Image.Resampling.LANCZOS)
+    for share in (4, 3, 2):
+        size = (max(1, rgb.width * share // 4), max(1, rgb.height * share // 4))
+        small = rgb if share == 4 else rgb.resize(size, Image.Resampling.LANCZOS)
         for quality in (JPEG_QUALITY, 70, 58, 46, 34):
             out = io.BytesIO()
             small.save(out, format="JPEG", quality=quality, optimize=True)
             data = out.getvalue()
-            if len(data) <= puppets.MAX_PICTURE_BYTES:
+            if len(data) <= cap:
                 return base64.b64encode(data).decode()
     return base64.b64encode(data).decode()
 
 
-def _eye_ellipse(box: Box, pad: float) -> tuple[float, float, float, float]:
-    return box.cx, box.cy, box.w / 2 + pad, box.h / 2 + pad
-
-
-def build_rig(face: Image.Image, blink: Image.Image, eyes: tuple[Box, Box], mouth: Box) -> str:
-    """The rig around the two pictures, sanitized like any other.
-
-    Underneath is the open picture with the blink's eyes feathered in; over each eye an
-    ellipse a little larger than that feather, filled with the open picture, so outside the
-    eyes the two layers are the same pixels and the edge never shows."""
-    mask = Image.new("L", face.size, 0)
-    draw = ImageDraw.Draw(mask)
-    for box in eyes:
-        cx, cy, rx, ry = _eye_ellipse(box, 6)
-        draw.ellipse((cx - rx, cy - ry, cx + rx, cy + ry), fill=255)
-    closed = Image.composite(blink, face, mask.filter(ImageFilter.GaussianBlur(3)))
-    ellipses = "".join(
-        f'<ellipse id="{side}" cx="{cx:.1f}" cy="{cy + TOP:.1f}" rx="{rx:.1f}" ry="{ry:.1f}"'
-        ' fill="url(#open)"/>'
-        for side, (cx, cy, rx, ry) in (
-            ("eye-l", _eye_ellipse(eyes[0], 12)),
-            ("eye-r", _eye_ellipse(eyes[1], 12)),
-        )
+def _cut(img: Image.Image, box: Box, ident: str) -> str:
+    part = img.crop((box.x1, box.y1, box.x2, box.y2))
+    return (
+        f'<image id="{ident}" href="data:image/jpeg;base64,{_jpeg(part, PATCH_BYTES)}"'
+        f' x="{box.x1}"'
+        f' y="{box.y1 + TOP}" width="{box.w}" height="{box.h}" opacity="0"/>'
     )
+
+
+def build_rig(
+    face: Image.Image,
+    closed: Image.Image,
+    eyes: tuple[Box, Box],
+    area: Box,
+    shapes: dict[str, Image.Image],
+) -> str:
+    """The rig around the pictures, sanitized like any other: the face, each eye's closed
+    patch and each mouth shape's patch over it, hidden until the driver shows them. The
+    mouth rect is the area the shapes change, kept because every rig carries one."""
+    eye_boxes = [
+        Box(max(0, b.x1 - 12), max(0, b.y1 - 12), min(SIDE, b.x2 + 12), min(SIDE, b.y2 + 12))
+        for b in eyes
+    ]
+    parts = _cut(closed, eye_boxes[0], "eye-l") + _cut(closed, eye_boxes[1], "eye-r")
+    parts += "".join(_cut(img, area, f"mouth-{name}") for name, img in shapes.items())
     svg = (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {SIDE} {VIEW_H}">'
-        f'<defs><pattern id="open" patternUnits="userSpaceOnUse" x="0" y="{TOP}"'
-        f' width="{SIDE}" height="{SIDE}"><image href="data:image/jpeg;base64,{_jpeg(face)}"'
-        f' x="0" y="0" width="{SIDE}" height="{SIDE}"/></pattern></defs>'
-        f'<g id="head"><image href="data:image/jpeg;base64,{_jpeg(closed)}" x="0" y="{TOP}"'
-        f' width="{SIDE}" height="{SIDE}"/>{ellipses}'
-        f'<rect id="mouth" x="{mouth.x1}" y="{mouth.y1 + TOP}" width="{mouth.w}"'
-        f' height="{mouth.h}" fill="none"/></g></svg>'
+        f'<g id="head"><image href="data:image/jpeg;base64,{_jpeg(face)}" x="0" y="{TOP}"'
+        f' width="{SIDE}" height="{SIDE}"/>{parts}'
+        f'<rect id="mouth" x="{area.x1}" y="{area.y1 + TOP}" width="{area.w}"'
+        f' height="{area.h}" fill="none"/></g></svg>'
     )
     return puppets.sanitize_rig(svg)
 
@@ -327,37 +419,53 @@ async def paint(
     seed: int | None = None,
     local_only: bool = True,
 ) -> puppets.Puppet:
-    """A painted puppet from the owner's words, saying each step as it starts. The words set
-    the character and its style ("a black lab in watercolor")."""
-    said = " ".join(words.split())[:WORDS_MAX]
-    if not said:
+    """A clay puppet of the subject in `words`, saying each step as it starts. The words
+    name who or what it is; the style is fixed (owner, 2026-12-30: "Need a way to give
+    style and subject prompts differently", then only the clay ones held up)."""
+    subject = " ".join(words.split())[:WORDS_MAX]
+    if not subject:
         raise PaintError("Say what the puppet should look like.")
     await say("Painting the face…\n")
     png, *_ = await render.render_generate(
-        prompt=f"{said}. {STYLE_HINT}", aspect="square", resolution="medium", seed=seed
+        prompt=f"{subject}, {STYLE}. {FRAMING}", aspect="square", resolution="medium", seed=seed
     )
     face = square(png)
+
+    async def edit(prompt: str) -> Image.Image:
+        out, *_ = await render.render_edit(
+            prompt=prompt, source_bytes=png, resolution="medium", seed=seed
+        )
+        return square(out)
+
     await say("Painting it blinking…\n")
-    blinked, *_ = await render.render_edit(
-        prompt=BLINK, source_bytes=png, resolution="medium", seed=seed
-    )
-    blink = square(blinked)
+    blink = await edit(BLINK)
+    edits: dict[str, Image.Image] = {}
+    for name, ask in SHAPES.items():
+        await say(SAID[name])
+        edits[name] = await edit(ask + KEEP)
     eyes = find_eyes(face, blink)
     await say("Finding the mouth…\n")
-    found = await find_mouth(router, face, local_only=local_only)
+    found = mouth_from_edits(face, edits, eyes)
+    if found is None:
+        found = await find_mouth(router, face, local_only=local_only)
     if found is None:
         await say("No mouth found, so it goes where a face this size keeps one.\n")
         found = guess_mouth(eyes)
-    mouth = mouth_rect(found, eyes)
+    area = mouth_area(found)
+    shapes = {name: cut for name, img in edits.items() if (cut := shape_patch(face, img, area))}
+    if not shapes:
+        raise PaintError(
+            "The image model didn't open the mouth in any of its edits; try again or another style."
+        )
     try:
-        rig = build_rig(face, blink, eyes, mouth)
+        rig = build_rig(face, eyes_patch(face, blink, eyes), eyes, area, shapes)
     except puppets.RigError as exc:
         raise PaintError(f"The painting could not be made into a puppet: {exc}") from None
     return puppets.Puppet(
         key="painted",
-        name=name_from(said),
+        name=name_from(subject),
         rig=rig,
-        mouth=mouth_colors(face, mouth),
+        mouth={"style": "painted"},
         # A picture nods as one piece, so it nods gently or its corners swing.
         motion={"bob": 0.15, "blink": 0.5, "brow": 0.0},
         seed=seed if seed is not None else 7,

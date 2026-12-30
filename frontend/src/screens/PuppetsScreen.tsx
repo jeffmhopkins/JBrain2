@@ -80,8 +80,8 @@ export function PuppetsScreen() {
   // rather than drawing the change's words as a puppet of their own.
   const [freshFrom, setFreshFrom] = useState<string | null>(null);
   const [change, setChange] = useState("");
-  // How a new puppet is made: drawn as SVG by the language model, or painted by the image
-  // model in whatever style the words ask for (owner, 2026-12-30: "I like").
+  // How a new puppet is made: drawn as SVG by the language model, or painted in clay by the
+  // image model, the one painted style the owner liked (owner, 2026-12-30).
   const [mode, setMode] = useState<"drawing" | "picture">("drawing");
   const [prompt, setPrompt] = useState("");
   const [drawing, setDrawing] = useState(false);
@@ -494,7 +494,7 @@ export function PuppetsScreen() {
             disabled={drawing}
             onClick={() => setMode(m)}
           >
-            {m === "drawing" ? "Drawing" : "Picture"}
+            {m === "drawing" ? "Drawing" : "Clay"}
           </button>
         ))}
       </div>
@@ -503,7 +503,7 @@ export function PuppetsScreen() {
           value={prompt}
           placeholder={
             mode === "picture"
-              ? "Describe it and its style: a black lab in watercolor…"
+              ? "Who or what: a grumpy wizard, a black lab…"
               : "Describe a new puppet…"
           }
           aria-label="Describe a new puppet"

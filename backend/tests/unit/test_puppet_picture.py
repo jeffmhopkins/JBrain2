@@ -18,8 +18,21 @@ from jbrain.video import puppets
 SKIN = (200, 150, 120)
 
 
-def _face(*, closed: bool = False, fur: tuple[int, int, int] = SKIN) -> Image.Image:
-    """A face on a plain ground: two eyes, open or shut, and a mouth line."""
+# Each mouth shape a fake edit paints, as a box around the mouth's middle (256, 330).
+MOUTHS = {
+    "ee": (216, 322, 296, 340),
+    "eh": (226, 320, 286, 344),
+    "ah": (230, 316, 282, 356),
+    "oh": (236, 314, 276, 354),
+    "oo": (244, 320, 268, 342),
+    "fv": (224, 324, 288, 336),
+}
+
+
+def _face(
+    *, closed: bool = False, fur: tuple[int, int, int] = SKIN, mouth: str | None = None
+) -> Image.Image:
+    """A face on a plain ground: two eyes, open or shut, and a mouth line or a shape."""
     img = Image.new("RGB", (pp.SIDE, pp.SIDE), (230, 230, 220))
     d = ImageDraw.Draw(img)
     d.ellipse((96, 60, 416, 470), fill=fur)
@@ -29,7 +42,10 @@ def _face(*, closed: bool = False, fur: tuple[int, int, int] = SKIN) -> Image.Im
         else:
             d.ellipse((cx - 24, 150, cx + 24, 190), fill=(255, 255, 255))
             d.ellipse((cx - 9, 161, cx + 9, 179), fill=(10, 10, 10))
-    d.line((226, 330, 286, 330), fill=(90, 40, 40), width=4)
+    if mouth is None:
+        d.line((226, 330, 286, 330), fill=(90, 40, 40), width=4)
+    else:
+        d.ellipse(MOUTHS[mouth], fill=(60, 10, 20))
     return img
 
 
@@ -106,8 +122,8 @@ def test_an_xlink_picture_is_read_too() -> None:
 
 def test_pictures_are_capped_in_number_and_size(monkeypatch: pytest.MonkeyPatch) -> None:
     uri = _jpeg_uri()
-    with pytest.raises(puppets.RigError, match="at most 2 pictures"):
-        puppets.sanitize_rig(_rig(uri, uri, uri))
+    with pytest.raises(puppets.RigError, match="at most 9 pictures"):
+        puppets.sanitize_rig(_rig(*[uri] * 10))
     monkeypatch.setattr(puppets, "MAX_PICTURE_BYTES", 10)
     with pytest.raises(puppets.RigError, match="over 0 KB"):
         puppets.sanitize_rig(_rig(uri))
@@ -149,43 +165,6 @@ def test_a_png_with_no_header_is_dropped() -> None:
     assert "<image" not in puppets.sanitize_rig(_rig(uri))
 
 
-def _patterned(fills: int, tile: str = "100", units: str = "userSpaceOnUse") -> str:
-    shapes = "".join('<rect width="9" height="9" fill="url(#pp)"/>' for _ in range(fills))
-    return _rig(
-        extra=f'<defs><pattern id="pp" patternUnits="{units}" width="{tile}" height="{tile}">'
-        f'<image href="{_jpeg_uri()}" width="8" height="8"/></pattern></defs>{shapes}'
-    )
-
-
-def test_patterns_are_capped_in_fills_and_tile_size() -> None:
-    assert "<pattern" in puppets.sanitize_rig(_patterned(4))
-    with pytest.raises(puppets.RigError, match="at most 4 shapes"):
-        puppets.sanitize_rig(_patterned(5))
-    with pytest.raises(puppets.RigError, match="under 16"):
-        puppets.sanitize_rig(_patterned(1, tile="0.002"))
-    with pytest.raises(puppets.RigError, match="under 16"):
-        puppets.sanitize_rig(_patterned(1, tile="wide"))
-    with pytest.raises(puppets.RigError, match="userSpaceOnUse"):
-        puppets.sanitize_rig(_patterned(1, units="objectBoundingBox"))
-
-
-@pytest.mark.parametrize(
-    "where",
-    [
-        '<mask id="m"><rect width="9" height="9" fill="url(#pp)"/></mask>',
-        '<clipPath id="c"><rect width="9" height="9" style="fill:url(#pp)"/></clipPath>',
-        '<g id="tile"><rect width="9" height="9" fill="url(#pp)"/></g><use href="#tile"/>',
-    ],
-)
-def test_a_pattern_fill_that_would_be_drawn_again_is_refused(where: str) -> None:
-    rig = _rig(
-        extra='<defs><pattern id="pp" patternUnits="userSpaceOnUse" width="99" height="99">'
-        f'<image href="{_jpeg_uri()}" width="8" height="8"/></pattern></defs>{where}'
-    )
-    with pytest.raises(puppets.RigError, match="pattern|copy a picture"):
-        puppets.sanitize_rig(rig)
-
-
 def test_a_textured_face_is_stepped_down_to_fit() -> None:
     import random
 
@@ -206,9 +185,13 @@ def test_a_copy_of_a_picture_is_refused() -> None:
         puppets.sanitize_rig(rig)
 
 
-def test_a_pattern_may_not_point_elsewhere() -> None:
-    rig = _rig(extra='<defs><pattern id="p" href="#eye-l"/></defs>')
-    with pytest.raises(puppets.RigError, match="<use> may only point"):
+def test_a_pattern_is_dropped() -> None:
+    # Painted puppets need none, and one redraws its picture for every shape it fills.
+    rig = _rig(
+        extra=f'<defs><pattern id="p"><image href="{_jpeg_uri()}"/></pattern></defs>'
+        '<rect width="9" height="9" fill="url(#p)"/>'
+    )
+    with pytest.raises(puppets.RigError):
         puppets.sanitize_rig(rig)
 
 
@@ -241,27 +224,55 @@ def test_one_eye_band_with_nothing_in_it_is_none() -> None:
     assert pp._eye_in(blank, 0, 50) is None
 
 
-def test_the_mouth_is_guessed_under_the_eyes_and_sized_to_the_face() -> None:
+def test_the_mouth_is_guessed_under_the_eyes() -> None:
     eyes = (pp.Box(166, 150, 214, 190), pp.Box(298, 150, 346, 190))
     guess = pp.guess_mouth(eyes)
     assert guess.cx == pytest.approx(256, abs=1) and guess.cy > 250
-    # A found mouth wider than the face takes is pulled in; a dot is widened.
-    wide = pp.mouth_rect(pp.Box(100, 300, 420, 340), eyes)
-    dot = pp.mouth_rect(pp.Box(250, 318, 262, 322), eyes)
-    assert wide.w == pytest.approx(132 * 1.1, abs=1) and dot.w == pytest.approx(132 * 0.45, abs=1)
-    assert wide.h == pytest.approx(wide.w * 0.45, abs=1)
 
 
-def test_the_mouth_shows_on_a_light_face_and_on_black_fur() -> None:
-    rect = pp.Box(220, 310, 290, 340)
-    light = pp.mouth_colors(_face(), rect)
-    dark = pp.mouth_colors(_face(fur=(30, 30, 32)), rect)
-    assert light["style"] == "lips" and dark["style"] == "lips"
-    # Darker than the skin on a light face; lighter than the fur on a dark one.
-    assert int(light["line"][1:3], 16) < SKIN[0]
-    assert int(dark["line"][1:3], 16) > 30
-    off = pp.mouth_colors(_face(), pp.Box(600, 600, 700, 700))
-    assert puppets.is_color(off["line"])
+def _edits(face: Image.Image) -> dict[str, Image.Image]:
+    return {name: _face(mouth=name) for name in pp.SHAPES}
+
+
+def test_the_mouth_is_found_where_the_opening_edits_changed_the_face() -> None:
+    face = _face()
+    eyes = pp.find_eyes(face, _face(closed=True))
+    found = pp.mouth_from_edits(face, _edits(face), eyes)
+    assert found is not None and 240 < found.cx < 272 and 310 < found.cy < 350
+    area = pp.mouth_area(found)
+    assert area.x1 < found.x1 and area.y2 - found.y2 > found.y1 - area.y1
+
+
+def test_no_change_or_a_change_off_the_mouth_finds_none() -> None:
+    face = _face()
+    eyes = pp.find_eyes(face, _face(closed=True))
+    assert pp.mouth_from_edits(face, {"ah": face.copy()}, eyes) is None
+    assert pp.mouth_from_edits(face, {}, eyes) is None
+    # A collar the edit repainted, far off to the side, is not a mouth.
+    off = face.copy()
+    ImageDraw.Draw(off).rectangle((10, 440, 60, 500), fill=(0, 0, 0))
+    assert pp.mouth_from_edits(face, {"ah": off}, eyes) is None
+
+
+def test_a_shape_changes_only_its_area_and_matches_the_face_s_tone() -> None:
+    face = _face()
+    area = pp.mouth_area(pp.Box(226, 316, 286, 356))
+    # An edit that warmed the whole picture as well as opening the mouth.
+    warm = _face(mouth="ah").point([min(255, v + 20) for v in range(256)] * 3)
+    got = pp.shape_patch(face, warm, area)
+    assert got is not None
+    assert got.getpixel((20, 20)) == face.getpixel((20, 20))
+    assert got.getpixel((256, 200)) == face.getpixel((256, 200))
+    # Inside, the open mouth, toned back to the face rather than left warm.
+    inside, skin = got.getpixel((256, 340)), face.getpixel((256, 300))
+    assert isinstance(inside, tuple) and isinstance(skin, tuple) and inside[0] < 100
+    near = got.getpixel((area.x1 + 4, area.y1 + 4))
+    assert isinstance(near, tuple) and abs(near[0] - skin[0]) <= 4
+
+
+def test_an_edit_that_left_the_mouth_alone_is_no_shape() -> None:
+    face = _face()
+    assert pp.shape_patch(face, face.copy(), pp.mouth_area(pp.Box(226, 316, 286, 356))) is None
 
 
 def test_a_name_comes_from_the_words() -> None:
@@ -283,10 +294,22 @@ def test_an_oblong_picture_is_squared_from_its_middle() -> None:
 def test_the_rig_is_a_safe_puppet_the_driver_can_play() -> None:
     face, blink = _face(), _face(closed=True)
     eyes = pp.find_eyes(face, blink)
-    rig = pp.build_rig(face, blink, eyes, pp.mouth_rect(pp.guess_mouth(eyes), eyes))
-    assert rig.count("<image") == 2 and 'fill="url(#open)"' in rig
+    area = pp.mouth_area(pp.Box(226, 316, 286, 356))
+    shapes = {n: c for n, i in _edits(face).items() if (c := pp.shape_patch(face, i, area))}
+    rig = pp.build_rig(face, pp.eyes_patch(face, blink, eyes), eyes, area, shapes)
+    assert rig.count("<image") == 3 + len(shapes) == 9
+    assert rig.count('opacity="0"') == 8 and "pattern" not in rig
     page = puppets.rig_for_page(rig, "pk")
-    assert 'id="pk-mouth"' in page and "url(#pk-open)" in page
+    for part in ("mouth", "eye-l", "eye-r", "mouth-ee", "mouth-fv"):
+        assert f'id="pk-{part}"' in page
+
+
+def test_the_closed_eyes_patch_closes_only_the_eyes() -> None:
+    face, blink = _face(), _face(closed=True)
+    eyes = pp.find_eyes(face, blink)
+    closed = pp.eyes_patch(face, blink, eyes)
+    assert closed.getpixel((190, 160)) != face.getpixel((190, 160))
+    assert closed.getpixel((256, 330)) == face.getpixel((256, 330))
 
 
 # ------------------------------------------------------------------ the vision read
@@ -341,7 +364,10 @@ async def test_a_box_that_maps_to_no_pixels_is_none(monkeypatch: pytest.MonkeyPa
 
 
 class _Render:
-    def __init__(self) -> None:
+    """The image service, faked: a face, then each edit as the prompt asks."""
+
+    def __init__(self, *, shapes: bool = True) -> None:
+        self.shapes = shapes
         self.calls: list[tuple[str, dict[str, Any]]] = []
 
     async def render_generate(self, **kw: Any) -> tuple[bytes, Any, Any]:
@@ -350,52 +376,61 @@ class _Render:
 
     async def render_edit(self, **kw: Any) -> tuple[bytes, Any]:
         self.calls.append(("edit", kw))
-        return _png(_face(closed=True)), None
+        if kw["prompt"] == pp.BLINK:
+            return _png(_face(closed=True)), None
+        name = next(n for n, ask in pp.SHAPES.items() if kw["prompt"] == ask + pp.KEEP)
+        return _png(_face(mouth=name) if self.shapes else _face()), None
 
 
-async def test_paint_says_each_step_and_makes_a_puppet() -> None:
+async def _quiet(text: str) -> None:
+    return None
+
+
+async def test_paint_says_each_step_and_makes_a_clay_puppet() -> None:
     render, said = _Render(), []
 
     async def say(text: str) -> None:
         said.append(text)
 
-    vision = _Vision('[{"bbox_2d": [440, 620, 560, 680]}]')
-    got = await pp.paint(render, vision, "  a fox  in watercolor ", say=say, seed=3)  # type: ignore[arg-type]
-    assert got.name == "Fox in watercolor" and got.seed == 3 and got.mouth["style"] == "lips"
-    assert got.rig.count("<image") == 2 and got.motion["bob"] < 0.5
-    gen, edit = render.calls
-    assert gen[1]["prompt"].startswith("a fox in watercolor. ") and gen[1]["seed"] == 3
-    assert edit[0] == "edit" and edit[1]["prompt"] == pp.BLINK
-    assert edit[1]["source_bytes"].startswith(b"\x89PNG")
+    got = await pp.paint(render, _Vision(), "  a fox  with big ears ", say=say, seed=3)  # type: ignore[arg-type]
+    assert got.name == "Fox with big ears" and got.seed == 3 and got.mouth == {"style": "painted"}
+    assert got.rig.count("<image") == 9 and got.motion["bob"] < 0.5
+    gen, blink, *shapes = render.calls
+    assert gen[1]["prompt"].startswith(f"a fox with big ears, {pp.STYLE}. ") and gen[1]["seed"] == 3
+    assert blink[1]["prompt"] == pp.BLINK and blink[1]["source_bytes"].startswith(b"\x89PNG")
+    assert len(shapes) == 6 and all(c[1]["prompt"].endswith(pp.KEEP) for c in shapes)
     assert [s.split("…")[0] for s in said] == [
         "Painting the face",
         "Painting it blinking",
+        *[pp.SAID[n].split("…")[0] for n in pp.SHAPES],
         "Finding the mouth",
     ]
 
 
-async def test_paint_guesses_the_mouth_when_none_is_found_and_says_so() -> None:
+async def test_paint_asks_the_vision_read_then_guesses_when_the_edits_hid_the_mouth(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     said: list[str] = []
 
     async def say(text: str) -> None:
         said.append(text)
 
+    monkeypatch.setattr(pp, "mouth_from_edits", lambda *a: None)
+    vision = _Vision('[{"bbox_2d": [440, 620, 560, 680]}]')
+    got = await pp.paint(_Render(), vision, "a fox", say=say)  # type: ignore[arg-type]
+    assert vision.calls and got.seed == 7 and not any("No mouth found" in s for s in said)
     got = await pp.paint(_Render(), _Vision("nothing"), "a fox", say=say)  # type: ignore[arg-type]
-    assert got.seed == 7 and any("No mouth found" in s for s in said)
+    assert any("No mouth found" in s for s in said) and "mouth-ah" in got.rig
 
 
-async def test_paint_needs_words_and_says_when_the_rig_will_not_hold() -> None:
-    async def say(text: str) -> None:
-        return None
-
+async def test_paint_needs_words_and_a_mouth_that_moved() -> None:
     with pytest.raises(pp.PaintError, match="Say what"):
-        await pp.paint(_Render(), _Vision(), "   ", say=say)  # type: ignore[arg-type]
+        await pp.paint(_Render(), _Vision(), "   ", say=_quiet)  # type: ignore[arg-type]
+    with pytest.raises(pp.PaintError, match="didn't open the mouth"):
+        await pp.paint(_Render(shapes=False), _Vision(), "a fox", say=_quiet)  # type: ignore[arg-type]
 
 
 async def test_a_painting_too_big_for_a_rig_is_a_sentence(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def say(text: str) -> None:
-        return None
-
     monkeypatch.setattr(puppets, "MAX_PICTURE_BYTES", 10)
     with pytest.raises(pp.PaintError, match="could not be made into a puppet"):
-        await pp.paint(_Render(), _Vision(), "a fox", say=say)  # type: ignore[arg-type]
+        await pp.paint(_Render(), _Vision(), "a fox", say=_quiet)  # type: ignore[arg-type]
