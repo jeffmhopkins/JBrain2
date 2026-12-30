@@ -124,7 +124,9 @@
     }
     const out = [];
     for (let i = 0; i < segs.length; i++) {
-      const c = segs[i], last = out[out.length - 1], next = segs[i + 1];
+      const c = segs[i];
+      const last = out[out.length - 1];
+      const next = segs[i + 1];
       // A short vowel between two closures is a syllable ("mama"): kept, and grown below,
       // rather than merged into a closure that would then swallow it.
       const sandwiched = last && last[2] === "A" && next && next[2] === "A";
