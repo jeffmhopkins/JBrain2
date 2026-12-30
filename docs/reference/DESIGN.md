@@ -3797,71 +3797,68 @@ It is **not** a chat surface: one quiet line says jerv will take track requests 
   as a lost render, not as music being off. Closing the screen stops the polling, not the render,
   and the track still lands in the library.
 
-## Puppets — the talking presenters' screen (owner's pick E of `docs/mocks/puppets/`, 2026-12-29; tabs approved 2026-12-30; plan `docs/plans/PUPPETS_PLAN.md` P3–P4)
+## Puppets — the talking presenters' screen (owner's pick E of `docs/mocks/puppets/`, 2026-12-29; tabbed mock approved 2026-12-30; plan `docs/plans/PUPPETS_PLAN.md` P3–P4)
 
-A **card-launcher destination** (the Puppets tile, beside Cast). On top, shared by both tabs:
-the puppet on a stage, its name with **Locked** (Tom and Scout) or **New** (a drawing not kept
-yet, violet, the screen's one accent) and a play button; a **Say something** line; **Keep**
-and **Try again** while a new drawing shows. Under them a full-width **New puppet / Edit
-puppet** tab switch, then the live thinking and any error, then the tab's own parts (owner,
-2026-12-30: "I need a separate 'edit puppet' vs generate puppet input… Maybe tabs at top").
-The prompt is open text and never a form of fixed choices, because the owner means to push
-the look in directions nobody listed (owner, 2026-12-29).
+A **card-launcher destination** (the Puppets tile, beside Cast), laid out as the approved mock
+(owner, 2026-12-30: "Mock looks great"; then "Still old ui here pretty much" of a first build
+that kept the old screen's order). Top to bottom: the **Saved puppets** strip, always shown
+whichever tab is open (owner: the list "under edit… kind of feels wrong"); the **New puppet /
+Edit puppet** tabs, a surface track with the picked tab raised; then the tab. Every section
+sits under a small caps label, its parts in a surface card. **Violet is the making accent**:
+Generate, Keep, Change, Repaint, the picked look, mouth and version, the dragged mouth box and
+the New chip on a draft. The prompt is open text and never a form of fixed choices (owner,
+2026-12-29).
 
 - **The stage runs the renderer's own `jb_puppet.js`**, so the mouth the owner checks here is
   the one a video draws. It idles (blinks, a slow bob) and talks off the audio's own clock.
-- **Say something** speaks any typed line in the shown puppet's voice, a draft's too; play with
-  nothing typed has the puppet say its name.
 - **The thinking streams live** while the box works, piece by piece off
   `GET /api/puppets/jobs/{id}/live` (SSE) and painted once a frame, then folds to *How it
   thought* (owner, 2026-12-30: "Reasoning traces need real streaming"). The poll carries only
   the result, never the thinking; a feed that drops reconnects and its snapshot resyncs. The
-  stage dims under "Making a new puppet…" (New) or "Changing the puppet…" (Edit). A failure
-  says why in a sentence.
+  stage dims under "Making a new puppet…" (New) or "Changing the puppet…" (Edit).
 
 **New puppet**
 
-- **Look**: Drawing / Clay / Felt / Cartoon, a full-width switch (Drawing by default).
-  Drawing has the language model write the rig. The other three have the box's image model
-  paint the face, then the same face blinking and in its mouth shapes: clay and cartoon in
-  seven, felt (a TV hand puppet, so never a trademarked name) in only a nearly shut and a
-  modest open one beside its shut face (owner, 2026-12-30: "muppets should have more limited
-  mouth"; "an almost closed for… s f w"). While it talks the screen swaps one painted mouth
-  at a time, never two blended. A painted look refuses plainly on a box with no image model.
-- **Add a photo** beside Generate: the phone shrinks it to 1024 pixels and the painted look
-  starts from it, words optional ("anything to add"). A photo moves the look off Drawing and
-  holds Drawing off until the photo is removed.
-- **Try again** redoes exactly the ask that made the shown draft, a mouth repaint or a moved
-  mouth included (the phone keeps each draft's ask; a painted change whose ask it lost, or a
-  photo it no longer holds, offers no Try again rather than guess), and throws away the unkept drawing it replaces. **Something off? Edit this
-  draft** opens the Edit tab on it.
-- **Today's drawings, not kept yet** is the day's drafts, and **Recent tries** lists the last
-  drawings with their thinking and, for a failed one, the reason. A drawing still running
-  when the screen opens is picked back up (owner, 2026-12-30: "the new puppet doesn't
-  appear").
+- Idle, the stage only says who is on it ("On stage: Tinker Tom"). A draft brings its name
+  with **New**, a round play button and **Say something**, then **Keep** (violet) and **Try
+  again**, then a whole row, **Something off? Edit this draft**, that opens the Edit tab on it.
+- **Look**: four cards two to a row (a radio group), each its name over what it is (Drawing, drawn shapes; Clay,
+  stop-motion; Felt, hand puppet, never a trademarked name; Cartoon, painted 2D). Drawing has
+  the language model write the rig; the other three have the image model paint the face, then
+  the same face blinking and in its mouths: seven for clay and cartoon, a nearly shut and a
+  modest open one for felt (owner, 2026-12-30: "muppets should have more limited mouth").
+- **Who or what**: the words, with a dashed **Add a photo** under them ("Optional. A face to
+  base it on."). The phone shrinks a photo to 1024 pixels; it moves the look off Drawing and
+  holds Drawing off until it is removed.
+- **Generate**, full width and violet. **Try again** redoes exactly the ask that made the
+  draft, a mouth repaint or a moved mouth included (the phone keeps each draft's ask; a
+  painted change whose ask it lost, or a photo it no longer holds, offers no Try again rather
+  than guess), and throws away the unkept drawing it replaces.
+- **Today's drafts, not kept yet**, then **Recent tries (N)** folded to one row: the last
+  drawings with their thinking and, for a failed one, the reason. A drawing still running when
+  the screen opens is picked back up.
 
 **Edit puppet** changes whatever is on the stage, each change landing as a new draft, so a
-worse version loses nothing.
+worse version loses nothing. Tom and Scout are locked: a line says a change makes a new
+puppet, and name, voice and delete do not show.
 
-- **Pick a puppet**: the saved strip; a tap switches the stage.
-- **What should change?** in words: a drawn puppet is redrawn by the language model, a painted
-  one repainted by the image model with the rest kept the same. The words clear only once a
-  version lands.
-- **Mouths** (painted puppets): a grid of close-ups, the face cropped to its mouth box with one
-  mouth on (Rest, then the rig's own: felt shows two). A tap picks one and opens its own
-  change line and **Repaint**, which repaints that mouth alone, held to the others' teeth.
-  **Move the mouth** lays a layer over the stage to drag a new box on (rose while under the
-  box's 24-pixel minimum or over its 300 pixels); **Repaint here** repaints every mouth there (owner, 2026-12-30:
-  "just need to be able to edit mouth position too").
-- **Versions**: the puppets this one was changed from and the changes made from it (the phone
-  remembers each version's base), v1 first; a tap shows one.
-- **Name** with Rename, and **Voice**, the box's voices by name with **Randomize**, which never
-  lands on the voice the puppet has (owner, 2026-12-30: "puppet needs its own voice
-  selection"). Qwen's voices are left out for now: the mouth follows Kokoro's timings.
-- **Delete** asks in the shared confirm dialog. Tom and Scout are locked: none of these three
-  show, and a note says a change makes a new puppet instead.
-- Each puppet is inlined under a key of its own wherever it shows (stage, strips, mouth
-  close-ups), so no two parts on the screen share an id.
+- The stage, then the name row and **Say something**, as a draft's.
+- **What should change?**: the words in a card with **Change** (violet) and what it will do
+  ("Repaints the face from this one, then the blink and mouths, about a minute"). A drawn
+  puppet is redrawn by the language model, a painted one repainted by the image model.
+- **Mouths** (painted puppets): every mouth the look paints, four to a row, Rest first. A tap
+  shows that mouth still on the stage and opens its panel, outlined violet: its own change line
+  and **Repaint**. A mouth the check never passed shows **missing**, and its panel paints it
+  again with no words needed (owner, 2026-12-30: "apparently it can just drop mouths?"). **Move
+  the mouth: drag its box on the stage** lays a layer over the stage to drag a new box on (rose
+  under the box's 24-pixel minimum or over its 300); **Repaint here** repaints every mouth there.
+- **Name** and **Voice** side by side: the name saves as it is left; the voice is the box's
+  voices by name with a dice button that randomizes it, never to the voice it has. Qwen's
+  voices are left out for now: the mouth follows Kokoro's timings.
+- **Versions**: pills, v1 first draft, then each change by its words; a tap shows one.
+- **Delete**, full width in rose, asks in the shared confirm dialog.
+- Each puppet is inlined under a key of its own wherever it shows (stage, strips, the still
+  mouth), so no two parts on the screen share an id.
 
 ## Surface paradigms (which container for which job)
 

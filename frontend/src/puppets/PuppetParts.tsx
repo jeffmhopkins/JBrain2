@@ -10,7 +10,8 @@ import { type Box, SIDE, TOP, VIEW_H, boxFits, pictureAt } from "./rig";
 const CLOSE_PAD = 36;
 
 /** One mouth of a painted puppet, cropped to its box: the rig drawn still, under a key of
- *  its own, with that mouth's patch shown. `name` null is the face at rest. */
+ *  its own, with that mouth's patch shown. `name` null is the face at rest; `box` null shows
+ *  the whole rig, as the stage does with a picked mouth. */
 export function MouthTile({
   puppet,
   name,
@@ -18,10 +19,11 @@ export function MouthTile({
 }: {
   puppet: Puppet;
   name: string | null;
-  box: Box;
+  box: Box | null;
 }) {
   // By value: a box read afresh on each render must not redraw the close-up each time.
-  const [x1, y1, x2, y2] = box;
+  const [x1, y1, x2, y2] = box ?? [0, 0, 0, 0];
+  const crop = box !== null;
   const host = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = host.current;
@@ -29,12 +31,13 @@ export function MouthTile({
     const key = `${puppet.key}m${name ?? "rest"}`;
     el.innerHTML = rekey(puppet.svg, puppet.key, key);
     const svg = el.querySelector("svg");
-    svg?.setAttribute(
-      "viewBox",
-      `${x1 - CLOSE_PAD} ${y1 + TOP - CLOSE_PAD} ${x2 - x1 + 2 * CLOSE_PAD} ${y2 - y1 + 2 * CLOSE_PAD}`,
-    );
+    if (crop)
+      svg?.setAttribute(
+        "viewBox",
+        `${x1 - CLOSE_PAD} ${y1 + TOP - CLOSE_PAD} ${x2 - x1 + 2 * CLOSE_PAD} ${y2 - y1 + 2 * CLOSE_PAD}`,
+      );
     if (name) el.querySelector(`[id="${key}-mouth-${name}"]`)?.setAttribute("opacity", "1");
-  }, [puppet, name, x1, y1, x2, y2]);
+  }, [puppet, name, crop, x1, y1, x2, y2]);
   return <div className="pup-svg" ref={host} />;
 }
 

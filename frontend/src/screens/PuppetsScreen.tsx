@@ -17,12 +17,12 @@ import {
 import { Dialog } from "../components/Dialog";
 import {
   CheckIcon,
+  ChevronRightIcon,
   DiceIcon,
   ImageIcon,
   LockIcon,
-  MoveIcon,
   PencilIcon,
-  PlayIcon,
+  PlaySolidIcon,
   RefreshIcon,
   StopIcon,
   TrashIcon,
@@ -78,11 +78,15 @@ function rememberBase(draft: string, base: string) {
   }
 }
 
-const LOOKS: [PuppetLook, string][] = [
-  ["drawing", "Drawing"],
-  ["picture", "Clay"],
-  ["felt", "Felt"],
-  ["cartoon", "Cartoon"],
+// The mouths each painted look paints (backend puppet_picture CLAY / FELT shapes).
+const CLAY_MOUTHS = ["mm", "ee", "eh", "ah", "oh", "oo", "fv"];
+const FELT_MOUTHS = ["ee", "eh"];
+
+const LOOKS: [PuppetLook, string, string][] = [
+  ["drawing", "Drawing", "drawn shapes"],
+  ["picture", "Clay", "stop-motion"],
+  ["felt", "Felt", "hand puppet"],
+  ["cartoon", "Cartoon", "painted 2D"],
 ];
 
 /** The voices a puppet can take. Qwen's are left out for now: the puppet's mouth follows
@@ -428,7 +432,9 @@ export function PuppetsScreen() {
   }
 
   async function repaintMouth() {
-    if (!shown || !mouth || !mouthChange.trim()) return;
+    const gone =
+      shown !== null && mouth !== null && !mouthsOf(shown.svg, shown.key).includes(mouth);
+    if (!shown || !mouth || (!gone && !mouthChange.trim())) return;
     const words = mouthChange;
     const made = await generate({ words, from: shown.id, how: "picture", mouth }, false);
     if (made && alive.current) setMouthChange((c) => (c === words ? "" : c));
@@ -614,104 +620,146 @@ export function PuppetsScreen() {
     [shown],
   );
   const mouths = shown && paintedShown ? mouthsOf(shown.svg, shown.key) : [];
+  // Every mouth the look paints, the ones the check never passed shown as missing to paint.
+  const allMouths =
+    shown && paintedShown
+      ? lookOf(shown.svg, shown.key) === "felt"
+        ? FELT_MOUTHS
+        : CLAY_MOUTHS
+      : [];
+  const missing = mouth !== null && !mouths.includes(mouth);
   const versions = shown ? versionsOf(shown) : [];
   const retry = fresh ? retryOf(fresh) : null;
   const canGenerate = !drawing && (prompt.trim() !== "" || (photo !== null && mode !== "drawing"));
+  // The mock's idle New tab shows only who is on stage; a draft brings its name, play and Say.
+  const idleNew = tab === "new" && !fresh && !drawing;
+  // A picked mouth is shown on the stage, still, until it talks (mock: "shown on stage").
+  const stillMouth =
+    tab === "edit" && mouth && shown && !talking && !moving && mouths.includes(mouth)
+      ? mouth
+      : null;
+
+  const stage = (
+    <div className="pup-stage">
+      {shown ? (
+        stillMouth ? (
+          <MouthTile puppet={shown} name={stillMouth} box={null} />
+        ) : (
+          <PuppetStage puppet={shown} said={said} audio={audio} />
+        )
+      ) : (
+        <p className="muted pup-empty">{error ? "" : "Loading the puppets…"}</p>
+      )}
+      {idleNew && shown && <span className="pup-onstage">{`On stage: ${shown.name}`}</span>}
+      {tab === "edit" && moving && box && !drawing && (
+        <MoveBox box={moveTo ?? box} onBox={setMoveTo} />
+      )}
+      {drawing && (
+        <output className="pup-busy">
+          <div>
+            <div className="pup-spin" aria-hidden="true" />
+            {tab === "edit" ? "Changing the puppet…" : "Making a new puppet…"}
+          </div>
+        </output>
+      )}
+    </div>
+  );
+
+  const talk = shown && (
+    <>
+      <div className="pup-row">
+        <span className="pup-name">{shown.name}</span>
+        {!shown.kept ? (
+          <span className="pup-chip pup-chip-new">New</span>
+        ) : (
+          shown.locked && (
+            <span className="pup-chip">
+              <LockIcon size={13} />
+              Locked
+            </span>
+          )
+        )}
+        <button
+          type="button"
+          className="pup-round"
+          aria-label={talking ? "Stop" : "Play"}
+          disabled={saying}
+          onClick={() => (talking ? stop() : playHeld() || void say(line || greeting))}
+        >
+          {talking ? <StopIcon size={18} /> : <PlaySolidIcon size={18} />}
+        </button>
+      </div>
+      <form
+        className="pup-say"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void say(line);
+        }}
+      >
+        <input
+          type="text"
+          value={line}
+          maxLength={SAY_MAX}
+          placeholder="Say something…"
+          aria-label="Say something"
+          onChange={(e) => setLine(e.target.value)}
+        />
+        <button type="submit" className="pup-ghost" disabled={saying || !line.trim()}>
+          {saying ? "Saying" : "Say"}
+        </button>
+      </form>
+    </>
+  );
+
+  const keepRow = fresh && !drawing && (
+    <div className="pup-actions">
+      <button type="button" className="pup-accent" disabled={keeping} onClick={() => void keep()}>
+        <CheckIcon size={18} />
+        Keep
+      </button>
+      <button
+        type="button"
+        className="pup-ghost"
+        disabled={keeping || !retry}
+        onClick={() => retry && void generate(retry)}
+      >
+        <RefreshIcon size={18} />
+        Try again
+      </button>
+    </div>
+  );
+
+  const thinking = work && (drawing || work.thinking) && <Thinking work={work} drawing={drawing} />;
+  const alert = error && (
+    <p className="pup-error" role="alert">
+      {error}
+    </p>
+  );
 
   return (
     <main className="screen-body pup-screen">
-      <div className="pup-stage">
-        {shown ? (
-          <PuppetStage puppet={shown} said={said} audio={audio} />
-        ) : (
-          <p className="muted pup-empty">{error ? "" : "Loading the puppets…"}</p>
-        )}
-        {tab === "edit" && moving && box && !drawing && (
-          <MoveBox box={moveTo ?? box} onBox={setMoveTo} />
-        )}
-        {drawing && (
-          <output className="pup-busy">
-            <div>
-              <div className="pup-spin" aria-hidden="true" />
-              {tab === "edit" ? "Changing the puppet…" : "Making a new puppet…"}
-            </div>
-          </output>
-        )}
-      </div>
-
-      {shown && (
-        <div className="pup-row">
-          <span className="pup-name">{shown.name}</span>
-          {fresh ? (
-            <span className="pup-chip pup-chip-new">
-              <ZapIcon size={13} />
-              New
-            </span>
-          ) : (
-            shown.locked && (
-              <span className="pup-chip">
-                <LockIcon size={13} />
-                Locked
-              </span>
-            )
-          )}
-          <button
-            type="button"
-            className="pup-ghost pup-play"
-            aria-label={talking ? "Stop" : "Play"}
-            disabled={saying}
-            onClick={() => (talking ? stop() : playHeld() || void say(line || greeting))}
-          >
-            {talking ? <StopIcon size={18} /> : <PlayIcon size={18} />}
-          </button>
+      {saved.length > 0 && (
+        <div className="pup-field">
+          <span className="pup-label">Saved puppets</span>
+          <div className="pup-strip">
+            {saved.map((p) => {
+              const on = !fresh && current?.id === p.id;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  className={`pup-th${on ? " on" : ""}`}
+                  aria-pressed={on}
+                  onClick={() => pick(p)}
+                >
+                  <Thumb puppet={p} />
+                  <span>{p.name}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
-
-      {shown && (
-        <form
-          className="pup-say"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void say(line);
-          }}
-        >
-          <input
-            type="text"
-            value={line}
-            maxLength={SAY_MAX}
-            placeholder="Say something…"
-            aria-label="Say something"
-            onChange={(e) => setLine(e.target.value)}
-          />
-          <button type="submit" className="pup-ghost" disabled={saying || !line.trim()}>
-            {saying ? "Saying" : "Say"}
-          </button>
-        </form>
-      )}
-
-      {fresh && !drawing && (
-        <div className="pup-actions">
-          <button
-            type="button"
-            className="pup-primary"
-            disabled={keeping}
-            onClick={() => void keep()}
-          >
-            <CheckIcon size={18} />
-            Keep
-          </button>
-          <button
-            type="button"
-            className="pup-ghost"
-            disabled={keeping || !retry}
-            onClick={() => retry && void generate(retry)}
-          >
-            <RefreshIcon size={18} />
-            Try again
-          </button>
-        </div>
-      )}
-
       <div className="seg-row pup-tabs" role="tablist" aria-label="Puppets">
         {(
           [
@@ -732,109 +780,114 @@ export function PuppetsScreen() {
         ))}
       </div>
 
-      {work && (drawing || work.thinking) && <Thinking work={work} drawing={drawing} />}
-
-      {error && (
-        <p className="pup-error" role="alert">
-          {error}
-        </p>
-      )}
-
       {tab === "new" && (
         <>
-          <div className="seg-row pup-mode" role="tablist" aria-label="Look">
-            {LOOKS.map(([m, label]) => (
-              <button
-                type="button"
-                key={m}
-                role="tab"
-                aria-selected={mode === m}
-                className={`seg${mode === m ? " seg-on" : ""}`}
-                disabled={drawing || (m === "drawing" && photo !== null)}
-                onClick={() => setMode(m)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          <div className="pup-gen">
-            <textarea
-              value={prompt}
-              placeholder={
-                mode === "drawing"
-                  ? "Describe a new puppet…"
-                  : photo
-                    ? "Anything to add: a pirate hat, older…"
-                    : "Who or what: a grumpy wizard, a black lab…"
-              }
-              aria-label="Describe a new puppet"
-              onChange={(e) => setPrompt(e.target.value)}
-            />
-            <div className="pup-gen-row">
-              {photo ? (
-                <span className="pup-chip pup-photo">
-                  <ImageIcon size={13} />
-                  <span>{photo.name}</span>
-                  <button
-                    type="button"
-                    className="pup-x"
-                    aria-label="Remove the photo"
-                    onClick={() => setPhoto(null)}
-                  >
-                    <XIcon size={13} />
-                  </button>
-                </span>
-              ) : (
-                <label className="pup-ghost pup-attach">
-                  <ImageIcon size={16} />
-                  Add a photo
-                  <input
-                    type="file"
-                    accept="image/*"
-                    aria-label="Add a photo"
-                    disabled={drawing}
-                    onChange={(e) => {
-                      void attach(e.target.files?.[0]);
-                      e.target.value = "";
-                    }}
-                  />
-                </label>
-              )}
-              <button
-                type="button"
-                className="pup-primary pup-gen-btn"
-                disabled={!canGenerate}
-                onClick={() =>
-                  void generate({
-                    words: prompt,
-                    from: null,
-                    how: mode,
-                    ...(photo && mode !== "drawing" ? { photo: photo.data } : {}),
-                  })
-                }
-              >
-                <ZapIcon size={18} />
-                {drawing ? "Working" : "Generate"}
-              </button>
-            </div>
-          </div>
-
+          {stage}
+          {!idleNew && talk}
+          {keepRow}
           {fresh && !drawing && (
-            <button
-              type="button"
-              className="pup-link"
-              onClick={() => {
-                setTab("edit");
-              }}
-            >
-              <PencilIcon size={15} />
-              Something off? Edit this draft
+            <button type="button" className="pup-row-link" onClick={() => setTab("edit")}>
+              <PencilIcon size={18} />
+              <span>Something off? Edit this draft</span>
+              <ChevronRightIcon size={16} />
             </button>
           )}
+          {thinking}
+          {alert}
+
+          <div className="pup-field">
+            <span className="pup-label">Look</span>
+            <div className="pup-looks" role="radiogroup" aria-label="Look">
+              {LOOKS.map(([m, label, note]) => (
+                <button
+                  type="button"
+                  key={m}
+                  role="radio"
+                  aria-label={label}
+                  aria-checked={mode === m}
+                  className={mode === m ? "on" : undefined}
+                  disabled={drawing || (m === "drawing" && photo !== null)}
+                  onClick={() => setMode(m)}
+                >
+                  <b>{label}</b>
+                  <span>{note}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="pup-field">
+            <span className="pup-label">Who or what</span>
+            <div className="pup-card-input">
+              <textarea
+                value={prompt}
+                placeholder={
+                  mode === "drawing"
+                    ? "A grumpy wizard, a black lab, a kettle with a mustache…"
+                    : photo
+                      ? "Anything to add: a pirate hat, older…"
+                      : "A grumpy wizard, a black lab, my uncle from this photo…"
+                }
+                aria-label="Describe a new puppet"
+                onChange={(e) => setPrompt(e.target.value)}
+              />
+              <div className="pup-card-row">
+                {photo ? (
+                  <span className="pup-chip pup-photo">
+                    <ImageIcon size={13} />
+                    <span>{photo.name}</span>
+                    <button
+                      type="button"
+                      className="pup-x"
+                      aria-label="Remove the photo"
+                      onClick={() => setPhoto(null)}
+                    >
+                      <XIcon size={13} />
+                    </button>
+                  </span>
+                ) : (
+                  <label className="pup-attach">
+                    <ImageIcon size={18} />
+                    Add a photo
+                    <input
+                      type="file"
+                      accept="image/*"
+                      aria-label="Add a photo"
+                      disabled={drawing}
+                      onChange={(e) => {
+                        void attach(e.target.files?.[0]);
+                        e.target.value = "";
+                      }}
+                    />
+                  </label>
+                )}
+                <span className="pup-hint">
+                  {mode === "drawing"
+                    ? "Optional. A photo is painted in Clay, Felt or Cartoon."
+                    : "Optional. A face to base it on."}
+                </span>
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            className="pup-accent pup-generate"
+            disabled={!canGenerate}
+            onClick={() =>
+              void generate({
+                words: prompt,
+                from: null,
+                how: mode,
+                ...(photo && mode !== "drawing" ? { photo: photo.data } : {}),
+              })
+            }
+          >
+            <ZapIcon size={18} />
+            {drawing ? "Working" : "Generate"}
+          </button>
 
           {drafts.length > 0 && (
-            <>
-              <div className="pup-label">Today's drawings, not kept yet</div>
+            <div className="pup-field">
+              <span className="pup-label">Today's drafts, not kept yet</span>
               <div className="pup-strip">
                 {drafts.map((p) => (
                   <button
@@ -849,13 +902,13 @@ export function PuppetsScreen() {
                   </button>
                 ))}
               </div>
-            </>
+            </div>
           )}
 
           {tries.some((t) => t.status !== "drawing") && (
-            <>
-              <div className="pup-label">Recent tries</div>
-              <ul className="pup-tries">
+            <details className="pup-tries">
+              <summary>Recent tries ({tries.filter((t) => t.status !== "drawing").length})</summary>
+              <ul>
                 {tries
                   .filter((t) => t.status !== "drawing")
                   .map((t) => (
@@ -878,215 +931,239 @@ export function PuppetsScreen() {
                     </li>
                   ))}
               </ul>
-            </>
+            </details>
           )}
         </>
       )}
 
       {tab === "edit" && (
         <>
-          {saved.length > 0 && (
-            <>
-              <div className="pup-label">Pick a puppet</div>
-              <div className="pup-strip">
-                {saved.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    className={`pup-th${!fresh && current?.id === p.id ? " on" : ""}`}
-                    aria-pressed={!fresh && current?.id === p.id}
-                    onClick={() => pick(p)}
-                  >
-                    <Thumb puppet={p} />
-                    <span>{p.name}</span>
-                  </button>
-                ))}
-              </div>
-            </>
+          {shown?.locked && (
+            <span className="pup-hint">
+              {shown.name} is locked: a change makes a new puppet and leaves this one as it is.
+            </span>
           )}
+          {stage}
+          {talk}
+          {keepRow}
+          {thinking}
+          {alert}
 
           {shown && (
-            <form
-              className="pup-say pup-change"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void redraw();
-              }}
-            >
-              <input
-                type="text"
-                value={change}
-                maxLength={CHANGE_MAX}
-                placeholder={`What should change? "Add a red hat"`}
-                aria-label={`What should change about ${shown.name}`}
-                onChange={(e) => setChange(e.target.value)}
-              />
-              <button
-                type="submit"
-                className="pup-ghost"
-                disabled={drawing || keeping || !change.trim()}
+            <div className="pup-field">
+              <span className="pup-label">What should change?</span>
+              <form
+                className="pup-card-input"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void redraw();
+                }}
               >
-                <PencilIcon size={16} />
-                Change
-              </button>
-            </form>
+                <textarea
+                  value={change}
+                  maxLength={CHANGE_MAX}
+                  placeholder="Make the hair messier, add a red tie, less angry…"
+                  aria-label={`What should change about ${shown.name}`}
+                  onChange={(e) => setChange(e.target.value)}
+                />
+                <div className="pup-card-row">
+                  <span className="pup-hint">
+                    {paintedShown
+                      ? "Repaints the face from this one, then the blink and mouths, about a minute."
+                      : "Redraws it from this one, a few minutes."}
+                  </span>
+                  <button
+                    type="submit"
+                    className="pup-accent"
+                    disabled={drawing || keeping || !change.trim()}
+                  >
+                    Change
+                  </button>
+                </div>
+              </form>
+            </div>
           )}
 
           {shown && box && mouths.length > 0 && (
-            <>
-              <div className="pup-label">Mouths</div>
+            <div className="pup-field">
+              <span className="pup-label">Mouths</span>
               <div className="pup-mouths">
-                {[null, ...mouths].map((m) => (
-                  <button
-                    key={m ?? "rest"}
-                    type="button"
-                    className={`pup-mouth${mouth === m && m ? " on" : ""}`}
-                    aria-pressed={m ? mouth === m : undefined}
-                    disabled={m === null}
-                    onClick={() => m && setMouth((x) => (x === m ? null : m))}
-                  >
-                    <MouthTile puppet={shown} name={m} box={box} />
-                    <span>{m ? mouthLabel(m) : "Rest"}</span>
-                  </button>
-                ))}
+                {[null, ...allMouths].map((m) => {
+                  const on = m ? mouth === m : mouth === null;
+                  const gone = m !== null && !mouths.includes(m);
+                  return (
+                    <button
+                      key={m ?? "rest"}
+                      type="button"
+                      className={
+                        [on ? "on" : "", gone ? "missing" : ""].join(" ").trim() || undefined
+                      }
+                      aria-pressed={on}
+                      onClick={() => {
+                        setMouth(m);
+                        setMoving(false);
+                        setMoveTo(null);
+                      }}
+                    >
+                      {m ? mouthLabel(m) : "Rest"}
+                      {gone && <small>missing</small>}
+                    </button>
+                  );
+                })}
               </div>
-              {mouth && (
-                <form
-                  className="pup-say pup-change"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    void repaintMouth();
-                  }}
-                >
-                  <input
-                    type="text"
-                    value={mouthChange}
-                    maxLength={CHANGE_MAX}
-                    placeholder={`What should change about ${mouthLabel(mouth)}?`}
-                    aria-label={`What should change about the ${mouthLabel(mouth)} mouth`}
-                    onChange={(e) => setMouthChange(e.target.value)}
-                  />
-                  <button
-                    type="submit"
-                    className="pup-ghost"
-                    disabled={drawing || !mouthChange.trim()}
-                  >
-                    <RefreshIcon size={16} />
-                    Repaint
-                  </button>
-                </form>
-              )}
-              {moving ? (
-                <div className="pup-move-row">
-                  <span className="muted">Drag a box on the stage where the mouth should be.</span>
-                  <button
-                    type="button"
-                    className="pup-primary"
-                    disabled={drawing || !moveTo}
-                    onClick={() => void moveMouth()}
-                  >
-                    Repaint here
-                  </button>
-                  <button
-                    type="button"
-                    className="pup-ghost"
-                    onClick={() => {
-                      setMoving(false);
-                      setMoveTo(null);
-                    }}
-                  >
-                    Cancel
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  className="pup-link"
-                  disabled={drawing}
-                  onClick={() => setMoving(true)}
-                >
-                  <MoveIcon size={15} />
-                  Move the mouth
-                </button>
-              )}
-            </>
-          )}
-
-          {versions.length > 1 && shown && (
-            <>
-              <div className="pup-label">Versions</div>
-              <div className="pup-strip">
-                {versions.map((p, i) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    className={`pup-th${p.id === shown.id ? " on" : ""}`}
-                    aria-pressed={p.id === shown.id}
-                    onClick={() => (p.kept ? pick(p) : showDraft(p))}
-                  >
-                    <Thumb puppet={p} pageKey={`${p.key}v`} />
+              <div className="pup-mouth-panel">
+                {moving ? (
+                  <>
+                    <span>Drag a box on the stage where the mouth should be.</span>
+                    <div className="pup-say">
+                      <button
+                        type="button"
+                        className="pup-accent"
+                        disabled={drawing || !moveTo}
+                        onClick={() => void moveMouth()}
+                      >
+                        Repaint here
+                      </button>
+                      <button
+                        type="button"
+                        className="pup-ghost"
+                        onClick={() => {
+                          setMoving(false);
+                          setMoveTo(null);
+                        }}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </>
+                ) : !mouth ? (
+                  <span>The face at rest, as it shows between words.</span>
+                ) : (
+                  <>
                     <span>
-                      v{i + 1}
-                      {p.kept ? "" : " · draft"}
+                      {missing
+                        ? `This puppet has no “${mouthLabel(mouth)}” mouth: the check turned down every painting of it. Paint it again, with words if you like.`
+                        : `“${mouthLabel(mouth)}” mouth, shown on stage`}
                     </span>
+                    <form
+                      className="pup-say"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void repaintMouth();
+                      }}
+                    >
+                      <input
+                        type="text"
+                        value={mouthChange}
+                        maxLength={CHANGE_MAX}
+                        placeholder="Open wider, show less teeth…"
+                        aria-label={`What should change about the ${mouthLabel(mouth)} mouth`}
+                        onChange={(e) => setMouthChange(e.target.value)}
+                      />
+                      <button
+                        type="submit"
+                        className="pup-accent"
+                        disabled={drawing || (!missing && !mouthChange.trim())}
+                      >
+                        {missing ? "Paint it" : "Repaint"}
+                      </button>
+                    </form>
+                  </>
+                )}
+                {!moving && (
+                  <button
+                    type="button"
+                    className="pup-ghost pup-wide"
+                    disabled={drawing}
+                    onClick={() => setMoving(true)}
+                  >
+                    Move the mouth: drag its box on the stage
                   </button>
-                ))}
+                )}
               </div>
-            </>
+            </div>
           )}
 
           {shown && !shown.locked && (
-            <>
+            <div className="pup-pair">
               <form
-                className="pup-say"
+                className="pup-field"
                 onSubmit={(e) => {
                   e.preventDefault();
                   void rename(shown, naming);
                 }}
               >
+                <label className="pup-label" htmlFor="pup-name">
+                  Name
+                </label>
                 <input
+                  id="pup-name"
                   type="text"
                   value={naming}
                   maxLength={40}
-                  aria-label="Name"
                   onChange={(e) => setNaming(e.target.value)}
+                  onBlur={() => void rename(shown, naming)}
                 />
-                <button
-                  type="submit"
-                  className="pup-ghost"
-                  disabled={!naming.trim() || naming.trim() === shown.name}
-                >
-                  Rename
-                </button>
               </form>
-              <div className="pup-say">
-                <select
-                  value={shown.voice}
-                  aria-label="Voice"
-                  onChange={(e) => void revoice(shown, e.target.value)}
-                >
-                  {voicesFor(voices, shown.voice).map((v) => (
-                    <option key={v} value={v}>
-                      {voiceLabel(v)}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  className="pup-ghost"
-                  disabled={voicesFor(voices, shown.voice).length < 2}
-                  onClick={() => randomVoice(shown)}
-                >
-                  <DiceIcon size={16} />
-                  Randomize
-                </button>
+              <div className="pup-field">
+                <label className="pup-label" htmlFor="pup-voice">
+                  Voice
+                </label>
+                <div className="pup-voice">
+                  <select
+                    id="pup-voice"
+                    value={shown.voice}
+                    onChange={(e) => void revoice(shown, e.target.value)}
+                  >
+                    {voicesFor(voices, shown.voice).map((v) => (
+                      <option key={v} value={v}>
+                        {voiceLabel(v)}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="pup-ghost pup-dice"
+                    aria-label="Randomize"
+                    title="Randomize the voice"
+                    disabled={voicesFor(voices, shown.voice).length < 2}
+                    onClick={() => randomVoice(shown)}
+                  >
+                    <DiceIcon size={18} />
+                  </button>
+                </div>
               </div>
+            </div>
+          )}
+
+          {versions.length > 1 && shown && (
+            <div className="pup-field">
+              <span className="pup-label">Versions</span>
+              <div className="pup-versions">
+                {versions.map((p, i) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className={p.id === shown.id ? "on" : undefined}
+                    aria-pressed={p.id === shown.id}
+                    onClick={() => (p.kept ? pick(p) : showDraft(p))}
+                  >
+                    v{i + 1} {i === 0 ? "first draft" : clip(p.prompt)}
+                    {p.kept ? "" : " · draft"}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {shown && !shown.locked && (
+            <>
               <button
                 type="button"
-                className="pup-link pup-danger"
+                className="pup-ghost pup-danger pup-wide"
                 onClick={() => setDeleting(true)}
               >
-                <TrashIcon size={15} />
+                <TrashIcon size={16} />
                 Delete
               </button>
               {deleting && (
@@ -1105,15 +1182,16 @@ export function PuppetsScreen() {
               )}
             </>
           )}
-          {shown?.locked && (
-            <p className="muted pup-note">
-              {shown.name} is locked: a change makes a new puppet and leaves this one as it is.
-            </p>
-          )}
         </>
       )}
     </main>
   );
+}
+
+/** A version's change, short enough for its pill. */
+function clip(words: string): string {
+  const w = words.trim();
+  return w.length > 24 ? `${w.slice(0, 23)}…` : w;
 }
 
 /** The model's thinking as it draws, kept to its latest lines and scrolled to the end, open

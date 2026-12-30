@@ -78,6 +78,20 @@ KEEP = (
     " exactly as it is. No text, letters or writing anywhere."
 )
 BLINK = "Close both of the character's eyes, as in a blink." + KEEP
+# KEEP's "do not remove a mustache" alone lost the facial hair on every mouth edit of a bearded
+# face tried on the box (4 of 4, 2026-12-30), and the check then dropped those mouths (owner:
+# "Lots of repaint and fail"); naming the hair the face has kept it on all 4. So it is read off
+# the face once and named in each edit.
+HAIR_ASK = (
+    "Describe any mustache, beard, goatee or stubble this character has, in a few words with"
+    ' its color, size and shape. Answer only with JSON like {"hair": "a thick dark mustache'
+    ' and a short full beard"}, or {"hair": ""} if it has none.'
+)
+HAIR_KEEP = (
+    " The character's {hair} stays exactly as it is, the same shape, size and color: only the"
+    " lips move, beneath it."
+)
+HAIR_MAX = 120
 # One per Rhubarb cue, the replacement mouths stop-motion swaps (owner, 2026-12-30: "we need a
 # couple more mouth positions", "make sure the mouths dont go too wide", "a little bigger",
 # "more chin movement", "too much screen time with teeth visible", "wide mouth is too wide").
@@ -175,13 +189,16 @@ SAME_ASK = (
 # teeth, for keeping them where the first such edit put them: the upper teeth sit in the skull,
 # so they hold still while the jaw moves (owner, 2026-12-30: "tell the local model what it
 # should be looking at for each mouth position"; "teeth are moving positions").
+# The shape and the rest are answered apart: a mouth a little off its shape is still worth
+# keeping over none, while one that changed the character is not (owner, 2026-12-30: "And
+# apparently it can just drop mouths?").
 MOUTH_CHECK = (
     "The first picture is a character. The second should be the same character with only its"
-    ' mouth moved, into this shape: {want}. Compare them closely. Answer {{"same": false,'
-    ' "changed": "what is wrong"}} if the mouth is not that shape, or if anything else changed: a'
-    " mustache, beard or other hair added or removed, a different face, eyes, eyebrows, nose,"
-    " clothes, colors or background, or writing added.{teeth} Otherwise answer"
-    ' {{"same": true}}. Answer only with that JSON.'
+    " mouth moved, into this shape: {want}. Compare them closely. Answer only with JSON like"
+    ' {{"shape": true, "same": true}}. "shape" is false if the mouth is clearly not that shape.'
+    ' "same" is false if anything else changed: a mustache, beard or other hair added or'
+    " removed, a different face, eyes, eyebrows, nose, clothes, colors or background, or"
+    ' writing added.{teeth} When either is false, add "changed": "what is wrong".'
 )
 TEETH_CHECK = (
     " The third picture is the same character with its upper teeth showing. Upper teeth are"
@@ -195,8 +212,9 @@ LOOKS = {
     " nearly shut",
     "eh": "open about a third of the way in a relaxed oval, the inside dark, the edge of the"
     " upper teeth showing",
-    "ah": "open about halfway, taller than wide and no wider than at rest, the edge of the upper"
-    " teeth showing",
+    # Not "taller than wide": a real mouth's opening rarely is, and asking it dropped good ones.
+    "ah": "open about halfway, the jaw dropped, more open than a relaxed oval, no wider than at"
+    " rest, the edge of the upper teeth showing",
     "oh": "lips rounded into an oval, a little open, no wider than at rest",
     "oo": "lips pushed forward into a small round opening",
     "fv": "upper front teeth resting on the lower lip, jaw nearly shut",
@@ -208,6 +226,8 @@ REFERENCE_CHECK = (
     " The last picture is a different face making that mouth shape, for its shape only: judge"
     " the second picture's mouth against it, never its character, colors or style."
 )
+# How many times a mouth is painted again after a check that saw something wrong.
+MOUTH_RETRIES = 2
 # The shapes that show the upper teeth, in the order they are painted, so the first kept, which
 # the rest are held to, is one open enough to show the teeth's whole edge.
 TEETH = ("eh", "ah", "ee", "fv")
@@ -813,6 +833,33 @@ def name_from(words: str) -> str:
     return puppets.plain(said[:1].upper() + said[1:])[: puppets.NAME_MAX]
 
 
+async def facial_hair(router: LlmRouter, face: Image.Image, *, local_only: bool) -> str:
+    """The face's facial hair in a few words, or "" for none or an unread face."""
+    try:
+        result = await router.complete(
+            "agent.vision",
+            system=MOUTH_SYSTEM,
+            user_text=HAIR_ASK,
+            images=[LlmImage(media_type="image/jpeg", data=_jpeg(face))],
+            strength="vision",
+            max_tokens=4096,
+            local_only=local_only,
+        )
+    except LlmError as exc:
+        log.info("puppet_picture.hair_unread", error=type(exc).__name__)
+        return ""
+    text = result.text or ""
+    said: object = None
+    with contextlib.suppress(ValueError):
+        said, _end = json.JSONDecoder().raw_decode(text, text.index("{"))
+    hair = said.get("hair") if isinstance(said, dict) else None
+    if not isinstance(hair, str):
+        return ""
+    # Read off a picture, so kept to plain words before it goes into an edit's prompt.
+    hair = puppets.plain(hair).strip(" .")[:HAIR_MAX]
+    return "" if hair.lower() in ("", "none", "no", "no facial hair") else hair
+
+
 async def find_mouth(router: LlmRouter, face: Image.Image, *, local_only: bool) -> Box | None:
     """The mouth's box from a vision read, in the picture's pixels; None when the read
     found none or could not be placed."""
@@ -859,10 +906,24 @@ async def changed_more(
     With no `shape` it is a blink, checked for changing only the eyelids; with one it is that
     mouth, checked for being its shape and, given the `teeth` of an earlier mouth, for keeping
     them."""
-    changed, _text = await mouth_read(
+    seen = await mouth_verdict(
         router, face, other, local_only=local_only, shape=shape, teeth=teeth, look=look
     )
-    return changed
+    return seen.wrong
+
+
+@dataclass(frozen=True)
+class Verdict:
+    """A mouth check's answer: what changed besides the mouth (`other`), and how the mouth
+    missed its shape (`shape`), each None when the read saw nothing, or could not say."""
+
+    other: str | None
+    shape: str | None
+    text: str
+
+    @property
+    def wrong(self) -> str | None:
+        return self.other or self.shape
 
 
 async def mouth_read(
@@ -879,6 +940,33 @@ async def mouth_read(
 ) -> tuple[str | None, str]:
     """`changed_more`'s read with what the model said: the debug probe's instrument, which can
     add a `reference` picture of the shape or try another `ask`."""
+    seen = await mouth_verdict(
+        router,
+        face,
+        other,
+        local_only=local_only,
+        shape=shape,
+        teeth=teeth,
+        look=look,
+        reference=reference,
+        ask=ask,
+    )
+    return seen.wrong, seen.text
+
+
+async def mouth_verdict(
+    router: LlmRouter,
+    face: Image.Image,
+    other: Image.Image,
+    *,
+    local_only: bool,
+    shape: str | None = None,
+    teeth: Image.Image | None = None,
+    look: Look = CLAY,
+    reference: Image.Image | None = None,
+    ask: str | None = None,
+) -> Verdict:
+    """The vision read of one edit, its shape and the rest apart."""
     held = teeth is not None and shape in look.teeth
     pictures = [face, other, teeth] if held and teeth is not None else [face, other]
     if ask is None:
@@ -905,18 +993,21 @@ async def mouth_read(
         )
     except LlmError as exc:
         log.info("puppet_picture.same_unread", error=type(exc).__name__)
-        return None, ""
+        return Verdict(None, None, "")
     text = result.text or ""
     said: object = None
     # A malformed answer, or none, leaves `said` unset: the check could not say.
     with contextlib.suppress(ValueError):
         said, _end = json.JSONDecoder().raw_decode(text, text.index("{"))
     if not isinstance(said, dict):
-        return None, text
-    same = said.get("same")
-    if same is not False and str(same).lower() != "false":
-        return None, text
-    return puppets.plain(str(said.get("changed") or "something else"))[:120], text
+        return Verdict(None, None, text)
+
+    def no(key: str) -> bool:
+        value = said.get(key)
+        return value is False or str(value).lower() == "false"
+
+    why = puppets.plain(str(said.get("changed") or "something else"))[:120]
+    return Verdict(why if no("same") else None, why if no("shape") else None, text)
 
 
 def greenish(face: Image.Image) -> bool:
@@ -949,6 +1040,7 @@ class _Painter:
         self.seed, self.local_only = seed, local_only
         self.use(png)
         self.teeth: list[Image.Image] = []
+        self.hair = ""
 
     def use(self, png: bytes) -> None:
         self.png, self.face = png, square(png)
@@ -963,8 +1055,13 @@ class _Painter:
         return square(out)
 
     async def checked(self, what: str, prompt: str, shape: str | None) -> tuple[Image.Image, bool]:
-        async def verdict(img: Image.Image) -> str | None:
-            return await changed_more(
+        """The edit and whether it is kept. Painted again when the read saw anything wrong: a
+        blink once, a mouth up to twice, because a puppet missing a mouth shows another in
+        its place (owner, 2026-12-30: "apparently it can just drop mouths?"). A mouth only a
+        little off its shape, with nothing else changed, is kept over none."""
+
+        async def verdict(img: Image.Image) -> Verdict:
+            return await mouth_verdict(
                 self.router,
                 self.face,
                 img,
@@ -974,18 +1071,30 @@ class _Painter:
                 look=self.look,
             )
 
+        close: Image.Image | None = None
+        tries = 1 + (MOUTH_RETRIES if shape is not None else 1)
         img = await self.edit(prompt)
-        seen = await verdict(img)
-        if seen is None:
-            return img, True
-        await self.say(f"The {what} isn't right ({seen}); painting it again…\n")
-        img = await self.edit(prompt, again=1)
-        return img, await verdict(img) is None
+        for again in range(tries):
+            if again:
+                img = await self.edit(prompt, again=again)
+            seen = await verdict(img)
+            if seen.wrong is None:
+                return img, True
+            if shape is not None and seen.other is None:
+                close = img
+            if again + 1 < tries:
+                await self.say(f"The {what} isn't right ({seen.wrong}); painting it again…\n")
+        if close is not None:
+            await self.say(f"The {what} is a little off its shape; it is kept.\n")
+            return close, True
+        return img, False
 
     async def mouths(self, names: tuple[str, ...], change: str = "") -> dict[str, Image.Image]:
         """Each named mouth painted and looked over, the ones that never pass left out. A
         `change` the owner typed rides on each mouth's own ask."""
         extra = f" Also: {change}." if change else ""
+        if self.hair:
+            extra += HAIR_KEEP.format(hair=self.hair)
         edits: dict[str, Image.Image] = {}
         for name in names:
             await self.say(self.look.said[name])
@@ -997,7 +1106,10 @@ class _Painter:
                 if name in self.look.teeth and not self.teeth:
                     self.teeth.append(img)
             else:
-                await self.say(f"The “{name}” mouth still isn't right, so it is left out.\n")
+                await self.say(
+                    f"The “{name}” mouth still isn't right, so it is left out;"
+                    " Edit puppet can paint it again.\n"
+                )
         return edits
 
 
@@ -1019,6 +1131,9 @@ async def _finish(p: _Painter, *, cutout: Cutout | None) -> str:
         )
         p.use(png)
     face = p.face
+    p.hair = await facial_hair(p.router, face, local_only=p.local_only)
+    if p.hair:
+        await say(f"Keeping its {p.hair} in every mouth…\n")
     await say("Painting it blinking…\n")
     # A blink the check never passes is still the best read of where the eyes are.
     blink, _ok = await p.checked("blink", BLINK, None)
@@ -1172,6 +1287,7 @@ async def repaint(
             raise PaintError("Give the mouth a smaller box.")
     # One mouth alone has no other painting to hold its teeth to; every mouth moved together
     # is held to its first teeth as a new painting is.
+    p.hair = await facial_hair(p.router, p.face, local_only=local_only)
     edits = await p.mouths((mouth,) if mouth is not None else look.order, change)
     if not edits:
         raise PaintError("The repainted mouth still wasn't right; try other words.")

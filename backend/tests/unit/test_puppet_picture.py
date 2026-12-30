@@ -514,25 +514,31 @@ async def test_an_edit_that_changed_more_is_painted_again_or_left_out() -> None:
 
     no = '{"same": false, "changed": "a mustache appeared"}'
     yes = '{"same": true}'
-    # In painting order: the blink passes; "mm" fails then passes on the repaint; "oh" and "oo"
-    # pass; "eh" fails twice and is left out; the rest pass.
-    vision = _Checker([yes, no, yes, yes, yes, no, f"Sure: {no}"])
+    off = '{"shape": false, "same": true, "changed": "the mouth is too wide"}'
+    # In painting order: the blink passes; "mm" fails then passes on the repaint; "oh" passes;
+    # "oo" misses its shape three times and is kept anyway, nothing else having changed; "eh"
+    # changes the face three times and is left out; the rest pass.
+    vision = _Checker([yes, no, yes, yes, off, off, off, no, f"Sure: {no}", no])
     render = _Render()
     got = await pp.paint(render, vision, "a fox", say=say, seed=5)  # type: ignore[arg-type]
     assert "mouth-mm" in got.rig and "mouth-eh" not in got.rig and "mouth-ah" in got.rig
+    assert "mouth-oo" in got.rig
+    assert any("“oo” mouth is a little off its shape; it is kept" in t for t in said)
     assert any("“mm” mouth isn't right (a mustache appeared)" in t for t in said)
     assert any("“eh” mouth still isn't right, so it is left out" in t for t in said)
     repaints = [c[1]["seed"] for c in render.calls if c[1]["prompt"] == pp.SHAPES["mm"] + pp.KEEP]
     assert repaints == [5, 6]
     assert all(c["local_only"] is True for c in vision.calls)
     # The blink is checked for its eyelids; each mouth for its own shape.
-    blink, *mouths = vision.calls
+    blink, *mouths = [c for c in vision.calls if c["user_text"] != pp.HAIR_ASK]
     assert blink["user_text"] == pp.SAME_ASK and len(blink["images"]) == 2
     named = [next(n for n in pp.LOOKS if pp.LOOKS[n] in c["user_text"]) for c in mouths]
-    assert named == ["mm", "mm", "oh", "oo", "eh", "eh", "ah", "ee", "fv"]
+    assert named == ["mm", "mm", "oh", "oo", "oo", "oo", "eh", "eh", "eh", "ah", "ee", "fv"]
     # "eh" was left out, so "ah" is the first teeth kept: it and "eh" are checked alone, and
     # the teeth shapes after it are held to its teeth as a third picture.
     by = dict(zip(named, mouths, strict=True))
+    eh_seeds = [c[1]["seed"] for c in render.calls if c[1]["prompt"] == pp.SHAPES["eh"] + pp.KEEP]
+    assert len(eh_seeds) == 1 + pp.MOUTH_RETRIES
     for name in ("eh", "ah", "mm", "oh", "oo"):
         assert len(by[name]["images"]) == 2 and pp.TEETH_CHECK not in by[name]["user_text"]
     for name in ("ee", "fv"):
@@ -550,7 +556,7 @@ async def test_a_mouth_is_asked_about_its_own_shape_and_teeth() -> None:
     assert seen == "the teeth moved down"
     (call,) = vision.calls
     assert pp.LOOKS["ah"] in call["user_text"] and len(call["images"]) == 3
-    assert '{"same": true}' in call["user_text"]
+    assert '"shape": true, "same": true' in call["user_text"]
     # A shape that shows no teeth is never held to them.
     await pp.changed_more(vision, face, face, local_only=True, shape="oo", teeth=teeth)  # type: ignore[arg-type]
     assert (
@@ -848,7 +854,7 @@ async def test_felt_paints_a_hinged_mouth_that_only_flaps() -> None:
     # Its patches reach further down than clay's, for the jaw.
     assert pp.mouth_area(pp.Box(200, 300, 300, 320), pp.FELT.jaw).y2 > 320 + pp.CLAY.jaw
     # Each position is checked as the felt shape it is, never held to teeth.
-    (_blink, *mouths) = vision.calls
+    (_blink, *mouths) = [c for c in vision.calls if c["user_text"] != pp.HAIR_ASK]
     pairs = zip(("ee", "eh"), mouths, strict=True)
     assert all(pp.FELT_LOOKS[n] in m["user_text"] for n, m in pairs)
     assert all(len(m["images"]) == 2 for m in mouths)
@@ -959,3 +965,64 @@ async def test_words_alone_change_the_face_and_paint_it_through_again() -> None:
         await pp.repaint(_Render(), _router(), rig, " ", say=_quiet)
     with pytest.raises(pp.PaintError, match="no such mouth"):
         await pp.repaint(_Render(), _router(), rig, "x", say=_quiet, mouth="zz")
+
+
+async def test_a_mouth_verdict_tells_its_shape_from_the_rest() -> None:
+    face = _face()
+    cases = {
+        '{"shape": false, "same": true, "changed": "too wide"}': (None, "too wide"),
+        '{"shape": true, "same": false, "changed": "a beard"}': ("a beard", None),
+        '{"shape": "false", "same": "false", "changed": "both"}': ("both", "both"),
+        '{"same": false}': ("something else", None),
+        '{"shape": true, "same": true}': (None, None),
+    }
+    for text, (other, shape) in cases.items():
+        seen = await pp.mouth_verdict(_Vision(text), face, face, local_only=True, shape="ah")  # type: ignore[arg-type]
+        assert (seen.other, seen.shape) == (other, shape), text
+
+
+@pytest.mark.parametrize(
+    ("text", "hair"),
+    [
+        (
+            '{"hair": "a thick dark mustache and a short full beard."}',
+            "a thick dark mustache and a short full beard",
+        ),
+        ('Sure: {"hair": ""}', ""),
+        ('{"hair": "none"}', ""),
+        ('{"hair": 3}', ""),
+        ("no json", ""),
+    ],
+)
+async def test_the_facial_hair_is_read_once_in_plain_words(text: str, hair: str) -> None:
+    vision = _Vision(text)
+    assert await pp.facial_hair(vision, _face(), local_only=True) == hair  # type: ignore[arg-type]
+    assert vision.calls[0]["user_text"] == pp.HAIR_ASK
+
+
+async def test_an_unread_face_has_no_facial_hair_named() -> None:
+    assert await pp.facial_hair(_Vision(fails=True), _face(), local_only=True) == ""  # type: ignore[arg-type]
+
+
+async def test_the_facial_hair_is_named_in_every_mouth_edit() -> None:
+    class _Bearded(_Checker):
+        async def complete(self, task: str, **kw: Any) -> Any:
+            if kw.get("user_text") == pp.HAIR_ASK:
+                return SimpleNamespace(text='{"hair": "a red handlebar mustache"}')
+            return await super().complete(task, **kw)
+
+    said: list[str] = []
+
+    async def say(text: str) -> None:
+        said.append(text)
+
+    render = _Render()
+    await pp.paint(render, _Bearded([]), "a strongman", say=say, seed=5)  # type: ignore[arg-type]
+    keep = pp.HAIR_KEEP.format(hair="a red handlebar mustache")
+    mouth_asks = [
+        c[1]["prompt"]
+        for c in render.calls
+        if any(c[1]["prompt"].startswith(v) for v in pp.SHAPES.values())
+    ]
+    assert len(mouth_asks) == len(pp.SHAPES) and all(keep in a for a in mouth_asks)
+    assert any("Keeping its a red handlebar mustache" in t for t in said)

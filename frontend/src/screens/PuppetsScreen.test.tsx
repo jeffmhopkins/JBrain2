@@ -78,13 +78,14 @@ afterEach(() => {
 describe("PuppetsScreen", () => {
   it("opens on Tom, locked, with every saved puppet in the Edit tab's strip", async () => {
     render(<PuppetsScreen />);
-    expect(await screen.findByText("Tinker Tom", { selector: ".pup-name" })).toBeInTheDocument();
-    expect(screen.getByText("Locked")).toBeInTheDocument();
+    expect(await screen.findByText("On stage: Tinker Tom")).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "New puppet" })).toHaveAttribute(
       "aria-selected",
       "true",
     );
     editTab();
+    expect(screen.getByText("Tinker Tom", { selector: ".pup-name" })).toBeInTheDocument();
+    expect(screen.getByText("Locked")).toBeInTheDocument();
     for (const name of ["Tinker Tom", "Scout", "Grandpa Walt"]) {
       expect(screen.getByText(name, { selector: ".pup-th span" })).toBeInTheDocument();
     }
@@ -106,7 +107,7 @@ describe("PuppetsScreen", () => {
       .mockResolvedValueOnce(job({ status: "done", puppet: fresh }));
     const update = vi.spyOn(api, "puppetUpdate").mockResolvedValue({ ...fresh, kept: true });
     render(<PuppetsScreen />);
-    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    await screen.findByText("On stage: Tinker Tom");
 
     fireEvent.change(screen.getByLabelText("Describe a new puppet"), {
       target: { value: "  a sea captain " },
@@ -150,7 +151,7 @@ describe("PuppetsScreen", () => {
       .mockResolvedValueOnce(job({ status: "done", puppet: third }));
     const del = vi.spyOn(api, "puppetDelete").mockResolvedValue(undefined);
     render(<PuppetsScreen />);
-    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    await screen.findByText("On stage: Tinker Tom");
     fireEvent.change(screen.getByLabelText("Describe a new puppet"), {
       target: { value: "a black lab" },
     });
@@ -179,7 +180,7 @@ describe("PuppetsScreen", () => {
       .mockRejectedValueOnce(new ApiError(409, "a puppet is already being drawn"))
       .mockResolvedValueOnce(job({ status: "failed", error: "The answer was not JSON." }));
     render(<PuppetsScreen />);
-    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    await screen.findByText("On stage: Tinker Tom");
     editTab();
     const box = () => screen.getByLabelText("What should change about Tinker Tom");
     fireEvent.change(box(), { target: { value: "a red bow tie" } });
@@ -203,7 +204,7 @@ describe("PuppetsScreen", () => {
       .mockResolvedValueOnce(job());
     vi.spyOn(api, "puppetJob").mockResolvedValue(job());
     const first = render(<PuppetsScreen />);
-    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    await screen.findByText("On stage: Tinker Tom");
     editTab();
     fireEvent.change(screen.getByLabelText("What should change about Tinker Tom"), {
       target: { value: "a red bow tie" },
@@ -235,7 +236,7 @@ describe("PuppetsScreen", () => {
     const generate = vi.spyOn(api, "puppetGenerate").mockResolvedValue(job());
     vi.spyOn(api, "puppetJob").mockResolvedValue(job());
     render(<PuppetsScreen />);
-    await screen.findByText("Recent tries");
+    await screen.findByText(/^Recent tries/);
     fireEvent.click(screen.getByText("Tom two", { selector: ".pup-th span" }));
     fireEvent.click(screen.getByRole("button", { name: /Try again/ }));
     await waitFor(() =>
@@ -270,7 +271,7 @@ describe("PuppetsScreen", () => {
     const generate = vi.spyOn(api, "puppetGenerate").mockResolvedValue(job());
     vi.spyOn(api, "puppetJob").mockResolvedValue(job());
     render(<PuppetsScreen />);
-    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    await screen.findByText("On stage: Tinker Tom");
     editTab();
     fireEvent.change(screen.getByLabelText("What should change about Tinker Tom"), {
       target: { value: "a red bow tie" },
@@ -300,7 +301,7 @@ describe("PuppetsScreen", () => {
     // The poll's tail lags the feed; it must not overwrite what streamed.
     vi.spyOn(api, "puppetJob").mockResolvedValue(job({ thinking: "A fox" }));
     render(<PuppetsScreen />);
-    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    await screen.findByText("On stage: Tinker Tom");
     fireEvent.change(screen.getByLabelText("Describe a new puppet"), {
       target: { value: "a fox" },
     });
@@ -323,7 +324,7 @@ describe("PuppetsScreen", () => {
     vi.spyOn(api, "puppetGenerate").mockResolvedValue(job());
     vi.spyOn(api, "puppetJob").mockResolvedValue(job());
     render(<PuppetsScreen />);
-    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    await screen.findByText("On stage: Tinker Tom");
     fireEvent.change(screen.getByLabelText("Describe a new puppet"), {
       target: { value: "a fox" },
     });
@@ -347,17 +348,17 @@ describe("PuppetsScreen", () => {
       .mockResolvedValueOnce(job());
     vi.spyOn(api, "puppetJob").mockResolvedValue(job());
     render(<PuppetsScreen />);
-    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
-    fireEvent.click(screen.getByRole("tab", { name: "Clay" }));
-    expect(screen.getByRole("tab", { name: "Clay" })).toHaveAttribute("aria-selected", "true");
+    await screen.findByText("On stage: Tinker Tom");
+    fireEvent.click(screen.getByRole("radio", { name: "Clay" }));
+    expect(screen.getByRole("radio", { name: "Clay" })).toHaveAttribute("aria-checked", "true");
     const box = screen.getByLabelText("Describe a new puppet");
-    expect(box).toHaveAttribute("placeholder", expect.stringContaining("Who or what"));
+    expect(box).toHaveAttribute("placeholder", expect.stringContaining("my uncle"));
     fireEvent.change(box, { target: { value: "a grumpy wizard" } });
     fireEvent.click(screen.getByRole("button", { name: /Generate/ }));
     await screen.findByText("Grumpy wizard", { selector: ".pup-name" });
     expect(generate).toHaveBeenCalledWith("a grumpy wizard", undefined, "picture", {});
     // Even with the switch back on Drawing, Try again paints the painted one again.
-    fireEvent.click(screen.getByRole("tab", { name: "Drawing" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Drawing" }));
     fireEvent.click(screen.getByRole("button", { name: /Try again/ }));
     await waitFor(() =>
       expect(generate).toHaveBeenLastCalledWith("a grumpy wizard", undefined, "picture", {}),
@@ -378,7 +379,7 @@ describe("PuppetsScreen", () => {
       .mockResolvedValueOnce(job({ status: "done", puppet: second }));
     const del = vi.spyOn(api, "puppetDelete").mockResolvedValue(undefined);
     render(<PuppetsScreen />);
-    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    await screen.findByText("On stage: Tinker Tom");
     fireEvent.change(screen.getByLabelText("Describe a new puppet"), { target: { value: "x" } });
     fireEvent.click(screen.getByRole("button", { name: /Generate/ }));
     await screen.findByText("One", { selector: ".pup-name" });
@@ -394,7 +395,7 @@ describe("PuppetsScreen", () => {
       job({ status: "failed", error: "The model drew no mouth." }),
     );
     render(<PuppetsScreen />);
-    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    await screen.findByText("On stage: Tinker Tom");
     fireEvent.change(screen.getByLabelText("Describe a new puppet"), { target: { value: "x" } });
     fireEvent.click(screen.getByRole("button", { name: /Generate/ }));
     expect(await screen.findByText("The model drew no mouth.")).toBeInTheDocument();
@@ -409,7 +410,8 @@ describe("PuppetsScreen", () => {
       cues: [{ start: 0, end: 0.4, value: "D" }],
     });
     render(<PuppetsScreen />);
-    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    await screen.findByText("On stage: Tinker Tom");
+    editTab();
     fireEvent.change(screen.getByLabelText("Say something"), {
       target: { value: "Hello there" },
     });
@@ -427,7 +429,8 @@ describe("PuppetsScreen", () => {
       cues: [],
     });
     render(<PuppetsScreen />);
-    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    await screen.findByText("On stage: Tinker Tom");
+    editTab();
     fireEvent.click(screen.getByRole("button", { name: "Play" }));
     await waitFor(() => expect(say).toHaveBeenCalledWith("tom", "Hi, I'm Tinker Tom."));
   });
@@ -438,15 +441,16 @@ describe("PuppetsScreen", () => {
       .mockResolvedValue({ ...WALT, name: "Grandpa Joe" });
     const del = vi.spyOn(api, "puppetDelete").mockResolvedValue(undefined);
     render(<PuppetsScreen />);
-    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    await screen.findByText("On stage: Tinker Tom");
     editTab();
-    expect(screen.queryByRole("button", { name: "Rename" })).toBeNull();
+    expect(screen.queryByLabelText("Name")).toBeNull();
     expect(screen.getByText(/Tinker Tom is locked/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByText("Grandpa Walt", { selector: ".pup-th span" }));
     expect(screen.getByLabelText("Name")).toHaveValue("Grandpa Walt");
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Grandpa Joe" } });
-    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    // The name saves as it is left, or on Enter.
+    fireEvent.blur(screen.getByLabelText("Name"));
     await waitFor(() => expect(update).toHaveBeenCalledWith(WALT.id, { name: "Grandpa Joe" }));
     expect(await screen.findByText("Grandpa Joe", { selector: ".pup-th span" })).toBeVisible();
 
@@ -464,7 +468,7 @@ describe("PuppetsScreen", () => {
 
   it("a tap on a thumbnail switches the preview", async () => {
     render(<PuppetsScreen />);
-    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    await screen.findByText("On stage: Tinker Tom");
     editTab();
     fireEvent.click(screen.getByText("Scout", { selector: ".pup-th span" }));
     expect(screen.getByText("Scout", { selector: ".pup-name" })).toBeInTheDocument();
@@ -480,9 +484,9 @@ describe("PuppetsScreen and drawings it was not open for", () => {
     });
     vi.mocked(api.puppets).mockResolvedValue({ puppets: [TOM, SCOUT, banjo], voices: [] });
     render(<PuppetsScreen />);
-    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    await screen.findByText("On stage: Tinker Tom");
     expect(api.puppets).toHaveBeenCalledWith(true);
-    expect(screen.getByText("Today's drawings, not kept yet")).toBeInTheDocument();
+    expect(screen.getByText("Today's drafts, not kept yet")).toBeInTheDocument();
     fireEvent.click(screen.getByText("Banjo", { selector: ".pup-th span" }));
     expect(screen.getByText("Banjo", { selector: ".pup-name" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Keep/ })).toBeInTheDocument();
@@ -523,13 +527,13 @@ describe("PuppetsScreen and drawings it was not open for", () => {
       job({ status: "failed", error: "The drawing failed twice", thinking: "Hmm, a dog." }),
     );
     render(<PuppetsScreen />);
-    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    await screen.findByText("On stage: Tinker Tom");
     fireEvent.change(screen.getByLabelText("Describe a new puppet"), { target: { value: "x" } });
     fireEvent.click(screen.getByRole("button", { name: /Generate/ }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "The drawing failed: The drawing failed twice.",
     );
-    expect(screen.getByText("Recent tries")).toBeInTheDocument();
+    expect(screen.getByText(/^Recent tries/)).toBeInTheDocument();
     expect(screen.getAllByText("Hmm, a dog.").length).toBeGreaterThan(0);
   });
 });
@@ -543,7 +547,7 @@ describe("PuppetsScreen while a drawing starts", () => {
       }),
     );
     render(<PuppetsScreen />);
-    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    await screen.findByText("On stage: Tinker Tom");
     fireEvent.change(screen.getByLabelText("Describe a new puppet"), { target: { value: "x" } });
     const button = screen.getByRole("button", { name: /Generate/ });
     fireEvent.click(button);
@@ -557,7 +561,7 @@ describe("PuppetsScreen while a drawing starts", () => {
     vi.spyOn(api, "puppetGenerate").mockResolvedValue(job());
     vi.spyOn(api, "puppetJob").mockRejectedValue(new ApiError(404, "no such drawing"));
     render(<PuppetsScreen />);
-    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    await screen.findByText("On stage: Tinker Tom");
     fireEvent.change(screen.getByLabelText("Describe a new puppet"), { target: { value: "x" } });
     fireEvent.click(screen.getByRole("button", { name: /Generate/ }));
     await act(async () => {
@@ -576,7 +580,8 @@ describe("PuppetsScreen when things go sideways", () => {
       new DOMException("refused", "NotAllowedError"),
     );
     render(<PuppetsScreen />);
-    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    await screen.findByText("On stage: Tinker Tom");
+    editTab();
     fireEvent.click(screen.getByRole("button", { name: "Play" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Tap play to hear it.");
     // The retry plays the held line inside the tap instead of asking the box again.
@@ -594,9 +599,9 @@ describe("PuppetsScreen when things go sideways", () => {
       }),
     );
     render(<PuppetsScreen />);
-    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
-    fireEvent.click(screen.getByRole("button", { name: "Play" }));
+    await screen.findByText("On stage: Tinker Tom");
     editTab();
+    fireEvent.click(screen.getByRole("button", { name: "Play" }));
     fireEvent.click(screen.getByText("Scout", { selector: ".pup-th span" }));
     await act(async () => answer(SAID));
     expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
@@ -610,7 +615,7 @@ describe("PuppetsScreen when things go sideways", () => {
     vi.spyOn(api, "puppetGenerate").mockResolvedValue(job({ status: "done", puppet: fresh }));
     const update = vi.spyOn(api, "puppetUpdate").mockResolvedValue({ ...fresh, kept: true });
     render(<PuppetsScreen />);
-    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    await screen.findByText("On stage: Tinker Tom");
     fireEvent.change(screen.getByLabelText("Describe a new puppet"), { target: { value: "x" } });
     fireEvent.click(screen.getByRole("button", { name: /Generate/ }));
     const keep = await screen.findByRole("button", { name: /Keep/ });
@@ -659,15 +664,12 @@ describe("PuppetsScreen's looks and photos", () => {
     const generate = vi.spyOn(api, "puppetGenerate").mockResolvedValue(job());
     vi.spyOn(api, "puppetJob").mockResolvedValue(job());
     render(<PuppetsScreen />);
-    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
-    const looks = screen.getByRole("tablist", { name: "Look" });
-    expect([...looks.querySelectorAll("[role=tab]")].map((t) => t.textContent)).toEqual([
-      "Drawing",
-      "Clay",
-      "Felt",
-      "Cartoon",
-    ]);
-    fireEvent.click(screen.getByRole("tab", { name: "Felt" }));
+    await screen.findByText("On stage: Tinker Tom");
+    const looks = screen.getByRole("radiogroup", { name: "Look" });
+    expect(
+      [...looks.querySelectorAll("[role=radio]")].map((t) => t.getAttribute("aria-label")),
+    ).toEqual(["Drawing", "Clay", "Felt", "Cartoon"]);
+    fireEvent.click(screen.getByRole("radio", { name: "Felt" }));
     fireEvent.change(screen.getByLabelText("Describe a new puppet"), {
       target: { value: "a frog" },
     });
@@ -679,13 +681,13 @@ describe("PuppetsScreen's looks and photos", () => {
     const generate = vi.spyOn(api, "puppetGenerate").mockResolvedValue(job());
     vi.spyOn(api, "puppetJob").mockResolvedValue(job());
     render(<PuppetsScreen />);
-    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    await screen.findByText("On stage: Tinker Tom");
     const file = new File([new Uint8Array([1, 2, 3])], "dog.jpg", { type: "image/jpeg" });
     fireEvent.change(screen.getByLabelText("Add a photo"), { target: { files: [file] } });
     expect(await screen.findByText("dog.jpg")).toBeInTheDocument();
     // Drawing can't start from a photo: the look moves to Clay and Drawing stays off.
-    expect(screen.getByRole("tab", { name: "Clay" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("tab", { name: "Drawing" })).toBeDisabled();
+    expect(screen.getByRole("radio", { name: "Clay" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("radio", { name: "Drawing" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: /Generate/ }));
     await waitFor(() =>
       expect(generate).toHaveBeenCalledWith("", undefined, "picture", { photo: "AQID" }),
@@ -694,12 +696,12 @@ describe("PuppetsScreen's looks and photos", () => {
 
   it("a photo taken away leaves the words to draw", async () => {
     render(<PuppetsScreen />);
-    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    await screen.findByText("On stage: Tinker Tom");
     const file = new File([new Uint8Array([1])], "dog.jpg", { type: "image/jpeg" });
     fireEvent.change(screen.getByLabelText("Add a photo"), { target: { files: [file] } });
     fireEvent.click(await screen.findByRole("button", { name: "Remove the photo" }));
     expect(screen.queryByText("dog.jpg")).toBeNull();
-    expect(screen.getByRole("tab", { name: "Drawing" })).not.toBeDisabled();
+    expect(screen.getByRole("radio", { name: "Drawing" })).not.toBeDisabled();
     expect(screen.getByRole("button", { name: /Generate/ })).toBeDisabled();
   });
 
@@ -710,7 +712,7 @@ describe("PuppetsScreen's looks and photos", () => {
     });
     vi.spyOn(api, "puppetGenerate").mockResolvedValue(job({ status: "done", puppet: fresh }));
     render(<PuppetsScreen />);
-    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    await screen.findByText("On stage: Tinker Tom");
     fireEvent.change(screen.getByLabelText("Describe a new puppet"), { target: { value: "x" } });
     fireEvent.click(screen.getByRole("button", { name: /Generate/ }));
     fireEvent.click(await screen.findByRole("button", { name: /Edit this draft/ }));
@@ -737,21 +739,22 @@ describe("PuppetsScreen editing a painted puppet", () => {
     });
   });
 
-  it("shows each mouth up close and repaints the one tapped", async () => {
+  it("shows a tapped mouth on the stage and repaints it", async () => {
     const generate = vi.spyOn(api, "puppetGenerate").mockResolvedValue(job());
     vi.spyOn(api, "puppetJob").mockResolvedValue(job());
     render(<PuppetsScreen />);
-    await screen.findByText("Clay Pete", { selector: ".pup-name" });
+    await screen.findByText("On stage: Clay Pete");
     editTab();
-    const tiles = [...document.querySelectorAll(".pup-mouth span")].map((e) => e.textContent);
+    const tiles = [...document.querySelectorAll(".pup-mouths button")].map((e) => e.textContent);
     expect(tiles).toEqual(["Rest", "Shut", "Ee", "Eh", "Ah", "Oh", "Oo", "F/V"]);
-    // Each close-up is the face cropped to the mouth, with only its own mouth on.
+    fireEvent.click(screen.getByRole("button", { name: "Ah" }));
+    expect(screen.getByText("“Ah” mouth, shown on stage")).toBeInTheDocument();
+    // The stage holds still on that mouth alone.
     const ah = document.querySelector('[id="pclaymah-mouth-ah"]');
     expect(ah).toHaveAttribute("opacity", "1");
     expect(document.querySelector('[id="pclaymah-mouth-oh"]')).toHaveAttribute("opacity", "0");
-    expect(ah?.closest("svg")?.getAttribute("viewBox")).toBe("144 332 222 192");
+    expect(ah?.closest(".pup-stage")).not.toBeNull();
 
-    fireEvent.click(screen.getByText("Ah", { selector: ".pup-mouth span" }));
     fireEvent.change(screen.getByLabelText("What should change about the Ah mouth"), {
       target: { value: "open it wider" },
     });
@@ -761,13 +764,31 @@ describe("PuppetsScreen editing a painted puppet", () => {
     );
   });
 
+  it("a mouth the check never passed shows as missing and is painted without words", async () => {
+    const generate = vi.spyOn(api, "puppetGenerate").mockResolvedValue(job());
+    vi.spyOn(api, "puppetJob").mockResolvedValue(job());
+    const gap = { ...CLAY, svg: paintedRig("pclay", ["mm", "ee", "eh", "oh", "oo", "fv"]) };
+    vi.mocked(api.puppets).mockResolvedValue({ puppets: [gap], voices: [] });
+    render(<PuppetsScreen />);
+    await screen.findByText("On stage: Clay Pete");
+    editTab();
+    const ah = screen.getByRole("button", { name: /Ah\s*missing/ });
+    expect(ah).toHaveClass("missing");
+    fireEvent.click(ah);
+    expect(screen.getByText(/has no “Ah” mouth/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Paint it" }));
+    await waitFor(() =>
+      expect(generate).toHaveBeenCalledWith("", CLAY.id, "picture", { mouth: "ah" }),
+    );
+  });
+
   it("felt shows only the mouths it has", async () => {
     const felt = { ...CLAY, svg: paintedRig("pclay", ["ee", "eh"]) };
     vi.mocked(api.puppets).mockResolvedValue({ puppets: [felt], voices: [] });
     render(<PuppetsScreen />);
-    await screen.findByText("Clay Pete", { selector: ".pup-name" });
+    await screen.findByText("On stage: Clay Pete");
     editTab();
-    const tiles = [...document.querySelectorAll(".pup-mouth span")].map((e) => e.textContent);
+    const tiles = [...document.querySelectorAll(".pup-mouths button")].map((e) => e.textContent);
     expect(tiles).toEqual(["Rest", "Ee", "Eh"]);
   });
 
@@ -775,7 +796,7 @@ describe("PuppetsScreen editing a painted puppet", () => {
     const generate = vi.spyOn(api, "puppetGenerate").mockResolvedValue(job());
     vi.spyOn(api, "puppetJob").mockResolvedValue(job());
     render(<PuppetsScreen />);
-    await screen.findByText("Clay Pete", { selector: ".pup-name" });
+    await screen.findByText("On stage: Clay Pete");
     editTab();
     fireEvent.click(screen.getByRole("button", { name: /Move the mouth/ }));
     const layer = screen.getByLabelText("Drag a box where the mouth should be");
@@ -803,7 +824,7 @@ describe("PuppetsScreen editing a painted puppet", () => {
     const generate = vi.spyOn(api, "puppetGenerate").mockResolvedValue(job());
     vi.spyOn(api, "puppetJob").mockResolvedValue(job());
     render(<PuppetsScreen />);
-    await screen.findByText("Clay Pete", { selector: ".pup-name" });
+    await screen.findByText("On stage: Clay Pete");
     editTab();
     fireEvent.change(screen.getByLabelText("What should change about Clay Pete"), {
       target: { value: "add a red hat" },
@@ -819,7 +840,7 @@ describe("PuppetsScreen editing a painted puppet", () => {
       .spyOn(api, "puppetUpdate")
       .mockImplementation(async (_id, change) => ({ ...CLAY, voice: change.voice ?? CLAY.voice }));
     render(<PuppetsScreen />);
-    await screen.findByText("Clay Pete", { selector: ".pup-name" });
+    await screen.findByText("On stage: Clay Pete");
     editTab();
     const voice = screen.getByLabelText("Voice");
     expect([...voice.querySelectorAll("option")].map((o) => o.textContent)).toEqual([
@@ -853,7 +874,7 @@ describe("PuppetsScreen editing a painted puppet", () => {
       .mockResolvedValue(job());
     vi.spyOn(api, "puppetJob").mockResolvedValue(job());
     const first = render(<PuppetsScreen />);
-    await screen.findByText("Clay Pete", { selector: ".pup-name" });
+    await screen.findByText("On stage: Clay Pete");
     editTab();
     fireEvent.click(screen.getByRole("button", { name: /Move the mouth/ }));
     const layer = screen.getByLabelText("Drag a box where the mouth should be");
@@ -868,7 +889,9 @@ describe("PuppetsScreen editing a painted puppet", () => {
 
     vi.mocked(api.puppets).mockResolvedValue({ puppets: [CLAY, v2], voices: [] });
     render(<PuppetsScreen />);
-    fireEvent.click(await screen.findByText("Clay Pete", { selector: ".pup-th span" }));
+    fireEvent.click(
+      (await screen.findAllByText("Clay Pete", { selector: ".pup-th span" })).at(-1) as HTMLElement,
+    );
     fireEvent.click(screen.getByRole("button", { name: /Try again/ }));
     await waitFor(() =>
       expect(generate).toHaveBeenLastCalledWith("", CLAY.id, "picture", {
@@ -890,15 +913,17 @@ describe("PuppetsScreen editing a painted puppet", () => {
       job({ words: "", status: "done", puppet: v2, start_from: CLAY.id }),
     ]);
     render(<PuppetsScreen />);
-    await screen.findByText("Recent tries");
-    fireEvent.click(screen.getByText("Clay Pete", { selector: ".pup-th span" }));
+    await screen.findByText(/^Recent tries/);
+    fireEvent.click(
+      screen.getAllByText("Clay Pete", { selector: ".pup-th span" }).at(-1) as HTMLElement,
+    );
     expect(screen.getByRole("button", { name: /Try again/ })).toBeDisabled();
     expect(screen.getByRole("button", { name: /Keep/ })).not.toBeDisabled();
   });
 
   it("a box too big for a mouth is not taken", async () => {
     render(<PuppetsScreen />);
-    await screen.findByText("Clay Pete", { selector: ".pup-name" });
+    await screen.findByText("On stage: Clay Pete");
     editTab();
     fireEvent.click(screen.getByRole("button", { name: /Move the mouth/ }));
     const layer = screen.getByLabelText("Drag a box where the mouth should be");
@@ -923,16 +948,19 @@ describe("PuppetsScreen editing a painted puppet", () => {
       job({ status: "done", puppet: v2, start_from: CLAY.id }),
     );
     render(<PuppetsScreen />);
-    await screen.findByText("Clay Pete", { selector: ".pup-name" });
+    await screen.findByText("On stage: Clay Pete");
     editTab();
     fireEvent.change(screen.getByLabelText("What should change about Clay Pete"), {
       target: { value: "add a red hat" },
     });
     fireEvent.click(screen.getByRole("button", { name: /^Change$/ }));
-    expect(await screen.findByText("v2 · draft")).toBeInTheDocument();
-    fireEvent.click(screen.getByText("v1"));
+    expect(await screen.findByText(/^v2.*· draft$/)).toBeInTheDocument();
+    fireEvent.click(screen.getByText(/^v1 first draft/));
     expect(screen.queryByText("New")).toBeNull();
-    expect(screen.getByText("v1").closest("button")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText(/^v1 first draft/).closest("button")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
   });
 });
 

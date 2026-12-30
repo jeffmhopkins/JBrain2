@@ -191,7 +191,11 @@ there (owner, 2026-12-30: "I need a separate edit puppet", "need to be able to e
 position too"). The screen splits into New puppet and Edit puppet tabs (DESIGN.md
 "Puppets"): the Look switch (Drawing, Clay, Felt, Cartoon) and Add a photo in New; the change
 line, a grid of mouth close-ups with Repaint, a box dragged on the stage to move the mouth,
-versions, name, and a voice picker with Randomize in Edit. It is marked as a test until the
+versions, name, and a voice picker with Randomize in Edit. A mouth edit that misses only its shape is kept over
+none after up to three paintings, and one that changed the face is left out and shown as
+missing in Edit's mouth grid to paint again. The face's facial hair is read once and named in
+every mouth edit: told only "do not remove a mustache", the edits lost a beard 4 of 4 times,
+and named, kept it 4 of 4 (owner, 2026-12-30: "Lots of repaint and fail"). It is marked as a test until the
 owner has tried it. The first picture mode's few
 puppets (that morning, eyes drawn through a `<pattern>` the fence no longer keeps) are refused
 on read and drop from the list; they were test drafts, and painting again remakes them.

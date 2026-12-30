@@ -1,28 +1,43 @@
 /* Puppets — the talking presenters (PuppetsScreen.tsx; mock docs/mocks/puppets/e-generate).
-   Steel for actions like Cast; a drawing not kept yet wears violet, the screen's one accent
-   for "made just now". */
+   Laid out as the approved mock (artifact "Puppets", 2026-12-30): New / Edit tabs on top, each
+   section under a small caps label in a surface card. Violet is the making accent: Generate,
+   Keep, Change, Repaint, the picked look and mouth, and the New chip on a draft. */
 
 .pup-screen {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
 }
 .pup-screen > * {
   flex: none;
 }
+/* The tabs: the one segmented bar (DESIGN.md "Segmented control"), full width. */
+.pup-tabs {
+  align-self: stretch;
+}
 .pup-stage {
   position: relative;
-  aspect-ratio: 520 / 470;
+  aspect-ratio: 10 / 7;
   border-radius: var(--r-card);
   overflow: hidden;
   border: 1px solid var(--border);
-  background: var(--surface-2);
+  background: var(--surface);
 }
 .pup-svg,
 .pup-svg svg {
   display: block;
   width: 100%;
   height: 100%;
+}
+.pup-onstage {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: var(--bg);
+  font-size: 12px;
+  color: var(--text-2);
 }
 .pup-empty {
   margin: 0;
@@ -64,109 +79,231 @@
   gap: 10px;
 }
 .pup-name {
-  flex: 1;
   min-width: 0;
-  font-size: 22px;
+  font-size: 18px;
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.pup-row > .pup-round,
+.pup-row > .pup-play {
+  margin-left: auto;
+}
 .pup-chip {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 10px;
-  border-radius: var(--r-pill);
+  padding: 2px 8px;
+  border-radius: 6px;
   border: 1px solid var(--border);
-  font-size: var(--fs-micro);
+  font-size: 12px;
   color: var(--text-2);
+  white-space: nowrap;
 }
 .pup-chip-new {
   background: var(--violet-tint);
   color: var(--violet-text);
   border-color: transparent;
 }
+.pup-round {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
 .pup-say,
-.pup-gen,
-.pup-gen-row,
 .pup-actions,
-.pup-move-row {
+.pup-pair,
+.pup-voice {
   display: flex;
   gap: 8px;
 }
 .pup-say input,
-.pup-say select,
-.pup-gen textarea {
+.pup-field input,
+.pup-voice select {
   flex: 1;
   min-width: 0;
   min-height: 44px;
   padding: 10px 12px;
-  background: var(--surface-2);
+  background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--r-input);
+  border-radius: 10px;
   font: inherit;
   font-size: 16px;
   color: var(--text);
 }
-.pup-gen textarea {
-  min-height: 76px;
-  resize: none;
-}
 .pup-say input::placeholder,
-.pup-gen textarea::placeholder {
+.pup-card-input textarea::placeholder {
   color: var(--text-3);
 }
 .pup-primary,
-.pup-ghost {
+.pup-ghost,
+.pup-accent {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
   min-height: 44px;
   padding: 0 16px;
-  border-radius: var(--r-input);
+  border-radius: 10px;
   font: inherit;
-  font-weight: 600;
+  font-size: 15px;
 }
 .pup-primary {
   background: var(--steel-tint);
   color: var(--steel-text);
   border: 1px solid var(--steel);
+  font-weight: 600;
 }
 .pup-ghost {
-  background: transparent;
-  color: var(--text-2);
+  background: var(--surface);
+  color: var(--text);
   border: 1px solid var(--border);
 }
+.pup-accent {
+  background: var(--violet);
+  color: var(--bg);
+  border: 1px solid var(--violet);
+  font-weight: 600;
+}
 .pup-primary:disabled,
-.pup-ghost:disabled {
+.pup-ghost:disabled,
+.pup-accent:disabled {
   opacity: 0.5;
 }
 .pup-play {
   min-width: 44px;
   padding: 0 12px;
 }
-.pup-gen {
+.pup-actions > * {
+  flex: 1;
+  min-height: 52px;
+}
+.pup-wide {
+  width: 100%;
+}
+.pup-danger {
+  color: var(--rose);
+}
+.pup-error {
+  margin: 0;
+  font-size: var(--fs-secondary);
+  color: var(--danger-text);
+}
+/* A section: its small caps label over its parts. */
+.pup-field {
+  display: flex;
   flex-direction: column;
+  gap: 6px;
+  min-width: 0;
 }
-.pup-gen-row {
+.pup-pair > .pup-field {
+  flex: 1;
+}
+.pup-label {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+.pup-hint {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--text-2);
+}
+/* The looks: four cards two to a row (four across wrapped their lines on a phone), each its
+   name over what it is. */
+.pup-looks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.pup-looks button {
+  height: 56px;
+  display: flex;
+  flex-direction: column;
   align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border-radius: var(--r-input);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-2);
+  font: inherit;
 }
-.pup-gen-btn {
+.pup-looks b {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+.pup-looks span {
+  font-size: 11px;
+}
+.pup-looks button.on {
+  background: var(--violet-tint);
+  border-color: var(--violet);
+}
+.pup-looks button:disabled {
+  opacity: 0.5;
+}
+/* Words in a card, with the card's own row of actions under them. */
+.pup-card-input {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+}
+.pup-card-input textarea {
+  height: 64px;
+  padding: 2px 4px;
+  resize: none;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+  outline: none;
+}
+.pup-card-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pup-card-row .pup-hint {
+  flex: 1;
+}
+.pup-card-row .pup-accent {
   margin-left: auto;
-  min-width: 120px;
 }
-/* The file input sits inside its label, out of sight: the label is the button. */
+/* The file input sits inside its label, out of sight: the dashed label is the button. */
+.pup-attach {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px dashed var(--text-3);
+  font-size: 14px;
+  color: var(--text);
+  cursor: pointer;
+}
 .pup-attach input {
   position: absolute;
   width: 1px;
   height: 1px;
   opacity: 0;
-}
-.pup-attach {
-  position: relative;
-  cursor: pointer;
 }
 .pup-photo {
   min-width: 0;
@@ -188,56 +325,75 @@
   background: transparent;
   color: inherit;
 }
-.pup-link {
-  align-self: flex-start;
-  display: inline-flex;
+.pup-generate {
+  min-height: 52px;
+  border-radius: var(--r-input);
+  font-size: 16px;
+}
+/* "Something off? Edit this draft": a whole row that opens the Edit tab. */
+.pup-row-link {
+  display: flex;
   align-items: center;
-  gap: 6px;
-  min-height: 44px;
-  padding: 0 2px;
-  border: 0;
-  background: transparent;
+  gap: 10px;
+  min-height: 48px;
+  padding: 0 14px;
+  border-radius: var(--r-input);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
   font: inherit;
-  font-size: var(--fs-secondary);
-  color: var(--steel-text);
+  font-size: 15px;
+  text-align: left;
 }
-.pup-link:disabled {
-  opacity: 0.5;
+.pup-row-link span {
+  flex: 1;
 }
-.pup-note {
-  margin: 0;
-  font-size: var(--fs-secondary);
+.pup-row-link svg:last-child {
+  color: var(--text-2);
 }
-/* The Edit tab's mouths: each a close-up of the face with that mouth on, four to a row. */
+/* The mouths: names four to a row, the picked one violet, its panel under them. */
 .pup-mouths {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
 }
-.pup-mouth {
-  padding: 0;
-  border-radius: 12px;
-  overflow: hidden;
+.pup-mouths button {
+  height: 44px;
+  border-radius: 9px;
   border: 1px solid var(--border);
-  background: var(--surface-2);
+  background: var(--surface);
+  color: var(--text);
   font: inherit;
+  font-size: 13px;
 }
-.pup-mouth .pup-svg {
-  aspect-ratio: 1;
-  height: auto;
+.pup-mouths button.on {
+  background: var(--violet-tint);
+  border-color: var(--violet);
 }
-.pup-mouth:disabled {
-  opacity: 1;
-}
-.pup-mouth.on {
-  outline: 2px solid var(--steel);
-  outline-offset: -1px;
-}
-.pup-mouth span {
-  display: block;
-  padding: 3px 6px;
-  font-size: 12px;
+/* A mouth the painter could not make: dashed, so it reads as a gap to fill, not a shape. */
+.pup-mouths button.missing {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border-style: dashed;
   color: var(--text-2);
+  line-height: 1.1;
+}
+.pup-mouths button.missing small {
+  font-size: 10px;
+  color: var(--rose);
+}
+.pup-mouth-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 4px;
+  padding: 10px;
+  border-radius: var(--r-input);
+  border: 1px solid var(--violet);
+  background: var(--surface);
+  font-size: 14px;
 }
 /* Moving the mouth: a layer over the stage the owner drags a box on. */
 .pup-move {
@@ -249,75 +405,78 @@
   cursor: crosshair;
 }
 .pup-move-box {
-  fill: var(--steel-tint);
-  stroke: var(--steel);
+  fill: var(--violet-tint);
+  stroke: var(--violet);
   stroke-width: 3;
   stroke-dasharray: 8 6;
 }
 .pup-move-box.off {
   stroke: var(--rose);
 }
-.pup-move-row {
-  align-items: center;
+.pup-dice {
+  flex: none;
+  width: 44px;
+  padding: 0;
+}
+.pup-versions {
+  display: flex;
   flex-wrap: wrap;
+  gap: 8px;
 }
-.pup-move-row .muted {
-  flex: 1 1 100%;
-  font-size: var(--fs-secondary);
+.pup-versions button {
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 14px;
 }
-.pup-actions > * {
-  flex: 1;
+.pup-versions button.on {
+  border-color: var(--violet);
+  background: var(--violet-tint);
+  color: var(--text);
 }
-.pup-danger {
-  color: var(--rose);
-}
-.pup-error {
-  margin: 0;
-  font-size: var(--fs-secondary);
-  color: var(--danger-text);
-}
-.pup-label {
-  padding: 0 2px;
-  font-size: var(--fs-micro);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-3);
-}
+/* Puppet tiles: a picture square with its name under it, the picked one outlined. */
 .pup-strip {
   display: flex;
-  gap: 8px;
+  gap: 10px;
   overflow-x: auto;
   padding-bottom: 4px;
 }
 .pup-th {
   flex: none;
-  width: 76px;
+  width: 72px;
   padding: 0;
-  border-radius: 12px;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  background: var(--surface-2);
+  border: 0;
+  background: none;
   font: inherit;
-  text-align: left;
+  text-align: center;
   -webkit-touch-callout: none;
   user-select: none;
 }
 .pup-th .pup-svg {
-  height: 68px;
+  height: 72px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--surface);
 }
-.pup-th.on {
-  outline: 2px solid var(--steel);
-  outline-offset: -1px;
+.pup-th.on .pup-svg {
+  border: 2px solid var(--violet);
 }
 .pup-th span {
   display: block;
-  padding: 3px 6px;
+  padding-top: 4px;
   font-size: 11px;
   color: var(--text-2);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.pup-th.on span {
+  color: var(--text);
 }
 /* The chat's puppet cards (agent/views/puppetCard.tsx): the screen's parts in a chat-width
    card, the stage kept short so a card never fills the phone. */
@@ -345,8 +504,8 @@
 .pup-think {
   border: 1px solid var(--border);
   border-radius: var(--r-input);
-  background: var(--surface-2);
-  padding: 8px 12px;
+  background: var(--surface);
+  padding: 12px;
   font-size: var(--fs-secondary);
   color: var(--text-2);
 }
@@ -367,16 +526,27 @@
 .pup-think p {
   margin: 8px 0 0;
 }
+/* Recent tries, folded to one row with a count (mock: "Recent tries (3)"). */
 .pup-tries {
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  padding: 12px;
+  background: var(--surface);
+  font-size: var(--fs-secondary);
+}
+.pup-tries > summary {
+  cursor: pointer;
+  color: var(--text);
+}
+.pup-tries ul {
   list-style: none;
-  margin: 0;
+  margin: 10px 0 0;
   padding: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  font-size: var(--fs-secondary);
 }
-.pup-tries details {
+.pup-tries li details {
   border: 1px solid var(--border);
   border-radius: var(--r-input);
   padding: 8px 12px;
@@ -407,10 +577,4 @@
   font-size: var(--fs-micro);
   line-height: 1.5;
   color: var(--text-2);
-}
-/* Full width: a .seg has no side padding, so a row sized to its labels ran them together
-   ("DrawingPicture", owner's recording 2026-12-30). */
-.pup-mode,
-.pup-tabs {
-  align-self: stretch;
 }
