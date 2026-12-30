@@ -469,6 +469,22 @@ def test_a_mine_records_where_its_ore_trips_start() -> None:
     assert (st.ores, st.ores_from) == ([ore], start)
 
 
+def test_a_home_lost_to_a_blast_stops_it_rather_than_walk_to_an_older_one() -> None:
+    st = r.State()
+    assert r.decide(obs(), st).verb != "stop"
+    assert st.home == HOME["bed"]
+    # The bed put back beside the old spot is the same home.
+    near = {**HOME, "bed": [HOME["bed"][0] + 3, HOME["bed"][1], HOME["bed"][2]]}
+    assert r.decide(obs(home=near), st).verb != "stop"
+    assert st.home == near["bed"]
+    # Blown up: the newest bed left is an old one far away.
+    old = {"bed": [-42, 71, -9], "chests": 1, "chest": [-43, 71, -6]}
+    step = r.decide(obs(home=old), st)
+    assert step.verb == "stop" and "is gone" in step.why
+    # A death is still answered first: the body is respawned, then it stops.
+    assert r.decide(obs(home=old, dead=True), st).verb == "respawn"
+
+
 def test_dying_again_and_again_stops_it() -> None:
     st = r.State()
     for _ in range(r.DEATHS_MAX - 1):

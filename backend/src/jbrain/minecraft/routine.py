@@ -63,6 +63,10 @@ INTERRUPTS_MAX = 10
 # Deaths in one run that stop it: a place where mobs keep killing it (the third box
 # trial, 2026-12-30, died three times in two minutes) is no place to work.
 DEATHS_MAX = 4
+# A bed this far from the one the run began with is another home, not the same one put
+# back: an older bed of the bot's, found once a blast took the newest (the box,
+# 2026-12-30: it walked 200 blocks to one at night and died on the way, four times).
+HOME_MOVED = 16
 # A deposit's failures that every night would repeat (bot.js depositTask).
 CHEST_LASTING = ("needs a chest it placed", "its chest is joined", "the chest's container")
 # The pack's reach for `mine_to` (bot_rules.js MINE_TO_*): an ore past it is refused, so
@@ -109,6 +113,8 @@ class State:
     # Set when a dig cut short underground kept its stair out: the bot retraces it with
     # leave_mine before any walk, which can't climb a stair (the box, 2026-12-30).
     leave: bool = False
+    # The bed the run began with: a bed put back near it is taken as the home.
+    home: list[int] | None = None
     # Set to why when the routine can't go on (the chests are full): it stops.
     halt: str = ""
     # The progress the status route shows.
@@ -194,6 +200,12 @@ def decide(obs: dict[str, Any], st: State, *, winding_down: bool = False) -> Ste
     home = (obs.get("home") or {}).get("bed")
     if not isinstance(home, list) or len(home) != 3:
         return Step("stop", why="the bot has no home: place it a bed first")
+    if (
+        st.home is not None
+        and _dist({"x": home[0], "y": home[1], "z": home[2]}, st.home) > HOME_MOVED
+    ):
+        return Step("stop", why=f"its bed at {st.home} is gone: place it a new one there")
+    st.home = home
     pos = obs.get("pos") or {}
     inv: dict[str, int] = obs.get("inv") or {}
     tick = int((obs.get("time") or {}).get("tick") or 0)

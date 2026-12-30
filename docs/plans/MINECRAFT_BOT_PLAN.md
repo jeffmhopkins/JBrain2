@@ -1079,6 +1079,15 @@ sleep in a bed at all.
     stood on back to its start (`way_out: true` on the answer, which also counts what it
     broke), and the routine's first step after one is `leave_mine`, which walks that way
     out from the spot on it nearest the bot, before any walk.
+  - Sixth trial (same day, with `leave_mine`): five mines broke 461 blocks, and it went
+    home at dusk and fought off two zombies there. Then a creeper blew up the home, bed
+    and chest. The newest bed left on the bot's record was an old one 220 blocks away,
+    so the routine took that as home and walked to it at night; skeletons, spiders and
+    zombies killed it four times on the way, and with nothing picked back up its kit was
+    gone. Now the routine keeps the bed it began with, takes a bed put back within 16
+    blocks as the same home, and stops ("its bed … is gone") at one farther off.
+    Surviving the night at home (a shelter, armor, torches) and picking up its own drops
+    are the gaps this trial showed.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the
