@@ -668,3 +668,15 @@ async def test_an_owner_turn_that_starts_during_the_read_wins_the_place() -> Non
     repo.due = due_then_owner  # type: ignore[method-assign]
     assert not await lane.tick(OWNER, "owner-pid", now=NOW)
     assert repo.claimed == []
+
+
+async def test_a_running_widget_helper_holds_the_lane() -> None:
+    """Helpers and future tasks take turns: one unattended model run at a time box-wide."""
+    repo = Repo([_task("a")])
+    busy = {"helper": True}
+    lane, *_ = _lane(repo, also_busy=lambda: busy["helper"])
+    assert not await lane.tick(OWNER, "owner-pid", now=NOW)
+    assert repo.claimed == []
+    busy["helper"] = False
+    assert await lane.tick(OWNER, "owner-pid", now=NOW)
+    await _settle(lane)

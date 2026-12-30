@@ -30,7 +30,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import structlog
 
-from jbrain.agent import host_throttle, widgetschedule
+from jbrain.agent import host_throttle, widgetresearch, widgetschedule
 from jbrain.agent.briefs import FEED_TAG, neutralize_boundary
 from jbrain.agent.chat_images import (
     ImageTooLarge,
@@ -201,11 +201,36 @@ def approval_view(
             # The words a watch would push to the owner's phone, slots and all: in the digest.
             "alert_template": widget.asked_alert_template,
             "alert_hold": widget.asked_alert_hold,
+            # The research helper's block word for word (what it looks for and the shape it
+            # hands back), with its limits: in the digest too.
+            "research": _research_view(widget.asked_research),
             "digest": widget.digest,
             "reason": reason,
             **({"outside": outside} if outside else {}),
         },
     )
+
+
+def _helper_note(widget: Widget) -> str:
+    if widget.research is None:
+        return ""
+    if widget.schedule is None:
+        return (
+            " Its research helper runs on the widget's schedule, and it has none yet: set one with"
+            " widget schedule."
+        )
+    return " Its research helper runs on the widget's schedule, before each run."
+
+
+def _research_view(block: dict[str, object] | None) -> dict[str, object] | None:
+    spec = widgetresearch.stored(block)
+    if spec is None:
+        return None
+    return {
+        **spec.stored(),
+        "steps": widgetresearch.MAX_STEPS,
+        "minutes": widgetresearch.WALL_SECONDS // 60,
+    }
 
 
 @dataclass(frozen=True)
@@ -579,7 +604,13 @@ class WidgetRunner:
         except WidgetRefused as exc:
             return _Executed(error=str(exc), stage="box")
         shelf = {f.source.name: f.body for f in fetched}
-        shelf[META_FILE] = _meta(widget, fetched)
+        shelf[META_FILE] = _meta(widget, fetched, started)
+        research = widgetresearch.stored(widget.research)
+        if research is not None:
+            # The helper's newest result, read like any fetched body: the run stays LLM-free.
+            shelf[research.name] = widgetresearch.shelf_file(
+                research, widget.research_snapshot, started
+            )
         shelf[CONTROLS_FILE] = json.dumps({"inputs": code_values, "action": action}).encode()
         return shelf, started.isoformat() if fetched else None
 
@@ -919,10 +950,15 @@ def _fetched_meta(shelf: dict[str, bytes]) -> dict[str, dict[str, object]]:
     return {str(k): dict(v) for k, v in sources.items() if isinstance(v, dict)}
 
 
-def _meta(widget: Widget, fetched: list[Fetched]) -> bytes:
-    return json.dumps(
-        {"widget": widget.name, "sources": {f.source.name: f.meta for f in fetched}}, indent=1
-    ).encode()
+def _meta(widget: Widget, fetched: list[Fetched], now: datetime) -> bytes:
+    body: dict[str, object] = {
+        "widget": widget.name,
+        "sources": {f.source.name: f.meta for f in fetched},
+    }
+    research = widgetresearch.stored(widget.research)
+    if research is not None:
+        body |= widgetresearch.meta_facts(research, widget.research_snapshot, now)
+    return json.dumps(body, indent=1).encode()
 
 
 def card_view(widget: Widget, ran: WidgetRun, ran_at: datetime) -> ViewPayload | None:
@@ -998,6 +1034,7 @@ _ASKED_WHAT: Final = {
     "alert": "new alert words",
     "code": "new code (it is watched)",
     "hold": "new alert hold (it is watched)",
+    "research": "research helper",
 }
 
 
@@ -1557,6 +1594,11 @@ def build_widget_handlers(
             )
             spec = widgetschedule.stored(w.schedule)
             runs = f"; runs {spec.words()} ({spec.tz})" if spec is not None else ""
+            helper = widgetresearch.stored(w.research)
+            if helper is not None:
+                runs += f"; its helper researches {helper.name}" + (
+                    "" if spec is not None else " (no schedule yet, so it never runs)"
+                )
             lines.append(
                 f"- {w.name}: {len(w.sources)} source(s) from {_hosts(w.sources)}"
                 f"{', pad' if w.pad else ''}{_files_note(w.files)}; {state}{runs}{knobs}{last}"
@@ -1593,6 +1635,11 @@ def build_widget_handlers(
         alert_template = check_alert_template(arguments.get("alert_template"))
         alert_hold = check_hold(arguments.get("alert_hold"))
         title = check_title(arguments.get("title"))
+        allowed = await repo.named(scoped, session_id, name)
+        try:
+            research = await _research_of(arguments.get("research"), allowed, scoped, domain)
+        except widgetresearch.ResearchError as exc:
+            return ToolOutput(f"research: {exc}", result_brief="refused")
         if arguments.get("sources") and not holds_web(ctx):
             return ToolOutput(
                 "This chat has no internet, so a widget here takes no sources: save it without"
@@ -1611,7 +1658,13 @@ def build_widget_handlers(
         # Decided before the try: what the try reads comes from feeds, and must not turn a
         # clean owner turn's save into an ask.
         outright = may_save(ctx)
-        allowed = await repo.named(scoped, session_id, name)
+        if research is not None and research["name"] in {s.name for s in sources} | {
+            f.name for f in files
+        }:
+            return ToolOutput(
+                f"research: {research['name']} is already a source or file name; give it its own.",
+                result_brief="refused",
+            )
         candidate = Widget(
             id=allowed.id if allowed is not None else "",
             session_id=session_id,
@@ -1624,6 +1677,8 @@ def build_widget_handlers(
             controls=controls,
             control_values=dict(allowed.control_values) if allowed is not None else {},
             files=files,
+            research=research,
+            research_snapshot=allowed.research_snapshot if allowed is not None else None,
         )
         tried = await runner.dry_run(ctx, scoped, candidate, allowed)
         if tried.error is not None:
@@ -1661,6 +1716,7 @@ def build_widget_handlers(
             alert_hold=alert_hold,
             files=files,
             title=title,
+            research=research,
         )
         widget = saved.widget
         renamed = (
@@ -1682,7 +1738,7 @@ def build_widget_handlers(
                 f"Saved the widget {widget.name}: {len(widget.sources)} source(s) from"
                 f" {_hosts(widget.sources)}{_files_note(widget.files)}.{checked} Run it with"
                 f" widget run name={widget.name}, now and whenever the card should be"
-                f" current.{waits}{renamed}",
+                f" current.{waits}{renamed}{_helper_note(widget)}",
                 result_brief="saved",
             )
         outside = ""
@@ -1715,5 +1771,26 @@ def build_widget_handlers(
             ),
             result_brief="asked",
         )
+
+    async def _research_of(
+        raw: object, allowed: Widget | None, scoped: SessionContext, domain: str
+    ) -> dict[str, object] | None:
+        """The block the save sets: the widget's own when the save names none (a re-save of
+        its code keeps its helper), none for "none", else a checked new one within the box's
+        limit of helpers."""
+        if raw is None:
+            return allowed.asked_research if allowed is not None else None
+        if raw == "none":
+            return None
+        block = widgetresearch.parse(raw, domain=domain).stored()
+        had = allowed is not None and allowed.asked_research is not None
+        if not had:
+            others = await repo.helpers(scoped, besides=allowed.id if allowed else None)
+            if others >= widgetresearch.MAX_HELPERS:
+                raise widgetresearch.ResearchError(
+                    f"{others} of {widgetresearch.MAX_HELPERS} widget helpers are set on this box;"
+                    ' remove one first (save that widget with research: "none").'
+                )
+        return block
 
     return {"widget": widget_tool}

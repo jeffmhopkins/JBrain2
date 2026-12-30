@@ -1,6 +1,6 @@
 # Widget helpers: a widget with its own sub-agent that researches and builds for it
 
-> **Status:** In progress · **Last verified:** 2026-12-30 · **Waves:** W1✅ W2 (W2a✅ W2b◻️ W2c◻️) W3◻️ W4◻️ W5◻️
+> **Status:** In progress · **Last verified:** 2026-12-30 · **Waves:** W1✅ W2 (W2a✅ W2b✅ W2c◻️) W3◻️ W4◻️ W5◻️
 
 The owner asked on 2026-12-30: "a widget might be able to include a sub agent task... so it can
 research and do things for the widget", then for a dedicated agent to research "the best way to
@@ -97,6 +97,28 @@ using `tasks/schedule.py`'s `ScheduleSpec` and `next_run_after`.
 - **The incident's widget** works every morning with W1's feed and a 7:00 schedule, no helper.
 
 ## 3. The helper's first job: research (W2 and W3)
+
+**As built in W2b** (`agent/widgetresearch.py`, `agent/widgethelper.py`, migration 0433), where
+it differs from the design below:
+
+- **The snapshot lives on the row** (`chat_widgets.research_snapshot`, JSONB with a 128 kB
+  CHECK), not in a blob: at most 10 rows of 12 short fields, under the widget's own firewall
+  with no blob-ref plumbing. The fill's reasoning is kept there too, to be read after its run.
+- **Taking turns with future tasks is a check on each side**, not a shared lane repo: the
+  future-task lane's `also_busy` reads the helper runner's `running`, and the helper's `why_not`
+  reads the lane's, the night hold, and the two free places. Nothing awaits between the checks
+  and the claim, so one unattended model run of either kind runs at a time.
+- **It runs inside the widget's scheduled slot** in the watch lane, before the closing run. A
+  helper that can't start then is skipped, and the closing run reads the last good snapshot,
+  which `meta.json` marks stale. **Update now** is `POST /api/agent/widgets/{id}/research`, at
+  most every 15 minutes, 409 with the box's reason when it can't start.
+- **10 steps** (the shared step cap, the persona's multiplier set to 1) and 6 minutes.
+- **The helper's chat** is made on the first run (`research_session_id`), is a child of the
+  widget's chat with no memory, and is deleted with the widget. Trimming it to the last 14 runs
+  lands with the Helper tab (W2c).
+- **`agent` mode in `general` chats only**: a block in a health, finance or location chat is
+  refused until W3's `fixed` mode, so no searching model runs inside a firewall. A re-save that
+  names no `research` keeps the block; `research: "none"` removes it (asked like a source).
 
 Order: W2 builds schedules and `agent` mode for `general` widgets (the owner's default); W3
 adds `fixed` mode, which is what health, finance and location widgets get, and the copies.

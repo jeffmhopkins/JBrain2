@@ -972,7 +972,11 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   seeded as having read outside text; `widget schedule` runs it daily, weekdays or on chosen
   weekdays at 1 to 4 local times for good (columns of `chat_widgets`, claimed by the same lane,
   set only in the owner's own clean turn or from his card; its alert pushes once, never a wake;
-  `../plans/WIDGET_HELPERS_PLAN.md` §2); every save is first tried once on fresh copies of its
+  `../plans/WIDGET_HELPERS_PLAN.md` §2); a widget in an everyday chat may declare a `research`
+  helper, approved like a source: on its schedule a `research` sub-agent narrowed to the web runs
+  in the widget's own helper chat (taking turns with future tasks, one at a time), one tool-less
+  fill writes the declared typed rows, each citing a page the run reached, and the code reads
+  them as one more file (`agent/widgethelper.py`, §3); every save is first tried once on fresh copies of its
   sources, new addresses included, and refused if a new address or its code fails; a widget may read up to 5 of the
   chat's own files (`files`, asked like the pad); the owner's answer on an ask card reaches
   jerv's next turn as a data-framed line; `chat_widgets`, `../plans/WIDGETS_PLAN.md`), and

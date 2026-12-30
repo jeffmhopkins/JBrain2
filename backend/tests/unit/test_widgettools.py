@@ -413,6 +413,7 @@ class FakeRepo:
             proposed_sources=kw["sources"] if before and not outright else None,
             files=kw.get("files", ()),
             title=kw.get("title"),
+            research=kw.get("research"),
         )
         if before and not outright:
             w = replace(w, sources=before.sources, controls=before.controls)
@@ -441,6 +442,9 @@ class FakeRepo:
             next_run_at=schedule.next_after(now) if schedule is not None else None,
         )
         return self.widgets[w.name]
+
+    async def helpers(self, ctx, *, besides=None):  # type: ignore[no-untyped-def]
+        return getattr(self, "helper_count", 0)
 
     async def claim_scheduled(self, ctx, *, now, limit, skip):  # type: ignore[no-untyped-def]
         got = [d for d in getattr(self, "due", []) if d[0].id not in skip][:limit]
@@ -2399,3 +2403,107 @@ async def test_a_schedule_that_cant_be_kept_says_why(
     out = await _tool(repo)({"action": "schedule", "name": "morning-stocks", **args}, _ctx())
     assert isinstance(out, ToolOutput) and out.result_brief == "refused" and why in out
     assert repo.widgets["morning-stocks"].schedule is None
+
+
+# --- research helpers (WIDGET_HELPERS_PLAN.md §3) --------------------------------------------
+
+RESEARCH = {
+    "name": "outlook.json",
+    "brief": "Today's top stories about NVDA",
+    "fields": [{"key": "headline", "type": "string", "max": 100}],
+    "rows": 3,
+}
+
+
+async def test_a_save_with_a_helper_keeps_its_block_and_hands_the_try_the_file(
+    owners_turn: None,
+) -> None:
+    repo = FakeRepo()
+    sandbox = FakeSandbox()
+    tool = _tool(repo, _runner(repo, sandbox=sandbox))
+    base = {"action": "save", "name": "stocks", "sources": [], "code": "print(1)"}
+    out = await tool({**base, "research": RESEARCH}, _ctx())
+    assert isinstance(out, ToolOutput) and out.result_brief == "saved"
+    assert "has none yet: set one with widget schedule" in out
+    stored = repo.saved[-1]["research"]
+    assert stored["name"] == "outlook.json" and stored["mode"] == "agent"
+    # The try ran with the research file beside the sources: empty until the helper has run.
+    files = sandbox.calls[-1]["artifacts"]
+    assert json.loads(files["outlook.json"])["items"] == []
+    meta = json.loads(files["meta.json"])
+    assert meta["research_missing"] is True and meta["stale"] is True
+    # A re-save that names no research keeps it; "none" removes it.
+    await tool(base, _ctx())
+    assert repo.saved[-1]["research"] == stored
+    await tool({**base, "research": "none"}, _ctx())
+    assert repo.saved[-1]["research"] is None
+    listed = await tool({"action": "list"}, _ctx())
+    assert "helper" not in listed
+
+
+async def test_a_helper_is_refused_where_it_cant_run_yet_or_the_box_is_full(
+    owners_turn: None,
+) -> None:
+    repo = FakeRepo()
+    tool = _tool(repo)
+    base = {"action": "save", "name": "stocks", "sources": [], "code": "print(1)"}
+
+    async def health_chat(ctx, session_id):  # type: ignore[no-untyped-def]
+        return (ctx, "health")
+
+    repo.chat = health_chat  # type: ignore[method-assign]
+    out = await tool({**base, "research": RESEARCH}, _ctx())
+    assert (
+        isinstance(out, ToolOutput) and out.result_brief == "refused" and "isn't available" in out
+    )
+    repo = FakeRepo()
+    repo.helper_count = 8  # type: ignore[attr-defined]
+    full = await _tool(repo)({**base, "research": RESEARCH}, _ctx())
+    assert isinstance(full, ToolOutput) and "8 of 8 widget helpers" in full
+    clash = await _tool(FakeRepo())(
+        {
+            **base,
+            "research": {**RESEARCH, "name": "near.json"},
+            "sources": [{"name": "near.json", "url": FEED}],
+        },
+        _ctx(),
+    )
+    assert isinstance(clash, ToolOutput) and "already a source or file name" in clash
+    bad = await _tool(FakeRepo())({**base, "research": {**RESEARCH, "rows": 50}}, _ctx())
+    assert isinstance(bad, ToolOutput) and "rows is 1 to 10" in bad
+
+
+async def test_a_helper_from_outside_text_is_asked_and_its_card_shows_the_block(
+    owners_turn: None,
+) -> None:
+    repo = FakeRepo()
+    tool = _tool(repo)
+    out = await tool(
+        {
+            "action": "save",
+            "name": "stocks",
+            "sources": [],
+            "code": "print(1)",
+            "research": RESEARCH,
+        },
+        _ctx(outside_reads=["web_fetch"]),
+    )
+    assert isinstance(out, ToolOutput) and out.result_brief == "asked"
+    card = out.view.data  # type: ignore[union-attr]
+    assert card["research"]["brief"] == "Today's top stories about NVDA"
+    assert card["research"]["steps"] == 10 and card["research"]["minutes"] == 6
+
+
+def test_the_block_is_bound_into_the_allow() -> None:
+    plain = _widget()
+    helped = replace(plain, research=dict(RESEARCH))
+    assert plain.digest != helped.digest
+    # The same block in another key order is the same digest (jsonb reorders keys).
+    shuffled = replace(plain, research=dict(reversed(list(RESEARCH.items()))))
+    assert shuffled.digest == helped.digest
+    # An ask's block is what the card binds, and "no block" is a value it can carry.
+    asked = replace(helped, proposed_sources=plain.sources, proposed_research={"research": None})
+    assert (
+        asked.asked_research is None
+        and asked.digest == replace(plain, proposed_sources=plain.sources).digest
+    )

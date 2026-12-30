@@ -1,0 +1,328 @@
+"""A widget's research helper at work (WIDGET_HELPERS_PLAN.md §3.2-3.6, W2b): one sub-agent run in
+the widget's own helper chat, then one tool-less fill into the widget's declared shape, then the
+snapshot its code reads.
+
+The run is the `research` persona narrowed to the web (`HELPER_TOOLS`), with no pad, files,
+control values, transcript, memory or location: its only input is the approved block, framed by
+`prompts/widget_research_frame.prompt`. It runs in a child session of the widget's chat (*Stock
+card's helper*), never in the chat itself, so the owner can keep talking there; each run is a
+run of that child, so it streams live to whoever opens it and its steps and reasoning stay to be
+read after.
+
+Helper runs take turns with future tasks: one model run of either kind at a time, only with two
+places free under the box's turn cap, and none under jmolt's night hold (`why_not`). A run that
+can't start is skipped, and the widget's closing run draws from the last good snapshot, which the
+code sees as stale. A failed fill gets one repair call; a second failure keeps the old snapshot.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import TYPE_CHECKING, Final
+
+import structlog
+
+from jbrain import model_calls
+from jbrain.agent import widgetresearch
+from jbrain.agent.agents import AgentProfile, agent_for
+from jbrain.agent.briefs import FEED_TAG, neutralize_boundary
+from jbrain.agent.live_turn import _LiveTurn, counts_toward_agent_cap
+from jbrain.agent.run_bus import RunBus, announce
+from jbrain.agent.session import read_context
+from jbrain.agent.transcript_accumulator import TranscriptAccumulator
+from jbrain.agent.widgetresearch import FillError, Page, Research
+from jbrain.agent.widgets import Widget, WidgetRepo
+from jbrain.db.session import SessionContext
+from jbrain.llm import UserMessage
+from jbrain.llm.promptfile import load_prompt
+
+if TYPE_CHECKING:
+    from jbrain.agent.runlog import AgentRunLog
+    from jbrain.agent.session import AgentSessionRepo
+    from jbrain.agent.transcript_store import AgentTranscript
+    from jbrain.llm.router import LlmRouter
+    from jbrain.settings_store import SqlSettingsStore
+    from jbrain.tasks.runner import LoopTurnExecutor
+
+log = structlog.get_logger()
+
+HELPER_AGENT: Final = "research"
+HELPER_TOOLS: Final = frozenset({"web_search", "web_fetch", "news", "current_time"})
+FILL_TASK: Final = "widget.research_fill"
+# Places that must be free under the turn cap before a helper starts, as for a future task.
+FREE_PLACES: Final = 2
+FINDINGS_CHARS: Final = 12_000
+FILL_MAX_TOKENS: Final = 4_000
+
+_FRAME = load_prompt(Path(__file__).parent / "prompts" / "widget_research_frame.prompt")
+_FILL = load_prompt(Path(__file__).parent / "widget_research_fill.prompt")
+
+
+def helper_profile() -> AgentProfile:
+    """The research persona narrowed to the web, at the shared step cap, with no extra grants."""
+    return replace(
+        agent_for(HELPER_AGENT), tools=HELPER_TOOLS, extra_tools=frozenset(), budget_multiplier=1
+    )
+
+
+def frame(widget: Widget, research: Research) -> str:
+    queries = "; ".join(research.queries) if research.queries else "none given"
+    return _FRAME.render(
+        title=widget.shown_title,
+        brief=research.brief,
+        shape=widgetresearch.shape_words(research),
+        rows=research.rows,
+        queries=queries,
+    )
+
+
+def fill_text(research: Research, findings: str, pages: list[Page], problem: str = "") -> str:
+    fenced = neutralize_boundary(findings[:FINDINGS_CHARS])
+    listed = neutralize_boundary(widgetresearch.numbered(pages))
+    redo = f"\nThe last fill was refused: {problem} Fix it.\n" if problem else ""
+    return (
+        f"What the widget needs: {research.brief}\n"
+        f"Rows: at most {research.rows}. Each row: {widgetresearch.shape_words(research)}.\n"
+        f'<{FEED_TAG} kind="findings">\n{fenced}\n</{FEED_TAG}>\n'
+        f'<{FEED_TAG} kind="pages">\n{listed}\n</{FEED_TAG}>{redo}'
+    )
+
+
+@dataclass
+class ResearchRunner:
+    widgets: WidgetRepo
+    sessions: AgentSessionRepo
+    executor: LoopTurnExecutor
+    runlog: AgentRunLog
+    transcript: AgentTranscript
+    router: LlmRouter
+    live_turns: dict[str, object]
+    max_concurrent: int = 4
+    settings_store: SqlSettingsStore | None = None
+    # Whether a future task's turn is running: the two kinds take turns.
+    tasks_running: Callable[[], bool] = lambda: False
+    runs: RunBus | None = None
+    clock: Callable[[], datetime] = lambda: datetime.now(UTC)
+    _busy: bool = False
+
+    @property
+    def running(self) -> bool:
+        return self._busy
+
+    def _free_places(self) -> int:
+        live = sum(1 for lt in self.live_turns.values() if counts_toward_agent_cap(lt))
+        return self.max_concurrent - live
+
+    async def why_not(self, owner_ctx: SessionContext) -> str | None:
+        """Why a helper can't start now, in the box's words, or None when it can. The hold is
+        read first: nothing awaits after the in-process checks, so a caller that sets `_busy`
+        on None knows no future task started in between."""
+        store = self.settings_store
+        if store is not None:
+            with contextlib.suppress(Exception):
+                if await store.night_hold_names(owner_ctx):
+                    return "the night hold is on"
+        if self._busy:
+            return "another widget's helper is running"
+        if self.tasks_running():
+            return "a future task is running"
+        if self._free_places() < FREE_PLACES:
+            return "the box is busy with chats"
+        return None
+
+    async def research(
+        self,
+        owner_ctx: SessionContext,
+        scoped: SessionContext,
+        widget: Widget,
+        *,
+        tz: str | None = None,
+    ) -> str:
+        """Run the widget's helper once and keep what it found: `done`, `failed`, `none` (no
+        block), or `deferred` (it couldn't start now)."""
+        spec = widgetresearch.stored(widget.research)
+        if spec is None:
+            return "none"
+        if await self.why_not(owner_ctx) is not None:
+            return "deferred"
+        # Taken before the first await below, so a second caller sees it.
+        self._busy = True
+        try:
+            return await self._research(owner_ctx, scoped, widget, spec, tz)
+        finally:
+            self._busy = False
+
+    async def _research(
+        self,
+        owner_ctx: SessionContext,
+        scoped: SessionContext,
+        widget: Widget,
+        spec: Research,
+        tz: str | None,
+    ) -> str:
+        pid = owner_ctx.principal_id
+        child, scopes = await self._helper_session(owner_ctx, widget)
+        profile = helper_profile()
+        run_id = await self.runlog.start(
+            owner_ctx, session_id=child, prompt_version=profile.version
+        )
+        live = _LiveTurn(session_id=child)
+        self.live_turns[run_id] = live
+        announce(self.runs, pid, child, run_id, "started")
+        acc = TranscriptAccumulator()
+        live.acc = acc
+        asked = frame(widget, spec)
+        status, stop_reason, steps, cost = "error", "error", 0, 0
+        error: str | None = None
+        findings, tools, reasoning = "", [], ""
+        try:
+            with contextlib.suppress(Exception):
+                await self.transcript.record_user(
+                    owner_ctx, session_id=child, run_id=run_id, user_text=asked
+                )
+            with model_calls.about(
+                activity=model_calls.JOBS,
+                kind="Widget",
+                ref=f"widget:{widget.id}",
+                purpose=f"Researching for {widget.shown_title}",
+            ):
+                async with asyncio.timeout(widgetresearch.WALL_SECONDS):
+                    executed = await self.executor.run_turn(
+                        profile=profile,
+                        read_ctx=read_context(pid, scopes),
+                        read_scopes=scopes,
+                        conversation=[UserMessage(text=asked)],
+                        timezone=tz,
+                        recorder=self.runlog.bound(owner_ctx, run_id),
+                        agent_session_id=child,
+                        acc=acc,
+                        on_event=lambda ev: live.emit(f"data: {ev.model_dump_json()}\n\n".encode()),
+                        root_tree=True,
+                    )
+            findings, tools, reasoning = executed.result.text, executed.tools, executed.reasoning
+            status, stop_reason = "done", executed.result.stop_reason
+            steps, cost = executed.result.steps, executed.result.cost_tokens
+        except TimeoutError:
+            error, stop_reason = "the helper ran past its time", "timeout"
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 — a failed run keeps the old snapshot
+            log.warning("widget.research_failed", widget_id=widget.id, error=repr(exc))
+            error = "the helper's run failed"
+        finally:
+            if not tools:
+                findings, tools, reasoning = acc.answer_text, acc.tool_steps(), acc.reasoning_text
+            with contextlib.suppress(Exception):
+                await self.transcript.record_answer(
+                    owner_ctx,
+                    session_id=child,
+                    run_id=run_id,
+                    assistant_text=findings,
+                    tools=tools,
+                    reasoning=reasoning,
+                )
+            live.done = True
+            live.finish()
+            self.live_turns.pop(run_id, None)
+            announce(self.runs, pid, child, run_id, "ended")
+            with contextlib.suppress(Exception):
+                await self.runlog.finish(
+                    owner_ctx,
+                    run_id,
+                    status=status,
+                    stop_reason=stop_reason,
+                    step_count=steps,
+                    cost_tokens=cost,
+                )
+        now = self.clock()
+        if error is None:
+            pages = widgetresearch.gathered(tools)
+            if not pages:
+                error = "the helper read no pages"
+            else:
+                try:
+                    filled, thought = await self._fill(widget, spec, findings, pages)
+                except FillError as exc:
+                    error = f"the fill was refused twice: {exc}"
+                except Exception as exc:  # noqa: BLE001 — a failed fill keeps the old snapshot
+                    log.warning("widget.research_fill_failed", widget_id=widget.id, error=repr(exc))
+                    error = "the fill call failed"
+                else:
+                    snap = widgetresearch.snapshot(filled, now=now, run_id=run_id)
+                    # The fill's thinking, kept with its run to be read after it ended: it was
+                    # never streamed, so it is never shown as if live.
+                    snap["fill_reasoning"] = thought[: widgetresearch.FILL_REASONING_CHARS]
+                    await self.widgets.record_research(
+                        scoped, widget.id, snap, helper_session_id=child
+                    )
+                    return "done"
+        await self.widgets.record_research(
+            scoped,
+            widget.id,
+            widgetresearch.failed_snapshot(
+                widget.research_snapshot, now=now, run_id=run_id, error=error
+            ),
+            helper_session_id=child,
+        )
+        return "failed"
+
+    async def _fill(
+        self, widget: Widget, spec: Research, findings: str, pages: list[Page]
+    ) -> tuple[widgetresearch.Filled, str]:
+        """One tool-less call into the widget's shape, checked by the box; one repair. With the
+        call's own reasoning, when its model splits one out."""
+        schema = widgetresearch.fill_schema(spec)
+        problem = ""
+        for attempt in range(2):
+            with model_calls.about(
+                activity=model_calls.JOBS,
+                kind="Widget",
+                ref=f"widget:{widget.id}",
+                purpose=f"Filling {widget.shown_title}'s research",
+            ):
+                result = await self.router.complete(
+                    FILL_TASK,
+                    system=_FILL.render(),
+                    user_text=fill_text(spec, findings, pages, problem),
+                    json_schema=schema,
+                    max_tokens=FILL_MAX_TOKENS,
+                )
+            parsed = result.parsed
+            if parsed is None and result.text:
+                with contextlib.suppress(ValueError):
+                    parsed = json.loads(result.text)
+            try:
+                return widgetresearch.check_fill(spec, parsed, pages), result.reasoning or ""
+            except FillError as exc:
+                if attempt == 1:
+                    raise
+                problem = str(exc)
+        raise AssertionError("unreachable")
+
+    async def _helper_session(
+        self, owner_ctx: SessionContext, widget: Widget
+    ) -> tuple[str, tuple[str, ...]]:
+        """The widget's helper chat (made on its first run) and the scopes it reads under: its
+        widget's chat's own."""
+        parent = await self.sessions.get(owner_ctx, widget.session_id)
+        scopes = tuple(parent.domain_scopes) if parent is not None else ()
+        if widget.research_session_id is not None:
+            found = await self.sessions.get(owner_ctx, widget.research_session_id)
+            if found is not None:
+                return found.id, scopes
+        made = await self.sessions.create(
+            owner_ctx,
+            domain_scopes=scopes,
+            title=f"{widget.shown_title}'s helper"[:120],
+            agent=HELPER_AGENT,
+            parent_session_id=widget.session_id,
+            depth=1,
+            no_memory=True,
+        )
+        return made.id, scopes

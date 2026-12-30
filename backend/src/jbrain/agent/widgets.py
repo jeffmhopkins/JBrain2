@@ -32,7 +32,7 @@ import json
 import re
 import unicodedata
 import uuid
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any, Final, Protocol
@@ -188,6 +188,7 @@ def ask_digest(
     alert_hold: int = 1,
     files: Sequence[WidgetFile] = (),
     title: str | None = None,
+    research: Mapping[str, Any] | None = None,
 ) -> str:
     """What the owner's Allow is bound to: the exact addresses the card showed, with the code,
     the pad flag, the controls (their ranges bound the slots) and the alert words (they reach
@@ -197,8 +198,12 @@ def ask_digest(
     alert must last) is bound only when it is not the default, for the same reason. The chat's
     files a run reads are bound by name and attachment, and only when there are some. So is the
     title, when it has one: it is the title of the owner's push, so a re-save can't rename the
-    widget under the card he is about to allow."""
+    widget under the card he is about to allow. And its research block, when it has one: what
+    the helper searches for and the shape it hands back are his to allow like an address."""
     body: dict[str, Any] = {"sources": [s.as_json() for s in sources], "code": code, "pad": pad}
+    if research:
+        # Keys sorted at every depth: jsonb hands the block back in its own key order.
+        body["research"] = json.loads(json.dumps(dict(research), sort_keys=True))
     if files:
         body["files"] = [[f.name, f.attachment_id] for f in files]
     if alert_template:
@@ -292,6 +297,12 @@ class Widget:
     schedule: dict[str, Any] | None = None
     next_run_at: datetime | None = None
     schedule_failures: int = 0
+    # Its research helper (`agent/widgetresearch.py`): the approved block's stored form; an open
+    # ask's `{"research": block or null}`; the newest result and its facts; the helper's chat.
+    research: dict[str, Any] | None = None
+    proposed_research: dict[str, Any] | None = None
+    research_snapshot: dict[str, Any] | None = None
+    research_session_id: str | None = None
 
     @property
     def shown_title(self) -> str:
@@ -355,6 +366,13 @@ class Widget:
         return self.files
 
     @property
+    def asked_research(self) -> dict[str, Any] | None:
+        """The research block the open ask would give it."""
+        if self.proposed_sources is not None and self.proposed_research is not None:
+            return self.proposed_research.get("research")
+        return self.research
+
+    @property
     def digest(self) -> str:
         """The open ask's digest (or, with none open, the widget's own)."""
         return ask_digest(
@@ -366,6 +384,7 @@ class Widget:
             self.asked_alert_hold,
             self.asked_files,
             self.title,
+            self.asked_research,
         )
 
     @property
@@ -424,6 +443,16 @@ def _widget(row: ChatWidget) -> Widget:
         schedule=dict(row.schedule) if row.schedule is not None else None,
         next_run_at=row.next_run_at,
         schedule_failures=row.schedule_failures or 0,
+        research=dict(row.research) if row.research is not None else None,
+        proposed_research=(
+            dict(row.proposed_research) if row.proposed_research is not None else None
+        ),
+        research_snapshot=(
+            dict(row.research_snapshot) if row.research_snapshot is not None else None
+        ),
+        research_session_id=(
+            str(row.research_session_id) if row.research_session_id is not None else None
+        ),
     )
 
 
@@ -442,6 +471,7 @@ def library_digest(widget: Widget) -> str:
             widget.alert_hold,
             widget.files,
             widget.title,
+            widget.research,
         ),
         "width": widget.width,
         "theme": widget.theme,
@@ -682,6 +712,7 @@ def _clear_ask(row: ChatWidget) -> None:
     row.proposed_controls = row.proposed_pad = row.proposed_alert_template = None
     row.proposed_alert_hold = None
     row.proposed_files = None
+    row.proposed_research = None
 
 
 def change_of(widget: Widget) -> str:
@@ -698,6 +729,8 @@ def change_of(widget: Widget) -> str:
         return "pad"
     if widget.asked_alert_template != widget.alert_template:
         return "alert"
+    if widget.asked_research != widget.research:
+        return "research"
     if widget.asked_code != widget.code:
         return "code"
     if widget.asked_alert_hold != widget.alert_hold:
@@ -854,6 +887,7 @@ class WidgetRepo:
         alert_hold: int = 1,
         files: tuple[WidgetFile, ...] = (),
         title: str | None = None,
+        research: dict[str, Any] | None = None,
     ) -> Saved:
         """Create or re-save the chat's widget `name`. New sources save outright only when
         `outright`; otherwise they become the open ask. The per-chat cap is counted under the
@@ -896,6 +930,7 @@ class WidgetRepo:
                     theme=theme,
                     alert_template=alert_template,
                     alert_hold=alert_hold,
+                    research=research,
                     code_by_owner=outright,
                     approved_at=now if outright else None,
                     approved_by="owner_turn" if outright else None,
@@ -918,6 +953,7 @@ class WidgetRepo:
                 and row.pad == pad
                 and row.alert_template == alert_template
                 and _same_files(_files(row.files), files)
+                and (row.research or None) == research
             )
             row.width, row.theme, row.updated_at = width, theme, now
             title_kept = False
@@ -950,6 +986,7 @@ class WidgetRepo:
                 row.files = kept_files
                 row.code_by_owner = True
                 row.alert_template, row.alert_hold = alert_template, alert_hold
+                row.research = research
                 _clear_ask(row)
                 outcome = "saved"
             elif row.approved_at is not None:
@@ -961,12 +998,16 @@ class WidgetRepo:
                 row.proposed_controls, row.proposed_pad = declared, pad
                 row.proposed_alert_template, row.proposed_alert_hold = alert_template, alert_hold
                 row.proposed_files = kept_files
+                # Wrapped, so "no research" is a value the ask can carry, not "unchanged".
+                row.proposed_research = {"research": research}
                 outcome = "asked"
             else:
                 row.sources, row.code, row.controls, row.pad = listed, code, declared, pad
                 row.files = kept_files
                 row.code_by_owner = outright
                 row.alert_template, row.alert_hold = alert_template, alert_hold
+                row.research = research
+                row.proposed_research = None
                 row.proposed_sources = row.proposed_code = row.proposed_controls = None
                 row.proposed_pad = row.proposed_alert_template = row.proposed_alert_hold = None
                 row.proposed_files = None
@@ -1095,6 +1136,8 @@ class WidgetRepo:
                     row.alert_hold = row.proposed_alert_hold
                 if row.proposed_files is not None:
                     row.files = row.proposed_files
+                if row.proposed_research is not None:
+                    row.research = row.proposed_research.get("research")
             _clear_ask(row)
             row.approved_at, row.approved_by, row.updated_at = now, "owner_card", now
             _note_answer(session, row, "allowed", change, now)
@@ -1281,14 +1324,55 @@ class WidgetRepo:
             )
             return int(got or 0)
 
+    async def helpers(self, ctx: SessionContext, *, besides: str | None = None) -> int:
+        """How many widgets `ctx` can see have a research block, approved or asked for, other
+        than `besides` (the one being saved): the box's limit is counted on this."""
+        query = (
+            select(func.count())
+            .select_from(ChatWidget)
+            .where((ChatWidget.research.is_not(None)) | (ChatWidget.proposed_research.is_not(None)))
+        )
+        if besides is not None:
+            query = query.where(ChatWidget.id != uuid.UUID(besides))
+        async with scoped_session(self._maker, ctx) as session:
+            return int(await session.scalar(query) or 0)
+
+    async def record_research(
+        self,
+        ctx: SessionContext,
+        widget_id: str,
+        snapshot: dict[str, Any],
+        *,
+        helper_session_id: str | None = None,
+    ) -> None:
+        """A research run's result, or its failure with the last good result kept, in one
+        UPDATE, so a crash between the run and the write keeps the old snapshot whole."""
+        values: dict[str, Any] = {"research_snapshot": snapshot}
+        if helper_session_id is not None:
+            values["research_session_id"] = uuid.UUID(helper_session_id)
+        async with scoped_session(self._maker, ctx) as session:
+            await session.execute(
+                update(ChatWidget).where(ChatWidget.id == uuid.UUID(widget_id)).values(**values)
+            )
+
     async def delete(self, ctx: SessionContext, session_id: str, name: str) -> bool:
         async with scoped_session(self._maker, ctx) as session:
-            done = await session.execute(
-                delete(ChatWidget).where(
-                    ChatWidget.session_id == uuid.UUID(session_id), ChatWidget.name == name
+            row = (
+                await session.execute(
+                    delete(ChatWidget)
+                    .where(ChatWidget.session_id == uuid.UUID(session_id), ChatWidget.name == name)
+                    .returning(ChatWidget.id, ChatWidget.research_session_id)
                 )
-            )
-            return bool(done.rowcount)  # type: ignore[attr-defined]
+            ).first()
+        if row is not None and row.research_session_id is not None:
+            # The helper's chat goes with its widget: its runs were that widget's alone.
+            await self._drop_helper(ctx, str(row.research_session_id))
+        return row is not None
+
+    async def _drop_helper(self, ctx: SessionContext, session_id: str) -> None:
+        info = await self._sessions.get(ctx, session_id)
+        if info is not None and info.agent == "research":
+            await self._sessions.delete(ctx, session_id)
 
     async def record_run(
         self,

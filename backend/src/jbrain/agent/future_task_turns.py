@@ -222,6 +222,9 @@ class FutureTaskLane:
     turn_starting: dict[str, float] = field(default_factory=dict)
     max_concurrent: int = 4
     task_holds_chat: Callable[[str], bool] = lambda _sid: False
+    # Whether a widget's research helper is running (`agent/widgethelper.py`): the two kinds of
+    # unattended model run take turns, one at a time box-wide.
+    also_busy: Callable[[], bool] = lambda: False
     notify: NotifyBus | None = None
     runs: RunBus | None = None
     settings_store: SqlSettingsStore | None = None
@@ -276,12 +279,12 @@ class FutureTaskLane:
         await self.repo.expire_asks(owner_ctx, now=now)
         for task in await self.repo.miss_late(owner_ctx, now=now):
             self._ping(f"missed:{task.id}", missed_notification(task))
-        if held or self.running or self._free_places() < FREE_PLACES:
+        if held or self.running or self.also_busy() or self._free_places() < FREE_PLACES:
             return False
         due = await self.repo.due(owner_ctx, now=now)
         # Again after the read's await: an owner turn may have taken a place meanwhile. From
         # here to the reservation in `_start` nothing awaits.
-        if self.running or self._free_places() < FREE_PLACES:
+        if self.running or self.also_busy() or self._free_places() < FREE_PLACES:
             return False
         for first in due:
             sid = first.session_id

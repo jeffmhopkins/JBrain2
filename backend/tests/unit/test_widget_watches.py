@@ -1415,3 +1415,65 @@ async def test_a_crashing_scheduled_run_does_not_take_the_lane_down(
 
     t.lane.run_scheduled = boom  # type: ignore[method-assign]
     await t.lane._scheduled_safe(CTX, t.widgets.widgets["airspace-sweep"], NOW, NOW, None)
+
+
+# --- the research helper on the schedule (WIDGET_HELPERS_PLAN.md §3) -------------------------
+
+
+class FakeResearch:
+    def __init__(self, why: str | None = None) -> None:
+        self.calls: list[str] = []
+        self.why = why
+        self.order: list[str] = []
+
+    async def research(self, ctx, scoped, widget, *, tz=None):  # type: ignore[no-untyped-def]
+        self.calls.append(widget.id)
+        return "done"
+
+    async def why_not(self, ctx):  # type: ignore[no-untyped-def]
+        return self.why
+
+
+HELPED = {
+    "name": "outlook.json",
+    "brief": "news",
+    "fields": [{"key": "h", "type": "string"}],
+}
+
+
+async def test_a_scheduled_run_researches_first_then_runs(
+    persisted: list[dict[str, Any]],  # noqa: F811
+) -> None:
+    t = _lane(_alert_stdout("none"), widget_kw={"research": HELPED})
+    research = FakeResearch()
+    t.lane.research = research  # type: ignore[assignment]
+    widget = t.widgets.widgets["airspace-sweep"]
+    assert await t.lane.run_scheduled(CTX, widget, NOW, now=NOW) == "quiet"
+    assert research.calls == [WID] and len(t.widgets.runs) == 1
+    # A widget with no helper never calls one.
+    plain = _lane(_alert_stdout("none"))
+    plain.lane.research = FakeResearch()  # type: ignore[assignment]
+    await plain.lane.run_scheduled(CTX, plain.widgets.widgets["airspace-sweep"], NOW, now=NOW)
+    assert plain.lane.research.calls == []  # type: ignore[union-attr]
+
+
+async def test_update_now_says_why_not_and_otherwise_starts_in_the_background(
+    persisted: list[dict[str, Any]],  # noqa: F811
+) -> None:
+    t = _lane(_alert_stdout("none"), widget_kw={"research": HELPED})
+    widget = t.widgets.widgets["airspace-sweep"]
+    assert await t.lane.update_now(CTX, widget) == "this box has no research helper"
+    research = FakeResearch()
+    t.lane.research = research  # type: ignore[assignment]
+    assert await t.lane.update_now(CTX, replace(widget, research=None)) == (
+        "Airspace sweep has no helper"
+    )
+    recent = replace(widget, research_snapshot={"tried_at": datetime.now(UTC).isoformat()})
+    assert await t.lane.update_now(CTX, recent) == "its helper ran in the last 15 minutes"
+    research.why = "a future task is running"
+    assert await t.lane.update_now(CTX, widget) == "not now: a future task is running"
+    research.why = None
+    assert await t.lane.update_now(CTX, widget) is None
+    assert await t.lane.update_now(CTX, widget) == "Airspace sweep is already running"
+    await asyncio.gather(*t.lane._running.values())
+    assert research.calls == [WID] and len(t.widgets.runs) == 1

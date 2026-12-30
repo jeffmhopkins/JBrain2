@@ -514,6 +514,18 @@ class ChatWidget(Base):
     # SQL NULL, not JSON null, when cleared: the shape CHECK admits only an object or NULL.
     schedule: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Its research helper (0433, WIDGET_HELPERS_PLAN.md §3): the approved block, the one an open
+    # ask would set, the newest typed result, and the helper's own chat.
+    research: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
+    proposed_research: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
+    research_snapshot: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
+    research_session_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("app.agent_sessions.id", ondelete="SET NULL"), nullable=True
+    )
     schedule_failures: Mapped[int] = mapped_column(SmallInteger, default=0, server_default="0")
     # The library item it was added from (0408), for the library's "used in N chats"; a
     # removed item clears it and leaves the widget.

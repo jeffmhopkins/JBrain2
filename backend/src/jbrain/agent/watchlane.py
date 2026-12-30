@@ -45,7 +45,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import structlog
 
 from jbrain import model_calls
-from jbrain.agent import watchalerts, widgetschedule
+from jbrain.agent import watchalerts, widgetresearch, widgetschedule
 from jbrain.agent.agents import watch_wake_profile
 from jbrain.agent.briefs import FEED_TAG, neutralize_boundary
 from jbrain.agent.clock import now_block
@@ -74,6 +74,7 @@ if TYPE_CHECKING:
     from jbrain.agent.runlog import AgentRunLog
     from jbrain.agent.session import AgentSessionRepo
     from jbrain.agent.transcript_store import AgentTranscript
+    from jbrain.agent.widgethelper import ResearchRunner
     from jbrain.agent.widgettools import WidgetRunner
     from jbrain.settings_store import SqlSettingsStore
     from jbrain.tasks.runner import LoopTurnExecutor
@@ -457,6 +458,9 @@ class WatchLane:
     notify: NotifyBus | None = None
     wakes: WatchWakeRunner | None = None
     settings_store: SqlSettingsStore | None = None
+    # The widgets' research helpers (`agent/widgethelper.py`): a scheduled run of a widget with
+    # one researches first.
+    research: ResearchRunner | None = None
     max_running: int = MAX_RUNNING
     _running: dict[str, asyncio.Task] = field(default_factory=dict)
 
@@ -532,6 +536,11 @@ class WatchLane:
         widget = await self.widgets.get(scoped, claimed.session_id, claimed.id)
         if widget is None or not widget.approved:
             return "gone"
+        if widget.research is not None and self.research is not None:
+            # The helper fills the tank first; whatever it managed, the run then reads the
+            # newest snapshot (the last good one, seen as stale, when it couldn't run).
+            await self.research.research(ctx, scoped, widget, tz=tz)
+            widget = await self.widgets.get(scoped, claimed.session_id, claimed.id) or widget
         viewed = widget.viewed_at is not None and now - widget.viewed_at < VIEWED_WINDOW
         tool_ctx = ToolContext(
             session=scoped,
@@ -582,6 +591,52 @@ class WatchLane:
         reason = "schedule:push" if pushed else "schedule:quiet"
         await self._log_run(ctx, widget, started, ok=True, reason=reason)
         return "push" if pushed else "quiet"
+
+    async def update_now(self, owner_ctx: SessionContext, widget: Widget) -> str | None:
+        """The owner's Update now: the helper researches and the widget runs, in the lane's own
+        background, at most every `UPDATE_EVERY`. Why it can't, or None once it started."""
+        if self.research is None:
+            return "this box has no research helper"
+        if widget.research is None:
+            return f"{widget.shown_title} has no helper"
+        tried = widgetresearch.tried_at(widget.research_snapshot)
+        now = datetime.now(UTC)
+        if tried is not None and now - tried < widgetresearch.UPDATE_EVERY:
+            return "its helper ran in the last 15 minutes"
+        if widget.id in self._running:
+            return f"{widget.shown_title} is already running"
+        why = await self.research.why_not(owner_ctx)
+        if why is not None:
+            return f"not now: {why}"
+        tz = await owner_zone(self.settings_store, owner_ctx)
+        self._start(widget.id, self._update_safe(owner_ctx, widget, now, tz))
+        return None
+
+    async def _update_safe(
+        self, ctx: SessionContext, widget: Widget, now: datetime, tz: str | None
+    ) -> None:
+        assert self.research is not None
+        try:
+            resolved = await self.widgets.chat(ctx, widget.session_id)
+            if resolved is None:
+                return
+            scoped = resolved[0]
+            await self.research.research(ctx, scoped, widget, tz=tz)
+            fresh = await self.widgets.get(scoped, widget.session_id, widget.id)
+            if fresh is None or not fresh.approved:
+                return
+            tool_ctx = ToolContext(
+                session=scoped,
+                scopes=tuple(scoped.domain_scopes),
+                agent_session_id=widget.session_id,
+                agent_tools=frozenset({"pad_read"}),
+            )
+            with contextlib.suppress(WidgetBusy, WidgetRefused):
+                await self.runner.run(tool_ctx, scoped, fresh, render=True)
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001 — one widget must not take the lane down
+            log.warning("widget.update_now_crashed", widget_id=widget.id, exc_info=True)
 
     async def _watch_pushes(self, scoped: SessionContext, widget_id: str) -> bool:
         """Whether the widget's watch is the one pushing now: allowed and not paused. A watch

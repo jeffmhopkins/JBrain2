@@ -986,3 +986,48 @@ def test_the_owners_put_sets_a_schedule_in_his_zone_and_delete_clears_it(
     assert waits.status_code == 422 and "waits for the owner's OK" in waits.json()["detail"]
     widgets.row = None
     assert client.delete(f"{_card()}/schedule").status_code == 404
+
+
+def test_update_now_is_the_owners_and_says_why_not(
+    client: TestClient,  # noqa: F811
+    repo: FakeAuthRepo,  # noqa: F811
+    widgets: FakeWidgets,
+) -> None:
+    assert client.post(f"{_card()}/research").status_code == 401
+    login(client, repo)
+    helped = replace(
+        LIVE,
+        research={
+            "name": "outlook.json",
+            "brief": "news",
+            "fields": [{"key": "h", "type": "string"}],
+        },
+        research_snapshot={"produced_at": NOW.isoformat(), "hosts": ["reuters.com"], "error": None},
+        research_session_id="6f1c1f9e-0000-4000-8000-0000000000bb",
+    )
+    widgets.row = helped
+    client.app.state.watch_lane = None  # type: ignore[attr-defined]
+    assert client.post(f"{_card()}/research").status_code == 503
+
+    class Lane:
+        def __init__(self, why: str | None) -> None:
+            self.why = why
+
+        async def update_now(self, ctx, widget):  # type: ignore[no-untyped-def]
+            return self.why
+
+    client.app.state.watch_lane = Lane("not now: the night hold is on")  # type: ignore[attr-defined]
+    refused = client.post(f"{_card()}/research")
+    assert (
+        refused.status_code == 409 and refused.json()["detail"] == "not now: the night hold is on"
+    )
+    client.app.state.watch_lane = Lane(None)  # type: ignore[attr-defined]
+    got = client.post(f"{_card()}/research")
+    assert got.status_code == 202
+    helper = got.json()["helper"]
+    assert helper["running"] is True and helper["hosts"] == ["reuters.com"]
+    assert helper["session_id"] == "6f1c1f9e-0000-4000-8000-0000000000bb"
+    assert helper["brief"] == "news" and helper["name"] == "outlook.json"
+    # The card itself shows the helper's line.
+    card = client.get(_card()).json()
+    assert card["helper"]["running"] is False and card["helper"]["produced_at"] == NOW.isoformat()

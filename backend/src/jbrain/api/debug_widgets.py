@@ -127,6 +127,14 @@ def _widget(w: Widget, chat_title: str, domain: str) -> dict[str, Any]:
         "schedule": w.schedule,
         "next_run_at": _iso(w.next_run_at),
         "schedule_failures": w.schedule_failures,
+        # The research helper's state: its block, and its newest result's facts (never rows).
+        "research": w.research,
+        "research_tried_at": (w.research_snapshot or {}).get("tried_at"),
+        "research_produced_at": (w.research_snapshot or {}).get("produced_at"),
+        "research_hosts": (w.research_snapshot or {}).get("hosts") or [],
+        "research_error": (w.research_snapshot or {}).get("error"),
+        "research_rows": len((w.research_snapshot or {}).get("items") or []),
+        "helper_session_id": w.research_session_id,
     }
 
 

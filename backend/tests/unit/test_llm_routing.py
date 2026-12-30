@@ -26,6 +26,7 @@ EXPECTED_TASKS = {
     "session.title",
     "tasks.rule",
     "theme.ideas",
+    "widget.research_fill",
     "puppet.draw",
     "music.title",
     "music.lyrics",

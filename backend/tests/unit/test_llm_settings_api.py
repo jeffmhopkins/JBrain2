@@ -71,6 +71,7 @@ def test_get_defaults_to_the_box_model_with_bucket_efforts_for_an_empty_store() 
         "session.title",
         "tasks.rule",
         "theme.ideas",
+        "widget.research_fill",
         "research.title",
         "music.title",
         "music.lyrics",

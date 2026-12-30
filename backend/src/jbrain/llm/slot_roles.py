@@ -322,6 +322,8 @@ TASK_ROLES: Final[Mapping[str, SlotRole]] = {
     # The nightly tool-use review shares the background slot with scheduled tasks and jmolt,
     # never jerv's: a week of transcripts must not evict the chat's primed prefix.
     "agent.tool_review": SlotRole.SCHEDULED,
+    # A widget helper's fill runs beside its sub-agent's turn, unattended, in the same slot.
+    "widget.research_fill": SlotRole.SCHEDULED,
     "triage.classify": SlotRole.SMALL,
     "pet.turn": SlotRole.PET,
     "pet.thought": SlotRole.PET,
