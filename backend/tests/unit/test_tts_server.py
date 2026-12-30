@@ -1453,6 +1453,72 @@ def test_health_reports_whether_qwen_tts_answers(
     assert kokoro_server.tts_health()["qwen_tts"] == {"configured": True, "reachable": True}
 
 
+def _clone_body(**over: object) -> bytes:
+    body: dict[str, object] = {
+        "text": "Your two o'clock moved to three.",
+        "reference_audio": "UklGRg==",
+        "reference_text": "The morning was quiet.",
+    }
+    body.update(over)
+    return json.dumps(body).encode()
+
+
+@pytest.mark.parametrize(
+    ("npu", "model"), [(False, "qwen3-tts-base"), (True, "qwen3-tts-base-npu")]
+)
+def test_a_cloned_voice_renders_on_base_with_its_recording_and_no_speaker(
+    kokoro_server: types.ModuleType, monkeypatch: pytest.MonkeyPatch, npu: bool, model: str
+) -> None:
+    calls = _fake_gufo_tts(kokoro_server, monkeypatch)
+    req = kokoro_server.parse_clone_request(_clone_body(npu=npu, lead=0, trail=0))
+    wav = kokoro_server.clone_wav(**req)
+    assert wav is not None and _wav_frames(wav) == 2400
+    (call,) = calls
+    assert call["url"] == f"http://gufo-tts:8080/upstream/{model}/v1/audio/speech"
+    body = call["body"]
+    assert body["model"] == model and "voice" not in body
+    assert body["reference_audio"] == "UklGRg=="
+    assert body["reference_text"] == "The morning was quiet."
+    assert _FakeKokoro.last_create == {}, "Kokoro never ran"
+
+
+def test_a_failed_clone_speaks_with_kokoro_instead(
+    kokoro_server: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _fake_gufo_tts(kokoro_server, monkeypatch, fail=True)
+    wav = kokoro_server.clone_wav(**kokoro_server.parse_clone_request(_clone_body()))
+    assert wav is not None and len(calls) == 1
+    assert _FakeKokoro.last_create["voice"] == "af_heart"
+    header = kokoro_server._timing_header()
+    assert "engine=kokoro" in header and "fallback=qwen3-tts-base" in header
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b"not json",
+        b"[]",
+        _clone_body(text="   "),
+        _clone_body(reference_text=""),
+        _clone_body(reference_audio=""),
+        _clone_body(reference_audio=7),
+        _clone_body(reference_audio="A" * (2 * 1024 * 1024 + 1)),
+    ],
+)
+def test_a_bad_clone_request_is_refused(server: types.ModuleType, body: bytes) -> None:
+    assert server.parse_clone_request(body) is None
+
+
+def test_clone_request_numbers_are_clamped_and_typed(server: types.ModuleType) -> None:
+    req = server.parse_clone_request(
+        _clone_body(lead=99999, trail=-5, pitch=True, chorus=1, robot=True, npu="yes")
+    )
+    assert req is not None
+    assert req["lead_ms"] == 2000 and req["trail_ms"] == 0
+    assert req["pitch"] is None and req["chorus"] is None and req["robot"] is True
+    assert req["npu"] is False
+
+
 # --- Cutout: BiRefNet-lite for painted puppets --------------------------------------------
 
 

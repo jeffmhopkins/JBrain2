@@ -35,6 +35,12 @@ One always-on container serving the box's **speech I/O**:
   1.0 only). Its timing line carries `engine=qwen3-tts[-npu]` and `qwen_ms`; a failed render
   logs why and speaks with Kokoro's default voice (`fallback=kokoro`), so read-aloud never goes
   quiet. The first render after 10 idle minutes loads the model again (about 2 s upstream).
+- **Cloned voices (Qwen3-TTS Base).** `POST /tts/clone` takes JSON `{text, npu, reference_audio,
+  reference_text, lead?, trail?, pitch?, chorus?, robot?}`: a base64 WAV of the voice (at most
+  30 s and 2 MiB of base64; the api keeps at most 1.5 MB) and what is said in it. It renders on `qwen3-tts-base` or
+  `qwen3-tts-base-npu` with the same cleanup, effects, padding and Kokoro fallback as the named
+  voices. The api keeps the recordings (`app.voice_clones`, owner-only) and sends one with each
+  clip; this service stores nothing.
 - **Kokoro pronunciation (misaki G2P).** Kokoro phonemizes through **misaki** (`_load_g2p`,
   `trf=False` → the small `en_core_web_sm` spaCy model to bound RAM) with an **espeak fallback**
   for out-of-vocabulary words — better English than espeak alone (POS-based homographs like

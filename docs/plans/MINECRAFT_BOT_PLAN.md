@@ -1101,6 +1101,15 @@ sleep in a bed at all.
     is; the answer's `hole` says whether the bot is still down, and the routine sends
     `hole_up` before anything else until it's out. A hole it can't dig is a fault, and the
     next night tries the bed first again.
+  - Seventh trial (same day, a fresh home 70 blocks west): the first mine broke 324
+    blocks, and with more pickaxes given a second broke 312 more. That second mine began
+    near noon and took 7 minutes, so it was still out at night; a creeper cut it short by
+    the home and the bot died. Back at its bed, it was sent to put things away from an
+    observation taken mid-flee, out of the chest's reach, which stopped the routine. Now a
+    mine's tunnel is cut short to be back by dusk (about 60 ticks a move, stair and way
+    back included), none under 8 blocks starts (the bot goes home and waits instead), and
+    an ore trip that would not be back by dusk waits for the morning, and nothing is
+    decided while the bot is busy (the observation's `running`).
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the

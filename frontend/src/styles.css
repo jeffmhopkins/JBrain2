@@ -46859,3 +46859,93 @@ input.markup-text {
   padding: 12px 14px;
   line-height: 1.45;
 }
+
+/* Settings → Voice → Add a voice (docs/mocks/voice-cloning/vc-a-sheet.html): the script to read,
+   a clock, a level meter while it listens, and the record button. */
+.vc-lab {
+  font-size: var(--fs-micro);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-weight: 600;
+  color: var(--text-3);
+  margin: 12px 0 6px;
+}
+.vc-script {
+  background: var(--surface-2);
+  border-radius: var(--r-input);
+  padding: 12px 14px;
+  line-height: 1.55;
+  margin: 0 0 6px;
+}
+.vc-rec {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+.vc-clock {
+  font-family: var(--font-mono);
+  font-size: 34px;
+  font-variant-numeric: tabular-nums;
+}
+.vc-meter {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 32px;
+  width: 100%;
+  max-width: 280px;
+}
+.vc-meter i {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--surface-2);
+  transition: height 70ms linear;
+}
+.vc-meter.live i {
+  background: var(--steel);
+}
+.vc-meter.quiet i {
+  background: var(--text-3);
+}
+.vc-mic {
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  border: 0;
+  padding: 0;
+  background: var(--rose-tint);
+  color: var(--rose);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.vc-mic.on {
+  background: var(--rose);
+  color: var(--bg);
+}
+.vc-mic:disabled {
+  background: var(--surface-2);
+  color: var(--text-3);
+  cursor: default;
+}
+.vc-file {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 12px 0 6px;
+  cursor: pointer;
+}
+.vc-file input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .vc-meter i {
+    transition: none;
+  }
+}
