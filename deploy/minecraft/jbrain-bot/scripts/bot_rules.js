@@ -6,7 +6,7 @@
 
 export const VERBS = new Set([
   "go_to", "collect", "craft", "place", "say", "eat", "respawn", "smelt", "attack", "follow",
-  "strip_mine", "sleep", "deposit", "withdraw",
+  "strip_mine", "sleep", "deposit", "withdraw", "shear",
 ]);
 export const OPS = new Set(["spawn", "despawn", "observe", "stop", "protect", "look", ...VERBS]);
 export const BOT_NAME = "JB-Bot";
@@ -17,6 +17,14 @@ export const SLEEP_HOSTILE_NEAR = 8;
 export const SLEEP_START_TICKS = 2 * 20;
 export const SLEEP_WAIT_TICKS = 10 * 20;
 export const CHEST_SLOTS = 27;
+// shear: a sheep this close is looked for, sheared from this near, and its wool picked up
+// for this long after; the whole verb gives up after SHEAR_TICKS.
+export const SHEAR_RANGE = 16;
+export const SHEAR_REACH = 2.5;
+export const SHEAR_PICKUP_TICKS = 3 * 20;
+export const SHEAR_TICKS = 30 * 20;
+// The wool a shear walks over: only what lies this close to where the sheep stood.
+export const SHEAR_DROP_REACH = 3;
 
 /** Whether the night passed while the bot was in bed: the clock moved further than the
  * ticks spent there (a skip jumps it to morning), wrapping at a day's 24,000. */
@@ -1043,6 +1051,17 @@ export const ATTACKABLE = new Set([
 ]);
 const NEVER_ATTACK = /^(player|villager|villager_v2|wandering_trader)$/;
 
+/** Why the bot may not shear this entity, or null if it may. `e` is { typeId, nameTag,
+ * tamed, sheared, baby }: a grown, unsheared sheep that no one named. */
+export const shearRefusal = (e) => {
+  if (bare(e.typeId) !== "sheep") return "the bot shears only sheep";
+  if (e.nameTag) return "the bot never shears a sheep with a name tag";
+  if (e.tamed) return "the bot never shears a tamed animal";
+  if (e.baby) return "a lamb can't be sheared";
+  if (e.sheared) return "that sheep is already sheared";
+  return null;
+};
+
 /** Why the bot may not attack this entity, or null if it may. `e` is { typeId, nameTag,
  * tamed, isBot }: never the bot, a player, a villager, a named mob or a tamed animal. */
 export const targetRefusal = (e) => {
@@ -1145,6 +1164,7 @@ export const sameKind = (a, b) => bare(a).replace(/^lit_/, "") === bare(b).repla
 
 export const isFurnace = (id) => /^(lit_)?furnace$/.test(bare(id));
 export const isChest = (id) => bare(id ?? "") === "chest";
+export const isWool = (id) => WOOLS.includes(bare(id));
 export const isBed = (id) => /(^|_)bed$/.test(bare(id));
 
 // ---- the kit and the chests (B2b) -----------------------------------------------------
@@ -1344,6 +1364,17 @@ export const untrusted = (text) => ({ untrusted: clean(text).slice(0, UNTRUSTED_
 
 const phaseOf = (t) => (t < 12000 ? "day" : t < 13000 ? "dusk" : t < 23000 ? "night" : "dawn");
 
+/** The bot's home, from its placement record: the bed it placed last in `dim`, and how
+ * many of its chests are within reach of it. null with no bed of its own there. */
+export const homeOf = (entries, dim) => {
+  const bed = entries.filter((e) => e[3] === dim && isBed(e[4])).at(-1);
+  if (!bed) return null;
+  const chests = entries.filter(
+    (e) => e[3] === dim && isChest(e[4]) && Math.max(Math.abs(e[0] - bed[0]), Math.abs(e[1] - bed[1]), Math.abs(e[2] - bed[2])) <= TABLE_REACH,
+  ).length;
+  return { bed: [bed[0], bed[1], bed[2]], chests };
+};
+
 /** The observation (§2): structured fields, never player text outside `untrusted`, and at
  * most OBS_MAX characters once stringified, cutting the least useful parts first. */
 export const observation = (o) => {
@@ -1373,6 +1404,7 @@ export const observation = (o) => {
     mobs,
     players,
   };
+  if (o.home) obs.home = o.home;
   const size = () => JSON.stringify(obs).length;
   // Far mobs and players, then the rarest stacks, then the farthest blocks, go first.
   const trims = [

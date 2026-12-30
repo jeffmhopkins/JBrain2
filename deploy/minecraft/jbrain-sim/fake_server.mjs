@@ -256,6 +256,8 @@ export class Dimension {
         if (n === "minecraft:item" && e.item) return { itemStack: e.item.clone() };
         if (n === "minecraft:health" && e.health !== undefined) return { currentValue: e.health };
         if (n === "minecraft:tameable" && e.tamed !== undefined) return { isTamed: e.tamed };
+        if (n === "minecraft:is_sheared" && e.sheared) return {};
+        if (n === "minecraft:is_baby" && e.baby) return {};
         return undefined;
       },
       record: e,
@@ -326,7 +328,7 @@ export class Dimension {
   }
   // A stack lying on the ground: an item entity the pack's look-around can find.
   dropItem(item, loc) {
-    this.entities.push({ id: "minecraft:item", loc: { ...loc }, item: item.clone() });
+    this.entities.push({ id: "minecraft:item", loc: { ...loc }, item: item.clone(), uid: `i${entityIds++}` });
   }
 }
 
