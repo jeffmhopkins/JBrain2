@@ -131,10 +131,13 @@
       // rather than merged into a closure that would then swallow it.
       const sandwiched = last && last[2] === "A" && next && next[2] === "A";
       if (last && c[2] !== "A" && !sandwiched && c[1] - c[0] < MIN_HOLD - 1e-6) { last[1] = c[1]; continue; }
-      // A blip of rest or near-shut inside open speech read as the mouth snapping shut and
-      // open again; a closure (A) stays, since a lost M or B is worse.
-      const blip = (c[2] === "X" || c[2] === "B") && last && next && !SHUT.has(last[2]) && !SHUT.has(next[2]);
-      if (blip && c[1] - c[0] < 4 * FRAME - 1e-6) { last[1] = c[1]; continue; }
+      // A blip of rest inside open speech read as the mouth snapping shut and open again, and
+      // so did a near-shut held only one swap; a longer B is a consonant and stays, and a
+      // closure (A) always stays, since a lost M or B is worse.
+      const open = last && next && !SHUT.has(last[2]) && !SHUT.has(next[2]);
+      const len = c[1] - c[0];
+      const blip = (c[2] === "X" && len < 4 * FRAME - 1e-6) || (c[2] === "B" && len < 3 * FRAME - 1e-6);
+      if (open && blip) { last[1] = c[1]; continue; }
       if (last && last[2] !== "A" && last[1] - last[0] < MIN_HOLD - 1e-6 && c[2] !== "A") { last[1] = c[1]; last[2] = c[2]; continue; }
       if (last && last[2] === c[2]) { last[1] = c[1]; continue; }
       out.push(c.slice());

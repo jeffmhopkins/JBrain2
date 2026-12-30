@@ -106,10 +106,6 @@ SAID = {
 }
 # The shapes that open the mouth most, whose changes together mark where the mouth is.
 OPENERS = ("eh", "ah", "oh")
-# A changed spot narrower than SOLID px is a redrawn strand, not a reshaped mouth; what stays
-# grows GROW px so the patch's feather lands on face that did not change.
-SOLID = 9
-GROW = 6
 # How far a mouth shape's changes grow before the feather, and how few changed pixels mean
 # the edit left the mouth alone.
 GROW = 9
