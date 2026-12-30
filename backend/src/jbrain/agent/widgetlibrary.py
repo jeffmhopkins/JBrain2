@@ -59,6 +59,7 @@ from jbrain.agent.widgets import (
     _printable,
     _sources,
     check_title,
+    copy_snapshot,
     library_digest,
     library_snapshot,
     utcnow,
@@ -541,7 +542,9 @@ class LibraryRepo:
             "source_digest": source_digest or library_digest(widget),
             # Only an allowed widget is saved, so its block is the approved one.
             "research": widget.research,
-            "research_snapshot": widget.research_snapshot if widget.research is not None else None,
+            "research_snapshot": (
+                copy_snapshot(widget.research_snapshot) if widget.research is not None else None
+            ),
             "updated_at": now,
         }
         async with scoped_session(self._maker, ctx) as session:

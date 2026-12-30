@@ -102,8 +102,10 @@ async def test_a_copy_carries_the_result_its_widgets_runs_keep_current(box: Box)
     item = await _save(box, owner, widget)
     assert item.research == BLOCK and item.research_snapshot == _snap("first")
 
-    # A run of the widget updates the copy, under the chat's own context.
-    assert await box.widgets.record_research(scoped, widget.id, _snap("second"))
+    # A run of the widget updates the copy, under the chat's own context, without the fill's
+    # reasoning or the run's error, which are the helper chat's to show.
+    thought = {**_snap("second"), "fill_reasoning": "I think", "error": "e"}
+    assert await box.widgets.record_research(scoped, widget.id, thought)
     got = await box.repo.get(owner, item.id)
     assert got is not None and got.research_snapshot == _snap("second")
 
@@ -127,20 +129,27 @@ async def test_a_copy_carries_the_result_its_widgets_runs_keep_current(box: Box)
     assert carried[1] == _snap("second")
     helpers = await box.widgets.helpers(owner)
 
-    # A changed block stops feeding a copy saved before it: no result of another shape.
+    # A changed block stops feeding a copy saved before it (no result of another shape), and
+    # the copy says its helper stopped.
     changed = dict(BLOCK, rows=5)
     widget = await _helped(box, scoped, session_id, domain, widget, changed)
     assert await box.widgets.record_research(scoped, widget.id, _snap("third"))
     kept = await box.repo.get(owner, item.id)
-    assert kept is not None and kept.research_snapshot == _snap("second")
+    assert kept is not None
+    assert kept.research_snapshot == {**_snap("second"), "stopped": True}
+    # Its block back, the next run feeds it again, live.
+    widget = await _helped(box, scoped, session_id, domain, widget, BLOCK)
+    assert await box.widgets.record_research(scoped, widget.id, _snap("again"))
+    back = await box.repo.get(owner, item.id)
+    assert back is not None and back.research_snapshot == _snap("again")
     assert await box.widgets.helpers(owner) == helpers
 
     # Once its widget is gone, the copy says its helper stopped.
     assert await box.widgets.delete(scoped, session_id, widget.name)
     gone = await box.repo.get(owner, item.id)
-    assert gone is not None and gone.research_snapshot == {**_snap("second"), "stopped": True}
+    assert gone is not None and gone.research_snapshot == {**_snap("again"), "stopped": True}
     carried = await box.widgets.library_research(other, item.id)
-    assert carried is not None and carried[1] == {**_snap("second"), "stopped": True}
+    assert carried is not None and carried[1] == {**_snap("again"), "stopped": True}
 
 
 async def test_a_copys_research_stays_behind_its_domains_firewall(box: Box) -> None:

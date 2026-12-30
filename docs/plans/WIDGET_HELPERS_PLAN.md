@@ -284,8 +284,10 @@ row. `record_research` updates every item saved from that widget in the same tra
 the chat's context, and only while the item carries the widget's current block, so a copy saved
 before a block change keeps its last result. A widget added from the library keeps no block of its
 own: each run reads its item's research (`WidgetRepo.library_research`), so it books no research
-and isn't counted among the 8. Once the source widget is gone, the result is marked `stopped`, and
-`meta.json` says `research_stopped`. A share page shows the library's one picture with the box's
+and isn't counted among the 8; its push words still follow the item's block's rule. Once the
+source widget is gone, or its helper is removed or changed, the copy's result is marked `stopped`
+(a run under the same block again feeds it live), and `meta.json` says `research_stopped`. Copies
+never keep the fill's reasoning or the run's error. A share page shows the library's one picture with the box's
 label beside it (*Research · nasa.gov · Dec 30, 7:02 AM*, from the snapshot's hosts and time),
 not a second `share: true` picture. The library page shows the same label, and the save card
 lists the helper's newest result as going with the copy.

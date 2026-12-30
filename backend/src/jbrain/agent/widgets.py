@@ -473,6 +473,18 @@ def library_snapshot(
     return {**(snapshot or {}), "stopped": True}
 
 
+# What a copy's snapshot drops: the fill's reasoning and the run's error text are the helper
+# chat's to show, not every library copy's.
+_COPY_DROPS: Final = ("fill_reasoning", "error")
+
+
+def copy_snapshot(snapshot: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """A widget's research result as its library copies keep it."""
+    if snapshot is None:
+        return None
+    return {k: v for k, v in snapshot.items() if k not in _COPY_DROPS}
+
+
 def library_digest(widget: Widget) -> str:
     """What the owner's Save on a library card is bound to: the widget as it runs now (its
     approved sources, code, controls, files, alert words and hold, title and card settings,
@@ -730,6 +742,27 @@ def _clear_ask(row: ChatWidget) -> None:
     row.proposed_alert_hold = None
     row.proposed_files = None
     row.proposed_research = None
+
+
+async def _stop_copies(session: AsyncSession, row: ChatWidget) -> None:
+    """Mark the library copies of `row` whose block it no longer has as stopped: nothing feeds
+    them now, and their label would otherwise read as live research. A copy whose block it has
+    again is fed, and unmarked, by the next run."""
+    current = row.research
+    match = (
+        WidgetLibraryItem.research.is_distinct_from(cast(dict(current), JSONB()))
+        if current is not None
+        else WidgetLibraryItem.research.is_not(None)
+    )
+    await session.execute(
+        update(WidgetLibraryItem)
+        .where(WidgetLibraryItem.source_widget_id == row.id, match)
+        .values(
+            research_snapshot=func.coalesce(
+                WidgetLibraryItem.research_snapshot, cast({}, JSONB())
+            ).op("||")(cast({"stopped": True}, JSONB()))
+        )
+    )
 
 
 def _set_research(row: ChatWidget, research: dict[str, Any] | None) -> None:
@@ -1014,6 +1047,7 @@ class WidgetRepo:
                 row.code_by_owner = True
                 row.alert_template, row.alert_hold = alert_template, alert_hold
                 _set_research(row, research)
+                await _stop_copies(session, row)
                 _clear_ask(row)
                 outcome = "saved"
             elif row.approved_at is not None:
@@ -1034,6 +1068,7 @@ class WidgetRepo:
                 row.code_by_owner = outright
                 row.alert_template, row.alert_hold = alert_template, alert_hold
                 _set_research(row, research)
+                await _stop_copies(session, row)
                 row.proposed_research = None
                 row.proposed_sources = row.proposed_code = row.proposed_controls = None
                 row.proposed_pad = row.proposed_alert_template = row.proposed_alert_hold = None
@@ -1165,6 +1200,7 @@ class WidgetRepo:
                     row.files = row.proposed_files
                 if row.proposed_research is not None:
                     _set_research(row, row.proposed_research.get("research"))
+                    await _stop_copies(session, row)
             _clear_ask(row)
             row.approved_at, row.approved_by, row.updated_at = now, "owner_card", now
             _note_answer(session, row, "allowed", change, now)
@@ -1308,6 +1344,7 @@ class WidgetRepo:
             helper = row.research_session_id
             row.research = row.research_snapshot = None
             row.research_session_id = None
+            await _stop_copies(session, row)
             if row.proposed_research is not None:
                 # An open ask keeps its other changes and asks them without a block; one that
                 # was only about the block has nothing left to ask.
@@ -1430,7 +1467,7 @@ class WidgetRepo:
                     .where(ChatWidget.id == uuid.UUID(widget_id))
                     .scalar_subquery(),
                 )
-                .values(research_snapshot=snapshot)
+                .values(research_snapshot=copy_snapshot(snapshot))
             )
             return True
 
