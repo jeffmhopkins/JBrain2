@@ -149,8 +149,13 @@ seven mouths, one per cue (mm for A, a near-shut slit for B, eh, ah, oh, oo, f/v
 mouth held at least two frames at 30 fps and swapped on 2s; a closure never dropped and
 lengthened from the shape before it; a D under three frames shown as C; a long D easing shut
 through C; a closure opening into a long vowel through two frames of the near-shut mouth; one
-frame of lead, since Rhubarb already anticipates closures. A consonant whose own mouth wasn't
-painted rests shut rather than showing a vowel's. It is marked as a test until the owner has
+frame of lead, since Rhubarb already anticipates closures; a blip of rest or near-shut under
+four frames inside open speech merged away. A consonant whose own mouth wasn't painted rests
+shut rather than showing a vowel's. A frame-by-frame review of a clay Tinker Tom (2026-12-30)
+found three faults, now fixed. A consonant's thin teeth slit under a mustache was filtered
+out as noise, so he spoke 44% of a line at rest. Rhubarb laid vowels over pauses; the speech
+service now turns a cue that is mostly silence into a rest. Wide-grown patches carried each
+edit's redrawn beard and mustache, which boiled on every swap; patches now hug the lips. It is marked as a test until the owner has
 tried it. The first picture mode's few
 puppets (that morning, eyes drawn through a `<pattern>` the fence no longer keeps) are refused
 on read and drop from the list; they were test drafts, and painting again remakes them.

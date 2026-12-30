@@ -109,7 +109,7 @@
     return blend(shape(i === 0 ? "X" : cues[i - 1][2]), cur, d / BLEND_S);
   }
 
-  // A line's cues as replacement mouths: short shapes merged into a neighbor, closures kept
+  // A line's cues as replacement mouths: short shapes and rest blips merged into a neighbor, closures kept
   // and lengthened from the shape before (the release must land on its sound), a short D
   // made C, a C eased in before shutting from D, and a near-shut B for two frames after a
   // closure that opens into a long vowel ("a fully shut to partial a couple frames later").
@@ -131,6 +131,10 @@
       // rather than merged into a closure that would then swallow it.
       const sandwiched = last && last[2] === "A" && next && next[2] === "A";
       if (last && c[2] !== "A" && !sandwiched && c[1] - c[0] < MIN_HOLD - 1e-6) { last[1] = c[1]; continue; }
+      // A blip of rest or near-shut inside open speech read as the mouth snapping shut and
+      // open again; a closure (A) stays, since a lost M or B is worse.
+      const blip = (c[2] === "X" || c[2] === "B") && last && next && !SHUT.has(last[2]) && !SHUT.has(next[2]);
+      if (blip && c[1] - c[0] < 4 * FRAME - 1e-6) { last[1] = c[1]; continue; }
       if (last && last[2] !== "A" && last[1] - last[0] < MIN_HOLD - 1e-6 && c[2] !== "A") { last[1] = c[1]; last[2] = c[2]; continue; }
       if (last && last[2] === c[2]) { last[1] = c[1]; continue; }
       out.push(c.slice());

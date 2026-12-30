@@ -75,10 +75,12 @@ BLINK = "Close both of the character's eyes, as in a blink." + KEEP
 # mouth. A shape an edit barely changed is left out, and the driver shows the nearest one
 # there is.
 SHAPES = {
-    "mm": "The character presses their lips firmly together, slightly rolled in, as when"
-    " humming, the corners tight. No teeth.",
-    "ee": "The character is mid-word on a consonant: the jaw almost shut, the lips parted in a"
-    " narrow dark slit, only a thin line of the teeth's edges showing.",
+    "mm": "The character presses their lips hard together and rolls them inward, as when"
+    " holding back a word: the lips thinned to a tight dark seam, the corners pinched, the"
+    " skin around the mouth pushed out a little. No teeth.",
+    "ee": "The character is mid-word on a consonant: the lips parted a little, a dark gap"
+    " between them with the edges of the upper teeth just showing at the top of it, the jaw"
+    " nearly shut.",
     "eh": "The character is talking, caught saying 'eh': the lower jaw and chin dropped so the"
     " mouth is open about a third of the way in a relaxed oval, the inside dark, only the edge"
     " of the top teeth showing.",
@@ -104,6 +106,14 @@ SAID = {
 }
 # The shapes that open the mouth most, whose changes together mark where the mouth is.
 OPENERS = ("eh", "ah", "oh")
+# A changed spot narrower than SOLID px is a redrawn strand, not a reshaped mouth; what stays
+# grows GROW px so the patch's feather lands on face that did not change.
+SOLID = 9
+GROW = 6
+# How far a mouth shape's changes grow before the feather, and how few changed pixels mean
+# the edit left the mouth alone.
+GROW = 9
+SHAPE_MIN_PX = 40
 # A mouth shape's picture is small, and seven of them sit in the rig with the face.
 PATCH_BYTES = 8_000
 MOUTH_ASK = (
@@ -230,7 +240,9 @@ def guess_mouth(eyes: tuple[Box, Box]) -> Box:
     return Box(round(cx - w / 2), round(cy - w * 0.2), round(cx + w / 2), round(cy + w * 0.2))
 
 
-def changed(face: Image.Image, other: Image.Image, *, below: int = 0) -> Image.Image:
+def changed(
+    face: Image.Image, other: Image.Image, *, below: int = 0, opening: int = 5
+) -> Image.Image:
     """Where an edit changed the face, as a mask: the difference past DIFF_LEVEL, opened
     (shrunk, then grown back) so specks the edit scattered drop out, and above `below`
     blanked."""
@@ -239,8 +251,8 @@ def changed(face: Image.Image, other: Image.Image, *, below: int = 0) -> Image.I
         ImageChops.difference(face, other)
         .convert("L")
         .point(cut)
-        .filter(ImageFilter.MinFilter(5))
-        .filter(ImageFilter.MaxFilter(5))
+        .filter(ImageFilter.MinFilter(opening))
+        .filter(ImageFilter.MaxFilter(opening))
     )
     if below > 0:
         diff.paste(0, (0, 0, SIDE, min(SIDE, below)))
@@ -306,17 +318,19 @@ def patch(face: Image.Image, edit: Image.Image, where: Image.Image) -> Image.Ima
 def shape_patch(face: Image.Image, edit: Image.Image, area: Box) -> Image.Image | None:
     """One mouth shape, cut to the part of `area` the edit changed (grown a little and
     feathered); None when the edit left the mouth as it was."""
-    own = changed(face, edit).filter(ImageFilter.MaxFilter(15))
-    # Kept inside the area by more than the feather, so the patch fades to the face before
-    # its cut edge and no seam shows where the edit changed right up to it.
+    # Opened by less than `changed` opens: at this size a consonant's teeth slit under a
+    # mustache is three pixels tall, and the wider opening erased it, so that mouth was thrown
+    # away and the puppet spoke half its lines at rest (owner review, 2026-12-30). Grown only a
+    # little, so the patch carries the lips and not the beard and mustache around them, which
+    # every edit redraws a little differently and which boiled on every swap.
+    own = changed(face, edit, opening=3).filter(ImageFilter.MaxFilter(GROW))
     inset = Box(
-        area.x1 + 10, area.y1 + 10, max(area.x1 + 11, area.x2 - 10),
-        max(area.y1 + 11, area.y2 - 10),
+        area.x1 + 6, area.y1 + 6, max(area.x1 + 7, area.x2 - 6), max(area.y1 + 7, area.y2 - 6)
     )  # fmt: skip
-    where = ImageChops.multiply(own, _area_mask(inset, 20))
-    if where.histogram()[255] < 40:
+    where = ImageChops.multiply(own, _area_mask(inset, 10))
+    if where.histogram()[255] < SHAPE_MIN_PX:
         return None
-    return patch(face, edit, where.filter(ImageFilter.GaussianBlur(6)))
+    return patch(face, edit, where.filter(ImageFilter.GaussianBlur(4)))
 
 
 def eyes_patch(face: Image.Image, blink: Image.Image, eyes: tuple[Box, Box]) -> Image.Image:
