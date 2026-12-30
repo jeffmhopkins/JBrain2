@@ -1805,7 +1805,7 @@ def test_the_ssd_view_lists_a_loaded_gufo_models_disk_tier_and_says_why_when_it_
     """The Context sheet's Disk cache tab and Ops → Engine read it (`llm/gufo_disk.py`). With no
     database behind this app the primes and writes read as none, so every checkpoint lists as
     other; the route still answers."""
-    gufo = "qwen4-35b-a3b-q8e-gufo"
+    gufo = "qwen4-35b-a3b-v35-gufo"
     url = f"/api/settings/llm/local-models/{gufo}/prompt-disk"
     gw = FakeLocalGateway()
     c, _ = _authed_client(_gufo_settings(), gw)
@@ -1823,7 +1823,7 @@ def test_the_ssd_view_lists_a_loaded_gufo_models_disk_tier_and_says_why_when_it_
     body = c.get(url).json()
     assert body["status"] == "ok" and body["held_bytes"] == 1_000
     assert (body["other_count"], body["other_bytes"]) == (1, 1_000)
-    # Flash-Next on Gufo saves nothing to the SSD.
-    flash = c.get(url.replace(gufo, "qwen3.8-flash-next-gufo")).json()
+    # A Gufo entry with no disk tier (the Flash-Next shape) saves nothing to the SSD.
+    flash = c.get(url.replace(gufo, "test-gufo-flash")).json()
     assert flash["status"] == "no_disk_tier"
     assert c.get(url.replace(gufo, "nope")).status_code == 404
