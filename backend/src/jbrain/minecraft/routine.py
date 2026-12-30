@@ -303,9 +303,9 @@ def learn(step: Step, answer: dict[str, Any], st: State) -> None:
         st.ores_from = None
         return
     if status == "done":
-        # A walk to the next site is no progress in itself: mines that keep failing,
-        # each at its own site, still add up.
-        if step.site is None:
+        # A walk is no progress in itself: mines that keep failing, each at its own site,
+        # or a craft that fails between walks to the chest and the bed, still add up.
+        if step.verb != "go_to":
             st.fails = 0
     elif not (step.verb == "mine_to" and status == "refused") and step.verb != "withdraw":
         # An ore the pack won't plan a way to is skipped, and a pickaxe the chest hasn't
