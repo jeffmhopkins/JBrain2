@@ -777,7 +777,6 @@ async def test_a_verb_passes_through_with_its_args(sidecar) -> None:
         ("sleep", {}),
         ("deposit", {"items": "all_but_kit"}),
         ("withdraw", {"item": "bread", "count": 4}),
-        ("shear", {}),
     ],
 )
 async def test_smelt_attack_and_follow_pass_through_with_no_protected_points(
@@ -883,6 +882,12 @@ async def test_collect_and_place_send_the_points_near_the_bot_first(
     seen.clear()
     await mc.minecraft_bot_verb(
         mc.BotVerbIn(verb="place", args={"block": "dirt"}), _bot_req(), SETTINGS, PRINCIPAL
+    )
+    assert [w[0] for w in _writes(seen)] == ["/bot/verb", "/bot/protect", "/bot/verb"]
+    # A shear too: a sheep in a player's pen, near their bed or place, is theirs.
+    seen.clear()
+    await mc.minecraft_bot_verb(
+        mc.BotVerbIn(verb="shear", args={}), _bot_req(), SETTINGS, PRINCIPAL
     )
     assert [w[0] for w in _writes(seen)] == ["/bot/verb", "/bot/protect", "/bot/verb"]
     # In the nether, only the nether's points near it go.

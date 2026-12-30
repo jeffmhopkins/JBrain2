@@ -50,8 +50,16 @@ CAMERA_WAIT_S = 10.0
 
 
 # The bot's own gamertag (BDS adds "(2)" on a clash). Its respawn point is its own bed,
-# which its home's chests go beside, so it protects nothing from the bot (§B2b).
+# which its home's chests go beside, so it protects nothing from the bot (§B2b). Only
+# without an xuid, as the bot has none: a signed-in player of that name stays protected.
 _BOT_GAMERTAG = re.compile(r"^JB-Bot(\(\d+\))?$")
+
+
+def _is_bot(spawn: dict[str, Any]) -> bool:
+    xuid = str(spawn.get("xuid") or "")
+    return xuid.startswith("name:") and bool(
+        _BOT_GAMERTAG.fullmatch(str(spawn.get("gamertag") or ""))
+    )
 
 
 def protected_points(
@@ -66,11 +74,7 @@ def protected_points(
         *saved,
         *marks.get("beacons", []),
         *marks.get("gates", []),
-        *(
-            s
-            for s in spawns
-            if s.get("kind") != "none" and not _BOT_GAMERTAG.fullmatch(str(s.get("gamertag") or ""))
-        ),
+        *(s for s in spawns if s.get("kind") != "none" and not _is_bot(s)),
     ]
     for r in rows:
         if r.get("dim") not in DIMS or r.get("x") is None or r.get("z") is None:
@@ -221,7 +225,7 @@ async def send_verb(
             raise HTTPException(404, str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
-    if verb in ("collect", "place", "strip_mine"):
+    if verb in ("collect", "place", "strip_mine", "shear"):
         await send_protected(settings, maker, folder)
     elif verb == "go_to":
         # A trip digs a step into a face it can't jump only where the points were sent.

@@ -974,9 +974,11 @@ sleep in a bed at all.
   walked over 3 wool.
 - **Built, step 2 (the home and wool, in review):**
   - `shear` takes no arguments: the nearest grown, unsheared sheep within 16 blocks that
-    no one named or tamed. It walks to it, uses shears on it (never a hit), then walks
-    over the wool that fell within 3 blocks of it for 3 s, and answers `count`, the wool
-    gained. The game not shearing within a second is a failure, not a wait.
+    no one named or tamed, and never one within 8 blocks of a protected point (a sheep
+    in a pen by a player's bed or saved place is theirs), so the route sends the points
+    first, as for `collect`. It walks to it and uses shears on it (never a hit). Only the
+    game answering yes counts as its shear. It then walks over the wool that fell, for
+    up to 3 s, never wool that already lay there, and answers `count`, the wool gained.
   - The home is derived, not stored: the bed the bot placed last in its dimension, and
     its chests within 4 blocks of it. Every observation carries it as `home {bed,
     chests}`, so the routine and the model read the same one, and a broken bed (off the

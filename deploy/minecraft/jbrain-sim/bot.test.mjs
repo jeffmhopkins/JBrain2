@@ -1776,17 +1776,22 @@ test("a bed's head half gets the same checks as its foot", () => {
   assert.notDeepEqual(final("b").at, { x: 0, y: 64, z: -1 });
 });
 
-test("shear walks to the nearest sheep it may shear, shears it and picks up the wool", () => {
+test("shear walks to the nearest sheep it may shear, shears it and picks up its wool", () => {
   const bot = spawn();
   bot.auto = true;
   send({ op: "shear", id: "n" });
   assert.equal(last().why, "needs shears");
   bot.inventory.setItem(3, new ItemStack("minecraft:shears", 1));
+  send({ op: "shear", id: "np" });
+  assert.match(last().why, /protected points aren't loaded/);
+  protectNone();
   const named = sim.overworld.spawnMob("minecraft:sheep", { x: 2, y: 64, z: 0 }, { nameTag: "Fluffy" });
   const lamb = sim.overworld.spawnMob("minecraft:sheep", { x: 3, y: 64, z: 0 }, { baby: true });
   send({ op: "shear", id: "none" });
   assert.match(last().why, /no sheep the bot may shear/);
   const sheep = sim.overworld.spawnMob("minecraft:sheep", { x: 8, y: 64, z: 0 }, { color: "red" });
+  // Wool already lying by it is someone else's: never walked to, never counted.
+  sim.overworld.dropItem(new ItemStack("minecraft:blue_wool", 5), { x: 9.5, y: 64, z: 1 });
   sim.shearGives = 2;
   send({ op: "shear", id: "sh" });
   for (let i = 0; i < 40 && !final("sh"); i++) loops(1);
@@ -1795,21 +1800,35 @@ test("shear walks to the nearest sheep it may shear, shears it and picks up the 
   assert.equal(sheep.health, 20, "never hit");
   assert.ok(!named.sheared && !lamb.sheared);
   assert.equal(final("sh").obs.inv.red_wool, 2);
+  assert.equal(final("sh").obs.inv.blue_wool, undefined);
   // Sheared already: none left to shear.
   send({ op: "shear", id: "again" });
   assert.match(last().why, /no sheep the bot may shear/);
 });
 
-test("shear fails, rather than waits, when the game won't shear the sheep", () => {
+test("shear leaves a sheep by a protected point, and fails when the game won't shear", () => {
   const bot = spawn();
   bot.auto = true;
   bot.inventory.setItem(0, new ItemStack("minecraft:shears", 1));
-  sim.overworld.spawnMob("minecraft:sheep", { x: 2, y: 64, z: 0 });
+  send({ op: "protect", id: "pp", mode: "replace", center: [0, 0, 0], points: [[3, 64, 0, 0]], done: true });
+  const penned = sim.overworld.spawnMob("minecraft:sheep", { x: 2, y: 64, z: 0 });
+  send({ op: "shear", id: "pen" });
+  assert.match(last().why, /no sheep the bot may shear/);
+  assert.equal(penned.sheared, undefined);
+  protectNone();
   sim.shearRefused = true;
   send({ op: "shear", id: "sh" });
-  for (let i = 0; i < 40 && !final("sh"); i++) loops(1);
+  for (let i = 0; i < 12 && !final("sh"); i++) loops(1);
   sim.shearRefused = false;
   assert.deepEqual([final("sh").status, final("sh").outcome], ["failed", "the game didn't shear it"]);
+  // Gone mid-walk: a failure, said so.
+  sim.overworld.spawnMob("minecraft:sheep", { x: 12, y: 64, z: 0 });
+  sim.overworld.entities = sim.overworld.entities.filter((e) => e !== penned);
+  bot.auto = false;
+  send({ op: "shear", id: "gone" });
+  sim.overworld.entities = sim.overworld.entities.filter((e) => e.id !== "minecraft:sheep");
+  loops(2);
+  assert.deepEqual([final("gone").status, final("gone").outcome], ["failed", "the sheep went away"]);
 });
 
 test("the bot's home is its last bed and the chests it placed beside it", () => {

@@ -21,7 +21,6 @@ export const CHEST_SLOTS = 27;
 // for this long after; the whole verb gives up after SHEAR_TICKS.
 export const SHEAR_RANGE = 16;
 export const SHEAR_REACH = 2.5;
-export const SHEAR_TRY_TICKS = 20;
 export const SHEAR_PICKUP_TICKS = 3 * 20;
 export const SHEAR_TICKS = 30 * 20;
 // The wool a shear walks over: only what lies this close to where the sheep stood.
@@ -1052,8 +1051,6 @@ export const ATTACKABLE = new Set([
 ]);
 const NEVER_ATTACK = /^(player|villager|villager_v2|wandering_trader)$/;
 
-/** Why the bot may not attack this entity, or null if it may. `e` is { typeId, nameTag,
- * tamed, isBot }: never the bot, a player, a villager, a named mob or a tamed animal. */
 /** Why the bot may not shear this entity, or null if it may. `e` is { typeId, nameTag,
  * tamed, sheared, baby }: a grown, unsheared sheep that no one named. */
 export const shearRefusal = (e) => {
@@ -1065,6 +1062,8 @@ export const shearRefusal = (e) => {
   return null;
 };
 
+/** Why the bot may not attack this entity, or null if it may. `e` is { typeId, nameTag,
+ * tamed, isBot }: never the bot, a player, a villager, a named mob or a tamed animal. */
 export const targetRefusal = (e) => {
   const type = bare(e.typeId);
   if (e.isBot) return "the bot never attacks itself";
@@ -1365,8 +1364,6 @@ export const untrusted = (text) => ({ untrusted: clean(text).slice(0, UNTRUSTED_
 
 const phaseOf = (t) => (t < 12000 ? "day" : t < 13000 ? "dusk" : t < 23000 ? "night" : "dawn");
 
-/** The observation (§2): structured fields, never player text outside `untrusted`, and at
- * most OBS_MAX characters once stringified, cutting the least useful parts first. */
 /** The bot's home, from its placement record: the bed it placed last in `dim`, and how
  * many of its chests are within reach of it. null with no bed of its own there. */
 export const homeOf = (entries, dim) => {
@@ -1378,6 +1375,8 @@ export const homeOf = (entries, dim) => {
   return { bed: [bed[0], bed[1], bed[2]], chests };
 };
 
+/** The observation (§2): structured fields, never player text outside `untrusted`, and at
+ * most OBS_MAX characters once stringified, cutting the least useful parts first. */
 export const observation = (o) => {
   const inv = {};
   for (const it of o.items ?? []) inv[bare(it.typeId)] = (inv[bare(it.typeId)] ?? 0) + it.amount;

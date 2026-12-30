@@ -92,7 +92,7 @@ export class SimulatedPlayer extends Player {
     const held = this.inventory.getItem(this.selectedSlotIndex)?.typeId;
     const d = Math.hypot(rec.loc.x - this.location.x, rec.loc.y - this.location.y, rec.loc.z - this.location.z);
     if (rec.id !== "minecraft:sheep" || held !== "minecraft:shears" || rec.sheared || rec.baby || d > 3.5) return false;
-    if (sim.shearRefused) return true;
+    if (sim.shearRefused) return false;
     rec.sheared = true;
     this.dimension.dropItem(new ItemStack(`minecraft:${rec.color ?? "white"}_wool`, sim.shearGives ?? 2), { ...rec.loc });
     return true;

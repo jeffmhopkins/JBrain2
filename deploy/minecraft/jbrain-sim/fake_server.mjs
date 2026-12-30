@@ -328,7 +328,7 @@ export class Dimension {
   }
   // A stack lying on the ground: an item entity the pack's look-around can find.
   dropItem(item, loc) {
-    this.entities.push({ id: "minecraft:item", loc: { ...loc }, item: item.clone() });
+    this.entities.push({ id: "minecraft:item", loc: { ...loc }, item: item.clone(), uid: `i${entityIds++}` });
   }
 }
 

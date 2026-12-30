@@ -1307,11 +1307,25 @@ const sheepFacts = (e) => ({
 });
 const woolHeld = (b) => slots(b).reduce((n, it) => n + (R.isWool(it.typeId) ? it.amount : 0), 0);
 
-/** Shears the nearest sheep the bot may (§B2b): walks to it, uses shears on it, then walks
- * over the wool that fell there. It never hits it. */
+/** Item entities near a spot, as [entity, typeId]: nothing on the ground is read wrong. */
+const itemsNear = (b, spot, reach) => {
+  try {
+    return b.dimension
+      .getEntities({ type: "minecraft:item", location: spot, maxDistance: reach })
+      .map((e) => [e, e.getComponent("minecraft:item")?.itemStack?.typeId]);
+  } catch {
+    return [];
+  }
+};
+
+/** Shears the nearest sheep the bot may (§B2b): never one near a protected point (a
+ * player's pen by their bed or place), walks to it, uses shears on it, then walks over the
+ * wool that fell from it, never what already lay there. It never hits it. */
 const shearTask = (b, tick) => {
   const shears = slots(b).find((it) => it.typeId === "minecraft:shears");
   if (!shears) return { fail: "needs shears" };
+  if (!protect.loaded) return { refuse: "protected points aren't loaded yet" };
+  const points = protectedPoints(b);
   let found = [];
   try {
     found = b.dimension.getEntities({ type: "minecraft:sheep", location: b.location, maxDistance: R.SHEAR_RANGE });
@@ -1320,59 +1334,53 @@ const shearTask = (b, tick) => {
   }
   const [sheep] = found
     .filter((e) => alive(e) && !R.shearRefusal(sheepFacts(e)))
+    .filter((e) => {
+      const l = { x: Math.floor(e.location.x), y: Math.floor(e.location.y), z: Math.floor(e.location.z), dim: b.dimension.id };
+      return R.inWindow(protect.center, l) && !R.isProtected(l, points);
+    })
     .sort((a, c) => R.dist(b.location, a.location) - R.dist(b.location, c.location));
   if (!sheep) return { fail: `no sheep the bot may shear within ${R.SHEAR_RANGE} blocks` };
   const before = woolHeld(b);
-  const s = { nav: -Infinity, tried: -Infinity, shornAt: undefined, spot: undefined };
+  const s = { nav: -Infinity, shornAt: undefined, spot: undefined, lying: new Set() };
+  const sheared = () => ["done", { outcome: "sheared", count: Math.max(0, woolHeld(b) - before) }];
   return {
     kind: "shear",
     step(b, now) {
-      if (now - tick >= R.SHEAR_TICKS) return ["failed", { outcome: "timeout", at: at(b) }];
       if (s.shornAt !== undefined) {
-        if (now - s.shornAt >= R.SHEAR_PICKUP_TICKS) return ["done", { outcome: "sheared", count: Math.max(0, woolHeld(b) - before) }];
-        let wool = [];
-        try {
-          wool = b.dimension
-            .getEntities({ type: "minecraft:item", location: s.spot, maxDistance: R.SHEAR_DROP_REACH })
-            .filter((e) => R.isWool(e.getComponent("minecraft:item")?.itemStack?.typeId));
-        } catch {
-          wool = [];
-        }
-        if (wool.length && now - s.nav >= R.RENAV_TICKS) {
-          const l = wool[0].location;
+        // Only wool that wasn't lying there before the shear: the sheep's own.
+        const wool = itemsNear(b, s.spot, R.SHEAR_DROP_REACH)
+          .filter(([e, id]) => R.isWool(id) && !s.lying.has(e.id))
+          .sort((a, c) => R.dist(b.location, a[0].location) - R.dist(b.location, c[0].location));
+        if (!wool.length || now - s.shornAt >= R.SHEAR_PICKUP_TICKS) return sheared();
+        if (now - s.nav >= R.RENAV_TICKS) {
+          const l = wool[0][0].location;
           b.navigateToLocation({ x: l.x, y: l.y, z: l.z });
           s.nav = now;
         }
         return null;
       }
+      if (now - tick >= R.SHEAR_TICKS) return ["failed", { outcome: "timeout", at: at(b) }];
       if (!sheep.isValid || !alive(sheep)) return ["failed", { outcome: "the sheep went away" }];
       const why = R.shearRefusal(sheepFacts(sheep));
-      // Sheared since the bot's last try: that try worked.
-      if (why && sheepFacts(sheep).sheared && s.tried > -Infinity) {
-        s.shornAt = now;
-        s.spot = sheep.location;
-        b.stopMoving();
-        return null;
-      }
       if (why) return ["failed", { outcome: why }];
-      if (s.tried > -Infinity && now - s.tried >= R.SHEAR_TRY_TICKS) return ["failed", { outcome: "the game didn't shear it" }];
-      const d = R.dist(b.location, sheep.location);
-      if (d > R.SHEAR_REACH) {
+      if (R.dist(b.location, sheep.location) > R.SHEAR_REACH) {
         if (now - s.nav >= R.RENAV_TICKS) {
           chase(b, sheep);
           s.nav = now;
         }
         return null;
       }
-      if (s.tried === -Infinity) {
-        b.stopMoving();
-        const slot = slots(b).find((it) => it.typeId === "minecraft:shears");
-        if (!slot) return ["failed", { outcome: "its shears are gone" }];
-        toHotbar(b, slot.slot);
-        b.lookAtEntity(sheep);
-        b.interactWithEntity(sheep);
-        s.tried = now;
-      }
+      b.stopMoving();
+      const slot = slots(b).find((it) => it.typeId === "minecraft:shears");
+      if (!slot) return ["failed", { outcome: "its shears are gone" }];
+      toHotbar(b, slot.slot);
+      b.lookAtEntity(sheep);
+      const spot = sheep.location;
+      s.lying = new Set(itemsNear(b, spot, R.SHEAR_DROP_REACH).map(([e]) => e.id));
+      // The game's own answer: true is this shear, never one a player made meanwhile.
+      if (!b.interactWithEntity(sheep)) return ["failed", { outcome: "the game didn't shear it" }];
+      s.shornAt = now;
+      s.spot = spot;
       return null;
     },
   };
