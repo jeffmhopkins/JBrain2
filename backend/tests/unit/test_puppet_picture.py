@@ -475,7 +475,7 @@ async def test_paint_says_each_step_and_makes_a_clay_puppet() -> None:
         "Painting the face",
         "Putting it on a chroma-key green screen to cut out",
         "Painting it blinking",
-        *[pp.SAID[n].split("…")[0] for n in pp.SHAPES],
+        *[pp.SAID[n].split("…")[0] for n in pp.ORDER],
         "Finding the mouth",
     ]
 
@@ -503,28 +503,34 @@ async def test_an_edit_that_changed_more_is_painted_again_or_left_out() -> None:
         said.append(text)
 
     no = '{"same": false, "changed": "a mustache appeared"}'
-    # Blink passes; "mm" fails then passes on the repaint; "ee" fails twice and is left out.
-    vision = _Checker(['{"same": true}', no, '{"same": true}', no, f"Sure: {no}"])
+    yes = '{"same": true}'
+    # In painting order: the blink passes; "mm" fails then passes on the repaint; "oh" and "oo"
+    # pass; "eh" fails twice and is left out; the rest pass.
+    vision = _Checker([yes, no, yes, yes, yes, no, f"Sure: {no}"])
     render = _Render()
     got = await pp.paint(render, vision, "a fox", say=say, seed=5)  # type: ignore[arg-type]
-    assert "mouth-mm" in got.rig and "mouth-ee" not in got.rig and "mouth-ah" in got.rig
+    assert "mouth-mm" in got.rig and "mouth-eh" not in got.rig and "mouth-ah" in got.rig
     assert any("“mm” mouth isn't right (a mustache appeared)" in t for t in said)
-    assert any("“ee” mouth still isn't right, so it is left out" in t for t in said)
+    assert any("“eh” mouth still isn't right, so it is left out" in t for t in said)
     repaints = [c[1]["seed"] for c in render.calls if c[1]["prompt"] == pp.SHAPES["mm"] + pp.KEEP]
     assert repaints == [5, 6]
     assert all(c["local_only"] is True for c in vision.calls)
     # The blink is checked for its eyelids; each mouth for its own shape.
     blink, *mouths = vision.calls
     assert blink["user_text"] == pp.SAME_ASK and len(blink["images"]) == 2
-    assert pp.LOOKS["mm"] in mouths[0]["user_text"] and pp.LOOKS["oo"] in mouths[-2]["user_text"]
-    # "ee" was left out, so "eh" is the first teeth kept: it is checked alone, and the teeth
-    # shapes after it are held to its teeth as a third picture.
-    by = {next(n for n in pp.LOOKS if pp.LOOKS[n] in c["user_text"]): c for c in mouths}
-    assert len(by["eh"]["images"]) == 2 and pp.TEETH_CHECK not in by["eh"]["user_text"]
-    for name in ("ah", "fv"):
+    named = [next(n for n in pp.LOOKS if pp.LOOKS[n] in c["user_text"]) for c in mouths]
+    assert named == ["mm", "mm", "oh", "oo", "eh", "eh", "ah", "ee", "fv"]
+    # "eh" was left out, so "ah" is the first teeth kept: it and "eh" are checked alone, and
+    # the teeth shapes after it are held to its teeth as a third picture.
+    by = dict(zip(named, mouths, strict=True))
+    for name in ("eh", "ah", "mm", "oh", "oo"):
+        assert len(by[name]["images"]) == 2 and pp.TEETH_CHECK not in by[name]["user_text"]
+    for name in ("ee", "fv"):
         assert len(by[name]["images"]) == 3 and pp.TEETH_CHECK in by[name]["user_text"]
-    # Shapes without teeth never get the teeth picture.
-    assert len(by["oh"]["images"]) == 2 and len(by["oo"]["images"]) == 2
+
+
+def test_every_mouth_has_a_look_to_check_against() -> None:
+    assert set(pp.LOOKS) == set(pp.SHAPES) == set(pp.ORDER) and len(pp.ORDER) == len(pp.SHAPES)
 
 
 async def test_a_mouth_is_asked_about_its_own_shape_and_teeth() -> None:
