@@ -44,6 +44,7 @@ export function PuppetsScreen() {
   const [work, setWork] = useState<{ thinking: string; written: number } | null>(null);
   const [drafts, setDrafts] = useState<Puppet[]>([]);
   const [tries, setTries] = useState<PuppetJob[]>([]);
+  const following = useRef<string | null>(null);
   const alive = useRef(true);
 
   useEffect(() => {
@@ -99,6 +100,10 @@ export function PuppetsScreen() {
   /** Watch one drawing to its end. A poll that fails is tried again (a phone waking up, a
    *  blip on the wire); only the box saying the job is gone ends the watch early. */
   async function follow(started: PuppetJob, discard: Puppet | null = null) {
+    // One watch per drawing: the mount's pick-up and a Generate tapped as the screen opened
+    // can both find the same running job.
+    if (following.current === started.job_id) return;
+    following.current = started.job_id;
     setDrawing(true);
     setWork({ thinking: started.thinking ?? "", written: started.written ?? 0 });
     let job = started;
@@ -125,9 +130,8 @@ export function PuppetsScreen() {
       const done = job;
       setTries((list) => [done, ...list.filter((t) => t.job_id !== done.job_id)]);
       if (job.status === "failed" || !job.puppet) {
-        setError(
-          `The drawing failed: ${job.error || "the model gave nothing usable"}. Its thinking is below.`,
-        );
+        const why = (job.error || "the model gave nothing usable").replace(/[.\s]+$/, "");
+        setError(`The drawing failed: ${why}. Its thinking is below.`);
         return;
       }
       const made = job.puppet;
@@ -138,6 +142,7 @@ export function PuppetsScreen() {
     } catch (err) {
       if (alive.current) setError(errorText(err, "The box stopped answering about the drawing."));
     } finally {
+      if (following.current === started.job_id) following.current = null;
       if (alive.current) setDrawing(false);
     }
   }
@@ -147,12 +152,17 @@ export function PuppetsScreen() {
     if (!trimmed || drawing) return;
     stop();
     setError(null);
+    // Busy from the tap, not from the box's answer, so a second tap can't start a second.
+    setDrawing(true);
     const discard = fresh;
     let job: PuppetJob;
     try {
       job = await api.puppetGenerate(trimmed);
     } catch (err) {
-      setError(errorText(err, "The box couldn't start a drawing."));
+      if (alive.current) {
+        setDrawing(false);
+        setError(errorText(err, "The box couldn't start a drawing."));
+      }
       return;
     }
     if (alive.current) await follow(job, discard?.kept ? null : discard);

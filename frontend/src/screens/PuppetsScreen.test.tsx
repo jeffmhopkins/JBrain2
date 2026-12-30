@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type Puppet, type PuppetJob, api } from "../api/client";
+import { ApiError, type Puppet, type PuppetJob, api } from "../api/client";
 import { mountPuppet } from "../puppets/puppet";
 import { PuppetsScreen } from "./PuppetsScreen";
 
@@ -272,6 +272,39 @@ describe("PuppetsScreen and drawings it was not open for", () => {
     );
     expect(screen.getByText("Recent tries")).toBeInTheDocument();
     expect(screen.getAllByText("Hmm, a dog.").length).toBeGreaterThan(0);
+  });
+});
+
+describe("PuppetsScreen while a drawing starts", () => {
+  it("a second tap on Generate while the first is sent starts nothing more", async () => {
+    let answer: (j: PuppetJob) => void = () => undefined;
+    const generate = vi.spyOn(api, "puppetGenerate").mockReturnValue(
+      new Promise((r) => {
+        answer = r;
+      }),
+    );
+    render(<PuppetsScreen />);
+    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    fireEvent.change(screen.getByLabelText("Describe a new puppet"), { target: { value: "x" } });
+    const button = screen.getByRole("button", { name: /Generate/ });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(generate).toHaveBeenCalledTimes(1);
+    await act(async () => answer(job({ status: "failed", error: "No." })));
+  });
+
+  it("a box that restarted mid-drawing says the drawing was lost", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.spyOn(api, "puppetGenerate").mockResolvedValue(job());
+    vi.spyOn(api, "puppetJob").mockRejectedValue(new ApiError(404, "no such drawing"));
+    render(<PuppetsScreen />);
+    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    fireEvent.change(screen.getByLabelText("Describe a new puppet"), { target: { value: "x" } });
+    fireEvent.click(screen.getByRole("button", { name: /Generate/ }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(POLL * 2);
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent("The box restarted");
   });
 });
 

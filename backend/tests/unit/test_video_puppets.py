@@ -654,3 +654,23 @@ async def test_a_drawing_job_shows_the_thinking_as_it_streams_and_keeps_its_tail
     assert out["thinking"] == "A captain needs a beard." and out["written"] == 13
     await job.heard(ReasoningChunk("x" * (THINKING_MAX + 50)))
     assert len(job.thinking) == THINKING_MAX + 1 and job.thinking.startswith("…")
+
+
+def test_the_jobs_list_is_its_own_route_not_a_puppet_named_jobs() -> None:
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from jbrain.api import puppets as api
+    from jbrain.api.deps import owner_only
+
+    app = FastAPI()
+    app.include_router(api.router, prefix="/api")
+    app.dependency_overrides[owner_only] = lambda: None
+    job = api.DrawJob(id="j1", words="a black lab", status="done")
+    job.puppet = {"id": "x", "name": "Banjo", "svg": "<svg/>", "rig": "<svg/>"}
+    app.state.puppet_jobs = {"j1": job}
+    out = TestClient(app).get("/api/puppets/jobs")
+    assert out.status_code == 200, out.text
+    (listed,) = out.json()["jobs"]
+    # The list names the puppet; its rig is the single job's to send.
+    assert listed["puppet"] == {"id": "x", "name": "Banjo"} and listed["words"] == "a black lab"
