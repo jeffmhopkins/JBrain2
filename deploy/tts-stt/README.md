@@ -107,7 +107,8 @@ One always-on container serving the box's **speech I/O**:
 - **Cutout (`POST :8801/matte`).** **BiRefNet-lite** (`onnx-community/BiRefNet_lite-ONNX`, MIT,
   224 MB of ONNX) takes a painted puppet's face as 1024×1024 raw RGB bytes and answers as many
   bytes of coverage (0-255, one a pixel), so the puppet is cut out without a painted green
-  screen (`docs/plans/PUPPETS_PLAN.md` P4). About 10 s on four CPU threads, one face at a time.
+  screen (`docs/plans/PUPPETS_PLAN.md` P4). About 10 s on four CPU threads, one face at a time,
+  in a process of its own (`matte_run.py`) because a run peaks near 7 GB and exiting gives it back.
   Baked at `/opt/birefnet` from one pinned revision, checked by SHA-256; without it `/matte`
   answers 503, `/tts/health` reports `matte_available: false`, and a painted puppet falls back to
   the screen. Its only caller is `backend/src/jbrain/video/puppet_picture.py`.

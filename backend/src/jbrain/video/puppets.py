@@ -562,10 +562,10 @@ def _check_cost(root: _Node, by_id: dict[str, _Node]) -> None:
         if sum(1 for n in _nodes(f) if n.tag in _FILTER_PRIMITIVES) > MAX_PRIMITIVES:
             raise RigError(f"A filter in the rig has over {MAX_PRIMITIVES} steps.")
 
-    memo: dict[int, tuple[int, int]] = {}
+    memo: dict[int, tuple[int, int, int]] = {}
     busy: set[int] = set()
 
-    def cost(node: _Node) -> tuple[int, int]:
+    def cost(node: _Node) -> tuple[int, int, int]:
         key = id(node)
         if key in memo:
             return memo[key]
@@ -576,20 +576,29 @@ def _check_cost(root: _Node, by_id: dict[str, _Node]) -> None:
         busy.add(key)
         drawn = 1
         filtered = int("filter" in node.attrs or "filter:" in node.attrs.get("style", ""))
+        pictures = int(node.tag == "image")
         for part in [*node.children, *(by_id[ref] for ref in node.refs)]:
-            d, f = cost(part)
+            d, f, p = cost(part)
             drawn, filtered = drawn + d, filtered + f
+            # A mask or clip is drawn where it is used, not where it is written, so its
+            # pictures count through each reference: a cutout reached through copies or
+            # another mask counts once per copy.
+            if part.tag not in ("mask", "clipPath") or part not in node.children:
+                pictures += p
             if drawn > MAX_ELEMENTS:
                 raise RigError(
                     f"The rig draws over {MAX_ELEMENTS} shapes with its copies and masks;"
                     " simplify it."
                 )
         busy.discard(key)
-        memo[key] = drawn, filtered
-        return drawn, filtered
+        memo[key] = drawn, filtered, pictures
+        return drawn, filtered, pictures
 
-    if cost(root)[1] > MAX_FILTERED:
+    _drawn, filtered, pictures = cost(root)
+    if filtered > MAX_FILTERED:
         raise RigError(f"Over {MAX_FILTERED} parts of the rig are filtered; filter a group.")
+    if pictures > MAX_PICTURES:
+        raise RigError(f"The rig draws over {MAX_PICTURES} pictures with its copies and masks.")
 
 
 def _checked(svg: str) -> tuple[_Node, dict[str, list[str]]]:

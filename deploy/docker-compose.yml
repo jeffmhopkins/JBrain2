@@ -857,9 +857,10 @@ services:
     restart: unless-stopped
     # Kokoro's pool, both Parakeets (TDT ~0.7 GB, Unified ~0.8 GB while dictating live) and the
     # tagger take a few GB together; the rest is decoded audio,
-    # which stt_parakeet.py bounds (two long recordings and four short clips at once). The cap
-    # keeps a runaway here from taking the whole box's memory with it.
-    mem_limit: ${TTS_STT_MEM_LIMIT:-8g}
+    # which stt_parakeet.py bounds (two long recordings and four short clips at once). A painted
+    # puppet's cutout (matte_run.py) adds a short-lived process that peaks near 7 GB, one at a
+    # time. The cap keeps a runaway here from taking the whole box's memory with it.
+    mem_limit: ${TTS_STT_MEM_LIMIT:-16g}
     environment:
       # Kokoro (TTS) — weights baked at /opt/kokoro; the warm server holds the model resident.
       BRAIN_TTS_PORT: "8801"

@@ -157,7 +157,7 @@ out as noise, so he spoke 44% of a line at rest. Rhubarb laid vowels over pauses
 service now turns a cue that is mostly silence into a rest. Wide-grown patches carried each
 edit's redrawn beard and mustache, which boiled on every swap; patches now hug the lips. The
 backdrop is cut away so a painted puppet presents over a page's corner with the page around
-it. The speech service's cutout model (BiRefNet-lite, `POST /matte`, about 10 s on the CPU) says
+it. The speech service's cutout model (BiRefNet-lite, `POST /matte`, about 10 s on the CPU in a short-lived process that peaks near 7 GB) says
 how much of each pixel is the character, and that coverage enters the rig as one gray picture
 masking the head: a real soft edge with no screen, so no screen color creeps into the rim (owner,
 2026-12-30: "Were getting green fringe still.... Is the a better way?"; a dark backdrop was ruled

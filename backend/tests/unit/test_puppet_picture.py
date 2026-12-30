@@ -204,6 +204,25 @@ def test_a_picture_in_a_mask_or_clip_is_refused(holder: str, inside: str, users:
         puppets.sanitize_rig(_rig(extra=held + used))
 
 
+@pytest.mark.parametrize(
+    "reach",
+    [
+        # Its one user copied by <use>: the picture is drawn once per copy.
+        '<g id="a" mask="url(#m)"><rect width="5" height="5"/></g>' + '<use href="#a"/>' * 3,
+        # Its one user inside a second mask that many parts use.
+        '<mask id="m2"><rect width="5" height="5" mask="url(#m)"/></mask>'
+        + '<rect width="5" height="5" mask="url(#m2)"/>' * 3,
+    ],
+)
+def test_a_cutout_reached_many_times_through_another_part_is_refused(
+    reach: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(puppets, "MAX_PICTURES", 2)
+    held = f'<mask id="m"><image href="{_jpeg_uri()}"/></mask>'
+    with pytest.raises(puppets.RigError, match="draws over 2 pictures"):
+        puppets.sanitize_rig(_rig(extra=held + reach))
+
+
 def test_one_mask_that_is_a_single_picture_used_once_passes() -> None:
     """A painted puppet's cutout: one gray picture as the head's mask."""
     held = f'<mask id="m"><image href="{_jpeg_uri()}"/></mask>'

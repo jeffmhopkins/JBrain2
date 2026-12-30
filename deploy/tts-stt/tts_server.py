@@ -1193,16 +1193,14 @@ def _rest_on_silence(cues: list[dict[str, Any]], wav: bytes) -> list[dict[str, A
 # It replaced cutting the face off a painted green screen, whose color always crept into the rim
 # (owner, 2026-12-30: "Were getting green fringe still.... Is the a better way?"). The api
 # resizes, so this side takes and gives raw bytes and needs no image library: MATTE_SIDE² RGB in,
-# MATTE_SIDE² 0-255 coverage out. About 10 s on four CPU threads, once per puppet.
+# MATTE_SIDE² 0-255 coverage out. About 10 s on four CPU threads, once per puppet. One run peaks
+# near 7 GB, so it runs in its own process (matte_run.py) that hands all of it back when it
+# exits, rather than leaving the speech server that much larger for good.
 BIREFNET = Path(os.environ.get("BRAIN_BIREFNET", "/opt/birefnet/model.onnx"))
+MATTE_SCRIPT = Path(__file__).with_name("matte_run.py")
 MATTE_SIDE = 1024
-MATTE_THREADS = 4
-MATTE_LOCK_WAIT_S = 60
-# ImageNet's mean and spread, which the model was trained on.
-MATTE_MEAN = (0.485, 0.456, 0.406)
-MATTE_STD = (0.229, 0.224, 0.225)
-_matte_holder: list[Any] = []
-_matte_load_lock = threading.Lock()
+MATTE_TIMEOUT_S = 60
+MATTE_LOCK_WAIT_S = 50
 _matte_lock = threading.Lock()
 
 
@@ -1210,59 +1208,41 @@ def matte_available() -> bool:
     return BIREFNET.is_file()
 
 
-def _load_matte() -> Any:
-    if not _matte_holder:
-        with _matte_load_lock:
-            if not _matte_holder:
-                loaded: Any = None
-                if matte_available():
-                    try:
-                        import onnxruntime as ort
-
-                        opts = ort.SessionOptions()
-                        opts.intra_op_num_threads = MATTE_THREADS
-                        loaded = ort.InferenceSession(
-                            str(BIREFNET), opts, providers=["CPUExecutionProvider"]
-                        )
-                    except Exception as exc:  # noqa: BLE001 — a bad model must not take TTS down
-                        print(f"[matte] cutout model failed to load: {exc}", file=sys.stderr)
-                _matte_holder.append(loaded)
-    return _matte_holder[0]
-
-
-def _matte_run(session: Any, rgb: bytes) -> bytes:
-    import numpy as np
-
-    x = np.frombuffer(rgb, np.uint8).reshape(MATTE_SIDE, MATTE_SIDE, 3).astype("float32") / 255
-    x = (x - np.asarray(MATTE_MEAN, "float32")) / np.asarray(MATTE_STD, "float32")
-    out = session.run(None, {session.get_inputs()[0].name: x.transpose(2, 0, 1)[None]})[0]
-    y = out.reshape(MATTE_SIDE, MATTE_SIDE)
-    # The export ends on logits, not coverage.
-    y = 1 / (1 + np.exp(-y))
-    return (y * 255 + 0.5).clip(0, 255).astype(np.uint8).tobytes()
+def _matte_run(rgb: bytes) -> bytes | None:
+    done = subprocess.run(  # noqa: S603 - our own script and model path
+        [sys.executable, str(MATTE_SCRIPT), str(BIREFNET), str(MATTE_SIDE)],
+        input=rgb,
+        capture_output=True,
+        timeout=MATTE_TIMEOUT_S,
+        check=False,
+    )
+    if done.returncode != 0:
+        print(f"[matte] cutout exited {done.returncode}: {done.stderr[-300:]!r}", file=sys.stderr)
+        return None
+    return done.stdout
 
 
 def matte(rgb: bytes) -> bytes | None:
     """The coverage of a MATTE_SIDE² RGB picture, one byte a pixel, or None when the model is
     not baked, is busy past the wait, or fails."""
-    if len(rgb) != MATTE_SIDE * MATTE_SIDE * 3:
+    if len(rgb) != MATTE_SIDE * MATTE_SIDE * 3 or not matte_available():
         return None
-    session = _load_matte()
-    if session is None:
-        return None
+    # One at a time: two runs at once would need twice the peak.
     if not _matte_lock.acquire(timeout=MATTE_LOCK_WAIT_S):
         print("[matte] cutout busy; refused", file=sys.stderr)
         return None
     try:
         started = time.monotonic()
-        out = _matte_run(session, rgb)
-        print(f"[matte] cut out in {time.monotonic() - started:.1f}s", file=sys.stderr)
-        return out
+        out = _matte_run(rgb)
     except Exception as exc:  # noqa: BLE001 — a failed cutout is a 503, never a dead server
         print(f"[matte] cutout failed: {exc}", file=sys.stderr)
         return None
     finally:
         _matte_lock.release()
+    if out is None or len(out) != MATTE_SIDE * MATTE_SIDE:
+        return None
+    print(f"[matte] cut out in {time.monotonic() - started:.1f}s", file=sys.stderr)
+    return out
 
 
 def multipart_file(content_type: str, body: bytes) -> bytes | None:
