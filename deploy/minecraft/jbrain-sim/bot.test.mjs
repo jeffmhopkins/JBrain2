@@ -1604,6 +1604,70 @@ test("a mine that ends on its own, or a new body, leaves no way out", () => {
   assert.equal(final("l2").status, "failed");
 });
 
+// §B2b: a night out of bed in a covered hole.
+const holeUp = () => {
+  const bot = spawn();
+  sim.overworld.solidGround = true;
+  bot.straight = true;
+  bot.inventory.setItem(5, new ItemStack("minecraft:cobblestone", 4));
+  protectNone();
+  sim.timeOfDay = 14000;
+  send({ op: "hole_up", id: "h" });
+  return bot;
+};
+const feetAt = (bot) => [Math.floor(bot.location.x), Math.floor(bot.location.y), Math.floor(bot.location.z)];
+
+test("hole_up digs down three, covers itself, waits for the sun, and climbs out a side stair", () => {
+  const bot = holeUp();
+  for (let i = 0; i < 80 && sim.overworld.getBlock({ x: 0, y: 63, z: 0 }).typeId !== "minecraft:cobblestone"; i++) loops(1);
+  assert.deepEqual(feetAt(bot), [0, 61, 0], JSON.stringify(of("h").map(strip)));
+  assert.equal(sim.overworld.getBlock({ x: 0, y: 63, z: 0 }).typeId, "minecraft:cobblestone");
+  // A creeper over the cover sets off no flee, and the night goes on.
+  sim.overworld.spawnEntity("minecraft:creeper", { x: 1.5, y: 64, z: 0.5 });
+  loops(20);
+  assert.ok(!of(null).some((l) => l.reflex === "flee"));
+  assert.equal(final("h"), undefined);
+  sim.overworld.entities.length = 0;
+  // Cut short (a stop), and sent again: it carries on in the same hole.
+  send({ op: "stop", id: "st" });
+  assert.equal(final("h").hole, true);
+  sim.logs.length = 0;
+  send({ op: "hole_up", id: "h2" });
+  loops(5);
+  assert.equal(final("h2"), undefined);
+  assert.deepEqual(feetAt(bot), [0, 61, 0]);
+  sim.timeOfDay = 1000;
+  for (let i = 0; i < 120 && !final("h2"); i++) loops(1);
+  assert.deepEqual([final("h2").status, final("h2").outcome, final("h2").hole], ["done", "out", false], JSON.stringify(final("h2")));
+  assert.deepEqual(feetAt(bot), [0, 64, -3]);
+  send({ op: "hole_up", id: "h3" });
+  assert.notEqual(final("h3").status, "running");
+});
+
+test("hole_up refuses over a cave, without a block to cover it, or with no points sent", () => {
+  let bot = spawn();
+  sim.overworld.solidGround = true;
+  send({ op: "hole_up", id: "a" });
+  assert.equal(final("a").status, "refused");
+  protectNone();
+  sim.overworld.setBlockAt({ x: 0, y: 60, z: 0 }, "minecraft:air");
+  send({ op: "hole_up", id: "b" });
+  assert.match(final("b").why, /cave or a drop/);
+  sim.overworld.setBlockAt({ x: 1, y: 61, z: 0 }, "minecraft:air");
+  sim.overworld.setBlockAt({ x: 0, y: 60, z: 0 }, "minecraft:stone");
+  send({ op: "hole_up", id: "c" });
+  assert.match(final("c").why, /cave is beside/);
+  send({ op: "despawn", id: "d" });
+  sim.overworld = new Dimension();
+  bot = spawn();
+  sim.overworld.solidGround = true;
+  protectNone();
+  // Ground of a kind that isn't a plain block, and none carried.
+  for (const y of [61, 62, 63]) sim.overworld.setBlockAt({ x: 0, y, z: 0 }, "minecraft:coal_ore");
+  send({ op: "hole_up", id: "e" });
+  assert.match(final("e").why, /plain block/);
+});
+
 test("a strip mine fills a one-block gap under a stair step once, with a plain block", () => {
   sim.overworld.solidGround = true;
   sim.overworld.setBlockAt({ x: 0, y: 62, z: -1 }, "minecraft:air");

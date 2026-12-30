@@ -830,3 +830,25 @@ test("a mine's way out starts at the spot on it nearest the bot", () => {
   assert.equal(r.wayOutFrom(spots, { x: 1.4, y: 63, z: 0.6 }), 2);
   assert.equal(r.wayOutFrom(spots, { x: 9, y: 62, z: 0.5 }), 0);
 });
+
+test("a hole is three down under the bot, covered at the top, with a stair out to a side", () => {
+  const blocks = new Map();
+  const idAt = (l) => blocks.get(`${l.x},${l.y},${l.z}`) ?? (l.y <= 63 ? "minecraft:dirt" : "minecraft:air");
+  const plan = r.holePlan({ x: 0.5, y: 64, z: 0.5 }, idAt);
+  assert.deepEqual(plan.shaft, [{ x: 0, y: 63, z: 0 }, { x: 0, y: 62, z: 0 }, { x: 0, y: 61, z: 0 }]);
+  assert.deepEqual([plan.bottom, plan.cover], [{ x: 0, y: 61, z: 0 }, { x: 0, y: 63, z: 0 }]);
+  assert.deepEqual(plan.coverOn, { at: { x: 0, y: 63, z: -1 }, face: "South" });
+  assert.deepEqual(plan.out.steps, [{ x: 0, y: 62, z: -1 }, { x: 0, y: 63, z: -2 }, { x: 0, y: 64, z: -3 }]);
+  // A bed on the north side's stair: the stair goes south instead.
+  blocks.set("0,64,-2", "minecraft:red_bed");
+  assert.equal(r.holePlan({ x: 0.5, y: 64, z: 0.5 }, idAt).coverOn.face, "North");
+  // Water over the hole, or air under its floor.
+  blocks.set("0,64,0", "minecraft:water");
+  assert.match(r.holePlan({ x: 0.5, y: 64, z: 0.5 }, idAt).refuse, /no room/);
+  blocks.delete("0,64,0");
+  blocks.set("0,60,0", "minecraft:air");
+  assert.match(r.holePlan({ x: 0.5, y: 64, z: 0.5 }, idAt).refuse, /cave or a drop/);
+  assert.equal(r.holeDaylight(200), false);
+  assert.equal(r.holeDaylight(1000), true);
+  assert.equal(r.holeDaylight(13000), false);
+});

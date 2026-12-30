@@ -51,6 +51,7 @@ VERBS = (
     "shear",
     "mine_to",
     "leave_mine",
+    "hole_up",
 )
 STATUSES = ("running", "done", "failed", "refused")
 FINAL = ("done", "failed", "refused")
@@ -529,6 +530,8 @@ _FIELDS: dict[str, Callable[[Any], Any]] = {
     "spawn": _flag,
     # A mine cut short kept its stair out, for a leave_mine.
     "way_out": _flag,
+    # A hole_up's answer: whether the bot is still down its hole.
+    "hole": _flag,
 }
 
 

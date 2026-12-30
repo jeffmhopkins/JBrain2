@@ -113,6 +113,11 @@ class State:
     # Set when a dig cut short underground kept its stair out: the bot retraces it with
     # leave_mine before any walk, which can't climb a stair (the box, 2026-12-30).
     leave: bool = False
+    # Set when a night's sleep failed (a mob near, players up): the rest of the night is
+    # spent in a covered hole, as a home in the open is where trial 6 died four times.
+    hole_next: bool = False
+    # The bot is down its hole: it stays until the pack climbs out at sunup.
+    in_hole: bool = False
     # The bed the run began with: a bed put back near it is taken as the home.
     home: list[int] | None = None
     # Set to why when the routine can't go on (the chests are full): it stops.
@@ -197,6 +202,8 @@ def decide(obs: dict[str, Any], st: State, *, winding_down: bool = False) -> Ste
         return Step("respawn")
     if st.leave:
         return Step("leave_mine")
+    if st.in_hole:
+        return Step("hole_up")
     home = (obs.get("home") or {}).get("bed")
     if not isinstance(home, list) or len(home) != 3:
         return Step("stop", why="the bot has no home: place it a bed first")
@@ -230,7 +237,7 @@ def decide(obs: dict[str, Any], st: State, *, winding_down: bool = False) -> Ste
         if winding_down:
             return Step("stop", why="the time is up: home, things put away")
         if now == "night":
-            return Step("sleep")
+            return Step("hole_up") if st.hole_next else Step("sleep")
         return Step("wait", why="home for the night; waiting for it to fall")
     if not any(inv.get(p) for p in PICKAXES):
         left = [p for p in PICKAXES if p not in st.withdrawn]
@@ -294,6 +301,13 @@ def learn(step: Step, answer: dict[str, Any], st: State) -> None:
     status = answer.get("status")
     outcome = str(answer.get("outcome") or answer.get("why") or "")
     st.last_verb = step.verb
+    if step.verb == "hole_up":
+        if outcome.startswith("busy with"):
+            # A reflex still running: the hole is as it was, and it's sent again.
+            st.pause = True
+            return
+        # Its word on where the body is, a cut short night or not.
+        st.in_hole = bool(answer.get("hole"))
     if outcome.startswith("interrupted:"):
         # A reflex took the body (fleeing a creeper, eating, fighting back): no fault,
         # and it may have run off. Wait, walk back to the site, and dig to the same ore
@@ -358,12 +372,15 @@ def learn(step: Step, answer: dict[str, Any], st: State) -> None:
         # won't work is one, so it stops in time rather than try all night.
         if any(w in outcome for w in ("mob", "players", "woken")):
             st.fails = 0
+        st.hole_next = True
         st.pause = True
     elif step.verb == "respawn" and status == "done":
         # Back at the bed, its kit restored: any site walk is to start again.
         st.deaths += 1
         st.at_site = -1
         st.leave = False
+        st.in_hole = False
+        st.hole_next = False
         if st.deaths >= DEATHS_MAX:
             st.halt = f"it died {st.deaths} times: somewhere safer, or armor and torches first"
     elif step.verb == "deposit":
@@ -381,6 +398,14 @@ def learn(step: Step, answer: dict[str, Any], st: State) -> None:
         st.full = False
     elif step.verb == "sleep" and status == "done":
         st.stored_tonight = False
+    elif step.verb == "hole_up":
+        # Out at sunup is a night done; a hole it couldn't dig or leave is a fault, and
+        # the next night starts with the bed again.
+        st.hole_next = False
+        if status == "done":
+            st.stored_tonight = False
+        else:
+            st.pause = True
     elif step.verb == "strip_mine":
         st.mines += 1
         st.blocks += int(answer.get("broken") or 0)

@@ -485,6 +485,33 @@ def test_a_home_lost_to_a_blast_stops_it_rather_than_walk_to_an_older_one() -> N
     assert r.decide(obs(home=old, dead=True), st).verb == "respawn"
 
 
+def test_a_night_it_can_not_sleep_is_spent_in_a_hole() -> None:
+    night = obs(time={"tick": 18_000})
+    st = r.State(stored_tonight=True)
+    assert r.decide(night, st) == r.Step("sleep")
+    r.learn(r.Step("sleep"), {"status": "failed", "why": "a hostile mob is within 8 blocks"}, st)
+    assert (st.hole_next, st.fails, st.pause) == (True, 0, True)
+    assert r.decide(night, st) == r.Step("hole_up")
+    # Cut short down the hole: it stays down, by day too, until the pack climbs out.
+    cut = {"status": "failed", "why": "interrupted: hungry, eating", "hole": True}
+    r.learn(r.Step("hole_up"), cut, st)
+    assert st.in_hole
+    r.learn(r.Step("hole_up"), {"status": "failed", "why": "busy with eat"}, st)
+    assert st.in_hole
+    assert r.decide(obs(), st) == r.Step("hole_up")
+    r.learn(r.Step("hole_up"), {"status": "done", "outcome": "out", "hole": False}, st)
+    assert (st.in_hole, st.hole_next, st.stored_tonight) == (False, False, False)
+    assert r.decide(obs(), st).verb != "hole_up"
+    # A hole it can't dig is a fault, and the next try is the bed again.
+    st.hole_next = True
+    r.learn(r.Step("hole_up"), {"status": "refused", "why": "a cave is beside the hole"}, st)
+    assert (st.hole_next, st.in_hole, st.fails) == (False, False, 1)
+    # Dead in its hole (a blast): back at the bed, nothing to climb out of.
+    st.in_hole = st.hole_next = True
+    r.learn(r.Step("respawn"), {"status": "done"}, st)
+    assert not (st.in_hole or st.hole_next)
+
+
 def test_dying_again_and_again_stops_it() -> None:
     st = r.State()
     for _ in range(r.DEATHS_MAX - 1):

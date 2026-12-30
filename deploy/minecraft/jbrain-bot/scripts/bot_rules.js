@@ -6,7 +6,7 @@
 
 export const VERBS = new Set([
   "go_to", "collect", "craft", "place", "say", "eat", "respawn", "smelt", "attack", "follow",
-  "strip_mine", "sleep", "deposit", "withdraw", "shear", "mine_to", "leave_mine",
+  "strip_mine", "sleep", "deposit", "withdraw", "shear", "mine_to", "leave_mine", "hole_up",
 ]);
 export const OPS = new Set(["spawn", "despawn", "observe", "stop", "protect", "look", ...VERBS]);
 export const BOT_NAME = "JB-Bot";
@@ -791,6 +791,55 @@ export const wayOutFrom = (spots, pos) => {
   return best;
 };
 const center = (s) => ({ x: s.x + 0.5, y: s.y, z: s.z + 0.5 });
+
+// hole_up (§B2b): a night out of bed spent three blocks down a shaft under a cover block
+// (the box, 2026-12-30: mobs about the home all night stopped the sleep and killed the bot
+// four times). Out once the sun is well up, by a stair of three steps dug to one side.
+export const HOLE_DEEP = 3;
+export const HOLE_OUT_TICKS = 500;
+export const HOLE_MAX_TICKS = 12000;
+export const HOLE_COVER_TICKS = 40;
+export const HOLE_FACES = { north: "South", south: "North", east: "West", west: "East" };
+
+/** Whether the sun is up enough to leave a hole: undead burn, and the routine's day. */
+export const holeDaylight = (t) => t >= HOLE_OUT_TICKS && t < 11000;
+
+/** The hole for a bot standing on the block under `start` (its feet's column), from what
+ * `idAt(loc)` reads: the shaft dug down from the ground block, its floor solid, and a stair
+ * out to the first side whose three steps stand on solid blocks under open air. Each block
+ * dug has open air (or a dug block) over it, so nothing on top (a bed, a chest) falls.
+ * { shaft, bottom, cover, coverOn: { at, face }, out: { dig, steps } } or { refuse }. */
+export const holePlan = (start, idAt) => {
+  const x = Math.floor(start.x);
+  const z = Math.floor(start.z);
+  const g = Math.floor(start.y + 0.01) - 1;
+  const at = (dx, y, dz) => ({ x: x + dx, y, z: z + dz });
+  const solid = (l) => !passable(idAt(l)) && !isHazard(idAt(l));
+  const open = (l) => passable(idAt(l)) && !WATER.test(bare(idAt(l)));
+  if (!solid(at(0, g, 0))) return { refuse: "stand on solid ground to dig a hole" };
+  if (!open(at(0, g + 1, 0)) || !open(at(0, g + 2, 0))) return { refuse: "no room over the hole" };
+  if (!solid(at(0, g - HOLE_DEEP, 0))) return { refuse: "a cave or a drop is under the hole" };
+  const shaft = [0, 1, 2].map((d) => at(0, g - d, 0));
+  // Walled in below the cover: a side open at the body's height lets a mob in.
+  const walls = [g - 1, g - 2].flatMap((y) => Object.values(STRIP_DIRS).map(([dx, dz]) => at(dx, y, dz)));
+  if (!walls.every(solid)) return { refuse: "a cave is beside the hole" };
+  for (const [dir, [dx, dz]] of Object.entries(STRIP_DIRS)) {
+    const n = (k, y) => at(dx * k, y, dz * k);
+    // Each step's floor solid and the air over the top of the stair open.
+    const floors = [n(1, g - 2), n(2, g - 1), n(3, g)];
+    const air = [n(1, g + 1), n(2, g + 1), n(3, g + 1), n(3, g + 2)];
+    if (!floors.every(solid) || !air.every(open)) continue;
+    // The cover sits in the shaft's top, placed against the first step's ground block.
+    return {
+      shaft,
+      bottom: at(0, g - 2, 0),
+      cover: at(0, g, 0),
+      coverOn: { at: n(1, g), face: HOLE_FACES[dir] },
+      out: { dig: [at(0, g, 0), n(1, g - 1), n(1, g), n(2, g)], steps: [n(1, g - 1), n(2, g), n(3, g + 1)] },
+    };
+  }
+  return { refuse: "no side to dig a way out of a hole to" };
+};
 
 /** The way back: every spot stood at, newest first, ending where the mine began, with
  * the branches' out-and-back left out (they end where they started). */
