@@ -4,6 +4,7 @@ gateway, settings store, and supervisor all faked). The read-only SQL round-trip
 against real Postgres lives in test_capability_pg."""
 
 import asyncio
+import datetime as dt
 import io
 import uuid
 from collections.abc import Iterator
@@ -14,6 +15,9 @@ from typing import Any, cast
 import httpx
 import pytest
 from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
@@ -2463,6 +2467,43 @@ class TestPanelAddressDecision:
         assert body["on_the_lan"] is True
         assert body["panel_base"] == "https://jbrain.local/api"
         assert body["pins_ca"] is True
+        # A placeholder that is not a certificate reports no key rather than failing the route.
+        assert body["ca_key"] == ""
+
+    @pytest.mark.parametrize(
+        ("curve", "expected"),
+        [(ec.SECP256R1, "ecdsa-secp256r1"), (ec.SECP384R1, "ecdsa-secp384r1")],
+    )
+    def test_it_names_the_roots_key_type_and_pin(
+        self,
+        debug_client: tuple[TestClient, str],
+        monkeypatch: pytest.MonkeyPatch,
+        curve: type[ec.EllipticCurve],
+        expected: str,
+    ) -> None:
+        """LAN_P384_PLAN.md K0: the box itself says whether its LAN root is still P-256."""
+        client, key = debug_client
+        _state(client).settings.lan_addr = "https://jbrain.local"
+        root_key = ec.generate_private_key(curve())
+        name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Caddy Local Authority")])
+        when = dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
+        cert = (
+            x509.CertificateBuilder()
+            .subject_name(name)
+            .issuer_name(name)
+            .public_key(root_key.public_key())
+            .serial_number(1)
+            .not_valid_before(when)
+            .not_valid_after(when + dt.timedelta(days=3650))
+            .sign(root_key, hashes.SHA256())
+        )
+        pem = cert.public_bytes(serialization.Encoding.PEM).decode()
+        monkeypatch.setattr(endpoint_api, "_lan_ca", lambda: pem)
+
+        body = client.get("/api/debug/endpoint/address", headers=_auth(key)).json()
+        assert body["ca_key"] == expected
+        assert body["ca_pin"] == owner_keys.spki_pin(cert)
+        assert body["ca_not_after"].startswith("2035-12-30")
 
 
 class TestPanelFlashOverDebug:

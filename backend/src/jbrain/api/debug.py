@@ -32,7 +32,9 @@ from typing import Annotated, Any, Literal, cast
 
 import httpx
 import structlog
+from cryptography import x509
 from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi import Path as PathParam
 from fastapi.responses import PlainTextResponse
@@ -2989,6 +2991,28 @@ class PanelAddressOut(BaseModel):
     pins_ca: bool
     on_the_lan: bool
     why: str
+    # What the root IS, not just whether it reads: the 2026-12-30 PQC statement wants P-256
+    # trust anchors gone (docs/plans/LAN_P384_PLAN.md K0), and the rollout is tracked by pin.
+    ca_key: str = ""
+    ca_pin: str = ""
+    ca_not_after: str = ""
+
+
+def _root_facts(pem: str) -> tuple[str, str, str]:
+    """Key type (`ecdsa-secp256r1`, `rsa-2048`, ...), SPKI pin and notAfter of a PEM root,
+    or blanks when it does not parse."""
+    try:
+        cert = x509.load_pem_x509_certificate(pem.encode())
+    except ValueError:
+        return "", "", ""
+    key = cert.public_key()
+    if isinstance(key, ec.EllipticCurvePublicKey):
+        kind = f"ecdsa-{key.curve.name}"
+    elif isinstance(key, rsa.RSAPublicKey):
+        kind = f"rsa-{key.key_size}"
+    else:
+        kind = type(key).__name__
+    return kind, owner_keys.spki_pin(cert), cert.not_valid_after_utc.isoformat()
 
 
 @router.get("/endpoint/address")
@@ -3016,6 +3040,7 @@ async def panel_address(request: Request, settings: SettingsDep, _p: DebugDep) -
     ca_error, parent_listable = await asyncio.to_thread(_ca_read_failure)
     lan = settings.lan_addr.strip().rstrip("/")
     base, pinned = endpoint_api._panel_base(request, settings)
+    ca_key, ca_pin, ca_not_after = _root_facts(ca) if ca else ("", "", "")
 
     if lan and ca:
         why = "LAN address configured and its root is readable, so a panel stays on the LAN"
@@ -3054,6 +3079,9 @@ async def panel_address(request: Request, settings: SettingsDep, _p: DebugDep) -
         pins_ca=bool(pinned),
         on_the_lan=bool(lan and ca),
         why=why,
+        ca_key=ca_key,
+        ca_pin=ca_pin,
+        ca_not_after=ca_not_after,
     )
 
 
