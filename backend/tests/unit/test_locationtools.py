@@ -719,6 +719,25 @@ async def test_a_stay_with_nothing_before_it_is_first_seen_not_arrived() -> None
     assert f"since {seen}" not in out
 
 
+async def test_a_stay_that_opens_the_look_back_is_first_seen_not_the_whole_window() -> None:
+    # The earliest fix the look back found is already at the place: its arrival is no more
+    # known than after a silence, so it is "first seen", never "the whole window".
+    devices = FakeDevices(owner_subjects=["s-me"])
+    loc = FakeLocations(
+        fixes=_fixes_at(40.0, *range(-700, 0, 30), -1),
+        before=_fixes_at(40.0, -1000, -990, -980),
+        places=[_fence("Workshop")],
+    )
+    out = await _handlers(locations=loc, devices=devices)["location_history"](
+        {"show": True, "hours": 12}, FULL_OWNER
+    )
+    seen = _when(_NOW - timedelta(minutes=1000), None)
+    assert f"first seen {seen}, maybe there earlier" in out
+    assert "the whole window" not in out
+    assert isinstance(out, ToolOutput) and out.view is not None
+    assert out.view.data["stops"][0]["from_window_start"]
+
+
 async def test_a_stay_that_ended_before_the_window_is_not_listed() -> None:
     devices = FakeDevices(owner_subjects=["s-me"])
     loc = FakeLocations(
@@ -1571,3 +1590,19 @@ async def test_a_default_brain_chat_gets_lat_and_lon(pad: FakePad) -> None:
         {"to_pad": "b.csv"}, replace(_pad_ctx(), agent_tools=held)
     )
     assert pad.files[_CHAT]["b.csv"].startswith("time,lat,lon,")
+
+
+async def test_location_readings_mark_their_answer_as_the_owners_records() -> None:
+    # What lifts the "from general knowledge" label: a reading, even an empty one, is the
+    # owner's records; a refusal is not.
+    devices = FakeDevices(owner_subjects=["s-me"])
+    loc = FakeLocations(fixes=_fixes_at(40.0, -60, -30, -1), places=[_fence("Workshop")])
+    handlers = _handlers(locations=loc, devices=devices)
+    history = await handlers["location_history"]({"hours": 2}, FULL_OWNER)
+    assert isinstance(history, ToolOutput) and history.own_data
+    empty = await _handlers(locations=FakeLocations(places=[_fence("Workshop")]), devices=devices)[
+        "time_at_place"
+    ]({"place": "Workshop"}, FULL_OWNER)
+    assert isinstance(empty, ToolOutput) and empty.own_data
+    refused = await handlers["time_at_place"]({"place": "Nowhere"}, FULL_OWNER)
+    assert not getattr(refused, "own_data", False)

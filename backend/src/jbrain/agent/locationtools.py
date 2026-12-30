@@ -618,7 +618,10 @@ def _stops_told(
         at_edge = stop.started_at == edges[0]
         # Began before the window, and not at the earliest fix fetched: its arrival is known.
         earlier = stop.started_at < since and not at_edge
-        first = at_edge and edges[0] - since <= _EDGE_SLACK
+        # "Already there" only from a first fix just inside the window. One before it is the
+        # earliest fix the look back found, where the arrival is no more known than after a
+        # silence in the window.
+        first = at_edge and timedelta(0) <= edges[0] - since <= _EDGE_SLACK
         unseen = edges[0] - (looked_from or since) if at_edge and not first else None
         last = stop.ended_at == edges[1]
         quiet = _longest_quiet(stop, fixes)
@@ -628,7 +631,8 @@ def _stops_told(
                 stop, prose, tz, quiet, first=first, last=last, earlier=earlier, unseen=unseen
             )
         )
-        rows.append(_stop_row(stop, shown, first=first or earlier, last=last))
+        before_window = stop.started_at < since
+        rows.append(_stop_row(stop, shown, first=first or before_window, last=last))
     head = f"\nStops of 5 minutes or more ({total}"
     head += f", the newest {len(named)} listed):" if total > len(named) else "):"
     return "\n".join([head, *lines]), rows
@@ -984,6 +988,7 @@ def build_location_handlers(
         return ToolOutput(
             _format_where(label, place, near, ctx.timezone, now=now),
             result_brief=_brief_where(place, near),
+            own_data=True,
         )
 
     async def device_status_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
@@ -999,6 +1004,7 @@ def build_location_handlers(
         return ToolOutput(
             _format_device_status(labeled, ctx.timezone, now=now),
             result_brief=f"{fresh} of {len(labeled)} fresh",
+            own_data=True,
         )
 
     async def home_status_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
@@ -1008,6 +1014,7 @@ def build_location_handlers(
         return ToolOutput(
             _format_home_status(roster, ctx.timezone, now=now),
             result_brief=f"{home} of {len(roster)} home",
+            own_data=True,
         )
 
     async def nearby_now_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
@@ -1088,12 +1095,13 @@ def build_location_handlers(
             summary += told
         if trail.is_empty:
             # No fixes → answer in prose, no empty map (the view would draw nothing).
-            return ToolOutput(summary, result_brief="no fixes")
+            return ToolOutput(summary, result_brief="no fixes", own_data=True)
         data.update(_freshness(data, now=now))
         return ToolOutput(
             summary,
             view=_trail_view(data) if _shown(arguments) else None,
             result_brief=f"{len(fixes)} fix{'' if len(fixes) == 1 else 'es'}",
+            own_data=True,
         )
 
     async def location_query_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
@@ -1161,7 +1169,7 @@ def build_location_handlers(
         agg = _aggregate(fixes)
         text = _format_query(place_name, agg, ctx.timezone, fixes)
         if agg["count"] == 0:
-            return ToolOutput(text, result_brief="never there")
+            return ToolOutput(text, result_brief="never there", own_data=True)
         trail = build_trail(fixes)
         data = trail_view_data(trail, timezone=ctx.timezone)
         data.update(_freshness(data, now=now))
@@ -1169,6 +1177,7 @@ def build_location_handlers(
             text,
             view=_trail_view(data) if _shown(arguments) else None,
             result_brief=f"{agg['count']} fix{'' if agg['count'] == 1 else 'es'}",
+            own_data=True,
         )
 
     async def _resolve_dwell_subject(
@@ -1233,7 +1242,9 @@ def build_location_handlers(
         when_from = _when(since, ctx.timezone)
         if not dwells:
             return ToolOutput(
-                f"No recorded time at {place.name} since {when_from}.", result_brief="no time there"
+                f"No recorded time at {place.name} since {when_from}.",
+                result_brief="no time there",
+                own_data=True,
             )
         lead = (
             f"{label} spent {_format_duration(total)} at {place.name} across {len(dwells)}"
@@ -1248,7 +1259,7 @@ def build_location_handlers(
                 f" Of {nights} night{'' if nights == 1 else 's'}, {away} away from"
                 f" {place.name} (by local calendar date)."
             )
-        return ToolOutput(lead, result_brief=_format_duration(total))
+        return ToolOutput(lead, result_brief=_format_duration(total), own_data=True)
 
     async def find_when_at_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
         place_q = str(arguments.get("place", "")).strip()
@@ -1281,7 +1292,9 @@ def build_location_handlers(
         )
         if not dwells:
             return ToolOutput(
-                f"No recorded visits to {place.name} on record.", result_brief="no visits"
+                f"No recorded visits to {place.name} on record.",
+                result_brief="no visits",
+                own_data=True,
             )
         # `dwells` come back entered-ascending; the last is the most recent visit.
         last = dwells[-1]
@@ -1290,6 +1303,7 @@ def build_location_handlers(
             f"{label} last visited {place.name} on {last_when} — {len(dwells)}"
             f" visit{'' if len(dwells) == 1 else 's'} since {_when(since, ctx.timezone)}.",
             result_brief=f"last {last_when}",
+            own_data=True,
         )
 
     async def save_place_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:

@@ -801,6 +801,7 @@ class ToolOutput(str):
     videos: tuple[LlmVideo, ...]
     failed: bool
     hold_round: bool
+    own_data: bool
 
     def __new__(
         cls,
@@ -821,6 +822,7 @@ class ToolOutput(str):
         videos: tuple[LlmVideo, ...] = (),
         failed: bool = False,
         hold_round: bool = False,
+        own_data: bool = False,
     ) -> "ToolOutput":
         out = super().__new__(cls, content)
         out.sources = sources
@@ -860,6 +862,12 @@ class ToolOutput(str):
         # the owner's step row must not tick it. The model still gets an ordinary result,
         # not an error, so a run of retries can't trip `max_consecutive_tool_errors`.
         out.failed = failed
+        # The answer is the owner's own records (a location trail, a time at a place) that
+        # surface no note: the turn is then not "from general knowledge". Set by the tool
+        # on a reading only, never a refusal. An empty reading ("no time there") still is
+        # one; a notes search that found nothing is not, since the model then answers from
+        # its own knowledge, which is just what the label is for.
+        out.own_data = own_data
         return out
 
 
@@ -989,6 +997,8 @@ class _Dispatched:
     halt: str | None = None
     # `ToolOutput.hold_round`: this halt stops the rest of its round too.
     hold_round: bool = False
+    # `ToolOutput.own_data`.
+    own_data: bool = False
     # Wall-clock time in the handler, for the step log and the persisted transcript.
     duration_ms: int = 0
     # The handler's one-line answer for the Worked row (`ToolResultEvent.result_brief`).
@@ -1039,6 +1049,8 @@ class _BufferedTurn:
     # second Proposal, writing the graph again — for a turn whose whole point is that
     # nothing more happens until they answer.
     halted: bool = False
+    # A tool read the owner's own records (`ToolOutput.own_data`).
+    looked_up: bool = False
 
 
 def _buffered_critique_worthy(turn: "_BufferedTurn") -> bool:
@@ -2186,8 +2198,8 @@ class AgentLoop:
         # makes an arithmetic turn critique-worthy at all (see `critique_worthy`).
         seen_texts: list[str] = [_user_text(conversation)]
         computed = False
-        # Whether any tool answered: an answer built on a lookup (a location trail, a
-        # calendar) is not "general knowledge" even when the tool surfaced no note.
+        # Whether a tool read the owner's own records (`ToolOutput.own_data`): an answer
+        # built on a location trail is not "general knowledge", though it cites no note.
         looked_up = False
         # The live meter's mid-stream base: the EXACT prompt size we last knew — the prior
         # turn's persisted fill to start (context_seed), then each completed step's real input.
@@ -2689,7 +2701,7 @@ class AgentLoop:
                 if dispatched.model_result.videos:
                     videos[call.id] = tuple(dispatched.model_result.videos)
                 any_error = any_error or dispatched.result.is_error
-                looked_up = looked_up or not dispatched.result.is_error
+                looked_up = looked_up or (dispatched.own_data and dispatched.shown_ok)
                 surfaced_sources.extend(dispatched.sources)
                 surfaced_entities.extend(dispatched.entities)
                 seen_texts.append(dispatched.result.content or "")
@@ -3009,8 +3021,11 @@ class AgentLoop:
             # Only a knowledge-base agent gets the "from general knowledge — not your
             # notes" label; for a non-KB agent (jerv, teacher) there are no notes to
             # contrast with, so the provenance chip is meaningless and is suppressed.
-            looked_up = any(isinstance(ev, ToolResultEvent) and ev.ok for ev in kept.events)
-            if general_knowledge_label and not looked_up and has_substantive_claim(kept.answer):
+            if (
+                general_knowledge_label
+                and not kept.looked_up
+                and has_substantive_claim(kept.answer)
+            ):
                 yield GeneralKnowledgeEvent()
         elif (
             general_knowledge_label and not kept_verdict.passed and _buffered_critique_worthy(kept)
@@ -3098,6 +3113,7 @@ class AgentLoop:
         sources: list[NoteSource] = []
         entities: list[EntityRef] = []
         mutated = False
+        looked_up = False
         idx = 0
         spent = 0
         # Local gpt-oss route: a tool-call round's content is leaked harmony analysis, not the
@@ -3161,6 +3177,7 @@ class AgentLoop:
                     tuple(entities),
                     mutated,
                     _round_stop(turn),
+                    looked_up=looked_up,
                 )
             if self._tree_exhausted(tree, depth):
                 return _BufferedTurn(
@@ -3170,6 +3187,7 @@ class AgentLoop:
                     tuple(entities),
                     mutated,
                     "tree_budget_exhausted",
+                    looked_up=looked_up,
                 )
             if budget[0] <= 0:
                 return _BufferedTurn(
@@ -3179,6 +3197,7 @@ class AgentLoop:
                     tuple(entities),
                     mutated,
                     "budget",
+                    looked_up=looked_up,
                 )
 
             messages.append(_step_message(turn))
@@ -3195,6 +3214,7 @@ class AgentLoop:
                 results.append(dispatched.model_result)
                 tool_results.append(dispatched.result.content or "")
                 any_error = any_error or dispatched.result.is_error
+                looked_up = looked_up or (dispatched.own_data and dispatched.shown_ok)
                 sources.extend(dispatched.sources)
                 entities.extend(dispatched.entities)
                 mutated = mutated or dispatched.proposal is not None or self._is_mutating(call.name)
@@ -3246,6 +3266,7 @@ class AgentLoop:
                     mutated,
                     halt_seen,
                     halted=True,
+                    looked_up=looked_up,
                 )
 
             if any_error:
@@ -3256,6 +3277,7 @@ class AgentLoop:
                     tuple(entities),
                     mutated,
                     "too_many_errors",
+                    looked_up=looked_up,
                 )
 
         return _BufferedTurn(
@@ -3265,6 +3287,7 @@ class AgentLoop:
             tuple(entities),
             mutated,
             "max_steps",
+            looked_up=looked_up,
         )
 
     def _is_mutating(self, name: str) -> bool:
@@ -3536,6 +3559,7 @@ class AgentLoop:
             recorded_args=out.recorded_args if out else None,
             result_brief=out.result_brief if out else "",
             failed=out.failed if out else False,
+            own_data=out.own_data if out else False,
             duration_ms=elapsed,
             cite_note=cite_note,
         )
