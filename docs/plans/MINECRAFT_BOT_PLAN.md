@@ -1042,6 +1042,14 @@ sleep in a bed at all.
     less, so the pack turns its stair square to the far side of the start from home. A
     worn-out pickaxe with an empty chest and no sticks still stops it ("no pickaxe"),
     which the first-day bootstrap is for.
+  - Second trial (same day, after the stair fix, on fresh ground away from the first
+    trial's holes): the first site was under a tree (a dark oak log in the way, so on to
+    the next), and the second mine broke 134 blocks before an ore that needs an iron
+    pickaxe stopped it. Then a creeper made the bot flee three times from its ore trips,
+    each counted as a failure, so the routine stopped. Now an interruption by a reflex
+    is waited out and never a failure, and the bot walks back to the mine's start before
+    the next ore trip. The go_to walker still can't climb out of a pit two blocks deep,
+    which a scarred test area showed: the next thing to design out.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the

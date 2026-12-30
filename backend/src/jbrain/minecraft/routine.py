@@ -53,6 +53,10 @@ WANTED_ORES = (
     "deepslate_diamond_ore",
 )
 ORE_TRIPS = 3
+# A walk back to a mine's start for its ore trips, after a flee.
+BACK_TO_MINE = "back to the mine"
+# Interruptions in a row (nothing done between) that stop the routine.
+INTERRUPTS_MAX = 10
 # A deposit's failures that every night would repeat (bot.js depositTask).
 CHEST_LASTING = ("needs a chest it placed", "its chest is joined", "the chest's container")
 # The pack's reach for `mine_to` (bot_rules.js MINE_TO_*): an ore past it is refused, so
@@ -91,6 +95,11 @@ class State:
     emptied: bool = False
     # Pickaxes asked of the chest since the bot last had one: each is tried once.
     withdrawn: list[str] = field(default_factory=list)
+    # Where the mine whose ores are pending started: their trips go from there.
+    ores_from: dict[str, Any] | None = None
+    # Reflexes that cut a verb short since the last one done: one that fires every verb
+    # (eating that fails, a creeper that follows) would otherwise loop for hours.
+    interrupts: int = 0
     # Set to why when the routine can't go on (the chests are full): it stops.
     halt: str = ""
     # The progress the status route shows.
@@ -193,6 +202,14 @@ def decide(obs: dict[str, Any], st: State, *, winding_down: bool = False) -> Ste
             return Step("craft", {"item": "stone_pickaxe", "count": 1})
         return Step("stop", why="no pickaxe, and nothing to make one with")
     if st.ores:
+        back = st.ores_from
+        if back is not None and _dist(pos, [back["x"], 0, back["z"]]) > HOME_NEAR:
+            # Run off (a flee): the ores' reach was judged from the mine's start.
+            return Step(
+                "go_to",
+                {"x": back["x"] + 0.5, "y": back["y"], "z": back["z"] + 0.5},
+                why=BACK_TO_MINE,
+            )
         ore = st.ores[0]
         return Step("mine_to", dict(ore["at"]))
     start = site(home, st.mines)
@@ -235,6 +252,31 @@ def learn(step: Step, answer: dict[str, Any], st: State) -> None:
     status = answer.get("status")
     outcome = str(answer.get("outcome") or answer.get("why") or "")
     st.last_verb = step.verb
+    if outcome.startswith("interrupted:"):
+        # A reflex took the body (fleeing a creeper, eating, fighting back): no fault,
+        # and it may have run off. Wait, walk back to the site, and dig to the same ore
+        # again; a mine cut short is left, as its stair is dug (seen on the box,
+        # 2026-12-30: three flees from one creeper stopped the routine).
+        st.pause = True
+        st.at_site = -1
+        st.interrupts += 1
+        if st.interrupts >= INTERRUPTS_MAX:
+            st.halt = f"reflexes keep cutting in: {outcome}"
+        if step.verb in ("strip_mine", "mine_to"):
+            # It dug before the cut: tonight's putting away is still to come.
+            st.stored_tonight = False
+            st.withdrawn.clear()
+        if step.verb == "strip_mine":
+            st.mines += 1
+        return
+    if status == "done" and step.verb != "go_to":
+        # Walks don't count: a cut dig, a walk back and the dig cut again is the loop.
+        st.interrupts = 0
+    if step.why == BACK_TO_MINE and status != "done":
+        # Stuck in the mine's tunnel or on the way: those ores are left, not a fault.
+        st.ores.clear()
+        st.ores_from = None
+        return
     if status == "done":
         # A walk to the next site is no progress in itself: mines that keep failing,
         # each at its own site, still add up.
@@ -293,6 +335,7 @@ def learn(step: Step, answer: dict[str, Any], st: State) -> None:
             if o.get("block") in WANTED_ORES and _reachable(step.start, o.get("at"))
         ]
         st.ores = ores[:ORE_TRIPS]
+        st.ores_from = step.start
     elif step.verb == "mine_to":
         if st.ores:
             st.ores.pop(0)
