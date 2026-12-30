@@ -1913,10 +1913,12 @@ frame they land in moves nothing; the runway then grows back by the pixel every 
 is the only motion. A runway sized straight off the newest line moved the chat a step with every
 word and a line or two with every slice of words (owner 2026-12-20: "it doesn't fluidly scroll,
 it kind of jitters"). The spring's time constant is 40 to 140 ms, as long as the reserve allows
-at the text's speed, and it is stepped by elapsed time, so a 120 Hz screen gets twice the frames
-of the same glide. Text that outruns the eased height (a paragraph break, a slice of several
-lines) leaves the chat short of its foot by that much until the ease catches up, never backing
-up. A browser lands a scroll on a whole CSS pixel, so while the runway eases the chat is shifted
+at the text's speed, and up to 180 ms (0.7 of the wait between slices) for text that lands in
+slices, so a burst every quarter second reads as one even rise; it is stepped by elapsed time,
+so a 120 Hz screen gets twice the frames of the same glide. Text that outruns the eased height
+(a paragraph break, a slice of several lines) is clipped to it (`data-live-clip`), its newest
+lines rising into view through a fade as deep as what is still hidden, at most a line; the card
+grows by the pixel however the words land. A browser lands a scroll on a whole CSS pixel, so while the runway eases the chat is shifted
 by the remainder to the nearest device pixel (`shiftBySubpixel`, a `translate` taken off the
 moment the follow rests). The shift does not depend on what the reader touches: overlays opened from a turn
 (a computation's popover, a `Sheet`, a `Dialog`) mount beside the chat, not inside it
@@ -1925,6 +1927,23 @@ placed against that box instead of the screen. When the stream ends the runway e
 Anything taller landing mid-answer is still eased by the follow. Prose with a card after it is
 done, so it keeps no runway, and the line under a code block or table cell still steps, since
 its lines do not wrap across the answer's width.
+
+**Nothing under a live turn is shoved and eased back** (owner 2026-12-29, a fast reply beside
+four helpers: "it gets super jumpy ... I don't want any of this jumpiness, it should just be
+smooth"). The answer sits above its foot panel and the helpers' lanes, so every burst of lines,
+every reasoning line wrapping and every step landing pushed all of that down at once, and the
+chat's follow eased it back up a few frames later. Each source now grows by the pixel instead:
+the answer's clip above; the foot panel's growth while the turn streams (`useHeightGlide`'s
+`grow`, held at what it painted and eased on a 90 ms spring, its new height read off its content
+so the chat is never laid out with the panel shut for a moment, which clamped the scroll); and
+the follow moves with a foot that grows by the pixel and eases only what it was still short of.
+While it follows its foot the chat's scroll anchoring is off (`data-follow`), since it moved the
+view against the follow. When the turn settles and its lanes and helper marker stand down, what
+went above the answer's last stretch is taken out of the view's place and what went under it is
+given back as room under the turns that eases shut (`ShrinkCushion`, `--settle-room`), so the
+chat slides down rather than dropping. A reader scrolled up is not followed, but the growth under
+them still eases. `npm run dev:mock` plays the turn on a message starting "stream test" ("stream
+test slices" for quarter-second slices), for checking this by eye or frame by frame.
 
 **A turn with a Thinking line glides like any other** (owner 2026-12-21: "still a little jittery
 in the vertical scrolling if both thinking and main agent reply"). Four things stood in the way.

@@ -35,12 +35,13 @@ import {
   FootFollower,
   type Growth,
   LiveRunway,
+  ShrinkCushion,
   shiftBySubpixel,
   useFootFollow,
   useStickToFoot,
 } from "../footFollow";
 import { useStreamFrameMeter } from "../frameMeter";
-import { useHeightGlide } from "../heightGlide";
+import { growthEasing, stepGrowth, useHeightGlide } from "../heightGlide";
 import { DOMAIN_COLOR } from "../notes/modes";
 import { safeHref } from "../safeHref";
 import { TOOL_FADE_MS, useStreamFade } from "../streamFade";
@@ -343,6 +344,15 @@ function liveAnswer(el: HTMLElement): HTMLElement | null {
   return live[live.length - 1] ?? null;
 }
 
+// The newest turn's last stretch of answer, live or settled: the line a settling turn keeps in
+// place as what is above it changes.
+function lastAnswer(el: HTMLElement): HTMLElement | null {
+  const all = [...el.querySelectorAll<HTMLElement>(".bubble.ai .md")].filter(
+    (md) => !md.closest(OWN_FOLLOW),
+  );
+  return all[all.length - 1] ?? null;
+}
+
 // A helper's own chat draws its live thinking whole in the chat, not in a box of its own, so it
 // is eased the way the answer is, on a runway of its own: shared with the answer, the runway
 // was dropped in one frame when the answer took over, and the chat jumped.
@@ -354,7 +364,16 @@ function liveTrace(el: HTMLElement): HTMLElement | null {
 // How long after a wheel turn, a scrolling key or a finger lifting the chat's scroll is still
 // the reader's: a key's smooth scroll and a fling run on past the input that started them.
 const READER_SCROLL_MS = 400;
+// How long after a turn settles a shrink of the chat is still its settling.
+const SETTLE_SHRINK_MS = 1500;
 const SCROLL_KEYS = new Set(["ArrowUp", "PageUp", "Home", " "]);
+
+// While the chat follows its foot the browser's scroll anchoring is off: it kept some line in
+// place as the turn above it changed, and moved the view by a quarter of the screen against the
+// follow as a settling turn's lanes stood down. A reader scrolled up keeps it.
+function markFollow(el: HTMLElement, on: boolean): void {
+  if (el.hasAttribute("data-follow") !== on) el.toggleAttribute("data-follow", on);
+}
 
 function bothGrowth(a: Growth | null, b: Growth | null): Growth | null {
   if (!a || !b) return a ?? b;
@@ -399,49 +418,6 @@ export function AgentTranscript({
   runway.current ??= new LiveRunway();
   const traceRunway = useRef<LiveRunway | null>(null);
   traceRunway.current ??= new LiveRunway();
-  // Overlays opened from a turn (a computation's popover, a sheet, a confirm) mount here,
-  // beside the chat rather than inside it: the chat is shifted by part of a pixel while a reply
-  // streams, and a transformed chat would place anything `position: fixed` inside it against
-  // itself instead of the screen (components/overlayRoot.tsx).
-  const [overlayRoot, setOverlayRoot] = useState<HTMLElement | null>(null);
-  const openChat = useOpenChat(fb, onAskChat);
-  const followFoot = useCallback((el: HTMLElement, now = false) => {
-    if (follower.current?.box !== el) {
-      follower.current?.cancel();
-      follower.current = new FootFollower(
-        el,
-        // Not handed over as live text: the answer's runway already holds the unwritten part
-        // of its line, so the chat's target is its foot.
-        () => null,
-        (top) => {
-          lastTopRef.current = top;
-        },
-        () => stickRef.current,
-        (at) => {
-          const md = liveAnswer(el);
-          const trace = liveTrace(el);
-          if (at !== null)
-            return bothGrowth(
-              runway.current?.step(md, at) ?? null,
-              traceRunway.current?.step(trace, at) ?? null,
-            );
-          runway.current?.jump(md);
-          traceRunway.current?.jump(trace);
-          return null;
-        },
-        (px) => shiftBySubpixel(el, px),
-      );
-    }
-    if (now) follower.current.snap();
-    else follower.current.request();
-  }, []);
-  const followedSession = useRef<string | undefined>(undefined);
-  // This device's waiting mid-turn messages already seen, so only a new one re-pins the chat.
-  const ownNotes = useRef<ReadonlySet<string>>(new Set());
-  // How many questions the open chat held at the last commit, so only a new one re-pins it.
-  const askedCount = useRef(0);
-  const askedSession = useRef<string | undefined>(undefined);
-  const ghostHeight = useRef(0);
   // Whether the reader has a hand on the chat: a finger or a mouse button down on it, or a
   // wheel turn or a scrolling key a moment ago. A move up lets go only then. Read off the
   // scroll alone, a clamp (the box shrinking as the composer empties, the status room easing
@@ -450,6 +426,80 @@ export function AgentTranscript({
   // scroll after I asked this").
   const readerHeld = useRef(false);
   const readerAt = useRef(Number.NEGATIVE_INFINITY);
+  const cushion = useRef<ShrinkCushion | null>(null);
+  // When the newest turn last streamed: a shrink while it does, or in the moment it settles
+  // (the helpers' lanes stand down a few frames after the answer does), is the turn's own and
+  // is eased; one later is the reader's doing or a different chat, and lands as it is.
+  const liveAt = useRef(Number.NEGATIVE_INFINITY);
+  const holdShrink = useCallback((el: HTMLElement) => {
+    markFollow(el, stickRef.current);
+    if (cushion.current?.box !== el) cushion.current = new ShrinkCushion(el, () => lastAnswer(el));
+    if (!stickRef.current) {
+      cushion.current.reset();
+      return;
+    }
+    const now = performance.now();
+    // A hand on the chat makes any move the reader's: the view is never put back under it.
+    const reader = readerHeld.current || now - readerAt.current < READER_SCROLL_MS;
+    const live = !reader && now - liveAt.current < SETTLE_SHRINK_MS;
+    cushion.current.hold(follower.current?.box === el ? follower.current.wrote : null, live);
+  }, []);
+  // Overlays opened from a turn (a computation's popover, a sheet, a confirm) mount here,
+  // beside the chat rather than inside it: the chat is shifted by part of a pixel while a reply
+  // streams, and a transformed chat would place anything `position: fixed` inside it against
+  // itself instead of the screen (components/overlayRoot.tsx).
+  const [overlayRoot, setOverlayRoot] = useState<HTMLElement | null>(null);
+  const openChat = useOpenChat(fb, onAskChat);
+  const followFoot = useCallback(
+    (el: HTMLElement, now = false) => {
+      if (follower.current?.box !== el) {
+        follower.current?.cancel();
+        follower.current = new FootFollower(
+          el,
+          // Not handed over as live text: the answer's runway already holds the unwritten part
+          // of its line, so the chat's target is its foot.
+          () => null,
+          (top) => {
+            lastTopRef.current = top;
+          },
+          () => stickRef.current,
+          (at) => {
+            const md = liveAnswer(el);
+            const trace = liveTrace(el);
+            if (at !== null) {
+              // Every box easing its growth takes its frame first, so the foot read next is
+              // where they all stand this frame.
+              stepGrowth(at);
+              const room = cushion.current?.box === el ? cushion.current.step(at) : null;
+              return bothGrowth(
+                bothGrowth(
+                  runway.current?.step(md, at) ?? null,
+                  traceRunway.current?.step(trace, at) ?? null,
+                ),
+                bothGrowth(room, growthEasing() ? { deficit: 0, moving: true } : null),
+              );
+            }
+            runway.current?.jump(md);
+            traceRunway.current?.jump(trace);
+            cushion.current?.reset();
+            return null;
+          },
+          (px) => shiftBySubpixel(el, px),
+          () => holdShrink(el),
+        );
+      }
+      if (now) follower.current.snap();
+      else follower.current.request();
+    },
+    [holdShrink],
+  );
+  const followedSession = useRef<string | undefined>(undefined);
+  // This device's waiting mid-turn messages already seen, so only a new one re-pins the chat.
+  const ownNotes = useRef<ReadonlySet<string>>(new Set());
+  // How many questions the open chat held at the last commit, so only a new one re-pins it.
+  const askedCount = useRef(0);
+  const askedSession = useRef<string | undefined>(undefined);
+  const ghostHeight = useRef(0);
   const readerStart = useCallback(() => {
     readerHeld.current = true;
     readerAt.current = performance.now();
@@ -503,8 +553,12 @@ export function AgentTranscript({
     lastTopRef.current = el.scrollTop;
     const fromFoot = el.scrollHeight - el.scrollTop - el.clientHeight;
     const reader = readerHeld.current || performance.now() - readerAt.current < READER_SCROLL_MS;
-    if (movedUp && fromFoot > 1 && reader) stickRef.current = false;
-    else if (fromFoot <= 64) stickRef.current = true;
+    if (movedUp && fromFoot > 1 && reader) {
+      stickRef.current = false;
+      // The room a settle left goes at once: easing on, it closed under the reader.
+      cushion.current?.reset();
+    } else if (fromFoot <= 64) stickRef.current = true;
+    markFollow(el, stickRef.current);
   }
 
   // A fresh session snaps to its newest turn regardless of where the last one
@@ -538,21 +592,30 @@ export function AgentTranscript({
     askedSession.current = fb.active?.id;
     askedCount.current = asked;
     // Sized here too, not only by the follow: the commit paints before the follow's next frame,
-    // so the text this delta added comes out of the runway and the frame moves nothing. A
-    // reader scrolled up has no follow running, and gets the runway landed.
+    // so the text this delta added comes out of the runway and the frame moves nothing, for a
+    // reader scrolled up too: the follow's frames still ease it for them.
     if (el) {
-      if (stickRef.current) {
-        runway.current?.hold(liveAnswer(el), ghostHeight.current);
-        traceRunway.current?.hold(liveTrace(el));
-      } else {
-        runway.current?.jump(liveAnswer(el));
-        traceRunway.current?.jump(liveTrace(el));
-      }
+      runway.current?.hold(liveAnswer(el), ghostHeight.current);
+      traceRunway.current?.hold(liveTrace(el));
       // Kept for the commit that puts the answer's first words where the ghost lines were.
       ghostHeight.current =
         el.lastElementChild?.querySelector(".fb-ghost")?.getBoundingClientRect().height ?? 0;
     }
-    if (!el || !stickRef.current) return;
+    if (fb.messages[fb.messages.length - 1]?.streaming === true) liveAt.current = performance.now();
+    // A different chat is no shrink of this one's.
+    if (el && followedSession.current !== fb.active?.id) cushion.current?.reset();
+    else if (el) holdShrink(el);
+    if (!el) return;
+    // A reader scrolled up is not followed, but what grows under them still eases.
+    if (!stickRef.current) {
+      if (follower.current?.box === el) follower.current.request();
+      else {
+        // No follow owns this chat yet to ease it: what grew lands.
+        runway.current?.jump(liveAnswer(el));
+        traceRunway.current?.jump(liveTrace(el));
+      }
+      return;
+    }
     // A chat just opened lands on its newest turn at once; a growing one is followed.
     const opened = followedSession.current !== fb.active?.id;
     followedSession.current = fb.active?.id;
@@ -604,6 +667,7 @@ export function AgentTranscript({
       let ro: ResizeObserver | null = null;
       if (el && typeof ResizeObserver !== "undefined") {
         ro = new ResizeObserver(() => {
+          holdShrink(el);
           if (stickRef.current) followFoot(el);
         });
         ro.observe(el);
@@ -618,13 +682,14 @@ export function AgentTranscript({
             // An observer holds what it watches: a swapped-out turn would stay in memory.
             for (const n of r.removedNodes) if (n instanceof Element) ro?.unobserve(n);
           }
+          holdShrink(el);
           if (stickRef.current) followFoot(el);
         });
         mo.observe(el, { childList: true, subtree: true, characterData: true });
         chatMutations.current = mo;
       }
     },
-    [followFoot],
+    [followFoot, holdShrink],
   );
 
   // Keep a text selection penned inside the single bubble it started in. On mobile
@@ -2947,7 +3012,13 @@ function ActivityLine({
   // Thought, Worked and closed swap in one panel; it glides between their heights so the
   // chat above moves by the pixel, not by the whole difference (heightGlide.ts).
   const bodyRef = useRef<HTMLDivElement | null>(null);
-  useHeightGlide(bodyRef, open);
+  // Growth while the turn streams (a reasoning line, a step) eases too, so what sits under the
+  // strip (the helpers' lanes) is never pushed down a line in a frame.
+  useHeightGlide(bodyRef, open, {
+    live: streaming,
+    natural: (el) => (open === "none" ? 0 : (el.firstElementChild?.scrollHeight ?? 0)),
+    content: (el) => el.firstElementChild?.children ?? [],
+  });
   // The view last shown stays laid out under a closed panel (clipped to nothing there), so
   // closing glides shut over what was showing rather than an emptied box; inert while closed,
   // so focus, a screen reader and find-in-page skip it as they did a hidden view.

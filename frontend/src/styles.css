@@ -11289,6 +11289,17 @@ button.small {
   height: var(--live-runway, 0);
   margin-top: calc(-8px * var(--font-scale));
 }
+/* Room a shrink at the foot leaves under the turns while it eases shut (`ShrinkCushion`,
+   footFollow.ts); the negative margin takes back the chat's own gap, so no room adds nothing. */
+.fb-shell .fb-chat[data-follow] {
+  overflow-anchor: none;
+}
+.fb-shell .fb-chat::after {
+  content: "";
+  flex: none;
+  height: var(--settle-room, 0);
+  margin-top: calc(-10px * var(--font-scale));
+}
 /* Pins a short thread to the bottom, the way `.stream-inner` pins a short stream —
    `margin-top: auto` on the first child rather than `justify-content: flex-end` on the
    scroller, which breaks scrolling back up. Without it the notes list hung its content
@@ -13077,6 +13088,21 @@ button.small {
   color: var(--text-2);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+/* Live text the eased height has not reached yet (`LiveRunway`, footFollow.ts) is clipped to
+   it, so a burst of lines grows the box by the pixel instead of pushing what is under it down
+   at once; the lines it holds back rise into view through a fade as deep as what is hidden. */
+.fb-shell .fb-chat .bubble.ai .md[data-live-clip],
+.fb-shell .fb-chat .fb-hw-trace[data-live-clip] {
+  flex: none;
+  height: var(--live-clip);
+  overflow-y: clip;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    #000 calc(100% - var(--live-clip-fade, 0px)),
+    transparent
+  );
+  mask-image: linear-gradient(to bottom, #000 calc(100% - var(--live-clip-fade, 0px)), transparent);
 }
 /* A helper's live thinking carries the chat's eased runway, as a live answer does. */
 .fb-shell .fb-chat .fb-hw-trace[data-live-runway]::after {

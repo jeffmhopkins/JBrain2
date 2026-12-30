@@ -6,6 +6,7 @@ import {
   FootFollower,
   Glide,
   LiveRunway,
+  ShrinkCushion,
   followTarget,
   shiftBySubpixel,
   useStickToFoot,
@@ -297,7 +298,7 @@ describe("following by the pixel", () => {
     expect(fine.at(-1)).toBeNull();
   });
 
-  it("lands the runway when the reader lets go mid-ease", () => {
+  it("keeps easing the runway when the reader lets go mid-ease, without moving the box", () => {
     let stuck = true;
     const asked: (number | null)[] = [];
     const fine: (number | null)[] = [];
@@ -316,10 +317,13 @@ describe("following by the pixel", () => {
     f.request();
     step();
     stuck = false;
+    el.scrollTop = 200;
     step();
-    expect(asked.at(-1)).toBeNull();
+    // What grows under the reader still eases by the pixel; the reader's place is theirs.
+    expect(asked.at(-1)).toBe(32);
     expect(fine.at(-1)).toBeNull();
-    expect(frames.length).toBe(0);
+    expect(el.scrollTop).toBe(200);
+    expect(frames.length).toBe(1);
   });
 
   it("lands at once on snap: a chat just opened", () => {
@@ -381,6 +385,20 @@ describe("following by the pixel", () => {
     const text = document.createElement("p");
     new FootFollower(el, () => text).request();
     expect(el.scrollTop).toBe(700);
+  });
+
+  it("leaves a reader scrolled up where they are when motion is reduced", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    const el = box(1000);
+    el.scrollTop = 120;
+    const text = document.createElement("p");
+    new FootFollower(
+      el,
+      () => text,
+      undefined,
+      () => false,
+    ).request();
+    expect(el.scrollTop).toBe(120);
   });
 });
 
@@ -635,5 +653,210 @@ describe("shiftBySubpixel", () => {
     expect(el.style.translate).toBe("0 -0.5px");
     shiftBySubpixel(el, null);
     expect(el.style.translate).toBe("");
+  });
+});
+
+describe("LiveRunway clipping a burst", () => {
+  /** Streaming text whose content is laid out: as tall as its text plus its runway, or its
+   *  clip while clipped, with its content's own reach read through a Range. */
+  function laidOut(height: () => number): HTMLElement {
+    const el = document.createElement("div");
+    el.append(document.createTextNode("words"));
+    document.body.append(el);
+    const num = (name: string) => Number.parseFloat(el.style.getPropertyValue(name)) || 0;
+    el.getBoundingClientRect = () =>
+      ({
+        top: 0,
+        width: 300,
+        height: el.hasAttribute("data-live-clip")
+          ? num("--live-clip")
+          : height() + (el.hasAttribute("data-live-runway") ? num("--live-runway") : 0),
+      }) as DOMRect;
+    return el;
+  }
+  let restore: (() => void) | null = null;
+  beforeEach(() => {
+    const proto = Range.prototype as Range & { getBoundingClientRect?: () => DOMRect };
+    const had = proto.getBoundingClientRect;
+    proto.getBoundingClientRect = function (this: Range) {
+      const el = this.startContainer as HTMLElement & { textHeight?: () => number };
+      const h = el.textHeight?.() ?? 0;
+      return { top: 0, bottom: h, height: h } as DOMRect;
+    };
+    restore = () => {
+      proto.getBoundingClientRect = had as () => DOMRect;
+    };
+  });
+  afterEach(() => restore?.());
+
+  function text(h: () => number) {
+    const el = laidOut(h) as HTMLElement & { textHeight?: () => number };
+    el.textHeight = h;
+    return el;
+  }
+
+  it("clips lines that land faster than the ease, instead of letting the box jump", () => {
+    let h = 100;
+    const el = text(() => h);
+    const r = new LiveRunway();
+    r.jump(el);
+    const before = el.getBoundingClientRect().height;
+    // Four lines at once: far more than the runway holds.
+    h = 200;
+    r.hold(el);
+    expect(el.hasAttribute("data-live-clip")).toBe(true);
+    expect(el.getBoundingClientRect().height).toBeCloseTo(before);
+    // Nothing is left short of the foot: the box itself is what grows.
+    expect(r.step(el, 16)?.deficit).toBe(0);
+  });
+
+  it("grows the clipped box by the pixel until the text shows whole, then lets go of the clip", () => {
+    let h = 100;
+    const el = text(() => h);
+    const r = new LiveRunway();
+    r.jump(el);
+    h = 200;
+    r.hold(el);
+    let last = el.getBoundingClientRect().height;
+    let now = 0;
+    for (let i = 0; i < 400 && el.hasAttribute("data-live-clip"); i++) {
+      now += 8;
+      r.step(el, now);
+      const t = el.getBoundingClientRect().height;
+      expect(t).toBeGreaterThanOrEqual(last);
+      expect(t - last).toBeLessThan(12);
+      last = t;
+    }
+    expect(el.hasAttribute("data-live-clip")).toBe(false);
+    expect(el.style.getPropertyValue("--live-clip")).toBe("");
+  });
+
+  it("fades the clipped edge by what is hidden, at most a line", () => {
+    let h = 100;
+    const el = text(() => h);
+    const r = new LiveRunway();
+    r.jump(el);
+    h = 300;
+    r.hold(el);
+    const fade = Number.parseFloat(el.style.getPropertyValue("--live-clip-fade"));
+    expect(fade).toBeGreaterThan(0);
+    expect(fade).toBeLessThanOrEqual(19.2);
+  });
+
+  it("takes text up again from where it was let go, so its first burst back is eased", () => {
+    let h = 100;
+    const el = text(() => h);
+    const r = new LiveRunway();
+    r.jump(el);
+    let now = 0;
+    // A tool call: the answer is let go and its runway eases shut.
+    while (r.step(null, now)) now += 16;
+    // A slice lands as the words resume.
+    h = 200;
+    r.hold(el);
+    expect(el.hasAttribute("data-live-clip")).toBe(true);
+    expect(el.getBoundingClientRect().height).toBeCloseTo(100);
+  });
+});
+
+describe("ShrinkCushion", () => {
+  /** A chat whose scroll clamps as its content shrinks, the way a browser's does at layout. */
+  function chat(content: () => number, client = 300) {
+    const el = document.createElement("div");
+    const room = () => Number.parseFloat(el.style.getPropertyValue("--settle-room")) || 0;
+    const max = () => Math.max(0, content() + room() - client);
+    let top = 0;
+    Object.defineProperty(el, "scrollHeight", { get: () => content() + room() });
+    Object.defineProperty(el, "clientHeight", { value: client });
+    Object.defineProperty(el, "scrollTop", {
+      get: () => {
+        top = Math.min(top, max());
+        return top;
+      },
+      set: (v: number) => {
+        top = Math.max(0, Math.min(v, max()));
+      },
+    });
+    el.getBoundingClientRect = () => ({ top: 0 }) as DOMRect;
+    return { el, room };
+  }
+
+  it("gives a shrink at the foot back as room and puts the view back where it was", () => {
+    let content = 1000;
+    const { el, room } = chat(() => content);
+    const c = new ShrinkCushion(el);
+    el.scrollTop = 700;
+    c.hold(700, true);
+    // The lanes under the answer stand down: the box clamps.
+    content = 800;
+    expect(el.scrollTop).toBe(500);
+    c.hold(700, true);
+    expect(el.scrollTop).toBe(700);
+    expect(room()).toBe(200);
+  });
+
+  it("eases the room shut frame by frame", () => {
+    let content = 1000;
+    const { el, room } = chat(() => content);
+    const c = new ShrinkCushion(el);
+    el.scrollTop = 700;
+    c.hold(700, true);
+    content = 800;
+    c.hold(700, true);
+    let last = room();
+    let now = 0;
+    let g = c.step(now);
+    while (g?.moving) {
+      now += 16;
+      g = c.step(now);
+      expect(room()).toBeLessThanOrEqual(last);
+      expect(last - room()).toBeLessThan(40);
+      last = room();
+    }
+    expect(room()).toBe(0);
+    expect(el.style.getPropertyValue("--settle-room")).toBe("");
+  });
+
+  it("takes what went above the line on screen out of the view's place: nothing on it moves", () => {
+    let content = 1000;
+    let at = 800;
+    const line = document.createElement("div");
+    const { el, room } = chat(() => content);
+    line.getBoundingClientRect = () => ({ top: at - el.scrollTop }) as DOMRect;
+    const c = new ShrinkCushion(el, () => line);
+    el.scrollTop = 700;
+    c.hold(700, true);
+    // A 60px marker above the answer stands down.
+    content = 940;
+    at = 740;
+    c.hold(700, true);
+    expect(el.scrollTop).toBe(640);
+    expect(room()).toBe(0);
+    expect(line.getBoundingClientRect().top).toBe(100);
+  });
+
+  it("leaves a shrink alone that is not the turn's own", () => {
+    let content = 1000;
+    const { el, room } = chat(() => content);
+    const c = new ShrinkCushion(el);
+    el.scrollTop = 700;
+    c.hold(700, false);
+    content = 800;
+    c.hold(700, false);
+    expect(el.scrollTop).toBe(500);
+    expect(room()).toBe(0);
+  });
+
+  it("drops its room at once on reset", () => {
+    let content = 1000;
+    const { el, room } = chat(() => content);
+    const c = new ShrinkCushion(el);
+    el.scrollTop = 700;
+    c.hold(700, true);
+    content = 800;
+    c.hold(700, true);
+    c.reset();
+    expect(room()).toBe(0);
+    expect(c.step(16)).toBeNull();
   });
 });
