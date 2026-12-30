@@ -19,6 +19,11 @@ export interface FoodItem {
   /** The food table the estimate based this line on (F8b), and that row's name. */
   ref_source?: "usda" | "off" | null;
   ref_name?: string | null;
+  /** The line as plated and the part of it left, once the meal's after photo scaled it down
+   *  (F9): `grams` and `kcal` are then what was eaten. Null for a line eaten whole. */
+  served_grams?: number | null;
+  served_kcal?: number | null;
+  left_share?: number | null;
 }
 
 export interface Meal {
@@ -53,6 +58,12 @@ export interface Meal {
   /** Which estimate `analysis` belongs to; a retext or Try again starts another. Absent from an
    *  older box. */
   estimate_run?: number;
+  /** The picture of what was left (F9), never one of `photo_attachment_ids`, and the box's
+   *  pass over it. Absent from an older box; null with no after photo. */
+  after_photo_attachment_id?: string | null;
+  leftovers_status?: MealStatus | null;
+  /** The model's sentence on what it saw left. */
+  leftovers_note?: string | null;
 }
 
 /** The owner's own last 7 complete days at this hour (box `food/typical.py`): never a goal. */

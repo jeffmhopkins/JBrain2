@@ -1,6 +1,6 @@
 # Food and weight tracker: photo meals, weigh-ins, trends
 
-> **Status:** In progress · **Last verified:** 2026-12-30 · **Waves:** F1✅ F2✅ F3◻️ (calories burned ✅) F4✅ F5✅ F6✅ F7✅ F8✅
+> **Status:** In progress · **Last verified:** 2026-12-30 · **Waves:** F1✅ F2✅ F3◻️ (calories burned ✅) F4✅ F5✅ F6✅ F7✅ F8✅ F9✅
 
 The owner, 2026-12-26: *"Let's make a food and weight tracker. … I plan on using pictures to
 estimate calories."* Picked from three directions (`../mocks/food-tracker/`): **B, the Today page,
@@ -134,6 +134,9 @@ policy `USING/WITH CHECK (app.has_domain_scope(domain_code))`, grants to `jbrain
 | `GET /meals/{id}` | one meal with items (the sheet polls this while `estimating`) |
 | `GET /meals/{id}/live` | SSE of the estimate's reasoning while it is `estimating`: a `snapshot` of the stored account, then `delta`s each with its `offset` into it, then `end`; `unavailable` when the box has no live feed. 404 for a meal the caller cannot read |
 | `POST /meals/{id}/estimate` | re-run the estimate (after `failed`) |
+| `POST /meals/{id}/after` (F9, multipart: one `photo`) | the plate after eating: hung on the meal's note, it replaces any earlier after photo, sets `leftovers_status` to `estimating` and enqueues `food_leftovers`; 409 until the meal is counted (`ready` with lines) |
+| `DELETE /meals/{id}/after` (F9) | drops the after photo: every line back to what was served, the attachment unlinked and the note re-ingested |
+| `POST /meals/{id}/leftovers` (F9) | the leftovers pass again, after `failed`; 409 with no after photo or once `ready` |
 | `DELETE /meals/{id}` | deletes the meal's note, which purges the rows |
 | `DELETE /meals/by-client/{client_id}` | cancels a capture whose POST answer the PWA never saw: 204 always (idempotent). A landed meal's note is deleted (purged); when nothing has landed it leaves a deleted note on that client_id, so a late POST gets 409 and never logs the meal. It refuses (409) to touch a capture that is not a meal |
 | `PATCH /items/{id}` (`grams?`, `name?`, `kcal?`, `remember?`) | owner fix: grams rescale kcal and macros by the line's own density; sets `source=owner`; `remember` upserts a usual; totals recomputed |
@@ -1581,6 +1584,44 @@ As built (`food/analyze.py`, migration `food_meal_analysis`):
   search text cleaning, the once-a-second writes), `test_food_analysis_pg.py` (the account and
   basis on the meal, a rename dropping it, the CHECKs, a failed estimate's account cleared by Try
   again), and the sheet tests (`MealSheet.test.tsx`, `FixLineSheet.test.tsx`).
+
+### F9 · The after photo: counting only what was eaten (2026-12-30)
+
+The owner, 2026-12-30, with a logged breakfast open: *"I need a before picture and after picture
+for when I don't eat all, and want to estimate total for the meal."*
+
+As built (`food/leftovers.py`, `food/prompts/vision_leftovers.prompt`, migration
+`food_after_photo`):
+
+- **The meal sheet of a counted meal offers *Didn't finish? Add an after photo*.** It opens the
+  phone's camera (a file input with `capture`), shrinks the picture like any meal photo, and sends
+  it to `POST /meals/{id}/after`. With one on, the sheet shows the before and after pictures side
+  by side, what the box made of them, and Retake and Remove. The kcal reads *"445 kcal of 610
+  served"* and each scaled line *"50% eaten of 140 g"*.
+- **The after photo is an attachment on the meal's own note**, so it is searched, purged and
+  moved with the meal like its other pictures, but `food_meals.after_photo_attachment_id` holds it
+  apart: `more_photo_ids` leaves it out, so the estimate (and any recount) never counts the
+  leftovers as food.
+- **The leftovers pass is one `vision.meal` call**, `local_only`, routed like the estimate. It is
+  shown the before pictures, then the after one, and the numbered lines as served, and answers
+  each line's share left (0 to 1, rounded to 0.05) and one sentence on what was left. An answer
+  with no list of lines fails the pass; a line it skips counts whole, so a thin answer never
+  shrinks the meal.
+- **Each line keeps what was served.** `food_items.served_*` and `left_share` are set beside the
+  line, whose own columns become what was eaten, so every total, trend, Jerv tool and favorite
+  that sums them counts the meal as eaten with no change. A second after photo is judged from the
+  plate as served, never from an already shrunk line; removing it restores every line. An owner's
+  fix to a line's grams or kcal is what they ate, so it forgets that line's served amounts.
+- **`leftovers_status` runs apart from `status`.** A logged meal counts on the day only while its
+  `status` is `ready`, so working out what was left never takes it off the day, and a failed pass
+  leaves the plate counted whole with Try again. The sheet polls the meal while the pass runs, as
+  it does an estimate; no model text is shown while it runs, so there is nothing to stream.
+- **A recount of a waiting meal with an after photo** (a retyped description) judges its new lines
+  against it in the same `food_estimate` job, before the meal reads as counted.
+- **Tests:** `tests/unit/test_food_leftovers.py` (reading the answer, scaling a line, what the call
+  is told) and `tests/integration/test_food_after_photo_pg.py` (refused before the count, the
+  logged meal kept on the day, the scaling, a replacing photo, an owner fix, removal, a failed and
+  retried pass, a stale job, a recount), and the sheet tests (`MealSheet.test.tsx`).
 
 ## 8. Open choices for the owner
 

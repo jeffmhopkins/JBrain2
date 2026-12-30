@@ -15834,6 +15834,34 @@ export const api = {
     return (await response.json()) as Meal;
   },
 
+  /** The plate after eating, when the owner didn't finish it: the box works out what was left
+   *  and counts each line as eaten. Replaces an earlier after photo; 409 until counted. */
+  async foodAddAfterPhoto(id: string, photo: Blob): Promise<Meal> {
+    const form = new FormData();
+    form.append("photo", photo, "after.jpg");
+    const response = await request(`/api/food/meals/${encodeURIComponent(id)}/after`, {
+      method: "POST",
+      body: form,
+    });
+    return (await response.json()) as Meal;
+  },
+
+  /** Drop the after photo: every line counts whole again, as served. */
+  async foodRemoveAfterPhoto(id: string): Promise<Meal> {
+    const response = await request(`/api/food/meals/${encodeURIComponent(id)}/after`, {
+      method: "DELETE",
+    });
+    return (await response.json()) as Meal;
+  },
+
+  /** Work out what was left again, after that failed. */
+  async foodRetryLeftovers(id: string): Promise<Meal> {
+    const response = await request(`/api/food/meals/${encodeURIComponent(id)}/leftovers`, {
+      method: "POST",
+    });
+    return (await response.json()) as Meal;
+  },
+
   async foodDeleteMeal(id: string): Promise<void> {
     await request(`/api/food/meals/${encodeURIComponent(id)}`, { method: "DELETE" });
   },

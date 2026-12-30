@@ -50,6 +50,7 @@ from jbrain.external.research_corpus import (
 from jbrain.food import refs as food_refs
 from jbrain.food.analyze import searxng_search
 from jbrain.food.estimate import FOOD_ESTIMATE_SPEC, FoodEstimator
+from jbrain.food.leftovers import FOOD_LEFTOVERS_SPEC, FoodLeftovers
 from jbrain.gmail.provider import GmailClientProvider
 from jbrain.gmail.triage import TRIAGE_INBOX_SPEC, triage_inbox_handler
 from jbrain.ingest import ocr
@@ -1065,6 +1066,8 @@ async def run() -> None:
             library=food_refs.Tables(maker),
             web=searxng_search(SearxngClient(settings.searxng_url)),
         ).estimate,
+        # What was left of a counted meal, from the photo the owner took after it.
+        "food_leftovers": FoodLeftovers(maker, blobs, router).run,
         # The card scan (docs/plans/CARD_VALUES_PLAN.md), enqueued by /api/cards narrowed to
         # general: read and price every card in a stack's video or photos.
         "card_scan": CardScanJob(
@@ -1199,6 +1202,7 @@ async def run() -> None:
             EMR_IMPORT_SPEC,
             EMR_PARSE_SPEC,
             FOOD_ESTIMATE_SPEC,
+            FOOD_LEFTOVERS_SPEC,
             CARD_SCAN_SPEC,
             GRAPH_REBUILD_SPEC,
             NOTE_CONVERSE_SPEC,

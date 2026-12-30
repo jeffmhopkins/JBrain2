@@ -478,6 +478,101 @@ async def reestimate_meal(
     return meal
 
 
+@router.post("/meals/{meal_id}/after")
+async def add_after_photo(
+    meal_id: str,
+    request: Request,
+    principal: PrincipalDep,
+    notes: SqlNotesDep,
+    food: FoodRepoDep,
+    blobs: BlobStoreDep,
+    jobs: JobQueueDep,
+) -> MealOut:
+    """Multipart `photo`: the plate after eating, when the owner didn't finish it (F9). Hung on
+    the meal's note beside its other pictures, it replaces any earlier after photo, and the
+    leftovers pass scales each line to what was eaten. 409 until the meal is counted."""
+    declared = request.headers.get("content-length")
+    if declared is None or not declared.isdigit():
+        raise HTTPException(status_code=411, detail="a length is required")
+    if int(declared) > FOOD_PHOTO_MAX_BYTES + _FORM_SLACK:
+        raise HTTPException(status_code=413, detail="photo too large")
+    ctx = ctx_for(principal)
+    meal = await _meal_or_404(food, ctx, meal_id)
+    if meal.status != "ready" or not meal.items:
+        # Refused before anything is stored, so a refused photo leaves no blob behind.
+        raise HTTPException(
+            status_code=409, detail="the meal needs its count before an after photo"
+        )
+    async with request.form(max_files=2, max_fields=2) as form:
+        checked = await _checked_photos(form)
+        if len(checked) != 1:
+            raise HTTPException(status_code=422, detail="send one photo")
+        upload, kind, _ = checked[0]
+        stored = await _store_photo(blobs, upload, kind)
+    attachment = await notes.add_attachment(
+        ctx,
+        note_id=meal.note_id,
+        sha256=stored.sha256,
+        filename=stored.filename,
+        media_type=stored.media_type,
+        size_bytes=stored.size_bytes,
+    )
+    if attachment is None:
+        raise HTTPException(status_code=404, detail="meal not found")
+    try:
+        result = await food.set_after_photo(ctx, meal_id, attachment.id)
+    except FoodConflict as exc:
+        await notes.remove_attachment(ctx, attachment.id)
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    if result is None:
+        await notes.remove_attachment(ctx, attachment.id)
+        raise HTTPException(status_code=404, detail="meal not found")
+    updated, replaced = result
+    if replaced is not None:
+        await notes.remove_attachment(ctx, replaced)
+    await capture.enqueue_leftovers(jobs, ctx, principal.id, meal_id)
+    # A logged note re-ingests with its new picture; ingest refuses a held one.
+    await jobs.enqueue(ctx, "ingest_note", {"note_id": meal.note_id})
+    # Read back: the meal's picture list was read while the new photo was not yet its after
+    # photo, and the one it replaced was still on the note.
+    return await food.get_meal(ctx, meal_id) or updated
+
+
+@router.delete("/meals/{meal_id}/after")
+async def remove_after_photo(
+    meal_id: str, principal: PrincipalDep, notes: SqlNotesDep, food: FoodRepoDep, jobs: JobQueueDep
+) -> MealOut:
+    """Drop the after photo: the meal counts every line whole again, as served."""
+    ctx = ctx_for(principal)
+    result = await food.clear_after_photo(ctx, meal_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="meal not found")
+    meal, removed = result
+    if removed is None:
+        return meal
+    note_id = await notes.remove_attachment(ctx, removed)
+    if note_id is not None:
+        await jobs.enqueue(ctx, "ingest_note", {"note_id": note_id})
+    # Read back without it: until unlinked it read as one of the meal's own pictures.
+    return await food.get_meal(ctx, meal_id) or meal
+
+
+@router.post("/meals/{meal_id}/leftovers")
+async def retry_leftovers(
+    meal_id: str, principal: PrincipalDep, food: FoodRepoDep, jobs: JobQueueDep
+) -> MealOut:
+    """Try the leftovers pass again after it failed."""
+    ctx = ctx_for(principal)
+    try:
+        meal = await food.retry_leftovers(ctx, meal_id)
+    except FoodConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    if meal is None:
+        raise HTTPException(status_code=404, detail="meal not found")
+    await capture.enqueue_leftovers(jobs, ctx, principal.id, meal_id)
+    return meal
+
+
 @router.delete("/meals/{meal_id}", status_code=204)
 async def delete_meal(
     meal_id: str, principal: PrincipalDep, food: FoodRepoDep, notes: NotesRepoDep

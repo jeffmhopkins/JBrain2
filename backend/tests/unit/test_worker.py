@@ -798,6 +798,8 @@ async def test_run_registers_all_job_handlers(
         # The food tracker's meal estimate (docs/plans/FOOD_TRACKER_PLAN.md) — in-code
         # only; /api/food enqueues it directly, narrowed to health.
         "food_estimate",
+        # What was left of a counted meal, from its after photo (FOOD_TRACKER_PLAN.md F9).
+        "food_leftovers",
         # The card scan (docs/plans/CARD_VALUES_PLAN.md) — in-code only; /api/cards enqueues
         # it directly, narrowed to general.
         "card_scan",

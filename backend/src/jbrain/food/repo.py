@@ -25,6 +25,7 @@ from jbrain.food.logic import (
     ItemDraft,
     Line,
     UsualRef,
+    eaten,
     meal_label,
     regram,
     to_unit,
@@ -212,6 +213,9 @@ def meal_out(meal: FoodMeal, *, analysis: bool = True) -> MealOut:
                 source=i.source,  # type: ignore[arg-type]  # CHECK-constrained
                 ref_source=i.ref_source,  # type: ignore[arg-type]  # CHECK-constrained
                 ref_name=i.ref_name,
+                served_grams=i.served_grams,
+                served_kcal=i.served_kcal,
+                left_share=i.left_share,
             )
             for i in meal.items
         ],
@@ -222,7 +226,43 @@ def meal_out(meal: FoodMeal, *, analysis: bool = True) -> MealOut:
         note_editable=not meal.__dict__.get("note_answered", False) and not _stuck(meal),
         favourite=meal.favourite_id is not None,
         favourite_id=None if meal.favourite_id is None else str(meal.favourite_id),
+        after_photo_attachment_id=(
+            None if meal.after_photo_attachment_id is None else str(meal.after_photo_attachment_id)
+        ),
+        leftovers_status=meal.leftovers_status,  # type: ignore[arg-type]  # CHECK-constrained
+        leftovers_note=meal.leftovers_note,
     )
+
+
+def _served(item: FoodItem) -> Line:
+    """The line as plated: its kept served amounts once leftovers scaled it, else itself."""
+    if item.left_share is None:
+        return _line(item)
+    return Line(
+        item.served_grams or 0.0,
+        item.served_kcal or 0.0,
+        item.served_protein_g or 0.0,
+        item.served_carbs_g or 0.0,
+        item.served_fat_g or 0.0,
+    )
+
+
+def _set_line(item: FoodItem, line: Line) -> None:
+    item.grams, item.kcal = line.grams, line.kcal
+    item.protein_g, item.carbs_g, item.fat_g = line.protein_g, line.carbs_g, line.fat_g
+
+
+def _unscale(item: FoodItem) -> None:
+    """Back to the line as plated, forgetting what was left."""
+    if item.left_share is not None:
+        _set_line(item, _served(item))
+    _forget_served(item)
+
+
+def _forget_served(item: FoodItem) -> None:
+    item.served_grams = item.served_kcal = None
+    item.served_protein_g = item.served_carbs_g = item.served_fat_g = None
+    item.left_share = None
 
 
 def favourite_out(row: FoodFavourite) -> FavouriteOut:
@@ -316,6 +356,29 @@ class EstimateInput:
     usuals: list[UsualRef]
     # Which estimate of the meal this is (`food_meals.estimate_run`).
     run: int | None = None
+
+
+@dataclass(frozen=True)
+class LeftoversLine:
+    item_id: str
+    name: str
+    # As plated: the pass judges the share left of what was served, never of a line it
+    # already scaled down.
+    grams: float
+    kcal: float
+
+
+@dataclass(frozen=True)
+class LeftoversInput:
+    """What the leftovers pass needs, read in one short transaction like `EstimateInput`."""
+
+    meal_id: str
+    note_text: str | None
+    # The before pictures' (sha256, media type), then the after one's.
+    before: list[tuple[str, str]]
+    after: tuple[str, str]
+    after_id: str
+    lines: list[LeftoversLine]
 
 
 async def _usual_by_name(session: AsyncSession, name: str, domain: str) -> FoodUsual | None:
@@ -711,8 +774,168 @@ class FoodRepo:
             meal.model = model
             if analysis is not None:
                 meal.analysis = _clean(analysis)
+            if meal.after_photo_attachment_id is not None:
+                # Fresh lines, as plated: the after photo is judged against them again.
+                meal.leftovers_status = "estimating"
+                meal.leftovers_note = None
             _retotal(meal)
             await session.flush()
+            return meal_out(meal)
+
+    async def set_after_photo(
+        self, ctx: SessionContext, meal_id: str, attachment_id: str
+    ) -> tuple[MealOut, str | None] | None:
+        """Make `attachment_id` (already on the meal's note) its after photo and start the
+        leftovers pass: the meal and the after photo it replaced, if any. Refused until the
+        meal has lines to judge, and outside the tracker's domain, where the narrowed job
+        cannot see it."""
+        async with scoped_session(self._maker, ctx) as session:
+            meal = await self._meal(session, meal_id, lock=True)
+            if meal is None:
+                return None
+            if meal.domain_code != USUALS_DOMAIN:
+                raise FoodConflict("only a meal in the food log can take an after photo")
+            if meal.status != "ready" or not meal.items:
+                raise FoodConflict("the meal needs its count before an after photo")
+            old = meal.after_photo_attachment_id
+            meal.after_photo_attachment_id = uuid.UUID(attachment_id)
+            meal.leftovers_status = "estimating"
+            meal.leftovers_note = None
+            meal.updated_at = datetime.now(UTC)
+            await session.flush()
+            return meal_out(meal), (None if old is None else str(old))
+
+    async def clear_after_photo(
+        self, ctx: SessionContext, meal_id: str
+    ) -> tuple[MealOut, str | None] | None:
+        """Drop the after photo: every line back to what was served, counted whole. The meal
+        and the attachment that was the after photo, for the caller to unlink."""
+        async with scoped_session(self._maker, ctx) as session:
+            meal = await self._meal(session, meal_id, lock=True)
+            if meal is None:
+                return None
+            old = meal.after_photo_attachment_id
+            meal.after_photo_attachment_id = None
+            meal.leftovers_status = None
+            meal.leftovers_note = None
+            for item in meal.items:
+                _unscale(item)
+            _retotal(meal)
+            return meal_out(meal), (None if old is None else str(old))
+
+    async def _awaiting_leftovers(
+        self, session: AsyncSession, meal_id: str, after_id: str | None = None
+    ) -> FoodMeal | None:
+        """The meal, row-locked, while its leftovers pass is still wanted for this after photo:
+        a replaced or removed photo, or a duplicate job, finds it otherwise and writes nothing."""
+        meal = await self._meal(session, meal_id, lock=True)
+        if meal is None or meal.leftovers_status != "estimating":
+            return None
+        if meal.after_photo_attachment_id is None:
+            return None
+        if after_id is not None and str(meal.after_photo_attachment_id) != after_id:
+            return None
+        return meal
+
+    async def leftovers_input(self, ctx: SessionContext, meal_id: str) -> LeftoversInput | None:
+        """None when there is nothing to judge: the meal, its note or its after photo gone, the
+        pass already done, or no lines."""
+        async with scoped_session(self._maker, ctx) as session:
+            meal = await self._awaiting_leftovers(session, meal_id)
+            if meal is None or not meal.items:
+                return None
+            note = (
+                await session.execute(select(Note).where(Note.id == meal.source_note_id))
+            ).scalar_one_or_none()
+            if note is None or note.deleted_at is not None:
+                return None
+            after_id = meal.after_photo_attachment_id
+            assert after_id is not None  # `_awaiting_leftovers` holds it
+            ids = [uuid.UUID(i) for i in _photo_ids(meal)][:MAX_MEAL_PHOTOS]
+            found = (
+                (
+                    await session.execute(
+                        select(Attachment).where(Attachment.id.in_([*ids, after_id]))
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            by_id = {a.id: a for a in found}
+            if after_id not in by_id:
+                return None
+            after = by_id[after_id]
+            return LeftoversInput(
+                meal_id=str(meal.id),
+                note_text=meal.note_text,
+                before=[(by_id[i].sha256, by_id[i].media_type) for i in ids if i in by_id],
+                after=(after.sha256, after.media_type),
+                after_id=str(after_id),
+                lines=[
+                    LeftoversLine(
+                        item_id=str(i.id),
+                        name=i.name,
+                        grams=_served(i).grams,
+                        kcal=_served(i).kcal,
+                    )
+                    for i in meal.items
+                ],
+            )
+
+    async def apply_leftovers(
+        self,
+        ctx: SessionContext,
+        meal_id: str,
+        after_id: str,
+        shares: Mapping[str, float],
+        note: str | None,
+    ) -> MealOut | None:
+        """Scale each line to what was eaten: `shares` is the part left, by item id. A line
+        it doesn't name (added since the pass read the meal) is counted whole. Always from
+        the line as plated, so a second after photo never shrinks an already shrunk line."""
+        async with scoped_session(self._maker, ctx) as session:
+            meal = await self._awaiting_leftovers(session, meal_id, after_id)
+            if meal is None:
+                return None
+            for item in meal.items:
+                left = shares.get(str(item.id))
+                if left is None:
+                    continue
+                served = _served(item)
+                if left <= 0:
+                    _unscale(item)
+                    continue
+                _set_line(item, eaten(served, left))
+                item.served_grams, item.served_kcal = served.grams, served.kcal
+                item.served_protein_g = served.protein_g
+                item.served_carbs_g, item.served_fat_g = served.carbs_g, served.fat_g
+                item.left_share = left
+            meal.leftovers_status = "ready"
+            meal.leftovers_note = note
+            _retotal(meal)
+            return meal_out(meal)
+
+    async def fail_leftovers(self, ctx: SessionContext, meal_id: str, after_id: str) -> None:
+        async with scoped_session(self._maker, ctx) as session:
+            meal = await self._awaiting_leftovers(session, meal_id, after_id)
+            if meal is not None:
+                meal.leftovers_status = "failed"
+                meal.updated_at = datetime.now(UTC)
+
+    async def retry_leftovers(self, ctx: SessionContext, meal_id: str) -> MealOut | None:
+        """Ask again after a failed pass, over the same after photo."""
+        async with scoped_session(self._maker, ctx) as session:
+            meal = await self._meal(session, meal_id, lock=True)
+            if meal is None:
+                return None
+            if meal.after_photo_attachment_id is None:
+                raise FoodConflict("this meal has no after photo")
+            if meal.leftovers_status == "ready":
+                raise FoodConflict("what was left is already worked out")
+            if meal.status != "ready":
+                raise FoodConflict("the meal is still being counted")
+            meal.leftovers_status = "estimating"
+            meal.updated_at = datetime.now(UTC)
             return meal_out(meal)
 
     async def _item(self, session: AsyncSession, item_id: str) -> FoodItem | None:
@@ -744,9 +967,10 @@ class FoodRepo:
             if remember and item.domain_code != USUALS_DOMAIN:
                 raise FoodConflict("only a food log meal's line can become a usual")
             if grams is not None:
-                line = regram(_line(item), grams)
-                item.grams, item.kcal = line.grams, line.kcal
-                item.protein_g, item.carbs_g, item.fat_g = line.protein_g, line.carbs_g, line.fat_g
+                _set_line(item, regram(_line(item), grams))
+            if grams is not None or kcal is not None:
+                # The owner's numbers are what they ate, whatever the after photo made of it.
+                _forget_served(item)
             if kcal is not None:
                 item.kcal = kcal
             if name is not None:
