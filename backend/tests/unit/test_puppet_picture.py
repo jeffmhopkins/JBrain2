@@ -426,9 +426,12 @@ class _Render:
         self.calls.append(("edit", kw))
         if kw["prompt"].startswith(pp.SCREEN.split("{")[0]):
             return _png(_face()), None
+        if kw["prompt"].startswith(pp.PHOTO.split("{")[0]):
+            return _png(_face()), None
         if kw["prompt"] == pp.BLINK:
             return _png(_face(closed=True)), None
-        name = next(n for n, ask in pp.SHAPES.items() if kw["prompt"] == ask + pp.KEEP)
+        asks = [*pp.SHAPES.items(), *pp.FELT_SHAPES.items()]
+        name = next(n for n, ask in asks if kw["prompt"] == ask + pp.KEEP)
         return _png(_face(mouth=name) if self.shapes else _face()), None
 
 
@@ -823,3 +826,59 @@ def test_the_cutout_waits_inside_the_painting_s_patience() -> None:
     wait = float(text.split("MATTE_LOCK_WAIT_S = ")[1].split()[0])
     run = float(text.split("MATTE_TIMEOUT_S = ")[1].split()[0])
     assert wait + run < pp.MATTE_TIMEOUT_S - 5
+
+
+# ------------------------------------------------------------------ felt and photos
+
+
+async def test_felt_paints_a_hinged_mouth_that_only_flaps() -> None:
+    render, vision = _Render(), _Checker([])
+    got = await pp.paint(render, vision, "a pirate", say=_quiet, look=pp.FELT)  # type: ignore[arg-type]
+    assert render.calls[0][1]["prompt"].startswith(f"a pirate, {pp.FELT_STYLE}. ")
+    edits = [c[1]["prompt"] for c in render.calls[1:]]
+    assert edits[2:] == [pp.FELT_SHAPES["ee"] + pp.KEEP, pp.FELT_SHAPES["eh"] + pp.KEEP]
+    assert "mouth-ee" in got.rig and "mouth-eh" in got.rig and "mouth-ah" not in got.rig
+    # Each position is checked as the felt shape it is, never held to teeth.
+    (_blink, *mouths) = vision.calls
+    pairs = zip(("ee", "eh"), mouths, strict=True)
+    assert all(pp.FELT_LOOKS[n] in m["user_text"] for n, m in pairs)
+    assert all(len(m["images"]) == 2 for m in mouths)
+
+
+async def test_a_photo_is_turned_into_the_puppet_by_an_edit() -> None:
+    render, said = _Render(), []
+
+    async def say(text: str) -> None:
+        said.append(text)
+
+    sideways = Image.new("RGB", (1600, 900), (40, 80, 120))
+    got = await pp.paint(render, _Vision(), "", say=say, photo=_png(sideways))  # type: ignore[arg-type]
+    (first, *_rest) = render.calls
+    assert first[0] == "edit" and first[1]["prompt"].startswith(pp.PHOTO.split("{")[0])
+    assert pp.STYLE in first[1]["prompt"] and "It is" not in first[1]["prompt"]
+    with Image.open(io.BytesIO(first[1]["source_bytes"])) as sent:
+        assert max(sent.size) == pp.PHOTO_SIDE and sent.format == "PNG"
+    assert got.name == "Photo puppet" and said[0] == "Turning the photo into the puppet…\n"
+    named = await pp.paint(_Render(), _Vision(), "my uncle", say=_quiet, photo=_png(sideways))  # type: ignore[arg-type]
+    assert named.name == "My uncle"
+
+
+@pytest.mark.parametrize(
+    ("raw", "words"),
+    [(b"not a picture", "isn't a photo"), (b"x" * (pp.PHOTO_BYTES + 1), "under 12 MB")],
+)
+def test_a_photo_that_cant_be_read_is_a_sentence(raw: bytes, words: str) -> None:
+    with pytest.raises(pp.PaintError, match=words):
+        pp.photo_source(raw)
+
+
+async def test_paint_needs_words_or_a_photo() -> None:
+    with pytest.raises(pp.PaintError, match="attach a photo"):
+        await pp.paint(_Render(), _Vision(), "  ", say=_quiet)  # type: ignore[arg-type]
+
+
+async def test_cartoon_paints_clay_s_mouths_in_its_own_style() -> None:
+    render = _Render()
+    got = await pp.paint(render, _Vision(), "a dog", say=_quiet, look=pp.CARTOON)  # type: ignore[arg-type]
+    assert pp.CARTOON_STYLE in render.calls[0][1]["prompt"]
+    assert all(f"mouth-{n}" in got.rig for n in ("mm", "ah", "fv"))
