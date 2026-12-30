@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from dataclasses import replace
@@ -682,3 +683,64 @@ def test_a_change_drawing_names_the_puppet_it_redraws() -> None:
     # A screen picking a running change back up needs its base to try the change again.
     assert DrawJob(id="j", words="the collar", start_from="tom").out()["start_from"] == "tom"
     assert DrawJob(id="j", words="a black lab").out()["start_from"] == ""
+
+
+async def test_the_live_feed_streams_each_piece_then_ends() -> None:
+    import json as _json
+
+    from jbrain.api.puppets import DrawJob, live_events
+    from jbrain.llm.types import ReasoningChunk, TextChunk
+
+    job = DrawJob(id="j", words="a fox")
+    await job.heard(ReasoningChunk("A fox "))
+    feed = live_events(job)
+    got: list[dict] = []
+
+    async def read() -> None:
+        async for raw in feed:
+            got.append(_json.loads(raw.decode().removeprefix("data: ")))
+
+    reader = asyncio.create_task(read())
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    # Pieces heard after the snapshot arrive one by one, not as a later tail.
+    await job.heard(ReasoningChunk("needs "))
+    await job.heard(ReasoningChunk("a tail."))
+    await job.heard(TextChunk('{"na'))
+    job.status = "done"
+    job.close()
+    await asyncio.wait_for(reader, 2)
+    assert got[0] == {"type": "snapshot", "thinking": "A fox ", "written": 0}
+    assert [g.get("text") for g in got[1:3]] == ["needs ", "a tail."]
+    assert got[3] == {"type": "written", "written": 4}
+    assert got[-1] == {"type": "end", "status": "done"} and job.watchers == []
+
+
+async def test_a_watcher_that_stops_reading_is_dropped_not_grown() -> None:
+    from jbrain.api import puppets as api
+    from jbrain.llm.types import ReasoningChunk
+
+    job = api.DrawJob(id="j", words="a fox")
+    queue = job.watch()
+    for _ in range(api.LIVE_BACKLOG + 1):
+        await job.heard(ReasoningChunk("x"))
+    assert job.watchers == [] and queue.qsize() == api.LIVE_BACKLOG
+
+
+def test_the_live_feed_of_a_gone_drawing_is_404() -> None:
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from jbrain.api import puppets as api
+    from jbrain.api.deps import owner_only
+
+    app = FastAPI()
+    app.include_router(api.router, prefix="/api")
+    app.dependency_overrides[owner_only] = lambda: None
+    job = api.DrawJob(id="j1", words="a fox", status="done")
+    app.state.puppet_jobs = {"j1": job}
+    client = TestClient(app)
+    assert client.get("/api/puppets/jobs/nope/live").status_code == 404
+    # An ended drawing answers its snapshot and end at once.
+    body = client.get("/api/puppets/jobs/j1/live").text
+    assert '"type": "snapshot"' in body and '"type": "end"' in body

@@ -16,15 +16,17 @@ from __future__ import annotations
 import asyncio
 import base64
 import functools
+import json
 import time
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Annotated, Any, cast
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from jbrain.api.deps import PrincipalDep, SettingsDep, owner_only
@@ -179,6 +181,55 @@ async def get_job(job_id: str, request: Request) -> dict[str, Any]:
     return job.out()
 
 
+def _sse(event: dict[str, Any]) -> bytes:
+    return f"data: {json.dumps(event, ensure_ascii=False)}\n\n".encode()
+
+
+async def live_events(job: DrawJob) -> AsyncIterator[bytes]:
+    """A `snapshot` of the thinking so far, each piece as the model writes it, then `end`."""
+    # Watched before the snapshot, with no await between, so no piece falls in the gap.
+    queue = job.watch()
+    try:
+        yield _sse({"type": "snapshot", "thinking": job.thinking, "written": job.written})
+        loop = asyncio.get_running_loop()
+        quiet = loop.time()
+        # Read to the end mark, not to the status: the pieces the model wrote last are still
+        # queued when the drawing is marked done. The tick catches a drawing that ended with
+        # no mark (the debug probe's).
+        while True:
+            try:
+                piece = await asyncio.wait_for(queue.get(), timeout=LIVE_TICK_S)
+            except TimeoutError:
+                if job.status != "drawing":
+                    break
+                if loop.time() - quiet >= LIVE_KEEPALIVE_S:
+                    yield b": keepalive\n\n"
+                    quiet = loop.time()
+                continue
+            if piece is None:
+                break
+            yield _sse(piece)
+            quiet = loop.time()
+        yield _sse({"type": "end", "status": job.status})
+    finally:
+        job.unwatch(queue)
+
+
+@router.get("/jobs/{job_id}/live")
+async def job_live(job_id: str, request: Request) -> StreamingResponse:
+    """The drawing's thinking as the model writes it, piece by piece, as the chat's reasoning
+    streams (owner, 2026-12-30: "Reasoning traces need real streaming"); the poll still
+    carries the result."""
+    job = _jobs(request).get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="no such drawing; the box may have restarted")
+    return StreamingResponse(
+        live_events(job),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
 class UpdateBody(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=puppets.NAME_MAX)
     kept: bool | None = None
@@ -207,6 +258,12 @@ class GenerateBody(BaseModel):
 # The tail of the thinking a poll carries: the latest is what the owner is watching, and the
 # whole trace of a long drawing is more than a poll every second and a half should resend.
 THINKING_MAX = 6000
+# The live feed's pulse: how often it rechecks a drawing that has gone quiet, and how long
+# the line may stay silent before a keepalive, so a proxy doesn't drop it mid-thought.
+LIVE_TICK_S = 1.0
+LIVE_KEEPALIVE_S = 10.0
+# A watcher's backlog past this is a phone that stopped reading: it is dropped, not grown.
+LIVE_BACKLOG = 4096
 
 
 @dataclass
@@ -227,6 +284,28 @@ class DrawJob:
     started: float = field(default_factory=time.time)
     ended: float | None = None
     task: asyncio.Task[None] | None = field(default=None, repr=False)
+    # The screens watching live: each gets every piece as the model writes it, then None.
+    watchers: list[asyncio.Queue[dict[str, Any] | None]] = field(default_factory=list, repr=False)
+
+    def watch(self) -> asyncio.Queue[dict[str, Any] | None]:
+        queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue(LIVE_BACKLOG)
+        self.watchers.append(queue)
+        return queue
+
+    def unwatch(self, queue: asyncio.Queue[dict[str, Any] | None]) -> None:
+        if queue in self.watchers:
+            self.watchers.remove(queue)
+
+    def _tell(self, piece: dict[str, Any] | None) -> None:
+        for queue in list(self.watchers):
+            try:
+                queue.put_nowait(piece)
+            except asyncio.QueueFull:
+                self.watchers.remove(queue)
+
+    def close(self) -> None:
+        """The drawing ended: every live watcher gets its end."""
+        self._tell(None)
 
     def out(self, *, brief: bool = False) -> dict[str, Any]:
         # The list names a drawing's puppet; the rig, twice fenced, is the single job's to send.
@@ -252,8 +331,10 @@ class DrawJob:
         if isinstance(part, ReasoningChunk) and part.text:
             text = self.thinking + part.text
             self.thinking = text if len(text) <= THINKING_MAX else "…" + text[-THINKING_MAX:]
-        elif isinstance(part, TextChunk):
+            self._tell({"type": "thinking", "text": part.text})
+        elif isinstance(part, TextChunk) and part.text:
             self.written += len(part.text)
+            self._tell({"type": "written", "written": self.written})
 
 
 def _jobs(request: Request) -> dict[str, DrawJob]:
@@ -315,6 +396,7 @@ async def generate(
             job.status, job.error = "failed", "The model could not draw it; try again."
         finally:
             job.ended = time.time()
+            job.close()
             # draw lets the hold go itself once entered; releasing again after the save's
             # await could free a hold another drawing took meanwhile.
             if not entered:

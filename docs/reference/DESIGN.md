@@ -3796,8 +3796,11 @@ isn't locked down too hard").
   nothing typed has the puppet say its name.
 - **Generate** dims the stage under "Making a new puppet…" and the button reads Working. A
   drawing always makes a new puppet; Try again throws away the unkept drawing it replaces.
-  Under the prompt, the model's **thinking streams live** while it draws, then folds to *How
-  it thought* (owner, 2026-12-30: Generate "doesn't give me the reasoning stream behind it").
+  Under the prompt, the model's **thinking streams live** while it draws, piece by piece off
+  `GET /api/puppets/jobs/{id}/live` (SSE) and painted once a frame, then folds to *How it
+  thought* (owner, 2026-12-30: Generate "doesn't give me the reasoning stream behind it";
+  "Reasoning traces need real streaming"). The poll carries only the result, never the
+  thinking; a feed that drops reconnects and its snapshot resyncs.
   A failure says why in a sentence.
 - **Today's drawings, not kept yet** is a second strip of the day's drafts, and **Recent tries**
   lists the last drawings with their thinking and, for a failed one, the reason. A drawing
