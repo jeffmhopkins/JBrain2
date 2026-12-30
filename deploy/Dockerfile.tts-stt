@@ -118,7 +118,12 @@ RUN ( uv python install 3.12 \
 # synced back to the package set it had before this step (NeMo shares numpy/regex with misaki, so a
 # half-applied upgrade could otherwise break the import the entrypoint probes), and read-aloud runs
 # on the regex passes alone.
-RUN ( [ -x /opt/tts-venv/bin/python ] \
+#
+# A C compiler for this step only: NeMo depends on cdifflib, which ships no wheels, so uv builds it
+# from source, and this image has no `cc` ("No such file or directory: 'cc'" was the whole
+# failure, every build). It is removed again at the end of the step, whatever happened.
+RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev; \
+  ( [ -x /opt/tts-venv/bin/python ] \
    && uv pip freeze --python /opt/tts-venv > /tmp/tts-venv.before \
    && uv pip install --python /opt/tts-venv --no-cache \
         --extra-index-url https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match \
@@ -139,7 +144,9 @@ RUN ( [ -x /opt/tts-venv/bin/python ] \
              phonemizer==3.6.0 \
         || echo >&2 "!!!!! [nemo-tn] venv restore FAILED — the entrypoint probe decides"; \
       fi; }; \
-    rm -f /tmp/tts-venv.before
+    rm -f /tmp/tts-venv.before; \
+    apt-get purge -y --auto-remove gcc libc6-dev >/dev/null 2>&1 || true; \
+    rm -rf /var/lib/apt/lists/*
 
 # Kokoro-82M voices (Apache-2.0): ONE shared onnx model + a voice-styles bin that together serve
 # many voices (ids like "kokoro-af_heart"), baked into /opt/kokoro. These are the canonical
