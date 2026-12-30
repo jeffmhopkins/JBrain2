@@ -110,14 +110,16 @@ export function useHeightGlide(
     growth.current.sync(glide.current !== null);
   });
   // Growth that is no commit of this box's own (a trace line its parent added) is seen as
-  // its content resizes, still before the frame paints.
+  // its content resizes, still before the frame paints. Re-armed when the view switches or
+  // the turn goes live, not on every delta.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: what it watches changes with these
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(() => growth.current?.sync(glide.current !== null));
     for (const c of growRef.current?.content?.(el) ?? []) ro.observe(c);
     return () => ro.disconnect();
-  });
+  }, [key, grow?.live]);
   useLayoutEffect(
     () => () => {
       growth.current?.release();

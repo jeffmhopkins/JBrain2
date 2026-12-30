@@ -448,7 +448,9 @@ export class FootFollower {
     // the foot too: snapping it jumped the view whenever a turn went from reasoning to a tool
     // (owner, 2026-12-19).
     if (reducedMotion() || typeof requestAnimationFrame === "undefined") {
-      this.snap();
+      // A reader scrolled up keeps their place: only what grows under them lands.
+      if (this.stuck()) this.snap();
+      else this.grows(null);
       return;
     }
     // Asked again: the host still has the reader at the foot, so a move since the last frame

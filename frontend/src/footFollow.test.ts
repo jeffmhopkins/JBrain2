@@ -386,6 +386,20 @@ describe("following by the pixel", () => {
     new FootFollower(el, () => text).request();
     expect(el.scrollTop).toBe(700);
   });
+
+  it("leaves a reader scrolled up where they are when motion is reduced", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    const el = box(1000);
+    el.scrollTop = 120;
+    const text = document.createElement("p");
+    new FootFollower(
+      el,
+      () => text,
+      undefined,
+      () => false,
+    ).request();
+    expect(el.scrollTop).toBe(120);
+  });
 });
 
 describe("useStickToFoot", () => {

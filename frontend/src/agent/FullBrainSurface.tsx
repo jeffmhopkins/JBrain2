@@ -418,6 +418,14 @@ export function AgentTranscript({
   runway.current ??= new LiveRunway();
   const traceRunway = useRef<LiveRunway | null>(null);
   traceRunway.current ??= new LiveRunway();
+  // Whether the reader has a hand on the chat: a finger or a mouse button down on it, or a
+  // wheel turn or a scrolling key a moment ago. A move up lets go only then. Read off the
+  // scroll alone, a clamp (the box shrinking as the composer empties, the status room easing
+  // shut) that landed in the same frame as a new turn's first row came out as a move up far
+  // from the foot, and the reply ran on below the box (owner, 2026-12-25: "It didn't auto
+  // scroll after I asked this").
+  const readerHeld = useRef(false);
+  const readerAt = useRef(Number.NEGATIVE_INFINITY);
   const cushion = useRef<ShrinkCushion | null>(null);
   // When the newest turn last streamed: a shrink while it does, or in the moment it settles
   // (the helpers' lanes stand down a few frames after the answer does), is the turn's own and
@@ -430,7 +438,10 @@ export function AgentTranscript({
       cushion.current.reset();
       return;
     }
-    const live = performance.now() - liveAt.current < SETTLE_SHRINK_MS;
+    const now = performance.now();
+    // A hand on the chat makes any move the reader's: the view is never put back under it.
+    const reader = readerHeld.current || now - readerAt.current < READER_SCROLL_MS;
+    const live = !reader && now - liveAt.current < SETTLE_SHRINK_MS;
     cushion.current.hold(follower.current?.box === el ? follower.current.wrote : null, live);
   }, []);
   // Overlays opened from a turn (a computation's popover, a sheet, a confirm) mount here,
@@ -489,14 +500,6 @@ export function AgentTranscript({
   const askedCount = useRef(0);
   const askedSession = useRef<string | undefined>(undefined);
   const ghostHeight = useRef(0);
-  // Whether the reader has a hand on the chat: a finger or a mouse button down on it, or a
-  // wheel turn or a scrolling key a moment ago. A move up lets go only then. Read off the
-  // scroll alone, a clamp (the box shrinking as the composer empties, the status room easing
-  // shut) that landed in the same frame as a new turn's first row came out as a move up far
-  // from the foot, and the reply ran on below the box (owner, 2026-12-25: "It didn't auto
-  // scroll after I asked this").
-  const readerHeld = useRef(false);
-  const readerAt = useRef(Number.NEGATIVE_INFINITY);
   const readerStart = useCallback(() => {
     readerHeld.current = true;
     readerAt.current = performance.now();
@@ -550,8 +553,11 @@ export function AgentTranscript({
     lastTopRef.current = el.scrollTop;
     const fromFoot = el.scrollHeight - el.scrollTop - el.clientHeight;
     const reader = readerHeld.current || performance.now() - readerAt.current < READER_SCROLL_MS;
-    if (movedUp && fromFoot > 1 && reader) stickRef.current = false;
-    else if (fromFoot <= 64) stickRef.current = true;
+    if (movedUp && fromFoot > 1 && reader) {
+      stickRef.current = false;
+      // The room a settle left goes at once: easing on, it closed under the reader.
+      cushion.current?.reset();
+    } else if (fromFoot <= 64) stickRef.current = true;
     markFollow(el, stickRef.current);
   }
 
@@ -603,6 +609,11 @@ export function AgentTranscript({
     // A reader scrolled up is not followed, but what grows under them still eases.
     if (!stickRef.current) {
       if (follower.current?.box === el) follower.current.request();
+      else {
+        // No follow owns this chat yet to ease it: what grew lands.
+        runway.current?.jump(liveAnswer(el));
+        traceRunway.current?.jump(liveTrace(el));
+      }
       return;
     }
     // A chat just opened lands on its newest turn at once; a growing one is followed.
