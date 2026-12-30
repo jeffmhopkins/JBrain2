@@ -5,7 +5,7 @@
   border-color: transparent;
 }
 .wg-chip.wg-hchip.stale {
-  background: var(--warn-tint, var(--surface-2));
+  background: var(--amber-tint);
   color: var(--warn-text);
 }
 .wg-hdot {
@@ -58,10 +58,12 @@
 }
 .wg-btn.wg-mini {
   flex: none;
+  min-width: 44px;
   padding: 0 12px;
 }
 .wg-btn.wg-danger {
-  color: var(--danger-text, var(--warn-text));
+  background: var(--danger-tint);
+  color: var(--danger-text);
 }
 .wg-hruns {
   list-style: none;

@@ -1293,8 +1293,13 @@ class WidgetRepo:
             row.research = row.research_snapshot = None
             row.research_session_id = None
             if row.proposed_research is not None:
-                # An open ask keeps its other changes and asks them without a block.
+                # An open ask keeps its other changes and asks them without a block; one that
+                # was only about the block has nothing left to ask.
                 row.proposed_research = {"research": None}
+                if row.approved_at is not None and change_of(_widget(row)) == "controls":
+                    asked = _widget(row)
+                    if asked.asked_controls == asked.controls:
+                        _clear_ask(row)
             row.updated_at = now
             await session.flush()
             dropped = _widget(row)

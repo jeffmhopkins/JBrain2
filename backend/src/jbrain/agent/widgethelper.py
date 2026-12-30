@@ -257,8 +257,6 @@ class ResearchRunner:
                     reasoning=reasoning,
                 )
             with contextlib.suppress(Exception):
-                await self.transcript.keep_last_runs(owner_ctx, child, KEEP_RUNS)
-            with contextlib.suppress(Exception):
                 await self.runlog.finish(
                     owner_ctx,
                     run_id,
@@ -267,6 +265,9 @@ class ResearchRunner:
                     step_count=steps,
                     cost_tokens=cost,
                 )
+            # After the run is closed: a cut await here costs only a longer window.
+            with contextlib.suppress(Exception):
+                await self.transcript.keep_last_runs(owner_ctx, child, KEEP_RUNS)
         now = self.clock()
         if error is None:
             pages = widgetresearch.gathered(tools)

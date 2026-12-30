@@ -536,7 +536,7 @@ export function ControlsSheet({
           ))}
         </div>
       )}
-      {tab === "helper" ? (
+      {tab === "helper" && state.helper ? (
         <>
           <HelperTab state={state} />
           {live.error && (

@@ -249,7 +249,11 @@ async def test_a_helpers_chat_keeps_its_newest_runs_and_remove_takes_it_all(
     listed = await runlog.session_runs(owner, helper.id, limit=14)
     assert len(listed) == 4
     await repo.record_research(ctx, made.id, {"items": []}, helper_session_id=helper.id)
+    # An open ask only about the block has nothing left to ask once the helper is removed.
+    other = {**BLOCK, "brief": "Today's analyst view on NVDA"}
+    await _save_helped(repo, ctx, session_id, domain, research=other, outright=False, name="k")
     gone = await repo.drop_research(ctx, session_id, made.id, now=NOW)
+    assert gone is not None and gone.proposed_research is None and not gone.waiting
     assert gone is not None and gone.research is None and gone.research_snapshot is None
     assert gone.research_session_id is None
     assert await sessions.get(owner, helper.id) is None

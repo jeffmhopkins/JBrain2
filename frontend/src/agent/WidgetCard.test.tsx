@@ -675,3 +675,36 @@ describe("widget_card, its research helper (W2c)", () => {
     expect(await screen.findByText("weekdays at 7:00 AM")).toBeTruthy();
   });
 });
+
+describe("widget_card, after Remove helper", () => {
+  it("the sheet falls back to its controls instead of going blank", async () => {
+    const helped = state({
+      approved: true,
+      helper: {
+        brief: "news",
+        name: "outlook.json",
+        produced_at: null,
+        tried_at: null,
+        stale: true,
+        hosts: [],
+        error: null,
+        session_id: null,
+        running: false,
+        shape: "h: text",
+        queries: [],
+        rows: 1,
+        max_age_h: 24,
+        items: 0,
+      },
+    });
+    vi.spyOn(api, "widgetCard").mockResolvedValue(helped);
+    vi.spyOn(api, "widgetResearchRuns").mockResolvedValue([]);
+    vi.spyOn(api, "removeWidgetResearch").mockResolvedValue(state({ approved: true }));
+    render(<ToolView payload={view(payload)} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Its research helper/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove helper" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove it and its runs" }));
+    expect(await screen.findByRole("button", { name: /^Refresh$/ })).toBeTruthy();
+    expect(screen.queryByRole("tab")).toBeNull();
+  });
+});

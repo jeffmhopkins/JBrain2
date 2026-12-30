@@ -559,13 +559,11 @@ class HelperRun(BaseModel):
 async def research_runs(
     request: Request, principal: PrincipalDep, widget_id: str
 ) -> list[HelperRun]:
-    _, widget = await _card(request, principal, widget_id)
+    scoped, widget = await _card(request, principal, widget_id)
     runlog = getattr(request.app.state, "agent_runlog", None)
     if widget.research_session_id is None or runlog is None:
         return []
-    runs = await runlog.session_runs(
-        ctx_for(principal), widget.research_session_id, limit=KEEP_RUNS
-    )
+    runs = await runlog.session_runs(scoped, widget.research_session_id, limit=KEEP_RUNS)
     return [
         HelperRun(
             run_id=str(r.id),
