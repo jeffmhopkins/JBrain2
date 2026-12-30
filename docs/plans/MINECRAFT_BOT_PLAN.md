@@ -971,7 +971,14 @@ sleep in a bed at all.
     (step 2) checks this.
 - **The box check for step 2 (2026-12-30): a SimulatedPlayer can shear.** On Test 42,
   `interactWithEntity` on a summoned sheep with shears in hand sheared it, and the bot
-  walked over 3 wool.
+  walked over 3 wool. With the verb itself, the game answered `true` and the shear came
+  back `sheared` with `count` 2, then 1.
+- **The night it was armed for (2026-12-30, Test 42, after B1b's arming shipped):** a
+  model goal to survive a night from dusk. It lived to dawn at full health with its
+  wooden sword in hand (the night before it died 3 times). It escaped a group of
+  zombies, a skeleton and a drowned up into the canopy, where its attacks couldn't reach
+  them (0 hits) and it couldn't climb back down. About 35,000 tokens over 9 minutes.
+  Walking down from a tree is a gap for the routine.
 - **Built, step 2 (the home and wool, in review):**
   - `shear` takes no arguments: the nearest grown, unsheared sheep within 16 blocks that
     no one named or tamed, and never one within 8 blocks of a protected point (a sheep
@@ -979,6 +986,7 @@ sleep in a bed at all.
     first, as for `collect`. It walks to it and uses shears on it (never a hit). Only the
     game answering yes counts as its shear. It then walks over the wool that fell, for
     up to 3 s, never wool that already lay there, and answers `count`, the wool gained.
+    A sheep that wanders near a protected point while the bot walks after it is left.
   - The home is derived, not stored: the bed the bot placed last in its dimension, and
     its chests within 4 blocks of it. Every observation carries it as `home {bed,
     chests}`, so the routine and the model read the same one, and a broken bed (off the

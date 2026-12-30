@@ -1325,19 +1325,19 @@ const shearTask = (b, tick) => {
   const shears = slots(b).find((it) => it.typeId === "minecraft:shears");
   if (!shears) return { fail: "needs shears" };
   if (!protect.loaded) return { refuse: "protected points aren't loaded yet" };
-  const points = protectedPoints(b);
   let found = [];
   try {
     found = b.dimension.getEntities({ type: "minecraft:sheep", location: b.location, maxDistance: R.SHEAR_RANGE });
   } catch {
     found = [];
   }
+  const free = (e) => {
+    const l = { x: Math.floor(e.location.x), y: Math.floor(e.location.y), z: Math.floor(e.location.z), dim: b.dimension.id };
+    // The points as they are now: a new set may land while the bot walks.
+    return protect.loaded && R.inWindow(protect.center, l) && !R.isProtected(l, protectedPoints(b));
+  };
   const [sheep] = found
-    .filter((e) => alive(e) && !R.shearRefusal(sheepFacts(e)))
-    .filter((e) => {
-      const l = { x: Math.floor(e.location.x), y: Math.floor(e.location.y), z: Math.floor(e.location.z), dim: b.dimension.id };
-      return R.inWindow(protect.center, l) && !R.isProtected(l, points);
-    })
+    .filter((e) => alive(e) && !R.shearRefusal(sheepFacts(e)) && free(e))
     .sort((a, c) => R.dist(b.location, a.location) - R.dist(b.location, c.location));
   if (!sheep) return { fail: `no sheep the bot may shear within ${R.SHEAR_RANGE} blocks` };
   const before = woolHeld(b);
@@ -1363,6 +1363,8 @@ const shearTask = (b, tick) => {
       if (!sheep.isValid || !alive(sheep)) return ["failed", { outcome: "the sheep went away" }];
       const why = R.shearRefusal(sheepFacts(sheep));
       if (why) return ["failed", { outcome: why }];
+      // A sheep can wander into a pen while the bot walks after it.
+      if (!free(sheep)) return ["failed", { outcome: "the sheep went near a protected point" }];
       if (R.dist(b.location, sheep.location) > R.SHEAR_REACH) {
         if (now - s.nav >= R.RENAV_TICKS) {
           chase(b, sheep);

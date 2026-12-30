@@ -1821,9 +1821,21 @@ test("shear leaves a sheep by a protected point, and fails when the game won't s
   for (let i = 0; i < 12 && !final("sh"); i++) loops(1);
   sim.shearRefused = false;
   assert.deepEqual([final("sh").status, final("sh").outcome], ["failed", "the game didn't shear it"]);
+  // Wandered into a pen mid-walk: left alone.
+  sim.overworld.entities = sim.overworld.entities.filter((e) => e !== penned);
+  bot.auto = false;
+  const wanderer = sim.overworld.spawnMob("minecraft:sheep", { x: 6, y: 64, z: 0 });
+  send({ op: "shear", id: "wander" });
+  send({ op: "protect", id: "pp2", mode: "replace", center: [0, 0, 0], points: [[20, 64, 0, 0]], done: true });
+  wanderer.loc = { x: 18, y: 64, z: 0 };
+  loops(2);
+  assert.deepEqual([final("wander").status, final("wander").outcome], ["failed", "the sheep went near a protected point"]);
+  assert.equal(wanderer.sheared, undefined);
+  sim.overworld.entities = sim.overworld.entities.filter((e) => e !== wanderer);
+  protectNone();
+  bot.auto = true;
   // Gone mid-walk: a failure, said so.
   sim.overworld.spawnMob("minecraft:sheep", { x: 12, y: 64, z: 0 });
-  sim.overworld.entities = sim.overworld.entities.filter((e) => e !== penned);
   bot.auto = false;
   send({ op: "shear", id: "gone" });
   sim.overworld.entities = sim.overworld.entities.filter((e) => e.id !== "minecraft:sheep");
