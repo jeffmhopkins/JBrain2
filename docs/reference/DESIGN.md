@@ -718,6 +718,11 @@ fast it read and wrote.
   prefill row, which feeds the chat's status line. A proxied client that asks
   for a whole body itself still gets one, and its row takes its first word from the
   engine's decode time, counted back from the end.
+- **What a screen shows of a call streams too** [decided, owner 2026-12-30: "I thought we
+  make it a rule to always use real streaming. Can we disallow the chunked path"]. A thinking
+  box or a draft pane is fed the call's deltas over a stream it holds open; it never re-reads
+  a stored snapshot on a clock, stitches and paces tails, or falls back to polling when the
+  stream drops. DEVELOPMENT.md rule 4; `plans/REAL_STREAMING_PLAN.md`.
 - **Prefill and decode are timed by the engine when it can** [decided, owner 2026-12-13].
   llama-server reports its own prompt and generation times; those win. Otherwise the call
   is split at its first token, which counts a cold model load as prefill, and the call's

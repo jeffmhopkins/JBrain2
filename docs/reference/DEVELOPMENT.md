@@ -7,7 +7,7 @@ lint, typecheck, and tests must be green before merge — no exceptions.
 
 ## The architectural constitution
 
-Three rules with no carve-outs:
+Four rules with no carve-outs:
 
 1. **Every LLM call goes through the adapter.** No direct provider SDK usage
    outside the adapter package.
@@ -18,6 +18,13 @@ Three rules with no carve-outs:
    never note content routed around the blob store.
 3. **Every database query runs on an RLS-scoped session.** No raw connections
    that bypass the domain-scope GUC.
+4. **Model text reaches a screen only as a real stream** (owner, 2026-12-30). An answer,
+   a thinking trace or a draft that a screen shows while it is written arrives as the
+   model's own deltas over a stream the screen holds open: the turn's SSE, or the live hub
+   for work in the worker. Never a snapshot re-read on a clock, never tails paced out on the
+   client, never a poll fallback beside a stream (a dropped stream resumes from its offset).
+   `backend/tests/unit/test_real_streaming.py` enforces it; `docs/plans/REAL_STREAMING_PLAN.md`
+   lists the surfaces still being moved.
 
 Layering: routes → services → repositories. No SQL in route handlers. Schema
 changes only via Alembic migrations, written reversible unless impossible.
