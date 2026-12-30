@@ -123,9 +123,9 @@ MAX_FILTERS = 8
 MAX_PRIMITIVES = 8
 MAX_FILTERED = 64
 MAX_USES = 64
-# A painted puppet's pictures (its face, two closed eyes, seven mouth shapes), and what one
-# may weigh decoded.
-MAX_PICTURES = 10
+# A painted puppet's pictures (its face, its cutout, two closed eyes, seven mouth shapes),
+# and what one may weigh decoded.
+MAX_PICTURES = 11
 MAX_PICTURE_BYTES = 60_000
 # A picture's own size, read from its header: a tiny PNG can declare 20000 x 20000 and cost
 # the browser gigabytes to decode. Painting makes 512.
@@ -539,10 +539,20 @@ def _check_cost(root: _Node, by_id: dict[str, _Node]) -> None:
             raise RigError("A rig's <use> may not copy something that itself uses a copy.")
         if any(n.tag == "image" for n in copied):
             raise RigError("A rig's <use> may not copy a picture.")
-    # A mask or clip is drawn again for every shape that uses it, a picture in it with it.
+    # A mask or clip is drawn again for every shape that uses it, a picture in it with it. A
+    # painted puppet's cutout is the one exception: a mask that is a single picture and nothing
+    # else, used by one part, costs one more picture drawn once (docs/plans/PUPPETS_PLAN.md P4).
     for n in every:
-        if n.tag in ("mask", "clipPath") and any(m.tag == "image" for m in _nodes(n)):
-            raise RigError("A rig's mask or clip path may not hold a picture.")
+        if n.tag not in ("mask", "clipPath") or not any(m.tag == "image" for m in _nodes(n)):
+            continue
+        ident = n.attrs.get("id", "")
+        users = sum(m.refs.count(ident) for m in every) if ident else 0
+        alone = n.tag == "mask" and [c.tag for c in n.children] == ["image"]
+        if not alone or users > 1:
+            raise RigError(
+                "A rig's mask or clip path may not hold a picture, except one mask that is a"
+                " single picture used once."
+            )
     if sum(1 for n in every if n.tag == "image") > MAX_PICTURES:
         raise RigError(f"A rig holds at most {MAX_PICTURES} pictures.")
     filters = [n for n in every if n.tag == "filter"]
@@ -552,10 +562,10 @@ def _check_cost(root: _Node, by_id: dict[str, _Node]) -> None:
         if sum(1 for n in _nodes(f) if n.tag in _FILTER_PRIMITIVES) > MAX_PRIMITIVES:
             raise RigError(f"A filter in the rig has over {MAX_PRIMITIVES} steps.")
 
-    memo: dict[int, tuple[int, int]] = {}
+    memo: dict[int, tuple[int, int, int]] = {}
     busy: set[int] = set()
 
-    def cost(node: _Node) -> tuple[int, int]:
+    def cost(node: _Node) -> tuple[int, int, int]:
         key = id(node)
         if key in memo:
             return memo[key]
@@ -566,20 +576,30 @@ def _check_cost(root: _Node, by_id: dict[str, _Node]) -> None:
         busy.add(key)
         drawn = 1
         filtered = int("filter" in node.attrs or "filter:" in node.attrs.get("style", ""))
-        for part in [*node.children, *(by_id[ref] for ref in node.refs)]:
-            d, f = cost(part)
+        pictures = int(node.tag == "image")
+        # A mask or clip is drawn where it is used, not where it is written, so its pictures
+        # count through each reference and not as a child: a cutout reached through copies or
+        # another mask counts once per copy.
+        parts = [(c, c.tag not in ("mask", "clipPath")) for c in node.children]
+        for part, counted in [*parts, *((by_id[ref], True) for ref in node.refs)]:
+            d, f, p = cost(part)
             drawn, filtered = drawn + d, filtered + f
+            if counted:
+                pictures += p
             if drawn > MAX_ELEMENTS:
                 raise RigError(
                     f"The rig draws over {MAX_ELEMENTS} shapes with its copies and masks;"
                     " simplify it."
                 )
         busy.discard(key)
-        memo[key] = drawn, filtered
-        return drawn, filtered
+        memo[key] = drawn, filtered, pictures
+        return drawn, filtered, pictures
 
-    if cost(root)[1] > MAX_FILTERED:
+    _drawn, filtered, pictures = cost(root)
+    if filtered > MAX_FILTERED:
         raise RigError(f"Over {MAX_FILTERED} parts of the rig are filtered; filter a group.")
+    if pictures > MAX_PICTURES:
+        raise RigError(f"The rig draws over {MAX_PICTURES} pictures with its copies and masks.")
 
 
 def _checked(svg: str) -> tuple[_Node, dict[str, list[str]]]:

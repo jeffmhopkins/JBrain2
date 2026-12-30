@@ -8,6 +8,7 @@ import io
 from types import SimpleNamespace
 from typing import Any
 
+import httpx
 import pytest
 from PIL import Image, ImageDraw
 
@@ -123,8 +124,8 @@ def test_an_xlink_picture_is_read_too() -> None:
 
 def test_pictures_are_capped_in_number_and_size(monkeypatch: pytest.MonkeyPatch) -> None:
     uri = _jpeg_uri()
-    with pytest.raises(puppets.RigError, match="at most 10 pictures"):
-        puppets.sanitize_rig(_rig(*[uri] * 11))
+    with pytest.raises(puppets.RigError, match="at most 11 pictures"):
+        puppets.sanitize_rig(_rig(*[uri] * 12))
     monkeypatch.setattr(puppets, "MAX_PICTURE_BYTES", 10)
     with pytest.raises(puppets.RigError, match="over 0 KB"):
         puppets.sanitize_rig(_rig(uri))
@@ -186,11 +187,50 @@ def test_a_copy_of_a_picture_is_refused() -> None:
         puppets.sanitize_rig(rig)
 
 
-@pytest.mark.parametrize("holder", ["mask", "clipPath"])
-def test_a_picture_in_a_mask_or_clip_is_refused(holder: str) -> None:
-    rig = _rig(extra=f'<{holder} id="m"><image href="{_jpeg_uri()}"/></{holder}>')
+@pytest.mark.parametrize(
+    ("holder", "inside", "users"),
+    [
+        ("clipPath", "", 1),
+        ("mask", '<rect width="9" height="9"/>', 1),
+        ("mask", "", 2),
+    ],
+)
+def test_a_picture_in_a_mask_or_clip_is_refused(holder: str, inside: str, users: int) -> None:
+    """A clip, a mask that holds more than its picture, or one drawn by two parts are refused:
+    each use draws the picture again."""
+    used = '<rect width="5" height="5" mask="url(#m)"/>' * users
+    held = f'<{holder} id="m"><image href="{_jpeg_uri()}"/>{inside}</{holder}>'
     with pytest.raises(puppets.RigError, match="may not hold a picture"):
-        puppets.sanitize_rig(rig)
+        puppets.sanitize_rig(_rig(extra=held + used))
+
+
+@pytest.mark.parametrize(
+    "reach",
+    [
+        # Its one user copied by <use>: the picture is drawn once per copy.
+        '<g id="a" mask="url(#m)"><rect width="5" height="5"/></g>' + '<use href="#a"/>' * 3,
+        # Its one user inside a second mask that many parts use.
+        '<mask id="m2"><rect width="5" height="5" mask="url(#m)"/></mask>'
+        + '<rect width="5" height="5" mask="url(#m2)"/>' * 3,
+        # A mask written inside the very part that uses it still draws where it is used.
+        '<g id="a" mask="url(#m)"><rect width="5" height="5"/></g><use href="#a"/>'
+        f'<g mask="url(#s)"><mask id="s"><image href="{_jpeg_uri()}"/></mask></g>',
+    ],
+)
+def test_a_cutout_reached_many_times_through_another_part_is_refused(
+    reach: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(puppets, "MAX_PICTURES", 2)
+    held = f'<mask id="m"><image href="{_jpeg_uri()}"/></mask>'
+    with pytest.raises(puppets.RigError, match="draws over 2 pictures"):
+        puppets.sanitize_rig(_rig(extra=held + reach))
+
+
+def test_one_mask_that_is_a_single_picture_used_once_passes() -> None:
+    """A painted puppet's cutout: one gray picture as the head's mask."""
+    held = f'<mask id="m"><image href="{_jpeg_uri()}"/></mask>'
+    rig = puppets.sanitize_rig(_rig(extra=held + '<rect width="5" height="5" mask="url(#m)"/>'))
+    assert 'mask="url(#m)"' in rig and rig.count("<image") == 1
 
 
 def test_a_pattern_is_dropped() -> None:
@@ -396,6 +436,27 @@ async def _quiet(text: str) -> None:
     return None
 
 
+def _matte(share: float = 0.5) -> Image.Image:
+    """A cutout keeping the face's oval, or a square holding about `share` of the picture."""
+    img = Image.new("L", (pp.SIDE, pp.SIDE), 0)
+    if share == 0.5:
+        ImageDraw.Draw(img).ellipse((96, 60, 416, 470), fill=255)
+    else:
+        side = int(pp.SIDE * share**0.5)
+        ImageDraw.Draw(img).rectangle((0, 0, side, side), fill=255)
+    return img
+
+
+def _cutout(matte: Image.Image | None) -> tuple[pp.Cutout, list[Image.Image]]:
+    seen: list[Image.Image] = []
+
+    async def cut(face: Image.Image) -> Image.Image | None:
+        seen.append(face)
+        return matte
+
+    return cut, seen
+
+
 async def test_paint_says_each_step_and_makes_a_clay_puppet() -> None:
     render, said = _Render(), []
 
@@ -414,7 +475,7 @@ async def test_paint_says_each_step_and_makes_a_clay_puppet() -> None:
         "Painting the face",
         "Putting it on a chroma-key green screen to cut out",
         "Painting it blinking",
-        *[pp.SAID[n].split("…")[0] for n in pp.SHAPES],
+        *[pp.SAID[n].split("…")[0] for n in pp.ORDER],
         "Finding the mouth",
     ]
 
@@ -428,7 +489,8 @@ class _Checker(_Vision):
         self.verdicts = verdicts
 
     async def complete(self, task: str, **kw: Any) -> Any:
-        if kw.get("user_text") == pp.SAME_ASK:
+        ask = kw.get("user_text") or ""
+        if ask == pp.SAME_ASK or ask.startswith(pp.MOUTH_CHECK.split("{")[0]):
             self.calls.append({"task": task, **kw})
             return SimpleNamespace(text=self.verdicts.pop(0) if self.verdicts else "{}")
         return await super().complete(task, **kw)
@@ -441,17 +503,49 @@ async def test_an_edit_that_changed_more_is_painted_again_or_left_out() -> None:
         said.append(text)
 
     no = '{"same": false, "changed": "a mustache appeared"}'
-    # Blink passes; "mm" fails then passes on the repaint; "ee" fails twice and is left out.
-    vision = _Checker(['{"same": true}', no, '{"same": true}', no, f"Sure: {no}"])
+    yes = '{"same": true}'
+    # In painting order: the blink passes; "mm" fails then passes on the repaint; "oh" and "oo"
+    # pass; "eh" fails twice and is left out; the rest pass.
+    vision = _Checker([yes, no, yes, yes, yes, no, f"Sure: {no}"])
     render = _Render()
     got = await pp.paint(render, vision, "a fox", say=say, seed=5)  # type: ignore[arg-type]
-    assert "mouth-mm" in got.rig and "mouth-ee" not in got.rig and "mouth-ah" in got.rig
-    assert any("“mm” mouth changed more than it should (a mustache appeared)" in t for t in said)
-    assert any("“ee” mouth still changed more, so it is left out" in t for t in said)
+    assert "mouth-mm" in got.rig and "mouth-eh" not in got.rig and "mouth-ah" in got.rig
+    assert any("“mm” mouth isn't right (a mustache appeared)" in t for t in said)
+    assert any("“eh” mouth still isn't right, so it is left out" in t for t in said)
     repaints = [c[1]["seed"] for c in render.calls if c[1]["prompt"] == pp.SHAPES["mm"] + pp.KEEP]
     assert repaints == [5, 6]
-    checks = [c for c in vision.calls if c.get("user_text") == pp.SAME_ASK]
-    assert all(len(c["images"]) == 2 and c["local_only"] is True for c in checks)
+    assert all(c["local_only"] is True for c in vision.calls)
+    # The blink is checked for its eyelids; each mouth for its own shape.
+    blink, *mouths = vision.calls
+    assert blink["user_text"] == pp.SAME_ASK and len(blink["images"]) == 2
+    named = [next(n for n in pp.LOOKS if pp.LOOKS[n] in c["user_text"]) for c in mouths]
+    assert named == ["mm", "mm", "oh", "oo", "eh", "eh", "ah", "ee", "fv"]
+    # "eh" was left out, so "ah" is the first teeth kept: it and "eh" are checked alone, and
+    # the teeth shapes after it are held to its teeth as a third picture.
+    by = dict(zip(named, mouths, strict=True))
+    for name in ("eh", "ah", "mm", "oh", "oo"):
+        assert len(by[name]["images"]) == 2 and pp.TEETH_CHECK not in by[name]["user_text"]
+    for name in ("ee", "fv"):
+        assert len(by[name]["images"]) == 3 and pp.TEETH_CHECK in by[name]["user_text"]
+
+
+def test_every_mouth_has_a_look_to_check_against() -> None:
+    assert set(pp.LOOKS) == set(pp.SHAPES) == set(pp.ORDER) and len(pp.ORDER) == len(pp.SHAPES)
+
+
+async def test_a_mouth_is_asked_about_its_own_shape_and_teeth() -> None:
+    vision = _Vision('{"same": false, "changed": "the teeth moved down"}')
+    face, teeth = _face(), _face(mouth="ah")
+    seen = await pp.changed_more(vision, face, face, local_only=True, shape="ah", teeth=teeth)  # type: ignore[arg-type]
+    assert seen == "the teeth moved down"
+    (call,) = vision.calls
+    assert pp.LOOKS["ah"] in call["user_text"] and len(call["images"]) == 3
+    assert '{"same": true}' in call["user_text"]
+    # A shape that shows no teeth is never held to them.
+    await pp.changed_more(vision, face, face, local_only=True, shape="oo", teeth=teeth)  # type: ignore[arg-type]
+    assert (
+        len(vision.calls[1]["images"]) == 2 and pp.TEETH_CHECK not in vision.calls[1]["user_text"]
+    )
 
 
 async def test_a_blink_that_never_passes_is_still_used_for_the_eyes() -> None:
@@ -633,3 +727,99 @@ def test_a_dull_backdrop_or_none_casts_no_color() -> None:
     busy = Image.new("RGB", (pp.SIDE, pp.SIDE), (255, 0, 0))
     ImageDraw.Draw(busy).rectangle((pp.SIDE // 2, 0, pp.SIDE, pp.SIDE), fill=(0, 0, 255))
     assert pp.despill(busy) is busy and pp.despill(flat).getpixel((5, 5)) == (40, 60, 60)
+
+
+# ------------------------------------------------------------------ the cutout model
+
+
+async def test_with_a_cutout_no_screen_is_painted_and_the_rig_is_masked_by_it() -> None:
+    render, said = _Render(), []
+
+    async def say(text: str) -> None:
+        said.append(text)
+
+    cut, seen = _cutout(_matte())
+    got = await pp.paint(render, _Vision(), "a fox", say=say, seed=3, cutout=cut)  # type: ignore[arg-type]
+    assert len(seen) == 1 and seen[0].size == (pp.SIDE, pp.SIDE)
+    gen, blink, *shapes = render.calls
+    # Every edit starts from the painting as it came, not a screened copy.
+    assert blink[1]["prompt"] == pp.BLINK and len(shapes) == 7
+    assert not any(c[1]["prompt"].startswith(pp.SCREEN.split("{")[0]) for c in render.calls)
+    assert said[1] == "Taking the background off…\n"
+    assert '<mask id="cut"><image href="data:image/png;base64,' in got.rig
+    assert got.rig.count("<image") == 11 and "feGaussianBlur" not in got.rig
+
+
+@pytest.mark.parametrize("matte", [None, _matte(1.0), _matte(0.02)])
+async def test_a_missing_or_unlikely_cutout_falls_back_to_the_screen(
+    matte: Image.Image | None,
+) -> None:
+    render = _Render()
+    cut, _seen = _cutout(matte)
+    got = await pp.paint(render, _Vision(), "a fox", say=_quiet, cutout=cut)  # type: ignore[arg-type]
+    assert render.calls[1][1]["prompt"] == pp.SCREEN.format(color="chroma-key green")
+    assert "image/png" not in got.rig.split("</defs>")[0]
+
+
+def test_the_cutout_steps_down_in_size_to_fit() -> None:
+    noisy = Image.effect_noise((pp.SIDE, pp.SIDE), 90)
+    big = base64.b64decode(pp._png(noisy, budget=10**9))
+    small = base64.b64decode(pp._png(noisy, budget=30_000))
+    assert Image.open(io.BytesIO(big)).size == (pp.SIDE, pp.SIDE)
+    assert Image.open(io.BytesIO(small)).size[0] < pp.SIDE and len(small) <= 30_000
+
+
+_REAL_CLIENT = httpx.AsyncClient
+
+
+class _Transport:
+    """httpx's mock transport around one answer, recording what was sent."""
+
+    def __init__(self, status: int, body: bytes, fail: bool = False) -> None:
+        self.status, self.body, self.fail = status, body, fail
+        self.sent: list[httpx.Request] = []
+
+    def client(self, **kw: Any) -> httpx.AsyncClient:
+        def answer(req: httpx.Request) -> httpx.Response:
+            self.sent.append(req)
+            if self.fail:
+                raise httpx.ConnectError("down", request=req)
+            return httpx.Response(self.status, content=self.body)
+
+        return _REAL_CLIENT(transport=httpx.MockTransport(answer), **kw)
+
+
+async def test_the_cutout_call_sends_raw_rgb_and_reads_coverage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    side = pp.MATTE_SIDE
+    wire = _Transport(200, bytes([200]) * (side * side))
+    monkeypatch.setattr(pp.httpx, "AsyncClient", wire.client)
+    got = await pp.cutout_fetcher("http://tts:8880/")(_face())
+    assert got is not None and got.size == (pp.SIDE, pp.SIDE) and got.getpixel((5, 5)) == 200
+    (req,) = wire.sent
+    assert str(req.url) == "http://tts:8880/matte" and len(req.content) == side * side * 3
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "fail"),
+    [(503, b"cutout unavailable", False), (200, b"short", False), (200, b"", True)],
+)
+async def test_no_cutout_when_the_service_cant_give_one(
+    monkeypatch: pytest.MonkeyPatch, status: int, body: bytes, fail: bool
+) -> None:
+    wire = _Transport(status, body, fail)
+    monkeypatch.setattr(pp.httpx, "AsyncClient", wire.client)
+    assert await pp.cutout_fetcher("http://tts:8880")(_face()) is None
+
+
+def test_the_cutout_waits_inside_the_painting_s_patience() -> None:
+    """The speech service's queue wait and run budget end before the api gives up, so no
+    cutout runs for a painting that already moved on."""
+    from pathlib import Path
+
+    path = Path(__file__).parents[3] / "deploy" / "tts-stt" / "tts_server.py"
+    text = path.read_text()
+    wait = float(text.split("MATTE_LOCK_WAIT_S = ")[1].split()[0])
+    run = float(text.split("MATTE_TIMEOUT_S = ")[1].split()[0])
+    assert wait + run < pp.MATTE_TIMEOUT_S - 5

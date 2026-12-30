@@ -13,6 +13,7 @@ import importlib.util
 import io
 import json
 import re
+import subprocess
 import sys
 import types
 import wave
@@ -1339,3 +1340,106 @@ def test_nemo_keeps_line_breaks(nemo: types.ModuleType) -> None:
     assert nemo._normalize_text("Port St. John\n\nIt was great.") == (
         "Port Saint John\n\nIt was great."
     )
+
+
+# --- Cutout: BiRefNet-lite for painted puppets --------------------------------------------
+
+
+@pytest.fixture
+def matte_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> types.ModuleType:
+    """A server with a baked model file and a cutout script that inverts the red channel, so
+    the bytes that come back are checkably the picture's own, run as the real process is."""
+    mod = _load_server()
+    model = tmp_path / "birefnet" / "model.onnx"
+    model.parent.mkdir()
+    model.write_bytes(b"onnx")
+    script = tmp_path / "matte_run.py"
+    script.write_text(
+        "import sys\n"
+        "assert sys.argv[1].endswith('model.onnx') and sys.argv[2] == '4'\n"
+        "rgb = sys.stdin.buffer.read()\n"
+        "sys.stdout.buffer.write(bytes(255 - b for b in rgb[::3]))\n"
+    )
+    monkeypatch.setattr(mod, "BIREFNET", model)
+    monkeypatch.setattr(mod, "MATTE_SCRIPT", script)
+    monkeypatch.setattr(mod, "MATTE_SIDE", 4)
+    return mod
+
+
+def test_a_face_is_cut_out_in_its_own_process(matte_server: types.ModuleType) -> None:
+    assert matte_server.matte(bytes([10, 0, 0] * 16)) == bytes([245] * 16)
+    assert matte_server.tts_health()["matte_available"] is True
+    # The wrong size is refused before any process starts.
+    assert matte_server.matte(bytes(47)) is None
+
+
+def test_no_cutout_without_the_model_or_when_the_process_fails(
+    matte_server: types.ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    script = tmp_path / "broken.py"
+    script.write_text("import sys\nsys.stderr.write('bad graph')\nsys.exit(1)\n")
+    monkeypatch.setattr(matte_server, "MATTE_SCRIPT", script)
+    assert matte_server.matte(bytes(48)) is None
+    # A process that answers the wrong size is no cutout either.
+    script.write_text("import sys\nsys.stdout.buffer.write(b'short')\n")
+    assert matte_server.matte(bytes(48)) is None
+
+    def hung(_rgb: bytes) -> bytes:
+        raise subprocess.TimeoutExpired("matte_run.py", 60)
+
+    monkeypatch.setattr(matte_server, "_matte_run", hung)
+    assert matte_server.matte(bytes(48)) is None
+    # The lock is let go after a failure, so the next face still runs.
+    monkeypatch.setattr(matte_server, "_matte_run", lambda rgb: bytes(16))
+    assert matte_server.matte(bytes(48)) == bytes(16)
+    monkeypatch.setattr(matte_server, "BIREFNET", tmp_path / "gone.onnx")
+    assert matte_server.matte(bytes(48)) is None
+    assert matte_server.tts_health()["matte_available"] is False
+
+
+def test_a_busy_cutout_is_refused_not_queued(
+    matte_server: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(matte_server, "MATTE_LOCK_WAIT_S", 0.01)
+    with matte_server._matte_lock:
+        assert matte_server.matte(bytes(48)) is None
+
+
+def test_the_matte_route_answers_coverage_or_an_error(
+    matte_server: types.ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from http.server import ThreadingHTTPServer
+    from threading import Thread
+    from urllib.error import HTTPError
+    from urllib.request import Request, urlopen
+
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), matte_server.Handler)
+    Thread(target=httpd.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{httpd.server_address[1]}/matte"
+    try:
+        with urlopen(Request(url, data=bytes([0, 9, 9] * 16), method="POST")) as resp:
+            assert resp.read() == bytes([255] * 16)
+        with pytest.raises(HTTPError) as err:
+            urlopen(Request(url, data=bytes(47), method="POST"))
+        assert err.value.code == 400
+        monkeypatch.setattr(matte_server, "BIREFNET", tmp_path / "gone.onnx")
+        with pytest.raises(HTTPError) as err:
+            urlopen(Request(url, data=bytes(48), method="POST"))
+        assert err.value.code == 503
+    finally:
+        httpd.shutdown()
+
+
+def test_the_cutout_script_sits_beside_the_server(server: types.ModuleType) -> None:
+    """The container bind-mounts the folder, so the script the server runs ships with it."""
+    assert server.MATTE_SCRIPT.name == "matte_run.py" and server.MATTE_SCRIPT.is_file()
+
+
+def test_dockerfile_bakes_the_pinned_cutout_model(server: types.ModuleType) -> None:
+    """The model reaches /matte only if the image bakes it where the server reads it, from one
+    pinned revision checked by hash."""
+    dockerfile = _DOCKERFILE.read_text()
+    assert "onnx-community/BiRefNet_lite-ONNX/resolve/{rev}/onnx/model.onnx" in dockerfile
+    assert 'd = Path("/opt/birefnet")' in dockerfile and 'd / "model.onnx"' in dockerfile
+    assert str(server.BIREFNET) == "/opt/birefnet/model.onnx"
+    assert "digest.hexdigest() != sha" in dockerfile
