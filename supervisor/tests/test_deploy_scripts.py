@@ -4898,3 +4898,63 @@ def test_bounded_runner_times_out_under_a_terminal(runner: str) -> None:
         timeout=20,
     )
     assert "rc=124" in result.stdout
+
+
+def test_update_runs_each_deploy_script_with_the_shell_it_is_written_for() -> None:
+    """`sh lan-setup.sh` ran a bash script under dash: its BASH_SOURCE was a "Bad
+    substitution", SCRIPT_DIR fell back to the cwd, and every terminal update logged
+    "LAN setup skipped". A bash script must be invoked with bash."""
+    text = (DEPLOY / "update-inner.sh").read_text()
+    calls = set(re.findall(r"\b(sh|bash) src/deploy/([\w-]+\.sh)", text))
+    assert calls, "update-inner.sh no longer runs scripts by path"
+    for shell, name in sorted(calls):
+        shebang = (DEPLOY / name).read_text().splitlines()[0]
+        wants = "bash" if "bash" in shebang else "sh"
+        assert shell == wants, f"{name} ({shebang}) is run with {shell}"
+
+
+@pytest.mark.skipif(shutil.which("timeout") is None, reason="needs timeout(1)")
+def test_ctrl_c_ends_a_bounded_step_under_a_terminal() -> None:
+    """Ctrl+C at a frozen `sudo jbrain update` did nothing: plain `timeout` had put the
+    step outside the terminal's foreground group, so SIGINT never reached it."""
+    import contextlib
+    import pty
+    import select
+    import time
+
+    inner = '. deploy/local-engine.sh; $(_le_timeout 60) sh -c "$CMD"; echo rc=$?'
+    pid, fd = pty.fork()
+    if pid == 0:  # pragma: no cover - the child execs
+        os.chdir(DEPLOY.parent)
+        os.environ["CMD"] = "echo READY; stty -echo </dev/tty; sleep 50 & wait"
+        os.environ["INNER"] = inner
+        os.execvp("bash", ["bash", "-i", "-c", 'sh -c "$INNER"'])
+
+    def reaped() -> bool:
+        return os.waitpid(pid, os.WNOHANG)[0] == pid
+
+    ended = False
+    try:
+        # Ctrl+C only once the step is running, or a pass would prove nothing.
+        seen, deadline = b"", time.monotonic() + 10
+        while b"READY" not in seen and time.monotonic() < deadline:
+            if select.select([fd], [], [], 0.2)[0]:
+                with contextlib.suppress(OSError):
+                    seen += os.read(fd, 4096)
+        assert b"READY" in seen, "the bounded step never started"
+        assert not reaped(), "the step ended before Ctrl+C; the test proves nothing"
+        os.write(fd, b"\x03")
+        deadline = time.monotonic() + 10
+        while not ended and time.monotonic() < deadline:
+            # Drain the pty so the step never blocks on it; read only when ready.
+            if select.select([fd], [], [], 0.2)[0]:
+                with contextlib.suppress(OSError):
+                    os.read(fd, 4096)
+            ended = reaped()
+    finally:
+        if not ended:
+            with contextlib.suppress(ProcessLookupError, ChildProcessError):
+                os.kill(pid, 9)
+                os.waitpid(pid, 0)
+        os.close(fd)
+    assert ended, "Ctrl+C did not end the bounded step"
