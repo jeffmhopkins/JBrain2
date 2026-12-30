@@ -37,8 +37,8 @@ local_engine_say() { printf '[local-engine] %s\n' "$*"; }
 # Outside the update they fall back to `timeout` where the platform has one, run as
 # update-inner.sh's run_bounded runs it: --foreground where supported and stdin from
 # /dev/null, because plain `timeout` under a terminal (`sudo jbrain update`) puts compose in
-# a background process group that the kernel stops on its first terminal access, and a
-# stopped command never times out. The CODER_UNLOAD default hung an update exactly so.
+# a background process group that the kernel stops on terminal access, and again after the
+# ceiling's SIGTERM, so the timeout never ends it. The CODER_UNLOAD default hung an update exactly so.
 _le_bounded() {
   _le_limit="$1"
   shift

@@ -4862,8 +4862,9 @@ graft_mtp
 
 # A command that does what `docker compose` did under `sudo jbrain update`: touch the
 # terminal, then touch it again when the ceiling's SIGTERM lands. Under plain `timeout`
-# it is in a background process group, so the kernel stops it the second time and the
-# ceiling never ends it (2026-12-30: the update sat stopped at the model release).
+# it is in a background process group: the kernel stops it, the ceiling's SIGCONT
+# wakes it to its trap, the trap's terminal touch stops it for good, and the ceiling
+# never ends it (2026-12-30: the update sat stopped at the model release).
 _TTY_TOUCHER = (
     'trap "stty sane </dev/tty; exit 1" TERM; stty -echo </dev/tty; sleep 30 & wait'
 )
