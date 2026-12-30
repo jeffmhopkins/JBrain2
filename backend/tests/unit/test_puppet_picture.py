@@ -169,6 +169,23 @@ def test_patterns_are_capped_in_fills_and_tile_size() -> None:
         puppets.sanitize_rig(_patterned(1, units="objectBoundingBox"))
 
 
+@pytest.mark.parametrize(
+    "where",
+    [
+        '<mask id="m"><rect width="9" height="9" fill="url(#pp)"/></mask>',
+        '<clipPath id="c"><rect width="9" height="9" style="fill:url(#pp)"/></clipPath>',
+        '<g id="tile"><rect width="9" height="9" fill="url(#pp)"/></g><use href="#tile"/>',
+    ],
+)
+def test_a_pattern_fill_that_would_be_drawn_again_is_refused(where: str) -> None:
+    rig = _rig(
+        extra='<defs><pattern id="pp" patternUnits="userSpaceOnUse" width="99" height="99">'
+        f'<image href="{_jpeg_uri()}" width="8" height="8"/></pattern></defs>{where}'
+    )
+    with pytest.raises(puppets.RigError, match="pattern|copy a picture"):
+        puppets.sanitize_rig(rig)
+
+
 def test_a_textured_face_is_stepped_down_to_fit() -> None:
     import random
 

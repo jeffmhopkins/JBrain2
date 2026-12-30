@@ -526,6 +526,10 @@ def _ids(node: _Node, into: dict[str, list[str]], path: list[str]) -> None:
         _ids(child, into, [*path, ident or ""])
 
 
+def _fills_from_pattern(nodes: list[_Node], by_id: dict[str, _Node]) -> bool:
+    return any(by_id[r].tag == "pattern" for n in nodes for r in n.refs)
+
+
 def _check_tile(pattern: _Node) -> None:
     if pattern.attrs.get("patternUnits") != "userSpaceOnUse":
         raise RigError('A rig\'s pattern must set patternUnits="userSpaceOnUse".')
@@ -551,7 +555,7 @@ def _check_cost(root: _Node, by_id: dict[str, _Node]) -> None:
         copied = _nodes(by_id[use.attrs["href"][1:]])
         if any(n.tag == "use" for n in copied):
             raise RigError("A rig's <use> may not copy something that itself uses a copy.")
-        if any(n.tag == "image" for n in copied):
+        if any(n.tag == "image" for n in copied) or _fills_from_pattern(copied, by_id):
             raise RigError("A rig's <use> may not copy a picture.")
     if sum(1 for n in every if n.tag == "image") > MAX_PICTURES:
         raise RigError(f"A rig holds at most {MAX_PICTURES} pictures.")
@@ -561,6 +565,10 @@ def _check_cost(root: _Node, by_id: dict[str, _Node]) -> None:
     for n in every:
         if n.tag == "pattern":
             _check_tile(n)
+        # A mask or clip is drawn again for each shape that uses it, so a pattern fill in
+        # one would escape the fill count.
+        if n.tag in ("mask", "clipPath") and _fills_from_pattern(_nodes(n), by_id):
+            raise RigError("A rig's mask or clip path may not fill from a pattern.")
     filters = [n for n in every if n.tag == "filter"]
     if len(filters) > MAX_FILTERS:
         raise RigError(f"The rig has over {MAX_FILTERS} filters.")
