@@ -2167,11 +2167,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # a picture of the chat as a file (img:<id>), and no sources in a chat with no internet;
         # v10: a card that paints its own background runs edge to edge, so it pads its text;
         # v11: find the feed, not the page, and a new address is tried before the save
-        # (WIDGET_HELPERS_PLAN.md W1).
+        # (WIDGET_HELPERS_PLAN.md W1); v12: schedule and unschedule (W2).
         "widget.tool": (
             "widget",
-            11,
-            "4646e6460dd708309747b92babac5823e143875d622eec7da056188872aed72d",
+            12,
+            "4824af48576fa5a501bccb7f8f073ac3149ae09751dda593487d4ed49baabcd0",
         ),
         # v11: the one figure tool (FIGURE_TOOL_PLAN F2): it absorbed render_html (a page,
         # flowing or fixed, of id'd html components and marks) and show_canvas (`show`),

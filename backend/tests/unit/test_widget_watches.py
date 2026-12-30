@@ -523,6 +523,9 @@ class LaneRepo:
     async def record(self, ctx, watch_id, outcome):  # type: ignore[no-untyped-def]
         self.records.append((watch_id, outcome))
 
+    async def for_widget(self, ctx, widget_id):  # type: ignore[no-untyped-def]
+        return next((w for w in self.due if w.widget_id == widget_id), None)
+
 
 class LaneWidgets(FakeRepo):
     def __init__(self) -> None:
@@ -1290,3 +1293,125 @@ def test_a_watched_widgets_code_or_hold_ask_names_its_change(
     view = approval_view(w, before=w.sources, reason="not_owner")
     assert view.data["change"] == kind
     assert view.data["alert_hold"] == w.asked_alert_hold
+
+
+# --- scheduled runs (WIDGET_HELPERS_PLAN.md §2) ----------------------------------------------
+
+
+async def test_a_scheduled_run_pushes_its_alert_once_and_never_wakes(
+    persisted: list[dict[str, Any]],  # noqa: F811
+) -> None:
+    t = _lane(_alert_stdout("wake"))
+    widget = t.widgets.widgets["airspace-sweep"]
+    assert await t.lane.run_scheduled(CTX, widget, NOW, now=NOW) == "push"
+    [note] = t.bus.notes
+    # Its own prefix, so a schedule never reads as a watch the owner didn't set.
+    assert note.kind == "widget_alert" and note.title == "Widget · Airspace sweep"
+    assert note.body == "N100DZ 4.1 nm from the pad" and note.channel == ""
+    assert t.wakes == [] and t.repo.records == []
+    assert len(t.render.calls) == 1
+    assert t.runlog.widget_runs[-1]["stop_reason"] == "schedule:push"
+
+
+async def test_a_quiet_scheduled_run_pushes_nothing_and_a_watch_keeps_the_alerts(
+    persisted: list[dict[str, Any]],  # noqa: F811
+) -> None:
+    quiet = _lane(_alert_stdout("none"))
+    widget = quiet.widgets.widgets["airspace-sweep"]
+    assert await quiet.lane.run_scheduled(CTX, widget, NOW, now=NOW) == "quiet"
+    assert quiet.bus.notes == [] and quiet.widgets.runs[0]["pending_html"] == "<b>4.1</b>"
+    watched = _lane(_alert_stdout("push"))
+    watched.repo.due = [_watch()]
+    widget = watched.widgets.widgets["airspace-sweep"]
+    assert await watched.lane.run_scheduled(CTX, widget, NOW, now=NOW) == "quiet"
+    assert watched.bus.notes == []
+    # A paused or still-asked watch pushes nothing, so the schedule keeps the alerts then.
+    for idle in (_watch(paused_at=NOW), _watch(approved_at=None, proposed_at=NOW)):
+        held = _lane(_alert_stdout("push"))
+        held.repo.due = [idle]
+        widget = held.widgets.widgets["airspace-sweep"]
+        assert await held.lane.run_scheduled(CTX, widget, NOW, now=NOW) == "push"
+
+
+async def test_a_failing_schedule_claim_still_lets_the_wakes_tick(
+    persisted: list[dict[str, Any]],  # noqa: F811
+) -> None:
+    t = _lane(_alert_stdout("none"))
+    ticked: list[int] = []
+
+    async def broken(*a: Any, **kw: Any) -> list[Any]:
+        raise RuntimeError("db down")
+
+    async def wake_tick() -> int:
+        ticked.append(1)
+        return 0
+
+    t.widgets.claim_scheduled = broken  # type: ignore[method-assign]
+    t.lane.wakes.tick = wake_tick  # type: ignore[union-attr, method-assign]
+    assert await t.lane.tick(now=NOW) == 0
+    assert ticked == [1]
+
+
+async def test_a_slot_missed_by_over_two_hours_is_skipped(
+    persisted: list[dict[str, Any]],  # noqa: F811
+) -> None:
+    t = _lane(_alert_stdout("push"))
+    widget = t.widgets.widgets["airspace-sweep"]
+    late = NOW - timedelta(hours=2, minutes=1)
+    assert await t.lane.run_scheduled(CTX, widget, late, now=NOW) == "late"
+    assert t.widgets.runs == [] and t.bus.notes == []
+
+
+async def test_scheduled_failures_tell_the_owner_once_in_the_box_words(
+    persisted: list[dict[str, Any]],  # noqa: F811
+) -> None:
+    t = _lane("not json")
+    t.lane.runner._fetcher.fail = WebFetchError("HTTP 503 from https://api.adsb.lol/x")  # type: ignore[union-attr]
+    widget = t.widgets.widgets["airspace-sweep"]
+    for _ in range(4):
+        assert await t.lane.run_scheduled(CTX, widget, NOW, now=NOW) == "failed"
+    [note] = t.bus.notes
+    assert note.kind == "widget_schedule" and note.title == "Widget · Airspace sweep"
+    assert note.body.startswith("Its scheduled run failed 3 times in a row: source near.json")
+    assert "adsb.lol" not in note.body
+    assert t.runlog.widget_runs[-1]["stop_reason"] == "schedule:failed"
+
+
+async def test_a_gone_or_unapproved_scheduled_widget_does_not_run(
+    persisted: list[dict[str, Any]],  # noqa: F811
+) -> None:
+    t = _lane(_alert_stdout("push"))
+    widget = t.widgets.widgets["airspace-sweep"]
+    t.widgets.widgets["airspace-sweep"] = replace(widget, approved_at=None)
+    assert await t.lane.run_scheduled(CTX, widget, NOW, now=NOW) == "gone"
+    t.widgets.visible = False
+    assert await t.lane.run_scheduled(CTX, widget, NOW, now=NOW) == "gone"
+    assert t.widgets.runs == []
+
+
+async def test_the_tick_gives_schedules_the_room_the_watches_left(
+    persisted: list[dict[str, Any]],  # noqa: F811
+) -> None:
+    t = _lane(_alert_stdout("none"))
+    widget = t.widgets.widgets["airspace-sweep"]
+    other = replace(widget, id="6f1c1f9e-0000-4000-8000-000000000002", name="other")
+    t.widgets.widgets["other"] = other
+    t.repo.due = [_watch()]
+    t.widgets.due = [(widget, NOW), (other, NOW)]  # type: ignore[attr-defined]
+    # One watch and one schedule fill the two places; the watched widget isn't run twice.
+    assert await t.lane.tick(now=NOW) == 2
+    assert set(t.lane._running) == {WID, other.id}
+    assert t.widgets.due == [(widget, NOW)]  # type: ignore[attr-defined]
+    await t.lane.drain()
+
+
+async def test_a_crashing_scheduled_run_does_not_take_the_lane_down(
+    persisted: list[dict[str, Any]],  # noqa: F811
+) -> None:
+    t = _lane(_alert_stdout("none"))
+
+    async def boom(*a: Any, **kw: Any) -> str:
+        raise RuntimeError("boom")
+
+    t.lane.run_scheduled = boom  # type: ignore[method-assign]
+    await t.lane._scheduled_safe(CTX, t.widgets.widgets["airspace-sweep"], NOW, NOW, None)
