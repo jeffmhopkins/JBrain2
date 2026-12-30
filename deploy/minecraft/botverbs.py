@@ -45,6 +45,10 @@ VERBS = (
     "follow",
     "strip_mine",
     "look",
+    "sleep",
+    "deposit",
+    "withdraw",
+    "shear",
 )
 STATUSES = ("running", "done", "failed", "refused")
 FINAL = ("done", "failed", "refused")
@@ -58,6 +62,10 @@ SAY_MAX = 200
 # One line on the console: BDS's own scriptevent message limit is near 2,048.
 LINE_MAX = 1800
 PROTECT_MAX = 512
+# A deposit names at most this many ids (the pack's DEPOSIT_ITEMS_MAX).
+DEPOSIT_ITEMS_MAX = 16
+# How many kinds a deposit's answer may tally: a whole inventory's worth.
+TALLY_MAX = 36
 PROTECT_CHUNK = 64
 WAIT_MAX_S = 20.0
 # A strip mine's caps (bot_rules.js stripArgs): every dug block stays inside the window
@@ -189,6 +197,8 @@ _ARGS: dict[str, frozenset[str]] = {
     "follow": frozenset({"player"}),
     "strip_mine": frozenset({"dir", "down", "length", "branch_every", "branch_len"}),
     "look": frozenset(LOOK_RANGE),
+    "deposit": frozenset({"items"}),
+    "withdraw": frozenset({"item", "count"}),
 }
 
 
@@ -241,6 +251,20 @@ def check_verb(verb: Any, args: Any) -> dict[str, Any]:
         return _strip_mine(args)
     if verb == "look":
         return _look(args)
+    if verb == "deposit":
+        items = args.get("items")
+        if items == "all_but_kit":
+            return {"items": items}
+        if not isinstance(items, list) or not 1 <= len(items) <= DEPOSIT_ITEMS_MAX:
+            raise ValueError(
+                f'items is "all_but_kit" or a list of 1 to {DEPOSIT_ITEMS_MAX} item ids'
+            )
+        return {"items": [_item(i, "item") for i in items]}
+    if verb == "withdraw":
+        return {
+            "item": _item(args.get("item"), "item"),
+            "count": _count(args.get("count")),
+        }
     return {}
 
 
@@ -417,6 +441,12 @@ def _picked(v: Any) -> dict[str, int] | None:
     return out
 
 
+def _tally(v: Any) -> dict[str, int] | None:
+    if not isinstance(v, dict) or len(v) > TALLY_MAX:
+        return None
+    return {k: n for k, n in v.items() if _id(k) and _int(n) is not None}
+
+
 def _missing(v: Any) -> list[dict[str, Any]] | None:
     if not isinstance(v, list):
         return None
@@ -483,6 +513,9 @@ _FIELDS: dict[str, Callable[[Any], Any]] = {
     "running": _word,
     "reflex": lambda v: v if v in REFLEXES else None,
     "missing": _missing,
+    "moved": _tally,
+    "left": _tally,
+    "skipped": _flag,
     "ores": _ores,
 }
 

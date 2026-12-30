@@ -49,6 +49,15 @@ export class ItemStack {
   getLore() {
     return [...this.lore];
   }
+  // As the game's: everything the stack carries, enchantments and lore included.
+  clone() {
+    const c = new ItemStack(this.typeId, this._amount);
+    Object.assign(c, { nameTag: this.nameTag, lockMode: this.lockMode, keepOnDeath: this.keepOnDeath });
+    c.lore = [...this.lore];
+    c.props = { ...this.props };
+    c.enchants = [...this.enchants];
+    return c;
+  }
   getDynamicProperty(k) {
     return this.props[k];
   }
@@ -210,6 +219,13 @@ export class Dimension {
     this.containers.set(k, f);
     return f;
   }
+  // A chest with its 27 slots.
+  placeChest(loc, size = 27) {
+    this.setBlockAt(loc, "minecraft:chest");
+    const c = new Container(size);
+    this.containers.set(`${loc.x},${loc.y},${loc.z}`, c);
+    return c;
+  }
   cookAll() {
     for (const [k, c] of this.containers) if (this.blocks.get(k)?.endsWith("furnace")) c.cook();
   }
@@ -240,6 +256,8 @@ export class Dimension {
         if (n === "minecraft:item" && e.item) return { itemStack: e.item.clone() };
         if (n === "minecraft:health" && e.health !== undefined) return { currentValue: e.health };
         if (n === "minecraft:tameable" && e.tamed !== undefined) return { isTamed: e.tamed };
+        if (n === "minecraft:is_sheared" && e.sheared) return {};
+        if (n === "minecraft:is_baby" && e.baby) return {};
         return undefined;
       },
       record: e,
@@ -310,7 +328,7 @@ export class Dimension {
   }
   // A stack lying on the ground: an item entity the pack's look-around can find.
   dropItem(item, loc) {
-    this.entities.push({ id: "minecraft:item", loc: { ...loc }, item: item.clone() });
+    this.entities.push({ id: "minecraft:item", loc: { ...loc }, item: item.clone(), uid: `i${entityIds++}` });
   }
 }
 
@@ -434,6 +452,10 @@ export const sim = {
   logs: [],
   joinTicks: 3,
   timeOfDay: 1000,
+  // Whether a bed's sleeper alone skips the night (the game's playersSleepingPercentage
+  // with nobody else on), and after how many ticks in bed.
+  nightSkips: true,
+  sleepTicks: 40,
   // A furnace cooks one item every 10 s, as the game's does.
   cookTicks: 200,
   overworld: new Dimension(),

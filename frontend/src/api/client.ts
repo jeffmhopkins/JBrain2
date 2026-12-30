@@ -3462,9 +3462,42 @@ export interface CompactionView {
 }
 
 export interface SessionContextView {
-  model: { label: string; engine: string | null; reasoning_effort: string | null } | null;
+  model: {
+    label: string;
+    /** The on-box catalog id, for the Disk cache tab; null on a cloud route. Absent from an
+     * older server. */
+    model_id?: string | null;
+    engine: string | null;
+    reasoning_effort: string | null;
+  } | null;
   pool: ContextPool | null;
   compaction?: CompactionView | null;
+}
+
+/** One starting prompt Gufo keeps on the SSD, named by the keeper's prime that wrote it. */
+export interface DiskPrompt {
+  name: string;
+  tokens: number;
+  bytes: number;
+  /** Unix seconds: when a prime last wrote it, and when Gufo last restored it. */
+  saved_at: number | null;
+  used_at: number | null;
+  current: boolean;
+}
+
+/** What one Gufo model keeps of starting prompts on the SSD (`llm/gufo_disk.py`). `status` says
+ * why nothing is listed: "no_disk_tier", "not_loaded" or "unreadable". */
+export interface PromptDisk {
+  model: string;
+  status: "ok" | "no_disk_tier" | "not_loaded" | "unreadable";
+  budget_bytes: number;
+  held_bytes: number;
+  prompts: DiskPrompt[];
+  older: DiskPrompt[];
+  other_count: number;
+  other_bytes: number;
+  /** Bytes every on-box call queued for the SSD per local day, oldest first, today last. */
+  writes: { day: string; bytes: number }[];
 }
 
 /** One role sharing a KV pool: which job it serves and the most one of its slots may hold. */
@@ -12292,6 +12325,14 @@ export const api = {
   async sessionContext(sessionId: string): Promise<SessionContextView> {
     const response = await request(`/api/sessions/${encodeURIComponent(sessionId)}/context`);
     return (await response.json()) as SessionContextView;
+  },
+
+  /** What one Gufo model keeps of starting prompts on the SSD, and the SSD's writes per day. */
+  async promptDisk(modelId: string): Promise<PromptDisk> {
+    const response = await request(
+      `/api/settings/llm/local-models/${encodeURIComponent(modelId)}/prompt-disk`,
+    );
+    return (await response.json()) as PromptDisk;
   },
 
   /** The names, notes and Final / Source marks on this chat's artifacts, keyed as the shelf keys

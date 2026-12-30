@@ -84,6 +84,7 @@ import type {
   PetCommand,
   PetState,
   Principal,
+  PromptDisk,
   ReasoningEffort,
   ReportDetail,
   ReviewItem,
@@ -1926,7 +1927,12 @@ const MOCK_POOL_BYTES = 2048 * K * 18 * K;
 function sessionContextView(): SessionContextView {
   const now = Date.now() / 1000;
   return {
-    model: { label: "Qwen4 35B-A3B · Q8 engram", engine: "Gufo", reasoning_effort: "high" },
+    model: {
+      label: "Qwen4 35B-A3B · Q8 engram",
+      model_id: "qwen4-35b-a3b-q8e-gufo",
+      engine: "Gufo",
+      reasoning_effort: "high",
+    },
     pool: {
       n_ctx: 2048 * K,
       now,
@@ -1947,10 +1953,51 @@ function sessionContextView(): SessionContextView {
         ram_bytes: 6 * 1024 ** 3,
         reused_tokens: 8_400_000,
         prompt_tokens: 10_100_000,
-        disk_tier: false,
+        disk_tier: true,
       },
     },
     compaction: mockCompaction(),
+  };
+}
+
+// The dev box's SSD: jerv's prompt changed twice today, so an older version waits to go.
+function mockPromptDisk(): PromptDisk {
+  const now = Date.now() / 1000;
+  const GB = 1024 ** 3;
+  const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+  const prompt = (
+    name: string,
+    tokens: number,
+    gb: number,
+    savedH: number,
+    usedM: number | null,
+  ) => ({
+    name,
+    tokens,
+    bytes: Math.round(gb * GB),
+    saved_at: now - savedH * 3600,
+    used_at: usedM === null ? null : now - usedM * 60,
+    current: true,
+  });
+  return {
+    model: "Qwen4 35B-A3B · Q8 engram (Gufo engine)",
+    status: "ok",
+    budget_bytes: 32 * GB,
+    held_bytes: Math.round(13.9 * GB),
+    prompts: [
+      prompt("jerv", 62_607, 1.9, 1, 3),
+      prompt("jerv light (voice)", 6_063, 0.3, 1, 14),
+      prompt("rules", 174_390, 4.6, 26, 1500),
+      prompt("archivist", 9_362, 0.4, 25, null),
+      prompt("teacher", 5_645, 0.3, 25, null),
+    ],
+    older: [{ ...prompt("jerv", 62_233, 1.9, 5, null), current: false }],
+    other_count: 3,
+    other_bytes: Math.round(4.5 * GB),
+    writes: [18, 26, 21, 38, 24, 30, 2.1].map((gb, i) => ({
+      day: day(6 - i),
+      bytes: Math.round(gb * GB),
+    })),
   };
 }
 
@@ -8218,6 +8265,9 @@ export const mockFetch: typeof fetch = async (input, init) => {
   }
   if (/^\/api\/sessions\/[^/]+\/context$/.test(path) && method === "GET") {
     return json(sessionContextView());
+  }
+  if (/^\/api\/settings\/llm\/local-models\/[^/]+\/prompt-disk$/.test(path) && method === "GET") {
+    return json(mockPromptDisk());
   }
   const noteThreadPath = path.match(/^\/api\/notes\/([^/]+)\/thread$/);
   if (noteThreadPath && method === "GET") {

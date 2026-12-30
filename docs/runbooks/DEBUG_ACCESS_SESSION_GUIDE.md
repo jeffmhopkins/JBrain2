@@ -260,6 +260,14 @@ scripts/debug-connect.sh metrics
 scripts/debug-connect.sh disk
 scripts/debug-connect.sh disk --refresh
 
+# Every drive the host sees, MOUNTED OR NOT (`disk` only knows mounted filesystems, so an
+# added drive shows only here): size, model, temperature, partitions, each one's filesystem
+# type and label (udev's probe), mount points, swap, and LVM/RAID holders, plus the mapped
+# devices (`mapped`, e.g. the LVM root) built on them. `in_use: false` with no partitions,
+# no `partition_table` and no `fs_type` is a blank drive ONLY when its `udev_probed` is true.
+# `udev_read`/`udev_probed` false means filesystem types are UNKNOWN, not absent.
+scripts/debug-connect.sh drives
+
 # Free what `disk` reports as reclaimable. A DRY RUN unless --apply: read the per-action
 # `bytes`, `items` and `kept` first. No actions = all three. `unused_images` never removes an
 # image the stack could need (compose images and build bases, .env overrides, Dockerfile FROM

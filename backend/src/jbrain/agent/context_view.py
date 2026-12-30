@@ -76,7 +76,7 @@ class EngineCacheOut(BaseModel):
     reused_tokens: int | None = None
     prompt_tokens: int | None = None
     # Whether the engine saves prompts to the SSD: on Gufo, its disk tier, which holds the
-    # keeper's primed prefixes only (`llm/gufo_cache.py`).
+    # starting prompts the keeper primes only (`llm/gufo_cache.py`, `llm/gufo_disk.py`).
     disk_tier: bool = False
 
 
@@ -96,6 +96,9 @@ class ContextPoolOut(BaseModel):
 
 class ContextModelOut(BaseModel):
     label: str
+    # The on-box catalog id, for the sheet's Disk cache tab (`GET /settings/llm/local-models/
+    # {id}/prompt-disk`); null on a cloud route.
+    model_id: str | None = None
     engine: str | None = None
     reasoning_effort: str | None = None
 

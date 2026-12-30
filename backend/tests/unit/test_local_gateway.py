@@ -1237,3 +1237,26 @@ async def test_answers_wants_a_token_not_a_health_check(status: int | None, answ
 
     assert await gateway.answers("gufo-a") is answers
     assert asked == ["/upstream/gufo-a/v1/chat/completions"]
+
+
+async def test_the_cache_listing_reads_a_resident_gufo_and_never_loads_a_cold_one() -> None:
+    """Gufo's `GET /cache` (`--cache-events`), for the owner's SSD view: the same residency
+    guard as `/metrics`, since reaching a cold model's passthrough would load it."""
+    paths: list[str] = []
+    running = {"gufo"}
+
+    def handle(req: httpx.Request) -> httpx.Response:
+        paths.append(req.url.path)
+        if req.url.path == "/running":
+            return httpx.Response(
+                200, json={"running": [{"model": m, "state": "ready"} for m in running]}
+            )
+        return httpx.Response(200, json={"sequence": 3, "entries": []})
+
+    gw = _client(handle)
+    assert await gw.cache_listing("gufo") == {"sequence": 3, "entries": []}
+    assert paths == ["/running", "/upstream/gufo/cache"]
+    running.clear()
+    with pytest.raises(local_gateway.LocalGatewayError):
+        await gw.cache_listing("gufo")
+    assert paths[-1] == "/running"

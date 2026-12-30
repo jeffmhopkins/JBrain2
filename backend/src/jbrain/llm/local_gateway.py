@@ -761,6 +761,27 @@ class LocalGatewayClient:
         is set to the right depth. Needs `--metrics`, which the config always passes."""
         return await self._upstream_text(served_model, "metrics", "/metrics")
 
+    async def cache_listing(self, served_model: str) -> object:
+        """Gufo's `GET /cache` for one READY model: every checkpoint it holds in RAM and on its
+        disk tier, with depth, size and last use but no prompt text. Needs `--cache-events`,
+        which the config passes with a disk tier (`llm/gufo_disk.py`).
+
+        Ready, not merely resident, by `slots_if_ready`'s rule: the owner's screens read it
+        whenever Ops → Engine opens, which is where a model switch starts, and reaching a
+        stopping model's passthrough relaunches it outside admission."""
+        states = await self.running_states()
+        if states is None or states.get(served_model) != STATE_READY:
+            raise LocalGatewayError(f"{served_model} is not ready — not reading its /cache")
+        try:
+            async with httpx.AsyncClient(
+                timeout=self._timeout, transport=self._transport
+            ) as client:
+                resp = await client.get(f"{self._root}/upstream/{served_model}/cache")
+                resp.raise_for_status()
+                return resp.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise LocalGatewayError(str(exc)) from exc
+
     async def _require_resident(self, served_model: str, what: str) -> None:
         """Guard shared by every `/upstream/…` read. Reaching that passthrough makes llama-swap
         LOAD the model on demand, outside `jbrain.llm.residency` — the box's sole evictor and

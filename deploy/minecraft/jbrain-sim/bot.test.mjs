@@ -1655,3 +1655,202 @@ test("a look reads the box around the bot over a few ticks and sends it as view 
   for (const l of sim.logs.filter((x) => x.includes('"ev":"view"'))) assert.ok(l.length < R.VIEW_PART_MAX + 200);
   assert.equal(final("g"), undefined, "the walk is still going");
 });
+
+// ---- B2b: the bot's own chests and bed ------------------------------------------------
+
+const ownBlocks = (...entries) =>
+  world.setDynamicProperty("jb:bot:placed", JSON.stringify(entries.map(([l, id]) => [l.x, l.y, l.z, "minecraft:overworld", id])));
+
+test("deposit puts all but the kit in its own chest, and withdraw takes some back", () => {
+  const bot = spawn();
+  bot.inventory.setItem(0, new ItemStack("minecraft:stone_pickaxe", 1));
+  bot.inventory.setItem(1, new ItemStack("minecraft:cobblestone", 40));
+  bot.inventory.setItem(2, new ItemStack("minecraft:bread", 3));
+  bot.inventory.setItem(3, new ItemStack("minecraft:raw_iron", 5));
+  const at = { x: 2, y: 64, z: 0 };
+  const chest = sim.overworld.placeChest(at);
+  // Not on the record: never its chest.
+  send({ op: "deposit", id: "d0", items: "all_but_kit" });
+  assert.match(last().why, /needs a chest it placed/);
+  ownBlocks([at, "chest"]);
+  send({ op: "deposit", id: "d", items: "all_but_kit" });
+  assert.deepEqual(strip(last()), { ev: "bot", id: "d", status: "done", moved: { cobblestone: 40, raw_iron: 5 }, at });
+  assert.deepEqual([last().obs.inv.stone_pickaxe, last().obs.inv.bread, last().obs.inv.cobblestone], [1, 3, undefined]);
+  assert.equal(chest.getItem(0).typeId, "minecraft:cobblestone");
+  send({ op: "deposit", id: "d2", items: ["cobblestone"] });
+  assert.equal(last().why, "nothing to put away");
+  send({ op: "withdraw", id: "w", item: "raw_iron", count: 2 });
+  assert.deepEqual(strip(last()), { ev: "bot", id: "w", status: "done", item: "raw_iron", count: 2, at });
+  assert.equal(last().obs.inv.raw_iron, 2);
+  send({ op: "withdraw", id: "w2", item: "diamond", count: 1 });
+  assert.match(last().why, /no diamond in the chest/);
+  // What comes back is the stack itself: its enchantments come with it.
+  const pick = new ItemStack("minecraft:iron_pickaxe", 1);
+  pick.enchants = ["efficiency"];
+  chest.setItem(5, pick);
+  send({ op: "withdraw", id: "w3", item: "iron_pickaxe", count: 1 });
+  assert.equal(last().status, "done");
+  const back = [...Array(bot.inventory.size).keys()].map((i) => bot.inventory.getItem(i)).find((it) => it?.typeId === "minecraft:iron_pickaxe");
+  assert.deepEqual(back.enchants, ["efficiency"]);
+  // A full chest keeps the rest in the bot's inventory and says so.
+  for (let i = 0; i < chest.size; i++) chest.setItem(i, new ItemStack("minecraft:dirt", 64));
+  send({ op: "deposit", id: "d3", items: ["raw_iron"] });
+  assert.deepEqual([last().status, last().why], ["failed", "the chest is full"]);
+});
+
+test("sleep lies down in its own bed at night, and the night passes", () => {
+  const bot = spawn();
+  const at = { x: 1, y: 64, z: 0 };
+  send({ op: "sleep", id: "s0" });
+  assert.match(last().why, /needs a bed it placed/);
+  sim.overworld.setBlockAt(at, "minecraft:bed");
+  ownBlocks([at, "bed"]);
+  // By day the game won't have it.
+  send({ op: "sleep", id: "s1" });
+  sim.advance(R.SLEEP_START_TICKS + 2 * R.LOOP_TICKS);
+  assert.match(final("s1").why, /only at night/);
+  sim.timeOfDay = 18000;
+  const z = sim.overworld.spawnMob("minecraft:zombie", { x: 5, y: 64, z: 0 });
+  send({ op: "sleep", id: "s2" });
+  assert.match(last().why, /hostile mob is within 8/);
+  z.loc.x = 40;
+  send({ op: "sleep", id: "s3" });
+  sim.advance(sim.sleepTicks + 3 * R.LOOP_TICKS);
+  assert.deepEqual(strip(final("s3")), { ev: "bot", id: "s3", status: "done", outcome: "slept", skipped: true, at });
+  assert.deepEqual(bot.uses.at(-1), { interact: at, face: "Up" });
+  // With players still up, it waits in bed and says so.
+  sim.timeOfDay = 18000;
+  sim.nightSkips = false;
+  send({ op: "sleep", id: "s4" });
+  sim.advance(R.SLEEP_WAIT_TICKS + 2 * R.LOOP_TICKS);
+  assert.deepEqual([final("s4").status, final("s4").why, final("s4").skipped], ["failed", "the night goes on: players still up", false]);
+  // Never left in bed: the next walk starts on its feet.
+  assert.equal(bot.isSleeping, false);
+  // Woken before the night passed (a hit, the bed broken): not "slept".
+  send({ op: "sleep", id: "s5" });
+  sim.advance(2 * R.LOOP_TICKS);
+  assert.equal(bot.isSleeping, true);
+  bot.inBedSince = undefined;
+  sim.advance(2 * R.LOOP_TICKS);
+  assert.deepEqual([final("s5").status, final("s5").why], ["failed", "woken before the night passed"]);
+  // A stop gets it out of bed too.
+  send({ op: "sleep", id: "s6" });
+  sim.advance(2 * R.LOOP_TICKS);
+  send({ op: "stop", id: "st" });
+  assert.equal(bot.isSleeping, false);
+  sim.nightSkips = true;
+  sim.timeOfDay = 1000;
+});
+
+test("the bot opens only a single chest of its own, and never places one to join another", () => {
+  const bot = spawn();
+  protectNone();
+  bot.inventory.setItem(0, new ItemStack("minecraft:cobblestone", 4));
+  bot.inventory.setItem(1, new ItemStack("minecraft:chest", 1));
+  const at = { x: 2, y: 64, z: 0 };
+  sim.overworld.placeChest(at, 54);
+  ownBlocks([at, "chest"]);
+  send({ op: "deposit", id: "d", items: ["cobblestone"] });
+  assert.match(last().why, /joined to another chest/);
+  // Ahead (north) and left are beside a player's chest: it goes elsewhere.
+  for (const [x, z] of [[0, -1], [1, 0], [-1, 0], [0, 1]]) sim.overworld.setBlockAt({ x, y: 63, z }, "minecraft:grass_block");
+  sim.overworld.setBlockAt({ x: -1, y: 64, z: -1 }, "minecraft:chest");
+  send({ op: "place", id: "p", block: "chest" });
+  loops(3);
+  const at2 = final("p").at;
+  assert.equal(final("p").status, "done");
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    assert.notEqual(sim.overworld.getBlock({ x: at2.x + dx, y: 64, z: at2.z + dz })?.typeId, "minecraft:chest");
+  }
+});
+
+test("a bed's head half gets the same checks as its foot", () => {
+  const bot = spawn();
+  bot.inventory.setItem(0, new ItemStack("minecraft:bed", 1));
+  for (const [x, z] of [[0, -1], [1, 0], [-1, 0], [0, 1]]) sim.overworld.setBlockAt({ x, y: 63, z }, "minecraft:grass_block");
+  // Facing north: ahead's head would be on (0, 64, -2), which is full.
+  sim.overworld.setBlockAt({ x: 0, y: 64, z: -2 }, "minecraft:stone");
+  protectNone();
+  send({ op: "place", id: "b", block: "bed" });
+  loops(3);
+  assert.notDeepEqual(final("b").at, { x: 0, y: 64, z: -1 });
+});
+
+test("shear walks to the nearest sheep it may shear, shears it and picks up its wool", () => {
+  const bot = spawn();
+  bot.auto = true;
+  send({ op: "shear", id: "n" });
+  assert.equal(last().why, "needs shears");
+  bot.inventory.setItem(3, new ItemStack("minecraft:shears", 1));
+  send({ op: "shear", id: "np" });
+  assert.match(last().why, /protected points aren't loaded/);
+  protectNone();
+  const named = sim.overworld.spawnMob("minecraft:sheep", { x: 2, y: 64, z: 0 }, { nameTag: "Fluffy" });
+  const lamb = sim.overworld.spawnMob("minecraft:sheep", { x: 3, y: 64, z: 0 }, { baby: true });
+  send({ op: "shear", id: "none" });
+  assert.match(last().why, /no sheep the bot may shear/);
+  const sheep = sim.overworld.spawnMob("minecraft:sheep", { x: 8, y: 64, z: 0 }, { color: "red" });
+  // Wool already lying by it is someone else's: never walked to, never counted.
+  sim.overworld.dropItem(new ItemStack("minecraft:blue_wool", 5), { x: 9.5, y: 64, z: 1 });
+  sim.shearGives = 2;
+  send({ op: "shear", id: "sh" });
+  for (let i = 0; i < 40 && !final("sh"); i++) loops(1);
+  assert.deepEqual([final("sh").status, final("sh").outcome, final("sh").count], ["done", "sheared", 2]);
+  assert.equal(sheep.sheared, true);
+  assert.equal(sheep.health, 20, "never hit");
+  assert.ok(!named.sheared && !lamb.sheared);
+  assert.equal(final("sh").obs.inv.red_wool, 2);
+  assert.equal(final("sh").obs.inv.blue_wool, undefined);
+  // Sheared already: none left to shear.
+  send({ op: "shear", id: "again" });
+  assert.match(last().why, /no sheep the bot may shear/);
+});
+
+test("shear leaves a sheep by a protected point, and fails when the game won't shear", () => {
+  const bot = spawn();
+  bot.auto = true;
+  bot.inventory.setItem(0, new ItemStack("minecraft:shears", 1));
+  send({ op: "protect", id: "pp", mode: "replace", center: [0, 0, 0], points: [[3, 64, 0, 0]], done: true });
+  const penned = sim.overworld.spawnMob("minecraft:sheep", { x: 2, y: 64, z: 0 });
+  send({ op: "shear", id: "pen" });
+  assert.match(last().why, /no sheep the bot may shear/);
+  assert.equal(penned.sheared, undefined);
+  protectNone();
+  sim.shearRefused = true;
+  send({ op: "shear", id: "sh" });
+  for (let i = 0; i < 12 && !final("sh"); i++) loops(1);
+  sim.shearRefused = false;
+  assert.deepEqual([final("sh").status, final("sh").outcome], ["failed", "the game didn't shear it"]);
+  // Wandered into a pen mid-walk: left alone.
+  sim.overworld.entities = sim.overworld.entities.filter((e) => e !== penned);
+  bot.auto = false;
+  const wanderer = sim.overworld.spawnMob("minecraft:sheep", { x: 6, y: 64, z: 0 });
+  send({ op: "shear", id: "wander" });
+  send({ op: "protect", id: "pp2", mode: "replace", center: [0, 0, 0], points: [[20, 64, 0, 0]], done: true });
+  wanderer.loc = { x: 18, y: 64, z: 0 };
+  loops(2);
+  assert.deepEqual([final("wander").status, final("wander").outcome], ["failed", "the sheep went near a protected point"]);
+  assert.equal(wanderer.sheared, undefined);
+  sim.overworld.entities = sim.overworld.entities.filter((e) => e !== wanderer);
+  protectNone();
+  bot.auto = true;
+  // Gone mid-walk: a failure, said so.
+  sim.overworld.spawnMob("minecraft:sheep", { x: 12, y: 64, z: 0 });
+  bot.auto = false;
+  send({ op: "shear", id: "gone" });
+  sim.overworld.entities = sim.overworld.entities.filter((e) => e.id !== "minecraft:sheep");
+  loops(2);
+  assert.deepEqual([final("gone").status, final("gone").outcome], ["failed", "the sheep went away"]);
+});
+
+test("the bot's home is its last bed and the chests it placed beside it", () => {
+  spawn();
+  send({ op: "observe", id: "o0" });
+  assert.equal(last().obs.home, undefined);
+  for (const [l, id] of [[{ x: 9, y: 64, z: 9 }, "minecraft:bed"], [{ x: 3, y: 64, z: 0 }, "minecraft:bed"], [{ x: 5, y: 64, z: 0 }, "minecraft:chest"], [{ x: 20, y: 64, z: 0 }, "minecraft:chest"]]) {
+    sim.overworld.setBlockAt(l, id);
+  }
+  ownBlocks([{ x: 9, y: 64, z: 9 }, "minecraft:bed"], [{ x: 3, y: 64, z: 0 }, "minecraft:bed"], [{ x: 5, y: 64, z: 0 }, "minecraft:chest"], [{ x: 20, y: 64, z: 0 }, "minecraft:chest"]);
+  send({ op: "observe", id: "o" });
+  assert.deepEqual(last().obs.home, { bed: [3, 64, 0], chests: 1 });
+});

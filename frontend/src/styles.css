@@ -1689,6 +1689,70 @@ button.chip-ask {
   background: var(--surface-2);
 }
 
+/* The Context sheet's two views: the live pool and Gufo's starting prompts on the SSD. */
+.ctxs-tabs {
+  margin-bottom: 12px;
+}
+
+.ctxs-total {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ctxs-total-value {
+  font-size: var(--fs-hero);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.ctxs-total-value.ctxs-total-small {
+  font-size: var(--fs-screen);
+}
+
+.ctxs-seg-mine,
+.ctxs-key-mine {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.ctxs-seg-other,
+.ctxs-key-other {
+  background: var(--text-3);
+}
+
+.ctxs-dim {
+  color: var(--text-2);
+}
+
+.pdisk-about {
+  margin: 12px 0 0;
+  line-height: 1.45;
+}
+
+/* A week of SSD writes, one bar a day, today last. */
+.pdisk-week {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 40px;
+  margin: 8px 0 2px;
+}
+
+.pdisk-week i {
+  flex: 1;
+  border-radius: 3px 3px 0 0;
+  background: var(--steel);
+}
+
+.pdisk-days {
+  display: flex;
+  justify-content: space-between;
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+}
+
 .ctxs-legend {
   display: flex;
   flex-wrap: wrap;
@@ -35269,6 +35333,24 @@ button.wf-sigpill {
 /* The checkpoints' share, showing past the load's. */
 .eng-mbar i.ram {
   background: var(--amber);
+}
+
+/* Ops → Engine's line for Gufo's starting prompts on the SSD, under Chat checkpoints. */
+.eng-ssd {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.eng-ssd-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.eng-ssd small {
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
 }
 
 /* Gufo's model list in the engine Sheet (docs/mocks/flash-model/a-model-row-sheet.html). */
