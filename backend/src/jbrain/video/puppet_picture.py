@@ -22,6 +22,7 @@ when the edits didn't show it.
 from __future__ import annotations
 
 import base64
+import contextlib
 import io
 import json
 import re
@@ -132,6 +133,7 @@ CUT_SHARE = (0.15, 0.92)
 CUT_SMOOTH = 9
 CUT_INSET = 3.0
 CUT_HOLE = 3
+CUT_PATH_CHARS = 18_000
 CUT_SOFT = 1.6
 # How far a mouth shape's changes grow before the feather, and how few changed pixels mean
 # the edit left the mouth alone.
@@ -463,14 +465,21 @@ def outline(face: Image.Image) -> str | None:
     points += [(up[0][0], bottom), *up[:-1], (up[-1][0], top + CUT_INSET)]
     path = "M" + "L".join(f"{x * unit:.1f},{y * unit + TOP:.1f}" for x, y in points) + "Z"
     # Holes, drawn even-odd: each row's run of backdrop inside the span, widened by the inset
-    # like the outline's edge, and kept a cell clear of the smoothed outline, since a hole
-    # that crossed it would fill a strip outside the character instead.
-    # Only backdrop with the character on both sides in its own row: where the smoothed edge
-    # runs wide of a row's real edge, that sliver is the edge's to soften, not a hole.
-    for (y, first, last), lo, hi in zip(spans, lefts, rights, strict=True):
-        # A hole starts no higher than the pulled-in top: above it, even-odd would fill.
-        rise = max(y, top + CUT_INSET)
-        x = first if rise < y + 1 else last
+    # like the outline's edge. A hole must stay inside the outline, or even-odd fills it as a
+    # sliver outside the character; the outline runs straight between row centers, so a hole is
+    # kept a cell inside the narrowest of its own and its neighbors' edges, and runs that widen
+    # into each other are joined, since an overlap would count twice and fill again.
+    # Only backdrop with the character on both sides in its own row counts: where the smoothed
+    # edge runs wide of a row's real edge, that sliver is the edge's to soften, not a hole.
+    holes = ""
+    for i, (y, first, last) in enumerate(spans):
+        if y < top + CUT_INSET:  # above the pulled-in top, even-odd would fill
+            continue
+        near = range(max(0, i - 1), min(len(spans), i + 2))
+        lo = max(lefts[j] for j in near) + CUT_INSET + 1
+        hi = min(rights[j] for j in near) - CUT_INSET - 1
+        runs: list[list[float]] = []
+        x = first
         while x < last:
             if not backdrop[y][x]:
                 x += 1
@@ -478,12 +487,19 @@ def outline(face: Image.Image) -> str | None:
             end = x
             while end < n and backdrop[y][end]:
                 end += 1
-            a, b = max(x - CUT_INSET, lo + CUT_INSET + 1), min(end + CUT_INSET, hi - CUT_INSET - 1)
+            a, b = max(x - CUT_INSET, lo), min(end + CUT_INSET, hi)
             if end - x >= CUT_HOLE and b > a:
-                path += f"M{a * unit:.1f},{rise * unit + TOP:.1f}H{b * unit:.1f}"
-                path += f"V{(y + 1) * unit + TOP:.1f}H{a * unit:.1f}Z"
+                if runs and a <= runs[-1][1]:
+                    runs[-1][1] = b
+                else:
+                    runs.append([a, b])
             x = end
-    return path
+        for a, b in runs:
+            holes += f"M{a * unit:.1f},{y * unit + TOP:.1f}H{b * unit:.1f}"
+            holes += f"V{(y + 1) * unit + TOP:.1f}H{a * unit:.1f}Z"
+    # A rig attribute has a size cap; past it the outline goes without its holes rather than
+    # fail a painting at its last step.
+    return path + holes if len(path) + len(holes) <= CUT_PATH_CHARS else path
 
 
 def _smooth(xs: list[int]) -> list[float]:
@@ -597,12 +613,15 @@ async def changed_more(
     except LlmError as exc:
         log.info("puppet_picture.same_unread", error=type(exc).__name__)
         return None
-    found = re.search(r"\{.*\}", result.text or "", re.S)
-    try:
-        said = json.loads(found.group(0)) if found else None
-    except ValueError:
-        said = None
-    if not isinstance(said, dict) or said.get("same") is not False:
+    text = result.text or ""
+    said: object = None
+    # A malformed answer, or none, leaves `said` unset: the check could not say.
+    with contextlib.suppress(ValueError):
+        said, _end = json.JSONDecoder().raw_decode(text, text.index("{"))
+    if not isinstance(said, dict):
+        return None
+    same = said.get("same")
+    if same is not False and str(same).lower() != "false":
         return None
     return puppets.plain(str(said.get("changed") or "something else"))[:120]
 
@@ -654,26 +673,26 @@ async def paint(
         )
         return square(out)
 
-    async def checked(what: str, prompt: str) -> Image.Image | None:
+    async def checked(what: str, prompt: str) -> tuple[Image.Image, bool]:
         img = await edit(prompt)
         seen = await changed_more(router, face, img, local_only=local_only)
         if seen is None:
-            return img
+            return img, True
         await say(f"The {what} changed more than it should ({seen}); painting it again…\n")
         img = await edit(prompt, again=1)
-        if await changed_more(router, face, img, local_only=local_only) is None:
-            return img
-        await say(f"The {what} still changed more, so it is left out.\n")
-        return None
+        return img, await changed_more(router, face, img, local_only=local_only) is None
 
     await say("Painting it blinking…\n")
     # A blink the check never passes is still the best read of where the eyes are.
-    blink = await checked("blink", BLINK) or await edit(BLINK)
+    blink, _ok = await checked("blink", BLINK)
     edits: dict[str, Image.Image] = {}
     for name, ask in SHAPES.items():
         await say(SAID[name])
-        if (img := await checked(f"“{name}” mouth", ask + KEEP)) is not None:
+        img, ok = await checked(f"“{name}” mouth", ask + KEEP)
+        if ok:
             edits[name] = img
+        else:
+            await say(f"The “{name}” mouth still changed more, so it is left out.\n")
     eyes = find_eyes(face, blink)
     await say("Finding the mouth…\n")
     found = mouth_from_edits(face, edits, eyes)

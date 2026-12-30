@@ -460,6 +460,37 @@ async def test_a_blink_that_never_passes_is_still_used_for_the_eyes() -> None:
     assert 'id="eye-l"' in got.rig
 
 
+async def test_the_first_answer_counts_and_a_spelled_false_is_a_no() -> None:
+    two = '{"same": false, "changed": "a hat"} then {"same": true}'
+    assert await pp.changed_more(_Vision(two), _face(), _face(), local_only=True) == "a hat"  # type: ignore[arg-type]
+    spelled = '{"same": "false"}'
+    seen = await pp.changed_more(_Vision(spelled), _face(), _face(), local_only=True)  # type: ignore[arg-type]
+    assert seen == "something else"
+
+
+def test_a_hole_never_reaches_past_the_outline_and_too_many_are_dropped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Shoulders that flare fast, with backdrop pockets beside the neck.
+    face = Image.new("RGB", (pp.SIDE, pp.SIDE), (20, 220, 40))
+    draw = ImageDraw.Draw(face)
+    draw.ellipse((170, 40, 342, 280), fill=(180, 150, 140))
+    draw.rectangle((236, 260, 276, pp.SIDE), fill=(180, 150, 140))
+    draw.polygon([(0, 512), (0, 470), (200, 330), (230, 512)], fill=(60, 60, 140))
+    draw.polygon([(512, 512), (512, 470), (312, 330), (282, 512)], fill=(60, 60, 140))
+    cut = pp.outline(face)
+    assert cut is not None
+    outer, *holes = cut.split("M")[1:]
+    edge = [tuple(map(float, p.split(","))) for p in outer.rstrip("Z").split("L")]
+    for hole in holes:
+        a, y = map(float, hole.split("H")[0].split(","))
+        b = float(hole.split("H")[1].split("V")[0])
+        row = [x for x, ey in edge if abs(ey - y) <= 2 * pp.SIDE / pp.CUT_GRID]
+        assert min(row) <= a and b <= max(row)
+    monkeypatch.setattr(pp, "CUT_PATH_CHARS", len(outer) + 2)
+    assert pp.outline(face).count("M") == 1  # type: ignore[union-attr]
+
+
 @pytest.mark.parametrize("text", ["", "no idea", '{"same": maybe}', '{"same": true}', "[1]"])
 async def test_a_check_that_could_not_say_lets_the_edit_through(text: str) -> None:
     got = await pp.changed_more(_Vision(text), _face(), _face(), local_only=True)  # type: ignore[arg-type]
