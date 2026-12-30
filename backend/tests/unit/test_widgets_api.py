@@ -1098,3 +1098,53 @@ def test_the_helper_tab_lists_past_runs_and_removes_the_helper(
     assert client.get(f"{_card()}/research/runs").json() == []
     widgets.row = None
     assert client.delete(f"{_card()}/research").status_code == 404
+
+
+def test_the_tasks_page_lists_schedules_and_helpers_and_pauses_them_all(
+    client: TestClient,  # noqa: F811
+    repo: FakeAuthRepo,  # noqa: F811
+    widgets: FakeWidgets,
+) -> None:
+    assert client.get("/api/agent/widget-tasks").status_code == 401
+    assert client.post("/api/agent/widget-tasks/helpers/pause").status_code == 401
+    login(client, repo)
+    helped = replace(
+        LIVE,
+        schedule={"freq": "weekdays", "times": ["07:00"], "days": [], "tz": "UTC"},
+        research={
+            "name": "outlook.json",
+            "brief": "news",
+            "fields": [{"key": "h", "type": "string"}],
+        },
+    )
+
+    class Standing(FakeWidgets):
+        async def standing(self, ctx):  # type: ignore[no-untyped-def]
+            return [(helped, "Stocks", "jerv")]
+
+        async def helpers(self, ctx, *, besides=None):  # type: ignore[no-untyped-def]
+            return 1
+
+    class Store:
+        def __init__(self) -> None:
+            self.paused = False
+
+        async def widget_helpers_paused(self, ctx):  # type: ignore[no-untyped-def]
+            return self.paused
+
+        async def set_widget_helpers_paused(self, ctx, on):  # type: ignore[no-untyped-def]
+            self.paused = on
+
+    store = Store()
+    client.app.state.widgets = Standing()  # type: ignore[attr-defined]
+    client.app.state.settings_store = store  # type: ignore[attr-defined]
+    got = client.get("/api/agent/widget-tasks").json()
+    assert got["helpers"] == 1 and got["max_helpers"] == 8 and got["paused"] is False
+    [w] = got["widgets"]
+    assert w["chat_title"] == "Stocks" and w["agent"] == "jerv"
+    assert w["schedule"]["freq"] == "weekdays" and w["helper"]["name"] == "outlook.json"
+    paused = client.post("/api/agent/widget-tasks/helpers/pause")
+    assert paused.status_code == 200 and paused.json()["paused"] is True and store.paused
+    resumed = client.post("/api/agent/widget-tasks/helpers/resume").json()
+    assert resumed["paused"] is False and store.paused is False
+    assert client.post("/api/agent/widget-tasks/helpers/stop").status_code == 422

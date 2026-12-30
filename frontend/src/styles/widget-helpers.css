@@ -100,3 +100,62 @@
   gap: 4px;
   min-height: 44px;
 }
+
+/* The Tasks page's Widgets view (W3c): schedules and helpers under their chat. */
+.task-chip.widgets.on {
+  background: var(--violet-tint);
+  border-color: var(--violet-text);
+}
+.wt-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.wt-pause {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-secondary);
+}
+.wt-paused {
+  margin: 0 4px 10px;
+  padding: 8px 12px;
+  border-radius: var(--r-card);
+  background: var(--amber-tint);
+  font-size: var(--fs-secondary);
+}
+.wt-chat + .wt-chat {
+  margin-top: 14px;
+}
+.wt-chat-title {
+  margin: 0 4px 6px;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+}
+.wt-pic {
+  flex: none;
+  width: 56px;
+  height: 36px;
+  border-radius: 6px;
+  object-fit: cover;
+  background: var(--border);
+}
+.wt-failed {
+  color: var(--danger-text);
+}
+.wt-hchip {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--violet-tint);
+  color: var(--violet-text);
+  font-size: 12px;
+}
+.wt-hchip.stale {
+  background: var(--amber-tint);
+  color: var(--text-2);
+}

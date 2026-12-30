@@ -3779,6 +3779,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(widgets_api.router, prefix="/api")
     app.include_router(widgets_api.cards, prefix="/api")
     app.include_router(widgets_api.watches, prefix="/api")
+    app.include_router(widgets_api.standing, prefix="/api")
     app.include_router(widget_library_api.router, prefix="/api")
     # The public widget-share reads and redraw (token-in-path, rate-limited, noindex).
     app.include_router(widget_share_api.router, prefix="/api")

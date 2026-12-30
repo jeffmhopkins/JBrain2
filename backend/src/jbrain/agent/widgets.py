@@ -71,6 +71,8 @@ log = structlog.get_logger()
 
 # The plan's limits (§6, open for the owner in §9).
 MAX_WIDGETS_PER_CHAT: Final = 5
+# The most the Tasks page lists: every widget can hold a schedule, and a page stays readable.
+MAX_STANDING: Final = 200
 MAX_SOURCES: Final = 6
 MAX_CODE_BYTES: Final = 20_000
 MAX_SOURCE_BYTES: Final = 2_000_000
@@ -833,6 +835,22 @@ class WidgetRepo:
                 )
             ).all()
             return [(_widget(r), title or "", r.domain_code) for r, title in rows]
+
+    async def standing(self, ctx: SessionContext) -> list[tuple[Widget, str, str]]:
+        """Every widget `ctx` can see with a schedule or a research helper, across chats, by chat
+        and then by name, each with its chat's title and agent: the Tasks page's *Widgets* view.
+        A helper only asked for (on a widget never allowed) is listed too, since it counts."""
+        async with scoped_session(self._maker, ctx) as session:
+            rows = (
+                await session.execute(
+                    select(ChatWidget, AgentSession.title, AgentSession.agent)
+                    .join(AgentSession, AgentSession.id == ChatWidget.session_id)
+                    .where(ChatWidget.schedule.is_not(None) | ChatWidget.research.is_not(None))
+                    .order_by(AgentSession.created_at, ChatWidget.session_id, ChatWidget.name)
+                    .limit(MAX_STANDING)
+                )
+            ).all()
+            return [(_widget(r), title or "", agent or "") for r, title, agent in rows]
 
     async def get(self, ctx: SessionContext, session_id: str, widget_id: str) -> Widget | None:
         async with scoped_session(self._maker, ctx) as session:

@@ -235,6 +235,29 @@ export interface WidgetCardState {
 }
 
 /** A widget's standing schedule, in the box's words and the parts the editor fills. */
+/** One widget with a schedule or a helper, under its chat, for the Tasks page's Widgets view. */
+export interface StandingWidget {
+  id: string;
+  session_id: string;
+  chat_title: string;
+  agent: string;
+  name: string;
+  title: string;
+  image_id: string | null;
+  approved: boolean;
+  schedule: WidgetScheduleLine | null;
+  helper: WidgetHelperLine | null;
+}
+
+/** The Tasks page's Widgets view: the list, the box's helper count and cap, and whether
+ * Pause all helpers is on. */
+export interface WidgetTasks {
+  widgets: StandingWidget[];
+  helpers: number;
+  max_helpers: number;
+  paused: boolean;
+}
+
 export interface WidgetScheduleLine {
   words: string;
   freq: "daily" | "weekdays" | "weekly";
@@ -12880,6 +12903,17 @@ export const api = {
   /** Take a widget out of the library; the chats' copies stay. */
   async removeFromLibrary(id: string): Promise<void> {
     await request(`/api/agent/widget-library/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+
+  /** Every chat's scheduled widgets and widgets with helpers, for the Tasks page. */
+  async widgetTasks(): Promise<WidgetTasks> {
+    return (await (await request("/api/agent/widget-tasks")).json()) as WidgetTasks;
+  },
+
+  /** Pause all helpers, or resume them; the widgets keep running on their last result. */
+  async pauseWidgetHelpers(verb: "pause" | "resume"): Promise<WidgetTasks> {
+    const path = `/api/agent/widget-tasks/helpers/${verb}`;
+    return (await (await request(path, { method: "POST" })).json()) as WidgetTasks;
   },
 
   /** Every chat's open watches and the box's cap, for the Tasks page's *Watching* chip. */

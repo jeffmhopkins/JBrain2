@@ -147,8 +147,12 @@ class Transcript:
 
 
 class Store:
-    def __init__(self, held: bool = False) -> None:
+    def __init__(self, held: bool = False, paused: bool = False) -> None:
         self.held = held
+        self.paused = paused
+
+    async def widget_helpers_paused(self, ctx):  # type: ignore[no-untyped-def]
+        return self.paused
 
     async def night_hold_names(self, ctx):  # type: ignore[no-untyped-def]
         return ["jmolt"] if self.held else []
@@ -288,6 +292,10 @@ async def test_it_waits_its_turn() -> None:
     assert await tasks.research(OWNER, OWNER, widget) == "deferred"
     held, _ = _runner(settings_store=Store(held=True))
     assert await held.why_not(OWNER) == "the night hold is on"
+    # Pause all helpers on the Tasks page holds every one, scheduled or Update now.
+    paused, _ = _runner(settings_store=Store(paused=True))
+    assert await paused.why_not(OWNER) == "helpers are paused"
+    assert await paused.research(OWNER, OWNER, widget) == "deferred"
     full = {f"t{i}": _LiveTurn(session_id=f"s{i}") for i in range(3)}
     crowded, p = _runner(live_turns=full, max_concurrent=4)
     assert await crowded.why_not(OWNER) == "the box is busy with chats"

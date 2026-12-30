@@ -150,6 +150,9 @@ class ResearchRunner:
         store = self.settings_store
         if store is not None:
             with contextlib.suppress(Exception):
+                if await store.widget_helpers_paused(owner_ctx):
+                    return "helpers are paused"
+            with contextlib.suppress(Exception):
                 if await store.night_hold_names(owner_ctx):
                     return "the night hold is on"
         if self._busy:
