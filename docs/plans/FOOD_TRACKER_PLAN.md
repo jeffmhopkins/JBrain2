@@ -1610,14 +1610,27 @@ As built (`food/leftovers.py`, `food/prompts/vision_leftovers.prompt`, migration
 - **Each line keeps what was served.** `food_items.served_*` and `left_share` are set beside the
   line, whose own columns become what was eaten, so every total, trend, Jerv tool and favorite
   that sums them counts the meal as eaten with no change. A second after photo is judged from the
-  plate as served, never from an already shrunk line; removing it restores every line. An owner's
-  fix to a line's grams or kcal is what they ate, so it forgets that line's served amounts.
+  plate as served, never from an already shrunk line, and a line its answer skips counts whole;
+  removing it restores every line. An owner's fix to a scaled line's grams or kcal is what they
+  ate: its share left follows the fix and what was served stays (eating it all makes it a line
+  eaten whole), and a fix made while a pass runs is kept, not scaled. A favorite made from a
+  meal copies what was eaten.
+- **The after photo swaps in one transaction** with the meal (`FoodRepo.set_after_photo` and
+  `clear_after_photo` create and unlink the attachment themselves), so it never reads as a before
+  picture. Unlinked through the notes API instead, it takes its leftovers with it
+  (`release_after_photo`). A meal moved out of the food log mid-pass has its pass failed, like an
+  estimate, and a retry there is refused.
+- **A pass checks it is still wanted** before it writes: the same after photo, the meal still
+  `ready`, and the same `estimate_run`, so a pass that read lines a recount has since replaced
+  writes nothing. Any error in the pass (an unreadable answer, a storage or database failure)
+  marks it `failed`, never leaving it `estimating`.
 - **`leftovers_status` runs apart from `status`.** A logged meal counts on the day only while its
   `status` is `ready`, so working out what was left never takes it off the day, and a failed pass
   leaves the plate counted whole with Try again. The sheet polls the meal while the pass runs, as
   it does an estimate; no model text is shown while it runs, so there is nothing to stream.
 - **A recount of a waiting meal with an after photo** (a retyped description) judges its new lines
-  against it in the same `food_estimate` job, before the meal reads as counted.
+  against it in the same `food_estimate` job, right after they land; a waiting meal counts on no
+  day until approved, so its brief whole count is never in a total.
 - **Tests:** `tests/unit/test_food_leftovers.py` (reading the answer, scaling a line, what the call
   is told) and `tests/integration/test_food_after_photo_pg.py` (refused before the count, the
   logged meal kept on the day, the scaling, a replacing photo, an owner fix, removal, a failed and

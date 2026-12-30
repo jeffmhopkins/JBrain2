@@ -267,8 +267,10 @@ def parse_leftovers(parsed: object, count: int) -> tuple[dict[int, float], str |
             continue
         if isinstance(left, bool) or not isinstance(left, int | float):
             continue
+        if not (math.isfinite(number) and math.isfinite(left)) or number != int(number):
+            continue
         place = int(number) - 1
-        if number != int(number) or not 0 <= place < count or math.isnan(left):
+        if not 0 <= place < count:
             continue
         shares[place] = round(min(1.0, max(0.0, float(left))) * 20) / 20
     summary = parsed.get("summary")

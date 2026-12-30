@@ -36,7 +36,7 @@ For each numbered food, decide what share of the served amount is still there in
 - 1 means none of it was eaten (it looks just as it did before).
 - Anything between is the part left: half a sausage left of two is 0.25; a quarter of the tater tots still there is 0.25.
 
-Compare against the before photos to judge size: the same plate, container and cutlery are in both. A food you cannot see in the after photo was eaten, unless the after photo plainly does not show that part of the plate; then say 0 for it. Bones, peels, wrappers and garnish no one eats are not leftovers. Do not add foods that are not on the list.
+Compare against the before photos to judge size: the same plate, container and cutlery are in both. A food you cannot see in the after photo was eaten: say 0 for it. Bones, peels, wrappers and garnish no one eats are not leftovers. Do not add foods that are not on the list.
 
 "summary": one short plain sentence on what was left, written to the person ("About half the tater tots and one sausage link left."). If nothing was left, say so.
 

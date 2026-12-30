@@ -17,6 +17,7 @@ from jbrain import model_calls, queue
 from jbrain.db.session import scoped_session
 from jbrain.food.estimate import MEAL_TASK
 from jbrain.food.leftovers import FOOD_LEFTOVERS_KIND, FoodLeftovers
+from jbrain.food.repo import FoodRepo
 from jbrain.llm import FakeLlmClient, LlmRouter
 from jbrain.storage import FsBlobStore
 from jbrain.worker import resolve_exec_context
@@ -171,13 +172,23 @@ async def test_an_after_photo_counts_only_what_was_eaten(
         eggs = client.get(f"/api/food/meals/{meal['id']}").json()["items"][0]
         assert (eggs["grams"], eggs["kcal"], eggs["left_share"]) == (75.0, 135.0, 0.25)
 
-        # The owner's own fix is what they ate: what was served is forgotten.
+        # The owner's own fix is what they ate: the share left follows it, what was served
+        # stays, and eating it all is a line eaten whole.
         fixed = client.patch(f"/api/food/items/{eggs['id']}", json={"grams": 60}).json()
-        assert fixed["items"][0]["left_share"] is None
-        assert fixed["items"][0]["served_grams"] is None
+        assert fixed["items"][0]["kcal"] == 108.0
+        assert (fixed["items"][0]["left_share"], fixed["items"][0]["served_grams"]) == (0.4, 100)
+        # A Retake judges the plate as served again, never the owner's eaten line.
+        _after(client, meal["id"], "navy")
+        fake = await _run_leftovers(maker, tmp_path, {"lines": [], "summary": "clean plate"})
+        assert "1. fried eggs: 100 g served, 180 kcal" in fake.calls[0]["user_text"]
+        # A line the answer skipped counts whole, not as the last photo scaled it.
+        assert client.get(f"/api/food/meals/{meal['id']}").json()["kcal"] == 290.0
+        whole = client.patch(f"/api/food/items/{eggs['id']}", json={"grams": 120}).json()
+        assert whole["items"][0]["left_share"] is None
 
         # Removing the after photo counts every line whole again and unlinks the picture.
         client.patch(f"/api/food/items/{eggs['id']}", json={"grams": 100})
+        assert await _attachments(maker, meal["note_id"]) == 2
         _after(client, meal["id"], "white")
         await _run_leftovers(maker, tmp_path, HALF_THE_EGGS)
         assert client.get(f"/api/food/meals/{meal['id']}").json()["kcal"] == 200.0
@@ -273,5 +284,89 @@ async def test_a_recount_of_a_waiting_meal_judges_its_new_lines_again(
         assert [len(c["images"]) for c in fake.calls] == [1, 2]
         done = client.get(f"/api/food/meals/{meal['id']}").json()
         assert done["leftovers_status"] == "ready" and done["kcal"] == 200.0
+    finally:
+        client.__exit__(None, None, None)
+
+
+async def test_a_pass_overtaken_by_a_recount_or_an_owner_fix_keeps_theirs(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    client = await _client(database_url, maker, tmp_path)
+    try:
+        meal = _new_meal(client)
+        await _run_estimates(maker, tmp_path, ANSWER)
+        _after(client, meal["id"])
+        repo = FoodRepo(maker)
+        inp = await repo.leftovers_input(OWNER, meal["id"])
+        assert inp is not None
+
+        # The owner fixes the eggs while the pass runs: their numbers stand.
+        eggs = client.get(f"/api/food/meals/{meal['id']}").json()["items"][0]
+        client.patch(f"/api/food/items/{eggs['id']}", json={"grams": 80})
+        shares = {line.item_id: 0.5 for line in inp.lines}
+        done = await repo.apply_leftovers(OWNER, inp, shares, "half of each")
+        assert done is not None
+        assert [(i["grams"], i["kcal"]) for i in done.model_dump()["items"]] == [
+            (80.0, 144.0),
+            (20.0, 55.0),
+        ]
+
+        # A retext recounts the waiting meal: a pass that read the old lines writes nothing.
+        _after(client, meal["id"], "black")
+        stale = await repo.leftovers_input(OWNER, meal["id"])
+        assert stale is not None
+        client.put(f"/api/food/meals/{meal['id']}/note", json={"note": "eggs"})
+        await _run_estimates(maker, tmp_path, ANSWER)
+        # The recount's own pass has not landed yet: its lines await it.
+        async with scoped_session(maker, OWNER) as s:
+            await s.execute(
+                text("UPDATE app.food_meals SET leftovers_status = 'estimating' WHERE id = :i"),
+                {"i": meal["id"]},
+            )
+        assert await repo.apply_leftovers(OWNER, stale, {}, "stale") is None
+        await repo.fail_leftovers(OWNER, stale)
+        after = client.get(f"/api/food/meals/{meal['id']}").json()
+        assert after["leftovers_status"] == "estimating" and after["leftovers_note"] is None
+    finally:
+        client.__exit__(None, None, None)
+
+
+async def test_the_after_photo_deleted_or_moved_away_never_leaves_a_line_scaled(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    client = await _client(database_url, maker, tmp_path)
+    try:
+        meal = _new_meal(client)
+        await _run_estimates(maker, tmp_path, ANSWER)
+        assert client.post(f"/api/food/meals/{meal['id']}/approve").status_code == 200
+        after_id = _after(client, meal["id"]).json()["after_photo_attachment_id"]
+        await _run_leftovers(maker, tmp_path, HALF_THE_EGGS)
+        assert client.get(f"/api/food/meals/{meal['id']}").json()["kcal"] == 200.0
+
+        # Unlinked through the notes API, the picture takes its leftovers with it.
+        assert client.delete(f"/api/attachments/{after_id}").status_code in (200, 204)
+        whole = client.get(f"/api/food/meals/{meal['id']}").json()
+        assert whole["after_photo_attachment_id"] is None and whole["leftovers_status"] is None
+        assert whole["kcal"] == 290.0
+
+        # A meal moved out of the food log mid-pass is failed, not left spinning, and is
+        # refused a retry the narrowed job could never run.
+        _after(client, meal["id"], "black")
+        moved = client.patch(f"/api/notes/{meal['note_id']}", json={"domain": "health"})
+        assert moved.status_code == 200, moved.text
+        async with scoped_session(maker, OWNER) as s:
+            status = (
+                await s.execute(
+                    text("SELECT leftovers_status FROM app.food_meals WHERE id = :i"),
+                    {"i": meal["id"]},
+                )
+            ).scalar_one()
+        assert status == "failed"
+        assert client.post(f"/api/food/meals/{meal['id']}/leftovers").status_code == 409
+        assert _after(client, meal["id"], "white").status_code == 409
     finally:
         client.__exit__(None, None, None)

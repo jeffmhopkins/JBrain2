@@ -48,6 +48,10 @@ def test_a_skipped_line_is_eaten_whole_and_no_list_is_a_failure() -> None:
     assert parse_leftovers(None, 2) is None
     assert parse_leftovers({"lines": [{"line": 1, "left": math.nan}]}, 2) == ({}, None)
     assert parse_leftovers({"lines": [{"line": 1, "left": -1}]}, 1) == ({0: 0.0}, None)
+    # json reads 1e400 as infinity: skipped, never an OverflowError that strands the pass.
+    inf = float("inf")
+    assert parse_leftovers({"lines": [{"line": inf, "left": 0.5}]}, 2) == ({}, None)
+    assert parse_leftovers({"lines": [{"line": 1, "left": inf}]}, 2) == ({}, None)
 
 
 def test_eaten_keeps_the_part_not_left() -> None:

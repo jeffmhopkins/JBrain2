@@ -111,20 +111,17 @@ class FoodLeftovers:
                 # The owner's plate, twice: refuse a route that would send it off the box.
                 local_only=True,
             )
+            parsed = parse_leftovers(result.parsed, len(inp.lines))
+            if parsed is None:
+                raise ValueError("the answer had no list of lines")
+            shares, note = parsed
+            await self._repo.apply_leftovers(
+                ctx,
+                inp,
+                {inp.lines[place].item_id: left for place, left in shares.items()},
+                note,
+            )
         except Exception as exc:  # noqa: BLE001 — any failure is the sheet's Try again
             log.warning("food.leftovers_failed", meal_id=meal_id, error=repr(exc))
-            await self._repo.fail_leftovers(ctx, meal_id, inp.after_id)
-            return
-        parsed = parse_leftovers(result.parsed, len(inp.lines))
-        if parsed is None:
-            log.warning("food.leftovers_unreadable", meal_id=meal_id)
-            await self._repo.fail_leftovers(ctx, meal_id, inp.after_id)
-            return
-        shares, note = parsed
-        await self._repo.apply_leftovers(
-            ctx,
-            meal_id,
-            inp.after_id,
-            {inp.lines[place].item_id: left for place, left in shares.items()},
-            note,
-        )
+            # Never left `estimating`: the sheet would wait on a pass that is not coming.
+            await self._repo.fail_leftovers(ctx, inp)

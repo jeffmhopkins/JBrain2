@@ -128,6 +128,7 @@ _JOB_ABOUT: dict[str, tuple[str, str]] = {
     "emr_import": ("Medical records", "Importing medical records"),
     "emr_parse": ("Medical records", "Reading medical records"),
     "food_estimate": ("JHealth", "Estimating a meal"),
+    "food_leftovers": ("JHealth", "Working out what was left of a meal"),
     "title_research_report": ("Research report", "Titling a report"),
     "triage_inbox": ("Inbox triage", "Sorting the inbox"),
     "entity_hygiene": ("Entity cleanup", "Tidying entities"),
