@@ -31,7 +31,8 @@ database-only backup, the PWA's *Back up everything* and restore all keep using
 ## Steps (on the box)
 
 1. Mount the drive (its UUID from `lsblk -f`). First check that nothing (a desktop's udisks)
-   has auto-mounted it and that Docker is the `docker.service` unit, not the snap:
+   has auto-mounted it (`findmnt` prints nothing) and that Docker is the `docker.service` unit,
+   not the snap (`active`):
 
    ```sh
    findmnt /dev/disk/by-uuid/<uuid>; systemctl is-active docker.service
@@ -51,7 +52,8 @@ database-only backup, the PWA's *Back up everything* and restore all keep using
    nightly). The copy, marker, flag and rename happen under backup.sh's own lock so no backup
    can split across the two folders. The originals move aside to `backups.old` and stay until
    the owner removes them. The bind is checked before the reboot, so a typo shows now rather
-   than as an empty folder after boot.
+   than as an empty folder after boot. If `findmnt --verify` complains about an fstab line
+   this did not add, the box does not reboot; fix or ask about that line first.
 
    ```sh
    sudo flock /opt/jbrain2/backups/.backup.lock sh -c 'rsync -aHAX /opt/jbrain2/backups/ /mnt/storage/jbrain-backups/ && touch /mnt/storage/jbrain-backups/.jbrain-backup-drive /opt/jbrain2/backups.drive && mv /opt/jbrain2/backups /opt/jbrain2/backups.old && mkdir /opt/jbrain2/backups'
@@ -67,7 +69,8 @@ database-only backup, the PWA's *Back up everything* and restore all keep using
    ```
 
 **Rollback** (before step 4): delete the two `/etc/fstab` lines, then
-`sudo umount /opt/jbrain2/backups; sudo rm /opt/jbrain2/backups.drive; sudo rmdir /opt/jbrain2/backups; sudo mv /opt/jbrain2/backups.old /opt/jbrain2/backups; sudo reboot`.
+`sudo umount /opt/jbrain2/backups; sudo rm /opt/jbrain2/backups.drive; sudo rmdir /opt/jbrain2/backups; sudo mv /opt/jbrain2/backups.old /opt/jbrain2/backups; sudo reboot`. Backups taken on the
+drive since the switch stay in `/mnt/storage/jbrain-backups`; copy any you want back first.
 
 The debug console's `drives` shows the drive mounted at both places; `disk` stops counting the
 backups under the project dir, since its `du` stays on one filesystem.
