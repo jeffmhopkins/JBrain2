@@ -273,8 +273,8 @@ PHOTO = (
 # took the top of the head and the beard (owner, 2026-12-30: "Stayed too zoomed in"). So the
 # photo is set on a square plain border with room around it, and asked to show it all.
 PHOTO_FRAMING = (
-    "Show one character with the whole head in view: all of its hair, the whole beard if there is one, and a"
-    " little space above the head, centered, facing straight at the viewer, eyes open, mouth"
+    "Show one character with the whole head in view: all of its hair, the whole beard if"
+    " there is one, and a little space above the head, centered, facing straight at the viewer, eyes open, mouth"
     " closed and relaxed. Paint the plain gray border as a plain uncluttered background."
 )
 PHOTO_ROOM = 1.25
