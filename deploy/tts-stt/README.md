@@ -35,6 +35,12 @@ One always-on container serving the box's **speech I/O**:
   1.0 only). Its timing line carries `engine=qwen3-tts[-npu]` and `qwen_ms`; a failed render
   logs why and speaks with Kokoro's default voice (`fallback=kokoro`), so read-aloud never goes
   quiet. The first render after 10 idle minutes loads the model again (about 2 s upstream).
+- **Streamed Qwen3 (`/tts?stream=1`, or `"stream": true` on `/tts/clone`).** A Qwen3 voice with
+  no effect answers as Gufo renders: a chunked WAV whose header says the size is unknown, then the
+  lead, Gufo's 24 kHz PCM as it comes, and the trail. Read-aloud plays it on Web Audio as it lands,
+  so speech starts on the first frames instead of after the whole clip. A start that fails still
+  speaks with Kokoro, as one whole WAV; an effect, or any other voice, is one whole WAV as before.
+  The timing header carries `stream=1` and `first_ms`; the full line is logged when the clip ends.
 - **Cloned voices (Qwen3-TTS Base).** `POST /tts/clone` takes JSON `{text, npu, reference_audio,
   reference_text, lead?, trail?, pitch?, chorus?, robot?}`: a base64 WAV of the voice (at most
   30 s and 2 MiB of base64; the api keeps at most 1.5 MB) and what is said in it. It renders on `qwen3-tts-base` or

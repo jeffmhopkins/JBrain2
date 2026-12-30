@@ -45,6 +45,7 @@ from email.policy import default as email_policy
 from email.parser import BytesParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from collections.abc import Iterator
 from typing import Any
 
 # The Parakeet STT half lives beside this file. Run as a script its folder is already on the
@@ -382,6 +383,94 @@ def _qwen_wav(
     lead = LEAD_MS if lead_ms is None else lead_ms
     trail = KOKORO_TRAIL_MS if trail_ms is None else trail_ms
     return _pad(data, lead, trail)
+
+
+# Streamed Qwen3 speech (`stream=1`): Gufo sends 16-bit mono PCM at 24 kHz while it renders, so a
+# player can start on the first frames instead of waiting out the whole clip.
+QWEN_PCM_RATE = 24000
+_STREAM_READ = 16384
+
+
+def _fx_on(pitch: float | None, chorus: bool | None, robot: bool | None) -> bool:
+    """Whether a render carries an effect, which needs the whole clip and so never streams."""
+    pit = KOKORO_PITCH if pitch is None else pitch
+    return bool(pit) or (KOKORO_CHORUS if chorus is None else bool(chorus)) or (
+        KOKORO_ROBOT if robot is None else bool(robot)
+    )
+
+
+def _qwen_pcm(
+    text: str, model: str, speaker: str, reference: tuple[str, str] | None = None
+) -> Iterator[bytes] | None:
+    """Gufo's PCM for `text` (already normalized) as it renders: an iterator whose first chunk has
+    already arrived, or None, logged, when the render does not start, so the caller can still
+    speak with Kokoro. A failure past the first chunk ends the clip early; it is logged too."""
+    phases = _phases()
+    phases["engine"] = model
+    phases["stream"] = "1"
+    started = time.monotonic()
+    request: dict[str, Any] = {
+        "model": model, "input": text, "language": "english", "response_format": "pcm"
+    }
+    if reference is None:
+        request["voice"] = speaker
+    else:
+        request["reference_audio"], request["reference_text"] = reference
+    req = urllib.request.Request(
+        f"{QWEN_TTS_URL}/upstream/{model}/v1/audio/speech",
+        data=json.dumps(request).encode(),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        resp = urllib.request.urlopen(req, timeout=QWEN_TIMEOUT_S)
+    except Exception as exc:  # noqa: BLE001 — any failed start is a Kokoro fallback
+        status = f" HTTP {exc.code}" if isinstance(exc, urllib.error.HTTPError) else ""
+        print(f"[tts] stream failed for {model}/{speaker}: {type(exc).__name__}{status}",
+              file=sys.stderr)
+        return None
+    try:
+        first = resp.read1(_STREAM_READ)
+        if not first:
+            raise ValueError("no audio")
+    except Exception as exc:  # noqa: BLE001 — the class only: a body can echo the owner's text
+        resp.close()
+        print(f"[tts] stream failed for {model}/{speaker}: {type(exc).__name__}", file=sys.stderr)
+        return None
+    phases["first_ms"] = _ms_since(started)
+
+    def frames() -> Iterator[bytes]:
+        total = len(first)
+        try:
+            yield first
+            while total <= _QWEN_MAX_BYTES:
+                chunk = resp.read1(_STREAM_READ)
+                if not chunk:
+                    break
+                total += len(chunk)
+                yield chunk
+        except Exception as exc:  # noqa: BLE001 — the clip ends where Gufo stopped
+            print(f"[tts] stream cut for {model}/{speaker}: {type(exc).__name__}", file=sys.stderr)
+        finally:
+            resp.close()
+            phases["qwen_ms"] = _ms_since(started)
+            phases["audio_s"] = round(total / 2 / QWEN_PCM_RATE, 2)
+            print(f"[tts] timing {model}/{speaker} chars={len(text)} {_timing_header()}",
+                  file=sys.stderr)
+
+    return frames()
+
+
+def stream_wav_header(rate: int) -> bytes:
+    """A mono 16-bit WAV header whose sizes say "unknown": a streamed clip's length is known only
+    once the render ends, and players read 0xFFFFFFFF as "until the stream closes"."""
+    return (
+        b"RIFF" + (0xFFFFFFFF).to_bytes(4, "little") + b"WAVEfmt "
+        + (16).to_bytes(4, "little") + (1).to_bytes(2, "little") + (1).to_bytes(2, "little")
+        + rate.to_bytes(4, "little") + (rate * 2).to_bytes(4, "little")
+        + (2).to_bytes(2, "little") + (16).to_bytes(2, "little")
+        + b"data" + (0xFFFFFFFF).to_bytes(4, "little")
+    )
 
 
 def _pad(wav_bytes: bytes, lead_ms: int, trail_ms: int) -> bytes:
@@ -1063,6 +1152,21 @@ def tts_wav(
     chorus: bool | None = None,
     robot: bool | None = None,
 ) -> bytes | None:
+    out = tts_render(text, voice, lead_ms, speed, trail_ms, pitch, chorus, robot)
+    return out if out is None or isinstance(out, bytes) else b"".join(out)
+
+
+def tts_render(
+    text: str,
+    voice: str,
+    lead_ms: int | None = None,
+    speed: float | None = None,
+    trail_ms: int | None = None,
+    pitch: float | None = None,
+    chorus: bool | None = None,
+    robot: bool | None = None,
+    stream: bool = False,
+) -> bytes | Iterator[bytes] | None:
     """Render `text` to a WAV in the requested Kokoro `voice` and return the audio. `voice` is
     normalized to a valid "kokoro-<voice>" id (a stale/unknown id falls back to the default voice)
     so a bad id never traverses to a wrong render. None when Kokoro isn't provisioned or the render
@@ -1077,9 +1181,16 @@ def tts_wav(
     _phases()["normalize_ms"] = _ms_since(mark)
     qwen = _parse_qwen_voice(voice)
     if qwen is not None and QWEN_TTS_URL:
-        wav = _qwen_wav(text, *qwen, lead_ms, trail_ms, pitch, chorus, robot)
-        if wav is not None:
-            return wav
+        # `stream` returns Gufo's PCM as it renders (QWEN_PCM_RATE, no padding: the caller adds
+        # it), for a Qwen3 voice with no effect; everything else is one whole WAV.
+        if stream and not _fx_on(pitch, chorus, robot):
+            pcm = _qwen_pcm(text, *qwen)
+            if pcm is not None:
+                return pcm
+        else:
+            wav = _qwen_wav(text, *qwen, lead_ms, trail_ms, pitch, chorus, robot)
+            if wav is not None:
+                return wav
         _phases()["engine"] = "kokoro"
         _phases()["fallback"] = voice
         print(f"[tts] {voice!r} unavailable, speaking with Kokoro's default voice", file=sys.stderr)
@@ -1105,16 +1216,21 @@ def clone_wav(
     pitch: float | None = None,
     chorus: bool | None = None,
     robot: bool | None = None,
-) -> bytes | None:
+    stream: bool = False,
+) -> bytes | Iterator[bytes] | None:
     """Render `text` in a voice cloned from `reference_audio` (base64 WAV) on Qwen3-TTS Base, or
     Kokoro's default voice when that fails, as tts_wav falls back for the named Qwen3 voices.
-    None only when Kokoro fails too."""
+    None only when Kokoro fails too. `stream` is tts_render's: PCM as Gufo renders it."""
     _render_timing.phases = {}
     mark = time.monotonic()
     text = _normalize_text(_speakable_text(text))
     _phases()["normalize_ms"] = _ms_since(mark)
     model = QWEN_CLONE_MODEL + ("-npu" if npu else "")
-    if QWEN_TTS_URL:
+    if QWEN_TTS_URL and stream and not _fx_on(pitch, chorus, robot):
+        pcm = _qwen_pcm(text, model, "clone", reference=(reference_audio, reference_text))
+        if pcm is not None:
+            return pcm
+    elif QWEN_TTS_URL:
         wav = _qwen_wav(
             text, model, "clone", lead_ms, trail_ms, pitch, chorus, robot,
             reference=(reference_audio, reference_text),
@@ -1163,6 +1279,7 @@ def parse_clone_request(raw: bytes) -> dict[str, Any] | None:
         "pitch": num("pitch", -KOKORO_PITCH_MAX_ST, KOKORO_PITCH_MAX_ST, float),
         "chorus": flag("chorus"),
         "robot": flag("robot"),
+        "stream": body.get("stream") is True,
     }
 
 
@@ -1561,13 +1678,12 @@ class Handler(BaseHTTPRequestHandler):
             chorus = None if raw is None else raw.strip().lower() in ("1", "true", "yes", "on")
             raw = qs.get("robot", [None])[0]
             robot = None if raw is None else raw.strip().lower() in ("1", "true", "yes", "on")
-            wav = tts_wav(
-                text, qs.get("voice", [""])[0], lead_ms, speed, trail_ms, pitch, chorus, robot
+            stream = qs.get("stream", [""])[0] == "1"
+            out = tts_render(
+                text, qs.get("voice", [""])[0], lead_ms, speed, trail_ms, pitch, chorus, robot,
+                stream=stream,
             )
-            if wav is None:
-                self._send(503, b"tts unavailable", "text/plain")
-            else:
-                self._send(200, wav, "audio/wav", timing=_timing_header())
+            self._send_render(out, lead_ms, trail_ms)
         else:
             self._send(404, b"not found", "text/plain")
 
@@ -1629,11 +1745,54 @@ class Handler(BaseHTTPRequestHandler):
         if req is None:
             self._send(400, b"bad clone request", "text/plain")
             return
-        wav = clone_wav(**req)
-        if wav is None:
+        self._send_render(clone_wav(**req), req["lead_ms"], req["trail_ms"])
+
+    def _send_render(
+        self, out: bytes | Iterator[bytes] | None, lead_ms: int | None, trail_ms: int | None
+    ) -> None:
+        if out is None:
             self._send(503, b"tts unavailable", "text/plain")
+        elif isinstance(out, bytes):
+            self._send(200, out, "audio/wav", timing=_timing_header())
         else:
-            self._send(200, wav, "audio/wav", timing=_timing_header())
+            self._send_stream(out, LEAD_MS if lead_ms is None else lead_ms,
+                              KOKORO_TRAIL_MS if trail_ms is None else trail_ms)
+
+    def _send_stream(self, pcm: Iterator[bytes], lead_ms: int, trail_ms: int) -> None:
+        """A streamed render as a chunked WAV: the header and the lead now, Gufo's frames as they
+        come, the trail last. Padding is added here, as _pad adds it to a whole clip."""
+
+        def chunk(data: bytes) -> None:
+            if data:
+                self.wfile.write(f"{len(data):X}\r\n".encode() + data + b"\r\n")
+                self.wfile.flush()
+
+        def silence(ms: int) -> bytes:
+            return b"\x00\x00" * int(QWEN_PCM_RATE * max(ms, 0) / 1000)
+
+        self.send_response(200)
+        self.send_header("Content-Type", "audio/wav")
+        self.send_header("Transfer-Encoding", "chunked")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-TTS-Timing", _timing_header())
+        self.end_headers()
+        sent = 0
+        try:
+            chunk(stream_wav_header(QWEN_PCM_RATE) + silence(lead_ms))
+            for data in pcm:
+                chunk(data)
+                sent += len(data)
+            # Whole samples before the trail, so it can't shift the clip by a byte.
+            chunk(b"\x00" * (sent % 2) + silence(trail_ms))
+            self.wfile.write(b"0\r\n\r\n")
+            self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError):
+            # The listener stopped (a skip, a closed page): stop rendering for nobody.
+            self.close_connection = True
+        finally:
+            close = getattr(pcm, "close", None)
+            if close is not None:
+                close()
 
     def _mouth(self) -> None:
         """A narration line's mouth cues: the WAV as the body, its words as `?text=`.

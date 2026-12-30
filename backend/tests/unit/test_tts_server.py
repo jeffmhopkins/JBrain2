@@ -1387,6 +1387,10 @@ def _qwen_wav_bytes(frames: int = 2400, rate: int = 24000) -> bytes:
     return out.getvalue()
 
 
+# 0.1 s of what a streamed Qwen3 render sends: raw 16-bit mono PCM at 24 kHz, no header.
+_QWEN_PCM = b"\x01\x00" * 2400
+
+
 class _FakeResp(io.BytesIO):
     status = 200
 
@@ -1414,6 +1418,8 @@ def _fake_gufo_tts(
         if fail:
             # Not an OSError: llama-swap cutting the body short on a swap.
             raise http.client.IncompleteRead(b"RIFF")
+        if calls[-1]["body"]["response_format"] == "pcm":
+            return _FakeResp(_QWEN_PCM)
         return _FakeResp(_qwen_wav_bytes())
 
     monkeypatch.setattr(mod, "QWEN_TTS_URL", "http://gufo-tts:8080")
@@ -1467,6 +1473,79 @@ def test_a_failed_qwen_render_speaks_with_kokoro_instead(
     assert _FakeKokoro.last_create["voice"] == "af_heart"
     header = kokoro_server._timing_header()
     assert "engine=kokoro" in header and "fallback=qwen3-aiden" in header
+
+
+def test_a_streamed_qwen_voice_answers_gufos_pcm_as_it_comes(
+    kokoro_server: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _fake_gufo_tts(kokoro_server, monkeypatch)
+    out = kokoro_server.tts_render("Hello there.", "qwen3-ryan", stream=True)
+    assert not isinstance(out, bytes) and out is not None
+    (call,) = calls  # the request is open before the first frame is handed back
+    assert call["body"]["response_format"] == "pcm" and call["body"]["voice"] == "ryan"
+    assert b"".join(out) == _QWEN_PCM
+    header = kokoro_server._timing_header()
+    assert "stream=1" in header and "first_ms=" in header and "audio_s=0.1" in header
+    assert _FakeKokoro.last_create == {}, "Kokoro never ran"
+
+
+def test_an_effect_or_a_kokoro_voice_never_streams(
+    kokoro_server: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _fake_gufo_tts(kokoro_server, monkeypatch)
+    # Pitch needs the whole clip, so the render is one WAV as before.
+    out = kokoro_server.tts_render("Hi.", "qwen3-ryan", pitch=2.0, stream=True)
+    assert isinstance(out, bytes) and calls[-1]["body"]["response_format"] == "wav"
+    assert isinstance(kokoro_server.tts_render("Hi.", "kokoro-af_heart", stream=True), bytes)
+
+
+def test_a_streamed_qwen_voice_that_cannot_start_speaks_with_kokoro(
+    kokoro_server: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _fake_gufo_tts(kokoro_server, monkeypatch, fail=True)
+    out = kokoro_server.tts_render("Hello there.", "qwen3-aiden", stream=True)
+    assert isinstance(out, bytes) and len(calls) == 1, "one Qwen3 try, then Kokoro"
+    assert _FakeKokoro.last_create["voice"] == "af_heart"
+    assert "fallback=qwen3-aiden" in kokoro_server._timing_header()
+
+
+def test_a_streamed_clone_sends_its_recording_and_answers_pcm(
+    kokoro_server: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _fake_gufo_tts(kokoro_server, monkeypatch)
+    req = kokoro_server.parse_clone_request(_clone_body(stream=True))
+    assert req["stream"] is True
+    out = kokoro_server.clone_wav(**req)
+    assert not isinstance(out, bytes) and out is not None and b"".join(out) == _QWEN_PCM
+    body = calls[-1]["body"]
+    assert body["response_format"] == "pcm" and "voice" not in body
+    assert body["reference_text"] == "The morning was quiet."
+    assert kokoro_server.parse_clone_request(_clone_body())["stream"] is False
+
+
+def test_the_tts_route_streams_a_chunked_wav_with_its_padding(
+    kokoro_server: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from http.server import ThreadingHTTPServer
+    from threading import Thread
+    from urllib.request import urlopen
+
+    # Bound before the stand-in gufo-tts replaces urllib's urlopen: this request is a real one.
+    real_urlopen = urlopen
+    _fake_gufo_tts(kokoro_server, monkeypatch)
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), kokoro_server.Handler)
+    Thread(target=httpd.serve_forever, daemon=True).start()
+    query = "voice=qwen3-ryan&text=Hi&lead=10&trail=20&stream=1"
+    try:
+        with real_urlopen(f"http://127.0.0.1:{httpd.server_address[1]}/tts?{query}") as resp:
+            assert resp.headers["Transfer-Encoding"] == "chunked"
+            assert "stream=1" in resp.headers["X-TTS-Timing"]
+            body = resp.read()
+    finally:
+        httpd.shutdown()
+    assert body[:44] == kokoro_server.stream_wav_header(24000)
+    lead, trail = b"\x00\x00" * 240, b"\x00\x00" * 480
+    assert body[44:] == lead + _QWEN_PCM + trail
 
 
 def test_an_unknown_qwen_speaker_never_reaches_the_service(

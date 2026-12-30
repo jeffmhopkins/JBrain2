@@ -66,12 +66,17 @@ class ProbeRequest(BaseModel):
     transcribe: bool = False
     # A clip is ~50 KB a second as base64; leave it out when only the numbers matter.
     include_wav: bool = False
+    # Ask as read-aloud does with streaming on: a Qwen3 voice's frames as Gufo renders them, and
+    # `first_audio_s` says when the first one arrived.
+    stream: bool = False
 
 
 class ProbeOut(BaseModel):
     voice: str
     status: int
     seconds: float
+    #: When the first audio arrived, for a streamed probe (the whole clip's time otherwise).
+    first_audio_s: float | None = None
     audio_s: float | None
     # tts-stt's X-TTS-Timing, parsed: `engine`, `qwen_ms` or `synth_ms`, `fallback`...
     timing: dict[str, str]
@@ -97,6 +102,25 @@ def _free_gb() -> float | None:
 def _parse_timing(header: str) -> dict[str, str]:
     pairs = (part.split("=", 1) for part in header.split() if "=" in part)
     return {k: v for k, v in pairs}
+
+
+_UNKNOWN_SIZE = b"\xff\xff\xff\xff"
+_HEADER = 44
+
+
+def _settle_wav(wav: bytes) -> bytes:
+    """A streamed clip's header says "size unknown"; once it has all arrived, write the real
+    sizes in, so it reads as any WAV (the length, Parakeet)."""
+    if len(wav) < _HEADER or wav[4:8] != _UNKNOWN_SIZE or wav[36:40] != b"data":
+        return wav
+    data = len(wav) - _HEADER
+    return (
+        wav[:4]
+        + (data + 36).to_bytes(4, "little")
+        + wav[8:40]
+        + data.to_bytes(4, "little")
+        + wav[_HEADER:]
+    )
 
 
 def _wav_seconds(wav: bytes) -> float | None:
@@ -144,31 +168,43 @@ async def tts_probe(
         if reference is None:
             raise HTTPException(status_code=404, detail="no such cloned voice")
     params = {"text": body.text, "voice": body.voice, "lead": "0", "trail": "0"}
+    if body.stream:
+        params["stream"] = "1"
     free_before = _free_gb()
     started = time.monotonic()
+    first_audio: float | None = None
     try:
-        if clone is not None and reference is not None:
-            resp = await vc.render_clone(
-                base,
-                body.text,
-                reference,
-                npu=clone[1],
-                params={"lead": "0", "trail": "0"},
-                budget_s=_TTS_TIMEOUT_S,
-            )
-        else:
-            async with httpx.AsyncClient(timeout=_TTS_TIMEOUT_S) as client:
-                resp = await client.get(f"{base}/tts", params=params)
+        async with httpx.AsyncClient(timeout=_TTS_TIMEOUT_S) as client:
+            if clone is not None and reference is not None:
+                req = client.build_request(
+                    "POST",
+                    f"{base}/tts/clone",
+                    json=vc.clone_body(body.text, reference, npu=clone[1], params=params),
+                )
+            else:
+                req = client.build_request("GET", f"{base}/tts", params=params)
+            resp = await client.send(req, stream=True)
+            try:
+                chunks: list[bytes] = []
+                size = 0
+                async for chunk in resp.aiter_bytes():
+                    size += len(chunk)
+                    chunks.append(chunk)
+                    if first_audio is None and size > _HEADER:
+                        first_audio = round(time.monotonic() - started, 3)
+            finally:
+                await resp.aclose()
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=502, detail=f"speech service: {exc!r}") from exc
     seconds = round(time.monotonic() - started, 3)
     if resp.status_code != 200:
         raise HTTPException(status_code=502, detail=f"speech service: HTTP {resp.status_code}")
-    wav = resp.content
+    wav = _settle_wav(b"".join(chunks))
     out = ProbeOut(
         voice=body.voice,
         status=resp.status_code,
         seconds=seconds,
+        first_audio_s=first_audio,
         audio_s=_wav_seconds(wav),
         timing=_parse_timing(resp.headers.get("X-TTS-Timing", "")),
         free_before_gb=free_before,

@@ -20,9 +20,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
 import { useForeground } from "../visibility";
+import { isQwenVoice } from "../voices";
 import { applyPronunciation } from "./pronounce";
 import { onReadAloudSettings } from "./readAloudBus";
 import { chunkStream, engineForVoice, readingProfile, speakable } from "./speakable.js";
+import { type ClipPlayer, StreamedClip, canStream, primeStream } from "./streamedClip";
 
 type ReadAloudEngine = "piper" | "native";
 
@@ -136,7 +138,7 @@ interface PiperClip {
   first: boolean;
   // The in-flight (or resolved) render, memoized so a prefetch and the later playback share
   // one /tts request rather than fetching the clip twice.
-  blobP?: Promise<Blob>;
+  blobP?: Promise<Blob | StreamedClip>;
 }
 
 export function useReadAloud(): ReadAloud {
@@ -210,7 +212,7 @@ export function useReadAloud(): ReadAloud {
   // turn degrades to the native voice).
   const genRef = useRef(0);
   const piperFifoRef = useRef<PiperClip[]>([]);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioRef = useRef<ClipPlayer | null>(null);
   const piperResolveRef = useRef<(() => void) | null>(null);
   const piperRunningGenRef = useRef<number | null>(null);
   const piperClipCountRef = useRef(0);
@@ -357,14 +359,15 @@ export function useReadAloud(): ReadAloud {
   );
 
   // Play one rendered piper clip, resolving when it ends / errors / is stopped.
-  const playAudio = useCallback((blob: Blob): Promise<void> => {
+  const playAudio = useCallback((clip: Blob | StreamedClip): Promise<void> => {
     return new Promise<void>((resolve) => {
       let url = "";
-      let audio: HTMLAudioElement | null = null;
+      let audio: ClipPlayer | null = null;
       const finish = () => {
         // A finished clip mustn't stay current: a pause between clips would otherwise hold
         // it, and resuming would replay it.
         if (audio && audioRef.current === audio) audioRef.current = null;
+        if (clip instanceof StreamedClip) clip.stop();
         if (url) {
           try {
             URL.revokeObjectURL(url);
@@ -386,13 +389,20 @@ export function useReadAloud(): ReadAloud {
         finish();
       };
       try {
-        url = URL.createObjectURL(blob);
-        audio = new Audio(url);
-        audioRef.current = audio;
+        let el: ClipPlayer;
+        if (clip instanceof StreamedClip) {
+          clip.onended = finish;
+          el = clip;
+        } else {
+          url = URL.createObjectURL(clip);
+          const tag = new Audio(url);
+          tag.onended = finish;
+          tag.onerror = finish;
+          el = tag;
+        }
+        audio = el;
+        audioRef.current = el;
         piperResolveRef.current = wrapped;
-        audio.onended = finish;
-        audio.onerror = finish;
-        const el = audio;
         // Pausing before play() settles rejects it; that clip is held, not finished.
         void el.play().catch(() => {
           if (!(pausedRef.current && audioRef.current === el)) finish();
@@ -436,20 +446,42 @@ export function useReadAloud(): ReadAloud {
   // Render a clip on the box, memoizing the in-flight request on the item so a prefetch and
   // the later consume share ONE render (the first clip carries the silence lead; the rest
   // ask for lead=0 so a multi-clip reply plays gaplessly).
-  const fetchClip = useCallback((item: PiperClip): Promise<Blob> => {
+  const fetchClip = useCallback((item: PiperClip): Promise<Blob | StreamedClip> => {
     if (!item.blobP) {
       // Speed is the owner's setting × the prose classifier's nudge (so a story still reads a
       // touch slower than a markup answer, relative to the chosen base). Pitch/chorus/robot ride
       // as fx; the trail beat comes from the classifier.
       const fx = fxRef.current;
-      const render = api.brainTts(
-        answerVoiceRef.current,
-        item.text,
-        item.first ? undefined : 0,
-        fx.speed * (paceRef.current.speed ?? 1),
-        paceRef.current.trail,
-        { pitch: fx.pitch, chorus: fx.chorus, robot: fx.robot },
-      );
+      const voice = answerVoiceRef.current;
+      // A Qwen3 voice plays as it renders, so the first words don't wait out the whole clip;
+      // the deadline below then bounds the wait for the first audio, not the whole render.
+      const streams = canStream() && isQwenVoice(voice) && !fx.pitch && !fx.chorus && !fx.robot;
+      let streamed: StreamedClip | null = null;
+      const render: Promise<Blob | StreamedClip> = streams
+        ? (() => {
+            const clip = api.brainTtsStream(
+              voice,
+              item.text,
+              item.first ? undefined : 0,
+              paceRef.current.trail,
+            );
+            streamed = clip;
+            return clip.ready.then(
+              () => clip,
+              (e: unknown) => {
+                clip.stop();
+                throw e;
+              },
+            );
+          })()
+        : api.brainTts(
+            voice,
+            item.text,
+            item.first ? undefined : 0,
+            fx.speed * (paceRef.current.speed ?? 1),
+            paceRef.current.trail,
+            { pitch: fx.pitch, chorus: fx.chorus, robot: fx.robot },
+          );
       // A render that never answers (the box busy, a dropped tunnel) held the whole queue:
       // every later sentence waited behind it in silence. Past the deadline it counts as a
       // failed render, so the turn carries on in the device's voice.
@@ -457,7 +489,12 @@ export function useReadAloud(): ReadAloud {
       const deadline = new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error("tts render timed out")), RENDER_TIMEOUT_MS);
       });
-      item.blobP = Promise.race([render, deadline]).finally(() => clearTimeout(timer));
+      item.blobP = Promise.race([render, deadline])
+        .catch((e: unknown) => {
+          streamed?.stop();
+          throw e;
+        })
+        .finally(() => clearTimeout(timer));
     }
     return item.blobP;
   }, []);
@@ -474,7 +511,7 @@ export function useReadAloud(): ReadAloud {
     const run = async () => {
       while (genRef.current === myGen && piperFifoRef.current.length) {
         const item = piperFifoRef.current[0] as PiperClip;
-        let blob: Blob;
+        let blob: Blob | StreamedClip;
         try {
           blob = await fetchClip(item); // usually already resolving — prefetched last round
         } catch {
@@ -544,6 +581,10 @@ export function useReadAloud(): ReadAloud {
         /* already torn down */
       }
     }
+    // A prefetched stream still reading would keep the box rendering for nobody.
+    for (const it of piperFifoRef.current) {
+      it.blobP?.then((c) => c instanceof StreamedClip && c.stop()).catch(() => {});
+    }
     piperFifoRef.current = [];
     piperClipCountRef.current = 0;
     piperFailedRef.current = false;
@@ -585,6 +626,7 @@ export function useReadAloud(): ReadAloud {
   const toggle = useCallback(
     (key: string, markdown: string) => {
       if (!canVoice()) return;
+      primeStream(); // a tap: the one moment a phone lets Web Audio start
       // Tapping the turn already playing pauses it — and suppresses it so auto-play
       // won't pick it back up if it's still streaming.
       if (playingRef.current === key) {
@@ -633,6 +675,7 @@ export function useReadAloud(): ReadAloud {
   const playSections = useCallback(
     (key: string, sections: string[], start: number, resume = false) => {
       if (!canVoice()) return;
+      primeStream();
       const prev = playlistRef.current?.key === key ? playlistRef.current : null;
       const atStart = prev !== null && playlistProgress(prev).section === start;
       const paused = pausedRef.current;

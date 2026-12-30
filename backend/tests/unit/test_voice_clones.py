@@ -313,6 +313,38 @@ def test_read_aloud_in_a_cloned_voice_renders_with_its_recording(
     assert call["params"] == {"lead": "2000", "chorus": "1"}, "speed never reaches Qwen3"
 
 
+def test_streamed_read_aloud_in_a_cloned_voice_relays_the_render_as_it_comes(
+    client: TestClient, repo: _FakeRepo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clip = _wav(5.0)
+    cid = asyncio.run(repo.add(None, "Dad", "The morning was quiet.", clip, 5.0)).id
+    seen: list[httpx.Request] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(req)
+        return httpx.Response(200, content=b"RIFFstreamed")
+
+    real = httpx.AsyncClient
+    shim = type(
+        "_Httpx",
+        (),
+        {
+            "AsyncClient": lambda **kw: real(transport=httpx.MockTransport(handler), **kw),
+            "HTTPError": httpx.HTTPError,
+            "Timeout": httpx.Timeout,
+        },
+    )
+    monkeypatch.setattr("jbrain.api.brain.httpx", shim)
+    resp = client.get(
+        "/api/brain/tts", params={"text": "Hello.", "voice": vc.clone_ids(cid)[0], "stream": True}
+    )
+    assert resp.status_code == 200 and resp.content == b"RIFFstreamed"
+    (req,) = seen
+    body = json.loads(req.content)
+    assert req.url.path == "/tts/clone" and body["stream"] is True and body["npu"] is False
+    assert body["reference_audio"] == _b64(clip)
+
+
 def test_read_aloud_in_a_deleted_clone_is_a_404_and_a_failed_render_a_502(
     client: TestClient, repo: _FakeRepo, monkeypatch: pytest.MonkeyPatch
 ) -> None:

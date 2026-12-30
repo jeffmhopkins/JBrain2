@@ -10,6 +10,7 @@
 // module loads via dynamic import, so fixtures never ship in real builds.
 
 import { LIVE_TURN_IDLE_MS, parseChatStream } from "../agent/chat";
+import { StreamedClip } from "../agent/streamedClip";
 import { cachedTranscript, forgetTranscript, takeTranscript } from "../agent/transcriptCache";
 import type {
   AgentSession,
@@ -9411,6 +9412,16 @@ export const api = {
       body: JSON.stringify({ audio }),
     });
     return ((await response.json()) as { text?: string }).text ?? "";
+  },
+
+  // A Qwen3 voice's clip as the box renders it, for read-aloud: playback starts on the first
+  // frames rather than after the whole render. Only voices with no effects stream (an effect
+  // needs the whole clip); the speed is Kokoro's alone, so it is not sent.
+  brainTtsStream(voice: string, text: string, lead?: number, trail?: number): StreamedClip {
+    const params = new URLSearchParams({ voice, text, stream: "1" });
+    if (lead !== undefined) params.set("lead", String(lead));
+    if (trail !== undefined) params.set("trail", String(trail));
+    return new StreamedClip((signal) => send(`/api/brain/tts?${params.toString()}`, { signal }));
   },
 
   // Render `text` to a WAV in `voice` on the box's Kokoro (via the api proxy) — the audio
