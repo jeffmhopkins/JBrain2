@@ -1,6 +1,6 @@
 ---
 name: widget
-version: 14
+version: 15
 permission: web
 side_effecting: true
 # No `enum` on `action`: a flat object of many optional properties, like canvas.tool (an enum
@@ -158,9 +158,11 @@ params:
         "brief": what to find (400 characters at most), "queries": up to 3 starting searches,
         "fields": [{"key": "headline", "type": "string", "max": 100}, {"key": "stance", "type":
         "enum", "values": ["up", "down", "mixed"]}] (string, number, integer, boolean or enum;
-        12 at most), "rows": 1 to 10, "max_age_h": 1 to 72}. Saving again without research
-        keeps it. Asked like a new source. Everyday chats with internet only; the brief and
-        queries name no site.
+        12 at most), "rows": 1 to 10, "max_age_h": 1 to 72, "mode": "agent" or "fixed"}.
+        Saving again without research keeps it. Asked like a new source. Chats with internet
+        only; the brief and queries name no site. A health, finance or location widget's is
+        always "fixed" (the default there): the box runs only its 1 to 3 queries, word for
+        word, so write them as exactly what may be searched.
     research_off:
       type: boolean
       description: For save, true removes the widget's research helper.
@@ -266,7 +268,10 @@ code reads `artifacts/<name>` as {"items": [...each row's fields and its source 
 "note", "hosts", "produced_at"}, and `meta.json` gains `research_at`, `stale` (older than
 max_age_h, or none yet) and `research_missing`: draw the rows when there, and say they are
 stale or missing when not. Give the widget a schedule, or it never researches; the owner can
-also tap Update now. Keep live numbers in sources: research is for words and judgments. A box
+also tap Update now. Keep live numbers in sources: research is for words and judgments. In a
+health, finance or location chat the helper is `fixed`: no model searches; the box news-searches
+each query word for word and reads the top pages, so the queries are the only words that leave
+the box and must hold nothing private. An everyday widget may ask for `fixed` too. A box
 holds 8 widgets with helpers. A new or changed helper asks the owner like a new source. A widget
 with a helper can't go to the library yet, and its alert words carry only numbers, yes or no
 and its enum values.

@@ -2928,6 +2928,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 settings_store=app.state.settings_store,
                 tasks_running=lambda: future_lane is not None and future_lane.running,
                 runs=app.state.run_bus,
+                searcher=app.state.searxng,
+                fetcher=app.state.web_fetcher,
             )
             if future_lane is not None:
                 future_lane.also_busy = lambda: research_runner.running

@@ -394,3 +394,31 @@ describe("widget_approval card, the research helper (W2)", () => {
     expect(screen.getByText("It also removes the widget’s research helper.")).toBeTruthy();
   });
 });
+
+describe("widget_approval card, a fixed helper (W3)", () => {
+  it("says no model picks a search and the queries leave the box word for word", async () => {
+    vi.spyOn(api, "widget").mockResolvedValue(state());
+    const research = {
+      name: "flu.json",
+      brief: "Today's flu news for the county",
+      queries: ["flu cases county"],
+      fields: [{ key: "headline", type: "string", max: 100 }],
+      rows: 3,
+      max_age_h: 24,
+      mode: "fixed",
+      steps: 10,
+      minutes: 6,
+    };
+    render(<ToolView payload={view({ ...base, change: "research", research })} />);
+    expect(screen.getByText(/No model picks a search/)).toBeTruthy();
+    expect(screen.getByText(/These searches leave the box, word for word/)).toBeTruthy();
+    expect(screen.getByText("flu cases county")).toBeTruthy();
+    expect(screen.queryByText(/10 steps/)).toBeNull();
+  });
+
+  it("says why a firewalled widget's searches wait even on the owner's own turn", async () => {
+    vi.spyOn(api, "widget").mockResolvedValue(state());
+    render(<ToolView payload={view({ ...base, reason: "firewalled" })} />);
+    expect(screen.getByText(/so they always wait for you/)).toBeTruthy();
+  });
+});

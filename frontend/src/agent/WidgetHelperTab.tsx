@@ -203,9 +203,12 @@ export function HelperTab({ state }: { state: WidgetCardState }): ReactNode {
         {helper.brief}
         <small className="wg-hsub">
           Each of up to {helper.rows} row{helper.rows === 1 ? "" : "s"}: {helper.shape}.
-          {helper.queries.length > 0 && (
-            <> Starts from {helper.queries.map((q) => `“${q}”`).join(", ")}.</>
-          )}
+          {helper.queries.length > 0 &&
+            (helper.mode === "fixed" ? (
+              <> Searches only {helper.queries.map((q) => `“${q}”`).join(", ")}, word for word.</>
+            ) : (
+              <> Starts from {helper.queries.map((q) => `“${q}”`).join(", ")}.</>
+            ))}
         </small>
       </p>
       <ScheduleRow state={state} />

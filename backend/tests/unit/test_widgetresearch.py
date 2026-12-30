@@ -38,10 +38,16 @@ def test_a_block_reads_and_round_trips() -> None:
     assert "3 rows of (headline, stance, move, rank, firm) into outlook.json" in got.words()
 
 
-def test_only_an_everyday_chat_gets_a_helper_for_now() -> None:
+def test_a_firewalled_widgets_helper_is_fixed_and_runs_only_its_queries() -> None:
     for domain in ("health", "finance", "location"):
-        with pytest.raises(ResearchError, match="isn't available"):
-            wr.parse(BLOCK, domain=domain)
+        # The default there is fixed: no model picks what leaves the box.
+        assert wr.parse(BLOCK, domain=domain).mode == "fixed"
+        with pytest.raises(ResearchError, match="mode fixed"):
+            wr.parse({**BLOCK, "mode": "agent"}, domain=domain)
+        with pytest.raises(ResearchError, match="needs 1 to 3 queries"):
+            wr.parse({**BLOCK, "queries": []}, domain=domain)
+    assert wr.parse(BLOCK, domain="general").mode == "agent"
+    assert wr.parse({**BLOCK, "mode": "fixed"}, domain="general").mode == "fixed"
 
 
 @pytest.mark.parametrize(
@@ -49,7 +55,7 @@ def test_only_an_everyday_chat_gets_a_helper_for_now() -> None:
     [
         ({"name": "outlook.txt"}, "ending .json"),
         ({"name": "meta.json"}, "ending .json"),
-        ({"mode": "fixed"}, "mode is agent"),
+        ({"mode": "deep"}, "mode is agent or fixed"),
         ({"brief": ""}, "brief of 1 to 400"),
         ({"brief": "x" * 401}, "brief of 1 to 400"),
         ({"queries": ["a", "b", "c", "d"]}, "up to 3"),
@@ -87,15 +93,17 @@ def test_the_fill_schema_requires_every_property_and_allows_null() -> None:
 
 def test_the_pages_are_the_web_tools_own_reach_once_each() -> None:
     steps = [
-        {"name": "web_search", "sources": [{"url": "https://a.com/1", "title": "One"}]},
-        {"name": "web_fetch", "sources": [{"url": "https://a.com/1", "title": "Again"}]},
-        {"name": "pad_read", "sources": [{"url": "https://b.com/x", "title": "Not web"}]},
-        {"name": "news", "sources": [{"url": "http://c.com/plain", "title": "Plain"}]},
-        {"name": "news", "sources": [{"url": "https://d.com/2", "title": "Two"}]},
+        {"name": "web_search", "web_sources": [{"url": "https://a.com/1", "title": "One"}]},
+        {"name": "web_fetch", "web_sources": [{"url": "https://a.com/1", "title": "Again"}]},
+        {"name": "pad_read", "web_sources": [{"url": "https://b.com/x", "title": "Not web"}]},
+        {"name": "news", "web_sources": [{"url": "http://c.com/plain", "title": "Plain"}]},
+        {"name": "news", "web_sources": [{"url": "https://d.com/2", "title": "Two"}]},
     ]
     got = wr.gathered(steps)
     assert [p.url for p in got] == ["https://a.com/1", "https://d.com/2"]
-    many = [{"name": "web_search", "sources": [{"url": f"https://e.com/{i}"} for i in range(60)]}]
+    many = [
+        {"name": "web_search", "web_sources": [{"url": f"https://e.com/{i}"} for i in range(60)]}
+    ]
     assert len(wr.gathered(many)) == wr.MAX_PAGES
 
 
@@ -262,3 +270,22 @@ def test_a_stored_block_parses_back_to_itself() -> None:
     }
     stored = wr.parse(long, domain="general").stored()
     assert wr.parse(stored, domain="general").stored() == stored
+
+
+def test_the_pages_are_read_from_a_real_turns_steps() -> None:
+    """Built through the accumulator a real run records with, so the shape can't drift from it:
+    a web tool's reach is its `web_sources`, never its (note) `sources`."""
+    from jbrain.agent.contracts import ToolCallEvent, ToolResultEvent, WebSource
+    from jbrain.agent.transcript_accumulator import TranscriptAccumulator
+
+    acc = TranscriptAccumulator()
+    acc.feed(ToolCallEvent(id="c1", name="web_search", arguments={"query": "nvda"}))
+    acc.feed(
+        ToolResultEvent(
+            tool_call_id="c1",
+            ok=True,
+            summary="2 hits",
+            web_sources=[WebSource(url="https://reuters.com/a", title="A")],
+        )
+    )
+    assert [p.url for p in wr.gathered(acc.tool_steps())] == ["https://reuters.com/a"]

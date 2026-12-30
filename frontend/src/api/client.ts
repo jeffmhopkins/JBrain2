@@ -261,6 +261,8 @@ export interface WidgetHelperLine {
   session_id: string | null;
   running: boolean;
   shape: string;
+  /** `fixed`: the box searches only `queries`, word for word; `agent`: a sub-agent searches. */
+  mode: "agent" | "fixed";
   queries: string[];
   rows: number;
   max_age_h: number;

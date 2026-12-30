@@ -2453,9 +2453,18 @@ async def test_a_helper_is_refused_where_it_cant_run_yet_or_the_box_is_full(
 
     repo.chat = health_chat  # type: ignore[method-assign]
     out = await tool({**base, "research": RESEARCH}, _ctx())
+    # A health widget's helper is fixed, and a fixed helper runs only its own queries.
     assert (
-        isinstance(out, ToolOutput) and out.result_brief == "refused" and "isn't available" in out
+        isinstance(out, ToolOutput)
+        and out.result_brief == "refused"
+        and "needs 1 to 3 queries" in out
     )
+    fixed = await tool({**base, "research": {**RESEARCH, "queries": ["flu cases county"]}}, _ctx())
+    # Even the owner's own clean turn shows a firewalled widget's searches on the card.
+    assert repo.saved[-1]["research"]["mode"] == "fixed"
+    assert repo.saved[-1]["outright"] is False
+    assert isinstance(fixed, ToolOutput) and fixed.view is not None
+    assert fixed.view.data["reason"] == "firewalled"
     repo = FakeRepo()
     repo.helper_count = 8  # type: ignore[attr-defined]
     full = await _tool(repo)({**base, "research": RESEARCH}, _ctx())

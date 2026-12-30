@@ -1677,6 +1677,16 @@ def build_widget_handlers(
             )
         except widgetresearch.ResearchError as exc:
             return ToolOutput(f"research: {exc}", result_brief="refused")
+        if (
+            domain != "general"
+            and research is not None
+            and research != (allowed.research if allowed is not None else None)
+        ):
+            # A firewalled widget's searches leave the box word for word: the owner sees them
+            # on the card every time, even when his own turn wrote them.
+            outright, firewalled = False, True
+        else:
+            firewalled = False
         if arguments.get("sources") and not holds_web(ctx):
             return ToolOutput(
                 "This chat has no internet, so a widget here takes no sources: save it without"
@@ -1784,7 +1794,10 @@ def build_widget_handlers(
                 result_brief="saved",
             )
         outside = ""
-        if owner_turn.get() and ctx.read_outside:
+        if firewalled and may_save(ctx):
+            reason = "firewalled"
+            why = "a health, finance or location widget's searches always wait for the owner"
+        elif owner_turn.get() and ctx.read_outside:
             reason, outside = "outside", outside_source(ctx.outside_reads)
             why = f"{outside}, so the owner confirms the addresses"
         else:

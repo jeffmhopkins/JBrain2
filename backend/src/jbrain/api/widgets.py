@@ -255,6 +255,8 @@ class HelperLine(BaseModel):
     # What each row holds, in the box's words ("headline: text, 100 characters at most; ..."),
     # and the block's other limits, for the Helper tab.
     shape: str = ""
+    # `fixed`: the box searches only `queries`, word for word; `agent`: a sub-agent searches.
+    mode: str = "agent"
     queries: list[str] = Field(default_factory=list)
     rows: int = 0
     max_age_h: int = 0
@@ -279,6 +281,7 @@ class HelperLine(BaseModel):
             session_id=w.research_session_id,
             running=is_researching(w.id) if running is None else running,
             shape=widgetresearch.shape_words(spec),
+            mode=spec.mode,
             queries=list(spec.queries),
             rows=spec.rows,
             max_age_h=spec.max_age_h,

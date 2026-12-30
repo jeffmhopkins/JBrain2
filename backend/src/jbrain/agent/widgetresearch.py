@@ -29,7 +29,7 @@ from urllib.parse import urlsplit
 
 from jbrain.agent.url_provenance import names_a_site
 
-MODES: Final = ("agent",)
+MODES: Final = ("agent", "fixed")
 MAX_HELPERS: Final = 8
 MAX_QUERIES: Final = 3
 QUERY_CHARS: Final = 120
@@ -157,17 +157,19 @@ def _field(raw: object) -> Field:
 
 
 def parse(raw: object, *, domain: str) -> Research:
-    """A block from a save. Only a `general` chat's widget gets one in W2b."""
+    """A block from a save. A `general` chat's widget gets `agent` by default; every other
+    domain gets only `fixed`, whose approved queries are the only words that leave the box."""
     if not isinstance(raw, Mapping):
         raise ResearchError("research is an object: name, brief, fields, and optional queries.")
-    if domain != "general":
-        raise ResearchError(
-            "a research helper isn't available for a health, finance or location widget yet:"
-            " those get one that runs only searches the owner approves word for word."
-        )
-    mode = str(raw.get("mode") or "agent").strip().lower()
+    general = domain == "general"
+    mode = str(raw.get("mode") or ("agent" if general else "fixed")).strip().lower()
     if mode not in MODES:
-        raise ResearchError("research mode is agent for now.")
+        raise ResearchError("research mode is agent or fixed.")
+    if mode == "agent" and not general:
+        raise ResearchError(
+            "a health, finance or location widget's helper is mode fixed: the box runs only the"
+            " queries the owner approves word for word, and no model picks what to search."
+        )
     name = str(raw.get("name") or "").strip().lower()
     if not _NAME_RE.fullmatch(name) or name in ("meta.json", "controls.json", "widget.json"):
         raise ResearchError(
@@ -181,6 +183,8 @@ def parse(raw: object, *, domain: str) -> Research:
     if not isinstance(given, list) or len(given) > MAX_QUERIES:
         raise ResearchError(f"research takes up to {MAX_QUERIES} starting queries.")
     queries = tuple(dict.fromkeys(_line(q, QUERY_CHARS) for q in given if _line(q, 1)))
+    if mode == "fixed" and not queries:
+        raise ResearchError("a fixed helper needs 1 to 3 queries: they are all it searches.")
     _plain(brief, "research's brief")
     for q in queries:
         _plain(q, "a research query")
@@ -269,9 +273,11 @@ def gathered(steps: Sequence[Mapping[str, Any]]) -> list[Page]:
     for step in steps:
         if step.get("name") not in _WEB_TOOLS:
             continue
-        for src in step.get("sources") or ():
+        # A web tool's reach is its `web_sources` (`TranscriptAccumulator`); its `sources` are
+        # note cards, which a web tool leaves empty.
+        for src in step.get("web_sources") or ():
             url = str(src.get("url") or "") if isinstance(src, Mapping) else ""
-            if url.startswith("https://") and url not in out:
+            if url.lower().startswith("https://") and url not in out:
                 out[url] = Page(url, _line(src.get("title"), 160))
             if len(out) >= MAX_PAGES:
                 return list(out.values())

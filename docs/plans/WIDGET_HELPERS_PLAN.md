@@ -1,6 +1,6 @@
 # Widget helpers: a widget with its own sub-agent that researches and builds for it
 
-> **Status:** In progress · **Last verified:** 2026-12-30 · **Waves:** W1✅ W2✅ (W2a✅ W2b✅ W2c✅) W3◻️ W4◻️ W5◻️
+> **Status:** In progress · **Last verified:** 2026-12-30 · **Waves:** W1✅ W2✅ (W2a✅ W2b✅ W2c✅) W3 (W3a✅ W3b◻️ W3c◻️) W4◻️ W5◻️
 
 The owner asked on 2026-12-30: "a widget might be able to include a sub agent task... so it can
 research and do things for the widget", then for a dedicated agent to research "the best way to
@@ -146,6 +146,19 @@ the last result's rows and cited hosts as plain text, the next run, **Update now
 runs (`GET /api/agent/widgets/{id}/research/runs`) and **Remove helper**
 (`DELETE /api/agent/widgets/{id}/research`, the owner's own route, so it goes at once with its
 chat). The ask card's helper block landed with W2b.
+
+**As built in W3a** (`agent/widgetgather.py`): `fixed` mode is the default and the only mode in
+a health, finance or location chat, and an opt-in for an everyday one; a fixed block needs 1 to 3
+queries. Each run the box news-searches every query word for word (the web when the day's news is
+empty), takes the top 3 https hits per query once each, and opens them to text within 40k
+characters; no model chooses a query or a page. The run is recorded in the helper's chat like an
+`agent` run (its `web_fetch` steps are the record of its reach), and a firewalled widget's fill is
+`local_only`. The ask card says *No model picks a search* and *These searches leave the box, word
+for word*. A firewalled widget's helper is always asked on the card, even from the owner's own
+clean turn, and its helper chat is remade when the widget's chat is re-scoped. The queries reach
+the box's search engines (SearXNG, and its hosted fallbacks when it comes back thin) and nothing
+else. A block's literal `pages` are not built yet. Both modes read a run's reach from each web
+step's `web_sources`.
 
 Order: W2 builds schedules and `agent` mode for `general` widgets (the owner's default); W3
 adds `fixed` mode, which is what health, finance and location widgets get, and the copies.
