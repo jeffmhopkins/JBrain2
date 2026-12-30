@@ -643,7 +643,7 @@ async def minecraft_bot_routine_start(
     request.state.debug_detail = f"minecraft bot routine {body.hours}h"
     await mc_bot.bot_world(settings)
     try:
-        return _brain(request).start_routine(body.hours, alone=body.alone)
+        return await _brain(request).start_routine(body.hours, alone=body.alone)
     except botbrain.GoalRefused as exc:
         raise HTTPException(exc.status, exc.why) from exc
 

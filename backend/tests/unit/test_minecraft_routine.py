@@ -76,11 +76,18 @@ def test_by_day_it_mines_from_home_each_way_then_from_sites_further_out() -> Non
 
 def test_ores_a_mine_saw_are_dug_to_before_the_next_mine() -> None:
     st = r.State()
-    step = r.Step("strip_mine")
+    step = r.Step("strip_mine", start={"x": 1, "y": 30, "z": 20})
     ores = [
         {"block": "iron_ore", "at": {"x": 1, "y": 20, "z": 2}},
         {"block": "copper_ore", "at": {"x": 2, "y": 20, "z": 2}},
         {"block": "coal_ore", "at": {"x": 3, "y": 20, "z": 2}},
+        # Past the pack's reach from the mine's start: across, down, up, steep, beneath.
+        {"block": "iron_ore", "at": {"x": 26, "y": 20, "z": 20}},
+        {"block": "iron_ore", "at": {"x": 1, "y": -19, "z": 22}},
+        {"block": "iron_ore", "at": {"x": 1, "y": 39, "z": 2}},
+        {"block": "iron_ore", "at": {"x": 2, "y": 33, "z": 21}},
+        {"block": "iron_ore", "at": {"x": 1, "y": 28, "z": 20}},
+        {"block": "gold_ore", "at": "nowhere"},
     ]
     r.learn(step, {"status": "done", "outcome": "finished", "broken": 90, "ores": ores}, st)
     assert (st.mines, st.blocks) == (1, 90)
@@ -89,6 +96,10 @@ def test_ores_a_mine_saw_are_dug_to_before_the_next_mine() -> None:
     assert (nxt.verb, nxt.args) == ("mine_to", {"x": 1, "y": 20, "z": 2})
     r.learn(nxt, {"status": "done", "reached": True, "broken": 12}, st)
     assert (st.ores_dug, st.blocks, len(st.ores)) == (1, 102, 1)
+    # One the pack still won't plan is skipped, never a fault.
+    r.learn(nxt, {"status": "refused", "why": "protected"}, st)
+    assert (st.fails, len(st.ores)) == (0, 0)
+    st.ores = [ores[2]]
     r.learn(nxt, {"status": "done", "outcome": "inventory full", "broken": 3}, st)
     assert st.full and st.ores == []
 
@@ -105,8 +116,14 @@ def test_dusk_sends_it_home_to_put_things_away_and_night_to_bed() -> None:
     step = r.decide(obs(time=NIGHT), st)
     assert step.verb == "sleep"
     # A mob about: waited out, never counted as a failure.
-    r.learn(step, {"status": "refused", "why": "a hostile mob is near"}, st)
+    r.learn(step, {"status": "refused", "why": "a hostile mob is within 8 blocks"}, st)
     assert (st.fails, st.pause) == (0, True)
+    r.learn(step, {"status": "failed", "why": "the night goes on: players still up"}, st)
+    assert (st.fails, st.pause) == (0, True)
+    # A bed that won't work is a fault: it stops in time, never tries all night.
+    st.pause = False
+    r.learn(step, {"status": "failed", "why": "the game didn't let it sleep"}, st)
+    assert (st.fails, st.pause) == (1, True)
     r.learn(step, {"status": "done", "outcome": "slept", "skipped": True}, st)
     assert not st.stored_tonight
     # No chest at home: straight to bed.
@@ -115,18 +132,47 @@ def test_dusk_sends_it_home_to_put_things_away_and_night_to_bed() -> None:
     )
 
 
-def test_a_full_inventory_or_a_death_goes_home_to_put_away_then_mines_again() -> None:
-    st = r.State()
-    r.learn(r.Step("strip_mine"), {"status": "done", "outcome": "inventory full"}, st)
-    assert st.full
+def test_a_full_inventory_goes_home_to_put_away_then_mines_again() -> None:
+    st = r.State(stored_tonight=True)
+    r.learn(r.Step("strip_mine"), {"status": "done", "outcome": "inventory full", "broken": 9}, st)
+    assert st.full and not st.halt
     assert r.decide(obs(pos={"x": 150.0, "y": 30, "z": 150.0}), st).verb == "go_to"
+    # Full is a putting away, whatever was put away tonight.
+    st.stored_tonight = True
     step = r.decide(obs(), st)
     assert step.verb == "deposit"
-    r.learn(step, {"status": "failed", "why": "the chest is full"}, st)
+    r.learn(step, {"status": "done"}, st)
     assert not st.full
     assert r.decide(obs(), st).verb == "strip_mine"
+
+
+def test_full_chests_or_no_chest_stop_it_rather_than_loop() -> None:
+    st = r.State(full=True)
+    r.learn(r.Step("deposit"), {"status": "failed", "why": "the chest is full"}, st)
+    assert r.decide(obs(), st) == r.Step(
+        "stop", why="the chests are full: give the home another chest"
+    )
+    # A deposit that failed another way, and the pack still full: stopped at the next mine.
+    st = r.State()
+    r.learn(r.Step("strip_mine"), {"status": "done", "outcome": "inventory full", "broken": 0}, st)
+    assert r.decide(obs(), st).verb == "stop"
+    st = r.State(full=True)
+    assert r.decide(obs(home={"bed": [100, 64, 200], "chests": 0}), st) == r.Step(
+        "stop", why="the pack is full and the home has no chest"
+    )
+
+
+def test_a_death_respawns_and_a_walk_home_leaves_the_site() -> None:
+    st = r.State(mines=5, at_site=1)
     r.learn(r.Step("respawn"), {"status": "done"}, st)
-    assert (st.deaths, st.full) == (1, True)
+    assert (st.deaths, st.full, st.at_site) == (1, False, -1)
+    # Back at the bed with nothing: the pickaxe rule goes for one.
+    assert r.decide(obs(inv={}), st).verb == "withdraw"
+    st = r.State(mines=5, at_site=1)
+    r.learn(r.Step("go_to", {"x": 100.5, "z": 200.5}), {"status": "done"}, st)
+    assert st.at_site == -1
+    step = r.decide(obs(), st)
+    assert (step.verb, step.site) == ("go_to", 1)
 
 
 def test_without_a_pickaxe_it_takes_one_from_its_chest_or_makes_one() -> None:
@@ -253,3 +299,12 @@ async def test_a_bug_in_a_step_ends_the_routine_and_says_so() -> None:
     run.start(1, alone=True)
     await run.wait()
     assert run.stopped_why.startswith("failed: KeyError")
+
+
+async def test_a_sidecar_that_wont_answer_stops_it_with_the_reason_not_no_home() -> None:
+    body = Body([{"unseen": "the minecraft service is restarting"}])
+    run = body.routine()
+    run.start(1, alone=True)
+    await run.wait()
+    assert run.stopped_why == "observe failed 3 times: the minecraft service is restarting"
+    assert body.sent == [] and body.slept == [r.IDLE_S, r.IDLE_S]

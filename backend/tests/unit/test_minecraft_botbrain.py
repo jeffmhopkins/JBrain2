@@ -1307,7 +1307,7 @@ async def test_a_looks_text_carries_its_data(wrapper: Wrapper) -> None:
 async def test_the_routine_runs_on_the_bots_body_and_never_beside_a_goal(wrapper: Wrapper) -> None:
     brain, _ = _brain(RecordingExecutor())
     # The fake's bot has no home: the routine reads it, says why, and ends.
-    got = brain.start_routine(1, alone=True)
+    got = await brain.start_routine(1, alone=True)
     assert got["running"] is True and got["alone"] is True
     with pytest.raises(botbrain.GoalRefused) as exc:
         await brain.start("get wood")
@@ -1316,12 +1316,12 @@ async def test_the_routine_runs_on_the_bots_body_and_never_beside_a_goal(wrapper
     assert brain.routine.stopped_why == "the bot has no home: place it a bed first"
     assert wrapper.verbs() == ["observe"]
     with pytest.raises(botbrain.GoalRefused) as exc:
-        brain.start_routine(30, alone=True)
+        await brain.start_routine(30, alone=True)
     assert exc.value.status == 422
     # A goal running: the routine waits for it.
     await brain.start("get wood")
     with pytest.raises(botbrain.GoalRefused) as exc:
-        brain.start_routine(1, alone=True)
+        await brain.start_routine(1, alone=True)
     assert exc.value.status == 409
     await brain.wait()
 
@@ -1371,3 +1371,30 @@ async def test_the_routine_routes_start_read_and_stop_it(wrapper: Wrapper) -> No
     assert "stop" in wrapper.verbs()
     read = await dm.minecraft_bot_routine(req, None)  # type: ignore[arg-type]
     assert read == stopped
+
+
+async def test_a_routine_never_starts_while_a_goal_is_starting(wrapper: Wrapper) -> None:
+    brain, _ = _brain(RecordingExecutor())
+    # A goal mid-start holds the lock and has no task yet: the routine waits for it.
+    async with brain._lock:
+        pending = asyncio.create_task(brain.start_routine(1, alone=True))
+        await asyncio.sleep(0)
+        assert not pending.done() and not brain.routine.running()
+    await pending
+    brain.routine.cancel()
+    await brain.routine.wait()
+
+
+async def test_a_sidecar_blip_is_a_failed_routine_step_and_an_unseen_observe(
+    wrapper: Wrapper, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    brain, _ = _brain(RecordingExecutor())
+
+    async def blip(*_a: Any, **_k: Any) -> Any:
+        raise httpx.ConnectError("refused")
+
+    monkeypatch.setattr(botbrain, "run_verb", blip)
+    got = await brain._routine_send("strip_mine", {})
+    assert got["status"] == "failed" and got["why"].startswith("the sidecar didn't answer")
+    seen = await brain._routine_observe()
+    assert seen["unseen"].startswith("the sidecar didn't answer")

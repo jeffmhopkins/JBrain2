@@ -80,8 +80,10 @@ GOAL_MAX_CHARS = 300
 SAYS_PER_GOAL = 5
 # Each poll waits at most this long, under the wrapper's 20 s cap and the client's 30 s.
 POLL_WAIT_S = 15.0
-# The longest one routine verb may run (a strip mine's 15 minutes and its walk home).
-ROUTINE_VERB_S = 20 * 60.0
+# The longest one routine verb may run: a strip mine's 15 minutes and then its walk home,
+# which the pack times at 8 s a spot and a full plan's 150-odd spots make 20 more. Cut
+# short, the body would be left stopped underground.
+ROUTINE_VERB_S = 40 * 60.0
 # The hard backstop on top of the goal's own deadline, for a wrapper call that hangs.
 GOAL_GRACE_S = 60.0
 STEP_LOG_KEPT = 120
@@ -796,7 +798,9 @@ class BotBrain:
         self.stitching: asyncio.Task[None] | None = None
         # The standing routine (§B2b): code, not the model, on the same body as a goal,
         # so the two never run at once.
-        self.routine = routine.Routine(self._routine_send, self._routine_observe, self._anyone_on)
+        self.routine = routine.Routine(
+            self._routine_send, self._routine_observe, self._anyone_on, clock=clock
+        )
 
     def _routine_goal(self) -> Goal:
         return Goal(
@@ -810,26 +814,35 @@ class BotBrain:
             )
         except HTTPException as exc:
             return {"status": "failed", "why": str(exc.detail)[:200]}
+        except (httpx.HTTPError, ValueError) as exc:
+            # A sidecar blip is one failed step: the routine's fail count decides, so a
+            # 24-hour run outlasts it.
+            return {"status": "failed", "why": f"the sidecar didn't answer: {exc!r}"[:200]}
         return answer
 
     async def _routine_observe(self) -> dict[str, Any]:
         answer = await self._routine_send("observe", {})
+        if answer.get("status") != "done":
+            return {"unseen": answer.get("why") or answer.get("status") or "no answer"}
         obs = answer.get("obs")
         return {**(obs if isinstance(obs, dict) else {}), "dead": bool(answer.get("dead"))}
 
     async def _anyone_on(self) -> bool:
         return bool(await real_players(self._settings))
 
-    def start_routine(self, hours: float, *, alone: bool) -> dict[str, Any]:
+    async def start_routine(self, hours: float, *, alone: bool) -> dict[str, Any]:
         """Start the routine. GoalRefused while a goal runs, or it already does."""
-        if self.busy():
-            raise GoalRefused(409, "a goal is running; the routine starts after it")
-        try:
-            self.routine.start(hours, alone=alone)
-        except RuntimeError as exc:
-            raise GoalRefused(409, str(exc)) from exc
-        except ValueError as exc:
-            raise GoalRefused(422, str(exc)) from exc
+        # Under the goal's lock: a goal mid-start (awaiting its session) has no task yet,
+        # so `busy()` alone would let both drive the body.
+        async with self._lock:
+            if self.busy():
+                raise GoalRefused(409, "a goal is running; the routine starts after it")
+            try:
+                self.routine.start(hours, alone=alone)
+            except RuntimeError as exc:
+                raise GoalRefused(409, str(exc)) from exc
+            except ValueError as exc:
+                raise GoalRefused(422, str(exc)) from exc
         return self.routine.status()
 
     def busy(self) -> bool:

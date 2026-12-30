@@ -1025,8 +1025,10 @@ sleep in a bed at all.
   From dusk it walks home, puts all but its kit in the chests and sleeps through the night,
   waiting at home if a player is still up. It gets a stone pickaxe from a chest or crafts
   one when its own breaks, respawns after a death, and stops (with why) when a verb fails
-  three times in a row, when it has no home, or when its hours run out, home with things
-  put away. The "work while nobody's on" switch is `alone`: off, it pauses while no player
+  three times in a row, when it has no home, when the chests are full (or there are none
+  and the pack is), or when its hours run out, home with things put away. An ore past
+  `mine_to`'s reach from the mine's start is never a trip. The observation keeps the
+  bot's tools when it trims a long bag, so the loop never thinks its pickaxe gone. The "work while nobody's on" switch is `alone`: off, it pauses while no player
   is online. One routine at a time, never beside a goal. The debug API starts it for a
   quarter hour to 24 hours (`/minecraft/bot/routine`).
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
