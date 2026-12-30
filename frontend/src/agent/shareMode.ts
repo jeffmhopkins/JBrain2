@@ -26,6 +26,8 @@ export const SHARE_WITHHELD_VIEWS: ReadonlyMap<string, string> = new Map([
   ["pronunciation_picker", "Pronunciation not included in shared chats"],
   ["pronunciation_saved", "Pronunciation not included in shared chats"],
   ["pronunciation_removed", "Pronunciation not included in shared chats"],
+  ["puppet_cast", "Puppets not included in shared chats"],
+  ["puppet_draft", "Puppet not included in shared chats"],
   ["transcript", "Recording not included in shared chats"],
   ["video_analysis", "Video not included in shared chats"],
   ["location_map", "Map not included in shared chats"],

@@ -1,6 +1,6 @@
 # JBrain2 — Assistant
 
-> **Status:** Living · **Last verified:** 2026-12-29
+> **Status:** Living · **Last verified:** 2026-12-30
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/ASSISTANT.md`; later ones are in git.
 
@@ -1395,8 +1395,11 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   the chat's current manifest: none of the tools takes a blob sha from the model.
   Beside them, **`puppets`** lists the cartoon characters a video can put on screen talking
   (Tinker Tom and Scout, then the owner's kept ones) and **`generate_puppet`** draws a new one
-  from words as a draft, both data only (`agent/puppettools.py`, `PUPPETS_PLAN.md` §4;
-  `puppets keep=true` keeps a draft the owner wants past its day); a
+  from words as a draft (`agent/puppettools.py`, `PUPPETS_PLAN.md` §4; `puppets keep=true`
+  keeps a draft the owner wants past its day). `puppets show=true` posts the cast as the
+  `puppet_cast` card (default false: data only), and `generate_puppet` posts the drawing
+  talking as `puppet_draft`, with Keep and Try again (default true; `show=false` is data
+  only); a
   saved puppet's id goes into `make_video`'s presenter or puppet recipe and `check_video`'s
   presenter.
   Its URL-sourced

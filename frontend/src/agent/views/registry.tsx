@@ -93,6 +93,7 @@ import {
   PronunciationRemovedCard,
   PronunciationSavedCard,
 } from "./pronunciationCard";
+import { PuppetCastCard, PuppetDraftCard } from "./puppetCard";
 import { SavedFileCard } from "./savedFileCard";
 import { GeneratedVideoCard } from "./videoCard";
 
@@ -4683,6 +4684,9 @@ const REGISTRY: Record<string, (props: ViewProps) => ReactNode> = {
   pronunciation_picker: PronunciationPickerCard,
   pronunciation_saved: PronunciationSavedCard,
   pronunciation_removed: PronunciationRemovedCard,
+  // jerv's puppets: the cast, and a new drawing talking with Keep (puppetCard.tsx).
+  puppet_cast: PuppetCastCard,
+  puppet_draft: PuppetDraftCard,
   transcript: Transcript,
   video_analysis: VideoAnalysisView,
   task_status: TaskStatusView,

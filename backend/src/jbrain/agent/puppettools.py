@@ -5,10 +5,14 @@ screen talking (docs/plans/PUPPETS_PLAN.md §4).
 drafts when asked. `generate_puppet` draws a new one from words through the same generator
 as the Puppets screen and saves it as a draft, so its id goes straight into `make_video`'s
 `presenter` or `puppet` recipe without the owner keeping it first. A draft goes a day after
-it was drawn; `puppets keep=true` keeps one when the owner says to, which until the Puppets
-screen lands (P3) is the only way to keep one. Both return data only:
-neither posts a card yet. When one gains a card it comes with a `show` switch, so jerv can
-still read the data without putting anything in the chat (the project's rule).
+it was drawn; `puppets keep=true` keeps one when the owner says to, as does the card's Keep.
+
+Each can post a card: `puppets show=true` the cast as a strip of thumbnails that talk when
+tapped (`puppet_cast`), and `generate_puppet` the new drawing talking with Keep and Try
+again (`puppet_draft`, on by default, since the owner asked to see a new character). Either
+with `show=false` is data only, so jerv can read the cast without putting anything in the
+chat (the project's rule). A card carries ids only and reads each puppet fresh, so one
+reopened after a draft was swept says so instead of drawing what is gone.
 
 Every failure is a sentence for the model.
 """
@@ -19,6 +23,7 @@ from typing import TYPE_CHECKING, Any
 
 import structlog
 
+from jbrain.agent.contracts import ViewPayload
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.video import puppet_store, puppets
 from jbrain.video.puppet_gen import WORDS_MAX, DrawError, draw
@@ -54,6 +59,10 @@ _USE = (
 )
 
 
+def _cast_view(ids: list[str], focus: str | None = None) -> ViewPayload:
+    return ViewPayload(view="puppet_cast", data={"ids": ids, "focus": focus})
+
+
 def build_puppet_handlers(
     *,
     maker: async_sessionmaker[AsyncSession],
@@ -74,6 +83,7 @@ def build_puppet_handlers(
     async def puppets_tool(arguments: dict[str, Any], ctx: ToolContext) -> ToolOutput | str:
         wanted = str(arguments.get("puppet_id") or "").strip()
         keep = arguments.get("keep") is True
+        show = arguments.get("show") is True
         if keep and not wanted:
             return "keep goes with a puppet_id: the draft to keep."
         if keep:
@@ -102,11 +112,17 @@ def build_puppet_handlers(
                 if isinstance(found, puppets.Puppet)
                 else _stored_line(found)
             )
-            return ToolOutput(f"{line}\n{_USE}", result_brief="1 puppet")
+            key = found.key if isinstance(found, puppets.Puppet) else found.puppet.key
+            return ToolOutput(
+                f"{line}\n{_USE}",
+                view=_cast_view([key], key) if show else None,
+                result_brief="1 puppet",
+            )
         drafts = arguments.get("drafts") is True
         mine = await saved.list(ctx.session, drafts=drafts)
         lines = [_line(p, kind="built in") for p in puppets.builtins().values()]
         lines += [_stored_line(p) for p in mine]
+        ids = [*puppets.builtins(), *(p.puppet.key for p in mine)]
         note = (
             " Drafts are swept a day after they were drawn unless kept: when the owner says to"
             " keep one, call puppets with its puppet_id and keep=true."
@@ -114,7 +130,9 @@ def build_puppet_handlers(
             else " Pass drafts=true for the day's unkept drawings too."
         )
         return ToolOutput(
-            "\n".join(lines) + f"\n{_USE}{note}", result_brief=f"{len(lines)} puppets"
+            "\n".join(lines) + f"\n{_USE}{note}",
+            view=_cast_view(ids) if show else None,
+            result_brief=f"{len(lines)} puppets",
         )
 
     async def generate_puppet_tool(arguments: dict[str, Any], ctx: ToolContext) -> ToolOutput | str:
@@ -145,10 +163,23 @@ def build_puppet_handlers(
         except Exception as exc:  # noqa: BLE001 - the router's typed refusals and faults alike
             log.warning("puppets.tool_draw_failed", error=type(exc).__name__)
             return "The model could not draw it; nothing was saved. Try again, or other words."
+        shown = arguments.get("show") is not False
+        keeping = (
+            "The card shows it talking with Keep and Try again; the owner's Keep keeps it, or"
+            " when they say so in words, call puppets with its puppet_id and keep=true."
+            if shown
+            else "Ask the owner whether to keep it, and when they say so, call puppets with its"
+            " puppet_id and keep=true."
+        )
         return ToolOutput(
             f"Drew a draft puppet:\n{_stored_line(stored)}\n{_USE} It is a draft, swept a day"
-            " after it was drawn: ask the owner whether to keep it, and when they say so, call"
-            " puppets with its puppet_id and keep=true.",
+            f" after it was drawn. {keeping}",
+            view=ViewPayload(
+                view="puppet_draft",
+                data={"id": stored.puppet.key, "words": words.strip()[:WORDS_MAX]},
+            )
+            if shown
+            else None,
             result_brief=stored.puppet.name,
         )
 

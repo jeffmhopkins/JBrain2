@@ -1,6 +1,6 @@
 # JBrain2 — GUI Design System
 
-> **Status:** Living · **Last verified:** 2026-12-29
+> **Status:** Living · **Last verified:** 2026-12-30
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/DESIGN.md`; later ones are in git.
 
@@ -5186,6 +5186,23 @@ The Chats row no longer carries a plan badge (owner 2026-12-24); its pill slot i
 who started a chat the box began (`.stat.made-by`, from `SessionOut.origin`: task →
 "scheduled", camera_alert → "camera", tool_review → "review", debug → "debug"; the owner's own
 chats and the Watch chat get none).
+
+### `puppet_cast` and `puppet_draft` tool-views
+
+jerv's `puppets` (with `show=true`) and `generate_puppet` (shown by default) post the Puppets
+screen's parts in a chat card (`agent/views/puppetCard.tsx`, DESIGN "Puppets"). Data-only
+slots: `puppet_cast` `{ids, focus}`, `puppet_draft` `{id, words}`. Each card reads its puppets
+fresh on mount, so one reopened after a draft was swept says the drawing is gone.
+
+- **`puppet_cast`**: a short stage with the focused puppet (or the first), its name, Locked or
+  Draft, and a play button that has it say its name; under it the strip, when there is more
+  than one, where a tap switches the stage.
+- **`puppet_draft`**: the drawing on the stage with **New** (violet) and play, then **Keep**,
+  which is the save through the Puppets screen's route and turns the badge to Kept. While the
+  card's turn is the chat's last, **Try again** sends *Try again: draw another puppet from
+  "…"* as the owner's next message.
+- Every stage takes a key of its own, because a chat can show Tom on several cards and the
+  driver finds parts by id. Playing claims the chat's one shared player.
 
 ### `pronunciation_picker` tool-view
 
