@@ -69,6 +69,8 @@ INTERRUPTS_MAX = 10
 # Deaths in one run that stop it: a place where mobs keep killing it (the third box
 # trial, 2026-12-30, died three times in two minutes) is no place to work.
 DEATHS_MAX = 4
+# The most walks in a row: a day's longest run is a few (to the site, home, the chest).
+WALKS_MAX = 12
 # A bed this far from the one the run began with is another home, not the same one put
 # back: an older bed of the bot's, found once a blast took the newest (the box,
 # 2026-12-30: it walked 200 blocks to one at night and died on the way, four times).
@@ -116,6 +118,9 @@ class State:
     # Reflexes that cut a verb short since the last one done: one that fires every verb
     # (eating that fails, a creeper that follows) would otherwise loop for hours.
     interrupts: int = 0
+    # Walks in a row with nothing else between: a policy that sends it back and forth
+    # never fails a step, so this is what stops it.
+    walks: int = 0
     # Set when a dig cut short underground kept its stair out: the bot retraces it with
     # leave_mine before any walk, which can't climb a stair (the box, 2026-12-30).
     leave: bool = False
@@ -263,6 +268,14 @@ def decide(obs: dict[str, Any], st: State, *, winding_down: bool = False) -> Ste
         return Step("stop", why="no pickaxe, and nothing to make one with")
     if st.ores:
         back = st.ores_from
+        ore = st.ores[0]
+        if not _trip_fits(tick, back, ore.get("at")):
+            # Out and back by dusk or not at all, judged before the walk to the mine: a
+            # walk there then home again was a loop all afternoon (trial 8, 2026-12-30).
+            # Kept for the morning, whose first step walks back to this mine's start.
+            if not at_home:
+                return go_home
+            return Step("wait", why="too late in the day for an ore trip")
         if back is not None and _dist(pos, [back["x"], 0, back["z"]]) > HOME_NEAR:
             # Run off (a flee): the ores' reach was judged from the mine's start.
             return Step(
@@ -270,13 +283,6 @@ def decide(obs: dict[str, Any], st: State, *, winding_down: bool = False) -> Ste
                 {"x": back["x"] + 0.5, "y": back["y"], "z": back["z"] + 0.5},
                 why=BACK_TO_MINE,
             )
-        ore = st.ores[0]
-        if not _trip_fits(tick, back, ore.get("at")):
-            # Out and back by dusk or not at all: kept for the morning, whose first step
-            # walks back to this mine's start.
-            if not at_home:
-                return go_home
-            return Step("wait", why="too late in the day for an ore trip")
         return Step("mine_to", dict(ore["at"]))
     if mine_length(tick, max(0, min(STAIRS_MAX, int(pos["y"]) - MINE_Y))) < MINE_LENGTH_MIN:
         # Judged before the walk to the site: a mine too late to start is no reason to go.
@@ -355,6 +361,11 @@ def learn(step: Step, answer: dict[str, Any], st: State) -> None:
     status = answer.get("status")
     outcome = str(answer.get("outcome") or answer.get("why") or "")
     st.last_verb = step.verb
+    st.walks = st.walks + 1 if step.verb == "go_to" else 0
+    if st.walks >= WALKS_MAX:
+        st.halt = (
+            f"it walked {st.walks} times in a row and did nothing else: {step.why or step.args}"
+        )
     if step.verb == "hole_up":
         if outcome.startswith("busy with"):
             # A reflex still running: the hole is as it was, and it's sent again.

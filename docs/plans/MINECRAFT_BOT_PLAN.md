@@ -1119,6 +1119,15 @@ sleep in a bed at all.
     back included), none under 8 blocks starts (the bot goes home and waits instead), and
     an ore trip that would not be back by dusk waits for the morning, and nothing is
     decided while the bot is busy (the observation's `running`).
+  - Eighth trial (same day, a new home again, as a creeper had taken the seventh's bed):
+    two full nights at home, slept both, and 899 blocks over four mines and two ore trips.
+    On the third day zombies killed it twice, one down an ore trip at y 29, and with its
+    spare pickaxes lost the routine stopped ("no pickaxe"). Between the deaths it walked
+    back and forth between the mine's start and home: an ore trip too late in the day was
+    judged after the walk to the mine, so it walked there, found it late, and went home,
+    over and over. The trip is now judged first, and twelve walks in a row with nothing
+    else between stop the routine. Fighting back underground and picking up its own
+    drops are the gaps left.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the
