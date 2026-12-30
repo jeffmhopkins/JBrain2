@@ -674,3 +674,11 @@ def test_the_jobs_list_is_its_own_route_not_a_puppet_named_jobs() -> None:
     (listed,) = out.json()["jobs"]
     # The list names the puppet; its rig is the single job's to send.
     assert listed["puppet"] == {"id": "x", "name": "Banjo"} and listed["words"] == "a black lab"
+
+
+def test_a_change_drawing_names_the_puppet_it_redraws() -> None:
+    from jbrain.api.puppets import DrawJob
+
+    # A screen picking a running change back up needs its base to try the change again.
+    assert DrawJob(id="j", words="the collar", start_from="tom").out()["start_from"] == "tom"
+    assert DrawJob(id="j", words="a black lab").out()["start_from"] == ""

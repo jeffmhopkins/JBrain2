@@ -1,6 +1,6 @@
 # Talking puppets — build plan
 
-> **Status:** In progress · **Last verified:** 2026-12-30 (the screen keeps drafts and tries; the thinking streams) · **Waves:** P0✅ P1✅ P2🟡 P3✅ P4◻️
+> **Status:** In progress · **Last verified:** 2026-12-30 (jerv can look at a puppet it drew and rename it) · **Waves:** P0✅ P1✅ P2🟡 P3✅ P4◻️
 
 The owner wants a character that speaks the owner's narration in the videos Jerv makes, and asked
 for a puppet look over a lifelike talking head (2026-12-29: "a puppet might be the best
@@ -156,7 +156,12 @@ a test until the owner has tried it.
   the `puppet_cast` card (a stage and a strip that talk on a tap; default false), and
   `generate_puppet` posts the drawing talking as `puppet_draft`, with Keep and Try again
   (default true, since the owner asked to see a new character). `show=false` is data only,
-  per the project rule.
+  per the project rule. `puppets look=true` renders one puppet on the screen's stage
+  through the egress-free htmlrender sidecar, so Jerv can judge a drawing it made and redraw
+  it with `start_from` until it is right; the picture goes to a model that sees, and a
+  separate vision read in words to one that cannot. `puppets name` renames a saved one, so
+  Jerv can name a puppet it drew for a video (owner, 2026-12-30: "iterate and view the
+  puppet until it's happy").
   Both go to Jerv, not to the panel or GrowBot personas, and only where videos are made.
 - **In videos.** `make_video`'s slideshow, parallax and chart_story recipes (the ones that play
   narration; a title card plays none) take
@@ -204,6 +209,8 @@ a test until the owner has tried it.
   (`live.watching` into the job), and keeps the last tries with their thinking and errors
   (`GET /api/puppets/jobs`, in memory until a restart). The measurement runs from a debug
   token through `POST /api/debug/puppets/draw` (`debug-connect.sh puppet-draw`).
+  The screen's **What should change?** line redraws the shown puppet from the owner's words
+  through the same `start_from` path jerv's `generate_puppet` already had.
 - **P4 — picture mode.** The `edit_image` path as a test switch on the screen.
 
 ## 6. Risks

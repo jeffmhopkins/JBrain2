@@ -1,12 +1,21 @@
 // Puppets — the talking presenters a video can put on screen (docs/plans/PUPPETS_PLAN.md P3,
 // mock docs/mocks/puppets/e-generate). One screen: the puppet on top, a box to say what new
 // one you want, then Keep or Try again. Under the puppet, a line to make it say, so how a
-// puppet talks is checked here before a video spends minutes rendering it.
+// puppet talks is checked here before a video spends minutes rendering it, and a line to say
+// what to change, which redraws that puppet as a second version.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, type Puppet, type PuppetJob, type PuppetSaid, api } from "../api/client";
 import { Sheet } from "../components/Sheet";
-import { CheckIcon, LockIcon, PlayIcon, RefreshIcon, StopIcon, ZapIcon } from "../components/icons";
+import {
+  CheckIcon,
+  LockIcon,
+  PencilIcon,
+  PlayIcon,
+  RefreshIcon,
+  StopIcon,
+  ZapIcon,
+} from "../components/icons";
 import { PuppetStage, Thumb } from "../puppets/PuppetStage";
 import "./puppets.css";
 
@@ -16,6 +25,33 @@ const HOLD_MS = 500;
 const POLL_MISSES = 8;
 const HOLD_SLOP_PX = 10;
 const SAY_MAX = 300;
+const CHANGE_MAX = 500;
+// Which puppet each redrawn draft came from, kept on the phone so Try again still redoes the
+// change after the screen reopens. A draft is swept in a day, so the list stays short.
+const BASES_KEY = "jb.puppet-bases";
+const BASES_KEPT = 40;
+
+function bases(): [string, string][] {
+  try {
+    const got: unknown = JSON.parse(localStorage.getItem(BASES_KEY) ?? "[]");
+    return Array.isArray(got) ? (got as [string, string][]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function baseOf(draft: string): string | null {
+  return bases().find(([d]) => d === draft)?.[1] ?? null;
+}
+
+function rememberBase(draft: string, base: string) {
+  const list = [[draft, base], ...bases().filter(([d]) => d !== draft)].slice(0, BASES_KEPT);
+  try {
+    localStorage.setItem(BASES_KEY, JSON.stringify(list));
+  } catch {
+    // A phone that refuses storage only loses the base on reopening.
+  }
+}
 
 function errorText(err: unknown, fallback: string): string {
   if (err instanceof ApiError && err.status === 503)
@@ -31,6 +67,10 @@ export function PuppetsScreen() {
   const [current, setCurrent] = useState<Puppet | null>(null);
   // A drawing not kept yet: it shows with New, Keep and Try again until one is tapped.
   const [fresh, setFresh] = useState<Puppet | null>(null);
+  // The puppet a shown drawing was redrawn from, so Try again redoes that change on it
+  // rather than drawing the change's words as a puppet of their own.
+  const [freshFrom, setFreshFrom] = useState<string | null>(null);
+  const [change, setChange] = useState("");
   const [prompt, setPrompt] = useState("");
   const [drawing, setDrawing] = useState(false);
   const [line, setLine] = useState("");
@@ -68,6 +108,8 @@ export function PuppetsScreen() {
       (jobs) => {
         if (!alive.current) return;
         setTries(jobs);
+        // A change that finished while the screen was closed was never followed here.
+        for (const j of jobs) if (j.puppet && j.start_from) rememberBase(j.puppet.id, j.start_from);
         const running = jobs.find((j) => j.status === "drawing");
         if (running) void follow(running);
       },
@@ -94,15 +136,22 @@ export function PuppetsScreen() {
   function pick(p: Puppet) {
     stop();
     setFresh(null);
+    setFreshFrom(null);
+    setChange("");
     setCurrent(p);
   }
 
   /** Watch one drawing to its end. A poll that fails is tried again (a phone waking up, a
    *  blip on the wire); only the box saying the job is gone ends the watch early. */
-  async function follow(started: PuppetJob, discard: Puppet | null = null) {
+  async function follow(
+    started: PuppetJob,
+    discard: Puppet | null = null,
+    from: string | null = null,
+  ): Promise<Puppet | null> {
     // One watch per drawing: the mount's pick-up and a Generate tapped as the screen opened
     // can both find the same running job.
-    if (following.current === started.job_id) return;
+    if (following.current === started.job_id) return null;
+    const base = from ?? (started.start_from || null);
     following.current = started.job_id;
     setDrawing(true);
     setWork({ thinking: started.thinking ?? "", written: started.written ?? 0 });
@@ -111,14 +160,14 @@ export function PuppetsScreen() {
     try {
       while (job.status === "drawing") {
         await new Promise((r) => setTimeout(r, POLL_MS));
-        if (!alive.current) return;
+        if (!alive.current) return null;
         try {
           job = await api.puppetJob(job.job_id);
           misses = 0;
         } catch (err) {
           if (err instanceof ApiError && err.status === 404) {
             setError("The box restarted while it was drawing, so that drawing was lost.");
-            return;
+            return null;
           }
           misses += 1;
           if (misses >= POLL_MISSES) throw err;
@@ -126,47 +175,66 @@ export function PuppetsScreen() {
         }
         setWork({ thinking: job.thinking ?? "", written: job.written ?? 0 });
       }
-      if (!alive.current) return;
+      if (!alive.current) return null;
       const done = job;
       setTries((list) => [done, ...list.filter((t) => t.job_id !== done.job_id)]);
       if (job.status === "failed" || !job.puppet) {
         const why = (job.error || "the model gave nothing usable").replace(/[.\s]+$/, "");
         setError(`The drawing failed: ${why}. Its thinking is below.`);
-        return;
+        return null;
       }
       const made = job.puppet;
+      if (base) rememberBase(made.id, base);
       setFresh(made);
+      setFreshFrom(base);
       setDrafts((list) => [made, ...list.filter((d) => d.id !== made.id && d.id !== discard?.id)]);
       // Try again replaces the drawing it was shown instead of piling up unkept drafts.
       if (discard) void api.puppetDelete(discard.id).catch(() => undefined);
+      return made;
     } catch (err) {
       if (alive.current) setError(errorText(err, "The box stopped answering about the drawing."));
+      return null;
     } finally {
       if (following.current === started.job_id) following.current = null;
       if (alive.current) setDrawing(false);
     }
   }
 
-  async function generate(words: string) {
+  /** Draw a puppet from the words, or with `from`, redraw that puppet with the words as the
+   *  change. `replace` throws away the unkept drawing on the stage once the new one lands
+   *  (Try again); a change keeps it in the drafts, so a worse second version loses nothing. */
+  async function generate(
+    words: string,
+    from: string | null = null,
+    replace = true,
+  ): Promise<Puppet | null> {
     const trimmed = words.trim();
-    if (!trimmed || drawing) return;
+    if (!trimmed || drawing) return null;
     stop();
     setError(null);
     // Busy from the tap, not from the box's answer, so a second tap can't start a second.
     setDrawing(true);
-    const discard = fresh;
+    const discard = replace ? fresh : null;
     let job: PuppetJob;
     try {
-      job = await api.puppetGenerate(trimmed);
+      job = from ? await api.puppetGenerate(trimmed, from) : await api.puppetGenerate(trimmed);
     } catch (err) {
       if (alive.current) {
         // A refusal while another drawing is being watched leaves that one busy.
         if (!following.current) setDrawing(false);
         setError(errorText(err, "The box couldn't start a drawing."));
       }
-      return;
+      return null;
     }
-    if (alive.current) await follow(job, discard?.kept ? null : discard);
+    return alive.current ? follow(job, discard?.kept ? null : discard, from) : null;
+  }
+
+  async function redraw() {
+    if (!shown || !change.trim()) return;
+    const words = change;
+    // Cleared only once a version lands: a refused or failed drawing keeps the words to retry.
+    const made = await generate(words, shown.id, false);
+    if (made && alive.current) setChange((c) => (c === words ? "" : c));
   }
 
   async function keep() {
@@ -184,6 +252,7 @@ export function PuppetsScreen() {
       setDrafts((list) => list.filter((d) => d.id !== kept.id));
       setCurrent(kept);
       setFresh(null);
+      setFreshFrom(null);
     } catch (err) {
       if (alive.current) setError(errorText(err, "That puppet wasn't saved."));
     } finally {
@@ -383,12 +452,35 @@ export function PuppetsScreen() {
             type="button"
             className="pup-ghost"
             disabled={keeping}
-            onClick={() => void generate(fresh.prompt || prompt)}
+            onClick={() => void generate(fresh.prompt || prompt, freshFrom)}
           >
             <RefreshIcon size={18} />
             Try again
           </button>
         </div>
+      )}
+
+      {shown && !drawing && (
+        <form
+          className="pup-say pup-change"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void redraw();
+          }}
+        >
+          <input
+            type="text"
+            value={change}
+            maxLength={CHANGE_MAX}
+            placeholder={`What should change? "The collar looks funny"`}
+            aria-label={`What should change about ${shown.name}`}
+            onChange={(e) => setChange(e.target.value)}
+          />
+          <button type="submit" className="pup-ghost" disabled={keeping || !change.trim()}>
+            <PencilIcon size={16} />
+            Change
+          </button>
+        </form>
       )}
 
       {error && (
@@ -427,6 +519,8 @@ export function PuppetsScreen() {
                 onClick={() => {
                   stop();
                   setFresh(p);
+                  setFreshFrom(baseOf(p.id));
+                  setChange("");
                   setPrompt((w) => w || p.prompt);
                 }}
               >

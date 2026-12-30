@@ -1788,15 +1788,16 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # The puppets a video can put on screen talking, and drawing a new one as a draft
         # (PUPPETS_PLAN.md §4). Data only, no card yet.
         # v2 each: a `show` card (the cast strip; the new drawing talking with Keep).
+        # v3 each: `look` renders one to judge and `name` renames it, so jerv can iterate.
         "puppets.tool": (
             "puppets",
-            2,
-            "a468da22a9977f372ed0408c0ac4fba4a1d4238417c70e9c53816b1f90a32d5e",
+            3,
+            "a55c7b999008eef3197d83e5a1f980b9966054b2099edfc62a81be1a1c7a0d18",
         ),
         "generate_puppet.tool": (
             "generate_puppet",
-            2,
-            "3eae94659c18cbed61f320b4cfde04227767bd9fadf087863efa92da727e80e1",
+            3,
+            "769f8a88626ec34743090892f788be90fcd06122664a10701ee781386ab68345",
         ),
         # Where a render started in the chat stands, checked while the turn does other work.
         # v2: waits with wait_s until the render ends. v3: a made video's `audio` (loudness,

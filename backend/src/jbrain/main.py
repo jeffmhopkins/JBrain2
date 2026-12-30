@@ -1842,7 +1842,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
             # The puppets a video puts on screen talking, and drawing a new one (PUPPETS_PLAN
             # §4): only where videos are made, since a puppet is only ever drawn in one.
-            video_handlers |= build_puppet_handlers(maker=maker, router=app.state.llm_router)
+            video_handlers |= build_puppet_handlers(
+                maker=maker, router=app.state.llm_router, htmlrender=app.state.htmlrender
+            )
         # jerv's own watch of a render or an attached video (agent/videowatchtools.py): needs
         # ffmpeg to cut the span; renders only where the sidecar makes them.
         if ffmpeg_available():

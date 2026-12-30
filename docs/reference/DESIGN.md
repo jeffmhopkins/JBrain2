@@ -3804,6 +3804,13 @@ isn't locked down too hard").
   still running when the screen opens is picked back up, because one that finished while the
   screen was closed used to vanish from it (owner, 2026-12-30: "the new puppet doesn't
   appear").
+- **What should change?** sits under the actions for whatever puppet is on the stage: typed
+  words redraw that puppet with them as the change ("the collar looks funny"), as a new
+  draft. The first version stays in the drafts strip, so a worse second one loses nothing,
+  and Try again on the second redoes the same change on the same puppet, even after the
+  screen reopens (the phone remembers each version's base; a running job names it). The
+  words clear only once a version lands (owner, 2026-12-30:
+  "tell the model what was wrong with it so I can attempt a V2").
 - **The Saved strip**: a tap switches the stage, a long press opens rename and delete in a
   sheet. Tom and Scout take neither.
 - Each puppet is inlined twice (stage and strip), so the box sends it under two keys and no two

@@ -4,9 +4,11 @@ here (its RLS and SQL are tests/integration/test_puppets_pg.py's) and the model 
 
 from __future__ import annotations
 
+import io
 import uuid
 from dataclasses import replace
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -14,6 +16,7 @@ import pytest
 from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.agent.puppettools import OPTIONAL_PUPPET_TOOLS, build_puppet_handlers
 from jbrain.db.session import SessionContext
+from jbrain.htmlrender import HtmlRenderError
 from jbrain.video import puppet_gen as gen
 from jbrain.video import puppet_store, puppets
 from jbrain.video.puppet_store import PuppetLimit, StoredPuppet
@@ -43,11 +46,18 @@ class FakeRepo:
     async def get(self, ctx: object, puppet_id: str) -> StoredPuppet | None:
         return self.rows.get(puppet_id)
 
-    async def update(self, ctx: object, puppet_id: str, *, kept: bool) -> StoredPuppet | None:
+    async def update(
+        self, ctx: object, puppet_id: str, *, name: str | None = None, kept: bool | None = None
+    ) -> StoredPuppet | None:
         if puppet_id not in self.rows:
             return None
-        self.rows[puppet_id] = replace(self.rows[puppet_id], kept=kept)
-        return self.rows[puppet_id]
+        row = self.rows[puppet_id]
+        if kept is not None:
+            row = replace(row, kept=kept)
+        if name is not None:
+            row = replace(row, puppet=replace(row.puppet, name=name))
+        self.rows[puppet_id] = row
+        return row
 
     async def count(self, ctx: object) -> int:
         return puppet_store.MAX_PUPPETS if self.full else len(self.rows)
@@ -64,9 +74,37 @@ def _ctx() -> ToolContext:
     return ToolContext(session=OWNER, scopes=())
 
 
-def _tools(router: Any = None, repo: FakeRepo | None = None) -> tuple[dict, FakeRepo]:
+def _png() -> bytes:
+    from PIL import Image
+
+    out = io.BytesIO()
+    Image.new("RGB", (780, 915), "#1d1f24").save(out, format="PNG")
+    return out.getvalue()
+
+
+class FakeRender:
+    def __init__(self, *, configured: bool = True, fails: bool = False) -> None:
+        self.configured = configured
+        self.fails = fails
+        self.pages: list[str] = []
+
+    async def render(self, html: str, **kw: Any) -> Any:
+        self.pages.append(html)
+        if self.fails:
+            raise HtmlRenderError("the renderer is down")
+        return SimpleNamespace(png=_png(), width=780, height=915, clipped=False)
+
+
+def _tools(
+    router: Any = None, repo: FakeRepo | None = None, render: Any = None
+) -> tuple[dict, FakeRepo]:
     repo = repo or FakeRepo()
-    tools = build_puppet_handlers(maker=object(), router=router, repo=repo)  # type: ignore[arg-type]
+    tools = build_puppet_handlers(
+        maker=object(),  # type: ignore[arg-type]
+        router=router,
+        htmlrender=render,
+        repo=repo,  # type: ignore[arg-type]
+    )
     return tools, repo
 
 
@@ -113,7 +151,7 @@ async def test_a_draft_is_kept_when_asked() -> None:
     out = await tools["puppets"]({"puppet_id": draft, "keep": True}, _ctx())
     assert isinstance(out, ToolOutput) and out.startswith("Kept, so it is no longer swept:")
     assert repo.rows[draft].kept and f"id {draft}, kept" in out
-    assert "goes with a puppet_id" in await tools["puppets"]({"keep": True}, _ctx())
+    assert "go with a puppet_id" in await tools["puppets"]({"keep": True}, _ctx())
     assert "built in and always kept" in await tools["puppets"](
         {"puppet_id": "tom", "keep": True}, _ctx()
     )
@@ -235,3 +273,118 @@ async def test_a_refined_drawing_keeps_its_base_for_try_again() -> None:
     out = await tools["generate_puppet"]({"words": "green beard", "start_from": "tom"}, _ctx())
     assert isinstance(out, ToolOutput) and out.view is not None
     assert out.view.data["start_from"] == "tom"
+
+
+async def test_a_seeing_model_gets_the_puppet_as_a_picture() -> None:
+    render = FakeRender()
+    tools, repo = _tools(render=render)
+    key = repo.add("Baylor", kept=False)
+    ctx = replace(_ctx(), can_see_images=True)
+    out = await tools["puppets"]({"puppet_id": key, "look": True}, ctx)
+    assert isinstance(out, ToolOutput) and len(out.images) == 1
+    # Sized for the turn model the way every tool's picture is.
+    assert out.images[0].media_type == "image/jpeg"
+    assert "attached" in out and "start_from" in out
+    # The rig went through the page fence, under its own key, to the renderer only.
+    (page,) = render.pages
+    assert 'id="look"' in page and out.view is None
+    # Only the rig's own root takes the stage size, not an svg nested inside it.
+    assert "body>svg{" in page
+
+
+async def test_a_blind_model_gets_a_vision_read_in_words() -> None:
+    router = _Router("The collar floats above the neck.")
+    tools, _ = _tools(router=router, render=FakeRender())
+    out = await tools["puppets"](
+        {"puppet_id": "tom", "look": True, "question": "does the collar sit right?"}, _ctx()
+    )
+    assert isinstance(out, ToolOutput) and out.images == ()
+    assert "The collar floats above the neck." in out
+    call = router.calls[0]
+    assert call["task"] == "agent.vision" and call["user_text"] == "does the collar sit right?"
+    assert len(call["images"]) == 1 and "DATA" in call["system"]
+
+
+@pytest.mark.parametrize(
+    ("render", "router", "says"),
+    [
+        (None, None, "no picture renderer"),
+        (FakeRender(configured=False), None, "no picture renderer"),
+        (FakeRender(fails=True), None, "didn't render"),
+        (FakeRender(), None, "no vision model"),
+        (FakeRender(), _Router(""), "came back empty"),
+    ],
+)
+async def test_a_look_that_cannot_happen_says_why(render: Any, router: Any, says: str) -> None:
+    tools, _ = _tools(router=router, render=render)
+    out = await tools["puppets"]({"puppet_id": "tom", "look": True}, _ctx())
+    assert says in out
+
+
+async def test_a_vision_model_that_fails_says_so() -> None:
+    from jbrain.llm import LlmError
+
+    class Down(_Router):
+        async def complete(self, task: str, **kw: Any) -> Any:
+            raise LlmError("the vision model is not loaded")
+
+    tools, _ = _tools(router=Down("x"), render=FakeRender())
+    out = await tools["puppets"]({"puppet_id": "tom", "look": True}, _ctx())
+    assert "Couldn't look at Tinker Tom" in out
+
+
+async def test_a_saved_puppet_is_renamed_and_a_built_in_is_not() -> None:
+    tools, repo = _tools()
+    key = repo.add("New puppet", kept=False)
+    out = await tools["puppets"]({"puppet_id": key, "name": "Baylor the Lab"}, _ctx())
+    assert "Renamed" in out and repo.rows[key].puppet.name == "Baylor the Lab"
+    assert "keeps its name" in await tools["puppets"]({"puppet_id": "tom", "name": "X"}, _ctx())
+    assert "plain words" in await tools["puppets"]({"puppet_id": key, "name": "  "}, _ctx())
+    missing = str(uuid.uuid4())
+    assert "no saved puppet" in await tools["puppets"]({"puppet_id": missing, "name": "Y"}, _ctx())
+    assert "go with a puppet_id" in await tools["puppets"]({"name": "Z"}, _ctx())
+
+
+async def test_rename_keep_and_look_go_together() -> None:
+    tools, repo = _tools(render=FakeRender())
+    key = repo.add("New puppet", kept=False)
+    ctx = replace(_ctx(), can_see_images=True)
+    out = await tools["puppets"](
+        {"puppet_id": key, "name": "Baylor", "keep": True, "look": True}, ctx
+    )
+    assert isinstance(out, ToolOutput) and len(out.images) == 1 and "Baylor" in out
+    assert repo.rows[key].kept and repo.rows[key].puppet.name == "Baylor"
+
+
+async def test_a_blind_model_s_looks_share_the_turn_s_look_budget() -> None:
+    from jbrain.agent.loop import ToolCallBudget
+
+    router = _Router("Fine.")
+    tools, _ = _tools(router=router, render=FakeRender())
+    ctx = replace(_ctx(), canvas_look_budget=ToolCallBudget(limit=1))
+    first = await tools["puppets"]({"puppet_id": "tom", "look": True}, ctx)
+    second = await tools["puppets"]({"puppet_id": "tom", "look": True}, ctx)
+    assert "Fine." in first and "used all your looks" in second and len(router.calls) == 1
+
+
+async def test_a_picture_that_wont_shrink_falls_back_to_a_vision_read() -> None:
+    render = FakeRender()
+
+    async def broken(html: str, **kw: Any) -> Any:
+        return SimpleNamespace(png=b"not a png", width=1, height=1, clipped=False)
+
+    render.render = broken  # type: ignore[method-assign]
+    router = _Router("A gray head.")
+    tools, _ = _tools(router=router, render=render)
+    out = await tools["puppets"](
+        {"puppet_id": "tom", "look": True}, replace(_ctx(), can_see_images=True)
+    )
+    assert isinstance(out, ToolOutput) and out.images == () and "A gray head." in out
+
+
+async def test_keep_and_look_on_a_built_in_still_looks() -> None:
+    tools, _ = _tools(render=FakeRender())
+    out = await tools["puppets"](
+        {"puppet_id": "tom", "keep": True, "look": True}, replace(_ctx(), can_see_images=True)
+    )
+    assert isinstance(out, ToolOutput) and len(out.images) == 1
