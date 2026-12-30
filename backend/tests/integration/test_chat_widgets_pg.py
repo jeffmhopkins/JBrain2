@@ -436,12 +436,19 @@ async def test_the_tool_saves_runs_and_draws_with_the_literal_urls_only(
         ctx(outside_reads=["web_fetch"]),
     )
     assert isinstance(asked, ToolOutput) and asked.view is not None
-    assert asked.view.data["sources"][1] == {
+    hex_row = asked.view.data["sources"][1]
+    assert {k: hex_row[k] for k in ("name", "url", "added", "slots")} == {
         "name": "hex.json",
         "url": HEX,
         "added": True,
         "slots": [],
     }
+    # Each save was tried first, the new address included (WIDGET_HELPERS_PLAN.md W1); the card
+    # shows what it answered.
+    assert hex_row["tried"]["status"] == 200
+    assert fetcher.urls == [FEED, FEED, HEX]
+    fetcher.urls.clear()
+    sandbox.calls.clear()
 
     await tool({"action": "run", "name": "airspace-sweep"}, ctx())
     ran = await tool({"action": "run", "name": "airspace-sweep"}, ctx())

@@ -326,8 +326,14 @@ word shown while written is the `agent` loop's own deltas.
 
 - **W1, the incident fix (built, no migration):** section 1.
 - **W2, schedules and the sub-agent helper in the chat (the migration).**
-  - **Mocks first** (`docs/mocks/widget-helpers/`: the card's helper chip, the approval card's
-    helper block and the Controls sheet's Helper section, three layouts each); the owner picks.
+  - **Mocks first** (`docs/mocks/widget-helpers/`, three layouts each, drawn 2026-12-30). The
+    owner picked A for all three: a violet chip in the card's bottom row, today's ask card plus
+    a helper block, and a Helper tab beside Controls in the sheet.
+  - **Watch it live, review it after** (owner, 2026-12-30): *Watch it work* opens the run in the
+    widget's helper session with its steps and thinking streaming as deltas, and every run stays
+    there (the last 14), so a finished run's steps and reasoning can be read later; the Helper
+    tab lists past runs, each opening its own. The fill's reasoning is kept with its run and
+    shown after it ends, never replayed as if live.
   - Then section 2, sections 3.1 to 3.6 in the chat with `agent` mode, and the debug blocks.
   - **Tests:** research never coalesces with a task; one-at-a-time holds across kinds; the owner
     can post in the chat during a run; the restart sweep closes a research claim; an ungathered

@@ -1,9 +1,10 @@
 # Widget helpers: the helper on the card, the ask, and its settings
 
-> **Status:** Living · **Last verified:** 2026-12-30
+> **Status:** Living, card A, ask A and sheet A picked 2026-12-30 · **Last verified:** 2026-12-30
 
 The mocks for `docs/plans/WIDGET_HELPERS_PLAN.md` W2, drawn before any of the helper's UI is
-built: three layouts each for three surfaces, awaiting the owner's pick. `gen.py` builds
+built: three layouts each for three surfaces. The owner picked **A** for all three on 2026-12-30:
+the chip in the bottom row, today's ask card plus a helper block, and a Helper tab in the sheet. `gen.py` builds
 `mock.html` over the real tokens (`tokens.css`, copied from `../widgets/`). `render.js`
 screenshots each phone at 390x844, 2x, with Playwright (`node docs/mocks/widget-helpers/render.js`).
 Every detail is made up. The card is card B as built (`../widgets/card-b-corner.png`), the
