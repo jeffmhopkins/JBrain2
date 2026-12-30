@@ -479,7 +479,7 @@ def test_tts_health_reports_espeak_when_misaki_absent(
 
 
 def test_tts_health_says_why_misaki_and_nemo_are_off(
-    kokoro_server: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+    kokoro_server: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """The box's espeak fallback was a stderr line nobody reads; health now names the cause."""
 
@@ -487,6 +487,7 @@ def test_tts_health_says_why_misaki_and_nemo_are_off(
         raise AttributeError("module 'torch.jit' has no attribute 'script'")
 
     monkeypatch.setattr(sys.modules["misaki"].en, "G2P", broken)
+    monkeypatch.setattr(kokoro_server, "TN_CACHE_DIR", tmp_path / "absent")
     kokoro_server._g2p_holder.clear()
     kokoro_server._tn_holder.clear()
     health = kokoro_server.tts_health()
