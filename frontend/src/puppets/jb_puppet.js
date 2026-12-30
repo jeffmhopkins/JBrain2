@@ -41,6 +41,8 @@
     B: ["ee", "eh", "ah"], C: ["eh", "ee", "ah"], D: ["ah", "eh", "oh"], E: ["oh", "oo", "ah"],
     F: ["oo", "oh", "eh"], G: ["fv", "ee", "eh"], H: ["eh", "ah", "ee"],
   };
+  // When none of a cue's own fallbacks was painted: any open mouth beats a shut one.
+  const ANY_PAINT = ["eh", "ah", "oh", "ee", "oo", "fv"];
   const BLEND_S = 0.07;
   // A shape shows this much before its sound: the eye reads a mouth that lands with the
   // sound as late, and the blend into each shape would otherwise trail it by a frame or two.
@@ -273,7 +275,7 @@
         const s = SHAPES[v], d = (s.w - p.w) ** 2 + (s.top - p.top) ** 2 + (s.bot - p.bot) ** 2;
         if (d < far) { far = d; best = v; }
       }
-      return PAINT_OF[best].find((name) => layers[name]) || null;
+      return PAINT_OF[best].find((name) => layers[name]) || ANY_PAINT.find((name) => layers[name]) || null;
     }
     function showShapes(p) {
       const pick = pickShape(p);

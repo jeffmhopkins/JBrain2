@@ -539,6 +539,10 @@ def _check_cost(root: _Node, by_id: dict[str, _Node]) -> None:
             raise RigError("A rig's <use> may not copy something that itself uses a copy.")
         if any(n.tag == "image" for n in copied):
             raise RigError("A rig's <use> may not copy a picture.")
+    # A mask or clip is drawn again for every shape that uses it, a picture in it with it.
+    for n in every:
+        if n.tag in ("mask", "clipPath") and any(m.tag == "image" for m in _nodes(n)):
+            raise RigError("A rig's mask or clip path may not hold a picture.")
     if sum(1 for n in every if n.tag == "image") > MAX_PICTURES:
         raise RigError(f"A rig holds at most {MAX_PICTURES} pictures.")
     filters = [n for n in every if n.tag == "filter"]

@@ -185,6 +185,13 @@ def test_a_copy_of_a_picture_is_refused() -> None:
         puppets.sanitize_rig(rig)
 
 
+@pytest.mark.parametrize("holder", ["mask", "clipPath"])
+def test_a_picture_in_a_mask_or_clip_is_refused(holder: str) -> None:
+    rig = _rig(extra=f'<{holder} id="m"><image href="{_jpeg_uri()}"/></{holder}>')
+    with pytest.raises(puppets.RigError, match="may not hold a picture"):
+        puppets.sanitize_rig(rig)
+
+
 def test_a_pattern_is_dropped() -> None:
     # Painted puppets need none, and one redraws its picture for every shape it fills.
     rig = _rig(
@@ -421,6 +428,14 @@ async def test_paint_asks_the_vision_read_then_guesses_when_the_edits_hid_the_mo
     assert vision.calls and got.seed == 7 and not any("No mouth found" in s for s in said)
     got = await pp.paint(_Render(), _Vision("nothing"), "a fox", say=say)  # type: ignore[arg-type]
     assert any("No mouth found" in s for s in said) and "mouth-ah" in got.rig
+
+
+async def test_a_mouth_read_off_the_edge_falls_back_to_the_guess(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(pp, "mouth_from_edits", lambda *a: pp.Box(505, 500, 512, 512))
+    got = await pp.paint(_Render(), _Vision(), "a fox", say=_quiet)  # type: ignore[arg-type]
+    assert "mouth-ah" in got.rig
 
 
 async def test_paint_needs_words_and_a_mouth_that_moved() -> None:

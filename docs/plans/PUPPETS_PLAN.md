@@ -143,7 +143,9 @@ self-contained SVG in the `rig` column (no blob). The style is clay alone: on 20
 owner tried photo, clay, comic and watercolor and liked only clay, and an early version that
 laid the drawn puppets' cartoon mouth over the painting read as a sticker. The language
 model can't redraw a painting, so a painted puppet has no change line; Try again paints
-anew. It is marked as a test until the owner has tried it.
+anew. It is marked as a test until the owner has tried it. The first picture mode's few
+puppets (that morning, eyes drawn through a `<pattern>` the fence no longer keeps) are refused
+on read and drop from the list; they were test drafts, and painting again remakes them.
 
 ## 4. Storage and tools
 

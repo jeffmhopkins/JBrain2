@@ -75,6 +75,10 @@ describe("jb_puppet painted style", () => {
     expect(shown()).toEqual(["eh"]);
     p.draw(2.5);
     expect(shown()).toEqual(["eh"]);
+    // With none of a cue's own fallbacks painted, any open mouth beats a shut one.
+    const sparse = mount(["oo", "fv"], [[0, 1, "C"]]);
+    sparse.draw(0.5);
+    expect(shown()).toEqual(["oo"]);
   });
 
   it("blinks by showing the closed eyes whole, and talks with lips when no shapes came", () => {

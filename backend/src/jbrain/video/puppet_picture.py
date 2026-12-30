@@ -1,17 +1,17 @@
 """Picture mode: a puppet painted by the box's image model instead of drawn as SVG
 (docs/plans/PUPPETS_PLAN.md P4).
 
-The image model paints the face once, then edits it four times: blinking, and the mouth half
-open, wide open and rounded as for "oo". Only the part each edit changed is kept, the eyes'
+The image model paints a clay face once, then edits it seven times: blinking, and the mouth
+in six shapes (ee, eh, ah, oh, oo, f/v). Only the part each edit changed is kept, the eyes'
 for the blink and the mouth's for the rest, each toned to the face around it, so the
 expression never moves between shapes even when an edit nudged it elsewhere (the first
 picture mode laid the SVG puppets' cartoon mouth over the painting, and on a realistic face
 it read as a sticker; owner, 2026-12-30: "need to rethink mouth with painting").
 
 The rig is the face as one picture with the patches over it, each its own small picture with
-an id the driver knows: `eye-l` and `eye-r` hold the closed eyes, `mouth-half`,
-`mouth-open` and `mouth-oo` the mouth shapes. `jb_puppet.js`'s `painted` style fades them in
-and out with the speech and the blink instead of drawing a mouth. Where each part is comes
+an id the driver knows: `eye-l` and `eye-r` hold the closed eyes, `mouth-ee` … `mouth-fv`
+the mouth shapes. `jb_puppet.js`'s `painted` style shows one at a time with the speech and
+the blink, never two blended, instead of drawing a mouth. Where each part is comes
 from what the edits changed, so no model has to say; a vision read places the mouth only
 when the edits didn't show it.
 
@@ -302,7 +302,13 @@ def shape_patch(face: Image.Image, edit: Image.Image, area: Box) -> Image.Image 
     """One mouth shape, cut to the part of `area` the edit changed (grown a little and
     feathered); None when the edit left the mouth as it was."""
     own = changed(face, edit).filter(ImageFilter.MaxFilter(15))
-    where = ImageChops.multiply(own, _area_mask(area, 24))
+    # Kept inside the area by more than the feather, so the patch fades to the face before
+    # its cut edge and no seam shows where the edit changed right up to it.
+    inset = Box(
+        area.x1 + 10, area.y1 + 10, max(area.x1 + 11, area.x2 - 10),
+        max(area.y1 + 11, area.y2 - 10),
+    )  # fmt: skip
+    where = ImageChops.multiply(own, _area_mask(inset, 20))
     if where.histogram()[255] < 40:
         return None
     return patch(face, edit, where.filter(ImageFilter.GaussianBlur(6)))
@@ -452,11 +458,12 @@ async def paint(
         await say("No mouth found, so it goes where a face this size keeps one.\n")
         found = guess_mouth(eyes)
     area = mouth_area(found)
+    if area.w < 24 or area.h < 24:
+        # A read off the picture's edge leaves too little to cut a mouth from.
+        area = mouth_area(guess_mouth(eyes))
     shapes = {name: cut for name, img in edits.items() if (cut := shape_patch(face, img, area))}
     if not shapes:
-        raise PaintError(
-            "The image model didn't open the mouth in any of its edits; try again or another style."
-        )
+        raise PaintError("The image model didn't open the mouth in any of its edits; try again.")
     try:
         rig = build_rig(face, eyes_patch(face, blink, eyes), eyes, area, shapes)
     except puppets.RigError as exc:
