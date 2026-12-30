@@ -26,12 +26,13 @@ Every failure is a sentence for the model.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 from typing import TYPE_CHECKING, Any
 
 import structlog
 
-from jbrain.agent.chat_images import VISION_READ_MAX_TOKENS, vision_read_spec
+from jbrain.agent.chat_images import VISION_READ_MAX_TOKENS, model_view, vision_read_spec
 from jbrain.agent.contracts import ViewPayload
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.htmlrender import HtmlRenderClient, HtmlRenderError
@@ -72,7 +73,7 @@ def _stage_html(puppet: puppets.Puppet) -> str:
     rig = puppets.rig_for_page(puppet.rig, "look")
     return (
         "<!doctype html><html><head><style>html,body{margin:0;background:#1d1f24}"
-        f"svg{{display:block;width:{_STAGE_W}px;height:{_STAGE_H}px}}</style></head>"
+        f"body>svg{{display:block;width:{_STAGE_W}px;height:{_STAGE_H}px}}</style></head>"
         f"<body>{rig}</body></html>"
     )
 
@@ -127,18 +128,30 @@ def build_puppet_handlers(
             )
         except (HtmlRenderError, puppets.RigError) as exc:
             return ToolOutput(f"{puppet.name} didn't render: {exc}", result_brief="no look")
-        picture = LlmImage(media_type="image/png", data=base64.b64encode(shot.png).decode())
         head = f"{puppet.name} as the Puppets screen draws it, standing still."
         redo = (
             " To fix what is wrong, call generate_puppet with start_from set to its id and words"
             " saying what to change; look again at the new draft."
         )
-        if ctx.can_see_images:
+        # Sized and capped the way every tool's picture reaches the turn model.
+        seen_by_turn = await asyncio.to_thread(model_view, shot.png) if ctx.can_see_images else None
+        if seen_by_turn is not None:
             return ToolOutput(
                 f"{head} The picture is attached: look at it directly.{redo}",
                 result_brief=f"looked at {puppet.name}",
-                images=(picture,),
+                images=(seen_by_turn,),
             )
+        # A vision read is a second model call; it shares the turn's look budget with the
+        # canvas, so a blind model can't loop on it.
+        budget = ctx.canvas_look_budget
+        if budget is not None and budget.exhausted:
+            return ToolOutput(
+                "You have used all your looks this turn; finish from what you know.",
+                result_brief="no look",
+            )
+        if budget is not None:
+            budget.used += 1
+        picture = LlmImage(media_type="image/png", data=base64.b64encode(shot.png).decode())
         if router is None:
             return ToolOutput(
                 f"{head} Your model can't see pictures here and there is no vision model.",
@@ -198,18 +211,20 @@ def build_puppet_handlers(
             if renamed is None:
                 return f"There is no saved puppet {wanted!r} to rename; nothing was changed."
             if not keep and not looking:
-                return ToolOutput(f"Renamed:\n{_stored_line(renamed)}", result_brief=name)
+                return ToolOutput(
+                    f"Renamed:\n{_stored_line(renamed)}", result_brief=renamed.puppet.name
+                )
         if keep:
-            if wanted in puppets.builtins():
+            if wanted in puppets.builtins() and not looking:
                 return f"{puppets.builtins()[wanted].name} is built in and always kept."
             kept = (
                 await saved.update(ctx.session, wanted, kept=True)
                 if puppets.is_saved_id(wanted)
                 else None
             )
-            if kept is None:
+            if kept is None and wanted not in puppets.builtins():
                 return f"There is no saved puppet {wanted!r} to keep; nothing was changed."
-            if not looking:
+            if not looking and kept is not None:
                 return ToolOutput(
                     f"Kept, so it is no longer swept:\n{_stored_line(kept)}",
                     result_brief=kept.puppet.name,
