@@ -156,15 +156,55 @@ const command = (dimension, line) => {
   }
 };
 
-const followArea = (b) => {
-  const pos = { ...b.location, dim: b.dimension.id };
-  if (!R.areaNeedsMove(area, pos)) return;
-  command(b.dimension, R.areaRemove());
-  if (command(b.dimension, R.areaAdd(pos))) area = pos;
+// A command the game ran, not only parsed: runCommand returns a count of 0 for one it
+// refused, such as a ticking area it won't add.
+const ran = (dimension, line) => {
+  try {
+    return (dimension.runCommand(line)?.successCount ?? 1) > 0;
+  } catch {
+    return false;
+  }
 };
 
+// After a refused add (all ten areas in use), when to try again: not every tick.
+const AREA_RETRY_TICKS = 100;
+let areaRetryAt = 0;
+// A name the game refused: one it holds that the pack lost track of, so the next try
+// takes the other.
+let areaRefused;
+
+const followArea = (b) => {
+  const pos = { ...b.location, dim: b.dimension.id };
+  if (!R.areaNeedsMove(area, pos) || system.currentTick < areaRetryAt) return;
+  let name = R.areaNext(area);
+  if (name === areaRefused && !area) name = R.AREA_NAMES.find((n) => n !== name);
+  if (!ran(b.dimension, R.areaAdd(pos, name))) {
+    areaRefused = name;
+    areaRetryAt = system.currentTick + AREA_RETRY_TICKS;
+    return;
+  }
+  areaRefused = undefined;
+  if (area) command(world.getDimension(area.dim), R.areaRemove(area.name));
+  area = { ...pos, name };
+};
+
+/** Removes the bot's areas: the one it has, or both names when it knows of none (a
+ * fresh pack, where a last run's area may be left). */
+const DIMENSIONS = ["minecraft:overworld", "minecraft:nether", "minecraft:the_end"];
 const dropArea = (b) => {
-  if (b) command(b.dimension, R.areaRemove());
+  if (area) command(world.getDimension(area.dim), R.areaRemove(area.name));
+  else if (b) {
+    // A remove acts in the dimension it runs in, and a last body may have been anywhere.
+    for (const id of DIMENSIONS) {
+      let dim;
+      try {
+        dim = world.getDimension(id);
+      } catch {
+        continue;
+      }
+      for (const name of R.AREA_NAMES) command(dim, R.areaRemove(name));
+    }
+  }
   area = undefined;
 };
 
@@ -1563,10 +1603,7 @@ const loop = () => {
         if (t.id) reply(t.id, "failed", { why: "the bot is gone" });
       }
       // A body gone some other way (killed off, a reload) leaves no area loaded for it.
-      if (area) {
-        command(world.getDimension(area.dim), R.areaRemove());
-        area = undefined;
-      }
+      if (area) dropArea();
       return;
     }
     if (died) return;
@@ -1779,8 +1816,11 @@ const ops = {
     // and spawn-point hooks). Dynamic properties are per pack, so it can't read ours.
     system.sendScriptEvent?.("jb:botbody", JSON.stringify({ entity: bot.id }));
     const restored = restoreInventory(bot);
+    // A last body's areas may be left (a reload, a crash): cleared now, and the new one
+    // added a tick on, as the game won't add a name it removes in the same tick.
     area = undefined;
-    followArea(bot);
+    dropArea(bot);
+    areaRetryAt = system.currentTick + 1;
     const fields = { entity: bot.id, at: where, restored };
     if (left) fields.removed = left;
     reply(q.id, "done", fields);

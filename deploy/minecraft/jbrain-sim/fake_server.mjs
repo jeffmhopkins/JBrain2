@@ -263,8 +263,24 @@ export class Dimension {
       record: e,
     };
   }
+  // Ticking areas as the game keeps them: an add of a name in use, or removed this same
+  // tick, is refused (a count of 0), and at most sim.areasMax are kept.
   runCommand(line) {
     this.commands.push(line);
+    const add = /^tickingarea add circle .* (\S+)$/.exec(line);
+    const remove = /^tickingarea remove (\S+)$/.exec(line);
+    sim.areas ??= new Map();
+    if (add) {
+      const was = sim.areas.get(add[1]);
+      if (was && (was.live || was.removedAt === now)) return { successCount: 0 };
+      if ([...sim.areas.values()].filter((a) => a.live).length >= (sim.areasMax ?? 10)) return { successCount: 0 };
+      sim.areas.set(add[1], { live: true, line });
+    }
+    if (remove) {
+      const was = sim.areas.get(remove[1]);
+      if (!was?.live) return { successCount: 0 };
+      sim.areas.set(remove[1], { live: false, removedAt: now });
+    }
     return { successCount: 1 };
   }
   // The highest block in a column: a set one, else the plain ground at groundY.
@@ -470,6 +486,8 @@ export const sim = {
     rules.keepInventory = false;
     sim.logs.length = 0;
     sim.overworld = new Dimension();
+    sim.areas = new Map();
+    sim.areasMax = 10;
   },
   startup() {
     commands = new Map();

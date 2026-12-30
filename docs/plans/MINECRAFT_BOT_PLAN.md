@@ -1065,7 +1065,12 @@ sleep in a bed at all.
     chest's spot (`chest`), and the routine walks to it before putting away or taking a
     pickaxe. The trial also showed the bot's chunks may not load after a teleport with
     no player near (blocks read as unloaded), which a ticking area around the test home
-    worked around; a bot sent far from players will need one of its own.
+    worked around. The cause, found on the box with a pushed debug script: the pack moved
+    its own ticking area by removing it and adding it again under the same name in one
+    tick, which the game refuses (the add answers a count of 0), so after any move far
+    enough the bot had none. The area now moves by adding the next under the other of
+    two names before removing the last, a refused add is tried again 100 ticks on, and a
+    spawn clears a last body's areas a tick before adding its own.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the

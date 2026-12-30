@@ -31,6 +31,10 @@ export const SHEAR_DROP_REACH = 3;
 export const nightSkipped = (from, to, ticks) => (to - from + 24_000) % 24_000 > ticks + 40;
 // The ticking area that keeps the bot's ground loaded (B0 question 4): one, named for it.
 export const AREA_NAME = "jb_bot";
+// The area moves by adding the next before removing the last, under the other name: the
+// game won't add a name it's removing in the same tick, so a remove-then-add of one name
+// left the bot with none (seen on the box, 2026-12-30: no area after a teleport).
+export const AREA_NAMES = [AREA_NAME, "jb_bot_b"];
 export const AREA_CHUNKS = 4;
 // The wrapper issues ids itself; here they only have to be safe to echo back.
 const ID = /^[A-Za-z0-9_-]{1,40}$/;
@@ -579,8 +583,11 @@ export const areaNeedsMove = (center, pos) =>
   !center || flat(center, pos) >= (AREA_CHUNKS - 1) * 16 || center.dim !== undefined && pos.dim !== undefined && center.dim !== pos.dim;
 
 const block = (v) => Math.floor(v);
-export const areaAdd = (pos) => `tickingarea add circle ${block(pos.x)} ${block(pos.y)} ${block(pos.z)} ${AREA_CHUNKS} ${AREA_NAME}`;
-export const areaRemove = () => `tickingarea remove ${AREA_NAME}`;
+export const areaAdd = (pos, name = AREA_NAME) =>
+  `tickingarea add circle ${block(pos.x)} ${block(pos.y)} ${block(pos.z)} ${AREA_CHUNKS} ${name}`;
+export const areaRemove = (name = AREA_NAME) => `tickingarea remove ${name}`;
+/** The name the next area takes: the one the current area hasn't. */
+export const areaNext = (current) => (current?.name === AREA_NAMES[0] ? AREA_NAMES[1] : AREA_NAMES[0]);
 
 // ---- what the bot may break, and with what --------------------------------------------
 
