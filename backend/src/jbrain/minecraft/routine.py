@@ -28,6 +28,9 @@ NIGHT = 12_542
 MORNING = 23_460
 # Home is where the bed is: within this, the bot is home.
 HOME_NEAR = 3.0
+# Within this of its chest on every axis, the pack can open it (its reach is 4, and a walk
+# ends within 2 of the spot asked for, so the chest is the walk's target).
+CHEST_NEAR = 3.0
 # Each mine its own site, in parallel lanes running north and south away from home: a
 # stair spiraled down beside another's digs out its floors, and a tunnel across another's
 # runs into its stair. Lanes are a branch's reach either side apart, with room between,
@@ -156,6 +159,18 @@ def stairs(down: int, n: int, lane: int) -> int:
     return down - (down - want) % 4
 
 
+def _to_chest(obs: dict[str, Any], pos: dict[str, Any]) -> Step | None:
+    """A walk to the home's chest when the bot is out of its reach, or None. The pack
+    opens a chest within TABLE_REACH (4, on every axis) of the bot."""
+    chest = (obs.get("home") or {}).get("chest")
+    if not isinstance(chest, list) or len(chest) != 3 or not pos:
+        return None
+    far = max(abs(pos["x"] - chest[0] - 0.5), abs(pos["z"] - chest[2] - 0.5))
+    if far <= CHEST_NEAR and abs(pos["y"] - chest[1]) <= CHEST_NEAR:
+        return None
+    return Step("go_to", {"x": chest[0] + 0.5, "y": chest[1], "z": chest[2] + 0.5})
+
+
 def site(home: list[int], n: int) -> dict[str, int]:
     """Where mine `n` starts: a lane north then south of home, the lanes alternating
     east and west of it, further out each pair."""
@@ -180,14 +195,19 @@ def decide(obs: dict[str, Any], st: State, *, winding_down: bool = False) -> Ste
     now = phase(tick)
     at_home = _dist(pos, home) <= HOME_NEAR
     go_home = Step("go_to", {"x": home[0] + 0.5, "y": home[1], "z": home[2] + 0.5})
+    chests = (obs.get("home") or {}).get("chests")
+    to_chest = _to_chest(obs, pos)
     if winding_down or now != "day" or st.full:
-        if not at_home:
-            return go_home
-        chests = (obs.get("home") or {}).get("chests")
         # A full pack is put away even when tonight's putting away is done: a mine has
         # filled it since.
         if chests and (st.full or not st.stored_tonight):
+            if to_chest:
+                return to_chest
+            if not at_home and not (obs.get("home") or {}).get("chest"):
+                return go_home
             return Step("deposit", {"items": "all_but_kit"})
+        if not at_home:
+            return go_home
         if st.full:
             return Step("stop", why="the pack is full and the home has no chest")
         if winding_down:
@@ -196,10 +216,12 @@ def decide(obs: dict[str, Any], st: State, *, winding_down: bool = False) -> Ste
             return Step("sleep")
         return Step("wait", why="home for the night; waiting for it to fall")
     if not any(inv.get(p) for p in PICKAXES):
-        if not at_home:
-            return go_home
         left = [p for p in PICKAXES if p not in st.withdrawn]
-        if (obs.get("home") or {}).get("chests") and left:
+        if chests and left and to_chest:
+            return to_chest
+        if not at_home and not (chests and left and (obs.get("home") or {}).get("chest")):
+            return go_home
+        if chests and left:
             return Step("withdraw", {"item": left[0], "count": 1})
         if inv.get("cobblestone", 0) >= 3 and inv.get("stick", 0) >= 2:
             return Step("craft", {"item": "stone_pickaxe", "count": 1})
@@ -281,9 +303,9 @@ def learn(step: Step, answer: dict[str, Any], st: State) -> None:
         st.ores_from = None
         return
     if status == "done":
-        # A walk to the next site is no progress in itself: mines that keep failing,
-        # each at its own site, still add up.
-        if step.site is None:
+        # A walk is no progress in itself: mines that keep failing, each at its own site,
+        # or a craft that fails between walks to the chest and the bed, still add up.
+        if step.verb != "go_to":
             st.fails = 0
     elif not (step.verb == "mine_to" and status == "refused") and step.verb != "withdraw":
         # An ore the pack won't plan a way to is skipped, and a pickaxe the chest hasn't

@@ -1465,10 +1465,14 @@ const phaseOf = (t) => (t < 12000 ? "day" : t < 13000 ? "dusk" : t < 23000 ? "ni
 export const homeOf = (entries, dim) => {
   const bed = entries.filter((e) => e[3] === dim && isBed(e[4])).at(-1);
   if (!bed) return null;
-  const chests = entries.filter(
+  const near = entries.filter(
     (e) => e[3] === dim && isChest(e[4]) && Math.max(Math.abs(e[0] - bed[0]), Math.abs(e[1] - bed[1]), Math.abs(e[2] - bed[2])) <= TABLE_REACH,
-  ).length;
-  return { bed: [bed[0], bed[1], bed[2]], chests };
+  );
+  const home = { bed: [bed[0], bed[1], bed[2]], chests: near.length };
+  // The newest, the one a walk home goes to before putting away: from the bed's far
+  // side a chest in reach of the bed can be out of the bot's (seen on the box, 2026-12-30).
+  if (near.length) home.chest = near.at(-1).slice(0, 3);
+  return home;
 };
 
 /** The observation (§2): structured fields, never player text outside `untrusted`, and at

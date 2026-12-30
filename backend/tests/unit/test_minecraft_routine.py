@@ -441,3 +441,48 @@ def test_dying_again_and_again_stops_it() -> None:
     assert not st.halt
     r.learn(r.Step("respawn"), {"status": "done"}, st)
     assert r.decide(obs(), st).verb == "stop" and st.halt.startswith("it died 4 times")
+
+
+def test_it_walks_to_its_chest_to_put_away_or_take_a_pickaxe() -> None:
+    # The chest 4 from the bed, the bot 3 the other way: out of the pack's reach.
+    home = {"bed": [100, 64, 200], "chests": 1, "chest": [100, 64, 204]}
+    far = {"x": 100.5, "y": 64, "z": 197.5}
+    st = r.State()
+    step = r.decide(obs(time=DUSK, home=home, pos=far), st)
+    assert step == r.Step("go_to", {"x": 100.5, "y": 64, "z": 204.5})
+    by_chest = {"x": 100.5, "y": 64, "z": 202.5}
+    assert r.decide(obs(time=DUSK, home=home, pos=by_chest), st).verb == "deposit"
+    r.learn(r.Step("deposit"), {"status": "done"}, st)
+    # Put away: back to the bed for the night.
+    assert r.decide(obs(time=NIGHT, home=home, pos=by_chest), st).verb == "sleep"
+    assert r.decide(obs(time=NIGHT, home=home, pos={"x": 100.5, "y": 64, "z": 208.5}), st).args == {
+        "x": 100.5,
+        "y": 64,
+        "z": 200.5,
+    }
+    # No pickaxe: to the chest, then take one there.
+    assert r.decide(obs(inv={}, home=home, pos=far), r.State()).args["z"] == 204.5
+    step = r.decide(obs(inv={}, home=home, pos=by_chest), r.State())
+    assert step.verb == "withdraw"
+    # At the chest but out of the bed's: put away there, then back to the bed.
+    beyond = {"x": 100.5, "y": 64, "z": 205.5}
+    st = r.State()
+    assert r.decide(obs(time=DUSK, home=home, pos=beyond), st).verb == "deposit"
+    r.learn(r.Step("deposit"), {"status": "done"}, st)
+    assert r.decide(obs(time=DUSK, home=home, pos=beyond), st).args["z"] == 200.5
+    # No pickaxe, none in the chest, and a craft that keeps failing between the walks:
+    # the walks never reset the count, so it stops rather than go back and forth.
+    st = r.State()
+    makings = {"cobblestone": 3, "stick": 2}
+    at = beyond
+    for _ in range(40):
+        step = r.decide(obs(inv=makings, home=home, pos=at), st)
+        if step.verb == "stop":
+            break
+        if step.verb == "go_to":
+            # A walk ends a step past the chest, or beside the bed.
+            at = beyond if step.args["z"] == 204.5 else {"x": 100.5, "y": 64, "z": 200.5}
+        r.learn(step, {"status": "done" if step.verb == "go_to" else "failed"}, st)
+        if st.fails >= r.FAILS_MAX:  # where the runner stops it
+            break
+    assert step.verb == "craft" and st.fails == r.FAILS_MAX
