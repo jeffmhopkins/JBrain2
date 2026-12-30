@@ -270,6 +270,7 @@ def test_every_bot_tool_is_web_classed_so_no_wildcard_agent_holds_one() -> None:
             {"dir": "north", "down": 0, "length": 8, "branch_every": 2, "branch_len": 4},
             {"dir": "north", "down": 0, "length": 8, "branch_every": 2, "branch_len": 4},
         ),
+        ("bot_mine_to", {"x": -56, "y": 67, "z": -11}, {"x": -56.0, "z": -11.0, "y": 67.0}),
     ],
 )
 def test_good_arguments_come_out_as_the_wrapper_takes_them(
@@ -302,6 +303,9 @@ def test_good_arguments_come_out_as_the_wrapper_takes_them(
         ("bot_strip_mine", {"dir": "east", "down": 1, "length": 3, "branch_every": 1}, "least 2"),
         ("bot_strip_mine", {"dir": "east", "down": 1, "length": 3, "branch_len": 5}, "0 to 4"),
         ("bot_strip_mine", {"dir": "east", "down": 1, "length": 3, "torch": 1}, "takes no torch"),
+        ("bot_mine_to", {"x": 1, "z": 2}, "the block y"),
+        ("bot_mine_to", {"x": 1, "y": 9999, "z": 2}, "build height"),
+        ("bot_mine_to", {"x": 1, "y": 9, "z": 2, "block": "iron_ore"}, "takes no block"),
         ("bot_craft", {"item": "../x", "count": 1}, "isn't a item id"),
         ("bot_place", {"block": "torch", "x": 1, "z": 2}, "the spot y"),
         ("bot_attack", {"mob": "Zombie Pigman!"}, "isn't a mob id"),

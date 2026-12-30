@@ -1854,3 +1854,46 @@ test("the bot's home is its last bed and the chests it placed beside it", () => 
   send({ op: "observe", id: "o" });
   assert.deepEqual(last().obs.home, { bed: [3, 64, 0], chests: 1 });
 });
+
+test("mine_to digs a stair down to a buried ore, breaks it, picks it up and comes back", () => {
+  const bot = spawn();
+  sim.overworld.solidGround = true;
+  bot.straight = true;
+  bot.inventory.setItem(0, new ItemStack("minecraft:stone_pickaxe", 1));
+  protectNone();
+  const ore = { x: 5, y: 58, z: 2 };
+  sim.overworld.setBlockAt(ore, "minecraft:iron_ore");
+  send({ op: "mine_to", id: "mt", to: ore });
+  for (let i = 0; i < 200 && !final("mt"); i++) loops(1);
+  const got = final("mt");
+  assert.equal(got.status, "done", JSON.stringify(got));
+  assert.deepEqual([got.outcome, got.reached], ["finished", true]);
+  assert.equal(sim.overworld.getBlock(ore).typeId, "minecraft:air");
+  assert.equal(got.picked.raw_iron, 1);
+  assert.deepEqual([Math.floor(bot.location.x), bot.location.y, Math.floor(bot.location.z)], [0, 64, 0]);
+});
+
+test("mine_to refuses a block too far or right where it stands, and stops at water like a mine", () => {
+  const bot = spawn();
+  sim.overworld.solidGround = true;
+  bot.straight = true;
+  send({ op: "mine_to", id: "np", to: { x: 3, y: 60, z: 0 } });
+  assert.match(final("np").why, /protected points weren't sent/);
+  protectNone();
+  for (const [to, why] of [
+    [{ x: 30, y: 60, z: 0 }, /more than 24 blocks away/],
+    [{ x: 2, y: 70, z: 0 }, /too steeply above/],
+    [{ x: 0, y: 63, z: 0 }, /already at that block/],
+  ]) {
+    send({ op: "mine_to", id: "r", to });
+    assert.match(final("r").why, why);
+    sim.logs.length = 0;
+  }
+  sim.overworld.setBlockAt({ x: 2, y: 62, z: 0 }, "minecraft:water");
+  send({ op: "mine_to", id: "w", to: { x: 5, y: 60, z: 0 } });
+  for (let i = 0; i < 200 && !final("w"); i++) loops(1);
+  assert.equal(final("w").status, "done");
+  assert.match(final("w").outcome, /water/);
+  assert.equal(final("w").reached, false);
+  assert.deepEqual([Math.floor(bot.location.x), bot.location.y, Math.floor(bot.location.z)], [0, 64, 0]);
+});

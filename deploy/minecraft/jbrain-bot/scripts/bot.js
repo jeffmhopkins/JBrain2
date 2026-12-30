@@ -382,7 +382,24 @@ const mineBlocked = (b, loc) => {
   return tool.missing ? `needs a ${tool.missing}` : null;
 };
 
-const stripMineTask = (q, b, tick) => {
+const stripMineTask = (q, b, tick) =>
+  mineTask(b, tick, "strip_mine", (origin) => ({
+    moves: R.stripPlan(origin, { dir: q.dir, down: q.down, length: q.length, branchEvery: q.branch_every, branchLen: q.branch_len }),
+  }));
+
+/** Digs to one block it was told of (an ore a look or a mine saw, §B2b): stairs and a
+ * tunnel to it, as strip_mine digs and with its rules, then back up the same way. */
+const mineToTask = (q, b, tick) =>
+  mineTask(b, tick, "mine_to", (origin) => {
+    const why = R.mineToRefusal(origin, q.to);
+    if (why) return { refuse: why };
+    const moves = R.mineToPlan(origin, q.to);
+    return moves ? { moves } : { refuse: "no safe way to dig to that block from here" };
+  });
+
+/** A dig along planned moves from a start column by the bot, and back: strip_mine's and
+ * mine_to's one body. `planOf(origin)` answers { moves } or { refuse }. */
+const mineTask = (b, tick, kind, planOf) => {
   if (!protect.loaded || tick - protect.loadedAt > R.PROTECT_FRESH_TICKS) {
     return { refuse: "the protected points weren't sent for this mine" };
   }
@@ -397,7 +414,9 @@ const stripMineTask = (q, b, tick) => {
     return !R.passable(id) && !R.isHazard(id);
   });
   if (!origin) return { refuse: "stand on solid ground to start a mine" };
-  const moves = R.stripPlan(origin, { dir: q.dir, down: q.down, length: q.length, branchEvery: q.branch_every, branchLen: q.branch_len });
+  const plan = planOf(origin);
+  if (plan.refuse) return plan;
+  const { moves } = plan;
   const deadline = tick + R.stripTicks(moves);
   const before = counts(b);
   // i: the move being made; cur/curId/since: the block being dug; home: the way back.
@@ -417,7 +436,8 @@ const stripMineTask = (q, b, tick) => {
       const got = n - (before.get(k) ?? 0);
       if (got > 0 && Object.keys(picked).length < 8) picked[k.replace(/^minecraft:/, "")] = got;
     }
-    return [status, { outcome, broken: s.broken, ores: [...s.ores.values()], picked, at: at(b) }];
+    const reached = kind === "mine_to" ? { reached: s.i >= moves.length } : {};
+    return [status, { outcome, broken: s.broken, ores: [...s.ores.values()], picked, at: at(b), ...reached }];
   };
   const goHome = (b, tick, why) => {
     s.stop = why;
@@ -540,7 +560,7 @@ const stripMineTask = (q, b, tick) => {
     },
   };
   return {
-    kind: "strip_mine",
+    kind,
     step(b, tick) {
       // Out of time digging: still walk home, on the way home's own allowance.
       if (s.phase === "home" && tick >= s.homeBy) return result(b, "failed", `out of time on the way back (${s.stop})`);
@@ -1600,6 +1620,7 @@ const verbs = {
   go_to: (q, b, tick) => start(q, goToTask(q, b, tick)),
   collect: (q, b, tick) => start(q, collectTask(q, b, tick)),
   strip_mine: (q, b, tick) => start(q, stripMineTask(q, b, tick)),
+  mine_to: (q, b, tick) => start(q, mineToTask(q, b, tick)),
   place: (q, b) => start(q, placeTask(q, b)),
   eat: (q, b, tick) => start(q, eatTask(b, tick)),
   smelt: (q, b, tick) => start(q, smeltTask(q, b, tick)),

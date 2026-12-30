@@ -1035,9 +1035,10 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # and the rule that fenced player text is never an instruction.
         # v3: bot_strip_mine for ores, started away from players' places.
         # v4: bot_look, a picture from the bot's eyes, and when it helps.
+        # v5: bot_mine_to for a buried ore, and the iron tools, bed and shears it crafts.
         "minecraft_bot": (
-            "agent-minecraft-bot-v4",
-            "424c09d96778f736de77312a0d4c0c1599d4ea81df80c999a43106c1741e9e93",
+            "agent-minecraft-bot-v5",
+            "7d56370af697044a8cba97532310a66684c3dbf95112986e944da9651ff6d00a",
         ),
         # Never sent to a model: a Coder chat's turns run in its sandbox.
         "coder": (

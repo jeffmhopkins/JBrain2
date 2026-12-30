@@ -2622,6 +2622,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "f63de566c230402e8faa97515a12846e38ab1eeec1c315446b2b86d77e3ba743",
         ),
+        # v1 (§B2b): dig to a buried block it knows of, as a strip mine digs.
+        "bot_mine_to.tool": (
+            "bot_mine_to",
+            1,
+            "1d69d97f009f64636f085011518c703833e300a3c7374efbdbcc3c268e8e4108",
+        ),
         "bot_craft.tool": (
             "bot_craft",
             1,

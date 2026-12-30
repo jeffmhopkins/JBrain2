@@ -317,6 +317,7 @@ const STEP_LABELS: Record<string, string> = {
   bot_go: "Walked the bot",
   bot_collect: "Collected blocks",
   bot_strip_mine: "Mined for ores",
+  bot_mine_to: "Mined to a block",
   bot_craft: "Crafted",
   bot_smelt: "Smelted",
   bot_place: "Placed a block",
@@ -952,6 +953,7 @@ const NO_INLINE: ReadonlySet<string> = new Set([
   "decompose_research",
   // Minecraft reads with no argument, or only a number (days, a limit, a goal number)
   "bot_eat",
+  "bot_mine_to",
   "bot_respawn",
   "bot_stop",
   "bot_observe",

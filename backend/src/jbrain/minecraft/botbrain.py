@@ -125,6 +125,7 @@ TOOL_VERBS: dict[str, str] = {
     "bot_go": "go_to",
     "bot_collect": "collect",
     "bot_strip_mine": "strip_mine",
+    "bot_mine_to": "mine_to",
     "bot_craft": "craft",
     "bot_smelt": "smelt",
     "bot_place": "place",
@@ -277,6 +278,9 @@ def check_args(tool: str, raw: Any) -> dict[str, Any]:
         return {key: check_id(args.get(key), key), "count": check_count(args.get("count"))}
     if tool == "bot_strip_mine":
         return _strip_mine(args)
+    if tool == "bot_mine_to":
+        _only(args, {"x", "y", "z"}, tool)
+        return check_point(args, "the block", need_y=True)
     if tool == "bot_place":
         _only(args, {"block", "x", "y", "z"}, tool)
         block = check_id(args.get("block"), "block")
