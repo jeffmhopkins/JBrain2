@@ -312,3 +312,14 @@ def test_a_weights_base_is_not_a_model_choice_or_the_default() -> None:
     base = local_catalog.get(BASE)
     assert base is not None
     assert router._strongest_served(settings, vision=False) not in (base.id, base.spec)
+
+
+def test_the_catalog_as_shipped_serves_qwen4_alone() -> None:
+    # Every test adds two Flash-Next-shaped entries (`tests/alt_gufo.py`); the box sees none.
+    from tests import alt_gufo
+
+    test_ids = {alt_gufo.FLASH_ID, alt_gufo.FLASH_Q8E_ID, alt_gufo.ALT_GUFO_ID}
+    shipped = [m.id for m in local_catalog.engine_models(engines.GUFO) if m.id not in test_ids]
+    assert shipped == [local_catalog.GUFO_QWEN4_ID]
+    for retired in ("qwen3.8-flash-next-gufo", "qwen3.8-flash-next-q8e-gufo"):
+        assert retired in local_catalog.retired_ids() and local_catalog.get(retired) is None

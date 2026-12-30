@@ -43,6 +43,25 @@ retire_kvslots() {
     || true
 }
 
+# Remove every folder of Gufo's prompt cache whose model is not in the kept roster `$ids`. Gufo
+# keeps one disk-tier folder per served model in its cache volume (`<volume>/prompt/<id>`, up to
+# 32 GiB each), and nothing else reads or removes one whose model is gone, whether this run
+# removed it or an earlier one did. Every folder goes through the weights prune script and its
+# guards, the keep set among them, in a throwaway container that mounts only that volume and the
+# script. Skipped when the volume does not exist, so it never creates one. Runs on the no-change
+# sync too, where `$ids` is the served roster. Best-effort: a cache only saves a re-prime.
+retire_prompt_caches() {
+  _vol="${COMPOSE_PROJECT_NAME:-jbrain}_gufo_cache"
+  docker volume inspect "$_vol" >/dev/null 2>&1 || return 0
+  # shellcheck disable=SC2016  # the folder list is built inside the container.
+  docker run --rm --network none -e KEEP="$ids" -e PRUNE_WHAT="prompt cache" \
+    -v "$_vol:/cache" \
+    -v "$PWD/src/deploy/prune-local-weights.sh:/prune.sh:ro" \
+    alpine sh -c "$PROMPT_CACHE_PRUNE" || true
+}
+# The container's command: each folder's own name, never a word-split listing.
+PROMPT_CACHE_PRUNE='set --; for d in /cache/prompt/*/; do [ -d "$d" ] && set -- "$@" "$(basename "$d")"; done; sh /prune.sh /cache/prompt "$@"'
+
 # The ids of list $1 that are not in list $2, one per line (both whitespace-separated).
 drop_ids() {
   for _id in $1; do
@@ -273,6 +292,7 @@ if [ -z "$requested_ids" ] && [ ! -s "$remove_file" ] && [ "$union" = "$current_
     say "roster unchanged and weights present — skipping re-download ($ids)"
     graft_mtp
     retire_kvslots
+    retire_prompt_caches
     exit 0
   fi
   say "roster unchanged but weights incomplete for: $missing — running full sync"
@@ -426,21 +446,10 @@ fi
 # shellcheck disable=SC2046  # the removing ids are a deliberately word-split list.
 KEEP="$ids" sh src/deploy/prune-local-weights.sh "$PWD/local-models" $(cat "$remove_file") || true
 
-# 7b'. Prompt caches of models no longer kept. Gufo keeps one disk-tier folder per served model
-#    in its cache volume (`<volume>/prompt/<id>`, up to 32 GiB each), and nothing else reads or
-#    removes a folder whose model is gone, whether this run removed it or an earlier one did.
-#    Every folder there goes through the same prune script and its four guards, the keep set
-#    among them, in a throwaway container that mounts only that volume. Skipped when the volume
-#    does not exist, so it never creates one.
-gufo_cache_volume="${COMPOSE_PROJECT_NAME:-jbrain}_gufo_cache"
-if docker volume inspect "$gufo_cache_volume" >/dev/null 2>&1; then
-  # shellcheck disable=SC2016  # the folder list is expanded inside the container.
-  docker run --rm --network none -e KEEP="$ids" -e PRUNE_WHAT="prompt cache" \
-    -v "$gufo_cache_volume:/cache" \
-    -v "$PWD/src/deploy/prune-local-weights.sh:/prune.sh:ro" \
-    alpine sh -c 'set -- $(ls /cache/prompt 2>/dev/null); sh /prune.sh /cache/prompt "$@"' \
-    || true
-fi
+# 7b'. Prompt caches of models no longer kept (`retire_prompt_caches`). Not when the catalog read
+#    failed: Gufo's config was then left as it was, so it may still serve a model this run
+#    dropped from the roster.
+case "$gufo_answer" in yes|no) retire_prompt_caches ;; esac
 
 # 7c. Sweep stale huggingface .cache partials from every remaining model dir. An
 #    interrupted/killed download leaves tens of GB of *.incomplete staging behind (hf

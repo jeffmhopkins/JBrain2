@@ -68,6 +68,9 @@ for id in $REMOVE; do
     *)            say "skip (outside models dir): $id"; continue ;;
   esac
   [ "$(dirname "$target_abs")" = "$dir_abs" ] || { say "skip (nested path): $id"; continue; }
+  # A link to a sibling would resolve under the dir and pass the keep check by its own name, then
+  # delete the sibling it points at, so the target must be the folder the id names.
+  [ "$(basename "$target_abs")" = "$id" ] || { say "skip (a link to another folder): $id"; continue; }
 
   # Guard 4 — type: only an existing directory is a weights dir to delete.
   [ -d "$target_abs" ] || { say "skip (not a directory): $id"; continue; }
