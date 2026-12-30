@@ -23,8 +23,8 @@ Four rules with no carve-outs:
    model's own deltas over a stream the screen holds open: the turn's SSE, or the live hub
    for work in the worker. Never a snapshot re-read on a clock, never tails paced out on the
    client, never a poll fallback beside a stream (a dropped stream resumes from its offset).
-   `backend/tests/unit/test_real_streaming.py` enforces it; `docs/plans/REAL_STREAMING_PLAN.md`
-   lists the surfaces still being moved.
+   `backend/tests/unit/test_real_streaming.py` enforces it; `docs/archive/REAL_STREAMING_PLAN.md`
+   records how every surface was moved onto a stream.
 
 Layering: routes → services → repositories. No SQL in route handlers. Schema
 changes only via Alembic migrations, written reversible unless impossible.

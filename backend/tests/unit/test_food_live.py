@@ -7,8 +7,8 @@ from typing import Any
 
 import pytest
 
+from jbrain import live_hub as live
 from jbrain.food import analyze as an
-from jbrain.food import live
 from tests.unit.test_food_estimate import CTX
 
 
@@ -165,10 +165,10 @@ def test_the_hub_s_memory_is_bounded() -> None:
     kept = hub.recent("m", 1)
     assert sum(len(p.text) for p in kept) <= live.RECENT_CHARS
     assert kept[-1].offset == (live.RECENT_CHARS // 1000 + 9) * 1000
-    for i in range(live.RECENT_MEALS + 3):
+    for i in range(live.RECENT_KEYS + 3):
         hub.deliver(live.Slice(f"meal-{i}", 1, 0, "a").payload())
     assert hub.recent("m", 1) == []
-    assert hub.recent(f"meal-{live.RECENT_MEALS + 2}", 1)
+    assert hub.recent(f"meal-{live.RECENT_KEYS + 2}", 1)
 
 
 def test_offsets_are_counted_the_way_the_sheet_counts() -> None:

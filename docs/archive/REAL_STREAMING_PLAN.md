@@ -1,6 +1,6 @@
 # Real streaming everywhere: no chunked path for model text
 
-> **Status:** In progress · **Last verified:** 2026-12-30 · **Waves:** S1✅ S2✅ S3✅ S4✅ S5◻️
+> **Status:** Shipped 2026-12 · **Superseded-by:** — (Living successors: `../reference/DEVELOPMENT.md` rule 4, `../reference/DESIGN.md`)
 
 The owner, 2026-12-30, watching the Puppets *Thinking* box fill in lumps: *"Reasoning traces
 need real streaming"* and *"I thought we make it a rule to always use real streaming. Can we
@@ -45,9 +45,9 @@ imports and named helpers, so a review still asks the rule's question of any new
 | Puppets *Thinking* (`api/puppets.py`, `PuppetsScreen.tsx`) | SSE since PR 3199 (the Puppets thread); polled every 1.5 s before | done |
 | Card scan trace (`cards/trace.py`) | written to the stack row and polled, until S4 | S4 ✅ |
 | Briefing writer preview (`agent/daily_briefing.py`, `DeepResearchProgress.tsx`) | thinking tail every 0.5 s on `tool_progress`, stitched, until S3 | S3 ✅ |
-| Meal estimate (`food/live.py`, `food/mealLive.ts`) | real stream; the stored account polled every 2 s under it until S2 | S2 ✅ |
-| A note's pass (`useNoteSession.ts`) and the vitals peek of a helper or task (`vitalsTurnPeek.tsx`) | worker-run turn, transcript re-read every 2 to 5 s | S5 |
-| Vitals' writing line for a running call (`model_calls.live_text`, `vitalsCalls.tsx` `LiveLine`) | the router's two-second narration, polled and glided over the gap | S5 |
+| Meal estimate (`live_hub.py`, `food/mealLive.ts`) | real stream; the stored account polled every 2 s under it until S2 | S2 ✅ |
+| A note's pass (`useNoteSession.ts`) and the vitals peek of a helper or task (`vitalsTurnPeek.tsx`) | worker-run turn, transcript re-read every 2 to 5 s, until S5 | S5 ✅ |
+| Vitals' writing line for a running call (`model_calls.live_text`, `vitalsCalls.tsx` `LiveLine`) | the router's two-second narration, polled and glided over the gap, until S5 | S5 ✅ |
 
 Already real: chat turns (`agent/loop.py` deltas on the turn SSE, followed from any device by
 `GET /api/chat/runs/{run}/stream?after=`), panels (`api/panel_stream.py`), and the debug stream
@@ -70,15 +70,37 @@ screen.
   each running tool's progress the same way, so the deltas after its offset add onto it;
   text the 50 ms window holds goes out when the window closes, not with the next chunk. `useStitchedTail` stays for Ops → Update's log tail alone, and the thinking box's
   window moved to `agent/tailWindow.ts`.
-- **S4 ✅ The card scan trace on the hub.** `food/live.py`'s hub now serves any key: a
+- **S4 ✅ The card scan trace on the hub.** The hub (then `food/live.py`) now serves any key: a
   subscription ending in `:` hears every key under it, `recent_under` replays them, and it
   remembers 64 keys. `ScanTrace` publishes each step's thinking under `cards:<stack>:<scan>:<step>`
   (`cards/live.py`, a run per scan), `GET /api/cards/stacks/{id}/live` streams it after
   reading the stack under the caller's scope, and the screen shows a running step's thinking
   from the stream alone. Moving the hub to its own module waits for S5, its third user.
   The stack row keeps the finished trace.
-- **S5 ◻️ Worker turns on the hub.** A turn the worker runs (a note's pass, a task, a helper)
-  publishes its chat events to `turn:<run>`, and the run-stream route follows it there, so the
-  note surface and the vitals peek follow one stream as a chat turn does. The router publishes
-  a running call's text to `call:<id>` the same way, and Vitals' writing line follows it
-  instead of gliding over a two-second read.
+- **S5 ✅ Worker turns on the hub.** The hub moved to `live_hub.py` (its third user), with
+  taps that see every slice, an end mark for a key whose text is whole, and per-kind memory
+  (a call keeps a 2,000-character tail, a turn none). A turn with no live handle in the api (a
+  note's pass in the worker, a task, a helper) publishes its chat events under `turn:<run>`
+  (`agent/turn_feed.py`): the frames its SSE would carry, between a header naming its chat and
+  an end mark. The api taps the hub and mirrors each turn it heard from its start as a
+  `_LiveTurn` with an accumulator, announces it on the run bus, and serves it from
+  `GET /chat/runs/{run}/stream` and the session's `live-run` once the chat reads under the
+  caller's scope, so the note's open conversation attaches as to any chat turn; the note's
+  feed ends only once its transcript and state are written. A quiet feed says it is alive
+  every 20 s and a mirror silent for 90 s ends (its process died), and the end mark names
+  the chat again, so an api that restarted midway still tells an open chat the turn is over. `useNoteSession` reads the
+  thread's state on those announcements, and on a clock only while the note has no thread.
+  The router streams each call's words under `call:<turn>:<id>` every 100 ms, and Box vitals
+  follows them on one stream (`GET /api/ops/vitals/calls/live`, `vitalsCallsLive.ts`): the
+  list's line, a call's page, and a peek of a turn with no stream of its own, which is read
+  again when one of its calls starts or ends. The glide and the two-second reads are gone. The
+  row no longer keeps a tail of the words. A call inside a firewalled chat, a chat let read
+  health statistics or location, a task granted those tools, a worker job or an intake streams
+  none of them (`model_calls.About.walled`) and says so on its row (`model_calls.walled`,
+  which also hides the turn's transcript and mirror from its peek), and the route sends a
+  call only once its row reads under the caller's scope, is not walled, its ref is not a
+  job's or an intake's, and no chat it spoke for reads health, finance or location or has
+  health statistics or location on (`vitals_turns.call_shown`). A note pass runs under its
+  job's wall, so Box vitals shows its numbers alone; the note screen still streams it. Each helper and each call publishes on its
+  own small transaction, so a fan of six helpers is on the order of 180 NOTIFYs a second
+  whether or not a screen watches: a cap is the follow-up if the box feels it.

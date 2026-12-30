@@ -46,6 +46,7 @@ from sqlalchemy import text
 
 from jbrain import box_events, cache_verdict
 from jbrain.db.session import SessionContext, scoped_session
+from jbrain.live_hub import LivePublisher, units
 
 if TYPE_CHECKING:
     import httpx
@@ -114,6 +115,11 @@ _LIVE_EVERY_SECONDS = 2.0
 # four wrapped lines on a tablet, which the list's single line also trims from. Narration of
 # what is being written, never a copy of it: the row drops it the moment the call settles.
 _TAIL_MAX = 600
+# A running call's words reach Box vitals over the live hub this often: the line reads as the
+# model writes it, at half the NOTIFY rate of a chat-sized stream, since every running call on
+# the box streams whether or not a page is open.
+CALL_LIVE_S = 0.1
+CALL_PREFIX = "call:"
 
 _maker: async_sessionmaker[AsyncSession] | None = None
 _source = ""
@@ -231,6 +237,9 @@ class About:
     via: str = ""
     preview: str = ""
     turn: str = ""
+    # The work reads a firewalled domain (health, finance, location): host telemetry holds
+    # no domain data, so the call's words are neither kept nor streamed, only its numbers.
+    walled: bool = False
 
 
 _NOWHERE = About()
@@ -249,6 +258,7 @@ def about(
     via: str = "",
     preview: str = "",
     turn: str = "",
+    walled: bool = False,
 ) -> Iterator[None]:
     """Name every model call made inside the block.
 
@@ -256,7 +266,7 @@ def about(
     every call underneath (a turn's rounds, a sub-agent's, a tool's vision call) is listed
     under it without each call site threading the description through. Nested scopes refine:
     a field left empty keeps the outer value, so a campaign names itself and its runner adds
-    the round."""
+    the round. `walled` only ever turns on: work inside a firewalled chat stays walled."""
     outer = _about.get() or _NOWHERE
     given = {"activity": activity, "kind": kind, "subject": subject, "ref": ref}
     given["purpose"] = purpose
@@ -265,7 +275,7 @@ def about(
     fields = {k: _clip(v) for k, v in given.items() if v}
     if opening := preview_of(preview):
         fields["preview"] = opening
-    token = _about.set(replace(outer, **fields))
+    token = _about.set(replace(outer, **fields, walled=outer.walled or walled))
     try:
         yield
     finally:
@@ -317,9 +327,10 @@ def preview_of(text: str) -> str:
 _INSERT = """
     INSERT INTO app.model_calls
         (id, started_at, caller, label, task, model, local, persona_id, robot, source,
-         activity, kind, subject, ref, purpose, via, preview, turn)
+         activity, kind, subject, ref, purpose, via, preview, turn, walled)
     VALUES (:id, :started_at, :caller, :label, :task, :model, :local, :persona_id, :robot,
-            :source, :activity, :kind, :subject, :ref, :purpose, :via, :preview, :turn)
+            :source, :activity, :kind, :subject, :ref, :purpose, :via, :preview, :turn,
+            :walled)
 """
 
 _LIVE = """
@@ -378,6 +389,26 @@ async def _write(sql: str, params: dict[str, Any]) -> None:
         log.warning("model_calls.write_failed", exc_info=True)
 
 
+async def walled_before(ref: str) -> bool:
+    """Whether a call under `ref` ran walled within RETENTION: what that turn read is still in
+    the chat's context, so the chat's later turns are walled too. Fails closed."""
+    if _maker is None or not ref:
+        return False
+    try:
+        async with asyncio.timeout(_WRITE_TIMEOUT_SECONDS):
+            async with scoped_session(_maker, _CTX) as session:
+                found = await session.execute(
+                    text(
+                        "SELECT EXISTS (SELECT 1 FROM app.model_calls WHERE walled AND ref = :ref)"
+                    ),
+                    {"ref": ref},
+                )
+                return bool(found.scalar())
+    except Exception:  # noqa: BLE001 - a lookup that fails walls the turn, never breaks it
+        log.warning("model_calls.walled_lookup_failed", exc_info=True)
+        return True
+
+
 # The most pairs a call's trace keeps. Past it the trace keeps every other reading and only
 # takes every second one after (then every fourth...), so a long call stays evenly spaced at
 # a coarser step instead of thinning its start ever further than its end.
@@ -428,6 +459,13 @@ async def _narrate(row: dict[str, Any], done: asyncio.Event, outcome: dict[str, 
     # One task per call, so the settle can never land before the insert it updates, and a
     # live update can never land after it.
     await _write(_INSERT, row)
+    # Streamed only once the row exists: the stream's route reads it to check the caller.
+    publisher = outcome.get("live")
+    pump = (
+        asyncio.get_running_loop().create_task(_pump(publisher, done))
+        if isinstance(publisher, LivePublisher)
+        else None
+    )
     written: tuple[Any, ...] = (None, None, None, None, None, None)
     trace = _Trace(row["started_at"])
     while not done.is_set():
@@ -462,6 +500,9 @@ async def _narrate(row: dict[str, Any], done: asyncio.Event, outcome: dict[str, 
                 },
             )
             written = live
+    if pump is not None:
+        with contextlib.suppress(Exception):
+            await pump
     _end_trace(trace, outcome)
     _first_word_from_timings(outcome, row["started_at"])
     await _write(
@@ -477,6 +518,35 @@ async def _narrate(row: dict[str, Any], done: asyncio.Event, outcome: dict[str, 
             **{k: outcome[k] for k in _SETTLE_KEYS},
         },
     )
+    # The end only once the row is settled: a screen told the call is over reads it closed.
+    if isinstance(publisher, LivePublisher):
+        await publisher.end()
+
+
+async def _pump(publisher: LivePublisher, done: asyncio.Event) -> None:
+    """A running call's new words onto the live hub every CALL_LIVE_S, until it ends."""
+    while not done.is_set():
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(done.wait(), CALL_LIVE_S)
+        await publisher.flush(force=True)
+
+
+def call_key(turn: str, call_id: str) -> str:
+    """A call's key on the live hub: under its turn, so a turn's peek follows only its own."""
+    return f"{CALL_PREFIX}{turn or '-'}:{call_id}"
+
+
+def call_of(key: str) -> tuple[str, str] | None:
+    """The turn and call a hub key names, or None for one that is not a call's: the channel
+    is the database's, so a key is checked rather than trusted."""
+    if not key.startswith(CALL_PREFIX):
+        return None
+    turn, _, call_id = key[len(CALL_PREFIX) :].rpartition(":")
+    try:
+        call_id = str(uuid.UUID(call_id))
+    except ValueError:
+        return None
+    return ("" if turn == "-" else turn), call_id
 
 
 async def _counted_unless_done(model: str, outcome: dict[str, Any], done: asyncio.Event) -> None:
@@ -583,7 +653,7 @@ async def settle_orphans() -> None:
     await _write(_ORPHANS, {"source": _source})
 
 
-def _described(caller: str, **given: str) -> dict[str, str]:
+def _described(caller: str, **given: str) -> dict[str, Any]:
     """The row's description: what the call site says itself, over its ambient scope."""
     scope = current()
     return {
@@ -593,8 +663,10 @@ def _described(caller: str, **given: str) -> dict[str, str]:
         "ref": _clip(given["ref"] or scope.ref),
         "purpose": _clip(given["purpose"] or scope.purpose),
         "via": scope.via,
-        "preview": scope.preview,
+        "preview": "" if scope.walled else scope.preview,
         "turn": scope.turn,
+        # On the row too: the turn peek reads it to hide the turn's transcript and mirror.
+        "walled": scope.walled,
     }
 
 
@@ -629,11 +701,19 @@ class Call:
         self._outcome["live_tokens"] = max(0, int(tokens))
 
     def wrote(self, text: str) -> None:
-        """Text the model just streamed, on any channel: the row keeps the newest of it, so
-        a running call's card can show what it is writing this second (owner, 2026-12-17:
-        "a 1 line streaming stream of text from the turn that's active")."""
-        if text:
-            self._outcome["live_text"] = (self._outcome.get("live_text", "") + text)[-_TAIL_MAX:]
+        """Text the model just streamed, on any channel: streamed to Box vitals as it lands
+        (`live_hub`, `call:<turn>:<id>`), so a running call's card shows what it is writing
+        this second (owner, 2026-12-17: "a 1 line streaming stream of text from the turn
+        that's active"). The row no longer keeps a tail of it: the stream is the live view,
+        gated per call, and a stored copy was host telemetry holding words a firewalled chat
+        wrote. A walled call sends none of it."""
+        if not text or self._outcome.get("walled"):
+            return
+        publisher = self._outcome.get("live")
+        if isinstance(publisher, LivePublisher):
+            sent = int(self._outcome.get("live_units", 0))
+            publisher.push(sent, text)
+            self._outcome["live_units"] = sent + units(text)
 
     def prompt_seen(self, *, input_tokens: int, cached_tokens: int) -> None:
         """The prompt's size as the engine's slot reported it once the model began answering.
@@ -927,6 +1007,11 @@ async def track(
         "source": _source,
         **_described(caller, kind=kind, subject=subject, ref=ref, purpose=purpose),
     }
+    outcome["walled"] = row["walled"]
+    if not outcome["walled"]:
+        outcome["live"] = LivePublisher(
+            _maker, _CTX, call_key(row["turn"], str(row["id"])), 0, every=CALL_LIVE_S
+        )
     narration = asyncio.get_running_loop().create_task(_narrate(row, done, outcome))
     _TASKS.add(narration)
     narration.add_done_callback(_TASKS.discard)

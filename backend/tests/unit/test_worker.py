@@ -184,6 +184,7 @@ async def test_a_jobs_model_calls_list_under_its_kind(monkeypatch: pytest.Monkey
             kind="Inbox triage",
             ref="job:job-1",
             purpose="Sorting the inbox",
+            walled=True,
         )
     ]
     assert model_calls.current() == model_calls.About()

@@ -43,7 +43,6 @@ from jbrain.auth.service import PrincipalInfo
 from jbrain.db.session import SessionContext
 from jbrain.food import capture, refs
 from jbrain.food.capture import CaptureBusy, CaptureDeleted, StoredPhoto
-from jbrain.food.live import LiveHub
 from jbrain.food.logic import (
     MAX_GRAMS,
     MAX_KCAL,
@@ -70,6 +69,7 @@ from jbrain.food.views import (
     WeightOut,
     WeightUnit,
 )
+from jbrain.live_hub import LiveHub
 from jbrain.models.food import FOOD_DOMAIN
 from jbrain.models.notes import MEAL_DESTINATION, WEIGHT_DESTINATION
 from jbrain.notes.repo import SqlNotesRepo
@@ -364,7 +364,7 @@ async def _live_events(
 async def meal_live(
     meal_id: str, request: Request, principal: PrincipalDep, food: FoodRepoDep
 ) -> StreamingResponse:
-    """The estimate's reasoning as the worker writes it (`food.live`): a `snapshot` of the
+    """The estimate's reasoning as the worker writes it (`live_hub`): a `snapshot` of the
     stored account and the slices heard since, then `delta`s each with its offset into it, a
     fresh `snapshot` if the meal is asked again, and `end` once it is no longer estimating.
     `unavailable` means no live feed right now; the sheet tries again."""
@@ -376,7 +376,7 @@ async def meal_live(
     ctx = ctx_for(principal)
     if await food.live_state(ctx, meal_id) is None:
         raise HTTPException(status_code=404, detail="meal not found")
-    hub = cast(LiveHub, request.app.state.food_live)
+    hub = cast(LiveHub, request.app.state.live_hub)
     return StreamingResponse(
         _live_events(hub, food, ctx, meal_id),
         media_type="text/event-stream",

@@ -4,7 +4,7 @@ The chunked path is a module that reads a model's stream parts (`TextChunk`,
 `ReasoningChunk`, or the `llm.live` side channel) and keeps them for a screen to re-read,
 and a screen that re-reads or paces snapshots of model text to fake a stream. Each such
 module is named here: as one that streams its parts straight to a client, or as a surface
-`docs/plans/REAL_STREAMING_PLAN.md` has yet to move. A new reader fails until it is
+`docs/archive/REAL_STREAMING_PLAN.md` moved. A new reader fails until it is
 classified, and a moved surface fails until its pending entry is removed. Adding to a
 pending list is a review question, never a way to land a new chunked surface."""
 
@@ -24,12 +24,12 @@ _STREAMS_TO_CLIENT = {
     "api/puppets.py": "the drawing's thinking on GET /api/puppets/jobs/{id}/live (SSE)",
     "api/debug.py": "the owner's stream probe records frames for a report; no screen",
     "api/debug_puppets.py": "a debug-token measurement of a drawing; no screen",
-    "food/analyze.py": "publishes the estimate through food.live's NOTIFY hub",
+    "food/analyze.py": "publishes the estimate through the live hub",
     "cards/trace.py": "publishes each step's thinking through the hub (cards/live.py)",
 }
 
 # The chunked path, still to move (REAL_STREAMING_PLAN.md section 2).
-_PENDING_BACKEND = {}
+_PENDING_BACKEND: dict[str, str] = {}
 
 _PART_NAMES = {"TextChunk", "ReasoningChunk"}
 _LIVE_NAMES = {"live", "watching"}
@@ -76,14 +76,16 @@ _FAKER_HOMES = {"agent/useStitchedTail.ts", "pacedText.ts"}
 _FAKERS_ALLOWED = {
     "screens/OpsScreen.tsx": "paces Ops → Update's log tail, which is not model text",
 }
-_PENDING_FAKERS = {
-    "screens/vitalsCalls.tsx": "S5: glides the router's two-second narration of a call",
-}
+_PENDING_FAKERS: dict[str, str] = {}
 
 # Screens that re-read stored model text on a clock, each with the code that does it.
-_PENDING_POLLERS = {
-    "agent/useNoteSession.ts": (r"\bRUNNING_POLL_MS\b", "S5: a note's pass re-read every 2 s"),
-    "screens/vitalsTurnPeek.tsx": (r"\bRUNNING_POLL_MS\b", "S5: a helper or task re-read"),
+_PENDING_POLLERS: dict[str, tuple[str, str]] = {}
+
+# The clocks that once re-read model text, and the marker each kept: none may come back.
+_RETIRED_POLLERS = {
+    "agent/useNoteSession.ts": r"\b(RUNNING_POLL_MS|SETTLED_POLL_MS)\b",
+    "screens/vitalsTurnPeek.tsx": r"\bRUNNING_POLL_MS\b",
+    "screens/vitalsCalls.tsx": r"\b(READ_SPREAD_MS|GLIDE_MS)\b",
 }
 
 
@@ -132,3 +134,15 @@ def test_pending_pollers_still_poll() -> None:
         if not re.search(marker, (_FRONTEND / rel).read_text())
     ]
     assert not moved, f"{moved} no longer poll model text: remove them from _PENDING_POLLERS"
+
+
+def test_retired_pollers_stay_retired() -> None:
+    back = [
+        rel
+        for rel, marker in _RETIRED_POLLERS.items()
+        if re.search(marker, (_FRONTEND / rel).read_text())
+    ]
+    assert not back, (
+        f"{back} re-read or pace model text on a clock again. Follow the stream instead "
+        "(DEVELOPMENT.md rule 4, REAL_STREAMING_PLAN.md S5)."
+    )

@@ -46,6 +46,7 @@ from jbrain.agent.chat_images import handover_key
 from jbrain.agent.clock import now_block
 from jbrain.agent.contracts import (
     ChatEvent,
+    ReasoningDelta,
     SubagentDeltaEvent,
     SubagentDoneEvent,
     SubagentNoteEvent,
@@ -53,6 +54,9 @@ from jbrain.agent.contracts import (
     SubagentSpawnedEvent,
     SubagentToolEvent,
     SubagentUsageEvent,
+    TextDelta,
+    ToolCallEvent,
+    ToolResultEvent,
     ToolViewEvent,
     ViewPayload,
     WebSource,
@@ -77,6 +81,7 @@ from jbrain.agent.tree import (
     MAX_PARALLEL,
     TreeState,
 )
+from jbrain.agent.turn_feed import feed_for
 from jbrain.db.session import SessionContext
 from jbrain.llm import LlmRouter, UserMessage
 from jbrain.llm import engine as engines
@@ -1575,6 +1580,17 @@ class SpawnService:
                 ),
             ]
 
+            # The helper is a turn of its own on Box vitals, with no live handle in the api:
+            # its words stream to the peek through the live hub (`agent/turn_feed.py`).
+            feed = feed_for(
+                self._runlog,
+                owner_ctx,
+                run_id=str(child_run),
+                session_id=str(child.id),
+                question=brief_text[:_STAMP_BRIEF_MAX],
+            )
+            fed_tools = [0]
+
             def _on_step(step: int, _cost: int) -> None:
                 shown["step"], shown["activity"] = step, ""
                 stats.steps = step
@@ -1625,12 +1641,16 @@ class SpawnService:
 
             def _on_text(text: str) -> None:
                 stats.on_text(text)
+                if feed is not None:
+                    feed.emit(TextDelta(text=text))
                 # Forward the child's live answer tokens onto the parent stream so the fan
                 # row shows it writing in real time (Wave S3 follow-up).
                 _emit(ctx, SubagentDeltaEvent(child_id=child.id, channel="answer", text=text))
 
             def _on_reasoning(text: str) -> None:
                 stats.on_reasoning(text)
+                if feed is not None:
+                    feed.emit(ReasoningDelta(text=text))
                 _emit(ctx, SubagentDeltaEvent(child_id=child.id, channel="reasoning", text=text))
 
             def _on_usage(inp: int, out: int) -> None:
@@ -1655,6 +1675,13 @@ class SpawnService:
 
             def _on_tool(name: str, args: dict, ok: bool) -> None:
                 shown["activity"] = ""
+                if feed is not None:
+                    # The loop reports a helper's step once it has run, so its call and its
+                    # result go out together.
+                    fed_tools[0] += 1
+                    call_id = f"helper-{fed_tools[0]}"
+                    feed.emit(ToolCallEvent(id=call_id, name=name, arguments=dict(args)))
+                    feed.emit(ToolResultEvent(tool_call_id=call_id, ok=ok, summary=""))
                 stats.on_tool(name, _tool_arg(name, args))
                 stats.renders = tree.renders_by.get(child.id, 0)
                 # Forward the child's tool step so the fan frame shows its work as a live
@@ -1680,6 +1707,8 @@ class SpawnService:
             child_timeout = role.wall_clock_s
             if _tree_left is not None:
                 child_timeout = min(role.wall_clock_s, _tree_left)
+            if feed is not None:
+                await feed.__aenter__()
             try:
                 # The child is a turn of its own on Box vitals; the scope spans the whole wait.
                 with model_calls.about(turn=child_run):
@@ -1798,6 +1827,9 @@ class SpawnService:
                 # cancellation was already delivered. The boot/age reaper is the net beyond it.
                 if not finished:
                     await _settle("error", "stranded")
+                if feed is not None:
+                    with contextlib.suppress(Exception):
+                        await asyncio.shield(feed.__aexit__(None, None, None))
             # A child is a success only if it produced a substantive answer. A clean
             # `end_turn`, or a step/budget-limited stop that still SYNTHESIZED an answer
             # (force_final_answer / a budget-cut partial), counts — it's real, just

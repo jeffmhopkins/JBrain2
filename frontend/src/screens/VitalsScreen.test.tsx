@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   BoxEvent,
   CallAttribution,
+  CallLiveFrame,
   CallSpeed,
   CallTrace,
   LiveTurn,
@@ -38,6 +39,7 @@ vi.mock("../api/client", async (importOriginal) => ({
     opsVitalsHistory,
     opsVitalsEvents,
     opsVitalsCalls,
+    opsVitalsCallsLive,
     opsVitalsTurn,
     chatResume,
     opsVitalsAttribution,
@@ -82,6 +84,15 @@ const opsVitalsCallTrace = vi.hoisted(() =>
   }),
 );
 const opsVitalsCalls = vi.hoisted(() => vi.fn(noCalls));
+// The calls' live stream: quiet unless a test says what a call is writing, then open until
+// the screen lets it go.
+const liveWords = vi.hoisted(() => ({ frames: [] as CallLiveFrame[] }));
+const opsVitalsCallsLive = vi.hoisted(() =>
+  vi.fn(async function* (signal?: AbortSignal) {
+    yield* liveWords.frames;
+    await new Promise((resolve) => signal?.addEventListener("abort", resolve));
+  }),
+);
 const opsVitalsTurn = vi.hoisted(() => vi.fn());
 const chatResume = vi.hoisted(() => vi.fn());
 const seedSpy = vi.hoisted(() => vi.fn());
@@ -1103,6 +1114,7 @@ describe("every model call", () => {
     opsVitalsHistory.mockReset().mockResolvedValue([]);
     opsVitalsEvents.mockReset().mockResolvedValue([]);
     opsVitalsCalls.mockReset().mockImplementation(noCalls);
+    liveWords.frames = [];
     opsVitalsAttribution.mockReset().mockResolvedValue(null);
     opsVitalsRangeHistory.mockReset().mockResolvedValue(null);
     opsVitalsSpeed.mockReset().mockResolvedValue(null);
@@ -1131,8 +1143,16 @@ describe("every model call", () => {
       subject: "",
       purpose: "",
       via: "debug token",
-      live_text: "Let me check\nthe gateway logs",
     });
+    liveWords.frames = [
+      {
+        type: "delta",
+        call: debug.id,
+        turn: "",
+        offset: 0,
+        text: "Let me check\nthe gateway logs",
+      },
+    ];
     opsVitalsCalls.mockResolvedValue(
       calls({ groups: [group({ running: 1, via: "debug token" })], running: [debug] }),
     );
@@ -1162,7 +1182,11 @@ describe("every model call", () => {
   it("shows a running call's own page the last four lines of its reply, breaks kept", async () => {
     // The owner, 2026-12-18: the list's one line tells what is active; the call's page is
     // where the writing is read, so it wraps like a chat reply and keeps four lines.
-    const writing = call({ live_text: "First paragraph.\n\n\n\nSecond   one" });
+    const writing = call();
+    liveWords.frames = [
+      { type: "delta", call: writing.id, turn: "", offset: 0, text: "First paragraph.\n\n\n\n" },
+      { type: "delta", call: writing.id, turn: "", offset: 20, text: "Second   one" },
+    ];
     opsVitalsCalls.mockResolvedValue(calls({ running: [writing] }));
     render(<VitalsScreen selectedTurnId={`call:${writing.id}`} onSelectTurn={vi.fn()} />);
 

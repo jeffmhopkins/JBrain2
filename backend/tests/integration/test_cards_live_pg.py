@@ -11,10 +11,10 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
+from jbrain import live_hub as live
 from jbrain.api import cards as cards_api
 from jbrain.cards import live as cards_live
 from jbrain.cards.repo import CardStackRepo
-from jbrain.food import live
 from tests.conftest import docker_available
 from tests.integration.test_rls import OWNER, database_url  # noqa: F401
 

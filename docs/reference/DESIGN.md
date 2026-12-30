@@ -658,13 +658,22 @@ fast it read and wrote.
   row reads tokens in (with the cached share), tokens out, and **prefill** and **decode**
   speed; a running call shows *reading the prompt…* or *writing · N t/s* live, from
   output counted every two seconds, and once it writes, **one line of its newest words**
-  (answer, thinking or a tool call's arguments) under that: the row holds the last ~600
-  characters while the call runs and drops them when it settles, and the card keeps the
-  line's end at the right edge, fading the start. Each read's new words **glide in from the
-  right edge like a ticker**, the line sliding left at a steady pace over the two seconds to
-  the next read and carrying on from wherever it is when that read lands, with no caret and
-  no word fade [decided, owner 2026-12-23: the old in-place fade was "really hard to read and
-  inconsistent"; still under reduced motion]. The call's **own page** shows the
+  (answer, thinking or a tool call's arguments) under that, **streamed as the model writes
+  it**: the router publishes each call's words through the live hub (`call:<turn>:<id>`,
+  ten slices a second) and every line on the page follows one stream,
+  `GET /api/ops/vitals/calls/live` (`vitalsCallsLive.ts`), which first replays the newest
+  ~2,000 characters of each running call; the card keeps the line's end at the right edge,
+  fading the start, and new words fade in as a chat reply's do [decided, owner 2026-12-30:
+  "disallow the chunked path"; until then the row's two-second narration glided in like a
+  ticker]. The row keeps none of the words. A call sends none of them when it runs inside a
+  chat that reads health, finance or location or is let read health statistics or location
+  that turn, a worker job (which can read any domain unsaid), or an intake; and the stream
+  sends a call only once its row reads under the caller's scope, its ref is not a job's or an
+  intake's, the row is not marked walled, and no chat it spoke for, or any chat above it, is
+  firewalled (reads health, finance or location, or has health statistics or location on).
+  A walled call says so on its row (`model_calls.walled`), and a turn's peek with any walled
+  call shows its numbers alone, never its transcript or live rounds; a chat a walled turn
+  spoke in stays walled, since what that turn read is still in its context. The call's **own page** shows the
   same words as a chat reply's **last four lines** instead, wrapped with its paragraph
   breaks, the newest line at the bottom pushing the oldest up under a fade, so the list's
   line tells what is active and the page is where it is read [decided, owner 2026-12-18:
@@ -675,7 +684,7 @@ fast it read and wrote.
   [decided, owner 2026-12-17]. A card also shows **the first two lines of what the turn
   was asked** under its title, muted and clamped at two lines, so a run of bare *assistant
   turn* cards can be told apart at a glance [decided, owner 2026-12-22]: the owner's own
-  message for a chat turn (never for a chat that reads a firewalled domain), a debug
+  message for a chat turn (never for a walled one), a debug
   probe's prompt; a group shows its newest, and the record drops them after seven days. The
   graph carries **no explanatory paragraph** under it (owner 2026-12-22: "just taking up
   real estate"). **A turn is one card, and opening it peeks into the turn** [decided, owner
@@ -692,8 +701,11 @@ fast it read and wrote.
   where the read left it (`frames`, `GET /api/chat/runs/{run}/stream?after=`), so thinking
   grows as its newest four lines and the words fade in as the chat's do, instead of being
   re-read every two seconds in blocks [decided, owner 2026-12-23: "blocky and kind of
-  stepping on itself"]; a turn with no stream to follow (a helper, a task) is re-read every
-  two seconds with its call's newest words under it. Under them the turn's calls, each
+  stepping on itself"]. A note's pass, a task and a helper are followed the same way: they
+  publish their events through the live hub and the api mirrors each as a live turn
+  (`agent/turn_feed.py`). A running turn with no stream of either kind is read again when
+  one of its calls starts or ends, with the call's newest words under it off the calls'
+  stream. Under them the turn's calls, each
   opening its own page. A chat that reads health, finance or location peeks as its calls'
   numbers alone, and shows no first lines on its card, since host telemetry holds no
   domain data; that holds for a task reading one, a helper whose parent does, and a chat
@@ -722,7 +734,7 @@ fast it read and wrote.
   make it a rule to always use real streaming. Can we disallow the chunked path"]. A thinking
   box or a draft pane is fed the call's deltas over a stream it holds open; it never re-reads
   a stored snapshot on a clock, stitches and paces tails, or falls back to polling when the
-  stream drops. DEVELOPMENT.md rule 4; `plans/REAL_STREAMING_PLAN.md`.
+  stream drops. DEVELOPMENT.md rule 4; `archive/REAL_STREAMING_PLAN.md`.
 - **Prefill and decode are timed by the engine when it can** [decided, owner 2026-12-13].
   llama-server reports its own prompt and generation times; those win. Otherwise the call
   is split at its first token, which counts a cold model load as prefill, and the call's

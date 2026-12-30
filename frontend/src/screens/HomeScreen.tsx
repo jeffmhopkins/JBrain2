@@ -221,15 +221,15 @@ export function HomeScreen({
     if (entrySessionId !== null) fb.requestOpen(entrySessionId);
   }, [entrySessionId]);
 
-  // A pass that landed while he was WATCHING. The unattended read runs in the worker with
-  // nothing streaming to this client and writes its transcript in one go at the end, so
-  // the controller's own reload — which fires on open and on switch — never re-fires: the
-  // session was opened once, before there was anything in it. He reported exactly that:
-  // *"after the GPU calmed nothing happened, until I backed out of the conversation and
-  // went into it"*, backing out being the thing that changed the id.
+  // A pass that landed while he was WATCHING. The unattended read runs in the worker; its
+  // words stream into the open conversation as it writes them (the turn is mirrored and
+  // announced, so the controller attaches), and its transcript is written once at the end,
+  // so the controller's own reload, which fires on open and on switch, would never show it:
+  // he reported *"after the GPU calmed nothing happened, until I backed out of the
+  // conversation and went into it"*.
   //
   // `thread.movedAt` is the signal, not `thread.state`: a re-reading moves the thread
-  // settled → running → settled, so a poll that lands either side of it reads `settled`
+  // settled → running → settled, so a read that lands either side of it reads `settled`
   // both times and a state-keyed reload would sleep through the very turn it is for.
   // Only a state change bumps `updated_at`, which is exactly the set of moments this
   // thread gains turns.

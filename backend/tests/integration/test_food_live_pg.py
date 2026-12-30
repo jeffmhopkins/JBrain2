@@ -23,12 +23,12 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.pool import NullPool
 
+from jbrain import live_hub as live
 from jbrain.api import food as food_api
 from jbrain.auth import service
 from jbrain.auth.repo import SqlAuthRepo
 from jbrain.config import Settings
 from jbrain.db.session import scoped_session
-from jbrain.food import live
 from jbrain.food.repo import FoodRepo
 from jbrain.main import create_app
 from tests.conftest import docker_available
@@ -242,7 +242,7 @@ async def test_a_sheet_opened_mid_estimate_is_replayed_past_the_stored_account(
     key = await service.rotate_owner_key(SqlAuthRepo(maker))
     with TestClient(_app(database_url, tmp_path)) as client:
         client.post("/api/auth/session", json={"owner_key": key, "device_label": "t"})
-        hub = client.app.state.food_live  # type: ignore[attr-defined]
+        hub = client.app.state.live_hub  # type: ignore[attr-defined]
         # Published while no sheet is open: only the always-on LISTEN hears it.
         assert await _until(hub._listening.is_set)
         await _publish(maker, meal, state.run, "Two eggs", ", rice")

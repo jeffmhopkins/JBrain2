@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import uuid
 from collections.abc import AsyncGenerator, AsyncIterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -19,7 +20,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from jbrain import model_calls
+from jbrain import live_hub, model_calls
 from jbrain.llm import FakeLlmClient, LlmRouter, live
 from jbrain.llm.types import (
     LlmTurn,
@@ -841,36 +842,31 @@ async def test_a_local_call_reads_its_prompt_off_the_engine_as_it_begins_answeri
     assert router_mod._prompt_reader(None, "cloud", call) is None
 
 
-async def test_a_running_call_writes_the_newest_of_what_it_is_writing(
+async def test_a_running_call_keeps_none_of_its_words_on_the_row(
     writes: Writes, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A running card shows one line of what the call is writing (owner, 2026-12-17), so the
-    row keeps only the newest stretch of it, rides the live write, and drops it at the end."""
+    """The words stream to Box vitals (S5), gated per call; the row, host telemetry read
+    without that gate, keeps none of them."""
     monkeypatch.setattr(model_calls, "_LIVE_EVERY_SECONDS", 0.01)
     async with model_calls.track(model_calls.ASSISTANT, "x", model="m") as call:
         call.wrote("Thinking about it. ")
         call.progress(5)
         await asyncio.sleep(0.05)
-        call.wrote("x" * 1000 + "the end")
-        call.progress(130)
-        await asyncio.sleep(0.05)
     await _drain()
-    live = [p["live_text"] for sql, p in writes if "live_text = :live_text" in sql]
-    assert live[0] == "Thinking about it. "
-    assert len(live[-1]) == model_calls._TAIL_MAX and live[-1].endswith("the end")
-    sql, _ = writes[-1]
-    assert "live_text = NULL" in sql
+    assert all(not p.get("live_text") for _sql, p in writes)
 
 
-def test_the_tap_keeps_what_a_proxied_stream_wrote() -> None:
-    outcome = _tapped(
+def test_the_tap_streams_what_a_proxied_stream_wrote(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[str] = []
+    monkeypatch.setattr(model_calls.Call, "wrote", lambda _self, text: seen.append(text))
+    _tapped(
         [
             b'data: {"choices":[{"delta":{"reasoning_content":"hmm "}}]}\n\n',
             b'data: {"choices":[{"delta":{"content":"Hello"}}]}\n\n',
             b'data: {"choices":[{"delta":{"tool_calls":[{"function":{"arguments":"{}"}}]}}]}\n',
         ]
     )
-    assert outcome["live_text"] == "hmm Hello{}"
+    assert "".join(seen) == "hmm Hello{}"
 
 
 async def test_the_router_narrates_what_a_call_is_writing(
@@ -1108,3 +1104,105 @@ def test_a_loop_cut_turns_character_guess_never_reaches_the_row() -> None:
     assert outcome["output_tokens"] is None and outcome["live_tokens"] == 40
     router_mod._report(call, LlmUsage(900, 52), "end_turn")  # noqa: SLF001
     assert outcome["output_tokens"] == 52
+
+
+class _Notified:
+    """NOTIFY as the live hub's publisher sends it, kept instead of sent."""
+
+    def __init__(self) -> None:
+        self.payloads: list[str] = []
+
+    def __call__(self, *_a: Any, **_k: Any) -> _Notified:
+        return self
+
+    async def __aenter__(self) -> _Notified:
+        return self
+
+    async def __aexit__(self, *_a: Any) -> bool:
+        return False
+
+    async def execute(self, _sql: Any, params: dict[str, Any]) -> None:
+        self.payloads.append(params["payload"])
+
+
+async def test_a_running_call_streams_its_words_under_its_turn_then_ends(
+    writes: Writes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Box vitals' writing line follows the call's own words over the live hub (S5), never the
+    row's two-second narration."""
+
+    notified = _Notified()
+    monkeypatch.setattr(live_hub, "scoped_session", notified)
+    monkeypatch.setattr(model_calls, "CALL_LIVE_S", 0.01)
+    with model_calls.about(turn="run-1"):
+        async with model_calls.track(model_calls.ASSISTANT, "x", model="m") as call:
+            call.wrote("Let me ")
+            await asyncio.sleep(0.05)
+            call.wrote("look 🙂")
+            await asyncio.sleep(0.05)
+    await _drain()
+    pieces = [live_hub.parse(p) for p in notified.payloads]
+    assert all(p is not None for p in pieces)
+    row = next(p for sql, p in writes if "INSERT" in sql)
+    key = model_calls.call_key("run-1", str(row["id"]))
+    assert {p.key for p in pieces if p is not None} == {key}
+    assert model_calls.call_of(key) == ("run-1", str(row["id"]))
+    texts = [p.text for p in pieces if p is not None and not p.end]
+    assert "".join(texts) == "Let me look 🙂"
+    last = pieces[-1]
+    assert last is not None and last.end and last.offset == live_hub.units("Let me look 🙂")
+
+
+async def test_a_walled_call_keeps_and_streams_none_of_its_words(
+    writes: Writes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Host telemetry holds no domain data: a call inside a health, finance or location chat
+    shows its numbers on Box vitals and nothing it wrote, live or kept."""
+
+    notified = _Notified()
+    monkeypatch.setattr(live_hub, "scoped_session", notified)
+    monkeypatch.setattr(model_calls, "CALL_LIVE_S", 0.01)
+    monkeypatch.setattr(model_calls, "_LIVE_EVERY_SECONDS", 0.01)
+    with model_calls.about(walled=True), model_calls.about(kind="inner", walled=False):
+        assert model_calls.current().walled
+        async with model_calls.track(model_calls.ASSISTANT, "x", model="m") as call:
+            call.first_token()
+            call.wrote("your blood pressure")
+            await asyncio.sleep(0.05)
+    await _drain()
+    assert notified.payloads == []
+    assert all(not p.get("live_text") for _sql, p in writes)
+
+
+async def test_a_walled_call_says_so_on_its_row_and_keeps_no_preview(writes: Writes) -> None:
+    """The turn peek reads the row's flag to hide what the turn's transcript and mirror say,
+    which know nothing of the scope the calls ran under."""
+    with model_calls.about(preview="how's my A1C", walled=True):
+        async with model_calls.track(model_calls.ASSISTANT, "x", model="m"):
+            pass
+    with model_calls.about(preview="what's for dinner"):
+        async with model_calls.track(model_calls.ASSISTANT, "x", model="m"):
+            pass
+    await _drain()
+    rows = [p for sql, p in writes if "INSERT INTO app.model_calls" in sql]
+    assert [(r["walled"], r["preview"]) for r in rows] == [
+        (True, ""),
+        (False, "what's for dinner"),
+    ]
+
+
+def test_a_hub_key_that_is_not_a_call_s_names_none() -> None:
+    call_id = str(uuid.uuid4())
+    assert model_calls.call_of(model_calls.call_key("", call_id)) == ("", call_id)
+    assert model_calls.call_of("call:t:not-an-id") is None
+    assert model_calls.call_of("meal-1") is None
+
+
+async def test_a_walled_lookup_that_fails_walls_the_turn(monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(*_a: Any, **_k: Any) -> Any:
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(model_calls, "_maker", object())
+    monkeypatch.setattr(model_calls, "scoped_session", broken)
+    assert await model_calls.walled_before("chat:x") is True
+    assert await model_calls.walled_before("") is False

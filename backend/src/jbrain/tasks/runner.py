@@ -32,6 +32,7 @@ from jbrain.agent.location_pass import LocationPass
 from jbrain.agent.loop import AgentLoop, AgentResult, Guardrails, guardrails_for_effort
 from jbrain.agent.owner_notes import OwnerInbox
 from jbrain.agent.readtools import canvas_hidden_tools, compose_hidden_tools
+from jbrain.agent.reflexion import SENSITIVE_SCOPES
 from jbrain.agent.runlog import AgentRunLog, StepTally
 from jbrain.agent.session import (
     TASK_ORIGIN,
@@ -45,6 +46,7 @@ from jbrain.agent.toolregistry import ToolRegistry
 from jbrain.agent.transcript_accumulator import TranscriptAccumulator
 from jbrain.agent.transcript_store import AgentTranscript
 from jbrain.agent.tree import TreeState
+from jbrain.agent.turn_feed import feed_for
 from jbrain.agent.url_provenance import SeenSites
 from jbrain.db.session import SessionContext
 from jbrain.llm import LlmRouter, UserMessage
@@ -634,6 +636,17 @@ class TaskRunner:
         cost = 0
         stop_reason = "error"
         turn: asyncio.Future[ExecutedTurn] | None = None
+        # The run streams to its chat and to Box vitals as a chat turn does
+        # (`agent/turn_feed.py`): it has no live handle of its own in the api.
+        feed = feed_for(
+            self._runlog,
+            owner_ctx,
+            run_id=str(run_id),
+            session_id=str(session.id),
+            question=task.prompt,
+        )
+        if feed is not None:
+            await feed.__aenter__()
         try:
             # The turn's task copies this scope, so its rounds and any fan it starts list
             # under the task on Box vitals.
@@ -644,6 +657,10 @@ class TaskRunner:
                 ref=f"task:{task.id}",
                 purpose=_TRIGGER_PURPOSE.get(trigger, "Running the task"),
                 turn=run_id,
+                # Health statistics and location read those domains through their tools.
+                walled=not SENSITIVE_SCOPES.isdisjoint(read_scopes)
+                or HEALTH_GROUP in task.allowances.tools_on
+                or LOCATION_GROUP in task.allowances.tools_on,
             ):
                 turn = asyncio.ensure_future(
                     self._executor.run_turn(
@@ -654,6 +671,7 @@ class TaskRunner:
                         timezone=task.timezone,
                         recorder=recorder,
                         agent_session_id=session.id,
+                        on_event=feed.emit if feed is not None else None,
                         hidden_tools=hidden,
                         chat_search=searches,
                         shared_pads=pads,
@@ -737,6 +755,10 @@ class TaskRunner:
                     running.remove(turn)
                 if not running:
                     self._active.pop(task.id, None)
+            # Last, after the bookkeeping a second cancel must not skip.
+            if feed is not None:
+                with contextlib.suppress(Exception):
+                    await asyncio.shield(feed.__aexit__(None, None, None))
 
         with contextlib.suppress(Exception):
             await self._runlog.finish(

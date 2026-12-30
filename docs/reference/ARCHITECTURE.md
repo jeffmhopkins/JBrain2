@@ -37,10 +37,14 @@ phone-location spine (`mqtt` + `mqtt-ingest`), and the tunnel (`cloudflared`).
 `SERVICES.md` is the full inventory; this table deliberately isn't.
 
 The worker and the api share nothing but the database, so the one live path between them
-rides it too: the meal estimate's reasoning is published with Postgres `NOTIFY` on an
-RLS-scoped session and fanned out by the api's single, always-open `LISTEN` to the sheet's SSE
-(`backend/src/jbrain/food/live.py`, `../plans/FOOD_TRACKER_PLAN.md` F8b). It is ephemeral: the
-rows stay the record, and a client that loses the feed polls them.
+rides it too: model text written outside the api's open streams (a meal estimate, a card scan,
+a note's pass, a task or a helper, and every model call's newest words) is published with
+Postgres `NOTIFY` on an RLS-scoped session and fanned out by the api's single, always-open
+`LISTEN` (`backend/src/jbrain/live_hub.py`). A route reads its row under the caller's scope
+before it subscribes, since NOTIFY sits beneath RLS; a turn with no live handle in the api is
+mirrored there as one (`agent/turn_feed.py`), so its chat follows it as a chat turn. It is
+ephemeral: the rows stay the record, and a client that loses the feed reconnects rather than
+polling them (`../archive/REAL_STREAMING_PLAN.md`).
 
 Attachments are content-addressed blobs (sha256) on a disk volume behind a
 storage abstraction, so S3/MinIO can replace the filesystem without touching

@@ -71,11 +71,12 @@ async def test_a_chat_turn_stays_off_disk_and_keeps_its_session() -> None:
 
 
 async def test_automated_work_gives_up_its_session_first() -> None:
-    for about in (
+    abouts: tuple[dict[str, Any], ...] = (
         {"activity": model_calls.JOBS, "kind": "Scheduled task"},
         {"activity": model_calls.JOBS, "kind": "Sub-agent"},
         {},
-    ):
+    )
+    for about in abouts:
         sent: list[dict[str, Any]] = []
         with model_calls.about(**about):
             await _turn(_router(sent, GUFO))
@@ -177,7 +178,12 @@ def _fresh_replies() -> Iterator[None]:
 
 
 async def _chat_turn(router: LlmRouter, chat: str, *, task: str = "agent.turn", **about: str):
-    scope = {"activity": model_calls.CHAT, "kind": "Chat", "ref": f"chat:{chat}", **about}
+    scope: dict[str, Any] = {
+        "activity": model_calls.CHAT,
+        "kind": "Chat",
+        "ref": f"chat:{chat}",
+        **about,
+    }
     with model_calls.about(**scope), gufo_cache.fixed_prompt(True):
         await router.converse(task, system="s", messages=[UserMessage(text="hi")], tools=_TOOLS)
 
