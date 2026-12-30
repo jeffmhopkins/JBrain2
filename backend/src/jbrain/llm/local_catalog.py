@@ -649,16 +649,25 @@ GUFO_DISK_CAPTURE_BACKING_GB = 0.5
 # context, but the box's first Gufo load (2026-12-18) refused `--enable-yarn` with "context
 # 1048576 is within the native 1048576 tokens": the GGUF we pin carries 1M, so no YaRN.
 _QWEN4_GGUF_CONTEXT_LENGTH = slot_roles.QWEN4_CTX_TRAIN
-# GiB on disk of every file Gufo opens, each counted once wherever it lives: shard 1 (24.72
-# GB, through the link to q8e's copy), shard 2 (11.52 GB, the IQ4_NL table Gufo's split reader
-# needs present), the BF16 projector (0.90 GB) and q8e's Q8_0 engram (21.76 GB) = 58.90 GB.
-_GUFO_QWEN4_SIZE_GB = 54.86
+# Unsloth's Dynamic v3.5 re-upload of the Qwen4 Q4 (2026-12-28), the one Qwen4 the box keeps
+# (owner, 2026-12-30: "reduce engines and models all to our current"). In UD-Q4_K_XL only shard 1
+# changed from the 400b9113 build it replaced: the token embedding IQ4_NL -> Q8_0 and the output
+# head Q6_K -> Q8_0, with the MTP layer kept. Gufo's lock still pins 400b9113; its loader takes a
+# Q8_0 embedding and head (through the Q8_0 planar and screened routes instead of the Q6_K ones).
+#
+# Both shards are its own, since a `weights_from` entry links only its base's missing shards and
+# the base's shard 1 is the old one; the Q8_0 engram is read from q8e's folder.
+# GiB: shard 1 23.37 + shard 2 10.73 + the BF16 projector 0.84 = 34.94 of its own, plus the
+# 20.27 engram = 55.21 opened.
+_QWEN4_V35_HF_REVISION = "b068eeccbecff93347583944ec4d42bca763b8ce"
+_GUFO_QWEN4_SIZE_GB = 55.21
 # Shard 2 (10.73 GiB) and the Q8_0 engram (20.27 GiB) are read from the files, never held
 # resident, which leaves ~23.9 GiB: shard 1 with the MTP head (23.0) and the projector (0.84).
 _GUFO_QWEN4_FILE_BACKED_GB = 31.0
-# What the Gufo entry downloads itself: shard 2 (10.73 GiB) and the projector (0.84 GiB).
-_GUFO_QWEN4_OWN_SIZE_GB = 11.57
-GUFO_QWEN4_ID = "qwen4-35b-a3b-q8e-gufo"
+_GUFO_QWEN4_OWN_SIZE_GB = 34.94
+# The id it was offered under beside the older build, kept so the box's stored selection,
+# per-model settings and prompt-cache folder carry over unchanged.
+GUFO_QWEN4_ID = "qwen4-35b-a3b-v35-gufo"
 CATALOG = CATALOG + (
     LocalModel(
         id=GUFO_QWEN4_ID,
@@ -671,21 +680,19 @@ CATALOG = CATALOG + (
         supports_tools=True,
         recommended=False,
         hf_repo="unsloth/Qwen4-35B-A3B-GGUF",
-        hf_revision=_QWEN4_HF_REVISION,
-        # Only this entry's own shard: shard 1 is a link to q8e's copy, so a glob matching it
-        # would have `hf download` replace the link with a 24.7 GB duplicate.
-        gguf_include="*UD-Q4_K_XL*-00002-of-00002.gguf",
+        hf_revision=_QWEN4_V35_HF_REVISION,
+        gguf_include="*UD-Q4_K_XL*.gguf",
         # BF16: the file Gufo's lock pins and its quality report covers. Fetched into an
         # `mmproj/` subfolder, since Gufo loads a `mmproj-BF16.gguf` it finds beside shard 1
         # whether or not it was asked to.
         mmproj_include="mmproj-BF16.gguf",
         quant="UD-Q4_K_XL",
-        variant="Q8 engram",
+        variant="Q8 engram, v3.5",
         size_gb=_GUFO_QWEN4_SIZE_GB,
-        note="Qwen4 35B-A3B Q4 with the Q8_0 engram, served by Gufo (GUFO_ENGINE_PLAN): about "
-        "3.5x the prefill and, with MTP, about 2x the decode of the Pooled engine, over a "
-        "shared pool of up to 2M tokens across fourteen sessions with q8_0 K/V. Uses q8e's "
-        "files and adds ~12 GiB of its own. Images and video.",
+        note="Qwen4 35B-A3B Q4 (Unsloth's Dynamic v3.5, Dec 28) with the Q8_0 engram, served by "
+        "Gufo: a Q8 token embedding and output head, MTP, and a shared pool of up to 2M tokens "
+        "across fourteen sessions with q8_0 K/V. Uses q8e's engram and adds ~35 GiB of its "
+        "own. Images and video.",
         supports_reasoning=True,
         hybrid_thinking=True,
         thinking_effort_map=dict(QWEN4_EFFORT_LEVELS),
@@ -721,66 +728,7 @@ CATALOG = CATALOG + (
     ),
 )
 
-# Qwen4 at Q8 on Gufo (GUFO_ENGINE_PLAN G7, owner 2026-12-18; §2's "Q8-weights sibling"):
-# Unsloth's UD-Q8_K_XL, the second build Gufo's lock pins. Standalone: shard 2 is its own Q8_0
-# n-gram table, read from the file, so no `--ngram-table` and no base. Gufo measured about half
-# Q4's decode on gfx1151. Its attention shape is Qwen4's, so patch 0004's q8_0 cache serves it.
-# GiB on disk: shard 1 40.53 GB + shard 2 21.76 GB + the 0.90 GB BF16 projector = 63.19 GB.
-_GUFO_QWEN4_Q8_SIZE_GB = 58.85
-# Shard 2 (the Q8_0 table, 20.27 GiB) is read from the file, so ~38.6 GiB stays resident.
-_GUFO_QWEN4_Q8_FILE_BACKED_GB = 20.27
-GUFO_QWEN4_Q8_ID = "qwen4-35b-a3b-q8-gufo"
 _GUFO_QWEN4 = CATALOG[-1]
-CATALOG = CATALOG + (
-    dataclasses.replace(
-        _GUFO_QWEN4,
-        id=GUFO_QWEN4_Q8_ID,
-        label="Qwen4 35B-A3B · Q8 · vision + reasoning (Gufo engine)",
-        served_model=GUFO_QWEN4_Q8_ID,
-        gguf_include="*UD-Q8_K_XL*.gguf",
-        quant="UD-Q8_K_XL",
-        variant="",
-        size_gb=_GUFO_QWEN4_Q8_SIZE_GB,
-        note="Qwen4 35B-A3B at Q8 (UD-Q8_K_XL) on Gufo: the same pool, sessions and q8_0 K/V as "
-        "the Q4 build, about half its decode speed and ~15 GiB more memory. ~59 GiB to "
-        "download. Images and video.",
-        weights_from="",
-        own_size_gb=0.0,
-        file_backed_gb=_GUFO_QWEN4_Q8_FILE_BACKED_GB,
-        engram_include="*UD-Q8_K_XL*-00002-of-00002.gguf",
-    ),
-)
-
-# Unsloth's Dynamic v3.5 re-upload of the same Q4 (2026-12-28), offered beside the qualified
-# build so the owner can compare the two on the box before either replaces the other (owner,
-# 2026-12-28). In UD-Q4_K_XL only shard 1 changed: the token embedding IQ4_NL -> Q8_0 and the
-# output head Q6_K -> Q8_0, with the MTP layer kept. Shard 2, the Q8_0 engram and the projector
-# are byte-identical across the two revisions. Gufo's lock still pins 400b9113, so this file is
-# one its upstream has not run; its loader takes a Q8_0 embedding and head (the head through
-# the Q8_0 planar and screened routes instead of the Q6_K ones).
-#
-# Both shards are its own, since a `weights_from` entry links only its base's missing shards and
-# the base's shard 1 is the old one; the Q8_0 engram is read from q8e as Gufo's Q4 reads it.
-# GiB: shard 1 23.37 + shard 2 10.73 + the BF16 projector 0.84 = 34.94 of its own, plus the
-# 20.27 engram = 55.21 opened. Shard 2 and the engram are read from the files (31.0).
-_QWEN4_V35_HF_REVISION = "b068eeccbecff93347583944ec4d42bca763b8ce"
-GUFO_QWEN4_V35_ID = "qwen4-35b-a3b-v35-gufo"
-CATALOG = CATALOG + (
-    dataclasses.replace(
-        _GUFO_QWEN4,
-        id=GUFO_QWEN4_V35_ID,
-        label="Qwen4 35B-A3B · Q8 engram · Unsloth v3.5 (Gufo engine)",
-        served_model=GUFO_QWEN4_V35_ID,
-        hf_revision=_QWEN4_V35_HF_REVISION,
-        gguf_include="*UD-Q4_K_XL*.gguf",
-        variant="Q8 engram, v3.5",
-        size_gb=55.21,
-        own_size_gb=34.94,
-        note="Unsloth's Dynamic v3.5 re-upload of the Qwen4 Q4 (Dec 28), for comparing with the "
-        "build above: a Q8 token embedding and output head, the same Q8 engram, pool and "
-        "MTP. Uses q8e's engram and adds ~35 GiB of its own. Images and video.",
-    ),
-)
 
 # Qwen3.8 Flash-Next on Gufo (GUFO_ENGINE_PLAN G7, owner 2026-12-18). Gufo serves only Unsloth's
 # UD-Q4_K_XL at the revision its lock pins (`gufo:src/models/qwen38_flash_next`), not the
@@ -917,6 +865,8 @@ RETIRED_IDS: tuple[str, ...] = (
     "qwen3.5-4b",
     "qwen3.8-flash-next",
     "qwen4-35b-a3b",
+    "qwen4-35b-a3b-q8e-gufo",
+    "qwen4-35b-a3b-q8-gufo",
 )
 
 # Served-model names that emit reasoning + honor `reasoning_effort`. The router

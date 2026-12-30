@@ -511,6 +511,21 @@ def test_sync_sweeps_stale_cache_partials() -> None:
     assert "realpath" in text, "the .cache sweep must realpath-check containment"
 
 
+def test_sync_prunes_a_removed_models_prompt_cache_through_the_guarded_script() -> None:
+    # Gufo keeps a disk-tier folder of up to 32 GiB per served model in its cache
+    # volume, and nothing else removes one whose model was uninstalled or retired. The
+    # sync runs the same four-guard prune over `prompt/` in that volume, in a container
+    # that mounts only it, with no network, and never creates the volume when absent.
+    text = (DEPLOY / "local-models-sync.sh").read_text()
+    step = text[text.index("7b'.") : text.index("# 7c.")]
+    assert 'docker volume inspect "$gufo_cache_volume"' in step
+    assert "--network none" in step and '-e KEEP="$ids"' in step
+    assert '-v "$gufo_cache_volume:/cache"' in step
+    assert "prune-local-weights.sh:/prune.sh:ro" in step
+    assert 'sh /prune.sh /cache/prompt $(cat "$remove_file")' in step
+    assert step.count(" -v ") == 2, "only the cache volume and the script are mounted"
+
+
 @pytest.mark.skipif(shutil.which("sh") is None, reason="no POSIX sh available")
 def test_prune_deletes_only_guarded_targets(tmp_path: Path) -> None:
     # Behavioral coverage for the destructive deleter: run the real script against a
@@ -2499,7 +2514,7 @@ def test_tts_stt_health_is_its_own_server_not_the_base_images_llama_swap() -> No
 # against a fake `docker` that records every call.
 
 LOCAL_ENGINE = DEPLOY / "local-engine.sh"
-GUFO_ID = "qwen4-35b-a3b-q8e-gufo"
+GUFO_ID = "qwen4-35b-a3b-v35-gufo"
 _GUFO_INSTALLED = {
     "gufo_catalog": "yes",
     "env_file": f'LOCAL_LLM_ENABLED=true\nLOCAL_MODELS=["{GUFO_ID}"]\n',
@@ -3193,7 +3208,7 @@ def test_an_orphaned_base_only_on_disk_is_still_pruned(tmp_path: Path) -> None:
 @pytest.mark.skipif(shutil.which("sh") is None, reason="no POSIX sh available")
 @pytest.mark.parametrize(
     ("current", "requested"),
-    [("qwen4-35b-a3b-q8e\nqwen4-35b-a3b-q8e-gufo", ""), ("qwen4-35b-a3b-q8e", GUFO_ID)],
+    [("qwen4-35b-a3b-q8e\nqwen4-35b-a3b-v35-gufo", ""), ("qwen4-35b-a3b-q8e", GUFO_ID)],
     ids=["reader-installed", "reader-queued"],
 )
 def test_a_base_with_a_reader_installed_or_queued_stays(
@@ -3259,14 +3274,14 @@ def test_the_queue_reads_run_under_set_eu_and_flag_a_failure(
     start = text.index("queues_read=1\n")
     end = text.index("\n", text.index("|| { removing=''; queues_read=''; }")) + 1
     script = (
-        f"docker() {{ echo qwen4-35b-a3b-q8e-gufo; return {rc}; }}\n"
+        f"docker() {{ echo qwen4-35b-a3b-v35-gufo; return {rc}; }}\n"
         + text[start:end]
         + 'echo "R=$requested Q=$queues_read"\n'
     )
     out = subprocess.run(
         ["sh", "-eu", "-c", script], capture_output=True, text=True, check=True
     ).stdout
-    want = "R=qwen4-35b-a3b-q8e-gufo Q=1" if rc == 0 else "R= Q="
+    want = "R=qwen4-35b-a3b-v35-gufo Q=1" if rc == 0 else "R= Q="
     assert out.strip().splitlines()[-1] == want
 
 

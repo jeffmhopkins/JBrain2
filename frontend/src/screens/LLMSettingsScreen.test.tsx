@@ -282,7 +282,7 @@ describe("LLMSettingsScreen", () => {
   });
 
   describe("Models card", () => {
-    const QWEN4 = "qwen4-35b-a3b-q8e-gufo";
+    const QWEN4 = "qwen4-35b-a3b-v35-gufo";
     // Two models on the box (the engine serves Qwen4) and one in the catalog only.
     function modelSeed(): LlmSettings {
       const s = initialSettings();
@@ -1382,13 +1382,13 @@ describe("KV pool view (Gufo)", () => {
 
   // The Engine card shows the pool of the model the engine serves.
   function poolSeed(over: Partial<LocalModelInfo> = {}): LlmSettings {
-    engine.gufoModel = "qwen4-35b-a3b-q8e-gufo";
+    engine.gufoModel = "qwen4-35b-a3b-v35-gufo";
     const seed = initialSettings();
     seed.local_hosting_enabled = true;
     seed.host_memory = { total_gb: 128, used_gb: 10 };
     seed.local_models = [
       lm({
-        id: "qwen4-35b-a3b-q8e-gufo",
+        id: "qwen4-35b-a3b-v35-gufo",
         label: "Qwen4 35B-A3B",
         enabled: true,
         loaded: true,

@@ -821,7 +821,7 @@ async def test_streams_list_each_chat_and_helper_once_with_its_newest_prompt(
     """The Context sheet's streams on an engine that places no slot (Gufo): one row per chat or
     sub-agent (its ref), one per caller and label otherwise, each with its newest call's
     prompt, running ones first; another model's calls and calls past the window are left out."""
-    gufo = "qwen4-35b-a3b-q8e-gufo"
+    gufo = "qwen4-35b-a3b-v35-gufo"
 
     def turn(model: str, ref: str) -> contextlib.AbstractAsyncContextManager[model_calls.Call]:
         helper = ref == "chat:kid-1"
@@ -880,7 +880,7 @@ async def test_streams_skip_a_chats_naming_and_keep_its_title_and_place(
     """A chat's naming call shares its ref but is not its prompt; its first turn runs before
     it has a title, so the stream reads the newest call that has one; refs asked `first` lead
     however busy the engine; and an open call from before the window is not listed working."""
-    gufo = "qwen4-35b-a3b-q8e-gufo"
+    gufo = "qwen4-35b-a3b-v35-gufo"
     for subject, task, used in (("Sky", "agent.turn", 60_000), ("", "session.title", 900)):
         async with model_calls.track(
             model_calls.ASSISTANT, "assistant turn", model=gufo, task=task, kind="Chat",

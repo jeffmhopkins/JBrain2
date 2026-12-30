@@ -387,7 +387,7 @@ async def test_a_conversation_model_override_still_crops(monkeypatch) -> None:
     crop, persisted = _build(monkeypatch, source=_photo(), router=router)
 
     async def _spec(_router, override):
-        return "local:qwen4-35b-a3b-q8e-gufo"
+        return "local:qwen4-35b-a3b-v35-gufo"
 
     monkeypatch.setattr("jbrain.agent.croptools.vision_read_spec", _spec)
     out = await crop({"source_attachment_id": "a", "target": "each bottle"}, _ctx())

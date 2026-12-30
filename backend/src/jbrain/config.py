@@ -5,7 +5,7 @@ from jbrain.transcribe import stt_url
 # The External LLM endpoint's shipped model, and the fallback when the box's JCODE_MODEL
 # names a model a catalog cut retired (local_catalog.live_pick). Gufo's Qwen4 (Q8
 # engram), `local_catalog.GUFO_QWEN4_ID`: Gufo is the only engine left (owner, 2026-12-21).
-JCODE_DEFAULT_MODEL = "qwen4-35b-a3b-q8e-gufo"
+JCODE_DEFAULT_MODEL = "qwen4-35b-a3b-v35-gufo"
 
 
 class Settings(BaseSettings):

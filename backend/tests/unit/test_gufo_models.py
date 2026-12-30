@@ -1,7 +1,6 @@
-"""GUFO_ENGINE_PLAN G7: the Gufo engine picks among five models — Qwen4 at Q4 with the Q8
-engram, Qwen4 at UD-Q8_K_XL, Unsloth's v3.5 re-upload of that Q4 for comparison, Flash-Next at
-UD-Q4_K_XL, and Flash-Next with the Q8 engram as an overlay over the Q4 folder. Each keeps its
-own pool size, priced before the switch."""
+"""GUFO_ENGINE_PLAN G7: the Gufo engine picks among Qwen4 (Unsloth's v3.5 Q4 with the Q8
+engram), Flash-Next at UD-Q4_K_XL, and Flash-Next with the Q8 engram as an overlay over the Q4
+folder. Each keeps its own pool size, priced before the switch."""
 
 from __future__ import annotations
 
@@ -18,15 +17,12 @@ from jbrain.llm import llama_swap_config, local_catalog, local_weights, slot_rol
 from tests.unit.fakes import FakeSettingsStore
 
 Q4E = local_catalog.GUFO_QWEN4_ID
-Q8 = local_catalog.GUFO_QWEN4_Q8_ID
 FN = local_catalog.GUFO_FLASH_NEXT_ID
 FNE = local_catalog.GUFO_FLASH_NEXT_Q8E_ID
-V35 = local_catalog.GUFO_QWEN4_V35_ID
 Q8E_BASE = "qwen4-35b-a3b-q8e"
 _FN_SHARD = "Qwen3.8-Flash-Next-UD-Q4_K_XL-{n}-of-00004.gguf"
 _FN_ENGRAM = "Qwen3.8-Flash-Next-engram-Q8_0.gguf_file"
 _MTP = "mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf"
-_Q8_SHARD = "Qwen4-35B-A3B-UD-Q8_K_XL-{n}-of-00002.gguf"
 _Q4_SHARD = "Qwen4-35B-A3B-UD-Q4_K_XL-{n}-of-00002.gguf"
 _Q4_ENGRAM = "Qwen4-35B-A3B-engram-Q8_0.gguf_file"
 
@@ -64,29 +60,20 @@ def _lay_down_flash_next(root: Path, *, engram: bool = True) -> None:
         (root / FNE / "engram" / _FN_ENGRAM).write_bytes(b"\0" * 2000)
 
 
-def _lay_down_q8(root: Path) -> None:
-    own = root / Q8 / "UD-Q8_K_XL"
-    own.mkdir(parents=True)
-    for n in (1, 2):
-        (own / _Q8_SHARD.format(n=f"{n:05d}")).write_bytes(b"\0" * 1000)
-    (root / Q8 / "mmproj").mkdir()
-    (root / Q8 / "mmproj" / "mmproj-BF16.gguf").write_bytes(b"\0" * 100)
-
-
-def _lay_down_v35(root: Path, *, shard2: bool = True) -> None:
-    """q8e's folder (its old shard 1 and the Q8 engram) and the v3.5 entry's own shards and
+def _lay_down_qwen4(root: Path, *, shard2: bool = True) -> None:
+    """q8e's folder (its old shard 1 and the Q8 engram) and the Qwen4 entry's own shards and
     projector."""
     base = root / Q8E_BASE
     (base / "UD-Q4_K_XL").mkdir(parents=True)
     (base / "UD-Q4_K_XL" / _Q4_SHARD.format(n="00001")).write_bytes(b"\0" * 3000)
     (base / "engram").mkdir()
     (base / "engram" / _Q4_ENGRAM).write_bytes(b"\0" * 5000)
-    own = root / V35 / "UD-Q4_K_XL"
+    own = root / Q4E / "UD-Q4_K_XL"
     own.mkdir(parents=True)
     for n in (1, 2) if shard2 else (1,):
         (own / _Q4_SHARD.format(n=f"{n:05d}")).write_bytes(b"\0" * 1000)
-    (root / V35 / "mmproj").mkdir()
-    (root / V35 / "mmproj" / "mmproj-BF16.gguf").write_bytes(b"\0" * 100)
+    (root / Q4E / "mmproj").mkdir()
+    (root / Q4E / "mmproj" / "mmproj-BF16.gguf").write_bytes(b"\0" * 100)
 
 
 def _manifest(*ids: str) -> list[dict[str, object]]:
@@ -96,8 +83,8 @@ def _manifest(*ids: str) -> list[dict[str, object]]:
 # --- the catalog ----------------------------------------------------------------------------
 
 
-def test_gufo_offers_five_models_with_qwen4_q8e_first() -> None:
-    assert [m.id for m in local_catalog.engine_models(engines.GUFO)] == [Q4E, Q8, V35, FN, FNE]
+def test_gufo_offers_three_models_with_qwen4_first() -> None:
+    assert [m.id for m in local_catalog.engine_models(engines.GUFO)] == [Q4E, FN, FNE]
     # No selection (every box before G7) serves what it always did.
     assert local_catalog.gufo_model("") == _get(Q4E)
     assert local_catalog.gufo_model("not-a-gufo-entry") == _get(Q4E)
@@ -112,32 +99,30 @@ def test_flash_next_is_f16_only_over_a_much_smaller_pool() -> None:
         assert pool is slot_roles.GUFO_FLASH_NEXT_POOL and pool is not None
         assert pool.cell_choices == (262_144, 393_216, 524_288)
         assert pool.n_ctx == 262_144 and m.context_window == 262_144
-    assert _get(Q8).kv_pool is slot_roles.GUFO_QWEN4_POOL
+    assert _get(Q4E).kv_pool is slot_roles.GUFO_QWEN4_POOL
 
 
 def test_the_globs_pick_each_entrys_own_files() -> None:
-    fn, fne, q8 = _get(FN), _get(FNE), _get(Q8)
+    fn, fne = _get(FN), _get(FNE)
     for n in range(1, 5):
         assert fnmatch.fnmatch(_FN_SHARD.format(n=f"{n:05d}"), fn.gguf_include)
     assert fnmatch.fnmatch(_FN_SHARD.format(n="00004"), fn.engram_include)
     assert not fnmatch.fnmatch(_FN_SHARD.format(n="00003"), fn.engram_include)
     assert fnmatch.fnmatch(_FN_ENGRAM, fne.ngram_table_include)
-    assert fnmatch.fnmatch(_Q8_SHARD.format(n="00002"), q8.engram_include)
-    assert fne.is_overlay and not fn.is_overlay and not q8.is_overlay
+    assert fne.is_overlay and not fn.is_overlay
     # The Qwen4 build that links its base is not an overlay: it holds its own shard 2.
     assert not _get(Q4E).is_overlay
 
 
-def test_the_v35_build_is_the_q4_at_its_new_revision_with_everything_else_kept() -> None:
-    q4, v35 = _get(Q4E), _get(V35)
-    assert v35.hf_revision != q4.hf_revision and v35.hf_repo == q4.hf_repo
-    assert v35.quant == q4.quant and v35.kv_pool is q4.kv_pool
+def test_qwen4_is_the_v35_build_reading_q8es_engram() -> None:
+    v35 = _get(Q4E)
+    assert v35.hf_revision.startswith("b068eecc") and v35.quant == "UD-Q4_K_XL"
     assert v35.extra_server_args == ("--speculative", "mtp")
     assert v35.weights_from == Q8E_BASE and not v35.is_overlay
     # Both shards are its own: q8e's shard 1 is the old revision's.
     for n in ("00001", "00002"):
         assert fnmatch.fnmatch(_Q4_SHARD.format(n=n), v35.gguf_include)
-    assert local_catalog.with_bases([V35]) == [Q8E_BASE, V35]
+    assert local_catalog.with_bases([Q4E]) == [Q8E_BASE, Q4E]
     assert local_catalog.own_size_gb(v35) == pytest.approx(34.94)
     # Shard 1 (23.37 GiB, the Q8 head and embedding included) and the projector stay resident.
     assert local_catalog.resident_weights_gb(v35, None) == pytest.approx(24.21, abs=0.01)
@@ -154,7 +139,6 @@ def test_resident_weights_leave_out_each_engram() -> None:
     assert local_catalog.resident_weights_gb(_get(FN), None) == pytest.approx(80.31, abs=0.01)
     # The overlay holds the same resident weights: it swaps one file-read table for another.
     assert local_catalog.resident_weights_gb(_get(FNE), None) == pytest.approx(80.31, abs=0.01)
-    assert local_catalog.resident_weights_gb(_get(Q8), None) == pytest.approx(38.58, abs=0.01)
 
 
 # --- the selection --------------------------------------------------------------------------
@@ -169,7 +153,7 @@ def test_the_selection_routes_the_remap_and_falls_back_when_uninstalled() -> Non
     local_catalog.set_gufo_selection(FNE)
     assert local_catalog.sole_model(engines.GUFO) == _get(Q4E)
     assert local_catalog.served_gufo_model(FNE, [FN, FNE]) == _get(FNE)
-    assert local_catalog.served_gufo_model(Q8, [Q8]) == _get(Q8)
+    assert local_catalog.served_gufo_model(Q4E, [Q4E]) == _get(Q4E)
 
 
 @pytest.mark.asyncio
@@ -220,11 +204,11 @@ def test_the_overlay_serves_the_base_folder_with_its_own_table(tmp_path: Path) -
     assert "--kv-type" not in text
 
 
-def test_v35_serves_its_own_shards_with_q8es_engram(tmp_path: Path) -> None:
-    _lay_down_v35(tmp_path)
-    local_catalog.set_gufo_selection(V35)
-    text = llama_swap_config.render(_manifest(V35), str(tmp_path), engine=engines.GUFO)
-    own = f"/models/{V35}" if "/models/" in text else str(tmp_path / V35)
+def test_qwen4_serves_its_own_shards_with_q8es_engram(tmp_path: Path) -> None:
+    _lay_down_qwen4(tmp_path)
+    local_catalog.set_gufo_selection(Q4E)
+    text = llama_swap_config.render(_manifest(Q4E), str(tmp_path), engine=engines.GUFO)
+    own = f"/models/{Q4E}" if "/models/" in text else str(tmp_path / Q4E)
     base = f"/models/{Q8E_BASE}" if "/models/" in text else str(tmp_path / Q8E_BASE)
     assert f"--model {own}/UD-Q4_K_XL/{_Q4_SHARD.format(n='00001')}" in text
     assert f"--ngram-table {base}/engram/{_Q4_ENGRAM}" in text
@@ -232,20 +216,20 @@ def test_v35_serves_its_own_shards_with_q8es_engram(tmp_path: Path) -> None:
     assert "--speculative mtp" in text and "--kv-type q8_0" in text
 
 
-def test_v35_resolves_only_with_both_of_its_shards(tmp_path: Path) -> None:
-    _lay_down_v35(tmp_path / "full")
-    assert llama_swap_config.unresolved_ids(str(tmp_path / "full"), _manifest(V35)) == ()
-    _lay_down_v35(tmp_path / "half", shard2=False)
-    assert llama_swap_config.unresolved_ids(str(tmp_path / "half"), _manifest(V35)) == (V35,)
+def test_qwen4_resolves_only_with_both_of_its_shards(tmp_path: Path) -> None:
+    _lay_down_qwen4(tmp_path / "full")
+    assert llama_swap_config.unresolved_ids(str(tmp_path / "full"), _manifest(Q4E)) == ()
+    _lay_down_qwen4(tmp_path / "half", shard2=False)
+    assert llama_swap_config.unresolved_ids(str(tmp_path / "half"), _manifest(Q4E)) == (Q4E,)
 
 
-def test_qwen4_q8_keeps_its_kv_type_choice(tmp_path: Path) -> None:
-    _lay_down_q8(tmp_path)
-    local_catalog.set_gufo_selection(Q8)
+def test_qwen4_keeps_its_kv_type_choice(tmp_path: Path) -> None:
+    _lay_down_qwen4(tmp_path)
+    local_catalog.set_gufo_selection(Q4E)
     text = llama_swap_config.render(
-        _manifest(Q8), str(tmp_path), engine=engines.GUFO, kv_types={Q8: "f16"}
+        _manifest(Q4E), str(tmp_path), engine=engines.GUFO, kv_types={Q4E: "f16"}
     )
-    assert "--kv-type f16" in text and "--ngram-table" not in text
+    assert "--kv-type f16" in text
     assert "--shared-state-tokens 2097152" in text
 
 

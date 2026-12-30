@@ -48,6 +48,7 @@ from jbrain.llm.router import (
 )
 from jbrain.main import create_app
 from jbrain.workflow.scheduler import ScheduleWindow, nightly_window_reason
+from tests.alt_gufo import ALT_GUFO_ID
 from tests.unit.fakes import FakeAuthRepo, FakeLocalGateway, FakeSettingsStore
 from tests.unit.streamed import whole_answer
 from tests.unit.test_debug_flash_next import _Gateway, _Supervisor
@@ -864,10 +865,11 @@ def test_owner_read_reports_device_memory(owner_box: tuple[TestClient, Any]) -> 
 # --- the settings snapshot: Load button + per-task marker ----------------------------------
 
 
+@pytest.mark.usefixtures("alt_gufo_model")
 def test_snapshot_marks_loadable_and_the_remap(owner_box: tuple[TestClient, Any]) -> None:
     client, app = owner_box
     store: FakeSettingsStore = app.state.settings_store
-    app.state.settings.local_models = [FN, local_catalog.GUFO_QWEN4_Q8_ID]
+    app.state.settings.local_models = [FN, ALT_GUFO_ID]
     store.values["llm_task_overrides"] = {
         "agent.turn": {"spec": "local:gpt-oss-120b", "reasoning_effort": "low"},
     }
@@ -875,9 +877,9 @@ def test_snapshot_marks_loadable_and_the_remap(owner_box: tuple[TestClient, Any]
     models = {m["id"]: m for m in body["local_models"]}
     assert models[FN]["loadable_now"] is True
     # The engine serves one model: another installed one is refused with the reason.
-    other = models[local_catalog.GUFO_QWEN4_Q8_ID]
+    other = models[ALT_GUFO_ID]
     assert other["loadable_now"] is False and other["blocked_reason"]
-    resp = client.post(f"/api/settings/llm/local-models/{local_catalog.GUFO_QWEN4_Q8_ID}/load")
+    resp = client.post(f"/api/settings/llm/local-models/{ALT_GUFO_ID}/load")
     assert resp.status_code == 409 and resp.json()["detail"] == other["blocked_reason"]
     # A stored pick naming a retired model runs on the served one.
     tasks = {t["id"]: t for t in body["tasks"]}

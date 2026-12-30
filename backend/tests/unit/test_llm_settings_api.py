@@ -170,7 +170,7 @@ def test_free_ram_fraction_rejects_out_of_band_values(
 
 def test_put_round_trips_effective_values() -> None:
     settings = _settings(
-        local_llm_enabled=True, local_models=["qwen4-35b-a3b-q8e-gufo", "qwen3.8-flash-next-gufo"]
+        local_llm_enabled=True, local_models=["qwen4-35b-a3b-v35-gufo", "qwen3.8-flash-next-gufo"]
     )
     c, store = _authed_client(settings)
     resp = c.put(
@@ -179,7 +179,7 @@ def test_put_round_trips_effective_values() -> None:
             "tasks": {
                 "agent.turn": {"provider": "qwen3.8-flash-next-gufo", "reasoning_effort": "high"},
                 "correction_note.extract": {
-                    "provider": "qwen4-35b-a3b-q8e-gufo",
+                    "provider": "qwen4-35b-a3b-v35-gufo",
                     "reasoning_effort": "high",
                 },
             }
@@ -190,7 +190,7 @@ def test_put_round_trips_effective_values() -> None:
     # Each model keeps its stored effort: every Gufo entry reasons.
     assert tasks["agent.turn"]["provider"] == "qwen3.8-flash-next-gufo"
     assert tasks["agent.turn"]["reasoning_effort"] == "high"
-    assert tasks["correction_note.extract"]["provider"] == "qwen4-35b-a3b-q8e-gufo"
+    assert tasks["correction_note.extract"]["provider"] == "qwen4-35b-a3b-v35-gufo"
     assert tasks["correction_note.extract"]["reasoning_effort"] == "high"
     # A task with no pick of its own follows the chat model.
     assert tasks["wiki.rewrite"]["provider"] == "qwen3.8-flash-next-gufo"
@@ -200,13 +200,13 @@ def test_put_round_trips_effective_values() -> None:
         "reasoning_effort": "high",
     }
     assert stored["correction_note.extract"] == {
-        "spec": "local:qwen4-35b-a3b-q8e-gufo",
+        "spec": "local:qwen4-35b-a3b-v35-gufo",
         "reasoning_effort": "high",
     }
     # GET reflects the same effective values.
     got = {t["id"]: t for t in c.get("/api/settings/llm").json()["tasks"]}
     assert got["agent.turn"]["reasoning_effort"] == "high"
-    assert got["correction_note.extract"]["provider"] == "qwen4-35b-a3b-q8e-gufo"
+    assert got["correction_note.extract"]["provider"] == "qwen4-35b-a3b-v35-gufo"
 
 
 def test_put_rejects_unknown_task_provider_and_effort(
@@ -295,18 +295,18 @@ def _authed_client(
 def test_local_models_offered_only_when_hosting_enabled() -> None:
     settings = _settings(
         local_llm_enabled=True,
-        local_models=["qwen4-35b-a3b-q8e-gufo", "qwen3.8-flash-next-gufo"],
+        local_models=["qwen4-35b-a3b-v35-gufo", "qwen3.8-flash-next-gufo"],
     )
     c, _ = _authed_client(settings)
     providers = {p["id"]: p for p in c.get("/api/settings/llm").json()["providers"]}
-    assert set(providers) == {"qwen4-35b-a3b-q8e-gufo", "qwen3.8-flash-next-gufo"}
+    assert set(providers) == {"qwen4-35b-a3b-v35-gufo", "qwen3.8-flash-next-gufo"}
     # Each carries its capabilities: every Gufo entry sees and reasons.
     assert all(p["supports_vision"] and p["supports_reasoning"] for p in providers.values())
     # The drawer rows carry the same flag, so the agent-model sheet can gate its
     # per-conversation reasoning-level control per model.
     models = {m["id"]: m for m in c.get("/api/settings/llm").json()["local_models"]}
     assert models["qwen3.8-flash-next-gufo"]["supports_reasoning"] is True
-    assert models["qwen4-35b-a3b-q8e-gufo"]["supports_reasoning"] is True
+    assert models["qwen4-35b-a3b-v35-gufo"]["supports_reasoning"] is True
 
 
 def test_a_stored_cloud_pick_reads_back_as_unavailable_not_a_crash() -> None:
@@ -336,25 +336,25 @@ def test_put_routes_a_task_to_an_enabled_local_model() -> None:
         secure_cookies=False,
         database_url="postgresql+asyncpg://nobody@localhost:1/none",
         local_llm_enabled=True,
-        local_models=["qwen4-35b-a3b-q8e-gufo"],
+        local_models=["qwen4-35b-a3b-v35-gufo"],
     )
     c, store = _authed_client(settings)
     resp = c.put(
         "/api/settings/llm",
         json={
             "tasks": {
-                "vision.ocr": {"provider": "qwen4-35b-a3b-q8e-gufo", "reasoning_effort": "low"}
+                "vision.ocr": {"provider": "qwen4-35b-a3b-v35-gufo", "reasoning_effort": "low"}
             }
         },
     )
     assert resp.status_code == 200
     tasks = {t["id"]: t for t in resp.json()["tasks"]}
-    assert tasks["vision.ocr"]["provider"] == "qwen4-35b-a3b-q8e-gufo"
+    assert tasks["vision.ocr"]["provider"] == "qwen4-35b-a3b-v35-gufo"
     # Qwen4 reasons, so the level rides in the stored shape.
     assert tasks["vision.ocr"]["reasoning_effort"] == "low"
     stored = cast(dict[str, object], store.values["llm_task_overrides"])
     assert stored["vision.ocr"] == {
-        "spec": "local:qwen4-35b-a3b-q8e-gufo",
+        "spec": "local:qwen4-35b-a3b-v35-gufo",
         "reasoning_effort": "low",
     }
 
@@ -390,7 +390,7 @@ def test_put_accepts_a_provider_without_reasoning_effort() -> None:
     # The screen may send just `{provider}` — no reasoning_effort. The request model must
     # accept that; requiring the field 422s every such save before the handler runs.
     settings = _settings(
-        local_llm_enabled=True, local_models=["qwen4-35b-a3b-q8e-gufo", "qwen3.8-flash-next-gufo"]
+        local_llm_enabled=True, local_models=["qwen4-35b-a3b-v35-gufo", "qwen3.8-flash-next-gufo"]
     )
     c, store = _authed_client(settings)
     # A reasoning model with no effort falls back to the default rather than storing null.
@@ -440,9 +440,9 @@ def test_drawer_catalog_present_with_enabled_flags() -> None:
     body = c.get("/api/settings/llm").json()
     assert body["local_hosting_enabled"] is False
     by_id = {m["id"]: m for m in body["local_models"]}
-    assert "qwen4-35b-a3b-q8e-gufo" in by_id and "qwen3.8-flash-next-gufo" in by_id
+    assert "qwen4-35b-a3b-v35-gufo" in by_id and "qwen3.8-flash-next-gufo" in by_id
     assert all(m["enabled"] is False for m in body["local_models"])
-    assert by_id["qwen4-35b-a3b-q8e-gufo"]["supports_vision"] is True
+    assert by_id["qwen4-35b-a3b-v35-gufo"]["supports_vision"] is True
 
     # Enabled + a selection: only the selected catalog model reads enabled.
     c2, _ = _authed_client(
@@ -457,7 +457,7 @@ def test_drawer_catalog_present_with_enabled_flags() -> None:
     assert body2["local_hosting_enabled"] is True
     by_id2 = {m["id"]: m for m in body2["local_models"]}
     assert by_id2["qwen3.8-flash-next-gufo"]["enabled"] is True
-    assert by_id2["qwen4-35b-a3b-q8e-gufo"]["enabled"] is False
+    assert by_id2["qwen4-35b-a3b-v35-gufo"]["enabled"] is False
     assert by_id2["qwen3.8-flash-next-gufo"]["tiers"] == ["vision", "high"]
 
 
@@ -473,7 +473,7 @@ def test_put_rejects_local_model_when_hosting_disabled() -> None:
         "/api/settings/llm",
         json={
             "tasks": {
-                "vision.ocr": {"provider": "qwen4-35b-a3b-q8e-gufo", "reasoning_effort": "low"}
+                "vision.ocr": {"provider": "qwen4-35b-a3b-v35-gufo", "reasoning_effort": "low"}
             }
         },
     )
@@ -489,7 +489,7 @@ def test_get_surfaces_a_pinned_local_model_after_hosting_disabled() -> None:
         secure_cookies=False,
         database_url="postgresql+asyncpg://nobody@localhost:1/none",
         local_llm_enabled=True,
-        local_models=["qwen4-35b-a3b-q8e-gufo"],
+        local_models=["qwen4-35b-a3b-v35-gufo"],
     )
     c, store = _authed_client(enabled)
     assert (
@@ -497,7 +497,7 @@ def test_get_surfaces_a_pinned_local_model_after_hosting_disabled() -> None:
             "/api/settings/llm",
             json={
                 "tasks": {
-                    "vision.ocr": {"provider": "qwen4-35b-a3b-q8e-gufo", "reasoning_effort": "low"}
+                    "vision.ocr": {"provider": "qwen4-35b-a3b-v35-gufo", "reasoning_effort": "low"}
                 }
             },
         ).status_code
@@ -517,18 +517,18 @@ def test_get_surfaces_a_pinned_local_model_after_hosting_disabled() -> None:
 
 def _local_settings() -> Settings:
     return _settings(
-        local_llm_enabled=True, local_models=["qwen4-35b-a3b-q8e-gufo", "qwen3.8-flash-next-gufo"]
+        local_llm_enabled=True, local_models=["qwen4-35b-a3b-v35-gufo", "qwen3.8-flash-next-gufo"]
     )
 
 
 def test_loaded_status_reflects_the_gateway() -> None:
     # The gateway reports qwen's served_model resident; the drawer marks that
     # catalog id loaded and everything else idle.
-    gw = FakeLocalGateway(running={"qwen4-35b-a3b-q8e-gufo"})
+    gw = FakeLocalGateway(running={"qwen4-35b-a3b-v35-gufo"})
     c, _ = _authed_client(_local_settings(), gw)
     body = c.get("/api/settings/llm").json()
     by_id = {m["id"]: m for m in body["local_models"]}
-    assert by_id["qwen4-35b-a3b-q8e-gufo"]["loaded"] is True
+    assert by_id["qwen4-35b-a3b-v35-gufo"]["loaded"] is True
     assert by_id["qwen3.8-flash-next-gufo"]["loaded"] is False
     # Memory meter is populated when hosting is on (Linux/CI); tolerate off-Linux.
     mem = body["host_memory"]
@@ -538,20 +538,20 @@ def test_loaded_status_reflects_the_gateway() -> None:
 
 def test_disk_gb_reports_the_real_footprint_when_provisioned(tmp_path: Any) -> None:
     # Lay down real weights for one provisioned model; the other isn't on disk.
-    qwen = tmp_path / "qwen4-35b-a3b-q8e-gufo"
+    qwen = tmp_path / "qwen4-35b-a3b-v35-gufo"
     qwen.mkdir()
     # Sparse: the size is read from the inode, and a real 2 GiB write fills CI and dev disks.
     with (qwen / "model.gguf").open("wb") as f:
         f.truncate(2 * 1024**3)
     settings = _settings(
         local_llm_enabled=True,
-        local_models=["qwen4-35b-a3b-q8e-gufo", "qwen3.8-flash-next-gufo"],
+        local_models=["qwen4-35b-a3b-v35-gufo", "qwen3.8-flash-next-gufo"],
         local_models_dir=str(tmp_path),
     )
     c, _ = _authed_client(settings)
     by_id = {m["id"]: m for m in c.get("/api/settings/llm").json()["local_models"]}
     # Measured from the GGUF on disk, not the catalog estimate.
-    assert by_id["qwen4-35b-a3b-q8e-gufo"]["disk_gb"] == 2.0
+    assert by_id["qwen4-35b-a3b-v35-gufo"]["disk_gb"] == 2.0
     # Not provisioned here → null, so the screen falls back to the estimate.
     assert by_id["qwen3.8-flash-next-gufo"]["disk_gb"] is None
 
@@ -569,14 +569,14 @@ def test_loaded_status_is_false_when_gateway_unreachable() -> None:
 
 
 def test_unload_evicts_the_model_and_returns_remaining_loaded() -> None:
-    gw = FakeLocalGateway(running={"qwen4-35b-a3b-q8e-gufo", "qwen3.8-flash-next-gufo"})
+    gw = FakeLocalGateway(running={"qwen4-35b-a3b-v35-gufo", "qwen3.8-flash-next-gufo"})
     c, _ = _authed_client(_local_settings(), gw)
-    resp = c.post("/api/settings/llm/local-models/qwen4-35b-a3b-q8e-gufo/unload")
+    resp = c.post("/api/settings/llm/local-models/qwen4-35b-a3b-v35-gufo/unload")
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["reachable"] is True
     assert body["loaded"] == ["qwen3.8-flash-next-gufo"]  # qwen evicted
-    assert gw.unloaded == ["qwen4-35b-a3b-q8e-gufo"]  # called with the served_model
+    assert gw.unloaded == ["qwen4-35b-a3b-v35-gufo"]  # called with the served_model
 
 
 def test_unload_unknown_or_unprovisioned_model_404() -> None:
@@ -589,13 +589,13 @@ def test_unload_unknown_or_unprovisioned_model_404() -> None:
 
 def test_unload_when_hosting_disabled_409() -> None:
     c, _ = _authed_client(_settings())  # local hosting off
-    assert c.post("/api/settings/llm/local-models/qwen4-35b-a3b-q8e-gufo/unload").status_code == 409
+    assert c.post("/api/settings/llm/local-models/qwen4-35b-a3b-v35-gufo/unload").status_code == 409
 
 
 def test_unload_surfaces_a_gateway_failure_as_502() -> None:
-    gw = FakeLocalGateway(running={"qwen4-35b-a3b-q8e-gufo"}, fail_unload=True)
+    gw = FakeLocalGateway(running={"qwen4-35b-a3b-v35-gufo"}, fail_unload=True)
     c, _ = _authed_client(_local_settings(), gw)
-    assert c.post("/api/settings/llm/local-models/qwen4-35b-a3b-q8e-gufo/unload").status_code == 502
+    assert c.post("/api/settings/llm/local-models/qwen4-35b-a3b-v35-gufo/unload").status_code == 502
 
 
 def test_unload_requires_auth() -> None:
@@ -604,7 +604,7 @@ def test_unload_requires_auth() -> None:
         app.state.auth_repo = FakeAuthRepo()
         app.state.local_gateway = FakeLocalGateway()
         assert (
-            anon.post("/api/settings/llm/local-models/qwen4-35b-a3b-q8e-gufo/unload").status_code
+            anon.post("/api/settings/llm/local-models/qwen4-35b-a3b-v35-gufo/unload").status_code
             == 401
         )
 
@@ -614,9 +614,9 @@ def test_drawer_reports_context_window_fields() -> None:
     c, _ = _authed_client(_local_settings())
     by_id = {m["id"]: m for m in c.get("/api/settings/llm").json()["local_models"]}
     assert by_id["qwen3.8-flash-next-gufo"]["context_window"] == 262144
-    assert by_id["qwen4-35b-a3b-q8e-gufo"]["context_window"] == 1048576
+    assert by_id["qwen4-35b-a3b-v35-gufo"]["context_window"] == 1048576
     assert by_id["qwen3.8-flash-next-gufo"]["max_context_window"] == 262144
-    assert by_id["qwen4-35b-a3b-q8e-gufo"]["max_context_window"] == 1048576
+    assert by_id["qwen4-35b-a3b-v35-gufo"]["max_context_window"] == 1048576
     assert all(m["context_window_override"] is None for m in by_id.values())
     # `staged` is gone from the wire — staging is now a transient client-side preview.
     assert all("staged" not in m for m in by_id.values())
@@ -651,7 +651,7 @@ def test_a_pooled_models_window_and_sessions_are_fixed() -> None:
     are refused (409, naming the pool) rather than stored and ignored; the pool size has its
     own route."""
     c, store = _authed_client(_local_settings())
-    for model_id in ("qwen4-35b-a3b-q8e-gufo", "qwen3.8-flash-next-gufo"):
+    for model_id in ("qwen4-35b-a3b-v35-gufo", "qwen3.8-flash-next-gufo"):
         base = f"/api/settings/llm/local-models/{model_id}"
         window = c.put(f"{base}/context-window", json={"context_window": 65536})
         assert window.status_code == 409 and "context window is fixed" in window.json()["detail"]
@@ -715,7 +715,7 @@ async def test_a_changed_config_waits_for_the_gateway_to_reload_before_loading(
     monkeypatch.setattr(llm_settings, "_try_regenerate", _fake_regen)
     settings = _settings(
         local_llm_enabled=True,
-        local_models=["qwen4-35b-a3b-q8e-gufo", "qwen3.8-flash-next-gufo"],
+        local_models=["qwen4-35b-a3b-v35-gufo", "qwen3.8-flash-next-gufo"],
         local_models_dir=str(tmp_path),
     )
     await llm_settings.regen_gateway_config(settings, cast(Any, FakeSettingsStore()))
@@ -759,7 +759,7 @@ def test_editing_one_models_flags_never_rewrites_the_gateway_config(
 
     # Edit a DIFFERENT, non-resident model — exactly the reported gesture.
     resp = c.put(
-        "/api/settings/llm/local-models/qwen4-35b-a3b-q8e-gufo/image-min-tokens",
+        "/api/settings/llm/local-models/qwen4-35b-a3b-v35-gufo/image-min-tokens",
         json={"image_min_tokens": 1024},
     )
     assert resp.status_code == 200
@@ -810,7 +810,7 @@ def test_plan_load_fits_when_there_is_room(monkeypatch: pytest.MonkeyPatch) -> N
         "jbrain.llm.residency.read_memory_gb", lambda path="/proc/meminfo": (128.0, 40.0)
     )
     c, _ = _authed_client(_local_settings(), FakeLocalGateway(running={"qwen3.8-flash-next-gufo"}))
-    body = c.post("/api/settings/llm/local-models/qwen4-35b-a3b-q8e-gufo/plan-load").json()
+    body = c.post("/api/settings/llm/local-models/qwen4-35b-a3b-v35-gufo/plan-load").json()
     assert body["fits"] is True and body["victims"] == []
 
 
@@ -819,7 +819,7 @@ def test_plan_load_is_unmeasured_when_memory_unreadable(monkeypatch: pytest.Monk
     # eviction preview rather than showing a wrong one.
     monkeypatch.setattr("jbrain.llm.residency.read_memory_gb", lambda path="/proc/meminfo": None)
     c, _ = _authed_client(_local_settings())
-    body = c.post("/api/settings/llm/local-models/qwen4-35b-a3b-q8e-gufo/plan-load").json()
+    body = c.post("/api/settings/llm/local-models/qwen4-35b-a3b-v35-gufo/plan-load").json()
     assert body["measured"] is False and body["victims"] == []
 
 
@@ -836,26 +836,26 @@ def test_plan_load_404_and_409() -> None:
 def test_set_available_toggles_the_roster_and_unloads_on_unavailable() -> None:
     # Both models provisioned + resident. Marking one unavailable drops it from the effective
     # roster (available False), keeps it installed (enabled True), and unloads it from memory.
-    gw = FakeLocalGateway(running={"qwen4-35b-a3b-q8e-gufo", "qwen3.8-flash-next-gufo"})
+    gw = FakeLocalGateway(running={"qwen4-35b-a3b-v35-gufo", "qwen3.8-flash-next-gufo"})
     c, store = _authed_client(_local_settings(), gw)
     # The engine serves Flash-Next, so Qwen4 is free to switch off.
     store.values["llm_local_gufo_model"] = "qwen3.8-flash-next-gufo"
     resp = c.put(
-        "/api/settings/llm/local-models/qwen4-35b-a3b-q8e-gufo/available", json={"available": False}
+        "/api/settings/llm/local-models/qwen4-35b-a3b-v35-gufo/available", json={"available": False}
     )
     assert resp.status_code == 200, resp.text
     by_id = {m["id"]: m for m in resp.json()["local_models"]}
-    assert by_id["qwen4-35b-a3b-q8e-gufo"]["enabled"] is True  # still installed
-    assert by_id["qwen4-35b-a3b-q8e-gufo"]["available"] is False  # out of the roster
+    assert by_id["qwen4-35b-a3b-v35-gufo"]["enabled"] is True  # still installed
+    assert by_id["qwen4-35b-a3b-v35-gufo"]["available"] is False  # out of the roster
     assert by_id["qwen3.8-flash-next-gufo"]["available"] is True  # untouched
-    assert store.values["llm_local_unavailable"] == ["qwen4-35b-a3b-q8e-gufo"]
-    assert gw.unloaded == ["qwen4-35b-a3b-q8e-gufo"]  # freed its memory
+    assert store.values["llm_local_unavailable"] == ["qwen4-35b-a3b-v35-gufo"]
+    assert gw.unloaded == ["qwen4-35b-a3b-v35-gufo"]  # freed its memory
 
     # Making it available again clears the flag (no gateway action).
     resp = c.put(
-        "/api/settings/llm/local-models/qwen4-35b-a3b-q8e-gufo/available", json={"available": True}
+        "/api/settings/llm/local-models/qwen4-35b-a3b-v35-gufo/available", json={"available": True}
     )
-    assert {m["id"]: m for m in resp.json()["local_models"]}["qwen4-35b-a3b-q8e-gufo"][
+    assert {m["id"]: m for m in resp.json()["local_models"]}["qwen4-35b-a3b-v35-gufo"][
         "available"
     ] is True
     assert store.values["llm_local_unavailable"] == []
@@ -913,36 +913,39 @@ def test_load_refuses_an_over_box_model_with_409(monkeypatch: pytest.MonkeyPatch
     assert "qwen3.8-flash-next-gufo" not in gw.loaded  # never attempted
 
 
+@pytest.mark.usefixtures("alt_gufo_model")
 def test_install_queues_an_unprovisioned_model() -> None:
-    # qwen4-35b-a3b-q8-gufo is in the catalog but not in this install's local_models, so
+    # test-gufo-alt is in the catalog but not in this install's local_models, so
     # it can be queued for provisioning from the PWA.
     c, store = _authed_client(_local_settings())
-    resp = c.post("/api/settings/llm/local-models/qwen4-35b-a3b-q8-gufo/install")
+    resp = c.post("/api/settings/llm/local-models/test-gufo-alt/install")
     assert resp.status_code == 200, resp.text
     by_id = {m["id"]: m for m in resp.json()["local_models"]}
-    assert by_id["qwen4-35b-a3b-q8-gufo"]["queued"] is True
-    assert by_id["qwen4-35b-a3b-q8-gufo"]["enabled"] is False
+    assert by_id["test-gufo-alt"]["queued"] is True
+    assert by_id["test-gufo-alt"]["enabled"] is False
     # An already-provisioned model is never marked queued.
     assert by_id["qwen3.8-flash-next-gufo"]["queued"] is False
-    assert store.values["llm_local_provision_requested"] == ["qwen4-35b-a3b-q8-gufo"]
+    assert store.values["llm_local_provision_requested"] == ["test-gufo-alt"]
     # Queuing again is idempotent (no duplicate).
-    c.post("/api/settings/llm/local-models/qwen4-35b-a3b-q8-gufo/install")
-    assert store.values["llm_local_provision_requested"] == ["qwen4-35b-a3b-q8-gufo"]
+    c.post("/api/settings/llm/local-models/test-gufo-alt/install")
+    assert store.values["llm_local_provision_requested"] == ["test-gufo-alt"]
 
 
+@pytest.mark.usefixtures("alt_gufo_model")
 def test_cancel_install_removes_from_the_queue_and_tolerates_absence() -> None:
     c, store = _authed_client(_local_settings())
-    c.post("/api/settings/llm/local-models/qwen4-35b-a3b-q8-gufo/install")
-    resp = c.delete("/api/settings/llm/local-models/qwen4-35b-a3b-q8-gufo/install")
+    c.post("/api/settings/llm/local-models/test-gufo-alt/install")
+    resp = c.delete("/api/settings/llm/local-models/test-gufo-alt/install")
     assert resp.status_code == 200, resp.text
     by_id = {m["id"]: m for m in resp.json()["local_models"]}
-    assert by_id["qwen4-35b-a3b-q8-gufo"]["queued"] is False
+    assert by_id["test-gufo-alt"]["queued"] is False
     assert store.values["llm_local_provision_requested"] == []
     # Canceling something not queued reconciles rather than 404 (a concurrent
     # update may have just provisioned and cleared it).
     assert c.delete("/api/settings/llm/local-models/glm-4.5-air/install").status_code == 200
 
 
+@pytest.mark.usefixtures("alt_gufo_model")
 def test_install_404_unknown_and_409_already_provisioned_or_hosting_off() -> None:
     c, _ = _authed_client(_local_settings())
     # Not a catalog id.
@@ -953,15 +956,14 @@ def test_install_404_unknown_and_409_already_provisioned_or_hosting_off() -> Non
     )
     # Hosting off → the GPU/gateway env is a one-time host step the PWA can't bootstrap.
     c2, _ = _authed_client(_settings())
-    assert (
-        c2.post("/api/settings/llm/local-models/qwen4-35b-a3b-q8-gufo/install").status_code == 409
-    )
+    assert c2.post("/api/settings/llm/local-models/test-gufo-alt/install").status_code == 409
 
 
+@pytest.mark.usefixtures("alt_gufo_model")
 def test_install_download_progress_climbs_with_on_disk_bytes(tmp_path: Any) -> None:
     # A queued model mid-download reports download_gb from the bytes on disk (partial
     # shards included), so the drawer can render download_gb / size_gb as a live bar.
-    model_dir = tmp_path / "qwen4-35b-a3b-q8-gufo"
+    model_dir = tmp_path / "test-gufo-alt"
     model_dir.mkdir()
     # Sparse files so the GiB sizes cost no disk (st_size is all dir_size_gb reads).
     for name, size in (
@@ -972,23 +974,22 @@ def test_install_download_progress_climbs_with_on_disk_bytes(tmp_path: Any) -> N
             f.truncate(size)
     settings = _settings(
         local_llm_enabled=True,
-        local_models=["qwen4-35b-a3b-q8e-gufo", "qwen3.8-flash-next-gufo"],
+        local_models=["qwen4-35b-a3b-v35-gufo", "qwen3.8-flash-next-gufo"],
         local_models_dir=str(tmp_path),
     )
     c, _ = _authed_client(settings)
-    c.post("/api/settings/llm/local-models/qwen4-35b-a3b-q8-gufo/install")
+    c.post("/api/settings/llm/local-models/test-gufo-alt/install")
     by_id = {m["id"]: m for m in c.get("/api/settings/llm").json()["local_models"]}
-    assert by_id["qwen4-35b-a3b-q8-gufo"]["download_gb"] == 1.5
+    assert by_id["test-gufo-alt"]["download_gb"] == 1.5
     # A model with nothing on disk reports null, not 0 — the drawer shows "queued".
     assert by_id["qwen3.8-flash-next-q8e-gufo"]["download_gb"] is None
     # The bar's denominator: the catalog size, except for a linked entry's own files.
-    assert (
-        by_id["qwen4-35b-a3b-q8-gufo"]["own_size_gb"] == (by_id["qwen4-35b-a3b-q8-gufo"]["size_gb"])
-    )
-    gufo = by_id["qwen4-35b-a3b-q8e-gufo"]
+    assert by_id["test-gufo-alt"]["own_size_gb"] == (by_id["test-gufo-alt"]["size_gb"])
+    gufo = by_id["qwen4-35b-a3b-v35-gufo"]
     assert gufo["own_size_gb"] < gufo["size_gb"]
 
 
+@pytest.mark.usefixtures("alt_gufo_model")
 def test_uninstall_queues_a_provisioned_model() -> None:
     # qwen3.8-flash-next-gufo is provisioned in this install, so it can be queued for uninstall.
     c, store = _authed_client(_local_settings())
@@ -998,7 +999,7 @@ def test_uninstall_queues_a_provisioned_model() -> None:
     assert by_id["qwen3.8-flash-next-gufo"]["remove_queued"] is True
     assert by_id["qwen3.8-flash-next-gufo"]["enabled"] is True
     # An un-provisioned catalog model is never marked remove_queued.
-    assert by_id["qwen4-35b-a3b-q8-gufo"]["remove_queued"] is False
+    assert by_id["test-gufo-alt"]["remove_queued"] is False
     assert store.values["llm_local_remove_requested"] == ["qwen3.8-flash-next-gufo"]
     # Queuing again is idempotent (no duplicate).
     c.post("/api/settings/llm/local-models/qwen3.8-flash-next-gufo/uninstall")
@@ -1008,7 +1009,7 @@ def test_uninstall_queues_a_provisioned_model() -> None:
 def test_uninstall_of_a_base_is_refused_while_its_linked_entry_stays() -> None:
     # The sync would keep q8e for the Gufo entry anyway; accepting the uninstall would be a
     # queued removal that silently never happens.
-    gufo, base = "qwen4-35b-a3b-q8e-gufo", "qwen4-35b-a3b-q8e"
+    gufo, base = "qwen4-35b-a3b-v35-gufo", "qwen4-35b-a3b-q8e"
     c, store = _authed_client(_settings(local_llm_enabled=True, local_models=[base, gufo]))
     resp = c.post(f"/api/settings/llm/local-models/{base}/uninstall")
     assert resp.status_code == 409
@@ -1023,7 +1024,7 @@ def test_uninstall_of_a_base_is_refused_while_its_linked_entry_stays() -> None:
 
 
 def test_install_of_a_linked_entry_cancels_its_base_s_removal(tmp_path: Any) -> None:
-    gufo, base = "qwen4-35b-a3b-q8e-gufo", "qwen4-35b-a3b-q8e"
+    gufo, base = "qwen4-35b-a3b-v35-gufo", "qwen4-35b-a3b-q8e"
     settings = _settings(
         local_llm_enabled=True, local_models=[base], local_models_dir=str(tmp_path)
     )
@@ -1034,14 +1035,13 @@ def test_install_of_a_linked_entry_cancels_its_base_s_removal(tmp_path: Any) -> 
     assert store.values["llm_local_remove_requested"] == []
 
 
+@pytest.mark.usefixtures("alt_gufo_model")
 def test_uninstall_404_unknown_and_409_unprovisioned_or_hosting_off() -> None:
     c, _ = _authed_client(_local_settings())
     # Not a catalog id.
     assert c.post("/api/settings/llm/local-models/nope/uninstall").status_code == 404
     # A catalog model that isn't provisioned here → nothing to uninstall.
-    assert (
-        c.post("/api/settings/llm/local-models/qwen4-35b-a3b-q8-gufo/uninstall").status_code == 409
-    )
+    assert c.post("/api/settings/llm/local-models/test-gufo-alt/uninstall").status_code == 409
     # Hosting off → no local roster to uninstall from.
     c2, _ = _authed_client(_settings())
     assert (
@@ -1050,12 +1050,13 @@ def test_uninstall_404_unknown_and_409_unprovisioned_or_hosting_off() -> None:
     )
 
 
+@pytest.mark.usefixtures("alt_gufo_model")
 def test_uninstall_a_disabled_model_with_orphaned_weights_is_allowed(tmp_path: Any) -> None:
-    # qwen4-35b-a3b-q8-gufo is NOT in the roster, but its weights are orphaned on disk (an alt
+    # test-gufo-alt is NOT in the roster, but its weights are orphaned on disk (an alt
     # the sync's roster recompute dropped). The drawer must still queue their removal —
     # the sync prunes any remove-queue id regardless of the roster. Lay down a real .gguf
     # so _disk_gb sees it.
-    orphan = tmp_path / "qwen4-35b-a3b-q8-gufo"
+    orphan = tmp_path / "test-gufo-alt"
     orphan.mkdir()
     (orphan / "model.gguf").write_bytes(b"\0" * (2 * 1024**3))
     settings = _settings(
@@ -1064,11 +1065,12 @@ def test_uninstall_a_disabled_model_with_orphaned_weights_is_allowed(tmp_path: A
         local_models_dir=str(tmp_path),
     )
     c, store = _authed_client(settings)
-    resp = c.post("/api/settings/llm/local-models/qwen4-35b-a3b-q8-gufo/uninstall")
+    resp = c.post("/api/settings/llm/local-models/test-gufo-alt/uninstall")
     assert resp.status_code == 200, resp.text
-    assert store.values["llm_local_remove_requested"] == ["qwen4-35b-a3b-q8-gufo"]
+    assert store.values["llm_local_remove_requested"] == ["test-gufo-alt"]
 
 
+@pytest.mark.usefixtures("alt_gufo_model")
 def test_uninstall_409_when_neither_enabled_nor_on_disk(tmp_path: Any) -> None:
     # An empty models dir → no orphaned weights, so a catalog id outside the roster has
     # nothing to remove and still 409s (the gate opens only for enabled OR on-disk).
@@ -1078,9 +1080,7 @@ def test_uninstall_409_when_neither_enabled_nor_on_disk(tmp_path: Any) -> None:
         local_models_dir=str(tmp_path),
     )
     c, _ = _authed_client(settings)
-    assert (
-        c.post("/api/settings/llm/local-models/qwen4-35b-a3b-q8-gufo/uninstall").status_code == 409
-    )
+    assert c.post("/api/settings/llm/local-models/test-gufo-alt/uninstall").status_code == 409
 
 
 def test_cancel_uninstall_removes_from_the_queue_and_tolerates_absence() -> None:
@@ -1094,56 +1094,58 @@ def test_cancel_uninstall_removes_from_the_queue_and_tolerates_absence() -> None
     # Canceling something not queued reconciles rather than 404 (a concurrent
     # update may have just removed and cleared it).
     assert (
-        c.delete("/api/settings/llm/local-models/qwen4-35b-a3b-q8e-gufo/uninstall").status_code
+        c.delete("/api/settings/llm/local-models/qwen4-35b-a3b-v35-gufo/uninstall").status_code
         == 200
     )
 
 
+@pytest.mark.usefixtures("alt_gufo_model")
 def test_install_and_uninstall_queues_are_disjoint() -> None:
     # An id can't sit in both queues; queueing one strips the other so the sync's
     # set algebra stays unambiguous.
     c, store = _authed_client(_local_settings())
-    # qwen4-35b-a3b-q8-gufo is unprovisioned → installable; queue it, then uninstall a
+    # test-gufo-alt is unprovisioned → installable; queue it, then uninstall a
     # provisioned model, then re-install/uninstall the SAME id to prove the swap.
-    c.post("/api/settings/llm/local-models/qwen4-35b-a3b-q8-gufo/install")
-    assert store.values["llm_local_provision_requested"] == ["qwen4-35b-a3b-q8-gufo"]
+    c.post("/api/settings/llm/local-models/test-gufo-alt/install")
+    assert store.values["llm_local_provision_requested"] == ["test-gufo-alt"]
     # qwen3.8-flash-next-gufo is provisioned: queue uninstall, then (hypothetically) install —
     # but install requires unprovisioned, so use the unprovisioned id for the swap.
-    # First: uninstall qwen3.8-flash-next-gufo, then install qwen4-35b-a3b-q8-gufo stays untouched.
+    # First: uninstall qwen3.8-flash-next-gufo, then install test-gufo-alt stays untouched.
     c.post("/api/settings/llm/local-models/qwen3.8-flash-next-gufo/uninstall")
     assert store.values["llm_local_remove_requested"] == ["qwen3.8-flash-next-gufo"]
-    assert store.values["llm_local_provision_requested"] == ["qwen4-35b-a3b-q8-gufo"]
+    assert store.values["llm_local_provision_requested"] == ["test-gufo-alt"]
     # Now force a collision on the SAME id by seeding the remove queue with an
     # installable id, then installing it: the install must strip it from removing.
     store.values["llm_local_remove_requested"] = [
         "qwen3.8-flash-next-gufo",
-        "qwen4-35b-a3b-q8-gufo",
+        "test-gufo-alt",
     ]
-    c.post("/api/settings/llm/local-models/qwen4-35b-a3b-q8-gufo/install")
+    c.post("/api/settings/llm/local-models/test-gufo-alt/install")
     assert store.values["llm_local_remove_requested"] == ["qwen3.8-flash-next-gufo"]
-    assert store.values["llm_local_provision_requested"] == ["qwen4-35b-a3b-q8-gufo"]
+    assert store.values["llm_local_provision_requested"] == ["test-gufo-alt"]
     # And the reverse: seed the install queue with a provisioned id, uninstall it →
     # the uninstall strips it from the install queue.
     store.values["llm_local_provision_requested"] = [
-        "qwen4-35b-a3b-q8-gufo",
+        "test-gufo-alt",
         "qwen3.8-flash-next-gufo",
     ]
     c.post("/api/settings/llm/local-models/qwen3.8-flash-next-gufo/uninstall")
-    assert store.values["llm_local_provision_requested"] == ["qwen4-35b-a3b-q8-gufo"]
+    assert store.values["llm_local_provision_requested"] == ["test-gufo-alt"]
     assert store.values["llm_local_remove_requested"] == ["qwen3.8-flash-next-gufo"]
 
 
+@pytest.mark.usefixtures("alt_gufo_model")
 def test_remove_queued_self_clears_for_a_model_no_longer_provisioned() -> None:
     # The mirror of queued's self-clear: `remove_queued = removing and enabled`, so a
     # stale remove-queue entry for an id that already left LOCAL_MODELS (the update
     # applied the uninstall but a clear was missed) reports remove_queued False — the
     # row stops claiming "uninstalling" without waiting for the queue to be cleared.
     c, store = _authed_client(_local_settings())
-    # qwen4-35b-a3b-q8-gufo is NOT in local_models (unprovisioned), yet sits in the queue.
-    store.values["llm_local_remove_requested"] = ["qwen4-35b-a3b-q8-gufo"]
+    # test-gufo-alt is NOT in local_models (unprovisioned), yet sits in the queue.
+    store.values["llm_local_remove_requested"] = ["test-gufo-alt"]
     by_id = {m["id"]: m for m in c.get("/api/settings/llm").json()["local_models"]}
-    assert by_id["qwen4-35b-a3b-q8-gufo"]["enabled"] is False
-    assert by_id["qwen4-35b-a3b-q8-gufo"]["remove_queued"] is False
+    assert by_id["test-gufo-alt"]["enabled"] is False
+    assert by_id["test-gufo-alt"]["remove_queued"] is False
 
 
 def test_load_makes_the_model_resident(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1154,10 +1156,10 @@ def test_load_makes_the_model_resident(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     gw = FakeLocalGateway()
     c, _ = _authed_client(_local_settings(), gw)
-    resp = c.post("/api/settings/llm/local-models/qwen4-35b-a3b-q8e-gufo/load")
+    resp = c.post("/api/settings/llm/local-models/qwen4-35b-a3b-v35-gufo/load")
     assert resp.status_code == 200, resp.text
-    assert gw.loaded == ["qwen4-35b-a3b-q8e-gufo"]  # called with the served_model
-    assert resp.json()["loaded"] == ["qwen4-35b-a3b-q8e-gufo"]
+    assert gw.loaded == ["qwen4-35b-a3b-v35-gufo"]  # called with the served_model
+    assert resp.json()["loaded"] == ["qwen4-35b-a3b-v35-gufo"]
     # The warm-up is primed with the interactive persona (jerv) prompt so the first
     # conversation turn reuses that cached prefix instead of a cold prefill.
     from jbrain.agent.agents import AGENTS
@@ -1171,7 +1173,7 @@ def test_load_surfaces_a_gateway_failure_as_502(monkeypatch: pytest.MonkeyPatch)
     )
     gw = FakeLocalGateway(fail_load=True)
     c, _ = _authed_client(_local_settings(), gw)
-    assert c.post("/api/settings/llm/local-models/qwen4-35b-a3b-q8e-gufo/load").status_code == 502
+    assert c.post("/api/settings/llm/local-models/qwen4-35b-a3b-v35-gufo/load").status_code == 502
 
 
 def test_load_404_and_409() -> None:
@@ -1407,7 +1409,7 @@ def test_image_min_tokens_is_bounded_by_what_the_engine_can_honour() -> None:
     c, _ = _authed_client(_local_settings())
     for bad in (0, -1, 8192):
         r = c.put(
-            "/api/settings/llm/local-models/qwen4-35b-a3b-q8e-gufo/image-min-tokens",
+            "/api/settings/llm/local-models/qwen4-35b-a3b-v35-gufo/image-min-tokens",
             json={"image_min_tokens": bad},
         )
         assert r.status_code == 422, bad
@@ -1418,21 +1420,21 @@ def test_image_min_tokens_round_trips_and_clears() -> None:
     drawer can mark the default and store null for it rather than a redundant override row."""
     c, _ = _authed_client(_local_settings())
     r = c.put(
-        "/api/settings/llm/local-models/qwen4-35b-a3b-q8e-gufo/image-min-tokens",
+        "/api/settings/llm/local-models/qwen4-35b-a3b-v35-gufo/image-min-tokens",
         json={"image_min_tokens": 2048},
     )
     assert r.status_code == 200
-    m = next(x for x in r.json()["local_models"] if x["id"] == "qwen4-35b-a3b-q8e-gufo")
+    m = next(x for x in r.json()["local_models"] if x["id"] == "qwen4-35b-a3b-v35-gufo")
     assert m["image_min_tokens"] == 2048
     # This entry passes no floor of its own, so there is no default to fall back to — the
     # drawer marks nothing "(default)" and the operator's value stands alone.
     assert m["image_min_tokens_default"] is None
 
     r = c.put(
-        "/api/settings/llm/local-models/qwen4-35b-a3b-q8e-gufo/image-min-tokens",
+        "/api/settings/llm/local-models/qwen4-35b-a3b-v35-gufo/image-min-tokens",
         json={"image_min_tokens": None},
     )
-    m = next(x for x in r.json()["local_models"] if x["id"] == "qwen4-35b-a3b-q8e-gufo")
+    m = next(x for x in r.json()["local_models"] if x["id"] == "qwen4-35b-a3b-v35-gufo")
     assert m["image_min_tokens"] is None  # cleared, and no catalog floor beneath it
 
 
@@ -1513,10 +1515,10 @@ async def test_prime_still_reports_when_the_counters_cannot_be_read() -> None:
     prompt-cache counters still gets a timed prime, just without the reuse line."""
     gw = FakeLocalGateway()
     gw.fail_metrics = True
-    settings = _settings(local_llm_enabled=True, local_models=["qwen4-35b-a3b-q8e-gufo"])
+    settings = _settings(local_llm_enabled=True, local_models=["qwen4-35b-a3b-v35-gufo"])
 
     out = await llm_settings.gateway_prime(
-        "qwen4-35b-a3b-q8e-gufo", settings, cast(Any, gw), residency=None
+        "qwen4-35b-a3b-v35-gufo", settings, cast(Any, gw), residency=None
     )
 
     assert "reuse" not in out
@@ -1538,10 +1540,10 @@ async def test_a_cold_prime_still_reports_reuse_from_a_zero_baseline() -> None:
     gw.metrics_readings = [
         "llamacpp:prompt_tokens_cached_total 30545\nllamacpp:prompt_tokens_total 1\n",
     ]
-    settings = _settings(local_llm_enabled=True, local_models=["qwen4-35b-a3b-q8e-gufo"])
+    settings = _settings(local_llm_enabled=True, local_models=["qwen4-35b-a3b-v35-gufo"])
 
     out = await llm_settings.gateway_prime(
-        "qwen4-35b-a3b-q8e-gufo", settings, cast(Any, gw), residency=None
+        "qwen4-35b-a3b-v35-gufo", settings, cast(Any, gw), residency=None
     )
 
     assert out["reuse"] == {
@@ -1555,15 +1557,15 @@ async def test_a_warm_prime_subtracts_the_history_it_already_had() -> None:
     """The other half: an ALREADY-resident model carries counters from every earlier request,
     so its baseline must be read and subtracted. Zeroing it here would credit this prime with
     the whole server's lifetime reuse."""
-    gw = FakeLocalGateway(running={"qwen4-35b-a3b-q8e-gufo"})
+    gw = FakeLocalGateway(running={"qwen4-35b-a3b-v35-gufo"})
     gw.metrics_readings = [
         "llamacpp:prompt_tokens_cached_total 61080\nllamacpp:prompt_tokens_total 11\n",
         "llamacpp:prompt_tokens_cached_total 91625\nllamacpp:prompt_tokens_total 12\n",
     ]
-    settings = _settings(local_llm_enabled=True, local_models=["qwen4-35b-a3b-q8e-gufo"])
+    settings = _settings(local_llm_enabled=True, local_models=["qwen4-35b-a3b-v35-gufo"])
 
     out = await llm_settings.gateway_prime(
-        "qwen4-35b-a3b-q8e-gufo", settings, cast(Any, gw), residency=None
+        "qwen4-35b-a3b-v35-gufo", settings, cast(Any, gw), residency=None
     )
 
     assert out["reuse"] == {
@@ -1662,14 +1664,14 @@ def test_an_unreadable_config_does_not_take_down_the_load_it_describes() -> None
 def _gufo_settings() -> Settings:
     return _settings(
         local_llm_enabled=True,
-        local_models=["qwen4-35b-a3b-q8e", "qwen4-35b-a3b-q8e-gufo", "qwen3.8-flash-next-gufo"],
+        local_models=["qwen4-35b-a3b-q8e", "qwen4-35b-a3b-v35-gufo", "qwen3.8-flash-next-gufo"],
     )
 
 
 def test_the_kv_type_route_saves_prices_and_unloads_a_resident_gufo_model() -> None:
     from jbrain.llm import local_catalog
 
-    gufo = "qwen4-35b-a3b-q8e-gufo"
+    gufo = "qwen4-35b-a3b-v35-gufo"
     gw = FakeLocalGateway(running={gufo})
     c, store = _authed_client(_gufo_settings(), gw)
     try:
@@ -1706,7 +1708,7 @@ def test_a_kv_type_at_q8_0s_price_still_reloads_a_resident_gufo_model() -> None:
     from jbrain.llm import local_catalog
 
     # The rows q8_mix writes are not q8_0's, though the pool costs the same.
-    gufo = "qwen4-35b-a3b-q8e-gufo"
+    gufo = "qwen4-35b-a3b-v35-gufo"
     gw = FakeLocalGateway(running={gufo})
     c, store = _authed_client(_gufo_settings(), gw)
     try:
@@ -1727,7 +1729,7 @@ def test_a_kv_type_at_q8_0s_price_still_reloads_a_resident_gufo_model() -> None:
 def test_the_checkpoint_memory_route_saves_and_unloads_a_resident_gufo_model() -> None:
     from jbrain.llm import local_catalog
 
-    gufo = "qwen4-35b-a3b-q8e-gufo"
+    gufo = "qwen4-35b-a3b-v35-gufo"
     url = f"/api/settings/llm/local-models/{gufo}/cache-ram"
     gw = FakeLocalGateway(running={gufo})
     c, store = _authed_client(_gufo_settings(), gw)
@@ -1754,7 +1756,7 @@ def test_the_checkpoint_memory_route_saves_and_unloads_a_resident_gufo_model() -
 def test_a_checkpoint_memory_change_that_cannot_unload_is_undone() -> None:
     from jbrain.llm import local_catalog
 
-    gufo = "qwen4-35b-a3b-q8e-gufo"
+    gufo = "qwen4-35b-a3b-v35-gufo"
     c, store = _authed_client(_gufo_settings(), FakeLocalGateway(running={gufo}, fail_unload=True))
     try:
         resp = c.put(f"/api/settings/llm/local-models/{gufo}/cache-ram", json={"gb": 16})
@@ -1783,7 +1785,7 @@ def test_a_vision_task_with_no_pick_follows_a_chat_model_that_sees() -> None:
     c, store = _authed_client(
         _settings(
             local_llm_enabled=True,
-            local_models=["qwen4-35b-a3b-q8e-gufo", "qwen3.8-flash-next-gufo"],
+            local_models=["qwen4-35b-a3b-v35-gufo", "qwen3.8-flash-next-gufo"],
         )
     )
     store.values["llm_task_overrides"] = {"agent.turn": {"spec": "local:qwen3.8-flash-next-gufo"}}

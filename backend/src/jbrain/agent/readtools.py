@@ -241,12 +241,10 @@ OPTIONAL_CROP_TOOLS = frozenset({"crop_regions"})
 # its free-text replies already answer in the Qwen3.8 0-1000 base. A wrong box there is a
 # visible miss the owner can report, not a silent one. Qwen4-35B-A3B joined on the same terms
 # (its vision is the same Qwen3-VL ViT through the same projector). Gufo serves those same
-# weights and projectors (Gufo-only, owner 2026-12-21), so its five served names carry the
+# weights and projectors (Gufo-only, owner 2026-12-21), so its served names carry the
 # admission over: the coordinate base is the model's, not the engine's.
 CANVAS_MODELS = frozenset(
     {
-        "qwen4-35b-a3b-q8e-gufo",
-        "qwen4-35b-a3b-q8-gufo",
         "qwen4-35b-a3b-v35-gufo",
         "qwen3.8-flash-next-gufo",
         "qwen3.8-flash-next-q8e-gufo",

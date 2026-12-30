@@ -235,3 +235,11 @@ def pytest_xdist_make_scheduler(config: pytest.Config, log: Any) -> Any:
             return nodeid if scope in _SPLIT_MODULES else scope
 
     return SplitScheduling(config, log)
+
+
+@pytest.fixture
+def alt_gufo_model(monkeypatch: pytest.MonkeyPatch) -> "LocalModel":
+    """A second Gufo catalog entry, not installed (`tests/alt_gufo.py`)."""
+    from tests import alt_gufo
+
+    return alt_gufo.install(monkeypatch)

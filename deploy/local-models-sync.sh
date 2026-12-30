@@ -426,6 +426,20 @@ fi
 # shellcheck disable=SC2046  # the removing ids are a deliberately word-split list.
 KEEP="$ids" sh src/deploy/prune-local-weights.sh "$PWD/local-models" $(cat "$remove_file") || true
 
+# 7b'. The same removals' prompt caches. Gufo keeps one disk-tier folder per served model in
+#    its cache volume (`<volume>/prompt/<id>`, up to 32 GiB each), and nothing else ever reads
+#    or removes a folder whose model is gone. The same prune script and its four guards, run in
+#    a throwaway container that mounts only that volume. Skipped when the volume does not exist,
+#    so it never creates one.
+gufo_cache_volume="${COMPOSE_PROJECT_NAME:-jbrain}_gufo_cache"
+if [ -s "$remove_file" ] && docker volume inspect "$gufo_cache_volume" >/dev/null 2>&1; then
+  # shellcheck disable=SC2046  # the removing ids are a deliberately word-split list.
+  docker run --rm --network none -e KEEP="$ids" \
+    -v "$gufo_cache_volume:/cache" \
+    -v "$PWD/src/deploy/prune-local-weights.sh:/prune.sh:ro" \
+    alpine sh /prune.sh /cache/prompt $(cat "$remove_file") || true
+fi
+
 # 7c. Sweep stale huggingface .cache partials from every remaining model dir. An
 #    interrupted/killed download leaves tens of GB of *.incomplete staging behind (hf
 #    streams shards into <model>/.cache/huggingface/download/ and only promotes a shard

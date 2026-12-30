@@ -128,18 +128,19 @@ def test_the_entry_is_its_own_gufo_shape_not_a_copy_of_the_llama_cpp_one() -> No
     assert gufo.context_window == slot_roles.QWEN4_CTX_TRAIN
 
 
-def test_its_download_glob_never_matches_shard_one() -> None:
-    """`hf download` with a glob matching shard 1 would replace the link with a 24.7 GB copy."""
+def test_its_download_glob_takes_both_of_its_own_shards() -> None:
+    """The v3.5 shard 1 differs from the base's, so the entry downloads its own."""
     import fnmatch
 
     gufo = _gufo()
-    assert not fnmatch.fnmatch(_SHARD.format(n="00001"), gufo.gguf_include)
+    assert fnmatch.fnmatch(_SHARD.format(n="00001"), gufo.gguf_include)
     assert fnmatch.fnmatch(_SHARD.format(n="00002"), gufo.gguf_include)
 
 
 def test_resident_weights_leave_out_shard_two_and_the_engram() -> None:
-    # Shard 1 with the MTP head (~23.0 GiB) and the projector (~0.84) stay; ~31 GiB is file read.
-    assert local_catalog.resident_weights_gb(_gufo(), None) == pytest.approx(23.86, abs=0.05)
+    # Shard 1 with the MTP head and Q8 head (~23.4 GiB) and the projector (~0.84) stay; ~31 GiB
+    # is file read.
+    assert local_catalog.resident_weights_gb(_gufo(), None) == pytest.approx(24.21, abs=0.05)
 
 
 # --- pricing --------------------------------------------------------------------------------
@@ -160,8 +161,8 @@ def test_an_unsaved_pool_is_priced_at_its_default_size_not_the_context_window() 
     [
         # GUFO_ENGINE_PLAN §3: ~25 GiB of pool at q8_0, ~45 at F16; the totals are §3's ~69
         # and ~89 with a 10 GiB RAM cache in place of 16, and patch 0013's 1 GiB of pictures.
-        (local_catalog.GUFO_KV_Q8_0, 24.8, 63.7),
-        (local_catalog.GUFO_KV_F16, 45.4, 84.3),
+        (local_catalog.GUFO_KV_Q8_0, 24.8, 64.0),
+        (local_catalog.GUFO_KV_F16, 45.4, 84.6),
     ],
 )
 def test_every_pricing_function_follows_the_kv_type(
@@ -516,9 +517,9 @@ def test_the_catalog_cli_prints_the_roster_with_its_bases(
     assert capsys.readouterr().out.split() == ["qwen4-35b-a3b-q8e", local_catalog.GUFO_QWEN4_ID]
 
 
-def test_the_entry_downloads_only_shard_two_and_the_projector() -> None:
+def test_the_entry_downloads_both_shards_and_the_projector() -> None:
     gufo = _gufo()
-    assert local_catalog.own_size_gb(gufo) == pytest.approx(10.73 + 0.84, abs=0.01)
+    assert local_catalog.own_size_gb(gufo) == pytest.approx(23.37 + 10.73 + 0.84, abs=0.01)
     assert local_catalog.own_size_gb(_q8e()) == _q8e().size_gb
 
 

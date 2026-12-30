@@ -13,6 +13,7 @@ from jbrain.config import JCODE_DEFAULT_MODEL
 from jbrain.llm import engine as engines
 from jbrain.llm import local_catalog
 from jbrain.llm.engine_switch import EngineSwitcher, SwitchRefused
+from tests.alt_gufo import ALT_GUFO_ID
 from tests.unit.fakes import FakeSettingsStore
 from tests.unit.test_engine_switch import _FAST, _deps, _Sup
 from tests.unit.test_llm_settings_api import _authed_client, _settings
@@ -66,6 +67,7 @@ def test_the_retired_models_are_out_of_the_catalog_and_pruned() -> None:
         assert local_catalog.live_pick(model_id) == ""
 
 
+@pytest.mark.usefixtures("alt_gufo_model")
 def test_q8e_is_a_hidden_base_kept_with_the_gufo_qwen4() -> None:
     base = local_catalog.get(BASE)
     assert base is not None
@@ -87,7 +89,7 @@ def test_q8e_is_a_hidden_base_kept_with_the_gufo_qwen4() -> None:
     [
         ([], (BASE,)),
         ([BASE], (BASE,)),
-        ([local_catalog.GUFO_QWEN4_Q8_ID, local_catalog.GUFO_FLASH_NEXT_ID], (BASE,)),
+        ([ALT_GUFO_ID, local_catalog.GUFO_FLASH_NEXT_ID], (BASE,)),
         ([GUFO_Q4], ()),
         ([BASE, GUFO_Q4], ()),
     ],

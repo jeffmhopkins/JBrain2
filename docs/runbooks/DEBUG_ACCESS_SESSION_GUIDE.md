@@ -1,6 +1,6 @@
 # Connecting a Claude session to a running box (debug console)
 
-> **Status:** Living · **Last verified:** 2026-12-28
+> **Status:** Living · **Last verified:** 2026-12-30
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/DEBUG_ACCESS_SESSION_GUIDE.md`; later ones are in git.
 
@@ -135,7 +135,7 @@ scripts/debug-connect.sh vision <attachment_id> --task vision.ocr --system "ONLY
 scripts/debug-connect.sh video <attachment_id>
 scripts/debug-connect.sh video <attachment_id> --mode frames
 # Pin the native call to one model for this probe only (video.summarize stays routed as is).
-scripts/debug-connect.sh video <attachment_id> --spec local:qwen4-35b-a3b-q8e-gufo
+scripts/debug-connect.sh video <attachment_id> --spec local:qwen4-35b-a3b-v35-gufo
 scripts/debug-connect.sh video <attachment_id> --question "What does the person pick up?" --max-tokens 1024
 
 # Card scan (CARD_VALUES_PLAN W1) — one on-box video, or several photos, scanned for trading

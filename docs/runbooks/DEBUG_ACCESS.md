@@ -1,6 +1,6 @@
 # Owner debug console (assistant access for live prompt iteration)
 
-> **Status:** Living · **Last verified:** 2026-12-29
+> **Status:** Living · **Last verified:** 2026-12-30
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/DEBUG_ACCESS.md`; later ones are in git.
 
@@ -245,8 +245,7 @@ console, instead of needing a catalog edit, a release and an Ops → Update per 
   model or driver where it might.
 
   On a Gufo entry the value is its shared pool's size, kept per entry and settable before a
-  switch: on the Qwen4 ones (`qwen4-35b-a3b-q8e-gufo`, `qwen4-35b-a3b-q8-gufo`,
-  `qwen4-35b-a3b-v35-gufo`) `1048576`,
+  switch: on Qwen4 (`qwen4-35b-a3b-v35-gufo`) `1048576`,
   `1572864` or `2097152` (the default), with the per-request context 1M whatever the pool; on
   the Flash-Next ones (`qwen3.8-flash-next-gufo`, `qwen3.8-flash-next-q8e-gufo`) `262144` (the
   default), `393216` or `524288`, with a 262,144 context. An unsaved pool is priced at its

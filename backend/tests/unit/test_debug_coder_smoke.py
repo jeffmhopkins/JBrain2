@@ -23,7 +23,7 @@ from jbrain.llm.admission import Phase
 from jbrain.llm.residency import ResidencyError
 from tests.unit.test_debug_api import _auth, _state, debug_client  # noqa: F401 - fixture
 
-MODEL = "qwen4-35b-a3b-q8e-gufo"
+MODEL = "qwen4-35b-a3b-v35-gufo"
 SID = "abcdefghijk"
 FINAL = {
     "state": "done",

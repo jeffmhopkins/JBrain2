@@ -20,6 +20,7 @@ from jbrain.config import Settings
 from jbrain.llm import local_catalog
 from jbrain.llm.slot_roles import FLASH_NEXT_POOL, SlotRole
 from jbrain.main import create_app
+from tests.alt_gufo import ALT_GUFO_ID
 from tests.unit.fakes import FakeAuthRepo, FakeSettingsStore
 
 _DB = "postgresql+asyncpg://nobody@localhost:1/none"
@@ -107,7 +108,7 @@ def app_repo() -> Iterator[tuple[FastAPI, FakeAuthRepo]]:
             secure_cookies=False,
             database_url=_DB,
             session_cookie=_COOKIE,
-            jcode_model="qwen4-35b-a3b-q8e-gufo",
+            jcode_model="qwen4-35b-a3b-v35-gufo",
             local_llm_url="http://gw:8080/v1",
             public_base_url="https://box.example",
         )
@@ -115,7 +116,7 @@ def app_repo() -> Iterator[tuple[FastAPI, FakeAuthRepo]]:
     repo = FakeAuthRepo()
     with TestClient(app):
         app.state.auth_repo = repo
-        app.state.local_gateway = _FakeGateway({"qwen4-35b-a3b-q8e-gufo"})
+        app.state.local_gateway = _FakeGateway({"qwen4-35b-a3b-v35-gufo"})
         yield app, repo
 
 
@@ -232,7 +233,7 @@ def test_openai_chat_completions_forwards_pins_and_meters(
     # Forwarded straight to the gateway's OpenAI endpoint, pinned to the on-box coder.
     assert sent["base_url"] == "http://gw:8080/v1"
     assert sent["path"] == "/chat/completions"
-    assert sent["payload"]["model"] == "qwen4-35b-a3b-q8e-gufo"  # type: ignore[index]
+    assert sent["payload"]["model"] == "qwen4-35b-a3b-v35-gufo"  # type: ignore[index]
     assert "id_slot" not in sent["payload"]  # type: ignore[operator]  # no pool, no pin
     # OpenAI-shaped usage was metered onto the session.
     listed = owner.get("/api/jcode/external").json()[0]
@@ -370,7 +371,7 @@ def test_openai_models_lists_pinned_coder_and_is_gated(
     # With the bearer → advertises only the pinned coder.
     auth = {"Authorization": f"Bearer {minted['token']}"}
     body = caller.get(f"/api/ext/llm/{minted['id']}/v1/models", headers=auth).json()
-    assert [m["id"] for m in body["data"]] == ["qwen4-35b-a3b-q8e-gufo"]
+    assert [m["id"] for m in body["data"]] == ["qwen4-35b-a3b-v35-gufo"]
 
 
 def test_the_owners_public_url_names_the_endpoint(app_repo: tuple[FastAPI, FakeAuthRepo]) -> None:
@@ -383,10 +384,11 @@ def test_the_owners_public_url_names_the_endpoint(app_repo: tuple[FastAPI, FakeA
     assert minted["url"] == f"https://brain.example.net/api/ext/llm/{minted['id']}"
 
 
+@pytest.mark.usefixtures("alt_gufo_model")
 def test_the_external_endpoint_pins_the_shipped_coder_not_a_retired_one() -> None:
     # A retired JCODE_MODEL would 503 every external call ("coder not loaded") forever.
     retired = "qwen3-coder-next"
-    other = local_catalog.GUFO_QWEN4_Q8_ID
+    other = ALT_GUFO_ID
     assert external_llm._coder(SimpleNamespace(jcode_model=retired)) == (
         local_catalog.GUFO_QWEN4_ID
     )

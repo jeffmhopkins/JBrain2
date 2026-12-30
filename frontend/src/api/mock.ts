@@ -2034,7 +2034,7 @@ const ENGINE_STATE: EngineState = {
   decode_tps: 41.7,
   gufo_models: [
     {
-      id: "qwen4-35b-a3b-q8e-gufo",
+      id: "qwen4-35b-a3b-v35-gufo",
       label: "Qwen4 35B-A3B · Q8 engram · vision + reasoning (Gufo engine)",
       quant: "UD-Q4_K_XL + Q8 engram",
       installed: true,
@@ -2080,7 +2080,7 @@ const ENGINE_STATE: EngineState = {
       ],
     },
   ],
-  gufo_model: "qwen4-35b-a3b-q8e-gufo",
+  gufo_model: "qwen4-35b-a3b-v35-gufo",
 };
 
 /** Mirror a pool or K/V save onto the engine page's model rows, re-priced from their choices. */
@@ -2173,7 +2173,7 @@ const LLM_SETTINGS: LlmSettings = {
   // on-box LLMs. Qwen4 serves; Flash-Next is installed beside it, one model change away.
   local_models: [
     {
-      id: "qwen4-35b-a3b-q8e-gufo",
+      id: "qwen4-35b-a3b-v35-gufo",
       label: "Qwen4 35B-A3B · Q8 engram · vision + reasoning (Gufo engine)",
       enabled: true,
       available: true,
@@ -10105,7 +10105,7 @@ export const mockFetch: typeof fetch = async (input, init) => {
           service: "gufo",
           pid: 101,
           rss_bytes: 1.9 * 2 ** 30,
-          command: "gufo-server --model /models/qwen4-35b-a3b-q8e-gufo/x.gguf",
+          command: "gufo-server --model /models/qwen4-35b-a3b-v35-gufo/x.gguf",
         },
         {
           service: "comfyui",

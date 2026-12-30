@@ -596,7 +596,7 @@ async def test_a_config_reload_that_kills_a_bystander_is_recorded(
         recorded.append((kind, subject, detail))
 
     monkeypatch.setattr(local_gateway.box_events, "record", _record)
-    resident = {"qwen4-35b-a3b-q8e-gufo"}  # a bystander, resident before the edited model is loaded
+    resident = {"qwen4-35b-a3b-v35-gufo"}  # a bystander, resident before the edited model is loaded
 
     def handle(req: httpx.Request) -> httpx.Response:
         if req.url.path == "/running":
@@ -613,7 +613,7 @@ async def test_a_config_reload_that_kills_a_bystander_is_recorded(
     )
     await client.load("qwen3.8-flash-next-gufo")
     evictions = [(subject, detail) for kind, subject, detail in recorded if kind == "model_unload"]
-    assert [s for s, _ in evictions] == ["qwen4-35b-a3b-q8e-gufo"], (
+    assert [s for s, _ in evictions] == ["qwen4-35b-a3b-v35-gufo"], (
         f"the bystander's death went unrecorded: {recorded}"
     )
     # The reason has to NAME the load that caused it, by CATALOG id (what the operator sees in
@@ -800,9 +800,9 @@ async def test_a_genuinely_unannounced_load_is_still_reported(
     gw._seen_resident = {"qwen3.8-flash-next-gufo"}  # type: ignore[attr-defined]
     gw._polled = True  # not this client's first poll  # type: ignore[attr-defined]
 
-    gw._drop_cache_for_unannounced({"qwen3.8-flash-next-gufo", "qwen4-35b-a3b-q8e-gufo"})
+    gw._drop_cache_for_unannounced({"qwen3.8-flash-next-gufo", "qwen4-35b-a3b-v35-gufo"})
     hits = [e for e in seen if e["event"] == "local_gateway.unannounced_load"]
-    assert len(hits) == 1 and hits[0]["model"] == "qwen4-35b-a3b-q8e-gufo"
+    assert len(hits) == 1 and hits[0]["model"] == "qwen4-35b-a3b-v35-gufo"
     assert hits[0]["first_poll"] is False
     assert hits[0]["client"], "no client identity — a cross-process sighting reads as a bypass"
 
@@ -823,7 +823,7 @@ async def test_a_fresh_clients_first_poll_is_marked_as_such(
     gw = _client(lambda r: httpx.Response(200, json={}))
     gw._models_dir = str(tmp_path)  # type: ignore[attr-defined]
 
-    gw._drop_cache_for_unannounced({"qwen4-35b-a3b-q8e-gufo"})  # the very first poll
+    gw._drop_cache_for_unannounced({"qwen4-35b-a3b-v35-gufo"})  # the very first poll
     hits = [e for e in seen if e["event"] == "local_gateway.unannounced_load"]
     assert hits and hits[0]["first_poll"] is True
 
@@ -974,10 +974,10 @@ async def test_an_idle_box_does_not_disguise_a_bypass_as_a_first_poll(
     assert not [e for e in seen if e["event"] == "local_gateway.unannounced_load"]
 
     gw._drop_cache_for_unannounced(
-        {"qwen4-35b-a3b-q8e-gufo"}
+        {"qwen4-35b-a3b-v35-gufo"}
     )  # now something loads behind our back
     hits = [e for e in seen if e["event"] == "local_gateway.unannounced_load"]
-    assert len(hits) == 1 and hits[0]["model"] == "qwen4-35b-a3b-q8e-gufo"
+    assert len(hits) == 1 and hits[0]["model"] == "qwen4-35b-a3b-v35-gufo"
     assert hits[0]["first_poll"] is False, "a real bypass was labeled a first-poll artifact"
 
 

@@ -80,6 +80,9 @@ def test_retired_ids_are_gone_from_the_catalog_but_flagged_for_uninstall() -> No
         "qwen3.5-4b",
         "qwen3.8-flash-next",
         "qwen4-35b-a3b",
+        # The 2026-12-30 cut: Qwen4 is the v3.5 build alone.
+        "qwen4-35b-a3b-q8e-gufo",
+        "qwen4-35b-a3b-q8-gufo",
     )
     catalog_ids = {m.id for m in local_catalog.CATALOG}
     for rid in local_catalog.retired_ids():
@@ -198,8 +201,6 @@ def test_qwen38_hybrids_publish_an_effort_level_map_and_older_hybrids_do_not() -
     mapped = {m.id for m in local_catalog.CATALOG if m.thinking_effort_map}
     assert mapped == {
         # Qwen4 reads the same field (its own levels; QWEN4_EFFORT_LEVELS).
-        "qwen4-35b-a3b-q8e-gufo",
-        "qwen4-35b-a3b-q8-gufo",
         "qwen4-35b-a3b-v35-gufo",
         # Flash-Next on Gufo keeps Flash-Next's own levels: the template is the same.
         "qwen3.8-flash-next-gufo",

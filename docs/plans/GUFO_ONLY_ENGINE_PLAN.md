@@ -1,6 +1,6 @@
 # Gufo only: retire the Standard and Pooled engines
 
-> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** W1✅ W2✅ W3◻️
+> **Status:** In progress · **Last verified:** 2026-12-30 (Qwen4 is the v3.5 build alone, §1) · **Waves:** W1✅ W2✅ W3◻️
 
 The owner decided on 2026-12-21: "there's no point maintaining the other engines besides
 gufo. Let's go ahead and deprecate those now", and then, of the models: "We should only
@@ -19,10 +19,16 @@ One on-box LLM engine, Gufo, with these models:
 
 | Model | Served name |
 |---|---|
-| Qwen4-35B-A3B, Q4 weights + Q8 engram | `qwen4-35b-a3b-q8e-gufo` (jcode's default) |
-| Qwen4-35B-A3B, Q8 weights | `qwen4-35b-a3b-q8-gufo` |
+| Qwen4-35B-A3B, Unsloth's v3.5 Q4 + Q8 engram | `qwen4-35b-a3b-v35-gufo` (jcode's default) |
 | Qwen3.8-Flash-Next, Q4 | `qwen3.8-flash-next-gufo` |
 | Qwen3.8-Flash-Next, Q4 + Q8 engram | `qwen3.8-flash-next-q8e-gufo` |
+
+On 2026-12-30 the owner asked to "reduce engines and models all to our current": the box served
+the v3.5 build, so the older Qwen4 Q4 (`qwen4-35b-a3b-q8e-gufo`) and the Q8 weights
+(`qwen4-35b-a3b-q8-gufo`) joined `RETIRED_IDS`. The next update prunes their weights and, with
+every removed model's, its folder of Gufo's prompt cache (`<gufo_cache>/prompt/<id>`, up to
+32 GiB each; `deploy/local-models-sync.sh` step 7b'). Tests that need a second Gufo entry add
+one (`backend/tests/alt_gufo.py`).
 
 `qwen4-35b-a3b-q8e` stays in the catalog only as the hidden weights base that Gufo's Qwen4
 reads through `weights_from`. It cannot be selected or served. It is installed and kept only
@@ -53,7 +59,7 @@ Shipped in the PR that adds this plan.
 - `engine.SELECTABLE` holds Gufo alone. A stored engine setting naming a retired engine
   normalizes to `gufo`. The retired names stayed in `ENGINES` so old rows still parsed, until W2.
 - The catalog retires the four models in §2 (`RETIRED_IDS`, pruned on the next update).
-  jcode's default model is `qwen4-35b-a3b-q8e-gufo`.
+  jcode's default model was `qwen4-35b-a3b-q8e-gufo` (since 2026-12-30, `qwen4-35b-a3b-v35-gufo`).
 - Ops → Update removes leftover `local-llm` / `flash-next` containers and images
   (`local_engine_retire` in `deploy/local-engine.sh`). The supervisor refuses to start,
   restart, refresh or rebuild either retired service.
