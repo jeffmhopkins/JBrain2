@@ -269,6 +269,16 @@ PHOTO = (
     "Turn the person, animal or thing in this photo into {style}. Keep who they are"
     " recognizable: the same face shape, hair, and any glasses, hat or facial hair. {said}{framing}"
 )
+# A photo is often a close-up: its framing held through the edit, and the puppet's square cut
+# took the top of the head and the beard (owner, 2026-12-30: "Stayed too zoomed in"). So the
+# photo is set on a square plain border with room around it, and asked to show it all.
+PHOTO_FRAMING = (
+    "Show the whole head in view: all of its hair, the whole beard if there is one, and a"
+    " little space above the head, centered, facing straight at the viewer, eyes open, mouth"
+    " closed and relaxed. Paint the plain gray border as a plain uncluttered background."
+)
+PHOTO_ROOM = 1.25
+PHOTO_BORDER = (128, 128, 128)
 PHOTO_BYTES = 12 * 1024 * 1024
 PHOTO_SIDE = 1024
 PHOTO_PIXELS = 50_000_000
@@ -365,8 +375,9 @@ def square(png: bytes) -> Image.Image:
 
 
 def photo_source(raw: bytes) -> bytes:
-    """An attached photo as a PNG no bigger than PHOTO_SIDE, upright as the camera held it,
-    for the image model to edit; PaintError for anything that is not a picture."""
+    """An attached photo, upright as the camera held it, centered on a square plain border with
+    room all around, as a PNG PHOTO_SIDE wide for the image model to edit; PaintError for
+    anything that is not a picture."""
     if len(raw) > PHOTO_BYTES:
         raise PaintError("That photo is too big; attach one under 12 MB.")
     unreadable = PaintError("That attachment isn't a photo the painter can read.")
@@ -384,8 +395,11 @@ def photo_source(raw: bytes) -> bytes:
         except (OSError, ValueError, Image.DecompressionBombError):
             raise unreadable from None
     img.thumbnail((PHOTO_SIDE, PHOTO_SIDE), Image.Resampling.LANCZOS)
+    side = round(max(img.size) * PHOTO_ROOM)
+    framed = Image.new("RGB", (side, side), PHOTO_BORDER)
+    framed.paste(img, ((side - img.width) // 2, (side - img.height) // 2))
     out = io.BytesIO()
-    img.save(out, format="PNG")
+    framed.resize((PHOTO_SIDE, PHOTO_SIDE), Image.Resampling.LANCZOS).save(out, format="PNG")
     return out.getvalue()
 
 
@@ -1341,7 +1355,7 @@ async def paint(
         await say("Turning the photo into the puppet…\n")
         said = f"It is {subject}. " if subject else ""
         png, *_ = await render.render_edit(
-            prompt=PHOTO.format(style=look.style, said=said, framing=FRAMING),
+            prompt=PHOTO.format(style=look.style, said=said, framing=PHOTO_FRAMING),
             # Decoding a phone's photo takes a while; the server keeps answering meanwhile.
             source_bytes=await asyncio.to_thread(photo_source, photo),
             resolution="medium",
