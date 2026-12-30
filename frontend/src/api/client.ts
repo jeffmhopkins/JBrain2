@@ -8956,6 +8956,10 @@ export interface Puppet {
   locked: boolean;
 }
 
+/** How a puppet is made: drawn as SVG by the language model, or painted by the image model
+ *  in clay ("picture"), felt or cartoon. */
+export type PuppetLook = "drawing" | "picture" | "felt" | "cartoon";
+
 export interface PuppetList {
   puppets: Puppet[];
   voices: string[];
@@ -11531,20 +11535,23 @@ export const api = {
     return (await response.json()) as Puppet;
   },
 
-  /** Start drawing a puppet from words (refining `startFrom` when given); poll the job. */
-  /** Start a puppet: drawn by the language model, or with mode "picture" painted by the
-   *  image model with the drawn mouth locked over it. */
+  /** Start a drawing or a painting. `startFrom` changes that puppet: redrawn in words, or for a
+   *  painted one, repainted, with `more.mouth` repainting one mouth and `more.area` (x1, y1,
+   *  x2, y2 in the picture's 512 pixels) moving every mouth there. `more.photo` (base64) is a
+   *  painting's starting picture. */
   async puppetGenerate(
     words: string,
     startFrom?: string,
-    mode?: "drawing" | "picture",
+    mode?: PuppetLook,
+    more: { photo?: string; mouth?: string; area?: [number, number, number, number] } = {},
   ): Promise<PuppetJob> {
     const response = await request(
       "/api/puppets/generate",
       jsonInit("POST", {
         words,
         ...(startFrom ? { start_from: startFrom } : {}),
-        ...(mode === "picture" ? { mode } : {}),
+        ...(mode && mode !== "drawing" ? { mode } : {}),
+        ...more,
       }),
     );
     return (await response.json()) as PuppetJob;
@@ -11574,7 +11581,10 @@ export const api = {
     }
   },
 
-  async puppetUpdate(id: string, change: { name?: string; kept?: boolean }): Promise<Puppet> {
+  async puppetUpdate(
+    id: string,
+    change: { name?: string; kept?: boolean; voice?: string },
+  ): Promise<Puppet> {
     const response = await request(
       `/api/puppets/${encodeURIComponent(id)}`,
       jsonInit("PATCH", change),

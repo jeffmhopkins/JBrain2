@@ -1,29 +1,51 @@
-// Puppets — the talking presenters a video can put on screen (docs/plans/PUPPETS_PLAN.md P3,
-// mock docs/mocks/puppets/e-generate). One screen: the puppet on top, a box to say what new
-// one you want, then Keep or Try again. Under the puppet, a line to make it say, so how a
-// puppet talks is checked here before a video spends minutes rendering it, and a line to say
-// what to change, which redraws that puppet as a second version.
+// Puppets — the talking presenters a video can put on screen (docs/plans/PUPPETS_PLAN.md P3
+// and P4, docs/reference/DESIGN.md "Puppets"). The puppet on top, with a line to make it say,
+// so how a puppet talks is checked here before a video spends minutes rendering it. Under it
+// two tabs: New makes a puppet from words or a photo, in a look, then Keep or Try again; Edit
+// changes the one on the stage (its face in words, one mouth, where the mouth sits), and its
+// name and voice. A change lands as a new version, so a worse one loses nothing.
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, type Puppet, type PuppetJob, type PuppetSaid, api } from "../api/client";
-import { Sheet } from "../components/Sheet";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ApiError,
+  type Puppet,
+  type PuppetJob,
+  type PuppetLook,
+  type PuppetSaid,
+  api,
+} from "../api/client";
+import { Dialog } from "../components/Dialog";
 import {
   CheckIcon,
+  DiceIcon,
+  ImageIcon,
   LockIcon,
+  MoveIcon,
   PencilIcon,
   PlayIcon,
   RefreshIcon,
   StopIcon,
+  TrashIcon,
+  XIcon,
   ZapIcon,
 } from "../components/icons";
+import { MouthTile, MoveBox } from "../puppets/PuppetParts";
 import { PuppetStage, Thumb } from "../puppets/PuppetStage";
+import {
+  type Box,
+  isPainted,
+  lookOf,
+  mouthBox,
+  mouthLabel,
+  mouthsOf,
+  readPhoto,
+} from "../puppets/rig";
+import { voiceLabel } from "../voices";
 import "./puppets.css";
 
 const POLL_MS = 1500;
-const HOLD_MS = 500;
 // Polls in a row that may fail before the screen stops watching a drawing.
 const POLL_MISSES = 8;
-const HOLD_SLOP_PX = 10;
 const SAY_MAX = 300;
 const CHANGE_MAX = 500;
 // What the screen keeps of a drawing's thinking, as the box's own tail does.
@@ -56,10 +78,63 @@ function rememberBase(draft: string, base: string) {
   }
 }
 
-/** A painted puppet carries its pictures in its rig. The language model can't redraw one,
- *  so it gets no change line; Try again paints it anew. */
-function painted(p: Puppet): boolean {
-  return p.svg.includes("<image");
+const LOOKS: [PuppetLook, string][] = [
+  ["drawing", "Drawing"],
+  ["picture", "Clay"],
+  ["felt", "Felt"],
+  ["cartoon", "Cartoon"],
+];
+
+/** The voices a puppet can take. Qwen's are left out for now: the puppet's mouth follows
+ *  Kokoro's timings. The puppet's own voice stays listed whatever it is. */
+function voicesFor(all: string[], own: string): string[] {
+  const list = all.filter((v) => !v.startsWith("qwen"));
+  return list.includes(own) ? list : [own, ...list];
+}
+
+/** One ask of the box, kept so Try again asks it again exactly. */
+interface Ask {
+  words: string;
+  from: string | null;
+  how: PuppetLook;
+  photo?: string;
+  mouth?: string;
+  area?: Box;
+}
+
+// What each draft was asked with, so Try again redoes a mouth repaint or a moved mouth after
+// the screen reopens. A photo is too big to keep here: only that there was one.
+const ASKS_KEY = "jb.puppet-asks";
+type KeptAsk = Omit<Ask, "photo"> & { photo?: boolean };
+
+function asks(): [string, KeptAsk][] {
+  try {
+    const got: unknown = JSON.parse(localStorage.getItem(ASKS_KEY) ?? "[]");
+    return Array.isArray(got) ? (got as [string, KeptAsk][]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function rememberAsk(draft: string, ask: Ask) {
+  const kept: KeptAsk = { ...ask, photo: ask.photo !== undefined };
+  const list = [[draft, kept], ...asks().filter(([d]) => d !== draft)].slice(0, BASES_KEPT);
+  try {
+    localStorage.setItem(ASKS_KEY, JSON.stringify(list));
+  } catch {
+    // A phone that refuses storage only loses Try again's ask on reopening.
+  }
+}
+
+/** The ask that made `draft`, as Try again can send it again, or null when the phone no
+ *  longer holds what it needs (a photo of the session before). */
+function askOf(draft: string, photos: Map<string, string>): Ask | null {
+  const kept = asks().find(([d]) => d === draft)?.[1];
+  if (!kept) return null;
+  const { photo, ...rest } = kept;
+  if (!photo) return rest;
+  const data = photos.get(draft);
+  return data ? { ...rest, photo: data } : null;
 }
 
 function errorText(err: unknown, fallback: string): string {
@@ -76,13 +151,21 @@ export function PuppetsScreen() {
   const [current, setCurrent] = useState<Puppet | null>(null);
   // A drawing not kept yet: it shows with New, Keep and Try again until one is tapped.
   const [fresh, setFresh] = useState<Puppet | null>(null);
-  // The puppet a shown drawing was redrawn from, so Try again redoes that change on it
-  // rather than drawing the change's words as a puppet of their own.
-  const [freshFrom, setFreshFrom] = useState<string | null>(null);
+  // What the shown drawing was asked with, so Try again redoes that ask (a change on its
+  // puppet, one mouth, a moved mouth) rather than drawing the words as a puppet of their own.
+  const [freshAsk, setFreshAsk] = useState<Ask | null>(null);
+  const [tab, setTab] = useState<"new" | "edit">("new");
   const [change, setChange] = useState("");
-  // How a new puppet is made: drawn as SVG by the language model, or painted in clay by the
-  // image model, the one painted style the owner liked (owner, 2026-12-30).
-  const [mode, setMode] = useState<"drawing" | "picture">("drawing");
+  // How a new puppet is made: drawn as SVG by the language model, or painted by the image
+  // model in clay, felt (a TV hand puppet) or cartoon (owner, 2026-12-30).
+  const [mode, setMode] = useState<PuppetLook>("drawing");
+  const [photo, setPhoto] = useState<{ name: string; data: string } | null>(null);
+  const [voices, setVoices] = useState<string[]>([]);
+  // The Edit tab's pick: a mouth to show and repaint, or moving the mouth's box.
+  const [mouth, setMouth] = useState<string | null>(null);
+  const [moving, setMoving] = useState(false);
+  const [moveTo, setMoveTo] = useState<Box | null>(null);
+  const [mouthChange, setMouthChange] = useState("");
   const [prompt, setPrompt] = useState("");
   const [drawing, setDrawing] = useState(false);
   const [line, setLine] = useState("");
@@ -90,13 +173,16 @@ export function PuppetsScreen() {
   const [said, setSaid] = useState<PuppetSaid | null>(null);
   const [audio, setAudio] = useState<HTMLAudioElement | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [editing, setEditing] = useState<Puppet | null>(null);
+  const [naming, setNaming] = useState("");
+  const [deleting, setDeleting] = useState(false);
   const [keeping, setKeeping] = useState(false);
   // The drawing's work as it happens: the model's thinking and how much it has written.
   const [work, setWork] = useState<{ thinking: string; written: number } | null>(null);
   const [drafts, setDrafts] = useState<Puppet[]>([]);
   const [tries, setTries] = useState<PuppetJob[]>([]);
   const following = useRef<string | null>(null);
+  // The photos this session's drafts were painted from, for Try again on each.
+  const photos = useRef(new Map<string, string>());
   const alive = useRef(true);
 
   useEffect(() => {
@@ -110,6 +196,7 @@ export function PuppetsScreen() {
         const kept = list.puppets.filter((p) => p.kept);
         setSaved(kept);
         setDrafts(list.puppets.filter((p) => !p.kept));
+        setVoices(list.voices);
         setCurrent((c) => c ?? kept[0] ?? null);
       },
       (err) => alive.current && setError(errorText(err, "The puppets didn't load.")),
@@ -145,12 +232,42 @@ export function PuppetsScreen() {
   const held = useRef<{ id: string; el: HTMLAudioElement; out: PuppetSaid } | null>(null);
   shownId.current = shown?.id ?? null;
 
+  // The Edit tab's picks belong to the puppet they were made on.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the shown puppet changes
+  useEffect(() => {
+    setMouth(null);
+    setMoving(false);
+    setMoveTo(null);
+    setMouthChange("");
+    setDeleting(false);
+    setNaming(shown?.name ?? "");
+  }, [shown?.id]);
+
   function pick(p: Puppet) {
     stop();
     setFresh(null);
-    setFreshFrom(null);
+    setFreshAsk(null);
     setChange("");
     setCurrent(p);
+  }
+
+  function showDraft(p: Puppet) {
+    stop();
+    setFresh(p);
+    const from = baseOf(p.id);
+    setFreshAsk(askOf(p.id, photos.current));
+    setChange("");
+    if (!from) setPrompt((w) => w || p.prompt);
+  }
+
+  /** The box's answer for a puppet put in place of the old one everywhere the screen holds
+   *  it. */
+  function replaced(out: Puppet) {
+    const swap = (list: Puppet[]) => list.map((x) => (x.id === out.id ? out : x));
+    setSaved(swap);
+    setDrafts(swap);
+    setCurrent((c) => (c?.id === out.id ? out : c));
+    setFresh((f) => (f?.id === out.id ? out : f));
   }
 
   /** Watch one drawing to its end. A poll that fails is tried again (a phone waking up, a
@@ -158,12 +275,12 @@ export function PuppetsScreen() {
   async function follow(
     started: PuppetJob,
     discard: Puppet | null = null,
-    from: string | null = null,
+    ask: Ask | null = null,
   ): Promise<Puppet | null> {
     // One watch per drawing: the mount's pick-up and a Generate tapped as the screen opened
     // can both find the same running job.
     if (following.current === started.job_id) return null;
-    const base = from ?? (started.start_from || null);
+    const base = ask?.from ?? (started.start_from || null);
     following.current = started.job_id;
     setDrawing(true);
     setWork({ thinking: started.thinking ?? "", written: started.written ?? 0 });
@@ -198,8 +315,12 @@ export function PuppetsScreen() {
       }
       const made = job.puppet;
       if (base) rememberBase(made.id, base);
+      if (ask) {
+        rememberAsk(made.id, ask);
+        if (ask.photo) photos.current.set(made.id, ask.photo);
+      }
       setFresh(made);
-      setFreshFrom(base);
+      setFreshAsk(ask);
       setDrafts((list) => [made, ...list.filter((d) => d.id !== made.id && d.id !== discard?.id)]);
       // Try again replaces the drawing it was shown instead of piling up unkept drafts.
       if (discard) void api.puppetDelete(discard.id).catch(() => undefined);
@@ -261,17 +382,14 @@ export function PuppetsScreen() {
     };
   }
 
-  /** Draw a puppet from the words, or with `from`, redraw that puppet with the words as the
-   *  change. `replace` throws away the unkept drawing on the stage once the new one lands
-   *  (Try again); a change keeps it in the drafts, so a worse second version loses nothing. */
-  async function generate(
-    words: string,
-    from: string | null = null,
-    replace = true,
-    how: "drawing" | "picture" = mode,
-  ): Promise<Puppet | null> {
-    const trimmed = words.trim();
-    if (!trimmed || drawing) return null;
+  /** Ask the box for a puppet: drawn or painted from the words (and a photo), or with
+   *  `from`, that puppet changed, in words, one mouth, or a moved mouth. `replace` throws away
+   *  the unkept drawing on the stage once the new one lands (Try again); a change keeps it in
+   *  the drafts, so a worse second version loses nothing. */
+  async function generate(ask: Ask, replace = true): Promise<Puppet | null> {
+    const words = ask.words.trim();
+    const reshaping = ask.mouth !== undefined || ask.area !== undefined;
+    if ((!words && !ask.photo && !reshaping) || drawing) return null;
     stop();
     setError(null);
     // Busy from the tap, not from the box's answer, so a second tap can't start a second.
@@ -279,11 +397,11 @@ export function PuppetsScreen() {
     const discard = replace ? fresh : null;
     let job: PuppetJob;
     try {
-      job = from
-        ? await api.puppetGenerate(trimmed, from)
-        : how === "picture"
-          ? await api.puppetGenerate(trimmed, undefined, "picture")
-          : await api.puppetGenerate(trimmed);
+      job = await api.puppetGenerate(words, ask.from ?? undefined, ask.how, {
+        ...(ask.photo ? { photo: ask.photo } : {}),
+        ...(ask.mouth ? { mouth: ask.mouth } : {}),
+        ...(ask.area ? { area: ask.area } : {}),
+      });
     } catch (err) {
       if (alive.current) {
         // A refusal while another drawing is being watched leaves that one busy.
@@ -292,15 +410,61 @@ export function PuppetsScreen() {
       }
       return null;
     }
-    return alive.current ? follow(job, discard?.kept ? null : discard, from) : null;
+    return alive.current ? follow(job, discard?.kept ? null : discard, ask) : null;
+  }
+
+  /** How the puppet on the stage is changed: painted ones by the image model, drawn ones by
+   *  the language model. */
+  function changeLook(p: Puppet): PuppetLook {
+    return isPainted(p.svg) ? "picture" : "drawing";
   }
 
   async function redraw() {
     if (!shown || !change.trim()) return;
     const words = change;
     // Cleared only once a version lands: a refused or failed drawing keeps the words to retry.
-    const made = await generate(words, shown.id, false);
+    const made = await generate({ words, from: shown.id, how: changeLook(shown) }, false);
     if (made && alive.current) setChange((c) => (c === words ? "" : c));
+  }
+
+  async function repaintMouth() {
+    if (!shown || !mouth || !mouthChange.trim()) return;
+    const words = mouthChange;
+    const made = await generate({ words, from: shown.id, how: "picture", mouth }, false);
+    if (made && alive.current) setMouthChange((c) => (c === words ? "" : c));
+  }
+
+  async function moveMouth() {
+    if (!shown || !moveTo) return;
+    const made = await generate({ words: "", from: shown.id, how: "picture", area: moveTo }, false);
+    if (made && alive.current) {
+      setMoving(false);
+      setMoveTo(null);
+    }
+  }
+
+  /** What Try again sends for the shown draft: the ask that made it, or for one the phone
+   *  holds no ask for, its words again. A painted change could have been a mouth or a move,
+   *  and its stored words may be only the puppet's name, so none is guessed for it. */
+  function retryOf(p: Puppet): Ask | null {
+    if (freshAsk) return freshAsk;
+    const from = baseOf(p.id);
+    if (!isPainted(p.svg)) return { words: p.prompt || prompt, from, how: "drawing" };
+    if (from || !p.prompt) return null;
+    return { words: p.prompt, from: null, how: lookOf(p.svg, p.key) };
+  }
+
+  async function attach(file: File | undefined) {
+    if (!file) return;
+    try {
+      const data = await readPhoto(file);
+      if (!alive.current) return;
+      setPhoto({ name: file.name || "Photo", data });
+      // A photo is painted: a drawing can't start from one.
+      setMode((m) => (m === "drawing" ? "picture" : m));
+    } catch (err) {
+      if (alive.current) setError(errorText(err, "That photo couldn't be read."));
+    }
   }
 
   async function keep() {
@@ -318,7 +482,7 @@ export function PuppetsScreen() {
       setDrafts((list) => list.filter((d) => d.id !== kept.id));
       setCurrent(kept);
       setFresh(null);
-      setFreshFrom(null);
+      setFreshAsk(null);
     } catch (err) {
       if (alive.current) setError(errorText(err, "That puppet wasn't saved."));
     } finally {
@@ -382,18 +546,29 @@ export function PuppetsScreen() {
 
   async function rename(p: Puppet, name: string) {
     const next = name.trim();
-    if (!next || next === p.name) {
-      setEditing(null);
-      return;
-    }
+    if (!next || next === p.name) return;
     try {
-      const out = await api.puppetUpdate(p.id, { name: next });
-      setSaved((list) => list.map((x) => (x.id === out.id ? out : x)));
-      setCurrent((c) => (c?.id === out.id ? out : c));
-      setEditing(null);
+      replaced(await api.puppetUpdate(p.id, { name: next }));
     } catch (err) {
       setError(errorText(err, "That name didn't save."));
     }
+  }
+
+  async function revoice(p: Puppet, voice: string) {
+    if (voice === p.voice) return;
+    stop();
+    held.current = null;
+    try {
+      replaced(await api.puppetUpdate(p.id, { voice }));
+    } catch (err) {
+      setError(errorText(err, "That voice didn't save."));
+    }
+  }
+
+  function randomVoice(p: Puppet) {
+    const others = voicesFor(voices, p.voice).filter((v) => v !== p.voice);
+    const next = others[Math.floor(Math.random() * others.length)];
+    if (next) void revoice(p, next);
   }
 
   async function remove(p: Puppet) {
@@ -401,19 +576,47 @@ export function PuppetsScreen() {
       await api.puppetDelete(p.id);
       const rest = saved.filter((x) => x.id !== p.id);
       setSaved(rest);
-      if (current?.id === p.id && rest[0]) {
+      setDrafts((list) => list.filter((x) => x.id !== p.id));
+      if (fresh?.id === p.id) {
+        setFresh(null);
+        setFreshAsk(null);
+      } else if (current?.id === p.id && rest[0]) {
         // A drawing on the stage stays there; only what sits under it changes.
         if (fresh) setCurrent(rest[0]);
         else pick(rest[0]);
       }
-      setEditing(null);
+      if (current?.id === p.id && !rest[0]) setCurrent(null);
     } catch (err) {
       setError(errorText(err, "That puppet wasn't deleted."));
     }
   }
 
+  /** The versions of the shown puppet the screen knows: each one it was changed from, back to
+   *  the first, then the changes made from it. */
+  function versionsOf(p: Puppet): Puppet[] {
+    const all = [...saved, ...drafts];
+    const byId = new Map(all.map((x) => [x.id, x]));
+    const chain = [p];
+    for (let at = baseOf(p.id); at && chain.length < 12; at = baseOf(at)) {
+      const back = byId.get(at);
+      if (!back || chain.includes(back)) break;
+      chain.unshift(back);
+    }
+    const later = all.filter((x) => baseOf(x.id) === p.id && !chain.includes(x));
+    return [...chain, ...later];
+  }
+
   const talking = said !== null;
   const greeting = shown ? `Hi, I'm ${shown.name}.` : "";
+  const paintedShown = shown !== null && isPainted(shown.svg);
+  const box = useMemo(
+    () => (shown && isPainted(shown.svg) ? mouthBox(shown.svg, shown.key) : null),
+    [shown],
+  );
+  const mouths = shown && paintedShown ? mouthsOf(shown.svg, shown.key) : [];
+  const versions = shown ? versionsOf(shown) : [];
+  const retry = fresh ? retryOf(fresh) : null;
+  const canGenerate = !drawing && (prompt.trim() !== "" || (photo !== null && mode !== "drawing"));
 
   return (
     <main className="screen-body pup-screen">
@@ -423,11 +626,14 @@ export function PuppetsScreen() {
         ) : (
           <p className="muted pup-empty">{error ? "" : "Loading the puppets…"}</p>
         )}
+        {tab === "edit" && moving && box && !drawing && (
+          <MoveBox box={moveTo ?? box} onBox={setMoveTo} />
+        )}
         {drawing && (
           <output className="pup-busy">
             <div>
               <div className="pup-spin" aria-hidden="true" />
-              Making a new puppet…
+              {tab === "edit" ? "Changing the puppet…" : "Making a new puppet…"}
             </div>
           </output>
         )}
@@ -483,45 +689,6 @@ export function PuppetsScreen() {
         </form>
       )}
 
-      <div className="seg-row pup-mode" role="tablist" aria-label="How to make it">
-        {(["drawing", "picture"] as const).map((m) => (
-          <button
-            type="button"
-            key={m}
-            role="tab"
-            aria-selected={mode === m}
-            className={`seg${mode === m ? " seg-on" : ""}`}
-            disabled={drawing}
-            onClick={() => setMode(m)}
-          >
-            {m === "drawing" ? "Drawing" : "Clay"}
-          </button>
-        ))}
-      </div>
-      <div className="pup-gen">
-        <textarea
-          value={prompt}
-          placeholder={
-            mode === "picture"
-              ? "Who or what: a grumpy wizard, a black lab…"
-              : "Describe a new puppet…"
-          }
-          aria-label="Describe a new puppet"
-          onChange={(e) => setPrompt(e.target.value)}
-        />
-        <button
-          type="button"
-          className="pup-primary pup-gen-btn"
-          disabled={drawing || !prompt.trim()}
-          onClick={() => void generate(prompt)}
-        >
-          <ZapIcon size={18} />
-          {drawing ? "Working" : "Generate"}
-        </button>
-      </div>
-
-      {work && (drawing || work.thinking) && <Thinking work={work} drawing={drawing} />}
-
       {fresh && !drawing && (
         <div className="pup-actions">
           <button
@@ -536,15 +703,8 @@ export function PuppetsScreen() {
           <button
             type="button"
             className="pup-ghost"
-            disabled={keeping}
-            onClick={() =>
-              void generate(
-                fresh.prompt || prompt,
-                freshFrom,
-                true,
-                painted(fresh) ? "picture" : "drawing",
-              )
-            }
+            disabled={keeping || !retry}
+            onClick={() => retry && void generate(retry)}
           >
             <RefreshIcon size={18} />
             Try again
@@ -552,28 +712,27 @@ export function PuppetsScreen() {
         </div>
       )}
 
-      {shown && !drawing && !painted(shown) && (
-        <form
-          className="pup-say pup-change"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void redraw();
-          }}
-        >
-          <input
-            type="text"
-            value={change}
-            maxLength={CHANGE_MAX}
-            placeholder={`What should change? "The collar looks funny"`}
-            aria-label={`What should change about ${shown.name}`}
-            onChange={(e) => setChange(e.target.value)}
-          />
-          <button type="submit" className="pup-ghost" disabled={keeping || !change.trim()}>
-            <PencilIcon size={16} />
-            Change
+      <div className="seg-row pup-tabs" role="tablist" aria-label="Puppets">
+        {(
+          [
+            ["new", "New puppet"],
+            ["edit", "Edit puppet"],
+          ] as const
+        ).map(([t, label]) => (
+          <button
+            type="button"
+            key={t}
+            role="tab"
+            aria-selected={tab === t}
+            className={`seg${tab === t ? " seg-on" : ""}`}
+            onClick={() => setTab(t)}
+          >
+            {label}
           </button>
-        </form>
-      )}
+        ))}
+      </div>
+
+      {work && (drawing || work.thinking) && <Thinking work={work} drawing={drawing} />}
 
       {error && (
         <p className="pup-error" role="alert">
@@ -581,196 +740,379 @@ export function PuppetsScreen() {
         </p>
       )}
 
-      {saved.length > 0 && (
+      {tab === "new" && (
         <>
-          <div className="pup-label">Saved</div>
-          <div className="pup-strip">
-            {saved.map((p) => (
-              <SavedThumb
-                key={p.id}
-                puppet={p}
-                on={!fresh && current?.id === p.id}
-                onPick={() => pick(p)}
-                onHold={() => !p.locked && setEditing(p)}
-              />
-            ))}
-          </div>
-        </>
-      )}
-
-      {drafts.length > 0 && (
-        <>
-          <div className="pup-label">Today's drawings, not kept yet</div>
-          <div className="pup-strip">
-            {drafts.map((p) => (
+          <div className="seg-row pup-mode" role="tablist" aria-label="Look">
+            {LOOKS.map(([m, label]) => (
               <button
-                key={p.id}
                 type="button"
-                className={`pup-th${fresh?.id === p.id ? " on" : ""}`}
-                aria-pressed={fresh?.id === p.id}
-                onClick={() => {
-                  stop();
-                  setFresh(p);
-                  setFreshFrom(baseOf(p.id));
-                  setChange("");
-                  setPrompt((w) => w || p.prompt);
-                }}
+                key={m}
+                role="tab"
+                aria-selected={mode === m}
+                className={`seg${mode === m ? " seg-on" : ""}`}
+                disabled={drawing || (m === "drawing" && photo !== null)}
+                onClick={() => setMode(m)}
               >
-                <Thumb puppet={p} />
-                <span>{p.name}</span>
+                {label}
               </button>
             ))}
           </div>
+          <div className="pup-gen">
+            <textarea
+              value={prompt}
+              placeholder={
+                mode === "drawing"
+                  ? "Describe a new puppet…"
+                  : photo
+                    ? "Anything to add: a pirate hat, older…"
+                    : "Who or what: a grumpy wizard, a black lab…"
+              }
+              aria-label="Describe a new puppet"
+              onChange={(e) => setPrompt(e.target.value)}
+            />
+            <div className="pup-gen-row">
+              {photo ? (
+                <span className="pup-chip pup-photo">
+                  <ImageIcon size={13} />
+                  <span>{photo.name}</span>
+                  <button
+                    type="button"
+                    className="pup-x"
+                    aria-label="Remove the photo"
+                    onClick={() => setPhoto(null)}
+                  >
+                    <XIcon size={13} />
+                  </button>
+                </span>
+              ) : (
+                <label className="pup-ghost pup-attach">
+                  <ImageIcon size={16} />
+                  Add a photo
+                  <input
+                    type="file"
+                    accept="image/*"
+                    aria-label="Add a photo"
+                    disabled={drawing}
+                    onChange={(e) => {
+                      void attach(e.target.files?.[0]);
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+              )}
+              <button
+                type="button"
+                className="pup-primary pup-gen-btn"
+                disabled={!canGenerate}
+                onClick={() =>
+                  void generate({
+                    words: prompt,
+                    from: null,
+                    how: mode,
+                    ...(photo && mode !== "drawing" ? { photo: photo.data } : {}),
+                  })
+                }
+              >
+                <ZapIcon size={18} />
+                {drawing ? "Working" : "Generate"}
+              </button>
+            </div>
+          </div>
+
+          {fresh && !drawing && (
+            <button
+              type="button"
+              className="pup-link"
+              onClick={() => {
+                setTab("edit");
+              }}
+            >
+              <PencilIcon size={15} />
+              Something off? Edit this draft
+            </button>
+          )}
+
+          {drafts.length > 0 && (
+            <>
+              <div className="pup-label">Today's drawings, not kept yet</div>
+              <div className="pup-strip">
+                {drafts.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className={`pup-th${fresh?.id === p.id ? " on" : ""}`}
+                    aria-pressed={fresh?.id === p.id}
+                    onClick={() => showDraft(p)}
+                  >
+                    <Thumb puppet={p} />
+                    <span>{p.name}</span>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+
+          {tries.some((t) => t.status !== "drawing") && (
+            <>
+              <div className="pup-label">Recent tries</div>
+              <ul className="pup-tries">
+                {tries
+                  .filter((t) => t.status !== "drawing")
+                  .map((t) => (
+                    <li key={t.job_id}>
+                      <details>
+                        <summary>
+                          <span className={t.status === "failed" ? "pup-bad" : "pup-good"}>
+                            {t.status === "failed" ? "Failed" : "Drew"}
+                          </span>{" "}
+                          {t.puppet ? `${t.puppet.name}, from ` : ""}“{t.words}”
+                          {t.seconds !== undefined ? ` · ${Math.round(t.seconds)} s` : ""}
+                        </summary>
+                        {t.error && <p className="pup-error">{t.error}</p>}
+                        {t.thinking ? (
+                          <pre className="pup-think-text">{t.thinking}</pre>
+                        ) : (
+                          <p className="muted">The model showed no thinking for this one.</p>
+                        )}
+                      </details>
+                    </li>
+                  ))}
+              </ul>
+            </>
+          )}
         </>
       )}
 
-      {tries.some((t) => t.status !== "drawing") && (
+      {tab === "edit" && (
         <>
-          <div className="pup-label">Recent tries</div>
-          <ul className="pup-tries">
-            {tries
-              .filter((t) => t.status !== "drawing")
-              .map((t) => (
-                <li key={t.job_id}>
-                  <details>
-                    <summary>
-                      <span className={t.status === "failed" ? "pup-bad" : "pup-good"}>
-                        {t.status === "failed" ? "Failed" : "Drew"}
-                      </span>{" "}
-                      {t.puppet ? `${t.puppet.name}, from ` : ""}“{t.words}”
-                      {t.seconds !== undefined ? ` · ${Math.round(t.seconds)} s` : ""}
-                    </summary>
-                    {t.error && <p className="pup-error">{t.error}</p>}
-                    {t.thinking ? (
-                      <pre className="pup-think-text">{t.thinking}</pre>
-                    ) : (
-                      <p className="muted">The model showed no thinking for this one.</p>
-                    )}
-                  </details>
-                </li>
-              ))}
-          </ul>
-        </>
-      )}
+          {saved.length > 0 && (
+            <>
+              <div className="pup-label">Pick a puppet</div>
+              <div className="pup-strip">
+                {saved.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className={`pup-th${!fresh && current?.id === p.id ? " on" : ""}`}
+                    aria-pressed={!fresh && current?.id === p.id}
+                    onClick={() => pick(p)}
+                  >
+                    <Thumb puppet={p} />
+                    <span>{p.name}</span>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
 
-      {editing && (
-        <EditSheet
-          puppet={editing}
-          onClose={() => setEditing(null)}
-          onRename={(name) => void rename(editing, name)}
-          onDelete={() => void remove(editing)}
-        />
+          {shown && (
+            <form
+              className="pup-say pup-change"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void redraw();
+              }}
+            >
+              <input
+                type="text"
+                value={change}
+                maxLength={CHANGE_MAX}
+                placeholder={`What should change? "Add a red hat"`}
+                aria-label={`What should change about ${shown.name}`}
+                onChange={(e) => setChange(e.target.value)}
+              />
+              <button
+                type="submit"
+                className="pup-ghost"
+                disabled={drawing || keeping || !change.trim()}
+              >
+                <PencilIcon size={16} />
+                Change
+              </button>
+            </form>
+          )}
+
+          {shown && box && mouths.length > 0 && (
+            <>
+              <div className="pup-label">Mouths</div>
+              <div className="pup-mouths">
+                {[null, ...mouths].map((m) => (
+                  <button
+                    key={m ?? "rest"}
+                    type="button"
+                    className={`pup-mouth${mouth === m && m ? " on" : ""}`}
+                    aria-pressed={m ? mouth === m : undefined}
+                    disabled={m === null}
+                    onClick={() => m && setMouth((x) => (x === m ? null : m))}
+                  >
+                    <MouthTile puppet={shown} name={m} box={box} />
+                    <span>{m ? mouthLabel(m) : "Rest"}</span>
+                  </button>
+                ))}
+              </div>
+              {mouth && (
+                <form
+                  className="pup-say pup-change"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void repaintMouth();
+                  }}
+                >
+                  <input
+                    type="text"
+                    value={mouthChange}
+                    maxLength={CHANGE_MAX}
+                    placeholder={`What should change about ${mouthLabel(mouth)}?`}
+                    aria-label={`What should change about the ${mouthLabel(mouth)} mouth`}
+                    onChange={(e) => setMouthChange(e.target.value)}
+                  />
+                  <button
+                    type="submit"
+                    className="pup-ghost"
+                    disabled={drawing || !mouthChange.trim()}
+                  >
+                    <RefreshIcon size={16} />
+                    Repaint
+                  </button>
+                </form>
+              )}
+              {moving ? (
+                <div className="pup-move-row">
+                  <span className="muted">Drag a box on the stage where the mouth should be.</span>
+                  <button
+                    type="button"
+                    className="pup-primary"
+                    disabled={drawing || !moveTo}
+                    onClick={() => void moveMouth()}
+                  >
+                    Repaint here
+                  </button>
+                  <button
+                    type="button"
+                    className="pup-ghost"
+                    onClick={() => {
+                      setMoving(false);
+                      setMoveTo(null);
+                    }}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="pup-link"
+                  disabled={drawing}
+                  onClick={() => setMoving(true)}
+                >
+                  <MoveIcon size={15} />
+                  Move the mouth
+                </button>
+              )}
+            </>
+          )}
+
+          {versions.length > 1 && shown && (
+            <>
+              <div className="pup-label">Versions</div>
+              <div className="pup-strip">
+                {versions.map((p, i) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className={`pup-th${p.id === shown.id ? " on" : ""}`}
+                    aria-pressed={p.id === shown.id}
+                    onClick={() => (p.kept ? pick(p) : showDraft(p))}
+                  >
+                    <Thumb puppet={p} pageKey={`${p.key}v`} />
+                    <span>
+                      v{i + 1}
+                      {p.kept ? "" : " · draft"}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+
+          {shown && !shown.locked && (
+            <>
+              <form
+                className="pup-say"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void rename(shown, naming);
+                }}
+              >
+                <input
+                  type="text"
+                  value={naming}
+                  maxLength={40}
+                  aria-label="Name"
+                  onChange={(e) => setNaming(e.target.value)}
+                />
+                <button
+                  type="submit"
+                  className="pup-ghost"
+                  disabled={!naming.trim() || naming.trim() === shown.name}
+                >
+                  Rename
+                </button>
+              </form>
+              <div className="pup-say">
+                <select
+                  value={shown.voice}
+                  aria-label="Voice"
+                  onChange={(e) => void revoice(shown, e.target.value)}
+                >
+                  {voicesFor(voices, shown.voice).map((v) => (
+                    <option key={v} value={v}>
+                      {voiceLabel(v)}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="pup-ghost"
+                  disabled={voicesFor(voices, shown.voice).length < 2}
+                  onClick={() => randomVoice(shown)}
+                >
+                  <DiceIcon size={16} />
+                  Randomize
+                </button>
+              </div>
+              <button
+                type="button"
+                className="pup-link pup-danger"
+                onClick={() => setDeleting(true)}
+              >
+                <TrashIcon size={15} />
+                Delete
+              </button>
+              {deleting && (
+                <Dialog
+                  title={`Delete ${shown.name}?`}
+                  tone="danger"
+                  confirmLabel="Delete"
+                  onCancel={() => setDeleting(false)}
+                  onConfirm={() => {
+                    setDeleting(false);
+                    void remove(shown);
+                  }}
+                >
+                  A video that uses this puppet can't be made again once it is gone.
+                </Dialog>
+              )}
+            </>
+          )}
+          {shown?.locked && (
+            <p className="muted pup-note">
+              {shown.name} is locked: a change makes a new puppet and leaves this one as it is.
+            </p>
+          )}
+        </>
       )}
     </main>
-  );
-}
-
-/** A tile in the Saved strip: a tap switches to it, a long press opens rename and delete. */
-function SavedThumb({
-  puppet,
-  on,
-  onPick,
-  onHold,
-}: {
-  puppet: Puppet;
-  on: boolean;
-  onPick: () => void;
-  onHold: () => void;
-}) {
-  const timer = useRef<number | null>(null);
-  const held = useRef(false);
-  const start = useRef<[number, number] | null>(null);
-  const clear = () => {
-    if (timer.current !== null) window.clearTimeout(timer.current);
-    timer.current = null;
-    start.current = null;
-  };
-  // A tile removed mid-press must not open the sheet for a puppet that is gone.
-  useEffect(
-    () => () => {
-      if (timer.current !== null) window.clearTimeout(timer.current);
-    },
-    [],
-  );
-  return (
-    <button
-      type="button"
-      className={`pup-th${on ? " on" : ""}`}
-      aria-pressed={on}
-      title={puppet.locked ? puppet.name : `${puppet.name}: long press to rename or delete`}
-      onPointerDown={(e) => {
-        held.current = false;
-        clear();
-        start.current = [e.clientX, e.clientY];
-        timer.current = window.setTimeout(() => {
-          held.current = true;
-          onHold();
-        }, HOLD_MS);
-      }}
-      onPointerMove={(e) => {
-        // A swipe along the strip is a scroll, not a press.
-        const at = start.current;
-        if (at && Math.hypot(e.clientX - at[0], e.clientY - at[1]) > HOLD_SLOP_PX) clear();
-      }}
-      onPointerUp={clear}
-      onPointerLeave={clear}
-      onPointerCancel={clear}
-      onContextMenu={(e) => {
-        e.preventDefault();
-        clear();
-        held.current = true;
-        onHold();
-      }}
-      onClick={() => {
-        if (held.current) {
-          held.current = false;
-          return;
-        }
-        onPick();
-      }}
-    >
-      <Thumb puppet={puppet} />
-      <span>{puppet.name}</span>
-    </button>
-  );
-}
-
-function EditSheet({
-  puppet,
-  onClose,
-  onRename,
-  onDelete,
-}: {
-  puppet: Puppet;
-  onClose: () => void;
-  onRename: (name: string) => void;
-  onDelete: () => void;
-}) {
-  const [name, setName] = useState(puppet.name);
-  return (
-    <Sheet title={puppet.name} onClose={onClose}>
-      <form
-        className="pup-edit"
-        onSubmit={(e) => {
-          e.preventDefault();
-          onRename(name);
-        }}
-      >
-        <input
-          type="text"
-          value={name}
-          maxLength={40}
-          aria-label="Name"
-          onChange={(e) => setName(e.target.value)}
-        />
-        <button type="submit" className="pup-primary">
-          Rename
-        </button>
-        <button type="button" className="pup-ghost pup-danger" onClick={onDelete}>
-          Delete
-        </button>
-      </form>
-    </Sheet>
   );
 }
 

@@ -3797,51 +3797,71 @@ It is **not** a chat surface: one quiet line says jerv will take track requests 
   as a lost render, not as music being off. Closing the screen stops the polling, not the render,
   and the track still lands in the library.
 
-## Puppets — the talking presenters' screen (owner's pick E of `docs/mocks/puppets/`, 2026-12-29; plan `docs/plans/PUPPETS_PLAN.md` P3)
+## Puppets — the talking presenters' screen (owner's pick E of `docs/mocks/puppets/`, 2026-12-29; tabs approved 2026-12-30; plan `docs/plans/PUPPETS_PLAN.md` P3–P4)
 
-A **card-launcher destination** (the Puppets tile, beside Cast) on one screen, top to bottom:
+A **card-launcher destination** (the Puppets tile, beside Cast). On top, shared by both tabs:
 the puppet on a stage, its name with **Locked** (Tom and Scout) or **New** (a drawing not kept
-yet, violet, the screen's one accent) and a play button; a **Say something** line; the prompt
-box and **Generate**; **Keep** and **Try again** while a new drawing shows; and the **Saved**
-strip. The prompt is open text and never a form of fixed choices, because the owner means to
-push the look in directions nobody listed (owner, 2026-12-29: "I want to make sure the prompt
-isn't locked down too hard").
+yet, violet, the screen's one accent) and a play button; a **Say something** line; **Keep**
+and **Try again** while a new drawing shows. Under them a full-width **New puppet / Edit
+puppet** tab switch, then the live thinking and any error, then the tab's own parts (owner,
+2026-12-30: "I need a separate 'edit puppet' vs generate puppet input… Maybe tabs at top").
+The prompt is open text and never a form of fixed choices, because the owner means to push
+the look in directions nobody listed (owner, 2026-12-29).
 
 - **The stage runs the renderer's own `jb_puppet.js`**, so the mouth the owner checks here is
   the one a video draws. It idles (blinks, a slow bob) and talks off the audio's own clock.
 - **Say something** speaks any typed line in the shown puppet's voice, a draft's too; play with
   nothing typed has the puppet say its name.
-- **Generate** dims the stage under "Making a new puppet…" and the button reads Working. A
-  drawing always makes a new puppet; Try again throws away the unkept drawing it replaces.
-  Under the prompt, the model's **thinking streams live** while it draws, piece by piece off
+- **The thinking streams live** while the box works, piece by piece off
   `GET /api/puppets/jobs/{id}/live` (SSE) and painted once a frame, then folds to *How it
-  thought* (owner, 2026-12-30: Generate "doesn't give me the reasoning stream behind it";
-  "Reasoning traces need real streaming"). The poll carries only the result, never the
-  thinking; a feed that drops reconnects and its snapshot resyncs.
-  A failure says why in a sentence.
-- **Drawing / Clay** is a full-width two-tab switch above the prompt (Drawing by default). Clay
-  has the box's image model paint the named subject as a claymation face, then the same face
-  blinking and in seven mouth shapes; while it talks the screen swaps one painted mouth at a
-  time, timed as stop-motion replacement mouths, never two blended (owner, 2026-12-30: "this might be more to how to cross faded the
-  images"; "Kinda only liked the claymation version"). Each step streams into the thinking.
-  A painted puppet has no **What should change?** line, and Try again paints anew. Clay
-  refuses plainly on a box with no image model running.
-- **Today's drawings, not kept yet** is a second strip of the day's drafts, and **Recent tries**
-  lists the last drawings with their thinking and, for a failed one, the reason. A drawing
-  still running when the screen opens is picked back up, because one that finished while the
-  screen was closed used to vanish from it (owner, 2026-12-30: "the new puppet doesn't
+  thought* (owner, 2026-12-30: "Reasoning traces need real streaming"). The poll carries only
+  the result, never the thinking; a feed that drops reconnects and its snapshot resyncs. The
+  stage dims under "Making a new puppet…" (New) or "Changing the puppet…" (Edit). A failure
+  says why in a sentence.
+
+**New puppet**
+
+- **Look**: Drawing / Clay / Felt / Cartoon, a full-width switch (Drawing by default).
+  Drawing has the language model write the rig. The other three have the box's image model
+  paint the face, then the same face blinking and in its mouth shapes: clay and cartoon in
+  seven, felt (a TV hand puppet, so never a trademarked name) in only a nearly shut and a
+  modest open one beside its shut face (owner, 2026-12-30: "muppets should have more limited
+  mouth"; "an almost closed for… s f w"). While it talks the screen swaps one painted mouth
+  at a time, never two blended. A painted look refuses plainly on a box with no image model.
+- **Add a photo** beside Generate: the phone shrinks it to 1024 pixels and the painted look
+  starts from it, words optional ("anything to add"). A photo moves the look off Drawing and
+  holds Drawing off until the photo is removed.
+- **Try again** redoes exactly the ask that made the shown draft, a mouth repaint or a moved
+  mouth included (the phone keeps each draft's ask; a painted change whose ask it lost, or a
+  photo it no longer holds, offers no Try again rather than guess), and throws away the unkept drawing it replaces. **Something off? Edit this
+  draft** opens the Edit tab on it.
+- **Today's drawings, not kept yet** is the day's drafts, and **Recent tries** lists the last
+  drawings with their thinking and, for a failed one, the reason. A drawing still running
+  when the screen opens is picked back up (owner, 2026-12-30: "the new puppet doesn't
   appear").
-- **What should change?** sits under the actions for whatever puppet is on the stage: typed
-  words redraw that puppet with them as the change ("the collar looks funny"), as a new
-  draft. The first version stays in the drafts strip, so a worse second one loses nothing,
-  and Try again on the second redoes the same change on the same puppet, even after the
-  screen reopens (the phone remembers each version's base; a running job names it). The
-  words clear only once a version lands (owner, 2026-12-30:
-  "tell the model what was wrong with it so I can attempt a V2").
-- **The Saved strip**: a tap switches the stage, a long press opens rename and delete in a
-  sheet. Tom and Scout take neither.
-- Each puppet is inlined twice (stage and strip), so the box sends it under two keys and no two
-  parts on the screen share an id.
+
+**Edit puppet** changes whatever is on the stage, each change landing as a new draft, so a
+worse version loses nothing.
+
+- **Pick a puppet**: the saved strip; a tap switches the stage.
+- **What should change?** in words: a drawn puppet is redrawn by the language model, a painted
+  one repainted by the image model with the rest kept the same. The words clear only once a
+  version lands.
+- **Mouths** (painted puppets): a grid of close-ups, the face cropped to its mouth box with one
+  mouth on (Rest, then the rig's own: felt shows two). A tap picks one and opens its own
+  change line and **Repaint**, which repaints that mouth alone, held to the others' teeth.
+  **Move the mouth** lays a layer over the stage to drag a new box on (rose while under the
+  box's 24-pixel minimum or over its 300 pixels); **Repaint here** repaints every mouth there (owner, 2026-12-30:
+  "just need to be able to edit mouth position too").
+- **Versions**: the puppets this one was changed from and the changes made from it (the phone
+  remembers each version's base), v1 first; a tap shows one.
+- **Name** with Rename, and **Voice**, the box's voices by name with **Randomize**, which never
+  lands on the voice the puppet has (owner, 2026-12-30: "puppet needs its own voice
+  selection"). Qwen's voices are left out for now: the mouth follows Kokoro's timings.
+- **Delete** asks in the shared confirm dialog. Tom and Scout are locked: none of these three
+  show, and a note says a change makes a new puppet instead.
+- Each puppet is inlined under a key of its own wherever it shows (stage, strips, mouth
+  close-ups), so no two parts on the screen share an id.
 
 ## Surface paradigms (which container for which job)
 
