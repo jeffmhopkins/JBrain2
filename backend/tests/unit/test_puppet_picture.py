@@ -380,6 +380,11 @@ class _Vision:
         return "local", self.model
 
 
+def _router() -> Any:
+    """The vision fake where a function wants the whole router."""
+    return _Vision()
+
+
 async def test_the_mouth_is_found_by_a_vision_read_in_the_picture_s_pixels() -> None:
     vision = _Vision('[{"bbox_2d": [440, 620, 560, 680], "label": "mouth"}]')
     got = await pp.find_mouth(vision, _face(), local_only=True)  # type: ignore[arg-type]
@@ -919,7 +924,7 @@ async def test_one_mouth_is_repainted_with_the_words_and_the_rest_kept() -> None
     async def say(text: str) -> None:
         said.append(text)
 
-    new = await pp.repaint(render, _Vision(), rig, "show less teeth", say=say, mouth="ah")
+    new = await pp.repaint(render, _router(), rig, "show less teeth", say=say, mouth="ah")
     (call,) = render.calls
     assert call[1]["prompt"] == pp.SHAPES["ah"] + " Also: show less teeth." + pp.KEEP
     before, after = pp.parts_of(rig), pp.parts_of(new)
@@ -932,25 +937,25 @@ async def test_moving_the_mouth_repaints_every_mouth_in_the_new_box() -> None:
     rig = await _painted()
     render = _Render()
     box = pp.Box(190, 290, 330, 400)
-    new = await pp.repaint(render, _Vision(), rig, "", say=_quiet, area=box)
+    new = await pp.repaint(render, _router(), rig, "", say=_quiet, area=box)
     assert len(render.calls) == len(pp.SHAPES)
     after = pp.parts_of(new)
     assert after.area == box and set(after.mouths) <= set(pp.SHAPES)
     with pytest.raises(pp.PaintError, match="bigger box"):
-        await pp.repaint(_Render(), _Vision(), rig, "", say=_quiet, area=pp.Box(10, 10, 20, 20))
+        await pp.repaint(_Render(), _router(), rig, "", say=_quiet, area=pp.Box(10, 10, 20, 20))
     # A box the size of the face would lay every mouth over the eyes.
     with pytest.raises(pp.PaintError, match="smaller box"):
-        await pp.repaint(_Render(), _Vision(), rig, "", say=_quiet, area=pp.Box(0, 0, 512, 512))
+        await pp.repaint(_Render(), _router(), rig, "", say=_quiet, area=pp.Box(0, 0, 512, 512))
 
 
 async def test_words_alone_change_the_face_and_paint_it_through_again() -> None:
     rig = await _painted()
     render = _Render()
     cut, seen = _cutout(_matte())
-    new = await pp.repaint(render, _Vision(), rig, "add a red hat", say=_quiet, cutout=cut)
+    new = await pp.repaint(render, _router(), rig, "add a red hat", say=_quiet, cutout=cut)
     assert render.calls[0][1]["prompt"] == pp.CHANGE.format(change="add a red hat")
     assert len(seen) == 1 and "mouth-fv" in new
     with pytest.raises(pp.PaintError, match="what should change"):
-        await pp.repaint(_Render(), _Vision(), rig, " ", say=_quiet)
+        await pp.repaint(_Render(), _router(), rig, " ", say=_quiet)
     with pytest.raises(pp.PaintError, match="no such mouth"):
-        await pp.repaint(_Render(), _Vision(), rig, "x", say=_quiet, mouth="zz")
+        await pp.repaint(_Render(), _router(), rig, "x", say=_quiet, mouth="zz")
