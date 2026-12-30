@@ -20,16 +20,16 @@ _FRONTEND = _REPO / "frontend" / "src"
 # screen at all.
 _STREAMS_TO_CLIENT = {
     "agent/loop.py": "every part becomes a ChatEvent delta on the turn's SSE",
+    "agent/daily_briefing.py": "the writer's deltas ride the turn's SSE as tool_progress",
     "api/puppets.py": "the drawing's thinking on GET /api/puppets/jobs/{id}/live (SSE)",
     "api/debug.py": "the owner's stream probe records frames for a report; no screen",
     "api/debug_puppets.py": "a debug-token measurement of a drawing; no screen",
+    "food/analyze.py": "publishes the estimate through food.live's NOTIFY hub",
 }
 
 # The chunked path, still to move (REAL_STREAMING_PLAN.md section 2).
 _PENDING_BACKEND = {
-    "agent/daily_briefing.py": "S3: thinking tails on a 0.5 s clock",
     "cards/trace.py": "S4: trace written to the stack row and polled",
-    "food/analyze.py": "S2: streams, but the meal sheet polls the stored account under it",
 }
 
 _PART_NAMES = {"TextChunk", "ReasoningChunk"}
@@ -78,13 +78,11 @@ _FAKERS_ALLOWED = {
     "screens/OpsScreen.tsx": "paces Ops → Update's log tail, which is not model text",
 }
 _PENDING_FAKERS = {
-    "agent/DeepResearchProgress.tsx": "S3: stitches the briefing writer's tails",
     "screens/vitalsCalls.tsx": "S5: glides the router's two-second narration of a call",
 }
 
 # Screens that re-read stored model text on a clock, each with the code that does it.
 _PENDING_POLLERS = {
-    "food/mealLive.ts": (r"\bstoredRun\b", "S2: the stored account under the live stream"),
     "agent/useNoteSession.ts": (r"\bRUNNING_POLL_MS\b", "S5: a note's pass re-read every 2 s"),
     "screens/vitalsTurnPeek.tsx": (r"\bRUNNING_POLL_MS\b", "S5: a helper or task re-read"),
 }

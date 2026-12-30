@@ -33,6 +33,17 @@ function deepestProgressTurn(withSources: boolean): TranscriptTurn {
 }
 
 describe("fromTurn", () => {
+  it("seeds a running tool's streamed progress from a live turn's snapshot", () => {
+    const progress = { step: 3, total: 0, preview: "## Top", reasoning: "Let me think." };
+    const msg = fromTurn({
+      role: "assistant",
+      content: "",
+      tools: [{ id: "d1", name: "deep_research", ok: null, sources: [], progress }],
+    });
+    // The writer's later deltas add onto this, not onto nothing.
+    expect(msg.tools[0]?.progress).toEqual(progress);
+  });
+
   it("replays the mid-turn messages jerv read, from the steps that carried them", () => {
     const msg = fromTurn({
       role: "assistant",

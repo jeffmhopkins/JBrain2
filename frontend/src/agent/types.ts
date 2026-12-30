@@ -233,10 +233,12 @@ export interface ToolProgressEvent {
    * instead of a hardcoded list (deep_research's `briefing` engine sends Gather/Read/Write);
    * absent keeps the frontend's canonical fallback list. */
   phases?: string[] | null;
-  /** The model's live "thinking" tail for a reasoner-driven phase (the briefing writer streams
-   * its `<think>` trace here) — so a long think shows the model working, not a frozen empty pane.
-   * Display-only, ephemeral, never the answer; absent for non-reasoning phases. */
-  reasoning?: string | null;
+  /** What a writer added to its draft and its thinking since the last frame (the briefing
+   * writer), appended in order like a chat turn's deltas; `restart` clears both first (a repair
+   * pass writing again). Display-only, ephemeral, never the answer. */
+  preview_delta?: string | null;
+  reasoning_delta?: string | null;
+  restart?: boolean;
 }
 /** One still of a rendering video's filmstrip, `t` seconds into the video. */
 export interface StripStill {
@@ -490,6 +492,15 @@ export interface TranscriptTurn {
     /** The verbatim result text, persisted so a step's result rung replays on
      * reopen — the only content a sourceless tool (the web tools) can show. */
     summary?: string;
+    /** A running tool's progress so far, only in a live turn's snapshot (never stored). */
+    progress?: {
+      step: number;
+      total: number;
+      preview?: string;
+      label?: string;
+      phases?: string[];
+      reasoning?: string;
+    };
     sources: NoteSource[];
     /** Web pages a jerv internet tool reached (favicon citation chips), persisted
      * so the chips and their [^n] targets replay on reopen. */

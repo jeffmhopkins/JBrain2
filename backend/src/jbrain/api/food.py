@@ -334,7 +334,7 @@ async def _live_events(
             if state.status != "estimating":
                 break
             if hub.closed:
-                # The api is shutting down: the sheet's poll carries it until it is back.
+                # The api is shutting down: the sheet reconnects once it is back.
                 yield _sse({"type": "unavailable"})
                 return
             try:
@@ -367,7 +367,7 @@ async def meal_live(
     """The estimate's reasoning as the worker writes it (`food.live`): a `snapshot` of the
     stored account and the slices heard since, then `delta`s each with its offset into it, a
     fresh `snapshot` if the meal is asked again, and `end` once it is no longer estimating.
-    `unavailable` means no live feed right now; the sheet polls."""
+    `unavailable` means no live feed right now; the sheet tries again."""
     try:
         # The hub matches slices by this string, so it must be the worker's spelling of it.
         meal_id = str(uuid.UUID(meal_id))

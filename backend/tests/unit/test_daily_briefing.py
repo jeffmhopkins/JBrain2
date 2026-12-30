@@ -3,6 +3,8 @@ gather + force-fetch + one tool-less writer, all deps faked (no network, no real
 
 from __future__ import annotations
 
+import pytest
+
 from jbrain.agent.daily_briefing import (
     _BRIEFING_BEATS,
     _WRITER_MAX_TOKENS,
@@ -159,7 +161,7 @@ async def test_build_gathers_writes_and_marks_full_text_feeds_as_read_without_re
 async def test_build_fires_the_three_phases_and_streams_the_writer() -> None:
     # The builder drives its OWN progress timeline: Gather (feeds+search) → Read (force-fetch) →
     # Write (streamed). The two deterministic steps carry a status line and no preview; the writer
-    # phase streams the accumulating draft into the preview so the PWA renders it live.
+    # phase streams the draft as deltas so the PWA renders it live.
     feeds = _FakeFeeds({"space": [_feed_item("https://nasa.gov/a", body="Z" * 500)]})
     searx = _FakeSearx([NewsHit(title="N", url="https://npr.org/n", snippet="s", published="Thu")])
     router = _FakeRouter([_full_report()])
@@ -169,8 +171,8 @@ async def test_build_fires_the_three_phases_and_streams_the_writer() -> None:
         question="q",
         objective="",
         sections=_SECTIONS,
-        progress=lambda step, label, preview, reasoning: calls.append(
-            (step, label, preview, reasoning)
+        progress=lambda step, label, draft, reasoning, _restart: calls.append(
+            (step, label, draft, reasoning)
         ),
     )
     steps = [c[0] for c in calls]
@@ -186,7 +188,7 @@ async def test_build_fires_the_three_phases_and_streams_the_writer() -> None:
 async def test_writer_reasoning_is_streamed_to_the_progress_component() -> None:
     # A hybrid reasoner emits a <think> trace before any visible text. The builder must stream that
     # thinking to the Write phase (the frozen empty pane the owner hit) — a step-3 progress call
-    # carries the reasoning tail, and the eventual draft too.
+    # carries the thinking, and the draft too.
     feeds = _FakeFeeds({"space": [_feed_item("https://nasa.gov/a", body="Z" * 500)]})
     router = _FakeRouter([_full_report()], reasoning="I am thinking hard about the news. " * 10)
     calls: list[tuple[int, str, str | None, str | None]] = []
@@ -195,8 +197,8 @@ async def test_writer_reasoning_is_streamed_to_the_progress_component() -> None:
         question="q",
         objective="",
         sections=_SECTIONS,
-        progress=lambda step, label, preview, reasoning: calls.append(
-            (step, label, preview, reasoning)
+        progress=lambda step, label, draft, reasoning, _restart: calls.append(
+            (step, label, draft, reasoning)
         ),
     )
     # A Write-phase tick surfaced the model's thinking (not just the draft).
@@ -413,57 +415,90 @@ class _ChunkRouter:
         )
 
 
-async def test_the_writer_streams_on_a_clock_not_a_character_count(monkeypatch) -> None:  # noqa: ANN001
+async def test_the_writer_streams_deltas_never_snapshots(monkeypatch) -> None:  # noqa: ANN001
     import jbrain.agent.daily_briefing as db
 
     frames: list[tuple[str | None, str | None]] = []
     now = [0.0]
 
     def tick() -> float:
-        now[0] += db.PREVIEW_INTERVAL_S  # every chunk lands a frame apart
+        now[0] += 1.0  # every chunk lands well past a frame apart
         return now[0]
 
     monkeypatch.setattr(db.time, "monotonic", tick)
-    big = _ChunkRouter(db.PREVIEW_MIN_CHARS)
-    await _builder(big)._write("u", on_stream=lambda d, r: frames.append((d, r)))
-    # One frame per chunk plus the closing frame: nothing is held back for a long stride.
-    assert len(frames) == 21
-    assert frames[0] == (None, big.think[0])
-    assert frames[-1][0] == "".join(big.words).strip()
+    router = _ChunkRouter(8)
+    await _builder(router)._write("u", on_stream=lambda d, r: frames.append((d, r)))
+    # One frame per chunk, each carrying only what is new: joined, they are the whole stream.
+    assert len(frames) == 20
+    assert frames[0] == (None, router.think[0])
+    assert "".join(r for _, r in frames if r) == "".join(router.think)
+    assert "".join(d for d, _ in frames if d) == "".join(router.words)
 
-    frames.clear()
+
+async def test_a_burst_is_batched_and_nothing_is_lost(monkeypatch) -> None:  # noqa: ANN001
+    import jbrain.agent.daily_briefing as db
+
+    frames: list[tuple[str | None, str | None]] = []
     monkeypatch.setattr(db.time, "monotonic", lambda: 1.0)  # a burst inside one frame
-    await _builder(_ChunkRouter(db.PREVIEW_MIN_CHARS))._write(
-        "u", on_stream=lambda d, r: frames.append((d, r))
-    )
-    assert len(frames) == 2  # the first chunk, then only the closing frame
+    router = _ChunkRouter(8)
+    await _builder(router)._write("u", on_stream=lambda d, r: frames.append((d, r)))
+    # The first chunk goes at once; the rest of the burst goes in the closing flush.
+    assert len(frames) == 2
+    assert "".join(r for _, r in frames if r) == "".join(router.think)
+    assert "".join(d for d, _ in frames if d) == "".join(router.words)
 
 
-async def test_a_slow_trickle_waits_for_enough_new_text(monkeypatch) -> None:  # noqa: ANN001
+async def test_text_held_by_the_batch_window_goes_out_when_it_closes(monkeypatch) -> None:  # noqa: ANN001
+    import asyncio
+
     import jbrain.agent.daily_briefing as db
 
+    monkeypatch.setattr(db, "DELTA_S", 0.01)
     frames: list[tuple[str | None, str | None]] = []
-    now = [0.0]
+    paused = asyncio.Event()
 
-    def tick() -> float:
-        now[0] += db.PREVIEW_INTERVAL_S
-        return now[0]
+    class _Pausing:
+        async def converse_stream(self, task, *, system, messages, max_tokens, **kw):  # noqa: ANN001
+            yield ReasoningChunk(text="first ")
+            yield ReasoningChunk(text="held ")
+            # The model pauses to think: what the window held must not wait for the next chunk.
+            await asyncio.sleep(0.05)
+            paused.set()
+            yield TextChunk(text="draft")
+            yield LlmTurn(
+                text="draft",
+                tool_calls=(),
+                stop_reason="end_turn",  # type: ignore[arg-type]
+                usage=LlmUsage(1, 1),
+            )
 
-    monkeypatch.setattr(db.time, "monotonic", tick)
-    width = db.PREVIEW_MIN_CHARS // 4
-    await _builder(_ChunkRouter(width))._write("u", on_stream=lambda d, r: frames.append((d, r)))
-    # Every frame carries a whole draft, so a word-sized chunk never earns one on its own.
-    assert len(frames) == 20 // 4 + 1
+    def seen(d: str | None, r: str | None) -> None:
+        frames.append((d, r))
+
+    await _builder(_Pausing())._write("u", on_stream=seen)  # type: ignore[arg-type]
+    assert frames[:2] == [(None, "first "), (None, "held ")]
+    assert "".join(d for d, _ in frames if d) == "draft"
 
 
-def test_the_preview_clock_needs_both_time_and_new_text(monkeypatch) -> None:  # noqa: ANN001
+async def test_the_window_timer_never_fires_after_the_write_raises(monkeypatch) -> None:  # noqa: ANN001
+    import asyncio
+
     import jbrain.agent.daily_briefing as db
 
-    now = [10.0]
-    monkeypatch.setattr(db.time, "monotonic", lambda: now[0])
-    clock = db.PreviewClock()
-    assert clock.due(db.PREVIEW_MIN_CHARS)
-    assert not clock.due(db.PREVIEW_MIN_CHARS * 3)  # plenty of text, too soon
-    now[0] += db.PREVIEW_INTERVAL_S
-    assert not clock.due(db.PREVIEW_MIN_CHARS + 1)  # time enough, too little text
-    assert clock.due(db.PREVIEW_MIN_CHARS * 3)
+    monkeypatch.setattr(db, "DELTA_S", 0.01)
+    frames: list[tuple[str | None, str | None]] = []
+
+    class _Failing:
+        async def converse_stream(self, task, *, system, messages, max_tokens, **kw):  # noqa: ANN001
+            yield ReasoningChunk(text="first ")
+            yield ReasoningChunk(text="held ")
+            raise RuntimeError("engine gone")
+
+    def seen(d: str | None, r: str | None) -> None:
+        frames.append((d, r))
+
+    with pytest.raises(RuntimeError):
+        await _builder(_Failing())._write("u", on_stream=seen)  # type: ignore[arg-type]
+    await asyncio.sleep(0.05)
+    # The held word would land on the next tool call's progress queue: it is dropped instead.
+    assert frames == [(None, "first ")]

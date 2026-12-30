@@ -1,18 +1,19 @@
 // The meal estimate's reasoning, live (FOOD_TRACKER_PLAN.md F8b). The worker publishes each
 // slice of its account as the model writes it and the box streams them here, the way a chat
-// turn streams; the sheet's 2 s poll of the stored account stays underneath, so a dropped
-// stream costs only smoothness.
+// turn streams. The stream is the only live view (DEVELOPMENT.md rule 4): the stored account is
+// read when the stream opens and once the estimate ends, and a poll that brings a longer one in
+// between is not shown, since that would put the chunked path back under a dropped stream. A
+// dropped stream reconnects and is sent the snapshot and the hub's recent slices again.
 //
-// The stored account trails the live one by up to a second. A slice that starts past what the
-// sheet holds is kept aside (`ahead`) rather than dropped, and joins on as soon as the snapshot,
-// a replayed slice or the next poll reaches its offset. Offsets are UTF-16 units, which is what
+// A slice that starts past what the sheet holds is kept aside (`ahead`) rather than dropped, and
+// joins on as soon as the snapshot or a replayed slice reaches its offset. Offsets are UTF-16 units, which is what
 // a JavaScript string's length counts, so the box counts them the same way.
 
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { MealLiveEvent } from "./types";
 
-// How long a stream that dropped or had no feed waits before it tries again; the poll covers it.
+// How long a stream that dropped or had no feed waits before it tries again.
 export const RETRY_MS = 3000;
 
 export interface Span {
@@ -71,14 +72,13 @@ export function foldLive(state: LiveText, event: MealLiveEvent): LiveText {
   return { ...state, ahead: span };
 }
 
-/** What the sheet shows: the stored account (the record), carried further by the stream when
- *  the stream is on the same estimate (`storedRun`) and agrees with it. */
-export function shownText(stored: string, storedRun: number | null, live: LiveText): string {
-  if (live.run === null || (storedRun !== null && live.run !== storedRun)) return stored;
-  let base = stored;
-  if (live.text.length > stored.length && live.text.startsWith(stored)) base = live.text;
-  if (live.ahead) base = join(base, live.ahead) ?? base;
-  return base;
+/** What the sheet shows: the account as stored when the stream opened (`opened`) until the
+ *  stream's own snapshot arrives, then the stream alone while it is on the meal's estimate
+ *  (`storedRun`). The snapshot is the stored account read as the stream opened, so `opened`,
+ *  which can be an earlier run's account carried from the day list, never outranks it. */
+export function shownText(opened: string, storedRun: number | null, live: LiveText): string {
+  if (live.run === null || (storedRun !== null && live.run !== storedRun)) return opened;
+  return live.ahead ? (join(live.text, live.ahead) ?? live.text) : live.text;
 }
 
 /** The estimate's account while `estimating`, as fresh as the live stream allows. */
@@ -88,9 +88,10 @@ export function useMealLive(
   stored: string,
   storedRun: number | null,
 ): string {
-  const [live, setLive] = useState<{ mealId: string; text: LiveText }>({
+  const [live, setLive] = useState<{ mealId: string; text: LiveText; opened: string }>({
     mealId,
     text: EMPTY_LIVE,
+    opened: stored,
   });
   // The open stream's run and whether it ended: a poll that brings a run the stream has already
   // resynced to must not reopen it, which would blank the sheet and replay what it showed.
@@ -106,7 +107,7 @@ export function useMealLive(
     // A new meal, the same one estimating again, or a new run of it (a stream that already
     // ended does not restart by itself) starts from nothing: what an earlier stream held
     // belongs to an estimate that is over.
-    setLive({ mealId, text: EMPTY_LIVE });
+    setLive({ mealId, text: EMPTY_LIVE, opened: stored });
     open.current = { run: null, ended: false };
     if (!estimating) return;
     const abort = new AbortController();
@@ -123,10 +124,10 @@ export function useMealLive(
           if (event.type === "unavailable") break;
           state = foldLive(state, event);
           open.current = { run: state.run, ended: false };
-          setLive({ mealId, text: state });
+          setLive((prev) => ({ mealId, text: state, opened: prev.opened }));
         }
       } catch {
-        // a dropped stream is retried below; the poll carries the sheet meanwhile
+        // a dropped stream is retried below, and its snapshot carries on from where it stood
       }
       if (abort.signal.aborted) return;
       if (ended) open.current = { run: state.run, ended: true };
@@ -139,5 +140,5 @@ export function useMealLive(
     };
   }, [mealId, estimating, epoch]);
   if (!estimating || live.mealId !== mealId) return stored;
-  return shownText(stored, storedRun, live.text);
+  return shownText(live.opened, storedRun, live.text);
 }

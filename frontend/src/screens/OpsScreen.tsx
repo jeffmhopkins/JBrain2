@@ -1,5 +1,6 @@
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useStitchedTail, useTailWindow } from "../agent/useStitchedTail";
+import { useTailWindow } from "../agent/tailWindow";
+import { useStitchedTail } from "../agent/useStitchedTail";
 import {
   ApiError,
   type BoxHealth,
