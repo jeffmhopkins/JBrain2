@@ -181,6 +181,7 @@ _AUTHORS_BRIEF = {
     "bot_go",
     "bot_collect",
     "bot_strip_mine",
+    "bot_mine_to",
     "bot_craft",
     "bot_smelt",
     "bot_place",

@@ -248,6 +248,7 @@ STEP_LABELS: dict[str, str] = {
     "bot_go": "Walked the bot",
     "bot_collect": "Collected blocks",
     "bot_strip_mine": "Mined for ores",
+    "bot_mine_to": "Mined to a block",
     "bot_craft": "Crafted",
     "bot_smelt": "Smelted",
     "bot_place": "Placed a block",

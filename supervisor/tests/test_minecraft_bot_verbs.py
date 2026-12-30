@@ -78,6 +78,16 @@ def test_each_verb_takes_its_own_arguments_and_nothing_else() -> None:
     assert bv.check_verb("strip_mine", mine) == mine
     assert bv.check_verb("sleep", {}) == {}
     assert bv.check_verb("shear", {}) == {}
+    assert bv.check_verb("mine_to", {"x": 5.7, "y": -12, "z": -3.2}) == {
+        "to": {"x": 5, "y": -12, "z": -4}
+    }
+    for bad_to in (
+        {"x": 1, "z": 2},
+        {"x": 1, "y": 900, "z": 2},
+        {"x": 1, "y": 2, "z": 2, "at": 1},
+    ):
+        with pytest.raises(ValueError):
+            bv.check_verb("mine_to", bad_to)
     with pytest.raises(ValueError):
         bv.check_verb("shear", {"mob": "cow"})
     kit = {"items": "all_but_kit"}
@@ -295,6 +305,11 @@ def test_a_result_keeps_only_known_fields_of_the_right_type() -> None:
     }
     not_bool = {"status": "done", "skipped": "yes"}
     assert bv.result_fields({"ev": "bot", **not_bool}) == {"status": "done"}
+    dug = {"outcome": "finished", "reached": True}
+    assert bv.result_fields({"ev": "bot", "status": "done", **dug}) == {
+        "status": "done",
+        **dug,
+    }
     slept = {"outcome": "slept", "skipped": True}
     assert bv.result_fields({"ev": "bot", "status": "done", **slept}) == {
         "status": "done",

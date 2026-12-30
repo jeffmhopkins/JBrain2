@@ -6,7 +6,7 @@
 
 export const VERBS = new Set([
   "go_to", "collect", "craft", "place", "say", "eat", "respawn", "smelt", "attack", "follow",
-  "strip_mine", "sleep", "deposit", "withdraw", "shear",
+  "strip_mine", "sleep", "deposit", "withdraw", "shear", "mine_to",
 ]);
 export const OPS = new Set(["spawn", "despawn", "observe", "stop", "protect", "look", ...VERBS]);
 export const BOT_NAME = "JB-Bot";
@@ -236,6 +236,10 @@ export const parseBot = (message) => {
   }
   if (raw.op === "say") out.text = sayText(raw.text);
   if (raw.op === "strip_mine") Object.assign(out, stripArgs(raw));
+  if (raw.op === "mine_to") {
+    const to = point(raw.to, "to");
+    out.to = { x: Math.floor(to.x), y: Math.floor(to.y), z: Math.floor(to.z) };
+  }
   if (raw.op === "look") Object.assign(out, lookArgs(raw));
   if (raw.op === "smelt") Object.assign(out, { item: itemId(raw.item, "item"), count: count(raw.count) });
   if (raw.op === "attack") out.mob = itemId(raw.mob, "mob");
@@ -679,6 +683,97 @@ export const stripPlan = (start, { dir, down, length, branchEvery = 0, branchLen
     }
   }
   return moves;
+};
+
+// mine_to: how far a dug-to block may be from where the bot starts. Down as deep as a
+// strip mine's stairs; up only a little, as a stair up is dug into the ceiling.
+export const MINE_TO_SIDE = 24;
+export const MINE_TO_DOWN = STRIP_DOWN_MAX;
+export const MINE_TO_UP = 8;
+
+/** Why a `mine_to` from `start` (the floor-level spot the bot stands at) to the block
+ * `to` may not be planned, or null. */
+export const mineToRefusal = (start, to) => {
+  const dx = to.x - Math.floor(start.x);
+  const dy = to.y - Math.floor(start.y);
+  const dz = to.z - Math.floor(start.z);
+  if (Math.abs(dx) > MINE_TO_SIDE || Math.abs(dz) > MINE_TO_SIDE) return `the block is more than ${MINE_TO_SIDE} blocks away across`;
+  if (-dy > MINE_TO_DOWN) return `the block is more than ${MINE_TO_DOWN} blocks down`;
+  if (dy > MINE_TO_UP) return `the block is more than ${MINE_TO_UP} blocks up`;
+  if (dy > Math.abs(dx) + Math.abs(dz)) return "the block is too steeply above to dig a stair up to";
+  if (dx === 0 && dz === 0 && dy >= -1 && dy <= 1) return "the bot is already at that block";
+  if (dx === 0 && dz === 0 && dy === -2) return "the block is right under the one the bot stands on: step a block aside first";
+  return null;
+};
+
+/** Whether a plan ever digs a block that a spot it stood at earlier stands on: the way
+ * home walks back over every one of them. */
+export const undercuts = (start, moves) => {
+  const floors = new Set([`${Math.floor(start.x)},${Math.floor(start.y) - 1},${Math.floor(start.z)}`]);
+  for (const m of moves) {
+    if (m.dig.some((d) => floors.has(`${d.x},${d.y},${d.z}`))) return true;
+    floors.add(`${m.to.x},${m.to.y - 1},${m.to.z}`);
+  }
+  return false;
+};
+
+// One way to dig to a block: `aside` steps `asideDir`ward at the start's height, a spiral
+// turning `spiralDir`ward when it is steeper than a stair, then stairs and a tunnel.
+const tunnelTo = (start, to, aside, asideDir, spiralDir) => {
+  const moves = [];
+  let p = { x: Math.floor(start.x), y: Math.floor(start.y), z: Math.floor(start.z) };
+  const across = (q) => Math.abs(to.x - q.x) + Math.abs(to.z - q.z);
+  const dirTo = (q) =>
+    Math.abs(to.x - q.x) >= Math.abs(to.z - q.z) ? [Math.sign(to.x - q.x), 0] : [0, Math.sign(to.z - q.z)];
+  for (let k = 0; k < aside; k++) {
+    const c = { x: p.x + STRIP_DIRS[asideDir][0], z: p.z + STRIP_DIRS[asideDir][1] };
+    moves.push({ dig: [{ ...c, y: p.y + 1 }, { ...c, y: p.y }], to: { ...c, y: p.y } });
+    p = { ...c, y: p.y };
+  }
+  const spiral = Math.max(0, Math.min(p.y - to.y, p.y - to.y - across(p) + 2));
+  if (spiral > 0) {
+    const stairs = stripPlan(p, { dir: spiralDir, down: spiral, length: 0 });
+    moves.push(...stairs);
+    p = { ...stairs.at(-1).to };
+  }
+  for (let guard = 0; guard < 200 && (p.x !== to.x || p.y !== to.y || p.z !== to.z); guard++) {
+    const [dx, dz] = across(p) > 0 ? dirTo(p) : [0, 0];
+    const c = { x: p.x + dx, z: p.z + dz };
+    if (p.y > to.y && across(p) > 0) {
+      moves.push({ dig: [{ ...c, y: p.y + 1 }, { ...c, y: p.y }, { ...c, y: p.y - 1 }], to: { ...c, y: p.y - 1 } });
+      p = { ...c, y: p.y - 1 };
+    } else if (p.y < to.y && across(p) > 0) {
+      // Head room over the spot it jumps from, then the step's two blocks.
+      moves.push({ dig: [{ x: p.x, y: p.y + 2, z: p.z }, { ...c, y: p.y + 1 }, { ...c, y: p.y + 2 }], to: { ...c, y: p.y + 1 } });
+      p = { ...c, y: p.y + 1 };
+    } else if (p.y === to.y) {
+      moves.push({ dig: [{ ...c, y: p.y + 1 }, { ...c, y: p.y }], to: { ...c, y: p.y } });
+      p = { ...c, y: p.y };
+    } else return null;
+  }
+  return p.x === to.x && p.y === to.y && p.z === to.z ? moves : null;
+};
+
+/** The moves of a tunnel from `start` (floor level, where the bot stands) to the block
+ * `to`, ending by digging it and standing in its spot, in strip mine's move shape, or
+ * null when no way tried is safe. Steeper than a stair can go, it first spirals down as a
+ * strip mine does; then it stairs down or up a block per step along the longer way
+ * across, and tunnels the rest at the block's height. Of the ways tried (the spiral
+ * turned each way, and a few steps aside first, for a block right underneath), the
+ * shortest that never digs out a floor it stood on wins. */
+export const mineToPlan = (start, to) => {
+  const dirs = Object.keys(STRIP_DIRS);
+  let best = null;
+  for (const aside of [0, 2, 3]) {
+    for (const asideDir of aside ? dirs : ["north"]) {
+      for (const spiralDir of dirs) {
+        const moves = tunnelTo(start, to, aside, asideDir, spiralDir);
+        if (moves && !undercuts(start, moves) && (!best || moves.length < best.length)) best = moves;
+      }
+    }
+    if (best) return best;
+  }
+  return null;
 };
 
 /** The way back: every spot stood at, newest first, ending where the mine began, with

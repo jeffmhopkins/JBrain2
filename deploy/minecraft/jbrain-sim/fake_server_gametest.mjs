@@ -35,7 +35,7 @@ export class SimulatedPlayer extends Player {
     // breakBlock takes the block at once, or leaves it (a test of the break timeout).
     this.breaks = true;
     // moveToLocation's straight walks and the jumps, as told; with `straight` on a move
-    // arrives at once, as auto does for a path.
+    // arrives at once (and picks up what lies there), as auto does for a path.
     this.moves = [];
     this.jumps = 0;
     this.straight = false;
@@ -56,7 +56,10 @@ export class SimulatedPlayer extends Player {
   }
   moveToLocation(location, options) {
     this.moves.push({ ...location, ...options });
-    if (this.straight) this.location = { ...location };
+    if (this.straight) {
+      this.location = { ...location };
+      this.pickUp();
+    }
   }
   jump() {
     this.jumps += 1;

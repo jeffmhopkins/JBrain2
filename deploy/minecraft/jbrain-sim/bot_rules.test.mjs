@@ -782,3 +782,34 @@ test("home is the last bed placed in the dimension, with its chests in reach", (
   assert.deepEqual(r.homeOf(rec, o), { bed: [5, 64, 5], chests: 2 });
   assert.deepEqual(r.homeOf(rec, "minecraft:nether"), { bed: [1, 64, 1], chests: 0 });
 });
+
+test("mine_to's plan reaches the block a step at a time and never digs out a floor it stood on", () => {
+  const start = { x: 0, y: 64, z: 0 };
+  let plans = 0;
+  for (let dx = -24; dx <= 24; dx += 4) {
+    for (let dz = -24; dz <= 24; dz += 6) {
+      for (let dy = -48; dy <= 8; dy += 5) {
+        const to = { x: dx, y: 64 + dy, z: dz };
+        if (r.mineToRefusal(start, to)) continue;
+        const moves = r.mineToPlan(start, to);
+        assert.ok(moves, JSON.stringify(to));
+        assert.deepEqual(moves.at(-1).to, to);
+        assert.ok(moves.at(-1).dig.some((d) => d.x === to.x && d.y === to.y && d.z === to.z));
+        assert.equal(r.undercuts(start, moves), false);
+        let p = start;
+        for (const m of moves) {
+          assert.ok(Math.abs(m.to.x - p.x) + Math.abs(m.to.z - p.z) <= 1 && Math.abs(m.to.y - p.y) <= 1);
+          p = m.to;
+        }
+        plans += 1;
+      }
+    }
+  }
+  assert.ok(plans > 1000);
+  // Right under the bot, a spiral's square would hold the block: the steps aside go first.
+  const under = r.mineToPlan(start, { x: 0, y: 30, z: 0 });
+  assert.equal(r.undercuts(start, under), false);
+  assert.match(r.mineToRefusal(start, { x: 0, y: 64 - 49, z: 0 }), /more than 48 blocks down/);
+  assert.match(r.mineToRefusal(start, { x: 1, y: 74, z: 1 }), /more than 8 blocks up/);
+  assert.equal(r.undercuts(start, [{ dig: [{ x: 0, y: 63, z: 0 }], to: { x: 0, y: 63, z: 0 } }]), true);
+});
