@@ -1,6 +1,6 @@
 # LAN P-384 — the last P-256 certificates and key exchanges leave the box
 
-> **Status:** Scheduled · **Last verified:** 2026-12-30 · **Waves:** K0◻️ K1◻️ K2◻️ K3◻️ K4◻️
+> **Status:** In progress · **Last verified:** 2026-12-30 · **Waves:** K0🟡 K1◻️ K2◻️ K3◻️ K4◻️
 
 **Scheduled 2026-12-30 (owner: "Good to write the plan").** Revised the same day after two cold
 reviews, one technical and one security (§8). The plan follows the US government's
@@ -37,7 +37,7 @@ reviews, one technical and one security (§8). The plan follows the US governmen
 |---|---|---|
 | `jbrain.local` (`:443`) and GrowBot's `:8444` | Certificates from Caddy's `tls internal` CA. The published root is 627 bytes (`GET /api/debug/endpoint/address`, 2026-12-30). That is the size of a P-256 root, and Caddy's root, 7-day intermediate and 12-hour leaves are P-256 by default. K0 confirms it. | Panels and GrowBot pin this root. It is how they know the box is the box. |
 | `jbrain.local` key exchange | `curves x25519mlkem768 x25519 secp256r1 secp384r1` (`proxy-lan-conf.sh`) | A client without ML-KEM can land on X25519 or P-256. |
-| `:8444` key exchange | Caddy's defaults, the same set | GrowBot (MicroPython: TLS 1.2, X25519 and the NIST curves, no ML-KEM) most likely lands on X25519 today. |
+| `:8444` key exchange | Caddy's defaults, the same set | GrowBot runs MicroPython 1.28.0, whose mbedTLS has TLS 1.2 and the NIST curves but no X25519 or ML-KEM, so with this order it lands on P-256 today (§3 K0 census). |
 | `cloudflared` → Cloudflare | No post-quantum flag (`docker-compose.yml`, `command: ["tunnel", "--no-autoupdate", "run"]`) | This is the internet-facing path for everything the PWA carries, health and finance included. The box controls the flag. |
 | Phone app `BoxTls.GROUPS` | Falls back to plain `X25519` | Dead code today, because the owner site refuses it. |
 | Panel firmware `s_groups` (both trees) | P-384 first, then X25519, P-256, P-521, on both the pinned path and the public-bundle path | The pinned path only ever talks to the box, so it needs no fallback. |
@@ -75,22 +75,35 @@ GrowBot would fail its handshake. They could then never reach the manifest that 
 
 ### K0 — Measure, and make it measurable (no behavior change)
 
-1. **Debug read.** `GET /api/debug/endpoint/address` reports each LAN root's key type, SPKI
-   pin and notAfter. That confirms the P-256 claim from the box itself.
-2. **Census.** Find the group each client of `jbrain.local` and `:8444` negotiates.
-   - The pinned Caddy is 2.10.2 (`Dockerfile.proxy`), and its replacer has no TLS-curve
-     placeholder. Either bump Caddy to a release that has `{http.request.tls.curve}` and log it
-     for a few days, or test each client's TLS stack against a trimmed config.
-   - Known clients:
-     - panels (offer P-384 first);
-     - GrowBot;
-     - the owner's browsers;
-     - any tablet or TV page that loads `jbrain.local`;
-     - the phone app's enrollment;
-     - the robot's signed-out phone.
-   - On GrowBot, also measure P-384 handshake time and heap. The RP2350 has no ECC accelerator.
-3. **Tunnel.** Check whether `cloudflared` 2026.10.3 already uses post-quantum key agreement to
-   the edge (its log or `--post-quantum`). Also record JStream's certificate key type.
+**Census, 2026-12-30.** Caddy cannot log the negotiated group in any release: the
+`{http.request.tls.curve}` placeholder is only on Caddy's master branch (it is in no tag up to
+2.11.2, the latest), so the planned Caddy bump is dropped. The proxy's access log is also off (it logs
+warnings only). The census is therefore taken from each client's TLS stack, read in code:
+
+| Client | Stack | Groups it offers | Lands on after K1 |
+|---|---|---|---|
+| Room panels (both trees) | ESP-IDF mbedTLS, `tls_trust.c` `s_groups` | P-384, X25519, P-256, P-521 | P-384 |
+| GrowBot | MicroPython 1.28.0 mbedTLS (`extmod/mbedtls/mbedtls_config_common.h`), TLS 1.2 | P-192 to P-521 and the Koblitz curves; no X25519 | P-384 (P-256 today) |
+| Owner's browsers, the GrowBot app page, a robot's signed-out phone | Chromium, Firefox, Safari | ML-KEM hybrid (current releases), always P-384 | `x25519mlkem768`, or P-384 on an older Safari |
+| Phone app enrollment over `jbrain.local` | Bundled Conscrypt, `BoxTls` | `X25519MLKEM768` first | `x25519mlkem768` |
+| A tablet or TV page on `jbrain.local` | Android WebView or Chromium | ML-KEM since Chromium 131, always P-384 | either |
+
+Every listed client offers P-384 or ML-KEM, so K1's list refuses none of them. GrowBot's
+P-384 handshake time on the RP2350 is measured during K1, right after the update, through
+the robot's own reconnect timing on its Ops row.
+
+**Tunnel, 2026-12-30.** `cloudflared` 2026.10.3 logs `Tunnel connection curve preferences:
+[X25519MLKEM768 CurveID(65074) CurveP256]` on each connection (box log, read through the debug
+API). Post-quantum is preferred but P-256 is still allowed, so K1 makes it required.
+
+1. **Debug read (built).** `GET /api/debug/endpoint/address` reports the LAN root's key type
+   (`ca_key`), SPKI pin (`ca_pin`) and notAfter (`ca_not_after`). That confirms the P-256 claim from
+   the box itself after the next Ops → Update.
+2. **Census (done).** See the census table above. Caddy 2.10.2 (`Dockerfile.proxy`) has no
+   TLS-curve placeholder and no release does, so the census was read from each client's TLS stack.
+   GrowBot's P-384 handshake time and heap on the RP2350 (no ECC accelerator) are checked during K1.
+3. **Tunnel (done).** See the tunnel paragraph above. JStream's certificate key type is still to be
+   recorded, because the box picks the groups when it dials JStream.
 4. **Gate.** Write the census into this plan. **K1 does not ship until every listed client is
    shown to negotiate `x25519mlkem768` or `secp384r1`.**
 
@@ -233,7 +246,6 @@ There are two ways to recover it (owner decision, §5):
 |---|---|---|
 | A device that missed the rollout at K4 | USB reflash, or a bridge certificate for a grace period | USB reflash. A bridge keeps P-256 in use, and only GrowBot is certain to need a cable. |
 | When to reflash GrowBot | Any time during K3 | When convenient. K4 waits for it. |
-| Caddy bump in K0 | Bump to a release with the curve placeholder, or test clients one by one | Bump, if the release notes show nothing else that changes. It also gives a lasting way to see what each client negotiates. |
 
 ## 6. Risks
 
