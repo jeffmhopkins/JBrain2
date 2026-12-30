@@ -76,7 +76,7 @@ afterEach(() => {
 });
 
 describe("PuppetsScreen", () => {
-  it("opens on Tom, locked, with every saved puppet in the Edit tab's strip", async () => {
+  it("opens on Tom, locked, with every saved puppet in the strip on top", async () => {
     render(<PuppetsScreen />);
     expect(await screen.findByText("On stage: Tinker Tom")).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "New puppet" })).toHaveAttribute(

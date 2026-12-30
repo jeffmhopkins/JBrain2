@@ -177,7 +177,7 @@ MOUTH_ASK = (
 # Each edit is looked over against the face before it is used (owner, 2026-12-30: a mouth
 # edit gave a clean-shaven man a mustache, "make sure the generate puppet ai is actually looking
 # at the images and comparing them for inconsistencies"). One that changed more is painted
-# again once, and dropped if it still does.
+# again (`_Painter.checked`), and left out if it never stops.
 SAME_ASK = (
     "The first picture is a character. The second should be the same character with only its"
     " mouth, or only its eyelids, moved. Compare them closely. Did anything else change: a"
@@ -833,6 +833,12 @@ def name_from(words: str) -> str:
     return puppets.plain(said[:1].upper() + said[1:])[: puppets.NAME_MAX]
 
 
+NO_HAIR = re.compile(
+    r"^(none|nothing|no\b|n/?a\b|clean[- ]?shaven|shaven|smooth|bare|without)|no facial hair",
+    re.IGNORECASE,
+)
+
+
 async def facial_hair(router: LlmRouter, face: Image.Image, *, local_only: bool) -> str:
     """The face's facial hair in a few words, or "" for none or an unread face."""
     try:
@@ -855,9 +861,14 @@ async def facial_hair(router: LlmRouter, face: Image.Image, *, local_only: bool)
     hair = said.get("hair") if isinstance(said, dict) else None
     if not isinstance(hair, str):
         return ""
-    # Read off a picture, so kept to plain words before it goes into an edit's prompt.
-    hair = puppets.plain(hair).strip(" .")[:HAIR_MAX]
-    return "" if hair.lower() in ("", "none", "no", "no facial hair") else hair
+    # Read off a picture, so cut to its first clause of plain words before it goes into an
+    # edit's prompt: writing in the picture must not ride along as an instruction.
+    first = re.split(r"[.:;!?\n]", puppets.plain(hair).strip(), maxsplit=1)[0]
+    # A "none" said in other words would name the hair it means is absent, and an edit told to
+    # keep "clean-shaven" stays in place can grow some.
+    if NO_HAIR.search(first.strip()):
+        return ""
+    return re.sub(r"[^\w ,'-]", "", first).strip(" ,-")[:HAIR_MAX].strip()
 
 
 async def find_mouth(router: LlmRouter, face: Image.Image, *, local_only: bool) -> Box | None:
@@ -1054,11 +1065,14 @@ class _Painter:
         )
         return square(out)
 
-    async def checked(self, what: str, prompt: str, shape: str | None) -> tuple[Image.Image, bool]:
-        """The edit and whether it is kept. Painted again when the read saw anything wrong: a
-        blink once, a mouth up to twice, because a puppet missing a mouth shows another in
-        its place (owner, 2026-12-30: "apparently it can just drop mouths?"). A mouth only a
-        little off its shape, with nothing else changed, is kept over none."""
+    async def checked(
+        self, what: str, prompt: str, shape: str | None
+    ) -> tuple[Image.Image, bool, bool]:
+        """The edit, whether it is kept, and whether it passed clean. Painted again when the
+        read saw anything wrong: a blink once, a mouth up to twice, because a puppet missing a
+        mouth shows another in its place (owner, 2026-12-30: "apparently it can just drop
+        mouths?"). A mouth that misses its shape but changed nothing else is kept over none,
+        though never as the teeth the others are held to."""
 
         async def verdict(img: Image.Image) -> Verdict:
             return await mouth_verdict(
@@ -1079,15 +1093,15 @@ class _Painter:
                 img = await self.edit(prompt, again=again)
             seen = await verdict(img)
             if seen.wrong is None:
-                return img, True
+                return img, True, True
             if shape is not None and seen.other is None:
                 close = img
             if again + 1 < tries:
                 await self.say(f"The {what} isn't right ({seen.wrong}); painting it again…\n")
         if close is not None:
-            await self.say(f"The {what} is a little off its shape; it is kept.\n")
-            return close, True
-        return img, False
+            await self.say(f"The {what} is off its shape but kept; Edit puppet can repaint it.\n")
+            return close, True, False
+        return img, False, False
 
     async def mouths(self, names: tuple[str, ...], change: str = "") -> dict[str, Image.Image]:
         """Each named mouth painted and looked over, the ones that never pass left out. A
@@ -1098,12 +1112,12 @@ class _Painter:
         edits: dict[str, Image.Image] = {}
         for name in names:
             await self.say(self.look.said[name])
-            img, ok = await self.checked(
+            img, ok, clean = await self.checked(
                 f"“{name}” mouth", self.look.shapes[name] + extra + KEEP, name
             )
             if ok:
                 edits[name] = img
-                if name in self.look.teeth and not self.teeth:
+                if clean and name in self.look.teeth and not self.teeth:
                     self.teeth.append(img)
             else:
                 await self.say(
@@ -1136,7 +1150,7 @@ async def _finish(p: _Painter, *, cutout: Cutout | None) -> str:
         await say(f"Keeping its {p.hair} in every mouth…\n")
     await say("Painting it blinking…\n")
     # A blink the check never passes is still the best read of where the eyes are.
-    blink, _ok = await p.checked("blink", BLINK, None)
+    blink, _ok, _clean = await p.checked("blink", BLINK, None)
     edits = await p.mouths(look.order)
     eyes = find_eyes(face, blink)
     await say("Finding the mouth…\n")

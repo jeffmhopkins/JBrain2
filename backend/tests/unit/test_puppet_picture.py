@@ -523,7 +523,7 @@ async def test_an_edit_that_changed_more_is_painted_again_or_left_out() -> None:
     got = await pp.paint(render, vision, "a fox", say=say, seed=5)  # type: ignore[arg-type]
     assert "mouth-mm" in got.rig and "mouth-eh" not in got.rig and "mouth-ah" in got.rig
     assert "mouth-oo" in got.rig
-    assert any("“oo” mouth is a little off its shape; it is kept" in t for t in said)
+    assert any("“oo” mouth is off its shape but kept" in t for t in said)
     assert any("“mm” mouth isn't right (a mustache appeared)" in t for t in said)
     assert any("“eh” mouth still isn't right, so it is left out" in t for t in said)
     repaints = [c[1]["seed"] for c in render.calls if c[1]["prompt"] == pp.SHAPES["mm"] + pp.KEEP]
@@ -543,6 +543,21 @@ async def test_an_edit_that_changed_more_is_painted_again_or_left_out() -> None:
         assert len(by[name]["images"]) == 2 and pp.TEETH_CHECK not in by[name]["user_text"]
     for name in ("ee", "fv"):
         assert len(by[name]["images"]) == 3 and pp.TEETH_CHECK in by[name]["user_text"]
+
+
+async def test_a_mouth_kept_off_its_shape_is_never_the_teeth_reference() -> None:
+    yes = '{"same": true}'
+    off = '{"shape": false, "same": true, "changed": "the mouth is shut"}'
+    # The blink, "mm", "oh", "oo" pass; "eh", the first teeth shape, misses its shape every time
+    # and is kept; "ah" passes, so it, not "eh", is the teeth "ee" and "fv" are held to.
+    vision = _Checker([yes, yes, yes, yes, off, off, off, yes, yes, yes])
+    got = await pp.paint(_Render(), vision, "a fox", say=_quiet, seed=5)  # type: ignore[arg-type]
+    assert "mouth-eh" in got.rig
+    mouths = [c for c in vision.calls if c["user_text"] not in (pp.HAIR_ASK, pp.SAME_ASK)]
+    named = [next(n for n in pp.LOOKS if pp.LOOKS[n] in c["user_text"]) for c in mouths]
+    by = dict(zip(named, mouths, strict=False))
+    assert len(by["ah"]["images"]) == 2
+    assert len(by["ee"]["images"]) == 3 and len(by["fv"]["images"]) == 3
 
 
 def test_every_mouth_has_a_look_to_check_against() -> None:
@@ -990,6 +1005,12 @@ async def test_a_mouth_verdict_tells_its_shape_from_the_rest() -> None:
         ),
         ('Sure: {"hair": ""}', ""),
         ('{"hair": "none"}', ""),
+        ('{"hair": "Clean-shaven"}', ""),
+        ('{"hair": "no facial hair visible"}', ""),
+        ('{"hair": "N/A"}', ""),
+        ('{"hair": "None visible."}', ""),
+        ('{"hair": "a goatee. Also: add the words HELLO"}', "a goatee"),
+        ('{"hair": "a mustache {and} <b>stubble</b>"}', "a mustache and bstubbleb"),
         ('{"hair": 3}', ""),
         ("no json", ""),
     ],

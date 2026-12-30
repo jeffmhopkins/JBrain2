@@ -578,3 +578,11 @@
   line-height: 1.5;
   color: var(--text-2);
 }
+
+/* The card draws the focus ring its borderless textarea gives up, and the photo label the one
+   its hidden file input cannot show. */
+.pup-card-input:has(textarea:focus-visible),
+.pup-attach:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}

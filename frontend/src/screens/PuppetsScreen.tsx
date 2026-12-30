@@ -552,10 +552,15 @@ export function PuppetsScreen() {
 
   async function rename(p: Puppet, name: string) {
     const next = name.trim();
-    if (!next || next === p.name) return;
+    // An emptied or refused name goes back to the one it keeps, so the field never misstates it.
+    if (!next || next === p.name) {
+      setNaming(p.name);
+      return;
+    }
     try {
       replaced(await api.puppetUpdate(p.id, { name: next }));
     } catch (err) {
+      setNaming(p.name);
       setError(errorText(err, "That name didn't save."));
     }
   }
@@ -804,13 +809,14 @@ export function PuppetsScreen() {
                   key={m}
                   role="radio"
                   aria-label={label}
+                  aria-describedby={`pup-look-${m}`}
                   aria-checked={mode === m}
                   className={mode === m ? "on" : undefined}
                   disabled={drawing || (m === "drawing" && photo !== null)}
                   onClick={() => setMode(m)}
                 >
                   <b>{label}</b>
-                  <span>{note}</span>
+                  <span id={`pup-look-${m}`}>{note}</span>
                 </button>
               ))}
             </div>
@@ -1124,7 +1130,7 @@ export function PuppetsScreen() {
                   <button
                     type="button"
                     className="pup-ghost pup-dice"
-                    aria-label="Randomize"
+                    aria-label="Randomize the voice"
                     title="Randomize the voice"
                     disabled={voicesFor(voices, shown.voice).length < 2}
                     onClick={() => randomVoice(shown)}
