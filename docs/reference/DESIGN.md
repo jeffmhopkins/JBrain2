@@ -1,6 +1,6 @@
 # JBrain2 — GUI Design System
 
-> **Status:** Living · **Last verified:** 2026-12-29
+> **Status:** Living · **Last verified:** 2026-12-30
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/DESIGN.md`; later ones are in git.
 
@@ -2046,11 +2046,14 @@ local append with an amber "pending sync" chip until the outbox clears.
   entry sub-types (Medical / Financial); tapping it again morphs back.**
   The row is a full-width bordered rect with hairline dividers; the active
   segment takes its mode tint, colored icon, and bold label.
-- **One line to type until you type more** (owner 2026-12-29, matching the assistant
-  sheet's box): the empty text area is one line tall, the placeholder on it, and the box
-  grows with what is typed, staged, or dictated. Medical/Financial add their destination
-  row inside the box — mode icon, path (`notes/medical/`), destination select, `+ New` —
-  on top of that one line, so the box is that row taller there.
+- **Two lines to type until you type more** (owner 2026-12-30, after a day at one line;
+  the assistant sheet's box stays at one): the empty text area is two lines tall, the
+  placeholder on the first, and the box grows with what is typed, staged, or dictated, up
+  to 40% of the screen (a third on a phone on its side); past that the text scrolls inside
+  the box, so the tabs and the foot stay on screen even with the keyboard up.
+  Medical/Financial add their destination row inside the box — mode icon, path
+  (`notes/medical/`), destination select, `+ New` — on top of those two lines, so the box
+  is that row taller there.
 - **Footer**: mode-colored dot + mode microcopy left ("Saved to your wiki ·
   no AI." / "Read-only — nothing gets written." / "Files to notes/medical/ ·
   PDFs staged."); right icons are paperclip + send (Research swaps the

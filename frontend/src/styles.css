@@ -901,7 +901,7 @@ button.chip-ask {
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  /* No fixed height: the box is sized by its content, floored at one line of
+  /* No fixed height: the box is sized by its content, floored at two lines of
      typing room (see .composer-input) and growing from there. */
   box-shadow: var(--shadow-card);
 }
@@ -1162,12 +1162,19 @@ button.chip-ask {
   border: none;
   outline: none;
   resize: none;
-  /* JS grows this to fit; min-height is the one-line floor (border-box, so the
-     min includes the top padding), the assistant sheet's: an empty box is one line
-     tall and only what is typed makes it taller (owner, 2026-12-29). Hidden overflow
-     keeps the box, not the field, in charge of scrolling. */
-  min-height: calc(1.4em + 14px * var(--font-scale));
-  overflow: hidden;
+  /* JS grows this to fit; min-height is the two-line floor (border-box, so the
+     min includes the top padding). No height is held back for the destination row:
+     one line felt too small, the old handed-back band too tall (owner, 2026-12-30).
+     The grow stops at the cap and the field scrolls itself from there: uncapped, a long
+     paste pushed the tabs off the top of the screen and nothing could scroll back to
+     them (owner, 2026-12-30). dvh, so with the keyboard up (the viewport resizes for
+     it) the cap shrinks with the screen. */
+  min-height: calc(2 * 1.4em + 14px * var(--font-scale));
+  max-height: 40dvh;
+  overflow-y: auto;
+  /* BoxFade's fading copy has no scrollbar; a desktop's classic one would wrap the field's
+     text narrower than the copy's and land the fading words on the wrong lines. */
+  scrollbar-width: none;
   color: var(--text);
   font-size: var(--fs-composer);
   line-height: 1.4;
@@ -1175,12 +1182,13 @@ button.chip-ask {
   border-radius: 0;
 }
 
-/* A phone on its side is about 400px tall: an unbounded grow left the transcript above a
-   sliver. On a short viewport the field scrolls itself once it passes a third of the screen. */
+/* A phone on its side is about 400px tall: the two-line floor and an unbounded grow left the
+   transcript above a sliver. On a short viewport the field floors at one line and scrolls
+   itself sooner, once it passes a third of the screen. */
 @media (max-height: 500px) {
   .composer-input {
+    min-height: calc(1.4em + 14px * var(--font-scale));
     max-height: 33dvh;
-    overflow-y: auto;
   }
 }
 
@@ -45854,6 +45862,12 @@ button.msgref:focus-visible,
   font-size: var(--fs-secondary);
   color: var(--steel);
   cursor: pointer;
+}
+
+/* The sheet's box floats over another app: one line to start (it grows as words come), not the
+   chat's two-line floor, which left a blank band above a screenshot's chips. */
+.assist-box .composer-input {
+  min-height: calc(1.4em + 14px * var(--font-scale));
 }
 
 /* A way out, not the point: a quiet link in the card's corner, not a full-width button. */
