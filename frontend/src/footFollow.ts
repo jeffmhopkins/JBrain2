@@ -115,6 +115,18 @@ export class Glide {
   }
 }
 
+/** How far down `el`'s laid-out content reaches from its top, clipped or not, or null where
+ *  there is no layout to read (a test DOM). */
+function contentHeight(el: HTMLElement): number | null {
+  if (!el.firstChild) return null;
+  const r = document.createRange();
+  if (typeof r.getBoundingClientRect !== "function") return null;
+  r.selectNodeContents(el);
+  const box = r.getBoundingClientRect();
+  if (box.height === 0 && box.bottom === 0) return null;
+  return box.bottom - el.getBoundingClientRect().top;
+}
+
 /** What a runway reports each frame: `deficit` is how far the text has outrun the eased height
  *  (the box sits that far short of its foot until the ease catches up), `moving` whether the
  *  ease has further to go. */
@@ -133,11 +145,11 @@ const RESERVE_LINES = 0.5;
 // next slice, even past the reserve.
 const TAU_MIN_MS = 40;
 const TAU_MAX_MS = 140;
-const SLICE_TAU_MAX_MS = 100;
+const SLICE_TAU_MAX_MS = 180;
 // How long the text's speed is averaged over.
 const RATE_MS = 500;
 // Further off than this (a rewrap, text replaced) is not followed, only landed on.
-const JUMP_LINES = 12;
+const JUMP_LINES = 24;
 
 /**
  * The runway under one box's streaming text, eased. The text lands in steps (a word, a wrapped
@@ -163,6 +175,12 @@ export class LiveRunway {
   /** The text whose runway last eased shut while its turn ran on: a turn's answer is let go
    *  while the model calls a tool or reasons, and is taken up again when its words resume. */
   private released: HTMLElement | null = null;
+  /** The height the released text stood at when it was let go. */
+  private releasedAt = 0;
+  /** What the text's box holds past the bottom of its content (a last block's margin), read
+   *  whenever the box shows whole, so a clipped box's own height can still be told. */
+  private pad: number | null = null;
+  private clipped = false;
 
   /** The text's own height and where the eased height is headed, or null with no layout. */
   private measure(md: HTMLElement | null): { text: number; target: number; lh: number } | null {
@@ -177,9 +195,12 @@ export class LiveRunway {
       return null;
     }
     const height = el.getBoundingClientRect().height;
-    // A DOM with no layout (a test's) has nothing to ease.
-    if (height === 0) return null;
-    const text = height - this.applied;
+    // A DOM with no layout (a test's) has nothing to ease; a box clipped to nothing still has.
+    if (height === 0 && !this.clipped) return null;
+    const content = contentHeight(el);
+    let text = height - this.applied;
+    if (this.clipped && content !== null && this.pad !== null) text = content + this.pad;
+    else if (!this.clipped && content !== null) this.pad = text - content;
     const lh = lineHeight(el);
     const target = md ? text + (lineFill(el) + RESERVE_LINES) * lh : text;
     return { text, target, lh };
@@ -195,15 +216,43 @@ export class LiveRunway {
       el.style.setProperty("--live-runway", `${runway}px`);
       this.applied = runway;
     }
-    return Math.max(0, text - eased);
+    // Text that outran the ease is clipped to the eased height rather than let out whole: a
+    // fast model lands lines faster than any runway holds, and each burst pushed everything
+    // under the answer (its steps, the helpers' lanes) down at once, to ease back up after
+    // (owner 2026-12-29: "it gets super jumpy"). Clipped, the box grows by the pixel however
+    // the words land, and its newest lines rise into view through a short fade.
+    const over = this.pad === null ? 0 : text - eased;
+    const clip = over > 0.01;
+    if (clip) {
+      el.setAttribute("data-live-clip", "");
+      el.style.setProperty("--live-clip", `${Math.round(eased * 100) / 100}px`);
+      el.style.setProperty(
+        "--live-clip-fade",
+        `${Math.round(Math.min(over, lineHeight(el)) * 100) / 100}px`,
+      );
+    } else if (this.clipped) this.unclip(el);
+    this.clipped = clip;
+    return clip ? 0 : Math.max(0, text - eased);
+  }
+
+  private unclip(el: HTMLElement): void {
+    el.removeAttribute("data-live-clip");
+    el.style.removeProperty("--live-clip");
+    el.style.removeProperty("--live-clip-fade");
   }
 
   private clear(): void {
-    if (this.el) this.released = this.el;
+    if (this.el) {
+      this.released = this.el;
+      this.releasedAt = this.glide.value ?? 0;
+    }
     this.el?.removeAttribute("data-live-runway");
     this.el?.style.removeProperty("--live-runway");
+    if (this.el) this.unclip(this.el);
     this.el = null;
     this.applied = 0;
+    this.clipped = false;
+    this.pad = null;
     this.glide.set(null);
     this.last = 0;
     this.rate = 0;
@@ -229,7 +278,10 @@ export class LiveRunway {
    *  that height: from nothing, the bubble lost the ghost's lines in one frame, then took each
    *  of the answer's first lines whole while the ease climbed back to them. */
   private begin(text: number, from = 0): void {
-    if (this.glide.value === null) this.glide.set(this.el === this.released ? text : from);
+    // Taken up again from where it was let go: its first slice back is growth like any other,
+    // and starting from the text as it now stands landed that slice in one frame.
+    if (this.glide.value === null)
+      this.glide.set(this.el === this.released ? Math.min(text, this.releasedAt) : from);
   }
 
   /** Land where the ease is headed at once: reduced motion, or nobody is at the foot. */
@@ -273,7 +325,7 @@ export class LiveRunway {
     const byReserve = this.rate > 0 ? (RESERVE_LINES * m.lh) / (2 * this.rate) : TAU_MAX_MS;
     const tau = Math.max(
       TAU_MIN_MS,
-      Math.min(SLICE_TAU_MAX_MS, this.gap / 2),
+      Math.min(SLICE_TAU_MAX_MS, this.gap * 0.7),
       Math.min(TAU_MAX_MS, byReserve),
     );
     const eased = this.glide.step(m.target, dt, tau);
@@ -305,6 +357,8 @@ export class FootFollower {
   private readonly ease = new Glide();
   private last = 0;
   private footOffset: number | null = null;
+  /** The target of the last frame, so growth that moves by the pixel can be kept to. */
+  private aim: number | null = null;
 
   constructor(
     readonly box: HTMLElement,
@@ -324,6 +378,10 @@ export class FootFollower {
      *  host shifts the box by this remainder (`shiftBySubpixel`) and the text moves by the
      *  device pixel instead. Null once the follow rests: the shift comes off. */
     private readonly fine?: (px: number | null) => void,
+    /** Runs first each frame, before the box's place is read: a host that holds a shrink's
+     *  lost height as room (`ShrinkCushion`) takes this frame's shrink (a panel gliding shut)
+     *  before the follow reads the clamp it made as somebody else's move. */
+    private readonly before?: () => void,
   ) {}
 
   /** How far the box's true foot lies past the whole pixel its scroll range ends on. The foot is
@@ -362,8 +420,12 @@ export class FootFollower {
     return Math.min(foot, followTarget(foot, lineFill(text), lineHeight(text)));
   }
 
+  /** Where the follow last put the box, whatever has moved it since (a clamp, the reader). */
+  wrote: number | null = null;
+
   private write(top: number): void {
     this.box.scrollTop = top;
+    this.wrote = this.box.scrollTop;
     this.onMove?.(this.box.scrollTop);
   }
 
@@ -377,6 +439,7 @@ export class FootFollower {
     const text = this.live();
     this.pos = null;
     this.landed = null;
+    this.aim = null;
     this.write(text ? this.target() : this.box.scrollHeight);
   }
 
@@ -405,19 +468,24 @@ export class FootFollower {
 
   private tick = (now: number): void => {
     this.raf = null;
+    this.before?.();
     // Something other than the follower moved the box (the reader, mid-drag): let go.
     const at = this.box.scrollTop;
     const moved = this.landed !== null && Math.abs(this.landed - at) > 2;
     if (!this.stuck() || moved) {
       this.pos = null;
       this.landed = null;
+      this.aim = null;
       this.fine?.(null);
-      // Nobody is following: the runway lands rather than stopping part-way through its ease.
+      // Nobody is following, but what grows under the reader still eases rather than landing:
+      // landed, a fast reply's every burst threw the steps and lanes under it down at once.
+      let growth: Growth | null = null;
       try {
-        this.grows(null);
+        growth = this.grows(now);
       } catch {
         // Unmeasurable: it is sized again at the next delta.
       }
+      if (growth?.moving) this.raf = requestAnimationFrame(this.tick);
       return;
     }
     let target: number;
@@ -443,14 +511,22 @@ export class FootFollower {
     }
     const dt = this.last ? Math.min(64, now - this.last) : 16;
     this.last = now;
-    if (growth && Math.abs(target - pos) < CATCH_UP_PX) {
-      // The runway already moves the box by the pixel: easing that again only trails it.
+    // The runway already moves the box by the pixel: easing that again only trails it. So the
+    // follow moves as the foot does, and eases on only what it was still short by (an ease to a
+    // card under way). Landed whole, that gap moved the view up to a line in one frame; eased
+    // with the rest, the follow trailed every surge of the reply.
+    const step = this.aim === null ? 0 : target - this.aim;
+    if (growth && kept && this.aim !== null && Math.abs(step) < CATCH_UP_PX) {
+      this.ease.shift(step);
+      pos += step;
+    } else if (growth && this.aim === null && Math.abs(target - pos) < CATCH_UP_PX) {
+      // The first frame of a follow: the box sat on its foot, and the growth is the runway's.
       pos = target;
       this.ease.set(pos);
-    } else {
-      const tau = text ? TEXT_EASE_MS : target - pos > CATCH_UP_PX ? CATCH_UP_MS : EASE_MS;
-      pos = this.ease.step(target, dt, tau);
     }
+    const tau = text ? TEXT_EASE_MS : target - pos > CATCH_UP_PX ? CATCH_UP_MS : EASE_MS;
+    pos = this.ease.step(target, dt, tau);
+    this.aim = target;
     // The scroll range's rounding only shows with the box on its foot.
     const foot = this.box.scrollHeight - this.box.clientHeight;
     if (this.fine && pos === target && Math.abs(foot - pos) < 0.5) remainder = this.footRemainder();
@@ -618,4 +694,92 @@ export function useStickToFoot(slack = 16): {
     last.current = { el, top };
   }).current;
   return { stick, onScroll, followed };
+}
+
+// Time constant of the room a shrink leaves easing shut.
+const ROOM_TAU_MS = 110;
+
+/**
+ * Room held under a followed box's content when the content shrinks at its foot, eased shut
+ * after. A box on its foot that loses height clamps its scroll, so what is on screen dropped by
+ * the whole loss in one frame: the helpers' lanes standing down as a turn settles took the
+ * answer down a quarter of the screen at once. Held, the lost height is given back as room (the
+ * `--settle-room` the box draws under its content) and the view is put back where it was; the
+ * room then eases shut while the follow keeps the foot, so the content slides down instead.
+ */
+export class ShrinkCushion {
+  private readonly glide = new Glide();
+  private room = 0;
+  private seen: number | null = null;
+  private last = 0;
+  /** A line of the turn on screen and how far down the content it stood at the last look, so
+   *  a shrink above it (a marker standing down) can be told from one under it. */
+  private mark: { el: Element; at: number } | null = null;
+
+  constructor(
+    readonly box: HTMLElement,
+    private readonly anchor: () => Element | null = () => null,
+  ) {}
+
+  /** After the content changed, before it paints. `top` is where the follow last had the box;
+   *  `live` whether a shrink now is the turn's own (anything else lands as it is). What went
+   *  above the anchor is taken out of the view's place, so nothing on screen moves for it;
+   *  what went under it is given back as room, so the clamp it made is undone. */
+  hold(top: number | null, live: boolean): void {
+    const b = this.box;
+    const content = b.scrollHeight - this.room;
+    const prev = this.mark;
+    this.look();
+    const above = prev && this.mark?.el === prev.el ? Math.min(0, this.mark.at - prev.at) : 0;
+    if (live && top !== null && this.seen !== null && content < this.seen - 0.5) {
+      const want = Math.max(0, top + above);
+      const room = Math.max(this.glide.value ?? 0, want - (content - b.clientHeight));
+      if (room > this.room + 0.5) {
+        this.room = room;
+        this.glide.set(room);
+        this.last = 0;
+        this.write();
+      }
+      if (b.scrollTop < want - 0.5) b.scrollTop = want;
+    }
+    this.seen = content;
+  }
+
+  private look(): void {
+    const el = this.anchor();
+    if (!el) {
+      this.mark = null;
+      return;
+    }
+    const at = el.getBoundingClientRect().top - this.box.getBoundingClientRect().top;
+    this.mark = { el, at: at + this.box.scrollTop };
+  }
+
+  /** One frame of the room easing shut, or null once it is. */
+  step(now: number): Growth | null {
+    if (this.room <= 0) return null;
+    const dt = this.last ? Math.min(64, Math.max(1, now - this.last)) : 16;
+    this.last = now;
+    this.room = this.glide.step(0, dt, ROOM_TAU_MS);
+    if (this.room < 0.5) {
+      this.room = 0;
+      this.glide.set(null);
+    }
+    this.write();
+    return { deficit: 0, moving: this.room > 0 };
+  }
+
+  /** Drop the room at once: the reader let go, or a different chat opened. */
+  reset(): void {
+    this.room = 0;
+    this.glide.set(null);
+    this.seen = null;
+    this.write();
+  }
+
+  private write(): void {
+    if (this.room > 0)
+      this.box.style.setProperty("--settle-room", `${Math.round(this.room * 100) / 100}px`);
+    else this.box.style.removeProperty("--settle-room");
+  }
 }

@@ -115,6 +115,7 @@ import { coderAgentSessions, coderTranscript, mockCoder } from "./mockCoder";
 import { mockFood } from "./mockFood";
 import { mockPuppets } from "./mockPuppets";
 import { mockSharedPads } from "./mockSharedPads";
+import { streamTestAnswer, streamTestSteps } from "./mockStreamTest";
 
 const PRINCIPAL: Principal = {
   principal_id: "mock-owner",
@@ -8171,6 +8172,24 @@ export const mockFetch: typeof fetch = async (input, init) => {
     );
     mockChatLog.set(body.session_id, log);
     const enc = new TextEncoder();
+    if (/^stream test/i.test(body.message ?? "")) {
+      const last = log.at(-1);
+      if (last) last.content = streamTestAnswer();
+      const steps = streamTestSteps(body.message ?? "");
+      const scripted = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          for (const s of steps) {
+            await new Promise((r) => setTimeout(r, s.wait));
+            for (const f of s.events)
+              controller.enqueue(enc.encode(`data: ${JSON.stringify(f)}\n\n`));
+          }
+          controller.close();
+        },
+      });
+      return new Response(scripted, {
+        headers: { "Content-Type": "text/event-stream", "X-Run-Id": `mock-run-${Date.now()}` },
+      });
+    }
     const frames = [
       ...answer.split(/(?<= )/).map((text) => ({ type: "text_delta", text })),
       { type: "done", stop_reason: "end_turn" },
