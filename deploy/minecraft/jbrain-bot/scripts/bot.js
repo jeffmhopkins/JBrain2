@@ -169,24 +169,42 @@ const ran = (dimension, line) => {
 // After a refused add (all ten areas in use), when to try again: not every tick.
 const AREA_RETRY_TICKS = 100;
 let areaRetryAt = 0;
+// A name the game refused: one it holds that the pack lost track of, so the next try
+// takes the other.
+let areaRefused;
 
 const followArea = (b) => {
   const pos = { ...b.location, dim: b.dimension.id };
   if (!R.areaNeedsMove(area, pos) || system.currentTick < areaRetryAt) return;
-  const name = R.areaNext(area);
+  let name = R.areaNext(area);
+  if (name === areaRefused && !area) name = R.AREA_NAMES.find((n) => n !== name);
   if (!ran(b.dimension, R.areaAdd(pos, name))) {
+    areaRefused = name;
     areaRetryAt = system.currentTick + AREA_RETRY_TICKS;
     return;
   }
+  areaRefused = undefined;
   if (area) command(world.getDimension(area.dim), R.areaRemove(area.name));
   area = { ...pos, name };
 };
 
 /** Removes the bot's areas: the one it has, or both names when it knows of none (a
  * fresh pack, where a last run's area may be left). */
+const DIMENSIONS = ["minecraft:overworld", "minecraft:nether", "minecraft:the_end"];
 const dropArea = (b) => {
-  const dim = area ? world.getDimension(area.dim) : b?.dimension;
-  if (dim) for (const name of area ? [area.name] : R.AREA_NAMES) command(dim, R.areaRemove(name));
+  if (area) command(world.getDimension(area.dim), R.areaRemove(area.name));
+  else if (b) {
+    // A remove acts in the dimension it runs in, and a last body may have been anywhere.
+    for (const id of DIMENSIONS) {
+      let dim;
+      try {
+        dim = world.getDimension(id);
+      } catch {
+        continue;
+      }
+      for (const name of R.AREA_NAMES) command(dim, R.areaRemove(name));
+    }
+  }
   area = undefined;
 };
 
