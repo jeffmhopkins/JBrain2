@@ -842,36 +842,31 @@ async def test_a_local_call_reads_its_prompt_off_the_engine_as_it_begins_answeri
     assert router_mod._prompt_reader(None, "cloud", call) is None
 
 
-async def test_a_running_call_writes_the_newest_of_what_it_is_writing(
+async def test_a_running_call_keeps_none_of_its_words_on_the_row(
     writes: Writes, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A running card shows one line of what the call is writing (owner, 2026-12-17), so the
-    row keeps only the newest stretch of it, rides the live write, and drops it at the end."""
+    """The words stream to Box vitals (S5), gated per call; the row, host telemetry read
+    without that gate, keeps none of them."""
     monkeypatch.setattr(model_calls, "_LIVE_EVERY_SECONDS", 0.01)
     async with model_calls.track(model_calls.ASSISTANT, "x", model="m") as call:
         call.wrote("Thinking about it. ")
         call.progress(5)
         await asyncio.sleep(0.05)
-        call.wrote("x" * 1000 + "the end")
-        call.progress(130)
-        await asyncio.sleep(0.05)
     await _drain()
-    live = [p["live_text"] for sql, p in writes if "live_text = :live_text" in sql]
-    assert live[0] == "Thinking about it. "
-    assert len(live[-1]) == model_calls._TAIL_MAX and live[-1].endswith("the end")
-    sql, _ = writes[-1]
-    assert "live_text = NULL" in sql
+    assert all(not p.get("live_text") for _sql, p in writes)
 
 
-def test_the_tap_keeps_what_a_proxied_stream_wrote() -> None:
-    outcome = _tapped(
+def test_the_tap_streams_what_a_proxied_stream_wrote(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[str] = []
+    monkeypatch.setattr(model_calls.Call, "wrote", lambda _self, text: seen.append(text))
+    _tapped(
         [
             b'data: {"choices":[{"delta":{"reasoning_content":"hmm "}}]}\n\n',
             b'data: {"choices":[{"delta":{"content":"Hello"}}]}\n\n',
             b'data: {"choices":[{"delta":{"tool_calls":[{"function":{"arguments":"{}"}}]}}]}\n',
         ]
     )
-    assert outcome["live_text"] == "hmm Hello{}"
+    assert "".join(seen) == "hmm Hello{}"
 
 
 async def test_the_router_narrates_what_a_call_is_writing(

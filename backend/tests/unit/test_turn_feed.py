@@ -232,3 +232,47 @@ async def test_the_sweeper_runs_until_closed(monkeypatch: Any) -> None:
     live = remote.get(RUN)
     assert live is not None and live.done
     await remote.close()
+
+
+def test_after_a_lost_slice_the_turn_s_real_end_is_still_told_once() -> None:
+    bus = RunBus()
+    heard = bus.subscribe("owner-1")
+    remote = turn_feed.RemoteTurns(bus)
+    text = _text(_head(), end=False)
+    remote.hear(live_hub.Slice(turn_feed.key(RUN), 0, 0, text))
+    remote.hear(live_hub.Slice(turn_feed.key(RUN), 0, live_hub.units(text) + 50, "data: {}\n\n"))
+    # The pass is still running: a gap must not tell the note screen it is over.
+    assert [heard.get_nowait().wire()["type"] for _ in range(heard.qsize())] == ["run_started"]
+    end = f": end {json.dumps(_head())}\n\n"
+    remote.hear(live_hub.Slice(turn_feed.key(RUN), 0, live_hub.units(text) + 90, end))
+    remote.hear(live_hub.Slice(turn_feed.key(RUN), 0, live_hub.units(text) + 90, end))
+    assert [heard.get_nowait().wire()["type"] for _ in range(heard.qsize())] == ["run_ended"]
+
+
+def test_a_full_mirror_sheds_a_finished_turn_before_a_running_one() -> None:
+    remote = turn_feed.RemoteTurns()
+    running = str(uuid.uuid4())
+    _hear(remote, _text(_head(), end=False), run=running)
+    for _ in range(turn_feed.MAX_TURNS - 1):
+        _hear(remote, _text(_head()), run=str(uuid.uuid4()))
+    _hear(remote, _text(_head(), end=False), run=str(uuid.uuid4()))
+    live = remote.get(running)
+    assert live is not None and not live.done
+
+
+def test_a_mirror_kept_alive_is_still_dropped_once_stale() -> None:
+    now = [0.0]
+    remote = turn_feed.RemoteTurns(clock=lambda: now[0])
+    text = _text(_head(), end=False)
+    remote.hear(live_hub.Slice(turn_feed.key(RUN), 0, 0, text))
+    now[0] = turn_feed.STALE_S + 1
+    remote.hear(live_hub.Slice(turn_feed.key(RUN), 0, live_hub.units(text), ": alive\n\n"))
+    remote._sweep(now[0])
+    assert remote.get(RUN) is None
+
+
+def test_a_frame_that_cannot_be_written_costs_the_frame_not_the_turn() -> None:
+    feed = turn_feed.TurnFeed(object(), CTX, run_id=RUN, session_id=CHAT)  # type: ignore[arg-type]
+    feed.emit(TextDelta(text="a\ud83db"))
+    feed.emit(TextDelta(text="fine"))
+    assert feed._sent == live_hub.units(f"data: {TextDelta(text='fine').model_dump_json()}\n\n")

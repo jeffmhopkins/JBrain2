@@ -497,16 +497,17 @@ async def _narrate(row: dict[str, Any], done: asyncio.Event, outcome: dict[str, 
             **{k: outcome[k] for k in _SETTLE_KEYS},
         },
     )
+    # The end only once the row is settled: a screen told the call is over reads it closed.
+    if isinstance(publisher, LivePublisher):
+        await publisher.end()
 
 
 async def _pump(publisher: LivePublisher, done: asyncio.Event) -> None:
-    """A running call's new words onto the live hub every CALL_LIVE_S, then the mark that
-    they are whole."""
+    """A running call's new words onto the live hub every CALL_LIVE_S, until it ends."""
     while not done.is_set():
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(done.wait(), CALL_LIVE_S)
         await publisher.flush(force=True)
-    await publisher.end()
 
 
 def call_key(turn: str, call_id: str) -> str:
@@ -680,11 +681,11 @@ class Call:
         """Text the model just streamed, on any channel: streamed to Box vitals as it lands
         (`live_hub`, `call:<turn>:<id>`), so a running call's card shows what it is writing
         this second (owner, 2026-12-17: "a 1 line streaming stream of text from the turn
-        that's active"), and the row keeps the newest of it for a page opened later. A walled
-        call keeps and sends none of it."""
+        that's active"). The row no longer keeps a tail of it: the stream is the live view,
+        gated per call, and a stored copy was host telemetry holding words a firewalled chat
+        wrote. A walled call sends none of it."""
         if not text or self._outcome.get("walled"):
             return
-        self._outcome["live_text"] = (self._outcome.get("live_text", "") + text)[-_TAIL_MAX:]
         publisher = self._outcome.get("live")
         if isinstance(publisher, LivePublisher):
             sent = int(self._outcome.get("live_units", 0))

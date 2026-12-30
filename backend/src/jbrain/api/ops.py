@@ -9,7 +9,7 @@ import asyncio
 import contextlib
 import json
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Mapping
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, cast
@@ -1541,7 +1541,7 @@ async def _calls_live(
     maker: "async_sessionmaker[AsyncSession]",
     ctx: SessionContext,
     prefix: str,
-) -> AsyncIterator[bytes]:
+) -> AsyncGenerator[bytes, None]:
     queue = hub.subscribe(prefix)
     shown: dict[str, bool] = {}
     try:

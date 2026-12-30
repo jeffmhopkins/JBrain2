@@ -51,8 +51,8 @@ ALIVE_S = 20.0
 SILENT_S = 90.0
 # The api looks for silent mirrors this often.
 SWEEP_S = 30.0
-# A mirror whose turn never ended is dropped after this whatever it hears, as an open model
-# call is (`model_calls.STALE_AFTER`).
+# A mirror is dropped this long after its turn began, whatever it hears, as an open model call
+# is (`model_calls.STALE_AFTER`).
 STALE_S = 2 * 3600.0
 # A finished mirror stays this long, so a screen that asked just before the end still finds it
 # and is told the turn is done rather than 404ed onto a transcript not yet written.
@@ -101,7 +101,14 @@ class TurnFeed:
         self._pushed = self._clock()
 
     def emit(self, event: Any) -> None:
-        self._push(f"data: {event.model_dump_json()}\n\n")
+        """Best effort, like the rest of the feed: a model can cut a surrogate pair, which
+        pydantic refuses to serialize, and that must cost a frame, never the turn."""
+        try:
+            frame = f"data: {event.model_dump_json()}\n\n"
+        except Exception as exc:  # noqa: BLE001 — the live view is a nicety; the transcript is the record
+            log.warning("turn_feed.emit_failed", error=repr(exc))
+            return
+        self._push(frame)
 
     async def _run(self) -> None:
         while not self._stop.is_set():
@@ -145,7 +152,11 @@ class _Mirror:
 
     def __init__(self, run_id: str, now: float) -> None:
         self.run_id = run_id
+        self.started = now
         self.heard = now
+        # A slice went missing: the mirror serves no more, but still listens for the end.
+        self.broken = False
+        self.told_end = False
         self.live: _LiveTurn | None = None
         self.principal = ""
         self._units = 0
@@ -154,13 +165,21 @@ class _Mirror:
     def take(self, piece: Slice, bus: RunBus | None, now: float) -> None:
         self.heard = now
         if self.done:
+            if self.broken and not self.told_end and _orphan_end(piece.text) is not None:
+                self._tell_end(bus)
             return
         if piece.offset + units(piece.text) <= self._units:
             return
         if piece.offset != self._units:
-            # A slice lost (the LISTEN dropped): what follows cannot be placed, so the turn is
-            # over for this mirror, and its screen reads the transcript once it is written.
-            self.end(bus)
+            # A slice lost (the LISTEN dropped): what follows cannot be placed, so the mirror's
+            # streams end and its screens follow the record. The turn itself runs on, so its
+            # end is told only when it comes.
+            self.broken = True
+            if self.live is None:
+                self.live = _LiveTurn()
+            self.live.finish()
+            if _orphan_end(piece.text) is not None:
+                self._tell_end(bus)
             return
         self._units += units(piece.text)
         self._pending += piece.text
@@ -220,11 +239,15 @@ class _Mirror:
     def end(self, bus: RunBus | None) -> None:
         if self.live is None:
             self.live = _LiveTurn()
-        if self.live.done:
+        if not self.live.done:
+            self.live.finish()
+        self._tell_end(bus)
+
+    def _tell_end(self, bus: RunBus | None) -> None:
+        if self.told_end or self.live is None or not self.live.session_id:
             return
-        self.live.finish()
-        if self.live.session_id:
-            announce(bus, self.principal, self.live.session_id, self.run_id, "ended")
+        self.told_end = True
+        announce(bus, self.principal, self.live.session_id, self.run_id, "ended")
 
 
 def _orphan_end(text: str) -> tuple[str, str] | None:
@@ -292,16 +315,21 @@ class RemoteTurns:
     def _sweep(self, now: float) -> None:
         for run_id, mirror in list(self._turns.items()):
             idle = now - mirror.heard
-            if not mirror.done and SILENT_S < idle <= STALE_S:
+            if now - mirror.started > STALE_S:
+                mirror.end(self._bus)
+                del self._turns[run_id]
+                continue
+            if not mirror.told_end and idle > SILENT_S:
                 # Kept a while as a finished turn, like one that ended on its own.
                 mirror.end(self._bus)
                 mirror.heard = now
                 continue
-            if idle > STALE_S or (mirror.done and idle > DONE_KEEP_S):
+            if mirror.done and idle > DONE_KEEP_S:
                 mirror.end(self._bus)
                 del self._turns[run_id]
         while len(self._turns) >= MAX_TURNS:
-            run_id = next(iter(self._turns))
+            # Finished turns go first, the longest-running last.
+            run_id = next((r for r, m in self._turns.items() if m.done), next(iter(self._turns)))
             self._turns.pop(run_id).end(self._bus)
 
     def get(self, run_id: str) -> _LiveTurn | None:

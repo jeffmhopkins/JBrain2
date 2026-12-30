@@ -2992,8 +2992,9 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         if body.owner_authored and SENSITIVE_SCOPES.isdisjoint(session.domain_scopes)
         else "",
         turn=run_id,
-        # Nor what its calls write, live or kept.
-        walled=not SENSITIVE_SCOPES.isdisjoint(session.domain_scopes),
+        # Nor what its calls write, live or kept: nor for a chat let read health statistics or
+        # location this turn, whose rounds can say what those passes read.
+        walled=not SENSITIVE_SCOPES.isdisjoint(session.domain_scopes) or health_on or location_on,
     ):
         # Only a turn the owner typed (not an outcome the server composed, nor a turn the
         # debug console sent or one in a debug chat) may start a repeating reminder or book a

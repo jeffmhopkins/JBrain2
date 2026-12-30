@@ -1080,3 +1080,19 @@ async def test_a_call_s_live_words_reach_vitals_only_outside_the_firewall(
 async def test_a_helper_under_a_firewalled_chat_is_walled_too(wired: async_sessionmaker) -> None:
     _, run = await _chat_turn(wired, ["general"], parent_scopes=["general", "finance"])
     assert await vitals_turns.call_shown(wired, OWNER, await _call_of(wired, run)) is False
+
+
+async def test_a_job_s_call_never_reaches_vitals_live(wired: async_sessionmaker) -> None:
+    """A worker job (an ingest, an EMR import) can read any domain with nothing on its row to
+    say which, so its words are hidden however the call was scoped."""
+    run = str(uuid.uuid4())
+    with model_calls.about(ref="job:42", turn=run):
+        async with model_calls.track(model_calls.BACKGROUND, "ingest", model="m"):
+            pass
+    with model_calls.about(activity=model_calls.JOBS, turn=f"{run}-bare"):
+        async with model_calls.track(model_calls.BACKGROUND, "bare", model="m"):
+            pass
+    await _settled()
+    assert await vitals_turns.call_shown(wired, OWNER, await _call_of(wired, run)) is False
+    bare = await _call_of(wired, f"{run}-bare")
+    assert await vitals_turns.call_shown(wired, OWNER, bare) is False

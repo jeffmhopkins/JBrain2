@@ -105,6 +105,20 @@ describe("which conversation a note has", () => {
     expect(result.current.movedAt).not.toBe(during);
   });
 
+  it("checks a running pass's state now and then, for an end nothing announces", async () => {
+    // A killed worker's pass is reclaimed with no turn to say so.
+    let state = "running";
+    const lookup = vi.fn(async () => thread(state));
+    const { events } = announcer();
+    const { result } = renderHook(() => useNoteSession("n1", lookup, events));
+    await waitFor(() => expect(result.current.analysing).toBe(true));
+    state = "failed";
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_100);
+    });
+    await waitFor(() => expect(result.current.analysing).toBe(false));
+  });
+
   it("ignores another chat's turns", async () => {
     const lookup = vi.fn(async () => thread("settled"));
     const bus = announcer();

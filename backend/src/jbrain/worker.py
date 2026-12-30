@@ -145,8 +145,11 @@ def about_job(job: queue.Job) -> contextlib.AbstractContextManager[None]:
     """The scope a job's model calls run under; a handler that knows more refines it."""
     readable = job.kind.replace("_", " ").capitalize()
     kind, purpose = _JOB_ABOUT.get(job.kind, (readable, readable))
+    # Walled, every one: a system job crosses every domain (it ingests a health note, reads a
+    # pathology report, transcribes a finance attachment) and its stamp does not say which,
+    # so Box vitals shows a job's numbers and never what its calls write.
     return model_calls.about(
-        activity=model_calls.JOBS, kind=kind, ref=f"job:{job.id}", purpose=purpose
+        activity=model_calls.JOBS, kind=kind, ref=f"job:{job.id}", purpose=purpose, walled=True
     )
 
 

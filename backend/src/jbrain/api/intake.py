@@ -496,6 +496,8 @@ async def intake_chat(
                 kind="Intake interview",
                 ref=f"intake:{state.id}",
                 purpose="Interviewing someone through your intake link",
+                # Someone else's words about anything, a health history included.
+                walled=True,
             ):
                 async for ev in loop.run_stream(
                     session=intake_context(principal.id),  # empty read scope (#8)

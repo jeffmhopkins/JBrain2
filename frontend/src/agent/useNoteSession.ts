@@ -39,6 +39,12 @@ const PENDING_WATCH_MS = 120_000;
 /** How long a dropped announcement stream waits before it opens again. */
 const EVENTS_RETRY_MS = 3000;
 
+/** While a pass is running, how often its state is checked anyway. A pass can end with no
+ * turn to announce it (the reclaim of one a killed worker left `running`, a pass that failed
+ * before it began writing), or between the first read and the announcements opening. The
+ * state only: what the pass writes arrives on its stream. */
+const STATE_CHECK_MS = 15_000;
+
 /** The thread states the route reports (`models/note_conversation.py`). `running` and
  * `waiting_on_owner` are the live pair; a pass is only IN FLIGHT on the first. */
 export type NoteThreadState = "running" | "waiting_on_owner" | "settled" | "failed" | null;
@@ -160,8 +166,9 @@ export function useNoteSession(
     const alive = (): boolean => !stale;
     const controller = new AbortController();
     let retry: number | undefined;
-    const listen = async (first: boolean): Promise<void> => {
-      if (!first) void read(noteId, alive);
+    const listen = async (): Promise<void> => {
+      // Read as the announcements open, so a turn that ended before they did is caught.
+      void read(noteId, alive);
       try {
         for await (const ev of events(controller.signal)) {
           if (ev.session_id === sessionId) void read(noteId, alive);
@@ -169,9 +176,9 @@ export function useNoteSession(
       } catch {
         // Dropped or refused: listen again below, and catch up when it is back.
       }
-      if (!stale) retry = window.setTimeout(() => void listen(false), EVENTS_RETRY_MS);
+      if (!stale) retry = window.setTimeout(() => void listen(), EVENTS_RETRY_MS);
     };
-    void listen(true);
+    void listen();
     const onVisible = (): void => {
       if (document.visibilityState === "visible") void read(noteId, alive);
     };
@@ -183,6 +190,20 @@ export function useNoteSession(
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [noteId, sessionId, events, read]);
+
+  const analysing = state.analysing;
+  useEffect(() => {
+    if (noteId === null || !analysing) return;
+    let stale = false;
+    const alive = (): boolean => !stale;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "hidden") void read(noteId, alive);
+    }, STATE_CHECK_MS);
+    return () => {
+      stale = true;
+      window.clearInterval(timer);
+    };
+  }, [noteId, analysing, read]);
 
   return state;
 }

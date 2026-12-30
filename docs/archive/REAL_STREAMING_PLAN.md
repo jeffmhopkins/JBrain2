@@ -93,7 +93,11 @@ screen.
   The router streams each call's words under `call:<turn>:<id>` every 100 ms, and Box vitals
   follows them on one stream (`GET /api/ops/vitals/calls/live`, `vitalsCallsLive.ts`): the
   list's line, a call's page, and a peek of a turn with no stream of its own, which is read
-  again when one of its calls starts or ends. The glide and the two-second reads are gone. A
-  call inside a firewalled chat streams and keeps none of its words (`model_calls.About.walled`),
-  and the route sends a call only once its row reads under the caller's scope and no chat it
-  spoke for reads health, finance or location (`vitals_turns.call_shown`).
+  again when one of its calls starts or ends. The glide and the two-second reads are gone. The
+  row no longer keeps a tail of the words. A call inside a firewalled chat, a chat let read
+  health statistics or location, a worker job or an intake streams none of them
+  (`model_calls.About.walled`), and the route sends a call only once its row reads under the
+  caller's scope, its ref is not a job's or an intake's, and no chat it spoke for reads health,
+  finance or location (`vitals_turns.call_shown`). Each helper and each call publishes on its
+  own small transaction, so a fan of six helpers is on the order of 180 NOTIFYs a second
+  whether or not a screen watches: a cap is the follow-up if the box feels it.

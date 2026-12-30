@@ -745,9 +745,6 @@ class TaskRunner:
             log.warning("task.run_failed", task_id=task.id, error=repr(exc))
             error = str(exc)
         finally:
-            if feed is not None:
-                with contextlib.suppress(Exception):
-                    await asyncio.shield(feed.__aexit__(None, None, None))
             if turn is not None:
                 self._stopping.discard(turn)
                 running = self._active.get(task.id, [])
@@ -755,6 +752,10 @@ class TaskRunner:
                     running.remove(turn)
                 if not running:
                     self._active.pop(task.id, None)
+            # Last, after the bookkeeping a second cancel must not skip.
+            if feed is not None:
+                with contextlib.suppress(Exception):
+                    await asyncio.shield(feed.__aexit__(None, None, None))
 
         with contextlib.suppress(Exception):
             await self._runlog.finish(

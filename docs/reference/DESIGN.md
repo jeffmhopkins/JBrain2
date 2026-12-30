@@ -665,9 +665,11 @@ fast it read and wrote.
   ~2,000 characters of each running call; the card keeps the line's end at the right edge,
   fading the start, and new words fade in as a chat reply's do [decided, owner 2026-12-30:
   "disallow the chunked path"; until then the row's two-second narration glided in like a
-  ticker]. A call inside a chat that reads health, finance or location sends none of its
-  words, live or kept, and the stream sends a call only once its row reads under the
-  caller's scope and no chat it spoke for is firewalled. The call's **own page** shows the
+  ticker]. The row keeps none of the words. A call sends none of them when it runs inside a
+  chat that reads health, finance or location or is let read health statistics or location
+  that turn, a worker job (which can read any domain unsaid), or an intake; and the stream
+  sends a call only once its row reads under the caller's scope, its ref is not a job's or an
+  intake's, and no chat it spoke for, or any chat above it, is firewalled. The call's **own page** shows the
   same words as a chat reply's **last four lines** instead, wrapped with its paragraph
   breaks, the newest line at the bottom pushing the oldest up under a fade, so the list's
   line tells what is active and the page is where it is read [decided, owner 2026-12-18:

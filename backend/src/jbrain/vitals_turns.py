@@ -321,14 +321,22 @@ def _peek_out(
     }
 
 
+# Refs whose work can read any domain with nothing on the row to say which: a worker job (an
+# ingest, an EMR import, an attachment's transcript) and an intake. Their calls are walled
+# where they run (`worker.about_job`, `api/intake.py`); this holds for one that is not.
+_UNSAID_DOMAIN = frozenset({"job", "intake", "intake-submission"})
+
+
 async def call_shown(
     maker: async_sessionmaker[AsyncSession], ctx: SessionContext, call: str
 ) -> bool:
     """Whether a call's live words may reach Box vitals for the caller: its row is one the
-    caller's own scope reads, and neither its chat nor its turn's chat, nor any chat above
-    them, reads a firewalled domain. The words came over NOTIFY, beneath RLS, so this is the
-    check; a call written inside a firewalled chat sends none (`model_calls.About.walled`),
-    and this holds for one that slipped through. Fails closed: a row not found is hidden."""
+    caller's own scope reads, its work is not one that can read any domain unsaid (a job, an
+    intake, a background call with no ref), and neither the chat it names, the chat its turn
+    runs in, nor any chat above them reads a firewalled domain. The words came over NOTIFY,
+    beneath RLS, so this is the check; a call written inside a firewalled chat sends none
+    (`model_calls.About.walled`), and this holds for one that slipped through. Fails closed: a
+    row not found is hidden."""
     try:
         call_id = uuid.UUID(call)
     except ValueError:
@@ -336,23 +344,35 @@ async def call_shown(
     async with scoped_session(maker, ctx) as session:
         row = (
             await session.execute(
-                text("SELECT ref, turn FROM app.model_calls WHERE id = :id"), {"id": call_id}
+                text("SELECT ref, turn, activity FROM app.model_calls WHERE id = :id"),
+                {"id": call_id},
             )
         ).one_or_none()
         if row is None:
             return False
-        chats = {c for c in (_chat_of(row.ref or ""),) if c}
+        ref = row.ref or ""
+        kind = ref.partition(":")[0]
+        if kind in _UNSAID_DOMAIN or (not ref and row.activity == model_calls.JOBS):
+            return False
+        chats = {c for c in (_chat_of(ref),) if c}
         try:
             run_id = uuid.UUID(row.turn) if row.turn else None
         except ValueError:
             run_id = None
         if run_id is not None:
+            # The run row names its chat from the start; the transcript only once it ends.
             filed = (
-                await session.execute(
-                    text("SELECT session_id FROM app.agent_turns WHERE run_id = :run LIMIT 1"),
-                    {"run": run_id},
+                (
+                    await session.execute(
+                        text(
+                            "SELECT session_id FROM app.runs WHERE id = :run"
+                            " UNION SELECT session_id FROM app.agent_turns WHERE run_id = :run"
+                        ),
+                        {"run": run_id},
+                    )
                 )
-            ).scalar_one_or_none()
-            if filed is not None:
-                chats.add(str(filed))
+                .scalars()
+                .all()
+            )
+            chats.update(str(f) for f in filed if f is not None)
         return not await _firewalled(session, chats)

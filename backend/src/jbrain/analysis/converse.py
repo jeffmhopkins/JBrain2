@@ -783,7 +783,8 @@ class NoteConverseRunner:
                     turn=str(run_id),
                     # A health, finance or location note: Box vitals shows the pass's numbers,
                     # never what it wrote.
-                    walled=not SENSITIVE_SCOPES.isdisjoint(read_scopes),
+                    walled=note.domain in SENSITIVE_SCOPES
+                    or not SENSITIVE_SCOPES.isdisjoint(read_scopes),
                 ):
                     async with asyncio.timeout(NOTE_TURN_WALL_CLOCK.total_seconds()):
                         executed = await executor.run_turn(
