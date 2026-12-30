@@ -10,6 +10,7 @@
 // module loads via dynamic import, so fixtures never ship in real builds.
 
 import { LIVE_TURN_IDLE_MS, parseChatStream } from "../agent/chat";
+import { StreamedClip } from "../agent/streamedClip";
 import { cachedTranscript, forgetTranscript, takeTranscript } from "../agent/transcriptCache";
 import type {
   AgentSession,
@@ -9413,6 +9414,28 @@ export const api = {
       body: JSON.stringify({ audio }),
     });
     return ((await response.json()) as { text?: string }).text ?? "";
+  },
+
+  // A Qwen3 voice's clip as the box renders it, for read-aloud: playback starts on the first
+  // frames rather than after the whole render. The box streams only a voice with no effect (an
+  // effect needs the whole clip) and answers anything else as one WAV, which plays the same way.
+  brainTtsStream(
+    voice: string,
+    text: string,
+    lead?: number,
+    speed?: number,
+    trail?: number,
+    fx?: { pitch?: number; chorus?: boolean; robot?: boolean },
+  ): StreamedClip {
+    const params = new URLSearchParams({ voice, text, stream: "1" });
+    if (lead !== undefined) params.set("lead", String(lead));
+    if (speed !== undefined) params.set("speed", String(speed));
+    if (trail !== undefined) params.set("trail", String(trail));
+    // Sent even when off, so a box whose default has an effect on can't override the owner.
+    params.set("pitch", String(fx?.pitch ?? 0));
+    params.set("chorus", fx?.chorus ? "1" : "0");
+    params.set("robot", fx?.robot ? "1" : "0");
+    return new StreamedClip((signal) => send(`/api/brain/tts?${params.toString()}`, { signal }));
   },
 
   // Render `text` to a WAV in `voice` on the box's Kokoro (via the api proxy) — the audio

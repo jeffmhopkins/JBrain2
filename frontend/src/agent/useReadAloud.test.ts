@@ -5,11 +5,12 @@ import { emitReadAloudSettings } from "./readAloudBus";
 import { RENDER_TIMEOUT_MS, sealedLength, useReadAloud } from "./useReadAloud";
 
 vi.mock("../api/client", () => ({
-  api: { getSettings: vi.fn(), brainVoices: vi.fn(), brainTts: vi.fn() },
+  api: { getSettings: vi.fn(), brainVoices: vi.fn(), brainTts: vi.fn(), brainTtsStream: vi.fn() },
 }));
 const getSettings = api.getSettings as unknown as ReturnType<typeof vi.fn>;
 const brainVoices = api.brainVoices as unknown as ReturnType<typeof vi.fn>;
 const brainTts = api.brainTts as unknown as ReturnType<typeof vi.fn>;
+const brainTtsStream = api.brainTtsStream as unknown as ReturnType<typeof vi.fn>;
 
 // The native (Web Speech) engine stand-ins — records the text handed to the engine.
 const synth = { speak: vi.fn(), cancel: vi.fn() };
@@ -675,5 +676,115 @@ describe("useReadAloud story-by-story (report player)", () => {
     await waitFor(() => expect(audios).toHaveLength(2));
     await act(async () => audios[1]?.onended?.());
     expect(result.current.progress).toEqual({ key: "r", section: 1, fraction: 0 });
+  });
+});
+
+describe("useReadAloud streamed Qwen3 voices", () => {
+  // A Web Audio stand-in: enough for a StreamedClip to schedule and finish.
+  const started: { onended: (() => void) | null }[] = [];
+  class Ctx {
+    state = "running";
+    currentTime = 0;
+    destination = {};
+    async resume() {}
+    async suspend() {}
+    createBuffer(_c: number, length: number) {
+      return { length, getChannelData: () => new Float32Array(length) };
+    }
+    createBufferSource() {
+      const s = { buffer: null, onended: null, connect() {}, start() {}, stop() {} };
+      started.push(s);
+      return s;
+    }
+  }
+  const wav = () => {
+    const b = new Uint8Array(44 + 4800);
+    const v = new DataView(b.buffer);
+    b.set(
+      [..."RIFF"].map((c) => c.charCodeAt(0)),
+      0,
+    );
+    v.setUint32(4, 0xffffffff, true);
+    b.set(
+      [..."WAVEfmt "].map((c) => c.charCodeAt(0)),
+      8,
+    );
+    v.setUint32(16, 16, true);
+    v.setUint16(20, 1, true);
+    v.setUint16(22, 1, true);
+    v.setUint32(24, 24000, true);
+    v.setUint16(34, 16, true);
+    b.set(
+      [..."data"].map((c) => c.charCodeAt(0)),
+      36,
+    );
+    v.setUint32(40, 0xffffffff, true);
+    return b;
+  };
+
+  beforeEach(async () => {
+    started.length = 0;
+    vi.stubGlobal("AudioContext", Ctx);
+    Reflect.deleteProperty(window, "speechSynthesis");
+    getSettings.mockResolvedValue({
+      brain_read_aloud: true,
+      brain_answer_voice: "qwen3-ryan",
+      brain_read_aloud_engine: "piper",
+    });
+    brainVoices.mockResolvedValue(["kokoro-af_heart", "qwen3-ryan"]);
+    const { StreamedClip } = await import("./streamedClip");
+    brainTtsStream
+      .mockReset()
+      .mockImplementation(() => new StreamedClip(async () => new Response(wav())));
+  });
+
+  it("plays a Qwen3 voice as it renders, never through the whole-clip path", async () => {
+    const { result } = renderHook(() => useReadAloud());
+    await waitFor(() => expect(result.current.available).toBe(true));
+    await act(async () => result.current.toggle("a", "Hello there."));
+    await waitFor(() => expect(started.length).toBeGreaterThan(0));
+    // A prose turn: the lead on the first clip, and the story beat after it.
+    expect(brainTtsStream).toHaveBeenCalledWith("qwen3-ryan", "Hello there.", undefined, 0.9, 220, {
+      pitch: 0,
+      chorus: false,
+      robot: false,
+    });
+    expect(brainTts).not.toHaveBeenCalled();
+    expect(audios).toHaveLength(0);
+    expect(result.current.playing).toBe("a");
+    act(() => {
+      for (const s of [...started]) s.onended?.();
+    });
+    await waitFor(() => expect(result.current.playing).toBeNull());
+  });
+
+  it("renders the whole clip when an effect is on, since an effect needs all of it", async () => {
+    getSettings.mockResolvedValue({
+      brain_read_aloud: true,
+      brain_answer_voice: "qwen3-ryan",
+      brain_read_aloud_engine: "piper",
+      brain_answer_pitch: 2,
+    });
+    const { result } = renderHook(() => useReadAloud());
+    await waitFor(() => expect(result.current.available).toBe(true));
+    await act(async () => result.current.toggle("a", "Hello there."));
+    await waitFor(() => expect(brainTts).toHaveBeenCalled());
+    expect(brainTtsStream).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the device's voice when a stream fails before any audio", async () => {
+    stubNative();
+    const { StreamedClip } = await import("./streamedClip");
+    brainTtsStream.mockImplementation(
+      () =>
+        new StreamedClip(async () => {
+          throw new Error("502");
+        }),
+    );
+    const { result } = renderHook(() => useReadAloud());
+    await waitFor(() => expect(result.current.available).toBe(true));
+    await act(async () => result.current.toggle("a", "Hello there."));
+    await waitFor(() => expect(synth.speak).toHaveBeenCalled());
+    expect(synth.speak.mock.calls[0]?.[0].text).toBe("Hello there.");
   });
 });

@@ -181,20 +181,12 @@ class VoiceCloneRepo:
             return row is not None
 
 
-async def render_clone(
-    base: str,
-    words: str,
-    reference: tuple[bytes, str],
-    *,
-    npu: bool,
-    params: dict[str, str],
-    transport: httpx.AsyncBaseTransport | None = None,
-    budget_s: float = RENDER_TIMEOUT_S,
-) -> httpx.Response:
-    """POST tts-stt's `/tts/clone` with the clip and its transcript, and the effects and padding
-    `/brain/tts` takes as query strings (`lead`, `trail`, `pitch`, `chorus`, `robot`), typed for
-    JSON. `speed` is dropped: Qwen3 speaks at one speed. Raises httpx.HTTPError when tts-stt
-    cannot be reached; any status comes back for the caller to judge."""
+def clone_body(
+    words: str, reference: tuple[bytes, str], *, npu: bool, params: dict[str, str]
+) -> dict[str, object]:
+    """tts-stt's `/tts/clone` body: the clip and its transcript, and the effects and padding
+    `/brain/tts` takes as query strings (`lead`, `trail`, `pitch`, `chorus`, `robot`, `stream`),
+    typed for JSON. `speed` is dropped: Qwen3 speaks at one speed."""
     audio, transcript = reference
     body: dict[str, object] = {
         "text": words,
@@ -207,8 +199,24 @@ async def render_clone(
             body[key] = int(params[key])
     if "pitch" in params:
         body["pitch"] = float(params["pitch"])
-    for key in ("chorus", "robot"):
+    for key in ("chorus", "robot", "stream"):
         if key in params:
             body[key] = params[key] == "1"
+    return body
+
+
+async def render_clone(
+    base: str,
+    words: str,
+    reference: tuple[bytes, str],
+    *,
+    npu: bool,
+    params: dict[str, str],
+    transport: httpx.AsyncBaseTransport | None = None,
+    budget_s: float = RENDER_TIMEOUT_S,
+) -> httpx.Response:
+    """POST tts-stt's `/tts/clone` with clone_body's body. Raises httpx.HTTPError when tts-stt
+    cannot be reached; any status comes back for the caller to judge."""
+    body = clone_body(words, reference, npu=npu, params=params)
     async with httpx.AsyncClient(timeout=budget_s, transport=transport) as client:
         return await client.post(f"{base}/tts/clone", json=body)

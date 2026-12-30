@@ -267,3 +267,55 @@ def test_tts_rejects_blank_text(client: TestClient, monkeypatch: pytest.MonkeyPa
 def test_tts_502_when_render_fails(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     _install_fake_httpx(monkeypatch, lambda url, params: _FakeResp(503, content=b""))
     assert client.get("/api/brain/tts", params={"text": "hi", "voice": "v"}).status_code == 502
+
+
+def _install_streaming_tts(
+    monkeypatch: pytest.MonkeyPatch, status: int = 200
+) -> list[httpx.Request]:
+    """tts-stt behind a real httpx client: a streamed answer goes through `client.send`."""
+    calls: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(
+            status, content=b"RIFF" + b"\xff" * 4 + b"frames", headers={"X-TTS-Timing": "stream=1"}
+        )
+
+    real = httpx.AsyncClient
+    shim = type(
+        "_Httpx",
+        (),
+        {
+            "AsyncClient": lambda **kw: real(transport=httpx.MockTransport(handler), **kw),
+            "HTTPError": httpx.HTTPError,
+            "Timeout": httpx.Timeout,
+        },
+    )
+    monkeypatch.setattr("jbrain.api.brain.httpx", shim)
+    return calls
+
+
+def test_a_streamed_tts_relays_the_box_answer_as_it_comes(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _install_streaming_tts(monkeypatch)
+    resp = client.get(
+        "/api/brain/tts", params={"text": "Hello there.", "voice": "qwen3-ryan", "stream": "true"}
+    )
+    assert resp.status_code == 200
+    assert resp.content == b"RIFF" + b"\xff" * 4 + b"frames"
+    assert resp.headers["content-type"] == "audio/wav"
+    assert resp.headers["x-tts-timing"] == "stream=1"
+    (call,) = calls
+    assert call.url.path == "/tts" and call.url.params["stream"] == "1"
+    assert call.url.params["voice"] == "qwen3-ryan"
+
+
+def test_a_streamed_tts_that_fails_to_start_is_a_502(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _install_streaming_tts(monkeypatch, status=503)
+    resp = client.get(
+        "/api/brain/tts", params={"text": "Hello.", "voice": "qwen3-ryan", "stream": "1"}
+    )
+    assert resp.status_code == 502

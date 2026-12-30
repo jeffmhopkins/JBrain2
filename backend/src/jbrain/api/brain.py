@@ -24,13 +24,16 @@ import asyncio
 import base64
 import binascii
 import re
+from collections.abc import AsyncIterator
 from typing import Annotated
 
+import anyio
 import httpx
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
+from starlette.background import BackgroundTask
 
 from jbrain.api.deps import PrincipalDep, SettingsDep, owner_only
 from jbrain.api.notes import SessionMakerDep, ctx_for
@@ -163,12 +166,15 @@ async def brain_tts(
     pitch: float | None = None,
     chorus: bool | None = None,
     robot: bool | None = None,
+    stream: bool = False,
 ) -> Response:
     """Render `text` to a WAV in `voice` (a voice id from /brain/voices) via the on-box
     Kokoro and return the audio. The PWA read-aloud and the Settings "play sample" button
     both call this. Text is bounded; `lead` (silence pad, ms) and the pacing/effect controls
     `speed`/`trail` (ms)/`pitch` (semitones)/`chorus`/`robot` are clamped and passed through so a
-    multi-clip reply plays gaplessly and the owner's chosen voice effects reach the box."""
+    multi-clip reply plays gaplessly and the owner's chosen voice effects reach the box.
+    `stream` relays a Qwen3 voice's audio as the box renders it, so playback can start on the
+    first words; any other voice still comes back as one whole WAV, through the same relay."""
     base = _brain_base(request)
     if not base:
         raise HTTPException(status_code=503, detail="tts service not configured")
@@ -189,11 +195,16 @@ async def brain_tts(
     clone = vc.parse_clone_id(voice)
     if clone is not None:
         effects = _effects(lead, trail, pitch, chorus, robot)
+        if stream:
+            effects["stream"] = "1"
         return await _clone_tts(request, principal, clones, clipped, clone, effects)
     params: dict[str, str] = {"text": clipped, "voice": voice}
     if speed is not None:
         params["speed"] = str(max(0.5, min(2.0, speed)))
     params.update(_effects(lead, trail, pitch, chorus, robot))
+    if stream:
+        params["stream"] = "1"
+        return await _relay_audio(voice, "GET", f"{base}/tts", params=params)
     try:
         async with httpx.AsyncClient(timeout=30.0) as client:
             resp = await client.get(f"{base}/tts", params=params)
@@ -247,6 +258,11 @@ async def _clone_tts(
     reference = await clones.reference(ctx_for(principal), clone_id)
     if reference is None:
         raise HTTPException(status_code=404, detail="no such voice")
+    if effects.get("stream") == "1":
+        body = vc.clone_body(words, reference, npu=npu, params=effects)
+        return await _relay_audio(
+            "clone", "POST", f"{_brain_base(request)}/tts/clone", json_body=body
+        )
     try:
         resp = await vc.render_clone(
             _brain_base(request),
@@ -265,6 +281,66 @@ async def _clone_tts(
         content=resp.content,
         media_type="audio/wav",
         headers={"Cache-Control": "no-store", "X-TTS-Timing": resp.headers.get("X-TTS-Timing", "")},
+    )
+
+
+async def _relay_audio(
+    voice: str,
+    method: str,
+    url: str,
+    *,
+    params: dict[str, str] | None = None,
+    json_body: dict[str, object] | None = None,
+) -> Response:
+    """tts-stt's answer relayed as it arrives: a streamed Qwen3 render's frames reach the player
+    while the box is still writing the rest. The status is judged before any audio is sent, so a
+    failed start is still a 503 or 502 the PWA falls back on."""
+    # The read timeout is per chunk: a render that stalls this long between frames is dead.
+    client = httpx.AsyncClient(timeout=httpx.Timeout(30.0))
+    try:
+        upstream = await client.send(
+            client.build_request(method, url, params=params, json=json_body), stream=True
+        )
+    except httpx.HTTPError as exc:
+        await client.aclose()
+        log.warning("brain_tts.unreachable", voice=voice, error=type(exc).__name__)
+        raise HTTPException(status_code=503, detail="tts service unreachable") from exc
+    except BaseException:
+        # Canceled while waiting on the first frames (the player skipped): free the client.
+        with anyio.CancelScope(shield=True):
+            await client.aclose()
+        raise
+    if upstream.status_code != 200:
+        await upstream.aclose()
+        await client.aclose()
+        log.warning("brain_tts.upstream_failed", voice=voice, status=upstream.status_code)
+        raise HTTPException(status_code=502, detail="tts failed")
+
+    async def close() -> None:
+        # Shielded: a canceled request still closes, so tts-stt stops rendering for nobody.
+        with anyio.CancelScope(shield=True):
+            await upstream.aclose()
+            await client.aclose()
+
+    async def frames() -> AsyncIterator[bytes]:
+        try:
+            async for chunk in upstream.aiter_bytes():
+                yield chunk
+        except httpx.HTTPError as exc:
+            # Headers are sent: the clip just ends where the box stopped.
+            log.warning("brain_tts.stream_cut", voice=voice, error=type(exc).__name__)
+        finally:
+            await close()
+
+    # The background close covers a response whose body never started; closing twice is a no-op.
+    return StreamingResponse(
+        frames(),
+        media_type="audio/wav",
+        headers={
+            "Cache-Control": "no-store",
+            "X-TTS-Timing": upstream.headers.get("X-TTS-Timing", ""),
+        },
+        background=BackgroundTask(close),
     )
 
 

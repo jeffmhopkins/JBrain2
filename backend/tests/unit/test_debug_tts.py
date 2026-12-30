@@ -51,6 +51,12 @@ class _Speech:
         if request.url.path == "/tts/health":
             return httpx.Response(200, json={"qwen_tts": {"configured": True, "reachable": True}})
         timing = "normalize_ms=3 engine=qwen3-tts-npu qwen_ms=640 audio_s=1.5"
+        if request.url.params.get("stream") == "1":
+            # What tts-stt streams: a header whose sizes say "unknown", then the frames.
+            pcm = _wav(1.5)[44:]
+            head = _wav(1.5)[:44]
+            head = head[:4] + b"\xff" * 4 + head[8:40] + b"\xff" * 4
+            return httpx.Response(self.status, content=head + pcm, headers={"X-TTS-Timing": timing})
         return httpx.Response(self.status, content=_wav(1.5), headers={"X-TTS-Timing": timing})
 
 
@@ -107,6 +113,22 @@ def test_the_probe_renders_through_tts_and_reports_what_it_cost(rig: Any) -> Non
     assert out["free_before_gb"] == 41.0 and out["free_after_gb"] == 41.0
     assert out["transcript"] == "Hello from the box."
     assert out["wav_base64"] is None
+
+
+def test_a_streamed_probe_says_when_the_first_audio_came_and_reads_the_whole_clip(
+    rig: Any,
+) -> None:
+    client, speech, _ = rig
+    resp = client.post(
+        "/api/debug/tts/probe",
+        json={"text": "Hello.", "voice": "qwen3-ryan", "transcribe": True, "stream": True},
+    )
+    assert resp.status_code == 200, resp.text
+    out = resp.json()
+    assert speech.calls[0].url.params["stream"] == "1"
+    assert out["first_audio_s"] is not None and out["first_audio_s"] <= out["seconds"]
+    assert out["audio_s"] == 1.5, "the unknown-size header is settled before it is read"
+    assert out["transcript"] == "Hello from the box."
 
 
 def test_a_failed_render_is_a_502(rig: Any) -> None:
