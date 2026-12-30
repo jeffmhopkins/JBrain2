@@ -11,6 +11,7 @@ and the owner reads the values in the chats.
 
 from __future__ import annotations
 
+import contextlib
 import re
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any
@@ -149,9 +150,16 @@ async def debug_widgets(
     widgets, _ = _repos(request)
     request.state.debug_detail = "widgets"
     rows = await widgets.listed(owner, limit=limit)
+    paused: bool | None = None
+    store = getattr(request.app.state, "settings_store", None)
+    # A debug read that can't reach the setting still answers, with null for the unknown.
+    with contextlib.suppress(Exception):
+        paused = bool(store is not None and await store.widget_helpers_paused(owner))
     return {
         "status": "ok",
         "max_per_chat": MAX_WIDGETS_PER_CHAT,
+        # The Tasks page's Pause all helpers: true holds every helper, the widgets still run.
+        "helpers_paused": paused,
         "runner": getattr(request.app.state, "widget_runner", None) is not None,
         "widgets": [_widget(w, title, domain) for w, title, domain in rows],
     }

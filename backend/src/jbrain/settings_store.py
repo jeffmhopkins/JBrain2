@@ -204,6 +204,10 @@ LLM_LOCAL_ADMISSION_KEY = "llm_local_admission"
 # (jbrain.llm.dictation_hold), written by the api as audio arrives, read by the worker too.
 DICTATION_HOLD_KEY = "dictation_hold"
 
+# The Tasks page's *Pause all helpers* (WIDGET_HELPERS_PLAN.md §6, W3c): true holds every
+# widget's research helper, while the widgets keep running on their last result. Absent = off.
+WIDGET_HELPERS_PAUSED_KEY = "widget_helpers_paused"
+
 # The last engine switch's status — stage, outcome, reason, smoke results — written at every
 # stage so the PWA can poll a switch that outlives its HTTP request and show the last result
 # after a restart (jbrain.llm.engine_switch).
@@ -1767,6 +1771,12 @@ class SqlSettingsStore:
         clean = _sanitize_pronunciation_lexicon(lexicon)
         await self.upsert(ctx, PRONUNCIATION_LEXICON_KEY, clean)
         return clean
+
+    async def widget_helpers_paused(self, ctx: SessionContext) -> bool:
+        return await self.get(ctx, WIDGET_HELPERS_PAUSED_KEY, False) is True
+
+    async def set_widget_helpers_paused(self, ctx: SessionContext, on: bool) -> None:
+        await self.upsert(ctx, WIDGET_HELPERS_PAUSED_KEY, on)
 
     async def night_hold_names(self, ctx: SessionContext) -> frozenset[str]:
         """The served-model names jmolt's nightly hour has reserved the box for while a night is

@@ -1,6 +1,6 @@
 # Widget helpers: a widget with its own sub-agent that researches and builds for it
 
-> **Status:** In progress · **Last verified:** 2026-12-30 · **Waves:** W1✅ W2✅ (W2a✅ W2b✅ W2c✅) W3 (W3a✅ W3b✅ W3c◻️) W4◻️ W5◻️
+> **Status:** In progress · **Last verified:** 2026-12-30 · **Waves:** W1✅ W2✅ (W2a✅ W2b✅ W2c✅) W3✅ (W3a✅ W3b✅ W3c✅) W4◻️ W5◻️
 
 The owner asked on 2026-12-30: "a widget might be able to include a sub agent task... so it can
 research and do things for the widget", then for a dedicated agent to research "the best way to
@@ -388,7 +388,13 @@ In `agent` mode it can also steer what the helper reads, but the helper holds no
 - **The Controls sheet** gains a *Schedule* line and a **Helper** section: the brief, fields, last
   and next run, Pause and Delete.
 - **The Tasks page** (W3) lists schedules and helpers under their chat. It shows *N of 8* and has
-  *Pause all helpers*.
+  *Pause all helpers*. *As built in W3c:* a *Widgets* chip beside *Watching*
+  (`tasks/WidgetTasks.tsx`, `GET /api/agent/widget-tasks`), one row per widget with its
+  picture, when it runs, its helper chip and a failed run's line; a tap opens its chat. *Pause
+  all helpers* is one box setting (`widget_helpers_paused`, `POST
+  /api/agent/widget-tasks/helpers/{pause,resume}`), read in the helper's `why_not`, so no
+  helper starts, on a schedule or from *Update now*, while the widgets keep running on their last
+  result. `GET /api/debug/widgets` reports it as `helpers_paused`.
 - **Debug.** Each `GET /api/debug/widgets` item gains `schedule` and `research` blocks (state,
   why it waits, next due, last run, cited hosts, schema misses, route), documented in
   `docs/runbooks/DEBUG_ACCESS.md`. Nothing needs a shell.

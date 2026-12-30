@@ -177,3 +177,20 @@ async def test_after_downtime_the_latest_passed_slot_runs_not_the_oldest(
     # The box was down until 9:30: 9:00 is claimed (30 min late), not 7:00 (2.5 h late).
     got = await repo.claim_scheduled(owner, now=seven.replace(hour=9, minute=30), limit=50)
     assert [due for w, due in got if w.id == made.id] == [seven.replace(hour=9)]
+
+
+async def test_the_tasks_page_lists_a_scheduled_widget_only_under_its_firewall(
+    repo: WidgetRepo,  # noqa: F811
+    sessions: AgentSessionRepo,  # noqa: F811
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    pid, owner = await _owner(maker)
+    session_id, health, domain = await _chat(repo, sessions, owner, ("health",))
+    made = (await _save(repo, health, session_id, domain, name="walled-tasks")).widget
+    plain = (await _save(repo, health, session_id, domain, name="unscheduled")).widget
+    assert await repo.set_schedule(health, session_id, made.id, WEEKDAYS_7, now=NOW) is not None
+    listed = {w.id: (title, agent) for w, title, agent in await repo.standing(owner)}
+    assert made.id in listed and plain.id not in listed
+    assert listed[made.id][1]  # the chat's agent, for opening it
+    for other in (read_context(pid, ("general",)), UNSCOPED):
+        assert made.id not in {w.id for w, _, _ in await repo.standing(other)}

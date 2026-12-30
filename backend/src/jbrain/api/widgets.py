@@ -66,6 +66,8 @@ log = structlog.get_logger()
 router = APIRouter(prefix="/sessions", dependencies=[Depends(owner_only)])
 cards = APIRouter(prefix="/agent/widgets", dependencies=[Depends(owner_only)])
 watches = APIRouter(prefix="/agent/watches", dependencies=[Depends(owner_only)])
+# The Tasks page's *Widgets* view: schedules and helpers box-wide, and Pause all helpers.
+standing = APIRouter(prefix="/agent/widget-tasks", dependencies=[Depends(owner_only)])
 
 
 def _repo(request: Request) -> WidgetRepo:
@@ -940,3 +942,79 @@ async def watch_pills(
             expires_at=soonest.expires_at.isoformat(),
         )
     return out
+
+
+# --- the Tasks page's Widgets view: schedules and helpers, box-wide -------------------------
+
+
+class StandingWidgetOut(BaseModel):
+    """One widget with a schedule or a helper, under its chat: its newest picture, when it runs
+    and what its helper looks for, in the same lines its card shows."""
+
+    id: str
+    session_id: str
+    chat_title: str
+    agent: str
+    name: str
+    title: str
+    image_id: str | None = None
+    approved: bool
+    schedule: ScheduleLine | None = None
+    helper: HelperLine | None = None
+
+
+class StandingOut(BaseModel):
+    widgets: list[StandingWidgetOut]
+    # The helpers set on the box and its cap, for "3 of 8 helpers".
+    helpers: int
+    max_helpers: int
+    # Pause all helpers: the widgets keep running on their last result, and no helper starts.
+    paused: bool
+
+
+async def _standing(request: Request, ctx: SessionContext) -> StandingOut:
+    repo = _repo(request)
+    rows = await repo.standing(ctx)
+    store = getattr(request.app.state, "settings_store", None)
+    paused = bool(store is not None and await store.widget_helpers_paused(ctx))
+    return StandingOut(
+        widgets=[
+            StandingWidgetOut(
+                id=w.id,
+                session_id=w.session_id,
+                chat_title=title,
+                agent=agent,
+                name=w.name,
+                title=w.shown_title,
+                image_id=w.last_image_id,
+                approved=w.approved,
+                schedule=ScheduleLine.of(w),
+                helper=HelperLine.of(w),
+            )
+            for w, title, agent in rows
+        ],
+        helpers=await repo.helpers(ctx),
+        max_helpers=widgetresearch.MAX_HELPERS,
+        paused=paused,
+    )
+
+
+@standing.get("")
+async def widget_tasks(request: Request, principal: PrincipalDep) -> StandingOut:
+    """Every chat's scheduled widgets and widgets with helpers, for the Tasks page."""
+    return await _standing(request, ctx_for(principal))
+
+
+@standing.post("/helpers/{verb}")
+async def pause_helpers(
+    request: Request, principal: PrincipalDep, verb: Literal["pause", "resume"]
+) -> StandingOut:
+    """Pause or resume every helper at once. A run already going finishes; none starts while
+    paused, on a schedule or from Update now."""
+    store = getattr(request.app.state, "settings_store", None)
+    if store is None:
+        raise HTTPException(status_code=503, detail="this box has no settings store")
+    ctx = ctx_for(principal)
+    await store.set_widget_helpers_paused(ctx, verb == "pause")
+    log.info("widget.helpers_paused", paused=verb == "pause")
+    return await _standing(request, ctx)

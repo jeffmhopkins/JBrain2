@@ -35,6 +35,7 @@ import {
   type TaskInput,
   type TaskRun,
   type TileTracker,
+  type WidgetTasks,
   api,
 } from "../api/client";
 import { useBackLayer } from "../backLayers";
@@ -68,6 +69,7 @@ import { FutureTaskSheet } from "../tasks/FutureTaskSheet";
 import { RuleBlocks, SayIt, tidyRule } from "../tasks/TriggerRule";
 import { UpcomingSection, upcomingCount } from "../tasks/Upcoming";
 import { WatchingSection } from "../tasks/Watching";
+import { WidgetTasksSection } from "../tasks/WidgetTasks";
 import { UNGROUPED_KEY, loadCollapsed, writeCollapsed } from "../tasks/collapsed";
 import { isUnviewed, loadViewed, writeViewed } from "../tasks/viewed";
 import { TaskAttachmentsFlow, attachmentsSummary } from "./TaskAttachments";
@@ -104,6 +106,7 @@ const ALL = "all";
 const UNGROUPED = "ungrouped";
 const UPCOMING = "upcoming";
 const WATCHING = "watching";
+const WIDGETS = "widgets";
 
 function fmtAgo(iso: string): string {
   const s = Math.round((Date.now() - new Date(iso).getTime()) / 1000);
@@ -2046,6 +2049,9 @@ export function TasksScreen({
   // Every chat's open watches (WIDGETS_PLAN §7): only a count and the chats that hold them, for
   // the Watching chip. Null until read, or when the read failed, which shows no chip.
   const [watching, setWatching] = useState<{ watches: BoxWatch[]; max: number } | null>(null);
+  // Every chat's scheduled widgets and helpers (WIDGET_HELPERS_PLAN §6): null until read, or
+  // when the read failed, which shows no chip.
+  const [widgetTasks, setWidgetTasks] = useState<WidgetTasks | null>(null);
   // Saved places by id, read only once a place task is listed, to name its place on the card.
   const [placeNames, setPlaceNames] = useState<Record<string, string>>({});
   const [tileNames, setTileNames] = useState<Record<string, string>>({});
@@ -2136,16 +2142,18 @@ export function TasksScreen({
   const refresh = useCallback(async () => {
     setError(null);
     try {
-      const [t, g, b, w] = await Promise.all([
+      const [t, g, b, w, wt] = await Promise.all([
         api.tasks(),
         api.taskGroups(),
         api.futureTaskBoard().catch(() => null),
         api.boxWatches().catch(() => null),
+        api.widgetTasks().catch(() => null),
       ]);
       setTasks(t);
       setGroups(g);
       setBoard(b);
       setWatching(w);
+      setWidgetTasks(wt);
     } catch (err) {
       setError(errorMessage(err));
     }
@@ -2169,6 +2177,10 @@ export function TasksScreen({
   useEffect(() => {
     if (noWatches && filter === WATCHING) setFilter(ALL);
   }, [noWatches, filter]);
+  const noWidgetTasks = widgetTasks === null || widgetTasks.widgets.length === 0;
+  useEffect(() => {
+    if (noWidgetTasks && filter === WIDGETS) setFilter(ALL);
+  }, [noWidgetTasks, filter]);
 
   // While anything is running, re-read the list so a finished run's band lands and its Stop
   // goes away without a manual refresh.
@@ -2552,6 +2564,7 @@ export function TasksScreen({
   const hasAny = (tasks?.length ?? 0) > 0;
   const futureCount = upcomingCount(board);
   const watchCount = watching?.watches.length ?? 0;
+  const widgetTaskCount = widgetTasks?.widgets.length ?? 0;
   const upcoming = (only: boolean) =>
     board !== null && (only || futureCount > 0 || board.ran.length > 0) ? (
       <UpcomingSection
@@ -2606,7 +2619,7 @@ export function TasksScreen({
             </header>
             <EngineBanner />
 
-            {(hasAny || futureCount > 0 || watchCount > 0) && (
+            {(hasAny || futureCount > 0 || watchCount > 0 || widgetTaskCount > 0) && (
               <div className="task-chiprow" role="tablist" aria-label="Group filter">
                 <button
                   type="button"
@@ -2637,6 +2650,17 @@ export function TasksScreen({
                     onClick={() => setFilter(WATCHING)}
                   >
                     Watching <span className="task-chip-n">{watchCount}</span>
+                  </button>
+                )}
+                {widgetTaskCount > 0 && (
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={filter === WIDGETS}
+                    className={`task-chip widgets${filter === WIDGETS ? " on" : ""}`}
+                    onClick={() => setFilter(WIDGETS)}
+                  >
+                    Widgets <span className="task-chip-n">{widgetTaskCount}</span>
                   </button>
                 )}
                 {groups.map((g) => (
@@ -2693,6 +2717,16 @@ export function TasksScreen({
                   />
                 ) : (
                   <p className="muted runs-empty">No watches run on the box now.</p>
+                )
+              ) : filter === WIDGETS ? (
+                widgetTasks && widgetTasks.widgets.length > 0 ? (
+                  <WidgetTasksSection
+                    data={widgetTasks}
+                    onOpenChat={(sid, agent) => onOpenSession(sid, agent as TaskAgent)}
+                    onChanged={setWidgetTasks}
+                  />
+                ) : (
+                  <p className="muted runs-empty">No widget runs on a schedule or has a helper.</p>
                 )
               ) : !hasAny ? (
                 <>
