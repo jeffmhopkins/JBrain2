@@ -182,7 +182,7 @@ the failure surfaces in CI rather than locally.
 | `jlaunch/` | `ruff check .` · `ruff format --check .` · `pyright` · `pytest` | 88 (ruff default) |
 | `frontend/` | `npm run lint` · `npm run typecheck` · `npm run test` | — |
 
-Two consequences that have each cost a session real time:
+Consequences that have each cost a session real time:
 
 1. **`backend/` is 100 columns and every other Python package is 88.** Formatting a
    supervisor file with the backend's config, or vice versa, reformats lines CI will
