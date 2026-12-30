@@ -575,9 +575,12 @@ CATALOG: tuple[LocalModel, ...] = (
     # The Q4 weights with the Q8_0 engram table in place of the shipped IQ4_NL one (owner,
     # 2026-12-05): Unsloth measures mean KLD 0.0375 -> 0.0352 on UD-Q4_K_XL, ~6%, and BF16 no
     # better than Q8_0. A WEIGHTS BASE, never served (`serves=False`): its Pooled engine is
-    # retired (owner, 2026-12-21, Gufo-only), and Gufo's Qwen4 Q4 entry reads shard 1 and this
-    # Q8_0 engram from its folder (`weights_from`). `with_bases` / `linked_bases` install and
-    # keep it with the Gufo entry; `orphaned_bases` retires it once nothing reads it.
+    # retired (owner, 2026-12-21, Gufo-only), and Gufo's Qwen4 (v3.5) reads this Q8_0 engram from
+    # its folder (`weights_from`). Its shard 1 and F16 projector are the old build's, which
+    # nothing reads since that build was retired (2026-12-30); narrowing the base to the engram
+    # needs a sync step that removes them from a box that has them, so it is left for one.
+    # `with_bases` / `linked_bases` install and keep it with the Gufo entry; `orphaned_bases`
+    # retires it once nothing reads it.
     # GiB: shard 1 24.72 GB + the Q8_0 engram 21.76 GB + the 0.90 GB projector = 47.38 GB.
     LocalModel(
         id="qwen4-35b-a3b-q8e",
@@ -662,7 +665,7 @@ _QWEN4_GGUF_CONTEXT_LENGTH = slot_roles.QWEN4_CTX_TRAIN
 _QWEN4_V35_HF_REVISION = "b068eeccbecff93347583944ec4d42bca763b8ce"
 _GUFO_QWEN4_SIZE_GB = 55.21
 # Shard 2 (10.73 GiB) and the Q8_0 engram (20.27 GiB) are read from the files, never held
-# resident, which leaves ~23.9 GiB: shard 1 with the MTP head (23.0) and the projector (0.84).
+# resident, which leaves ~24.2 GiB: shard 1 with the MTP head (23.37) and the projector (0.84).
 _GUFO_QWEN4_FILE_BACKED_GB = 31.0
 _GUFO_QWEN4_OWN_SIZE_GB = 34.94
 # The id it was offered under beside the older build, kept so the box's stored selection,
@@ -1052,8 +1055,7 @@ def engine_models(engine: engines.Engine) -> tuple[LocalModel, ...]:
 # engine holds one model at a time, so this is a process-wide fact like the effective engine,
 # and the sync readers below (the remap, effort levels, the switch's smoke pick) must agree
 # with the async refresh that set it (GUFO_ENGINE_PLAN G7). None, or an id that is not a Gufo
-# entry, reads as the first Gufo entry (Qwen4 with the Q8 engram), the one every box served
-# before the engine had a choice.
+# entry, reads as the first Gufo entry (Qwen4).
 _gufo_selection: str | None = None
 
 

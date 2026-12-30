@@ -85,7 +85,7 @@ def _manifest(*ids: str) -> list[dict[str, object]]:
 
 def test_gufo_offers_three_models_with_qwen4_first() -> None:
     assert [m.id for m in local_catalog.engine_models(engines.GUFO)] == [Q4E, FN, FNE]
-    # No selection (every box before G7) serves what it always did.
+    # No selection serves the first Gufo entry.
     assert local_catalog.gufo_model("") == _get(Q4E)
     assert local_catalog.gufo_model("not-a-gufo-entry") == _get(Q4E)
     assert local_catalog.gufo_model(FN) == _get(FN)

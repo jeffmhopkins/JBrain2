@@ -27,6 +27,8 @@
 set -u
 
 say() { printf '\n[prune-llm] %s\n' "$*"; }
+# What the folders hold, for the log: the sync reuses this for Gufo's prompt caches.
+WHAT="${PRUNE_WHAT:-weights}"
 
 MODELS_DIR="${1:?usage: prune-local-weights.sh <models_dir> [remove-ids...]}"
 shift || true
@@ -38,7 +40,7 @@ KEEP="${KEEP:-}"
 
 # Absolute, symlink-resolved models dir — the prefix every delete must live under.
 dir_abs="$(realpath "$MODELS_DIR" 2>/dev/null || true)"
-[ -n "$dir_abs" ] && [ -d "$dir_abs" ] || { say "models dir missing — skipping prune"; exit 0; }
+[ -n "$dir_abs" ] && [ -d "$dir_abs" ] || { say "$WHAT dir missing — skipping prune"; exit 0; }
 
 for id in $REMOVE; do
   # Guard 1 — charset: reject anything but lowercase catalog-id chars (blocks "..",
@@ -70,6 +72,6 @@ for id in $REMOVE; do
   # Guard 4 — type: only an existing directory is a weights dir to delete.
   [ -d "$target_abs" ] || { say "skip (not a directory): $id"; continue; }
 
-  say "pruning weights: $id"
+  say "pruning $WHAT: $id"
   rm -rf -- "$target_abs"
 done

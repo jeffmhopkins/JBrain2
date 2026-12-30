@@ -11,6 +11,7 @@ import dataclasses
 
 import pytest
 
+from jbrain.api import llm_settings
 from jbrain.llm import local_catalog
 
 ALT_GUFO_ID = "test-gufo-alt"
@@ -36,6 +37,8 @@ def install(monkeypatch: pytest.MonkeyPatch) -> local_catalog.LocalModel:
     monkeypatch.setattr(
         local_catalog, "_BY_SERVED", {**local_catalog._BY_SERVED, alt.served_model: alt}
     )
+    # Built from the catalog at import, so the drawer can report the entry loaded.
+    monkeypatch.setitem(llm_settings._SERVED_TO_ID, alt.served_model, alt.id)
     monkeypatch.setattr(
         local_catalog,
         "REASONING_SERVED_MODELS",

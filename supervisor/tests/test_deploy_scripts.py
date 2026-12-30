@@ -511,19 +511,47 @@ def test_sync_sweeps_stale_cache_partials() -> None:
     assert "realpath" in text, "the .cache sweep must realpath-check containment"
 
 
-def test_sync_prunes_a_removed_models_prompt_cache_through_the_guarded_script() -> None:
-    # Gufo keeps a disk-tier folder of up to 32 GiB per served model in its cache
-    # volume, and nothing else removes one whose model was uninstalled or retired. The
-    # sync runs the same four-guard prune over `prompt/` in that volume, in a container
-    # that mounts only it, with no network, and never creates the volume when absent.
+def _prompt_cache_step() -> str:
     text = (DEPLOY / "local-models-sync.sh").read_text()
-    step = text[text.index("7b'.") : text.index("# 7c.")]
+    return text[text.index("7b'.") : text.index("# 7c.")]
+
+
+def test_sync_prunes_stale_prompt_caches_through_the_guarded_script() -> None:
+    # Gufo keeps a disk-tier folder of up to 32 GiB per served model in its cache
+    # volume, and nothing else removes one whose model is gone. The sync runs the same
+    # four-guard prune over every folder there, in a container that mounts only that
+    # volume and the script, with no network, and never creates the volume when absent.
+    step = _prompt_cache_step()
     assert 'docker volume inspect "$gufo_cache_volume"' in step
     assert "--network none" in step and '-e KEEP="$ids"' in step
     assert '-v "$gufo_cache_volume:/cache"' in step
     assert "prune-local-weights.sh:/prune.sh:ro" in step
-    assert 'sh /prune.sh /cache/prompt $(cat "$remove_file")' in step
     assert step.count(" -v ") == 2, "only the cache volume and the script are mounted"
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="no POSIX sh available")
+def test_the_prompt_cache_prune_keeps_only_the_kept_models(tmp_path: Path) -> None:
+    # The container's own command, run here against a scratch folder: a cache whose
+    # model is kept survives, one removed in an earlier run goes too, and a missing
+    # folder is not an error.
+    step = _prompt_cache_step()
+    inner = step[step.index("sh -c '") + len("sh -c '") :]
+    inner = inner[: inner.index("'")]
+    prompt = tmp_path / "prompt"
+    for name in ("kept-model", "gone-model", "older-gone"):
+        (prompt / name).mkdir(parents=True)
+        (prompt / name / "entry").write_text("x")
+    script = inner.replace("/cache/prompt", str(prompt)).replace(
+        "/prune.sh", str(DEPLOY / "prune-local-weights.sh")
+    )
+    env = {"PATH": os.environ["PATH"], "KEEP": "base kept-model", "PRUNE_WHAT": "cache"}
+    out = subprocess.run(
+        ["sh", "-c", script], env=env, capture_output=True, text=True, check=True
+    )
+    assert sorted(p.name for p in prompt.iterdir()) == ["kept-model"]
+    assert "pruning cache: gone-model" in out.stdout
+    missing = script.replace(str(prompt), str(tmp_path / "absent"))
+    subprocess.run(["sh", "-c", missing], env=env, check=True, capture_output=True)
 
 
 @pytest.mark.skipif(shutil.which("sh") is None, reason="no POSIX sh available")
