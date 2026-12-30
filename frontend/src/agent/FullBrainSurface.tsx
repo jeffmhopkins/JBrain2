@@ -4212,12 +4212,13 @@ function askState(
   send: (text: string) => void,
   sendCard: (text: string, answer: CardAnswer) => void,
 ): CoderAskState | null {
-  // The pronunciation picker's "More like B" chips answer the same way the Coder's ask does, and
-  // a refused future task's *Just remind me* sends the owner's ask for a plain reminder, and a
-  // widget's Allow sends his reply so Dave carries on.
+  // The pronunciation picker's "More like B" chips and a new puppet's Try again answer the same
+  // way the Coder's ask does, and a refused future task's *Just remind me* sends the owner's
+  // ask for a plain reminder, and a widget's Allow sends his reply so Dave carries on.
   const asks = (v: { view: string }) =>
     v.view === "coder_ask" ||
     v.view === "pronunciation_picker" ||
+    v.view === "puppet_draft" ||
     v.view === "future_task" ||
     v.view === "widget_approval";
   if (m.role !== "assistant" || !m.views.some(asks)) return null;

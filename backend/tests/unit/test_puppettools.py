@@ -198,3 +198,40 @@ async def test_a_limit_hit_while_drawing_saves_nothing() -> None:
 def test_without_a_model_only_the_list_is_offered() -> None:
     tools, _ = _tools(None)
     assert set(tools) == {"puppets"} and set(_tools(_Router(_answer()))[0]) == OPTIONAL_PUPPET_TOOLS
+
+
+async def test_the_cast_card_shows_only_when_asked_and_carries_ids_alone() -> None:
+    tools, repo = _tools()
+    kept = repo.add("Kelp", kept=True)
+    draft = repo.add("Drafty", kept=False)
+    quiet = await tools["puppets"]({}, _ctx())
+    assert isinstance(quiet, ToolOutput) and quiet.view is None
+    shown = await tools["puppets"]({"show": True, "drafts": True}, _ctx())
+    assert isinstance(shown, ToolOutput) and shown.view is not None
+    assert shown.view.view == "puppet_cast"
+    # Ids only: the card reads each puppet fresh, so nothing of a rig rides in the chat.
+    assert shown.view.data == {"ids": ["tom", "scout", kept, draft], "focus": None}
+    one = await tools["puppets"]({"puppet_id": kept, "show": True}, _ctx())
+    assert isinstance(one, ToolOutput) and one.view is not None
+    assert one.view.data == {"ids": [kept], "focus": kept}
+    assert (await tools["puppets"]({"puppet_id": "tom"}, _ctx())).view is None  # type: ignore[union-attr]
+
+
+async def test_a_new_drawing_shows_talking_unless_asked_not_to() -> None:
+    tools, repo = _tools(_Router(_answer(), _answer()))
+    out = await tools["generate_puppet"]({"words": "  a kettle captain "}, _ctx())
+    assert isinstance(out, ToolOutput) and out.view is not None
+    (key,) = repo.rows
+    assert out.view.view == "puppet_draft"
+    assert out.view.data == {"id": key, "words": "a kettle captain"}
+    assert "Keep and Try again" in str(out)
+    quiet = await tools["generate_puppet"]({"words": "a kettle captain", "show": False}, _ctx())
+    assert isinstance(quiet, ToolOutput) and quiet.view is None
+    assert "Ask the owner whether to keep it" in str(quiet)
+
+
+async def test_a_refined_drawing_keeps_its_base_for_try_again() -> None:
+    tools, _ = _tools(_Router(_answer()))
+    out = await tools["generate_puppet"]({"words": "green beard", "start_from": "tom"}, _ctx())
+    assert isinstance(out, ToolOutput) and out.view is not None
+    assert out.view.data["start_from"] == "tom"

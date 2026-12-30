@@ -3,11 +3,11 @@
 // one you want, then Keep or Try again. Under the puppet, a line to make it say, so how a
 // puppet talks is checked here before a video spends minutes rendering it.
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, type Puppet, type PuppetSaid, api } from "../api/client";
 import { Sheet } from "../components/Sheet";
 import { CheckIcon, LockIcon, PlayIcon, RefreshIcon, StopIcon, ZapIcon } from "../components/icons";
-import { mountPuppet } from "../puppets/puppet";
+import { PuppetStage, Thumb } from "../puppets/PuppetStage";
 import "./puppets.css";
 
 const POLL_MS = 1500;
@@ -22,70 +22,6 @@ function errorText(err: unknown, fallback: string): string {
   // The box answers in short lowercase phrases; on screen each is a sentence.
   const m = err.message.trim();
   return `${m.charAt(0).toUpperCase()}${m.slice(1)}${/[.!?]$/.test(m) ? "" : "."}`;
-}
-
-const REDUCED =
-  typeof window !== "undefined" && typeof window.matchMedia === "function"
-    ? () => window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    : () => false;
-
-/** One puppet, inlined and driven by the renderer's own driver. While `said` plays, its mouth
- *  follows the line's cues off the audio's clock; otherwise it idles, blinking. */
-function PuppetStage({
-  puppet,
-  said,
-  audio,
-}: {
-  puppet: Puppet;
-  said: PuppetSaid | null;
-  audio: HTMLAudioElement | null;
-}) {
-  const host = useRef<HTMLDivElement>(null);
-
-  useLayoutEffect(() => {
-    const el = host.current;
-    if (!el) return;
-    // A fresh copy on every mount: the driver rewrites the mouth's insides as it draws.
-    el.innerHTML = puppet.svg;
-    if (!puppet.svg) return;
-    const draw = mountPuppet(puppet, puppet.key, said);
-    if (!draw) return;
-    // Reduced motion keeps the puppet still while idle; talking is the point, so it stays.
-    if (!said && REDUCED()) {
-      draw(0);
-      return;
-    }
-    const begun = performance.now();
-    let frame = 0;
-    const tick = () => {
-      // The idle clock wraps where the driver's blink schedule ends.
-      const t = said && audio ? audio.currentTime : ((performance.now() - begun) / 1000) % 900;
-      draw(t);
-      frame = requestAnimationFrame(tick);
-    };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [puppet, said, audio]);
-
-  if (!puppet.svg) {
-    return (
-      <p className="muted pup-empty">This puppet's drawing no longer passes the box's checks.</p>
-    );
-  }
-  return <div className="pup-svg" ref={host} role="img" aria-label={puppet.name} />;
-}
-
-/** A still of a puppet for the Saved strip, under its own key so it never shares an id with
- *  the preview above it. */
-function Thumb({ puppet }: { puppet: Puppet }) {
-  const host = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const el = host.current;
-    if (!el) return;
-    el.innerHTML = puppet.thumb;
-    mountPuppet(puppet, `${puppet.key}t`, null)?.(0);
-  }, [puppet]);
-  return <div className="pup-svg" ref={host} />;
 }
 
 export function PuppetsScreen() {

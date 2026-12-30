@@ -11445,6 +11445,11 @@ export const api = {
     return (await response.json()) as PuppetList;
   },
 
+  async puppet(id: string): Promise<Puppet> {
+    const response = await request(`/api/puppets/${encodeURIComponent(id)}`);
+    return (await response.json()) as Puppet;
+  },
+
   /** Start drawing a puppet from words (refining `startFrom` when given); poll the job. */
   async puppetGenerate(words: string, startFrom?: string): Promise<PuppetJob> {
     const response = await request(

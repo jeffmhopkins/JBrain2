@@ -209,3 +209,25 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* The chat's puppet cards (agent/views/puppetCard.tsx): the screen's parts in a chat-width
+   card, the stage kept short so a card never fills the phone. */
+.pup-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+}
+.pup-card-stage {
+  aspect-ratio: auto;
+  height: 220px;
+}
+.pup-card .pup-name {
+  font-size: var(--fs-body);
+}
+.pup-card-note {
+  margin: 0;
+  font-size: var(--fs-secondary);
+}

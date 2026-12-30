@@ -1,6 +1,6 @@
 # Talking puppets — build plan
 
-> **Status:** In progress · **Last verified:** 2026-12-29 (P3: the Puppets screen) · **Waves:** P0✅ P1✅ P2🟡 P3✅ P4◻️
+> **Status:** In progress · **Last verified:** 2026-12-30 (the puppet cards in the chat) · **Waves:** P0✅ P1✅ P2🟡 P3✅ P4◻️
 
 The owner wants a character that speaks the owner's narration in the videos Jerv makes, and asked
 for a puppet look over a lifelike talking head (2026-12-29: "a puppet might be the best
@@ -151,10 +151,12 @@ a test until the owner has tried it.
   `generate_puppet` is the generator above. It saves its drawing as a draft and hands back
   the draft's id and details, so Jerv can use it in a video at once. Its drawing shares the
   screen's one-at-a-time hold on the model (`puppet_gen.claim`, `DrawBusy`). A draft goes a
-  day after it was drawn, so `puppets keep=true` keeps one when the owner says to: until P3's
-  screen it is the only no-terminal way to keep one (rule 10). Both return data only
-  for now. When P3 gives them cards (a small picker, and the new puppet talking with Keep and
-  Try again), each gains `show`, with `show=false` still data only, per the project rule.
+  day after it was drawn, so `puppets keep=true` keeps one when the owner says to, as do the
+  card's Keep and the Puppets screen. Each has `show`: `puppets show=true` posts the cast as
+  the `puppet_cast` card (a stage and a strip that talk on a tap; default false), and
+  `generate_puppet` posts the drawing talking as `puppet_draft`, with Keep and Try again
+  (default true, since the owner asked to see a new character). `show=false` is data only,
+  per the project rule.
   Both go to Jerv, not to the panel or GrowBot personas, and only where videos are made.
 - **In videos.** `make_video`'s slideshow, parallax and chart_story recipes (the ones that play
   narration; a title card plays none) take

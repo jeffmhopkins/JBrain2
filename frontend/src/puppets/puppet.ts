@@ -58,3 +58,24 @@ export function mountPuppet(
     return null;
   }
 }
+
+/** `svg`, fenced on the box under `from`, with every id and reference under `to` instead.
+ *  The box writes a part's id only as `id="<key>-…"` and refers to one only as
+ *  `url(#<key>-…)` or `href="#<key>-…"`, with any other text escaped, so these three forms
+ *  and the root's id are the whole of it. */
+export function rekey(svg: string, from: string, to: string): string {
+  return svg
+    .replaceAll(`id="${from}-`, `id="${to}-`)
+    .replaceAll(`url(#${from}-`, `url(#${to}-`)
+    .replaceAll(`href="#${from}-`, `href="#${to}-`)
+    .replace(`id="${from}"`, `id="${to}"`);
+}
+
+let made = 0;
+
+/** A key no other drawing on the page has, for a stage that may share the page with another
+ *  of the same puppet. */
+export function freshKey(key: string): string {
+  made += 1;
+  return `${key}c${made}`;
+}
