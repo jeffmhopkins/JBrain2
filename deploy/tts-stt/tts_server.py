@@ -438,27 +438,53 @@ def _qwen_pcm(
         print(f"[tts] stream failed for {model}/{speaker}: {type(exc).__name__}", file=sys.stderr)
         return None
     phases["first_ms"] = _ms_since(started)
+    return _PcmStream(resp, first, f"{model}/{speaker}", len(text), started, phases)
 
-    def frames() -> Iterator[bytes]:
-        total = len(first)
+
+# A streamed render stops after this long whatever Gufo is doing: its reads each have a timeout,
+# but a render that trickled could otherwise hold the request open without end.
+_STREAM_MAX_S = 180.0
+
+
+class _PcmStream:
+    """Gufo's frames, read as they are asked for. `close()` frees the Gufo request even when the
+    frames were never read (a listener gone before the first write), which a generator's own
+    `finally` cannot do, and logs the render's timing once."""
+
+    def __init__(
+        self, resp: Any, first: bytes, label: str, chars: int, started: float,
+        phases: dict[str, str],
+    ) -> None:
+        self._resp, self._first, self._label = resp, first, label
+        self._chars, self._started, self._phases = chars, started, phases
+        self._total = len(first)
+        self._closed = False
+
+    def __iter__(self) -> Iterator[bytes]:
         try:
-            yield first
-            while total <= _QWEN_MAX_BYTES:
-                chunk = resp.read1(_STREAM_READ)
+            yield self._first
+            while self._total <= _QWEN_MAX_BYTES:
+                if time.monotonic() - self._started > _STREAM_MAX_S:
+                    raise TimeoutError("render ran too long")
+                chunk = self._resp.read1(_STREAM_READ)
                 if not chunk:
                     break
-                total += len(chunk)
+                self._total += len(chunk)
                 yield chunk
         except Exception as exc:  # noqa: BLE001 — the clip ends where Gufo stopped
-            print(f"[tts] stream cut for {model}/{speaker}: {type(exc).__name__}", file=sys.stderr)
+            print(f"[tts] stream cut for {self._label}: {type(exc).__name__}", file=sys.stderr)
         finally:
-            resp.close()
-            phases["qwen_ms"] = _ms_since(started)
-            phases["audio_s"] = round(total / 2 / QWEN_PCM_RATE, 2)
-            print(f"[tts] timing {model}/{speaker} chars={len(text)} {_timing_header()}",
-                  file=sys.stderr)
+            self.close()
 
-    return frames()
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        self._resp.close()
+        self._phases["qwen_ms"] = _ms_since(self._started)
+        self._phases["audio_s"] = round(self._total / 2 / QWEN_PCM_RATE, 2)
+        timing = " ".join(f"{k}={v}" for k, v in self._phases.items())
+        print(f"[tts] timing {self._label} chars={self._chars} {timing}", file=sys.stderr)
 
 
 def stream_wav_header(rate: int) -> bytes:
@@ -1770,14 +1796,17 @@ class Handler(BaseHTTPRequestHandler):
         def silence(ms: int) -> bytes:
             return b"\x00\x00" * int(QWEN_PCM_RATE * max(ms, 0) / 1000)
 
-        self.send_response(200)
-        self.send_header("Content-Type", "audio/wav")
-        self.send_header("Transfer-Encoding", "chunked")
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("X-TTS-Timing", _timing_header())
-        self.end_headers()
         sent = 0
         try:
+            # A listener that stops reading must not hold this thread and Gufo's render forever.
+            self.connection.settimeout(QWEN_TIMEOUT_S)
+            self.send_response(200)
+            self.send_header("Content-Type", "audio/wav")
+            self.send_header("Transfer-Encoding", "chunked")
+            self.send_header("Cache-Control", "no-store")
+            # Sent before the render ends: it carries `first_ms`; the whole line is logged.
+            self.send_header("X-TTS-Timing", _timing_header())
+            self.end_headers()
             chunk(stream_wav_header(QWEN_PCM_RATE) + silence(lead_ms))
             for data in pcm:
                 chunk(data)
@@ -1786,8 +1815,8 @@ class Handler(BaseHTTPRequestHandler):
             chunk(b"\x00" * (sent % 2) + silence(trail_ms))
             self.wfile.write(b"0\r\n\r\n")
             self.wfile.flush()
-        except (BrokenPipeError, ConnectionResetError):
-            # The listener stopped (a skip, a closed page): stop rendering for nobody.
+        except OSError:
+            # The listener stopped or stalled (a skip, a closed page): stop rendering for nobody.
             self.close_connection = True
         finally:
             close = getattr(pcm, "close", None)

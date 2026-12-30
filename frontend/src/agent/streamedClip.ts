@@ -11,16 +11,32 @@ export interface ClipPlayer {
   pause(): void;
 }
 
-// One context for the page: a phone allows only a few, and clips play one at a time.
+// One context for the page: a phone allows only a few, and clips play one at a time. It runs
+// at the box's rate, so a stretch isn't resampled on its own and can't click at its edges.
+const BOX_RATE = 24000;
 let shared: AudioContext | null = null;
+// A tap has asked the context to start: from then on it may run without one.
+let unlocked = false;
 function context(): AudioContext {
-  shared ??= new AudioContext();
+  if (!shared) {
+    try {
+      shared = new AudioContext({ sampleRate: BOX_RATE });
+    } catch {
+      shared = new AudioContext();
+    }
+  }
   return shared;
 }
 
 // Stretches shorter than this wait for more, so a run of tiny network reads doesn't become
 // hundreds of buffers; the stream's end flushes whatever is left.
-const MIN_FRAMES = 2048;
+const MIN_FRAMES = 4800;
+// What is held before the first stretch plays: a render that briefly falls behind then eats
+// into this instead of into the speech.
+const START_FRAMES = BOX_RATE * 0.3;
+// How long play() waits for the context to start: a page that may not start sound leaves
+// resume() pending forever rather than refusing.
+const RESUME_WAIT_MS = 1500;
 // Lead time for a stretch scheduled from silence: a stretch started "now" clicks in late.
 const START_S = 0.03;
 const UNKNOWN = 0xffffffff;
@@ -77,6 +93,7 @@ export class StreamedClip implements ClipPlayer {
   private nextAt = 0;
   private scheduledFrames = 0;
   private started = false;
+  private held = false;
   private done = false;
   private stopped = false;
   private ended = false;
@@ -171,7 +188,8 @@ export class StreamedClip implements ClipPlayer {
   private flush(all: boolean): void {
     const format = this.format;
     if (!format || !this.started || this.stopped || !this.pendingFrames) return;
-    if (!all && this.pendingFrames < MIN_FRAMES) return;
+    const want = this.scheduledFrames ? MIN_FRAMES : START_FRAMES;
+    if (!all && this.pendingFrames < want) return;
     const ctx = context();
     const frames = this.pendingFrames;
     const buffer = ctx.createBuffer(format.channels, frames, format.rate);
@@ -213,11 +231,21 @@ export class StreamedClip implements ClipPlayer {
   async play(): Promise<void> {
     if (this.stopped) throw new Error("stopped");
     const ctx = context();
-    if (ctx.state !== "running") await ctx.resume();
-    // A page that may not start sound yet leaves it suspended: refused, as <audio> refuses.
+    if (ctx.state !== "running") {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        ctx.resume(),
+        new Promise<void>((r) => {
+          timer = setTimeout(r, RESUME_WAIT_MS);
+        }),
+      ]).finally(() => clearTimeout(timer));
+    }
+    // Refused, as <audio> refuses a play() the page may not make.
     if (ctx.state !== "running") throw new Error("audio not allowed");
+    this.held = false;
     if (!this.started) {
       this.started = true;
+      // Whatever has arrived plays now: the first stretch was held back only while waiting.
       this.flush(true);
       this.maybeEnd();
     }
@@ -226,13 +254,18 @@ export class StreamedClip implements ClipPlayer {
   /** Holds the clip where it is; play() carries on from there. Clips play one at a time, so
    * holding the page's context holds only this one. */
   pause(): void {
+    if (this.stopped || !this.started) return;
+    this.held = true;
     if (shared && shared.state === "running") void shared.suspend();
   }
 
-  /** Ends it for good: no more audio, no `onended`, and the box stops rendering for nobody. */
+  /** Ends it for good: no more audio, no `onended`, and the box stops rendering for nobody.
+   * A clip held paused gives the context back running, so the next clip needs no tap. */
   stop(): void {
     if (this.stopped) return;
     this.stopped = true;
+    if (this.held && shared && shared.state === "suspended") void shared.resume();
+    this.held = false;
     this.abort.abort();
     for (const source of this.sources) {
       source.onended = null;
@@ -253,10 +286,22 @@ export class StreamedClip implements ClipPlayer {
 export function primeStream(): void {
   if (!canStream()) return;
   try {
+    // On an iPhone Web Audio follows the ring switch unless the page says it plays media, as
+    // <audio> does; without it a phone on silent would read Qwen3 voices to no one.
+    const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+    if (session && session.type === "auto") session.type = "playback";
     void context().resume();
+    unlocked = true;
   } catch {
     /* no audio device: clips fall back as any failed render does */
   }
+}
+
+/** Whether a clip may stream now: the page can, and a tap has let its context start. Before
+ * that (an answer read out with no tap yet), clips take the whole-WAV path, which <audio>
+ * plays under the same rules it always has. */
+export function streamReady(): boolean {
+  return canStream() && (unlocked || shared?.state === "running");
 }
 
 /** Whether this page can play a streamed clip (Web Audio and a readable fetch body). */

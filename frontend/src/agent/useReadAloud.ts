@@ -24,7 +24,7 @@ import { isQwenVoice } from "../voices";
 import { applyPronunciation } from "./pronounce";
 import { onReadAloudSettings } from "./readAloudBus";
 import { chunkStream, engineForVoice, readingProfile, speakable } from "./speakable.js";
-import { type ClipPlayer, StreamedClip, canStream, primeStream } from "./streamedClip";
+import { type ClipPlayer, StreamedClip, primeStream, streamReady } from "./streamedClip";
 
 type ReadAloudEngine = "piper" | "native";
 
@@ -379,9 +379,11 @@ export function useReadAloud(): ReadAloud {
         resolve();
       };
       const wrapped = () => {
-        if (audioRef.current) {
+        const current = audioRef.current;
+        if (current) {
           try {
-            audioRef.current.pause();
+            // A stream ends outright (finish stops it): pausing would hold the page's context.
+            if (!(current instanceof StreamedClip)) current.pause();
           } catch {
             /* already torn down */
           }
@@ -455,15 +457,19 @@ export function useReadAloud(): ReadAloud {
       const voice = answerVoiceRef.current;
       // A Qwen3 voice plays as it renders, so the first words don't wait out the whole clip;
       // the deadline below then bounds the wait for the first audio, not the whole render.
-      const streams = canStream() && isQwenVoice(voice) && !fx.pitch && !fx.chorus && !fx.robot;
+      const streams = streamReady() && isQwenVoice(voice) && !fx.pitch && !fx.chorus && !fx.robot;
       let streamed: StreamedClip | null = null;
       const render: Promise<Blob | StreamedClip> = streams
         ? (() => {
+            // The owner's settings ride along as on the whole-clip path, so the box's defaults
+            // never stand in for them, and a Kokoro stand-in still reads at their speed.
             const clip = api.brainTtsStream(
               voice,
               item.text,
               item.first ? undefined : 0,
+              fx.speed * (paceRef.current.speed ?? 1),
               paceRef.current.trail,
+              { pitch: fx.pitch, chorus: fx.chorus, robot: fx.robot },
             );
             streamed = clip;
             return clip.ready.then(

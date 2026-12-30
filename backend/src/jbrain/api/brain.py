@@ -27,11 +27,13 @@ import re
 from collections.abc import AsyncIterator
 from typing import Annotated
 
+import anyio
 import httpx
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
+from starlette.background import BackgroundTask
 
 from jbrain.api.deps import PrincipalDep, SettingsDep, owner_only
 from jbrain.api.notes import SessionMakerDep, ctx_for
@@ -301,13 +303,24 @@ async def _relay_audio(
         )
     except httpx.HTTPError as exc:
         await client.aclose()
-        log.warning("brain_tts.unreachable", voice=voice, error=str(exc))
+        log.warning("brain_tts.unreachable", voice=voice, error=type(exc).__name__)
         raise HTTPException(status_code=503, detail="tts service unreachable") from exc
+    except BaseException:
+        # Canceled while waiting on the first frames (the player skipped): free the client.
+        with anyio.CancelScope(shield=True):
+            await client.aclose()
+        raise
     if upstream.status_code != 200:
         await upstream.aclose()
         await client.aclose()
         log.warning("brain_tts.upstream_failed", voice=voice, status=upstream.status_code)
         raise HTTPException(status_code=502, detail="tts failed")
+
+    async def close() -> None:
+        # Shielded: a canceled request still closes, so tts-stt stops rendering for nobody.
+        with anyio.CancelScope(shield=True):
+            await upstream.aclose()
+            await client.aclose()
 
     async def frames() -> AsyncIterator[bytes]:
         try:
@@ -317,9 +330,9 @@ async def _relay_audio(
             # Headers are sent: the clip just ends where the box stopped.
             log.warning("brain_tts.stream_cut", voice=voice, error=type(exc).__name__)
         finally:
-            await upstream.aclose()
-            await client.aclose()
+            await close()
 
+    # The background close covers a response whose body never started; closing twice is a no-op.
     return StreamingResponse(
         frames(),
         media_type="audio/wav",
@@ -327,6 +340,7 @@ async def _relay_audio(
             "Cache-Control": "no-store",
             "X-TTS-Timing": upstream.headers.get("X-TTS-Timing", ""),
         },
+        background=BackgroundTask(close),
     )
 
 

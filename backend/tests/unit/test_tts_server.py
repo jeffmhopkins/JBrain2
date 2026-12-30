@@ -1489,6 +1489,18 @@ def test_a_streamed_qwen_voice_answers_gufos_pcm_as_it_comes(
     assert _FakeKokoro.last_create == {}, "Kokoro never ran"
 
 
+def test_a_stream_never_read_still_frees_the_gufo_request(
+    kokoro_server: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A listener gone before the first write: close() alone must end Gufo's render."""
+    _fake_gufo_tts(kokoro_server, monkeypatch)
+    out = kokoro_server.tts_render("Hello there.", "qwen3-ryan", stream=True)
+    resp = out._resp
+    out.close()
+    assert resp.closed
+    out.close()  # twice is harmless
+
+
 def test_an_effect_or_a_kokoro_voice_never_streams(
     kokoro_server: types.ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:

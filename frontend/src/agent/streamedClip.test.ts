@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { StreamedClip, canStream, readWavHeader } from "./streamedClip";
+import { StreamedClip, canStream, primeStream, readWavHeader, streamReady } from "./streamedClip";
 
 // A stand-in Web Audio: records what is scheduled, and lets a test end a stretch by hand.
 class FakeSource {
@@ -30,6 +30,10 @@ class FakeBuffer {
 }
 const sources: FakeSource[] = [];
 class FakeContext {
+  static last: FakeContext | null = null;
+  constructor() {
+    FakeContext.last = this;
+  }
   state = "suspended";
   currentTime = 0;
   destination = {};
@@ -117,8 +121,14 @@ describe("readWavHeader", () => {
 });
 
 describe("StreamedClip", () => {
-  it("plays the frames as they come, split anywhere, and ends after the last", async () => {
+  it("streams only once a tap has let the page's sound start", () => {
     expect(canStream()).toBe(true);
+    expect(streamReady()).toBe(false);
+    primeStream();
+    expect(streamReady()).toBe(true);
+  });
+
+  it("plays the frames as they come, split anywhere, and ends after the last", async () => {
     const samples = Array.from({ length: 3000 }, (_, i) => (i % 2 ? 16384 : -16384));
     const all = new Uint8Array([...header(24000), ...pcm(samples)]);
     // Cut inside the header and inside a sample.
@@ -191,5 +201,27 @@ describe("StreamedClip", () => {
     await flush();
     expect(sources.length).toBe(played);
     expect(ended).not.toHaveBeenCalled();
+  });
+  it("gives the context back running when a paused clip is stopped; stop alone never holds it", async () => {
+    const make = () =>
+      new StreamedClip(async () =>
+        body([new Uint8Array([...header(24000), ...pcm(Array(9000).fill(3))])]),
+      );
+    const a = make();
+    await a.ready;
+    await a.play();
+    const ctx = FakeContext.last as FakeContext;
+    a.pause();
+    await flush();
+    expect(ctx.state).toBe("suspended");
+    a.stop();
+    await flush();
+    expect(ctx.state).toBe("running");
+    const b = make();
+    await b.ready;
+    await b.play();
+    b.stop();
+    await flush();
+    expect(ctx.state).toBe("running");
   });
 });

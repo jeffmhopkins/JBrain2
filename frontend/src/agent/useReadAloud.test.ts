@@ -744,7 +744,11 @@ describe("useReadAloud streamed Qwen3 voices", () => {
     await act(async () => result.current.toggle("a", "Hello there."));
     await waitFor(() => expect(started.length).toBeGreaterThan(0));
     // A prose turn: the lead on the first clip, and the story beat after it.
-    expect(brainTtsStream).toHaveBeenCalledWith("qwen3-ryan", "Hello there.", undefined, 220);
+    expect(brainTtsStream).toHaveBeenCalledWith("qwen3-ryan", "Hello there.", undefined, 0.9, 220, {
+      pitch: 0,
+      chorus: false,
+      robot: false,
+    });
     expect(brainTts).not.toHaveBeenCalled();
     expect(audios).toHaveLength(0);
     expect(result.current.playing).toBe("a");
