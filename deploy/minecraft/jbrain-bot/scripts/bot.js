@@ -436,7 +436,9 @@ const mineTask = (b, tick, kind, planOf) => {
       const got = n - (before.get(k) ?? 0);
       if (got > 0 && Object.keys(picked).length < 8) picked[k.replace(/^minecraft:/, "")] = got;
     }
-    const reached = kind === "mine_to" ? { reached: s.i >= moves.length } : {};
+    // The block is gone once its spot is open, even if the step into it was cut short.
+    const last = moves.at(-1)?.to;
+    const reached = kind === "mine_to" ? { reached: s.i >= moves.length || (last && R.passable(idAt(last))) } : {};
     return [status, { outcome, broken: s.broken, ores: [...s.ores.values()], picked, at: at(b), ...reached }];
   };
   const goHome = (b, tick, why) => {
@@ -496,6 +498,13 @@ const mineTask = (b, tick, kind, planOf) => {
       }
       const next = m.dig.find((l) => !R.passable(idAt(l)));
       if (next) {
+        // Over the bot's own head (a stair up's head room), sand or gravel on top would
+        // fall onto it once this block is gone.
+        const here = s.i > 0 ? moves[s.i - 1].to : origin;
+        if (next.x === here.x && next.z === here.z && next.y > here.y && R.falls(idAt({ ...next, y: next.y + 1 }))) {
+          goHome(b, tick, "sand or gravel is over the head room");
+          return null;
+        }
         const why = mineBlocked(b, next);
         if (why) {
           goHome(b, tick, why);

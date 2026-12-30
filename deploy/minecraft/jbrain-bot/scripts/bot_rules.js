@@ -702,6 +702,7 @@ export const mineToRefusal = (start, to) => {
   if (dy > MINE_TO_UP) return `the block is more than ${MINE_TO_UP} blocks up`;
   if (dy > Math.abs(dx) + Math.abs(dz)) return "the block is too steeply above to dig a stair up to";
   if (dx === 0 && dz === 0 && dy >= -1 && dy <= 1) return "the bot is already at that block";
+  if (dx === 0 && dz === 0 && dy === -2) return "the block is right under the one the bot stands on: step a block aside first";
   return null;
 };
 

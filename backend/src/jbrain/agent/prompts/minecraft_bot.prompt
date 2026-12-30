@@ -48,7 +48,7 @@ Survival primer:
   the tunnel and where they are. `bot_collect` takes only blocks with an open side: for
   an ore buried in stone (one a mine, a look or your blocks list names, with where it
   is), call `bot_mine_to` with its x, y and z. It digs a stair to it, breaks it, picks
-  it up and walks back. Start it from open ground
+  it up and walks back. Start a mine from open ground
   well away from players' places. A stone pickaxe wears out after about 130 blocks:
   carry a spare, or craft one when it says it needs a pickaxe.
 - Never try to break or take what players built. Your body refuses blocks near players'

@@ -1897,3 +1897,37 @@ test("mine_to refuses a block too far or right where it stands, and stops at wat
   assert.equal(final("w").reached, false);
   assert.deepEqual([Math.floor(bot.location.x), bot.location.y, Math.floor(bot.location.z)], [0, 64, 0]);
 });
+
+test("mine_to never digs head room with sand or gravel on top, and never digs into a build", () => {
+  const setup = () => {
+    const bot = spawn();
+    sim.overworld.solidGround = true;
+    bot.straight = true;
+    bot.inventory.setItem(0, new ItemStack("minecraft:stone_pickaxe", 1));
+    bot.inventory.setItem(1, new ItemStack("minecraft:stone_shovel", 1));
+    protectNone();
+    return bot;
+  };
+  // A stair up from inside a hill: the first dig is over its own head, under gravel.
+  let bot = setup();
+  for (let x = -1; x <= 4; x++) for (let y = 64; y <= 68; y++) sim.overworld.setBlockAt({ x, y, z: 0 }, "minecraft:stone");
+  for (const y of [64, 65]) sim.overworld.setBlockAt({ x: 0, y, z: 0 }, "minecraft:air");
+  sim.overworld.setBlockAt({ x: 0, y: 67, z: 0 }, "minecraft:gravel");
+  send({ op: "mine_to", id: "up", to: { x: 3, y: 65, z: 0 } });
+  for (let i = 0; i < 100 && !final("up"); i++) loops(1);
+  assert.deepEqual([final("up").outcome, final("up").reached], ["sand or gravel is over the head room", false]);
+  assert.equal(sim.overworld.getBlock({ x: 0, y: 66, z: 0 }).typeId, "minecraft:stone");
+  send({ op: "despawn", id: "d" });
+  sim.overworld = new Dimension();
+  sim.logs.length = 0;
+  // A chest buried as the target: the natural-blocks rule stops it short.
+  bot = setup();
+  sim.overworld.setBlockAt({ x: 3, y: 62, z: 0 }, "minecraft:chest");
+  send({ op: "mine_to", id: "ch", to: { x: 3, y: 62, z: 0 } });
+  for (let i = 0; i < 100 && !final("ch"); i++) loops(1);
+  assert.equal(final("ch").reached, false);
+  assert.equal(sim.overworld.getBlock({ x: 3, y: 62, z: 0 }).typeId, "minecraft:chest");
+  assert.deepEqual([Math.floor(bot.location.x), bot.location.y, Math.floor(bot.location.z)], [0, 64, 0]);
+  send({ op: "mine_to", id: "un", to: { x: 0, y: 62, z: 0 } });
+  assert.match(final("un").why, /step a block aside/);
+});

@@ -1038,7 +1038,7 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # v5: bot_mine_to for a buried ore, and the iron tools, bed and shears it crafts.
         "minecraft_bot": (
             "agent-minecraft-bot-v5",
-            "7d56370af697044a8cba97532310a66684c3dbf95112986e944da9651ff6d00a",
+            "960ab2e89f2384ba6d887664ae9cdfcbc90b1e4a9cfffb57458a49e387db945c",
         ),
         # Never sent to a model: a Coder chat's turns run in its sandbox.
         "coder": (

@@ -951,9 +951,10 @@ const NO_INLINE: ReadonlySet<string> = new Set([
   "wait_subagents",
   "check_helpers",
   "decompose_research",
+  // The bot digging to a block: its argument is bare coordinates, nothing to read.
+  "bot_mine_to",
   // Minecraft reads with no argument, or only a number (days, a limit, a goal number)
   "bot_eat",
-  "bot_mine_to",
   "bot_respawn",
   "bot_stop",
   "bot_observe",
