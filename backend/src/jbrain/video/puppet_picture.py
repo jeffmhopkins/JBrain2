@@ -274,8 +274,8 @@ PHOTO = (
 # photo is set on a square plain border with room around it, and asked to show it all.
 PHOTO_FRAMING = (
     "Show one character with the whole head in view: all of its hair, the whole beard if"
-    " there is one, and a little space above the head, centered, facing straight at the viewer, eyes open, mouth"
-    " closed and relaxed. Paint the plain gray border as a plain uncluttered background."
+    " there is one, and a little space above the head, centered, facing straight at the"
+    " viewer, eyes open, mouth closed and relaxed. Paint the plain gray border as a plain uncluttered background."
 )
 PHOTO_ROOM = 1.25
 PHOTO_BORDER = (128, 128, 128)
