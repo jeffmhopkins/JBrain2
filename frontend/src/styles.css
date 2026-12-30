@@ -45953,12 +45953,6 @@ button.msgref:focus-visible,
   cursor: pointer;
 }
 
-/* The sheet's box floats over another app: one line to start (it grows as words come), not the
-   chat's two-line floor, which left a blank band above a screenshot's chips. */
-.assist-box .composer-input {
-  min-height: calc(1.4em + 14px * var(--font-scale));
-}
-
 /* A way out, not the point: a quiet link in the card's corner, not a full-width button. */
 .assist-actions {
   display: flex;

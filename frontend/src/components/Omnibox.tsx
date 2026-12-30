@@ -869,8 +869,8 @@ export function Omnibox({
           <textarea
             ref={inputRef}
             className={`composer-input${queued ? " composer-queued" : ""}`}
-            // The CSS floor decides the empty height (two lines in the chat, one in the phone's
-            // sheet); the browser's default of two rows would otherwise outvote a lower one.
+            // The CSS floor decides the empty height (two lines, one on a short landscape
+            // screen); the browser's default of two rows would otherwise outvote a lower one.
             rows={1}
             // Held only once the keyboard is actually changing a word (an update), not on a
             // bare compositionstart: Gboard opens one just for a caret resting in a word,
