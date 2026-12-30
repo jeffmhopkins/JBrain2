@@ -661,10 +661,12 @@ async def minecraft_bot_routine_stop(
     request: Request, settings: SettingsDep, _p: DebugDep
 ) -> dict[str, Any]:
     """Stop the routine and the verb it was running. With none running it touches
-    nothing: the body may be a goal's."""
+    nothing (the body may be a goal's), unless the routine ended on a bug, which can
+    leave its verb running."""
     request.state.debug_detail = "minecraft bot routine stop"
     brain = _brain(request)
-    if brain.routine.running():
+    crashed = brain.routine.stopped_why.startswith("failed:") and not brain.busy()
+    if brain.routine.running() or crashed:
         brain.routine.cancel()
         await brain.routine.wait()
         await botbrain.stop_body(settings)

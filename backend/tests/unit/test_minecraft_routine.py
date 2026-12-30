@@ -156,19 +156,34 @@ def test_full_chests_or_no_chest_stop_it_rather_than_loop() -> None:
         "stop", why="the chests are full: give the home another chest"
     )
     st = r.State(full=True)
-    r.learn(r.Step("deposit"), {"status": "failed", "why": "needs a chest it placed"}, st)
+    r.learn(r.Step("deposit"), {"status": "failed", "why": "needs a chest it placed within 4"}, st)
     assert r.decide(obs(), st) == r.Step(
-        "stop", why="it can't put things away: needs a chest it placed"
+        "stop", why="it can't put things away: needs a chest it placed within 4"
     )
+    # A sidecar blip is tried again; its fail count stops it if it lasts.
+    st = r.State(full=True)
+    r.learn(r.Step("deposit"), {"status": "failed", "why": "the sidecar didn't answer"}, st)
+    assert (st.halt, st.stored_tonight, st.fails) == ("", False, 1)
+    assert r.decide(obs(), st).verb == "deposit"
     # Nothing to put away is no fault.
     st = r.State(full=True)
     r.learn(r.Step("deposit"), {"status": "failed", "why": "nothing to put away"}, st)
     assert not st.halt
     # Still full right after putting away: stopped. Full at the start: home first.
     full = {"status": "done", "outcome": "inventory full", "broken": 0}
-    st = r.State(last_verb="deposit")
+    st = r.State(full=True)
+    r.learn(r.Step("deposit"), {"status": "failed", "why": "nothing to put away"}, st)
+    walk = r.decide(obs(), st)
+    r.learn(walk, {"status": "done"}, st)
     r.learn(r.Step("strip_mine"), full, st)
-    assert r.decide(obs(), st).verb == "stop"
+    assert r.decide(obs(), st) == r.Step(
+        "stop", why="the pack is full and putting away didn't empty it"
+    )
+    # A dig that broke something since: the next full pack is put away as usual.
+    st = r.State(emptied=True)
+    r.learn(r.Step("strip_mine"), {"status": "done", "broken": 40}, st)
+    r.learn(r.Step("strip_mine"), full, st)
+    assert not st.halt
     st = r.State()
     r.learn(r.Step("strip_mine"), full, st)
     assert not st.halt and r.decide(obs(), st).verb == "deposit"

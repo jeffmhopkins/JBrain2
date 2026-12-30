@@ -53,6 +53,8 @@ WANTED_ORES = (
     "deepslate_diamond_ore",
 )
 ORE_TRIPS = 3
+# A deposit's failures that every night would repeat (bot.js depositTask).
+CHEST_LASTING = ("needs a chest it placed", "its chest is joined", "the chest's container")
 # The pack's reach for `mine_to` (bot_rules.js MINE_TO_*): an ore past it is refused, so
 # it is never a trip.
 MINE_TO_SIDE = 24
@@ -84,6 +86,9 @@ class State:
     # The mine whose site the bot last walked to: a walk ends near the spot, never on
     # it, so arriving counts as being there.
     at_site: int = -1
+    # Set by a putting away, cleared once a dig breaks something: a pack still full
+    # with nothing broken since can't be emptied (all of it kit).
+    emptied: bool = False
     # Pickaxes asked of the chest since the bot last had one: each is tried once.
     withdrawn: list[str] = field(default_factory=list)
     # Set to why when the routine can't go on (the chests are full): it stops.
@@ -212,7 +217,6 @@ def learn(step: Step, answer: dict[str, Any], st: State) -> None:
     """What a verb's outcome changes in the routine's state."""
     status = answer.get("status")
     outcome = str(answer.get("outcome") or answer.get("why") or "")
-    after_deposit = st.last_verb == "deposit"
     st.last_verb = step.verb
     if status == "done":
         # A walk to the next site is no progress in itself: mines that keep failing,
@@ -246,10 +250,14 @@ def learn(step: Step, answer: dict[str, Any], st: State) -> None:
     elif step.verb == "deposit":
         if outcome == "the chest is full":
             st.halt = "the chests are full: give the home another chest"
-        elif status != "done" and outcome != "nothing to put away":
+        elif outcome.startswith(CHEST_LASTING):
             # Its chest out of reach from where the walk home ended, joined to another:
             # each night would fail the same way.
             st.halt = f"it can't put things away: {outcome}"
+        elif status != "done" and outcome != "nothing to put away":
+            # A sidecar blip: tried again, and the fail count stops it if it lasts.
+            return
+        st.emptied = True
         st.stored_tonight = True
         st.full = False
     elif step.verb == "sleep" and status == "done":
@@ -257,8 +265,9 @@ def learn(step: Step, answer: dict[str, Any], st: State) -> None:
     elif step.verb == "strip_mine":
         st.mines += 1
         st.blocks += int(answer.get("broken") or 0)
+        st.emptied = st.emptied and not answer.get("broken")
         if outcome == "inventory full":
-            if not answer.get("broken") and after_deposit:
+            if not answer.get("broken") and st.emptied:
                 st.halt = "the pack is full and putting away didn't empty it"
             st.full = True
         ores = [
@@ -271,6 +280,7 @@ def learn(step: Step, answer: dict[str, Any], st: State) -> None:
         if st.ores:
             st.ores.pop(0)
         st.blocks += int(answer.get("broken") or 0)
+        st.emptied = st.emptied and not answer.get("broken")
         if answer.get("reached"):
             st.ores_dug += 1
         if outcome == "inventory full":

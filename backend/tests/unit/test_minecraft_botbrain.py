@@ -1375,6 +1375,10 @@ async def test_the_routine_routes_start_read_and_stop_it(wrapper: Wrapper) -> No
     before = wrapper.verbs().count("stop")
     await dm.minecraft_bot_routine_stop(req, SETTINGS, None)  # type: ignore[arg-type]
     assert wrapper.verbs().count("stop") == before
+    # Ended on a bug: its verb may still run, so DELETE stops the body.
+    brain.routine.stopped_why = "failed: KeyError('x')"
+    await dm.minecraft_bot_routine_stop(req, SETTINGS, None)  # type: ignore[arg-type]
+    assert wrapper.verbs().count("stop") == before + 1
 
 
 async def test_a_routine_never_starts_while_a_goal_is_starting(wrapper: Wrapper) -> None:
