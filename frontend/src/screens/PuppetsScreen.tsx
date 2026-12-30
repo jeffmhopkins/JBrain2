@@ -206,9 +206,6 @@ export function PuppetsScreen() {
     }
   }
 
-  /** Draw a puppet from the words, or with `from`, redraw that puppet with the words as the
-   *  change. `replace` throws away the unkept drawing on the stage once the new one lands
-   *  (Try again); a change keeps it in the drafts, so a worse second version loses nothing. */
   /** The drawing's thinking streamed piece by piece as the model writes it, like the chat's
    *  reasoning, painted once a frame. The poll carries only the result, never the thinking
    *  (owner, 2026-12-30: "Reasoning traces need real streaming… disallow the chunked path");
@@ -256,6 +253,9 @@ export function PuppetsScreen() {
     };
   }
 
+  /** Draw a puppet from the words, or with `from`, redraw that puppet with the words as the
+   *  change. `replace` throws away the unkept drawing on the stage once the new one lands
+   *  (Try again); a change keeps it in the drafts, so a worse second version loses nothing. */
   async function generate(
     words: string,
     from: string | null = null,

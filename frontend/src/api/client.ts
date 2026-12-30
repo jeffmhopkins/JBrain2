@@ -8941,13 +8941,14 @@ export interface PuppetList {
   voices: string[];
 }
 
-/** A drawing the box is making; the screen polls it until it is done or failed. */
+/** One piece of a drawing's live feed (GET /api/puppets/jobs/{id}/live). */
 export type PuppetLiveEvent =
   | { type: "snapshot"; thinking: string; written: number }
   | { type: "thinking"; text: string }
   | { type: "written"; written: number }
   | { type: "end"; status: string };
 
+/** A drawing the box is making; the screen polls it until it is done or failed. */
 export interface PuppetJob {
   job_id: string;
   words: string;

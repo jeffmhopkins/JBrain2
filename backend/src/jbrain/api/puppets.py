@@ -202,6 +202,10 @@ async def live_events(job: DrawJob) -> AsyncIterator[bytes]:
             except TimeoutError:
                 if job.status != "drawing":
                     break
+                # Dropped for falling behind: no end, so the screen reconnects to a snapshot
+                # rather than watching keepalives on a queue nothing feeds.
+                if queue not in job.watchers:
+                    return
                 if loop.time() - quiet >= LIVE_KEEPALIVE_S:
                     yield b": keepalive\n\n"
                     quiet = loop.time()

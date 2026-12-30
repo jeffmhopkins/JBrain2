@@ -744,3 +744,19 @@ def test_the_live_feed_of_a_gone_drawing_is_404() -> None:
     # An ended drawing answers its snapshot and end at once.
     body = client.get("/api/puppets/jobs/j1/live").text
     assert '"type": "snapshot"' in body and '"type": "end"' in body
+
+
+async def test_a_dropped_watcher_s_feed_ends_without_an_end_so_the_screen_reconnects() -> None:
+    import json as _json
+
+    from jbrain.api import puppets as api
+    from jbrain.llm.types import ReasoningChunk
+
+    job = api.DrawJob(id="j", words="a fox")
+    feed = api.live_events(job)
+    first = _json.loads((await feed.__anext__()).decode().removeprefix("data: "))
+    assert first["type"] == "snapshot"
+    for _ in range(api.LIVE_BACKLOG + 1):
+        await job.heard(ReasoningChunk("x"))
+    kinds = [_json.loads(raw.decode().removeprefix("data: "))["type"] async for raw in feed]
+    assert kinds == ["thinking"] * api.LIVE_BACKLOG and job.watchers == []
