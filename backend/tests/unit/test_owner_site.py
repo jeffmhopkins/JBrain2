@@ -398,7 +398,7 @@ def test_no_site_lets_a_client_choose_its_headers(stack: _Stack, tmp_path: Path)
     assert (owner["x-jbrain-ingress"], owner["x-jbrain-device"]) == ("owner-tunnel", signed[2])
 
 
-def _negotiated(port: int, groups: str, tls: str) -> str:
+def _negotiated(port: int, groups: str, tls: str, sni: str | None = "jbrain.local") -> str:
     """The key exchange OpenSSL's client lands on when it offers `groups`, or "" if refused.
     Python's ssl offers one curve at most, and GrowBot's point is that it offers several."""
     out = subprocess.run(
@@ -407,8 +407,7 @@ def _negotiated(port: int, groups: str, tls: str) -> str:
             "s_client",
             "-connect",
             f"127.0.0.1:{port}",
-            "-servername",
-            "jbrain.local",
+            *(["-servername", sni] if sni else ["-noservername"]),
             "-groups",
             groups,
             f"-{tls}",
@@ -453,11 +452,24 @@ def test_lan_sites_land_every_known_client_on_p384(
 
 
 @pytest.mark.parametrize("site", ["lan", "growbot"])
+@pytest.mark.parametrize("tls", ["tls1_2", "tls1_3"])
 @pytest.mark.parametrize("groups", ["X25519", "P-256", "X25519:P-256"])
-def test_lan_sites_refuse_the_256_bit_groups(stack: _Stack, site: str, groups: str) -> None:
+def test_lan_sites_refuse_the_256_bit_groups(
+    stack: _Stack, site: str, tls: str, groups: str
+) -> None:
     # The 2026-12-30 PQC statement names P-256 and X25519 among the curves to leave.
     stack.start()
-    assert _negotiated(stack.ports[site], groups, "tls1_3") == ""
+    assert _negotiated(stack.ports[site], groups, tls) == ""
+
+
+@pytest.mark.parametrize("sni", [None, "elsewhere.example"])
+def test_a_hello_for_no_lan_name_gets_no_256_bit_group_either(
+    stack: _Stack, sni: str | None
+) -> None:
+    # Caddy answers a hello that names none of its sites from a catch-all policy, which must
+    # not be where the default curves still live.
+    stack.start()
+    assert _negotiated(stack.ports["lan"], "X25519:P-256", "tls1_3", sni) == ""
 
 
 def test_owner_site_refuses_a_client_without_an_enrolled_cert(

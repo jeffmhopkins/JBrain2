@@ -9,7 +9,7 @@ import org.conscrypt.Conscrypt
  * location tracker, the watch's talk, and the search for the box at home. The owner site takes only the hybrid
  * post-quantum key exchange (deploy/proxy-owner-conf.sh), which the WebView offers and the
  * platform's TLS may not, and then Caddy refuses the hello with a single alert. So this is
- * Conscrypt, bundled, offering X25519MLKEM768 first. Off a device (the JVM tests, where its native
+ * Conscrypt, bundled, offering X25519MLKEM768 alone. Off a device (the JVM tests, where its native
  * library won't load) it is the platform's, as before. */
 object BoxTls {
     /** Post-quantum only: the owner site refuses anything else, so a fallback could never

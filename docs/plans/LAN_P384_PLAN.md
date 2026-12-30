@@ -52,7 +52,7 @@ reviews, one technical and one security (§8). The plan follows the US governmen
 - **Order of work.** The `cloudflared` check in K0 and K1 is the biggest confidentiality win, and
   it costs one line.
 
-Out of scope: Cloudflare's edge certificate (Cloudflare's), and the GrowBot_Training and jcampaigns
+Out of scope: the public site in direct mode, when `JBRAIN_SITE_ADDR` is a bare domain with its own Let's Encrypt certificate rather than the tunnel's `http://` address. It keeps Caddy's default curves, and this box doesn't run that way. Also out of scope: Cloudflare's edge certificate (Cloudflare's), and the GrowBot_Training and jcampaigns
 repos. JStream is a client the box dials (`jstream/link.py`), so the box picks the groups there.
 K0 records what JStream's certificate uses.
 
