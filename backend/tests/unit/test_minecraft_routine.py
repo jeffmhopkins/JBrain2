@@ -553,6 +553,40 @@ def test_an_ore_trip_that_wont_be_back_by_dusk_waits_for_the_morning() -> None:
     assert r.mine_length(23_500, 40) == r.MINE_LENGTH
 
 
+def test_an_ore_trip_too_late_goes_home_without_walking_to_the_mine_first() -> None:
+    start = {"x": 130, "y": 64, "z": 201}
+    ore = {"block": "coal_ore", "at": {"x": 131, "y": 20, "z": 206}}
+    st = r.State(ores=[ore], ores_from=start)
+    # At the mine's start, late: home. At home: wait, never a walk back out.
+    late = {"tick": 8000}
+    at_mine = obs(time=late, pos={"x": 130.5, "y": 64, "z": 201.5})
+    home = r.decide(at_mine, st)
+    assert home.verb == "go_to" and home.why != r.BACK_TO_MINE
+    assert r.decide(obs(time=late), st) == r.Step("wait", why="too late in the day for an ore trip")
+
+
+def test_an_ore_no_whole_day_could_reach_and_back_is_never_kept() -> None:
+    st = r.State()
+    start = {"x": 130, "y": 64, "z": 201}
+    near = {"block": "iron_ore", "at": {"x": 131, "y": 20, "z": 205}}
+    far = {"block": "iron_ore", "at": {"x": 150, "y": 16, "z": 225}}
+    r.learn(r.Step("strip_mine", start=start), {"status": "done", "ores": [far, near]}, st)
+    assert st.ores == [near]
+
+
+def test_walking_back_and_forth_with_nothing_else_stops_it() -> None:
+    st = r.State()
+    walk = r.Step("go_to", {"x": 1, "z": 1}, why=r.BACK_TO_MINE)
+    for _ in range(r.WALKS_MAX - 1):
+        r.learn(walk, {"status": "done"}, st)
+    assert not st.halt
+    r.learn(r.Step("deposit"), {"status": "done"}, st)
+    assert st.walks == 0
+    for _ in range(r.WALKS_MAX):
+        r.learn(walk, {"status": "done"}, st)
+    assert st.halt.startswith(f"it walked {r.WALKS_MAX} times in a row")
+
+
 def test_dying_again_and_again_stops_it() -> None:
     st = r.State()
     for _ in range(r.DEATHS_MAX - 1):
