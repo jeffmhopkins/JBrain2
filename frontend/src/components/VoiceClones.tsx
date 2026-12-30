@@ -446,6 +446,10 @@ export function VoiceCloneList({ current, onUse, onChanged, onCurrentDeleted, re
   const [playing, setPlaying] = useState<string | null>(null);
   const [error, setError] = useState("");
   const audio = useRef<HTMLAudioElement | null>(null);
+  const playingRef = useRef(playing);
+  playingRef.current = playing;
+  const currentRef = useRef(current);
+  currentRef.current = current;
 
   useEffect(() => {
     let stale = false;
@@ -512,9 +516,12 @@ export function VoiceCloneList({ current, onUse, onChanged, onCurrentDeleted, re
     setError("");
     try {
       await api.deleteVoiceClone(c.id);
-      if (playing === c.id) stop();
+      // Read now, not from the tap's render: Use or Play may have come while it was deleting.
+      if (playingRef.current === c.id) stop();
       setClones((list) => (list ?? []).filter((x) => x.id !== c.id));
-      if (mine(c)) onCurrentDeleted();
+      if (currentRef.current === c.voice || currentRef.current === c.voice_npu) {
+        onCurrentDeleted();
+      }
       onChanged();
     } catch (e) {
       setError(`Couldn't delete it: ${message(e)}`);

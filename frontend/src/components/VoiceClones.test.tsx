@@ -48,6 +48,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("AddVoiceSheet", () => {
@@ -234,7 +235,6 @@ describe("VoiceCloneList", () => {
     await act(async () => land(new Blob(["RIFF"])));
     expect(made).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Play Dad" })).toBeInTheDocument();
-    vi.unstubAllGlobals();
   });
 
   it("says there are none yet, and Add a voice opens the sheet", async () => {
