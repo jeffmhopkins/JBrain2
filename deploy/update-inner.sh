@@ -80,6 +80,16 @@ COMFYUI_BUILD_TIMEOUT_S=1800
 #
 # Returns the command's exit status, or 124 when the ceiling fired — callers treat any
 # non-zero as failure, so a hang degrades to the same path as a genuine failure.
+# `sudo jbrain update` runs this from a terminal. Plain `timeout` moves its command into a
+# background process group, and the first time `docker compose` touches the terminal the
+# kernel stops it (SIGTTIN/SIGTTOU) — stopped, not running, so the ceiling never fires and
+# the update hangs forever (2026-12-30, at the model release). --foreground keeps the
+# command in the terminal's group; busybox's timeout (the PWA's updater, which has no
+# terminal) lacks the flag, so it is used only where it exists. stdin is /dev/null either
+# way: nothing here is interactive, and a read can't stop what has nothing to read.
+TIMEOUT_FG=""
+if timeout --foreground 1 true >/dev/null 2>&1; then TIMEOUT_FG="--foreground"; fi
+
 run_bounded() {
   _limit="$1"
   shift
@@ -87,7 +97,7 @@ run_bounded() {
   # before the assignment runs. It only survives today because every caller uses it where
   # -e is suspended (an `if` condition or the left side of `||`) — which is exactly the
   # kind of thing that breaks the moment someone calls it plainly.
-  if timeout "$_limit" "$@"; then
+  if timeout $TIMEOUT_FG "$_limit" "$@" </dev/null; then
     return 0
   else
     # Captured HERE, in the else. After a completed `if ...; fi`, `$?` is the status of the
