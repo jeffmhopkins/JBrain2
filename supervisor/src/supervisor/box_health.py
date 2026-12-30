@@ -103,6 +103,9 @@ class _LogRule:
     title: str
     advice: str
     pattern: re.Pattern[str]
+    # A fault only a reboot clears (a driver whose one start at boot failed) keeps its
+    # advice however old its line is: "nothing to do" would be false.
+    lasts_the_boot: bool = False
 
 
 # Matched against the message text, case-insensitively. Kept narrow on purpose: a health
@@ -183,6 +186,28 @@ _LOG_RULES: tuple[_LogRule, ...] = (
             r"amdgpu.*throttled",
             re.IGNORECASE,
         ),
+    ),
+    _LogRule(
+        id="npu.start_failed",
+        # Only the NPU voices need it, and they fall back to Kokoro: worth reading,
+        # never a reason to turn the Host tile red.
+        severity="note",
+        title="The NPU driver could not start",
+        advice=(
+            "The NPU voices fall back to Kokoro until it starts. The lines below say "
+            'why: a missing or older firmware file ("-2", "request_firmware", '
+            '"protocol") is fixed by newer amdnpu firmware and a reboot.'
+        ),
+        # The driver logs its probe at boot, so a ring buffer that has rolled past boot
+        # shows nothing here until the next one. Start phrases only: a job timeout on a
+        # running NPU is not a failed start.
+        pattern=re.compile(
+            r"amdxdna.*(probe with driver amdxdna failed|firmware load.*fail|"
+            r"request_firmware|aie2_(init|hw_start|smu|psp)|psp.*fail|smu.*fail|"
+            r"firmware protocol|SVA bind.*fail)",
+            re.IGNORECASE,
+        ),
+        lasts_the_boot=True,
     ),
 )
 
@@ -265,7 +290,7 @@ def log_findings(lines: list[tuple[float, str]], uptime_s: float) -> list[Findin
         events = _events(hits)
         title = rule.title if events == 1 else f"{rule.title} ({events} times)"
         severity, advice = rule.severity, rule.advice
-        if uptime_s - hits[-1][0] > _LOG_STALE_S:
+        if uptime_s - hits[-1][0] > _LOG_STALE_S and not rule.lasts_the_boot:
             severity = "note"
             title = f"{title}, last {_ago(hits[-1][0], uptime_s)}"
             advice = "From earlier this boot. Nothing to do unless it comes back."
