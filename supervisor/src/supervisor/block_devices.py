@@ -53,6 +53,9 @@ class _Usage(BaseModel):
     # udev's probe of the content; None when udev was not readable or found nothing.
     fs_type: str | None = None
     fs_label: str | None = None
+    # udev has a record for this device. False means its content is unknown (udev
+    # has not probed a freshly attached disk yet), never that it is blank.
+    udev_probed: bool = False
     mounts: list[MountOut] = []
     swap: bool = False
     # Mapped devices built on this one (dm-0, md0): LVM or RAID own it even unmounted.
@@ -76,8 +79,8 @@ class DriveOut(_Usage):
     temp_c: float | None = None
     partition_table: str | None = None
     partitions: list[PartitionOut] = []
-    # Mounted, swap or held, on the disk or any partition. False with udev_read and no
-    # partitions, table or signature is the "looks blank" case.
+    # Mounted, swap or held, on the disk or any partition. False with udev_probed and
+    # no partitions, table or signature is the "looks blank" case.
     in_use: bool = False
 
 
@@ -129,7 +132,9 @@ def parse_mountinfo(
 
     Both keys because btrfs reports an anonymous major:minor, so only its source
     (/dev/nvme1n1p2) ties it to a partition. Only mounts of a filesystem's root are
-    kept: the rest are bind mounts of a folder inside one already listed."""
+    kept, except on btrfs: a subvolume mount (Ubuntu's `/` is `subvol=@`) always has
+    a non-root root, and dropping it would make a drive in use read as unmounted.
+    Elsewhere a non-root root is a bind mount of a folder inside one already listed."""
     by_devno: dict[str, list[MountOut]] = {}
     by_source: dict[str, list[MountOut]] = {}
     for line in text.splitlines():
@@ -137,7 +142,9 @@ def parse_mountinfo(
         if not sep:
             continue
         fields, tail = left.split(), right.split()
-        if len(fields) < 6 or len(tail) < 2 or fields[3] != "/":
+        if len(fields) < 6 or len(tail) < 2:
+            continue
+        if fields[3] != "/" and tail[0] != "btrfs":
             continue
         mount = MountOut(
             mount_point=_unescape(fields[4]),
@@ -184,32 +191,29 @@ class _Context:
         self.udev = udev
         self.dm_names = dm_names
 
-    def props(self, devno: str | None) -> dict[str, str]:
+    def props(self, devno: str | None) -> dict[str, str] | None:
         if self.udev is None or not devno:
-            return {}
+            return None
         raw = _read(self.udev / f"b{devno}")
-        return parse_udev(raw) if raw else {}
+        return None if raw is None else parse_udev(raw)
 
     def usage(self, name: str, dev_dir: Path) -> tuple[_Usage, dict[str, str]]:
         devno = _read(dev_dir / "dev")
-        props = self.props(devno)
+        probed = self.props(devno)
+        props = probed or {}
         aliases = {name, self.dm_names.get(name, "")} - {""}
         mounts: list[MountOut] = list(self.by_devno.get(devno or "", []))
         for alias in aliases:
             for m in self.by_source.get(alias, []):
                 if m not in mounts:
                     mounts.append(m)
-        holders_dir = dev_dir / "holders"
-        holders = (
-            sorted(p.name for p in holders_dir.iterdir())
-            if holders_dir.is_dir()
-            else []
-        )
+        holders = _children(dev_dir / "holders")
         usage = _Usage(
             name=name,
             size_bytes=_size(dev_dir),
             fs_type=props.get("ID_FS_TYPE") or None,
             fs_label=props.get("ID_FS_LABEL") or None,
+            udev_probed=probed is not None,
             mounts=mounts[:MAX_MOUNTS],
             swap=bool(aliases & self.swaps),
             holders=holders,
@@ -217,10 +221,20 @@ class _Context:
         return usage, props
 
 
+def _children(path: Path) -> list[str]:
+    # A device unplugged mid-read loses its folders; that is an absent entry, not a 500.
+    try:
+        return sorted(p.name for p in path.iterdir())
+    except OSError:
+        return []
+
+
 def _temp_c(dev_dir: Path) -> float | None:
-    # NVMe puts hwmon on the controller (device/), SATA under the SCSI device's parent.
-    for base in (dev_dir / "device", dev_dir / "device" / "device"):
-        for hw in sorted(base.glob("hwmon*")):
+    # NVMe puts hwmon on the controller class device (device/hwmonN); drivetemp puts
+    # it on the classless SCSI device, which sysfs nests as device/hwmon/hwmonN.
+    base = dev_dir / "device"
+    for pattern in ("hwmon[0-9]*", "hwmon/hwmon[0-9]*"):
+        for hw in sorted(base.glob(pattern)):
             raw = _read(hw / "temp1_input")
             if raw and raw.lstrip("-").isdigit():
                 return int(raw) / 1000
@@ -265,25 +279,24 @@ def read_block_devices(
     drives: list[DriveOut] = []
     mapped: list[MappedOut] = []
     for name in names:
-        if name.startswith(_SKIP_PREFIXES):
-            continue
         dev_dir = sysblock / name
+        # NVMe native-multipath path nodes (nvme0c0n1) are the same namespace again.
+        if name.startswith(_SKIP_PREFIXES) or _read(dev_dir / "hidden") == "1":
+            continue
         usage, props = ctx.usage(name, dev_dir)
         base = usage.model_dump()
         if name.startswith(_MAPPED_PREFIXES):
-            slaves_dir = dev_dir / "slaves"
             mapped.append(
                 MappedOut(
                     **base,
                     dm_name=dm_names.get(name),
-                    slaves=sorted(p.name for p in slaves_dir.iterdir())
-                    if slaves_dir.is_dir()
-                    else [],
+                    slaves=_children(dev_dir / "slaves"),
                 )
             )
             continue
         partitions = []
-        for part_dir in sorted(dev_dir.iterdir()):
+        for child in _children(dev_dir):
+            part_dir = dev_dir / child
             if not (part_dir / "partition").is_file():
                 continue
             pusage, _ = ctx.usage(part_dir.name, part_dir)

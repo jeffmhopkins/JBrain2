@@ -30,6 +30,7 @@ MOUNTINFO = (
     "40 22 252:0 /var/lib/docker/volumes /mnt/v rw,relatime - ext4 /dev/mapper/x rw\n"
     "41 22 0:45 / /srv/my\\040data rw,relatime - btrfs /dev/nvme9n1p1 rw\n"
     "50 22 0:5 / /proc rw - proc proc rw\n"
+    "51 22 0:46 /@data /data rw,relatime - btrfs /dev/nvme8n1p1 rw,subvol=/@data\n"
 )
 SWAPS = (
     "Filename\tType\tSize\tUsed\tPriority\n/dev/nvme0n1p3  partition\t8388604\t0\t-2\n"
@@ -105,7 +106,7 @@ def test_main_drive_layout_lvm_swap_and_mounts(tmp_path: Path) -> None:
     main = report.drives[0]
     assert main.model == "Samsung SSD 990 PRO 2TB"
     assert main.size_bytes == TB2 and main.temp_c == 41.85
-    assert main.partition_table == "gpt" and main.in_use
+    assert main.partition_table == "gpt" and main.in_use and main.udev_probed
     efi, lvm, swap = main.partitions
     assert efi.fs_type == "vfat" and efi.fs_label is None
     assert [m.mount_point for m in efi.mounts] == ["/boot/efi"]
@@ -125,6 +126,30 @@ def test_blank_second_drive_reads_as_unused(tmp_path: Path) -> None:
     assert not second.in_use
     assert second.partitions == [] and second.partition_table is None
     assert second.fs_type is None
+    assert second.udev_probed is False  # no record: unknown, not blank
+
+
+def test_btrfs_subvolume_mount_counts_as_in_use(tmp_path: Path) -> None:
+    sysblock, proc, udev = _host(tmp_path, second="blank")
+    d = _disk(sysblock, "nvme8n1", "259:8", TB2, None)
+    _part(d, "nvme8n1p1", "259:11", TB2)
+    (drive,) = [
+        d
+        for d in read_block_devices(sysblock, proc, udev).drives
+        if d.name == "nvme8n1"
+    ]
+    assert drive.in_use
+    assert [m.mount_point for m in drive.partitions[0].mounts] == ["/data"]
+
+
+def test_multipath_path_nodes_and_sata_temp(tmp_path: Path) -> None:
+    sysblock, proc, udev = _host(tmp_path, second="blank")
+    _write(_disk(sysblock, "nvme1c1n1", "", TB2, None) / "hidden", "1\n")
+    sda = _disk(sysblock, "sda", "8:0", TB2, "ST2000")
+    _write(sda / "device" / "hwmon" / "hwmon5" / "temp1_input", "30000\n")
+    drives = _by_name(read_block_devices(sysblock, proc, udev))
+    assert "nvme1c1n1" not in drives
+    assert drives["sda"].temp_c == 30.0  # type: ignore[attr-defined]
 
 
 def test_second_drive_with_data_shows_its_filesystem(tmp_path: Path) -> None:

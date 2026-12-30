@@ -264,8 +264,8 @@ scripts/debug-connect.sh disk --refresh
 # added drive shows only here): size, model, temperature, partitions, each one's filesystem
 # type and label (udev's probe), mount points, swap, and LVM/RAID holders, plus the mapped
 # devices (`mapped`, e.g. the LVM root) built on them. `in_use: false` with no partitions,
-# no `partition_table` and no `fs_type` is a blank drive. `udev_read: false` means
-# filesystem types are UNKNOWN, not absent: never take that as "nothing on it".
+# no `partition_table` and no `fs_type` is a blank drive ONLY when its `udev_probed` is true.
+# `udev_read`/`udev_probed` false means filesystem types are UNKNOWN, not absent.
 scripts/debug-connect.sh drives
 
 # Free what `disk` reports as reclaimable. A DRY RUN unless --apply: read the per-action

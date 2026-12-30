@@ -463,8 +463,9 @@ services:
       - /proc:/host/proc:ro
       # udev's probe results (filesystem type, label, partition table) for the drive
       # list (supervisor.block_devices): the signature is otherwise only readable by
-      # opening the device, which this container has no business doing.
-      - /run/udev:/host/run/udev:ro
+      # opening the device, which this container has no business doing. Only data/:
+      # the parent also holds udevd's control socket, which :ro does not stop.
+      - /run/udev/data:/host/run/udev/data:ro
     networks: [internal]
 
   # Neural wall display for the host's own (otherwise-blank) monitor or a LAN
