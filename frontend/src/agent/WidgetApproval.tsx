@@ -308,6 +308,8 @@ function shown(url: string): string {
 
 function why(reason: string): string {
   const tail = "Nothing it computes can change these.";
+  if (reason === "firewalled")
+    return `Its searches leave the box from a health, finance or location chat, so they always wait for you. ${tail}`;
   if (reason === "outside")
     return `Asked after Dave read outside text (a page, mail or file), so it waits for you. ${tail}`;
   return `Asked from a run you didn’t start, so it waits for you. ${tail}`;

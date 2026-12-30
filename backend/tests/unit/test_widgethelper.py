@@ -33,8 +33,8 @@ BLOCK = {
     "max_age_h": 24,
 }
 STEPS = [
-    {"name": "web_search", "sources": [{"url": "https://www.reuters.com/a", "title": "A"}]},
-    {"name": "web_fetch", "sources": [{"url": "https://cnbc.com/b", "title": "B"}]},
+    {"name": "web_search", "web_sources": [{"url": "https://www.reuters.com/a", "title": "A"}]},
+    {"name": "web_fetch", "web_sources": [{"url": "https://cnbc.com/b", "title": "B"}]},
 ]
 GOOD = {"items": [{"headline": "Chips rally", "stance": "up", "src": 1}], "note": None}
 
@@ -442,7 +442,9 @@ class _Searcher:
 
 class _Fetcher:
     async def fetch(self, url):  # type: ignore[no-untyped-def]
-        return SimpleNamespace(title="Flu up", text="Cases rose this week.")
+        return SimpleNamespace(
+            title="Flu up", text="Cases rose this week.", gated=False, js_shell=False
+        )
 
 
 FIXED = {**BLOCK, "mode": "fixed"}
@@ -479,3 +481,13 @@ async def test_a_firewalled_widget_never_gets_a_searching_model_or_runs_without_
     q.sessions.rows["chat-1"].domain_scopes = ("finance",)
     assert await bare.research(OWNER, OWNER, _helped(research=FIXED)) == "refused"
     assert p.executor.calls == [] and q.executor.calls == []
+
+
+async def test_a_rescoped_widget_gets_a_helper_chat_stamped_as_it_is_now() -> None:
+    runner, p = _runner(router=Router(FIXED_FILL), searcher=_Searcher(), fetcher=_Fetcher())
+    p.sessions.rows["old-helper"] = SimpleNamespace(id="old-helper", domain_scopes=("general",))
+    p.sessions.rows["chat-1"].domain_scopes = ("health",)
+    widget = _helped(research=FIXED, research_session_id="old-helper")
+    assert await runner.research(OWNER, OWNER, widget) == "done"
+    assert p.sessions.deleted == ["old-helper"]
+    assert p.sessions.made[0]["domain_scopes"] == ("health",)

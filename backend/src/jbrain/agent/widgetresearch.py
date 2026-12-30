@@ -273,9 +273,11 @@ def gathered(steps: Sequence[Mapping[str, Any]]) -> list[Page]:
     for step in steps:
         if step.get("name") not in _WEB_TOOLS:
             continue
-        for src in step.get("sources") or ():
+        # A web tool's reach is its `web_sources` (`TranscriptAccumulator`); its `sources` are
+        # note cards, which a web tool leaves empty.
+        for src in step.get("web_sources") or ():
             url = str(src.get("url") or "") if isinstance(src, Mapping) else ""
-            if url.startswith("https://") and url not in out:
+            if url.lower().startswith("https://") and url not in out:
                 out[url] = Page(url, _line(src.get("title"), 160))
             if len(out) >= MAX_PAGES:
                 return list(out.values())

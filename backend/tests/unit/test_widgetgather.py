@@ -47,7 +47,9 @@ class Fetcher:
         self.fetched.append(url)
         if url in self.broken:
             raise RuntimeError("nope")
-        return SimpleNamespace(title=f"T {url}", text=f"body of {url}")
+        return SimpleNamespace(
+            title=f"T {url}", text=f"body of {url}", gated=url.endswith("/gate"), js_shell=False
+        )
 
 
 async def test_it_searches_each_query_word_for_word_and_reads_the_top_pages_once() -> None:
@@ -55,7 +57,7 @@ async def test_it_searches_each_query_word_for_word_and_reads_the_top_pages_once
     searcher = Searcher(
         {
             "flu cases county": [f"https://a.com/{i}" for i in range(5)] + ["http://plain.com/x"],
-            "flu vaccine clinic": ["https://a.com/0", "https://b.com/1"],
+            "flu vaccine clinic": ["https://a.com/0", "https://b.com/1", "https://b.com/gate"],
         }
     )
     fetcher = Fetcher(broken={"https://a.com/1"})
@@ -67,7 +69,9 @@ async def test_it_searches_each_query_word_for_word_and_reads_the_top_pages_once
         "https://a.com/1",
         "https://a.com/2",
         "https://b.com/1",
+        "https://b.com/gate",
     ]
+    # A location gate is not the page: it is never numbered or cited.
     pages = widgetresearch.gathered(got.tools)
     assert [p.url for p in pages] == ["https://a.com/0", "https://a.com/2", "https://b.com/1"]
     # The findings number the pages as the fill lists them.
@@ -78,13 +82,13 @@ async def test_it_searches_each_query_word_for_word_and_reads_the_top_pages_once
 async def test_a_quiet_query_falls_back_to_the_web_and_a_failed_one_to_nothing() -> None:
     spec = widgetresearch.parse({**BLOCK, "queries": ["quiet", "boom"]}, domain="finance")
     got = await _gather(spec, Searcher({}, {"quiet": ["https://c.com/q"]}), Fetcher())
-    assert [t["sources"][0]["url"] for t in got.tools] == ["https://c.com/q"]
+    assert [t["web_sources"][0]["url"] for t in got.tools] == ["https://c.com/q"]
 
 
 async def test_the_gather_stays_within_its_characters() -> None:
     class Long(Fetcher):
         async def fetch(self, url):  # type: ignore[no-untyped-def]
-            return SimpleNamespace(title="t", text="x" * 100_000)
+            return SimpleNamespace(title="t", text="x" * 100_000, gated=False, js_shell=False)
 
     spec = widgetresearch.parse(BLOCK, domain="health")
     got = await _gather(
@@ -92,3 +96,17 @@ async def test_the_gather_stays_within_its_characters() -> None:
     )
     assert len(got.findings) <= widgetgather.GATHER_CHARS + 100
     assert isinstance(got.tools, list)
+
+
+def test_its_steps_are_the_transcripts_own_shape() -> None:
+    from jbrain.agent.transcript_accumulator import TranscriptAccumulator  # noqa: F401
+
+    step = {
+        "id": "gather-1",
+        "name": "web_fetch",
+        "ok": True,
+        "summary": "t",
+        "sources": [],
+        "web_sources": [{"url": "https://a.com/x", "title": "t", "read": True}],
+    }
+    assert [p.url for p in widgetresearch.gathered([step])] == ["https://a.com/x"]

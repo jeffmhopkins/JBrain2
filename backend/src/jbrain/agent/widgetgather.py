@@ -12,7 +12,6 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final, Protocol
-from urllib.parse import urlsplit
 
 import structlog
 
@@ -27,6 +26,9 @@ HITS_PER_QUERY: Final = 3
 # Every page's text together, as daily_briefing reads: enough for ten short rows.
 GATHER_CHARS: Final = 40_000
 FETCH_AT_ONCE: Final = 3
+# One page's own bound: a slow escalation through the fetch fallbacks loses that page only, not
+# the run's whole read to the wall clock.
+PAGE_SECONDS: Final = 60
 
 
 class _Hit(Protocol):
@@ -54,6 +56,10 @@ class _Fetched(Protocol):
     def title(self) -> str: ...
     @property
     def text(self) -> str: ...
+    @property
+    def gated(self) -> bool: ...
+    @property
+    def js_shell(self) -> bool: ...
 
 
 class Fetcher(Protocol):
@@ -89,7 +95,7 @@ async def gather(spec: Research, searcher: Searcher, fetcher: Fetcher) -> Gather
         taken = 0
         for hit in found:
             url = str(hit.url or "")
-            if urlsplit(url).scheme != "https" or url in picked:
+            if not url.lower().startswith("https://") or url in picked:
                 continue
             picked[url] = str(hit.title or "")
             taken += 1
@@ -101,10 +107,14 @@ async def gather(spec: Research, searcher: Searcher, fetcher: Fetcher) -> Gather
     async def _open(url: str) -> tuple[str, str, str] | None:
         async with gate:
             try:
-                page = await fetcher.fetch(url)
+                async with asyncio.timeout(PAGE_SECONDS):
+                    page = await fetcher.fetch(url)
             except Exception as exc:  # noqa: BLE001 — a page that won't open is skipped
                 log.info("widget.gather_fetch_failed", error=repr(exc))
                 return None
+        if page.gated or page.js_shell:
+            # A location gate or an unrendered shell is not the page: nothing to cite.
+            return None
         text = (page.text or "").strip()
         return (url, page.title or picked[url], text[:share]) if text else None
 
@@ -112,5 +122,15 @@ async def gather(spec: Research, searcher: Searcher, fetcher: Fetcher) -> Gather
     parts, tools = [], []
     for n, (url, title, text) in enumerate(opened, 1):
         parts.append(f"[{n}] {title}\n{text}")
-        tools.append({"name": "web_fetch", "sources": [{"url": url, "title": title}]})
+        # The transcript's own step shape, so the helper's chat replays it as a finished read.
+        tools.append(
+            {
+                "id": f"gather-{n}",
+                "name": "web_fetch",
+                "ok": True,
+                "summary": title,
+                "sources": [],
+                "web_sources": [{"url": url, "title": title, "read": True}],
+            }
+        )
     return Gathered("\n\n".join(parts), tools)

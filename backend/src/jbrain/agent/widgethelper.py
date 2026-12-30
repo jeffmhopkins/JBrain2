@@ -441,8 +441,13 @@ class ResearchRunner:
         scopes = tuple(parent_scopes)
         if widget.research_session_id is not None:
             found = await self.sessions.get(owner_ctx, widget.research_session_id)
-            if found is not None:
+            if found is not None and set(found.domain_scopes) == set(scopes):
                 return found.id, scopes
+            if found is not None:
+                # The widget's chat was re-scoped since: its helper's runs go in a chat stamped
+                # as the widget's is now, never one an old domain's chats can search.
+                with contextlib.suppress(Exception):
+                    await self.sessions.delete(owner_ctx, found.id)
         made = await self.sessions.create(
             owner_ctx,
             domain_scopes=scopes,

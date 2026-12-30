@@ -415,4 +415,10 @@ describe("widget_approval card, a fixed helper (W3)", () => {
     expect(screen.getByText("flu cases county")).toBeTruthy();
     expect(screen.queryByText(/10 steps/)).toBeNull();
   });
+
+  it("says why a firewalled widget's searches wait even on the owner's own turn", async () => {
+    vi.spyOn(api, "widget").mockResolvedValue(state());
+    render(<ToolView payload={view({ ...base, reason: "firewalled" })} />);
+    expect(screen.getByText(/so they always wait for you/)).toBeTruthy();
+  });
 });

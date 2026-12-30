@@ -154,7 +154,11 @@ empty), takes the top 3 https hits per query once each, and opens them to text w
 characters; no model chooses a query or a page. The run is recorded in the helper's chat like an
 `agent` run (its `web_fetch` steps are the record of its reach), and a firewalled widget's fill is
 `local_only`. The ask card says *No model picks a search* and *These searches leave the box, word
-for word*. A block's literal `pages` are not built yet.
+for word*. A firewalled widget's helper is always asked on the card, even from the owner's own
+clean turn, and its helper chat is remade when the widget's chat is re-scoped. The queries reach
+the box's search engines (SearXNG, and its hosted fallbacks when it comes back thin) and nothing
+else. A block's literal `pages` are not built yet. Both modes read a run's reach from each web
+step's `web_sources`.
 
 Order: W2 builds schedules and `agent` mode for `general` widgets (the owner's default); W3
 adds `fixed` mode, which is what health, finance and location widgets get, and the copies.
