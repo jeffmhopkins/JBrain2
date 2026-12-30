@@ -5372,9 +5372,10 @@ so the owner watches the orchestration in one scannable column
 (`docs/archive/DEEP_RESEARCH_TOOL_PLAN.md` v8). A run that sends its own phase list (the news
 briefing's Gather / Read / Write, from the `news_briefing` tool) draws those stages on the same
 rail instead. The report and the thinking both arrive
-as frames (a half-second re-send of the draft, a sliding tail of the thinking), so the card
-fades each frame's new words in ("Streaming text fades in") and rebuilds the thinking from its
-overlapping tails (`useStitchedTail`). The thinking box follows its newest line unless the reader scrolled up in
+as deltas on `tool_progress` (`preview_delta`, `reasoning_delta`, and `restart` for a repair
+pass), appended in order like a chat turn's, and their new words fade in ("Streaming text fades
+in"); a reload mid-write seeds both from the live turn's snapshot (owner, 2026-12-30, retiring
+the half-second draft re-sends and stitched thinking tails). The thinking box follows its newest line unless the reader scrolled up in
 it, and shows about the last 6,000 characters, cut at a line break only when it outgrows 8,000
 so the box does not rewrap on every frame. A draft that replaces the last one (Revise after
 Write) shows whole, and only what it then adds fades in.

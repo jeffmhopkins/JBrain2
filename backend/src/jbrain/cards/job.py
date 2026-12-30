@@ -9,6 +9,8 @@ again is the retry, and the owner is watching it.
 from __future__ import annotations
 
 import hashlib
+import time
+import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -20,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from jbrain.blob_refs import free_unreferenced
 from jbrain.cards.catalog import CardCatalog
 from jbrain.cards.graded import Graded, GradedPrices
+from jbrain.cards.live import StepFeed
 from jbrain.cards.pipeline import CardScanner, ScanResult, SourceKind
 from jbrain.cards.repo import CARDS_DOMAIN, CardStackRepo, Stack, card_key
 from jbrain.cards.trace import ScanTrace
@@ -123,7 +126,12 @@ class CardScanJob:
         async def store(steps: list[dict[str, Any]]) -> None:
             await self._repo.set_trace(ctx, stack_id, steps, scan_id)
 
-        trace = ScanTrace(store)
+        # Each scan's own run, so a screen that saw the last scan's steps never joins this
+        # one's onto them; the hub matches the stack by the api's spelling of its id.
+        feed = StepFeed(
+            self._maker, ctx, str(uuid.UUID(stack_id)), stack.scan_id, time.time_ns() // 1_000_000
+        )
+        trace = ScanTrace(store, feed=feed)
         try:
             result = await self._scan(await self._sources(stack, wanted), trace, _known(stack))
             if result.stills and not result.reads and result.failed_reads == result.stills:

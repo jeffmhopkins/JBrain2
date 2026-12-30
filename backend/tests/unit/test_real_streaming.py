@@ -25,12 +25,11 @@ _STREAMS_TO_CLIENT = {
     "api/debug.py": "the owner's stream probe records frames for a report; no screen",
     "api/debug_puppets.py": "a debug-token measurement of a drawing; no screen",
     "food/analyze.py": "publishes the estimate through food.live's NOTIFY hub",
+    "cards/trace.py": "publishes each step's thinking through the hub (cards/live.py)",
 }
 
 # The chunked path, still to move (REAL_STREAMING_PLAN.md section 2).
-_PENDING_BACKEND = {
-    "cards/trace.py": "S4: trace written to the stack row and polled",
-}
+_PENDING_BACKEND = {}
 
 _PART_NAMES = {"TextChunk", "ReasoningChunk"}
 _LIVE_NAMES = {"live", "watching"}

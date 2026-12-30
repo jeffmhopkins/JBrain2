@@ -43,18 +43,31 @@ export function foundSoFar(steps: readonly TraceStep[]): string[] {
   return seen;
 }
 
-export function ScanSteps({ steps, live }: { steps: readonly TraceStep[]; live: boolean }) {
+export function ScanSteps({
+  steps,
+  live,
+  thinking,
+}: {
+  steps: readonly TraceStep[];
+  live: boolean;
+  /** A running step's thinking from the live stream, by its place in the whole trace. The
+   *  stored thinking a poll brings is never the live view (DEVELOPMENT.md rule 4). */
+  thinking?: (index: number) => string;
+}) {
   return (
     <ol className="cv-steps">
-      {steps.map((step) => (
-        <StepRow
-          // By what the step is, not where it sits: the card sheet shows a filtered few, and a
-          // row's open thinking must stay with its step as the trace grows.
-          key={`${step.started_at}|${step.kind}|${step.title}`}
-          step={step}
-          live={live && step.state === "active"}
-        />
-      ))}
+      {steps.map((step, i) => {
+        const running = live && step.state === "active";
+        return (
+          <StepRow
+            // By what the step is, not where it sits: the card sheet shows a filtered few, and a
+            // row's open thinking must stay with its step as the trace grows.
+            key={`${step.started_at}|${step.kind}|${step.title}`}
+            step={running && thinking ? { ...step, reasoning: thinking(i) } : step}
+            live={running}
+          />
+        );
+      })}
     </ol>
   );
 }

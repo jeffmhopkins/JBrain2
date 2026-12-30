@@ -58,7 +58,9 @@ HEARTBEAT_S = 30.0
 # to. The whole account fits (`analyze.MAX_TRACE`); a few meals at once is the most a person
 # has estimating.
 RECENT_CHARS = 48_000
-RECENT_MEALS = 16
+# A card scan keeps one key per step (`cards/live.py`), so the hub remembers more keys than a
+# person has meals estimating at once.
+RECENT_MEALS = 64
 
 
 @dataclass(frozen=True)
@@ -114,6 +116,10 @@ def parse(payload: str) -> Slice | None:
         return Slice(str(raw["m"]), run, offset, text_)
     except (ValueError, KeyError, TypeError, OverflowError):
         return None
+
+
+def _matches(wanted: str, key: str) -> bool:
+    return key == wanted or (wanted.endswith(":") and key.startswith(wanted))
 
 
 class LivePublisher:
@@ -210,8 +216,9 @@ class LiveHub:
             self._task = asyncio.create_task(self._listen())
 
     def subscribe(self, meal_id: str) -> asyncio.Queue[Slice]:
-        """A queue of `meal_id`'s slices. The caller has already read the meal under its own
-        RLS scope: this hub never checks, because NOTIFY is beneath RLS."""
+        """A queue of `meal_id`'s slices, or of every key under it when it ends in `:` (a card
+        scan's steps). The caller has already read the row under its own RLS scope: this hub
+        never checks, because NOTIFY is beneath RLS."""
         q: asyncio.Queue[Slice] = asyncio.Queue(maxsize=self._maxsize)
         self._subscribers[q] = meal_id
         self._ensure()
@@ -223,6 +230,12 @@ class LiveHub:
     @property
     def subscriber_count(self) -> int:
         return len(self._subscribers)
+
+    def recent_under(self, prefix: str) -> list[Slice]:
+        """What this hub heard of every key under `prefix`, each key's slices oldest first."""
+        return [
+            p for key, kept in self._recent.items() if key.startswith(prefix) for p in kept.slices
+        ]
 
     def recent(self, meal_id: str, run: int) -> list[Slice]:
         """What this hub heard of `meal_id`'s estimate run `run`, oldest first."""
@@ -257,7 +270,7 @@ class LiveHub:
             return
         self._remember(piece)
         for q, meal_id in list(self._subscribers.items()):
-            if meal_id != piece.meal_id:
+            if not _matches(meal_id, piece.meal_id):
                 continue
             if q.full():
                 with contextlib.suppress(asyncio.QueueEmpty):
