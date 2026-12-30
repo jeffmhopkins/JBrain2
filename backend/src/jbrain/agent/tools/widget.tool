@@ -1,6 +1,6 @@
 ---
 name: widget
-version: 11
+version: 12
 permission: web
 side_effecting: true
 # No `enum` on `action`: a flat object of many optional properties, like canvas.tool (an enum
@@ -18,6 +18,8 @@ params:
         its sources, runs its code and shows its card; list shows this chat's widgets; delete
         removes one; rename sets its title (the owner has no rename button: you do it). watch reruns it on a schedule with no turn of yours, pushing the owner's
         phone when its alert crosses; unwatch stops that; pause and resume hold and restart it.
+        schedule runs it every day, weekday or chosen weekday at set local times, for good;
+        unschedule stops that.
         library_save offers to save this chat's widget to the box's widget library (the owner
         taps Save on the card); library_find finds library widgets from loose words; library_add
         adds one to this chat by its id. You are the one who adds: the owner asks you.
@@ -148,6 +150,20 @@ params:
       description: >-
         For watch: in a few words, what pushes the owner, as the receipt card shows it, e.g.
         "a plane inside 10 nm of SLC-4E". Your code decides it; this only describes it.
+    freq:
+      type: string
+      description: For schedule, daily, weekdays or weekly.
+    times:
+      type: array
+      items:
+        type: string
+      description: >-
+        For schedule, 1 to 4 local times of day in 24-hour HH:MM, e.g. ["07:00", "16:30"].
+    days:
+      type: array
+      items:
+        type: string
+      description: For a weekly schedule, the days, e.g. ["mon", "thu"].
     wake_when:
       type: string
       description: >-
@@ -160,6 +176,7 @@ examples:
   - {action: run, name: "airspace-sweep"}
   - {action: watch, name: "airspace-sweep", every_minutes: 2, until: "2026-12-26T18:15:00-08:00", push_when: "a plane inside 10 nm of SLC-4E", wake_when: "a plane inside 5 nm, under 8,000 ft"}
   - {action: unwatch, name: "airspace-sweep"}
+  - {action: schedule, name: "morning-stocks", freq: weekdays, times: ["07:00"]}
   - {action: list}
   - {action: library_save, name: "wheres-the-iss", title: "Where's the ISS", description: "The space station's spot on a world map, with day and night", topic: "Space"}
   - {action: library_find, query: "space station map"}
@@ -218,6 +235,13 @@ here holding only `widget run` on that widget, the clock and the pad: say what y
 failed runs in a row tell the owner it stopped. A chat holds 3 watches, the box 10, one per
 widget. In the owner's own clean turn a watch starts at once; otherwise the owner gets a
 receipt card to allow it.
+
+To run it at set times for good ("every weekday at 7"), `widget schedule` it: daily, weekdays
+or weekly on chosen days, at 1 to 4 local times. Each run is the same as the owner's refresh,
+with no turn of yours, and its alert pushes once, never a wake (a widget with a watch leaves
+alerts to the watch). A slot the box missed by over two hours is skipped. Only the owner's own
+clean turn sets a schedule, like a rename; `widget unschedule` stops it. The widget list shows
+each schedule.
 
 The box keeps a **widget library** every chat can add from. When a widget works and the owner
 may want it elsewhere, or asks to keep it, `widget library_save` it with a title, a one-line

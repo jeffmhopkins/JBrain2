@@ -21,6 +21,10 @@ fenced as data and the turn marked as having read outside text. A wake that can'
 is dropped: the push already went out. Three failed runs in a row push once in the box's own
 words and slow the watch to the dead-man pace until it ends; a watch that ended while the box
 was down or failing says so once.
+
+The same tick then claims due widget schedules with the room the watches left
+(WIDGET_HELPERS_PLAN.md §2): the same run, its alert pushed once and never a wake, left to the
+widget's watch when it has one, and a slot missed by more than two hours skipped.
 """
 
 from __future__ import annotations
@@ -41,7 +45,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import structlog
 
 from jbrain import model_calls
-from jbrain.agent import watchalerts
+from jbrain.agent import watchalerts, widgetschedule
 from jbrain.agent.agents import watch_wake_profile
 from jbrain.agent.briefs import FEED_TAG, neutralize_boundary
 from jbrain.agent.clock import now_block
@@ -88,6 +92,7 @@ THROTTLED_STATUS: Final = 429
 LATE_END: Final = timedelta(minutes=3)
 ALERT_KIND: Final = "widget_alert"
 WATCH_KIND: Final = "widget_watch"
+SCHEDULE_KIND: Final = "widget_schedule"
 WAKE_TURN_WALL_CLOCK_S: Final = 300.0
 # A wake that could not start within this is dropped: the push already told the owner.
 WAKE_WAIT_S: Final = 300.0
@@ -219,6 +224,8 @@ def owner_today(now: datetime, tz: str | None) -> date:
 #: Every watch push's title starts so: a title is the agent's words, and it must not pass on the
 #: lock screen as some other notice of the box's ("Backup failed", "New sign-in").
 PUSH_PREFIX: Final = "Watch · "
+# A scheduled run's push, so it never reads as a watch the owner did not set.
+SCHEDULE_PREFIX: Final = "Widget · "
 
 
 def _title(widget: Widget | None) -> str:
@@ -468,13 +475,119 @@ class WatchLane:
         room = self.max_running - len(self._running)
         claimed = await self.repo.claim_due(ctx, now=now, limit=room, skip=frozenset(self._running))
         for watch in claimed:
-            task = asyncio.create_task(self._run_safe(ctx, watch, now, tz))
-            self._running[watch.widget_id] = task
-            task.add_done_callback(lambda _t, w=watch.widget_id: self._running.pop(w, None))
+            self._start(watch.widget_id, self._run_safe(ctx, watch, now, tz))
+        # Schedules take what room the watches left: a watch's minute matters more than a
+        # morning card's few seconds, and the schedule's next tick still finds it due.
+        room = self.max_running - len(self._running)
+        scheduled: list[tuple[Widget, datetime]] = []
+        try:
+            scheduled = await self.widgets.claim_scheduled(
+                ctx, now=now, limit=room, skip=frozenset(self._running)
+            )
+        except Exception:  # noqa: BLE001 — a schedule claim must not hold up the wakes
+            log.warning("widget.schedule_claim_failed", exc_info=True)
+        for widget, due in scheduled:
+            self._start(widget.id, self._scheduled_safe(ctx, widget, due, now, tz))
         if self.wakes is not None:
             with contextlib.suppress(Exception):
                 await self.wakes.tick()
-        return len(claimed)
+        return len(claimed) + len(scheduled)
+
+    def _start(self, widget_id: str, work: Awaitable[None]) -> None:
+        task = asyncio.ensure_future(work)
+        self._running[widget_id] = task
+        task.add_done_callback(lambda _t, w=widget_id: self._running.pop(w, None))
+
+    async def _scheduled_safe(
+        self, ctx: SessionContext, widget: Widget, due: datetime, now: datetime, tz: str | None
+    ) -> None:
+        try:
+            await self.run_scheduled(ctx, widget, due, now=now, tz=tz)
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001 — one widget must not take the lane down
+            log.warning("widget.schedule_crashed", widget_id=widget.id, exc_info=True)
+
+    async def run_scheduled(
+        self,
+        ctx: SessionContext,
+        claimed: Widget,
+        due: datetime,
+        *,
+        now: datetime,
+        tz: str | None = None,
+    ) -> str:
+        """One claimed scheduled run (WIDGET_HELPERS_PLAN.md §2): the same LLM-free run a tap
+        makes, then its alert words pushed once, never a wake. A widget with an open watch leaves
+        its alerts to the watch, so one crossing pushes once. Returns what happened (`push`,
+        `quiet`, `failed`, `late`, `busy`, `gone`)."""
+        if widgetschedule.is_late(due, now):
+            # The box was down past the slot: the next slot is already set, and a morning card
+            # run in the afternoon is not the card that was asked for.
+            return "late"
+        resolved = await self.widgets.chat(ctx, claimed.session_id)
+        if resolved is None:
+            return "gone"
+        scoped, _domain = resolved
+        widget = await self.widgets.get(scoped, claimed.session_id, claimed.id)
+        if widget is None or not widget.approved:
+            return "gone"
+        viewed = widget.viewed_at is not None and now - widget.viewed_at < VIEWED_WINDOW
+        tool_ctx = ToolContext(
+            session=scoped,
+            scopes=tuple(scoped.domain_scopes),
+            agent_session_id=widget.session_id,
+            agent_tools=frozenset({"pad_read"}),
+        )
+        started = datetime.now(UTC)
+        try:
+            ran = await self.runner.run(tool_ctx, scoped, widget, render=viewed)
+        except WidgetBusy:
+            return "busy"
+        except WidgetRefused as exc:
+            ran = WidgetRun(error=str(exc))
+        streak = await self.widgets.record_scheduled(ctx, widget.id, ok=ran.error is None)
+        if ran.error is not None:
+            if streak == widgetschedule.FAIL_TELL_AFTER:
+                notify_owner(
+                    self.notify,
+                    Notification(
+                        kind=SCHEDULE_KIND,
+                        title=SCHEDULE_PREFIX + widget.shown_title,
+                        body=(
+                            f"Its scheduled run failed {streak} times in a row:"
+                            f" {error_words(ran.error)}. It keeps its schedule."
+                        ),
+                        ref=widget.session_id,
+                    ),
+                )
+            await self._log_run(ctx, widget, started, ok=False, reason="schedule:failed")
+            return "failed"
+        fired = _scheduled_fired(ran.result.alert if ran.result is not None else None)
+        pushed = bool(fired) and not await self._watch_pushes(scoped, widget.id)
+        if pushed:
+            if ran.pending_html is not None:
+                fresh = await self.widgets.get(scoped, widget.session_id, widget.id)
+                if fresh is not None:
+                    await self.runner.render_pending(tool_ctx, scoped, fresh)
+            notify_owner(
+                self.notify,
+                Notification(
+                    kind=ALERT_KIND,
+                    title=SCHEDULE_PREFIX + widget.shown_title,
+                    body=_push_line(widget, fired),
+                    ref=widget.session_id,
+                ),
+            )
+        reason = "schedule:push" if pushed else "schedule:quiet"
+        await self._log_run(ctx, widget, started, ok=True, reason=reason)
+        return "push" if pushed else "quiet"
+
+    async def _watch_pushes(self, scoped: SessionContext, widget_id: str) -> bool:
+        """Whether the widget's watch is the one pushing now: allowed and not paused. A watch
+        still asked for, or paused, pushes nothing, so the schedule keeps its alerts then."""
+        watch = await self.repo.for_widget(scoped, widget_id)
+        return watch is not None and watch.approved_at is not None and watch.paused_at is None
 
     async def _run_safe(
         self, ctx: SessionContext, watch: Watch, now: datetime, tz: str | None
@@ -651,10 +764,15 @@ class WatchLane:
         ok: bool,
         reason: str,
     ) -> None:
+        await self._log_run(ctx, widget, started, ok=ok, reason=reason)
+
+    async def _log_run(
+        self, ctx: SessionContext, widget: Widget, started: datetime, *, ok: bool, reason: str
+    ) -> None:
         with contextlib.suppress(Exception):
             await self.runlog.widget_run(
                 ctx,
-                session_id=watch.session_id,
+                session_id=widget.session_id,
                 widget_name=widget.name,
                 started_at=started,
                 ok=ok,
@@ -688,6 +806,14 @@ def _siteless(fired: tuple[watchalerts.Fired, ...]) -> tuple[watchalerts.Fired, 
         replace(f, fields={k: ("" if names_a_site(v) else v) for k, v in f.fields.items()})
         for f in fired
     )
+
+
+def _scheduled_fired(alert: dict[str, Any] | None) -> tuple[watchalerts.Fired, ...]:
+    """A scheduled run's alert keys at push or wake, the highest first. Runs hours apart need
+    no hold or cool-down: each slot is its own reading, and a wake is only ever a push here."""
+    found = [r for r in watchalerts.readings(_alerts_of(alert)) if r.level != "none"]
+    found.sort(key=lambda r: r.level != "wake")
+    return tuple(watchalerts.Fired(r.key, r.level, r.fields) for r in found)
 
 
 def _alerts_of(alert: dict[str, Any] | None) -> object:

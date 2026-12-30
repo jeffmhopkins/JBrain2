@@ -15,6 +15,9 @@ left undrawn.
 The watch receipt's routes (`watches`, under `/agent/watches/{id}`, W3) are its Pause, Resume and
 Stop, and Allow or Don't on an ask, bound to the cadence, end and rules the card showed.
 
+The card's `schedule` routes (WIDGET_HELPERS_PLAN.md §2) set and clear its standing schedule in
+the owner's display zone.
+
 The chat panel's Tasks tab (W4, §7) reads the chat's watches and widgets in one go each
 (`/sessions/{id}/watches`, `/sessions/{id}/widgets`) under the chat's narrowed context, and acts
 through the receipt's and the card's own routes. The Tasks page's *Watching* chip reads every
@@ -24,13 +27,14 @@ button reads the same list, and the chats list's watch pill (`watch_pills`) is f
 
 import uuid
 from datetime import UTC, date, datetime
-from typing import Any, Final, Literal, cast
+from typing import Annotated, Any, Final, Literal, cast
 from zoneinfo import ZoneInfo
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from jbrain.agent import widgetschedule
 from jbrain.agent.loop import ToolContext
 from jbrain.agent.watches import (
     MAX_ON_BOX,
@@ -204,6 +208,34 @@ class WatchLine(BaseModel):
         )
 
 
+class ScheduleLine(BaseModel):
+    """A widget's standing schedule as its card and Tasks row show it: the box's own words
+    ("weekdays at 7:00 AM"), the parts the app's editor fills, and the next run."""
+
+    words: str
+    freq: str
+    times: list[str]
+    days: list[int]
+    tz: str
+    next_run_at: str | None = None
+    failures: int = 0
+
+    @classmethod
+    def of(cls, w: Widget) -> "ScheduleLine | None":
+        spec = widgetschedule.stored(w.schedule)
+        if spec is None:
+            return None
+        return cls(
+            words=spec.words(),
+            freq=spec.freq,
+            times=list(spec.times),
+            days=list(spec.days),
+            tz=spec.tz,
+            next_run_at=w.next_run_at.isoformat() if w.next_run_at else None,
+            failures=w.schedule_failures,
+        )
+
+
 class CardOut(BaseModel):
     """The widget card's newest state: the picture, the times its chip shows, the last run's
     error, the approved controls with the owner's values, the ask button's message filled
@@ -225,6 +257,7 @@ class CardOut(BaseModel):
     values: dict[str, Any]
     ask: str | None
     watch: WatchLine | None = None
+    schedule: ScheduleLine | None = None
 
     @classmethod
     def of(
@@ -257,6 +290,7 @@ class CardOut(BaseModel):
             values=values,
             ask=fill_message(ask["message"], values) if ask is not None else None,
             watch=WatchLine.of(watch, today) if watch is not None and watch.open else None,
+            schedule=ScheduleLine.of(w),
         )
 
 
@@ -383,6 +417,45 @@ async def set_controls(
         )
     except WidgetRefused as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if done is None:
+        raise HTTPException(status_code=404, detail="no such widget")
+    return CardOut.of(done)
+
+
+class ScheduleIn(BaseModel):
+    freq: str = Field(max_length=16)
+    times: list[Annotated[str, Field(max_length=8)]] = Field(
+        min_length=1, max_length=widgetschedule.MAX_TIMES
+    )
+    days: list[int] = Field(default_factory=list, max_length=7)
+
+
+@cards.put("/{widget_id}/schedule")
+async def set_schedule(
+    request: Request, principal: PrincipalDep, widget_id: str, body: ScheduleIn
+) -> CardOut:
+    """The owner's own schedule for the widget, in his display zone (WIDGET_HELPERS_PLAN.md
+    §2): the app's way to set what a clean turn of his can also set."""
+    scoped, widget = await _card(request, principal, widget_id)
+    store = getattr(request.app.state, "settings_store", None)
+    try:
+        spec = widgetschedule.parse(body.model_dump(), await owner_zone(store, scoped))
+        done = await _repo(request).set_schedule(
+            scoped, widget.session_id, widget.id, spec, now=datetime.now(UTC)
+        )
+    except (widgetschedule.ScheduleError, WidgetRefused) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if done is None:
+        raise HTTPException(status_code=404, detail="no such widget")
+    return CardOut.of(done)
+
+
+@cards.delete("/{widget_id}/schedule")
+async def clear_schedule(request: Request, principal: PrincipalDep, widget_id: str) -> CardOut:
+    scoped, widget = await _card(request, principal, widget_id)
+    done = await _repo(request).set_schedule(
+        scoped, widget.session_id, widget.id, None, now=datetime.now(UTC)
+    )
     if done is None:
         raise HTTPException(status_code=404, detail="no such widget")
     return CardOut.of(done)

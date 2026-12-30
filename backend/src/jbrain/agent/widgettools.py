@@ -26,10 +26,11 @@ import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import structlog
 
-from jbrain.agent import host_throttle
+from jbrain.agent import host_throttle, widgetschedule
 from jbrain.agent.briefs import FEED_TAG, neutralize_boundary
 from jbrain.agent.chat_images import (
     ImageTooLarge,
@@ -1058,6 +1059,15 @@ def _ran_text(widget: Widget, ran: WidgetRun, shown: bool = True) -> str:
     return "\n".join(parts) + tail
 
 
+def _local(when: datetime, tz: str | None) -> str:
+    """A time in the owner's zone, the way a push or card shows it."""
+    try:
+        zone = ZoneInfo(tz or "UTC")
+    except (ZoneInfoNotFoundError, ValueError):
+        zone = ZoneInfo("UTC")
+    return f"{when.astimezone(zone):%a %-I:%M %p}"
+
+
 _LIBRARY_ACTIONS: Final = ("library_save", "library_find", "library_add")
 _ACTIONS: Final = (
     "save",
@@ -1069,6 +1079,8 @@ _ACTIONS: Final = (
     "unwatch",
     "pause",
     "resume",
+    "schedule",
+    "unschedule",
     *_LIBRARY_ACTIONS,
 )
 
@@ -1128,6 +1140,8 @@ def build_widget_handlers(
                 return await _watch(action, arguments, ctx, scoped, session_id, domain, name)
             if action == "rename":
                 return await _rename(arguments, ctx, scoped, session_id, name)
+            if action in ("schedule", "unschedule"):
+                return await _schedule(action, arguments, ctx, scoped, session_id, name)
             if action == "delete":
                 if not await repo.delete(scoped, session_id, name):
                     return f"No widget {name!r} in this chat."
@@ -1468,6 +1482,55 @@ def build_widget_handlers(
             result_brief="renamed",
         )
 
+    async def _schedule(
+        action: str,
+        arguments: dict,
+        ctx: ToolContext,
+        scoped: SessionContext,
+        session_id: str,
+        name: str,
+    ) -> ToolOutput | str:
+        widget = await repo.named(scoped, session_id, name)
+        if widget is None:
+            return f"No widget {name!r} in this chat (widget list shows them)."
+        if action == "unschedule":
+            if widget.schedule is None:
+                return f"{widget.name} has no schedule."
+            await repo.set_schedule(scoped, session_id, widget.id, None, now=utcnow())
+            return ToolOutput(f"{widget.name} no longer runs on a schedule.", result_brief="off")
+        try:
+            schedule = widgetschedule.parse(arguments, ctx.timezone)
+        except widgetschedule.ScheduleError as exc:
+            return ToolOutput(f"Didn't schedule {widget.name}: {exc}", result_brief="refused")
+        if not may_save(ctx):
+            # Each run fetches the owner's approved feeds: a page read this turn must not be
+            # what sets how often.
+            return ToolOutput(
+                f"Didn't schedule {widget.name}: only the owner's own turn sets a schedule,"
+                " before anything outside was read (a fetch, a search, a widget run or list)."
+                " If the owner asked for it, tell them it takes on their next message: call"
+                " widget schedule first in that turn.",
+                result_brief="refused",
+            )
+        done = await repo.set_schedule(scoped, session_id, widget.id, schedule, now=utcnow())
+        if done is None:
+            return f"No widget {name!r} in this chat (widget list shows them)."
+        when = schedule.words()
+        nxt = (
+            f" Its next run is {_local(done.next_run_at, ctx.timezone)}."
+            if done.next_run_at is not None
+            else ""
+        )
+        watch = " Its watch keeps the alerts." if await _has_watch(scoped, done.id) else ""
+        return ToolOutput(
+            f"{widget.name} now runs {when} ({schedule.tz}), with no model: the approved"
+            f" sources and code, and its alert words pushed when one is set off.{nxt}{watch}",
+            result_brief="scheduled",
+        )
+
+    async def _has_watch(scoped: SessionContext, widget_id: str) -> bool:
+        return watches is not None and await watches.for_widget(scoped, widget_id) is not None
+
     async def _list(scoped: SessionContext, session_id: str) -> ToolOutput:
         widgets = await repo.list(scoped, session_id)
         if not widgets:
@@ -1492,9 +1555,11 @@ def build_widget_handlers(
                 if w.values
                 else ("; has buttons" if w.controls else "")
             )
+            spec = widgetschedule.stored(w.schedule)
+            runs = f"; runs {spec.words()} ({spec.tz})" if spec is not None else ""
             lines.append(
                 f"- {w.name}: {len(w.sources)} source(s) from {_hosts(w.sources)}"
-                f"{', pad' if w.pad else ''}{_files_note(w.files)}; {state}{knobs}{last}"
+                f"{', pad' if w.pad else ''}{_files_note(w.files)}; {state}{runs}{knobs}{last}"
             )
         return ToolOutput(
             f"Widgets in this chat ({len(widgets)} of {MAX_WIDGETS_PER_CHAT}):\n"

@@ -30,6 +30,8 @@ _BY_KIND: Final[dict[str, str]] = {
     # A widget watch's push (a wake names `needs_you` on the note itself) and its dead-man word.
     "widget_alert": "reminders",
     "widget_watch": "health",
+    # A widget's scheduled runs failing in a row (agent/watchlane.py `run_scheduled`).
+    "widget_schedule": "health",
     "camera_motion": "camera",
     "jmolt_alert": "needs_you",
     "jmolt_status": "health",
