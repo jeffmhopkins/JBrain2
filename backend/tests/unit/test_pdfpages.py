@@ -91,10 +91,12 @@ async def test_a_read_past_its_deadline_is_killed(monkeypatch: pytest.MonkeyPatc
 
     real = asyncio.create_subprocess_exec
     started: list[Any] = []
+    running = asyncio.Event()
 
     async def slow(*_args: Any, **kw: Any) -> Any:
         proc = await real(sys.executable, "-c", "import time; time.sleep(30)", **kw)
         started.append(proc)
+        running.set()
         return proc
 
     monkeypatch.setattr(pdfpages.asyncio, "create_subprocess_exec", slow)
@@ -130,16 +132,17 @@ async def test_a_canceled_read_kills_its_child_before_it_returns(
 
     real = asyncio.create_subprocess_exec
     started: list[Any] = []
+    running = asyncio.Event()
 
     async def slow(*_args: Any, **kw: Any) -> Any:
         proc = await real(sys.executable, "-c", "import time; time.sleep(30)", **kw)
         started.append(proc)
+        running.set()
         return proc
 
     monkeypatch.setattr(pdfpages.asyncio, "create_subprocess_exec", slow)
     task = asyncio.create_task(pdfpages.layout_isolated(Path("/nonexistent.pdf")))
-    while not started:
-        await asyncio.sleep(0.01)
+    await running.wait()
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
