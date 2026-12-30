@@ -63,6 +63,25 @@ describe("widget_approval card", () => {
     expect(allow).toHaveBeenCalledWith("s1", "w1", DIGEST);
   });
 
+  it("shows what each address answered on the save's try", async () => {
+    vi.spyOn(api, "widget").mockResolvedValue(state());
+    const tried = {
+      ...base,
+      sources: [
+        {
+          name: "near.json",
+          url: FEED,
+          added: false,
+          tried: { status: 200, content_type: "application/json", bytes: 3400 },
+        },
+        { name: "launch.html", url: LAUNCH, added: true },
+      ],
+    };
+    render(<ToolView payload={view(tried)} />);
+    expect(screen.getByText("Tried: answered 200, application/json, 3 kB")).toBeTruthy();
+    expect(screen.getAllByText(/^Tried:/)).toHaveLength(1);
+  });
+
   it("Don't on a new widget folds to Not allowed", async () => {
     vi.spyOn(api, "widget").mockResolvedValue(state({ approved: false }));
     const decline = vi.spyOn(api, "declineWidget").mockResolvedValue({ state: "declined" });

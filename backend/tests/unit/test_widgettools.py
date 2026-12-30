@@ -20,7 +20,7 @@ from jbrain.agent.futuretasktools import future_task_run
 from jbrain.agent.loop import AgentLoop, ToolContext, ToolOutput, outside_seed
 from jbrain.agent.remindertools import owner_turn, reminder_depth
 from jbrain.agent.url_provenance import SeenSites
-from jbrain.agent.widgetcontrols import parse_controls
+from jbrain.agent.widgetcontrols import effective_values, parse_controls
 from jbrain.agent.widgetlibrary import FIND_LIMIT, LIST_LIMIT, Match
 from jbrain.agent.widgets import (
     META_FILE,
@@ -680,7 +680,13 @@ async def test_a_pad_widget_loads_and_saves_the_pad_without_widget_json(
 # --- save, list, delete ------------------------------------------------------------------------
 
 
-async def test_a_clean_owner_turn_saves_outright(owners_turn: None) -> None:
+async def test_a_clean_owner_turn_saves_outright(
+    owners_turn: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def load(maker, pads, ctx, wanted):  # type: ignore[no-untyped-def]
+        return "chat", {}, {}, {}, False
+
+    monkeypatch.setattr(widgettools, "load_chat_pad", load)
     repo = FakeRepo()
     out = await _tool(repo)(
         {
@@ -813,7 +819,10 @@ async def test_after_outside_text_the_save_asks_with_a_card(owners_turn: None) -
     data = out.view.data
     assert out.view.view == "widget_approval"
     assert data["reason"] == "outside" and data["change"] == "new"
-    assert data["sources"] == [{"name": "near.json", "url": FEED, "added": False, "slots": []}]
+    tried = {"status": 200, "content_type": "application/json", "bytes": 10}
+    assert data["sources"] == [
+        {"name": "near.json", "url": FEED, "added": False, "slots": [], "tried": tried}
+    ]
     assert data["controls"] == []
     assert data["digest"] == ask_digest((Source("near.json", FEED),), "print(1)", False)
 
@@ -1155,11 +1164,12 @@ async def test_a_save_with_controls_passes_them_and_the_card_shows_each_slot(
     persisted: list[dict[str, Any]],
 ) -> None:
     repo = FakeRepo()
+    fetcher = SlotFetcher()
     raw = [
         {"type": "number", "name": "radius", "label": "Radius", "min": 10, "max": 60, "step": 5},
         {"type": "ask", "label": "Ask Dave", "message": "What is inside {radius} nm?"},
     ]
-    out = await _tool(repo)(
+    out = await _tool(repo, _runner(repo, fetcher))(
         {
             "action": "save",
             "name": "airspace-sweep",
@@ -1169,6 +1179,8 @@ async def test_a_save_with_controls_passes_them_and_the_card_shows_each_slot(
         },
         _ctx(),
     )
+    # The try filled the slot from the declared default (the number's minimum).
+    assert fetcher.urls == [SLOTTED.replace("{radius}", "10")]
     assert repo.saved[0]["controls"] == parse_controls(raw)
     assert isinstance(out, ToolOutput) and out.view is not None
     [source] = out.view.data["sources"]
@@ -1359,7 +1371,7 @@ async def test_a_save_whose_result_breaks_the_contract_is_not_saved() -> None:
     assert repo.saved == [] and "not JSON" in out
 
 
-async def test_a_save_with_a_new_address_is_not_tried_and_says_so() -> None:
+async def test_a_save_with_a_new_address_is_tried_and_the_card_shows_what_it_answered() -> None:
     repo, fetcher, sandbox = FakeRepo(), FakeFetcher(), FakeSandbox()
     repo.widgets["airspace-sweep"] = _widget()
     out = await _tool(repo, _runner(repo, fetcher, sandbox))(
@@ -1371,14 +1383,37 @@ async def test_a_save_with_a_new_address_is_not_tried_and_says_so() -> None:
         },
         _ctx(),
     )
-    # The box fetched nothing it wasn't allowed to: not even the allowed one, since the code
-    # was written for both.
-    assert fetcher.urls == [] and sandbox.calls == []
-    assert "wasn't tried first" in out and "hex.json" in out
-    assert out.view is not None  # type: ignore[attr-defined]
+    # The new address passed the rule web_fetch applies (check_sources), so the try may read it:
+    # nothing that turn couldn't have fetched itself.
+    assert fetcher.urls == [FEED, HEX] and len(sandbox.calls) == 1
+    assert "tried once first" in out and "hex.json answered 200 (application/json, 1 kB)" in out
+    view = out.view  # type: ignore[attr-defined]
+    assert view is not None
+    [near, hex_] = view.data["sources"]
+    assert near["tried"] == {"status": 200, "content_type": "application/json", "bytes": 10}
+    assert hex_["added"] is True and hex_["tried"]["status"] == 200
 
 
-async def test_a_new_widget_with_no_sources_is_tried_and_one_with_sources_is_not() -> None:
+async def test_a_new_address_that_fails_to_fetch_fails_the_try_and_nothing_is_asked() -> None:
+    repo, fetcher = FakeRepo(), FakeFetcher()
+    fetcher.fail = WebFetchError("the site answered 404")
+    repo.widgets["airspace-sweep"] = _widget()
+    ctx = _ctx()
+    out = await _tool(repo, _runner(repo, fetcher))(
+        {
+            "action": "save",
+            "name": "airspace-sweep",
+            "sources": [{"name": "near.json", "url": FEED}, {"name": "hex.json", "url": HEX}],
+            "code": "v2",
+        },
+        ctx,
+    )
+    assert repo.saved == [] and out.view is None  # type: ignore[attr-defined]
+    assert "Didn't save airspace-sweep" in out and "404" in out
+    assert "widget" in ctx.outside_reads
+
+
+async def test_a_new_widget_is_tried_with_or_without_sources() -> None:
     repo, sandbox = FakeRepo(), FakeSandbox()
     tool = _tool(repo, _runner(repo, sandbox=sandbox))
     await tool({"action": "save", "name": "countdown", "sources": [], "code": "c"}, _ctx())
@@ -1387,7 +1422,27 @@ async def test_a_new_widget_with_no_sources_is_tried_and_one_with_sources_is_not
         {"action": "save", "name": "feed", "sources": [{"name": "a", "url": FEED}], "code": "c"},
         _ctx(),
     )
-    assert len(sandbox.calls) == 1
+    assert len(sandbox.calls) == 2
+
+
+async def test_a_try_of_a_new_address_fills_slots_from_defaults_never_the_owners_values() -> None:
+    repo, fetcher = FakeRepo(), SlotFetcher()
+    # The owner set 40 on the approved widget; the save points the slot at a new address.
+    repo.widgets["airspace-sweep"] = _widget(control_values={"radius": 40})
+    new = "https://api.adsb.lol/v2/hex/{radius}"
+    await _tool(repo, _runner(repo, fetcher))(
+        {
+            "action": "save",
+            "name": "airspace-sweep",
+            "sources": [{"name": "near.json", "url": new}],
+            "controls": [dict(c) for c in CONTROLS],
+            "code": "v2",
+        },
+        _ctx(seen=(FEED, HEX, SLOTTED)),
+    )
+    [url] = fetcher.urls
+    assert url != new.replace("{radius}", "40")
+    assert url == new.replace("{radius}", str(effective_values(CONTROLS, {})["radius"]))
 
 
 async def test_a_feed_that_is_down_does_not_block_the_save(owners_turn: None) -> None:

@@ -2165,11 +2165,13 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # library (library_save, library_find, library_add); v8: rename, a library add that
         # doesn't ask again after outside text, and the pad files a library copy carries; v9:
         # a picture of the chat as a file (img:<id>), and no sources in a chat with no internet;
-        # v10: a card that paints its own background runs edge to edge, so it pads its text.
+        # v10: a card that paints its own background runs edge to edge, so it pads its text;
+        # v11: find the feed, not the page, and a new address is tried before the save
+        # (WIDGET_HELPERS_PLAN.md W1).
         "widget.tool": (
             "widget",
-            10,
-            "dc452270b53e5edbfc97342a84c633a83aefe6a054c3ffc4b13efed047760ffc",
+            11,
+            "4646e6460dd708309747b92babac5823e143875d622eec7da056188872aed72d",
         ),
         # v11: the one figure tool (FIGURE_TOOL_PLAN F2): it absorbed render_html (a page,
         # flowing or fixed, of id'd html components and marks) and show_canvas (`show`),
