@@ -1865,7 +1865,7 @@ test("the bot's home is its last bed and the chests it placed beside it", () => 
   }
   ownBlocks([{ x: 9, y: 64, z: 9 }, "minecraft:bed"], [{ x: 3, y: 64, z: 0 }, "minecraft:bed"], [{ x: 5, y: 64, z: 0 }, "minecraft:chest"], [{ x: 20, y: 64, z: 0 }, "minecraft:chest"]);
   send({ op: "observe", id: "o" });
-  assert.deepEqual(last().obs.home, { bed: [3, 64, 0], chests: 1 });
+  assert.deepEqual(last().obs.home, { bed: [3, 64, 0], chests: 1, chest: [5, 64, 0] });
 });
 
 test("mine_to digs a stair down to a buried ore, breaks it, picks it up and comes back", () => {
