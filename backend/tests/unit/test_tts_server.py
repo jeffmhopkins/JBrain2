@@ -478,6 +478,24 @@ def test_tts_health_reports_espeak_when_misaki_absent(
     assert health["g2p"] == "espeak"
 
 
+def test_tts_health_says_why_misaki_and_nemo_are_off(
+    kokoro_server: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The box's espeak fallback was a stderr line nobody reads; health now names the cause."""
+
+    def broken(**_kw: object) -> object:
+        raise AttributeError("module 'torch.jit' has no attribute 'script'")
+
+    monkeypatch.setattr(sys.modules["misaki"].en, "G2P", broken)
+    monkeypatch.setattr(kokoro_server, "TN_CACHE_DIR", tmp_path / "absent")
+    kokoro_server._g2p_holder.clear()
+    kokoro_server._tn_holder.clear()
+    health = kokoro_server.tts_health()
+    assert health["g2p"] == "espeak" and health["text_normalizer"] == "regex"
+    assert "torch.jit" in health["load_errors"]["g2p"]
+    assert "no compiled grammars" in health["load_errors"]["text_normalizer"]
+
+
 def test_tts_health_g2p_unavailable_without_kokoro(server: types.ModuleType) -> None:
     # No Kokoro weights baked → g2p is "unavailable" (never misaki/espeak); no load is attempted.
     health = server.tts_health()
@@ -646,6 +664,12 @@ def test_dockerfile_builds_misaki_in_a_py312_venv(server: types.ModuleType) -> N
     assert "download.pytorch.org/whl/cpu" in dockerfile, (
         "pin torch to the CPU index so the misaki venv build doesn't fetch the NVIDIA CUDA stack"
     )
+    # PyTorch 2.16 removed torch.jit.script, which spaCy calls: the newest torch loaded misaki's
+    # module but not its G2P, and the box spoke on espeak. torch stays pinned below it, in both
+    # installs, and the build's checks construct the G2P so such a break fails the build.
+    pins = re.findall(r'"torch==(\d+)\.(\d+)\.\d+"', dockerfile)
+    assert len(pins) == 2 and all((int(a), int(b)) < (2, 16) for a, b in pins), pins
+    assert dockerfile.count("en.G2P(trf=False") == 2
 
 
 # --- W2: audiobook pacing (speed + trailing silence) ---------------------------------------

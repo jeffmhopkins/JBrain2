@@ -816,6 +816,21 @@ jobs:
           docker run --rm --entrypoint gufo jbrain2-gufo-music:ci serve tts --help 2>&1 \
             | tee /tmp/tts-help.txt
           grep -q -- '--npu' /tmp/tts-help.txt
+      - name: Build the speech image on its own Gufo and check it serves Qwen3-TTS on the NPU
+        # gufo-tts runs the same recipe on a newer runtime digest (docker-compose.yml).
+        run: |
+          set -euo pipefail
+          runtime="$(grep -A14 '^  gufo-tts:' deploy/docker-compose.yml \
+            | sed -n 's/^ *GUFO_MUSIC_RUNTIME_IMAGE: *//p')"
+          test -n "$runtime"
+          docker build -f deploy/Dockerfile.gufo-music --build-arg "GUFO_MUSIC_RUNTIME_IMAGE=$runtime" \
+            -t jbrain2-gufo-tts:ci .
+          # A tag's metadata can name a release its files don't carry: check the binary itself.
+          docker run --rm --entrypoint gufo jbrain2-gufo-tts:ci --version | tee /tmp/tts-version.txt
+          grep -q '0\.45\.' /tmp/tts-version.txt
+          docker run --rm --entrypoint gufo jbrain2-gufo-tts:ci serve tts --help 2>&1 \
+            | tee /tmp/tts-help.txt
+          grep -q -- '--npu' /tmp/tts-help.txt
 
   # Documentation freshness — enforces docs/DOC_LIFECYCLE.md: no stale migration
   # counters in prose, no shipped plan still labeled active, every doc carries a

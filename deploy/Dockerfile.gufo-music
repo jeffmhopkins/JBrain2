@@ -10,7 +10,8 @@
 # kept resident under memory pressure): Gufo's Nix package wraps `gufo` with that ROCr first on
 # LD_LIBRARY_PATH, and the check below fails the build if the wrapper ever stops doing so.
 
-# The same v0.43.0 digest the gufo-probe service runs. A new digest is a reviewed PR, never a tag.
+# The same v0.43.0 digest the gufo-probe service runs; gufo-tts passes a newer one
+# (docker-compose.yml). A new digest is a reviewed PR, never a tag.
 ARG GUFO_MUSIC_RUNTIME_IMAGE=ghcr.io/gufo-org/toolboxes/gufo-runtime@sha256:c4595aabf4e4222b0daa2966e851ef05612c3bc3704e12569fb838c4ae34cf6d
 
 # llama-swap at the Gufo engine's commit (Dockerfile.gufo says why a commit and not a tag), so
@@ -24,7 +25,7 @@ RUN CGO_ENABLED=0 GOBIN=/out go install "github.com/mostlygeek/llama-swap@${LLAM
 FROM ${GUFO_MUSIC_RUNTIME_IMAGE}
 COPY --from=swap /out/llama-swap /usr/local/bin/llama-swap
 COPY deploy/gufo-music/llama-swap.yaml /etc/gufo-music/llama-swap.yaml
-# The read-aloud speech service (`gufo-tts`) runs this same image with its own config.
+# The read-aloud speech service (`gufo-tts`) builds this same recipe with its own config.
 COPY deploy/gufo-tts/llama-swap.yaml /etc/gufo-tts/llama-swap.yaml
 # The toolbox image is Nix-built: bash is certain, /bin/sh is not.
 SHELL ["/bin/bash", "-c"]

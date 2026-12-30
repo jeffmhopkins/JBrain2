@@ -491,6 +491,11 @@ def _pcm_to_wav(pcm: bytes, sample_rate: int) -> bytes:
     return out.getvalue()
 
 
+# Why misaki or NeMo is not in use, for /tts/health: a debug read then names the cause, where it
+# was only a stderr line before.
+_load_errors: dict[str, str] = {}
+
+
 def _load_g2p() -> Any:
     """The resident misaki English G2P — better English than espeak (POS-based homographs,
     num2words) with an espeak fallback for OOV — loaded once. Returns None when misaki isn't
@@ -507,6 +512,7 @@ def _load_g2p() -> Any:
                     _g2p_holder.append(en.G2P(trf=False, british=False, fallback=fallback))
                     print("[tts] misaki G2P loaded for Kokoro", file=sys.stderr)
                 except Exception as exc:  # noqa: BLE001 — misaki is optional; degrade to espeak
+                    _load_errors["g2p"] = f"{type(exc).__name__}: {exc}"[:300]
                     print(
                         f"[tts] misaki G2P unavailable, Kokoro will use espeak: "
                         f"{type(exc).__name__}: {exc}",
@@ -527,7 +533,9 @@ def _load_normalizer() -> Any:
         with _tn_load_lock:
             if not _tn_holder:
                 normalizer: Any = None
-                if any(TN_CACHE_DIR.glob("*.far")):
+                if not any(TN_CACHE_DIR.glob("*.far")):
+                    _load_errors["text_normalizer"] = f"no compiled grammars in {TN_CACHE_DIR}"
+                else:
                     try:
                         from nemo_text_processing.text_normalization.normalize import Normalizer
 
@@ -539,6 +547,7 @@ def _load_normalizer() -> Any:
                         )
                         print("[tts] NeMo text normalizer loaded", file=sys.stderr)
                     except Exception as exc:  # noqa: BLE001 — optional; regex passes still run
+                        _load_errors["text_normalizer"] = f"{type(exc).__name__}: {exc}"[:300]
                         print(f"[tts] NeMo text normalizer unavailable: "
                               f"{type(exc).__name__}: {exc}", file=sys.stderr)
                 _tn_holder.append(normalizer)
@@ -768,6 +777,8 @@ def tts_health() -> dict[str, Any]:
         "g2p": g2p,
         "lexicon_entries": len(KOKORO_LEXICON),
         "text_normalizer": "nemo" if _load_normalizer() is not None else "regex",
+        # Why each is off, when it is: the exception, or the build step that left nothing.
+        "load_errors": dict(_load_errors),
         "voice_count": len(tts_voices()),
         "qwen_tts": {"configured": bool(QWEN_TTS_URL), "reachable": _qwen_reachable()},
         "kokoro_sessions": {

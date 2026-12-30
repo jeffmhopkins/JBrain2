@@ -40,11 +40,17 @@ def test_only_tts_stt_shares_the_speech_network_and_it_has_no_gateway() -> None:
     assert env["BRAIN_QWEN_TTS_URL"] == "http://gufo-tts:8080"
 
 
-def test_the_service_runs_locked_down_on_the_music_image_with_its_own_config() -> None:
+def test_the_service_runs_locked_down_on_the_music_recipe_with_its_own_config() -> None:
     svc = _service()
     assert svc["profiles"] == ["gufo-tts"]
-    assert svc["image"] == _compose()["services"]["gufo-music"]["image"]
-    assert svc["build"] == _compose()["services"]["gufo-music"]["build"]
+    music = _compose()["services"]["gufo-music"]
+    # Its own tag: one shared tag would let whichever built last run both services.
+    assert svc["image"] == "jbrain2-gufo-tts:local" != music["image"]
+    assert svc["build"]["dockerfile"] == music["build"]["dockerfile"]
+    runtime = svc["build"]["args"]["GUFO_MUSIC_RUNTIME_IMAGE"]
+    assert runtime.startswith("ghcr.io/gufo-org/toolboxes/gufo-runtime@sha256:"), (
+        "a runtime is pinned by digest, never a tag"
+    )
     assert svc["command"][-1] == "/etc/gufo-tts/llama-swap.yaml"
     dockerfile = (_DEPLOY / "Dockerfile.gufo-music").read_text()
     assert "COPY deploy/gufo-tts/llama-swap.yaml /etc/gufo-tts/llama-swap.yaml" in dockerfile
@@ -62,6 +68,12 @@ def test_the_npu_is_allowed_by_rule_so_a_box_without_it_still_starts() -> None:
     assert all("accel" not in d for d in svc["devices"])
     assert svc["device_cgroup_rules"] == ["c 261:* rw"]
     assert "/dev/accel:/dev/accel" in svc["volumes"]
+
+
+def test_gufo_output_reaches_the_container_log() -> None:
+    # Without it, an NPU start that exits at once logs only llama-swap's "exited prematurely",
+    # and the debug token reads nothing that says why.
+    assert _config()["logToStdout"] == "both"
 
 
 def test_both_proxies_refuse_the_service_by_name() -> None:

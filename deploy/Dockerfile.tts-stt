@@ -65,6 +65,12 @@ RUN pip install --no-cache-dir --break-system-packages kokoro-onnx==0.4.7 \
 # so the image still "built" without misaki → silent espeak). Pinning torch to the CPU index drops
 # the entire CUDA stack to one self-contained `torch==*+cpu` wheel, so the build is lean + reliable.
 #
+# torch is PINNED, below 2.16: PyTorch 2.16 (2026-12-17) removed `torch.jit.script`, which spaCy's
+# stack calls at import, so a build that took the newest torch loaded misaki's module but failed
+# its G2P at runtime ("module 'torch.jit' has no attribute 'script'") and spoke on espeak. The
+# checks below build the G2P itself rather than only importing it, so that kind of break fails
+# the build loudly. Bump torch deliberately, once spaCy no longer needs TorchScript.
+#
 # en_core_web_sm as a direct wheel, NOT `spacy download`: spaCy's downloader shells out to `uv pip`
 # when uv is on PATH, but that nested uv can't see this venv (we invoke /opt/tts-venv/bin/python
 # directly, so VIRTUAL_ENV is unset and there's no .venv in cwd) and aborts with "No virtual
@@ -89,10 +95,10 @@ RUN ( uv python install 3.12 \
    && uv venv --python 3.12 /opt/tts-venv \
    && uv pip install --python /opt/tts-venv --no-cache \
         --extra-index-url https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match \
-        kokoro-onnx==0.6.1 "misaki[en]==0.9.4" \
+        kokoro-onnx==0.6.1 "misaki[en]==0.9.4" "torch==2.15.0" \
         "en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" \
    && uv pip install --python /opt/tts-venv --no-cache --reinstall-package phonemizer phonemizer==3.6.0 \
-   && /opt/tts-venv/bin/python -c "import kokoro_onnx, misaki.en, misaki.espeak, en_core_web_sm" ) \
+   && /opt/tts-venv/bin/python -c "import kokoro_onnx, en_core_web_sm; from misaki import en, espeak; en.G2P(trf=False, british=False, fallback=espeak.EspeakFallback(british=False))" ) \
  || { echo >&2 "!!!!! [kokoro] ============================================================"; \
       echo >&2 "!!!!! [kokoro] py3.12 misaki G2P venv build FAILED — tearing it down"; \
       echo >&2 "!!!!! [kokoro] Kokoro still runs on system python with the espeak G2P"; \
@@ -114,8 +120,10 @@ RUN ( uv python install 3.12 \
 # on the regex passes alone.
 RUN ( [ -x /opt/tts-venv/bin/python ] \
    && uv pip freeze --python /opt/tts-venv > /tmp/tts-venv.before \
-   && uv pip install --python /opt/tts-venv --no-cache nemo-text-processing==1.2.0 \
-   && /opt/tts-venv/bin/python -c "import kokoro_onnx, misaki.en, misaki.espeak, en_core_web_sm" \
+   && uv pip install --python /opt/tts-venv --no-cache \
+        --extra-index-url https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match \
+        nemo-text-processing==1.2.0 "torch==2.15.0" \
+   && /opt/tts-venv/bin/python -c "import kokoro_onnx, en_core_web_sm; from misaki import en, espeak; en.G2P(trf=False, british=False, fallback=espeak.EspeakFallback(british=False))" \
    && /opt/tts-venv/bin/python -c "from nemo_text_processing.text_normalization.normalize import Normalizer; n = Normalizer(input_case='cased', lang='en', cache_dir='/opt/nemo-tn'); assert n.normalize('Port St. John', punct_post_process=True) == 'Port Saint John'" ) \
  || { echo >&2 "!!!!! [nemo-tn] ==========================================================="; \
       echo >&2 "!!!!! [nemo-tn] text normalizer install FAILED — /opt/nemo-tn removed"; \

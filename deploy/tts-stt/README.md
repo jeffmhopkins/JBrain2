@@ -46,7 +46,9 @@ One always-on container serving the box's **speech I/O**:
   for out-of-vocabulary words — better English than espeak alone (POS-based homographs like
   "lead"/"read", `num2words`). misaki is **optional and non-fatal**: if it's not baked (or fails
   to load), the Kokoro path falls back to kokoro-onnx's built-in espeak, so read-aloud never
-  breaks. To **fix a specific word**, add it to `KOKORO_LEXICON` in `tts_server.py` — key is the
+  breaks. When it falls back, `/tts/health`'s `load_errors.g2p` says why (and `load_errors.text_normalizer`
+  for NeMo), readable from the debug token's `GET /tts/voices`. torch is pinned below 2.16 in the image,
+  which removed the `torch.jit.script` spaCy calls. To **fix a specific word**, add it to `KOKORO_LEXICON` in `tts_server.py` — key is the
   lowercased word, value is its **misaki phonemes** (misaki's alphabet, not raw IPA; derive them on
   the box with `python3 -c "from misaki import en, espeak; print(en.G2P(fallback=espeak.EspeakFallback())('the word')[0])"`). Entries are
   emitted as misaki inline overrides `[word](/phonemes/)` and applied only on the misaki path.
