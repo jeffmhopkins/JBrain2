@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from "react";
 import { chatAttachmentUrl } from "../api/client";
 import { FileIcon, ImageIcon } from "../components/icons";
+import { PdfOverlay } from "./PdfViewer";
 import { attachmentKind } from "./attachmentKind";
 import type { ChatAttachment } from "./types";
 import { Lightbox } from "./views/Lightbox";
@@ -9,7 +10,8 @@ import { Lightbox } from "./views/Lightbox";
 // filename (ellipsized), and a size meta. The accent class matches the composer's
 // staged chips so the two read identically. A photo opens in the viewer: the file
 // route sends it as a download (it names the file), so a plain link saved it to the
-// phone instead of showing it (owner, 2026-12-24). Other files stay links.
+// phone instead of showing it (owner, 2026-12-24). A PDF opens in the app's own viewer, since
+// Android's browser only downloads one (owner, 2026-12-30). Other files stay links.
 export function AttachmentChip({ att }: { att: ChatAttachment }): ReactNode {
   const kind = attachmentKind(att.media_type);
   const [open, setOpen] = useState(false);
@@ -20,6 +22,24 @@ export function AttachmentChip({ att }: { att: ChatAttachment }): ReactNode {
       <span className="att-meta">{prettySize(att.size_bytes)}</span>
     </>
   );
+  if (kind === "pdf") {
+    return (
+      <>
+        <button
+          type="button"
+          className={`att-chip att-${kind}`}
+          title={att.filename}
+          aria-label={`open ${att.filename}`}
+          onClick={() => setOpen(true)}
+        >
+          {body}
+        </button>
+        {open && (
+          <PdfOverlay attachmentId={att.id} title={att.filename} onClose={() => setOpen(false)} />
+        )}
+      </>
+    );
+  }
   if (kind === "img") {
     return (
       <>

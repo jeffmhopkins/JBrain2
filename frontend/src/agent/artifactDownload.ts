@@ -36,7 +36,10 @@ export function artifactFile(a: Artifact, name: string): ArtifactFile | null {
   if (!("view" in a)) {
     if (a.attachmentId) {
       // An upload's own name carries its extension; a rename may have dropped it.
-      const ext = a.title.match(/\.[\p{L}\p{N}]{1,8}$/u)?.[0] ?? "";
+      // A PDF jerv made is titled, not named, so its extension comes from its type.
+      const ext =
+        a.title.match(/\.[\p{L}\p{N}]{1,8}$/u)?.[0] ??
+        ("mediaType" in a && a.mediaType === "application/pdf" ? ".pdf" : "");
       const named = name.toLowerCase().endsWith(ext.toLowerCase()) ? name : `${name}${ext}`;
       return { href: chatAttachmentUrl(a.attachmentId), name: named };
     }

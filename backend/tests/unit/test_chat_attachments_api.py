@@ -523,7 +523,7 @@ def test_the_shelf_refuses_what_a_chat_cannot_hold(
     assert repo.added == []
 
 
-def test_a_photo_upload_has_a_small_version_and_a_pdf_none(
+def test_a_photo_upload_has_a_small_version_and_a_broken_pdf_none(
     client: tuple[TestClient, FakeAgentSessions, FakeTurnAttachments, FakeSettingsStore],
 ) -> None:
     import io
@@ -550,3 +550,122 @@ def test_a_photo_upload_has_a_small_version_and_a_pdf_none(
     ).json()
     assert c.get(f"/api/chat-attachments/{pdf['id']}/small/640").status_code == 404
     assert c.get(f"/api/chat-attachments/{uuid.uuid4()}/small/640").status_code == 404
+
+
+def _pdf(pages: int = 2, *, password: str = "") -> bytes:
+    import pymupdf
+
+    doc = pymupdf.open()
+    for i in range(pages):
+        # The second page is landscape, so the layout must carry each page's own shape.
+        page = doc.new_page(width=612 if i % 2 == 0 else 792, height=792 if i % 2 == 0 else 612)
+        page.insert_text((72, 72), f"Page {i + 1}")
+    if password:
+        aes: int = pymupdf.PDF_ENCRYPT_AES_256  # type: ignore[attr-defined]
+        data = doc.tobytes(encryption=aes, user_pw=password)
+    else:
+        data = doc.tobytes()
+    doc.close()
+    return data
+
+
+def test_a_pdf_reads_as_a_layout_and_page_pictures_for_the_viewer(
+    client: tuple[TestClient, FakeAgentSessions, FakeTurnAttachments, FakeSettingsStore],
+) -> None:
+    import io
+
+    from PIL import Image
+
+    c, sessions, _repo, _ = client
+    sid = sessions.add(("general",))
+    pdf = c.post(
+        f"/api/sessions/{sid}/attachments",
+        files={"file": ("report.pdf", _pdf(), "application/pdf")},
+    ).json()
+    base = f"/api/chat-attachments/{pdf['id']}"
+    assert c.get(f"{base}/pdf").json() == {"pages": 2, "sizes": [[612.0, 792.0], [792.0, 612.0]]}
+
+    page = c.get(f"{base}/pdf/2/1280")
+    assert page.status_code == 200 and page.headers["content-type"] == "image/webp"
+    assert page.headers["cache-control"].startswith("private")
+    with Image.open(io.BytesIO(page.content)) as img:
+        assert img.size[0] == 1280 and abs(img.size[1] - 612 * 1280 / 792) <= 1
+    # Asked again with its ETag, it is not drawn or sent twice.
+    again = c.get(f"{base}/pdf/2/1280", headers={"If-None-Match": page.headers["etag"]})
+    assert again.status_code == 304
+
+    # The first page is its small version, so a shelf tile and a chat card show the document.
+    small = c.get(f"{base}/small/640")
+    assert small.status_code == 200 and small.headers["content-type"] == "image/webp"
+
+    # Only the two widths, only real pages.
+    assert c.get(f"{base}/pdf/3/1280").status_code == 404
+    assert c.get(f"{base}/pdf/0/1280").status_code == 404
+    assert c.get(f"{base}/pdf/1/999").status_code == 404
+
+
+def test_the_pdf_routes_serve_only_a_pdf_the_lookup_finds(
+    client: tuple[TestClient, FakeAgentSessions, FakeTurnAttachments, FakeSettingsStore],
+) -> None:
+    c, sessions, _repo, _ = client
+    sid = sessions.add(("general",))
+    text = c.post(
+        f"/api/sessions/{sid}/attachments",
+        files={"file": ("notes.md", b"# hi", "text/markdown")},
+    ).json()
+    # A file that isn't a PDF, or one the RLS-scoped lookup doesn't find, has no pages.
+    assert c.get(f"/api/chat-attachments/{text['id']}/pdf").status_code == 404
+    assert c.get(f"/api/chat-attachments/{text['id']}/pdf/1/1280").status_code == 404
+    assert c.get(f"/api/chat-attachments/{uuid.uuid4()}/pdf").status_code == 404
+    assert c.get(f"/api/chat-attachments/{uuid.uuid4()}/pdf/1/1280").status_code == 404
+
+
+def test_a_locked_or_broken_pdf_says_so_instead_of_drawing(
+    client: tuple[TestClient, FakeAgentSessions, FakeTurnAttachments, FakeSettingsStore],
+) -> None:
+    c, sessions, _repo, _ = client
+    sid = sessions.add(("general",))
+    locked = c.post(
+        f"/api/sessions/{sid}/attachments",
+        files={"file": ("locked.pdf", _pdf(password="pw"), "application/pdf")},
+    ).json()
+    got = c.get(f"/api/chat-attachments/{locked['id']}/pdf")
+    assert got.status_code == 422 and "password" in got.json()["detail"]
+    assert c.get(f"/api/chat-attachments/{locked['id']}/pdf/1/1280").status_code == 404
+    broken = c.post(
+        f"/api/sessions/{sid}/attachments",
+        files={"file": ("broken.pdf", b"%PDF-1.7 x", "application/pdf")},
+    ).json()
+    assert c.get(f"/api/chat-attachments/{broken['id']}/pdf").status_code == 422
+
+
+def test_the_pdf_routes_require_auth(tmp_path: Path) -> None:
+    settings = Settings(
+        secure_cookies=False,
+        database_url="postgresql+asyncpg://nobody@localhost:1/none",
+        blob_dir=str(tmp_path),
+    )
+    with TestClient(create_app(settings)) as c:
+        aid = uuid.uuid4()
+        assert c.get(f"/api/chat-attachments/{aid}/pdf").status_code == 401
+        assert c.get(f"/api/chat-attachments/{aid}/pdf/1/1280").status_code == 401
+
+
+def test_a_failure_that_may_pass_is_forgotten_and_the_memory_is_capped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from jbrain.api import pdf_pages
+
+    monkeypatch.setattr(pdf_pages, "_failures", type(pdf_pages._failures)())
+    monkeypatch.setattr(pdf_pages, "_REMEMBERED", 3)
+    clock = [1000.0]
+    monkeypatch.setattr(pdf_pages.time, "monotonic", lambda: clock[0])
+    pdf_pages._remember("bad", "not a readable PDF", busy=False)
+    pdf_pages._remember("slow", "the PDF took too long to read", busy=True)
+    clock[0] += pdf_pages._BUSY_SECONDS + 1
+    # A bad file stays known; a read that only timed out is tried again.
+    assert pdf_pages._failure("bad") == "not a readable PDF"
+    assert pdf_pages._failure("slow") is None
+    for key in ("a", "b", "c"):
+        pdf_pages._remember(key, "x", busy=False)
+    assert pdf_pages._failure("bad") is None and pdf_pages._failure("c") == "x"

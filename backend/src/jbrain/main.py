@@ -98,6 +98,7 @@ from jbrain.agent.musicrenders import ChatMusicRenders
 from jbrain.agent.narrationjobs import NarrationJobs
 from jbrain.agent.ocrtools import build_ocr_handlers
 from jbrain.agent.paneltools import build_panel_handlers
+from jbrain.agent.pdftools import build_pdf_handlers
 from jbrain.agent.portaltools import build_portal_handlers
 from jbrain.agent.priming import persona_prompts
 from jbrain.agent.proposals import ProposalRepo
@@ -2146,6 +2147,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.agent_image_repo,
             app.state.turn_attachments,
             app.state.llm_router,
+            app.state.htmlrender,
+        )
+        # `make_pdf` (agent/pdftools.py) prints through the same sidecar: a report, a document
+        # or a laid-out page, kept in the chat as a PDF attachment the app's viewer opens.
+        canvas_handlers |= build_pdf_handlers(
+            maker,
+            app.state.blob_store,
+            app.state.agent_image_repo,
+            app.state.turn_attachments,
             app.state.htmlrender,
         )
         # jerv's crop lane (AGENT_CANVAS_PLAN W4): cut N regions out of one image and

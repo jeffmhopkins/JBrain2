@@ -19,6 +19,7 @@ from fastapi.responses import Response
 
 from jbrain.api.blob_cache import IMMUTABLE, if_none_match
 from jbrain.media import FrameUnavailable, first_frame, gallery_thumbnail
+from jbrain.pdfpages import PdfBusy, PdfUnreadable, render_isolated
 from jbrain.storage import BlobStore, DerivedStore
 
 log = structlog.get_logger(__name__)
@@ -30,6 +31,8 @@ SMALL_WIDTHS = (640, 1280)
 # Encodes are CPU-bound and a dock opening asks for dozens at once. A video's frame waits on
 # ffmpeg for seconds, so videos queue apart and never hold up the photos beside them.
 _ENCODES_AT_ONCE = 2
+
+PDF_MEDIA_TYPE = "application/pdf"
 
 #: A picture file past this is refused before it is read: a real photo is a few MB, and the
 #: type was declared by the uploader, so a large "image/png" may be anything.
@@ -45,7 +48,7 @@ _FORMATS = ("JPEG", "PNG", "WEBP", "BMP", "TIFF")
 _unmakeable: set[str] = set()
 
 
-def _slots(request: Request, video: bool) -> asyncio.Semaphore:
+def slots(request: Request, video: bool) -> asyncio.Semaphore:
     # On app.state rather than at import: a semaphore binds to the loop that first waits on
     # it, and each app (each test client) runs its own loop.
     name = "small_version_video_slots" if video else "small_version_slots"
@@ -60,12 +63,22 @@ def can_have_small(media_type: str) -> bool:
     # A GIF is left whole: a still of it would stop its animation, and GIFs are small.
     if media_type == "image/gif":
         return False
-    return media_type.startswith(("image/", "video/"))
+    # A PDF's small version is its first page, so its tile and card show the document.
+    return media_type == PDF_MEDIA_TYPE or media_type.startswith(("image/", "video/"))
 
 
 async def _make(blobs: BlobStore, sha: str, media_type: str, width: int) -> bytes | None:
     """The small version, or None when the file has none. Raises `FrameUnavailable` when the
     box couldn't make one this time."""
+    if media_type == PDF_MEDIA_TYPE:
+        try:
+            # In its own bounded process: the file may be hostile (jbrain.pdfpages).
+            return await render_isolated(blobs.path_for(sha), 0, width)
+        except PdfUnreadable:
+            return None
+        except PdfBusy as exc:
+            # Not the file's fault for sure: asked again on the next open, never remembered.
+            raise FrameUnavailable(str(exc)) from exc
     if media_type.startswith("video/"):
         frame = await first_frame(blobs.path_for(sha))
         if frame is None:
@@ -100,7 +113,7 @@ async def small_response(
         key = f"{sha}-{width}"
         if key in _unmakeable or not await blobs.exists(sha):
             raise HTTPException(status_code=404, detail="no small version")
-        async with _slots(request, media_type.startswith("video/")):
+        async with slots(request, media_type.startswith("video/")):
             data = await store.get(sha, kind) if store is not None else None
             if data is None:
                 try:

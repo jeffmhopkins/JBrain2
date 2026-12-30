@@ -499,10 +499,11 @@ class ArtifactCopier:
 
 
 def _view_upload_id(view: dict[str, Any]) -> str:
-    """The upload behind a card that shows one: a saved web file, or an uploaded video's
-    analysis. A YouTube analysis has no file."""
+    """The upload behind a card that shows one: a saved web file, a PDF jerv made, or an
+    uploaded video's analysis. A YouTube analysis has no file."""
     d = view.get("data")
-    if not isinstance(d, dict) or view.get("view") not in ("saved_file", "video_analysis"):
+    cards = ("saved_file", "pdf_document", "video_analysis")
+    if not isinstance(d, dict) or view.get("view") not in cards:
         return ""
     raw = str(d.get("attachment_id") or "")
     try:

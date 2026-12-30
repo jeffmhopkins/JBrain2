@@ -44,6 +44,7 @@ const TOOL_WORD: Record<string, string> = {
   pad_edit: "Editing",
   canvas: "Rendering a page",
   write_document: "Writing",
+  make_pdf: "Making a PDF",
   image_search: "Finding photos",
   fetch_image: "Keeping a photo",
   save_file: "Keeping a file",

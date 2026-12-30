@@ -250,6 +250,7 @@ _AUTHORS_BRIEF = {
     "external_video",
     "fetch_image",
     "save_file",
+    "make_pdf",
     "file_correction",
     "find_when_at",
     "generate_image",

@@ -88,6 +88,7 @@ import { type InlineMapHandle, type TrailLegData, renderPlace, renderTrail } fro
 import { MinecraftMapCard } from "./minecraftMapCard";
 import { GeneratedMusicCard } from "./musicCard";
 import { NarrationCard } from "./narrationCard";
+import { PdfCard } from "./pdfCard";
 import {
   PronunciationPickerCard,
   PronunciationRemovedCard,
@@ -4704,6 +4705,8 @@ const REGISTRY: Record<string, (props: ViewProps) => ReactNode> = {
   linked_document_edit: DocumentCard,
   // jerv's save_file: a file kept from the web, playable or downloadable (savedFileCard.tsx).
   saved_file: SavedFileCard,
+  // jerv's make_pdf: the PDF's first page, opening the app's own viewer (pdfCard.tsx).
+  pdf_document: PdfCard,
   // jerv's log_food: the meal he counted, with the owner's Approve and log (MealCard.tsx).
   meal_card: MealCard,
   // read_sleep's card, when Jerv picks one: night, wake-ups, schedule, trend or compare.

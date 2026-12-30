@@ -5765,6 +5765,21 @@ export function chatAttachmentSmallUrl(id: string, width: SmallWidth = 640): str
   return `/api/chat-attachments/${encodeURIComponent(id)}/small/${width}`;
 }
 
+/** The two widths the box draws a PDF's pages at: a phone at fit width, and zoomed in. */
+export type PdfPageWidth = 1280 | 2560;
+
+/** One page of a PDF attachment (from 1) as a WebP drawn on the box, for the app's viewer. */
+export function chatAttachmentPdfPageUrl(id: string, page: number, width: PdfPageWidth): string {
+  if (MOCK_MODE) return chatAttachmentUrl(id);
+  return `/api/chat-attachments/${encodeURIComponent(id)}/pdf/${page}/${width}`;
+}
+
+/** A PDF's page count and each listed page's [width, height] in points. */
+export interface PdfLayout {
+  pages: number;
+  sizes: [number, number][];
+}
+
 /** A kept photo or video's small WebP, for the shelf's tile. */
 export function keptSmallUrl(id: string, width: SmallWidth = 640): string {
   if (MOCK_MODE) return keptFileUrl(id);
@@ -12352,6 +12367,13 @@ export const api = {
       `/api/tasks/${encodeURIComponent(taskId)}/attachments/${encodeURIComponent(attachmentId)}`,
       { method: "DELETE" },
     );
+  },
+
+  /** A PDF attachment's layout, for the viewer to hold each page's shape before it loads. */
+  async chatAttachmentPdfLayout(id: string): Promise<PdfLayout> {
+    if (MOCK_MODE) return { pages: 1, sizes: [[612, 792]] };
+    const response = await request(`/api/chat-attachments/${encodeURIComponent(id)}/pdf`);
+    return (await response.json()) as PdfLayout;
   },
 
   /** The task that ran this chat, or null for a chat no task's run opened. */

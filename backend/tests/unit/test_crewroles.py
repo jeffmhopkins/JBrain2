@@ -67,6 +67,7 @@ def test_a_builder_under_jerv_holds_the_helpers_tools_and_the_making_ones() -> N
     assert held - helper == {
         "canvas",
         "write_document",
+        "make_pdf",
         "save_file",
         "fetch_image",
         "view_images",

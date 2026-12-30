@@ -509,6 +509,7 @@ def test_only_tools_that_build_on_the_box_take_references() -> None:
         "pad_write",
         "canvas",
         "write_document",
+        "make_pdf",
         "run_python",
         "calculate",
         "check_video",

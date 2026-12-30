@@ -2135,6 +2135,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
             2,
             "819c7f8841057d5f6735ad5221501967e0da6750df08d5cb180abb772218bfda",
         ),
+        # A saved report, markdown or laid-out html printed to a PDF file in the chat.
+        "make_pdf.tool": (
+            "make_pdf",
+            1,
+            "2102fcb82e6846de35f17d6247738fb227a78b987a11c2ce3556c3bc43ab41e3",
+        ),
         "pronunciation.tool": (
             "pronunciation",
             1,

@@ -203,7 +203,9 @@ ensure_uv() {
 # libsndfile with MP3), guarded by tests/unit/test_music_loop.py; and `duckdb` (reads one
 # state's slice of the public Overture Maps places for the on-box stop names, jbrain/mapplaces;
 # its `httpfs` extension is baked into the api image and fetched on first use here), guarded by
-# tests/unit/test_map_places.py. All are pure pip deps
+# tests/unit/test_map_places.py; and `markdown-it-py` (a report or Markdown document laid out as
+# HTML for jerv's `make_pdf`, jbrain/agent/pdftools.py), guarded by tests/unit/test_pdftools.py.
+# All are pure pip deps
 # synced here (yt-dlp reuses the ffmpeg installed above); the smoke tests enforce CLAUDE.md
 # rule #8.
 #

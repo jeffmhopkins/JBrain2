@@ -287,3 +287,73 @@ async def test_a_wide_viewport_is_allowed_when_its_output_fits() -> None:
     assert seen[0]["width"] == 6000
     with pytest.raises(HtmlRenderError, match="within 1"):
         await _client(handler).render("<b>x</b>", width=MAX_CSS_SIDE + 1, height=10, scale=0.1)
+
+
+# --- printing to PDF (make_pdf) -----------------------------------------------------------
+
+PDF = b"%PDF-1.7\nfake"
+
+
+def _pdf_ok(request: httpx.Request) -> httpx.Response:
+    return httpx.Response(200, json={"pdf_base64": base64.b64encode(PDF).decode()})
+
+
+@pytest.mark.asyncio
+async def test_pdf_posts_the_page_and_returns_the_file() -> None:
+    seen: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/pdf"
+        seen.update(json.loads(request.content))
+        return _pdf_ok(request)
+
+    out = await _client(handler).pdf("<h1>x</h1>", paper="a4", landscape=True, margin_in=0.0)
+    assert out == PDF
+    assert seen == {"html": "<h1>x</h1>", "paper": "a4", "landscape": True, "margin_in": 0.0}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("kwargs", "says"),
+    [
+        ({"html": "  "}, "empty"),
+        ({"html": "x" * (MAX_HTML_BYTES + 1)}, "too large"),
+        ({"html": "<p>x</p>", "paper": "tabloid"}, "paper must be"),
+    ],
+)
+async def test_pdf_refuses_what_the_sidecar_would_before_sending(kwargs: dict, says: str) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("nothing should be sent")
+
+    with pytest.raises(HtmlRenderError, match=says):
+        await _client(handler).pdf(**kwargs)
+
+
+@pytest.mark.asyncio
+async def test_pdf_unconfigured_is_recoverable() -> None:
+    with pytest.raises(HtmlRenderError, match="not configured"):
+        await HtmlRenderClient("").pdf("<p>x</p>")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("body", "says"),
+    [
+        ({}, "no PDF"),
+        ({"pdf_base64": "!!!"}, "corrupt"),
+        ({"pdf_base64": base64.b64encode(b"<html>").decode()}, "not a PDF"),
+    ],
+)
+async def test_a_bad_print_reply_is_recoverable(body: dict, says: str) -> None:
+    with pytest.raises(HtmlRenderError, match=says):
+        await _client(lambda r: httpx.Response(200, json=body)).pdf("<p>x</p>")
+
+
+@pytest.mark.asyncio
+async def test_a_rejected_or_crashed_print_says_which() -> None:
+    rejected = _client(lambda r: httpx.Response(400, json={"detail": "print failed: bad"}))
+    with pytest.raises(HtmlRenderError, match="rejected that page: print failed: bad"):
+        await rejected.pdf("<p>x</p>")
+    crashed = _client(lambda r: httpx.Response(503, json={"detail": "crashed"}))
+    with pytest.raises(HtmlRenderError, match="not a fault in the page; try the print again"):
+        await crashed.pdf("<p>x</p>")

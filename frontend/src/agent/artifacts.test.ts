@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   collectArtifacts,
   isMine,
+  isPdf,
+  pdfAttachment,
   planProgress,
   planWork,
   shelfMatch,
@@ -117,6 +119,31 @@ describe("collectArtifacts", () => {
     expect(got).toHaveLength(1);
     expect(got[0]).toMatchObject({ key: "doc:Packing list", kind: "document", origin: "made" });
     expect(got[0] && "view" in got[0] ? got[0].view.data.markdown : "").toBe("- socks\n- hat");
+  });
+
+  it("shelves a PDF jerv made as its file, opened in the viewer like an uploaded one", () => {
+    const got = collectArtifacts([
+      userMessage("read this", [
+        { id: "u1", filename: "lab.pdf", media_type: "application/pdf", size_bytes: 10 },
+      ]),
+      assistant(
+        view("pdf_document", {
+          attachment_id: "p1",
+          title: "FOXO3 Gene and Longevity",
+          filename: "FOXO3 Gene and Longevity.pdf",
+          size_bytes: 2048,
+        }),
+      ),
+    ]);
+    expect(got.map((a) => [a.key, a.kind, a.origin, a.title])).toEqual([
+      ["att:p1", "file", "made", "FOXO3 Gene and Longevity"],
+      ["att:u1", "file", "upload", "lab.pdf"],
+    ]);
+    expect(got.map(pdfAttachment)).toEqual(["p1", "u1"]);
+    expect(got.map(isMine)).toEqual([false, true]);
+    expect(got.every(isPdf)).toBe(true);
+    // A card with no file behind it shelves nothing.
+    expect(collectArtifacts([assistant(view("pdf_document", {}))])).toEqual([]);
   });
 
   it("classifies uploads by media type", () => {

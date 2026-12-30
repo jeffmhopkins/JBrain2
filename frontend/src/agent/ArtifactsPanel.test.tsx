@@ -95,16 +95,62 @@ describe("ArtifactsPanel", () => {
           {
             view: "saved_file",
             surface: "inline" as const,
-            data: { attachment_id: "w1", filename: "report.pdf", media_type: "application/pdf" },
+            data: { attachment_id: "w1", filename: "prices.csv", media_type: "text/csv" },
             refs: [],
           },
         ],
       },
     ];
     render(<ArtifactsPanel messages={saved} onClose={vi.fn()} />);
-    const tile = screen.getByRole("link", { name: "report.pdf · file · saved from the web" });
+    const tile = screen.getByRole("link", { name: "prices.csv · file · saved from the web" });
     expect(tile.getAttribute("href")).toContain("/chat-attachments/w1");
     expect(tile.className).not.toContain("art-tile-mine");
+  });
+
+  it("opens a PDF jerv made in its own viewer, with the first page as its tile", async () => {
+    const layout = vi.spyOn(api, "chatAttachmentPdfLayout").mockResolvedValue({
+      pages: 2,
+      sizes: [
+        [612, 792],
+        [612, 792],
+      ],
+    });
+    const made = [
+      {
+        ...streamingAssistant(),
+        streaming: false,
+        views: [
+          {
+            view: "pdf_document",
+            surface: "inline" as const,
+            data: {
+              attachment_id: "p1",
+              filename: "FOXO3 Gene and Longevity.pdf",
+              title: "FOXO3 Gene and Longevity",
+              pages: 2,
+            },
+            refs: [],
+          },
+        ],
+      },
+    ];
+    render(<ArtifactsPanel messages={made} onClose={vi.fn()} />);
+    const tile = screen.getByRole("button", {
+      name: "FOXO3 Gene and Longevity · pdf · made in this chat",
+    });
+    expect(tile.querySelector("img")?.getAttribute("src")).toBe(
+      "/api/chat-attachments/p1/small/640",
+    );
+    await act(async () => fireEvent.click(tile));
+    expect(layout).toHaveBeenCalledWith("p1");
+    const pages = await screen.findAllByRole("img", { name: /Page \d of 2/ });
+    expect(pages.map((p) => p.getAttribute("src"))).toEqual([
+      "/api/chat-attachments/p1/pdf/1/1280",
+      "/api/chat-attachments/p1/pdf/2/1280",
+    ]);
+    expect(
+      screen.getByRole("link", { name: "Download FOXO3 Gene and Longevity.pdf" }),
+    ).toBeTruthy();
   });
 
   it("folds in what the chat's crew made, marked by who made it", async () => {
@@ -273,7 +319,7 @@ describe("ArtifactsPanel", () => {
       "Why foxes? · report · made in this chat",
       "a fox · made in this chat",
       "memo.m4a · audio · you attached",
-      "lab.pdf · file · you attached",
+      "lab.pdf · pdf · you attached",
       "dog.jpg · you attached",
     ]);
     // What isn't a picture is a square card saying what it is; the owner's own wears
@@ -287,15 +333,16 @@ describe("ArtifactsPanel", () => {
     expect(dogTag).toHaveClass("art-tile-mark");
     expect(dogTag).not.toHaveClass("art-tile-tag-end");
     expect(dog).toHaveClass("art-tile-mine");
-    expect(screen.getByText("lab.pdf").closest("a")).toHaveClass("art-tile-mine");
+    const pdf = screen.getByRole("button", { name: "lab.pdf · pdf · you attached" });
+    expect(pdf).toHaveClass("art-tile-mine");
     // What jerv made has neither.
     const report = screen.getByRole("button", { name: "Why foxes? · report · made in this chat" });
     expect(report).not.toHaveClass("art-tile-mine");
     expect(report.querySelector(".art-tile-tag")).toBeNull();
-    // A file the panel can't show opens in a new tab, like its chat chip.
-    const pdf = screen.getByText("lab.pdf").closest("a");
-    expect(pdf).toHaveAttribute("href", "/api/chat-attachments/a2");
-    expect(pdf).toHaveAttribute("target", "_blank");
+    // A PDF opens in the panel's own viewer, so its tile is its first page, not a link.
+    expect(pdf.querySelector("img")?.getAttribute("src")).toBe(
+      "/api/chat-attachments/a2/small/640",
+    );
   });
 
   it("sizes each tile to its own shape, learning an upload's when it loads", () => {

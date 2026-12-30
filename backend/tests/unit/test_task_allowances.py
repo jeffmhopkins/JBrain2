@@ -174,6 +174,7 @@ ALWAYS_OFFERED = frozenset(
         "wait",
         "watch_video",
         "write_document",
+        "make_pdf",
         "jstream",
     }
 )

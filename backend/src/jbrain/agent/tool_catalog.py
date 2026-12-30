@@ -127,6 +127,10 @@ AUTHORED: dict[str, str] = {
         "Keep a picture or file from the web (photo, song, clip, PDF) in the chat to use, or "
         "list the pictures on a web page."
     ),
+    "make_pdf": (
+        "Make a PDF the owner can keep, print or send: 'make that report a PDF', 'give me this "
+        "as a PDF'. Prints a saved research report with its sources, Markdown, or a page."
+    ),
     "generate_image": (
         "Make a new picture from a description: 'draw me a', 'generate an image of'. Never "
         "for plotting data."

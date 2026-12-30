@@ -329,6 +329,9 @@ def test_a_card_naming_no_real_file_is_refused() -> None:
     with pytest.raises(AttachError):
         _view_upload_id({"view": "saved_file", "data": {"attachment_id": "oops"}})
     assert _view_upload_id({"view": "generated_image", "data": {}}) == ""
+    # A PDF jerv made is a file of the chat, copied as an upload is.
+    aid = "aaaaaaaa-0000-4000-8000-000000000001"
+    assert _view_upload_id({"view": "pdf_document", "data": {"attachment_id": aid}}) == aid
 
 
 # ---- the routes ----
