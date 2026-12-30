@@ -5,10 +5,11 @@
 // the running engine happens from here.
 
 import { useState } from "react";
-import type { EngineState, GufoModel } from "../api/client";
+import { type EngineState, type GufoModel, type PromptDisk, api } from "../api/client";
 import { openOnBoxModels } from "../engineState";
 import { GufoModelOptions, gufoModelName, poolLabel } from "./GufoModelOptions";
 import { PickOne } from "./PickOne";
+import { PromptDiskLine, usePromptDisk } from "./PromptDiskView";
 import { Sheet } from "./Sheet";
 
 /** A model, pool, K/V cache type and checkpoint memory for Gufo to serve. */
@@ -103,12 +104,15 @@ export function EngineSheet({
   blocked,
   onClose,
   onContinue,
+  loadDisk = api.promptDisk,
 }: {
   s: EngineState;
   /** Why Gufo cannot be changed right now ("isn't installed", a one-shot), or null. */
   blocked: { kind: string; text: string } | null;
   onClose: () => void;
   onContinue: (choice: EngineChoice) => void;
+  /** The SSD line's read, injected in tests. */
+  loadDisk?: (modelId: string) => Promise<PromptDisk>;
 }) {
   // A model switched off in LLM Settings stays out of the choice, unless it is the one serving.
   const models = (s.gufo_models ?? []).filter((x) => !x.switched_off || x.id === gufoModel(s)?.id);
@@ -186,6 +190,7 @@ export function EngineSheet({
               onKv={(k) => setKvs((p) => ({ ...p, [m.id]: k }))}
               ram={ram}
               onRam={(gb) => setRams((p) => ({ ...p, [m.id]: gb }))}
+              loadDisk={loadDisk}
             />
           )}
           {m === null && <small className="muted">Gufo reports no model.</small>}
@@ -220,6 +225,7 @@ function GufoSettings({
   onKv,
   ram,
   onRam,
+  loadDisk,
 }: {
   s: EngineState;
   m: GufoModel;
@@ -230,7 +236,9 @@ function GufoSettings({
   onKv: (kv: string) => void;
   ram: number | null;
   onRam: (gb: number) => void;
+  loadDisk: (modelId: string) => Promise<PromptDisk>;
 }) {
+  const { disk } = usePromptDisk(m.id, loadDisk);
   const gb = loadGb(m, pool, kv);
   const total = s.memory.gtt_total_gb;
   // GTT is part of the box's one memory, and the checkpoints are in the rest of it, so the bar
@@ -303,6 +311,7 @@ function GufoSettings({
           </small>
         </label>
       )}
+      <PromptDiskLine disk={disk} />
       <div className="eng-mem">
         <span>
           Loads <b>{gbText(gb)}</b>

@@ -56,7 +56,7 @@ from jbrain.agent.priming import (
     voice_prime_inputs,
 )
 from jbrain.agent.toolregistry import ToolRegistry
-from jbrain.llm import cache_capture, gufo_cache, local_catalog
+from jbrain.llm import cache_capture, gufo_cache, gufo_disk, local_catalog
 from jbrain.llm.local_gateway import LocalGatewayClient
 from jbrain.llm.router import VOICE_TURN_EFFORT, VOICE_TURN_TASK, LlmRouter
 from jbrain.llm.slot_roles import VOICE_ROLE, WARM_ROLE, SlotRole
@@ -65,6 +65,11 @@ from jbrain.settings_store import RENDER_HOLD_NAME
 
 log = structlog.get_logger()
 
+
+# The names the owner's SSD view gives jerv's and jerv light's starting prompts; a persona's is
+# its agent id.
+JERV_PROMPT = "jerv"
+VOICE_PROMPT = "jerv light (voice)"
 
 # The task the prime routes as — the interactive chat turn (jerv). Priming as this exact task
 # is what makes the primed prefix (model, effort, tools) match a real turn's, so the reuse lands.
@@ -280,7 +285,7 @@ class WarmKeeper:
         # prime's own completion re-asserting `_primed` — leaving the model resident, cold, and
         # believed primed, which is the exact state that hook exists to prevent.
         generation = self._generation
-        prime_turn = await self._prime(served, system, tools, WARM_ROLE)
+        prime_turn = await self._prime(served, system, tools, WARM_ROLE, name=JERV_PROMPT)
         if prime_turn is None:
             return False
         if generation != self._generation:
@@ -315,7 +320,7 @@ class WarmKeeper:
         if await self._engine_busy(served):
             return
         self._self_cached_at = time.monotonic()
-        turn = await self._prime(served, system, tools, WARM_ROLE)
+        turn = await self._prime(served, system, tools, WARM_ROLE, name=JERV_PROMPT)
         if turn is None:
             return
         usage = turn.usage
@@ -349,7 +354,13 @@ class WarmKeeper:
             return
         self._voice_at = time.monotonic()
         turn = await self._prime(
-            served, system, tools, VOICE_ROLE, VOICE_TURN_EFFORT, task=VOICE_TURN_TASK
+            served,
+            system,
+            tools,
+            VOICE_ROLE,
+            VOICE_TURN_EFFORT,
+            task=VOICE_TURN_TASK,
+            name=VOICE_PROMPT,
         )
         if turn is None:
             # Tried again on the next tick rather than in ten minutes.
@@ -487,7 +498,7 @@ class WarmKeeper:
                 or gufo_cache.owner_idle_s(served) < PERSONA_PRIME_QUIET_S
             ):
                 return
-            turn = await self._prime(served, system, tools, WARM_ROLE, override)
+            turn = await self._prime(served, system, tools, WARM_ROLE, override, name=label)
             if turn is None:
                 self._persona_failures[key] = self._persona_failures.get(key, 0) + 1
                 if self._persona_failures[key] < PERSONA_PRIME_TRIES:
@@ -519,10 +530,15 @@ class WarmKeeper:
         effort: str | None = None,
         *,
         task: str = AGENT_TURN_TASK,
+        name: str,
     ) -> LlmTurn | None:
-        """One prime turn of `task` as `role`, or None on any failure."""
+        """One prime turn of `task` as `role`, or None on any failure. `name` is the prompt's,
+        as the owner's SSD view lists it (`llm/gufo_disk.py` reads the call's record)."""
         try:
-            with gufo_cache.priming():
+            with (
+                gufo_cache.priming(),
+                model_calls.about(subject=name, purpose=gufo_disk.PRIME_PURPOSE),
+            ):
                 return await self._router.converse(
                     task,
                     system=system,

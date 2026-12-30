@@ -1217,6 +1217,8 @@ class FakeLocalGateway:
         self.props_payload = props_payload or {}
         self.fail_metrics = False
         self.metrics_text = ""
+        # Gufo's `GET /cache` body, or None for an engine started without `--cache-events`.
+        self.cache_body: object | None = None
         self.metrics_readings: list[str] = []
         self.unloaded: list[str] = []
         self.loaded: list[str] = []
@@ -1291,6 +1293,13 @@ class FakeLocalGateway:
         return self.metrics_text
 
     # --- the engine switch's surface (jbrain.llm.engine_switch.SwitchGateway) -------------
+
+    async def cache_listing(self, served_model: str) -> object:
+        from jbrain.llm.local_gateway import LocalGatewayError
+
+        if self.cache_body is None:
+            raise LocalGatewayError("404 Not Found")
+        return self.cache_body
 
     async def running_states(self) -> dict[str, str] | None:
         return {m: self.states.get(m, "ready") for m in self._running}

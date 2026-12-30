@@ -38,7 +38,7 @@ from collections.abc import (
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Any, cast
 
 import structlog
@@ -1738,6 +1738,80 @@ async def streams(
         }
         for r in rows
     ]
+
+
+# How far back the SSD view looks for the keeper's primes: a version unsent this long is long
+# gone from a 32 GiB folder that takes a new jerv version several times a day.
+DISK_PRIMES_WINDOW = timedelta(days=14)
+
+
+async def disk_primes(
+    maker: async_sessionmaker[AsyncSession],
+    ctx: SessionContext,
+    *,
+    model: str,
+    purpose: str,
+    now: datetime | None = None,
+) -> list[dict[str, Any]]:
+    """Every settled call on `model` made under `purpose` (the keeper's primes) in the trailing
+    `DISK_PRIMES_WINDOW`: its subject (the prompt's name), prompt length, end, and whether it
+    queued anything for the SSD (`llm/gufo_disk.py` names Gufo's disk checkpoints by them)."""
+    moment = now or datetime.now(tz=UTC)
+    async with scoped_session(maker, ctx) as session:
+        rows = (
+            await session.execute(
+                text(
+                    """
+                    SELECT subject, input_tokens, ended_at,
+                           COALESCE((cache_trace->>'cache_disk_queued_bytes')::bigint, 0) > 0
+                               AS wrote
+                    FROM app.model_calls
+                    WHERE local AND model = :model AND purpose = :purpose
+                      AND ended_at >= :cut AND input_tokens IS NOT NULL AND status = 'ok'
+                    """
+                ),
+                {"model": model, "purpose": purpose, "cut": moment - DISK_PRIMES_WINDOW},
+            )
+        ).all()
+    return [
+        {
+            "name": r.subject,
+            "tokens": r.input_tokens,
+            "at": r.ended_at.timestamp(),
+            "wrote": bool(r.wrote),
+        }
+        for r in rows
+    ]
+
+
+async def disk_writes(
+    maker: async_sessionmaker[AsyncSession],
+    ctx: SessionContext,
+    *,
+    tz: str,
+    days: int,
+    now: datetime | None = None,
+) -> dict[date, int]:
+    """Bytes every on-box call queued for the engine's SSD tier, per day in `tz`, over the
+    trailing `days` days counting today. Every model's: their folders share one disk."""
+    moment = now or datetime.now(tz=UTC)
+    async with scoped_session(maker, ctx) as session:
+        rows = (
+            await session.execute(
+                text(
+                    """
+                    SELECT (ended_at AT TIME ZONE :tz)::date AS day,
+                           sum((cache_trace->>'cache_disk_queued_bytes')::bigint) AS bytes
+                    FROM app.model_calls
+                    WHERE local AND ended_at >= :cut
+                      AND (cache_trace->>'cache_disk_queued_bytes')::bigint > 0
+                    GROUP BY 1
+                    """
+                ),
+                {"tz": tz, "cut": moment - timedelta(days=days + 1)},
+            )
+        ).all()
+    return {r.day: int(r.bytes) for r in rows}
 
 
 # The most calls one cache-trace read returns: a busy afternoon's chats, short of a scan.

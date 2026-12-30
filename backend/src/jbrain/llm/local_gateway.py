@@ -761,6 +761,12 @@ class LocalGatewayClient:
         is set to the right depth. Needs `--metrics`, which the config always passes."""
         return await self._upstream_text(served_model, "metrics", "/metrics")
 
+    async def cache_listing(self, served_model: str) -> object:
+        """Gufo's `GET /cache` for one RESIDENT model: every checkpoint it holds in RAM and on
+        its disk tier, with depth, size and last use but no prompt text. Needs `--cache-events`,
+        which the config passes with a disk tier (`llm/gufo_disk.py`)."""
+        return await self._upstream_get(served_model, "cache", "/cache")
+
     async def _require_resident(self, served_model: str, what: str) -> None:
         """Guard shared by every `/upstream/…` read. Reaching that passthrough makes llama-swap
         LOAD the model on demand, outside `jbrain.llm.residency` — the box's sole evictor and

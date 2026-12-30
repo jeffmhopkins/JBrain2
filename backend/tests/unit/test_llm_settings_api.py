@@ -1831,3 +1831,31 @@ async def test_host_memory_still_reports_when_the_gpu_cannot_be_read(
     for gw in (_GpuGateway(None), _GpuGateway(None, boom=True), object()):
         mem = await llm_settings._host_memory(_local_settings(), gw)  # type: ignore[arg-type]
         assert mem is not None and mem.used_gb == 75.0 and mem.gpu_used_gb is None
+
+
+def test_the_ssd_view_lists_a_loaded_gufo_models_disk_tier_and_says_why_when_it_cannot() -> None:
+    """The Context sheet's Disk cache tab and Ops → Engine read it (`llm/gufo_disk.py`). With no
+    database behind this app the primes and writes read as none, so every checkpoint lists as
+    other; the route still answers."""
+    gufo = "qwen4-35b-a3b-q8e-gufo"
+    url = f"/api/settings/llm/local-models/{gufo}/prompt-disk"
+    gw = FakeLocalGateway()
+    c, _ = _authed_client(_gufo_settings(), gw)
+    body = c.get(url).json()
+    assert body["status"] == "not_loaded" and body["budget_bytes"] == 32 * 1024**3
+    assert len(body["writes"]) == 7
+    gw._running.add(gufo)  # noqa: SLF001 — the fake's own resident set
+    assert c.get(url).json()["status"] == "unreadable"
+    gw.cache_body = {
+        "entries": [
+            {"tier": "disk", "depth_tokens": 62_590, "bytes": 1_000, "last_used_at": 5},
+            {"tier": "ram", "depth_tokens": 500_000, "bytes": 9_000, "last_used_at": 6},
+        ]
+    }
+    body = c.get(url).json()
+    assert body["status"] == "ok" and body["held_bytes"] == 1_000
+    assert (body["other_count"], body["other_bytes"]) == (1, 1_000)
+    # Flash-Next on Gufo saves nothing to the SSD.
+    flash = c.get(url.replace(gufo, "qwen3.8-flash-next-gufo")).json()
+    assert flash["status"] == "no_disk_tier"
+    assert c.get(url.replace(gufo, "nope")).status_code == 404
