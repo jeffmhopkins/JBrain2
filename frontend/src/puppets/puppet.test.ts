@@ -151,8 +151,8 @@ describe("jb_puppet painted style", () => {
       },
     );
     const runs: number[] = [];
-    let prev = "",
-      run = 0;
+    let prev = "";
+    let run = 0;
     for (let f = 40; f < 120; f++) {
       q.draw(f * F);
       const now = shown().join();
