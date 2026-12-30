@@ -96,7 +96,8 @@ def test_ores_a_mine_saw_are_dug_to_before_the_next_mine() -> None:
     r.learn(step, {"status": "done", "outcome": "finished", "broken": 90, "ores": ores}, st)
     assert (st.mines, st.blocks) == (1, 90)
     assert [o["block"] for o in st.ores] == ["iron_ore", "coal_ore"]
-    nxt = r.decide(obs(), st)
+    # From the mine's start, where its walk back ends.
+    nxt = r.decide(obs(pos={"x": 1.5, "y": 30, "z": 20.5}), st)
     assert (nxt.verb, nxt.args) == ("mine_to", {"x": 1, "y": 20, "z": 2})
     r.learn(nxt, {"status": "done", "reached": True, "broken": 12}, st)
     assert (st.ores_dug, st.blocks, len(st.ores)) == (1, 102, 1)
@@ -384,3 +385,19 @@ def test_every_mines_stair_opens_on_the_far_side_from_home() -> None:
     assert r.stairs(0, 0, 0) == 0
     assert r.stairs(1, 0, 0) == 1
     assert r.stairs(1, 2, -11) == 0
+
+
+def test_a_reflex_interrupting_a_verb_is_waited_out_not_a_fault() -> None:
+    ore = {"block": "iron_ore", "at": {"x": 1, "y": 20, "z": 2}}
+    st = r.State(mines=3, at_site=3, ores=[ore])
+    cut = {"status": "failed", "why": "interrupted: a creeper is close, getting away"}
+    for _ in range(5):
+        r.learn(r.Step("mine_to", dict(ore["at"])), cut, st)
+    assert (st.fails, st.pause, st.at_site, st.ores) == (0, True, -1, [ore])
+    # Run off: back to the mine's start before the ore's trip.
+    st.ores_from = {"x": 101, "y": 64, "z": 201}
+    fled = obs(pos={"x": 120.5, "y": 64, "z": 210.5})
+    assert r.decide(fled, st) == r.Step("go_to", {"x": 101.5, "y": 64, "z": 201.5})
+    assert r.decide(obs(), st).verb == "mine_to"
+    r.learn(r.Step("strip_mine"), cut, st)
+    assert (st.fails, st.mines) == (0, 4)
