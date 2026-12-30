@@ -1,5 +1,5 @@
 """Read-aloud's Qwen3-TTS service (`gufo-tts`) as the box builds it: its fence, its lockdown, the
-NPU device rule, and the llama-swap config's four entries, read from the files the box is built
+NPU device rule, and the llama-swap config's entries, read from the files the box is built
 from. Nothing here runs Docker."""
 
 from __future__ import annotations
@@ -86,12 +86,24 @@ def test_both_proxies_refuse_the_service_by_name() -> None:
         assert "gufo-tts" in denied.split(), conf
 
 
-def test_the_config_serves_both_catalog_models_on_the_gpu_and_the_npu() -> None:
+def test_the_config_serves_the_catalog_models_and_reading_ones_on_the_npu_too() -> None:
     models = _config()["models"]
-    assert list(models) == ["qwen3-tts", "qwen3-tts-npu", "qwen3-tts-base", "qwen3-tts-base-npu"]
+    assert list(models) == [
+        "qwen3-tts",
+        "qwen3-tts-npu",
+        "qwen3-tts-base",
+        "qwen3-tts-base-npu",
+        "qwen3-tts-design",
+    ]
     for name, model in models.items():
         cmd = " ".join(model["cmd"].split())
-        folder = catalog.QWEN3_TTS_BASE_DIR if "-base" in name else catalog.QWEN3_TTS_DIR
+        folder = (
+            catalog.QWEN3_TTS_BASE_DIR
+            if "-base" in name
+            else catalog.QWEN3_TTS_DESIGN_DIR
+            if "-design" in name
+            else catalog.QWEN3_TTS_DIR
+        )
         assert f"--model /models/{folder}" in cmd
         assert f"--served-model-name {name}" in cmd
         assert cmd.startswith("gufo serve --host 127.0.0.1 --port ${PORT} tts ")

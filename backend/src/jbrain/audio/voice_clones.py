@@ -6,6 +6,11 @@ anything but PCM16 or float32 WAV of at most 30 seconds, and refusing it at save
 read-aloud falling back to Kokoro). A render sends the clip and its transcript to tts-stt's
 `POST /tts/clone`, which forwards them to `gufo-tts`.
 
+A voice can also be designed: Qwen3-TTS VoiceDesign speaks DESIGN_SCRIPT in a voice it makes
+from the owner's description (tts-stt's `POST /tts/design`), and that sample is saved here like
+a recording. VoiceDesign invents the voice afresh on every render, so read-aloud never speaks
+with it directly; Base copies the one sample the owner kept.
+
 A cloned voice's id is `qwen3-clone-<uuid>` (GPU) or `qwen3-npu-clone-<uuid>` (NPU), beside
 the named Qwen3 voices' `qwen3-<speaker>` and `qwen3-npu-<speaker>`.
 """
@@ -41,6 +46,22 @@ NAME_MAX = 40
 TRANSCRIPT_MAX = 1000
 # tts-stt's own budget for Qwen3 (20 s) plus a Kokoro fallback.
 RENDER_TIMEOUT_S = 30.0
+
+
+DESCRIPTION_MAX = 500
+# What a designed voice says in its sample: long enough for Base to copy (about 12-18 s), and
+# varied in sound and pitch, as CLONE_SCRIPT is for a recording.
+DESIGN_SCRIPT = (
+    "Hello there. I'll be reading your answers aloud from now on. Some days it's the weather, "
+    "some days it's a long story, and now and then a question I'm still thinking about. "
+    "Either way, I'm glad to help."
+)
+# VoiceDesign's cold load (~2-3 s) and a 15 s sample at about 4x, inside tts-stt's own 20 s.
+DESIGN_TIMEOUT_S = 30.0
+
+
+class DesignFailed(RuntimeError):
+    """VoiceDesign made nothing usable: unreachable, not installed, or an unusable clip."""
 
 
 class BadRecording(ValueError):
@@ -220,3 +241,25 @@ async def render_clone(
     body = clone_body(words, reference, npu=npu, params=params)
     async with httpx.AsyncClient(timeout=budget_s, transport=transport) as client:
         return await client.post(f"{base}/tts/clone", json=body)
+
+
+async def design_sample(
+    base: str,
+    description: str,
+    *,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> tuple[bytes, float]:
+    """DESIGN_SCRIPT in a voice VoiceDesign makes from `description`: the WAV and its length,
+    checked as a recording is, so the sample can be saved as a clone as it stands."""
+    body = {"description": description, "text": DESIGN_SCRIPT}
+    try:
+        async with httpx.AsyncClient(timeout=DESIGN_TIMEOUT_S, transport=transport) as client:
+            resp = await client.post(f"{base}/tts/design", json=body)
+    except httpx.HTTPError as exc:
+        raise DesignFailed("the speech service did not answer") from exc
+    if resp.status_code != 200:
+        raise DesignFailed("the voice designer is not running")
+    try:
+        return resp.content, check_wav(resp.content)
+    except BadRecording as exc:
+        raise DesignFailed(f"the sample came out unusable: {exc}") from exc

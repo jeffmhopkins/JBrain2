@@ -9365,6 +9365,7 @@ export const api = {
       voices?: unknown;
       names?: unknown;
       clones?: unknown;
+      design?: unknown;
     };
     // The owner's cloned voices come named; every picker labels them from here.
     const names = body.names && typeof body.names === "object" ? body.names : {};
@@ -9375,6 +9376,7 @@ export const api = {
         ),
       ),
       body.clones === true,
+      body.design === true,
     );
     return Array.isArray(body.voices)
       ? body.voices.filter((v): v is string => typeof v === "string")
@@ -9395,6 +9397,18 @@ export const api = {
       body: JSON.stringify({ name, transcript, audio }),
     });
     return (await response.json()) as VoiceClone;
+  },
+
+  /** A sample of a voice made from a description (VoiceDesign): a WAV to hear, and then to save
+   *  with addVoiceClone as it stands, with `transcript` as its words. Nothing is kept yet. */
+  async designVoice(
+    description: string,
+  ): Promise<{ audio: string; seconds: number; transcript: string }> {
+    const response = await request(
+      "/api/brain/voice-clones/design",
+      jsonInit("POST", { description }),
+    );
+    return (await response.json()) as { audio: string; seconds: number; transcript: string };
   },
 
   async updateVoiceClone(

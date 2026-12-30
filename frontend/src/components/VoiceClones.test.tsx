@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type VoiceClone, api } from "../api/client";
 import type { LineTick, StartLine } from "../voiceLine";
-import { AddVoiceSheet, CLONE_SCRIPT, VoiceCloneList } from "./VoiceClones";
+import { AddVoiceSheet, CLONE_SCRIPT, DESIGN_HINT, VoiceCloneList } from "./VoiceClones";
 
 const ID = "0b7e1f4a-3c2d-4e5f-8a9b-1c2d3e4f5a6b";
 
@@ -147,6 +147,63 @@ describe("AddVoiceSheet", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Save voice" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("cut short");
+  });
+});
+
+describe("AddVoiceSheet · Describe", () => {
+  const SAID = "Hello there. I'll be reading your answers aloud from now on.";
+
+  it("is offered only when the box has the voice designer", () => {
+    const { unmount } = render(<AddVoiceSheet onClose={() => {}} onSaved={() => {}} />);
+    expect(screen.queryByRole("button", { name: "Describe" })).toBeNull();
+    unmount();
+    render(<AddVoiceSheet canDescribe onClose={() => {}} onSaved={() => {}} />);
+    expect(screen.getByRole("button", { name: "Describe" })).toBeInTheDocument();
+  });
+
+  it("makes a sample from the description, plays it, and saves it with its words", async () => {
+    vi.stubGlobal("URL", { ...URL, createObjectURL: () => "blob:x", revokeObjectURL: () => {} });
+    const play = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal(
+      "Audio",
+      vi.fn(() => ({ play, pause: () => {} })),
+    );
+    const design = vi
+      .fn()
+      .mockResolvedValue({ audio: btoa("RIFF old"), seconds: 14, transcript: SAID });
+    const add = vi.spyOn(api, "addVoiceClone").mockResolvedValue(clone({ name: "Grandpa" }));
+    const onSaved = vi.fn();
+    render(<AddVoiceSheet canDescribe design={design} onClose={() => {}} onSaved={onSaved} />);
+    fireEvent.click(screen.getByRole("button", { name: "Describe" }));
+    const box = screen.getByLabelText("What should it sound like?") as HTMLTextAreaElement;
+    expect(box.placeholder).toBe(DESIGN_HINT);
+    expect(screen.getByRole("button", { name: "Make a sample" })).toBeDisabled();
+    fireEvent.change(box, { target: { value: " an old man, deep and slow " } });
+    fireEvent.click(screen.getByRole("button", { name: "Make a sample" }));
+    expect(design).toHaveBeenCalledWith("an old man, deep and slow");
+    fireEvent.click(await screen.findByRole("button", { name: "Play sample" }));
+    expect(play).toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("What it heard")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Grandpa" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save voice" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    const [name, words, audio] = add.mock.calls[0] ?? [];
+    expect(name).toBe("Grandpa");
+    expect(words).toBe(SAID);
+    expect(atob(audio ?? "")).toBe("RIFF old");
+  });
+
+  it("says why the box couldn't make the voice, and keeps nothing to save", async () => {
+    const design = vi.fn().mockRejectedValue(new Error("the voice designer is not running"));
+    render(<AddVoiceSheet canDescribe design={design} onClose={() => {}} onSaved={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Describe" }));
+    fireEvent.change(screen.getByLabelText("What should it sound like?"), {
+      target: { value: "an old man" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Make a sample" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("not running");
+    expect(screen.getByRole("button", { name: "Save voice" })).toBeDisabled();
   });
 });
 

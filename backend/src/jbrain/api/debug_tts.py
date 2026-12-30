@@ -30,7 +30,16 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from jbrain import host_metrics
-from jbrain.api.brain import CloneIn, CloneOut, clip_from_b64, clone_id_or_404, clone_out
+from jbrain.api.brain import (
+    CloneIn,
+    CloneOut,
+    DesignOut,
+    clip_from_b64,
+    clone_id_or_404,
+    clone_out,
+    design_out,
+    qwen_installed,
+)
 from jbrain.api.deps import DebugDep, SettingsDep
 from jbrain.api.settings import SettingsPatch, apply_read_aloud
 from jbrain.audio import voice_clones as vc
@@ -329,6 +338,37 @@ async def add_tts_clone(body: CloneIn, request: Request, _p: DebugDep) -> CloneO
         raise HTTPException(status_code=422, detail="a voice needs a name and its words")
     ctx, _ = await _owner_store(request)
     return clone_out(await _repo(request).add(ctx, name, transcript, audio, seconds))
+
+
+class DesignRequest(BaseModel):
+    description: str = Field(min_length=1, max_length=vc.DESCRIPTION_MAX)
+    #: Save the sample as a cloned voice under this name, in the same call.
+    name: str | None = Field(default=None, min_length=1, max_length=vc.NAME_MAX)
+
+
+class DesignResult(DesignOut):
+    clone: CloneOut | None = None
+
+
+@router.post("/design")
+async def design_tts_voice(
+    body: DesignRequest, request: Request, settings: SettingsDep, _p: DebugDep
+) -> DesignResult:
+    """A VoiceDesign sample for a description, as Settings → Add a voice → Describe makes it
+    (503 when the designer is not installed or cannot run), saved as a clone when `name` is
+    given."""
+    request.state.debug_detail = "tts design"
+    if not qwen_installed(settings, "qwen3-tts-1.7b-design"):
+        raise HTTPException(status_code=503, detail="the voice designer is not installed")
+    out = await design_out(_base(request), body.description)
+    made = None
+    if body.name is not None and body.name.strip():
+        ctx, _ = await _owner_store(request)
+        audio, seconds = clip_from_b64(out.audio)
+        made = clone_out(
+            await _repo(request).add(ctx, body.name.strip(), out.transcript, audio, seconds)
+        )
+    return DesignResult(**out.model_dump(), clone=made)
 
 
 @router.delete("/clones/{clone_id}", status_code=204)

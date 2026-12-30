@@ -55,12 +55,23 @@ export function onChip(id: string, npu: boolean): string {
 // installed), from the last voice list the box sent.
 const cloneNames = new Map<string, string>();
 let canClone = false;
+let canDesign = false;
 
 /** The box's latest word: it replaces the names, so a deleted voice's name goes with it. */
-export function rememberVoiceNames(names: Record<string, string>, clones = canClone): void {
+export function rememberVoiceNames(
+  names: Record<string, string>,
+  clones = canClone,
+  design = canDesign,
+): void {
   cloneNames.clear();
   for (const [id, name] of Object.entries(names)) cloneNames.set(id, name);
   canClone = clones;
+  canDesign = clones && design;
+}
+
+/** Whether the box has the voice designer (VoiceDesign, beside Base), for Add a voice's Describe. */
+export function designReady(): boolean {
+  return canDesign;
 }
 
 export function clonesReady(): boolean {

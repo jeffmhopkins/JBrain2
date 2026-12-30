@@ -1,7 +1,8 @@
 /** Settings → Voice → Your voices (binding mock docs/mocks/voice-cloning/vc-a-sheet.html): the
  *  owner's voices cloned from a recording, for Qwen3-TTS Base. Each is a row with play, Rename
  *  and a two-tap delete; Add a voice opens a sheet to record the script (or upload a clip), fix
- *  what the box heard, name it and save. The box keeps the clip and its words; a read-aloud in
+ *  what the box heard, name it and save, or, with the voice designer installed, describe a voice
+ *  and keep the sample VoiceDesign makes of it. The box keeps the clip and its words; a read-aloud in
  *  that voice sends both to the speech service. */
 import { useEffect, useRef, useState } from "react";
 import { type VoiceClone, api } from "../api/client";
@@ -13,6 +14,7 @@ import {
   startLine,
   takeToWav,
 } from "../voiceLine";
+import { designReady } from "../voices";
 import { AddRow, ItemList, ItemRow } from "./SettingsControls";
 import { Sheet } from "./Sheet";
 import { MicIcon, StopIcon } from "./icons";
@@ -63,9 +65,24 @@ export async function clipFromFile(file: Blob): Promise<{ wav: Blob; seconds: nu
   }
 }
 
+/** What Describe offers before the owner types: the voice that made the box grow a designer. */
+export const DESIGN_HINT = "An old man in his seventies with a deep, slow, gravelly voice";
+
+function fromBase64(b64: string): Blob {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: "audio/wav" });
+}
+
+type AddMode = "rec" | "up" | "describe";
+
 interface AddProps {
   record?: StartLine | undefined;
   readFile?: typeof clipFromFile;
+  /** Whether Describe is offered: the box has the voice designer. */
+  canDescribe?: boolean;
+  design?: typeof api.designVoice;
   onClose: () => void;
   onSaved: (c: VoiceClone) => void;
 }
@@ -74,10 +91,15 @@ interface AddProps {
 export function AddVoiceSheet({
   record = startLine,
   readFile = clipFromFile,
+  canDescribe = designReady(),
+  design = api.designVoice,
   onClose,
   onSaved,
 }: AddProps) {
-  const [mode, setMode] = useState<"rec" | "up">("rec");
+  const [mode, setMode] = useState<AddMode>("rec");
+  const [description, setDescription] = useState("");
+  const [designing, setDesigning] = useState(false);
+  const [sample, setSample] = useState<string | null>(null);
   const [on, setOn] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [bars, setBars] = useState<number[]>(() => Array(BARS).fill(0));
@@ -96,12 +118,14 @@ export function AddVoiceSheet({
   const started = useRef(0);
   const cap = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mounted = useRef(true);
+  const sampleAudio = useRef<HTMLAudioElement | null>(null);
 
   // However the sheet closes, the mic goes off.
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      sampleAudio.current?.pause();
       if (cap.current) clearTimeout(cap.current);
       rec.current?.cancel();
       rec.current = null;
@@ -128,6 +152,41 @@ export function AddVoiceSheet({
     setTake(null);
     setHearing(false);
     setText("");
+    sampleAudio.current?.pause();
+    setSample((url) => {
+      if (url) URL.revokeObjectURL(url);
+      return null;
+    });
+  }
+
+  async function makeSample() {
+    const words = description.trim();
+    if (!words) return;
+    setError("");
+    clearTake();
+    const seq = takeSeq.current;
+    setDesigning(true);
+    try {
+      const made = await design(words);
+      if (!mounted.current || seq !== takeSeq.current) return;
+      const wav = fromBase64(made.audio);
+      setTake({ wav, seconds: made.seconds });
+      setText(made.transcript);
+      setSample(URL.createObjectURL(wav));
+      if (!name) setName("Designed voice");
+    } catch (e) {
+      if (mounted.current) setError(`The box couldn't make that voice: ${message(e)}`);
+    } finally {
+      if (mounted.current) setDesigning(false);
+    }
+  }
+
+  function hearSample() {
+    if (!sample) return;
+    sampleAudio.current?.pause();
+    const a = new Audio(sample);
+    sampleAudio.current = a;
+    void a.play().catch(() => setError("This browser wouldn't play the sample."));
   }
 
   function finish() {
@@ -229,20 +288,23 @@ export function AddVoiceSheet({
     }
   }
 
-  const ready = !!take && !on && !busy && !hearing && name.trim() !== "" && text.trim() !== "";
+  const ready =
+    !!take && !on && !busy && !hearing && !designing && name.trim() !== "" && text.trim() !== "";
+  const modes: AddMode[] = canDescribe ? ["rec", "up", "describe"] : ["rec", "up"];
+  const modeLabel = { rec: "Record", up: "Upload a clip", describe: "Describe" } as const;
   const clock = `0:${String(Math.floor(take && !on ? take.seconds : elapsed)).padStart(2, "0")}`;
   const canRecord = record !== startLine || lineSupported();
 
   return (
     <Sheet title="Add a voice" onClose={onClose}>
       <div className="seg-row" aria-label="How to add it">
-        {(["rec", "up"] as const).map((m) => (
+        {modes.map((m) => (
           <button
             key={m}
             type="button"
             aria-pressed={mode === m}
             className={`seg${mode === m ? " seg-on" : ""}`}
-            disabled={on || busy}
+            disabled={on || busy || designing}
             onClick={() => {
               setMode(m);
               clearTake();
@@ -250,7 +312,7 @@ export function AddVoiceSheet({
               setError("");
             }}
           >
-            {m === "rec" ? "Record" : "Upload a clip"}
+            {modeLabel[m]}
           </button>
         ))}
       </div>
@@ -294,6 +356,39 @@ export function AddVoiceSheet({
             </p>
           )}
         </>
+      ) : mode === "describe" ? (
+        <>
+          <label className="settings-field">
+            What should it sound like?
+            <textarea
+              aria-label="What should it sound like?"
+              rows={3}
+              maxLength={500}
+              value={description}
+              placeholder={DESIGN_HINT}
+              disabled={designing || busy}
+              onChange={(e) => setDescription(e.target.value)}
+            />
+          </label>
+          <p className="settings-meta">
+            Age, pitch, pace, accent, mood. Each sample is a new voice: keep the one you like.
+          </p>
+          <div className="settings-actions">
+            <button
+              type="button"
+              className="seg"
+              disabled={designing || busy || description.trim() === ""}
+              onClick={() => void makeSample()}
+            >
+              {designing ? "Making a sample…" : take ? "Try again" : "Make a sample"}
+            </button>
+            {sample && (
+              <button type="button" className="seg" onClick={hearSample} disabled={designing}>
+                Play sample
+              </button>
+            )}
+          </div>
+        </>
       ) : (
         <>
           <label className="seg vc-file">
@@ -312,7 +407,18 @@ export function AddVoiceSheet({
           </p>
         </>
       )}
-      {take && (
+      {take && mode === "describe" && (
+        <label className="settings-field">
+          Name
+          <input
+            aria-label="Name"
+            maxLength={40}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </label>
+      )}
+      {take && mode !== "describe" && (
         <>
           <label className="settings-field">
             What it heard
