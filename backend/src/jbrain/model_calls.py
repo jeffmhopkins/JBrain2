@@ -145,6 +145,7 @@ _TASK_LABELS: dict[str, str] = {
     "session.title": "naming a chat",
     "tasks.rule": "reading a task's rule",
     "theme.ideas": "suggesting background ideas",
+    "widget.research_fill": "filling a widget's research",
     "puppet.draw": "drawing a puppet",
     "music.title": "naming a song",
     "music.lyrics": "checking a song's lyrics",

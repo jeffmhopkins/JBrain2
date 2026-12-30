@@ -136,6 +136,9 @@ TASK_DEFAULTS: dict[str, str] = {
     # Suggesting ideas for a theme's background pictures (theme_ideas.py): a one-shot like the
     # chat title, following agent.turn in the small slot.
     "theme.ideas": DEFAULT_SPEC,
+    # Filling a widget's declared research shape from its helper's findings
+    # (agent/widgethelper.py): a tool-less one-shot like the chat title, following agent.turn.
+    "widget.research_fill": DEFAULT_SPEC,
     # Drawing a talking puppet's SVG from the owner's words (video/puppet_gen.py). Its own
     # route, not agent.turn's: which model draws best is measured and picked on its own
     # (PUPPETS_PLAN.md §3), and a long drawing belongs off the chat's slot.
@@ -228,6 +231,7 @@ TASK_REASONING_BUCKET: dict[str, str] = {
     "session.title": "low",
     "tasks.rule": "low",
     "theme.ideas": "low",
+    "widget.research_fill": "low",
     "music.title": "low",
     "music.lyrics": "low",
     "door.reply": "low",
@@ -288,6 +292,7 @@ _FOLLOW_PRIMARY_MODEL = frozenset(
         "session.title",
         "tasks.rule",
         "theme.ideas",
+        "widget.research_fill",
         "music.title",
         "music.lyrics",
         "door.reply",

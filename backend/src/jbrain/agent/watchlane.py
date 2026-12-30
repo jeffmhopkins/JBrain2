@@ -45,7 +45,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import structlog
 
 from jbrain import model_calls
-from jbrain.agent import watchalerts, widgetschedule
+from jbrain.agent import watchalerts, widgetresearch, widgetschedule
 from jbrain.agent.agents import watch_wake_profile
 from jbrain.agent.briefs import FEED_TAG, neutralize_boundary
 from jbrain.agent.clock import now_block
@@ -74,6 +74,7 @@ if TYPE_CHECKING:
     from jbrain.agent.runlog import AgentRunLog
     from jbrain.agent.session import AgentSessionRepo
     from jbrain.agent.transcript_store import AgentTranscript
+    from jbrain.agent.widgethelper import ResearchRunner
     from jbrain.agent.widgettools import WidgetRunner
     from jbrain.settings_store import SqlSettingsStore
     from jbrain.tasks.runner import LoopTurnExecutor
@@ -457,8 +458,14 @@ class WatchLane:
     notify: NotifyBus | None = None
     wakes: WatchWakeRunner | None = None
     settings_store: SqlSettingsStore | None = None
+    # The widgets' research helpers (`agent/widgethelper.py`): a scheduled run of a widget with
+    # one researches first.
+    research: ResearchRunner | None = None
     max_running: int = MAX_RUNNING
     _running: dict[str, asyncio.Task] = field(default_factory=dict)
+    # Each widget's last Update now, whatever came of it: the 15 minutes hold even when the
+    # helper couldn't start and nothing was recorded on the row.
+    _updated: dict[str, datetime] = field(default_factory=dict)
 
     async def tick(self, *, now: datetime | None = None) -> int:
         """Close the watches past their end, then start the due ones the box has room for; the
@@ -532,6 +539,14 @@ class WatchLane:
         widget = await self.widgets.get(scoped, claimed.session_id, claimed.id)
         if widget is None or not widget.approved:
             return "gone"
+        if widget.research is not None and self.research is not None:
+            # The helper fills the tank first; whatever it managed, the run then reads the
+            # newest snapshot (the last good one, seen as stale, when it couldn't run).
+            outcome = await self.research.research(ctx, scoped, widget, tz=tz)
+            if outcome in ("deferred", "refused"):
+                # The owner was told it started: its run log says why it didn't.
+                log.info("widget.update_skipped", widget_id=widget.id, outcome=outcome)
+            widget = await self.widgets.get(scoped, claimed.session_id, claimed.id) or widget
         viewed = widget.viewed_at is not None and now - widget.viewed_at < VIEWED_WINDOW
         tool_ctx = ToolContext(
             session=scoped,
@@ -582,6 +597,75 @@ class WatchLane:
         reason = "schedule:push" if pushed else "schedule:quiet"
         await self._log_run(ctx, widget, started, ok=True, reason=reason)
         return "push" if pushed else "quiet"
+
+    async def update_now(self, owner_ctx: SessionContext, widget: Widget) -> str | None:
+        """The owner's Update now: the helper researches and the widget runs, in the lane's own
+        background, at most every `UPDATE_EVERY`. Why it can't, or None once it started."""
+        if self.research is None:
+            return "this box has no research helper"
+        # Fixed words: the reason goes back to the app, and a title is the model's.
+        if widget.research is None:
+            return "this widget has no helper"
+        if not widget.approved:
+            return "it isn't allowed yet"
+        now = datetime.now(UTC)
+        tried = max(
+            (
+                t
+                for t in (
+                    widgetresearch.tried_at(widget.research_snapshot),
+                    self._updated.get(widget.id),
+                )
+                if t is not None
+            ),
+            default=None,
+        )
+        if widget.id in self._running:
+            return "it is already running"
+        if tried is not None and now - tried < widgetresearch.UPDATE_EVERY:
+            return "its helper ran in the last 15 minutes"
+        if len(self._running) >= self.max_running:
+            return "not now: widgets are running"
+        why = await self.research.why_not(owner_ctx)
+        if why is not None:
+            return f"not now: {why}"
+        tz = await owner_zone(self.settings_store, owner_ctx)
+        if widget.id in self._running:
+            return "it is already running"
+        if len(self._running) >= self.max_running:
+            return "not now: widgets are running"
+        self._updated = {
+            k: t for k, t in self._updated.items() if now - t < widgetresearch.UPDATE_EVERY
+        }
+        self._updated[widget.id] = now
+        self._start(widget.id, self._update_safe(owner_ctx, widget, now, tz))
+        return None
+
+    async def _update_safe(
+        self, ctx: SessionContext, widget: Widget, now: datetime, tz: str | None
+    ) -> None:
+        assert self.research is not None
+        try:
+            resolved = await self.widgets.chat(ctx, widget.session_id)
+            if resolved is None:
+                return
+            scoped = resolved[0]
+            await self.research.research(ctx, scoped, widget, tz=tz)
+            fresh = await self.widgets.get(scoped, widget.session_id, widget.id)
+            if fresh is None or not fresh.approved:
+                return
+            tool_ctx = ToolContext(
+                session=scoped,
+                scopes=tuple(scoped.domain_scopes),
+                agent_session_id=widget.session_id,
+                agent_tools=frozenset({"pad_read"}),
+            )
+            with contextlib.suppress(WidgetBusy, WidgetRefused):
+                await self.runner.run(tool_ctx, scoped, fresh, render=True)
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001 — one widget must not take the lane down
+            log.warning("widget.update_now_crashed", widget_id=widget.id, exc_info=True)
 
     async def _watch_pushes(self, scoped: SessionContext, widget_id: str) -> bool:
         """Whether the widget's watch is the one pushing now: allowed and not paused. A watch
@@ -793,17 +877,28 @@ def _push_line(widget: Widget, fired: tuple[watchalerts.Fired, ...]) -> str:
     whole filled line is checked again: two clean slots can still spell one (`{a}.{b}` with
     evil and com), and then the box's own plain words go instead."""
     plain = f"{widget.shown_title} crossed its alert line"
-    line = watchalerts.line(widget.alert_template, _siteless(fired), plain)
+    line = watchalerts.line(widget.alert_template, _siteless(fired, widget), plain)
     if names_a_site(line):
         return watchalerts.line(None, fired, plain)
     return line
 
 
-def _siteless(fired: tuple[watchalerts.Fired, ...]) -> tuple[watchalerts.Fired, ...]:
+def _siteless(
+    fired: tuple[watchalerts.Fired, ...], widget: Widget
+) -> tuple[watchalerts.Fired, ...]:
     """The fields with any value that still reads as a site blanked: cleaning keeps dots, so a
-    feed could spell evil.com into a slot, and a phone links that."""
+    feed could spell evil.com into a slot, and a phone links that. A widget with a helper keeps
+    only numbers, yes or no, and its block's own enum words: its code reads a model's text, and
+    a page could have written that text to the owner's phone."""
+    spec = widgetresearch.stored(widget.research)
     return tuple(
-        replace(f, fields={k: ("" if names_a_site(v) else v) for k, v in f.fields.items()})
+        replace(
+            f,
+            fields={
+                k: ("" if names_a_site(v) or not widgetresearch.push_safe(spec, v) else v)
+                for k, v in f.fields.items()
+            },
+        )
         for f in fired
     )
 

@@ -668,3 +668,38 @@ async def test_an_owner_turn_that_starts_during_the_read_wins_the_place() -> Non
     repo.due = due_then_owner  # type: ignore[method-assign]
     assert not await lane.tick(OWNER, "owner-pid", now=NOW)
     assert repo.claimed == []
+
+
+async def test_a_running_widget_helper_holds_the_lane() -> None:
+    """Helpers and future tasks take turns: one unattended model run at a time box-wide."""
+    repo = Repo([_task("a")])
+    busy = {"helper": True}
+    lane, *_ = _lane(repo, also_busy=lambda: busy["helper"])
+    assert not await lane.tick(OWNER, "owner-pid", now=NOW)
+    assert repo.claimed == []
+    busy["helper"] = False
+    assert await lane.tick(OWNER, "owner-pid", now=NOW)
+    await _settle(lane)
+
+
+async def test_the_lane_reads_as_running_while_its_claim_is_awaited() -> None:
+    """A helper checking in the gap between the lane's checks and its claim must still see the
+    lane as taken, or both would start."""
+    gate = asyncio.Event()
+    seen: list[bool] = []
+
+    class Parked(Repo):
+        async def claim(self, ctx, task_ids, *, now):  # type: ignore[no-untyped-def]
+            seen.append(lane.running)
+            await gate.wait()
+            return await super().claim(ctx, task_ids, now=now)
+
+    lane, *_ = _lane(Parked([_task("a")]))
+    tick = asyncio.create_task(lane.tick(OWNER, "owner-pid", now=NOW))
+    for _ in range(5):
+        await asyncio.sleep(0)
+    assert seen == [True] and lane.running
+    gate.set()
+    assert await tick
+    await _settle(lane)
+    assert not lane.running

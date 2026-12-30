@@ -135,6 +135,7 @@ from jbrain.agent.watchlane import SharedFetches, WatchLane, WatchWakeRunner, ru
 from jbrain.agent.weatherhistorytools import build_weather_history_handlers
 from jbrain.agent.weathertools import build_weather_handlers, build_weather_umbrella
 from jbrain.agent.webtools import build_web_handlers
+from jbrain.agent.widgethelper import ResearchRunner
 from jbrain.agent.widgetlibrary import LibraryRepo, WidgetLibrary
 from jbrain.agent.widgets import WidgetRepo
 from jbrain.agent.widgettools import WidgetRunner, build_widget_handlers
@@ -2910,6 +2911,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         watch_lane: WatchLane | None = None
         watch_task: asyncio.Task | None = None
         if app.state.widget_runner is not None:
+            # Widget research helpers (WIDGET_HELPERS_PLAN.md §3): a sub-agent run in each
+            # widget's helper chat, taking turns with future tasks, one at a time box-wide.
+            future_lane = app.state.reminder_runner.lane
+            research_runner = ResearchRunner(
+                widgets=app.state.widgets,
+                sessions=app.state.agent_sessions,
+                executor=LoopTurnExecutor(
+                    app.state.llm_router, app.state.agent_registry, position=turn_position
+                ),
+                runlog=app.state.agent_runlog,
+                transcript=app.state.agent_transcript,
+                router=app.state.llm_router,
+                live_turns=app.state.live_turns,
+                max_concurrent=agent._MAX_CONCURRENT_TURNS,
+                settings_store=app.state.settings_store,
+                tasks_running=lambda: future_lane is not None and future_lane.running,
+                runs=app.state.run_bus,
+            )
+            if future_lane is not None:
+                future_lane.also_busy = lambda: research_runner.running
             watch_lane = WatchLane(
                 repo=app.state.watches,
                 widgets=app.state.widgets,
@@ -2927,6 +2948,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 owner_principal_id=lambda: _owner_principal_id(maker),
                 notify=app.state.notify_bus,
                 settings_store=app.state.settings_store,
+                research=research_runner,
                 wakes=WatchWakeRunner(
                     sessions=app.state.agent_sessions,
                     executor=LoopTurnExecutor(

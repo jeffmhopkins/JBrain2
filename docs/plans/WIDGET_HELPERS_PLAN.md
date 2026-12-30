@@ -1,6 +1,6 @@
 # Widget helpers: a widget with its own sub-agent that researches and builds for it
 
-> **Status:** In progress · **Last verified:** 2026-12-30 · **Waves:** W1✅ W2 (W2a✅ W2b◻️ W2c◻️) W3◻️ W4◻️ W5◻️
+> **Status:** In progress · **Last verified:** 2026-12-30 · **Waves:** W1✅ W2 (W2a✅ W2b✅ W2c◻️) W3◻️ W4◻️ W5◻️
 
 The owner asked on 2026-12-30: "a widget might be able to include a sub agent task... so it can
 research and do things for the widget", then for a dedicated agent to research "the best way to
@@ -97,6 +97,43 @@ using `tasks/schedule.py`'s `ScheduleSpec` and `next_run_after`.
 - **The incident's widget** works every morning with W1's feed and a 7:00 schedule, no helper.
 
 ## 3. The helper's first job: research (W2 and W3)
+
+**As built in W2b** (`agent/widgetresearch.py`, `agent/widgethelper.py`, the `widget_research` migration), where
+it differs from the design below:
+
+- **The snapshot lives on the row** (`chat_widgets.research_snapshot`, JSONB with a 128 kB
+  CHECK), not in a blob: at most 10 rows of 12 short fields, under the widget's own firewall
+  with no blob-ref plumbing. The fill's reasoning is kept there too, to be read after its run
+  (dropped first if a snapshot would pass the CHECK). A changed block drops the old rows, and
+  a run that outlived its block (changed or deleted mid-run) keeps nothing.
+- **Taking turns with future tasks is a check on each side**, not a shared lane repo: the
+  future-task lane's `also_busy` reads the helper runner's `running`, and the helper's `why_not`
+  reads the lane's, the night hold, and the two free places. The lane reads as running from its
+  last check through its claim's await, and the helper takes its flag with nothing awaited
+  after its checks, so one unattended model run of either kind runs at a time.
+- **It runs inside the widget's scheduled slot** in the watch lane, before the closing run. A
+  helper that can't start then is skipped, and the closing run reads the last good snapshot,
+  which `meta.json` marks stale. **Update now** is `POST /api/agent/widgets/{id}/research`, at
+  most every 15 minutes and only once the widget is allowed, 409 with the box's fixed reason
+  when it can't start. A running helper is a live turn with its task: Stop in its chat ends it.
+- **10 steps and 6 minutes**, pinned on the helper's profile (`turn_steps`, a token bound),
+  not left to the effort's guardrails.
+- **The helper's chat** is made on the first run (`research_session_id`), is a child of the
+  widget's chat with no memory, and is deleted with the widget. Trimming it to the last 14 runs
+  lands with the Helper tab (W2c).
+- **`agent` mode in `general` chats only**: a block in a health, finance or location chat is
+  refused until W3's `fixed` mode, so no searching model runs inside a firewall; the domain is
+  checked again at every run. Brain chats (no web) get no helper. The brief and queries name no
+  site, and a block with a hidden character (control, bidi, zero-width, tag) is refused. A
+  re-save that names no `research` keeps the allowed block (never one only asked, even on a
+  widget never allowed; an outside-text save keeps the asked one, so it asks the same);
+  `research_off: true` removes it (asked like a source). The ask card names a helper set or
+  removed on its own line whatever its headline.
+- **What a page can put in front of the owner is narrowed**: strings are NFKC-folded with
+  every spelling of a site, path or mail address dropped, and a helped widget's push slots
+  take only numbers of at most 9 digits (no phone numbers), yes or no and the block's enum
+  words. A helped widget can't go to the
+  library until W3 carries its block on copies. The ask card shows the block word for word.
 
 Order: W2 builds schedules and `agent` mode for `general` widgets (the owner's default); W3
 adds `fixed` mode, which is what health, finance and location widgets get, and the copies.

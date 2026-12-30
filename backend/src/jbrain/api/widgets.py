@@ -34,7 +34,7 @@ import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from jbrain.agent import widgetschedule
+from jbrain.agent import widgetresearch, widgetschedule
 from jbrain.agent.loop import ToolContext
 from jbrain.agent.watches import (
     MAX_ON_BOX,
@@ -46,6 +46,7 @@ from jbrain.agent.watches import (
 )
 from jbrain.agent.watchlane import error_words, owner_today, owner_tz, owner_zone
 from jbrain.agent.widgetcontrols import ask_of, fill_message
+from jbrain.agent.widgethelper import is_researching
 from jbrain.agent.widgets import (
     MAX_WIDGETS_PER_CHAT,
     StaleProposal,
@@ -236,6 +237,43 @@ class ScheduleLine(BaseModel):
         )
 
 
+class HelperLine(BaseModel):
+    """A widget's research helper as its chip and Helper tab show it: what it looks for, its
+    newest result's time and cited hosts (the box's facts, never the model's), whether that is
+    past its age, the last error in the box's words, and the helper's chat, where each run can
+    be watched live and read after."""
+
+    brief: str
+    name: str
+    produced_at: str | None = None
+    tried_at: str | None = None
+    stale: bool = True
+    hosts: list[str] = Field(default_factory=list)
+    error: str | None = None
+    session_id: str | None = None
+    running: bool = False
+
+    @classmethod
+    def of(cls, w: Widget, running: bool | None = None) -> "HelperLine | None":
+        spec = widgetresearch.stored(w.research)
+        if spec is None:
+            return None
+        snap = w.research_snapshot or {}
+        facts = widgetresearch.meta_facts(spec, snap, datetime.now(UTC))
+        tried = widgetresearch.tried_at(snap)
+        return cls(
+            brief=spec.brief,
+            name=spec.name,
+            produced_at=facts["research_at"],
+            tried_at=tried.isoformat() if tried else None,
+            stale=facts["stale"],
+            hosts=[str(h) for h in snap.get("hosts") or []],
+            error=snap.get("error"),
+            session_id=w.research_session_id,
+            running=is_researching(w.id) if running is None else running,
+        )
+
+
 class CardOut(BaseModel):
     """The widget card's newest state: the picture, the times its chip shows, the last run's
     error, the approved controls with the owner's values, the ask button's message filled
@@ -258,6 +296,7 @@ class CardOut(BaseModel):
     ask: str | None
     watch: WatchLine | None = None
     schedule: ScheduleLine | None = None
+    helper: HelperLine | None = None
 
     @classmethod
     def of(
@@ -291,6 +330,7 @@ class CardOut(BaseModel):
             ask=fill_message(ask["message"], values) if ask is not None else None,
             watch=WatchLine.of(watch, today) if watch is not None and watch.open else None,
             schedule=ScheduleLine.of(w),
+            helper=HelperLine.of(w),
         )
 
 
@@ -459,6 +499,24 @@ async def clear_schedule(request: Request, principal: PrincipalDep, widget_id: s
     if done is None:
         raise HTTPException(status_code=404, detail="no such widget")
     return CardOut.of(done)
+
+
+@cards.post("/{widget_id}/research", status_code=202)
+async def update_research(request: Request, principal: PrincipalDep, widget_id: str) -> CardOut:
+    """The helper chip's Update now: the helper researches and the widget runs, in the box's
+    background, at most every 15 minutes and only when a model run may start (WIDGET_HELPERS_PLAN.md
+    §3.4). 409 with the box's reason when it can't."""
+    scoped, widget = await _card(request, principal, widget_id)
+    lane = getattr(request.app.state, "watch_lane", None)
+    if lane is None:
+        raise HTTPException(status_code=503, detail="this box has no research helper")
+    why = await lane.update_now(ctx_for(principal), widget)
+    if why is not None:
+        raise HTTPException(status_code=409, detail=why)
+    out = CardOut.of(widget)
+    if out.helper is not None:
+        out.helper.running = True
+    return out
 
 
 # --- the watch receipt: pause, resume, stop, and an ask's answer ----------------------------

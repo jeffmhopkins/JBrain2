@@ -1,6 +1,6 @@
 ---
 name: widget
-version: 12
+version: 14
 permission: web
 side_effecting: true
 # No `enum` on `action`: a flat object of many optional properties, like canvas.tool (an enum
@@ -150,6 +150,20 @@ params:
       description: >-
         For watch: in a few words, what pushes the owner, as the receipt card shows it, e.g.
         "a plane inside 10 nm of SLC-4E". Your code decides it; this only describes it.
+    research:
+      type: object
+      description: >-
+        For save, optional: the widget's research helper, a sub-agent that searches the web for
+        it on its schedule and hands the code a small typed file. {"name": "outlook.json",
+        "brief": what to find (400 characters at most), "queries": up to 3 starting searches,
+        "fields": [{"key": "headline", "type": "string", "max": 100}, {"key": "stance", "type":
+        "enum", "values": ["up", "down", "mixed"]}] (string, number, integer, boolean or enum;
+        12 at most), "rows": 1 to 10, "max_age_h": 1 to 72}. Saving again without research
+        keeps it. Asked like a new source. Everyday chats with internet only; the brief and
+        queries name no site.
+    research_off:
+      type: boolean
+      description: For save, true removes the widget's research helper.
     freq:
       type: string
       description: For schedule, daily, weekdays or weekly.
@@ -177,6 +191,7 @@ examples:
   - {action: watch, name: "airspace-sweep", every_minutes: 2, until: "2026-12-26T18:15:00-08:00", push_when: "a plane inside 10 nm of SLC-4E", wake_when: "a plane inside 5 nm, under 8,000 ft"}
   - {action: unwatch, name: "airspace-sweep"}
   - {action: schedule, name: "morning-stocks", freq: weekdays, times: ["07:00"]}
+  - {action: save, name: "morning-stocks", sources: [{name: "quote.json", url: "https://query1.finance.yahoo.com/v8/finance/chart/NVDA"}], research: {name: "outlook.json", brief: "Today's top stories about NVDA, each with whether it reads up, down or mixed", queries: ["NVDA stock news today"], fields: [{key: headline, type: string, max: 100}, {key: stance, type: enum, values: [up, down, mixed]}], rows: 5}, code: "import json\nq = json.load(open('artifacts/quote.json'))\nr = json.load(open('artifacts/outlook.json'))\nprint(json.dumps({'html': '<p>' + str(len(r['items'])) + ' stories</p>'}))"}
   - {action: list}
   - {action: library_save, name: "wheres-the-iss", title: "Where's the ISS", description: "The space station's spot on a world map, with day and night", topic: "Space"}
   - {action: library_find, query: "space station map"}
@@ -242,6 +257,19 @@ with no turn of yours, and its alert pushes once, never a wake (a widget with a 
 alerts to the watch). A slot the box missed by over two hours is skipped. Only the owner's own
 clean turn sets a schedule, like a rename; `widget unschedule` stops it. The widget list shows
 each schedule.
+
+**A research helper** is for what no feed gives: the morning's analyst view, the day's top
+headlines about a stock. Declare `research` on the save: the box runs a research sub-agent on
+the widget's schedule (web search, news, fetch; no pad, files or memory; 10 steps, 6 minutes),
+then fills exactly the declared fields from the pages it read, each row citing one of them. The
+code reads `artifacts/<name>` as {"items": [...each row's fields and its source host...],
+"note", "hosts", "produced_at"}, and `meta.json` gains `research_at`, `stale` (older than
+max_age_h, or none yet) and `research_missing`: draw the rows when there, and say they are
+stale or missing when not. Give the widget a schedule, or it never researches; the owner can
+also tap Update now. Keep live numbers in sources: research is for words and judgments. A box
+holds 8 widgets with helpers. A new or changed helper asks the owner like a new source. A widget
+with a helper can't go to the library yet, and its alert words carry only numbers, yes or no
+and its enum values.
 
 The box keeps a **widget library** every chat can add from. When a widget works and the owner
 may want it elsewhere, or asks to keep it, `widget library_save` it with a title, a one-line
