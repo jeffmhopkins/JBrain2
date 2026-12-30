@@ -487,6 +487,10 @@ def test_a_hole_never_reaches_past_the_outline_and_too_many_are_dropped(
         b = float(hole.split("H")[1].split("V")[0])
         row = [x for x, ey in edge if abs(ey - y) <= 2 * pp.SIDE / pp.CUT_GRID]
         assert min(row) <= a and b <= max(row)
+    # The same pockets on a gray backdrop stay: gray could as well be the character.
+    gray = face.copy()
+    gray.paste((200, 200, 205), mask=Image.eval(face.split()[1], lambda v: 255 * (v > 200)))
+    assert pp.outline(gray).count("M") == 1  # type: ignore[union-attr]
     monkeypatch.setattr(pp, "CUT_PATH_CHARS", len(outer) + 2)
     assert pp.outline(face).count("M") == 1  # type: ignore[union-attr]
 

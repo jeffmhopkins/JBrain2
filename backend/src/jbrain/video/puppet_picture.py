@@ -129,6 +129,11 @@ OPENERS = ("eh", "ah", "oh")
 CUT_GRID = 256
 CUT_STEP = 22
 CUT_FAR = 90
+# A gray or white backdrop (a screen edit that didn't take) lies close to gray hair and white
+# shirts, which the screen's own reach ate into, so a dull backdrop gets this tighter one and
+# no holes: inside the outline, gray or white is as likely the character as the backdrop.
+CUT_FAR_DULL = 60
+CUT_DULL = 80
 CUT_SHARE = (0.15, 0.92)
 CUT_SMOOTH = 9
 CUT_INSET = 3.0
@@ -425,12 +430,13 @@ def outline(face: Image.Image) -> str | None:
         key=sum,
     )  # fmt: skip
     seed = edge[len(edge) // 2]
-    if sum(_near(c, seed, CUT_FAR) for c in edge) < len(edge) * 0.6:
+    far = CUT_FAR if max(seed) - min(seed) > CUT_DULL else CUT_FAR_DULL
+    if sum(_near(c, seed, far) for c in edge) < len(edge) * 0.6:
         return None
     starts = [(x, 0) for x in range(n)] + [(0, y) for y in range(n)]
     starts += [(n - 1, y) for y in range(n)] + [(x, n - 1) for x in range(n)]
     backdrop = [[False] * n for _ in range(n)]
-    queue = deque(p for p in starts if _near(px[p[0], p[1]], seed, CUT_FAR))
+    queue = deque(p for p in starts if _near(px[p[0], p[1]], seed, far))
     for x, y in queue:
         backdrop[y][x] = True
     while queue:
@@ -439,7 +445,7 @@ def outline(face: Image.Image) -> str | None:
         for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
             if 0 <= nx < n and 0 <= ny < n and not backdrop[ny][nx]:
                 there = px[nx, ny]
-                if _near(here, there, CUT_STEP) and _near(there, seed, CUT_FAR):
+                if _near(here, there, CUT_STEP) and _near(there, seed, far):
                     backdrop[ny][nx] = True
                     queue.append((nx, ny))
     # One span a row, first kept cell to last, so the outline is one shape that smooths; the
@@ -472,7 +478,7 @@ def outline(face: Image.Image) -> str | None:
     # Only backdrop with the character on both sides in its own row counts: where the smoothed
     # edge runs wide of a row's real edge, that sliver is the edge's to soften, not a hole.
     holes = ""
-    for i, (y, first, last) in enumerate(spans):
+    for i, (y, first, last) in enumerate(spans if far == CUT_FAR else []):
         if y < top + CUT_INSET:  # above the pulled-in top, even-odd would fill
             continue
         near = range(max(0, i - 1), min(len(spans), i + 2))
