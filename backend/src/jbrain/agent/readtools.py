@@ -225,7 +225,8 @@ OPTIONAL_HANDOFF_TOOL = frozenset({HANDOFF_TOOL})
 # `show_canvas`: optional because its handler is only wired when the image/attachment
 # stores exist. It is offered alike to every model; what a model may do with it is gated
 # in the handler (`drawtools`), so the tool list stays a function of the box alone.
-OPTIONAL_CANVAS_TOOLS = frozenset({"canvas"})
+# `make_pdf` prints through the same sidecar and is wired beside the canvas (main.py).
+OPTIONAL_CANVAS_TOOLS = frozenset({"canvas", "make_pdf"})
 # The crop lane (AGENT_CANVAS_PLAN W4). Model-gated: it grounds regions with the vision
 # model, so an unmeasured coordinate base would cut confidently wrong crops. It is the
 # one figure-side tool still hidden from a model by the tool list.
