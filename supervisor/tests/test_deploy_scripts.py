@@ -4958,3 +4958,83 @@ def test_ctrl_c_ends_a_bounded_step_under_a_terminal() -> None:
                 os.waitpid(pid, 0)
         os.close(fd)
     assert ended, "Ctrl+C did not end the bounded step"
+
+
+def test_update_gates_a_broken_api_before_migrating_and_after_recreating() -> None:
+    """2026-12-29: an api that crash-looped at import was recreated and the update said
+    "complete", leaving the box reachable only from a terminal. The previous image is
+    kept before anything rebuilds it, the new one must import before the migrations, and
+    the recreated api must answer before the update goes on."""
+    lines = (DEPLOY / "update-inner.sh").read_text().splitlines()
+    keep = _cmd_idx(
+        lines, 'docker image tag "$_api_running_image" "$API_PREVIOUS_IMAGE"'
+    )
+    refresh = _cmd_idx(lines, "build --pull")
+    build = _cmd_idx(lines, "if ! docker compose $TUNNEL_PROFILE $SDR_PROFILE build;")
+    gate = _cmd_idx(lines, 'python -c "import jbrain.main"')
+    migrate = _cmd_idx(lines, "docker compose run --rm migrate")
+    up = _cmd_idx(lines, "docker compose $TUNNEL_PROFILE $SDR_PROFILE up -d")
+    wait = _cmd_idx(lines, "if ! wait_for_api; then")
+    done = _cmd_idx(lines, 'echo "[update] complete"')
+    found = (keep, refresh, build, gate, migrate, up, wait, done)
+    assert None not in found, found
+    assert keep < refresh < build < gate < migrate < up < wait < done  # type: ignore[operator]
+
+
+def _run_health_gate(
+    tmp_path: Path, answers_after_rollback: bool
+) -> tuple[int, str, str]:
+    """Run update-inner.sh's gate-2 block against a fake docker whose api answers only
+    once the image has been rolled back (or never)."""
+    text = (DEPLOY / "update-inner.sh").read_text()
+    helpers = text[text.index("run_bounded() {") : text.index("# --- memory:")]
+    gate = text[text.index("# Gate 2:") : text.index('echo "[update] the api answers"')]
+    log = tmp_path / "docker.log"
+    rolled = tmp_path / "rolled"
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    answer = f'[ -f "{rolled}" ] && exit 0' if answers_after_rollback else ":"
+    (fake / "docker").write_text(
+        "#!/bin/sh\n"
+        f'echo "$*" >> "{log}"\n'
+        'case "$*" in\n'
+        f'  "image tag jbrain2-api:previous jbrain2-api:local") touch "{rolled}" ;;\n'
+        f'  *"exec -T api"*) {answer}; exit 1 ;;\n'
+        "esac\n"
+        "exit 0\n"
+    )
+    (fake / "sleep").write_text("#!/bin/sh\nexec /bin/sleep 0.05\n")
+    for f in fake.iterdir():
+        f.chmod(0o755)
+    script = (
+        'TIMEOUT_FG=""; TUNNEL_PROFILE=""; SDR_PROFILE=""\n'
+        + helpers
+        + "API_HEALTH_TIMEOUT_S=2\n"
+        + gate
+        + 'echo "[update] the api answers"\n'
+    )
+    result = subprocess.run(
+        ["sh", "-c", script],
+        env={**os.environ, "PATH": f"{fake}:{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    return result.returncode, result.stdout, log.read_text()
+
+
+def test_health_gate_rolls_a_dead_api_back_and_fails_the_update(tmp_path: Path) -> None:
+    rc, out, calls = _run_health_gate(tmp_path, answers_after_rollback=True)
+    assert rc == 1, "an update whose api never answered must not report success"
+    assert "image tag jbrain2-api:previous jbrain2-api:local" in calls
+    assert "compose up -d --no-build" in calls
+    assert "rolled back to the" in out
+    assert "the api answers" not in out
+
+
+def test_health_gate_says_so_when_the_rollback_does_not_answer_either(
+    tmp_path: Path,
+) -> None:
+    rc, out, _ = _run_health_gate(tmp_path, answers_after_rollback=False)
+    assert rc == 1
+    assert "after the rollback either" in out

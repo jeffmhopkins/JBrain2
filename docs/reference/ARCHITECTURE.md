@@ -1,6 +1,6 @@
 # JBrain2 — Architecture
 
-> **Status:** Living · **Last verified:** 2026-12-29
+> **Status:** Living · **Last verified:** 2026-12-30
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/ARCHITECTURE.md`; later ones are in git.
 
@@ -364,6 +364,14 @@ writers, pg_restores, replaces the blobs, and restarts the stack. One-shots
 images (`edge` on main, `stable` + semver on tags) as build provenance and
 as an optional pinned-image escape hatch (`docker compose pull` with image
 overrides), but installs do not depend on a registry.
+
+An update never reports "complete" over an api that does not answer. It keeps the api image
+the running api is on as `jbrain2-api:previous` (one extra api image on disk), then refuses to migrate a new image that cannot
+import the app (the running stack keeps serving the old one). After the recreate it waits up
+to four minutes for `/api/healthz`; if the api never answers it puts the previous api image
+back, recreates onto it and fails the run, so the PWA stays reachable to fix it from. Only the
+api image rolls back: migrations already applied stay applied. (2026-12-29: an import-time
+crash shipped, the update said "complete", and the box was reachable only from a terminal.)
 
 ## Agent
 
