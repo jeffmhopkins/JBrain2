@@ -303,6 +303,17 @@ export interface LibraryItem {
   used_in: number;
   created_at: string;
   updated_at: string;
+  /** Whether it carries a helper's research, kept current by the widget it was saved from. */
+  has_research?: boolean;
+  research?: ResearchLabel | null;
+}
+
+/** A helper's research as the box labels it off its chat: the hosts it cited, when, and whether
+ * the widget whose helper fed it is gone. */
+export interface ResearchLabel {
+  hosts: string[];
+  at: string;
+  stopped: boolean;
 }
 
 /** A library widget's page: its row, the chats that use it and the chat it came from. */
@@ -336,6 +347,7 @@ export interface SharedWidget {
   has_picture: boolean;
   drawn_at: string | null;
   width: number;
+  research?: ResearchLabel | null;
 }
 
 /** A shared widget's picture; `version` (its `drawn_at`) changes the address on a redraw. */

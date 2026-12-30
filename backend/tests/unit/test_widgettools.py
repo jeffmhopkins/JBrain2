@@ -374,6 +374,10 @@ class FakeRepo:
         self.refuse: WidgetRefused | None = None
         self.title_kept = False
         self.renamed: list[tuple[str, str]] = []
+        self.carried: dict[str, tuple[dict[str, Any], dict[str, Any] | None]] = {}
+
+    async def library_research(self, ctx, library_id):  # type: ignore[no-untyped-def]
+        return self.carried.get(library_id)
 
     async def rename(self, ctx, session_id, name, title, *, now):  # type: ignore[no-untyped-def]
         w = self.widgets.get(name)
@@ -2551,14 +2555,15 @@ async def test_an_owner_resave_keeps_the_allowed_block_never_one_only_asked(
     assert repo.saved[-1]["research"] == asked
 
 
-async def test_a_widget_with_a_helper_stays_off_the_library() -> None:
+async def test_a_widget_with_a_helper_goes_to_the_library_with_its_result() -> None:
     repo, library = FakeRepo(), FakeLibrary()
     repo.widgets["airspace-sweep"] = _widget(research=dict(RESEARCH))
     out = await _lib_tool(repo, library)(
         {"action": "library_save", "name": "airspace-sweep"}, _ctx()
     )
-    assert isinstance(out, ToolOutput) and out.result_brief == "refused"
-    assert "research helper" in out
+    assert isinstance(out, ToolOutput) and out.view is not None
+    assert "helper stays in this chat" in out
+    assert out.view.data["goes"]["research"]["name"] == RESEARCH["name"]
 
 
 async def test_an_owner_resave_never_allows_a_block_only_asked_on_a_new_widget(
@@ -2592,3 +2597,24 @@ def test_the_card_names_a_helper_change_beside_a_bigger_one() -> None:
     assert data["change"] == "sources" and data["research_change"] == "removed"
     plain = approval_view(helped, before=helped.sources, reason="not_owner").data
     assert plain["research_change"] is None
+
+
+async def test_a_copy_from_the_library_reads_its_items_research_and_books_none(
+    persisted: list[dict[str, Any]],
+) -> None:
+    repo, sandbox = FakeRepo(), FakeSandbox()
+    w = _widget(sources=(), library_id="lib-1")
+    repo.widgets[w.name] = w
+    snap = {
+        "items": [{"headline": "h", "source": "a.com"}],
+        "hosts": ["a.com"],
+        "produced_at": NOW.isoformat(),
+        "stopped": True,
+    }
+    repo.carried["lib-1"] = (dict(RESEARCH, mode="agent"), snap)
+    await _tool(repo, _runner(repo, sandbox=sandbox))({"action": "run", "name": w.name}, _ctx())
+    shelf = sandbox.calls[-1]["artifacts"]
+    assert json.loads(shelf["outlook.json"])["items"] == snap["items"]
+    assert json.loads(shelf[META_FILE])["research_stopped"] is True
+    # The copy itself has no helper: nothing on its row says research.
+    assert repo.widgets[w.name].research is None

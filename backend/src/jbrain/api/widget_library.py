@@ -15,7 +15,7 @@ import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
-from jbrain.agent import widget_shares
+from jbrain.agent import widget_shares, widgetresearch
 from jbrain.agent.widgetlibrary import (
     MAX_ITEMS,
     LibraryItem,
@@ -65,6 +65,22 @@ class FileOut(BaseModel):
     size: int
 
 
+class ResearchLabelOut(BaseModel):
+    """A copy's research, in the box's words: the hosts it cited, when it was produced, and
+    whether the helper that fed it is gone."""
+
+    hosts: list[str]
+    at: str
+    stopped: bool
+
+
+def research_label(item: LibraryItem) -> ResearchLabelOut | None:
+    if item.research is None:
+        return None
+    label = widgetresearch.label(item.research_snapshot)
+    return ResearchLabelOut(**label) if label is not None else None
+
+
 class ItemOut(BaseModel):
     """A library item as its row in the list shows it: what it is, what it fetches (by host),
     the files that go with it, its inputs and buttons by count, and how many chats use it."""
@@ -87,6 +103,9 @@ class ItemOut(BaseModel):
     used_in: int
     created_at: str
     updated_at: str
+    # Whether it carries a helper's research, and that research's label once there is some.
+    has_research: bool = False
+    research: ResearchLabelOut | None = None
 
     @classmethod
     def of(cls, item: LibraryItem, used_in: int) -> "ItemOut":
@@ -109,6 +128,8 @@ class ItemOut(BaseModel):
             used_in=used_in,
             created_at=item.created_at.isoformat(),
             updated_at=item.updated_at.isoformat(),
+            has_research=item.research is not None,
+            research=research_label(item),
         )
 
 

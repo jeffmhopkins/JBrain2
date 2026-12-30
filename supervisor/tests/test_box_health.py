@@ -364,3 +364,55 @@ def test_heat_is_judged_on_the_rounded_figure() -> None:
 
 def test_tctl_is_never_judged_as_heat() -> None:
     assert box_health.sensor_findings({"CPU Tctl": 98.0}, None, None, None, None) == []
+
+
+def test_a_failed_npu_start_is_a_note_with_the_drivers_reason(tmp_path: Path) -> None:
+    log = "\n".join(
+        [
+            "<6>[    5.100000] amdxdna 0000:c7:00.1: enabling device (0000 -> 0002)",
+            "<3>[    5.200000] amdxdna 0000:c7:00.1: [drm] *ERROR* aie2_init: "
+            "request_firmware failed, ret -2",
+            "<4>[    5.210000] amdxdna 0000:c7:00.1: probe with driver amdxdna failed",
+        ]
+    )
+    health = box_health.check(
+        read_log=lambda: log,
+        proc=_proc(tmp_path),
+        drm=_empty(tmp_path, "drm"),
+        hwmon=_empty(tmp_path, "hwmon"),
+    )
+    (npu,) = health.findings
+    assert npu.id == "npu.start_failed" and npu.severity == "note"
+    # The routine "enabling device" line is not evidence; both failure lines are.
+    assert len(npu.evidence) == 2 and "ret -2" in npu.evidence[0]
+
+
+def test_a_failed_npu_start_keeps_its_advice_all_boot(tmp_path: Path) -> None:
+    # Only a reboot retries the probe, so a day-old line still asks for the fix.
+    log = "<4>[    5.2] amdxdna 0000:c7:00.1: probe with driver amdxdna failed, ret -22"
+    health = box_health.check(
+        read_log=lambda: log,
+        proc=_proc(tmp_path, uptime="300000.0 1.0"),
+        drm=_empty(tmp_path, "drm"),
+        hwmon=_empty(tmp_path, "hwmon"),
+    )
+    (npu,) = health.findings
+    assert npu.title == "The NPU driver could not start"
+    assert "firmware" in npu.advice
+
+
+def test_a_running_npus_chatter_is_not_a_failed_start(tmp_path: Path) -> None:
+    log = "\n".join(
+        [
+            "<4>[    1.0] amdxdna: module verification failed: signature missing",
+            "<6>[    5.1] amdxdna 0000:c7:00.1: fw version 1.5.4-382",
+            "<3>[ 900.0] amdxdna 0000:c7:00.1: aie2_sched_job_timedout: Job timed out",
+        ]
+    )
+    health = box_health.check(
+        read_log=lambda: log,
+        proc=_proc(tmp_path),
+        drm=_empty(tmp_path, "drm"),
+        hwmon=_empty(tmp_path, "hwmon"),
+    )
+    assert health.findings == []
