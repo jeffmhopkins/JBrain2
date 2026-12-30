@@ -2048,7 +2048,9 @@ local append with an amber "pending sync" chip until the outbox clears.
   segment takes its mode tint, colored icon, and bold label.
 - **Two lines to type until you type more** (owner 2026-12-30, after a day at one line;
   the assistant sheet's box stays at one): the empty text area is two lines tall, the
-  placeholder on the first, and the box grows with what is typed, staged, or dictated.
+  placeholder on the first, and the box grows with what is typed, staged, or dictated, up
+  to 40% of the screen (a third on a phone on its side); past that the text scrolls inside
+  the box, so the tabs and the foot stay on screen even with the keyboard up.
   Medical/Financial add their destination row inside the box — mode icon, path
   (`notes/medical/`), destination select, `+ New` — on top of those two lines, so the box
   is that row taller there.

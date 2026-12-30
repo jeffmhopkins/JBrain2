@@ -1165,9 +1165,13 @@ button.chip-ask {
   /* JS grows this to fit; min-height is the two-line floor (border-box, so the
      min includes the top padding). No height is held back for the destination row:
      one line felt too small, the old handed-back band too tall (owner, 2026-12-30).
-     Hidden overflow keeps the box, not the field, in charge of scrolling. */
+     The grow stops at the cap and the field scrolls itself from there: uncapped, a long
+     paste pushed the tabs off the top of the screen and nothing could scroll back to
+     them (owner, 2026-12-30). dvh, so with the keyboard up (the viewport resizes for
+     it) the cap shrinks with the screen. */
   min-height: calc(2 * 1.4em + 14px * var(--font-scale));
-  overflow: hidden;
+  max-height: 40dvh;
+  overflow-y: auto;
   color: var(--text);
   font-size: var(--fs-composer);
   line-height: 1.4;
@@ -1177,12 +1181,11 @@ button.chip-ask {
 
 /* A phone on its side is about 400px tall: the two-line floor and an unbounded grow left the
    transcript above a sliver. On a short viewport the field floors at one line and scrolls
-   itself once it passes a third of the screen. */
+   itself sooner, once it passes a third of the screen. */
 @media (max-height: 500px) {
   .composer-input {
     min-height: calc(1.4em + 14px * var(--font-scale));
     max-height: 33dvh;
-    overflow-y: auto;
   }
 }
 
