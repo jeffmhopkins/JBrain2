@@ -317,7 +317,7 @@ class ResearchRunner:
             helper_session_id=child,
             block=widget.research,
         )
-        if not kept and widget.research_session_id is None:
+        if not kept and child != widget.research_session_id:
             # A chat made by this run that no widget now points at would be stranded.
             with contextlib.suppress(Exception):
                 await self.sessions.delete(owner_ctx, child)
