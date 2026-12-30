@@ -838,6 +838,8 @@ async def test_felt_paints_a_hinged_mouth_that_only_flaps() -> None:
     edits = [c[1]["prompt"] for c in render.calls[1:]]
     assert edits[2:] == [pp.FELT_SHAPES["ee"] + pp.KEEP, pp.FELT_SHAPES["eh"] + pp.KEEP]
     assert "mouth-ee" in got.rig and "mouth-eh" in got.rig and "mouth-ah" not in got.rig
+    # Its patches reach further down than clay's, for the jaw.
+    assert pp.mouth_area(pp.Box(200, 300, 300, 320), pp.FELT.jaw).y2 > 320 + pp.CLAY.jaw
     # Each position is checked as the felt shape it is, never held to teeth.
     (_blink, *mouths) = vision.calls
     pairs = zip(("ee", "eh"), mouths, strict=True)
@@ -865,7 +867,12 @@ async def test_a_photo_is_turned_into_the_puppet_by_an_edit() -> None:
 
 @pytest.mark.parametrize(
     ("raw", "words"),
-    [(b"not a picture", "isn't a photo"), (b"x" * (pp.PHOTO_BYTES + 1), "under 12 MB")],
+    [
+        (b"not a picture", "isn't a photo"),
+        (b"x" * (pp.PHOTO_BYTES + 1), "under 12 MB"),
+        (_png(Image.new("1", (8000, 8000))), "attach a smaller one"),
+        (_png(Image.new("RGB", (8, 8))).replace(b"PNG", b"PSD", 1), "isn't a photo"),
+    ],
 )
 def test_a_photo_that_cant_be_read_is_a_sentence(raw: bytes, words: str) -> None:
     with pytest.raises(pp.PaintError, match=words):
