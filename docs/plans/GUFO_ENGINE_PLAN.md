@@ -759,8 +759,9 @@ prompt-end checkpoint (0.84 GB), and the full folder evicted the 4.6 GB rules pe
 then written again. Patch 0014 adds `cache_persist_prefix`: with `cache_persist: false` it
 writes only the learned boundary at the end of the leading system turns and tools. Gufo writes
 whatever that prefix holds, and some callers put a transcript, memories, a brief or a game's
-state there, so only a chat's agent turn and the keeper's prime of it send it
-(`gufo_cache.starts_from_fixed_prompt`); relays never do. What stays is about 2 GB for each new
+state there, so only a chat's agent turn of a persona with a fixed prompt (jerv and the primed
+personas) and the keeper's prime of it send it (`gufo_cache.starts_from_fixed_prompt`); Minecraft
+Dave, the note persona and relays never do. What stays is about 2 GB for each new
 version of jerv's prompt.
 
 `--cache-ram-bytes` (landed) and `--cache-disk-bytes` as owner settings (the disk tier only once a

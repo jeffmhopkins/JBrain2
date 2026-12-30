@@ -14,6 +14,9 @@ import httpx
 import pytest
 
 from jbrain import model_calls
+from jbrain.agent.agents import MINECRAFT_DAVE_AGENT
+from jbrain.agent.priming import FIXED_PROMPT_PERSONAS
+from jbrain.analysis.converse import NOTE_CONVERSE_AGENT
 from jbrain.llm import LlmRouter, UserMessage, gufo_cache, local_catalog, openai_compat
 from jbrain.llm.errors import LlmError
 from jbrain.llm.local_gateway import LocalGatewayClient
@@ -56,7 +59,10 @@ async def _turn(router: LlmRouter) -> None:
 
 async def test_a_chat_turn_stays_off_disk_and_keeps_its_session() -> None:
     sent: list[dict[str, Any]] = []
-    with model_calls.about(activity=model_calls.CHAT, kind="Chat", ref="chat:1"):
+    with (
+        model_calls.about(activity=model_calls.CHAT, kind="Chat", ref="chat:1"),
+        gufo_cache.fixed_prompt(True),
+    ):
         await _turn(_router(sent, GUFO))
     (body,) = sent
     assert body["cache_persist"] is False
@@ -106,10 +112,31 @@ async def test_a_keeper_prime_writes_only_its_prefix_and_yields_its_session() ->
     assert sent[0]["cache_sacrificial"] is True
 
 
+async def test_a_persona_whose_prompt_carries_the_chat_keeps_it_off_disk() -> None:
+    """Minecraft Dave's prompt carries the chat's player and their memory, the note persona's
+    the owner's standing instructions: Gufo would write them whole."""
+    for fixed in (False, None):
+        sent: list[dict[str, Any]] = []
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(model_calls.about(activity=model_calls.CHAT, kind="Chat"))
+            if fixed is not None:
+                stack.enter_context(gufo_cache.fixed_prompt(fixed))
+            await _turn(_router(sent, GUFO))
+        assert sent[0]["cache_persist"] is False and "cache_persist_prefix" not in sent[0]
+
+
+def test_only_personas_with_a_fixed_prompt_keep_it_on_disk() -> None:
+    assert "jerv" in FIXED_PROMPT_PERSONAS
+    assert not {MINECRAFT_DAVE_AGENT, NOTE_CONVERSE_AGENT, "curator"} & FIXED_PROMPT_PERSONAS
+
+
 async def test_a_chat_call_without_tools_keeps_its_prompt_off_disk() -> None:
     """A chat's helpers (its title) are no persona's fixed prompt: they may carry the chat."""
     sent: list[dict[str, Any]] = []
-    with model_calls.about(activity=model_calls.CHAT, kind="Chat", ref="chat:1"):
+    with (
+        model_calls.about(activity=model_calls.CHAT, kind="Chat", ref="chat:1"),
+        gufo_cache.fixed_prompt(True),
+    ):
         await _router(sent, GUFO).converse(
             "agent.turn", system="s", messages=[UserMessage(text="hi")]
         )
@@ -151,7 +178,7 @@ def _fresh_replies() -> Iterator[None]:
 
 async def _chat_turn(router: LlmRouter, chat: str, *, task: str = "agent.turn", **about: str):
     scope = {"activity": model_calls.CHAT, "kind": "Chat", "ref": f"chat:{chat}", **about}
-    with model_calls.about(**scope):
+    with model_calls.about(**scope), gufo_cache.fixed_prompt(True):
         await router.converse(task, system="s", messages=[UserMessage(text="hi")], tools=_TOOLS)
 
 

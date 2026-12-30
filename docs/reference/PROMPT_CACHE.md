@@ -96,14 +96,17 @@ set up the way the owner asked on 2026-12-21 (`llm/gufo_cache.py`):
   first is the one Gufo would drop first if the estimate of what fits were too generous. A chat due for compaction, or last run on another model, is
   left alone. Nothing goes to disk. Not yet measured on the box.
 - **A disk tier for starting prompts only** (`--cache-disk`, 32 GiB, on the `gufo_cache` volume).
-  Every request says `cache_persist: false`. A chat's agent turn and the keeper's prime of it
-  also send our patch 0014's `cache_persist_prefix: true` (`gufo_cache.starts_from_fixed_prompt`),
-  so Gufo writes one checkpoint per persona prompt, where the leading system turns and tools end,
-  and a start still on disk is read, not written again. Nothing of a conversation's turns, and no
+  Every request says `cache_persist: false`. A chat's agent turn of a persona whose prompt every
+  chat repeats (jerv and the primed personas, `priming.FIXED_PROMPT_PERSONAS`, set by `/chat`
+  through `gufo_cache.fixed_prompt`) and the keeper's prime of it also send our patch 0014's
+  `cache_persist_prefix: true` (`gufo_cache.starts_from_fixed_prompt`), so Gufo writes only
+  checkpoints within the leading system turns and tools, chiefly where they end, and a start
+  still on disk is read, not written again. Nothing of a conversation's turns, and no
   prompt-end copy, reaches the disk (owner, 2026-12-30: starting prompts only, not excessive
-  writes). Gufo writes whatever that prefix holds, so nothing else sends it: the desk panel's and
-  the pet's turns carry their transcript or memories in the system prompt, a sub-agent its brief,
-  a game its state, and the relays (external, Coder, GrowBot) choose theirs. The keeper primes
+  writes). Gufo writes whatever that prefix holds, so nothing else sends it: Minecraft Dave's
+  prompt carries the chat's player and their memory, the note persona's the owner's standing
+  instructions, the desk panel's and the pet's turns their transcript or memories, a sub-agent
+  its brief, a game its state, and the relays (external, Coder, GrowBot) choose theirs. The keeper primes
   jerv every ten minutes while Gufo is idle (`warm_keeper.SELF_CACHED_REPRIME_S`), and each other
   chat persona once per api start after ten minutes with nothing from the owner
   (`warm_keeper._prime_self_cached_prefixes`, `gufo_cache.owner_quiet_s`,
