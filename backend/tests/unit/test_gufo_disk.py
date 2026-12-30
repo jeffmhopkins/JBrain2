@@ -66,3 +66,13 @@ def test_writes_fill_every_day_of_the_week_oldest_first() -> None:
     out = gufo_disk.writes_by_day({date(2026, 12, 29): 5, date(2026, 12, 20): 9}, today)
     assert [w.day for w in out] == [f"2026-12-{d}" for d in range(24, 31)]
     assert [w.bytes for w in out] == [0, 0, 0, 0, 0, 5, 0]
+
+
+def test_a_checkpoint_goes_to_the_version_it_sits_nearest() -> None:
+    """Consecutive versions of jerv's prompt can differ by a few tokens, so an old version's
+    checkpoint also fits the new one's window: it must still count as the old version."""
+    primes = [Prime("jerv", 62_617, at=300.0), Prime("jerv", 62_607, at=200.0)]
+    entries = [DiskEntry(62_614, 1_000, 5.0), DiskEntry(62_604, 2_000, 4.0)]
+    current, older, _count, _bytes = gufo_disk.name_entries(entries, primes)
+    assert [(r.tokens, r.bytes) for r in current] == [(62_617, 1_000)]
+    assert [(r.tokens, r.bytes) for r in older] == [(62_607, 2_000)]

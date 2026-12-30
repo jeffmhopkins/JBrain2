@@ -1571,6 +1571,11 @@ async def prompt_disk_value(
             out.status = "not_loaded"
             return out
         entries = gufo_disk.disk_entries(await gateway.cache_listing(served))
+    except LocalGatewayError as exc:
+        # Loaded but starting or stopping, or an engine without the listing.
+        log.info("llm_settings.prompt_disk_unlisted", model=served, error=str(exc))
+        out.status = "unreadable"
+        return out
     except Exception:  # noqa: BLE001 — an engine without the listing, or one that is busy
         log.info("llm_settings.prompt_disk_unlisted", model=served, exc_info=True)
         out.status = "unreadable"

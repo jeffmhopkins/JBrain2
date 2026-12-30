@@ -1011,13 +1011,14 @@ async def test_the_ssd_view_reads_primes_and_daily_writes(wired: async_sessionma
     wrote; `disk_writes` totals what every on-box call queued for the SSD per local day."""
     now = datetime(2026, 12, 30, 12, 0, tzinfo=UTC)
     rows = [
-        # A prime that wrote jerv's prompt yesterday, and one that found it there today.
+        # A prime that wrote jerv's prompt yesterday, and one that restored it from disk today
+        # and still queued a copy of its own end: that one did not write the prompt.
         (now - timedelta(days=1), "jerv", 62_607, 2_000_000_000, "qwen"),
-        (now - timedelta(minutes=5), "jerv", 62_607, 0, "qwen"),
+        (now - timedelta(minutes=5), "jerv", 62_607, 840, "qwen"),
         # Another model's prime is not this model's, but its write is the same SSD's.
         (now - timedelta(minutes=9), "jerv", 60_000, 500, "flash"),
         # Too old for the view.
-        (now - timedelta(days=20), "jerv", 50_000, 7, "qwen"),
+        (now - timedelta(days=40), "jerv", 50_000, 7, "qwen"),
     ]
     async with scoped_session(wired, OWNER) as session:
         for at, subject, tokens, queued, model in rows:
@@ -1034,7 +1035,9 @@ async def test_the_ssd_view_reads_primes_and_daily_writes(wired: async_sessionma
                     "subject": subject,
                     "purpose": "Saving a starting prompt to the SSD",
                     "tokens": tokens,
-                    "trace": json.dumps({"cache_disk_queued_bytes": queued}),
+                    "trace": json.dumps(
+                        {"cache_disk_queued_bytes": queued, "cache_disk_hit": queued == 840}
+                    ),
                 },
             )
     primes = await model_calls.disk_primes(
@@ -1044,6 +1047,6 @@ async def test_the_ssd_view_reads_primes_and_daily_writes(wired: async_sessionma
     writes = await model_calls.disk_writes(wired, OWNER, tz="UTC", days=7, now=now)
     assert writes == {
         (now - timedelta(days=1)).date(): 2_000_000_000,
-        now.date(): 500,
+        now.date(): 1_340,
     }
     assert await model_calls.disk_writes(wired, NON_OWNER, tz="UTC", days=7, now=now) == {}

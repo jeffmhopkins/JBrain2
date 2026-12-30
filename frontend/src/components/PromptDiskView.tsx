@@ -33,6 +33,9 @@ export function usePromptDisk(
   const [disk, setDisk] = useState<PromptDisk | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
+    // Another model's figures must not stand in for this one's while it reads.
+    setDisk(null);
+    setFailed(false);
     if (!modelId) return;
     let stale = false;
     load(modelId)
@@ -143,7 +146,9 @@ export function PromptDiskTab({
       {disk.status === "ok" ? (
         <>
           <div className="ctxs-total">
-            <span className="ctxs-total-value">{fmtGb(disk.held_bytes)}</span>
+            <span className="ctxs-total-value">
+              {fmtGb(Math.min(disk.held_bytes, disk.budget_bytes || disk.held_bytes))}
+            </span>
             <span className="ctxs-sub">
               of the {fmtGb(disk.budget_bytes).replace(".0 ", " ")} SSD budget · {count} saved
             </span>
@@ -170,7 +175,8 @@ export function PromptDiskTab({
       <p className="ctxs-sub pdisk-about">
         Only the prompts that start a chat are saved here: jerv's and each persona's prompt with its
         tools, never the turns after it. RAM is checked first, then the SSD, and every file is
-        checksummed before it is used. When it is full, the least recently used goes first.
+        checksummed before it is used. When it is full, the least recently used goes first. A part
+        two versions share counts in both, so the sizes can add up past what is on the SSD.
       </p>
       {disk.writes.length > 0 && <WritesChart writes={disk.writes} />}
       {disk.status === "ok" && (

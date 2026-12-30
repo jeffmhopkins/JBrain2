@@ -1740,9 +1740,9 @@ async def streams(
     ]
 
 
-# How far back the SSD view looks for the keeper's primes: a version unsent this long is long
-# gone from a 32 GiB folder that takes a new jerv version several times a day.
-DISK_PRIMES_WINDOW = timedelta(days=14)
+# How far back the SSD view looks for the keeper's primes: the whole record, since a persona is
+# primed once per api start and its checkpoint can outlive a long uptime.
+DISK_PRIMES_WINDOW = RETENTION
 
 
 async def disk_primes(
@@ -1755,7 +1755,7 @@ async def disk_primes(
 ) -> list[dict[str, Any]]:
     """Every settled call on `model` made under `purpose` (the keeper's primes) in the trailing
     `DISK_PRIMES_WINDOW`: its subject (the prompt's name), prompt length, end, and whether it
-    queued anything for the SSD (`llm/gufo_disk.py` names Gufo's disk checkpoints by them)."""
+    wrote its prompt to the SSD (`llm/gufo_disk.py` names Gufo's disk checkpoints by them)."""
     moment = now or datetime.now(tz=UTC)
     async with scoped_session(maker, ctx) as session:
         rows = (
@@ -1764,6 +1764,9 @@ async def disk_primes(
                     """
                     SELECT subject, input_tokens, ended_at,
                            COALESCE((cache_trace->>'cache_disk_queued_bytes')::bigint, 0) > 0
+                           -- A send that restored it from disk still queues a copy of its
+                           -- own end, so only a send that found no disk copy wrote it.
+                           AND NOT COALESCE((cache_trace->>'cache_disk_hit')::boolean, false)
                                AS wrote
                     FROM app.model_calls
                     WHERE local AND model = :model AND purpose = :purpose

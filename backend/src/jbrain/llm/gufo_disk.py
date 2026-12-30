@@ -112,7 +112,8 @@ def name_entries(
     entries: Sequence[DiskEntry], primes: Sequence[Prime]
 ) -> tuple[list[DiskPromptOut], list[DiskPromptOut], int, int]:
     """(current prompts, older versions, other count, other bytes). Each checkpoint goes to the
-    newest prime whose prompt it fits; a prime's checkpoints make one row."""
+    prime whose prompt length it sits nearest, the newer on a tie; a prime's checkpoints make
+    one row. Two versions of one prompt with the same length cannot be told apart."""
     newest = sorted(primes, key=lambda p: -p.at)
     latest: dict[str, Prime] = {}
     for p in newest:
@@ -120,7 +121,10 @@ def name_entries(
     rows: dict[Prime, DiskPromptOut] = {}
     other_count = other_bytes = 0
     for e in entries:
-        owner = next((p for p in newest if p.tokens - _BELOW <= e.depth <= p.tokens + _ABOVE), None)
+        # The nearest fit, not the newest: consecutive versions of jerv's prompt often differ by
+        # a few tokens, so an old version's checkpoint fits the new one's window too.
+        fits = [p for p in newest if p.tokens - _BELOW <= e.depth <= p.tokens + _ABOVE]
+        owner = min(fits, key=lambda p: abs(e.depth - p.tokens), default=None)
         if owner is None:
             other_count += 1
             other_bytes += e.bytes
