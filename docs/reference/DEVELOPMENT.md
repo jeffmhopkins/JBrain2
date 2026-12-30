@@ -1,6 +1,6 @@
 # JBrain2 — Development Standards
 
-> **Status:** Living · **Last verified:** 2026-12-28
+> **Status:** Living · **Last verified:** 2026-12-30
 
 These standards bind human and AI contributors equally. CI is the gatekeeper:
 lint, typecheck, and tests must be green before merge — no exceptions.
@@ -182,7 +182,7 @@ the failure surfaces in CI rather than locally.
 | `jlaunch/` | `ruff check .` · `ruff format --check .` · `pyright` · `pytest` | 88 (ruff default) |
 | `frontend/` | `npm run lint` · `npm run typecheck` · `npm run test` | — |
 
-Two consequences that have each cost a session real time:
+Consequences that have each cost a session real time:
 
 1. **`backend/` is 100 columns and every other Python package is 88.** Formatting a
    supervisor file with the backend's config, or vice versa, reformats lines CI will
@@ -212,6 +212,13 @@ Two consequences that have each cost a session real time:
    ⟲ Two red CI runs in one session came from exactly this: a `deploy/sdr/` edit checked
    with ruff and pytest but never pyright, and a frontend edit checked with
    `biome check src` rather than `npm run lint`. Both had passed "locally".
+
+4. **CI's Python is newer than the box's.** CI runs the backend on 3.13; the api image
+   is `python:3.12-slim`. A 3.13-only stdlib name imports fine in CI and crash-loops the
+   live api (`typing.TypeIs`, #3178, fixed in #3185). `backend/pyproject.toml` therefore
+   pins pyright's `pythonVersion` to the image's, so `pyright` flags it, and
+   `tests/unit/test_image_python_version.py` fails if the two drift apart. Bumping the
+   Dockerfile's base means bumping that pin with it.
 
 **Read every exit code.** Chaining checks into one command and piping each to `tail`
 hides the one that failed — the second of those two red runs was visible locally and
