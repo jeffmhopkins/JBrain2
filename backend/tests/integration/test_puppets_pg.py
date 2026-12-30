@@ -270,6 +270,11 @@ async def test_the_puppets_api_end_to_end(
         assert client.get("/api/puppets/nope").status_code == 404
         assert client.patch("/api/puppets/tom", json={"name": "x"}).status_code == 409
         assert client.delete("/api/puppets/scout").status_code == 409
+        # Its own voice, from the roster the list carries; one outside it is refused.
+        voices = client.get("/api/puppets").json()["voices"]
+        assert "kokoro-bm_george" in voices
+        stray = client.patch(f"/api/puppets/{draft['id']}", json={"voice": "kokoro-nobody"})
+        assert stray.status_code == 422
 
         spoken = client.post(f"/api/puppets/{draft['id']}/say", json={"text": " Hello  there "})
         assert spoken.status_code == 200
@@ -278,6 +283,11 @@ async def test_the_puppets_api_end_to_end(
         assert said[-1] == ("kokoro-af_sky", "Hello there")
         assert client.post("/api/puppets/scout/say", json={"text": "hi"}).status_code == 200
         assert said[-1][0] == "kokoro-af_bella"
+        # A voice picked for it is the one it then speaks in.
+        voiced = client.patch(f"/api/puppets/{draft['id']}", json={"voice": "kokoro-bm_george"})
+        assert voiced.json()["voice"] == "kokoro-bm_george"
+        client.post(f"/api/puppets/{draft['id']}/say", json={"text": "Hi"})
+        assert said[-1] == ("kokoro-bm_george", "Hi")
 
         assert (
             client.post(f"/api/puppets/{draft['id']}/say", json={"text": "   "}).status_code == 422
@@ -394,6 +404,48 @@ async def test_a_puppet_is_painted_in_picture_mode(
         app.state.image_render = _PaintRender(refuse=NoRoomError("needs 26 GB, 10 free"))
         refused = _drawn_job(client, body)
         assert refused["status"] == "failed" and "26 GB" in refused["error"]
+        assert puppet_gen.claim()
+        puppet_gen.release()
+
+
+async def test_a_felt_puppet_is_painted_from_a_photo(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    import base64
+    import io
+
+    from PIL import Image
+
+    key = await service.rotate_owner_key(SqlAuthRepo(maker))
+    app = create_app(
+        Settings(secure_cookies=False, database_url=database_url, blob_dir=str(tmp_path))
+    )
+    with TestClient(app) as client:
+        login = client.post("/api/auth/session", json={"owner_key": key, "device_label": "t"})
+        assert login.status_code < 300, login.text
+        app.state.llm_router = _VisionRouter('[{"bbox_2d": [440, 620, 560, 680]}]')
+        app.state.image_render = _PaintRender()
+        out = io.BytesIO()
+        Image.new("RGB", (64, 48), (90, 60, 40)).save(out, format="JPEG")
+        photo = base64.b64encode(out.getvalue()).decode()
+        # Nothing to go on, a photo for a drawing, and a photo that isn't base64 are refused.
+        assert client.post("/api/puppets/generate", json={"mode": "felt"}).status_code == 422
+        drawing = {"words": "x", "photo": photo}
+        assert client.post("/api/puppets/generate", json=drawing).status_code == 422
+        bad = {"mode": "felt", "photo": "not base64!"}
+        assert client.post("/api/puppets/generate", json=bad).status_code == 422
+        made = _drawn_job(client, {"mode": "felt", "photo": photo})
+        assert made["status"] == "done", made
+        draft = made["puppet"]
+        assert draft["name"] == "Photo puppet" and draft["mouth"]["style"] == "painted"
+        assert "mouth-eh" in draft["rig"] and "mouth-mm" not in draft["rig"]
+        assert "Turning the photo into the puppet" in made["thinking"]
+        assert puppet_gen.claim()
+        puppet_gen.release()
+        cartoon = _drawn_job(client, {"mode": "cartoon", "words": "a dog"})
+        assert cartoon["status"] == "done" and "mouth-fv" in cartoon["puppet"]["rig"], cartoon
         assert puppet_gen.claim()
         puppet_gen.release()
 

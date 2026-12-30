@@ -39,11 +39,12 @@
   // what a cue shows when its own was not painted, nearest first. A closure (A) is its own
   // pressed shape or the face at rest, and a consonant (B, G) its own near-shut shape or
   // rest, never a vowel's open mouth: falling back to "eh" left the mouth half open most of
-  // the time (owner, 2026-12-30: "Maybe need more consonant and vowel differentiation").
+  // the time (owner, 2026-12-30: "Maybe need more consonant and vowel differentiation"). A
+  // felt puppet paints only "ee" and "eh", so an f or a w falls to its nearly shut "ee".
   const PAINTED = ["mm", "ee", "eh", "ah", "oh", "oo", "fv"];
   const PAINT_OF = {
     A: ["mm"], B: ["ee"], C: ["eh", "ah", "ee"], D: ["ah", "eh", "oh"], E: ["oh", "oo", "ah"],
-    F: ["oo", "oh", "eh"], G: ["fv"], H: ["eh", "ah", "ee"],
+    F: ["oo", "oh", "ee", "eh"], G: ["fv", "ee"], H: ["eh", "ah", "ee"],
   };
   const SHUT = new Set(["A", "B", "G", "X"]);
   // When none of a vowel's own fallbacks was painted: any open mouth beats a shut one.

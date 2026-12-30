@@ -243,6 +243,9 @@ async def job_live(job_id: str, request: Request) -> StreamingResponse:
 class UpdateBody(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=puppets.NAME_MAX)
     kept: bool | None = None
+    # One of the roster's voices (the list's `voices`); an id outside it would speak in the
+    # speech service's default voice instead, so it is refused rather than kept.
+    voice: str | None = Field(default=None, max_length=40)
 
 
 @router.get("/{puppet_id}")
@@ -257,15 +260,23 @@ async def get_puppet(puppet_id: str, principal: PrincipalDep, repo: RepoDep) -> 
 
 
 class GenerateBody(BaseModel):
-    words: str = Field(min_length=1, max_length=WORDS_MAX)
+    # Empty only beside a photo, which then says who it is.
+    words: str = Field(default="", max_length=WORDS_MAX)
     # A puppet to refine ("same, but taller and green"), by id.
     start_from: str | None = Field(default=None, max_length=64)
     # A model to draw on instead of the task's own route, by its catalog id: how the models
     # are compared. An unknown id is dropped, never routed, as the chat's model pick is.
     model: str | None = Field(default=None, max_length=100)
     # drawing: the language model writes the rig. picture: the image model paints the face in
-    # clay, with its blink and mouth shapes (PUPPETS_PLAN P4).
-    mode: Literal["drawing", "picture"] = "drawing"
+    # clay, with its blink and mouth shapes (PUPPETS_PLAN P4); felt: the same as a foam-and-
+    # fleece hand puppet with a hinged mouth; cartoon: as a flat 2D animated cartoon.
+    mode: Literal["drawing", "picture", "felt", "cartoon"] = "drawing"
+    # A photo to make the painted puppet from, as base64 (12 MB of picture at most).
+    photo: str | None = Field(default=None, max_length=17_000_000)
+
+    @property
+    def painted(self) -> bool:
+        return self.mode != "drawing"
 
 
 # The tail of the thinking a poll carries: the latest is what the owner is watching, and the
@@ -382,7 +393,19 @@ async def generate(
     # The one drawing's hold, shared with jerv's generate_puppet, claimed before the first
     # await so a second tap arriving meanwhile sees it; the drawing lets it go.
     render = cast("ImageRenderService | None", getattr(request.app.state, "image_render", None))
-    if body.mode == "picture":
+    if not body.words.strip() and body.photo is None:
+        raise HTTPException(status_code=422, detail="say what the puppet should look like")
+    if body.photo is not None and not body.painted:
+        raise HTTPException(
+            status_code=422, detail="a photo is painted: pick Clay, Felt or Cartoon"
+        )
+    photo = None
+    if body.photo is not None:
+        try:
+            photo = base64.b64decode(body.photo, validate=True)
+        except ValueError:
+            raise HTTPException(status_code=422, detail="the photo isn't base64") from None
+    if body.painted:
         if body.start_from:
             raise HTTPException(status_code=422, detail="a painted puppet starts fresh")
         if render is None:
@@ -417,7 +440,7 @@ async def generate(
         entered = False
         spec = _model_spec(body.model)
         try:
-            if body.mode == "picture":
+            if body.painted:
                 assert render is not None  # refused above
                 try:
                     tts = settings.brain_tts_url
@@ -426,6 +449,8 @@ async def generate(
                         llm,
                         body.words,
                         say=job.say,
+                        look=puppet_picture.LOOKS_BY_NAME.get(body.mode, puppet_picture.CLAY),
+                        photo=photo,
                         cutout=puppet_picture.cutout_fetcher(tts) if tts else None,
                     )
                 finally:
@@ -463,8 +488,10 @@ async def generate(
 async def update_puppet(
     puppet_id: str, body: UpdateBody, principal: PrincipalDep, repo: RepoDep
 ) -> dict[str, Any]:
+    if body.voice is not None and body.voice not in puppets.VOICES:
+        raise HTTPException(status_code=422, detail="no such voice")
     stored = await repo.update(
-        ctx_for(principal), _owned(puppet_id), name=body.name, kept=body.kept
+        ctx_for(principal), _owned(puppet_id), name=body.name, kept=body.kept, voice=body.voice
     )
     if stored is None:
         raise HTTPException(status_code=404, detail="no such puppet")

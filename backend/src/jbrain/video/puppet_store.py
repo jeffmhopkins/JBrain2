@@ -138,6 +138,7 @@ class PuppetRepo:
         *,
         name: str | None = None,
         kept: bool | None = None,
+        voice: str | None = None,
     ) -> StoredPuppet | None:
         sets: list[str] = ["updated_at = now()"]
         params: dict[str, object] = {"id": puppet_id}
@@ -147,6 +148,9 @@ class PuppetRepo:
         if kept is not None:
             sets.append("kept = :kept")
             params["kept"] = kept
+        if voice is not None:
+            sets.append("voice = :voice")
+            params["voice"] = puppets.checked_fields({"voice": voice})["voice"]
         async with scoped_session(self._maker, ctx) as s:
             row = (
                 await s.execute(

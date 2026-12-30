@@ -176,7 +176,14 @@ man a mustache). A mouth is also checked against a short description of its own 
 each shape that shows the upper teeth is shown beside the first such shape kept, so teeth that
 moved, grew or changed fail it (owner, 2026-12-30: "tell the local model what it should be
 looking at for each mouth position"; "teeth are moving positions"). One that fails is painted
-once more with the next seed, and a mouth that still fails is left out. It is marked as a test until the owner has
+once more with the next seed, and a mouth that still fails is left out. Three looks share
+the pipeline (`puppet_picture.Look`): Clay; Cartoon, a flat 2D animated look with clay's seven
+mouths ("maybe add a full cartoon style too"); and Felt, a foam-and-fleece TV hand puppet
+whose hinged jaw has only a nearly shut and a modest open mouth ("muppets should have more
+limited mouth", "an almost closed for this like s f w"), the driver sending an f or a w to the
+nearly shut one. A photo can stand in for the words: one edit turns whoever is in it into the
+look, kept recognizable ("Can a puppet take a picture reference?"). A puppet's voice is picked
+from the roster (`PATCH voice`). It is marked as a test until the owner has
 tried it. The first picture mode's few
 puppets (that morning, eyes drawn through a `<pattern>` the fence no longer keeps) are refused
 on read and drop from the list; they were test drafts, and painting again remakes them.
