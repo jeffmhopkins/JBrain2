@@ -310,12 +310,17 @@ class ResearchRunner:
         changed or the widget deleted mid-run gets nothing, and a helper chat made for a widget
         that's gone goes too."""
         kept = await self.widgets.record_research(
-            scoped, widget.id, snap, helper_session_id=child, block=spec.stored()
+            # The row's own dict, not a re-parse of it: the guard must match what the row holds.
+            scoped,
+            widget.id,
+            snap,
+            helper_session_id=child,
+            block=widget.research,
         )
         if not kept and widget.research_session_id is None:
+            # A chat made by this run that no widget now points at would be stranded.
             with contextlib.suppress(Exception):
-                if await self.widgets.get(scoped, widget.session_id, widget.id) is None:
-                    await self.sessions.delete(owner_ctx, child)
+                await self.sessions.delete(owner_ctx, child)
 
     async def _fill(
         self, widget: Widget, spec: Research, findings: str, pages: list[Page]

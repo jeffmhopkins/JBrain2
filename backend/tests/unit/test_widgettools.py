@@ -2569,8 +2569,9 @@ async def test_a_brain_chat_resave_drops_a_helper_it_had(owners_turn: None) -> N
     repo = FakeRepo()
     repo.widgets["stocks"] = _widget(name="stocks", research=dict(RESEARCH))
     base = {"action": "save", "name": "stocks", "sources": [], "code": "print(1)"}
-    await _tool(repo)(base, _ctx(agent_tools=frozenset({"widget", "pad_read"})))
+    out = await _tool(repo)(base, _ctx(agent_tools=frozenset({"widget", "pad_read"})))
     assert repo.saved[-1]["research"] is None
+    assert "research helper was removed" in out
 
 
 def test_the_card_names_a_helper_change_beside_a_bigger_one() -> None:

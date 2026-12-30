@@ -632,6 +632,11 @@ class WatchLane:
         tz = await owner_zone(self.settings_store, owner_ctx)
         if widget.id in self._running:
             return "it is already running"
+        if len(self._running) >= self.max_running:
+            return "not now: widgets are running"
+        self._updated = {
+            k: t for k, t in self._updated.items() if now - t < widgetresearch.UPDATE_EVERY
+        }
         self._updated[widget.id] = now
         self._start(widget.id, self._update_safe(owner_ctx, widget, now, tz))
         return None

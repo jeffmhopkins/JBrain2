@@ -1661,6 +1661,12 @@ def build_widget_handlers(
                 result_brief="refused",
             )
         try:
+            # Said, not silent: Dave should know a helper this chat can't run is gone.
+            dropped = (
+                " Its research helper was removed: this chat has no internet."
+                if allowed is not None and allowed.research is not None and not holds_web(ctx)
+                else ""
+            )
             research = await _research_of(
                 None if off else given,
                 allowed,
@@ -1774,7 +1780,7 @@ def build_widget_handlers(
                 f"Saved the widget {widget.name}: {len(widget.sources)} source(s) from"
                 f" {_hosts(widget.sources)}{_files_note(widget.files)}.{checked} Run it with"
                 f" widget run name={widget.name}, now and whenever the card should be"
-                f" current.{waits}{renamed}{_helper_note(widget)}",
+                f" current.{waits}{renamed}{_helper_note(widget)}{dropped}",
                 result_brief="saved",
             )
         outside = ""

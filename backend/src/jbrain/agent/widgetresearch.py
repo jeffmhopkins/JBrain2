@@ -113,7 +113,8 @@ class Research:
 
 
 def _line(raw: object, limit: int) -> str:
-    return " ".join(str(raw or "").split())[:limit]
+    # Stripped after the cut, so a stored block parses back to itself.
+    return " ".join(str(raw or "").split())[:limit].rstrip()
 
 
 def _plain(text: str, what: str) -> str:
@@ -401,7 +402,7 @@ def push_safe(research: Research | None, value: str) -> bool:
 
 # A reading, not a phone number: at most 9 digits in all, so no page can put a number to call
 # on the owner's phone.
-_NUMBERISH: Final = re.compile(r"(?=(?:\D*\d){1,9}\D*$)-?\d+(?:[.,]\d+)*%?")
+_NUMBERISH: Final = re.compile(r"(?=(?:\D*\d){1,9}\D*$)-?\d+(?:[.,]\d+)*%?", re.ASCII)
 # What the snapshot keeps within its CHECK: the fill's reasoning is dropped first.
 SNAPSHOT_BYTES: Final = 120_000
 

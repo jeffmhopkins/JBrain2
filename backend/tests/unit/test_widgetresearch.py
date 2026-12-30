@@ -251,3 +251,14 @@ def test_site_checks_read_every_dot_and_phone_numbers_stay_off_pushes() -> None:
     assert not wr.push_safe(spec(), "+15551234567")
     assert not wr.push_safe(spec(), "5551234567")
     assert wr.push_safe(spec(), "-12.5%") and wr.push_safe(spec(), "123,456,789")
+    assert not wr.push_safe(spec(), "\u0665\u0665")
+
+
+def test_a_stored_block_parses_back_to_itself() -> None:
+    long = {
+        **BLOCK,
+        "queries": ["a" * 119 + " bcd"],
+        "fields": [{"key": "s", "type": "enum", "values": ["x" * 39 + " y", "x" * 39 + " z", "b"]}],
+    }
+    stored = wr.parse(long, domain="general").stored()
+    assert wr.parse(stored, domain="general").stored() == stored

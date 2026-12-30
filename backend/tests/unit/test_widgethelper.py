@@ -376,7 +376,14 @@ def test_a_snapshot_is_cut_to_fit_its_column() -> None:
 async def test_a_run_keeps_its_result_only_for_the_block_it_ran_for() -> None:
     runner, p = _runner()
     assert await runner.research(OWNER, OWNER, _helped()) == "done"
-    assert p.widgets.blocks[0]["brief"] == BLOCK["brief"]
+    assert p.widgets.blocks == [BLOCK]
+
+
+async def test_a_run_that_kept_nothing_leaves_no_helper_chat_behind() -> None:
+    runner, p = _runner()
+    p.widgets.gone = True  # The block changed or the widget went mid-run.
+    await runner.research(OWNER, OWNER, _helped())
+    assert p.sessions.deleted == ["helper-1"]
 
 
 async def test_a_widget_deleted_mid_run_takes_its_new_helper_chat_with_it() -> None:
