@@ -182,4 +182,13 @@ describe("LoginScreen", () => {
     expect(screen.getByText("Checking the connection…")).toBeInTheDocument();
     expect(screen.queryByLabelText("Owner key")).toBeNull();
   });
+
+  it("asks the box with a time limit, so a box that never answers turns into a retry", async () => {
+    fetchMock.mockImplementation(() => new Promise<Response>(() => {}));
+    render(<LoginScreen onLogin={vi.fn()} />);
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const [, init] = fetchMock.mock.calls[0] ?? [];
+    expect(init?.signal).toBeInstanceOf(AbortSignal);
+  });
 });
