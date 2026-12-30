@@ -1325,6 +1325,31 @@ async def test_a_quiet_scheduled_run_pushes_nothing_and_a_watch_keeps_the_alerts
     widget = watched.widgets.widgets["airspace-sweep"]
     assert await watched.lane.run_scheduled(CTX, widget, NOW, now=NOW) == "quiet"
     assert watched.bus.notes == []
+    # A paused or still-asked watch pushes nothing, so the schedule keeps the alerts then.
+    for idle in (_watch(paused_at=NOW), _watch(approved_at=None, proposed_at=NOW)):
+        held = _lane(_alert_stdout("push"))
+        held.repo.due = [idle]
+        widget = held.widgets.widgets["airspace-sweep"]
+        assert await held.lane.run_scheduled(CTX, widget, NOW, now=NOW) == "push"
+
+
+async def test_a_failing_schedule_claim_still_lets_the_wakes_tick(
+    persisted: list[dict[str, Any]],  # noqa: F811
+) -> None:
+    t = _lane(_alert_stdout("none"))
+    ticked: list[int] = []
+
+    async def broken(*a: Any, **kw: Any) -> list[Any]:
+        raise RuntimeError("db down")
+
+    async def wake_tick() -> int:
+        ticked.append(1)
+        return 0
+
+    t.widgets.claim_scheduled = broken  # type: ignore[method-assign]
+    t.lane.wakes.tick = wake_tick  # type: ignore[union-attr, method-assign]
+    assert await t.lane.tick(now=NOW) == 0
+    assert ticked == [1]
 
 
 async def test_a_slot_missed_by_over_two_hours_is_skipped(

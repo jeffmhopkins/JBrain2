@@ -1249,8 +1249,16 @@ class WidgetRepo:
             ).all()
             claimed: list[tuple[Widget, datetime]] = []
             for row in rows:
-                due = row.next_run_at
                 spec = widgetschedule.stored(row.schedule)
+                # The latest slot already passed, not the oldest: with 7:00 and 9:00 and the box
+                # down until 9:30, 9:00 runs (30 min late) rather than 7:00 being skipped as late
+                # and 9:00 lost with it.
+                due = row.next_run_at
+                while spec is not None and due is not None:
+                    after = spec.next_after(due)
+                    if after is None or after > now:
+                        break
+                    due = after
                 # From now, not from the due time: a box down for a day runs the next one, never
                 # each missed one in turn.
                 row.next_run_at = spec.next_after(now) if spec is not None else None

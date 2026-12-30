@@ -123,6 +123,10 @@ def _widget(w: Widget, chat_title: str, domain: str) -> dict[str, Any]:
         "image_id": w.last_image_id,
         "viewed_at": _iso(w.viewed_at),
         "render_pending": w.pending,
+        # A schedule's state, so "my morning card never ran" is answerable without a shell.
+        "schedule": w.schedule,
+        "next_run_at": _iso(w.next_run_at),
+        "schedule_failures": w.schedule_failures,
     }
 
 

@@ -158,3 +158,21 @@ async def test_the_shape_checks(
         with pytest.raises(IntegrityError):
             async with scoped_session(maker, ctx) as session:
                 await session.execute(text(bad), {"id": made.id})
+
+
+async def test_after_downtime_the_latest_passed_slot_runs_not_the_oldest(
+    repo: WidgetRepo,  # noqa: F811
+    sessions: AgentSessionRepo,  # noqa: F811
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    _, owner = await _owner(maker)
+    session_id, ctx, domain = await _chat(repo, sessions, owner, ())
+    made = (await _save(repo, ctx, session_id, domain, name="twice-a-day")).widget
+    spec = parse({"freq": "daily", "times": ["07:00", "09:00"]}, "UTC")
+    # Set the evening before: the next slot is 07:00.
+    evening = NOW.replace(hour=22, minute=0)
+    await repo.set_schedule(ctx, session_id, made.id, spec, now=evening)
+    seven = (evening + timedelta(days=1)).replace(hour=7, minute=0)
+    # The box was down until 9:30: 9:00 is claimed (30 min late), not 7:00 (2.5 h late).
+    got = await repo.claim_scheduled(owner, now=seven.replace(hour=9, minute=30), limit=50)
+    assert [due for w, due in got if w.id == made.id] == [seven.replace(hour=9)]

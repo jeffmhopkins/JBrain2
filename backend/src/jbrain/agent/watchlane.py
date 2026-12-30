@@ -479,9 +479,13 @@ class WatchLane:
         # Schedules take what room the watches left: a watch's minute matters more than a
         # morning card's few seconds, and the schedule's next tick still finds it due.
         room = self.max_running - len(self._running)
-        scheduled = await self.widgets.claim_scheduled(
-            ctx, now=now, limit=room, skip=frozenset(self._running)
-        )
+        scheduled: list[tuple[Widget, datetime]] = []
+        try:
+            scheduled = await self.widgets.claim_scheduled(
+                ctx, now=now, limit=room, skip=frozenset(self._running)
+            )
+        except Exception:  # noqa: BLE001 — a schedule claim must not hold up the wakes
+            log.warning("widget.schedule_claim_failed", exc_info=True)
         for widget, due in scheduled:
             self._start(widget.id, self._scheduled_safe(ctx, widget, due, now, tz))
         if self.wakes is not None:
@@ -560,7 +564,7 @@ class WatchLane:
             await self._log_run(ctx, widget, started, ok=False, reason="schedule:failed")
             return "failed"
         fired = _scheduled_fired(ran.result.alert if ran.result is not None else None)
-        pushed = bool(fired) and await self.repo.for_widget(scoped, widget.id) is None
+        pushed = bool(fired) and not await self._watch_pushes(scoped, widget.id)
         if pushed:
             if ran.pending_html is not None:
                 fresh = await self.widgets.get(scoped, widget.session_id, widget.id)
@@ -578,6 +582,12 @@ class WatchLane:
         reason = "schedule:push" if pushed else "schedule:quiet"
         await self._log_run(ctx, widget, started, ok=True, reason=reason)
         return "push" if pushed else "quiet"
+
+    async def _watch_pushes(self, scoped: SessionContext, widget_id: str) -> bool:
+        """Whether the widget's watch is the one pushing now: allowed and not paused. A watch
+        still asked for, or paused, pushes nothing, so the schedule keeps its alerts then."""
+        watch = await self.repo.for_widget(scoped, widget_id)
+        return watch is not None and watch.approved_at is not None and watch.paused_at is None
 
     async def _run_safe(
         self, ctx: SessionContext, watch: Watch, now: datetime, tz: str | None

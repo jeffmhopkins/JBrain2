@@ -79,7 +79,10 @@ using `tasks/schedule.py`'s `ScheduleSpec` and `next_run_after`.
   claiming transaction (`WidgetRepo.claim_scheduled`), so a missed day is never run in turn. A
   run claimed more than 2 h after its slot is skipped, not run late. The zone is the owner's
   display zone when the schedule is set, stored with it, so 7:00 stays 7:00 across a clock
-  change. Three failed scheduled runs in a row push once in the box's words.
+  change; a later change of the owner's zone does not move it (the list and card show the zone,
+  and W2c's editor re-saves it in the current one). After downtime the latest slot already
+  passed runs, so a 9:00 slot 30 minutes late is not lost behind a skipped 7:00. A schedule's
+  alert is held only while the widget's watch is allowed and not paused. Three failed scheduled runs in a row push once in the box's words.
 - **Who sets it.** `widget schedule` and `unschedule` in the owner's own clean turn (like
   `rename`: a page read this turn must not set how often the owner's feeds are fetched), or the
   owner's `PUT /api/agent/widgets/{id}/schedule` and `DELETE` (the app's editor lands in W2c).

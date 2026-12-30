@@ -127,6 +127,8 @@ def test_widgets_show_hosts_not_addresses_and_clip_errors(
     assert row["sources"] == [{"name": "near.json", "host": "api.adsb.lol"}]
     assert len(row["last_error"]) == debug_widgets.CLIP + 1 and row["as_of"].startswith("2026")
     assert row["chat"] == {"id": SID, "title": "Launch night"}
+    assert row["schedule"] is None and row["next_run_at"] is None
+    assert row["schedule_failures"] == 0
     assert client.get("/api/debug/widgets?limit=500", headers=_auth(key)).status_code == 422
 
 
