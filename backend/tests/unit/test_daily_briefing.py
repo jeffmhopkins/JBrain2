@@ -444,3 +444,35 @@ async def test_a_burst_is_batched_and_nothing_is_lost(monkeypatch) -> None:  # n
     assert len(frames) == 2
     assert "".join(r for _, r in frames if r) == "".join(router.think)
     assert "".join(d for d, _ in frames if d) == "".join(router.words)
+
+
+async def test_text_held_by_the_batch_window_goes_out_when_it_closes(monkeypatch) -> None:  # noqa: ANN001
+    import asyncio
+
+    import jbrain.agent.daily_briefing as db
+
+    monkeypatch.setattr(db, "DELTA_S", 0.01)
+    frames: list[tuple[str | None, str | None]] = []
+    paused = asyncio.Event()
+
+    class _Pausing:
+        async def converse_stream(self, task, *, system, messages, max_tokens, **kw):  # noqa: ANN001
+            yield ReasoningChunk(text="first ")
+            yield ReasoningChunk(text="held ")
+            # The model pauses to think: what the window held must not wait for the next chunk.
+            await asyncio.sleep(0.05)
+            paused.set()
+            yield TextChunk(text="draft")
+            yield LlmTurn(
+                text="draft",
+                tool_calls=(),
+                stop_reason="end_turn",  # type: ignore[arg-type]
+                usage=LlmUsage(1, 1),
+            )
+
+    def seen(d: str | None, r: str | None) -> None:
+        frames.append((d, r))
+
+    await _builder(_Pausing())._write("u", on_stream=seen)  # type: ignore[arg-type]
+    assert frames[:2] == [(None, "first "), (None, "held ")]
+    assert "".join(d for d, _ in frames if d) == "draft"

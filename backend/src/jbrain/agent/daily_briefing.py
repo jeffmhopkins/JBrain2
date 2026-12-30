@@ -560,13 +560,28 @@ class DailyBriefingBuilder:
         reason_parts: list[str] = []
         pending = DeltaBuffer()
         final: LlmTurn | None = None
+        loop = asyncio.get_running_loop()
+        # Text held back by the batch window goes out when the window closes, not with the next
+        # chunk, which a model pausing to think may not send for a while.
+        later: asyncio.TimerHandle | None = None
 
         def _flush(*, force: bool = False) -> None:
+            nonlocal later
             if on_stream is None:
                 return
             due = pending.take(force=force)
             if due is not None:
+                if later is not None:
+                    later.cancel()
+                    later = None
                 on_stream(*due)
+            elif later is None and not force:
+                later = loop.call_later(DELTA_S, _held)
+
+        def _held() -> None:
+            nonlocal later
+            later = None
+            _flush(force=True)
 
         try:
             async for part in self._router.converse_stream(
@@ -595,6 +610,8 @@ class DailyBriefingBuilder:
                 raise
             log.warning("daily_briefing.writer_truncated", chars=len("".join(parts)))
         _flush(force=True)
+        if later is not None:
+            later.cancel()
         # The closing turn carries the authoritative text; fall back to the streamed accumulation
         # if it's empty. The tool's result, not a last frame, carries it to the screen.
         report = (final.text if final and final.text.strip() else "".join(parts)).strip()

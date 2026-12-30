@@ -428,6 +428,9 @@ export function fromTurn(t: TranscriptTurn): TranscriptMessage {
       ...(tool.ok === null ? {} : { ok: tool.ok }),
       ...(tool.args ? { args: tool.args } : {}),
       ...(tool.summary ? { summary: tool.summary } : {}),
+      // A running tool's progress so far, carried by a live turn's snapshot so a writer's
+      // deltas after the resume offset add onto what streamed before it.
+      ...(tool.progress ? { progress: tool.progress } : {}),
       // `?? []`: a persisted step is normally seeded with `sources: []`, but a server-authored
       // step (e.g. a deepest-run progress tick) may omit it — tolerate that rather than throw,
       // since `t.tools.map` is eager and one bad step would blank the entire transcript on load.

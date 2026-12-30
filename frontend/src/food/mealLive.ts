@@ -72,14 +72,13 @@ export function foldLive(state: LiveText, event: MealLiveEvent): LiveText {
   return { ...state, ahead: span };
 }
 
-/** What the sheet shows: the account as stored when the stream opened (`opened`), carried
- *  further by the stream when it is on the same estimate (`storedRun`) and agrees with it. */
+/** What the sheet shows: the account as stored when the stream opened (`opened`) until the
+ *  stream's own snapshot arrives, then the stream alone while it is on the meal's estimate
+ *  (`storedRun`). The snapshot is the stored account read as the stream opened, so `opened`,
+ *  which can be an earlier run's account carried from the day list, never outranks it. */
 export function shownText(opened: string, storedRun: number | null, live: LiveText): string {
   if (live.run === null || (storedRun !== null && live.run !== storedRun)) return opened;
-  let base = opened;
-  if (live.text.length > opened.length && live.text.startsWith(opened)) base = live.text;
-  if (live.ahead) base = join(base, live.ahead) ?? base;
-  return base;
+  return live.ahead ? (join(live.text, live.ahead) ?? live.text) : live.text;
 }
 
 /** The estimate's account while `estimating`, as fresh as the live stream allows. */

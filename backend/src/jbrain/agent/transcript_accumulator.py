@@ -18,7 +18,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from jbrain.agent.contracts import ChatEvent, UsageEvent
+from jbrain.agent.contracts import ChatEvent, ToolProgressEvent, UsageEvent
 from jbrain.agent.slot_usage import SlotUsageTally
 from jbrain.llm import LlmImage, LlmTurn, LlmVideo, ToolCall
 
@@ -97,7 +97,9 @@ class TranscriptAccumulator:
     Answer and reasoning are kept as parts (not joined) so a caller that already
     threads a `list[str]` of answer chunks — the /chat recorders do — keeps its
     shape. Display-only events (progress, usage, verdict, general-knowledge) are
-    deliberately not folded in: they are ephemeral and never persisted."""
+    deliberately not persisted. A running tool's progress is still folded, for
+    `render_snapshot` alone: a writer streams its draft as deltas (DEVELOPMENT.md rule
+    4), so a client that reattaches mid-write needs what streamed before its offset."""
 
     answer: list[str] = field(default_factory=list)
     reasoning: list[str] = field(default_factory=list)
@@ -137,6 +139,8 @@ class TranscriptAccumulator:
     # at 0 until the next step ended (a new chat's first turn, minutes into a slow fetch).
     _meter: dict[str, Any] | None = None
     _meter_slots: SlotUsageTally = field(default_factory=SlotUsageTally)
+    # Each running tool's progress as the PWA folds it, by call id, until its result lands.
+    _progress: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     def _length(self, key: str, parts: list[str]) -> int:
         """`len("".join(parts))`, counting only the parts appended since the last ask. A
@@ -198,7 +202,10 @@ class TranscriptAccumulator:
                 **({"args": event.arguments} if event.arguments else {}),
             }
             self._order.append(event.id)
+        elif event.type == "tool_progress":
+            self._fold_progress(event)
         elif event.type == "tool_result":
+            self._progress.pop(event.tool_call_id, None)
             self._resulted.add(event.tool_call_id)
             step = self._steps.get(event.tool_call_id)
             if step is not None:
@@ -544,6 +551,22 @@ class TranscriptAccumulator:
             return None
         return {**self._meter, "slots": {k: dict(v) for k, v in self._meter_slots.slots.items()}}
 
+    def _fold_progress(self, event: ToolProgressEvent) -> None:
+        """The same fold as the PWA's (`transcript.ts`): deltas add to what this step has
+        shown, and a new step or a restart clears it."""
+        prev = self._progress.get(event.tool_call_id)
+        kept = prev if prev and prev["step"] == event.step and not event.restart else {}
+        preview = event.preview or kept.get("preview", "") + (event.preview_delta or "")
+        reasoning = kept.get("reasoning", "") + (event.reasoning_delta or "")
+        self._progress[event.tool_call_id] = {
+            "step": event.step,
+            "total": event.total,
+            **({"preview": preview} if preview else {}),
+            **({"label": event.label} if event.label else {}),
+            **({"phases": list(event.phases)} if event.phases else {}),
+            **({"reasoning": reasoning} if reasoning else {}),
+        }
+
     def render_snapshot(self) -> dict[str, Any]:
         """The in-flight assistant turn's render SO FAR, in the transcript's own shape, so a
         reattaching PWA can SEED its bubble from this instead of replaying the whole live
@@ -554,14 +577,18 @@ class TranscriptAccumulator:
         so it replays as a LIVE in-flight step (a running fan, a spinning tool), not a failed
         one — the turn is still going. The step dicts are shallow-copied so serializing the
         snapshot can't disturb the live accumulator the driving task keeps feeding."""
+        tools = [
+            {**step, "fan": copy.deepcopy(step["fan"])} if "fan" in step else dict(step)
+            for step in (self._steps[i] for i in self._order)
+        ]
+        for step in tools:
+            if (progress := self._progress.get(step.get("id", ""))) is not None:
+                step["progress"] = dict(progress)
         snapshot: dict[str, Any] = {
             "role": "assistant",
             "content": self.answer_text,
             # A Coder fan's lists grow in place as its children work: copied whole.
-            "tools": [
-                {**step, "fan": copy.deepcopy(step["fan"])} if "fan" in step else dict(step)
-                for step in (self._steps[i] for i in self._order)
-            ],
+            "tools": tools,
             "reasoning": self.reasoning_text,
         }
         if self.plan is not None:

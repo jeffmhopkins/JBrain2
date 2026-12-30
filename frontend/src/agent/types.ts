@@ -492,6 +492,15 @@ export interface TranscriptTurn {
     /** The verbatim result text, persisted so a step's result rung replays on
      * reopen — the only content a sourceless tool (the web tools) can show. */
     summary?: string;
+    /** A running tool's progress so far, only in a live turn's snapshot (never stored). */
+    progress?: {
+      step: number;
+      total: number;
+      preview?: string;
+      label?: string;
+      phases?: string[];
+      reasoning?: string;
+    };
     sources: NoteSource[];
     /** Web pages a jerv internet tool reached (favicon citation chips), persisted
      * so the chips and their [^n] targets replay on reopen. */

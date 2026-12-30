@@ -66,7 +66,9 @@ screen.
   and `reasoning_delta`, what the writer added since the last frame (batched for at most
   `DELTA_S`, 50 ms), and `restart` for the repair pass; the transcript appends them in order.
   The whole-draft and thinking-tail snapshots, `PreviewClock`, and the pane's tail stitching
-  are gone. `useStitchedTail` stays for Ops → Update's log tail alone, and the thinking box's
+  are gone. A reload mid-write seeds the pane from the live turn's snapshot, which now folds
+  each running tool's progress the same way, so the deltas after its offset add onto it;
+  text the 50 ms window holds goes out when the window closes, not with the next chunk. `useStitchedTail` stays for Ops → Update's log tail alone, and the thinking box's
   window moved to `agent/tailWindow.ts`.
 - **S4 ◻️ One live hub, and the card scan trace on it.** `food/live.py` becomes
   `jbrain/live_text.py`: one NOTIFY channel and one LISTEN in the api, keyed by a topic
