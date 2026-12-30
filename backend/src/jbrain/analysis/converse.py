@@ -782,7 +782,8 @@ class NoteConverseRunner:
                     purpose="Re-reading your edited note" if prior else "Reading your new note",
                     turn=str(run_id),
                     # A health, finance or location note: Box vitals shows the pass's numbers,
-                    # never what it wrote.
+                    # never what it wrote. Belt and braces today: the worker's job scope
+                    # (`worker.about_job`) already walls every pass, and a wall only turns on.
                     walled=note.domain in SENSITIVE_SCOPES
                     or not SENSITIVE_SCOPES.isdisjoint(read_scopes),
                 ):

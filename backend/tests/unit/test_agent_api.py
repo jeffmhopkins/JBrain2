@@ -852,7 +852,23 @@ def test_a_chat_that_reads_a_firewalled_domain_keeps_its_words_off_box_vitals(
         {"local": spy}, {"agent.turn": ("local", "test-model")}
     )
     assert client.post("/api/chat", json={"session_id": "sess-1", "message": "hi"}).is_success
-    assert [scope.preview for scope in spy.scopes] == [""]
+    assert [(scope.preview, scope.walled) for scope in spy.scopes] == [("", True)]
+
+
+@pytest.mark.parametrize("switch", ["health_stats", "location_access"])
+def test_a_chat_let_read_health_or_location_keeps_its_words_off_box_vitals(
+    client: TestClient, repo: FakeAuthRepo, sessions_store: FakeAgentSessions, switch: str
+) -> None:
+    login(client, repo)
+    chat = AgentSessionInfo("sess-1", "Walks", "active", ("general",), (), NOW, NOW)
+    sessions_store.add(replace(chat, **{switch: True}))
+    spy = _ScopeSpyClient()
+    client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
+        {"local": spy}, {"agent.turn": ("local", "test-model")}
+    )
+    assert client.post("/api/chat", json={"session_id": "sess-1", "message": "hi"}).is_success
+    # Its scopes read only `general`, but its passes read the firewalled domain.
+    assert [(scope.preview, scope.walled) for scope in spy.scopes] == [("", True)]
 
 
 def test_chat_runs_the_turn_on_a_per_conversation_model_pick(

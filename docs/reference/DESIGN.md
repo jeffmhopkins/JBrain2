@@ -669,7 +669,10 @@ fast it read and wrote.
   chat that reads health, finance or location or is let read health statistics or location
   that turn, a worker job (which can read any domain unsaid), or an intake; and the stream
   sends a call only once its row reads under the caller's scope, its ref is not a job's or an
-  intake's, and no chat it spoke for, or any chat above it, is firewalled. The call's **own page** shows the
+  intake's, the row is not marked walled, and no chat it spoke for, or any chat above it, is
+  firewalled (reads health, finance or location, or has health statistics or location on).
+  A walled call says so on its row (`model_calls.walled`), and a turn's peek with any walled
+  call shows its numbers alone, never its transcript or live rounds. The call's **own page** shows the
   same words as a chat reply's **last four lines** instead, wrapped with its paragraph
   breaks, the newest line at the bottom pushing the oldest up under a fade, so the list's
   line tells what is active and the page is where it is read [decided, owner 2026-12-18:
@@ -680,7 +683,7 @@ fast it read and wrote.
   [decided, owner 2026-12-17]. A card also shows **the first two lines of what the turn
   was asked** under its title, muted and clamped at two lines, so a run of bare *assistant
   turn* cards can be told apart at a glance [decided, owner 2026-12-22]: the owner's own
-  message for a chat turn (never for a chat that reads a firewalled domain), a debug
+  message for a chat turn (never for a walled one), a debug
   probe's prompt; a group shows its newest, and the record drops them after seven days. The
   graph carries **no explanatory paragraph** under it (owner 2026-12-22: "just taking up
   real estate"). **A turn is one card, and opening it peeks into the turn** [decided, owner

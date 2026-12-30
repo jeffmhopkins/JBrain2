@@ -276,3 +276,64 @@ def test_a_frame_that_cannot_be_written_costs_the_frame_not_the_turn() -> None:
     feed.emit(TextDelta(text="a\ud83db"))
     feed.emit(TextDelta(text="fine"))
     assert feed._sent == live_hub.units(f"data: {TextDelta(text='fine').model_dump_json()}\n\n")
+
+
+def _broken(remote: turn_feed.RemoteTurns, run: str) -> int:
+    """A running turn whose mirror lost a slice; returns where its stream stands."""
+    text = _text(_head(), end=False)
+    remote.hear(live_hub.Slice(turn_feed.key(run), 0, 0, text))
+    at = live_hub.units(text) + 50
+    remote.hear(live_hub.Slice(turn_feed.key(run), 0, at, "data: {}\n\n"))
+    return at + live_hub.units("data: {}\n\n")
+
+
+def test_a_full_mirror_drops_a_turn_that_lost_a_slice_without_telling_it_ended() -> None:
+    bus = RunBus()
+    heard = bus.subscribe("owner-1")
+    remote = turn_feed.RemoteTurns(bus)
+    at = _broken(remote, RUN)
+    for _ in range(turn_feed.MAX_TURNS):
+        _hear(remote, _text(_head(), end=False), run=str(uuid.uuid4()))
+    assert remote.get(RUN) is None
+    told = [heard.get_nowait().wire() for _ in range(heard.qsize())]
+    assert [t["run_id"] for t in told if t["type"] == "run_ended"] == []
+    # Its real end, when it comes, is told once.
+    end = f": end {json.dumps(_head())}\n\n"
+    remote.hear(live_hub.Slice(turn_feed.key(RUN), 0, at, end))
+    told = [heard.get_nowait().wire() for _ in range(heard.qsize())]
+    assert [(t["type"], t["run_id"]) for t in told] == [("run_ended", RUN)]
+
+
+def test_a_turn_that_lost_a_slice_and_went_silent_is_told_ended_once() -> None:
+    now = [0.0]
+    bus = RunBus()
+    heard = bus.subscribe("owner-1")
+    remote = turn_feed.RemoteTurns(bus, clock=lambda: now[0])
+    _broken(remote, RUN)
+    # Kept past the finished turn's window: it may still be running.
+    now[0] = turn_feed.DONE_KEEP_S + 1
+    remote._sweep(now[0])
+    assert remote._turns.get(RUN) is not None
+    now[0] = turn_feed.SILENT_S + 1
+    remote._sweep(now[0])
+    now[0] += turn_feed.SILENT_S + 1
+    remote._sweep(now[0])
+    told = [heard.get_nowait().wire()["type"] for _ in range(heard.qsize())]
+    assert told == ["run_started", "run_ended"]
+    assert remote._turns.get(RUN) is None
+
+
+async def test_a_sweep_that_fails_does_not_stop_the_sweeper(monkeypatch: Any) -> None:
+    monkeypatch.setattr(turn_feed, "SWEEP_S", 0.01)
+    remote = turn_feed.RemoteTurns()
+    swept: list[float] = []
+
+    def sweep(now: float) -> None:
+        swept.append(now)
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(remote, "_sweep", sweep)
+    remote.start()
+    await asyncio.sleep(0.06)
+    await remote.close()
+    assert len(swept) >= 2

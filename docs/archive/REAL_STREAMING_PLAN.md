@@ -95,9 +95,12 @@ screen.
   list's line, a call's page, and a peek of a turn with no stream of its own, which is read
   again when one of its calls starts or ends. The glide and the two-second reads are gone. The
   row no longer keeps a tail of the words. A call inside a firewalled chat, a chat let read
-  health statistics or location, a worker job or an intake streams none of them
-  (`model_calls.About.walled`), and the route sends a call only once its row reads under the
-  caller's scope, its ref is not a job's or an intake's, and no chat it spoke for reads health,
-  finance or location (`vitals_turns.call_shown`). Each helper and each call publishes on its
+  health statistics or location, a task granted those tools, a worker job or an intake streams
+  none of them (`model_calls.About.walled`) and says so on its row (`model_calls.walled`,
+  which also hides the turn's transcript and mirror from its peek), and the route sends a
+  call only once its row reads under the caller's scope, is not walled, its ref is not a
+  job's or an intake's, and no chat it spoke for reads health, finance or location or has
+  health statistics or location on (`vitals_turns.call_shown`). A note pass runs under its
+  job's wall, so Box vitals shows its numbers alone; the note screen still streams it. Each helper and each call publishes on its
   own small transaction, so a fan of six helpers is on the order of 180 NOTIFYs a second
   whether or not a screen watches: a cap is the follow-up if the box feels it.

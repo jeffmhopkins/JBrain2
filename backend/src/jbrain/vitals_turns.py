@@ -171,7 +171,7 @@ async def peek(
             await session.execute(
                 text(
                     f"""
-                    {model_calls.ROW_SELECT}
+                    {model_calls.ROW_SELECT}, m.walled
                     FROM app.model_calls m
                     LEFT JOIN app.growbot_personas p ON p.id = m.persona_id
                     WHERE m.turn = :turn
@@ -193,15 +193,10 @@ async def peek(
         # the session its transcript is filed under (a task's ref names the task, not it).
         chats = {str(c) for c in (live_session, _chat_of(first["ref"])) if c}
         if run_id is not None:
-            filed = (
-                await session.execute(
-                    text("SELECT session_id FROM app.agent_turns WHERE run_id = :run LIMIT 1"),
-                    {"run": run_id},
-                )
-            ).scalar_one_or_none()
-            if filed is not None:
-                chats.add(str(filed))
-        walled = await _firewalled(session, chats)
+            chats.update(await _chats_of_run(session, run_id))
+        # A call made in a firewalled scope says so on its row (a chat with health access, a
+        # task granted location, any worker job): the scope, not just the chat, walls it.
+        walled = any(r.walled for r in calls) or await _firewalled(session, chats)
         stored: list[Any] = []
         if run_id is not None and live_said is None and not walled:
             stored = list(
@@ -245,6 +240,25 @@ async def peek(
     return out
 
 
+async def _chats_of_run(session: AsyncSession, run_id: uuid.UUID) -> set[str]:
+    """The chats a run is filed under: its run row names one from the start, its transcript
+    only once it ends."""
+    filed = (
+        (
+            await session.execute(
+                text(
+                    "SELECT session_id FROM app.runs WHERE id = :run"
+                    " UNION SELECT session_id FROM app.agent_turns WHERE run_id = :run"
+                ),
+                {"run": run_id},
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return {str(f) for f in filed if f is not None}
+
+
 def _chat_of(ref: str) -> str:
     """The chat session a call's `ref` names (`chat:<id>`), or "" for anything else."""
     kind, _, rest = ref.partition(":")
@@ -254,7 +268,8 @@ def _chat_of(ref: str) -> str:
 async def _firewalled(session: AsyncSession, chats: set[str]) -> bool:
     """Whether any of `chats`, or a chat above it, reads a firewalled domain.
 
-    Every chat reads `general`, so only the firewalled scopes count. A helper's own session
+    Every chat reads `general`, so only the firewalled scopes count, and a chat with health
+    statistics or location access on. A helper's own session
     reads nothing firewalled, but its brief was written by its parent, which may have, so
     the parents up to the root count too. Fails closed: a chat named but not found here (a
     bad id, a row gone) is walled.
@@ -270,13 +285,14 @@ async def _firewalled(session: AsyncSession, chats: set[str]) -> bool:
             text(
                 """
                 WITH RECURSIVE chain AS (
-                    SELECT id, parent_session_id, domain_scopes
+                    SELECT id, parent_session_id, domain_scopes, health_stats, location_access
                     FROM app.agent_sessions WHERE id = ANY(:ids)
                     UNION
-                    SELECT s.id, s.parent_session_id, s.domain_scopes
+                    SELECT s.id, s.parent_session_id, s.domain_scopes, s.health_stats,
+                        s.location_access
                     FROM app.agent_sessions s JOIN chain c ON s.id = c.parent_session_id
                 )
-                SELECT id, domain_scopes FROM chain
+                SELECT id, domain_scopes, health_stats, location_access FROM chain
                 """
             ),
             {"ids": ids},
@@ -284,7 +300,14 @@ async def _firewalled(session: AsyncSession, chats: set[str]) -> bool:
     ).all()
     if not set(ids) <= {r.id for r in found}:
         return True
-    return any(not SENSITIVE_SCOPES.isdisjoint(r.domain_scopes or ()) for r in found)
+    # A chat with health statistics or location on reads those domains through its tools,
+    # whatever its scopes say.
+    return any(
+        not SENSITIVE_SCOPES.isdisjoint(r.domain_scopes or ())
+        or r.health_stats
+        or r.location_access
+        for r in found
+    )
 
 
 def _ms_at(moment: datetime) -> int:
@@ -344,11 +367,11 @@ async def call_shown(
     async with scoped_session(maker, ctx) as session:
         row = (
             await session.execute(
-                text("SELECT ref, turn, activity FROM app.model_calls WHERE id = :id"),
+                text("SELECT ref, turn, activity, walled FROM app.model_calls WHERE id = :id"),
                 {"id": call_id},
             )
         ).one_or_none()
-        if row is None:
+        if row is None or row.walled:
             return False
         ref = row.ref or ""
         kind = ref.partition(":")[0]
@@ -360,19 +383,5 @@ async def call_shown(
         except ValueError:
             run_id = None
         if run_id is not None:
-            # The run row names its chat from the start; the transcript only once it ends.
-            filed = (
-                (
-                    await session.execute(
-                        text(
-                            "SELECT session_id FROM app.runs WHERE id = :run"
-                            " UNION SELECT session_id FROM app.agent_turns WHERE run_id = :run"
-                        ),
-                        {"run": run_id},
-                    )
-                )
-                .scalars()
-                .all()
-            )
-            chats.update(str(f) for f in filed if f is not None)
+            chats.update(await _chats_of_run(session, run_id))
         return not await _firewalled(session, chats)

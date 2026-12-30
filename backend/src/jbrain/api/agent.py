@@ -2977,6 +2977,11 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # tool's vision call, a sub-agent's) is listed under this chat on Box vitals.
     if body.owner_authored:
         gufo_cache.owner_replied(str(session.id))
+    # Box vitals shows a walled turn's numbers, never what it was asked or its calls write,
+    # live or kept: a chat that reads a firewalled domain (every chat reads `general`, so only
+    # those count), or one let read health statistics or location this turn, whose rounds
+    # can say what those passes read.
+    walled = not SENSITIVE_SCOPES.isdisjoint(session.domain_scopes) or health_on or location_on
     with model_calls.about(
         activity=model_calls.CHAT,
         kind="Chat",
@@ -2986,15 +2991,10 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         if body.deferred_outcome
         else "Answering your message",
         # The opening of what was asked, so the card says what the turn is about. Never for
-        # a chat that reads a firewalled domain: host telemetry holds no domain data. Every
-        # chat reads `general`, so only the firewalled scopes count.
-        preview=body.message
-        if body.owner_authored and SENSITIVE_SCOPES.isdisjoint(session.domain_scopes)
-        else "",
+        # a walled turn: host telemetry holds no domain data.
+        preview=body.message if body.owner_authored and not walled else "",
         turn=run_id,
-        # Nor what its calls write, live or kept: nor for a chat let read health statistics or
-        # location this turn, whose rounds can say what those passes read.
-        walled=not SENSITIVE_SCOPES.isdisjoint(session.domain_scopes) or health_on or location_on,
+        walled=walled,
     ):
         # Only a turn the owner typed (not an outcome the server composed, nor a turn the
         # debug console sent or one in a debug chat) may start a repeating reminder or book a

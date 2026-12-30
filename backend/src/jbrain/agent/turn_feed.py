@@ -196,6 +196,11 @@ class _Mirror:
     def done(self) -> bool:
         return self.live is not None and self.live.done
 
+    @property
+    def awaits_end(self) -> bool:
+        """Stopped serving after a lost slice, while the turn itself may still be running."""
+        return self.broken and not self.told_end
+
     def _frame(self, frame: str, bus: RunBus | None) -> None:
         if self.live is None:
             # The header comes first or the turn was joined midway, and is not mirrored.
@@ -285,7 +290,11 @@ class RemoteTurns:
     async def _sweep_forever(self) -> None:
         while True:
             await asyncio.sleep(SWEEP_S)
-            self._sweep(self._clock())
+            try:
+                self._sweep(self._clock())
+            except Exception:
+                # One bad sweep must not stop the rest: silent turns would never end.
+                log.exception("turn_feed.sweep_failed")
 
     async def close(self) -> None:
         if self._sweeper is not None:
@@ -316,21 +325,30 @@ class RemoteTurns:
         for run_id, mirror in list(self._turns.items()):
             idle = now - mirror.heard
             if now - mirror.started > STALE_S:
-                mirror.end(self._bus)
-                del self._turns[run_id]
+                self._drop(run_id)
                 continue
-            if not mirror.told_end and idle > SILENT_S:
-                # Kept a while as a finished turn, like one that ended on its own.
+            if idle > SILENT_S and (not mirror.done or mirror.awaits_end):
+                # Its worker stopped sending, even the keepalive: the turn is over. Kept a
+                # while as a finished turn, like one that ended on its own.
                 mirror.end(self._bus)
                 mirror.heard = now
                 continue
-            if mirror.done and idle > DONE_KEEP_S:
-                mirror.end(self._bus)
-                del self._turns[run_id]
+            if mirror.done and not mirror.awaits_end and idle > DONE_KEEP_S:
+                self._drop(run_id)
         while len(self._turns) >= MAX_TURNS:
-            # Finished turns go first, the longest-running last.
-            run_id = next((r for r, m in self._turns.items() if m.done), next(iter(self._turns)))
-            self._turns.pop(run_id).end(self._bus)
+            # Turns whose end is told go first, then the longest-running.
+            run_id = next(
+                (r for r, m in self._turns.items() if m.done and not m.awaits_end),
+                next(iter(self._turns)),
+            )
+            self._drop(run_id)
+
+    def _drop(self, run_id: str) -> None:
+        """Forget a mirror. One that lost a slice of a turn still running is not told ended:
+        its real end mark is, when it comes (`hear`'s orphan path)."""
+        mirror = self._turns.pop(run_id)
+        if not mirror.awaits_end:
+            mirror.end(self._bus)
 
     def get(self, run_id: str) -> _LiveTurn | None:
         mirror = self._turns.get(run_id)

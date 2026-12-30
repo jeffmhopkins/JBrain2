@@ -268,11 +268,16 @@ async def _chat_turn(
     *,
     ref: str | None = None,
     parent_scopes: list[str] | None = None,
+    switch: str = "",
+    walled: bool = False,
+    filed: bool = True,
 ) -> tuple[str, str]:
     """A chat reading `scopes` with one settled turn on record: its session and run ids.
 
     `ref` stands in for the calls' own (a task names itself, not its session);
-    `parent_scopes` makes the chat a helper of a parent reading those.
+    `parent_scopes` makes the chat a helper of a parent reading those; `switch` turns on
+    the chat's `health_stats` or `location_access`; `walled` runs the calls in a walled
+    scope; `filed=False` leaves the turn running, its transcript not yet written.
     """
     owner = await owner_ctx(wired)
     chat, run, parent = str(uuid.uuid4()), str(uuid.uuid4()), None
@@ -313,6 +318,12 @@ async def _chat_turn(
                 "depth": 0 if parent is None else 1,
             },
         )
+        if switch:
+            await s.execute(
+                # A fixed column name, never a value.
+                text(f"UPDATE app.agent_sessions SET {switch} = true WHERE id = :id"),  # noqa: S608
+                {"id": uuid.UUID(chat)},
+            )
         await s.execute(
             text(
                 "INSERT INTO app.runs (id, session_id, kind, status, stop_reason, step_count,"
@@ -321,23 +332,28 @@ async def _chat_turn(
             ),
             {"id": run, "sid": chat},
         )
-        await s.execute(
-            text(
-                "INSERT INTO app.agent_turns (id, session_id, run_id, role, content)"
-                " VALUES (gen_random_uuid(), CAST(:sid AS uuid), CAST(:run AS uuid), 'user',"
-                " 'How long to Rockledge?')"
-            ),
-            {"sid": chat, "run": run},
-        )
-        await s.execute(
-            text(
-                "INSERT INTO app.agent_turns (id, session_id, run_id, role, content, tools, wire)"
-                " VALUES (gen_random_uuid(), CAST(:sid AS uuid), CAST(:run AS uuid), 'assistant',"
-                " 'About 24 minutes.', CAST(:tools AS jsonb), CAST(:wire AS jsonb))"
-            ),
-            {"sid": chat, "run": run, "tools": json.dumps(steps), "wire": json.dumps(wire)},
-        )
-    with model_calls.about(kind="Chat", ref=ref or f"chat:{chat}", turn=run, preview="Labs?"):
+        if filed:
+            await s.execute(
+                text(
+                    "INSERT INTO app.agent_turns (id, session_id, run_id, role, content)"
+                    " VALUES (gen_random_uuid(), CAST(:sid AS uuid), CAST(:run AS uuid), 'user',"
+                    " 'How long to Rockledge?')"
+                ),
+                {"sid": chat, "run": run},
+            )
+            await s.execute(
+                text(
+                    "INSERT INTO app.agent_turns"
+                    " (id, session_id, run_id, role, content, tools, wire)"
+                    " VALUES (gen_random_uuid(), CAST(:sid AS uuid), CAST(:run AS uuid),"
+                    " 'assistant', 'About 24 minutes.', CAST(:tools AS jsonb),"
+                    " CAST(:wire AS jsonb))"
+                ),
+                {"sid": chat, "run": run, "tools": json.dumps(steps), "wire": json.dumps(wire)},
+            )
+    with model_calls.about(
+        kind="Chat", ref=ref or f"chat:{chat}", turn=run, preview="Labs?", walled=walled
+    ):
         async with model_calls.track(model_calls.ASSISTANT, "assistant turn", model="m"):
             pass
     await _settled()
@@ -776,11 +792,12 @@ async def test_a_running_call_reads_its_prompt_from_the_engine_until_its_usage(
     assert (newest["input_tokens"], newest["cached_tokens"]) == (31_000, 11_000)
 
 
-async def test_a_running_call_shows_what_it_writes_and_who_set_it_going(
+async def test_a_running_call_shows_who_set_it_going_and_keeps_none_of_its_words(
     wired: async_sessionmaker, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Migration 0324: a debug-console call is listed and grouped as the token holder's, and a
-    running call carries the newest of what it is writing until it settles, never after."""
+    """Migration 0324: a debug-console call is listed and grouped as the token holder's. What
+    a running call writes reaches Box vitals over the live hub alone (REAL_STREAMING_PLAN.md
+    S5), never kept on its row, running or after."""
     monkeypatch.setattr(model_calls, "_LIVE_EVERY_SECONDS", 0.02)
 
     async def debug_job() -> None:
@@ -789,14 +806,15 @@ async def test_a_running_call_shows_what_it_writes_and_who_set_it_going(
             await _until_open(wired)
             call.wrote("Let me look at the logs")
             call.progress(6)
-            running: dict[str, object] = {"live_text": None}
+            running: dict[str, object] = {"live_tokens": None}
             for _ in range(100):
                 (running,) = (await model_calls.window(wired, OWNER, seconds=60))["running"]
-                if running["live_text"] is not None:
+                if running["live_tokens"]:
                     break
                 await asyncio.sleep(0.02)
-            assert (running["live_text"], running["via"]) == (
-                "Let me look at the logs",
+            assert (running["live_tokens"], running["live_text"], running["via"]) == (
+                6,
+                None,
                 "debug token",
             )
 
@@ -1096,3 +1114,56 @@ async def test_a_job_s_call_never_reaches_vitals_live(wired: async_sessionmaker)
     assert await vitals_turns.call_shown(wired, OWNER, await _call_of(wired, run)) is False
     bare = await _call_of(wired, f"{run}-bare")
     assert await vitals_turns.call_shown(wired, OWNER, bare) is False
+
+
+def _calls_alone(found: dict[str, Any] | None) -> bool:
+    """A peek that shows a turn's numbers and none of its words."""
+    assert found is not None
+    words = [(c["preview"], c["live_text"]) for c in found["calls"]]
+    shut = (found["asked"], found["source"], found["rounds"], found["answer"])
+    return shut == ("", "calls", [], None) and all(w == ("", None) for w in words)
+
+
+async def test_a_turn_walled_where_it_ran_hides_its_transcript_too(
+    wired: async_sessionmaker,
+) -> None:
+    """A chat reading only `general` can still run walled (health statistics on this turn,
+    a task granted location): the flag on its calls' rows hides what its transcript says."""
+    _, run = await _chat_turn(wired, ["general"], walled=True)
+    assert _calls_alone(await vitals_turns.peek(wired, OWNER, run))
+    assert await vitals_turns.call_shown(wired, OWNER, await _call_of(wired, run)) is False
+
+
+@pytest.mark.parametrize("switch", ["health_stats", "location_access"])
+async def test_a_chat_with_health_or_location_on_is_walled(
+    wired: async_sessionmaker, switch: str
+) -> None:
+    """A continuation or reminder in such a chat runs no walled scope of its own; the chat's
+    switch is what walls it."""
+    _, run = await _chat_turn(wired, ["general"], switch=switch)
+    assert _calls_alone(await vitals_turns.peek(wired, OWNER, run))
+    assert await vitals_turns.call_shown(wired, OWNER, await _call_of(wired, run)) is False
+
+
+async def test_a_running_turn_is_walled_by_the_chat_its_run_names(
+    wired: async_sessionmaker,
+) -> None:
+    """A task's calls name the task, not its chat, and a running turn has no transcript yet:
+    the run row is what ties it to a chat that reads health."""
+    _, run = await _chat_turn(wired, ["general", "health"], ref="task:7", filed=False)
+    assert _calls_alone(await vitals_turns.peek(wired, OWNER, run))
+    assert await vitals_turns.call_shown(wired, OWNER, await _call_of(wired, run)) is False
+    _, open_run = await _chat_turn(wired, ["general"], ref="task:8", filed=False)
+    assert await vitals_turns.call_shown(wired, OWNER, await _call_of(wired, open_run)) is True
+
+
+@pytest.mark.parametrize("ref", ["intake:5", "intake-submission:6"])
+async def test_an_intake_s_call_never_reaches_vitals_live(
+    wired: async_sessionmaker, ref: str
+) -> None:
+    run = str(uuid.uuid4())
+    with model_calls.about(ref=ref, turn=run):
+        async with model_calls.track(model_calls.BACKGROUND, "intake", model="m"):
+            pass
+    await _settled()
+    assert await vitals_turns.call_shown(wired, OWNER, await _call_of(wired, run)) is False

@@ -657,7 +657,10 @@ class TaskRunner:
                 ref=f"task:{task.id}",
                 purpose=_TRIGGER_PURPOSE.get(trigger, "Running the task"),
                 turn=run_id,
-                walled=not SENSITIVE_SCOPES.isdisjoint(read_scopes),
+                # Health statistics and location read those domains through their tools.
+                walled=not SENSITIVE_SCOPES.isdisjoint(read_scopes)
+                or HEALTH_GROUP in task.allowances.tools_on
+                or LOCATION_GROUP in task.allowances.tools_on,
             ):
                 turn = asyncio.ensure_future(
                     self._executor.run_turn(

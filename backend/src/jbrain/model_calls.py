@@ -327,9 +327,10 @@ def preview_of(text: str) -> str:
 _INSERT = """
     INSERT INTO app.model_calls
         (id, started_at, caller, label, task, model, local, persona_id, robot, source,
-         activity, kind, subject, ref, purpose, via, preview, turn)
+         activity, kind, subject, ref, purpose, via, preview, turn, walled)
     VALUES (:id, :started_at, :caller, :label, :task, :model, :local, :persona_id, :robot,
-            :source, :activity, :kind, :subject, :ref, :purpose, :via, :preview, :turn)
+            :source, :activity, :kind, :subject, :ref, :purpose, :via, :preview, :turn,
+            :walled)
 """
 
 _LIVE = """
@@ -632,7 +633,7 @@ async def settle_orphans() -> None:
     await _write(_ORPHANS, {"source": _source})
 
 
-def _described(caller: str, **given: str) -> dict[str, str]:
+def _described(caller: str, **given: str) -> dict[str, Any]:
     """The row's description: what the call site says itself, over its ambient scope."""
     scope = current()
     return {
@@ -642,8 +643,10 @@ def _described(caller: str, **given: str) -> dict[str, str]:
         "ref": _clip(given["ref"] or scope.ref),
         "purpose": _clip(given["purpose"] or scope.purpose),
         "via": scope.via,
-        "preview": scope.preview,
+        "preview": "" if scope.walled else scope.preview,
         "turn": scope.turn,
+        # On the row too: the turn peek reads it to hide the turn's transcript and mirror.
+        "walled": scope.walled,
     }
 
 
@@ -984,7 +987,7 @@ async def track(
         "source": _source,
         **_described(caller, kind=kind, subject=subject, ref=ref, purpose=purpose),
     }
-    outcome["walled"] = current().walled
+    outcome["walled"] = row["walled"]
     if not outcome["walled"]:
         outcome["live"] = LivePublisher(
             _maker, _CTX, call_key(row["turn"], str(row["id"])), 0, every=CALL_LIVE_S

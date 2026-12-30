@@ -1174,6 +1174,23 @@ async def test_a_walled_call_keeps_and_streams_none_of_its_words(
     assert all(not p.get("live_text") for _sql, p in writes)
 
 
+async def test_a_walled_call_says_so_on_its_row_and_keeps_no_preview(writes: Writes) -> None:
+    """The turn peek reads the row's flag to hide what the turn's transcript and mirror say,
+    which know nothing of the scope the calls ran under."""
+    with model_calls.about(preview="how's my A1C", walled=True):
+        async with model_calls.track(model_calls.ASSISTANT, "x", model="m"):
+            pass
+    with model_calls.about(preview="what's for dinner"):
+        async with model_calls.track(model_calls.ASSISTANT, "x", model="m"):
+            pass
+    await _drain()
+    rows = [p for sql, p in writes if "INSERT INTO app.model_calls" in sql]
+    assert [(r["walled"], r["preview"]) for r in rows] == [
+        (True, ""),
+        (False, "what's for dinner"),
+    ]
+
+
 def test_a_hub_key_that_is_not_a_call_s_names_none() -> None:
     call_id = str(uuid.uuid4())
     assert model_calls.call_of(model_calls.call_key("", call_id)) == ("", call_id)
