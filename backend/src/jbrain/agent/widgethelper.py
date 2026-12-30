@@ -29,10 +29,11 @@ from typing import TYPE_CHECKING, Any, Final
 import structlog
 
 from jbrain import model_calls
-from jbrain.agent import widgetresearch
+from jbrain.agent import widgetgather, widgetresearch
 from jbrain.agent.agents import AgentProfile, agent_for
 from jbrain.agent.briefs import FEED_TAG, neutralize_boundary
 from jbrain.agent.live_turn import _LiveTurn, counts_toward_agent_cap
+from jbrain.agent.loop import AgentResult
 from jbrain.agent.run_bus import RunBus, announce
 from jbrain.agent.session import read_context
 from jbrain.agent.transcript_accumulator import TranscriptAccumulator
@@ -41,6 +42,7 @@ from jbrain.agent.widgets import Widget, WidgetRepo, widget_domain
 from jbrain.db.session import SessionContext
 from jbrain.llm import UserMessage
 from jbrain.llm.promptfile import load_prompt
+from jbrain.tasks.runner import ExecutedTurn
 
 if TYPE_CHECKING:
     from jbrain.agent.runlog import AgentRunLog
@@ -48,7 +50,7 @@ if TYPE_CHECKING:
     from jbrain.agent.transcript_store import AgentTranscript
     from jbrain.llm.router import LlmRouter
     from jbrain.settings_store import SqlSettingsStore
-    from jbrain.tasks.runner import ExecutedTurn, LoopTurnExecutor
+    from jbrain.tasks.runner import LoopTurnExecutor
 
 log = structlog.get_logger()
 
@@ -100,7 +102,9 @@ def frame(widget: Widget, research: Research) -> str:
 
 
 def fill_text(research: Research, findings: str, pages: list[Page], problem: str = "") -> str:
-    fenced = neutralize_boundary(findings[:FINDINGS_CHARS])
+    # A fixed run's findings are the pages' own text, which the box gathered and capped.
+    cap = widgetgather.GATHER_CHARS if research.mode == "fixed" else FINDINGS_CHARS
+    fenced = neutralize_boundary(findings[:cap])
     listed = neutralize_boundary(widgetresearch.numbered(pages))
     redo = f"\nThe last fill was refused: {problem} Fix it.\n" if problem else ""
     return (
@@ -126,6 +130,9 @@ class ResearchRunner:
     tasks_running: Callable[[], bool] = lambda: False
     runs: RunBus | None = None
     clock: Callable[[], datetime] = lambda: datetime.now(UTC)
+    # A fixed helper's gather: the box's own search and fetch, no model.
+    searcher: widgetgather.Searcher | None = None
+    fetcher: widgetgather.Fetcher | None = None
     _busy: bool = False
 
     @property
@@ -191,9 +198,12 @@ class ResearchRunner:
     ) -> str:
         pid = owner_ctx.principal_id
         parent = await self.sessions.get(owner_ctx, widget.session_id)
-        if parent is None or widget_domain(parent.domain_scopes) != "general":
+        domain = widget_domain(parent.domain_scopes) if parent is not None else None
+        if parent is None or domain is None or (domain != "general" and spec.mode != "fixed"):
             # Checked again at every run: a chat re-scoped into a firewall since the save gets
-            # no searching model inside it.
+            # no searching model inside it, only the owner's own fixed queries.
+            return "refused"
+        if spec.mode == "fixed" and (self.searcher is None or self.fetcher is None):
             return "refused"
         child, scopes = await self._helper_session(owner_ctx, widget, parent.domain_scopes)
         profile = helper_profile()
@@ -221,7 +231,9 @@ class ResearchRunner:
                 # Its own task, held on the live turn before anything awaits, so the owner's
                 # Stop in the helper's chat cancels it from the first moment it shows as live.
                 turn_task = asyncio.ensure_future(
-                    self._turn(owner_ctx, child, run_id, asked, profile, scopes, tz, acc, live)
+                    self._gather(owner_ctx, child, run_id, asked, spec)
+                    if spec.mode == "fixed"
+                    else self._turn(owner_ctx, child, run_id, asked, profile, scopes, tz, acc, live)
                 )
             live.task = turn_task
             async with asyncio.timeout(widgetresearch.WALL_SECONDS):
@@ -275,7 +287,9 @@ class ResearchRunner:
                 error = "the helper read no pages"
             else:
                 try:
-                    filled, thought = await self._fill(widget, spec, findings, pages)
+                    filled, thought = await self._fill(
+                        widget, spec, findings, pages, local_only=domain != "general"
+                    )
                 except FillError as exc:
                     error = f"the fill was refused twice: {exc}"
                 except Exception as exc:  # noqa: BLE001 — a failed fill keeps the old snapshot
@@ -328,10 +342,17 @@ class ResearchRunner:
                 await self.sessions.delete(owner_ctx, child)
 
     async def _fill(
-        self, widget: Widget, spec: Research, findings: str, pages: list[Page]
+        self,
+        widget: Widget,
+        spec: Research,
+        findings: str,
+        pages: list[Page],
+        *,
+        local_only: bool = False,
     ) -> tuple[widgetresearch.Filled, str]:
         """One tool-less call into the widget's shape, checked by the box; one repair. With the
-        call's own reasoning, when its model splits one out."""
+        call's own reasoning, when its model splits one out. A firewalled widget's fill reads
+        its pages on the box's own engine only (`local_only`)."""
         schema = widgetresearch.fill_schema(spec)
         problem = ""
         for attempt in range(2):
@@ -347,6 +368,7 @@ class ResearchRunner:
                     user_text=fill_text(spec, findings, pages, problem),
                     json_schema=schema,
                     max_tokens=FILL_MAX_TOKENS,
+                    local_only=local_only,
                 )
             parsed = result.parsed
             if parsed is None and result.text:
@@ -359,6 +381,28 @@ class ResearchRunner:
                     raise
                 problem = str(exc)
         raise AssertionError("unreachable")
+
+    async def _gather(
+        self, owner_ctx: SessionContext, child: str, run_id: str, asked: str, spec: Research
+    ) -> ExecutedTurn:
+        """A fixed run: the box's own search and fetch, shaped as a turn so the fill and the
+        helper's chat read it the same. No model runs here."""
+        assert self.searcher is not None and self.fetcher is not None
+        with contextlib.suppress(Exception):
+            await self.transcript.record_user(
+                owner_ctx, session_id=child, run_id=run_id, user_text=asked
+            )
+        got = await widgetgather.gather(spec, self.searcher, self.fetcher)
+        read = f"Read {len(got.tools)} page{'' if len(got.tools) == 1 else 's'}."
+        return ExecutedTurn(
+            result=AgentResult(
+                text=got.findings or read,
+                stop_reason="end_turn",
+                steps=len(got.tools),
+                cost_tokens=0,
+            ),
+            tools=got.tools,
+        )
 
     async def _turn(
         self,

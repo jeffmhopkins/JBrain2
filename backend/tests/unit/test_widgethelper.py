@@ -430,3 +430,52 @@ async def test_a_card_shows_a_helper_running_whoever_started_it() -> None:
     gate.set()
     await run
     assert not widgethelper.is_researching(widget.id)
+
+
+class _Searcher:
+    async def search_news(self, query, *, time_range="day", limit=6):  # type: ignore[no-untyped-def]
+        return [SimpleNamespace(title="Flu up", url="https://health.example.org/flu")]
+
+    async def search(self, query, limit):  # type: ignore[no-untyped-def]
+        return SimpleNamespace(hits=[])
+
+
+class _Fetcher:
+    async def fetch(self, url):  # type: ignore[no-untyped-def]
+        return SimpleNamespace(title="Flu up", text="Cases rose this week.")
+
+
+FIXED = {**BLOCK, "mode": "fixed"}
+FIXED_FILL = {"items": [{"headline": "Flu up", "stance": "up", "src": 1}], "note": None}
+
+
+async def test_a_health_widgets_fixed_helper_runs_no_model_search_and_fills_on_the_box() -> None:
+    runner, p = _runner(router=Router(FIXED_FILL), searcher=_Searcher(), fetcher=_Fetcher())
+    p.sessions.rows["chat-1"].domain_scopes = ("health",)
+    assert await runner.research(OWNER, OWNER, _helped(research=FIXED)) == "done"
+    # No sub-agent turn: the box searched the approved query itself.
+    assert p.executor.calls == []
+    [fill] = p.router.calls
+    assert fill["local_only"] is True and "Cases rose this week." in fill["user_text"]
+    [(_, snap, _)] = p.widgets.recorded
+    assert snap["items"][0]["source"] == "health.example.org"
+    assert p.transcript.answers[0]["tools"][0]["name"] == "web_fetch"
+    assert p.sessions.made[0]["domain_scopes"] == ("health",)
+
+
+async def test_an_everyday_fixed_helper_fills_on_the_usual_route() -> None:
+    runner, p = _runner(router=Router(FIXED_FILL), searcher=_Searcher(), fetcher=_Fetcher())
+    assert await runner.research(OWNER, OWNER, _helped(research=FIXED)) == "done"
+    assert p.router.calls[0]["local_only"] is False
+
+
+async def test_a_firewalled_widget_never_gets_a_searching_model_or_runs_without_a_searcher() -> (
+    None
+):
+    runner, p = _runner(searcher=_Searcher(), fetcher=_Fetcher())
+    p.sessions.rows["chat-1"].domain_scopes = ("finance",)
+    assert await runner.research(OWNER, OWNER, _helped()) == "refused"
+    bare, q = _runner()
+    q.sessions.rows["chat-1"].domain_scopes = ("finance",)
+    assert await bare.research(OWNER, OWNER, _helped(research=FIXED)) == "refused"
+    assert p.executor.calls == [] and q.executor.calls == []

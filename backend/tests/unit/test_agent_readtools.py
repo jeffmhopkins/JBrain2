@@ -2174,11 +2174,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v10: a card that paints its own background runs edge to edge, so it pads its text;
         # v11: find the feed, not the page, and a new address is tried before the save
         # (WIDGET_HELPERS_PLAN.md W1); v12: schedule and unschedule (W2); v13: research (W2b);
-        # v14: research_off replaces research "none", and a helper keeps off library copies.
+        # v14: research_off replaces research "none", and a helper keeps off library copies;
+        # v15: fixed mode for health, finance and location widgets (W3).
         "widget.tool": (
             "widget",
-            14,
-            "56b90e128f388ffb3a807dc8c07174d403d84fdcbdf149f3af4faf62bc8ac622",
+            15,
+            "8491bb5a32bdb4a08b29137a87a3cc9e35d7a916325ca65f4591ab551d69f1cc",
         ),
         # v11: the one figure tool (FIGURE_TOOL_PLAN F2): it absorbed render_html (a page,
         # flowing or fixed, of id'd html components and marks) and show_canvas (`show`),

@@ -38,10 +38,16 @@ def test_a_block_reads_and_round_trips() -> None:
     assert "3 rows of (headline, stance, move, rank, firm) into outlook.json" in got.words()
 
 
-def test_only_an_everyday_chat_gets_a_helper_for_now() -> None:
+def test_a_firewalled_widgets_helper_is_fixed_and_runs_only_its_queries() -> None:
     for domain in ("health", "finance", "location"):
-        with pytest.raises(ResearchError, match="isn't available"):
-            wr.parse(BLOCK, domain=domain)
+        # The default there is fixed: no model picks what leaves the box.
+        assert wr.parse(BLOCK, domain=domain).mode == "fixed"
+        with pytest.raises(ResearchError, match="mode fixed"):
+            wr.parse({**BLOCK, "mode": "agent"}, domain=domain)
+        with pytest.raises(ResearchError, match="needs 1 to 3 queries"):
+            wr.parse({**BLOCK, "queries": []}, domain=domain)
+    assert wr.parse(BLOCK, domain="general").mode == "agent"
+    assert wr.parse({**BLOCK, "mode": "fixed"}, domain="general").mode == "fixed"
 
 
 @pytest.mark.parametrize(
@@ -49,7 +55,7 @@ def test_only_an_everyday_chat_gets_a_helper_for_now() -> None:
     [
         ({"name": "outlook.txt"}, "ending .json"),
         ({"name": "meta.json"}, "ending .json"),
-        ({"mode": "fixed"}, "mode is agent"),
+        ({"mode": "deep"}, "mode is agent or fixed"),
         ({"brief": ""}, "brief of 1 to 400"),
         ({"brief": "x" * 401}, "brief of 1 to 400"),
         ({"queries": ["a", "b", "c", "d"]}, "up to 3"),

@@ -83,6 +83,8 @@ interface Research {
   maxAgeH: number;
   steps: number;
   minutes: number;
+  /** `fixed`: the box searches only `queries`, word for word, and no model picks a search. */
+  fixed: boolean;
 }
 
 function researchOf(raw: unknown): Research | null {
@@ -113,6 +115,7 @@ function researchOf(raw: unknown): Research | null {
     maxAgeH: num(r.max_age_h, 24),
     steps: num(r.steps, 10),
     minutes: num(r.minutes, 6),
+    fixed: r.mode === "fixed",
   };
 }
 
@@ -550,17 +553,26 @@ export function WidgetApprovalCard({ data }: ViewProps): ReactNode {
       )}
       {card.research && (
         <section className="wg-research" aria-label="Its research helper">
-          <p className="ft-fine">
-            A research helper also searches the web for it on its schedule (web search, news and
-            pages only; no pad, files or memory; {card.research.steps} steps and{" "}
-            {card.research.minutes} minutes at most). It looks for:
-          </p>
+          {card.research.fixed ? (
+            <p className="ft-fine">
+              A research helper also gathers for it on its schedule. No model picks a search: the
+              box runs only the searches below, word for word, reads the top pages and pulls out:
+            </p>
+          ) : (
+            <p className="ft-fine">
+              A research helper also searches the web for it on its schedule (web search, news and
+              pages only; no pad, files or memory; {card.research.steps} steps and{" "}
+              {card.research.minutes} minutes at most). It looks for:
+            </p>
+          )}
           <p className="ft-fine">
             <q className="wg-askq">{card.research.brief}</q>
           </p>
           {card.research.queries.length > 0 && (
             <p className="ft-fine">
-              Starting with{" "}
+              {card.research.fixed
+                ? "These searches leave the box, word for word: "
+                : "Starting with "}
               {card.research.queries.map((q, i) => (
                 <span key={`${i}:${q}`}>
                   {i > 0 && ", "}
