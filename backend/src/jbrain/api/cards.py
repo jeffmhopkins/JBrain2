@@ -32,6 +32,7 @@ from jbrain.cards.catalog import Match, finish_of
 from jbrain.cards.graded import GradedPrices, OutOfCredits
 from jbrain.cards.job import CARD_SCAN_KIND, MAX_PHOTO_BYTES, enqueue_scan
 from jbrain.cards.live import prefix as live_prefix
+from jbrain.cards.live import step_of
 from jbrain.cards.page import build_site
 from jbrain.cards.reel import HEIGHT as REEL_HEIGHT
 from jbrain.cards.reel import WIDTH as REEL_WIDTH
@@ -215,6 +216,8 @@ class StackOut(BaseModel):
     stills: int
     created_at: datetime
     scanned_at: datetime | None
+    # Which scan is running, so a screen reopens its live stream when a take-over starts another.
+    scan_id: str = ""
     card_count: int
     open_questions: int
     # Dollars only: a euro-priced card is listed with its own currency, not added in.
@@ -362,6 +365,7 @@ def stack_out(stack: Stack, share_url: str | None) -> StackOut:
         stills=stack.stills,
         created_at=stack.created_at,
         scanned_at=stack.scanned_at,
+        scan_id=stack.scan_id,
         card_count=len(kept),
         open_questions=stack.open_questions,
         total_value=stack.total_value,
@@ -510,16 +514,22 @@ LIVE_STATUS_S = 2.0
 
 
 def _live_frame(piece: Slice) -> bytes:
-    step = int(piece.meal_id.rsplit(":", 1)[1])
+    """A slice as a frame, or nothing for a key that names no step. A lone surrogate, which
+    NOTIFY can carry though the worker never sends one, is replaced rather than raised on."""
+    step = step_of(piece.meal_id)
+    if step is None:
+        return b""
     event = {"type": "delta", "step": step, "run": piece.run, "offset": piece.offset}
-    return f"data: {json.dumps({**event, 'text': piece.text}, ensure_ascii=False)}\n\n".encode()
+    body = json.dumps({**event, "text": piece.text}, ensure_ascii=False)
+    return f"data: {body}\n\n".encode(errors="replace")
 
 
 async def _live_events(
-    hub: LiveHub, repo: CardStackRepo, ctx: SessionContext, stack_id: str
+    hub: LiveHub, repo: CardStackRepo, ctx: SessionContext, stack_id: str, scan_id: str
 ) -> AsyncGenerator[bytes]:
-    # Subscribed inside the generator, so its `finally` is the one place it is undone.
-    under = live_prefix(stack_id)
+    # Subscribed inside the generator, so its `finally` is the one place it is undone. Under the
+    # scan the stack is on, so a rescan's screen hears none of the last scan's steps.
+    under = live_prefix(stack_id, scan_id)
     queue = hub.subscribe(under)
     try:
         if not await hub.ready():
@@ -527,7 +537,8 @@ async def _live_events(
             return
         # Replayed after subscribing, so a slice heard meanwhile is told apart by its offset.
         for piece in hub.recent_under(under):
-            yield _live_frame(piece)
+            if frame := _live_frame(piece):
+                yield frame
         loop = asyncio.get_running_loop()
         checked = quiet = loop.time()
         while True:
@@ -539,8 +550,8 @@ async def _live_events(
             except TimeoutError:
                 piece = None
             now = loop.time()
-            if piece is not None:
-                yield _live_frame(piece)
+            if piece is not None and (frame := _live_frame(piece)):
+                yield frame
                 quiet = now
             elif now - quiet >= LIVE_KEEPALIVE_S:
                 yield b": keepalive\n\n"
@@ -548,7 +559,9 @@ async def _live_events(
             if now - checked >= LIVE_STATUS_S:
                 checked = now
                 stack = await repo.get(ctx, stack_id)
-                if stack is None or stack.status != "scanning":
+                # A take-over starts another scan: this stream's is over, and the screen
+                # reopens on the new one when its poll brings it.
+                if stack is None or stack.status != "scanning" or stack.scan_id != scan_id:
                     break
         yield b'data: {"type": "end"}\n\n'
     finally:
@@ -567,7 +580,7 @@ async def stack_live(
     stack = await _get(repo, ctx, stack_id)
     hub = cast(LiveHub, request.app.state.food_live)
     return StreamingResponse(
-        _live_events(hub, repo, ctx, str(uuid.UUID(stack.id))),
+        _live_events(hub, repo, ctx, str(uuid.UUID(stack.id)), stack.scan_id),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )

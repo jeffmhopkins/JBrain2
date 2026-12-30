@@ -72,7 +72,7 @@ screen.
   window moved to `agent/tailWindow.ts`.
 - **S4 ✅ The card scan trace on the hub.** `food/live.py`'s hub now serves any key: a
   subscription ending in `:` hears every key under it, `recent_under` replays them, and it
-  remembers 64 keys. `ScanTrace` publishes each step's thinking under `cards:<stack>:<step>`
+  remembers 64 keys. `ScanTrace` publishes each step's thinking under `cards:<stack>:<scan>:<step>`
   (`cards/live.py`, a run per scan), `GET /api/cards/stacks/{id}/live` streams it after
   reading the stack under the caller's scope, and the screen shows a running step's thinking
   from the stream alone. Moving the hub to its own module waits for S5, its third user.

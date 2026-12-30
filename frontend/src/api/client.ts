@@ -4090,6 +4090,8 @@ export interface CardStack {
   stills: number;
   created_at: string;
   scanned_at: string | null;
+  /** The running scan, so the screen reopens its live stream for a new one. */
+  scan_id?: string;
   card_count: number;
   open_questions: number;
   /** Dollars only: a euro-priced card is listed in euros, not added in. */
@@ -4109,14 +4111,15 @@ export interface CardStack {
   shared_reel_video_id?: string | null;
 }
 
-/** One thing a card scan did: pull stills from a clip, read a frame, zoom in on a number, look a
- *  card up, or its last word. `cards` names the cards it was about ("name number"). */
 /** A frame of a scan's live stream: a slice of one step's thinking at its offset (UTF-16 units),
  *  `end` once the scan stops, `unavailable` when the box has no feed right now. */
 export type CardLiveEvent =
   | { type: "delta"; step: number; run: number; offset: number; text: string }
   | { type: "end" }
   | { type: "unavailable" };
+
+/** One thing a card scan did: pull stills from a clip, read a frame, zoom in on a number, look a
+ *  card up, or its last word. `cards` names the cards it was about ("name number"). */
 
 export interface TraceStep {
   kind: "frames" | "read" | "zoom" | "match" | "graded" | "done" | "stopped" | string;

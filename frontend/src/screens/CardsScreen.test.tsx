@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ApiError,
   type CardMatch,
@@ -163,6 +163,11 @@ async function openStack(d: CardsDeps) {
   fireEvent.click(await screen.findByRole("button", { name: /Holiday stack/ }));
   await screen.findByText("Most valuable first");
 }
+
+beforeEach(() => {
+  // A scanning stack opens its live stream; a test that wants frames sets its own.
+  vi.spyOn(api, "cardStackLive").mockImplementation(async function* () {});
+});
 
 afterEach(() => {
   vi.restoreAllMocks();

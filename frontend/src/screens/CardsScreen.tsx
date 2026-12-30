@@ -623,7 +623,7 @@ function StackView({
 
   // Polled while the box is working on it: the whole stack, or one card read again.
   const scanning = stack?.status === "scanning" || !!stack?.cards.some((c) => readingNow(c));
-  const scanLive = useScanLive(stackId, stack?.status === "scanning");
+  const scanLive = useScanLive(stackId, stack?.status === "scanning", stack?.scan_id);
   useEffect(() => {
     if (!scanning) return;
     const t = setInterval(() => void load(), POLL_MS);

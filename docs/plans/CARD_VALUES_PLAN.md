@@ -115,7 +115,7 @@ reads ─flatten─▶ card crops ─unsure number? enlarged strip re-read─▶
   Wattrel 040/103 from Delta Reign, NM, $0.13) took 70 seconds, almost all of it the one read.
   Since REAL_STREAMING_PLAN S4 (owner, 2026-12-30: "disallow the chunked path") a running
   step's thinking reaches the screen live, not through the stored list: the job publishes
-  each step's thinking through `food.live`'s NOTIFY hub under `cards:<stack>:<step>`
+  each step's thinking through `food.live`'s NOTIFY hub under `cards:<stack>:<scan>:<step>`
   (`cards/live.py`), `GET /api/cards/stacks/{id}/live` streams it, and the screen
   (`screens/cardsLive.ts`) shows it in the open step, while the stack's poll still brings the
   steps, titles and states, and the stored thinking once a step is done.

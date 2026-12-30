@@ -48,11 +48,12 @@ export function shownStep(live: StepText | undefined): string {
 }
 
 /** The scan's live thinking by step while `scanning`. */
-export function useScanLive(stackId: string, scanning: boolean): ScanLive {
+export function useScanLive(stackId: string, scanning: boolean, scanId = ""): ScanLive {
   const [live, setLive] = useState<{ stackId: string; scan: ScanLive }>({
     stackId,
     scan: EMPTY_SCAN,
   });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new scan reopens the stream.
   useEffect(() => {
     setLive({ stackId, scan: EMPTY_SCAN });
     if (!scanning) return;
@@ -81,6 +82,6 @@ export function useScanLive(stackId: string, scanning: boolean): ScanLive {
       abort.abort();
       clearTimeout(timer);
     };
-  }, [stackId, scanning]);
+  }, [stackId, scanning, scanId]);
   return live.stackId === stackId ? live.scan : EMPTY_SCAN;
 }

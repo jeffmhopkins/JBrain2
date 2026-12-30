@@ -128,7 +128,9 @@ class CardScanJob:
 
         # Each scan's own run, so a screen that saw the last scan's steps never joins this
         # one's onto them; the hub matches the stack by the api's spelling of its id.
-        feed = StepFeed(self._maker, ctx, str(uuid.UUID(stack_id)), time.time_ns() // 1_000_000)
+        feed = StepFeed(
+            self._maker, ctx, str(uuid.UUID(stack_id)), stack.scan_id, time.time_ns() // 1_000_000
+        )
         trace = ScanTrace(store, feed=feed)
         try:
             result = await self._scan(await self._sources(stack, wanted), trace, _known(stack))
