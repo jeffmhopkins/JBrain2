@@ -51,8 +51,9 @@ Local access is **on by default** at `https://jbrain.local`
   CA** (`tls internal`) — a cert minted locally, no Let's Encrypt and no inbound
   reachability. The proxy entrypoint renders this site from `JBRAIN_LAN_ADDR` at
   container start (`deploy/proxy-lan-conf.sh`), reusing the public site's handlers.
-  It accepts P-384 key exchange on top of Caddy's defaults, which the room panels
-  offer first (their TLS has no post-quantum option); browsers still get ML-KEM.
+  It and GrowBot's `:8444` site take only the hybrid post-quantum key exchange or P-384
+  (`docs/plans/LAN_P384_PLAN.md` K1): browsers get ML-KEM, while the room panels and GrowBot,
+  whose TLS has no post-quantum option, get P-384.
 - **mDNS** (`avahi-daemon`) makes `jbrain.local` resolve on the LAN with zero
   per-client config and no internet. avahi only auto-advertises the box's *system*
   hostname, so rather than rename the box, a small service publishes `jbrain.local`

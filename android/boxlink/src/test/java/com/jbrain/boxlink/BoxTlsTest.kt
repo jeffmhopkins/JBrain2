@@ -7,9 +7,9 @@ import org.junit.Test
 
 class BoxTlsTest {
     @Test
-    fun `the hello offers the post-quantum exchange the owner site requires, first`() {
-        // deploy/proxy-owner-conf.sh: `curves x25519mlkem768` and nothing else.
-        assertEquals("X25519MLKEM768", BoxTls.GROUPS.first())
+    fun `the hello offers the post-quantum exchange the owner site requires, and nothing else`() {
+        // deploy/proxy-owner-conf.sh: `curves x25519mlkem768` and nothing else, so no fallback.
+        assertEquals(listOf("X25519MLKEM768"), BoxTls.GROUPS.toList())
     }
 
     @Test

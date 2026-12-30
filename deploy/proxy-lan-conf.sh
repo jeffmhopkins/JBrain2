@@ -18,14 +18,15 @@ mkdir -p "$dir"
 rm -f "$dir"/*.caddy
 [ -n "${JBRAIN_LAN_ADDR:-}" ] || exit 0
 
-# P-384 is added to Caddy's default groups for the room panels: their TLS stack has no ML-KEM,
-# so they offer P-384 first (firmware tls_trust.c) and Caddy takes it, rather than a 256-bit
-# curve (NSA PQC advisory, December 2026). Browsers still send an ML-KEM share and get the
-# hybrid group; a group only adds an option, so no client that connected before is refused.
+# Key exchange is the hybrid post-quantum group or P-384, nothing on a 256-bit curve (the
+# 2026-12-30 PQC statement names P-256 and X25519 among the curves to leave). Every known LAN
+# client offers one of the two (docs/plans/LAN_P384_PLAN.md K0 census): browsers ML-KEM, the
+# room panels and GrowBot P-384, which their mbedTLS has and ML-KEM it does not.
+curves="x25519mlkem768 secp384r1"
 cat > "$dir/lan.caddy" <<EOF
 ${JBRAIN_LAN_ADDR} {
 	tls internal {
-		curves x25519mlkem768 x25519 secp256r1 secp384r1
+		curves ${curves}
 	}
 	import app lan ""
 }
@@ -46,7 +47,9 @@ host="${host%%/*}"
 host="${host%%:*}"
 cat > "$dir/growbot.caddy" <<EOF
 https://${host}:8444 {
-	tls internal
+	tls internal {
+		curves ${curves}
+	}
 	handle /internal* {
 		respond 404
 	}

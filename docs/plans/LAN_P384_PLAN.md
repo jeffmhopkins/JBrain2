@@ -1,6 +1,6 @@
 # LAN P-384 — the last P-256 certificates and key exchanges leave the box
 
-> **Status:** In progress · **Last verified:** 2026-12-30 · **Waves:** K0🟡 K1◻️ K2◻️ K3◻️ K4◻️
+> **Status:** In progress · **Last verified:** 2026-12-30 · **Waves:** K0🟡 K1🟡 K2◻️ K3◻️ K4◻️
 
 **Scheduled 2026-12-30 (owner: "Good to write the plan").** Revised the same day after two cold
 reviews, one technical and one security (§8). The plan follows the US government's
@@ -109,22 +109,31 @@ API). Post-quantum is preferred but P-256 is still allowed, so K1 makes it requi
 
 ### K1 — Trim key exchange (small, reversible)
 
+Built 2026-12-30. It merges only while the owner is home, because a tunnel that refuses the edge
+would cut off away access until an Ops → Update undoes it.
+
 - `proxy-lan-conf.sh`: `curves x25519mlkem768 secp384r1` on `jbrain.local`, with the same block
   added to `:8444`. A browser without ML-KEM (older Safari) still has P-384.
-- `cloudflared`: post-quantum key agreement made mandatory (`--post-quantum`, or its environment
-  variable), unless K0 shows it is already enforced.
-- `BoxTls.GROUPS` = `X25519MLKEM768` alone.
-- **Firmware:**
-  - `attach_box_root` gets its own group list, `{SECP384R1}`.
-  - The bundle path keeps the full list.
-  - A comment records the bundle path's fallbacks as an accepted gap.
-  - The `tls_trust.c` comment is corrected: in TLS 1.3, Go picks a group the client sent a key share
-    for, in Go's own order, not the client's.
+- `cloudflared`: `TUNNEL_POST_QUANTUM: "true"` (its `--post-quantum` flag, which switches it from
+  preferring the hybrid group to requiring it).
+- `BoxTls.GROUPS` = `X25519MLKEM768` alone. An installed app keeps its fallback until its next
+  update, which does no harm, because the owner site never offered X25519.
+- **Firmware moves to K2.** Under TLS 1.2 a client's groups also bound the certificate's curve.
+  Caddy's internal leaf is P-256, so a pinned-path list of P-384 alone would refuse the box's own
+  certificate. The pinned list can lose X25519 and P-521 in K2, since that wave updates panels
+  anyway, and P-256 at K4, once the leaf is P-384. The `tls_trust.c` comment is corrected there
+  too: Go picks the group, in its own order, from those the client sent a key share for.
 - **Tests:**
-  - `test_lan_proxy.py` asserts the exact curve line for both sites, plus the tunnel's flag;
-  - `BoxTlsTest` asserts the single group;
-  - the firmware host tests assert each path's group list.
-- **Rollback:** one line per site.
+  - `test_lan_proxy.py` asserts the curve line on both sites and the tunnel's setting.
+  - `test_owner_site.py` runs the real Caddy (2.10.2) against OpenSSL clients shaped like a
+    panel (TLS 1.3, P-384 first) and like GrowBot (TLS 1.2, P-256 first, no X25519). Both land on
+    P-384 on both sites, and X25519 or P-256 alone is refused. On the old curve list, GrowBot
+    landed on P-256.
+  - `BoxTlsTest` asserts the single group.
+- **Rollback:** one line per site, then an Ops → Update.
+- **After the update:** `GET /api/debug/endpoint/reach` shows each panel still reporting,
+  GrowBot's Ops row shows it reconnecting, and the `cloudflared` log shows its connections
+  registering.
 
 ### K2 — Panels learn to hold a trust list
 
