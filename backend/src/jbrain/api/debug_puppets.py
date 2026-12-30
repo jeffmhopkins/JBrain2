@@ -152,13 +152,31 @@ class MouthCheckBody(BaseModel):
 
 
 def _picture(data: str, what: str) -> Image.Image:
+    # The formats a puppet's pictures come in, and only those decoders: Pillow can open many
+    # more, some through outside programs.
     try:
-        img = Image.open(io.BytesIO(base64.b64decode(data, validate=True)))
-        if img.width * img.height > _PICTURE_PIXELS:
-            raise HTTPException(status_code=400, detail=f"the {what} picture is too big")
-        return img.convert("RGB")
+        img = Image.open(
+            io.BytesIO(base64.b64decode(data, validate=True)), formats=["PNG", "JPEG", "WEBP"]
+        )
+    except Image.DecompressionBombError as exc:
+        raise HTTPException(status_code=400, detail=f"the {what} picture is too big") from exc
     except (binascii.Error, UnidentifiedImageError, OSError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=f"the {what} picture can't be read") from exc
+    if img.width * img.height > _PICTURE_PIXELS:
+        raise HTTPException(status_code=400, detail=f"the {what} picture is too big")
+    try:
+        return img.convert("RGB")
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=f"the {what} picture can't be read") from exc
+
+
+def _pictures(body: MouthCheckBody) -> list[Image.Image | None]:
+    return [
+        _picture(body.face, "face"),
+        _picture(body.other, "other"),
+        _picture(body.teeth, "teeth") if body.teeth else None,
+        _picture(body.reference, "reference") if body.reference else None,
+    ]
 
 
 class _Check:
@@ -186,11 +204,15 @@ class _Check:
 
 
 _CHECKS: dict[str, _Check] = {}
+# One check at a time, and none while a puppet is painted: each is a call on the box's one
+# local vision model, which the painting's own checks are waiting on.
+_CHECKING = asyncio.Lock()
 
 
 @router.post("/mouth-check", status_code=202)
 async def start_mouth_check(body: MouthCheckBody, request: Request, _p: DebugDep) -> dict[str, Any]:
-    """Run one mouth check on the box's vision model; poll `GET /mouth-check/{id}`."""
+    """Run one mouth check on the box's vision model; poll `GET /mouth-check/{id}`. A custom
+    `ask` is sent as it is, with the reference still attached last."""
     request.state.debug_detail = f"puppet mouth check {body.shape or 'blink'}"
     llm = getattr(request.app.state, "llm_router", None)
     if llm is None:
@@ -200,9 +222,18 @@ async def start_mouth_check(body: MouthCheckBody, request: Request, _p: DebugDep
         raise HTTPException(status_code=422, detail=f"no look {body.look!r}")
     if body.shape is not None and body.shape not in look.looks:
         raise HTTPException(status_code=422, detail=f"{body.look} has no mouth {body.shape!r}")
-    face, other = _picture(body.face, "face"), _picture(body.other, "other")
-    teeth = _picture(body.teeth, "teeth") if body.teeth else None
-    reference = _picture(body.reference, "reference") if body.reference else None
+    if body.reference and body.shape is None:
+        raise HTTPException(status_code=422, detail="a reference is for a mouth shape")
+    if _CHECKING.locked() or puppet_gen.drawing():
+        raise HTTPException(status_code=409, detail="the vision model is busy with a puppet")
+    # Taken before the decode's await, so a second request meanwhile sees it held.
+    await _CHECKING.acquire()
+    try:
+        face, other, teeth, reference = await asyncio.to_thread(_pictures, body)
+    except BaseException:
+        _CHECKING.release()
+        raise
+    assert face is not None and other is not None
     check = _Check()
     _CHECKS[check.id] = check
     while len(_CHECKS) > _KEPT:
@@ -226,6 +257,7 @@ async def start_mouth_check(body: MouthCheckBody, request: Request, _p: DebugDep
             check.status, check.error = "failed", f"{type(exc).__name__}: {exc}"
         finally:
             check.seconds = round(time.monotonic() - check.started, 1)
+            _CHECKING.release()
 
     task = asyncio.create_task(run())
     _TASKS.add(task)

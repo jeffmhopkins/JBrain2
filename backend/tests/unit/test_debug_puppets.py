@@ -101,9 +101,9 @@ class _Seeing:
         return SimpleNamespace(text=self.answer)
 
 
-def _b64(color: str) -> str:
+def _b64(color: str, side: int = 64, mode: str = "RGB", fmt: str = "PNG") -> str:
     out = io.BytesIO()
-    Image.new("RGB", (64, 64), color).save(out, format="PNG")
+    Image.new(mode, (side, side), color if mode == "RGB" else 1).save(out, format=fmt)
     return base64.b64encode(out.getvalue()).decode()
 
 
@@ -160,6 +160,9 @@ async def test_a_mouth_check_refuses_what_it_cannot_check() -> None:
         ({"look": "felt", "shape": "oo"}, 422),
         ({"other": "not base64!"}, 400),
         ({"other": base64.b64encode(b"not a picture").decode()}, 400),
+        ({"other": _b64("blue", side=2049, mode="1")}, 400),
+        ({"other": _b64("blue", fmt="BMP")}, 400),
+        ({"shape": None, "reference": _b64("gray")}, 422),
     ]
     for over, status in bad:
         fields: dict[str, Any] = {"face": _b64("red"), "other": _b64("blue"), "shape": "ah"}
@@ -189,3 +192,24 @@ async def test_a_mouth_check_that_dies_says_why() -> None:
         (await debug_puppets.start_mouth_check(body, _request(_Broken()), PRINCIPAL))["id"]
     )
     assert out["status"] == "failed" and "fell over" in out["error"]
+
+
+async def test_one_mouth_check_at_a_time_and_none_while_a_puppet_is_painted() -> None:
+    held = asyncio.Event()
+
+    class _Slow:
+        async def complete(self, task: str, **kw: Any) -> Any:
+            await held.wait()
+            return SimpleNamespace(text='{"same": true}')
+
+    body = debug_puppets.MouthCheckBody(face=_b64("red"), other=_b64("blue"), shape="ah")
+    first = await debug_puppets.start_mouth_check(body, _request(_Slow()), PRINCIPAL)
+    with pytest.raises(HTTPException) as err:
+        await debug_puppets.start_mouth_check(body, _request(_Slow()), PRINCIPAL)
+    assert err.value.status_code == 409
+    held.set()
+    assert (await _checked(first["id"]))["same"] is True
+    assert puppet_gen.claim()
+    with pytest.raises(HTTPException) as err:
+        await debug_puppets.start_mouth_check(body, _request(_Slow()), PRINCIPAL)
+    assert err.value.status_code == 409
