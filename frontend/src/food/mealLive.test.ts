@@ -85,7 +85,7 @@ describe("shownText", () => {
     expect(shownText("Soup", 2, live("Two eggs"))).toBe("Soup");
   });
 
-  it("joins the held slice onto the stored account once the poll reaches it", () => {
+  it("joins the held slice onto the opening account once it reaches the slice", () => {
     const gapped = live("Two", 2, { offset: 8, text: ", rice" });
     expect(shownText("Two", 2, gapped)).toBe("Two");
     expect(shownText("Two eggs", 2, gapped)).toBe("Two eggs, rice");
@@ -109,14 +109,19 @@ function feed(...rounds: MealLiveEvent[][]) {
 }
 
 describe("useMealLive", () => {
-  it("retries a feed that is unavailable, and the stored text shows meanwhile", async () => {
+  it("retries a feed that is unavailable, and never falls back to the poll", async () => {
     vi.useFakeTimers();
     const spy = feed(
       [{ type: "unavailable" }],
       [{ type: "snapshot", run: 1, text: "Two" }, delta(3, " eggs", 1)],
     );
-    const { result } = renderHook(() => useMealLive("m", true, "Tw", 1));
+    const { result, rerender } = renderHook(({ stored }) => useMealLive("m", true, stored, 1), {
+      initialProps: { stored: "Tw" },
+    });
     await act(async () => {});
+    expect(result.current).toBe("Tw");
+    // A poll brings a longer stored account while the feed is down: the chunked path, not shown.
+    rerender({ stored: "Two e" });
     expect(result.current).toBe("Tw");
     await act(async () => {
       await vi.advanceTimersByTimeAsync(RETRY_MS);

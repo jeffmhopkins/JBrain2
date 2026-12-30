@@ -10,8 +10,9 @@ share. The worker publishes each slice of the account, on the meal's RLS-scoped 
 twenty times a second; the api holds one LISTEN connection and fans the slices out to the
 sheets that subscribed through `GET /api/food/meals/{id}/live`, which reads the meal under the
 caller's own scope before it subscribes. Nothing here is a source of truth: the stored
-`food_meals.analysis` is still written exactly as before, and a sheet that loses the stream
-falls back to polling it.
+`food_meals.analysis` is still written exactly as before, and is the record a sheet reads when
+it opens and when the estimate ends. A sheet that loses the stream reconnects rather than
+falling back to polling the stored account (DEVELOPMENT.md rule 4).
 
 A slice carries its offset into the account, in UTF-16 units as the sheet's JavaScript counts
 them, so a subscriber can tell a repeat from a gap.
@@ -45,9 +46,9 @@ CHANNEL = "food_estimate_live"
 LIVE_S = 0.05
 # NOTIFY refuses a payload of 8000 bytes or more; a slice is split well under it.
 MAX_PAYLOAD_BYTES = 7000
-# The api retries a lost LISTEN connection after this long; a sheet polls meanwhile.
+# The api retries a lost LISTEN connection after this long; a sheet reconnects meanwhile.
 RELISTEN_S = 2.0
-# How long a new subscriber waits for the LISTEN before it is told to poll instead.
+# How long a new subscriber waits for the LISTEN before it is told to try again later.
 READY_S = 5.0
 # A quiet LISTEN connection is probed this often, so one the network dropped without a word
 # is noticed and reopened rather than trusted.
@@ -273,7 +274,7 @@ class LiveHub:
                 await self._hold()
             except asyncio.CancelledError:
                 raise
-            except Exception as exc:  # noqa: BLE001 — a dropped LISTEN is retried; sheets poll
+            except Exception as exc:  # noqa: BLE001 — a dropped LISTEN is retried; sheets reconnect
                 log.warning("food.live_listen_failed", error=repr(exc))
             self._listening.clear()
             if not self._wanted():

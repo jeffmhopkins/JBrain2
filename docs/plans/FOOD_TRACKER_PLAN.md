@@ -1,6 +1,6 @@
 # Food and weight tracker: photo meals, weigh-ins, trends
 
-> **Status:** In progress · **Last verified:** 2026-12-29 · **Waves:** F1✅ F2✅ F3◻️ (calories burned ✅) F4✅ F5✅ F6✅ F7✅ F8✅
+> **Status:** In progress · **Last verified:** 2026-12-30 · **Waves:** F1✅ F2✅ F3◻️ (calories burned ✅) F4✅ F5✅ F6✅ F7✅ F8✅
 
 The owner, 2026-12-26: *"Let's make a food and weight tracker. … I plan on using pictures to
 estimate calories."* Picked from three directions (`../mocks/food-tracker/`): **B, the Today page,
@@ -1557,17 +1557,18 @@ As built (`food/analyze.py`, migration `food_meal_analysis`):
     the snapshot. Offsets are UTF-16 units, as the sheet's JavaScript counts a string, so an
     emoji in the account cannot shift a merge. The sheet (`food/mealLive.ts`) folds slices by
     offset: it ignores a repeat,
-    and keeps a slice past a hole aside until the snapshot, a replayed slice or the next poll
-    reaches it.
+    and keeps a slice past a hole aside until the snapshot or a replayed slice reaches it.
   - **A retext or Try again mid-estimate** bumps `estimate_run` while the meal stays
     `estimating`. The stream notices the new run on its 2 s recheck, or at once when a slice of
     a newer run arrives, and starts over with that run's snapshot and replay; the sheet reopens
     its stream for a new run even after the old one ended. The sheet shows live text only while its run matches the meal's
     `estimate_run`, which `GET /meals/{id}` now carries.
   - It is drawn with chat's word fade (`streamFade.ts`), and a turn's last words are sent the
-    moment the turn is whole, not held behind the tool it calls. The 2 s poll stays underneath,
-  so a dropped or unavailable stream costs only smoothness, and the sheet retries the stream
-  every 3 s. The stored account is written exactly as before. The single call's reasoning still
+    moment the turn is whole, not held behind the tool it calls. The 2 s poll of the meal
+  still brings its status, but never its account mid-estimate: the sheet shows the stored account
+  as it stood when the stream opened, carried on by the stream alone, and a dropped or
+  unavailable stream is retried every 3 s rather than covered by the poll (owner, 2026-12-30,
+  *"disallow the chunked path"*; DEVELOPMENT.md rule 4). The stored account is written exactly as before. The single call's reasoning still
   lands whole when it answers, because that call does not stream.
 - **A meal deleted or re-asked mid-loop** stops the loop at its next write, and nothing is applied.
   `food_meals.estimate_run` is bumped by each Try again; a job reads the run it starts on, and its
