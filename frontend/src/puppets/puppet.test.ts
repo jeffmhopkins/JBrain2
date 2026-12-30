@@ -67,15 +67,19 @@ describe("jb_puppet painted style", () => {
         [0, 1, "F"],
         [1, 2, "B"],
         [2, 3, "D"],
+        [3, 4, "G"],
       ],
     );
     p.draw(0.5);
     expect(shown()).toEqual(["oh"]);
+    // A consonant without its own shape rests shut, never a vowel's open mouth.
     p.draw(1.5);
-    expect(shown()).toEqual(["eh"]);
+    expect(shown()).toEqual([]);
     p.draw(2.5);
     expect(shown()).toEqual(["eh"]);
-    // With none of a cue's own fallbacks painted, any open mouth beats a shut one.
+    p.draw(3.5);
+    expect(shown()).toEqual([]);
+    // With none of a vowel's own fallbacks painted, any open mouth beats a shut one.
     const sparse = mount(["oo", "fv"], [[0, 1, "C"]]);
     sparse.draw(0.5);
     expect(shown()).toEqual(["oo"]);

@@ -35,13 +35,18 @@
     H: { w: 37, top: 5, bot: 28, tongueUp: 1 },
   };
   const KEYS = ["w", "top", "bot", "smile", "press", "tongue", "tongueUp"];
-  // A painted puppet's mouth shapes, and which one each open cue shows, nearest first.
+  // A painted puppet's mouth shapes, and which one each open cue shows, nearest first. The
+  // consonants (B, the commonest cue by far, and G) show their own near-shut shape or the
+  // face at rest, never a vowel's open mouth: falling back to "eh" left the mouth half open
+  // most of the time (owner, 2026-12-30: "Maybe need more consonant and vowel
+  // differentiation").
   const PAINTED = ["ee", "eh", "ah", "oh", "oo", "fv"];
   const PAINT_OF = {
-    B: ["ee", "eh", "ah"], C: ["eh", "ee", "ah"], D: ["ah", "eh", "oh"], E: ["oh", "oo", "ah"],
-    F: ["oo", "oh", "eh"], G: ["fv", "ee", "eh"], H: ["eh", "ah", "ee"],
+    B: ["ee"], C: ["eh", "ah", "ee"], D: ["ah", "eh", "oh"], E: ["oh", "oo", "ah"],
+    F: ["oo", "oh", "eh"], G: ["fv"], H: ["eh", "ah", "ee"],
   };
-  // When none of a cue's own fallbacks was painted: any open mouth beats a shut one.
+  const CONSONANTS = new Set(["B", "G"]);
+  // When none of a vowel's own fallbacks was painted: any open mouth beats a shut one.
   const ANY_PAINT = ["eh", "ah", "oh", "ee", "oo", "fv"];
   const BLEND_S = 0.07;
   // A shape shows this much before its sound: the eye reads a mouth that lands with the
@@ -275,7 +280,9 @@
         const s = SHAPES[v], d = (s.w - p.w) ** 2 + (s.top - p.top) ** 2 + (s.bot - p.bot) ** 2;
         if (d < far) { far = d; best = v; }
       }
-      return PAINT_OF[best].find((name) => layers[name]) || ANY_PAINT.find((name) => layers[name]) || null;
+      const own = PAINT_OF[best].find((name) => layers[name]);
+      if (own || CONSONANTS.has(best)) return own || null;
+      return ANY_PAINT.find((name) => layers[name]) || null;
     }
     function showShapes(p) {
       const pick = pickShape(p);
