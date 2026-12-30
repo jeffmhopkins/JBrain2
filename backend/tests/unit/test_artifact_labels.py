@@ -599,6 +599,26 @@ def test_a_saved_file_is_on_the_shelf_under_its_attachment_key() -> None:
     assert "saved from the web" in line and "owner attached" not in line
 
 
+def test_a_pdf_jerv_made_is_on_the_shelf_under_its_attachment_key() -> None:
+    turns = [
+        TurnRecord(
+            role="assistant",
+            content="made",
+            tools=[
+                _view(
+                    "pdf_document",
+                    attachment_id=SAVED,
+                    title="FOXO3 Gene and Longevity",
+                    filename="FOXO3 Gene and Longevity.pdf",
+                ),
+                _view("pdf_document", title="no id"),
+            ],
+        )
+    ]
+    (art,) = chat_artifacts(turns)
+    assert art == ChatArtifact(f"att:{SAVED}", "file", "FOXO3 Gene and Longevity", "made")
+
+
 class FakeAttachments:
     def __init__(self, info: AttachmentInfo | None) -> None:
         self.info = info

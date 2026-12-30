@@ -6,6 +6,7 @@
 import type { ReactNode } from "react";
 import { chatAttachmentUrl } from "../../api/client";
 import { DownloadIcon, FileIcon, SpeakerIcon, VideoIcon } from "../../components/icons";
+import { PdfCard } from "./pdfCard";
 
 export interface SavedFile {
   id: string;
@@ -50,6 +51,8 @@ function typeWord(f: SavedFile): string {
 export function SavedFileCard({ data }: { data: Record<string, unknown> }): ReactNode {
   const f = savedFile(data);
   if (!f) return null;
+  // A PDF from the web reads in the app's viewer, as one jerv made does.
+  if (f.mediaType === "application/pdf") return <PdfCard data={data} />;
   const src = chatAttachmentUrl(f.id);
   const audio = f.mediaType.startsWith("audio/");
   const video = f.mediaType.startsWith("video/");

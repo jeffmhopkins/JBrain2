@@ -208,6 +208,7 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "update_task",
             "save_report",
             "write_document",
+            "make_pdf",
             "pronunciation",
             "news_briefing",
             "ask_owner",
@@ -384,7 +385,7 @@ def test_builder_persona_is_research_plus_the_making_tools() -> None:
     reads the knowledge base, never holds the location, and cannot spawn."""
     builder = AGENTS["builder"]
     assert builder.tools == BUILDER_TOOLS == RESEARCH_TOOLS | BUILD_TOOLS
-    making = {"canvas", "write_document", "save_file", "fetch_image", "image_search"}
+    making = {"canvas", "write_document", "make_pdf", "save_file", "fetch_image", "image_search"}
     # The by-id readers and the shelf tools resolve within the crew's reach
     # (chat_images.crew_reach).
     shelf = {"view_images", "analyze_image", "find_artifacts", "name_artifact"}

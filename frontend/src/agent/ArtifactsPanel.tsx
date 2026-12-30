@@ -50,6 +50,7 @@ import {
 } from "../components/icons";
 import { ArtifactLabelBar, type FinalRef, type LabelChange } from "./ArtifactLabelBar";
 import { PadFileView, PadShelf, usePadFiles } from "./PadFiles";
+import { PdfViewer } from "./PdfViewer";
 import { SharedPadShelf } from "./SharedPads";
 import { useLive } from "./WidgetCard";
 import { artifactFile, downloadArtifact } from "./artifactDownload";
@@ -57,6 +58,8 @@ import {
   type Artifact,
   collectArtifacts,
   isMine,
+  isPdf,
+  pdfAttachment,
   planProgress,
   planWork,
   shelfMatch,
@@ -211,6 +214,9 @@ function stillSrc(a: Artifact): string | null {
 // What a tile shows: the box's small version, so opening the dock fetches tens of KB a
 // picture rather than megabytes. The lightbox still opens `stillSrc`, the full file.
 function tileSrc(a: Artifact): string | null {
+  // A PDF's small version is its first page.
+  const pdf = pdfAttachment(a);
+  if (pdf) return chatAttachmentSmallUrl(pdf);
   if (a.kind !== "image" || "view" in a) return null;
   if (a.imageId) return generatedImageSmallUrl(a.imageId);
   if (a.attachmentId) return chatAttachmentSmallUrl(a.attachmentId);
@@ -702,7 +708,7 @@ export function ArtifactsPanel({
               error={labelErrors[menu.key]}
               onChange={(c) => setLabel(menu.key, c)}
             />
-            {!(menu.kind === "file" && !("view" in menu)) && (
+            {!(menu.kind === "file" && !("view" in menu) && !isPdf(menu)) && (
               <button
                 type="button"
                 className="sheet-action"
@@ -876,7 +882,13 @@ export function ArtifactsPanel({
               onChange={(c) => setLabel(open.key, c)}
             />
           )}
-          {"view" in open && open.view.view === "markdown_document" ? (
+          {pdfAttachment(open) ? (
+            <PdfViewer
+              key={open.key}
+              attachmentId={pdfAttachment(open) ?? ""}
+              title={labels[open.key]?.name || open.title}
+            />
+          ) : "view" in open && open.view.view === "markdown_document" ? (
             <DocumentCard data={open.view.data} full />
           ) : "view" in open && open.view.view === "narration_lines" ? (
             // ToolView's frame, but every line: the panel is where a long recording opens whole.
@@ -1258,14 +1270,16 @@ function ArtifactTile({
   const readLength = (d: number) => {
     if (Number.isFinite(d) && d > 0) setLearned(d);
   };
-  const made = "made" in a && a.made ? a.made : "";
+  const made = isPdf(a) ? "pdf" : "made" in a && a.made ? a.made : "";
   const mine = isMine(a);
   // A card's kind is visible text the label would otherwise hide from a screen reader.
   const progress = planProgress(a);
   const kindText =
     progress && progress.total > 0
       ? `${KIND_LABEL[a.kind]} · ${progress.done}/${progress.total}`
-      : KIND_LABEL[a.kind];
+      : isPdf(a)
+        ? "pdf"
+        : KIND_LABEL[a.kind];
   // Made by a plan's step: the shelf says so, so a plan's work reads apart from the rest.
   const fromPlan = "plan" in a && Boolean(a.plan) && !inPlan;
   // A crew piece jerv hasn't marked final or source yet is a draft (mock 4).
@@ -1382,8 +1396,9 @@ function ArtifactTile({
   );
   const cls = `art-tile${mine ? " art-tile-mine" : ""}`;
   const hold = useHold(onHold ? () => onHold(a) : undefined);
-  // A file the browser can't show in the panel opens in a new tab, as its chat chip does.
-  if (a.kind === "file" && !("view" in a)) {
+  // A file the panel can't show opens in a new tab, as its chat chip does; a PDF opens in
+  // the panel's own viewer.
+  if (a.kind === "file" && !("view" in a) && !isPdf(a)) {
     return (
       <a
         ref={setTileEl}

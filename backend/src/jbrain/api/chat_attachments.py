@@ -29,6 +29,7 @@ from jbrain.analysis.clarify import NOTE_CONVERSE_AGENT
 from jbrain.api.blob_cache import blob_file
 from jbrain.api.deps import PrincipalDep, SettingsDep, owner_only
 from jbrain.api.notes import MAX_ATTACHMENT_BYTES, ctx_for
+from jbrain.api.pdf_pages import PdfLayoutOut, layout_response, page_response
 from jbrain.api.small_versions import small_response
 from jbrain.coder.sessions import UPLOAD_MAX_BYTES
 from jbrain.db.session import SessionContext
@@ -294,6 +295,35 @@ async def chat_attachment_small(
     if info is None:
         raise HTTPException(status_code=404, detail="attachment not found")
     return await small_response(request, blobs, info.sha256, info.media_type, width)
+
+
+@router.get("/{attachment_id}/pdf")
+async def chat_attachment_pdf_layout(
+    attachment_id: str, principal: PrincipalDep, repo: TurnAttachmentsDep, blobs: BlobStoreDep
+) -> PdfLayoutOut:
+    """A PDF's page count and page shapes, for the app's viewer, under the same RLS-scoped
+    lookup as the file itself."""
+    info = await repo.get(ctx_for(principal), attachment_id)
+    if info is None:
+        raise HTTPException(status_code=404, detail="attachment not found")
+    return await layout_response(blobs, info.sha256, info.media_type)
+
+
+@router.get("/{attachment_id}/pdf/{page}/{width}")
+async def chat_attachment_pdf_page(
+    attachment_id: str,
+    page: int,
+    width: int,
+    request: Request,
+    principal: PrincipalDep,
+    repo: TurnAttachmentsDep,
+    blobs: BlobStoreDep,
+) -> Response:
+    """One page of a PDF as a picture (from 1), found under the file's own RLS-scoped lookup."""
+    info = await repo.get(ctx_for(principal), attachment_id)
+    if info is None:
+        raise HTTPException(status_code=404, detail="attachment not found")
+    return await page_response(request, blobs, info.sha256, info.media_type, page, width)
 
 
 @router.get("/{attachment_id}/thumb/{thumb_id}")

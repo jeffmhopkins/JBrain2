@@ -686,7 +686,7 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   agent selection existed. It is the PWA's **Brain** tab; jerv is **Research**. Since
   2026-12-28 (owner: *"make sure that the brain chat hasn't lagged behind so we can make
   things like widgets"*) its `extra_tools` grant also carries `agents.BRAIN_MAKE_TOOLS`, jerv's
-  on-box making set: `canvas`, `write_document`, the picture reads and `ocr`,
+  on-box making set: `canvas`, `write_document`, `make_pdf`, the picture reads and `ocr`,
   `generate_image`/`edit_image`, the music and video tools (`generate_music` through
   `watch_video`, with `transcribe` and `analyze_video`), `widget`, `reminder`, `future_task`
   and `wait`. Nothing in it takes a web address (`grab_frame`, `fetch_image` and `save_file`
@@ -1201,7 +1201,15 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   `retention_days`). A document the owner keeps that is not a cited report (a list, a
   letter, notes) is `write_document` (`agent/doctools.py`): a title and the whole Markdown,
   shown as the `markdown_document` card and collected in the chat's Artifacts panel, with
-  nothing stored beside the transcript; a revision is the same title written again. How the
+  nothing stored beside the transcript; a revision is the same title written again. A PDF the
+  owner keeps, prints or sends is `make_pdf` (`agent/pdftools.py`, owner 2026-12-30): exactly
+  one of `report` (a library report's id or exact question, printed from the stored row with its
+  numbered sources, so a long report is never retyped), `markdown` (inline or `pad:`; raw HTML
+  off) or `html` (its own layout, `@page` margins honored), on letter, A4 or legal paper. It
+  prints in the egress-free `htmlrender` sidecar's `POST /pdf` (scripts off, every request and
+  socket refused, popups closed, `jbrain-image:` pictures inlined under the chat's scope first)
+  and is filed as a chat attachment exactly as `save_file` files one, shown as the
+  `pdf_document` card (or kept shelf-only with `show: false`). How the
   read-aloud voice says a word is `pronunciation` (`agent/pronunciationtools.py`): `suggest`
   shows two to four respellings as the `pronunciation_picker` card, whose Use button saves
   through the settings route, so the owner's tap is the approval; `save` is only for a pick

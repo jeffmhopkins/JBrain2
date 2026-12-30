@@ -410,3 +410,126 @@ async def test_bleed_drops_the_gutter_only_for_an_opaque_padded_render_that_asks
 
 def test_bleed_defaults_off(server: Any) -> None:
     assert server.RenderRequest(html="x", width=10).bleed is False
+
+
+# --- /pdf: the same locks as a render ------------------------------------------------------
+
+
+class _PrintPage(_Page):
+    def __init__(self, data: bytes = b"%PDF-1.7\n%fake") -> None:
+        super().__init__()
+        self.data = data
+        self.pdf_kwargs: dict[str, Any] = {}
+
+    async def pdf(self, **kwargs: Any) -> bytes:
+        self.pdf_kwargs = kwargs
+        return self.data
+
+
+async def _print(
+    server: Any, monkeypatch: pytest.MonkeyPatch, page: _PrintPage | None = None, **body: Any
+) -> tuple[Any, _Browser, _PrintPage]:
+    page = page or _PrintPage()
+    fake = _Browser(page)
+
+    async def browser() -> _Browser:
+        return fake
+
+    monkeypatch.setattr(server, "_get_browser", browser)
+    out = await server.pdf(server.PdfRequest(html="<h1>hi</h1>", **body))
+    return out, fake, page
+
+
+async def test_a_print_runs_under_every_lock_a_render_has(
+    server: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import base64
+
+    out, browser, page = await _print(server, monkeypatch, paper="a4", landscape=True)
+    assert base64.b64decode(out.pdf_base64) == page.data
+    assert browser.context_kwargs["java_script_enabled"] is False
+    context = browser.context
+    assert context.wired_before_page
+    [(pattern, block)] = context.routes
+    assert pattern == "**/*"
+    route = _Route("https://example.com/x.png")
+    await block(route)
+    assert route.outcome == "abort"
+    [(socket_pattern, _)] = context.socket_routes
+    assert socket_pattern.fullmatch("ws://api:8000/x")
+    popup = await context.open_popup()
+    assert popup.closed and not page.closed
+    # Printed on the sheet asked for, with backgrounds, and the page's own @page wins.
+    assert page.pdf_kwargs["format"] == "A4" and page.pdf_kwargs["landscape"] is True
+    assert page.pdf_kwargs["print_background"] is True
+    assert page.pdf_kwargs["prefer_css_page_size"] is True
+    assert page.pdf_kwargs["margin"]["top"] == "0.6in"
+
+
+def test_the_printed_page_forbids_every_connection_and_is_white_paper(server: Any) -> None:
+    doc = server._print_document("<script>new WebSocket('ws://api:8000/x')</script>")
+    csp = '<meta http-equiv="Content-Security-Policy" content="connect-src \'none\'">'
+    assert csp in doc and doc.index(csp) < doc.index("</head>") < doc.index("new WebSocket")
+    assert "background: #ffffff" in doc
+
+
+async def test_an_unknown_paper_or_a_huge_page_is_refused(
+    server: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with pytest.raises(server.HTTPException) as bad:
+        await server.pdf(server.PdfRequest(html="<p>x</p>", paper="tabloid"))
+    assert bad.value.status_code == 400
+    with pytest.raises(server.HTTPException) as big:
+        await server.pdf(server.PdfRequest(html="x" * (server.MAX_HTML_BYTES + 1)))
+    assert big.value.status_code == 413
+    with pytest.raises(ValidationError):
+        server.PdfRequest(html="<p>x</p>", margin_in=5)
+
+
+async def test_a_print_that_comes_out_too_large_is_refused(
+    server: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    page = _PrintPage(b"%PDF" + b"x" * server.MAX_PDF_BYTES)
+    with pytest.raises(server.HTTPException) as err:
+        await _print(server, monkeypatch, page)
+    assert err.value.status_code == 413
+
+
+async def test_a_bad_page_is_a_400_and_a_dead_browser_a_503(
+    server: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class _Broken(_PrintPage):
+        async def pdf(self, **kwargs: Any) -> bytes:
+            raise RuntimeError("Page.printToPDF failed")
+
+    with pytest.raises(server.HTTPException) as bad:
+        await _print(server, monkeypatch, _Broken())
+    assert bad.value.status_code == 400
+
+    class _Dies(_PrintPage):
+        browser: _Browser | None = None
+
+        async def pdf(self, **kwargs: Any) -> bytes:
+            assert self.browser is not None
+            self.browser.connected = False
+            raise RuntimeError("Target closed")
+
+    dying = _Dies()
+    fake = _Browser(dying)
+    dying.browser = fake
+
+    async def browser() -> _Browser:
+        return fake
+
+    monkeypatch.setattr(server, "_get_browser", browser)
+    with pytest.raises(server.HTTPException) as dead:
+        await server.pdf(server.PdfRequest(html="<p>x</p>"))
+    assert dead.value.status_code == 503
+
+    async def no_browser() -> _Browser:
+        raise RuntimeError("no chrome")
+
+    monkeypatch.setattr(server, "_get_browser", no_browser)
+    with pytest.raises(server.HTTPException) as down:
+        await server.pdf(server.PdfRequest(html="<p>x</p>"))
+    assert down.value.status_code == 503

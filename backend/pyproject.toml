@@ -19,6 +19,10 @@ dependencies = [
     "structlog>=24.1",
     "python-multipart>=0.0.9",
     "pymupdf>=1.24",
+    # Markdown to HTML for jerv's `make_pdf` (jbrain.agent.pdftools): a saved report or a
+    # Markdown document prints as a laid-out PDF without the model writing it out again as
+    # HTML. Raw HTML in the source is off, and the page prints in the network-less sidecar.
+    "markdown-it-py>=3.0",
     # AES-encrypted ZIP extraction for the EMR importer (docs/plans/EMR_IMPORT_PLAN.md
     # §6.1): the owner attaches an AES-256 zip of EMR exports, and stdlib `zipfile`
     # handles only legacy ZipCrypto. Decryption of the contained PDFs still rides the

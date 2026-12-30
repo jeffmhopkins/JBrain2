@@ -721,7 +721,7 @@ describe("FullBrainSurface", () => {
       view: {
         view: "saved_file",
         surface: "inline" as const,
-        data: { attachment_id: id, filename, media_type: "application/pdf", ...extra },
+        data: { attachment_id: id, filename, media_type: "text/csv", ...extra },
         refs: [],
       },
     });
@@ -734,7 +734,7 @@ describe("FullBrainSurface", () => {
               {
                 role: "assistant",
                 content: "Gathered them.",
-                tools: [saved("a1", "shown.pdf"), saved("a2", "quiet.pdf", { shelf_only: true })],
+                tools: [saved("a1", "shown.csv"), saved("a2", "quiet.csv", { shelf_only: true })],
               },
             ],
           ),
@@ -744,8 +744,8 @@ describe("FullBrainSurface", () => {
     await waitFor(() => screen.getByLabelText("Conversation"));
     expect(await screen.findByText("Gathered them.")).toBeInTheDocument();
     expect(document.querySelectorAll(".tv-saved")).toHaveLength(1);
-    expect(screen.getByText("shown.pdf")).toBeInTheDocument();
-    expect(screen.queryByText("quiet.pdf")).toBeNull();
+    expect(screen.getByText("shown.csv")).toBeInTheDocument();
+    expect(screen.queryByText("quiet.csv")).toBeNull();
   });
 
   it("names a turn whose only output was a save kept off the chat", async () => {

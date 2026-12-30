@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import base64
 from dataclasses import dataclass
+from typing import Any
 
 import httpx
 import structlog
@@ -61,6 +62,11 @@ MAX_HTML_BYTES = 6_000_000
 # vision model as well as by the owner); and both are the PWA's own `--surface` tokens, so
 # the image sits flush in the card that frames it instead of showing a second edge.
 THEMES = frozenset({"light", "dark"})
+
+# The sheets a print is laid out on (the sidecar's PAPERS), by name.
+PAPERS = frozenset({"letter", "a4", "legal"})
+# A print waits on a long document's layout and every page of it: longer than a render.
+_PRINT_TIMEOUT = httpx.Timeout(90.0)
 
 
 class HtmlRenderError(RuntimeError):
@@ -148,27 +154,8 @@ class HtmlRenderClient:
         if bleed:
             # Sent only when asked, so a sidecar from before it is never handed a new field.
             payload["bleed"] = True
-        try:
-            async with httpx.AsyncClient(timeout=_TIMEOUT, transport=self._transport) as client:
-                resp = await client.post(f"{self._base_url}/render", json=payload)
-                resp.raise_for_status()
-                body = resp.json()
-        except httpx.HTTPStatusError as exc:
-            status = exc.response.status_code
-            detail = _detail(exc.response)
-            log.warning("htmlrender.rejected", status=status, detail=detail)
-            if status >= 500:
-                # The renderer itself broke (a crashed browser, say), not the page: a model
-                # told its page was rejected rewrites markup that was fine.
-                # Its detail stays in the log above: a renderer's own text is no help to a model.
-                raise HtmlRenderError(
-                    "the HTML renderer failed — this is not a fault in the page; try again once"
-                ) from exc
-            raise HtmlRenderError(f"the renderer rejected that page: {detail}") from exc
-        except (httpx.HTTPError, ValueError) as exc:
-            log.warning("htmlrender.unreachable", error=str(exc))
-            raise HtmlRenderError(f"the HTML renderer could not be reached: {exc}") from exc
-        encoded = body.get("png_base64") if isinstance(body, dict) else None
+        body = await self._post("/render", payload, "render")
+        encoded = body.get("png_base64")
         if not isinstance(encoded, str) or not encoded:
             raise HtmlRenderError("the renderer returned no image")
         try:
@@ -188,6 +175,60 @@ class HtmlRenderClient:
             height=out_height,
             clipped=bool(body.get("clipped")),
         )
+
+    async def pdf(
+        self, html: str, *, paper: str = "letter", landscape: bool = False, margin_in: float = 0.6
+    ) -> bytes:
+        """Print `html` to PDF on white paper and return the file's bytes. The same
+        network-less browser a render uses, so a page's pictures must already be inlined."""
+        if not self._base_url:
+            raise HtmlRenderError("the HTML renderer is not configured on this instance")
+        if not html.strip():
+            raise HtmlRenderError("nothing to print — the html was empty")
+        if len(html.encode("utf-8")) > MAX_HTML_BYTES:
+            raise HtmlRenderError(
+                f"that html is too large to print ({MAX_HTML_BYTES // 1000}KB limit)"
+            )
+        if paper not in PAPERS:
+            raise HtmlRenderError(f"paper must be one of: {', '.join(sorted(PAPERS))}")
+        payload = {"html": html, "paper": paper, "landscape": landscape, "margin_in": margin_in}
+        body = await self._post("/pdf", payload, "print", wait=_PRINT_TIMEOUT)
+        encoded = body.get("pdf_base64")
+        if not isinstance(encoded, str) or not encoded:
+            raise HtmlRenderError("the renderer returned no PDF")
+        try:
+            data = base64.b64decode(encoded, validate=True)
+        except (ValueError, TypeError) as exc:
+            raise HtmlRenderError("the renderer returned a corrupt PDF") from exc
+        if not data.startswith(b"%PDF-"):
+            raise HtmlRenderError("the renderer returned something that is not a PDF")
+        return data
+
+    async def _post(
+        self, path: str, payload: dict, what: str, wait: httpx.Timeout = _TIMEOUT
+    ) -> dict[str, Any]:
+        try:
+            async with httpx.AsyncClient(timeout=wait, transport=self._transport) as client:
+                resp = await client.post(f"{self._base_url}{path}", json=payload)
+                resp.raise_for_status()
+                body = resp.json()
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code
+            detail = _detail(exc.response)
+            log.warning("htmlrender.rejected", status=status, detail=detail, path=path)
+            if status >= 500:
+                # The renderer itself broke (a crashed browser, say), not the page: a model
+                # told its page was rejected rewrites markup that was fine. Its detail stays
+                # in the log above: a renderer's own text is no help to a model.
+                raise HtmlRenderError(
+                    f"the HTML renderer failed — this is not a fault in the page; try the"
+                    f" {what} again once"
+                ) from exc
+            raise HtmlRenderError(f"the renderer rejected that page: {detail}") from exc
+        except (httpx.HTTPError, ValueError) as exc:
+            log.warning("htmlrender.unreachable", error=str(exc), path=path)
+            raise HtmlRenderError(f"the HTML renderer could not be reached: {exc}") from exc
+        return body if isinstance(body, dict) else {}
 
 
 def _dim(value: object, fallback: int) -> int:

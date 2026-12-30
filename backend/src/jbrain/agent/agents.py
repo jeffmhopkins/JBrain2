@@ -110,6 +110,8 @@ BRAIN_MAKE_TOOLS = frozenset(
     {
         "canvas",
         "write_document",
+        # The same document, or a page laid out, printed to a PDF in the network-less renderer.
+        "make_pdf",
         "view_images",
         "analyze_image",
         "compare_images",
@@ -437,8 +439,10 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         "plan",
         "update_task",
         "save_report",
-        # A Markdown document as a chat artifact the owner can share or download.
+        # A Markdown document as a chat artifact the owner can share or download, and a PDF of
+        # a report, a document or a laid-out page (agent/pdftools.py).
         "write_document",
+        "make_pdf",
         # Teach the read-aloud voice a word: a picker card of respellings the owner plays and
         # picks from (agent/pronunciationtools.py).
         "pronunciation",
@@ -766,6 +770,7 @@ BUILD_TOOLS: frozenset[str] = frozenset(
         # A bounded pause, to let a video it started finish before it hands back.
         "wait",
         "write_document",
+        "make_pdf",
         "save_file",
         "fetch_image",
         "image_search",

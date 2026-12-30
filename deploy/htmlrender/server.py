@@ -48,6 +48,7 @@ import os
 import re
 import struct
 import time
+from typing import Any
 
 from fastapi import FastAPI, HTTPException
 from playwright.async_api import Browser, async_playwright
@@ -272,6 +273,39 @@ async def _refuse_socket(ws: object) -> None:
     await ws.close()  # type: ignore[attr-defined]
 
 
+async def _block(route: object) -> None:
+    # The container has no egress anyway; this is the second lock, and it also stops a page
+    # hanging on a request that would otherwise time out slowly.
+    url = route.request.url  # type: ignore[attr-defined]
+    if url.startswith(("data:", "blob:", "about:")):
+        await route.continue_()  # type: ignore[attr-defined]
+    else:
+        await route.abort()  # type: ignore[attr-defined]
+
+
+async def _locked_page(context: Any) -> Any:
+    """The one page a render or a print draws, on a context whose every request and socket
+    is refused and whose popups are closed. Routed on the CONTEXT, not the page: a
+    `window.open` or `target=_blank` form post opens a second page (Playwright's Chromium
+    runs without a popup blocker), and a page-scoped route would never see its requests.
+    `route` does not intercept WebSockets; a socket routed here and never connected to a
+    server is answered by Playwright itself, and closing it leaves the page nothing."""
+    await context.route("**/*", _block)
+    await context.route_web_socket(_EVERY_URL, _refuse_socket)
+    page = await context.new_page()
+
+    async def _close_popup(opened: object) -> None:
+        # Nothing a render needs lives in a second page; close it so it can't run on.
+        # Suppressed: a popup that lands after the context closed fails its own close, and
+        # an unretrieved error in this fire-and-forget handler would only be noise.
+        if opened is not page:
+            with contextlib.suppress(Exception):
+                await opened.close()  # type: ignore[attr-defined]
+
+    context.on("page", _close_popup)
+    return page
+
+
 @app.post("/render")
 async def render(body: RenderRequest) -> RenderResponse:
     if len(body.html.encode("utf-8")) > MAX_HTML_BYTES:
@@ -307,33 +341,7 @@ async def _render_in_slot(body: RenderRequest, ceiling: int) -> RenderResponse:
         raise HTTPException(status_code=503, detail="the browser is unavailable") from exc
     clipped = False
     try:
-        async def _block(route: object) -> None:
-            # The container has no egress anyway; this is the second lock, and it also
-            # stops a page hanging on a request that would otherwise time out slowly.
-            url = route.request.url  # type: ignore[attr-defined]
-            if url.startswith(("data:", "blob:", "about:")):
-                await route.continue_()  # type: ignore[attr-defined]
-            else:
-                await route.abort()  # type: ignore[attr-defined]
-
-        # Routed on the CONTEXT, not the page: a `window.open` or `target=_blank` form post
-        # opens a second page (Playwright's Chromium runs without a popup blocker), and a
-        # page-scoped route would never see its requests. `route` does not intercept
-        # WebSockets; a socket routed here and never connected to a server is answered by
-        # Playwright itself, and closing it leaves the page nothing.
-        await context.route("**/*", _block)
-        await context.route_web_socket(_EVERY_URL, _refuse_socket)
-        page = await context.new_page()
-
-        async def _close_popup(opened: object) -> None:
-            # Nothing a render needs lives in a second page; close it so it can't run on.
-            # Suppressed: a popup that lands after the context closed fails its own close,
-            # and an unretrieved error in this fire-and-forget handler would only be noise.
-            if opened is not page:
-                with contextlib.suppress(Exception):
-                    await opened.close()  # type: ignore[attr-defined]
-
-        context.on("page", _close_popup)
+        page = await _locked_page(context)
         await page.set_content(_document(body), wait_until="load", timeout=RENDER_TIMEOUT_MS)
         if body.wait_ms:
             await page.wait_for_timeout(body.wait_ms)
@@ -408,3 +416,91 @@ def _document(body: RenderRequest) -> str:
           "Helvetica Neue", Arial, "Noto Sans", "Liberation Sans", sans-serif,
           "Noto Color Emoji"; }}
 </style></head><body>{body.html}</body></html>"""
+
+
+# Paper a print may be laid out on, by NAME, so nothing a caller sends reaches the print
+# options as a size string.
+PAPERS = {"letter": "Letter", "a4": "A4", "legal": "Legal"}
+# A print's whole output. A long cited report is a few hundred KB; this bounds a page
+# whose inlined pictures or a runaway table would otherwise print thousands of sheets.
+MAX_PDF_BYTES = 25_000_000
+PRINT_TIMEOUT_MS = 30_000
+
+
+class PdfRequest(BaseModel):
+    html: str = Field(min_length=1)
+    paper: str = "letter"
+    landscape: bool = False
+    # The sheet's margin in CSS inches, on every side. The page's own CSS may set more with
+    # an `@page` rule; a caller that wants full bleed sends 0.
+    margin_in: float = Field(default=0.6, ge=0.0, le=2.0)
+
+
+class PdfResponse(BaseModel):
+    pdf_base64: str
+
+
+@app.post("/pdf")
+async def pdf(body: PdfRequest) -> PdfResponse:
+    """Print a page to PDF, under every lock a render has: scripts off, every request and
+    socket refused, popups closed. The ground is white paper with dark ink whatever theme
+    the app wears, since a PDF is printed, mailed and read off the app."""
+    if len(body.html.encode("utf-8")) > MAX_HTML_BYTES:
+        raise HTTPException(status_code=413, detail="html too large")
+    if body.paper not in PAPERS:
+        raise HTTPException(status_code=400, detail=f"paper must be one of: {', '.join(PAPERS)}")
+    async with _slots:
+        return await _print_in_slot(body)
+
+
+async def _print_in_slot(body: PdfRequest) -> PdfResponse:
+    try:
+        browser = await _get_browser()
+        context = await browser.new_context(
+            java_script_enabled=False, locale="en-US", timezone_id="UTC"
+        )
+    except Exception as exc:  # noqa: BLE001 - the renderer's fault, not the page's
+        log.exception("browser unavailable")
+        raise HTTPException(status_code=503, detail="the browser is unavailable") from exc
+    try:
+        page = await _locked_page(context)
+        await page.set_content(
+            _print_document(body.html), wait_until="load", timeout=RENDER_TIMEOUT_MS
+        )
+        margin = f"{body.margin_in}in"
+        data = await page.pdf(
+            format=PAPERS[body.paper],
+            landscape=body.landscape,
+            print_background=True,
+            prefer_css_page_size=True,
+            margin={"top": margin, "bottom": margin, "left": margin, "right": margin},
+            timeout=PRINT_TIMEOUT_MS,
+        )
+    except Exception as exc:  # noqa: BLE001 - a bad page must be a 400, never a 500
+        if not browser.is_connected():
+            log.exception("browser crashed during a print")
+            raise HTTPException(
+                status_code=503, detail="the browser crashed during the print"
+            ) from exc
+        raise HTTPException(status_code=400, detail=f"print failed: {exc}") from exc
+    finally:
+        with contextlib.suppress(Exception):
+            await context.close()
+    if len(data) > MAX_PDF_BYTES:
+        raise HTTPException(status_code=413, detail="that PDF came out too large")
+    return PdfResponse(pdf_base64=base64.b64encode(data).decode("ascii"))
+
+
+def _print_document(html: str) -> str:
+    """The caller's markup on a printed page: the same connection lock as a render, a paper
+    baseline, and the caller's own markup after it so its CSS wins. A whole document
+    (`<html>…`) is placed in the body all the same: Chromium hoists its <style> and drops
+    the duplicate wrapper, and the lock in our head stays first."""
+    return f"""<!doctype html>
+<html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="connect-src 'none'"><style>
+  *, *::before, *::after {{ box-sizing: border-box; }}
+  html, body {{ margin: 0; padding: 0; background: #ffffff; color: #1a1b1e; }}
+  body {{ font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+          "Noto Sans", "Liberation Sans", sans-serif, "Noto Color Emoji"; }}
+</style></head><body>{html}</body></html>"""

@@ -52,11 +52,12 @@ export type Artifact =
       plan?: string;
       by?: string;
     }
-  // An owner upload the browser plays or opens natively.
+  // A file on the box by its chat-attachment id: an owner upload, a file jerv saved from the
+  // web, or a PDF jerv made (`made`). The panel plays it, shows it, or opens a PDF in its viewer.
   | {
       key: string;
       kind: "audio" | "video" | "file";
-      origin: "upload" | "web";
+      origin: "upload" | "web" | "made";
       title: string;
       attachmentId: string;
       plan?: string;
@@ -245,6 +246,20 @@ function fromView(v: ViewPayload): Artifact | null {
       const file = { id, filename: str(d.filename), media_type: str(d.media_type) };
       return fromUpload({ ...file, size_bytes: num(d.size_bytes) }, "web");
     }
+    case "pdf_document": {
+      // make_pdf's file: a chat attachment, keyed as an upload is, but jerv's making.
+      const id = str(d.attachment_id);
+      if (!id) return null;
+      return {
+        key: `att:${id}`,
+        kind: "file",
+        origin: "made",
+        title: firstLine(str(d.title)) || str(d.filename) || "PDF",
+        attachmentId: id,
+        mediaType: "application/pdf",
+        ...(num(d.size_bytes) ? { sizeBytes: num(d.size_bytes) } : {}),
+      };
+    }
     case "widget_card": {
       // One item per widget, whatever number of runs drew it: keyed by the widget, so the
       // newest card stands for them all, and its tile and its open card show the widget's
@@ -368,6 +383,16 @@ export function withShelved(
     .map((a) => fromUpload(a))
     .filter((a) => !held.has(a.key));
   return waiting.length ? [...waiting, ...artifacts] : [...artifacts];
+}
+
+/** A PDF on the box, which the panel opens in its own viewer rather than leaving the app. */
+export function isPdf(a: Artifact): boolean {
+  return pdfAttachment(a) !== null;
+}
+
+/** The chat-attachment id of a PDF on the shelf, or null for anything else. */
+export function pdfAttachment(a: Artifact): string | null {
+  return "mediaType" in a && a.mediaType === "application/pdf" ? a.attachmentId : null;
 }
 
 /** What a plan's steps made, in the shelf's order. */

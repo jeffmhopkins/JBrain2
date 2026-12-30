@@ -19561,6 +19561,178 @@ button.small {
   border-radius: 10px;
 }
 
+/* The app's PDF viewer (agent/PdfViewer.tsx): a bar of page count, zoom and Share / Download
+   over a scroller of the box's page pictures, each held at its sheet's shape before it loads.
+   Unscoped: it opens in the Artifacts panel and, over the chat, in a portal on <body>. */
+.pdfv {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+.pdfv-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pdfv-count {
+  min-width: 56px;
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.pdfv-zoom,
+.pdfv-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.pdfv-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  height: 36px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-micro);
+  text-decoration: none;
+  cursor: pointer;
+}
+.pdfv-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.pdfv-pct {
+  min-width: 52px;
+  font-variant-numeric: tabular-nums;
+}
+.pdfv-note {
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+}
+.pdfv-scroll {
+  overflow: auto;
+  overscroll-behavior: contain;
+  /* One finger scrolls both ways; a pinch is read by the viewer, not the browser. */
+  touch-action: pan-x pan-y;
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.art-viewer .pdfv-scroll {
+  height: calc(100dvh - 200px);
+}
+.pdfv-pages {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 100%;
+  padding: 10px;
+  box-sizing: border-box;
+}
+.pdfv-page {
+  margin: 0;
+  width: 100%;
+  background: #fff;
+  border-radius: 2px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+}
+.pdfv-page img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.pdfv-more,
+.pdfv-error {
+  padding: 12px;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+}
+.pdfv-more a,
+.pdfv-open {
+  color: var(--steel);
+}
+.pdfv-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-decoration: none;
+}
+.pdfv-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+    max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  background: var(--bg);
+  color: var(--text);
+}
+.pdfv-overlay .pdfv {
+  flex: 1;
+}
+.pdfv-overlay .pdfv-scroll {
+  flex: 1;
+}
+.pdfv-overlay-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pdfv-overlay-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+/* The make_pdf card (agent/views/pdfCard.tsx): the document card's head, then the PDF's
+   first page as a sheet that opens the viewer. */
+.fb-shell .tv-pdf-ic {
+  background: var(--rose-tint);
+  color: var(--rose);
+}
+.fb-shell .tv-pdf .tv-doc-act {
+  text-decoration: none;
+}
+.fb-shell .tv-pdf-open {
+  display: block;
+  width: 100%;
+  margin-top: calc(10px * var(--font-scale));
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.fb-shell .tv-pdf-page {
+  display: block;
+  width: 100%;
+  max-height: calc(360px * var(--font-scale));
+  object-fit: cover;
+  object-position: top;
+  border-radius: 6px;
+  background: #fff;
+}
+.fb-shell .tv-pdf-blank {
+  display: block;
+  padding: calc(14px * var(--font-scale));
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--steel);
+  font-size: var(--fs-secondary);
+}
+
 /* Proposal tree (the review-inbox detail; docs/reference/ASSISTANT.md "Staging & approval") */
 .fb-shell .proposal-tree {
   flex: 1;

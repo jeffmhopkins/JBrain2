@@ -2813,7 +2813,8 @@ frames — and `image_set` crops), music (`generated_music`), research reports
 revision replaces the version before it), video analyses (`video_analysis`, which absorbs the upload
 it analyzed), every file the owner attached, and every file jerv kept from the web with
 `save_file` (`saved_file`, keyed `att:<id>` like an upload but captioned *saved from the web*,
-without the owner's mark), and each widget once (`widget_card`, keyed `widget:<id>`, tagged
+without the owner's mark), every PDF jerv made with `make_pdf` (`pdf_document`, keyed `att:<id>`
+too, captioned *made in this chat*), and each widget once (`widget_card`, keyed `widget:<id>`, tagged
 *widget*; owner 2026-12-27: *"the latest output of a widget should also maybe be shown as an
 artifact"*): its tile is the widget's newest picture, read through the card store from
 `chat_widgets.last_image_id`, so every run replaces it rather than adding a tile, and opening it
@@ -2860,7 +2861,9 @@ else its text, else a copy), **Download** (`<title>.md`) and **Copy** buttons (�
 download"*); a track, report, crop set or analysis on its own
 registry card inside the panel (its back chevron returns to the shelf, and a track
 keeps playing as the panel slides away); an uploaded recording in the browser's
-player; any other file in a new tab, as its chat chip does. The panel mounts on its
+player; a **PDF** (made, uploaded or saved; ⟲ owner 2026-12-30: *"We need to allow it, along
+with a native In app view"*) in the panel's own viewer, its tile being its first page as the box
+drew it, tagged *pdf*; any other file in a new tab, as its chat chip does. The panel mounts on its
 first open in a chat, so a shelf nobody looks at fetches no thumbnails.
 
 **Plans** (⟲ owner 2026-12-16: *"Can plans somehow show as artifacts?"*, with its notes and
@@ -5366,6 +5369,33 @@ id; the site's URL is shown only as its host, never as a link or a media source.
 A save jerv makes with `show: false` (a picture or file gathered for a report) carries
 `shelf_only: true` in its data, the `generated_image` card's too: the bubble draws no card for
 it (`isShelfOnly`) and the Artifacts shelf lists it as usual.
+
+A `saved_file` whose type is `application/pdf` draws the `pdf_document` card below instead, so a
+PDF from the web reads in the app's viewer like one jerv made.
+
+### `pdf_document` tool-view
+
+jerv's `make_pdf` (`agent/pdftools.py`) prints a library research report (by id or question, with
+its numbered sources), Markdown, or its own laid-out HTML to a PDF in the `htmlrender` sidecar
+and keeps it as a chat attachment: `{attachment_id, filename, title, media_type, size_bytes,
+pages, paper}`, with `shelf_only` as `saved_file` has it. The card is the document card's head
+row on a rose tile (*PDF · 12 pages · 340 KB*, Download), over the PDF's first page as the box's
+small version (`/chat-attachments/{id}/small/1280`, white paper, cropped to its top 360px). A tap
+opens the **PDF viewer** over the chat (`PdfOverlay`, a portal on `<body>`; Back, Escape or ✕
+close it), the same viewer the Artifacts panel opens in place and an uploaded PDF's chat chip
+opens (Android's browser downloads a PDF rather than showing one, so a link was no viewer).
+
+The viewer (`agent/PdfViewer.tsx`) never ships a PDF engine to the phone: it reads the file's
+layout (`GET /chat-attachments/{id}/pdf` → `{pages, sizes}`, PDF points per page, at most 500
+listed) and shows each page as a picture the box draws with PyMuPDF
+(`/chat-attachments/{id}/pdf/{page}/{1280|2560}`, WebP, immutable, stored by the file's digest
+beside its small versions). Each page is a white sheet held at its own aspect ratio before its
+picture loads, lazily past the first two, on a `--surface-2` well. A bar above reads *3 / 12*
+(the page under the middle of the view), − / fit / + zoom (fit, 150%, 200%, 300%; a pinch zooms
+1–4× about the fingers and a double tap toggles 200%), **Share** (the file to the share sheet,
+else its link copied) and **Download** (`<title>.pdf`). Past 125% the 2560px drawing loads so
+type stays sharp. A file the box can't read (locked, broken, over 200 MB) says why and offers
+*Open it outside the app*; one past 500 pages says it shows the first 500.
 
 ### `deep_research_report` tool-view (build plan `docs/archive/DEEP_RESEARCH_TOOL_PLAN.md`, Wave D3)
 

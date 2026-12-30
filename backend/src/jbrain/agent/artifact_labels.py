@@ -281,6 +281,13 @@ def _from_view(view: dict[str, Any]) -> ChatArtifact | None:
                 domain_code="",
             )
             return replace(_from_upload(info), origin="web")
+        case "pdf_document":
+            # make_pdf's file: a chat attachment, keyed as an upload is, but jerv's making.
+            aid = _str(d.get("attachment_id"))
+            if not aid:
+                return None
+            title = _first_line(_str(d.get("title"))) or _str(d.get("filename")) or "PDF"
+            return ChatArtifact(f"att:{aid}", "file", title, "made")
         case "image_set":
             sid = _str(d.get("source_id"))
             crops = d.get("crops")
