@@ -25,7 +25,7 @@ from jbrain.api.deps import DebugDep, SettingsDep
 from jbrain.api.minecraft import WORLD_JOB_TIMEOUT_S
 from jbrain.config import Settings
 from jbrain.minecraft import bot as mc_bot
-from jbrain.minecraft import botbrain, markers, scans, timelapse, timeline, travel, visited
+from jbrain.minecraft import botbrain, markers, routine, scans, timelapse, timeline, travel, visited
 from jbrain.minecraft import client as mc
 from jbrain.minecraft import textures as mc_textures
 from jbrain.storage import BlobStore
@@ -623,6 +623,54 @@ async def minecraft_bot_goal(body: BotGoalIn, request: Request, _p: DebugDep) ->
         )
     except botbrain.GoalRefused as exc:
         raise HTTPException(exc.status, exc.why) from exc
+
+
+class BotRoutineIn(BaseModel):
+    # A quarter hour (a trial) to the plan's 24.
+    hours: float = Field(ge=0.25, le=routine.HOURS_MAX)
+    alone: bool = False
+
+
+@router.post("/bot/routine", status_code=202)
+async def minecraft_bot_routine_start(
+    body: BotRoutineIn, request: Request, settings: SettingsDep, _p: DebugDep
+) -> dict[str, Any]:
+    """Start the bot's standing routine (§B2b) for `hours`: mine from its home by day, home
+    and put things away at dusk, sleep, and again, every step code and no model call.
+    `alone` lets it work with nobody online; otherwise it pauses until someone is. 409
+    unless the loaded world is the bot's test world, while a goal runs, or when the
+    routine already does."""
+    request.state.debug_detail = f"minecraft bot routine {body.hours}h"
+    await mc_bot.bot_world(settings)
+    try:
+        return await _brain(request).start_routine(body.hours, alone=body.alone)
+    except botbrain.GoalRefused as exc:
+        raise HTTPException(exc.status, exc.why) from exc
+
+
+@router.get("/bot/routine")
+async def minecraft_bot_routine(request: Request, _p: DebugDep) -> dict[str, Any]:
+    """The routine: running or not, the time left, what it's doing, why it last stopped,
+    and its mines, blocks, ores dug and deaths."""
+    request.state.debug_detail = "minecraft bot routine status"
+    return _brain(request).routine.status()
+
+
+@router.delete("/bot/routine")
+async def minecraft_bot_routine_stop(
+    request: Request, settings: SettingsDep, _p: DebugDep
+) -> dict[str, Any]:
+    """Stop the routine and the verb it was running. With none running it touches
+    nothing (the body may be a goal's), unless the routine ended on a bug, which can
+    leave its verb running."""
+    request.state.debug_detail = "minecraft bot routine stop"
+    brain = _brain(request)
+    crashed = brain.routine.stopped_why.startswith("failed:") and not brain.busy()
+    if brain.routine.running() or crashed:
+        brain.routine.cancel()
+        await brain.routine.wait()
+        await botbrain.stop_body(settings)
+    return brain.routine.status()
 
 
 @router.get("/bot/runs")

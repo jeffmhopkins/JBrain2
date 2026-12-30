@@ -1015,8 +1015,30 @@ sleep in a bed at all.
   its spot (picking up the drop), walks back, and answers `reached`. The model has it as
   `bot_mine_to`, and the prompt (v5) says to use it for an ore buried in stone, and lists
   the iron tools, bed and shears.
-  - They're debug verbs for now; the routine (step 3) is what will use them. `shear`,
-    the home record and the routine come next.
+  - They're debug verbs for now; the routine (step 3) is what will use them.
+- **Built, step 3 (the routine, in review):** the standing work loop is ordinary backend
+  code (`jbrain/minecraft/routine.py`) with no model calls: each step it observes, picks one
+  verb by a fixed policy, sends it through the same checks as a debug verb, and learns from
+  the answer. By day it strip mines, each mine from its own site: parallel lanes north and
+  south of the home, 11 blocks apart and alternating east and west of it (a stair dug
+  beside another's digs out its floors, so mines never share a spot). It digs to the iron, coal, gold and diamond
+  ores a mine passes (up to three a mine, with `mine_to`), and goes home with a full pack.
+  From dusk it walks home, puts all but its kit in the chests and sleeps through the night,
+  waiting at home if a player is still up. It takes a pickaxe from a chest (the best first) or
+  crafts a stone one when its own breaks, respawns after a death, and stops (with why) when a verb fails
+  three times in a row, when it has no home, when it can't put things away (the chests full,
+  none, or out of reach), or when its hours run out, home with things put away. An ore past
+  `mine_to`'s reach from the mine's start is never a trip. The observation keeps the
+  bot's tools when it trims a long bag, so the loop never thinks its pickaxe gone.
+  The "work while nobody's on" switch is `alone`: off, it pauses while no player
+  is online. One routine at a time, never beside a goal. The debug API starts it for a
+  quarter hour to 24 hours (`/minecraft/bot/routine`).
+  - A backend restart (an Ops → Update's included) ends a running routine today, so it
+    is started again after one.
+  - Not built yet: the switch and timer kept on the world's slot record (so a restart
+    keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
+    tools, bed and chest from nothing); picking up its own drops after a death; and the
+    model planner (at most 6 an hour and 60 a day) for anything the policy can't do.
 
 ### B2c — Building: the model designs, code places (owner, 2026-12-28)
 

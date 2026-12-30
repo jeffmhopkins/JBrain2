@@ -1,0 +1,402 @@
+"""The bot's standing routine (docs/plans/MINECRAFT_BOT_PLAN.md §B2b, step 3): mine from
+home by day, walk home and put things away before dark, sleep, and again. Code decides
+every step, never the model, so it costs no GPU and runs for hours. Each step is one
+verb through the same wrapper and protected-points send as a goal's (`botbrain.run_verb`).
+
+`decide` is the whole policy, a pure function of the last observation and the routine's
+own small state. `Routine` runs it: one at a time with a goal, for a set number of hours,
+and only while a real player is on unless the owner said it may work alone."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import time
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+import structlog
+
+log = structlog.get_logger(__name__)
+
+# The game's clock: a day is 24,000 ticks; the routine heads home from DUSK and sleeps
+# from NIGHT (a bed works from 12,542) until the morning.
+DAY_TICKS = 24_000
+DUSK = 11_000
+NIGHT = 12_542
+MORNING = 23_460
+# Home is where the bed is: within this, the bot is home.
+HOME_NEAR = 3.0
+# Each mine its own site, in parallel lanes running north and south away from home: a
+# stair spiraled down beside another's digs out its floors, and a tunnel across another's
+# runs into its stair. Lanes are a branch's reach either side apart, with room between,
+# and start this far out so the home's bed and chests are never dug near.
+LANE_STEP = 11
+SITE_OUT = 6
+MINE_LENGTH = 32
+BRANCH_EVERY = 4
+BRANCH_LEN = 4
+# Mines aim for this height (iron is common around it), never more than strip_mine's 48
+# stairs down from where they start.
+MINE_Y = 16
+STAIRS_MAX = 48
+# Buried ores a mine reported, dug to afterward: the ones worth a trip, a few a mine.
+WANTED_ORES = (
+    "iron_ore",
+    "deepslate_iron_ore",
+    "coal_ore",
+    "deepslate_coal_ore",
+    "gold_ore",
+    "deepslate_gold_ore",
+    "diamond_ore",
+    "deepslate_diamond_ore",
+)
+ORE_TRIPS = 3
+# A deposit's failures that every night would repeat (bot.js depositTask).
+CHEST_LASTING = ("needs a chest it placed", "its chest is joined", "the chest's container")
+# The pack's reach for `mine_to` (bot_rules.js MINE_TO_*): an ore past it is refused, so
+# it is never a trip.
+MINE_TO_SIDE = 24
+MINE_TO_DOWN = 48
+MINE_TO_UP = 8
+# A verb that failed this many times in a row stops the routine, rather than loop on it.
+FAILS_MAX = 3
+# How long the runner waits between checks when there's nothing to do (paused, waiting
+# on the night, nobody on).
+IDLE_S = 20.0
+HOURS_MAX = 24
+PICKAXES = ("diamond_pickaxe", "iron_pickaxe", "stone_pickaxe", "wooden_pickaxe")
+
+
+@dataclass
+class State:
+    """What the routine remembers between steps."""
+
+    mines: int = 0
+    stored_tonight: bool = False
+    # Set when a mine came back full: home to put things away before the next one.
+    full: bool = False
+    ores: list[dict[str, Any]] = field(default_factory=list)
+    fails: int = 0
+    last_verb: str = ""
+    # Set when a step can't be done yet (no sleeping with a mob near, players still up):
+    # the runner waits a while before deciding again.
+    pause: bool = False
+    # The mine whose site the bot last walked to: a walk ends near the spot, never on
+    # it, so arriving counts as being there.
+    at_site: int = -1
+    # Set by a putting away, cleared once a dig breaks something: a pack still full
+    # with nothing broken since can't be emptied (all of it kit).
+    emptied: bool = False
+    # Pickaxes asked of the chest since the bot last had one: each is tried once.
+    withdrawn: list[str] = field(default_factory=list)
+    # Set to why when the routine can't go on (the chests are full): it stops.
+    halt: str = ""
+    # The progress the status route shows.
+    blocks: int = 0
+    ores_dug: int = 0
+    deaths: int = 0
+
+
+@dataclass(frozen=True)
+class Step:
+    """One verb to send, or `wait` (nothing to do yet), or `stop` with why."""
+
+    verb: str
+    args: dict[str, Any] = field(default_factory=dict)
+    why: str = ""
+    # For a walk to a dig site: which mine's.
+    site: int | None = None
+    # For a strip mine: where it starts, which its ores' trips are measured from.
+    start: dict[str, Any] | None = None
+
+
+def phase(tick: int) -> str:
+    t = tick % DAY_TICKS
+    if NIGHT <= t < MORNING:
+        return "night"
+    if DUSK <= t < NIGHT:
+        return "dusk"
+    return "day"
+
+
+def _dist(a: dict[str, Any], b: list[int]) -> float:
+    return float(((a["x"] - b[0] - 0.5) ** 2 + (a["z"] - b[2] - 0.5) ** 2) ** 0.5)
+
+
+def mine_dir(n: int) -> str:
+    return ("north", "south")[n % 2]
+
+
+def site(home: list[int], n: int) -> dict[str, int]:
+    """Where mine `n` starts: a lane north then south of home, the lanes alternating
+    east and west of it, further out each pair."""
+    k = n // 2
+    lane = LANE_STEP * ((k + 1) // 2) * (1 if k % 2 else -1)
+    return {"x": home[0] + lane, "z": home[2] + (-SITE_OUT if n % 2 == 0 else SITE_OUT)}
+
+
+def decide(obs: dict[str, Any], st: State, *, winding_down: bool = False) -> Step:
+    """The next step from the last observation. `winding_down`: the timer ran out: home,
+    put things away, then stop."""
+    if st.halt:
+        return Step("stop", why=st.halt)
+    if obs.get("dead"):
+        return Step("respawn")
+    home = (obs.get("home") or {}).get("bed")
+    if not isinstance(home, list) or len(home) != 3:
+        return Step("stop", why="the bot has no home: place it a bed first")
+    pos = obs.get("pos") or {}
+    inv: dict[str, int] = obs.get("inv") or {}
+    tick = int((obs.get("time") or {}).get("tick") or 0)
+    now = phase(tick)
+    at_home = _dist(pos, home) <= HOME_NEAR
+    go_home = Step("go_to", {"x": home[0] + 0.5, "y": home[1], "z": home[2] + 0.5})
+    if winding_down or now != "day" or st.full:
+        if not at_home:
+            return go_home
+        chests = (obs.get("home") or {}).get("chests")
+        # A full pack is put away even when tonight's putting away is done: a mine has
+        # filled it since.
+        if chests and (st.full or not st.stored_tonight):
+            return Step("deposit", {"items": "all_but_kit"})
+        if st.full:
+            return Step("stop", why="the pack is full and the home has no chest")
+        if winding_down:
+            return Step("stop", why="the time is up: home, things put away")
+        if now == "night":
+            return Step("sleep")
+        return Step("wait", why="home for the night; waiting for it to fall")
+    if not any(inv.get(p) for p in PICKAXES):
+        if not at_home:
+            return go_home
+        left = [p for p in PICKAXES if p not in st.withdrawn]
+        if (obs.get("home") or {}).get("chests") and left:
+            return Step("withdraw", {"item": left[0], "count": 1})
+        if inv.get("cobblestone", 0) >= 3 and inv.get("stick", 0) >= 2:
+            return Step("craft", {"item": "stone_pickaxe", "count": 1})
+        return Step("stop", why="no pickaxe, and nothing to make one with")
+    if st.ores:
+        ore = st.ores[0]
+        return Step("mine_to", dict(ore["at"]))
+    start = site(home, st.mines)
+    if st.at_site != st.mines and _dist(pos, [start["x"], 0, start["z"]]) > HOME_NEAR:
+        return Step("go_to", {"x": start["x"] + 0.5, "z": start["z"] + 0.5}, site=st.mines)
+    down = max(0, min(STAIRS_MAX, int(pos["y"]) - MINE_Y))
+    here = {"x": int(pos["x"] // 1), "y": int(pos["y"] // 1), "z": int(pos["z"] // 1)}
+    return Step(
+        "strip_mine",
+        {
+            "dir": mine_dir(st.mines),
+            "down": down,
+            "length": MINE_LENGTH,
+            "branch_every": BRANCH_EVERY,
+            "branch_len": BRANCH_LEN,
+        },
+        start=here,
+    )
+
+
+def _reachable(start: dict[str, Any] | None, at: Any) -> bool:
+    """Whether the pack would plan a `mine_to` to `at` from `start` (its refusals)."""
+    if start is None or not isinstance(at, dict):
+        return False
+    try:
+        dx, dy, dz = (int(at[k]) - start[k] for k in ("x", "y", "z"))
+    except (KeyError, TypeError, ValueError):
+        return False
+    if abs(dx) > MINE_TO_SIDE or abs(dz) > MINE_TO_SIDE or -dy > MINE_TO_DOWN:
+        return False
+    if dy > MINE_TO_UP or dy > abs(dx) + abs(dz):
+        return False
+    return not (dx == 0 and dz == 0 and -2 <= dy <= 1)
+
+
+def learn(step: Step, answer: dict[str, Any], st: State) -> None:
+    """What a verb's outcome changes in the routine's state."""
+    status = answer.get("status")
+    outcome = str(answer.get("outcome") or answer.get("why") or "")
+    st.last_verb = step.verb
+    if status == "done":
+        # A walk to the next site is no progress in itself: mines that keep failing,
+        # each at its own site, still add up.
+        if step.site is None:
+            st.fails = 0
+    elif not (step.verb == "mine_to" and status == "refused") and step.verb != "withdraw":
+        # An ore the pack won't plan a way to is skipped, and a pickaxe the chest hasn't
+        # is the next kind asked for: neither is a fault.
+        st.fails += 1
+    if step.verb == "withdraw":
+        st.withdrawn.append(str(step.args.get("item")))
+    elif step.verb in ("strip_mine", "mine_to", "craft"):
+        st.withdrawn.clear()
+    if step.verb == "go_to" and status == "done":
+        # Any other walk (home, mostly) leaves the site: the next mine walks back to it.
+        st.at_site = step.site if step.site is not None else -1
+    if step.verb in ("strip_mine", "mine_to"):
+        # A working day: tonight's putting away is still to come.
+        st.stored_tonight = False
+    if step.verb == "sleep" and status != "done":
+        # A night with a mob about or players up is waited out, not a fault; a bed that
+        # won't work is one, so it stops in time rather than try all night.
+        if any(w in outcome for w in ("mob", "players", "woken")):
+            st.fails = 0
+        st.pause = True
+    elif step.verb == "respawn" and status == "done":
+        # Back at the bed, its kit restored: any site walk is to start again.
+        st.deaths += 1
+        st.at_site = -1
+    elif step.verb == "deposit":
+        if outcome == "the chest is full":
+            st.halt = "the chests are full: give the home another chest"
+        elif outcome.startswith(CHEST_LASTING):
+            # Its chest out of reach from where the walk home ended, joined to another:
+            # each night would fail the same way.
+            st.halt = f"it can't put things away: {outcome}"
+        elif status != "done" and outcome != "nothing to put away":
+            # A sidecar blip: tried again, and the fail count stops it if it lasts.
+            return
+        st.emptied = True
+        st.stored_tonight = True
+        st.full = False
+    elif step.verb == "sleep" and status == "done":
+        st.stored_tonight = False
+    elif step.verb == "strip_mine":
+        st.mines += 1
+        st.blocks += int(answer.get("broken") or 0)
+        st.emptied = st.emptied and not answer.get("broken")
+        if outcome == "inventory full":
+            if not answer.get("broken") and st.emptied:
+                st.halt = "the pack is full and putting away didn't empty it"
+            st.full = True
+        ores = [
+            o
+            for o in answer.get("ores") or []
+            if o.get("block") in WANTED_ORES and _reachable(step.start, o.get("at"))
+        ]
+        st.ores = ores[:ORE_TRIPS]
+    elif step.verb == "mine_to":
+        if st.ores:
+            st.ores.pop(0)
+        st.blocks += int(answer.get("broken") or 0)
+        st.emptied = st.emptied and not answer.get("broken")
+        if answer.get("reached"):
+            st.ores_dug += 1
+        if outcome == "inventory full":
+            st.full = True
+            st.ores.clear()
+
+
+Send = Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]]
+
+
+class Routine:
+    """Runs `decide` for up to `hours`, one verb at a time. `send` runs one verb to its
+    outcome; `observe` reads the bot; `anyone_on` says whether a real player is online."""
+
+    def __init__(
+        self,
+        send: Send,
+        observe: Callable[[], Awaitable[dict[str, Any]]],
+        anyone_on: Callable[[], Awaitable[bool]],
+        *,
+        clock: Callable[[], float] = time.time,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    ) -> None:
+        self._send = send
+        self._observe = observe
+        self._anyone_on = anyone_on
+        self._clock = clock
+        self._sleep = sleep
+        self.task: asyncio.Task[None] | None = None
+        self.state = State()
+        self.until: float | None = None
+        self.alone = False
+        self.stopped_why = ""
+        self.doing = ""
+
+    def running(self) -> bool:
+        return self.task is not None and not self.task.done()
+
+    def start(self, hours: float, *, alone: bool) -> None:
+        if self.running():
+            raise RuntimeError("the routine is already running")
+        if not 0 < hours <= HOURS_MAX:
+            raise ValueError(f"hours is more than 0 and at most {HOURS_MAX}")
+        self.state = State()
+        self.until = self._clock() + hours * 3600
+        self.alone = alone
+        self.stopped_why = ""
+        self.task = asyncio.create_task(self._run())
+
+    def cancel(self) -> None:
+        if self.task is not None:
+            self.task.cancel()
+
+    async def wait(self) -> None:
+        if self.task is not None:
+            with contextlib.suppress(asyncio.CancelledError):
+                await self.task
+
+    def status(self) -> dict[str, Any]:
+        st = self.state
+        left = max(0.0, (self.until or 0) - self._clock()) if self.running() else 0.0
+        return {
+            "running": self.running(),
+            "alone": self.alone,
+            "left_s": round(left),
+            "doing": self.doing,
+            "stopped": self.stopped_why,
+            "mines": st.mines,
+            "blocks": st.blocks,
+            "ores_dug": st.ores_dug,
+            "deaths": st.deaths,
+        }
+
+    async def _run(self) -> None:
+        try:
+            self.stopped_why = await self._loop()
+        except asyncio.CancelledError:
+            self.stopped_why = "stopped"
+            raise
+        except Exception as exc:  # A bug must end the routine, not loop it.
+            log.exception("minecraft.routine_failed")
+            self.stopped_why = f"failed: {exc!r}"[:200]
+        finally:
+            self.doing = ""
+
+    async def _loop(self) -> str:
+        unseen = 0
+        while True:
+            over = self._clock() >= (self.until or 0)
+            if not self.alone and not await self._anyone_on() and not over:
+                self.doing = "paused: nobody is on"
+                await self._sleep(IDLE_S)
+                continue
+            obs = await self._observe()
+            if "unseen" in obs:
+                # The sidecar didn't answer (restarting, another world loaded): try again
+                # a little, then stop with its reason.
+                unseen += 1
+                if unseen >= FAILS_MAX:
+                    return f"observe failed {FAILS_MAX} times: {obs['unseen']}"
+                await self._sleep(IDLE_S)
+                continue
+            unseen = 0
+            step = decide(obs, self.state, winding_down=over)
+            if step.verb == "stop":
+                return step.why
+            if step.verb == "wait":
+                self.doing = step.why
+                await self._sleep(IDLE_S)
+                continue
+            self.doing = step.verb
+            answer = await self._send(step.verb, step.args)
+            learn(step, answer, self.state)
+            if self.state.pause:
+                self.state.pause = False
+                await self._sleep(IDLE_S)
+            if self.state.fails >= FAILS_MAX:
+                why = answer.get("outcome") or answer.get("why") or answer.get("status")
+                return f"{step.verb} failed {FAILS_MAX} times: {why}"

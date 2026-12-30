@@ -1265,6 +1265,7 @@ export const isBed = (id) => /(^|_)bed$/.test(bare(id));
 // ---- the kit and the chests (B2b) -----------------------------------------------------
 
 const KIT_TOOLS = ["pickaxe", "axe", "shovel", "sword"];
+const isTool = (id) => KIT_TOOLS.some((k) => bare(id).endsWith(`_${k}`)) || bare(id) === "shears";
 
 /** The slots the bot keeps on a deposit of all but its kit: the best of each tool kind,
  * its food and torches. `items` is [{slot, typeId}]. */
@@ -1505,7 +1506,12 @@ export const observation = (o) => {
   const trims = [
     () => obs.mobs.length > 4 && obs.mobs.pop(),
     () => obs.players.length > 4 && obs.players.pop(),
-    () => Object.keys(obs.inv).length > 8 && delete obs.inv[Object.entries(obs.inv).sort((a, b) => a[1] - b[1])[0][0]],
+    // Tools last: a single pickaxe is the rarest stack, and a loop that reads the bag
+    // must not think it has none.
+    () => {
+      const rare = Object.entries(obs.inv).filter(([id]) => !isTool(id)).sort((a, b) => a[1] - b[1]);
+      return Object.keys(obs.inv).length > 8 && rare.length > 0 && delete obs.inv[rare[0][0]];
+    },
     () => obs.mobs.length > 0 && obs.mobs.pop(),
     () => obs.players.length > 0 && obs.players.pop(),
     () => Object.keys(obs.blocks).length > 0 && delete obs.blocks[Object.keys(obs.blocks).at(-1)],

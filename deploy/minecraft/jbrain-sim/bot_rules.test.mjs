@@ -402,7 +402,10 @@ test("an observation is structured, marks player-written text, and stays under i
   });
   const many = {
     pos: { x: 0, y: 0, z: 0 }, dim: "x", health: 1,
-    items: Array.from({ length: 300 }, (_, i) => ({ typeId: `minecraft:item_${i}`, amount: (i % 7) + 1 })),
+    items: [
+      ...Array.from({ length: 300 }, (_, i) => ({ typeId: `minecraft:item_${i}`, amount: (i % 7) + 1 })),
+      { typeId: "minecraft:stone_pickaxe", amount: 1 },
+    ],
     mobs: Array.from({ length: 50 }, (_, i) => ({ typeId: "minecraft:zombie", d: i, nameTag: "x".repeat(200) })),
     players: Array.from({ length: 30 }, (_, i) => ({ name: `P${i}`, d: i })),
     blocks: Object.fromEntries(r.NOTABLE_KINDS.map((k) => [k, [1, 2, 3]])),
@@ -410,6 +413,8 @@ test("an observation is structured, marks player-written text, and stays under i
   const big = r.observation(many);
   assert.ok(JSON.stringify(big).length <= r.OBS_MAX);
   assert.equal(big.cut, true);
+  // The rarest stack, but a tool: it outlasts the other stacks' trim.
+  assert.equal(big.inv.stone_pickaxe, 1);
   assert.equal(big.mobs[0]?.tag?.untrusted?.length ?? 0, big.mobs.length ? 32 : 0);
 });
 
