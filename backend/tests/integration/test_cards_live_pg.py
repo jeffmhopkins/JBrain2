@@ -43,8 +43,8 @@ async def test_a_scan_s_thinking_streams_step_by_step_and_ends_with_the_scan(
 ) -> None:
     maker = async_sessionmaker(engine, expire_on_commit=False)
     repo = CardStackRepo(maker)
-    stack = await repo.create(OWNER, title="t", source_kind="photos", source_sha256s=[])
-    other = await repo.create(OWNER, title="o", source_kind="photos", source_sha256s=[])
+    stack = await repo.create(OWNER, title="t", source_kind="photos", source_sha256s=["a" * 64])
+    other = await repo.create(OWNER, title="o", source_kind="photos", source_sha256s=["a" * 64])
     # A new stack starts scanning.
     assert stack.status == other.status == "scanning"
     hub = live.LiveHub(engine)
