@@ -113,6 +113,65 @@ describe("PuppetsScreen", () => {
     expect(screen.queryByText("New")).toBeNull();
   });
 
+  it("redraws the shown puppet with a change, keeping the first version", async () => {
+    const first = puppet("5e1f0c2a-0000-4000-8000-000000000001", "Baylor", {
+      key: "pone",
+      kept: false,
+    });
+    const second = puppet("5e1f0c2a-0000-4000-8000-000000000002", "Baylor", {
+      key: "ptwo",
+      kept: false,
+      prompt: "the collar looks funny",
+    });
+    const third = puppet("5e1f0c2a-0000-4000-8000-000000000003", "Baylor", {
+      key: "pthree",
+      kept: false,
+      prompt: "the collar looks funny",
+    });
+    const generate = vi
+      .spyOn(api, "puppetGenerate")
+      .mockResolvedValueOnce(job({ status: "done", puppet: first }))
+      .mockResolvedValueOnce(job({ status: "done", puppet: second }))
+      .mockResolvedValueOnce(job({ status: "done", puppet: third }));
+    const del = vi.spyOn(api, "puppetDelete").mockResolvedValue(undefined);
+    render(<PuppetsScreen />);
+    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    fireEvent.change(screen.getByLabelText("Describe a new puppet"), {
+      target: { value: "a black lab" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Generate/ }));
+    await screen.findByText("Baylor", { selector: ".pup-name" });
+
+    const box = screen.getByLabelText("What should change about Baylor");
+    fireEvent.change(box, { target: { value: " the collar looks funny " } });
+    fireEvent.click(screen.getByRole("button", { name: /^Change$/ }));
+    await waitFor(() => expect(document.querySelector("#ptwo-mouth")).not.toBeNull());
+    expect(generate).toHaveBeenLastCalledWith("the collar looks funny", first.id);
+    // The first version stays a draft to go back to; the box clears for the next change.
+    expect(del).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("What should change about Baylor")).toHaveValue("");
+
+    // Try again on the second version redoes the change on the first, not a fresh drawing.
+    fireEvent.click(screen.getByRole("button", { name: /Try again/ }));
+    await waitFor(() => expect(document.querySelector("#pthree-mouth")).not.toBeNull());
+    expect(generate).toHaveBeenLastCalledWith("the collar looks funny", first.id);
+    expect(del).toHaveBeenCalledWith(second.id);
+  });
+
+  it("a change to a saved puppet starts from it", async () => {
+    const generate = vi.spyOn(api, "puppetGenerate").mockResolvedValue(job());
+    vi.spyOn(api, "puppetJob").mockResolvedValue(job());
+    render(<PuppetsScreen />);
+    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    fireEvent.change(screen.getByLabelText("What should change about Tinker Tom"), {
+      target: { value: "a red bow tie" },
+    });
+    fireEvent.submit(screen.getByLabelText("What should change about Tinker Tom"));
+    await waitFor(() => expect(generate).toHaveBeenCalledWith("a red bow tie", "tom"));
+    // Busy while it draws: no second change can start.
+    expect(screen.queryByLabelText("What should change about Tinker Tom")).toBeNull();
+  });
+
   it("Try again throws away the drawing it was showing", async () => {
     const first = puppet("5e1f0c2a-0000-4000-8000-000000000001", "One", {
       key: "pone",

@@ -1,12 +1,21 @@
 // Puppets — the talking presenters a video can put on screen (docs/plans/PUPPETS_PLAN.md P3,
 // mock docs/mocks/puppets/e-generate). One screen: the puppet on top, a box to say what new
 // one you want, then Keep or Try again. Under the puppet, a line to make it say, so how a
-// puppet talks is checked here before a video spends minutes rendering it.
+// puppet talks is checked here before a video spends minutes rendering it, and a line to say
+// what to change, which redraws that puppet as a second version.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, type Puppet, type PuppetJob, type PuppetSaid, api } from "../api/client";
 import { Sheet } from "../components/Sheet";
-import { CheckIcon, LockIcon, PlayIcon, RefreshIcon, StopIcon, ZapIcon } from "../components/icons";
+import {
+  CheckIcon,
+  LockIcon,
+  PencilIcon,
+  PlayIcon,
+  RefreshIcon,
+  StopIcon,
+  ZapIcon,
+} from "../components/icons";
 import { PuppetStage, Thumb } from "../puppets/PuppetStage";
 import "./puppets.css";
 
@@ -16,6 +25,7 @@ const HOLD_MS = 500;
 const POLL_MISSES = 8;
 const HOLD_SLOP_PX = 10;
 const SAY_MAX = 300;
+const CHANGE_MAX = 500;
 
 function errorText(err: unknown, fallback: string): string {
   if (err instanceof ApiError && err.status === 503)
@@ -31,6 +41,10 @@ export function PuppetsScreen() {
   const [current, setCurrent] = useState<Puppet | null>(null);
   // A drawing not kept yet: it shows with New, Keep and Try again until one is tapped.
   const [fresh, setFresh] = useState<Puppet | null>(null);
+  // The puppet a shown drawing was redrawn from, so Try again redoes that change on it
+  // rather than drawing the change's words as a puppet of their own.
+  const [freshFrom, setFreshFrom] = useState<string | null>(null);
+  const [change, setChange] = useState("");
   const [prompt, setPrompt] = useState("");
   const [drawing, setDrawing] = useState(false);
   const [line, setLine] = useState("");
@@ -94,12 +108,17 @@ export function PuppetsScreen() {
   function pick(p: Puppet) {
     stop();
     setFresh(null);
+    setFreshFrom(null);
     setCurrent(p);
   }
 
   /** Watch one drawing to its end. A poll that fails is tried again (a phone waking up, a
    *  blip on the wire); only the box saying the job is gone ends the watch early. */
-  async function follow(started: PuppetJob, discard: Puppet | null = null) {
+  async function follow(
+    started: PuppetJob,
+    discard: Puppet | null = null,
+    from: string | null = null,
+  ) {
     // One watch per drawing: the mount's pick-up and a Generate tapped as the screen opened
     // can both find the same running job.
     if (following.current === started.job_id) return;
@@ -136,6 +155,7 @@ export function PuppetsScreen() {
       }
       const made = job.puppet;
       setFresh(made);
+      setFreshFrom(from);
       setDrafts((list) => [made, ...list.filter((d) => d.id !== made.id && d.id !== discard?.id)]);
       // Try again replaces the drawing it was shown instead of piling up unkept drafts.
       if (discard) void api.puppetDelete(discard.id).catch(() => undefined);
@@ -147,17 +167,20 @@ export function PuppetsScreen() {
     }
   }
 
-  async function generate(words: string) {
+  /** Draw a puppet from the words, or with `from`, redraw that puppet with the words as the
+   *  change. `replace` throws away the unkept drawing on the stage once the new one lands
+   *  (Try again); a change keeps it in the drafts, so a worse second version loses nothing. */
+  async function generate(words: string, from: string | null = null, replace = true) {
     const trimmed = words.trim();
     if (!trimmed || drawing) return;
     stop();
     setError(null);
     // Busy from the tap, not from the box's answer, so a second tap can't start a second.
     setDrawing(true);
-    const discard = fresh;
+    const discard = replace ? fresh : null;
     let job: PuppetJob;
     try {
-      job = await api.puppetGenerate(trimmed);
+      job = from ? await api.puppetGenerate(trimmed, from) : await api.puppetGenerate(trimmed);
     } catch (err) {
       if (alive.current) {
         // A refusal while another drawing is being watched leaves that one busy.
@@ -166,7 +189,14 @@ export function PuppetsScreen() {
       }
       return;
     }
-    if (alive.current) await follow(job, discard?.kept ? null : discard);
+    if (alive.current) await follow(job, discard?.kept ? null : discard, from);
+  }
+
+  async function redraw() {
+    if (!shown || !change.trim()) return;
+    const words = change;
+    await generate(words, shown.id, false);
+    if (alive.current) setChange((c) => (c === words ? "" : c));
   }
 
   async function keep() {
@@ -184,6 +214,7 @@ export function PuppetsScreen() {
       setDrafts((list) => list.filter((d) => d.id !== kept.id));
       setCurrent(kept);
       setFresh(null);
+      setFreshFrom(null);
     } catch (err) {
       if (alive.current) setError(errorText(err, "That puppet wasn't saved."));
     } finally {
@@ -383,12 +414,35 @@ export function PuppetsScreen() {
             type="button"
             className="pup-ghost"
             disabled={keeping}
-            onClick={() => void generate(fresh.prompt || prompt)}
+            onClick={() => void generate(fresh.prompt || prompt, freshFrom)}
           >
             <RefreshIcon size={18} />
             Try again
           </button>
         </div>
+      )}
+
+      {shown && !drawing && (
+        <form
+          className="pup-say pup-change"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void redraw();
+          }}
+        >
+          <input
+            type="text"
+            value={change}
+            maxLength={CHANGE_MAX}
+            placeholder={`What should change? "The collar looks funny"`}
+            aria-label={`What should change about ${shown.name}`}
+            onChange={(e) => setChange(e.target.value)}
+          />
+          <button type="submit" className="pup-ghost" disabled={!change.trim()}>
+            <PencilIcon size={16} />
+            Change
+          </button>
+        </form>
       )}
 
       {error && (
@@ -427,6 +481,7 @@ export function PuppetsScreen() {
                 onClick={() => {
                   stop();
                   setFresh(p);
+                  setFreshFrom(null);
                   setPrompt((w) => w || p.prompt);
                 }}
               >
