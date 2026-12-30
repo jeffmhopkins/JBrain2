@@ -1,6 +1,6 @@
 # Talking puppets — build plan
 
-> **Status:** In progress · **Last verified:** 2026-12-30 (picture mode is clay with painted mouth shapes) · **Waves:** P0✅ P1✅ P2🟡 P3✅ P4🟡
+> **Status:** In progress · **Last verified:** 2026-12-30 (picture mode is clay with painted mouth shapes, cut out by a model) · **Waves:** P0✅ P1✅ P2🟡 P3✅ P4🟡
 
 The owner wants a character that speaks the owner's narration in the videos Jerv makes, and asked
 for a puppet look over a lifelike talking head (2026-12-29: "a puppet might be the best
@@ -157,8 +157,15 @@ out as noise, so he spoke 44% of a line at rest. Rhubarb laid vowels over pauses
 service now turns a cue that is mostly silence into a rest. Wide-grown patches carried each
 edit's redrawn beard and mustache, which boiled on every swap; patches now hug the lips. The
 backdrop is cut away so a painted puppet presents over a page's corner with the page around
-it. The painting is moved onto a flat green screen by its own edit (magenta for a mostly green
-character), so the screen never recolors the character. The screen is filled from the edges
+it. The speech service's cutout model (BiRefNet-lite, `POST /matte`, about 10 s on the CPU) says
+how much of each pixel is the character, and that coverage enters the rig as one gray picture
+masking the head: a real soft edge with no screen, so no screen color creeps into the rim (owner,
+2026-12-30: "Were getting green fringe still.... Is the a better way?"; a dark backdrop was ruled
+out because it disappears into black hair and hats). The rig fence allows that one picture in a
+mask only when the mask is that picture alone and one part uses it. On a box without the model,
+or when its cutout keeps no face-sized share, the older way runs: the painting is moved onto a
+flat green screen by its own edit (magenta for a mostly green character), so the screen never
+recolors the character. The screen is filled from the edges
 on a 256-px copy, and the outline that leaves is smoothed (a median drops notches, a mean
 rounds steps). Backdrop left inside it, beside a neck, is cut back out as even-odd holes, and
 the rig masks its pictures with that outline through a small blur, so the edge is soft. The screen's

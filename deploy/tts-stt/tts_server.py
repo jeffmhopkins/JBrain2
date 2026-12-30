@@ -643,6 +643,7 @@ def tts_health() -> dict[str, Any]:
             "extra_threads": KOKORO_THREADS,
         },
         "tagger_available": _tagger_available(),
+        "matte_available": matte_available(),
         "voiceprint_available": voiceprint is not None and voiceprint.available(),
         **stt_parakeet.health(),
         **stt_live.health(),
@@ -1187,6 +1188,83 @@ def _rest_on_silence(cues: list[dict[str, Any]], wav: bytes) -> list[dict[str, A
     return cues
 
 
+# BiRefNet-lite (MIT, onnx-community/BiRefNet_lite-ONNX), baked at /opt/birefnet by
+# Dockerfile.tts-stt: a painted puppet's face in, how much of each pixel is the character out.
+# It replaced cutting the face off a painted green screen, whose color always crept into the rim
+# (owner, 2026-12-30: "Were getting green fringe still.... Is the a better way?"). The api
+# resizes, so this side takes and gives raw bytes and needs no image library: MATTE_SIDE² RGB in,
+# MATTE_SIDE² 0-255 coverage out. About 10 s on four CPU threads, once per puppet.
+BIREFNET = Path(os.environ.get("BRAIN_BIREFNET", "/opt/birefnet/model.onnx"))
+MATTE_SIDE = 1024
+MATTE_THREADS = 4
+MATTE_LOCK_WAIT_S = 60
+# ImageNet's mean and spread, which the model was trained on.
+MATTE_MEAN = (0.485, 0.456, 0.406)
+MATTE_STD = (0.229, 0.224, 0.225)
+_matte_holder: list[Any] = []
+_matte_load_lock = threading.Lock()
+_matte_lock = threading.Lock()
+
+
+def matte_available() -> bool:
+    return BIREFNET.is_file()
+
+
+def _load_matte() -> Any:
+    if not _matte_holder:
+        with _matte_load_lock:
+            if not _matte_holder:
+                loaded: Any = None
+                if matte_available():
+                    try:
+                        import onnxruntime as ort
+
+                        opts = ort.SessionOptions()
+                        opts.intra_op_num_threads = MATTE_THREADS
+                        loaded = ort.InferenceSession(
+                            str(BIREFNET), opts, providers=["CPUExecutionProvider"]
+                        )
+                    except Exception as exc:  # noqa: BLE001 — a bad model must not take TTS down
+                        print(f"[matte] cutout model failed to load: {exc}", file=sys.stderr)
+                _matte_holder.append(loaded)
+    return _matte_holder[0]
+
+
+def _matte_run(session: Any, rgb: bytes) -> bytes:
+    import numpy as np
+
+    x = np.frombuffer(rgb, np.uint8).reshape(MATTE_SIDE, MATTE_SIDE, 3).astype("float32") / 255
+    x = (x - np.asarray(MATTE_MEAN, "float32")) / np.asarray(MATTE_STD, "float32")
+    out = session.run(None, {session.get_inputs()[0].name: x.transpose(2, 0, 1)[None]})[0]
+    y = out.reshape(MATTE_SIDE, MATTE_SIDE)
+    # The export ends on logits, not coverage.
+    y = 1 / (1 + np.exp(-y))
+    return (y * 255 + 0.5).clip(0, 255).astype(np.uint8).tobytes()
+
+
+def matte(rgb: bytes) -> bytes | None:
+    """The coverage of a MATTE_SIDE² RGB picture, one byte a pixel, or None when the model is
+    not baked, is busy past the wait, or fails."""
+    if len(rgb) != MATTE_SIDE * MATTE_SIDE * 3:
+        return None
+    session = _load_matte()
+    if session is None:
+        return None
+    if not _matte_lock.acquire(timeout=MATTE_LOCK_WAIT_S):
+        print("[matte] cutout busy; refused", file=sys.stderr)
+        return None
+    try:
+        started = time.monotonic()
+        out = _matte_run(session, rgb)
+        print(f"[matte] cut out in {time.monotonic() - started:.1f}s", file=sys.stderr)
+        return out
+    except Exception as exc:  # noqa: BLE001 — a failed cutout is a 503, never a dead server
+        print(f"[matte] cutout failed: {exc}", file=sys.stderr)
+        return None
+    finally:
+        _matte_lock.release()
+
+
 def multipart_file(content_type: str, body: bytes) -> bytes | None:
     """The `file` part of a multipart/form-data body, or None. The stdlib `cgi` module is gone
     (3.13), so the MIME parser reads the form, as it reads any multipart message."""
@@ -1290,6 +1368,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.split("?", 1)[0] == "/tag":
             self._tag()
             return
+        if self.path.split("?", 1)[0] == "/matte":
+            self._matte()
+            return
         if self.path.split("?", 1)[0] == "/voiceprint":
             self._voiceprint()
             return
@@ -1366,6 +1447,23 @@ class Handler(BaseHTTPRequestHandler):
             self._send(503, b"tagger unavailable", "text/plain")
             return
         self._send(200, json.dumps({"tags": tags}).encode(), "application/json")
+
+    def _matte(self) -> None:
+        """A puppet face's cutout: MATTE_SIDE² raw RGB bytes in, as many coverage bytes out.
+        400 for any other size, 503 when the model is not baked or failed."""
+        try:
+            n = int(self.headers.get("Content-Length", 0))
+        except ValueError:
+            n = -1
+        if n != MATTE_SIDE * MATTE_SIDE * 3:
+            self.close_connection = True
+            self._send(400, b"send a 1024x1024 RGB picture", "text/plain")
+            return
+        out = matte(self.rfile.read(n))
+        if out is None:
+            self._send(503, b"cutout unavailable", "text/plain")
+            return
+        self._send(200, out, "application/octet-stream")
 
     def _voiceprint(self) -> None:
         """A WAV clip's voiceprint: `{"voiceprint": [512 floats], "seconds": s}`. 422 for a clip

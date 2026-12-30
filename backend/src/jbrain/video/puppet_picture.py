@@ -31,6 +31,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
+import httpx
 import structlog
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageStat
 
@@ -148,6 +149,12 @@ GROW = 9
 SHAPE_MIN_PX = 40
 # A mouth shape's picture is small, and seven of them sit in the rig with the face.
 PATCH_BYTES = 8_000
+# The speech service's cutout model (BiRefNet-lite, tts_server.py /matte) works at this size
+# and takes about 10 s; the wait covers a second face queued behind it. Its coverage enters the
+# rig as one gray picture, a mask over the head, and is stepped down in size to fit.
+MATTE_SIDE = 1024
+MATTE_TIMEOUT_S = 120.0
+MATTE_BYTES = 16_000
 MOUTH_ASK = (
     "Where is the character's mouth? Answer only with JSON like"
     ' [{"bbox_2d": [x1, y1, x2, y2], "label": "mouth"}].'
@@ -564,6 +571,59 @@ def _near(a: tuple[int, ...], b: tuple[int, ...], limit: int) -> bool:
     return sum(abs(p - q) for p, q in zip(a, b, strict=True)) <= limit
 
 
+Cutout = Callable[[Image.Image], Awaitable[Image.Image | None]]
+
+
+def cutout_fetcher(tts_url: str) -> Cutout:
+    """The speech service's cutout as a call: a face in, its coverage at SIDE out, or None when
+    the service has no cutout model, is busy or can't be reached."""
+    base = tts_url.rstrip("/")
+
+    async def cut(face: Image.Image) -> Image.Image | None:
+        size = (MATTE_SIDE, MATTE_SIDE)
+        rgb = face.convert("RGB").resize(size, Image.Resampling.BILINEAR).tobytes()
+        try:
+            async with httpx.AsyncClient(timeout=MATTE_TIMEOUT_S) as http:
+                resp = await http.post(
+                    f"{base}/matte",
+                    content=rgb,
+                    headers={"Content-Type": "application/octet-stream"},
+                )
+        except httpx.HTTPError as exc:
+            log.info("puppet.no_cutout", error=type(exc).__name__)
+            return None
+        if resp.status_code != 200 or len(resp.content) != MATTE_SIDE * MATTE_SIDE:
+            log.info("puppet.no_cutout", status=resp.status_code)
+            return None
+        matte = Image.frombytes("L", size, resp.content)
+        return matte.resize((SIDE, SIDE), Image.Resampling.LANCZOS)
+
+    return cut
+
+
+def usable_matte(matte: Image.Image) -> bool:
+    """Whether the cutout kept a character: a share of the picture the size a face takes, not
+    nothing and not everything."""
+    small = matte.convert("L").resize((64, 64), Image.Resampling.BILINEAR)
+    kept = sum(1 for v in small.tobytes() if v >= 128) / (64 * 64)
+    return CUT_SHARE[0] <= kept <= CUT_SHARE[1]
+
+
+def _png(matte: Image.Image, budget: int = MATTE_BYTES) -> str:
+    """The cutout as a gray PNG, smaller in pixels until it fits: the rig draws it at SIDE, and
+    an edge drawn up from fewer pixels only softens."""
+    data = b""
+    for side in (SIDE, SIDE * 3 // 4, SIDE // 2, SIDE // 4):
+        out = io.BytesIO()
+        matte.convert("L").resize((side, side), Image.Resampling.LANCZOS).save(
+            out, format="PNG", optimize=True
+        )
+        data = out.getvalue()
+        if len(data) <= budget:
+            break
+    return base64.b64encode(data).decode()
+
+
 def build_rig(
     face: Image.Image,
     closed: Image.Image,
@@ -571,25 +631,33 @@ def build_rig(
     area: Box,
     shapes: dict[str, Image.Image],
     cut: str | None = None,
+    matte: Image.Image | None = None,
 ) -> str:
     """The rig around the pictures, sanitized like any other: the face, each eye's closed
     patch and each mouth shape's patch over it, hidden until the driver shows them, all
-    clipped to the `cut` outline when there is one. The mouth rect is the area the shapes
-    change, kept because every rig carries one."""
+    masked by the `matte` cutout when there is one, else clipped to the `cut` outline when
+    there is one. The mouth rect is the area the shapes change, kept because every rig
+    carries one."""
     eye_boxes = [
         Box(max(0, b.x1 - 12), max(0, b.y1 - 12), min(SIDE, b.x2 + 12), min(SIDE, b.y2 + 12))
         for b in eyes
     ]
     parts = _cut(closed, eye_boxes[0], "eye-l") + _cut(closed, eye_boxes[1], "eye-r")
     parts += "".join(_cut(img, area, f"mouth-{name}") for name, img in shapes.items())
-    defs = (
-        f'<defs><filter id="soft"><feGaussianBlur stdDeviation="{CUT_SOFT}"/></filter>'
-        f'<mask id="cut"><path d="{cut}" fill="#fff" fill-rule="evenodd"'
-        ' filter="url(#soft)"/></mask></defs>'
-        if cut
-        else ""
-    )
-    clip = ' mask="url(#cut)"' if cut else ""
+    if matte is not None:
+        defs = (
+            f'<defs><mask id="cut"><image href="data:image/png;base64,{_png(matte)}" x="0"'
+            f' y="{TOP}" width="{SIDE}" height="{SIDE}"/></mask></defs>'
+        )
+    elif cut:
+        defs = (
+            f'<defs><filter id="soft"><feGaussianBlur stdDeviation="{CUT_SOFT}"/></filter>'
+            f'<mask id="cut"><path d="{cut}" fill="#fff" fill-rule="evenodd"'
+            ' filter="url(#soft)"/></mask></defs>'
+        )
+    else:
+        defs = ""
+    clip = ' mask="url(#cut)"' if defs else ""
     svg = (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {SIDE} {VIEW_H}">{defs}'
         f'<g id="head"{clip}><image href="data:image/jpeg;base64,{_jpeg(face)}" x="0" y="{TOP}"'
@@ -693,6 +761,7 @@ async def paint(
     say: Callable[[str], Awaitable[None]],
     seed: int | None = None,
     local_only: bool = True,
+    cutout: Cutout | None = None,
 ) -> puppets.Puppet:
     """A clay puppet of the subject in `words`, saying each step as it starts. The words
     name who or what it is; the style is fixed (owner, 2026-12-30: "Need a way to give
@@ -704,11 +773,19 @@ async def paint(
     png, *_ = await render.render_generate(
         prompt=f"{subject}, {STYLE}. {FRAMING}", aspect="square", resolution="medium", seed=seed
     )
-    color = SCREENS[1] if greenish(square(png)) else SCREENS[0]
-    await say(f"Putting it on a {color} screen to cut out…\n")
-    png, *_ = await render.render_edit(
-        prompt=SCREEN.format(color=color), source_bytes=png, resolution="medium", seed=seed
-    )
+    matte = None
+    if cutout is not None:
+        await say("Taking the background off…\n")
+        matte = await cutout(square(png))
+        if matte is not None and not usable_matte(matte):
+            matte = None
+    if matte is None:
+        # No cutout model, or it kept nothing like a face: the older way, a painted screen.
+        color = SCREENS[1] if greenish(square(png)) else SCREENS[0]
+        await say(f"Putting it on a {color} screen to cut out…\n")
+        png, *_ = await render.render_edit(
+            prompt=SCREEN.format(color=color), source_bytes=png, resolution="medium", seed=seed
+        )
     face = square(png)
 
     async def edit(prompt: str, again: int = 0) -> Image.Image:
@@ -756,10 +833,14 @@ async def paint(
     if not shapes:
         raise PaintError("The image model didn't open the mouth in any of its edits; try again.")
     try:
-        # The despilled face is only the picture shown; every comparison above used the face
-        # as the edits saw it, so a changed rim is never read as a moved eye or mouth.
-        shown = despill(face)
-        rig = build_rig(shown, eyes_patch(shown, blink, eyes), eyes, area, shapes, outline(face))
+        # A screened face is despilled only for the picture shown; every comparison above
+        # used the face as the edits saw it, so a changed rim is never read as a moved eye.
+        if matte is not None:
+            rig = build_rig(face, eyes_patch(face, blink, eyes), eyes, area, shapes, matte=matte)
+        else:
+            shown = despill(face)
+            closed = eyes_patch(shown, blink, eyes)
+            rig = build_rig(shown, closed, eyes, area, shapes, outline(face))
     except puppets.RigError as exc:
         raise PaintError(f"The painting could not be made into a puppet: {exc}") from None
     return puppets.Puppet(

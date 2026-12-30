@@ -220,6 +220,50 @@ for name, sha in want.items():
         raise SystemExit(f"[ced] giving up on {name}")
 PY
 
+# BiRefNet-lite, the cutout model for painted puppets (onnx-community/BiRefNet_lite-ONNX, MIT):
+# 224 MB of ONNX that says how much of each pixel of a face is the character, served by
+# tts_server.py's /matte on the same onnxruntime (docs/plans/PUPPETS_PLAN.md P4). Pinned and
+# checked like CED, streamed to disk because it is large, and NON-FATAL like it: on failure
+# /opt/birefnet is removed, /matte answers 503 and a painted puppet is cut off a green screen.
+# Keep the path in step with tts_server.py's BIREFNET (the test guards this).
+RUN python3 - <<'PY' \
+ || { echo >&2 "!!!!! [matte] ============================================================"; \
+      echo >&2 "!!!!! [matte] cutout model fetch FAILED — /opt/birefnet removed"; \
+      echo >&2 "!!!!! [matte] painted puppets are cut off a green screen until the"; \
+      echo >&2 "!!!!! [matte] next successful build"; \
+      echo >&2 "!!!!! [matte] ============================================================"; \
+      rm -rf /opt/birefnet; }
+import hashlib
+import time
+import urllib.request
+from pathlib import Path
+
+rev = "de15b22ba131738a16dff04aab8bdf8dc32e3ac1"
+sha = "5600024376f572a557870a5eb0afb1e5961636bef4e1e22132025467d0f03333"
+url = f"https://huggingface.co/onnx-community/BiRefNet_lite-ONNX/resolve/{rev}/onnx/model.onnx"
+d = Path("/opt/birefnet")
+d.mkdir(parents=True, exist_ok=True)
+part, done = d / "model.onnx.part", d / "model.onnx"
+for attempt in range(4):
+    try:
+        print(f"[matte] fetching model.onnx (attempt {attempt + 1})", flush=True)
+        digest = hashlib.sha256()
+        with urllib.request.urlopen(url, timeout=120) as resp, part.open("wb") as out:
+            while chunk := resp.read(1 << 20):
+                digest.update(chunk)
+                out.write(chunk)
+        if digest.hexdigest() != sha:
+            raise ValueError("model.onnx does not match its pinned SHA-256")
+        part.rename(done)
+        break
+    except Exception as exc:  # noqa: BLE001
+        print(f"[matte] model.onnx failed: {exc}", flush=True)
+        part.unlink(missing_ok=True)
+        time.sleep(2 * (attempt + 1))
+else:
+    raise SystemExit("[matte] giving up on model.onnx")
+PY
+
 # CAM++, the box's voiceprints (3D-Speaker's iic/speech_campplus_sv_en_voxceleb_16k, Apache-2.0, as
 # the ONNX export at csukuangfj/speaker-embedding-models): 29.6 MB that turns a clip into 512
 # numbers, so the creature knows a family voice (docs/plans/VOICE_ID_PLAN.md), served by

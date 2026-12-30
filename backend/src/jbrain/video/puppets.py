@@ -123,9 +123,9 @@ MAX_FILTERS = 8
 MAX_PRIMITIVES = 8
 MAX_FILTERED = 64
 MAX_USES = 64
-# A painted puppet's pictures (its face, two closed eyes, seven mouth shapes), and what one
-# may weigh decoded.
-MAX_PICTURES = 10
+# A painted puppet's pictures (its face, its cutout, two closed eyes, seven mouth shapes),
+# and what one may weigh decoded.
+MAX_PICTURES = 11
 MAX_PICTURE_BYTES = 60_000
 # A picture's own size, read from its header: a tiny PNG can declare 20000 x 20000 and cost
 # the browser gigabytes to decode. Painting makes 512.
@@ -539,10 +539,20 @@ def _check_cost(root: _Node, by_id: dict[str, _Node]) -> None:
             raise RigError("A rig's <use> may not copy something that itself uses a copy.")
         if any(n.tag == "image" for n in copied):
             raise RigError("A rig's <use> may not copy a picture.")
-    # A mask or clip is drawn again for every shape that uses it, a picture in it with it.
+    # A mask or clip is drawn again for every shape that uses it, a picture in it with it. A
+    # painted puppet's cutout is the one exception: a mask that is a single picture and nothing
+    # else, used by one part, costs one more picture drawn once (docs/plans/PUPPETS_PLAN.md P4).
     for n in every:
-        if n.tag in ("mask", "clipPath") and any(m.tag == "image" for m in _nodes(n)):
-            raise RigError("A rig's mask or clip path may not hold a picture.")
+        if n.tag not in ("mask", "clipPath") or not any(m.tag == "image" for m in _nodes(n)):
+            continue
+        ident = n.attrs.get("id", "")
+        users = sum(m.refs.count(ident) for m in every) if ident else 0
+        alone = n.tag == "mask" and [c.tag for c in n.children] == ["image"]
+        if not alone or users > 1:
+            raise RigError(
+                "A rig's mask or clip path may not hold a picture, except one mask that is a"
+                " single picture used once."
+            )
     if sum(1 for n in every if n.tag == "image") > MAX_PICTURES:
         raise RigError(f"A rig holds at most {MAX_PICTURES} pictures.")
     filters = [n for n in every if n.tag == "filter"]

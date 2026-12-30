@@ -8,6 +8,7 @@ import io
 from types import SimpleNamespace
 from typing import Any
 
+import httpx
 import pytest
 from PIL import Image, ImageDraw
 
@@ -123,8 +124,8 @@ def test_an_xlink_picture_is_read_too() -> None:
 
 def test_pictures_are_capped_in_number_and_size(monkeypatch: pytest.MonkeyPatch) -> None:
     uri = _jpeg_uri()
-    with pytest.raises(puppets.RigError, match="at most 10 pictures"):
-        puppets.sanitize_rig(_rig(*[uri] * 11))
+    with pytest.raises(puppets.RigError, match="at most 11 pictures"):
+        puppets.sanitize_rig(_rig(*[uri] * 12))
     monkeypatch.setattr(puppets, "MAX_PICTURE_BYTES", 10)
     with pytest.raises(puppets.RigError, match="over 0 KB"):
         puppets.sanitize_rig(_rig(uri))
@@ -186,11 +187,28 @@ def test_a_copy_of_a_picture_is_refused() -> None:
         puppets.sanitize_rig(rig)
 
 
-@pytest.mark.parametrize("holder", ["mask", "clipPath"])
-def test_a_picture_in_a_mask_or_clip_is_refused(holder: str) -> None:
-    rig = _rig(extra=f'<{holder} id="m"><image href="{_jpeg_uri()}"/></{holder}>')
+@pytest.mark.parametrize(
+    ("holder", "inside", "users"),
+    [
+        ("clipPath", "", 1),
+        ("mask", '<rect width="9" height="9"/>', 1),
+        ("mask", "", 2),
+    ],
+)
+def test_a_picture_in_a_mask_or_clip_is_refused(holder: str, inside: str, users: int) -> None:
+    """A clip, a mask that holds more than its picture, or one drawn by two parts are refused:
+    each use draws the picture again."""
+    used = '<rect width="5" height="5" mask="url(#m)"/>' * users
+    held = f'<{holder} id="m"><image href="{_jpeg_uri()}"/>{inside}</{holder}>'
     with pytest.raises(puppets.RigError, match="may not hold a picture"):
-        puppets.sanitize_rig(rig)
+        puppets.sanitize_rig(_rig(extra=held + used))
+
+
+def test_one_mask_that_is_a_single_picture_used_once_passes() -> None:
+    """A painted puppet's cutout: one gray picture as the head's mask."""
+    held = f'<mask id="m"><image href="{_jpeg_uri()}"/></mask>'
+    rig = puppets.sanitize_rig(_rig(extra=held + '<rect width="5" height="5" mask="url(#m)"/>'))
+    assert 'mask="url(#m)"' in rig and rig.count("<image") == 1
 
 
 def test_a_pattern_is_dropped() -> None:
@@ -394,6 +412,27 @@ class _Render:
 
 async def _quiet(text: str) -> None:
     return None
+
+
+def _matte(share: float = 0.5) -> Image.Image:
+    """A cutout keeping the face's oval, or a square holding about `share` of the picture."""
+    img = Image.new("L", (pp.SIDE, pp.SIDE), 0)
+    if share == 0.5:
+        ImageDraw.Draw(img).ellipse((96, 60, 416, 470), fill=255)
+    else:
+        side = int(pp.SIDE * share**0.5)
+        ImageDraw.Draw(img).rectangle((0, 0, side, side), fill=255)
+    return img
+
+
+def _cutout(matte: Image.Image | None) -> tuple[pp.Cutout, list[Image.Image]]:
+    seen: list[Image.Image] = []
+
+    async def cut(face: Image.Image) -> Image.Image | None:
+        seen.append(face)
+        return matte
+
+    return cut, seen
 
 
 async def test_paint_says_each_step_and_makes_a_clay_puppet() -> None:
@@ -633,3 +672,87 @@ def test_a_dull_backdrop_or_none_casts_no_color() -> None:
     busy = Image.new("RGB", (pp.SIDE, pp.SIDE), (255, 0, 0))
     ImageDraw.Draw(busy).rectangle((pp.SIDE // 2, 0, pp.SIDE, pp.SIDE), fill=(0, 0, 255))
     assert pp.despill(busy) is busy and pp.despill(flat).getpixel((5, 5)) == (40, 60, 60)
+
+
+# ------------------------------------------------------------------ the cutout model
+
+
+async def test_with_a_cutout_no_screen_is_painted_and_the_rig_is_masked_by_it() -> None:
+    render, said = _Render(), []
+
+    async def say(text: str) -> None:
+        said.append(text)
+
+    cut, seen = _cutout(_matte())
+    got = await pp.paint(render, _Vision(), "a fox", say=say, seed=3, cutout=cut)  # type: ignore[arg-type]
+    assert len(seen) == 1 and seen[0].size == (pp.SIDE, pp.SIDE)
+    gen, blink, *shapes = render.calls
+    # Every edit starts from the painting as it came, not a screened copy.
+    assert blink[1]["prompt"] == pp.BLINK and len(shapes) == 7
+    assert not any(c[1]["prompt"].startswith(pp.SCREEN.split("{")[0]) for c in render.calls)
+    assert said[1] == "Taking the background off…\n"
+    assert '<mask id="cut"><image href="data:image/png;base64,' in got.rig
+    assert got.rig.count("<image") == 11 and "feGaussianBlur" not in got.rig
+
+
+@pytest.mark.parametrize("matte", [None, _matte(1.0), _matte(0.02)])
+async def test_a_missing_or_unlikely_cutout_falls_back_to_the_screen(
+    matte: Image.Image | None,
+) -> None:
+    render = _Render()
+    cut, _seen = _cutout(matte)
+    got = await pp.paint(render, _Vision(), "a fox", say=_quiet, cutout=cut)  # type: ignore[arg-type]
+    assert render.calls[1][1]["prompt"] == pp.SCREEN.format(color="chroma-key green")
+    assert "image/png" not in got.rig.split("</defs>")[0]
+
+
+def test_the_cutout_steps_down_in_size_to_fit() -> None:
+    noisy = Image.effect_noise((pp.SIDE, pp.SIDE), 90)
+    big = base64.b64decode(pp._png(noisy, budget=10**9))
+    small = base64.b64decode(pp._png(noisy, budget=30_000))
+    assert Image.open(io.BytesIO(big)).size == (pp.SIDE, pp.SIDE)
+    assert Image.open(io.BytesIO(small)).size[0] < pp.SIDE and len(small) <= 30_000
+
+
+_REAL_CLIENT = httpx.AsyncClient
+
+
+class _Transport:
+    """httpx's mock transport around one answer, recording what was sent."""
+
+    def __init__(self, status: int, body: bytes, fail: bool = False) -> None:
+        self.status, self.body, self.fail = status, body, fail
+        self.sent: list[httpx.Request] = []
+
+    def client(self, **kw: Any) -> httpx.AsyncClient:
+        def answer(req: httpx.Request) -> httpx.Response:
+            self.sent.append(req)
+            if self.fail:
+                raise httpx.ConnectError("down", request=req)
+            return httpx.Response(self.status, content=self.body)
+
+        return _REAL_CLIENT(transport=httpx.MockTransport(answer), **kw)
+
+
+async def test_the_cutout_call_sends_raw_rgb_and_reads_coverage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    side = pp.MATTE_SIDE
+    wire = _Transport(200, bytes([200]) * (side * side))
+    monkeypatch.setattr(pp.httpx, "AsyncClient", wire.client)
+    got = await pp.cutout_fetcher("http://tts:8880/")(_face())
+    assert got is not None and got.size == (pp.SIDE, pp.SIDE) and got.getpixel((5, 5)) == 200
+    (req,) = wire.sent
+    assert str(req.url) == "http://tts:8880/matte" and len(req.content) == side * side * 3
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "fail"),
+    [(503, b"cutout unavailable", False), (200, b"short", False), (200, b"", True)],
+)
+async def test_no_cutout_when_the_service_cant_give_one(
+    monkeypatch: pytest.MonkeyPatch, status: int, body: bytes, fail: bool
+) -> None:
+    wire = _Transport(status, body, fail)
+    monkeypatch.setattr(pp.httpx, "AsyncClient", wire.client)
+    assert await pp.cutout_fetcher("http://tts:8880")(_face()) is None
