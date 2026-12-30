@@ -1299,3 +1299,75 @@ async def test_a_looks_text_carries_its_data(wrapper: Wrapper) -> None:
     out = await _call("bot_look", {}, _goal())
     payload = json.loads(out.split("[x, y, z]:\n", 1)[1])
     assert payload["blocks"][1]["id"] == "iron_ore"
+
+
+# ---- the standing routine (§B2b step 3) on the brain and its routes ------------------------
+
+
+async def test_the_routine_runs_on_the_bots_body_and_never_beside_a_goal(wrapper: Wrapper) -> None:
+    brain, _ = _brain(RecordingExecutor())
+    # The fake's bot has no home: the routine reads it, says why, and ends.
+    got = brain.start_routine(1, alone=True)
+    assert got["running"] is True and got["alone"] is True
+    with pytest.raises(botbrain.GoalRefused) as exc:
+        await brain.start("get wood")
+    assert exc.value.status == 409
+    await brain.routine.wait()
+    assert brain.routine.stopped_why == "the bot has no home: place it a bed first"
+    assert wrapper.verbs() == ["observe"]
+    with pytest.raises(botbrain.GoalRefused) as exc:
+        brain.start_routine(30, alone=True)
+    assert exc.value.status == 422
+    # A goal running: the routine waits for it.
+    await brain.start("get wood")
+    with pytest.raises(botbrain.GoalRefused) as exc:
+        brain.start_routine(1, alone=True)
+    assert exc.value.status == 409
+    await brain.wait()
+
+
+async def test_a_routine_verb_the_wrapper_refuses_is_a_failed_step(
+    wrapper: Wrapper, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fastapi import HTTPException
+
+    brain, _ = _brain(RecordingExecutor())
+
+    async def refused(*_a: Any, **_k: Any) -> Any:
+        raise HTTPException(409, "the bot isn't on")
+
+    monkeypatch.setattr(botbrain, "run_verb", refused)
+    assert await brain._routine_send("observe", {}) == {
+        "status": "failed",
+        "why": "the bot isn't on",
+    }
+
+
+async def test_the_routine_routes_start_read_and_stop_it(wrapper: Wrapper) -> None:
+    from fastapi import HTTPException
+
+    from jbrain.api import debug_minecraft as dm
+
+    brain, _ = _brain(RecordingExecutor())
+    req = _req(brain)
+    got = await dm.minecraft_bot_routine_start(
+        dm.BotRoutineIn(hours=2, alone=True),
+        req,
+        SETTINGS,
+        None,  # type: ignore[arg-type]
+    )
+    assert got["running"] is True
+    assert req.state.debug_detail == "minecraft bot routine 2.0h"
+    with pytest.raises(HTTPException) as exc:
+        await dm.minecraft_bot_routine_start(
+            dm.BotRoutineIn(hours=2),
+            req,
+            SETTINGS,
+            None,  # type: ignore[arg-type]
+        )
+    assert exc.value.status_code == 409
+    stopped = await dm.minecraft_bot_routine_stop(req, SETTINGS, None)  # type: ignore[arg-type]
+    assert stopped["running"] is False
+    assert "stop" in wrapper.verbs()
+    read = await dm.minecraft_bot_routine(req, None)  # type: ignore[arg-type]
+    assert read == stopped

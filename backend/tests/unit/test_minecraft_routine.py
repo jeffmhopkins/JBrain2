@@ -1,0 +1,255 @@
+"""The bot's standing routine (docs/plans/MINECRAFT_BOT_PLAN.md §B2b step 3): the policy as
+a pure function of an observation, what each outcome teaches it, and the runner's pause,
+timer, wind-down and stops, against a fake body."""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+import pytest
+
+from jbrain.minecraft import routine as r
+
+HOME = {"bed": [100, 64, 200], "chests": 1}
+DAY = {"tick": 1000}
+DUSK = {"tick": 11_500}
+NIGHT = {"tick": 15_000}
+
+
+def obs(**kw: Any) -> dict[str, Any]:
+    base: dict[str, Any] = {
+        "pos": {"x": 101.5, "y": 64, "z": 201.5},
+        "inv": {"stone_pickaxe": 1},
+        "time": DAY,
+        "home": HOME,
+    }
+    return {**base, **kw}
+
+
+def test_the_clock_reads_as_day_dusk_and_night() -> None:
+    assert [r.phase(t) for t in (0, 10_999, 11_000, 12_542, 23_459, 23_460, 24_000 + 13_000)] == [
+        "day",
+        "day",
+        "dusk",
+        "night",
+        "night",
+        "day",
+        "night",
+    ]
+
+
+def test_dead_respawns_and_no_home_stops() -> None:
+    assert r.decide({"dead": True}, r.State()).verb == "respawn"
+    step = r.decide(obs(home=None), r.State())
+    assert (step.verb, step.why) == ("stop", "the bot has no home: place it a bed first")
+
+
+def test_by_day_it_mines_from_home_each_way_then_from_sites_further_out() -> None:
+    st = r.State()
+    step = r.decide(obs(), st)
+    assert step.verb == "strip_mine"
+    assert step.args == {
+        "dir": "north",
+        "down": 64 - r.MINE_Y,
+        "length": r.MINE_LENGTH,
+        "branch_every": r.BRANCH_EVERY,
+        "branch_len": r.BRANCH_LEN,
+    }
+    st.mines = 1
+    assert r.decide(obs(), st).args["dir"] == "east"
+    # The fifth mine starts from a site out from home: walk there first.
+    st.mines = 4
+    step = r.decide(obs(), st)
+    assert (step.verb, step.args, step.site) == ("go_to", {"x": 109.5, "z": 200.5}, 1)
+    # Arrived (a walk ends near the spot): it mines from there.
+    r.learn(step, {"status": "done", "outcome": "arrived"}, st)
+    assert r.decide(obs(), st).verb == "strip_mine"
+    st.mines = 7
+    assert r.decide(obs(), st).verb == "strip_mine"
+    assert r.site([0, 64, 0], 8) == {"x": 0, "z": 9}
+    assert r.site([0, 64, 0], 4 * 5) == {"x": 2 * r.SITE_STEP, "z": 0}
+    # Deep down already: no stairs past 48, and none below the aim.
+    assert r.decide(obs(pos={"x": 101.5, "y": 100, "z": 201.5}), r.State()).args["down"] == 48
+    assert r.decide(obs(pos={"x": 101.5, "y": 10, "z": 201.5}), r.State()).args["down"] == 0
+
+
+def test_ores_a_mine_saw_are_dug_to_before_the_next_mine() -> None:
+    st = r.State()
+    step = r.Step("strip_mine")
+    ores = [
+        {"block": "iron_ore", "at": {"x": 1, "y": 20, "z": 2}},
+        {"block": "copper_ore", "at": {"x": 2, "y": 20, "z": 2}},
+        {"block": "coal_ore", "at": {"x": 3, "y": 20, "z": 2}},
+    ]
+    r.learn(step, {"status": "done", "outcome": "finished", "broken": 90, "ores": ores}, st)
+    assert (st.mines, st.blocks) == (1, 90)
+    assert [o["block"] for o in st.ores] == ["iron_ore", "coal_ore"]
+    nxt = r.decide(obs(), st)
+    assert (nxt.verb, nxt.args) == ("mine_to", {"x": 1, "y": 20, "z": 2})
+    r.learn(nxt, {"status": "done", "reached": True, "broken": 12}, st)
+    assert (st.ores_dug, st.blocks, len(st.ores)) == (1, 102, 1)
+    r.learn(nxt, {"status": "done", "outcome": "inventory full", "broken": 3}, st)
+    assert st.full and st.ores == []
+
+
+def test_dusk_sends_it_home_to_put_things_away_and_night_to_bed() -> None:
+    st = r.State()
+    away = {"x": 140.0, "y": 64, "z": 200.0}
+    step = r.decide(obs(time=DUSK, pos=away), st)
+    assert (step.verb, step.args) == ("go_to", {"x": 100.5, "y": 64, "z": 200.5})
+    step = r.decide(obs(time=DUSK), st)
+    assert (step.verb, step.args) == ("deposit", {"items": "all_but_kit"})
+    r.learn(step, {"status": "done", "moved": {"cobblestone": 40}}, st)
+    assert r.decide(obs(time=DUSK), st).verb == "wait"
+    step = r.decide(obs(time=NIGHT), st)
+    assert step.verb == "sleep"
+    # A mob about: waited out, never counted as a failure.
+    r.learn(step, {"status": "refused", "why": "a hostile mob is near"}, st)
+    assert (st.fails, st.pause) == (0, True)
+    r.learn(step, {"status": "done", "outcome": "slept", "skipped": True}, st)
+    assert not st.stored_tonight
+    # No chest at home: straight to bed.
+    assert r.decide(obs(time=NIGHT, home={"bed": [100, 64, 200], "chests": 0}), r.State()).verb == (
+        "sleep"
+    )
+
+
+def test_a_full_inventory_or_a_death_goes_home_to_put_away_then_mines_again() -> None:
+    st = r.State()
+    r.learn(r.Step("strip_mine"), {"status": "done", "outcome": "inventory full"}, st)
+    assert st.full
+    assert r.decide(obs(pos={"x": 150.0, "y": 30, "z": 150.0}), st).verb == "go_to"
+    step = r.decide(obs(), st)
+    assert step.verb == "deposit"
+    r.learn(step, {"status": "failed", "why": "the chest is full"}, st)
+    assert not st.full
+    assert r.decide(obs(), st).verb == "strip_mine"
+    r.learn(r.Step("respawn"), {"status": "done"}, st)
+    assert (st.deaths, st.full) == (1, True)
+
+
+def test_without_a_pickaxe_it_takes_one_from_its_chest_or_makes_one() -> None:
+    st = r.State()
+    bare = obs(inv={})
+    away = obs(inv={}, pos={"x": 150.0, "y": 64, "z": 150.0})
+    assert r.decide(away, st).verb == "go_to"
+    step = r.decide(bare, st)
+    assert (step.verb, step.args) == ("withdraw", {"item": "stone_pickaxe", "count": 1})
+    r.learn(step, {"status": "failed", "why": "no stone_pickaxe in its chest"}, st)
+    assert r.decide(bare, st).verb == "stop"
+    makings = obs(inv={"cobblestone": 3, "stick": 2})
+    assert r.decide(makings, st).args == {"item": "stone_pickaxe", "count": 1}
+
+
+def test_winding_down_goes_home_puts_away_and_stops() -> None:
+    st = r.State()
+    away = obs(pos={"x": 150.0, "y": 64, "z": 150.0})
+    assert r.decide(away, st, winding_down=True).verb == "go_to"
+    assert r.decide(obs(), st, winding_down=True).verb == "deposit"
+    st.stored_tonight = True
+    step = r.decide(obs(), st, winding_down=True)
+    assert (step.verb, step.why) == ("stop", "the time is up: home, things put away")
+
+
+class Body:
+    """A fake bot: each observe is the next of `seen`, and each verb answers done."""
+
+    def __init__(self, seen: list[dict[str, Any]]) -> None:
+        self.seen = seen
+        self.sent: list[str] = []
+        self.answers: dict[str, dict[str, Any]] = {}
+        self.players = True
+        self.slept: list[float] = []
+        self.now = 0.0
+
+    async def send(self, verb: str, args: dict[str, Any]) -> dict[str, Any]:
+        self.sent.append(verb)
+        self.now += 60
+        return self.answers.get(verb, {"status": "done"})
+
+    async def observe(self) -> dict[str, Any]:
+        return self.seen.pop(0) if len(self.seen) > 1 else self.seen[0]
+
+    async def anyone_on(self) -> bool:
+        return self.players
+
+    async def sleep(self, s: float) -> None:
+        self.slept.append(s)
+        self.now += s
+        await asyncio.sleep(0)
+
+    def routine(self) -> r.Routine:
+        return r.Routine(
+            self.send, self.observe, self.anyone_on, clock=lambda: self.now, sleep=self.sleep
+        )
+
+
+async def test_the_runner_mines_until_the_time_is_up_then_winds_down_home() -> None:
+    body = Body([obs()])
+    run = body.routine()
+    run.start(0.5, alone=False)
+    await run.wait()
+    # 30 minutes at a minute a verb: four mines from each site, one walk to each.
+    assert body.sent[:6] == ["strip_mine"] * 4 + ["go_to", "strip_mine"]
+    assert body.sent.count("go_to") <= body.sent.count("strip_mine") // 4 + 2
+    assert body.sent[-1] == "deposit"
+    assert run.stopped_why == "the time is up: home, things put away"
+    assert run.status()["mines"] == body.sent.count("strip_mine")
+    assert not run.running()
+
+
+async def test_with_nobody_on_it_pauses_unless_it_may_work_alone() -> None:
+    body = Body([obs()])
+    body.players = False
+    run = body.routine()
+    run.start(0.1, alone=False)
+    await run.wait()
+    # Paused the whole time, then the timer's wind-down runs anyway: home, put away, stop.
+    assert body.sent == ["deposit"]
+    assert r.IDLE_S in body.slept
+    body2 = Body([obs()])
+    body2.players = False
+    run2 = body2.routine()
+    run2.start(0.1, alone=True)
+    await run2.wait()
+    assert "strip_mine" in body2.sent
+
+
+async def test_a_verb_failing_again_and_again_stops_it_with_why() -> None:
+    body = Body([obs()])
+    body.answers["strip_mine"] = {"status": "refused", "why": "stand on solid ground"}
+    run = body.routine()
+    run.start(1, alone=True)
+    await run.wait()
+    assert run.stopped_why == "strip_mine failed 3 times: stand on solid ground"
+    assert body.sent == ["strip_mine"] * 3
+
+
+async def test_start_refuses_twice_and_bad_hours_and_cancel_says_stopped() -> None:
+    body = Body([obs(time=DUSK)])
+    run = body.routine()
+    with pytest.raises(ValueError):
+        run.start(0, alone=True)
+    with pytest.raises(ValueError):
+        run.start(25, alone=True)
+    run.start(2, alone=True)
+    with pytest.raises(RuntimeError):
+        run.start(2, alone=True)
+    await asyncio.sleep(0)
+    run.cancel()
+    await run.wait()
+    assert run.stopped_why == "stopped"
+    assert run.status()["running"] is False
+
+
+async def test_a_bug_in_a_step_ends_the_routine_and_says_so() -> None:
+    body = Body([obs()])
+
+    async def broken(_verb: str, _args: dict[str, Any]) -> dict[str, Any]:
+        raise KeyError("x")
+
+    run = r.Routine(broken, body.observe, body.anyone_on, clock=lambda: 0.0, sleep=body.sleep)
+    run.start(1, alone=True)
+    await run.wait()
+    assert run.stopped_why.startswith("failed: KeyError")
