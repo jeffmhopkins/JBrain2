@@ -233,9 +233,10 @@ def _vram_carve_out(device: Path) -> HostSetting | None:
     )
 
 
-# The XDNA NPU on the PCI bus: AMD, class "processing accelerator".
+# The XDNA NPU on the PCI bus, by AMD's device ids (Phoenix/Hawk Point, Strix/Strix Halo): its
+# class, "signal processing controller", is shared with the laptop sensor hub.
 _AMD = "0x1022"
-_ACCEL_CLASS = "0x1180"
+_NPU_IDS = ("0x1502", "0x17f0")
 
 
 def _npu_devices(sys_path: Path) -> list[Path]:
@@ -243,11 +244,11 @@ def _npu_devices(sys_path: Path) -> list[Path]:
     return sorted(
         d
         for d in devices.glob("*")
-        if _read(d / "vendor") == _AMD and (_read(d / "class") or "").startswith(_ACCEL_CLASS)
+        if _read(d / "vendor") == _AMD and _read(d / "device") in _NPU_IDS
     )
 
 
-def _npu(sys_path: Path) -> HostSetting | None:
+def check_npu(sys_path: Path = Path("/sys")) -> HostSetting | None:
     """Whether the NPU the NPU voices need is usable. None where the box has no NPU at all.
 
     Each step names the next one missing, since every one is a host step: the device on the bus,
@@ -260,21 +261,29 @@ def _npu(sys_path: Path) -> HostSetting | None:
     driver_link = device / "driver"
     driver = driver_link.resolve().name if driver_link.exists() else None
     nodes = sorted(p.name for p in (device / "accel").glob("accel*"))
-    if driver is None:
+    loaded = (sys_path / "module" / "amdxdna").exists()
+    ok = driver == "amdxdna" and bool(nodes)
+    if ok:
+        current, remedy = f"{device.name}: amdxdna, /dev/accel/{nodes[0]}", "Nothing to do."
+    elif driver is None and not loaded:
         current, remedy = (
-            f"{device.name}: no driver bound",
+            f"{device.name}: no driver loaded",
             "Load the amdxdna module (`modprobe amdxdna`, and list it in /etc/modules-load.d) "
-            "on a kernel built with it (6.14+), then restart the speech service (a host step).",
+            "on a kernel built with it (6.14+), then reboot or run Ops → Update.",
         )
-    elif not nodes:
+    elif driver is None:
+        # amdxdna starts the NPU before it binds, so a loaded module with nothing bound is a
+        # probe that failed, nearly always its firmware.
         current, remedy = (
-            f"{device.name}: {driver} bound, no /dev/accel node",
-            "The driver loaded but the NPU did not start: update linux-firmware for the amdnpu "
-            "firmware and reboot (a host step).",
+            f"{device.name}: amdxdna loaded but not bound (its start failed)",
+            "Update linux-firmware for the amdnpu firmware and reboot; the kernel log names "
+            "the failure.",
         )
     else:
-        current, remedy = f"{device.name}: {driver}, /dev/accel/{nodes[0]}", "Nothing to do."
-    ok = driver == "amdxdna" and bool(nodes)
+        current, remedy = (
+            f"{device.name}: {driver} bound, no /dev/accel node",
+            "Bind the NPU to amdxdna, with its firmware from linux-firmware, and reboot.",
+        )
     return HostSetting(
         key="npu",
         current=current,
@@ -349,7 +358,4 @@ def check_host_settings(
         checks.append(_kernel(proc))
         for device in _amdgpu_devices(sys_path)[:1]:
             checks.extend(c for c in (_mes_firmware(device), _vram_carve_out(device)) if c)
-    npu = _npu(sys_path)
-    if npu is not None:
-        checks.append(npu)
     return sorted(checks, key=lambda c: (c.ok, not c.needs_host))

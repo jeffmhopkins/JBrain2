@@ -8,7 +8,7 @@ found weeks later by reading a shell script. These pin the check that makes it v
 
 from pathlib import Path
 
-from jbrain.host_settings import check_host_settings
+from jbrain.host_settings import check_host_settings, check_npu
 
 _MEM_TOTAL_KB = 127_098_492  # ~121.2 GiB, this box
 _PAGES_PER_GIB = 262_144
@@ -199,11 +199,15 @@ def test_renders_share_the_gpu_with_gufo_only_on_a_fixed_kernel(tmp_path: Path) 
     assert kernel_has_eviction_fixes(tmp_path / "missing") is False
 
 
-def _npu(sys_path: Path, *, driver: str | None, node: bool) -> None:
+def _npu(
+    sys_path: Path, *, driver: str | None, node: bool, loaded: bool = False, device: str = "0x17f0"
+) -> None:
     dev = sys_path / "bus" / "pci" / "devices" / "0000:c6:00.1"
     dev.mkdir(parents=True)
     (dev / "vendor").write_text("0x1022\n")
-    (dev / "class").write_text("0x118000\n")
+    (dev / "device").write_text(f"{device}\n")
+    if loaded or driver == "amdxdna":
+        (sys_path / "module" / "amdxdna").mkdir(parents=True)
     if driver is not None:
         target = sys_path / "bus" / "pci" / "drivers" / driver
         target.mkdir(parents=True)
@@ -212,25 +216,33 @@ def _npu(sys_path: Path, *, driver: str | None, node: bool) -> None:
         (dev / "accel" / "accel0").mkdir(parents=True)
 
 
-def test_an_npu_with_no_driver_says_which_host_step_is_missing(tmp_path: Path) -> None:
+def test_an_npu_with_no_driver_loaded_names_the_module(tmp_path: Path) -> None:
     """What the box showed: Gufo could not open the NPU. The row names why."""
+    _npu(tmp_path, driver=None, node=False)
+    npu = check_npu(tmp_path)
+    assert npu is not None and npu.ok is False and npu.needs_host is True
+    assert "no driver loaded" in npu.current and "modprobe amdxdna" in npu.remedy
+
+
+def test_a_loaded_driver_that_never_bound_points_at_the_firmware(tmp_path: Path) -> None:
+    """amdxdna starts the NPU before binding, so a failed start leaves it loaded and unbound."""
+    _npu(tmp_path, driver=None, node=False, loaded=True)
+    npu = check_npu(tmp_path)
+    assert npu is not None and npu.ok is False
+    assert "not bound" in npu.current and "firmware" in npu.remedy
+
+
+def test_a_working_npu_passes_and_other_devices_get_no_row(tmp_path: Path) -> None:
+    _npu(tmp_path / "a", driver="amdxdna", node=True)
+    npu = check_npu(tmp_path / "a")
+    assert npu is not None and npu.ok is True and npu.current.endswith("/dev/accel/accel0")
+    # The laptop sensor hub shares the NPU's PCI class; it is not the NPU.
+    _npu(tmp_path / "b", driver="amd_sfh", node=False, device="0x15e4")
+    assert check_npu(tmp_path / "b") is None
+
+
+def test_the_npu_is_not_one_of_ops_host_checks(tmp_path: Path) -> None:
+    """The NPU serves only opt-in voices: Ops' host tile must not turn red for it."""
     proc, sys_path = _host(tmp_path, pages_limit=105 * _PAGES_PER_GIB)
     _npu(sys_path, driver=None, node=False)
-    npu = {c.key: c for c in check_host_settings(proc, sys_path)}["npu"]
-    assert npu.ok is False and npu.needs_host is True
-    assert "no driver bound" in npu.current and "amdxdna" in npu.remedy
-
-
-def test_an_npu_whose_driver_made_no_node_points_at_its_firmware(tmp_path: Path) -> None:
-    proc, sys_path = _host(tmp_path, pages_limit=105 * _PAGES_PER_GIB)
-    _npu(sys_path, driver="amdxdna", node=False)
-    npu = {c.key: c for c in check_host_settings(proc, sys_path)}["npu"]
-    assert npu.ok is False and "firmware" in npu.remedy
-
-
-def test_a_working_npu_passes_and_a_box_without_one_gets_no_row(tmp_path: Path) -> None:
-    proc, sys_path = _host(tmp_path / "a", pages_limit=105 * _PAGES_PER_GIB)
-    _npu(sys_path, driver="amdxdna", node=True)
-    npu = {c.key: c for c in check_host_settings(proc, sys_path)}["npu"]
-    assert npu.ok is True and npu.current.endswith("/dev/accel/accel0")
-    assert "npu" not in _by_key(tmp_path / "b", pages_limit=105 * _PAGES_PER_GIB)
+    assert all(c.key != "npu" for c in check_host_settings(proc, sys_path))
