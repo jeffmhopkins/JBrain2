@@ -1,5 +1,5 @@
 // The bottom-docked composer (docs/reference/DESIGN.md "The omnibox home").
-// Compact by default — one line to type — and it grows with the text; the
+// Compact by default — two lines to type — and it grows with the text; the
 // segmented row morphs between the main trio and the entry sub-types, and
 // Medical/Financial expose an in-box destination row.
 
@@ -838,8 +838,8 @@ export function Omnibox({
           <textarea
             ref={inputRef}
             className={`composer-input${queued ? " composer-queued" : ""}`}
-            // The CSS floor decides the empty height (one line); the browser's default of two
-            // rows would otherwise outvote it.
+            // The CSS floor decides the empty height (two lines in the chat, one in the phone's
+            // sheet); the browser's default of two rows would otherwise outvote a lower one.
             rows={1}
             // Held only once the keyboard is actually changing a word (an update), not on a
             // bare compositionstart: Gboard opens one just for a caret resting in a word,
