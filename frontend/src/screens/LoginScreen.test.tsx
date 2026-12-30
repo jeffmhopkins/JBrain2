@@ -41,12 +41,14 @@ describe("LoginScreen", () => {
   it("submits the owner key and reports the principal on success", async () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
+      if (url === "/api/auth/sign-in-here") return jsonResponse({ allowed: true, seen: "" });
       if (url === "/api/auth/session") return new Response(null, { status: 204 });
       if (url === "/api/auth/me") return jsonResponse(PRINCIPAL);
       throw new Error(`Unexpected fetch: ${url}`);
     });
     const onLogin = vi.fn();
     render(<LoginScreen onLogin={onLogin} />);
+    await screen.findByLabelText("Owner key");
 
     fillAndSubmit("owner-key-123");
 
@@ -63,9 +65,14 @@ describe("LoginScreen", () => {
   });
 
   it("shows an error on a 401 and does not log in", async () => {
-    fetchMock.mockResolvedValue(new Response(null, { status: 401 }));
+    fetchMock.mockImplementation(async (input) =>
+      String(input) === "/api/auth/sign-in-here"
+        ? jsonResponse({ allowed: true, seen: "" })
+        : new Response(null, { status: 401 }),
+    );
     const onLogin = vi.fn();
     render(<LoginScreen onLogin={onLogin} />);
+    await screen.findByLabelText("Owner key");
 
     fillAndSubmit("wrong-key");
 
@@ -95,10 +102,7 @@ describe("LoginScreen", () => {
     });
     render(<LoginScreen onLogin={vi.fn()} />);
 
-    await waitFor(() =>
-      expect(fetchMock).toHaveBeenCalledWith("/api/auth/sign-in-here", expect.anything()),
-    );
-    expect(screen.getByLabelText("Owner key")).toBeInTheDocument();
+    expect(await screen.findByLabelText("Owner key")).toBeInTheDocument();
     expect(screen.queryByText(/Sign-in works only at home/)).toBeNull();
   });
 
@@ -114,6 +118,7 @@ describe("LoginScreen", () => {
     });
     const onLogin = vi.fn();
     render(<LoginScreen onLogin={onLogin} />);
+    await screen.findByLabelText("Owner key");
 
     fillAndSubmit("owner-key-123");
 
@@ -130,6 +135,7 @@ describe("LoginScreen", () => {
       throw new Error(`Unexpected fetch: ${url}`);
     });
     render(<LoginScreen onLogin={vi.fn()} />);
+    await screen.findByLabelText("Owner key");
 
     fillAndSubmit("owner-key-123");
 
@@ -149,5 +155,40 @@ describe("LoginScreen", () => {
     expect(await screen.findByText(/This phone isn't signed in\./)).toBeInTheDocument();
     expect(screen.queryByText(/use the JBrain app/)).toBeNull();
     expect(screen.queryByText(/The box saw/)).toBeNull();
+  });
+
+  it("when the box can't be reached, says so instead of asking for the key", async () => {
+    let up = false;
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === "/api/auth/sign-in-here")
+        return up ? jsonResponse({ allowed: true, seen: "" }) : new Response(null, { status: 502 });
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    render(<LoginScreen onLogin={vi.fn()} />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Can't reach JBrain right now.");
+    expect(screen.queryByLabelText("Owner key")).toBeNull();
+
+    up = true;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByLabelText("Owner key")).toBeInTheDocument();
+  });
+
+  it("while it asks the box, shows no key field", () => {
+    fetchMock.mockImplementation(() => new Promise<Response>(() => {}));
+    render(<LoginScreen onLogin={vi.fn()} />);
+
+    expect(screen.getByText("Checking the connection…")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Owner key")).toBeNull();
+  });
+
+  it("asks the box with a time limit, so a box that never answers turns into a retry", async () => {
+    fetchMock.mockImplementation(() => new Promise<Response>(() => {}));
+    render(<LoginScreen onLogin={vi.fn()} />);
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const [, init] = fetchMock.mock.calls[0] ?? [];
+    expect(init?.signal).toBeInstanceOf(AbortSignal);
   });
 });

@@ -8969,7 +8969,9 @@ export const api = {
   /** Whether the owner key may be typed in here: the box takes it only from the home network
    *  (OWNER_TUNNEL_PLAN.md wave F). Away from home the owner uses the app. */
   async signInHere(): Promise<SignInHere> {
-    const response = await request("/api/auth/sign-in-here");
+    // Bounded: the sign-in page waits on this answer before it offers the key, so a box that
+    // never answers (powered off, a half-open tunnel) must turn into "can't reach" and a retry.
+    const response = await request("/api/auth/sign-in-here", { signal: abortAfter(8_000) });
     return (await response.json()) as SignInHere;
   },
 
