@@ -1776,6 +1776,19 @@ test("a bed's head half gets the same checks as its foot", () => {
   assert.notDeepEqual(final("b").at, { x: 0, y: 64, z: -1 });
 });
 
+test("a bed it places is where it respawns, beside the bed where it stood", () => {
+  const bot = spawn();
+  bot.inventory.setItem(0, new ItemStack("minecraft:bed", 1));
+  for (const z of [-1, -2]) sim.overworld.setBlockAt({ x: 0, y: 63, z }, "minecraft:grass_block");
+  protectNone();
+  send({ op: "place", id: "bh", block: "bed" });
+  loops(3);
+  assert.equal(final("bh").status, "done", JSON.stringify(of("bh")));
+  assert.equal(final("bh").spawn, true);
+  assert.deepEqual([bot.spawnPoint.x, bot.spawnPoint.y, bot.spawnPoint.z], [0, 64, 0]);
+  assert.equal(bot.spawnPoint.dimension, bot.dimension);
+});
+
 test("shear walks to the nearest sheep it may shear, shears it and picks up its wool", () => {
   const bot = spawn();
   bot.auto = true;
