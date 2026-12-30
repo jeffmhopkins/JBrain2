@@ -186,6 +186,17 @@ class _FakeSupervisor:
                     "errors": ["du helper: exit 1 (partial): denied"],
                 },
             )
+        if url == "/disk/devices":
+            return _FakeResp(
+                200,
+                "",
+                json_body={
+                    "drives": [{"name": "nvme1n1", "in_use": False, "partitions": []}],
+                    "mapped": [],
+                    "udev_read": True,
+                    "errors": [],
+                },
+            )
         if url == "/sensors":
             return _FakeResp(200, "", json_body={"chips": [], "thermal_zones": []})
         if url == "/box-health":
@@ -1561,6 +1572,19 @@ def test_disk_requires_the_debug_token(debug_client: tuple[TestClient, str]) -> 
     client, _ = debug_client
     assert client.get("/api/debug/disk").status_code == 401
     assert ("/disk", {}) not in _state(client).supervisor_client.calls
+
+
+def test_disk_devices_passes_the_supervisor_drive_list(
+    debug_client: tuple[TestClient, str],
+) -> None:
+    client, key = debug_client
+    assert client.get("/api/debug/disk/devices").status_code == 401
+    resp = client.get("/api/debug/disk/devices", headers=_auth(key))
+    assert resp.status_code == 200
+    assert resp.json()["drives"][0] == {"name": "nvme1n1", "in_use": False, "partitions": []}
+    sup = _state(client).supervisor_client
+    assert sup.calls.count(("/disk/devices", {})) == 1
+    assert sup.headers == {"Authorization": "Bearer sek"}
 
 
 def test_disk_cleanup_dry_run_is_the_default(debug_client: tuple[TestClient, str]) -> None:

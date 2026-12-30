@@ -5108,6 +5108,22 @@ async def disk(
     return cast(dict[str, object], resp.json())
 
 
+@router.get("/disk/devices")
+async def disk_devices(request: Request, settings: SettingsDep, _p: DebugDep) -> dict[str, object]:
+    """Every drive the host sees, mounted or not, proxied from the supervisor: size,
+    model, temperature, partitions, each one's filesystem type and label (udev's probe),
+    mount points, swap and LVM/RAID holders, plus the mapped devices built on them.
+    `/disk` only knows filesystems something mounted, so a newly added drive shows here
+    and nowhere else. `in_use` false with no partitions and no signature is a blank
+    drive; `udev_read` false means filesystem types are unknown, not absent."""
+    request.state.debug_detail = "disk devices"
+    resp = await _supervisor(request).get(
+        "/disk/devices", headers={"Authorization": f"Bearer {settings.supervisor_token}"}
+    )
+    resp.raise_for_status()
+    return cast(dict[str, object], resp.json())
+
+
 class DiskCleanupRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

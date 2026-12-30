@@ -802,6 +802,10 @@ except Exception: print("")')
     _call GET "/api/debug/disk$q" | _pp
     ;;
 
+  drives) # every drive the host sees, mounted or not: partitions, filesystems, mounts
+    _call GET /api/debug/disk/devices | _pp
+    ;;
+
   disk-clean) # [--apply] [build_cache unused_images orphan_volumes] — dry run unless --apply
     dry=true
     [ "${1:-}" = "--apply" ] && { dry=false; shift; }
