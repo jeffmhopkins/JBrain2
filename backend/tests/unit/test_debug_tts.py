@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import base64
 import io
+import json
 import wave
 from collections.abc import Iterator
 from types import SimpleNamespace
@@ -16,8 +18,13 @@ from fastapi.testclient import TestClient
 from jbrain.api import debug_tts
 from jbrain.api.deps import current_debug_principal, get_settings
 from tests.unit.fakes import FakeSettingsStore
+from tests.unit.test_voice_clones import _FakeRepo
 
 PRINCIPAL: Any = SimpleNamespace(id="x", label="l", kind="capability_token")
+
+
+def _b64(data: bytes) -> str:
+    return base64.b64encode(data).decode()
 
 
 def _wav(seconds: float) -> bytes:
@@ -53,6 +60,7 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[TestClient, _Speech, 
     real = httpx.AsyncClient
 
     def client(**kw: Any) -> httpx.AsyncClient:
+        kw.pop("transport", None)
         return real(transport=httpx.MockTransport(speech.handler), **kw)
 
     monkeypatch.setattr(debug_tts.httpx, "AsyncClient", client)
@@ -77,6 +85,8 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[TestClient, _Speech, 
     app.dependency_overrides[get_settings] = lambda: SimpleNamespace(
         stt_url="http://tts-stt:8801/v1", stt_timeout=60.0
     )
+    clones = _FakeRepo()
+    monkeypatch.setattr(debug_tts, "_repo", lambda _request: clones)
     with TestClient(app) as test_client:
         yield test_client, speech, store
 
@@ -132,3 +142,37 @@ def test_settings_switch_the_owners_voice_through_settings_own_checks(rig: Any) 
     )
     typo = client.put("/api/debug/tts/settings", json={"brain_answer_speeed": 1.2})
     assert typo.status_code == 422
+
+
+def test_a_clone_made_from_the_token_is_probed_on_base_and_deleted(rig: Any) -> None:
+    client, speech, _ = rig
+    clip = _wav(6.0)
+    made = client.post(
+        "/api/debug/tts/clones",
+        json={"name": "Test", "transcript": "The morning was quiet.", "audio": _b64(clip)},
+    )
+    assert made.status_code == 201, made.text
+    out = made.json()
+    assert [c["id"] for c in client.get("/api/debug/tts/clones").json()] == [out["id"]]
+
+    resp = client.post("/api/debug/tts/probe", json={"text": "Hi.", "voice": out["voice_npu"]})
+    assert resp.status_code == 200, resp.text
+    (call,) = speech.calls
+    assert call.url.path == "/tts/clone"
+    sent = json.loads(call.content)
+    assert sent["npu"] is True and sent["reference_audio"] == _b64(clip)
+    assert sent["reference_text"] == "The morning was quiet." and sent["lead"] == 0
+
+    assert client.delete(f"/api/debug/tts/clones/{out['id']}").status_code == 204
+    assert client.delete(f"/api/debug/tts/clones/{out['id']}").status_code == 404
+    gone = client.post("/api/debug/tts/probe", json={"voice": out["voice"]})
+    assert gone.status_code == 404
+
+
+def test_a_clip_gufo_would_refuse_is_a_422_from_the_token_too(rig: Any) -> None:
+    client, _, _ = rig
+    resp = client.post(
+        "/api/debug/tts/clones",
+        json={"name": "Test", "transcript": "words", "audio": _b64(_wav(1.0))},
+    )
+    assert resp.status_code == 422 and "at least" in resp.text

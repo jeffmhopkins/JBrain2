@@ -1,0 +1,181 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { type VoiceClone, api } from "../api/client";
+import type { LineTick, StartLine } from "../voiceLine";
+import { AddVoiceSheet, CLONE_SCRIPT, VoiceCloneList } from "./VoiceClones";
+
+const ID = "0b7e1f4a-3c2d-4e5f-8a9b-1c2d3e4f5a6b";
+
+function clone(over: Partial<VoiceClone> = {}): VoiceClone {
+  return {
+    id: ID,
+    name: "Dad",
+    transcript: "The morning was quiet.",
+    seconds: 14,
+    created_at: "2026-12-30T12:00:00Z",
+    voice: `qwen3-clone-${ID}`,
+    voice_npu: `qwen3-npu-clone-${ID}`,
+    ...over,
+  };
+}
+
+function fakeMic() {
+  const mic = { tick: null as LineTick | null, live: 0, heard: 0 };
+  const start: StartLine = async (onTick) => {
+    mic.tick = onTick;
+    mic.live += 1;
+    return {
+      stop: () => {
+        mic.live -= 1;
+        return { wav: new Blob(["RIFF take"], { type: "audio/wav" }), speech: mic.heard };
+      },
+      cancel: () => {
+        mic.live -= 1;
+      },
+    };
+  };
+  const speak = (secs: number) =>
+    act(() => {
+      mic.heard = secs;
+      mic.tick?.(0.6, secs);
+    });
+  return { mic, start, speak };
+}
+
+beforeEach(() => {
+  vi.spyOn(api, "transcribeVoiceClone").mockResolvedValue("The morning was quiet, so I made tea.");
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("AddVoiceSheet", () => {
+  it("records the script, fills in what the box heard, and saves it named", async () => {
+    const { mic, start, speak } = fakeMic();
+    const add = vi.spyOn(api, "addVoiceClone").mockResolvedValue(clone({ name: "Me" }));
+    const onSaved = vi.fn();
+    render(<AddVoiceSheet record={start} onClose={() => {}} onSaved={onSaved} />);
+    expect(screen.getByText(CLONE_SCRIPT)).toBeInTheDocument();
+    const save = screen.getByRole("button", { name: "Save voice" });
+    expect(save).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Start recording" }));
+    await waitFor(() => expect(mic.live).toBe(1));
+    speak(12);
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(mic.live).toBe(0);
+
+    const heard = (await screen.findByLabelText("What it heard")) as HTMLTextAreaElement;
+    await waitFor(() => expect(heard.value).toBe("The morning was quiet, so I made tea."));
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Me");
+    fireEvent.change(heard, { target: { value: "The morning was quiet." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save voice" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    const [name, words, audio] = add.mock.calls[0] ?? [];
+    expect(name).toBe("Me");
+    expect(words).toBe("The morning was quiet.");
+    expect(atob(audio ?? "")).toBe("RIFF take");
+  });
+
+  it("asks again when too little speech came through, and keeps nothing", async () => {
+    const { start, speak } = fakeMic();
+    render(<AddVoiceSheet record={start} onClose={() => {}} onSaved={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Start recording" }));
+    await screen.findByRole("button", { name: "Stop" });
+    speak(1.2);
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Only 1.2 s of speech");
+    expect(screen.queryByLabelText("What it heard")).toBeNull();
+    expect(screen.getByRole("button", { name: "Save voice" })).toBeDisabled();
+  });
+
+  it("turns the mic off when the sheet closes mid-take", async () => {
+    const { mic, start } = fakeMic();
+    const { unmount } = render(
+      <AddVoiceSheet record={start} onClose={() => {}} onSaved={() => {}} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Start recording" }));
+    await waitFor(() => expect(mic.live).toBe(1));
+    unmount();
+    expect(mic.live).toBe(0);
+  });
+
+  it("takes an uploaded clip, named for its file, and refuses one too short", async () => {
+    const readFile = vi
+      .fn()
+      .mockResolvedValueOnce({ wav: new Blob(["short"]), seconds: 1.5 })
+      .mockResolvedValueOnce({ wav: new Blob(["RIFF tape"]), seconds: 9 });
+    render(<AddVoiceSheet readFile={readFile} onClose={() => {}} onSaved={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Upload a clip" }));
+    const input = screen.getByLabelText("Audio file");
+    fireEvent.change(input, { target: { files: [new File(["x"], "tiny.m4a")] } });
+    expect(await screen.findByRole("alert")).toHaveTextContent("1.5 s");
+    fireEvent.change(input, { target: { files: [new File(["x"], "grandpa-tape.m4a")] } });
+    expect(await screen.findByLabelText("What it heard")).toBeInTheDocument();
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("grandpa-tape");
+  });
+
+  it("says why the box refused it", async () => {
+    const { start, speak } = fakeMic();
+    vi.spyOn(api, "addVoiceClone").mockRejectedValue(new Error("the recording is cut short"));
+    render(<AddVoiceSheet record={start} onClose={() => {}} onSaved={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Start recording" }));
+    await screen.findByRole("button", { name: "Stop" });
+    speak(8);
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Save voice" })).not.toBeDisabled(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save voice" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("cut short");
+  });
+});
+
+describe("VoiceCloneList", () => {
+  it("lists each voice, uses one, renames one and deletes one in two taps", async () => {
+    vi.spyOn(api, "voiceClones").mockResolvedValue([
+      clone(),
+      clone({ id: "b", name: "Grandpa", voice: "qwen3-clone-b", voice_npu: "qwen3-npu-clone-b" }),
+    ]);
+    const rename = vi.spyOn(api, "updateVoiceClone").mockResolvedValue(clone({ name: "Pop" }));
+    const del = vi.spyOn(api, "deleteVoiceClone").mockResolvedValue();
+    const onUse = vi.fn();
+    const onChanged = vi.fn();
+    render(
+      <VoiceCloneList current={`qwen3-npu-clone-${ID}`} onUse={onUse} onChanged={onChanged} />,
+    );
+    const list = within(await screen.findByRole("group", { name: "Your voices" }));
+    expect(list.getByText("0:14 clip · reading aloud now")).toBeInTheDocument();
+    // The voice in use has no Use; the other does.
+    expect(list.getAllByRole("button", { name: "Use" })).toHaveLength(1);
+    fireEvent.click(list.getByRole("button", { name: "Use" }));
+    expect(onUse.mock.calls[0]?.[0].name).toBe("Grandpa");
+
+    fireEvent.click(list.getAllByRole("button", { name: "Rename" })[0] as HTMLElement);
+    const name = (await screen.findByLabelText("Name")) as HTMLInputElement;
+    fireEvent.change(name, { target: { value: "Pop" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(rename).toHaveBeenCalledWith(ID, {
+        name: "Pop",
+        transcript: "The morning was quiet.",
+      }),
+    );
+    expect(await list.findByText("Pop")).toBeInTheDocument();
+
+    fireEvent.click(list.getByRole("button", { name: "Delete Grandpa" }));
+    fireEvent.click(list.getByRole("button", { name: "Delete Grandpa" }));
+    await waitFor(() => expect(del).toHaveBeenCalledWith("b"));
+    await waitFor(() => expect(list.queryByText("Grandpa")).toBeNull());
+    expect(onChanged).toHaveBeenCalledTimes(2);
+  });
+
+  it("says there are none yet, and Add a voice opens the sheet", async () => {
+    vi.spyOn(api, "voiceClones").mockResolvedValue([]);
+    render(<VoiceCloneList current={null} onUse={() => {}} onChanged={() => {}} />);
+    expect(await screen.findByText(/No voices yet/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Add a voice/ }));
+    expect(await screen.findByText(CLONE_SCRIPT)).toBeInTheDocument();
+  });
+});

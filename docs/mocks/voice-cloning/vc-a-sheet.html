@@ -1,0 +1,97 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Your voices A · Card and sheet</title>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="vc.css"></head><body>
+<p class="dir">Your voices A · A card in Voice settings, a sheet to add one</p>
+<p class="dirsub">Everything stays on the Voice settings screen. When the engine is Qwen3, a <b>Your voices</b> card sits under the voice picker: each cloned voice is a row with a play button and a ⋯ menu (Rename, Delete with two taps). <b>Add a voice</b> opens a bottom sheet: record yourself reading a short script (or upload a clip), the box writes down what it heard so you can fix it, name it, and Save. Your voices also show up in the voice picker, under the nine built-in ones. Try: add a voice, record, stop, save; tap a row to use it; open ⋯.</p>
+<div class="frames">
+  <div><p class="cap"><b>Dark</b> · Voice settings with Qwen3 picked.</p><div class="phone" data-theme="dark" data-mock></div></div>
+  <div><p class="cap"><b>Light</b> · the same screen.</p><div class="phone" data-theme="light" data-mock></div></div>
+  <div><p class="cap"><b>Adding</b> · the sheet, after a 14-second take.</p><div class="phone" data-theme="dark" data-mock data-open="add-done"></div></div>
+</div>
+<script src="vc.js"></script>
+<script>
+function addSheet(api, phase = 'ready', mode = 'rec') {
+  const { icon, SCRIPT, bars } = api;
+  const done = phase === 'done';
+  api.open(`<div class="grab" data-close></div><div class="shead"><span class="t">Add a voice</span><button class="ibtn" data-close aria-label="Close">${icon('x')}</button></div>
+    <div class="sbody">
+      <div class="seg"><button class="${mode === 'rec' ? 'on' : ''}" data-mode="rec">Record</button><button class="${mode === 'up' ? 'on' : ''}" data-mode="up">Upload a clip</button></div>
+      ${mode === 'rec' ? `
+      <div class="field"><span class="lab">Read this out loud</span><div class="script">${SCRIPT}</div>
+        <span class="xs dim3">Somewhere quiet, at your normal pace. 10 to 20 seconds is plenty.</span></div>
+      <div class="big-clock" data-clock>${done ? '0:14' : '0:00'}</div>
+      <div class="level ${done ? '' : 'idle'}" data-level>${bars(28, !done)}</div>
+      <button class="recbtn" data-rec aria-label="Record">${icon(done ? 'mic' : 'mic')}</button>
+      <div class="sm dim" style="text-align:center" data-hint>${done ? 'Tap to record it again' : 'Tap to start'}</div>` : `
+      <button class="btn ghost block" data-pick>${icon('upload')}${done ? 'grandpa-tape.m4a · 0:09' : 'Choose an audio file'}</button>
+      <span class="xs dim3">One speaker, no music. Anything past 30 seconds is trimmed.</span>`}
+      ${done ? `
+      <div class="field"><span class="lab">What it heard</span><textarea class="input" data-text>${mode === 'rec' ? SCRIPT : 'Well now, let me tell you about the summer of sixty-eight.'}</textarea>
+        <span class="xs dim3">Fix any words it got wrong. The clone copies the voice better when this matches.</span></div>
+      <div class="field"><span class="lab">Name</span><input class="input" data-name value="${mode === 'rec' ? 'Me' : 'Grandpa (old tape)'}"></div>
+      <button class="btn ghost" data-test>${icon('play')}Hear a test sentence</button>` : ''}
+    </div>
+    <div class="sfoot"><button class="btn ghost" data-close>Cancel</button><button class="btn primary" data-save ${done ? '' : 'disabled style="opacity:.4"'}>Save voice</button></div>`, (sh) => {
+      sh.querySelectorAll('[data-mode]').forEach((b) => (b.onclick = () => addSheet(api, 'ready', b.dataset.mode)));
+      const rec = sh.querySelector('[data-rec]');
+      if (rec) rec.onclick = () => {
+        if (rec.classList.contains('on')) { api.stopRec(); addSheet(api, 'done', 'rec'); return; }
+        rec.classList.add('on'); rec.innerHTML = icon('stop'); sh.querySelector('[data-hint]').textContent = 'Tap to stop';
+        sh.querySelector('[data-level]').classList.remove('idle');
+        api.startRec(sh, (s) => (sh.querySelector('[data-clock]').textContent = api.fmt(s)));
+      };
+      const pick = sh.querySelector('[data-pick]'); if (pick) pick.onclick = () => addSheet(api, 'done', 'up');
+      const test = sh.querySelector('[data-test]'); if (test) test.onclick = () => { api.toast('Playing “Here is how I sound reading your notes.”'); };
+      const save = sh.querySelector('[data-save]'); if (save && done) save.onclick = () => {
+        const name = sh.querySelector('[data-name]').value || 'My voice';
+        const id = 'c' + Date.now(); api.st.voices.push({ id, name, secs: mode === 'rec' ? 14 : 9, made: 'Dec 30' });
+        api.st.current = 'qwen3-clone-' + id; api.close(); api.redraw(); api.toast(`Saved. Read-aloud now uses ${name}.`);
+      };
+  });
+}
+function menuSheet(api, v, armed) {
+  const { icon } = api;
+  api.open(`<div class="grab" data-close></div><div class="shead"><span class="t">${v.name}</span><button class="ibtn" data-close aria-label="Close">${icon('x')}</button></div>
+    <div class="sbody"><div class="field"><span class="lab">Name</span><input class="input" data-name value="${v.name}"></div>
+      <div class="sm dim">${api.fmt(v.secs)} clip · made ${v.made}</div></div>
+    <div class="sfoot"><button class="btn ${armed ? 'armed' : 'danger'}" data-del style="flex:${armed ? 1.6 : 0.8}">${icon('trash')}${armed ? 'Tap again to delete' : 'Delete'}</button><button class="btn primary" data-save>Save</button></div>`, (sh) => {
+      sh.querySelector('[data-del]').onclick = () => {
+        if (!armed) return menuSheet(api, v, true);
+        api.st.voices = api.st.voices.filter((x) => x !== v);
+        if (api.st.current === 'qwen3-clone-' + v.id) api.st.current = 'qwen3-ryan';
+        api.close(); api.redraw(); api.toast(`Deleted ${v.name}.`);
+      };
+      sh.querySelector('[data-save]').onclick = () => { v.name = sh.querySelector('[data-name]').value || v.name; api.close(); api.redraw(); };
+  });
+}
+window.openDemo = (api, what) => { if (what === 'add-done') addSheet(api, 'done', 'rec'); };
+VC.boot('Voice', (api, body) => {
+  const { st, icon, BUILTIN } = api;
+  const cur = st.voices.find((v) => 'qwen3-clone-' + v.id === st.current);
+  body.innerHTML = `
+    <span class="lab" style="padding:8px 4px 0">Voice engine</span>
+    <div class="seg"><button>Kokoro</button><button class="on">Qwen3</button><button>Phone</button></div>
+    <div class="row" style="padding:0 4px"><span class="sm dim grow">Runs on</span><div class="seg" style="width:170px"><button class="${st.chip === 'GPU' ? 'on' : ''}" data-chip="GPU">GPU</button><button class="${st.chip === 'NPU' ? 'on' : ''}" data-chip="NPU">NPU</button></div></div>
+    <span class="lab" style="padding:8px 4px 0">Voice</span>
+    <label class="field"><select class="input" data-pick>
+      <optgroup label="Built in">${BUILTIN.map((b) => `<option value="qwen3-${b.toLowerCase().replace(' ', '_')}" ${st.current === 'qwen3-' + b.toLowerCase().replace(' ', '_') ? 'selected' : ''}>${b}</option>`).join('')}</optgroup>
+      <optgroup label="Your voices">${st.voices.map((v) => `<option value="qwen3-clone-${v.id}" ${'qwen3-clone-' + v.id === st.current ? 'selected' : ''}>${v.name}</option>`).join('')}</optgroup>
+    </select></label>
+    <button class="btn ghost" data-hear>${icon('play')}Test it</button>
+    <span class="lab" style="padding:8px 4px 0">Your voices</span>
+    <div class="card">${st.voices.length ? st.voices.map((v) => `
+      <div class="vrow ${'qwen3-clone-' + v.id === st.current ? 'cur' : ''}" data-use="${v.id}">
+        <button class="pbtn" data-play="${v.id}" aria-label="Play ${v.name}">${icon('play')}</button>
+        <div class="grow"><div class="nm ell">${v.name}</div><div class="xs dim">${api.fmt(v.secs)} clip · ${'qwen3-clone-' + v.id === st.current ? 'reading aloud now' : 'made ' + v.made}</div></div>
+        <button class="ibtn" data-menu="${v.id}" aria-label="More">${icon('dots')}</button></div>`).join('') : '<div class="note" style="padding:16px">No voices yet. Record ten seconds of anyone, and read-aloud can sound like them.</div>'}
+      <div class="vrow" data-add style="cursor:pointer;color:var(--steel-text)"><span class="pbtn" style="background:var(--steel-tint);color:var(--steel-text)">${icon('plus')}</span><span class="grow">Add a voice</span></div>
+    </div>
+    <p class="note">Clips and their transcripts stay on the box. Only clone voices of people who said yes.</p>`;
+  body.querySelector('[data-add]').onclick = () => addSheet(api);
+  body.querySelector('[data-pick]').onchange = (e) => { st.current = e.target.value; api.redraw(); };
+  body.querySelector('[data-hear]').onclick = () => api.toast(`Playing ${cur ? cur.name : 'the built-in voice'} on the ${st.chip}.`);
+  body.querySelectorAll('[data-chip]').forEach((b) => (b.onclick = () => { st.chip = b.dataset.chip; api.redraw(); }));
+  body.querySelectorAll('[data-play]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); api.play(b, 3); }));
+  body.querySelectorAll('[data-menu]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); menuSheet(api, st.voices.find((v) => v.id === b.dataset.menu)); }));
+  body.querySelectorAll('[data-use]').forEach((r) => (r.onclick = () => { st.current = 'qwen3-clone-' + r.dataset.use; api.redraw(); }));
+});
+</script></body></html>

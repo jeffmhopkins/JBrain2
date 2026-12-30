@@ -330,17 +330,23 @@ def _qwen_wav(
     pitch: float | None,
     chorus: bool | None,
     robot: bool | None,
+    reference: tuple[str, str] | None = None,
 ) -> bytes | None:
     """Render `text` (already normalized) through `gufo-tts`, or None when it fails, logged.
     Gufo's server supports only speed 1.0, so read-aloud's speed control does not reach this
-    engine; the effects and the padding are Kokoro's own, applied the same way."""
+    engine; the effects and the padding are Kokoro's own, applied the same way. `reference` is a
+    cloned voice's (base64 WAV, transcript) for the Base model, which then takes no speaker."""
     phases = _phases()
     phases["engine"] = model
     started = time.monotonic()
-    body = json.dumps(
-        {"model": model, "voice": speaker, "input": text, "language": "english",
-         "response_format": "wav"}
-    ).encode()
+    request: dict[str, Any] = {
+        "model": model, "input": text, "language": "english", "response_format": "wav"
+    }
+    if reference is None:
+        request["voice"] = speaker
+    else:
+        request["reference_audio"], request["reference_text"] = reference
+    body = json.dumps(request).encode()
     req = urllib.request.Request(
         f"{QWEN_TTS_URL}/upstream/{model}/v1/audio/speech",
         data=body,
@@ -1071,6 +1077,84 @@ def tts_wav(
     )
 
 
+# A cloned voice's recording, as the api sends it (app.voice_clones caps it at 30 s of 24 kHz
+# mono PCM16, about 1.4 MB, so 2 MB of base64 is past anything legitimate) and its transcript.
+CLONE_MAX_B64 = 2 * 1024 * 1024
+CLONE_MAX_TEXT = 1000
+QWEN_CLONE_MODEL = "qwen3-tts-base"
+
+
+def clone_wav(
+    text: str,
+    npu: bool,
+    reference_audio: str,
+    reference_text: str,
+    lead_ms: int | None = None,
+    trail_ms: int | None = None,
+    pitch: float | None = None,
+    chorus: bool | None = None,
+    robot: bool | None = None,
+) -> bytes | None:
+    """Render `text` in a voice cloned from `reference_audio` (base64 WAV) on Qwen3-TTS Base, or
+    Kokoro's default voice when that fails, as tts_wav falls back for the named Qwen3 voices.
+    None only when Kokoro fails too."""
+    _render_timing.phases = {}
+    mark = time.monotonic()
+    text = _normalize_text(_speakable_text(text))
+    _phases()["normalize_ms"] = _ms_since(mark)
+    model = QWEN_CLONE_MODEL + ("-npu" if npu else "")
+    if QWEN_TTS_URL:
+        wav = _qwen_wav(
+            text, model, "clone", lead_ms, trail_ms, pitch, chorus, robot,
+            reference=(reference_audio, reference_text),
+        )
+        if wav is not None:
+            return wav
+    _phases()["engine"] = "kokoro"
+    _phases()["fallback"] = model
+    print(f"[tts] cloned voice on {model} unavailable, speaking with Kokoro", file=sys.stderr)
+    return _kokoro_wav(text, _resolve_kokoro_voice(""), lead_ms, None, trail_ms, pitch, chorus,
+                       robot)
+
+
+def parse_clone_request(raw: bytes) -> dict[str, Any] | None:
+    """The /tts/clone body's fields, bounded and typed, or None when it is not a valid request."""
+    try:
+        body = json.loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(body, dict):
+        return None
+    text, audio, ref_text = body.get("text"), body.get("reference_audio"), body.get("reference_text")
+    if not (isinstance(text, str) and isinstance(audio, str) and isinstance(ref_text, str)):
+        return None
+    text, ref_text = text[:TTS_CHUNK_CAP], ref_text[:CLONE_MAX_TEXT]
+    if not text.strip() or not audio or len(audio) > CLONE_MAX_B64 or not ref_text.strip():
+        return None
+
+    def num(key: str, lo: float, hi: float, cast: Any) -> Any:
+        v = body.get(key)
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            return None
+        return cast(max(lo, min(hi, v)))
+
+    def flag(key: str) -> bool | None:
+        v = body.get(key)
+        return v if isinstance(v, bool) else None
+
+    return {
+        "text": text,
+        "npu": body.get("npu") is True,
+        "reference_audio": audio,
+        "reference_text": ref_text,
+        "lead_ms": num("lead", 0, 2000, int),
+        "trail_ms": num("trail", 0, 3000, int),
+        "pitch": num("pitch", -KOKORO_PITCH_MAX_ST, KOKORO_PITCH_MAX_ST, float),
+        "chorus": flag("chorus"),
+        "robot": flag("robot"),
+    }
+
+
 # --- CED-tiny: the box's sound tagger (Apache-2.0) ------------------------------------------
 # No model on the box could hear a sound: the brain takes text and images only, and Parakeet
 # writes words. CED-tiny (mispeech/ced-tiny, 6.7 MB of ONNX) scores a clip against AudioSet's 527
@@ -1477,6 +1561,9 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, b"not found", "text/plain")
 
     def do_POST(self) -> None:  # noqa: N802
+        if self.path.split("?", 1)[0] == "/tts/clone":
+            self._clone()
+            return
         if self.path.split("?", 1)[0] == "/mouth":
             self._mouth()
             return
@@ -1516,6 +1603,26 @@ class Handler(BaseHTTPRequestHandler):
             self._send(204, b"", "text/plain")
         else:
             self._send(400, b"unknown kind", "text/plain")
+
+    def _clone(self) -> None:
+        try:
+            n = int(self.headers.get("Content-Length", 0))
+        except ValueError:
+            n = -1
+        # Past the cap the body is not read, so the connection cannot be reused.
+        if n <= 0 or n > CLONE_MAX_B64 + 64 * 1024:
+            self.close_connection = True
+            self._send(413 if n > 0 else 400, b"bad clone request", "text/plain")
+            return
+        req = parse_clone_request(self.rfile.read(n))
+        if req is None:
+            self._send(400, b"bad clone request", "text/plain")
+            return
+        wav = clone_wav(**req)
+        if wav is None:
+            self._send(503, b"tts unavailable", "text/plain")
+        else:
+            self._send(200, wav, "audio/wav", timing=_timing_header())
 
     def _mouth(self) -> None:
         """A narration line's mouth cues: the WAV as the body, its words as `?text=`.

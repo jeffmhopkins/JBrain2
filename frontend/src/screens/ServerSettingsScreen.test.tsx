@@ -49,6 +49,7 @@ function stubSettingsFetch(
   opts: {
     answerVoice?: string;
     voices?: string[];
+    voiceNames?: Record<string, string>;
     lexicon?: Record<string, string>;
     failPut?: boolean;
     g2p?: "misaki" | "espeak";
@@ -91,7 +92,7 @@ function stubSettingsFetch(
     const path = String(input);
     // The read-aloud voice picker loads the box's installed Kokoro voices on mount.
     if (path === "/api/brain/voices") {
-      return new Response(JSON.stringify({ voices: boxVoices }), {
+      return new Response(JSON.stringify({ voices: boxVoices, names: opts.voiceNames ?? {} }), {
         status: 200,
         headers: { "Content-Type": "application/json" },
       });
@@ -818,15 +819,44 @@ describe("ServerSettingsScreen read-aloud voice", () => {
     await waitFor(() => expect(puts).toContainEqual({ brain_answer_voice: "qwen3-ryan" }));
     tap("Voice");
     const select = (await screen.findByLabelText("Qwen3 voice")) as HTMLSelectElement;
+    // Each speaker once; the chip is Runs on's.
     expect(
-      within(select).getByRole("option", { name: "Ryan · English · GPU" }),
-    ).toBeInTheDocument();
-    expect(
-      within(select).getByRole("option", { name: "Ryan · English · NPU" }),
-    ).toBeInTheDocument();
+      within(select)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["Ryan · English"]);
     expect(within(select).queryByRole("option", { name: "Heart · American F" })).toBeNull();
+    const chip = within(screen.getByLabelText("Runs on"));
+    expect(chip.getByRole("button", { name: "GPU" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(chip.getByRole("button", { name: "NPU" }));
+    await waitFor(() => expect(puts).toContainEqual({ brain_answer_voice: "qwen3-npu-ryan" }));
+    expect(select.value).toBe("qwen3-ryan");
     tap("Voice");
     expect(cat("Voice")).toHaveTextContent("Qwen3 · Ryan");
+  });
+
+  it("lists cloned voices under their names and keeps the chip when one is picked", async () => {
+    const id = "0b7e1f4a-3c2d-4e5f-8a9b-1c2d3e4f5a6b";
+    const { puts } = stubSettingsFetch({
+      voices: [
+        "kokoro-af_heart",
+        "qwen3-ryan",
+        "qwen3-npu-ryan",
+        `qwen3-clone-${id}`,
+        `qwen3-npu-clone-${id}`,
+      ],
+      voiceNames: { [`qwen3-clone-${id}`]: "Dad", [`qwen3-npu-clone-${id}`]: "Dad" },
+      answerVoice: "qwen3-npu-ryan",
+    });
+    setup("Voice", "Voice");
+    const select = (await screen.findByLabelText("Qwen3 voice")) as HTMLSelectElement;
+    await waitFor(() =>
+      expect(within(select).getByRole("option", { name: "Dad" })).toBeInTheDocument(),
+    );
+    fireEvent.change(select, { target: { value: `qwen3-clone-${id}` } });
+    await waitFor(() =>
+      expect(puts).toContainEqual({ brain_answer_voice: `qwen3-npu-clone-${id}` }),
+    );
   });
 
   it("keeps a saved Kokoro voice selected on a box that doesn't list it", async () => {

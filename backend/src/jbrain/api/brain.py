@@ -12,19 +12,32 @@ It is on-box only (api -> tts-stt), never an egress under invariant #9. The text
 forwards is the answer the OWNER asked to be read: Kokoro renders it to audio and the api
 returns the audio; nothing is stored, and — unlike the wall's opt-in llm-stream — nothing
 is shown on the unauthenticated display, so there is no new exposure surface.
+
+`/brain/voice-clones` keeps the owner's cloned voices (jbrain.audio.voice_clones): a recording
+and what was said in it, which a render in a `qwen3-clone-…` voice sends to tts-stt beside the
+text. The recording leaves the api only for that on-box render.
 """
 
 from __future__ import annotations
 
+import asyncio
+import base64
+import binascii
 import re
+from typing import Annotated
 
 import httpx
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 
-from jbrain.api.deps import PrincipalDep, owner_only
-from jbrain.api.notes import ctx_for
+from jbrain.api.deps import PrincipalDep, SettingsDep, owner_only
+from jbrain.api.notes import SessionMakerDep, ctx_for
+from jbrain.audio import voice_clones as vc
+from jbrain.auth.service import PrincipalInfo
+from jbrain.ingest.video import transcribe_audio_chunked
+from jbrain.transcribe import STT_MODEL, SttClient
 
 log = structlog.get_logger()
 
@@ -61,11 +74,22 @@ def _brain_base(request: Request) -> str:
     return base if isinstance(base, str) else ""
 
 
+def _clones(maker: SessionMakerDep) -> vc.VoiceCloneRepo:
+    return vc.VoiceCloneRepo(maker)
+
+
+ClonesDep = Annotated[vc.VoiceCloneRepo, Depends(_clones)]
+
+
 @router.get("/brain/voices")
-async def brain_voices(principal: PrincipalDep, request: Request) -> JSONResponse:
-    """The installed Kokoro voice ids ("kokoro-<voice>"), proxied from the tts-stt service's
-    GET /tts/voices as `{"voices": [...]}`. 503 when the service is unconfigured or unreachable
-    so the picker can fall back to "no voices" (and read-aloud to the device voice)."""
+async def brain_voices(
+    principal: PrincipalDep, request: Request, clones: ClonesDep
+) -> JSONResponse:
+    """The installed voice ids ("kokoro-<voice>", and "qwen3-…" while Qwen3-TTS answers),
+    proxied from the tts-stt service's GET /tts/voices as `{"voices": [...]}`. While Qwen3
+    answers, the owner's cloned voices follow, GPU then NPU, with `names` giving each its
+    label. 503 when the service is unconfigured or unreachable so the picker can fall back to
+    "no voices" (and read-aloud to the device voice)."""
     base = _brain_base(request)
     if not base:
         raise HTTPException(status_code=503, detail="tts service not configured")
@@ -74,9 +98,20 @@ async def brain_voices(principal: PrincipalDep, request: Request) -> JSONRespons
             resp = await client.get(f"{base}/tts/voices")
         if resp.status_code != 200:
             raise HTTPException(status_code=503, detail="tts service unavailable")
-        return JSONResponse(resp.json())
+        body = resp.json()
     except (httpx.HTTPError, ValueError) as exc:
         raise HTTPException(status_code=503, detail="tts service unreachable") from exc
+    voices = body.get("voices") if isinstance(body, dict) else None
+    if isinstance(voices, list) and any(str(v).startswith("qwen3-") for v in voices):
+        names: dict[str, str] = {}
+        mine = await clones.list(ctx_for(principal))
+        for which in (0, 1):
+            for clone in mine:
+                vid = vc.clone_ids(clone.id)[which]
+                voices.append(vid)
+                names[vid] = clone.name
+        body["names"] = names
+    return JSONResponse(body)
 
 
 @router.get("/brain/tts/health")
@@ -105,6 +140,7 @@ async def brain_tts_health(principal: PrincipalDep, request: Request) -> JSONRes
 async def brain_tts(
     principal: PrincipalDep,
     request: Request,
+    clones: ClonesDep,
     text: str = "",
     voice: str = "",
     lead: int | None = None,
@@ -136,19 +172,14 @@ async def brain_tts(
             clipped = apply_pronunciation(clipped, lexicon)
         except Exception as exc:  # noqa: BLE001 — respelling is a nicety, never a render blocker
             log.warning("brain_tts.lexicon_unavailable", error=str(exc))
+    clone = vc.parse_clone_id(voice)
+    if clone is not None:
+        effects = _effects(lead, trail, pitch, chorus, robot)
+        return await _clone_tts(request, principal, clones, clipped, clone, effects)
     params: dict[str, str] = {"text": clipped, "voice": voice}
-    if lead is not None:
-        params["lead"] = str(max(0, min(2000, lead)))
     if speed is not None:
         params["speed"] = str(max(0.5, min(2.0, speed)))
-    if trail is not None:
-        params["trail"] = str(max(0, min(3000, trail)))
-    if pitch is not None:
-        params["pitch"] = str(max(-12.0, min(12.0, pitch)))
-    if chorus is not None:
-        params["chorus"] = "1" if chorus else "0"
-    if robot is not None:
-        params["robot"] = "1" if robot else "0"
+    params.update(_effects(lead, trail, pitch, chorus, robot))
     try:
         async with httpx.AsyncClient(timeout=30.0) as client:
             resp = await client.get(f"{base}/tts", params=params)
@@ -165,3 +196,200 @@ async def brain_tts(
         media_type="audio/wav",
         headers={"Cache-Control": "no-store"},
     )
+
+
+def _effects(
+    lead: int | None,
+    trail: int | None,
+    pitch: float | None,
+    chorus: bool | None,
+    robot: bool | None,
+) -> dict[str, str]:
+    params: dict[str, str] = {}
+    if lead is not None:
+        params["lead"] = str(max(0, min(2000, lead)))
+    if trail is not None:
+        params["trail"] = str(max(0, min(3000, trail)))
+    if pitch is not None:
+        params["pitch"] = str(max(-12.0, min(12.0, pitch)))
+    if chorus is not None:
+        params["chorus"] = "1" if chorus else "0"
+    if robot is not None:
+        params["robot"] = "1" if robot else "0"
+    return params
+
+
+async def _clone_tts(
+    request: Request,
+    principal: PrincipalInfo,
+    clones: vc.VoiceCloneRepo,
+    words: str,
+    clone: tuple[str, bool],
+    effects: dict[str, str],
+) -> Response:
+    """A clip in one of the owner's cloned voices. A clone that is gone (deleted on another
+    device) is a 404, so the PWA falls back as it does for any failed clip."""
+    clone_id, npu = clone
+    reference = await clones.reference(ctx_for(principal), clone_id)
+    if reference is None:
+        raise HTTPException(status_code=404, detail="no such voice")
+    try:
+        resp = await vc.render_clone(
+            _brain_base(request),
+            words,
+            reference,
+            npu=npu,
+            params=effects,
+        )
+    except httpx.HTTPError as exc:
+        log.warning("brain_tts.unreachable", voice="clone", error=str(exc))
+        raise HTTPException(status_code=503, detail="tts service unreachable") from exc
+    if resp.status_code != 200:
+        log.warning("brain_tts.upstream_failed", voice="clone", status=resp.status_code)
+        raise HTTPException(status_code=502, detail="tts failed")
+    return Response(
+        content=resp.content,
+        media_type="audio/wav",
+        headers={"Cache-Control": "no-store", "X-TTS-Timing": resp.headers.get("X-TTS-Timing", "")},
+    )
+
+
+# ---- cloned voices ---------------------------------------------------------------------------
+
+# base64 of the largest clip the table holds, with room for the padding.
+_AUDIO_B64_MAX = (vc.MAX_BYTES * 4) // 3 + 8
+# Parakeet's own bound for one short clip; the owner can type the words if it times out.
+_STT_TIMEOUT_S = 30.0
+
+
+class CloneOut(BaseModel):
+    id: str
+    name: str
+    transcript: str
+    seconds: float
+    created_at: str
+    #: The voice ids read-aloud takes for it: GPU, NPU.
+    voice: str
+    voice_npu: str
+
+
+def clone_out(clone: vc.Clone) -> CloneOut:
+    gpu, npu = vc.clone_ids(clone.id)
+    return CloneOut(
+        id=clone.id,
+        name=clone.name,
+        transcript=clone.transcript,
+        seconds=clone.seconds,
+        created_at=clone.created_at.isoformat(),
+        voice=gpu,
+        voice_npu=npu,
+    )
+
+
+class CloneIn(BaseModel):
+    name: str = Field(min_length=1, max_length=vc.NAME_MAX)
+    transcript: str = Field(min_length=1, max_length=vc.TRANSCRIPT_MAX)
+    #: The recording as base64 WAV (PCM16, at most 30 s).
+    audio: str = Field(min_length=1, max_length=_AUDIO_B64_MAX)
+
+
+class ClonePatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=vc.NAME_MAX)
+    transcript: str | None = Field(default=None, min_length=1, max_length=vc.TRANSCRIPT_MAX)
+
+
+class TranscribeIn(BaseModel):
+    audio: str = Field(min_length=1, max_length=_AUDIO_B64_MAX)
+
+
+def clip_from_b64(b64: str) -> tuple[bytes, float]:
+    """The decoded, checked recording and its length; 422 with the reason when it is not one
+    Gufo can clone from."""
+    try:
+        data = base64.b64decode(b64, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise HTTPException(status_code=422, detail="the recording is not base64") from exc
+    try:
+        return data, vc.check_wav(data)
+    except vc.BadRecording as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+def clone_id_or_404(clone_id: str) -> str:
+    if not re.fullmatch(vc.UUID, clone_id):
+        raise HTTPException(status_code=404, detail="no such voice")
+    return clone_id
+
+
+@router.get("/brain/voice-clones")
+async def list_clones(principal: PrincipalDep, clones: ClonesDep) -> list[CloneOut]:
+    return [clone_out(c) for c in await clones.list(ctx_for(principal))]
+
+
+@router.post("/brain/voice-clones", status_code=201)
+async def add_clone(principal: PrincipalDep, clones: ClonesDep, body: CloneIn) -> CloneOut:
+    audio, seconds = clip_from_b64(body.audio)
+    name, transcript = body.name.strip(), body.transcript.strip()
+    if not name or not transcript:
+        raise HTTPException(status_code=422, detail="a voice needs a name and its words")
+    return clone_out(await clones.add(ctx_for(principal), name, transcript, audio, seconds))
+
+
+@router.post("/brain/voice-clones/transcribe")
+async def transcribe_clone(
+    principal: PrincipalDep, settings: SettingsDep, body: TranscribeIn
+) -> dict[str, str]:
+    """What Parakeet hears in a recording, for the owner to correct before saving: Base copies
+    a voice more closely when the transcript matches. Nothing is kept."""
+    audio, _ = clip_from_b64(body.audio)
+    if not settings.stt_url:
+        raise HTTPException(status_code=503, detail="no speech-to-text on this box")
+    try:
+        result = await asyncio.wait_for(
+            transcribe_audio_chunked(
+                SttClient(settings.stt_url, timeout=_STT_TIMEOUT_S),
+                None,
+                STT_MODEL,
+                audio,
+                filename="voice-clone.wav",
+            ),
+            _STT_TIMEOUT_S,
+        )
+    except TimeoutError as exc:
+        raise HTTPException(status_code=504, detail="transcription timed out") from exc
+    except Exception as exc:  # noqa: BLE001 — the owner can type the words instead
+        log.warning("voice_clone.transcribe_failed", error=type(exc).__name__)
+        raise HTTPException(status_code=502, detail="transcription failed") from exc
+    return {"text": ((result or {}).get("text") or "").strip()}
+
+
+@router.patch("/brain/voice-clones/{clone_id}")
+async def update_clone(
+    principal: PrincipalDep, clones: ClonesDep, clone_id: str, body: ClonePatch
+) -> CloneOut:
+    name = body.name.strip() if body.name is not None else None
+    transcript = body.transcript.strip() if body.transcript is not None else None
+    if name == "" or transcript == "":
+        raise HTTPException(status_code=422, detail="a voice needs a name and its words")
+    done = await clones.update(
+        ctx_for(principal), clone_id_or_404(clone_id), name=name, transcript=transcript
+    )
+    if done is None:
+        raise HTTPException(status_code=404, detail="no such voice")
+    return clone_out(done)
+
+
+@router.get("/brain/voice-clones/{clone_id}/audio")
+async def clone_audio(principal: PrincipalDep, clones: ClonesDep, clone_id: str) -> Response:
+    """The recording itself, for the row's play button."""
+    ref = await clones.reference(ctx_for(principal), clone_id_or_404(clone_id))
+    if ref is None:
+        raise HTTPException(status_code=404, detail="no such voice")
+    return Response(content=ref[0], media_type="audio/wav", headers={"Cache-Control": "no-store"})
+
+
+@router.delete("/brain/voice-clones/{clone_id}", status_code=204)
+async def delete_clone(principal: PrincipalDep, clones: ClonesDep, clone_id: str) -> Response:
+    if not await clones.delete(ctx_for(principal), clone_id_or_404(clone_id)):
+        raise HTTPException(status_code=404, detail="no such voice")
+    return Response(status_code=204)

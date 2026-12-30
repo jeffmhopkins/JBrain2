@@ -1,0 +1,355 @@
+"""Read-aloud's cloned voices (jbrain.audio.voice_clones and `/api/brain/voice-clones`): the
+recording check, the voice ids, the render request to tts-stt, and the routes with the repo and
+the speech service faked. tests/integration/test_voice_clones_pg.py covers the table and RLS."""
+
+import asyncio
+import base64
+import io
+import json
+import uuid
+import wave
+from collections.abc import Iterator
+from datetime import UTC, datetime
+from typing import Any
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from jbrain.api import brain
+from jbrain.api.deps import get_settings
+from jbrain.audio import voice_clones as vc
+from jbrain.auth import service as auth_service
+from jbrain.config import Settings
+from jbrain.main import create_app
+from tests.unit.fakes import FakeAuthRepo
+
+ID = "0b7e1f4a-3c2d-4e5f-8a9b-1c2d3e4f5a6b"
+
+
+def _wav(seconds: float = 5.0, rate: int = 24000, channels: int = 1, width: int = 2) -> bytes:
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(channels)
+        w.setsampwidth(width)
+        w.setframerate(rate)
+        w.writeframes(b"\x01" * width * channels * int(seconds * rate))
+    return out.getvalue()
+
+
+def _b64(data: bytes) -> str:
+    return base64.b64encode(data).decode()
+
+
+# --- the recording ----------------------------------------------------------------------------
+
+
+def test_a_pcm16_clip_between_three_and_thirty_seconds_is_kept_with_its_length() -> None:
+    assert vc.check_wav(_wav(12.5)) == 12.5
+    assert vc.check_wav(_wav(3.0, rate=48000, channels=2)) == 3.0
+
+
+@pytest.mark.parametrize(
+    ("data", "why"),
+    [
+        (b"not a wav at all", "not a WAV"),
+        (_wav(2.0), "at least 3"),
+        (_wav(31.0, rate=8000), "at most 30"),
+        (_wav(5.0, width=1), "16-bit"),
+        (_wav(5.0, rate=96000), "16-bit"),
+        (_wav(5.0)[:-1000], "cut short"),
+        (b"RIFF" + b"\x00" * (vc.MAX_BYTES + 1), "too large"),
+    ],
+)
+def test_a_clip_gufo_would_refuse_is_refused_at_save(data: bytes, why: str) -> None:
+    with pytest.raises(vc.BadRecording, match=why):
+        vc.check_wav(data)
+
+
+def test_clone_ids_round_trip_and_nothing_else_parses_as_one() -> None:
+    gpu, npu = vc.clone_ids(ID)
+    assert (gpu, npu) == (f"qwen3-clone-{ID}", f"qwen3-npu-clone-{ID}")
+    assert vc.parse_clone_id(gpu) == (ID, False)
+    assert vc.parse_clone_id(npu) == (ID, True)
+    for other in (
+        "qwen3-ryan",
+        "qwen3-npu-ryan",
+        "kokoro-af_heart",
+        f"qwen3-clone-{ID}x",
+        "qwen3-clone-../../etc",
+        f"qwen3-clone-{ID.upper()}",
+    ):
+        assert vc.parse_clone_id(other) is None, other
+
+
+async def test_the_render_sends_the_clip_its_words_and_typed_effects_to_tts_stt() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(req)
+        return httpx.Response(200, content=b"RIFFwav")
+
+    resp = await vc.render_clone(
+        "http://tts-stt:8801",
+        "Hello there.",
+        (b"RIFFclip", "The morning was quiet."),
+        npu=True,
+        params={"lead": "0", "trail": "250", "pitch": "-2.0", "chorus": "1", "robot": "0"},
+        transport=httpx.MockTransport(handler),
+    )
+    assert resp.status_code == 200
+    (req,) = seen
+    assert str(req.url) == "http://tts-stt:8801/tts/clone"
+    assert json.loads(req.content) == {
+        "text": "Hello there.",
+        "npu": True,
+        "reference_audio": _b64(b"RIFFclip"),
+        "reference_text": "The morning was quiet.",
+        "lead": 0,
+        "trail": 250,
+        "pitch": -2.0,
+        "chorus": True,
+        "robot": False,
+    }
+
+
+# --- the routes -------------------------------------------------------------------------------
+
+
+class _FakeRepo:
+    def __init__(self) -> None:
+        self.rows: dict[str, dict[str, Any]] = {}
+
+    def _clone(self, cid: str) -> vc.Clone:
+        r = self.rows[cid]
+        return vc.Clone(cid, r["name"], r["transcript"], r["seconds"], r["at"])
+
+    async def list(self, ctx: object) -> list[vc.Clone]:
+        return [self._clone(c) for c in self.rows]
+
+    async def add(
+        self, ctx: object, name: str, transcript: str, audio: bytes, seconds: float
+    ) -> vc.Clone:
+        cid = str(uuid.uuid4())
+        self.rows[cid] = {
+            "name": name,
+            "transcript": transcript,
+            "audio": audio,
+            "seconds": seconds,
+            "at": datetime(2026, 12, 30, tzinfo=UTC),
+        }
+        return self._clone(cid)
+
+    async def reference(self, ctx: object, cid: str) -> tuple[bytes, str] | None:
+        r = self.rows.get(cid)
+        return (r["audio"], r["transcript"]) if r else None
+
+    async def update(
+        self, ctx: object, cid: str, *, name: str | None = None, transcript: str | None = None
+    ) -> vc.Clone | None:
+        if cid not in self.rows:
+            return None
+        if name is not None:
+            self.rows[cid]["name"] = name
+        if transcript is not None:
+            self.rows[cid]["transcript"] = transcript
+        return self._clone(cid)
+
+    async def delete(self, ctx: object, cid: str) -> bool:
+        return self.rows.pop(cid, None) is not None
+
+
+@pytest.fixture
+def repo() -> _FakeRepo:
+    return _FakeRepo()
+
+
+@pytest.fixture
+def client(repo: _FakeRepo) -> Iterator[TestClient]:
+    settings = Settings(
+        secure_cookies=False,
+        database_url="postgresql+asyncpg://nobody@localhost:1/none",
+        brain_tts_url="http://tts-stt:8801",
+    )
+    app = create_app(settings)
+    app.dependency_overrides[brain._clones] = lambda: repo
+    app.dependency_overrides[get_settings] = lambda: settings
+    auth_repo = FakeAuthRepo()
+    with TestClient(app) as test_client:
+        app.state.auth_repo = auth_repo
+        app.state.brain_tts_base_url = "http://tts-stt:8801"
+        key = asyncio.run(auth_service.rotate_owner_key(auth_repo))
+        assert (
+            test_client.post(
+                "/api/auth/session", json={"owner_key": key, "device_label": "t"}
+            ).status_code
+            == 204
+        )
+        yield test_client
+
+
+def test_the_clone_routes_need_the_owner() -> None:
+    app = create_app(
+        Settings(secure_cookies=False, database_url="postgresql+asyncpg://nobody@localhost:1/none")
+    )
+    with TestClient(app) as anon:
+        app.state.auth_repo = FakeAuthRepo()
+        assert anon.get("/api/brain/voice-clones").status_code == 401
+        assert anon.post("/api/brain/voice-clones", json={}).status_code == 401
+        assert anon.delete(f"/api/brain/voice-clones/{ID}").status_code == 401
+        assert anon.get(f"/api/brain/voice-clones/{ID}/audio").status_code == 401
+
+
+def test_a_clone_is_saved_listed_renamed_played_and_deleted(
+    client: TestClient, repo: _FakeRepo
+) -> None:
+    clip = _wav(9.0)
+    made = client.post(
+        "/api/brain/voice-clones",
+        json={"name": "  Dad ", "transcript": " The morning was quiet. ", "audio": _b64(clip)},
+    )
+    assert made.status_code == 201, made.text
+    out = made.json()
+    cid = out["id"]
+    assert out["name"] == "Dad" and out["transcript"] == "The morning was quiet."
+    assert out["seconds"] == 9.0
+    assert out["voice"] == f"qwen3-clone-{cid}" and out["voice_npu"] == f"qwen3-npu-clone-{cid}"
+    assert [c["id"] for c in client.get("/api/brain/voice-clones").json()] == [cid]
+
+    renamed = client.patch(f"/api/brain/voice-clones/{cid}", json={"name": "Pop"})
+    assert renamed.status_code == 200 and renamed.json()["name"] == "Pop"
+    assert renamed.json()["transcript"] == "The morning was quiet."
+
+    audio = client.get(f"/api/brain/voice-clones/{cid}/audio")
+    assert audio.status_code == 200 and audio.content == clip
+    assert audio.headers["content-type"] == "audio/wav"
+
+    assert client.delete(f"/api/brain/voice-clones/{cid}").status_code == 204
+    assert client.delete(f"/api/brain/voice-clones/{cid}").status_code == 404
+    assert repo.rows == {}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"name": "Me", "transcript": "words", "audio": _b64(_wav(1.0))},
+        {"name": "Me", "transcript": "words", "audio": "@@not base64@@"},
+        {"name": "Me", "transcript": "   ", "audio": _b64(_wav(5.0))},
+        {"name": "", "transcript": "words", "audio": _b64(_wav(5.0))},
+        {"name": "x" * 41, "transcript": "words", "audio": _b64(_wav(5.0))},
+    ],
+)
+def test_a_bad_clone_is_refused_and_nothing_is_kept(
+    client: TestClient, repo: _FakeRepo, body: dict[str, str]
+) -> None:
+    assert client.post("/api/brain/voice-clones", json=body).status_code == 422
+    assert repo.rows == {}
+
+
+def test_an_unknown_or_malformed_clone_id_is_a_404(client: TestClient) -> None:
+    for cid in (ID, "not-a-uuid", "..%2F..%2Fetc"):
+        assert client.get(f"/api/brain/voice-clones/{cid}/audio").status_code == 404
+        assert client.patch(f"/api/brain/voice-clones/{cid}", json={"name": "x"}).status_code in (
+            404,
+        )
+    assert client.patch(f"/api/brain/voice-clones/{ID}", json={"name": " "}).status_code == 422
+
+
+def test_transcribe_returns_what_parakeet_heard_and_keeps_nothing(
+    client: TestClient, repo: _FakeRepo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    heard: list[bytes] = []
+
+    async def fake(stt: object, lang: object, model: str, audio: bytes, **kw: object) -> dict:
+        heard.append(audio)
+        return {"text": " The morning was quiet. "}
+
+    monkeypatch.setattr(brain, "transcribe_audio_chunked", fake)
+    clip = _wav(6.0)
+    resp = client.post("/api/brain/voice-clones/transcribe", json={"audio": _b64(clip)})
+    assert resp.status_code == 200 and resp.json() == {"text": "The morning was quiet."}
+    assert heard == [clip] and repo.rows == {}
+
+
+def test_transcribe_reports_a_failure_without_its_detail(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def boom(*a: object, **kw: object) -> dict:
+        raise RuntimeError("secret words")
+
+    monkeypatch.setattr(brain, "transcribe_audio_chunked", boom)
+    resp = client.post("/api/brain/voice-clones/transcribe", json={"audio": _b64(_wav(6.0))})
+    assert resp.status_code == 502 and "secret" not in resp.text
+
+
+def _fake_render(monkeypatch: pytest.MonkeyPatch, status: int = 200) -> list[dict[str, Any]]:
+    calls: list[dict[str, Any]] = []
+
+    async def render(base: str, words: str, ref: tuple[bytes, str], **kw: Any) -> httpx.Response:
+        calls.append({"base": base, "words": words, "ref": ref, **kw})
+        return httpx.Response(status, content=b"RIFFcloned", headers={"X-TTS-Timing": "engine=x"})
+
+    monkeypatch.setattr(vc, "render_clone", render)
+    return calls
+
+
+@pytest.mark.parametrize("npu", [False, True])
+def test_read_aloud_in_a_cloned_voice_renders_with_its_recording(
+    client: TestClient, repo: _FakeRepo, monkeypatch: pytest.MonkeyPatch, npu: bool
+) -> None:
+    clip = _wav(5.0)
+    cid = asyncio.run(repo.add(None, "Dad", "The morning was quiet.", clip, 5.0)).id
+    calls = _fake_render(monkeypatch)
+    voice = vc.clone_ids(cid)[1 if npu else 0]
+    resp = client.get(
+        "/api/brain/tts",
+        params={"text": "Hello.", "voice": voice, "lead": 99999, "speed": 1.5, "chorus": True},
+    )
+    assert resp.status_code == 200 and resp.content == b"RIFFcloned"
+    assert resp.headers["x-tts-timing"] == "engine=x"
+    (call,) = calls
+    assert call["base"] == "http://tts-stt:8801" and call["words"] == "Hello."
+    assert call["ref"] == (clip, "The morning was quiet.") and call["npu"] is npu
+    assert call["params"] == {"lead": "2000", "chorus": "1"}, "speed never reaches Qwen3"
+
+
+def test_read_aloud_in_a_deleted_clone_is_a_404_and_a_failed_render_a_502(
+    client: TestClient, repo: _FakeRepo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _fake_render(monkeypatch, status=503)
+    gone = client.get("/api/brain/tts", params={"text": "Hi.", "voice": f"qwen3-clone-{ID}"})
+    assert gone.status_code == 404 and calls == []
+    cid = asyncio.run(repo.add(None, "Dad", "words", _wav(5.0), 5.0)).id
+    failed = client.get("/api/brain/tts", params={"text": "Hi.", "voice": f"qwen3-clone-{cid}"})
+    assert failed.status_code == 502
+
+
+def _fake_voices(monkeypatch: pytest.MonkeyPatch, voices: list[str]) -> None:
+    class _Client:
+        def __init__(self, *a: object, **kw: object) -> None:
+            pass
+
+        async def __aenter__(self) -> "_Client":
+            return self
+
+        async def __aexit__(self, *a: object) -> bool:
+            return False
+
+        async def get(self, url: str, params: object = None) -> httpx.Response:
+            return httpx.Response(200, json={"voices": list(voices)})
+
+    shim = type("_Httpx", (), {"AsyncClient": _Client, "HTTPError": httpx.HTTPError})
+    monkeypatch.setattr("jbrain.api.brain.httpx", shim)
+
+
+def test_cloned_voices_join_the_list_only_while_qwen3_answers(
+    client: TestClient, repo: _FakeRepo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cid = asyncio.run(repo.add(None, "Dad", "words", _wav(5.0), 5.0)).id
+    _fake_voices(monkeypatch, ["kokoro-af_heart"])
+    assert client.get("/api/brain/voices").json() == {"voices": ["kokoro-af_heart"]}
+    _fake_voices(monkeypatch, ["kokoro-af_heart", "qwen3-ryan", "qwen3-npu-ryan"])
+    body = client.get("/api/brain/voices").json()
+    gpu, npu = vc.clone_ids(cid)
+    assert body["voices"] == ["kokoro-af_heart", "qwen3-ryan", "qwen3-npu-ryan", gpu, npu]
+    assert body["names"] == {gpu: "Dad", npu: "Dad"}

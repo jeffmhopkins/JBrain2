@@ -5,8 +5,9 @@
 # Download and Remove of the model, and the whole-set Download), and deploy/update-inner.sh after
 # an update's own sync, so a new Dockerfile or llama-swap config lands.
 #
-# Installed means the model folder AND its speech-tokenizer folder both carry their `.revision`
-# marker: image-models-sync.sh writes one only once that folder's every file is in, so a half-done
+# Two models share the service (CustomVoice's nine speakers, Base's cloned voices); it runs while
+# either is installed. Installed means the model folder AND its speech-tokenizer folder both carry
+# their `.revision` marker: image-models-sync.sh writes one only once that folder's every file is in, so a half-done
 # download never starts a service whose load would fail. deploy/jbrain reads the same markers.
 #
 # Run from the install dir (cwd holds docker-compose.yml + .env).
@@ -14,9 +15,11 @@ set -eu
 
 say() { printf '\n[gufo-tts] %s\n' "$*"; }
 
-model="comfyui-models/gufo/Qwen3-TTS-12Hz-1.7B-CustomVoice"
+installed() {
+  [ -f "comfyui-models/gufo/$1/.revision" ] && [ -f "comfyui-models/gufo/$1/speech_tokenizer/.revision" ]
+}
 
-if [ -f "$model/.revision" ] && [ -f "$model/speech_tokenizer/.revision" ]; then
+if installed Qwen3-TTS-12Hz-1.7B-CustomVoice || installed Qwen3-TTS-12Hz-1.7B-Base; then
   say "Qwen3-TTS is installed: building and starting the speech service"
   # The image is the music service's: one build serves both, and later builds are cached.
   # /dev/accel is bound for the NPU voices; on a box without the NPU driver Docker makes the

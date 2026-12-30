@@ -37,8 +37,10 @@ if compgen -G "comfyui-models/gufo/*/vae/.revision" >/dev/null \
 fi
 # Read-aloud's Qwen3-TTS service, kept in routine commands while its weights are installed: the
 # markers deploy/gufo-tts-service.sh checks.
-if [ -f comfyui-models/gufo/Qwen3-TTS-12Hz-1.7B-CustomVoice/.revision ] \
-  && [ -f comfyui-models/gufo/Qwen3-TTS-12Hz-1.7B-CustomVoice/speech_tokenizer/.revision ]; then
+if { [ -f comfyui-models/gufo/Qwen3-TTS-12Hz-1.7B-CustomVoice/.revision ] \
+  && [ -f comfyui-models/gufo/Qwen3-TTS-12Hz-1.7B-CustomVoice/speech_tokenizer/.revision ]; } \
+  || { [ -f comfyui-models/gufo/Qwen3-TTS-12Hz-1.7B-Base/.revision ] \
+  && [ -f comfyui-models/gufo/Qwen3-TTS-12Hz-1.7B-Base/speech_tokenizer/.revision ]; }; then
   PROFILE+=(--profile gufo-tts)
 fi
 # The job launcher is default-on (single-user box): part of the base stack, not
