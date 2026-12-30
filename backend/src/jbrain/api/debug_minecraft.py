@@ -660,12 +660,14 @@ async def minecraft_bot_routine(request: Request, _p: DebugDep) -> dict[str, Any
 async def minecraft_bot_routine_stop(
     request: Request, settings: SettingsDep, _p: DebugDep
 ) -> dict[str, Any]:
-    """Stop the routine and the verb it was running."""
+    """Stop the routine and the verb it was running. With none running it touches
+    nothing: the body may be a goal's."""
     request.state.debug_detail = "minecraft bot routine stop"
     brain = _brain(request)
-    brain.routine.cancel()
-    await brain.routine.wait()
-    await botbrain.stop_body(settings)
+    if brain.routine.running():
+        brain.routine.cancel()
+        await brain.routine.wait()
+        await botbrain.stop_body(settings)
     return brain.routine.status()
 
 

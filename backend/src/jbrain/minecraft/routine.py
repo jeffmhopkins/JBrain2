@@ -28,9 +28,12 @@ NIGHT = 12_542
 MORNING = 23_460
 # Home is where the bed is: within this, the bot is home.
 HOME_NEAR = 3.0
-# Dig sites: four mines (one each way) from each, the sites spiraling out from home by
-# this much, so a new mine never runs down an old one's tunnel.
-SITE_STEP = 9
+# Each mine its own site, in parallel lanes running north and south away from home: a
+# stair spiraled down beside another's digs out its floors, and a tunnel across another's
+# runs into its stair. Lanes are a branch's reach either side apart, with room between,
+# and start this far out so the home's bed and chests are never dug near.
+LANE_STEP = 11
+SITE_OUT = 6
 MINE_LENGTH = 32
 BRANCH_EVERY = 4
 BRANCH_LEN = 4
@@ -78,9 +81,11 @@ class State:
     # Set when a step can't be done yet (no sleeping with a mob near, players still up):
     # the runner waits a while before deciding again.
     pause: bool = False
-    # The dig site (its ring of four mines) the bot last walked to: a walk ends near the
-    # spot, never on it, so arriving counts as being there.
+    # The mine whose site the bot last walked to: a walk ends near the spot, never on
+    # it, so arriving counts as being there.
     at_site: int = -1
+    # Pickaxes asked of the chest since the bot last had one: each is tried once.
+    withdrawn: list[str] = field(default_factory=list)
     # Set to why when the routine can't go on (the chests are full): it stops.
     halt: str = ""
     # The progress the status route shows.
@@ -115,15 +120,16 @@ def _dist(a: dict[str, Any], b: list[int]) -> float:
     return float(((a["x"] - b[0] - 0.5) ** 2 + (a["z"] - b[2] - 0.5) ** 2) ** 0.5)
 
 
+def mine_dir(n: int) -> str:
+    return ("north", "south")[n % 2]
+
+
 def site(home: list[int], n: int) -> dict[str, int]:
-    """Where mine `n` starts: home for the first four, then a spiral of sites around it."""
-    ring = n // 4
-    if ring == 0:
-        return {"x": home[0] + 1, "z": home[2] + 1}
-    k = ring - 1
-    dx, dz = ((1, 0), (0, 1), (-1, 0), (0, -1))[k % 4]
-    r = SITE_STEP * (k // 4 + 1)
-    return {"x": home[0] + dx * r, "z": home[2] + dz * r}
+    """Where mine `n` starts: a lane north then south of home, the lanes alternating
+    east and west of it, further out each pair."""
+    k = n // 2
+    lane = LANE_STEP * ((k + 1) // 2) * (1 if k % 2 else -1)
+    return {"x": home[0] + lane, "z": home[2] + (-SITE_OUT if n % 2 == 0 else SITE_OUT)}
 
 
 def decide(obs: dict[str, Any], st: State, *, winding_down: bool = False) -> Step:
@@ -146,7 +152,8 @@ def decide(obs: dict[str, Any], st: State, *, winding_down: bool = False) -> Ste
         if not at_home:
             return go_home
         chests = (obs.get("home") or {}).get("chests")
-        # Full is a putting away whatever tonight's was: a mine filled the pack since.
+        # A full pack is put away even when tonight's putting away is done: a mine has
+        # filled it since.
         if chests and (st.full or not st.stored_tonight):
             return Step("deposit", {"items": "all_but_kit"})
         if st.full:
@@ -159,8 +166,9 @@ def decide(obs: dict[str, Any], st: State, *, winding_down: bool = False) -> Ste
     if not any(inv.get(p) for p in PICKAXES):
         if not at_home:
             return go_home
-        if (obs.get("home") or {}).get("chests") and st.last_verb != "withdraw":
-            return Step("withdraw", {"item": "stone_pickaxe", "count": 1})
+        left = [p for p in PICKAXES if p not in st.withdrawn]
+        if (obs.get("home") or {}).get("chests") and left:
+            return Step("withdraw", {"item": left[0], "count": 1})
         if inv.get("cobblestone", 0) >= 3 and inv.get("stick", 0) >= 2:
             return Step("craft", {"item": "stone_pickaxe", "count": 1})
         return Step("stop", why="no pickaxe, and nothing to make one with")
@@ -168,15 +176,14 @@ def decide(obs: dict[str, Any], st: State, *, winding_down: bool = False) -> Ste
         ore = st.ores[0]
         return Step("mine_to", dict(ore["at"]))
     start = site(home, st.mines)
-    ring = st.mines // 4
-    if st.at_site != ring and _dist(pos, [start["x"], 0, start["z"]]) > HOME_NEAR:
-        return Step("go_to", {"x": start["x"] + 0.5, "z": start["z"] + 0.5}, site=ring)
+    if st.at_site != st.mines and _dist(pos, [start["x"], 0, start["z"]]) > HOME_NEAR:
+        return Step("go_to", {"x": start["x"] + 0.5, "z": start["z"] + 0.5}, site=st.mines)
     down = max(0, min(STAIRS_MAX, int(pos["y"]) - MINE_Y))
     here = {"x": int(pos["x"] // 1), "y": int(pos["y"] // 1), "z": int(pos["z"] // 1)}
     return Step(
         "strip_mine",
         {
-            "dir": ("north", "east", "south", "west")[st.mines % 4],
+            "dir": mine_dir(st.mines),
             "down": down,
             "length": MINE_LENGTH,
             "branch_every": BRANCH_EVERY,
@@ -205,12 +212,21 @@ def learn(step: Step, answer: dict[str, Any], st: State) -> None:
     """What a verb's outcome changes in the routine's state."""
     status = answer.get("status")
     outcome = str(answer.get("outcome") or answer.get("why") or "")
+    after_deposit = st.last_verb == "deposit"
     st.last_verb = step.verb
     if status == "done":
-        st.fails = 0
-    elif not (step.verb == "mine_to" and status == "refused"):
-        # An ore the pack won't plan a way to is skipped, not a fault.
+        # A walk to the next site is no progress in itself: mines that keep failing,
+        # each at its own site, still add up.
+        if step.site is None:
+            st.fails = 0
+    elif not (step.verb == "mine_to" and status == "refused") and step.verb != "withdraw":
+        # An ore the pack won't plan a way to is skipped, and a pickaxe the chest hasn't
+        # is the next kind asked for: neither is a fault.
         st.fails += 1
+    if step.verb == "withdraw":
+        st.withdrawn.append(str(step.args.get("item")))
+    elif step.verb in ("strip_mine", "mine_to", "craft"):
+        st.withdrawn.clear()
     if step.verb == "go_to" and status == "done":
         # Any other walk (home, mostly) leaves the site: the next mine walks back to it.
         st.at_site = step.site if step.site is not None else -1
@@ -224,14 +240,16 @@ def learn(step: Step, answer: dict[str, Any], st: State) -> None:
             st.fails = 0
         st.pause = True
     elif step.verb == "respawn" and status == "done":
-        # Back at the bed with nothing: the pickaxe rule takes it from there.
+        # Back at the bed, its kit restored: any site walk is to start again.
         st.deaths += 1
         st.at_site = -1
     elif step.verb == "deposit":
-        if status != "done" and "full" in outcome:
+        if outcome == "the chest is full":
             st.halt = "the chests are full: give the home another chest"
-        # Another failure counts as stored too, so it never loops on putting away; a
-        # pack still full stops at the next mine.
+        elif status != "done" and outcome != "nothing to put away":
+            # Its chest out of reach from where the walk home ended, joined to another:
+            # each night would fail the same way.
+            st.halt = f"it can't put things away: {outcome}"
         st.stored_tonight = True
         st.full = False
     elif step.verb == "sleep" and status == "done":
@@ -240,7 +258,7 @@ def learn(step: Step, answer: dict[str, Any], st: State) -> None:
         st.mines += 1
         st.blocks += int(answer.get("broken") or 0)
         if outcome == "inventory full":
-            if not answer.get("broken"):
+            if not answer.get("broken") and after_deposit:
                 st.halt = "the pack is full and putting away didn't empty it"
             st.full = True
         ores = [
@@ -339,6 +357,7 @@ class Routine:
             self.doing = ""
 
     async def _loop(self) -> str:
+        unseen = 0
         while True:
             over = self._clock() >= (self.until or 0)
             if not self.alone and not await self._anyone_on() and not over:
@@ -349,11 +368,12 @@ class Routine:
             if "unseen" in obs:
                 # The sidecar didn't answer (restarting, another world loaded): try again
                 # a little, then stop with its reason.
-                self.state.fails += 1
-                if self.state.fails >= FAILS_MAX:
+                unseen += 1
+                if unseen >= FAILS_MAX:
                     return f"observe failed {FAILS_MAX} times: {obs['unseen']}"
                 await self._sleep(IDLE_S)
                 continue
+            unseen = 0
             step = decide(obs, self.state, winding_down=over)
             if step.verb == "stop":
                 return step.why

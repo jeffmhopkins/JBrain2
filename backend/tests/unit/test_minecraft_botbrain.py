@@ -1371,6 +1371,10 @@ async def test_the_routine_routes_start_read_and_stop_it(wrapper: Wrapper) -> No
     assert "stop" in wrapper.verbs()
     read = await dm.minecraft_bot_routine(req, None)  # type: ignore[arg-type]
     assert read == stopped
+    # None running: the body may be a goal's, so nothing is stopped.
+    before = wrapper.verbs().count("stop")
+    await dm.minecraft_bot_routine_stop(req, SETTINGS, None)  # type: ignore[arg-type]
+    assert wrapper.verbs().count("stop") == before
 
 
 async def test_a_routine_never_starts_while_a_goal_is_starting(wrapper: Wrapper) -> None:

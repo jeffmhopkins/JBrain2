@@ -45,8 +45,12 @@ def test_dead_respawns_and_no_home_stops() -> None:
     assert (step.verb, step.why) == ("stop", "the bot has no home: place it a bed first")
 
 
-def test_by_day_it_mines_from_home_each_way_then_from_sites_further_out() -> None:
+def test_by_day_each_mine_walks_to_its_own_lane_and_mines_away_from_home() -> None:
     st = r.State()
+    step = r.decide(obs(), st)
+    # The first lane starts north of the bed, out of the home's way.
+    assert (step.verb, step.args, step.site) == ("go_to", {"x": 100.5, "z": 194.5}, 0)
+    r.learn(step, {"status": "done", "outcome": "arrived"}, st)
     step = r.decide(obs(), st)
     assert step.verb == "strip_mine"
     assert step.args == {
@@ -56,22 +60,21 @@ def test_by_day_it_mines_from_home_each_way_then_from_sites_further_out() -> Non
         "branch_every": r.BRANCH_EVERY,
         "branch_len": r.BRANCH_LEN,
     }
-    st.mines = 1
-    assert r.decide(obs(), st).args["dir"] == "east"
-    # The fifth mine starts from a site out from home: walk there first.
-    st.mines = 4
+    # Each mine its own site: the next walks to its lane first.
+    r.learn(step, {"status": "done", "outcome": "finished"}, st)
     step = r.decide(obs(), st)
-    assert (step.verb, step.args, step.site) == ("go_to", {"x": 109.5, "z": 200.5}, 1)
-    # Arrived (a walk ends near the spot): it mines from there.
+    assert (step.verb, step.args, step.site) == ("go_to", {"x": 100.5, "z": 206.5}, 1)
     r.learn(step, {"status": "done", "outcome": "arrived"}, st)
-    assert r.decide(obs(), st).verb == "strip_mine"
-    st.mines = 7
-    assert r.decide(obs(), st).verb == "strip_mine"
-    assert r.site([0, 64, 0], 8) == {"x": 0, "z": 9}
-    assert r.site([0, 64, 0], 4 * 5) == {"x": 2 * r.SITE_STEP, "z": 0}
+    assert r.decide(obs(), st).args["dir"] == "south"
+    # Lanes alternate east and west of home, further out each pair, never sharing a line.
+    starts = [r.site([0, 64, 0], n) for n in range(10)]
+    assert [s["x"] for s in starts] == [0, 0, 11, 11, -11, -11, 22, 22, -22, -22]
+    assert [s["z"] for s in starts] == [-6, 6] * 5
+    assert [r.mine_dir(n) for n in range(4)] == ["north", "south", "north", "south"]
     # Deep down already: no stairs past 48, and none below the aim.
-    assert r.decide(obs(pos={"x": 101.5, "y": 100, "z": 201.5}), r.State()).args["down"] == 48
-    assert r.decide(obs(pos={"x": 101.5, "y": 10, "z": 201.5}), r.State()).args["down"] == 0
+    at = r.State(at_site=0)
+    assert r.decide(obs(pos={"x": 101.5, "y": 100, "z": 201.5}), at).args["down"] == 48
+    assert r.decide(obs(pos={"x": 101.5, "y": 10, "z": 201.5}), at).args["down"] == 0
 
 
 def test_ores_a_mine_saw_are_dug_to_before_the_next_mine() -> None:
@@ -143,7 +146,7 @@ def test_a_full_inventory_goes_home_to_put_away_then_mines_again() -> None:
     assert step.verb == "deposit"
     r.learn(step, {"status": "done"}, st)
     assert not st.full
-    assert r.decide(obs(), st).verb == "strip_mine"
+    assert r.decide(obs(), st).verb == "go_to"
 
 
 def test_full_chests_or_no_chest_stop_it_rather_than_loop() -> None:
@@ -152,10 +155,23 @@ def test_full_chests_or_no_chest_stop_it_rather_than_loop() -> None:
     assert r.decide(obs(), st) == r.Step(
         "stop", why="the chests are full: give the home another chest"
     )
-    # A deposit that failed another way, and the pack still full: stopped at the next mine.
-    st = r.State()
-    r.learn(r.Step("strip_mine"), {"status": "done", "outcome": "inventory full", "broken": 0}, st)
+    st = r.State(full=True)
+    r.learn(r.Step("deposit"), {"status": "failed", "why": "needs a chest it placed"}, st)
+    assert r.decide(obs(), st) == r.Step(
+        "stop", why="it can't put things away: needs a chest it placed"
+    )
+    # Nothing to put away is no fault.
+    st = r.State(full=True)
+    r.learn(r.Step("deposit"), {"status": "failed", "why": "nothing to put away"}, st)
+    assert not st.halt
+    # Still full right after putting away: stopped. Full at the start: home first.
+    full = {"status": "done", "outcome": "inventory full", "broken": 0}
+    st = r.State(last_verb="deposit")
+    r.learn(r.Step("strip_mine"), full, st)
     assert r.decide(obs(), st).verb == "stop"
+    st = r.State()
+    r.learn(r.Step("strip_mine"), full, st)
+    assert not st.halt and r.decide(obs(), st).verb == "deposit"
     st = r.State(full=True)
     assert r.decide(obs(home={"bed": [100, 64, 200], "chests": 0}), st) == r.Step(
         "stop", why="the pack is full and the home has no chest"
@@ -166,13 +182,13 @@ def test_a_death_respawns_and_a_walk_home_leaves_the_site() -> None:
     st = r.State(mines=5, at_site=1)
     r.learn(r.Step("respawn"), {"status": "done"}, st)
     assert (st.deaths, st.full, st.at_site) == (1, False, -1)
-    # Back at the bed with nothing: the pickaxe rule goes for one.
+    # Its pickaxe gone anyway: the chest's best first.
     assert r.decide(obs(inv={}), st).verb == "withdraw"
     st = r.State(mines=5, at_site=1)
     r.learn(r.Step("go_to", {"x": 100.5, "z": 200.5}), {"status": "done"}, st)
     assert st.at_site == -1
     step = r.decide(obs(), st)
-    assert (step.verb, step.site) == ("go_to", 1)
+    assert (step.verb, step.site) == ("go_to", 5)
 
 
 def test_without_a_pickaxe_it_takes_one_from_its_chest_or_makes_one() -> None:
@@ -180,9 +196,12 @@ def test_without_a_pickaxe_it_takes_one_from_its_chest_or_makes_one() -> None:
     bare = obs(inv={})
     away = obs(inv={}, pos={"x": 150.0, "y": 64, "z": 150.0})
     assert r.decide(away, st).verb == "go_to"
-    step = r.decide(bare, st)
-    assert (step.verb, step.args) == ("withdraw", {"item": "stone_pickaxe", "count": 1})
-    r.learn(step, {"status": "failed", "why": "no stone_pickaxe in its chest"}, st)
+    # Each kind asked of the chest once, the best first, and none of it a fault.
+    for kind in r.PICKAXES:
+        step = r.decide(bare, st)
+        assert (step.verb, step.args) == ("withdraw", {"item": kind, "count": 1})
+        r.learn(step, {"status": "failed", "why": f"no {kind} in its chest"}, st)
+    assert st.fails == 0
     assert r.decide(bare, st).verb == "stop"
     makings = obs(inv={"cobblestone": 3, "stick": 2})
     assert r.decide(makings, st).args == {"item": "stone_pickaxe", "count": 1}
@@ -236,9 +255,9 @@ async def test_the_runner_mines_until_the_time_is_up_then_winds_down_home() -> N
     run = body.routine()
     run.start(0.5, alone=False)
     await run.wait()
-    # 30 minutes at a minute a verb: four mines from each site, one walk to each.
-    assert body.sent[:6] == ["strip_mine"] * 4 + ["go_to", "strip_mine"]
-    assert body.sent.count("go_to") <= body.sent.count("strip_mine") // 4 + 2
+    # 30 minutes at a minute a verb: a walk to each mine's own site, then the mine.
+    assert body.sent[:4] == ["go_to", "strip_mine"] * 2
+    assert body.sent.count("go_to") <= body.sent.count("strip_mine") + 2
     assert body.sent[-1] == "deposit"
     assert run.stopped_why == "the time is up: home, things put away"
     assert run.status()["mines"] == body.sent.count("strip_mine")
@@ -269,7 +288,8 @@ async def test_a_verb_failing_again_and_again_stops_it_with_why() -> None:
     run.start(1, alone=True)
     await run.wait()
     assert run.stopped_why == "strip_mine failed 3 times: stand on solid ground"
-    assert body.sent == ["strip_mine"] * 3
+    # Each at its own site: the walks between never reset the count.
+    assert body.sent == ["go_to", "strip_mine"] * 3
 
 
 async def test_start_refuses_twice_and_bad_hours_and_cancel_says_stopped() -> None:
