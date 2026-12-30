@@ -35,7 +35,9 @@ import sys
 import heapq
 import threading
 import time
+import urllib.error
 import urllib.parse
+import urllib.request
 import wave
 from array import array
 from email.policy import default as email_policy
@@ -245,10 +247,130 @@ TN_CACHE_DIR = Path(os.environ.get("BRAIN_TN_CACHE_DIR", "/opt/nemo-tn"))
 
 
 def tts_voices() -> list[str]:
-    """Installed selectable voice ids — the curated Kokoro voices when the weights are baked, []
-    otherwise (read-aloud then falls back to the device voice). Named for the /tts/voices seam its
-    callers use."""
-    return kokoro_voices()
+    """Installed selectable voice ids: the curated Kokoro voices when the weights are baked, then
+    the Qwen3-TTS voices while the `gufo-tts` service answers; [] when neither (read-aloud then
+    falls back to the device voice). Named for the /tts/voices seam its callers use."""
+    return kokoro_voices() + qwen_voices()
+
+
+# --- Qwen3-TTS: the opt-in engine in the `gufo-tts` service ----------------------------------
+# Qwen3-TTS 12Hz 1.7B CustomVoice on Gufo's speech server, behind llama-swap in its own service
+# (deploy/gufo-tts), installed from Settings → Models. Voice ids are "qwen3-<speaker>" on the GPU
+# and "qwen3-npu-<speaker>" on the XDNA NPU (llama-swap's `qwen3-tts-npu` entry), so the owner can
+# hear both from the same picker. Our text cleanup runs first, as for Kokoro; KOKORO_LEXICON's
+# phonemes do not apply, since Qwen3-TTS takes text. A failed render speaks with Kokoro's default
+# voice instead, so trying Qwen3 never leaves read-aloud silent.
+QWEN_TTS_URL = os.environ.get("BRAIN_QWEN_TTS_URL", "").strip().rstrip("/")
+QWEN_ID_PREFIX = "qwen3-"
+QWEN_NPU_INFIX = "npu-"
+# The checkpoint's speakers (its config's spk_id), the two native English voices first; the rest
+# are native Chinese, Japanese and Korean voices that also speak English.
+QWEN_SPEAKERS: tuple[str, ...] = (
+    "ryan", "aiden", "vivian", "serena", "uncle_fu", "dylan", "eric", "ono_anna", "sohee",
+)
+# A cold start loads ~4.5 GB of weights (about 2 s measured upstream) before the first audio, and
+# a long chunk is ~60 s of speech at a little over real time on the NPU.
+QWEN_TIMEOUT_S = float(os.environ.get("BRAIN_QWEN_TTS_TIMEOUT_S", "120"))
+# How long a reachability answer stands, so Settings' voice list costs one probe, not one a call.
+_QWEN_PROBE_TTL_S = 30.0
+_qwen_probe: dict[str, float | bool] = {"at": 0.0, "up": False}
+_qwen_probe_lock = threading.Lock()
+
+
+def _qwen_reachable() -> bool:
+    """Whether the `gufo-tts` service answers. It runs only while its weights are installed
+    (deploy/gufo-tts-service.sh), so this is also "is Qwen3-TTS installed". llama-swap's own
+    /health answers without loading a model."""
+    if not QWEN_TTS_URL:
+        return False
+    with _qwen_probe_lock:
+        now = time.monotonic()
+        if now - float(_qwen_probe["at"]) < _QWEN_PROBE_TTL_S:
+            return bool(_qwen_probe["up"])
+        try:
+            with urllib.request.urlopen(f"{QWEN_TTS_URL}/health", timeout=1.5) as resp:
+                up = resp.status == 200
+        except (OSError, ValueError):
+            up = False
+        _qwen_probe.update(at=now, up=up)
+        return up
+
+
+def qwen_voices() -> list[str]:
+    """The Qwen3-TTS voice ids, GPU then NPU, while the service answers; [] otherwise."""
+    if not _qwen_reachable():
+        return []
+    gpu = [f"{QWEN_ID_PREFIX}{s}" for s in QWEN_SPEAKERS]
+    npu = [f"{QWEN_ID_PREFIX}{QWEN_NPU_INFIX}{s}" for s in QWEN_SPEAKERS]
+    return gpu + npu
+
+
+def _parse_qwen_voice(voice: str) -> tuple[str, str] | None:
+    """("qwen3-tts" or "qwen3-tts-npu", speaker) for a Qwen3 voice id, None for anything else."""
+    if not voice.startswith(QWEN_ID_PREFIX):
+        return None
+    name = voice[len(QWEN_ID_PREFIX) :]
+    model = "qwen3-tts"
+    if name.startswith(QWEN_NPU_INFIX):
+        name, model = name[len(QWEN_NPU_INFIX) :], "qwen3-tts-npu"
+    return (model, name) if name in QWEN_SPEAKERS else None
+
+
+def _qwen_wav(
+    text: str,
+    model: str,
+    speaker: str,
+    lead_ms: int | None,
+    trail_ms: int | None,
+    pitch: float | None,
+    chorus: bool | None,
+    robot: bool | None,
+) -> bytes | None:
+    """Render `text` (already normalized) through `gufo-tts`, or None when it fails, logged.
+    Gufo's server supports only speed 1.0, so read-aloud's speed control does not reach this
+    engine; the effects and the padding are Kokoro's own, applied the same way."""
+    phases = _phases()
+    phases["engine"] = model
+    started = time.monotonic()
+    body = json.dumps(
+        {"model": model, "voice": speaker, "input": text, "language": "english",
+         "response_format": "wav"}
+    ).encode()
+    req = urllib.request.Request(
+        f"{QWEN_TTS_URL}/upstream/{model}/v1/audio/speech",
+        data=body,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=QWEN_TIMEOUT_S) as resp:
+            data = resp.read()
+        with wave.open(io.BytesIO(data), "rb") as w:
+            sample_rate = w.getframerate()
+            phases["audio_s"] = round(w.getnframes() / sample_rate, 2)
+    except (OSError, ValueError, wave.Error, EOFError) as exc:
+        detail = ""
+        if isinstance(exc, urllib.error.HTTPError):
+            detail = exc.read()[:300].decode("utf-8", "replace")
+        print(f"[tts] render failed for {model}/{speaker}: {type(exc).__name__}: {exc} {detail}",
+              file=sys.stderr)
+        return None
+    phases["qwen_ms"] = _ms_since(started)
+    pit = max(
+        -KOKORO_PITCH_MAX_ST,
+        min(KOKORO_PITCH_MAX_ST, KOKORO_PITCH if pitch is None else pitch),
+    )
+    cho = KOKORO_CHORUS if chorus is None else chorus
+    rob = KOKORO_ROBOT if robot is None else robot
+    if pit or cho or rob:
+        mark = time.monotonic()
+        data = _apply_fx(data, sample_rate, pit, cho, rob)
+        phases["fx_ms"] = _ms_since(mark)
+    print(f"[tts] timing {QWEN_ID_PREFIX}{speaker} chars={len(text)} {_timing_header()}",
+          file=sys.stderr)
+    lead = LEAD_MS if lead_ms is None else lead_ms
+    trail = KOKORO_TRAIL_MS if trail_ms is None else trail_ms
+    return _pad(data, lead, trail)
 
 
 def _pad(wav_bytes: bytes, lead_ms: int, trail_ms: int) -> bytes:
@@ -636,6 +758,7 @@ def tts_health() -> dict[str, Any]:
         "lexicon_entries": len(KOKORO_LEXICON),
         "text_normalizer": "nemo" if _load_normalizer() is not None else "regex",
         "voice_count": len(tts_voices()),
+        "qwen_tts": {"configured": bool(QWEN_TTS_URL), "reachable": _qwen_reachable()},
         "kokoro_sessions": {
             "loaded": _kokoro_pool.loaded,
             "max": KOKORO_SESSIONS,
@@ -929,6 +1052,13 @@ def tts_wav(
     mark = time.monotonic()
     text = _normalize_text(_speakable_text(text))
     _phases()["normalize_ms"] = _ms_since(mark)
+    qwen = _parse_qwen_voice(voice)
+    if qwen is not None and QWEN_TTS_URL:
+        wav = _qwen_wav(text, *qwen, lead_ms, trail_ms, pitch, chorus, robot)
+        if wav is not None:
+            return wav
+        _phases()["fallback"] = "kokoro"
+        print(f"[tts] {voice!r} unavailable, speaking with Kokoro's default voice", file=sys.stderr)
     return _kokoro_wav(
         text, _resolve_kokoro_voice(voice), lead_ms, speed, trail_ms, pitch, chorus, robot
     )

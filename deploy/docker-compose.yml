@@ -701,6 +701,47 @@ services:
       - ./comfyui-models:/models:ro
     networks: [music]
 
+  # Qwen3-TTS for read-aloud, the opt-in voice engine beside tts-stt's Kokoro: the music
+  # service's image (Gufo's stock runtime, llama-swap in front) with its own config, so the
+  # speech process runs only while a Qwen3 voice is speaking and idles out after 10 minutes.
+  # Its own profile, brought up by deploy/gufo-tts-service.sh only while its weights are
+  # installed (Settings → Models → Download). The lockdown is gufo-music's. The NPU entry
+  # (`--npu`) needs the XDNA device: /dev/accel is bound and its char major (261, DRM accel)
+  # allowed by rule rather than listed under `devices`, so a box whose kernel has no amdxdna
+  # still starts the service, and only an NPU voice fails (tts-stt then speaks with Kokoro).
+  # It sits alone with tts-stt on `speech`, which has no gateway, and publishes no port.
+  gufo-tts:
+    logging: *logbound
+    profiles: [gufo-tts]
+    image: jbrain2-gufo-music:local
+    build:
+      context: ./src
+      dockerfile: deploy/Dockerfile.gufo-music
+    command: ["llama-swap", "--listen", ":8080", "--config", "/etc/gufo-tts/llama-swap.yaml"]
+    restart: unless-stopped
+    devices:
+      - /dev/kfd:/dev/kfd
+      - /dev/dri:/dev/dri
+    device_cgroup_rules:
+      - "c 261:* rmw"
+    security_opt:
+      - seccomp=unconfined
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs:
+      - /tmp:size=1g
+      - /home/gufo:size=1g,uid=1000,gid=1000,mode=0700
+    group_add:
+      - "${VIDEO_GID:-video}"
+      - "${RENDER_GID:-render}"
+    ulimits:
+      memlock: -1
+    volumes:
+      - ./comfyui-models:/models:ro
+      - /dev/accel:/dev/accel
+    networks: [speech]
+
   # The stems sidecar (YUE2_MUSIC_PLAN §6b, Y5): Demucs `htdemucs` on the CPU splits a song
   # into vocals, drums, bass and other for the song page's Stems tab and edit_music's
   # `remove`. Stock stack (no profile), so the plain `up -d` an update runs brings it up with
@@ -858,6 +899,8 @@ services:
     environment:
       # Kokoro (TTS) — weights baked at /opt/kokoro; the warm server holds the model resident.
       BRAIN_TTS_PORT: "8801"
+      # Qwen3-TTS (the `gufo-tts` service, opt-in): its voices list only while it answers.
+      BRAIN_QWEN_TTS_URL: http://gufo-tts:8080
     # The launcher picks the Python that has Kokoro's best G2P and execs tts_server.py. It
     # overrides the base image's llama-swap entrypoint; blank CMD so Docker can't re-append it.
     entrypoint: ["/bin/sh", "/tts/entrypoint.sh"]
@@ -873,7 +916,7 @@ services:
       start_period: 60s
     volumes:
       - ./src/deploy/tts-stt:/tts:ro
-    networks: [internal, growbot_lane]
+    networks: [internal, growbot_lane, speech]
 
   # The job launcher (docs/plans/JLAUNCH_PLAN.md): runs a registered long-running one-shot
   # computation (the Erdos-Straus census is the first spec) as a supervised job with a live
@@ -1677,6 +1720,10 @@ networks:
   # reason to reach anything (both are handed the owner's songs), and the general `internal`
   # network is not egress-free.
   music:
+    internal: true
+  # EGRESS-FREE: only `tts-stt` and `gufo-tts` join it. Read-aloud text goes to Qwen3-TTS here
+  # and nowhere else.
+  speech:
     internal: true
   # EGRESS-FREE by declaration, same as `render` and `radio`: only `endpoint` + `api`
   # join it. The panel flasher writes a bootloader to a device the owner cannot recover

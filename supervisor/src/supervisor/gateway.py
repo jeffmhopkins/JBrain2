@@ -68,10 +68,13 @@ PROVISION_COMMAND = "exec sh src/deploy/local-models-sync.sh"
 # The music service follows the weights (gufo-music-service.sh): a sync that installed
 # or removed a gufo-backed model starts or removes it.
 GUFO_MUSIC_SERVICE = "sh src/deploy/gufo-music-service.sh"
+# Read-aloud's Qwen3-TTS service follows its weights the same way (gufo-tts-service.sh).
+GUFO_TTS_SERVICE = "sh src/deploy/gufo-tts-service.sh"
 
 IMAGE_PROVISION_COMMAND = (
     "sh src/deploy/image-models-sync.sh"
     f"; {GUFO_MUSIC_SERVICE}"
+    f"; {GUFO_TTS_SERVICE}"
     "; exec docker compose --profile comfyui up -d --force-recreate comfyui"
 )
 
@@ -95,7 +98,8 @@ def image_models_command(ids: list[str], *, remove: bool) -> str:
     # model), and either failing fails the run, so Settings shows the stop.
     return (
         f"rc=0; sh src/deploy/image-models-sync.sh {flag}{quoted} || rc=$?"
-        f"; {GUFO_MUSIC_SERVICE} || rc=1; exit $rc"
+        f"; {GUFO_MUSIC_SERVICE} || rc=1"
+        f"; {GUFO_TTS_SERVICE} || rc=1; exit $rc"
     )
 
 

@@ -71,7 +71,9 @@ class ImageModel:
 
     id: str  # stable settings-choice id
     label: str  # human label for the settings screen
-    kind: str  # "generate" (text->image), "edit" (image->image) or "music" (text->audio)
+    # "generate" (text->image), "edit" (image->image), "music" (text->audio) or "speech" (a
+    # read-aloud voice engine, served outside the render core)
+    kind: str
     workflow: str  # the workflows/ template filename the driver fills for it
     files: tuple[ImageFile, ...]  # everything ComfyUI needs to run it
     size_gb: float  # total on-disk download
@@ -90,9 +92,10 @@ class ImageModel:
     # tiles), so a music render needs `coload_gb` plus this much per minute of audio. Zero
     # for images, whose size is capped by resolution instead.
     coload_gb_per_min: float = 0.0
-    # What runs it: "comfyui" (a workflow template through the ComfyUI driver) or "gufo" (Gufo's
+    # What runs it: "comfyui" (a workflow template through the ComfyUI driver), "gufo" (Gufo's
     # audio-generation server behind its own llama-swap, docs/plans/YUE2_MUSIC_PLAN.md), which
-    # has no workflow template.
+    # has no workflow template, or "gufo-tts" (the read-aloud speech service, which tts-stt
+    # calls and the render core never does).
     backend: str = "comfyui"
     # Rendered only through the debug probe until its on-box measurement (YUE2_MUSIC_PLAN Y1):
     # never offered on a screen, to jerv's tools or in `generation_models`.
@@ -289,6 +292,48 @@ _YUE2_COLOAD_GB_PER_MIN = 0.5
 _YUE2_STEPS = 32
 
 
+# Qwen3-TTS 12Hz 1.7B CustomVoice (Apache-2.0), read-aloud's opt-in voice engine beside Kokoro,
+# served by Gufo's `serve tts` in the `gufo-tts` service (deploy/gufo-tts-service.sh). Only the
+# files Gufo reads (its models.lock.json include list for the Base variant, which CustomVoice
+# shares); the speech tokenizer is its own folder, as Gufo looks for it. CustomVoice, not Base:
+# its nine fixed speakers need no reference recording, so there is something to try on day one.
+_QWEN3_TTS_REPO = "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice"
+_QWEN3_TTS_REVISION = "0c0e3051f131929182e2c023b9537f8b1c68adfe"
+QWEN3_TTS_DIR = "gufo/Qwen3-TTS-12Hz-1.7B-CustomVoice"
+_QWEN3_TTS_FILES = (
+    *(
+        ImageFile(
+            hf_repo=_QWEN3_TTS_REPO,
+            repo_path=name,
+            dest_subdir=QWEN3_TTS_DIR,
+            revision=_QWEN3_TTS_REVISION,
+        )
+        for name in (
+            "config.json",
+            "model.safetensors",
+            "vocab.json",
+            "merges.txt",
+            "tokenizer_config.json",
+        )
+    ),
+    *(
+        ImageFile(
+            hf_repo=_QWEN3_TTS_REPO,
+            repo_path=f"speech_tokenizer/{name}",
+            dest_subdir=f"{QWEN3_TTS_DIR}/speech_tokenizer",
+            revision=_QWEN3_TTS_REVISION,
+        )
+        for name in ("config.json", "model.safetensors")
+    ),
+)
+_QWEN3_TTS_SIZE_GB = 4.5
+# Gufo's published peak (7.9 GiB with a cloned voice, 7.1-7.7 with CustomVoice, gfx1151 on
+# Windows); unmeasured on the box.
+_QWEN3_TTS_RESIDENT_GB = 8.0
+# Nothing admits it (tts-stt calls it directly), so this is only the Settings figure's margin.
+_QWEN3_TTS_COLOAD_GB = 9.0
+
+
 # Order is the order the settings screen and setup prompt present them.
 CATALOG: tuple[ImageModel, ...] = (
     ImageModel(
@@ -400,6 +445,22 @@ CATALOG: tuple[ImageModel, ...] = (
         "editable ABC score; it chooses its own length, up to 6 min, at about real time. "
         "Weights CC BY-NC 4.0 (personal use).",
         backend="gufo",
+    ),
+    # Opt-in like YuE2: Settings' Download installs it and starts the speech service.
+    ImageModel(
+        id="qwen3-tts-1.7b",
+        label="Qwen3-TTS 1.7B · voices",
+        kind="speech",
+        workflow="",
+        files=_QWEN3_TTS_FILES,
+        size_gb=_QWEN3_TTS_SIZE_GB,
+        vram_gb=_QWEN3_TTS_RESIDENT_GB,
+        coload_gb=_QWEN3_TTS_COLOAD_GB,
+        steps=0,
+        recommended=False,
+        note="A read-aloud voice engine to try beside Kokoro: nine Qwen3 voices, on the GPU or "
+        "the NPU, picked in Settings → Voice. Unloads after 10 idle minutes. Apache-2.0.",
+        backend="gufo-tts",
     ),
 )
 

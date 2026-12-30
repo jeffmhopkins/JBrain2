@@ -161,6 +161,7 @@ async def test_status_reports_models_and_the_room_above_the_floor(tmp_path: Path
         "ace-step-1.5-turbo": False,
         "ace-step-1.5-xl-turbo": False,
         "yue2-3b": False,
+        "qwen3-tts-1.7b": False,
     }
     assert out.free_gb == 34.0 and out.room_gb == 28.0
 

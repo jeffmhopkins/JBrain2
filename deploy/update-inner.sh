@@ -1092,6 +1092,9 @@ fi
 # gate: installed YuE2 weights are the service's only switch, and a box with none is a no-op.
 sh src/deploy/gufo-music-service.sh \
   || echo "[update] music service step failed (will retry next update)"
+# Read-aloud's Qwen3-TTS service, the same way: its installed weights are its only switch.
+sh src/deploy/gufo-tts-service.sh \
+  || echo "[update] speech service step failed (will retry next update)"
 
 # Reclaim space, but never let a prune hiccup fail the whole update (set -e) after
 # the real work is done — a transient daemon error here once surfaced as a bogus

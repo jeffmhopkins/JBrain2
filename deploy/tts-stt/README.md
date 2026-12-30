@@ -25,6 +25,16 @@ One always-on container serving the box's **speech I/O**:
   Settings, the read-aloud engine control is **Kokoro | Native**; picking Kokoro shows a dropdown
   of these voices. An unavailable Kokoro voice degrades to `None` (the device's native voice),
   never a silent wrong voice.
+- **Qwen3-TTS (opt-in, beside Kokoro).** When Settings → Models → Catalog → Qwen3-TTS is
+  downloaded, `deploy/gufo-tts-service.sh` starts the `gufo-tts` service (Gufo's speech server
+  behind llama-swap, on the gatewayless `speech` network), and `/tts/voices` adds its nine
+  speakers twice: `qwen3-<speaker>` on the GPU and `qwen3-npu-<speaker>` on the XDNA NPU. The
+  list follows whether `BRAIN_QWEN_TTS_URL` answers (`/health`, cached 30 s), and `/tts/health`
+  reports `qwen_tts`. A Qwen3 render gets the same text cleanup, effects and padding as Kokoro,
+  but not `KOKORO_LEXICON` (it takes text, not phonemes) or the speed control (Gufo supports
+  1.0 only). Its timing line carries `engine=qwen3-tts[-npu]` and `qwen_ms`; a failed render
+  logs why and speaks with Kokoro's default voice (`fallback=kokoro`), so read-aloud never goes
+  quiet. The first render after 10 idle minutes loads the model again (about 2 s upstream).
 - **Kokoro pronunciation (misaki G2P).** Kokoro phonemizes through **misaki** (`_load_g2p`,
   `trf=False` → the small `en_core_web_sm` spaCy model to bound RAM) with an **espeak fallback**
   for out-of-vocabulary words — better English than espeak alone (POS-based homographs like

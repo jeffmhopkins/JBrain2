@@ -794,6 +794,41 @@ describe("ServerSettingsScreen read-aloud voice", () => {
     expect(cat("Voice")).toHaveTextContent("Kokoro · Michael");
   });
 
+  it("offers Qwen3 only while the box lists its voices", async () => {
+    stubSettingsFetch();
+    setup("Voice", "Voice engine");
+    const models = within(await screen.findByLabelText("Voice engine"));
+    await waitFor(() =>
+      expect(models.getByRole("button", { name: "Kokoro" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      ),
+    );
+    expect(models.queryByRole("button", { name: "Qwen3" })).toBeNull();
+  });
+
+  it("switches to Qwen3 with its first voice in one save, and lists only its voices", async () => {
+    const { puts } = stubSettingsFetch({
+      voices: ["kokoro-af_heart", "kokoro-am_michael", "qwen3-ryan", "qwen3-npu-ryan"],
+    });
+    setup("Voice", "Voice engine");
+    const models = within(await screen.findByLabelText("Voice engine"));
+    const qwen = await models.findByRole("button", { name: "Qwen3" });
+    fireEvent.click(qwen);
+    await waitFor(() => expect(puts).toContainEqual({ brain_answer_voice: "qwen3-ryan" }));
+    tap("Voice");
+    const select = (await screen.findByLabelText("Qwen3 voice")) as HTMLSelectElement;
+    expect(
+      within(select).getByRole("option", { name: "Ryan · English · GPU" }),
+    ).toBeInTheDocument();
+    expect(
+      within(select).getByRole("option", { name: "Ryan · English · NPU" }),
+    ).toBeInTheDocument();
+    expect(within(select).queryByRole("option", { name: "Heart · American F" })).toBeNull();
+    tap("Voice");
+    expect(cat("Voice")).toHaveTextContent("Qwen3 · Ryan");
+  });
+
   it("keeps a saved Kokoro voice selected on a box that doesn't list it", async () => {
     // brain_answer_voice is account-synced, but /tts/voices is per-box: the saved voice must
     // still show selected, so the selection stays visible and recoverable.
@@ -887,7 +922,9 @@ describe("ServerSettingsScreen read-aloud voice", () => {
     fireEvent.click(models.getByRole("button", { name: "Native" }));
     tap("Voice effects");
     expect(screen.queryByLabelText("Voice character effects")).toBeNull();
-    expect(screen.getByRole("button", { name: /^Voice effects/ })).toHaveTextContent("Kokoro only");
+    expect(screen.getByRole("button", { name: /^Voice effects/ })).toHaveTextContent(
+      "Box voices only",
+    );
     // Speed still applies to the native voice, so its slider stays.
     tap("Speed and pitch");
     expect(screen.getByLabelText("Reading speed")).toBeInTheDocument();

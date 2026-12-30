@@ -17,16 +17,23 @@ import {
   SettingSwitch,
 } from "../components/SettingsControls";
 import { SettingLine } from "../components/SettingsList";
-import { voiceLabel } from "../voices";
+import { isQwenVoice, voiceLabel } from "../voices";
 import { ReadTextScreen } from "./ReadTextScreen";
 
 // A short, content-free phrase the "play sample" button renders so the owner can hear a
 // voice before choosing it — never real answer text.
 const VOICE_SAMPLE_TEXT = "This is how the assistant will sound when it reads your answers aloud.";
 
-// Read-aloud surfaced as one Kokoro | Native control: "kokoro" renders on the box (the opaque
-// "piper" engine marker), "native" is the device's own voice.
-type ReadAloudModel = "kokoro" | "native";
+// Read-aloud surfaced as one Kokoro | Qwen3 | Native control. Both box engines are the opaque
+// "piper" engine marker, told apart by the saved voice's id ("qwen3-…" is Qwen3-TTS, offered
+// only while the box lists its voices); "native" is the device's own voice.
+type ReadAloudModel = "kokoro" | "qwen3" | "native";
+
+const MODEL_LABEL: Record<ReadAloudModel, string> = {
+  kokoro: "Kokoro",
+  qwen3: "Qwen3",
+  native: "Native",
+};
 
 // Two switches over two flags, never one pick: `brain_read_aloud` is also the play button on
 // every chat answer, so read-aloud on with the wall off is the ordinary state, not a gap.
@@ -120,8 +127,15 @@ export function useVoiceSettings() {
   }
 
   const kokoroVoices = (voices ?? []).filter((v) => v.startsWith("kokoro-"));
+  const qwenVoices = (voices ?? []).filter(isQwenVoice);
   const model: ReadAloudModel | null =
-    engine === null ? null : engine === "native" ? "native" : "kokoro";
+    engine === null
+      ? null
+      : engine === "native"
+        ? "native"
+        : isQwenVoice(answerVoice ?? "")
+          ? "qwen3"
+          : "kokoro";
 
   return {
     stream,
@@ -136,6 +150,7 @@ export function useVoiceSettings() {
     ttsHealth,
     voices,
     kokoroVoices,
+    qwenVoices,
     model,
     syncError,
     apply,
@@ -155,12 +170,13 @@ export function useVoiceSettings() {
 
 export type VoiceSettings = ReturnType<typeof useVoiceSettings>;
 
-/** The closed category's value: the engine and, on Kokoro, the voice's first name. */
+/** The closed category's value: the engine and, on a box engine, the voice's first name. */
 export function voiceSummary(v: VoiceSettings): string {
   if (v.model === null) return "";
   if (v.model === "native") return "Native";
   const name = v.answerVoice ? voiceLabel(v.answerVoice).split(" · ")[0] : "";
-  return name ? `Kokoro · ${name}` : "Kokoro";
+  const engine = MODEL_LABEL[v.model];
+  return name ? `${engine} · ${name}` : engine;
 }
 
 /** The closed Wall display row's value. */
@@ -245,14 +261,15 @@ export function VoiceLines({ v: hook }: { v: VoiceSettings }): ReactNode {
       v.commit({ brain_read_aloud_engine: "native" });
       return;
     }
-    // The engine and a Kokoro voice in ONE save, so the two can't half-fail.
+    // The engine and a voice of that engine in ONE save, so the two can't half-fail.
     const patch: ReadAloudPatch = {};
     if (v.engine !== "piper") {
       v.setEngine("piper");
       patch.brain_read_aloud_engine = "piper";
     }
-    const first = v.kokoroVoices[0];
-    if (!(v.answerVoice ?? "").startsWith("kokoro-") && first) {
+    const qwen = model === "qwen3";
+    const first = (qwen ? v.qwenVoices : v.kokoroVoices)[0];
+    if (isQwenVoice(v.answerVoice ?? "") !== qwen && first) {
       v.setAnswerVoice(first);
       patch.brain_answer_voice = first;
     }
@@ -386,7 +403,12 @@ export function VoiceLines({ v: hook }: { v: VoiceSettings }): ReactNode {
     v.commit({ brain_read_aloud: on });
   }
 
-  const kokoro = v.model === "kokoro";
+  // Either box engine: both render on the box, so the voice picker and the effects apply.
+  const kokoro = v.model === "kokoro" || v.model === "qwen3";
+  const qwen = v.model === "qwen3";
+  const models: ReadAloudModel[] =
+    v.qwenVoices.length > 0 || qwen ? ["kokoro", "qwen3", "native"] : ["kokoro", "native"];
+  const engineVoices = qwen ? v.qwenVoices : v.kokoroVoices;
   const words = v.lexicon ? Object.keys(v.lexicon).length : 0;
   const effects =
     v.chorus && v.robot ? "Chorus + robot" : v.chorus ? "Chorus" : v.robot ? "Robot" : "None";
@@ -403,11 +425,13 @@ export function VoiceLines({ v: hook }: { v: VoiceSettings }): ReactNode {
       <SettingLine
         id="engine"
         title="Voice engine"
-        value={v.model === null ? "…" : kokoro ? "Kokoro" : "Native"}
+        value={v.model === null ? "…" : MODEL_LABEL[v.model]}
         hint={
-          kokoro
-            ? "Kokoro makes natural voices on the box. If the box can't be reached, the phone's own voice reads instead."
-            : "This phone's built-in voice. Works with no box, sounds flatter."
+          qwen
+            ? "Qwen3-TTS, a larger voice model on the box, to try beside Kokoro. GPU voices share the graphics chip with the chat model; NPU voices use the AI engine instead. If it can't speak, Kokoro reads."
+            : kokoro
+              ? "Kokoro makes natural voices on the box. If the box can't be reached, the phone's own voice reads instead."
+              : "This phone's built-in voice. Works with no box, sounds flatter."
         }
       >
         <PickOne
@@ -415,9 +439,9 @@ export function VoiceLines({ v: hook }: { v: VoiceSettings }): ReactNode {
           repick
           value={v.model}
           onPick={pickModel}
-          options={(["kokoro", "native"] as const).map((m) => ({
+          options={models.map((m) => ({
             key: m,
-            label: m === "kokoro" ? "Kokoro" : "Native",
+            label: MODEL_LABEL[m],
             disabled: v.engine === null,
           }))}
         />
@@ -428,7 +452,9 @@ export function VoiceLines({ v: hook }: { v: VoiceSettings }): ReactNode {
         value={kokoro ? (v.answerVoice ? voiceLabel(v.answerVoice) : "…") : "Phone voice"}
       >
         {!kokoro ? (
-          <p className="sl-hint">The phone's own voice reads. Pick Kokoro above to choose one.</p>
+          <p className="sl-hint">
+            The phone's own voice reads. Pick a box engine above to choose one.
+          </p>
         ) : v.voices === null ? (
           <p className="sl-hint">…</p>
         ) : v.voices.length === 0 ? (
@@ -439,9 +465,9 @@ export function VoiceLines({ v: hook }: { v: VoiceSettings }): ReactNode {
         ) : (
           <>
             <label className="settings-field">
-              Kokoro voice
+              {qwen ? "Qwen3 voice" : "Kokoro voice"}
               <select
-                aria-label="Kokoro voice"
+                aria-label={qwen ? "Qwen3 voice" : "Kokoro voice"}
                 value={v.answerVoice ?? ""}
                 onChange={(e) => pickVoice(e.target.value)}
               >
@@ -449,7 +475,7 @@ export function VoiceLines({ v: hook }: { v: VoiceSettings }): ReactNode {
                 {v.answerVoice && !v.voices.includes(v.answerVoice) && (
                   <option value={v.answerVoice}>{voiceLabel(v.answerVoice)}</option>
                 )}
-                {v.kokoroVoices.map((id) => (
+                {engineVoices.map((id) => (
                   <option key={id} value={id}>
                     {voiceLabel(id)}
                   </option>
@@ -483,7 +509,11 @@ export function VoiceLines({ v: hook }: { v: VoiceSettings }): ReactNode {
         title="Speed and pitch"
         value={`${(v.speed ?? 1).toFixed(2)}× · ${signed(v.pitch ?? 0)}`}
         changed={(v.speed ?? 1) !== 1 || (v.pitch ?? 0) !== 0}
-        hint="Both engines. Applies to chat read-aloud and the wall display."
+        hint={
+          qwen
+            ? "Qwen3 speaks at its own pace, so only pitch applies to it. Applies to chat read-aloud and the wall display."
+            : "Both engines. Applies to chat read-aloud and the wall display."
+        }
       >
         <SettingSlider
           label="Reading speed"
@@ -512,11 +542,11 @@ export function VoiceLines({ v: hook }: { v: VoiceSettings }): ReactNode {
       <SettingLine
         id="fx"
         title="Voice effects"
-        value={kokoro ? effects : "Kokoro only"}
+        value={kokoro ? effects : "Box voices only"}
         changed={kokoro && effects !== "None"}
-        hint="Kokoro only. Chorus and robot can be on together."
+        hint="Box voices only. Chorus and robot can be on together."
       >
-        {/* On-box ffmpeg effects, so only on Kokoro; the native voice can't do them. */}
+        {/* On-box ffmpeg effects, so only on a box engine; the native voice can't do them. */}
         {kokoro && (
           <div className="seg-row" aria-label="Voice character effects">
             <button

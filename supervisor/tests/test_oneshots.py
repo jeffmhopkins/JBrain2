@@ -126,6 +126,7 @@ def test_image_provision_syncs_then_starts_comfyui() -> None:
     assert IMAGE_PROVISION_COMMAND.split("; ") == [
         "sh src/deploy/image-models-sync.sh",
         "sh src/deploy/gufo-music-service.sh",
+        "sh src/deploy/gufo-tts-service.sh",
         "exec docker compose --profile comfyui up -d --force-recreate comfyui",
     ]
     assert "pull" not in IMAGE_PROVISION_COMMAND
@@ -184,19 +185,21 @@ def test_image_models_command_quotes_each_id_and_never_recreates_comfyui() -> No
 
 
 @pytest.mark.parametrize(
-    ("sync_rc", "service_rc", "want"), [(0, 0, 0), (3, 0, 3), (0, 1, 1), (3, 1, 1)]
+    ("sync_rc", "service_rc", "tts_rc", "want"),
+    [(0, 0, 0, 0), (3, 0, 0, 3), (0, 1, 0, 1), (3, 1, 0, 1), (0, 0, 1, 1)],
 )
-def test_image_models_command_runs_the_service_step_and_reports_either_failure(
-    tmp_path: Path, sync_rc: int, service_rc: int, want: int
+def test_image_models_command_runs_the_service_steps_and_reports_any_failure(
+    tmp_path: Path, sync_rc: int, service_rc: int, tts_rc: int, want: int
 ) -> None:
-    """A half-done remove may have left no model, so the service step runs after a
-    failed sync too; and a failure of either shows in Settings as the run's stop."""
+    """A half-done remove may have left no model, so both service steps run after a
+    failed sync too; and a failure of any shows in Settings as the run's stop."""
     from supervisor.gateway import image_models_command
 
     deploy = tmp_path / "src" / "deploy"
     deploy.mkdir(parents=True)
     (deploy / "image-models-sync.sh").write_text(f"echo sync $*\nexit {sync_rc}\n")
     (deploy / "gufo-music-service.sh").write_text(f"echo service\nexit {service_rc}\n")
+    (deploy / "gufo-tts-service.sh").write_text(f"echo speech\nexit {tts_rc}\n")
     result = subprocess.run(
         ["sh", "-c", image_models_command(["yue2-3b"], remove=True)],
         cwd=tmp_path,
@@ -204,7 +207,11 @@ def test_image_models_command_runs_the_service_step_and_reports_either_failure(
         text=True,
         check=False,
     )
-    assert result.stdout.split("\n")[:2] == ["sync --remove yue2-3b", "service"]
+    assert result.stdout.split("\n")[:3] == [
+        "sync --remove yue2-3b",
+        "service",
+        "speech",
+    ]
     assert result.returncode == want
 
 
