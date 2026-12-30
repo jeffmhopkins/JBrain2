@@ -75,7 +75,7 @@ class ProbeOut(BaseModel):
     voice: str
     status: int
     seconds: float
-    #: When the first audio arrived, for a streamed probe (the whole clip's time otherwise).
+    #: When the first audio arrived; for a clip that is not streamed, close to `seconds`.
     first_audio_s: float | None = None
     audio_s: float | None
     # tts-stt's X-TTS-Timing, parsed: `engine`, `qwen_ms` or `synth_ms`, `fallback`...

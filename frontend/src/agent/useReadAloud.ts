@@ -132,6 +132,14 @@ export const RENDER_TIMEOUT_MS = 45_000;
 
 const canSpeakNative = (): boolean => typeof window !== "undefined" && "speechSynthesis" in window;
 
+// A queued clip dropped before it played: a prefetched stream still reading would keep the box
+// rendering for nobody.
+function dropClips(items: PiperClip[]): void {
+  for (const it of items) {
+    it.blobP?.then((c) => c instanceof StreamedClip && c.stop()).catch(() => {});
+  }
+}
+
 interface PiperClip {
   key: string;
   text: string;
@@ -430,6 +438,7 @@ export function useReadAloud(): ReadAloud {
   const piperFallback = useCallback(() => {
     piperFailedRef.current = true;
     const items = piperFifoRef.current.splice(0);
+    dropClips(items);
     if (canSpeakNative()) {
       for (const it of items) {
         const utt = newUtterance(it.text);
@@ -527,7 +536,7 @@ export function useReadAloud(): ReadAloud {
             // player. Drop the run so Play resumes it from this unit instead.
             pausedRef.current = null;
             held.release();
-            piperFifoRef.current = [];
+            dropClips(piperFifoRef.current.splice(0));
             queueRef.current = { key: "", pending: 0, finalized: false };
           } else if (genRef.current === myGen) piperFallback();
           break;
@@ -587,11 +596,7 @@ export function useReadAloud(): ReadAloud {
         /* already torn down */
       }
     }
-    // A prefetched stream still reading would keep the box rendering for nobody.
-    for (const it of piperFifoRef.current) {
-      it.blobP?.then((c) => c instanceof StreamedClip && c.stop()).catch(() => {});
-    }
-    piperFifoRef.current = [];
+    dropClips(piperFifoRef.current.splice(0));
     piperClipCountRef.current = 0;
     piperFailedRef.current = false;
     manualRef.current = false;
@@ -632,7 +637,8 @@ export function useReadAloud(): ReadAloud {
   const toggle = useCallback(
     (key: string, markdown: string) => {
       if (!canVoice()) return;
-      primeStream(); // a tap: the one moment a phone lets Web Audio start
+      // A tap: the one moment a phone lets Web Audio start. Only a voice that streams needs it.
+      if (isQwenVoice(answerVoiceRef.current)) primeStream();
       // Tapping the turn already playing pauses it — and suppresses it so auto-play
       // won't pick it back up if it's still streaming.
       if (playingRef.current === key) {
@@ -681,7 +687,7 @@ export function useReadAloud(): ReadAloud {
   const playSections = useCallback(
     (key: string, sections: string[], start: number, resume = false) => {
       if (!canVoice()) return;
-      primeStream();
+      if (isQwenVoice(answerVoiceRef.current)) primeStream();
       const prev = playlistRef.current?.key === key ? playlistRef.current : null;
       const atStart = prev !== null && playlistProgress(prev).section === start;
       const paused = pausedRef.current;

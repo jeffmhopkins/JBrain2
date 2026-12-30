@@ -230,6 +230,7 @@ export class StreamedClip implements ClipPlayer {
 
   async play(): Promise<void> {
     if (this.stopped) throw new Error("stopped");
+    this.held = false;
     const ctx = context();
     if (ctx.state !== "running") {
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -242,11 +243,12 @@ export class StreamedClip implements ClipPlayer {
     }
     // Refused, as <audio> refuses a play() the page may not make.
     if (ctx.state !== "running") throw new Error("audio not allowed");
-    this.held = false;
+    // Paused while it waited: interrupted, as <audio> rejects a play() a pause cuts short.
+    if (this.held) throw new Error("paused");
     if (!this.started) {
       this.started = true;
-      // Whatever has arrived plays now: the first stretch was held back only while waiting.
-      this.flush(true);
+      // A clip still rendering holds its first START_FRAMES; one that has all arrived plays now.
+      this.flush(this.done);
       this.maybeEnd();
     }
   }
@@ -254,9 +256,9 @@ export class StreamedClip implements ClipPlayer {
   /** Holds the clip where it is; play() carries on from there. Clips play one at a time, so
    * holding the page's context holds only this one. */
   pause(): void {
-    if (this.stopped || !this.started) return;
+    if (this.stopped) return;
     this.held = true;
-    if (shared && shared.state === "running") void shared.suspend();
+    if (this.started && shared && shared.state === "running") void shared.suspend();
   }
 
   /** Ends it for good: no more audio, no `onended`, and the box stops rendering for nobody.
@@ -264,7 +266,8 @@ export class StreamedClip implements ClipPlayer {
   stop(): void {
     if (this.stopped) return;
     this.stopped = true;
-    if (this.held && shared && shared.state === "suspended") void shared.resume();
+    // Whatever its state reads: a suspend asked a moment ago may not have settled yet.
+    if (this.held && this.started && shared) void shared.resume();
     this.held = false;
     this.abort.abort();
     for (const source of this.sources) {

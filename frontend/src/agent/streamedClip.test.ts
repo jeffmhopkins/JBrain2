@@ -224,4 +224,44 @@ describe("StreamedClip", () => {
     await flush();
     expect(ctx.state).toBe("running");
   });
+  it("holds a still-rendering clip's first 0.3 s, so a slow render can't gap its first word", async () => {
+    let push: ((b: Uint8Array) => void) | undefined;
+    let end: (() => void) | undefined;
+    const clip = new StreamedClip(
+      async () =>
+        new Response(
+          new ReadableStream({
+            start(ctl) {
+              push = (b) => ctl.enqueue(b);
+              end = () => ctl.close();
+              ctl.enqueue(new Uint8Array([...header(24000), ...pcm(Array(1000).fill(1))]));
+            },
+          }),
+        ),
+    );
+    await clip.ready;
+    await clip.play();
+    expect(sources).toHaveLength(0);
+    push?.(pcm(Array(7000).fill(1)));
+    await flush();
+    expect(sources.reduce((n, s) => n + (s.buffer?.length ?? 0), 0)).toBe(8000);
+    push?.(pcm(Array(100).fill(1)));
+    end?.();
+    await flush();
+    expect(sources.reduce((n, s) => n + (s.buffer?.length ?? 0), 0)).toBe(8100);
+  });
+
+  it("rejects a play that a pause cut short while the sound was starting", async () => {
+    const clip = new StreamedClip(async () =>
+      body([new Uint8Array([...header(24000), ...pcm(Array(9000).fill(3))])]),
+    );
+    await clip.ready;
+    const ctx = FakeContext.last as FakeContext;
+    ctx.state = "suspended";
+    const playing = clip.play();
+    clip.pause();
+    await expect(playing).rejects.toThrow("paused");
+    await clip.play(); // the resume tap
+    expect(sources.length).toBeGreaterThan(0);
+  });
 });
