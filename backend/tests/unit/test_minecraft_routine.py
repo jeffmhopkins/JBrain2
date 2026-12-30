@@ -441,3 +441,26 @@ def test_dying_again_and_again_stops_it() -> None:
     assert not st.halt
     r.learn(r.Step("respawn"), {"status": "done"}, st)
     assert r.decide(obs(), st).verb == "stop" and st.halt.startswith("it died 4 times")
+
+
+def test_it_walks_to_its_chest_to_put_away_or_take_a_pickaxe() -> None:
+    # The chest 4 from the bed, the bot 3 the other way: out of the pack's reach.
+    home = {"bed": [100, 64, 200], "chests": 1, "chest": [100, 64, 204]}
+    far = {"x": 100.5, "y": 64, "z": 197.5}
+    st = r.State()
+    step = r.decide(obs(time=DUSK, home=home, pos=far), st)
+    assert step == r.Step("go_to", {"x": 100.5, "y": 64, "z": 204.5})
+    by_chest = {"x": 100.5, "y": 64, "z": 202.5}
+    assert r.decide(obs(time=DUSK, home=home, pos=by_chest), st).verb == "deposit"
+    r.learn(r.Step("deposit"), {"status": "done"}, st)
+    # Put away: back to the bed for the night.
+    assert r.decide(obs(time=NIGHT, home=home, pos=by_chest), st).verb == "sleep"
+    assert r.decide(obs(time=NIGHT, home=home, pos={"x": 100.5, "y": 64, "z": 208.5}), st).args == {
+        "x": 100.5,
+        "y": 64,
+        "z": 200.5,
+    }
+    # No pickaxe: to the chest, then take one there.
+    assert r.decide(obs(inv={}, home=home, pos=far), r.State()).args["z"] == 204.5
+    step = r.decide(obs(inv={}, home=home, pos=by_chest), r.State())
+    assert step.verb == "withdraw"

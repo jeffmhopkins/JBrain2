@@ -1058,6 +1058,14 @@ sleep in a bed at all.
     point beside the bed (`place` answers `spawn`), and four deaths in one run stop the
     routine. Surviving mobs underground (armor, torches, fighting back in a tunnel) is
     the gap these trials keep showing.
+  - Fourth trial (same day, after that fix): the bed it placed answered `spawn: true`.
+    Its first mine broke 249 blocks; home at dusk, it stood on the bed's far side, out of
+    reach of the chest beside the bed, so putting away failed and the routine stopped (as
+    it should for a chest out of reach). The observation's `home` now carries the newest
+    chest's spot (`chest`), and the routine walks to it before putting away or taking a
+    pickaxe. The trial also showed the bot's chunks may not load after a teleport with
+    no player near (blocks read as unloaded), which a ticking area around the test home
+    worked around; a bot sent far from players will need one of its own.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the

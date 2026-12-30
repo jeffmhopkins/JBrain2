@@ -784,7 +784,7 @@ test("home is the last bed placed in the dimension, with its chests in reach", (
     [9, 65, 9, o, "minecraft:chest"],
     [10, 64, 5, o, "minecraft:chest"],
   ];
-  assert.deepEqual(r.homeOf(rec, o), { bed: [5, 64, 5], chests: 2 });
+  assert.deepEqual(r.homeOf(rec, o), { bed: [5, 64, 5], chests: 2, chest: [9, 65, 9] });
   assert.deepEqual(r.homeOf(rec, "minecraft:nether"), { bed: [1, 64, 1], chests: 0 });
 });
 
