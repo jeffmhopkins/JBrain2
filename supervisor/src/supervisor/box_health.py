@@ -184,6 +184,24 @@ _LOG_RULES: tuple[_LogRule, ...] = (
             re.IGNORECASE,
         ),
     ),
+    _LogRule(
+        id="npu.start_failed",
+        # Only the NPU voices need it, and they fall back to Kokoro: worth reading,
+        # never a reason to turn the Host tile red.
+        severity="note",
+        title="The NPU driver could not start",
+        advice=(
+            "The NPU voices fall back to Kokoro until it starts. The lines below say "
+            'why: a missing or older firmware file ("-2", "request firmware", '
+            '"protocol") is fixed by newer amdnpu firmware and a reboot.'
+        ),
+        # The driver logs its probe at boot, so a ring buffer that has rolled past boot
+        # shows nothing here until the next one.
+        pattern=re.compile(
+            r"amdxdna.*(fail|error|-\d+\b|not supported|mismatch|timed? ?out)",
+            re.IGNORECASE,
+        ),
+    ),
 )
 
 # "<6>[ 1234.567890] message": the priority, the seconds since boot, the text.

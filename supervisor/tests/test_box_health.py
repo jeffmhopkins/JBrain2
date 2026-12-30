@@ -364,3 +364,24 @@ def test_heat_is_judged_on_the_rounded_figure() -> None:
 
 def test_tctl_is_never_judged_as_heat() -> None:
     assert box_health.sensor_findings({"CPU Tctl": 98.0}, None, None, None, None) == []
+
+
+def test_a_failed_npu_start_is_a_note_with_the_drivers_reason(tmp_path: Path) -> None:
+    log = "\n".join(
+        [
+            "<6>[    5.100000] amdxdna 0000:c7:00.1: enabling device (0000 -> 0002)",
+            "<3>[    5.200000] amdxdna 0000:c7:00.1: [drm] *ERROR* aie2_init: "
+            "request_firmware failed, ret -2",
+            "<4>[    5.210000] amdxdna 0000:c7:00.1: probe with driver amdxdna failed",
+        ]
+    )
+    health = box_health.check(
+        read_log=lambda: log,
+        proc=_proc(tmp_path),
+        drm=_empty(tmp_path, "drm"),
+        hwmon=_empty(tmp_path, "hwmon"),
+    )
+    (npu,) = health.findings
+    assert npu.id == "npu.start_failed" and npu.severity == "note"
+    # The routine "enabling device" line is not evidence; both failure lines are.
+    assert len(npu.evidence) == 2 and "ret -2" in npu.evidence[0]
