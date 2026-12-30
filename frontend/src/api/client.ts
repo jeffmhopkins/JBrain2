@@ -11535,9 +11535,6 @@ export const api = {
     return (await response.json()) as Puppet;
   },
 
-  /** Start drawing a puppet from words (refining `startFrom` when given); poll the job. */
-  /** Start a puppet: drawn by the language model, or with mode "picture" painted by the
-   *  image model with the drawn mouth locked over it. */
   /** Start a drawing or a painting. `startFrom` changes that puppet: redrawn in words, or for a
    *  painted one, repainted, with `more.mouth` repainting one mouth and `more.area` (x1, y1,
    *  x2, y2 in the picture's 512 pixels) moving every mouth there. `more.photo` (base64) is a

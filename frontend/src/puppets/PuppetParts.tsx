@@ -4,7 +4,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { Puppet } from "../api/client";
 import { rekey } from "./puppet";
-import { type Box, MIN_BOX, SIDE, TOP, VIEW_H, pictureAt } from "./rig";
+import { type Box, SIDE, TOP, VIEW_H, boxFits, pictureAt } from "./rig";
 
 // How much face shows around the mouth in its close-up, in the picture's pixels.
 const CLOSE_PAD = 36;
@@ -20,6 +20,8 @@ export function MouthTile({
   name: string | null;
   box: Box;
 }) {
+  // By value: a box read afresh on each render must not redraw the close-up each time.
+  const [x1, y1, x2, y2] = box;
   const host = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = host.current;
@@ -27,13 +29,12 @@ export function MouthTile({
     const key = `${puppet.key}m${name ?? "rest"}`;
     el.innerHTML = rekey(puppet.svg, puppet.key, key);
     const svg = el.querySelector("svg");
-    const [x1, y1, x2, y2] = box;
     svg?.setAttribute(
       "viewBox",
       `${x1 - CLOSE_PAD} ${y1 + TOP - CLOSE_PAD} ${x2 - x1 + 2 * CLOSE_PAD} ${y2 - y1 + 2 * CLOSE_PAD}`,
     );
     if (name) el.querySelector(`[id="${key}-mouth-${name}"]`)?.setAttribute("opacity", "1");
-  }, [puppet, name, box]);
+  }, [puppet, name, x1, y1, x2, y2]);
   return <div className="pup-svg" ref={host} />;
 }
 
@@ -53,7 +54,7 @@ export function MoveBox({ box, onBox }: { box: Box; onBox: (box: Box) => void })
     Math.max(a[1], b[1]),
   ];
   const [x1, y1, x2, y2] = shown;
-  const small = x2 - x1 < MIN_BOX || y2 - y1 < MIN_BOX;
+  const off = !boxFits(shown);
   return (
     <svg
       ref={layer}
@@ -81,7 +82,7 @@ export function MoveBox({ box, onBox }: { box: Box; onBox: (box: Box) => void })
         // A tap is not a box: the one there stays.
         if (a && p) {
           const next = span(a, p);
-          if (next[2] - next[0] >= MIN_BOX && next[3] - next[1] >= MIN_BOX) onBox(next);
+          if (boxFits(next)) onBox(next);
         }
       }}
       onPointerCancel={() => {
@@ -90,7 +91,7 @@ export function MoveBox({ box, onBox }: { box: Box; onBox: (box: Box) => void })
       }}
     >
       <rect
-        className={small ? "pup-move-box small" : "pup-move-box"}
+        className={off ? "pup-move-box off" : "pup-move-box"}
         x={x1}
         y={y1 + TOP}
         width={x2 - x1}

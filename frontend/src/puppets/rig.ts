@@ -6,8 +6,9 @@
 export const SIDE = 512;
 export const TOP = 88;
 export const VIEW_H = SIDE + TOP;
-/** The smallest mouth box the box will repaint into (puppet_picture.repaint). */
+/** The mouth box the box will repaint into (puppet_picture.repaint MIN_BOX, MAX_BOX). */
 export const MIN_BOX = 24;
+export const MAX_BOX = 300;
 
 export type Box = [number, number, number, number];
 
@@ -48,9 +49,18 @@ export function mouthBox(svg: string, key: string): Box | null {
 }
 
 /** A painted puppet's look, as near as its rig tells: felt holds only its two mouths, and
- *  clay and cartoon hold the same seven, so Try again paints those in clay. */
+ *  clay and cartoon hold the same seven, so Try again paints those in clay. A clay puppet can
+ *  miss a mouth the image model barely changed, so any of felt's missing five says clay, as
+ *  the box's own look_of reads it. */
 export function lookOf(svg: string, key: string): "picture" | "felt" {
-  return mouthsOf(svg, key).includes("mm") ? "picture" : "felt";
+  const has = mouthsOf(svg, key);
+  return ["mm", "ah", "oh", "oo", "fv"].some((n) => has.includes(n)) ? "picture" : "felt";
+}
+
+/** Whether a dragged box is one the box will repaint into. */
+export function boxFits([x1, y1, x2, y2]: Box): boolean {
+  const [w, h] = [x2 - x1, y2 - y1];
+  return w >= MIN_BOX && h >= MIN_BOX && w <= MAX_BOX && h <= MAX_BOX;
 }
 
 // The box takes a photo of 12 MB at most; a phone's photo is bigger, and the box only paints

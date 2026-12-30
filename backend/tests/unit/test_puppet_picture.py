@@ -938,6 +938,9 @@ async def test_moving_the_mouth_repaints_every_mouth_in_the_new_box() -> None:
     assert after.area == box and set(after.mouths) <= set(pp.SHAPES)
     with pytest.raises(pp.PaintError, match="bigger box"):
         await pp.repaint(_Render(), _Vision(), rig, "", say=_quiet, area=pp.Box(10, 10, 20, 20))
+    # A box the size of the face would lay every mouth over the eyes.
+    with pytest.raises(pp.PaintError, match="smaller box"):
+        await pp.repaint(_Render(), _Vision(), rig, "", say=_quiet, area=pp.Box(0, 0, 512, 512))
 
 
 async def test_words_alone_change_the_face_and_paint_it_through_again() -> None:

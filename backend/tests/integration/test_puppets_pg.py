@@ -406,6 +406,11 @@ async def test_a_puppet_is_painted_in_picture_mode(
         assert client.post("/api/puppets/generate", json=edit).status_code == 422
         stray = {"mode": "picture", "mouth": "ah", "words": "x"}
         assert client.post("/api/puppets/generate", json=stray).status_code == 422
+        both = {**edit, "mouth": "ah", "area": [180, 280, 330, 400], "words": "x"}
+        assert client.post("/api/puppets/generate", json=both).status_code == 422
+        drawn_mouth = {"start_from": "tom", "mouth": "ah", "words": ""}
+        refused_mouth = client.post("/api/puppets/generate", json=drawn_mouth)
+        assert refused_mouth.status_code == 422 and "painted" in refused_mouth.text
         drawn_base = {**edit, "start_from": "tom", "words": "greener"}
         assert client.post("/api/puppets/generate", json=drawn_base).status_code == 422
         one = _drawn_job(client, {**edit, "mouth": "ah", "words": "show less teeth"})

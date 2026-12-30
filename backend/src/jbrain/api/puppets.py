@@ -402,6 +402,11 @@ async def generate(
     if (body.mouth is not None or body.area is not None) and not body.start_from:
         raise HTTPException(status_code=422, detail="a mouth is changed on a puppet")
     reshaped = body.mouth is not None or body.area is not None
+    # One mouth repainted in a moved box would sit apart from the rest; a drawing has neither.
+    if body.mouth is not None and body.area is not None:
+        raise HTTPException(status_code=422, detail="repaint one mouth or move the mouth, not both")
+    if reshaped and not body.painted:
+        raise HTTPException(status_code=422, detail="only a painted puppet's mouth is repainted")
     if not body.words.strip() and body.photo is None and not reshaped:
         raise HTTPException(status_code=422, detail="say what the puppet should look like")
     if body.photo is not None and not body.painted:

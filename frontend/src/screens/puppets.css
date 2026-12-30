@@ -254,7 +254,7 @@
   stroke-width: 3;
   stroke-dasharray: 8 6;
 }
-.pup-move-box.small {
+.pup-move-box.off {
   stroke: var(--rose);
 }
 .pup-move-row {

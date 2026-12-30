@@ -839,6 +839,79 @@ describe("PuppetsScreen editing a painted puppet", () => {
     );
   });
 
+  it("Try again on a moved mouth moves it again, even after the screen reopens", async () => {
+    const v2 = puppet("5e1f0c2a-0000-4000-8000-0000000000c2", "Clay Pete", {
+      key: "pclay2",
+      kept: false,
+      prompt: "Clay Pete",
+      svg: paintedRig("pclay2", CLAY_MOUTHS),
+      thumb: paintedRig("pclay2t", CLAY_MOUTHS),
+    });
+    const generate = vi
+      .spyOn(api, "puppetGenerate")
+      .mockResolvedValueOnce(job({ status: "done", puppet: v2, start_from: CLAY.id }))
+      .mockResolvedValue(job());
+    vi.spyOn(api, "puppetJob").mockResolvedValue(job());
+    const first = render(<PuppetsScreen />);
+    await screen.findByText("Clay Pete", { selector: ".pup-name" });
+    editTab();
+    fireEvent.click(screen.getByRole("button", { name: /Move the mouth/ }));
+    const layer = screen.getByLabelText("Drag a box where the mouth should be");
+    vi.spyOn(layer, "getBoundingClientRect").mockReturnValue(
+      DOMRect.fromRect({ x: 0, y: 0, width: 256, height: 300 }),
+    );
+    fireEvent.pointerDown(layer, { clientX: 90, clientY: 184 });
+    fireEvent.pointerUp(layer, { clientX: 165, clientY: 244 });
+    fireEvent.click(screen.getByRole("button", { name: "Repaint here" }));
+    await screen.findByText("New");
+    first.unmount();
+
+    vi.mocked(api.puppets).mockResolvedValue({ puppets: [CLAY, v2], voices: [] });
+    render(<PuppetsScreen />);
+    fireEvent.click(await screen.findByText("Clay Pete", { selector: ".pup-th span" }));
+    fireEvent.click(screen.getByRole("button", { name: /Try again/ }));
+    await waitFor(() =>
+      expect(generate).toHaveBeenLastCalledWith("", CLAY.id, "picture", {
+        area: [180, 280, 330, 400],
+      }),
+    );
+  });
+
+  it("a painted change it holds no ask for offers no Try again rather than guess", async () => {
+    const v2 = puppet("5e1f0c2a-0000-4000-8000-0000000000c2", "Clay Pete", {
+      key: "pclay2",
+      kept: false,
+      prompt: "Clay Pete",
+      svg: paintedRig("pclay2", CLAY_MOUTHS),
+      thumb: paintedRig("pclay2t", CLAY_MOUTHS),
+    });
+    vi.mocked(api.puppets).mockResolvedValue({ puppets: [CLAY, v2], voices: [] });
+    vi.mocked(api.puppetJobs).mockResolvedValue([
+      job({ words: "", status: "done", puppet: v2, start_from: CLAY.id }),
+    ]);
+    render(<PuppetsScreen />);
+    await screen.findByText("Recent tries");
+    fireEvent.click(screen.getByText("Clay Pete", { selector: ".pup-th span" }));
+    expect(screen.getByRole("button", { name: /Try again/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Keep/ })).not.toBeDisabled();
+  });
+
+  it("a box too big for a mouth is not taken", async () => {
+    render(<PuppetsScreen />);
+    await screen.findByText("Clay Pete", { selector: ".pup-name" });
+    editTab();
+    fireEvent.click(screen.getByRole("button", { name: /Move the mouth/ }));
+    const layer = screen.getByLabelText("Drag a box where the mouth should be");
+    vi.spyOn(layer, "getBoundingClientRect").mockReturnValue(
+      DOMRect.fromRect({ x: 0, y: 0, width: 256, height: 300 }),
+    );
+    fireEvent.pointerDown(layer, { clientX: 0, clientY: 44 });
+    fireEvent.pointerMove(layer, { clientX: 256, clientY: 300 });
+    expect(layer.querySelector("rect")).toHaveClass("off");
+    fireEvent.pointerUp(layer, { clientX: 256, clientY: 300 });
+    expect(screen.getByRole("button", { name: "Repaint here" })).toBeDisabled();
+  });
+
   it("lists the versions a change made", async () => {
     const v2 = puppet("5e1f0c2a-0000-4000-8000-0000000000c2", "Clay Pete", {
       key: "pclay2",

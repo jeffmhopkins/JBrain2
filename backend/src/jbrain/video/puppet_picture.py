@@ -1024,6 +1024,10 @@ async def _finish(p: _Painter, *, cutout: Cutout | None) -> str:
 # A painted puppet is changed from its own pictures, read back out of its rig: the rig is this
 # module's own output after the fence, so its shape is known.
 _RIG_FACE = re.compile(r'<g id="head"[^>]*><image href="(data:image/(?:jpeg|png);base64,([^"]+))"')
+# The mouth box a move may give, in the face picture's pixels (the screen's rig.ts too).
+MIN_BOX = 24
+MAX_BOX = 300
+
 _RIG_PART = re.compile(r'<image id="((?:eye-[lr])|mouth-[a-z]+)"[^>]*>(?:</image>)?')
 _RIG_DEFS = re.compile(r"<defs>.*?</defs>", re.S)
 _RIG_AREA = re.compile(
@@ -1126,8 +1130,12 @@ async def repaint(
     where = parts.area
     if area is not None:
         where = Box(max(0, area.x1), max(0, area.y1), min(SIDE, area.x2), min(SIDE, area.y2))
-        if where.w < 24 or where.h < 24:
+        if where.w < MIN_BOX or where.h < MIN_BOX:
             raise PaintError("Give the mouth a bigger box.")
+        # Each mouth is a patch laid over the face: one as big as the face would cover the
+        # eyes' blink and squeeze a whole face into a mouth's few bytes.
+        if where.w > MAX_BOX or where.h > MAX_BOX:
+            raise PaintError("Give the mouth a smaller box.")
     # One mouth alone has no other painting to hold its teeth to; every mouth moved together
     # is held to its first teeth as a new painting is.
     edits = await p.mouths((mouth,) if mouth is not None else look.order, change)

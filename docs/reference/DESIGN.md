@@ -3832,7 +3832,8 @@ the look in directions nobody listed (owner, 2026-12-29).
   starts from it, words optional ("anything to add"). A photo moves the look off Drawing and
   holds Drawing off until the photo is removed.
 - **Try again** redoes exactly the ask that made the shown draft, a mouth repaint or a moved
-  mouth included, and throws away the unkept drawing it replaces. **Something off? Edit this
+  mouth included (the phone keeps each draft's ask; a painted change whose ask it lost, or a
+  photo it no longer holds, offers no Try again rather than guess), and throws away the unkept drawing it replaces. **Something off? Edit this
   draft** opens the Edit tab on it.
 - **Today's drawings, not kept yet** is the day's drafts, and **Recent tries** lists the last
   drawings with their thinking and, for a failed one, the reason. A drawing still running
@@ -3850,7 +3851,7 @@ worse version loses nothing.
   mouth on (Rest, then the rig's own: felt shows two). A tap picks one and opens its own
   change line and **Repaint**, which repaints that mouth alone, held to the others' teeth.
   **Move the mouth** lays a layer over the stage to drag a new box on (rose while under the
-  box's 24-pixel minimum); **Repaint here** repaints every mouth there (owner, 2026-12-30:
+  box's 24-pixel minimum or over its 300 pixels); **Repaint here** repaints every mouth there (owner, 2026-12-30:
   "just need to be able to edit mouth position too").
 - **Versions**: the puppets this one was changed from and the changes made from it (the phone
   remembers each version's base), v1 first; a tap shows one.

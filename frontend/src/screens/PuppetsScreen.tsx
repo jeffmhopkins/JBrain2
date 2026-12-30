@@ -5,7 +5,7 @@
 // changes the one on the stage (its face in words, one mouth, where the mouth sits), and its
 // name and voice. A change lands as a new version, so a worse one loses nothing.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ApiError,
   type Puppet,
@@ -102,6 +102,41 @@ interface Ask {
   area?: Box;
 }
 
+// What each draft was asked with, so Try again redoes a mouth repaint or a moved mouth after
+// the screen reopens. A photo is too big to keep here: only that there was one.
+const ASKS_KEY = "jb.puppet-asks";
+type KeptAsk = Omit<Ask, "photo"> & { photo?: boolean };
+
+function asks(): [string, KeptAsk][] {
+  try {
+    const got: unknown = JSON.parse(localStorage.getItem(ASKS_KEY) ?? "[]");
+    return Array.isArray(got) ? (got as [string, KeptAsk][]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function rememberAsk(draft: string, ask: Ask) {
+  const kept: KeptAsk = { ...ask, photo: ask.photo !== undefined };
+  const list = [[draft, kept], ...asks().filter(([d]) => d !== draft)].slice(0, BASES_KEPT);
+  try {
+    localStorage.setItem(ASKS_KEY, JSON.stringify(list));
+  } catch {
+    // A phone that refuses storage only loses Try again's ask on reopening.
+  }
+}
+
+/** The ask that made `draft`, as Try again can send it again, or null when the phone no
+ *  longer holds what it needs (a photo of the session before). */
+function askOf(draft: string, photos: Map<string, string>): Ask | null {
+  const kept = asks().find(([d]) => d === draft)?.[1];
+  if (!kept) return null;
+  const { photo, ...rest } = kept;
+  if (!photo) return rest;
+  const data = photos.get(draft);
+  return data ? { ...rest, photo: data } : null;
+}
+
 function errorText(err: unknown, fallback: string): string {
   if (err instanceof ApiError && err.status === 503)
     return "The box has no voice service running right now.";
@@ -146,6 +181,8 @@ export function PuppetsScreen() {
   const [drafts, setDrafts] = useState<Puppet[]>([]);
   const [tries, setTries] = useState<PuppetJob[]>([]);
   const following = useRef<string | null>(null);
+  // The photos this session's drafts were painted from, for Try again on each.
+  const photos = useRef(new Map<string, string>());
   const alive = useRef(true);
 
   useEffect(() => {
@@ -218,7 +255,7 @@ export function PuppetsScreen() {
     stop();
     setFresh(p);
     const from = baseOf(p.id);
-    setFreshAsk(null);
+    setFreshAsk(askOf(p.id, photos.current));
     setChange("");
     if (!from) setPrompt((w) => w || p.prompt);
   }
@@ -278,6 +315,10 @@ export function PuppetsScreen() {
       }
       const made = job.puppet;
       if (base) rememberBase(made.id, base);
+      if (ask) {
+        rememberAsk(made.id, ask);
+        if (ask.photo) photos.current.set(made.id, ask.photo);
+      }
       setFresh(made);
       setFreshAsk(ask);
       setDrafts((list) => [made, ...list.filter((d) => d.id !== made.id && d.id !== discard?.id)]);
@@ -402,10 +443,15 @@ export function PuppetsScreen() {
     }
   }
 
-  function tryAgain(p: Puppet) {
+  /** What Try again sends for the shown draft: the ask that made it, or for one the phone
+   *  holds no ask for, its words again. A painted change could have been a mouth or a move,
+   *  and its stored words may be only the puppet's name, so none is guessed for it. */
+  function retryOf(p: Puppet): Ask | null {
+    if (freshAsk) return freshAsk;
     const from = baseOf(p.id);
-    const how: PuppetLook = isPainted(p.svg) ? lookOf(p.svg, p.key) : "drawing";
-    void generate(freshAsk ?? { words: p.prompt || prompt, from, how });
+    if (!isPainted(p.svg)) return { words: p.prompt || prompt, from, how: "drawing" };
+    if (from || !p.prompt) return null;
+    return { words: p.prompt, from: null, how: lookOf(p.svg, p.key) };
   }
 
   async function attach(file: File | undefined) {
@@ -563,9 +609,13 @@ export function PuppetsScreen() {
   const talking = said !== null;
   const greeting = shown ? `Hi, I'm ${shown.name}.` : "";
   const paintedShown = shown !== null && isPainted(shown.svg);
-  const box = shown && paintedShown ? mouthBox(shown.svg, shown.key) : null;
+  const box = useMemo(
+    () => (shown && isPainted(shown.svg) ? mouthBox(shown.svg, shown.key) : null),
+    [shown],
+  );
   const mouths = shown && paintedShown ? mouthsOf(shown.svg, shown.key) : [];
   const versions = shown ? versionsOf(shown) : [];
+  const retry = fresh ? retryOf(fresh) : null;
   const canGenerate = !drawing && (prompt.trim() !== "" || (photo !== null && mode !== "drawing"));
 
   return (
@@ -653,8 +703,8 @@ export function PuppetsScreen() {
           <button
             type="button"
             className="pup-ghost"
-            disabled={keeping}
-            onClick={() => tryAgain(fresh)}
+            disabled={keeping || !retry}
+            onClick={() => retry && void generate(retry)}
           >
             <RefreshIcon size={18} />
             Try again
