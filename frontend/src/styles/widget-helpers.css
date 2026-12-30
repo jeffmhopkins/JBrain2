@@ -1,0 +1,100 @@
+/* A widget's research helper (docs/mocks/widget-helpers/chip-a-row.png, sheet-a-tabs.png). */
+.wg-chip.wg-hchip {
+  background: var(--violet-tint);
+  color: var(--violet-text);
+  border-color: transparent;
+}
+.wg-chip.wg-hchip.stale {
+  background: var(--warn-tint, var(--surface-2));
+  color: var(--warn-text);
+}
+.wg-hdot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--violet);
+}
+.wg-hfail {
+  color: var(--warn-text);
+}
+.wg-tabs {
+  margin-bottom: 12px;
+}
+.wg-tabs .seg {
+  flex: 1;
+}
+.wg-helper {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.wg-hbrief {
+  margin: 0 0 4px;
+  padding: 10px 12px;
+  border-radius: var(--r-input);
+  background: var(--surface-2);
+}
+.wg-hsub {
+  display: block;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+.wg-hsub.warn {
+  color: var(--warn-text);
+}
+.wg-hrow {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-height: 44px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+.wg-hrow .wg-lab {
+  flex: 0 0 64px;
+}
+.wg-hval {
+  flex: 1;
+}
+.wg-btn.wg-mini {
+  flex: none;
+  padding: 0 12px;
+}
+.wg-btn.wg-danger {
+  color: var(--danger-text, var(--warn-text));
+}
+.wg-hruns {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+}
+.wg-hruns button {
+  width: 100%;
+  min-height: 44px;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-top: 1px solid var(--border);
+  color: var(--text);
+}
+.wg-sched {
+  border: 0;
+  margin: 0;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+.wg-sched-freq .seg {
+  flex: 1;
+}
+.wg-sched-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}
+.wg-sched-day {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+}

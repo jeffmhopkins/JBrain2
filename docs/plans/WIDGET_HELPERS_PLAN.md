@@ -1,6 +1,6 @@
 # Widget helpers: a widget with its own sub-agent that researches and builds for it
 
-> **Status:** In progress · **Last verified:** 2026-12-30 · **Waves:** W1✅ W2 (W2a✅ W2b✅ W2c◻️) W3◻️ W4◻️ W5◻️
+> **Status:** In progress · **Last verified:** 2026-12-30 · **Waves:** W1✅ W2✅ (W2a✅ W2b✅ W2c✅) W3◻️ W4◻️ W5◻️
 
 The owner asked on 2026-12-30: "a widget might be able to include a sub agent task... so it can
 research and do things for the widget", then for a dedicated agent to research "the best way to
@@ -119,8 +119,8 @@ it differs from the design below:
 - **10 steps and 6 minutes**, pinned on the helper's profile (`turn_steps`, a token bound),
   not left to the effort's guardrails.
 - **The helper's chat** is made on the first run (`research_session_id`), is a child of the
-  widget's chat with no memory, and is deleted with the widget. Trimming it to the last 14 runs
-  lands with the Helper tab (W2c).
+  widget's chat with no memory, and is deleted with the widget. It keeps its last 14 runs'
+  turns (`AgentTranscript.keep_last_runs`); the run log keeps every run.
 - **`agent` mode in `general` chats only**: a block in a health, finance or location chat is
   refused until W3's `fixed` mode, so no searching model runs inside a firewall; the domain is
   checked again at every run. Brain chats (no web) get no helper. The brief and queries name no
@@ -134,6 +134,18 @@ it differs from the design below:
   take only numbers of at most 9 digits (no phone numbers), yes or no and the block's enum
   words. A helped widget can't go to the
   library until W3 carries its block on copies. The ask card shows the block word for word.
+
+**As built in W2c** (`frontend/src/agent/WidgetHelperTab.tsx`, `WidgetCard.tsx`): the violet
+chip in the card's bottom row reads *research 7:02 AM*, *research · stale*, or *Researching…*,
+and a failed run's box words sit under the row. While the helper runs the card re-reads its
+state on the card's existing run poll, a status and never model text; the run's own steps and
+thinking stream only in the helper's chat, which **Watch it work** and each past run open (the
+chip does not yet name the page being read). The sheet gains a Controls | Helper tab: the brief
+and row shape, the schedule with its editor (also on the Controls tab, for any allowed widget),
+the last result's rows and cited hosts as plain text, the next run, **Update now**, the past
+runs (`GET /api/agent/widgets/{id}/research/runs`) and **Remove helper**
+(`DELETE /api/agent/widgets/{id}/research`, the owner's own route, so it goes at once with its
+chat). The ask card's helper block landed with W2b.
 
 Order: W2 builds schedules and `agent` mode for `general` widgets (the owner's default); W3
 adds `fixed` mode, which is what health, finance and location widgets get, and the copies.

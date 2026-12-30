@@ -227,6 +227,54 @@ export interface WidgetCardState {
   ask: string | null;
   /** The widget's open watch, for the card's "Watching every 2 min until 6:15 PM" line. */
   watch?: WidgetWatchLine | null;
+  /** Its standing schedule (api/widgets.py ScheduleLine), or null for none. */
+  schedule?: WidgetScheduleLine | null;
+  /** Its research helper (api/widgets.py HelperLine), or null for none. */
+  helper?: WidgetHelperLine | null;
+}
+
+/** A widget's standing schedule, in the box's words and the parts the editor fills. */
+export interface WidgetScheduleLine {
+  words: string;
+  freq: "daily" | "weekdays" | "weekly";
+  times: string[];
+  /** 0 (Sunday) to 6, for weekly. */
+  days: number[];
+  tz: string;
+  next_run_at: string | null;
+  failures: number;
+}
+
+/** A widget's research helper as its chip and Helper tab show it. */
+export interface WidgetHelperLine {
+  brief: string;
+  name: string;
+  /** When the result the code reads was found, or null before its first good run. */
+  produced_at: string | null;
+  tried_at: string | null;
+  stale: boolean;
+  /** The sites its rows cite, as plain text: never links. */
+  hosts: string[];
+  /** Why the last run didn't finish, in the box's words. */
+  error: string | null;
+  /** The helper's own chat, where each run's steps and thinking are kept. */
+  session_id: string | null;
+  running: boolean;
+  shape: string;
+  queries: string[];
+  rows: number;
+  max_age_h: number;
+  items: number;
+}
+
+/** One of a helper's past runs (`GET /api/agent/widgets/{id}/research/runs`). */
+export interface WidgetHelperRun {
+  run_id: string;
+  started_at: string;
+  ended_at: string | null;
+  status: string;
+  stop_reason: string | null;
+  steps: number;
 }
 
 /** A widget in the box-wide library as its row shows it (api/widget_library.py ItemOut). */
@@ -12670,6 +12718,34 @@ export const api = {
   ): Promise<WidgetCardState> {
     const path = `/api/agent/widgets/${encodeURIComponent(id)}/controls`;
     return (await (await request(path, jsonInit("PUT", { values }))).json()) as WidgetCardState;
+  },
+
+  /** The helper's Update now: 202 with the card while it starts; 409 says why it can't. */
+  async updateWidgetResearch(id: string): Promise<WidgetCardState> {
+    const path = `/api/agent/widgets/${encodeURIComponent(id)}/research`;
+    return (await (await request(path, { method: "POST" })).json()) as WidgetCardState;
+  },
+
+  /** The Helper tab's Remove helper: the owner's own route, so it goes at once. */
+  async removeWidgetResearch(id: string): Promise<WidgetCardState> {
+    const path = `/api/agent/widgets/${encodeURIComponent(id)}/research`;
+    return (await (await request(path, { method: "DELETE" })).json()) as WidgetCardState;
+  },
+
+  /** The helper's newest runs, newest first. */
+  async widgetResearchRuns(id: string): Promise<WidgetHelperRun[]> {
+    const path = `/api/agent/widgets/${encodeURIComponent(id)}/research/runs`;
+    return (await (await request(path)).json()) as WidgetHelperRun[];
+  },
+
+  /** Set the widget's schedule in the owner's zone, or clear it with null. */
+  async setWidgetSchedule(
+    id: string,
+    schedule: { freq: string; times: string[]; days: number[] } | null,
+  ): Promise<WidgetCardState> {
+    const path = `/api/agent/widgets/${encodeURIComponent(id)}/schedule`;
+    const init = schedule ? jsonInit("PUT", schedule) : { method: "DELETE" };
+    return (await (await request(path, init)).json()) as WidgetCardState;
   },
 
   /** The widget card is on screen: a watch run draws its picture for the next while, and one

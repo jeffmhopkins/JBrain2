@@ -30,6 +30,7 @@ import "./styles/theme-background.css";
 import "./styles/location-tiles.css";
 import "./styles/widget-tasks.css";
 import "./styles/widget-library.css";
+import "./styles/widget-helpers.css";
 import "./styles/cast-float.css";
 import "./styles/box-fade.css";
 import "./styles/midturn-read.css";

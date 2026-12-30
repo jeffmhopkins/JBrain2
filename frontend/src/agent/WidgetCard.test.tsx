@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, type WidgetCardState, api } from "../api/client";
 import { POLL_MS, STALE_MS, WidgetAskContext } from "./WidgetCard";
+import { OpenChatContext } from "./openChat";
 import type { ViewPayload } from "./types";
 import { resetLiveWidgets, runLiveWidget, seedLiveWidget } from "./views/liveWidget";
 import { ToolView } from "./views/registry";
@@ -535,5 +536,142 @@ describe("widget_card, its watch (W3)", () => {
     const { viewedLiveWidget } = await import("./views/liveWidget");
     vi.spyOn(api, "widgetViewed").mockRejectedValue(new Error("offline"));
     await viewedLiveWidget("w1");
+  });
+});
+
+describe("widget_card, its research helper (W2c)", () => {
+  const helper = {
+    brief: "Today's top stories about NVDA",
+    name: "outlook.json",
+    produced_at: NOW.toISOString(),
+    tried_at: NOW.toISOString(),
+    stale: false,
+    hosts: ["reuters.com", "cnbc.com"],
+    error: null,
+    session_id: "helper-chat",
+    running: false,
+    shape: "headline: text, 100 characters at most; stance: one of up, down, mixed",
+    queries: ["NVDA premarket news"],
+    rows: 5,
+    max_age_h: 24,
+    items: 3,
+  };
+  const schedule = {
+    words: "weekdays at 7:00 AM",
+    freq: "weekdays" as const,
+    times: ["07:00"],
+    days: [],
+    tz: "America/Los_Angeles",
+    next_run_at: new Date("2026-12-27T07:00:00").toISOString(),
+    failures: 0,
+  };
+
+  async function openHelper(over: Partial<typeof helper> = {}) {
+    vi.spyOn(api, "widgetCard").mockResolvedValue(
+      state({ helper: { ...helper, ...over }, schedule }),
+    );
+    const runs = vi.spyOn(api, "widgetResearchRuns").mockResolvedValue([
+      {
+        run_id: "r1",
+        started_at: NOW.toISOString(),
+        ended_at: NOW.toISOString(),
+        status: "done",
+        stop_reason: "end_turn",
+        steps: 6,
+      },
+    ]);
+    const open = vi.fn();
+    render(
+      <OpenChatContext.Provider value={{ open, has: () => true }}>
+        <ToolView payload={view(payload)} />
+      </OpenChatContext.Provider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /Its research helper/ }));
+    return { open, runs };
+  }
+
+  it("puts a research chip in the bottom row with the result's time", async () => {
+    vi.spyOn(api, "widgetCard").mockResolvedValue(state({ helper }));
+    render(<ToolView payload={view(payload)} />);
+    const chip = await screen.findByRole("button", { name: /Its research helper/ });
+    expect(chip.textContent).toBe(`research ${clock(NOW)}`);
+    expect(chip.closest(".wg-bar")).toBeTruthy();
+  });
+
+  it("reads stale, researching, and a failed run in the box's words", async () => {
+    vi.spyOn(api, "widgetCard").mockResolvedValue(
+      state({ helper: { ...helper, stale: true, error: "no pages found" } }),
+    );
+    render(<ToolView payload={view(payload)} />);
+    const chip = await screen.findByRole("button", { name: /Its research helper/ });
+    expect(chip.textContent).toBe("research · stale");
+    expect(chip.className).toContain("stale");
+    expect(
+      screen.getByText(
+        /Research didn’t finish \(no pages found\)\. Showing the last result, Today/,
+      ),
+    ).toBeTruthy();
+  });
+
+  it("the Helper tab shows what it looks for, when it runs, and its last and next run", async () => {
+    await openHelper();
+    expect(screen.getByRole("tab", { name: "✦ Helper" }).getAttribute("aria-selected")).toBe(
+      "true",
+    );
+    expect(screen.getByText("Today's top stories about NVDA")).toBeTruthy();
+    expect(screen.getByText(/Starts from “NVDA premarket news”/)).toBeTruthy();
+    expect(screen.getByText("weekdays at 7:00 AM")).toBeTruthy();
+    expect(screen.getByText("3 rows · reuters.com, cnbc.com")).toBeTruthy();
+    expect(screen.getByText(/^Tomorrow /)).toBeTruthy();
+  });
+
+  it("Watch it work and each past run open the helper's own chat", async () => {
+    const { open } = await openHelper();
+    fireEvent.click(screen.getByRole("button", { name: "Watch it work" }));
+    expect(open).toHaveBeenCalledWith("helper-chat");
+    fireEvent.click(await screen.findByRole("button", { name: /done · 6 steps/ }));
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
+  it("Update now starts it, and a refusal shows the box's reason", async () => {
+    await openHelper();
+    const update = vi
+      .spyOn(api, "updateWidgetResearch")
+      .mockRejectedValueOnce(new ApiError(409, "its helper ran in the last 15 minutes"))
+      .mockResolvedValueOnce(state({ helper: { ...helper, running: true }, schedule }));
+    fireEvent.click(screen.getByRole("button", { name: "Update now" }));
+    expect(
+      (await screen.findAllByText("its helper ran in the last 15 minutes")).length,
+    ).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "Update now" }));
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText("Researching now")).toBeTruthy();
+  });
+
+  it("Remove helper asks once, then removes it", async () => {
+    await openHelper();
+    const remove = vi.spyOn(api, "removeWidgetResearch").mockResolvedValue(state({ schedule }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove helper" }));
+    expect(remove).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Remove it and its runs" }));
+    await waitFor(() => expect(remove).toHaveBeenCalledWith("w1"));
+  });
+
+  it("the schedule editor saves the owner's days and times", async () => {
+    await openHelper();
+    const put = vi.spyOn(api, "setWidgetSchedule").mockResolvedValue(state({ helper, schedule }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Weekly" }));
+    fireEvent.click(screen.getByLabelText("Thu"));
+    fireEvent.click(screen.getByRole("button", { name: "Add a time" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(put).toHaveBeenCalledWith("w1", {
+        freq: "weekly",
+        times: ["07:00", "12:00"],
+        days: [1, 4],
+      }),
+    );
+    expect(await screen.findByText("weekdays at 7:00 AM")).toBeTruthy();
   });
 });

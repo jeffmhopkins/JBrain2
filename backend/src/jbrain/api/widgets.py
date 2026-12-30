@@ -46,7 +46,7 @@ from jbrain.agent.watches import (
 )
 from jbrain.agent.watchlane import error_words, owner_today, owner_tz, owner_zone
 from jbrain.agent.widgetcontrols import ask_of, fill_message
-from jbrain.agent.widgethelper import is_researching
+from jbrain.agent.widgethelper import KEEP_RUNS, is_researching
 from jbrain.agent.widgets import (
     MAX_WIDGETS_PER_CHAT,
     StaleProposal,
@@ -252,6 +252,13 @@ class HelperLine(BaseModel):
     error: str | None = None
     session_id: str | None = None
     running: bool = False
+    # What each row holds, in the box's words ("headline: text, 100 characters at most; ..."),
+    # and the block's other limits, for the Helper tab.
+    shape: str = ""
+    queries: list[str] = Field(default_factory=list)
+    rows: int = 0
+    max_age_h: int = 0
+    items: int = 0
 
     @classmethod
     def of(cls, w: Widget, running: bool | None = None) -> "HelperLine | None":
@@ -271,6 +278,11 @@ class HelperLine(BaseModel):
             error=snap.get("error"),
             session_id=w.research_session_id,
             running=is_researching(w.id) if running is None else running,
+            shape=widgetresearch.shape_words(spec),
+            queries=list(spec.queries),
+            rows=spec.rows,
+            max_age_h=spec.max_age_h,
+            items=len(snap.get("items") or []),
         )
 
 
@@ -517,6 +529,54 @@ async def update_research(request: Request, principal: PrincipalDep, widget_id: 
     if out.helper is not None:
         out.helper.running = True
     return out
+
+
+@cards.delete("/{widget_id}/research")
+async def remove_research(request: Request, principal: PrincipalDep, widget_id: str) -> CardOut:
+    """The Helper tab's Remove helper: the owner's own route, so it goes at once."""
+    scoped, widget = await _card(request, principal, widget_id)
+    done = await _repo(request).drop_research(
+        scoped, widget.session_id, widget.id, now=datetime.now(UTC)
+    )
+    if done is None:
+        raise HTTPException(status_code=404, detail="no such widget")
+    return CardOut.of(done)
+
+
+class HelperRun(BaseModel):
+    """One of a helper's past runs, as the Helper tab lists it: a tap opens its chat, where the
+    run's steps and thinking are kept."""
+
+    run_id: str
+    started_at: str
+    ended_at: str | None
+    status: str
+    stop_reason: str | None
+    steps: int
+
+
+@cards.get("/{widget_id}/research/runs")
+async def research_runs(
+    request: Request, principal: PrincipalDep, widget_id: str
+) -> list[HelperRun]:
+    _, widget = await _card(request, principal, widget_id)
+    runlog = getattr(request.app.state, "agent_runlog", None)
+    if widget.research_session_id is None or runlog is None:
+        return []
+    runs = await runlog.session_runs(
+        ctx_for(principal), widget.research_session_id, limit=KEEP_RUNS
+    )
+    return [
+        HelperRun(
+            run_id=str(r.id),
+            started_at=r.started_at.isoformat(),
+            ended_at=r.ended_at.isoformat() if r.ended_at else None,
+            status=r.status,
+            stop_reason=r.stop_reason,
+            steps=r.step_count or 0,
+        )
+        for r in runs
+    ]
 
 
 # --- the watch receipt: pause, resume, stop, and an ask's answer ----------------------------

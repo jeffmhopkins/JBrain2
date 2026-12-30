@@ -58,6 +58,8 @@ FILL_TASK: Final = "widget.research_fill"
 # Places that must be free under the turn cap before a helper starts, as for a future task.
 FREE_PLACES: Final = 2
 FINDINGS_CHARS: Final = 12_000
+# The runs a helper's chat keeps, each with its steps and thinking, to be read after it ended.
+KEEP_RUNS: Final = 14
 # The widgets whose helper runs now, in this process: what any card of it says, not only the
 # card the Update now answered.
 _RESEARCHING: set[str] = set()
@@ -254,6 +256,8 @@ class ResearchRunner:
                     tools=tools,
                     reasoning=reasoning,
                 )
+            with contextlib.suppress(Exception):
+                await self.transcript.keep_last_runs(owner_ctx, child, KEEP_RUNS)
             with contextlib.suppress(Exception):
                 await self.runlog.finish(
                     owner_ctx,

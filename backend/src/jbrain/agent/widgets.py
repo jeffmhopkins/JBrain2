@@ -1280,6 +1280,28 @@ class WidgetRepo:
             await session.flush()
             return _widget(row)
 
+    async def drop_research(
+        self, ctx: SessionContext, session_id: str, widget_id: str, *, now: datetime
+    ) -> Widget | None:
+        """The owner's Remove helper: the block, its last result and any ask about a block go
+        at once (his own route, so nothing is asked), and the helper's chat with them."""
+        async with scoped_session(self._maker, ctx) as session:
+            row = await self._row(session, session_id, widget_id=widget_id, lock=True)
+            if row is None:
+                return None
+            helper = row.research_session_id
+            row.research = row.research_snapshot = None
+            row.research_session_id = None
+            if row.proposed_research is not None:
+                # An open ask keeps its other changes and asks them without a block.
+                row.proposed_research = {"research": None}
+            row.updated_at = now
+            await session.flush()
+            dropped = _widget(row)
+        if helper is not None:
+            await self._drop_helper(ctx, str(helper))
+        return dropped
+
     async def claim_scheduled(
         self, ctx: SessionContext, *, now: datetime, limit: int, skip: frozenset[str] = frozenset()
     ) -> list[tuple[Widget, datetime]]:
