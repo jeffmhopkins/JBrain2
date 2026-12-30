@@ -1441,8 +1441,6 @@ class Rig:
                 self.bot_pushed = None
                 botverbs.set_trial(None)
             else:
-                if trial is not None:
-                    botverbs.set_trial(trial)
                 pushed = dict(self.bot_pushed or {})
                 try:
                     for name, text in checked.items():
@@ -1457,6 +1455,10 @@ class Rig:
                 finally:
                     # A push cut off partway still shows the files it did replace.
                     self.bot_pushed = pushed
+                # Only once every file is in: verbs for scripts not written would be sent
+                # to the old ones.
+                if trial is not None:
+                    botverbs.set_trial(trial)
             lines = self.bds.command("reload", wait_s=5.0)
             # The pack starts over: its body and the verb it ran are gone.
             self.bot.lost("the bot's scripts were reloaded")

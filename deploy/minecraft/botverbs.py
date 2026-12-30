@@ -225,6 +225,9 @@ _TRIAL_KINDS: dict[str, Callable[[Any], Any]] = {
 def _trial_int(v: Any) -> int | None:
     ok = isinstance(v, int) and not isinstance(v, bool) and abs(v) <= COORD_MAX
     return v if ok else None
+
+
+# Replaced whole, never changed in place: the console reader walks it on its own thread.
 _trial: dict[str, dict[str, dict[str, str]]] = {}
 
 
@@ -247,27 +250,30 @@ def check_trial(spec: Any) -> dict[str, dict[str, dict[str, str]]]:
             if not isinstance(names, dict) or len(names) > TRIAL_MAX:
                 raise ValueError(f"{verb}.{part} is a map of at most {TRIAL_MAX}")
             for name, kind in names.items():
-                taken = part == "fields" and (name in _FIELDS or name == "status")
+                # The message's own keys and every shipped answer field are the wrapper's.
+                taken = name in _TRIAL_TAKEN or (part == "fields" and name in _FIELDS)
                 if not isinstance(name, str) or not TRIAL_NAME.fullmatch(name) or taken:
                     raise ValueError(f"{verb}.{part}: {name!r} isn't a name it may take")
-                if kind not in _TRIAL_KINDS:
+                if not isinstance(kind, str) or kind not in _TRIAL_KINDS:
                     raise ValueError(f"{verb}.{name} is one of {', '.join(_TRIAL_KINDS)}")
             got[part] = dict(names)
         out[verb] = got
     return out
 
 
+_TRIAL_TAKEN = frozenset({"op", "id", "ev", "status", "issued_at"})
+
+
 def set_trial(spec: dict[str, dict[str, dict[str, str]]] | None) -> None:
-    _trial.clear()
-    _trial.update(spec or {})
+    global _trial
+    _trial = dict(spec or {})
 
 
 def trial_verbs() -> list[str]:
     return sorted(_trial)
 
 
-def _check_trial_verb(verb: str, args: dict[str, Any]) -> dict[str, Any]:
-    shape = _trial[verb]["args"]
+def _check_trial_verb(shape: dict[str, str], verb: str, args: dict[str, Any]) -> dict[str, Any]:
     extra = set(args) - set(shape)
     if extra:
         raise ValueError(f"{verb} takes no {', '.join(sorted(extra))}")
@@ -286,10 +292,11 @@ def check_verb(verb: Any, args: Any) -> dict[str, Any]:
     """The pack message's fields for a verb, or ValueError naming what's wrong. A
     `go_to {player}` and a `follow {player}` come back as {"player": name}, for the
     caller to look up in the server's own online list."""
-    if isinstance(verb, str) and verb in _trial:
+    trial = _trial
+    if isinstance(verb, str) and verb in trial:
         if not isinstance(args, dict):
             raise ValueError("args is an object")
-        return _check_trial_verb(verb, args)
+        return _check_trial_verb(trial[verb]["args"], verb, args)
     if verb not in VERBS:
         raise ValueError(f"unknown verb: {verb}")
     if not isinstance(args, dict):
@@ -421,6 +428,9 @@ def _go_to(args: dict[str, Any]) -> dict[str, Any]:
 
 def scriptevent(op: str, vid: str, fields: dict[str, Any]) -> str:
     """The one console line for a pack message, escaped by json.dumps."""
+    # No field, a pushed verb's arg included, stands in for the op or the wrapper's id.
+    if "op" in fields or "id" in fields:
+        raise ValueError("a verb's fields can't name its op or id")
     line = "scriptevent jb:bot " + json.dumps(
         {"op": op, "id": vid, **fields}, separators=(",", ":")
     )
@@ -629,7 +639,7 @@ def result_fields(data: Any) -> dict[str, Any] | None:
             if got is not None:
                 out[key] = got
     # A trial verb's own fields, from whichever verb declared them: the line names no verb.
-    for shape in _trial.values():
+    for shape in list(_trial.values()):
         for key, kind in shape["fields"].items():
             if key in data and key not in out:
                 got = _TRIAL_KINDS[kind](data[key])

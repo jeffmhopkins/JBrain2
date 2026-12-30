@@ -644,6 +644,10 @@ def test_a_trial_verb_is_held_to_the_shape_its_push_declared(trial) -> None:
         {"dance": {"args": {"N": "int"}}},
         {"dance": {"fields": {"broken": "int"}}},
         {"dance": {"fields": {"status": "word"}}},
+        {"dance": {"args": {"op": "word"}}},
+        {"dance": {"args": {"id": "word"}}},
+        {"dance": {"fields": {"ev": "word"}}},
+        {"dance": {"args": {"a": ["int"]}}},
         {"dance": {"args": {f"a{i}": "int" for i in range(bv.TRIAL_MAX + 1)}}},
         {"dance": "int"},
     ],
@@ -651,3 +655,10 @@ def test_a_trial_verb_is_held_to_the_shape_its_push_declared(trial) -> None:
 def test_a_bad_trial_verb_list_is_refused(spec: Any) -> None:
     with pytest.raises(ValueError):
         bv.check_trial(spec)
+
+
+def test_no_field_stands_in_for_the_messages_op_or_id() -> None:
+    for key in ("op", "id"):
+        with pytest.raises(ValueError):
+            bv.scriptevent("collect", "v0123456789abcdef", {key: "despawn"})
+
