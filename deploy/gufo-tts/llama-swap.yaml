@@ -7,6 +7,10 @@
 # quiet; Gufo's server has no idle unload of its own.
 # A start that is not ready in a minute is failing; tts-stt has long since spoken with Kokoro.
 healthCheckTimeout: 60
+# Gufo's own output goes to the container log too: a start that exits at once (an NPU voice on
+# this box) left only llama-swap's "exited prematurely", and the reason is Gufo's stderr, which
+# the debug token's container log can read only from here.
+logToStdout: both
 models:
   qwen3-tts:
     cmd: >

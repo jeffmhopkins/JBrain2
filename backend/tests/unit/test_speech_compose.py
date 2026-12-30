@@ -64,6 +64,12 @@ def test_the_npu_is_allowed_by_rule_so_a_box_without_it_still_starts() -> None:
     assert "/dev/accel:/dev/accel" in svc["volumes"]
 
 
+def test_gufo_output_reaches_the_container_log() -> None:
+    # Without it, an NPU start that exits at once logs only llama-swap's "exited prematurely",
+    # and the debug token reads nothing that says why.
+    assert _config()["logToStdout"] == "both"
+
+
 def test_both_proxies_refuse_the_service_by_name() -> None:
     for conf in ("egress/squid.conf", "coder-egress/squid.conf"):
         denied = " ".join(
