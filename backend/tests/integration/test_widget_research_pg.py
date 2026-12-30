@@ -55,6 +55,7 @@ async def _save_helped(
     research: dict[str, Any] | None,
     outright: bool,
     name: str = "stocks",
+    pad: bool = False,
 ):  # type: ignore[no-untyped-def]
     return await repo.save(
         ctx,
@@ -63,7 +64,7 @@ async def _save_helped(
         name=name,
         sources=NEAR,
         code="print(1)",
-        pad=False,
+        pad=pad,
         width=720,
         theme="dark",
         outright=outright,
@@ -173,8 +174,10 @@ async def test_an_ask_without_a_block_counts_no_helper_and_a_new_block_drops_the
     session_id, ctx, domain = await _chat(repo, sessions, owner, ())
     before = await repo.helpers(ctx)
     plain = (await _save(repo, ctx, session_id, domain, name="plain")).widget
-    # An ask that changes only the code still carries `{"research": null}`: not a helper.
-    await _save_helped(repo, ctx, session_id, domain, research=None, outright=False, name="plain")
+    # An ask that changes only the pad still carries `{"research": null}`: not a helper.
+    await _save_helped(
+        repo, ctx, session_id, domain, research=None, outright=False, name="plain", pad=True
+    )
     asked = await repo.get(ctx, session_id, plain.id)
     assert asked is not None and asked.proposed_research == {"research": None}
     assert await repo.helpers(ctx) == before
