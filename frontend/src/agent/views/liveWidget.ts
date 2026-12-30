@@ -149,6 +149,21 @@ export async function setLiveValues(
   }
 }
 
+/** One of the Helper tab's owner actions (Update now, Remove helper, the schedule): the new
+ * state on every card, or the box's reason on the card. Whether it took. */
+export async function changeLiveWidget(
+  id: string,
+  call: () => Promise<WidgetCardState>,
+): Promise<boolean> {
+  try {
+    put(id, { state: await call(), error: "" });
+    return true;
+  } catch (err) {
+    put(id, { error: why(err) });
+    return false;
+  }
+}
+
 /** The box draws a watch run's picture for 10 minutes after a card was seen (§5): one ping
  * every few minutes while any card of the widget is on screen keeps that window open. */
 export const VIEW_PING_MS = 4 * 60_000;

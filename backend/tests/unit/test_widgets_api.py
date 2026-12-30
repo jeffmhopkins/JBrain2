@@ -6,6 +6,7 @@ in test_route_auth_matrix."""
 import asyncio
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -75,6 +76,14 @@ class FakeWidgets:
             raise WidgetRefused(str(exc)) from exc
         kept = {k: v for k, v in row.control_values.items() if k in inputs_of(row.controls)}
         self.row = replace(row, control_values=kept | values)
+        return self.row
+
+    async def drop_research(self, ctx, session_id, widget_id, *, now):  # type: ignore[no-untyped-def]
+        if self.row is None:
+            return None
+        self.row = replace(
+            self.row, research=None, research_snapshot=None, research_session_id=None
+        )
         return self.row
 
     async def set_schedule(self, ctx, session_id, widget_id, schedule, *, now):  # type: ignore[no-untyped-def]
@@ -1031,3 +1040,61 @@ def test_update_now_is_the_owners_and_says_why_not(
     # The card itself shows the helper's line.
     card = client.get(_card()).json()
     assert card["helper"]["running"] is False and card["helper"]["produced_at"] == NOW.isoformat()
+
+
+def test_the_helper_tab_lists_past_runs_and_removes_the_helper(
+    client: TestClient,  # noqa: F811
+    repo: FakeAuthRepo,  # noqa: F811
+    widgets: FakeWidgets,
+) -> None:
+    assert client.get(f"{_card()}/research/runs").status_code == 401
+    login(client, repo)
+    helper_sid = "6f1c1f9e-0000-4000-8000-0000000000bb"
+    widgets.row = replace(
+        LIVE,
+        research={
+            "name": "outlook.json",
+            "brief": "news",
+            "fields": [{"key": "h", "type": "string"}],
+        },
+        research_session_id=helper_sid,
+    )
+
+    class RunLog:
+        def __init__(self) -> None:
+            self.asked: list[tuple[str, int]] = []
+
+        async def session_runs(self, ctx, session_id, *, limit):  # type: ignore[no-untyped-def]
+            self.asked.append((session_id, limit))
+            return [
+                SimpleNamespace(
+                    id="r1",
+                    started_at=NOW,
+                    ended_at=None,
+                    status="running",
+                    stop_reason=None,
+                    step_count=2,
+                )
+            ]
+
+    log = RunLog()
+    client.app.state.agent_runlog = log  # type: ignore[attr-defined]
+    runs = client.get(f"{_card()}/research/runs").json()
+    assert runs == [
+        {
+            "run_id": "r1",
+            "started_at": NOW.isoformat(),
+            "ended_at": None,
+            "status": "running",
+            "stop_reason": None,
+            "steps": 2,
+        }
+    ]
+    assert log.asked == [(helper_sid, 14)]
+    card = client.get(_card()).json()
+    assert card["helper"]["shape"] == "h: text, 120 characters at most"
+    gone = client.delete(f"{_card()}/research")
+    assert gone.status_code == 200 and gone.json()["helper"] is None
+    assert client.get(f"{_card()}/research/runs").json() == []
+    widgets.row = None
+    assert client.delete(f"{_card()}/research").status_code == 404

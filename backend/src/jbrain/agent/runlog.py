@@ -169,6 +169,17 @@ class AgentRunLog:
                 )
             )
 
+    async def session_runs(self, ctx: SessionContext, session_id: str, *, limit: int) -> list[Run]:
+        """A chat's newest runs, newest first: a widget helper's past runs for its Helper tab."""
+        async with scoped_session(self._maker, ctx) as session:
+            rows = await session.execute(
+                select(Run)
+                .where(Run.session_id == uuid.UUID(session_id))
+                .order_by(Run.started_at.desc())
+                .limit(limit)
+            )
+            return list(rows.scalars())
+
     async def finish(
         self,
         ctx: SessionContext,

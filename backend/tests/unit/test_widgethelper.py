@@ -141,6 +141,10 @@ class Transcript:
     async def record_answer(self, ctx, **kw):  # type: ignore[no-untyped-def]
         self.answers.append(kw)
 
+    async def keep_last_runs(self, ctx, session_id, keep):  # type: ignore[no-untyped-def]
+        self.kept = (session_id, keep)
+        return 0
+
 
 class Store:
     def __init__(self, held: bool = False) -> None:
@@ -217,6 +221,8 @@ async def test_a_run_researches_in_its_own_chat_fills_and_keeps_the_snapshot() -
     assert snap["items"] == [{"headline": "Chips rally", "stance": "up", "source": "reuters.com"}]
     assert snap["hosts"] == ["reuters.com"] and snap["run_id"] == "run-1"
     assert snap["fill_reasoning"] == "fill thought"
+    # Its chat keeps a window of runs, each readable after it ended.
+    assert p.transcript.kept == ("helper-1", 14)
 
 
 async def test_the_next_run_reuses_the_helpers_chat() -> None:

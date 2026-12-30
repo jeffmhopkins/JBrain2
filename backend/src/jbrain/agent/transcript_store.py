@@ -16,7 +16,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 import structlog
-from sqlalchemy import select, text
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import defer
 
@@ -321,6 +321,26 @@ class AgentTranscript:
             if media:
                 out.append((content_by_id.get(tid, ""), media))
         return out
+
+    async def keep_last_runs(self, ctx: SessionContext, session_id: str, keep: int) -> int:
+        """Delete a chat's turns from all but its newest `keep` runs: a widget helper's chat is
+        a log of its runs, never read back as context, so it keeps a window, not a history.
+        How many turns went."""
+        sid = uuid.UUID(session_id)
+        async with scoped_session(self._maker, ctx) as session:
+            newest = (
+                select(AgentTurn.run_id)
+                .where(AgentTurn.session_id == sid, AgentTurn.run_id.is_not(None))
+                .group_by(AgentTurn.run_id)
+                .order_by(func.max(AgentTurn.seq).desc())
+                .limit(keep)
+            )
+            done = await session.execute(
+                delete(AgentTurn)
+                .where(AgentTurn.session_id == sid, AgentTurn.run_id.not_in(newest))
+                .returning(AgentTurn.id)
+            )
+            return len(done.all())
 
     async def tool_names(self, ctx: SessionContext, session_id: str) -> set[str]:
         """Every tool name any assistant turn of this session ran — the disk prompt cache's

@@ -33,6 +33,7 @@ import {
 import { PickOne } from "../components/PickOne";
 import { Sheet } from "../components/Sheet";
 import { RefreshIcon } from "../components/icons";
+import { HelperTab, ScheduleRow, helperChip, helperFailed } from "./WidgetHelperTab";
 import { Lightbox } from "./views/Lightbox";
 import {
   type LiveWidget,
@@ -229,13 +230,15 @@ export function WidgetCardView({ data }: ViewProps): ReactNode {
   const live = useLive(id);
   const now = useNow();
   // A run another tab or Dave started: ask again until it lands, so this card swaps too.
-  const elsewhere = live?.state.running === true && !live.running;
+  // A helper researching reads the same way: its result lands on the card when it ends.
+  const elsewhere =
+    (live?.state.running === true && !live.running) || live?.state.helper?.running === true;
   useEffect(() => {
     if (!id || !elsewhere) return;
     const t = window.setInterval(() => void loadLiveWidget(id), POLL_MS);
     return () => window.clearInterval(t);
   }, [id, elsewhere]);
-  const [sheet, setSheet] = useState(false);
+  const [sheet, setSheet] = useState<SheetTab | null>(null);
   const [zoom, setZoom] = useState(false);
   const watching = live?.state.watch?.state === "watching";
   const everyMs =
@@ -272,8 +275,19 @@ export function WidgetCardView({ data }: ViewProps): ReactNode {
       </div>
       <div className="wg-bar">
         {state.controls.length > 0 && (
-          <button type="button" className="wg-chip" onClick={() => setSheet(true)}>
+          <button type="button" className="wg-chip" onClick={() => setSheet("controls")}>
             <span aria-hidden="true">⚙</span> Controls
+          </button>
+        )}
+        {state.helper && (
+          <button
+            type="button"
+            className={`wg-chip wg-hchip${state.helper.running ? " busy" : state.helper.stale ? " stale" : ""}`}
+            aria-label={`Its research helper: ${helperChip(state.helper)}`}
+            onClick={() => setSheet("helper")}
+          >
+            {state.helper.running && <span className="wg-hdot" aria-hidden="true" />}
+            {helperChip(state.helper)}
           </button>
         )}
         {state.watch && (
@@ -297,13 +311,16 @@ export function WidgetCardView({ data }: ViewProps): ReactNode {
         </button>
       </div>
       {stale && at && <p className="wg-foot">Stale · data as of {time}</p>}
+      {state.helper?.error && !state.helper.running && (
+        <p className="wg-foot wg-hfail">{helperFailed(state.helper)}</p>
+      )}
       {failed && <FailedLine error={failed} shownAt={state.image_id ? goodTime(state) : null} />}
       {refused && (
         <p className="wg-err" role="alert">
           {refused}
         </p>
       )}
-      {sheet && <ControlsSheet live={live} onClose={() => setSheet(false)} />}
+      {sheet && <ControlsSheet live={live} tab={sheet} onClose={() => setSheet(null)} />}
       {zoom && state.image_id && (
         <Lightbox
           src={generatedImageUrl(state.image_id)}
@@ -428,11 +445,15 @@ function changed(
 /** Controls C: the inputs and buttons in a bottom sheet. A button press stores the values that
  * changed, then runs the widget with its action; Ask Dave stores them, then shows the message
  * the server filled, word for word, before anything posts. */
+export type SheetTab = "controls" | "helper";
+
 export function ControlsSheet({
   live,
   onClose,
-}: { live: LiveWidget; onClose: () => void }): ReactNode {
+  tab: first = "controls",
+}: { live: LiveWidget; onClose: () => void; tab?: SheetTab }): ReactNode {
   const { state } = live;
+  const [tab, setTab] = useState<SheetTab>(state.helper ? first : "controls");
   const ask = useContext(WidgetAskContext);
   const [draft, setDraft] = useState<Record<string, WidgetValue>>(() => ({ ...state.values }));
   const [confirm, setConfirm] = useState<string | null>(null);
@@ -499,42 +520,70 @@ export function ControlsSheet({
 
   return (
     <Sheet title={watchTitle(state)} onClose={onClose}>
-      <div className="wg-ctl">
-        {state.watch && <p className="wg-fine wg-watchline">{watchLine(state.watch)}</p>}
-        {inputs.map((c) => (
-          <InputRow
-            key={c.name}
-            control={c}
-            value={draft[c.name] ?? c.default}
-            onChange={(v) => setDraft((d) => ({ ...d, [c.name]: v }))}
-          />
-        ))}
-        <div className="wg-btns">
-          <button type="button" className="wg-btn go" onClick={() => void press(null)}>
-            <span aria-hidden="true">↻</span> {dirty ? "Apply and refresh" : "Refresh"}
-          </button>
-          {buttons.map((b) => (
+      {state.helper && (
+        <div className="seg-row wg-tabs" role="tablist" aria-label="Widget">
+          {(["controls", "helper"] as const).map((t) => (
             <button
-              key={b.action}
+              key={t}
               type="button"
-              className="wg-btn"
-              onClick={() => void press(b.action)}
+              role="tab"
+              aria-selected={tab === t}
+              className={`seg${tab === t ? " seg-on" : ""}`}
+              onClick={() => setTab(t)}
             >
-              {b.label}
+              {t === "controls" ? "Controls" : "✦ Helper"}
             </button>
           ))}
-          {askButton && (
-            <button type="button" className="wg-btn ask" onClick={() => void askDave()}>
-              {askButton.label}
+        </div>
+      )}
+      {tab === "helper" && state.helper ? (
+        <>
+          <HelperTab state={state} />
+          {live.error && (
+            <p className="wg-err" role="alert">
+              {live.error}
+            </p>
+          )}
+        </>
+      ) : (
+        <div className="wg-ctl">
+          {state.watch && <p className="wg-fine wg-watchline">{watchLine(state.watch)}</p>}
+          {inputs.map((c) => (
+            <InputRow
+              key={c.name}
+              control={c}
+              value={draft[c.name] ?? c.default}
+              onChange={(v) => setDraft((d) => ({ ...d, [c.name]: v }))}
+            />
+          ))}
+          <div className="wg-btns">
+            <button type="button" className="wg-btn go" onClick={() => void press(null)}>
+              <span aria-hidden="true">↻</span> {dirty ? "Apply and refresh" : "Refresh"}
             </button>
+            {buttons.map((b) => (
+              <button
+                key={b.action}
+                type="button"
+                className="wg-btn"
+                onClick={() => void press(b.action)}
+              >
+                {b.label}
+              </button>
+            ))}
+            {askButton && (
+              <button type="button" className="wg-btn ask" onClick={() => void askDave()}>
+                {askButton.label}
+              </button>
+            )}
+          </div>
+          {state.approved && <ScheduleRow state={state} />}
+          {live.error && (
+            <p className="wg-err" role="alert">
+              {live.error}
+            </p>
           )}
         </div>
-        {live.error && (
-          <p className="wg-err" role="alert">
-            {live.error}
-          </p>
-        )}
-      </div>
+      )}
     </Sheet>
   );
 }
