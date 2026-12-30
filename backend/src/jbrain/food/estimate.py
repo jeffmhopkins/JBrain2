@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.db.session import SessionContext
 from jbrain.food.analyze import Gone, Library, Trace, WebSearch, analyze
+from jbrain.food.leftovers import FoodLeftovers
 from jbrain.food.live import LivePublisher
 from jbrain.food.logic import ItemDraft, local_time, parse_estimate
 from jbrain.food.repo import EstimateInput, FoodRepo
@@ -133,6 +134,7 @@ class FoodEstimator:
         self._router = router
         self._library = library
         self._web = web
+        self._leftovers = FoodLeftovers(maker, blobs, router)
 
     async def _work_out(
         self, ctx: SessionContext, inp: EstimateInput, images: list[LlmImage], trace: Trace
@@ -196,7 +198,7 @@ class FoodEstimator:
             await self._repo.fail_estimate(ctx, meal_id, inp.note_text, trace.text, inp.run)
             return
         # The words it counted from: a retext while the model ran makes this answer stale.
-        await self._repo.apply_estimate(
+        meal = await self._repo.apply_estimate(
             ctx,
             meal_id,
             drafts,
@@ -205,3 +207,7 @@ class FoodEstimator:
             analysis=trace.text,
             run=inp.run,
         )
+        # A recount of a meal that has an after photo: its new lines are judged against it in
+        # this same job, so the meal never sits counted whole when part of it was left.
+        if meal is not None and meal.leftovers_status == "estimating":
+            await self._leftovers.work_out(ctx, meal_id)

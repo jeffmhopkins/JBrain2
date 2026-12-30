@@ -4,6 +4,7 @@ snapping, and the owner's grams fix (docs/plans/FOOD_TRACKER_PLAN.md §4-5)."""
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -230,3 +231,49 @@ def to_unit(value: float, unit: str, target: str) -> float:
 
 def weight_body(value: float, unit: str) -> str:
     return f"Weight {value:g} {unit}"
+
+
+# The model's sentence on what it saw left, as stored (`food_meals.leftovers_note`).
+MAX_LEFTOVERS_NOTE = 600
+
+
+def eaten(line: Line, left_share: float) -> Line:
+    """The part of a plated line that was eaten, `left_share` of it having been left."""
+    keep = 1.0 - min(1.0, max(0.0, left_share))
+    return Line(
+        *(
+            round(v * keep, 1)
+            for v in (line.grams, line.kcal, line.protein_g, line.carbs_g, line.fat_g)
+        )
+    )
+
+
+def parse_leftovers(parsed: object, count: int) -> tuple[dict[int, float], str | None] | None:
+    """The leftovers answer as each line's share left, keyed by its 0-based place, and the
+    model's sentence; None for an answer with no list of lines at all, which is a failed
+    pass, not a clean plate. A line it skipped or named out of range is taken as eaten whole:
+    a missing answer must never shrink the meal. A share is clamped to 0..1, rounded to 0.05,
+    since nobody judges a plate finer than that."""
+    shares: dict[int, float] = {}
+    note: str | None = None
+    if not isinstance(parsed, Mapping) or not isinstance(parsed.get("lines"), list):
+        return None
+    rows = parsed["lines"]
+    for row in rows:
+        if not isinstance(row, Mapping):
+            continue
+        number, left = row.get("line"), row.get("left")
+        if isinstance(number, bool) or not isinstance(number, int | float):
+            continue
+        if isinstance(left, bool) or not isinstance(left, int | float):
+            continue
+        if not (math.isfinite(number) and math.isfinite(left)) or number != int(number):
+            continue
+        place = int(number) - 1
+        if not 0 <= place < count:
+            continue
+        shares[place] = round(min(1.0, max(0.0, float(left))) * 20) / 20
+    summary = parsed.get("summary")
+    if isinstance(summary, str) and summary.strip():
+        note = " ".join(summary.split())[:MAX_LEFTOVERS_NOTE]
+    return shares, note

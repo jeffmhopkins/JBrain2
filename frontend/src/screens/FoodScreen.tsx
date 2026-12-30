@@ -311,7 +311,7 @@ export function FoodScreen({
   const waitingIds = meals
     .filter(
       (m) =>
-        m.status === "estimating" &&
+        (m.status === "estimating" || m.leftovers_status === "estimating") &&
         !m.id.startsWith(PENDING) &&
         !stale.has(m.id) &&
         !refused.has(m.id),
@@ -667,6 +667,31 @@ export function FoodScreen({
       return next;
     });
     putMeal(meal);
+  }
+
+  /** A pass over the meal's after photo started: poll it anew, past any earlier give-up. */
+  function leftoversStarted(meal: Meal) {
+    pollStart.current.set(meal.id, Date.now());
+    setStale((s) => {
+      if (!s.has(meal.id)) return s;
+      const next = new Set(s);
+      next.delete(meal.id);
+      return next;
+    });
+    putMeal(meal);
+  }
+
+  /** The plate after eating: shrunk like any meal photo, then judged on the box. */
+  async function addAfter(id: string, file: File) {
+    leftoversStarted(await api.foodAddAfterPhoto(id, await shrink(file)));
+  }
+
+  async function removeAfter(id: string) {
+    putMeal(await api.foodRemoveAfterPhoto(id));
+  }
+
+  async function retryLeftovers(id: string) {
+    leftoversStarted(await api.foodRetryLeftovers(id));
   }
 
   function dropPhoto(id: string) {
@@ -1043,6 +1068,14 @@ export function FoodScreen({
           onRetext={(text) => retext(openMeal.id, text)}
           onRetime={(at) => retime(openMeal.id, at)}
           taken={picked.get(openMeal.id)}
+          after={
+            openMeal.after_photo_attachment_id
+              ? foodPhotoUrl(openMeal.after_photo_attachment_id)
+              : null
+          }
+          onAfterPhoto={(file) => addAfter(openMeal.id, file)}
+          onRemoveAfter={() => removeAfter(openMeal.id)}
+          onRetryLeftovers={() => retryLeftovers(openMeal.id)}
         />
       )}
       {fixMeal && fixItem && (

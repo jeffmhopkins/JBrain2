@@ -49,6 +49,14 @@ interface MealSheetProps {
   onRetime?: ((eatenAt: string) => Promise<void>) | undefined;
   /** A picture chosen from the phone: where its time came from, said beside it. */
   taken?: Taken | undefined;
+  /** The picture of what was left (F9), or null with none. */
+  after?: string | null;
+  /** Send a picture of the plate after eating: the box counts only what was eaten. */
+  onAfterPhoto?: ((photo: File) => Promise<void>) | undefined;
+  /** Drop the after photo: the meal counts whole again. */
+  onRemoveAfter?: (() => Promise<void>) | undefined;
+  /** Work out what was left again, after that failed or stalled. */
+  onRetryLeftovers?: (() => Promise<void>) | undefined;
 }
 
 /** Where a chosen picture's meal time came from. `old`: taken days ago, so logged now, with
@@ -153,6 +161,98 @@ function Photos({ first, more }: { first: string; more: readonly string[] }) {
   );
 }
 
+/** "50% eaten of 135 g": a line the after photo scaled down, said against what was served. */
+function ateText(item: FoodItem): string | null {
+  if (item.left_share == null) return null;
+  const ate = Math.round((1 - item.left_share) * 100);
+  return `${ate}% eaten of ${grams(item.served_grams ?? null)}`;
+}
+
+/** The kcal the plate held as served, when any line was left in part; else null. */
+function servedKcal(items: readonly FoodItem[]): number | null {
+  if (!items.some((i) => i.left_share != null)) return null;
+  return items.reduce((n, i) => n + ((i.left_share != null ? i.served_kcal : i.kcal) ?? 0), 0);
+}
+
+/** What was left (F9): the after picture beside the before one, what the box made of it, and
+ *  its own retake and remove. Without one, a single button that opens the phone's camera. */
+function AfterPhoto({
+  meal,
+  before,
+  after,
+  stale,
+  busy,
+  onPick,
+  onRemove,
+  onRetry,
+}: {
+  meal: Meal;
+  before: string | null;
+  after: string | null;
+  stale: boolean;
+  busy: boolean;
+  onPick: () => void;
+  onRemove?: (() => void) | undefined;
+  onRetry?: (() => void) | undefined;
+}) {
+  if (after === null) {
+    return (
+      <div className="food-after-add">
+        <button type="button" className="food-btn food-btn-block" disabled={busy} onClick={onPick}>
+          Didn't finish? Add an after photo
+        </button>
+        <p className="food-hint">JBrain works out what was left and counts only what you ate.</p>
+      </div>
+    );
+  }
+  const status = meal.leftovers_status ?? null;
+  return (
+    <div className="food-after">
+      <div className="food-after-pair">
+        {before && (
+          <figure className="food-after-shot">
+            <img src={before} alt="The meal before" />
+            <figcaption>Before</figcaption>
+          </figure>
+        )}
+        <figure className="food-after-shot">
+          <img src={after} alt="What was left" />
+          <figcaption>After</figcaption>
+        </figure>
+      </div>
+      <p className="food-hint" aria-live="polite">
+        {status === "estimating"
+          ? stale
+            ? "This is taking longer than usual."
+            : "Working out what was left…"
+          : status === "failed"
+            ? "Couldn't work out what was left. The meal counts whole for now."
+            : (meal.leftovers_note ?? "Counted what you ate.")}
+      </p>
+      <div className="food-hc-row">
+        {onRetry && (status === "failed" || (status === "estimating" && stale)) && (
+          <button
+            type="button"
+            className="food-btn food-btn-primary"
+            disabled={busy}
+            onClick={onRetry}
+          >
+            Try again
+          </button>
+        )}
+        <button type="button" className="food-btn" disabled={busy} onClick={onPick}>
+          Retake
+        </button>
+        {onRemove && (
+          <button type="button" className="food-btn" disabled={busy} onClick={onRemove}>
+            Remove
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function MealSheet({
   meal,
   photo,
@@ -173,7 +273,12 @@ export function MealSheet({
   onRetext,
   onRetime,
   taken,
+  after = null,
+  onAfterPhoto,
+  onRemoveAfter,
+  onRetryLeftovers,
 }: MealSheetProps) {
+  const afterInput = useRef<HTMLInputElement>(null);
   const [armed, setArmed] = useState(false);
   // The description being retyped, or null while it is shown as said.
   const [draft, setDraft] = useState<string | null>(null);
@@ -208,6 +313,9 @@ export function MealSheet({
   const showItems = (ready || meal.status === "failed") && items.length > 0;
   const canEdit = !logged && !saving && !unsaved && meal.status !== "estimating";
   const analysis = meal.analysis?.trim() ?? "";
+  const served = ready ? servedKcal(items) : null;
+  // Only a counted meal has lines to judge the leftovers against.
+  const canAfter = onAfterPhoto !== undefined && ready && items.length > 0 && !saving;
   // While it counts, the account streams in like a chat reply; the stored one is the record.
   const working = useMealLive(
     meal.id,
@@ -226,6 +334,7 @@ export function MealSheet({
           <span className="food-big">
             {ready ? kcalText(meal.kcal) : "–"}
             <small>kcal</small>
+            {served !== null && <small className="food-served">of {kcalText(served)} served</small>}
           </span>
           {unsaved ? (
             <span className="food-chip food-chip-warn">Not saved</span>
@@ -455,6 +564,7 @@ export function MealSheet({
                       {grams(item.grams)}
                       {item.source === "usual" ? " · usual" : ""}
                       {item.source === "owner" ? " · fixed by you" : ""}
+                      {ateText(item) ? ` · ${ateText(item)}` : ""}
                     </span>
                   </span>
                   <span className="food-item-k">{kcalText(item.kcal)}</span>
@@ -467,6 +577,34 @@ export function MealSheet({
             <p className="food-hint">
               Tap a line to fix it · about ±30% for a meal JBrain hasn't seen before
             </p>
+          </>
+        )}
+
+        {canAfter && (
+          <>
+            <AfterPhoto
+              meal={meal}
+              before={photo}
+              after={after}
+              stale={stale}
+              busy={busy}
+              onPick={() => afterInput.current?.click()}
+              onRemove={onRemoveAfter ? () => void run(onRemoveAfter) : undefined}
+              onRetry={onRetryLeftovers ? () => void run(onRetryLeftovers) : undefined}
+            />
+            <input
+              ref={afterInput}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              hidden
+              data-testid="food-after-input"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (file) void run(async () => onAfterPhoto?.(file));
+              }}
+            />
           </>
         )}
 

@@ -70,6 +70,33 @@ const sleeps = new Map<string, SleepSession>();
 const heart = new Map<string, HeartDay>();
 /** The box's cap on favorites (food/repo.py MAX_FAVOURITES). */
 export const MAX_FAVOURITES = 200;
+/** The mock's leftovers pass: half of the first line left, the rest eaten. */
+function leftOver(meal: Meal): Meal {
+  const items = meal.items.map((it, i) => {
+    if (i !== 0) return { ...it, served_grams: null, served_kcal: null, left_share: null };
+    const grams = it.served_grams ?? it.grams ?? 0;
+    const kcal = it.served_kcal ?? it.kcal ?? 0;
+    return {
+      ...it,
+      grams: grams / 2,
+      kcal: kcal / 2,
+      protein_g: (it.protein_g ?? 0) / 2,
+      carbs_g: (it.carbs_g ?? 0) / 2,
+      fat_g: (it.fat_g ?? 0) / 2,
+      served_grams: grams,
+      served_kcal: kcal,
+      left_share: 0.5,
+    };
+  });
+  return {
+    ...meal,
+    items,
+    kcal: items.reduce((n, it) => n + (it.kcal ?? 0), 0),
+    leftovers_status: "ready",
+    leftovers_note: `About half the ${items[0]?.name ?? "plate"} left.`,
+  };
+}
+
 // GETs a meal answers as still estimating, so the sheet's poll is visible.
 const pollsLeft = new Map<string, number>();
 let seq = 0;
@@ -846,7 +873,7 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
   }
 
   const mealPath = path.match(
-    /^\/api\/food\/meals\/([^/]+)(\/estimate|\/items|\/approve|\/note|\/time)?$/,
+    /^\/api\/food\/meals\/([^/]+)(\/estimate|\/items|\/approve|\/note|\/time|\/after|\/leftovers)?$/,
   );
   if (mealPath) {
     const id = decodeURIComponent(mealPath[1] ?? "");
@@ -859,6 +886,7 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
       return new Response(null, { status: 204 });
     }
     if (tail === "" && method === "GET") {
+      if (found.leftovers_status === "estimating") return json(replace(leftOver(found)));
       if (found.status !== "estimating") return json(found);
       const left = (pollsLeft.get(id) ?? 0) - 1;
       pollsLeft.set(id, left);
@@ -896,6 +924,45 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
       return json(
         replace({ ...found, eaten_at: at.toISOString(), meal_label: labelFor(at.toISOString()) }),
       );
+    }
+    if (tail === "/after" && method === "POST") {
+      if (found.status !== "ready" || found.items.length === 0)
+        return json({ detail: "the meal needs its count before an after photo" }, 409);
+      const sent = init?.body instanceof FormData ? init.body.get("photo") : null;
+      if (sent instanceof Blob) keepMockFoodPhoto(`after-${id}`, URL.createObjectURL(sent));
+      return json(
+        replace({
+          ...found,
+          after_photo_attachment_id: `after-${id}`,
+          leftovers_status: "estimating",
+          leftovers_note: null,
+        }),
+      );
+    }
+    if (tail === "/after" && method === "DELETE") {
+      const whole = found.items.map((it) =>
+        it.left_share == null
+          ? it
+          : { ...it, grams: it.served_grams ?? it.grams, kcal: it.served_kcal ?? it.kcal },
+      );
+      return json(
+        replace({
+          ...found,
+          items: whole.map((it) => ({
+            ...it,
+            served_grams: null,
+            served_kcal: null,
+            left_share: null,
+          })),
+          kcal: whole.reduce((n, it) => n + (it.kcal ?? 0), 0),
+          after_photo_attachment_id: null,
+          leftovers_status: null,
+          leftovers_note: null,
+        }),
+      );
+    }
+    if (tail === "/leftovers" && method === "POST") {
+      return json(replace({ ...found, leftovers_status: "estimating" }));
     }
     if (tail === "/estimate" && method === "POST") {
       if (found.status === "ready") return json({ detail: "meal is already estimated" }, 409);
