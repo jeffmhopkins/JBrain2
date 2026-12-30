@@ -104,7 +104,8 @@ it differs from the design below:
 - **The snapshot lives on the row** (`chat_widgets.research_snapshot`, JSONB with a 128 kB
   CHECK), not in a blob: at most 10 rows of 12 short fields, under the widget's own firewall
   with no blob-ref plumbing. The fill's reasoning is kept there too, to be read after its run
-  (dropped first if a snapshot would pass the CHECK). A changed block drops the old rows.
+  (dropped first if a snapshot would pass the CHECK). A changed block drops the old rows, and
+  a run that outlived its block (changed or deleted mid-run) keeps nothing.
 - **Taking turns with future tasks is a check on each side**, not a shared lane repo: the
   future-task lane's `also_busy` reads the helper runner's `running`, and the helper's `why_not`
   reads the lane's, the night hold, and the two free places. The lane reads as running from its
@@ -123,11 +124,15 @@ it differs from the design below:
 - **`agent` mode in `general` chats only**: a block in a health, finance or location chat is
   refused until W3's `fixed` mode, so no searching model runs inside a firewall; the domain is
   checked again at every run. Brain chats (no web) get no helper. The brief and queries name no
-  site. A re-save that names no `research` keeps the allowed block (an outside-text save keeps
-  the asked one, so it asks the same); `research_off: true` removes it (asked like a source).
+  site, and a block with a hidden character (control, bidi, zero-width, tag) is refused. A
+  re-save that names no `research` keeps the allowed block (never one only asked, even on a
+  widget never allowed; an outside-text save keeps the asked one, so it asks the same);
+  `research_off: true` removes it (asked like a source). The ask card names a helper set or
+  removed on its own line whatever its headline.
 - **What a page can put in front of the owner is narrowed**: strings are NFKC-folded with
   every spelling of a site, path or mail address dropped, and a helped widget's push slots
-  take only numbers, yes or no and the block's enum words. A helped widget can't go to the
+  take only numbers of at most 9 digits (no phone numbers), yes or no and the block's enum
+  words. A helped widget can't go to the
   library until W3 carries its block on copies. The ask card shows the block word for word.
 
 Order: W2 builds schedules and `agent` mode for `general` widgets (the owner's default); W3

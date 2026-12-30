@@ -133,6 +133,8 @@ interface CardData {
   files: ChatFile[];
   /** The helper the Allow sets, or null for none (on a `research` change: removing it). */
   research: Research | null;
+  /** Whether the Allow also sets or removes the helper, whatever the headline change is. */
+  researchChange: "set" | "removed" | null;
   pad: boolean;
   /** How many runs in a row an alert must last before a watch pushes, 1 to 3. */
   alertHold: number;
@@ -273,6 +275,10 @@ function parse(data: Record<string, unknown>): CardData | null {
         : "new",
     files,
     research: researchOf(data.research),
+    researchChange:
+      data.research_change === "set" || data.research_change === "removed"
+        ? data.research_change
+        : null,
     pad: data.pad === true,
     alertHold: typeof data.alert_hold === "number" ? data.alert_hold : 1,
     alertTemplate: str(data.alert_template),
@@ -539,6 +545,9 @@ export function WidgetApprovalCard({ data }: ViewProps): ReactNode {
         </>
       )}
       {card.pad && <p className="ft-fine">Each run also reads and saves this chat’s pad.</p>}
+      {card.researchChange === "removed" && card.change !== "research" && (
+        <p className="ft-fine">It also removes the widget’s research helper.</p>
+      )}
       {card.research && (
         <section className="wg-research" aria-label="Its research helper">
           <p className="ft-fine">
@@ -553,7 +562,7 @@ export function WidgetApprovalCard({ data }: ViewProps): ReactNode {
             <p className="ft-fine">
               Starting with{" "}
               {card.research.queries.map((q, i) => (
-                <span key={q}>
+                <span key={`${i}:${q}`}>
                   {i > 0 && ", "}
                   <q className="wg-askq">{q}</q>
                 </span>
@@ -563,7 +572,7 @@ export function WidgetApprovalCard({ data }: ViewProps): ReactNode {
           )}
           <p className="ft-fine">
             It hands the code up to {card.research.rows} row{card.research.rows === 1 ? "" : "s"} in{" "}
-            {card.research.name}, each citing a page it read, kept {card.research.maxAgeH} h:
+            {card.research.name}, each citing a page it read, stale after {card.research.maxAgeH} h:
           </p>
           <ul className="wg-ctls" aria-label="What each row holds">
             {card.research.fields.map((f) => (

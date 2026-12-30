@@ -75,12 +75,16 @@ class Router:
 class Sessions:
     def __init__(self) -> None:
         self.made: list[dict[str, Any]] = []
+        self.deleted: list[str] = []
         self.rows: dict[str, Any] = {
             "chat-1": SimpleNamespace(id="chat-1", agent="jerv", domain_scopes=("general",))
         }
 
     async def get(self, ctx, sid):  # type: ignore[no-untyped-def]
         return self.rows.get(sid)
+
+    async def delete(self, ctx, sid):  # type: ignore[no-untyped-def]
+        self.deleted.append(sid)
 
     async def create(self, ctx, **kw):  # type: ignore[no-untyped-def]
         self.made.append(kw)
@@ -92,9 +96,21 @@ class Sessions:
 class Widgets:
     def __init__(self) -> None:
         self.recorded: list[tuple[str, dict[str, Any], str | None]] = []
+        self.blocks: list[Any] = []
+        self.current: Widget | None = None
+        self.gone = False
 
-    async def record_research(self, ctx, widget_id, snapshot, *, helper_session_id=None):  # type: ignore[no-untyped-def]
+    async def record_research(  # type: ignore[no-untyped-def]
+        self, ctx, widget_id, snapshot, *, helper_session_id=None, block=None
+    ):
+        if self.gone:
+            return False
         self.recorded.append((widget_id, snapshot, helper_session_id))
+        self.blocks.append(block)
+        return True
+
+    async def get(self, ctx, session_id, widget_id):  # type: ignore[no-untyped-def]
+        return None if self.gone else self.current
 
 
 class RunLog:
@@ -355,3 +371,49 @@ def test_a_snapshot_is_cut_to_fit_its_column() -> None:
     fitted = widgethelper.widgetresearch.fits(big)
     assert fitted["fill_reasoning"] == "" and len(fitted["items"]) == 10
     assert len(json.dumps(fitted).encode()) <= widgethelper.widgetresearch.SNAPSHOT_BYTES
+
+
+async def test_a_run_keeps_its_result_only_for_the_block_it_ran_for() -> None:
+    runner, p = _runner()
+    assert await runner.research(OWNER, OWNER, _helped()) == "done"
+    assert p.widgets.blocks[0]["brief"] == BLOCK["brief"]
+
+
+async def test_a_widget_deleted_mid_run_takes_its_new_helper_chat_with_it() -> None:
+    runner, p = _runner()
+    p.widgets.gone = True
+    assert await runner.research(OWNER, OWNER, _helped()) == "done"
+    assert p.sessions.deleted == ["helper-1"]
+
+
+async def test_a_stop_pressed_before_the_turn_starts_still_stops_it() -> None:
+    class Early(Transcript):
+        async def record_user(self, ctx, **kw):  # type: ignore[no-untyped-def]
+            [live] = parts.live.values()
+            live.cancel()  # type: ignore[attr-defined]
+            await asyncio.sleep(0)
+            return "t"
+
+    runner, parts = _runner()
+    runner.transcript = Early()  # type: ignore[assignment]
+    assert await runner.research(OWNER, OWNER, _helped()) == "failed"
+    assert parts.executor.calls == []
+    assert parts.widgets.recorded[0][1]["error"] == "the owner stopped the helper"
+
+
+async def test_a_card_shows_a_helper_running_whoever_started_it() -> None:
+    gate = asyncio.Event()
+
+    class Held(Executor):
+        async def run_turn(self, **kw: Any):  # type: ignore[no-untyped-def]
+            await gate.wait()
+            return await super().run_turn(**kw)
+
+    runner, _ = _runner(executor=Held())
+    widget = _helped()
+    run = asyncio.create_task(runner.research(OWNER, OWNER, widget))
+    await asyncio.sleep(0)
+    assert widgethelper.is_researching(widget.id)
+    gate.set()
+    await run
+    assert not widgethelper.is_researching(widget.id)

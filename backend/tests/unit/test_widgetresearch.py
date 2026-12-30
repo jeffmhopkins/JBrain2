@@ -229,3 +229,25 @@ def test_a_helped_widgets_push_slots_take_only_numbers_yes_no_and_its_enum() -> 
     assert wr.push_safe(block, "3.5%") and wr.push_safe(block, "true")
     assert wr.push_safe(block, "up") and not wr.push_safe(block, "Call 555 now")
     assert wr.push_safe(None, "anything at all")
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"brief": "Top tech headlines\U000e0041\U000e0042"},
+        {"brief": "Top \u202eheadlines"},
+        {"queries": ["x\u200by"]},
+        {"fields": [{"key": "a", "type": "enum", "values": ["up\u200b", "down"]}]},
+    ],
+)
+def test_a_block_with_hidden_characters_is_refused(change: dict[str, Any]) -> None:
+    with pytest.raises(ResearchError, match="hidden characters"):
+        wr.parse({**BLOCK, **change}, domain="general")
+
+
+def test_site_checks_read_every_dot_and_phone_numbers_stay_off_pushes() -> None:
+    with pytest.raises(ResearchError, match="no site"):
+        wr.parse({**BLOCK, "brief": "Read evil\u3002com"}, domain="general")
+    assert not wr.push_safe(spec(), "+15551234567")
+    assert not wr.push_safe(spec(), "5551234567")
+    assert wr.push_safe(spec(), "-12.5%") and wr.push_safe(spec(), "123,456,789")

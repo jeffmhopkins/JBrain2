@@ -1496,3 +1496,19 @@ def test_a_helped_widgets_push_carries_no_free_text() -> None:
     assert watchlane._push_line(widget, fired) == "up 4.2%"
     plain = replace(widget, research=None)
     assert watchlane._push_line(plain, fired) == "up 4.2% Call 555 now"
+
+
+async def test_update_now_holds_its_15_minutes_even_when_the_helper_couldnt_start(
+    persisted: list[dict[str, Any]],  # noqa: F811
+) -> None:
+    t = _lane(_alert_stdout("none"), widget_kw={"research": HELPED})
+    widget = t.widgets.widgets["airspace-sweep"]
+    research = FakeResearch()
+    t.lane.research = research  # type: ignore[assignment]
+    assert await t.lane.update_now(CTX, widget) is None
+    await asyncio.gather(*t.lane._running.values())
+    # Nothing new on the row, but the press counted.
+    assert await t.lane.update_now(CTX, widget) == "its helper ran in the last 15 minutes"
+    t.lane._updated.clear()
+    t.lane.max_running = 0
+    assert await t.lane.update_now(CTX, widget) == "not now: widgets are running"

@@ -2550,3 +2550,35 @@ async def test_a_widget_with_a_helper_stays_off_the_library() -> None:
     )
     assert isinstance(out, ToolOutput) and out.result_brief == "refused"
     assert "research helper" in out
+
+
+async def test_an_owner_resave_never_allows_a_block_only_asked_on_a_new_widget(
+    owners_turn: None,
+) -> None:
+    repo = FakeRepo()
+    # Never allowed: the asked block sits in `research` itself until the owner's Allow.
+    repo.widgets["stocks"] = _widget(
+        name="stocks", approved_at=None, proposed_at=NOW, research=dict(RESEARCH)
+    )
+    base = {"action": "save", "name": "stocks", "sources": [], "code": "print(1)"}
+    await _tool(repo)(base, _ctx())
+    assert repo.saved[-1]["outright"] is True and repo.saved[-1]["research"] is None
+
+
+async def test_a_brain_chat_resave_drops_a_helper_it_had(owners_turn: None) -> None:
+    repo = FakeRepo()
+    repo.widgets["stocks"] = _widget(name="stocks", research=dict(RESEARCH))
+    base = {"action": "save", "name": "stocks", "sources": [], "code": "print(1)"}
+    await _tool(repo)(base, _ctx(agent_tools=frozenset({"widget", "pad_read"})))
+    assert repo.saved[-1]["research"] is None
+
+
+def test_the_card_names_a_helper_change_beside_a_bigger_one() -> None:
+    helped = _widget(research=dict(RESEARCH))
+    removing = replace(
+        helped, proposed_sources=(Source("hex.json", HEX),), proposed_research={"research": None}
+    )
+    data = approval_view(removing, before=helped.sources, reason="not_owner").data
+    assert data["change"] == "sources" and data["research_change"] == "removed"
+    plain = approval_view(helped, before=helped.sources, reason="not_owner").data
+    assert plain["research_change"] is None

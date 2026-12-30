@@ -204,6 +204,13 @@ def approval_view(
             # The research helper's block word for word (what it looks for and the shape it
             # hands back), with its limits: in the digest too.
             "research": _research_view(widget.asked_research),
+            # Said on its own line, so a helper set or removed alongside a bigger change is
+            # never hidden behind that change's headline.
+            "research_change": (
+                None
+                if widget.asked_research == widget.research
+                else ("removed" if widget.asked_research is None else "set")
+            ),
             "digest": widget.digest,
             "reason": reason,
             **({"outside": outside} if outside else {}),
@@ -1655,7 +1662,12 @@ def build_widget_handlers(
             )
         try:
             research = await _research_of(
-                None if off else given, allowed, scoped, domain, outright=outright, off=off
+                None if off else given,
+                allowed,
+                scoped,
+                domain,
+                outright=outright,
+                off=off or not holds_web(ctx),
             )
         except widgetresearch.ResearchError as exc:
             return ToolOutput(f"research: {exc}", result_brief="refused")
@@ -1805,16 +1817,19 @@ def build_widget_handlers(
         outright: bool,
         off: bool,
     ) -> dict[str, object] | None:
-        """The block the save sets: none for `research_off`; when the save names none, the
-        widget's approved block on an outright save (a block another turn only asked for is
-        never taken up unseen) and the asked one otherwise, so a re-save asks the same; else a
-        checked new one within the box's limit of helpers."""
+        """The block the save sets: none for `research_off` (and in a chat with no web); when
+        the save names none, the widget's allowed block on an outright save (a block another
+        turn only asked for, even on a widget never allowed, is never taken up unseen) and the
+        asked one otherwise, so a re-save asks the same; else a checked new one within the
+        box's limit of helpers."""
         if off:
             return None
         if raw is None:
             if allowed is None:
                 return None
-            return allowed.research if outright else allowed.asked_research
+            if outright:
+                return allowed.research if allowed.approved else None
+            return allowed.asked_research
         block = widgetresearch.parse(raw, domain=domain).stored()
         had = allowed is not None and allowed.asked_research is not None
         if not had:

@@ -463,6 +463,9 @@ class WatchLane:
     research: ResearchRunner | None = None
     max_running: int = MAX_RUNNING
     _running: dict[str, asyncio.Task] = field(default_factory=dict)
+    # Each widget's last Update now, whatever came of it: the 15 minutes hold even when the
+    # helper couldn't start and nothing was recorded on the row.
+    _updated: dict[str, datetime] = field(default_factory=dict)
 
     async def tick(self, *, now: datetime | None = None) -> int:
         """Close the watches past their end, then start the due ones the box has room for; the
@@ -539,7 +542,10 @@ class WatchLane:
         if widget.research is not None and self.research is not None:
             # The helper fills the tank first; whatever it managed, the run then reads the
             # newest snapshot (the last good one, seen as stale, when it couldn't run).
-            await self.research.research(ctx, scoped, widget, tz=tz)
+            outcome = await self.research.research(ctx, scoped, widget, tz=tz)
+            if outcome in ("deferred", "refused"):
+                # The owner was told it started: its run log says why it didn't.
+                log.info("widget.update_skipped", widget_id=widget.id, outcome=outcome)
             widget = await self.widgets.get(scoped, claimed.session_id, claimed.id) or widget
         viewed = widget.viewed_at is not None and now - widget.viewed_at < VIEWED_WINDOW
         tool_ctx = ToolContext(
@@ -602,16 +608,31 @@ class WatchLane:
             return "this widget has no helper"
         if not widget.approved:
             return "it isn't allowed yet"
-        tried = widgetresearch.tried_at(widget.research_snapshot)
         now = datetime.now(UTC)
-        if tried is not None and now - tried < widgetresearch.UPDATE_EVERY:
-            return "its helper ran in the last 15 minutes"
+        tried = max(
+            (
+                t
+                for t in (
+                    widgetresearch.tried_at(widget.research_snapshot),
+                    self._updated.get(widget.id),
+                )
+                if t is not None
+            ),
+            default=None,
+        )
         if widget.id in self._running:
             return "it is already running"
+        if tried is not None and now - tried < widgetresearch.UPDATE_EVERY:
+            return "its helper ran in the last 15 minutes"
+        if len(self._running) >= self.max_running:
+            return "not now: widgets are running"
         why = await self.research.why_not(owner_ctx)
         if why is not None:
             return f"not now: {why}"
         tz = await owner_zone(self.settings_store, owner_ctx)
+        if widget.id in self._running:
+            return "it is already running"
+        self._updated[widget.id] = now
         self._start(widget.id, self._update_safe(owner_ctx, widget, now, tz))
         return None
 

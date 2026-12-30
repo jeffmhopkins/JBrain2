@@ -24,7 +24,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
 import structlog
 
@@ -48,7 +48,7 @@ if TYPE_CHECKING:
     from jbrain.agent.transcript_store import AgentTranscript
     from jbrain.llm.router import LlmRouter
     from jbrain.settings_store import SqlSettingsStore
-    from jbrain.tasks.runner import LoopTurnExecutor
+    from jbrain.tasks.runner import ExecutedTurn, LoopTurnExecutor
 
 log = structlog.get_logger()
 
@@ -58,6 +58,15 @@ FILL_TASK: Final = "widget.research_fill"
 # Places that must be free under the turn cap before a helper starts, as for a future task.
 FREE_PLACES: Final = 2
 FINDINGS_CHARS: Final = 12_000
+# The widgets whose helper runs now, in this process: what any card of it says, not only the
+# card the Update now answered.
+_RESEARCHING: set[str] = set()
+
+
+def is_researching(widget_id: str) -> bool:
+    return widget_id in _RESEARCHING
+
+
 FILL_MAX_TOKENS: Final = 4_000
 
 _FRAME = load_prompt(Path(__file__).parent / "prompts" / "widget_research_frame.prompt")
@@ -163,10 +172,12 @@ class ResearchRunner:
             return "deferred"
         # Taken before the first await below, so a second caller sees it.
         self._busy = True
+        _RESEARCHING.add(widget.id)
         try:
             return await self._research(owner_ctx, scoped, widget, spec, tz)
         finally:
             self._busy = False
+            _RESEARCHING.discard(widget.id)
 
     async def _research(
         self,
@@ -198,10 +209,6 @@ class ResearchRunner:
         error: str | None = None
         findings, tools, reasoning = "", [], ""
         try:
-            with contextlib.suppress(Exception):
-                await self.transcript.record_user(
-                    owner_ctx, session_id=child, run_id=run_id, user_text=asked
-                )
             with model_calls.about(
                 activity=model_calls.JOBS,
                 kind="Widget",
@@ -209,21 +216,10 @@ class ResearchRunner:
                 purpose=f"Researching for {widget.shown_title}",
                 turn=run_id,
             ):
-                # Its own task, held on the live turn, so the owner's Stop in the helper's chat
-                # (and the api's shutdown) cancels it.
+                # Its own task, held on the live turn before anything awaits, so the owner's
+                # Stop in the helper's chat cancels it from the first moment it shows as live.
                 turn_task = asyncio.ensure_future(
-                    self.executor.run_turn(
-                        profile=profile,
-                        read_ctx=read_context(pid, scopes),
-                        read_scopes=scopes,
-                        conversation=[UserMessage(text=asked)],
-                        timezone=tz,
-                        recorder=self.runlog.bound(owner_ctx, run_id),
-                        agent_session_id=child,
-                        acc=acc,
-                        on_event=lambda ev: live.emit(f"data: {ev.model_dump_json()}\n\n".encode()),
-                        root_tree=True,
-                    )
+                    self._turn(owner_ctx, child, run_id, asked, profile, scopes, tz, acc, live)
                 )
             live.task = turn_task
             async with asyncio.timeout(widgetresearch.WALL_SECONDS):
@@ -285,19 +281,41 @@ class ResearchRunner:
                     # The fill's thinking, kept with its run to be read after it ended: it was
                     # never streamed, so it is never shown as if live.
                     snap["fill_reasoning"] = thought[: widgetresearch.FILL_REASONING_CHARS]
-                    await self.widgets.record_research(
-                        scoped, widget.id, widgetresearch.fits(snap), helper_session_id=child
+                    await self._keep(
+                        owner_ctx, scoped, widget, spec, widgetresearch.fits(snap), child
                     )
                     return "done"
-        await self.widgets.record_research(
+        await self._keep(
+            owner_ctx,
             scoped,
-            widget.id,
+            widget,
+            spec,
             widgetresearch.failed_snapshot(
                 widget.research_snapshot, now=now, run_id=run_id, error=error
             ),
-            helper_session_id=child,
+            child,
         )
         return "failed"
+
+    async def _keep(
+        self,
+        owner_ctx: SessionContext,
+        scoped: SessionContext,
+        widget: Widget,
+        spec: Research,
+        snap: dict[str, Any],
+        child: str,
+    ) -> None:
+        """The run's result, kept only while the widget still has the block it ran for: a block
+        changed or the widget deleted mid-run gets nothing, and a helper chat made for a widget
+        that's gone goes too."""
+        kept = await self.widgets.record_research(
+            scoped, widget.id, snap, helper_session_id=child, block=spec.stored()
+        )
+        if not kept and widget.research_session_id is None:
+            with contextlib.suppress(Exception):
+                if await self.widgets.get(scoped, widget.session_id, widget.id) is None:
+                    await self.sessions.delete(owner_ctx, child)
 
     async def _fill(
         self, widget: Widget, spec: Research, findings: str, pages: list[Page]
@@ -331,6 +349,35 @@ class ResearchRunner:
                     raise
                 problem = str(exc)
         raise AssertionError("unreachable")
+
+    async def _turn(
+        self,
+        owner_ctx: SessionContext,
+        child: str,
+        run_id: str,
+        asked: str,
+        profile: AgentProfile,
+        scopes: tuple[str, ...],
+        tz: str | None,
+        acc: TranscriptAccumulator,
+        live: _LiveTurn,
+    ) -> ExecutedTurn:
+        with contextlib.suppress(Exception):
+            await self.transcript.record_user(
+                owner_ctx, session_id=child, run_id=run_id, user_text=asked
+            )
+        return await self.executor.run_turn(
+            profile=profile,
+            read_ctx=read_context(owner_ctx.principal_id, scopes),
+            read_scopes=scopes,
+            conversation=[UserMessage(text=asked)],
+            timezone=tz,
+            recorder=self.runlog.bound(owner_ctx, run_id),
+            agent_session_id=child,
+            acc=acc,
+            on_event=lambda ev: live.emit(f"data: {ev.model_dump_json()}\n\n".encode()),
+            root_tree=True,
+        )
 
     async def _helper_session(
         self, owner_ctx: SessionContext, widget: Widget, parent_scopes: Sequence[str]

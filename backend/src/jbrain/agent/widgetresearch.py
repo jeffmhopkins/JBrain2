@@ -116,6 +116,16 @@ def _line(raw: object, limit: int) -> str:
     return " ".join(str(raw or "").split())[:limit]
 
 
+def _plain(text: str, what: str) -> str:
+    """`text` as the owner read it on the card, or refused: a character the card draws as
+    nothing (a control, a bidi or zero-width mark, a tag letter, an unassigned or private one)
+    could carry words the helper reads and the owner never saw, so it is refused, not dropped."""
+    for ch in text:
+        if unicodedata.category(ch) in ("Cc", "Cf", "Co", "Cn", "Cs"):
+            raise ResearchError(f"{what} must be plain text, with no hidden characters.")
+    return text
+
+
 def _field(raw: object) -> Field:
     if not isinstance(raw, Mapping):
         raise ResearchError('each field is an object like {"key": "headline", "type": "string"}.')
@@ -137,7 +147,9 @@ def _field(raw: object) -> Field:
         values = tuple(dict.fromkeys(_line(v, ENUM_CHARS) for v in given or () if _line(v, 1)))
         if not isinstance(given, list) or not 2 <= len(values) <= MAX_ENUM:
             raise ResearchError(f"field {key} needs 2 to {MAX_ENUM} values.")
-        if any(names_a_site(v) for v in values):
+        for v in values:
+            _plain(v, f"field {key}'s values")
+        if any(_sitey(w) for v in values for w in v.split()):
             raise ResearchError(f"field {key}'s values must name no site.")
         return Field(key, kind, values=values)
     return Field(key, kind)
@@ -167,7 +179,10 @@ def parse(raw: object, *, domain: str) -> Research:
     given = raw.get("queries") or []
     if not isinstance(given, list) or len(given) > MAX_QUERIES:
         raise ResearchError(f"research takes up to {MAX_QUERIES} starting queries.")
-    queries = tuple(_line(q, QUERY_CHARS) for q in given if _line(q, 1))
+    queries = tuple(dict.fromkeys(_line(q, QUERY_CHARS) for q in given if _line(q, 1)))
+    _plain(brief, "research's brief")
+    for q in queries:
+        _plain(q, "a research query")
     # The frame reads as the owner's words, so a site in it would be one the helper may fetch:
     # the helper finds its own pages by searching, never from an address in the block.
     if any(_sitey(w) for text in (brief, *queries) for w in text.split()):
@@ -272,8 +287,9 @@ def _sitey(word: str) -> bool:
     would still follow: an international name is checked folded to ASCII too."""
     if "@" in word or "/" in word:
         return True
-    folded = unicodedata.normalize("NFKD", word).encode("ascii", "ignore").decode()
-    parts = (word, folded, *_PARTS.split(word), *_PARTS.split(folded))
+    dotted = unicodedata.normalize("NFKC", word).translate(_DOTS)
+    folded = unicodedata.normalize("NFKD", dotted).encode("ascii", "ignore").decode()
+    parts = (word, dotted, folded, *_PARTS.split(dotted), *_PARTS.split(folded))
     return any(names_a_site(p) for p in parts if p)
 
 
@@ -383,7 +399,9 @@ def push_safe(research: Research | None, value: str) -> bool:
     return any(value in f.values for f in research.fields if f.type == "enum")
 
 
-_NUMBERISH: Final = re.compile(r"[-+]?\d+(?:[.,]\d+)*%?")
+# A reading, not a phone number: at most 9 digits in all, so no page can put a number to call
+# on the owner's phone.
+_NUMBERISH: Final = re.compile(r"(?=(?:\D*\d){1,9}\D*$)-?\d+(?:[.,]\d+)*%?")
 # What the snapshot keeps within its CHECK: the fill's reasoning is dropped first.
 SNAPSHOT_BYTES: Final = 120_000
 

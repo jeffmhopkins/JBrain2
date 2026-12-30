@@ -39,7 +39,8 @@ from typing import Any, Final, Protocol
 from urllib.parse import urlsplit
 
 import structlog
-from sqlalchemy import delete, func, select, text, update
+from sqlalchemy import cast, delete, func, select, text, update
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -737,10 +738,12 @@ def change_of(widget: Widget) -> str:
         return "pad"
     if widget.asked_alert_template != widget.alert_template:
         return "alert"
-    if widget.asked_research != widget.research:
-        return "research"
+    # The code before the helper: its card must say the code decides when a watch pushes, and
+    # the card names a helper change on its own line whatever the headline (`research_change`).
     if widget.asked_code != widget.code:
         return "code"
+    if widget.asked_research != widget.research:
+        return "research"
     if widget.asked_alert_hold != widget.alert_hold:
         return "hold"
     return "controls"
@@ -1356,16 +1359,21 @@ class WidgetRepo:
         snapshot: dict[str, Any],
         *,
         helper_session_id: str | None = None,
-    ) -> None:
+        block: Mapping[str, Any] | None = None,
+    ) -> bool:
         """A research run's result, or its failure with the last good result kept, in one
-        UPDATE, so a crash between the run and the write keeps the old snapshot whole."""
+        UPDATE, so a crash between the run and the write keeps the old snapshot whole. With
+        `block`, only while the widget still has that block: a run that outlived a change keeps
+        nothing. Whether a row took it."""
         values: dict[str, Any] = {"research_snapshot": snapshot}
         if helper_session_id is not None:
             values["research_session_id"] = uuid.UUID(helper_session_id)
+        stmt = update(ChatWidget).where(ChatWidget.id == uuid.UUID(widget_id))
+        if block is not None:
+            stmt = stmt.where(ChatWidget.research == cast(dict(block), JSONB()))
         async with scoped_session(self._maker, ctx) as session:
-            await session.execute(
-                update(ChatWidget).where(ChatWidget.id == uuid.UUID(widget_id)).values(**values)
-            )
+            done = await session.execute(stmt.values(**values).returning(ChatWidget.id))
+            return done.first() is not None
 
     async def delete(self, ctx: SessionContext, session_id: str, name: str) -> bool:
         async with scoped_session(self._maker, ctx) as session:

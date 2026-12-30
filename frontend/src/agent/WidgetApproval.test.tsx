@@ -386,4 +386,11 @@ describe("widget_approval card, the research helper (W2)", () => {
     expect(screen.getByText(/Dave wants to remove the research helper from/)).toBeTruthy();
     expect(screen.queryByLabelText("Its research helper")).toBeNull();
   });
+
+  it("says a helper goes away even when the headline is another change", async () => {
+    vi.spyOn(api, "widget").mockResolvedValue(state());
+    render(<ToolView payload={view({ ...base, research: null, research_change: "removed" })} />);
+    expect(screen.getByText(/Dave wants to add a source to/)).toBeTruthy();
+    expect(screen.getByText("It also removes the widget’s research helper.")).toBeTruthy();
+  });
 });

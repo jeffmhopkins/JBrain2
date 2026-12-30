@@ -191,3 +191,22 @@ async def test_an_ask_without_a_block_counts_no_helper_and_a_new_block_drops_the
     changed = await repo.get(ctx, session_id, made.id)
     assert changed is not None and changed.research == other
     assert changed.research_snapshot is None
+
+
+async def test_a_run_that_outlived_its_block_keeps_nothing(
+    repo: WidgetRepo,  # noqa: F811
+    sessions: AgentSessionRepo,  # noqa: F811
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    _, owner = await _owner(maker)
+    session_id, ctx, domain = await _chat(repo, sessions, owner, ())
+    made = (
+        await _save_helped(repo, ctx, session_id, domain, research=BLOCK, outright=True, name="r")
+    ).widget
+    assert await repo.record_research(ctx, made.id, {"items": [1]}, block=BLOCK)
+    other = {**BLOCK, "brief": "Today's analyst view on NVDA"}
+    await _save_helped(repo, ctx, session_id, domain, research=other, outright=True, name="r")
+    # A run started under the old block lands after the change: it keeps nothing.
+    assert not await repo.record_research(ctx, made.id, {"items": [2]}, block=BLOCK)
+    got = await repo.get(ctx, session_id, made.id)
+    assert got is not None and got.research_snapshot is None
