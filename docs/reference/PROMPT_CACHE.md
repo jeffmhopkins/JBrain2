@@ -8,7 +8,7 @@ How the interactive agent's ~30k-token prefix is kept ready, what it costs when 
 and — the part that did not exist until 2026-09-18 — how to tell which of those is happening.
 
 Gufo is the only on-box engine (`../plans/GUFO_ONLY_ENGINE_PLAN.md`), and Gufo's own caches
-hold the prefix: its RAM prefix cache, its disk tier for the keeper's primed prefixes, and the
+hold the prefix: its RAM prefix cache, its disk tier for starting prompts, and the
 `cache_ram` checkpoints for the chats the owner replied in last. The warm keeper primes,
 re-primes and re-reads; it also keeps jerv light's short voice prefix (the watch's spoken turn,
 `agent.voice_turn` in the `voice` role at its own `low` level) warm on jerv's ten-minute cadence
@@ -95,29 +95,39 @@ set up the way the owner asked on 2026-12-21 (`llm/gufo_cache.py`):
   model back beside a render. The chat read
   first is the one Gufo would drop first if the estimate of what fits were too generous. A chat due for compaction, or last run on another model, is
   left alone. Nothing goes to disk. Not yet measured on the box.
-- **A disk tier for prefixes only** (`--cache-disk`, 32 GiB, on the `gufo_cache` volume). Every
-  request says `cache_persist: false` except the keeper's primes (`gufo_cache.priming()`), so only
-  prefixes are written: jerv's, resent every ten minutes while Gufo is idle
-  (`warm_keeper.SELF_CACHED_REPRIME_S`), and each other chat persona's once per api start, after
-  ten minutes with nothing from the owner (`warm_keeper._prime_self_cached_prefixes`,
-  `gufo_cache.owner_quiet_s`, `warm_keeper.self_cache_prefix_primed`). Learned prefixes don't
-  apply: they come from slot claims, which Gufo never takes.
-  A new chat restores its persona's prefix from disk instead of re-reading it. The relays
-  (external, Coder, GrowBot) are forced off disk too (`cache_persist: false`).
+- **A disk tier for starting prompts only** (`--cache-disk`, 32 GiB, on the `gufo_cache` volume).
+  Every request, the relays' (external, Coder, GrowBot) included, says `cache_persist: false`
+  with our patch 0014's `cache_persist_prefix: true` (`gufo_cache.persist_prefix_only`), so Gufo
+  writes one checkpoint per starting prompt: where the leading system turns and tools end. Nothing
+  of a conversation's turns, and no prompt-end copy, reaches the disk. It writes one only when two
+  conversations that go on differently have started from it (it remembers the last 1024, each
+  with the 64 tokens that followed), so a helper's or sub-agent's prompt that carries its own
+  brief or note is never written, and a start already on disk is read, not written again
+  (owner, 2026-12-30: starting prompts only, not excessive writes). The keeper still primes
+  jerv every ten minutes while Gufo is idle (`warm_keeper.SELF_CACHED_REPRIME_S`), and each other
+  chat persona once per api start after ten minutes with nothing from the owner
+  (`warm_keeper._prime_self_cached_prefixes`, `gufo_cache.owner_quiet_s`,
+  `warm_keeper.self_cache_prefix_primed`), so the RAM cache has them warm and a persona's start
+  is on disk after its prime and its first chat. A new chat restores its persona's prefix from
+  disk instead of re-reading it.
   **What is on it is shown** (owner, 2026-12-30): the Context sheet's Disk cache tab and a line
   under Ops → Engine's Chat checkpoints (`GET /settings/llm/local-models/{id}/prompt-disk`,
   `llm/gufo_disk.py`). The pooled engine's store was the api's own files, so it could list them;
   Gufo's tier is inside the engine, which lists it at `GET /cache` once served with
   `--cache-events` (rendered with the disk tier). That listing names no prompt text, so each
-  checkpoint is named by the keeper's prime that wrote it: every prime is a model call under
-  `gufo_disk.PRIME_PURPOSE` with the prompt's name as its subject, and its checkpoints sit within
-  a few tokens of its prompt's length. A prompt's newest prime is its current version; an older
+  checkpoint is named by the keeper's prime of the same prompt: every prime is a model call under
+  `gufo_disk.PRIME_PURPOSE` with the prompt's name as its subject, and the checkpoint sits within
+  a few tokens of its prompt's length (the prime's own user turn comes after it). A starting prompt
+  no prime sends (a sub-agent's, a scheduled task's) is counted under "unnamed". A prompt's newest prime is its current version; an older
   one waits for the folder to need its room. The tab also charts what every on-box call queued
   for the SSD per day (`cache_disk_queued_bytes` on the call's `cache_trace`). Measured from
   that record (2026-12-27 to 29): about 26 GB a day, nearly all of it primes, because jerv's
   prefix changed several times a day (each change about 2 GB), a resend that restored it from
   disk still queued 0.84 GB, and the 4.6 GB rules prefix was evicted from the full 32 GiB folder
-  and written again five times.
+  and written again five times. Patch 0014 ends the last two; what stays is about 2 GB for each new
+  version of jerv's prompt (seven on 2026-12-29, an update-heavy day: about 13 GB of the 21 GB),
+  since a changed prompt shares no checkpoint on disk with its last version, and a persona's few
+  hundred MB to 4.6 GB when its prompt changes. A day without updates writes next to nothing.
 - **The owner's chats keep their sessions longest.** When a request needs room Gufo reclaims idle
   sessions' state; our patch 0010 adds `cache_sacrificial`, and every call made outside the
   owner's chats, games and Coder sessions (scheduled tasks, background jobs and their

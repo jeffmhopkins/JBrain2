@@ -17,6 +17,7 @@
 #   0011  cache_ram: automated requests leave the RAM cache's checkpoints to a person's chats
 #   0012  q8 checkpoints fill their memory's pages; a full cache keeps a chat's deepest one
 #   0013  a long chat's pictures stay decoded, instead of being decoded again at every step
+#   0014  cache_persist_prefix: only a request's system turns and tools reach the disk, once
 #
 # Unlike apply-llama-patches.sh these are whole-file git patches, not anchors: they touch
 # C++ and HIP across a dozen files, and `git apply` refuses any hunk that no longer matches,

@@ -14,9 +14,14 @@ GrowBot creature's conversation counts as one of the owner's chats (owner, the s
 sends a read-ahead and then the turn, which part only at the last message, so without the
 checkpoint there Gufo read all of it again for every call, about 11 s.
 
-The disk tier holds prefixes, as the pooled engine's prefix store did, and not conversations, so a
-request writes its checkpoints to disk only inside `priming()`: the keeper's persona primes, whose
-whole prompt is a persona's prefix. Every other request says `cache_persist: false`.
+The disk tier holds starting prompts, as the pooled engine's prefix store did, and not
+conversations. Every request says `cache_persist: false` and patch 0014's `cache_persist_prefix:
+true`: Gufo writes only the checkpoint where its leading system turns and tools end, the start
+other calls repeat, and only once a call that goes on differently has started the same way, since
+a start only one conversation's rounds repeat may hold the brief or the note it works on. A start
+already on disk is read, never written again, so a chat, a helper, a scheduled task or a prime all
+reach the disk the same way. Before 0014 the keeper's primes wrote their whole prompt, and every
+resend wrote it again (box, 2026-12-29: about 26 GB a day).
 
 An engine restart (every update) empties both the sessions and the RAM cache, so the keeper reads
 those chats again while the box is idle (`rereading`), latest reply first and only those that fit.
@@ -178,7 +183,7 @@ def note_size(input_tokens: int) -> None:
 
 @contextlib.contextmanager
 def priming() -> Iterator[None]:
-    """Around a keeper prime: its checkpoints go to the disk tier, its session goes first."""
+    """Around a keeper prime: its session goes first, and no chat claims its checkpoint."""
     token = _priming.set(True)
     try:
         yield
@@ -258,12 +263,19 @@ def owner_idle_s(served_model: str) -> float:
     return min(owner_quiet_s(served_model), time.monotonic() - _waiting_at)
 
 
+def persist_prefix_only(payload: dict[str, Any]) -> None:
+    """Keep a request's own turns off Gufo's disk tier, but not the start it shares with other
+    calls (patch 0014)."""
+    payload["cache_persist"] = False
+    payload["cache_persist_prefix"] = True
+
+
 def apply(payload: dict[str, Any], *, keep_ram: bool = False) -> None:
     """Put this call's cache policy on a request bound for a self-caching (Gufo) model.
     `keep_ram` is `keeps_checkpoint`'s answer for an agent turn."""
     if not local_catalog.self_caches(str(payload.get("model", ""))):
         return
-    payload["cache_persist"] = _priming.get()
+    persist_prefix_only(payload)
     payload["cache_ram"] = keep_ram
     if sacrificial(model_calls.current()):
         payload["cache_sacrificial"] = True

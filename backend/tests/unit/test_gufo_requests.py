@@ -80,7 +80,8 @@ def test_a_relayed_gufo_request_loses_speculation_and_the_duplicate_effort() -> 
         "model": _served(GUFO),
         "chat_template_kwargs": {"reasoning_effort": "xhigh"},
         "temperature": 0.6,
-        "cache_persist": False,  # a relay's conversation stays off Gufo's disk tier
+        "cache_persist": False,  # a relay's conversation stays off Gufo's disk tier,
+        "cache_persist_prefix": True,  # but for its starting prompt, as every call's
         "cache_ram": False,  # and out of its RAM cache, which is the owner's chats'
     }
     # and its idle tool rounds hold the keeper's persona primes back, as a chat's do

@@ -173,10 +173,11 @@ export function PromptDiskTab({
         <p className="ctxs-sub">{WHY_NONE[disk.status]}</p>
       )}
       <p className="ctxs-sub pdisk-about">
-        Only the prompts that start a chat are saved here: jerv's and each persona's prompt with its
-        tools, never the turns after it. RAM is checked first, then the SSD, and every file is
-        checksummed before it is used. When it is full, the least recently used goes first. A part
-        two versions share counts in both, so the sizes can add up past what is on the SSD.
+        Only the prompts that start a chat, a sub-agent or a task are saved here: the system prompt
+        with its tools, never the turns after it, and only once two conversations have started with
+        it. Each is written once. RAM is checked first, then the SSD, and every file is checksummed
+        before it is used. When it is full, the least recently used goes first. A part two versions
+        share counts in both, so the sizes can add up past what is on the SSD.
       </p>
       {disk.writes.length > 0 && <WritesChart writes={disk.writes} />}
       {disk.status === "ok" && (

@@ -56,6 +56,7 @@ async def test_a_chat_turn_stays_off_disk_and_keeps_its_session() -> None:
         await _turn(_router(sent, GUFO))
     (body,) = sent
     assert body["cache_persist"] is False
+    assert body["cache_persist_prefix"] is True  # its starting prompt only (patch 0014)
     assert "cache_sacrificial" not in body
 
 
@@ -89,24 +90,35 @@ async def test_automated_work_leaves_the_owner_quiet() -> None:
     assert gufo_cache.owner_quiet_s(GUFO) == float("inf")
 
 
-async def test_a_keeper_prime_persists_its_prefix_and_yields_its_session() -> None:
+async def test_a_keeper_prime_writes_only_its_prefix_and_yields_its_session() -> None:
+    """Box, 2026-12-29: a prime that wrote its whole prompt wrote about 26 GB a day. It reaches
+    the disk as every call does, its starting prompt only."""
     sent: list[dict[str, Any]] = []
     with gufo_cache.priming():
         await _turn(_router(sent, GUFO))
-    assert sent[0]["cache_persist"] is True and sent[0]["cache_sacrificial"] is True
+    assert sent[0]["cache_persist"] is False and sent[0]["cache_persist_prefix"] is True
+    assert sent[0]["cache_sacrificial"] is True
 
 
 async def test_a_model_outside_the_catalog_never_sees_gufos_fields() -> None:
     sent: list[dict[str, Any]] = []
     with gufo_cache.priming():
         await _turn(_router(sent, "an-operator-model"))
-    assert not {"cache_persist", "cache_sacrificial", "cache_ram"} & sent[0].keys()
+    assert (
+        not {
+            "cache_persist",
+            "cache_persist_prefix",
+            "cache_sacrificial",
+            "cache_ram",
+        }
+        & sent[0].keys()
+    )
 
 
 def test_a_relayed_clients_request_stays_off_gufos_disk() -> None:
     payload: dict[str, Any] = {"model": GUFO, "cache_persist": True}
     strip_client_overrides(payload)
-    assert payload["cache_persist"] is False
+    assert payload["cache_persist"] is False and payload["cache_persist_prefix"] is True
 
 
 # --- The RAM cache: only chats the owner replied in, latest first (owner, 2026-12-22) ---------
@@ -144,8 +156,8 @@ async def test_only_a_chat_the_owner_replied_in_keeps_a_checkpoint() -> None:
     with gufo_cache.priming():
         await _chat_turn(router, "a")
     assert [b["cache_ram"] for b in sent] == [False, True, True, False, False, False, False]
-    # No conversation reaches the disk, whatever the RAM cache holds.
-    assert [b["cache_persist"] for b in sent] == [False] * 6 + [True]
+    # No conversation reaches the disk, whatever the RAM cache holds: only its starting prompt.
+    assert [(b["cache_persist"], b["cache_persist_prefix"]) for b in sent] == [(False, True)] * 7
 
 
 @pytest.mark.usefixtures("_fresh_replies")
