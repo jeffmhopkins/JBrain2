@@ -377,7 +377,7 @@ async def test_a_puppet_is_painted_in_picture_mode(
         made = _drawn_job(client, body)
         assert made["status"] == "done", made
         draft = made["puppet"]
-        assert draft["name"] == "Fox with big ears" and draft["rig"].count("<image") == 9
+        assert draft["name"] == "Fox with big ears" and draft["rig"].count("<image") == 10
         assert draft["prompt"] == "a fox with big ears" and draft["mouth"]["style"] == "painted"
         assert f'id="{draft["key"]}-mouth"' in draft["svg"]
         # Each step streamed as the job's thinking.

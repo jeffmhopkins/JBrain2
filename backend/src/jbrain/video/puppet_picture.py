@@ -1,15 +1,16 @@
 """Picture mode: a puppet painted by the box's image model instead of drawn as SVG
 (docs/plans/PUPPETS_PLAN.md P4).
 
-The image model paints a clay face once, then edits it seven times: blinking, and the mouth
-in six shapes (ee, eh, ah, oh, oo, f/v). Only the part each edit changed is kept, the eyes'
-for the blink and the mouth's for the rest, each toned to the face around it, so the
-expression never moves between shapes even when an edit nudged it elsewhere (the first
+The image model paints a clay face once, then edits it eight times: blinking, and the mouth
+in seven shapes, the replacement mouths stop-motion swaps (mm, ee, eh, ah, oh, oo, f/v).
+Only the part each edit changed is kept, the eyes' for the blink and the mouth's for the
+rest, each toned to the face around it, so the expression never moves between shapes even
+when an edit nudged it elsewhere (the first
 picture mode laid the SVG puppets' cartoon mouth over the painting, and on a realistic face
 it read as a sticker; owner, 2026-12-30: "need to rethink mouth with painting").
 
 The rig is the face as one picture with the patches over it, each its own small picture with
-an id the driver knows: `eye-l` and `eye-r` hold the closed eyes, `mouth-ee` … `mouth-fv`
+an id the driver knows: `eye-l` and `eye-r` hold the closed eyes, `mouth-mm` … `mouth-fv`
 the mouth shapes. `jb_puppet.js`'s `painted` style shows one at a time with the speech and
 the blink, never two blended, instead of drawing a mouth. Where each part is comes
 from what the edits changed, so no model has to say; a vision read places the mouth only
@@ -62,34 +63,38 @@ FRAMING = (
 KEEP = (
     " Change nothing else at all: same face, same eyes, same eyebrows, same expression, same"
     " head shape, same pose, same position, same lighting, same colors, same style, same"
-    " background. No text, letters or writing anywhere."
+    " background. Keep any mustache or beard exactly as it is. No text, letters or writing"
+    " anywhere."
 )
 BLINK = "Close both of the character's eyes, as in a blink." + KEEP
-# One per mouth sound the driver tells apart (owner, 2026-12-30: "we need a couple more mouth
-# positions", "make sure the mouths dont go too wide", then "a little bigger", "more chin
-# movement", and "too much screen time with teeth visible"). Tried across photo, clay, comic
-# and watercolor that day: a kiss-like "O" looked wrong on real faces, a wide "ah" came out
-# a shout, and asking for the tongue stuck it out. A shape an edit barely changed is left
-# out, and the driver shows the nearest one there is.
+# One per Rhubarb cue, the replacement mouths stop-motion swaps (owner, 2026-12-30: "we need a
+# couple more mouth positions", "make sure the mouths dont go too wide", "a little bigger",
+# "more chin movement", "too much screen time with teeth visible", "wide mouth is too wide").
+# Tried across photo, clay, comic and watercolor that day: a kiss-like "O" looked wrong on
+# real faces, asking for the tongue stuck it out, and one edit took the mustache with the
+# mouth. A shape an edit barely changed is left out, and the driver shows the nearest one
+# there is.
 SHAPES = {
-    "ee": "Make the character's mouth say 'ee' as in 'see': the lips parted a little and"
-    " stretched slightly wider, the opening between them dark, the teeth hidden behind the"
-    " lips.",
-    "eh": "The character is talking, caught saying 'eh': the lips parted and the lower jaw and"
-    " chin dropped a little, the inside of the mouth dark, the teeth mostly hidden behind the"
-    " lips.",
-    "ah": "The character is talking, caught saying 'ah': the lower jaw and chin dropped clearly"
-    " lower so the mouth opens about halfway, the inside of the mouth dark, only the edge of"
-    " the top teeth showing. A lively talking mouth, not a shout or a yawn.",
-    "oh": "Make the character's mouth say 'oh' as in 'go': the lower jaw and chin dropped lower,"
-    " the lips open in a clear rounded oval, the inside of the mouth showing.",
-    "oo": "Make the character's mouth say 'oo' as in 'you': the lips softly rounded and pushed"
-    " slightly forward, with a small round opening between them. Natural and relaxed, not a"
-    " kiss.",
+    "mm": "The character presses their lips firmly together, slightly rolled in, as when"
+    " humming, the corners tight. No teeth.",
+    "ee": "The character is mid-word on a consonant: the jaw almost shut, the lips parted in a"
+    " narrow dark slit, only a thin line of the teeth's edges showing.",
+    "eh": "The character is talking, caught saying 'eh': the lower jaw and chin dropped so the"
+    " mouth is open about a third of the way in a relaxed oval, the inside dark, only the edge"
+    " of the top teeth showing.",
+    "ah": "The character is talking, caught on a stressed 'ah': the lower jaw and chin dropped"
+    " so the mouth is open about halfway, taller than it is wide and no wider than at rest,"
+    " the edge of the top teeth showing, the inside dark. Not a shout, a scream or a yawn.",
+    "oh": "Make the character's mouth say 'oh' as in 'go': the lower jaw and chin dropped a"
+    " little, the lips rounded into an oval pushed slightly forward, no wider than at rest,"
+    " the inside of the mouth dark.",
+    "oo": "Make the character's mouth say 'oo' as in 'you': the lips rounded and pushed forward"
+    " into a small round opening. Natural and relaxed, not a kiss.",
     "fv": "The character bites their lower lip gently: the upper front teeth rest lightly on the"
-    " lower lip, lips slightly parted.",
+    " lower lip, the jaw nearly shut.",
 }
 SAID = {
+    "mm": "Painting the lips pressed shut…\n",
     "ee": "Painting the mouth saying “ee”…\n",
     "eh": "Painting the mouth saying “eh”…\n",
     "ah": "Painting the mouth saying “ah”…\n",
@@ -99,8 +104,8 @@ SAID = {
 }
 # The shapes that open the mouth most, whose changes together mark where the mouth is.
 OPENERS = ("eh", "ah", "oh")
-# A mouth shape's picture is small, and six of them sit in the rig with the face.
-PATCH_BYTES = 9_000
+# A mouth shape's picture is small, and seven of them sit in the rig with the face.
+PATCH_BYTES = 8_000
 MOUTH_ASK = (
     "Where is the character's mouth? Answer only with JSON like"
     ' [{"bbox_2d": [x1, y1, x2, y2], "label": "mouth"}].'

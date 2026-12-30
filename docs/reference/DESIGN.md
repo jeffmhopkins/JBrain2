@@ -3809,8 +3809,8 @@ isn't locked down too hard").
   A failure says why in a sentence.
 - **Drawing / Clay** is a full-width two-tab switch above the prompt (Drawing by default). Clay
   has the box's image model paint the named subject as a claymation face, then the same face
-  blinking and in six mouth shapes; while it talks the screen shows one painted shape at a
-  time, never two blended (owner, 2026-12-30: "this might be more to how to cross faded the
+  blinking and in seven mouth shapes; while it talks the screen swaps one painted mouth at a
+  time, timed as stop-motion replacement mouths, never two blended (owner, 2026-12-30: "this might be more to how to cross faded the
   images"; "Kinda only liked the claymation version"). Each step streams into the thinking.
   A painted puppet has no **What should change?** line, and Try again paints anew. Clay
   refuses plainly on a box with no image model running.

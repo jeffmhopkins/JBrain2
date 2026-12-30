@@ -3,7 +3,7 @@ import "./jb_puppet.js";
 
 // The driver's painted style, run in the page: a painted puppet's mouth shapes and closed
 // eyes are pictures it shows one at a time, never two blended.
-const SHAPES = ["ee", "eh", "ah", "oh", "oo", "fv"];
+const SHAPES = ["mm", "ee", "eh", "ah", "oh", "oo", "fv"];
 
 function rig(shapes: string[]): string {
   const parts = shapes.map((s) => `<image id="pk-mouth-${s}" opacity="0"/>`).join("");
@@ -51,7 +51,7 @@ describe("jb_puppet painted style", () => {
       [8, 9, "A"],
     ];
     const p = mount(SHAPES, cues);
-    const want = [[], ["ee"], ["eh"], ["ah"], ["oh"], ["oo"], ["fv"], ["eh"], []];
+    const want = [[], ["ee"], ["eh"], ["ah"], ["oh"], ["oo"], ["fv"], ["eh"], ["mm"]];
     want.forEach((w, i) => {
       p.draw(i + 0.5);
       expect(shown()).toEqual(w);
@@ -83,6 +83,44 @@ describe("jb_puppet painted style", () => {
     const sparse = mount(["oo", "fv"], [[0, 1, "C"]]);
     sparse.draw(0.5);
     expect(shown()).toEqual(["oo"]);
+  });
+
+  // The frame each swap is read at, after the driver's lead, on 2s at 30 fps.
+  const F = 1 / 30;
+  const at = (p: { draw(t: number): void }, frame: number) => {
+    p.draw(frame * F - F + 0.001);
+    return shown();
+  };
+
+  it("times swaps as replacement mouths: holds, closures, a short D, easing shut", () => {
+    // A 1-frame C between two Es is held through; a 1-frame A is kept and lengthened.
+    const p = mount(SHAPES, [
+      [0, 10 * F, "E"],
+      [10 * F, 11 * F, "C"],
+      [11 * F, 20 * F, "E"],
+      [20 * F, 21 * F, "A"],
+      [21 * F, 23 * F, "D"],
+      [23 * F, 40 * F, "B"],
+    ]);
+    expect(at(p, 10)).toEqual(["oh"]);
+    expect(at(p, 20)).toEqual(["mm"]);
+    // A D under 3 frames is only a C: the wide mouth is kept for accents.
+    expect(at(p, 22)).toEqual(["eh"]);
+    expect(at(p, 30)).toEqual(["ee"]);
+  });
+
+  it("opens a closure into a long vowel through the near-shut mouth, and eases a D shut", () => {
+    const p = mount(SHAPES, [
+      [0, 4 * F, "A"],
+      [4 * F, 20 * F, "D"],
+      [20 * F, 30 * F, "X"],
+    ]);
+    expect(at(p, 2)).toEqual(["mm"]);
+    expect(at(p, 4)).toEqual(["ee"]);
+    expect(at(p, 6)).toEqual(["ah"]);
+    // The last two frames of the D are a C, so it shuts through a smaller mouth.
+    expect(at(p, 18)).toEqual(["eh"]);
+    expect(at(p, 24)).toEqual([]);
   });
 
   it("blinks by showing the closed eyes whole, and talks with lips when no shapes came", () => {

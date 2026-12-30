@@ -20,6 +20,7 @@ SKIN = (200, 150, 120)
 
 # Each mouth shape a fake edit paints, as a box around the mouth's middle (256, 330).
 MOUTHS = {
+    "mm": (218, 321, 294, 341),
     "ee": (216, 322, 296, 340),
     "eh": (226, 320, 286, 344),
     "ah": (230, 316, 282, 356),
@@ -122,8 +123,8 @@ def test_an_xlink_picture_is_read_too() -> None:
 
 def test_pictures_are_capped_in_number_and_size(monkeypatch: pytest.MonkeyPatch) -> None:
     uri = _jpeg_uri()
-    with pytest.raises(puppets.RigError, match="at most 9 pictures"):
-        puppets.sanitize_rig(_rig(*[uri] * 10))
+    with pytest.raises(puppets.RigError, match="at most 10 pictures"):
+        puppets.sanitize_rig(_rig(*[uri] * 11))
     monkeypatch.setattr(puppets, "MAX_PICTURE_BYTES", 10)
     with pytest.raises(puppets.RigError, match="over 0 KB"):
         puppets.sanitize_rig(_rig(uri))
@@ -304,8 +305,8 @@ def test_the_rig_is_a_safe_puppet_the_driver_can_play() -> None:
     area = pp.mouth_area(pp.Box(226, 316, 286, 356))
     shapes = {n: c for n, i in _edits(face).items() if (c := pp.shape_patch(face, i, area))}
     rig = pp.build_rig(face, pp.eyes_patch(face, blink, eyes), eyes, area, shapes)
-    assert rig.count("<image") == 3 + len(shapes) == 9
-    assert rig.count('opacity="0"') == 8 and "pattern" not in rig
+    assert rig.count("<image") == 3 + len(shapes) == 10
+    assert rig.count('opacity="0"') == 9 and "pattern" not in rig
     page = puppets.rig_for_page(rig, "pk")
     for part in ("mouth", "eye-l", "eye-r", "mouth-ee", "mouth-fv"):
         assert f'id="pk-{part}"' in page
@@ -401,11 +402,11 @@ async def test_paint_says_each_step_and_makes_a_clay_puppet() -> None:
 
     got = await pp.paint(render, _Vision(), "  a fox  with big ears ", say=say, seed=3)  # type: ignore[arg-type]
     assert got.name == "Fox with big ears" and got.seed == 3 and got.mouth == {"style": "painted"}
-    assert got.rig.count("<image") == 9 and got.motion["bob"] < 0.5
+    assert got.rig.count("<image") == 10 and got.motion["bob"] < 0.5
     gen, blink, *shapes = render.calls
     assert gen[1]["prompt"].startswith(f"a fox with big ears, {pp.STYLE}. ") and gen[1]["seed"] == 3
     assert blink[1]["prompt"] == pp.BLINK and blink[1]["source_bytes"].startswith(b"\x89PNG")
-    assert len(shapes) == 6 and all(c[1]["prompt"].endswith(pp.KEEP) for c in shapes)
+    assert len(shapes) == 7 and all(c[1]["prompt"].endswith(pp.KEEP) for c in shapes)
     assert [s.split("…")[0] for s in said] == [
         "Painting the face",
         "Painting it blinking",
