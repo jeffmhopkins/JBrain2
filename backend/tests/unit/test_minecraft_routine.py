@@ -397,7 +397,38 @@ def test_a_reflex_interrupting_a_verb_is_waited_out_not_a_fault() -> None:
     # Run off: back to the mine's start before the ore's trip.
     st.ores_from = {"x": 101, "y": 64, "z": 201}
     fled = obs(pos={"x": 120.5, "y": 64, "z": 210.5})
-    assert r.decide(fled, st) == r.Step("go_to", {"x": 101.5, "y": 64, "z": 201.5})
+    back = r.decide(fled, st)
+    assert back == r.Step("go_to", {"x": 101.5, "y": 64, "z": 201.5}, why=r.BACK_TO_MINE)
     assert r.decide(obs(), st).verb == "mine_to"
+    # A walk back that fails leaves those ores, never counted as a fault.
+    r.learn(back, {"status": "failed", "outcome": "stuck"}, st)
+    assert (st.ores, st.ores_from, st.fails) == ([], None, 0)
     r.learn(r.Step("strip_mine"), cut, st)
     assert (st.fails, st.mines) == (0, 4)
+
+
+def test_a_reflex_that_cuts_in_every_verb_stops_it_in_time() -> None:
+    st = r.State(stored_tonight=True, withdrawn=["iron_pickaxe"])
+    cut = {"status": "failed", "why": "interrupted: couldn't eat"}
+    for _ in range(r.INTERRUPTS_MAX - 1):
+        r.learn(r.Step("strip_mine"), cut, st)
+    assert not st.halt
+    # A cut dig still dug: tonight's putting away and the chest's pickaxes are open again.
+    assert (st.stored_tonight, st.withdrawn) == (False, [])
+    r.learn(r.Step("go_to", {"x": 1, "z": 1}), {"status": "done"}, st)
+    assert st.interrupts == r.INTERRUPTS_MAX - 1
+    r.learn(r.Step("deposit"), {"status": "done"}, st)
+    assert st.interrupts == 0
+    for _ in range(r.INTERRUPTS_MAX):
+        r.learn(r.Step("mine_to"), cut, st)
+    assert r.decide(obs(), st) == r.Step(
+        "stop", why="reflexes keep cutting in: interrupted: couldn't eat"
+    )
+
+
+def test_a_mine_records_where_its_ore_trips_start() -> None:
+    st = r.State()
+    start = {"x": 5, "y": 64, "z": 6}
+    ore = {"block": "coal_ore", "at": {"x": 7, "y": 60, "z": 2}}
+    r.learn(r.Step("strip_mine", start=start), {"status": "done", "ores": [ore]}, st)
+    assert (st.ores, st.ores_from) == ([ore], start)
