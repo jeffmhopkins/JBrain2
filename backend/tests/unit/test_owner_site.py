@@ -421,9 +421,13 @@ def _negotiated(port: int, groups: str, tls: str) -> str:
     )
     text = out.stderr + out.stdout
     if "Protocol version:" not in text:
-        return ""  # no handshake: refused
-    # "ECDH, secp384r1, 384 bits" for a NIST curve, "X25519, 253 bits" for X25519.
-    match = re.search(r"(?:Server|Peer) Temp Key: (?:ECDH, )?([^,\s]+)", text)
+        # A refusal, and only a refusal: a usage error or a bad group name must not pass.
+        assert out.returncode != 0 and "alert" in text, text[-500:]
+        return ""
+    # OpenSSL 3.0: "ECDH, secp384r1, 384 bits" or "X25519, 253 bits"; 3.5 names the group.
+    match = re.search(
+        r"(?:(?:Server|Peer) Temp Key: (?:ECDH, )?|Negotiated TLS1\.3 group: )([^,\s]+)", text
+    )
     return match.group(1) if match else "unknown"
 
 
@@ -431,7 +435,9 @@ def _negotiated(port: int, groups: str, tls: str) -> str:
 @pytest.mark.parametrize(
     ("groups", "tls"),
     [
-        # A room panel: P-384 first, then X25519 and P-256 (firmware tls_trust.c), TLS 1.3.
+        # A room panel: P-384 first, then X25519 and P-256 (firmware tls_trust.c). ESP-IDF's
+        # mbedTLS is TLS 1.2 unless sdkconfig turns 1.3 on, which ours does not; both are run.
+        ("P-384:X25519:P-256:P-521", "tls1_2"),
         ("P-384:X25519:P-256:P-521", "tls1_3"),
         # GrowBot, MicroPython 1.28 mbedTLS: TLS 1.2 and the NIST curves, no X25519. Under
         # TLS 1.2 these groups also bound the certificate's curve, and Caddy's internal leaf
