@@ -15,7 +15,8 @@ import structlog
 
 from jbrain import cli
 from jbrain.llm import local_catalog
-from jbrain.llm.local_catalog import GUFO_FLASH_NEXT_ID, GUFO_QWEN4_ID
+from jbrain.llm.local_catalog import GUFO_QWEN4_ID
+from tests.alt_gufo import FLASH_ID
 from tests.unit.fakes import FakeSettingsStore
 
 
@@ -116,9 +117,9 @@ def test_local_activate_points_agent_turn_at_a_reasoning_model(
 ) -> None:
     # 'install a model' also makes it active: agent.turn is re-pointed at the just-installed
     # model, with a reasoning_effort because it can think (same gating as the UI).
-    assert cli.main(["local-activate", GUFO_FLASH_NEXT_ID]) == 0
+    assert cli.main(["local-activate", FLASH_ID]) == 0
     assert _overrides(patched_store)["agent.turn"] == {
-        "spec": f"local:{GUFO_FLASH_NEXT_ID}",
+        "spec": f"local:{FLASH_ID}",
         "reasoning_effort": "low",
     }
 
@@ -127,7 +128,7 @@ def test_local_activate_drops_effort_for_a_non_reasoning_model(
     patched_store: FakeSettingsStore,
 ) -> None:
     # Every served model thinks, so a non-thinking one is stood in for: spec only.
-    flash = local_catalog.get(GUFO_FLASH_NEXT_ID)
+    flash = local_catalog.get(FLASH_ID)
     assert flash is not None
     plain = replace(flash, id="plain", supports_reasoning=False)
     with pytest.MonkeyPatch.context() as mp:

@@ -32,7 +32,7 @@ from jbrain.llm.types import UserMessage
 from jbrain.main import create_app
 from tests.unit.fakes import FakeAuthRepo, FakeLocalGateway, FakeSettingsStore
 
-FN = "qwen3.8-flash-next-gufo"
+FN = "test-gufo-flash"
 FLASH = engines.GUFO
 
 
@@ -398,9 +398,9 @@ def test_the_snapshot_names_the_model_the_engine_serves(
     assert first is not None and flash["model_label"] == first.label
 
     # The owner picked Flash-Next: the card must name it, not the first catalog entry.
-    store.values["llm_local_gufo_model"] = "qwen3.8-flash-next-gufo"
+    store.values["llm_local_gufo_model"] = "test-gufo-flash"
     flash = _flash(client.get("/api/settings/llm").json())
-    picked = local_catalog.gufo_model("qwen3.8-flash-next-gufo")
+    picked = local_catalog.gufo_model("test-gufo-flash")
     assert picked is not None and flash["model_label"] == picked.label
     assert "Flash-Next" in flash["model_label"]
 

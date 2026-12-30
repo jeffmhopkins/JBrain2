@@ -12,6 +12,7 @@ import pytest
 from jbrain.llm import local_catalog, model_sampling
 from jbrain.llm.openai_compat import REASONING_BUDGET_MESSAGE, OpenAiCompatClient
 from jbrain.llm.types import Sampling
+from tests.alt_gufo import FLASH_ID
 
 # --- the Sampling value object ---------------------------------------------
 
@@ -77,7 +78,7 @@ def test_every_served_local_model_carries_recommended_sampling() -> None:
 def test_hybrid_reasoner_picks_thinking_vs_non_thinking_by_effort() -> None:
     # Flash-Next is hybrid: its card splits sampling by mode. "none" (thinking off) → the
     # Instruct row; a level or None (thinking on) → the thinking row (no presence penalty).
-    flash = local_catalog.GUFO_FLASH_NEXT_ID
+    flash = FLASH_ID
     off = model_sampling.default_sampling("local", flash, "none")
     on_level = model_sampling.default_sampling("local", flash, "high")
     on_default = model_sampling.default_sampling("local", flash, None)

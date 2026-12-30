@@ -246,7 +246,7 @@ def _flash_next(replies: list[dict[str, Any]], sent: list[dict[str, Any]]) -> Ll
     local = OpenAiCompatClient(
         "http://gateway:8080/v1", "", provider="local", transport=httpx.MockTransport(reply)
     )
-    return LlmRouter({"local": local}, {"browse.step": ("local", "qwen3.8-flash-next-gufo")})
+    return LlmRouter({"local": local}, {"browse.step": ("local", "test-gufo-flash")})
 
 
 def _wire_act(*commands: dict[str, Any]) -> dict[str, Any]:

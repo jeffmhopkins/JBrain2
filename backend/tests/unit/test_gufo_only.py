@@ -13,6 +13,7 @@ from jbrain.config import JCODE_DEFAULT_MODEL
 from jbrain.llm import engine as engines
 from jbrain.llm import local_catalog
 from jbrain.llm.engine_switch import EngineSwitcher, SwitchRefused
+from tests.alt_gufo import ALT_GUFO_ID, FLASH_ID
 from tests.unit.fakes import FakeSettingsStore
 from tests.unit.test_engine_switch import _FAST, _deps, _Sup
 from tests.unit.test_llm_settings_api import _authed_client, _settings
@@ -66,6 +67,7 @@ def test_the_retired_models_are_out_of_the_catalog_and_pruned() -> None:
         assert local_catalog.live_pick(model_id) == ""
 
 
+@pytest.mark.usefixtures("alt_gufo_model")
 def test_q8e_is_a_hidden_base_kept_with_the_gufo_qwen4() -> None:
     base = local_catalog.get(BASE)
     assert base is not None
@@ -87,7 +89,7 @@ def test_q8e_is_a_hidden_base_kept_with_the_gufo_qwen4() -> None:
     [
         ([], (BASE,)),
         ([BASE], (BASE,)),
-        ([local_catalog.GUFO_QWEN4_Q8_ID, local_catalog.GUFO_FLASH_NEXT_ID], (BASE,)),
+        ([ALT_GUFO_ID, FLASH_ID], (BASE,)),
         ([GUFO_Q4], ()),
         ([BASE, GUFO_Q4], ()),
     ],
@@ -103,7 +105,7 @@ def test_a_hidden_base_with_no_reader_is_orphaned(
 
 def test_a_listed_base_is_never_orphaned() -> None:
     # The Gufo Flash-Next Q4 is read by its q8e overlay but is a model of its own.
-    assert local_catalog.GUFO_FLASH_NEXT_ID not in local_catalog.orphaned_bases([])
+    assert FLASH_ID not in local_catalog.orphaned_bases([])
 
 
 # runpy re-runs a module already imported, which it warns about.
@@ -235,7 +237,7 @@ def test_a_switched_off_model_is_marked_and_a_switch_to_it_refused(
 
     monkeypatch.setattr(engine_api.HttpSupervisor, "states", _states)
     monkeypatch.setattr(engine_api.HttpSupervisor, "oneshot", _oneshot)
-    flash = local_catalog.GUFO_FLASH_NEXT_ID
+    flash = FLASH_ID
     c, store = _authed_client(
         _settings(local_llm_enabled=True, local_models=[BASE, GUFO_Q4, flash])
     )
@@ -263,7 +265,7 @@ def test_the_served_model_switched_off_can_still_be_changed_again(
 
     monkeypatch.setattr(engine_api.HttpSupervisor, "states", _states)
     monkeypatch.setattr(engine_api.HttpSupervisor, "oneshot", _oneshot)
-    flash = local_catalog.GUFO_FLASH_NEXT_ID
+    flash = FLASH_ID
     c, store = _authed_client(
         _settings(local_llm_enabled=True, local_models=[BASE, GUFO_Q4, flash])
     )
@@ -310,3 +312,14 @@ def test_a_weights_base_is_not_a_model_choice_or_the_default() -> None:
     base = local_catalog.get(BASE)
     assert base is not None
     assert router._strongest_served(settings, vision=False) not in (base.id, base.spec)
+
+
+def test_the_catalog_as_shipped_serves_qwen4_alone() -> None:
+    # Every test adds two Flash-Next-shaped entries (`tests/alt_gufo.py`); the box sees none.
+    from tests import alt_gufo
+
+    test_ids = {alt_gufo.FLASH_ID, alt_gufo.FLASH_Q8E_ID, alt_gufo.ALT_GUFO_ID}
+    shipped = [m.id for m in local_catalog.engine_models(engines.GUFO) if m.id not in test_ids]
+    assert shipped == [local_catalog.GUFO_QWEN4_ID]
+    for retired in ("qwen3.8-flash-next-gufo", "qwen3.8-flash-next-q8e-gufo"):
+        assert retired in local_catalog.retired_ids() and local_catalog.get(retired) is None

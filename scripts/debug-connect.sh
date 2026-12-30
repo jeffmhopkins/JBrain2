@@ -22,7 +22,7 @@
 #     (NATIVE_VIDEO_PLAN V0's instrument: one on-box clip sent natively to the routed
 #      `video.summarize` model — first 60 s, Motion-JPEG at the engine's --video-fps — or
 #      through the frame pipeline. Reports prompt_tokens, payload_bytes, transcode_ms and
-#      elapsed_ms beside the answer. --spec local:qwen3.8-flash-next-gufo targets one model for
+#      elapsed_ms beside the answer. --spec local:qwen4-35b-a3b-v35-gufo targets one model for
 #      this call only (native mode), without re-routing video.summarize. Runs as a job and
 #      polls, since a minute of video outlasts the tunnel's ~100 s edge limit.)
 #   scripts/debug-connect.sh sql "select code, name from app.domains"

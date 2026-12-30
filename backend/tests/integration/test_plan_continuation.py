@@ -1217,12 +1217,12 @@ async def test_a_step_runs_inside_only_a_chat_last_run_on_the_default_route(
         transcript=None,  # type: ignore[arg-type]
         blobs=None,  # type: ignore[arg-type]
     )
-    gufo = ("local", "qwen4-35b-a3b-q8e-gufo", "medium")
+    gufo = ("local", "qwen4-35b-a3b-v35-gufo", "medium")
     assert await steps._chat_ran_on(owner, sid, *gufo)  # nothing stamped: nothing to miss
     runlog = AgentRunLog(maker)
     # A plan step's run, stamped JSON null, says nothing about the chat's pick.
     await runlog.start(owner, session_id=sid, prompt_version="v", call_stamp=None)
-    stamped = {"provider": "local", "model": "qwen4-35b-a3b-q8e-gufo", "reasoning_effort": "high"}
+    stamped = {"provider": "local", "model": "qwen4-35b-a3b-v35-gufo", "reasoning_effort": "high"}
     await runlog.start(owner, session_id=sid, prompt_version="v", call_stamp=stamped)
     assert not await steps._chat_ran_on(owner, sid, *gufo)
     await runlog.start(

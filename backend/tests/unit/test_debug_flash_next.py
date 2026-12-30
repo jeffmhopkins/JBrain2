@@ -18,10 +18,10 @@ from jbrain import model_calls
 from jbrain.api import engine as engine_api
 from jbrain.auth import service as auth_service
 from jbrain.config import Settings
-from jbrain.llm import local_catalog
 from jbrain.llm.engine_switch import EngineSwitcher, Timings
 from jbrain.llm.local_gateway import LocalGatewayError
 from jbrain.main import create_app
+from tests.alt_gufo import FLASH_ID
 from tests.unit.fakes import FakeAuthRepo, FakeLocalGateway, FakeSettingsStore
 
 _DB = "postgresql+asyncpg://nobody@localhost:1/none"
@@ -157,7 +157,7 @@ def box(tmp_path: Path) -> Iterator[tuple[TestClient, str, Any]]:
         debug_access_enabled=True,
         supervisor_token="sek",
         local_models_dir=str(tmp_path),
-        local_models=[local_catalog.GUFO_FLASH_NEXT_ID],
+        local_models=[FLASH_ID],
     )
     app = create_app(settings)
     repo = FakeAuthRepo()
@@ -165,7 +165,7 @@ def box(tmp_path: Path) -> Iterator[tuple[TestClient, str, Any]]:
     with TestClient(app) as client:
         app.state.auth_repo = repo
         app.state.settings_store = FakeSettingsStore()
-        app.state.local_gateway = _Gateway(events, {local_catalog.GUFO_FLASH_NEXT_ID})
+        app.state.local_gateway = _Gateway(events, {FLASH_ID})
         app.state.supervisor_client = _Supervisor(events, {"api": "running", "gufo": "running"})
         app.state.gpu_probe = None
         app.state.engine_switcher = EngineSwitcher(_FAST)
@@ -344,8 +344,8 @@ def test_gufo_probe_unloads_then_starts_the_fixed_job(box: tuple[TestClient, str
 
     assert resp.status_code == 202, resp.text
     assert sup.gufo_posts == [{"keep_scratch": True}]
-    assert sup.events == [f"unload {local_catalog.GUFO_FLASH_NEXT_ID}", "gufo-probe"]
-    assert resp.json()["unloaded"] == [local_catalog.GUFO_FLASH_NEXT_ID]
+    assert sup.events == [f"unload {FLASH_ID}", "gufo-probe"]
+    assert resp.json()["unloaded"] == [FLASH_ID]
 
 
 @pytest.mark.parametrize(

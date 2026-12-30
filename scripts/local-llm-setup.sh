@@ -2,7 +2,7 @@
 # OPT-IN: provision self-hosted local models and enable the feature.
 #
 #   sudo bash scripts/local-llm-setup.sh                             # recommended set
-#   sudo bash scripts/local-llm-setup.sh qwen4-35b-a3b-q8e-gufo      # explicit ids
+#   sudo bash scripts/local-llm-setup.sh qwen4-35b-a3b-v35-gufo      # explicit ids
 #
 # Tuned for an AMD Strix Halo box (Ryzen AI Max+ 395). This is NEVER run by the
 # default install or by dev-setup.sh — it downloads tens of GB of weights and
@@ -97,7 +97,7 @@ fi
 mapfile -t IDS < <(printf '%s\n' "${IDS[@]}" | grep -v '^[[:space:]]*$')
 if [ ${#IDS[@]} -eq 0 ]; then
   echo "[local-llm] the catalog recommends no model to install by default — name the one you want," >&2
-  echo "[local-llm]   e.g. sudo bash scripts/local-llm-setup.sh qwen4-35b-a3b-q8e-gufo" >&2
+  echo "[local-llm]   e.g. sudo bash scripts/local-llm-setup.sh qwen4-35b-a3b-v35-gufo" >&2
   echo "[local-llm] (or install it from the PWA: Settings -> On-box models, then Ops -> Update)." >&2
   exit 1
 fi

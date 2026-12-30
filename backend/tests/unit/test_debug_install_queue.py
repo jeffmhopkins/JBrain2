@@ -18,7 +18,7 @@ from jbrain.main import create_app
 from tests.unit.fakes import FakeAuthRepo, FakeLocalGateway, FakeSettingsStore
 
 _DB = "postgresql+asyncpg://nobody@localhost:1/none"
-_GUFO = "qwen4-35b-a3b-q8e-gufo"
+_GUFO = "qwen4-35b-a3b-v35-gufo"
 _BASE = "qwen4-35b-a3b-q8e"
 
 

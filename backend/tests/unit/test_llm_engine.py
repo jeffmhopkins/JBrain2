@@ -15,10 +15,10 @@ def test_gufo_has_its_own_service_and_config_file() -> None:
 def test_models_for_leaves_out_an_entry_that_serves_nothing() -> None:
     models = [
         {"id": "qwen4-35b-a3b-q8e", "serves": False},  # a weights base
-        {"id": "qwen4-35b-a3b-q8e-gufo", "engine": "gufo"},
+        {"id": "qwen4-35b-a3b-v35-gufo", "engine": "gufo"},
         {"id": "an-older-manifest-row"},  # predates the field: it serves
     ]
     assert [m["id"] for m in engine.models_for(engine.GUFO, models)] == [
-        "qwen4-35b-a3b-q8e-gufo",
+        "qwen4-35b-a3b-v35-gufo",
         "an-older-manifest-row",
     ]
