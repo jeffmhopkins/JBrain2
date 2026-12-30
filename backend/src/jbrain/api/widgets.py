@@ -27,7 +27,7 @@ button reads the same list, and the chats list's watch pill (`watch_pills`) is f
 
 import uuid
 from datetime import UTC, date, datetime
-from typing import Any, Final, Literal, cast
+from typing import Annotated, Any, Final, Literal, cast
 from zoneinfo import ZoneInfo
 
 import structlog
@@ -424,7 +424,9 @@ async def set_controls(
 
 class ScheduleIn(BaseModel):
     freq: str = Field(max_length=16)
-    times: list[str] = Field(min_length=1, max_length=widgetschedule.MAX_TIMES)
+    times: list[Annotated[str, Field(max_length=8)]] = Field(
+        min_length=1, max_length=widgetschedule.MAX_TIMES
+    )
     days: list[int] = Field(default_factory=list, max_length=7)
 
 
