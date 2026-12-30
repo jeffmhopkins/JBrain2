@@ -489,7 +489,8 @@ class _Checker(_Vision):
         self.verdicts = verdicts
 
     async def complete(self, task: str, **kw: Any) -> Any:
-        if kw.get("user_text") == pp.SAME_ASK:
+        ask = kw.get("user_text") or ""
+        if ask == pp.SAME_ASK or ask.startswith(pp.MOUTH_CHECK.split("{")[0]):
             self.calls.append({"task": task, **kw})
             return SimpleNamespace(text=self.verdicts.pop(0) if self.verdicts else "{}")
         return await super().complete(task, **kw)
@@ -507,12 +508,38 @@ async def test_an_edit_that_changed_more_is_painted_again_or_left_out() -> None:
     render = _Render()
     got = await pp.paint(render, vision, "a fox", say=say, seed=5)  # type: ignore[arg-type]
     assert "mouth-mm" in got.rig and "mouth-ee" not in got.rig and "mouth-ah" in got.rig
-    assert any("“mm” mouth changed more than it should (a mustache appeared)" in t for t in said)
-    assert any("“ee” mouth still changed more, so it is left out" in t for t in said)
+    assert any("“mm” mouth isn't right (a mustache appeared)" in t for t in said)
+    assert any("“ee” mouth still isn't right, so it is left out" in t for t in said)
     repaints = [c[1]["seed"] for c in render.calls if c[1]["prompt"] == pp.SHAPES["mm"] + pp.KEEP]
     assert repaints == [5, 6]
-    checks = [c for c in vision.calls if c.get("user_text") == pp.SAME_ASK]
-    assert all(len(c["images"]) == 2 and c["local_only"] is True for c in checks)
+    assert all(c["local_only"] is True for c in vision.calls)
+    # The blink is checked for its eyelids; each mouth for its own shape.
+    blink, *mouths = vision.calls
+    assert blink["user_text"] == pp.SAME_ASK and len(blink["images"]) == 2
+    assert pp.LOOKS["mm"] in mouths[0]["user_text"] and pp.LOOKS["oo"] in mouths[-2]["user_text"]
+    # "ee" was left out, so "eh" is the first teeth kept: it is checked alone, and the teeth
+    # shapes after it are held to its teeth as a third picture.
+    by = {next(n for n in pp.LOOKS if pp.LOOKS[n] in c["user_text"]): c for c in mouths}
+    assert len(by["eh"]["images"]) == 2 and pp.TEETH_CHECK not in by["eh"]["user_text"]
+    for name in ("ah", "fv"):
+        assert len(by[name]["images"]) == 3 and pp.TEETH_CHECK in by[name]["user_text"]
+    # Shapes without teeth never get the teeth picture.
+    assert len(by["oh"]["images"]) == 2 and len(by["oo"]["images"]) == 2
+
+
+async def test_a_mouth_is_asked_about_its_own_shape_and_teeth() -> None:
+    vision = _Vision('{"same": false, "changed": "the teeth moved down"}')
+    face, teeth = _face(), _face(mouth="ah")
+    seen = await pp.changed_more(vision, face, face, local_only=True, shape="ah", teeth=teeth)  # type: ignore[arg-type]
+    assert seen == "the teeth moved down"
+    (call,) = vision.calls
+    assert pp.LOOKS["ah"] in call["user_text"] and len(call["images"]) == 3
+    assert '{"same": true}' in call["user_text"]
+    # A shape that shows no teeth is never held to them.
+    await pp.changed_more(vision, face, face, local_only=True, shape="oo", teeth=teeth)  # type: ignore[arg-type]
+    assert (
+        len(vision.calls[1]["images"]) == 2 and pp.TEETH_CHECK not in vision.calls[1]["user_text"]
+    )
 
 
 async def test_a_blink_that_never_passes_is_still_used_for_the_eyes() -> None:

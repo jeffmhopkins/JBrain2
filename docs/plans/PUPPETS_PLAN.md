@@ -172,8 +172,11 @@ the rig masks its pictures with that outline through a small blur, so the edge i
 color is taken out of the pixels around the edge (despill), so the rim it lights doesn't glow. There
 is no cut when what's left isn't a character's share of the picture. Each edit is also looked
 over by the vision model against the face (owner, 2026-12-30: a mouth edit gave a clean-shaven
-man a mustache). One that changed more than its mouth or eyelids is painted once more with
-the next seed, and a mouth that still fails is left out. It is marked as a test until the owner has
+man a mustache). A mouth is also checked against a short description of its own shape, and
+each shape that shows the upper teeth is shown beside the first such shape kept, so teeth that
+moved, grew or changed fail it (owner, 2026-12-30: "tell the local model what it should be
+looking at for each mouth position"; "teeth are moving positions"). One that fails is painted
+once more with the next seed, and a mouth that still fails is left out. It is marked as a test until the owner has
 tried it. The first picture mode's few
 puppets (that morning, eyes drawn through a `<pattern>` the fence no longer keeps) are refused
 on read and drop from the list; they were test drafts, and painting again remakes them.
