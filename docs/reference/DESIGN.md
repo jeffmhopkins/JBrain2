@@ -3819,13 +3819,13 @@ isn't locked down too hard").
   "Reasoning traces need real streaming"). The poll carries only the result, never the
   thinking; a feed that drops reconnects and its snapshot resyncs.
   A failure says why in a sentence.
-- **Drawing / Picture** is a two-tab switch above the prompt (Drawing by default). Picture has
-  the box's image model paint the face in the style the words ask for, then the same face
-  blinking; the eyes come from the difference and the mouth from a vision read, and the live
-  mouth is drawn on top in colors taken from the face so it stays put for every word (owner,
-  2026-12-30: "Can we maybe 'lock' the mouth?"; "Can you try a wildly different art style?").
-  Each step streams into the thinking. A painted puppet has no **What should change?** line,
-  and Try again paints anew. Picture refuses plainly on a box with no image model running.
+- **Drawing / Clay** is a full-width two-tab switch above the prompt (Drawing by default). Clay
+  has the box's image model paint the named subject as a claymation face, then the same face
+  blinking and in seven mouth shapes; while it talks the screen swaps one painted mouth at a
+  time, timed as stop-motion replacement mouths, never two blended (owner, 2026-12-30: "this might be more to how to cross faded the
+  images"; "Kinda only liked the claymation version"). Each step streams into the thinking.
+  A painted puppet has no **What should change?** line, and Try again paints anew. Clay
+  refuses plainly on a box with no image model running.
 - **Today's drawings, not kept yet** is a second strip of the day's drafts, and **Recent tries**
   lists the last drawings with their thinking and, for a failed one, the reason. A drawing
   still running when the screen opens is picked back up, because one that finished while the

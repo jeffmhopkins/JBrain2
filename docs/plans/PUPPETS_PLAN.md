@@ -1,6 +1,6 @@
 # Talking puppets — build plan
 
-> **Status:** In progress · **Last verified:** 2026-12-30 (picture mode paints a puppet with the image model) · **Waves:** P0✅ P1✅ P2🟡 P3✅ P4🟡
+> **Status:** In progress · **Last verified:** 2026-12-30 (picture mode is clay with painted mouth shapes) · **Waves:** P0✅ P1✅ P2🟡 P3✅ P4🟡
 
 The owner wants a character that speaks the owner's narration in the videos Jerv makes, and asked
 for a puppet look over a lifelike talking head (2026-12-29: "a puppet might be the best
@@ -128,17 +128,32 @@ task runs on the box's own models), so P2 measures the box's models it can load 
 across styles and reports to the owner before choosing a default. The pick is the
 `puppet.draw` task's model in LLM settings, not fixed in code.
 
-**Picture mode (P4, test feature).** A Drawing / Picture switch beside Generate. Picture
-asks the box's image model (FLUX.2 klein) for the face from the owner's words, which also
-set the art style, then edits that face into the same face blinking. The difference of the
-two finds the eyes; a vision read on the face finds the mouth (with a guess from the eyes if
-it can't). The rig is the open face as a picture, each eye an ellipse filled from the blink
-picture's twin, and the usual live mouth on top, its line and fill colored from the fur
-around it so it stays locked to the face for every word. The sanitizer keeps an `<image>`
-only for a base64 JPEG or PNG whose bytes match, at most two, each under 60 KB, so the rig
-is still one self-contained SVG in the `rig` column (no blob). The language model can't
-redraw a painting, so a painted puppet has no change line; Try again paints anew. It is
-marked as a test until the owner has tried it.
+**Picture mode (P4, test feature).** A Drawing / Clay switch beside Generate. Clay asks the
+box's image model (FLUX.2 klein) for a close-up claymation face of the subject the owner
+names, then edits that face eight times: blinking, and the mouth in seven shapes (mm, ee, eh,
+ah, oh, oo, f/v). Only the part each edit changed is kept, the eyes' for the blink and the
+mouth's for the rest, each toned to the face around it, so the expression never moves
+between shapes. The rig is the face as one picture with those patches over it as small
+pictures (`eye-l`, `eye-r`, `mouth-ee` …); `jb_puppet.js`'s `painted` mouth style shows one
+mouth at a time for each mouth cue, never a blend of two (the owner's first look at a
+crossfade: two mouths at once), and swaps the eyes for the blink. The edits' changes place
+the mouth; a vision read does only when they don't. The sanitizer keeps an `<image>` only
+for a base64 JPEG or PNG whose bytes and header match, at most ten, so the rig is still one
+self-contained SVG in the `rig` column (no blob). The style is clay alone: on 2026-12-30 the
+owner tried photo, clay, comic and watercolor and liked only clay, and an early version that
+laid the drawn puppets' cartoon mouth over the painting read as a sticker. The language
+model can't redraw a painting, so a painted puppet has no change line; Try again paints
+anew. The swaps follow replacement-mouth practice (Rhubarb's Hanna-Barbera set, Preston
+Blair; animators "never show a viseme for less than two frames", arxiv.org/abs/1910.08685):
+seven mouths, one per cue (mm for A, a near-shut slit for B, eh, ah, oh, oo, f/v); every
+mouth held at least two frames at 30 fps and swapped on 2s; a closure never dropped and
+lengthened from the shape before it; a D under three frames shown as C; a long D easing shut
+through C; a closure opening into a long vowel through two frames of the near-shut mouth; one
+frame of lead, since Rhubarb already anticipates closures. A consonant whose own mouth wasn't
+painted rests shut rather than showing a vowel's. It is marked as a test until the owner has
+tried it. The first picture mode's few
+puppets (that morning, eyes drawn through a `<pattern>` the fence no longer keeps) are refused
+on read and drop from the list; they were test drafts, and painting again remakes them.
 
 ## 4. Storage and tools
 
@@ -219,7 +234,7 @@ marked as a test until the owner has tried it.
   token through `POST /api/debug/puppets/draw` (`debug-connect.sh puppet-draw`).
   The screen's **What should change?** line redraws the shown puppet from the owner's words
   through the same `start_from` path jerv's `generate_puppet` already had.
-- **P4 — picture mode.** 🟡 Built as a test switch on the screen (face, blink, locked live mouth); waits on the owner's try across styles.
+- **P4 — picture mode.** 🟡 Built as a test switch on the screen (clay face, blink, seven painted mouth shapes); waits on the owner's try.
 
 ## 6. Risks
 

@@ -10,10 +10,11 @@ It runs on every embed, not only when a rig is made, so a tightened list covers 
 The parser is the standard library's, after refusing any `<!` declaration and `<?` instruction:
 without a DOCTYPE there are no entities to expand, which is what makes it safe to parse.
 
-A painted puppet (picture mode, `puppet_picture`) is the same rig around two pictures: its
-face as the image model painted it, and the same face blinking. A picture enters only as an
-`<image>` whose href is a base64 JPEG or PNG `data:` URI whose bytes are checked to be that
-picture, never a URL, an SVG or anything that loads or runs, and a rig holds at most two.
+A painted puppet (picture mode, `puppet_picture`) is the same rig around pictures: its face
+as the image model painted it, and small patches over it for its closed eyes and its mouth
+shapes. A picture enters only as an `<image>` whose href is a base64 JPEG or PNG `data:` URI
+whose bytes are checked to be that picture, never a URL, an SVG or anything that loads or
+runs, and a rig holds at most MAX_PICTURES.
 
 `with_presenter` puts a puppet on any recipe page as a corner presenter, its mouth driven by the
 narration lines the page plays: it reads each line's `<audio>` start from the page and its cues
@@ -52,7 +53,8 @@ REQUIRED = ("head", "mouth", "eye-l", "eye-r")
 ON_HEAD = ("mouth", "eye-l", "eye-r", "brow-l", "brow-r", "pupil-l", "pupil-r")
 # Parts jb_puppet.js moves by setting their transform, which would throw away one of their own.
 DRIVEN = ("head", "body", "eye-l", "eye-r", "pupil-l", "pupil-r", "brow-l", "brow-r")
-MOUTH_STYLES = ("lips", "screen", "bars", "beak")
+# painted: a painted puppet's mouth is its own painted shapes, shown by the driver, not drawn.
+MOUTH_STYLES = ("lips", "screen", "bars", "beak", "painted")
 CORNERS = ("bottom_right", "bottom_left", "top_right", "top_left")
 
 _SVG_NS = "http://www.w3.org/2000/svg"
@@ -64,7 +66,7 @@ _ELEMENTS = frozenset(
         "text", "tspan", "title", "desc", "linearGradient", "radialGradient", "stop",
         "clipPath", "mask", "use", "filter", "feGaussianBlur", "feOffset", "feFlood",
         "feComposite", "feMerge", "feMergeNode", "feColorMatrix", "feBlend", "feDropShadow",
-        "image", "pattern",
+        "image",
     }
 )  # fmt: skip
 _TEXT_ELEMENTS = frozenset({"text", "tspan", "title", "desc"})
@@ -81,7 +83,6 @@ _ATTRS = frozenset(
         "font-style", "text-anchor", "dominant-baseline", "letter-spacing", "href",
         "stdDeviation", "in", "in2", "result", "dx", "dy", "flood-color", "flood-opacity",
         "operator", "k1", "k2", "k3", "k4", "mode", "values", "type", "style",
-        "patternUnits",
     }
 )  # fmt: skip
 # The only properties an inline `style` may set: paint and text, nothing that positions or
@@ -122,16 +123,13 @@ MAX_FILTERS = 8
 MAX_PRIMITIVES = 8
 MAX_FILTERED = 64
 MAX_USES = 64
-# A painted puppet's two pictures (its face and its blink), and what one may weigh decoded.
-MAX_PICTURES = 2
+# A painted puppet's pictures (its face, two closed eyes, seven mouth shapes), and what one
+# may weigh decoded.
+MAX_PICTURES = 10
 MAX_PICTURE_BYTES = 60_000
 # A picture's own size, read from its header: a tiny PNG can declare 20000 x 20000 and cost
 # the browser gigabytes to decode. Painting makes 512.
 MAX_PICTURE_SIDE = 1024
-# Shapes filled from patterns, and a tile's least side: a pattern redraws its picture for
-# every shape and every tile, which is what barring a <use> of a picture was to stop.
-MAX_PATTERN_FILLS = 4
-MIN_PATTERN_TILE = 16.0
 _PICTURE = re.compile(r"^data:image/(jpeg|png);base64,([A-Za-z0-9+/]+={0,2})$")
 _MAGIC = {"jpeg": b"\xff\xd8\xff", "png": b"\x89PNG\r\n\x1a\n"}
 # A filter's region is its default (10% past the shape); a rig may not widen it.
@@ -526,22 +524,6 @@ def _ids(node: _Node, into: dict[str, list[str]], path: list[str]) -> None:
         _ids(child, into, [*path, ident or ""])
 
 
-def _fills_from_pattern(nodes: list[_Node], by_id: dict[str, _Node]) -> bool:
-    return any(by_id[r].tag == "pattern" for n in nodes for r in n.refs)
-
-
-def _check_tile(pattern: _Node) -> None:
-    if pattern.attrs.get("patternUnits") != "userSpaceOnUse":
-        raise RigError('A rig\'s pattern must set patternUnits="userSpaceOnUse".')
-    for side in ("width", "height"):
-        try:
-            got = float(pattern.attrs.get(side, "0"))
-        except ValueError:
-            got = 0.0
-        if got < MIN_PATTERN_TILE:
-            raise RigError(f"A pattern tile in the rig is under {MIN_PATTERN_TILE:g} a side.")
-
-
 def _check_cost(root: _Node, by_id: dict[str, _Node]) -> None:
     """What the rig costs to draw, not just to store. Every reference is drawn again where
     it is used: a <use> copy, a mask or clip path (each a whole drawing), a filter, so a
@@ -555,20 +537,14 @@ def _check_cost(root: _Node, by_id: dict[str, _Node]) -> None:
         copied = _nodes(by_id[use.attrs["href"][1:]])
         if any(n.tag == "use" for n in copied):
             raise RigError("A rig's <use> may not copy something that itself uses a copy.")
-        if any(n.tag == "image" for n in copied) or _fills_from_pattern(copied, by_id):
+        if any(n.tag == "image" for n in copied):
             raise RigError("A rig's <use> may not copy a picture.")
+    # A mask or clip is drawn again for every shape that uses it, a picture in it with it.
+    for n in every:
+        if n.tag in ("mask", "clipPath") and any(m.tag == "image" for m in _nodes(n)):
+            raise RigError("A rig's mask or clip path may not hold a picture.")
     if sum(1 for n in every if n.tag == "image") > MAX_PICTURES:
         raise RigError(f"A rig holds at most {MAX_PICTURES} pictures.")
-    fills = sum(1 for n in every for r in n.refs if by_id[r].tag == "pattern")
-    if fills > MAX_PATTERN_FILLS:
-        raise RigError(f"A rig fills at most {MAX_PATTERN_FILLS} shapes from patterns.")
-    for n in every:
-        if n.tag == "pattern":
-            _check_tile(n)
-        # A mask or clip is drawn again for each shape that uses it, so a pattern fill in
-        # one would escape the fill count.
-        if n.tag in ("mask", "clipPath") and _fills_from_pattern(_nodes(n), by_id):
-            raise RigError("A rig's mask or clip path may not fill from a pattern.")
     filters = [n for n in every if n.tag == "filter"]
     if len(filters) > MAX_FILTERS:
         raise RigError(f"The rig has over {MAX_FILTERS} filters.")

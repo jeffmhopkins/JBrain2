@@ -3,7 +3,9 @@
  * A puppet is a sanitized SVG rig whose ids carry its key: `<key>-head`, `<key>-mouth` (a
  * rect marking where the mouth goes), `<key>-eye-l`/`-r`, and optionally `<key>-pupil-l`/`-r`,
  * `<key>-brow-l`/`-r` and `<key>-body`. This file draws the mouth in the rig's style from
- * Rhubarb's cues and moves the rest. Every frame is a pure function of the timeline's time
+ * Rhubarb's cues and moves the rest. A painted puppet's rig (mouth style `painted`) carries
+ * `<key>-mouth-mm`, `-ee`, `-eh`, `-ah`, `-oh`, `-oo` and `-fv`, pictures of its mouth shapes, and
+ * its eyes are pictures of them closed: those are shown and hidden instead. Every frame is a pure function of the timeline's time
  * and the puppet's seed, so a render worker that seeks frame 900 before frame 10 draws the
  * same picture as one that plays it through, and the Puppets screen's preview runs this same
  * file.
@@ -33,6 +35,28 @@
     H: { w: 37, top: 5, bot: 28, tongueUp: 1 },
   };
   const KEYS = ["w", "top", "bot", "smile", "press", "tongue", "tongueUp"];
+  // A painted puppet's replacement mouths, one per Rhubarb cue as stop-motion swaps them, and
+  // what a cue shows when its own was not painted, nearest first. A closure (A) is its own
+  // pressed shape or the face at rest, and a consonant (B, G) its own near-shut shape or
+  // rest, never a vowel's open mouth: falling back to "eh" left the mouth half open most of
+  // the time (owner, 2026-12-30: "Maybe need more consonant and vowel differentiation").
+  const PAINTED = ["mm", "ee", "eh", "ah", "oh", "oo", "fv"];
+  const PAINT_OF = {
+    A: ["mm"], B: ["ee"], C: ["eh", "ah", "ee"], D: ["ah", "eh", "oh"], E: ["oh", "oo", "ah"],
+    F: ["oo", "oh", "eh"], G: ["fv"], H: ["eh", "ah", "ee"],
+  };
+  const SHUT = new Set(["A", "B", "G", "X"]);
+  // When none of a vowel's own fallbacks was painted: any open mouth beats a shut one.
+  const ANY_PAINT = ["eh", "ah", "oh", "ee", "oo", "fv"];
+  // Replacement-mouth timing, in frames at 30 fps (the research behind it is in
+  // docs/plans/PUPPETS_PLAN.md P4): every mouth holds at least 2, swaps land on 2s, the wide
+  // D is kept for accents of 3 or more, and closing from it passes through C.
+  const FRAME = 1 / 30;
+  const MIN_HOLD = 2 * FRAME;
+  // Rhubarb already starts a closure 40-120 ms before its sound and tweens into shapes, so the
+  // drawn mouths' lead stacked on it put painted closures up to ~180 ms early. Swaps take one
+  // frame of lead of their own.
+  const PAINT_LEAD = FRAME;
   const BLEND_S = 0.07;
   // A shape shows this much before its sound: the eye reads a mouth that lands with the
   // sound as late, and the blend into each shape would otherwise trail it by a frame or two.
@@ -83,6 +107,55 @@
     const cur = shape(cues[i][2]), d = t - cues[i][0];
     if (d >= BLEND_S) return cur;
     return blend(shape(i === 0 ? "X" : cues[i - 1][2]), cur, d / BLEND_S);
+  }
+
+  // A line's cues as replacement mouths: short shapes merged into a neighbor, closures kept
+  // and lengthened from the shape before (the release must land on its sound), a short D
+  // made C, a C eased in before shutting from D, and a near-shut B for two frames after a
+  // closure that opens into a long vowel ("a fully shut to partial a couple frames later").
+  function plan(cues) {
+    let segs = cues.map((c) => [Number(c[0]) || 0, Number(c[1]) || 0, String(c[2])]).filter((c) => c[1] > c[0]);
+    for (const c of segs) if (c[2] === "D" && c[1] - c[0] < 3 * FRAME - 1e-6) c[2] = "C";
+    for (let i = 0; i < segs.length; i++) {
+      const c = segs[i];
+      if (c[2] !== "A" || c[1] - c[0] >= MIN_HOLD || i === 0) continue;
+      const prev = segs[i - 1], take = Math.min(MIN_HOLD - (c[1] - c[0]), Math.max(0, prev[1] - prev[0] - MIN_HOLD));
+      prev[1] -= take; c[0] -= take;
+    }
+    const out = [];
+    for (let i = 0; i < segs.length; i++) {
+      const c = segs[i];
+      const last = out[out.length - 1];
+      const next = segs[i + 1];
+      // A short vowel between two closures is a syllable ("mama"): kept, and grown below,
+      // rather than merged into a closure that would then swallow it.
+      const sandwiched = last && last[2] === "A" && next && next[2] === "A";
+      if (last && c[2] !== "A" && !sandwiched && c[1] - c[0] < MIN_HOLD - 1e-6) { last[1] = c[1]; continue; }
+      if (last && last[2] !== "A" && last[1] - last[0] < MIN_HOLD - 1e-6 && c[2] !== "A") { last[1] = c[1]; last[2] = c[2]; continue; }
+      if (last && last[2] === c[2]) { last[1] = c[1]; continue; }
+      out.push(c.slice());
+    }
+    // Whatever is still under two frames (a closure with nothing before it to borrow from, a
+    // kept syllable) takes the rest from its neighbors' spare, the one before first.
+    for (let i = 0; i < out.length; i++) {
+      const c = out[i];
+      let need = MIN_HOLD - (c[1] - c[0]);
+      if (need <= 1e-6) continue;
+      const prev = out[i - 1], next = out[i + 1];
+      if (prev) { const take = Math.min(need, Math.max(0, prev[1] - prev[0] - MIN_HOLD)); prev[1] -= take; c[0] -= take; need -= take; }
+      if (need > 1e-6 && next) { const take = Math.min(need, Math.max(0, next[1] - next[0] - MIN_HOLD)); next[0] += take; c[1] += take; }
+    }
+    const done = [];
+    for (let i = 0; i < out.length; i++) {
+      const c = out[i], next = out[i + 1];
+      if (c[2] === "D" && next && SHUT.has(next[2]) && c[1] - c[0] >= 4 * FRAME) {
+        done.push([c[0], c[1] - MIN_HOLD, "D"], [c[1] - MIN_HOLD, c[1], "C"]);
+      } else if (c[2] === "A" && next && !SHUT.has(next[2]) && next[1] - next[0] >= 8 * FRAME) {
+        done.push(c, [next[0], next[0] + MIN_HOLD, "B"]);
+        next[0] += MIN_HOLD;
+      } else done.push(c);
+    }
+    return done;
   }
 
   function babble(dur, seed) {
@@ -167,7 +240,13 @@
     const head = part("head"), body = part("body"), rect = part("mouth");
     const eyes = [part("eye-l"), part("eye-r")], pupils = [part("pupil-l"), part("pupil-r")];
     const brows = [part("brow-l"), part("brow-r")];
-    const m = spec.mouth || {}, style = ["lips", "screen", "bars", "beak"].includes(m.style) ? m.style : "lips";
+    const m = spec.mouth || {};
+    // painted: the rig carries its own painted mouth shapes and closed eyes as pictures, shown
+    // and hidden here rather than drawn. A rig without the shapes talks with lips instead.
+    const layers = {};
+    for (const name of PAINTED) layers[name] = part("mouth-" + name);
+    const painted = m.style === "painted" && Object.values(layers).some(Boolean);
+    const style = painted ? "painted" : ["lips", "screen", "bars", "beak"].includes(m.style) ? m.style : "lips";
     const st = { line: color(m.line, "#3e2718"), fill: color(m.fill, "#4a1616"), tongue: color(m.tongue, "#c9605a") };
     const motion = spec.motion || {};
     const bob = clamp01(motion.bob, 0.5), blinkRate = clamp01(motion.blink, 0.5), browLift = clamp01(motion.brow, 0.5);
@@ -176,7 +255,7 @@
     // The mouth is drawn beside its marker rect, in the same parent, so whatever transforms
     // the rig's author put above it apply to the drawn mouth too.
     let mouth = null, clip = `${key}-mclip`;
-    if (rect) {
+    if (rect && !painted) {
       const x = +rect.getAttribute("x") || 0, y = +rect.getAttribute("y") || 0;
       const w = +rect.getAttribute("width") || 100, h = +rect.getAttribute("height") || 60;
       mouth = document.createElementNS(NS, "g");
@@ -204,7 +283,7 @@
     const lines = (Array.isArray(spec.lines) ? spec.lines : []).map((ln, i) => {
       const start = Number(ln.start) || 0, dur = Math.max(0, Number(ln.dur) || 0);
       const cues = Array.isArray(ln.cues) && ln.cues.length ? ln.cues : babble(dur, seed * 31 + i);
-      return { start, dur, cues };
+      return { start, dur, cues, swaps: plan(cues) };
     }).sort((a, b) => a.start - b.start);
 
     const r = rng(seed), blinks = [], looks = [];
@@ -248,11 +327,30 @@
       return shape("X");
     }
 
+    // One painted mouth at a time, never two blended: a crossfade showed two mouths at once
+    // (owner, 2026-12-30: "this might be more to how to cross faded the images"). The cue is
+    // the line's planned swap at the time, read on 2s; a mouth the image model didn't paint
+    // gives way to the next nearest it did.
+    function cueAt(t) {
+      const ln = speaking(t);
+      if (!ln) return "X";
+      // The epsilon keeps a time that is a whole step from rounding down a step, which held
+      // some mouths one frame and the next three.
+      const at = Math.floor((t - ln.start) / (2 * FRAME) + 1e-6) * 2 * FRAME, i = find(ln.swaps, at);
+      return i < 0 ? "X" : ln.swaps[i][2];
+    }
+    function showShapes(t) {
+      const cue = cueAt(t), own = (PAINT_OF[cue] || []).find((name) => layers[name]);
+      const pick = own || (SHUT.has(cue) ? null : ANY_PAINT.find((name) => layers[name]) || null);
+      for (const [name, el] of Object.entries(layers)) if (el) el.setAttribute("opacity", name === pick ? "1" : "0");
+    }
+
     function draw(t) {
       const p = mouthShape(t + LEAD_S);
       // D, the widest shape, opens 55: the brows and tilt follow the opening as a share of it.
       const talk = Math.min(1, (p.top + p.bot) / 42);
       if (mouth) mouth.innerHTML = drawMouth(style, p, st, clip);
+      if (painted) showShapes(t + PAINT_LEAD);
       const look = lookAt(t), open = openAt(t);
       if (head) {
         const rot = bob * (2.5 * Math.sin(t * 1.05 + seed) + talk * 3 + look[1] * 1.5);
@@ -266,8 +364,11 @@
         body.setAttribute("transform", `translate(${base[0]},${base[1]}) scale(1,${s.toFixed(4)}) translate(${-base[0]},${-base[1]})`);
       }
       eyes.forEach((el, i) => {
+        if (!el) return;
+        // A painted eye is its closed picture, shown whole or not at all, as the mouth is.
+        if (painted) { el.setAttribute("opacity", open < 0.5 ? "1" : "0"); return; }
         const c = eyeMid[i];
-        if (!el || !c) return;
+        if (!c) return;
         const k = Math.max(0.08, open);
         el.setAttribute("transform", `translate(0,${c[1]}) scale(1,${k.toFixed(3)}) translate(0,${-c[1]})`);
         if (pupils[i]) pupils[i].setAttribute("transform", `translate(${(look[1] * c[2] * 0.12).toFixed(2)},${(look[2] * c[2] * 0.08).toFixed(2)})`);

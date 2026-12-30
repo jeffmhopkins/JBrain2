@@ -298,6 +298,8 @@
   line-height: 1.5;
   color: var(--text-2);
 }
+/* Full width: a .seg has no side padding, so a row sized to its labels ran them together
+   ("DrawingPicture", owner's recording 2026-12-30). */
 .pup-mode {
-  align-self: flex-start;
+  align-self: stretch;
 }

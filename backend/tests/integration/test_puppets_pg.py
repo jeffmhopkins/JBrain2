@@ -329,22 +329,20 @@ async def test_only_the_owner_reaches_the_puppets(
 
 
 class _PaintRender:
-    """The image service, faked: a face and the same face blinking."""
+    """The image service, faked as the painter's own tests fake it, or refusing."""
 
     def __init__(self, *, refuse: Exception | None = None) -> None:
-        self.refuse = refuse
+        from tests.unit.test_puppet_picture import _Render
+
+        self.refuse, self.inner = refuse, _Render()
 
     async def render_generate(self, **kw: Any) -> tuple[bytes, Any, Any]:
-        from tests.unit.test_puppet_picture import _face, _png
-
         if self.refuse is not None:
             raise self.refuse
-        return _png(_face()), None, None
+        return await self.inner.render_generate(**kw)
 
     async def render_edit(self, **kw: Any) -> tuple[bytes, Any]:
-        from tests.unit.test_puppet_picture import _face, _png
-
-        return _png(_face(closed=True)), None
+        return await self.inner.render_edit(**kw)
 
 
 class _VisionRouter(_Router):
@@ -368,7 +366,7 @@ async def test_a_puppet_is_painted_in_picture_mode(
         assert login.status_code < 300, login.text
         app.state.llm_router = _VisionRouter('[{"bbox_2d": [440, 620, 560, 680]}]')
         app.state.image_render = None
-        body = {"words": "a fox in watercolor", "mode": "picture"}
+        body = {"words": "a fox with big ears", "mode": "picture"}
         # Without an image model it is refused before anything is held.
         assert client.post("/api/puppets/generate", json=body).status_code == 409
         app.state.image_render = _PaintRender()
@@ -379,7 +377,8 @@ async def test_a_puppet_is_painted_in_picture_mode(
         made = _drawn_job(client, body)
         assert made["status"] == "done", made
         draft = made["puppet"]
-        assert draft["name"] == "Fox in watercolor" and draft["rig"].count("<image") == 2
+        assert draft["name"] == "Fox with big ears" and draft["rig"].count("<image") == 10
+        assert draft["prompt"] == "a fox with big ears" and draft["mouth"]["style"] == "painted"
         assert f'id="{draft["key"]}-mouth"' in draft["svg"]
         # Each step streamed as the job's thinking.
         assert "Painting the face" in made["thinking"] and "Finding the mouth" in made["thinking"]
