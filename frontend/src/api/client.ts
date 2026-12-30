@@ -8941,6 +8941,13 @@ export interface PuppetList {
   voices: string[];
 }
 
+/** One piece of a drawing's live feed (GET /api/puppets/jobs/{id}/live). */
+export type PuppetLiveEvent =
+  | { type: "snapshot"; thinking: string; written: number }
+  | { type: "thinking"; text: string }
+  | { type: "written"; written: number }
+  | { type: "end"; status: string };
+
 /** A drawing the box is making; the screen polls it until it is done or failed. */
 export interface PuppetJob {
   job_id: string;
@@ -11511,6 +11518,19 @@ export const api = {
   async puppetJob(jobId: string): Promise<PuppetJob> {
     const response = await request(`/api/puppets/jobs/${encodeURIComponent(jobId)}`);
     return (await response.json()) as PuppetJob;
+  },
+
+  /** A drawing's thinking as the model writes it (GET /api/puppets/jobs/{id}/live): a
+   *  snapshot, each piece as it is written, then end. Runs until `signal` aborts, the stream
+   *  ends, or it goes silent past chat's idle limit. */
+  async *puppetJobLive(jobId: string, signal?: AbortSignal): AsyncGenerator<PuppetLiveEvent> {
+    const response = await request(`/api/puppets/jobs/${encodeURIComponent(jobId)}/live`, {
+      ...(signal ? { signal } : {}),
+    });
+    if (!response.body) return;
+    for await (const event of parseChatStream(response.body, { idleMs: LIVE_TURN_IDLE_MS })) {
+      yield event as unknown as PuppetLiveEvent;
+    }
   },
 
   async puppetUpdate(id: string, change: { name?: string; kept?: boolean }): Promise<Puppet> {

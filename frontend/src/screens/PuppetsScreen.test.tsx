@@ -55,6 +55,10 @@ function job(over: Partial<PuppetJob> = {}): PuppetJob {
 beforeEach(() => {
   vi.spyOn(api, "puppets").mockResolvedValue({ puppets: [TOM, SCOUT, WALT], voices: [] });
   vi.spyOn(api, "puppetJobs").mockResolvedValue([]);
+  // The live feed answers its snapshot from the job the test's poll would see.
+  vi.spyOn(api, "puppetJobLive").mockImplementation(async function* () {
+    yield { type: "end", status: "done" } as const;
+  });
   vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
 });
@@ -257,6 +261,57 @@ describe("PuppetsScreen", () => {
     expect(screen.queryByLabelText("What should change about Tinker Tom")).toBeNull();
   });
 
+  it("streams the thinking piece by piece while it draws, not a poll's tail", async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    vi.spyOn(api, "puppetJobLive").mockImplementation(async function* () {
+      yield { type: "snapshot", thinking: "A fox ", written: 0 } as const;
+      yield { type: "thinking", text: "needs a " } as const;
+      yield { type: "thinking", text: "bushy tail." } as const;
+      yield { type: "written", written: 42 } as const;
+      await held;
+      yield { type: "end", status: "done" } as const;
+    });
+    vi.spyOn(api, "puppetGenerate").mockResolvedValue(job());
+    // The poll's tail lags the feed; it must not overwrite what streamed.
+    vi.spyOn(api, "puppetJob").mockResolvedValue(job({ thinking: "A fox" }));
+    render(<PuppetsScreen />);
+    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    fireEvent.change(screen.getByLabelText("Describe a new puppet"), {
+      target: { value: "a fox" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Generate/ }));
+    expect(await screen.findByText("A fox needs a bushy tail.")).toBeInTheDocument();
+    expect(await screen.findByText("Drawing: 42 characters written")).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, POLL + 300));
+    expect(screen.getByText("A fox needs a bushy tail.")).toBeInTheDocument();
+    release();
+  });
+
+  it("a live feed that drops reconnects and picks up from its snapshot", async () => {
+    let calls = 0;
+    vi.spyOn(api, "puppetJobLive").mockImplementation(async function* () {
+      calls += 1;
+      if (calls === 1) throw new Error("the phone lost the line");
+      yield { type: "snapshot", thinking: "Back where it was.", written: 0 } as const;
+      await new Promise(() => undefined);
+    });
+    vi.spyOn(api, "puppetGenerate").mockResolvedValue(job());
+    vi.spyOn(api, "puppetJob").mockResolvedValue(job());
+    render(<PuppetsScreen />);
+    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    fireEvent.change(screen.getByLabelText("Describe a new puppet"), {
+      target: { value: "a fox" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Generate/ }));
+    expect(
+      await screen.findByText("Back where it was.", undefined, { timeout: 3000 }),
+    ).toBeInTheDocument();
+    expect(calls).toBe(2);
+  });
+
   it("Try again throws away the drawing it was showing", async () => {
     const first = puppet("5e1f0c2a-0000-4000-8000-000000000001", "One", {
       key: "pone",
@@ -395,7 +450,9 @@ describe("PuppetsScreen and drawings it was not open for", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(POLL * 2);
     });
-    expect(screen.getByText("Drawing: 900 characters written")).toBeInTheDocument();
+    // A poll carries the result only: its thinking and count are the live feed's to show.
+    expect(screen.queryByText("Drawing: 900 characters written")).toBeNull();
+    expect(screen.queryByText("Ears, then a nose.")).toBeNull();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(POLL);
     });

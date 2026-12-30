@@ -26,6 +26,9 @@ const POLL_MISSES = 8;
 const HOLD_SLOP_PX = 10;
 const SAY_MAX = 300;
 const CHANGE_MAX = 500;
+// What the screen keeps of a drawing's thinking, as the box's own tail does.
+const THINKING_MAX = 6000;
+const LIVE_RETRY_MS = 1000;
 // Which puppet each redrawn draft came from, kept on the phone so Try again still redoes the
 // change after the screen reopens. A draft is swept in a day, so the list stays short.
 const BASES_KEY = "jb.puppet-bases";
@@ -155,6 +158,7 @@ export function PuppetsScreen() {
     following.current = started.job_id;
     setDrawing(true);
     setWork({ thinking: started.thinking ?? "", written: started.written ?? 0 });
+    const live = watchLive(started.job_id);
     let job = started;
     let misses = 0;
     try {
@@ -171,10 +175,10 @@ export function PuppetsScreen() {
           }
           misses += 1;
           if (misses >= POLL_MISSES) throw err;
-          continue;
         }
-        setWork({ thinking: job.thinking ?? "", written: job.written ?? 0 });
       }
+      live.stop();
+      setWork({ thinking: job.thinking ?? "", written: job.written ?? 0 });
       if (!alive.current) return null;
       const done = job;
       setTries((list) => [done, ...list.filter((t) => t.job_id !== done.job_id)]);
@@ -195,9 +199,57 @@ export function PuppetsScreen() {
       if (alive.current) setError(errorText(err, "The box stopped answering about the drawing."));
       return null;
     } finally {
+      live.stop();
       if (following.current === started.job_id) following.current = null;
       if (alive.current) setDrawing(false);
     }
+  }
+
+  /** The drawing's thinking streamed piece by piece as the model writes it, like the chat's
+   *  reasoning, painted once a frame. The poll carries only the result, never the thinking
+   *  (owner, 2026-12-30: "Reasoning traces need real streaming… disallow the chunked path");
+   *  a feed that drops reconnects, and its snapshot picks up where the drawing is. */
+  function watchLive(jobId: string) {
+    const abort = new AbortController();
+    let text = "";
+    let written = 0;
+    let frame = 0;
+    const paint = () => {
+      frame = 0;
+      if (alive.current && !abort.signal.aborted) setWork({ thinking: text, written });
+    };
+    const soon = () => {
+      if (!frame) frame = requestAnimationFrame(paint);
+    };
+    void (async () => {
+      while (!abort.signal.aborted) {
+        try {
+          for await (const event of api.puppetJobLive(jobId, abort.signal)) {
+            if (event.type === "snapshot") {
+              text = event.thinking;
+              written = event.written;
+            } else if (event.type === "thinking") {
+              text += event.text;
+              if (text.length > THINKING_MAX) text = `…${text.slice(-THINKING_MAX)}`;
+            } else if (event.type === "written") {
+              written = event.written;
+            } else return;
+            soon();
+          }
+        } catch (err) {
+          // A drawing the box no longer has is the poll's to report.
+          if (err instanceof ApiError && err.status === 404) return;
+        }
+        await new Promise((r) => setTimeout(r, LIVE_RETRY_MS));
+      }
+    })();
+    return {
+      stop: () => {
+        abort.abort();
+        if (frame) cancelAnimationFrame(frame);
+        frame = 0;
+      },
+    };
   }
 
   /** Draw a puppet from the words, or with `from`, redraw that puppet with the words as the

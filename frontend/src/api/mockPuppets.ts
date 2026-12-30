@@ -4,6 +4,10 @@
 
 import type { Puppet, PuppetJob } from "./client";
 
+const MOCK_THINKING =
+  "The owner wants a sea captain. A big white beard means the mouth sits low, so the\n" +
+  "mouth rect goes under the mustache line. A peaked cap, a peacoat, a lips mouth.";
+
 function json(body: unknown, status = 200): Response {
   return new Response(body === null ? null : JSON.stringify(body), {
     status,
@@ -120,24 +124,39 @@ export function mockPuppets(url: URL, method: string, init?: RequestInit): Respo
   if (path === "/api/puppets/jobs" && method === "GET") {
     return json({ jobs: [...JOBS.values()].map((h) => h.job).reverse() });
   }
+  const liveMatch = path.match(/^\/api\/puppets\/jobs\/([^/]+)\/live$/);
+  if (liveMatch && method === "GET") {
+    if (!JOBS.has(decodeURIComponent(liveMatch[1] ?? ""))) {
+      return json({ detail: "No such drawing." }, 404);
+    }
+    // Word by word, as the box streams a model's thinking, over the drawing's few polls.
+    const words = MOCK_THINKING.split(/(?<= )/);
+    const enc = new TextEncoder();
+    const frame = (e: unknown) => enc.encode(`data: ${JSON.stringify(e)}\n\n`);
+    const stream = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        controller.enqueue(frame({ type: "snapshot", thinking: "", written: 0 }));
+        for (const w of words) {
+          await new Promise((r) => setTimeout(r, 60));
+          controller.enqueue(frame({ type: "thinking", text: w }));
+        }
+        controller.enqueue(frame({ type: "written", written: 2400 }));
+        controller.enqueue(frame({ type: "end", status: "done" }));
+        controller.close();
+      },
+    });
+    return new Response(stream, { headers: { "Content-Type": "text/event-stream" } });
+  }
   const jobMatch = path.match(/^\/api\/puppets\/jobs\/([^/]+)$/);
   if (jobMatch && method === "GET") {
     const held = JOBS.get(decodeURIComponent(jobMatch[1] ?? ""));
     if (!held) return json({ detail: "No such drawing." }, 404);
     held.polls += 1;
-    const thinking =
-      "The owner wants a sea captain. A big white beard means the mouth sits low, so the\n" +
-      "mouth rect goes under the mustache line. A peaked cap, a peacoat, a lips mouth.";
+    // The poll carries the result only; the thinking streams on the live route.
     return json(
       held.polls < 3
-        ? {
-            ...held.job,
-            status: "drawing",
-            puppet: null,
-            thinking: thinking.slice(0, held.polls * 90),
-            written: held.polls > 1 ? 2400 : 0,
-          }
-        : { ...held.job, thinking },
+        ? { ...held.job, status: "drawing", puppet: null }
+        : { ...held.job, thinking: MOCK_THINKING },
     );
   }
   const sayMatch = path.match(/^\/api\/puppets\/([^/]+)\/say$/);

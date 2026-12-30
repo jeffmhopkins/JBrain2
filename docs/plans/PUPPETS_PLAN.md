@@ -1,6 +1,6 @@
 # Talking puppets — build plan
 
-> **Status:** In progress · **Last verified:** 2026-12-30 (jerv can look at a puppet it drew and rename it) · **Waves:** P0✅ P1✅ P2🟡 P3✅ P4◻️
+> **Status:** In progress · **Last verified:** 2026-12-30 (the drawing's thinking streams piece by piece) · **Waves:** P0✅ P1✅ P2🟡 P3✅ P4◻️
 
 The owner wants a character that speaks the owner's narration in the videos Jerv makes, and asked
 for a puppet look over a lifelike talking head (2026-12-29: "a puppet might be the best
@@ -206,7 +206,8 @@ a test until the owner has tried it.
 - **After P3 (2026-12-30).** Two black lab drawings worked on the box but never showed: the
   screen stopped following a drawing once closed and listed kept puppets only. It now lists
   the day's drafts, picks a running drawing back up, streams the model's thinking
-  (`live.watching` into the job), and keeps the last tries with their thinking and errors
+  (`live.watching` into the job, then piece by piece to the screen over
+  `GET /api/puppets/jobs/{id}/live`; the poll carries only the result), and keeps the last tries with their thinking and errors
   (`GET /api/puppets/jobs`, in memory until a restart). The measurement runs from a debug
   token through `POST /api/debug/puppets/draw` (`debug-connect.sh puppet-draw`).
   The screen's **What should change?** line redraws the shown puppet from the owner's words
