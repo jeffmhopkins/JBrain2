@@ -79,6 +79,9 @@ DISK_PRIMED_PERSONAS: tuple[str, ...] = tuple(
         and not AGENTS[name].reads_knowledge_base
     )
 )
+# The personas whose prompt every chat with them repeats, so a chat turn may keep its start on
+# Gufo's SSD (`gufo_cache.fixed_prompt`): never one in `NOT_DISK_PRIMED` but jerv.
+FIXED_PROMPT_PERSONAS: frozenset[str] = frozenset({JERV, *DISK_PRIMED_PERSONAS})
 # Of those, the ones whose prompt only `PersonaPrompt` can build: with no hook wired the keeper
 # skips them, since the bare profile prompt would save a file no chat ever matches.
 RUNTIME_PROMPT_PERSONAS: frozenset[str] = frozenset({TRAVELLER_RULES_AGENT})

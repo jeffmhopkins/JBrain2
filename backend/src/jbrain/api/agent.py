@@ -111,6 +111,7 @@ from jbrain.agent.minecrafttools import chat_intro as minecraft_chat_intro
 from jbrain.agent.owner_notes import NOTE_MAX, NoteFile, OwnerInbox, defang_owner_marker
 from jbrain.agent.plantools import PLAN_RECORD_MAX_CHARS, plan_feed_text, plan_sanction
 from jbrain.agent.prefstools import with_standing_instructions
+from jbrain.agent.priming import FIXED_PROMPT_PERSONAS
 from jbrain.agent.readtools import (
     canvas_hidden_tools,
     compose_hidden_tools,
@@ -2996,7 +2997,11 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         # future task outright; the task copies the flag with the context.
         owner_token = owner_turn.set(owner_spoke(request, body, session))
         try:
-            live.task = asyncio.create_task(drive_turn(live))
+            # Only a persona whose prompt every chat repeats may keep it on the SSD: Minecraft
+            # Dave's carries the chat's player and memory, the note persona's the owner's
+            # standing instructions (`priming.NOT_DISK_PRIMED`).
+            with gufo_cache.fixed_prompt(session.agent in FIXED_PROMPT_PERSONAS):
+                live.task = asyncio.create_task(drive_turn(live))
         finally:
             owner_turn.reset(owner_token)
     request.app.state.live_turns[run_id] = live
