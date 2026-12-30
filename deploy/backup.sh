@@ -327,12 +327,27 @@ drop_copied_cache() {
   echo "page cache cleared"
 }
 
+# When the backups live on their own drive (bind-mounted over ./backups), a missing drive
+# leaves the empty folder underneath, and a backup written there quietly fills the main
+# drive while the owner believes it is on the other one. So the owner opts in with
+# `backups.drive` beside the folder, and the drive's copy of the folder holds the marker:
+# with the flag and no marker, refuse. The marker is in the folder, not the flag, so it
+# vanishes exactly when the drive does.
+require_backup_drive() { # DIR
+  [ -e "$1.drive" ] || return 0
+  [ -e "$1/.jbrain-backup-drive" ] && return 0
+  echo "ERROR: backups go on the backup drive ($1.drive is set), but $1 holds no" \
+    ".jbrain-backup-drive marker: the drive is not mounted. Nothing was backed up." >&2
+  return 1
+}
+
 # Sourced by the tests for the functions above; nothing below runs.
 if [ "${BACKUP_LIB_ONLY:-}" = 1 ]; then
   return 0 2>/dev/null || exit 0
 fi
 
 cd "${JBRAIN_DIR:-/opt/jbrain2}"
+require_backup_drive backups || exit 1
 mkdir -p backups
 
 # One backup at a time: the nightly cron, an update, an import and a reset can all start one,

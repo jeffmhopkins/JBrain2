@@ -882,3 +882,48 @@ def test_the_phone_speech_model_and_food_downloads_are_not_backed_up(
     assert _backup(tmp_path, FAKE_VOLUME=str(vol)).returncode == 0
     kept = {"ab/cd/abcd1": "one", "ns-faces/ab/cd/abcd3": "face"}
     assert _store(tmp_path / "backups") == kept
+
+
+def test_backup_drive_check_is_off_without_the_flag(tmp_path: Path) -> None:
+    (tmp_path / "backups").mkdir()
+    assert _lib("require_backup_drive backups", tmp_path).returncode == 0
+
+
+def test_backup_drive_check_refuses_when_the_drive_is_missing(tmp_path: Path) -> None:
+    # The flag is set but the folder is the main drive's empty one underneath the mount.
+    (tmp_path / "backups").mkdir()
+    (tmp_path / "backups.drive").touch()
+    run = _lib("require_backup_drive backups", tmp_path)
+    assert run.returncode == 1
+    assert "drive is not mounted" in run.stderr
+
+
+def test_backup_drive_check_passes_on_the_drive(tmp_path: Path) -> None:
+    (tmp_path / "backups").mkdir()
+    (tmp_path / "backups.drive").touch()
+    (tmp_path / "backups" / ".jbrain-backup-drive").touch()
+    assert _lib("require_backup_drive backups", tmp_path).returncode == 0
+
+
+@pytest.mark.parametrize(
+    ("script", "args"),
+    [("export-inner.sh", []), ("import-inner.sh", ["import-x.jbrain.tar"])],
+)
+def test_export_and_import_stop_when_the_backup_drive_is_missing(
+    tmp_path: Path, script: str, args: list[str]
+) -> None:
+    # Both write many GB under backups/ without going through backup.sh, so they
+    # carry the same check; it must fire before any docker call or write.
+    (tmp_path / "backups").mkdir()
+    (tmp_path / "backups.drive").touch()
+    run = subprocess.run(
+        ["sh", str(DEPLOY / script), *args],
+        cwd=tmp_path,
+        env={**ENV, "PATH": "/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert run.returncode == 1
+    assert "backup drive is not mounted" in run.stderr
+    assert list((tmp_path / "backups").iterdir()) == []
