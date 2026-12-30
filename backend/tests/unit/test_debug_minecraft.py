@@ -748,8 +748,12 @@ async def test_a_verb_is_refused_unless_the_loaded_world_is_a_bot_test_world(sid
     with pytest.raises(HTTPException):
         await mc.minecraft_bot_verb(mc.BotVerbIn(verb="observe"), _bot_req(), SETTINGS, PRINCIPAL)
     assert _writes(seen) == []
-    with pytest.raises(ValueError):
-        mc.BotVerbIn(verb="dance")  # type: ignore[arg-type]
+    # A plain name may be a pushed pack's new verb, which the wrapper holds to its shape;
+    # anything else isn't a verb at all.
+    assert mc.BotVerbIn(verb="dance").verb == "dance"
+    for bad in ("Dance", "go-to", "x" * 25, ""):
+        with pytest.raises(ValueError):
+            mc.BotVerbIn(verb=bad)
 
 
 async def test_a_verb_passes_through_with_its_args(sidecar) -> None:
@@ -1013,7 +1017,18 @@ async def test_a_pack_push_goes_to_the_sidecar_only_for_the_bot_world(sidecar) -
     seen.clear()
     await mc.minecraft_bot_pack(mc.BotPackIn(reset=True), _bot_req(), SETTINGS, PRINCIPAL)
     assert _writes(seen) == [("/bot/pack", {"reset": True})]
-    for bad in (mc.BotPackIn(), mc.BotPackIn(files={"scripts/bot.js": "x"}, reset=True)):
+    # The new verbs the scripts add go along, or alone.
+    seen.clear()
+    verbs = {"dance": {"args": {"n": "int"}}}
+    req = _bot_req()
+    await mc.minecraft_bot_pack(mc.BotPackIn(verbs=verbs), req, SETTINGS, PRINCIPAL)
+    assert _writes(seen) == [("/bot/pack", {"files": {}, "verbs": verbs})]
+    assert req.state.debug_detail == "minecraft bot pack [] verbs ['dance']"
+    for bad in (
+        mc.BotPackIn(),
+        mc.BotPackIn(files={"scripts/bot.js": "x"}, reset=True),
+        mc.BotPackIn(verbs=verbs, reset=True),
+    ):
         with pytest.raises(HTTPException) as exc:
             await mc.minecraft_bot_pack(bad, _bot_req(), SETTINGS, PRINCIPAL)
         assert exc.value.status_code == 422

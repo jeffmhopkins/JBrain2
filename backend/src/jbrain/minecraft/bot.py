@@ -32,6 +32,29 @@ POINTS_MAX = 512
 # NEAR_BLOCKS - 8 of that spot: the two numbers must stay the same on both sides.
 NEAR_BLOCKS = 48
 VERB_ID = r"v[0-9a-f]{16}"
+# The shipped verbs that dig and place nothing (go_to has its own rule). Any other verb, a
+# pushed pack's new one included (the wrapper's trial verbs), gets the protected points
+# first, as it may dig.
+_NO_DIG = frozenset(
+    {
+        "spawn",
+        "despawn",
+        "observe",
+        "craft",
+        "say",
+        "stop",
+        "respawn",
+        "eat",
+        "smelt",
+        "attack",
+        "follow",
+        "sleep",
+        "deposit",
+        "withdraw",
+        "leave_mine",
+        "look",
+    }
+)
 # The wrapper waits at most this long on a result, under the sidecar client's timeout.
 WAIT_MAX_S = 20.0
 # Protected points go over a few console lines before a collect.
@@ -209,8 +232,9 @@ async def send_verb(
     args: dict[str, Any],
 ) -> dict[str, Any]:
     """Send one verb as the debug route and the bot's tools both do: `go_to {place, by?}`
-    becomes the saved place's coordinates, and a `collect`, `place`, `strip_mine`,
-    `mine_to`, `shear` or `hole_up` sends the protected points first (a `go_to` tries to, for its
+    becomes the saved place's coordinates, and a verb that may dig or place (`collect`,
+    `place`, `strip_mine`, `mine_to`, `shear`, `hole_up`, a pushed pack's own) sends the
+    protected points first (a `go_to` tries to, for its
     climbs). Answers the wrapper's id and the pack's first answer. 404/409/422 for a place
     that can't be named, and the wrapper's own refusals pass through."""
     args = dict(args)
@@ -225,7 +249,7 @@ async def send_verb(
             raise HTTPException(404, str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
-    if verb in ("collect", "place", "strip_mine", "mine_to", "shear", "hole_up"):
+    if verb not in _NO_DIG and verb != "go_to":
         await send_protected(settings, maker, folder)
     elif verb == "go_to":
         # A trip digs a step into a face it can't jump only where the points were sent.

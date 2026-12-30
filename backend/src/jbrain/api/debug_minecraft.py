@@ -446,8 +446,13 @@ BOT_WAIT_MAX_S = mc_bot.WAIT_MAX_S
 BOT_OBSERVE_WAIT_S = mc_bot.OBSERVE_WAIT_S
 
 
+# A pushed pack's new verb (the wrapper's trial verbs): a plain name here, held to the
+# shape the push declared by the wrapper, which refuses one no push declared.
+TrialVerb = Annotated[str, Field(pattern=r"^[a-z][a-z_]{0,23}$")]
+
+
 class BotVerbIn(BaseModel):
-    verb: BotVerb
+    verb: BotVerb | TrialVerb
     # Checked by the wrapper, which owns the rules (ids, bounds, counts, say text). Here
     # only `go_to {place, by}` is turned into coordinates.
     args: dict[str, Any] = Field(default_factory=dict)
@@ -563,6 +568,8 @@ class BotPackIn(BaseModel):
         Annotated[str, Field(pattern=_PUSH_NAME)], Annotated[str, Field(max_length=PUSH_MAX_CHARS)]
     ] = Field(default_factory=dict, max_length=8)
     reset: bool = False
+    # The new verbs the pushed scripts add: checked by the wrapper (botverbs.check_trial).
+    verbs: dict[str, Any] | None = Field(default=None, max_length=8)
 
 
 @router.post("/bot/pack")
@@ -573,14 +580,20 @@ async def minecraft_bot_pack(
     to the bot's body is tried on the box without an update; `reset` puts the shipped
     ones back. 409 unless the loaded world is a test world with the bot on. Any start or
     world load, an update's included, reinstalls the shipped pack. Answers each pushed
-    file's sha256 and the reload's console lines."""
-    if bool(body.files) == body.reset:
-        raise HTTPException(422, "send files or reset")
+    file's sha256 and the reload's console lines. `verbs` declares the new verbs those
+    scripts add, so they're sent on /bot/verb with no update; alone, it changes only that."""
+    if body.reset == bool(body.files or body.verbs is not None):
+        raise HTTPException(422, "send files (or verbs), or reset")
     request.state.debug_detail = (
-        "minecraft bot pack reset" if body.reset else f"minecraft bot pack {sorted(body.files)}"
+        "minecraft bot pack reset"
+        if body.reset
+        else f"minecraft bot pack {sorted(body.files)}"
+        + (f" verbs {sorted(body.verbs)}" if body.verbs is not None else "")
     )
     await mc_bot.bot_world(settings)
     payload: dict[str, Any] = {"reset": True} if body.reset else {"files": body.files}
+    if body.verbs is not None:
+        payload["verbs"] = body.verbs
     return await _sidecar(settings, "POST", "/bot/pack", json=payload, timeout_s=PUSH_TIMEOUT_S)
 
 
