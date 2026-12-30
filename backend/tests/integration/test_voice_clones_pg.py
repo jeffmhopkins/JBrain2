@@ -1,4 +1,4 @@
-"""Migration 0432 against real Postgres: `app.voice_clones` is owner-only (CLAUDE.md rule 3)
+"""Migration 0433 against real Postgres: `app.voice_clones` is owner-only (CLAUDE.md rule 3)
 and the repo keeps a recording byte for byte.
 
 A cloned voice's recording is enough to speak as that person, so a non-owner session (a

@@ -8,15 +8,15 @@ recording and the transcript to the speech service; nothing else keeps them.
 Kept in the row rather than the blob store so the owner-only policy covers the audio itself: a
 recording of someone's voice is enough to speak as them. Owner-only, like 0379's GrowBot voices.
 
-Revision ID: 0432
-Revises: 0431
+Revision ID: 0433
+Revises: 0432
 Create Date: 2026-12-30
 """
 
 from alembic import op
 
-revision = "0432"
-down_revision = "0431"
+revision = "0433"
+down_revision = "0432"
 branch_labels = None
 depends_on = None
 

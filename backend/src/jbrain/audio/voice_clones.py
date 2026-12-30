@@ -1,4 +1,4 @@
-"""Read-aloud voices cloned from a recording: `app.voice_clones` (migration 0432) and the render.
+"""Read-aloud voices cloned from a recording: `app.voice_clones` (migration 0433) and the render.
 
 Qwen3-TTS Base copies a voice from a short WAV and what was said in it. The owner records or
 uploads the clip in Settings → Voice; the PWA sends it as a WAV, checked here (Gufo refuses
