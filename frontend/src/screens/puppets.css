@@ -89,14 +89,15 @@
 }
 .pup-say,
 .pup-gen,
+.pup-gen-row,
 .pup-actions,
-.pup-edit {
+.pup-move-row {
   display: flex;
   gap: 8px;
 }
 .pup-say input,
-.pup-gen textarea,
-.pup-edit input {
+.pup-say select,
+.pup-gen textarea {
   flex: 1;
   min-width: 0;
   min-height: 44px;
@@ -146,17 +147,126 @@
   min-width: 44px;
   padding: 0 12px;
 }
-.pup-gen-btn {
-  min-width: 104px;
+.pup-gen {
   flex-direction: column;
-  gap: 4px;
+}
+.pup-gen-row {
+  align-items: center;
+}
+.pup-gen-btn {
+  margin-left: auto;
+  min-width: 120px;
+}
+/* The file input sits inside its label, out of sight: the label is the button. */
+.pup-attach input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.pup-attach {
+  position: relative;
+  cursor: pointer;
+}
+.pup-photo {
+  min-width: 0;
+  max-width: 60%;
+}
+.pup-photo > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pup-x {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-right: -6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+.pup-link {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: var(--fs-secondary);
+  color: var(--steel-text);
+}
+.pup-link:disabled {
+  opacity: 0.5;
+}
+.pup-note {
+  margin: 0;
+  font-size: var(--fs-secondary);
+}
+/* The Edit tab's mouths: each a close-up of the face with that mouth on, four to a row. */
+.pup-mouths {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+.pup-mouth {
+  padding: 0;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  font: inherit;
+}
+.pup-mouth .pup-svg {
+  aspect-ratio: 1;
+  height: auto;
+}
+.pup-mouth:disabled {
+  opacity: 1;
+}
+.pup-mouth.on {
+  outline: 2px solid var(--steel);
+  outline-offset: -1px;
+}
+.pup-mouth span {
+  display: block;
+  padding: 3px 6px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+/* Moving the mouth: a layer over the stage the owner drags a box on. */
+.pup-move {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: crosshair;
+}
+.pup-move-box {
+  fill: var(--steel-tint);
+  stroke: var(--steel);
+  stroke-width: 3;
+  stroke-dasharray: 8 6;
+}
+.pup-move-box.small {
+  stroke: var(--rose);
+}
+.pup-move-row {
+  align-items: center;
+  flex-wrap: wrap;
+}
+.pup-move-row .muted {
+  flex: 1 1 100%;
+  font-size: var(--fs-secondary);
 }
 .pup-actions > * {
   flex: 1;
-}
-.pup-edit {
-  flex-direction: column;
-  padding-bottom: 8px;
 }
 .pup-danger {
   color: var(--rose);
@@ -300,6 +410,7 @@
 }
 /* Full width: a .seg has no side padding, so a row sized to its labels ran them together
    ("DrawingPicture", owner's recording 2026-12-30). */
-.pup-mode {
+.pup-mode,
+.pup-tabs {
   align-self: stretch;
 }

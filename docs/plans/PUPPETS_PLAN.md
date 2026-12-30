@@ -188,8 +188,11 @@ out of its rig (`puppet_picture.repaint`), each change saved as a new draft so t
 is kept as a version: typed words edit the face and paint it through again; one mouth is
 repainted with the words as its change; or the mouth's box is moved and every mouth repainted
 there (owner, 2026-12-30: "I need a separate edit puppet", "need to be able to edit mouth
-position too"). It is marked as a test until the owner has
-tried it. The first picture mode's few
+position too"). The screen splits into New puppet and Edit puppet tabs (DESIGN.md
+"Puppets"): the Look switch (Drawing, Clay, Felt, Cartoon) and Add a photo in New; the change
+line, a grid of mouth close-ups with Repaint, a box dragged on the stage to move the mouth,
+versions, name, and a voice picker with Randomize in Edit. It is marked as a test until the
+owner has tried it. The first picture mode's few
 puppets (that morning, eyes drawn through a `<pattern>` the fence no longer keeps) are refused
 on read and drop from the list; they were test drafts, and painting again remakes them.
 
