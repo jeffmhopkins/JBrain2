@@ -55,7 +55,8 @@ def test_by_day_each_mine_walks_to_its_own_lane_and_mines_away_from_home() -> No
     assert step.verb == "strip_mine"
     assert step.args == {
         "dir": "north",
-        "down": 64 - r.MINE_Y,
+        # 48 to the aim, 45 to turn the stair's square away from home.
+        "down": 45,
         "length": r.MINE_LENGTH,
         "branch_every": r.BRANCH_EVERY,
         "branch_len": r.BRANCH_LEN,
@@ -73,7 +74,7 @@ def test_by_day_each_mine_walks_to_its_own_lane_and_mines_away_from_home() -> No
     assert [r.mine_dir(n) for n in range(4)] == ["north", "south", "north", "south"]
     # Deep down already: no stairs past 48, and none below the aim.
     at = r.State(at_site=0)
-    assert r.decide(obs(pos={"x": 101.5, "y": 100, "z": 201.5}), at).args["down"] == 48
+    assert r.decide(obs(pos={"x": 101.5, "y": 100, "z": 201.5}), at).args["down"] == 45
     assert r.decide(obs(pos={"x": 101.5, "y": 10, "z": 201.5}), at).args["down"] == 0
 
 
@@ -343,3 +344,34 @@ async def test_a_sidecar_that_wont_answer_stops_it_with_the_reason_not_no_home()
     await run.wait()
     assert run.stopped_why == "observe failed 3 times: the minecraft service is restarting"
     assert body.sent == [] and body.slept == [r.IDLE_S, r.IDLE_S]
+
+
+# The pack's first three stair steps from a start at 0,0 (bot_rules.js stripPlan), by
+# direction and `down % 4`: the open square beside the start.
+_SQUARES = {
+    ("north", 0): [(1, 0), (1, 1), (0, 1)],
+    ("north", 1): [(0, -1), (1, -1), (1, 0)],
+    ("north", 2): [(-1, 0), (-1, -1), (0, -1)],
+    ("north", 3): [(0, 1), (-1, 1), (-1, 0)],
+    ("south", 0): [(-1, 0), (-1, -1), (0, -1)],
+    ("south", 1): [(0, 1), (-1, 1), (-1, 0)],
+    ("south", 2): [(1, 0), (1, 1), (0, 1)],
+    ("south", 3): [(0, -1), (1, -1), (1, 0)],
+}
+
+
+def test_every_mines_stair_opens_on_the_far_side_from_home() -> None:
+    home = [0, 64, 0]
+    for n in range(12):
+        start = r.site(home, n)
+        lane = start["x"] - home[0]
+        for down in range(3, 49):
+            got = r.stairs(down, n, lane)
+            assert down - 3 <= got <= down
+            for x, z in _SQUARES[(r.mine_dir(n), got % 4)]:
+                # Never toward home on either axis: the straight walk home misses it.
+                assert x * (home[0] - start["x"]) <= 0
+                assert z * (home[2] - start["z"]) <= 0
+    assert r.stairs(0, 0, 0) == 0
+    assert r.stairs(1, 0, 0) == 1
+    assert r.stairs(1, 2, -11) == 0

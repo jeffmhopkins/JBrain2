@@ -129,6 +129,20 @@ def mine_dir(n: int) -> str:
     return ("north", "south")[n % 2]
 
 
+def stairs(down: int, n: int, lane: int) -> int:
+    """How far mine `n` stairs down: `down` or up to 3 less, so the stair's open square
+    lies on the far side of the bot's start from home. The pack turns the spiral by
+    `down % 4` (bot_rules.js stripPlan); one between the start and home is a pit on the
+    straight walk home, which the bot falls into and can't climb out of (seen on the box,
+    2026-12-30). A north mine's square is east of the start at 1 and west at 2; a south
+    mine's the other way about."""
+    east = lane > 0
+    want = (2 if east else 1) if n % 2 else (1 if lane >= 0 else 2)
+    if down < want:
+        return 0
+    return down - (down - want) % 4
+
+
 def site(home: list[int], n: int) -> dict[str, int]:
     """Where mine `n` starts: a lane north then south of home, the lanes alternating
     east and west of it, further out each pair."""
@@ -183,7 +197,7 @@ def decide(obs: dict[str, Any], st: State, *, winding_down: bool = False) -> Ste
     start = site(home, st.mines)
     if st.at_site != st.mines and _dist(pos, [start["x"], 0, start["z"]]) > HOME_NEAR:
         return Step("go_to", {"x": start["x"] + 0.5, "z": start["z"] + 0.5}, site=st.mines)
-    down = max(0, min(STAIRS_MAX, int(pos["y"]) - MINE_Y))
+    down = stairs(max(0, min(STAIRS_MAX, int(pos["y"]) - MINE_Y)), st.mines, start["x"] - home[0])
     here = {"x": int(pos["x"] // 1), "y": int(pos["y"] // 1), "z": int(pos["z"] // 1)}
     return Step(
         "strip_mine",

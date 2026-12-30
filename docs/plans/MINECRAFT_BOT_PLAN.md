@@ -1016,7 +1016,7 @@ sleep in a bed at all.
   `bot_mine_to`, and the prompt (v5) says to use it for an ore buried in stone, and lists
   the iron tools, bed and shears.
   - They're debug verbs for now; the routine (step 3) is what will use them.
-- **Built, step 3 (the routine, in review):** the standing work loop is ordinary backend
+- **Built, step 3 (the routine):** the standing work loop is ordinary backend
   code (`jbrain/minecraft/routine.py`) with no model calls: each step it observes, picks one
   verb by a fixed policy, sends it through the same checks as a debug verb, and learns from
   the answer. By day it strip mines, each mine from its own site: parallel lanes north and
@@ -1035,6 +1035,13 @@ sleep in a bed at all.
   quarter hour to 24 hours (`/minecraft/bot/routine`).
   - A backend restart (an Ops → Update's included) ends a running routine today, so it
     is started again after one.
+  - First box trial (Test 42, 2026-12-30, a quarter hour, alone): the first mine broke 145
+    blocks and found four coal ores before its stone pickaxe wore out. The walk home then
+    fell into the mine's own stair, which opened between the start and the bed, and was
+    stuck three times, so the routine stopped. Each mine now stairs down up to 3 blocks
+    less, so the pack turns its stair square to the far side of the start from home. A
+    worn-out pickaxe with an empty chest and no sticks still stops it ("no pickaxe"),
+    which the first-day bootstrap is for.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the
