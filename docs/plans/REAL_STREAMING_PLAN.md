@@ -32,28 +32,32 @@ allowed where nobody watches it being written. Logs (Ops → Update's tail) are 
 The rule is the architectural constitution's fourth rule (DEVELOPMENT.md) and CLAUDE.md's
 fourteenth non-negotiable. `backend/tests/unit/test_real_streaming.py` enforces it: every
 backend module that reads a model's stream parts outside `llm/` must stream them straight to a
-client or through the hub, and the frontend's tail-stitching and pacing helpers are fenced to
-the files that use them today. Both lists hold the surfaces this plan still has to move and can
-only shrink: a surface moved off them fails the test until its entry is removed.
+client or through the hub, and the frontend's tail-stitching, pacing and gliding helpers, and the screens that re-read model
+text on a clock, are fenced to the files that do it today. The pending lists hold the surfaces
+this plan still has to move: a moved surface fails the test until its entry is removed, and a
+new entry is a review question, never a way to land a new chunked surface. The guard sees
+imports and named helpers, so a review still asks the rule's question of any new live view.
 
 ## 2. Where the chunked path lives today
 
 | Surface | How it reaches the screen now | Wave |
 |---|---|---|
-| Puppets *Thinking* (`api/puppets.py`, `api/debug_puppets.py`, `PuppetsScreen.tsx`) | in-memory job, polled every 1.5 s | the Puppets thread |
+| Puppets *Thinking* (`api/puppets.py`, `PuppetsScreen.tsx`) | in-memory job, polled every 1.5 s | moved to SSE by the Puppets thread (PR 3199) |
 | Card scan trace (`cards/trace.py`) | written to the stack row, polled | S4 |
 | Briefing writer preview (`agent/daily_briefing.py`, `DeepResearchProgress.tsx`) | thinking tail every 0.5 s on `tool_progress`, stitched and paced | S3 |
 | Meal estimate (`food/live.py`, `food/mealLive.ts`) | real stream, with the stored account polled every 2 s underneath | S2 |
-| A note's pass (`useNoteSession.ts`) and the vitals peek of a helper or task (`vitalsTurnLive.ts`) | worker-run turn, transcript re-read every 2 to 5 s | S5 |
+| A note's pass (`useNoteSession.ts`) and the vitals peek of a helper or task (`vitalsTurnPeek.tsx`) | worker-run turn, transcript re-read every 2 to 5 s | S5 |
+| Vitals' writing line for a running call (`model_calls.live_text`, `vitalsCalls.tsx` `LiveLine`) | the router's two-second narration, polled and glided over the gap | S5 |
 
 Already real: chat turns (`agent/loop.py` deltas on the turn SSE, followed from any device by
 `GET /api/chat/runs/{run}/stream?after=`), panels (`api/panel_stream.py`), and the debug stream
-probe (`api/debug.py`, which records frames and shows no screen).
+probe (`api/debug.py`) and the debug puppet probe (`api/debug_puppets.py`), which show no
+screen.
 
 ## 3. Waves
 
 - **S1 ✅ The rule and its guard.** This doc, the constitution rule, the CLAUDE.md line, and
-  `test_real_streaming.py` with every surface above on its pending list.
+  `test_real_streaming.py`, with every surface above that is still chunked on a pending list.
 - **S2 ◻️ One live hub, and the meal sheet's fallback goes.** `food/live.py` becomes
   `jbrain/live_text.py`: one NOTIFY channel and one LISTEN in the api, keyed by a topic
   (`food:<meal>`, `cards:<stack>`, `turn:<run>`), with offsets in UTF-16 units and the hub's
@@ -67,4 +71,6 @@ probe (`api/debug.py`, which records frames and shows no screen).
   `cards:<stack>`; the stack row keeps the finished trace.
 - **S5 ◻️ Worker turns on the hub.** A turn the worker runs (a note's pass, a task, a helper)
   publishes its chat events to `turn:<run>`, and the run-stream route follows it there, so the
-  note surface and the vitals peek follow one stream as a chat turn does.
+  note surface and the vitals peek follow one stream as a chat turn does. The router publishes
+a running call's text to `call:<id>` the same way, and Vitals' writing line follows it
+instead of gliding over a two-second read.

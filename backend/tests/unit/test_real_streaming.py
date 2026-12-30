@@ -2,12 +2,13 @@
 
 The chunked path is a module that reads a model's stream parts (`TextChunk`,
 `ReasoningChunk`, or the `llm.live` side channel) and keeps them for a screen to re-read,
-and a screen that stitches and paces snapshots to fake a stream. Each such module is
-named here: as one that streams its parts straight to a client, or as a surface
+and a screen that re-reads or paces snapshots of model text to fake a stream. Each such
+module is named here: as one that streams its parts straight to a client, or as a surface
 `docs/plans/REAL_STREAMING_PLAN.md` has yet to move. A new reader fails until it is
-classified, and a moved surface fails until its pending entry is removed, so the
-pending lists only shrink."""
+classified, and a moved surface fails until its pending entry is removed. Adding to a
+pending list is a review question, never a way to land a new chunked surface."""
 
+import ast
 import re
 from pathlib import Path
 
@@ -15,35 +16,47 @@ _REPO = Path(__file__).resolve().parents[3]
 _BACKEND = _REPO / "backend" / "src" / "jbrain"
 _FRONTEND = _REPO / "frontend" / "src"
 
-# Reads stream parts and hands each one straight to a client as it arrives.
+# Reads stream parts and hands each one straight to a client as it arrives, or shows no
+# screen at all.
 _STREAMS_TO_CLIENT = {
     "agent/loop.py": "every part becomes a ChatEvent delta on the turn's SSE",
+    "api/puppets.py": "the drawing's thinking on GET /api/puppets/jobs/{id}/live (SSE)",
     "api/debug.py": "the owner's stream probe records frames for a report; no screen",
-    "food/analyze.py": "publishes the estimate through food.live's NOTIFY hub",
+    "api/debug_puppets.py": "a debug-token measurement of a drawing; no screen",
 }
 
 # The chunked path, still to move (REAL_STREAMING_PLAN.md section 2).
 _PENDING_BACKEND = {
     "agent/daily_briefing.py": "S3: thinking tails on a 0.5 s clock",
-    "api/puppets.py": "the Puppets thread: in-memory job polled every 1.5 s",
-    "api/debug_puppets.py": "the Puppets thread: the same job, for the debug probe",
     "cards/trace.py": "S4: trace written to the stack row and polled",
+    "food/analyze.py": "S2: streams, but the meal sheet polls the stored account under it",
 }
 
-# Frontend helpers that exist only to fake a stream from snapshots.
-_FAKERS = re.compile(r"\b(useStitchedTail|stitchTail|usePacedText)\b")
-_FAKER_HOMES = {"agent/useStitchedTail.ts", "pacedText.ts"}
-_FAKERS_ALLOWED = {
-    "screens/OpsScreen.tsx": "paces Ops → Update's log tail, which is not model text",
-}
-_PENDING_FRONTEND = {
-    "agent/DeepResearchProgress.tsx": "S3: stitches the briefing writer's tails",
-}
+_PART_NAMES = {"TextChunk", "ReasoningChunk"}
+_LIVE_NAMES = {"live", "watching"}
+_LLM_MODULES = {"jbrain.llm", "jbrain.llm.types", "jbrain.llm.live"}
 
-_PART_IMPORT = re.compile(
-    r"from jbrain\.llm(?:\.types)? import \(?[^)]*?\b(TextChunk|ReasoningChunk)\b", re.S
-)
-_LIVE_IMPORT = re.compile(r"from jbrain\.llm import [^\n]*\blive\b|import jbrain\.llm\.live\b")
+
+def _reads_parts(tree: ast.AST) -> bool:
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module in _LLM_MODULES:
+            names = {alias.name for alias in node.names}
+            if node.module == "jbrain.llm.live" or names & (_PART_NAMES | _LIVE_NAMES):
+                return True
+            # `from jbrain.llm import types` then `types.TextChunk`.
+            if "types" in names and node.module == "jbrain.llm" and _names_part_attr(tree):
+                return True
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == "jbrain.llm.live":
+                    return True
+                if alias.name in {"jbrain.llm", "jbrain.llm.types"} and _names_part_attr(tree):
+                    return True
+    return False
+
+
+def _names_part_attr(tree: ast.AST) -> bool:
+    return any(isinstance(n, ast.Attribute) and n.attr in _PART_NAMES for n in ast.walk(tree))
 
 
 def _readers() -> set[str]:
@@ -52,10 +65,29 @@ def _readers() -> set[str]:
         rel = path.relative_to(_BACKEND).as_posix()
         if rel.startswith("llm/"):
             continue
-        source = path.read_text()
-        if _PART_IMPORT.search(source) or _LIVE_IMPORT.search(source):
+        if _reads_parts(ast.parse(path.read_text(), filename=str(path))):
             found.add(rel)
     return found
+
+
+# Frontend helpers that exist only to fake a stream from snapshots: tail stitching, pacing,
+# and the vitals line's glide over a two-second read.
+_FAKERS = re.compile(r"\b(useStitchedTail|stitchTail|usePacedText|addedSince|useGlide)\b")
+_FAKER_HOMES = {"agent/useStitchedTail.ts", "pacedText.ts"}
+_FAKERS_ALLOWED = {
+    "screens/OpsScreen.tsx": "paces Ops → Update's log tail, which is not model text",
+}
+_PENDING_FAKERS = {
+    "agent/DeepResearchProgress.tsx": "S3: stitches the briefing writer's tails",
+    "screens/vitalsCalls.tsx": "S5: glides the router's two-second narration of a call",
+}
+
+# Screens that re-read stored model text on a clock, each with the code that does it.
+_PENDING_POLLERS = {
+    "food/mealLive.ts": (r"\bstoredRun\b", "S2: the stored account under the live stream"),
+    "agent/useNoteSession.ts": (r"\bRUNNING_POLL_MS\b", "S5: a note's pass re-read every 2 s"),
+    "screens/vitalsTurnPeek.tsx": (r"\bRUNNING_POLL_MS\b", "S5: a helper or task re-read"),
+}
 
 
 def _fakers() -> set[str]:
@@ -78,19 +110,28 @@ def test_every_stream_reader_is_classified() -> None:
     )
 
 
-def test_pending_backend_entries_still_exist() -> None:
+def test_classified_backend_entries_still_read_parts() -> None:
     gone = (_PENDING_BACKEND.keys() | _STREAMS_TO_CLIENT.keys()) - _readers()
     assert not gone, f"{sorted(gone)} no longer read stream parts: remove them from this test"
 
 
 def test_no_new_client_paced_snapshots() -> None:
-    unknown = _fakers() - _FAKERS_ALLOWED.keys() - _PENDING_FRONTEND.keys()
+    unknown = _fakers() - _FAKERS_ALLOWED.keys() - _PENDING_FAKERS.keys()
     assert not unknown, (
         f"{sorted(unknown)} stitch or pace snapshots of text to fake a stream. Model text "
         "streams as deltas (DEVELOPMENT.md rule 4)."
     )
 
 
-def test_pending_frontend_entries_still_exist() -> None:
-    gone = (_PENDING_FRONTEND.keys() | _FAKERS_ALLOWED.keys()) - _fakers()
+def test_classified_fakers_still_fake() -> None:
+    gone = (_PENDING_FAKERS.keys() | _FAKERS_ALLOWED.keys()) - _fakers()
     assert not gone, f"{sorted(gone)} no longer fake a stream: remove them from this test"
+
+
+def test_pending_pollers_still_poll() -> None:
+    moved = [
+        rel
+        for rel, (marker, _) in _PENDING_POLLERS.items()
+        if not re.search(marker, (_FRONTEND / rel).read_text())
+    ]
+    assert not moved, f"{moved} no longer poll model text: remove them from _PENDING_POLLERS"
