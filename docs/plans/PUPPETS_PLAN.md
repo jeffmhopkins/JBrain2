@@ -155,7 +155,11 @@ shut rather than showing a vowel's. A frame-by-frame review of a clay Tinker Tom
 found three faults, now fixed. A consonant's thin teeth slit under a mustache was filtered
 out as noise, so he spoke 44% of a line at rest. Rhubarb laid vowels over pauses; the speech
 service now turns a cue that is mostly silence into a rest. Wide-grown patches carried each
-edit's redrawn beard and mustache, which boiled on every swap; patches now hug the lips. It is marked as a test until the owner has
+edit's redrawn beard and mustache, which boiled on every swap; patches now hug the lips. The
+backdrop is cut away so a painted puppet presents over a page's corner with the page around
+it: the face is painted on a plain backdrop of a color unlike the character's, the backdrop is
+filled from the top and sides, and the rig clips its pictures to the outline that leaves (no
+cut when what's left isn't a character's share of the picture). It is marked as a test until the owner has
 tried it. The first picture mode's few
 puppets (that morning, eyes drawn through a `<pattern>` the fence no longer keeps) are refused
 on read and drop from the list; they were test drafts, and painting again remakes them.
