@@ -583,35 +583,39 @@ class DailyBriefingBuilder:
             later = None
             _flush(force=True)
 
+        # The window's timer never outlives the write: fired after a raise, it would put a stray
+        # delta on the turn's shared progress queue for the next tool call's drain to claim.
         try:
-            async for part in self._router.converse_stream(
-                _TASK,
-                system=_SYNTH.render(),
-                messages=[UserMessage(text=user_text)],
-                max_tokens=_WRITER_MAX_TOKENS,
-                # A scheduled background write: never jerv's interactive slot.
-                slot_role=SlotRole.SCHEDULED,
-            ):
-                if isinstance(part, TextChunk | ReasoningChunk):
-                    if not part.text:
-                        continue
-                    thinking = isinstance(part, ReasoningChunk)
-                    (reason_parts if thinking else parts).append(part.text)
-                    pending.add(part.text, reasoning=thinking)
-                    _flush()
-                elif isinstance(part, LlmTurn):
-                    final = part
-        except LlmStreamTruncatedError:
-            # Cut mid-draft. The router cannot recover a round whose text already streamed, so
-            # the partial draft is all there is — keep it and let the caller's `writer_failed`
-            # diagnostic gate judge it, which is the loud, actionable path this module built
-            # for exactly this. Raising instead would bypass that gate with a raw exception.
-            if not "".join(parts).strip():
-                raise
-            log.warning("daily_briefing.writer_truncated", chars=len("".join(parts)))
-        _flush(force=True)
-        if later is not None:
-            later.cancel()
+            try:
+                async for part in self._router.converse_stream(
+                    _TASK,
+                    system=_SYNTH.render(),
+                    messages=[UserMessage(text=user_text)],
+                    max_tokens=_WRITER_MAX_TOKENS,
+                    # A scheduled background write: never jerv's interactive slot.
+                    slot_role=SlotRole.SCHEDULED,
+                ):
+                    if isinstance(part, TextChunk | ReasoningChunk):
+                        if not part.text:
+                            continue
+                        thinking = isinstance(part, ReasoningChunk)
+                        (reason_parts if thinking else parts).append(part.text)
+                        pending.add(part.text, reasoning=thinking)
+                        _flush()
+                    elif isinstance(part, LlmTurn):
+                        final = part
+            except LlmStreamTruncatedError:
+                # Cut mid-draft. The router cannot recover a round whose text already streamed, so
+                # the partial draft is all there is — keep it and let the caller's `writer_failed`
+                # diagnostic gate judge it, which is the loud, actionable path this module built
+                # for exactly this. Raising instead would bypass that gate with a raw exception.
+                if not "".join(parts).strip():
+                    raise
+                log.warning("daily_briefing.writer_truncated", chars=len("".join(parts)))
+            _flush(force=True)
+        finally:
+            if later is not None:
+                later.cancel()
         # The closing turn carries the authoritative text; fall back to the streamed accumulation
         # if it's empty. The tool's result, not a last frame, carries it to the screen.
         report = (final.text if final and final.text.strip() else "".join(parts)).strip()

@@ -451,3 +451,19 @@ def test_meter_snapshot_keeps_the_turn_base_and_each_slot() -> None:
     }
     # The meter is display only: it never lands in the stored turn.
     assert "usage" not in acc.render_snapshot()
+
+
+def test_render_snapshot_carries_only_the_end_of_a_long_think() -> None:
+    from jbrain.agent.transcript_accumulator import SNAPSHOT_THOUGHT
+
+    acc = TranscriptAccumulator()
+    acc.feed(ToolCallEvent(id="c1", name="deep_research", arguments={}))
+    for i in range(3 * SNAPSHOT_THOUGHT // 1024):
+        acc.feed(
+            ToolProgressEvent(
+                tool_call_id="c1", step=3, total=0, reasoning_delta=f"{i:04d}" + "x" * 1020
+            )
+        )
+    shown = acc.render_snapshot()["tools"][0]["progress"]["reasoning"]
+    assert len(shown) == SNAPSHOT_THOUGHT
+    assert shown.endswith("x" * 1020)

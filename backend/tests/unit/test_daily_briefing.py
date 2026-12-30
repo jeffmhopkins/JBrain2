@@ -3,6 +3,8 @@ gather + force-fetch + one tool-less writer, all deps faked (no network, no real
 
 from __future__ import annotations
 
+import pytest
+
 from jbrain.agent.daily_briefing import (
     _BRIEFING_BEATS,
     _WRITER_MAX_TOKENS,
@@ -476,3 +478,27 @@ async def test_text_held_by_the_batch_window_goes_out_when_it_closes(monkeypatch
     await _builder(_Pausing())._write("u", on_stream=seen)  # type: ignore[arg-type]
     assert frames[:2] == [(None, "first "), (None, "held ")]
     assert "".join(d for d, _ in frames if d) == "draft"
+
+
+async def test_the_window_timer_never_fires_after_the_write_raises(monkeypatch) -> None:  # noqa: ANN001
+    import asyncio
+
+    import jbrain.agent.daily_briefing as db
+
+    monkeypatch.setattr(db, "DELTA_S", 0.01)
+    frames: list[tuple[str | None, str | None]] = []
+
+    class _Failing:
+        async def converse_stream(self, task, *, system, messages, max_tokens, **kw):  # noqa: ANN001
+            yield ReasoningChunk(text="first ")
+            yield ReasoningChunk(text="held ")
+            raise RuntimeError("engine gone")
+
+    def seen(d: str | None, r: str | None) -> None:
+        frames.append((d, r))
+
+    with pytest.raises(RuntimeError):
+        await _builder(_Failing())._write("u", on_stream=seen)  # type: ignore[arg-type]
+    await asyncio.sleep(0.05)
+    # The held word would land on the next tool call's progress queue: it is dropped instead.
+    assert frames == [(None, "first ")]

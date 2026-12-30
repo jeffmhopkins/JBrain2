@@ -32,6 +32,8 @@ INTERRUPTED = "(interrupted)"
 STORED_TRACE = 400
 STORED_THOUGHT = 32 * 1024
 STORED_ANSWER = 16 * 1024
+# How much of a running tool's thinking a live turn's snapshot carries (`_progress_render`).
+SNAPSHOT_THOUGHT = 16 * 1024
 STORED_CHILDREN_PER_STEP = 64
 STORED_CHILDREN = 128
 
@@ -553,17 +555,41 @@ class TranscriptAccumulator:
 
     def _fold_progress(self, event: ToolProgressEvent) -> None:
         """The same fold as the PWA's (`transcript.ts`): deltas add to what this step has
-        shown, and a new step or a restart clears it."""
+        shown, and a new step or a restart clears it. Kept as parts, joined only for a
+        snapshot, since a long think arrives as tens of thousands of deltas."""
         prev = self._progress.get(event.tool_call_id)
-        kept = prev if prev and prev["step"] == event.step and not event.restart else {}
-        preview = event.preview or kept.get("preview", "") + (event.preview_delta or "")
-        reasoning = kept.get("reasoning", "") + (event.reasoning_delta or "")
+        kept = prev is not None and prev["step"] == event.step and not event.restart
+        preview: list[str] = prev["preview"] if kept and prev is not None else []
+        reasoning: list[str] = prev["reasoning"] if kept and prev is not None else []
+        if event.preview:
+            preview = [event.preview]
+        elif event.preview_delta:
+            preview.append(event.preview_delta)
+        if event.reasoning_delta:
+            reasoning.append(event.reasoning_delta)
         self._progress[event.tool_call_id] = {
             "step": event.step,
             "total": event.total,
+            "label": event.label,
+            "phases": list(event.phases) if event.phases else None,
+            "preview": preview,
+            "reasoning": reasoning,
+        }
+
+    def _progress_render(self, call_id: str) -> dict[str, Any] | None:
+        kept = self._progress.get(call_id)
+        if kept is None:
+            return None
+        preview = "".join(kept["preview"])
+        # The thinking box shows only its stream's end, so the snapshot carries that end: a
+        # briefing's whole think can run to megabytes, re-sent on every reattach read.
+        reasoning = "".join(kept["reasoning"])[-SNAPSHOT_THOUGHT:]
+        return {
+            "step": kept["step"],
+            "total": kept["total"],
             **({"preview": preview} if preview else {}),
-            **({"label": event.label} if event.label else {}),
-            **({"phases": list(event.phases)} if event.phases else {}),
+            **({"label": kept["label"]} if kept["label"] else {}),
+            **({"phases": kept["phases"]} if kept["phases"] else {}),
             **({"reasoning": reasoning} if reasoning else {}),
         }
 
@@ -582,8 +608,8 @@ class TranscriptAccumulator:
             for step in (self._steps[i] for i in self._order)
         ]
         for step in tools:
-            if (progress := self._progress.get(step.get("id", ""))) is not None:
-                step["progress"] = dict(progress)
+            if (progress := self._progress_render(step.get("id", ""))) is not None:
+                step["progress"] = progress
         snapshot: dict[str, Any] = {
             "role": "assistant",
             "content": self.answer_text,
