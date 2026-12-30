@@ -306,8 +306,10 @@ def learn(step: Step, answer: dict[str, Any], st: State) -> None:
             # A reflex still running: the hole is as it was, and it's sent again.
             st.pause = True
             return
-        # Its word on where the body is, a cut short night or not.
-        st.in_hole = bool(answer.get("hole"))
+        # Its word on where the body is, a cut short night or not. An answer without it
+        # (a sidecar blip) is no word: the bot may well still be sealed in.
+        if "hole" in answer:
+            st.in_hole = bool(answer.get("hole"))
     if outcome.startswith("interrupted:"):
         # A reflex took the body (fleeing a creeper, eating, fighting back): no fault,
         # and it may have run off. Wait, walk back to the site, and dig to the same ore

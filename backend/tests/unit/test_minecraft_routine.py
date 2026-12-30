@@ -499,6 +499,9 @@ def test_a_night_it_can_not_sleep_is_spent_in_a_hole() -> None:
     r.learn(r.Step("hole_up"), {"status": "failed", "why": "busy with eat"}, st)
     assert st.in_hole
     assert r.decide(obs(), st) == r.Step("hole_up")
+    # A sidecar blip says nothing of the hole: still down it.
+    r.learn(r.Step("hole_up"), {"status": "failed", "why": "the sidecar didn't answer"}, st)
+    assert st.in_hole
     r.learn(r.Step("hole_up"), {"status": "done", "outcome": "out", "hole": False}, st)
     assert (st.in_hole, st.hole_next, st.stored_tonight) == (False, False, False)
     assert r.decide(obs(), st).verb != "hole_up"

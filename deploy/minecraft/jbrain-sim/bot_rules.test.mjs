@@ -842,6 +842,12 @@ test("a hole is three down under the bot, covered at the top, with a stair out t
   // A bed on the north side's stair: the stair goes south instead.
   blocks.set("0,64,-2", "minecraft:red_bed");
   assert.equal(r.holePlan({ x: 0.5, y: 64, z: 0.5 }, idAt).coverOn.face, "North");
+  // A trunk over the south stair's middle step (no room to jump), and the east side's
+  // ground block missing (nothing to place the cover against): west it is.
+  blocks.set("0,65,2", "minecraft:oak_log");
+  blocks.set("1,63,0", "minecraft:air");
+  assert.equal(r.holePlan({ x: 0.5, y: 64, z: 0.5 }, idAt).coverOn.face, "East");
+  for (const k of ["0,65,2", "1,63,0"]) blocks.delete(k);
   // Water over the hole, or air under its floor.
   blocks.set("0,64,0", "minecraft:water");
   assert.match(r.holePlan({ x: 0.5, y: 64, z: 0.5 }, idAt).refuse, /no room/);

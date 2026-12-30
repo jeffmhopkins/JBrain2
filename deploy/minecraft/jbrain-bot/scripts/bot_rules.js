@@ -826,8 +826,10 @@ export const holePlan = (start, idAt) => {
   for (const [dir, [dx, dz]] of Object.entries(STRIP_DIRS)) {
     const n = (k, y) => at(dx * k, y, dz * k);
     // Each step's floor solid and the air over the top of the stair open.
-    const floors = [n(1, g - 2), n(2, g - 1), n(3, g)];
-    const air = [n(1, g + 1), n(2, g + 1), n(3, g + 1), n(3, g + 2)];
+    // Each step's floor solid, the ground block the cover goes against solid, and the air
+    // over the top of the stair open: a jump up one needs three open over its floor.
+    const floors = [n(1, g - 2), n(2, g - 1), n(3, g), n(1, g)];
+    const air = [n(1, g + 1), n(2, g + 1), n(2, g + 2), n(3, g + 1), n(3, g + 2)];
     if (!floors.every(solid) || !air.every(open)) continue;
     // The cover sits in the shaft's top, placed against the first step's ground block.
     return {

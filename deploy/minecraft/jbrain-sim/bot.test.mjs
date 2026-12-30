@@ -1644,6 +1644,17 @@ test("hole_up digs down three, covers itself, waits for the sun, and climbs out 
   assert.notEqual(final("h3").status, "running");
 });
 
+test("hole_up cut short mid-dig carries on down the same shaft", () => {
+  const bot = holeUp();
+  for (let i = 0; i < 80 && Math.floor(bot.location.y) > 62; i++) loops(1);
+  assert.equal(final("h"), undefined);
+  send({ op: "stop", id: "st" });
+  assert.equal(final("h").hole, true);
+  send({ op: "hole_up", id: "h2" });
+  for (let i = 0; i < 80 && sim.overworld.getBlock({ x: 0, y: 63, z: 0 }).typeId !== "minecraft:cobblestone"; i++) loops(1);
+  assert.deepEqual(feetAt(bot), [0, 61, 0], JSON.stringify(of("h2").map(strip)));
+});
+
 test("hole_up refuses over a cave, without a block to cover it, or with no points sent", () => {
   let bot = spawn();
   sim.overworld.solidGround = true;
@@ -1653,6 +1664,7 @@ test("hole_up refuses over a cave, without a block to cover it, or with no point
   sim.overworld.setBlockAt({ x: 0, y: 60, z: 0 }, "minecraft:air");
   send({ op: "hole_up", id: "b" });
   assert.match(final("b").why, /cave or a drop/);
+  assert.equal(final("b").hole, false);
   sim.overworld.setBlockAt({ x: 1, y: 61, z: 0 }, "minecraft:air");
   sim.overworld.setBlockAt({ x: 0, y: 60, z: 0 }, "minecraft:stone");
   send({ op: "hole_up", id: "c" });

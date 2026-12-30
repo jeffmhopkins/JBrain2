@@ -682,8 +682,10 @@ const leaveMineTask = (b, tick) => {
  * covers it, waits for the sun, and climbs out by a stair to one side. Sent again while
  * in its hole (a reflex cut in), it carries on from where it is. */
 const holeUpTask = (b, tick) => {
+  // Every answer says whether the bot is down a hole: the routine sends this until not.
+  const no = (k, why) => ({ [k]: why, extra: { hole: Boolean(hole) } });
   if (!protect.loaded || tick - protect.loadedAt > R.PROTECT_FRESH_TICKS) {
-    return { refuse: "the protected points weren't sent for this hole" };
+    return no("refuse", "the protected points weren't sent for this hole");
   }
   const idAt = (l) => b.dimension.getBlock(l)?.typeId;
   const p = b.location;
@@ -692,26 +694,33 @@ const holeUpTask = (b, tick) => {
   let plan;
   let phase;
   let j = 0;
-  if (hole && hole.dim === b.dimension.id && [hole.plan.bottom, ...hole.plan.out.steps].some((s) => same(s, feet))) {
+  // Anywhere down its shaft (a cut mid-dig), at its bottom, or on its stair out.
+  const inShaft = (pl) => feet.x === pl.bottom.x && feet.z === pl.bottom.z && feet.y > pl.bottom.y && feet.y <= pl.cover.y + 1;
+  if (hole && hole.dim === b.dimension.id && (inShaft(hole.plan) || [hole.plan.bottom, ...hole.plan.out.steps].some((s) => same(s, feet)))) {
     plan = hole.plan;
-    if (!same(plan.bottom, feet)) {
+    if (inShaft(plan)) phase = "dig";
+    else if (!same(plan.bottom, feet)) {
       phase = "out";
       j = plan.out.steps.findIndex((s) => same(s, feet)) + 1;
     } else phase = R.passable(idAt(plan.cover)) ? "cover" : "wait";
   } else {
+    // Out of the last hole some other way (a walk, a flee): its record is no use.
+    hole = undefined;
     plan = R.holePlan(p, idAt);
-    if (plan.refuse) return plan;
+    if (plan.refuse) return no("refuse", plan.refuse);
     // The shaft's own dirt or stone, once dug, is a cover too.
     const plain = (id) => R.FILL.has(String(id).replace(/^minecraft:/, "")) || /grass_block$/.test(String(id));
     if (!slots(b).some((it) => plain(it.typeId)) && !plan.shaft.some((l) => plain(idAt(l)))) {
-      return { fail: "needs a plain block (cobblestone, dirt) to cover the hole with" };
+      return no("fail", "needs a plain block (cobblestone, dirt) to cover the hole with");
     }
     for (const l of [...plan.shaft, ...plan.out.dig]) {
       const why = R.passable(idAt(l)) ? null : mineBlocked(b, l);
-      if (why) return { refuse: why };
+      if (why) return no("refuse", why);
     }
     phase = "dig";
-    hole = undefined;
+    // Kept from the first block dug: a cut mid-dig leaves the bot in a pit only this plan
+    // gets it out of, as a new one from down there finds no side open.
+    hole = { plan, dim: b.dimension.id };
   }
   const deadline = tick + R.HOLE_MAX_TICKS + R.homeTicks(8);
   const s = { phase, tried: false, waitUntil: tick + R.HOLE_MAX_TICKS };
@@ -761,11 +770,7 @@ const holeUpTask = (b, tick) => {
     sink(b, tick) {
       const r = stepTo(b, plan.bottom, tick);
       if (r === "stuck") return ["failed", { why: "couldn't get down the hole" }];
-      if (r === "there") {
-        // In: from here on, a sending again carries on.
-        hole = { plan, dim: b.dimension.id };
-        s.phase = "cover";
-      }
+      if (r === "there") s.phase = "cover";
       return null;
     },
     cover(b, tick) {
@@ -1884,8 +1889,8 @@ const spawnPoint = (at, dimension) => {
 // Starting a task: a refusal or failure answers at once; a task answers `running` now
 // and its outcome later, from the loop.
 const start = (q, made) => {
-  if (made.refuse) return reply(q.id, "refused", { why: made.refuse });
-  if (made.fail) return reply(q.id, "failed", { why: made.fail });
+  if (made.refuse) return reply(q.id, "refused", { why: made.refuse, ...made.extra });
+  if (made.fail) return reply(q.id, "failed", { why: made.fail, ...made.extra });
   task = { ...made, id: q.id };
   reply(q.id, "running", { verb: q.op });
 };
