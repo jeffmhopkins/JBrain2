@@ -5,6 +5,7 @@
 
 import {
   type CSSProperties,
+  type ClipboardEvent,
   Fragment,
   type ReactNode,
   type PointerEvent as ReactPointerEvent,
@@ -19,6 +20,7 @@ import { ComposerRefRows } from "../agent/MessageMenu";
 import { attachmentKind } from "../agent/attachmentKind";
 import { type CompactOverride, compactLevels } from "../agent/compaction";
 import type { ComposerRef } from "../agent/messageRefs";
+import { isLargePaste, lineCount, pastedFile } from "../agent/pasteFile";
 import { asksBeforeSending } from "../agent/shelf";
 import type { AppointmentRef } from "../agent/types";
 import type { ContextUsage } from "../agent/useFullBrain";
@@ -283,6 +285,8 @@ export function Omnibox({
   // about one chat only: another chat, or none, drops the question rather than shelving there.
   const [asking, setAsking] = useState<File[]>([]);
   const canShelve = onShelve !== undefined;
+  // A big paste held while the owner says how it goes: as a text file, or into the box.
+  const [pasting, setPasting] = useState<HeldPaste | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the chat and the shelf are the triggers
   useEffect(() => setAsking([]), [contextSessionId, canShelve]);
   // Remember the chosen destination per mode so flipping modes keeps it.
@@ -592,6 +596,33 @@ export function Omnibox({
     });
   }
 
+  function onPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
+    // Only where a message goes to jerv: a capture mode's paste is the note itself, and a
+    // note can't be saved with a file and no words. No paperclip (vision off, or a box that
+    // takes no files) means no chips either, so the paste just goes in as text there.
+    if (!conversing || !attachEnabled) return;
+    const pasted = event.clipboardData.getData("text/plain");
+    if (!isLargePaste(pasted)) return;
+    event.preventDefault();
+    const el = event.currentTarget;
+    setPasting({ text: pasted, at: textRef.current, s: el.selectionStart, e: el.selectionEnd });
+  }
+
+  function pasteAsText(held: HeldPaste) {
+    // Dictation can go on while the sheet is up, so the caret saved at the paste may no longer
+    // fit the box: live words make way as they do for a phrase (pasting inside them would see
+    // the paste thrown out with them), and a box that changed takes the caret where it is now.
+    const shown = liveIntact();
+    liveShown.current = null;
+    const base = shown ? shown.base : textRef.current;
+    const sel = shown
+      ? { s: shown.selStart, e: shown.selEnd }
+      : base === held.at
+        ? { s: held.s, e: held.e }
+        : selection();
+    setPlaced(base.slice(0, sel.s) + held.text + base.slice(sel.e), sel.s + held.text.length);
+  }
+
   function stageFiles(list: FileList | null) {
     if (!list) return;
     const picked = Array.from(list);
@@ -852,6 +883,7 @@ export function Omnibox({
               setTimeout(() => flushHeld(), 0);
             }}
             onBlur={() => flushHeld()}
+            onPaste={onPaste}
             placeholder={
               composerRefs?.some((r) => r.kind === "fix")
                 ? "Fix it here, then send…"
@@ -1092,6 +1124,33 @@ export function Omnibox({
               e.target.value = "";
             }}
           />
+          {pasting &&
+            // Out of the composer's stacking context, like ShelveChoice below.
+            createPortal(
+              <PasteChoice
+                text={pasting.text}
+                onAttach={() => {
+                  const file = pastedFile(
+                    pasting.text,
+                    files.map((f) => f.name),
+                  );
+                  setFiles((prev) => [...prev, file]);
+                  setPasting(null);
+                  // The sheet took focus; give it back so the phone's keyboard stays up.
+                  inputRef.current?.focus();
+                }}
+                onPaste={() => {
+                  pasteAsText(pasting);
+                  setPasting(null);
+                  inputRef.current?.focus();
+                }}
+                onCancel={() => {
+                  setPasting(null);
+                  inputRef.current?.focus();
+                }}
+              />,
+              document.body,
+            )}
           {asking.length > 0 &&
             onShelve &&
             // Out of the composer's stacking context, so the sheet covers the whole screen.
@@ -1248,6 +1307,53 @@ function ContextMeter({
         {fmt(usage.used)}/{fmt(usage.window)} · {pct}%
       </span>
     </button>
+  );
+}
+
+/** A paste held for the big-paste question: its text, the box as it was then, and the selection
+ * it would have replaced. */
+interface HeldPaste {
+  text: string;
+  at: string;
+  s: number;
+  e: number;
+}
+
+/** A big paste: as a text file staged with the message (the default), or into the box as typed
+ * text. Either way jerv reads it this turn; the file keeps the box short and the bubble tidy. */
+function PasteChoice({
+  text,
+  onAttach,
+  onPaste,
+  onCancel,
+}: {
+  text: string;
+  onAttach: () => void;
+  onPaste: () => void;
+  onCancel: () => void;
+}) {
+  const lines = lineCount(text);
+  return (
+    <Sheet title="Attach this paste as a text file?" onClose={onCancel}>
+      <ul className="shelve-files">
+        <li>
+          {lines.toLocaleString()} {lines === 1 ? "line" : "lines"} · {text.length.toLocaleString()}{" "}
+          characters
+        </li>
+      </ul>
+      <p className="paste-note">
+        jerv reads it either way. As a file it rides with your message as a chip, and the box stays
+        short.
+      </p>
+      <div className="shelve-btns">
+        <button type="button" className="shelve-btn" onClick={onPaste}>
+          Paste as text
+        </button>
+        <button type="button" className="shelve-btn shelve-btn-go" onClick={onAttach}>
+          Attach as file
+        </button>
+      </div>
+    </Sheet>
   );
 }
 

@@ -2054,6 +2054,12 @@ local append with an amber "pending sync" chip until the outbox clears.
   Medical/Financial add their destination row inside the box — mode icon, path
   (`notes/medical/`), destination select, `+ New` — on top of those two lines, so the box
   is that row taller there.
+- **A big paste asks first** (owner 2026-12-30): in Research and Brain, a paste (the
+  browser's paste, such as long-press → Paste) of 2,000+ characters or 30+ lines opens a sheet, *Attach this paste as a text file?*, with its line and character count.
+  **Attach as file** (the default) stages it as `Pasted text.txt` (then `Pasted text 2.txt`…),
+  a text chip like one picked with the paperclip; **Paste as text** puts it in the box at the
+  caret. A capture mode (Entry, Medical, Financial) and a box with no paperclip just paste:
+  there the pasted text is the note, and a note needs words to save.
 - **Footer**: mode-colored dot + mode microcopy left ("Saved to your wiki ·
   no AI." / "Read-only — nothing gets written." / "Files to notes/medical/ ·
   PDFs staged."); right icons are paperclip + send (Research swaps the
