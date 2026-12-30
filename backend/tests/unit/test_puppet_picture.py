@@ -134,7 +134,7 @@ def test_a_picture_that_declares_a_huge_size_is_refused() -> None:
     "data",
     [
         b"\xff\xd8\xff\xe0\x00\x01",  # a segment shorter than its own length field
-        b"\xff\xd8\x00\x00\x00\x00",  # not a marker where one should be
+        b"\xff\xd8\xff\xe0\x00\x04ab\x00\x00\x00\x00",  # not a marker where one should be
         b"\xff\xd8\xff\xff\xd0\xff\xc0\x00\x11\x08",  # cut off inside the frame
         b"\xff\xd8\xff\xe0\x00\x04ab",  # segments that end without a frame
     ],
