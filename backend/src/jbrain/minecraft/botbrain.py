@@ -825,7 +825,11 @@ class BotBrain:
         if answer.get("status") != "done":
             return {"unseen": answer.get("why") or answer.get("status") or "no answer"}
         obs = answer.get("obs")
-        return {**(obs if isinstance(obs, dict) else {}), "dead": bool(answer.get("dead"))}
+        return {
+            **(obs if isinstance(obs, dict) else {}),
+            "dead": bool(answer.get("dead")),
+            "running": answer.get("running"),
+        }
 
     async def _anyone_on(self) -> bool:
         return bool(await real_players(self._settings))

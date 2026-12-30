@@ -515,6 +515,31 @@ def test_a_night_it_can_not_sleep_is_spent_in_a_hole() -> None:
     assert not (st.in_hole or st.hole_next)
 
 
+def test_a_mine_is_cut_to_be_back_by_dusk_and_none_starts_too_late() -> None:
+    assert r.mine_length(1000, 40) == r.MINE_LENGTH
+    # Noon with a deep stair: a shorter tunnel.
+    assert r.MINE_LENGTH_MIN <= r.mine_length(6000, 40) < r.MINE_LENGTH
+    assert r.mine_length(9000, 40) == 0
+    # The clock counts days: the second day's noon is noon.
+    assert r.mine_length(24_000 + 6000, 40) == r.mine_length(6000, 40)
+    late = {"tick": 9000}
+    st = r.State(at_site=0)
+    assert r.decide(obs(time=late, pos={"x": 140.5, "y": 64, "z": 201.5}), st).verb == "go_to"
+    assert r.decide(obs(time=late), r.State()) == r.Step(
+        "wait", why="too late in the day for another mine"
+    )
+    there = r.site(HOME["bed"], 0)
+    at_site = {"x": there["x"] + 0.5, "y": 64, "z": there["z"] + 0.5}
+    step = r.decide(obs(time={"tick": 6000}, pos=at_site), r.State(at_site=0))
+    assert step.verb == "strip_mine"
+    assert r.MINE_LENGTH_MIN <= step.args["length"] < r.MINE_LENGTH
+
+
+def test_nothing_is_decided_while_a_reflex_has_the_body() -> None:
+    step = r.decide(obs(running="flee"), r.State())
+    assert step == r.Step("wait", why="a reflex is running (flee)")
+
+
 def test_dying_again_and_again_stops_it() -> None:
     st = r.State()
     for _ in range(r.DEATHS_MAX - 1):

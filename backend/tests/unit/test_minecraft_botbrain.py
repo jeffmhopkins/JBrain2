@@ -1406,3 +1406,16 @@ async def test_a_sidecar_blip_is_a_failed_routine_step_and_an_unseen_observe(
     assert got["status"] == "failed" and got["why"].startswith("the sidecar didn't answer")
     seen = await brain._routine_observe()
     assert seen["unseen"].startswith("the sidecar didn't answer")
+
+
+async def test_the_routine_sees_a_running_reflex_and_a_dead_body(
+    wrapper: Wrapper, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    brain, _ = _brain(RecordingExecutor())
+
+    async def observed(*_a: Any, **_k: Any) -> Any:
+        return {"status": "done", "dead": False, "running": "flee", "obs": {"pos": {}}}, None
+
+    monkeypatch.setattr(botbrain, "run_verb", observed)
+    seen = await brain._routine_observe()
+    assert (seen["running"], seen["dead"], seen["pos"]) == ("flee", False, {})
