@@ -14,6 +14,7 @@ and the same save as Settings → Voice, so a measured voice can be left on for 
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import io
 import time
@@ -22,7 +23,7 @@ from typing import Any
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from jbrain import host_metrics
 from jbrain.api.deps import DebugDep, SettingsDep
@@ -37,6 +38,9 @@ router = APIRouter(prefix="/debug/tts")
 
 # Above tts-stt's own Qwen3 budget plus a Kokoro fallback, so the probe sees its answer.
 _TTS_TIMEOUT_S = 60.0
+# The transcript's own bound: the clip's minute at most plus the tunnel's ~100 s edge leaves
+# this, where the speech service's own timeout is the half hour a long recording may queue.
+_STT_TIMEOUT_S = 30.0
 # tts-stt's TTS_CHUNK_CAP: a longer text would be cut there without saying so.
 _TEXT_MAX = 1000
 
@@ -109,9 +113,9 @@ async def tts_voices(request: Request, _p: DebugDep) -> VoicesOut:
             health = await client.get(f"{base}/tts/health")
         voices.raise_for_status()
         health.raise_for_status()
-    except httpx.HTTPError as exc:
+        return VoicesOut(voices=voices.json().get("voices", []), health=health.json())
+    except (httpx.HTTPError, ValueError, AttributeError) as exc:
         raise HTTPException(status_code=502, detail=f"speech service: {exc!r}") from exc
-    return VoicesOut(voices=voices.json().get("voices", []), health=health.json())
 
 
 @router.post("/probe")
@@ -149,14 +153,19 @@ async def tts_probe(
             out.transcript_error = "no speech-to-text on this box"
         else:
             try:
-                result = await transcribe_audio_chunked(
-                    SttClient(settings.stt_url, timeout=settings.stt_timeout),
-                    None,
-                    STT_MODEL,
-                    wav,
-                    filename="tts-probe.wav",
+                result = await asyncio.wait_for(
+                    transcribe_audio_chunked(
+                        SttClient(settings.stt_url, timeout=_STT_TIMEOUT_S),
+                        None,
+                        STT_MODEL,
+                        wav,
+                        filename="tts-probe.wav",
+                    ),
+                    _STT_TIMEOUT_S,
                 )
                 out.transcript = (result or {}).get("text") or ""
+            except TimeoutError:
+                out.transcript_error = "transcription timed out"
             except Exception as exc:  # noqa: BLE001 - report, never sink the measurement
                 out.transcript_error = repr(exc)
     return out
@@ -173,7 +182,10 @@ class VoiceSettingsOut(BaseModel):
 
 
 class VoiceSettingsPatch(BaseModel):
-    """The read-aloud subset of Settings' patch: the same fields, bounds and meaning."""
+    """The read-aloud subset of Settings' patch: the same fields, bounds and meaning. An unknown
+    key is a 422, as there: a typo must not read as a saved change."""
+
+    model_config = ConfigDict(extra="forbid")
 
     brain_read_aloud: bool | None = None
     brain_read_aloud_engine: str | None = None

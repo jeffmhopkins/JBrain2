@@ -130,3 +130,5 @@ def test_settings_switch_the_owners_voice_through_settings_own_checks(rig: Any) 
     assert (
         client.put("/api/debug/tts/settings", json={"brain_answer_voice": "  "}).status_code == 422
     )
+    typo = client.put("/api/debug/tts/settings", json={"brain_answer_speeed": 1.2})
+    assert typo.status_code == 422

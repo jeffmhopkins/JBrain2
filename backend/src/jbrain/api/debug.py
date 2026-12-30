@@ -361,6 +361,9 @@ async def whoami(principal: DebugDep) -> WhoamiOut:
             # One read-aloud clip rendered unstored in any voice, timed, optionally transcribed
             # (`POST /tts/probe`), and the voices and health tts-stt reports (`GET /tts/voices`).
             "tts.probe",
+            # Switching the owner's read-aloud voice and effects (`PUT /tts/settings`), through
+            # Settings' own validation and save; `GET /tts/settings` reads them.
+            "tts.settings",
             # Every chat's widgets and watches, read only (`GET /widgets`, `GET /watches`):
             # why a watch did or didn't fire, without asking the owner (WIDGETS_PLAN §7).
             "widgets.read",
