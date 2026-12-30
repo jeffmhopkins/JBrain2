@@ -345,6 +345,7 @@ def _fake_voices(monkeypatch: pytest.MonkeyPatch, voices: list[str]) -> None:
 def test_cloned_voices_join_the_list_only_while_qwen3_answers(
     client: TestClient, repo: _FakeRepo, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(brain, "qwen_installed", lambda settings, model_id: True)
     cid = asyncio.run(repo.add(None, "Dad", "words", _wav(5.0), 5.0)).id
     _fake_voices(monkeypatch, ["kokoro-af_heart"])
     assert client.get("/api/brain/voices").json() == {"voices": ["kokoro-af_heart"]}
@@ -352,4 +353,36 @@ def test_cloned_voices_join_the_list_only_while_qwen3_answers(
     body = client.get("/api/brain/voices").json()
     gpu, npu = vc.clone_ids(cid)
     assert body["voices"] == ["kokoro-af_heart", "qwen3-ryan", "qwen3-npu-ryan", gpu, npu]
-    assert body["names"] == {gpu: "Dad", npu: "Dad"}
+    assert body["names"] == {gpu: "Dad", npu: "Dad"} and body["clones"] is True
+
+
+@pytest.mark.parametrize(
+    ("installed", "voices", "clones"),
+    [
+        ({"qwen3-tts-1.7b"}, ["kokoro-af_heart", "qwen3-ryan", "qwen3-npu-ryan"], False),
+        ({"qwen3-tts-1.7b-base"}, ["kokoro-af_heart", "clone", "clone-npu"], True),
+    ],
+)
+def test_only_an_installed_models_voices_are_offered(
+    client: TestClient,
+    repo: _FakeRepo,
+    monkeypatch: pytest.MonkeyPatch,
+    installed: set[str],
+    voices: list[str],
+    clones: bool,
+) -> None:
+    """gufo-tts runs while either model is installed and lists both, so the picker would offer
+    nine speakers that never load, or clones that never render, without this."""
+    monkeypatch.setattr(brain, "qwen_installed", lambda settings, model_id: model_id in installed)
+    cid = asyncio.run(repo.add(None, "Dad", "words", _wav(5.0), 5.0)).id
+    gpu, npu = vc.clone_ids(cid)
+    _fake_voices(monkeypatch, ["kokoro-af_heart", "qwen3-ryan", "qwen3-npu-ryan"])
+    body = client.get("/api/brain/voices").json()
+    want = [gpu if v == "clone" else npu if v == "clone-npu" else v for v in voices]
+    assert body["voices"] == want and body["clones"] is clones
+
+
+def test_qwen_installed_reads_the_catalogs_weights(tmp_path: object) -> None:
+    settings = Settings(comfyui_models_dir="")
+    assert brain.qwen_installed(settings, "qwen3-tts-1.7b-base") is False
+    assert brain.qwen_installed(settings, "nope") is False

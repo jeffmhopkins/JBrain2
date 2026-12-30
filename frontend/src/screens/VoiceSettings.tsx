@@ -18,7 +18,15 @@ import {
 } from "../components/SettingsControls";
 import { SettingLine } from "../components/SettingsList";
 import { VoiceCloneList } from "../components/VoiceClones";
-import { isCloneVoice, isNpuVoice, isQwenVoice, onChip, voiceLabel } from "../voices";
+import {
+  BOX_DEFAULT_VOICE,
+  clonesReady,
+  isCloneVoice,
+  isNpuVoice,
+  isQwenVoice,
+  onChip,
+  voiceLabel,
+} from "../voices";
 import { ReadTextScreen } from "./ReadTextScreen";
 
 // A short, content-free phrase the "play sample" button renders so the owner can hear a
@@ -551,7 +559,7 @@ export function VoiceLines({ v: hook }: { v: VoiceSettings }): ReactNode {
           </>
         )}
       </SettingLine>
-      {(qwen || v.qwenVoices.length > 0) && (
+      {(clonesReady() || isCloneVoice(v.answerVoice ?? "")) && (
         <SettingLine
           id="clones"
           title="Your voices"
@@ -561,6 +569,13 @@ export function VoiceLines({ v: hook }: { v: VoiceSettings }): ReactNode {
           <VoiceCloneList
             current={v.answerVoice}
             onChanged={v.loadVoices}
+            onCurrentDeleted={() => {
+              // A built-in Qwen3 voice on the same chip, else Kokoro's default.
+              const next = builtIn[0] ? onChip(builtIn[0], npu) : BOX_DEFAULT_VOICE;
+              setSampleError(null);
+              v.setAnswerVoice(next);
+              v.commit({ brain_answer_voice: next });
+            }}
             onUse={(c) => {
               const id = npu ? c.voice_npu : c.voice;
               const patch: ReadAloudPatch = { brain_answer_voice: id };

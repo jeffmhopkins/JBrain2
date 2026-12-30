@@ -1,9 +1,9 @@
 """Read-aloud voices cloned from a recording (Qwen3-TTS Base, `gufo-tts`).
 
 One row per voice the owner cloned: its name, the recording (a WAV of at most 30 seconds, the
-longest reference Gufo takes, so at most about 3 MB even as 48 kHz stereo PCM16), and what was
-said in it, which Base needs beside the audio to copy the voice closely. Each render sends the
-recording and the transcript to the speech service; nothing else keeps them.
+longest reference Gufo takes, and 1.5 MB, what tts-stt forwards; the PWA sends 16 kHz mono PCM16,
+under 1 MB), and what was said in it, which Base needs beside the audio to copy the voice closely.
+Each render sends the recording and the transcript to the speech service; nothing else keeps them.
 
 Kept in the row rather than the blob store so the owner-only policy covers the audio itself: a
 recording of someone's voice is enough to speak as them. Owner-only, like 0379's GrowBot voices.
@@ -28,7 +28,7 @@ def upgrade() -> None:
             id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
             name        text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 40),
             transcript  text NOT NULL CHECK (char_length(transcript) BETWEEN 1 AND 1000),
-            audio       bytea NOT NULL CHECK (octet_length(audio) BETWEEN 44 AND 3000000),
+            audio       bytea NOT NULL CHECK (octet_length(audio) BETWEEN 44 AND 1500000),
             seconds     real NOT NULL CHECK (seconds > 0 AND seconds <= 30),
             created_at  timestamptz NOT NULL DEFAULT now()
         )

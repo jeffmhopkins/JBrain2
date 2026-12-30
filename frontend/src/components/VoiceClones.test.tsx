@@ -90,6 +90,23 @@ describe("AddVoiceSheet", () => {
     expect(screen.getByRole("button", { name: "Save voice" })).toBeDisabled();
   });
 
+  it("starts one recorder however fast the mic is tapped", async () => {
+    const { mic, start } = fakeMic();
+    let grant: () => void = () => {};
+    const slow: StartLine = (...args) =>
+      new Promise((r) => {
+        grant = () => r(start(...args));
+      });
+    render(<AddVoiceSheet record={slow} onClose={() => {}} onSaved={() => {}} />);
+    const btn = screen.getByRole("button", { name: "Start recording" });
+    fireEvent.click(btn);
+    fireEvent.click(btn);
+    await act(async () => grant());
+    await waitFor(() => expect(mic.live).toBe(1));
+    await screen.findByRole("button", { name: "Stop" });
+    expect(mic.live).toBe(1);
+  });
+
   it("turns the mic off when the sheet closes mid-take", async () => {
     const { mic, start } = fakeMic();
     const { unmount } = render(
@@ -142,8 +159,14 @@ describe("VoiceCloneList", () => {
     const del = vi.spyOn(api, "deleteVoiceClone").mockResolvedValue();
     const onUse = vi.fn();
     const onChanged = vi.fn();
+    const onCurrentDeleted = vi.fn();
     render(
-      <VoiceCloneList current={`qwen3-npu-clone-${ID}`} onUse={onUse} onChanged={onChanged} />,
+      <VoiceCloneList
+        current={`qwen3-npu-clone-${ID}`}
+        onUse={onUse}
+        onChanged={onChanged}
+        onCurrentDeleted={onCurrentDeleted}
+      />,
     );
     const list = within(await screen.findByRole("group", { name: "Your voices" }));
     expect(list.getByText("0:14 clip · reading aloud now")).toBeInTheDocument();
@@ -169,11 +192,61 @@ describe("VoiceCloneList", () => {
     await waitFor(() => expect(del).toHaveBeenCalledWith("b"));
     await waitFor(() => expect(list.queryByText("Grandpa")).toBeNull());
     expect(onChanged).toHaveBeenCalledTimes(2);
+    expect(onCurrentDeleted).not.toHaveBeenCalled();
+
+    // Deleting the voice read-aloud uses moves read-aloud off it.
+    fireEvent.click(list.getByRole("button", { name: "Delete Pop" }));
+    fireEvent.click(list.getByRole("button", { name: "Delete Pop" }));
+    await waitFor(() => expect(onCurrentDeleted).toHaveBeenCalledTimes(1));
+  });
+
+  it("plays nothing when Stop comes before the recording does", async () => {
+    vi.spyOn(api, "voiceClones").mockResolvedValue([clone()]);
+    let land: (b: Blob) => void = () => {};
+    vi.spyOn(api, "voiceCloneAudio").mockReturnValue(
+      new Promise<Blob>((r) => {
+        land = r;
+      }),
+    );
+    const made = vi.fn();
+    vi.stubGlobal(
+      "Audio",
+      class {
+        constructor() {
+          made();
+        }
+        play() {
+          return Promise.resolve();
+        }
+        pause() {}
+      },
+    );
+    render(
+      <VoiceCloneList
+        current={null}
+        onUse={() => {}}
+        onChanged={() => {}}
+        onCurrentDeleted={() => {}}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Play Dad" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop Dad" }));
+    await act(async () => land(new Blob(["RIFF"])));
+    expect(made).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Play Dad" })).toBeInTheDocument();
+    vi.unstubAllGlobals();
   });
 
   it("says there are none yet, and Add a voice opens the sheet", async () => {
     vi.spyOn(api, "voiceClones").mockResolvedValue([]);
-    render(<VoiceCloneList current={null} onUse={() => {}} onChanged={() => {}} />);
+    render(
+      <VoiceCloneList
+        current={null}
+        onUse={() => {}}
+        onChanged={() => {}}
+        onCurrentDeleted={() => {}}
+      />,
+    );
     expect(await screen.findByText(/No voices yet/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Add a voice/ }));
     expect(await screen.findByText(CLONE_SCRIPT)).toBeInTheDocument();

@@ -36,6 +36,8 @@ from jbrain.api.deps import PrincipalDep, SettingsDep, owner_only
 from jbrain.api.notes import SessionMakerDep, ctx_for
 from jbrain.audio import voice_clones as vc
 from jbrain.auth.service import PrincipalInfo
+from jbrain.config import Settings
+from jbrain.image_gen import catalog, weights
 from jbrain.ingest.video import transcribe_audio_chunked
 from jbrain.transcribe import STT_MODEL, SttClient
 
@@ -81,15 +83,23 @@ def _clones(maker: SessionMakerDep) -> vc.VoiceCloneRepo:
 ClonesDep = Annotated[vc.VoiceCloneRepo, Depends(_clones)]
 
 
+def qwen_installed(settings: Settings, model_id: str) -> bool:
+    """Whether a Qwen3-TTS model's weights are whole on this box. `gufo-tts` runs while either
+    model is, and llama-swap lists both, so the service answering says nothing of which."""
+    model = catalog.get(model_id)
+    return model is not None and weights.is_provisioned(settings.comfyui_models_dir, model)
+
+
 @router.get("/brain/voices")
 async def brain_voices(
-    principal: PrincipalDep, request: Request, clones: ClonesDep
+    principal: PrincipalDep, request: Request, settings: SettingsDep, clones: ClonesDep
 ) -> JSONResponse:
     """The installed voice ids ("kokoro-<voice>", and "qwen3-…" while Qwen3-TTS answers),
     proxied from the tts-stt service's GET /tts/voices as `{"voices": [...]}`. While Qwen3
-    answers, the owner's cloned voices follow, GPU then NPU, with `names` giving each its
-    label. 503 when the service is unconfigured or unreachable so the picker can fall back to
-    "no voices" (and read-aloud to the device voice)."""
+    answers, the named speakers stay only if their model is installed, and with Base installed
+    `clones` is true and the owner's cloned voices follow, GPU then NPU, with `names` giving
+    each its label. 503 when the service is unconfigured or unreachable so the picker can fall
+    back to "no voices" (and read-aloud to the device voice)."""
     base = _brain_base(request)
     if not base:
         raise HTTPException(status_code=503, detail="tts service not configured")
@@ -103,13 +113,17 @@ async def brain_voices(
         raise HTTPException(status_code=503, detail="tts service unreachable") from exc
     voices = body.get("voices") if isinstance(body, dict) else None
     if isinstance(voices, list) and any(str(v).startswith("qwen3-") for v in voices):
+        if not qwen_installed(settings, "qwen3-tts-1.7b"):
+            voices[:] = [v for v in voices if not str(v).startswith("qwen3-")]
+        body["clones"] = qwen_installed(settings, "qwen3-tts-1.7b-base")
         names: dict[str, str] = {}
-        mine = await clones.list(ctx_for(principal))
-        for which in (0, 1):
-            for clone in mine:
-                vid = vc.clone_ids(clone.id)[which]
-                voices.append(vid)
-                names[vid] = clone.name
+        if body["clones"]:
+            mine = await clones.list(ctx_for(principal))
+            for which in (0, 1):
+                for clone in mine:
+                    vid = vc.clone_ids(clone.id)[which]
+                    voices.append(vid)
+                    names[vid] = clone.name
         body["names"] = names
     return JSONResponse(body)
 

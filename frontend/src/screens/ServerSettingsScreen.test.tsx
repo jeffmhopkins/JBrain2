@@ -50,6 +50,7 @@ function stubSettingsFetch(
     answerVoice?: string;
     voices?: string[];
     voiceNames?: Record<string, string>;
+    clones?: boolean;
     lexicon?: Record<string, string>;
     failPut?: boolean;
     g2p?: "misaki" | "espeak";
@@ -92,10 +93,17 @@ function stubSettingsFetch(
     const path = String(input);
     // The read-aloud voice picker loads the box's installed Kokoro voices on mount.
     if (path === "/api/brain/voices") {
-      return new Response(JSON.stringify({ voices: boxVoices, names: opts.voiceNames ?? {} }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
+      return new Response(
+        JSON.stringify({
+          voices: boxVoices,
+          names: opts.voiceNames ?? {},
+          clones: opts.clones ?? false,
+        }),
+        {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        },
+      );
     }
     // How to say a word reads the box's pronunciation (g2p) engine from the TTS health.
     if (path === "/api/brain/tts/health") {
@@ -831,6 +839,8 @@ describe("ServerSettingsScreen read-aloud voice", () => {
     fireEvent.click(chip.getByRole("button", { name: "NPU" }));
     await waitFor(() => expect(puts).toContainEqual({ brain_answer_voice: "qwen3-npu-ryan" }));
     expect(select.value).toBe("qwen3-ryan");
+    // No Base model on this box, so nothing offers to clone a voice.
+    expect(screen.queryByText("Your voices")).toBeNull();
     tap("Voice");
     expect(cat("Voice")).toHaveTextContent("Qwen3 · Ryan");
   });
@@ -846,6 +856,7 @@ describe("ServerSettingsScreen read-aloud voice", () => {
         `qwen3-npu-clone-${id}`,
       ],
       voiceNames: { [`qwen3-clone-${id}`]: "Dad", [`qwen3-npu-clone-${id}`]: "Dad" },
+      clones: true,
       answerVoice: "qwen3-npu-ryan",
     });
     setup("Voice", "Voice");
@@ -853,6 +864,7 @@ describe("ServerSettingsScreen read-aloud voice", () => {
     await waitFor(() =>
       expect(within(select).getByRole("option", { name: "Dad" })).toBeInTheDocument(),
     );
+    expect(screen.getByText("Your voices")).toBeInTheDocument();
     fireEvent.change(select, { target: { value: `qwen3-clone-${id}` } });
     await waitFor(() =>
       expect(puts).toContainEqual({ brain_answer_voice: `qwen3-npu-clone-${id}` }),

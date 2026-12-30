@@ -51,11 +51,20 @@ export function onChip(id: string, npu: boolean): string {
   return `${QWEN_PREFIX}${npu ? "npu-" : ""}${rest}`;
 }
 
-// The owner's names for their cloned voices, from the last voice list the box sent.
+// The owner's names for their cloned voices, and whether the box can clone (Qwen3-TTS Base
+// installed), from the last voice list the box sent.
 const cloneNames = new Map<string, string>();
+let canClone = false;
 
-export function rememberVoiceNames(names: Record<string, string>): void {
+/** The box's latest word: it replaces the names, so a deleted voice's name goes with it. */
+export function rememberVoiceNames(names: Record<string, string>, clones = canClone): void {
+  cloneNames.clear();
   for (const [id, name] of Object.entries(names)) cloneNames.set(id, name);
+  canClone = clones;
+}
+
+export function clonesReady(): boolean {
+  return canClone;
 }
 
 /** "qwen3-uncle_fu" -> "Uncle Fu · Chinese · GPU", "qwen3-npu-ryan" -> "Ryan · English · NPU". */

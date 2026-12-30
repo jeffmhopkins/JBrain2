@@ -9283,17 +9283,21 @@ export const api = {
   // no voices and falls back to the device's own voice.
   async brainVoices(): Promise<string[]> {
     const response = await request("/api/brain/voices");
-    const body = (await response.json()) as { voices?: unknown; names?: unknown };
+    const body = (await response.json()) as {
+      voices?: unknown;
+      names?: unknown;
+      clones?: unknown;
+    };
     // The owner's cloned voices come named; every picker labels them from here.
-    if (body.names && typeof body.names === "object") {
-      rememberVoiceNames(
-        Object.fromEntries(
-          Object.entries(body.names as Record<string, unknown>).filter(
-            (e): e is [string, string] => typeof e[1] === "string",
-          ),
+    const names = body.names && typeof body.names === "object" ? body.names : {};
+    rememberVoiceNames(
+      Object.fromEntries(
+        Object.entries(names as Record<string, unknown>).filter(
+          (e): e is [string, string] => typeof e[1] === "string",
         ),
-      );
-    }
+      ),
+      body.clones === true,
+    );
     return Array.isArray(body.voices)
       ? body.voices.filter((v): v is string => typeof v === "string")
       : [];

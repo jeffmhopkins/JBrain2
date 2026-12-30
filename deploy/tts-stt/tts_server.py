@@ -1077,8 +1077,8 @@ def tts_wav(
     )
 
 
-# A cloned voice's recording, as the api sends it (app.voice_clones caps it at 30 s of 24 kHz
-# mono PCM16, about 1.4 MB, so 2 MB of base64 is past anything legitimate) and its transcript.
+# A cloned voice's recording, as the api sends it (app.voice_clones caps it at 1.5 MB and 30 s;
+# the PWA sends 16 kHz mono PCM16, under 1 MB), and its transcript. 2 MiB of base64 holds 1.57 MB.
 CLONE_MAX_B64 = 2 * 1024 * 1024
 CLONE_MAX_TEXT = 1000
 QWEN_CLONE_MODEL = "qwen3-tts-base"

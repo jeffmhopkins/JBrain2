@@ -37,7 +37,7 @@ One always-on container serving the box's **speech I/O**:
   quiet. The first render after 10 idle minutes loads the model again (about 2 s upstream).
 - **Cloned voices (Qwen3-TTS Base).** `POST /tts/clone` takes JSON `{text, npu, reference_audio,
   reference_text, lead?, trail?, pitch?, chorus?, robot?}`: a base64 WAV of the voice (at most
-  30 s, 2 MB of base64) and what is said in it. It renders on `qwen3-tts-base` or
+  30 s and 2 MiB of base64; the api keeps at most 1.5 MB) and what is said in it. It renders on `qwen3-tts-base` or
   `qwen3-tts-base-npu` with the same cleanup, effects, padding and Kokoro fallback as the named
   voices. The api keeps the recordings (`app.voice_clones`, owner-only) and sends one with each
   clip; this service stores nothing.

@@ -176,3 +176,13 @@ def test_a_clip_gufo_would_refuse_is_a_422_from_the_token_too(rig: Any) -> None:
         json={"name": "Test", "transcript": "words", "audio": _b64(_wav(1.0))},
     )
     assert resp.status_code == 422 and "at least" in resp.text
+
+
+def test_the_token_never_takes_a_cloned_voices_audio_away(rig: Any) -> None:
+    client, speech, _ = rig
+    made = client.post(
+        "/api/debug/tts/clones",
+        json={"name": "Test", "transcript": "words", "audio": _b64(_wav(6.0))},
+    ).json()
+    resp = client.post("/api/debug/tts/probe", json={"voice": made["voice"], "include_wav": True})
+    assert resp.status_code == 400 and speech.calls == []

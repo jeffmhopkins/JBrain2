@@ -134,6 +134,10 @@ async def tts_probe(
     base = _base(request)
     clone = vc.parse_clone_id(body.voice)
     reference = None
+    if clone is not None and body.include_wav:
+        # A clip of any words in a cloned voice is that person saying them: the token measures a
+        # clone (timing, and Parakeet's transcript), it never takes the audio away.
+        raise HTTPException(status_code=400, detail="a cloned voice's audio stays on the box")
     if clone is not None:
         ctx, _ = await _owner_store(request)
         reference = await _repo(request).reference(ctx, clone[0])
@@ -145,7 +149,12 @@ async def tts_probe(
     try:
         if clone is not None and reference is not None:
             resp = await vc.render_clone(
-                base, body.text, reference, npu=clone[1], params={"lead": "0", "trail": "0"}
+                base,
+                body.text,
+                reference,
+                npu=clone[1],
+                params={"lead": "0", "trail": "0"},
+                budget_s=_TTS_TIMEOUT_S,
             )
         else:
             async with httpx.AsyncClient(timeout=_TTS_TIMEOUT_S) as client:

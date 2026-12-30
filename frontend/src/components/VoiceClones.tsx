@@ -89,6 +89,10 @@ export function AddVoiceSheet({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const rec = useRef<LineRecorder | null>(null);
+  // Set while the mic is being asked for, so a second tap can't start a second recorder.
+  const starting = useRef(false);
+  // Each take's number, so a late transcript of an old one never lands on a newer one.
+  const takeSeq = useRef(0);
   const started = useRef(0);
   const cap = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mounted = useRef(true);
@@ -105,16 +109,25 @@ export function AddVoiceSheet({
   }, []);
 
   async function heard(wav: Blob, fallback: string) {
+    const seq = ++takeSeq.current;
+    const current = () => mounted.current && seq === takeSeq.current;
     setText(fallback);
     setHearing(true);
     try {
       const said = await api.transcribeVoiceClone(await toBase64(wav));
-      if (mounted.current && said) setText(said);
+      if (current() && said) setText(said);
     } catch {
       // The owner can type the words; the script is already there for a recording.
     } finally {
-      if (mounted.current) setHearing(false);
+      if (current()) setHearing(false);
     }
+  }
+
+  function clearTake() {
+    takeSeq.current++;
+    setTake(null);
+    setHearing(false);
+    setText("");
   }
 
   function finish() {
@@ -144,15 +157,23 @@ export function AddVoiceSheet({
       finish();
       return;
     }
+    if (starting.current) return;
+    starting.current = true;
     setError("");
-    setTake(null);
+    clearTake();
     try {
       const r = await record(
         (level) => {
           if (!mounted.current) return;
+          const s = (performance.now() - started.current) / 1000;
+          // The timer below is throttled in a hidden tab; the audio keeps coming, so cap here too.
+          if (s >= MAX_CLIP_S) {
+            finish();
+            return;
+          }
           setLoud(level);
           setBars((b) => [...b.slice(1), level * 3]);
-          setElapsed((performance.now() - started.current) / 1000);
+          setElapsed(s);
         },
         () => {
           if (mounted.current) finish();
@@ -169,13 +190,15 @@ export function AddVoiceSheet({
       cap.current = setTimeout(finish, MAX_CLIP_S * 1000);
     } catch (e) {
       setError(`The microphone didn't start: ${message(e)}`);
+    } finally {
+      starting.current = false;
     }
   }
 
   async function pick(file: File | undefined) {
     if (!file) return;
     setError("");
-    setTake(null);
+    clearTake();
     try {
       const clip = await readFile(file);
       if (clip.seconds < MIN_CLIP_S) {
@@ -222,7 +245,8 @@ export function AddVoiceSheet({
             disabled={on || busy}
             onClick={() => {
               setMode(m);
-              setTake(null);
+              clearTake();
+              setName("");
               setError("");
             }}
           >
@@ -409,11 +433,13 @@ interface ListProps {
   onUse: (c: VoiceClone) => void;
   /** After any add, rename or delete, so the voice picker's list and names follow. */
   onChanged: () => void;
+  /** The voice read-aloud uses was deleted: pick another before it points at nothing. */
+  onCurrentDeleted: () => void;
   record?: StartLine | undefined;
 }
 
 /** The Your voices list: rows, then Add a voice. */
-export function VoiceCloneList({ current, onUse, onChanged, record }: ListProps) {
+export function VoiceCloneList({ current, onUse, onChanged, onCurrentDeleted, record }: ListProps) {
   const [clones, setClones] = useState<VoiceClone[] | null>(null);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<VoiceClone | null>(null);
@@ -433,13 +459,22 @@ export function VoiceCloneList({ current, onUse, onChanged, record }: ListProps)
       });
     return () => {
       stale = true;
+      playSeq.current++;
       audio.current?.pause();
+      if (url.current) URL.revokeObjectURL(url.current);
     };
   }, []);
 
+  // Each play's number: a fetch that lands after Stop, another play or leaving plays nothing.
+  const playSeq = useRef(0);
+  const url = useRef<string | null>(null);
+
   function stop() {
+    playSeq.current++;
     audio.current?.pause();
     audio.current = null;
+    if (url.current) URL.revokeObjectURL(url.current);
+    url.current = null;
     setPlaying(null);
   }
 
@@ -449,15 +484,17 @@ export function VoiceCloneList({ current, onUse, onChanged, record }: ListProps)
       return;
     }
     stop();
+    const seq = playSeq.current;
     setPlaying(c.id);
     api
       .voiceCloneAudio(c.id)
       .then((blob) => {
-        const url = URL.createObjectURL(blob);
-        const a = new Audio(url);
+        if (seq !== playSeq.current) return;
+        const u = URL.createObjectURL(blob);
+        url.current = u;
+        const a = new Audio(u);
         audio.current = a;
         const done = () => {
-          URL.revokeObjectURL(url);
           if (audio.current === a) stop();
         };
         a.onended = done;
@@ -465,6 +502,7 @@ export function VoiceCloneList({ current, onUse, onChanged, record }: ListProps)
         void a.play().catch(done);
       })
       .catch(() => {
+        if (seq !== playSeq.current) return;
         setPlaying(null);
         setError("Couldn't fetch that recording from the box.");
       });
@@ -474,7 +512,9 @@ export function VoiceCloneList({ current, onUse, onChanged, record }: ListProps)
     setError("");
     try {
       await api.deleteVoiceClone(c.id);
+      if (playing === c.id) stop();
       setClones((list) => (list ?? []).filter((x) => x.id !== c.id));
+      if (mine(c)) onCurrentDeleted();
       onChanged();
     } catch (e) {
       setError(`Couldn't delete it: ${message(e)}`);
