@@ -312,6 +312,38 @@ describe("PuppetsScreen", () => {
     expect(calls).toBe(2);
   });
 
+  it("Picture paints the puppet with the image model, and Try again paints again", async () => {
+    const painted = puppet("5e1f0c2a-0000-4000-8000-000000000009", "Fox in watercolor", {
+      key: "ppaint",
+      kept: false,
+      prompt: "a fox in watercolor",
+    });
+    painted.svg = painted.svg.replace("<g id", '<image href="data:image/jpeg;base64,AA=="/><g id');
+    const generate = vi
+      .spyOn(api, "puppetGenerate")
+      .mockResolvedValueOnce(job({ status: "done", puppet: painted }))
+      .mockResolvedValueOnce(job());
+    vi.spyOn(api, "puppetJob").mockResolvedValue(job());
+    render(<PuppetsScreen />);
+    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    fireEvent.click(screen.getByRole("tab", { name: "Picture" }));
+    expect(screen.getByRole("tab", { name: "Picture" })).toHaveAttribute("aria-selected", "true");
+    const box = screen.getByLabelText("Describe a new puppet");
+    expect(box).toHaveAttribute("placeholder", expect.stringContaining("watercolor"));
+    fireEvent.change(box, { target: { value: "a fox in watercolor" } });
+    fireEvent.click(screen.getByRole("button", { name: /Generate/ }));
+    await screen.findByText("Fox in watercolor", { selector: ".pup-name" });
+    expect(generate).toHaveBeenCalledWith("a fox in watercolor", undefined, "picture");
+    // The language model can't redraw a painting: no change line under it.
+    expect(screen.queryByLabelText(/What should change/)).toBeNull();
+    // Even with the switch back on Drawing, Try again paints the painted one again.
+    fireEvent.click(screen.getByRole("tab", { name: "Drawing" }));
+    fireEvent.click(screen.getByRole("button", { name: /Try again/ }));
+    await waitFor(() =>
+      expect(generate).toHaveBeenLastCalledWith("a fox in watercolor", undefined, "picture"),
+    );
+  });
+
   it("Try again throws away the drawing it was showing", async () => {
     const first = puppet("5e1f0c2a-0000-4000-8000-000000000001", "One", {
       key: "pone",

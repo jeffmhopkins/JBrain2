@@ -11501,10 +11501,20 @@ export const api = {
   },
 
   /** Start drawing a puppet from words (refining `startFrom` when given); poll the job. */
-  async puppetGenerate(words: string, startFrom?: string): Promise<PuppetJob> {
+  /** Start a puppet: drawn by the language model, or with mode "picture" painted by the
+   *  image model with the drawn mouth locked over it. */
+  async puppetGenerate(
+    words: string,
+    startFrom?: string,
+    mode?: "drawing" | "picture",
+  ): Promise<PuppetJob> {
     const response = await request(
       "/api/puppets/generate",
-      jsonInit("POST", startFrom ? { words, start_from: startFrom } : { words }),
+      jsonInit("POST", {
+        words,
+        ...(startFrom ? { start_from: startFrom } : {}),
+        ...(mode === "picture" ? { mode } : {}),
+      }),
     );
     return (await response.json()) as PuppetJob;
   },

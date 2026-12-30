@@ -22,7 +22,7 @@ import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Annotated, Any, cast
+from typing import Annotated, Any, Literal, cast
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -33,11 +33,17 @@ from jbrain.api.deps import PrincipalDep, SettingsDep, owner_only
 from jbrain.api.notes import SessionMakerDep, ctx_for
 from jbrain.api.panel_agent import Voice
 from jbrain.db.session import SessionContext
+from jbrain.image_gen.render import (
+    ImageRenderService,
+    ModelNotInstalledError,
+    NoRoomError,
+    RenderValidationError,
+)
 from jbrain.llm import LlmRouter, local_catalog
 from jbrain.llm import live as live_parts
 from jbrain.llm.types import ReasoningChunk, StreamPart, TextChunk
 from jbrain.video import narration as speech
-from jbrain.video import puppet_gen, puppet_store, puppets
+from jbrain.video import puppet_gen, puppet_picture, puppet_store, puppets
 from jbrain.video.puppet_gen import WORDS_MAX, DrawError, draw
 from jbrain.video.puppet_store import PuppetLimit, PuppetRepo, StoredPuppet
 
@@ -257,6 +263,9 @@ class GenerateBody(BaseModel):
     # A model to draw on instead of the task's own route, by its catalog id: how the models
     # are compared. An unknown id is dropped, never routed, as the chat's model pick is.
     model: str | None = Field(default=None, max_length=100)
+    # drawing: the language model writes the rig. picture: the image model paints the face
+    # and its blink, and the drawn mouth is locked over it (PUPPETS_PLAN P4).
+    mode: Literal["drawing", "picture"] = "drawing"
 
 
 # The tail of the thinking a poll carries: the latest is what the owner is watching, and the
@@ -331,6 +340,12 @@ class DrawJob:
             "seconds": round((self.ended or time.time()) - self.started, 1),
         }
 
+    async def say(self, text: str) -> None:
+        """A step of a painting, streamed as its thinking: what it is doing now."""
+        merged = self.thinking + text
+        self.thinking = merged if len(merged) <= THINKING_MAX else "…" + merged[-THINKING_MAX:]
+        self._tell({"type": "thinking", "text": text})
+
     async def heard(self, part: StreamPart) -> None:
         if isinstance(part, ReasoningChunk) and part.text:
             text = self.thinking + part.text
@@ -362,6 +377,12 @@ async def generate(
     jobs = _jobs(request)
     # The one drawing's hold, shared with jerv's generate_puppet, claimed before the first
     # await so a second tap arriving meanwhile sees it; the drawing lets it go.
+    render = cast("ImageRenderService | None", getattr(request.app.state, "image_render", None))
+    if body.mode == "picture":
+        if body.start_from:
+            raise HTTPException(status_code=422, detail="a painted puppet starts fresh")
+        if render is None:
+            raise HTTPException(status_code=409, detail="this box has no image model running")
     if not puppet_gen.claim():
         raise HTTPException(status_code=409, detail="a puppet is already being drawn")
     job = DrawJob(id=uuid.uuid4().hex, words=body.words, start_from=body.start_from or "")
@@ -374,6 +395,11 @@ async def generate(
             base = await find(repo, ctx, body.start_from)
             if base is None:
                 raise HTTPException(status_code=404, detail="no such puppet to start from")
+            # The language model can't redraw pictures; a painted puppet is painted anew.
+            if "<image" in base.rig:
+                raise HTTPException(
+                    status_code=422, detail="a painted puppet can't be redrawn; paint a new one"
+                )
         # Checked before the model spends minutes on a drawing that could not be saved.
         if await repo.count(ctx) >= puppet_store.MAX_PUPPETS:
             raise HTTPException(status_code=409, detail=PuppetLimit.sentence())
@@ -387,12 +413,24 @@ async def generate(
         entered = False
         spec = _model_spec(body.model)
         try:
-            with live_parts.watching(job.heard):
-                entered = True
-                drawn = await draw(llm, body.words, base=base, model=spec, claimed=True)
+            if body.mode == "picture":
+                assert render is not None  # refused above
+                try:
+                    drawn = await puppet_picture.paint(render, llm, body.words, say=job.say)
+                finally:
+                    # paint is not draw: nothing lets the hold go for it but this.
+                    puppet_gen.release()
+                    entered = True
+            else:
+                with live_parts.watching(job.heard):
+                    entered = True
+                    drawn = await draw(llm, body.words, base=base, model=spec, claimed=True)
             job.puppet = _stored(await repo.add_draft(ctx, drawn, body.words))
             job.status = "done"
-        except (DrawError, PuppetLimit) as e:
+        except (NoRoomError, ModelNotInstalledError, RenderValidationError) as e:
+            job.status, job.error = "failed", f"The image model can't paint right now: {e}"
+            log.info("puppets.paint_refused", why=job.error[:300])
+        except (DrawError, PuppetLimit, puppet_picture.PaintError) as e:
             job.status, job.error = "failed", str(e)
             log.info("puppets.generate_refused", why=job.error[:300])
         except Exception as e:  # noqa: BLE001 - the router's typed refusals and faults alike

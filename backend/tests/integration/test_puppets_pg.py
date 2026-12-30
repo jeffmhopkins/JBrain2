@@ -326,3 +326,74 @@ async def test_only_the_owner_reaches_the_puppets(
         ):
             got = client.request(method, path, json=body)
             assert got.status_code == 403, (method, path, got.status_code)
+
+
+class _PaintRender:
+    """The image service, faked: a face and the same face blinking."""
+
+    def __init__(self, *, refuse: Exception | None = None) -> None:
+        self.refuse = refuse
+
+    async def render_generate(self, **kw: Any) -> tuple[bytes, Any, Any]:
+        from tests.unit.test_puppet_picture import _face, _png
+
+        if self.refuse is not None:
+            raise self.refuse
+        return _png(_face()), None, None
+
+    async def render_edit(self, **kw: Any) -> tuple[bytes, Any]:
+        from tests.unit.test_puppet_picture import _face, _png
+
+        return _png(_face(closed=True)), None
+
+
+class _VisionRouter(_Router):
+    async def effective_spec(self, task: str, strength: str, **kw: Any) -> tuple[str, str]:
+        return "local", "qwen4-35b-a3b-v35-gufo"
+
+
+async def test_a_puppet_is_painted_in_picture_mode(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    from jbrain.image_gen.render import NoRoomError
+
+    key = await service.rotate_owner_key(SqlAuthRepo(maker))
+    app = create_app(
+        Settings(secure_cookies=False, database_url=database_url, blob_dir=str(tmp_path))
+    )
+    with TestClient(app) as client:
+        login = client.post("/api/auth/session", json={"owner_key": key, "device_label": "t"})
+        assert login.status_code < 300, login.text
+        app.state.llm_router = _VisionRouter('[{"bbox_2d": [440, 620, 560, 680]}]')
+        app.state.image_render = None
+        body = {"words": "a fox in watercolor", "mode": "picture"}
+        # Without an image model it is refused before anything is held.
+        assert client.post("/api/puppets/generate", json=body).status_code == 409
+        app.state.image_render = _PaintRender()
+        assert (
+            client.post("/api/puppets/generate", json={**body, "start_from": "tom"}).status_code
+            == 422
+        )
+        made = _drawn_job(client, body)
+        assert made["status"] == "done", made
+        draft = made["puppet"]
+        assert draft["name"] == "Fox in watercolor" and draft["rig"].count("<image") == 2
+        assert f'id="{draft["key"]}-mouth"' in draft["svg"]
+        # Each step streamed as the job's thinking.
+        assert "Painting the face" in made["thinking"] and "Finding the mouth" in made["thinking"]
+        # The hold was let go: another can start.
+        assert puppet_gen.claim()
+        puppet_gen.release()
+        # The language model can't redraw a painting.
+        redrawn = client.post(
+            "/api/puppets/generate", json={"words": "greener", "start_from": draft["id"]}
+        )
+        assert redrawn.status_code == 422 and "painted" in redrawn.text
+        # A box with no room says so as the try's reason.
+        app.state.image_render = _PaintRender(refuse=NoRoomError("needs 26 GB, 10 free"))
+        refused = _drawn_job(client, body)
+        assert refused["status"] == "failed" and "26 GB" in refused["error"]
+        assert puppet_gen.claim()
+        puppet_gen.release()
