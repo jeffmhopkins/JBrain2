@@ -108,6 +108,8 @@ export function PuppetsScreen() {
       (jobs) => {
         if (!alive.current) return;
         setTries(jobs);
+        // A change that finished while the screen was closed was never followed here.
+        for (const j of jobs) if (j.puppet && j.start_from) rememberBase(j.puppet.id, j.start_from);
         const running = jobs.find((j) => j.status === "drawing");
         if (running) void follow(running);
       },

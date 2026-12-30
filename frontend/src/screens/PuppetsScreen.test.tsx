@@ -203,6 +203,25 @@ describe("PuppetsScreen", () => {
     await waitFor(() => expect(generate).toHaveBeenLastCalledWith("a red bow tie", "tom"));
   });
 
+  it("a change that finished while the screen was closed keeps its base", async () => {
+    const v2 = puppet("5e1f0c2a-0000-4000-8000-000000000002", "Tom two", {
+      key: "ptwo",
+      kept: false,
+      prompt: "a red bow tie",
+    });
+    vi.spyOn(api, "puppets").mockResolvedValue({ puppets: [TOM, SCOUT, v2], voices: [] });
+    vi.spyOn(api, "puppetJobs").mockResolvedValue([
+      job({ words: "a red bow tie", status: "done", puppet: v2, start_from: "tom" }),
+    ]);
+    const generate = vi.spyOn(api, "puppetGenerate").mockResolvedValue(job());
+    vi.spyOn(api, "puppetJob").mockResolvedValue(job());
+    render(<PuppetsScreen />);
+    await screen.findByText("Recent tries");
+    fireEvent.click(screen.getByText("Tom two", { selector: ".pup-th span" }));
+    fireEvent.click(screen.getByRole("button", { name: /Try again/ }));
+    await waitFor(() => expect(generate).toHaveBeenCalledWith("a red bow tie", "tom"));
+  });
+
   it("a change drawing picked back up on opening keeps its base", async () => {
     const v2 = puppet("5e1f0c2a-0000-4000-8000-000000000002", "Tom two", {
       key: "ptwo",
