@@ -573,7 +573,10 @@ if [ -n "$HOST_UPDATE" ]; then
     printf 'JBRAIN_LAN_ADDR=%s\n' "https://jbrain.local" >> .env
   fi
   if grep -q '^JBRAIN_LAN_ADDR=https' .env; then
-    JBRAIN_INSTALL_DIR=/opt/jbrain2 sh src/deploy/lan-setup.sh \
+    # bash, not sh: lan-setup.sh is a bash script (BASH_SOURCE, pipefail). Under dash its
+    # SCRIPT_DIR fell back to the cwd, so `install` copied avahi_alias.py onto itself and
+    # every terminal update logged "LAN setup skipped". It runs only on the real host.
+    JBRAIN_INSTALL_DIR=/opt/jbrain2 bash src/deploy/lan-setup.sh \
       || echo "[update] LAN setup skipped (run 'jbrain enable-lan' to retry)"
   fi
 fi
@@ -848,7 +851,7 @@ keep_engine_or_take_it_down
 #    it was doing so with none of this in place. Values mirror oom-hardening.sh, which
 #    is what makes them survive a reboot; a test pins the two together.
 if grep -q '^LOCAL_LLM_ENABLED=true' .env; then
-  if [ -n "$HOST_UPDATE" ] && sh src/deploy/oom-hardening.sh; then
+  if [ -n "$HOST_UPDATE" ] && bash src/deploy/oom-hardening.sh; then
     :
   else
     # Either the containerized caller (no apt, no /etc/sysctl.d) or a host run where the
