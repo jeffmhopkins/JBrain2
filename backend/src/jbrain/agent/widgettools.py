@@ -313,9 +313,10 @@ class _Executed:
     notes: tuple[str, ...] = ()
     # The sources' `meta.json` entries, once they were fetched.
     fetched: dict[str, dict[str, object]] = field(default_factory=dict)
-    # The source that failed to fetch or read (as opposed to the box lacking a fetcher or a
-    # sandbox).
-    failed_source: str | None = None
+    # The sources that failed to fetch or read (as opposed to the box lacking a fetcher or a
+    # sandbox), and that failure in the box's words alone.
+    failed_sources: frozenset[str] = frozenset()
+    safe_error: str | None = None
 
 
 class WidgetRunner:
@@ -571,7 +572,9 @@ class WidgetRunner:
                 else []
             )
         except SourceFailed as exc:
-            return _Executed(error=str(exc), stage="box", failed_source=exc.source)
+            return _Executed(
+                error=str(exc), stage="box", failed_sources=exc.sources, safe_error=exc.safe
+            )
         except WidgetRefused as exc:
             return _Executed(error=str(exc), stage="box")
         shelf = {f.source.name: f.body for f in fetched}
@@ -675,9 +678,10 @@ class WidgetRunner:
         except TimeoutError:
             return DryRun(skipped=f"the try took over {RUN_WALL_SECONDS:.0f} s and was stopped")
         if done.stage == "box":
-            if done.failed_source in {s.name for s in new}:
+            if done.failed_sources & {s.name for s in new}:
                 return DryRun(error=done.error, fetched=done.fetched)
-            return DryRun(skipped=done.error, fetched=done.fetched)
+            # A skipped try's words reach Dave unfenced, so only the box's own.
+            return DryRun(skipped=done.safe_error or done.error, fetched=done.fetched)
         if done.error is not None or done.out is None:
             return DryRun(error=done.error or "it didn't run", fetched=done.fetched)
         try:
