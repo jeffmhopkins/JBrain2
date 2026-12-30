@@ -21,10 +21,11 @@ examples:
   - {words: "a cheerful lighthouse keeper with a yellow raincoat and a deep voice"}
   - {words: "the same, but with a green beard", start_from: "tom"}
 ---
-Draws a new cartoon puppet from words on the box's own model and saves it as a draft, and
-shows it in the chat talking, with Keep and Try again (show=false for data only, as when you
-draw one only to put straight into a video). It takes a few minutes and one runs at a time. It answers with
-the draft's id, name, voice and mouth style: use the id at once as make_video's presenter or
-puppet recipe, or check_video's presenter. A draft is swept a day after it was drawn: ask
-the owner whether to keep it, and keep it with puppets keep=true when they say so. Only when
-the owner asks for a new character; Tom and Scout come free.
+Draws a new cartoon puppet from words on the box's own model, saves it as a draft and
+shows it in the chat talking, with Keep and Try again (show=false is data only, as when you
+draw one only to put straight into a video). It takes a few minutes and one runs at a time.
+It answers with the draft's id, name, voice and mouth style: use the id at once as
+make_video's presenter or puppet recipe, or check_video's presenter. A draft is swept a day
+after it was drawn, unless the card's Keep keeps it; when the owner says in words to keep
+it, call puppets with keep=true. Only when the owner asks for a new character; Tom and
+Scout come free.

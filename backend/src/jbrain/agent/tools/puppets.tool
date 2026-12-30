@@ -28,8 +28,8 @@ examples:
 ---
 The cartoon characters a video can put on screen speaking its narration: Tinker Tom and
 Scout, always there, then the owner's kept puppets (and with drafts=true the day's unkept
-drawings), each with its id, voice and mouth style. Data only unless show=true, which puts them in the
-chat as a card of thumbnails that talk when tapped: show them when the owner asks to see the
-puppets, not when you only need an id. Use an id
-as make_video's presenter or puppet recipe, or check_video's presenter. A draft is swept a
-day after it was drawn; keep=true with its puppet_id keeps it, when the owner says to.
+drawings), each with its id, voice and mouth style. Data only unless show=true, which puts
+them in the chat as a card of thumbnails that talk when tapped: show them when the owner
+asks to see the puppets, not when you only need an id. Use an id as make_video's presenter
+or puppet recipe, or check_video's presenter. A draft is swept a day after it was drawn;
+keep=true with its puppet_id keeps it, when the owner says to.

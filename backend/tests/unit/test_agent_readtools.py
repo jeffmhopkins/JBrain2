@@ -1791,12 +1791,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         "puppets.tool": (
             "puppets",
             2,
-            "77f9b65f5c2ea669eb553f3958683a7e99ee8e2994a76b701aa48505846733f0",
+            "a468da22a9977f372ed0408c0ac4fba4a1d4238417c70e9c53816b1f90a32d5e",
         ),
         "generate_puppet.tool": (
             "generate_puppet",
             2,
-            "eda5479489328a2a05c937359dfdce06eab294c7c2d22385f4c98beab6fef8b6",
+            "3eae94659c18cbed61f320b4cfde04227767bd9fadf087863efa92da727e80e1",
         ),
         # Where a render started in the chat stands, checked while the turn does other work.
         # v2: waits with wait_s until the render ends. v3: a made video's `audio` (loudness,

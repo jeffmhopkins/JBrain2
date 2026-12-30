@@ -82,6 +82,7 @@ describe("puppet_cast", () => {
 
   it("two cards with Tom on one page never share an id", async () => {
     show("puppet_cast", { ids: ["tom", "scout"], focus: "tom" });
+    vi.spyOn(api, "puppet").mockResolvedValue(TOM);
     show("puppet_cast", { ids: ["tom"], focus: "tom" });
     await waitFor(() => expect(document.querySelectorAll(".pup-name")).toHaveLength(2));
     const ids = [...document.querySelectorAll("[id]")].map((e) => e.id);
@@ -93,6 +94,7 @@ describe("puppet_cast", () => {
     const say = vi
       .spyOn(api, "puppetSay")
       .mockResolvedValue({ audio: "UklGRg==", media_type: "audio/wav", duration_s: 1, cues: [] });
+    vi.spyOn(api, "puppet").mockResolvedValue(TOM);
     show("puppet_cast", { ids: ["tom"], focus: "tom" });
     fireEvent.click(await screen.findByRole("button", { name: "Hear Tinker Tom" }));
     await waitFor(() => expect(say).toHaveBeenCalledWith("tom", "Hi, I'm Tinker Tom."));
@@ -100,12 +102,54 @@ describe("puppet_cast", () => {
   });
 
   it("says so when every puppet it listed is gone", async () => {
+    vi.spyOn(api, "puppet").mockRejectedValue(new ApiError(404, "no such puppet"));
     show("puppet_cast", { ids: ["5e1f0c2a-0000-4000-8000-00000000dead"] });
     expect(await screen.findByText(/These puppets are gone/)).toBeInTheDocument();
   });
 });
 
 describe("puppet_draft", () => {
+  it("Try again on a refined drawing asks to start from the same base", async () => {
+    vi.spyOn(api, "puppet").mockResolvedValue(DRAFT);
+    const send = vi.fn();
+    show(
+      "puppet_draft",
+      { id: DRAFT.id, words: "green beard", start_from: "tom" },
+      { live: true, answer: undefined, send },
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /Try again/ }));
+    expect(send).toHaveBeenCalledWith(
+      'Try again: draw another puppet from "green beard", starting from tom.',
+    );
+  });
+
+  it("Keep on a draft swept since the card was made says it is gone", async () => {
+    vi.spyOn(api, "puppet").mockResolvedValue(DRAFT);
+    vi.spyOn(api, "puppetUpdate").mockRejectedValue(new ApiError(404, "no such puppet"));
+    show("puppet_draft", { id: DRAFT.id, words: "x" });
+    fireEvent.click(await screen.findByRole("button", { name: /Keep/ }));
+    expect(await screen.findByText(/This drawing is gone/)).toBeInTheDocument();
+  });
+
+  it("another card taking the player quiets this one without an error", async () => {
+    vi.spyOn(api, "puppet").mockResolvedValue(DRAFT);
+    vi.spyOn(api, "puppetSay").mockResolvedValue({
+      audio: "UklGRg==",
+      media_type: "audio/wav",
+      duration_s: 1,
+      cues: [],
+    });
+    vi.mocked(HTMLMediaElement.prototype.play).mockRejectedValue(
+      new DOMException("paused", "AbortError"),
+    );
+    show("puppet_draft", { id: DRAFT.id, words: "x" });
+    fireEvent.click(await screen.findByRole("button", { name: "Hear Captain Bill" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Hear Captain Bill" })).toBeEnabled(),
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   const live = (send = vi.fn()): CoderAskState => ({ live: true, answer: undefined, send });
 
   it("shows the drawing with Keep, which keeps it", async () => {

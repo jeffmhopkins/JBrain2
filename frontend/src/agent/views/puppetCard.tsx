@@ -43,6 +43,7 @@ function useVoice() {
     el.current = null;
     setAudio(null);
     setSaid(null);
+    setSaying(false);
   };
   // biome-ignore lint/correctness/useExhaustiveDependencies: refs only; unmount must stop it
   useEffect(() => stop, []);
@@ -68,9 +69,13 @@ function useVoice() {
       claimPlayer(a);
       setSaid(out);
       setAudio(a);
-      await a.play().catch(() => {
-        if (el.current === a) stop();
-        setError("The phone held the sound back. Tap play again.");
+      await a.play().catch((err: unknown) => {
+        // An AbortError is another card taking the player: its pause already quieted this one.
+        if (el.current !== a) return;
+        stop();
+        if (err instanceof DOMException && err.name === "NotAllowedError") {
+          setError("The phone held the sound back. Tap play again.");
+        }
       });
     } catch (err) {
       if (req.current !== mine) return;
@@ -122,12 +127,22 @@ export function PuppetCastCard({ data }: { data: Record<string, unknown> }): Rea
 
   useEffect(() => {
     let stale = false;
-    api.puppets(true).then(
-      (list) => {
-        if (stale) return;
-        const byId = new Map(list.puppets.map((p) => [p.id, p]));
-        setCast(ids.flatMap((id) => byId.get(id) ?? []));
-      },
+    // One puppet is read by its id, as the tool found it: the list's drafts stop at a day.
+    const one = ids.length === 1 && ids[0] ? ids[0] : null;
+    const read = one
+      ? api.puppet(one).then(
+          (p) => [p],
+          (err) => {
+            if (err instanceof ApiError && err.status === 404) return [];
+            throw err;
+          },
+        )
+      : api.puppets(true).then((list) => {
+          const byId = new Map(list.puppets.map((p) => [p.id, p]));
+          return ids.flatMap((id) => byId.get(id) ?? []);
+        });
+    read.then(
+      (found) => !stale && setCast(found),
       () => !stale && setFailed(true),
     );
     return () => {
@@ -194,6 +209,7 @@ export function PuppetCastCard({ data }: { data: Record<string, unknown> }): Rea
 export function PuppetDraftCard({ data }: { data: Record<string, unknown> }): ReactNode {
   const id = typeof data.id === "string" ? data.id : "";
   const words = typeof data.words === "string" ? data.words : "";
+  const startFrom = typeof data.start_from === "string" ? data.start_from : "";
   const ask = useContext(CoderAskContext);
   const [puppet, setPuppet] = useState<Puppet | null>(null);
   const [gone, setGone] = useState<string | null>(null);
@@ -229,8 +245,12 @@ export function PuppetDraftCard({ data }: { data: Record<string, unknown> }): Re
     setKeepError(null);
     try {
       setPuppet(await api.puppetUpdate(puppet.id, { kept: true }));
-    } catch {
-      setKeepError("It wasn't kept. Try again.");
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        setGone("This drawing is gone: a draft not kept goes a day after it was drawn.");
+      } else {
+        setKeepError("It wasn't kept. Try again.");
+      }
     } finally {
       setKeeping(false);
     }
@@ -278,7 +298,13 @@ export function PuppetDraftCard({ data }: { data: Record<string, unknown> }): Re
             <button
               type="button"
               className="pup-ghost"
-              onClick={() => ask.send(`Try again: draw another puppet from "${words}".`)}
+              onClick={() =>
+                ask.send(
+                  startFrom
+                    ? `Try again: draw another puppet from "${words}", starting from ${startFrom}.`
+                    : `Try again: draw another puppet from "${words}".`,
+                )
+              }
             >
               <RefreshIcon size={18} />
               Try again

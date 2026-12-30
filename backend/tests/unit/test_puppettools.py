@@ -228,3 +228,10 @@ async def test_a_new_drawing_shows_talking_unless_asked_not_to() -> None:
     quiet = await tools["generate_puppet"]({"words": "a kettle captain", "show": False}, _ctx())
     assert isinstance(quiet, ToolOutput) and quiet.view is None
     assert "Ask the owner whether to keep it" in str(quiet)
+
+
+async def test_a_refined_drawing_keeps_its_base_for_try_again() -> None:
+    tools, _ = _tools(_Router(_answer()))
+    out = await tools["generate_puppet"]({"words": "green beard", "start_from": "tom"}, _ctx())
+    assert isinstance(out, ToolOutput) and out.view is not None
+    assert out.view.data["start_from"] == "tom"

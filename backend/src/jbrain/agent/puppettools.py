@@ -176,7 +176,12 @@ def build_puppet_handlers(
             f" after it was drawn. {keeping}",
             view=ViewPayload(
                 view="puppet_draft",
-                data={"id": stored.puppet.key, "words": words.strip()[:WORDS_MAX]},
+                data={
+                    "id": stored.puppet.key,
+                    "words": words.strip()[:WORDS_MAX],
+                    # Try again redraws from the same base, or a refinement loses what it refined.
+                    **({"start_from": start} if start else {}),
+                },
             )
             if shown
             else None,

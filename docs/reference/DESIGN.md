@@ -5191,7 +5191,7 @@ chats and the Watch chat get none).
 
 jerv's `puppets` (with `show=true`) and `generate_puppet` (shown by default) post the Puppets
 screen's parts in a chat card (`agent/views/puppetCard.tsx`, DESIGN "Puppets"). Data-only
-slots: `puppet_cast` `{ids, focus}`, `puppet_draft` `{id, words}`. Each card reads its puppets
+slots: `puppet_cast` `{ids, focus}`, `puppet_draft` `{id, words, start_from?}` (Try again redraws from the same base). Each card reads its puppets
 fresh on mount, so one reopened after a draft was swept says the drawing is gone.
 
 - **`puppet_cast`**: a short stage with the focused puppet (or the first), its name, Locked or
