@@ -432,3 +432,12 @@ def test_a_mine_records_where_its_ore_trips_start() -> None:
     ore = {"block": "coal_ore", "at": {"x": 7, "y": 60, "z": 2}}
     r.learn(r.Step("strip_mine", start=start), {"status": "done", "ores": [ore]}, st)
     assert (st.ores, st.ores_from) == ([ore], start)
+
+
+def test_dying_again_and_again_stops_it() -> None:
+    st = r.State()
+    for _ in range(r.DEATHS_MAX - 1):
+        r.learn(r.Step("respawn"), {"status": "done"}, st)
+    assert not st.halt
+    r.learn(r.Step("respawn"), {"status": "done"}, st)
+    assert r.decide(obs(), st).verb == "stop" and st.halt.startswith("it died 4 times")

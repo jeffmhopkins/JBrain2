@@ -378,7 +378,10 @@ export class Player {
     return { ...this.view };
   }
   getSpawnPoint() {
-    return undefined;
+    return this.spawnPoint;
+  }
+  setSpawnPoint(p) {
+    this.spawnPoint = p;
   }
   getDynamicProperty(k) {
     return this.props[k];

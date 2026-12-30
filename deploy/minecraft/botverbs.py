@@ -524,6 +524,8 @@ _FIELDS: dict[str, Callable[[Any], Any]] = {
     "skipped": _flag,
     "ores": _ores,
     "reached": _flag,
+    # A placed bed set the bot's respawn point beside it.
+    "spawn": _flag,
 }
 
 

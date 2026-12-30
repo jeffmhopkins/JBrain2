@@ -305,6 +305,11 @@ def test_a_result_keeps_only_known_fields_of_the_right_type() -> None:
     }
     not_bool = {"status": "done", "skipped": "yes"}
     assert bv.result_fields({"ev": "bot", **not_bool}) == {"status": "done"}
+    homed = {"placed": "bed", "spawn": True}
+    assert bv.result_fields({"ev": "bot", "status": "done", **homed}) == {
+        "status": "done",
+        **homed,
+    }
     dug = {"outcome": "finished", "reached": True}
     assert bv.result_fields({"ev": "bot", "status": "done", **dug}) == {
         "status": "done",
