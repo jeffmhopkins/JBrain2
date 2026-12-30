@@ -1,6 +1,6 @@
 # Local-network access (sign in when the internet is down)
 
-> **Status:** Living · **Last verified:** 2026-12-28
+> **Status:** Living · **Last verified:** 2026-12-30
 
 The Cloudflare Tunnel (`docs/runbooks/CLOUDFLARE_TUNNEL.md`) is how you reach JBrain from
 *outside* your house. But it depends on the internet: a power blip that takes the
@@ -15,7 +15,9 @@ tunnel or internet.
 The owner key is taken **only here**, from the home network (`client_ip.from_home`, narrowed by
 the home subnet setting), and a browser's owner session is refused on the public hostname.
 Away from home the owner uses the Android app. The public sign-in page says so instead of
-asking for the key (`GET /api/auth/sign-in-here`). This page is therefore also how you get back
+asking for the key (`GET /api/auth/sign-in-here`), and the page shows the key field only once
+the box has said yes: when the box can't be reached it says so and keeps asking, rather than
+offering a field the box would refuse. This page is therefore also how you get back
 in with no paired phone: sign in here with the owner key, then pair a new phone from Settings →
 Devices. When sign-in is refused, the page shows the address the box saw this browser at: a
 connection docker relayed (as over IPv6) shows docker's gateway (a `172.x.0.1` address), which
