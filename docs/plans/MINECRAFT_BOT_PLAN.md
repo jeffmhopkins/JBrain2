@@ -944,6 +944,23 @@ sleep in a bed at all.
   - the model made at most 20 calls over the run.
   - The numbers are written here.
 
+- **The box check before it starts (2026-12-30): a SimulatedPlayer can sleep.**
+  - On Test 42 at night, `interactWithBlock` on a bed the bot had placed put it to sleep at
+    once (`isSleeping` true within a second).
+  - With no real player on, the night passed within 5 s (`playersSleepingPercentage`
+    counts the bot alone).
+- **Built, step 1 (the home's verbs, in review):**
+  - `sleep`, `deposit {items | "all_but_kit"}` and `withdraw {item, count}`.
+  - Each works only on a bed or chest within 4 blocks that the bot placed (on the record).
+  - The kit a deposit keeps is the best pickaxe, axe, shovel and sword, all food, and
+    torches. A full chest leaves the rest in the inventory and says what's `left`.
+  - `sleep` is refused with a hostile mob within 8 blocks. It answers `slept` (with
+    `skipped`, whether the night passed) or `in bed, waiting on the players still up`
+    after 10 s. It fails when the game won't let the bot lie down, by day.
+  - `craft` gains the bed (any 3 wool and 3 planks), shears and the iron tools.
+  - They're debug verbs for now; the routine (step 3) is what will use them. `shear`,
+    the home record and the routine come next.
+
 ### B2c — Building: the model designs, code places (owner, 2026-12-28)
 
 The owner asked for a house and simple builds: *"plan out block structures for a house and

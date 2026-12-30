@@ -210,6 +210,13 @@ export class Dimension {
     this.containers.set(k, f);
     return f;
   }
+  // A chest with its 27 slots.
+  placeChest(loc) {
+    this.setBlockAt(loc, "minecraft:chest");
+    const c = new Container(27);
+    this.containers.set(`${loc.x},${loc.y},${loc.z}`, c);
+    return c;
+  }
   cookAll() {
     for (const [k, c] of this.containers) if (this.blocks.get(k)?.endsWith("furnace")) c.cook();
   }
@@ -434,6 +441,10 @@ export const sim = {
   logs: [],
   joinTicks: 3,
   timeOfDay: 1000,
+  // Whether a bed's sleeper alone skips the night (the game's playersSleepingPercentage
+  // with nobody else on), and after how many ticks in bed.
+  nightSkips: true,
+  sleepTicks: 40,
   // A furnace cooks one item every 10 s, as the game's does.
   cookTicks: 200,
   overworld: new Dimension(),

@@ -1655,3 +1655,67 @@ test("a look reads the box around the bot over a few ticks and sends it as view 
   for (const l of sim.logs.filter((x) => x.includes('"ev":"view"'))) assert.ok(l.length < R.VIEW_PART_MAX + 200);
   assert.equal(final("g"), undefined, "the walk is still going");
 });
+
+// ---- B2b: the bot's own chests and bed ------------------------------------------------
+
+const ownBlocks = (...entries) =>
+  world.setDynamicProperty("jb:bot:placed", JSON.stringify(entries.map(([l, id]) => [l.x, l.y, l.z, "minecraft:overworld", id])));
+
+test("deposit puts all but the kit in its own chest, and withdraw takes some back", () => {
+  const bot = spawn();
+  bot.inventory.setItem(0, new ItemStack("minecraft:stone_pickaxe", 1));
+  bot.inventory.setItem(1, new ItemStack("minecraft:cobblestone", 40));
+  bot.inventory.setItem(2, new ItemStack("minecraft:bread", 3));
+  bot.inventory.setItem(3, new ItemStack("minecraft:raw_iron", 5));
+  const at = { x: 2, y: 64, z: 0 };
+  const chest = sim.overworld.placeChest(at);
+  // Not on the record: never its chest.
+  send({ op: "deposit", id: "d0", items: "all_but_kit" });
+  assert.match(last().why, /needs a chest it placed/);
+  ownBlocks([at, "chest"]);
+  send({ op: "deposit", id: "d", items: "all_but_kit" });
+  assert.deepEqual(strip(last()), { ev: "bot", id: "d", status: "done", moved: { cobblestone: 40, raw_iron: 5 }, at });
+  assert.deepEqual([last().obs.inv.stone_pickaxe, last().obs.inv.bread, last().obs.inv.cobblestone], [1, 3, undefined]);
+  assert.equal(chest.getItem(0).typeId, "minecraft:cobblestone");
+  send({ op: "deposit", id: "d2", items: ["cobblestone"] });
+  assert.equal(last().why, "nothing to put away");
+  send({ op: "withdraw", id: "w", item: "raw_iron", count: 2 });
+  assert.deepEqual(strip(last()), { ev: "bot", id: "w", status: "done", item: "raw_iron", count: 2, at });
+  assert.equal(last().obs.inv.raw_iron, 2);
+  send({ op: "withdraw", id: "w2", item: "diamond", count: 1 });
+  assert.match(last().why, /no diamond in the chest/);
+  // A full chest keeps the rest in the bot's inventory and says so.
+  for (let i = 0; i < chest.size; i++) chest.setItem(i, new ItemStack("minecraft:dirt", 64));
+  send({ op: "deposit", id: "d3", items: ["raw_iron"] });
+  assert.deepEqual([last().status, last().why], ["failed", "the chest is full"]);
+});
+
+test("sleep lies down in its own bed at night, and the night passes", () => {
+  const bot = spawn();
+  const at = { x: 1, y: 64, z: 0 };
+  send({ op: "sleep", id: "s0" });
+  assert.match(last().why, /needs a bed it placed/);
+  sim.overworld.setBlockAt(at, "minecraft:bed");
+  ownBlocks([at, "bed"]);
+  // By day the game won't have it.
+  send({ op: "sleep", id: "s1" });
+  sim.advance(R.SLEEP_START_TICKS + 2 * R.LOOP_TICKS);
+  assert.match(final("s1").why, /only at night/);
+  sim.timeOfDay = 18000;
+  const z = sim.overworld.spawnMob("minecraft:zombie", { x: 5, y: 64, z: 0 });
+  send({ op: "sleep", id: "s2" });
+  assert.match(last().why, /hostile mob is within 8/);
+  z.loc.x = 40;
+  send({ op: "sleep", id: "s3" });
+  sim.advance(sim.sleepTicks + 3 * R.LOOP_TICKS);
+  assert.deepEqual(strip(final("s3")), { ev: "bot", id: "s3", status: "done", outcome: "slept", skipped: true, at });
+  assert.deepEqual(bot.uses.at(-1), { interact: at, face: "Up" });
+  // With players still up, it waits in bed and says so.
+  sim.timeOfDay = 18000;
+  sim.nightSkips = false;
+  send({ op: "sleep", id: "s4" });
+  sim.advance(R.SLEEP_WAIT_TICKS + 2 * R.LOOP_TICKS);
+  assert.deepEqual([final("s4").outcome, final("s4").skipped], ["in bed, waiting on the players still up", false]);
+  sim.nightSkips = true;
+  sim.timeOfDay = 1000;
+});

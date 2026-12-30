@@ -433,6 +433,9 @@ BotVerb = Literal[
     "attack",
     "follow",
     "strip_mine",
+    "sleep",
+    "deposit",
+    "withdraw",
 ]
 _VERB_ID = mc_bot.VERB_ID
 BOT_WAIT_MAX_S = mc_bot.WAIT_MAX_S
@@ -464,7 +467,8 @@ async def minecraft_bot_verb(
     pack's first answer; poll `GET /bot/result/{id}` for the outcome. `go_to` takes
     `{x, z}` (or `{x, y, z}`), `{player}` (an online gamertag) or `{place, by?}` (a saved
     place, of player `by` when two have the name). `follow` takes `{player}` the same way,
-    `smelt` `{item, count}` and `attack` `{mob}` (a hostile mob type). Before a `collect`
+    `smelt` `{item, count}`, `attack` `{mob}` (a hostile mob type), `deposit {items}` and
+    `withdraw {item, count}` (its own chest) and `sleep` (its own bed). Before a `collect`
     or a `place`, the protected points near the bot go to the pack first; until they land,
     both refuse."""
     request.state.debug_detail = f"minecraft bot {body.verb}"

@@ -76,6 +76,20 @@ def test_each_verb_takes_its_own_arguments_and_nothing_else() -> None:
     }
     mine = {"dir": "north", "down": 0, "length": 32, "branch_every": 4, "branch_len": 4}
     assert bv.check_verb("strip_mine", mine) == mine
+    assert bv.check_verb("sleep", {}) == {}
+    kit = {"items": "all_but_kit"}
+    assert bv.check_verb("deposit", kit) == kit
+    listed = {"items": ["Cobblestone", "minecraft:raw_iron"]}
+    assert bv.check_verb("deposit", listed) == {"items": ["cobblestone", "raw_iron"]}
+    for bad in ([], "all", ["x y"], ["dirt"] * 17):
+        with pytest.raises(ValueError):
+            bv.check_verb("deposit", {"items": bad})
+    assert bv.check_verb("withdraw", {"item": "bread", "count": 4}) == {
+        "item": "bread",
+        "count": 4,
+    }
+    with pytest.raises(ValueError):
+        bv.check_verb("sleep", {"bed": [1, 2, 3]})
 
 
 def test_the_strip_mine_caps_are_the_packs() -> None:
@@ -254,6 +268,16 @@ def test_a_result_keeps_only_known_fields_of_the_right_type() -> None:
     assert bv.result_fields({"ev": "bot", "status": "done", **fight}) == {
         "status": "done",
         **fight,
+    }
+    stored = {"moved": {"cobblestone": 40, "raw_iron": 5}, "left": {"dirt": 3}}
+    assert bv.result_fields({"ev": "bot", "status": "done", **stored}) == {
+        "status": "done",
+        **stored,
+    }
+    slept = {"outcome": "slept", "skipped": True}
+    assert bv.result_fields({"ev": "bot", "status": "done", **slept}) == {
+        "status": "done",
+        **slept,
     }
     armed = {"placed": "crafting_table", "armed": "wooden_sword"}
     assert bv.result_fields({"ev": "bot", "status": "done", **armed}) == {
