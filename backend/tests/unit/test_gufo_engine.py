@@ -18,6 +18,7 @@ import yaml
 
 from jbrain.llm import engine as engines
 from jbrain.llm import launch_flags, llama_swap_config, local_catalog, local_weights, slot_roles
+from tests.alt_gufo import FLASH_ID
 
 _GOLDEN = Path(__file__).parent / "fixtures" / "llama_swap_gufo.golden.yaml"
 _SHARD = "Qwen4-35B-A3B-UD-Q4_K_XL-{n}-of-00002.gguf"
@@ -424,7 +425,7 @@ def test_the_ram_cache_is_sized_by_the_chat_it_holds() -> None:
     assert local_catalog.checkpoint_tokens(gufo, 10) < 450_000
     # A size the entry does not offer reads as the default; a fixed entry takes no selection.
     assert local_catalog.served_cache_ram_gb(gufo, {gufo.id: 7}) == 10
-    flash = local_catalog.get(local_catalog.GUFO_FLASH_NEXT_ID)
+    flash = local_catalog.get(FLASH_ID)
     assert flash is not None and flash.cache_ram_choices == ()
     assert local_catalog.served_cache_ram_gb(flash, {flash.id: 0}) == flash.cache_ram_gb
 
@@ -480,7 +481,7 @@ def test_an_entry_with_its_ram_cache_off_says_so_and_books_the_disk_backing(
 
 
 def test_an_entry_with_a_ram_cache_books_it() -> None:
-    flash = local_catalog.get(local_catalog.GUFO_FLASH_NEXT_ID)
+    flash = local_catalog.get(FLASH_ID)
     # Flash-Next on Gufo keeps its small RAM cache and has no disk tier.
     assert flash is not None and flash.cache_ram_gb > 0 and flash.cache_disk_gb == 0
     # Both entries run on the qwen4exp runner patch 0013 gives the larger picture cache.

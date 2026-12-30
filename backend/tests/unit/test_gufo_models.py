@@ -14,11 +14,12 @@ import pytest
 
 from jbrain.llm import engine as engines
 from jbrain.llm import llama_swap_config, local_catalog, local_weights, slot_roles
+from tests.alt_gufo import FLASH_ID, FLASH_POOL, FLASH_Q8E_ID
 from tests.unit.fakes import FakeSettingsStore
 
 Q4E = local_catalog.GUFO_QWEN4_ID
-FN = local_catalog.GUFO_FLASH_NEXT_ID
-FNE = local_catalog.GUFO_FLASH_NEXT_Q8E_ID
+FN = FLASH_ID
+FNE = FLASH_Q8E_ID
 Q8E_BASE = "qwen4-35b-a3b-q8e"
 _FN_SHARD = "Qwen3.8-Flash-Next-UD-Q4_K_XL-{n}-of-00004.gguf"
 _FN_ENGRAM = "Qwen3.8-Flash-Next-engram-Q8_0.gguf_file"
@@ -96,7 +97,7 @@ def test_flash_next_is_f16_only_over_a_much_smaller_pool() -> None:
         m = _get(model_id)
         assert m.kv_types == () and m.default_kv_type == ""
         pool = m.kv_pool
-        assert pool is slot_roles.GUFO_FLASH_NEXT_POOL and pool is not None
+        assert pool is FLASH_POOL and pool is not None
         assert pool.cell_choices == (262_144, 393_216, 524_288)
         assert pool.n_ctx == 262_144 and m.context_window == 262_144
     assert _get(Q4E).kv_pool is slot_roles.GUFO_QWEN4_POOL

@@ -246,8 +246,6 @@ OPTIONAL_CROP_TOOLS = frozenset({"crop_regions"})
 CANVAS_MODELS = frozenset(
     {
         "qwen4-35b-a3b-v35-gufo",
-        "qwen3.8-flash-next-gufo",
-        "qwen3.8-flash-next-q8e-gufo",
     }
 )
 

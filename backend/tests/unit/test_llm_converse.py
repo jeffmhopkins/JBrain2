@@ -22,6 +22,7 @@ from jbrain.llm import (
     UserMessage,
     local_catalog,
 )
+from tests.alt_gufo import FLASH_ID
 from tests.unit.streamed import whole_answer
 
 SEARCH = LlmTool(name="search", description="find", input_schema={"type": "object"})
@@ -189,7 +190,7 @@ async def test_qwen38_hybrid_also_sends_a_mapped_effort_level() -> None:
     # toggle. It stays a template kwarg: the top-level field is still ignored.
     captured, client = _capturing_client()
     await client.converse(
-        model=local_catalog.GUFO_FLASH_NEXT_ID,
+        model=FLASH_ID,
         system="s",
         messages=[UserMessage(text="u")],
         reasoning_effort="low",
@@ -208,9 +209,7 @@ async def test_qwen38_hybrid_maps_our_top_level_onto_the_cards_xhigh() -> None:
     # which it spells `xhigh` — sending "high" verbatim would land on no known level and fall
     # back to the default, silently undoing the fix.
     captured, client = _capturing_client()
-    await client.complete(
-        model=local_catalog.GUFO_FLASH_NEXT_ID, system="s", user_text="u", reasoning_effort="high"
-    )
+    await client.complete(model=FLASH_ID, system="s", user_text="u", reasoning_effort="high")
     assert captured["payload"]["chat_template_kwargs"]["reasoning_effort"] == "xhigh"
 
 
@@ -232,9 +231,7 @@ async def test_qwen38_hybrid_sends_no_level_when_thinking_is_off() -> None:
     # "none" is the toggle, not a level: thinking off means no effort to express, and sending
     # one alongside enable_thinking=false would be contradictory.
     captured, client = _capturing_client()
-    await client.complete(
-        model=local_catalog.GUFO_FLASH_NEXT_ID, system="s", user_text="u", reasoning_effort="none"
-    )
+    await client.complete(model=FLASH_ID, system="s", user_text="u", reasoning_effort="none")
     assert captured["payload"]["chat_template_kwargs"] == {"enable_thinking": False}
 
 
@@ -247,7 +244,7 @@ async def test_an_off_catalog_model_gets_its_none_verbatim() -> None:
 
 # --- Preserved thinking, every turn ---------------------------------------------------
 
-FLASH = local_catalog.GUFO_FLASH_NEXT_ID
+FLASH = FLASH_ID
 _CALL = ToolCall(id="c1", name="search", arguments={"q": "x"})
 
 

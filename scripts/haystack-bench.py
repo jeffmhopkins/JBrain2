@@ -23,7 +23,6 @@ It refuses a route that is not `local:--model`, and a jcode slot holding a warm 
 `--force`.
 
   scripts/haystack-bench.py --model qwen4-35b-a3b-v35-gufo --pool 2097152 --sizes 64,128,256,384,512
-  scripts/haystack-bench.py --model qwen3.8-flash-next-gufo --pool 524288 --sizes 32,64,128,192,240
 
 Token source as scripts/debug-connect.sh: --token, $JBRAIN_DEBUG_TOKEN, or ./.jbrain-debug-token.
 Prints one tab-separated line per size and appends the raw results to --out as JSON lines

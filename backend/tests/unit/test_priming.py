@@ -83,7 +83,7 @@ async def test_jerv_prime_spec_shows_the_canvas_pair_on_a_qualified_model() -> N
     # A served model on the canvas allowlist hides nothing — the primed tool block matches
     # the turn a real canvas-capable route would send.
     reg = _RecordingRegistry([])
-    await jerv_prime_spec(cast(ToolRegistry, reg), "qwen3.8-flash-next-gufo")
+    await jerv_prime_spec(cast(ToolRegistry, reg), "qwen4-35b-a3b-v35-gufo")
     # Only the on-request tools (jstream), which a real turn hides too until named, and
     # analyze_video, analyze_image and compare_images, which a model that watches video and
     # sees pictures itself does not get.

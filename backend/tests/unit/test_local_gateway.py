@@ -18,6 +18,7 @@ from jbrain.llm.local_gateway import (
     LocalGatewayError,
     _parse_running,
 )
+from tests.alt_gufo import FLASH_ID
 
 
 async def _resolved(value: set[str]) -> set[str]:
@@ -247,7 +248,7 @@ async def test_the_sweeper_fires_on_cache_GROWTH_before_the_interval_elapses(
     # Cache jumps a full GiB immediately; the 2 s interval is nowhere near elapsed.
     readings = iter([0.0, 0.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0])
     monkeypatch.setattr(host_metrics, "read_page_cache_gb", lambda: next(readings, 9.0))
-    model = local_catalog.get(local_catalog.GUFO_FLASH_NEXT_ID)
+    model = local_catalog.get(FLASH_ID)
     assert model is not None
     gw = LocalGatewayClient(
         "http://gw:8080/v1",
@@ -281,7 +282,7 @@ async def test_the_size_trigger_measures_growth_since_the_last_DROP_not_the_last
     # 0.4 GiB per poll: never a GiB in one step, past a GiB by the third.
     readings = iter([0.0, 0.4, 0.8, 1.2, 1.6, 2.0, 2.4, 2.8])
     monkeypatch.setattr(host_metrics, "read_page_cache_gb", lambda: next(readings, 3.0))
-    model = local_catalog.get(local_catalog.GUFO_FLASH_NEXT_ID)
+    model = local_catalog.get(FLASH_ID)
     assert model is not None
     gw = LocalGatewayClient(
         "http://gw:8080/v1",
@@ -311,7 +312,7 @@ async def test_the_load_fraction_counts_what_went_PAST_the_cache_not_what_sits_i
     async def on_progress(value: float) -> None:
         published.append(value)
 
-    model = local_catalog.get(local_catalog.GUFO_FLASH_NEXT_ID)
+    model = local_catalog.get(FLASH_ID)
     assert model is not None
     gw = LocalGatewayClient(
         "http://gw:8080/v1",
@@ -344,7 +345,7 @@ async def test_the_load_fraction_is_absent_when_the_catalog_cannot_size_the_mode
     async def on_progress(value: float) -> None:
         published.append(value)
 
-    model = local_catalog.get(local_catalog.GUFO_FLASH_NEXT_ID)
+    model = local_catalog.get(FLASH_ID)
     assert model is not None
     gw = LocalGatewayClient(
         "http://gw:8080/v1",
@@ -459,7 +460,7 @@ async def test_the_sweeper_is_a_no_op_without_a_weights_mount() -> None:
     gw = LocalGatewayClient(
         "http://gw:8080/v1", transport=httpx.MockTransport(lambda r: httpx.Response(200, json={}))
     )
-    model = local_catalog.get(local_catalog.GUFO_FLASH_NEXT_ID)
+    model = local_catalog.get(FLASH_ID)
     assert model is not None
     await asyncio.wait_for(gw._sweep_page_cache_during_load(model), timeout=1.0)
 
@@ -479,7 +480,7 @@ async def test_a_model_that_appears_without_us_gets_its_cache_dropped(
         "drop_weights_page_cache_except_mapped",
         lambda _d, mid: dropped.append(mid) or 1.0,
     )
-    model = local_catalog.get(local_catalog.GUFO_FLASH_NEXT_ID)
+    model = local_catalog.get(FLASH_ID)
     assert model is not None
     gw = LocalGatewayClient(
         "http://gw:8080/v1",
@@ -508,7 +509,7 @@ async def test_a_model_we_loaded_ourselves_is_not_dropped_twice(
         "drop_weights_page_cache_except_mapped",
         lambda _d, mid: dropped.append(mid) or 1.0,
     )
-    model = local_catalog.get(local_catalog.GUFO_FLASH_NEXT_ID)
+    model = local_catalog.get(FLASH_ID)
     assert model is not None
     gw = LocalGatewayClient(
         "http://gw:8080/v1",
@@ -611,16 +612,14 @@ async def test_a_config_reload_that_kills_a_bystander_is_recorded(
         transport=httpx.MockTransport(handle),
         config_regen=regen,
     )
-    await client.load("qwen3.8-flash-next-gufo")
+    await client.load("test-gufo-flash")
     evictions = [(subject, detail) for kind, subject, detail in recorded if kind == "model_unload"]
     assert [s for s, _ in evictions] == ["qwen4-35b-a3b-v35-gufo"], (
         f"the bystander's death went unrecorded: {recorded}"
     )
     # The reason has to NAME the load that caused it, by CATALOG id (what the operator sees in
     # the PWA), or the vitals row is as mysterious as the silence it replaced.
-    assert evictions[0][1] == (
-        f"the gateway reloaded to apply changed settings for {local_catalog.GUFO_FLASH_NEXT_ID}"
-    )
+    assert evictions[0][1] == (f"the gateway reloaded to apply changed settings for {FLASH_ID}")
 
 
 async def test_a_casualty_still_being_killed_is_recorded_as_one(
@@ -797,10 +796,10 @@ async def test_a_genuinely_unannounced_load_is_still_reported(
     )
     gw = _client(lambda r: httpx.Response(200, json={}))
     gw._models_dir = str(tmp_path)  # type: ignore[attr-defined]
-    gw._seen_resident = {"qwen3.8-flash-next-gufo"}  # type: ignore[attr-defined]
+    gw._seen_resident = {"test-gufo-flash"}  # type: ignore[attr-defined]
     gw._polled = True  # not this client's first poll  # type: ignore[attr-defined]
 
-    gw._drop_cache_for_unannounced({"qwen3.8-flash-next-gufo", "qwen4-35b-a3b-v35-gufo"})
+    gw._drop_cache_for_unannounced({"test-gufo-flash", "qwen4-35b-a3b-v35-gufo"})
     hits = [e for e in seen if e["event"] == "local_gateway.unannounced_load"]
     assert len(hits) == 1 and hits[0]["model"] == "qwen4-35b-a3b-v35-gufo"
     assert hits[0]["first_poll"] is False
@@ -1037,7 +1036,7 @@ class _RefusingLedger:
 
 
 def _catalog_model() -> local_catalog.LocalModel:
-    model = local_catalog.get(local_catalog.GUFO_FLASH_NEXT_ID)
+    model = local_catalog.get(FLASH_ID)
     assert model is not None
     return model
 
@@ -1150,7 +1149,7 @@ async def test_load_translates_a_hybrids_reasoning_like_a_real_turn() -> None:
         return httpx.Response(200, json={"choices": [{"message": {"content": ""}}]})
 
     await _client(handle).load(
-        "qwen3.8-flash-next-gufo", warm_system="PERSONA", warm_reasoning_effort="low"
+        "test-gufo-flash", warm_system="PERSONA", warm_reasoning_effort="low"
     )
     kwargs = body.get("chat_template_kwargs")
     assert isinstance(kwargs, dict) and kwargs["enable_thinking"] is True

@@ -11,6 +11,7 @@ from jbrain.llm import engine as engines
 from jbrain.llm import local_catalog
 from jbrain.llm.providers import active_local_override, provider_choices
 from jbrain.llm.router import PROVIDERS, _split_spec
+from tests.alt_gufo import FLASH_ID
 from tests.conftest import FAKE_SERVED_MODELS
 
 
@@ -80,9 +81,11 @@ def test_retired_ids_are_gone_from_the_catalog_but_flagged_for_uninstall() -> No
         "qwen3.5-4b",
         "qwen3.8-flash-next",
         "qwen4-35b-a3b",
-        # The 2026-12-30 cut: Qwen4 is the v3.5 build alone.
+        # The 2026-12-30 cut: Qwen4 is the v3.5 build alone, and Flash-Next goes.
         "qwen4-35b-a3b-q8e-gufo",
         "qwen4-35b-a3b-q8-gufo",
+        "qwen3.8-flash-next-gufo",
+        "qwen3.8-flash-next-q8e-gufo",
     )
     catalog_ids = {m.id for m in local_catalog.CATALOG}
     for rid in local_catalog.retired_ids():
@@ -123,16 +126,14 @@ def test_max_context_window_is_native_when_known_else_the_served_default() -> No
         else:
             assert m.max_context_window == m.context_window
     qwen4 = local_catalog.get(local_catalog.GUFO_QWEN4_ID)
-    flash = local_catalog.get(local_catalog.GUFO_FLASH_NEXT_ID)
+    flash = local_catalog.get(FLASH_ID)
     assert qwen4 is not None and qwen4.max_context_window == 1048576
     assert flash is not None and flash.max_context_window == 262144
 
 
 def test_selected_keeps_catalog_order_and_drops_unknown() -> None:
-    got = local_catalog.selected(
-        [local_catalog.GUFO_FLASH_NEXT_ID, "nope", local_catalog.GUFO_QWEN4_ID]
-    )
-    assert [m.id for m in got] == [local_catalog.GUFO_QWEN4_ID, local_catalog.GUFO_FLASH_NEXT_ID]
+    got = local_catalog.selected([FLASH_ID, "nope", local_catalog.GUFO_QWEN4_ID])
+    assert [m.id for m in got] == [local_catalog.GUFO_QWEN4_ID, FLASH_ID]
 
 
 def test_manifest_is_json_with_provisioning_fields() -> None:
@@ -155,8 +156,8 @@ def test_a_pooled_footprint_is_the_pool_not_the_window() -> None:
 
 
 def test_get_by_served_maps_served_name_to_catalog_entry() -> None:
-    m = local_catalog.get_by_served(local_catalog.GUFO_FLASH_NEXT_ID)
-    assert m is not None and m.id == local_catalog.GUFO_FLASH_NEXT_ID
+    m = local_catalog.get_by_served(FLASH_ID)
+    assert m is not None and m.id == FLASH_ID
     assert local_catalog.get_by_served("not-a-model") is None
 
 
@@ -174,7 +175,7 @@ def test_active_local_override_gates_reasoning_effort() -> None:
 
 
 def test_choices_add_selected_local_models_when_enabled() -> None:
-    q4, flash = local_catalog.GUFO_QWEN4_ID, local_catalog.GUFO_FLASH_NEXT_ID
+    q4, flash = local_catalog.GUFO_QWEN4_ID, FLASH_ID
     choices = provider_choices(_settings(local_llm_enabled=True, local_models=[q4, flash]))
     by_id = {c.id: c for c in choices}
     assert {q4, flash} <= set(by_id)
@@ -203,8 +204,8 @@ def test_qwen38_hybrids_publish_an_effort_level_map_and_older_hybrids_do_not() -
         # Qwen4 reads the same field (its own levels; QWEN4_EFFORT_LEVELS).
         "qwen4-35b-a3b-v35-gufo",
         # Flash-Next on Gufo keeps Flash-Next's own levels: the template is the same.
-        "qwen3.8-flash-next-gufo",
-        "qwen3.8-flash-next-q8e-gufo",
+        "test-gufo-flash",
+        "test-gufo-flash-q8e",
     }
     for model_id in mapped:
         model = local_catalog.get(model_id)

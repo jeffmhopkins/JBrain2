@@ -237,6 +237,14 @@ def pytest_xdist_make_scheduler(config: pytest.Config, log: Any) -> Any:
     return SplitScheduling(config, log)
 
 
+@pytest.fixture(autouse=True)
+def _flash_shaped_gufo_models(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two test-only Gufo entries shaped like the retired Flash-Next pair (`tests/alt_gufo.py`)."""
+    from tests import alt_gufo
+
+    alt_gufo.add(monkeypatch, *alt_gufo.flash_entries())
+
+
 @pytest.fixture
 def alt_gufo_model(monkeypatch: pytest.MonkeyPatch) -> "LocalModel":
     """A second Gufo catalog entry, not installed (`tests/alt_gufo.py`)."""

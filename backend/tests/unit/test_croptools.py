@@ -27,7 +27,7 @@ class _Row:
 
 
 class _Router:
-    def __init__(self, text: str = "[]", model: str = "qwen3.8-flash-next-gufo") -> None:
+    def __init__(self, text: str = "[]", model: str = "qwen4-35b-a3b-v35-gufo") -> None:
         self.text = text
         self.model = model
         self.calls: list[dict] = []

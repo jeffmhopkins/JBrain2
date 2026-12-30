@@ -20,6 +20,7 @@ from jbrain.llm.types import (
     UserMessage,
     replayed_steps,
 )
+from tests.alt_gufo import FLASH_ID, FLASH_POOL
 
 
 def test_flash_next_pool_shape() -> None:
@@ -70,7 +71,7 @@ def test_jerv_light_has_its_own_voice_role() -> None:
     for pool in (
         slot_roles.QWEN4_POOL,
         slot_roles.GUFO_QWEN4_POOL,
-        slot_roles.GUFO_FLASH_NEXT_POOL,
+        FLASH_POOL,
     ):
         assert pool.cap(SlotRole.VOICE) == 32_768
     got = admit(FLASH_NEXT_POOL, SlotRole.VOICE, prompt_tokens=6_000, max_tokens=1_000)
@@ -167,10 +168,10 @@ def test_estimate_charges_images_flat() -> None:
 
 
 def test_catalog_carries_the_pool_and_it_survives_the_manifest() -> None:
-    entry = local_catalog.get(local_catalog.GUFO_FLASH_NEXT_ID)
+    entry = local_catalog.get(FLASH_ID)
     assert entry is not None
-    assert entry.kv_pool is slot_roles.GUFO_FLASH_NEXT_POOL
-    assert entry.default_slots == slot_roles.GUFO_FLASH_NEXT_POOL.n_slots
+    assert entry.kv_pool is FLASH_POOL
+    assert entry.default_slots == FLASH_POOL.n_slots
     assert local_catalog.pool_of(entry.served_model) is entry.kv_pool
     assert pool_shape(asdict(entry)) == (262_144, 12)
 
@@ -222,7 +223,7 @@ def test_the_video_charge_adds_to_the_prompt_estimate() -> None:
     assert with_video - base == 8192
 
 
-FLASH = local_catalog.GUFO_FLASH_NEXT_ID
+FLASH = FLASH_ID
 
 
 def _replay_messages() -> list[LlmMessage]:
@@ -257,7 +258,7 @@ def test_prompt_chars_ignores_reasoning_a_model_is_not_sent() -> None:
 
 
 def test_only_catalog_models_replay_reasoning() -> None:
-    assert local_catalog.replays_reasoning("local", local_catalog.GUFO_FLASH_NEXT_ID)
+    assert local_catalog.replays_reasoning("local", FLASH_ID)
     assert local_catalog.replays_reasoning("local", local_catalog.GUFO_QWEN4_ID)
     assert not local_catalog.replays_reasoning("local", "not-in-the-catalog")
 

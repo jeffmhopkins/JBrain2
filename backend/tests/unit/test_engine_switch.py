@@ -48,12 +48,12 @@ from jbrain.llm.router import (
 )
 from jbrain.main import create_app
 from jbrain.workflow.scheduler import ScheduleWindow, nightly_window_reason
-from tests.alt_gufo import ALT_GUFO_ID
+from tests.alt_gufo import ALT_GUFO_ID, FLASH_ID
 from tests.unit.fakes import FakeAuthRepo, FakeLocalGateway, FakeSettingsStore
 from tests.unit.streamed import whole_answer
 from tests.unit.test_debug_flash_next import _Gateway, _Supervisor
 
-FN = local_catalog.GUFO_FLASH_NEXT_ID
+FN = FLASH_ID
 _DB = "postgresql+asyncpg://nobody@localhost:1/none"
 _FAST = Timings(
     drain_s=0.0, settle_s=0.0, memory_settle_s=0.0, poll_s=0.0, gate_wait_s=0.0, engine_cache_s=0.0

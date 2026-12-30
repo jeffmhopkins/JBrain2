@@ -920,8 +920,8 @@ twelve patches ported. Going back is a revert of this change.
   fewer tokens on the 128 (110,788 against 125,780) at 109 tok/s. The gain Unsloth claims for coding
   agents was not measured.
 - **The owner's box** serves `qwen4-35b-a3b-v35-gufo` from 2026-12-28. On 2026-12-30 it became the
-  only Qwen4 (owner: "reduce engines and models all to our current"): G2's build and the Q8 weights
-  are retired (`GUFO_ONLY_ENGINE_PLAN.md` §1), so the table above is the history of the choice.
+  only Gufo model (owner: "reduce engines and models all to our current"): G2's build, the Q8
+  weights and both Flash-Next builds are retired (`GUFO_ONLY_ENGINE_PLAN.md` §1), so the table above is the history of the choice.
 
 ## 6. Risks
 

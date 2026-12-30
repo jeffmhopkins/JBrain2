@@ -15,20 +15,24 @@ dropped, not carried: each measured or tuned an engine that no longer exists.
 
 ## 1. What remains
 
-One on-box LLM engine, Gufo, with these models:
+One on-box LLM engine, Gufo, with one model:
 
 | Model | Served name |
 |---|---|
 | Qwen4-35B-A3B, Unsloth's v3.5 Q4 + Q8 engram | `qwen4-35b-a3b-v35-gufo` (jcode's default) |
-| Qwen3.8-Flash-Next, Q4 | `qwen3.8-flash-next-gufo` |
-| Qwen3.8-Flash-Next, Q4 + Q8 engram | `qwen3.8-flash-next-q8e-gufo` |
 
 On 2026-12-30 the owner asked to "reduce engines and models all to our current": the box served
-the v3.5 build, so the older Qwen4 Q4 (`qwen4-35b-a3b-q8e-gufo`) and the Q8 weights
-(`qwen4-35b-a3b-q8-gufo`) joined `RETIRED_IDS`. The next update prunes their weights and, with
-every removed model's, its folder of Gufo's prompt cache (`<gufo_cache>/prompt/<id>`, up to
-32 GiB each; `deploy/local-models-sync.sh` step 7b'). Tests that need a second Gufo entry add
-one (`backend/tests/alt_gufo.py`).
+the v3.5 build, so the older Qwen4 Q4 (`qwen4-35b-a3b-q8e-gufo`), the Q8 weights
+(`qwen4-35b-a3b-q8-gufo`) and both Flash-Next builds (`qwen3.8-flash-next-gufo`,
+`qwen3.8-flash-next-q8e-gufo`, neither installed) joined `RETIRED_IDS`. The next update prunes
+their weights, and every folder of Gufo's prompt cache whose model is not kept
+(`<gufo_cache>/prompt/<id>`, up to 32 GiB each; `deploy/local-models-sync.sh` step 7b').
+
+The engine's model choice, the install queues and residency still handle more than one Gufo
+entry. Their unit tests run against test-only entries (`backend/tests/alt_gufo.py`): a pair
+shaped like the retired Flash-Next builds, present in every unit test, and a Qwen4 copy that a
+test asks for (`alt_gufo_model`). The Gufo patches written for Flash-Next's shape
+(`deploy/patches/gufo/0006-flash-next-options.patch` among them) stay with the engine build.
 
 `qwen4-35b-a3b-q8e` stays in the catalog only as the hidden weights base that Gufo's Qwen4
 reads through `weights_from`. It cannot be selected or served. It is installed and kept only

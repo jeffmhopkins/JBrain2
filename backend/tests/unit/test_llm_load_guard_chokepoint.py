@@ -359,7 +359,7 @@ async def test_the_preflight_reserves_for_the_served_window_not_the_catalog_defa
     guard blind to the override it once reserved 1.8x light for a widened model, on the one
     code path whose stated job is refusing a load rather than freezing the host. KV is linear
     in the window, so the error grows with every widening the operator makes."""
-    model = local_catalog.get("qwen3.8-flash-next-gufo")
+    model = local_catalog.get("test-gufo-flash")
     assert model is not None
     wide = 524_288
     assert model.context_window < wide  # the premise: the box serves wider than the catalog
@@ -394,7 +394,7 @@ async def test_an_unreadable_override_falls_back_instead_of_blocking_the_load() 
     The fallback is the catalog window — which under-reserves rather than over-reserves, so the
     load WATCHDOG is what covers the gap. That trade is deliberate: a guard that hard-fails
     when the settings table blinks would take the box's models offline for a transient."""
-    model = local_catalog.get("qwen3.8-flash-next-gufo")
+    model = local_catalog.get("test-gufo-flash")
     assert model is not None
 
     async def boom() -> Mapping[str, int]:
@@ -975,7 +975,7 @@ async def test_a_load_refused_only_by_stale_page_cache_drops_it_and_loads(
     )
     await gateway.load(model.served_model)
     assert f"{model.id}:weights" in host.dropped  # its own residue, before admission
-    assert "qwen3.8-flash-next-gufo:weights" in host.dropped  # a departed model's whole file too
+    assert "test-gufo-flash:weights" in host.dropped  # a departed model's whole file too
     assert host.stale_gb == 0.0
 
 
@@ -986,7 +986,7 @@ async def test_the_admission_relief_spares_every_resident_model(
 ) -> None:
     """A resident model's cache may be its working set (Flash-Next serves its engram from it),
     so the pre-admission sweep leaves it alone — only what nothing is serving goes."""
-    resident = local_catalog.get("qwen3.8-flash-next-gufo")
+    resident = local_catalog.get("test-gufo-flash")
     assert resident is not None
     host = _CachedHost(monkeypatch, stale_gb=100.0, frees=False)
     gateway = LocalGatewayClient(

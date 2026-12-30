@@ -246,10 +246,8 @@ console, instead of needing a catalog edit, a release and an Ops → Update per 
 
   On a Gufo entry the value is its shared pool's size, kept per entry and settable before a
   switch: on Qwen4 (`qwen4-35b-a3b-v35-gufo`) `1048576`,
-  `1572864` or `2097152` (the default), with the per-request context 1M whatever the pool; on
-  the Flash-Next ones (`qwen3.8-flash-next-gufo`, `qwen3.8-flash-next-q8e-gufo`) `262144` (the
-  default), `393216` or `524288`, with a 262,144 context. An unsaved pool is priced at its
-  default. `POST /llm/engine` with `"engine": "gufo", "model": "<id>"` serves another Gufo entry.
+  `1572864` or `2097152` (the default), with the per-request context 1M whatever the pool. An
+  unsaved pool is priced at its default. `POST /llm/engine` with `"engine": "gufo", "model": "<id>"` serves another Gufo entry.
 - `POST` / `DELETE /api/debug/llm/local-models/{id}/install` and `…/uninstall` — On-box
   models' **Install** and **Uninstall** and their cancels, the PWA's own queue writes and
   refusals (404 unknown id, 409 already installed, no disk room, or a base another entry still

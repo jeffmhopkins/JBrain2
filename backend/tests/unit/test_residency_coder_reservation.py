@@ -27,10 +27,10 @@ from jbrain.llm.admission import (
 )
 from jbrain.llm.ledger import Charge
 from jbrain.llm.residency import ResidencyCoordinator, ResidencyError, ResidencyWiring
-from tests.alt_gufo import ALT_GUFO_ID
+from tests.alt_gufo import ALT_GUFO_ID, FLASH_ID
 from tests.unit.fakes import FakeLocalGateway
 
-FLASH = local_catalog.GUFO_FLASH_NEXT_ID
+FLASH = FLASH_ID
 SMALL = local_catalog.GUFO_QWEN4_ID
 NAME = "coder:abcdefghijk"
 

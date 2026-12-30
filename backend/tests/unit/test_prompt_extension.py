@@ -34,7 +34,7 @@ from jbrain.llm import (
 )
 from jbrain.llm.openai_compat import OpenAiCompatClient
 
-FLASH = "qwen3.8-flash-next-gufo"
+FLASH = "test-gufo-flash"
 OWNER = SessionContext(principal_kind="owner")
 
 
