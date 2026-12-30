@@ -296,12 +296,11 @@ async def generate(
 
     async def run() -> None:
         entered = False
+        spec = _model_spec(body.model)
         try:
-            entered = True
             with live_parts.watching(job.heard):
-                drawn = await draw(
-                    llm, body.words, base=base, model=_model_spec(body.model), claimed=True
-                )
+                entered = True
+                drawn = await draw(llm, body.words, base=base, model=spec, claimed=True)
             job.puppet = _stored(await repo.add_draft(ctx, drawn, body.words))
             job.status = "done"
         except (DrawError, PuppetLimit) as e:

@@ -160,7 +160,8 @@ export function PuppetsScreen() {
       job = await api.puppetGenerate(trimmed);
     } catch (err) {
       if (alive.current) {
-        setDrawing(false);
+        // A refusal while another drawing is being watched leaves that one busy.
+        if (!following.current) setDrawing(false);
         setError(errorText(err, "The box couldn't start a drawing."));
       }
       return;
