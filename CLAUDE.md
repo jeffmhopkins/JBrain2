@@ -86,3 +86,7 @@ they disagree the code and docs here are fixed to match it.
     `CancelledError`, a merged migration). `python3 scripts/american_spelling.py` runs in
     the `docs` CI job and fails on a British spelling; `--fix` rewrites them. See
     `docs/reference/DEVELOPMENT.md` "Spelling".
+14. **Model text streams for real, end to end.** What a screen shows of an answer or a thinking
+    trace while it is written comes as deltas over a held-open stream, never a polled snapshot,
+    client-paced tails, or a poll fallback (owner, 2026-12-30). `test_real_streaming.py`
+    enforces it. See `docs/reference/DEVELOPMENT.md` rule 4.
