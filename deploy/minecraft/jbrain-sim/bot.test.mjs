@@ -1655,6 +1655,14 @@ test("hole_up cut short mid-dig carries on down the same shaft", () => {
   assert.deepEqual(feetAt(bot), [0, 61, 0], JSON.stringify(of("h2").map(strip)));
 });
 
+test("hole_up that can't dig its first block leaves no hole behind", () => {
+  const bot = holeUp();
+  // The game won't break the top block: still on the ground when it gives up.
+  bot.breakBlock = () => {};
+  sim.advance(R.BREAK_MAX_TICKS + 4 * R.LOOP_TICKS);
+  assert.deepEqual([final("h").status, final("h").why, final("h").hole], ["failed", "a block wouldn't break", false]);
+});
+
 test("hole_up refuses over a cave, without a block to cover it, or with no points sent", () => {
   let bot = spawn();
   sim.overworld.solidGround = true;

@@ -722,6 +722,12 @@ const holeUpTask = (b, tick) => {
     // gets it out of, as a new one from down there finds no side open.
     hole = { plan, dim: b.dimension.id };
   }
+  // Still on the ground over the shaft's top when the dig ends: not down a hole, so the
+  // routine goes back to the bed rather than send this again to fail the same way.
+  const unstarted = (b) => {
+    if (s.phase !== "dig" && s.phase !== "sink") return;
+    if (Math.floor(b.location.y + 0.01) > plan.cover.y) hole = undefined;
+  };
   const deadline = tick + R.HOLE_MAX_TICKS + R.homeTicks(8);
   const s = { phase, tried: false, waitUntil: tick + R.HOLE_MAX_TICKS };
   let cur = null;
@@ -820,16 +826,19 @@ const holeUpTask = (b, tick) => {
   return {
     kind: "hole_up",
     step(b, tick) {
-      if (tick >= deadline) return ["failed", { why: "out of time in the hole" }];
-      const out = steps[s.phase](b, tick);
-      if (out) out[1] = { ...out[1], hole: Boolean(hole) };
+      const out = tick >= deadline ? ["failed", { why: "out of time in the hole" }] : steps[s.phase](b, tick);
+      if (out) {
+        unstarted(b);
+        out[1] = { ...out[1], hole: Boolean(hole) };
+      }
       return out;
     },
     cancel(b) {
       b.stopBreakingBlock?.();
       b.stopMoving();
     },
-    cut() {
+    cut(b) {
+      unstarted(b);
       return { hole: Boolean(hole) };
     },
   };
