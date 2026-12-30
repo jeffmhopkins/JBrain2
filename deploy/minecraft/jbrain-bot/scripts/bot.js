@@ -1828,16 +1828,20 @@ const sealedIn = (b) => {
   return Math.floor(p.x) === bottom.x && Math.floor(p.z) === bottom.z && Math.floor(p.y + 0.01) === bottom.y && !R.passable(b.dimension.getBlock(cover)?.typeId);
 };
 
-/** Rock over the bot's head: a mine, a cave, its hole. Not a tree's canopy, under which a
- * way off is open. */
+/** Rock just over the bot's head (a mine, a cave, its hole): the few blocks above it,
+ * not the column's top, which a forest's canopy or a house's roof would answer. */
 const underground = (b) => {
   try {
     const p = b.location;
-    const top = b.dimension.getTopmostBlock({ x: p.x, z: p.z });
-    return Boolean(top) && top.location.y > Math.floor(p.y + 0.01) + 1 && !/(leaves|log|wood)$/.test(top.typeId ?? "");
+    const head = Math.floor(p.y + 0.01) + 2;
+    for (let dy = 0; dy < R.ROCK_ABOVE; dy++) {
+      const id = b.dimension.getBlock({ x: Math.floor(p.x), y: head + dy, z: Math.floor(p.z) })?.typeId;
+      if (R.isRock(id)) return true;
+    }
   } catch {
-    return false;
+    // An unloaded block reads as open sky: the fight rules as above ground.
   }
+  return false;
 };
 
 const reflexes = (b, tick) => {
@@ -1870,7 +1874,8 @@ const reflexes = (b, tick) => {
     hurt,
     health: healthOf(b),
     armed: Boolean(R.bestWeapon(slots(b))),
-    underground: underground(b),
+    // Only read when something hurt it: three block reads every step otherwise.
+    underground: Boolean(hurt) && underground(b),
     fightingCreeper: Boolean(task?.creeper),
     quiet: new Set(Object.keys(reflexQuietUntil).filter((k) => tick < reflexQuietUntil[k])),
   });

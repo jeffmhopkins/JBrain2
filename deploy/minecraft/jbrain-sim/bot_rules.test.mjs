@@ -557,6 +557,12 @@ test("the best weapon is a sword, the best tier first, then an axe", () => {
   assert.deepEqual(r.bestMelee(items("stone_axe", "iron_pickaxe")), { slot: 0, kind: "axe" });
   assert.deepEqual(r.bestMelee(items("iron_shovel", "wooden_pickaxe", "stone_pickaxe")), { slot: 2, kind: "pickaxe" });
   assert.equal(r.bestMelee(items("dirt")), undefined);
+  for (const id of ["minecraft:stone", "minecraft:deepslate", "minecraft:iron_ore", "minecraft:deepslate_coal_ore", "minecraft:dirt", "minecraft:cobblestone", "minecraft:tuff"]) {
+    assert.equal(r.isRock(id), true, id);
+  }
+  for (const id of ["minecraft:oak_leaves", "minecraft:oak_planks", "minecraft:glass", "minecraft:snow_layer", "minecraft:stone_bricks", "minecraft:water", undefined]) {
+    assert.equal(r.isRock(id), false, String(id));
+  }
   assert.deepEqual(r.bestWeapon(items("wooden_sword", "stone_sword")), { slot: 1, kind: "sword" });
   assert.deepEqual(r.bestWeapon(items("dirt", "wooden_axe", "iron_axe")), { slot: 2, kind: "axe" });
   assert.equal(r.bestWeapon(items("dirt", "stone_pickaxe")), undefined);

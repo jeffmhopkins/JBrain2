@@ -1252,6 +1252,12 @@ export const bestWeapon = (items) => {
   return best && { slot: best.slot, kind: best.kind };
 };
 
+// How far over the bot's head rock counts as underground, and what rock is: the natural
+// ground a mine is cut in, never a roof, glass, a canopy or snow.
+export const ROCK_ABOVE = 3;
+const ROCK = /(^|_)(stone|cobblestone|deepslate|dirt|gravel|tuff|granite|diorite|andesite|calcite|clay|sandstone|netherrack|basalt|blackstone|ore)$/;
+export const isRock = (id) => typeof id === "string" && ROCK.test(bare(id)) && !/(brick|slab|stairs|wall|button|pressure_plate)/.test(id);
+
 /** What a fight holds: a weapon, else a pickaxe or shovel (a stone pickaxe hits for 3 to a
  * hand's 1), best tier first. */
 export const bestMelee = (items) => {
