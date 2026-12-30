@@ -135,7 +135,7 @@ CUT_FAR = 90
 CUT_FAR_DULL = 60
 CUT_DULL = 80
 # How far into the character the rim the screen colored reaches, in pixels across.
-DESPILL_REACH = 15
+DESPILL_REACH = 21
 CUT_SHARE = (0.15, 0.92)
 CUT_SMOOTH = 9
 CUT_INSET = 3.0
