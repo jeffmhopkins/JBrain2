@@ -46,6 +46,7 @@ import {
   VideoIcon,
 } from "../components/icons";
 import { ScanSteps, foundSoFar, nowLine, stepsFor } from "./CardScanSteps";
+import { shownStep, useScanLive } from "./cardsLive";
 import "./cards.css";
 
 // Quick enough that the scan's thinking reads as it is written; the box stores it about once a
@@ -622,6 +623,7 @@ function StackView({
 
   // Polled while the box is working on it: the whole stack, or one card read again.
   const scanning = stack?.status === "scanning" || !!stack?.cards.some((c) => readingNow(c));
+  const scanLive = useScanLive(stackId, stack?.status === "scanning");
   useEffect(() => {
     if (!scanning) return;
     const t = setInterval(() => void load(), POLL_MS);
@@ -751,7 +753,7 @@ function StackView({
             </p>
           )}
           {trace.length > 0 ? (
-            <ScanSteps steps={trace} live />
+            <ScanSteps steps={trace} live thinking={(i) => shownStep(scanLive.steps.get(i))} />
           ) : (
             <p className="cv-muted">
               A short clip takes a minute or two. Each step shows here as the box takes it.

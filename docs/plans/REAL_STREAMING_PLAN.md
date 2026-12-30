@@ -1,6 +1,6 @@
 # Real streaming everywhere: no chunked path for model text
 
-> **Status:** In progress · **Last verified:** 2026-12-30 · **Waves:** S1✅ S2✅ S3✅ S4◻️ S5◻️
+> **Status:** In progress · **Last verified:** 2026-12-30 · **Waves:** S1✅ S2✅ S3✅ S4✅ S5◻️
 
 The owner, 2026-12-30, watching the Puppets *Thinking* box fill in lumps: *"Reasoning traces
 need real streaming"* and *"I thought we make it a rule to always use real streaming. Can we
@@ -43,7 +43,7 @@ imports and named helpers, so a review still asks the rule's question of any new
 | Surface | How it reaches the screen now | Wave |
 |---|---|---|
 | Puppets *Thinking* (`api/puppets.py`, `PuppetsScreen.tsx`) | SSE since PR 3199 (the Puppets thread); polled every 1.5 s before | done |
-| Card scan trace (`cards/trace.py`) | written to the stack row, polled | S4 |
+| Card scan trace (`cards/trace.py`) | written to the stack row and polled, until S4 | S4 ✅ |
 | Briefing writer preview (`agent/daily_briefing.py`, `DeepResearchProgress.tsx`) | thinking tail every 0.5 s on `tool_progress`, stitched, until S3 | S3 ✅ |
 | Meal estimate (`food/live.py`, `food/mealLive.ts`) | real stream; the stored account polled every 2 s under it until S2 | S2 ✅ |
 | A note's pass (`useNoteSession.ts`) and the vitals peek of a helper or task (`vitalsTurnPeek.tsx`) | worker-run turn, transcript re-read every 2 to 5 s | S5 |
@@ -70,12 +70,13 @@ screen.
   each running tool's progress the same way, so the deltas after its offset add onto it;
   text the 50 ms window holds goes out when the window closes, not with the next chunk. `useStitchedTail` stays for Ops → Update's log tail alone, and the thinking box's
   window moved to `agent/tailWindow.ts`.
-- **S4 ◻️ One live hub, and the card scan trace on it.** `food/live.py` becomes
-  `jbrain/live_text.py`: one NOTIFY channel and one LISTEN in the api, keyed by a topic
-  (`food:<meal>`, `cards:<stack>`, `turn:<run>`), with offsets in UTF-16 units and the hub's
-  recent slices replayed to a late subscriber. Each surface's route reads its row under the
-  caller's own RLS scope before it subscribes, as the meal route does. `ScanTrace` publishes each step's thinking to
-  `cards:<stack>`; the stack row keeps the finished trace.
+- **S4 ✅ The card scan trace on the hub.** `food/live.py`'s hub now serves any key: a
+  subscription ending in `:` hears every key under it, `recent_under` replays them, and it
+  remembers 64 keys. `ScanTrace` publishes each step's thinking under `cards:<stack>:<step>`
+  (`cards/live.py`, a run per scan), `GET /api/cards/stacks/{id}/live` streams it after
+  reading the stack under the caller's scope, and the screen shows a running step's thinking
+  from the stream alone. Moving the hub to its own module waits for S5, its third user.
+  The stack row keeps the finished trace.
 - **S5 ◻️ Worker turns on the hub.** A turn the worker runs (a note's pass, a task, a helper)
   publishes its chat events to `turn:<run>`, and the run-stream route follows it there, so the
   note surface and the vitals peek follow one stream as a chat turn does. The router publishes

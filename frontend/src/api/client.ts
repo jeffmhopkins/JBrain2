@@ -4111,6 +4111,13 @@ export interface CardStack {
 
 /** One thing a card scan did: pull stills from a clip, read a frame, zoom in on a number, look a
  *  card up, or its last word. `cards` names the cards it was about ("name number"). */
+/** A frame of a scan's live stream: a slice of one step's thinking at its offset (UTF-16 units),
+ *  `end` once the scan stops, `unavailable` when the box has no feed right now. */
+export type CardLiveEvent =
+  | { type: "delta"; step: number; run: number; offset: number; text: string }
+  | { type: "end" }
+  | { type: "unavailable" };
+
 export interface TraceStep {
   kind: "frames" | "read" | "zoom" | "match" | "graded" | "done" | "stopped" | string;
   title: string;
@@ -11445,6 +11452,17 @@ export const api = {
   async cardStacks(): Promise<CardStack[]> {
     const response = await request("/api/cards/stacks");
     return (await response.json()) as CardStack[];
+  },
+
+  /** A running scan's thinking as the box writes it, a delta per slice (REAL_STREAMING_PLAN S4). */
+  async *cardStackLive(id: string, signal?: AbortSignal): AsyncGenerator<CardLiveEvent> {
+    const response = await request(`/api/cards/stacks/${encodeURIComponent(id)}/live`, {
+      ...(signal ? { signal } : {}),
+    });
+    if (!response.body) return;
+    for await (const event of parseChatStream(response.body, { idleMs: LIVE_TURN_IDLE_MS })) {
+      yield event as unknown as CardLiveEvent;
+    }
   },
 
   async cardStack(id: string): Promise<CardStack> {

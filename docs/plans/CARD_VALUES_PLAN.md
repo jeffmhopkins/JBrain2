@@ -1,6 +1,6 @@
 # Card values: a video of a card stack in, a valued showcase page out
 
-> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** W1✅ W2✅ W3✅ W3b✅ W3c✅ W3d✅ W4◻️
+> **Status:** In progress · **Last verified:** 2026-12-30 · **Waves:** W1✅ W2✅ W3✅ W3b✅ W3c✅ W3d✅ W4◻️
 
 The owner, 2026-12-28: their wife collects Pokémon cards. On Dec 21 they valued 17 cards in a
 Jerv chat ("Trading Card Valuation"): a photo per card, a web search per price, a 16:9
@@ -113,6 +113,12 @@ reads ─flatten─▶ card crops ─unsure number? enlarged strip re-read─▶
   has its thinking open; after the scan it folds into **How the box read them**, and a card's
   sheet shows **How it read this card**, its own steps only. The first real scan (one photo,
   Wattrel 040/103 from Delta Reign, NM, $0.13) took 70 seconds, almost all of it the one read.
+  Since REAL_STREAMING_PLAN S4 (owner, 2026-12-30: "disallow the chunked path") a running
+  step's thinking reaches the screen live, not through the stored list: the job publishes
+  each step's thinking through `food.live`'s NOTIFY hub under `cards:<stack>:<step>`
+  (`cards/live.py`), `GET /api/cards/stacks/{id}/live` streams it, and the screen
+  (`screens/cardsLive.ts`) shows it in the open step, while the stack's poll still brings the
+  steps, titles and states, and the stored thinking once a step is done.
 - **W3c ✅ editing a stack** (owner, 2026-12-28: "a way to add cards to a stack, and combine
   stacks, see source pictures, replace source and rerun by card", and to delete cards he no
   longer has). Migration 0414. **Add cards** appends clips or photos to a stack and scans just
