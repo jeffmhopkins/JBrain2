@@ -211,9 +211,10 @@ def decide(obs: dict[str, Any], st: State, *, winding_down: bool = False) -> Ste
     if st.in_hole:
         return Step("hole_up")
     if obs.get("running"):
-        # A reflex has the body (a flee, a fight): where it ends up is unknown till done,
-        # and a step judged from here (a chest in reach) would fail there.
-        return Step("wait", why=f"a reflex is running ({obs['running']})")
+        # A reflex has the body (a flee, a fight), or a verb a lost answer left running:
+        # where it ends up is unknown till done, and a step judged from here (a chest in
+        # reach) would fail there.
+        return Step("wait", why=f"the bot is busy ({obs['running']})")
     home = (obs.get("home") or {}).get("bed")
     if not isinstance(home, list) or len(home) != 3:
         return Step("stop", why="the bot has no home: place it a bed first")
@@ -270,6 +271,12 @@ def decide(obs: dict[str, Any], st: State, *, winding_down: bool = False) -> Ste
                 why=BACK_TO_MINE,
             )
         ore = st.ores[0]
+        if not _trip_fits(tick, back, ore.get("at")):
+            # Out and back by dusk or not at all: kept for the morning, whose first step
+            # walks back to this mine's start.
+            if not at_home:
+                return go_home
+            return Step("wait", why="too late in the day for an ore trip")
         return Step("mine_to", dict(ore["at"]))
     if mine_length(tick, max(0, min(STAIRS_MAX, int(pos["y"]) - MINE_Y))) < MINE_LENGTH_MIN:
         # Judged before the walk to the site: a mine too late to start is no reason to go.
@@ -303,8 +310,29 @@ def mine_length(tick: int, down: int) -> int:
     longest, to MINE_LENGTH, whose moves (each tunnel block with its share of branches,
     out and back) fit before dusk."""
     per_block = 1 + 2 * BRANCH_LEN / BRANCH_EVERY
-    left = (DUSK - tick % DAY_TICKS) / MINE_MOVE_TICKS - down
+    left = _before_dusk(tick) / MINE_MOVE_TICKS - down
     return max(0, min(MINE_LENGTH, int(left / per_block)))
+
+
+def _before_dusk(tick: int) -> int:
+    """Ticks to the coming dusk. The day phase starts before midnight's wrap (dawn), so
+    a time past dusk is the morning before it."""
+    t = tick % DAY_TICKS
+    if t >= DUSK:
+        t -= DAY_TICKS
+    return DUSK - t
+
+
+def _trip_fits(tick: int, start: dict[str, Any] | None, at: Any) -> bool:
+    """Whether a mine_to from `start` to `at` (its stair down and tunnel across, then the
+    same way back) is done by dusk."""
+    if start is None or not isinstance(at, dict):
+        return True
+    down = max(0, int(start["y"]) - int(at.get("y", start["y"])))
+    across = abs(int(at.get("x", start["x"])) - int(start["x"])) + abs(
+        int(at.get("z", start["z"])) - int(start["z"])
+    )
+    return 2 * (down + across) * MINE_MOVE_TICKS <= _before_dusk(tick)
 
 
 def _reachable(start: dict[str, Any] | None, at: Any) -> bool:
