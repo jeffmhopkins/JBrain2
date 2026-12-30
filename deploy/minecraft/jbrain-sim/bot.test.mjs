@@ -869,7 +869,7 @@ test("a death ends the verb and blocks the next one, and respawn brings no copy 
   send({ op: "go_to", id: "g2", to: { x: 1, z: 0 } });
   assert.equal(last().why, "the bot is dead: respawn it first");
   send({ op: "respawn", id: "r" });
-  assert.deepEqual(strip(last()), { ev: "bot", id: "r", status: "done", died_at: { x: 5, y: 64, z: 1 }, restored: 0 });
+  assert.deepEqual(strip(last()), { ev: "bot", id: "r", status: "done", died_at: { x: 5, y: 64, z: 1 }, restored: 0, drops: 0 });
   sim.flush();
   assert.equal(bot.respawned, 1);
   assert.equal(bot.inventory.getItem(0), undefined);
@@ -1602,6 +1602,94 @@ test("a mine that ends on its own, or a new body, leaves no way out", () => {
   spawn();
   send({ op: "leave_mine", id: "l2" });
   assert.equal(final("l2").status, "failed");
+});
+
+// §B2b: back to where it died for its own things.
+const holds = (bot, id) => {
+  for (let i = 0; i < bot.inventory.size; i++) if (bot.inventory.getItem(i)?.typeId === id) return true;
+  return false;
+};
+
+test("recover walks back to where it died and picks up only its own things", () => {
+  const bot = spawn();
+  bot.inventory.setItem(0, new ItemStack("minecraft:stone_pickaxe", 1));
+  bot.inventory.setItem(1, new ItemStack("minecraft:cobblestone", 20));
+  loops(1);
+  send({ op: "recover", id: "r0" });
+  assert.equal(final("r0").why, "nothing of its own to pick up");
+  bot.location = { x: 12, y: 64, z: 3 };
+  sim.die(bot);
+  bot.inventory.setItem(0, undefined);
+  bot.inventory.setItem(1, undefined);
+  const d = sim.overworld;
+  d.dropItem(new ItemStack("minecraft:stone_pickaxe", 1), { x: 12.5, y: 64, z: 4 });
+  d.dropItem(new ItemStack("minecraft:cobblestone", 20), { x: 11, y: 64, z: 2 });
+  // Not a kind it had, and too far off to be its: another's, left lying.
+  d.dropItem(new ItemStack("minecraft:diamond", 3), { x: 15.5, y: 64, z: 3 });
+  d.dropItem(new ItemStack("minecraft:cobblestone", 5), { x: 30, y: 64, z: 3 });
+  send({ op: "respawn", id: "rs" });
+  assert.equal(final("rs").drops, 2);
+  sim.flush();
+  bot.auto = true;
+  send({ op: "recover", id: "r" });
+  for (let i = 0; i < 40 && !final("r"); i++) loops(1);
+  const { at: _at, ...got } = strip(final("r"));
+  assert.deepEqual(got, { ev: "bot", id: "r", status: "done", outcome: "picked up", recovered: 2, lying: 0 });
+  assert.ok(holds(bot, "minecraft:stone_pickaxe") && holds(bot, "minecraft:cobblestone"));
+  const left = d.entities.filter((e) => e.id === "minecraft:item").map((e) => e.item.typeId).sort();
+  assert.deepEqual(left, ["minecraft:cobblestone", "minecraft:diamond"]);
+  send({ op: "recover", id: "r2" });
+  assert.equal(final("r2").why, "nothing of its own to pick up");
+});
+
+test("killed on a walk, recover walks to its things, never down an older mine's way", () => {
+  const bot = mine({ length: 6 });
+  for (let i = 0; i < 80 && bot.location.y > 62.5; i++) loops(1);
+  send({ op: "stop", id: "st" });
+  assert.equal(final("m").way_out, true);
+  bot.inventory.setItem(0, new ItemStack("minecraft:stone_pickaxe", 1));
+  bot.location = { x: 20, y: 64, z: 0 };
+  loops(1);
+  send({ op: "go_to", id: "g", to: { x: 40, z: 0 } });
+  sim.die(bot);
+  bot.inventory.setItem(0, undefined);
+  sim.overworld.dropItem(new ItemStack("minecraft:stone_pickaxe", 1), { x: 20.5, y: 64, z: 0.5 });
+  send({ op: "respawn", id: "rs" });
+  sim.flush();
+  bot.auto = true;
+  send({ op: "recover", id: "r" });
+  for (let i = 0; i < 40 && !final("r"); i++) loops(1);
+  const got = final("r");
+  assert.equal(got.status, "done", JSON.stringify(got));
+  assert.equal(got.way_out, undefined);
+  assert.equal(bot.location.y, 64);
+});
+
+test("killed down a mine, recover goes back in by the mine's own way and keeps it for leave_mine", () => {
+  const bot = mine({ length: 6 });
+  bot.inventory.setItem(0, new ItemStack("minecraft:stone_pickaxe", 1));
+  for (let i = 0; i < 80 && bot.location.y > 62.5; i++) loops(1);
+  loops(2);
+  const deep = { ...bot.location };
+  sim.die(bot);
+  assert.equal(final("m").why, "the bot died");
+  bot.inventory.setItem(0, undefined);
+  sim.overworld.dropItem(new ItemStack("minecraft:stone_pickaxe", 1), { ...deep });
+  send({ op: "respawn", id: "rs" });
+  // The pickaxe, and what the dig had picked up and dropped with it.
+  const lying = final("rs").drops;
+  assert.ok(lying >= 1);
+  sim.flush();
+  bot.auto = true;
+  send({ op: "recover", id: "r" });
+  for (let i = 0; i < 80 && !final("r"); i++) loops(1);
+  const got = final("r");
+  assert.deepEqual([got.status, got.recovered, got.way_out], ["done", lying, true], JSON.stringify(got));
+  assert.ok(bot.location.y < 64, JSON.stringify(bot.location));
+  assert.ok(holds(bot, "minecraft:stone_pickaxe"));
+  send({ op: "leave_mine", id: "out" });
+  for (let i = 0; i < 80 && !final("out"); i++) loops(1);
+  assert.equal(final("out").outcome, "out", JSON.stringify(final("out")));
 });
 
 // §B2b: a night out of bed in a covered hole.

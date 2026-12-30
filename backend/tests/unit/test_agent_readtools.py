@@ -2175,11 +2175,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v11: find the feed, not the page, and a new address is tried before the save
         # (WIDGET_HELPERS_PLAN.md W1); v12: schedule and unschedule (W2); v13: research (W2b);
         # v14: research_off replaces research "none", and a helper keeps off library copies;
-        # v15: fixed mode for health, finance and location widgets (W3).
+        # v15: fixed mode for health, finance and location widgets (W3);
+        # v16: library copies carry a helper's research (W3b).
         "widget.tool": (
             "widget",
-            15,
-            "8491bb5a32bdb4a08b29137a87a3cc9e35d7a916325ca65f4591ab551d69f1cc",
+            16,
+            "4deac2cf2ad6975a9df171fce478b991fe2db0020e388180f29bbdd3c34a1146",
         ),
         # v11: the one figure tool (FIGURE_TOOL_PLAN F2): it absorbed render_html (a page,
         # flowing or fixed, of id'd html components and marks) and show_canvas (`show`),

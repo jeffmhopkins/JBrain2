@@ -20,6 +20,7 @@ from pydantic import BaseModel
 
 from jbrain.agent import widget_shares
 from jbrain.api.client_ip import client_ip
+from jbrain.api.widget_library import ResearchLabelOut, research_label
 from jbrain.locations.ratelimit import TokenBucket
 
 if TYPE_CHECKING:
@@ -57,6 +58,8 @@ class SharedWidgetOut(BaseModel):
     has_picture: bool
     drawn_at: datetime | None
     width: int
+    # The research its picture may draw, labeled by the box from the snapshot.
+    research: ResearchLabelOut | None = None
 
 
 def _allow(request: Request, bucket: TokenBucket) -> None:
@@ -92,6 +95,7 @@ def _out(item: LibraryItem | None, response: Response) -> SharedWidgetOut:
         has_picture=item.preview_sha256 is not None,
         drawn_at=item.preview_at,
         width=item.width,
+        research=research_label(item),
     )
 
 

@@ -68,4 +68,15 @@ describe("WidgetShareApp", () => {
     expect(await screen.findByRole("img")).toBeInTheDocument();
     await vi.waitFor(() => expect(screen.getByText(/Drawn/)).toBeInTheDocument());
   });
+
+  it("labels the research its picture draws, in the box's words", async () => {
+    const helped: SharedWidget = {
+      ...OLD,
+      research: { hosts: ["reuters.com"], at: "2026-12-29T15:02:00Z", stopped: false },
+    };
+    vi.spyOn(api, "widgetShareView").mockResolvedValue(helped);
+    vi.spyOn(api, "redrawWidgetShare").mockResolvedValue(helped);
+    render(<WidgetShareApp />);
+    expect(await screen.findByText(/^Research · reuters\.com · /)).toBeInTheDocument();
+  });
 });

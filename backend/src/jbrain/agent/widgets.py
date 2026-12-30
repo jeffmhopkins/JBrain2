@@ -62,7 +62,13 @@ from jbrain.agent.widgetcontrols import (
 )
 from jbrain.agent.widgetschedule import Schedule
 from jbrain.db.session import SessionContext, scoped_session
-from jbrain.models.agent import AgentSession, ChatReminder, ChatWidget, ChatWidgetAnswer
+from jbrain.models.agent import (
+    AgentSession,
+    ChatReminder,
+    ChatWidget,
+    ChatWidgetAnswer,
+    WidgetLibraryItem,
+)
 from jbrain.pysandbox import Ran
 from jbrain.web.fetch import FetchedFile, WebFetchError, guard_public_host
 from jbrain.web.netguard import is_public_ip
@@ -457,6 +463,28 @@ def _widget(row: ChatWidget) -> Widget:
     )
 
 
+def library_snapshot(
+    snapshot: Mapping[str, Any] | None, source_widget_id: object
+) -> dict[str, Any] | None:
+    """A library copy's research result as its code reads it: `stopped` once the widget whose
+    helper fed it is gone, so the code can say so rather than draw old research as current."""
+    if source_widget_id is not None:
+        return dict(snapshot) if snapshot is not None else None
+    return {**(snapshot or {}), "stopped": True}
+
+
+# What a copy's snapshot drops: the fill's reasoning and the run's error text are the helper
+# chat's to show, not every library copy's.
+_COPY_DROPS: Final = ("fill_reasoning", "error")
+
+
+def copy_snapshot(snapshot: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """A widget's research result as its library copies keep it."""
+    if snapshot is None:
+        return None
+    return {k: v for k, v in snapshot.items() if k not in _COPY_DROPS}
+
+
 def library_digest(widget: Widget) -> str:
     """What the owner's Save on a library card is bound to: the widget as it runs now (its
     approved sources, code, controls, files, alert words and hold, title and card settings,
@@ -714,6 +742,31 @@ def _clear_ask(row: ChatWidget) -> None:
     row.proposed_alert_hold = None
     row.proposed_files = None
     row.proposed_research = None
+
+
+async def _stop_copies(session: AsyncSession, row: ChatWidget) -> None:
+    """Mark the library copies of `row` whose block it no longer has as stopped: nothing feeds
+    them now, and their label would otherwise read as live research. A copy whose block it has
+    again is fed, and unmarked, by the next run."""
+    current = row.research
+    match = (
+        WidgetLibraryItem.research.is_distinct_from(cast(dict(current), JSONB()))
+        if current is not None
+        else WidgetLibraryItem.research.is_not(None)
+    )
+    await session.execute(
+        update(WidgetLibraryItem)
+        .where(
+            WidgetLibraryItem.source_widget_id == row.id,
+            WidgetLibraryItem.research.is_not(None),
+            match,
+        )
+        .values(
+            research_snapshot=func.coalesce(
+                WidgetLibraryItem.research_snapshot, cast({}, JSONB())
+            ).op("||")(cast({"stopped": True}, JSONB()))
+        )
+    )
 
 
 def _set_research(row: ChatWidget, research: dict[str, Any] | None) -> None:
@@ -998,6 +1051,7 @@ class WidgetRepo:
                 row.code_by_owner = True
                 row.alert_template, row.alert_hold = alert_template, alert_hold
                 _set_research(row, research)
+                await _stop_copies(session, row)
                 _clear_ask(row)
                 outcome = "saved"
             elif row.approved_at is not None:
@@ -1018,6 +1072,7 @@ class WidgetRepo:
                 row.code_by_owner = outright
                 row.alert_template, row.alert_hold = alert_template, alert_hold
                 _set_research(row, research)
+                await _stop_copies(session, row)
                 row.proposed_research = None
                 row.proposed_sources = row.proposed_code = row.proposed_controls = None
                 row.proposed_pad = row.proposed_alert_template = row.proposed_alert_hold = None
@@ -1149,6 +1204,7 @@ class WidgetRepo:
                     row.files = row.proposed_files
                 if row.proposed_research is not None:
                     _set_research(row, row.proposed_research.get("research"))
+                    await _stop_copies(session, row)
             _clear_ask(row)
             row.approved_at, row.approved_by, row.updated_at = now, "owner_card", now
             _note_answer(session, row, "allowed", change, now)
@@ -1292,6 +1348,7 @@ class WidgetRepo:
             helper = row.research_session_id
             row.research = row.research_snapshot = None
             row.research_session_id = None
+            await _stop_copies(session, row)
             if row.proposed_research is not None:
                 # An open ask keeps its other changes and asks them without a block; one that
                 # was only about the block has nothing left to ask.
@@ -1400,7 +1457,43 @@ class WidgetRepo:
             stmt = stmt.where(ChatWidget.research == cast(dict(block), JSONB()))
         async with scoped_session(self._maker, ctx) as session:
             done = await session.execute(stmt.values(**values).returning(ChatWidget.id))
-            return done.first() is not None
+            if done.first() is None:
+                return False
+            # Its library copies read the same result, while they carry the block it came from:
+            # a copy saved before a change keeps its last result rather than one of another
+            # shape. Under the chat's own context, so RLS keeps the copies to its domain.
+            await session.execute(
+                update(WidgetLibraryItem)
+                .where(
+                    WidgetLibraryItem.source_widget_id == uuid.UUID(widget_id),
+                    WidgetLibraryItem.research
+                    == select(ChatWidget.research)
+                    .where(ChatWidget.id == uuid.UUID(widget_id))
+                    .scalar_subquery(),
+                )
+                .values(research_snapshot=copy_snapshot(snapshot))
+            )
+            return True
+
+    async def library_research(
+        self, ctx: SessionContext, library_id: str
+    ) -> tuple[dict[str, Any], dict[str, Any] | None] | None:
+        """The research a library item carries, for a widget added from it: its block and its
+        newest result, marked `stopped` once the widget it came from is gone. None when it has
+        none, or `ctx` can't see it."""
+        async with scoped_session(self._maker, ctx) as session:
+            row = (
+                await session.execute(
+                    select(
+                        WidgetLibraryItem.research,
+                        WidgetLibraryItem.research_snapshot,
+                        WidgetLibraryItem.source_widget_id,
+                    ).where(WidgetLibraryItem.id == uuid.UUID(library_id))
+                )
+            ).first()
+        if row is None or row.research is None:
+            return None
+        return dict(row.research), library_snapshot(row.research_snapshot, row.source_widget_id)
 
     async def delete(self, ctx: SessionContext, session_id: str, name: str) -> bool:
         async with scoped_session(self._maker, ctx) as session:

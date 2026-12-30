@@ -1128,6 +1128,14 @@ sleep in a bed at all.
     over and over. The trip is now judged first, and twelve walks in a row with nothing
     else between stop the routine. Fighting back underground and picking up its own
     drops are the gaps left.
+  - `recover` (after trial 8): at respawn, before the body leaves, the pack reads the item
+    entities lying within 4 blocks of where it died that are kinds it was carrying, and
+    the respawn answer counts them (`drops`). By day the routine's next step is
+    `recover`. The pack walks back for those item entities only, never anything else
+    lying there, so another player's drops stay put. When it died in a dig, it goes back
+    in by the dig's own way out, walked the other way, as a walk can't take a stair, and
+    it keeps that way for `leave_mine`. It never digs. It is tried once, got or not, and
+    a death at night leaves the things lying.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the

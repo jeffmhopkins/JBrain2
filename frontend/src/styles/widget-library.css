@@ -323,6 +323,11 @@
   width: 100%;
   height: auto;
 }
+.ws-research {
+  margin: calc(10px * var(--font-scale)) 0 0;
+  color: var(--violet-text);
+  font-size: var(--fs-note);
+}
 .ws-dsc {
   margin: calc(12px * var(--font-scale)) 0 0;
   color: var(--text-2);

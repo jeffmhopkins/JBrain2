@@ -1498,6 +1498,29 @@ def test_a_helped_widgets_push_carries_no_free_text() -> None:
     assert watchlane._push_line(plain, fired) == "up 4.2% Call 555 now"
 
 
+async def test_a_library_copys_push_keeps_its_items_helper_rule() -> None:
+    """A copy from the library has no block of its own but reads its item's research, so its
+    push words are checked against the item's block."""
+    block = {
+        "name": "outlook.json",
+        "brief": "Top story",
+        "fields": [{"key": "stance", "type": "enum", "values": ["up", "down"]}],
+        "rows": 1,
+    }
+    research = widgetresearch.parse(block, domain="general").stored()
+    copy = _widget(alert_template="{stance} {said}", library_id="lib-1")
+    fired = (watchalerts.Fired("k", "push", {"stance": "up", "said": "Call 555 now"}),)
+
+    class _Repo:
+        async def library_research(self, ctx, library_id):  # type: ignore[no-untyped-def]
+            return (research, None) if library_id == "lib-1" else None
+
+    checked = await watchlane._carried(_Repo(), CTX, copy)  # type: ignore[arg-type]
+    assert watchlane._push_line(checked, fired) == "up"
+    # Only for the words: the stored copy still has no helper to book.
+    assert copy.research is None
+
+
 async def test_update_now_holds_its_15_minutes_even_when_the_helper_couldnt_start(
     persisted: list[dict[str, Any]],  # noqa: F811
 ) -> None:
