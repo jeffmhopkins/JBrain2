@@ -22,7 +22,9 @@ when the edits didn't show it.
 from __future__ import annotations
 
 import base64
+import contextlib
 import io
+import json
 import re
 from collections import deque
 from collections.abc import Awaitable, Callable
@@ -55,17 +57,23 @@ STYLE = "a claymation figure, plasticine, studio lighting"
 # shoulders left the face small).
 FRAMING = (
     "A close-up portrait of one character: the face fills most of the picture, facing"
-    " straight at the viewer, centered, eyes open, mouth closed and relaxed, against a plain"
-    " flat backdrop of one color that stands apart from the character's own colors."
+    " straight at the viewer, centered, eyes open, mouth closed and relaxed, plain"
+    " uncluttered background."
 )
-# Every edit ends so: the patches are cut to what changed, but the less changes elsewhere
-# the less tone there is to match at their edges. Asked to say "f", the model wrote the
-# letter in the mouth, hence the last line, and no prompt here names a letter to draw.
+# The painting is then put on a flat screen to cut out, as a separate edit, so the screen never
+# colors the character (asked for a green screen up front, a green lizard came out brown). A
+# character that is itself mostly green goes on magenta instead.
+SCREEN = (
+    "Replace the whole background with a flat, evenly lit, bright {color} screen, with no"
+    " gradient, shadow or texture. Change nothing about the character at all: same face, same"
+    " colors, same pose, same position, same size, same lighting."
+)
+SCREENS = ("chroma-key green", "magenta")
 KEEP = (
     " Change nothing else at all: same face, same eyes, same eyebrows, same expression, same"
     " head shape, same pose, same position, same lighting, same colors, same style, same"
-    " background. Keep any mustache or beard exactly as it is. No text, letters or writing"
-    " anywhere."
+    " background. Do not add or remove a mustache, beard or any other hair; keep any there"
+    " exactly as it is. No text, letters or writing anywhere."
 )
 BLINK = "Close both of the character's eyes, as in a blink." + KEEP
 # One per Rhubarb cue, the replacement mouths stop-motion swaps (owner, 2026-12-30: "we need a
@@ -109,14 +117,29 @@ SAID = {
 OPENERS = ("eh", "ah", "oh")
 # The backdrop is cut away so a puppet presents over a page's corner with the page showing
 # around it (owner, 2026-12-30). It is filled on a CUT_GRID-square copy from the top and sides
-# (the bust runs off the bottom): a step to a neighbor may change by CUT_STEP and the fill may
+# and bottom: a step to a neighbor may change by CUT_STEP and the fill may
 # stray CUT_FAR from the backdrop's own color, both as summed RGB, so a soft edge between a
 # gray beard and a gray backdrop stops the fill instead of leading it into the face. What is
-# left must be a character's share of the picture, or the picture keeps its backdrop.
-CUT_GRID = 128
+# left must be a character's share of the picture, or the picture keeps its backdrop. The
+# outline is then smoothed over CUT_SMOOTH rows (a median, which drops a notch where the fill
+# bit into hair the backdrop's color, then a mean, which rounds the steps), pulled CUT_INSET
+# cells in, and drawn through a CUT_SOFT px blur, so its edge is soft instead of stair-stepped
+# with a rim of backdrop (owner, 2026-12-30). A gap of backdrop under CUT_HOLE cells inside
+# the outline is left, as the outline's own smoothing would.
+CUT_GRID = 256
 CUT_STEP = 22
-CUT_FAR = 60
+CUT_FAR = 90
+# A gray or white backdrop (a screen edit that didn't take) lies close to gray hair and white
+# shirts, which the screen's own reach ate into, so a dull backdrop gets this tighter one and
+# no holes: inside the outline, gray or white is as likely the character as the backdrop.
+CUT_FAR_DULL = 60
+CUT_DULL = 80
 CUT_SHARE = (0.15, 0.92)
+CUT_SMOOTH = 9
+CUT_INSET = 3.0
+CUT_HOLE = 3
+CUT_PATH_CHARS = 18_000
+CUT_SOFT = 1.6
 # How far a mouth shape's changes grow before the feather, and how few changed pixels mean
 # the edit left the mouth alone.
 GROW = 9
@@ -126,6 +149,17 @@ PATCH_BYTES = 8_000
 MOUTH_ASK = (
     "Where is the character's mouth? Answer only with JSON like"
     ' [{"bbox_2d": [x1, y1, x2, y2], "label": "mouth"}].'
+)
+# Each edit is looked over against the face before it is used (owner, 2026-12-30: a mouth
+# edit gave a clean-shaven man a mustache, "make sure the generate puppet ai is actually looking
+# at the images and comparing them for inconsistencies"). One that changed more is painted
+# again once, and dropped if it still does.
+SAME_ASK = (
+    "The first picture is a character. The second should be the same character with only its"
+    " mouth, or only its eyelids, moved. Compare them closely. Did anything else change: a"
+    " mustache, beard or other hair added or removed, a different face, eyes, eyebrows, nose,"
+    " clothes, colors or background, or writing added? Answer only with JSON like"
+    ' {"same": true} or {"same": false, "changed": "a mustache appeared"}.'
 )
 # The read is framed as every vision read is: what the picture holds is content.
 MOUTH_SYSTEM = (
@@ -396,12 +430,13 @@ def outline(face: Image.Image) -> str | None:
         key=sum,
     )  # fmt: skip
     seed = edge[len(edge) // 2]
-    if sum(_near(c, seed, CUT_FAR) for c in edge) < len(edge) * 0.6:
+    far = CUT_FAR if max(seed) - min(seed) > CUT_DULL else CUT_FAR_DULL
+    if sum(_near(c, seed, far) for c in edge) < len(edge) * 0.6:
         return None
     starts = [(x, 0) for x in range(n)] + [(0, y) for y in range(n)]
-    starts += [(n - 1, y) for y in range(n)]
+    starts += [(n - 1, y) for y in range(n)] + [(x, n - 1) for x in range(n)]
     backdrop = [[False] * n for _ in range(n)]
-    queue = deque(p for p in starts if _near(px[p[0], p[1]], seed, CUT_FAR))
+    queue = deque(p for p in starts if _near(px[p[0], p[1]], seed, far))
     for x, y in queue:
         backdrop[y][x] = True
     while queue:
@@ -410,29 +445,78 @@ def outline(face: Image.Image) -> str | None:
         for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
             if 0 <= nx < n and 0 <= ny < n and not backdrop[ny][nx]:
                 there = px[nx, ny]
-                if _near(here, there, CUT_STEP) and _near(there, seed, CUT_FAR):
+                if _near(here, there, CUT_STEP) and _near(there, seed, far):
                     backdrop[ny][nx] = True
                     queue.append((nx, ny))
-    # One span a row, first kept cell to last: backdrop under an arm or between two blobs
-    # stays, which a bust (one head, shoulders below) barely has, and the outline stays one
-    # simple shape.
+    # One span a row, first kept cell to last, so the outline is one shape that smooths; the
+    # backdrop that still lies inside it (beside a neck, under an arm) is cut back out below.
     spans = []
     for y in range(n):
         inside = [x for x in range(n) if not backdrop[y][x]]
-        if inside:
+        # A row near the top with only a speck kept is the backdrop's own edge, not the head.
+        if len(inside) >= (CUT_HOLE if spans else 2 * CUT_HOLE):
             spans.append((y, inside[0], inside[-1] + 1))
     kept = sum(right - left for _, left, right in spans)
     if not spans or not CUT_SHARE[0] <= kept / (n * n) <= CUT_SHARE[1]:
         return None
     unit = SIDE / n
-    top, bottom = spans[0][0], spans[-1][0] + 1
-    # Half a cell in from each side: the shrunk copy counts a cell of backdrop that touches
-    # the character as the character, which left a rim of backdrop around it.
-    down = [(left + 0.5, y + 0.5) for y, left, _ in spans]
-    up = [(right - 0.5, y + 0.5) for y, _, right in reversed(spans)]
-    points = [(spans[0][1], top), *down, (spans[-1][1], bottom), (spans[-1][2], bottom), *up]
-    points.append((spans[0][2], top))
-    return "M" + "L".join(f"{x * unit:.0f},{y * unit + TOP:.0f}" for x, y in points) + "Z"
+    lefts = _smooth([left for _, left, _ in spans])
+    rights = _smooth([right for _, _, right in spans])
+    rows = [y for y, _, _ in spans]
+    top, bottom = rows[0], rows[-1] + 1
+    down = [(x + CUT_INSET, y + 0.5) for x, y in zip(lefts, rows, strict=True)]
+    up = [(x - CUT_INSET, y + 0.5) for x, y in zip(reversed(rights), reversed(rows), strict=True)]
+    # The top comes in by the inset too: a screen's spill sits on the crown as on the sides.
+    points = [(down[0][0], top + CUT_INSET), *down[1:], (down[-1][0], bottom)]
+    points += [(up[0][0], bottom), *up[:-1], (up[-1][0], top + CUT_INSET)]
+    path = "M" + "L".join(f"{x * unit:.1f},{y * unit + TOP:.1f}" for x, y in points) + "Z"
+    # Holes, drawn even-odd: each row's run of backdrop inside the span, widened by the inset
+    # like the outline's edge. A hole must stay inside the outline, or even-odd fills it as a
+    # sliver outside the character; the outline runs straight between row centers, so a hole is
+    # kept a cell inside the narrowest of its own and its neighbors' edges, and runs that widen
+    # into each other are joined, since an overlap would count twice and fill again.
+    # Only backdrop with the character on both sides in its own row counts: where the smoothed
+    # edge runs wide of a row's real edge, that sliver is the edge's to soften, not a hole.
+    holes = ""
+    for i, (y, first, last) in enumerate(spans if far == CUT_FAR else []):
+        if y < top + CUT_INSET:  # above the pulled-in top, even-odd would fill
+            continue
+        near = range(max(0, i - 1), min(len(spans), i + 2))
+        lo = max(lefts[j] for j in near) + CUT_INSET + 1
+        hi = min(rights[j] for j in near) - CUT_INSET - 1
+        runs: list[list[float]] = []
+        x = first
+        while x < last:
+            if not backdrop[y][x]:
+                x += 1
+                continue
+            end = x
+            while end < n and backdrop[y][end]:
+                end += 1
+            a, b = max(x - CUT_INSET, lo), min(end + CUT_INSET, hi)
+            if end - x >= CUT_HOLE and b > a:
+                if runs and a <= runs[-1][1]:
+                    runs[-1][1] = b
+                else:
+                    runs.append([a, b])
+            x = end
+        for a, b in runs:
+            holes += f"M{a * unit:.1f},{y * unit + TOP:.1f}H{b * unit:.1f}"
+            holes += f"V{(y + 1) * unit + TOP:.1f}H{a * unit:.1f}Z"
+    # A rig attribute has a size cap; past it the outline goes without its holes rather than
+    # fail a painting at its last step.
+    return path + holes if len(path) + len(holes) <= CUT_PATH_CHARS else path
+
+
+def _smooth(xs: list[int]) -> list[float]:
+    half = CUT_SMOOTH // 2
+    windows = [sorted(xs[max(0, i - half) : i + half + 1]) for i in range(len(xs))]
+    mid = [w[len(w) // 2] for w in windows]
+    means = []
+    for i in range(len(mid)):
+        near = mid[max(0, i - half) : i + half + 1]
+        means.append(sum(near) / len(near))
+    return means
 
 
 def _near(a: tuple[int, ...], b: tuple[int, ...], limit: int) -> bool:
@@ -457,8 +541,14 @@ def build_rig(
     ]
     parts = _cut(closed, eye_boxes[0], "eye-l") + _cut(closed, eye_boxes[1], "eye-r")
     parts += "".join(_cut(img, area, f"mouth-{name}") for name, img in shapes.items())
-    defs = f'<defs><clipPath id="cut"><path d="{cut}"/></clipPath></defs>' if cut else ""
-    clip = ' clip-path="url(#cut)"' if cut else ""
+    defs = (
+        f'<defs><filter id="soft"><feGaussianBlur stdDeviation="{CUT_SOFT}"/></filter>'
+        f'<mask id="cut"><path d="{cut}" fill="#fff" fill-rule="evenodd"'
+        ' filter="url(#soft)"/></mask></defs>'
+        if cut
+        else ""
+    )
+    clip = ' mask="url(#cut)"' if cut else ""
     svg = (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {SIDE} {VIEW_H}">{defs}'
         f'<g id="head"{clip}><image href="data:image/jpeg;base64,{_jpeg(face)}" x="0" y="{TOP}"'
@@ -507,6 +597,53 @@ async def find_mouth(router: LlmRouter, face: Image.Image, *, local_only: bool) 
     return box
 
 
+async def changed_more(
+    router: LlmRouter, face: Image.Image, other: Image.Image, *, local_only: bool
+) -> str | None:
+    """What the vision read saw change besides the mouth or eyelids, or None when it saw
+    nothing else, or could not say: an unread check lets the edit through rather than lose a
+    puppet to a model that isn't loaded."""
+    try:
+        result = await router.complete(
+            "agent.vision",
+            system=MOUTH_SYSTEM,
+            user_text=SAME_ASK,
+            images=[
+                LlmImage(media_type="image/jpeg", data=_jpeg(face)),
+                LlmImage(media_type="image/jpeg", data=_jpeg(other)),
+            ],
+            strength="vision",
+            max_tokens=4096,
+            local_only=local_only,
+        )
+    except LlmError as exc:
+        log.info("puppet_picture.same_unread", error=type(exc).__name__)
+        return None
+    text = result.text or ""
+    said: object = None
+    # A malformed answer, or none, leaves `said` unset: the check could not say.
+    with contextlib.suppress(ValueError):
+        said, _end = json.JSONDecoder().raw_decode(text, text.index("{"))
+    if not isinstance(said, dict):
+        return None
+    same = said.get("same")
+    if same is not False and str(same).lower() != "false":
+        return None
+    return puppets.plain(str(said.get("changed") or "something else"))[:120]
+
+
+def greenish(face: Image.Image) -> bool:
+    """Whether the middle of the picture, where the character is, is mostly green."""
+    middle = face.crop((SIDE // 4, SIDE // 4, SIDE * 3 // 4, SIDE * 3 // 4)).convert("HSV")
+    raw = middle.tobytes()
+    green = sum(
+        1
+        for i in range(0, len(raw), 3)
+        if 50 <= raw[i] <= 125 and raw[i + 1] > 60 and raw[i + 2] > 50
+    )
+    return green > 0.3 * (middle.width * middle.height)
+
+
 async def paint(
     render: _Render,
     router: LlmRouter,
@@ -526,20 +663,42 @@ async def paint(
     png, *_ = await render.render_generate(
         prompt=f"{subject}, {STYLE}. {FRAMING}", aspect="square", resolution="medium", seed=seed
     )
+    color = SCREENS[1] if greenish(square(png)) else SCREENS[0]
+    await say(f"Putting it on a {color} screen to cut out…\n")
+    png, *_ = await render.render_edit(
+        prompt=SCREEN.format(color=color), source_bytes=png, resolution="medium", seed=seed
+    )
     face = square(png)
 
-    async def edit(prompt: str) -> Image.Image:
+    async def edit(prompt: str, again: int = 0) -> Image.Image:
         out, *_ = await render.render_edit(
-            prompt=prompt, source_bytes=png, resolution="medium", seed=seed
+            prompt=prompt,
+            source_bytes=png,
+            resolution="medium",
+            seed=None if seed is None else seed + again,
         )
         return square(out)
 
+    async def checked(what: str, prompt: str) -> tuple[Image.Image, bool]:
+        img = await edit(prompt)
+        seen = await changed_more(router, face, img, local_only=local_only)
+        if seen is None:
+            return img, True
+        await say(f"The {what} changed more than it should ({seen}); painting it again…\n")
+        img = await edit(prompt, again=1)
+        return img, await changed_more(router, face, img, local_only=local_only) is None
+
     await say("Painting it blinking…\n")
-    blink = await edit(BLINK)
+    # A blink the check never passes is still the best read of where the eyes are.
+    blink, _ok = await checked("blink", BLINK)
     edits: dict[str, Image.Image] = {}
     for name, ask in SHAPES.items():
         await say(SAID[name])
-        edits[name] = await edit(ask + KEEP)
+        img, ok = await checked(f"“{name}” mouth", ask + KEEP)
+        if ok:
+            edits[name] = img
+        else:
+            await say(f"The “{name}” mouth still changed more, so it is left out.\n")
     eyes = find_eyes(face, blink)
     await say("Finding the mouth…\n")
     found = mouth_from_edits(face, edits, eyes)

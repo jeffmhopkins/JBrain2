@@ -384,6 +384,8 @@ class _Render:
 
     async def render_edit(self, **kw: Any) -> tuple[bytes, Any]:
         self.calls.append(("edit", kw))
+        if kw["prompt"].startswith(pp.SCREEN.split("{")[0]):
+            return _png(_face()), None
         if kw["prompt"] == pp.BLINK:
             return _png(_face(closed=True)), None
         name = next(n for n, ask in pp.SHAPES.items() if kw["prompt"] == ask + pp.KEEP)
@@ -403,16 +405,117 @@ async def test_paint_says_each_step_and_makes_a_clay_puppet() -> None:
     got = await pp.paint(render, _Vision(), "  a fox  with big ears ", say=say, seed=3)  # type: ignore[arg-type]
     assert got.name == "Fox with big ears" and got.seed == 3 and got.mouth == {"style": "painted"}
     assert got.rig.count("<image") == 10 and got.motion["bob"] < 0.5
-    gen, blink, *shapes = render.calls
+    gen, screen, blink, *shapes = render.calls
     assert gen[1]["prompt"].startswith(f"a fox with big ears, {pp.STYLE}. ") and gen[1]["seed"] == 3
+    assert screen[1]["prompt"] == pp.SCREEN.format(color="chroma-key green")
     assert blink[1]["prompt"] == pp.BLINK and blink[1]["source_bytes"].startswith(b"\x89PNG")
     assert len(shapes) == 7 and all(c[1]["prompt"].endswith(pp.KEEP) for c in shapes)
     assert [s.split("…")[0] for s in said] == [
         "Painting the face",
+        "Putting it on a chroma-key green screen to cut out",
         "Painting it blinking",
         *[pp.SAID[n].split("…")[0] for n in pp.SHAPES],
         "Finding the mouth",
     ]
+
+
+class _Checker(_Vision):
+    """A vision model that looks each edit over: `verdicts` answer the same-face checks in
+    turn, and any other read gets the bbox text."""
+
+    def __init__(self, verdicts: list[str], text: str = "") -> None:
+        super().__init__(text)
+        self.verdicts = verdicts
+
+    async def complete(self, task: str, **kw: Any) -> Any:
+        if kw.get("user_text") == pp.SAME_ASK:
+            self.calls.append({"task": task, **kw})
+            return SimpleNamespace(text=self.verdicts.pop(0) if self.verdicts else "{}")
+        return await super().complete(task, **kw)
+
+
+async def test_an_edit_that_changed_more_is_painted_again_or_left_out() -> None:
+    said: list[str] = []
+
+    async def say(text: str) -> None:
+        said.append(text)
+
+    no = '{"same": false, "changed": "a mustache appeared"}'
+    # Blink passes; "mm" fails then passes on the repaint; "ee" fails twice and is left out.
+    vision = _Checker(['{"same": true}', no, '{"same": true}', no, f"Sure: {no}"])
+    render = _Render()
+    got = await pp.paint(render, vision, "a fox", say=say, seed=5)  # type: ignore[arg-type]
+    assert "mouth-mm" in got.rig and "mouth-ee" not in got.rig and "mouth-ah" in got.rig
+    assert any("“mm” mouth changed more than it should (a mustache appeared)" in t for t in said)
+    assert any("“ee” mouth still changed more, so it is left out" in t for t in said)
+    repaints = [c[1]["seed"] for c in render.calls if c[1]["prompt"] == pp.SHAPES["mm"] + pp.KEEP]
+    assert repaints == [5, 6]
+    checks = [c for c in vision.calls if c.get("user_text") == pp.SAME_ASK]
+    assert all(len(c["images"]) == 2 and c["local_only"] is True for c in checks)
+
+
+async def test_a_blink_that_never_passes_is_still_used_for_the_eyes() -> None:
+    no = '{"same": false}'
+    got = await pp.paint(_Render(), _Checker([no, no]), "a fox", say=_quiet)  # type: ignore[arg-type]
+    assert 'id="eye-l"' in got.rig
+
+
+async def test_the_first_answer_counts_and_a_spelled_false_is_a_no() -> None:
+    two = '{"same": false, "changed": "a hat"} then {"same": true}'
+    assert await pp.changed_more(_Vision(two), _face(), _face(), local_only=True) == "a hat"  # type: ignore[arg-type]
+    spelled = '{"same": "false"}'
+    seen = await pp.changed_more(_Vision(spelled), _face(), _face(), local_only=True)  # type: ignore[arg-type]
+    assert seen == "something else"
+
+
+def test_a_hole_never_reaches_past_the_outline_and_too_many_are_dropped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Shoulders that flare fast, with backdrop pockets beside the neck.
+    face = Image.new("RGB", (pp.SIDE, pp.SIDE), (20, 220, 40))
+    draw = ImageDraw.Draw(face)
+    draw.ellipse((170, 40, 342, 280), fill=(180, 150, 140))
+    draw.rectangle((236, 260, 276, pp.SIDE), fill=(180, 150, 140))
+    draw.polygon([(0, 512), (0, 470), (200, 330), (230, 512)], fill=(60, 60, 140))
+    draw.polygon([(512, 512), (512, 470), (312, 330), (282, 512)], fill=(60, 60, 140))
+    cut = pp.outline(face)
+    assert cut is not None
+    outer, *holes = cut.split("M")[1:]
+    edge = [tuple(map(float, p.split(","))) for p in outer.rstrip("Z").split("L")]
+    for hole in holes:
+        a, y = map(float, hole.split("H")[0].split(","))
+        b = float(hole.split("H")[1].split("V")[0])
+        row = [x for x, ey in edge if abs(ey - y) <= 2 * pp.SIDE / pp.CUT_GRID]
+        assert min(row) <= a and b <= max(row)
+    # The same pockets on a gray backdrop stay: gray could as well be the character.
+    gray = face.copy()
+    gray.paste((200, 200, 205), mask=Image.eval(face.split()[1], lambda v: 255 * (v > 200)))
+    assert pp.outline(gray).count("M") == 1  # type: ignore[union-attr]
+    monkeypatch.setattr(pp, "CUT_PATH_CHARS", len(outer) + 2)
+    assert pp.outline(face).count("M") == 1  # type: ignore[union-attr]
+
+
+@pytest.mark.parametrize("text", ["", "no idea", '{"same": maybe}', '{"same": true}', "[1]"])
+async def test_a_check_that_could_not_say_lets_the_edit_through(text: str) -> None:
+    got = await pp.changed_more(_Vision(text), _face(), _face(), local_only=True)  # type: ignore[arg-type]
+    assert got is None
+    unread = await pp.changed_more(_Vision(fails=True), _face(), _face(), local_only=True)  # type: ignore[arg-type]
+    assert unread is None
+
+
+async def test_a_green_character_goes_on_a_magenta_screen() -> None:
+    green = Image.new("RGB", (pp.SIDE, pp.SIDE), (200, 200, 205))
+    ImageDraw.Draw(green).ellipse((100, 60, 412, 512), fill=(60, 170, 50))
+    assert pp.greenish(green) and not pp.greenish(_face())
+
+    class _Green(_Render):
+        async def render_generate(self, **kw: Any) -> tuple[bytes, Any, Any]:
+            self.calls.append(("generate", kw))
+            return _png(green), None, None
+
+    render = _Green()
+    await pp.paint(render, _Vision(), "a frog", say=_quiet)  # type: ignore[arg-type]
+    assert render.calls[1][1]["prompt"] == pp.SCREEN.format(color="magenta")
 
 
 async def test_paint_asks_the_vision_read_then_guesses_when_the_edits_hid_the_mouth(
@@ -458,15 +561,32 @@ def test_the_backdrop_is_cut_away_around_the_character() -> None:
     cut = pp.outline(face)
     assert cut is not None and cut.startswith("M") and cut.endswith("Z")
     # The outline hugs the ellipse: its widest point is near the ellipse's, not the picture's.
-    xs = [int(p.split(",")[0]) for p in cut[1:-1].split("L")]
-    assert 110 <= min(xs) <= 135 and 377 <= max(xs) <= 402
+    # An ellipse holds no backdrop, so the outline is the whole path.
+    assert cut.count("M") == 1
+    xs = [float(p.split(",")[0]) for p in cut[1:-1].split("L")]
+    assert 115 <= min(xs) <= 135 and 377 <= max(xs) <= 397
     eyes = (pp.Box(180, 200, 230, 240), pp.Box(282, 200, 332, 240))
     rig = pp.build_rig(face, face, eyes, pp.Box(200, 300, 312, 380), {}, cut)
-    assert '<clipPath id="cut"><path d="M' in rig and '<g id="head" clip-path="url(#cut)"' in rig
-    assert "clip-path" not in pp.build_rig(face, face, eyes, pp.Box(200, 300, 312, 380), {})
+    assert '<mask id="cut"><path d="M' in rig and '<g id="head" mask="url(#cut)"' in rig
+    assert 'fill-rule="evenodd"' in rig and "<feGaussianBlur" in rig
+    assert "mask=" not in pp.build_rig(face, face, eyes, pp.Box(200, 300, 312, 380), {})
     # On a page the clip is renamed with the puppet's other parts.
     page = puppets.rig_for_page(rig, "k1")
-    assert '<clipPath id="k1-cut">' in page and 'clip-path="url(#k1-cut)"' in page
+    assert '<mask id="k1-cut">' in page and 'mask="url(#k1-cut)"' in page
+
+
+def test_backdrop_inside_the_outline_is_cut_back_out() -> None:
+    # A head on shoulders that run off both sides and the bottom: the backdrop between neck
+    # and shoulder is reached from the bottom edge and cut out as holes.
+    face = Image.new("RGB", (pp.SIDE, pp.SIDE), (20, 220, 40))
+    draw = ImageDraw.Draw(face)
+    draw.ellipse((150, 40, 362, 300), fill=(180, 150, 140))
+    draw.rectangle((226, 280, 286, pp.SIDE), fill=(180, 150, 140))
+    draw.rectangle((0, 420, 150, pp.SIDE), fill=(60, 60, 140))
+    draw.rectangle((362, 420, pp.SIDE, pp.SIDE), fill=(60, 60, 140))
+    draw.rectangle((150, 470, 362, pp.SIDE), fill=(60, 60, 140))
+    cut = pp.outline(face)
+    assert cut is not None and cut.count("M") > 10 and "H" in cut and "V" in cut
 
 
 def test_no_cut_when_it_would_not_leave_a_character() -> None:
