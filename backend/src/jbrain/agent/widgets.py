@@ -756,7 +756,11 @@ async def _stop_copies(session: AsyncSession, row: ChatWidget) -> None:
     )
     await session.execute(
         update(WidgetLibraryItem)
-        .where(WidgetLibraryItem.source_widget_id == row.id, match)
+        .where(
+            WidgetLibraryItem.source_widget_id == row.id,
+            WidgetLibraryItem.research.is_not(None),
+            match,
+        )
         .values(
             research_snapshot=func.coalesce(
                 WidgetLibraryItem.research_snapshot, cast({}, JSONB())
