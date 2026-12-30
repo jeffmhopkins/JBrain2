@@ -19,7 +19,7 @@ from fastapi.responses import Response
 
 from jbrain.api.blob_cache import IMMUTABLE, if_none_match
 from jbrain.media import FrameUnavailable, first_frame, gallery_thumbnail
-from jbrain.pdfpages import PdfUnreadable, render_isolated
+from jbrain.pdfpages import PdfBusy, PdfUnreadable, render_isolated
 from jbrain.storage import BlobStore, DerivedStore
 
 log = structlog.get_logger(__name__)
@@ -76,6 +76,9 @@ async def _make(blobs: BlobStore, sha: str, media_type: str, width: int) -> byte
             return await render_isolated(blobs.path_for(sha), 0, width)
         except PdfUnreadable:
             return None
+        except PdfBusy as exc:
+            # Not the file's fault for sure: asked again on the next open, never remembered.
+            raise FrameUnavailable(str(exc)) from exc
     if media_type.startswith("video/"):
         frame = await first_frame(blobs.path_for(sha))
         if frame is None:

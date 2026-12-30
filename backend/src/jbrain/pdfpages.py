@@ -24,6 +24,7 @@ import asyncio
 import contextlib
 import io
 import json
+import os
 import resource
 import sys
 from dataclasses import dataclass
@@ -50,10 +51,15 @@ WORKER_SECONDS = 30.0
 WORKER_MEMORY_BYTES = 1_536 * 1024 * 1024
 # The exit code a worker uses for a file it found wanting, its reason on stderr.
 _UNREADABLE = 3
+_WORKER_ENV = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8"}
 
 
 class PdfUnreadable(ValueError):
     """The file is not a PDF this can open, or the page doesn't exist."""
+
+
+class PdfBusy(RuntimeError):
+    """The read didn't finish (its deadline, or its process was killed): try again later."""
 
 
 @dataclass(frozen=True)
@@ -66,7 +72,11 @@ class PdfLayout:
 
 
 def _open(path: Path) -> pymupdf.Document:
-    if path.stat().st_size > MAX_SOURCE_BYTES:
+    try:
+        size = path.stat().st_size
+    except OSError as exc:
+        raise PdfUnreadable("the file is missing from the box") from exc
+    if size > MAX_SOURCE_BYTES:
         raise PdfUnreadable("too large to show")
     try:
         doc = pymupdf.open(path, filetype="pdf")
@@ -120,8 +130,13 @@ def _limit_memory() -> None:
 
 async def _run_worker(*args: str) -> bytes:
     """Run this module's worker on `args` and return its output, killing it at the deadline.
-    Returns only once the child has exited, so a caller holding a slot holds it for exactly
-    as long as the work really runs."""
+    Returns or raises only once the child has exited, a canceled request included, so a
+    caller holding a slot holds it for exactly as long as the work really runs, and no child
+    outlives its read blocked on a pipe nobody drains.
+
+    `PdfUnreadable` is the file's own fault, said by the child. A deadline or a death by
+    signal is `PdfBusy`: a busy box can miss the one and the host can kill the other, so
+    neither is proof the file is bad."""
     proc = await asyncio.create_subprocess_exec(
         sys.executable,
         "-m",
@@ -130,19 +145,25 @@ async def _run_worker(*args: str) -> bytes:
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
+        # Not the api's environment: a child reading a hostile file holds no database URL
+        # or key it could leak.
+        env=_WORKER_ENV,
     )
     try:
         out, err = await asyncio.wait_for(proc.communicate(), WORKER_SECONDS)
     except TimeoutError:
-        with contextlib.suppress(ProcessLookupError):
-            proc.kill()
-        await proc.wait()
-        raise PdfUnreadable("the PDF took too long to read") from None
+        raise PdfBusy("the PDF took too long to read") from None
+    finally:
+        if proc.returncode is None:
+            with contextlib.suppress(ProcessLookupError):
+                proc.kill()
+            await asyncio.shield(proc.wait())
     if proc.returncode == _UNREADABLE:
-        raise PdfUnreadable(err.decode("utf-8", "replace").strip()[:200] or "not a readable PDF")
+        # The worker's reason is its last line: MuPDF may have printed its own above it.
+        lines = err.decode("utf-8", "replace").strip().splitlines()
+        raise PdfUnreadable((lines[-1] if lines else "")[:200] or "not a readable PDF")
     if proc.returncode != 0:
-        # Killed by its memory ceiling, or MuPDF crashed: the file is what's wrong.
-        raise PdfUnreadable("the PDF could not be read")
+        raise PdfBusy("the PDF could not be read just now")
     return out
 
 
@@ -159,14 +180,22 @@ def _worker(argv: list[str]) -> int:
     # Set by the child on itself, first: a preexec hook in the api's threaded process is not
     # safe, and nothing the file holds has been read yet.
     _limit_memory()
+    # Our reason, alone on stderr, is what the viewer shows.
+    pymupdf.TOOLS.mupdf_display_errors(False)
     try:
         if argv[0] == "layout":
             layout = pdf_layout(Path(argv[1]))
             out = json.dumps({"pages": layout.pages, "sizes": layout.sizes}).encode()
         else:
             out = render_page(Path(argv[1]), int(argv[2]), int(argv[3]))
-    except (PdfUnreadable, MemoryError) as exc:
-        sys.stderr.write(str(exc) if isinstance(exc, PdfUnreadable) else "the PDF is too large")
+    except PdfUnreadable as exc:
+        sys.stderr.write(str(exc))
+        return _UNREADABLE
+    except MemoryError:
+        sys.stderr.write("the PDF is too large to read")
+        return _UNREADABLE
+    except Exception:  # noqa: BLE001 - whatever else MuPDF raised on this file is the file's
+        sys.stderr.write("not a readable PDF")
         return _UNREADABLE
     sys.stdout.buffer.write(out)
     return 0

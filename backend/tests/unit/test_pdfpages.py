@@ -99,13 +99,14 @@ async def test_a_read_past_its_deadline_is_killed(monkeypatch: pytest.MonkeyPatc
 
     monkeypatch.setattr(pdfpages.asyncio, "create_subprocess_exec", slow)
     monkeypatch.setattr(pdfpages, "WORKER_SECONDS", 0.3)
-    with pytest.raises(PdfUnreadable, match="too long"):
+    # Not proof the file is bad (a busy box misses deadlines too), so it is not "unreadable".
+    with pytest.raises(pdfpages.PdfBusy, match="too long"):
         await pdfpages.layout_isolated(Path("/nonexistent.pdf"))
     # The child is gone before the read returns, so a slot held around it is held honestly.
     assert started[0].returncode is not None
 
 
-async def test_a_worker_that_dies_reads_as_an_unreadable_file(
+async def test_a_worker_that_dies_is_busy_not_unreadable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import asyncio
@@ -117,5 +118,48 @@ async def test_a_worker_that_dies_reads_as_an_unreadable_file(
         return await real(sys.executable, "-c", "import os; os.abort()", **kw)
 
     monkeypatch.setattr(pdfpages.asyncio, "create_subprocess_exec", dies)
-    with pytest.raises(PdfUnreadable, match="could not be read"):
+    with pytest.raises(pdfpages.PdfBusy, match="could not be read"):
         await pdfpages.render_isolated(Path("/nonexistent.pdf"), 0, 1280)
+
+
+async def test_a_canceled_read_kills_its_child_before_it_returns(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+    import sys
+
+    real = asyncio.create_subprocess_exec
+    started: list[Any] = []
+
+    async def slow(*_args: Any, **kw: Any) -> Any:
+        proc = await real(sys.executable, "-c", "import time; time.sleep(30)", **kw)
+        started.append(proc)
+        return proc
+
+    monkeypatch.setattr(pdfpages.asyncio, "create_subprocess_exec", slow)
+    task = asyncio.create_task(pdfpages.layout_isolated(Path("/nonexistent.pdf")))
+    while not started:
+        await asyncio.sleep(0.01)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert started[0].returncode is not None
+
+
+async def test_the_worker_holds_none_of_the_apis_secrets(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+
+    seen: dict[str, Any] = {}
+    real = asyncio.create_subprocess_exec
+
+    async def spy(*args: Any, **kw: Any) -> Any:
+        seen.update(kw)
+        return await real(*args, **kw)
+
+    monkeypatch.setenv("JBRAIN_DATABASE_URL", "postgresql://secret")
+    monkeypatch.setattr(pdfpages.asyncio, "create_subprocess_exec", spy)
+    with pytest.raises(PdfUnreadable):
+        await pdfpages.layout_isolated(Path("/nonexistent.pdf"))
+    assert set(seen["env"]) == {"PATH", "LANG"}

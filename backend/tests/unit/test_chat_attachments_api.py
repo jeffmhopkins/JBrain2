@@ -649,3 +649,23 @@ def test_the_pdf_routes_require_auth(tmp_path: Path) -> None:
         aid = uuid.uuid4()
         assert c.get(f"/api/chat-attachments/{aid}/pdf").status_code == 401
         assert c.get(f"/api/chat-attachments/{aid}/pdf/1/1280").status_code == 401
+
+
+def test_a_failure_that_may_pass_is_forgotten_and_the_memory_is_capped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from jbrain.api import pdf_pages
+
+    monkeypatch.setattr(pdf_pages, "_failures", type(pdf_pages._failures)())
+    monkeypatch.setattr(pdf_pages, "_REMEMBERED", 3)
+    clock = [1000.0]
+    monkeypatch.setattr(pdf_pages.time, "monotonic", lambda: clock[0])
+    pdf_pages._remember("bad", "not a readable PDF", busy=False)
+    pdf_pages._remember("slow", "the PDF took too long to read", busy=True)
+    clock[0] += pdf_pages._BUSY_SECONDS + 1
+    # A bad file stays known; a read that only timed out is tried again.
+    assert pdf_pages._failure("bad") == "not a readable PDF"
+    assert pdf_pages._failure("slow") is None
+    for key in ("a", "b", "c"):
+        pdf_pages._remember(key, "x", busy=False)
+    assert pdf_pages._failure("bad") is None and pdf_pages._failure("c") == "x"

@@ -225,12 +225,18 @@ export function PdfViewer({
     el.addEventListener("touchstart", onStart, { passive: true });
     el.addEventListener("touchmove", onMove, { passive: false });
     el.addEventListener("touchend", onEnd, { passive: false });
-    el.addEventListener("touchcancel", onEnd);
+    // A canceled touch (the browser took it over) is no tap and ends any pinch.
+    const onCancel = () => {
+      pinch = null;
+      touch = null;
+      lastTap = 0;
+    };
+    el.addEventListener("touchcancel", onCancel);
     return () => {
       el.removeEventListener("touchstart", onStart);
       el.removeEventListener("touchmove", onMove);
       el.removeEventListener("touchend", onEnd);
-      el.removeEventListener("touchcancel", onEnd);
+      el.removeEventListener("touchcancel", onCancel);
     };
   }, [zoomAt, pointAt]);
 

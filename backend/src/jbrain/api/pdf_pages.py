@@ -11,6 +11,8 @@ is remembered, so a hostile PDF is read once, not once per page the viewer asks 
 """
 
 import json
+import time
+from collections import OrderedDict
 from typing import cast
 
 import structlog
@@ -23,6 +25,7 @@ from jbrain.api.small_versions import PDF_MEDIA_TYPE, slots
 from jbrain.pdfpages import (
     MAX_PAGES,
     PAGE_WIDTHS,
+    PdfBusy,
     PdfLayout,
     PdfUnreadable,
     layout_isolated,
@@ -35,8 +38,29 @@ log = structlog.get_logger(__name__)
 _LAYOUT_KIND = "pdf-layout"
 
 # What a file was found wanting for, by digest (and by page for a picture): the reason the
-# viewer shows, answered at once from then on. Digests and short reasons only, so a few KB.
-_unreadable: dict[str, str] = {}
+# viewer shows, answered at once from then on. A read that only didn't finish (PdfBusy) is
+# remembered for a while, so a file that draws forever isn't drawn again on every scroll, but
+# not for good, since a busy box misses deadlines too. Capped, oldest out first.
+_REMEMBERED = 4096
+_BUSY_SECONDS = 600.0
+_failures: "OrderedDict[str, tuple[str, float]]" = OrderedDict()
+
+
+def _remember(key: str, reason: str, *, busy: bool) -> None:
+    _failures[key] = (reason, time.monotonic() + _BUSY_SECONDS if busy else float("inf"))
+    _failures.move_to_end(key)
+    while len(_failures) > _REMEMBERED:
+        _failures.popitem(last=False)
+
+
+def _failure(key: str) -> str | None:
+    got = _failures.get(key)
+    if got is None:
+        return None
+    if got[1] < time.monotonic():
+        del _failures[key]
+        return None
+    return got[0]
 
 
 class PdfLayoutOut(BaseModel):
@@ -56,8 +80,8 @@ def _store(request: Request) -> DerivedStore | None:
 
 async def _layout(request: Request, blobs: BlobStore, sha: str) -> PdfLayout:
     """The file's layout, read once in its own process and stored; raises PdfUnreadable."""
-    if sha in _unreadable:
-        raise PdfUnreadable(_unreadable[sha])
+    if (known := _failure(sha)) is not None:
+        raise PdfUnreadable(known)
     store = _store(request)
     cached = await store.get(sha, _LAYOUT_KIND) if store is not None else None
     if cached is None:
@@ -66,10 +90,10 @@ async def _layout(request: Request, blobs: BlobStore, sha: str) -> PdfLayout:
             if cached is None:
                 try:
                     layout = await layout_isolated(blobs.path_for(sha))
-                except PdfUnreadable as exc:
-                    _unreadable[sha] = str(exc)
+                except (PdfUnreadable, PdfBusy) as exc:
+                    _remember(sha, str(exc), busy=isinstance(exc, PdfBusy))
                     log.info("pdf_layout.unreadable", reason=str(exc))
-                    raise
+                    raise PdfUnreadable(str(exc)) from exc
                 cached = json.dumps({"pages": layout.pages, "sizes": layout.sizes}).encode()
                 if store is not None:
                     await store.put(sha, _LAYOUT_KIND, cached)
@@ -106,8 +130,9 @@ async def page_response(
     data = await store.get(sha, kind) if store is not None else None
     if data is None:
         key = f"{sha}-{kind}"
-        if sha in _unreadable or key in _unreadable:
-            raise HTTPException(status_code=404, detail=_unreadable.get(key, "no such page"))
+        known = _failure(sha) or _failure(key)
+        if known is not None:
+            raise HTTPException(status_code=404, detail=known)
         if not await blobs.exists(sha):
             raise HTTPException(status_code=404, detail="file not found")
         async with slots(request, video=False):
@@ -115,8 +140,8 @@ async def page_response(
             if data is None:
                 try:
                     data = await render_isolated(blobs.path_for(sha), page - 1, width)
-                except PdfUnreadable as exc:
-                    _unreadable[key] = str(exc)
+                except (PdfUnreadable, PdfBusy) as exc:
+                    _remember(key, str(exc), busy=isinstance(exc, PdfBusy))
                     log.info("pdf_page.unreadable", page=page, reason=str(exc))
                     raise HTTPException(status_code=404, detail=str(exc)) from exc
                 if store is not None:
