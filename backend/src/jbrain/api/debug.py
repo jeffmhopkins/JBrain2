@@ -5041,7 +5041,7 @@ async def gpu(request: Request, _p: DebugDep) -> dict[str, object]:
     rows = [
         asdict(c)
         for c in check_host_settings()
-        if c.key == "kernel" or c.key.startswith("gpu.") or c.key == "ttm.pages_limit"
+        if c.key in ("kernel", "ttm.pages_limit", "npu") or c.key.startswith("gpu.")
     ]
     return {"settings": rows, **gpu_sharing()}
 

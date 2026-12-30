@@ -197,3 +197,40 @@ def test_renders_share_the_gpu_with_gufo_only_on_a_fixed_kernel(tmp_path: Path) 
         (proc / "sys" / "kernel" / "osrelease").write_text(release + "\n")
         assert kernel_has_eviction_fixes(proc) is fixed, release
     assert kernel_has_eviction_fixes(tmp_path / "missing") is False
+
+
+def _npu(sys_path: Path, *, driver: str | None, node: bool) -> None:
+    dev = sys_path / "bus" / "pci" / "devices" / "0000:c6:00.1"
+    dev.mkdir(parents=True)
+    (dev / "vendor").write_text("0x1022\n")
+    (dev / "class").write_text("0x118000\n")
+    if driver is not None:
+        target = sys_path / "bus" / "pci" / "drivers" / driver
+        target.mkdir(parents=True)
+        (dev / "driver").symlink_to(target)
+    if node:
+        (dev / "accel" / "accel0").mkdir(parents=True)
+
+
+def test_an_npu_with_no_driver_says_which_host_step_is_missing(tmp_path: Path) -> None:
+    """What the box showed: Gufo could not open the NPU. The row names why."""
+    proc, sys_path = _host(tmp_path, pages_limit=105 * _PAGES_PER_GIB)
+    _npu(sys_path, driver=None, node=False)
+    npu = {c.key: c for c in check_host_settings(proc, sys_path)}["npu"]
+    assert npu.ok is False and npu.needs_host is True
+    assert "no driver bound" in npu.current and "amdxdna" in npu.remedy
+
+
+def test_an_npu_whose_driver_made_no_node_points_at_its_firmware(tmp_path: Path) -> None:
+    proc, sys_path = _host(tmp_path, pages_limit=105 * _PAGES_PER_GIB)
+    _npu(sys_path, driver="amdxdna", node=False)
+    npu = {c.key: c for c in check_host_settings(proc, sys_path)}["npu"]
+    assert npu.ok is False and "firmware" in npu.remedy
+
+
+def test_a_working_npu_passes_and_a_box_without_one_gets_no_row(tmp_path: Path) -> None:
+    proc, sys_path = _host(tmp_path / "a", pages_limit=105 * _PAGES_PER_GIB)
+    _npu(sys_path, driver="amdxdna", node=True)
+    npu = {c.key: c for c in check_host_settings(proc, sys_path)}["npu"]
+    assert npu.ok is True and npu.current.endswith("/dev/accel/accel0")
+    assert "npu" not in _by_key(tmp_path / "b", pages_limit=105 * _PAGES_PER_GIB)

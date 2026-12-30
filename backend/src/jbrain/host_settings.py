@@ -233,6 +233,63 @@ def _vram_carve_out(device: Path) -> HostSetting | None:
     )
 
 
+# The XDNA NPU on the PCI bus: AMD, class "processing accelerator".
+_AMD = "0x1022"
+_ACCEL_CLASS = "0x1180"
+
+
+def _npu_devices(sys_path: Path) -> list[Path]:
+    devices = sys_path / "bus" / "pci" / "devices"
+    return sorted(
+        d
+        for d in devices.glob("*")
+        if _read(d / "vendor") == _AMD and (_read(d / "class") or "").startswith(_ACCEL_CLASS)
+    )
+
+
+def _npu(sys_path: Path) -> HostSetting | None:
+    """Whether the NPU the NPU voices need is usable. None where the box has no NPU at all.
+
+    Each step names the next one missing, since every one is a host step: the device on the bus,
+    the amdxdna driver bound to it, then the /dev/accel node the driver makes once its firmware
+    loads, which is what Gufo opens ("cannot open the NPU: No such device" when it is absent)."""
+    found = _npu_devices(sys_path)
+    if not found:
+        return None
+    device = found[0]
+    driver_link = device / "driver"
+    driver = driver_link.resolve().name if driver_link.exists() else None
+    nodes = sorted(p.name for p in (device / "accel").glob("accel*"))
+    if driver is None:
+        current, remedy = (
+            f"{device.name}: no driver bound",
+            "Load the amdxdna module (`modprobe amdxdna`, and list it in /etc/modules-load.d) "
+            "on a kernel built with it (6.14+), then restart the speech service (a host step).",
+        )
+    elif not nodes:
+        current, remedy = (
+            f"{device.name}: {driver} bound, no /dev/accel node",
+            "The driver loaded but the NPU did not start: update linux-firmware for the amdnpu "
+            "firmware and reboot (a host step).",
+        )
+    else:
+        current, remedy = f"{device.name}: {driver}, /dev/accel/{nodes[0]}", "Nothing to do."
+    ok = driver == "amdxdna" and bool(nodes)
+    return HostSetting(
+        key="npu",
+        current=current,
+        expected="amdxdna bound, /dev/accel/accel0",
+        ok=ok,
+        impact=(
+            "The NPU voices (Qwen3 on the XDNA NPU) can run."
+            if ok
+            else "The NPU voices cannot run; read-aloud speaks them with Kokoro instead."
+        ),
+        remedy=remedy,
+        needs_host=not ok,
+    )
+
+
 def _sysctl(proc: Path, name: str, want: int, *, at_least: bool, impact: str) -> HostSetting:
     raw = _read(proc / "sys" / "vm" / name)
     ok = raw is not None and raw.isdigit() and (int(raw) >= want if at_least else int(raw) <= want)
@@ -292,4 +349,7 @@ def check_host_settings(
         checks.append(_kernel(proc))
         for device in _amdgpu_devices(sys_path)[:1]:
             checks.extend(c for c in (_mes_firmware(device), _vram_carve_out(device)) if c)
+    npu = _npu(sys_path)
+    if npu is not None:
+        checks.append(npu)
     return sorted(checks, key=lambda c: (c.ok, not c.needs_host))
