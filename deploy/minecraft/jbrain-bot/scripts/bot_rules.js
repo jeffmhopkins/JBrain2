@@ -16,6 +16,11 @@ export const DEPOSIT_ITEMS_MAX = 16;
 export const SLEEP_HOSTILE_NEAR = 8;
 export const SLEEP_START_TICKS = 2 * 20;
 export const SLEEP_WAIT_TICKS = 10 * 20;
+export const CHEST_SLOTS = 27;
+
+/** Whether the night passed while the bot was in bed: the clock moved further than the
+ * ticks spent there (a skip jumps it to morning), wrapping at a day's 24,000. */
+export const nightSkipped = (from, to, ticks) => (to - from + 24_000) % 24_000 > ticks + 40;
 // The ticking area that keeps the bot's ground loaded (B0 question 4): one, named for it.
 export const AREA_NAME = "jb_bot";
 export const AREA_CHUNKS = 4;
@@ -1139,7 +1144,7 @@ export const parsePlaced = (raw) => {
 export const sameKind = (a, b) => bare(a).replace(/^lit_/, "") === bare(b).replace(/^lit_/, "");
 
 export const isFurnace = (id) => /^(lit_)?furnace$/.test(bare(id));
-export const isChest = (id) => bare(id) === "chest";
+export const isChest = (id) => bare(id ?? "") === "chest";
 export const isBed = (id) => /(^|_)bed$/.test(bare(id));
 
 // ---- the kit and the chests (B2b) -----------------------------------------------------
@@ -1268,7 +1273,10 @@ export const reflex = ({ hunger, hasFood, creeper, running, hurt, health, armed,
   ) {
     return answer;
   }
-  if (!quiet.has("eat") && hunger !== undefined && hunger <= HUNGRY_AT && hasFood && running !== "eat" && !ESCAPING.has(running) && !FIGHTING.has(running)) {
+  if (
+    !quiet.has("eat") && hunger !== undefined && hunger <= HUNGRY_AT && hasFood && running !== "eat" && running !== "sleep" &&
+    !ESCAPING.has(running) && !FIGHTING.has(running)
+  ) {
     return "eat";
   }
   return null;

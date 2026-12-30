@@ -1684,6 +1684,14 @@ test("deposit puts all but the kit in its own chest, and withdraw takes some bac
   assert.equal(last().obs.inv.raw_iron, 2);
   send({ op: "withdraw", id: "w2", item: "diamond", count: 1 });
   assert.match(last().why, /no diamond in the chest/);
+  // What comes back is the stack itself: its enchantments come with it.
+  const pick = new ItemStack("minecraft:iron_pickaxe", 1);
+  pick.enchants = ["efficiency"];
+  chest.setItem(5, pick);
+  send({ op: "withdraw", id: "w3", item: "iron_pickaxe", count: 1 });
+  assert.equal(last().status, "done");
+  const back = [...Array(bot.inventory.size).keys()].map((i) => bot.inventory.getItem(i)).find((it) => it?.typeId === "minecraft:iron_pickaxe");
+  assert.deepEqual(back.enchants, ["efficiency"]);
   // A full chest keeps the rest in the bot's inventory and says so.
   for (let i = 0; i < chest.size; i++) chest.setItem(i, new ItemStack("minecraft:dirt", 64));
   send({ op: "deposit", id: "d3", items: ["raw_iron"] });
@@ -1715,7 +1723,55 @@ test("sleep lies down in its own bed at night, and the night passes", () => {
   sim.nightSkips = false;
   send({ op: "sleep", id: "s4" });
   sim.advance(R.SLEEP_WAIT_TICKS + 2 * R.LOOP_TICKS);
-  assert.deepEqual([final("s4").outcome, final("s4").skipped], ["in bed, waiting on the players still up", false]);
+  assert.deepEqual([final("s4").status, final("s4").why, final("s4").skipped], ["failed", "the night goes on: players still up", false]);
+  // Never left in bed: the next walk starts on its feet.
+  assert.equal(bot.isSleeping, false);
+  // Woken before the night passed (a hit, the bed broken): not "slept".
+  send({ op: "sleep", id: "s5" });
+  sim.advance(2 * R.LOOP_TICKS);
+  assert.equal(bot.isSleeping, true);
+  bot.inBedSince = undefined;
+  sim.advance(2 * R.LOOP_TICKS);
+  assert.deepEqual([final("s5").status, final("s5").why], ["failed", "woken before the night passed"]);
+  // A stop gets it out of bed too.
+  send({ op: "sleep", id: "s6" });
+  sim.advance(2 * R.LOOP_TICKS);
+  send({ op: "stop", id: "st" });
+  assert.equal(bot.isSleeping, false);
   sim.nightSkips = true;
   sim.timeOfDay = 1000;
+});
+
+test("the bot opens only a single chest of its own, and never places one to join another", () => {
+  const bot = spawn();
+  protectNone();
+  bot.inventory.setItem(0, new ItemStack("minecraft:cobblestone", 4));
+  bot.inventory.setItem(1, new ItemStack("minecraft:chest", 1));
+  const at = { x: 2, y: 64, z: 0 };
+  sim.overworld.placeChest(at, 54);
+  ownBlocks([at, "chest"]);
+  send({ op: "deposit", id: "d", items: ["cobblestone"] });
+  assert.match(last().why, /joined to another chest/);
+  // Ahead (north) and left are beside a player's chest: it goes elsewhere.
+  for (const [x, z] of [[0, -1], [1, 0], [-1, 0], [0, 1]]) sim.overworld.setBlockAt({ x, y: 63, z }, "minecraft:grass_block");
+  sim.overworld.setBlockAt({ x: -1, y: 64, z: -1 }, "minecraft:chest");
+  send({ op: "place", id: "p", block: "chest" });
+  loops(3);
+  const at2 = final("p").at;
+  assert.equal(final("p").status, "done");
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    assert.notEqual(sim.overworld.getBlock({ x: at2.x + dx, y: 64, z: at2.z + dz })?.typeId, "minecraft:chest");
+  }
+});
+
+test("a bed's head half gets the same checks as its foot", () => {
+  const bot = spawn();
+  bot.inventory.setItem(0, new ItemStack("minecraft:bed", 1));
+  for (const [x, z] of [[0, -1], [1, 0], [-1, 0], [0, 1]]) sim.overworld.setBlockAt({ x, y: 63, z }, "minecraft:grass_block");
+  // Facing north: ahead's head would be on (0, 64, -2), which is full.
+  sim.overworld.setBlockAt({ x: 0, y: 64, z: -2 }, "minecraft:stone");
+  protectNone();
+  send({ op: "place", id: "b", block: "bed" });
+  loops(3);
+  assert.notDeepEqual(final("b").at, { x: 0, y: 64, z: -1 });
 });

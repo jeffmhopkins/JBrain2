@@ -747,3 +747,11 @@ test("the home's recipes: a bed from any wool, shears and the iron tools", () =>
   assert.deepEqual(r.planCraft("iron_pickaxe", 1, new Map([["iron_ingot", 3], ["stick", 2]])).give, ["iron_pickaxe", 1]);
   assert.deepEqual(r.planCraft("iron_pickaxe", 1, new Map([["iron_ingot", 2], ["stick", 2]])).missing, [{ need: "iron_ingot", n: 3, have: 2 }]);
 });
+
+test("a night skipped is the clock jumping past the time in bed, wrapping at a day", () => {
+  assert.equal(r.nightSkipped(18000, 0, 40), true);
+  assert.equal(r.nightSkipped(23500, 50, 600), false);
+  assert.equal(r.nightSkipped(13000, 13100, 100), false);
+  // A sleeper is never woken to eat.
+  assert.equal(r.reflex({ hunger: 2, hasFood: true, running: "sleep" }), null);
+});

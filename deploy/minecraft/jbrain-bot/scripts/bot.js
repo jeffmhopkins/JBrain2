@@ -838,6 +838,21 @@ const placeCheck = (b, spot) => {
   return touch ? { fail: touch } : null;
 };
 
+/** A bed's head goes on the next block the bot faces: it gets the same checks. */
+const bedHeadCheck = (b, spot) => {
+  const f = R.facing(b.getViewDirection());
+  return placeCheck(b, { x: spot.x + f.dx, y: spot.y, z: spot.z + f.dz });
+};
+
+/** A chest beside another pairs with it, and that one may be a player's: never there. */
+const chestBesideCheck = (b, spot) => {
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const id = b.dimension.getBlock({ x: spot.x + dx, y: spot.y, z: spot.z + dz })?.typeId;
+    if (R.isChest(id)) return { fail: "a chest there would join the one beside it" };
+  }
+  return null;
+};
+
 const placeTask = (q, b) => {
   const refusal = R.placeRefusal(q.block);
   if (refusal) return { refuse: refusal };
@@ -851,7 +866,7 @@ const placeTask = (q, b) => {
   let first;
   const tries = [];
   for (const s of where.spots) {
-    const why = placeCheck(b, s);
+    const why = placeCheck(b, s) ?? (R.isBed(q.block) ? bedHeadCheck(b, s) : null) ?? (R.isChest(q.block) ? chestBesideCheck(b, s) : null);
     if (why) {
       first ??= why;
       continue;
@@ -986,7 +1001,11 @@ const ownChest = (b) => {
   } catch {
     box = undefined;
   }
-  return box ? { loc, box } : { fail: "the chest's container can't be reached from a script on this server" };
+  if (!box) return { fail: "the chest's container can't be reached from a script on this server" };
+  // Paired with a chest beside it, the container is both halves, and the other may be a
+  // player's: the bot opens only a single chest of its own.
+  if (box.size !== R.CHEST_SLOTS) return { fail: "its chest is joined to another chest; it opens only a single chest of its own" };
+  return { loc, box };
 };
 
 const tally = (into, id, n) => {
@@ -1027,7 +1046,10 @@ const withdraw = (q, b) => {
     const it = chest.box.getItem(i);
     if (!it || it.typeId !== want) continue;
     const k = Math.min(q.count - got, it.amount);
-    const rest = inv.addItem(new ItemStack(want, k));
+    // A clone: a stack's enchantments, wear and contents come with it.
+    const part = it.clone();
+    part.amount = k;
+    const rest = inv.addItem(part);
     const took = k - (rest?.amount ?? 0);
     if (it.amount > took) {
       it.amount -= took;
@@ -1062,18 +1084,31 @@ const sleepTask = (b, tick) => {
   b.interactWithBlock(bed, Direction.Up);
   const from = world.getTimeOfDay();
   let lay = false;
+  const wake = (b) => {
+    // Moving a sleeper gets it out of bed, so no later walk starts from a bed.
+    if (b.isSleeping) b.teleport(b.location);
+  };
   return {
     kind: "sleep",
     step(b, now) {
       const sleeping = Boolean(b.isSleeping);
       if (sleeping) lay = true;
       if (!lay && now - tick >= R.SLEEP_START_TICKS) {
-        return ["failed", { why: "the game didn't let it sleep: only at night or in a storm", at: bed }];
+        return ["failed", { why: "the game didn't let it sleep: only at night or in a storm, and close to the bed", at: bed }];
       }
-      // Out of bed after lying down: the night passed (the clock went back past dawn).
-      if (lay && !sleeping) return ["done", { outcome: "slept", skipped: world.getTimeOfDay() < from, at: bed }];
-      if (lay && now - tick >= R.SLEEP_WAIT_TICKS) return ["done", { outcome: "in bed, waiting on the players still up", skipped: false, at: bed }];
+      if (lay && !sleeping) {
+        const skipped = R.nightSkipped(from, world.getTimeOfDay(), now - tick);
+        if (skipped) return ["done", { outcome: "slept", skipped, at: bed }];
+        return ["failed", { why: "woken before the night passed", skipped, at: bed }];
+      }
+      if (lay && now - tick >= R.SLEEP_WAIT_TICKS) {
+        wake(b);
+        return ["failed", { why: "the night goes on: players still up", skipped: false, at: bed }];
+      }
       return null;
+    },
+    cancel(b) {
+      wake(b);
     },
   };
 };

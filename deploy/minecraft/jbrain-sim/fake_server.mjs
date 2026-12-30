@@ -49,6 +49,15 @@ export class ItemStack {
   getLore() {
     return [...this.lore];
   }
+  // As the game's: everything the stack carries, enchantments and lore included.
+  clone() {
+    const c = new ItemStack(this.typeId, this._amount);
+    Object.assign(c, { nameTag: this.nameTag, lockMode: this.lockMode, keepOnDeath: this.keepOnDeath });
+    c.lore = [...this.lore];
+    c.props = { ...this.props };
+    c.enchants = [...this.enchants];
+    return c;
+  }
   getDynamicProperty(k) {
     return this.props[k];
   }
@@ -211,9 +220,9 @@ export class Dimension {
     return f;
   }
   // A chest with its 27 slots.
-  placeChest(loc) {
+  placeChest(loc, size = 27) {
     this.setBlockAt(loc, "minecraft:chest");
-    const c = new Container(27);
+    const c = new Container(size);
     this.containers.set(`${loc.x},${loc.y},${loc.z}`, c);
     return c;
   }

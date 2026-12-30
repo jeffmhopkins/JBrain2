@@ -954,10 +954,21 @@ sleep in a bed at all.
   - Each works only on a bed or chest within 4 blocks that the bot placed (on the record).
   - The kit a deposit keeps is the best pickaxe, axe, shovel and sword, all food, and
     torches. A full chest leaves the rest in the inventory and says what's `left`.
-  - `sleep` is refused with a hostile mob within 8 blocks. It answers `slept` (with
-    `skipped`, whether the night passed) or `in bed, waiting on the players still up`
-    after 10 s. It fails when the game won't let the bot lie down, by day.
-  - `craft` gains the bed (any 3 wool and 3 planks), shears and the iron tools.
+  - A chest joined to another is refused, since the other half may be a player's, and
+    the bot never places a chest beside one. A withdraw moves the chest's own stack, so
+    enchantments, wear and contents come with it.
+  - `sleep` is refused with a hostile mob within 8 blocks. It answers `slept` only when
+    the night passed (the clock jumped further than the time in bed). Woken early, or
+    still in bed after 10 s with players up, it fails, and it gets out of bed first, as
+    it does on a `stop` or a reflex, so no walk starts from a bed. The eat reflex
+    never wakes it. It fails when the game won't let the bot lie down, by day.
+  - A bed's head half gets the same checks as the foot the bot clicks.
+  - `craft` gains the bed, shears and the iron tools. The bed takes any 3 wool, mixed
+    colors too, because the script crafts it, not the game's table; the bed is white.
+  - Known gap, older than this step: a block the bot placed stays on its record until
+    the bot itself breaks it. Broken by anything else and replaced by a player's chest
+    or furnace on the same spot, it would still count as the bot's. The home record
+    (step 2) checks this.
   - They're debug verbs for now; the routine (step 3) is what will use them. `shear`,
     the home record and the routine come next.
 

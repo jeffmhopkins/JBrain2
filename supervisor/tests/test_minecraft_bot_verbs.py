@@ -90,6 +90,16 @@ def test_each_verb_takes_its_own_arguments_and_nothing_else() -> None:
     }
     with pytest.raises(ValueError):
         bv.check_verb("sleep", {"bed": [1, 2, 3]})
+    with pytest.raises(ValueError):
+        bv.check_verb("deposit", {"items": {"dirt": 1}})
+    for bad_take in (
+        {"item": "bread", "count": 0},
+        {"item": "bread", "count": 65},
+        {"item": "x y", "count": 1},
+        {"item": "bread"},
+    ):
+        with pytest.raises(ValueError):
+            bv.check_verb("withdraw", bad_take)
 
 
 def test_the_strip_mine_caps_are_the_packs() -> None:
@@ -274,6 +284,14 @@ def test_a_result_keeps_only_known_fields_of_the_right_type() -> None:
         "status": "done",
         **stored,
     }
+    wide = {f"item_{i}": 1 for i in range(bv.TALLY_MAX + 1)}
+    odd = {"moved": {"dirt": "lots", "x y": 2, "stone": 3}, "left": wide}
+    assert bv.result_fields({"ev": "bot", "status": "done", **odd}) == {
+        "status": "done",
+        "moved": {"stone": 3},
+    }
+    not_bool = {"status": "done", "skipped": "yes"}
+    assert bv.result_fields({"ev": "bot", **not_bool}) == {"status": "done"}
     slept = {"outcome": "slept", "skipped": True}
     assert bv.result_fields({"ev": "bot", "status": "done", **slept}) == {
         "status": "done",

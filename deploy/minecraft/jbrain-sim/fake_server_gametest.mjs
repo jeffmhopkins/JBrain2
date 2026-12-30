@@ -141,6 +141,11 @@ export class SimulatedPlayer extends Player {
     this.inBedSince = system.currentTick;
     return true;
   }
+  // Moving a sleeper gets it out of bed, as the game does.
+  teleport(loc) {
+    this.location = { ...loc };
+    this.inBedSince = undefined;
+  }
   get isSleeping() {
     if (this.inBedSince === undefined) return false;
     if (sim.nightSkips && system.currentTick - this.inBedSince >= sim.sleepTicks) {
