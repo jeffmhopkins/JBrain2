@@ -1,6 +1,6 @@
 ---
 name: generate_puppet
-version: 2
+version: 3
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -27,5 +27,6 @@ draw one only to put straight into a video). It takes a few minutes and one runs
 It answers with the draft's id, name, voice and mouth style: use the id at once as
 make_video's presenter or puppet recipe, or check_video's presenter. A draft is swept a day
 after it was drawn, unless the card's Keep keeps it; when the owner says in words to keep
-it, call puppets with keep=true. Only when the owner asks for a new character; Tom and
-Scout come free.
+it, call puppets with keep=true. Check a drawing with puppets look=true before putting it in a
+video, and redraw with start_from to fix what looks wrong. Draw one when the owner asks for
+a new character or a video calls for one; Tom and Scout come free.
