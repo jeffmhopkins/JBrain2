@@ -386,9 +386,9 @@ def _render_gufo(
         cmd += ["--cache-ram-bytes", str(int(cache_ram * _GIB)) if cache_ram else "off"]
         cache_disk = float(cast(float, m.get("cache_disk_gb") or 0.0))
         if cache_disk:
-            # Starting prompts only: every request says `cache_persist: false` with patch 0014's
-            # `cache_persist_prefix` (`gufo_cache.apply`, `openai_slot_fit`'s relays), so no
-            # conversation's turns land here.
+            # Starting prompts only: every request says `cache_persist: false`, and only a chat's
+            # turn and its prime add patch 0014's `cache_persist_prefix` (`gufo_cache.apply`), so
+            # no conversation's turns land here.
             # One directory per model, since one Gufo server owns a directory and refuses one
             # another server's checkpoints are in.
             cmd += ["--cache-disk", f"{GUFO_PROMPT_CACHE_DIR}/{model_id}"]

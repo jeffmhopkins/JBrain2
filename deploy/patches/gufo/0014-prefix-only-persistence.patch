@@ -1,58 +1,54 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Wed, 30 Dec 2026 01:27:45 +0000
-Subject: [PATCH] feat(cache): persist only a request's shared prefix, once it
- repeats
+Subject: [PATCH] feat(cache): persist only a request's shared prefix
 
 `cache_persist_prefix: true` beside `cache_persist: false` writes the
 checkpoint where a request's leading system turns and tools end, the start
 other conversations repeat, and nothing of the request's own turns: not its
-prompt, a grid, its frontier, or a learned boundary past the prefix. A
-prefix already on disk is restored rather than captured, so it is written
-once.
-
-The cache keeps digests of the last 1024 prefixes such requests started
-from, each with the 64 tokens that followed it, and persists one only when
-a request that goes on differently starts from it too: a prefix only one
-conversation's rounds repeat may be its own material (a brief, a note it
-works on, a game's state), and writing it would cost the disk for nothing.
+prompt, a grid, its frontier, or a learned boundary past the prefix, and
+none of its RAM records is demoted. A prefix already on disk is restored
+rather than captured, so it is written once.
 
 A request that resumes from such a boundary held only in RAM writes it
 there, unless it is already on disk or queued: the request that captured it
-may have kept it in RAM only. The same queued check now keeps cache_ram's
-resume write from queuing one checkpoint twice.
+may have kept it in RAM only. Persist now refuses a checkpoint already
+queued, so two such requests, or cache_ram's resume write, cannot queue one
+checkpoint twice.
+
+Whatever the prefix holds is written, so a caller sends the flag only
+where it is fixed instructions.
 ---
- docs/cache.md                                 |   4 +-
- docs/internal/cache.md                        |  15 +++
- src/ext/text.hpp                              |   4 +
- .../chat_request/include/gufo/chat_request.h  |   2 +
- src/protocol/chat_request/src/chat.rs         |   2 +
- src/protocol/chat_request/src/draft.rs        |   3 +
- src/protocol/chat_request/src/host.rs         |   1 +
- src/protocol/chat_request/src/responses.rs    |   6 +-
- src/protocol/chat_request/src/tests.rs        |  42 +++++++
- src/serving/text/chat_request.cpp             |   3 +
- src/serving/text/component_text_cache.cpp     | 117 +++++++++++++++---
- src/serving/text/component_text_cache.hpp     |  11 +-
- .../text/model/cpp/text_model_lanes.cpp       |   1 +
- .../text/scheduler/cpp/scheduler_host.cpp     |   9 +-
- .../text/scheduler/cpp/scheduler_host.hpp     |   1 +
- src/serving/text/text_model_runner.cpp        |   6 +-
- src/serving/text/text_model_runner.hpp        |   8 +-
- tests/serving/text/chat_request_test.cpp      |  22 ++++
- .../component_text_cache_assignment_test.cpp  |  84 +++++++++++++
- .../text/component_text_cache_prompt_test.cpp |   5 +-
- 20 files changed, 311 insertions(+), 35 deletions(-)
+ docs/cache.md                                 |  4 +-
+ docs/internal/cache.md                        | 16 ++++
+ src/ext/text.hpp                              |  4 +
+ .../chat_request/include/gufo/chat_request.h  |  2 +
+ src/protocol/chat_request/src/chat.rs         |  2 +
+ src/protocol/chat_request/src/draft.rs        |  3 +
+ src/protocol/chat_request/src/host.rs         |  1 +
+ src/protocol/chat_request/src/responses.rs    |  6 +-
+ src/protocol/chat_request/src/tests.rs        | 42 ++++++++++
+ src/serving/text/chat_request.cpp             |  3 +
+ src/serving/text/component_text_cache.cpp     | 82 ++++++++++++++-----
+ src/serving/text/component_text_cache.hpp     | 11 ++-
+ .../text/model/cpp/text_model_lanes.cpp       |  1 +
+ .../text/scheduler/cpp/scheduler_host.cpp     |  2 +-
+ .../text/scheduler/cpp/scheduler_host.hpp     |  1 +
+ src/serving/text/text_model_runner.cpp        |  6 +-
+ src/serving/text/text_model_runner.hpp        |  8 +-
+ tests/serving/text/chat_request_test.cpp      | 22 +++++
+ .../component_text_cache_assignment_test.cpp  | 78 ++++++++++++++++++
+ 19 files changed, 264 insertions(+), 30 deletions(-)
 
 diff --git a/docs/cache.md b/docs/cache.md
-index c19debcd..daf48da8 100644
+index c19debcd..f28bf5d1 100644
 --- a/docs/cache.md
 +++ b/docs/cache.md
 @@ -148,10 +148,12 @@ took 1.8 s, against about 50 s from scratch.
  | `cache_capture: false` | Reuse matching checkpoints, but keep nothing new from this request in RAM or on disk. When memory is short, it can use up another conversation's in-memory state. |
  | `cache_sacrificial: true` | Mark the session this request runs in as the first to lose its in-memory state when another request needs room, before any session whose latest request was not marked. For automated work that can afford to prefill again. Its checkpoints are kept as usual. |
  | `cache_ram: false` | Keep this request's checkpoints out of the RAM cache, so they never push out another conversation's latest one. Its session stays warm for its next turn, and the disk cache still gets its checkpoints unless `cache_persist` is `false`. |
-+| `cache_persist_prefix: true` | With `cache_persist: false`, still write the checkpoint where the leading system messages and tools end to disk, once another conversation has started with the same ones. Nothing past them reaches the disk. |
++| `cache_persist_prefix: true` | With `cache_persist: false`, still write the checkpoint where the leading system messages and tools end to disk. Nothing past them reaches the disk. Send it only when those messages are fixed instructions, since whatever they hold is written. |
  
  The first three work on `/v1/chat/completions`, `/v1/responses`,
  `/v1/completions` and `/completion`; `cache_sacrificial` and
@@ -63,10 +59,10 @@ index c19debcd..daf48da8 100644
  ## Checking reuse
  
 diff --git a/docs/internal/cache.md b/docs/internal/cache.md
-index ac7df4fa..5b2d6193 100644
+index ac7df4fa..a484e694 100644
 --- a/docs/internal/cache.md
 +++ b/docs/internal/cache.md
-@@ -1194,6 +1194,21 @@ Unlike `cache_capture: false` it keeps its live frontier and may reuse any
+@@ -1194,6 +1194,22 @@ Unlike `cache_capture: false` it keeps its live frontier and may reuse any
  checkpoint. `null` keeps the default, `true`; a non-boolean returns 400
  `invalid_cache_ram`. The `event=acquire` log line reports it as `keep_ram=0|1`.
  
@@ -75,13 +71,14 @@ index ac7df4fa..5b2d6193 100644
 +at or inside `shared_prefix_tokens`, the end of the leading system turns and
 +tools that new conversations repeat. Its prompt, grid, frontier and any
 +boundary past the prefix stay in RAM (or nowhere, with `cache_ram: false`),
-+and its RAM records are not demoted. The cache keeps digests of the last 1024
-+prefixes such requests started from, each with the 64 tokens that followed it,
-+and persists one only when a request that goes on differently starts from it
-+too: a prefix that only one conversation's rounds repeat may carry that
-+conversation's own material, and is never written. A
++and its RAM records are not demoted. The bound is the runner's own
++`shared_prefix_tokens`: Qwen's ends at the leading system turns and tools, but
++a runner that sets it deeper (DeepSeek 4.1 Flash's, all but the prompt's last
++256 tokens) would persist nearly the whole prompt, so a caller sends the flag
++only where that prefix is fixed instructions. A
 +request that resumes from such a boundary held only in RAM writes it, unless
-+it is already on disk or queued. A prefix already on disk is restored, not
++it is already on disk or queued (Persist also refuses a checkpoint already
++queued, so two such requests cannot write it twice). A prefix already on disk is restored, not
 +captured, so it is written once. `null` keeps the default, `false`; a
 +non-boolean returns 400 `invalid_cache_persist_prefix`.
 +
@@ -258,54 +255,29 @@ index 68973f00..1cd29150 100644
          chat.return_progress = on;
          return;
 diff --git a/src/serving/text/component_text_cache.cpp b/src/serving/text/component_text_cache.cpp
-index f25d39b4..fbb61b3d 100644
+index f25d39b4..f047d1ff 100644
 --- a/src/serving/text/component_text_cache.cpp
 +++ b/src/serving/text/component_text_cache.cpp
-@@ -1587,9 +1587,49 @@ struct ComponentTextCache::Impl {
+@@ -1555,6 +1555,9 @@ struct ComponentTextCache::Impl {
+     std::size_t pending_slot;
+     {
+       const std::lock_guard lock(mutex);
++      // Two leases resuming one RAM-only boundary may both ask for it.
++      if (std::ranges::find(pending, checkpoint) != pending.end())
++        return 0;
+       auto position = std::find(pending.begin(), pending.end(), nullptr);
+       pending_slot = position - pending.begin();
+       if (position != pending.end())
+@@ -1587,9 +1590,14 @@ struct ComponentTextCache::Impl {
        return false;
      }
    }
 -  bool Durable(const cache::Checkpoint& checkpoint) {
-+  // Shared prefixes prefix-only leases have started from, each with a digest
-+  // of what followed it then, oldest overwritten first. A prefix that only
-+  // one conversation has started with may be that conversation's own
-+  // instructions (a brief, a note it works on, a game's state), and its later
-+  // rounds repeat it with the same first turn; only one that a conversation
-+  // starting differently repeats is worth its disk write. Under mutex.
-+  static constexpr std::size_t kSeenPrefixes = 1024;
-+  static constexpr std::size_t kSeenContinuation = 64;
-+  std::vector<std::pair<std::uint64_t, std::uint64_t>> seen_prefixes;
-+  std::size_t next_seen{};
-+  static std::uint64_t TokenDigest(std::span<const cache::Token> tokens) {
-+    // FNV-1a: a collision only writes a prefix one conversation started with.
-+    std::uint64_t digest = 14695981039346656037ULL;
-+    for (const auto token : tokens)
-+      for (std::size_t i = 0; i < sizeof(token); ++i) {
-+        digest ^= (token >> (8 * i)) & 0xff;
-+        digest *= 1099511628211ULL;
-+      }
-+    return digest;
-+  }
-+  bool SharedBefore(std::span<const cache::Token> prompt, std::size_t prefix) {
-+    const auto head = TokenDigest(prompt.first(prefix));
-+    const auto rest = TokenDigest(prompt.subspan(
-+        prefix, std::min(kSeenContinuation, prompt.size() - prefix)));
-     const std::lock_guard lock(mutex);
--    return OnDisk(checkpoint);
-+    const auto seen = std::ranges::find(
-+        seen_prefixes, head, &std::pair<std::uint64_t, std::uint64_t>::first);
-+    if (seen != seen_prefixes.end())
-+      return seen->second != rest;
-+    if (seen_prefixes.size() < kSeenPrefixes)
-+      seen_prefixes.emplace_back(head, rest);
-+    else
-+      seen_prefixes[next_seen++ % kSeenPrefixes] = {head, rest};
-+    return false;
-+  }
 +  // On disk or on its way there: a write still pending is not yet durable,
 +  // and the same checkpoint queued again would be written twice.
 +  bool Stored(const cache::Checkpoint& checkpoint) {
-+    const std::lock_guard lock(mutex);
+     const std::lock_guard lock(mutex);
+-    return OnDisk(checkpoint);
 +    return OnDisk(checkpoint) ||
 +           std::ranges::any_of(pending, [&](const auto& queued) {
 +             return queued.get() == &checkpoint;
@@ -313,7 +285,7 @@ index f25d39b4..fbb61b3d 100644
    }
    enum class Reclaim { kFreed, kNothing, kPendingFull };
    // Frees what a capture needs: discards unused frontier writes, then
-@@ -1881,6 +1921,11 @@ struct ComponentTextCache::Lease::Impl {
+@@ -1881,6 +1889,11 @@ struct ComponentTextCache::Lease::Impl {
    bool capture{true};
    // False captures for this lease as if the RAM cache were off.
    bool keep_ram{true};
@@ -325,7 +297,7 @@ index f25d39b4..fbb61b3d 100644
    bool generated_frontier{false};
    cache::CheckpointId source{};
    std::array<cache::CheckpointId, cache::RetentionPolicy::kRecordLimit>
-@@ -1944,7 +1989,7 @@ struct ComponentTextCache::Lease::Impl {
+@@ -1944,7 +1957,7 @@ struct ComponentTextCache::Lease::Impl {
          .reused = cached != 0,
          .reused_tokens = cached,
          .turn = entry->used,
@@ -334,7 +306,7 @@ index f25d39b4..fbb61b3d 100644
          .optional_frontier = generated_frontier,
          .covered_only = !keep_ram,
      };
-@@ -1952,6 +1997,16 @@ struct ComponentTextCache::Lease::Impl {
+@@ -1952,6 +1965,16 @@ struct ComponentTextCache::Lease::Impl {
    [[nodiscard]] bool RetainsRam() const noexcept {
      return keep_ram && cache->ram_enabled;
    }
@@ -351,7 +323,7 @@ index f25d39b4..fbb61b3d 100644
    // Whether anything this lease captures has a place to go.
    [[nodiscard]] bool Retains() const noexcept {
      return RetainsRam() || (cache->queue && (persist || !cache->ram_enabled));
-@@ -1985,7 +2040,8 @@ struct ComponentTextCache::Lease::Impl {
+@@ -1985,7 +2008,8 @@ struct ComponentTextCache::Lease::Impl {
  std::unique_ptr<ContinuationSnapshot>
  ComponentTextCache::Lease::Impl::CaptureDurable() {
    const bool grid = purpose == SnapshotPurpose::kHistory;
@@ -361,7 +333,7 @@ index f25d39b4..fbb61b3d 100644
        (grid && !DiskGrid(capture_tokens.size())))
      throw DurableCaptureRefused("not_persisted", 0);
    const auto capture_input =
-@@ -2416,7 +2472,8 @@ std::unique_ptr<ComponentTextCache::Lease> ComponentTextCache::Acquire(
+@@ -2416,7 +2440,8 @@ std::unique_ptr<ComponentTextCache::Lease> ComponentTextCache::Acquire(
      std::size_t state_tokens, mem::StateReservation* reservation,
      const RestoreRunner& run_copies, std::uint64_t waited_checkpoint,
      std::shared_ptr<void>* pinned_slot, bool capture, RequestLora lora,
@@ -371,21 +343,18 @@ index f25d39b4..fbb61b3d 100644
    if (cancelled && cancelled())
      return {};
    auto* const pin = pinned_slot && *pinned_slot
-@@ -2628,7 +2685,12 @@ std::unique_ptr<ComponentTextCache::Lease> ComponentTextCache::Acquire(
+@@ -2628,7 +2653,9 @@ std::unique_ptr<ComponentTextCache::Lease> ComponentTextCache::Acquire(
      lease = std::make_unique<Lease>(std::make_unique<Lease::Impl>(
          impl_.get(), entry, std::move(slot), prompt, input, adapted, stable));
      auto& request = *lease->impl_;
 -    request.persist = persist;
 +    request.persist = persist || persist_prefix;
 +    request.prefix_only = !persist && persist_prefix;
-+    if (request.prefix_only && *persist_prefix &&
-+        *persist_prefix <= prompt.size() &&
-+        impl_->SharedBefore(prompt, *persist_prefix))
-+      request.prefix_tokens = *persist_prefix;
++    request.prefix_tokens = persist_prefix.value_or(0);
      request.capture = capture;
      request.keep_ram = keep_ram;
      // Claim the request's tokens before a restore or prefill writes them.
-@@ -3026,9 +3088,17 @@ std::unique_ptr<ComponentTextCache::Lease> ComponentTextCache::Acquire(
+@@ -3026,9 +3053,17 @@ std::unique_ptr<ComponentTextCache::Lease> ComponentTextCache::Acquire(
          // A declined lease keeps nothing in RAM, so the boundary it resumes
          // from outlives eviction only on disk. A request that opted out of
          // disk may have captured it, and this one is past capturing it again.
@@ -406,7 +375,7 @@ index f25d39b4..fbb61b3d 100644
            try {
              request.metrics.disk_queued_bytes +=
                  impl_->Persist(candidate.checkpoint);
-@@ -3515,10 +3585,12 @@ bool ComponentTextCache::Lease::TryReserveSnapshot(
+@@ -3515,10 +3550,12 @@ bool ComponentTextCache::Lease::TryReserveSnapshot(
    // Grids stay in RAM, except the one this lease persists.
    const bool ram_only =
        purpose == SnapshotPurpose::kHistory && !impl_->DiskGrid(boundary);
@@ -421,7 +390,7 @@ index f25d39b4..fbb61b3d 100644
      return false;
    if (tokens.empty())
      tokens = std::span<const cache::Token>(impl_->prompt).first(boundary);
-@@ -3910,7 +3982,7 @@ std::size_t ComponentTextCache::Lease::PublishSnapshot(
+@@ -3910,7 +3947,7 @@ std::size_t ComponentTextCache::Lease::PublishSnapshot(
      impl_->edit_boundaries[impl_->edit_boundary_count++] =
          component->checkpoint->Id();
    }
@@ -430,7 +399,7 @@ index f25d39b4..fbb61b3d 100644
      return component->bytes;
    try {
      const auto started = Clock::now();
-@@ -3947,7 +4019,8 @@ std::size_t ComponentTextCache::Lease::Commit(
+@@ -3947,7 +3984,8 @@ std::size_t ComponentTextCache::Lease::Commit(
    bool async_frontier = false;
    const bool capture_frontier =
        live.size() > impl_->prompt.size() &&
@@ -440,7 +409,7 @@ index f25d39b4..fbb61b3d 100644
    // Clear admission's barrier even if commit bookkeeping fails before launch.
    struct FrontierBarrier {
      ComponentTextCache::Impl* cache;
-@@ -4066,12 +4139,13 @@ std::size_t ComponentTextCache::Lease::Commit(
+@@ -4066,12 +4104,13 @@ std::size_t ComponentTextCache::Lease::Commit(
        const std::lock_guard launch_lock(cache->mutex);
        // All task inputs are independent of the completed request facade.
        // Teardown joins the bounded per-slot task before draining disk jobs.
@@ -460,7 +429,7 @@ index f25d39b4..fbb61b3d 100644
              try {
                auto slot = entry->slot->Acquire(location);
                std::unique_ptr<Impl> request;
-@@ -4088,6 +4162,8 @@ std::size_t ComponentTextCache::Lease::Commit(
+@@ -4088,6 +4127,8 @@ std::size_t ComponentTextCache::Lease::Commit(
                try {
                  task.impl_->persist = persist;
                  task.impl_->keep_ram = keep_ram;
@@ -469,7 +438,7 @@ index f25d39b4..fbb61b3d 100644
                  task.impl_->cached = cached;
                  task.impl_->source = source;
                  task.impl_->generated_frontier = true;
-@@ -4179,7 +4255,8 @@ void ComponentTextCache::Lease::PersistGrid(
+@@ -4179,7 +4220,8 @@ void ComponentTextCache::Lease::PersistGrid(
    // The gap leaves the next prompt checkpoint its disk step above the grid
    // even when that question is up to an eighth of the prompt long.
    impl_->disk_grid = 0;
@@ -480,7 +449,7 @@ index f25d39b4..fbb61b3d 100644
    const auto step = impl_->cache->disk_step;
    const auto gap = std::max(step, boundary / 8) + step;
 diff --git a/src/serving/text/component_text_cache.hpp b/src/serving/text/component_text_cache.hpp
-index 1ff71466..1ec47846 100644
+index 1ff71466..d74fc6a8 100644
 --- a/src/serving/text/component_text_cache.hpp
 +++ b/src/serving/text/component_text_cache.hpp
 @@ -193,7 +193,13 @@ public:
@@ -492,9 +461,9 @@ index 1ff71466..1ec47846 100644
 +  // `persist_prefix` and `persist` false, the lease persists only the learned
 +  // boundaries within its first `*persist_prefix` tokens, the shared prefix
 +  // (TextPreparedPrompt::shared_prefix_tokens), and the RAM checkpoint at or
-+  // within it that it resumes from when no disk copy exists; and only once
-+  // an earlier such lease has started from the same prefix with a different
-+  // first turn.
++  // within it that it resumes from when no disk copy exists. Send it only
++  // where that prefix is fixed instructions: anything a caller puts there
++  // is written.
    [[nodiscard]] std::unique_ptr<Lease> Acquire(
        std::span<const ContinuationToken>, const std::function<bool()>&,
        std::shared_ptr<const TextPromptContext>, bool, std::size_t, bool,
@@ -521,24 +490,10 @@ index 2c7f2e00..1c5a71a6 100644
      lane->shared_prefix_tokens = prompt->shared_prefix_tokens;
      lane->chat_template = true;
 diff --git a/src/serving/text/scheduler/cpp/scheduler_host.cpp b/src/serving/text/scheduler/cpp/scheduler_host.cpp
-index 4c322a65..3570eed8 100644
+index 4c322a65..2e414b30 100644
 --- a/src/serving/text/scheduler/cpp/scheduler_host.cpp
 +++ b/src/serving/text/scheduler/cpp/scheduler_host.cpp
-@@ -172,9 +172,10 @@ std::int32_t SharedTokens(void* lane, void* resident,
-   return Status(self.failure, [&] {
-     // Another selection's checkpoint is no prefix of this prompt's. One that
-     // keeps nothing in RAM or on disk would publish nothing to wait for.
--    if (!other.cache_capture || (!other.cache_ram && !other.cache_persist) ||
--        !other.runner_request ||
--        other.runner_request.prefill_complete() ||
-+    if (!other.cache_capture ||
-+        (!other.cache_ram && !other.cache_persist &&
-+         !other.cache_persist_prefix) ||
-+        !other.runner_request || other.runner_request.prefill_complete() ||
-         other.lora.Selection() != self.lora.Selection())
-       return;
-     const std::span<const TextRunnerToken> prompt(self.prompt);
-@@ -364,7 +365,7 @@ std::int32_t Admit(void* context, void* lane, const GufoSchedulerAdmit* admit,
+@@ -364,7 +364,7 @@ std::int32_t Admit(void* context, void* lane, const GufoSchedulerAdmit* admit,
          self.cache_prefix_tokens, self.stop_at_eos, self.cache_persist,
          ticket ? &*ticket : nullptr, beside_decoders, admit->waited_checkpoint,
          self.cache_capture, self.lora, self.shared_prefix_tokens,
@@ -650,10 +605,10 @@ index 49bf7a02..b019d0cd 100644
         ChatApi::kChat,
         {},
 diff --git a/tests/serving/text/component_text_cache_assignment_test.cpp b/tests/serving/text/component_text_cache_assignment_test.cpp
-index 3d266818..13926941 100644
+index 3d266818..0668ec5b 100644
 --- a/tests/serving/text/component_text_cache_assignment_test.cpp
 +++ b/tests/serving/text/component_text_cache_assignment_test.cpp
-@@ -1300,6 +1300,90 @@ TEST_CASE("DeclinedRequestsLeaveRamCheckpointsAlone") {
+@@ -1300,6 +1300,84 @@ TEST_CASE("DeclinedRequestsLeaveRamCheckpointsAlone") {
      }
    }
  }
@@ -661,10 +616,8 @@ index 3d266818..13926941 100644
 +  // A request that persists only its shared prefix (its system turns and
 +  // tools) writes the learned boundary that prefix ends at, and nothing of
 +  // its own turns: not a learned boundary past the prefix, not its prompt.
-+  // It writes only a prefix that a request with a different first turn has
-+  // started from too, since a prefix one conversation alone repeats (its later
-+  // rounds) may be its own instructions, and a request that resumes from that
-+  // boundary in RAM writes it there, once.
++  // A request that resumes from that boundary held only in RAM writes it
++  // there, once.
 +  for (const bool keep_ram : {true, false}) {
 +    const TemporaryDirectory temp("gufo-component-prefix-only-test");
 +    const auto disk =
@@ -709,32 +662,28 @@ index 3d266818..13926941 100644
 +      for (const auto boundary : branches)
 +        capture(boundary, SnapshotPurpose::kBranchPoint);
 +      capture(tokens.size(), SnapshotPurpose::kContinuation);
-+      lease->Invalidate();
++      // A disk-only capture reads rows the session still holds: commit, as a
++      // finished reply does, so the write is not retired with them.
++      (void)lease->Commit({}, {}, tokens);
 +      return run;
 +    };
-+    const std::vector<std::size_t> none(3, 0);
 +    const auto first = request(7, 1, kPrefix, {kPrefix, kPrefix + 8}, keep_ram);
-+    assert(first.cached == 0 && first.resumed == 0 && first.written == none);
-+    // The same conversation's next round counts for nothing.
-+    const auto round = request(7, 1, kPrefix, {kPrefix, kPrefix + 8}, keep_ram);
-+    assert(round.resumed == 0);
-+    assert(std::ranges::all_of(round.written, [](auto n) { return n == 0; }));
-+    const auto second =
-+        request(7, 2, kPrefix, {kPrefix, kPrefix + 8}, keep_ram);
-+    assert(second.cached == (keep_ram ? kPrefix : 0));
++    assert(first.cached == 0 && first.resumed == 0 &&
++           first.written.size() == 3);
++    assert(first.written[0] > 0 && !first.written[1] && !first.written[2]);
++    // The next conversation starts from it in RAM and writes nothing: the
++    // boundary is already on disk or queued for it.
 +    if (keep_ram) {
-+      assert(second.resumed > 0);
-+      assert(second.written == std::vector<std::size_t>(2, 0));
-+    } else {
-+      assert(second.resumed == 0 && second.written.size() == 3);
-+      assert(second.written[0] > 0 && !second.written[1] && !second.written[2]);
++      const auto second = request(7, 2, kPrefix, {kPrefix}, keep_ram);
++      assert(second.cached == kPrefix && second.resumed == 0);
++      assert(second.written == std::vector<std::size_t>{0});
 +    }
 +    // Without the flag, another system prompt's start stays in RAM; the next
-+    // two conversations resume from it, and the second writes it, once.
++    // conversation that resumes from it writes it, once.
 +    assert(request(8, 1, std::nullopt, {kPrefix}, true).written ==
 +           std::vector<std::size_t>(2, 0));
 +    for (const auto [user, writes] :
-+         {std::pair<TextRunnerToken, bool>{2, false}, {3, true}, {4, false}}) {
++         {std::pair<TextRunnerToken, bool>{2, true}, {3, false}}) {
 +      const auto later = request(8, user, kPrefix, {}, keep_ram);
 +      assert(later.cached == kPrefix && (later.resumed > 0) == writes);
 +      assert(later.written == std::vector<std::size_t>{0});
@@ -744,24 +693,6 @@ index 3d266818..13926941 100644
  TEST_CASE("ColdSideRequestsKeepPreservedDeepFrontier") {
    auto runner = std::make_shared<Runner>();
    runner->defer_idle = true;
-diff --git a/tests/serving/text/component_text_cache_prompt_test.cpp b/tests/serving/text/component_text_cache_prompt_test.cpp
-index f67194a8..c7ff87db 100644
---- a/tests/serving/text/component_text_cache_prompt_test.cpp
-+++ b/tests/serving/text/component_text_cache_prompt_test.cpp
-@@ -1107,10 +1107,11 @@ TEST_CASE("StockChargesMeetAFixedBudget") {
-   // charges come to. They depend on the device: on gfx1151 the cache
-   // identity carries no device_arch line (cache::WithDeviceArch), which saves
-   // 60 bytes against a CPU build or another GPU. Any other figure means the
--  // stock charges grew.
-+  // stock charges grew. JBrain's patch 0014 adds 32 bytes to both: the
-+  // cache's list of the shared prefixes it has seen.
-   constexpr std::uint64_t kCharged = 4'190'871;
-   const auto stock = runner->ledger->Snapshot().ram_bytes;
--  assert(stock == 69'563 || stock == 69'503);
-+  assert(stock == 69'595 || stock == 69'535);
-   pressure = runner->ledger
-                  ->Reserve(cache::ResourceCategory::kMetadata, kCharged - stock)
-                  .Convert();
 -- 
 2.43.0
 

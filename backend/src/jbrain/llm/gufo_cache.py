@@ -15,13 +15,14 @@ sends a read-ahead and then the turn, which part only at the last message, so wi
 checkpoint there Gufo read all of it again for every call, about 11 s.
 
 The disk tier holds starting prompts, as the pooled engine's prefix store did, and not
-conversations. Every request says `cache_persist: false` and patch 0014's `cache_persist_prefix:
-true`: Gufo writes only the checkpoint where its leading system turns and tools end, the start
-other calls repeat, and only once a call that goes on differently has started the same way, since
-a start only one conversation's rounds repeat may hold the brief or the note it works on. A start
-already on disk is read, never written again, so a chat, a helper, a scheduled task or a prime all
-reach the disk the same way. Before 0014 the keeper's primes wrote their whole prompt, and every
-resend wrote it again (box, 2026-12-29: about 26 GB a day).
+conversations. Every request says `cache_persist: false`. A chat's agent turn and the keeper's
+prime of it add patch 0014's `cache_persist_prefix: true` (`starts_from_fixed_prompt`): Gufo writes
+only the checkpoint where the leading system turns and tools end, a persona's prompt that every
+chat repeats, and a start still on disk is read, not written again. Gufo writes whatever that
+prefix holds, so nothing else sends it: the desk panel's and the pet's turns carry their
+transcript or memories in the system prompt, a sub-agent its brief, a game its state. Before 0014
+the keeper's primes wrote their whole prompt, and every resend wrote it again (box, 2026-12-29:
+about 26 GB a day).
 
 An engine restart (every update) empties both the sessions and the RAM cache, so the keeper reads
 those chats again while the box is idle (`rereading`), latest reply first and only those that fit.
@@ -183,7 +184,7 @@ def note_size(input_tokens: int) -> None:
 
 @contextlib.contextmanager
 def priming() -> Iterator[None]:
-    """Around a keeper prime: its session goes first, and no chat claims its checkpoint."""
+    """Around a keeper prime: its session goes first, and only its starting prompt is kept."""
     token = _priming.set(True)
     try:
         yield
@@ -263,11 +264,14 @@ def owner_idle_s(served_model: str) -> float:
     return min(owner_quiet_s(served_model), time.monotonic() - _waiting_at)
 
 
-def persist_prefix_only(payload: dict[str, Any]) -> None:
-    """Keep a request's own turns off Gufo's disk tier, but not the start it shares with other
-    calls (patch 0014)."""
-    payload["cache_persist"] = False
-    payload["cache_persist_prefix"] = True
+def starts_from_fixed_prompt(about: model_calls.About, payload: dict[str, Any]) -> bool:
+    """Whether a call's system prompt is a persona's fixed one, which Gufo may keep on disk: a
+    keeper prime, or an agent turn of the owner's chats, which the prime matches byte for byte."""
+    if _priming.get():
+        return True
+    return (
+        about.activity == model_calls.CHAT and about.kind == "Chat" and bool(payload.get("tools"))
+    )
 
 
 def apply(payload: dict[str, Any], *, keep_ram: bool = False) -> None:
@@ -275,7 +279,9 @@ def apply(payload: dict[str, Any], *, keep_ram: bool = False) -> None:
     `keep_ram` is `keeps_checkpoint`'s answer for an agent turn."""
     if not local_catalog.self_caches(str(payload.get("model", ""))):
         return
-    persist_prefix_only(payload)
+    payload["cache_persist"] = False
+    if starts_from_fixed_prompt(model_calls.current(), payload):
+        payload["cache_persist_prefix"] = True
     payload["cache_ram"] = keep_ram
     if sacrificial(model_calls.current()):
         payload["cache_sacrificial"] = True

@@ -431,8 +431,8 @@ class LocalModel:
     # size is fixed. `cache_ram_gb` is the default among them (`served_cache_ram_gb`).
     cache_ram_choices: tuple[int, ...] = ()
     # DISK GiB for Gufo's restart-safe prompt cache (`--cache-disk-bytes`), which holds only
-    # starting prompts, the system turns and tools calls share: every request is sent
-    # `cache_persist: false` with `cache_persist_prefix` (`llm/gufo_cache.py`). 0 = no disk tier.
+    # personas' starting prompts: every request is sent `cache_persist: false`, a chat's turn and
+    # its prime `cache_persist_prefix` too (`llm/gufo_cache.py`). 0 = no disk tier.
     cache_disk_gb: float = 0.0
     # The GGUF's own trained-context key, where the engine (Gufo) refuses a longer context
     # without YaRN. 0 = the engine needs no such flag.

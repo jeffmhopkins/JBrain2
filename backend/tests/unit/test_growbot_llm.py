@@ -236,7 +236,6 @@ def test_only_chat_fields_reach_the_engine(tmp_path: Path) -> None:
         "max_tokens",
         "cache_ram",
         "cache_persist",
-        "cache_persist_prefix",
         "chat_template_kwargs",
     }
 
