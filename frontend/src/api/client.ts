@@ -8948,6 +8948,8 @@ export interface PuppetJob {
   status: "drawing" | "done" | "failed";
   puppet: Puppet | null;
   error: string;
+  /** The puppet a change redraws ("" for a fresh drawing); absent from an older box. */
+  start_from?: string;
   /** The tail of the model's thinking so far, and how many characters of the drawing it has
    *  written; both absent from a box older than the thinking stream. */
   thinking?: string;

@@ -216,6 +216,9 @@ class DrawJob:
     status: str = "drawing"  # drawing, done or failed
     puppet: dict[str, Any] | None = None
     error: str = ""
+    # The puppet a change redraws, so a screen that picks the drawing back up can try the
+    # same change again rather than drawing the change's words as a puppet of their own.
+    start_from: str = ""
     # The model's thinking as it streams, and how much of the drawing it has written, so the
     # screen shows the work instead of a spinner for minutes (owner, 2026-12-30: Generate
     # "doesn't give me the reasoning stream behind it").
@@ -238,6 +241,7 @@ class DrawJob:
             "status": self.status,
             "puppet": puppet,
             "error": self.error,
+            "start_from": self.start_from,
             "thinking": self.thinking,
             "written": self.written,
             "started_at": datetime.fromtimestamp(self.started, UTC).isoformat(),
@@ -275,7 +279,7 @@ async def generate(
     # await so a second tap arriving meanwhile sees it; the drawing lets it go.
     if not puppet_gen.claim():
         raise HTTPException(status_code=409, detail="a puppet is already being drawn")
-    job = DrawJob(id=uuid.uuid4().hex, words=body.words)
+    job = DrawJob(id=uuid.uuid4().hex, words=body.words, start_from=body.start_from or "")
     for old in list(jobs)[: max(0, len(jobs) - JOBS_KEPT + 1)]:
         del jobs[old]
     jobs[job.id] = job

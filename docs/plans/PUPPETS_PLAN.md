@@ -1,6 +1,6 @@
 # Talking puppets — build plan
 
-> **Status:** In progress · **Last verified:** 2026-12-30 (the screen keeps drafts and tries; the thinking streams) · **Waves:** P0✅ P1✅ P2🟡 P3✅ P4◻️
+> **Status:** In progress · **Last verified:** 2026-12-30 (a change redraws the shown puppet as a second version) · **Waves:** P0✅ P1✅ P2🟡 P3✅ P4◻️
 
 The owner wants a character that speaks the owner's narration in the videos Jerv makes, and asked
 for a puppet look over a lifelike talking head (2026-12-29: "a puppet might be the best
@@ -204,6 +204,8 @@ a test until the owner has tried it.
   (`live.watching` into the job), and keeps the last tries with their thinking and errors
   (`GET /api/puppets/jobs`, in memory until a restart). The measurement runs from a debug
   token through `POST /api/debug/puppets/draw` (`debug-connect.sh puppet-draw`).
+  The screen's **What should change?** line redraws the shown puppet from the owner's words
+  through the same `start_from` path jerv's `generate_puppet` already had.
 - **P4 — picture mode.** The `edit_image` path as a test switch on the screen.
 
 ## 6. Risks
