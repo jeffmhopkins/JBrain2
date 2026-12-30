@@ -275,6 +275,9 @@ QWEN_SPEAKERS: tuple[str, ...] = (
 QWEN_TIMEOUT_S = float(os.environ.get("BRAIN_QWEN_TTS_TIMEOUT_S", "20"))
 # How long a reachability answer stands, so Settings' voice list costs one probe, not one a call.
 _QWEN_PROBE_TTL_S = 30.0
+# A capped chunk is about a minute of 24 kHz 16-bit speech (~3 MB); anything far past that is a
+# misbehaving service, refused before it can fill this container's memory.
+_QWEN_MAX_BYTES = 32 * 1024 * 1024
 _qwen_probe: dict[str, float | bool] = {"at": 0.0, "up": False}
 _qwen_probe_lock = threading.Lock()
 
@@ -346,15 +349,16 @@ def _qwen_wav(
     )
     try:
         with urllib.request.urlopen(req, timeout=QWEN_TIMEOUT_S) as resp:
-            data = resp.read()
+            data = resp.read(_QWEN_MAX_BYTES + 1)
+        if len(data) > _QWEN_MAX_BYTES:
+            raise ValueError(f"answer over {_QWEN_MAX_BYTES} bytes")
         with wave.open(io.BytesIO(data), "rb") as w:
             sample_rate = w.getframerate()
             phases["audio_s"] = round(w.getnframes() / max(sample_rate, 1), 2)
     except Exception as exc:  # noqa: BLE001 — a truncated body or a bad header is a fallback too
-        detail = ""
-        if isinstance(exc, urllib.error.HTTPError):
-            detail = exc.read()[:300].decode("utf-8", "replace")
-        print(f"[tts] render failed for {model}/{speaker}: {type(exc).__name__}: {exc} {detail}",
+        # The class and the status only: an error body can echo the owner's text back.
+        status = f" HTTP {exc.code}" if isinstance(exc, urllib.error.HTTPError) else ""
+        print(f"[tts] render failed for {model}/{speaker}: {type(exc).__name__}{status}",
               file=sys.stderr)
         return None
     phases["qwen_ms"] = _ms_since(started)

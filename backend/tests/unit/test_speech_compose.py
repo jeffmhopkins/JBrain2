@@ -60,7 +60,7 @@ def test_the_npu_is_allowed_by_rule_so_a_box_without_it_still_starts() -> None:
     amdxdna; the bound directory and the char-major rule leave only the NPU voices failing."""
     svc = _service()
     assert all("accel" not in d for d in svc["devices"])
-    assert svc["device_cgroup_rules"] == ["c 261:* rmw"]
+    assert svc["device_cgroup_rules"] == ["c 261:* rw"]
     assert "/dev/accel:/dev/accel" in svc["volumes"]
 
 

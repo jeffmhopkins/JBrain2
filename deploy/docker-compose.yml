@@ -728,7 +728,7 @@ services:
       - /dev/kfd:/dev/kfd
       - /dev/dri:/dev/dri
     device_cgroup_rules:
-      - "c 261:* rmw"
+      - "c 261:* rw"
     security_opt:
       - seccomp=unconfined
       - no-new-privileges:true
