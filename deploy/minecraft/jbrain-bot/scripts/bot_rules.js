@@ -6,10 +6,21 @@
 
 export const VERBS = new Set([
   "go_to", "collect", "craft", "place", "say", "eat", "respawn", "smelt", "attack", "follow",
-  "strip_mine",
+  "strip_mine", "sleep", "deposit", "withdraw",
 ]);
 export const OPS = new Set(["spawn", "despawn", "observe", "stop", "protect", "look", ...VERBS]);
 export const BOT_NAME = "JB-Bot";
+export const DEPOSIT_ITEMS_MAX = 16;
+// sleep: refused with a hostile mob this close (as the game refuses a player); the verb
+// waits this long to see the bot lie down, and this long in bed for the night to pass.
+export const SLEEP_HOSTILE_NEAR = 8;
+export const SLEEP_START_TICKS = 2 * 20;
+export const SLEEP_WAIT_TICKS = 10 * 20;
+export const CHEST_SLOTS = 27;
+
+/** Whether the night passed while the bot was in bed: the clock moved further than the
+ * ticks spent there (a skip jumps it to morning), wrapping at a day's 24,000. */
+export const nightSkipped = (from, to, ticks) => (to - from + 24_000) % 24_000 > ticks + 40;
 // The ticking area that keeps the bot's ground loaded (B0 question 4): one, named for it.
 export const AREA_NAME = "jb_bot";
 export const AREA_CHUNKS = 4;
@@ -220,6 +231,13 @@ export const parseBot = (message) => {
   if (raw.op === "look") Object.assign(out, lookArgs(raw));
   if (raw.op === "smelt") Object.assign(out, { item: itemId(raw.item, "item"), count: count(raw.count) });
   if (raw.op === "attack") out.mob = itemId(raw.mob, "mob");
+  if (raw.op === "deposit") {
+    if (raw.items === "all_but_kit") out.items = "all_but_kit";
+    else if (Array.isArray(raw.items) && raw.items.length >= 1 && raw.items.length <= DEPOSIT_ITEMS_MAX) {
+      out.items = raw.items.map((i) => itemId(i, "items"));
+    } else throw new Error(`items is "all_but_kit" or a list of 1 to ${DEPOSIT_ITEMS_MAX} item ids`);
+  }
+  if (raw.op === "withdraw") Object.assign(out, { item: itemId(raw.item, "item"), count: count(raw.count) });
   if (raw.op === "follow") {
     if (typeof raw.player !== "string" || !GAMERTAG.test(raw.player)) throw new Error("player is a gamertag");
     out.player = raw.player;
@@ -861,7 +879,13 @@ export const standBy = (from, loc) => {
 // ---- crafting -------------------------------------------------------------------------
 
 // Our own early-game table (§B1): a group name stands for any of its ids.
-const GROUPS = { planks: PLANKS, cobble: ["cobblestone", "cobbled_deepslate", "blackstone"], coal: ["coal", "charcoal"] };
+const WOOLS = [
+  "white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray", "cyan", "purple", "blue",
+  "brown", "green", "red", "black",
+].map((c) => `${c}_wool`);
+const GROUPS = {
+  planks: PLANKS, cobble: ["cobblestone", "cobbled_deepslate", "blackstone"], coal: ["coal", "charcoal"], wool: WOOLS,
+};
 const tools = (material, group) => ({
   [`${material}_pickaxe`]: { out: 1, grid: 3, needs: [[group, 3], ["stick", 2]] },
   [`${material}_axe`]: { out: 1, grid: 3, needs: [[group, 3], ["stick", 2]] },
@@ -875,6 +899,10 @@ export const RECIPES = {
   crafting_table: { out: 1, grid: 2, needs: [["planks", 4]] },
   ...tools("wooden", "planks"),
   ...tools("stone", "cobble"),
+  ...tools("iron", "iron_ingot"),
+  // Bedrock's white bed is plain `bed`; any wool makes it here.
+  bed: { out: 1, grid: 3, needs: [["wool", 3], ["planks", 3]] },
+  shears: { out: 1, grid: 2, needs: [["iron_ingot", 2]] },
   furnace: { out: 1, grid: 3, needs: [["cobble", 8]] },
   torch: { out: 4, grid: 2, needs: [["stick", 1], ["coal", 1]] },
   chest: { out: 1, grid: 3, needs: [["planks", 8]] },
@@ -1116,6 +1144,39 @@ export const parsePlaced = (raw) => {
 export const sameKind = (a, b) => bare(a).replace(/^lit_/, "") === bare(b).replace(/^lit_/, "");
 
 export const isFurnace = (id) => /^(lit_)?furnace$/.test(bare(id));
+export const isChest = (id) => bare(id ?? "") === "chest";
+export const isBed = (id) => /(^|_)bed$/.test(bare(id));
+
+// ---- the kit and the chests (B2b) -----------------------------------------------------
+
+const KIT_TOOLS = ["pickaxe", "axe", "shovel", "sword"];
+
+/** The slots the bot keeps on a deposit of all but its kit: the best of each tool kind,
+ * its food and torches. `items` is [{slot, typeId}]. */
+export const kitSlots = (items) => {
+  const keep = new Set();
+  const best = {};
+  for (const it of items) {
+    const id = bare(it.typeId);
+    if (FOOD[id] !== undefined || id === "torch") keep.add(it.slot);
+    const m = /^([a-z]+)_(pickaxe|axe|shovel|sword)$/.exec(id);
+    if (!m) continue;
+    const rank = TIERS[m[1]] ?? 0;
+    if (!best[m[2]] || rank > best[m[2]].rank) best[m[2]] = { slot: it.slot, rank };
+  }
+  for (const k of KIT_TOOLS) if (best[k]) keep.add(best[k].slot);
+  return keep;
+};
+
+/** The slots a deposit moves: every slot of the listed ids, or all but the kit. */
+export const depositSlots = (items, what) => {
+  if (what === "all_but_kit") {
+    const keep = kitSlots(items);
+    return items.filter((it) => !keep.has(it.slot)).map((it) => it.slot);
+  }
+  const ids = new Set(what);
+  return items.filter((it) => ids.has(bare(it.typeId))).map((it) => it.slot);
+};
 
 export const placedAt = (entries, loc, dim) =>
   entries.find((e) => e[0] === loc.x && e[1] === loc.y && e[2] === loc.z && e[3] === dim);
@@ -1212,7 +1273,10 @@ export const reflex = ({ hunger, hasFood, creeper, running, hurt, health, armed,
   ) {
     return answer;
   }
-  if (!quiet.has("eat") && hunger !== undefined && hunger <= HUNGRY_AT && hasFood && running !== "eat" && !ESCAPING.has(running) && !FIGHTING.has(running)) {
+  if (
+    !quiet.has("eat") && hunger !== undefined && hunger <= HUNGRY_AT && hasFood && running !== "eat" && running !== "sleep" &&
+    !ESCAPING.has(running) && !FIGHTING.has(running)
+  ) {
     return "eat";
   }
   return null;

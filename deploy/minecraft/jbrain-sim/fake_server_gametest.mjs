@@ -4,7 +4,7 @@
 // picks up what lies there, as walking over a drop does in the game. The supervisor's
 // test_minecraft_jbrain_bot.py installs it as node_modules/@minecraft/server-gametest
 // beside fake_server.mjs.
-import { ItemStack, Player, sim } from "@minecraft/server";
+import { ItemStack, Player, sim, system } from "@minecraft/server";
 
 let next = 1;
 
@@ -130,6 +130,29 @@ export class SimulatedPlayer extends Player {
     if (this.refuseOnCover && REPLACEABLE.has(clicked)) return true;
     this.dimension.setBlockAt(at, it.typeId);
     this.useOne(slot, it);
+    return true;
+  }
+  // A bed, as the game takes it: at night it puts the player to sleep, and the night
+  // passes after sim.sleepTicks when sim.nightSkips.
+  interactWithBlock(loc, face) {
+    this.uses.push({ interact: { ...loc }, face });
+    const id = this.dimension.getBlock(loc)?.typeId ?? "";
+    if (!/bed$/.test(id) || sim.timeOfDay < 12542) return false;
+    this.inBedSince = system.currentTick;
+    return true;
+  }
+  // Moving a sleeper gets it out of bed, as the game does.
+  teleport(loc) {
+    this.location = { ...loc };
+    this.inBedSince = undefined;
+  }
+  get isSleeping() {
+    if (this.inBedSince === undefined) return false;
+    if (sim.nightSkips && system.currentTick - this.inBedSince >= sim.sleepTicks) {
+      sim.timeOfDay = 0;
+      this.inBedSince = undefined;
+      return false;
+    }
     return true;
   }
   // Eating, all at once: a bite of the food in the slot, and its hunger back.

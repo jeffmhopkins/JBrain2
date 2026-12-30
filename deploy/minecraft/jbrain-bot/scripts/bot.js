@@ -838,6 +838,21 @@ const placeCheck = (b, spot) => {
   return touch ? { fail: touch } : null;
 };
 
+/** A bed's head goes on the next block the bot faces: it gets the same checks. */
+const bedHeadCheck = (b, spot) => {
+  const f = R.facing(b.getViewDirection());
+  return placeCheck(b, { x: spot.x + f.dx, y: spot.y, z: spot.z + f.dz });
+};
+
+/** A chest beside another pairs with it, and that one may be a player's: never there. */
+const chestBesideCheck = (b, spot) => {
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const id = b.dimension.getBlock({ x: spot.x + dx, y: spot.y, z: spot.z + dz })?.typeId;
+    if (R.isChest(id)) return { fail: "a chest there would join the one beside it" };
+  }
+  return null;
+};
+
 const placeTask = (q, b) => {
   const refusal = R.placeRefusal(q.block);
   if (refusal) return { refuse: refusal };
@@ -851,7 +866,7 @@ const placeTask = (q, b) => {
   let first;
   const tries = [];
   for (const s of where.spots) {
-    const why = placeCheck(b, s);
+    const why = placeCheck(b, s) ?? (R.isBed(q.block) ? bedHeadCheck(b, s) : null) ?? (R.isChest(q.block) ? chestBesideCheck(b, s) : null);
     if (why) {
       first ??= why;
       continue;
@@ -950,14 +965,18 @@ const FURNACES = ["furnace", "lit_furnace"];
 
 /** The nearest furnace within reach that the bot placed itself: the only container it
  * opens (§B1 "No griefing"). */
-const ownFurnace = (b) => {
+const ownFurnace = (b) => ownBlock(b, FURNACES, R.isFurnace);
+
+/** The nearest block of these ids within reach that the bot placed itself, on the record
+ * and still that kind of block. */
+const ownBlock = (b, ids, is) => {
   const p = b.location;
   const r = R.TABLE_REACH;
   const from = { x: Math.floor(p.x) - r, y: Math.floor(p.y) - r, z: Math.floor(p.z) - r };
   const to = { x: Math.floor(p.x) + r, y: Math.floor(p.y) + r, z: Math.floor(p.z) + r };
   let hits = [];
   try {
-    hits = [...b.dimension.getBlocks(new BlockVolume(from, to), { includeTypes: FURNACES.map(R.full) }, true).getBlockLocationIterator()];
+    hits = [...b.dimension.getBlocks(new BlockVolume(from, to), { includeTypes: ids.map(R.full) }, true).getBlockLocationIterator()];
   } catch {
     return undefined;
   }
@@ -966,9 +985,132 @@ const ownFurnace = (b) => {
   return hits
     .filter((h) => {
       const e = R.placedAt(mine, h, dim);
-      return e && R.isFurnace(e[4]) && R.isFurnace(b.dimension.getBlock(h)?.typeId);
+      return e && is(e[4]) && is(b.dimension.getBlock(h)?.typeId);
     })
     .sort((a, c) => R.dist(p, a) - R.dist(p, c))[0];
+};
+
+// ---- the bot's own chests and bed (B2b) ---------------------------------------------
+
+const ownChest = (b) => {
+  const loc = ownBlock(b, ["chest"], R.isChest);
+  if (!loc) return { fail: `needs a chest it placed within ${R.TABLE_REACH} blocks` };
+  let box;
+  try {
+    box = b.dimension.getBlock(loc)?.getComponent?.("minecraft:inventory")?.container;
+  } catch {
+    box = undefined;
+  }
+  if (!box) return { fail: "the chest's container can't be reached from a script on this server" };
+  // Paired with a chest beside it, the container is both halves, and the other may be a
+  // player's: the bot opens only a single chest of its own.
+  if (box.size !== R.CHEST_SLOTS) return { fail: "its chest is joined to another chest; it opens only a single chest of its own" };
+  return { loc, box };
+};
+
+const tally = (into, id, n) => {
+  const k = id.replace(/^minecraft:/, "");
+  into[k] = (into[k] ?? 0) + n;
+};
+
+/** Everything it can of the slots into its chest. Moved and left by id. */
+const deposit = (q, b) => {
+  const chest = ownChest(b);
+  if (chest.fail) return ["failed", { why: chest.fail }];
+  const inv = inventory(b);
+  const moved = {};
+  const left = {};
+  for (const slot of R.depositSlots(slots(b), q.items)) {
+    const it = inv.getItem(slot);
+    if (!it) continue;
+    const rest = chest.box.addItem(it);
+    inv.setItem(slot, rest);
+    tally(moved, it.typeId, it.amount - (rest?.amount ?? 0));
+    if (rest) tally(left, rest.typeId, rest.amount);
+  }
+  for (const k of Object.keys(moved)) if (!moved[k]) delete moved[k];
+  if (!Object.keys(moved).length) {
+    return ["failed", { why: Object.keys(left).length ? "the chest is full" : "nothing to put away", at: chest.loc }];
+  }
+  return ["done", { moved, ...(Object.keys(left).length ? { left } : {}), at: chest.loc }];
+};
+
+/** Up to `count` of an item from its chest. */
+const withdraw = (q, b) => {
+  const chest = ownChest(b);
+  if (chest.fail) return ["failed", { why: chest.fail }];
+  const want = R.full(q.item);
+  const inv = inventory(b);
+  let got = 0;
+  for (let i = 0; i < chest.box.size && got < q.count; i++) {
+    const it = chest.box.getItem(i);
+    if (!it || it.typeId !== want) continue;
+    const k = Math.min(q.count - got, it.amount);
+    // A clone: a stack's enchantments, wear and contents come with it.
+    const part = it.clone();
+    part.amount = k;
+    const rest = inv.addItem(part);
+    const took = k - (rest?.amount ?? 0);
+    if (it.amount > took) {
+      it.amount -= took;
+      chest.box.setItem(i, it);
+    } else {
+      chest.box.setItem(i, undefined);
+    }
+    got += took;
+    if (rest) break;
+  }
+  if (!got) return ["failed", { why: `no ${q.item} in the chest, or no room for it`, item: q.item, at: chest.loc }];
+  return ["done", { item: q.item, count: got, at: chest.loc }];
+};
+
+const hostileNear = (b, d) => {
+  try {
+    return b.dimension
+      .getEntities({ location: b.location, maxDistance: d })
+      .some((e) => e.id !== b.id && R.HOSTILE.has(e.typeId.replace(/^minecraft:/, "")));
+  } catch {
+    return false;
+  }
+};
+
+/** Lie down in its own bed and wait: the night passes (alone, or when every player
+ * sleeps), or it stays in bed for the players still up. Box check 2026-12-30: a
+ * SimulatedPlayer's bed use put it to sleep and, alone, skipped the night. */
+const sleepTask = (b, tick) => {
+  const bed = ownBlock(b, ["bed"], R.isBed);
+  if (!bed) return { fail: `needs a bed it placed within ${R.TABLE_REACH} blocks` };
+  if (hostileNear(b, R.SLEEP_HOSTILE_NEAR)) return { fail: `a hostile mob is within ${R.SLEEP_HOSTILE_NEAR} blocks` };
+  b.interactWithBlock(bed, Direction.Up);
+  const from = world.getTimeOfDay();
+  let lay = false;
+  const wake = (b) => {
+    // Moving a sleeper gets it out of bed, so no later walk starts from a bed.
+    if (b.isSleeping) b.teleport(b.location);
+  };
+  return {
+    kind: "sleep",
+    step(b, now) {
+      const sleeping = Boolean(b.isSleeping);
+      if (sleeping) lay = true;
+      if (!lay && now - tick >= R.SLEEP_START_TICKS) {
+        return ["failed", { why: "the game didn't let it sleep: only at night or in a storm, and close to the bed", at: bed }];
+      }
+      if (lay && !sleeping) {
+        const skipped = R.nightSkipped(from, world.getTimeOfDay(), now - tick);
+        if (skipped) return ["done", { outcome: "slept", skipped, at: bed }];
+        return ["failed", { why: "woken before the night passed", skipped, at: bed }];
+      }
+      if (lay && now - tick >= R.SLEEP_WAIT_TICKS) {
+        wake(b);
+        return ["failed", { why: "the night goes on: players still up", skipped: false, at: bed }];
+      }
+      return null;
+    },
+    cancel(b) {
+      wake(b);
+    },
+  };
 };
 
 const furnaceContainer = (b, loc) => {
@@ -1363,6 +1505,15 @@ const verbs = {
   place: (q, b) => start(q, placeTask(q, b)),
   eat: (q, b, tick) => start(q, eatTask(b, tick)),
   smelt: (q, b, tick) => start(q, smeltTask(q, b, tick)),
+  sleep: (q, b, tick) => start(q, sleepTask(b, tick)),
+  deposit(q, b) {
+    const [status, fields] = deposit(q, b);
+    reply(q.id, status, { ...fields, obs: observe(b) });
+  },
+  withdraw(q, b) {
+    const [status, fields] = withdraw(q, b);
+    reply(q.id, status, { ...fields, obs: observe(b) });
+  },
   attack: (q, b, tick) => start(q, attackTask(q, b, tick)),
   follow: (q, b, tick) => start(q, followTask(q, b, tick)),
   craft(q, b) {

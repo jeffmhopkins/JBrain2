@@ -719,3 +719,39 @@ test("an unarmed bot's sword comes from the fewest crafts it can make", () => {
   assert.equal(steps([["oak_planks", 3]]), null);
   assert.equal(steps([["cobblestone", 9]]), null);
 });
+
+test("deposit and withdraw take their items, and the kit is the best tools, food and torches", () => {
+  assert.deepEqual(parse({ op: "deposit", id: "d", items: "all_but_kit" }).items, "all_but_kit");
+  assert.deepEqual(parse({ op: "deposit", id: "d", items: ["cobblestone", "minecraft:raw_iron"] }).items, ["cobblestone", "raw_iron"]);
+  assert.throws(() => parse({ op: "deposit", id: "d", items: [] }), /all_but_kit/);
+  assert.throws(() => parse({ op: "deposit", id: "d", items: "all" }), /all_but_kit/);
+  assert.deepEqual(parse({ op: "withdraw", id: "w", item: "bread", count: 4 }), { op: "withdraw", id: "w", item: "bread", count: 4 });
+  const items = [
+    { slot: 0, typeId: "minecraft:wooden_pickaxe" },
+    { slot: 1, typeId: "minecraft:stone_pickaxe" },
+    { slot: 2, typeId: "minecraft:cobblestone" },
+    { slot: 3, typeId: "minecraft:bread" },
+    { slot: 4, typeId: "minecraft:torch" },
+    { slot: 5, typeId: "minecraft:wooden_sword" },
+    { slot: 6, typeId: "minecraft:raw_iron" },
+  ];
+  assert.deepEqual([...r.kitSlots(items)].sort(), [1, 3, 4, 5]);
+  assert.deepEqual(r.depositSlots(items, "all_but_kit"), [0, 2, 6]);
+  assert.deepEqual(r.depositSlots(items, ["raw_iron", "torch"]), [4, 6]);
+});
+
+test("the home's recipes: a bed from any wool, shears and the iron tools", () => {
+  const bed = r.planCraft("bed", 1, new Map([["red_wool", 2], ["white_wool", 1], ["birch_planks", 3]]));
+  assert.deepEqual([bed.give, bed.grid], [["bed", 1], 3]);
+  assert.deepEqual(r.planCraft("shears", 1, new Map([["iron_ingot", 2]])).give, ["shears", 1]);
+  assert.deepEqual(r.planCraft("iron_pickaxe", 1, new Map([["iron_ingot", 3], ["stick", 2]])).give, ["iron_pickaxe", 1]);
+  assert.deepEqual(r.planCraft("iron_pickaxe", 1, new Map([["iron_ingot", 2], ["stick", 2]])).missing, [{ need: "iron_ingot", n: 3, have: 2 }]);
+});
+
+test("a night skipped is the clock jumping past the time in bed, wrapping at a day", () => {
+  assert.equal(r.nightSkipped(18000, 0, 40), true);
+  assert.equal(r.nightSkipped(23500, 50, 600), false);
+  assert.equal(r.nightSkipped(13000, 13100, 100), false);
+  // A sleeper is never woken to eat.
+  assert.equal(r.reflex({ hunger: 2, hasFood: true, running: "sleep" }), null);
+});
