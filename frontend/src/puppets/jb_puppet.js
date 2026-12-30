@@ -123,12 +123,25 @@
       prev[1] -= take; c[0] -= take;
     }
     const out = [];
-    for (const c of segs) {
-      const last = out[out.length - 1];
-      if (last && c[2] !== "A" && c[1] - c[0] < MIN_HOLD - 1e-6) { last[1] = c[1]; continue; }
+    for (let i = 0; i < segs.length; i++) {
+      const c = segs[i], last = out[out.length - 1], next = segs[i + 1];
+      // A short vowel between two closures is a syllable ("mama"): kept, and grown below,
+      // rather than merged into a closure that would then swallow it.
+      const sandwiched = last && last[2] === "A" && next && next[2] === "A";
+      if (last && c[2] !== "A" && !sandwiched && c[1] - c[0] < MIN_HOLD - 1e-6) { last[1] = c[1]; continue; }
       if (last && last[2] !== "A" && last[1] - last[0] < MIN_HOLD - 1e-6 && c[2] !== "A") { last[1] = c[1]; last[2] = c[2]; continue; }
       if (last && last[2] === c[2]) { last[1] = c[1]; continue; }
       out.push(c.slice());
+    }
+    // Whatever is still under two frames (a closure with nothing before it to borrow from, a
+    // kept syllable) takes the rest from its neighbors' spare, the one before first.
+    for (let i = 0; i < out.length; i++) {
+      const c = out[i];
+      let need = MIN_HOLD - (c[1] - c[0]);
+      if (need <= 1e-6) continue;
+      const prev = out[i - 1], next = out[i + 1];
+      if (prev) { const take = Math.min(need, Math.max(0, prev[1] - prev[0] - MIN_HOLD)); prev[1] -= take; c[0] -= take; need -= take; }
+      if (need > 1e-6 && next) { const take = Math.min(need, Math.max(0, next[1] - next[0] - MIN_HOLD)); next[0] += take; c[1] += take; }
     }
     const done = [];
     for (let i = 0; i < out.length; i++) {
@@ -319,7 +332,9 @@
     function cueAt(t) {
       const ln = speaking(t);
       if (!ln) return "X";
-      const at = Math.floor((t - ln.start) / (2 * FRAME)) * 2 * FRAME, i = find(ln.swaps, at);
+      // The epsilon keeps a time that is a whole step from rounding down a step, which held
+      // some mouths one frame and the next three.
+      const at = Math.floor((t - ln.start) / (2 * FRAME) + 1e-6) * 2 * FRAME, i = find(ln.swaps, at);
       return i < 0 ? "X" : ln.swaps[i][2];
     }
     function showShapes(t) {

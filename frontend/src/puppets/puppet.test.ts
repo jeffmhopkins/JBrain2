@@ -123,6 +123,49 @@ describe("jb_puppet painted style", () => {
     expect(at(p, 24)).toEqual([]);
   });
 
+  it("keeps a short syllable between closures, and holds every mouth two frames on the grid", () => {
+    // "mama": a 1-frame vowel between two closures still opens the mouth.
+    const p = mount(SHAPES, [
+      [0, 6 * F, "A"],
+      [6 * F, 7 * F, "C"],
+      [7 * F, 13 * F, "A"],
+    ]);
+    const seen = [0, 2, 4, 6, 8, 10].map((f) => at(p, f).join());
+    expect(seen).toContain("eh");
+    // A line starting off the 2s grid still swaps every 2 frames, never 1 then 3.
+    document.body.innerHTML = rig(SHAPES);
+    const driver = (
+      window as unknown as { JBPuppet: { mount: (...a: unknown[]) => { draw(t: number): void } } }
+    ).JBPuppet;
+    const cues: [number, number, string][] = [];
+    for (let k = 0; k < 20; k++) cues.push([k * 4 * F, (k + 1) * 4 * F, k % 2 ? "C" : "B"]);
+    const q = driver.mount(
+      { duration: () => 1, fromTo: () => undefined },
+      {
+        key: "pk",
+        mouth: { style: "painted" },
+        motion: { bob: 0, blink: 0, brow: 0 },
+        seed: 7,
+        duration: 10,
+        lines: [{ start: 37 / 30, dur: 3, cues }],
+      },
+    );
+    const runs: number[] = [];
+    let prev = "",
+      run = 0;
+    for (let f = 40; f < 120; f++) {
+      q.draw(f * F);
+      const now = shown().join();
+      if (now === prev) run++;
+      else {
+        if (prev) runs.push(run);
+        prev = now;
+        run = 1;
+      }
+    }
+    expect(Math.min(...runs)).toBeGreaterThanOrEqual(2);
+  });
+
   it("blinks by showing the closed eyes whole, and talks with lips when no shapes came", () => {
     const p = mount(SHAPES, [[0, 10, "X"]]);
     const eye = () => document.getElementById("pk-eye-l")?.getAttribute("opacity");
