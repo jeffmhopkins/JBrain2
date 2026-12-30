@@ -1056,13 +1056,16 @@ class FoodRepo:
             if remember and item.domain_code != USUALS_DOMAIN:
                 raise FoodConflict("only a food log meal's line can become a usual")
             if grams is not None:
-                _set_line(item, regram(_line(item), grams))
+                # A scaled line is regrammed at the plate's density: one judged all left has
+                # no weight of its own to scale from.
+                base = _served(item) if item.left_share is not None else _line(item)
+                _set_line(item, regram(base, grams))
+            if kcal is not None:
+                item.kcal = kcal
             if (grams is not None or kcal is not None) and item.left_share is not None:
                 # The owner's numbers are what they ate: the share left follows them, and what
                 # was served stays, so a later after photo still judges the plate as plated.
                 _refit_left(item)
-            if kcal is not None:
-                item.kcal = kcal
             if name is not None:
                 if name.strip().lower() != item.name.strip().lower():
                     # Another food now: the table row the estimate used no longer describes it.

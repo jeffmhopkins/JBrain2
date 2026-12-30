@@ -12,9 +12,9 @@ left.
 Each line keeps what was served: `food_items.served_*` hold the line's amounts as plated and
 `left_share` the part of it left (0 to 1), while the line's own columns stay what was eaten,
 so every total, trend and tool that sums them counts the meal as eaten without knowing about
-leftovers. All NULL for a line no after photo touched, or one the owner fixed since (his
-numbers are what they ate). No new table, so the meals' and items' own RLS policies cover every
-column.
+leftovers. All NULL for a line no after photo touched; an owner's fix to a scaled line keeps
+what was served and moves the share left to match. No new table, so the meals' and items' own
+RLS policies cover every column.
 
 Revision ID: 0430
 Revises: 0429

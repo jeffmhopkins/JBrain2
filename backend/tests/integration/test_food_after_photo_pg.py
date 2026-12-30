@@ -183,8 +183,18 @@ async def test_an_after_photo_counts_only_what_was_eaten(
         assert "1. fried eggs: 100 g served, 180 kcal" in fake.calls[0]["user_text"]
         # A line the answer skipped counts whole, not as the last photo scaled it.
         assert client.get(f"/api/food/meals/{meal['id']}").json()["kcal"] == 290.0
+        # A line judged all left, then fixed: counted at the plate's density, and eating more
+        # than was served is a line eaten whole.
+        _after(client, meal["id"], "olive")
+        await _run_leftovers(maker, tmp_path, {"lines": [{"line": 1, "left": 1}], "summary": ""})
+        gone = client.get(f"/api/food/meals/{meal['id']}").json()["items"][0]
+        assert (gone["kcal"], gone["left_share"]) == (0.0, 1.0)
+        half = client.patch(f"/api/food/items/{eggs['id']}", json={"grams": 50}).json()
+        assert (half["items"][0]["kcal"], half["items"][0]["left_share"]) == (90.0, 0.5)
         whole = client.patch(f"/api/food/items/{eggs['id']}", json={"grams": 120}).json()
+        assert whole["items"][0]["kcal"] == 216.0
         assert whole["items"][0]["left_share"] is None
+        assert whole["items"][0]["served_grams"] is None
 
         # Removing the after photo counts every line whole again and unlinks the picture.
         client.patch(f"/api/food/items/{eggs['id']}", json={"grams": 100})
