@@ -212,6 +212,9 @@ def test_a_picture_in_a_mask_or_clip_is_refused(holder: str, inside: str, users:
         # Its one user inside a second mask that many parts use.
         '<mask id="m2"><rect width="5" height="5" mask="url(#m)"/></mask>'
         + '<rect width="5" height="5" mask="url(#m2)"/>' * 3,
+        # A mask written inside the very part that uses it still draws where it is used.
+        '<g id="a" mask="url(#m)"><rect width="5" height="5"/></g><use href="#a"/>'
+        f'<g mask="url(#s)"><mask id="s"><image href="{_jpeg_uri()}"/></mask></g>',
     ],
 )
 def test_a_cutout_reached_many_times_through_another_part_is_refused(
@@ -775,3 +778,15 @@ async def test_no_cutout_when_the_service_cant_give_one(
     wire = _Transport(status, body, fail)
     monkeypatch.setattr(pp.httpx, "AsyncClient", wire.client)
     assert await pp.cutout_fetcher("http://tts:8880")(_face()) is None
+
+
+def test_the_cutout_waits_inside_the_painting_s_patience() -> None:
+    """The speech service's queue wait and run budget end before the api gives up, so no
+    cutout runs for a painting that already moved on."""
+    from pathlib import Path
+
+    path = Path(__file__).parents[3] / "deploy" / "tts-stt" / "tts_server.py"
+    text = path.read_text()
+    wait = float(text.split("MATTE_LOCK_WAIT_S = ")[1].split()[0])
+    run = float(text.split("MATTE_TIMEOUT_S = ")[1].split()[0])
+    assert wait + run < pp.MATTE_TIMEOUT_S - 5

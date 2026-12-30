@@ -577,13 +577,14 @@ def _check_cost(root: _Node, by_id: dict[str, _Node]) -> None:
         drawn = 1
         filtered = int("filter" in node.attrs or "filter:" in node.attrs.get("style", ""))
         pictures = int(node.tag == "image")
-        for part in [*node.children, *(by_id[ref] for ref in node.refs)]:
+        # A mask or clip is drawn where it is used, not where it is written, so its pictures
+        # count through each reference and not as a child: a cutout reached through copies or
+        # another mask counts once per copy.
+        parts = [(c, c.tag not in ("mask", "clipPath")) for c in node.children]
+        for part, counted in [*parts, *((by_id[ref], True) for ref in node.refs)]:
             d, f, p = cost(part)
             drawn, filtered = drawn + d, filtered + f
-            # A mask or clip is drawn where it is used, not where it is written, so its
-            # pictures count through each reference: a cutout reached through copies or
-            # another mask counts once per copy.
-            if part.tag not in ("mask", "clipPath") or part not in node.children:
+            if counted:
                 pictures += p
             if drawn > MAX_ELEMENTS:
                 raise RigError(
