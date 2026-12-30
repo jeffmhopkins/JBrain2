@@ -13,6 +13,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from jbrain.api.deps import PrincipalDep, owner_only
 from jbrain.api.notes import ctx_for
+from jbrain.db.session import SessionContext
 from jbrain.minecraft.sessions import check_gamertag
 from jbrain.settings_store import (
     BASE_IMAGE_REFRESH_DEFAULT,
@@ -209,6 +210,49 @@ async def read_settings(
     return await _read(ctx_for(principal), store)
 
 
+async def apply_read_aloud(
+    ctx: SessionContext, body: SettingsPatch, request: Request, store: SqlSettingsStore
+) -> None:
+    """Store the read-aloud fields `body` names and push the wall's live copies. Shared with
+    the debug voice controls (`debug_tts`), so a voice switched there behaves as Settings'."""
+    if body.brain_read_aloud is not None:
+        await store.upsert(ctx, BRAIN_READ_ALOUD_KEY, body.brain_read_aloud)
+        # Push the read-aloud flag to the wall now so the voice panel shows/hides on the
+        # toggle without waiting for the next chat turn (which re-syncs it anyway). Best-
+        # effort display config, never owner text — a hiccup must not fail the save.
+        flag_emit = getattr(request.app.state, "brain_flag_emit", None)
+        if flag_emit is not None:
+            flag_emit("read_aloud", body.brain_read_aloud)
+    if body.brain_answer_voice is not None:
+        # A blank id would read back as the default anyway — reject it rather than store
+        # a value that silently means "unset".
+        voice = body.brain_answer_voice.strip()
+        if not voice:
+            raise HTTPException(status_code=422, detail="empty voice")
+        await store.upsert(ctx, BRAIN_ANSWER_VOICE_KEY, voice)
+    if body.brain_read_aloud_engine is not None:
+        await store.upsert(ctx, BRAIN_READ_ALOUD_ENGINE_KEY, body.brain_read_aloud_engine)
+    # Voice effects: store, then push to the wall (best-effort, like read_aloud) so the on-box
+    # display reads at the chosen speed/pitch/chorus live, without waiting for a redeploy.
+    value_emit = getattr(request.app.state, "brain_value_emit", None)
+    if body.brain_answer_speed is not None:
+        await store.upsert(ctx, BRAIN_ANSWER_SPEED_KEY, body.brain_answer_speed)
+        if value_emit is not None:
+            value_emit("answer_speed", body.brain_answer_speed)
+    if body.brain_answer_pitch is not None:
+        await store.upsert(ctx, BRAIN_ANSWER_PITCH_KEY, body.brain_answer_pitch)
+        if value_emit is not None:
+            value_emit("answer_pitch", body.brain_answer_pitch)
+    if body.brain_answer_chorus is not None:
+        await store.upsert(ctx, BRAIN_ANSWER_CHORUS_KEY, body.brain_answer_chorus)
+        if value_emit is not None:
+            value_emit("answer_chorus", body.brain_answer_chorus)
+    if body.brain_answer_robot is not None:
+        await store.upsert(ctx, BRAIN_ANSWER_ROBOT_KEY, body.brain_answer_robot)
+        if value_emit is not None:
+            value_emit("answer_robot", body.brain_answer_robot)
+
+
 @router.put("/settings")
 async def update_settings(
     body: SettingsPatch, request: Request, principal: PrincipalDep, store: SettingsStoreDep
@@ -247,42 +291,7 @@ async def update_settings(
             CHAT_RETENTION_DEFAULT_KEY,
             {"days": days, "action": body.chat_retention_action or (action if days else "archive")},
         )
-    if body.brain_read_aloud is not None:
-        await store.upsert(ctx, BRAIN_READ_ALOUD_KEY, body.brain_read_aloud)
-        # Push the read-aloud flag to the wall now so the voice panel shows/hides on the
-        # toggle without waiting for the next chat turn (which re-syncs it anyway). Best-
-        # effort display config, never owner text — a hiccup must not fail the save.
-        flag_emit = getattr(request.app.state, "brain_flag_emit", None)
-        if flag_emit is not None:
-            flag_emit("read_aloud", body.brain_read_aloud)
-    if body.brain_answer_voice is not None:
-        # A blank id would read back as the default anyway — reject it rather than store
-        # a value that silently means "unset".
-        voice = body.brain_answer_voice.strip()
-        if not voice:
-            raise HTTPException(status_code=422, detail="empty voice")
-        await store.upsert(ctx, BRAIN_ANSWER_VOICE_KEY, voice)
-    if body.brain_read_aloud_engine is not None:
-        await store.upsert(ctx, BRAIN_READ_ALOUD_ENGINE_KEY, body.brain_read_aloud_engine)
-    # Voice effects: store, then push to the wall (best-effort, like read_aloud) so the on-box
-    # display reads at the chosen speed/pitch/chorus live, without waiting for a redeploy.
-    value_emit = getattr(request.app.state, "brain_value_emit", None)
-    if body.brain_answer_speed is not None:
-        await store.upsert(ctx, BRAIN_ANSWER_SPEED_KEY, body.brain_answer_speed)
-        if value_emit is not None:
-            value_emit("answer_speed", body.brain_answer_speed)
-    if body.brain_answer_pitch is not None:
-        await store.upsert(ctx, BRAIN_ANSWER_PITCH_KEY, body.brain_answer_pitch)
-        if value_emit is not None:
-            value_emit("answer_pitch", body.brain_answer_pitch)
-    if body.brain_answer_chorus is not None:
-        await store.upsert(ctx, BRAIN_ANSWER_CHORUS_KEY, body.brain_answer_chorus)
-        if value_emit is not None:
-            value_emit("answer_chorus", body.brain_answer_chorus)
-    if body.brain_answer_robot is not None:
-        await store.upsert(ctx, BRAIN_ANSWER_ROBOT_KEY, body.brain_answer_robot)
-        if value_emit is not None:
-            value_emit("answer_robot", body.brain_answer_robot)
+    await apply_read_aloud(ctx, body, request, store)
     if body.base_image_refresh is not None:
         await store.upsert(ctx, BASE_IMAGE_REFRESH_KEY, body.base_image_refresh)
     if body.llm_compact_suggest_tokens is not None:
