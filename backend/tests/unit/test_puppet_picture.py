@@ -450,3 +450,36 @@ async def test_a_painting_too_big_for_a_rig_is_a_sentence(monkeypatch: pytest.Mo
     monkeypatch.setattr(puppets, "MAX_PICTURE_BYTES", 10)
     with pytest.raises(pp.PaintError, match="could not be made into a puppet"):
         await pp.paint(_Render(), _Vision(), "a fox", say=_quiet)  # type: ignore[arg-type]
+
+
+def test_the_backdrop_is_cut_away_around_the_character() -> None:
+    face = Image.new("RGB", (pp.SIDE, pp.SIDE), (200, 200, 205))
+    ImageDraw.Draw(face).ellipse((120, 60, 392, 560), fill=(180, 90, 60))
+    cut = pp.outline(face)
+    assert cut is not None and cut.startswith("M") and cut.endswith("Z")
+    # The outline hugs the ellipse: its widest point is near the ellipse's, not the picture's.
+    xs = [int(p.split(",")[0]) for p in cut[1:-1].split("L")]
+    assert 110 <= min(xs) <= 135 and 377 <= max(xs) <= 402
+    eyes = (pp.Box(180, 200, 230, 240), pp.Box(282, 200, 332, 240))
+    rig = pp.build_rig(face, face, eyes, pp.Box(200, 300, 312, 380), {}, cut)
+    assert '<clipPath id="cut"><path d="M' in rig and '<g id="head" clip-path="url(#cut)"' in rig
+    assert "clip-path" not in pp.build_rig(face, face, eyes, pp.Box(200, 300, 312, 380), {})
+    # On a page the clip is renamed with the puppet's other parts.
+    page = puppets.rig_for_page(rig, "k1")
+    assert '<clipPath id="k1-cut">' in page and 'clip-path="url(#k1-cut)"' in page
+
+
+def test_no_cut_when_it_would_not_leave_a_character() -> None:
+    # All backdrop, nothing left.
+    assert pp.outline(Image.new("RGB", (pp.SIDE, pp.SIDE), (40, 160, 60))) is None
+    # No backdrop: a busy picture runs to every edge, so the fill finds nothing to remove.
+    busy = Image.new("RGB", (pp.SIDE, pp.SIDE))
+    draw = ImageDraw.Draw(busy)
+    for i in range(0, pp.SIDE, 8):
+        draw.line((i, 0, i, pp.SIDE), fill=(255, 0, 0) if i % 16 else (0, 0, 255), width=4)
+    assert pp.outline(busy) is None
+    # A face that fills the top and both sides: the edges don't agree on a backdrop.
+    big = Image.new("RGB", (pp.SIDE, pp.SIDE), (200, 200, 205))
+    ImageDraw.Draw(big).rectangle((0, 0, pp.SIDE, pp.SIDE), fill=(120, 70, 40))
+    ImageDraw.Draw(big).rectangle((0, 0, 160, 60), fill=(200, 200, 205))
+    assert pp.outline(big) is None

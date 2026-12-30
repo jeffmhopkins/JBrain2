@@ -166,6 +166,30 @@ describe("jb_puppet painted style", () => {
     expect(Math.min(...runs)).toBeGreaterThanOrEqual(2);
   });
 
+  it("merges a blip of rest inside speech, and keeps a real pause", () => {
+    const p = mount(SHAPES, [
+      [0, 6 * F, "C"],
+      [6 * F, 8 * F, "X"],
+      [8 * F, 14 * F, "E"],
+      [14 * F, 20 * F, "X"],
+      [20 * F, 26 * F, "C"],
+    ]);
+    expect(at(p, 7)).toEqual(["eh"]);
+    expect(at(p, 17)).toEqual([]);
+  });
+
+  it("merges a one-swap near-shut between vowels, and keeps a longer consonant", () => {
+    const p = mount(SHAPES, [
+      [0, 6 * F, "C"],
+      [6 * F, 8 * F, "B"],
+      [8 * F, 14 * F, "E"],
+      [14 * F, 18 * F, "B"],
+      [18 * F, 24 * F, "C"],
+    ]);
+    expect(at(p, 7)).toEqual(["eh"]);
+    expect(at(p, 15)).toEqual(["ee"]);
+  });
+
   it("blinks by showing the closed eyes whole, and talks with lips when no shapes came", () => {
     const p = mount(SHAPES, [[0, 10, "X"]]);
     const eye = () => document.getElementById("pk-eye-l")?.getAttribute("opacity");

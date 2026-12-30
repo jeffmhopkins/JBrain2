@@ -24,6 +24,7 @@ from __future__ import annotations
 import base64
 import io
 import re
+from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
@@ -54,8 +55,8 @@ STYLE = "a claymation figure, plasticine, studio lighting"
 # shoulders left the face small).
 FRAMING = (
     "A close-up portrait of one character: the face fills most of the picture, facing"
-    " straight at the viewer, centered, eyes open, mouth closed and relaxed, plain"
-    " uncluttered background."
+    " straight at the viewer, centered, eyes open, mouth closed and relaxed, against a plain"
+    " flat backdrop of one color that stands apart from the character's own colors."
 )
 # Every edit ends so: the patches are cut to what changed, but the less changes elsewhere
 # the less tone there is to match at their edges. Asked to say "f", the model wrote the
@@ -75,10 +76,12 @@ BLINK = "Close both of the character's eyes, as in a blink." + KEEP
 # mouth. A shape an edit barely changed is left out, and the driver shows the nearest one
 # there is.
 SHAPES = {
-    "mm": "The character presses their lips firmly together, slightly rolled in, as when"
-    " humming, the corners tight. No teeth.",
-    "ee": "The character is mid-word on a consonant: the jaw almost shut, the lips parted in a"
-    " narrow dark slit, only a thin line of the teeth's edges showing.",
+    "mm": "The character presses their lips hard together and rolls them inward, as when"
+    " holding back a word: the lips thinned to a tight dark seam, the corners pinched, the"
+    " skin around the mouth pushed out a little. No teeth.",
+    "ee": "The character is mid-word on a consonant: the lips parted a little, a dark gap"
+    " between them with the edges of the upper teeth just showing at the top of it, the jaw"
+    " nearly shut.",
     "eh": "The character is talking, caught saying 'eh': the lower jaw and chin dropped so the"
     " mouth is open about a third of the way in a relaxed oval, the inside dark, only the edge"
     " of the top teeth showing.",
@@ -104,6 +107,20 @@ SAID = {
 }
 # The shapes that open the mouth most, whose changes together mark where the mouth is.
 OPENERS = ("eh", "ah", "oh")
+# The backdrop is cut away so a puppet presents over a page's corner with the page showing
+# around it (owner, 2026-12-30). It is filled on a CUT_GRID-square copy from the top and sides
+# (the bust runs off the bottom): a step to a neighbor may change by CUT_STEP and the fill may
+# stray CUT_FAR from the backdrop's own color, both as summed RGB, so a soft edge between a
+# gray beard and a gray backdrop stops the fill instead of leading it into the face. What is
+# left must be a character's share of the picture, or the picture keeps its backdrop.
+CUT_GRID = 128
+CUT_STEP = 22
+CUT_FAR = 60
+CUT_SHARE = (0.15, 0.92)
+# How far a mouth shape's changes grow before the feather, and how few changed pixels mean
+# the edit left the mouth alone.
+GROW = 9
+SHAPE_MIN_PX = 40
 # A mouth shape's picture is small, and seven of them sit in the rig with the face.
 PATCH_BYTES = 8_000
 MOUTH_ASK = (
@@ -230,7 +247,9 @@ def guess_mouth(eyes: tuple[Box, Box]) -> Box:
     return Box(round(cx - w / 2), round(cy - w * 0.2), round(cx + w / 2), round(cy + w * 0.2))
 
 
-def changed(face: Image.Image, other: Image.Image, *, below: int = 0) -> Image.Image:
+def changed(
+    face: Image.Image, other: Image.Image, *, below: int = 0, opening: int = 5
+) -> Image.Image:
     """Where an edit changed the face, as a mask: the difference past DIFF_LEVEL, opened
     (shrunk, then grown back) so specks the edit scattered drop out, and above `below`
     blanked."""
@@ -239,8 +258,8 @@ def changed(face: Image.Image, other: Image.Image, *, below: int = 0) -> Image.I
         ImageChops.difference(face, other)
         .convert("L")
         .point(cut)
-        .filter(ImageFilter.MinFilter(5))
-        .filter(ImageFilter.MaxFilter(5))
+        .filter(ImageFilter.MinFilter(opening))
+        .filter(ImageFilter.MaxFilter(opening))
     )
     if below > 0:
         diff.paste(0, (0, 0, SIDE, min(SIDE, below)))
@@ -306,17 +325,19 @@ def patch(face: Image.Image, edit: Image.Image, where: Image.Image) -> Image.Ima
 def shape_patch(face: Image.Image, edit: Image.Image, area: Box) -> Image.Image | None:
     """One mouth shape, cut to the part of `area` the edit changed (grown a little and
     feathered); None when the edit left the mouth as it was."""
-    own = changed(face, edit).filter(ImageFilter.MaxFilter(15))
-    # Kept inside the area by more than the feather, so the patch fades to the face before
-    # its cut edge and no seam shows where the edit changed right up to it.
+    # Opened by less than `changed` opens: at this size a consonant's teeth slit under a
+    # mustache is three pixels tall, and the wider opening erased it, so that mouth was thrown
+    # away and the puppet spoke half its lines at rest (owner review, 2026-12-30). Grown only a
+    # little, so the patch carries the lips and not the beard and mustache around them, which
+    # every edit redraws a little differently and which boiled on every swap.
+    own = changed(face, edit, opening=3).filter(ImageFilter.MaxFilter(GROW))
     inset = Box(
-        area.x1 + 10, area.y1 + 10, max(area.x1 + 11, area.x2 - 10),
-        max(area.y1 + 11, area.y2 - 10),
+        area.x1 + 6, area.y1 + 6, max(area.x1 + 7, area.x2 - 6), max(area.y1 + 7, area.y2 - 6)
     )  # fmt: skip
-    where = ImageChops.multiply(own, _area_mask(inset, 20))
-    if where.histogram()[255] < 40:
+    where = ImageChops.multiply(own, _area_mask(inset, 10))
+    if where.histogram()[255] < SHAPE_MIN_PX:
         return None
-    return patch(face, edit, where.filter(ImageFilter.GaussianBlur(6)))
+    return patch(face, edit, where.filter(ImageFilter.GaussianBlur(4)))
 
 
 def eyes_patch(face: Image.Image, blink: Image.Image, eyes: tuple[Box, Box]) -> Image.Image:
@@ -357,25 +378,90 @@ def _cut(img: Image.Image, box: Box, ident: str) -> str:
     )
 
 
+def outline(face: Image.Image) -> str | None:
+    """The character's outline as path data in rig units, row by row the span between its
+    first and last pixel that isn't backdrop; None when the cut would not leave a character."""
+    small = face.convert("RGB").resize((CUT_GRID, CUT_GRID), Image.Resampling.BILINEAR)
+    n = CUT_GRID
+    raw = small.filter(ImageFilter.MedianFilter(3)).tobytes()
+    px = {
+        (i // 3 % n, i // 3 // n): (raw[i], raw[i + 1], raw[i + 2]) for i in range(0, len(raw), 3)
+    }
+    # The backdrop's color is read from the top row and the top of each side, where a face
+    # framed to fill the picture is least likely to reach; when most of those don't agree with
+    # it, a big face is touching the edges and the backdrop can't be told from it.
+    edge = sorted(
+        [px[x, 0] for x in range(n)] + [px[0, y] for y in range(n // 4)]
+        + [px[n - 1, y] for y in range(n // 4)],
+        key=sum,
+    )  # fmt: skip
+    seed = edge[len(edge) // 2]
+    if sum(_near(c, seed, CUT_FAR) for c in edge) < len(edge) * 0.6:
+        return None
+    starts = [(x, 0) for x in range(n)] + [(0, y) for y in range(n)]
+    starts += [(n - 1, y) for y in range(n)]
+    backdrop = [[False] * n for _ in range(n)]
+    queue = deque(p for p in starts if _near(px[p[0], p[1]], seed, CUT_FAR))
+    for x, y in queue:
+        backdrop[y][x] = True
+    while queue:
+        x, y = queue.popleft()
+        here = px[x, y]
+        for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+            if 0 <= nx < n and 0 <= ny < n and not backdrop[ny][nx]:
+                there = px[nx, ny]
+                if _near(here, there, CUT_STEP) and _near(there, seed, CUT_FAR):
+                    backdrop[ny][nx] = True
+                    queue.append((nx, ny))
+    # One span a row, first kept cell to last: backdrop under an arm or between two blobs
+    # stays, which a bust (one head, shoulders below) barely has, and the outline stays one
+    # simple shape.
+    spans = []
+    for y in range(n):
+        inside = [x for x in range(n) if not backdrop[y][x]]
+        if inside:
+            spans.append((y, inside[0], inside[-1] + 1))
+    kept = sum(right - left for _, left, right in spans)
+    if not spans or not CUT_SHARE[0] <= kept / (n * n) <= CUT_SHARE[1]:
+        return None
+    unit = SIDE / n
+    top, bottom = spans[0][0], spans[-1][0] + 1
+    # Half a cell in from each side: the shrunk copy counts a cell of backdrop that touches
+    # the character as the character, which left a rim of backdrop around it.
+    down = [(left + 0.5, y + 0.5) for y, left, _ in spans]
+    up = [(right - 0.5, y + 0.5) for y, _, right in reversed(spans)]
+    points = [(spans[0][1], top), *down, (spans[-1][1], bottom), (spans[-1][2], bottom), *up]
+    points.append((spans[0][2], top))
+    return "M" + "L".join(f"{x * unit:.0f},{y * unit + TOP:.0f}" for x, y in points) + "Z"
+
+
+def _near(a: tuple[int, ...], b: tuple[int, ...], limit: int) -> bool:
+    return sum(abs(p - q) for p, q in zip(a, b, strict=True)) <= limit
+
+
 def build_rig(
     face: Image.Image,
     closed: Image.Image,
     eyes: tuple[Box, Box],
     area: Box,
     shapes: dict[str, Image.Image],
+    cut: str | None = None,
 ) -> str:
     """The rig around the pictures, sanitized like any other: the face, each eye's closed
-    patch and each mouth shape's patch over it, hidden until the driver shows them. The
-    mouth rect is the area the shapes change, kept because every rig carries one."""
+    patch and each mouth shape's patch over it, hidden until the driver shows them, all
+    clipped to the `cut` outline when there is one. The mouth rect is the area the shapes
+    change, kept because every rig carries one."""
     eye_boxes = [
         Box(max(0, b.x1 - 12), max(0, b.y1 - 12), min(SIDE, b.x2 + 12), min(SIDE, b.y2 + 12))
         for b in eyes
     ]
     parts = _cut(closed, eye_boxes[0], "eye-l") + _cut(closed, eye_boxes[1], "eye-r")
     parts += "".join(_cut(img, area, f"mouth-{name}") for name, img in shapes.items())
+    defs = f'<defs><clipPath id="cut"><path d="{cut}"/></clipPath></defs>' if cut else ""
+    clip = ' clip-path="url(#cut)"' if cut else ""
     svg = (
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {SIDE} {VIEW_H}">'
-        f'<g id="head"><image href="data:image/jpeg;base64,{_jpeg(face)}" x="0" y="{TOP}"'
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {SIDE} {VIEW_H}">{defs}'
+        f'<g id="head"{clip}><image href="data:image/jpeg;base64,{_jpeg(face)}" x="0" y="{TOP}"'
         f' width="{SIDE}" height="{SIDE}"/>{parts}'
         f'<rect id="mouth" x="{area.x1}" y="{area.y1 + TOP}" width="{area.w}"'
         f' height="{area.h}" fill="none"/></g></svg>'
@@ -470,7 +556,7 @@ async def paint(
     if not shapes:
         raise PaintError("The image model didn't open the mouth in any of its edits; try again.")
     try:
-        rig = build_rig(face, eyes_patch(face, blink, eyes), eyes, area, shapes)
+        rig = build_rig(face, eyes_patch(face, blink, eyes), eyes, area, shapes, outline(face))
     except puppets.RigError as exc:
         raise PaintError(f"The painting could not be made into a puppet: {exc}") from None
     return puppets.Puppet(

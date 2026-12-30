@@ -1067,6 +1067,23 @@ def test_mouth_cues_come_from_rhubarb_with_the_words(
     assert argv.rstrip().endswith("Hello there")
 
 
+def test_a_cue_on_silence_rests_and_speech_keeps_its_shape(server: types.ModuleType) -> None:
+    # 0.1 s of silence, then 0.1 s of a loud tone, at 16 kHz.
+    wav = _pcm_wav([0] * 1600 + [8000 if i % 20 < 10 else -8000 for i in range(1600)])
+    cues = [
+        {"start": 0.0, "end": 0.1, "value": "C"},
+        {"start": 0.1, "end": 0.2, "value": "D"},
+        {"start": 0.0, "end": 0.1, "value": "A"},
+        {"start": 0.15, "end": 0.15, "value": "E"},
+        {"start": 0.2, "end": 0.4, "value": "C"},
+        {"start": 0.0, "end": 0.13, "value": "B"},
+    ]
+    rested = [c["value"] for c in server._rest_on_silence(cues, wav)]
+    assert rested == ["X", "D", "A", "E", "C", "X"]
+    unread = server._rest_on_silence([{"start": 0, "end": 1, "value": "C"}], b"nope")
+    assert unread[0]["value"] == "C"
+
+
 def test_mouth_cues_skip_the_dialog_without_words(
     server: types.ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

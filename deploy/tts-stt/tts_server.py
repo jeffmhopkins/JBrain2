@@ -1113,6 +1113,12 @@ RHUBARB_LOCK_WAIT_S = 10
 MOUTH_MAX_BYTES = 16 * 1024 * 1024
 MOUTH_TEXT_CHARS = 2000
 MOUTH_SHAPES = frozenset("ABCDEFGHX")
+# Rhubarb sometimes lays a vowel over a pause, which opened a puppet's mouth on silence (owner
+# review, 2026-12-30). A cue whose 20 ms windows are mostly under this RMS is a rest: Kokoro's
+# pauses measure under 0.006 and its quietest speech over 0.02. Mostly, not all: a long cue
+# that runs from a word's tail into the pause after it still sits on silence.
+MOUTH_QUIET_RMS = 0.01
+MOUTH_QUIET_WINDOW = CED_RATE // 50
 _rhubarb_lock = threading.Lock()
 
 
@@ -1158,6 +1164,26 @@ def mouth_cues(wav: bytes, text: str) -> list[dict[str, Any]] | None:
             continue
         start, end = round(float(cue["start"]), 3), round(float(cue["end"]), 3)
         cues.append({"start": start, "end": end, "value": value})
+    return _rest_on_silence(cues, wav)
+
+
+def _rest_on_silence(cues: list[dict[str, Any]], wav: bytes) -> list[dict[str, Any]]:
+    """`cues` with every one that falls on silence turned to a rest. A cue past the readable
+    audio, or a clip that won't read, keeps what Rhubarb said."""
+    samples = _wav_samples(wav)
+    if not samples:
+        return cues
+    for cue in cues:
+        lo, hi = int(cue["start"] * CED_RATE), int(cue["end"] * CED_RATE)
+        if cue["value"] in "AX" or hi > len(samples) or hi <= lo:
+            continue
+        levels = sorted(
+            (sum(v * v for v in part) / len(part)) ** 0.5
+            for at in range(lo, max(lo + 1, hi - MOUTH_QUIET_WINDOW + 1), MOUTH_QUIET_WINDOW // 2)
+            if (part := samples[at : at + MOUTH_QUIET_WINDOW])
+        )
+        if levels[len(levels) // 2] < MOUTH_QUIET_RMS:
+            cue["value"] = "X"
     return cues
 
 
