@@ -31,17 +31,16 @@ from jbrain.llm.drain import LocalAdmissionClosedError
 from jbrain.llm.engine_effort import EngineEfforts
 from jbrain.llm.residency import ResidencyError
 from jbrain.llm.slot_roles import JCODE_ROLE
+from tests.alt_gufo import FLASH_POOL
 
-MODEL = "qwen3.8-flash-next-gufo"
+MODEL = "test-gufo-flash"
 TOKEN = "A" * 43
 GW = ("10.230.0.40", 51000)
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
 URL = "/api/coder/llm/v1/chat/completions"
 MODELS = "/api/coder/llm/v1/models"
 SCHEMA = {"type": "object", "properties": {"command": {"type": "string"}}}
-_POOL = local_catalog.pool_of(MODEL)
-assert _POOL is not None
-POOL = _POOL
+POOL = FLASH_POOL
 
 
 class Residency:

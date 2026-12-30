@@ -31,11 +31,10 @@ from jbrain.llm.types import (
     ToolCallChunk,
     UserMessage,
 )
+from tests.alt_gufo import FLASH_ID, FLASH_POOL
 
-FLASH = local_catalog.GUFO_FLASH_NEXT_ID
-_POOL = local_catalog.pool_of(FLASH)
-assert _POOL is not None
-POOL: KvPool = _POOL
+FLASH = FLASH_ID
+POOL: KvPool = FLASH_POOL
 SCHEMA = {"type": "object", "properties": {"ok": {"type": "boolean"}}}
 
 

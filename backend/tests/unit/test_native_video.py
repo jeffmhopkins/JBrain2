@@ -25,8 +25,9 @@ from jbrain.llm.errors import LlmTransientError
 from jbrain.media import NativeClip, SampledFrame, TranscodeError
 from jbrain.stream import ResolvedStream, StreamSample
 from jbrain.transcribe import Transcript, Word
+from tests.alt_gufo import FLASH_ID
 
-FLASH = ("local", local_catalog.GUFO_FLASH_NEXT_ID)
+FLASH = ("local", FLASH_ID)
 SESSION = "11111111-1111-1111-1111-111111111111"
 ATT = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 CTX = ToolContext(
@@ -148,10 +149,10 @@ def test_every_video_model_takes_its_frames_not_a_clip() -> None:
     # Gufo is the only engine and takes a clip as frames JBrain cuts, so no entry is sent a
     # clip for the engine to decode and none carries llama-server's `--video-fps`.
     with_video = [m for m in local_catalog.CATALOG if m.supports_video]
-    assert local_catalog.GUFO_FLASH_NEXT_ID in [m.id for m in with_video]
+    assert FLASH_ID in [m.id for m in with_video]
     assert all(m.video_as_frames for m in with_video)
     assert not any("--video-fps" in m.extra_server_args for m in local_catalog.CATALOG)
-    assert local_catalog.supports_video(local_catalog.GUFO_FLASH_NEXT_ID)
+    assert local_catalog.supports_video(FLASH_ID)
     assert not local_catalog.supports_video("not-in-the-catalog")
 
 
@@ -198,16 +199,16 @@ async def test_the_watch_gate_keys_on_the_model_not_the_provider(
 
 async def test_gate_follows_the_engine_remap() -> None:
     # A pick of the q8e base, which serves nothing, runs on Gufo's model, so it gets the path.
-    local_catalog.set_gufo_selection(local_catalog.GUFO_FLASH_NEXT_ID)
+    local_catalog.set_gufo_selection(FLASH_ID)
     router, _ = _router(FakeLlmClient(), video_spec=("local", "qwen4-35b-a3b-q8e"), engine="gufo")
     assert await router.supports_video("video.summarize")
 
 
 def test_a_minute_fits_the_native_slot_with_room_to_answer() -> None:
-    pool = local_catalog.pool_of(local_catalog.GUFO_FLASH_NEXT_ID)
+    pool = local_catalog.pool_of(FLASH_ID)
     assert pool is not None
     prompt = slot_roles.estimate_prompt_tokens(
-        local_catalog.GUFO_FLASH_NEXT_ID,
+        FLASH_ID,
         chars=20_000,
         video_tokens=slot_roles.video_tokens_charge(60.0),
     )
@@ -242,7 +243,7 @@ async def test_short_clip_is_watched_natively() -> None:
     assert [f["caption"] for f in a["frames"]] == ["", ""]
     assert all(blobs.data[f["thumb_id"]] for f in a["frames"])
     assert blobs.data[a["native_clip_id"]] == b"MKV"
-    assert result.tool == f"local:{local_catalog.GUFO_FLASH_NEXT_ID}"
+    assert result.tool == f"local:{FLASH_ID}"
 
 
 def _no_video(client: FakeLlmClient) -> bool:

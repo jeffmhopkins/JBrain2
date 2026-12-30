@@ -19,12 +19,12 @@ from jbrain.agent.loop import AgentLoop
 from jbrain.agent.toolregistry import ToolRegistry
 from jbrain.db.session import SessionContext
 from jbrain.llm import FakeLlmClient, LlmRouter, LlmTurn, LlmUsage, UserMessage
-from jbrain.llm.local_catalog import GUFO_FLASH_NEXT_ID
 from jbrain.llm.local_gateway import LocalGatewayClient
 from jbrain.llm.slot_roles import SlotRole
+from tests.alt_gufo import FLASH_ID
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "jbrain"
-FN = GUFO_FLASH_NEXT_ID
+FN = FLASH_ID
 
 # Every AgentLoop construction in the app and the role expression it passes. A new site must
 # be added here deliberately — and must name its role, or it lands in jerv's slot.

@@ -20,6 +20,7 @@ from jbrain.llm import (
     UserMessage,
 )
 from jbrain.llm.errors import LlmStreamTruncatedError
+from tests.alt_gufo import ALT_GUFO_ID
 from tests.unit.streamed import whole_answer
 
 SCHEMA = {"type": "object", "properties": {"name": {"type": "string"}}}
@@ -414,6 +415,7 @@ async def test_gufo_is_sent_a_clip_as_its_frames(no_video_refused: None) -> None
     assert local_catalog.supports_video(local_catalog.GUFO_QWEN4_ID)
 
 
+@pytest.mark.usefixtures("alt_gufo_model")
 async def test_a_gufo_image_without_the_patch_gets_the_frames_as_pictures(
     no_video_refused: None,
 ) -> None:
@@ -453,8 +455,8 @@ async def test_a_gufo_image_without_the_patch_gets_the_frames_as_pictures(
     await client.complete(model=gufo, system="s", user_text="u", videos=[clip])
     assert len(seen) == 3
     assert json.loads(seen[2].content) == json.loads(seen[1].content)
-    # The Q8 build is another served model: one refusal says nothing about its engine image.
-    assert local_catalog.supports_video(local_catalog.GUFO_QWEN4_Q8_ID)
+    # Another served model: one refusal says nothing about its engine image.
+    assert local_catalog.supports_video(ALT_GUFO_ID)
 
 
 async def test_a_refused_part_with_no_video_sent_is_the_callers_error(

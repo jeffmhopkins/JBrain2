@@ -15,7 +15,7 @@ const PRICES: [number, string, number][] = [
 
 /** Qwen4 Q4 with the Q8 engram on Gufo: the default model, priced at every pool and K/V type. */
 export const GUFO: GufoModel = {
-  id: "qwen4-35b-a3b-q8e-gufo",
+  id: "qwen4-35b-a3b-v35-gufo",
   label: "Qwen4 35B-A3B · Q8 engram · vision + reasoning (Gufo engine)",
   quant: "UD-Q4_K_XL",
   installed: true,

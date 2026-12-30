@@ -24,11 +24,12 @@ from jbrain.llm import engine, gpu_guard, gufo_cache, local_catalog, openai_slot
 from jbrain.llm.residency import ResidencyError
 from jbrain.llm.slot_roles import GROWBOT_ROLE
 from jbrain.storage import FsInternalSecrets
+from tests.alt_gufo import FLASH_ID
 
 _MODELS = "/internal/growbot/llm/v1/models"
 _COMPLETIONS = "/internal/growbot/llm/v1/chat/completions"
 _VL = local_catalog.GUFO_QWEN4_ID
-_FLASH = local_catalog.GUFO_FLASH_NEXT_ID
+_FLASH = FLASH_ID
 _IMAGE = {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,AAAA"}}
 
 

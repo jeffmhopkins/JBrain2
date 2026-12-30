@@ -22,7 +22,7 @@
 #     (NATIVE_VIDEO_PLAN V0's instrument: one on-box clip sent natively to the routed
 #      `video.summarize` model — first 60 s, Motion-JPEG at the engine's --video-fps — or
 #      through the frame pipeline. Reports prompt_tokens, payload_bytes, transcode_ms and
-#      elapsed_ms beside the answer. --spec local:qwen3.8-flash-next-gufo targets one model for
+#      elapsed_ms beside the answer. --spec local:qwen4-35b-a3b-v35-gufo targets one model for
 #      this call only (native mode), without re-routing video.summarize. Runs as a job and
 #      polls, since a minute of video outlasts the tunnel's ~100 s edge limit.)
 #   scripts/debug-connect.sh sql "select code, name from app.domains"
@@ -800,6 +800,10 @@ except Exception: print("")')
   disk) # [--refresh] — disk usage breakdown: filesystems, docker df, PROJECT_DIR sizes
     q=""; [ "${1:-}" = "--refresh" ] && q="?refresh=1"
     _call GET "/api/debug/disk$q" | _pp
+    ;;
+
+  drives) # every drive the host sees, mounted or not: partitions, filesystems, mounts
+    _call GET /api/debug/disk/devices | _pp
     ;;
 
   disk-clean) # [--apply] [build_cache unused_images orphan_volumes] — dry run unless --apply

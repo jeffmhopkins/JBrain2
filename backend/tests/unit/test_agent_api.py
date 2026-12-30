@@ -52,10 +52,11 @@ from jbrain.llm import (
     gufo_cache,
     local_catalog,
 )
-from jbrain.llm.local_catalog import GUFO_FLASH_NEXT_ID, GUFO_QWEN4_ID
+from jbrain.llm.local_catalog import GUFO_QWEN4_ID
 from jbrain.llm.slot_roles import SlotRole
 from jbrain.main import create_app
 from jbrain.settings_store import CoderSettings
+from tests.alt_gufo import FLASH_ID
 from tests.unit.fakes import FakeAuthRepo, FakeSettingsStore
 
 NOW = datetime(2026, 6, 12, tzinfo=UTC)
@@ -5967,7 +5968,7 @@ def test_a_local_follow_up_extends_the_previous_turns_last_prompt(
     fake = FakeLlmClient(turns=_fetching_turns())
     client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
         {"local": fake},
-        {"agent.turn": ("local", GUFO_FLASH_NEXT_ID)},
+        {"agent.turn": ("local", FLASH_ID)},
         pinned=frozenset({"agent.turn"}),
     )
     client.post("/api/chat", json={"session_id": "sess-j", "message": "do they agree?"})
@@ -6037,7 +6038,7 @@ def test_a_follow_up_shows_the_pictures_a_tool_showed_the_last_turn_again(
     )
     client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
         {"local": fake},
-        {"agent.turn": ("local", GUFO_FLASH_NEXT_ID)},
+        {"agent.turn": ("local", FLASH_ID)},
         pinned=frozenset({"agent.turn"}),
     )
     client.post("/api/chat", json={"session_id": "sess-j", "message": "check the video"})
@@ -6106,7 +6107,7 @@ def test_a_follow_up_shows_a_watched_clip_again(
     )
     router = LlmRouter(
         {"local": fake},
-        {"agent.turn": ("local", GUFO_FLASH_NEXT_ID)},
+        {"agent.turn": ("local", FLASH_ID)},
         pinned=frozenset({"agent.turn"}),
     )
 
@@ -6154,7 +6155,7 @@ def test_a_local_turn_sizes_its_compaction_against_its_own_slot(
     fake = FakeLlmClient(turns=[LlmTurn("ok", (), "end_turn", LlmUsage(5, 1))])
     client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
         {"local": fake},
-        {"agent.turn": ("local", GUFO_FLASH_NEXT_ID)},
+        {"agent.turn": ("local", FLASH_ID)},
         pinned=frozenset({"agent.turn"}),
     )
     resp = client.post("/api/chat", json={"session_id": "sess-j", "message": "and the five?"})
@@ -6218,7 +6219,7 @@ def test_presence_and_resume_are_sent_but_never_recorded_or_replayed(
     fake = FakeLlmClient(turns=[LlmTurn("ok", (), "end_turn", LlmUsage(5, 1))])
     client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
         {"local": fake},
-        {"agent.turn": ("local", GUFO_FLASH_NEXT_ID)},
+        {"agent.turn": ("local", FLASH_ID)},
         pinned=frozenset({"agent.turn"}),
     )
     client.post("/api/chat", json={"session_id": "sess-j", "message": "where am I?"})
@@ -6347,7 +6348,7 @@ def test_a_long_plan_block_is_sent_but_not_recorded(
     fake = FakeLlmClient(turns=[LlmTurn("ok", (), "end_turn", LlmUsage(5, 1))])
     client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
         {"local": fake},
-        {"agent.turn": ("local", GUFO_FLASH_NEXT_ID)},
+        {"agent.turn": ("local", FLASH_ID)},
         pinned=frozenset({"agent.turn"}),
     )
     client.post("/api/chat", json={"session_id": "sess-j", "message": "go on"})
@@ -6374,7 +6375,7 @@ def test_a_plan_that_cannot_be_read_says_earlier_copies_do_not_hold(
     fake = FakeLlmClient(turns=[LlmTurn("ok", (), "end_turn", LlmUsage(5, 1))])
     client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
         {"local": fake},
-        {"agent.turn": ("local", GUFO_FLASH_NEXT_ID)},
+        {"agent.turn": ("local", FLASH_ID)},
         pinned=frozenset({"agent.turn"}),
     )
     client.post("/api/chat", json={"session_id": "sess-j", "message": "go on"})
@@ -6565,7 +6566,7 @@ class _ContextSettings(FakeSettingsStore):
     """The three reads the Context sheet makes: the chat's route, the engine, the pool size."""
 
     async def llm_task_overrides(self, ctx):  # type: ignore[no-untyped-def]
-        return {"agent.turn": {"spec": "local:qwen4-35b-a3b-q8e-gufo"}}
+        return {"agent.turn": {"spec": "local:qwen4-35b-a3b-v35-gufo"}}
 
     async def llm_local_engine_effective(self, ctx):  # type: ignore[no-untyped-def]
         return "gufo"
@@ -6596,7 +6597,7 @@ def test_session_context_reads_the_model_and_its_pool(
     app.state.local_gateway = _ContextGateway()  # type: ignore[attr-defined]
     body = client.get("/api/sessions/sess-1/context").json()
     assert body["model"]["engine"] == "Gufo"
-    pool = local_catalog.pool_of("qwen4-35b-a3b-q8e-gufo")
+    pool = local_catalog.pool_of("qwen4-35b-a3b-v35-gufo")
     assert pool is not None and body["pool"]["n_ctx"] == pool.n_ctx
     assert body["pool"]["slots"][0]["used"] == 188_000
     # Compaction levels against the chat slot's cap; a chat with no recorded fill reads 0.
@@ -6623,7 +6624,7 @@ def test_session_context_reads_the_model_and_its_pool(
 
 class _GufoSettings(_ContextSettings):
     async def llm_task_overrides(self, ctx):  # type: ignore[no-untyped-def]
-        return {"agent.turn": {"spec": "local:qwen4-35b-a3b-q8e-gufo"}}
+        return {"agent.turn": {"spec": "local:qwen4-35b-a3b-v35-gufo"}}
 
     async def llm_local_engine_effective(self, ctx):  # type: ignore[no-untyped-def]
         return "gufo"
@@ -6684,7 +6685,7 @@ def test_session_context_lists_every_stream_on_gufo(
     app.state.local_gateway = _GufoGateway()  # type: ignore[attr-defined]
     body = client.get("/api/sessions/sess-1/context").json()
     pool = body["pool"]
-    assert pool["pins_slots"] is False and asked == ["qwen4-35b-a3b-q8e-gufo"]
+    assert pool["pins_slots"] is False and asked == ["qwen4-35b-a3b-v35-gufo"]
     assert [(s["whose"], s["title"]) for s in pool["streams"]] == [
         ("this chat", "Sky"),
         ("helper", "ISS passes"),

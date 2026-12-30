@@ -22,7 +22,7 @@ from jbrain.llm import AssistantMessage, ToolCall, UserMessage
 from jbrain.models.plan import AgentSessionPlan
 
 OWNER = SessionContext(principal_id="11111111-1111-1111-1111-111111111111", principal_kind="owner")
-GUFO = "qwen4-35b-a3b-q8e-gufo"
+GUFO = "qwen4-35b-a3b-v35-gufo"
 POOLED = "qwen3.8-flash-next"
 
 

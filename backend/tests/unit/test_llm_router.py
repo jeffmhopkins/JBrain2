@@ -96,7 +96,7 @@ async def test_local_swap_evicts_the_resident_model_through_the_router(
     from jbrain.llm.residency import ResidencyCoordinator, ResidencyWiring
     from tests.unit.fakes import FakeLocalGateway
 
-    gw = FakeLocalGateway(running={"qwen4-35b-a3b-q8e-gufo"})
+    gw = FakeLocalGateway(running={"qwen4-35b-a3b-v35-gufo"})
     # 121 GB box with Qwen4 resident; Flash-Next (~91 GB) cannot fit beside it under the
     # 12.5%-free floor, so the coordinator evicts Qwen4 before the summary runs.
     monkeypatch.setattr(
@@ -109,8 +109,8 @@ async def test_local_swap_evicts_the_resident_model_through_the_router(
     router = LlmRouter(
         {"local": fake},
         {
-            "agent.vision": ("local", "qwen4-35b-a3b-q8e-gufo"),
-            "video.summarize": ("local", "qwen3.8-flash-next-gufo"),
+            "agent.vision": ("local", "qwen4-35b-a3b-v35-gufo"),
+            "video.summarize": ("local", "test-gufo-flash"),
         },
         residency=residency,
     )
@@ -120,7 +120,7 @@ async def test_local_swap_evicts_the_resident_model_through_the_router(
     # Summarizing needs the reasoning model, which can't co-reside — the vision model is
     # unloaded first, through the router. Without admission this is the ~100 GB co-load OOM.
     await router.complete("video.summarize", system="s", user_text="timeline")
-    assert gw.unloaded == ["qwen4-35b-a3b-q8e-gufo"]
+    assert gw.unloaded == ["qwen4-35b-a3b-v35-gufo"]
 
 
 async def test_unknown_task_raises() -> None:
@@ -168,7 +168,7 @@ async def test_model_recommended_sampling_is_applied_with_no_override() -> None:
     # recommended defaults reach the client — a local Qwen4 runs at its card values (its
     # thinking row: the caption bucket thinks), not the engine's defaults.
     fake = FakeLlmClient(["ok"])
-    router = LlmRouter({"local": fake}, {"vision.caption": ("local", "qwen4-35b-a3b-q8e-gufo")})
+    router = LlmRouter({"local": fake}, {"vision.caption": ("local", "qwen4-35b-a3b-v35-gufo")})
     await router.complete("vision.caption", system="s", user_text="u")
     sampling = fake.calls[0]["sampling"]
     assert sampling.temperature == 1.0 and sampling.top_p == 0.95
@@ -186,7 +186,7 @@ async def test_per_task_override_merges_over_the_model_default() -> None:
     # The OCR case: a near-greedy override (temperature + presence_penalty) merges ON TOP of
     # the model's recommended defaults, so top_p/top_k stay the card's while temperature drops.
     fake = FakeLlmClient(["ok"])
-    router = LlmRouter({"local": fake}, {"vision.ocr": ("local", "qwen4-35b-a3b-q8e-gufo")})
+    router = LlmRouter({"local": fake}, {"vision.ocr": ("local", "qwen4-35b-a3b-v35-gufo")})
     await router.complete(
         "vision.ocr",
         system="s",
@@ -201,7 +201,7 @@ async def test_per_task_override_merges_over_the_model_default() -> None:
 
 async def test_converse_threads_resolved_sampling() -> None:
     fake = FakeLlmClient()
-    router = LlmRouter({"local": fake}, {"agent.turn": ("local", "qwen4-35b-a3b-q8e-gufo")})
+    router = LlmRouter({"local": fake}, {"agent.turn": ("local", "qwen4-35b-a3b-v35-gufo")})
     await router.converse("agent.turn", system="s", messages=[])
     # Qwen4 is hybrid; agent.turn is the medium bucket (reasoning_effort None → thinking
     # on for a hybrid), so the thinking-mode row is what reaches the client.
@@ -241,13 +241,13 @@ def test_box_default_is_the_strongest_provisioned_model() -> None:
 
     assert box_default_model(Settings(local_llm_model="box-model")) == "box-model"
     assert box_vision_model(Settings(local_llm_model="box-model")) is None
-    provisioned = Settings(local_models=["qwen4-35b-a3b-q8e-gufo", "qwen3.8-flash-next-gufo"])
+    provisioned = Settings(local_models=["qwen4-35b-a3b-v35-gufo", "test-gufo-flash"])
     # The biggest model, not the first listed, so a fresh box chats on its strongest.
-    assert box_default_model(provisioned) == "qwen3.8-flash-next-gufo"
-    assert box_default_spec(provisioned) == "local:qwen3.8-flash-next-gufo"
-    assert box_vision_model(provisioned) == "qwen3.8-flash-next-gufo"
+    assert box_default_model(provisioned) == "test-gufo-flash"
+    assert box_default_spec(provisioned) == "local:test-gufo-flash"
+    assert box_vision_model(provisioned) == "test-gufo-flash"
     router = build_router(provisioned, residency=_inert_residency())
-    assert router.spec("fact.adjudicate") == ("local", "qwen3.8-flash-next-gufo")
+    assert router.spec("fact.adjudicate") == ("local", "test-gufo-flash")
 
 
 @pytest.mark.parametrize("spec", ["xai:grok-4.3", "anthropic:claude-sonnet-4-6"])
@@ -454,7 +454,7 @@ async def test_supports_vision_reflects_the_local_catalog() -> None:
     # A live local override decides vision by the catalog: a Gufo model can see; a
     # served name the catalog does not know cannot (its bytes must be dropped).
     async def vl() -> dict[str, dict[str, str]]:
-        return {"agent.turn": {"spec": "local:qwen4-35b-a3b-q8e-gufo"}}
+        return {"agent.turn": {"spec": "local:qwen4-35b-a3b-v35-gufo"}}
 
     async def oss() -> dict[str, dict[str, str]]:
         return {"agent.turn": {"spec": "local:off-catalog"}}
@@ -482,7 +482,7 @@ async def test_context_window_for_a_local_model_reads_the_catalog() -> None:
     # A live local override points the meter at the pooled model's cap for the call's role
     # (agent.turn is jerv's interactive role, which Flash-Next caps at its full window).
     async def load() -> dict[str, dict[str, str]]:
-        return {"agent.turn": {"spec": "local:qwen3.8-flash-next-gufo"}}
+        return {"agent.turn": {"spec": "local:test-gufo-flash"}}
 
     router = LlmRouter(
         {"local": FakeLlmClient()},
@@ -571,7 +571,7 @@ async def test_reasoning_effort_reaches_a_reasoning_capable_local_model() -> Non
         overrides_loader=_loader(
             {
                 "video.summarize": {
-                    "spec": "local:qwen3.8-flash-next-gufo",
+                    "spec": "local:test-gufo-flash",
                     "reasoning_effort": "high",
                 }
             }
@@ -607,7 +607,7 @@ async def test_reasoning_effort_reaches_a_hybrid_qwen_local_model() -> None:
         {"local": local},
         {"research.title": ("local", "test-model")},
         overrides_loader=_loader(
-            {"research.title": {"spec": "local:qwen4-35b-a3b-q8e-gufo", "reasoning_effort": "none"}}
+            {"research.title": {"spec": "local:qwen4-35b-a3b-v35-gufo", "reasoning_effort": "none"}}
         ),
         local_enabled=True,
     )
@@ -734,7 +734,7 @@ async def test_spec_override_reflects_in_window_and_vision_probes() -> None:
         {"agent.turn": ("local", "test-model")},
         local_enabled=True,
     )
-    vl = "local:qwen4-35b-a3b-q8e-gufo"
+    vl = "local:qwen4-35b-a3b-v35-gufo"
     assert await router.context_window("agent.turn", spec_override=vl) == 1048576
     assert await router.supports_vision("agent.turn", spec_override=vl) is True
     # ...and without the override it stays on the resolved route's window.
@@ -836,7 +836,7 @@ async def test_title_keeps_its_own_low_effort_when_following() -> None:
     # Following agent.turn's model, the title keeps its OWN low effort — not agent.turn's medium.
     router = _title_router(
         {"local": FakeLlmClient()},
-        {"agent.turn": {"spec": "local:qwen3.8-flash-next-gufo"}},
+        {"agent.turn": {"spec": "local:test-gufo-flash"}},
     )
     assert await router.effective_reasoning_effort("research.title") == "low"
 
@@ -1048,9 +1048,9 @@ def test_warm_reasoning_effort_mirrors_a_routed_turns_encoding() -> None:
     from jbrain.llm.router import warm_reasoning_effort
 
     # Flash-Next is reasoning-capable: the stored override rides through verbatim.
-    assert warm_reasoning_effort("agent.turn", "qwen3.8-flash-next-gufo", "low") == "low"
+    assert warm_reasoning_effort("agent.turn", "test-gufo-flash", "low") == "low"
     # No override → the task's bucket default (whatever it is — pinned by identity, not value).
-    assert warm_reasoning_effort("agent.turn", "qwen3.8-flash-next-gufo", None) == (
+    assert warm_reasoning_effort("agent.turn", "test-gufo-flash", None) == (
         TASK_REASONING_DEFAULTS.get("agent.turn")
     )
     # A model the catalog does not mark reasoning must never carry the field, whatever is
@@ -1128,15 +1128,15 @@ async def test_a_vision_task_follows_a_chat_model_that_sees() -> None:
 def test_follow_spec_mirrors_the_router_for_the_settings_screen() -> None:
     from jbrain.llm.router import follow_spec
 
-    settings = Settings(local_models=["qwen4-35b-a3b-q8e-gufo"])
+    settings = Settings(local_models=["qwen4-35b-a3b-v35-gufo"])
     # A chat model the catalog cannot vouch for sees nothing, so a vision task leaves it.
     assert (
-        follow_spec("vision.ocr", "local:off-catalog", settings) == "local:qwen4-35b-a3b-q8e-gufo"
+        follow_spec("vision.ocr", "local:off-catalog", settings) == "local:qwen4-35b-a3b-v35-gufo"
     )
     assert follow_spec("wiki.rewrite", "local:off-catalog", settings) == "local:off-catalog"
     assert (
-        follow_spec("vision.ocr", "local:qwen4-35b-a3b-q8e-gufo", settings)
-        == "local:qwen4-35b-a3b-q8e-gufo"
+        follow_spec("vision.ocr", "local:qwen4-35b-a3b-v35-gufo", settings)
+        == "local:qwen4-35b-a3b-v35-gufo"
     )
     assert follow_spec("vision.ocr", "local:test-model", settings) == "local:test-model"
 

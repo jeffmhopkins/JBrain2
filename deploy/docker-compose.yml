@@ -169,7 +169,7 @@ services:
       JBRAIN_SOLVER_FIRST_DOMAINS: ${SOLVER_FIRST_DOMAINS:-}
       # The model the External LLM endpoint pins (api.external_llm). The key outlived code
       # mode (jcode), which CODER_SESSIONS_PLAN C5 retired.
-      JBRAIN_JCODE_MODEL: ${JCODE_MODEL:-qwen4-35b-a3b-q8e-gufo}
+      JBRAIN_JCODE_MODEL: ${JCODE_MODEL:-qwen4-35b-a3b-v35-gufo}
       # The job launcher (docs/plans/JLAUNCH_PLAN.md): the api proxies its control server and
       # streams its artifact into the blob store at share time. ON BY DEFAULT (single-user
       # box) — the URL defaults to the in-network control server so the /jlaunch routes and
@@ -461,6 +461,11 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       # Host /proc (read-only) so HOST_NET_DEV can reach host PID 1's net counters.
       - /proc:/host/proc:ro
+      # udev's probe results (filesystem type, label, partition table) for the drive
+      # list (supervisor.block_devices): the signature is otherwise only readable by
+      # opening the device, which this container has no business doing. Only data/:
+      # the parent also holds udevd's control socket, which :ro does not stop.
+      - /run/udev/data:/host/run/udev/data:ro
     networks: [internal]
 
   # Neural wall display for the host's own (otherwise-blank) monitor or a LAN

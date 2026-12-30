@@ -206,13 +206,11 @@ async def test_reprimes_when_the_hidden_tool_set_flips() -> None:
     # model to a canvas-qualified one flips it, so the earlier prime no longer matches a
     # live turn and the keeper re-primes with the new tool set.
     r = _FakeRouter("test-model")  # unqualified: the crop lane is hidden
-    gw = _FakeGateway(running={"test-model", local_catalog.GUFO_FLASH_NEXT_ID})
+    gw = _FakeGateway(running={"test-model", local_catalog.GUFO_QWEN4_ID})
     keeper = _keeper(router=r, gateway=gw)
     assert await keeper.reconcile_once() is True
     assert len(r.converses) == 1 and len(cast(Sequence, r.converses[0]["tools"])) == 1
-    r._served = (
-        local_catalog.GUFO_FLASH_NEXT_ID
-    )  # re-routed to a canvas-qualified model: nothing hidden
+    r._served = local_catalog.GUFO_QWEN4_ID  # re-routed to a canvas-qualified model: nothing hidden
     assert await keeper.reconcile_once() is True
     assert len(r.converses) == 2 and len(cast(Sequence, r.converses[1]["tools"])) == 2
 

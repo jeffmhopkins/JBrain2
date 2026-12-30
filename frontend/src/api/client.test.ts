@@ -423,12 +423,12 @@ describe("api.setLocalKvType", () => {
   it("PUTs the K/V type, null clearing it to the default", async () => {
     const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
-    await api.setLocalKvType("qwen4-35b-a3b-q8e-gufo", "f16");
-    await api.setLocalKvType("qwen4-35b-a3b-q8e-gufo", null);
+    await api.setLocalKvType("qwen4-35b-a3b-v35-gufo", "f16");
+    await api.setLocalKvType("qwen4-35b-a3b-v35-gufo", null);
     const calls = fetchMock.mock.calls as unknown as [string, RequestInit][];
     expect(calls.map(([url]) => url)).toEqual([
-      "/api/settings/llm/local-models/qwen4-35b-a3b-q8e-gufo/kv-type",
-      "/api/settings/llm/local-models/qwen4-35b-a3b-q8e-gufo/kv-type",
+      "/api/settings/llm/local-models/qwen4-35b-a3b-v35-gufo/kv-type",
+      "/api/settings/llm/local-models/qwen4-35b-a3b-v35-gufo/kv-type",
     ]);
     expect(calls.map(([, init]) => [init.method, init.body])).toEqual([
       ["PUT", JSON.stringify({ kv_type: "f16" })],
@@ -443,12 +443,12 @@ describe("api.setLocalCacheRam", () => {
   it("PUTs the chat checkpoint memory, null clearing it to the default", async () => {
     const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
-    await api.setLocalCacheRam("qwen4-35b-a3b-q8e-gufo", 5);
-    await api.setLocalCacheRam("qwen4-35b-a3b-q8e-gufo", null);
+    await api.setLocalCacheRam("qwen4-35b-a3b-v35-gufo", 5);
+    await api.setLocalCacheRam("qwen4-35b-a3b-v35-gufo", null);
     const calls = fetchMock.mock.calls as unknown as [string, RequestInit][];
     expect(calls.map(([url]) => url)).toEqual([
-      "/api/settings/llm/local-models/qwen4-35b-a3b-q8e-gufo/cache-ram",
-      "/api/settings/llm/local-models/qwen4-35b-a3b-q8e-gufo/cache-ram",
+      "/api/settings/llm/local-models/qwen4-35b-a3b-v35-gufo/cache-ram",
+      "/api/settings/llm/local-models/qwen4-35b-a3b-v35-gufo/cache-ram",
     ]);
     expect(calls.map(([, init]) => [init.method, init.body])).toEqual([
       ["PUT", JSON.stringify({ gb: 5 })],

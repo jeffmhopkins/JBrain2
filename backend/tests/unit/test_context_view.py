@@ -12,7 +12,7 @@ from jbrain.llm import local_catalog
 from jbrain.llm.slot_roles import QWEN4_POOL
 
 NOW = datetime(2026, 12, 5, tzinfo=UTC)
-SERVED = "qwen4-35b-a3b-q8e-gufo"
+SERVED = "qwen4-35b-a3b-v35-gufo"
 
 
 def _slots(held: dict[int, int], busy: int | None = None) -> Any:
@@ -153,7 +153,7 @@ def test_engine_cache_reads_gufos_gauges_and_leaves_missing_ones_unknown() -> No
 
 
 async def test_add_floating_fills_what_it_can_read() -> None:
-    gufo = "qwen4-35b-a3b-q8e-gufo"
+    gufo = "qwen4-35b-a3b-v35-gufo"
     pool = context_view.ContextPoolOut(n_ctx=1, slots=[], pins_slots=False)
 
     asked: list[tuple[str, ...]] = []
@@ -225,7 +225,7 @@ async def test_add_floating_goes_without_a_part_that_is_slow(
 
     started = time.monotonic()
     await context_view.add_floating(
-        pool, "s", "qwen4-35b-a3b-q8e-gufo", read_streams=streams, read_helpers=None,
+        pool, "s", "qwen4-35b-a3b-v35-gufo", read_streams=streams, read_helpers=None,
         read_metrics=slow,
     )  # fmt: skip
     assert time.monotonic() - started < 2
