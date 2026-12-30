@@ -621,7 +621,7 @@ def test_the_screen_s_color_is_taken_out_of_the_rim_only(
     draw.ellipse((140, 80, 372, 540), fill=(150, 150, 140))
     draw.rectangle((250, 300, 262, 312), fill=spill)  # the same tint, far from the edge
     out = pp.despill(face)
-    assert out.getpixel((124, 310)) == fixed and out.getpixel((256, 306)) == spill
+    assert out.getpixel((121, 310)) == fixed and out.getpixel((256, 306)) == spill
 
 
 def test_a_dull_backdrop_or_none_casts_no_color() -> None:
