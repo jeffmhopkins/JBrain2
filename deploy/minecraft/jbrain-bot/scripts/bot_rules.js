@@ -783,8 +783,6 @@ export const mineToPlan = (start, to) => {
   return null;
 };
 
-/** The way back: every spot stood at, newest first, ending where the mine began, with
- * the branches' out-and-back left out (they end where they started). */
 /** Where on a mine's way out (`spots`, the last its start) to begin from `pos`: the
  * nearest spot, as a reflex may have moved the bot along the tunnel. */
 export const wayOutFrom = (spots, pos) => {
@@ -794,6 +792,8 @@ export const wayOutFrom = (spots, pos) => {
 };
 const center = (s) => ({ x: s.x + 0.5, y: s.y, z: s.z + 0.5 });
 
+/** The way back: every spot stood at, newest first, ending where the mine began, with
+ * the branches' out-and-back left out (they end where they started). */
 export const stripHome = (start, moves, done) => {
   const spots = [{ x: Math.floor(start.x), y: Math.floor(start.y), z: Math.floor(start.z) }];
   for (const m of moves.slice(0, done)) {

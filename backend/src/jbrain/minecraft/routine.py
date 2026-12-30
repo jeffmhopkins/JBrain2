@@ -303,6 +303,11 @@ def learn(step: Step, answer: dict[str, Any], st: State) -> None:
             st.mines += 1
         return
     if step.verb == "leave_mine":
+        if outcome.startswith("busy with"):
+            # A reflex still running (the creeper followed): it never started, so the
+            # way out is tried again after the wait, not lost to a walk that can't climb.
+            st.pause = True
+            return
         # Out, or stuck on its own stair: either way the next step is a walk, and one
         # stuck the same way counts its fails there.
         st.leave = False

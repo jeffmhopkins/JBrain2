@@ -439,6 +439,9 @@ def test_a_dig_cut_short_underground_climbs_its_own_stair_out_first() -> None:
     assert (st.blocks, st.mines, st.leave, st.fails) == (17, 3, True, 0)
     night = obs(time={"tick": 18_000})
     assert r.decide(obs(), st) == r.decide(night, st) == r.Step("leave_mine")
+    # Still fleeing when it's sent: waited out and tried again.
+    r.learn(r.Step("leave_mine"), {"status": "failed", "why": "busy with flee"}, st)
+    assert (st.leave, st.fails, st.pause) == (True, 0, True)
     r.learn(r.Step("leave_mine"), {"status": "done", "outcome": "out"}, st)
     assert (st.leave, st.fails) == (False, 0)
     assert r.decide(obs(), st).verb != "leave_mine"
