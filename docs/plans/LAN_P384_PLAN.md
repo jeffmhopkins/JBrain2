@@ -99,20 +99,11 @@ API). Post-quantum is preferred but P-256 is still allowed, so K1 makes it requi
 1. **Debug read (built).** `GET /api/debug/endpoint/address` reports the LAN root's key type
    (`ca_key`), SPKI pin (`ca_pin`) and notAfter (`ca_not_after`). That confirms the P-256 claim from
    the box itself after the next Ops → Update.
-2. **Census.** Find the group each client of `jbrain.local` and `:8444` negotiates.
-   - The pinned Caddy is 2.10.2 (`Dockerfile.proxy`), and its replacer has no TLS-curve
-     placeholder. Either bump Caddy to a release that has `{http.request.tls.curve}` and log it
-     for a few days, or test each client's TLS stack against a trimmed config.
-   - Known clients:
-     - panels (offer P-384 first);
-     - GrowBot;
-     - the owner's browsers;
-     - any tablet or TV page that loads `jbrain.local`;
-     - the phone app's enrollment;
-     - the robot's signed-out phone.
-   - On GrowBot, also measure P-384 handshake time and heap. The RP2350 has no ECC accelerator.
-3. **Tunnel.** Check whether `cloudflared` 2026.10.3 already uses post-quantum key agreement to
-   the edge (its log or `--post-quantum`). Also record JStream's certificate key type.
+2. **Census (done).** See the census table above. Caddy 2.10.2 (`Dockerfile.proxy`) has no
+   TLS-curve placeholder and no release does, so the census was read from each client's TLS stack.
+   GrowBot's P-384 handshake time and heap on the RP2350 (no ECC accelerator) are checked during K1.
+3. **Tunnel (done).** See the tunnel paragraph above. JStream's certificate key type is still to be
+   recorded, because the box picks the groups when it dials JStream.
 4. **Gate.** Write the census into this plan. **K1 does not ship until every listed client is
    shown to negotiate `x25519mlkem768` or `secp384r1`.**
 

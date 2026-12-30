@@ -33,8 +33,9 @@ from typing import Annotated, Any, Literal, cast
 import httpx
 import structlog
 from cryptography import x509
+from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ec, rsa
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi import Path as PathParam
 from fastapi.responses import PlainTextResponse
@@ -3001,18 +3002,23 @@ class PanelAddressOut(BaseModel):
 def _root_facts(pem: str) -> tuple[str, str, str]:
     """Key type (`ecdsa-secp256r1`, `rsa-2048`, ...), SPKI pin and notAfter of a PEM root,
     or blanks when it does not parse."""
+    # A root whose key cryptography does not know (a post-quantum one, say) raises
+    # UnsupportedAlgorithm, not ValueError, and must not take the whole route down.
     try:
         cert = x509.load_pem_x509_certificate(pem.encode())
-    except ValueError:
+        key = cert.public_key()
+        pin = owner_keys.spki_pin(cert)
+    except (ValueError, UnsupportedAlgorithm):
         return "", "", ""
-    key = cert.public_key()
     if isinstance(key, ec.EllipticCurvePublicKey):
         kind = f"ecdsa-{key.curve.name}"
     elif isinstance(key, rsa.RSAPublicKey):
         kind = f"rsa-{key.key_size}"
+    elif isinstance(key, ed25519.Ed25519PublicKey):
+        kind = "ed25519"
     else:
         kind = type(key).__name__
-    return kind, owner_keys.spki_pin(cert), cert.not_valid_after_utc.isoformat()
+    return kind, pin, cert.not_valid_after_utc.isoformat()
 
 
 @router.get("/endpoint/address")

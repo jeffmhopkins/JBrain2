@@ -2505,6 +2505,32 @@ class TestPanelAddressDecision:
         assert body["ca_pin"] == owner_keys.spki_pin(cert)
         assert body["ca_not_after"].startswith("2035-12-30")
 
+    def test_a_root_with_an_unknown_key_reports_blanks(self) -> None:
+        """A key algorithm cryptography cannot load (a post-quantum root, one day) raises
+        UnsupportedAlgorithm from public_key(); the route must still answer."""
+        from jbrain.api.debug import _root_facts
+
+        key = ec.generate_private_key(ec.SECP384R1())
+        name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "odd root")])
+        when = dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
+        cert = (
+            x509.CertificateBuilder()
+            .subject_name(name)
+            .issuer_name(name)
+            .public_key(key.public_key())
+            .serial_number(1)
+            .not_valid_before(when)
+            .not_valid_after(when + dt.timedelta(days=1))
+            .sign(key, hashes.SHA384())
+        )
+        der = cert.public_bytes(serialization.Encoding.DER)
+        # id-ecPublicKey (1.2.840.10045.2.1) -> an arc no library implements, same length.
+        ec_oid = bytes.fromhex("06072a8648ce3d0201")
+        assert ec_oid in der
+        der = der.replace(ec_oid, bytes.fromhex("06072a8648ce3d0209"), 1)
+        pem = x509.load_der_x509_certificate(der).public_bytes(serialization.Encoding.PEM)
+        assert _root_facts(pem.decode()) == ("", "", "")
+
 
 class TestPanelFlashOverDebug:
     """Flashing a panel with no phone involved, which is the point of the whole surface.
