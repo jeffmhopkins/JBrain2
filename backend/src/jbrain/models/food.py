@@ -69,6 +69,15 @@ class FoodMeal(Base):
     photo_attachment_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("app.attachments.id", ondelete="SET NULL"), nullable=True
     )
+    # What was left on the plate, photographed after (migration 0430): an attachment on the same
+    # note, kept out of `more_photo_ids` so the estimate never counts the leftovers as food.
+    after_photo_attachment_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("app.attachments.id", ondelete="SET NULL"), nullable=True
+    )
+    # The leftovers pass over it, apart from `status` so a logged meal never leaves the day
+    # while it runs; NULL with no after photo.
+    leftovers_status: Mapped[str | None] = mapped_column(Text, nullable=True)
+    leftovers_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     eaten_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     tz_offset_minutes: Mapped[int] = mapped_column(Integer, default=0)
     meal_label: Mapped[str] = mapped_column(Text)
@@ -135,6 +144,7 @@ class FoodMeal(Base):
             Attachment.note_id == source_note_id,
             Attachment.media_type.like("image/%"),
             or_(photo_attachment_id.is_(None), Attachment.id != photo_attachment_id),
+            or_(after_photo_attachment_id.is_(None), Attachment.id != after_photo_attachment_id),
         )
         .correlate_except(Attachment)
         .scalar_subquery(),
@@ -173,6 +183,14 @@ class FoodItem(Base):
     ref_source: Mapped[str | None] = mapped_column(Text, nullable=True)
     ref_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     ref_name: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The line as plated, and the part of it left, when an after photo scaled it down
+    # (migration 0430): the columns above stay what was eaten, so every sum counts that.
+    served_grams: Mapped[float | None] = mapped_column(Float, nullable=True)
+    served_kcal: Mapped[float | None] = mapped_column(Float, nullable=True)
+    served_protein_g: Mapped[float | None] = mapped_column(Float, nullable=True)
+    served_carbs_g: Mapped[float | None] = mapped_column(Float, nullable=True)
+    served_fat_g: Mapped[float | None] = mapped_column(Float, nullable=True)
+    left_share: Mapped[float | None] = mapped_column(Float, nullable=True)
     domain_code: Mapped[str] = mapped_column(
         Text, ForeignKey("app.domains.code"), default=FOOD_DOMAIN
     )

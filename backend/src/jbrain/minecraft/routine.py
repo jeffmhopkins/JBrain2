@@ -57,6 +57,9 @@ ORE_TRIPS = 3
 BACK_TO_MINE = "back to the mine"
 # Interruptions in a row (nothing done between) that stop the routine.
 INTERRUPTS_MAX = 10
+# Deaths in one run that stop it: a place where mobs keep killing it (the third box
+# trial, 2026-12-30, died three times in two minutes) is no place to work.
+DEATHS_MAX = 4
 # A deposit's failures that every night would repeat (bot.js depositTask).
 CHEST_LASTING = ("needs a chest it placed", "its chest is joined", "the chest's container")
 # The pack's reach for `mine_to` (bot_rules.js MINE_TO_*): an ore past it is refused, so
@@ -306,6 +309,8 @@ def learn(step: Step, answer: dict[str, Any], st: State) -> None:
         # Back at the bed, its kit restored: any site walk is to start again.
         st.deaths += 1
         st.at_site = -1
+        if st.deaths >= DEATHS_MAX:
+            st.halt = f"it died {st.deaths} times: somewhere safer, or armor and torches first"
     elif step.verb == "deposit":
         if outcome == "the chest is full":
             st.halt = "the chests are full: give the home another chest"

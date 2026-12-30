@@ -195,3 +195,95 @@ describe("MealSheet header and favorite", () => {
     expect(screen.queryByText(/From your favorite/)).toBeNull();
   });
 });
+
+describe("MealSheet's after photo (F9)", () => {
+  function afterSheet(
+    meal: Meal,
+    after: string | null,
+    handlers: {
+      onAfterPhoto?: (f: File) => Promise<void>;
+      onRemoveAfter?: () => Promise<void>;
+      onRetryLeftovers?: () => Promise<void>;
+    } = {},
+  ) {
+    render(
+      <MealSheet
+        meal={meal}
+        photo="/before.jpg"
+        saving={false}
+        unsaved={false}
+        stale={false}
+        refusal={null}
+        onClose={() => {}}
+        onFix={() => {}}
+        onRetry={async () => {}}
+        onDelete={async () => {}}
+        after={after}
+        onAfterPhoto={handlers.onAfterPhoto ?? (async () => {})}
+        onRemoveAfter={handlers.onRemoveAfter}
+        onRetryLeftovers={handlers.onRetryLeftovers}
+      />,
+    );
+  }
+
+  it("offers an after photo on a counted meal and sends the picture taken", async () => {
+    const send = vi.fn(async (_f: File) => {});
+    afterSheet(lunch(), null, { onAfterPhoto: send });
+    expect(screen.getByRole("button", { name: "Didn't finish? Add an after photo" })).toBeVisible();
+    const file = new File(["x"], "after.jpg", { type: "image/jpeg" });
+    fireEvent.change(screen.getByTestId("food-after-input"), { target: { files: [file] } });
+    await waitFor(() => expect(send).toHaveBeenCalledWith(file));
+  });
+
+  it("offers none while the meal is still being counted", () => {
+    afterSheet(lunch({ status: "estimating", items: [], approved_at: null }), null);
+    expect(screen.queryByRole("button", { name: /after photo/ })).toBeNull();
+  });
+
+  it("shows before and after while it works out what was left", () => {
+    afterSheet(
+      lunch({ after_photo_attachment_id: "att-after", leftovers_status: "estimating" }),
+      "/after.jpg",
+    );
+    expect(screen.getByRole("img", { name: "The meal before" })).toHaveAttribute(
+      "src",
+      "/before.jpg",
+    );
+    expect(screen.getByRole("img", { name: "What was left" })).toHaveAttribute("src", "/after.jpg");
+    expect(screen.getByText("Working out what was left…")).toBeInTheDocument();
+  });
+
+  it("says what was eaten of each line and of the plate as served", async () => {
+    const base = lunch();
+    const meal = lunch({
+      after_photo_attachment_id: "att-after",
+      leftovers_status: "ready",
+      leftovers_note: "About half the sausage left.",
+      kcal: 525,
+      items: base.items.map((it, i) =>
+        i === 0
+          ? { ...it, grams: 65, kcal: 215, served_grams: 130, served_kcal: 430, left_share: 0.5 }
+          : it,
+      ),
+    });
+    const remove = vi.fn(async () => {});
+    afterSheet(meal, "/after.jpg", { onRemoveAfter: remove });
+    expect(screen.getByText("About half the sausage left.")).toBeInTheDocument();
+    expect(screen.getByText(/50% eaten of 130 g/)).toBeInTheDocument();
+    expect(screen.getByText("of 740 served")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(remove).toHaveBeenCalled());
+  });
+
+  it("offers Try again when working it out failed", async () => {
+    const retry = vi.fn(async () => {});
+    afterSheet(
+      lunch({ after_photo_attachment_id: "att-after", leftovers_status: "failed" }),
+      "/after.jpg",
+      { onRetryLeftovers: retry },
+    );
+    expect(screen.getByText(/Couldn't work out what was left/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(retry).toHaveBeenCalled());
+  });
+});

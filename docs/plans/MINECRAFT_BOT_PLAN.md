@@ -1050,6 +1050,14 @@ sleep in a bed at all.
     is waited out and never a failure, and the bot walks back to the mine's start before
     the next ore trip. The go_to walker still can't climb out of a pit two blocks deep,
     which a scarred test area showed: the next thing to design out.
+  - Third trial (same day, after that fix): the second trial's home had been wrecked by a
+    creeper and was swarming with mobs, so the bot got a fresh home. Its second mine went
+    down to y 19, where a zombie villager killed it. It came back at the world's spawn,
+    200 blocks from home, since a bed sets a respawn point only once slept in, and it
+    died twice more walking home at night. Now a bed the bot places sets its respawn
+    point beside the bed (`place` answers `spawn`), and four deaths in one run stop the
+    routine. Surviving mobs underground (armor, torches, fighting back in a tunnel) is
+    the gap these trials keep showing.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the

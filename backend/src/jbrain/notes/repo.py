@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.analysis.purge import purge_note_artifacts
 from jbrain.db.session import SessionContext, scoped_session
+from jbrain.food.repo import release_after_photo
 from jbrain.ingest.chunker import PARAGRAPH
 from jbrain.ingest.extract import KIND_TEXT_LAYER
 from jbrain.models.food import FOOD_DOMAIN, FoodMeal, WeightEntry
@@ -234,6 +235,15 @@ class SqlNotesRepo:
                                 FoodMeal.status == "estimating",
                             )
                             .values(status="failed")
+                        )
+                        # The leftovers pass runs narrowed the same way.
+                        await session.execute(
+                            update(FoodMeal)
+                            .where(
+                                FoodMeal.source_note_id == note.id,
+                                FoodMeal.leftovers_status == "estimating",
+                            )
+                            .values(leftovers_status="failed")
                         )
                     await session.execute(
                         update(WeightEntry)
@@ -482,6 +492,9 @@ class SqlNotesRepo:
             if row is None:
                 return None
             note_id = str(row.note_id)
+            # A meal's after photo going this way takes its leftovers with it, so no line
+            # stays scaled down by a picture that is gone.
+            await release_after_photo(session, row.id)
             # The blob stays: content-addressed storage may share it with
             # other notes; only the link (and, via re-ingest, its chunks) go.
             await session.delete(row)

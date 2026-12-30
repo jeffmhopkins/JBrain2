@@ -414,6 +414,46 @@
   object-fit: cover;
   display: block;
 }
+/* What was left (F9): the before and after pictures side by side, each captioned. */
+.food-after,
+.food-after-add {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.food-after-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  gap: 8px;
+}
+.food-after-shot {
+  margin: 0;
+  position: relative;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--surface-2);
+  aspect-ratio: 4 / 3;
+}
+.food-after-shot img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.food-after-shot figcaption {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: var(--fs-micro);
+  color: var(--text);
+  background: color-mix(in srgb, var(--surface) 80%, transparent);
+}
+.food-big small.food-served {
+  margin-left: 8px;
+  color: var(--text-3);
+}
 .food-type-favs {
   display: flex;
   flex-wrap: wrap;

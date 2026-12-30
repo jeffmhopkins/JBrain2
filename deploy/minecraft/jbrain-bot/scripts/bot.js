@@ -944,7 +944,20 @@ const placeTask = (q, b) => {
       savePlaced([...R.withoutSpot(placedSpots(b), spot, dim), R.placedEntry(spot, dim, got)]);
       const placed = got.replace(/^minecraft:/, "");
       const armed = placed === "crafting_table" ? armIfBare(b) : undefined;
-      return ["done", { placed, at: spot, ...(armed ? { armed } : {}) }];
+      // A bed it placed is its home: respawn there, as a player who slept in it would.
+      // Until it sleeps the game's spawn is the world's, and on the box (2026-12-30) a
+      // bot that died 200 blocks from home walked back at night and died twice more.
+      let spawn;
+      if (R.isBed(placed)) {
+        try {
+          const at = b.location;
+          b.setSpawnPoint({ x: Math.floor(at.x), y: Math.floor(at.y), z: Math.floor(at.z), dimension: b.dimension });
+          spawn = true;
+        } catch {
+          spawn = false;
+        }
+      }
+      return ["done", { placed, at: spot, ...(armed ? { armed } : {}), ...(spawn === undefined ? {} : { spawn }) }];
     },
   };
 };

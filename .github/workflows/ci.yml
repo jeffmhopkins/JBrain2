@@ -306,7 +306,8 @@ jobs:
       # network modes' checks, the ACP client, translator and its diff worker, and the
       # desktop viewer's ticket and socket, and Jerv's desktop calls (jbrain.coder.desktop), face a hostile sandbox: security paths, held at 100% line coverage by their own unit tests.
       # The puppet rig fence (jbrain.video.puppets) is held to the same: a rig is drawn inline in the
-      # owner's browser and will come from a model (PUPPETS_PLAN.md §2).
+      # owner's browser and will come from a model (PUPPETS_PLAN.md §2). Its picture checks are
+      # tested beside the painter in test_puppet_picture.py.
       - run: >-
           uv run pytest -q -m "not integration" tests/unit/test_coder_request_check.py
           tests/unit/test_coder_llm_route.py tests/unit/test_coder_mcp.py
@@ -315,7 +316,7 @@ jobs:
           tests/unit/test_coder_acp_client.py tests/unit/test_coder_acp_translate.py
           tests/unit/test_coder_subagents.py tests/unit/test_coder_vnc.py
           tests/unit/test_jerv_desktop.py tests/unit/test_video_puppets.py
-          tests/unit/test_puppet_gen.py
+          tests/unit/test_puppet_gen.py tests/unit/test_puppet_picture.py
           --cov=jbrain.coder.request_check --cov=jbrain.coder.llm_route
           --cov=jbrain.coder.mcp_route --cov=jbrain.coder.secrets
           --cov=jbrain.coder.pty_bridge --cov=jbrain.coder.netmode

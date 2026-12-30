@@ -56,6 +56,12 @@ function rememberBase(draft: string, base: string) {
   }
 }
 
+/** A painted puppet carries its pictures in its rig. The language model can't redraw one,
+ *  so it gets no change line; Try again paints it anew. */
+function painted(p: Puppet): boolean {
+  return p.svg.includes("<image");
+}
+
 function errorText(err: unknown, fallback: string): string {
   if (err instanceof ApiError && err.status === 503)
     return "The box has no voice service running right now.";
@@ -74,6 +80,9 @@ export function PuppetsScreen() {
   // rather than drawing the change's words as a puppet of their own.
   const [freshFrom, setFreshFrom] = useState<string | null>(null);
   const [change, setChange] = useState("");
+  // How a new puppet is made: drawn as SVG by the language model, or painted by the image
+  // model in whatever style the words ask for (owner, 2026-12-30: "I like").
+  const [mode, setMode] = useState<"drawing" | "picture">("drawing");
   const [prompt, setPrompt] = useState("");
   const [drawing, setDrawing] = useState(false);
   const [line, setLine] = useState("");
@@ -259,6 +268,7 @@ export function PuppetsScreen() {
     words: string,
     from: string | null = null,
     replace = true,
+    how: "drawing" | "picture" = mode,
   ): Promise<Puppet | null> {
     const trimmed = words.trim();
     if (!trimmed || drawing) return null;
@@ -269,7 +279,11 @@ export function PuppetsScreen() {
     const discard = replace ? fresh : null;
     let job: PuppetJob;
     try {
-      job = from ? await api.puppetGenerate(trimmed, from) : await api.puppetGenerate(trimmed);
+      job = from
+        ? await api.puppetGenerate(trimmed, from)
+        : how === "picture"
+          ? await api.puppetGenerate(trimmed, undefined, "picture")
+          : await api.puppetGenerate(trimmed);
     } catch (err) {
       if (alive.current) {
         // A refusal while another drawing is being watched leaves that one busy.
@@ -469,10 +483,29 @@ export function PuppetsScreen() {
         </form>
       )}
 
+      <div className="seg-row pup-mode" role="tablist" aria-label="How to make it">
+        {(["drawing", "picture"] as const).map((m) => (
+          <button
+            type="button"
+            key={m}
+            role="tab"
+            aria-selected={mode === m}
+            className={`seg${mode === m ? " seg-on" : ""}`}
+            disabled={drawing}
+            onClick={() => setMode(m)}
+          >
+            {m === "drawing" ? "Drawing" : "Picture"}
+          </button>
+        ))}
+      </div>
       <div className="pup-gen">
         <textarea
           value={prompt}
-          placeholder="Describe a new puppet…"
+          placeholder={
+            mode === "picture"
+              ? "Describe it and its style: a black lab in watercolor…"
+              : "Describe a new puppet…"
+          }
           aria-label="Describe a new puppet"
           onChange={(e) => setPrompt(e.target.value)}
         />
@@ -504,7 +537,14 @@ export function PuppetsScreen() {
             type="button"
             className="pup-ghost"
             disabled={keeping}
-            onClick={() => void generate(fresh.prompt || prompt, freshFrom)}
+            onClick={() =>
+              void generate(
+                fresh.prompt || prompt,
+                freshFrom,
+                true,
+                painted(fresh) ? "picture" : "drawing",
+              )
+            }
           >
             <RefreshIcon size={18} />
             Try again
@@ -512,7 +552,7 @@ export function PuppetsScreen() {
         </div>
       )}
 
-      {shown && !drawing && (
+      {shown && !drawing && !painted(shown) && (
         <form
           className="pup-say pup-change"
           onSubmit={(e) => {

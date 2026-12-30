@@ -11532,10 +11532,20 @@ export const api = {
   },
 
   /** Start drawing a puppet from words (refining `startFrom` when given); poll the job. */
-  async puppetGenerate(words: string, startFrom?: string): Promise<PuppetJob> {
+  /** Start a puppet: drawn by the language model, or with mode "picture" painted by the
+   *  image model with the drawn mouth locked over it. */
+  async puppetGenerate(
+    words: string,
+    startFrom?: string,
+    mode?: "drawing" | "picture",
+  ): Promise<PuppetJob> {
     const response = await request(
       "/api/puppets/generate",
-      jsonInit("POST", startFrom ? { words, start_from: startFrom } : { words }),
+      jsonInit("POST", {
+        words,
+        ...(startFrom ? { start_from: startFrom } : {}),
+        ...(mode === "picture" ? { mode } : {}),
+      }),
     );
     return (await response.json()) as PuppetJob;
   },
@@ -15881,6 +15891,34 @@ export const api = {
   /** Estimate again, after one failed or never came back. */
   async foodEstimate(id: string): Promise<Meal> {
     const response = await request(`/api/food/meals/${encodeURIComponent(id)}/estimate`, {
+      method: "POST",
+    });
+    return (await response.json()) as Meal;
+  },
+
+  /** The plate after eating, when the owner didn't finish it: the box works out what was left
+   *  and counts each line as eaten. Replaces an earlier after photo; 409 until counted. */
+  async foodAddAfterPhoto(id: string, photo: Blob): Promise<Meal> {
+    const form = new FormData();
+    form.append("photo", photo, "after.jpg");
+    const response = await request(`/api/food/meals/${encodeURIComponent(id)}/after`, {
+      method: "POST",
+      body: form,
+    });
+    return (await response.json()) as Meal;
+  },
+
+  /** Drop the after photo: every line counts whole again, as served. */
+  async foodRemoveAfterPhoto(id: string): Promise<Meal> {
+    const response = await request(`/api/food/meals/${encodeURIComponent(id)}/after`, {
+      method: "DELETE",
+    });
+    return (await response.json()) as Meal;
+  },
+
+  /** Work out what was left again, after that failed. */
+  async foodRetryLeftovers(id: string): Promise<Meal> {
+    const response = await request(`/api/food/meals/${encodeURIComponent(id)}/leftovers`, {
       method: "POST",
     });
     return (await response.json()) as Meal;

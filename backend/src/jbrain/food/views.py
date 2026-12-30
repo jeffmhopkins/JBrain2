@@ -7,6 +7,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 MealStatus = Literal["estimating", "ready", "failed"]
+LeftoversStatus = Literal["estimating", "ready", "failed"]
 ItemSource = Literal["model", "usual", "owner"]
 WeightUnit = Literal["lb", "kg"]
 # Health Connect's sleep stage types, by the names the phone bridge gives them.
@@ -70,6 +71,11 @@ class ItemOut(BaseModel):
     # The food-table row the estimate based this line on (F8b), else None.
     ref_source: Literal["usda", "off"] | None = None
     ref_name: str | None = None
+    # The line as plated and the part of it left, when the meal's after photo scaled it down;
+    # `grams` and `kcal` above are then what was eaten. None for a line eaten whole.
+    served_grams: float | None = None
+    served_kcal: float | None = None
+    left_share: float | None = None
 
 
 class MealOut(BaseModel):
@@ -103,6 +109,11 @@ class MealOut(BaseModel):
     # instead of offering Make a favorite. Cleared when the favorite is deleted.
     favourite: bool = False
     favourite_id: str | None = None
+    # The picture of what was left (F9), never one of `photo_attachment_ids`, and the
+    # leftovers pass over it: None with no after photo.
+    after_photo_attachment_id: str | None = None
+    leftovers_status: LeftoversStatus | None = None
+    leftovers_note: str | None = None
 
 
 class WeightOut(BaseModel):
