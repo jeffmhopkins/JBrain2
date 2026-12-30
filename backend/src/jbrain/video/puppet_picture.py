@@ -387,12 +387,17 @@ def outline(face: Image.Image) -> str | None:
     px = {
         (i // 3 % n, i // 3 // n): (raw[i], raw[i + 1], raw[i + 2]) for i in range(0, len(raw), 3)
     }
+    # The backdrop's color is read from the top row and the top of each side, where a face
+    # framed to fill the picture is least likely to reach; when most of those don't agree with
+    # it, a big face is touching the edges and the backdrop can't be told from it.
     edge = sorted(
-        [px[x, 0] for x in range(n)] + [px[0, y] for y in range(n)]
-        + [px[n - 1, y] for y in range(n)],
+        [px[x, 0] for x in range(n)] + [px[0, y] for y in range(n // 4)]
+        + [px[n - 1, y] for y in range(n // 4)],
         key=sum,
     )  # fmt: skip
     seed = edge[len(edge) // 2]
+    if sum(_near(c, seed, CUT_FAR) for c in edge) < len(edge) * 0.6:
+        return None
     starts = [(x, 0) for x in range(n)] + [(0, y) for y in range(n)]
     starts += [(n - 1, y) for y in range(n)]
     backdrop = [[False] * n for _ in range(n)]
@@ -408,6 +413,9 @@ def outline(face: Image.Image) -> str | None:
                 if _near(here, there, CUT_STEP) and _near(there, seed, CUT_FAR):
                     backdrop[ny][nx] = True
                     queue.append((nx, ny))
+    # One span a row, first kept cell to last: backdrop under an arm or between two blobs
+    # stays, which a bust (one head, shoulders below) barely has, and the outline stays one
+    # simple shape.
     spans = []
     for y in range(n):
         inside = [x for x in range(n) if not backdrop[y][x]]
