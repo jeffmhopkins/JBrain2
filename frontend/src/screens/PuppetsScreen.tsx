@@ -807,6 +807,7 @@ export function PuppetsScreen() {
                 <button
                   type="button"
                   key={m}
+                  // biome-ignore lint/a11y/useSemanticElements: a look card draws its name over a note; a native radio can't carry that two-line card.
                   role="radio"
                   aria-label={label}
                   aria-describedby={`pup-look-${m}`}
