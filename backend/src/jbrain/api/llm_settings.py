@@ -12,15 +12,18 @@ import contextlib
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import asdict
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Literal, cast
+from zoneinfo import ZoneInfo
 
 import structlog
 import yaml
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from jbrain import box_events, queue
+from jbrain import box_events, model_calls, queue
 from jbrain.agent.agents import AGENTS
 from jbrain.agent.priming import jerv_prime_spec
 from jbrain.agent.toolregistry import ToolRegistry
@@ -33,6 +36,7 @@ from jbrain.llm import (
     drain,
     engine_effort,
     gpu_guard,
+    gufo_disk,
     launch_flags,
     llama_swap_config,
     local_catalog,
@@ -1517,6 +1521,77 @@ class CacheRamIn(BaseModel):
 
     # GiB of RAM prompt cache, 0 for off; null clears the override (back to the default).
     gb: int | None = None
+
+
+@router.get("/settings/llm/local-models/{model_id}/prompt-disk")
+async def local_prompt_disk(
+    model_id: str,
+    request: Request,
+    principal: PrincipalDep,
+    settings: SettingsDep,
+    store: SettingsStoreDep,
+    gateway: LocalGatewayDep,
+) -> gufo_disk.PromptDiskOut:
+    """What one Gufo model keeps of starting prompts on the SSD: its budget, each saved prompt
+    named by the keeper's prime that wrote it, the older versions waiting for eviction, and what
+    every on-box call wrote to the SSD each day (`llm/gufo_disk.py`). 409 when hosting is off,
+    404 for an unprovisioned id. Read-only, and Gufo answers only while the model is loaded."""
+    return await prompt_disk_value(
+        model_id, settings, request.app.state.session_maker, store, ctx_for(principal), gateway
+    )
+
+
+async def prompt_disk_value(
+    model_id: str,
+    settings: Settings,
+    maker: async_sessionmaker[AsyncSession],
+    store: SqlSettingsStore,
+    ctx: SessionContext,
+    gateway: LocalGatewayClient,
+) -> gufo_disk.PromptDiskOut:
+    """The SSD view, shared by the owner screen and the debug console. Each source is read
+    best-effort: an engine that does not answer still leaves the day-by-day writes."""
+    model = _require_provisioned(settings, model_id)
+    out = gufo_disk.PromptDiskOut(
+        model=model.label, budget_bytes=int(model.cache_disk_gb * 1024**3)
+    )
+    tz_name = await store.owner_timezone(ctx) or "UTC"
+    try:
+        totals = await model_calls.disk_writes(maker, ctx, tz=tz_name, days=gufo_disk.WRITE_DAYS)
+    except Exception:  # noqa: BLE001 — the chart blanks, the listing still shows
+        log.warning("llm_settings.prompt_disk_writes_unread", exc_info=True)
+        totals = {}
+    out.writes = gufo_disk.writes_by_day(totals, datetime.now(ZoneInfo(tz_name)).date())
+    if model.cache_disk_gb <= 0:
+        out.status = "no_disk_tier"
+        return out
+    served = model.served_model
+    try:
+        if served not in await gateway.running():
+            out.status = "not_loaded"
+            return out
+        entries = gufo_disk.disk_entries(await gateway.cache_listing(served))
+    except LocalGatewayError as exc:
+        # Loaded but starting or stopping, or an engine without the listing.
+        log.info("llm_settings.prompt_disk_unlisted", model=served, error=str(exc))
+        out.status = "unreadable"
+        return out
+    except Exception:  # noqa: BLE001 — an engine without the listing, or one that is busy
+        log.info("llm_settings.prompt_disk_unlisted", model=served, exc_info=True)
+        out.status = "unreadable"
+        return out
+    try:
+        rows = await model_calls.disk_primes(
+            maker, ctx, model=served, purpose=gufo_disk.PRIME_PURPOSE
+        )
+    except Exception:  # noqa: BLE001 — unnamed, every checkpoint lists as other
+        log.warning("llm_settings.prompt_disk_primes_unread", exc_info=True)
+        rows = []
+    out.prompts, out.older, out.other_count, out.other_bytes = gufo_disk.name_entries(
+        entries, gufo_disk.primes_from_rows(rows)
+    )
+    out.held_bytes = sum(e.bytes for e in entries)
+    return out
 
 
 @router.put("/settings/llm/local-models/{model_id}/cache-ram")

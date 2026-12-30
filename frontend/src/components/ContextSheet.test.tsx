@@ -220,7 +220,7 @@ describe("ContextSheet", () => {
     expect(screen.getByText(/keeps its own prompt cache/)).toBeInTheDocument();
   });
 
-  it("names Gufo's disk tier when its model saves persona prefixes to the SSD", async () => {
+  it("names Gufo's disk tier when its model saves starting prompts to the SSD", async () => {
     const pool = VIEW.pool as NonNullable<SessionContextView["pool"]>;
     const cache = pool.engine_cache as NonNullable<typeof pool.engine_cache>;
     const view = {
@@ -228,7 +228,7 @@ describe("ContextSheet", () => {
       pool: { ...pool, engine_cache: { ...cache, disk_tier: true } },
     };
     render(<ContextSheet sessionId="s" usage={USAGE} onClose={vi.fn()} load={async () => view} />);
-    expect(await screen.findByText(/persona prefixes saved to the SSD/)).toBeInTheDocument();
+    expect(await screen.findByText(/starting prompts saved to the SSD/)).toBeInTheDocument();
     expect(screen.queryByText(/not saved to the SSD/)).toBeNull();
   });
 

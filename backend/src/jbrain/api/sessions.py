@@ -1341,6 +1341,7 @@ async def session_context(
             entry = local_catalog.get(model_id) if model_id is not None else None
             out.model = context_view.ContextModelOut(
                 label=entry.label if entry is not None else served,
+                model_id=model_id,
                 engine=engines.LABEL.get(live),
                 reasoning_effort=effort,
             )

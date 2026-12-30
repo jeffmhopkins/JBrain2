@@ -270,6 +270,13 @@ console, instead of needing a catalog edit, a release and an Ops → Update per 
   default 10), the engine Sheet's dropdown mirrored here. Part of the launch line, so it unloads
   a resident model as `kv-type` does. A fixed-size entry or an unoffered size is a 422. Which
   chats use it: `../reference/PROMPT_CACHE.md`.
+- `GET /api/debug/llm/local-models/{id}/prompt-disk` — what a Gufo model keeps of starting
+  prompts on the SSD, the Context sheet's Disk cache tab mirrored here (`llm/gufo_disk.py`):
+  the budget, each saved prompt named by the keeper's prime that wrote it (`current`, or an older
+  version waiting for eviction), the checkpoints no prime accounts for, and the bytes every
+  on-box call queued for the SSD per local day for a week. `status` is `not_loaded` while the
+  model is not resident, since reading Gufo's `GET /cache` would load it, and `unreadable` for an
+  engine started without `--cache-events`.
 - `PUT /api/debug/llm/local-models/{id}/parallel-slots` `{"slots": n|null}` — a Gufo entry's
   session count is fixed (fourteen on Qwen4, twelve on Flash-Next): its own count or null is a
   no-op, and any other count is a 409 ("slot count is fixed"), as on the owner's route.

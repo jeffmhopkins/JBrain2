@@ -13,9 +13,11 @@ import {
   type ContextPool,
   type ContextStream,
   type EngineCache,
+  type PromptDisk,
   type SessionContextView,
   api,
 } from "../api/client";
+import { PromptDiskTab, usePromptDisk } from "./PromptDiskView";
 import { Sheet } from "./Sheet";
 
 // How often the open sheet re-reads the pool: slots fill and empty while the owner watches.
@@ -29,6 +31,8 @@ interface Props {
   onClose: () => void;
   /** Injected in tests; the real read otherwise. */
   load?: (sessionId: string) => Promise<SessionContextView>;
+  /** The Disk cache tab's read, injected in tests. */
+  loadDisk?: (modelId: string) => Promise<PromptDisk>;
   /** The chat's next turn compacts first; the card's Compact now and Cancel set it. Absent:
    * no compaction card (a chat on a picked model, whose levels the sheet cannot read). */
   compactRequested?: boolean;
@@ -51,11 +55,16 @@ export function ContextSheet({
   usage,
   onClose,
   load = api.sessionContext,
+  loadDisk = api.promptDisk,
   compactRequested = false,
   onCompactRequest,
 }: Props) {
   const [view, setView] = useState<SessionContextView | null>(null);
   const [failed, setFailed] = useState(false);
+  const [tab, setTab] = useState<"live" | "disk">("live");
+  const modelId = view?.model?.model_id ?? null;
+  // Read once the tab is opened, not on the Live tab's every refresh.
+  const disk = usePromptDisk(tab === "disk" ? modelId : null, loadDisk);
 
   // Reads are chained, the next one scheduled only once the last settles, so a slow box
   // never piles up requests or lets an older answer land over a newer one.
@@ -85,24 +94,48 @@ export function ContextSheet({
 
   return (
     <Sheet title="Context" onClose={onClose}>
-      <LiveTab
-        view={view}
-        usage={usage}
-        compaction={
-          view?.compaction && onCompactRequest ? (
-            <CompactionCard
-              key={sessionId}
-              sessionId={sessionId}
-              c={{
-                ...view.compaction,
-                prompt: livePrompt(view.compaction, usage),
-              }}
-              requested={compactRequested}
-              onRequest={onCompactRequest}
-            />
-          ) : null
-        }
-      />
+      {modelId && (
+        <div className="seg-row ctxs-tabs" role="tablist" aria-label="Context view">
+          {(["live", "disk"] as const).map((t) => (
+            <button
+              key={t}
+              type="button"
+              role="tab"
+              id={`ctxs-tab-${t}`}
+              aria-controls="ctxs-panel"
+              aria-selected={tab === t}
+              className={`seg${tab === t ? " seg-on" : ""}`}
+              onClick={() => setTab(t)}
+            >
+              <span>{t === "live" ? "Live pool" : "Disk cache"}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <div id="ctxs-panel" role="tabpanel" aria-labelledby={`ctxs-tab-${tab}`}>
+        {tab === "disk" && modelId ? (
+          <PromptDiskTab disk={disk.disk} failed={disk.failed} />
+        ) : (
+          <LiveTab
+            view={view}
+            usage={usage}
+            compaction={
+              view?.compaction && onCompactRequest ? (
+                <CompactionCard
+                  key={sessionId}
+                  sessionId={sessionId}
+                  c={{
+                    ...view.compaction,
+                    prompt: livePrompt(view.compaction, usage),
+                  }}
+                  requested={compactRequested}
+                  onRequest={onCompactRequest}
+                />
+              ) : null
+            }
+          />
+        )}
+      </div>
       {failed && view === null && <p className="ctxs-empty">The box didn't answer. Retrying…</p>}
       <PadContextLines sessionId={sessionId} />
     </Sheet>
@@ -495,10 +528,10 @@ function EngineCacheLine({ cache }: { cache: EngineCache }) {
         {[
           cache.ram_bytes
             ? cache.disk_tier
-              ? `${fmtGb(cache.ram_bytes)} in RAM for the latest chats' restore points, persona prefixes saved to the SSD`
+              ? `${fmtGb(cache.ram_bytes)} in RAM for the latest chats' restore points, starting prompts saved to the SSD (Disk cache tab)`
               : `${fmtGb(cache.ram_bytes)} kept in RAM`
             : cache.disk_tier
-              ? "Chats kept live in the pool, persona prefixes saved to the SSD"
+              ? "Chats kept live in the pool, starting prompts saved to the SSD (Disk cache tab)"
               : "Kept in RAM",
           reuse !== null && `${reuse}% of prompt tokens served from cache since Gufo started`,
           !cache.disk_tier && "not saved to the SSD on this engine yet",

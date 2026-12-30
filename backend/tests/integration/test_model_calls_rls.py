@@ -1004,3 +1004,49 @@ async def test_speed_over_a_past_window_leaves_out_calls_after_it(
     (past,) = [m for m in found["models"] if m["model"] == "pastwin"]
     assert past["calls"] == 1
     assert len(past["points"]) == 1
+
+
+async def test_the_ssd_view_reads_primes_and_daily_writes(wired: async_sessionmaker) -> None:
+    """`disk_primes` names the keeper's primes for the owner's SSD view, each with whether it
+    wrote; `disk_writes` totals what every on-box call queued for the SSD per local day."""
+    now = datetime(2026, 12, 30, 12, 0, tzinfo=UTC)
+    rows = [
+        # A prime that wrote jerv's prompt yesterday, and one that restored it from disk today
+        # and still queued a copy of its own end: that one did not write the prompt.
+        (now - timedelta(days=1), "jerv", 62_607, 2_000_000_000, "qwen"),
+        (now - timedelta(minutes=5), "jerv", 62_607, 840, "qwen"),
+        # Another model's prime is not this model's, but its write is the same SSD's.
+        (now - timedelta(minutes=9), "jerv", 60_000, 500, "flash"),
+        # Too old for the view.
+        (now - timedelta(days=40), "jerv", 50_000, 7, "qwen"),
+    ]
+    async with scoped_session(wired, OWNER) as session:
+        for at, subject, tokens, queued, model in rows:
+            await session.execute(
+                text(
+                    "INSERT INTO app.model_calls (started_at, ended_at, caller, label, model, "
+                    "local, status, subject, purpose, input_tokens, cache_trace) VALUES (:at, "
+                    ":at, 'assistant', 'assistant turn', :model, true, 'ok', :subject, :purpose, "
+                    ":tokens, CAST(:trace AS jsonb))"
+                ),
+                {
+                    "at": at,
+                    "model": model,
+                    "subject": subject,
+                    "purpose": "Saving a starting prompt to the SSD",
+                    "tokens": tokens,
+                    "trace": json.dumps(
+                        {"cache_disk_queued_bytes": queued, "cache_disk_hit": queued == 840}
+                    ),
+                },
+            )
+    primes = await model_calls.disk_primes(
+        wired, OWNER, model="qwen", purpose="Saving a starting prompt to the SSD", now=now
+    )
+    assert sorted((p["tokens"], p["wrote"]) for p in primes) == [(62_607, False), (62_607, True)]
+    writes = await model_calls.disk_writes(wired, OWNER, tz="UTC", days=7, now=now)
+    assert writes == {
+        (now - timedelta(days=1)).date(): 2_000_000_000,
+        now.date(): 1_340,
+    }
+    assert await model_calls.disk_writes(wired, NON_OWNER, tz="UTC", days=7, now=now) == {}

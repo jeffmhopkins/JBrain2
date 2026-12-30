@@ -458,7 +458,7 @@ def test_the_launch_line_keeps_one_long_chats_checkpoint_in_ram_and_prefixes_on_
     # A chat of 700k tokens fits the ~89% of the budget Gufo gives checkpoints.
     assert 0.89 * gufo.cache_ram_gb * 1024**3 > 700_000 * 12_800 + 60_000_000
     disk = f"{llama_swap_config.GUFO_PROMPT_CACHE_DIR}/{gufo.id}"
-    assert f"--cache-disk {disk} --cache-disk-bytes {32 * 1024**3}" in text
+    assert f"--cache-disk {disk} --cache-disk-bytes {32 * 1024**3} --cache-events" in text
     assert local_catalog.engine_cache_host_gb(gufo) == gufo.cache_ram_gb + gufo.picture_cache_gb
 
 

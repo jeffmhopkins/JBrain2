@@ -1,6 +1,6 @@
 # The jerv prompt cache
 
-> **Status:** Living · **Last verified:** 2026-12-24
+> **Status:** Living · **Last verified:** 2026-12-30
 >
 > Changes up to 2026-12-22 are logged in `../archive/changelogs/PROMPT_CACHE.md`; later ones are in git.
 
@@ -104,6 +104,20 @@ set up the way the owner asked on 2026-12-21 (`llm/gufo_cache.py`):
   apply: they come from slot claims, which Gufo never takes.
   A new chat restores its persona's prefix from disk instead of re-reading it. The relays
   (external, Coder, GrowBot) are forced off disk too (`cache_persist: false`).
+  **What is on it is shown** (owner, 2026-12-30): the Context sheet's Disk cache tab and a line
+  under Ops → Engine's Chat checkpoints (`GET /settings/llm/local-models/{id}/prompt-disk`,
+  `llm/gufo_disk.py`). The pooled engine's store was the api's own files, so it could list them;
+  Gufo's tier is inside the engine, which lists it at `GET /cache` once served with
+  `--cache-events` (rendered with the disk tier). That listing names no prompt text, so each
+  checkpoint is named by the keeper's prime that wrote it: every prime is a model call under
+  `gufo_disk.PRIME_PURPOSE` with the prompt's name as its subject, and its checkpoints sit within
+  a few tokens of its prompt's length. A prompt's newest prime is its current version; an older
+  one waits for the folder to need its room. The tab also charts what every on-box call queued
+  for the SSD per day (`cache_disk_queued_bytes` on the call's `cache_trace`). Measured from
+  that record (2026-12-27 to 29): about 26 GB a day, nearly all of it primes, because jerv's
+  prefix changed several times a day (each change about 2 GB), a resend that restored it from
+  disk still queued 0.84 GB, and the 4.6 GB rules prefix was evicted from the full 32 GiB folder
+  and written again five times.
 - **The owner's chats keep their sessions longest.** When a request needs room Gufo reclaims idle
   sessions' state; our patch 0010 adds `cache_sacrificial`, and every call made outside the
   owner's chats, games and Coder sessions (scheduled tasks, background jobs and their
