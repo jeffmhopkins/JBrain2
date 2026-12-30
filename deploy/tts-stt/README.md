@@ -114,6 +114,14 @@ One always-on container serving the box's **speech I/O**:
   model are baked at `/opt/rhubarb` from the pinned release, checked by SHA-256; without them
   `/mouth` answers 503 and narration is saved without cues. Its only caller is the video
   narration (`backend/src/jbrain/video/narration.py`).
+- **Cutout (`POST :8801/matte`).** **BiRefNet-lite** (`onnx-community/BiRefNet_lite-ONNX`, MIT,
+  224 MB of ONNX) takes a painted puppet's face as 1024×1024 raw RGB bytes and answers as many
+  bytes of coverage (0-255, one a pixel), so the puppet is cut out without a painted green
+  screen (`docs/plans/PUPPETS_PLAN.md` P4). About 10 s on four CPU threads, one face at a time,
+  in a process of its own (`matte_run.py`) because a run peaks near 7 GB and exiting gives it back.
+  Baked at `/opt/birefnet` from one pinned revision, checked by SHA-256; without it `/matte`
+  answers 503, `/tts/health` reports `matte_available: false`, and a painted puppet falls back to
+  the screen. Its only caller is `backend/src/jbrain/video/puppet_picture.py`.
 - **Voiceprints (`POST :8801/voiceprint`).** **CAM++** (`voiceprint.py`; 3D-Speaker's
   `iic/speech_campplus_sv_en_voxceleb_16k`, Apache-2.0, 29.6 MB of ONNX on the same onnxruntime)
   turns a 16-bit WAV clip into `{"voiceprint": [512 floats, unit length], "seconds": s}`, so the

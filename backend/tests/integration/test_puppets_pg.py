@@ -396,3 +396,31 @@ async def test_a_puppet_is_painted_in_picture_mode(
         assert refused["status"] == "failed" and "26 GB" in refused["error"]
         assert puppet_gen.claim()
         puppet_gen.release()
+
+
+async def test_a_painting_asks_the_speech_service_for_its_cutout(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    """With a speech service set, the cutout is asked for first; one that can't be reached
+    leaves the painting to the screen, and the puppet is still made."""
+    key = await service.rotate_owner_key(SqlAuthRepo(maker))
+    settings = Settings(
+        secure_cookies=False,
+        database_url=database_url,
+        blob_dir=str(tmp_path),
+        brain_tts_url="http://127.0.0.1:9",
+    )
+    app = create_app(settings)
+    with TestClient(app) as client:
+        login = client.post("/api/auth/session", json={"owner_key": key, "device_label": "t"})
+        assert login.status_code < 300, login.text
+        app.state.llm_router = _VisionRouter('[{"bbox_2d": [440, 620, 560, 680]}]')
+        app.state.image_render = _PaintRender()
+        made = _drawn_job(client, {"words": "a fox with big ears", "mode": "picture"})
+        assert made["status"] == "done", made
+        assert "Taking the background off" in made["thinking"]
+        assert "screen to cut out" in made["thinking"]
+        assert puppet_gen.claim()
+        puppet_gen.release()

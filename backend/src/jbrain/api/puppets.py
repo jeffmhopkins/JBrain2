@@ -370,7 +370,11 @@ def _model_spec(model_id: str | None) -> str | None:
 
 @router.post("/generate", status_code=202)
 async def generate(
-    body: GenerateBody, request: Request, principal: PrincipalDep, repo: RepoDep
+    body: GenerateBody,
+    request: Request,
+    principal: PrincipalDep,
+    repo: RepoDep,
+    settings: SettingsDep,
 ) -> dict[str, Any]:
     """Start drawing a puppet; poll `GET /puppets/jobs/{job_id}` for the draft."""
     ctx = ctx_for(principal)
@@ -416,7 +420,14 @@ async def generate(
             if body.mode == "picture":
                 assert render is not None  # refused above
                 try:
-                    drawn = await puppet_picture.paint(render, llm, body.words, say=job.say)
+                    tts = settings.brain_tts_url
+                    drawn = await puppet_picture.paint(
+                        render,
+                        llm,
+                        body.words,
+                        say=job.say,
+                        cutout=puppet_picture.cutout_fetcher(tts) if tts else None,
+                    )
                 finally:
                     # paint is not draw: nothing lets the hold go for it but this.
                     puppet_gen.release()
