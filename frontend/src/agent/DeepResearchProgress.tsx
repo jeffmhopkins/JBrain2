@@ -14,8 +14,8 @@ import { liveMarkdownIn, useFootFollow, useStickToFoot } from "../footFollow";
 import { useStreamFade } from "../streamFade";
 import { BrainGlyph } from "./glyphs";
 import { Markdown } from "./markdown";
+import { useTailWindow } from "./tailWindow";
 import type { ToolActivity } from "./transcript";
-import { useStitchedTail, useTailWindow } from "./useStitchedTail";
 
 const DR_PHASES = [
   "Plan",
@@ -44,15 +44,15 @@ export function DeepResearchProgress({
   // pipeline stages it never enters. Old runs (no `phases`) fall back, byte-unchanged.
   const phases = p?.phases ?? DR_PHASES;
   const step = p?.step ?? 0; // 1-based; 0 before the first phase event lands
-  // Both channels arrive in frames (a re-sent draft, a sliding thinking tail); their new words
-  // fade in like any other streamed text (`streamFade.ts`), so a frame doesn't land as a block.
+  // Both channels arrive as deltas, like a chat turn's; their new words fade in like any other
+  // streamed text (`streamFade.ts`).
   const live = p !== undefined;
-  const preview = p?.preview ?? "";
+  const preview = (p?.preview ?? "").trimStart();
   // The writer's live "thinking" tail (the briefing engine streams it): shown as a collapsible
   // disclosure so a long think reads as the model working, not a frozen empty pane — but stays out
   // of the way of the briefing draft once it starts streaming.
-  const stitched = useStitchedTail(p?.reasoning ?? "");
-  const reasoning = useTailWindow(stitched);
+  const thought = p?.reasoning ?? "";
+  const reasoning = useTailWindow(thought);
   // The stage whose slot the detail/fan/report hang under: the live ordinal, or Plan while
   // we wait for the first phase event (so a fan that spawned pre-phase still has a home).
   const active = step > 0 ? step : 1;
@@ -64,8 +64,8 @@ export function DeepResearchProgress({
   // The thinking box follows its stream the same way, with its own scrolled-up memory.
   const thinkRef = useRef<HTMLDivElement | null>(null);
   const { stick: thinkStick, onScroll: onThinkScroll } = useStickToFoot(32);
-  // The box shows a window of the stream's end, so the fade counts the whole stitched stream.
-  useStreamFade(thinkRef, live, reasoning, { total: stitched.length });
+  // The box shows a window of the stream's end, so the fade counts the whole stream.
+  useStreamFade(thinkRef, live, reasoning, { total: thought.length });
   useFootFollow(thinkRef, thinkRef, live, reasoning, thinkStick);
   return (
     <output className="fb-drp" aria-live="polite">

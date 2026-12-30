@@ -459,11 +459,13 @@ class ToolProgressEvent(BaseModel):
     # engine sends its own (Gather/Read/Write); None keeps the old pipeline's fixed timeline
     # (the frontend falls back to its canonical stage list), so old runs still render.
     phases: list[str] | None = None
-    # The model's live reasoning ("thinking") trace for a phase driven by a HYBRID reasoner — the
-    # briefing writer streams the TAIL of its `<think>` channel here so the owner sees the model
-    # working during a long think instead of a frozen "Writing…" with an empty pane (the 7-minute
-    # blank this fixed). Display-only, ephemeral, never the answer; None for non-reasoning phases.
-    reasoning: str | None = None
+    # A writer's draft and thinking, as deltas in order (the briefing writer): each frame adds
+    # to what the step has shown, and `restart` clears it first (a repair pass writing again).
+    # Deltas, never re-sent snapshots, so the pane streams like a chat turn (DEVELOPMENT.md rule
+    # 4). Display-only, ephemeral, never the answer; None where the step writes no text.
+    preview_delta: str | None = None
+    reasoning_delta: str | None = None
+    restart: bool = False
 
 
 class JobEnqueuedEvent(BaseModel):

@@ -62,42 +62,45 @@ _WRITER_MAX_TOKENS = 32000
 # the two deterministic, model-free steps (feeds+search, then force-fetch) are shown as their own
 # phases so the owner sees the zero-token gather happening, then the streamed writer.
 BRIEFING_PHASES: tuple[str, ...] = ("Gather", "Read", "Write")
-# The writer's draft and thinking are flushed to the progress preview on a clock, not a character
-# count: a 200-character stride made the thinking pane jump a sentence at a time (owner,
-# 2026-12-13). The PWA paces each frame out (`usePacedText`), so a frame twice a second already
-# reads as smooth streaming. It is not faster because every frame re-sends the whole draft and the
-# live turn buffers every frame, so the frame count is what a long, slow write costs in memory.
-# Only the TAIL of the thinking is sent, since it can run to megabytes; the PWA stitches the
-# overlapping tails back into one stream.
-PREVIEW_INTERVAL_S = 0.5
-# A frame also waits for this much new text, so a slow trickle doesn't re-send the draft for a word.
-PREVIEW_MIN_CHARS = 64
+# The writer's draft and thinking go out as deltas, in order, the way a chat turn's do
+# (DEVELOPMENT.md rule 4). They are batched for at most this long so a fast decode costs the live
+# turn a frame every 50 ms rather than one per token; nothing is re-sent, so the frame count is
+# all a long write costs (owner, 2026-12-30: "disallow the chunked path", which retired the
+# half-second whole-draft and thinking-tail snapshots the PWA used to stitch and pace).
+DELTA_S = 0.05
 
 
-class PreviewClock:
-    """When a streamed preview is due: once `PREVIEW_INTERVAL_S` has passed AND
-    `PREVIEW_MIN_CHARS` of new text has arrived since the last frame."""
+class DeltaBuffer:
+    """The writer's unsent draft and thinking, due once `DELTA_S` has passed since the last
+    frame."""
 
     def __init__(self) -> None:
         self._at = 0.0
-        self._chars = 0
+        self.draft: list[str] = []
+        self.reasoning: list[str] = []
 
-    def due(self, chars: int) -> bool:
+    def add(self, piece: str, *, reasoning: bool) -> None:
+        (self.reasoning if reasoning else self.draft).append(piece)
+
+    def take(self, *, force: bool = False) -> tuple[str | None, str | None] | None:
+        """The pending `(draft, reasoning)` deltas, or None when nothing is due."""
+        if not (self.draft or self.reasoning):
+            return None
         now = time.monotonic()
-        if now - self._at < PREVIEW_INTERVAL_S or chars - self._chars < PREVIEW_MIN_CHARS:
-            return False
-        self._at, self._chars = now, chars
-        return True
+        if not force and now - self._at < DELTA_S:
+            return None
+        self._at = now
+        draft, reasoning = "".join(self.draft), "".join(self.reasoning)
+        self.draft, self.reasoning = [], []
+        return draft or None, reasoning or None
 
 
-_REASON_PREVIEW_TAIL = 1200
-
-# The builder's progress callback: `(step, label, preview, reasoning)`, where `step` is the 1-based
-# index into BRIEFING_PHASES, `label` is the human status line, `preview` is the streamed writer
-# draft, and `reasoning` is the streamed thinking tail (both None for the deterministic phases, and
-# each None when the other channel is the one that ticked). The caller turns each call into a
-# ToolProgressEvent.
-ProgressFn = Callable[[int, str, "str | None", "str | None"], None]
+# The builder's progress callback: `(step, label, draft_delta, reasoning_delta, restart)`, where
+# `step` is the 1-based index into BRIEFING_PHASES, `label` is the human status line, the deltas
+# are what the writer added to its draft and thinking since the last call (None for the
+# deterministic phases), and `restart` says the writer began again (the repair pass), so what was
+# shown of the earlier draft is cleared. The caller turns each call into a ToolProgressEvent.
+ProgressFn = Callable[[int, str, "str | None", "str | None", bool], None]
 
 # Per-article text handed to the writer. News is inverted-pyramid — the who/what/when is up top —
 # so a few thousand chars carries the facts without ballooning the writer's context (the one
@@ -321,10 +324,14 @@ class DailyBriefingBuilder:
         text — so the PWA shows the zero-token gather happening and then the briefing written."""
 
         def _emit(
-            step: int, label: str, preview: str | None = None, reasoning: str | None = None
+            step: int,
+            label: str,
+            draft: str | None = None,
+            reasoning: str | None = None,
+            restart: bool = False,
         ) -> None:
             if progress is not None:
-                progress(step, label, preview, reasoning)
+                progress(step, label, draft, reasoning, restart)
 
         # 1. GATHER (concurrent, model-free): pull each beat's curated feed + news search, deduped.
         # This spends zero model tokens — feeds and news search are plain network I/O — so it is a
@@ -397,6 +404,7 @@ class DailyBriefingBuilder:
         repaired = False
         if missing:
             log.info("daily_briefing.repairing", missing=missing, **outcome.diag())
+            _emit(3, write_label, restart=True)
             outcome = await self._write(prompt + _repair_note(missing), on_stream=on_stream)
             repaired = True
             missing = _missing_sections(outcome.text, content_sections)
@@ -540,27 +548,25 @@ class DailyBriefingBuilder:
     ) -> _WriteOutcome:
         """One writer turn through the LLM adapter (never a provider SDK directly, invariant #1),
         using the pipeline's synthesizer system prompt. STREAMED so the caller can surface the
-        briefing being written live: `on_stream`, if given, receives `(draft, reasoning_tail)`
-        whenever the `PreviewClock` says a frame is due (and once more at the end). Both current
-        values ride every call so the progress event never drops one — the frozen empty Write pane
-        the owner saw was the writer thinking for minutes with its `<think>` trace discarded; now it
-        streams. Usage is recorded once at the router from the closing turn — the streamed chunks
-        carry none — so accounting is unchanged. Returns a `_WriteOutcome` with the text AND the
-        stop-reason / token diagnostics, so `build` can tell a hollow briefing apart from a real one
-        and log why."""
+        briefing being written live: `on_stream`, if given, receives `(draft_delta,
+        reasoning_delta)`, what each channel added since the last call, at most every `DELTA_S`
+        and once more at the end. The thinking streams too: the frozen empty Write pane the owner
+        saw was the writer thinking for minutes with its `<think>` trace discarded. Usage is
+        recorded once at the router from the closing turn (the streamed chunks carry none), so
+        accounting is unchanged. Returns a `_WriteOutcome` with the text AND the stop-reason /
+        token diagnostics, so `build` can tell a hollow briefing apart from a real one and log
+        why."""
         parts: list[str] = []
         reason_parts: list[str] = []
-        clock = PreviewClock()
-        streamed = 0
+        pending = DeltaBuffer()
         final: LlmTurn | None = None
 
-        def _flush() -> None:
+        def _flush(*, force: bool = False) -> None:
             if on_stream is None:
                 return
-            draft = "".join(parts).strip()
-            reason = "".join(reason_parts)
-            tail = reason[-_REASON_PREVIEW_TAIL:] if reason else ""
-            on_stream(draft or None, tail or None)
+            due = pending.take(force=force)
+            if due is not None:
+                on_stream(*due)
 
         try:
             async for part in self._router.converse_stream(
@@ -574,10 +580,10 @@ class DailyBriefingBuilder:
                 if isinstance(part, TextChunk | ReasoningChunk):
                     if not part.text:
                         continue
-                    (parts if isinstance(part, TextChunk) else reason_parts).append(part.text)
-                    streamed += len(part.text)
-                    if clock.due(streamed):
-                        _flush()
+                    thinking = isinstance(part, ReasoningChunk)
+                    (reason_parts if thinking else parts).append(part.text)
+                    pending.add(part.text, reasoning=thinking)
+                    _flush()
                 elif isinstance(part, LlmTurn):
                     final = part
         except LlmStreamTruncatedError:
@@ -588,19 +594,14 @@ class DailyBriefingBuilder:
             if not "".join(parts).strip():
                 raise
             log.warning("daily_briefing.writer_truncated", chars=len("".join(parts)))
+        _flush(force=True)
         # The closing turn carries the authoritative text; fall back to the streamed accumulation
-        # if it's empty. Flush the full draft (and closing reasoning tail) as the final frame.
+        # if it's empty. The tool's result, not a last frame, carries it to the screen.
         report = (final.text if final and final.text.strip() else "".join(parts)).strip()
         streamed_reason = "".join(reason_parts)
         # The closing turn's `reasoning` is the authoritative full trace; prefer it for the diag
         # count, falling back to the streamed accumulation when the provider only streamed it.
         full_reason = (final.reasoning if final and final.reasoning else streamed_reason) or ""
-        if on_stream is not None:
-            # The streamed trace for the closing frame, so its tail overlaps the ones before it
-            # (a provider's closing copy can differ in whitespace or tags and break the stitch).
-            shown = streamed_reason or full_reason
-            tail = shown[-_REASON_PREVIEW_TAIL:] if shown else ""
-            on_stream(report or None, tail or None)
         return _WriteOutcome(
             text=report,
             stop_reason=final.stop_reason if final else None,

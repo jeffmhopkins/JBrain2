@@ -145,8 +145,8 @@ class NewsBriefingService:
             question=rp.question,
             objective=rp.objective,
             sections=list(rp.sections),
-            progress=lambda step, label, preview, reasoning: _phase(
-                ctx, step, label, preview, reasoning
+            progress=lambda step, label, draft, reasoning, restart: _phase(
+                ctx, step, label, draft, reasoning, restart
             ),
         )
         if result.empty:
@@ -224,7 +224,12 @@ class NewsBriefingService:
 
 
 def _phase(
-    ctx: ToolContext, step: int, label: str, preview: str | None, reasoning: str | None
+    ctx: ToolContext,
+    step: int,
+    label: str,
+    draft: str | None,
+    reasoning: str | None,
+    restart: bool,
 ) -> None:
     """One Gather / Read / Write phase. The event carries the briefing's own phase list, so the
     PWA draws these three rather than the research pipeline's eight."""
@@ -235,8 +240,9 @@ def _phase(
                 step=step,
                 total=0,
                 label=label,
-                preview=preview,
-                reasoning=reasoning,
+                preview_delta=draft,
+                reasoning_delta=reasoning,
+                restart=restart,
                 phases=list(BRIEFING_PHASES),
             )
         )

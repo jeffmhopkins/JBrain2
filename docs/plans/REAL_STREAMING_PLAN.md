@@ -1,6 +1,6 @@
 # Real streaming everywhere: no chunked path for model text
 
-> **Status:** In progress · **Last verified:** 2026-12-30 · **Waves:** S1✅ S2✅ S3◻️ S4◻️ S5◻️
+> **Status:** In progress · **Last verified:** 2026-12-30 · **Waves:** S1✅ S2✅ S3✅ S4◻️ S5◻️
 
 The owner, 2026-12-30, watching the Puppets *Thinking* box fill in lumps: *"Reasoning traces
 need real streaming"* and *"I thought we make it a rule to always use real streaming. Can we
@@ -44,7 +44,7 @@ imports and named helpers, so a review still asks the rule's question of any new
 |---|---|---|
 | Puppets *Thinking* (`api/puppets.py`, `PuppetsScreen.tsx`) | SSE since PR 3199 (the Puppets thread); polled every 1.5 s before | done |
 | Card scan trace (`cards/trace.py`) | written to the stack row, polled | S4 |
-| Briefing writer preview (`agent/daily_briefing.py`, `DeepResearchProgress.tsx`) | thinking tail every 0.5 s on `tool_progress`, stitched and paced | S3 |
+| Briefing writer preview (`agent/daily_briefing.py`, `DeepResearchProgress.tsx`) | thinking tail every 0.5 s on `tool_progress`, stitched, until S3 | S3 ✅ |
 | Meal estimate (`food/live.py`, `food/mealLive.ts`) | real stream; the stored account polled every 2 s under it until S2 | S2 ✅ |
 | A note's pass (`useNoteSession.ts`) and the vitals peek of a helper or task (`vitalsTurnPeek.tsx`) | worker-run turn, transcript re-read every 2 to 5 s | S5 |
 | Vitals' writing line for a running call (`model_calls.live_text`, `vitalsCalls.tsx` `LiveLine`) | the router's two-second narration, polled and glided over the gap | S5 |
@@ -62,9 +62,12 @@ screen.
   stood when the stream opened, carried on by the stream alone; a poll that brings a longer
   account mid-estimate is not shown, and a dropped stream reconnects and is replayed the
   snapshot and the hub's recent slices. The stored account shows again once the estimate ends.
-- **S3 ◻️ The briefing writer streams its deltas.** The writer's thinking and draft go out as
-  deltas on the turn, not as a tail every `PREVIEW_INTERVAL_S`; `PreviewClock` and
-  `useStitchedTail` are deleted, and the pane uses the shared word fade.
+- **S3 ✅ The briefing writer streams its deltas.** `tool_progress` carries `preview_delta`
+  and `reasoning_delta`, what the writer added since the last frame (batched for at most
+  `DELTA_S`, 50 ms), and `restart` for the repair pass; the transcript appends them in order.
+  The whole-draft and thinking-tail snapshots, `PreviewClock`, and the pane's tail stitching
+  are gone. `useStitchedTail` stays for Ops → Update's log tail alone, and the thinking box's
+  window moved to `agent/tailWindow.ts`.
 - **S4 ◻️ One live hub, and the card scan trace on it.** `food/live.py` becomes
   `jbrain/live_text.py`: one NOTIFY channel and one LISTEN in the api, keyed by a topic
   (`food:<meal>`, `cards:<stack>`, `turn:<run>`), with offsets in UTF-16 units and the hub's
