@@ -10,6 +10,10 @@ of what was said when nobody can listen. Nothing is stored.
 
 `/settings` reads and switches the owner's read-aloud voice and its effects, the same fields
 and the same save as Settings → Voice, so a measured voice can be left on for the owner to hear.
+
+`/clones` lists, adds and deletes the owner's cloned voices (jbrain.audio.voice_clones) with the
+same checks as Settings, so a clone can be made from a test clip and timed on the GPU and the
+NPU; the probe renders a `qwen3-clone-…` voice the way read-aloud does.
 """
 
 from __future__ import annotations
@@ -26,8 +30,10 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from jbrain import host_metrics
+from jbrain.api.brain import CloneIn, CloneOut, clip_from_b64, clone_id_or_404, clone_out
 from jbrain.api.deps import DebugDep, SettingsDep
 from jbrain.api.settings import SettingsPatch, apply_read_aloud
+from jbrain.audio import voice_clones as vc
 from jbrain.auth.owner import owner_principal_id
 from jbrain.db.session import SessionContext
 from jbrain.ingest.video import transcribe_audio_chunked
@@ -126,12 +132,33 @@ async def tts_probe(
     back spoken by Kokoro with `timing.fallback` naming it; 502 when the service fails."""
     request.state.debug_detail = f"tts probe {body.voice}"
     base = _base(request)
+    clone = vc.parse_clone_id(body.voice)
+    reference = None
+    if clone is not None and body.include_wav:
+        # A clip of any words in a cloned voice is that person saying them: the token measures a
+        # clone (timing, and Parakeet's transcript), it never takes the audio away.
+        raise HTTPException(status_code=400, detail="a cloned voice's audio stays on the box")
+    if clone is not None:
+        ctx, _ = await _owner_store(request)
+        reference = await _repo(request).reference(ctx, clone[0])
+        if reference is None:
+            raise HTTPException(status_code=404, detail="no such cloned voice")
     params = {"text": body.text, "voice": body.voice, "lead": "0", "trail": "0"}
     free_before = _free_gb()
     started = time.monotonic()
     try:
-        async with httpx.AsyncClient(timeout=_TTS_TIMEOUT_S) as client:
-            resp = await client.get(f"{base}/tts", params=params)
+        if clone is not None and reference is not None:
+            resp = await vc.render_clone(
+                base,
+                body.text,
+                reference,
+                npu=clone[1],
+                params={"lead": "0", "trail": "0"},
+                budget_s=_TTS_TIMEOUT_S,
+            )
+        else:
+            async with httpx.AsyncClient(timeout=_TTS_TIMEOUT_S) as client:
+                resp = await client.get(f"{base}/tts", params=params)
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=502, detail=f"speech service: {exc!r}") from exc
     seconds = round(time.monotonic() - started, 3)
@@ -241,3 +268,36 @@ async def set_tts_settings(
     ctx, store = await _owner_store(request)
     await apply_read_aloud(ctx, patch, request, store)
     return await _voice_settings(ctx, store)
+
+
+def _repo(request: Request) -> vc.VoiceCloneRepo:
+    return vc.VoiceCloneRepo(request.app.state.session_maker)
+
+
+@router.get("/clones")
+async def tts_clones(request: Request, _p: DebugDep) -> list[CloneOut]:
+    """The owner's cloned voices, with the ids the probe and `/settings` take."""
+    request.state.debug_detail = "tts clones"
+    ctx, _ = await _owner_store(request)
+    return [clone_out(c) for c in await _repo(request).list(ctx)]
+
+
+@router.post("/clones", status_code=201)
+async def add_tts_clone(body: CloneIn, request: Request, _p: DebugDep) -> CloneOut:
+    """Clone a voice from a base64 PCM16 WAV and what is said in it, checked as Settings
+    checks it (422 with the reason)."""
+    request.state.debug_detail = "tts clone add"
+    audio, seconds = clip_from_b64(body.audio)
+    name, transcript = body.name.strip(), body.transcript.strip()
+    if not name or not transcript:
+        raise HTTPException(status_code=422, detail="a voice needs a name and its words")
+    ctx, _ = await _owner_store(request)
+    return clone_out(await _repo(request).add(ctx, name, transcript, audio, seconds))
+
+
+@router.delete("/clones/{clone_id}", status_code=204)
+async def delete_tts_clone(clone_id: str, request: Request, _p: DebugDep) -> None:
+    request.state.debug_detail = f"tts clone delete {clone_id}"
+    ctx, _ = await _owner_store(request)
+    if not await _repo(request).delete(ctx, clone_id_or_404(clone_id)):
+        raise HTTPException(status_code=404, detail="no such cloned voice")

@@ -49,6 +49,8 @@ function stubSettingsFetch(
   opts: {
     answerVoice?: string;
     voices?: string[];
+    voiceNames?: Record<string, string>;
+    clones?: boolean;
     lexicon?: Record<string, string>;
     failPut?: boolean;
     g2p?: "misaki" | "espeak";
@@ -91,10 +93,17 @@ function stubSettingsFetch(
     const path = String(input);
     // The read-aloud voice picker loads the box's installed Kokoro voices on mount.
     if (path === "/api/brain/voices") {
-      return new Response(JSON.stringify({ voices: boxVoices }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
+      return new Response(
+        JSON.stringify({
+          voices: boxVoices,
+          names: opts.voiceNames ?? {},
+          clones: opts.clones ?? false,
+        }),
+        {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        },
+      );
     }
     // How to say a word reads the box's pronunciation (g2p) engine from the TTS health.
     if (path === "/api/brain/tts/health") {
@@ -818,15 +827,48 @@ describe("ServerSettingsScreen read-aloud voice", () => {
     await waitFor(() => expect(puts).toContainEqual({ brain_answer_voice: "qwen3-ryan" }));
     tap("Voice");
     const select = (await screen.findByLabelText("Qwen3 voice")) as HTMLSelectElement;
+    // Each speaker once; the chip is Runs on's.
     expect(
-      within(select).getByRole("option", { name: "Ryan · English · GPU" }),
-    ).toBeInTheDocument();
-    expect(
-      within(select).getByRole("option", { name: "Ryan · English · NPU" }),
-    ).toBeInTheDocument();
+      within(select)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["Ryan · English"]);
     expect(within(select).queryByRole("option", { name: "Heart · American F" })).toBeNull();
+    const chip = within(screen.getByLabelText("Runs on"));
+    expect(chip.getByRole("button", { name: "GPU" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(chip.getByRole("button", { name: "NPU" }));
+    await waitFor(() => expect(puts).toContainEqual({ brain_answer_voice: "qwen3-npu-ryan" }));
+    expect(select.value).toBe("qwen3-ryan");
+    // No Base model on this box, so nothing offers to clone a voice.
+    expect(screen.queryByText("Your voices")).toBeNull();
     tap("Voice");
     expect(cat("Voice")).toHaveTextContent("Qwen3 · Ryan");
+  });
+
+  it("lists cloned voices under their names and keeps the chip when one is picked", async () => {
+    const id = "0b7e1f4a-3c2d-4e5f-8a9b-1c2d3e4f5a6b";
+    const { puts } = stubSettingsFetch({
+      voices: [
+        "kokoro-af_heart",
+        "qwen3-ryan",
+        "qwen3-npu-ryan",
+        `qwen3-clone-${id}`,
+        `qwen3-npu-clone-${id}`,
+      ],
+      voiceNames: { [`qwen3-clone-${id}`]: "Dad", [`qwen3-npu-clone-${id}`]: "Dad" },
+      clones: true,
+      answerVoice: "qwen3-npu-ryan",
+    });
+    setup("Voice", "Voice");
+    const select = (await screen.findByLabelText("Qwen3 voice")) as HTMLSelectElement;
+    await waitFor(() =>
+      expect(within(select).getByRole("option", { name: "Dad" })).toBeInTheDocument(),
+    );
+    expect(screen.getByText("Your voices")).toBeInTheDocument();
+    fireEvent.change(select, { target: { value: `qwen3-clone-${id}` } });
+    await waitFor(() =>
+      expect(puts).toContainEqual({ brain_answer_voice: `qwen3-npu-clone-${id}` }),
+    );
   });
 
   it("keeps a saved Kokoro voice selected on a box that doesn't list it", async () => {

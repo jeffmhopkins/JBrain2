@@ -364,6 +364,9 @@ async def whoami(principal: DebugDep) -> WhoamiOut:
             # Switching the owner's read-aloud voice and effects (`PUT /tts/settings`), through
             # Settings' own validation and save; `GET /tts/settings` reads them.
             "tts.settings",
+            # The owner's cloned voices (`GET/POST /tts/clones`, `DELETE /tts/clones/{id}`), with
+            # Settings' own checks, so a clone can be made from a test clip and probed.
+            "tts.clones",
             # Every chat's widgets and watches, read only (`GET /widgets`, `GET /watches`):
             # why a watch did or didn't fire, without asking the owner (WIDGETS_PLAN §7).
             "widgets.read",

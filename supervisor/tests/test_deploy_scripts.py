@@ -1270,13 +1270,15 @@ def test_the_host_cli_reads_the_same_markers_for_the_music_profile() -> None:
 
 
 _TTS = "Qwen3-TTS-12Hz-1.7B-CustomVoice"
+_TTS_BASE = "Qwen3-TTS-12Hz-1.7B-Base"
 
 
-def test_the_speech_service_is_built_and_up_once_its_model_is_whole(
-    tmp_path: Path,
+@pytest.mark.parametrize("model", [_TTS, _TTS_BASE])
+def test_the_speech_service_is_built_and_up_once_either_model_is_whole(
+    tmp_path: Path, model: str
 ) -> None:
-    _mark(tmp_path, _TTS)
-    _mark(tmp_path, f"{_TTS}/speech_tokenizer")
+    _mark(tmp_path, model)
+    _mark(tmp_path, f"{model}/speech_tokenizer")
 
     assert _run_music_service(tmp_path, "gufo-tts-service.sh") == [
         "compose --profile gufo-tts build gufo-tts",
@@ -1284,7 +1286,15 @@ def test_the_speech_service_is_built_and_up_once_its_model_is_whole(
     ]
 
 
-@pytest.mark.parametrize("whole", [[], [_TTS], [f"{_TTS}/speech_tokenizer"]])
+@pytest.mark.parametrize(
+    "whole",
+    [
+        [],
+        [_TTS],
+        [f"{_TTS}/speech_tokenizer"],
+        [_TTS, f"{_TTS_BASE}/speech_tokenizer"],
+    ],
+)
 def test_the_speech_service_stays_off_for_a_half_done_download(
     tmp_path: Path, whole: list[str]
 ) -> None:
@@ -1308,7 +1318,8 @@ def test_the_speech_model_never_starts_the_music_service(tmp_path: Path) -> None
 
 def test_the_host_cli_and_the_update_carry_the_speech_service() -> None:
     jbrain = (DEPLOY / "jbrain").read_text()
-    assert f"comfyui-models/gufo/{_TTS}/speech_tokenizer/.revision" in jbrain
+    for model in (_TTS, _TTS_BASE):
+        assert f"comfyui-models/gufo/{model}/speech_tokenizer/.revision" in jbrain
     assert "PROFILE+=(--profile gufo-tts)" in jbrain
     text = (DEPLOY / "update-inner.sh").read_text()
     assert text.index("sh src/deploy/image-models-sync.sh") < text.index(

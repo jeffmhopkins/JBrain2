@@ -203,23 +203,33 @@ def test_yue2_is_an_opt_in_gufo_model_in_gufos_layout() -> None:
     }
 
 
-def test_qwen3_tts_is_an_opt_in_speech_model_in_gufos_layout() -> None:
+@pytest.mark.parametrize(
+    ("model_id", "folder", "revision"),
+    [
+        ("qwen3-tts-1.7b", catalog.QWEN3_TTS_DIR, "0c0e3051f131929182e2c023b9537f8b1c68adfe"),
+        (
+            "qwen3-tts-1.7b-base",
+            catalog.QWEN3_TTS_BASE_DIR,
+            "fd4b254389122332181a7c3db7f27e918eec64e3",
+        ),
+    ],
+)
+def test_qwen3_tts_is_an_opt_in_speech_model_in_gufos_layout(
+    model_id: str, folder: str, revision: str
+) -> None:
     """Opt-in, never offered to the render core, and laid out as `gufo serve tts` reads it: the
     model folder with its speech tokenizer in a folder of its own, pinned to one revision."""
-    model = catalog.get("qwen3-tts-1.7b")
+    model = catalog.get(model_id)
     assert model is not None and model.kind == "speech" and model.backend == "gufo-tts"
     assert not model.recommended and not model.workflow
     folders = {f.dest_subdir for f in model.files}
-    assert folders == {catalog.QWEN3_TTS_DIR, f"{catalog.QWEN3_TTS_DIR}/speech_tokenizer"}
-    assert {f.revision for f in model.files} == {"0c0e3051f131929182e2c023b9537f8b1c68adfe"}
-    names = {f.dest_subdir: set() for f in model.files}
+    assert folders == {folder, f"{folder}/speech_tokenizer"}
+    assert {f.revision for f in model.files} == {revision}
+    names: dict[str, set[str]] = {f.dest_subdir: set() for f in model.files}
     for f in model.files:
         names[f.dest_subdir].add(Path(f.repo_path).name)
-    assert names[f"{catalog.QWEN3_TTS_DIR}/speech_tokenizer"] == {
-        "config.json",
-        "model.safetensors",
-    }
-    assert "model.safetensors" in names[catalog.QWEN3_TTS_DIR]
+    assert names[f"{folder}/speech_tokenizer"] == {"config.json", "model.safetensors"}
+    assert {"model.safetensors", "vocab.json", "tokenizer_config.json"} <= names[folder]
     # No decoder folder: the music service's `vae/.revision` check never mistakes it for YuE2.
     assert not any(d.endswith("/vae") for d in folders)
 

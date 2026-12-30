@@ -297,34 +297,45 @@ _YUE2_STEPS = 32
 # files Gufo reads (its models.lock.json include list for the Base variant, which CustomVoice
 # shares); the speech tokenizer is its own folder, as Gufo looks for it. CustomVoice, not Base:
 # its nine fixed speakers need no reference recording, so there is something to try on day one.
-_QWEN3_TTS_REPO = "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice"
-_QWEN3_TTS_REVISION = "0c0e3051f131929182e2c023b9537f8b1c68adfe"
 QWEN3_TTS_DIR = "gufo/Qwen3-TTS-12Hz-1.7B-CustomVoice"
-_QWEN3_TTS_FILES = (
-    *(
-        ImageFile(
-            hf_repo=_QWEN3_TTS_REPO,
-            repo_path=name,
-            dest_subdir=QWEN3_TTS_DIR,
-            revision=_QWEN3_TTS_REVISION,
-        )
-        for name in (
-            "config.json",
-            "model.safetensors",
-            "vocab.json",
-            "merges.txt",
-            "tokenizer_config.json",
-        )
-    ),
-    *(
-        ImageFile(
-            hf_repo=_QWEN3_TTS_REPO,
-            repo_path=f"speech_tokenizer/{name}",
-            dest_subdir=f"{QWEN3_TTS_DIR}/speech_tokenizer",
-            revision=_QWEN3_TTS_REVISION,
-        )
-        for name in ("config.json", "model.safetensors")
-    ),
+# The Base variant: the same files and size, but it speaks in a voice cloned from a recording
+# (app.voice_clones) instead of one of the nine named speakers.
+QWEN3_TTS_BASE_DIR = "gufo/Qwen3-TTS-12Hz-1.7B-Base"
+
+
+def _qwen3_tts_files(repo: str, revision: str, folder: str) -> tuple[ImageFile, ...]:
+    return (
+        *(
+            ImageFile(hf_repo=repo, repo_path=name, dest_subdir=folder, revision=revision)
+            for name in (
+                "config.json",
+                "model.safetensors",
+                "vocab.json",
+                "merges.txt",
+                "tokenizer_config.json",
+            )
+        ),
+        *(
+            ImageFile(
+                hf_repo=repo,
+                repo_path=f"speech_tokenizer/{name}",
+                dest_subdir=f"{folder}/speech_tokenizer",
+                revision=revision,
+            )
+            for name in ("config.json", "model.safetensors")
+        ),
+    )
+
+
+_QWEN3_TTS_FILES = _qwen3_tts_files(
+    "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+    "0c0e3051f131929182e2c023b9537f8b1c68adfe",
+    QWEN3_TTS_DIR,
+)
+_QWEN3_TTS_BASE_FILES = _qwen3_tts_files(
+    "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
+    "fd4b254389122332181a7c3db7f27e918eec64e3",
+    QWEN3_TTS_BASE_DIR,
 )
 _QWEN3_TTS_SIZE_GB = 4.5
 # Gufo's published peak (7.9 GiB with a cloned voice, 7.1-7.7 with CustomVoice, gfx1151 on
@@ -461,6 +472,22 @@ CATALOG: tuple[ImageModel, ...] = (
         note="A read-aloud voice engine to try beside Kokoro: nine Qwen3 voices, on the GPU or "
         "the NPU, picked in Settings → Voice. A GPU voice holds about 8 GB beside the chat "
         "model until 10 idle minutes pass; an NPU voice leaves the GPU alone. Apache-2.0.",
+        backend="gufo-tts",
+    ),
+    ImageModel(
+        id="qwen3-tts-1.7b-base",
+        label="Qwen3-TTS 1.7B · your voices",
+        kind="speech",
+        workflow="",
+        files=_QWEN3_TTS_BASE_FILES,
+        size_gb=_QWEN3_TTS_SIZE_GB,
+        vram_gb=_QWEN3_TTS_RESIDENT_GB,
+        coload_gb=_QWEN3_TTS_COLOAD_GB,
+        steps=0,
+        recommended=False,
+        note="Read-aloud in a voice you clone from a 10 to 30 second recording, added in "
+        "Settings → Voice. On the GPU or the NPU, holding memory like the nine-voice model. "
+        "Apache-2.0.",
         backend="gufo-tts",
     ),
 )

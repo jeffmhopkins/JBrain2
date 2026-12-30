@@ -100,6 +100,7 @@ import { publicOrigin } from "../publicOrigin";
 import type { SdrBands, SpectrumRange } from "../sdrBands";
 import type { SdrRadios } from "../sdrRadios";
 import type { SdrListening, SdrRecordingState, SdrState } from "../sdrSession";
+import { rememberVoiceNames } from "../voices";
 
 /** Where an artifact stands in the work: a finished piece, an approved part a final was
  * built from, or (unmarked) a draft. */
@@ -2312,6 +2313,17 @@ export interface AppSettings {
  * the box resolved: "misaki" (best), "espeak" (degraded — respellings still apply,
  * quality limited), or "unavailable". The endpoint 503s when the box is unreachable,
  * so the client falls back to the all-off shape and the panel hides its chip. */
+/** One of the owner's cloned voices: `voice` and `voice_npu` are the ids read-aloud takes. */
+export interface VoiceClone {
+  id: string;
+  name: string;
+  transcript: string;
+  seconds: number;
+  created_at: string;
+  voice: string;
+  voice_npu: string;
+}
+
 export interface BrainTtsHealth {
   kokoro_available: boolean;
   g2p: "misaki" | "espeak" | "unavailable";
@@ -9271,10 +9283,71 @@ export const api = {
   // no voices and falls back to the device's own voice.
   async brainVoices(): Promise<string[]> {
     const response = await request("/api/brain/voices");
-    const body = (await response.json()) as { voices?: unknown };
+    const body = (await response.json()) as {
+      voices?: unknown;
+      names?: unknown;
+      clones?: unknown;
+    };
+    // The owner's cloned voices come named; every picker labels them from here.
+    const names = body.names && typeof body.names === "object" ? body.names : {};
+    rememberVoiceNames(
+      Object.fromEntries(
+        Object.entries(names as Record<string, unknown>).filter(
+          (e): e is [string, string] => typeof e[1] === "string",
+        ),
+      ),
+      body.clones === true,
+    );
     return Array.isArray(body.voices)
       ? body.voices.filter((v): v is string => typeof v === "string")
       : [];
+  },
+
+  // The owner's cloned voices (Settings → Voice → Your voices; GET/POST/PATCH/DELETE
+  // /api/brain/voice-clones). `audio` is a base64 16-bit PCM WAV of 3 to 30 seconds.
+  async voiceClones(): Promise<VoiceClone[]> {
+    const response = await request("/api/brain/voice-clones");
+    return (await response.json()) as VoiceClone[];
+  },
+
+  async addVoiceClone(name: string, transcript: string, audio: string): Promise<VoiceClone> {
+    const response = await request("/api/brain/voice-clones", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, transcript, audio }),
+    });
+    return (await response.json()) as VoiceClone;
+  },
+
+  async updateVoiceClone(
+    id: string,
+    patch: { name?: string; transcript?: string },
+  ): Promise<VoiceClone> {
+    const response = await request(`/api/brain/voice-clones/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    });
+    return (await response.json()) as VoiceClone;
+  },
+
+  async deleteVoiceClone(id: string): Promise<void> {
+    await request(`/api/brain/voice-clones/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+
+  async voiceCloneAudio(id: string): Promise<Blob> {
+    const response = await request(`/api/brain/voice-clones/${encodeURIComponent(id)}/audio`);
+    return response.blob();
+  },
+
+  /** What the box hears in a recording, for the owner to correct before saving. */
+  async transcribeVoiceClone(audio: string): Promise<string> {
+    const response = await request("/api/brain/voice-clones/transcribe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ audio }),
+    });
+    return ((await response.json()) as { text?: string }).text ?? "";
   },
 
   // Render `text` to a WAV in `voice` on the box's Kokoro (via the api proxy) — the audio
