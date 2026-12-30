@@ -372,6 +372,15 @@ def test_every_mines_stair_opens_on_the_far_side_from_home() -> None:
                 # Never toward home on either axis: the straight walk home misses it.
                 assert x * (home[0] - start["x"]) <= 0
                 assert z * (home[2] - start["z"]) <= 0
+    # From where the bot stands, not the site: the first lanes' bot is often beside home.
+    for n in (0, 1):
+        for off in (-2, -1, 1, 2):
+            st = r.State(mines=n, at_site=n)
+            start = r.site([100, 64, 200], n)
+            pos = {"x": start["x"] + off + 0.5, "y": 64, "z": start["z"] + 0.5}
+            got = r.decide(obs(pos=pos), st).args["down"]
+            for x, _z in _SQUARES[(r.mine_dir(n), got % 4)]:
+                assert x * -off <= 0
     assert r.stairs(0, 0, 0) == 0
     assert r.stairs(1, 0, 0) == 1
     assert r.stairs(1, 2, -11) == 0

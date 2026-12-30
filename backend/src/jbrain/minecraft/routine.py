@@ -135,7 +135,8 @@ def stairs(down: int, n: int, lane: int) -> int:
     `down % 4` (bot_rules.js stripPlan); one between the start and home is a pit on the
     straight walk home, which the bot falls into and can't climb out of (seen on the box,
     2026-12-30). A north mine's square is east of the start at 1 and west at 2; a south
-    mine's the other way about."""
+    mine's the other way about. `lane` is the start's x less home's: 0 (the bed's own
+    column) is safe either way, as the walk home never leaves it."""
     east = lane > 0
     want = (2 if east else 1) if n % 2 else (1 if lane >= 0 else 2)
     if down < want:
@@ -197,8 +198,10 @@ def decide(obs: dict[str, Any], st: State, *, winding_down: bool = False) -> Ste
     start = site(home, st.mines)
     if st.at_site != st.mines and _dist(pos, [start["x"], 0, start["z"]]) > HOME_NEAR:
         return Step("go_to", {"x": start["x"] + 0.5, "z": start["z"] + 0.5}, site=st.mines)
-    down = stairs(max(0, min(STAIRS_MAX, int(pos["y"]) - MINE_Y)), st.mines, start["x"] - home[0])
     here = {"x": int(pos["x"] // 1), "y": int(pos["y"] // 1), "z": int(pos["z"] // 1)}
+    # The side from where the bot stands, as the pack anchors the stair: a walk ends up
+    # to HOME_NEAR from the site, so the first lanes' bot is often east or west of home.
+    down = stairs(max(0, min(STAIRS_MAX, int(pos["y"]) - MINE_Y)), st.mines, here["x"] - home[0])
     return Step(
         "strip_mine",
         {
