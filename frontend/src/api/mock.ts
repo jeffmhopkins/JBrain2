@@ -112,6 +112,7 @@ import type {
 import { mockCards } from "./mockCards";
 import { coderAgentSessions, coderTranscript, mockCoder } from "./mockCoder";
 import { mockFood } from "./mockFood";
+import { mockPuppets } from "./mockPuppets";
 import { mockSharedPads } from "./mockSharedPads";
 
 const PRINCIPAL: Principal = {
@@ -7586,6 +7587,11 @@ export const mockFetch: typeof fetch = async (input, init) => {
   ) {
     const cards = mockCards(url, method, init ?? undefined);
     if (cards) return cards;
+  }
+
+  if (path.startsWith("/api/puppets")) {
+    const puppets = mockPuppets(url, method, init ?? undefined);
+    if (puppets) return puppets;
   }
 
   if (path.startsWith("/api/coder/")) {

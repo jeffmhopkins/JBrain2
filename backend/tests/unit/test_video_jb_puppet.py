@@ -146,3 +146,13 @@ def test_no_shipped_helper_builds_a_selector_in_a_template_literal() -> None:
     pattern = re.compile(r"querySelector(?:All)?\(\s*`")
     for js in sorted(Path(puppets.__file__).parent.glob("*.js")):
         assert not pattern.search(js.read_text(encoding="utf-8")), js.name
+
+
+def test_the_puppets_screen_runs_the_same_file_as_the_renderer() -> None:
+    # The PWA's preview is the owner's check of how a puppet talks in a video, so it must
+    # run this exact file, not a drifted copy of it.
+    here = Path(puppets.__file__).with_name("jb_puppet.js")
+    copy = Path(__file__).parents[3] / "frontend" / "src" / "puppets" / "jb_puppet.js"
+    assert copy.read_bytes() == here.read_bytes(), (
+        "copy backend/src/jbrain/video/jb_puppet.js to frontend/src/puppets/"
+    )

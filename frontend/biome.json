@@ -1,7 +1,7 @@
 {
   "$schema": "https://biomejs.dev/schemas/1.9.4/schema.json",
   "files": {
-    "ignore": ["dist", "dev-dist", "node_modules"]
+    "ignore": ["dist", "dev-dist", "node_modules", "src/puppets/jb_puppet.js"]
   },
   "organizeImports": {
     "enabled": true

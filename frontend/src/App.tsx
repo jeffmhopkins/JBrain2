@@ -63,6 +63,7 @@ import {
   noteViewFromSearch,
 } from "./screens/NoteScreen";
 import { OpsScreen } from "./screens/OpsScreen";
+import { PuppetsScreen } from "./screens/PuppetsScreen";
 import { RadioScreen } from "./screens/RadioScreen";
 import { ResearchDetailScreen } from "./screens/ResearchDetailScreen";
 import { type ResearchKind, ResearchScreen } from "./screens/ResearchScreen";
@@ -119,6 +120,7 @@ type Card =
   | "jpanel"
   | "growbot"
   | "cast"
+  | "puppets"
   | "homenet"
   | "cameras"
   | "drills"
@@ -175,6 +177,7 @@ const SCREEN_TITLES: Record<
   minecraft: "Minecraft",
   growbot: "GrowBot",
   cast: "Cast",
+  puppets: "Puppets",
   homenet: "Home network",
   cameras: "Cameras",
   drills: "Drills",
@@ -945,6 +948,7 @@ export function App() {
               {card === "llm-settings" && <LLMSettingsScreen />}
               {card === "data" && <DataScreen />}
               {card === "cast" && <CastScreen />}
+              {card === "puppets" && <PuppetsScreen />}
               {card === "homenet" && (
                 <HomeNetworkScreen
                   onOpenTask={(id) => {

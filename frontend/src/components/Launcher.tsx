@@ -59,6 +59,7 @@ import {
   SmartphoneIcon,
   SproutIcon,
   TargetIcon,
+  UserIcon,
   UsersIcon,
   UtensilsIcon,
   WebcamIcon,
@@ -92,6 +93,7 @@ export type LauncherTarget =
   | "growbot"
   | "cast"
   | "homenet"
+  | "puppets"
   | "cameras"
   | "drills"
   | "rpg"
@@ -159,6 +161,9 @@ const TILES: Tile[] = [
   // Notices on the house's TVs, beside jpanel: the same family of thing, a different door,
   // because what you reach for is "put this on the TV" (docs/mocks/jpanel-cast).
   { title: "Cast", icon: <CastIcon size={24} />, target: "cast" },
+  // The talking presenters a video can put on screen, and the box that draws new ones from
+  // words (docs/plans/PUPPETS_PLAN.md P3), beside Cast: both are what the house's screens show.
+  { title: "Puppets", icon: <UserIcon size={24} />, target: "puppets" },
   // What the house's devices look up and what the box's DNS refused them, TVs above all
   // (docs/archive/HOME_DNS_PLAN.md).
   { title: "Home network", icon: <ShieldCheckIcon size={24} />, target: "homenet" },
