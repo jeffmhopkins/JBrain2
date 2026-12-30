@@ -306,7 +306,8 @@ In `agent` mode it can also steer what the helper reads, but the helper holds no
 
 **Streaming (rule 14).** The fill can't stream (`converse_stream` takes no schema), and nothing
 pretends it does: the screen shows the status *Writing the result*, the result arrives as data
-drawn into a picture, and any reasoning a route returns on the fill is never shown. Every model
+drawn into a picture, and any reasoning a route returns on the fill is kept with the run and
+shown only after it ends, in the helper session (never as if live). Every model
 word shown while written is the `agent` loop's own deltas.
 
 ## 7. Data model: one migration (W2)
@@ -338,7 +339,7 @@ word shown while written is the `agent` loop's own deltas.
   - **Tests:** research never coalesces with a task; one-at-a-time holds across kinds; the owner
     can post in the chat during a run; the restart sweep closes a research claim; an ungathered
     citation is refused and URLs stripped; push slots take only numbers and enums; a watched
-    widget alerts once; the 8 count box-wide; fill reasoning is never shown; the exact `agent`
+    widget alerts once; the 8 count box-wide; fill reasoning shows only after its run; the exact `agent`
     tool set; `agent` refused off `general`; the child gets no pad, files or memory.
   - **Evals:** the fill makes no claim its cited page lacks; an injected page can't add a
     citation; "find a feed for …".
