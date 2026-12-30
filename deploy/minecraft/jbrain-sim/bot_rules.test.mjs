@@ -822,3 +822,11 @@ test("mine_to's plan reaches the block a step at a time and never digs out a flo
   assert.match(r.mineToRefusal(start, { x: 1, y: 74, z: 1 }), /more than 8 blocks up/);
   assert.equal(r.undercuts(start, [{ dig: [{ x: 0, y: 63, z: 0 }], to: { x: 0, y: 63, z: 0 } }]), true);
 });
+
+test("a mine's way out starts at the spot on it nearest the bot", () => {
+  const spots = [{ x: 3, y: 62, z: 0 }, { x: 2, y: 62, z: 0 }, { x: 1, y: 63, z: 0 }, { x: 0, y: 64, z: 0 }];
+  assert.equal(r.wayOutFrom(spots, { x: 3.5, y: 62, z: 0.5 }), 0);
+  // Fled back along the tunnel toward the stair.
+  assert.equal(r.wayOutFrom(spots, { x: 1.4, y: 63, z: 0.6 }), 2);
+  assert.equal(r.wayOutFrom(spots, { x: 9, y: 62, z: 0.5 }), 0);
+});

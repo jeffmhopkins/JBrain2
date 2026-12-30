@@ -106,6 +106,9 @@ class State:
     # Reflexes that cut a verb short since the last one done: one that fires every verb
     # (eating that fails, a creeper that follows) would otherwise loop for hours.
     interrupts: int = 0
+    # Set when a dig cut short underground kept its stair out: the bot retraces it with
+    # leave_mine before any walk, which can't climb a stair (the box, 2026-12-30).
+    leave: bool = False
     # Set to why when the routine can't go on (the chests are full): it stops.
     halt: str = ""
     # The progress the status route shows.
@@ -186,6 +189,8 @@ def decide(obs: dict[str, Any], st: State, *, winding_down: bool = False) -> Ste
         return Step("stop", why=st.halt)
     if obs.get("dead"):
         return Step("respawn")
+    if st.leave:
+        return Step("leave_mine")
     home = (obs.get("home") or {}).get("bed")
     if not isinstance(home, list) or len(home) != 3:
         return Step("stop", why="the bot has no home: place it a bed first")
@@ -291,8 +296,18 @@ def learn(step: Step, answer: dict[str, Any], st: State) -> None:
             # It dug before the cut: tonight's putting away is still to come.
             st.stored_tonight = False
             st.withdrawn.clear()
+            st.blocks += int(answer.get("broken") or 0)
+            st.emptied = st.emptied and not answer.get("broken")
+            st.leave = bool(answer.get("way_out"))
         if step.verb == "strip_mine":
             st.mines += 1
+        return
+    if step.verb == "leave_mine":
+        # Out, or stuck on its own stair: either way the next step is a walk, and one
+        # stuck the same way counts its fails there.
+        st.leave = False
+        if status != "done":
+            st.fails += 1
         return
     if status == "done" and step.verb != "go_to":
         # Walks don't count: a cut dig, a walk back and the dig cut again is the loop.
@@ -331,6 +346,7 @@ def learn(step: Step, answer: dict[str, Any], st: State) -> None:
         # Back at the bed, its kit restored: any site walk is to start again.
         st.deaths += 1
         st.at_site = -1
+        st.leave = False
         if st.deaths >= DEATHS_MAX:
             st.halt = f"it died {st.deaths} times: somewhere safer, or armor and torches first"
     elif step.verb == "deposit":

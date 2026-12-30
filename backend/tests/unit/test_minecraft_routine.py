@@ -426,6 +426,38 @@ def test_a_reflex_that_cuts_in_every_verb_stops_it_in_time() -> None:
     )
 
 
+def test_a_dig_cut_short_underground_climbs_its_own_stair_out_first() -> None:
+    st = r.State(mines=2, blocks=10)
+    cut = {
+        "status": "failed",
+        "why": "interrupted: a creeper is close, getting away",
+        "broken": 7,
+        "way_out": True,
+    }
+    r.learn(r.Step("strip_mine"), cut, st)
+    # What it dug before the cut counts, and nothing walks before the stair is climbed.
+    assert (st.blocks, st.mines, st.leave, st.fails) == (17, 3, True, 0)
+    night = obs(time={"tick": 18_000})
+    assert r.decide(obs(), st) == r.decide(night, st) == r.Step("leave_mine")
+    r.learn(r.Step("leave_mine"), {"status": "done", "outcome": "out"}, st)
+    assert (st.leave, st.fails) == (False, 0)
+    assert r.decide(obs(), st).verb != "leave_mine"
+    # Stuck on its stair: a fault, and the walks take over.
+    r.learn(r.Step("mine_to"), cut, st)
+    r.learn(r.Step("leave_mine"), {"status": "failed", "outcome": "stuck on the way out"}, st)
+    assert (st.leave, st.fails) == (False, 1)
+    # Cut again on its way out: it climbs from where it is now.
+    r.learn(r.Step("mine_to"), cut, st)
+    r.learn(r.Step("leave_mine"), {"status": "failed", "why": "interrupted: hungry, eating"}, st)
+    assert st.leave
+    # Dead, it's back at its bed: no stair to climb.
+    r.learn(r.Step("respawn"), {"status": "done"}, st)
+    assert not st.leave
+    # A cut with no way out kept (on the stair's first block) leaves nothing to climb.
+    r.learn(r.Step("strip_mine"), {**cut, "way_out": None}, st)
+    assert not st.leave
+
+
 def test_a_mine_records_where_its_ore_trips_start() -> None:
     st = r.State()
     start = {"x": 5, "y": 64, "z": 6}

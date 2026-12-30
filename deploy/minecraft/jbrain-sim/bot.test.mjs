@@ -1563,6 +1563,47 @@ test("a strip mine needs points sent for it, and stop ends it", () => {
   assert.match(final("m2").why, /stopped/);
 });
 
+test("a mine a reflex cuts short keeps its stair out, and leave_mine climbs it", () => {
+  const bot = mine({ length: 6 });
+  // Down the stair (two below the grass) and a step into the tunnel.
+  for (let i = 0; i < 80 && bot.location.y > 62.5; i++) loops(1);
+  loops(2);
+  assert.equal(bot.location.y, 62, JSON.stringify(bot.location));
+  sim.overworld.spawnEntity("minecraft:creeper", { x: bot.location.x + 2, y: bot.location.y, z: bot.location.z });
+  loops(1);
+  const cut = final("m");
+  assert.match(cut.why, /^interrupted:/);
+  assert.equal(cut.way_out, true);
+  assert.ok(cut.broken > 0, JSON.stringify(cut));
+  sim.overworld.entities.length = 0;
+  for (let i = 0; i < 40 && !of(null).some((l) => l.reflex === "flee" && l.result); i++) loops(1);
+  send({ op: "leave_mine", id: "out" });
+  for (let i = 0; i < 80 && !final("out"); i++) loops(1);
+  assert.deepEqual([final("out").status, final("out").outcome], ["done", "out"], JSON.stringify(final("out")));
+  assert.deepEqual([Math.floor(bot.location.x), bot.location.y, Math.floor(bot.location.z)], [0, 64, 0]);
+  // Out once: there's no way out left to walk.
+  send({ op: "leave_mine", id: "again" });
+  assert.equal(final("again").status, "failed");
+});
+
+test("a mine that ends on its own, or a new body, leaves no way out", () => {
+  mine();
+  for (let i = 0; i < 80 && !final("m"); i++) loops(1);
+  assert.equal(final("m").status, "done");
+  send({ op: "leave_mine", id: "l" });
+  assert.equal(final("l").status, "failed");
+  send({ op: "despawn", id: "d0" });
+  sim.logs.length = 0;
+  const bot = mine({ length: 6 });
+  for (let i = 0; i < 80 && bot.location.y > 62.5; i++) loops(1);
+  send({ op: "stop", id: "st" });
+  assert.equal(final("m").way_out, true);
+  send({ op: "despawn", id: "d" });
+  spawn();
+  send({ op: "leave_mine", id: "l2" });
+  assert.equal(final("l2").status, "failed");
+});
+
 test("a strip mine fills a one-block gap under a stair step once, with a plain block", () => {
   sim.overworld.solidGround = true;
   sim.overworld.setBlockAt({ x: 0, y: 62, z: -1 }, "minecraft:air");

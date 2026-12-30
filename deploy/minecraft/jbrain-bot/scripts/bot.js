@@ -23,6 +23,8 @@ const PLACED_MAX = 64;
 
 let bot;
 let task;
+// The way out of the last mine cut short, for leave_mine: { spots, dim }.
+let wayOut;
 let died;
 let area;
 let lastSay;
@@ -479,14 +481,20 @@ const mineTask = (b, tick, kind, planOf) => {
     // The block is gone once its spot is open, even if the step into it was cut short.
     const last = moves.at(-1)?.to;
     const reached = kind === "mine_to" ? { reached: s.i >= moves.length || (last && R.passable(idAt(last))) } : {};
+    // Ended on its own: back at the start, or stuck where a retrace is stuck again.
+    wayOut = undefined;
     return [status, { outcome, broken: s.broken, ores: [...s.ores.values()], picked, at: at(b), ...reached }];
+  };
+  const homePath = () => {
+    const home = R.stripHome(origin, moves, s.i);
+    // Cut off mid-step, the bot may already be down in the next spot: back to the last
+    // one it stood on first, or the way home starts two corners up.
+    if (s.phase === "step") home.unshift(s.i > 0 ? moves[s.i - 1].to : origin);
+    return home;
   };
   const goHome = (b, tick, why) => {
     s.stop = why;
-    s.home = R.stripHome(origin, moves, s.i);
-    // Cut off mid-step, the bot may already be down in the next spot: back to the last
-    // one it stood on first, or the way home starts two corners up.
-    if (s.phase === "step") s.home.unshift(s.i > 0 ? moves[s.i - 1].to : origin);
+    s.home = homePath();
     s.homeBy = tick + R.homeTicks(s.home.length + 1);
     s.j = 0;
     s.phase = "home";
@@ -621,6 +629,48 @@ const mineTask = (b, tick, kind, planOf) => {
     },
     cancel(b) {
       b.stopBreakingBlock?.();
+      b.stopMoving();
+    },
+    // Cut short underground (a reflex, a stop): its way out is kept for leave_mine, as a
+    // walk can't climb the stair (the box, 2026-12-30: stuck three times at y 46).
+    cut(b) {
+      const spots = s.phase === "home" ? s.home.slice(s.j) : s.phase === "center" ? [] : homePath();
+      wayOut = spots.length ? { spots, dim: b.dimension.id } : undefined;
+      return { broken: s.broken, ...(wayOut ? { way_out: true } : {}) };
+    },
+  };
+};
+
+/** leave_mine: walks a cut-short mine's way out, from the spot on it nearest the bot. */
+const leaveMineTask = (b, tick) => {
+  const way = wayOut;
+  if (!way || way.dim !== b.dimension.id) return { fail: "no mine to leave: none was cut short" };
+  const spots = way.spots.slice(R.wayOutFrom(way.spots, b.location));
+  const deadline = tick + R.homeTicks(spots.length + 1);
+  let j = 0;
+  let moveAt = tick;
+  return {
+    kind: "leave_mine",
+    step(b, tick) {
+      const to = spots[j];
+      if (!to) {
+        b.stopMoving();
+        wayOut = undefined;
+        return ["done", { outcome: "out", at: at(b) }];
+      }
+      if (tick >= deadline) return ["failed", { outcome: "out of time on the way out", at: at(b) }];
+      const p = b.location;
+      if (Math.abs(p.x - (to.x + 0.5)) < 0.4 && Math.abs(p.z - (to.z + 0.5)) < 0.4 && Math.abs(p.y - to.y) < 0.6) {
+        j += 1;
+        moveAt = tick;
+        return null;
+      }
+      if (tick - moveAt > R.STRIP_MOVE_TICKS) return ["failed", { outcome: "stuck on the way out", at: at(b) }];
+      b.moveToLocation({ x: to.x + 0.5, y: to.y, z: to.z + 0.5 }, { faceTarget: true });
+      if (to.y > Math.floor(p.y) && tick - moveAt > R.JUMP_STALL_TICKS / 2) b.jump();
+      return null;
+    },
+    cancel(b) {
       b.stopMoving();
     },
   };
@@ -1518,7 +1568,8 @@ const interrupt = (b, why, extra = {}) => {
   b.stopMoving();
   t.cancel?.(b);
   task = undefined;
-  if (t.id) reply(t.id, "failed", { why, ...extra, obs: observe(b) });
+  const cut = t.cut?.(b) ?? {};
+  if (t.id) reply(t.id, "failed", { why, ...extra, ...cut, obs: observe(b) });
 };
 
 const reflexes = (b, tick) => {
@@ -1680,6 +1731,7 @@ const verbs = {
   collect: (q, b, tick) => start(q, collectTask(q, b, tick)),
   strip_mine: (q, b, tick) => start(q, stripMineTask(q, b, tick)),
   mine_to: (q, b, tick) => start(q, mineToTask(q, b, tick)),
+  leave_mine: (q, b, tick) => start(q, leaveMineTask(b, tick)),
   place: (q, b) => start(q, placeTask(q, b)),
   eat: (q, b, tick) => start(q, eatTask(b, tick)),
   smelt: (q, b, tick) => start(q, smeltTask(q, b, tick)),
@@ -1710,6 +1762,8 @@ const verbs = {
     b.respawn();
     const where = died;
     died = undefined;
+    // Back at its bed: a way out of where it died leads nowhere.
+    wayOut = undefined;
     const restored = restoreInventory(b);
     reply(q.id, "done", { died_at: where, restored, obs: observe(b) });
   },
@@ -1821,6 +1875,7 @@ const ops = {
     area = undefined;
     dropArea(bot);
     areaRetryAt = system.currentTick + 1;
+    wayOut = undefined;
     const fields = { entity: bot.id, at: where, restored };
     if (left) fields.removed = left;
     reply(q.id, "done", fields);

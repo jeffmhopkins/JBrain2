@@ -1071,6 +1071,14 @@ sleep in a bed at all.
     enough the bot had none. The area now moves by adding the next under the other of
     two names before removing the last, a refused add is tried again 100 ticks on, and a
     spawn clears a last body's areas a tick before adding its own.
+  - Fifth trial (same day, with that area fix pushed): the bot's ground stayed loaded the
+    whole way down. Its first mine met a cave under the next spot; its second dug for
+    about four minutes, then a creeper made it flee down in the tunnel, and the walks back
+    and home (go_to, which can't climb a stair) were stuck three times, so the routine
+    stopped. Now a mine a reflex or a stop cuts short keeps its way out, the spots it
+    stood on back to its start (`way_out: true` on the answer, which also counts what it
+    broke), and the routine's first step after one is `leave_mine`, which walks that way
+    out from the spot on it nearest the bot, before any walk.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the
