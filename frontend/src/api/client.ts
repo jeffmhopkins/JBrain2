@@ -234,7 +234,6 @@ export interface WidgetCardState {
   helper?: WidgetHelperLine | null;
 }
 
-/** A widget's standing schedule, in the box's words and the parts the editor fills. */
 /** One widget with a schedule or a helper, under its chat, for the Tasks page's Widgets view. */
 export interface StandingWidget {
   id: string;
@@ -258,6 +257,7 @@ export interface WidgetTasks {
   paused: boolean;
 }
 
+/** A widget's standing schedule, in the box's words and the parts the editor fills. */
 export interface WidgetScheduleLine {
   words: string;
   freq: "daily" | "weekdays" | "weekly";

@@ -898,7 +898,12 @@ class WidgetRepo:
                 await session.execute(
                     select(ChatWidget, AgentSession.title, AgentSession.agent)
                     .join(AgentSession, AgentSession.id == ChatWidget.session_id)
-                    .where(ChatWidget.schedule.is_not(None) | ChatWidget.research.is_not(None))
+                    .where(
+                        ChatWidget.schedule.is_not(None)
+                        | ChatWidget.research.is_not(None)
+                        # An open ask adding a helper counts toward the 8, so it is listed too.
+                        | (func.jsonb_typeof(ChatWidget.proposed_research["research"]) == "object")
+                    )
                     .order_by(AgentSession.created_at, ChatWidget.session_id, ChatWidget.name)
                     .limit(MAX_STANDING)
                 )

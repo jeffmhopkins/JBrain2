@@ -66,7 +66,7 @@ export function WidgetTasksSection({
           {data.helpers} of {data.max_helpers} helpers on the box · {scheduled} scheduled{" "}
           {scheduled === 1 ? "widget" : "widgets"}
         </p>
-        {data.helpers > 0 && (
+        {(data.helpers > 0 || data.paused) && (
           <button type="button" className="wt-pause" disabled={busy} onClick={() => void toggle()}>
             {data.paused ? "Resume helpers" : "Pause all helpers"}
           </button>
