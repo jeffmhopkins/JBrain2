@@ -159,6 +159,7 @@ from jbrain.api import (
     debug_lanwatch,
     debug_minecraft,
     debug_panel,
+    debug_puppets,
     debug_tokens,
     debug_toolreview,
     debug_tracker,
@@ -3528,6 +3529,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.include_router(debug_minecraft.router, prefix="/api")
         app.include_router(debug_image.router, prefix="/api")
         app.include_router(debug_video.router, prefix="/api")
+        app.include_router(debug_puppets.router, prefix="/api")
         app.include_router(debug_jlaunch.router, prefix="/api")
         app.include_router(debug_toolreview.router, prefix="/api")
         app.include_router(debug_cast.router, prefix="/api")

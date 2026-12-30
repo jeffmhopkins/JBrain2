@@ -1,0 +1,126 @@
+"""`/api/debug/puppets/*` — the puppet generator, measured from a debug token.
+
+PUPPETS_PLAN.md §3 leaves the drawing model open until the box's models are tried on the same
+prompts, and the owner has no terminal (CLAUDE.md #10). This draws one puppet on a chosen local
+model the way the Puppets screen does, through the same one-at-a-time hold, and answers with
+the rig, how long it took, and the model's thinking. Nothing is stored: a drawing that is
+worth keeping is drawn again from the screen. A drawing takes minutes, past the tunnel's edge
+limit, so it runs in the background and is polled.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+import uuid
+from typing import Any, cast
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from jbrain.api.deps import DebugDep
+from jbrain.api.puppets import DrawJob, _model_spec, page_key
+from jbrain.llm import LlmRouter
+from jbrain.llm import live as live_parts
+from jbrain.video import puppet_gen, puppets
+from jbrain.video.puppet_gen import WORDS_MAX, DrawError, draw
+
+router = APIRouter(prefix="/debug/puppets")
+_KEPT = 12
+
+
+class DrawProbeBody(BaseModel):
+    words: str = Field(min_length=1, max_length=WORDS_MAX)
+    # A local catalog id, as `debug-connect.sh llm` lists them; empty is the route's own pick.
+    model: str | None = Field(default=None, max_length=100)
+    seed: int | None = Field(default=None, ge=1, le=2_000_000_000)
+
+
+class _Probe:
+    def __init__(self, body: DrawProbeBody) -> None:
+        self.id = uuid.uuid4().hex
+        self.body = body
+        self.job = DrawJob(id=self.id, words=body.words)
+        self.started = time.monotonic()
+        self.seconds: float | None = None
+        self.rig = ""
+        self.svg = ""
+        self.name = ""
+        self.voice = ""
+        self.mouth: dict[str, Any] = {}
+
+    def out(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "words": self.body.words,
+            "model": self.body.model or "",
+            "status": self.job.status,
+            "error": self.job.error,
+            "seconds": self.seconds
+            if self.seconds is not None
+            else round(time.monotonic() - self.started, 1),
+            "thinking": self.job.thinking,
+            "written": self.job.written,
+            "name": self.name,
+            "voice": self.voice,
+            "mouth": self.mouth,
+            "rig_bytes": len(self.rig.encode()),
+            "rig": self.rig,
+            "svg": self.svg,
+        }
+
+
+_PROBES: dict[str, _Probe] = {}
+_TASKS: set[asyncio.Task[None]] = set()
+
+
+@router.post("/draw", status_code=202)
+async def start_draw(body: DrawProbeBody, request: Request, _p: DebugDep) -> dict[str, Any]:
+    """Draw one puppet unsaved; poll `GET /draw/{id}`."""
+    request.state.debug_detail = f"puppet draw on {body.model or 'its route'}"
+    llm = getattr(request.app.state, "llm_router", None)
+    if llm is None:
+        raise HTTPException(status_code=409, detail="this box has no model router")
+    if body.model and _model_spec(body.model) is None:
+        raise HTTPException(status_code=422, detail=f"no local model {body.model!r}")
+    if not puppet_gen.claim():
+        raise HTTPException(status_code=409, detail="a puppet is already being drawn")
+    probe = _Probe(body)
+    _PROBES[probe.id] = probe
+    while len(_PROBES) > _KEPT:
+        del _PROBES[next(iter(_PROBES))]
+
+    async def run() -> None:
+        try:
+            with live_parts.watching(probe.job.heard):
+                drawn = await draw(
+                    cast(LlmRouter, llm),
+                    body.words,
+                    model=_model_spec(body.model),
+                    seed=body.seed,
+                    claimed=True,
+                )
+            probe.rig, probe.name = drawn.rig, drawn.name
+            probe.voice, probe.mouth = drawn.voice, dict(drawn.mouth)
+            probe.svg = puppets.rig_for_page(drawn.rig, page_key("p" + probe.id[:14]))
+            probe.job.status = "done"
+        except DrawError as exc:
+            probe.job.status, probe.job.error = "failed", str(exc)
+        except Exception as exc:  # noqa: BLE001 - a probe that dies must not read as drawing
+            probe.job.status, probe.job.error = "failed", f"{type(exc).__name__}: {exc}"
+        finally:
+            probe.seconds = round(time.monotonic() - probe.started, 1)
+            puppet_gen.release()
+
+    task = asyncio.create_task(run())
+    _TASKS.add(task)
+    task.add_done_callback(_TASKS.discard)
+    return probe.out()
+
+
+@router.get("/draw/{probe_id}")
+async def draw_status(probe_id: str, _p: DebugDep) -> dict[str, Any]:
+    probe = _PROBES.get(probe_id)
+    if probe is None:
+        raise HTTPException(status_code=404, detail="no such drawing (it may have aged out)")
+    return probe.out()

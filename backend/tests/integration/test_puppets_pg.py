@@ -230,6 +230,10 @@ async def test_the_puppets_api_end_to_end(
         assert draft["id"] not in [p["id"] for p in client.get("/api/puppets").json()["puppets"]]
         listed = client.get("/api/puppets", params={"drafts": True}).json()["puppets"]
         assert draft["id"] in [p["id"] for p in listed]
+        # A try the screen was not open for is still there to read and resume.
+        recent = client.get("/api/puppets/jobs").json()["jobs"]
+        assert recent[0]["job_id"] == made["job_id"] and recent[0]["status"] == "done"
+        assert recent[0]["seconds"] >= 0 and recent[0]["started_at"]
 
         model = local_catalog.CATALOG[0]
         refined = _drawn_job(

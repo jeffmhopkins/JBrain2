@@ -8948,6 +8948,12 @@ export interface PuppetJob {
   status: "drawing" | "done" | "failed";
   puppet: Puppet | null;
   error: string;
+  /** The tail of the model's thinking so far, and how many characters of the drawing it has
+   *  written; both absent from a box older than the thinking stream. */
+  thinking?: string;
+  written?: number;
+  started_at?: string;
+  seconds?: number;
 }
 
 /** A line in a puppet's voice: the WAV as base64, its length, and Rhubarb's mouth cues. */
@@ -11492,6 +11498,12 @@ export const api = {
       jsonInit("POST", startFrom ? { words, start_from: startFrom } : { words }),
     );
     return (await response.json()) as PuppetJob;
+  },
+
+  /** The last drawings since the box started, newest first. */
+  async puppetJobs(): Promise<PuppetJob[]> {
+    const response = await request("/api/puppets/jobs");
+    return ((await response.json()) as { jobs: PuppetJob[] }).jobs;
   },
 
   async puppetJob(jobId: string): Promise<PuppetJob> {

@@ -1,8 +1,10 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type Puppet, type PuppetJob, api } from "../api/client";
+import { ApiError, type Puppet, type PuppetJob, api } from "../api/client";
 import { mountPuppet } from "../puppets/puppet";
 import { PuppetsScreen } from "./PuppetsScreen";
+
+const POLL = 1500;
 
 function rig(key: string): string {
   return [
@@ -52,6 +54,7 @@ function job(over: Partial<PuppetJob> = {}): PuppetJob {
 
 beforeEach(() => {
   vi.spyOn(api, "puppets").mockResolvedValue({ puppets: [TOM, SCOUT, WALT], voices: [] });
+  vi.spyOn(api, "puppetJobs").mockResolvedValue([]);
   vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
 });
@@ -111,8 +114,14 @@ describe("PuppetsScreen", () => {
   });
 
   it("Try again throws away the drawing it was showing", async () => {
-    const first = puppet("5e1f0c2a-0000-4000-8000-000000000001", "One", { key: "pone" });
-    const second = puppet("5e1f0c2a-0000-4000-8000-000000000002", "Two", { key: "ptwo" });
+    const first = puppet("5e1f0c2a-0000-4000-8000-000000000001", "One", {
+      key: "pone",
+      kept: false,
+    });
+    const second = puppet("5e1f0c2a-0000-4000-8000-000000000002", "Two", {
+      key: "ptwo",
+      kept: false,
+    });
     vi.spyOn(api, "puppetGenerate")
       .mockResolvedValueOnce(job({ status: "done", puppet: first }))
       .mockResolvedValueOnce(job({ status: "done", puppet: second }));
@@ -202,6 +211,100 @@ describe("PuppetsScreen", () => {
     await screen.findByText("Tinker Tom", { selector: ".pup-name" });
     fireEvent.click(screen.getByText("Scout", { selector: ".pup-th span" }));
     expect(screen.getByText("Scout", { selector: ".pup-name" })).toBeInTheDocument();
+  });
+});
+
+describe("PuppetsScreen and drawings it was not open for", () => {
+  it("lists today's drafts apart from the kept ones, and a tap offers Keep", async () => {
+    const banjo = puppet("6afd471c-d75c-461c-b8d5-0f54473269fe", "Banjo", {
+      key: "p6afd471cd75c46",
+      kept: false,
+      prompt: "a black lab",
+    });
+    vi.mocked(api.puppets).mockResolvedValue({ puppets: [TOM, SCOUT, banjo], voices: [] });
+    render(<PuppetsScreen />);
+    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    expect(api.puppets).toHaveBeenCalledWith(true);
+    expect(screen.getByText("Today's drawings, not kept yet")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Banjo", { selector: ".pup-th span" }));
+    expect(screen.getByText("Banjo", { selector: ".pup-name" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Keep/ })).toBeInTheDocument();
+  });
+
+  it("picks a running drawing back up, with its thinking, and shows it when done", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const fresh = puppet("5e1f0c2a-0000-4000-8000-000000000003", "Banjo", {
+      key: "pbanjo",
+      kept: false,
+    });
+    vi.mocked(api.puppetJobs).mockResolvedValue([
+      job({ status: "drawing", thinking: "A black lab needs floppy ears.", written: 0 }),
+    ]);
+    vi.spyOn(api, "puppetJob")
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(
+        job({ status: "drawing", thinking: "Ears, then a nose.", written: 900 }),
+      )
+      .mockResolvedValue(job({ status: "done", puppet: fresh }));
+    render(<PuppetsScreen />);
+    expect(await screen.findByText("A black lab needs floppy ears.")).toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(POLL * 2);
+    });
+    expect(screen.getByText("Drawing: 900 characters written")).toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(POLL);
+    });
+    expect(await screen.findByText("Banjo", { selector: ".pup-name" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Keep/ })).toBeInTheDocument();
+  });
+
+  it("a failed try says why, and its thinking stays to read", async () => {
+    vi.spyOn(api, "puppetGenerate").mockResolvedValue(
+      job({ status: "failed", error: "The drawing failed twice", thinking: "Hmm, a dog." }),
+    );
+    render(<PuppetsScreen />);
+    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    fireEvent.change(screen.getByLabelText("Describe a new puppet"), { target: { value: "x" } });
+    fireEvent.click(screen.getByRole("button", { name: /Generate/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The drawing failed: The drawing failed twice.",
+    );
+    expect(screen.getByText("Recent tries")).toBeInTheDocument();
+    expect(screen.getAllByText("Hmm, a dog.").length).toBeGreaterThan(0);
+  });
+});
+
+describe("PuppetsScreen while a drawing starts", () => {
+  it("a second tap on Generate while the first is sent starts nothing more", async () => {
+    let answer: (j: PuppetJob) => void = () => undefined;
+    const generate = vi.spyOn(api, "puppetGenerate").mockReturnValue(
+      new Promise((r) => {
+        answer = r;
+      }),
+    );
+    render(<PuppetsScreen />);
+    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    fireEvent.change(screen.getByLabelText("Describe a new puppet"), { target: { value: "x" } });
+    const button = screen.getByRole("button", { name: /Generate/ });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(generate).toHaveBeenCalledTimes(1);
+    await act(async () => answer(job({ status: "failed", error: "No." })));
+  });
+
+  it("a box that restarted mid-drawing says the drawing was lost", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.spyOn(api, "puppetGenerate").mockResolvedValue(job());
+    vi.spyOn(api, "puppetJob").mockRejectedValue(new ApiError(404, "no such drawing"));
+    render(<PuppetsScreen />);
+    await screen.findByText("Tinker Tom", { selector: ".pup-name" });
+    fireEvent.change(screen.getByLabelText("Describe a new puppet"), { target: { value: "x" } });
+    fireEvent.click(screen.getByRole("button", { name: /Generate/ }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(POLL * 2);
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent("The box restarted");
   });
 });
 

@@ -4,7 +4,7 @@
 // puppet talks is checked here before a video spends minutes rendering it.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, type Puppet, type PuppetSaid, api } from "../api/client";
+import { ApiError, type Puppet, type PuppetJob, type PuppetSaid, api } from "../api/client";
 import { Sheet } from "../components/Sheet";
 import { CheckIcon, LockIcon, PlayIcon, RefreshIcon, StopIcon, ZapIcon } from "../components/icons";
 import { PuppetStage, Thumb } from "../puppets/PuppetStage";
@@ -12,6 +12,8 @@ import "./puppets.css";
 
 const POLL_MS = 1500;
 const HOLD_MS = 500;
+// Polls in a row that may fail before the screen stops watching a drawing.
+const POLL_MISSES = 8;
 const HOLD_SLOP_PX = 10;
 const SAY_MAX = 300;
 
@@ -38,17 +40,38 @@ export function PuppetsScreen() {
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<Puppet | null>(null);
   const [keeping, setKeeping] = useState(false);
+  // The drawing's work as it happens: the model's thinking and how much it has written.
+  const [work, setWork] = useState<{ thinking: string; written: number } | null>(null);
+  const [drafts, setDrafts] = useState<Puppet[]>([]);
+  const [tries, setTries] = useState<PuppetJob[]>([]);
+  const following = useRef<string | null>(null);
   const alive = useRef(true);
 
   useEffect(() => {
     alive.current = true;
-    api.puppets().then(
+    // Drafts too: a drawing that finished while the screen was closed is one of them, and
+    // showing only kept puppets hid two that worked (owner, 2026-12-30: "the new puppet
+    // doesn't appear").
+    api.puppets(true).then(
       (list) => {
         if (!alive.current) return;
-        setSaved(list.puppets);
-        setCurrent((c) => c ?? list.puppets[0] ?? null);
+        const kept = list.puppets.filter((p) => p.kept);
+        setSaved(kept);
+        setDrafts(list.puppets.filter((p) => !p.kept));
+        setCurrent((c) => c ?? kept[0] ?? null);
       },
       (err) => alive.current && setError(errorText(err, "The puppets didn't load.")),
+    );
+    // A drawing still running when the screen opens is picked back up, and the last tries
+    // are there to read: what the model thought and, for one that failed, why.
+    api.puppetJobs().then(
+      (jobs) => {
+        if (!alive.current) return;
+        setTries(jobs);
+        const running = jobs.find((j) => j.status === "drawing");
+        if (running) void follow(running);
+      },
+      () => undefined,
     );
     return () => {
       alive.current = false;
@@ -74,33 +97,76 @@ export function PuppetsScreen() {
     setCurrent(p);
   }
 
+  /** Watch one drawing to its end. A poll that fails is tried again (a phone waking up, a
+   *  blip on the wire); only the box saying the job is gone ends the watch early. */
+  async function follow(started: PuppetJob, discard: Puppet | null = null) {
+    // One watch per drawing: the mount's pick-up and a Generate tapped as the screen opened
+    // can both find the same running job.
+    if (following.current === started.job_id) return;
+    following.current = started.job_id;
+    setDrawing(true);
+    setWork({ thinking: started.thinking ?? "", written: started.written ?? 0 });
+    let job = started;
+    let misses = 0;
+    try {
+      while (job.status === "drawing") {
+        await new Promise((r) => setTimeout(r, POLL_MS));
+        if (!alive.current) return;
+        try {
+          job = await api.puppetJob(job.job_id);
+          misses = 0;
+        } catch (err) {
+          if (err instanceof ApiError && err.status === 404) {
+            setError("The box restarted while it was drawing, so that drawing was lost.");
+            return;
+          }
+          misses += 1;
+          if (misses >= POLL_MISSES) throw err;
+          continue;
+        }
+        setWork({ thinking: job.thinking ?? "", written: job.written ?? 0 });
+      }
+      if (!alive.current) return;
+      const done = job;
+      setTries((list) => [done, ...list.filter((t) => t.job_id !== done.job_id)]);
+      if (job.status === "failed" || !job.puppet) {
+        const why = (job.error || "the model gave nothing usable").replace(/[.\s]+$/, "");
+        setError(`The drawing failed: ${why}. Its thinking is below.`);
+        return;
+      }
+      const made = job.puppet;
+      setFresh(made);
+      setDrafts((list) => [made, ...list.filter((d) => d.id !== made.id && d.id !== discard?.id)]);
+      // Try again replaces the drawing it was shown instead of piling up unkept drafts.
+      if (discard) void api.puppetDelete(discard.id).catch(() => undefined);
+    } catch (err) {
+      if (alive.current) setError(errorText(err, "The box stopped answering about the drawing."));
+    } finally {
+      if (following.current === started.job_id) following.current = null;
+      if (alive.current) setDrawing(false);
+    }
+  }
+
   async function generate(words: string) {
     const trimmed = words.trim();
     if (!trimmed || drawing) return;
     stop();
     setError(null);
+    // Busy from the tap, not from the box's answer, so a second tap can't start a second.
     setDrawing(true);
     const discard = fresh;
+    let job: PuppetJob;
     try {
-      let job = await api.puppetGenerate(trimmed);
-      while (job.status === "drawing") {
-        await new Promise((r) => setTimeout(r, POLL_MS));
-        if (!alive.current) return;
-        job = await api.puppetJob(job.job_id);
-      }
-      if (!alive.current) return;
-      if (job.status === "failed" || !job.puppet) {
-        setError(job.error || "That puppet didn't come out. Try different words.");
-        return;
-      }
-      setFresh(job.puppet);
-      // Try again replaces the drawing it was shown instead of piling up unkept drafts.
-      if (discard) void api.puppetDelete(discard.id).catch(() => undefined);
+      job = await api.puppetGenerate(trimmed);
     } catch (err) {
-      if (alive.current) setError(errorText(err, "The box couldn't start a drawing."));
-    } finally {
-      if (alive.current) setDrawing(false);
+      if (alive.current) {
+        // A refusal while another drawing is being watched leaves that one busy.
+        if (!following.current) setDrawing(false);
+        setError(errorText(err, "The box couldn't start a drawing."));
+      }
+      return;
     }
+    if (alive.current) await follow(job, discard?.kept ? null : discard);
   }
 
   async function keep() {
@@ -115,6 +181,7 @@ export function PuppetsScreen() {
         const at = rest.findIndex((x) => !x.locked);
         return at < 0 ? [...rest, kept] : [...rest.slice(0, at), kept, ...rest.slice(at)];
       });
+      setDrafts((list) => list.filter((d) => d.id !== kept.id));
       setCurrent(kept);
       setFresh(null);
     } catch (err) {
@@ -299,6 +366,8 @@ export function PuppetsScreen() {
         </button>
       </div>
 
+      {work && (drawing || work.thinking) && <Thinking work={work} drawing={drawing} />}
+
       {fresh && !drawing && (
         <div className="pup-actions">
           <button
@@ -342,6 +411,59 @@ export function PuppetsScreen() {
               />
             ))}
           </div>
+        </>
+      )}
+
+      {drafts.length > 0 && (
+        <>
+          <div className="pup-label">Today's drawings, not kept yet</div>
+          <div className="pup-strip">
+            {drafts.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className={`pup-th${fresh?.id === p.id ? " on" : ""}`}
+                aria-pressed={fresh?.id === p.id}
+                onClick={() => {
+                  stop();
+                  setFresh(p);
+                  setPrompt((w) => w || p.prompt);
+                }}
+              >
+                <Thumb puppet={p} />
+                <span>{p.name}</span>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+
+      {tries.some((t) => t.status !== "drawing") && (
+        <>
+          <div className="pup-label">Recent tries</div>
+          <ul className="pup-tries">
+            {tries
+              .filter((t) => t.status !== "drawing")
+              .map((t) => (
+                <li key={t.job_id}>
+                  <details>
+                    <summary>
+                      <span className={t.status === "failed" ? "pup-bad" : "pup-good"}>
+                        {t.status === "failed" ? "Failed" : "Drew"}
+                      </span>{" "}
+                      {t.puppet ? `${t.puppet.name}, from ` : ""}“{t.words}”
+                      {t.seconds !== undefined ? ` · ${Math.round(t.seconds)} s` : ""}
+                    </summary>
+                    {t.error && <p className="pup-error">{t.error}</p>}
+                    {t.thinking ? (
+                      <pre className="pup-think-text">{t.thinking}</pre>
+                    ) : (
+                      <p className="muted">The model showed no thinking for this one.</p>
+                    )}
+                  </details>
+                </li>
+              ))}
+          </ul>
         </>
       )}
 
@@ -463,5 +585,43 @@ function EditSheet({
         </button>
       </form>
     </Sheet>
+  );
+}
+
+/** The model's thinking as it draws, kept to its latest lines and scrolled to the end, open
+ *  while it works and folded once the drawing is in, where a tap reads it back. */
+function Thinking({
+  work,
+  drawing,
+}: {
+  work: { thinking: string; written: number };
+  drawing: boolean;
+}) {
+  const box = useRef<HTMLPreElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: scroll on each new line
+  useEffect(() => {
+    const el = box.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [work.thinking]);
+  const status = drawing
+    ? work.written > 0
+      ? `Drawing: ${work.written.toLocaleString()} characters written`
+      : work.thinking
+        ? "Thinking"
+        : "Waiting for the model"
+    : "How it thought";
+  return (
+    <details className="pup-think" open={drawing || undefined}>
+      <summary>{status}</summary>
+      {work.thinking ? (
+        <pre ref={box} aria-live="off">
+          {work.thinking}
+        </pre>
+      ) : (
+        <p className="muted">
+          {drawing ? "Nothing yet. A model that doesn't think out loud shows nothing here." : ""}
+        </p>
+      )}
+    </details>
   );
 }

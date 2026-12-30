@@ -16,9 +16,11 @@ from __future__ import annotations
 import asyncio
 import base64
 import functools
+import time
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Annotated, Any, cast
 
 import structlog
@@ -30,6 +32,8 @@ from jbrain.api.notes import SessionMakerDep, ctx_for
 from jbrain.api.panel_agent import Voice
 from jbrain.db.session import SessionContext
 from jbrain.llm import LlmRouter, local_catalog
+from jbrain.llm import live as live_parts
+from jbrain.llm.types import ReasoningChunk, StreamPart, TextChunk
 from jbrain.video import narration as speech
 from jbrain.video import puppet_gen, puppet_store, puppets
 from jbrain.video.puppet_gen import WORDS_MAX, DrawError, draw
@@ -156,6 +160,30 @@ async def list_puppets(
     }
 
 
+# Before `/{puppet_id}`: routes match in the order they are declared, and "jobs" would be
+# taken for a puppet's id.
+@router.get("/jobs")
+async def list_jobs(request: Request) -> dict[str, Any]:
+    """The last drawings since the box started, newest first, each with its thinking and why
+    it failed, so a try the screen was not open for can still be read (and resumed while it
+    runs). Kept in memory: a restart forgets them, and a done drawing is in the list as a
+    draft anyway."""
+    return {"jobs": [j.out(brief=True) for j in reversed(_jobs(request).values())]}
+
+
+@router.get("/jobs/{job_id}")
+async def get_job(job_id: str, request: Request) -> dict[str, Any]:
+    job = _jobs(request).get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="no such drawing; the box may have restarted")
+    return job.out()
+
+
+class UpdateBody(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=puppets.NAME_MAX)
+    kept: bool | None = None
+
+
 @router.get("/{puppet_id}")
 async def get_puppet(puppet_id: str, principal: PrincipalDep, repo: RepoDep) -> dict[str, Any]:
     built = puppets.builtins().get(puppet_id)
@@ -176,6 +204,11 @@ class GenerateBody(BaseModel):
     model: str | None = Field(default=None, max_length=100)
 
 
+# The tail of the thinking a poll carries: the latest is what the owner is watching, and the
+# whole trace of a long drawing is more than a poll every second and a half should resend.
+THINKING_MAX = 6000
+
+
 @dataclass
 class DrawJob:
     id: str
@@ -183,16 +216,40 @@ class DrawJob:
     status: str = "drawing"  # drawing, done or failed
     puppet: dict[str, Any] | None = None
     error: str = ""
+    # The model's thinking as it streams, and how much of the drawing it has written, so the
+    # screen shows the work instead of a spinner for minutes (owner, 2026-12-30: Generate
+    # "doesn't give me the reasoning stream behind it").
+    thinking: str = ""
+    written: int = 0
+    started: float = field(default_factory=time.time)
+    ended: float | None = None
     task: asyncio.Task[None] | None = field(default=None, repr=False)
 
-    def out(self) -> dict[str, Any]:
+    def out(self, *, brief: bool = False) -> dict[str, Any]:
+        # The list names a drawing's puppet; the rig, twice fenced, is the single job's to send.
+        puppet = (
+            {"id": self.puppet["id"], "name": self.puppet["name"]}
+            if brief and self.puppet
+            else self.puppet
+        )
         return {
             "job_id": self.id,
             "words": self.words,
             "status": self.status,
-            "puppet": self.puppet,
+            "puppet": puppet,
             "error": self.error,
+            "thinking": self.thinking,
+            "written": self.written,
+            "started_at": datetime.fromtimestamp(self.started, UTC).isoformat(),
+            "seconds": round((self.ended or time.time()) - self.started, 1),
         }
+
+    async def heard(self, part: StreamPart) -> None:
+        if isinstance(part, ReasoningChunk) and part.text:
+            text = self.thinking + part.text
+            self.thinking = text if len(text) <= THINKING_MAX else "…" + text[-THINKING_MAX:]
+        elif isinstance(part, TextChunk):
+            self.written += len(part.text)
 
 
 def _jobs(request: Request) -> dict[str, DrawJob]:
@@ -238,37 +295,29 @@ async def generate(
     llm = cast(LlmRouter, request.app.state.llm_router)
 
     async def run() -> None:
+        entered = False
+        spec = _model_spec(body.model)
         try:
-            drawn = await draw(
-                llm, body.words, base=base, model=_model_spec(body.model), claimed=True
-            )
+            with live_parts.watching(job.heard):
+                entered = True
+                drawn = await draw(llm, body.words, base=base, model=spec, claimed=True)
             job.puppet = _stored(await repo.add_draft(ctx, drawn, body.words))
             job.status = "done"
         except (DrawError, PuppetLimit) as e:
             job.status, job.error = "failed", str(e)
+            log.info("puppets.generate_refused", why=job.error[:300])
         except Exception as e:  # noqa: BLE001 - the router's typed refusals and faults alike
             log.warning("puppets.generate_failed", error=type(e).__name__)
             job.status, job.error = "failed", "The model could not draw it; try again."
         finally:
-            # draw lets the hold go too; this covers a failure before it is entered. Nothing
-            # awaits between the two, so it never frees another caller's hold.
-            puppet_gen.release()
+            job.ended = time.time()
+            # draw lets the hold go itself once entered; releasing again after the save's
+            # await could free a hold another drawing took meanwhile.
+            if not entered:
+                puppet_gen.release()
 
     job.task = asyncio.create_task(run())
     return job.out()
-
-
-@router.get("/jobs/{job_id}")
-async def get_job(job_id: str, request: Request) -> dict[str, Any]:
-    job = _jobs(request).get(job_id)
-    if job is None:
-        raise HTTPException(status_code=404, detail="no such drawing; the box may have restarted")
-    return job.out()
-
-
-class UpdateBody(BaseModel):
-    name: str | None = Field(default=None, min_length=1, max_length=puppets.NAME_MAX)
-    kept: bool | None = None
 
 
 @router.patch("/{puppet_id}")

@@ -117,12 +117,28 @@ export function mockPuppets(url: URL, method: string, init?: RequestInit): Respo
     PUPPETS.push(fresh);
     return json(job, 202);
   }
+  if (path === "/api/puppets/jobs" && method === "GET") {
+    return json({ jobs: [...JOBS.values()].map((h) => h.job).reverse() });
+  }
   const jobMatch = path.match(/^\/api\/puppets\/jobs\/([^/]+)$/);
   if (jobMatch && method === "GET") {
     const held = JOBS.get(decodeURIComponent(jobMatch[1] ?? ""));
     if (!held) return json({ detail: "No such drawing." }, 404);
     held.polls += 1;
-    return json(held.polls < 2 ? { ...held.job, status: "drawing", puppet: null } : held.job);
+    const thinking =
+      "The owner wants a sea captain. A big white beard means the mouth sits low, so the\n" +
+      "mouth rect goes under the mustache line. A peaked cap, a peacoat, a lips mouth.";
+    return json(
+      held.polls < 3
+        ? {
+            ...held.job,
+            status: "drawing",
+            puppet: null,
+            thinking: thinking.slice(0, held.polls * 90),
+            written: held.polls > 1 ? 2400 : 0,
+          }
+        : { ...held.job, thinking },
+    );
   }
   const sayMatch = path.match(/^\/api\/puppets\/([^/]+)\/say$/);
   if (sayMatch && method === "POST") {

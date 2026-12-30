@@ -1,6 +1,6 @@
 # Talking puppets — build plan
 
-> **Status:** In progress · **Last verified:** 2026-12-30 (the puppet cards in the chat) · **Waves:** P0✅ P1✅ P2🟡 P3✅ P4◻️
+> **Status:** In progress · **Last verified:** 2026-12-30 (the screen keeps drafts and tries; the thinking streams) · **Waves:** P0✅ P1✅ P2🟡 P3✅ P4◻️
 
 The owner wants a character that speaks the owner's narration in the videos Jerv makes, and asked
 for a puppet look over a lifelike talking head (2026-12-29: "a puppet might be the best
@@ -198,6 +198,12 @@ a test until the owner has tried it.
   puppet: any typed line is spoken in that puppet's voice through Kokoro and Rhubarb and played
   with the puppet talking, for a saved puppet or a draft before it is kept (owner, 2026-12-29:
   "we can just put in text and have him talk it and make sure it looks okay there").
+- **After P3 (2026-12-30).** Two black lab drawings worked on the box but never showed: the
+  screen stopped following a drawing once closed and listed kept puppets only. It now lists
+  the day's drafts, picks a running drawing back up, streams the model's thinking
+  (`live.watching` into the job), and keeps the last tries with their thinking and errors
+  (`GET /api/puppets/jobs`, in memory until a restart). The measurement runs from a debug
+  token through `POST /api/debug/puppets/draw` (`debug-connect.sh puppet-draw`).
 - **P4 — picture mode.** The `edit_image` path as a test switch on the screen.
 
 ## 6. Risks
