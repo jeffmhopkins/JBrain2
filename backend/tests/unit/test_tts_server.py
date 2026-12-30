@@ -1373,12 +1373,12 @@ def _fake_gufo_tts(
     calls: list[dict] = []
 
     def urlopen(req, timeout=None):  # type: ignore[no-untyped-def]
-        url = req if isinstance(req, str) else req.full_url
-        if url.endswith("/health"):
+        if isinstance(req, str):
             if not up:
                 raise OSError("connection refused")
+            assert req.endswith("/health")
             return _FakeResp(b"OK")
-        calls.append({"url": url, "body": json.loads(req.data), "timeout": timeout})
+        calls.append({"url": req.full_url, "body": json.loads(req.data), "timeout": timeout})
         if fail:
             # Not an OSError: llama-swap cutting the body short on a swap.
             raise http.client.IncompleteRead(b"RIFF")
