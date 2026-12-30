@@ -21,7 +21,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
-from typing import Any, TypeIs
+from typing import Any, TypeGuard
 
 from pydantic import BaseModel
 
@@ -104,7 +104,7 @@ def disk_entries(listing: object) -> list[DiskEntry]:
     return out
 
 
-def _count(v: object) -> TypeIs[int | float]:
+def _count(v: object) -> TypeGuard[int | float]:
     return isinstance(v, int | float) and not isinstance(v, bool) and v > 0
 
 
