@@ -43,7 +43,7 @@ from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from jbrain.agent import url_provenance, watchalerts
+from jbrain.agent import url_provenance, watchalerts, widgetschedule
 from jbrain.agent.futuretasktools import future_task_run
 from jbrain.agent.loop import ToolContext
 from jbrain.agent.remindertools import owner_turn, reminder_depth
@@ -59,6 +59,7 @@ from jbrain.agent.widgetcontrols import (
     fill_url,
     inputs_of,
 )
+from jbrain.agent.widgetschedule import Schedule
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.models.agent import AgentSession, ChatReminder, ChatWidget, ChatWidgetAnswer
 from jbrain.pysandbox import Ran
@@ -286,6 +287,11 @@ class Widget:
     # The library item this widget was added from, if any (`agent/widgetlibrary.py`).
     library_id: str | None = None
     domain_code: str = ""
+    # Its standing schedule's stored form (`agent/widgetschedule.py`), the next run, and how
+    # many scheduled runs in a row failed.
+    schedule: dict[str, Any] | None = None
+    next_run_at: datetime | None = None
+    schedule_failures: int = 0
 
     @property
     def shown_title(self) -> str:
@@ -415,6 +421,9 @@ def _widget(row: ChatWidget) -> Widget:
         title=row.title,
         library_id=str(row.library_id) if row.library_id is not None else None,
         domain_code=row.domain_code,
+        schedule=dict(row.schedule) if row.schedule is not None else None,
+        next_run_at=row.next_run_at,
+        schedule_failures=row.schedule_failures or 0,
     )
 
 
@@ -1188,6 +1197,81 @@ class WidgetRepo:
             row.title, row.updated_at = title, now
             await session.flush()
             return _widget(row)
+
+    async def set_schedule(
+        self,
+        ctx: SessionContext,
+        session_id: str,
+        widget_id: str,
+        schedule: Schedule | None,
+        *,
+        now: datetime,
+    ) -> Widget | None:
+        """Set or clear the widget's standing schedule, and its next run from `now`. The caller
+        has checked the turn may (`may_save`) or it is the owner's own route. Only an approved
+        widget is scheduled: its runs fetch the approved sources."""
+        async with scoped_session(self._maker, ctx) as session:
+            row = await self._row(session, session_id, widget_id=widget_id, lock=True)
+            if row is None:
+                return None
+            if schedule is not None and row.approved_at is None:
+                raise WidgetRefused(
+                    f"{row.name} waits for the owner's OK on its card; it can be scheduled once"
+                    " it runs."
+                )
+            row.schedule = schedule.stored() if schedule is not None else None
+            row.next_run_at = schedule.next_after(now) if schedule is not None else None
+            row.schedule_failures = 0
+            row.updated_at = now
+            await session.flush()
+            return _widget(row)
+
+    async def claim_scheduled(
+        self, ctx: SessionContext, *, now: datetime, limit: int, skip: frozenset[str] = frozenset()
+    ) -> list[tuple[Widget, datetime]]:
+        """Claim up to `limit` widgets whose scheduled run is due, each with the time it was due
+        for, and move each one's next run on in the same transaction, so an overlapping tick
+        claims none of them again. A schedule that no longer reads is cleared."""
+        if limit <= 0:
+            return []
+        conditions = [ChatWidget.next_run_at <= now, ChatWidget.approved_at.is_not(None)]
+        if skip:
+            conditions.append(ChatWidget.id.not_in([uuid.UUID(w) for w in skip]))
+        async with scoped_session(self._maker, ctx) as session:
+            rows = (
+                await session.scalars(
+                    select(ChatWidget)
+                    .where(*conditions)
+                    .order_by(ChatWidget.next_run_at)
+                    .limit(limit)
+                    .with_for_update(skip_locked=True)
+                )
+            ).all()
+            claimed: list[tuple[Widget, datetime]] = []
+            for row in rows:
+                due = row.next_run_at
+                spec = widgetschedule.stored(row.schedule)
+                # From now, not from the due time: a box down for a day runs the next one, never
+                # each missed one in turn.
+                row.next_run_at = spec.next_after(now) if spec is not None else None
+                if spec is None:
+                    row.schedule = None
+                elif due is not None:
+                    claimed.append((_widget(row), due))
+            await session.flush()
+            return claimed
+
+    async def record_scheduled(self, ctx: SessionContext, widget_id: str, *, ok: bool) -> int:
+        """A scheduled run's outcome: the failing streak reset or grown; the new streak."""
+        streak = 0 if ok else ChatWidget.schedule_failures + 1
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.scalar(
+                update(ChatWidget)
+                .where(ChatWidget.id == uuid.UUID(widget_id))
+                .values(schedule_failures=func.least(streak, 32000))
+                .returning(ChatWidget.schedule_failures)
+            )
+            return int(got or 0)
 
     async def delete(self, ctx: SessionContext, session_id: str, name: str) -> bool:
         async with scoped_session(self._maker, ctx) as session:

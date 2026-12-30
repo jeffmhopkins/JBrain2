@@ -431,6 +431,26 @@ class FakeRepo:
         # No tool may ever reach this: only the owner's route writes a value.
         raise AssertionError("a tool wrote a control value")
 
+    async def set_schedule(self, ctx, session_id, widget_id, schedule, *, now):  # type: ignore[no-untyped-def]
+        w = next((w for w in self.widgets.values() if w.id == widget_id), None)
+        if w is None:
+            return None
+        self.widgets[w.name] = replace(
+            w,
+            schedule=schedule.stored() if schedule is not None else None,
+            next_run_at=schedule.next_after(now) if schedule is not None else None,
+        )
+        return self.widgets[w.name]
+
+    async def claim_scheduled(self, ctx, *, now, limit, skip):  # type: ignore[no-untyped-def]
+        got = [d for d in getattr(self, "due", []) if d[0].id not in skip][:limit]
+        self.due = [d for d in getattr(self, "due", []) if d not in got]
+        return got
+
+    async def record_scheduled(self, ctx, widget_id, *, ok):  # type: ignore[no-untyped-def]
+        self.streak = 0 if ok else getattr(self, "streak", 0) + 1
+        return self.streak
+
 
 @pytest.fixture
 def persisted(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
@@ -2306,3 +2326,76 @@ async def test_a_detached_run_is_refused_while_one_of_the_same_widget_goes() -> 
         await runner.run_detached(_widget(), artifacts={}, pad={})
     assert (await first).png == b"png"
     assert not widgets.is_running(f"library:{WID}")
+
+
+# --- schedules (WIDGET_HELPERS_PLAN.md §2) ---------------------------------------------------
+
+
+async def test_schedule_takes_in_the_owners_clean_turn_in_his_zone(owners_turn: None) -> None:
+    repo = FakeRepo()
+    repo.widgets["morning-stocks"] = _widget(name="morning-stocks")
+    tool = _tool(repo)
+    ctx = _ctx(timezone="America/New_York")
+    done = await tool(
+        {"action": "schedule", "name": "morning-stocks", "freq": "weekdays", "times": ["7:00"]},
+        ctx,
+    )
+    assert isinstance(done, ToolOutput) and done.result_brief == "scheduled"
+    assert "weekdays at 7:00 AM (America/New_York)" in done and "no model" in done
+    stored = repo.widgets["morning-stocks"].schedule
+    # The zone is the owner's, from the turn, never an argument the model passed.
+    assert stored == {"freq": "weekdays", "times": ["07:00"], "days": [], "tz": "America/New_York"}
+    listed = await tool({"action": "list"}, _ctx())
+    assert "runs weekdays at 7:00 AM (America/New_York)" in listed
+    off = await tool({"action": "unschedule", "name": "morning-stocks"}, _ctx())
+    assert isinstance(off, ToolOutput) and off.result_brief == "off"
+    assert repo.widgets["morning-stocks"].schedule is None
+    assert "has no schedule" in await tool({"action": "unschedule", "name": "morning-stocks"}, ctx)
+
+
+async def test_schedule_after_outside_text_is_refused_and_says_how(owners_turn: None) -> None:
+    repo = FakeRepo()
+    repo.widgets["morning-stocks"] = _widget(name="morning-stocks")
+    tool = _tool(repo)
+    refused = await tool(
+        {"action": "schedule", "name": "morning-stocks", "freq": "daily", "times": ["07:00"]},
+        _ctx(outside_reads=["web_fetch"]),
+    )
+    assert isinstance(refused, ToolOutput) and refused.result_brief == "refused"
+    assert "first in that turn" in refused
+    assert repo.widgets["morning-stocks"].schedule is None
+
+
+async def test_a_reminders_turn_cannot_schedule() -> None:
+    repo = FakeRepo()
+    repo.widgets["morning-stocks"] = _widget(name="morning-stocks")
+    token = reminder_depth.set(0)
+    try:
+        out = await _tool(repo)(
+            {"action": "schedule", "name": "morning-stocks", "freq": "daily", "times": "07:00"},
+            _ctx(),
+        )
+    finally:
+        reminder_depth.reset(token)
+    assert isinstance(out, ToolOutput) and out.result_brief == "refused"
+    assert repo.widgets["morning-stocks"].schedule is None
+
+
+@pytest.mark.parametrize(
+    ("args", "why"),
+    [
+        ({"freq": "hourly", "times": ["07:00"]}, "freq must be one of"),
+        ({"freq": "daily", "times": []}, "needs times"),
+        ({"freq": "daily", "times": ["25:00"]}, "isn't a time"),
+        ({"freq": "daily", "times": ["1", "2", "3", "4", "5"]}, "4 times a day at most"),
+        ({"freq": "weekly", "times": ["07:00"]}, "needs days"),
+    ],
+)
+async def test_a_schedule_that_cant_be_kept_says_why(
+    owners_turn: None, args: dict[str, Any], why: str
+) -> None:
+    repo = FakeRepo()
+    repo.widgets["morning-stocks"] = _widget(name="morning-stocks")
+    out = await _tool(repo)({"action": "schedule", "name": "morning-stocks", **args}, _ctx())
+    assert isinstance(out, ToolOutput) and out.result_brief == "refused" and why in out
+    assert repo.widgets["morning-stocks"].schedule is None

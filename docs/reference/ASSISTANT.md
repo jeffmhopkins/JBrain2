@@ -969,8 +969,11 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   owner's own clean turn and otherwise asked on a receipt card: the box's alert rules push the
   widget's own alert words with cleaned fields, and a wake gives jerv one turn narrowed to
   `agents.WATCH_WAKE_TOOLS` (`widget run` on that widget only, `current_time`, `pad_read`),
-  seeded as having read outside text; every save is first tried once on fresh copies of the
-  sources already allowed and refused if its code fails; a widget may read up to 5 of the
+  seeded as having read outside text; `widget schedule` runs it daily, weekdays or on chosen
+  weekdays at 1 to 4 local times for good (columns of `chat_widgets`, claimed by the same lane,
+  set only in the owner's own clean turn or from his card; its alert pushes once, never a wake;
+  `../plans/WIDGET_HELPERS_PLAN.md` §2); every save is first tried once on fresh copies of its
+  sources, new addresses included, and refused if a new address or its code fails; a widget may read up to 5 of the
   chat's own files (`files`, asked like the pad); the owner's answer on an ask card reaches
   jerv's next turn as a data-framed line; `chat_widgets`, `../plans/WIDGETS_PLAN.md`), and
   the owner-approved `current_location`, and **no knowledge-base tools** — it runs with empty read

@@ -77,6 +77,20 @@ class FakeWidgets:
         self.row = replace(row, control_values=kept | values)
         return self.row
 
+    async def set_schedule(self, ctx, session_id, widget_id, schedule, *, now):  # type: ignore[no-untyped-def]
+        self.calls.append(("schedule", schedule))
+        row = self.row
+        if row is None or widget_id != row.id:
+            return None
+        if schedule is not None and row.approved_at is None:
+            raise WidgetRefused(f"{row.name} waits for the owner's OK on its card.")
+        self.row = replace(
+            row,
+            schedule=schedule.stored() if schedule is not None else None,
+            next_run_at=schedule.next_after(now) if schedule is not None else None,
+        )
+        return self.row
+
     def _check(self, widget_id: str, digest: str) -> Widget | None:
         row = self.row
         if row is None or widget_id != row.id or row.proposed_at is None:
@@ -336,6 +350,9 @@ def test_the_card_routes_are_owner_only(
     assert client.get(_card()).status_code == 401
     assert client.post(f"{_card()}/run", json={}).status_code == 401
     assert client.put(f"{_card()}/controls", json={"values": {}}).status_code == 401
+    weekdays = {"freq": "weekdays", "times": ["07:00"]}
+    assert client.put(f"{_card()}/schedule", json=weekdays).status_code == 401
+    assert client.delete(f"{_card()}/schedule").status_code == 401
     assert runner.calls == [] and widgets.calls == []
 
 
@@ -937,3 +954,35 @@ def test_a_failed_watch_read_lends_no_pill_and_never_fails_the_chats_list() -> N
     request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(watches=Broken())))
     ctx = SessionContext(principal_id="p-owner", principal_kind="owner")
     assert asyncio.run(watch_pills(request, ctx)) == {}  # type: ignore[arg-type]
+
+
+def test_the_owners_put_sets_a_schedule_in_his_zone_and_delete_clears_it(
+    client: TestClient,  # noqa: F811
+    repo: FakeAuthRepo,  # noqa: F811
+    widgets: FakeWidgets,
+) -> None:
+    login(client, repo)
+    widgets.row = LIVE
+    client.app.state.settings_store = _Zone("America/Los_Angeles")  # type: ignore[attr-defined]
+    got = client.put(f"{_card()}/schedule", json={"freq": "weekdays", "times": ["7:00"]})
+    assert got.status_code == 200
+    line = got.json()["schedule"]
+    assert line["words"] == "weekdays at 7:00 AM" and line["tz"] == "America/Los_Angeles"
+    assert line["times"] == ["07:00"] and line["next_run_at"] is not None
+    for bad, words in (
+        ({"freq": "hourly", "times": ["07:00"]}, "freq must be one of"),
+        ({"freq": "weekly", "times": ["07:00"]}, "needs days"),
+        ({"freq": "daily", "times": ["7:99"]}, "isn't a time"),
+    ):
+        refused = client.put(f"{_card()}/schedule", json=bad)
+        assert refused.status_code == 422 and words in refused.json()["detail"]
+    five = {"freq": "daily", "times": ["01:00", "02:00", "03:00", "04:00", "05:00"]}
+    assert client.put(f"{_card()}/schedule", json=five).status_code == 422
+    cleared = client.delete(f"{_card()}/schedule")
+    assert cleared.status_code == 200 and cleared.json()["schedule"] is None
+    # Only a widget that runs is scheduled.
+    widgets.row = replace(LIVE, approved_at=None)
+    waits = client.put(f"{_card()}/schedule", json={"freq": "daily", "times": ["07:00"]})
+    assert waits.status_code == 422 and "waits for the owner's OK" in waits.json()["detail"]
+    widgets.row = None
+    assert client.delete(f"{_card()}/schedule").status_code == 404

@@ -1,6 +1,6 @@
 # Widget helpers: a widget with its own sub-agent that researches and builds for it
 
-> **Status:** In progress · **Last verified:** 2026-12-30 · **Waves:** W1✅ W2◻️ W3◻️ W4◻️ W5◻️
+> **Status:** In progress · **Last verified:** 2026-12-30 · **Waves:** W1✅ W2 (W2a✅ W2b◻️ W2c◻️) W3◻️ W4◻️ W5◻️
 
 The owner asked on 2026-12-30: "a widget might be able to include a sub agent task... so it can
 research and do things for the widget", then for a dedicated agent to research "the best way to
@@ -70,11 +70,21 @@ hole. Evals for "find a feed for …" ride with W2's eval pass.
 A widget may have **one standing schedule**: daily, weekdays or weekly, at 1 to 4 local times,
 using `tasks/schedule.py`'s `ScheduleSpec` and `next_run_after`.
 
-- **The row.** A `chat_reminders` row of a new kind, `schedule`, with `widget_id` (cascade),
-  `fire_at` and `late_until`. It inherits the table's RLS and domain stamp, and every reminder
-  path already filters by kind (`agent/remindertools.py:180-187`). On claim, the box writes the
-  next row from the earliest spec. `late_until` is the earlier of `fire_at` + 2 h and the next
-  time; a late run is skipped, not stacked, and the chip turns stale.
+- **The row (as built in W2a).** Columns of `chat_widgets` itself: `schedule` (JSONB, `{freq,
+  times, days, tz}`, shape and size CHECKs), `next_run_at` and `schedule_failures`
+  (`agent/widgetschedule.py`). The draft put it in `chat_reminders` as a new kind; on the
+  widget's own row it needs no change to that table's kind and widget CHECKs, inherits the same
+  `has_domain_scope` policy, and goes with the widget on delete. The watch lane's tick claims
+  due schedules with the room its watches left, moving each `next_run_at` on from now in the
+  claiming transaction (`WidgetRepo.claim_scheduled`), so a missed day is never run in turn. A
+  run claimed more than 2 h after its slot is skipped, not run late. The zone is the owner's
+  display zone when the schedule is set, stored with it, so 7:00 stays 7:00 across a clock
+  change. Three failed scheduled runs in a row push once in the box's words.
+- **Who sets it.** `widget schedule` and `unschedule` in the owner's own clean turn (like
+  `rename`: a page read this turn must not set how often the owner's feeds are fetched), or the
+  owner's `PUT /api/agent/widgets/{id}/schedule` and `DELETE` (the app's editor lands in W2c).
+  Only an approved widget is scheduled. The card and Tasks rows read it as `schedule` on the
+  card's state.
 - **The closing run** is the existing LLM-free widget run (approved literal sources, direct
   tier, offline code). A widget with no helper gets just that: no live-turn place, no tokens, not
   counted toward the helper limit. A widget with a helper researches first (§3).
@@ -312,13 +322,14 @@ word shown while written is the `agent` loop's own deltas.
 
 ## 7. Data model: one migration (W2)
 
-- **`chat_widgets`:** `research`, `proposed_research`, `research_snapshot`, `schedule`,
-  `proposed_schedule` and `previous` (for Undo), JSONB with shape and size CHECKs.
+- **`chat_widgets`:** `research`, `proposed_research`, `research_snapshot` and `previous` (for
+  Undo), JSONB with shape and size CHECKs. (`schedule`, `next_run_at` and `schedule_failures`
+  landed in W2a's own migration, and a schedule is set outright in a clean owner turn, so there
+  is no `proposed_schedule`.)
 - **`widget_library_items`:** `research` (block plus snapshot pointer), used from W3 but landed
   now so the plan has one migration.
-- **`chat_reminders`:** the kind CHECK admits `'schedule'`; the widget-only CHECK becomes
-  `kind IN ('watch','schedule') OR widget_id IS NULL`; a partial unique index allows one open
-  schedule row per widget; a `child_session_id` column.
+- **`chat_reminders`:** a `child_session_id` column for the research run's claim. (No
+  `schedule` kind: W2a keeps schedules on the widget's row.)
 - No table, `runs` kind or persona CHECK. It merges through `premerge-migrations.py --merge`. The
   existing chat_widgets, widget-library, chat_reminders and agent_sessions RLS suites gain
   cross-domain cases for each new column, the `schedule` kind, the child session and the fan-out.
@@ -326,7 +337,11 @@ word shown while written is the `agent` loop's own deltas.
 ## 8. Waves (each one PR)
 
 - **W1, the incident fix (built, no migration):** section 1.
-- **W2, schedules and the sub-agent helper in the chat (the migration).**
+- **W2, schedules and the sub-agent helper in the chat**, landing as three PRs: **W2a,
+  schedules** (built: section 2, its own small migration, no model), **W2b, the research
+  helper** (section 3 with `agent` mode, its migration), and **W2c, the app** (the chip, the
+  ask block, the Helper tab, the schedule editor). Splitting it keeps each PR reviewable; it
+  means two migrations for W2 rather than section 7's one.
   - **Mocks first** (`docs/mocks/widget-helpers/`, three layouts each, drawn 2026-12-30). The
     owner picked A for all three: a violet chip in the card's bottom row, today's ask card plus
     a helper block, and a Helper tab beside Controls in the sheet.
