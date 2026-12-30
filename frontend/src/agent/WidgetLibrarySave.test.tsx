@@ -57,6 +57,17 @@ function notSaved() {
 }
 
 describe("the save card", () => {
+  it("says a helper's newest result goes with it and the helper stays", () => {
+    notSaved();
+    const goes = {
+      ...(data().goes as Record<string, unknown>),
+      research: { name: "outlook.json", hosts: ["reuters.com"] },
+    };
+    render(<WidgetLibrarySaveCard data={data({ goes })} refs={[]} />);
+    expect(screen.getByText("Its helper’s newest result (outlook.json)")).toBeTruthy();
+    expect(screen.getByText(/the helper stays here/)).toBeTruthy();
+  });
+
   it("lists the pad files the code opens as going, and the rest as left out", () => {
     notSaved();
     const goes = {

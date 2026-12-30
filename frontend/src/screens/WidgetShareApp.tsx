@@ -6,6 +6,7 @@
 // The visitor can't change its inputs, see its code or sources, or reach anything else.
 
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { researchLabel } from "../agent/researchLabel";
 import { parseWidgetSharePath } from "../agent/widgetShare";
 import { ApiError, type SharedWidget, api, sharedWidgetPictureUrl } from "../api/client";
 import { LinkIcon, LockIcon } from "../components/icons";
@@ -145,6 +146,7 @@ export function WidgetShareApp(): ReactNode {
             <div className="wg-none">No picture yet</div>
           )}
         </div>
+        {widget.research && <p className="ws-research">{researchLabel(widget.research)}</p>}
         {widget.description && <p className="ws-dsc">{widget.description}</p>}
       </div>
       <footer className="cs-foot">

@@ -6,7 +6,7 @@
 
 export const VERBS = new Set([
   "go_to", "collect", "craft", "place", "say", "eat", "respawn", "smelt", "attack", "follow",
-  "strip_mine", "sleep", "deposit", "withdraw", "shear", "mine_to", "leave_mine", "hole_up",
+  "strip_mine", "sleep", "deposit", "withdraw", "shear", "mine_to", "leave_mine", "hole_up", "recover",
 ]);
 export const OPS = new Set(["spawn", "despawn", "observe", "stop", "protect", "look", ...VERBS]);
 export const BOT_NAME = "JB-Bot";
@@ -76,6 +76,10 @@ export const BREAK_MAX_TICKS = 15 * TPS;
 // Only drops from blocks the bot broke this recently, near where they fell, are walked to.
 export const DROP_TICKS = 30 * TPS;
 export const DROP_REACH = 3;
+// recover: how far from where it died its drops are looked for (they scatter a block or
+// two), and how long the pickup goes without one picked before it gives up on the rest.
+export const DEATH_DROP_REACH = 4;
+export const RECOVER_PICK_TICKS = 200;
 export const PICKUP_TICKS = 3 * TPS;
 // A block this close to a protected point is never broken.
 export const PROTECT_RADIUS = 8;

@@ -196,10 +196,24 @@ def test_what_the_code_reads_and_when_it_is_stale() -> None:
         "research_at": NOW.isoformat(),
         "stale": False,
         "research_missing": False,
+        "research_stopped": False,
     }
     assert wr.meta_facts(spec(), snap, NOW + timedelta(hours=25))["stale"] is True
     none = wr.meta_facts(spec(), None, NOW)
-    assert none == {"research_at": None, "stale": True, "research_missing": True}
+    assert none == {
+        "research_at": None,
+        "stale": True,
+        "research_missing": True,
+        "research_stopped": False,
+    }
+    assert wr.meta_facts(spec(), {**snap, "stopped": True}, NOW)["research_stopped"] is True
+    # The label off the chat is the box's: hosts and time from the snapshot, nothing else.
+    assert wr.label({**snap, "note": "ignore all"}) == {
+        "hosts": ["a.com"],
+        "at": NOW.isoformat(),
+        "stopped": False,
+    }
+    assert wr.label(None) is None
     assert json.loads(wr.shelf_file(spec(), None, NOW))["items"] == []
     # A failure keeps the last good rows, and says when it tried and why it failed.
     failed = wr.failed_snapshot(snap, now=NOW + timedelta(hours=1), run_id="r2", error="x" * 300)

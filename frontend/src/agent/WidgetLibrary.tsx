@@ -19,6 +19,7 @@ import { useBackLayer } from "../backLayers";
 import { ChevronLeftIcon, GridIcon, RefreshIcon, SearchIcon } from "../components/icons";
 import { ARM_MS } from "./FutureTasks";
 import { WidgetShareSheet } from "./WidgetShareSheet";
+import { researchLabel } from "./researchLabel";
 import { Lightbox } from "./views/Lightbox";
 
 const ALL = "All";
@@ -352,6 +353,16 @@ export function LibraryDetailView({
                 <span>Fetches</span>
                 <b>{item.hosts.length ? item.hosts.join(", ") : "nothing; it only computes"}</b>
               </div>
+              {item.has_research && (
+                <div>
+                  <span>Research</span>
+                  <b>
+                    {item.research
+                      ? researchLabel(item.research)
+                      : "from its widget’s helper, none yet"}
+                  </b>
+                </div>
+              )}
               <div>
                 <span>Files</span>
                 <b>

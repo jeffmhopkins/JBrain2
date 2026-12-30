@@ -1,6 +1,6 @@
 # Widget helpers: a widget with its own sub-agent that researches and builds for it
 
-> **Status:** In progress · **Last verified:** 2026-12-30 · **Waves:** W1✅ W2✅ (W2a✅ W2b✅ W2c✅) W3 (W3a✅ W3b◻️ W3c✅) W4◻️ W5◻️
+> **Status:** In progress · **Last verified:** 2026-12-30 · **Waves:** W1✅ W2✅ (W2a✅ W2b✅ W2c✅) W3✅ (W3a✅ W3b✅ W3c✅) W4◻️ W5◻️
 
 The owner asked on 2026-12-30: "a widget might be able to include a sub agent task... so it can
 research and do things for the widget", then for a dedicated agent to research "the best way to
@@ -277,6 +277,20 @@ set*).
   snapshot's cited hosts and time, never by the model). A visitor's open still never starts a
   model run: it redraws from the stored snapshot, at most every 2 minutes as today. Only a
   `general` item is shareable, as today, so a firewalled widget's research never reaches a link.
+
+**As built in W3b** (migration `0435_library_research`): a library item keeps the block and the
+snapshot on its own row (`research`, `research_snapshot`), not a blob ref, matching the widget's
+row. `record_research` updates every item saved from that widget in the same transaction, under
+the chat's context, and only while the item carries the widget's current block, so a copy saved
+before a block change keeps its last result. A widget added from the library keeps no block of its
+own: each run reads its item's research (`WidgetRepo.library_research`), so it books no research
+and isn't counted among the 8; its push words still follow the item's block's rule. Once the
+source widget is gone, or its helper is removed or changed, the copy's result is marked `stopped`
+(a run under the same block again feeds it live), and `meta.json` says `research_stopped`. Copies
+never keep the fill's reasoning or the run's error. A share page shows the library's one picture with the box's
+label beside it (*Research · nasa.gov · Dec 30, 7:02 AM*, from the snapshot's hosts and time),
+not a second `share: true` picture. The library page shows the same label, and the save card
+lists the helper's newest result as going with the copy.
 
 ## 4. The helper's second job: building and fixing (W4)
 

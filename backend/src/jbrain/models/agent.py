@@ -514,7 +514,7 @@ class ChatWidget(Base):
     # SQL NULL, not JSON null, when cleared: the shape CHECK admits only an object or NULL.
     schedule: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    # Its research helper (0433, WIDGET_HELPERS_PLAN.md §3): the approved block, the one an open
+    # Its research helper (0434, WIDGET_HELPERS_PLAN.md §3): the approved block, the one an open
     # ask would set, the newest typed result, and the helper's own chat.
     research: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     proposed_research: Mapped[dict[str, Any] | None] = mapped_column(
@@ -568,6 +568,12 @@ class WidgetLibraryItem(Base):
     preview_sha256: Mapped[str | None] = mapped_column(Text, nullable=True)
     # When that picture was drawn (0420); null for one packed before it was kept.
     preview_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # The saved widget's research block and newest result (0435), the result kept current by
+    # that widget's runs, so the phone and a share page draw today's research with no model.
+    research: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
+    research_snapshot: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
     source_session_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("app.agent_sessions.id", ondelete="SET NULL"),

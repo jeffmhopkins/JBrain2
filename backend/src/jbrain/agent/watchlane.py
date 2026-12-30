@@ -590,7 +590,7 @@ class WatchLane:
                 Notification(
                     kind=ALERT_KIND,
                     title=SCHEDULE_PREFIX + widget.shown_title,
-                    body=_push_line(widget, fired),
+                    body=_push_line(await _carried(self.widgets, scoped, widget), fired),
                     ref=widget.session_id,
                 ),
             )
@@ -724,7 +724,11 @@ class WatchLane:
             counts=watch.counts,
             hold=widget.alert_hold,
         )
-        line = _push_line(widget, decided.fired) if decided.level != "none" else None
+        line = (
+            _push_line(await _carried(self.widgets, scoped, widget), decided.fired)
+            if decided.level != "none"
+            else None
+        )
         # The new state is saved before anything is sent: if the save fails nothing goes out and
         # the next run decides again, where a push sent first and then unsaved would go again.
         # The push's words go with it, for the watch's "Pushed 9:12 AM: ..." line.
@@ -870,6 +874,16 @@ class WatchLane:
             await asyncio.gather(*self._running.values(), return_exceptions=True)
         if self.wakes is not None:
             await self.wakes.drain()
+
+
+async def _carried(widgets: WidgetRepo, scoped: SessionContext, widget: Widget) -> Widget:
+    """A library copy as its push words are checked: with its item's research block, which its
+    code read, so the helper's push rule holds for the copy too. Only for the words: the copy
+    itself books no helper."""
+    if widget.research is not None or widget.library_id is None:
+        return widget
+    carried = await widgets.library_research(scoped, widget.library_id)
+    return widget if carried is None else replace(widget, research=carried[0])
 
 
 def _push_line(widget: Widget, fired: tuple[watchalerts.Fired, ...]) -> str:
