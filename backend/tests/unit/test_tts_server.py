@@ -1342,6 +1342,13 @@ def test_dockerfile_precompiles_nemo_where_the_server_looks(server: types.Module
     # module misaki and kokoro-onnx both import is deterministic.
     assert "kokoro-onnx==0.6.1" in dockerfile
     assert "--reinstall-package phonemizer" in dockerfile
+    # cdifflib (a NeMo dependency) ships no wheels: without a compiler in that step, NeMo never
+    # installed and read-aloud ran on the regex passes. The compiler leaves with the step.
+    step = dockerfile[
+        dockerfile.index("gcc libc6-dev;") : dockerfile.index("rm -f /tmp/tts-venv.before")
+    ]
+    assert "nemo-text-processing==" in step
+    assert "apt-get purge -y --auto-remove gcc libc6-dev" in dockerfile
 
 
 def test_link_punctuation_is_read_once(server: types.ModuleType) -> None:
