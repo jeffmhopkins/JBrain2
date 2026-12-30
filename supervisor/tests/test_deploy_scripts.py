@@ -4926,7 +4926,7 @@ def test_ctrl_c_ends_a_bounded_step_under_a_terminal() -> None:
     pid, fd = pty.fork()
     if pid == 0:  # pragma: no cover - the child execs
         os.chdir(DEPLOY.parent)
-        os.environ["CMD"] = "stty -echo </dev/tty; sleep 50 & wait"
+        os.environ["CMD"] = "echo READY; stty -echo </dev/tty; sleep 50 & wait"
         os.environ["INNER"] = inner
         os.execvp("bash", ["bash", "-i", "-c", 'sh -c "$INNER"'])
 
@@ -4935,7 +4935,13 @@ def test_ctrl_c_ends_a_bounded_step_under_a_terminal() -> None:
 
     ended = False
     try:
-        time.sleep(1.5)
+        # Ctrl+C only once the step is running, or a pass would prove nothing.
+        seen, deadline = b"", time.monotonic() + 10
+        while b"READY" not in seen and time.monotonic() < deadline:
+            if select.select([fd], [], [], 0.2)[0]:
+                with contextlib.suppress(OSError):
+                    seen += os.read(fd, 4096)
+        assert b"READY" in seen, "the bounded step never started"
         assert not reaped(), "the step ended before Ctrl+C; the test proves nothing"
         os.write(fd, b"\x03")
         deadline = time.monotonic() + 10
@@ -4947,7 +4953,8 @@ def test_ctrl_c_ends_a_bounded_step_under_a_terminal() -> None:
             ended = reaped()
     finally:
         if not ended:
-            os.kill(pid, 9)
-            os.waitpid(pid, 0)
+            with contextlib.suppress(ProcessLookupError, ChildProcessError):
+                os.kill(pid, 9)
+                os.waitpid(pid, 0)
         os.close(fd)
     assert ended, "Ctrl+C did not end the bounded step"
