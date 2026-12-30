@@ -31,8 +31,9 @@ def _report(installed: set[str], off: frozenset[str] = frozenset()) -> str:
 
 
 def test_every_catalog_model_has_prompting_notes() -> None:
-    # A probe-only model (YuE2) has its notes ready for the day it is offered.
-    assert set(NOTES) == {m.id for m in catalog.CATALOG}
+    # A probe-only model (YuE2) has its notes ready for the day it is offered. A speech engine
+    # is read-aloud's, not a generation tool's, so jerv's report never names it.
+    assert set(NOTES) == {m.id for m in catalog.CATALOG if m.kind != "speech"}
 
 
 def test_the_retired_nsfw_models_are_never_named_to_jerv() -> None:
@@ -65,7 +66,9 @@ def test_yue2_is_named_to_jerv_once_offered() -> None:
 def test_report_names_each_model_with_its_rendered_settings() -> None:
     text = _report({m.id for m in catalog.CATALOG})
     for m in catalog.CATALOG:
-        if not m.probe_only:
+        if m.kind == "speech":
+            assert m.id not in text
+        elif not m.probe_only:
             assert f"{m.label} (id {m.id}; installed)" in text
     # From the workflow templates, not hand-kept: klein's guider and ACE's sampler and planner.
     assert "4 steps, CFG 1, euler sampler" in text

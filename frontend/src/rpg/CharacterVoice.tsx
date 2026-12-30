@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, type RpgCharacterVoice, type RpgGmVoice, api } from "../api/client";
 import { SpeakerIcon } from "../components/icons";
+import { isQwenVoice } from "../voices";
 import { NARRATION_SAMPLE, SPEAKING_SAMPLE, Slider, VoicePick, sample } from "./VoicesSheet";
 import { errorText } from "./bits";
 
@@ -47,7 +48,9 @@ export function CharacterVoiceCard({ id }: { id: number }) {
     load();
     api
       .brainVoices()
-      .then(setBox)
+      // Read-aloud's Qwen3 voices are a try-out for now: one model on one device at a time, so
+      // a cast mixing them would reload it between lines.
+      .then((v) => setBox(v.filter((x) => !isQwenVoice(x))))
       .catch(() => {
         // The pick still shows the saved voice; the box's list fills it in when it answers.
       });

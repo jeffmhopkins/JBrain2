@@ -1,0 +1,243 @@
+"""`/api/debug/tts/*`: read-aloud's voices, measured from a debug token.
+
+Read-aloud plays on the phone, so before this nothing on the debug surface could make the box
+speak, and an engine such as Qwen3-TTS on the GPU or the NPU could not be timed without the
+owner holding a phone (CLAUDE.md #10). The probe renders one clip through tts-stt's own `/tts`,
+the path the PWA's read-aloud takes, and reports what it cost: the wall time, the clip's
+length, tts-stt's per-phase timing (which engine spoke, and whether it fell back to Kokoro),
+and the box's free memory before and after. Optionally Parakeet transcribes the clip, a check
+of what was said when nobody can listen. Nothing is stored.
+
+`/settings` reads and switches the owner's read-aloud voice and its effects, the same fields
+and the same save as Settings → Voice, so a measured voice can be left on for the owner to hear.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import io
+import time
+import wave
+from typing import Any
+
+import httpx
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field
+
+from jbrain import host_metrics
+from jbrain.api.deps import DebugDep, SettingsDep
+from jbrain.api.settings import SettingsPatch, apply_read_aloud
+from jbrain.auth.owner import owner_principal_id
+from jbrain.db.session import SessionContext
+from jbrain.ingest.video import transcribe_audio_chunked
+from jbrain.settings_store import SqlSettingsStore
+from jbrain.transcribe import STT_MODEL, SttClient
+
+router = APIRouter(prefix="/debug/tts")
+
+# Above tts-stt's own Qwen3 budget plus a Kokoro fallback, so the probe sees its answer.
+_TTS_TIMEOUT_S = 60.0
+# The transcript's own bound: the clip's minute at most plus the tunnel's ~100 s edge leaves
+# this, where the speech service's own timeout is the half hour a long recording may queue.
+_STT_TIMEOUT_S = 30.0
+# tts-stt's TTS_CHUNK_CAP: a longer text would be cut there without saying so.
+_TEXT_MAX = 1000
+
+
+class VoicesOut(BaseModel):
+    voices: list[str]
+    health: dict[str, Any]
+
+
+class ProbeRequest(BaseModel):
+    text: str = Field(
+        default="This is how the assistant will sound when it reads your answers aloud.",
+        min_length=1,
+        max_length=_TEXT_MAX,
+    )
+    voice: str = Field(default="kokoro-af_heart", max_length=64)
+    transcribe: bool = False
+    # A clip is ~50 KB a second as base64; leave it out when only the numbers matter.
+    include_wav: bool = False
+
+
+class ProbeOut(BaseModel):
+    voice: str
+    status: int
+    seconds: float
+    audio_s: float | None
+    # tts-stt's X-TTS-Timing, parsed: `engine`, `qwen_ms` or `synth_ms`, `fallback`...
+    timing: dict[str, str]
+    free_before_gb: float | None
+    free_after_gb: float | None
+    transcript: str | None = None
+    transcript_error: str | None = None
+    wav_base64: str | None = None
+
+
+def _base(request: Request) -> str:
+    base = getattr(request.app.state, "brain_tts_base_url", "")
+    if not isinstance(base, str) or not base:
+        raise HTTPException(status_code=503, detail="no speech service on this box")
+    return base.rstrip("/")
+
+
+def _free_gb() -> float | None:
+    mem = host_metrics.read_memory_gb()
+    return None if mem is None else round(mem[0] - mem[1], 1)
+
+
+def _parse_timing(header: str) -> dict[str, str]:
+    pairs = (part.split("=", 1) for part in header.split() if "=" in part)
+    return {k: v for k, v in pairs}
+
+
+def _wav_seconds(wav: bytes) -> float | None:
+    try:
+        with wave.open(io.BytesIO(wav), "rb") as w:
+            return round(w.getnframes() / max(w.getframerate(), 1), 2)
+    except (wave.Error, EOFError):
+        return None
+
+
+@router.get("/voices")
+async def tts_voices(request: Request, _p: DebugDep) -> VoicesOut:
+    """The voices tts-stt lists right now and its health (`qwen_tts` says whether gufo-tts
+    answers)."""
+    request.state.debug_detail = "tts voices"
+    base = _base(request)
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            voices = await client.get(f"{base}/tts/voices")
+            health = await client.get(f"{base}/tts/health")
+        voices.raise_for_status()
+        health.raise_for_status()
+        return VoicesOut(voices=voices.json().get("voices", []), health=health.json())
+    except (httpx.HTTPError, ValueError, AttributeError) as exc:
+        raise HTTPException(status_code=502, detail=f"speech service: {exc!r}") from exc
+
+
+@router.post("/probe")
+async def tts_probe(
+    body: ProbeRequest, request: Request, settings: SettingsDep, _p: DebugDep
+) -> ProbeOut:
+    """One clip in `voice`, unstored, and what it cost. A Qwen3 voice that can't render comes
+    back spoken by Kokoro with `timing.fallback` naming it; 502 when the service fails."""
+    request.state.debug_detail = f"tts probe {body.voice}"
+    base = _base(request)
+    params = {"text": body.text, "voice": body.voice, "lead": "0", "trail": "0"}
+    free_before = _free_gb()
+    started = time.monotonic()
+    try:
+        async with httpx.AsyncClient(timeout=_TTS_TIMEOUT_S) as client:
+            resp = await client.get(f"{base}/tts", params=params)
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail=f"speech service: {exc!r}") from exc
+    seconds = round(time.monotonic() - started, 3)
+    if resp.status_code != 200:
+        raise HTTPException(status_code=502, detail=f"speech service: HTTP {resp.status_code}")
+    wav = resp.content
+    out = ProbeOut(
+        voice=body.voice,
+        status=resp.status_code,
+        seconds=seconds,
+        audio_s=_wav_seconds(wav),
+        timing=_parse_timing(resp.headers.get("X-TTS-Timing", "")),
+        free_before_gb=free_before,
+        free_after_gb=_free_gb(),
+        wav_base64=base64.b64encode(wav).decode() if body.include_wav else None,
+    )
+    if body.transcribe:
+        if not settings.stt_url:
+            out.transcript_error = "no speech-to-text on this box"
+        else:
+            try:
+                result = await asyncio.wait_for(
+                    transcribe_audio_chunked(
+                        SttClient(settings.stt_url, timeout=_STT_TIMEOUT_S),
+                        None,
+                        STT_MODEL,
+                        wav,
+                        filename="tts-probe.wav",
+                    ),
+                    _STT_TIMEOUT_S,
+                )
+                out.transcript = (result or {}).get("text") or ""
+            except TimeoutError:
+                out.transcript_error = "transcription timed out"
+            except Exception as exc:  # noqa: BLE001 - report, never sink the measurement
+                out.transcript_error = repr(exc)
+    return out
+
+
+class VoiceSettingsOut(BaseModel):
+    brain_read_aloud: bool
+    brain_read_aloud_engine: str
+    brain_answer_voice: str
+    brain_answer_speed: float
+    brain_answer_pitch: float
+    brain_answer_chorus: bool
+    brain_answer_robot: bool
+
+
+class VoiceSettingsPatch(BaseModel):
+    """The read-aloud subset of Settings' patch: the same fields, bounds and meaning. An unknown
+    key is a 422, as there: a typo must not read as a saved change."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    brain_read_aloud: bool | None = None
+    brain_read_aloud_engine: str | None = None
+    brain_answer_voice: str | None = None
+    brain_answer_speed: float | None = None
+    brain_answer_pitch: float | None = None
+    brain_answer_chorus: bool | None = None
+    brain_answer_robot: bool | None = None
+
+
+async def _owner_store(request: Request) -> tuple[SessionContext, SqlSettingsStore]:
+    store = getattr(request.app.state, "settings_store", None)
+    if store is None:
+        raise HTTPException(status_code=503, detail="settings aren't wired on this box")
+    pid = await owner_principal_id(request.app.state.session_maker)
+    if pid is None:
+        raise HTTPException(status_code=409, detail="this box has no owner yet")
+    return SessionContext(principal_id=str(pid), principal_kind="owner"), store
+
+
+async def _voice_settings(ctx: SessionContext, store: SqlSettingsStore) -> VoiceSettingsOut:
+    return VoiceSettingsOut(
+        brain_read_aloud=await store.brain_read_aloud(ctx),
+        brain_read_aloud_engine=await store.brain_read_aloud_engine(ctx),
+        brain_answer_voice=await store.brain_answer_voice(ctx),
+        brain_answer_speed=await store.brain_answer_speed(ctx),
+        brain_answer_pitch=await store.brain_answer_pitch(ctx),
+        brain_answer_chorus=await store.brain_answer_chorus(ctx),
+        brain_answer_robot=await store.brain_answer_robot(ctx),
+    )
+
+
+@router.get("/settings")
+async def tts_settings(request: Request, _p: DebugDep) -> VoiceSettingsOut:
+    """The owner's read-aloud voice and effects as Settings → Voice shows them."""
+    request.state.debug_detail = "tts settings"
+    ctx, store = await _owner_store(request)
+    return await _voice_settings(ctx, store)
+
+
+@router.put("/settings")
+async def set_tts_settings(
+    body: VoiceSettingsPatch, request: Request, _p: DebugDep
+) -> VoiceSettingsOut:
+    """Switch the owner's read-aloud voice or effects. Validated by Settings' own patch (422 on
+    a value it refuses) and saved by its own code, wall push included. The PWA picks the change
+    up when Settings or a chat next reads it."""
+    request.state.debug_detail = f"tts settings {sorted(body.model_dump(exclude_none=True))}"
+    try:
+        patch = SettingsPatch.model_validate(body.model_dump(exclude_none=True))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    ctx, store = await _owner_store(request)
+    await apply_read_aloud(ctx, patch, request, store)
+    return await _voice_settings(ctx, store)

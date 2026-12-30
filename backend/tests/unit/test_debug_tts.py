@@ -1,0 +1,134 @@
+"""`/api/debug/tts/*`: the read-aloud probe and the voice switch a debug token drives."""
+
+from __future__ import annotations
+
+import io
+import wave
+from collections.abc import Iterator
+from types import SimpleNamespace
+from typing import Any
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from jbrain.api import debug_tts
+from jbrain.api.deps import current_debug_principal, get_settings
+from tests.unit.fakes import FakeSettingsStore
+
+PRINCIPAL: Any = SimpleNamespace(id="x", label="l", kind="capability_token")
+
+
+def _wav(seconds: float) -> bytes:
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(24000)
+        w.writeframes(b"\x00\x00" * int(24000 * seconds))
+    return out.getvalue()
+
+
+class _Speech:
+    """tts-stt as the probe meets it: records each /tts and answers with a 1.5 s clip."""
+
+    def __init__(self) -> None:
+        self.calls: list[httpx.Request] = []
+        self.status = 200
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        self.calls.append(request)
+        if request.url.path == "/tts/voices":
+            return httpx.Response(200, json={"voices": ["kokoro-af_heart", "qwen3-npu-ryan"]})
+        if request.url.path == "/tts/health":
+            return httpx.Response(200, json={"qwen_tts": {"configured": True, "reachable": True}})
+        timing = "normalize_ms=3 engine=qwen3-tts-npu qwen_ms=640 audio_s=1.5"
+        return httpx.Response(self.status, content=_wav(1.5), headers={"X-TTS-Timing": timing})
+
+
+@pytest.fixture
+def rig(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[TestClient, _Speech, FakeSettingsStore]]:
+    speech = _Speech()
+    real = httpx.AsyncClient
+
+    def client(**kw: Any) -> httpx.AsyncClient:
+        return real(transport=httpx.MockTransport(speech.handler), **kw)
+
+    monkeypatch.setattr(debug_tts.httpx, "AsyncClient", client)
+
+    async def owner(_maker: object) -> str:
+        return "00000000-0000-0000-0000-000000000001"
+
+    monkeypatch.setattr(debug_tts, "owner_principal_id", owner)
+
+    async def transcribe(*_a: object, **_k: object) -> dict[str, str]:
+        return {"text": "Hello from the box."}
+
+    monkeypatch.setattr(debug_tts, "transcribe_audio_chunked", transcribe)
+    monkeypatch.setattr(debug_tts.host_metrics, "read_memory_gb", lambda: (121.0, 80.0))
+    store = FakeSettingsStore()
+    app = FastAPI()
+    app.include_router(debug_tts.router, prefix="/api")
+    app.state.brain_tts_base_url = "http://tts-stt:8801"
+    app.state.session_maker = object()
+    app.state.settings_store = store
+    app.dependency_overrides[current_debug_principal] = lambda: PRINCIPAL
+    app.dependency_overrides[get_settings] = lambda: SimpleNamespace(
+        stt_url="http://tts-stt:8801/v1", stt_timeout=60.0
+    )
+    with TestClient(app) as test_client:
+        yield test_client, speech, store
+
+
+def test_the_probe_renders_through_tts_and_reports_what_it_cost(rig: Any) -> None:
+    client, speech, _ = rig
+    resp = client.post(
+        "/api/debug/tts/probe",
+        json={"text": "Hello.", "voice": "qwen3-npu-ryan", "transcribe": True},
+    )
+    assert resp.status_code == 200, resp.text
+    out = resp.json()
+    (call,) = speech.calls
+    assert call.url.path == "/tts"
+    assert call.url.params["voice"] == "qwen3-npu-ryan" and call.url.params["lead"] == "0"
+    assert out["audio_s"] == 1.5
+    assert out["timing"]["engine"] == "qwen3-tts-npu" and out["timing"]["qwen_ms"] == "640"
+    assert out["free_before_gb"] == 41.0 and out["free_after_gb"] == 41.0
+    assert out["transcript"] == "Hello from the box."
+    assert out["wav_base64"] is None
+
+
+def test_a_failed_render_is_a_502(rig: Any) -> None:
+    client, speech, _ = rig
+    speech.status = 503
+    assert client.post("/api/debug/tts/probe", json={}).status_code == 502
+
+
+def test_voices_lists_what_tts_stt_offers_with_its_health(rig: Any) -> None:
+    client, _, _ = rig
+    out = client.get("/api/debug/tts/voices").json()
+    assert "qwen3-npu-ryan" in out["voices"]
+    assert out["health"]["qwen_tts"]["reachable"] is True
+
+
+def test_settings_switch_the_owners_voice_through_settings_own_checks(rig: Any) -> None:
+    client, _, store = rig
+    before = client.get("/api/debug/tts/settings").json()
+    assert before["brain_answer_voice"] == "kokoro-af_heart"
+    resp = client.put(
+        "/api/debug/tts/settings",
+        json={"brain_answer_voice": "qwen3-ryan", "brain_answer_pitch": -1.5},
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["brain_answer_voice"] == "qwen3-ryan"
+    assert resp.json()["brain_answer_pitch"] == -1.5
+    assert store.values["brain_answer_voice"] == "qwen3-ryan"
+    # Settings' own bounds hold here too.
+    bad = client.put("/api/debug/tts/settings", json={"brain_answer_pitch": 40})
+    assert bad.status_code == 422
+    assert (
+        client.put("/api/debug/tts/settings", json={"brain_answer_voice": "  "}).status_code == 422
+    )
+    typo = client.put("/api/debug/tts/settings", json={"brain_answer_speeed": 1.2})
+    assert typo.status_code == 422

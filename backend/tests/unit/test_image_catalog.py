@@ -18,10 +18,12 @@ def test_catalog_entries_are_well_formed() -> None:
     ids = [m.id for m in catalog.CATALOG]
     assert len(ids) == len(set(ids)), "catalog ids must be unique"
     for m in catalog.CATALOG:
-        assert m.kind in {"generate", "edit", "music"}
+        assert m.kind in {"generate", "edit", "music", "speech"}
         assert m.files, "a model must download at least one file"
-        assert m.steps > 0
-        assert m.backend in {"comfyui", "gufo"}
+        # A speech engine is served outside the render core and has no schedule.
+        assert m.steps > 0 or m.kind == "speech"
+        assert m.backend in {"comfyui", "gufo", "gufo-tts"}
+        assert (m.kind == "speech") == (m.backend == "gufo-tts")
         # Every file lands in a managed subdir: one ComfyUI reads, or a model folder inside the
         # nested one (Gufo's), which the sync walks recursively.
         for f in m.files:
@@ -199,6 +201,27 @@ def test_yue2_is_an_opt_in_gufo_model_in_gufos_layout() -> None:
         "config.json",
         "weights_manifest.json",
     }
+
+
+def test_qwen3_tts_is_an_opt_in_speech_model_in_gufos_layout() -> None:
+    """Opt-in, never offered to the render core, and laid out as `gufo serve tts` reads it: the
+    model folder with its speech tokenizer in a folder of its own, pinned to one revision."""
+    model = catalog.get("qwen3-tts-1.7b")
+    assert model is not None and model.kind == "speech" and model.backend == "gufo-tts"
+    assert not model.recommended and not model.workflow
+    folders = {f.dest_subdir for f in model.files}
+    assert folders == {catalog.QWEN3_TTS_DIR, f"{catalog.QWEN3_TTS_DIR}/speech_tokenizer"}
+    assert {f.revision for f in model.files} == {"0c0e3051f131929182e2c023b9537f8b1c68adfe"}
+    names = {f.dest_subdir: set() for f in model.files}
+    for f in model.files:
+        names[f.dest_subdir].add(Path(f.repo_path).name)
+    assert names[f"{catalog.QWEN3_TTS_DIR}/speech_tokenizer"] == {
+        "config.json",
+        "model.safetensors",
+    }
+    assert "model.safetensors" in names[catalog.QWEN3_TTS_DIR]
+    # No decoder folder: the music service's `vae/.revision` check never mistakes it for YuE2.
+    assert not any(d.endswith("/vae") for d in folders)
 
 
 def test_manifest_carries_the_fields_the_sync_reads() -> None:

@@ -511,8 +511,9 @@ interface ModelRowSpec {
   control: ReactNode;
 }
 
-function kindOf(m: ImageModelInfo): "image" | "music" {
-  return m.kind === "music" ? "music" : "image";
+function kindOf(m: ImageModelInfo): "image" | "music" | "speech" {
+  // Qwen3-TTS rides the image catalog's download and lists under Speech with dictation.
+  return m.kind === "music" ? "music" : m.kind === "speech" ? "speech" : "image";
 }
 
 // klein's generate and edit are one set of files used two ways: on the box each has its own

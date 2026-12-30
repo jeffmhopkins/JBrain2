@@ -1,0 +1,25 @@
+# Qwen3-TTS on Gufo's speech server, read-aloud's opt-in engine beside Kokoro (tts-stt calls it).
+# Two entries over the same CustomVoice weights: the GPU, and `--npu` (the XDNA NPU and four CPU
+# threads, the GPU left to the LLM). llama-swap runs one at a time, so a voice on the other
+# device swaps it, in about two seconds. A 10 min idle ttl returns the ~8 GB when read-aloud goes
+# quiet; Gufo's server has no idle unload of its own.
+# A start that is not ready in a minute is failing; tts-stt has long since spoken with Kokoro.
+healthCheckTimeout: 60
+models:
+  qwen3-tts:
+    cmd: >
+      gufo serve --host 127.0.0.1 --port ${PORT} tts
+      --model /models/gufo/Qwen3-TTS-12Hz-1.7B-CustomVoice
+      --served-model-name qwen3-tts
+    proxy: http://127.0.0.1:${PORT}
+    checkEndpoint: /ready
+    ttl: 600
+  qwen3-tts-npu:
+    cmd: >
+      gufo serve --host 127.0.0.1 --port ${PORT} tts
+      --model /models/gufo/Qwen3-TTS-12Hz-1.7B-CustomVoice
+      --served-model-name qwen3-tts-npu
+      --npu
+    proxy: http://127.0.0.1:${PORT}
+    checkEndpoint: /ready
+    ttl: 600

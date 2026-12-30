@@ -59,6 +59,8 @@ ONESHOT_SCRIPTS = [
     "image-models-sync.sh",
     # YuE2's music service step, run after that sync by the same two callers.
     "gufo-music-service.sh",
+    # Read-aloud's Qwen3-TTS service step, run after it by the same two callers.
+    "gufo-tts-service.sh",
 ]
 
 
@@ -1201,8 +1203,8 @@ def test_image_models_sync_remove_with_no_ids_stops_before_docker(
     assert "DOCKER-RAN" not in result.stdout + result.stderr
 
 
-def _run_music_service(root: Path) -> list[str]:
-    """Run gufo-music-service.sh in `root` with docker stubbed; return its argvs."""
+def _run_music_service(root: Path, script: str = "gufo-music-service.sh") -> list[str]:
+    """Run a gufo service script in `root` with docker stubbed; return its argvs."""
     bin_dir = root / "bin"
     bin_dir.mkdir(exist_ok=True)
     log = root / "docker.log"
@@ -1210,7 +1212,7 @@ def _run_music_service(root: Path) -> list[str]:
     docker.write_text(f'#!/bin/sh\necho "$*" >> {log}\n')
     docker.chmod(0o755)
     result = subprocess.run(
-        ["sh", str(DEPLOY / "gufo-music-service.sh")],
+        ["sh", str(DEPLOY / script)],
         cwd=root,
         env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"},
         capture_output=True,
@@ -1265,6 +1267,53 @@ def test_the_host_cli_reads_the_same_markers_for_the_music_profile() -> None:
     service = (DEPLOY / "gufo-music-service.sh").read_text()
     assert "comfyui-models/gufo/*/.revision" in service
     assert '"${marker%/.revision}/vae/.revision"' in service
+
+
+_TTS = "Qwen3-TTS-12Hz-1.7B-CustomVoice"
+
+
+def test_the_speech_service_is_built_and_up_once_its_model_is_whole(
+    tmp_path: Path,
+) -> None:
+    _mark(tmp_path, _TTS)
+    _mark(tmp_path, f"{_TTS}/speech_tokenizer")
+
+    assert _run_music_service(tmp_path, "gufo-tts-service.sh") == [
+        "compose --profile gufo-tts build gufo-tts",
+        "compose --profile gufo-tts up -d gufo-tts",
+    ]
+
+
+@pytest.mark.parametrize("whole", [[], [_TTS], [f"{_TTS}/speech_tokenizer"]])
+def test_the_speech_service_stays_off_for_a_half_done_download(
+    tmp_path: Path, whole: list[str]
+) -> None:
+    for name in whole:
+        _mark(tmp_path, name)
+
+    assert _run_music_service(tmp_path, "gufo-tts-service.sh") == [
+        "compose --profile gufo-tts rm -sf gufo-tts"
+    ]
+
+
+def test_the_speech_model_never_starts_the_music_service(tmp_path: Path) -> None:
+    """Both live under comfyui-models/gufo; only YuE2 has a `vae/` decoder."""
+    _mark(tmp_path, _TTS)
+    _mark(tmp_path, f"{_TTS}/speech_tokenizer")
+
+    assert _run_music_service(tmp_path) == [
+        "compose --profile gufo-music rm -sf gufo-music"
+    ]
+
+
+def test_the_host_cli_and_the_update_carry_the_speech_service() -> None:
+    jbrain = (DEPLOY / "jbrain").read_text()
+    assert f"comfyui-models/gufo/{_TTS}/speech_tokenizer/.revision" in jbrain
+    assert "PROFILE+=(--profile gufo-tts)" in jbrain
+    text = (DEPLOY / "update-inner.sh").read_text()
+    assert text.index("sh src/deploy/image-models-sync.sh") < text.index(
+        "sh src/deploy/gufo-tts-service.sh"
+    )
 
 
 def test_the_music_service_step_runs_outside_the_comfyui_gate() -> None:

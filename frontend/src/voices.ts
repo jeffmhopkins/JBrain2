@@ -1,5 +1,6 @@
-// The box's Kokoro voices (deploy/tts-stt/tts_server.py), named for people: shared by the
-// read-aloud picker in Settings and each GrowBot persona's voice picker.
+// The box's voices (deploy/tts-stt/tts_server.py), named for people: shared by the read-aloud
+// picker in Settings and each GrowBot persona's voice picker. Kokoro's are "kokoro-<voice>";
+// Qwen3-TTS's (the opt-in engine) are "qwen3-<speaker>" on the GPU, "qwen3-npu-<speaker>" on the NPU.
 
 /** What tts-stt renders when it is given no voice (its CURATED_KOKORO_VOICES[0]). */
 export const BOX_DEFAULT_VOICE = "kokoro-af_heart";
@@ -12,9 +13,42 @@ const KOKORO_ACCENT: Record<string, string> = {
   bm: "British M",
 };
 
+export const QWEN_PREFIX = "qwen3-";
+
+/** Each Qwen3-TTS speaker's native language: all of them speak English, the rest with an accent. */
+const QWEN_NATIVE: Record<string, string> = {
+  ryan: "English",
+  aiden: "English",
+  vivian: "Chinese",
+  serena: "Chinese",
+  uncle_fu: "Chinese",
+  dylan: "Chinese",
+  eric: "Chinese",
+  ono_anna: "Japanese",
+  sohee: "Korean",
+};
+
+export function isQwenVoice(id: string): boolean {
+  return id.startsWith(QWEN_PREFIX);
+}
+
+/** "qwen3-uncle_fu" -> "Uncle Fu · Chinese · GPU", "qwen3-npu-ryan" -> "Ryan · English · NPU". */
+function qwenLabel(id: string): string {
+  let code = id.slice(QWEN_PREFIX.length);
+  const npu = code.startsWith("npu-");
+  if (npu) code = code.slice("npu-".length);
+  const name = code
+    .split("_")
+    .map((w) => (w ? w.charAt(0).toUpperCase() + w.slice(1) : w))
+    .join(" ");
+  const native = QWEN_NATIVE[code];
+  return [name || id, native, npu ? "NPU" : "GPU"].filter(Boolean).join(" · ");
+}
+
 /** "kokoro-af_heart" -> "Heart · American F". An id without the accent prefix (a blend such
  *  as "kokoro-narrator") reads as "Kokoro · Narrator". */
 export function voiceLabel(id: string): string {
+  if (isQwenVoice(id)) return qwenLabel(id);
   const code = id.startsWith("kokoro-") ? id.slice("kokoro-".length) : id;
   const m = /^([ab][fm])_(.+)$/.exec(code);
   const raw = (m?.[2] ?? code).replace(/_/g, " ");

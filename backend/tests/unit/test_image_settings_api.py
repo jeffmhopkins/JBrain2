@@ -701,7 +701,8 @@ def test_every_model_can_be_switched(client: tuple[TestClient, FastAPI]) -> None
     image = test_client.put("/api/settings/image/models/flux2-klein-4b/switch", json={"on": False})
     assert image.status_code == 200 and image.json() == {"id": "flux2-klein-4b", "off": True}
     models = test_client.get("/api/settings/image").json()["models"]
-    assert all(m["switchable"] for m in models)
+    # A speech engine has no render switch: its voices are picked in Settings → Voice.
+    assert all(m["switchable"] == (m["kind"] != "speech") for m in models)
     assert next(m for m in models if m["id"] == "flux2-klein-4b")["off"] is True
 
 

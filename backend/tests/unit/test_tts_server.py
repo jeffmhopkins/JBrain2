@@ -9,6 +9,7 @@ trailing silence), and the engine-agnostic _speakable_text normalizer. Piper was
 Kokoro is the sole on-box engine, with the caller's device voice as the only fallback.
 """
 
+import http.client
 import importlib.util
 import io
 import json
@@ -1340,6 +1341,116 @@ def test_nemo_keeps_line_breaks(nemo: types.ModuleType) -> None:
     assert nemo._normalize_text("Port St. John\n\nIt was great.") == (
         "Port Saint John\n\nIt was great."
     )
+
+
+# --- Qwen3-TTS (the opt-in `gufo-tts` service) ---------------------------------------------
+
+
+def _qwen_wav_bytes(frames: int = 2400, rate: int = 24000) -> bytes:
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(b"\x01\x00" * frames)
+    return out.getvalue()
+
+
+class _FakeResp(io.BytesIO):
+    status = 200
+
+    def __enter__(self) -> "_FakeResp":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+
+def _fake_gufo_tts(
+    mod: types.ModuleType, monkeypatch: pytest.MonkeyPatch, *, up: bool = True, fail: bool = False
+) -> list[dict]:
+    """Point the server at a stand-in `gufo-tts`: /health answers `up`, and a speech request is
+    recorded and answered with a WAV, or refused when `fail`."""
+    calls: list[dict] = []
+
+    def urlopen(req, timeout=None):  # type: ignore[no-untyped-def]
+        if isinstance(req, str):
+            if not up:
+                raise OSError("connection refused")
+            assert req.endswith("/health")
+            return _FakeResp(b"OK")
+        calls.append({"url": req.full_url, "body": json.loads(req.data), "timeout": timeout})
+        if fail:
+            # Not an OSError: llama-swap cutting the body short on a swap.
+            raise http.client.IncompleteRead(b"RIFF")
+        return _FakeResp(_qwen_wav_bytes())
+
+    monkeypatch.setattr(mod, "QWEN_TTS_URL", "http://gufo-tts:8080")
+    monkeypatch.setattr(mod.urllib.request, "urlopen", urlopen)
+    mod._qwen_probe.update(at=0.0, up=False)
+    return calls
+
+
+def test_qwen_voices_are_listed_only_while_the_service_answers(
+    kokoro_server: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert not any(v.startswith("qwen3-") for v in kokoro_server.tts_voices())
+    _fake_gufo_tts(kokoro_server, monkeypatch, up=False)
+    assert kokoro_server.qwen_voices() == []
+    _fake_gufo_tts(kokoro_server, monkeypatch, up=True)
+    voices = kokoro_server.tts_voices()
+    assert voices[0] == "kokoro-af_heart", "Kokoro stays first, so the default never moves"
+    assert "qwen3-ryan" in voices and "qwen3-npu-ryan" in voices
+    assert len([v for v in voices if v.startswith("qwen3-")]) == 18
+
+
+@pytest.mark.parametrize(
+    ("voice", "model", "speaker"),
+    [("qwen3-ryan", "qwen3-tts", "ryan"), ("qwen3-npu-ono_anna", "qwen3-tts-npu", "ono_anna")],
+)
+def test_a_qwen_voice_renders_through_gufo_tts_with_the_cleaned_text(
+    kokoro_server: types.ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    voice: str,
+    model: str,
+    speaker: str,
+) -> None:
+    calls = _fake_gufo_tts(kokoro_server, monkeypatch)
+    wav = kokoro_server.tts_wav("It is 94 °F in Cocoa, FL.", voice, lead_ms=0, trail_ms=0)
+    assert wav is not None and _wav_frames(wav) == 2400
+    (call,) = calls
+    assert call["url"] == f"http://gufo-tts:8080/upstream/{model}/v1/audio/speech"
+    assert call["body"]["model"] == model and call["body"]["voice"] == speaker
+    assert call["body"]["response_format"] == "wav"
+    assert "Florida" in call["body"]["input"] and "°" not in call["body"]["input"]
+    assert _FakeKokoro.last_create == {}, "Kokoro never ran"
+    assert f"engine={model}" in kokoro_server._timing_header()
+
+
+def test_a_failed_qwen_render_speaks_with_kokoro_instead(
+    kokoro_server: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _fake_gufo_tts(kokoro_server, monkeypatch, fail=True)
+    wav = kokoro_server.tts_wav("Hello there.", "qwen3-aiden")
+    assert wav is not None and len(calls) == 1
+    assert _FakeKokoro.last_create["voice"] == "af_heart"
+    header = kokoro_server._timing_header()
+    assert "engine=kokoro" in header and "fallback=qwen3-aiden" in header
+
+
+def test_an_unknown_qwen_speaker_never_reaches_the_service(
+    kokoro_server: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _fake_gufo_tts(kokoro_server, monkeypatch)
+    assert kokoro_server.tts_wav("Hello.", "qwen3-nobody") is not None
+    assert calls == [] and _FakeKokoro.last_create["voice"] == "af_heart"
+
+
+def test_health_reports_whether_qwen_tts_answers(
+    kokoro_server: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fake_gufo_tts(kokoro_server, monkeypatch, up=True)
+    assert kokoro_server.tts_health()["qwen_tts"] == {"configured": True, "reachable": True}
 
 
 # --- Cutout: BiRefNet-lite for painted puppets --------------------------------------------

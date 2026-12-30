@@ -1,4 +1,5 @@
-# YuE2 music on Gufo (docs/plans/YUE2_MUSIC_PLAN.md Y0): Gufo's STOCK runtime image, pinned by
+# YuE2 music on Gufo (docs/plans/YUE2_MUSIC_PLAN.md Y0), and Qwen3-TTS for read-aloud (the
+# `gufo-tts` service, deploy/gufo-tts): Gufo's STOCK runtime image, pinned by
 # digest, with llama-swap in front so `gufo serve audio-generation` runs only while a song is
 # asked for. Gufo's media server loads its weights at start and has no idle unload, and only a
 # process exit returns its memory and GPU queues, so llama-swap starts the process on the first
@@ -23,6 +24,8 @@ RUN CGO_ENABLED=0 GOBIN=/out go install "github.com/mostlygeek/llama-swap@${LLAM
 FROM ${GUFO_MUSIC_RUNTIME_IMAGE}
 COPY --from=swap /out/llama-swap /usr/local/bin/llama-swap
 COPY deploy/gufo-music/llama-swap.yaml /etc/gufo-music/llama-swap.yaml
+# The read-aloud speech service (`gufo-tts`) runs this same image with its own config.
+COPY deploy/gufo-tts/llama-swap.yaml /etc/gufo-tts/llama-swap.yaml
 # The toolbox image is Nix-built: bash is certain, /bin/sh is not.
 SHELL ["/bin/bash", "-c"]
 # The first LD_LIBRARY_PATH entry of the `gufo` wrapper is the ROCr Gufo patched; it must hold

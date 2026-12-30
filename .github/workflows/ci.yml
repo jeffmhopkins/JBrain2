@@ -140,6 +140,8 @@ jobs:
               # and its llama-swap config.
               - 'deploy/gufo-music/**'
               - 'deploy/Dockerfile.gufo-music'
+              # Read-aloud's Qwen3-TTS service on the same image: test_speech_compose.py.
+              - 'deploy/gufo-tts/**'
               # The two /internal callers (S2.2): test_internal_callers_deploy.py loads the
               # wall's serve.py by path and runs mosquitto's entrypoint.sh under sh, so a
               # change to either half of the token handshake runs the test that pins it.
@@ -181,6 +183,7 @@ jobs:
               - '.github/workflows/ci.yml'
             gufo_music:
               - 'deploy/gufo-music/**'
+              - 'deploy/gufo-tts/**'
               - 'deploy/Dockerfile.gufo-music'
               - '.github/workflows/ci.yml'
             supervisor:
@@ -243,6 +246,7 @@ jobs:
               # runs both under sh, and the host CLI's profile rule beside them.
               - 'deploy/image-models-sync.sh'
               - 'deploy/gufo-music-service.sh'
+              - 'deploy/gufo-tts-service.sh'
               - 'deploy/jbrain'
               - '.github/workflows/ci.yml'
             jlaunch:
@@ -804,6 +808,14 @@ jobs:
         run: |
           set -euo pipefail
           docker run --rm --entrypoint llama-swap jbrain2-gufo-music:ci --version
+      - name: Check the image's Gufo serves Qwen3-TTS on the NPU
+        # The gufo-tts service's two llama-swap entries need `serve tts` and its `--npu`
+        # option in this pinned runtime; the help needs no GPU.
+        run: |
+          set -euo pipefail
+          docker run --rm --entrypoint gufo jbrain2-gufo-music:ci serve tts --help 2>&1 \
+            | tee /tmp/tts-help.txt
+          grep -q -- '--npu' /tmp/tts-help.txt
 
   # Documentation freshness — enforces docs/DOC_LIFECYCLE.md: no stale migration
   # counters in prose, no shipped plan still labeled active, every doc carries a
