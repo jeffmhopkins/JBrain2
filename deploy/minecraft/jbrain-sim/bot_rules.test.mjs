@@ -248,6 +248,10 @@ test("the ticking area moves once the bot is within a chunk of its edge", () => 
   assert.equal(r.areaNeedsMove({ x: 0, z: 0, dim: "a" }, { x: 0, z: 0, dim: "b" }), true);
   assert.equal(r.areaAdd({ x: 1.7, y: 64.2, z: -3.5 }), "tickingarea add circle 1 64 -4 4 jb_bot");
   assert.equal(r.areaRemove(), "tickingarea remove jb_bot");
+  assert.equal(r.areaAdd({ x: 0, y: 0, z: 0 }, "jb_bot_b"), "tickingarea add circle 0 0 0 4 jb_bot_b");
+  assert.equal(r.areaNext(undefined), "jb_bot");
+  assert.equal(r.areaNext({ name: "jb_bot" }), "jb_bot_b");
+  assert.equal(r.areaNext({ name: "jb_bot_b" }), "jb_bot");
 });
 
 test("collect takes natural blocks only, with a tool that gets the drop", () => {

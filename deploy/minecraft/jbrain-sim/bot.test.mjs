@@ -56,7 +56,11 @@ test("spawn makes one survival JB-Bot, records its id, tells the stable pack, an
   assert.equal(world.getDynamicProperty("jb:bot:id"), bot.id);
   assert.deepEqual(last(), { ev: "bot", id: "s", status: "done", entity: bot.id, at: { x: 0, y: 64, z: 0 }, restored: 0 });
   assert.deepEqual(bodies, [{ message: JSON.stringify({ entity: bot.id }), source: "Server" }]);
-  assert.deepEqual(sim.overworld.commands, ["tickingarea remove jb_bot", "tickingarea add circle 0 64 0 4 jb_bot"]);
+  // A last body's areas cleared, then its own a tick on (the game won't re-add a name the
+  // same tick it removes it).
+  assert.deepEqual(sim.overworld.commands, ["tickingarea remove jb_bot", "tickingarea remove jb_bot_b"]);
+  loops(1);
+  assert.deepEqual(sim.overworld.commands.slice(2), ["tickingarea add circle 0 64 0 4 jb_bot"]);
   send({ op: "spawn", id: "s2" });
   assert.equal(gametest.spawned.length, 1);
   assert.deepEqual(last(), { ev: "bot", id: "s2", status: "failed", why: "already spawned" });
@@ -64,14 +68,34 @@ test("spawn makes one survival JB-Bot, records its id, tells the stable pack, an
 
 test("the ticking area follows the bot once it nears the edge, and goes with a despawn", () => {
   const bot = spawn();
+  loops(1);
   bot.location = { x: 40, y: 64, z: 0 };
   loops(1);
-  assert.equal(sim.overworld.commands.length, 2);
+  assert.equal(sim.overworld.commands.length, 3);
+  // Moved: the next added under the other name before the last goes, so it always has one.
   bot.location = { x: 50, y: 70, z: 0 };
   loops(1);
-  assert.deepEqual(sim.overworld.commands.slice(2), ["tickingarea remove jb_bot", "tickingarea add circle 50 70 0 4 jb_bot"]);
+  assert.deepEqual(sim.overworld.commands.slice(3), ["tickingarea add circle 50 70 0 4 jb_bot_b", "tickingarea remove jb_bot"]);
+  bot.location = { x: 100, y: 70, z: 0 };
+  loops(1);
+  assert.deepEqual(sim.overworld.commands.slice(5), ["tickingarea add circle 100 70 0 4 jb_bot", "tickingarea remove jb_bot_b"]);
+  assert.equal([...sim.areas.values()].filter((a) => a.live).length, 1);
   send({ op: "despawn", id: "d" });
   assert.equal(sim.overworld.commands.at(-1), "tickingarea remove jb_bot");
+  assert.equal([...sim.areas.values()].filter((a) => a.live).length, 0);
+});
+
+test("a ticking area the game refuses is tried again a while on, not every tick", () => {
+  const bot = spawn();
+  sim.areasMax = 0;
+  loops(5);
+  const adds = () => sim.overworld.commands.filter((c) => c.startsWith("tickingarea add")).length;
+  assert.equal(adds(), 1);
+  sim.areasMax = 10;
+  loops(120);
+  assert.equal(adds(), 2);
+  assert.equal([...sim.areas.values()].filter((a) => a.live).length, 1);
+  assert.ok(bot);
 });
 
 test("despawn keeps the inventory, and the next spawn puts it back", () => {
@@ -976,11 +1000,13 @@ test("unreadable hunger reads as null, and the reflex says once that it is off",
 
 test("a body that went away some other way takes its ticking area with it", () => {
   const bot = spawn();
+  loops(1);
   bot.isValid = false;
   loops(1);
   assert.equal(sim.overworld.commands.at(-1), "tickingarea remove jb_bot");
   loops(2);
-  assert.equal(sim.overworld.commands.filter((c) => c.startsWith("tickingarea remove")).length, 2);
+  // The spawn's two clears and this one: never again once it's gone.
+  assert.equal(sim.overworld.commands.filter((c) => c.startsWith("tickingarea remove")).length, 3);
 });
 
 test("a collect's chain stays within range of where it began and inside the protected window", () => {
