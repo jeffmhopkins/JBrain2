@@ -511,7 +511,8 @@ class ChatWidget(Base):
     proposed_files: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB, nullable=True)
     # A standing schedule (0432, WIDGET_HELPERS_PLAN.md §2): when the lane next runs it, and
     # how many scheduled runs in a row failed.
-    schedule: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    # SQL NULL, not JSON null, when cleared: the shape CHECK admits only an object or NULL.
+    schedule: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     schedule_failures: Mapped[int] = mapped_column(SmallInteger, default=0, server_default="0")
     # The library item it was added from (0408), for the library's "used in N chats"; a

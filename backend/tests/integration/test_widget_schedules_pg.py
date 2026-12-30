@@ -92,11 +92,12 @@ async def test_a_claim_moves_each_next_run_on_and_a_second_claim_takes_none(
     # Not yet due: nothing.
     early = await repo.claim_scheduled(owner, now=due_at - timedelta(seconds=1), limit=5)
     assert not [w for w, _ in early if w.id in mine]
-    # A day later: each due one is claimed with the slot it was due for, and moved on from now.
+    # A day later: each due one is claimed with the latest slot already passed (a day's missed
+    # slot is not run in turn), and moved on from now.
     later = due_at + timedelta(days=1, hours=1)
     got = await repo.claim_scheduled(owner, now=later, limit=5, skip=frozenset({two.id}))
     claimed = [(w, due) for w, due in got if w.id in mine]
-    assert [(w.id, due) for w, due in claimed] == [(one.id, due_at)]
+    assert [(w.id, due) for w, due in claimed] == [(one.id, due_at + timedelta(days=1))]
     moved = await repo.get(ctx, session_id, one.id)
     assert moved is not None and moved.next_run_at == WEEKDAYS_7.next_after(later)
     again = await repo.claim_scheduled(owner, now=later, limit=5, skip=frozenset({two.id}))
