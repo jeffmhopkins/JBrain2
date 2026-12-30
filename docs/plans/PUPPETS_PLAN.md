@@ -182,7 +182,9 @@ mouths ("maybe add a full cartoon style too"); and Felt, a foam-and-fleece TV ha
 whose hinged jaw has only a nearly shut and a modest open mouth ("muppets should have more
 limited mouth", "an almost closed for this like s f w"), the driver sending an f or a w to the
 nearly shut one. A photo can stand in for the words: one edit turns whoever is in it into the
-look, kept recognizable ("Can a puppet take a picture reference?"). A puppet's voice is picked
+look, kept recognizable ("Can a puppet take a picture reference?"), set first on a square
+plain border with room around it so a close-up keeps its whole head and beard ("Stayed too
+zoomed in"). A puppet's voice is picked
 from the roster (`PATCH voice`). A painted puppet is changed from its own pictures, read back
 out of its rig (`puppet_picture.repaint`), each change saved as a new draft so the one before
 is kept as a version: typed words edit the face and paint it through again; one mouth is

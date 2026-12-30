@@ -886,8 +886,15 @@ async def test_a_photo_is_turned_into_the_puppet_by_an_edit() -> None:
     (first, *_rest) = render.calls
     assert first[0] == "edit" and first[1]["prompt"].startswith(pp.PHOTO.split("{")[0])
     assert pp.STYLE in first[1]["prompt"] and "It is" not in first[1]["prompt"]
+    assert pp.PHOTO_FRAMING in first[1]["prompt"] and pp.FRAMING not in first[1]["prompt"]
     with Image.open(io.BytesIO(first[1]["source_bytes"])) as sent:
-        assert max(sent.size) == pp.PHOTO_SIDE and sent.format == "PNG"
+        assert sent.size == (pp.PHOTO_SIDE, pp.PHOTO_SIDE) and sent.format == "PNG"
+        framed = sent.convert("RGB")
+    # A close-up is set whole on a border with room all around, so its edges are never cut.
+    assert framed.getpixel((5, 5)) == pp.PHOTO_BORDER
+    assert framed.getpixel((5, pp.PHOTO_SIDE // 2)) == pp.PHOTO_BORDER
+    assert framed.getpixel((pp.PHOTO_SIDE // 2, 5)) == pp.PHOTO_BORDER
+    assert framed.getpixel((pp.PHOTO_SIDE // 2, pp.PHOTO_SIDE // 2)) == (40, 80, 120)
     assert got.name == "Photo puppet" and said[0] == "Turning the photo into the puppet…\n"
     named = await pp.paint(_Render(), _Vision(), "my uncle", say=_quiet, photo=_png(sideways))  # type: ignore[arg-type]
     assert named.name == "My uncle"
@@ -905,6 +912,34 @@ async def test_a_photo_is_turned_into_the_puppet_by_an_edit() -> None:
 def test_a_photo_that_cant_be_read_is_a_sentence(raw: bytes, words: str) -> None:
     with pytest.raises(pp.PaintError, match=words):
         pp.photo_source(raw)
+
+
+def test_a_close_up_selfie_is_set_whole_with_room_around_it() -> None:
+    # A portrait selfie, the shape that came back with its head and beard cut square.
+    with Image.open(
+        io.BytesIO(pp.photo_source(_png(Image.new("RGB", (900, 1600), (200, 30, 30)))))
+    ) as sent:
+        framed = sent.convert("RGB")
+    assert framed.size == (pp.PHOTO_SIDE, pp.PHOTO_SIDE)
+    column = [framed.getpixel((pp.PHOTO_SIDE // 2, y)) for y in range(pp.PHOTO_SIDE)]
+    tall = sum(1 for px in column if px != pp.PHOTO_BORDER)
+    # Resampling softens a few pixels at each edge.
+    assert abs(tall - pp.PHOTO_SIDE / pp.PHOTO_ROOM) <= 8
+    assert column[0] == column[-1] == pp.PHOTO_BORDER
+
+
+def test_a_photo_is_turned_upright_as_the_camera_held_it() -> None:
+    # Stored sideways with an Orientation=6 tag: shown upright, it is tall.
+    stored = Image.new("RGB", (1600, 900), (30, 200, 30))
+    exif = stored.getexif()
+    exif[0x0112] = 6
+    raw = io.BytesIO()
+    stored.save(raw, format="JPEG", exif=exif)
+    with Image.open(io.BytesIO(pp.photo_source(raw.getvalue()))) as sent:
+        framed = sent.convert("RGB")
+    middle = pp.PHOTO_SIDE // 2
+    assert framed.getpixel((middle, 120)) != pp.PHOTO_BORDER
+    assert framed.getpixel((150, middle)) == pp.PHOTO_BORDER
 
 
 async def test_paint_needs_words_or_a_photo() -> None:
