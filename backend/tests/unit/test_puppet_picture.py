@@ -603,3 +603,33 @@ def test_no_cut_when_it_would_not_leave_a_character() -> None:
     ImageDraw.Draw(big).rectangle((0, 0, pp.SIDE, pp.SIDE), fill=(120, 70, 40))
     ImageDraw.Draw(big).rectangle((0, 0, 160, 60), fill=(200, 200, 205))
     assert pp.outline(big) is None
+
+
+@pytest.mark.parametrize(
+    ("screen", "spill", "fixed"),
+    [
+        ((20, 220, 40), (150, 200, 140), (150, 150, 140)),
+        ((230, 20, 220), (200, 120, 190), (130, 120, 120)),
+    ],
+)
+def test_the_screen_s_color_is_taken_out_of_the_rim_only(
+    screen: tuple[int, int, int], spill: tuple[int, int, int], fixed: tuple[int, int, int]
+) -> None:
+    face = Image.new("RGB", (pp.SIDE, pp.SIDE), screen)
+    draw = ImageDraw.Draw(face)
+    draw.ellipse((120, 60, 392, 560), fill=spill)
+    draw.ellipse((140, 80, 372, 540), fill=(150, 150, 140))
+    draw.rectangle((250, 300, 262, 312), fill=spill)  # the same tint, far from the edge
+    out = pp.despill(face)
+    assert out.getpixel((121, 310)) == fixed and out.getpixel((256, 306)) == spill
+
+
+def test_a_dull_backdrop_or_none_casts_no_color() -> None:
+    gray = Image.new("RGB", (pp.SIDE, pp.SIDE), (200, 200, 205))
+    ImageDraw.Draw(gray).ellipse((120, 60, 392, 560), fill=(180, 90, 60))
+    assert pp.despill(gray) is gray
+    flat = Image.new("RGB", (pp.SIDE, pp.SIDE), (40, 160, 60))
+    # Edges that don't agree on a backdrop: half red, half blue.
+    busy = Image.new("RGB", (pp.SIDE, pp.SIDE), (255, 0, 0))
+    ImageDraw.Draw(busy).rectangle((pp.SIDE // 2, 0, pp.SIDE, pp.SIDE), fill=(0, 0, 255))
+    assert pp.despill(busy) is busy and pp.despill(flat).getpixel((5, 5)) == (40, 60, 60)

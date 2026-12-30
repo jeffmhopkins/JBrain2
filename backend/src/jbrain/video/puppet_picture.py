@@ -134,6 +134,8 @@ CUT_FAR = 90
 # no holes: inside the outline, gray or white is as likely the character as the backdrop.
 CUT_FAR_DULL = 60
 CUT_DULL = 80
+# How far into the character the rim the screen colored reaches, in pixels across.
+DESPILL_REACH = 21
 CUT_SHARE = (0.15, 0.92)
 CUT_SMOOTH = 9
 CUT_INSET = 3.0
@@ -412,9 +414,9 @@ def _cut(img: Image.Image, box: Box, ident: str) -> str:
     )
 
 
-def outline(face: Image.Image) -> str | None:
-    """The character's outline as path data in rig units, row by row the span between its
-    first and last pixel that isn't backdrop; None when the cut would not leave a character."""
+def _backdrop(face: Image.Image) -> tuple[list[list[bool]], tuple[int, int, int], int] | None:
+    """Which CUT_GRID cells are backdrop, the backdrop's color and how far the fill reached
+    from it; None when the edges don't agree on a backdrop."""
     small = face.convert("RGB").resize((CUT_GRID, CUT_GRID), Image.Resampling.BILINEAR)
     n = CUT_GRID
     raw = small.filter(ImageFilter.MedianFilter(3)).tobytes()
@@ -448,6 +450,17 @@ def outline(face: Image.Image) -> str | None:
                 if _near(here, there, CUT_STEP) and _near(there, seed, far):
                     backdrop[ny][nx] = True
                     queue.append((nx, ny))
+    return backdrop, seed, far
+
+
+def outline(face: Image.Image) -> str | None:
+    """The character's outline as path data in rig units, row by row the span between its
+    first and last pixel that isn't backdrop; None when the cut would not leave a character."""
+    found = _backdrop(face)
+    if found is None:
+        return None
+    backdrop, _seed, far = found
+    n = CUT_GRID
     # One span a row, first kept cell to last, so the outline is one shape that smooths; the
     # backdrop that still lies inside it (beside a neck, under an arm) is cut back out below.
     spans = []
@@ -517,6 +530,34 @@ def _smooth(xs: list[int]) -> list[float]:
         near = mid[max(0, i - half) : i + half + 1]
         means.append(sum(near) / len(near))
     return means
+
+
+def despill(face: Image.Image) -> Image.Image:
+    """The face with the screen's color taken out of the pixels around its edge. A screen
+    lights the character's rim with its own color, and the soft cut showed that rim as a
+    glow (owner, 2026-12-30: "getting green fringe now"). Only the rim is touched, so a green
+    coat away from the edge keeps its green; a dull backdrop casts no color and is left."""
+    found = _backdrop(face)
+    if found is None or found[2] != CUT_FAR:
+        return face
+    backdrop, seed, _far = found
+    grid = Image.new("L", (CUT_GRID, CUT_GRID), 0)
+    grid.putdata([255 if cell else 0 for row in backdrop for cell in row])
+    # Feathered, so a green or pink coat shows no seam where the rim's change stops.
+    rim = (
+        grid.resize((SIDE, SIDE), Image.Resampling.NEAREST)
+        .filter(ImageFilter.MaxFilter(DESPILL_REACH))
+        .filter(ImageFilter.GaussianBlur(3))
+    )
+    r, g, b = face.convert("RGB").split()
+    if seed[1] >= max(seed[0], seed[2]):
+        # A green screen: green held to the stronger of red and blue.
+        g = ImageChops.darker(g, ImageChops.lighter(r, b))
+    else:
+        # A magenta screen: red and blue brought down together to green's level.
+        over = ImageChops.subtract(ImageChops.darker(r, b), g)
+        r, b = ImageChops.subtract(r, over), ImageChops.subtract(b, over)
+    return Image.composite(Image.merge("RGB", (r, g, b)), face.convert("RGB"), rim)
 
 
 def _near(a: tuple[int, ...], b: tuple[int, ...], limit: int) -> bool:
@@ -715,7 +756,10 @@ async def paint(
     if not shapes:
         raise PaintError("The image model didn't open the mouth in any of its edits; try again.")
     try:
-        rig = build_rig(face, eyes_patch(face, blink, eyes), eyes, area, shapes, outline(face))
+        # The despilled face is only the picture shown; every comparison above used the face
+        # as the edits saw it, so a changed rim is never read as a moved eye or mouth.
+        shown = despill(face)
+        rig = build_rig(shown, eyes_patch(shown, blink, eyes), eyes, area, shapes, outline(face))
     except puppets.RigError as exc:
         raise PaintError(f"The painting could not be made into a puppet: {exc}") from None
     return puppets.Puppet(

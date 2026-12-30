@@ -161,7 +161,8 @@ it. The painting is moved onto a flat green screen by its own edit (magenta for 
 character), so the screen never recolors the character. The screen is filled from the edges
 on a 256-px copy, and the outline that leaves is smoothed (a median drops notches, a mean
 rounds steps). Backdrop left inside it, beside a neck, is cut back out as even-odd holes, and
-the rig masks its pictures with that outline through a small blur, so the edge is soft. There
+the rig masks its pictures with that outline through a small blur, so the edge is soft. The screen's
+color is taken out of the pixels around the edge (despill), so the rim it lights doesn't glow. There
 is no cut when what's left isn't a character's share of the picture. Each edit is also looked
 over by the vision model against the face (owner, 2026-12-30: a mouth edit gave a clean-shaven
 man a mustache). One that changed more than its mouth or eyelids is painted once more with
