@@ -191,9 +191,13 @@ class Textures:
             self._run()
 
     def start(self, force: bool = False) -> dict[str, Any]:
-        if self._claim(force):
+        claimed = self._claim(force)
+        # Read before the thread starts: a fast fetch could finish first and answer "ok"
+        # to the caller that asked for it (a CI race, 2026-12-30).
+        got = self.status()
+        if claimed:
             threading.Thread(target=self._run, name="textures", daemon=True).start()
-        return self.status()
+        return got
 
     def _claim(self, force: bool) -> bool:
         with self._flag:

@@ -136,6 +136,14 @@ export class SimulatedPlayer extends Player {
   useItemInSlotOnBlock(slot, loc, face) {
     const it = this.inventory.getItem(slot);
     this.uses.push({ slot, loc: { ...loc }, face });
+    // On a side face, against a solid block: placed in the spot that face looks at.
+    const SIDES = { North: [0, 0, -1], South: [0, 0, 1], East: [1, 0, 0], West: [-1, 0, 0] };
+    if (it && SIDES[face]) {
+      const [dx, dy, dz] = SIDES[face];
+      this.dimension.setBlockAt({ x: loc.x + dx, y: loc.y + dy, z: loc.z + dz }, it.typeId);
+      this.useOne(slot, it);
+      return true;
+    }
     if (!it || face !== "Up") return false;
     // A replaceable block clicked is replaced in place, as the game does for a player.
     const clicked = this.dimension.getBlock(loc)?.typeId?.replace(/^minecraft:/, "");

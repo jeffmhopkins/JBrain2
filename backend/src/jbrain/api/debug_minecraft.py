@@ -439,6 +439,7 @@ BotVerb = Literal[
     "shear",
     "mine_to",
     "leave_mine",
+    "hole_up",
 ]
 _VERB_ID = mc_bot.VERB_ID
 BOT_WAIT_MAX_S = mc_bot.WAIT_MAX_S

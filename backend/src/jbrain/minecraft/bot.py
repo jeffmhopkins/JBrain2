@@ -210,7 +210,7 @@ async def send_verb(
 ) -> dict[str, Any]:
     """Send one verb as the debug route and the bot's tools both do: `go_to {place, by?}`
     becomes the saved place's coordinates, and a `collect`, `place`, `strip_mine`,
-    `mine_to` or `shear` sends the protected points first (a `go_to` tries to, for its
+    `mine_to`, `shear` or `hole_up` sends the protected points first (a `go_to` tries to, for its
     climbs). Answers the wrapper's id and the pack's first answer. 404/409/422 for a place
     that can't be named, and the wrapper's own refusals pass through."""
     args = dict(args)
@@ -225,7 +225,7 @@ async def send_verb(
             raise HTTPException(404, str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
-    if verb in ("collect", "place", "strip_mine", "mine_to", "shear"):
+    if verb in ("collect", "place", "strip_mine", "mine_to", "shear", "hole_up"):
         await send_protected(settings, maker, folder)
     elif verb == "go_to":
         # A trip digs a step into a face it can't jump only where the points were sent.

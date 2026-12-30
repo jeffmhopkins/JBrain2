@@ -25,6 +25,8 @@ let bot;
 let task;
 // The way out of the last mine cut short, for leave_mine: { spots, dim }.
 let wayOut;
+// The hole the bot is in for the night, once it's down it: { plan, dim }.
+let hole;
 let died;
 let area;
 let lastSay;
@@ -672,6 +674,172 @@ const leaveMineTask = (b, tick) => {
     },
     cancel(b) {
       b.stopMoving();
+    },
+  };
+};
+
+/** hole_up: the night in a hole (§B2b, bot_rules holePlan): digs the shaft, drops in,
+ * covers it, waits for the sun, and climbs out by a stair to one side. Sent again while
+ * in its hole (a reflex cut in), it carries on from where it is. */
+const holeUpTask = (b, tick) => {
+  // Every answer says whether the bot is down a hole: the routine sends this until not.
+  const no = (k, why) => ({ [k]: why, extra: { hole: Boolean(hole) } });
+  if (!protect.loaded || tick - protect.loadedAt > R.PROTECT_FRESH_TICKS) {
+    return no("refuse", "the protected points weren't sent for this hole");
+  }
+  const idAt = (l) => b.dimension.getBlock(l)?.typeId;
+  const p = b.location;
+  const feet = { x: Math.floor(p.x), y: Math.floor(p.y + 0.01), z: Math.floor(p.z) };
+  const same = (a, c) => a.x === c.x && a.y === c.y && a.z === c.z;
+  let plan;
+  let phase;
+  let j = 0;
+  // Anywhere down its shaft (a cut mid-dig), at its bottom, or on its stair out.
+  const inShaft = (pl) => feet.x === pl.bottom.x && feet.z === pl.bottom.z && feet.y > pl.bottom.y && feet.y <= pl.cover.y + 1;
+  if (hole && hole.dim === b.dimension.id && (inShaft(hole.plan) || [hole.plan.bottom, ...hole.plan.out.steps].some((s) => same(s, feet)))) {
+    plan = hole.plan;
+    if (inShaft(plan)) phase = "dig";
+    else if (!same(plan.bottom, feet)) {
+      phase = "out";
+      j = plan.out.steps.findIndex((s) => same(s, feet)) + 1;
+    } else phase = R.passable(idAt(plan.cover)) ? "cover" : "wait";
+  } else {
+    // Out of the last hole some other way (a walk, a flee): its record is no use.
+    hole = undefined;
+    plan = R.holePlan(p, idAt);
+    if (plan.refuse) return no("refuse", plan.refuse);
+    // The shaft's own dirt or stone, once dug, is a cover too.
+    const plain = (id) => R.FILL.has(String(id).replace(/^minecraft:/, "")) || /grass_block$/.test(String(id));
+    if (!slots(b).some((it) => plain(it.typeId)) && !plan.shaft.some((l) => plain(idAt(l)))) {
+      return no("fail", "needs a plain block (cobblestone, dirt) to cover the hole with");
+    }
+    for (const l of [...plan.shaft, ...plan.out.dig]) {
+      const why = R.passable(idAt(l)) ? null : mineBlocked(b, l);
+      if (why) return no("refuse", why);
+    }
+    phase = "dig";
+    // Kept from the first block dug: a cut mid-dig leaves the bot in a pit only this plan
+    // gets it out of, as a new one from down there finds no side open.
+    hole = { plan, dim: b.dimension.id };
+  }
+  // Still on the ground over the shaft's top when the dig ends: not down a hole, so the
+  // routine goes back to the bed rather than send this again to fail the same way.
+  const unstarted = (b) => {
+    if (s.phase !== "dig" && s.phase !== "sink") return;
+    if (Math.floor(b.location.y + 0.01) > plan.cover.y) hole = undefined;
+  };
+  const deadline = tick + R.HOLE_MAX_TICKS + R.homeTicks(8);
+  const s = { phase, tried: false, waitUntil: tick + R.HOLE_MAX_TICKS };
+  let cur = null;
+  let since = tick;
+  let moveAt = tick;
+  // Digs the next solid block of `list`: true once they're all open, a why if one won't go.
+  const dig = (b, list, tick) => {
+    if (cur) {
+      if (!R.passable(idAt(cur))) {
+        if (tick - since < R.BREAK_MAX_TICKS) return false;
+        return "a block wouldn't break";
+      }
+      tookBlock(b, cur, tick);
+      cur = null;
+    }
+    const next = list.find((l) => !R.passable(idAt(l)));
+    if (!next) return true;
+    // Its own cover is any plain block, cobblestone too, which a mine wouldn't dig.
+    const why = same(next, plan.cover) ? null : mineBlocked(b, next);
+    if (why) return why;
+    toHotbar(b, R.bestTool(String(idAt(next)).replace(/^minecraft:/, ""), slots(b)).slot ?? -1);
+    b.lookAtBlock?.(next);
+    b.breakBlock(next);
+    cur = next;
+    since = tick;
+    return false;
+  };
+  const stepTo = (b, to, tick) => {
+    const q = b.location;
+    if (Math.abs(q.x - (to.x + 0.5)) < 0.4 && Math.abs(q.z - (to.z + 0.5)) < 0.4 && Math.abs(q.y - to.y) < 0.6) return "there";
+    if (tick - moveAt > R.STRIP_MOVE_TICKS) return "stuck";
+    b.moveToLocation({ x: to.x + 0.5, y: to.y, z: to.z + 0.5 }, { faceTarget: true });
+    if (to.y > Math.floor(q.y) && tick - moveAt > R.JUMP_STALL_TICKS / 2) b.jump();
+    return null;
+  };
+  const steps = {
+    dig(b, tick) {
+      const r = dig(b, plan.shaft, tick);
+      if (typeof r === "string") return ["failed", { why: r }];
+      if (r) {
+        s.phase = "sink";
+        moveAt = tick;
+      }
+      return null;
+    },
+    sink(b, tick) {
+      const r = stepTo(b, plan.bottom, tick);
+      if (r === "stuck") return ["failed", { why: "couldn't get down the hole" }];
+      if (r === "there") s.phase = "cover";
+      return null;
+    },
+    cover(b, tick) {
+      if (!R.passable(idAt(plan.cover))) {
+        s.phase = "wait";
+        return null;
+      }
+      if (tick - since > R.HOLE_COVER_TICKS && s.tried) return ["failed", { why: "couldn't cover the hole" }];
+      if (s.tried) return null;
+      const fill = slots(b).find((it) => R.FILL.has(it.typeId.replace(/^minecraft:/, "")));
+      if (!fill) return ["failed", { why: "no plain block to cover the hole with" }];
+      toHotbar(b, fill.slot);
+      b.useItemInSlotOnBlock(b.selectedSlotIndex, plan.coverOn.at, Direction[plan.coverOn.face]);
+      s.tried = true;
+      since = tick;
+      return null;
+    },
+    wait(b, tick) {
+      if (R.holeDaylight(world.getTimeOfDay()) || tick >= s.waitUntil) Object.assign(s, { phase: "open" });
+      return null;
+    },
+    open(b, tick) {
+      const r = dig(b, plan.out.dig, tick);
+      if (typeof r === "string") return ["failed", { why: `couldn't dig the way out: ${r}` }];
+      if (r) {
+        s.phase = "out";
+        moveAt = tick;
+      }
+      return null;
+    },
+    out(b, tick) {
+      const to = plan.out.steps[j];
+      if (!to) {
+        b.stopMoving();
+        hole = undefined;
+        return ["done", { outcome: "out", at: at(b) }];
+      }
+      const r = stepTo(b, to, tick);
+      if (r === "stuck") return ["failed", { why: "stuck climbing out of the hole" }];
+      if (r === "there") {
+        j += 1;
+        moveAt = tick;
+      }
+      return null;
+    },
+  };
+  return {
+    kind: "hole_up",
+    step(b, tick) {
+      const out = tick >= deadline ? ["failed", { why: "out of time in the hole" }] : steps[s.phase](b, tick);
+      if (out) {
+        unstarted(b);
+        out[1] = { ...out[1], hole: Boolean(hole) };
+      }
+      return out;
+    },
+    cancel(b) {
+      b.stopBreakingBlock?.();
+      b.stopMoving();
+    },
+    cut(b) {
+      unstarted(b);
+      return { hole: Boolean(hole) };
     },
   };
 };
@@ -1572,6 +1740,14 @@ const interrupt = (b, why, extra = {}) => {
   if (t.id) reply(t.id, "failed", { why, ...extra, ...cut, obs: observe(b) });
 };
 
+/** Whether the bot is at the bottom of its hole with the cover on. */
+const sealedIn = (b) => {
+  if (!hole || hole.dim !== b.dimension.id) return false;
+  const p = b.location;
+  const { bottom, cover } = hole.plan;
+  return Math.floor(p.x) === bottom.x && Math.floor(p.z) === bottom.z && Math.floor(p.y + 0.01) === bottom.y && !R.passable(b.dimension.getBlock(cover)?.typeId);
+};
+
 const reflexes = (b, tick) => {
   let creeper;
   try {
@@ -1595,7 +1771,9 @@ const reflexes = (b, tick) => {
   const kind = R.reflex({
     hunger: h,
     hasFood: Boolean(R.bestFood(slots(b))),
-    creeper: creeper ? R.dist(b.location, creeper.location) : undefined,
+    // Under its cover a creeper's blast mostly misses it, and a flee can't leave the
+    // shaft: it would only cut the night short again and again.
+    creeper: creeper && !sealedIn(b) ? R.dist(b.location, creeper.location) : undefined,
     running: task?.kind,
     hurt,
     health: healthOf(b),
@@ -1720,8 +1898,8 @@ const spawnPoint = (at, dimension) => {
 // Starting a task: a refusal or failure answers at once; a task answers `running` now
 // and its outcome later, from the loop.
 const start = (q, made) => {
-  if (made.refuse) return reply(q.id, "refused", { why: made.refuse });
-  if (made.fail) return reply(q.id, "failed", { why: made.fail });
+  if (made.refuse) return reply(q.id, "refused", { why: made.refuse, ...made.extra });
+  if (made.fail) return reply(q.id, "failed", { why: made.fail, ...made.extra });
   task = { ...made, id: q.id };
   reply(q.id, "running", { verb: q.op });
 };
@@ -1732,6 +1910,7 @@ const verbs = {
   strip_mine: (q, b, tick) => start(q, stripMineTask(q, b, tick)),
   mine_to: (q, b, tick) => start(q, mineToTask(q, b, tick)),
   leave_mine: (q, b, tick) => start(q, leaveMineTask(b, tick)),
+  hole_up: (q, b, tick) => start(q, holeUpTask(b, tick)),
   place: (q, b) => start(q, placeTask(q, b)),
   eat: (q, b, tick) => start(q, eatTask(b, tick)),
   smelt: (q, b, tick) => start(q, smeltTask(q, b, tick)),
@@ -1764,6 +1943,7 @@ const verbs = {
     died = undefined;
     // Back at its bed: a way out of where it died leads nowhere.
     wayOut = undefined;
+    hole = undefined;
     const restored = restoreInventory(b);
     reply(q.id, "done", { died_at: where, restored, obs: observe(b) });
   },
@@ -1876,6 +2056,7 @@ const ops = {
     dropArea(bot);
     areaRetryAt = system.currentTick + 1;
     wayOut = undefined;
+    hole = undefined;
     const fields = { entity: bot.id, at: where, restored };
     if (left) fields.removed = left;
     reply(q.id, "done", fields);
