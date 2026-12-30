@@ -175,7 +175,6 @@ export function PuppetsScreen() {
           }
           misses += 1;
           if (misses >= POLL_MISSES) throw err;
-          continue;
         }
       }
       live.stop();
