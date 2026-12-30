@@ -23,10 +23,12 @@ long as its cast. A clip is the same, at `/media/<nonce>.mp4`, with byte ranges.
                                       the same for a notice's frame (a PNG, or a
                                       JPEG for a photo the phone drew on); 202
                                       carries the `cast_id` that names it
-    POST /tvs/<id>/play?seconds=n&title=t[&replace=1]
+    POST /tvs/<id>/play?seconds=n&title=t[&replace=1][&loop=1]
                                       a clip with sound or motion, the MP4 itself as
                                       the body (media.py), on disk until its cast is
-                                      over; 202 carries the `cast_id`
+                                      over; with loop=1 it starts over each time it
+                                      ends, for up to `seconds` (12 h at most); 202
+                                      carries the `cast_id`
     POST /tvs/<id>/youtube {"video_id", "seconds"[, "replace": true][, "loop": true]}
                                       a YouTube video, live or not, in the TV's own
                                       YouTube app (tvs.py); 202 carries the `cast_id`
@@ -44,8 +46,9 @@ long as its cast. A clip is the same, at `/media/<nonce>.mp4`, with byte ranges.
                                       a remote's button for that cast's player, under
                                       the same rule: play, pause, seek (to `seconds`),
                                       jump (by `seconds`), mute, unmute, loop and
-                                      unloop (a YouTube video starts over each
-                                      time it ends, until stopped)
+                                      unloop (a YouTube video, or a clip cast with
+                                      loop=1, starts over each time it ends, until
+                                      stopped)
     GET  /mdns/jstream                every JStream announcing itself on the LAN
                                       (mdns.py): name, address, port
 """
@@ -110,6 +113,7 @@ class FleetLike(Protocol):
         mime: str = "image/png",
         long: bool = False,
         replace: bool | str = False,
+        loop: bool = False,
     ) -> dict[str, Any]: ...
     def live(
         self, key: str, url: str, seconds: int, title: str, replace: bool | str = False
@@ -418,8 +422,10 @@ def play(
         return _json(413, {"error": f"a clip is 1 byte to {media.MAX_BYTES} bytes"})
     key = m.group(1)
     q = parse_qs(url.query)
+    loop = (q.get("loop") or ["0"])[0] == "1"
+    clamp = gate.clamp_loop_seconds if loop else gate.clamp_media_seconds
     try:
-        seconds = gate.clamp_media_seconds(int((q.get("seconds") or ["60"])[0]))
+        seconds = clamp(int((q.get("seconds") or ["60"])[0]))
     except ValueError:
         return _json(400, {"error": "seconds must be a whole number"})
     title = str((q.get("title") or ["jbrain"])[0])[:80]
@@ -443,7 +449,14 @@ def play(
     url_out = f"http://{box}:{port}/media/{nonce}.mp4"
     try:
         out = fleet.cast(
-            key, url_out, seconds, title, "video/mp4", long=True, replace=replace
+            key,
+            url_out,
+            seconds,
+            title,
+            "video/mp4",
+            long=True,
+            replace=replace,
+            loop=loop,
         )
         if out.get("on_tv") == "closed":
             clips.drop(nonce)
@@ -567,6 +580,8 @@ def serve(fleet: FleetLike, port: int = PORT) -> None:
     streams = live.Streams()
     if hasattr(fleet, "on_live_end"):
         fleet.on_live_end = streams.drop_cast  # type: ignore[attr-defined]
+    if hasattr(fleet, "on_clip_end"):
+        fleet.on_clip_end = clips.drop_cast  # type: ignore[attr-defined]
 
     class Handler(BaseHTTPRequestHandler):
         #: A slow or stalled client gives its thread back rather than holding it.

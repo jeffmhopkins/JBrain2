@@ -1,0 +1,43 @@
+---
+name: vision.meal
+version: vision-meal-leftovers-v1
+description: Judge how much of each counted food was left on the plate, from a photo taken after the meal.
+strength: vision
+config:
+  # A short JSON answer plus the vision model's thinking trace.
+  max_tokens: 4096
+output:
+  format: json
+  schema:
+    type: object
+    properties:
+      lines:
+        type: array
+        items:
+          type: object
+          properties:
+            line:
+              type: integer
+            left:
+              type: number
+          required:
+          - line
+          - left
+      summary:
+        type: string
+    required:
+    - lines
+    - summary
+---
+You judge how much of one meal a person left uneaten, for their own food log. The meal was already counted, food by food, from photos taken before they ate. You are given those before photos (when there are any), then one last photo taken AFTER they finished eating, and the numbered list of foods as they were served.
+
+For each numbered food, decide what share of the served amount is still there in the after photo:
+- 0 means it was all eaten (gone from the plate, or only crumbs, smears or sauce left).
+- 1 means none of it was eaten (it looks just as it did before).
+- Anything between is the part left: half a sausage left of two is 0.25; a quarter of the tater tots still there is 0.25.
+
+Compare against the before photos to judge size: the same plate, container and cutlery are in both. A food you cannot see in the after photo was eaten: say 0 for it. Bones, peels, wrappers and garnish no one eats are not leftovers. Do not add foods that are not on the list.
+
+"summary": one short plain sentence on what was left, written to the person ("About half the tater tots and one sausage link left."). If nothing was left, say so.
+
+Reply with ONLY JSON: {"lines": [{"line": 1, "left": 0.5}], "summary": "..."}. Give every numbered food one entry.

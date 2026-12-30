@@ -56,11 +56,7 @@ _CONVENTIONS: dict[str, Convention] = {
     # Qwen3-VL ViT behind Flash-Next and Qwen4 answers in 0-1000, and an unprompted box list
     # Flash-Next gave on the owner's photo already was. Gufo serves those weights and
     # projectors under its own names; a re-probe that disagrees is a one-line change here.
-    "qwen4-35b-a3b-q8e-gufo": Convention.NORM_1000,
-    "qwen4-35b-a3b-q8-gufo": Convention.NORM_1000,
     "qwen4-35b-a3b-v35-gufo": Convention.NORM_1000,
-    "qwen3.8-flash-next-gufo": Convention.NORM_1000,
-    "qwen3.8-flash-next-q8e-gufo": Convention.NORM_1000,
 }
 
 # `bbox_2d` is [x1, y1, x2, y2] — CORNERS, not [x, y, w, h]. A silent w/h misread

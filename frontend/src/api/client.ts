@@ -59,6 +59,7 @@ import type {
   ItemPatch,
   LogKind,
   Meal,
+  MealLiveEvent,
   NewItem,
   NewMeal,
   NewWeight,
@@ -269,6 +270,25 @@ export interface LibrarySaveResult {
  * address when a Refresh draws a new one, so the browser never shows the old one it holds. */
 export function libraryPreviewUrl(id: string, version?: string | null): string {
   const base = `/api/agent/widget-library/${encodeURIComponent(id)}/preview`;
+  return version ? `${base}?v=${encodeURIComponent(version)}` : base;
+}
+
+/** A library widget's share link (api/widget_library.py): the chat share's shape. */
+export type WidgetShareLink = ChatShareLink;
+export type MintedWidgetShare = MintedChatShare;
+
+/** What a widget-share visitor sees (GET /api/widget-share/{token}). */
+export interface SharedWidget {
+  title: string;
+  description: string;
+  has_picture: boolean;
+  drawn_at: string | null;
+  width: number;
+}
+
+/** A shared widget's picture; `version` (its `drawn_at`) changes the address on a redraw. */
+export function sharedWidgetPictureUrl(token: string, version?: string | null): string {
+  const base = `/api/widget-share/${encodeURIComponent(token)}/picture`;
   return version ? `${base}?v=${encodeURIComponent(version)}` : base;
 }
 
@@ -688,6 +708,16 @@ export interface ModelCallGroup {
 }
 
 /** One model call, newest first. `ended_ms` is null while it runs. */
+/** One slice of a running call's words off Box vitals' live stream: `offset` is where `text`
+ *  starts in everything the call has written, in UTF-16 units; `end` means it settled. */
+export interface CallLiveFrame {
+  type: "delta" | "end";
+  call: string;
+  turn: string;
+  offset: number;
+  text: string;
+}
+
 export interface ModelCall {
   id: string;
   started_ms: number;
@@ -720,8 +750,8 @@ export interface ModelCall {
   output_tokens: number | null;
   /** A running call's output so far, estimated from what has streamed. */
   live_tokens: number | null;
-  /** The newest of what a running call is writing (answer, thinking or a tool call's
-   *  arguments), about a line's worth; null once it settles or before its first word. */
+  /** The newest of what a running call is writing, as the row last kept it: the record,
+   *  never the live view, which streams (`opsVitalsCallsLive`). */
   live_text: string | null;
   /** When the model started answering; before it, the call was reading its prompt. */
   first_token_ms: number | null;
@@ -2006,9 +2036,10 @@ export interface OpsMetrics {
   fan_rpm: Record<string, number> | null;
   /** APU/SoC package power in watts (amdgpu power1_average), or null when absent. */
   apu_power_w: number | null;
-  /** Chip temperatures in °C: "GPU" (amdgpu edge) and "CPU" (k10temp Tctl). Absent from an
-   * older supervisor; null when the host exposes neither sensor. */
-  temps_c?: { GPU?: number; CPU?: number } | null;
+  /** Chip temperatures in °C: "GPU" (amdgpu edge), "CPU" (the hottest core die, else Tdie)
+   * and "CPU Tctl", which is recorded but not shown: on this chip it reads its 98 °C limit at
+   * idle. Absent from an older supervisor; null when the host exposes no sensor. */
+  temps_c?: { GPU?: number; CPU?: number; "CPU Tctl"?: number } | null;
   /** iGPU unified-memory usage (bytes): GTT is the bulk of a loaded model's device
    * footprint, which no process RSS shows. null off AMD / when /sys isn't exposed. */
   gpu_mem: {
@@ -2071,6 +2102,12 @@ export interface MetricPoint {
   net_tx_bps: number | null;
   disk_read_bps: number | null;
   disk_write_bps: number | null;
+  /** Chip temperatures in °C, bucket mean and peak; absent from an older server, null
+   * before the box kept them or without the sensor. */
+  gpu_temp_c?: number | null;
+  gpu_temp_max_c?: number | null;
+  cpu_temp_c?: number | null;
+  cpu_temp_max_c?: number | null;
 }
 
 export interface MetricsHistory {
@@ -3372,6 +3409,8 @@ export interface LocalModelInfo {
  * sessions float and none is a chat's. The server's other per-slot fields are not read. */
 export interface ContextSlot {
   used?: number | null;
+  /** The engine is reading or decoding in it; absent from an older server. */
+  busy?: boolean;
 }
 
 /** Gufo's shared KV pool as the Context sheet reads it. */
@@ -3433,9 +3472,42 @@ export interface CompactionView {
 }
 
 export interface SessionContextView {
-  model: { label: string; engine: string | null; reasoning_effort: string | null } | null;
+  model: {
+    label: string;
+    /** The on-box catalog id, for the Disk cache tab; null on a cloud route. Absent from an
+     * older server. */
+    model_id?: string | null;
+    engine: string | null;
+    reasoning_effort: string | null;
+  } | null;
   pool: ContextPool | null;
   compaction?: CompactionView | null;
+}
+
+/** One starting prompt Gufo keeps on the SSD, named by the keeper's prime that wrote it. */
+export interface DiskPrompt {
+  name: string;
+  tokens: number;
+  bytes: number;
+  /** Unix seconds: when a prime last wrote it, and when Gufo last restored it. */
+  saved_at: number | null;
+  used_at: number | null;
+  current: boolean;
+}
+
+/** What one Gufo model keeps of starting prompts on the SSD (`llm/gufo_disk.py`). `status` says
+ * why nothing is listed: "no_disk_tier", "not_loaded" or "unreadable". */
+export interface PromptDisk {
+  model: string;
+  status: "ok" | "no_disk_tier" | "not_loaded" | "unreadable";
+  budget_bytes: number;
+  held_bytes: number;
+  prompts: DiskPrompt[];
+  older: DiskPrompt[];
+  other_count: number;
+  other_bytes: number;
+  /** Bytes every on-box call queued for the SSD per local day, oldest first, today last. */
+  writes: { day: string; bytes: number }[];
 }
 
 /** One role sharing a KV pool: which job it serves and the most one of its slots may hold. */
@@ -3904,7 +3976,7 @@ export interface ShareItem {
 /** Every other live share link on the box (`/api/jshare/links`): chats, research, maps, job
  *  results, code sessions and intake forms. No URL: those features keep only a hash of each
  *  token, so a link is shown once when it is made and can only be revoked from here. */
-export type SharedLinkKind = "chat" | "research" | "minecraft" | "jlaunch" | "intake";
+export type SharedLinkKind = "chat" | "research" | "minecraft" | "jlaunch" | "widget" | "intake";
 
 export interface SharedLink {
   kind: SharedLinkKind;
@@ -4028,6 +4100,8 @@ export interface CardStack {
   stills: number;
   created_at: string;
   scanned_at: string | null;
+  /** The running scan, so the screen reopens its live stream for a new one. */
+  scan_id?: string;
   card_count: number;
   open_questions: number;
   /** Dollars only: a euro-priced card is listed in euros, not added in. */
@@ -4047,8 +4121,16 @@ export interface CardStack {
   shared_reel_video_id?: string | null;
 }
 
+/** A frame of a scan's live stream: a slice of one step's thinking at its offset (UTF-16 units),
+ *  `end` once the scan stops, `unavailable` when the box has no feed right now. */
+export type CardLiveEvent =
+  | { type: "delta"; step: number; run: number; offset: number; text: string }
+  | { type: "end" }
+  | { type: "unavailable" };
+
 /** One thing a card scan did: pull stills from a clip, read a frame, zoom in on a number, look a
  *  card up, or its last word. `cards` names the cards it was about ("name number"). */
+
 export interface TraceStep {
   kind: "frames" | "read" | "zoom" | "match" | "graded" | "done" | "stopped" | string;
   title: string;
@@ -7052,7 +7134,9 @@ export interface LanDevice {
   private: boolean;
   last_ip: string | null;
   offline_after_s: number;
-  notify: boolean;
+  /** A push when it leaves the Wi-Fi, and one when it is back on it: two switches. */
+  notify_offline: boolean;
+  notify_online: boolean;
   /** Null until its first check. */
   online: boolean | null;
   state_since: string | null;
@@ -7100,7 +7184,8 @@ export interface LanDeviceInput {
   name: string;
   mac: string;
   offline_after_s: number;
-  notify: boolean;
+  notify_offline: boolean;
+  notify_online: boolean;
 }
 
 export interface HomeNetRules {
@@ -8845,6 +8930,69 @@ export interface SignInHere {
   seen: string;
 }
 
+/** A talking puppet (`/api/puppets`, docs/plans/PUPPETS_PLAN.md): Tinker Tom and Scout,
+ *  locked, then the owner's own. `svg` is the rig fenced again on the box with every part
+ *  prefixed by `key`, ready to inline and to hand `jb_puppet.js`. */
+export interface PuppetMouth {
+  style: string;
+  line: string;
+  fill: string;
+  tongue: string;
+}
+
+export interface Puppet {
+  id: string;
+  key: string;
+  name: string;
+  prompt: string;
+  svg: string;
+  thumb: string;
+  mouth: PuppetMouth;
+  motion: Record<string, number>;
+  voice: string;
+  speed: number;
+  seed: number;
+  kept: boolean;
+  locked: boolean;
+}
+
+export interface PuppetList {
+  puppets: Puppet[];
+  voices: string[];
+}
+
+/** One piece of a drawing's live feed (GET /api/puppets/jobs/{id}/live). */
+export type PuppetLiveEvent =
+  | { type: "snapshot"; thinking: string; written: number }
+  | { type: "thinking"; text: string }
+  | { type: "written"; written: number }
+  | { type: "end"; status: string };
+
+/** A drawing the box is making; the screen polls it until it is done or failed. */
+export interface PuppetJob {
+  job_id: string;
+  words: string;
+  status: "drawing" | "done" | "failed";
+  puppet: Puppet | null;
+  error: string;
+  /** The puppet a change redraws ("" for a fresh drawing); absent from an older box. */
+  start_from?: string;
+  /** The tail of the model's thinking so far, and how many characters of the drawing it has
+   *  written; both absent from a box older than the thinking stream. */
+  thinking?: string;
+  written?: number;
+  started_at?: string;
+  seconds?: number;
+}
+
+/** A line in a puppet's voice: the WAV as base64, its length, and Rhubarb's mouth cues. */
+export interface PuppetSaid {
+  audio: string;
+  media_type: string;
+  duration_s: number;
+  cues: { start: number; end: number; value: string }[];
+}
+
 export const api = {
   async login(ownerKey: string, deviceLabel: string): Promise<void> {
     await request(
@@ -8856,7 +9004,9 @@ export const api = {
   /** Whether the owner key may be typed in here: the box takes it only from the home network
    *  (OWNER_TUNNEL_PLAN.md wave F). Away from home the owner uses the app. */
   async signInHere(): Promise<SignInHere> {
-    const response = await request("/api/auth/sign-in-here");
+    // Bounded: the sign-in page waits on this answer before it offers the key, so a box that
+    // never answers (powered off, a half-open tunnel) must turn into "can't reach" and a retry.
+    const response = await request("/api/auth/sign-in-here", { signal: abortAfter(8_000) });
     return (await response.json()) as SignInHere;
   },
 
@@ -11317,6 +11467,17 @@ export const api = {
     return (await response.json()) as CardStack[];
   },
 
+  /** A running scan's thinking as the box writes it, a delta per slice (REAL_STREAMING_PLAN S4). */
+  async *cardStackLive(id: string, signal?: AbortSignal): AsyncGenerator<CardLiveEvent> {
+    const response = await request(`/api/cards/stacks/${encodeURIComponent(id)}/live`, {
+      ...(signal ? { signal } : {}),
+    });
+    if (!response.body) return;
+    for await (const event of parseChatStream(response.body, { idleMs: LIVE_TURN_IDLE_MS })) {
+      yield event as unknown as CardLiveEvent;
+    }
+  },
+
   async cardStack(id: string): Promise<CardStack> {
     const response = await request(`/api/cards/stacks/${encodeURIComponent(id)}`);
     return (await response.json()) as CardStack;
@@ -11358,6 +11519,79 @@ export const api = {
       method: "POST",
     });
     return (await response.json()) as CardStack;
+  },
+
+  async puppets(drafts = false): Promise<PuppetList> {
+    const response = await request(`/api/puppets${drafts ? "?drafts=true" : ""}`);
+    return (await response.json()) as PuppetList;
+  },
+
+  async puppet(id: string): Promise<Puppet> {
+    const response = await request(`/api/puppets/${encodeURIComponent(id)}`);
+    return (await response.json()) as Puppet;
+  },
+
+  /** Start drawing a puppet from words (refining `startFrom` when given); poll the job. */
+  /** Start a puppet: drawn by the language model, or with mode "picture" painted by the
+   *  image model with the drawn mouth locked over it. */
+  async puppetGenerate(
+    words: string,
+    startFrom?: string,
+    mode?: "drawing" | "picture",
+  ): Promise<PuppetJob> {
+    const response = await request(
+      "/api/puppets/generate",
+      jsonInit("POST", {
+        words,
+        ...(startFrom ? { start_from: startFrom } : {}),
+        ...(mode === "picture" ? { mode } : {}),
+      }),
+    );
+    return (await response.json()) as PuppetJob;
+  },
+
+  /** The last drawings since the box started, newest first. */
+  async puppetJobs(): Promise<PuppetJob[]> {
+    const response = await request("/api/puppets/jobs");
+    return ((await response.json()) as { jobs: PuppetJob[] }).jobs;
+  },
+
+  async puppetJob(jobId: string): Promise<PuppetJob> {
+    const response = await request(`/api/puppets/jobs/${encodeURIComponent(jobId)}`);
+    return (await response.json()) as PuppetJob;
+  },
+
+  /** A drawing's thinking as the model writes it (GET /api/puppets/jobs/{id}/live): a
+   *  snapshot, each piece as it is written, then end. Runs until `signal` aborts, the stream
+   *  ends, or it goes silent past chat's idle limit. */
+  async *puppetJobLive(jobId: string, signal?: AbortSignal): AsyncGenerator<PuppetLiveEvent> {
+    const response = await request(`/api/puppets/jobs/${encodeURIComponent(jobId)}/live`, {
+      ...(signal ? { signal } : {}),
+    });
+    if (!response.body) return;
+    for await (const event of parseChatStream(response.body, { idleMs: LIVE_TURN_IDLE_MS })) {
+      yield event as unknown as PuppetLiveEvent;
+    }
+  },
+
+  async puppetUpdate(id: string, change: { name?: string; kept?: boolean }): Promise<Puppet> {
+    const response = await request(
+      `/api/puppets/${encodeURIComponent(id)}`,
+      jsonInit("PATCH", change),
+    );
+    return (await response.json()) as Puppet;
+  },
+
+  async puppetDelete(id: string): Promise<void> {
+    await request(`/api/puppets/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+
+  async puppetSay(id: string, text: string): Promise<PuppetSaid> {
+    const response = await request(
+      `/api/puppets/${encodeURIComponent(id)}/say`,
+      jsonInit("POST", { text }),
+    );
+    return (await response.json()) as PuppetSaid;
   },
 
   /** Start a narrated reel of the stack on the box's video renderer. */
@@ -11641,6 +11875,27 @@ export const api = {
   },
 
   /** One turn's calls with what it was asked, thought, called and answered. */
+  /** What every running call is writing, as the model writes it (GET
+   * /api/ops/vitals/calls/live): a `delta` per slice and `end` once a call settles. Calls
+   * inside a firewalled chat are never sent. Ends when `signal` aborts or the stream drops. */
+  async *opsVitalsCallsLive(signal?: AbortSignal): AsyncGenerator<CallLiveFrame> {
+    const response = await request("/api/ops/vitals/calls/live", {
+      ...(signal ? { signal } : {}),
+    });
+    if (!response.body) return;
+    for await (const event of parseChatStream(response.body, { idleMs: LIVE_TURN_IDLE_MS })) {
+      const e = event as unknown as Partial<CallLiveFrame>;
+      if (
+        (e.type === "delta" || e.type === "end") &&
+        typeof e.call === "string" &&
+        typeof e.offset === "number" &&
+        typeof e.text === "string"
+      ) {
+        yield { type: e.type, call: e.call, turn: e.turn ?? "", offset: e.offset, text: e.text };
+      }
+    }
+  },
+
   async opsVitalsTurn(turn: string): Promise<TurnPeek> {
     const response = await request(`/api/ops/vitals/turns/${encodeURIComponent(turn)}`);
     return (await response.json()) as TurnPeek;
@@ -12091,6 +12346,19 @@ export const api = {
     return (await response.json()) as AgentSession[];
   },
 
+  /** One chat, shaped as the list shows it; null when there is no such chat. A notification's
+   * tap opens from this, not from the whole list, which takes seconds once chats number in the
+   * thousands. */
+  async getSession(id: string): Promise<AgentSession | null> {
+    try {
+      const response = await request(`/api/sessions/${encodeURIComponent(id)}`);
+      return (await response.json()) as AgentSession;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) return null;
+      throw e;
+    }
+  },
+
   async createSession(body: SessionCreate): Promise<AgentSession> {
     const response = await request("/api/sessions", jsonInit("POST", body));
     return (await response.json()) as AgentSession;
@@ -12155,6 +12423,14 @@ export const api = {
   async sessionContext(sessionId: string): Promise<SessionContextView> {
     const response = await request(`/api/sessions/${encodeURIComponent(sessionId)}/context`);
     return (await response.json()) as SessionContextView;
+  },
+
+  /** What one Gufo model keeps of starting prompts on the SSD, and the SSD's writes per day. */
+  async promptDisk(modelId: string): Promise<PromptDisk> {
+    const response = await request(
+      `/api/settings/llm/local-models/${encodeURIComponent(modelId)}/prompt-disk`,
+    );
+    return (await response.json()) as PromptDisk;
   },
 
   /** The names, notes and Final / Source marks on this chat's artifacts, keyed as the shelf keys
@@ -12363,6 +12639,36 @@ export const api = {
     const path = `/api/agent/widget-library/${encodeURIComponent(id)}/refresh`;
     const response = await request(path, { method: "POST" });
     return (await response.json()) as { item: LibraryDetail; error: string | null };
+  },
+
+  /** A library widget's live share links, newest first. */
+  async widgetShares(id: string): Promise<WidgetShareLink[]> {
+    const path = `/api/agent/widget-library/${encodeURIComponent(id)}/shares`;
+    return (await (await request(path)).json()) as WidgetShareLink[];
+  },
+
+  /** Mint a no-login link to a library widget's picture; the token is shown this once. */
+  async mintWidgetShare(id: string): Promise<MintedWidgetShare> {
+    const path = `/api/agent/widget-library/${encodeURIComponent(id)}/shares`;
+    return (await (await request(path, { method: "POST" })).json()) as MintedWidgetShare;
+  },
+
+  /** Revoke a widget share link; it stops working at once. */
+  async revokeWidgetShare(shareId: string): Promise<void> {
+    const path = `/api/agent/widget-library/shares/${encodeURIComponent(shareId)}`;
+    await request(path, { method: "DELETE" });
+  },
+
+  /** PUBLIC: a shared widget as it stands. 404 (ApiError) when the link is unknown or revoked. */
+  async widgetShareView(token: string): Promise<SharedWidget> {
+    const path = `/api/widget-share/${encodeURIComponent(token)}`;
+    return (await (await request(path)).json()) as SharedWidget;
+  },
+
+  /** PUBLIC: redraw the shared widget if its picture is over two minutes old. */
+  async redrawWidgetShare(token: string): Promise<SharedWidget> {
+    const path = `/api/widget-share/${encodeURIComponent(token)}/redraw`;
+    return (await (await request(path, { method: "POST" })).json()) as SharedWidget;
   },
 
   /** Take a widget out of the library; the chats' copies stay. */
@@ -14077,7 +14383,9 @@ export const api = {
 
   async changeLanDevice(
     id: string,
-    patch: Partial<Pick<LanDevice, "name" | "offline_after_s" | "notify">>,
+    patch: Partial<
+      Pick<LanDevice, "name" | "offline_after_s" | "notify_offline" | "notify_online">
+    >,
   ): Promise<LanDevice> {
     const response = await request(
       `/api/lan-devices/${encodeURIComponent(id)}`,
@@ -15543,6 +15851,19 @@ export const api = {
     return (await response.json()) as Meal;
   },
 
+  /** The meal estimate's reasoning as the worker writes it (GET /api/food/meals/{id}/live): a
+   *  snapshot, offset deltas, then end; `unavailable` when the box has no live feed. Runs until
+   *  `signal` aborts, the stream ends, or it goes silent past chat's idle limit. */
+  async *foodMealLive(id: string, signal?: AbortSignal): AsyncGenerator<MealLiveEvent> {
+    const response = await request(`/api/food/meals/${encodeURIComponent(id)}/live`, {
+      ...(signal ? { signal } : {}),
+    });
+    if (!response.body) return;
+    for await (const event of parseChatStream(response.body, { idleMs: LIVE_TURN_IDLE_MS })) {
+      yield event as unknown as MealLiveEvent;
+    }
+  },
+
   async foodMeal(id: string): Promise<Meal> {
     const response = await request(`/api/food/meals/${encodeURIComponent(id)}`);
     return (await response.json()) as Meal;
@@ -15570,6 +15891,34 @@ export const api = {
   /** Estimate again, after one failed or never came back. */
   async foodEstimate(id: string): Promise<Meal> {
     const response = await request(`/api/food/meals/${encodeURIComponent(id)}/estimate`, {
+      method: "POST",
+    });
+    return (await response.json()) as Meal;
+  },
+
+  /** The plate after eating, when the owner didn't finish it: the box works out what was left
+   *  and counts each line as eaten. Replaces an earlier after photo; 409 until counted. */
+  async foodAddAfterPhoto(id: string, photo: Blob): Promise<Meal> {
+    const form = new FormData();
+    form.append("photo", photo, "after.jpg");
+    const response = await request(`/api/food/meals/${encodeURIComponent(id)}/after`, {
+      method: "POST",
+      body: form,
+    });
+    return (await response.json()) as Meal;
+  },
+
+  /** Drop the after photo: every line counts whole again, as served. */
+  async foodRemoveAfterPhoto(id: string): Promise<Meal> {
+    const response = await request(`/api/food/meals/${encodeURIComponent(id)}/after`, {
+      method: "DELETE",
+    });
+    return (await response.json()) as Meal;
+  },
+
+  /** Work out what was left again, after that failed. */
+  async foodRetryLeftovers(id: string): Promise<Meal> {
+    const response = await request(`/api/food/meals/${encodeURIComponent(id)}/leftovers`, {
       method: "POST",
     });
     return (await response.json()) as Meal;

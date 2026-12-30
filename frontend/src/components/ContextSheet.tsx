@@ -13,9 +13,11 @@ import {
   type ContextPool,
   type ContextStream,
   type EngineCache,
+  type PromptDisk,
   type SessionContextView,
   api,
 } from "../api/client";
+import { PromptDiskTab, usePromptDisk } from "./PromptDiskView";
 import { Sheet } from "./Sheet";
 
 // How often the open sheet re-reads the pool: slots fill and empty while the owner watches.
@@ -29,6 +31,8 @@ interface Props {
   onClose: () => void;
   /** Injected in tests; the real read otherwise. */
   load?: (sessionId: string) => Promise<SessionContextView>;
+  /** The Disk cache tab's read, injected in tests. */
+  loadDisk?: (modelId: string) => Promise<PromptDisk>;
   /** The chat's next turn compacts first; the card's Compact now and Cancel set it. Absent:
    * no compaction card (a chat on a picked model, whose levels the sheet cannot read). */
   compactRequested?: boolean;
@@ -51,11 +55,16 @@ export function ContextSheet({
   usage,
   onClose,
   load = api.sessionContext,
+  loadDisk = api.promptDisk,
   compactRequested = false,
   onCompactRequest,
 }: Props) {
   const [view, setView] = useState<SessionContextView | null>(null);
   const [failed, setFailed] = useState(false);
+  const [tab, setTab] = useState<"live" | "disk">("live");
+  const modelId = view?.model?.model_id ?? null;
+  // Read once the tab is opened, not on the Live tab's every refresh.
+  const disk = usePromptDisk(tab === "disk" ? modelId : null, loadDisk);
 
   // Reads are chained, the next one scheduled only once the last settles, so a slow box
   // never piles up requests or lets an older answer land over a newer one.
@@ -85,24 +94,48 @@ export function ContextSheet({
 
   return (
     <Sheet title="Context" onClose={onClose}>
-      <LiveTab
-        view={view}
-        usage={usage}
-        compaction={
-          view?.compaction && onCompactRequest ? (
-            <CompactionCard
-              key={sessionId}
-              sessionId={sessionId}
-              c={{
-                ...view.compaction,
-                prompt: livePrompt(view.compaction, usage),
-              }}
-              requested={compactRequested}
-              onRequest={onCompactRequest}
-            />
-          ) : null
-        }
-      />
+      {modelId && (
+        <div className="seg-row ctxs-tabs" role="tablist" aria-label="Context view">
+          {(["live", "disk"] as const).map((t) => (
+            <button
+              key={t}
+              type="button"
+              role="tab"
+              id={`ctxs-tab-${t}`}
+              aria-controls="ctxs-panel"
+              aria-selected={tab === t}
+              className={`seg${tab === t ? " seg-on" : ""}`}
+              onClick={() => setTab(t)}
+            >
+              <span>{t === "live" ? "Live pool" : "Disk cache"}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <div id="ctxs-panel" role="tabpanel" aria-labelledby={`ctxs-tab-${tab}`}>
+        {tab === "disk" && modelId ? (
+          <PromptDiskTab disk={disk.disk} failed={disk.failed} />
+        ) : (
+          <LiveTab
+            view={view}
+            usage={usage}
+            compaction={
+              view?.compaction && onCompactRequest ? (
+                <CompactionCard
+                  key={sessionId}
+                  sessionId={sessionId}
+                  c={{
+                    ...view.compaction,
+                    prompt: livePrompt(view.compaction, usage),
+                  }}
+                  requested={compactRequested}
+                  onRequest={onCompactRequest}
+                />
+              ) : null
+            }
+          />
+        )}
+      </div>
       {failed && view === null && <p className="ctxs-empty">The box didn't answer. Retrying…</p>}
       <PadContextLines sessionId={sessionId} />
     </Sheet>
@@ -116,6 +149,15 @@ export function fmtCells(n: number): string {
   if (n <= 0) return "0";
   if (n >= 1_048_576 * 0.95) return `${(n / 1_048_576).toFixed(1).replace(/\.0$/, "")}M`;
   return `${Math.max(1, Math.round(n / 1024))}k`;
+}
+
+// A part of `total` that must not read as all of it: 998k of a 1M pool rounds to "1M" in
+// fmtCells, so "1M of 1M held" sat beside 97%.
+function fmtPart(n: number, total: number): string {
+  const s = fmtCells(n);
+  if (n >= total || s !== fmtCells(total)) return s;
+  const m = Math.floor((n / 1_048_576) * 10) / 10;
+  return total >= 1_048_576 * 1.5 && m > 0 ? `${m}M` : `${Math.floor(n / 1024)}k`;
 }
 
 // A terse decimal count: "850", "12.3k", "256k", "1M".
@@ -332,7 +374,13 @@ function FloatingPoolView({
   usage: ContextUsage;
 }) {
   const cache = pool.engine_cache ?? null;
-  const running = (pool.slots ?? []).reduce((a, s) => a + (s.used ?? 0), 0);
+  // What is running is the prompts the engine is reading or decoding now. A slot can keep its
+  // last fill once done, so only a busy one counts; a server too old to send `busy` has its
+  // fills counted as they come.
+  const running = (pool.slots ?? []).reduce(
+    (a, s) => a + (s.busy === false ? 0 : (s.used ?? 0)),
+    0,
+  );
   // Bytes to cells by the block's own size, so the bar reads in the units the chat's do. This
   // takes the gauge to be the `--shared-state-tokens` block alone; Gufo reserves each
   // session's fixed state apart from it.
@@ -340,17 +388,25 @@ function FloatingPoolView({
   const cells = (bytes: number | null | undefined) =>
     perCell > 0 && bytes != null ? Math.min(bytes / perCell, pool.n_ctx) : null;
   const held = cells(cache?.held_bytes);
-  const idle = cells(cache?.idle_bytes);
-  const gauged = held !== null && idle !== null;
-  // A request still reading its prompt can be ahead of the last gauge, so the live fill is
-  // the floor of what is working, and what is kept idle is what that leaves of the held part.
-  const working = gauged ? Math.max(held - Math.min(idle, held), running) : running;
-  const kept = gauged ? Math.max(Math.min(idle, held - working), 0) : 0;
+  const gauged = held !== null;
+  // Held less reclaimable is not what is running: measured on the box (2026-12-29), Gufo keeps
+  // about 33k charged and unreclaimable with no request in flight, and its reclaimable gauge
+  // also counts room a session mapped past its need. Read as "Working", that floor showed 36k
+  // working while nothing ran. So the running part is the live slots alone, and the rest of
+  // what is held is what sessions keep between turns. A request reading its prompt can be
+  // ahead of the last gauge, so the held part is at least what is running.
+  const working = running;
   const inUse = gauged ? Math.max(held, working) : running;
+  const kept = gauged ? Math.max(inUse - working, 0) : 0;
   const free = Math.max(pool.n_ctx - inUse, 0);
   const w = (n: number) => `${pool.n_ctx > 0 ? Math.min(n / pool.n_ctx, 1) * 100 : 0}%`;
   const now = pool.now || Date.now() / 1000;
   const streams = pool.streams ?? [];
+  // The slots and the model-call record are read apart, and a request starting its prefill can
+  // be busy in one before it has a fill in the other, so either one says something runs.
+  const anyRunning = working > 0 || streams.some((st) => st.running);
+  const mine = streams.find((st) => st.whose === "this chat");
+  const mineWaits = mine !== undefined && !streams.some((st) => st.whose !== "other" && st.running);
   return (
     <>
       <div className="ctxs-tiles">
@@ -364,8 +420,14 @@ function FloatingPoolView({
           value={`${pct(inUse, pool.n_ctx)}%`}
           sub={
             gauged
-              ? `${fmtCells(inUse)} of ${fmtCells(pool.n_ctx)} held, ${fmtCells(kept)} by idle sessions`
-              : `${fmtCells(inUse)} of ${fmtCells(pool.n_ctx)} in use`
+              ? `${fmtPart(inUse, pool.n_ctx)} of ${fmtCells(pool.n_ctx)} held, ${
+                  working > 0
+                    ? `${fmtPart(working, pool.n_ctx)} running now`
+                    : anyRunning
+                      ? "a request starting"
+                      : "nothing running now"
+                }`
+              : `${fmtPart(inUse, pool.n_ctx)} of ${fmtCells(pool.n_ctx)} in use`
           }
         />
       </div>
@@ -375,11 +437,11 @@ function FloatingPoolView({
       </div>
       <div className="ctxs-legend">
         <span>
-          <i className="ctxs-key ctxs-key-conv" /> Working {fmtCells(working)}
+          <i className="ctxs-key ctxs-key-conv" /> Running {fmtPart(working, pool.n_ctx)}
         </span>
         {gauged && (
           <span>
-            <i className="ctxs-key ctxs-key-warm" /> Kept idle {fmtCells(kept)}
+            <i className="ctxs-key ctxs-key-warm" /> Kept between turns {fmtPart(kept, pool.n_ctx)}
           </span>
         )}
         <span>
@@ -388,7 +450,14 @@ function FloatingPoolView({
       </div>
       <p className="ctxs-sub">
         {gauged
-          ? "Gufo's sessions share this pool. An idle one keeps its prompt here, so its next turn starts warm, until a new request needs the room."
+          ? [
+              "Gufo's sessions share this pool. Between turns a session keeps its prompt here, so its next turn starts warm, until a new request needs the room.",
+              mineWaits &&
+                "While this chat waits for you, its prompt can still be in the kept part.",
+              "The kept part also counts room set aside past what each prompt needs, so it can be more than the streams below add up to.",
+            ]
+              .filter(Boolean)
+              .join(" ")
           : "This engine keeps its own prompt cache, so no slot is held for a chat."}
       </p>
       <div className="ctxs-head ctxs-head-split">
@@ -459,10 +528,10 @@ function EngineCacheLine({ cache }: { cache: EngineCache }) {
         {[
           cache.ram_bytes
             ? cache.disk_tier
-              ? `${fmtGb(cache.ram_bytes)} in RAM for the latest chats' restore points, persona prefixes saved to the SSD`
+              ? `${fmtGb(cache.ram_bytes)} in RAM for the latest chats' restore points, starting prompts saved to the SSD (Disk cache tab)`
               : `${fmtGb(cache.ram_bytes)} kept in RAM`
             : cache.disk_tier
-              ? "Chats kept live in the pool, persona prefixes saved to the SSD"
+              ? "Chats kept live in the pool, starting prompts saved to the SSD (Disk cache tab)"
               : "Kept in RAM",
           reuse !== null && `${reuse}% of prompt tokens served from cache since Gufo started`,
           !cache.disk_tier && "not saved to the SSD on this engine yet",

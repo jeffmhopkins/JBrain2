@@ -33,9 +33,10 @@ call, and whether it reads the owner's knowledge base:
   player-authored (docs/plans/MINECRAFT_BEDROCK_PLAN.md §P1).
 - `minecraft_bot` — the Minecraft bot's brain (docs/plans/MINECRAFT_BOT_PLAN.md §B2): one
   goal is one headless turn that plays the bot's body one verb at a time, under its own router
-  task (`agent.minecraft_bot`) at low effort. Only the verbs and `bot_observe`: no notes, no
-  memory, no web, no admin or console, and it reads no scopes, because anything in its
-  context can come out through `bot_say` to every player. Engine-opened, never picked.
+  task (`agent.minecraft_bot`) at low effort. Only the verbs, `bot_observe` and `bot_look`:
+  no notes, no memory, no web, no admin or console, and it reads no scopes, because
+  anything in its context can come out through `bot_say` to every player. Engine-opened,
+  never picked.
 - `traveller_rules` — the owner's Traveller (Mongoose 2e) rules companion: the rules books on
   the box in its system prompt (whole when the turn's model has room, else their contents with
   a search and a section reader), read-only tools over the owner's RPG characters, campaigns
@@ -282,6 +283,10 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         "stop_video",
         "check_video",
         "read_video",
+        # The cartoon puppets a video can put on screen talking (PUPPETS_PLAN.md §4): list
+        # them, or draw a new one as a draft whose id a video takes at once.
+        "puppets",
+        "generate_puppet",
         # Watch a render or an attached video in jerv's own context, a span at a time. Hidden
         # on a turn whose model cannot take video; dropped from the registry without ffmpeg.
         "watch_video",
@@ -685,15 +690,19 @@ MINECRAFT_BOT_TOOLS = frozenset(
     {
         "bot_go",
         "bot_collect",
+        "bot_strip_mine",
+        "bot_mine_to",
         "bot_craft",
         "bot_smelt",
         "bot_place",
         "bot_attack",
         "bot_eat",
+        "bot_respawn",
         "bot_follow",
         "bot_say",
         "bot_stop",
         "bot_observe",
+        "bot_look",
     }
 )
 # A goal's caps (§B2): at most 80 verbs, so 80 tool rounds and the answer, with a few to
@@ -774,7 +783,10 @@ BUILDER_TOOLS = RESEARCH_TOOLS | BUILD_TOOLS
 # only reads (crewroles.REVIEWER), and its picture reads resolve within its crew's reach like
 # a builder's (`chat_images.crew_reach`).
 LOOK_TOOLS: frozenset[str] = frozenset({"view_images", "analyze_image"})
-REVIEW_TOOLS = RESEARCH_TOOLS | LOOK_TOOLS
+# It watches a video jerv hands it too (owner 2026-12-29: "have a reviewer also take things
+# like videos"): jerv sent three builders to review a render because a reviewer took only
+# pictures, and none of them could watch it. `watch_video` resolves within the crew's reach.
+REVIEW_TOOLS = RESEARCH_TOOLS | LOOK_TOOLS | {"watch_video"}
 
 # The guided-intake interviewer's allowlist: EMPTY. A non-owner stranger drives this
 # persona, so it reads no knowledge base and may call no tool at all — capture is the

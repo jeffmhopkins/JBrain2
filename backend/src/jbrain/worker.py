@@ -50,6 +50,7 @@ from jbrain.external.research_corpus import (
 from jbrain.food import refs as food_refs
 from jbrain.food.analyze import searxng_search
 from jbrain.food.estimate import FOOD_ESTIMATE_SPEC, FoodEstimator
+from jbrain.food.leftovers import FOOD_LEFTOVERS_SPEC, FoodLeftovers
 from jbrain.gmail.provider import GmailClientProvider
 from jbrain.gmail.triage import TRIAGE_INBOX_SPEC, triage_inbox_handler
 from jbrain.ingest import ocr
@@ -127,6 +128,7 @@ _JOB_ABOUT: dict[str, tuple[str, str]] = {
     "emr_import": ("Medical records", "Importing medical records"),
     "emr_parse": ("Medical records", "Reading medical records"),
     "food_estimate": ("JHealth", "Estimating a meal"),
+    "food_leftovers": ("JHealth", "Working out what was left of a meal"),
     "title_research_report": ("Research report", "Titling a report"),
     "triage_inbox": ("Inbox triage", "Sorting the inbox"),
     "entity_hygiene": ("Entity cleanup", "Tidying entities"),
@@ -145,8 +147,11 @@ def about_job(job: queue.Job) -> contextlib.AbstractContextManager[None]:
     """The scope a job's model calls run under; a handler that knows more refines it."""
     readable = job.kind.replace("_", " ").capitalize()
     kind, purpose = _JOB_ABOUT.get(job.kind, (readable, readable))
+    # Walled, every one: a system job crosses every domain (it ingests a health note, reads a
+    # pathology report, transcribes a finance attachment) and its stamp does not say which,
+    # so Box vitals shows a job's numbers and never what its calls write.
     return model_calls.about(
-        activity=model_calls.JOBS, kind=kind, ref=f"job:{job.id}", purpose=purpose
+        activity=model_calls.JOBS, kind=kind, ref=f"job:{job.id}", purpose=purpose, walled=True
     )
 
 
@@ -1065,6 +1070,8 @@ async def run() -> None:
             library=food_refs.Tables(maker),
             web=searxng_search(SearxngClient(settings.searxng_url)),
         ).estimate,
+        # What was left of a counted meal, from the photo the owner took after it.
+        "food_leftovers": FoodLeftovers(maker, blobs, router).run,
         # The card scan (docs/plans/CARD_VALUES_PLAN.md), enqueued by /api/cards narrowed to
         # general: read and price every card in a stack's video or photos.
         "card_scan": CardScanJob(
@@ -1199,6 +1206,7 @@ async def run() -> None:
             EMR_IMPORT_SPEC,
             EMR_PARSE_SPEC,
             FOOD_ESTIMATE_SPEC,
+            FOOD_LEFTOVERS_SPEC,
             CARD_SCAN_SPEC,
             GRAPH_REBUILD_SPEC,
             NOTE_CONVERSE_SPEC,

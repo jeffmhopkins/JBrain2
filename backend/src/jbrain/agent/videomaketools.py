@@ -70,8 +70,9 @@ from jbrain.models.video import (
     VideoDraftRepo,
 )
 from jbrain.storage import BlobStore
-from jbrain.video import page_root, qc
+from jbrain.video import page_root, puppets, qc
 from jbrain.video.audio_data import gl_transitions, jb_fx_reference
+from jbrain.video.puppet_store import PuppetRepo
 from jbrain.video.recipes import (
     RECIPES,
     RecipeError,
@@ -207,6 +208,18 @@ def _span(arguments: dict) -> tuple[float, float] | None:
     return float(raw[0]), float(raw[1])
 
 
+# What a model writes in draft_id when it has none yet (it sent "none" beside a new page,
+# tool-use review 2026-12-21): read as no draft_id rather than as a bad one.
+_NO_DRAFT_WORDS = frozenset({"none", "null", "nil", "new", "undefined", "n/a", "-", "0", "false"})
+
+
+def without_placeholder_draft(arguments: dict) -> dict:
+    raw = arguments.get("draft_id")
+    if isinstance(raw, str) and raw.strip().lower() in _NO_DRAFT_WORDS:
+        return {k: v for k, v in arguments.items() if k != "draft_id"}
+    return arguments
+
+
 def _draft_wanted(arguments: dict) -> str:
     wanted = _text(arguments, "draft_id").lower()
     if len(wanted) < _PREFIX_MIN or not _HEX_PREFIX.match(wanted):
@@ -254,19 +267,32 @@ def _clock(seconds: float | None) -> str:
 
 
 def snapshot_times(arguments: dict, duration: float) -> list[float]:
-    """The stills' times: the model's own (3 to 8), else four spread over the video, each kept
-    inside it so a still never lands past the end."""
+    """The stills' times: the model's own, else four spread over the video, each kept inside
+    it so a still never lands past the end.
+
+    A count outside 3 to 8 is fitted rather than refused: the tool-use review saw 1 and 12
+    times sent, each refusal costing a whole check_video round (2026-12-21). Too many keep an
+    even spread from first to last; too few are topped up from the default spread."""
     raw = arguments.get("at")
     last = max(0.0, duration - 0.05)
+    spread = [round(duration * (i + 0.5) / DEFAULT_SNAPSHOTS, 2) for i in range(4)]
     if raw is None or raw == []:
-        return [round(duration * (i + 0.5) / DEFAULT_SNAPSHOTS, 2) for i in range(4)]
+        return spread
     if not isinstance(raw, list) or not all(
         isinstance(t, int | float) and not isinstance(t, bool) for t in raw
     ):
         raise _Invalid("at must be a list of times in seconds.")
-    if not MIN_SNAPSHOTS <= len(raw) <= MAX_SNAPSHOTS:
-        raise _Invalid(f"at takes {MIN_SNAPSHOTS} to {MAX_SNAPSHOTS} times.")
-    return [round(min(max(0.0, float(t)), last), 2) for t in raw]
+    # Sorted and deduplicated first: clamping folds every time past the end onto one frame.
+    times = sorted({round(min(max(0.0, float(t)), last), 2) for t in raw})
+    if len(times) > MAX_SNAPSHOTS:
+        step = (len(times) - 1) / (MAX_SNAPSHOTS - 1)
+        return [times[round(i * step)] for i in range(MAX_SNAPSHOTS)]
+    for t in spread:
+        if len(times) >= MIN_SNAPSHOTS:
+            break
+        if t not in times:
+            times.append(t)
+    return sorted(times)
 
 
 # HyperFrames warnings about how its Studio editor would show a page, not how it renders: one
@@ -559,7 +585,8 @@ def _rendered(
         )
         brief = "rendering"
     else:
-        text = f"Video {row.id} failed: {row.error or 'the renderer could not make it'}." + (
+        why = (row.error or "the renderer could not make it").rstrip(".")
+        text = f"Video {row.id} failed: {why}." + (
             f" It was the {row.recipe} recipe: make_video recipe={row.recipe} again with"
             " changed params."
             if row.recipe
@@ -569,7 +596,13 @@ def _rendered(
             else f" read_video video_id={row.id} gives a draft of its page to check_video."
         )
         brief = "failed"
-    return ToolOutput(text, view=video_view(row) if card else None, result_brief=brief)
+    # A render that failed is a failed step on the strip (red), though the call itself worked.
+    return ToolOutput(
+        text,
+        view=video_view(row) if card else None,
+        result_brief=brief,
+        failed=brief == "failed",
+    )
 
 
 def _checked(audio: dict[str, Any] | None, flags: list[str]) -> str:
@@ -656,10 +689,34 @@ def build_video_make_handlers(
     videos: GeneratedVideoRepo,
     pad: PadRepo | None = None,
     narrations: NarrationJobs | None = None,
+    puppet_repo: PuppetRepo | None = None,
 ) -> dict[str, ToolHandler]:
     """main.py builds these only when the videorender sidecar is configured, so a box without
     it drops them all from the registry."""
     pad_files = pad or PadRepo()
+    saved_puppets = puppet_repo or PuppetRepo(maker)
+
+    async def cast_for(ctx: ToolContext, *names: object) -> dict[str, puppets.Puppet]:
+        """The owner's saved puppets a page names, by id, drafts too: generate_puppet hands
+        back a draft's id for a video. Tom and Scout, a short id or a typo are left for the
+        page's own check to name."""
+        found: dict[str, puppets.Puppet] = {}
+        for name in {n for n in names if isinstance(n, str)}:
+            if name in puppets.builtins() or not puppets.is_saved_id(name):
+                continue
+            stored = await saved_puppets.get(ctx.session, name)
+            if stored is not None:
+                found[name] = stored.puppet
+        return found
+
+    async def recipe_cast(
+        ctx: ToolContext, recipe: str, params: dict[str, object]
+    ) -> dict[str, puppets.Puppet]:
+        return await cast_for(
+            ctx,
+            puppets.wanted(params.get("presenter")),
+            params.get("puppet") if recipe == "puppet" else None,
+        )
 
     def pad_name(ctx: ToolContext, name: str) -> str | None:
         """Where a page the tool puts in the pad goes: a builder's pad is the desk, in jerv's
@@ -715,6 +772,7 @@ def build_video_make_handlers(
             return await assets.latest(session, chat)
 
     async def make_video_tool(arguments: dict, ctx: ToolContext) -> str:
+        arguments = without_placeholder_draft(arguments)
         chat = _chat(ctx)
         if chat is None:
             return _NO_CHAT
@@ -786,6 +844,7 @@ def build_video_make_handlers(
         if recipe is not None:
             manifest = await current_manifest(ctx, chat)
             manifest_id = manifest.id if manifest else None
+            cast = await recipe_cast(ctx, recipe, params)
             try:
                 html = build_recipe(
                     recipe,
@@ -793,6 +852,7 @@ def build_video_make_handlers(
                     manifest.manifest if manifest else None,
                     width=width,
                     height=height,
+                    cast=cast,
                 ).html
             except RecipeError as exc:
                 return str(exc)
@@ -948,6 +1008,7 @@ def build_video_make_handlers(
         return f"Video {row.id} is not rendering ({row.error or 'it failed'}): nothing to stop."
 
     async def check_video_tool(arguments: dict, ctx: ToolContext) -> str:
+        arguments = without_placeholder_draft(arguments)
         chat = _chat(ctx)
         if chat is None:
             return _NO_CHAT
@@ -974,6 +1035,12 @@ def build_video_make_handlers(
             return (
                 "edits go with a draft_id alone: they change a stored draft's page. To replace"
                 " the page, give draft_id and html instead."
+            )
+        presenter = arguments.get("presenter")
+        if presenter is not None and (mode != "draft_id" or replacing):
+            return (
+                "presenter goes with a draft_id (and its edits, if any): it adds a puppet to a"
+                " stored draft's page. A recipe takes it in its params."
             )
         manifest = await current_manifest(ctx, chat)
         manifest_id = manifest.id if manifest else None
@@ -1006,7 +1073,7 @@ def build_video_make_handlers(
                     there = await pad_text(ctx, source) if source else None
                     if there is not None:
                         page = there
-                    elif not edits:
+                    elif not edits and presenter is None:
                         return (
                             f"Draft {key} has no pad file to read"
                             + (f" ({source} is not in the pad)" if source else "")
@@ -1014,8 +1081,28 @@ def build_video_make_handlers(
                         )
                     if edits:
                         page = apply_edits(page, edits, "page")
+                    if presenter is not None:
+                        # The lip-sync cues ride the manifest: the chat's, or the draft's own.
+                        cues_from = manifest.manifest if manifest else None
+                        if cues_from is None and found.manifest_id is not None:
+                            async with scoped_session(maker, ctx.session) as session:
+                                own = await assets.get(session, found.manifest_id)
+                            if own is not None and own.agent_session_id == chat:
+                                cues_from = own.manifest
+                        try:
+                            page = puppets.add_presenter(
+                                page,
+                                presenter,
+                                cues_from,
+                                await cast_for(ctx, puppets.wanted(presenter)),
+                            )
+                        except (puppets.PresenterError, puppets.RigError) as exc:
+                            return f"{exc} Nothing was changed."
                 if len(page.encode()) > MAX_HTML_BYTES:
-                    return "Those edits take the page over 2 MB; nothing was changed."
+                    return (
+                        f"{'Those edits take' if edits else 'That takes'} the page over 2 MB;"
+                        " nothing was changed."
+                    )
                 sha = await blobs.put(with_source(page, source).encode())
                 async with scoped_session(maker, ctx.session) as session:
                     draft = await drafts.revise(
@@ -1041,6 +1128,7 @@ def build_video_make_handlers(
                 else:
                     width, height = _size(arguments)
                     recipe, params = _recipe(arguments)
+                    cast = await recipe_cast(ctx, recipe, params)
                     try:
                         page = build_recipe(
                             recipe,
@@ -1048,6 +1136,7 @@ def build_video_make_handlers(
                             manifest.manifest if manifest else None,
                             width=width,
                             height=height,
+                            cast=cast,
                         ).html
                     except RecipeError as exc:
                         return str(exc)

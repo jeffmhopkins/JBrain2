@@ -13,10 +13,11 @@ from typing import Any, cast
 
 import pytest
 
+from jbrain import model_calls
 from jbrain.agent.chat_reread import ChatPrompt, RecentChat
 from jbrain.agent.priming import DISK_PRIMED_PERSONAS
 from jbrain.agent.toolregistry import ToolRegistry
-from jbrain.llm import gufo_cache, local_catalog, warm_keeper
+from jbrain.llm import gufo_cache, gufo_disk, local_catalog, warm_keeper
 from jbrain.llm.local_gateway import LocalGatewayClient
 from jbrain.llm.router import LlmRouter
 from jbrain.llm.slot_roles import SlotRole
@@ -205,13 +206,11 @@ async def test_reprimes_when_the_hidden_tool_set_flips() -> None:
     # model to a canvas-qualified one flips it, so the earlier prime no longer matches a
     # live turn and the keeper re-primes with the new tool set.
     r = _FakeRouter("test-model")  # unqualified: the crop lane is hidden
-    gw = _FakeGateway(running={"test-model", local_catalog.GUFO_FLASH_NEXT_ID})
+    gw = _FakeGateway(running={"test-model", local_catalog.GUFO_QWEN4_ID})
     keeper = _keeper(router=r, gateway=gw)
     assert await keeper.reconcile_once() is True
     assert len(r.converses) == 1 and len(cast(Sequence, r.converses[0]["tools"])) == 1
-    r._served = (
-        local_catalog.GUFO_FLASH_NEXT_ID
-    )  # re-routed to a canvas-qualified model: nothing hidden
+    r._served = local_catalog.GUFO_QWEN4_ID  # re-routed to a canvas-qualified model: nothing hidden
     assert await keeper.reconcile_once() is True
     assert len(r.converses) == 2 and len(cast(Sequence, r.converses[1]["tools"])) == 2
 
@@ -796,3 +795,20 @@ async def test_a_failed_voice_prime_is_tried_on_the_next_tick() -> None:
     router.fail = False
     assert await keeper.reconcile_once() is True
     assert len(_voice(router)) == 1
+
+
+async def test_each_prime_is_recorded_under_its_prompts_name_for_the_ssd_view() -> None:
+    """Gufo's disk listing names no prompt, so the owner's SSD view names each checkpoint by
+    the prime that wrote it (`llm/gufo_disk.py`): the call's subject and purpose."""
+    keeper, _gateway, router = _kept(running=("test-model",))
+    seen: list[model_calls.About] = []
+    real = router.converse
+
+    async def converse(*a: object, **kw: object):
+        seen.append(model_calls.current())
+        return await real(*a, **kw)  # type: ignore[arg-type]
+
+    router.converse = converse  # type: ignore[method-assign]
+    assert await keeper.reconcile_once() is True
+    assert seen and seen[0].subject == warm_keeper.JERV_PROMPT
+    assert seen[0].purpose == gufo_disk.PRIME_PURPOSE

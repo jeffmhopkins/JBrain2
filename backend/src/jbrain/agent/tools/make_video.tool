@@ -1,6 +1,6 @@
 ---
 name: make_video
-version: 10
+version: 13
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -11,10 +11,10 @@ params:
   properties:
     recipe:
       type: string
-      description: "A built-in video, no HTML needed: slideshow (photos, cut to the track), title_card, lyrics, spectrum (the track drawn as bars, a ring or a wave), parallax (photos with depth) or chart_story. Give this or draft_id, not both."
+      description: "A built-in video, no HTML needed: slideshow (photos, cut to the track), title_card, lyrics, spectrum (the track drawn as bars, a ring or a wave), parallax (photos with depth), chart_story or puppet (a cartoon character speaking the narration, full frame). Give this or draft_id, not both."
     params:
       type: object
-      description: "The recipe's options; every recipe takes seconds (5-900). slideshow: order (picture names), transition (crossfade, cut, push, zoom), cut_on (bar, beat, 4bars, even), motion (none, gentle, strong, pan: a slow sideways slide with no zoom), crossfade_s (0.2-8, how long each blend lasts; default about 1 s), captions, title, narration (true/false), fit (cover, contain), beat_pulse. parallax: slideshow's, but no fit. title_card: title (required), subtitle, background (a color or picture name), style (clean, bold, cinematic). lyrics: lines (required; strings, or {text, at} with at in seconds), background (picture names), style (clean, bold, cinematic). spectrum: style (bars, ring, wave), background, color (one, or two to blend: \"purple and cyan\"), title. chart_story: steps (required; each {title, labels, values, unit?, note?}, at most 12 bars), narration (true/false). Every recipe also takes finish, the look the renderer adds as it encodes: {grade, grain, vignette} as a page's data-finish takes it (check_video). Leave it out for the defaults."
+      description: "The recipe's options; every recipe takes seconds (5-900). slideshow: order (picture names), transition (crossfade, cut, push, zoom), cut_on (bar, beat, 4bars, even), motion (none, gentle, strong, pan: a slow sideways slide with no zoom), crossfade_s (0.2-8, how long each blend lasts; default about 1 s), captions, title, narration (true/false), fit (cover, contain), beat_pulse. parallax: slideshow's, but no fit. title_card: title (required), subtitle, background (a color or picture name), style (clean, bold, cinematic). lyrics: lines (required; strings, or {text, at} with at in seconds), background (picture names), style (clean, bold, cinematic). spectrum: style (bars, ring, wave), background, color (one, or two to blend: \"purple and cyan\"), title. chart_story: steps (required; each {title, labels, values, unit?, note?}, at most 12 bars), narration (true/false). puppet: puppet (tom, an old tinkerer, scout, a phone-faced robot, or a saved puppet's id from the puppets tool), background (a color or picture name), title; it needs narration lines and speaks them all. slideshow, parallax and chart_story also take presenter, a puppet talking over their narration in a corner: {puppet: tom, scout or a saved puppet's id, corner (bottom_right, bottom_left, top_right, top_left), size (0.15-0.7 of the frame's height; default 0.38)}. A hand-written draft takes one through check_video presenter. Its mouth follows lip-sync cues that only narration spoken since 2026-12-29 carries; for an older one, speak the narration again. Every recipe also takes finish, the look the renderer adds as it encodes: {grade, grain, vignette} as a page's data-finish takes it (check_video). Leave it out for the defaults."
     draft_id:
       type: string
       description: A draft_id check_video or read_video gave in this chat (its first 8+ characters are enough), to render that page as it now stands.

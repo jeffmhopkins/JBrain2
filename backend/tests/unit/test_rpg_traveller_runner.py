@@ -929,7 +929,7 @@ class Thinker(Talky):
         who = "referee" if "referee of a Traveller game" in kw["system"] else "seat"
         usage = replace(got.usage, input_tokens=1200, cached_tokens=1000)
         return replace(
-            got, reasoning=f"{who} weighs it", usage=usage, model="qwen4-35b-a3b-q8e-gufo"
+            got, reasoning=f"{who} weighs it", usage=usage, model="qwen4-35b-a3b-v35-gufo"
         )
 
 

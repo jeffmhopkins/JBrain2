@@ -1,6 +1,6 @@
 # Food and weight tracker: photo meals, weigh-ins, trends
 
-> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** F1✅ F2✅ F3◻️ (calories burned ✅) F4✅ F5✅ F6✅ F7✅ F8✅
+> **Status:** In progress · **Last verified:** 2026-12-30 · **Waves:** F1✅ F2✅ F3◻️ (calories burned ✅) F4✅ F5✅ F6✅ F7✅ F8✅ F9✅
 
 The owner, 2026-12-26: *"Let's make a food and weight tracker. … I plan on using pictures to
 estimate calories."* Picked from three directions (`../mocks/food-tracker/`): **B, the Today page,
@@ -12,8 +12,8 @@ read these two logs and nothing else in health (§6).
 - **JHealth** (named *Food & weight* until the owner renamed it, 2026-12-27) is a launcher card
   that opens on **Today**: the day's running calories, this
   morning's weight with its 7-day average, and the day's meals as photos (mock B). Since F4 it is
-  the first of three tabs (Today, Trends, Log) over a docked bar of Weight, Favorites, Type and
-  Photo.
+  the first of three tabs (Today, Trends, Log) over a docked bar of Weight, Favorites and Add (Type
+  and Photo until 2026-12-29, "The dock's Add" below).
 - **Camera** opens JBrain's own full-screen viewfinder straight away (`getUserMedia`, with zoom
   stops and Flip). It was first the system camera through `<input capture="environment">`, but
   Android opens that in a cramped 4:3 capture mode (owner, 2026-12-27), so the system camera is now
@@ -132,7 +132,11 @@ policy `USING/WITH CHECK (app.has_domain_scope(domain_code))`, grants to `jbrain
 |---|---|
 | `POST /meals` (multipart: `client_id`, optional `photo` (repeatable, up to 4 since the composer), `note`, `eaten_at`, `tz_offset_minutes`) | creates the health note (destination `Food`; `held` since F4, so not ingested until approved), an attachment per picture, the meal row (`estimating`), enqueues `food_estimate`; idempotent on `client_id`; returns the meal, with `photo_attachment_ids` |
 | `GET /meals/{id}` | one meal with items (the sheet polls this while `estimating`) |
+| `GET /meals/{id}/live` | SSE of the estimate's reasoning while it is `estimating`: a `snapshot` of the stored account, then `delta`s each with its `offset` into it, then `end`; `unavailable` when the box has no live feed. 404 for a meal the caller cannot read |
 | `POST /meals/{id}/estimate` | re-run the estimate (after `failed`) |
+| `POST /meals/{id}/after` (F9, multipart: one `photo`) | the plate after eating: hung on the meal's note, it replaces any earlier after photo, sets `leftovers_status` to `estimating` and enqueues `food_leftovers`; 409 until the meal is counted (`ready` with lines) |
+| `DELETE /meals/{id}/after` (F9) | drops the after photo: every line back to what was served, the attachment unlinked and the note re-ingested |
+| `POST /meals/{id}/leftovers` (F9) | the leftovers pass again, after `failed`; 409 with no after photo or once `ready` |
 | `DELETE /meals/{id}` | deletes the meal's note, which purges the rows |
 | `DELETE /meals/by-client/{client_id}` | cancels a capture whose POST answer the PWA never saw: 204 always (idempotent). A landed meal's note is deleted (purged); when nothing has landed it leaves a deleted note on that client_id, so a late POST gets 409 and never logs the meal. It refuses (409) to touch a capture that is not a meal |
 | `PATCH /items/{id}` (`grams?`, `name?`, `kcal?`, `remember?`) | owner fix: grams rescale kcal and macros by the line's own density; sets `source=owner`; `remember` upserts a usual; totals recomputed |
@@ -1209,6 +1213,91 @@ a check mark to approve it."*
   before it reaches the composer, no composer before the check, Retake, and a meal retyped after
   its poll gave up polled again until Approve comes back with no Try again).
 
+### The dock's Add: no camera button (2026-12-29)
+
+The owner, 2026-12-29: *"At the bottom of the food screen, I think I want to get rid of the camera
+button. I think I like it better having it in the entry section where I can just click the button
+and say 'camera' from there, and that way I can actually type what I want easier."*
+
+- **The dock** (`food/DockedBar.tsx`) is now **Weight**, **Favorites** and **Add**. Add takes
+  Photo's place and its filled look, with a plus icon, and is the one way into a meal: it opens
+  the composer (*Log a meal*). The composer's **Camera** and **Choose from phone** take the
+  pictures, and the words typed so far are kept through them, because the draft lives on the
+  screen, not the sheet.
+- **Gone with Photo:** the dock-only path into the screen's camera (`takePhoto`), and the *Add a
+  photo* sheet it opened where the page has no camera of its own. The composer's Camera already
+  hands off to the phone's camera there. The `/food/camera` shortcut still opens the viewfinder
+  straight away (`shooting: "screen"`, with no composer behind it). Where the phone's camera
+  needs a tap, it pulses Add instead of Photo. `PhotoCamera`'s `onShot` stays, used by both
+  cameras. The empty day reads *Nothing logged yet. Tap Add below.*
+- **Tests:** `FoodScreen.test.tsx` (no camera in the dock; Add, then words, then Camera handing
+  off to the phone's, with the words still there when the picture lands; Choose from phone; Add
+  pulsing from the shortcut; the shortcut's camera backed out of opening no composer; every
+  camera test reaching the viewfinder through the composer) and `FoodScreen.f4.test.tsx` (the
+  dock's three buttons).
+
+### The last weigh-in, and a heart line that doesn't loop (2026-12-29)
+
+The owner, 2026-12-29: *"Weight should show last weigh in, and how long ago if not today."*
+
+- **The weight row.** `/api/food/day` gains `weight_latest`. It is the newest weigh-in measured
+  before the day's end, read in the same RLS-scoped session as the day's own weight, so never a
+  later one. `last_weight` stays the newest of all, which the weight sheet starts from. On a day
+  without its own weigh-in, `WeightRow` shows `weight_latest` with its age (`format.weighInAge`):
+  *yesterday*, *3 days ago*, *2 weeks ago*, then months and years. On a past day the age is
+  against that day: *the day before*, *3 days before*. A weigh-in on the day itself shows its
+  time, as before. *Not weighed yet* is left for no weigh-in at all. No agent tool returns `/day`.
+- **The heart line looped.** `bands.smoothPath` was a uniform Catmull-Rom. Its control points
+  are offset by the neighbors' spacing, so at each end of an hour without readings a control
+  point landed far past its own segment, and the line curled back on itself. It is now a
+  Hermite curve in x: each tangent is a slope over x, and each control point sits a third of
+  the way into its own segment. On even spacing it is the same curve, Trends included, and it
+  can't run backwards. The heart lines on the Today card, the day sheet and the night also
+  break at a silence over 15 minutes (`HEART_GAP_MIN`, `runs`, `runPaths`), each run with its
+  own fill and nothing drawn across the gap. A lone reading shows as a dot. Trends' band charts
+  share `smoothPath`, so the bucket means across an empty bucket no longer overshoot either.
+- **Tests:** `test_food_api_pg.py` (the newest before a later day, none before an earlier
+  one), `test_food_rls.py` (a health-only or unscoped session reads no `weight_latest`),
+  `WeightRow.test.tsx` (the age on today and on a past day, the day's own weigh-in, the
+  `weighInAge` steps), `FoodScreen.test.tsx`, `bands.test.ts` (never back in x on uneven
+  points, Catmull-Rom on even ones, the runs and their fills) and `HeartCard.test.tsx` (two
+  subpaths across a gap).
+
+### The shot without the waits (2026-12-29)
+
+The owner, 2026-12-29: *"several long delays in the process of taking a picture and trying to add
+something to a food log ... maybe it's trying to upload the picture before I get the ability to
+have the check"*. His recording: about 13 s from the shutter to the still, then about 4 s from the
+check to the composer, with Today bare between.
+
+- **The cause, from the code: no upload in either wait.** Nothing goes to the box before Count
+  calories. The shutter awaited `faceCam.grab`, a canvas `toBlob` JPEG of the full 1920 px frame,
+  before it showed the still. The check then awaited `useDraft.add`'s `shrinkPhoto`, which decodes
+  that JPEG, redraws it at `FOOD_PHOTO_MAX` and encodes it again, before the composer opened. On
+  the page's own thread, Chrome runs a canvas encode only in idle time, and a live viewfinder
+  leaves little of it.
+- **The fix.** The camera's `snap` draws the frame on a canvas, which is the still, so the still
+  and its check are up on the tap. One JPEG is encoded behind it, already at `FOOD_PHOTO_MAX`
+  (`photoMax`), on a worker with an `OffscreenCanvas` (`photoEncode.ts`), or on the page where
+  there is none. Use photo hands the composer a `Shot` (a small thumbnail now, the file a promise),
+  and the composer opens at once. A picked picture shows as itself while its shrink runs. Count
+  calories waits for any JPEG still out (`useDraft.ready`). A shot that couldn't be encoded leaves
+  the draft, and Count says *That photo couldn't be saved; take it again.* rather than log the
+  meal without it. A composer closed during that wait sends nothing (the draft's `generation`).
+  One watchdog watches the worker, restarting on each answer: a worker silent for 10 s while shots
+  wait on it (the bitmap included) is let go, every waiting shot is encoded by the page, and the
+  next shot starts a fresh worker. A picked picture's EXIF time is held as soon as it is read, so
+  the slot is right while the shrink runs, and a second shutter tap before the still is up is
+  ignored. `performance.measure` marks `photo:still` and `photo:encoded` from the shutter, for a
+  phone's inspector.
+- **Tests:** `photoEncode.test.ts` (the worker at the size kept, the page's fallback, a failing or
+  unloadable worker, the thumbnail), `PhotoCamera.test.tsx` (the still and check up with the encode
+  still out, the Shot handed over at once, Retake letting the canvas go, `onPhoto` waiting for the
+  JPEG and the viewfinder running on when it fails or there's no frame), `composer.test.tsx` (a
+  shot held by its preview until encoded and never shrunk, a failed one dropped, a picked picture
+  removed mid-shrink, the placeholder) and `FoodScreen.test.tsx` (the composer up with the shot
+  while its encode is out, Count calories sending it once made).
+
 ### Said on the row: the toast goes (2026-12-28)
 
 The owner, 2026-12-28: *"Food need to find a better way for these notifications"*, with a
@@ -1456,6 +1545,34 @@ As built (`food/analyze.py`, migration `food_meal_analysis`):
   starts it empty. The meal sheet shows it in chat's thinking register (violet mark, tinted mono
   box), open and following while it streams, then folded under the lines as *How this was worked
   out*. While the account keeps growing, the screen keeps polling past its two-minute give-up.
+- **It streams like chat** (owner, 2026-12-29: *"that needs to use the same real-time token
+  streaming as everything else … It currently is very slow and stuttered"*). Until then the sheet
+  saw the account only through that once-a-second write and its own 2 s poll, so it arrived in
+  lumps. Chat streams because its turn runs in the api; the estimate runs in the worker, so
+  `food/live.py` crosses that boundary with Postgres NOTIFY. The worker's `Trace` hands every
+  piece it keeps to a `LivePublisher`, which sends what is new about every 50 ms with
+  `pg_notify` on the meal's RLS-scoped session, split under NOTIFY's 8000-byte limit. The api
+  holds one LISTEN connection for its life (`LiveHub`, probed every 30 s and reopened after a
+  drop) and fans the slices out by meal to `GET /meals/{id}/live`, which first reads the meal
+  under the caller's own scope, since NOTIFY sits beneath RLS.
+  - **Opening mid-estimate.** The stored account trails the live one by up to a second, so the
+    hub keeps each meal's current run (up to 48,000 characters, 16 meals) and replays it after
+    the snapshot. Offsets are UTF-16 units, as the sheet's JavaScript counts a string, so an
+    emoji in the account cannot shift a merge. The sheet (`food/mealLive.ts`) folds slices by
+    offset: it ignores a repeat,
+    and keeps a slice past a hole aside until the snapshot or a replayed slice reaches it.
+  - **A retext or Try again mid-estimate** bumps `estimate_run` while the meal stays
+    `estimating`. The stream notices the new run on its 2 s recheck, or at once when a slice of
+    a newer run arrives, and starts over with that run's snapshot and replay; the sheet reopens
+    its stream for a new run even after the old one ended. The sheet shows live text only while its run matches the meal's
+    `estimate_run`, which `GET /meals/{id}` now carries.
+  - It is drawn with chat's word fade (`streamFade.ts`), and a turn's last words are sent the
+    moment the turn is whole, not held behind the tool it calls. The 2 s poll of the meal
+  still brings its status, but never its account mid-estimate: the sheet shows the stored account
+  as it stood when the stream opened, carried on by the stream alone, and a dropped or
+  unavailable stream is retried every 3 s rather than covered by the poll (owner, 2026-12-30,
+  *"disallow the chunked path"*; DEVELOPMENT.md rule 4). The stored account is written exactly as before. The single call's reasoning still
+  lands whole when it answers, because that call does not stream.
 - **A meal deleted or re-asked mid-loop** stops the loop at its next write, and nothing is applied.
   `food_meals.estimate_run` is bumped by each Try again; a job reads the run it starts on, and its
   account, lines and failure are written only while the meal is still on that run.
@@ -1467,6 +1584,57 @@ As built (`food/analyze.py`, migration `food_meal_analysis`):
   search text cleaning, the once-a-second writes), `test_food_analysis_pg.py` (the account and
   basis on the meal, a rename dropping it, the CHECKs, a failed estimate's account cleared by Try
   again), and the sheet tests (`MealSheet.test.tsx`, `FixLineSheet.test.tsx`).
+
+### F9 · The after photo: counting only what was eaten (2026-12-30)
+
+The owner, 2026-12-30, with a logged breakfast open: *"I need a before picture and after picture
+for when I don't eat all, and want to estimate total for the meal."*
+
+As built (`food/leftovers.py`, `food/prompts/vision_leftovers.prompt`, migration
+`food_after_photo`):
+
+- **The meal sheet of a counted meal offers *Didn't finish? Add an after photo*.** It opens the
+  phone's camera (a file input with `capture`), shrinks the picture like any meal photo, and sends
+  it to `POST /meals/{id}/after`. With one on, the sheet shows the before and after pictures side
+  by side, what the box made of them, and Retake and Remove. The kcal reads *"445 kcal of 610
+  served"* and each scaled line *"50% eaten of 140 g"*.
+- **The after photo is an attachment on the meal's own note**, so it is searched, purged and
+  moved with the meal like its other pictures, but `food_meals.after_photo_attachment_id` holds it
+  apart: `more_photo_ids` leaves it out, so the estimate (and any recount) never counts the
+  leftovers as food.
+- **The leftovers pass is one `vision.meal` call**, `local_only`, routed like the estimate. It is
+  shown the before pictures, then the after one, and the numbered lines as served, and answers
+  each line's share left (0 to 1, rounded to 0.05) and one sentence on what was left. An answer
+  with no list of lines fails the pass; a line it skips counts whole, so a thin answer never
+  shrinks the meal.
+- **Each line keeps what was served.** `food_items.served_*` and `left_share` are set beside the
+  line, whose own columns become what was eaten, so every total, trend, Jerv tool and favorite
+  that sums them counts the meal as eaten with no change. A second after photo is judged from the
+  plate as served, never from an already shrunk line, and a line its answer skips counts whole;
+  removing it restores every line. An owner's fix to a scaled line's grams or kcal is what they
+  ate: its share left follows the fix and what was served stays (eating it all makes it a line
+  eaten whole), and a fix made while a pass runs is kept, not scaled. A favorite made from a
+  meal copies what was eaten.
+- **The after photo swaps in one transaction** with the meal (`FoodRepo.set_after_photo` and
+  `clear_after_photo` create and unlink the attachment themselves), so it never reads as a before
+  picture. Unlinked through the notes API instead, it takes its leftovers with it
+  (`release_after_photo`). A meal moved out of the food log mid-pass has its pass failed, like an
+  estimate, and a retry there is refused.
+- **A pass checks it is still wanted** before it writes: the same after photo, the meal still
+  `ready`, and the same `estimate_run`, so a pass that read lines a recount has since replaced
+  writes nothing. Any error in the pass (an unreadable answer, a storage or database failure)
+  marks it `failed`, never leaving it `estimating`.
+- **`leftovers_status` runs apart from `status`.** A logged meal counts on the day only while its
+  `status` is `ready`, so working out what was left never takes it off the day, and a failed pass
+  leaves the plate counted whole with Try again. The sheet polls the meal while the pass runs, as
+  it does an estimate; no model text is shown while it runs, so there is nothing to stream.
+- **A recount of a waiting meal with an after photo** (a retyped description) judges its new lines
+  against it in the same `food_estimate` job, right after they land; a waiting meal counts on no
+  day until approved, so its brief whole count is never in a total.
+- **Tests:** `tests/unit/test_food_leftovers.py` (reading the answer, scaling a line, what the call
+  is told) and `tests/integration/test_food_after_photo_pg.py` (refused before the count, the
+  logged meal kept on the day, the scaling, a replacing photo, an owner fix, removal, a failed and
+  retried pass, a stale job, a recount), and the sheet tests (`MealSheet.test.tsx`).
 
 ## 8. Open choices for the owner
 

@@ -25,8 +25,10 @@ from jbrain.api.deps import DebugDep, SettingsDep
 from jbrain.api.minecraft import WORLD_JOB_TIMEOUT_S
 from jbrain.config import Settings
 from jbrain.minecraft import bot as mc_bot
-from jbrain.minecraft import botbrain, markers, scans, timeline, travel, visited
+from jbrain.minecraft import botbrain, markers, routine, scans, timelapse, timeline, travel, visited
 from jbrain.minecraft import client as mc
+from jbrain.minecraft import textures as mc_textures
+from jbrain.storage import BlobStore
 
 router = APIRouter(prefix="/debug/minecraft")
 
@@ -34,6 +36,9 @@ SERVICE = mc.SERVICE
 SIDECAR_TIMEOUT_S = mc.SIDECAR_TIMEOUT_S
 SNAPSHOT_TIMEOUT_S = mc.SNAPSHOT_TIMEOUT_S
 _sidecar = mc.call
+# A push writes the scripts and waits up to 5 s for the console's reload; a reset may
+# first look up the running build's API pins, up to 15 s cold.
+PUSH_TIMEOUT_S = 30.0
 _container = mc.container
 _lifecycle = mc.lifecycle
 
@@ -427,6 +432,13 @@ BotVerb = Literal[
     "smelt",
     "attack",
     "follow",
+    "strip_mine",
+    "sleep",
+    "deposit",
+    "withdraw",
+    "shear",
+    "mine_to",
+    "leave_mine",
 ]
 _VERB_ID = mc_bot.VERB_ID
 BOT_WAIT_MAX_S = mc_bot.WAIT_MAX_S
@@ -458,7 +470,9 @@ async def minecraft_bot_verb(
     pack's first answer; poll `GET /bot/result/{id}` for the outcome. `go_to` takes
     `{x, z}` (or `{x, y, z}`), `{player}` (an online gamertag) or `{place, by?}` (a saved
     place, of player `by` when two have the name). `follow` takes `{player}` the same way,
-    `smelt` `{item, count}` and `attack` `{mob}` (a hostile mob type). Before a `collect`
+    `smelt` `{item, count}`, `attack` `{mob}` (a hostile mob type), `deposit {items}` and
+    `withdraw {item, count}` (its own chest), `sleep` (its own bed) and `shear` (the nearest
+    sheep it may). Before a `collect`
     or a `place`, the protected points near the bot go to the pack first; until they land,
     both refuse."""
     request.state.debug_detail = f"minecraft bot {body.verb}"
@@ -488,11 +502,101 @@ async def minecraft_bot_result(
     )
 
 
+class BotLookIn(BaseModel):
+    camera: Literal["pov", "chase"] = "pov"
+    # The box's sizes (the wrapper checks them); unset ones take the pack's defaults.
+    args: dict[str, int] = Field(default_factory=dict, max_length=5)
+    # Off draws the view's flat colors even where the box has Bedrock's textures.
+    textures: bool = True
+
+
+@router.post("/bot/look")
+async def minecraft_bot_look(
+    body: BotLookIn, request: Request, settings: SettingsDep, _p: DebugDep
+) -> Response:
+    """A picture from the bot's camera now (§B3): the blocks around it, read live and drawn
+    by the box's own renderer, from its eyes (`pov`) or behind it (`chase`). A PNG. 409
+    unless the loaded world is a test world with the bot on and the bot is up."""
+    request.state.debug_detail = f"minecraft bot look {body.camera}"
+    await mc_bot.bot_world(settings)
+    view = await mc_bot.look(settings, body.args)
+    atlas = await mc_textures.atlas(settings, _texture_blobs(request)) if body.textures else None
+    png = await mc_bot.picture(view, body.camera, atlas=atlas)
+    return Response(png, media_type="image/png", headers={"X-Textured": "1" if atlas else "0"})
+
+
+def _texture_blobs(request: Request) -> BlobStore:
+    return cast(BlobStore, request.app.state.blob_store.namespace(mc_textures.NAMESPACE))
+
+
+@router.get("/bot/textures")
+async def minecraft_bot_textures(
+    request: Request, settings: SettingsDep, _p: DebugDep
+) -> dict[str, Any]:
+    """The camera's Bedrock textures as the sidecar keeps them (§B3): `state` `ok`,
+    `fetching`, `failed` or `missing`, the pinned tag, the set's digest and the last
+    error. Without them the camera draws flat colors."""
+    request.state.debug_detail = "minecraft bot textures"
+    status = await _sidecar(settings, "GET", "/status")
+    return cast(dict[str, Any], status.get("textures") or {"state": "missing"})
+
+
+@router.post("/bot/textures")
+async def minecraft_bot_textures_fetch(
+    request: Request, settings: SettingsDep, _p: DebugDep
+) -> dict[str, Any]:
+    """Fetch the pinned texture set again, in the background (about 160 MB from GitHub,
+    a megabyte kept); poll `GET /bot/textures`. The sidecar also fetches it on its own
+    start when it has none."""
+    request.state.debug_detail = "minecraft bot textures fetch"
+    return await _sidecar(settings, "POST", "/bot/textures", json={})
+
+
+# A push's files, as the sidecar takes them: plain scripts in the pack's scripts/ folder.
+_PUSH_NAME = r"^scripts/[a-z][a-z0-9_]{0,40}\.js$"
+PUSH_MAX_CHARS = 512 * 1024
+
+
+class BotPackIn(BaseModel):
+    files: dict[
+        Annotated[str, Field(pattern=_PUSH_NAME)], Annotated[str, Field(max_length=PUSH_MAX_CHARS)]
+    ] = Field(default_factory=dict, max_length=8)
+    reset: bool = False
+
+
+@router.post("/bot/pack")
+async def minecraft_bot_pack(
+    body: BotPackIn, request: Request, settings: SettingsDep, _p: DebugDep
+) -> dict[str, Any]:
+    """Replace scripts in the loaded test world's bot pack and reload them, so a change
+    to the bot's body is tried on the box without an update; `reset` puts the shipped
+    ones back. 409 unless the loaded world is a test world with the bot on. Any start or
+    world load, an update's included, reinstalls the shipped pack. Answers each pushed
+    file's sha256 and the reload's console lines."""
+    if bool(body.files) == body.reset:
+        raise HTTPException(422, "send files or reset")
+    request.state.debug_detail = (
+        "minecraft bot pack reset" if body.reset else f"minecraft bot pack {sorted(body.files)}"
+    )
+    await mc_bot.bot_world(settings)
+    payload: dict[str, Any] = {"reset": True} if body.reset else {"files": body.files}
+    return await _sidecar(settings, "POST", "/bot/pack", json=payload, timeout_s=PUSH_TIMEOUT_S)
+
+
 # ---- the bot's brain: a goal is one agent turn (docs/plans/MINECRAFT_BOT_PLAN.md §B2) ------
 
 
 class BotGoalIn(BaseModel):
     goal: str = Field(min_length=1, max_length=botbrain.GOAL_MAX_CHARS)
+    # Play even with no real player online. The bot is in a test world, and the caps
+    # (80 verbs, 20 minutes, 10 goals a day) still hold.
+    alone: bool = False
+    # A time-lapse of the goal (§B3): a chase frame every `every_s` seconds and after each
+    # verb, stitched into a video when it ends. On by default for the owner's debug goals.
+    record: bool = True
+    every_s: int = Field(
+        default=timelapse.EVERY_S_DEFAULT, ge=timelapse.EVERY_S_MIN, le=timelapse.EVERY_S_MAX
+    )
 
 
 def _brain(request: Request) -> botbrain.BotBrain:
@@ -507,12 +611,67 @@ async def minecraft_bot_goal(body: BotGoalIn, request: Request, _p: DebugDep) ->
     """Give the bot a goal: one headless `minecraft_bot` turn, played one verb at a time
     in the loaded test world. Answers at once with the run's id; read it back with
     `GET /bot/runs/{id}`. 409 while a goal runs (one at a time), 429 past 10 goals in 24
-    hours. Its model calls are listed as the debug token's, never as the owner's."""
+    hours. Its model calls are listed as the debug token's, never as the owner's. With
+    `alone`, it plays even with nobody online."""
     request.state.debug_detail = f"minecraft bot goal: {body.goal[:80]}"
     try:
-        return await _brain(request).start(body.goal, via=model_calls.DEBUG_TOKEN)
+        return await _brain(request).start(
+            body.goal,
+            via=model_calls.DEBUG_TOKEN,
+            alone=body.alone,
+            record=body.record,
+            every_s=body.every_s,
+        )
     except botbrain.GoalRefused as exc:
         raise HTTPException(exc.status, exc.why) from exc
+
+
+class BotRoutineIn(BaseModel):
+    # A quarter hour (a trial) to the plan's 24.
+    hours: float = Field(ge=0.25, le=routine.HOURS_MAX)
+    alone: bool = False
+
+
+@router.post("/bot/routine", status_code=202)
+async def minecraft_bot_routine_start(
+    body: BotRoutineIn, request: Request, settings: SettingsDep, _p: DebugDep
+) -> dict[str, Any]:
+    """Start the bot's standing routine (§B2b) for `hours`: mine from its home by day, home
+    and put things away at dusk, sleep, and again, every step code and no model call.
+    `alone` lets it work with nobody online; otherwise it pauses until someone is. 409
+    unless the loaded world is the bot's test world, while a goal runs, or when the
+    routine already does."""
+    request.state.debug_detail = f"minecraft bot routine {body.hours}h"
+    await mc_bot.bot_world(settings)
+    try:
+        return await _brain(request).start_routine(body.hours, alone=body.alone)
+    except botbrain.GoalRefused as exc:
+        raise HTTPException(exc.status, exc.why) from exc
+
+
+@router.get("/bot/routine")
+async def minecraft_bot_routine(request: Request, _p: DebugDep) -> dict[str, Any]:
+    """The routine: running or not, the time left, what it's doing, why it last stopped,
+    and its mines, blocks, ores dug and deaths."""
+    request.state.debug_detail = "minecraft bot routine status"
+    return _brain(request).routine.status()
+
+
+@router.delete("/bot/routine")
+async def minecraft_bot_routine_stop(
+    request: Request, settings: SettingsDep, _p: DebugDep
+) -> dict[str, Any]:
+    """Stop the routine and the verb it was running. With none running it touches
+    nothing (the body may be a goal's), unless the routine ended on a bug, which can
+    leave its verb running."""
+    request.state.debug_detail = "minecraft bot routine stop"
+    brain = _brain(request)
+    crashed = brain.routine.stopped_why.startswith("failed:") and not brain.busy()
+    if brain.routine.running() or crashed:
+        brain.routine.cancel()
+        await brain.routine.wait()
+        await botbrain.stop_body(settings)
+    return brain.routine.status()
 
 
 @router.get("/bot/runs")
@@ -912,3 +1071,60 @@ async def minecraft_map_tile(
         params={"slot": slot, "layer": layer, **seen},
     )
     return Response(png, media_type="image/png")
+
+
+_RUN_ID = r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+RunId = Annotated[str, Path(pattern=_RUN_ID)]
+
+
+def _media(request: Request) -> tuple[botbrain.BotBrain, timelapse.Media]:
+    brain = _brain(request)
+    if brain.media is None:
+        raise HTTPException(503, "this api keeps no bot media")
+    return brain, brain.media
+
+
+@router.get("/bot/runs/{run_id}/media")
+async def minecraft_bot_run_media(run_id: RunId, request: Request, _p: DebugDep) -> dict[str, Any]:
+    """A goal's time-lapse (§B3): its video (`kind` `video`, n 0) once made, and its frames
+    (all of them while it runs, a few stills after), each with its size and time."""
+    request.state.debug_detail = f"minecraft bot media {run_id}"
+    brain, store = _media(request)
+    return {"media": await store.listing(await brain.owner(), run_id)}
+
+
+@router.get("/bot/runs/{run_id}/video")
+async def minecraft_bot_run_video(run_id: RunId, request: Request, _p: DebugDep) -> Response:
+    """A goal's time-lapse as an MP4, 4 frames a second. 404 until it's made."""
+    request.state.debug_detail = f"minecraft bot video {run_id}"
+    brain, store = _media(request)
+    data = await store.get(await brain.owner(), run_id, "video", 0)
+    if data is None:
+        raise HTTPException(404, "no video for this goal (not recorded, or not made yet)")
+    return Response(data, media_type="video/mp4")
+
+
+@router.get("/bot/runs/{run_id}/frames/{n}")
+async def minecraft_bot_run_frame(
+    run_id: RunId,
+    n: Annotated[int, Path(ge=0, le=timelapse.FRAMES_MAX - 1)],
+    request: Request,
+    _p: DebugDep,
+) -> Response:
+    """One frame of a goal's time-lapse, a JPEG; `GET …/media` lists which are kept."""
+    request.state.debug_detail = f"minecraft bot frame {run_id} {n}"
+    brain, store = _media(request)
+    data = await store.get(await brain.owner(), run_id, "frame", n)
+    if data is None:
+        raise HTTPException(404, "no such frame")
+    return Response(data, media_type="image/jpeg")
+
+
+@router.delete("/bot/runs/{run_id}/media")
+async def minecraft_bot_run_media_delete(
+    run_id: RunId, request: Request, _p: DebugDep
+) -> dict[str, int]:
+    """Delete a goal's video and frames. The run and its transcript stay."""
+    request.state.debug_detail = f"minecraft bot media delete {run_id}"
+    brain, store = _media(request)
+    return {"deleted": await store.delete_run(await brain.owner(), run_id)}

@@ -20,6 +20,7 @@ import { Sheet } from "../components/Sheet";
 import { ChevronLeftIcon, ChevronRightIcon, PencilIcon } from "../components/icons";
 import { LanDevicePage, WatchSheet, WatchedSection, useLanDevices } from "./LanDevices";
 import { KindIcon } from "./deviceKind";
+import { type GraphWindow, type LaneRange, readRange } from "./lanWindow";
 import "./homenet.css";
 
 /** A whole percent of `part` in `total`, 0 when there is nothing to divide. */
@@ -89,8 +90,10 @@ export function HomeNetworkScreen({
   /** Opens a task in the Tasks card, from a watched device's page. */
   onOpenTask?: ((taskId: string) => void) | undefined;
 } = {}) {
-  const [lanRange, setLanRange] = useState<"24h" | "7d">("24h");
-  const lan = useLanDevices(lanRange);
+  const [lanRange, setLanRange] = useState<LaneRange>("24h");
+  // Kept here so the lanes come back where they were left after a device's page.
+  const [lanWin, setLanWin] = useState<GraphWindow | null>(null);
+  const lan = useLanDevices(readRange(lanRange, lanWin, Date.now()));
   const [openLan, setOpenLan] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [summary, setSummary] = useState<HomeNetSummary | null>(null);
@@ -196,6 +199,8 @@ export function HomeNetworkScreen({
             error={lan.error}
             range={lanRange}
             onRange={setLanRange}
+            win={lanWin}
+            onWin={setLanWin}
             onOpen={(id) => {
               setNotice("");
               setOpenLan(id);

@@ -5,15 +5,18 @@ inside the api container against the owner-scoped settings store. Here we stub t
 engine/sessionmaker/store so the command logic is exercised without a real DB.
 """
 
+import sys
 from dataclasses import replace
 from typing import Any, cast
 
 import httpx
 import pytest
+import structlog
 
 from jbrain import cli
 from jbrain.llm import local_catalog
-from jbrain.llm.local_catalog import GUFO_FLASH_NEXT_ID, GUFO_QWEN4_ID
+from jbrain.llm.local_catalog import GUFO_QWEN4_ID
+from tests.alt_gufo import FLASH_ID
 from tests.unit.fakes import FakeSettingsStore
 
 
@@ -25,6 +28,17 @@ def _overrides(store: FakeSettingsStore) -> dict[str, dict[str, str]]:
 class _FakeEngine:
     async def dispose(self) -> None:
         return None
+
+
+@pytest.fixture(autouse=True)
+def _logs_off_stdout() -> Any:
+    """The CLI's stdout is data a script reads (the update script starts whatever
+    local-engine prints). A log line from a loop another test on this worker left running
+    landed in it and failed these tests by test order, so logs go to stderr meanwhile."""
+    before = structlog.get_config()
+    structlog.configure(logger_factory=lambda *_: structlog.PrintLogger(sys.stderr))
+    yield
+    structlog.configure(**before)
 
 
 @pytest.fixture
@@ -103,9 +117,9 @@ def test_local_activate_points_agent_turn_at_a_reasoning_model(
 ) -> None:
     # 'install a model' also makes it active: agent.turn is re-pointed at the just-installed
     # model, with a reasoning_effort because it can think (same gating as the UI).
-    assert cli.main(["local-activate", GUFO_FLASH_NEXT_ID]) == 0
+    assert cli.main(["local-activate", FLASH_ID]) == 0
     assert _overrides(patched_store)["agent.turn"] == {
-        "spec": f"local:{GUFO_FLASH_NEXT_ID}",
+        "spec": f"local:{FLASH_ID}",
         "reasoning_effort": "low",
     }
 
@@ -114,7 +128,7 @@ def test_local_activate_drops_effort_for_a_non_reasoning_model(
     patched_store: FakeSettingsStore,
 ) -> None:
     # Every served model thinks, so a non-thinking one is stood in for: spec only.
-    flash = local_catalog.get(GUFO_FLASH_NEXT_ID)
+    flash = local_catalog.get(FLASH_ID)
     assert flash is not None
     plain = replace(flash, id="plain", supports_reasoning=False)
     with pytest.MonkeyPatch.context() as mp:
@@ -391,3 +405,11 @@ def test_unload_with_the_coder_wait(monkeypatch: pytest.MonkeyPatch) -> None:
     assert waited == []
     assert cli.main(["local-llm-unload", "--wait-for-coder"]) == 0
     assert waited == [True]
+
+
+def test_a_stray_log_line_stays_out_of_the_printed_answer(
+    patched_store: FakeSettingsStore, capsys: Any
+) -> None:
+    structlog.get_logger().info("lan.fast_error", error="a loop another test left running")
+    assert cli.main(["local-engine"]) == 0
+    assert capsys.readouterr().out.strip() == "gufo"

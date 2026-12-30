@@ -104,6 +104,7 @@ from jbrain.ingest.video import SUMMARY_TASK as VIDEO_SUMMARY_TASK
 from jbrain.ingest.video import run_video_analysis, transcribe_audio_chunked
 from jbrain.llm import (
     LlmImage,
+    gufo_disk,
     slot_roles,
 )
 from jbrain.llm import engine as llm_engine
@@ -5008,6 +5009,19 @@ async def box_health(request: Request, settings: SettingsDep, _p: DebugDep) -> d
     return cast(dict[str, object], resp.json())
 
 
+@router.get("/host/sensors")
+async def host_sensors(request: Request, settings: SettingsDep, _p: DebugDep) -> dict[str, object]:
+    """Every temperature the kernel offers, raw (each hwmon chip's labeled inputs with
+    max and crit, and each ACPI thermal zone), proxied from the supervisor: how to tell
+    which sensor reads the real die without a shell."""
+    request.state.debug_detail = "host sensors"
+    resp = await _supervisor(request).get(
+        "/sensors", headers={"Authorization": f"Bearer {settings.supervisor_token}"}
+    )
+    resp.raise_for_status()
+    return cast(dict[str, object], resp.json())
+
+
 @router.get("/gpu")
 async def gpu(request: Request, _p: DebugDep) -> dict[str, object]:
     """GPU-sharing health without a shell: the kernel, GPU firmware and BIOS carve-out rows of
@@ -5090,6 +5104,22 @@ async def disk(
         params={"refresh": "1"} if refresh else {},
         headers={"Authorization": f"Bearer {settings.supervisor_token}"},
         timeout=_DISK_TIMEOUT,
+    )
+    resp.raise_for_status()
+    return cast(dict[str, object], resp.json())
+
+
+@router.get("/disk/devices")
+async def disk_devices(request: Request, settings: SettingsDep, _p: DebugDep) -> dict[str, object]:
+    """Every drive the host sees, mounted or not, proxied from the supervisor: size,
+    model, temperature, partitions, each one's filesystem type and label (udev's probe),
+    mount points, swap and LVM/RAID holders, plus the mapped devices built on them.
+    `/disk` only knows filesystems something mounted, so a newly added drive shows here
+    and nowhere else. `in_use` false with no partitions and no signature is a blank
+    drive; `udev_read` false means filesystem types are unknown, not absent."""
+    request.state.debug_detail = "disk devices"
+    resp = await _supervisor(request).get(
+        "/disk/devices", headers={"Authorization": f"Bearer {settings.supervisor_token}"}
     )
     resp.raise_for_status()
     return cast(dict[str, object], resp.json())
@@ -5316,6 +5346,22 @@ async def set_cache_ram(
     request.state.debug_detail = f"{model_id}: {body.gb}"
     return await llm_settings.set_local_cache_ram_value(
         model_id, body.gb, settings, _store(request), _OWNER_CTX, _gateway(request)
+    )
+
+
+@router.get("/llm/local-models/{model_id}/prompt-disk")
+async def prompt_disk(
+    model_id: str, request: Request, settings: SettingsDep, _p: DebugDep
+) -> gufo_disk.PromptDiskOut:
+    """What one Gufo model keeps of starting prompts on the SSD, and the SSD writes per day:
+    the Context sheet's Disk cache tab, mirrored here (`llm/gufo_disk.py`)."""
+    return await llm_settings.prompt_disk_value(
+        model_id,
+        settings,
+        request.app.state.session_maker,
+        _store(request),
+        _OWNER_CTX,
+        _gateway(request),
     )
 
 

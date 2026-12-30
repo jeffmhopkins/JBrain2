@@ -1,0 +1,305 @@
+/* Puppets — the talking presenters (PuppetsScreen.tsx; mock docs/mocks/puppets/e-generate).
+   Steel for actions like Cast; a drawing not kept yet wears violet, the screen's one accent
+   for "made just now". */
+
+.pup-screen {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.pup-screen > * {
+  flex: none;
+}
+.pup-stage {
+  position: relative;
+  aspect-ratio: 520 / 470;
+  border-radius: var(--r-card);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.pup-svg,
+.pup-svg svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.pup-empty {
+  margin: 0;
+  padding: 24px;
+  text-align: center;
+}
+.pup-busy {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  background: rgba(10, 10, 12, 0.55);
+  color: #fff;
+  font-size: var(--fs-secondary);
+}
+.pup-spin {
+  width: 28px;
+  height: 28px;
+  margin: 0 auto 8px;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.25);
+  border-top-color: #fff;
+  animation: pup-spin 0.9s linear infinite;
+}
+@keyframes pup-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pup-spin {
+    animation: none;
+  }
+}
+.pup-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pup-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 22px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pup-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border);
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+}
+.pup-chip-new {
+  background: var(--violet-tint);
+  color: var(--violet-text);
+  border-color: transparent;
+}
+.pup-say,
+.pup-gen,
+.pup-actions,
+.pup-edit {
+  display: flex;
+  gap: 8px;
+}
+.pup-say input,
+.pup-gen textarea,
+.pup-edit input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 10px 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  font: inherit;
+  font-size: 16px;
+  color: var(--text);
+}
+.pup-gen textarea {
+  min-height: 76px;
+  resize: none;
+}
+.pup-say input::placeholder,
+.pup-gen textarea::placeholder {
+  color: var(--text-3);
+}
+.pup-primary,
+.pup-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: var(--r-input);
+  font: inherit;
+  font-weight: 600;
+}
+.pup-primary {
+  background: var(--steel-tint);
+  color: var(--steel-text);
+  border: 1px solid var(--steel);
+}
+.pup-ghost {
+  background: transparent;
+  color: var(--text-2);
+  border: 1px solid var(--border);
+}
+.pup-primary:disabled,
+.pup-ghost:disabled {
+  opacity: 0.5;
+}
+.pup-play {
+  min-width: 44px;
+  padding: 0 12px;
+}
+.pup-gen-btn {
+  min-width: 104px;
+  flex-direction: column;
+  gap: 4px;
+}
+.pup-actions > * {
+  flex: 1;
+}
+.pup-edit {
+  flex-direction: column;
+  padding-bottom: 8px;
+}
+.pup-danger {
+  color: var(--rose);
+}
+.pup-error {
+  margin: 0;
+  font-size: var(--fs-secondary);
+  color: var(--danger-text);
+}
+.pup-label {
+  padding: 0 2px;
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.pup-strip {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+.pup-th {
+  flex: none;
+  width: 76px;
+  padding: 0;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  font: inherit;
+  text-align: left;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+.pup-th .pup-svg {
+  height: 68px;
+}
+.pup-th.on {
+  outline: 2px solid var(--steel);
+  outline-offset: -1px;
+}
+.pup-th span {
+  display: block;
+  padding: 3px 6px;
+  font-size: 11px;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The chat's puppet cards (agent/views/puppetCard.tsx): the screen's parts in a chat-width
+   card, the stage kept short so a card never fills the phone. */
+.pup-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+}
+.pup-card-stage {
+  aspect-ratio: auto;
+  height: 220px;
+}
+.pup-card .pup-name {
+  font-size: var(--fs-body);
+}
+.pup-card-note {
+  margin: 0;
+  font-size: var(--fs-secondary);
+}
+/* The drawing's thinking (owner, 2026-12-30): mono, short, scrolled to the latest line. */
+.pup-think {
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  background: var(--surface-2);
+  padding: 8px 12px;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+}
+.pup-think summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.pup-think pre {
+  margin: 8px 0 0;
+  max-height: 180px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  line-height: 1.5;
+}
+.pup-think p {
+  margin: 8px 0 0;
+}
+.pup-tries {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: var(--fs-secondary);
+}
+.pup-tries details {
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  padding: 8px 12px;
+  background: var(--surface-2);
+}
+.pup-tries summary {
+  cursor: pointer;
+  color: var(--text-2);
+}
+.pup-tries p {
+  margin: 8px 0 0;
+}
+.pup-bad {
+  color: var(--danger-text);
+  font-weight: 600;
+}
+.pup-good {
+  color: var(--ok-text);
+  font-weight: 600;
+}
+.pup-think-text {
+  margin: 8px 0 0;
+  max-height: 220px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  line-height: 1.5;
+  color: var(--text-2);
+}
+/* Full width: a .seg has no side padding, so a row sized to its labels ran them together
+   ("DrawingPicture", owner's recording 2026-12-30). */
+.pup-mode {
+  align-self: stretch;
+}

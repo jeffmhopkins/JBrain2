@@ -28,7 +28,7 @@ from jbrain.llm.ledger import CoderRow
 from jbrain.llm.residency import ResidencyError
 from jbrain.settings_store import CoderSettings
 
-MODEL = "qwen4-35b-a3b-q8e-gufo"
+MODEL = "qwen4-35b-a3b-v35-gufo"
 OWNER = "00000000-0000-0000-0000-000000000001"
 CTX = cs.owner_ctx(OWNER)
 GW_IP = "10.230.0.40"

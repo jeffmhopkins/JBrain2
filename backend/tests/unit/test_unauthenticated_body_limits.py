@@ -54,8 +54,9 @@ _GUARDED = {
 def test_caddy_caps_every_unauthenticated_post_and_nothing_else() -> None:
     snippet = _snippet()
     # Bearer-credentialed routes refuse an anonymous request before reading the body.
+    # A path parameter is a Caddy glob segment.
     unauthenticated = {
-        path
+        re.sub(r"\{[^}]+\}", "*", path)
         for (method, path) in COOKIE_EXEMPT
         if method == "POST" and not path.startswith("/api/ext/") and path not in _GUARDED
     }

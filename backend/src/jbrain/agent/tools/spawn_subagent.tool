@@ -1,6 +1,6 @@
 ---
 name: spawn_subagent
-version: 21
+version: 22
 permission: web
 cost_class: expensive
 params:
@@ -23,7 +23,7 @@ params:
               on the web and return a cited summary; it cannot look at pictures or check
               work. builder = make one big, separable thing (a page or figure, a
               document, a long table, a script's output) on the desk and hand back its files.
-              reviewer = check one piece of work (a canvas render or picture by `handover`,
+              reviewer = check one piece of work (a canvas render, picture or video by `handover`,
               a desk file such as a page's source by name in the brief, or both) and report
               what is wrong and where, changing nothing. Every check of the crew's own
               work (a render, a desk file) is a reviewer, never a helper.
@@ -67,8 +67,9 @@ params:
               this chat the child may use, as `img:<id>` (an image, such as a canvas render
               to check), `att:<id>` (a file the owner attached), `music:<id>` (a track to
               remix or loop), `genvideo:<id>` (a made video) or `narr:<id>` (a narration
-              recording), with the full id. A reviewer takes pictures (`img:`, `att:`), a
-              builder takes every kind, and a plain helper takes none. A document or report
+              recording), with the full id. A reviewer takes pictures and videos (`img:`,
+              `att:`, `genvideo:`) and watches a video with watch_video, a builder takes every
+              kind, and a plain helper takes none. A document or report
               goes on the desk with `desk_share`, not here. A child reads only what the crew
               made and what you hand it here; naming an id in the brief is not enough.
           plan:

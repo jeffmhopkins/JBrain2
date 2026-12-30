@@ -43,6 +43,14 @@ VERBS = (
     "smelt",
     "attack",
     "follow",
+    "strip_mine",
+    "look",
+    "sleep",
+    "deposit",
+    "withdraw",
+    "shear",
+    "mine_to",
+    "leave_mine",
 )
 STATUSES = ("running", "done", "failed", "refused")
 FINAL = ("done", "failed", "refused")
@@ -56,8 +64,35 @@ SAY_MAX = 200
 # One line on the console: BDS's own scriptevent message limit is near 2,048.
 LINE_MAX = 1800
 PROTECT_MAX = 512
+# A deposit names at most this many ids (the pack's DEPOSIT_ITEMS_MAX).
+DEPOSIT_ITEMS_MAX = 16
+# How many kinds a deposit's answer may tally: a whole inventory's worth.
+TALLY_MAX = 36
 PROTECT_CHUNK = 64
 WAIT_MAX_S = 20.0
+# A strip mine's caps (bot_rules.js stripArgs): every dug block stays inside the window
+# the protected points cover around the spot they were sent for.
+STRIP_DIRS = ("north", "south", "east", "west")
+STRIP_DOWN_MAX = 48
+STRIP_LENGTH_MAX = 32
+BRANCH_LEN_MAX = 4
+ORES_MAX = 32
+# A look's box (bot_rules.js lookArgs) and its view parts (§B3).
+LOOK_RANGE = {
+    "ahead": (4, 48),
+    "behind": (0, 8),
+    "side": (2, 16),
+    "up": (2, 12),
+    "down": (2, 12),
+}
+LOOK_BLOCKS_MAX = 25_600
+VIEW_PART_MAX = 1700
+VIEW_PARTS_MAX = 32
+VIEW_ENTITIES_MAX = 32
+VIEWS_KEPT = 4
+# The palette characters, as the pack's PAL: printable ASCII but base36 digits and the
+# two JSON escapes.
+PAL = "".join(chr(c) for c in range(32, 127) if not re.match(r'[0-9a-z"\\]', chr(c)))
 # The results kept: a few minutes of verbs, enough for a goal's polling to catch up.
 KEEP = 64
 TTL_S = 600.0
@@ -162,6 +197,11 @@ _ARGS: dict[str, frozenset[str]] = {
     "smelt": frozenset({"item", "count"}),
     "attack": frozenset({"mob"}),
     "follow": frozenset({"player"}),
+    "strip_mine": frozenset({"dir", "down", "length", "branch_every", "branch_len"}),
+    "look": frozenset(LOOK_RANGE),
+    "deposit": frozenset({"items"}),
+    "withdraw": frozenset({"item", "count"}),
+    "mine_to": frozenset({"x", "y", "z"}),
 }
 
 
@@ -210,7 +250,65 @@ def check_verb(verb: Any, args: Any) -> dict[str, Any]:
         return {"mob": mob}
     if verb == "follow":
         return {"player": _gamertag(args.get("player"))}
+    if verb == "strip_mine":
+        return _strip_mine(args)
+    if verb == "look":
+        return _look(args)
+    if verb == "deposit":
+        items = args.get("items")
+        if items == "all_but_kit":
+            return {"items": items}
+        if not isinstance(items, list) or not 1 <= len(items) <= DEPOSIT_ITEMS_MAX:
+            raise ValueError(
+                f'items is "all_but_kit" or a list of 1 to {DEPOSIT_ITEMS_MAX} item ids'
+            )
+        return {"items": [_item(i, "item") for i in items]}
+    if verb == "withdraw":
+        return {
+            "item": _item(args.get("item"), "item"),
+            "count": _count(args.get("count")),
+        }
+    if verb == "mine_to":
+        # A block: whole coordinates, as the pack's observations and ores name them.
+        to = point(args, "to")
+        return {"to": {k: math.floor(v) for k, v in to.items()}}
     return {}
+
+
+def _look(args: dict[str, Any]) -> dict[str, Any]:
+    out = {k: _whole(args.get(k, d), k, lo, hi) for k, (lo, hi), d in _look_rows()}
+    size = (out["ahead"] + out["behind"] + 1) * (out["up"] + out["down"] + 1)
+    if size * (2 * out["side"] + 1) > LOOK_BLOCKS_MAX:
+        raise ValueError(f"a look is at most {LOOK_BLOCKS_MAX} blocks")
+    return out
+
+
+_LOOK_DEFAULT = {"ahead": 32, "behind": 8, "side": 12, "up": 10, "down": 6}
+
+
+def _look_rows() -> list[tuple[str, tuple[int, int], int]]:
+    return [(k, r, _LOOK_DEFAULT[k]) for k, r in LOOK_RANGE.items()]
+
+
+def _whole(v: Any, what: str, lo: int, hi: int) -> int:
+    if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
+        raise ValueError(f"{what} is a whole number from {lo} to {hi}")
+    return v
+
+
+def _strip_mine(args: dict[str, Any]) -> dict[str, Any]:
+    if args.get("dir") not in STRIP_DIRS:
+        raise ValueError("dir is north, south, east or west")
+    every = _whole(args.get("branch_every", 0), "branch_every", 0, STRIP_LENGTH_MAX)
+    if every == 1:
+        raise ValueError("branch_every is 0 (no branches) or at least 2")
+    return {
+        "dir": args["dir"],
+        "down": _whole(args.get("down"), "down", 0, STRIP_DOWN_MAX),
+        "length": _whole(args.get("length"), "length", 1, STRIP_LENGTH_MAX),
+        "branch_every": every,
+        "branch_len": _whole(args.get("branch_len", 0), "branch_len", 0, BRANCH_LEN_MAX),
+    }
 
 
 def _gamertag(name: Any) -> str:
@@ -350,6 +448,12 @@ def _picked(v: Any) -> dict[str, int] | None:
     return out
 
 
+def _tally(v: Any) -> dict[str, int] | None:
+    if not isinstance(v, dict) or len(v) > TALLY_MAX:
+        return None
+    return {k: n for k, n in v.items() if _id(k) and _int(n) is not None}
+
+
 def _missing(v: Any) -> list[dict[str, Any]] | None:
     if not isinstance(v, list):
         return None
@@ -359,6 +463,16 @@ def _missing(v: Any) -> list[dict[str, Any]] | None:
             out.append(
                 {"need": m["need"], "n": m["n"], "have": _int(m.get("have")) or 0}
             )
+    return out
+
+
+def _ores(v: Any) -> list[dict[str, Any]] | None:
+    if not isinstance(v, list):
+        return None
+    out = []
+    for o in v[:ORES_MAX]:
+        if isinstance(o, dict) and _id(o.get("block")) and (at := _pt(o.get("at"))):
+            out.append({"block": _id(o["block"]), "at": at})
     return out
 
 
@@ -372,7 +486,7 @@ def _obs(v: Any) -> dict[str, Any] | None:
 
 _FIELDS: dict[str, Callable[[Any], Any]] = {
     "why": _str(240),
-    "outcome": _str(80),
+    "outcome": _str(160),
     "verb": lambda v: v if v in VERBS else None,
     "at": _pt,
     "died_at": _pt,
@@ -394,6 +508,9 @@ _FIELDS: dict[str, Callable[[Any], Any]] = {
     "item": _id,
     "ate": _id,
     "placed": _id,
+    "armed": _id,
+    "under": _id,
+    "tried": _int,
     "output": _id,
     "fuel": _id,
     "mob": _id,
@@ -403,6 +520,15 @@ _FIELDS: dict[str, Callable[[Any], Any]] = {
     "running": _word,
     "reflex": lambda v: v if v in REFLEXES else None,
     "missing": _missing,
+    "moved": _tally,
+    "left": _tally,
+    "skipped": _flag,
+    "ores": _ores,
+    "reached": _flag,
+    # A placed bed set the bot's respawn point beside it.
+    "spawn": _flag,
+    # A mine cut short kept its stair out, for a leave_mine.
+    "way_out": _flag,
 }
 
 
@@ -422,6 +548,87 @@ def result_fields(data: Any) -> dict[str, Any] | None:
     return out
 
 
+# ---- views (§B3) ---------------------------------------------------------------------
+
+_RUN = re.compile(r"(.)([0-9a-z]*)", re.S)
+# A view's block and entity ids keep any namespace but the game's own: the box's own
+# blocks (`jbrain:replicator`) are in the world too.
+_NS_ID = re.compile(r"^(?:[a-z0-9_]{1,32}:)?[a-z0-9_]{1,64}$")
+
+
+def _view_id(v: Any) -> str | None:
+    if not isinstance(v, str) or not _NS_ID.fullmatch(v):
+        return None
+    return v.removeprefix("minecraft:")
+
+
+def _coord(v: Any, lo: float = -COORD_MAX, hi: float = COORD_MAX) -> float | None:
+    n = _number(v)
+    return n if n is not None and lo <= n <= hi else None
+
+
+def check_view(data: Any) -> dict[str, Any] | None:
+    """A whole view as the pack sent it, every field held to its shape, or None. The
+    runs must decode to exactly the box, in palette characters the palette has."""
+    if not isinstance(data, dict):
+        return None
+    o, size, pal, runs = data.get("o"), data.get("s"), data.get("p"), data.get("r")
+    if not isinstance(o, list) or not isinstance(size, list):
+        return None
+    if not len(o) == len(size) == 3:
+        return None
+    if not all(isinstance(v, int) and not isinstance(v, bool) for v in o + size):
+        return None
+    if not all(abs(v) <= COORD_MAX for v in o) or not Y_MIN - 16 <= o[1] <= Y_MAX:
+        return None
+    if not all(1 <= v <= 97 for v in size) or math.prod(size) > LOOK_BLOCKS_MAX:
+        return None
+    if not isinstance(pal, list) or not 1 <= len(pal) <= len(PAL):
+        return None
+    ids = [_view_id(p) for p in pal]
+    if any(i is None for i in ids) or not isinstance(runs, str):
+        return None
+    total = 0
+    for m in _RUN.finditer(runs):
+        idx = PAL.find(m.group(1))
+        if idx < 0 or idx >= len(ids):
+            return None
+        total += int(m.group(2), 36) if m.group(2) else 1
+        if total > LOOK_BLOCKS_MAX:
+            return None
+    if total != math.prod(size):
+        return None
+    bot = data.get("bot")
+    if not isinstance(bot, dict):
+        return None
+    pos = [_coord(bot.get(k)) for k in ("x", "y", "z")]
+    d = bot.get("d")
+    if None in pos or not isinstance(d, list) or len(d) != 3:
+        return None
+    look = [_coord(v, -1.0001, 1.0001) for v in d]
+    if None in look or not 0.9 <= math.hypot(*(v or 0.0 for v in look)) <= 1.1:
+        return None
+    ents = []
+    raw_ents = data.get("ents")
+    for e in raw_ents if isinstance(raw_ents, list) else []:
+        if not isinstance(e, dict) or len(ents) >= VIEW_ENTITIES_MAX:
+            continue
+        kind = _view_id(e.get("k"))
+        at = [_coord(e.get(k)) for k in ("x", "y", "z")]
+        if kind and None not in at:
+            ents.append({"k": kind, "x": at[0], "y": at[1], "z": at[2]})
+    t = _int(data.get("t"))
+    return {
+        "o": o,
+        "s": size,
+        "p": ids,
+        "r": runs,
+        "bot": {"x": pos[0], "y": pos[1], "z": pos[2], "d": look},
+        "ents": ents,
+        "t": t if t is not None and t < 24_000 else 0,
+    }
+
+
 class BotResults:
     """The verbs this wrapper issued and what the pack said about each."""
 
@@ -437,6 +644,10 @@ class BotResults:
         self.entity: str | None = None
         self._bodies: collections.deque[str] = collections.deque(maxlen=BODIES_KEPT)
         self.last_obs: dict[str, Any] | None = None
+        # Views of `look`s, by verb id, newest last.
+        self._views: collections.OrderedDict[str, dict[str, Any]] = (
+            collections.OrderedDict()
+        )
 
     def issue(self, verb: str) -> str:
         """A fresh random id for a verb about to be sent."""
@@ -486,6 +697,53 @@ class BotResults:
             self._cv.notify_all()
         return True
 
+    def offer_view(self, raw: str) -> bool:
+        """A strictly-matched view part. Taken only for an outstanding `look` this
+        wrapper issued, in order, within the part caps; the view counts once its last
+        part has landed and the whole checks out."""
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            return False
+        if not isinstance(data, dict) or data.get("ev") != "view":
+            return False
+        vid, part, of, chunk = (data.get(k) for k in ("id", "part", "of", "data"))
+        if not isinstance(vid, str) or not isinstance(chunk, str):
+            return False
+        if isinstance(part, bool) or isinstance(of, bool):
+            return False
+        if not (isinstance(part, int) and isinstance(of, int) and 0 <= part < of):
+            return False
+        if of > VIEW_PARTS_MAX or len(chunk) > VIEW_PART_MAX:
+            return False
+        with self._cv:
+            entry = self._entries.get(vid)
+            if entry is None or entry["verb"] != "look" or entry["status"] in FINAL:
+                return False
+            got = entry.setdefault("_parts", [])
+            if part != len(got) or entry.setdefault("_of", of) != of:
+                entry.pop("_parts", None)
+                entry.pop("_of", None)
+                return False
+            got.append(chunk)
+            if len(got) == of:
+                entry.pop("_parts")
+                # The console reader runs this: a malformed view is dropped, never raised.
+                try:
+                    view = check_view(json.loads("".join(got)))
+                except (ValueError, TypeError, AttributeError):
+                    view = None
+                if view is not None:
+                    self._views[vid] = view
+                    while len(self._views) > VIEWS_KEPT:
+                        self._views.popitem(last=False)
+            self._cv.notify_all()
+        return True
+
+    def view(self, vid: str) -> dict[str, Any] | None:
+        with self._cv:
+            return self._views.get(vid)
+
     def _note(self, verb: str, fields: dict[str, Any]) -> None:
         if fields.get("entity") and fields["status"] == "done":
             self.entity = fields["entity"]
@@ -497,6 +755,17 @@ class BotResults:
             self.entity = None
         if "obs" in fields:
             self.last_obs = fields["obs"]
+
+    def lost(self, why: str) -> None:
+        """The pack restarted (a script reload): its body and any verb it was running
+        are gone, so a verb still open ends `failed` with `why`."""
+        with self._cv:
+            for e in self._entries.values():
+                if e["status"] not in FINAL:
+                    e.update(status="failed", why=why, updated_at=time.time())
+            self.entity = None
+            self.last_obs = None
+            self._cv.notify_all()
 
     def get(self, vid: str) -> dict[str, Any] | None:
         with self._cv:
@@ -519,8 +788,9 @@ class BotResults:
     def running(self) -> dict[str, Any] | None:
         """The newest issued verb that is still going."""
         with self._cv:
+            # A look runs beside the verb, a second or two: it never hides the verb.
             for e in reversed(self._entries.values()):
-                if e["status"] == "running":
+                if e["status"] == "running" and e["verb"] != "look":
                     return {"id": e["id"], "verb": e["verb"]}
         return None
 

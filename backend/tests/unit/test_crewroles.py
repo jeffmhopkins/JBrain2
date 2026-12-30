@@ -91,17 +91,27 @@ def test_a_builder_under_jerv_holds_the_helpers_tools_and_the_making_ones() -> N
 
 
 def test_a_reviewer_is_a_helper_that_looks_and_only_reads_the_desk() -> None:
-    """The reviewer (owner 2026-12-23) holds a helper's tools plus the two picture reads, a
-    helper's caps, and of the desk only `pad_read`: a check can never change the work."""
+    """The reviewer (owner 2026-12-23) holds a helper's tools plus the two picture reads and
+    `watch_video` (owner 2026-12-29), a helper's caps, and of the desk only `pad_read`: a check
+    can never change the work."""
     held = effective_child_tools(REVIEWER.tools, JERV_TOOLS) - NEVER_CREW_TOOLS
     helper = effective_child_tools(HELPER.tools, JERV_TOOLS) - NEVER_CREW_TOOLS
-    assert held - helper == {"view_images", "analyze_image"}
+    assert held - helper == {"view_images", "analyze_image", "watch_video"}
     assert REVIEWER.desk_tools == {"pad_read"}
     for effort in (None, "low", "medium", "high"):
         assert REVIEWER.steps_for(effort) == HELPER.steps_for(effort)
     assert REVIEWER.max_cost_tokens == HELPER.max_cost_tokens
     assert REVIEWER.min_budget == HELPER.min_budget
     assert role_for("reviewer") is REVIEWER
+
+
+def test_only_a_reviewer_watches_a_video() -> None:
+    """`watch_video` left the never-list for the reviewer alone: a helper or builder reaching it
+    would be a reviewed change to its own allowlist, not a side effect of this one."""
+    for role in (HELPER, BUILDER):
+        assert "watch_video" not in effective_child_tools(role.tools, JERV_TOOLS)
+    assert "watch_video" in effective_child_tools(REVIEWER.tools, JERV_TOOLS)
+    assert {"analyze_video", "read_video", "grab_frame", "camera_look"} <= NEVER_CREW_TOOLS
 
 
 def test_a_builder_has_more_room_but_fewer_run() -> None:

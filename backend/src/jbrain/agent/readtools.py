@@ -55,6 +55,7 @@ from jbrain.agent.jmoltobservetools import build_jmolt_observe_handlers
 from jbrain.agent.jmoltscratchtools import build_jmolt_scratch_handlers
 from jbrain.agent.jmolttimetools import build_jmolt_time_handlers
 from jbrain.agent.labtools import build_lab_handlers
+from jbrain.agent.lantools import WatchReport, build_lan_handlers
 from jbrain.agent.listtools import build_list_handlers
 from jbrain.agent.locationtools import build_location_handlers, chat_location_switch
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
@@ -73,6 +74,7 @@ from jbrain.agent.presencetools import build_presence_handlers
 from jbrain.agent.pronunciationtools import build_pronunciation_handlers, lexicon_store
 from jbrain.agent.proposals import ProposalRepo
 from jbrain.agent.proposaltools import build_intake_link_handlers, build_proposal_handlers
+from jbrain.agent.puppettools import OPTIONAL_PUPPET_TOOLS
 from jbrain.agent.remindertools import ReminderRepo, build_reminder_handlers
 from jbrain.agent.replytools import build_reply_write_handlers
 from jbrain.agent.reporttools import build_report_handlers
@@ -96,6 +98,7 @@ from jbrain.appointments.service import AppointmentsRepo
 from jbrain.connectors.base import ConnectorRegistry
 from jbrain.db.session import SessionContext
 from jbrain.devices.repo import SqlDeviceRepo
+from jbrain.lanwatch.devices import SqlLanDevices
 from jbrain.lists.service import ListsRepo
 from jbrain.locations import SqlLocationRepo
 from jbrain.locations.appsource import SqlAppSource
@@ -238,15 +241,11 @@ OPTIONAL_CROP_TOOLS = frozenset({"crop_regions"})
 # its free-text replies already answer in the Qwen3.8 0-1000 base. A wrong box there is a
 # visible miss the owner can report, not a silent one. Qwen4-35B-A3B joined on the same terms
 # (its vision is the same Qwen3-VL ViT through the same projector). Gufo serves those same
-# weights and projectors (Gufo-only, owner 2026-12-21), so its five served names carry the
+# weights and projectors (Gufo-only, owner 2026-12-21), so its served names carry the
 # admission over: the coordinate base is the model's, not the engine's.
 CANVAS_MODELS = frozenset(
     {
-        "qwen4-35b-a3b-q8e-gufo",
-        "qwen4-35b-a3b-q8-gufo",
         "qwen4-35b-a3b-v35-gufo",
-        "qwen3.8-flash-next-gufo",
-        "qwen3.8-flash-next-q8e-gufo",
     }
 )
 
@@ -1320,6 +1319,7 @@ def build_registry(
     food_log_handlers: dict[str, ToolHandler] | None = None,
     card_handlers: dict[str, ToolHandler] | None = None,
     wait_watches: Sequence[Watch] = (),
+    lan_watch_status: Callable[[], WatchReport | None] | None = None,
 ) -> ToolRegistry:
     """The agent's tool registry: every shipped sidecar bound to its handler — the
     read tools, the Tier-A memory tools, the list tools (which write the owner's
@@ -1386,6 +1386,10 @@ def build_registry(
                 LinkedTiles(_settings_store(maker), SqlSightings(maker)),
                 maker=maker,
             ),
+            # The home Wi-Fi watch, read only (LAN_DEVICES_PLAN.md L7): location-domain, so
+            # the Brain chat holds it by scope. The watch's status lives in the api process;
+            # a registry without it (a worker) tells nobody's state now as known.
+            **build_lan_handlers(SqlLanDevices(maker), lan_watch_status, SqlAppSource(maker)),
             # jerv's owner-approved, jerv-only location read (a `web`-gated, opt-in
             # tool, never offered to the curator). It names the live PWA fix the turn
             # carried via the offline city geocoder (no saved-place / device read),
@@ -1595,6 +1599,7 @@ def build_registry(
             | OPTIONAL_SDR_TOOLS
             | OPTIONAL_VIDEO_TOOL
             | OPTIONAL_VIDEO_MAKE_TOOLS
+            | OPTIONAL_PUPPET_TOOLS
             | OPTIONAL_VIDEO_WATCH_TOOL
             | OPTIONAL_STREAM_TOOL
             | OPTIONAL_GRAB_TOOL

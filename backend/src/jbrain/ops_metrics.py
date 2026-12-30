@@ -197,6 +197,7 @@ async def store_sample(
     store NULL."""
     fan_rpm = metrics.get("fan_rpm")
     rates = rates or {}
+    temps = metrics.get("temps_c") or {}
     async with scoped_session(maker, ctx) as session:
         await session.execute(
             text(
@@ -208,7 +209,8 @@ async def store_sample(
                     swap_total_bytes, swap_free_bytes, disk_total_bytes, disk_free_bytes,
                     load_1m, load_5m, load_15m, uptime_seconds, gpu_busy_percent,
                     power_w, fan_rpm_max, fan_rpm, containers,
-                    net_rx_bps, net_tx_bps, disk_read_bps, disk_write_bps
+                    net_rx_bps, net_tx_bps, disk_read_bps, disk_write_bps,
+                    gpu_temp_c, cpu_temp_c, cpu_tctl_c
                 ) VALUES (
                     coalesce(:captured_at, now()), :mem_total, :mem_avail,
                     :mem_free, :mem_cached, :mem_sreclaimable,
@@ -216,7 +218,8 @@ async def store_sample(
                     :swap_total, :swap_free, :disk_total, :disk_free,
                     :load_1m, :load_5m, :load_15m, :uptime, :gpu,
                     :power, :fan_max, cast(:fan_rpm AS jsonb), cast(:containers AS jsonb),
-                    :net_rx_bps, :net_tx_bps, :disk_read_bps, :disk_write_bps
+                    :net_rx_bps, :net_tx_bps, :disk_read_bps, :disk_write_bps,
+                    :gpu_temp, :cpu_temp, :cpu_tctl
                 )
                 """
             ),
@@ -253,6 +256,9 @@ async def store_sample(
                 "net_tx_bps": rates.get("net_tx_bps"),
                 "disk_read_bps": rates.get("disk_read_bps"),
                 "disk_write_bps": rates.get("disk_write_bps"),
+                "gpu_temp": temps.get("GPU"),
+                "cpu_temp": temps.get("CPU"),
+                "cpu_tctl": temps.get("CPU Tctl"),
             },
         )
 
@@ -278,7 +284,8 @@ INSERT INTO app.{table} AS h (
     gpu_busy_avg, gpu_busy_max, fan_rpm_avg, fan_rpm_max, power_w_avg, power_w_max,
     net_rx_bps_avg, net_rx_bps_max, net_tx_bps_avg, net_tx_bps_max,
     disk_read_bps_avg, disk_read_bps_max, disk_write_bps_avg, disk_write_bps_max,
-    mem_free_min, gtt_used_max, mem_cached_avg, mem_in_use_max
+    mem_free_min, gtt_used_max, mem_cached_avg, mem_in_use_max,
+    gpu_temp_avg, gpu_temp_max, cpu_temp_avg, cpu_temp_max
 )
 SELECT
     time_bucket(INTERVAL '{width}', captured_at),
@@ -298,7 +305,8 @@ SELECT
     avg(net_rx_bps), max(net_rx_bps), avg(net_tx_bps), max(net_tx_bps),
     avg(disk_read_bps), max(disk_read_bps), avg(disk_write_bps), max(disk_write_bps),
     min(mem_free_bytes), max(gtt_used_bytes),
-    avg(mem_cached_bytes)::bigint, max({mem_used} - mem_cached_bytes)
+    avg(mem_cached_bytes)::bigint, max({mem_used} - mem_cached_bytes),
+    avg(gpu_temp_c), max(gpu_temp_c), avg(cpu_temp_c), max(cpu_temp_c)
 FROM app.host_metrics
 WHERE captured_at >= time_bucket(INTERVAL '{width}', CAST(:since AS timestamptz))
 GROUP BY 1
@@ -323,7 +331,9 @@ ON CONFLICT (bucket) DO UPDATE SET
     mem_free_min = EXCLUDED.mem_free_min,
     gtt_used_max = EXCLUDED.gtt_used_max,
     mem_cached_avg = EXCLUDED.mem_cached_avg,
-    mem_in_use_max = EXCLUDED.mem_in_use_max
+    mem_in_use_max = EXCLUDED.mem_in_use_max,
+    gpu_temp_avg = EXCLUDED.gpu_temp_avg, gpu_temp_max = EXCLUDED.gpu_temp_max,
+    cpu_temp_avg = EXCLUDED.cpu_temp_avg, cpu_temp_max = EXCLUDED.cpu_temp_max
 """
 
 
@@ -404,7 +414,9 @@ _RAW_SELECT = f"""
     avg(gpu_busy_percent) AS gpu, max(gpu_busy_percent) AS gpu_max,
     max(fan_rpm_max) AS fan, avg(power_w) AS power, max(power_w) AS power_max,
     max(net_rx_bps) AS net_rx, max(net_tx_bps) AS net_tx,
-    max(disk_read_bps) AS disk_read, max(disk_write_bps) AS disk_write
+    max(disk_read_bps) AS disk_read, max(disk_write_bps) AS disk_write,
+    avg(gpu_temp_c) AS gpu_temp, max(gpu_temp_c) AS gpu_temp_max,
+    avg(cpu_temp_c) AS cpu_temp, max(cpu_temp_c) AS cpu_temp_max
 """
 
 _ROLLUP_SELECT = """
@@ -419,7 +431,9 @@ _ROLLUP_SELECT = """
     avg(gpu_busy_avg) AS gpu, max(gpu_busy_max) AS gpu_max,
     max(fan_rpm_max) AS fan, avg(power_w_avg) AS power, max(power_w_max) AS power_max,
     max(net_rx_bps_max) AS net_rx, max(net_tx_bps_max) AS net_tx,
-    max(disk_read_bps_max) AS disk_read, max(disk_write_bps_max) AS disk_write
+    max(disk_read_bps_max) AS disk_read, max(disk_write_bps_max) AS disk_write,
+    avg(gpu_temp_avg) AS gpu_temp, max(gpu_temp_max) AS gpu_temp_max,
+    avg(cpu_temp_avg) AS cpu_temp, max(cpu_temp_max) AS cpu_temp_max
 """
 
 
@@ -503,6 +517,11 @@ async def history(
             "net_tx_bps": _round(r["net_tx"]),
             "disk_read_bps": _round(r["disk_read"]),
             "disk_write_bps": _round(r["disk_write"]),
+            # °C; null where the bucket predates migration 0425 or the box has no sensor.
+            "gpu_temp_c": _round(r["gpu_temp"]),
+            "gpu_temp_max_c": _round(r["gpu_temp_max"]),
+            "cpu_temp_c": _round(r["cpu_temp"]),
+            "cpu_temp_max_c": _round(r["cpu_temp_max"]),
         }
         for r in rows
     ]

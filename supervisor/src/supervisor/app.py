@@ -37,6 +37,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from supervisor import box_health, host_metrics, usb_devices, watchdog
 from supervisor.ble_scan import BleScanBusyError, BleScans
+from supervisor.block_devices import BlockDevicesReport, read_block_devices
 from supervisor.coder import CoderProbes, ProbeBusyError, ProbeUnavailableError
 from supervisor.coder_desktop import (
     DesktopProbeBusyError,
@@ -89,7 +90,7 @@ from supervisor.gateway import (
 from supervisor.update_runs import duration_seconds, step_timings
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Iterator
+    from collections.abc import AsyncIterator, Callable, Iterator
 
     from supervisor.config import Settings
 
@@ -669,6 +670,7 @@ def create_app(
     desktop: DesktopProbes | None = None,
     reencoder: CoderReencoder | None = None,
     ble: BleScans | None = None,
+    block_devices: Callable[[], BlockDevicesReport] = read_block_devices,
 ) -> FastAPI:
     """Build the supervisor app around an injected gateway.
 
@@ -981,6 +983,12 @@ def create_app(
         gateway.stop(body.service)
         return ServiceActionResponse(service=body.service, action="stop")
 
+    @authed.get("/sensors")
+    def sensors() -> dict[str, list[dict[str, object]]]:
+        """Every hwmon temperature and ACPI thermal zone, raw, so which sensor to trust
+        can be judged from the debug API."""
+        return host_metrics.read_sensor_dump()
+
     @authed.get("/box-health")
     def box_health_check() -> BoxHealthResponse:
         """The read-only health check (supervisor.box_health): this boot's kernel log
@@ -1133,6 +1141,13 @@ def create_app(
         if disk is None:
             raise HTTPException(status_code=503, detail="disk probe not configured")
         return disk.report(refresh=refresh)
+
+    @authed.get("/disk/devices")
+    def disk_devices() -> BlockDevicesReport:
+        # Every drive the host sees, mounted or not: `/disk` only knows filesystems
+        # something mounted, so an added drive never showed there. Reads sysfs, the
+        # host mount table and udev's probe results; opens no device.
+        return block_devices()
 
     @authed.post("/disk/cleanup")
     def disk_cleanup(body: DiskCleanupRequest) -> CleanupResult:

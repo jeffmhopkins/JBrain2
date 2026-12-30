@@ -201,11 +201,20 @@ async def test_every_guard_of_the_tool_holds() -> None:
     repo.turns_today = MAX_TURNS_PER_DAY
     assert "24 reminder turns" in (await _fill("Okay [[remind: in 5 min | x]].", repo)).text
     repo.turns_today = 0
-    for _ in range(MAX_PENDING_PER_CHAT):
-        await _fill("Okay [[remind: in 5 min | x]].", repo)
-        await _fill("Okay [[remind: in 6 min | y]].", repo)
+    for n in range(MAX_PENDING_PER_CHAT):
+        await _fill(f"Okay [[remind: in 5 min | x{n}]].", repo)
+        await _fill(f"Okay [[remind: in 6 min | y{n}]].", repo)
     assert len(repo.rows) == MAX_PENDING_PER_CHAT
-    assert "20 reminders waiting" in (await _fill("Okay [[remind: in 5 min | x]].", repo)).text
+    assert "20 reminders waiting" in (await _fill("Okay [[remind: in 5 min | z]].", repo)).text
+    # The same words at the same minute as one already set is refused as the tool refuses it.
+    twin = FakeRepo()
+    await _fill("Okay [[remind: in 5 min | x]].", twin)
+    said = (await _fill("Okay [[remind: in 5 min | x]].", twin)).text
+    assert said == (
+        "I couldn't set that reminder. The same reminder is already set for 11:05, so this one"
+        " was not set."
+    )
+    assert len(twin.rows) == 1
     # A chat out of reach is refused as the tool refuses it.
     blind = FakeRepo()
     blind.visible = False

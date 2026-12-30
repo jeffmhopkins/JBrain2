@@ -132,8 +132,8 @@ export interface ToolActivity {
      * progress rail draws the engine's real phases instead of a hardcoded list; absent for the
      * pipeline (the rail falls back to its canonical stage list). */
     phases?: string[];
-    /** The writer's live "thinking" tail (the briefing engine streams it during a long think),
-     * shown as a collapsible disclosure in the active phase; absent for non-reasoning phases. */
+    /** The writer's thinking so far (the briefing engine streams it as deltas during a long
+     * think), shown as a collapsible disclosure in the active phase; absent where none came. */
     reasoning?: string;
   };
   /** The last live preview frame, kept after the result settles so the final image
@@ -618,21 +618,25 @@ export function applyEvent(
     case "tool_progress":
       // Update the in-flight tool's live preview; ignored if its call isn't known
       // yet (the tool_call always precedes its progress on the wire).
-      next.tools = next.tools.map((t) =>
-        t.id === event.tool_call_id
-          ? {
-              ...t,
-              progress: {
-                step: event.step,
-                total: event.total,
-                ...(event.preview ? { preview: event.preview } : {}),
-                ...(event.label ? { label: event.label } : {}),
-                ...(event.phases ? { phases: event.phases } : {}),
-                ...(event.reasoning ? { reasoning: event.reasoning } : {}),
-              },
-            }
-          : t,
-      );
+      next.tools = next.tools.map((t) => {
+        if (t.id !== event.tool_call_id) return t;
+        // A writer's deltas add to what this step has shown; a new step or a restart clears it.
+        const kept =
+          t.progress && t.progress.step === event.step && !event.restart ? t.progress : undefined;
+        const preview = event.preview || (kept?.preview ?? "") + (event.preview_delta ?? "");
+        const reasoning = (kept?.reasoning ?? "") + (event.reasoning_delta ?? "");
+        return {
+          ...t,
+          progress: {
+            step: event.step,
+            total: event.total,
+            ...(preview ? { preview } : {}),
+            ...(event.label ? { label: event.label } : {}),
+            ...(event.phases ? { phases: event.phases } : {}),
+            ...(reasoning ? { reasoning } : {}),
+          },
+        };
+      });
       break;
     case "tool_result": {
       const sources = (event.sources ?? []).map((s) => ({

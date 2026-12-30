@@ -102,6 +102,7 @@ from jbrain.agent.portaltools import build_portal_handlers
 from jbrain.agent.priming import persona_prompts
 from jbrain.agent.proposals import ProposalRepo
 from jbrain.agent.publicrecordstools import build_public_records_handlers
+from jbrain.agent.puppettools import build_puppet_handlers
 from jbrain.agent.pythontools import build_python_handlers, music_audio
 from jbrain.agent.readtools import build_registry
 from jbrain.agent.relay_turns import RelayRunner, run_relay_loop
@@ -121,6 +122,8 @@ from jbrain.agent.tiletools import build_tile_ring_handlers
 from jbrain.agent.tool_artifacts import ToolArtifactRepo
 from jbrain.agent.transcribetools import build_transcribe_handlers
 from jbrain.agent.transcript_store import AgentTranscript
+from jbrain.agent.turn_feed import PREFIX as TURN_PREFIX
+from jbrain.agent.turn_feed import RemoteTurns
 from jbrain.agent.videoassettools import build_video_asset_handlers
 from jbrain.agent.videomaketools import build_video_make_handlers, video_watch
 from jbrain.agent.videotools import build_video_handlers
@@ -158,6 +161,7 @@ from jbrain.api import (
     debug_lanwatch,
     debug_minecraft,
     debug_panel,
+    debug_puppets,
     debug_tokens,
     debug_toolreview,
     debug_tracker,
@@ -216,6 +220,7 @@ from jbrain.api import (
     panel_notice,
     panel_settings,
     phone_logs,
+    phone_widgets,
     plans,
     proposals,
     research_library,
@@ -272,6 +277,7 @@ from jbrain.api import minecraft as minecraft_api
 from jbrain.api import moltbook_settings as moltbook_settings_api
 from jbrain.api import panel_ws as panel_ws_api
 from jbrain.api import pet as pet_api
+from jbrain.api import puppets as puppets_api
 from jbrain.api import reddit_settings as reddit_settings_api
 from jbrain.api import rpg_campaigns as rpg_campaigns_api
 from jbrain.api import rpg_characters as rpg_characters_api
@@ -294,6 +300,7 @@ from jbrain.api import tavily_settings as tavily_settings_api
 from jbrain.api import themes as themes_api
 from jbrain.api import tile_settings as tile_settings_api
 from jbrain.api import widget_library as widget_library_api
+from jbrain.api import widget_share as widget_share_api
 from jbrain.api import widgets as widgets_api
 from jbrain.api.debug_activity import DebugActivity
 from jbrain.api.research_service import ResearchLibrary
@@ -403,8 +410,10 @@ from jbrain.jstream.link import JStreamLink, sidecar_discover
 from jbrain.lanwatch import sidecar as lanwatch_sidecar
 from jbrain.lanwatch import watch as lan_watch
 from jbrain.lanwatch.devices import SqlLanDevices
+from jbrain.lanwatch.events import LanEvents
 from jbrain.lanwatch.sidecar import LanwatchSidecar
 from jbrain.lists.repo import SqlListsRepo
+from jbrain.live_hub import LiveHub
 from jbrain.llm import build_router, dictation_hold, drain, engine_switch, gpu_guard
 from jbrain.llm import engine as engine_mod
 from jbrain.llm.engine_effort import EngineEffortCache
@@ -428,10 +437,13 @@ from jbrain.mapplaces import SqlMapPlaces
 from jbrain.mapplaces.loader import PlaceLoader
 from jbrain.media import ffmpeg_available
 from jbrain.medical import refs as medical_refs
+from jbrain.minecraft import textures as mc_textures
 from jbrain.minecraft.botbrain import BotBrain, bot_executor, build_bot_handlers
 from jbrain.minecraft.changelog import Changelog as MinecraftChangelog
 from jbrain.minecraft.door import DaveDoor, run_dave_door
 from jbrain.minecraft.sessions import SessionDrain, run_session_drain
+from jbrain.minecraft.timelapse import NAMESPACE as TIMELAPSE_NAMESPACE
+from jbrain.minecraft.timelapse import Media
 from jbrain.minecraft.travel import TrackDrain, run_track_drain
 from jbrain.models.images import GeneratedImageRepo
 from jbrain.models.music import GeneratedMusic, GeneratedMusicRepo
@@ -887,6 +899,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Each live turn's start and end, for an open PWA chat that did not start it (the desk
         # panel's spoken turn): GET /api/chat/events (agent.run_bus).
         app.state.run_bus = RunBus()
+        # Model text written outside this process's open streams, LISTENed for (live_hub): a
+        # meal estimate, a card scan, a worker turn and a model call's newest words.
+        app.state.live_hub = LiveHub(engine)
+        # The turns with no live handle here (a note's pass, a task, a helper), mirrored off
+        # the hub so their chat and Box vitals follow them as a chat turn (agent/turn_feed).
+        app.state.remote_turns = RemoteTurns(app.state.run_bus)
+        app.state.live_hub.tap(TURN_PREFIX, app.state.remote_turns.hear)
+        app.state.remote_turns.start()
+        app.state.live_hub.start()
         # "A turn is starting for this session" markers (session_id → monotonic ts), set by
         # /chat before it registers in live_turns, read by the plan-continuation sweep so it
         # yields to an owner turn mid-startup (JERV_PLANNING_TOOL_PLAN.md).
@@ -1827,6 +1848,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 videos=app.state.generated_video_repo,
                 narrations=app.state.narration_jobs,
             )
+            # The puppets a video puts on screen talking, and drawing a new one (PUPPETS_PLAN
+            # §4): only where videos are made, since a puppet is only ever drawn in one.
+            video_handlers |= build_puppet_handlers(
+                maker=maker, router=app.state.llm_router, htmlrender=app.state.htmlrender
+            )
         # jerv's own watch of a render or an attached video (agent/videowatchtools.py): needs
         # ffmpeg to cut the span; renders only where the sidecar makes them.
         if ffmpeg_available():
@@ -2249,6 +2275,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             tile_ring_handlers=build_tile_ring_handlers(
                 app.state.tile_ringer, chat_location_switch(maker)
             ),
+            # Read per call: the watch starts after the registry is built.
+            lan_watch_status=lambda: getattr(app.state, "lan_watch_status", None),
             gmail_handlers=gmail_handlers,
             minecraft_handlers={
                 **build_minecraft_handlers(maker, settings, settings_store),
@@ -2258,7 +2286,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 **build_minecraft_wormhole_handlers(maker, settings, settings_store),
                 **build_minecraft_markers_handlers(maker, settings, settings_store),
                 **build_minecraft_admin_handlers(settings, app.state.agent_proposals),
-                **build_bot_handlers(settings, maker),
+                **build_bot_handlers(
+                    settings, maker, app.state.blob_store.namespace(mc_textures.NAMESPACE)
+                ),
             },
             moltbook_handlers=moltbook_handlers,
             moltbook_write_handlers=moltbook_write_handlers,
@@ -2369,6 +2399,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # the viewer polls players and the live log, and a pan pulls a screenful of tiles.
         app.state.mc_share_rate_limiter = TokenBucket(capacity=60, refill_per_sec=2.0)
         app.state.mc_share_tile_rate_limiter = TokenBucket(capacity=400, refill_per_sec=20.0)
+        # Per-IP bounds on the unauthenticated widget-share routes (api/widget_share.py): the
+        # page and its picture, and the redraw an open asks for (the item's own two-minute
+        # floor is the real bound on runs; this one stops a client hammering the lookup).
+        app.state.widget_share_rate_limiter = TokenBucket(capacity=30, refill_per_sec=1.0)
+        app.state.widget_share_redraw_rate_limiter = TokenBucket(capacity=6, refill_per_sec=0.1)
         # The Automations operator surface: projects the live trigger/schedule/
         # pipeline config + the run log into the "when -> do" cards, and the action
         # registry into the Catalog. `seeded_names` is the subset mirrored into
@@ -2547,6 +2582,45 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # The owner's location sharing switch, as the Tile listener's (and discover's).
             return await lan_watch.sharing_allows(app.state.location_app_source, ctx, now)
 
+        # The 30 s round and the fast look at offline devices take turns on the sidecar; the
+        # listener's sightings are applied under the same lock. The open Home network
+        # screens hear each change and status change from `lan_events` (L5).
+        lan_lock = asyncio.Lock()
+        app.state.lan_events = LanEvents()
+        lan_hearing = lan_watch.Hearing()
+
+        def _lan_status(st: lan_watch.WatchStatus) -> None:
+            app.state.lan_watch_status = st
+            app.state.lan_events.status(st.state)
+
+        lan_seen_task = asyncio.create_task(
+            lan_watch.run_seen_loop(
+                app.state.lan_devices,
+                _lan_sidecar,
+                _lan_owner,
+                bus=app.state.notify_bus,
+                timezone=app.state.settings_store.owner_timezone,
+                lock=lan_lock,
+                hearing=lan_hearing,
+                allowed=_lan_allowed,
+                on_changes=tasks_waker(tasks_wake),
+                events=app.state.lan_events,
+            )
+        )
+        lan_fast_task = asyncio.create_task(
+            lan_watch.run_fast_loop(
+                app.state.lan_devices,
+                _lan_sidecar,
+                _lan_owner,
+                bus=app.state.notify_bus,
+                timezone=app.state.settings_store.owner_timezone,
+                lock=lan_lock,
+                allowed=_lan_allowed,
+                on_changes=tasks_waker(tasks_wake),
+                pace=lan_hearing.fast_interval,
+                events=app.state.lan_events,
+            )
+        )
         lan_watch_task = asyncio.create_task(
             lan_watch.run_loop(
                 app.state.lan_devices,
@@ -2557,7 +2631,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 allowed=_lan_allowed,
                 on_changes=tasks_waker(tasks_wake),
                 # Read by GET /api/lan-devices, so the screen can say the watch is failing.
-                on_status=lambda st: setattr(app.state, "lan_watch_status", st),
+                on_status=_lan_status,
+                lock=lan_lock,
+                events=app.state.lan_events,
             )
         )
         # The box updating itself at five when its Ops → Updates switch is on (box_updates).
@@ -2664,6 +2740,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             transcript=app.state.agent_transcript,
             executor=bot_executor(app.state.llm_router, app.state.agent_registry),
             owner_principal_id=lambda: _owner_principal_id(maker),
+            media=Media(maker, app.state.blob_store.namespace(TIMELAPSE_NAMESPACE)),
+            atlas_blobs=app.state.blob_store.namespace(mc_textures.NAMESPACE),
         )
         # The in-game door (§M5/§P2): each `/jb:dave` question is a headless Minecraft_Dave
         # turn in the asker's own session, at player tier, answered by a private tellraw.
@@ -3216,6 +3294,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         coder_tasks = _start_coder_tasks(app, settings, api_reservations)
         yield
+        await app.state.live_hub.close()
+        await app.state.remote_turns.close()
         # Drained, so a tick inside `record` never opens a session on a disposed engine.
         tile_listener_task.cancel()
         with suppress(asyncio.TimeoutError):
@@ -3253,9 +3333,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         box_updates_task.cancel()
         # Drained like the Tile listener: a check must not open a session on a disposed engine.
         lan_watch_task.cancel()
+        lan_fast_task.cancel()
+        lan_seen_task.cancel()
         with suppress(asyncio.TimeoutError):
             await asyncio.wait_for(
-                asyncio.gather(lan_watch_task, return_exceptions=True), timeout=5.0
+                asyncio.gather(
+                    lan_watch_task, lan_fast_task, lan_seen_task, return_exceptions=True
+                ),
+                timeout=5.0,
             )
         await app.state.drill_runner.shutdown()
         await app.state.rpg_runner.shutdown()
@@ -3455,6 +3540,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.include_router(debug_minecraft.router, prefix="/api")
         app.include_router(debug_image.router, prefix="/api")
         app.include_router(debug_video.router, prefix="/api")
+        app.include_router(debug_puppets.router, prefix="/api")
         app.include_router(debug_jlaunch.router, prefix="/api")
         app.include_router(debug_toolreview.router, prefix="/api")
         app.include_router(debug_cast.router, prefix="/api")
@@ -3607,6 +3693,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(location_app.owner_router, prefix="/api")
     # The phone's own trail, as its location routes: only past the owner site's guard.
     app.include_router(phone_logs.router, prefix="/api")
+    # The phone's home-screen widgets, likewise.
+    app.include_router(phone_widgets.router, prefix="/api")
     # The MQTT broker's go-auth HTTP backend calls these on the internal network
     # only — NOT under /api (Caddy never routes /internal off-box) — with its own token.
     app.include_router(mqtt.router, prefix="/internal")
@@ -3634,6 +3722,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(food.router, prefix="/api")
     app.include_router(medical_refs_api.router, prefix="/api")
     app.include_router(cards_api.router, prefix="/api")
+    app.include_router(puppets_api.router, prefix="/api")
     app.include_router(notifications.router, prefix="/api")
     app.include_router(ops.router, prefix="/api")
     # Before nothing: /ops/updates is its own prefix, no ops route shadows it.
@@ -3655,6 +3744,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(widgets_api.cards, prefix="/api")
     app.include_router(widgets_api.watches, prefix="/api")
     app.include_router(widget_library_api.router, prefix="/api")
+    # The public widget-share reads and redraw (token-in-path, rate-limited, noindex).
+    app.include_router(widget_share_api.router, prefix="/api")
     app.include_router(shared_pads_api.router, prefix="/api")
     app.include_router(chat_search_api.sessions_router, prefix="/api")
     app.include_router(chat_search_api.router, prefix="/api")

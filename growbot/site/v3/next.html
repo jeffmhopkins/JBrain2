@@ -2054,7 +2054,7 @@ var _fishWait=0;
 function fishSpeak(t,emo,onDone,first,vc){
   if(!fishConfigured()) return false;
   fishStop(); var owner=fishGen, voiceOwner=_voiceGen;
-  var k=fishKey(t,emo,vc), calledDone=false, pendingUrl=null;
+  var k=fishKey(t,emo,vc), calledDone=false, pendingUrl=null; try{ window._gbFishLine=t; }catch(_gfl){}
   function callDone(){ if(mine()) _fishWait=0; if(calledDone) return; calledDone=true; if(typeof onDone==='function') onDone(); }
   function finish(){ if(pendingUrl){ URL.revokeObjectURL(pendingUrl); pendingUrl=null; } callDone(); }
   function mine(){ return owner===fishGen&&voiceOwner===_voiceGen; }
@@ -8603,7 +8603,7 @@ function _chainNext(){ if(window.gbTalk) gbTalk.next();
   if(!_chainQ.length){ _chainBusy=false; var _n=Date.now(), _sg=Math.max((typeof _songUntil==="number")?_songUntil:0,(typeof _fishWaTail==="number")?_fishWaTail:0);   // 0928: never before a song still playing, nor before a ?fishwa line's lagging tail (FISH_WA_TAIL)
     if(_n+2300>speakingUntil||(typeof _chainSU==="number"&&speakingUntil<=_chainSU&&!(typeof _voiceActive!=="undefined"&&_voiceActive))){ speakingUntil=Math.max(_n+400,_sg); setTimeout(function(){_voiceDrain(vg);},speakingUntil-_n+50); }   // 0928 (a tester): the chain's OWN floor is released at its real end, as the buffered lane does (see _chainSU)
     return; }   // a STALE end-callback (killed by speakNow/silence after _chainQ was cleared) must not shrink a fresh solo floor: the mouth-gate collapsed mid-utterance and VAD heard the bot (K3 0720 Bug B); 2300 < solo floor margin (2500) ≥ legit chain-end remainder
-  if(!_chainBusy) _chainSU=0; _chainBusy=true; var it=_chainQ.shift(), t=it.t, emo=it.emo, replyLang=it.lang, vc=it.vc; if(window.gbTalk) gbTalk.start(it); _sayCap=it.cap||0; var _su0=speakingUntil;   // 0928: a new chain starts with no floor of its own; _su0 = the floor before this line
+  if(!_chainBusy) _chainSU=0; _chainBusy=true; var it=_chainQ.shift(), t=it.t, emo=it.emo, replyLang=it.lang, vc=it.vc; if(window.gbTalk) gbTalk.start(it); try{ window._gbChainLine=it; }catch(_gcl){} _sayCap=it.cap||0; var _su0=speakingUntil;   // 0928: a new chain starts with no floor of its own; _su0 = the floor before this line
   speakingUntil=Math.max(speakingUntil,Date.now()+(t.length*(vtEngine==="device"?95:vtEngine==="fish"?140:75)/vSpeed/(vc?_vcSlow(vc):1)+1200)); lastSaid=normSay(t); lastSaidT=Date.now();   /* 0821b: the SAME /vSpeed as speak() at the other site, and this is the lane that matters MORE — _chainNext is the STREAMING mouth (speakStream -> _chainQ -> here) and streaming is default-ON, so this voices most replies while the other site is the buffered fallback. Shipping the fix on one lane and not the other is the 0705 streaming law exactly: anything touching a speech lane changes in BOTH. Note the floor here is +1200, not speak()'s +2500, so it has LESS slack to absorb a bad estimate, not more. (The 2300ms drain margin just above is additive and unaffected by speed — but if this floor ever changes shape, that pair has to move together.) */
   if(speakingUntil>_su0) _chainSU=speakingUntil;   // 0928: recorded only when this line RAISED the floor, so a higher song or solo floor stays someone else's (see _chainSU)
   if(vtEngine==="fish"){
@@ -8626,7 +8626,7 @@ function _chainNext(){ if(window.gbTalk) gbTalk.next();
 }
 function speakStream(text,emo,replyLang){ if(window._wakeGateUp||MUTED){_voiceNote("caption_only");return;}   // gate-silent (see speakNow). 0808 REVIEW CATCH: streaming is the DEFAULT voice path (:325) and the 0807 mute only gated speak() — so a muted creature stayed quiet on buffered turns, reflexes and dreams, then talked right through the mute on every streamed sentence. The caption still carries the words.
   if(!text) return; var t=speakable(speakSafe(text)); if(!t) return; _gbMidLine=_streamSaid&&/[,;:]$/.test(_gbLastLine)?t:null; _gbLastLine=text;
-  _voiceNote("queued"); _chainQ.push({t:t,emo:emo,lang:typeof replyLang==="string"?replyLang:(_replyLanguage()||vtLang()),cap:Date.now(),vc:arguments[3]}); if(window.gbTalk) gbTalk.queued(_chainQ[_chainQ.length-1]); if(!_chainBusy) _chainNext(); else if(vtEngine==="fish"&&_chainQ.length===1) fishPrefetch(t,emo,arguments[3]); }   // 0902 F-17: the caption for this sentence is written by onSayStream in this same tick — stamp it on the queue item
+  _voiceNote("queued"); _chainQ.push({t:t,raw:text,emo:emo,lang:typeof replyLang==="string"?replyLang:(_replyLanguage()||vtLang()),cap:Date.now(),vc:arguments[3]}); if(window.gbTalk) gbTalk.queued(_chainQ[_chainQ.length-1]); if(!_chainBusy) _chainNext(); else if(vtEngine==="fish"&&_chainQ.length===1) fishPrefetch(t,emo,arguments[3]); }   // 0902 F-17: the caption for this sentence is written by onSayStream in this same tick — stamp it on the queue item
 var _gbBrainQ=null, _gbBrainHeld=false;
 /* Where his first breath may end: the first comma, semicolon or colon with four words before it and
    two whole ones after, so a long opening sentence is heard from its first clause. 0 = none. A line
@@ -10431,7 +10431,7 @@ function bargeTick(){ var now=Date.now();
   try{ _bepEnd(now,1); }catch(e){}                                                               // 12-01 barge_ep: a barge ends the stretch (f:1)
   _bgA0=0; _bgR=[]; _bgT=[];                                                                    // the stretch stays open (a ?fishwa tail is not a new one) and his echo starts over
   _bgStop(now,rt,e90); }                                                                       // he stops: see _bgStop
-function _bgStop(now,rt,e90){ var r=_bgRep, wt;
+function _bgStop(now,rt,e90){ var r=_bgRep, wt; try{ if(r&&!r.cut&&r.vg===_voiceGen) r.at=gbCutAt(rt); }catch(_gca){}
   try{ if(r&&!r.cut&&r.vg===_voiceGen){ r.cut=1; if(_chainQ.length&&typeof _chainQ[0].s0==="string") r.s=_chainQ[0].s0; } }catch(e){}   // the reply now heard is cut: it keeps only what started playing (a sentence still queued never did)
   gbCutReply(); silence();                                                                                   // every engine and queue, as before
   _bgPre=null;
@@ -10443,7 +10443,9 @@ function _bgSnap(){ return {q:_chainQ.length,s:_streamVoiced,f:!_streamSaid}; } 
 function _bgVoiced(b,s1){ try{ if(MUTED) return; if(b.f||!_bgRep) _bgRep={s:"",vg:0,cut:0,tr:null};   // the first sentence of a think's reply opens it
   _bgRep.vg=_voiceGen; _bgRep.s=s1; if(_chainQ.length>b.q) _chainQ[_chainQ.length-1].s0=b.s; }catch(e){} }   // a sentence that waits in the queue carries what was said before it
 function _bgSaid(s){ s=String(s||"").replace(/\s+/g," ").trim(); return s?(s+" "+BARGE_MARK):BARGE_MARK; }
-function _bgAmend(tr,s){ var D, i, d; tr.a=_bgSaid(s);   // the turn record, and its day-log copy when it has one (cut to 100 there, the marker kept whole): only this, nothing new
+function gbCutAt(rt){ var a=fishAud, l=window._gbFishLine, c=window._gbChainLine, d=a&&a.duration; if(c&&c.t===l&&typeof c.raw==="string") l=c.raw; if(rt!=="fa"||typeof l!=="string"||!(d>0)||!isFinite(d)) return null; return {l:l,f:Math.max(0,Math.min(1,(+a.currentTime||0)/d))}; }
+function gbCutSaid(s,full,r){ var at=r&&r.at, line="", said, rest="", w, k, tail, mid=false; function n(x){ return String(x||"").replace(/\s*—\s*/g,", ").replace(/\s+/g," ").trim(); } s=n(s); full=n(full); if(full.indexOf(BARGE_MARK)>=0||full.indexOf("(you stopped:")>=0) full=""; if(at) line=n(at.l); said=s; if(line&&s.slice(-line.length)===line&&at.f<1){ w=line.split(" "); k=Math.max(0,Math.min(w.length,Math.round(w.length*at.f))); if(k<w.length){ said=(s.slice(0,s.length-line.length)+w.slice(0,k).join(" ")).trim(); rest=w.slice(k).join(" "); mid=true; } } if(full&&full.indexOf(s)===0&&full.length>s.length) rest=(rest+" "+full.slice(s.length).trim()).trim(); if(!rest) return _bgSaid(s); if(rest.length>240) rest=rest.slice(0,240).replace(/\s+\S*$/,"")+"\u2026"; tail=said.split(" ").slice(-6).join(" "); return (said?said+(mid?"\u2026 ":" "):"")+"(you stopped: they talked over you"+(said?" after \u201c"+tail+"\u201d":" before you said anything")+"; you never said: \u201c"+rest+"\u201d)"; }
+function _bgAmend(tr,s){ var D, i, d; if(String(tr.a||"").indexOf("(you stopped:")<0) tr.a=gbCutSaid(s,tr.a,_bgRep);   // the turn record, and its day-log copy when it has one (cut to 100 there, the marker kept whole): only this, nothing new
   try{ D=_live.scratch.day; if(Array.isArray(D)&&typeof soulClean==="function") for(i=D.length-1;i>=0;i--){ if(D[i]&&+D[i].t===+tr.t){ d=soulClean(s,99-BARGE_MARK.length).trim(); D[i].a=d?(d+" "+BARGE_MARK):BARGE_MARK; break; } } }catch(e){} }
 function _bgTurn(tr){ var r=_bgRep, a=String(tr.a||"");   // think(): this reply's turn record, just stored (the ring and the day log)
   if(_streamSaid){ if(r&&r.cut) _bgAmend(tr,r.s); else if(r) r.tr=tr; return; }   // streamed: cut already, or cut later through r.tr
@@ -12877,7 +12879,7 @@ function attachMotionListeners(){ if(_motionAttached) return; _motionAttached=tr
           logEv("shake_wake",{hits:_jn}); /*FLEX-TICKS{*/if(inFlight&&typeof _flexYield==="function") _flexYield("tick","shake");/*}FLEX-TICKS*/think("your body was just shaken deliberately — "+_jn+" strong jolts in under a second (your sensor readout has the numbers)","event"); } } }
     }/*WORLD-EYE{*/try{if(typeof _worldEye!=="undefined"&&_worldEye)_worldGravityAt=ag&&[ag.x,ag.y,ag.z].every(function(v){return typeof v==="number"&&isFinite(v);})?Date.now():0;}catch(_wo){}/*}WORLD-EYE*/ }); }
 var _gbRideEndT=0, GB_RIDE_LINGER_MS=120000, GB_SAID_QUOTE=2, GB_DEPTH_CUE=" If they asked you to do something, do it in this reply with the fields that do it and say in a line what you are doing; never say you are moving unless this reply moves you. Otherwise engage with what they actually said: add your own thought, what you know about it, or an opinion, as long as the question needs and no longer: one sentence for a simple one, a few for one that takes thinking, up to about 120 words for a hard one or when they ask you to explain or tell a story; end with a question only if you truly want to know.", GB_ASK_SEE=/\b(?:see|seeing|look|looking|show|camera|view|again|repeat|describe|colou?r|notice|watch|spot|where are we|what(?:'s| is) (?:that|this|it))\b/i;
-function gbSayOf(a){ a=String(a||"").trim(); if(a.charAt(0)==="(") return ""; if(a.charAt(0)!=="{") return a;
+function gbSayOf(a){ a=String(a||"").trim().replace(/\u2026? ?\(you stopped: they talked over you[^]*$/,"").trim(); if(a.charAt(0)==="(") return ""; if(a.charAt(0)!=="{") return a;
   try{ var m=JSON.parse(a); return m&&typeof m.say==="string"?m.say.trim():""; }catch(e){ return ""; } }
 function gbDepthCue(extra){ return (extra&&extra.humanReq&&typeof gbTalkGrown==="function"&&gbTalkGrown())?GB_DEPTH_CUE:""; }
 function gbRecentSays(now){ var t=_live&&_live.scratch&&_live.scratch.traces, out=[], i, s;

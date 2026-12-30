@@ -21,7 +21,7 @@ const ctx = (prompt: number, window: number) => ({
   out: 500,
   window,
   effort: "medium",
-  model: "qwen4-35b-a3b-q8e-gufo",
+  model: "qwen4-35b-a3b-v35-gufo",
   at: "x",
 });
 

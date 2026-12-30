@@ -52,7 +52,7 @@ if TYPE_CHECKING:
 SID_RE = re.compile(r"[a-z0-9]{11}")
 # 32 random bytes, url-safe base64 without padding.
 SECRET_RE = re.compile(r"[A-Za-z0-9_-]{43}")
-# Catalog ids look like `qwen4-35b-a3b-q8e-gufo`; the api has already checked the name
+# Catalog ids look like `qwen4-35b-a3b-v35-gufo`; the api has already checked the name
 # is on the proxy's list, this only keeps anything else out of the sandbox's env.
 MODEL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 # The window OpenCode is told it has (CODER_CONTEXT): the api sends the jcode slot's

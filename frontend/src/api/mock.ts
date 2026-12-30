@@ -84,6 +84,7 @@ import type {
   PetCommand,
   PetState,
   Principal,
+  PromptDisk,
   ReasoningEffort,
   ReportDetail,
   ReviewItem,
@@ -112,7 +113,9 @@ import type {
 import { mockCards } from "./mockCards";
 import { coderAgentSessions, coderTranscript, mockCoder } from "./mockCoder";
 import { mockFood } from "./mockFood";
+import { mockPuppets } from "./mockPuppets";
 import { mockSharedPads } from "./mockSharedPads";
+import { streamTestAnswer, streamTestSteps } from "./mockStreamTest";
 
 const PRINCIPAL: Principal = {
   principal_id: "mock-owner",
@@ -1925,7 +1928,12 @@ const MOCK_POOL_BYTES = 2048 * K * 18 * K;
 function sessionContextView(): SessionContextView {
   const now = Date.now() / 1000;
   return {
-    model: { label: "Qwen4 35B-A3B · Q8 engram", engine: "Gufo", reasoning_effort: "high" },
+    model: {
+      label: "Qwen4 35B-A3B · Q8 engram",
+      model_id: "qwen4-35b-a3b-q8e-gufo",
+      engine: "Gufo",
+      reasoning_effort: "high",
+    },
     pool: {
       n_ctx: 2048 * K,
       now,
@@ -1946,10 +1954,51 @@ function sessionContextView(): SessionContextView {
         ram_bytes: 6 * 1024 ** 3,
         reused_tokens: 8_400_000,
         prompt_tokens: 10_100_000,
-        disk_tier: false,
+        disk_tier: true,
       },
     },
     compaction: mockCompaction(),
+  };
+}
+
+// The dev box's SSD: jerv's prompt changed twice today, so an older version waits to go.
+function mockPromptDisk(): PromptDisk {
+  const now = Date.now() / 1000;
+  const GB = 1024 ** 3;
+  const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+  const prompt = (
+    name: string,
+    tokens: number,
+    gb: number,
+    savedH: number,
+    usedM: number | null,
+  ) => ({
+    name,
+    tokens,
+    bytes: Math.round(gb * GB),
+    saved_at: now - savedH * 3600,
+    used_at: usedM === null ? null : now - usedM * 60,
+    current: true,
+  });
+  return {
+    model: "Qwen4 35B-A3B · Q8 engram (Gufo engine)",
+    status: "ok",
+    budget_bytes: 32 * GB,
+    held_bytes: Math.round(13.9 * GB),
+    prompts: [
+      prompt("jerv", 62_607, 1.9, 1, 3),
+      prompt("jerv light (voice)", 6_063, 0.3, 1, 14),
+      prompt("rules", 174_390, 4.6, 26, 1500),
+      prompt("archivist", 9_362, 0.4, 25, null),
+      prompt("teacher", 5_645, 0.3, 25, null),
+    ],
+    older: [{ ...prompt("jerv", 62_233, 1.9, 5, null), current: false }],
+    other_count: 3,
+    other_bytes: Math.round(4.5 * GB),
+    writes: [18, 26, 21, 38, 24, 30, 2.1].map((gb, i) => ({
+      day: day(6 - i),
+      bytes: Math.round(gb * GB),
+    })),
   };
 }
 
@@ -2033,7 +2082,7 @@ const ENGINE_STATE: EngineState = {
   decode_tps: 41.7,
   gufo_models: [
     {
-      id: "qwen4-35b-a3b-q8e-gufo",
+      id: "qwen4-35b-a3b-v35-gufo",
       label: "Qwen4 35B-A3B · Q8 engram · vision + reasoning (Gufo engine)",
       quant: "UD-Q4_K_XL + Q8 engram",
       installed: true,
@@ -2079,7 +2128,7 @@ const ENGINE_STATE: EngineState = {
       ],
     },
   ],
-  gufo_model: "qwen4-35b-a3b-q8e-gufo",
+  gufo_model: "qwen4-35b-a3b-v35-gufo",
 };
 
 /** Mirror a pool or K/V save onto the engine page's model rows, re-priced from their choices. */
@@ -2172,7 +2221,7 @@ const LLM_SETTINGS: LlmSettings = {
   // on-box LLMs. Qwen4 serves; Flash-Next is installed beside it, one model change away.
   local_models: [
     {
-      id: "qwen4-35b-a3b-q8e-gufo",
+      id: "qwen4-35b-a3b-v35-gufo",
       label: "Qwen4 35B-A3B · Q8 engram · vision + reasoning (Gufo engine)",
       enabled: true,
       available: true,
@@ -7588,6 +7637,11 @@ export const mockFetch: typeof fetch = async (input, init) => {
     if (cards) return cards;
   }
 
+  if (path.startsWith("/api/puppets")) {
+    const puppets = mockPuppets(url, method, init ?? undefined);
+    if (puppets) return puppets;
+  }
+
   if (path.startsWith("/api/coder/")) {
     const body = typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : null;
     const coder = mockCoder(path, method, body);
@@ -8118,6 +8172,24 @@ export const mockFetch: typeof fetch = async (input, init) => {
     );
     mockChatLog.set(body.session_id, log);
     const enc = new TextEncoder();
+    if (/^stream test/i.test(body.message ?? "")) {
+      const last = log.at(-1);
+      if (last) last.content = streamTestAnswer();
+      const steps = streamTestSteps(body.message ?? "");
+      const scripted = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          for (const s of steps) {
+            await new Promise((r) => setTimeout(r, s.wait));
+            for (const f of s.events)
+              controller.enqueue(enc.encode(`data: ${JSON.stringify(f)}\n\n`));
+          }
+          controller.close();
+        },
+      });
+      return new Response(scripted, {
+        headers: { "Content-Type": "text/event-stream", "X-Run-Id": `mock-run-${Date.now()}` },
+      });
+    }
     const frames = [
       ...answer.split(/(?<= )/).map((text) => ({ type: "text_delta", text })),
       { type: "done", stop_reason: "end_turn" },
@@ -8212,6 +8284,9 @@ export const mockFetch: typeof fetch = async (input, init) => {
   }
   if (/^\/api\/sessions\/[^/]+\/context$/.test(path) && method === "GET") {
     return json(sessionContextView());
+  }
+  if (/^\/api\/settings\/llm\/local-models\/[^/]+\/prompt-disk$/.test(path) && method === "GET") {
+    return json(mockPromptDisk());
   }
   const noteThreadPath = path.match(/^\/api\/notes\/([^/]+)\/thread$/);
   if (noteThreadPath && method === "GET") {
@@ -9457,6 +9532,10 @@ export const mockFetch: typeof fetch = async (input, init) => {
         net_tx_bps: Math.max(0, Math.round((2 + wave * 1.5) * 2 ** 20)),
         disk_read_bps: Math.max(0, Math.round((30 + wave * 20) * 2 ** 20)),
         disk_write_bps: Math.max(0, Math.round((12 + wave * 8) * 2 ** 20)),
+        gpu_temp_c: Math.round(48 + wave * 10),
+        gpu_temp_max_c: Math.round(54 + wave * 12),
+        cpu_temp_c: Math.round(55 + wave * 12),
+        cpu_temp_max_c: Math.round(62 + wave * 14),
       };
     });
     return json({
@@ -10095,7 +10174,7 @@ export const mockFetch: typeof fetch = async (input, init) => {
           service: "gufo",
           pid: 101,
           rss_bytes: 1.9 * 2 ** 30,
-          command: "gufo-server --model /models/qwen4-35b-a3b-q8e-gufo/x.gguf",
+          command: "gufo-server --model /models/qwen4-35b-a3b-v35-gufo/x.gguf",
         },
         {
           service: "comfyui",

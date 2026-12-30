@@ -8,17 +8,23 @@ honors the grace period rather than docker's 10-second restart.
 
 from __future__ import annotations
 
+import io
 import json
+import tempfile
+import zipfile
 from types import SimpleNamespace
 from typing import Any, cast
 
 import httpx
+import numpy as np
 import pytest
 from fastapi import HTTPException
 
 from jbrain.api import debug_minecraft as mc
 from jbrain.minecraft import client as mc_client
-from jbrain.minecraft import visited
+from jbrain.minecraft import render, visited
+from jbrain.minecraft import textures as mc_textures
+from jbrain.storage import FsBlobStore
 
 SETTINGS: Any = SimpleNamespace(
     minecraft_url="http://host.docker.internal:19180",
@@ -699,9 +705,14 @@ BOT_LAB = {
 }
 
 
-def _bot_req() -> Any:
+def _bot_req(blobs: Any = None) -> Any:
     return SimpleNamespace(
-        app=SimpleNamespace(state=SimpleNamespace(session_maker=object())),
+        app=SimpleNamespace(
+            state=SimpleNamespace(
+                session_maker=object(),
+                blob_store=blobs or FsBlobStore(tempfile.mkdtemp(prefix="mc-blobs-")),
+            )
+        ),
         state=SimpleNamespace(),
     )
 
@@ -749,7 +760,11 @@ async def test_a_verb_passes_through_with_its_args(sidecar) -> None:
     body = mc.BotVerbIn(verb="go_to", args={"x": 10, "z": -4})
     out = await mc.minecraft_bot_verb(body, req, SETTINGS, PRINCIPAL)
     assert out["id"] == "v1"
-    assert _writes(seen) == [("/bot/verb", {"verb": "go_to", "args": {"x": 10, "z": -4}})]
+    # The bot can't be observed here, so no points are sent, and the trip still goes.
+    assert _writes(seen) == [
+        ("/bot/verb", {"verb": "observe", "args": {}}),
+        ("/bot/verb", {"verb": "go_to", "args": {"x": 10, "z": -4}}),
+    ]
     assert req.state.debug_detail == "minecraft bot go_to"
 
 
@@ -759,6 +774,9 @@ async def test_a_verb_passes_through_with_its_args(sidecar) -> None:
         ("smelt", {"item": "raw_iron", "count": 3}),
         ("attack", {"mob": "zombie"}),
         ("follow", {"player": "Steve42"}),
+        ("sleep", {}),
+        ("deposit", {"items": "all_but_kit"}),
+        ("withdraw", {"item": "bread", "count": 4}),
     ],
 )
 async def test_smelt_attack_and_follow_pass_through_with_no_protected_points(
@@ -824,15 +842,13 @@ async def test_go_to_a_place_sends_its_coordinates_not_its_name(
     assert exc.value.status_code == 422
     body = mc.BotVerbIn(verb="go_to", args={"place": "home", "by": "mira_p"})
     await mc.minecraft_bot_verb(body, req, SETTINGS, PRINCIPAL)
-    assert _writes(seen) == [
-        (
-            "/bot/verb",
-            {
-                "verb": "go_to",
-                "args": {"place": {"name": "home", "dim": "overworld", "x": 1, "y": None, "z": 2}},
-            },
-        )
-    ]
+    assert _writes(seen)[-1] == (
+        "/bot/verb",
+        {
+            "verb": "go_to",
+            "args": {"place": {"name": "home", "dim": "overworld", "x": 1, "y": None, "z": 2}},
+        },
+    )
     assert asked == ["slot4"] * 3  # a bad name is refused before any read
 
 
@@ -868,6 +884,12 @@ async def test_collect_and_place_send_the_points_near_the_bot_first(
         mc.BotVerbIn(verb="place", args={"block": "dirt"}), _bot_req(), SETTINGS, PRINCIPAL
     )
     assert [w[0] for w in _writes(seen)] == ["/bot/verb", "/bot/protect", "/bot/verb"]
+    # A shear too: a sheep in a player's pen, near their bed or place, is theirs.
+    seen.clear()
+    await mc.minecraft_bot_verb(
+        mc.BotVerbIn(verb="shear", args={}), _bot_req(), SETTINGS, PRINCIPAL
+    )
+    assert [w[0] for w in _writes(seen)] == ["/bot/verb", "/bot/protect", "/bot/verb"]
     # In the nether, only the nether's points near it go.
     _observed(replies, {"pos": {"x": 120, "y": 40, "z": 10}, "dim": "nether"})
     seen.clear()
@@ -876,6 +898,35 @@ async def test_collect_and_place_send_the_points_near_the_bot_first(
         "/bot/protect",
         {"points": [{**near, "dim": "nether"}], "center": {"dim": "nether", "x": 120, "z": 10}},
     )
+
+
+async def test_go_to_sends_the_points_for_its_climbs_and_goes_without_them(
+    sidecar, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen, replies = sidecar
+    replies["/worlds"] = _worlds(BOT_LAB)
+    _observed(replies, {"pos": {"x": 100, "y": 64, "z": 0}, "dim": "overworld"})
+    replies["/bot/protect"] = httpx.Response(200, json={"points": 0, "loaded": True})
+
+    async def gather(_maker: Any, _world: str) -> list[dict[str, Any]]:
+        return []
+
+    monkeypatch.setattr(mc.mc_bot, "gather", gather)
+    body = mc.BotVerbIn(verb="go_to", args={"x": 140, "z": 0})
+    await mc.minecraft_bot_verb(body, _bot_req(), SETTINGS, PRINCIPAL)
+    assert [w[0] for w in _writes(seen)] == ["/bot/verb", "/bot/protect", "/bot/verb"]
+    assert _writes(seen)[-1][1]["verb"] == "go_to"
+    # Points the pack didn't confirm, or a sidecar error or a body that isn't JSON on the
+    # way: the trip goes anyway, and the pack digs nothing.
+    for answer in (
+        httpx.Response(200, json={"points": 0, "loaded": False}),
+        httpx.Response(502, json={"detail": "bad gateway"}),
+        httpx.Response(200, text="not json"),
+    ):
+        replies["/bot/protect"] = answer
+        seen.clear()
+        await mc.minecraft_bot_verb(body, _bot_req(), SETTINGS, PRINCIPAL)
+        assert _writes(seen)[-1][1]["verb"] == "go_to"
 
 
 async def test_collect_is_refused_when_the_bot_cant_be_observed(
@@ -945,3 +996,156 @@ async def test_a_result_is_polled_with_its_wait(sidecar) -> None:
     with pytest.raises(HTTPException) as exc:
         await mc.minecraft_bot_result("v0123456789abcdef", req, SETTINGS, PRINCIPAL, 0.0)
     assert exc.value.status_code == 404
+
+
+async def test_a_pack_push_goes_to_the_sidecar_only_for_the_bot_world(sidecar) -> None:
+    seen, replies = sidecar
+    replies["/worlds"] = _worlds(BOT_LAB)
+    replies["/bot/pack"] = httpx.Response(
+        200, json={"pushed": {"scripts/bot.js": "ab"}, "reload": []}
+    )
+    req = _bot_req()
+    body = mc.BotPackIn(files={"scripts/bot.js": "// body"})
+    out = await mc.minecraft_bot_pack(body, req, SETTINGS, PRINCIPAL)
+    assert out["pushed"] == {"scripts/bot.js": "ab"}
+    assert _writes(seen) == [("/bot/pack", {"files": {"scripts/bot.js": "// body"}})]
+    assert req.state.debug_detail == "minecraft bot pack ['scripts/bot.js']"
+    seen.clear()
+    await mc.minecraft_bot_pack(mc.BotPackIn(reset=True), _bot_req(), SETTINGS, PRINCIPAL)
+    assert _writes(seen) == [("/bot/pack", {"reset": True})]
+    for bad in (mc.BotPackIn(), mc.BotPackIn(files={"scripts/bot.js": "x"}, reset=True)):
+        with pytest.raises(HTTPException) as exc:
+            await mc.minecraft_bot_pack(bad, _bot_req(), SETTINGS, PRINCIPAL)
+        assert exc.value.status_code == 422
+    # Not the bot's world: nothing is written.
+    replies["/worlds"] = _worlds({"id": "slot1", "name": "Castle Hill", "exists": True})
+    seen.clear()
+    with pytest.raises(HTTPException):
+        await mc.minecraft_bot_pack(body, _bot_req(), SETTINGS, PRINCIPAL)
+    assert _writes(seen) == []
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        {"manifest.json": "{}"},
+        {"scripts/../manifest.json": "{}"},
+        {"scripts/sub/bot.js": "x"},
+        {f"scripts/f{i}.js": "x" for i in range(9)},
+    ],
+)
+def test_a_pack_push_takes_only_plain_scripts(files: dict[str, str]) -> None:
+    with pytest.raises(ValueError):
+        mc.BotPackIn(files=files)
+
+
+async def test_a_look_renders_the_bots_view_as_a_png(sidecar) -> None:
+    seen, replies = sidecar
+    replies["/worlds"] = _worlds(BOT_LAB)
+    replies["/bot/verb"] = httpx.Response(200, json={"id": VID, "result": {"status": "running"}})
+    replies[f"/bot/result/{VID}"] = httpx.Response(200, json={"status": "done", "count": 1})
+    pal = render.PAL
+    view = {
+        "o": [-1, 63, -1],
+        "s": [3, 3, 3],
+        "p": ["grass_block", "air"],
+        "r": f"{pal[0]}9{pal[1]}i",
+        "c": [[95, 159, 53], None],
+        "clear": [False, False],
+        "bot": {"x": 0.5, "y": 64, "z": 0.5, "d": [0, 0, -1]},
+        "ents": [],
+        "t": 6000,
+    }
+    replies[f"/bot/view/{VID}"] = httpx.Response(200, json=view)
+    req = _bot_req()
+    out = await mc.minecraft_bot_look(mc.BotLookIn(camera="chase"), req, SETTINGS, PRINCIPAL)
+    assert out.media_type == "image/png" and bytes(out.body).startswith(b"\x89PNG")
+    assert _writes(seen) == [("/bot/verb", {"verb": "look", "args": {}})]
+    assert req.state.debug_detail == "minecraft bot look chase"
+    # A look that didn't finish is a 409 with the pack's reason.
+    replies[f"/bot/result/{VID}"] = httpx.Response(
+        200, json={"status": "refused", "why": "too varied: a smaller look fits"}
+    )
+    with pytest.raises(HTTPException) as exc:
+        await mc.minecraft_bot_look(mc.BotLookIn(), _bot_req(), SETTINGS, PRINCIPAL)
+    assert exc.value.status_code == 409 and "too varied" in str(exc.value.detail)
+    # Not the bot's world: no look is sent.
+    replies["/worlds"] = _worlds({"id": "slot1", "name": "Castle Hill", "exists": True})
+    seen.clear()
+    with pytest.raises(HTTPException):
+        await mc.minecraft_bot_look(mc.BotLookIn(), _bot_req(), SETTINGS, PRINCIPAL)
+    assert _writes(seen) == []
+
+
+def _texture_zip() -> bytes:
+    """A synthetic set (never Mojang's): grass_block's top a red 16 x 16."""
+    from PIL import Image
+
+    png = io.BytesIO()
+    Image.new("RGBA", (16, 16), (200, 30, 30, 255)).save(png, "PNG")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("blocks.json", json.dumps({"grass": {"textures": "red"}}))
+        zf.writestr(
+            "terrain_texture.json",
+            json.dumps({"texture_data": {"red": {"textures": "textures/blocks/red"}}}),
+        )
+        zf.writestr("blocks/red.png", png.getvalue())
+    return buf.getvalue()
+
+
+async def test_a_look_is_textured_when_the_box_keeps_the_set(sidecar, monkeypatch) -> None:
+    import hashlib
+
+    monkeypatch.setattr(mc_textures, "_cache", None)
+    seen, replies = sidecar
+    data = _texture_zip()
+    sha = hashlib.sha256(data).hexdigest()
+    replies["/status"] = httpx.Response(200, json={"textures": {"state": "ok", "sha256": sha}})
+    replies["/bot/textures"] = httpx.Response(200, content=data)
+    replies["/worlds"] = _worlds(BOT_LAB)
+    replies["/bot/verb"] = httpx.Response(200, json={"id": VID, "result": {"status": "running"}})
+    replies[f"/bot/result/{VID}"] = httpx.Response(200, json={"status": "done", "count": 1})
+    pal = render.PAL
+    replies[f"/bot/view/{VID}"] = httpx.Response(
+        200,
+        json={
+            "o": [-4, 62, -4],
+            "s": [9, 4, 9],
+            "p": ["grass_block", "air"],
+            "r": f"{pal[0]}4i{pal[1]}4i",
+            "c": [[95, 159, 53], None],
+            "clear": [False, False],
+            "bot": {"x": 0.5, "y": 64, "z": 0.5, "d": [0, -0.6, -0.8]},
+            "ents": [],
+            "t": 6000,
+        },
+    )
+    blobs = FsBlobStore(tempfile.mkdtemp(prefix="mc-blobs-"))
+    out = await mc.minecraft_bot_look(mc.BotLookIn(), _bot_req(blobs), SETTINGS, PRINCIPAL)
+    assert out.headers["x-textured"] == "1"
+    from PIL import Image
+
+    img = Image.open(io.BytesIO(bytes(out.body))).convert("RGB")
+    r, g, _ = np.asarray(img)[img.height - 3, img.width // 2]
+    assert r > g  # the red texture, not the flat green
+    # Kept through storage by its digest: the next api start needn't ask the sidecar.
+    assert await blobs.namespace(mc_textures.NAMESPACE).exists(sha)
+    flat = await mc.minecraft_bot_look(
+        mc.BotLookIn(textures=False), _bot_req(blobs), SETTINGS, PRINCIPAL
+    )
+    assert flat.headers["x-textured"] == "0"
+
+
+async def test_the_texture_routes_report_and_refetch(sidecar) -> None:
+    seen, replies = sidecar
+    replies["/status"] = httpx.Response(200, json={"textures": {"state": "failed", "error": "x"}})
+    req = _bot_req()
+    assert (await mc.minecraft_bot_textures(req, SETTINGS, PRINCIPAL))["state"] == "failed"
+    replies["/status"] = httpx.Response(200, json={"state": "running"})
+    assert (await mc.minecraft_bot_textures(req, SETTINGS, PRINCIPAL)) == {"state": "missing"}
+    replies["/bot/textures"] = httpx.Response(200, json={"state": "fetching"})
+    out = await mc.minecraft_bot_textures_fetch(req, SETTINGS, PRINCIPAL)
+    assert out == {"state": "fetching"}
+    assert _writes(seen) == [("/bot/textures", {})]
+    assert req.state.debug_detail == "minecraft bot textures fetch"

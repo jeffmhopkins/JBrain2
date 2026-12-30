@@ -1,6 +1,6 @@
 # JBrain2 — Assistant
 
-> **Status:** Living · **Last verified:** 2026-12-29
+> **Status:** Living · **Last verified:** 2026-12-30
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/ASSISTANT.md`; later ones are in git.
 
@@ -220,7 +220,13 @@ next turn.
 (~8–12), `max_cost` (the task-profile cost ceiling, summed against actual usage),
 `wall_clock_timeout` (~60s interactive; slower work defers to the job queue),
 `max_consecutive_tool_errors` (~3, breaks self-repair loops), and a per-session
-`tool_allowlist`. Every run writes a full step log (prompt/tool versions, calls,
+`tool_allowlist`. A call that failed twice this turn with the very same tool and arguments
+is not run a third time: the loop answers it with the last failure's text, so a
+model that misread an error reads it again instead of buying it again (`agent/failed_repeat.py`,
+from the tool-use review's blind retries, 2026-12-29). One identical retry still runs, since a
+failure can be transient, and any call that succeeds (the loop's own helper join included)
+clears the memo, so a call meant to be sent again once something else ran is not held. The
+stand-in fails as the originals did: an error only when they were errors. Every run writes a full step log (prompt/tool versions, calls,
 costs, outcome) — at Phase 4 to an agent-run table; from Phase 5 these **are**
 workflow-engine `runs` rows — the audit trail for every turn.
 
@@ -353,15 +359,19 @@ jerv, share a finding on the crew board, or tell another helper. A helper never 
 approval tool (`plan`, `update_task`, `ask_owner`): anything it needs decided goes to jerv,
 and only jerv brings it to the owner. Three kinds run (`agent/crewroles.py`): a helper finds things
 out; a builder makes one big thing on the desk; a **reviewer** checks one piece of work jerv hands
-it and reports findings, changing nothing (it looks with `view_images`/`analyze_image` and only
-reads the desk). A task with no `role` is a helper, except one
+it and reports findings, changing nothing (it looks with `view_images`/`analyze_image`, watches
+a handed video with `watch_video`, and only reads the desk). A task with no `role` is a helper, except one
 whose label or brief opening asks to review or check a desk file, which starts a reviewer when
 helpers run beside jerv (a blocking fan has no desk to check): jerv
 once checked a desk page with a web-only helper that could not look at it. A task with no
 `label` is named for its role ("Reviewer", "Helper 2") rather than refused. A child's loop knows whether its own model sees pictures, and the parent⊆child
 clamp counts those two look tools as one, so a child keeps whichever look its model can use even
-when jerv's turn holds only the other. jerv hands a child artifacts by `handover` (beside jerv only): a reviewer takes
-`img:`/`att:` keys, a builder every kind (`img:`, `att:`, `music:`, `genvideo:`, `narr:`), a plain
+when jerv's turn holds only the other. It also knows whether that model takes a clip (or watches
+one as pictures), which is what offers a reviewer `watch_video`; a reviewer watches only a video
+jerv handed it or its crew made (`chat_images.crew_reach`), and builders and helpers never hold
+it (owner 2026-12-29: jerv, refused a reviewer for a render, sent builders that could not watch
+it). jerv hands a child artifacts by `handover` (beside jerv only): a reviewer takes
+`img:`/`att:`/`genvideo:` keys, a builder every kind (`img:`, `att:`, `music:`, `genvideo:`, `narr:`), a plain
 helper none, and a refusal names the `role` that would take them; a document or report goes by the
 desk (`desk_share`) instead. A refused spawn is a plain result to the model but a failed step on
 the owner's screen. An exact repeat of a call refused this turn is answered as a repeat with
@@ -891,7 +901,8 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   reminder in the Watch chat through the **`reminder` tool's own set**
   (`remindertools.set_reminder`, which the tool now calls too), every guard of it included (30
   days ahead, 20 waiting, 24 reminder turns a day, the chain depth, the chat's RLS-narrowed
-  context), and is said as "at 6 PM" / "tomorrow at 7 AM"; its time is a clock time, an ISO
+  context, and no second reminder with the same words at the same minute as one already
+  waiting in the chat, 2026-12-29), and is said as "at 6 PM" / "tomorrow at 7 AM"; its time is a clock time, an ISO
   date-time, "tomorrow 9:00" / "today 5pm" (the day from the box's clock in the owner's zone)
   or "in 20 min" / "in half an hour" / "in an hour". The model picks only when and the
   notification's line: the reminder's **prompt is the owner's own words as heard** (cut to one
@@ -1026,6 +1037,25 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   home, so it asks for the same Location pass (`locationtools.location_refused`), and a task needs
   its location switch on as well as TV casting; the ringer allows one ring per 20 s and ten an
   hour, since a web page Jerv reads could ask for one.
+  **The home Wi-Fi watch** (owner, 2026-12-29: "Brain conversations should be able to query the
+  Wi-Fi devices status and logs"; `agent/lantools.py`, `../plans/LAN_DEVICES_PLAN.md` L7) is two
+  Brain-only reads, split as `home_status` and `location_history` are: `wifi_devices` (every
+  watched device's state now, since when, last seen, its 24 h and 7 day shares online, its wait
+  and pushes, and whether the watch is ok, failing or paused) and `wifi_device_history` (one
+  device by name (whole words; a near spelling is only suggested), over `hours` or local `from`/`to` days up to 31: its share, its comings
+  and goings, and its stretches online). Both are `location`-domain, so the curator holds them by
+  scope and every closed-list persona (Jerv, its helpers, the guest and sandboxed ones) by
+  nothing; Jerv's pass covers the owner's own device alone and these name the household's. They
+  go through the same owner gate as the location reads (`locationtools.location_read_gate`): a
+  chat without `location`, a device key or a guest is refused in words before any read, and the
+  read runs as the full owner the tables' RLS asks for. Read only: they read the stored devices
+  and stretches, never the sidecar, so they never sweep the network or name a device nobody
+  chose (`POST /discover` has no tool twin), and can't add, change or remove one. While location
+  sharing is off or paused (the turn's `location_note`, or the switch read for a task) or the
+  watch reports paused, the present is hidden and the past kept, as `_NOW_TOOLS` does and as the
+  screen does: no device is told as online or offline now, and shares and logs stop at the last
+  check that looked. A failing or stale watch (no report for 150 s) reads as unknown, the screen's
+  rule. Text only, as `home_status` is: the Home network screen is the picture.
   Background turns read the chat's switch and a relay reads none. A Jerv task reads them only
   once the owner switches on *My location history* in that task's *Without asking* (owner,
   2026-12-27: standing permissions belong in the task's own screen; `tools_on: ["location"]`,
@@ -1340,7 +1370,8 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   `narration_lines` card, one Artifacts tile per recording, `narr:<manifest_id>` to
   `find_artifacts`); **`make_video`** (`agent/videomaketools.py`)
   renders a recipe (`video/recipes.py`: `slideshow`, `title_card`, `lyrics`, `spectrum`,
-  `parallax`, `chart_story`) or a draft of the chat through `VideoRenderService`, waits up
+  `parallax`, `chart_story`, `puppet`; slideshow, parallax and chart_story also take a
+  `presenter` puppet, `video/puppets.py`) or a draft of the chat through `VideoRenderService`, waits up
   to 240 s reporting frames as a tool step, and returns the `generated_video` card (a
   longer render hands over to the card, which updates and notifies); with `span=[from_s, to_s]` on a
   revised draft it renders only those seconds and splices them into the chat's earlier
@@ -1353,12 +1384,27 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   could not do as written (an unknown option or name, a lost WebGL context) comes back as
   `JBFX issues`, and `reference=true` answers the full JBFX catalog, kept out of the
   every-turn tool text. A draft follows one pad file, its only copy: edits are saved to it
-  and `draft_id` alone checks it again (`check_video` v24, 2026-12-23); **`read_video`**
+  and `draft_id` alone checks it again (`check_video` v24, 2026-12-23). A count of `at` times
+  outside 3 to 8 is fitted (thinned evenly to 8, or topped up from the default spread to 3)
+  rather than refused, and a placeholder `draft_id` such as "none" beside a new page reads
+  as none, on `make_video` too (2026-12-29); **`read_video`**
   gives a video's outline, sizes and asset names and a fresh draft of its page in the pad
   file it names, never the page. A made video's `video_status` names what cheap checks found
   (silent, loud, length, black ends, `video/qc.py`) and asks jerv to watch it before saying it
   is done (`video_status` v4). A page comes in only as text, a recipe or the chat's own draft, and assets only as
   the chat's current manifest: none of the tools takes a blob sha from the model.
+  Beside them, **`puppets`** lists the cartoon characters a video can put on screen talking
+  (Tinker Tom and Scout, then the owner's kept ones) and **`generate_puppet`** draws a new one
+  from words as a draft (`agent/puppettools.py`, `PUPPETS_PLAN.md` §4; `puppets keep=true`
+  keeps a draft the owner wants past its day). `puppets show=true` posts the cast as the
+  `puppet_cast` card (default false: data only), and `generate_puppet` posts the drawing
+  talking as `puppet_draft`, with Keep and Try again (default true; `show=false` is data
+  only); a
+  saved puppet's id goes into `make_video`'s presenter or puppet recipe and `check_video`'s
+  presenter. `puppets look=true` renders one through the htmlrender sidecar so Jerv judges
+  its own drawing (the picture for a model that sees, a separate `agent.vision` read in
+  words otherwise) and redraws it with `generate_puppet start_from` until it is right;
+  `puppets name` renames a saved one.
   Its URL-sourced
   sibling **`analyze_stream`** reads a video **URL** — a live stream or an on-demand
   video — the same way, resolving it with yt-dlp and sampling frames (+ optional audio)

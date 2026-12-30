@@ -1614,3 +1614,17 @@ def _location_owner(session: SessionContext) -> SessionContext | None:
     full = replace(session, owner_scoped=False)
     require_full_owner(full)
     return full
+
+
+def location_read_gate(name: str, handler: ToolHandler) -> ToolHandler:
+    """The gate `build_location_handlers` puts on its own tools, for a location read built in
+    another module (agent/lantools.py): the owner in a chat whose scopes hold `location`, read
+    as the un-narrowed owner, and everything else refused before any read. Such a tool is not
+    in `LOCATION_TOOLS`, so no persona reaches it past its scopes by Jerv's switch."""
+    return _owner_only(name, handler, None)
+
+
+# One window rule and one clock for the location reads built outside this module.
+read_window = _window
+told_time = _when
+told_duration = _format_duration

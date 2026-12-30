@@ -7,6 +7,10 @@
 set -eu
 
 NAME="${1:?usage: import-inner.sh <archive-name>}"
+# backup.sh's require_backup_drive, inlined: with the backups on their own drive
+# (docs/runbooks/BACKUP_DRIVE.md), a missing drive must not let this land on the main one.
+[ ! -e backups.drive ] || [ -e backups/.jbrain-backup-drive ] || {
+  echo "[import] the backup drive is not mounted (backups.drive is set); stopping" >&2; exit 1; }
 ARCHIVE="backups/$NAME"
 [ -f "$ARCHIVE" ] || { echo "[import] no such archive: $NAME" >&2; exit 1; }
 

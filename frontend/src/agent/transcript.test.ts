@@ -635,6 +635,28 @@ describe("applyEvent reducer", () => {
     });
   });
 
+  it("appends a writer's deltas in order and clears them on a restart or a new step", () => {
+    let ms: TranscriptMessage[] = [streaming()];
+    ms = applyEvent(ms, { type: "tool_call", id: "d1", name: "deep_research", arguments: {} });
+    const tick = (extra: Record<string, unknown>) =>
+      applyEvent(ms, { type: "tool_progress", tool_call_id: "d1", step: 3, total: 0, ...extra });
+    ms = tick({ reasoning_delta: "Let me " });
+    ms = tick({ reasoning_delta: "think." });
+    ms = tick({ preview_delta: "## Top" });
+    ms = tick({ preview_delta: " stories" });
+    expect(ms[0]?.tools[0]?.progress).toEqual({
+      step: 3,
+      total: 0,
+      reasoning: "Let me think.",
+      preview: "## Top stories",
+    });
+    // The repair pass writes again from nothing.
+    ms = tick({ restart: true, preview_delta: "## Again" });
+    expect(ms[0]?.tools[0]?.progress).toEqual({ step: 3, total: 0, preview: "## Again" });
+    ms = applyEvent(ms, { type: "tool_progress", tool_call_id: "d1", step: 4, total: 0 });
+    expect(ms[0]?.tools[0]?.progress).toEqual({ step: 4, total: 0 });
+  });
+
   it("ignores progress for an unknown tool call", () => {
     let ms: TranscriptMessage[] = [streaming()];
     ms = applyEvent(ms, { type: "tool_progress", tool_call_id: "ghost", step: 1, total: 4 });

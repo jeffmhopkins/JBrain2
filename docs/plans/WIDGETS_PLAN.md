@@ -1,6 +1,6 @@
 # Widgets: saved fetch-and-draw jobs, refresh with one tap, and watches that wake only on change
 
-> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** W0✅ W1✅ W2✅ W3✅ W4◻️ W5◻️ W6✅
+> **Status:** In progress · **Last verified:** 2026-12-29 · **Waves:** W0✅ W1✅ W2✅ W3✅ W4◻️ W5✅ W6✅
 
 On 2026-12-26 the owner had Dave (jerv, the agent behind the Research tab) watch the airspace around SLC-4E
 before a Falcon 9 launch: two tail numbers, a radius sweep on the free adsb.lol feed, and a map
@@ -618,9 +618,9 @@ dropped; the page browses, and Dave adds when the owner asks. As built in W6 (`a
   *used in N chats* counts chats, not copies.
   **Remove** (owner-only `DELETE`, tap twice) takes the item out; the chats keep their copies and
   their `library_id` clears.
-- **Where.** The Tasks page has a *Widget library* row under its chips (the page opens over it,
-  ending *Ask Dave to add one to a chat*); a widget's page shows its picture (tap for full
-  screen) with when it was drawn (`preview_at`) and a **Refresh**, then *Saved … from
+- **Where.** The launcher's **Widgets** tile opens the library (a row on Tasks until the owner
+  gave it its own door, 2026-12-29), its list ending *Ask Dave to add one to a chat*; a
+  widget's page shows its picture (tap for full screen) with when it was drawn (`preview_at`) and a **Refresh**, then *Saved … from
   "<chat>"*, *Fetches*, *Files*, *Inputs*, *In chats*, *Ask Dave to add it to a chat* and
   **Remove**. **Refresh** (owner-only `POST /api/agent/widget-library/{id}/refresh`) runs the
   item in no chat (`WidgetRunner.run_detached`): its saved sources, the inputs' defaults, its
@@ -630,6 +630,38 @@ dropped; the page browses, and Dave adds when the owner asks. As built in W6 (`a
   packed at save as current, and a saved countdown read hours off (owner, 2026-12-28).
   Debug: `GET /api/debug/widget-library`
   (`runbooks/DEBUG_ACCESS.md`). `widget.tool` v7 documents the three actions.
+
+### Share links (2026-12-29)
+
+The owner's ask: *"I want to be able to have a share link for widgets."* A widget's page in the
+Library has **Share** (beside Remove), which opens the chat share sheet's layout
+(`agent/WidgetShareSheet.tsx`): **Create share link** mints a link shown once (only its SHA-256
+is kept), **Send with…** and **Copy**, how often each link was opened, and **Revoke**. Links are
+also listed and revoked on the JShare screen (kind `widget`), and Remove takes them with the item
+(the table cascades). Built in migration `0429_widget_share_links`, `agent/widget_shares.py`, the
+owner's routes at the end of `api/widget_library.py` (`GET`/`POST /{id}/shares`,
+`DELETE /shares/{share_id}`) and the public ones in `api/widget_share.py`.
+
+- **What a visitor gets.** `/widget/s/<token>` (`screens/WidgetShareApp.tsx`, no login, the chat
+  share page's band and footer) shows the title, the description, the picture and when it was
+  drawn. Not its code, sources, hosts, files, inputs, topic or the chats using it. The public
+  routes are `GET /api/widget-share/{token}`, `GET .../picture` and `POST .../redraw`, each
+  rate-limited per address, `no-referrer`, `noindex` and `no-store`.
+- **Redraw on open** (picked 2026-12-29 over showing only the last picture; easy to change):
+  the page asks for a redraw when it opens and every two minutes
+  while it is on screen, and the box runs the item at most once every two minutes per item,
+  whoever asks (`REDRAW_FLOOR`; a failed run is floored too, kept in memory). The run is the
+  library page's Refresh: the sources and files the owner approved at save, the inputs'
+  defaults, no LLM turn, the new picture kept as the item's. It runs under the owner who minted
+  the link, narrowed to `general`. The visitor never sees the run's error, which can quote what
+  the code read; a failed, busy or sandbox-less redraw answers with the picture as it was.
+- **Only `general` items.** An item saved from a health, finance or location chat may draw that
+  chat's files into its picture, so the mint refuses it (422, *It was saved from a health chat,
+  so it can't be shared outside the box*), the page shows no Share for it, and the RLS policy
+  admits only a `general` item even for a link row written by hand.
+- **Known gap.** Until the first redraw succeeds, a visitor sees the picture the item already
+  holds, which may be the one packed at save, drawn with the owner's own inputs in that chat.
+  It is the same picture the owner sees on the page where they tap Share.
 
 ## 8. Waves
 
@@ -676,6 +708,23 @@ dropped; the page browses, and Dave adds when the owner asks. As built in W6 (`a
   app's paired device key reads only widgets the owner pinned. Android redraws home-screen
   widgets on its own schedule (no faster than every 30 minutes), so a watch's change pushes a
   redraw. Its own mocks first.
+  **As built (2026-12-29, W5 ✅)**, from the owner's ask to find JBrain in the launcher's *Add
+  widget* list and pick a widget there. A home-screen widget shows a **library** item rather than
+  a chat's widget, since the library is what the owner browses and its Refresh already runs an item
+  on its own. Android lists one entry per app widget class, so the launcher shows one *JBrain
+  widget*; adding it opens `homewidget/HomeWidgetPick`, which lists the library from the box, and
+  the long-press *Reconfigure* reopens it. The widget is the item's picture edge to edge with no
+  frame of its own, one line under it (*title · drawn at*) and a refresh button; a tap on the
+  picture opens the app. Android's update (every 30 minutes, `updatePeriodMillis`'s floor) and the
+  button both run the item through `POST /api/app/widgets/{id}/refresh`, the library page's
+  Refresh (`WidgetRunner.run_detached`, no LLM turn), in a `JobService`; the picture and its time
+  are kept in no-backup storage so a redraw paints at once. The routes (`api/phone_widgets.py`:
+  `list`, `{id}/picture`, `{id}/refresh`) are the phone's own, like `/app/logs`: only past the
+  owner site's guard, JSON POSTs only (`from_the_tracker`), as the owner. Two departures from the
+  sketch above: no mocks (the widget draws the library's own picture and nothing else), and no
+  separate pin list, because the phone's key already signs the owner's WebView in, so a pin would
+  guard nothing; the picker is the pin. A watch's change does not push a redraw yet, and a
+  countdown in the picture moves only when it is drawn again.
 
 - **W6 ✅, the widget library** (section 7b; the owner's pick Library B of
   `mocks/widgets/library.html`, without its Add buttons and C sheet, which he dropped the same day:

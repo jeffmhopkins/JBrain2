@@ -19,6 +19,11 @@ export interface FoodItem {
   /** The food table the estimate based this line on (F8b), and that row's name. */
   ref_source?: "usda" | "off" | null;
   ref_name?: string | null;
+  /** The line as plated and the part of it left, once the meal's after photo scaled it down
+   *  (F9): `grams` and `kcal` are then what was eaten. Null for a line eaten whole. */
+  served_grams?: number | null;
+  served_kcal?: number | null;
+  left_share?: number | null;
 }
 
 export interface Meal {
@@ -50,6 +55,15 @@ export interface Meal {
   favourite?: boolean;
   /** That favorite, while it exists (the box clears it when the favorite is deleted). */
   favourite_id?: string | null;
+  /** Which estimate `analysis` belongs to; a retext or Try again starts another. Absent from an
+   *  older box. */
+  estimate_run?: number;
+  /** The picture of what was left (F9), never one of `photo_attachment_ids`, and the box's
+   *  pass over it. Absent from an older box; null with no after photo. */
+  after_photo_attachment_id?: string | null;
+  leftovers_status?: MealStatus | null;
+  /** The model's sentence on what it saw left. */
+  leftovers_note?: string | null;
 }
 
 /** The owner's own last 7 complete days at this hour (box `food/typical.py`): never a goal. */
@@ -86,6 +100,9 @@ export interface FoodDay {
   weight_avg7: number | null;
   kcal_avg28: number | null;
   last_weight: WeightEntry | null;
+  /** The newest weigh-in on or before this day (`last_weight` is the newest of all); absent from a
+   *  box older than it. */
+  weight_latest?: WeightEntry | null;
   /** Total calories burned that day (resting included), from Health Connect; null when the
    *  phone has sent none. */
   burned_kcal: number | null;
@@ -304,3 +321,11 @@ export interface FoodRefSource {
   error: string;
   finished_at: string | null;
 }
+
+/** One frame of a meal estimate's live reasoning (GET /api/food/meals/{id}/live). A delta's
+ *  `offset` is where its text starts in the whole account, so a repeat or a gap shows. */
+export type MealLiveEvent =
+  | { type: "snapshot"; run: number; text: string }
+  | { type: "delta"; run: number | null; offset: number; text: string }
+  | { type: "end" }
+  | { type: "unavailable" };

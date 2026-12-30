@@ -1,6 +1,6 @@
 # Runbooks — how to operate the box
 
-> **Status:** Living · **Last verified:** 2026-12-24
+> **Status:** Living · **Last verified:** 2026-12-30
 
 Operational runbooks: setup, access, and recovery procedures for a running
 JBrain2 box. `Living` docs (per `../DOC_LIFECYCLE.md`) — kept true as the ops
@@ -9,6 +9,7 @@ surface changes.
 | Doc | What it covers |
 |---|---|
 | `OPERATIONS.md` | Phone location operations: revoking a phone, the encryption-at-rest compensating control, what to back up. |
+| `BACKUP_DRIVE.md` | Moving the backups onto a second drive: mount by UUID, bind over `backups/`, and why a missing drive makes `backup.sh` refuse rather than fill the main drive. |
 | `STRIX_HALO_SETUP.md` | End-to-end runbook for self-hosting the optional local models on an AMD Strix Halo box: distro → kernel → Vulkan → install → routing. |
 | `CLOUDFLARE_TUNNEL.md` | Reaching a home-network box from outside via Cloudflare Tunnel — the dynamic-IP / CGNAT path. |
 | `HOME_DNS.md` | The house's DNS on the box (AdGuard Home): pointing the router at it, what it blocks, reading which device asked for what. |

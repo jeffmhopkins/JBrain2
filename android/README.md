@@ -57,6 +57,14 @@ list) and the Keystore key (`DeviceKey`).
   again; with the switch off it stops and waits for the app to be opened. Fixes made with the box out of reach
   wait in the queue, leave it only once the box has answered for them, and go as soon as a network comes back.
 
+- **Home-screen widgets.** The launcher's *Add widget* list shows *JBrain widget* under JBrain
+  (`homewidget/HomeWidget`, an `AppWidgetProvider`). Adding one opens `HomeWidgetPick`, which lists the box's widget
+  library (`POST /api/app/widgets/list`); the widget then shows that item's picture with its title and when it was
+  drawn, and the long-press *Reconfigure* picks another. Android's update (every 30 minutes at most) and its refresh
+  button run the item on the box (`/api/app/widgets/{id}/refresh`, no LLM turn) from `HomeWidgetJob`, over
+  `OwnerSite` with the device key and no session; `HomeWidgetStore` keeps the pick and the last picture in no-backup
+  storage, so a redraw paints at once. A tap on the picture opens the app.
+
 - **The assistant.** The app can be the phone's digital assistant (Settings → Apps → Default apps → Digital
   assistant app), so holding the power button or the corner swipe opens a sheet over whatever app is showing
   (`assist/`). `AssistService` only makes the app eligible; Android also insists on a recognition service, so

@@ -1,6 +1,6 @@
 # Gufo engine: Qwen4-35B-A3B on a Strix Halo engine, with a patched shared pool and the Q8 engram
 
-> **Status:** In progress · **Last verified:** 2026-12-28 (G8: Gufo moved to upstream's main at `c887aed9` after an on-box comparison with the build before it; prior: G7: a fifth choice, Unsloth's Dynamic v3.5 re-upload of the Qwen4 Q4, offered beside the qualified build for an on-box comparison, §G7; prior: Gufo is the only on-box engine, no fallback, `GUFO_ONLY_ENGINE_PLAN.md`; G3 started: a Gufo call reads its own prefill from its stream, §G3; G4 started: Qwen4's RAM cache, sized by the owner, holds checkpoints for the chats they replied in, the disk tier holds the keeper's primed prefixes only, patch 0010's `cache_sacrificial` lets automated sessions go before the owner's chats, and the pool offers 2.5M and 3M, §G4; one-off calls keep only their prefix in Gufo's cache, `cache_capture`, §4; patch 0009 streams a Qwen call's list or object argument as it is written, §6; patch 0008 gives Gufo a video part, built and unit-tested, its GPU path owed a box check, §6; patch 0007, the MTP gates as serve options, dropped, G5; renders run beside Gufo on a kernel with the GPU eviction fixes, §3; G7: Gufo offers four models, each with its own pool) · **Waves:** G0✅ G1🟡 G2✅ G3🟡 G4🟡 G5◻️ G6◻️ G7🟡 G8✅
+> **Status:** In progress · **Last verified:** 2026-12-30 (G4: patch 0014's `cache_persist_prefix` puts only a chat persona's system turns and tools on the disk tier, §G4; prior: Qwen4 is the v3.5 build alone, §G7; prior: G8: Gufo moved to upstream's main at `c887aed9` after an on-box comparison with the build before it; prior: G7: a fifth choice, Unsloth's Dynamic v3.5 re-upload of the Qwen4 Q4, offered beside the qualified build for an on-box comparison, §G7; prior: Gufo is the only on-box engine, no fallback, `GUFO_ONLY_ENGINE_PLAN.md`; G3 started: a Gufo call reads its own prefill from its stream, §G3; G4 started: Qwen4's RAM cache, sized by the owner, holds checkpoints for the chats they replied in, the disk tier holds the keeper's primed prefixes only, patch 0010's `cache_sacrificial` lets automated sessions go before the owner's chats, and the pool offers 2.5M and 3M, §G4; one-off calls keep only their prefix in Gufo's cache, `cache_capture`, §4; patch 0009 streams a Qwen call's list or object argument as it is written, §6; patch 0008 gives Gufo a video part, built and unit-tested, its GPU path owed a box check, §6; patch 0007, the MTP gates as serve options, dropped, G5; renders run beside Gufo on a kernel with the GPU eviction fixes, §3; G7: Gufo offers four models, each with its own pool) · **Waves:** G0✅ G1🟡 G2✅ G3🟡 G4🟡 G5◻️ G6◻️ G7🟡 G8✅
 
 The owner asked on 2026-12-17, after a day of slow full-page rewrites and a 226k-token chat
 that took minutes to re-read, whether Qwen4 should move to [Gufo](https://github.com/gufo-org/gufo).
@@ -751,6 +751,19 @@ primes every persona's prefix to the disk tier once per api start, once the owne
 quiet ten minutes. Still owed here: the disk size as an owner setting and the exit
 measurements below, which `GET /api/debug/llm/cache-trace` now reads per turn.
 
+**Amended 2026-12-30: starting prompts only, written once.** The owner asked for the disk to hold
+only the prompts that start a conversation, a tool run or a persona, without excessive writes,
+and to be shown (the Context sheet's Disk cache tab, PR 3178). The box's call records showed the
+primes writing about 26 GB a day: each resend that restored jerv from disk still queued its
+prompt-end checkpoint (0.84 GB), and the full folder evicted the 4.6 GB rules persona, which was
+then written again. Patch 0014 adds `cache_persist_prefix`: with `cache_persist: false` it
+writes only the learned boundary at the end of the leading system turns and tools. Gufo writes
+whatever that prefix holds, and some callers put a transcript, memories, a brief or a game's
+state there, so only a chat's agent turn of a persona with a fixed prompt (jerv and the primed
+personas) and the keeper's prime of it send it (`gufo_cache.starts_from_fixed_prompt`); Minecraft
+Dave, the note persona and relays never do. What stays is about 2 GB for each new
+version of jerv's prompt.
+
 `--cache-ram-bytes` (landed) and `--cache-disk-bytes` as owner settings (the disk tier only once a
 request can opt out of it, so a chat `kv_conversation.cache_allowed` keeps in RAM is never
 written; G2 ships with the disk tier off; the disk one reuses the F4
@@ -919,8 +932,9 @@ twelve patches ported. Going back is a revert of this change.
   edits, long lookups), seven right only for each, and 63 of 64 each on a further set. v3.5 used 12%
   fewer tokens on the 128 (110,788 against 125,780) at 109 tok/s. The gain Unsloth claims for coding
   agents was not measured.
-- **The owner's box** serves `qwen4-35b-a3b-v35-gufo` from 2026-12-28; the catalog's default stays
-  G2's.
+- **The owner's box** serves `qwen4-35b-a3b-v35-gufo` from 2026-12-28. On 2026-12-30 it became the
+  only Gufo model (owner: "reduce engines and models all to our current"): G2's build, the Q8
+  weights and both Flash-Next builds are retired (`GUFO_ONLY_ENGINE_PLAN.md` §1), so the table above is the history of the choice.
 
 ## 6. Risks
 

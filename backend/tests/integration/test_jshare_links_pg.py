@@ -10,7 +10,8 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from jbrain.agent import chat_shares
+from jbrain.agent import chat_shares, widget_shares
+from jbrain.agent.widgetlibrary import LibraryRepo
 from jbrain.auth import service as auth_service
 from jbrain.auth.repo import SqlAuthRepo
 from jbrain.db.session import SessionContext, scoped_session
@@ -93,6 +94,19 @@ async def _mint_one_of_each(maker: async_sessionmaker, owner: SessionContext) ->
     )
     _, jl = await jlaunch_shares.mint_share(maker, owner, run_id=run, label=None)
 
+    widget = str(uuid.uuid4())
+    await _exec(
+        maker,
+        owner,
+        "INSERT INTO app.widget_library (id, domain_code, name, title, code)"
+        " VALUES (cast(:i AS uuid), 'general', :n, 'Countdown', 'print(1)')",
+        i=widget,
+        n=f"w-{widget[:8]}",
+    )
+    item = await LibraryRepo(maker).get(owner, widget)
+    assert item is not None
+    _, wl = await widget_shares.mint_share(maker, owner, item)
+
     subject = str(uuid.uuid4())
     await _exec(
         maker,
@@ -121,6 +135,7 @@ async def _mint_one_of_each(maker: async_sessionmaker, owner: SessionContext) ->
         "research": research.id,
         "minecraft": mc.id,
         "jlaunch": jl.id,
+        "widget": wl.id,
         "intake": intake.id,
     }
 
@@ -138,6 +153,7 @@ async def test_every_kind_is_listed_and_revoked_in_one_place(maker: async_sessio
     assert by_kind["research"].title == "Why is the sky blue?"
     assert by_kind["minecraft"].title == "castle map"
     assert by_kind["jlaunch"].title == "census"
+    assert by_kind["widget"].title == "Countdown"
     assert by_kind["intake"].title == "phone number"
 
     for kind, link_id in ids.items():

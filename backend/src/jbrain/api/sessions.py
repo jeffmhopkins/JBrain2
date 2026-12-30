@@ -244,9 +244,27 @@ async def create_session(
 
 @router.get("")
 async def list_sessions(request: Request, principal: PrincipalDep) -> list[SessionOut]:
+    return await _session_rows(request, principal)
+
+
+@router.get("/{session_id}")
+async def get_session(request: Request, principal: PrincipalDep, session_id: str) -> SessionOut:
+    """One chat as the list shows it: what a notification's tap opens, without waiting on the
+    whole list (thousands of chats, seconds on the owner's box)."""
+    found = await _session_rows(request, principal, only=session_id)
+    if not found:
+        raise HTTPException(status_code=404, detail="no such chat")
+    return found[0]
+
+
+async def _session_rows(
+    request: Request, principal: Any, only: str | None = None
+) -> list[SessionOut]:
     repo = get_agent_sessions(request)
     ctx = ctx_for(principal)
-    out = [session_out(i) for i in await repo.list(ctx)]
+    out = [session_out(i) for i in await repo.list(ctx, only)]
+    if only is not None and not out:
+        return out
     timers = await _reminders(request).summary(ctx)
     pills = await watch_pills(request, ctx)
     for s in out:
@@ -1323,6 +1341,7 @@ async def session_context(
             entry = local_catalog.get(model_id) if model_id is not None else None
             out.model = context_view.ContextModelOut(
                 label=entry.label if entry is not None else served,
+                model_id=model_id,
                 engine=engines.LABEL.get(live),
                 reasoning_effort=effort,
             )

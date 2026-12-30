@@ -9,7 +9,7 @@ import { answeredCount } from "../agent/asked";
 import { useReadUntilWritten } from "../agent/liveRead";
 import { shelveFiles } from "../agent/shelf";
 import { loadForChat } from "../agent/status";
-import type { AppointmentRef } from "../agent/types";
+import type { AgentSession, AppointmentRef } from "../agent/types";
 import {
   type ChatPanelTab,
   type ConvMode,
@@ -48,6 +48,14 @@ const LONG_PRESS_TAB: Partial<Record<Mode, ChatPanelTab>> = {
  * appointment it's about (the calendar path; the agent resolves the id, the owner sees
  * the pill), and which surface to land on — Full Brain/Curator (the calendar default) or
  * Research/jerv (the Research Library's "Open in jerv conversation"). */
+/** A chat to open, by id and persona; `session` is that chat as already read, when it was
+ * (a notification's tap), so it shows without waiting on the whole list. */
+export interface OpenSessionAsk {
+  id: string;
+  agent: string;
+  session?: AgentSession | null;
+}
+
 export interface ComposeHandoff {
   text: string;
   appt?: AppointmentRef;
@@ -84,7 +92,7 @@ interface HomeScreenProps {
   /** A Tasks run → open its session: flips to the matching conversation tab
    * (Research for jerv/teacher/archivist, Full Brain for curator) and opens it.
    * Cleared via onOpenSessionConsumed. */
-  openSession?: { id: string; agent: string } | null;
+  openSession?: OpenSessionAsk | null;
   onOpenSessionConsumed?: () => void;
   /** Open a note's CONVERSATION on the Entry surface (the review inbox's notes row, and
    * the note screen's own door back into its thread). Cleared via onOpenNoteThreadConsumed.
@@ -213,15 +221,15 @@ export function HomeScreen({
     if (entrySessionId !== null) fb.requestOpen(entrySessionId);
   }, [entrySessionId]);
 
-  // A pass that landed while he was WATCHING. The unattended read runs in the worker with
-  // nothing streaming to this client and writes its transcript in one go at the end, so
-  // the controller's own reload — which fires on open and on switch — never re-fires: the
-  // session was opened once, before there was anything in it. He reported exactly that:
-  // *"after the GPU calmed nothing happened, until I backed out of the conversation and
-  // went into it"*, backing out being the thing that changed the id.
+  // A pass that landed while he was WATCHING. The unattended read runs in the worker; its
+  // words stream into the open conversation as it writes them (the turn is mirrored and
+  // announced, so the controller attaches), and its transcript is written once at the end,
+  // so the controller's own reload, which fires on open and on switch, would never show it:
+  // he reported *"after the GPU calmed nothing happened, until I backed out of the
+  // conversation and went into it"*.
   //
   // `thread.movedAt` is the signal, not `thread.state`: a re-reading moves the thread
-  // settled → running → settled, so a poll that lands either side of it reads `settled`
+  // settled → running → settled, so a read that lands either side of it reads `settled`
   // both times and a state-keyed reload would sleep through the very turn it is for.
   // Only a state change bumps `updated_at`, which is exactly the set of moments this
   // thread gains turns.
@@ -352,7 +360,7 @@ export function HomeScreen({
       setEntryNote(null);
       setEntrySession(openSession.id);
     } else {
-      fb.requestOpen(openSession.id);
+      fb.requestOpen(openSession.id, openSession.session);
     }
     fb.setPanel("none");
     onOpenSessionConsumed?.();

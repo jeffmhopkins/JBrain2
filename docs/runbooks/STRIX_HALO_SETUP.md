@@ -1225,7 +1225,10 @@ Three things follow, all now fixed in code:
   the history graph draws that total as two parts: memory outside the page cache as its line, and
   the cache as a pale band stacked on it, so the band's top edge is still the same `used`. One
   line through both read as a leak while the cache refilled after an update (migration 0386
-  added the cache to the minute and hourly rollups; older buckets draw the plain total). The meter's segments are
+  added the cache to the minute and hourly rollups; older buckets draw the plain total). Since
+  2026-12-29 it also charts CPU and GPU temperature in one panel (migration 0425), so a sensor
+  that sits flat while the other climbs stands out; k10temp's Tctl is stored on the raw tier
+  only, apart from the CPU line, and buckets from before then have no temperature line. The meter's segments are
   cut from measured memory and always add up to `used`: a resident model's catalog estimate is
   capped at what the GPU holds (GTT + VRAM), and the image segment is ComfyUI's own torch pool,
   never `vram_total − vram_free`, which ComfyUI reads device-wide and so includes the LLM.
@@ -1530,6 +1533,16 @@ which walked 300,000 tokenizer strings ComfyUI never uses for this model, in eac
 ComfyUI-GGUF opens a file. On the box beside Gufo (2026-12-23) a cold 9B picture then took 36 s,
 peaking at 13.5 GB, and the next one 21 s; the encoder loaded in 3.4 s and the diffusion file in
 4.4 s. The picture was byte for byte the one made before the change.
+
+**Live previews are copied off the GPU before they are read** (`deploy/comfyui_nodes/jbrain_preview_sync`,
+a second extension baked into the image). ComfyUI copies each step's preview to the CPU without
+waiting and reads the copy straight away, so on this box the read beat the copy: the first render
+after a start showed a black preview, and each later one showed the previous render's picture
+(2026-12-29). The extension makes that one copy wait, which costs nothing beside a step. ComfyUI's
+log has a `preview-sync:` line when it is in place, and the image build checks that a FLUX.2 preview
+still decodes through it. The api also files each preview under the step it belongs to: ComfyUI
+sends a step's progress before its picture, and pairing them the other way showed every step the
+one before it and never the last.
 
 **A slow spell after an Update.** The first five minutes after that Update were slower: the same cold
 picture took 66 s and peaked at 17.2 GB, the 9B sampled at about 8 s a step instead of 4.1 with the

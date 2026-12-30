@@ -112,6 +112,16 @@ test("what lies ahead of a direct move: a step, a drop, water, and lava, fire or
   assert.deepEqual(r.aheadOf(column({ [-1]: "minecraft:grass_block" })), { solid: false, step: false, drop: 0 });
   assert.deepEqual(r.aheadOf(column({ 0: "minecraft:stone" })), { solid: true, step: true, drop: 0 });
   assert.deepEqual(r.aheadOf(column({ 0: "minecraft:stone", 1: "minecraft:stone" })), { solid: true, step: false, drop: 0 });
+  // Leaves at head height over open feet: no body gets through, so it is a wall.
+  assert.deepEqual(r.aheadOf(column({ [-1]: "minecraft:grass_block", 1: "minecraft:oak_leaves" })), { solid: true, step: false, drop: 0 });
+  // Vines hang in the way but are walked through.
+  assert.deepEqual(r.aheadOf(column({ [-1]: "minecraft:grass_block", 0: "minecraft:vine", 1: "minecraft:vine" })), { solid: false, step: false, drop: 0 });
+  // Water 1 deep is waded; 2 deep is marked deep (a swimmer sank and drowned on the box),
+  // and so is a lake level with the shore.
+  assert.equal(r.aheadOf(column({ [-1]: "minecraft:water", [-2]: "minecraft:sand" })).deep, undefined);
+  assert.equal(r.aheadOf(column({ [-1]: "minecraft:water", [-2]: "minecraft:water" })).deep, true);
+  assert.equal(r.aheadOf(column({ 0: "minecraft:water", [-1]: "minecraft:water" })).deep, true);
+  assert.deepEqual(r.aheadOf(column({ 0: "minecraft:water", [-1]: "minecraft:water", 1: "minecraft:oak_leaves" })), { solid: true, step: false, drop: 0 });
   assert.deepEqual(r.aheadOf(column({ [-4]: "minecraft:stone" })), { solid: false, step: false, drop: 3 });
   assert.equal(r.aheadOf(column({ [-5]: "minecraft:stone" })).drop, Infinity);
   // Ground cover is walked through; water is a floor, never a step.
@@ -141,9 +151,9 @@ test("all the swept columns together: any hazard or drop counts, a wall beside a
   const wall = { solid: true, step: false, drop: 0 };
   assert.deepEqual(r.aheadAll([ground, { hazard: true }]), { hazard: true });
   assert.equal(r.aheadAll([ground, { ...ground, drop: Infinity }]).drop, Infinity);
-  assert.deepEqual(r.aheadAll([step, ground]), { step: true, drop: 0 });
-  assert.deepEqual(r.aheadAll([step, wall]), { step: false, drop: 0 });
-  assert.deepEqual(r.aheadAll([]), { step: false, drop: 0 });
+  assert.deepEqual(r.aheadAll([step, ground]), { step: true, wall: false, drop: 0 });
+  assert.deepEqual(r.aheadAll([step, wall]), { step: false, wall: true, drop: 0 });
+  assert.deepEqual(r.aheadAll([]), { step: false, wall: false, drop: 0 });
 });
 
 test("a direct move jumps a stalled step and in water, and fails at a hazard, a drop or a deep hole", () => {
@@ -161,8 +171,74 @@ test("a direct move jumps a stalled step and in water, and fails at a hazard, a 
   assert.equal(at({ x: 0, y: 64, z: 0 }, 1, flat, { targetHazard: true }).act, "fail");
   assert.equal(at({ x: 0, y: 64, z: 0 }, 1, { step: false, drop: Infinity }).why, "drop");
   assert.equal(at({ x: 0, y: 64, z: 0 }, 1, { step: false, drop: 3 }).act, "walk");
+  // Deep water: never walked into, but a swimmer already in it swims on.
+  assert.equal(at({ x: 0, y: 64, z: 0 }, 1, { step: false, drop: 0, deep: true }).why, "deep water");
+  assert.equal(at({ x: 0, y: 64, z: 0 }, 1, { step: false, drop: 0, deep: true }, { inWater: true, deepHere: true }).act, "jump");
+  // Wading 1 deep at a lake's edge is in water too, and still never walks in.
+  assert.equal(at({ x: 0, y: 64, z: 0 }, 1, { step: false, drop: 0, deep: true }, { inWater: true }).why, "deep water");
   assert.equal(at({ x: 0, y: 60, z: 0 }, r.JUMP_STALL_TICKS).why, "too deep");
   assert.equal(at({ x: 0, y: 61, z: 0 }, r.JUMP_STALL_TICKS).act, "walk");
+  // A stalled wall is climbed, even deep in a hole, and the stall starts over.
+  const wall = { step: false, wall: true, drop: 0 };
+  const c = at({ x: 0, y: 60, z: 0 }, r.JUMP_STALL_TICKS, wall);
+  assert.deepEqual([c.act, c.walk.mark], ["climb", r.JUMP_STALL_TICKS]);
+  assert.equal(at({ x: 0, y: 64, z: 0 }, 5, wall).act, "walk");
+});
+
+test("a climb digs the headroom, then the face's two blocks above its foot, on the larger axis", () => {
+  const stone = (x, y, z) => (x === 1 && y <= 65) || (z === 1 && y <= 64) ? "minecraft:stone" : "minecraft:air";
+  const p = r.climbPlan({ x: 0.5, y: 64, z: 0.5 }, { x: 16, y: 66, z: 3 }, stone);
+  assert.deepEqual(p.col, { x: 1, z: 0 });
+  assert.deepEqual(p.blocks, [{ x: 0, y: 66, z: 0 }, { x: 1, y: 65, z: 0 }, { x: 1, y: 66, z: 0 }]);
+  // Heading mostly south, toward -x: the column at z+1.
+  assert.deepEqual(r.climbPlan({ x: 0.5, y: 64, z: 0.5 }, { x: -2, y: 64, z: 16 }, stone).col, { x: 0, z: 1 });
+  // An open foot block is no face to step onto.
+  assert.equal(r.climbPlan({ x: 0.5, y: 64, z: 0.5 }, { x: -16, y: 64, z: 0 }, stone), null);
+  assert.equal(r.climbPlan({ x: 0.5, y: 64, z: 0.5 }, { x: 0.5, y: 64, z: 0.5 }, stone), null);
+  // Open feet, leaves at the head: only that block is dug, and the bot walks on.
+  const low = (x, y, z) => (x === 1 && y === 65 ? "minecraft:oak_leaves" : "minecraft:air");
+  assert.deepEqual(r.climbPlan({ x: 0.5, y: 64, z: 0.5 }, { x: 16, y: 64, z: 0 }, low), {
+    col: { x: 1, z: 0 },
+    blocks: [{ x: 1, y: 65, z: 0 }],
+    flat: true,
+  });
+  // Gravel over solid headroom would fall on the bot once dug; over open headroom it can't.
+  const gravelOver = (open) => (x, y, z) => (x === 0 && y === 67 ? "minecraft:gravel" : x === 0 && y === 66 && !open ? "minecraft:dirt" : stone(x, y, z));
+  assert.equal(r.climbPlan({ x: 0.5, y: 64, z: 0.5 }, { x: 16, y: 64, z: 0 }, gravelOver(false)), null);
+  assert.notEqual(r.climbPlan({ x: 0.5, y: 64, z: 0.5 }, { x: 16, y: 64, z: 0 }, gravelOver(true)), null);
+});
+
+test("off a canopy, the leaf underfoot is dug only onto a floor at most 3 further down", () => {
+  const at = (floorY, under = "minecraft:oak_leaves", landing = "minecraft:grass_block") => (x, y, z) =>
+    y === 74 ? under : y === floorY ? landing : "minecraft:air";
+  const pos = { x: 0.5, y: 75, z: 0.5 };
+  assert.deepEqual(r.descendPlan(pos, at(73)).blocks, [{ x: 0, y: 74, z: 0 }]);
+  // A floor at 71 is a 3-block fall to 72; one at 70 would be 4.
+  assert.notEqual(r.descendPlan(pos, at(71)), null);
+  assert.equal(r.descendPlan(pos, at(70)), null);
+  // Never into deep water, and never with lava under any column the body overlaps.
+  const lake = (x, y, z) => (y === 74 ? "minecraft:oak_leaves" : y <= 72 ? "minecraft:water" : "minecraft:air");
+  assert.equal(r.descendPlan(pos, lake), null);
+  const side = (x, y, z) => (x === 0 && y === 74 ? "minecraft:oak_leaves" : x === -1 && y === 72 ? "minecraft:lava" : y === 72 ? "minecraft:grass_block" : "minecraft:air");
+  assert.equal(r.descendPlan({ x: 0.1, y: 75, z: 0.5 }, side), null);
+  assert.equal(r.descendPlan(pos, at(73, "minecraft:stone")), null);
+  assert.equal(r.descendPlan(pos, at(72, "minecraft:oak_leaves", "minecraft:lava")), null);
+  // At a canopy's edge the leaf under a corner of the body holds it up.
+  const edge = (x, y, z) => (x === 0 && y === 74 ? "minecraft:oak_leaves" : y === 72 ? "minecraft:grass_block" : "minecraft:air");
+  assert.deepEqual(r.descendPlan({ x: -0.05, y: 75, z: 0.5 }, edge).blocks, [{ x: 0, y: 74, z: 0 }]);
+  // Another canopy layer below is a floor too.
+  assert.notEqual(r.descendPlan(pos, at(72, "minecraft:dark_oak_leaves", "minecraft:dark_oak_leaves")), null);
+});
+
+test("a climb digs only natural blocks with no lava, fire or water behind them", () => {
+  const air = Array(6).fill("minecraft:air");
+  assert.equal(r.climbRefusal("minecraft:stone", air), null);
+  assert.equal(r.climbRefusal("minecraft:dirt", air), null);
+  assert.match(r.climbRefusal("minecraft:cobblestone", air), /isn't a natural block/);
+  assert.match(r.climbRefusal("minecraft:oak_planks", air), /isn't a natural block/);
+  for (const n of ["minecraft:lava", "minecraft:flowing_water", "minecraft:fire", "minecraft:kelp", "minecraft:seagrass"]) {
+    assert.match(r.climbRefusal("minecraft:stone", [...air.slice(1), n]), /lava or water/);
+  }
 });
 
 test("the ticking area moves once the bot is within a chunk of its edge", () => {
@@ -172,6 +248,10 @@ test("the ticking area moves once the bot is within a chunk of its edge", () => 
   assert.equal(r.areaNeedsMove({ x: 0, z: 0, dim: "a" }, { x: 0, z: 0, dim: "b" }), true);
   assert.equal(r.areaAdd({ x: 1.7, y: 64.2, z: -3.5 }), "tickingarea add circle 1 64 -4 4 jb_bot");
   assert.equal(r.areaRemove(), "tickingarea remove jb_bot");
+  assert.equal(r.areaAdd({ x: 0, y: 0, z: 0 }, "jb_bot_b"), "tickingarea add circle 0 0 0 4 jb_bot_b");
+  assert.equal(r.areaNext(undefined), "jb_bot");
+  assert.equal(r.areaNext({ name: "jb_bot" }), "jb_bot_b");
+  assert.equal(r.areaNext({ name: "jb_bot_b" }), "jb_bot");
 });
 
 test("collect takes natural blocks only, with a tool that gets the drop", () => {
@@ -326,7 +406,10 @@ test("an observation is structured, marks player-written text, and stays under i
   });
   const many = {
     pos: { x: 0, y: 0, z: 0 }, dim: "x", health: 1,
-    items: Array.from({ length: 300 }, (_, i) => ({ typeId: `minecraft:item_${i}`, amount: (i % 7) + 1 })),
+    items: [
+      ...Array.from({ length: 300 }, (_, i) => ({ typeId: `minecraft:item_${i}`, amount: (i % 7) + 1 })),
+      { typeId: "minecraft:stone_pickaxe", amount: 1 },
+    ],
     mobs: Array.from({ length: 50 }, (_, i) => ({ typeId: "minecraft:zombie", d: i, nameTag: "x".repeat(200) })),
     players: Array.from({ length: 30 }, (_, i) => ({ name: `P${i}`, d: i })),
     blocks: Object.fromEntries(r.NOTABLE_KINDS.map((k) => [k, [1, 2, 3]])),
@@ -334,6 +417,8 @@ test("an observation is structured, marks player-written text, and stays under i
   const big = r.observation(many);
   assert.ok(JSON.stringify(big).length <= r.OBS_MAX);
   assert.equal(big.cut, true);
+  // The rarest stack, but a tool: it outlasts the other stacks' trim.
+  assert.equal(big.inv.stone_pickaxe, 1);
   assert.equal(big.mobs[0]?.tag?.untrusted?.length ?? 0, big.mobs.length ? 32 : 0);
 });
 
@@ -508,4 +593,240 @@ test("a listed mob that hurt the bot close by is fought back, armed and healthy,
   // No eating mid-fight.
   assert.equal(r.reflex({ hunger: 4, hasFood: true, running: "attack" }), null);
   assert.equal(r.reflex({ hunger: 4, hasFood: true, running: "follow" }), "eat");
+});
+
+test("a strip mine plans a 2x2 spiral stair down, then a 1x2 tunnel with branches out and back", () => {
+  const m = r.stripPlan({ x: 0.5, y: 64, z: 0.5 }, { dir: "east", down: 4, length: 4, branchEvery: 2, branchLen: 2 });
+  // Each stair step: the next corner, cleared from one over the old head to the new floor.
+  assert.deepEqual(m[0], { dig: [{ x: 0, z: 1, y: 65 }, { x: 0, z: 1, y: 64 }, { x: 0, z: 1, y: 63 }], to: { x: 0, z: 1, y: 63 } });
+  // Started at the corner that ends the stair at the square's front (east) corner.
+  assert.deepEqual(m.slice(0, 4).map((s) => [s.to.x, s.to.z, s.to.y]), [[0, 1, 63], [-1, 1, 62], [-1, 0, 61], [0, 0, 60]]);
+  // The tunnel: 1x2 (feet and head) eastward from the stair's foot, outside the square.
+  assert.deepEqual(m[4], { dig: [{ x: 1, z: 0, y: 61 }, { x: 1, z: 0, y: 60 }], to: { x: 1, z: 0, y: 60 } });
+  // At 2 blocks: 2 out to the south, 2 back, 2 out to the north, 2 back, then on.
+  assert.deepEqual(m.slice(6, 14).map((s) => [s.to.x, s.to.z, s.dig.length]), [
+    [2, 1, 2], [2, 2, 2], [2, 1, 0], [2, 0, 0], [2, -1, 2], [2, -2, 2], [2, -1, 0], [2, 0, 0],
+  ]);
+  assert.equal(m.length, 4 + 4 + 2 * 8);
+  // Every block of a full-size mine stays inside the protected window around the start.
+  const big = r.stripPlan({ x: 0, y: 64, z: 0 }, { dir: "north", down: r.STRIP_DOWN_MAX, length: r.STRIP_LENGTH_MAX, branchEvery: 2, branchLen: r.BRANCH_LEN_MAX });
+  for (const mv of big) for (const l of mv.dig) assert.ok(r.inWindow({ x: 0, z: 0 }, l), JSON.stringify(l));
+});
+
+test("a strip mine's way back retraces the stand spots, leaving out the branches", () => {
+  const m = r.stripPlan({ x: 0.5, y: 64, z: 0.5 }, { dir: "east", down: 2, length: 3, branchEvery: 2, branchLen: 1 });
+  assert.deepEqual(r.stripHome({ x: 0.5, y: 64, z: 0.5 }, m, m.length).map((p) => [p.x, p.z, p.y]), [
+    [3, -1, 62], [2, -1, 62], [1, -1, 62], [0, -1, 63], [0, 0, 64],
+  ]);
+  // Stopped after the first stair step: back to the start.
+  assert.deepEqual(r.stripHome({ x: 0.5, y: 64, z: 0.5 }, m, 1), [{ x: 0, y: 64, z: 0 }]);
+});
+
+test("a strip mine digs stone, dirt and ores, never a build, and stops at lava or water", () => {
+  const air = Array(6).fill("minecraft:air");
+  for (const id of ["stone", "deepslate", "iron_ore", "deepslate_diamond_ore", "dirt", "gravel", "tuff"]) {
+    assert.equal(r.mineRefusal(`minecraft:${id}`, air), null, id);
+  }
+  for (const id of ["cobblestone", "oak_planks", "chest", "sand", "bedrock", "oak_log"]) {
+    assert.match(r.mineRefusal(`minecraft:${id}`, air), /digs only/, id);
+  }
+  assert.match(r.mineRefusal("minecraft:stone", [...air.slice(1), "minecraft:lava"]), /lava/);
+  assert.match(r.mineRefusal("minecraft:stone", [...air.slice(1), "minecraft:flowing_water"]), /water/);
+  assert.equal(r.isOre("minecraft:deepslate_iron_ore"), true);
+  assert.equal(r.isOre("minecraft:stone"), false);
+  const moves = [{ dig: [1, 2, 3] }, { dig: [] }];
+  assert.equal(r.stripTicks(moves), 2 * r.STRIP_MOVE_TICKS + 3 * r.STRIP_BLOCK_TICKS);
+  assert.equal(r.stripTicks(Array(10_000).fill(moves[0])), r.STRIP_MAX_TICKS);
+  assert.equal(r.falls("minecraft:gravel"), true);
+  assert.equal(r.falls("minecraft:stone"), false);
+});
+
+test("a strip mine's message is checked against the caps", () => {
+  const ok = r.parseBot(JSON.stringify({ op: "strip_mine", id: "m", dir: "west", down: 10, length: 20 }));
+  assert.deepEqual(ok, { op: "strip_mine", id: "m", dir: "west", down: 10, length: 20, branch_every: 0, branch_len: 0 });
+  for (const bad of [
+    { dir: "up", down: 1, length: 1 },
+    { dir: "west", down: 49, length: 1 },
+    { dir: "west", down: 1, length: 0 },
+    { dir: "west", down: 1, length: 33 },
+    { dir: "west", down: 1.5, length: 3 },
+    { dir: "west", down: 1, length: 3, branch_every: 1 },
+    { dir: "west", down: 1, length: 3, branch_len: 5 },
+  ]) {
+    assert.throws(() => r.parseBot(JSON.stringify({ op: "strip_mine", id: "m", ...bad })), undefined, JSON.stringify(bad));
+  }
+});
+
+test("no strip mine digs out a floor it stood on, and its way home is walkable", () => {
+  const key = (l) => `${l.x},${l.y},${l.z}`;
+  for (const dir of ["north", "south", "east", "west"]) {
+    for (let down = 0; down <= 9; down++) {
+      const start = { x: 0, y: 64, z: 0 };
+      const m = r.stripPlan(start, { dir, down, length: 6, branchEvery: 2, branchLen: 2 });
+      m.forEach((mv, i) => {
+        const floor = key({ ...mv.to, y: mv.to.y - 1 });
+        for (const later of m.slice(i + 1)) for (const l of later.dig) assert.notEqual(key(l), floor, `${dir} ${down}`);
+      });
+      const home = [...r.stripHome(start, m, m.length)];
+      let at = m.at(-1).to;
+      for (const p of home) {
+        assert.ok(Math.abs(p.x - at.x) + Math.abs(p.z - at.z) <= 1 && p.y - at.y <= 1, `${dir} ${down}`);
+        at = p;
+      }
+    }
+  }
+});
+
+test("a look's box leans toward the facing and stays under its cap", () => {
+  assert.deepEqual(r.lookArgs({}), r.LOOK_DEFAULT);
+  assert.throws(() => r.lookArgs({ ahead: 49 }), /ahead/);
+  assert.throws(() => r.lookArgs({ ahead: 48, side: 16, up: 12, down: 12 }), /at most/);
+  assert.deepEqual(r.parseBot(JSON.stringify({ op: "look", id: "l", ahead: 8 })), { op: "look", id: "l", ...r.LOOK_DEFAULT, ahead: 8 });
+  const a = { ahead: 4, behind: 1, side: 2, up: 3, down: 2 };
+  // Facing north (-z): 4 ahead is z -4..-1 past the bot's own block, 1 behind.
+  assert.deepEqual(r.lookBox({ x: 0.5, y: 64, z: 0.5 }, { x: 0, y: 0, z: -1 }, a), { o: [-2, 62, -4], s: [5, 6, 6] });
+  assert.deepEqual(r.lookBox({ x: 0.5, y: 64, z: 0.5 }, { x: 0.9, y: -0.2, z: 0.1 }, a), { o: [-1, 62, -2], s: [6, 6, 5] });
+});
+
+test("a view's runs decode to the ids, the rarest past the palette go out as other", () => {
+  const decode = ({ p, r: runs }) => {
+    const out = [];
+    for (let i = 0; i < runs.length; ) {
+      const c = r.PAL.indexOf(runs[i++]);
+      let len = "";
+      while (i < runs.length && /[0-9a-z]/.test(runs[i])) len += runs[i++];
+      for (let k = 0; k < (len ? parseInt(len, 36) : 1); k++) out.push(p[c]);
+    }
+    return out;
+  };
+  const ids = ["stone", "stone", "air", ...Array(40).fill("dirt"), "air"];
+  assert.deepEqual(decode(r.encodeRuns(ids)), ids);
+  assert.equal(r.PAL.length, 57);
+  assert.ok(!/[0-9a-z"\\]/.test(r.PAL));
+  const many = [...Array(70)].map((_, i) => `b${i}`).flatMap((id, i) => Array(70 - i).fill(id));
+  const e = r.encodeRuns(many);
+  assert.equal(e.p.length, 57);
+  assert.equal(e.p.at(-1), r.OTHER);
+  assert.deepEqual(decode(e).slice(0, 70), Array(70).fill("b0"));
+  assert.equal(decode(e).at(-1), r.OTHER);
+});
+
+test("a view is cut in parts that stay under the line cap once escaped", () => {
+  const text = JSON.stringify({ p: Array(200).fill("stone"), r: "x".repeat(3000) });
+  const parts = r.viewParts(text, 500);
+  assert.equal(parts.join(""), text);
+  for (const part of parts) assert.ok(JSON.stringify(part).length - 2 <= 500);
+  assert.equal(r.viewParts("x".repeat(r.VIEW_PART_MAX * r.VIEW_PARTS_MAX + 1)), null);
+});
+
+test("an unarmed bot's sword comes from the fewest crafts it can make", () => {
+  const steps = (have) => r.armPlan(new Map(have))?.map((p) => p.give[0]) ?? null;
+  assert.deepEqual(steps([["oak_planks", 2], ["stick", 1]]), ["wooden_sword"]);
+  assert.deepEqual(steps([["birch_planks", 4]]), ["stick", "wooden_sword"]);
+  assert.deepEqual(steps([["dark_oak_log", 3]]), ["dark_oak_planks", "stick", "wooden_sword"]);
+  assert.deepEqual(steps([["oak_planks", 1], ["stick", 1], ["oak_log", 1]]), ["oak_planks", "wooden_sword"]);
+  assert.equal(steps([["oak_planks", 3]]), null);
+  assert.equal(steps([["cobblestone", 9]]), null);
+});
+
+test("deposit and withdraw take their items, and the kit is the best tools, food and torches", () => {
+  assert.deepEqual(parse({ op: "deposit", id: "d", items: "all_but_kit" }).items, "all_but_kit");
+  assert.deepEqual(parse({ op: "deposit", id: "d", items: ["cobblestone", "minecraft:raw_iron"] }).items, ["cobblestone", "raw_iron"]);
+  assert.throws(() => parse({ op: "deposit", id: "d", items: [] }), /all_but_kit/);
+  assert.throws(() => parse({ op: "deposit", id: "d", items: "all" }), /all_but_kit/);
+  assert.deepEqual(parse({ op: "withdraw", id: "w", item: "bread", count: 4 }), { op: "withdraw", id: "w", item: "bread", count: 4 });
+  const items = [
+    { slot: 0, typeId: "minecraft:wooden_pickaxe" },
+    { slot: 1, typeId: "minecraft:stone_pickaxe" },
+    { slot: 2, typeId: "minecraft:cobblestone" },
+    { slot: 3, typeId: "minecraft:bread" },
+    { slot: 4, typeId: "minecraft:torch" },
+    { slot: 5, typeId: "minecraft:wooden_sword" },
+    { slot: 6, typeId: "minecraft:raw_iron" },
+  ];
+  assert.deepEqual([...r.kitSlots(items)].sort(), [1, 3, 4, 5]);
+  assert.deepEqual(r.depositSlots(items, "all_but_kit"), [0, 2, 6]);
+  assert.deepEqual(r.depositSlots(items, ["raw_iron", "torch"]), [4, 6]);
+});
+
+test("the home's recipes: a bed from any wool, shears and the iron tools", () => {
+  const bed = r.planCraft("bed", 1, new Map([["red_wool", 2], ["white_wool", 1], ["birch_planks", 3]]));
+  assert.deepEqual([bed.give, bed.grid], [["bed", 1], 3]);
+  assert.deepEqual(r.planCraft("shears", 1, new Map([["iron_ingot", 2]])).give, ["shears", 1]);
+  assert.deepEqual(r.planCraft("iron_pickaxe", 1, new Map([["iron_ingot", 3], ["stick", 2]])).give, ["iron_pickaxe", 1]);
+  assert.deepEqual(r.planCraft("iron_pickaxe", 1, new Map([["iron_ingot", 2], ["stick", 2]])).missing, [{ need: "iron_ingot", n: 3, have: 2 }]);
+});
+
+test("a night skipped is the clock jumping past the time in bed, wrapping at a day", () => {
+  assert.equal(r.nightSkipped(18000, 0, 40), true);
+  assert.equal(r.nightSkipped(23500, 50, 600), false);
+  assert.equal(r.nightSkipped(13000, 13100, 100), false);
+  // A sleeper is never woken to eat.
+  assert.equal(r.reflex({ hunger: 2, hasFood: true, running: "sleep" }), null);
+});
+
+test("the bot shears only a grown, unsheared sheep no one named or tamed", () => {
+  const sheep = { typeId: "minecraft:sheep" };
+  assert.equal(r.shearRefusal(sheep), null);
+  assert.match(r.shearRefusal({ typeId: "minecraft:cow" }), /only sheep/);
+  assert.match(r.shearRefusal({ ...sheep, nameTag: "Jeb" }), /name tag/);
+  assert.match(r.shearRefusal({ ...sheep, tamed: true }), /tamed/);
+  assert.match(r.shearRefusal({ ...sheep, baby: true }), /lamb/);
+  assert.match(r.shearRefusal({ ...sheep, sheared: true }), /already/);
+  assert.equal(r.isWool("minecraft:light_blue_wool"), true);
+  assert.equal(r.isWool("wool"), false);
+});
+
+test("home is the last bed placed in the dimension, with its chests in reach", () => {
+  const o = "minecraft:overworld";
+  assert.equal(r.homeOf([[0, 64, 0, o, "minecraft:chest"]], o), null);
+  const rec = [
+    [0, 64, 0, o, "minecraft:bed"],
+    [1, 64, 1, "minecraft:nether", "minecraft:bed"],
+    [5, 64, 5, o, "minecraft:bed"],
+    [6, 64, 5, o, "minecraft:chest"],
+    [9, 65, 9, o, "minecraft:chest"],
+    [10, 64, 5, o, "minecraft:chest"],
+  ];
+  assert.deepEqual(r.homeOf(rec, o), { bed: [5, 64, 5], chests: 2, chest: [9, 65, 9] });
+  assert.deepEqual(r.homeOf(rec, "minecraft:nether"), { bed: [1, 64, 1], chests: 0 });
+});
+
+test("mine_to's plan reaches the block a step at a time and never digs out a floor it stood on", () => {
+  const start = { x: 0, y: 64, z: 0 };
+  let plans = 0;
+  for (let dx = -24; dx <= 24; dx += 4) {
+    for (let dz = -24; dz <= 24; dz += 6) {
+      for (let dy = -48; dy <= 8; dy += 5) {
+        const to = { x: dx, y: 64 + dy, z: dz };
+        if (r.mineToRefusal(start, to)) continue;
+        const moves = r.mineToPlan(start, to);
+        assert.ok(moves, JSON.stringify(to));
+        assert.deepEqual(moves.at(-1).to, to);
+        assert.ok(moves.at(-1).dig.some((d) => d.x === to.x && d.y === to.y && d.z === to.z));
+        assert.equal(r.undercuts(start, moves), false);
+        let p = start;
+        for (const m of moves) {
+          assert.ok(Math.abs(m.to.x - p.x) + Math.abs(m.to.z - p.z) <= 1 && Math.abs(m.to.y - p.y) <= 1);
+          p = m.to;
+        }
+        plans += 1;
+      }
+    }
+  }
+  assert.ok(plans > 1000);
+  // Right under the bot, a spiral's square would hold the block: the steps aside go first.
+  const under = r.mineToPlan(start, { x: 0, y: 30, z: 0 });
+  assert.equal(r.undercuts(start, under), false);
+  assert.match(r.mineToRefusal(start, { x: 0, y: 64 - 49, z: 0 }), /more than 48 blocks down/);
+  assert.match(r.mineToRefusal(start, { x: 1, y: 74, z: 1 }), /more than 8 blocks up/);
+  assert.equal(r.undercuts(start, [{ dig: [{ x: 0, y: 63, z: 0 }], to: { x: 0, y: 63, z: 0 } }]), true);
+});
+
+test("a mine's way out starts at the spot on it nearest the bot", () => {
+  const spots = [{ x: 3, y: 62, z: 0 }, { x: 2, y: 62, z: 0 }, { x: 1, y: 63, z: 0 }, { x: 0, y: 64, z: 0 }];
+  assert.equal(r.wayOutFrom(spots, { x: 3.5, y: 62, z: 0.5 }), 0);
+  // Fled back along the tunnel toward the stair.
+  assert.equal(r.wayOutFrom(spots, { x: 1.4, y: 63, z: 0.6 }), 2);
+  assert.equal(r.wayOutFrom(spots, { x: 9, y: 62, z: 0.5 }), 0);
 });

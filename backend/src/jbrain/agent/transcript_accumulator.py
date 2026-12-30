@@ -18,7 +18,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from jbrain.agent.contracts import ChatEvent, UsageEvent
+from jbrain.agent.contracts import ChatEvent, ToolProgressEvent, UsageEvent
 from jbrain.agent.slot_usage import SlotUsageTally
 from jbrain.llm import LlmImage, LlmTurn, LlmVideo, ToolCall
 
@@ -32,6 +32,8 @@ INTERRUPTED = "(interrupted)"
 STORED_TRACE = 400
 STORED_THOUGHT = 32 * 1024
 STORED_ANSWER = 16 * 1024
+# How much of a running tool's thinking a live turn's snapshot carries (`_progress_render`).
+SNAPSHOT_THOUGHT = 16 * 1024
 STORED_CHILDREN_PER_STEP = 64
 STORED_CHILDREN = 128
 
@@ -97,7 +99,9 @@ class TranscriptAccumulator:
     Answer and reasoning are kept as parts (not joined) so a caller that already
     threads a `list[str]` of answer chunks — the /chat recorders do — keeps its
     shape. Display-only events (progress, usage, verdict, general-knowledge) are
-    deliberately not folded in: they are ephemeral and never persisted."""
+    deliberately not persisted. A running tool's progress is still folded, for
+    `render_snapshot` alone: a writer streams its draft as deltas (DEVELOPMENT.md rule
+    4), so a client that reattaches mid-write needs what streamed before its offset."""
 
     answer: list[str] = field(default_factory=list)
     reasoning: list[str] = field(default_factory=list)
@@ -137,6 +141,8 @@ class TranscriptAccumulator:
     # at 0 until the next step ended (a new chat's first turn, minutes into a slow fetch).
     _meter: dict[str, Any] | None = None
     _meter_slots: SlotUsageTally = field(default_factory=SlotUsageTally)
+    # Each running tool's progress as the PWA folds it, by call id, until its result lands.
+    _progress: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     def _length(self, key: str, parts: list[str]) -> int:
         """`len("".join(parts))`, counting only the parts appended since the last ask. A
@@ -198,7 +204,10 @@ class TranscriptAccumulator:
                 **({"args": event.arguments} if event.arguments else {}),
             }
             self._order.append(event.id)
+        elif event.type == "tool_progress":
+            self._fold_progress(event)
         elif event.type == "tool_result":
+            self._progress.pop(event.tool_call_id, None)
             self._resulted.add(event.tool_call_id)
             step = self._steps.get(event.tool_call_id)
             if step is not None:
@@ -544,6 +553,46 @@ class TranscriptAccumulator:
             return None
         return {**self._meter, "slots": {k: dict(v) for k, v in self._meter_slots.slots.items()}}
 
+    def _fold_progress(self, event: ToolProgressEvent) -> None:
+        """The same fold as the PWA's (`transcript.ts`): deltas add to what this step has
+        shown, and a new step or a restart clears it. Kept as parts, joined only for a
+        snapshot, since a long think arrives as tens of thousands of deltas."""
+        prev = self._progress.get(event.tool_call_id)
+        kept = prev is not None and prev["step"] == event.step and not event.restart
+        preview: list[str] = prev["preview"] if kept and prev is not None else []
+        reasoning: list[str] = prev["reasoning"] if kept and prev is not None else []
+        if event.preview:
+            preview = [event.preview]
+        elif event.preview_delta:
+            preview.append(event.preview_delta)
+        if event.reasoning_delta:
+            reasoning.append(event.reasoning_delta)
+        self._progress[event.tool_call_id] = {
+            "step": event.step,
+            "total": event.total,
+            "label": event.label,
+            "phases": list(event.phases) if event.phases else None,
+            "preview": preview,
+            "reasoning": reasoning,
+        }
+
+    def _progress_render(self, call_id: str) -> dict[str, Any] | None:
+        kept = self._progress.get(call_id)
+        if kept is None:
+            return None
+        preview = "".join(kept["preview"])
+        # The thinking box shows only its stream's end, so the snapshot carries that end: a
+        # briefing's whole think can run to megabytes, re-sent on every reattach read.
+        reasoning = "".join(kept["reasoning"])[-SNAPSHOT_THOUGHT:]
+        return {
+            "step": kept["step"],
+            "total": kept["total"],
+            **({"preview": preview} if preview else {}),
+            **({"label": kept["label"]} if kept["label"] else {}),
+            **({"phases": kept["phases"]} if kept["phases"] else {}),
+            **({"reasoning": reasoning} if reasoning else {}),
+        }
+
     def render_snapshot(self) -> dict[str, Any]:
         """The in-flight assistant turn's render SO FAR, in the transcript's own shape, so a
         reattaching PWA can SEED its bubble from this instead of replaying the whole live
@@ -554,14 +603,18 @@ class TranscriptAccumulator:
         so it replays as a LIVE in-flight step (a running fan, a spinning tool), not a failed
         one — the turn is still going. The step dicts are shallow-copied so serializing the
         snapshot can't disturb the live accumulator the driving task keeps feeding."""
+        tools = [
+            {**step, "fan": copy.deepcopy(step["fan"])} if "fan" in step else dict(step)
+            for step in (self._steps[i] for i in self._order)
+        ]
+        for step in tools:
+            if (progress := self._progress_render(step.get("id", ""))) is not None:
+                step["progress"] = progress
         snapshot: dict[str, Any] = {
             "role": "assistant",
             "content": self.answer_text,
             # A Coder fan's lists grow in place as its children work: copied whole.
-            "tools": [
-                {**step, "fan": copy.deepcopy(step["fan"])} if "fan" in step else dict(step)
-                for step in (self._steps[i] for i in self._order)
-            ],
+            "tools": tools,
             "reasoning": self.reasoning_text,
         }
         if self.plan is not None:

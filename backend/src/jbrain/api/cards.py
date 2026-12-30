@@ -9,15 +9,16 @@ owner-only.
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 from datetime import datetime  # noqa: TC003 - Pydantic needs the runtime symbol
 from typing import Annotated, Any, Literal, cast
 
 import httpx
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import Response
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -30,6 +31,8 @@ from jbrain.blob_refs import free_unreferenced
 from jbrain.cards.catalog import Match, finish_of
 from jbrain.cards.graded import GradedPrices, OutOfCredits
 from jbrain.cards.job import CARD_SCAN_KIND, MAX_PHOTO_BYTES, enqueue_scan
+from jbrain.cards.live import prefix as live_prefix
+from jbrain.cards.live import step_of
 from jbrain.cards.page import build_site
 from jbrain.cards.reel import HEIGHT as REEL_HEIGHT
 from jbrain.cards.reel import WIDTH as REEL_WIDTH
@@ -54,6 +57,7 @@ from jbrain.cards.uploads import record_upload
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.jshare import store as jshare_store
 from jbrain.jshare.content import new_slug
+from jbrain.live_hub import LiveHub, Slice
 from jbrain.models.video import GeneratedVideo, GeneratedVideoRepo, VideoAssetsRepo
 from jbrain.settings_store import SqlSettingsStore
 from jbrain.storage import BlobStore
@@ -212,6 +216,8 @@ class StackOut(BaseModel):
     stills: int
     created_at: datetime
     scanned_at: datetime | None
+    # Which scan is running, so a screen reopens its live stream when a take-over starts another.
+    scan_id: str = ""
     card_count: int
     open_questions: int
     # Dollars only: a euro-priced card is listed with its own currency, not added in.
@@ -359,6 +365,7 @@ def stack_out(stack: Stack, share_url: str | None) -> StackOut:
         stills=stack.stills,
         created_at=stack.created_at,
         scanned_at=stack.scanned_at,
+        scan_id=stack.scan_id,
         card_count=len(kept),
         open_questions=stack.open_questions,
         total_value=stack.total_value,
@@ -498,6 +505,85 @@ async def get_stack(
     ctx = ctx_for(principal)
     stack = await _get(repo, ctx, stack_id)
     return stack_out(stack, await _share_url(request, settings, ctx, stack))
+
+
+# A live stream rides the tunnel, which drops a quiet connection: chat's cadence.
+LIVE_KEEPALIVE_S = 10.0
+# How often the stream rereads the stack to notice the scan has finished.
+LIVE_STATUS_S = 2.0
+
+
+def _live_frame(piece: Slice) -> bytes:
+    """A slice as a frame, or nothing for a key that names no step. A lone surrogate, which
+    NOTIFY can carry though the worker never sends one, is replaced rather than raised on."""
+    step = step_of(piece.key)
+    if step is None:
+        return b""
+    event = {"type": "delta", "step": step, "run": piece.run, "offset": piece.offset}
+    body = json.dumps({**event, "text": piece.text}, ensure_ascii=False)
+    return f"data: {body}\n\n".encode(errors="replace")
+
+
+async def _live_events(
+    hub: LiveHub, repo: CardStackRepo, ctx: SessionContext, stack_id: str, scan_id: str
+) -> AsyncGenerator[bytes]:
+    # Subscribed inside the generator, so its `finally` is the one place it is undone. Under the
+    # scan the stack is on, so a rescan's screen hears none of the last scan's steps.
+    under = live_prefix(stack_id, scan_id)
+    queue = hub.subscribe(under)
+    try:
+        if not await hub.ready():
+            yield b'data: {"type": "unavailable"}\n\n'
+            return
+        # Replayed after subscribing, so a slice heard meanwhile is told apart by its offset.
+        for piece in hub.recent_under(under):
+            if frame := _live_frame(piece):
+                yield frame
+        loop = asyncio.get_running_loop()
+        checked = quiet = loop.time()
+        while True:
+            if hub.closed:
+                yield b'data: {"type": "unavailable"}\n\n'
+                return
+            try:
+                piece = await asyncio.wait_for(queue.get(), timeout=LIVE_STATUS_S)
+            except TimeoutError:
+                piece = None
+            now = loop.time()
+            if piece is not None and (frame := _live_frame(piece)):
+                yield frame
+                quiet = now
+            elif now - quiet >= LIVE_KEEPALIVE_S:
+                yield b": keepalive\n\n"
+                quiet = now
+            if now - checked >= LIVE_STATUS_S:
+                checked = now
+                stack = await repo.get(ctx, stack_id)
+                # A take-over starts another scan: this stream's is over, and the screen
+                # reopens on the new one when its poll brings it.
+                if stack is None or stack.status != "scanning" or stack.scan_id != scan_id:
+                    break
+        yield b'data: {"type": "end"}\n\n'
+    finally:
+        hub.unsubscribe(queue)
+
+
+@router.get("/stacks/{stack_id}/live")
+async def stack_live(
+    stack_id: str, principal: PrincipalDep, repo: RepoDep, request: Request
+) -> StreamingResponse:
+    """A running scan's thinking as the worker writes it (`cards/live.py`): a `delta` per slice,
+    each with its step, its scan's `run` and its offset into that step's thinking, the hub's
+    recent slices first, then `end` once the stack is no longer scanning. `unavailable` means
+    no live feed right now; the screen tries again."""
+    ctx = ctx_for(principal)
+    stack = await _get(repo, ctx, stack_id)
+    hub = cast(LiveHub, request.app.state.live_hub)
+    return StreamingResponse(
+        _live_events(hub, repo, ctx, str(uuid.UUID(stack.id)), stack.scan_id),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.patch("/stacks/{stack_id}")

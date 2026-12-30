@@ -69,6 +69,7 @@ async def materialize_submission(
         kind="Intake",
         ref=f"intake-submission:{submission_id}",
         purpose="Turning an intake submission into a note to review",
+        walled=True,
     ):
         result = await router.complete(
             "intake.materialize",

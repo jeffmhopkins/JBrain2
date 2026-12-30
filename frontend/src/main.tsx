@@ -3,6 +3,7 @@ import { StrictMode, Suspense, lazy } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { parseChatSharePath } from "./agent/chatShare";
+import { parseWidgetSharePath } from "./agent/widgetShare";
 import { AssistApp, isAssistPath } from "./assist/AssistApp";
 import { initDictationGate } from "./dictationGate";
 import { initFontScale } from "./fontScale";
@@ -17,6 +18,7 @@ import { ChatShareApp } from "./screens/ChatShareApp";
 import { JlaunchShareApp } from "./screens/JlaunchShareApp";
 import { McShareApp } from "./screens/McShareApp";
 import { ResearchShareApp } from "./screens/ResearchShareApp";
+import { WidgetShareApp } from "./screens/WidgetShareApp";
 import { initScrollActivity } from "./scrollActivity";
 import { armUpdateChecks } from "./swUpdate";
 import { initTheme } from "./theme";
@@ -31,6 +33,7 @@ import "./styles/widget-library.css";
 import "./styles/cast-float.css";
 import "./styles/box-fade.css";
 import "./styles/midturn-read.css";
+import "./styles/helper-lanes.css";
 
 // A player's seat link carries the whole RPG table; loading it only on that path keeps it
 // out of the main bundle, which the service worker precaches only under 2 MiB.
@@ -69,6 +72,8 @@ function pickRoot(): JSX.Element {
   if (parseMcSharePath()) return <McShareApp />;
   // A /chat/s/{token} path is a shared chat: the one conversation, read-only.
   if (parseChatSharePath()) return <ChatShareApp />;
+  // A /widget/s/{token} path is a shared library widget: its picture, nothing else.
+  if (parseWidgetSharePath()) return <WidgetShareApp />;
   if (parseIntakePath()) return <GuidedIntakeApp />;
   // An /rpg/seat path is a guest playing one RPG seat (#t= token): that seat, nothing else.
   if (parseSeatPath())

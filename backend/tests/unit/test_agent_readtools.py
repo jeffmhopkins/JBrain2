@@ -1025,6 +1025,8 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         "find_when_at",
         "save_place",
         "where_are_my_tiles",
+        "wifi_devices",
+        "wifi_device_history",
         # The note persona's standing instructions (AGENT_INGEST_CONVERSATION_PLAN D15).
         # Registered — a handler must exist for the sidecar — but reachable by nobody:
         # both are in NEVER_DEFAULT and in no profile's allowlist, so registration here
@@ -1060,6 +1062,8 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         "find_when_at",
         "save_place",
         "where_are_my_tiles",
+        "wifi_devices",
+        "wifi_device_history",
     }
     # The standing-instruction tools are `read`/`sensitive`, not `web`, so only
     # NEVER_DEFAULT keeps them out of the wildcard's set — which is the whole reason
@@ -1658,10 +1662,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v3 (generate) and v4 (edit): `model`, standard or hd, the FLUX.2 klein 9B (owner,
         # 2026-12-15).
         # v6: picks hd itself for a crowded scene, a face close-up or a retry.
+        # v7: a refusal for memory no longer offers a smaller size, which needs no less.
         "generate_image.tool": (
             "generate_image",
-            6,
-            "8980bc965aaf97f104ba9c6c57a3ad1703e87d45fb22c0f2727d55107266ac92",
+            7,
+            "54a9b70b838f90c6164790c2d53b3291e5fec3ef532814e91d03449863eeb2bf",
         ),
         # v3: `seconds`, and loops cut clear of the track's intro and ending (owner, 2026-12-14).
         "make_loop.tool": (
@@ -1737,10 +1742,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v5: look at the source before editing one part of it, and at the result before
         # describing it (tool-use review 2026-12-07).
         # v6: picks hd itself for a crowded scene, a face close-up or a retry.
+        # v7: a refusal for memory no longer offers a smaller size, which needs no less.
         "edit_image.tool": (
             "edit_image",
-            6,
-            "13e9396f990b2512c55472bfb2966117283db9540dd560d7bd5156999c35b8dd",
+            7,
+            "87d1a76a70434b8a6f80c47dc8867e56408cb900cb5316bff19e7c2750893365",
         ),
         "transcribe.tool": (
             "transcribe",
@@ -1772,10 +1778,26 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # full-quality video (into_video_id names it), or as a draft clip alone. v9: the earlier
         # video is this page's (into_video_id when two fit), and a changed root renders whole.
         # v10: slideshow's motion pan and crossfade_s, and when to pick them for slow music.
+        # v12: a hand-written draft takes a presenter through check_video.
+        # v13: a presenter or the puppet recipe takes a saved puppet's id.
         "make_video.tool": (
             "make_video",
-            10,
-            "c3bd63224434645295ddb6386ed248f556c9a13f522b6938d55ce487865855fe",
+            13,
+            "df79005429fe7353de0d827038d946ad7055efc45454f24bd0eaed9f9f59fe49",
+        ),
+        # The puppets a video can put on screen talking, and drawing a new one as a draft
+        # (PUPPETS_PLAN.md §4). Data only, no card yet.
+        # v2 each: a `show` card (the cast strip; the new drawing talking with Keep).
+        # v3 each: `look` renders one to judge and `name` renames it, so jerv can iterate.
+        "puppets.tool": (
+            "puppets",
+            3,
+            "a55c7b999008eef3197d83e5a1f980b9966054b2099edfc62a81be1a1c7a0d18",
+        ),
+        "generate_puppet.tool": (
+            "generate_puppet",
+            3,
+            "769f8a88626ec34743090892f788be90fcd06122664a10701ee781386ab68345",
         ),
         # Where a render started in the chat stands, checked while the turn does other work.
         # v2: waits with wait_s until the render ends. v3: a made video's `audio` (loudness,
@@ -1815,10 +1837,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # data-finish, applied as the frames are encoded.
         # v25: a look on one layer is JBFX.grade/vignette/grain on that element, each with a
         # 0-1 strength; data-finish's presets and keys moved to the reference's finish section.
+        # v27: `presenter` with a draft_id puts a talking puppet on any page, hand-written too.
         "check_video.tool": (
             "check_video",
-            25,
-            "a765873f8c8ea59de5dffae5289887386c0c6473d1e748a0f45f86d259f1e0c7",
+            27,
+            "2602e1c4e9293f58edd541280d10b584d9bf80ae74b90f02461459202a88315e",
         ),
         # v2: names the pad file the draft follows (video-<id8>.html).
         "read_video.tool": (
@@ -1996,10 +2019,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v19: name a role on every task; a review is a reviewer, desk file alone or not.
         # v20: `label` may be left out; a role-less check of a desk file is a reviewer.
         # v21: American spelling, no change in what it does.
+        # v22: a reviewer takes a made video (`genvideo:`) and watches it.
         "spawn_subagent.tool": (
             "spawn_subagent",
-            21,
-            "555933adeda4fad9ee38c1eaf449274b1cbd647c18c6dcdb1236e42d6d0f9caa",
+            22,
+            "f4da26183e2ed5b24eda61a70928556b8ca35e228d773932856c7267d58083ec",
         ),
         # v2 takes `timeout_s`: a wait that runs out hands back what finished and how the
         # rest are doing, so jerv decides again instead of blocking.
@@ -2140,11 +2164,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # owner reads on the card, the Tasks tab and the push; v6: `show`; v7: the box-wide
         # library (library_save, library_find, library_add); v8: rename, a library add that
         # doesn't ask again after outside text, and the pad files a library copy carries; v9:
-        # a picture of the chat as a file (img:<id>), and no sources in a chat with no internet.
+        # a picture of the chat as a file (img:<id>), and no sources in a chat with no internet;
+        # v10: a card that paints its own background runs edge to edge, so it pads its text.
         "widget.tool": (
             "widget",
-            9,
-            "9e902a2b2a102928c8f951fa3ee61cfb40a6cadd338938cfc077b0a35b873b69",
+            10,
+            "dc452270b53e5edbfc97342a84c633a83aefe6a054c3ffc4b13efed047760ffc",
         ),
         # v11: the one figure tool (FIGURE_TOOL_PLAN F2): it absorbed render_html (a page,
         # flowing or fixed, of id'd html components and marks) and show_canvas (`show`),
@@ -2510,10 +2535,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # remote, pause / resume / seek / mute / unmute, under the same rule. v12: a full-size
         # video casts at its own quality, streamed from disk. v13: `briefing`, a report read
         # aloud on the TV. v14: `loop`, and the loop / unloop actions, a YouTube video on repeat.
+        # v15: `loop` with a video or track too, which the TV loops itself (no reminder).
         "cast_to_tv.tool": (
             "cast_to_tv",
-            14,
-            "42f56a5aab30f7ce38c0f6182676259acd6f8fdb8466ef05aeaf0fe159941532",
+            15,
+            "12f49348b41540b7ae1608bf0920102e58a296b1b2b8632639628b2e177fc5a7",
         ),
         "mc_server_status.tool": (
             "mc_server_status",
@@ -2592,6 +2618,17 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "a29722e0f47786fede09853caf03c16d094388807ba6f6740d08f4c6393708ff",
         ),
+        "bot_strip_mine.tool": (
+            "bot_strip_mine",
+            1,
+            "f63de566c230402e8faa97515a12846e38ab1eeec1c315446b2b86d77e3ba743",
+        ),
+        # v1 (§B2b): dig to a buried block it knows of, as a strip mine digs.
+        "bot_mine_to.tool": (
+            "bot_mine_to",
+            1,
+            "1d69d97f009f64636f085011518c703833e300a3c7374efbdbcc3c268e8e4108",
+        ),
         "bot_craft.tool": (
             "bot_craft",
             1,
@@ -2602,6 +2639,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "fdd77449a6a8bbf37f72558bd0aa1a0766b2ab21824d8e196ed149c085c8c751",
         ),
+        "bot_respawn.tool": (
+            "bot_respawn",
+            1,
+            "eec15b6d91404dcf63f837656dfc9fce3fbfc7146a558f54383e33cb37b2182f",
+        ),
         "bot_follow.tool": (
             "bot_follow",
             1,
@@ -2611,6 +2653,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "bot_go",
             1,
             "bb297982f2f72c9307ed395550837338bdff120c32c532e0c45ddec29aa906e1",
+        ),
+        "bot_look.tool": (
+            "bot_look",
+            1,
+            "a7f16d614aa024d4f527f6e5797cbd8c491789f2e0ec9e995998ea485bf28a4b",
         ),
         "bot_observe.tool": (
             "bot_observe",
@@ -2636,6 +2683,17 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "bot_stop",
             1,
             "b381a2ff181a7ead8480122f8277e981f6c750ee3b32600f42e106f7ee4205a1",
+        ),
+        # The home Wi-Fi watch, read only (LAN_DEVICES_PLAN.md L7).
+        "wifi_devices.tool": (
+            "wifi_devices",
+            1,
+            "8a2deb6f8538378847ef90a61c834710ad0912ac7f9c6534aefaea8e43547ab0",
+        ),
+        "wifi_device_history.tool": (
+            "wifi_device_history",
+            1,
+            "f9cb1063560c54de919c181219d598833172c74c4a3cabe7b4258de367cc8b91",
         ),
         # The full text of a tool the catalog lists in one line (TOOL_CATALOG_PLAN.md T3).
         "tool_explain.tool": (

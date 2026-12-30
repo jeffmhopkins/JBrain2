@@ -650,6 +650,10 @@ def test_gateway_helper_is_read_only_offline_and_removed() -> None:
     assert kw["mem_limit"] == "256m" and kw["pids_limit"] == 64
     assert kw["log_config"]["Type"] == "json-file"
     assert "volumes" not in kw and "auto_remove" not in kw
+    # Not listed in Ops as a second "supervisor" stuck "starting" (2026-12-29).
+    assert kw["labels"]["com.docker.compose.project"] == ""
+    assert kw["labels"]["com.docker.compose.service"] == ""
+    assert kw["healthcheck"] == {"test": ["NONE"]}
     (mount,) = kw["mounts"]
     assert mount["Source"] == "/opt/jbrain2" and mount["Target"] == PROJECT_MOUNT
     assert mount["ReadOnly"] is True and mount["Type"] == "bind"

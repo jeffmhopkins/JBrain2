@@ -2196,3 +2196,78 @@ describe("useFullBrain — a widget's Ask Dave", () => {
     },
   );
 });
+
+// A notification's tap reads just its chat, so the chat shows while the whole list (seconds
+// at thousands of chats) is still on its way, and the list landing never swaps the newest
+// chat in over it.
+describe("useFullBrain — opening a chat already read", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("opens it before the list answers, and keeps it once the list does", async () => {
+    let answer: (all: AgentSession[]) => void = () => {};
+    const listed = new Promise<AgentSession[]>((resolve) => {
+      answer = resolve;
+    });
+    const getTranscript = vi.fn(async (): Promise<TranscriptTurn[]> => []);
+    const d = deps({ listSessions: vi.fn(() => listed), getTranscript });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+
+    act(() => result.current.requestOpen("N", session({ id: "N", title: "Read alone" })));
+    expect(result.current.active?.id).toBe("N");
+    await waitFor(() => expect(getTranscript).toHaveBeenCalledWith("N"));
+
+    await act(async () =>
+      answer([
+        session({ id: "A", title: "Newest", last_active_at: "2026-06-03T00:00:00Z" }),
+        session({ id: "N", title: "From the list", last_active_at: "2026-06-02T00:00:00Z" }),
+      ]),
+    );
+    await waitFor(() => expect(result.current.active?.title).toBe("From the list"));
+    expect(result.current.active?.id).toBe("N");
+  });
+
+  it("lets the owner move on before the list lands, and the list doesn't take them back", async () => {
+    let answer: (all: AgentSession[]) => void = () => {};
+    const later = new Promise<AgentSession[]>((resolve) => {
+      answer = resolve;
+    });
+    let reads = 0;
+    const listSessions = vi.fn(async () =>
+      reads++ === 0 ? [session({ id: "A" }), session({ id: "B" })] : later,
+    );
+    const d = deps({ listSessions });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.active?.id).toBe("A"));
+    // A chat newer than the list: shown from its own read while the list is fetched again.
+    act(() => result.current.requestOpen("N", session({ id: "N" })));
+    expect(result.current.active?.id).toBe("N");
+    act(() => result.current.open(session({ id: "B" })));
+    await act(async () =>
+      answer([session({ id: "N" }), session({ id: "A" }), session({ id: "B" })]),
+    );
+    expect(result.current.active?.id).toBe("B");
+  });
+
+  it("keeps the tapped chat over the tab's fresh one still being made", async () => {
+    let made: (s: AgentSession) => void = () => {};
+    const createSession = vi.fn(
+      () =>
+        new Promise<AgentSession>((resolve) => {
+          made = resolve;
+        }),
+    );
+    const d = deps({ listSessions: vi.fn(async () => []), createSession });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d, true));
+    await waitFor(() => expect(createSession).toHaveBeenCalled());
+    act(() => result.current.requestOpen("N", session({ id: "N" })));
+    await act(async () => made(session({ id: "fresh" })));
+    expect(result.current.active?.id).toBe("N");
+  });
+
+  it("ignores a read of some other chat and waits for the list", async () => {
+    const { result } = renderHook(() => useFullBrain("fullbrain", deps()));
+    await waitFor(() => expect(result.current.active?.id).toBe("A"));
+    act(() => result.current.requestOpen("C", session({ id: "Z" })));
+    expect(result.current.active).toBeNull();
+  });
+});

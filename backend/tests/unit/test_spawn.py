@@ -120,6 +120,17 @@ class _FakeRouter:
             raise self.sees
         return self.sees
 
+    clip: bool | Exception = False
+    watches: bool = False
+
+    async def supports_video(self, task, strength=None):  # noqa: ANN001
+        if isinstance(self.clip, Exception):
+            raise self.clip
+        return self.clip
+
+    async def watches_video(self, task, strength=None):  # noqa: ANN001
+        return self.watches
+
     async def context_window(self, task, slot_role=None):  # noqa: ANN001
         # The child's meter denominator — a fixed window for the fake.
         self.window_roles.append(slot_role)
@@ -135,15 +146,20 @@ class _FakeLoop:
     last_slot_role: object = None
     last_sees: object = None
     last_spoken: object = None
+    last_video: object = None
 
     def __init__(self, *_a, **_k) -> None:
         _FakeLoop.last_guardrails = _k.get("guardrails")
         _FakeLoop.last_slot_role = _k.get("slot_role")
         _FakeLoop.last_sees = None
         _FakeLoop.last_spoken = None
+        _FakeLoop.last_video = None
 
     def see_tool_images(self, on: bool) -> None:
         _FakeLoop.last_sees = on
+
+    def see_tool_videos(self, on: bool, *, stills: bool = False) -> None:
+        _FakeLoop.last_video = (on, stills)
 
     def speak_aloud(self, spoken: bool) -> None:
         _FakeLoop.last_spoken = spoken
@@ -1086,6 +1102,9 @@ class _SlowLoop:
     def see_tool_images(self, on: bool) -> None:
         pass
 
+    def see_tool_videos(self, on: bool, *, stills: bool = False) -> None:
+        pass
+
     def speak_aloud(self, spoken: bool) -> None:
         pass
 
@@ -1424,21 +1443,40 @@ async def test_a_reviewer_takes_a_picture_to_check(service: SpawnService) -> Non
     assert sessions.created[-1]["agent"] == "reviewer"
 
 
+async def test_a_reviewer_takes_a_video_to_watch(service: SpawnService) -> None:
+    """jerv's first three tries to have a render reviewed were refused as builder-only, so it
+    sent builders, which cannot watch (owner 2026-12-29): a reviewer takes the video."""
+    svc, tree = _beside(), TreeState()
+    _FakeLoop.calls = []
+    task = {
+        "role": "reviewer",
+        "brief": "watch 210-450 s",
+        "label": "R",
+        "handover": [f"genvideo:{_IMG}"],
+    }
+    out = await _fan(svc, _crew_ctx(tree), [task])
+    assert "refused" not in out.lower()
+    assert tree.handover == {f"genvideo:{_IMG}"}
+    sessions: _FakeSessions = svc._sessions  # type: ignore[assignment]
+    assert sessions.created[-1]["agent"] == "reviewer"
+
+
 @pytest.mark.parametrize(
     ("task", "fix"),
     [
         # A helper handed a picture is told both ways in, by the exact field to send.
-        ({"handover": [f"img:{_IMG}"]}, '`"role": "reviewer"` to check or proofread'),
+        ({"handover": [f"img:{_IMG}"]}, '`"role": "reviewer"` to check the pictures'),
+        ({"handover": [f"genvideo:{_IMG}"]}, "or watch the video"),
         ({"handover": [f"music:{_IMG}"]}, 'give this task `"role": "builder"` to use a track'),
         (
             {"role": "reviewer", "handover": [f"music:{_IMG}"]},
-            "a reviewer looks only at pictures",
+            "a reviewer looks at pictures and watches videos only",
         ),
         (
-            {"role": "reviewer", "handover": [f"genvideo:{_IMG}"]},
-            "a reviewer looks only at pictures",
+            {"role": "reviewer", "handover": [f"narr:{_IMG}"]},
+            "a reviewer looks at pictures and watches videos only",
         ),
-        ({"handover": [f"narr:{_IMG}"]}, '"role": "builder"` to use a track, video or narration'),
+        ({"handover": [f"narr:{_IMG}"]}, '"role": "builder"` to use a track or narration'),
         # Text goes by the desk, and the refusal says so.
         ({"role": "builder", "handover": ["doc:Gift guide"]}, "put it there with desk_share"),
     ],
@@ -1800,6 +1838,35 @@ async def test_a_child_s_loop_is_told_whether_its_model_sees(
     _FakeLoop.calls = []
     await _fan(svc, ctx, [{"role": "reviewer", "brief": "look", "label": "Proof"}])
     assert _FakeLoop.last_sees is told and _FakeLoop.calls  # a failed probe still runs it
+
+
+@pytest.mark.parametrize(
+    ("clip", "watches", "told"),
+    [
+        (True, True, (True, False)),
+        # A picture-only engine that watches a span as pictures.
+        (False, True, (False, True)),
+        (False, False, (False, False)),
+        (RuntimeError("probe"), True, (False, False)),
+    ],
+)
+async def test_a_child_s_loop_is_told_whether_its_model_watches_video(
+    service: SpawnService, clip: bool | Exception, watches: bool, told: tuple[bool, bool]
+) -> None:
+    """Without this the loop hid `watch_video` from a reviewer handed a render (2026-12-29)."""
+    svc, ctx = _beside(), _crew_ctx()
+    svc._router.clip, svc._router.watches = clip, watches  # type: ignore[attr-defined]
+    _FakeLoop.calls = []
+    await _fan(svc, ctx, [{"role": "reviewer", "brief": "watch", "label": "Watch"}])
+    assert _FakeLoop.last_video == told and _FakeLoop.calls
+
+
+async def test_a_blind_child_is_not_offered_a_clip(service: SpawnService) -> None:
+    svc, ctx = _beside(), _crew_ctx()
+    svc._router.sees, svc._router.clip = False, True  # type: ignore[attr-defined]
+    _FakeLoop.calls = []
+    await _fan(svc, ctx, [{"role": "reviewer", "brief": "watch", "label": "Watch"}])
+    assert _FakeLoop.last_video is None and _FakeLoop.calls
 
 
 @pytest.mark.parametrize("spoken", [True, False])

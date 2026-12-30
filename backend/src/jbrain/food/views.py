@@ -7,6 +7,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 MealStatus = Literal["estimating", "ready", "failed"]
+LeftoversStatus = Literal["estimating", "ready", "failed"]
 ItemSource = Literal["model", "usual", "owner"]
 WeightUnit = Literal["lb", "kg"]
 # Health Connect's sleep stage types, by the names the phone bridge gives them.
@@ -70,6 +71,11 @@ class ItemOut(BaseModel):
     # The food-table row the estimate based this line on (F8b), else None.
     ref_source: Literal["usda", "off"] | None = None
     ref_name: str | None = None
+    # The line as plated and the part of it left, when the meal's after photo scaled it down;
+    # `grams` and `kcal` above are then what was eaten. None for a line eaten whole.
+    served_grams: float | None = None
+    served_kcal: float | None = None
+    left_share: float | None = None
 
 
 class MealOut(BaseModel):
@@ -93,6 +99,9 @@ class MealOut(BaseModel):
     # How the estimate was worked out (F8b): live while estimating, kept afterwards. None in
     # a list of meals, which leaves it out; the one meal's own GET carries it.
     analysis: str | None = None
+    # Which estimate `analysis` belongs to (`food_meals.estimate_run`): a retext or Try again
+    # starts another, and the sheet's live stream is shown only while it is on the same one.
+    estimate_run: int = 0
     # False once its note carries clarification answers, or a waiting meal moved out of the
     # food log (its recount could not see it): retyping it is refused (409).
     note_editable: bool = True
@@ -100,6 +109,11 @@ class MealOut(BaseModel):
     # instead of offering Make a favorite. Cleared when the favorite is deleted.
     favourite: bool = False
     favourite_id: str | None = None
+    # The picture of what was left (F9), never one of `photo_attachment_ids`, and the
+    # leftovers pass over it: None with no after photo.
+    after_photo_attachment_id: str | None = None
+    leftovers_status: LeftoversStatus | None = None
+    leftovers_note: str | None = None
 
 
 class WeightOut(BaseModel):
@@ -149,6 +163,9 @@ class DayOut(BaseModel):
     weight_avg7: float | None
     kcal_avg28: float | None
     last_weight: WeightOut | None
+    # The newest weigh-in on or before this day, for the row to show with its age when the day
+    # has none; `last_weight` is the newest of all, which the weight sheet starts from.
+    weight_latest: WeightOut | None = None
     # Total calories burned that day, resting included, from Health Connect; None when the
     # phone has sent none (a plain browser, or no watch data for the day).
     burned_kcal: float | None = None

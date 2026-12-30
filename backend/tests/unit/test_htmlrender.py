@@ -165,6 +165,10 @@ async def test_omitting_height_asks_the_sidecar_to_measure() -> None:
     rendered = await _client(handler).render("<p>x</p>", width=900, transparent=False, pad=28)
     assert seen["height"] is None
     assert (seen["transparent"], seen["pad"]) == (False, 28)
+    # Only sent when asked, so an older sidecar is never handed a field it doesn't know.
+    assert "bleed" not in seen
+    await _client(handler).render("<p>x</p>", width=900, transparent=False, pad=28, bleed=True)
+    assert seen["bleed"] is True
     # The dimensions come back from the sidecar, not from the request — nothing on this
     # side knows how tall the content turned out to be.
     assert (rendered.width, rendered.height) == (900, 412)

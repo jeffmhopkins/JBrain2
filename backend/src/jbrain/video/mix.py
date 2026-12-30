@@ -535,6 +535,15 @@ def bed_body(loud: Loudness) -> tuple[float, float]:
     return start, end
 
 
+def audio_attrs(page: str) -> list[dict[str, str]]:
+    """The attributes of each `<audio>` element inside the page's root, in page order: what
+    the renderer plays, as `_clips` finds it."""
+    root = page_root.find_root(page)
+    if root is None:
+        return []
+    return [c.attrs for c in _clips(page, page_root.visible(page), root.end, {})]
+
+
 def _rate(c: _Clip) -> float:
     return _float(c.attrs.get("data-playback-rate")) or 1.0
 

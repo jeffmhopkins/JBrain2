@@ -4,7 +4,7 @@
 // picks up what lies there, as walking over a drop does in the game. The supervisor's
 // test_minecraft_jbrain_bot.py installs it as node_modules/@minecraft/server-gametest
 // beside fake_server.mjs.
-import { ItemStack, Player, sim } from "@minecraft/server";
+import { ItemStack, Player, sim, system } from "@minecraft/server";
 
 let next = 1;
 
@@ -12,6 +12,8 @@ let next = 1;
 const DROPS = { "minecraft:stone": "minecraft:cobblestone", "minecraft:iron_ore": "minecraft:raw_iron" };
 // Hunger each food the tests feed gives back.
 const FOOD = { "minecraft:bread": 5, "minecraft:cooked_beef": 8, "minecraft:apple": 4 };
+// What a player's block replaces where it stands, rather than going on top of.
+const REPLACEABLE = new Set(["short_grass", "fern", "leaf_litter", "snow_layer"]);
 
 export class SimulatedPlayer extends Player {
   constructor(name, dimension, gameMode) {
@@ -33,7 +35,7 @@ export class SimulatedPlayer extends Player {
     // breakBlock takes the block at once, or leaves it (a test of the break timeout).
     this.breaks = true;
     // moveToLocation's straight walks and the jumps, as told; with `straight` on a move
-    // arrives at once, as auto does for a path.
+    // arrives at once (and picks up what lies there), as auto does for a path.
     this.moves = [];
     this.jumps = 0;
     this.straight = false;
@@ -54,7 +56,10 @@ export class SimulatedPlayer extends Player {
   }
   moveToLocation(location, options) {
     this.moves.push({ ...location, ...options });
-    if (this.straight) this.location = { ...location };
+    if (this.straight) {
+      this.location = { ...location };
+      this.pickUp();
+    }
   }
   jump() {
     this.jumps += 1;
@@ -82,6 +87,19 @@ export class SimulatedPlayer extends Player {
     return { isFullPath: this.fullPath, path: [] };
   }
   lookAtEntity() {}
+  // Shears used on a grown sheep in reach, as the game does: sheared, with its wool on the
+  // ground beside it (sim.shearGives sets how much; the game drops 1 to 3).
+  interactWithEntity(entity) {
+    const rec = entity.record;
+    this.interacts = (this.interacts ?? 0) + 1;
+    const held = this.inventory.getItem(this.selectedSlotIndex)?.typeId;
+    const d = Math.hypot(rec.loc.x - this.location.x, rec.loc.y - this.location.y, rec.loc.z - this.location.z);
+    if (rec.id !== "minecraft:sheep" || held !== "minecraft:shears" || rec.sheared || rec.baby || d > 3.5) return false;
+    if (sim.shearRefused) return false;
+    rec.sheared = true;
+    this.dimension.dropItem(new ItemStack(`minecraft:${rec.color ?? "white"}_wool`, sim.shearGives ?? 2), { ...rec.loc });
+    return true;
+  }
   // A hit as the game's, from where the bot stands: the held weapon's damage, and a mob at
   // 0 health is dead and gone.
   attackEntity(entity) {
@@ -106,7 +124,8 @@ export class SimulatedPlayer extends Player {
     this.breaking.push({ ...loc });
     if (!this.breaks) return true;
     const id = this.dimension.getBlock(loc).typeId;
-    this.dimension.setBlockAt(loc, undefined);
+    // Air, not unset: under solid ground an unset block reads as grass again.
+    this.dimension.setBlockAt(loc, "minecraft:air");
     const drop = DROPS[id] ?? id;
     if (!/_leaves$/.test(drop)) this.dimension.dropItem(new ItemStack(drop, 1), { x: loc.x + 0.5, y: loc.y, z: loc.z + 0.5 });
     return true;
@@ -118,8 +137,38 @@ export class SimulatedPlayer extends Player {
     const it = this.inventory.getItem(slot);
     this.uses.push({ slot, loc: { ...loc }, face });
     if (!it || face !== "Up") return false;
-    this.dimension.setBlockAt({ x: loc.x, y: loc.y + 1, z: loc.z }, it.typeId);
+    // A replaceable block clicked is replaced in place, as the game does for a player.
+    const clicked = this.dimension.getBlock(loc)?.typeId?.replace(/^minecraft:/, "");
+    const at = REPLACEABLE.has(clicked) ? { ...loc } : { x: loc.x, y: loc.y + 1, z: loc.z };
+    // A test can make the game take the use and place nothing there, as the box saw.
+    if (this.placesNothingAt?.has(`${at.x},${at.y},${at.z}`)) return true;
+    // Or refuse to replace the cover it was used on.
+    if (this.refuseOnCover && REPLACEABLE.has(clicked)) return true;
+    this.dimension.setBlockAt(at, it.typeId);
     this.useOne(slot, it);
+    return true;
+  }
+  // A bed, as the game takes it: at night it puts the player to sleep, and the night
+  // passes after sim.sleepTicks when sim.nightSkips.
+  interactWithBlock(loc, face) {
+    this.uses.push({ interact: { ...loc }, face });
+    const id = this.dimension.getBlock(loc)?.typeId ?? "";
+    if (!/bed$/.test(id) || sim.timeOfDay < 12542) return false;
+    this.inBedSince = system.currentTick;
+    return true;
+  }
+  // Moving a sleeper gets it out of bed, as the game does.
+  teleport(loc) {
+    this.location = { ...loc };
+    this.inBedSince = undefined;
+  }
+  get isSleeping() {
+    if (this.inBedSince === undefined) return false;
+    if (sim.nightSkips && system.currentTick - this.inBedSince >= sim.sleepTicks) {
+      sim.timeOfDay = 0;
+      this.inBedSince = undefined;
+      return false;
+    }
     return true;
   }
   // Eating, all at once: a bite of the food in the slot, and its hunger back.

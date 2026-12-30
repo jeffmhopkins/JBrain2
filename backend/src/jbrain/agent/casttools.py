@@ -226,6 +226,23 @@ def _youtube_seconds(raw: Any) -> int | str:
         return f"`seconds` must be a whole number ({SECONDS_MIN}-{YOUTUBE_SECONDS_MAX})."
 
 
+def clip_words(view: CastView) -> tuple[str, bool]:
+    """How the one TV took a clip cast to loop: it plays again each time it ends, so no end
+    is promised but the box's ceiling."""
+    said, shown = outcome_words(view)
+    if not view.tvs or view.tvs[0].outcome not in _UP or _unseen(view):
+        return said, shown
+    hours = view.seconds / 3600
+    limit = f"{hours:g} h" if hours >= 1 else f"{round(view.seconds / 60)} min"
+    name = view.tvs[0].name
+    return (
+        f"It's playing on {name} on a loop: it starts over each time it ends, until it is"
+        f" stopped (cast_to_tv stop), or for {limit} at most. No reminder is needed to keep it"
+        " going.",
+        True,
+    )
+
+
 def youtube_words(view: CastView, loop: bool = False) -> tuple[str, bool]:
     """How the one TV took a YouTube cast: it plays until it ends (or, looping, until it is
     stopped), so no time is promised."""
@@ -710,7 +727,8 @@ _REMOTE_WHY = {
     "busy": "a cast to it is still starting; try again in a few seconds",
     "no_answer": "the TV didn't confirm it",
     "refused": "the TV's player turned it down",
-    "cant_loop": "only a YouTube video loops, and not a live stream",
+    "cant_loop": "only a YouTube video, or a video or track cast with loop, loops; not a live"
+    " stream",
 }
 
 
@@ -769,8 +787,8 @@ async def press_remote(
     casts: CastService, tvs: list[dict[str, Any]], wanted: str, action: str, args: dict[str, Any]
 ) -> str | ToolOutput:
     """The remote for the box's own cast: pause, resume, seek (`to` a time, or `by` a jump),
-    mute, unmute, and loop or unloop a YouTube video. No card, like stop: only while that
-    cast is still on the screen."""
+    mute, unmute, and loop or unloop a YouTube video or a clip cast to loop. No card, like
+    stop: only while that cast is still on the screen."""
     op = REMOTE_OPS[action]
     seconds: float | None = None
     if action == "seek":
@@ -833,6 +851,7 @@ async def _play(
     film: bytes | Path | None,
     replace: bool = False,
     hold_s: int | None = None,
+    loop: bool = False,
 ) -> CastView:
     return await play_clip(
         casts,
@@ -844,6 +863,7 @@ async def _play(
         tv_ids=[tv_id],
         replace=replace,
         hold_s=hold_s,
+        loop=loop,
     )
 
 
@@ -858,10 +878,12 @@ async def play_clip(
     tv_ids: list[str],
     replace: bool = False,
     hold_s: int | None = None,
+    loop: bool = False,
 ) -> CastView:
     """A video (`film`, best a file, which is never read into memory) or `frame` held under
     `sound`, made into the TVs' clip and cast to `tv_ids`: jerv's tool and the video card's
-    Cast button both come here. Raises `K.ClipError` when the clip can't be made."""
+    Cast button both come here. `loop` starts it over each time it ends, until it is stopped.
+    Raises `K.ClipError` when the clip can't be made."""
     # A video's clip is a file as big as the video, kept only until the TVs have their copies,
     # and removed off the loop: unlinking gigabytes is not free.
     tmp = await asyncio.to_thread(tempfile.mkdtemp, prefix="jbrain-cast-")
@@ -886,6 +908,7 @@ async def play_clip(
             clip_seconds=seconds,
             tv_ids=tv_ids,
             replace=replace,
+            loop=loop,
         )
     finally:
         await asyncio.to_thread(shutil.rmtree, tmp, True)
@@ -1380,6 +1403,9 @@ def build_cast_handlers(
         seconds = _seconds(arguments.get("seconds"))
         if isinstance(seconds, str):
             return seconds
+        loop = arguments.get("loop") is True
+        if loop and film is None and sound is None and not say:
+            return "`loop` is for a video or a track (or a YouTube video): a still doesn't end."
         # A picture under speech or a track stays up for `seconds` when it is given, not just
         # while the sound runs; a video plays as it is.
         hold = seconds if arguments.get("seconds") is not None and film is None else None
@@ -1430,14 +1456,14 @@ def build_cast_handlers(
                 if runs is None:
                     view = await _send(casts, tv_id, title, body, frame, seconds, top, replace)
                 else:
-                    view = await _play(casts, tv_id, title, frame, sound, film, replace, hold)
+                    view = await _play(casts, tv_id, title, frame, sound, film, replace, hold, loop)
             except K.ClipError as exc:
                 return _clip_words(exc)
             except CastRefused as exc:
                 return ToolOutput(refusal_words(exc), result_brief=f"refused: {exc.reason}")
             except HTTPException as exc:
                 return f"The TVs can't be reached right now ({exc.detail}). Nothing was cast."
-            said, shown = outcome_words(view)
+            said, shown = clip_words(view) if loop else outcome_words(view)
             # The frame stays out of the chat unless asked: it is mostly an artifact the chat
             # already shows, and a copy per cast is noise (owner, 2026-12-20).
             return ToolOutput(
@@ -1456,6 +1482,9 @@ def build_cast_handlers(
             label = f"Cast to {tv_name}, with sound"
         else:
             label = f"Cast to {tv_name}"
+        if loop and runs is not None:
+            # The owner approves a repeat for hours, so the card says so.
+            label += ", on a loop"
         return await stage_card(
             ctx,
             tv_id,
@@ -1479,6 +1508,7 @@ def build_cast_handlers(
                 "hold_s": hold if runs is not None else None,
                 # In place of what the box has up there; the sidecar checks it is still ours.
                 "replace": replace,
+                **({"loop": True} if loop and runs is not None else {}),
             },
         )
 
@@ -1571,6 +1601,7 @@ def cast_executor(
                 say,
                 replace,
                 hold if isinstance(hold, int) and not video_ref else None,
+                p.get("loop") is True,
             )
             return
         try:
@@ -1652,6 +1683,7 @@ def cast_executor(
         say: str,
         replace: bool,
         hold: int | None,
+        loop: bool = False,
     ) -> None:
         sound: bytes | None = None
         film: bytes | Path | None = None
@@ -1685,7 +1717,7 @@ def cast_executor(
             else:
                 sound = data
         try:
-            view = await _play(casts, tv_id, title, frame, sound, film, replace, hold)
+            view = await _play(casts, tv_id, title, frame, sound, film, replace, hold, loop)
         except K.ClipError as exc:
             raise LeafRefused(f"the clip couldn't be made ({exc})") from None
         except CastRefused as exc:

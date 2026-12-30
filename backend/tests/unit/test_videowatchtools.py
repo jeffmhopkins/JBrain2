@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import dataclasses
 import io
 import uuid
 from contextlib import asynccontextmanager
@@ -20,8 +21,10 @@ from PIL import Image
 from jbrain import media
 from jbrain.agent import videowatchtools
 from jbrain.agent.attachments import AttachmentInfo
+from jbrain.agent.crew import HelperCrew, HelperLink
 from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.agent.toolregistry import VIDEO_ONLY
+from jbrain.agent.tree import TreeState
 from jbrain.agent.videowatchtools import (
     CALL_BUDGET_TOKENS,
     MAX_WATCHES_PER_HOUR,
@@ -570,6 +573,86 @@ async def test_an_attached_video_is_probed_and_kept_to_its_chat() -> None:
     assert "attached in this chat" in await rig.call({"source_attachment_id": "nope"})
     # Without the sidecar there are no renders to watch.
     assert "only an attached video" in await rig.call({"video_id": "abcdef0123"})
+
+
+# ---- a reviewer jerv started --------------------------------------------------------------------
+
+REVIEWER_SESSION = uuid.UUID("33333333-3333-3333-3333-333333333333")
+
+
+def _reviewer(rig: Rig, *handed: str, crew_chat: uuid.UUID | None = CHAT) -> ToolContext:
+    """A reviewer's context: its own session, its crew in jerv's chat, and what jerv handed it."""
+    tree = TreeState()
+    tree.handover.update(handed)
+    link = HelperLink(
+        HelperCrew(), "c0", None, chat=str(crew_chat) if crew_chat else None, role="reviewer"
+    )
+    return dataclasses.replace(rig.ctx(chat=REVIEWER_SESSION), depth=1, tree=tree, helper=link)
+
+
+def _crew_lookup(rig: Rig) -> list[tuple[str, uuid.UUID, frozenset[uuid.UUID]]]:
+    """`get_in_crew` over the fake: a handed-over row only (the crew made none here)."""
+    asked: list[tuple[str, uuid.UUID, frozenset[uuid.UUID]]] = []
+
+    async def get_in_crew(
+        session: Any, wanted: str, *, chat: uuid.UUID, granted: frozenset[uuid.UUID]
+    ) -> Any:
+        asked.append((wanted, chat, granted))
+        rows = await rig.videos.recent(session, limit=50)
+        found = [r for r in rows if str(r.id).startswith(wanted) and r.id in granted]
+        return found[0] if len(found) == 1 else None
+
+    rig.videos.get_in_crew = get_in_crew  # type: ignore[attr-defined]
+    return asked
+
+
+async def test_a_reviewer_watches_a_render_jerv_handed_it() -> None:
+    """owner 2026-12-29: a reviewer takes a video and reviews it. It reads jerv's render, which
+    is in jerv's chat, not its own session."""
+    rig = _rig()
+    asked = _crew_lookup(rig)
+    row = await _render(rig)
+    out = await rig.call(
+        {"video_id": str(row.id), "start_s": 2, "end_s": 6},
+        _reviewer(rig, f"genvideo:{row.id}"),
+    )
+    assert isinstance(out, ToolOutput) and out.videos
+    assert f"Watching video {row.id} from 2 to 6 s" in out
+    assert asked == [(str(row.id), CHAT, frozenset({row.id}))]
+
+
+async def test_a_reviewer_cannot_watch_a_render_it_was_not_handed() -> None:
+    rig = _rig()
+    _crew_lookup(rig)
+    row = await _render(rig)
+    other = await _render(rig)
+    out = await rig.call({"video_id": str(row.id)}, _reviewer(rig, f"genvideo:{other.id}"))
+    assert "yours to watch" in out and "genvideo:<id>" in out
+    # A LIKE wildcard is no id: it never reaches the lookup.
+    asked = _crew_lookup(rig)
+    wild = _reviewer(rig, f"genvideo:{row.id}")
+    assert "yours to watch" in await rig.call({"video_id": "%%%%%%%%"}, wild)
+    assert asked == []
+    # Its crew link lost (a blocking fan's child), it reaches nothing.
+    unlinked = _reviewer(rig, f"genvideo:{row.id}", crew_chat=None)
+    assert "yours to watch" in await rig.call({"video_id": str(row.id)}, unlinked)
+    assert rig.cuts == []
+
+
+async def test_a_reviewer_watches_an_upload_only_once_handed_over() -> None:
+    """An owner's attached video is read in jerv's chat where it was attached, by its grant."""
+    rig = _rig(renders=False, duration=9.0)
+    sha = await rig.blobs.put(b"PHONE")
+    mine = rig.attachments.add(sha)
+    out = await rig.call({"source_attachment_id": mine}, _reviewer(rig, f"att:{mine}"))
+    assert isinstance(out, ToolOutput) and out.videos
+    assert "yours to watch" in await rig.call({"source_attachment_id": mine}, _reviewer(rig))
+    # A grant names the chat's upload: another chat's file is still a miss.
+    theirs = rig.attachments.add(sha, chat=OTHER_CHAT)
+    handed = _reviewer(rig, f"att:{theirs}")
+    assert await rig.call({"source_attachment_id": theirs}, handed) == (
+        "No video with that id is in this chat."
+    )
 
 
 async def test_an_unreadable_length_or_a_failed_cut_is_a_sentence(

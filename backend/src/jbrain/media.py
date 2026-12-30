@@ -649,3 +649,66 @@ def gallery_thumbnail(
     except Exception:  # noqa: BLE001 — Pillow's plugins raise SyntaxError, struct.error,
         # EOFError and more on a malformed file; any of them means "serve the original".
         return None
+
+
+# The time-lapse's encoder: H.264 in MP4, which every browser and phone plays inline.
+_TIMELAPSE_TIMEOUT_S = 300.0
+
+
+async def frames_to_mp4(
+    jpegs: list[bytes], *, fps: int, timeout_s: float = _TIMELAPSE_TIMEOUT_S
+) -> bytes:
+    """Still JPEGs, in order, as one MP4 at `fps` (the Minecraft bot's time-lapse,
+    MINECRAFT_BOT_PLAN §B3). The frames are the box's own renders, but they are read the
+    way any picture is: an image2 input of numbered files in a temp directory, local files
+    only, at `nice`, under a wall-clock cap. Raises `TranscodeError` when no video comes."""
+    if not jpegs:
+        raise TranscodeError("no frames")
+    with tempfile.TemporaryDirectory(prefix="jbrain-lapse-") as tmp:
+        root = Path(tmp)
+
+        def stage() -> None:
+            for i, data in enumerate(jpegs):
+                (root / f"f_{i:05d}.jpg").write_bytes(data)
+
+        await asyncio.to_thread(stage)
+        out = root / "out.mp4"
+        cmd = [
+            "nice",
+            "-n",
+            "10",
+            "ffmpeg",
+            "-nostdin",
+            "-v",
+            "error",
+            "-y",
+            *INPUT_PROTOCOLS,
+            "-f",
+            "image2",
+            "-framerate",
+            str(fps),
+            "-i",
+            str(root / "f_%05d.jpg"),
+            "-an",
+            # Even sides, which yuv420p needs; the renders already are.
+            "-vf",
+            "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "26",
+            "-pix_fmt",
+            "yuv420p",
+            "-movflags",
+            "+faststart",
+            str(out),
+        ]
+        try:
+            code, _out, err = await run_media_proc(cmd, timeout_s=timeout_s)
+        except (OSError, TimeoutError) as exc:
+            raise TranscodeError(f"ffmpeg: {type(exc).__name__}") from exc
+        if code != 0 or not out.exists():
+            raise TranscodeError(err.decode(errors="replace")[-300:] or "ffmpeg failed")
+        return await asyncio.to_thread(out.read_bytes)

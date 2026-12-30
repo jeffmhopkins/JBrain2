@@ -108,7 +108,7 @@ function build(now: number): MockDevice[] {
     mac: string,
     ip: string,
     wait: number,
-    notify: boolean,
+    notify: { offline: boolean; online: boolean },
     m: M[],
   ): MockDevice => {
     const spans = toSpans(m, wait);
@@ -122,7 +122,8 @@ function build(now: number): MockDevice[] {
         private: (Number.parseInt(mac.slice(0, 2), 16) & 2) !== 0,
         last_ip: ip,
         offline_after_s: wait,
-        notify,
+        notify_offline: notify.offline,
+        notify_online: notify.online,
         online,
         state_since: last ? (online ? last.online_at : last.offline_at) : null,
         last_seen_at: last ? last.last_seen_at : null,
@@ -131,6 +132,9 @@ function build(now: number): MockDevice[] {
       spans,
     };
   };
+  const BOTH = { offline: true, online: true };
+  const OFF = { offline: false, online: false };
+  const LEAVING_ONLY = { offline: true, online: false };
   return [
     made(
       "d-pixel",
@@ -138,12 +142,12 @@ function build(now: number): MockDevice[] {
       "aa:bb:cc:00:00:01",
       "192.168.1.54",
       300,
-      true,
+      BOTH,
       pixel(todayMin),
     ),
-    made("d-quorra", "Quorra's phone", "aa:bb:cc:00:00:02", "192.168.1.58", 300, false, quorra()),
-    made("d-tv", "Living room TV", "a8:bb:cc:00:00:03", "192.168.1.30", 60, false, tv()),
-    made("d-printer", "Printer", "a8:bb:cc:00:00:04", "192.168.1.23", 60, true, printer()),
+    made("d-quorra", "Quorra's phone", "aa:bb:cc:00:00:02", "192.168.1.58", 300, OFF, quorra()),
+    made("d-tv", "Living room TV", "a8:bb:cc:00:00:03", "192.168.1.30", 60, OFF, tv()),
+    made("d-printer", "Printer", "a8:bb:cc:00:00:04", "192.168.1.23", 60, LEAVING_ONLY, printer()),
   ];
 }
 
@@ -253,7 +257,8 @@ export function lanRoute(
         private: (Number.parseInt(body.mac.slice(0, 2), 16) & 2) !== 0,
         last_ip: null,
         offline_after_s: body.offline_after_s,
-        notify: body.notify,
+        notify_offline: body.notify_offline,
+        notify_online: body.notify_online,
         online: null,
         state_since: null,
         last_seen_at: null,

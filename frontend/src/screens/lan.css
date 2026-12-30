@@ -96,12 +96,26 @@
   transform: none;
 }
 
-/* The lanes: every device on one clock, the hairlines behind, the now line on top. */
+/* The lanes and a device's days pinch and drag (lanWindow.ts); vertical drags stay the page's. */
+.lan-zoom {
+  touch-action: pan-y;
+}
+.lan-lanes-card .lan-zoom {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* The lanes: every device on one clock, the hairlines and the now line over each bar only,
+   never across a lane's name and share. */
 .lan-lanes {
-  position: relative;
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+.lan-bar {
+  position: relative;
+  display: block;
 }
 .lan-grid {
   position: absolute;
@@ -113,17 +127,35 @@
   top: 0;
   bottom: 0;
   width: 1px;
-  background: var(--border);
+  background: var(--bg);
+  opacity: 0.55;
 }
 .lan-grid i.now {
   width: 2px;
   background: var(--steel);
-  z-index: 2;
+  opacity: 1;
+}
+.lan-ends {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.lan-back {
+  appearance: none;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  color: var(--steel-text);
+  font: inherit;
+  cursor: pointer;
 }
 .lan-lane {
   appearance: none;
-  position: relative;
-  z-index: 1;
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -140,7 +172,6 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding-right: 10px;
   font-size: var(--fs-secondary);
 }
 .lan-n {
@@ -219,6 +250,8 @@
   font-weight: 500;
 }
 .lan-week {
+  flex: none;
+  max-width: 9em;
   text-align: right;
 }
 .lan-big {
@@ -229,7 +262,7 @@
 .lan-dayrow {
   appearance: none;
   display: grid;
-  grid-template-columns: 4.2em 1fr 3.2em;
+  grid-template-columns: 4.2em 1fr 3.6em;
   align-items: center;
   gap: 8px;
   min-height: 32px;
@@ -259,6 +292,33 @@
 }
 .lan-pc {
   text-align: right;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+/* A day's offline time under its share: smaller, and the lanes' muted rose. */
+.lan-off {
+  font-size: 0.85em;
+  color: color-mix(in srgb, var(--danger-text) 70%, var(--text-3));
+}
+.lan-nowrap {
+  white-space: nowrap;
+}
+.lan-daytotal {
+  text-align: right;
+}
+/* An offline gap between two stretches: muted, its word in rose. */
+.lan-gap {
+  color: var(--text-2);
+}
+/* The online rows' word, in the same place, so the day reads as one alternating timeline. */
+.lan-onw {
+  color: color-mix(in srgb, var(--ok-text) 70%, var(--text-3));
+  font-size: var(--fs-micro);
+}
+.lan-gapw {
+  color: color-mix(in srgb, var(--danger-text) 70%, var(--text-3));
+  font-size: var(--fs-micro);
 }
 .lan-dayrow[aria-pressed="true"] .lan-dn {
   color: var(--steel-text);

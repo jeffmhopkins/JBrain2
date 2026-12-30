@@ -23,6 +23,8 @@ const PLACED_MAX = 64;
 
 let bot;
 let task;
+// The way out of the last mine cut short, for leave_mine: { spots, dim }.
+let wayOut;
 let died;
 let area;
 let lastSay;
@@ -32,7 +34,7 @@ const recentBreaks = [];
 // Protected points (§B1 "No griefing"), sent by the backend before each collect. Kept in
 // memory only: after a reload collect waits for the next send rather than trusting a copy.
 // `center` is the spot the loaded set was sent for; outside its window it says nothing.
-const protect = { points: [], pending: [], loaded: false, center: null, pendingCenter: null };
+const protect = { points: [], pending: [], loaded: false, loadedAt: -Infinity, center: null, pendingCenter: null };
 // Per reflex kind: until when a kind that couldn't start (eat with no food) isn't tried.
 const reflexQuietUntil = {};
 // The last hit the bot took from an entity, for the defend reflex: { tick, by }.
@@ -111,6 +113,7 @@ const observe = (b) => {
     held: held?.typeId,
     items: slots(b),
     blocks: notable,
+    home: R.homeOf(placedSpots(b), b.dimension.id),
     ...nearby(b),
   });
 };
@@ -155,15 +158,55 @@ const command = (dimension, line) => {
   }
 };
 
-const followArea = (b) => {
-  const pos = { ...b.location, dim: b.dimension.id };
-  if (!R.areaNeedsMove(area, pos)) return;
-  command(b.dimension, R.areaRemove());
-  if (command(b.dimension, R.areaAdd(pos))) area = pos;
+// A command the game ran, not only parsed: runCommand returns a count of 0 for one it
+// refused, such as a ticking area it won't add.
+const ran = (dimension, line) => {
+  try {
+    return (dimension.runCommand(line)?.successCount ?? 1) > 0;
+  } catch {
+    return false;
+  }
 };
 
+// After a refused add (all ten areas in use), when to try again: not every tick.
+const AREA_RETRY_TICKS = 100;
+let areaRetryAt = 0;
+// A name the game refused: one it holds that the pack lost track of, so the next try
+// takes the other.
+let areaRefused;
+
+const followArea = (b) => {
+  const pos = { ...b.location, dim: b.dimension.id };
+  if (!R.areaNeedsMove(area, pos) || system.currentTick < areaRetryAt) return;
+  let name = R.areaNext(area);
+  if (name === areaRefused && !area) name = R.AREA_NAMES.find((n) => n !== name);
+  if (!ran(b.dimension, R.areaAdd(pos, name))) {
+    areaRefused = name;
+    areaRetryAt = system.currentTick + AREA_RETRY_TICKS;
+    return;
+  }
+  areaRefused = undefined;
+  if (area) command(world.getDimension(area.dim), R.areaRemove(area.name));
+  area = { ...pos, name };
+};
+
+/** Removes the bot's areas: the one it has, or both names when it knows of none (a
+ * fresh pack, where a last run's area may be left). */
+const DIMENSIONS = ["minecraft:overworld", "minecraft:nether", "minecraft:the_end"];
 const dropArea = (b) => {
-  if (b) command(b.dimension, R.areaRemove());
+  if (area) command(world.getDimension(area.dim), R.areaRemove(area.name));
+  else if (b) {
+    // A remove acts in the dimension it runs in, and a last body may have been anywhere.
+    for (const id of DIMENSIONS) {
+      let dim;
+      try {
+        dim = world.getDimension(id);
+      } catch {
+        continue;
+      }
+      for (const name of R.AREA_NAMES) command(dim, R.areaRemove(name));
+    }
+  }
   area = undefined;
 };
 
@@ -191,21 +234,82 @@ const lookAhead = (b, to) => {
   const read = (col) => R.aheadOf((dy) => b.dimension.getBlock({ x: col.x, y: y + dy, z: col.z })?.typeId);
   const ahead = R.aheadAll(R.sweptColumns(pos, to).map(read));
   const under = b.dimension.getBlock({ x: Math.floor(to.x), y: Math.floor(to.y) - 1, z: Math.floor(to.z) })?.typeId;
-  return { ahead, targetHazard: R.isHazard(under) };
+  const here = read({ x: Math.floor(pos.x), z: Math.floor(pos.z) });
+  return { ahead, targetHazard: R.isHazard(under), deepHere: Boolean(here.deep) };
+};
+
+/** Why the bot may not dig `loc` to climb, or null if it may: B1a's rules for any break
+ * (natural, unprotected, inside the window the points were sent for, and a tool that gets
+ * its drop) and climbRefusal's. */
+const climbBlocked = (b, loc) => {
+  const id = b.dimension.getBlock(loc)?.typeId;
+  const near = R.FACES.map(([dx, dy, dz]) => b.dimension.getBlock({ x: loc.x + dx, y: loc.y + dy, z: loc.z + dz }));
+  // A waterlogged block (a slab, a fence, a leaf) holds water under its own name.
+  const around = near.map((n) => (n?.isWaterlogged ? "minecraft:water" : n?.typeId));
+  const why = R.climbRefusal(id, around);
+  if (why) return why;
+  const spot = { ...loc, dim: b.dimension.id };
+  if (!protect.loaded || !R.inWindow(protect.center, spot)) return "the protected points don't cover it";
+  if (R.isProtected(spot, protectedPoints(b))) return "it is near a protected point";
+  const tool = R.bestTool(String(id).replace(/^minecraft:/, ""), slots(b));
+  return tool.missing ? `needs a ${tool.missing}` : null;
+};
+
+/** A climb at the face ahead (or, `down`, off the canopy underfoot): its blocks, every
+ * one checked before the first is dug, or null when there is no face to step onto or any
+ * of them may not be dug. */
+const climbStart = (b, to, tick, down = false) => {
+  const idAt = (x, y, z) => b.dimension.getBlock({ x, y, z })?.typeId;
+  const plan = down ? R.descendPlan(b.location, idAt) : R.climbPlan(b.location, to, idAt);
+  if (!plan) return null;
+  for (const loc of plan.blocks) {
+    if (!R.passable(b.dimension.getBlock(loc)?.typeId) && climbBlocked(b, loc)) return null;
+  }
+  return { blocks: plan.blocks, start: tick, cur: null, down, flat: Boolean(plan.flat) };
+};
+
+/** One loop of a climb: a block being dug that is now open was taken; then the first
+ * block still in the way (sand or gravel may have fallen back in) is checked again and
+ * dug, and the climb is "done" once none is. */
+const climbStep = (b, c, tick) => {
+  if (tick - c.start > R.CLIMB_TICKS) return "fail";
+  if (c.cur) {
+    const now = b.dimension.getBlock(c.cur)?.typeId;
+    // Still the block it began on: the dig goes on, for as long as any natural block takes
+    // with its tool. Past that it was dug and the same kind fell back in (gravel on
+    // gravel), so it is checked and dug again. Another kind is a new block at once.
+    if (now === c.curId && tick - c.since < R.REDIG_TICKS) return null;
+    if (now !== c.curId) tookBlock(b, c.cur, tick);
+    c.cur = null;
+  }
+  const loc = c.blocks.find((l) => !R.passable(b.dimension.getBlock(l)?.typeId));
+  if (!loc) return "done";
+  if (climbBlocked(b, loc)) return "fail";
+  const id = b.dimension.getBlock(loc)?.typeId;
+  toHotbar(b, R.bestTool(String(id).replace(/^minecraft:/, ""), slots(b)).slot ?? -1);
+  b.lookAtBlock?.(loc);
+  b.breakBlock(loc);
+  c.cur = loc;
+  c.curId = id;
+  c.since = tick;
+  return null;
 };
 
 /** A trip as hops of at most HOP_MAX blocks: each hop's height is found, and a partial or
  * stalled hop is tried again bent to each side (DETOUR_TURNS), then, with `direct`, walked
  * straight at with no pathing, then shorter. A hop that failed every heading at `tries`
  * lengths is stuck. */
-const walker = (target, arrived, tries = R.HOP_TRIES, turns = R.DETOUR_TURNS, direct = true) => {
-  const s = { len: R.HOP_MAX, tries: 0, turn: 0, hop: null, last: false, move: null };
+const walker = (target, arrived, tries = R.HOP_TRIES, turns = R.DETOUR_TURNS, direct = true, climb = false) => {
+  const s = { len: R.HOP_MAX, tries: 0, turn: 0, hop: null, last: false, move: null, climb: null, climbs: 0 };
   // The direct move is the heading after the last turn.
   const headings = turns.length + (direct ? 1 : 0);
   const fail = (b) => {
     b.stopMoving();
+    if (s.climb) b.stopBreakingBlock?.();
     s.hop = null;
     s.move = null;
+    s.climb = null;
+    s.climbs = 0;
     // The hop onto the target's own column isn't bent: a detour from a block or two short
     // "arrives" at once and would start the straight try over, until the deadline.
     s.turn = s.last && s.turn < turns.length ? turns.length : s.turn + 1;
@@ -222,9 +326,23 @@ const walker = (target, arrived, tries = R.HOP_TRIES, turns = R.DETOUR_TURNS, di
     s.last = last;
     return { x: col.x, y, z: col.z };
   };
+  // On a canopy every way off is a fall: dig the leaf underfoot and drop a level.
+  const goDown = (b, tick) => {
+    const down = climb && s.climbs < R.CLIMBS_MAX ? climbStart(b, s.hop.to, tick, true) : null;
+    if (!down) return false;
+    b.stopMoving();
+    s.climbs += 1;
+    s.climb = down;
+    return true;
+  };
   const startDirect = (b, pos, tick) => {
     const to = plan(b, pos, 0);
     const first = R.directStep(R.directStart(to, pos, tick), { pos, tick, inWater: false, ...lookAhead(b, to) });
+    if (first.act === "fail" && first.why === "drop") {
+      s.hop = R.walkStart(to, pos, tick);
+      s.move = R.directStart(to, pos, tick);
+      if (goDown(b, tick)) return null;
+    }
     if (first.act === "fail") return fail(b);
     b.moveToLocation(to, { faceTarget: true });
     s.hop = R.walkStart(to, pos, tick);
@@ -243,11 +361,34 @@ const walker = (target, arrived, tries = R.HOP_TRIES, turns = R.DETOUR_TURNS, di
       s.hop = R.walkStart(to, pos, tick);
       return null;
     }
+    if (s.climb) {
+      const r = climbStep(b, s.climb, tick);
+      if (r === "fail") return fail(b);
+      if (r === "done") {
+        const up = !s.climb.down && !s.climb.flat;
+        s.climb = null;
+        if (up) b.jump();
+        b.moveToLocation(s.hop.to, { faceTarget: true });
+        // The digging was no stall: the hop and the move count progress from here.
+        s.hop = R.walkStart(s.hop.to, pos, tick);
+        s.move = R.directStart(s.hop.to, pos, tick);
+      }
+      return null;
+    }
     if (s.move) {
       const d = R.directStep(s.move, { pos, tick, inWater: Boolean(b.isInWater), ...lookAhead(b, s.hop.to) });
+      if (d.act === "fail" && d.why === "drop" && goDown(b, tick)) return null;
       if (d.act === "fail") return fail(b);
       s.move = d.walk;
       if (d.act === "jump") b.jump();
+      if (d.act === "climb") {
+        const plan = climb && s.climbs < R.CLIMBS_MAX ? climbStart(b, s.hop.to, tick) : null;
+        if (!plan) return fail(b);
+        b.stopMoving();
+        s.climbs += 1;
+        s.climb = plan;
+        return null;
+      }
     }
     const { walk, outcome } = R.walkStep(s.hop, pos, tick);
     s.hop = walk;
@@ -257,17 +398,291 @@ const walker = (target, arrived, tries = R.HOP_TRIES, turns = R.DETOUR_TURNS, di
       // from there): another hop would be zero blocks long, so it is a failed try.
       if (s.last) return fail(b);
       if (s.move) b.stopMoving();
-      Object.assign(s, { hop: null, move: null, tries: 0, turn: 0, len: R.HOP_MAX });
+      Object.assign(s, { hop: null, move: null, tries: 0, turn: 0, len: R.HOP_MAX, climbs: 0 });
       return null;
     }
     return outcome === "stuck" ? fail(b) : null;
   };
 };
 
+// ---- strip_mine (§B1c) -----------------------------------------------------------------
+
+/** Why a strip mine stops before digging `loc`, or null: B1a's protected points and
+ * window, the mine's own block rules, and a tool that gets the block's drop. */
+const mineBlocked = (b, loc) => {
+  // A new set half sent: home, rather than dig against points about to be replaced.
+  if (!protect.loaded) return "the protected points are being replaced";
+  const id = b.dimension.getBlock(loc)?.typeId;
+  const near = R.FACES.map(([dx, dy, dz]) => b.dimension.getBlock({ x: loc.x + dx, y: loc.y + dy, z: loc.z + dz }));
+  const around = near.map((n) => (n?.isWaterlogged ? "minecraft:water" : n?.typeId));
+  const why = R.mineRefusal(id, around);
+  if (why) return why;
+  const spot = { ...loc, dim: b.dimension.id };
+  if (!R.inWindow(protect.center, spot)) return "the next block is past the area the protected points cover";
+  if (R.isProtected(spot, protectedPoints(b))) return "the next block is near a protected point";
+  const tool = R.bestTool(String(id).replace(/^minecraft:/, ""), slots(b));
+  return tool.missing ? `needs a ${tool.missing}` : null;
+};
+
+const stripMineTask = (q, b, tick) =>
+  mineTask(b, tick, "strip_mine", (origin) => ({
+    moves: R.stripPlan(origin, { dir: q.dir, down: q.down, length: q.length, branchEvery: q.branch_every, branchLen: q.branch_len }),
+  }));
+
+/** Digs to one block it was told of (an ore a look or a mine saw, §B2b): stairs and a
+ * tunnel to it, as strip_mine digs and with its rules, then back up the same way. */
+const mineToTask = (q, b, tick) =>
+  mineTask(b, tick, "mine_to", (origin) => {
+    const why = R.mineToRefusal(origin, q.to);
+    if (why) return { refuse: why };
+    const moves = R.mineToPlan(origin, q.to);
+    return moves ? { moves } : { refuse: "no safe way to dig to that block from here" };
+  });
+
+/** A dig along planned moves from a start column by the bot, and back: strip_mine's and
+ * mine_to's one body. `planOf(origin)` answers { moves } or { refuse }. */
+const mineTask = (b, tick, kind, planOf) => {
+  if (!protect.loaded || tick - protect.loadedAt > R.PROTECT_FRESH_TICKS) {
+    return { refuse: "the protected points weren't sent for this mine" };
+  }
+  // The block the bot stands on, which over an edge needn't be the one under its middle:
+  // the stair is planned from that column, and the bot steps to its middle first.
+  const p = b.location;
+  const y = Math.floor(p.y + 0.01);
+  const cols = [[0, 0], [-R.SWEEP_SIDE, 0], [R.SWEEP_SIDE, 0], [0, -R.SWEEP_SIDE], [0, R.SWEEP_SIDE], [-R.SWEEP_SIDE, -R.SWEEP_SIDE], [R.SWEEP_SIDE, -R.SWEEP_SIDE], [-R.SWEEP_SIDE, R.SWEEP_SIDE], [R.SWEEP_SIDE, R.SWEEP_SIDE]]
+    .map(([dx, dz]) => ({ x: Math.floor(p.x + dx), y, z: Math.floor(p.z + dz) }));
+  const origin = cols.find((c) => {
+    const id = b.dimension.getBlock({ ...c, y: y - 1 })?.typeId;
+    return !R.passable(id) && !R.isHazard(id);
+  });
+  if (!origin) return { refuse: "stand on solid ground to start a mine" };
+  const plan = planOf(origin);
+  if (plan.refuse) return plan;
+  const { moves } = plan;
+  const deadline = tick + R.stripTicks(moves);
+  const before = counts(b);
+  // i: the move being made; cur/curId/since: the block being dug; home: the way back.
+  const s = { i: 0, phase: "center", cur: null, curId: null, since: tick, broken: 0, ores: new Map(), stop: null, home: null, homeBy: 0, j: 0, moveAt: tick, filled: false, redigs: 0 };
+  const idAt = (l) => b.dimension.getBlock(l)?.typeId;
+  const noteOres = (l) => {
+    for (const [dx, dy, dz] of R.FACES) {
+      const o = { x: l.x + dx, y: l.y + dy, z: l.z + dz };
+      const id = idAt(o);
+      if (R.isOre(id) && s.ores.size < R.ORES_REPORTED) s.ores.set(`${o.x},${o.y},${o.z}`, { block: String(id).replace(/^minecraft:/, ""), at: o });
+    }
+  };
+  const result = (b, status, outcome) => {
+    const after = counts(b);
+    const picked = {};
+    for (const [k, n] of after) {
+      const got = n - (before.get(k) ?? 0);
+      if (got > 0 && Object.keys(picked).length < 8) picked[k.replace(/^minecraft:/, "")] = got;
+    }
+    // The block is gone once its spot is open, even if the step into it was cut short.
+    const last = moves.at(-1)?.to;
+    const reached = kind === "mine_to" ? { reached: s.i >= moves.length || (last && R.passable(idAt(last))) } : {};
+    // Ended on its own: back at the start, or stuck where a retrace is stuck again.
+    wayOut = undefined;
+    return [status, { outcome, broken: s.broken, ores: [...s.ores.values()], picked, at: at(b), ...reached }];
+  };
+  const homePath = () => {
+    const home = R.stripHome(origin, moves, s.i);
+    // Cut off mid-step, the bot may already be down in the next spot: back to the last
+    // one it stood on first, or the way home starts two corners up.
+    if (s.phase === "step") home.unshift(s.i > 0 ? moves[s.i - 1].to : origin);
+    return home;
+  };
+  const goHome = (b, tick, why) => {
+    s.stop = why;
+    s.home = homePath();
+    s.homeBy = tick + R.homeTicks(s.home.length + 1);
+    s.j = 0;
+    s.phase = "home";
+    s.moveAt = tick;
+    if (s.cur) b.stopBreakingBlock?.();
+    s.cur = null;
+  };
+  // A step to stand at `to`: walked at straight, jumped up when it is higher.
+  const stepTo = (b, to, tick) => {
+    const p = b.location;
+    const there = Math.abs(p.x - (to.x + 0.5)) < 0.4 && Math.abs(p.z - (to.z + 0.5)) < 0.4 && Math.abs(p.y - to.y) < 0.6;
+    if (there) return "there";
+    if (tick - s.moveAt > R.STRIP_MOVE_TICKS) return "stuck";
+    b.moveToLocation({ x: to.x + 0.5, y: to.y, z: to.z + 0.5 }, { faceTarget: true });
+    if (to.y > Math.floor(p.y) && tick - s.moveAt > R.JUMP_STALL_TICKS / 2) b.jump();
+    return null;
+  };
+  const steps = {
+    center(b, tick) {
+      const r = stepTo(b, origin, tick);
+      if (r === "stuck") return result(b, "failed", "couldn't stand in the middle of the start");
+      if (r === "there") Object.assign(s, { phase: "dig", moveAt: tick });
+      return null;
+    },
+    dig(b, tick) {
+      const m = moves[s.i];
+      if (!m) {
+        goHome(b, tick, "finished");
+        return null;
+      }
+      if (s.cur) {
+        const now = idAt(s.cur);
+        // Gravel refills a dug block with its own kind: after REDIG_TICKS it is dug again,
+        // as a climb does, a few times a move at most.
+        const refill = now === s.curId && R.falls(now) && tick - s.since >= R.REDIG_TICKS;
+        if (now === s.curId && !refill && tick - s.since < R.BREAK_MAX_TICKS) return null;
+        if (now === s.curId && (!refill || s.redigs >= R.REDIGS_MAX)) {
+          goHome(b, tick, refill ? "gravel kept falling in" : "a block wouldn't break");
+          return null;
+        }
+        if (refill) s.redigs += 1;
+        s.broken += 1;
+        tookBlock(b, s.cur, tick);
+        s.cur = null;
+      }
+      if (inventory(b)?.emptySlotsCount === 0) {
+        goHome(b, tick, "inventory full");
+        return null;
+      }
+      const next = m.dig.find((l) => !R.passable(idAt(l)));
+      if (next) {
+        // Over the bot's own head (a stair up's head room), sand or gravel on top would
+        // fall onto it once this block is gone.
+        const here = s.i > 0 ? moves[s.i - 1].to : origin;
+        if (next.x === here.x && next.z === here.z && next.y > here.y && R.falls(idAt({ ...next, y: next.y + 1 }))) {
+          goHome(b, tick, "sand or gravel is over the head room");
+          return null;
+        }
+        const why = mineBlocked(b, next);
+        if (why) {
+          goHome(b, tick, why);
+          return null;
+        }
+        const id = idAt(next);
+        if (R.isOre(id) && s.ores.size < R.ORES_REPORTED) s.ores.set(`${next.x},${next.y},${next.z}`, { block: String(id).replace(/^minecraft:/, ""), at: next });
+        toHotbar(b, R.bestTool(String(id).replace(/^minecraft:/, ""), slots(b)).slot ?? -1);
+        b.lookAtBlock?.(next);
+        b.breakBlock(next);
+        Object.assign(s, { cur: next, curId: id, since: tick });
+        return null;
+      }
+      // Cleared: never step onto open air, a fluid or a hazard under the spot. A one-block
+      // gap (the ground sloping away at the start) is filled once with a plain block.
+      const under = { x: m.to.x, y: m.to.y - 1, z: m.to.z };
+      const floor = idAt(under);
+      if (R.passable(floor) || R.isHazard(floor)) {
+        const fill = slots(b).find((it) => R.FILL.has(it.typeId.replace(/^minecraft:/, "")));
+        const spot = { ...under, dim: b.dimension.id };
+        const mayFill = R.inWindow(protect.center, spot) && !R.isProtected(spot, protectedPoints(b));
+        if (!s.filled && fill && mayFill && R.fillable(floor, idAt({ ...under, y: under.y - 1 }))) {
+          s.filled = true;
+          toHotbar(b, fill.slot);
+          b.useItemInSlotOnBlock(b.selectedSlotIndex, { ...under, y: under.y - 1 }, Direction.Up);
+          return null;
+        }
+        goHome(b, tick, "a cave or a drop is under the next spot");
+        return null;
+      }
+      Object.assign(s, { phase: "step", moveAt: tick, filled: false, redigs: 0 });
+      return null;
+    },
+    step(b, tick) {
+      const r = stepTo(b, moves[s.i].to, tick);
+      if (r === "stuck") {
+        goHome(b, tick, "couldn't step into the dug spot");
+        return null;
+      }
+      if (r === "there") {
+        noteOres(moves[s.i].to);
+        noteOres({ ...moves[s.i].to, y: moves[s.i].to.y + 1 });
+        b.stopMoving();
+        s.i += 1;
+        s.phase = "dig";
+      }
+      return null;
+    },
+    home(b, tick) {
+      const to = s.home[s.j];
+      if (!to) {
+        b.stopMoving();
+        return result(b, "done", s.stop);
+      }
+      const r = stepTo(b, to, tick);
+      if (r === "stuck") return result(b, "failed", `stuck on the way back (${s.stop})`);
+      if (r === "there") {
+        s.j += 1;
+        s.moveAt = tick;
+      }
+      return null;
+    },
+  };
+  return {
+    kind,
+    step(b, tick) {
+      // Out of time digging: still walk home, on the way home's own allowance.
+      if (s.phase === "home" && tick >= s.homeBy) return result(b, "failed", `out of time on the way back (${s.stop})`);
+      if (s.phase !== "home" && tick >= deadline) {
+        goHome(b, tick, "out of time");
+        return null;
+      }
+      return steps[s.phase](b, tick);
+    },
+    cancel(b) {
+      b.stopBreakingBlock?.();
+      b.stopMoving();
+    },
+    // Cut short underground (a reflex, a stop): its way out is kept for leave_mine, as a
+    // walk can't climb the stair (the box, 2026-12-30: stuck three times at y 46).
+    cut(b) {
+      const spots = s.phase === "home" ? s.home.slice(s.j) : s.phase === "center" ? [] : homePath();
+      wayOut = spots.length ? { spots, dim: b.dimension.id } : undefined;
+      return { broken: s.broken, ...(wayOut ? { way_out: true } : {}) };
+    },
+  };
+};
+
+/** leave_mine: walks a cut-short mine's way out, from the spot on it nearest the bot. */
+const leaveMineTask = (b, tick) => {
+  const way = wayOut;
+  if (!way || way.dim !== b.dimension.id) return { fail: "no mine to leave: none was cut short" };
+  const spots = way.spots.slice(R.wayOutFrom(way.spots, b.location));
+  const deadline = tick + R.homeTicks(spots.length + 1);
+  let j = 0;
+  let moveAt = tick;
+  return {
+    kind: "leave_mine",
+    step(b, tick) {
+      const to = spots[j];
+      if (!to) {
+        b.stopMoving();
+        wayOut = undefined;
+        return ["done", { outcome: "out", at: at(b) }];
+      }
+      if (tick >= deadline) return ["failed", { outcome: "out of time on the way out", at: at(b) }];
+      const p = b.location;
+      if (Math.abs(p.x - (to.x + 0.5)) < 0.4 && Math.abs(p.z - (to.z + 0.5)) < 0.4 && Math.abs(p.y - to.y) < 0.6) {
+        j += 1;
+        moveAt = tick;
+        return null;
+      }
+      if (tick - moveAt > R.STRIP_MOVE_TICKS) return ["failed", { outcome: "stuck on the way out", at: at(b) }];
+      b.moveToLocation({ x: to.x + 0.5, y: to.y, z: to.z + 0.5 }, { faceTarget: true });
+      if (to.y > Math.floor(p.y) && tick - moveAt > R.JUMP_STALL_TICKS / 2) b.jump();
+      return null;
+    },
+    cancel(b) {
+      b.stopMoving();
+    },
+  };
+};
+
 const goToTask = (q, b, tick) => {
   const target = q.to;
   const deadline = tick + R.goToTicks(b.location, target);
-  const step = walker(target, (pos) => R.dist(pos, target) <= R.ARRIVE_BLOCKS);
+  // Only with points sent for this trip: the backend sends them just before a go_to, and
+  // an older set may lack a bed or a place saved since. A reflex's walk never digs.
+  const fresh = protect.loaded && tick - protect.loadedAt <= R.PROTECT_FRESH_TICKS;
+  const step = walker(target, (pos) => R.dist(pos, target) <= R.ARRIVE_BLOCKS, R.HOP_TRIES, R.DETOUR_TURNS, true, fresh);
   return {
     kind: "go_to",
     step(b, tick) {
@@ -297,6 +712,13 @@ const protectedPoints = (b) => {
     }
   }
   return [...protect.points, ...live];
+};
+
+/** A block the bot broke: its drop is looked for, and one it placed is no longer its own. */
+const tookBlock = (b, loc, tick) => {
+  recentBreaks.push({ loc: { ...loc }, tick });
+  const mine = R.parsePlaced(world.getDynamicProperty(BOT_PLACED));
+  if (R.placedAt(mine, loc, b.dimension.id)) savePlaced(R.withoutSpot(mine, loc, b.dimension.id));
 };
 
 const toHotbar = (b, slot) => {
@@ -384,10 +806,7 @@ const collectTask = (q, b, tick) => {
     break(b, tick) {
       if (R.isAir(b.dimension.getBlock(s.target)?.typeId)) {
         s.broken += 1;
-        recentBreaks.push({ loc: { ...s.target }, tick });
-        // A block it placed and took back is no longer its own.
-        const mine = R.parsePlaced(world.getDynamicProperty(BOT_PLACED));
-        if (R.placedAt(mine, s.target, b.dimension.id)) savePlaced(R.withoutSpot(mine, s.target, b.dimension.id));
+        tookBlock(b, s.target, tick);
         Object.assign(s, { phase: "pickup", since: tick, chasing: null });
       } else if (tick - s.since > R.BREAK_MAX_TICKS) {
         b.stopBreakingBlock?.();
@@ -465,6 +884,33 @@ const takeItems = (inv, id, n) => {
   }
 };
 
+/** One craft into the inventory: true when all of it fit (the rest is dropped). */
+const give = (b, inv, plan) => {
+  for (const [id, n] of plan.take) takeItems(inv, id, n);
+  const [item, n] = plan.give;
+  const rest = inv.addItem(new ItemStack(R.full(item), n));
+  if (rest) b.dimension.spawnItem(rest, b.location);
+  return !rest;
+};
+
+/** A wooden sword for a bot with no weapon, made at a crafting table from what it carries.
+ * On the box an unarmed bot could only run from every zombie that hit it, the zombie
+ * followed, and it died three times in one night; armed, the defend reflex fights back.
+ * Never from `keep` (what a craft just made, which the goal asked for). Answers what it
+ * made, or undefined. */
+const armIfBare = (b, keep) => {
+  if (R.bestWeapon(slots(b)) || !near(b, ["crafting_table"], R.TABLE_REACH)) return undefined;
+  const inv = inventory(b);
+  // Room for what the chain makes on the way, so no step runs on planks that were dropped.
+  if (inv.size - slots(b).length < 2) return undefined;
+  const have = counts(b);
+  if (keep) have.set(keep[0], Math.max(0, (have.get(keep[0]) ?? 0) - keep[1]));
+  const plans = R.armPlan(have);
+  if (!plans) return undefined;
+  for (const p of plans) if (!give(b, inv, p)) return undefined;
+  return "wooden_sword";
+};
+
 const craft = (q, b) => {
   const plan = R.planCraft(q.item, q.count, counts(b));
   if (plan.unknown) return ["failed", { why: `no recipe for ${plan.unknown}` }];
@@ -475,12 +921,10 @@ const craft = (q, b) => {
   if (plan.grid === 3 && !near(b, ["crafting_table"], R.TABLE_REACH)) {
     return ["failed", { why: `${plan.item} needs a crafting table within ${R.TABLE_REACH} blocks`, item: plan.item }];
   }
-  const inv = inventory(b);
-  for (const [id, n] of plan.take) takeItems(inv, id, n);
+  give(b, inventory(b), plan);
   const [item, n] = plan.give;
-  const rest = inv.addItem(new ItemStack(R.full(item), n));
-  if (rest) b.dimension.spawnItem(rest, b.location);
-  return ["done", { item, made: n, crafts: plan.crafts }];
+  const armed = armIfBare(b, plan.give);
+  return ["done", { item, made: n, crafts: plan.crafts, ...(armed ? { armed } : {}) }];
 };
 
 const savePlaced = (entries) => world.setDynamicProperty(BOT_PLACED, JSON.stringify(entries.slice(-PLACED_MAX)));
@@ -514,6 +958,21 @@ const placeCheck = (b, spot) => {
   return touch ? { fail: touch } : null;
 };
 
+/** A bed's head goes on the next block the bot faces: it gets the same checks. */
+const bedHeadCheck = (b, spot) => {
+  const f = R.facing(b.getViewDirection());
+  return placeCheck(b, { x: spot.x + f.dx, y: spot.y, z: spot.z + f.dz });
+};
+
+/** A chest beside another pairs with it, and that one may be a player's: never there. */
+const chestBesideCheck = (b, spot) => {
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const id = b.dimension.getBlock({ x: spot.x + dx, y: spot.y, z: spot.z + dz })?.typeId;
+    if (R.isChest(id)) return { fail: "a chest there would join the one beside it" };
+  }
+  return null;
+};
+
 const placeTask = (q, b) => {
   const refusal = R.placeRefusal(q.block);
   if (refusal) return { refuse: refusal };
@@ -525,21 +984,32 @@ const placeTask = (q, b) => {
   // "Ahead" falls back to the bot's sides and back: the first spot that passes wins, and
   // when none does, the answer is the first spot's reason.
   let first;
-  let spot;
-  let below;
+  const tries = [];
   for (const s of where.spots) {
-    const why = placeCheck(b, s);
-    if (!why) {
-      spot = s;
-      below = { x: s.x, y: s.y - 1, z: s.z };
-      break;
+    const why = placeCheck(b, s) ?? (R.isBed(q.block) ? bedHeadCheck(b, s) : null) ?? (R.isChest(q.block) ? chestBesideCheck(b, s) : null);
+    if (why) {
+      first ??= why;
+      continue;
     }
-    first ??= why;
+    // Onto the block below; where the spot holds ground cover, onto the cover first, as a
+    // player clicking leaf litter replaces it. On the box a crafting table aimed at the
+    // block under a forest-floor spot was used and never appeared.
+    const below = { x: s.x, y: s.y - 1, z: s.z };
+    // Not snow: only a single layer is replaced, and a deeper one would take the block on top.
+    const cover = b.dimension.getBlock(s)?.typeId;
+    if (R.isCover(cover) && !/snow_layer$/.test(cover)) tries.push({ spot: s, on: s });
+    tries.push({ spot: s, on: below });
   }
-  if (!spot) return first;
+  if (!tries.length) return first;
   toHotbar(b, slot.slot);
-  const used = b.useItemInSlotOnBlock(b.selectedSlotIndex, below, Direction.Up);
+  let i = 0;
+  let used = false;
   let waited = false;
+  const use = () => {
+    used = b.useItemInSlotOnBlock(b.selectedSlotIndex, tries[i].on, Direction.Up) || used;
+    waited = false;
+  };
+  use();
   return {
     kind: "place",
     step(b) {
@@ -547,11 +1017,37 @@ const placeTask = (q, b) => {
         waited = true;
         return null;
       }
+      const { spot } = tries[i];
       const got = b.dimension.getBlock(spot)?.typeId;
-      if (R.isOpen(got)) return ["failed", { why: used ? "the game didn't place it" : "the game refused the placement", at: spot }];
+      if (R.isOpen(got)) {
+        if (i + 1 < tries.length) {
+          i += 1;
+          use();
+          return null;
+        }
+        const under = b.dimension.getBlock({ x: spot.x, y: spot.y - 1, z: spot.z })?.typeId?.replace(/^minecraft:/, "");
+        const why = used ? "the game didn't place it" : "the game refused the placement";
+        const tried = new Set(tries.map((t) => `${t.spot.x},${t.spot.y},${t.spot.z}`)).size;
+        return ["failed", { why, at: spot, tried, ...(under ? { under } : {}) }];
+      }
       const dim = b.dimension.id;
       savePlaced([...R.withoutSpot(placedSpots(b), spot, dim), R.placedEntry(spot, dim, got)]);
-      return ["done", { placed: got.replace(/^minecraft:/, ""), at: spot }];
+      const placed = got.replace(/^minecraft:/, "");
+      const armed = placed === "crafting_table" ? armIfBare(b) : undefined;
+      // A bed it placed is its home: respawn there, as a player who slept in it would.
+      // Until it sleeps the game's spawn is the world's, and on the box (2026-12-30) a
+      // bot that died 200 blocks from home walked back at night and died twice more.
+      let spawn;
+      if (R.isBed(placed)) {
+        try {
+          const at = b.location;
+          b.setSpawnPoint({ x: Math.floor(at.x), y: Math.floor(at.y), z: Math.floor(at.z), dimension: b.dimension });
+          spawn = true;
+        } catch {
+          spawn = false;
+        }
+      }
+      return ["done", { placed, at: spot, ...(armed ? { armed } : {}), ...(spawn === undefined ? {} : { spawn }) }];
     },
   };
 };
@@ -602,14 +1098,18 @@ const FURNACES = ["furnace", "lit_furnace"];
 
 /** The nearest furnace within reach that the bot placed itself: the only container it
  * opens (§B1 "No griefing"). */
-const ownFurnace = (b) => {
+const ownFurnace = (b) => ownBlock(b, FURNACES, R.isFurnace);
+
+/** The nearest block of these ids within reach that the bot placed itself, on the record
+ * and still that kind of block. */
+const ownBlock = (b, ids, is) => {
   const p = b.location;
   const r = R.TABLE_REACH;
   const from = { x: Math.floor(p.x) - r, y: Math.floor(p.y) - r, z: Math.floor(p.z) - r };
   const to = { x: Math.floor(p.x) + r, y: Math.floor(p.y) + r, z: Math.floor(p.z) + r };
   let hits = [];
   try {
-    hits = [...b.dimension.getBlocks(new BlockVolume(from, to), { includeTypes: FURNACES.map(R.full) }, true).getBlockLocationIterator()];
+    hits = [...b.dimension.getBlocks(new BlockVolume(from, to), { includeTypes: ids.map(R.full) }, true).getBlockLocationIterator()];
   } catch {
     return undefined;
   }
@@ -618,9 +1118,132 @@ const ownFurnace = (b) => {
   return hits
     .filter((h) => {
       const e = R.placedAt(mine, h, dim);
-      return e && R.isFurnace(e[4]) && R.isFurnace(b.dimension.getBlock(h)?.typeId);
+      return e && is(e[4]) && is(b.dimension.getBlock(h)?.typeId);
     })
     .sort((a, c) => R.dist(p, a) - R.dist(p, c))[0];
+};
+
+// ---- the bot's own chests and bed (B2b) ---------------------------------------------
+
+const ownChest = (b) => {
+  const loc = ownBlock(b, ["chest"], R.isChest);
+  if (!loc) return { fail: `needs a chest it placed within ${R.TABLE_REACH} blocks` };
+  let box;
+  try {
+    box = b.dimension.getBlock(loc)?.getComponent?.("minecraft:inventory")?.container;
+  } catch {
+    box = undefined;
+  }
+  if (!box) return { fail: "the chest's container can't be reached from a script on this server" };
+  // Paired with a chest beside it, the container is both halves, and the other may be a
+  // player's: the bot opens only a single chest of its own.
+  if (box.size !== R.CHEST_SLOTS) return { fail: "its chest is joined to another chest; it opens only a single chest of its own" };
+  return { loc, box };
+};
+
+const tally = (into, id, n) => {
+  const k = id.replace(/^minecraft:/, "");
+  into[k] = (into[k] ?? 0) + n;
+};
+
+/** Everything it can of the slots into its chest. Moved and left by id. */
+const deposit = (q, b) => {
+  const chest = ownChest(b);
+  if (chest.fail) return ["failed", { why: chest.fail }];
+  const inv = inventory(b);
+  const moved = {};
+  const left = {};
+  for (const slot of R.depositSlots(slots(b), q.items)) {
+    const it = inv.getItem(slot);
+    if (!it) continue;
+    const rest = chest.box.addItem(it);
+    inv.setItem(slot, rest);
+    tally(moved, it.typeId, it.amount - (rest?.amount ?? 0));
+    if (rest) tally(left, rest.typeId, rest.amount);
+  }
+  for (const k of Object.keys(moved)) if (!moved[k]) delete moved[k];
+  if (!Object.keys(moved).length) {
+    return ["failed", { why: Object.keys(left).length ? "the chest is full" : "nothing to put away", at: chest.loc }];
+  }
+  return ["done", { moved, ...(Object.keys(left).length ? { left } : {}), at: chest.loc }];
+};
+
+/** Up to `count` of an item from its chest. */
+const withdraw = (q, b) => {
+  const chest = ownChest(b);
+  if (chest.fail) return ["failed", { why: chest.fail }];
+  const want = R.full(q.item);
+  const inv = inventory(b);
+  let got = 0;
+  for (let i = 0; i < chest.box.size && got < q.count; i++) {
+    const it = chest.box.getItem(i);
+    if (!it || it.typeId !== want) continue;
+    const k = Math.min(q.count - got, it.amount);
+    // A clone: a stack's enchantments, wear and contents come with it.
+    const part = it.clone();
+    part.amount = k;
+    const rest = inv.addItem(part);
+    const took = k - (rest?.amount ?? 0);
+    if (it.amount > took) {
+      it.amount -= took;
+      chest.box.setItem(i, it);
+    } else {
+      chest.box.setItem(i, undefined);
+    }
+    got += took;
+    if (rest) break;
+  }
+  if (!got) return ["failed", { why: `no ${q.item} in the chest, or no room for it`, item: q.item, at: chest.loc }];
+  return ["done", { item: q.item, count: got, at: chest.loc }];
+};
+
+const hostileNear = (b, d) => {
+  try {
+    return b.dimension
+      .getEntities({ location: b.location, maxDistance: d })
+      .some((e) => e.id !== b.id && R.HOSTILE.has(e.typeId.replace(/^minecraft:/, "")));
+  } catch {
+    return false;
+  }
+};
+
+/** Lie down in its own bed and wait: the night passes (alone, or when every player
+ * sleeps), or it stays in bed for the players still up. Box check 2026-12-30: a
+ * SimulatedPlayer's bed use put it to sleep and, alone, skipped the night. */
+const sleepTask = (b, tick) => {
+  const bed = ownBlock(b, ["bed"], R.isBed);
+  if (!bed) return { fail: `needs a bed it placed within ${R.TABLE_REACH} blocks` };
+  if (hostileNear(b, R.SLEEP_HOSTILE_NEAR)) return { fail: `a hostile mob is within ${R.SLEEP_HOSTILE_NEAR} blocks` };
+  b.interactWithBlock(bed, Direction.Up);
+  const from = world.getTimeOfDay();
+  let lay = false;
+  const wake = (b) => {
+    // Moving a sleeper gets it out of bed, so no later walk starts from a bed.
+    if (b.isSleeping) b.teleport(b.location);
+  };
+  return {
+    kind: "sleep",
+    step(b, now) {
+      const sleeping = Boolean(b.isSleeping);
+      if (sleeping) lay = true;
+      if (!lay && now - tick >= R.SLEEP_START_TICKS) {
+        return ["failed", { why: "the game didn't let it sleep: only at night or in a storm, and close to the bed", at: bed }];
+      }
+      if (lay && !sleeping) {
+        const skipped = R.nightSkipped(from, world.getTimeOfDay(), now - tick);
+        if (skipped) return ["done", { outcome: "slept", skipped, at: bed }];
+        return ["failed", { why: "woken before the night passed", skipped, at: bed }];
+      }
+      if (lay && now - tick >= R.SLEEP_WAIT_TICKS) {
+        wake(b);
+        return ["failed", { why: "the night goes on: players still up", skipped: false, at: bed }];
+      }
+      return null;
+    },
+    cancel(b) {
+      wake(b);
+    },
+  };
 };
 
 const furnaceContainer = (b, loc) => {
@@ -800,6 +1423,103 @@ const attackTask = (q, b, tick) => {
   return fightTask(b, target, tick);
 };
 
+const has = (e, c) => {
+  try {
+    return Boolean(e.getComponent?.(c));
+  } catch {
+    return false;
+  }
+};
+const sheepFacts = (e) => ({
+  typeId: e.typeId,
+  nameTag: e.nameTag,
+  tamed: tamed(e),
+  sheared: has(e, "minecraft:is_sheared"),
+  baby: has(e, "minecraft:is_baby"),
+});
+const woolHeld = (b) => slots(b).reduce((n, it) => n + (R.isWool(it.typeId) ? it.amount : 0), 0);
+
+/** Item entities near a spot, as [entity, typeId]: nothing on the ground is read wrong. */
+const itemsNear = (b, spot, reach) => {
+  try {
+    return b.dimension
+      .getEntities({ type: "minecraft:item", location: spot, maxDistance: reach })
+      .map((e) => [e, e.getComponent("minecraft:item")?.itemStack?.typeId]);
+  } catch {
+    return [];
+  }
+};
+
+/** Shears the nearest sheep the bot may (§B2b): never one near a protected point (a
+ * player's pen by their bed or place), walks to it, uses shears on it, then walks over the
+ * wool that fell from it, never what already lay there. It never hits it. */
+const shearTask = (b, tick) => {
+  const shears = slots(b).find((it) => it.typeId === "minecraft:shears");
+  if (!shears) return { fail: "needs shears" };
+  if (!protect.loaded) return { refuse: "protected points aren't loaded yet" };
+  let found = [];
+  try {
+    found = b.dimension.getEntities({ type: "minecraft:sheep", location: b.location, maxDistance: R.SHEAR_RANGE });
+  } catch {
+    found = [];
+  }
+  const free = (e) => {
+    const l = { x: Math.floor(e.location.x), y: Math.floor(e.location.y), z: Math.floor(e.location.z), dim: b.dimension.id };
+    // The points as they are now: a new set may land while the bot walks.
+    return protect.loaded && R.inWindow(protect.center, l) && !R.isProtected(l, protectedPoints(b));
+  };
+  const [sheep] = found
+    .filter((e) => alive(e) && !R.shearRefusal(sheepFacts(e)) && free(e))
+    .sort((a, c) => R.dist(b.location, a.location) - R.dist(b.location, c.location));
+  if (!sheep) return { fail: `no sheep the bot may shear within ${R.SHEAR_RANGE} blocks` };
+  const before = woolHeld(b);
+  const s = { nav: -Infinity, shornAt: undefined, spot: undefined, lying: new Set() };
+  const sheared = () => ["done", { outcome: "sheared", count: Math.max(0, woolHeld(b) - before) }];
+  return {
+    kind: "shear",
+    step(b, now) {
+      if (s.shornAt !== undefined) {
+        // Only wool that wasn't lying there before the shear: the sheep's own.
+        const wool = itemsNear(b, s.spot, R.SHEAR_DROP_REACH)
+          .filter(([e, id]) => R.isWool(id) && !s.lying.has(e.id))
+          .sort((a, c) => R.dist(b.location, a[0].location) - R.dist(b.location, c[0].location));
+        if (!wool.length || now - s.shornAt >= R.SHEAR_PICKUP_TICKS) return sheared();
+        if (now - s.nav >= R.RENAV_TICKS) {
+          const l = wool[0][0].location;
+          b.navigateToLocation({ x: l.x, y: l.y, z: l.z });
+          s.nav = now;
+        }
+        return null;
+      }
+      if (now - tick >= R.SHEAR_TICKS) return ["failed", { outcome: "timeout", at: at(b) }];
+      if (!sheep.isValid || !alive(sheep)) return ["failed", { outcome: "the sheep went away" }];
+      const why = R.shearRefusal(sheepFacts(sheep));
+      if (why) return ["failed", { outcome: why }];
+      // A sheep can wander into a pen while the bot walks after it.
+      if (!free(sheep)) return ["failed", { outcome: "the sheep went near a protected point" }];
+      if (R.dist(b.location, sheep.location) > R.SHEAR_REACH) {
+        if (now - s.nav >= R.RENAV_TICKS) {
+          chase(b, sheep);
+          s.nav = now;
+        }
+        return null;
+      }
+      b.stopMoving();
+      const slot = slots(b).find((it) => it.typeId === "minecraft:shears");
+      if (!slot) return ["failed", { outcome: "its shears are gone" }];
+      toHotbar(b, slot.slot);
+      b.lookAtEntity(sheep);
+      const spot = sheep.location;
+      s.lying = new Set(itemsNear(b, spot, R.SHEAR_DROP_REACH).map(([e]) => e.id));
+      // The game's own answer: true is this shear, never one a player made meanwhile.
+      if (!b.interactWithEntity(sheep)) return ["failed", { outcome: "the game didn't shear it" }];
+      s.shornAt = now;
+      s.spot = spot;
+      return null;
+    },
+  };
+};
+
 /** A real player by name: never the bot, which BDS lists among the players too. */
 const playerNamed = (b, name) =>
   world.getAllPlayers().find((p) => p.id !== b.id && p.isValid !== false && p.name.toLowerCase() === name.toLowerCase());
@@ -848,7 +1568,8 @@ const interrupt = (b, why, extra = {}) => {
   b.stopMoving();
   t.cancel?.(b);
   task = undefined;
-  if (t.id) reply(t.id, "failed", { why, ...extra, obs: observe(b) });
+  const cut = t.cut?.(b) ?? {};
+  if (t.id) reply(t.id, "failed", { why, ...extra, ...cut, obs: observe(b) });
 };
 
 const reflexes = (b, tick) => {
@@ -933,10 +1654,7 @@ const loop = () => {
         if (t.id) reply(t.id, "failed", { why: "the bot is gone" });
       }
       // A body gone some other way (killed off, a reload) leaves no area loaded for it.
-      if (area) {
-        command(world.getDimension(area.dim), R.areaRemove());
-        area = undefined;
-      }
+      if (area) dropArea();
       return;
     }
     if (died) return;
@@ -1011,9 +1729,22 @@ const start = (q, made) => {
 const verbs = {
   go_to: (q, b, tick) => start(q, goToTask(q, b, tick)),
   collect: (q, b, tick) => start(q, collectTask(q, b, tick)),
+  strip_mine: (q, b, tick) => start(q, stripMineTask(q, b, tick)),
+  mine_to: (q, b, tick) => start(q, mineToTask(q, b, tick)),
+  leave_mine: (q, b, tick) => start(q, leaveMineTask(b, tick)),
   place: (q, b) => start(q, placeTask(q, b)),
   eat: (q, b, tick) => start(q, eatTask(b, tick)),
   smelt: (q, b, tick) => start(q, smeltTask(q, b, tick)),
+  sleep: (q, b, tick) => start(q, sleepTask(b, tick)),
+  shear: (q, b, tick) => start(q, shearTask(b, tick)),
+  deposit(q, b) {
+    const [status, fields] = deposit(q, b);
+    reply(q.id, status, { ...fields, obs: observe(b) });
+  },
+  withdraw(q, b) {
+    const [status, fields] = withdraw(q, b);
+    reply(q.id, status, { ...fields, obs: observe(b) });
+  },
   attack: (q, b, tick) => start(q, attackTask(q, b, tick)),
   follow: (q, b, tick) => start(q, followTask(q, b, tick)),
   craft(q, b) {
@@ -1031,12 +1762,100 @@ const verbs = {
     b.respawn();
     const where = died;
     died = undefined;
+    // Back at its bed: a way out of where it died leads nowhere.
+    wayOut = undefined;
     const restored = restoreInventory(b);
     reply(q.id, "done", { died_at: where, restored, obs: observe(b) });
   },
 };
 
+// ---- look (§B3) -------------------------------------------------------------------------
+// The one look being read: a few layers a tick, beside whatever verb is running.
+let looking;
+
+const lookStep = () => {
+  const l = looking;
+  if (!l) return;
+  try {
+    const b = live();
+    if (!b) {
+      looking = undefined;
+      return reply(l.q.id, "failed", { why: "no bot" });
+    }
+    const [x0, y0, z0] = l.box.o;
+    const [sx, sy, sz] = l.box.s;
+    const total = sx * sy * sz;
+    const end = Math.min(total, l.ids.length + R.LOOK_READS_PER_TICK);
+    for (let i = l.ids.length; i < end; i++) {
+      const x = x0 + (i % sx);
+      const z = z0 + (Math.floor(i / sx) % sz);
+      const y = y0 + Math.floor(i / (sx * sz));
+      let id;
+      try {
+        id = b.dimension.getBlock({ x, y, z })?.typeId;
+      } catch {
+        // Unloaded or past the build height: drawn as air.
+      }
+      l.ids.push(String(id ?? "minecraft:air").replace(/^minecraft:/, ""));
+    }
+    if (l.ids.length < total) return system.runTimeout(lookStep, 1);
+    looking = undefined;
+    sendView(b, l);
+  } catch (e) {
+    looking = undefined;
+    reply(l.q.id, "failed", { why: String(e?.message ?? e).slice(0, 200) });
+  }
+};
+
+// What is in the box besides blocks, by kind and place only: never a name or a name tag.
+const inBox = (box, p) =>
+  [0, 1, 2].every((k) => {
+    const v = Math.floor([p.x, p.y, p.z][k]);
+    return v >= box.o[k] && v < box.o[k] + box.s[k];
+  });
+const viewEntities = (b, box) => {
+  const out = [];
+  const round = (p) => ({ x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, z: Math.round(p.z * 10) / 10 });
+  for (const e of b.dimension.getEntities({ location: b.location, maxDistance: 64 })) {
+    if (out.length >= R.VIEW_ENTITIES_MAX) break;
+    if (e.id === b.id || ["minecraft:item", "minecraft:xp_orb", "minecraft:player"].includes(e.typeId)) continue;
+    if (inBox(box, e.location)) out.push({ k: e.typeId.replace(/^minecraft:/, ""), ...round(e.location) });
+  }
+  for (const p of world.getAllPlayers()) {
+    if (out.length >= R.VIEW_ENTITIES_MAX) break;
+    if (p.id !== b.id && p.dimension?.id === b.dimension.id && inBox(box, p.location)) out.push({ k: "player", ...round(p.location) });
+  }
+  return out;
+};
+
+const sendView = (b, l) => {
+  const { p, r } = R.encodeRuns(l.ids);
+  const d = b.getViewDirection();
+  const at = b.location;
+  const view = {
+    o: l.box.o,
+    s: l.box.s,
+    p,
+    r,
+    bot: { x: at.x, y: at.y, z: at.z, d: [d.x, d.y, d.z] },
+    ents: viewEntities(b, l.box),
+    t: world.getTimeOfDay(),
+  };
+  const parts = R.viewParts(JSON.stringify(view));
+  if (!parts) return reply(l.q.id, "refused", { why: "too varied: a smaller look fits" });
+  parts.forEach((data, part) => emit({ ev: "view", id: l.q.id, part, of: parts.length, data }));
+  reply(l.q.id, "done", { count: parts.length });
+};
+
 const ops = {
+  look(q) {
+    const b = live();
+    if (!b) return reply(q.id, "failed", { why: "no bot" });
+    if (looking) return reply(q.id, "refused", { why: "a look is already being read" });
+    looking = { q, box: R.lookBox(b.location, b.getViewDirection(), q), ids: [] };
+    reply(q.id, "running", { verb: "look" });
+    system.runTimeout(lookStep, 1);
+  },
   spawn(q) {
     if (live()) return reply(q.id, "failed", { why: "already spawned" });
     // A script /reload drops the handle but may leave the old body standing: found by
@@ -1051,8 +1870,12 @@ const ops = {
     // and spawn-point hooks). Dynamic properties are per pack, so it can't read ours.
     system.sendScriptEvent?.("jb:botbody", JSON.stringify({ entity: bot.id }));
     const restored = restoreInventory(bot);
+    // A last body's areas may be left (a reload, a crash): cleared now, and the new one
+    // added a tick on, as the game won't add a name it removes in the same tick.
     area = undefined;
-    followArea(bot);
+    dropArea(bot);
+    areaRetryAt = system.currentTick + 1;
+    wayOut = undefined;
     const fields = { entity: bot.id, at: where, restored };
     if (left) fields.removed = left;
     reply(q.id, "done", fields);
@@ -1098,6 +1921,7 @@ const ops = {
       protect.points = protect.pending;
       protect.center = protect.pendingCenter;
       protect.loaded = true;
+      protect.loadedAt = system.currentTick;
     }
     reply(q.id, "done", { protected: protect.pending.length, loaded: protect.loaded });
   },

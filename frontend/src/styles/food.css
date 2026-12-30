@@ -185,7 +185,7 @@
   right: 0;
   bottom: 0;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   padding: 8px 12px calc(24px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--border);
   background: color-mix(in srgb, var(--surface) 80%, transparent);
@@ -413,6 +413,46 @@
   height: 100%;
   object-fit: cover;
   display: block;
+}
+/* What was left (F9): the before and after pictures side by side, each captioned. */
+.food-after,
+.food-after-add {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.food-after-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  gap: 8px;
+}
+.food-after-shot {
+  margin: 0;
+  position: relative;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--surface-2);
+  aspect-ratio: 4 / 3;
+}
+.food-after-shot img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.food-after-shot figcaption {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: var(--fs-micro);
+  color: var(--text);
+  background: color-mix(in srgb, var(--surface) 80%, transparent);
+}
+.food-big small.food-served {
+  margin-left: 8px;
+  color: var(--text-3);
 }
 .food-type-favs {
   display: flex;
@@ -652,6 +692,12 @@
 .photo-camera-still {
   position: absolute;
   inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.photo-camera-still canvas {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -1097,8 +1143,8 @@
   color: var(--text-2);
 }
 
-/* The shortcut's landing: the camera button pulses until tapped, since a browser opens the
-   picker only inside a tap. */
+/* The shortcut's landing: Add pulses until tapped, since a browser opens the picker only inside a
+   tap. */
 .food-fab-cue {
   border-color: var(--steel);
   animation: food-cue 1.6s ease-out infinite;
@@ -2435,6 +2481,10 @@ button.food-est-note {
 .fw-none {
   opacity: 0.55;
 }
+/* A weigh-in from before the day shown: there, but not the day's own. */
+.fw-old .fw-v {
+  color: var(--text-2);
+}
 .fw-u {
   font-size: var(--fs-micro);
   color: var(--text-3);
@@ -2576,19 +2626,6 @@ button.food-est-note {
 }
 .fm-waiting .fm-nm small {
   color: var(--warn-text);
-}
-/* Where the page can't open a camera of its own: the phone's camera or its photos, one tap. */
-.food-pick {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.food-pick-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 48px;
 }
 /* A chosen photo logged now: its own time, one tap away. */
 .food-est-when-use {

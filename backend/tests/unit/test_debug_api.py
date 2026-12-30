@@ -24,12 +24,12 @@ from jbrain.auth import service as auth_service
 from jbrain.config import Settings
 from jbrain.llm import local_catalog
 from jbrain.llm.errors import LlmError
-from jbrain.llm.local_catalog import GUFO_FLASH_NEXT_ID
 from jbrain.llm.types import LlmResult, LlmTurn, LlmUsage, ToolCall, ToolResultMessage
 from jbrain.main import create_app
 from jbrain.owner_tunnel import keys as owner_keys
 from jbrain.storage import FsOwnerKeyFiles
 from jbrain.web.fetch import WebFetcher
+from tests.alt_gufo import FLASH_ID
 from tests.unit.fakes import FakeAuthRepo, FakeLocalGateway, FakeSettingsStore
 
 _DB = "postgresql+asyncpg://nobody@localhost:1/none"
@@ -186,6 +186,19 @@ class _FakeSupervisor:
                     "errors": ["du helper: exit 1 (partial): denied"],
                 },
             )
+        if url == "/disk/devices":
+            return _FakeResp(
+                200,
+                "",
+                json_body={
+                    "drives": [{"name": "nvme1n1", "in_use": False, "partitions": []}],
+                    "mapped": [],
+                    "udev_read": True,
+                    "errors": [],
+                },
+            )
+        if url == "/sensors":
+            return _FakeResp(200, "", json_body={"chips": [], "thermal_zones": []})
         if url == "/box-health":
             return _FakeResp(
                 200,
@@ -1057,7 +1070,7 @@ def test_a_pooled_models_slots_and_window_are_fixed_on_the_debug_twin() -> None:
     """The debug twin shares the owner route's rules: a Gufo model's session count and
     window are fixed, so a change is refused with the same 409 reason and its own count
     is a no-op."""
-    flash = GUFO_FLASH_NEXT_ID
+    flash = FLASH_ID
     app = create_app(_settings(local_llm_enabled=True, local_models=[flash]))
     local_catalog.set_installed([flash])
     repo = FakeAuthRepo()
@@ -1458,6 +1471,19 @@ def test_box_health_is_proxied_with_the_supervisor_token(
     assert sup.headers["Authorization"].startswith("Bearer ")
 
 
+def test_host_sensors_are_proxied_with_the_supervisor_token(
+    debug_client: tuple[TestClient, str],
+) -> None:
+    client, key = debug_client
+    assert client.get("/api/debug/host/sensors").status_code == 401
+    resp = client.get("/api/debug/host/sensors", headers=_auth(key))
+    assert resp.status_code == 200
+    assert resp.json() == {"chips": [], "thermal_zones": []}
+    sup = _state(client).supervisor_client
+    assert sup.calls[-1][0] == "/sensors"
+    assert sup.headers["Authorization"].startswith("Bearer ")
+
+
 def test_host_requires_the_debug_token(debug_client: tuple[TestClient, str]) -> None:
     client, _ = debug_client
     assert client.get("/api/debug/host").status_code == 401
@@ -1546,6 +1572,19 @@ def test_disk_requires_the_debug_token(debug_client: tuple[TestClient, str]) -> 
     client, _ = debug_client
     assert client.get("/api/debug/disk").status_code == 401
     assert ("/disk", {}) not in _state(client).supervisor_client.calls
+
+
+def test_disk_devices_passes_the_supervisor_drive_list(
+    debug_client: tuple[TestClient, str],
+) -> None:
+    client, key = debug_client
+    assert client.get("/api/debug/disk/devices").status_code == 401
+    resp = client.get("/api/debug/disk/devices", headers=_auth(key))
+    assert resp.status_code == 200
+    assert resp.json()["drives"][0] == {"name": "nvme1n1", "in_use": False, "partitions": []}
+    sup = _state(client).supervisor_client
+    assert sup.calls.count(("/disk/devices", {})) == 1
+    assert sup.headers == {"Authorization": "Bearer sek"}
 
 
 def test_disk_cleanup_dry_run_is_the_default(debug_client: tuple[TestClient, str]) -> None:
@@ -1670,8 +1709,8 @@ def test_host_metrics_requires_a_valid_bearer(debug_client: tuple[TestClient, st
 
 
 def test_read_and_switch_routing() -> None:
-    app = create_app(_settings(local_llm_enabled=True, local_models=[GUFO_FLASH_NEXT_ID]))
-    local_catalog.set_installed([GUFO_FLASH_NEXT_ID])
+    app = create_app(_settings(local_llm_enabled=True, local_models=[FLASH_ID]))
+    local_catalog.set_installed([FLASH_ID])
     repo = FakeAuthRepo()
     with TestClient(app) as client:
         app.state.auth_repo = repo
@@ -1682,11 +1721,11 @@ def test_read_and_switch_routing() -> None:
         resp = client.put(
             "/api/debug/llm",
             headers=_auth(key),
-            json={"tasks": {"agent.turn": {"provider": GUFO_FLASH_NEXT_ID}}},
+            json={"tasks": {"agent.turn": {"provider": FLASH_ID}}},
         )
         assert resp.status_code == 200, resp.text
         task = next(t for t in resp.json()["tasks"] if t["id"] == "agent.turn")
-        assert task["provider"] == GUFO_FLASH_NEXT_ID
+        assert task["provider"] == FLASH_ID
 
 
 # --- tool-calling probe -----------------------------------------------------

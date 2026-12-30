@@ -1,10 +1,14 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { type ReactNode, useCallback } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeTopModalLayer, useModalLayerCount } from "../backLayers";
 import type { StartCamera } from "../faceCam";
+import { encodeJpeg, thumbnail } from "../photoEncode";
 import { useBackGesture } from "../useBackGesture";
-import { PhotoCamera, chip, zoomStops } from "./PhotoCamera";
+import { PhotoCamera, type Shot, chip, zoomStops } from "./PhotoCamera";
+
+// The encode is held open by each test, to show what is up before the JPEG is.
+vi.mock("../photoEncode", () => ({ encodeJpeg: vi.fn(), thumbnail: vi.fn(() => "data:thumb") }));
 
 const still = { jpeg: new Blob(["x"], { type: "image/jpeg" }), width: 4, height: 3 };
 
@@ -364,6 +368,163 @@ describe("PhotoCamera", () => {
       // The camera unmounts with its still up: backed out of, or the screen left.
       cleanup();
       expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:still");
+    });
+  });
+
+  describe("from a camera that snaps its frame", () => {
+    beforeEach(() => {
+      vi.mocked(encodeJpeg).mockClear();
+      vi.mocked(thumbnail).mockClear();
+    });
+
+    function snapper() {
+      let encoded: (b: Blob) => void = () => undefined;
+      let failed: (e: Error) => void = () => undefined;
+      vi.mocked(encodeJpeg).mockImplementation(
+        () =>
+          new Promise<Blob>((resolve, reject) => {
+            encoded = resolve;
+            failed = reject;
+          }),
+      );
+      const frame = document.createElement("canvas");
+      const snap = vi.fn(() => frame);
+      const grab = vi.fn();
+      const camera: StartCamera = async () => ({ stream: null, stop: vi.fn(), grab, snap });
+      return {
+        camera,
+        frame,
+        snap,
+        grab,
+        encode: (b: Blob) => act(async () => encoded(b)),
+        fail: () => act(async () => failed(new Error("no"))),
+      };
+    }
+
+    async function tap() {
+      await act(async () => undefined);
+      const video = screen.getByLabelText("Viewfinder") as HTMLVideoElement;
+      vi.spyOn(video, "pause").mockImplementation(() => undefined);
+      vi.spyOn(video, "play").mockResolvedValue(undefined);
+      fireEvent.playing(video);
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Take photo" })));
+      return video;
+    }
+
+    it("shows the frame as the still before its JPEG is made, and hands it on at once", async () => {
+      const c = snapper();
+      const onShot = vi.fn<(s: Shot) => void>();
+      const onPhoto = vi.fn();
+      render(
+        <PhotoCamera
+          camera={c.camera}
+          onPhoto={onPhoto}
+          onShot={onShot}
+          photoMax={1280}
+          onClose={vi.fn()}
+          onPhoneCamera={vi.fn()}
+          review
+        />,
+      );
+      await tap();
+      // The encode hasn't answered, and the still and its check are up already.
+      expect(c.grab).not.toHaveBeenCalled();
+      expect(encodeJpeg).toHaveBeenCalledWith(c.frame, 1280);
+      const still = screen.getByRole("img", { name: "The shot just taken" });
+      expect(still).toContainElement(c.frame);
+      fireEvent.click(screen.getByRole("button", { name: "Use photo" }));
+      expect(onShot).toHaveBeenCalledOnce();
+      const shot = onShot.mock.calls[0]?.[0];
+      expect(shot?.preview).toBe("data:thumb");
+      expect(thumbnail).toHaveBeenCalledWith(c.frame);
+      await c.encode(new Blob(["x"], { type: "image/jpeg" }));
+      const file = await shot?.file;
+      expect(file?.name).toBe("photo.jpg");
+      expect(file?.type).toBe("image/jpeg");
+      expect(onPhoto).not.toHaveBeenCalled();
+    });
+
+    it("snaps once for a double tap on the shutter", async () => {
+      const c = snapper();
+      render(
+        <PhotoCamera
+          camera={c.camera}
+          onPhoto={vi.fn()}
+          onClose={vi.fn()}
+          onPhoneCamera={vi.fn()}
+          review
+        />,
+      );
+      await act(async () => undefined);
+      const video = screen.getByLabelText("Viewfinder") as HTMLVideoElement;
+      vi.spyOn(video, "pause").mockImplementation(() => undefined);
+      fireEvent.playing(video);
+      const shutter = screen.getByRole("button", { name: "Take photo" });
+      await act(async () => {
+        shutter.click();
+        shutter.click();
+      });
+      expect(c.snap).toHaveBeenCalledTimes(1);
+      expect(encodeJpeg).toHaveBeenCalledTimes(1);
+    });
+
+    it("drops the still's canvas on Retake and snaps a fresh one", async () => {
+      const c = snapper();
+      render(
+        <PhotoCamera
+          camera={c.camera}
+          onPhoto={vi.fn()}
+          onClose={vi.fn()}
+          onPhoneCamera={vi.fn()}
+          review
+        />,
+      );
+      const video = await tap();
+      fireEvent.click(screen.getByRole("button", { name: /Retake/ }));
+      expect(c.frame.isConnected).toBe(false);
+      fireEvent.playing(video);
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Take photo" })));
+      expect(c.snap).toHaveBeenCalledTimes(2);
+    });
+
+    it("waits for the JPEG where the screen takes only files, and runs on when it fails", async () => {
+      const c = snapper();
+      const onPhoto = vi.fn();
+      render(
+        <PhotoCamera
+          camera={c.camera}
+          onPhoto={onPhoto}
+          onClose={vi.fn()}
+          onPhoneCamera={vi.fn()}
+        />,
+      );
+      const video = await tap();
+      expect(screen.getByRole("button", { name: "Take photo" })).toBeDisabled();
+      await c.fail();
+      expect(onPhoto).not.toHaveBeenCalled();
+      expect(video.play).toHaveBeenCalled();
+      fireEvent.playing(video);
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Take photo" })));
+      await c.encode(new Blob(["x"], { type: "image/jpeg" }));
+      expect(onPhoto).toHaveBeenCalledOnce();
+    });
+
+    it("runs the viewfinder on when there's no frame to snap", async () => {
+      const c = snapper();
+      c.snap.mockReturnValue(null as unknown as HTMLCanvasElement);
+      render(
+        <PhotoCamera
+          camera={c.camera}
+          onPhoto={vi.fn()}
+          onClose={vi.fn()}
+          onPhoneCamera={vi.fn()}
+          review
+        />,
+      );
+      const video = await tap();
+      expect(video.play).toHaveBeenCalled();
+      expect(screen.queryByRole("button", { name: "Use photo" })).toBeNull();
+      expect(encodeJpeg).not.toHaveBeenCalled();
     });
   });
 });

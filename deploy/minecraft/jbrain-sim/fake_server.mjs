@@ -49,6 +49,15 @@ export class ItemStack {
   getLore() {
     return [...this.lore];
   }
+  // As the game's: everything the stack carries, enchantments and lore included.
+  clone() {
+    const c = new ItemStack(this.typeId, this._amount);
+    Object.assign(c, { nameTag: this.nameTag, lockMode: this.lockMode, keepOnDeath: this.keepOnDeath });
+    c.lore = [...this.lore];
+    c.props = { ...this.props };
+    c.enchants = [...this.enchants];
+    return c;
+  }
   getDynamicProperty(k) {
     return this.props[k];
   }
@@ -210,6 +219,13 @@ export class Dimension {
     this.containers.set(k, f);
     return f;
   }
+  // A chest with its 27 slots.
+  placeChest(loc, size = 27) {
+    this.setBlockAt(loc, "minecraft:chest");
+    const c = new Container(size);
+    this.containers.set(`${loc.x},${loc.y},${loc.z}`, c);
+    return c;
+  }
   cookAll() {
     for (const [k, c] of this.containers) if (this.blocks.get(k)?.endsWith("furnace")) c.cook();
   }
@@ -240,13 +256,31 @@ export class Dimension {
         if (n === "minecraft:item" && e.item) return { itemStack: e.item.clone() };
         if (n === "minecraft:health" && e.health !== undefined) return { currentValue: e.health };
         if (n === "minecraft:tameable" && e.tamed !== undefined) return { isTamed: e.tamed };
+        if (n === "minecraft:is_sheared" && e.sheared) return {};
+        if (n === "minecraft:is_baby" && e.baby) return {};
         return undefined;
       },
       record: e,
     };
   }
+  // Ticking areas as the game keeps them: an add of a name in use, or removed this same
+  // tick, is refused (a count of 0), and at most sim.areasMax are kept.
   runCommand(line) {
     this.commands.push(line);
+    const add = /^tickingarea add circle .* (\S+)$/.exec(line);
+    const remove = /^tickingarea remove (\S+)$/.exec(line);
+    sim.areas ??= new Map();
+    if (add) {
+      const was = sim.areas.get(add[1]);
+      if (was && (was.live || was.removedAt === now)) return { successCount: 0 };
+      if ([...sim.areas.values()].filter((a) => a.live).length >= (sim.areasMax ?? 10)) return { successCount: 0 };
+      sim.areas.set(add[1], { live: true, line });
+    }
+    if (remove) {
+      const was = sim.areas.get(remove[1]);
+      if (!was?.live) return { successCount: 0 };
+      sim.areas.set(remove[1], { live: false, removedAt: now });
+    }
     return { successCount: 1 };
   }
   // The highest block in a column: a set one, else the plain ground at groundY.
@@ -310,7 +344,7 @@ export class Dimension {
   }
   // A stack lying on the ground: an item entity the pack's look-around can find.
   dropItem(item, loc) {
-    this.entities.push({ id: "minecraft:item", loc: { ...loc }, item: item.clone() });
+    this.entities.push({ id: "minecraft:item", loc: { ...loc }, item: item.clone(), uid: `i${entityIds++}` });
   }
 }
 
@@ -360,7 +394,10 @@ export class Player {
     return { ...this.view };
   }
   getSpawnPoint() {
-    return undefined;
+    return this.spawnPoint;
+  }
+  setSpawnPoint(p) {
+    this.spawnPoint = p;
   }
   getDynamicProperty(k) {
     return this.props[k];
@@ -434,6 +471,10 @@ export const sim = {
   logs: [],
   joinTicks: 3,
   timeOfDay: 1000,
+  // Whether a bed's sleeper alone skips the night (the game's playersSleepingPercentage
+  // with nobody else on), and after how many ticks in bed.
+  nightSkips: true,
+  sleepTicks: 40,
   // A furnace cooks one item every 10 s, as the game's does.
   cookTicks: 200,
   overworld: new Dimension(),
@@ -445,6 +486,8 @@ export const sim = {
     rules.keepInventory = false;
     sim.logs.length = 0;
     sim.overworld = new Dimension();
+    sim.areas = new Map();
+    sim.areasMax = 10;
   },
   startup() {
     commands = new Map();

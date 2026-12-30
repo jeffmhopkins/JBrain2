@@ -247,7 +247,15 @@ class RenderBusyError(Exception):
 class NoRoomError(Exception):
     """The render would not fit beside what is resident, or memory fell to the floor mid-render
     and the watchdog stopped it. The message carries the numbers, because "not enough memory"
-    alone is the answer that sends the owner looking for a shell."""
+    alone is the answer that sends the owner looking for a shell.
+
+    `model_id` is set only on an admission refusal for room, the one a caller can act on: with
+    a picture model's weights nearly all of its need, only a smaller model asks for less (a
+    track also asks for less when shorter)."""
+
+    def __init__(self, message: str, *, model_id: str | None = None) -> None:
+        super().__init__(message)
+        self.model_id = model_id
 
 
 @dataclass
@@ -1503,7 +1511,8 @@ class ImageRenderService:
                 f"fills it leaves {max(promised, 0.0):.1f} GB above the {self._floor_gb:.0f} GB "
                 f"floor, and {what} needs about {math.ceil(need)} GB. That memory looks free "
                 "now only because the model hasn't used it yet. The language model was not "
-                "touched."
+                "touched.",
+                model_id=model.id,
             )
         if room < need:
             # Only a track's need depends on what was asked, so only it can say what would fit.
@@ -1514,7 +1523,8 @@ class ImageRenderService:
                 f"Not enough free memory to render beside the loaded language model: "
                 f"{room:.1f} GB free above the {self._floor_gb:.0f} GB floor, and "
                 f"{what} needs about {math.ceil(need)} GB.{shorter} The language model was not "
-                "touched."
+                "touched.",
+                model_id=model.id,
             )
         return RenderStats(model=model.id, free_before_gb=free, min_free_gb=free)
 

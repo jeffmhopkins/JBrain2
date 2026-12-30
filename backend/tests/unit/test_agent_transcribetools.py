@@ -249,3 +249,18 @@ async def test_common_audio_and_video_types_are_accepted(media_type: str) -> Non
         {"source_attachment_id": AUDIO_ID}, CTX
     )
     assert "ok" in out
+
+
+async def test_an_id_with_the_chats_att_tag_is_read() -> None:
+    """find_artifacts and the shelf name an upload `att:<id>`; on the box every transcribe of
+    a song failed because the model passed the id as written there (2026-12-29)."""
+    blobs, repo = FakeBlobs(), FakeAttachments()
+    blobs.data["sha-a"] = b"RIFF audio"
+    repo.add(AUDIO_ID, media_type="audio/wav", sha="sha-a", filename="memo.wav")
+    client = FakeClient(Transcript(text="la la", words=(), duration_ms=500))
+
+    out = await _tool(client, blobs, repo, FakeGateway())(
+        {"source_attachment_id": f"att:{AUDIO_ID}", "show": False}, CTX
+    )
+
+    assert "la la" in out

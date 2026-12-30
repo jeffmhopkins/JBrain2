@@ -130,23 +130,73 @@ export function niceTicks(lo: number, hi: number, count = 3): number[] {
 
 export type Pt = readonly [number, number];
 
-/** A smooth curve through the points (Catmull-Rom as cubic Béziers), so a band of weekly
- *  means reads as a flow rather than a staircase. `join` continues an open path. */
+/** A smooth curve through the points, so a band of weekly means reads as a flow rather than a
+ *  staircase. Each point's tangent is its neighbors' slope over x, and each segment's control
+ *  points sit a third of the way in from its ends, so a curve never runs back past a point however
+ *  unevenly the points are spaced. On even spacing this is the Catmull-Rom curve it always was;
+ *  the plain Catmull-Rom it replaced curled back on itself at both ends of a long gap, as the heart
+ *  line did over an hour without readings (owner, 2026-12-29). `join` continues an open path. */
 export function smoothPath(pts: ReadonlyArray<Pt>, join = false): string {
   if (!pts.length) return "";
   const f = (v: number) => v.toFixed(1);
+  const slope = (a: Pt, b: Pt) => (b[0] === a[0] ? 0 : (b[1] - a[1]) / (b[0] - a[0]));
+  // At an end, half the one-sided slope: the end point counted as its own neighbor, as before.
+  const tangent = (i: number) =>
+    slope((pts[i - 1] ?? pts[i]) as Pt, (pts[i + 1] ?? pts[i]) as Pt) *
+    (i === 0 || i === pts.length - 1 ? 0.5 : 1);
   const [x0, y0] = pts[0] as Pt;
   let d = `${join ? "L" : "M"}${f(x0)},${f(y0)}`;
   for (let i = 0; i < pts.length - 1; i++) {
-    const p0 = (pts[i - 1] ?? pts[i]) as Pt;
     const p1 = pts[i] as Pt;
     const p2 = pts[i + 1] as Pt;
-    const p3 = (pts[i + 2] ?? p2) as Pt;
-    d += `C${f(p1[0] + (p2[0] - p0[0]) / 6)},${f(p1[1] + (p2[1] - p0[1]) / 6)} ${f(
-      p2[0] - (p3[0] - p1[0]) / 6,
-    )},${f(p2[1] - (p3[1] - p1[1]) / 6)} ${f(p2[0])},${f(p2[1])}`;
+    const third = (p2[0] - p1[0]) / 3;
+    d += `C${f(p1[0] + third)},${f(p1[1] + tangent(i) * third)} ${f(p2[0] - third)},${f(
+      p2[1] - tangent(i + 1) * third,
+    )} ${f(p2[0])},${f(p2[1])}`;
   }
   return d;
+}
+
+/** How long a heart line may go without a reading before it breaks: the watch sends one a minute
+ *  while worn, so a longer silence is the watch off the wrist, not a rate to draw across. */
+export const HEART_GAP_MIN = 15;
+
+/** The readings cut into runs at each silence longer than `gap` minutes, each drawn on its own. */
+export function runs<T extends { m: number }>(pts: readonly T[], gap = HEART_GAP_MIN): T[][] {
+  const out: T[][] = [];
+  for (const p of pts) {
+    const run = out.at(-1);
+    const prev = run?.at(-1);
+    if (run && prev && p.m - prev.m <= gap) run.push(p);
+    else out.push([p]);
+  }
+  return out;
+}
+
+/** A broken line and the fill under it, one subpath per run, closed down to `base`: nothing
+ *  bridges a gap, and a lone reading is a dot (the line's round cap). */
+export function runPaths(
+  lines: ReadonlyArray<ReadonlyArray<Pt>>,
+  base: number,
+): {
+  line: string;
+  area: string;
+} {
+  let line = "";
+  let area = "";
+  for (const run of lines) {
+    const first = run[0];
+    const last = run.at(-1);
+    if (!first || !last) continue;
+    if (run.length === 1) {
+      line += `M${first[0].toFixed(1)},${first[1].toFixed(1)}h0.1`;
+      continue;
+    }
+    const d = smoothPath(run);
+    line += d;
+    area += `${d}L${last[0].toFixed(1)},${base}L${first[0].toFixed(1)},${base}Z`;
+  }
+  return { line, area };
 }
 
 /** A closed band between two curves sharing their x positions. */

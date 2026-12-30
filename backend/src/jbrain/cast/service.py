@@ -51,6 +51,9 @@ CLIP_TAIL_S = 10
 #: only when the box quits it if our video is still on (deploy/cast/gate.py MAX_YOUTUBE_S,
 #: migration 0341). A launch's coverage runs for hours.
 YOUTUBE_SECONDS_MAX = 12 * 3600
+#: How long a clip cast to loop plays at most, the sidecar's own ceiling (`gate.MAX_LOOP_S`): a
+#: forgotten song never holds a TV for days.
+LOOP_SECONDS_MAX = 12 * 3600
 #: A camera's live picture has no end of its own; "until I stop" is bounded by the sidecar's
 #: own ceiling (deploy/cast/gate.py MAX_LIVE_S, LAN_CAMERAS_PLAN.md W3d).
 LIVE_SECONDS_MAX = 2 * 3600
@@ -374,16 +377,20 @@ class CastService:
         clip_seconds: float,
         tv_ids: list[str],
         replace: bool = False,
+        loop: bool = False,
     ) -> CastView:
         """A notice with sound or motion (K3): `clip` is the MP4 the TVs play to its end (a file is
         streamed to each TV's sidecar upload from disk), and
-        `poster` the still the record and the Sent list show for it."""
+        `poster` the still the record and the Sent list show for it. `loop` starts it over each
+        time it ends, until it is stopped or `LOOP_SECONDS_MAX` runs out."""
         title = title.strip()
         if not title or len(title.encode()) > TITLE_MAX:
             raise CastRefused("bad_field", field="title", want="1-120 bytes")
         if not tv_ids:
             raise CastRefused("no_tvs")
         seconds = max(SECONDS_MIN, min(CLIP_SECONDS_MAX, math.ceil(clip_seconds) + CLIP_TAIL_S))
+        if loop:
+            seconds = LOOP_SECONDS_MAX
         await self.sweep()
         try:
             png = await asyncio.to_thread(F.take, poster)
@@ -396,7 +403,7 @@ class CastService:
             png,
             seconds,
             tv_ids,
-            lambda tv, name: self.screens.clip(tv, name, clip, seconds, title, replace),
+            lambda tv, name: self.screens.clip(tv, name, clip, seconds, title, replace, loop),
         )
 
     async def youtube(

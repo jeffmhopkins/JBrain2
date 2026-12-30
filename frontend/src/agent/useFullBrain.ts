@@ -428,6 +428,9 @@ export function fromTurn(t: TranscriptTurn): TranscriptMessage {
       ...(tool.ok === null ? {} : { ok: tool.ok }),
       ...(tool.args ? { args: tool.args } : {}),
       ...(tool.summary ? { summary: tool.summary } : {}),
+      // A running tool's progress so far, carried by a live turn's snapshot so a writer's
+      // deltas after the resume offset add onto what streamed before it.
+      ...(tool.progress ? { progress: tool.progress } : {}),
       // `?? []`: a persisted step is normally seeded with `sources: []`, but a server-authored
       // step (e.g. a deepest-run progress tick) may omit it — tolerate that rather than throw,
       // since `t.tools.map` is eager and one bad step would blank the entire transcript on load.
@@ -710,7 +713,9 @@ export interface FullBrain {
   /** Open a session by id (a Tasks run → its session). Records the request, fetches
    * the list if needed, and opens it once loaded — suppressing the mode's auto-open
    * of the latest chat in the meantime so the targeted session isn't clobbered. */
-  requestOpen: (id: string) => void;
+  /** Open a chat by id. `known` is that chat as already read (a notification's tap reads just
+   * the one), so it opens at once rather than after the whole list loads. */
+  requestOpen: (id: string, known?: AgentSession | null) => void;
   /** Open a helper's (or any spawned child's) own chat from inside this one, remembering
    * this chat so back returns to it. */
   openChild: (id: string) => void;
@@ -1053,7 +1058,10 @@ export function useFullBrain(
       if (creatingFor.current !== mode) {
         creatingFor.current = mode;
         void create(newSessionBody(mode))
-          .then(open)
+          // A tap's chat asked for meanwhile wins over the tab's fresh one.
+          .then((made) => {
+            if (pendingOpenRef.current === null) open(made);
+          })
           .catch(() => {})
           .finally(() => {
             if (creatingFor.current === mode) creatingFor.current = null;
@@ -2191,6 +2199,11 @@ export function useFullBrain(
   }
 
   function open(session: AgentSession): void {
+    // Opening another chat drops a targeted open still waiting on the list: the owner moved on,
+    // and the list landing must not take them back.
+    if (pendingOpenRef.current !== null && pendingOpenRef.current !== session.id) {
+      pendingOpenRef.current = null;
+    }
     const switching = session.id !== active?.id;
     setActive(session);
     setPanel("none");
@@ -2209,7 +2222,7 @@ export function useFullBrain(
     });
   }
 
-  function requestOpen(id: string): void {
+  function requestOpen(id: string, known?: AgentSession | null): void {
     pendingOpenRef.current = id;
     // Asking for a DIFFERENT chat blanks the open one at once: while the requested
     // session loads, the surface must not go on showing the conversation the owner just
@@ -2222,6 +2235,9 @@ export function useFullBrain(
       open(found);
       return;
     }
+    // Shown now, and still pending: the fulfill effect swaps in the list's copy once it lands,
+    // and meanwhile the mode's own auto-open can't put the newest chat over it.
+    if (known?.id === id) open(known);
     // Not in the loaded list (or the surface was off screen) — fetch so the fulfill
     // effect can open it. Best-effort: a failed fetch just leaves the request pending.
     listSessions()

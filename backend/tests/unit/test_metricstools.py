@@ -43,6 +43,7 @@ async def test_summarizes_each_metric(monkeypatch: pytest.MonkeyPatch) -> None:
         _point(load_1m=0.5, fan_rpm_max=2000, power_w=12.0, net_rx_bps=8 << 20),
         _point(load_1m=2.0, fan_rpm_max=3000, power_w=28.0, net_rx_bps=100 << 20),
     ]
+    points[0]["cpu_temp_max_c"], points[1]["cpu_temp_max_c"] = 71.0, 58.0
 
     async def fake_history(maker, ctx, *, since, until=None, max_points=300):  # noqa: ANN001, ANN202
         return {"resolution": "raw", "step_seconds": 5, "points": points}
@@ -57,6 +58,8 @@ async def test_summarizes_each_metric(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "Memory used: now 50%" in out
     assert "Fan (hottest): now 3000 rpm, peak 3000 rpm" in out
     assert "APU power: now 28.0 W, peak 28.0 W" in out
+    assert "CPU temp: now 58 °C, peak 71 °C" in out
+    assert "GPU temp" not in out  # no sensor, no line
     # Network + disk throughput report their peak (100 MiB/s down here).
     assert "Network: down peak 100.0 MiB/s, up peak 2.0 MiB/s" in out
     assert "Disk I/O: read peak 30.0 MiB/s, write peak 12.0 MiB/s" in out

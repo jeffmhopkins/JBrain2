@@ -12,6 +12,7 @@ from jbrain.agent.contracts import (
     SubagentUsageEvent,
     TextDelta,
     ToolCallEvent,
+    ToolProgressEvent,
     ToolResultEvent,
     ToolViewEvent,
     UsageEvent,
@@ -157,6 +158,33 @@ def test_render_snapshot_is_the_live_render_without_the_interrupted_coercion() -
     assert snap["reasoning"] == "planning the fan"
     assert snap["tools"][0]["name"] == "deep_research"
     assert snap["tools"][0]["ok"] is None
+
+
+def test_render_snapshot_carries_a_writers_streamed_progress_until_its_result() -> None:
+    # The briefing writer streams its draft and thinking as deltas, so a reloaded PWA that
+    # resumes past them needs what streamed before its offset: the snapshot carries the fold.
+    acc = TranscriptAccumulator()
+    acc.feed(ToolCallEvent(id="c1", name="deep_research", arguments={}))
+
+    def tick(**kw: object) -> None:
+        acc.feed(ToolProgressEvent(tool_call_id="c1", step=3, total=0, **kw))  # type: ignore[arg-type]
+
+    tick(label="Writing", phases=["Gather", "Read", "Write"], reasoning_delta="Let me ")
+    tick(reasoning_delta="think.", preview_delta="## Top")
+    tick(preview_delta=" stories")
+    progress = acc.render_snapshot()["tools"][0]["progress"]
+    assert progress == {
+        "step": 3,
+        "total": 0,
+        "preview": "## Top stories",
+        "reasoning": "Let me think.",
+    }
+    tick(restart=True, preview_delta="## Again")
+    assert acc.render_snapshot()["tools"][0]["progress"]["preview"] == "## Again"
+    # Progress is never persisted, and the result ends it.
+    assert "progress" not in acc._steps["c1"]
+    acc.feed(ToolResultEvent(tool_call_id="c1", ok=True, summary="done"))
+    assert "progress" not in acc.render_snapshot()["tools"][0]
 
 
 def test_render_snapshot_does_not_mutate_the_live_accumulator() -> None:
@@ -423,3 +451,19 @@ def test_meter_snapshot_keeps_the_turn_base_and_each_slot() -> None:
     }
     # The meter is display only: it never lands in the stored turn.
     assert "usage" not in acc.render_snapshot()
+
+
+def test_render_snapshot_carries_only_the_end_of_a_long_think() -> None:
+    from jbrain.agent.transcript_accumulator import SNAPSHOT_THOUGHT
+
+    acc = TranscriptAccumulator()
+    acc.feed(ToolCallEvent(id="c1", name="deep_research", arguments={}))
+    for i in range(3 * SNAPSHOT_THOUGHT // 1024):
+        acc.feed(
+            ToolProgressEvent(
+                tool_call_id="c1", step=3, total=0, reasoning_delta=f"{i:04d}" + "x" * 1020
+            )
+        )
+    shown = acc.render_snapshot()["tools"][0]["progress"]["reasoning"]
+    assert len(shown) == SNAPSHOT_THOUGHT
+    assert shown.endswith("x" * 1020)

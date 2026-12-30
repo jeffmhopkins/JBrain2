@@ -16,13 +16,20 @@ import pytest
 from fastapi.testclient import TestClient
 
 from jbrain import model_calls
-from jbrain.agent import history_replay
+from jbrain.agent import history_replay, turn_feed
 from jbrain.agent.agents import JERV_LIGHT_TOOLS
 from jbrain.agent.attachments import AttachmentInfo
 from jbrain.agent.chat_media import MediaPlan
 from jbrain.agent.clock import _CLOCK_FRAME
 from jbrain.agent.compact_override import CompactOverride
-from jbrain.agent.contracts import EntityRef, NoteSource, ProposalRef, ToolSpec, ViewPayload
+from jbrain.agent.contracts import (
+    EntityRef,
+    NoteSource,
+    ProposalRef,
+    TextDelta,
+    ToolSpec,
+    ViewPayload,
+)
 from jbrain.agent.identity import _ME_FRAME
 from jbrain.agent.loop import ToolOutput
 from jbrain.agent.owner_notes import OwnerInbox
@@ -41,6 +48,7 @@ from jbrain.api.agent import _MAX_CONCURRENT_TURNS, SPOKEN_TURN_BLOCK, _LiveTurn
 from jbrain.auth import service
 from jbrain.coder.runner import CoderRunner, TurnRefused
 from jbrain.config import Settings
+from jbrain.live_hub import Slice
 from jbrain.llm import (
     FakeLlmClient,
     LlmClient,
@@ -52,10 +60,11 @@ from jbrain.llm import (
     gufo_cache,
     local_catalog,
 )
-from jbrain.llm.local_catalog import GUFO_FLASH_NEXT_ID, GUFO_QWEN4_ID
+from jbrain.llm.local_catalog import GUFO_QWEN4_ID
 from jbrain.llm.slot_roles import SlotRole
 from jbrain.main import create_app
 from jbrain.settings_store import CoderSettings
+from tests.alt_gufo import FLASH_ID
 from tests.unit.fakes import FakeAuthRepo, FakeSettingsStore
 
 NOW = datetime(2026, 6, 12, tzinfo=UTC)
@@ -182,8 +191,8 @@ class FakeAgentSessions:
             info = replace(info, future_tasks_listed=listed)
         self._by_id[session_id] = info
 
-    async def list(self, ctx):  # type: ignore[no-untyped-def]
-        return list(self._by_id.values())
+    async def list(self, ctx, only=None):  # type: ignore[no-untyped-def]
+        return [i for i in self._by_id.values() if only is None or i.id == only]
 
     async def get(self, ctx, session_id):  # type: ignore[no-untyped-def]
         return self._by_id.get(session_id)
@@ -805,9 +814,18 @@ class _ScopeSpyClient(FakeLlmClient):
 
 
 def test_a_chat_turns_model_calls_list_under_its_chat(
-    client: TestClient, repo: FakeAuthRepo, sessions_store: FakeAgentSessions
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     login(client, repo)
+
+    async def never_walled(_ref: str) -> bool:
+        return False
+
+    # The app's record here has no database; one that fails walls the turn.
+    monkeypatch.setattr(model_calls, "walled_before", never_walled)
     sessions_store.add(
         AgentSessionInfo("sess-1", "Garden plans", "active", ("general",), (), NOW, NOW)
     )
@@ -843,7 +861,47 @@ def test_a_chat_that_reads_a_firewalled_domain_keeps_its_words_off_box_vitals(
         {"local": spy}, {"agent.turn": ("local", "test-model")}
     )
     assert client.post("/api/chat", json={"session_id": "sess-1", "message": "hi"}).is_success
-    assert [scope.preview for scope in spy.scopes] == [""]
+    assert [(scope.preview, scope.walled) for scope in spy.scopes] == [("", True)]
+
+
+@pytest.mark.parametrize("switch", ["health_stats", "location_access"])
+def test_a_chat_let_read_health_or_location_keeps_its_words_off_box_vitals(
+    client: TestClient, repo: FakeAuthRepo, sessions_store: FakeAgentSessions, switch: str
+) -> None:
+    login(client, repo)
+    chat = AgentSessionInfo("sess-1", "Walks", "active", ("general",), (), NOW, NOW)
+    sessions_store.add(replace(chat, **{switch: True}))
+    spy = _ScopeSpyClient()
+    client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
+        {"local": spy}, {"agent.turn": ("local", "test-model")}
+    )
+    assert client.post("/api/chat", json={"session_id": "sess-1", "message": "hi"}).is_success
+    # Its scopes read only `general`, but its passes read the firewalled domain.
+    assert [(scope.preview, scope.walled) for scope in spy.scopes] == [("", True)]
+
+
+def test_a_chat_an_earlier_walled_turn_spoke_in_stays_off_box_vitals(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("sess-1", "Walks", "active", ("general",), (), NOW, NOW))
+    asked: list[str] = []
+
+    async def walled_before(ref: str) -> bool:
+        asked.append(ref)
+        return True
+
+    monkeypatch.setattr(model_calls, "walled_before", walled_before)
+    spy = _ScopeSpyClient()
+    client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
+        {"local": spy}, {"agent.turn": ("local", "test-model")}
+    )
+    assert client.post("/api/chat", json={"session_id": "sess-1", "message": "hi"}).is_success
+    assert asked == ["chat:sess-1"]
+    assert [(scope.preview, scope.walled) for scope in spy.scopes] == [("", True)]
 
 
 def test_chat_runs_the_turn_on_a_per_conversation_model_pick(
@@ -2626,6 +2684,51 @@ def test_chat_resume_unknown_run_is_404(client: TestClient, repo: FakeAuthRepo) 
     assert client.get("/api/chat/runs/ghost/stream").status_code == 404
 
 
+def _mirror_a_worker_turn(client: TestClient, session_id: str) -> str:
+    """A note's pass as the api hears it off the live hub (agent/turn_feed.py): a header, two
+    words, still running."""
+    run_id = str(uuid.uuid4())
+    head = {"session": session_id, "principal": "owner", "question": ""}
+    text = f": turn {json.dumps(head)}\n\n" + "".join(
+        f"data: {TextDelta(text=w).model_dump_json()}\n\n" for w in ("The note ", "says")
+    )
+    remote = client.app.state.remote_turns  # type: ignore[attr-defined]
+    remote.hear(Slice(turn_feed.key(run_id), 0, 0, text))
+    return run_id
+
+
+def test_a_worker_turn_is_followed_once_its_chat_reads_under_the_caller(
+    client: TestClient, repo: FakeAuthRepo, sessions_store: FakeAgentSessions
+) -> None:
+    login(client, repo)
+    chat = str(uuid.uuid4())
+    sessions_store.add(AgentSessionInfo(chat, "", "active", ("health",), (), NOW, NOW))
+    run_id = _mirror_a_worker_turn(client, chat)
+    live = client.get(f"/api/chat/sessions/{chat}/live-run")
+    assert live.status_code == 200
+    body = live.json()
+    assert (body["run_id"], body["frame_index"]) == (run_id, 2)
+    assert body["snapshot"]["content"] == "The note says"
+    assert body["takes_notes"] is False
+    remote = client.app.state.remote_turns  # type: ignore[attr-defined]
+    remote.get(run_id).finish()
+    resumed = client.get(f"/api/chat/runs/{run_id}/stream?after=1")
+    assert resumed.status_code == 200
+    assert [e["text"] for e in sse_events(resumed.text)] == ["says"]
+
+
+def test_a_worker_turn_in_a_chat_the_caller_cannot_read_is_not_served(
+    client: TestClient, repo: FakeAuthRepo
+) -> None:
+    # NOTIFY carried the turn beneath RLS: a chat the caller's scope does not read (a
+    # firewalled domain without a grant, another principal's) is as if it had no turn.
+    login(client, repo)
+    chat = str(uuid.uuid4())
+    run_id = _mirror_a_worker_turn(client, chat)
+    assert client.get(f"/api/chat/sessions/{chat}/live-run").status_code == 404
+    assert client.get(f"/api/chat/runs/{run_id}/stream").status_code == 404
+
+
 def test_chat_response_carries_the_run_id_header(
     client: TestClient, repo: FakeAuthRepo, sessions_store: FakeAgentSessions
 ) -> None:
@@ -3055,6 +3158,20 @@ def test_create_and_list_sessions(
     listed = client.get("/api/sessions")
     assert listed.status_code == 200
     assert [s["title"] for s in listed.json()] == ["labs"]
+
+
+def test_one_session_reads_as_its_list_row(client: TestClient, repo: FakeAuthRepo) -> None:
+    login(client, repo)
+    sid = client.post("/api/sessions", json={"title": "labs"}).json()["id"]
+    client.post("/api/sessions", json={"title": "other"})
+    one = client.get(f"/api/sessions/{sid}")
+    assert one.status_code == 200
+    assert one.json() == next(s for s in client.get("/api/sessions").json() if s["id"] == sid)
+    assert client.get("/api/sessions/00000000-0000-4000-8000-000000000000").status_code == 404
+
+
+def test_one_session_requires_owner(client: TestClient) -> None:
+    assert client.get("/api/sessions/00000000-0000-4000-8000-000000000000").status_code == 401
 
 
 def test_a_chat_from_the_power_button_sheet_is_marked(
@@ -3503,7 +3620,7 @@ def test_chat_runs_the_selected_agents_prompt_and_only_its_tools(
     assert call["system"] == AGENTS["jerv"].prompt
     assert {t.name for t in call["tools"]} == {"web_search", "web_fetch"}
     # The run carries its version.
-    assert ("sess-j", "agent-jerv-v137") in client.app.state.agent_runlog.started  # type: ignore[attr-defined]
+    assert ("sess-j", "agent-jerv-v139") in client.app.state.agent_runlog.started  # type: ignore[attr-defined]
 
 
 def test_a_builders_session_takes_no_chat_turn(
@@ -5953,7 +6070,7 @@ def test_a_local_follow_up_extends_the_previous_turns_last_prompt(
     fake = FakeLlmClient(turns=_fetching_turns())
     client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
         {"local": fake},
-        {"agent.turn": ("local", GUFO_FLASH_NEXT_ID)},
+        {"agent.turn": ("local", FLASH_ID)},
         pinned=frozenset({"agent.turn"}),
     )
     client.post("/api/chat", json={"session_id": "sess-j", "message": "do they agree?"})
@@ -6023,7 +6140,7 @@ def test_a_follow_up_shows_the_pictures_a_tool_showed_the_last_turn_again(
     )
     client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
         {"local": fake},
-        {"agent.turn": ("local", GUFO_FLASH_NEXT_ID)},
+        {"agent.turn": ("local", FLASH_ID)},
         pinned=frozenset({"agent.turn"}),
     )
     client.post("/api/chat", json={"session_id": "sess-j", "message": "check the video"})
@@ -6092,7 +6209,7 @@ def test_a_follow_up_shows_a_watched_clip_again(
     )
     router = LlmRouter(
         {"local": fake},
-        {"agent.turn": ("local", GUFO_FLASH_NEXT_ID)},
+        {"agent.turn": ("local", FLASH_ID)},
         pinned=frozenset({"agent.turn"}),
     )
 
@@ -6140,7 +6257,7 @@ def test_a_local_turn_sizes_its_compaction_against_its_own_slot(
     fake = FakeLlmClient(turns=[LlmTurn("ok", (), "end_turn", LlmUsage(5, 1))])
     client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
         {"local": fake},
-        {"agent.turn": ("local", GUFO_FLASH_NEXT_ID)},
+        {"agent.turn": ("local", FLASH_ID)},
         pinned=frozenset({"agent.turn"}),
     )
     resp = client.post("/api/chat", json={"session_id": "sess-j", "message": "and the five?"})
@@ -6204,7 +6321,7 @@ def test_presence_and_resume_are_sent_but_never_recorded_or_replayed(
     fake = FakeLlmClient(turns=[LlmTurn("ok", (), "end_turn", LlmUsage(5, 1))])
     client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
         {"local": fake},
-        {"agent.turn": ("local", GUFO_FLASH_NEXT_ID)},
+        {"agent.turn": ("local", FLASH_ID)},
         pinned=frozenset({"agent.turn"}),
     )
     client.post("/api/chat", json={"session_id": "sess-j", "message": "where am I?"})
@@ -6333,7 +6450,7 @@ def test_a_long_plan_block_is_sent_but_not_recorded(
     fake = FakeLlmClient(turns=[LlmTurn("ok", (), "end_turn", LlmUsage(5, 1))])
     client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
         {"local": fake},
-        {"agent.turn": ("local", GUFO_FLASH_NEXT_ID)},
+        {"agent.turn": ("local", FLASH_ID)},
         pinned=frozenset({"agent.turn"}),
     )
     client.post("/api/chat", json={"session_id": "sess-j", "message": "go on"})
@@ -6360,7 +6477,7 @@ def test_a_plan_that_cannot_be_read_says_earlier_copies_do_not_hold(
     fake = FakeLlmClient(turns=[LlmTurn("ok", (), "end_turn", LlmUsage(5, 1))])
     client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
         {"local": fake},
-        {"agent.turn": ("local", GUFO_FLASH_NEXT_ID)},
+        {"agent.turn": ("local", FLASH_ID)},
         pinned=frozenset({"agent.turn"}),
     )
     client.post("/api/chat", json={"session_id": "sess-j", "message": "go on"})
@@ -6551,7 +6668,7 @@ class _ContextSettings(FakeSettingsStore):
     """The three reads the Context sheet makes: the chat's route, the engine, the pool size."""
 
     async def llm_task_overrides(self, ctx):  # type: ignore[no-untyped-def]
-        return {"agent.turn": {"spec": "local:qwen4-35b-a3b-q8e-gufo"}}
+        return {"agent.turn": {"spec": "local:qwen4-35b-a3b-v35-gufo"}}
 
     async def llm_local_engine_effective(self, ctx):  # type: ignore[no-untyped-def]
         return "gufo"
@@ -6582,7 +6699,7 @@ def test_session_context_reads_the_model_and_its_pool(
     app.state.local_gateway = _ContextGateway()  # type: ignore[attr-defined]
     body = client.get("/api/sessions/sess-1/context").json()
     assert body["model"]["engine"] == "Gufo"
-    pool = local_catalog.pool_of("qwen4-35b-a3b-q8e-gufo")
+    pool = local_catalog.pool_of("qwen4-35b-a3b-v35-gufo")
     assert pool is not None and body["pool"]["n_ctx"] == pool.n_ctx
     assert body["pool"]["slots"][0]["used"] == 188_000
     # Compaction levels against the chat slot's cap; a chat with no recorded fill reads 0.
@@ -6609,7 +6726,7 @@ def test_session_context_reads_the_model_and_its_pool(
 
 class _GufoSettings(_ContextSettings):
     async def llm_task_overrides(self, ctx):  # type: ignore[no-untyped-def]
-        return {"agent.turn": {"spec": "local:qwen4-35b-a3b-q8e-gufo"}}
+        return {"agent.turn": {"spec": "local:qwen4-35b-a3b-v35-gufo"}}
 
     async def llm_local_engine_effective(self, ctx):  # type: ignore[no-untyped-def]
         return "gufo"
@@ -6670,7 +6787,7 @@ def test_session_context_lists_every_stream_on_gufo(
     app.state.local_gateway = _GufoGateway()  # type: ignore[attr-defined]
     body = client.get("/api/sessions/sess-1/context").json()
     pool = body["pool"]
-    assert pool["pins_slots"] is False and asked == ["qwen4-35b-a3b-q8e-gufo"]
+    assert pool["pins_slots"] is False and asked == ["qwen4-35b-a3b-v35-gufo"]
     assert [(s["whose"], s["title"]) for s in pool["streams"]] == [
         ("this chat", "Sky"),
         ("helper", "ISS passes"),

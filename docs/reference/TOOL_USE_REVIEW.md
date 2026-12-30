@@ -1,6 +1,6 @@
 # Tool-use review — the nightly read of every agent conversation
 
-> **Status:** Living · **Last verified:** 2026-12-23
+> **Status:** Living · **Last verified:** 2026-12-29
 
 A job on the box's own model that reads every agent conversation for tool-calling mistakes
 (wrong tool, wrong arguments, failed calls retried blindly, loops, needless calls) and writes

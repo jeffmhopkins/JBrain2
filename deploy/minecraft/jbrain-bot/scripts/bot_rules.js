@@ -1,4 +1,4 @@
-// The bot pack's pure rules (docs/plans/MINECRAFT_BOT_PLAN.md §B0, §B1a, §B1b): what a
+// The bot pack's pure rules (docs/plans/MINECRAFT_BOT_PLAN.md §B0, §B1a, §B1b, §B1c): what a
 // `jb:bot` message may say, how a walk is planned and when it ends, which blocks the bot may
 // take and with what, its recipes, smelting and food, what it may attack, its reflexes, and
 // what an observation holds. No
@@ -6,11 +6,35 @@
 
 export const VERBS = new Set([
   "go_to", "collect", "craft", "place", "say", "eat", "respawn", "smelt", "attack", "follow",
+  "strip_mine", "sleep", "deposit", "withdraw", "shear", "mine_to", "leave_mine",
 ]);
-export const OPS = new Set(["spawn", "despawn", "observe", "stop", "protect", ...VERBS]);
+export const OPS = new Set(["spawn", "despawn", "observe", "stop", "protect", "look", ...VERBS]);
 export const BOT_NAME = "JB-Bot";
+export const DEPOSIT_ITEMS_MAX = 16;
+// sleep: refused with a hostile mob this close (as the game refuses a player); the verb
+// waits this long to see the bot lie down, and this long in bed for the night to pass.
+export const SLEEP_HOSTILE_NEAR = 8;
+export const SLEEP_START_TICKS = 2 * 20;
+export const SLEEP_WAIT_TICKS = 10 * 20;
+export const CHEST_SLOTS = 27;
+// shear: a sheep this close is looked for, sheared from this near, and its wool picked up
+// for this long after; the whole verb gives up after SHEAR_TICKS.
+export const SHEAR_RANGE = 16;
+export const SHEAR_REACH = 2.5;
+export const SHEAR_PICKUP_TICKS = 3 * 20;
+export const SHEAR_TICKS = 30 * 20;
+// The wool a shear walks over: only what lies this close to where the sheep stood.
+export const SHEAR_DROP_REACH = 3;
+
+/** Whether the night passed while the bot was in bed: the clock moved further than the
+ * ticks spent there (a skip jumps it to morning), wrapping at a day's 24,000. */
+export const nightSkipped = (from, to, ticks) => (to - from + 24_000) % 24_000 > ticks + 40;
 // The ticking area that keeps the bot's ground loaded (B0 question 4): one, named for it.
 export const AREA_NAME = "jb_bot";
+// The area moves by adding the next before removing the last, under the other name: the
+// game won't add a name it's removing in the same tick, so a remove-then-add of one name
+// left the bot with none (seen on the box, 2026-12-30: no area after a teleport).
+export const AREA_NAMES = [AREA_NAME, "jb_bot_b"];
 export const AREA_CHUNKS = 4;
 // The wrapper issues ids itself; here they only have to be safe to echo back.
 const ID = /^[A-Za-z0-9_-]{1,40}$/;
@@ -215,8 +239,21 @@ export const parseBot = (message) => {
     out.at = raw.at === undefined || raw.at === "ahead" ? "ahead" : point(raw.at, "at");
   }
   if (raw.op === "say") out.text = sayText(raw.text);
+  if (raw.op === "strip_mine") Object.assign(out, stripArgs(raw));
+  if (raw.op === "mine_to") {
+    const to = point(raw.to, "to");
+    out.to = { x: Math.floor(to.x), y: Math.floor(to.y), z: Math.floor(to.z) };
+  }
+  if (raw.op === "look") Object.assign(out, lookArgs(raw));
   if (raw.op === "smelt") Object.assign(out, { item: itemId(raw.item, "item"), count: count(raw.count) });
   if (raw.op === "attack") out.mob = itemId(raw.mob, "mob");
+  if (raw.op === "deposit") {
+    if (raw.items === "all_but_kit") out.items = "all_but_kit";
+    else if (Array.isArray(raw.items) && raw.items.length >= 1 && raw.items.length <= DEPOSIT_ITEMS_MAX) {
+      out.items = raw.items.map((i) => itemId(i, "items"));
+    } else throw new Error(`items is "all_but_kit" or a list of 1 to ${DEPOSIT_ITEMS_MAX} item ids`);
+  }
+  if (raw.op === "withdraw") Object.assign(out, { item: itemId(raw.item, "item"), count: count(raw.count) });
   if (raw.op === "follow") {
     if (typeof raw.player !== "string" || !GAMERTAG.test(raw.player)) throw new Error("player is a gamertag");
     out.player = raw.player;
@@ -229,6 +266,25 @@ export const parseBot = (message) => {
     Object.assign(out, { mode: raw.mode, points: raw.points.map(protectedPoint), done: raw.done === true });
     if (raw.mode === "replace") out.center = protectCenter(raw.center);
   }
+  return out;
+};
+
+const whole = (v, name, lo, hi) => {
+  if (!Number.isInteger(v) || v < lo || v > hi) throw new Error(`${name} is a whole number ${lo} to ${hi}`);
+  return v;
+};
+
+/** A strip mine's shape, inside the caps that keep every dug block in the protected window. */
+export const stripArgs = (raw) => {
+  if (!Object.hasOwn(STRIP_DIRS, raw.dir)) throw new Error("dir is north, south, east or west");
+  const out = {
+    dir: raw.dir,
+    down: whole(raw.down, "down", 0, STRIP_DOWN_MAX),
+    length: whole(raw.length, "length", 1, STRIP_LENGTH_MAX),
+    branch_every: whole(raw.branch_every ?? 0, "branch_every", 0, STRIP_LENGTH_MAX),
+    branch_len: whole(raw.branch_len ?? 0, "branch_len", 0, BRANCH_LEN_MAX),
+  };
+  if (out.branch_every === 1) throw new Error("branch_every is 0 (no branches) or at least 2");
   return out;
 };
 
@@ -285,9 +341,11 @@ export const shorter = (len) => Math.max(2, Math.floor(len / 2));
 const LEAVES = /_leaves$/;
 const AIRS = new Set(["air", "cave_air", "void_air", "light_block", "structure_void"]);
 // Ground cover a placement takes the place of, as the game does for a player. On the box
-// a forest floor was leaf litter wherever the bot stood, so no spot was ever empty.
+// a forest floor was leaf litter wherever the bot stood, so no spot was ever empty. Vines
+// too: they hang in a dark oak forest's every gap, and a walk read them as walls.
 const COVER = new Set([
   "short_grass", "fern", "dead_bush", "leaf_litter", "short_dry_grass", "snow_layer",
+  "vine", "glow_lichen", "hanging_roots",
 ]);
 
 /** The height to stand at in a column: above its topmost block, looking past leaves (a
@@ -331,10 +389,11 @@ const HAZARDS = new Set(["lava", "flowing_lava", "fire", "soul_fire", "magma"]);
 export const isHazard = (id) => HAZARDS.has(bare(id));
 const WATER = /^(flowing_)?water$/;
 // What a body walks through: air, ground cover and water.
-const passable = (id) => AIRS.has(bare(id)) || COVER.has(bare(id)) || WATER.test(bare(id));
+export const passable = (id) => AIRS.has(bare(id)) || COVER.has(bare(id)) || WATER.test(bare(id));
 
 /** One column ahead of a direct move, read as `idAt(dy)` from foot height: { hazard } for
- * lava, fire or magma at the feet, the head or the floor it would land on; else `solid`
+ * lava, fire or magma at the feet, the head or the floor it would land on; `deep` for
+ * water 2 or more deep; else `solid`
  * (the foot block is), `step` (solid with open above: a 1-block step) and `drop`, how far
  * down the floor is, Infinity past DROP_MAX. Water counts as floor. */
 export const aheadOf = (idAt) => {
@@ -342,9 +401,16 @@ export const aheadOf = (idAt) => {
   const head = idAt(1);
   if (isHazard(foot) || isHazard(head)) return { hazard: true };
   if (!passable(foot)) return { solid: true, step: passable(head), drop: 0 };
+  // Open at the feet but not at the head (leaves under a canopy): no body gets through.
+  if (!passable(head)) return { solid: true, step: false, drop: 0 };
+  // A lake level with the shore: water at the feet and under them.
+  if (WATER.test(bare(foot)) && WATER.test(bare(idAt(-1)))) return { solid: false, step: false, drop: 0, deep: true };
   for (let dy = 1; dy <= DROP_MAX + 1; dy++) {
     const id = idAt(-dy);
     if (isHazard(id)) return { hazard: true };
+    // Water over water is too deep to wade: on the box (2026-12-29) a swimmer jumping
+    // every step still sank in a lake and drowned. directStep lets one already in it on.
+    if (WATER.test(bare(id)) && WATER.test(bare(idAt(-dy - 1)))) return { solid: false, step: false, drop: 0, deep: true };
     if (!AIRS.has(bare(id)) && !COVER.has(bare(id))) return { solid: false, step: false, drop: dy - 1 };
   }
   return { solid: false, step: false, drop: Infinity };
@@ -355,7 +421,7 @@ export const aheadOf = (idAt) => {
 export const SWEEP_AHEAD = 2;
 const SWEEP_STEP = 0.5;
 // Half a player's width: a diagonal move clips the columns beside its line.
-const SWEEP_SIDE = 0.3;
+export const SWEEP_SIDE = 0.3;
 
 /** Every block column the body sweeps over the next SWEEP_AHEAD blocks toward `to` (never
  * past it), sampled along the line and half a body to each side, nearest first, the
@@ -386,8 +452,10 @@ export const sweptColumns = (from, to) => {
 export const aheadAll = (columns) => {
   if (columns.some((c) => c.hazard)) return { hazard: true };
   const drop = columns.reduce((m, c) => Math.max(m, c.drop), 0);
-  const step = columns.some((c) => c.step) && !columns.some((c) => c.solid && !c.step);
-  return { step, drop };
+  const wall = columns.some((c) => c.solid && !c.step);
+  const step = columns.some((c) => c.step) && !wall;
+  const deep = columns.some((c) => c.deep);
+  return deep ? { step, wall, drop, deep } : { step, wall, drop };
 };
 
 /** A direct move's state at its start. */
@@ -397,8 +465,11 @@ export const directStart = (to, from, tick) => ({ to, mark: tick, best: flat(fro
  * standing block is a hazard, and whether the body is in water. `act` is "fail" (with
  * `why`), "jump" or "walk"; `walk` is the next state. Arrival and the stall that ends a try
  * are walkStep's, as for any hop. */
-export const directStep = (walk, { pos, tick, ahead, targetHazard, inWater }) => {
+export const directStep = (walk, { pos, tick, ahead, targetHazard, inWater, deepHere = false }) => {
   if (targetHazard || ahead.hazard) return { walk, act: "fail", why: "hazard" };
+  // Into deep water only from deep water (`deepHere`): a swimmer may swim on to the
+  // shore, but one wading at its edge never walks in.
+  if (ahead.deep && !deepHere) return { walk, act: "fail", why: "deep water" };
   if (ahead.drop > DROP_MAX) return { walk, act: "fail", why: "drop" };
   const d = flat(pos, walk.to);
   let w = walk;
@@ -407,9 +478,102 @@ export const directStep = (walk, { pos, tick, ahead, targetHazard, inWater }) =>
   if (inWater) return { walk: w, act: "jump" };
   if (tick - w.mark < JUMP_STALL_TICKS) return { walk: w, act: "walk" };
   if (ahead.step) return { walk: { ...w, mark: tick }, act: "jump" };
-  // At the bottom of a ravine or a hole, with no step to climb: pillaring up is B1c's.
+  // A face of 2 or more blocks: the driver digs a step into it (climbPlan).
+  if (ahead.wall) return { walk: { ...w, mark: tick }, act: "climb" };
+  // At the bottom of a hole with no face to dig into: pillaring up is B1c's.
   if (walk.to.y - pos.y > DROP_MAX) return { walk: w, act: "fail", why: "too deep" };
   return { walk: w, act: "walk" };
+};
+
+// ---- climbing: a step dug into a face ------------------------------------------------
+// On the box (2026-12-29) 3 of 4 straight walks stopped at stone faces of 2 or more
+// blocks. A player gets up one by digging a stair: clear the two blocks above the face's
+// first one, and the headroom over themself for the jump, then step up. One level a climb.
+
+// Climbs in one hop (16 blocks): a face taller than this is no hill to stair up.
+export const CLIMBS_MAX = 8;
+// One climb's digging, all three blocks and any sand or gravel that falls in.
+export const CLIMB_TICKS = 30 * TPS;
+// How recently the protected points must have landed for a go_to to climb: the backend
+// sends them just before the verb.
+export const PROTECT_FRESH_TICKS = 10 * TPS;
+// Longer than any natural block takes to dig with the tool for it (deepslate with a
+// wooden pickaxe, about 4.5 s): a block unchanged past this fell back in, the same kind.
+export const REDIG_TICKS = 6 * TPS;
+// Blocks that fall when what holds them up is dug.
+const GRAVITY = /(^|_)(sand|gravel|concrete_powder)$|anvil|pointed_dripstone|scaffolding/;
+export const falls = (id) => GRAVITY.test(bare(id));
+// Water by another name: plants that only grow in it, and its current.
+const WET = /^(flowing_)?water$|kelp|seagrass|bubble_column|sea_pickle/;
+
+/** Where a step is dug, from foot position `pos` toward `to`: `col`, the next column
+ * along the heading's larger axis, and the blocks to clear in order (the headroom over
+ * the bot, then the column's two above its foot block). Null when that column's foot
+ * block is open, so there is no face to step onto. `idAt(x, y, z)` reads a block. */
+export const climbPlan = (pos, to, idAt) => {
+  const x = Math.floor(pos.x);
+  const y = Math.floor(pos.y);
+  const z = Math.floor(pos.z);
+  const dx = to.x - pos.x;
+  const dz = to.z - pos.z;
+  if (dx === 0 && dz === 0) return null;
+  const col = Math.abs(dx) >= Math.abs(dz) ? { x: x + Math.sign(dx), z } : { x, z: z + Math.sign(dz) };
+  if (passable(idAt(col.x, y, col.z))) {
+    // Open at the feet, shut at the head: the head block is dug and the bot walks on.
+    if (passable(idAt(col.x, y + 1, col.z))) return null;
+    if (GRAVITY.test(bare(idAt(col.x, y + 2, col.z)))) return null;
+    return { col, blocks: [{ x: col.x, y: y + 1, z: col.z }], flat: true };
+  }
+  // Sand or gravel over the headroom would fall onto the bot's head once it is dug.
+  if (!passable(idAt(x, y + 2, z)) && GRAVITY.test(bare(idAt(x, y + 3, z)))) return null;
+  const blocks = [
+    { x, y: y + 2, z },
+    { x: col.x, y: y + 1, z: col.z },
+    { x: col.x, y: y + 2, z: col.z },
+  ];
+  return { col, blocks };
+};
+
+/** Down off a leaf canopy, from foot position `pos`: the leaf block under the bot to dig,
+ * when the floor below it is at most DROP_MAX further down and no hazard. Null when the
+ * bot stands on anything but leaves, or the fall would be longer. A drop ahead off a
+ * canopy is otherwise a dead end: every way off it is a fall. */
+export const descendPlan = (pos, idAt) => {
+  const y = Math.floor(pos.y);
+  // Every column the body overlaps, half a body to each side: the one holding it up is
+  // dug, and a hazard under any of them, where it may land, rules the drop out.
+  const cols = [];
+  const seen = new Set();
+  for (const [ox, oz] of [[0, 0], [SWEEP_SIDE, 0], [-SWEEP_SIDE, 0], [0, SWEEP_SIDE], [0, -SWEEP_SIDE], [SWEEP_SIDE, SWEEP_SIDE], [SWEEP_SIDE, -SWEEP_SIDE], [-SWEEP_SIDE, SWEEP_SIDE], [-SWEEP_SIDE, -SWEEP_SIDE]]) {
+    const x = Math.floor(pos.x + ox);
+    const z = Math.floor(pos.z + oz);
+    if (!seen.has(`${x},${z}`)) {
+      seen.add(`${x},${z}`);
+      cols.push({ x, z });
+    }
+  }
+  for (const c of cols) {
+    for (let dy = 1; dy <= DROP_MAX + 2; dy++) if (isHazard(idAt(c.x, y - dy, c.z))) return null;
+  }
+  const held = cols.find((c) => !AIRS.has(bare(idAt(c.x, y - 1, c.z))) && !COVER.has(bare(idAt(c.x, y - 1, c.z))));
+  if (!held || !LEAVES.test(bare(idAt(held.x, y - 1, held.z)))) return null;
+  // The floor it lands on: a fall of dy - 1, DROP_MAX at most, and never deep water.
+  for (let dy = 2; dy <= DROP_MAX + 1; dy++) {
+    const id = bare(idAt(held.x, y - dy, held.z));
+    if (AIRS.has(id) || COVER.has(id)) continue;
+    if (WATER.test(id) && WATER.test(bare(idAt(held.x, y - dy - 1, held.z)))) return null;
+    return { blocks: [{ x: held.x, y: y - 1, z: held.z }] };
+  }
+  return null;
+};
+
+/** Why the bot may not dig this block out of its way, or null if it may: only natural
+ * blocks, and never one with lava, fire or water beside it, which would pour into the
+ * step. `around` is the ids of its six neighbors. */
+export const climbRefusal = (id, around) => {
+  if (!NATURAL.has(bare(id))) return `${bare(id)} isn't a natural block the bot may dig through`;
+  if (around.some((n) => isHazard(n) || WET.test(bare(n)))) return "lava or water is behind it";
+  return null;
 };
 
 // ---- the ticking area -----------------------------------------------------------------
@@ -419,8 +583,11 @@ export const areaNeedsMove = (center, pos) =>
   !center || flat(center, pos) >= (AREA_CHUNKS - 1) * 16 || center.dim !== undefined && pos.dim !== undefined && center.dim !== pos.dim;
 
 const block = (v) => Math.floor(v);
-export const areaAdd = (pos) => `tickingarea add circle ${block(pos.x)} ${block(pos.y)} ${block(pos.z)} ${AREA_CHUNKS} ${AREA_NAME}`;
-export const areaRemove = () => `tickingarea remove ${AREA_NAME}`;
+export const areaAdd = (pos, name = AREA_NAME) =>
+  `tickingarea add circle ${block(pos.x)} ${block(pos.y)} ${block(pos.z)} ${AREA_CHUNKS} ${name}`;
+export const areaRemove = (name = AREA_NAME) => `tickingarea remove ${name}`;
+/** The name the next area takes: the one the current area hasn't. */
+export const areaNext = (current) => (current?.name === AREA_NAMES[0] ? AREA_NAMES[1] : AREA_NAMES[0]);
 
 // ---- what the bot may break, and with what --------------------------------------------
 
@@ -440,6 +607,290 @@ export const NATURAL = new Set([
   "netherrack",
   ...ORE_IDS,
 ]);
+
+// ---- strip mining (§B1c) ---------------------------------------------------------------
+// Down a 2x2 spiral stair to the depth asked, then a 1x2 tunnel with 1x2 side branches,
+// planned block by block here and dug by the pack with no model call per block. The way
+// back is the stand spots in reverse: every stair step is one jump up.
+
+// What a strip mine digs: the ground on the way down and the stone around ores, never a
+// player's build. Sand is left out: it falls in on the bot.
+export const MINE = new Set([
+  "stone", "deepslate", "tuff", "granite", "diorite", "andesite", "calcite", "dirt",
+  "coarse_dirt", "grass_block", "podzol", "gravel", "clay", ...ORES.map((o) => `${o}_ore`),
+  ...ORES.map((o) => `deepslate_${o}_ore`),
+]);
+export const isOre = (id) => /_ore$/.test(bare(id));
+// What a strip mine lays where a stair step's floor is missing (a slope at the start):
+// the plain blocks it digs up.
+export const FILL = new Set(["cobblestone", "cobbled_deepslate", "dirt", "stone", "deepslate", "tuff", "granite", "diorite", "andesite"]);
+/** Whether a missing floor (one open block over solid ground, no fluid) may be filled. */
+export const fillable = (floor, below) =>
+  passable(floor) && !WET.test(bare(floor)) && !passable(below) && !isHazard(below) && !WET.test(bare(below));
+// Every dug block stays within the 40 blocks the protected points cover around the spot
+// they were sent for (the bot's, just before the verb): 2 for the stair, the rest tunnel.
+export const STRIP_LENGTH_MAX = 32;
+export const STRIP_DOWN_MAX = 48;
+export const BRANCH_LEN_MAX = 4;
+// Per move: a dig of up to 3 blocks and a step.
+export const STRIP_MOVE_TICKS = 8 * TPS;
+// A block's allowance in the mine's deadline: deepslate with a wooden pickaxe is ~4.5 s.
+export const STRIP_BLOCK_TICKS = 6 * TPS;
+// Falling gravel or sand refills a dug block: dug again at most this many times a move.
+export const REDIGS_MAX = 8;
+export const STRIP_MAX_TICKS = 15 * 60 * TPS;
+export const ORES_REPORTED = 32;
+const STRIP_DIRS = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] };
+
+/** Why a strip mine may not dig this block, or null if it may (open blocks are passed
+ * over by the caller): only MINE, and never with lava, fire or water beside it, which
+ * ends the mine instead of flooding it. */
+export const mineRefusal = (id, around) => {
+  if (around.some((n) => isHazard(n))) return "lava or fire is next to the next block";
+  if (around.some((n) => WET.test(bare(n)))) return "water is next to the next block";
+  if (!MINE.has(bare(id))) return `${bare(id)} is in the way, and a strip mine digs only stone, dirt and ores`;
+  return null;
+};
+
+/** The moves of a strip mine from the floor-level spot `start` (where the bot stands):
+ * each { dig: [blocks, in order], to: the spot to stand at after }. `down` stair steps
+ * round a 2x2 spiral (each one block lower, its column cleared from the new floor to one
+ * over the old head), then `length` tunnel blocks `dir`ward, and every `branchEvery`
+ * blocks a branch of `branchLen` to each side and back. */
+export const stripPlan = (start, { dir, down, length, branchEvery = 0, branchLen = 0 }) => {
+  const [dx, dz] = STRIP_DIRS[dir];
+  const moves = [];
+  const x0 = Math.floor(start.x);
+  const z0 = Math.floor(start.z);
+  let y = Math.floor(start.y);
+  // The spiral's corners, turning toward `dir`'s right. The bot starts at the corner
+  // that makes the last step land on ring[1], the square's front corner: a tunnel from
+  // any other corner would run through the stair and dig out a step's floor.
+  const ring = [[0, 0], [dx, dz], [dx - dz, dz + dx], [-dz, dx]];
+  let i = (((1 - down) % 4) + 4) % 4;
+  const [ox, oz] = ring[i];
+  const corner = (k) => ({ x: x0 + ring[k][0] - ox, z: z0 + ring[k][1] - oz });
+  for (let n = 0; n < down; n++) {
+    i = (i + 1) % 4;
+    const c = corner(i);
+    moves.push({ dig: [{ ...c, y: y + 1 }, { ...c, y }, { ...c, y: y - 1 }], to: { ...c, y: y - 1 } });
+    y -= 1;
+  }
+  const base = corner(i);
+  const tunnel = (c) => ({ dig: [{ ...c, y: y + 1 }, { ...c, y }], to: { ...c, y } });
+  for (let k = 1; k <= length; k++) {
+    const c = { x: base.x + dx * k, z: base.z + dz * k };
+    moves.push(tunnel(c));
+    if (branchEvery > 0 && branchLen > 0 && k % branchEvery === 0) {
+      for (const side of [1, -1]) {
+        const [sx, sz] = [-dz * side, dx * side];
+        for (let j = 1; j <= branchLen; j++) moves.push(tunnel({ x: c.x + sx * j, z: c.z + sz * j }));
+        for (let j = branchLen - 1; j >= 0; j--) moves.push({ dig: [], to: { x: c.x + sx * j, y, z: c.z + sz * j } });
+      }
+    }
+  }
+  return moves;
+};
+
+// mine_to: how far a dug-to block may be from where the bot starts. Down as deep as a
+// strip mine's stairs; up only a little, as a stair up is dug into the ceiling.
+export const MINE_TO_SIDE = 24;
+export const MINE_TO_DOWN = STRIP_DOWN_MAX;
+export const MINE_TO_UP = 8;
+
+/** Why a `mine_to` from `start` (the floor-level spot the bot stands at) to the block
+ * `to` may not be planned, or null. */
+export const mineToRefusal = (start, to) => {
+  const dx = to.x - Math.floor(start.x);
+  const dy = to.y - Math.floor(start.y);
+  const dz = to.z - Math.floor(start.z);
+  if (Math.abs(dx) > MINE_TO_SIDE || Math.abs(dz) > MINE_TO_SIDE) return `the block is more than ${MINE_TO_SIDE} blocks away across`;
+  if (-dy > MINE_TO_DOWN) return `the block is more than ${MINE_TO_DOWN} blocks down`;
+  if (dy > MINE_TO_UP) return `the block is more than ${MINE_TO_UP} blocks up`;
+  if (dy > Math.abs(dx) + Math.abs(dz)) return "the block is too steeply above to dig a stair up to";
+  if (dx === 0 && dz === 0 && dy >= -1 && dy <= 1) return "the bot is already at that block";
+  if (dx === 0 && dz === 0 && dy === -2) return "the block is right under the one the bot stands on: step a block aside first";
+  return null;
+};
+
+/** Whether a plan ever digs a block that a spot it stood at earlier stands on: the way
+ * home walks back over every one of them. */
+export const undercuts = (start, moves) => {
+  const floors = new Set([`${Math.floor(start.x)},${Math.floor(start.y) - 1},${Math.floor(start.z)}`]);
+  for (const m of moves) {
+    if (m.dig.some((d) => floors.has(`${d.x},${d.y},${d.z}`))) return true;
+    floors.add(`${m.to.x},${m.to.y - 1},${m.to.z}`);
+  }
+  return false;
+};
+
+// One way to dig to a block: `aside` steps `asideDir`ward at the start's height, a spiral
+// turning `spiralDir`ward when it is steeper than a stair, then stairs and a tunnel.
+const tunnelTo = (start, to, aside, asideDir, spiralDir) => {
+  const moves = [];
+  let p = { x: Math.floor(start.x), y: Math.floor(start.y), z: Math.floor(start.z) };
+  const across = (q) => Math.abs(to.x - q.x) + Math.abs(to.z - q.z);
+  const dirTo = (q) =>
+    Math.abs(to.x - q.x) >= Math.abs(to.z - q.z) ? [Math.sign(to.x - q.x), 0] : [0, Math.sign(to.z - q.z)];
+  for (let k = 0; k < aside; k++) {
+    const c = { x: p.x + STRIP_DIRS[asideDir][0], z: p.z + STRIP_DIRS[asideDir][1] };
+    moves.push({ dig: [{ ...c, y: p.y + 1 }, { ...c, y: p.y }], to: { ...c, y: p.y } });
+    p = { ...c, y: p.y };
+  }
+  const spiral = Math.max(0, Math.min(p.y - to.y, p.y - to.y - across(p) + 2));
+  if (spiral > 0) {
+    const stairs = stripPlan(p, { dir: spiralDir, down: spiral, length: 0 });
+    moves.push(...stairs);
+    p = { ...stairs.at(-1).to };
+  }
+  for (let guard = 0; guard < 200 && (p.x !== to.x || p.y !== to.y || p.z !== to.z); guard++) {
+    const [dx, dz] = across(p) > 0 ? dirTo(p) : [0, 0];
+    const c = { x: p.x + dx, z: p.z + dz };
+    if (p.y > to.y && across(p) > 0) {
+      moves.push({ dig: [{ ...c, y: p.y + 1 }, { ...c, y: p.y }, { ...c, y: p.y - 1 }], to: { ...c, y: p.y - 1 } });
+      p = { ...c, y: p.y - 1 };
+    } else if (p.y < to.y && across(p) > 0) {
+      // Head room over the spot it jumps from, then the step's two blocks.
+      moves.push({ dig: [{ x: p.x, y: p.y + 2, z: p.z }, { ...c, y: p.y + 1 }, { ...c, y: p.y + 2 }], to: { ...c, y: p.y + 1 } });
+      p = { ...c, y: p.y + 1 };
+    } else if (p.y === to.y) {
+      moves.push({ dig: [{ ...c, y: p.y + 1 }, { ...c, y: p.y }], to: { ...c, y: p.y } });
+      p = { ...c, y: p.y };
+    } else return null;
+  }
+  return p.x === to.x && p.y === to.y && p.z === to.z ? moves : null;
+};
+
+/** The moves of a tunnel from `start` (floor level, where the bot stands) to the block
+ * `to`, ending by digging it and standing in its spot, in strip mine's move shape, or
+ * null when no way tried is safe. Steeper than a stair can go, it first spirals down as a
+ * strip mine does; then it stairs down or up a block per step along the longer way
+ * across, and tunnels the rest at the block's height. Of the ways tried (the spiral
+ * turned each way, and a few steps aside first, for a block right underneath), the
+ * shortest that never digs out a floor it stood on wins. */
+export const mineToPlan = (start, to) => {
+  const dirs = Object.keys(STRIP_DIRS);
+  let best = null;
+  for (const aside of [0, 2, 3]) {
+    for (const asideDir of aside ? dirs : ["north"]) {
+      for (const spiralDir of dirs) {
+        const moves = tunnelTo(start, to, aside, asideDir, spiralDir);
+        if (moves && !undercuts(start, moves) && (!best || moves.length < best.length)) best = moves;
+      }
+    }
+    if (best) return best;
+  }
+  return null;
+};
+
+/** Where on a mine's way out (`spots`, the last its start) to begin from `pos`: the
+ * nearest spot, as a reflex may have moved the bot along the tunnel. */
+export const wayOutFrom = (spots, pos) => {
+  let best = 0;
+  for (let i = 1; i < spots.length; i++) if (dist(pos, center(spots[i])) < dist(pos, center(spots[best]))) best = i;
+  return best;
+};
+const center = (s) => ({ x: s.x + 0.5, y: s.y, z: s.z + 0.5 });
+
+/** The way back: every spot stood at, newest first, ending where the mine began, with
+ * the branches' out-and-back left out (they end where they started). */
+export const stripHome = (start, moves, done) => {
+  const spots = [{ x: Math.floor(start.x), y: Math.floor(start.y), z: Math.floor(start.z) }];
+  for (const m of moves.slice(0, done)) {
+    const k = `${m.to.x},${m.to.y},${m.to.z}`;
+    const at = spots.findIndex((p) => `${p.x},${p.y},${p.z}` === k);
+    if (at >= 0) spots.length = at + 1;
+    else spots.push(m.to);
+  }
+  return spots.reverse().slice(1);
+};
+
+/** The digging's deadline: a step and each block's allowance per move, capped. The way
+ * home has its own. */
+export const stripTicks = (moves) =>
+  Math.min(STRIP_MAX_TICKS, moves.reduce((t, m) => t + STRIP_MOVE_TICKS + m.dig.length * STRIP_BLOCK_TICKS, 0));
+/** The way home's own allowance, from when it starts: a step each, and a margin. */
+export const homeTicks = (spots) => (spots + 4) * STRIP_MOVE_TICKS;
+
+// ---- the camera's view (§B3) ----------------------------------------------------------
+// A box of blocks around the bot, leaning toward its facing, read a few layers a tick and
+// sent as a palette and one run string over a few `view` lines. The backend draws it.
+
+export const LOOK_DEFAULT = { ahead: 32, behind: 8, side: 12, up: 10, down: 6 };
+const LOOK_RANGE = { ahead: [4, 48], behind: [0, 8], side: [2, 16], up: [2, 12], down: [2, 12] };
+export const LOOK_BLOCKS_MAX = 25_600;
+export const LOOK_READS_PER_TICK = 1024;
+export const VIEW_PART_MAX = 1700;
+export const VIEW_PARTS_MAX = 32;
+export const VIEW_ENTITIES_MAX = 32;
+// Palette characters: printable ASCII that is no base36 digit (lengths are lowercase
+// base36), and nothing JSON escapes.
+export const PAL = [...Array(95)].map((_, i) => String.fromCharCode(32 + i)).filter((c) => !/[0-9a-z"\\]/.test(c)).join("");
+export const OTHER = "other";
+
+/** A look's box sizes, each in its range, the whole at most LOOK_BLOCKS_MAX. */
+export const lookArgs = (raw) => {
+  const out = {};
+  for (const [k, [lo, hi]] of Object.entries(LOOK_RANGE)) out[k] = whole(raw[k] ?? LOOK_DEFAULT[k], k, lo, hi);
+  const [sx, sy, sz] = [out.ahead + out.behind + 1, out.up + out.down + 1, 2 * out.side + 1];
+  if (sx * sy * sz > LOOK_BLOCKS_MAX) throw new Error(`a look is at most ${LOOK_BLOCKS_MAX} blocks`);
+  return out;
+};
+
+/** The look's box from the bot's feet and view direction: `ahead` blocks along the
+ * nearest compass axis it faces, `behind` back, `side` to each side. */
+export const lookBox = (pos, dir, a) => {
+  const fx = Math.floor(pos.x);
+  const fy = Math.floor(pos.y);
+  const fz = Math.floor(pos.z);
+  const alongX = Math.abs(dir.x) >= Math.abs(dir.z);
+  const sign = (alongX ? dir.x : dir.z) >= 0 ? 1 : -1;
+  const [lo, hi] = sign > 0 ? [-a.behind, a.ahead] : [-a.ahead, a.behind];
+  const y0 = fy - a.down;
+  const sy = a.up + a.down + 1;
+  if (alongX) return { o: [fx + lo, y0, fz - a.side], s: [hi - lo + 1, sy, 2 * a.side + 1] };
+  return { o: [fx - a.side, y0, fz + lo], s: [2 * a.side + 1, sy, hi - lo + 1] };
+};
+
+/** Block ids in y, z, x order as a palette and one run string: the commonest ids get a
+ * character each, the rest go out as `other`. */
+export const encodeRuns = (ids) => {
+  const n = new Map();
+  for (const id of ids) n.set(id, (n.get(id) ?? 0) + 1);
+  const ranked = [...n.keys()].sort((a, b) => n.get(b) - n.get(a));
+  const p = ranked.length <= PAL.length ? ranked : [...ranked.slice(0, PAL.length - 1), OTHER];
+  const at = new Map(p.map((id, i) => [id, i]));
+  const other = at.get(OTHER);
+  let r = "";
+  for (let i = 0; i < ids.length; ) {
+    const c = at.get(ids[i]) ?? other;
+    let j = i + 1;
+    while (j < ids.length && (at.get(ids[j]) ?? other) === c) j++;
+    r += PAL[c] + (j - i > 1 ? (j - i).toString(36) : "");
+    i = j;
+  }
+  return { p, r };
+};
+
+/** The view's JSON cut into parts that each stay under VIEW_PART_MAX once escaped in
+ * their line, or null when it takes more than VIEW_PARTS_MAX. */
+export const viewParts = (text, max = VIEW_PART_MAX) => {
+  const parts = [];
+  let cur = "";
+  let len = 0;
+  for (const ch of text) {
+    const w = ch === '"' || ch === "\\" ? 2 : 1;
+    if (len + w > max) {
+      parts.push(cur);
+      cur = "";
+      len = 0;
+    }
+    cur += ch;
+    len += w;
+  }
+  if (cur) parts.push(cur);
+  return parts.length > VIEW_PARTS_MAX ? null : parts;
+};
 
 /** Which tool breaks a block best, and the least tier that gets its drop. */
 const toolFor = (id) => {
@@ -547,7 +998,13 @@ export const standBy = (from, loc) => {
 // ---- crafting -------------------------------------------------------------------------
 
 // Our own early-game table (§B1): a group name stands for any of its ids.
-const GROUPS = { planks: PLANKS, cobble: ["cobblestone", "cobbled_deepslate", "blackstone"], coal: ["coal", "charcoal"] };
+const WOOLS = [
+  "white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray", "cyan", "purple", "blue",
+  "brown", "green", "red", "black",
+].map((c) => `${c}_wool`);
+const GROUPS = {
+  planks: PLANKS, cobble: ["cobblestone", "cobbled_deepslate", "blackstone"], coal: ["coal", "charcoal"], wool: WOOLS,
+};
 const tools = (material, group) => ({
   [`${material}_pickaxe`]: { out: 1, grid: 3, needs: [[group, 3], ["stick", 2]] },
   [`${material}_axe`]: { out: 1, grid: 3, needs: [[group, 3], ["stick", 2]] },
@@ -561,6 +1018,10 @@ export const RECIPES = {
   crafting_table: { out: 1, grid: 2, needs: [["planks", 4]] },
   ...tools("wooden", "planks"),
   ...tools("stone", "cobble"),
+  ...tools("iron", "iron_ingot"),
+  // Bedrock's white bed is plain `bed`; any wool makes it here.
+  bed: { out: 1, grid: 3, needs: [["wool", 3], ["planks", 3]] },
+  shears: { out: 1, grid: 2, needs: [["iron_ingot", 2]] },
   furnace: { out: 1, grid: 3, needs: [["cobble", 8]] },
   torch: { out: 4, grid: 2, needs: [["stick", 1], ["coal", 1]] },
   chest: { out: 1, grid: 3, needs: [["planks", 8]] },
@@ -599,6 +1060,25 @@ export const planCraft = (rawItem, wanted, have) => {
   }
   if (missing.length) return { item, missing };
   return { item, crafts, grid: r.grid, take, give: [item, crafts * r.out] };
+};
+
+/** The crafts that arm a bot with no weapon: a wooden sword, from the planks and sticks
+ * it carries, or the sticks made from planks, or the planks from a log; the fewest steps
+ * first, so it spends as little of what the goal gathered as it can. Null when it can't. */
+export const armPlan = (have) => {
+  for (const steps of [["wooden_sword"], ["stick", "wooden_sword"], ["planks", "wooden_sword"], ["planks", "stick", "wooden_sword"]]) {
+    const left = new Map(have);
+    const plans = [];
+    for (const item of steps) {
+      const p = planCraft(item, 1, left);
+      if (!p.give) break;
+      for (const [id, n] of p.take) left.set(id, (left.get(id) ?? 0) - n);
+      left.set(p.give[0], (left.get(p.give[0]) ?? 0) + p.give[1]);
+      plans.push(p);
+    }
+    if (plans.length === steps.length) return plans;
+  }
+  return null;
 };
 
 // ---- smelting ------------------------------------------------------------------------
@@ -681,6 +1161,17 @@ export const ATTACKABLE = new Set([
   "wither_skeleton", "piglin_brute",
 ]);
 const NEVER_ATTACK = /^(player|villager|villager_v2|wandering_trader)$/;
+
+/** Why the bot may not shear this entity, or null if it may. `e` is { typeId, nameTag,
+ * tamed, sheared, baby }: a grown, unsheared sheep that no one named. */
+export const shearRefusal = (e) => {
+  if (bare(e.typeId) !== "sheep") return "the bot shears only sheep";
+  if (e.nameTag) return "the bot never shears a sheep with a name tag";
+  if (e.tamed) return "the bot never shears a tamed animal";
+  if (e.baby) return "a lamb can't be sheared";
+  if (e.sheared) return "that sheep is already sheared";
+  return null;
+};
 
 /** Why the bot may not attack this entity, or null if it may. `e` is { typeId, nameTag,
  * tamed, isBot }: never the bot, a player, a villager, a named mob or a tamed animal. */
@@ -783,6 +1274,41 @@ export const parsePlaced = (raw) => {
 export const sameKind = (a, b) => bare(a).replace(/^lit_/, "") === bare(b).replace(/^lit_/, "");
 
 export const isFurnace = (id) => /^(lit_)?furnace$/.test(bare(id));
+export const isChest = (id) => bare(id ?? "") === "chest";
+export const isWool = (id) => WOOLS.includes(bare(id));
+export const isBed = (id) => /(^|_)bed$/.test(bare(id));
+
+// ---- the kit and the chests (B2b) -----------------------------------------------------
+
+const KIT_TOOLS = ["pickaxe", "axe", "shovel", "sword"];
+const isTool = (id) => KIT_TOOLS.some((k) => bare(id).endsWith(`_${k}`)) || bare(id) === "shears";
+
+/** The slots the bot keeps on a deposit of all but its kit: the best of each tool kind,
+ * its food and torches. `items` is [{slot, typeId}]. */
+export const kitSlots = (items) => {
+  const keep = new Set();
+  const best = {};
+  for (const it of items) {
+    const id = bare(it.typeId);
+    if (FOOD[id] !== undefined || id === "torch") keep.add(it.slot);
+    const m = /^([a-z]+)_(pickaxe|axe|shovel|sword)$/.exec(id);
+    if (!m) continue;
+    const rank = TIERS[m[1]] ?? 0;
+    if (!best[m[2]] || rank > best[m[2]].rank) best[m[2]] = { slot: it.slot, rank };
+  }
+  for (const k of KIT_TOOLS) if (best[k]) keep.add(best[k].slot);
+  return keep;
+};
+
+/** The slots a deposit moves: every slot of the listed ids, or all but the kit. */
+export const depositSlots = (items, what) => {
+  if (what === "all_but_kit") {
+    const keep = kitSlots(items);
+    return items.filter((it) => !keep.has(it.slot)).map((it) => it.slot);
+  }
+  const ids = new Set(what);
+  return items.filter((it) => ids.has(bare(it.typeId))).map((it) => it.slot);
+};
 
 export const placedAt = (entries, loc, dim) =>
   entries.find((e) => e[0] === loc.x && e[1] === loc.y && e[2] === loc.z && e[3] === dim);
@@ -800,6 +1326,8 @@ export const stillPlaced = (entries, dim, idAt) =>
 
 /** A spot a block can go into: air, or ground cover the placement replaces. */
 export const isOpen = (id) => AIRS.has(bare(id)) || COVER.has(bare(id));
+
+export const isCover = (id) => COVER.has(bare(id));
 
 const CARDINAL = [
   { name: "south", dx: 0, dz: 1 },
@@ -877,7 +1405,10 @@ export const reflex = ({ hunger, hasFood, creeper, running, hurt, health, armed,
   ) {
     return answer;
   }
-  if (!quiet.has("eat") && hunger !== undefined && hunger <= HUNGRY_AT && hasFood && running !== "eat" && !ESCAPING.has(running) && !FIGHTING.has(running)) {
+  if (
+    !quiet.has("eat") && hunger !== undefined && hunger <= HUNGRY_AT && hasFood && running !== "eat" && running !== "sleep" &&
+    !ESCAPING.has(running) && !FIGHTING.has(running)
+  ) {
     return "eat";
   }
   return null;
@@ -945,6 +1476,21 @@ export const untrusted = (text) => ({ untrusted: clean(text).slice(0, UNTRUSTED_
 
 const phaseOf = (t) => (t < 12000 ? "day" : t < 13000 ? "dusk" : t < 23000 ? "night" : "dawn");
 
+/** The bot's home, from its placement record: the bed it placed last in `dim`, and how
+ * many of its chests are within reach of it. null with no bed of its own there. */
+export const homeOf = (entries, dim) => {
+  const bed = entries.filter((e) => e[3] === dim && isBed(e[4])).at(-1);
+  if (!bed) return null;
+  const near = entries.filter(
+    (e) => e[3] === dim && isChest(e[4]) && Math.max(Math.abs(e[0] - bed[0]), Math.abs(e[1] - bed[1]), Math.abs(e[2] - bed[2])) <= TABLE_REACH,
+  );
+  const home = { bed: [bed[0], bed[1], bed[2]], chests: near.length };
+  // The newest, the one a walk home goes to before putting away: from the bed's far
+  // side a chest in reach of the bed can be out of the bot's (seen on the box, 2026-12-30).
+  if (near.length) home.chest = near.at(-1).slice(0, 3);
+  return home;
+};
+
 /** The observation (§2): structured fields, never player text outside `untrusted`, and at
  * most OBS_MAX characters once stringified, cutting the least useful parts first. */
 export const observation = (o) => {
@@ -974,12 +1520,18 @@ export const observation = (o) => {
     mobs,
     players,
   };
+  if (o.home) obs.home = o.home;
   const size = () => JSON.stringify(obs).length;
   // Far mobs and players, then the rarest stacks, then the farthest blocks, go first.
   const trims = [
     () => obs.mobs.length > 4 && obs.mobs.pop(),
     () => obs.players.length > 4 && obs.players.pop(),
-    () => Object.keys(obs.inv).length > 8 && delete obs.inv[Object.entries(obs.inv).sort((a, b) => a[1] - b[1])[0][0]],
+    // Tools last: a single pickaxe is the rarest stack, and a loop that reads the bag
+    // must not think it has none.
+    () => {
+      const rare = Object.entries(obs.inv).filter(([id]) => !isTool(id)).sort((a, b) => a[1] - b[1]);
+      return Object.keys(obs.inv).length > 8 && rare.length > 0 && delete obs.inv[rare[0][0]];
+    },
     () => obs.mobs.length > 0 && obs.mobs.pop(),
     () => obs.players.length > 0 && obs.players.pop(),
     () => Object.keys(obs.blocks).length > 0 && delete obs.blocks[Object.keys(obs.blocks).at(-1)],

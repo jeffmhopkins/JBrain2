@@ -92,17 +92,18 @@ def _mem(used: float, total: float = 124.0) -> gpu_guard.GpuMem:
 
 
 @pytest.mark.anyio
+@pytest.mark.usefixtures("alt_gufo_model")
 async def test_load_refuses_when_the_device_pool_is_short() -> None:
     """The pre-flight declines rather than risking the host. Sized off `load_footprint_gb`,
     which is weights + KV + runtime overhead — deliberately NOT the vision peak, because that
     buffer does not exist at load time (see test_the_vision_peak_is_budgeted_as_resident)."""
-    model = local_catalog.get("qwen4-35b-a3b-q8-gufo")
+    model = local_catalog.get("test-gufo-alt")
     assert model is not None
     room = local_catalog.load_footprint_gb(model)
     probe = _StubProbe(_mem(124.0 - room))  # not even the floor left over
     gateway = LocalGatewayClient("http://gw", gpu_probe=probe)
     with pytest.raises(gpu_guard.GpuBudgetError) as exc:
-        await gateway.load("qwen4-35b-a3b-q8-gufo")
+        await gateway.load("test-gufo-alt")
     assert "refusing to load" in str(exc.value)
 
 
@@ -124,7 +125,7 @@ async def test_load_without_a_probe_keeps_the_prior_behaviour() -> None:
     """A box that can't measure its device pool (no amdgpu, supervisor down) must still be
     able to serve. Absence of a probe means 'we don't know', never a refusal."""
     gateway = LocalGatewayClient("http://gw", transport=_transport())
-    await gateway.load("qwen4-35b-a3b-q8e-gufo")  # would be refused outright if a probe were wired
+    await gateway.load("qwen4-35b-a3b-v35-gufo")  # would be refused outright if a probe were wired
 
 
 @pytest.mark.anyio
@@ -136,7 +137,7 @@ async def test_a_probe_that_cannot_read_the_pool_does_not_block_the_load() -> No
             return None
 
     gateway = LocalGatewayClient("http://gw", transport=_transport(), gpu_probe=_Blind())
-    await gateway.load("qwen4-35b-a3b-q8e-gufo")
+    await gateway.load("qwen4-35b-a3b-v35-gufo")
 
 
 @pytest.mark.anyio
@@ -152,9 +153,9 @@ async def test_a_load_that_balloons_mid_flight_is_aborted_and_unloaded() -> None
         "http://gw", transport=_transport(delay_s=5.0, seen=seen), gpu_probe=probe, timeout=30.0
     )
     with pytest.raises(gpu_guard.GpuBudgetError) as exc:
-        await gateway.load("qwen4-35b-a3b-q8e-gufo")
+        await gateway.load("qwen4-35b-a3b-v35-gufo")
     assert "aborted" in str(exc.value)
-    assert any("/unload/qwen4-35b-a3b-q8e-gufo" in path for path in seen), seen
+    assert any("/unload/qwen4-35b-a3b-v35-gufo" in path for path in seen), seen
 
 
 @pytest.mark.anyio
@@ -183,7 +184,7 @@ async def test_a_balloon_during_the_WARM_is_caught_too() -> None:
         "http://gw", transport=httpx.MockTransport(handler), gpu_probe=probe, timeout=30.0
     )
     with pytest.raises(gpu_guard.GpuBudgetError) as exc:
-        await gateway.load("qwen4-35b-a3b-q8e-gufo")
+        await gateway.load("qwen4-35b-a3b-v35-gufo")
     assert "aborted" in str(exc.value)
     assert any(path.endswith("/ready") for path in seen), "the weights read never ran: " + repr(
         seen
@@ -191,7 +192,7 @@ async def test_a_balloon_during_the_WARM_is_caught_too() -> None:
     assert any("chat/completions" in path for path in seen), (
         "the warm never started, so this proves nothing about watching it: " + repr(seen)
     )
-    assert any("/unload/qwen4-35b-a3b-q8e-gufo" in path for path in seen), seen
+    assert any("/unload/qwen4-35b-a3b-v35-gufo" in path for path in seen), seen
 
 
 @pytest.mark.anyio
@@ -236,7 +237,7 @@ async def test_an_abort_during_the_WARM_still_drops_the_cache_after_the_unload(
         models_dir=str(tmp_path),  # without this the drop is a no-op and proves nothing
     )
     with pytest.raises(gpu_guard.GpuBudgetError):
-        await gateway.load("qwen4-35b-a3b-q8e-gufo")
+        await gateway.load("qwen4-35b-a3b-v35-gufo")
 
     assert "unload" in order, f"the abort never unloaded: {order}"
     assert order.index("unload") < len(order) - 1 and order[-1] == "drop", (
@@ -245,6 +246,7 @@ async def test_an_abort_during_the_WARM_still_drops_the_cache_after_the_unload(
 
 
 @pytest.mark.anyio
+@pytest.mark.usefixtures("alt_gufo_model")
 async def test_the_stop_settle_ignores_the_shared_state_cache_entirely(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -266,17 +268,15 @@ async def test_the_stop_settle_ignores_the_shared_state_cache_entirely(
     async def _polls_with_an_interloper() -> dict[str, str]:
         nonlocal polls
         polls += 1
-        truth = {"qwen4-35b-a3b-q8-gufo": "stopping"} if polls <= 2 else {}
+        truth = {"test-gufo-alt": "stopping"} if polls <= 2 else {}
         # What a concurrent `running()` on this shared client leaves behind mid-loop.
-        gateway._last_states = {"qwen4-35b-a3b-q8-gufo": STATE_READY}
+        gateway._last_states = {"test-gufo-alt": STATE_READY}
         return truth
 
     monkeypatch.setattr(gateway, "running_states", _polls_with_an_interloper)
-    gateway._last_states = {"qwen4-35b-a3b-q8-gufo": STATE_READY}
+    gateway._last_states = {"test-gufo-alt": STATE_READY}
 
-    settled = await gateway._settle_a_stopping_model(
-        "qwen4-35b-a3b-q8-gufo", {"qwen4-35b-a3b-q8-gufo": "stopping"}
-    )
+    settled = await gateway._settle_a_stopping_model("test-gufo-alt", {"test-gufo-alt": "stopping"})
 
     assert polls == 3, f"it exited on the interloper's cache write, after {polls} poll(s)"
     assert settled == set(), (
@@ -345,8 +345,8 @@ async def test_slots_and_metrics_refuse_a_non_resident_model() -> None:
     froze this host to a power cycle."""
     gateway = LocalGatewayClient("http://gw", transport=_transport())
     for call in (
-        gateway.slots("qwen4-35b-a3b-q8e-gufo"),
-        gateway.metrics("qwen4-35b-a3b-q8e-gufo"),
+        gateway.slots("qwen4-35b-a3b-v35-gufo"),
+        gateway.metrics("qwen4-35b-a3b-v35-gufo"),
     ):
         with pytest.raises(Exception) as exc:  # noqa: PT011 — LocalGatewayError
             await call
@@ -359,7 +359,7 @@ async def test_the_preflight_reserves_for_the_served_window_not_the_catalog_defa
     guard blind to the override it once reserved 1.8x light for a widened model, on the one
     code path whose stated job is refusing a load rather than freezing the host. KV is linear
     in the window, so the error grows with every widening the operator makes."""
-    model = local_catalog.get("qwen3.8-flash-next-gufo")
+    model = local_catalog.get("test-gufo-flash")
     assert model is not None
     wide = 524_288
     assert model.context_window < wide  # the premise: the box serves wider than the catalog
@@ -394,7 +394,7 @@ async def test_an_unreadable_override_falls_back_instead_of_blocking_the_load() 
     The fallback is the catalog window — which under-reserves rather than over-reserves, so the
     load WATCHDOG is what covers the gap. That trade is deliberate: a guard that hard-fails
     when the settings table blinks would take the box's models offline for a transient."""
-    model = local_catalog.get("qwen3.8-flash-next-gufo")
+    model = local_catalog.get("test-gufo-flash")
     assert model is not None
 
     async def boom() -> Mapping[str, int]:
@@ -411,6 +411,7 @@ async def test_an_unreadable_override_falls_back_instead_of_blocking_the_load() 
     assert any(path.endswith("/ready") for path in seen)
 
 
+@pytest.mark.usefixtures("alt_gufo_model")
 def test_a_finished_load_drops_the_page_cache_copy_of_the_weights(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -421,7 +422,7 @@ def test_a_finished_load_drops_the_page_cache_copy_of_the_weights(
     `MemFree` at 8.4 GiB of 121; after the unload the 39.4 GiB cache copy was still there.
     That invisible second copy is what livelocked the host for seven hours on 2026-08-19, so
     the drop belongs on the load chokepoint, not on the callers who remember to ask."""
-    model = local_catalog.get("qwen4-35b-a3b-q8-gufo")
+    model = local_catalog.get("test-gufo-alt")
     assert model is not None
     (tmp_path / model.id).mkdir()
     (tmp_path / model.id / "weights.gguf").write_bytes(b"x" * 4096)
@@ -445,6 +446,7 @@ def test_a_finished_load_drops_the_page_cache_copy_of_the_weights(
     assert dropped == [(str(tmp_path), model.id)]
 
 
+@pytest.mark.usefixtures("alt_gufo_model")
 def test_the_drop_is_skipped_when_the_weights_are_not_mounted(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -460,12 +462,13 @@ def test_the_drop_is_skipped_when_the_weights_are_not_mounted(
         gateway = LocalGatewayClient(
             "http://gw", transport=_transport(), gpu_probe=_StubProbe(_mem(10.0))
         )
-        await gateway.load("qwen4-35b-a3b-q8-gufo")
+        await gateway.load("test-gufo-alt")
 
     asyncio.run(run())
     assert called == []
 
 
+@pytest.mark.usefixtures("alt_gufo_model")
 def test_the_weights_cache_is_dropped_when_the_guard_aborts(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -482,7 +485,7 @@ def test_the_weights_cache_is_dropped_when_the_guard_aborts(
     abort shrinks the apparent headroom and makes the next abort likelier, and
     `residency` suppresses `GpuBudgetError` on the end-of-turn restore — so it ratchets
     silently."""
-    model = local_catalog.get("qwen4-35b-a3b-q8-gufo")
+    model = local_catalog.get("test-gufo-alt")
     assert model is not None
     (tmp_path / model.id).mkdir()
     (tmp_path / model.id / "weights.gguf").write_bytes(b"x" * 4096)
@@ -512,6 +515,7 @@ def test_the_weights_cache_is_dropped_when_the_guard_aborts(
     assert dropped == [model.id], "the aborted load left its weights in the page cache"
 
 
+@pytest.mark.usefixtures("alt_gufo_model")
 def test_a_load_reports_the_device_delta_against_the_catalog(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -525,7 +529,7 @@ def test_a_load_reports_the_device_delta_against_the_catalog(
     It is also the only instrument that can see the VISION PROJECTOR: mmproj weights print
     as `model size:`, not `model buffer size`, so no log parser counts them, and the
     projector balloon is what every freeze on this box involved."""
-    model = local_catalog.get("qwen4-35b-a3b-q8-gufo")
+    model = local_catalog.get("test-gufo-alt")
     assert model is not None
     (tmp_path / model.id).mkdir()
     (tmp_path / model.id / "weights.gguf").write_bytes(b"x")
@@ -562,6 +566,7 @@ def test_a_load_reports_the_device_delta_against_the_catalog(
     assert row["measured_gb"] == 4.0
 
 
+@pytest.mark.usefixtures("alt_gufo_model")
 def test_an_eviction_that_races_the_measurement_is_not_a_zero_footprint(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -571,7 +576,7 @@ def test_an_eviction_that_races_the_measurement_is_not_a_zero_footprint(
 
     A resident model always pins GB, so a delta at or below zero is a failed measurement,
     not a free model. Same class of lie as `if freed:` hiding the drop that freed nothing."""
-    model = local_catalog.get("qwen4-35b-a3b-q8-gufo")
+    model = local_catalog.get("test-gufo-alt")
     assert model is not None
     (tmp_path / model.id).mkdir()
     (tmp_path / model.id / "weights.gguf").write_bytes(b"x")
@@ -595,12 +600,13 @@ def test_an_eviction_that_races_the_measurement_is_not_a_zero_footprint(
     )
 
 
+@pytest.mark.usefixtures("alt_gufo_model")
 def test_a_probe_less_load_reports_nothing_rather_than_zero(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """No probe means no measurement — and a measurement of 0.0 would read as a model that
     costs nothing, i.e. infinite headroom. Silence is the only safe answer."""
-    model = local_catalog.get("qwen4-35b-a3b-q8-gufo")
+    model = local_catalog.get("test-gufo-alt")
     assert model is not None
     events: list[str] = []
     monkeypatch.setattr(local_gateway.log, "info", lambda event, **_kw: events.append(event))
@@ -615,6 +621,7 @@ def test_a_probe_less_load_reports_nothing_rather_than_zero(
 
 
 @pytest.mark.anyio
+@pytest.mark.usefixtures("alt_gufo_model")
 async def test_warming_an_already_resident_model_is_not_asked_to_make_room_for_it() -> None:
     """The pre-flight samples device memory that ALREADY holds this model's footprint, then
     asks for room for a second copy of it. So the fuller the box is with the very model being
@@ -627,7 +634,7 @@ async def test_warming_an_already_resident_model_is_not_asked_to_make_room_for_i
     button (`gateway_load`) and the debug console's prime (`gateway_prime`) both land here.
 
     Warming a model that is already up is not a load and cannot need room for one."""
-    model = local_catalog.get("qwen4-35b-a3b-q8-gufo")
+    model = local_catalog.get("test-gufo-alt")
     assert model is not None
     room = local_catalog.load_footprint_gb(model)
     # Exactly the state a healthy resident model produces: its own footprint accounted for,
@@ -639,23 +646,24 @@ async def test_warming_an_already_resident_model_is_not_asked_to_make_room_for_i
     async def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request.url.path)
         if request.url.path == "/running":
-            return httpx.Response(200, json={"running": [{"model": "qwen4-35b-a3b-q8-gufo"}]})
+            return httpx.Response(200, json={"running": [{"model": "test-gufo-alt"}]})
         return httpx.Response(200, json={"choices": [{"message": {"content": ""}}]})
 
     gateway = LocalGatewayClient(
         "http://gw", transport=httpx.MockTransport(handler), gpu_probe=probe
     )
-    await gateway.load("qwen4-35b-a3b-q8-gufo")  # must not raise
+    await gateway.load("test-gufo-alt")  # must not raise
     # And it really did warm — the point of the call is the prefill, not a no-op return.
     assert any(p.endswith("/v1/chat/completions") for p in seen)
 
 
 @pytest.mark.anyio
+@pytest.mark.usefixtures("alt_gufo_model")
 async def test_a_model_that_is_not_resident_is_still_admitted_first() -> None:
     """The escape hatch above must not become a way to skip the guard. A COLD model on the
     same too-full box is still refused — that is the freeze this whole chokepoint exists to
     prevent, and it is one `running()` reading away from the case that must pass."""
-    model = local_catalog.get("qwen4-35b-a3b-q8-gufo")
+    model = local_catalog.get("test-gufo-alt")
     assert model is not None
     probe = _StubProbe(_mem(124.0 - local_catalog.load_footprint_gb(model) + 1.0))
 
@@ -668,10 +676,11 @@ async def test_a_model_that_is_not_resident_is_still_admitted_first() -> None:
         "http://gw", transport=httpx.MockTransport(handler), gpu_probe=probe
     )
     with pytest.raises(gpu_guard.GpuBudgetError):
-        await gateway.load("qwen4-35b-a3b-q8-gufo")
+        await gateway.load("test-gufo-alt")
 
 
 @pytest.mark.anyio
+@pytest.mark.usefixtures("alt_gufo_model")
 async def test_a_model_that_is_STOPPING_does_not_get_the_resident_free_pass(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -688,7 +697,7 @@ async def test_a_model_that_is_STOPPING_does_not_get_the_resident_free_pass(
     attempts made). So the load here must reach the guard, and be refused by it: the box is
     full, and a stopping model buys no exemption from that."""
     monkeypatch.setattr(local_gateway, "STOP_SETTLE_POLL_S", 0.01)
-    model = local_catalog.get("qwen4-35b-a3b-q8-gufo")
+    model = local_catalog.get("test-gufo-alt")
     assert model is not None
     probe = _StubProbe(_mem(124.0 - local_catalog.load_footprint_gb(model) + 1.0))
     polls = 0
@@ -698,7 +707,7 @@ async def test_a_model_that_is_STOPPING_does_not_get_the_resident_free_pass(
         if request.url.path == "/running":
             polls += 1
             # Stopping for the first two reads, then the process is reaped and gone.
-            listed = [{"model": "qwen4-35b-a3b-q8-gufo", "state": "stopping"}] if polls <= 2 else []
+            listed = [{"model": "test-gufo-alt", "state": "stopping"}] if polls <= 2 else []
             return httpx.Response(200, json={"running": listed})
         return httpx.Response(200, json={"choices": [{"message": {"content": ""}}]})
 
@@ -706,12 +715,13 @@ async def test_a_model_that_is_STOPPING_does_not_get_the_resident_free_pass(
         "http://gw", transport=httpx.MockTransport(handler), gpu_probe=probe
     )
     with pytest.raises(gpu_guard.GpuBudgetError):
-        await gateway.load("qwen4-35b-a3b-q8-gufo")
+        await gateway.load("test-gufo-alt")
     assert probe.calls >= 1, "the guard never ran — the stopping model took the resident branch"
     assert polls > 1, "it never waited for the stop to land"
 
 
 @pytest.mark.anyio
+@pytest.mark.usefixtures("alt_gufo_model")
 async def test_a_stop_that_never_lands_is_refused_rather_than_loaded_over(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -727,7 +737,7 @@ async def test_a_stop_that_never_lands_is_refused_rather_than_loaded_over(
         seen.append(request.url.path)
         if request.url.path == "/running":
             return httpx.Response(
-                200, json={"running": [{"model": "qwen4-35b-a3b-q8-gufo", "state": "stopping"}]}
+                200, json={"running": [{"model": "test-gufo-alt", "state": "stopping"}]}
             )
         return httpx.Response(200, json={"choices": [{"message": {"content": ""}}]})
 
@@ -735,7 +745,7 @@ async def test_a_stop_that_never_lands_is_refused_rather_than_loaded_over(
         "http://gw", transport=httpx.MockTransport(handler), gpu_probe=_StubProbe(_mem(10.0))
     )
     with pytest.raises(local_gateway.LocalGatewayError, match="stopping"):
-        await gateway.load("qwen4-35b-a3b-q8-gufo")
+        await gateway.load("test-gufo-alt")
     assert not any("/health" in path for path in seen), (
         "it issued the health GET anyway, which is what makes llama-swap relaunch: " + repr(seen)
     )
@@ -943,6 +953,7 @@ class _CachedHost:
 
 
 @pytest.mark.anyio
+@pytest.mark.usefixtures("alt_gufo_model")
 async def test_a_load_refused_only_by_stale_page_cache_drops_it_and_loads(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -951,7 +962,7 @@ async def test_a_load_refused_only_by_stale_page_cache_drops_it_and_loads(
     0.1/124.0 GB used ...)" with ~20.6 GiB in `Cached`. Nothing was loaded; the cache was
     residue, counted as used, and only a global `drop_caches` (an owner-run Update) cleared it.
     The pre-flight now drops non-resident models' cache, re-reads host memory, then decides."""
-    model = local_catalog.get("qwen4-35b-a3b-q8-gufo")
+    model = local_catalog.get("test-gufo-alt")
     assert model is not None
     projected = local_catalog.load_footprint_gb(model)
     # Free pages 1.6 GB short of the projection plus the floor, as on the box.
@@ -964,17 +975,18 @@ async def test_a_load_refused_only_by_stale_page_cache_drops_it_and_loads(
     )
     await gateway.load(model.served_model)
     assert f"{model.id}:weights" in host.dropped  # its own residue, before admission
-    assert "qwen3.8-flash-next-gufo:weights" in host.dropped  # a departed model's whole file too
+    assert "test-gufo-flash:weights" in host.dropped  # a departed model's whole file too
     assert host.stale_gb == 0.0
 
 
 @pytest.mark.anyio
+@pytest.mark.usefixtures("alt_gufo_model")
 async def test_the_admission_relief_spares_every_resident_model(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A resident model's cache may be its working set (Flash-Next serves its engram from it),
     so the pre-admission sweep leaves it alone — only what nothing is serving goes."""
-    resident = local_catalog.get("qwen3.8-flash-next-gufo")
+    resident = local_catalog.get("test-gufo-flash")
     assert resident is not None
     host = _CachedHost(monkeypatch, stale_gb=100.0, frees=False)
     gateway = LocalGatewayClient(
@@ -984,7 +996,7 @@ async def test_the_admission_relief_spares_every_resident_model(
         models_dir=str(tmp_path),
     )
     with pytest.raises(gpu_guard.GpuBudgetError, match="bound by the host limit"):
-        await gateway.load("qwen4-35b-a3b-q8-gufo")
+        await gateway.load("test-gufo-alt")
     assert host.dropped, "the refusal ran without trying the drop"
     # Its first sighting may still get the range-aware drop (`_drop_cache_for_unannounced`,
     # engram kept); what must never happen is a whole-file drop under it.
@@ -992,6 +1004,7 @@ async def test_the_admission_relief_spares_every_resident_model(
 
 
 @pytest.mark.anyio
+@pytest.mark.usefixtures("alt_gufo_model")
 async def test_a_drop_that_frees_nothing_still_refuses(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1005,11 +1018,12 @@ async def test_a_drop_that_frees_nothing_still_refuses(
         models_dir=str(tmp_path),
     )
     with pytest.raises(gpu_guard.GpuBudgetError, match="refusing to load"):
-        await gateway.load("qwen4-35b-a3b-q8-gufo")
-    assert host.dropped.count("qwen4-35b-a3b-q8-gufo:weights") == 1
+        await gateway.load("test-gufo-alt")
+    assert host.dropped.count("test-gufo-alt:weights") == 1
 
 
 @pytest.mark.anyio
+@pytest.mark.usefixtures("alt_gufo_model")
 async def test_no_admission_relief_when_the_resident_set_is_unknown(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1023,5 +1037,5 @@ async def test_no_admission_relief_when_the_resident_set_is_unknown(
         models_dir=str(tmp_path),
     )
     with pytest.raises(gpu_guard.GpuBudgetError):
-        await gateway.load("qwen4-35b-a3b-q8-gufo")
+        await gateway.load("test-gufo-alt")
     assert host.dropped == []

@@ -12,7 +12,7 @@ import pytest
 from jbrain.llm import llama_swap_config, local_catalog, local_weights
 from jbrain.llm.local_gateway import LocalGatewayClient
 
-GUFO = "qwen4-35b-a3b-q8e-gufo"
+GUFO = "qwen4-35b-a3b-v35-gufo"
 BASE = "qwen4-35b-a3b-q8e"
 
 

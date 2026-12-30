@@ -360,3 +360,7 @@ def test_the_allocating_task_oom_kill_is_a_box_oom() -> None:
 def test_heat_is_judged_on_the_rounded_figure() -> None:
     (hot,) = box_health.sensor_findings({"CPU": 94.6}, None, None, None, None)
     assert hot.severity == "warning"
+
+
+def test_tctl_is_never_judged_as_heat() -> None:
+    assert box_health.sensor_findings({"CPU Tctl": 98.0}, None, None, None, None) == []

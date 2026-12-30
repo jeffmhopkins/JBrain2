@@ -2,7 +2,8 @@
 usuals, written back as the meal's lines (docs/plans/FOOD_TRACKER_PLAN.md §4, F8b).
 
 With the food tables downloaded, the estimate is `food.analyze`'s tool loop (the tables, and
-a couple of web searches beside them), its reasoning written to the meal live. Without them,
+a couple of web searches beside them), its reasoning written to the meal and streamed to the
+open sheet as it lands (`live_hub`). Without them,
 or when the loop ends without an estimate, it is one `vision.meal` call, whose reasoning is
 kept the same way.
 
@@ -23,9 +24,11 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.db.session import SessionContext
 from jbrain.food.analyze import Gone, Library, Trace, WebSearch, analyze
+from jbrain.food.leftovers import FoodLeftovers
 from jbrain.food.logic import ItemDraft, local_time, parse_estimate
 from jbrain.food.repo import EstimateInput, FoodRepo
 from jbrain.ingest.imageprep import downscale_for_vision
+from jbrain.live_hub import LivePublisher
 from jbrain.llm import LlmImage, LlmRouter
 from jbrain.llm.promptfile import load_prompt
 from jbrain.storage import BlobStore
@@ -125,11 +128,13 @@ class FoodEstimator:
         library: Library | None = None,
         web: WebSearch | None = None,
     ) -> None:
+        self._maker = maker
         self._repo = FoodRepo(maker)
         self._blobs = blobs
         self._router = router
         self._library = library
         self._web = web
+        self._leftovers = FoodLeftovers(maker, blobs, router)
 
     async def _work_out(
         self, ctx: SessionContext, inp: EstimateInput, images: list[LlmImage], trace: Trace
@@ -177,7 +182,10 @@ class FoodEstimator:
         if inp is None:
             log.info("food.estimate_skipped", meal_id=meal_id, reason="meal gone")
             return
-        trace = Trace(lambda text: self._repo.set_analysis(ctx, meal_id, text, inp.run))
+        trace = Trace(
+            lambda text: self._repo.set_analysis(ctx, meal_id, text, inp.run),
+            live=LivePublisher(self._maker, ctx, inp.meal_id, inp.run or 0),
+        )
         try:
             photos = [await self._blobs.get(sha) for sha, _ in inp.photos]
             drafts = await self._work_out(ctx, inp, _images(inp, photos), trace)
@@ -190,7 +198,7 @@ class FoodEstimator:
             await self._repo.fail_estimate(ctx, meal_id, inp.note_text, trace.text, inp.run)
             return
         # The words it counted from: a retext while the model ran makes this answer stale.
-        await self._repo.apply_estimate(
+        meal = await self._repo.apply_estimate(
             ctx,
             meal_id,
             drafts,
@@ -199,3 +207,7 @@ class FoodEstimator:
             analysis=trace.text,
             run=inp.run,
         )
+        # A recount of a meal that has an after photo: its new lines are judged against it in
+        # this same job, so the meal never sits counted whole when part of it was left.
+        if meal is not None and meal.leftovers_status == "estimating":
+            await self._leftovers.work_out(ctx, meal_id)

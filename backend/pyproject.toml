@@ -144,3 +144,6 @@ include = ["src", "tests", "evals", "../deploy/videorender"]
 venvPath = "."
 venv = ".venv"
 typeCheckingMode = "standard"
+# The api image's Python (Dockerfile `FROM python:3.12-slim`), not the newer one CI's venv
+# runs: a 3.13-only stdlib name (typing.TypeIs) passed CI and crash-looped the box's api.
+pythonVersion = "3.12"

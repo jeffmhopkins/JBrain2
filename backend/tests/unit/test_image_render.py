@@ -343,6 +343,8 @@ async def test_a_render_that_does_not_fit_is_refused_with_the_numbers(
         await svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium")
     message = str(exc.value)
     assert "14.0 GB free above the 6 GB floor" in message
+    # Named, so the tool can say what would need less (a smaller model, never a smaller size).
+    assert exc.value.model_id == "flux2-klein-4b"
     assert (
         f"about {_COLOAD_GB:.0f} GB" in message and "The language model was not touched" in message
     )
@@ -546,8 +548,9 @@ async def test_relief_that_makes_room_lets_the_render_run(tmp_path: Path, drops:
 async def test_an_unreadable_memory_reading_refuses(tmp_path: Path, drops: list[str]) -> None:
     fake = FakeImageGen()
     svc, _, _, _ = _service(fake, _provision(tmp_path), read_memory=lambda: None)
-    with pytest.raises(NoRoomError, match="Can't read"):
+    with pytest.raises(NoRoomError, match="Can't read") as exc:
         await svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium")
+    assert exc.value.model_id is None
     assert fake.last_gen is None
 
 
@@ -808,6 +811,7 @@ async def test_the_watchdog_stops_a_render_that_reaches_the_floor(
         await svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium")
     assert gateway.interrupts == 1
     assert "fell to 4.5 GB" in str(exc.value) and "Nothing was saved" in str(exc.value)
+    assert exc.value.model_id is None
     assert gateway.frees == [(True, True)]  # released even on the failure path
     assert repo.inserted is None
 

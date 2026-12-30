@@ -9,7 +9,7 @@ import asyncio
 import contextlib
 import json
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Mapping
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, cast
@@ -38,6 +38,7 @@ from jbrain.db.session import SessionContext
 from jbrain.db.stats import database_stats
 from jbrain.gpu_health import huge_free_gib, kfd_processes
 from jbrain.host_settings import check_host_settings as host_settings_check
+from jbrain.live_hub import LiveHub
 from jbrain.llm.engine import SERVICE as _ENGINE_SERVICE
 from jbrain.storage import BackupShelf, BlobStore
 from jbrain.tasks.schedule import FREQS
@@ -1529,6 +1530,76 @@ class TurnPeekOut(BaseModel):
     frames: int | None = None
 
 
+# How often the calls' live stream says something when no call writes, so a proxy keeps it.
+CALLS_LIVE_KEEPALIVE_S = 15.0
+# The most calls one stream remembers a verdict for: far more than run at once.
+_VERDICTS_MAX = 512
+
+
+async def _calls_live(
+    hub: LiveHub,
+    maker: "async_sessionmaker[AsyncSession]",
+    ctx: SessionContext,
+    prefix: str,
+) -> AsyncGenerator[bytes, None]:
+    queue = hub.subscribe(prefix)
+    shown: dict[str, bool] = {}
+    try:
+        yield b": open\n\n"
+        # What the hub kept of each running call's newest words, then what follows. A slice in
+        # both is told by its offset on the screen.
+        backlog = hub.recent_under(prefix)
+        while True:
+            if backlog:
+                piece = backlog.pop(0)
+            else:
+                try:
+                    piece = await asyncio.wait_for(queue.get(), CALLS_LIVE_KEEPALIVE_S)
+                except TimeoutError:
+                    yield b": keepalive\n\n"
+                    continue
+            named = model_calls.call_of(piece.key)
+            if named is None:
+                continue
+            turn, call_id = named
+            if call_id not in shown:
+                if len(shown) >= _VERDICTS_MAX:
+                    shown.pop(next(iter(shown)))
+                shown[call_id] = await vitals_turns.call_shown(maker, ctx, call_id)
+            if not shown[call_id]:
+                continue
+            frame = {
+                "type": "end" if piece.end else "delta",
+                "call": call_id,
+                "turn": turn,
+                "offset": piece.offset,
+                "text": piece.text,
+            }
+            yield f"data: {json.dumps(frame, ensure_ascii=False)}\n\n".encode()
+    finally:
+        hub.unsubscribe(queue)
+
+
+@router.get("/vitals/calls/live")
+async def vitals_calls_live(
+    request: Request, principal: PrincipalDep, turn: str = ""
+) -> StreamingResponse:
+    """What every running call is writing, as the model writes it (`model_calls.Call.wrote`,
+    through the live hub): a `delta` per slice with its call, turn and offset into the call's
+    words, and `end` once the call settles. `turn` keeps it to one turn's calls (the peek).
+    A call is sent only once its row reads under the caller's scope and no chat it spoke for
+    reads a firewalled domain (`vitals_turns.call_shown`)."""
+    maker = cast("async_sessionmaker[AsyncSession]", request.app.state.session_maker)
+    ctx = SessionContext(principal_id=principal.id, principal_kind=principal.kind)
+    hub = cast(LiveHub, request.app.state.live_hub)
+    prefix = model_calls.call_key(turn[:64], "") if turn else model_calls.CALL_PREFIX
+    return StreamingResponse(
+        _calls_live(hub, maker, ctx, prefix),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
 @router.get("/vitals/turns/{turn}")
 async def vitals_turn(request: Request, principal: PrincipalDep, turn: str) -> TurnPeekOut:
     """One turn's calls with what it was asked, thought, called and answered: the peek a card
@@ -1536,6 +1607,10 @@ async def vitals_turn(request: Request, principal: PrincipalDep, turn: str) -> T
     maker = cast("async_sessionmaker[AsyncSession]", request.app.state.session_maker)
     ctx = SessionContext(principal_id=principal.id, principal_kind=principal.kind)
     live = getattr(request.app.state, "live_turns", {}).get(turn)
+    if live is None and (remote := getattr(request.app.state, "remote_turns", None)) is not None:
+        # A note's pass, a task or a helper, mirrored off the live hub (agent/turn_feed.py).
+        # Its chat is checked like any other below: one the caller cannot read is walled.
+        live = remote.get(turn)
     acc = getattr(live, "acc", None)
     # The render so far and the frame count are read with no await between, so the sheet's
     # stream resumes exactly where this snapshot ends.

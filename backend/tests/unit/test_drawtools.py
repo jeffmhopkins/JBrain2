@@ -116,7 +116,7 @@ class _Images:
 
 class _Router:
     def __init__(
-        self, text: str = "the box is around the heater", model: str = "qwen3.8-flash-next-gufo"
+        self, text: str = "the box is around the heater", model: str = "qwen4-35b-a3b-v35-gufo"
     ) -> None:
         self.text = text
         self.model = model
@@ -175,7 +175,7 @@ def _build(
     monkeypatch: pytest.MonkeyPatch,
     *,
     source: bytes | str | None = None,
-    model: str = "qwen3.8-flash-next-gufo",
+    model: str = "qwen4-35b-a3b-v35-gufo",
     router=None,
     html=None,
 ):

@@ -259,6 +259,25 @@ def mc_share_context(link_id: str = "") -> SessionContext:
     )
 
 
+def widget_share_context(link_id: str = "") -> SessionContext:
+    """The session a widget-share visitor (an unauthenticated stranger) runs under.
+
+    Identical shape to `research_share_context`: a NON-owner principal kind with NO
+    `subject_id`/`domain_scopes`, so every owner-only table denies it. Its only grants are the
+    share-links SELECT and `widget_library_share` (migration 0429), keyed off
+    `auth_context='widget_share'` and `principal_id` — the resolved link id, which pins the
+    read to that link's one `general` library item.
+
+    Called with no `link_id` to resolve a token by hash (the empty pin matches no link),
+    then re-opened pinned to the resolved id. Read-only: no write policy anywhere.
+    """
+    return SessionContext(
+        principal_id=link_id,
+        principal_kind="widget_share",
+        auth_context="widget_share",
+    )
+
+
 def rpg_seat_context(token_sha256: str) -> SessionContext:
     """The session an RPG seat-link guest (an unauthenticated stranger) runs under.
 

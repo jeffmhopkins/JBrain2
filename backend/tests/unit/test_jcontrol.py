@@ -472,7 +472,7 @@ async def test_a_sidecar_error_is_said_as_words(
 ) -> None:
     fake.status = 409
     out = await _handler(secrets)({"action": "status"}, _ctx())
-    assert out == "JControl didn't answer: nope"
+    assert out == "JControl didn't answer: nope" and getattr(out, "failed", False)
     fake.status = 401
     out = await _handler(secrets)({"action": "status"}, _ctx())
     assert "refused the api's token" in out

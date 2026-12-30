@@ -18,6 +18,9 @@ from jbrain.storage import InternalSecrets
 # adds at most a few seconds of reverse lookups), after waiting up to 25 s for a check already
 # running (its LOCK_WAIT_S).
 PRESENCE_TIMEOUT_S = 45.0
+# A look that doesn't queue takes its settle and a little more; past this the sidecar is stuck,
+# and the fast lane must not hold the watch's lock waiting on it.
+FAST_SLACK_S = 3.0
 # The sidecar's answer when another check held it past its wait.
 BUSY_STATUS = 429
 MAX_RESPONSE_BYTES = 256 * 1024
@@ -39,11 +42,36 @@ class LanwatchSidecar:
         self._base = base_url.strip().rstrip("/")
 
     async def presence(
-        self, macs: list[str], hints: list[str] | None = None, *, sweep: bool = True
+        self,
+        macs: list[str],
+        hints: list[str] | None = None,
+        *,
+        sweep: bool = True,
+        settle: float | None = None,
+        wait: bool = True,
     ) -> dict[str, Any]:
         """Whether each MAC answers on the home network now, and on which address.
-        `sweep=False` asks only at `hints` (lanwatch's `presence`)."""
-        return await self._post("/presence", {"macs": macs, "hints": hints or [], "sweep": sweep})
+        `sweep=False` asks only at `hints` (lanwatch's `presence`). `settle` shortens the
+        sidecar's ~10 s wait, and `wait=False` is refused at once (429) rather than queued
+        while another check holds the sidecar: the watch's fast look at offline devices."""
+        body: dict[str, Any] = {"macs": macs, "hints": hints or [], "sweep": sweep}
+        if settle is not None:
+            body["settle"] = settle
+        timeout = PRESENCE_TIMEOUT_S
+        if not wait:
+            body["wait"] = False
+            timeout = (settle or 10.0) + FAST_SLACK_S
+        return await self._post("/presence", body, limit_s=timeout)
+
+    async def seen(self, macs: list[str], since: int, wait_s: float) -> dict[str, Any]:
+        """A long poll of the sidecar's listener (lanwatch's `/seen`): the sightings of these
+        MACs after cursor `since`, as soon as one is heard or `wait_s` runs out. 503 when
+        the listener can't hear the LAN."""
+        return await self._post(
+            "/seen",
+            {"macs": macs, "since": since, "timeout": wait_s},
+            limit_s=wait_s + FAST_SLACK_S + 5.0,
+        )
 
     async def discover(self) -> dict[str, Any]:
         """Every device answering on the home network now, with its address, MAC, whether
@@ -54,7 +82,9 @@ class LanwatchSidecar:
         lookups go through the home DNS, so they may show in AdGuard's query log."""
         return await self._post("/discover", {})
 
-    async def _post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
+    async def _post(
+        self, path: str, body: dict[str, Any], *, limit_s: float = PRESENCE_TIMEOUT_S
+    ) -> dict[str, Any]:
         if not self._base:
             raise LanwatchError("There is no lanwatch sidecar on this box.")
         token = self._secrets.read(internal_auth.LANWATCH)
@@ -63,7 +93,7 @@ class LanwatchSidecar:
         try:
             async with httpx.AsyncClient(
                 base_url=self._base,
-                timeout=PRESENCE_TIMEOUT_S,
+                timeout=limit_s,
                 transport=_transport,
                 headers={"Authorization": f"Bearer {token.decode()}"},
             ) as client:

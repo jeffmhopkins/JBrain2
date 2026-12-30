@@ -16,7 +16,7 @@ import struct
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import httpx
 import structlog
@@ -29,6 +29,8 @@ if TYPE_CHECKING:
 log = structlog.get_logger(__name__)
 
 TtsFetch = Callable[[dict[str, str]], Awaitable[bytes]]
+# A line's WAV and words in, its puppet mouth cues out (None when there are none to be had).
+MouthFetch = Callable[[bytes, str], Awaitable[list[dict[str, Any]] | None]]
 
 # `/api/brain/tts`'s own text cap, so a line speaks here exactly as read-aloud would speak it.
 LINE_CHARS = 1000
@@ -39,6 +41,11 @@ _TTS_TIMEOUT_S = 60.0
 # Lines spoken at once: the speech service holds this many Kokoro sessions
 # (`BRAIN_KOKORO_SESSIONS` in deploy/tts-stt/tts_server.py), so more would only queue there.
 CONCURRENT_LINES = 3
+# Rhubarb reads one clip at a time in `tts-stt`, about 0.6 s per second of speech, so lines are
+# lip-read one at a time from here too: the timeout then measures one line's read, never a queue
+# of them, and a dropped narration leaves no backlog on the service.
+_MOUTH_TIMEOUT_S = 120.0
+MOUTH_SHAPES = frozenset("ABCDEFGHX")
 
 
 class NarrationError(RuntimeError):
@@ -50,6 +57,8 @@ class NarrationClip:
     text: str
     wav: bytes
     duration_s: float
+    # Rhubarb's mouth cues for a talking puppet (docs/plans/PUPPETS_PLAN.md §1), or None.
+    mouth: list[dict[str, Any]] | None = None
 
 
 def wav_duration_s(data: bytes) -> float:
@@ -95,6 +104,52 @@ def _fetcher(tts_url: str) -> TtsFetch:
     return fetch
 
 
+def _mouth_fetcher(tts_url: str) -> MouthFetch:
+    base = tts_url.rstrip("/")
+
+    async def fetch(wav: bytes, text: str) -> list[dict[str, Any]] | None:
+        async with httpx.AsyncClient(timeout=_MOUTH_TIMEOUT_S) as http:
+            resp = await http.post(
+                f"{base}/mouth",
+                params={"text": text},
+                content=wav,
+                headers={"Content-Type": "audio/wav"},
+            )
+        if resp.status_code != 200:
+            log.info("narration.no_mouth", status=resp.status_code)
+            return None
+        return resp.json().get("cues")
+
+    return fetch
+
+
+def clean_cues(raw: object) -> list[dict[str, Any]] | None:
+    """The cues as `{start, end, value}` with a known shape and a forward span, or None when
+    nothing usable came back."""
+    if not isinstance(raw, list):
+        return None
+    cues: list[dict[str, Any]] = []
+    for cue in raw:
+        if not isinstance(cue, dict) or cue.get("value") not in MOUTH_SHAPES:
+            continue
+        try:
+            start, end = round(float(cue["start"]), 3), round(float(cue["end"]), 3)
+        except (KeyError, TypeError, ValueError):
+            continue
+        if 0 <= start < end:
+            cues.append({"start": start, "end": end, "value": cue["value"]})
+    return cues or None
+
+
+async def _mouth_of(mouth: MouthFetch, wav: bytes, text: str) -> list[dict[str, Any]] | None:
+    # A line without cues still narrates: a puppet then babbles in time with it.
+    try:
+        return clean_cues(await mouth(wav, text))
+    except Exception as exc:  # noqa: BLE001 - lip sync is never worth a lost narration
+        log.info("narration.mouth_failed", error=type(exc).__name__)
+        return None
+
+
 async def synthesize(
     lines: list[str],
     *,
@@ -102,12 +157,14 @@ async def synthesize(
     tts_url: str = "",
     fetch: TtsFetch | None = None,
     on_line: Callable[[], None] | None = None,
+    mouth: MouthFetch | None = None,
 ) -> list[NarrationClip]:
     """Speak each line in `voice` (`panel_agent.owner_voice`; None is Kokoro's default),
     through `tts_url` (`settings.brain_tts_url`) or `fetch`, CONCURRENT_LINES at a time, the
     clips returned in the lines' order. The first failure cancels the lines still speaking.
     `on_line` is called as each line lands, so a narration spoken in the background can say
-    how far it has got."""
+    how far it has got. Each line also gets its puppet mouth cues from `mouth` (by default the
+    speech service's `/mouth` when `tts_url` is used), best effort."""
     from jbrain.api import panel_agent  # noqa: PLC0415 - the api imports this module
 
     words = [line.strip() for line in lines]
@@ -123,15 +180,23 @@ async def synthesize(
         if not tts_url:
             raise NarrationError("This box has no speech service configured.")
         fetch = _fetcher(tts_url)
-    speak = fetch  # bound for the closure below, where pyright can't narrow `fetch`
+        mouth = mouth or _mouth_fetcher(tts_url)
+    speak, lips = fetch, mouth  # bound for the closure below, where pyright can't narrow them
     gate = asyncio.Semaphore(CONCURRENT_LINES)
+    lip_gate = asyncio.Semaphore(1)
 
     async def one(w: str) -> NarrationClip:
         async with gate:
             wav = await speak(panel_agent.tts_params(voice, w))
+        duration = round(wav_duration_s(wav), 3)
         if on_line is not None:
             on_line()
-        return NarrationClip(text=w, wav=wav, duration_s=round(wav_duration_s(wav), 3))
+        cues = None
+        if lips is not None:
+            # Outside the speech gate, so the next line speaks while this one is lip-read.
+            async with lip_gate:
+                cues = await _mouth_of(lips, wav, w)
+        return NarrationClip(text=w, wav=wav, duration_s=duration, mouth=cues)
 
     started = time.monotonic()
     try:

@@ -111,6 +111,7 @@ class Screens:
         seconds: int,
         title: str,
         replace: bool,
+        loop: bool = False,
     ) -> TvOutcome:
         return await self._outcome(
             tv_id,
@@ -122,6 +123,7 @@ class Screens:
                     "seconds": seconds,
                     "title": title[:80],
                     **({"replace": "1"} if replace else {}),
+                    **({"loop": "1"} if loop else {}),
                 },
                 content=clip,
                 timeout_s=CLIP_UPLOAD_TIMEOUT_S,

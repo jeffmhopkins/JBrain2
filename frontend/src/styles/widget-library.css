@@ -272,32 +272,6 @@
   color: var(--warn-text);
 }
 
-/* The Tasks page's way in. */
-.task-libline {
-  display: flex;
-  align-items: center;
-  gap: calc(10px * var(--font-scale));
-  width: 100%;
-  min-height: 48px;
-  margin-bottom: calc(10px * var(--font-scale));
-  padding: 0 calc(14px * var(--font-scale));
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  color: var(--text);
-  font-size: var(--fs-note);
-  text-align: left;
-  cursor: pointer;
-}
-.task-libline > svg:first-child {
-  color: var(--steel-text);
-}
-.task-libline small {
-  margin-left: auto;
-  color: var(--text-3);
-  font-size: var(--fs-secondary);
-}
-
 /* A widget's page: the picture opens full screen on a tap; under it, how old it is and the
    Refresh, in the chat card's chip so the two read as the same action. */
 .wl-zoom {
@@ -326,4 +300,32 @@
 }
 .wl-pic .wg-none {
   line-height: normal;
+}
+
+/* A widget's share sheet (agent/WidgetShareSheet.tsx) reuses the chat share sheet's `cshare`
+   rows; the Share button sits beside Remove. The public page (screens/WidgetShareApp.tsx)
+   reuses the chat share page's band and footer, with the picture as its body. */
+.ws-body {
+  flex: 1;
+  width: 100%;
+  margin: 0 auto;
+  padding: 16px 14px 8px;
+  box-sizing: border-box;
+}
+.ws-pic {
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--surface);
+}
+.ws-pic img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.ws-dsc {
+  margin: calc(12px * var(--font-scale)) 0 0;
+  color: var(--text-2);
+  font-size: var(--fs-body);
+  line-height: 1.45;
 }

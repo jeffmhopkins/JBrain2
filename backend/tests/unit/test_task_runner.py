@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from jbrain import model_calls
 from jbrain.agent.health_pass import HEALTH_TOOLS, HealthStatsPass
 from jbrain.agent.location_pass import LOCATION_TOOLS, LocationPass
 from jbrain.agent.loop import AgentResult
@@ -408,10 +409,12 @@ class HiddenExecutor(FakeExecutor):
         self.hidden: list[frozenset[str]] = []
         self.health: list[object] = []
         self.location: list[object] = []
+        self.walled: list[bool] = []
 
     async def run_turn(  # type: ignore[no-untyped-def]
         self, *, hidden_tools=frozenset(), health_stats=None, location_access=None, **kw
     ):
+        self.walled.append(model_calls.current().walled)
         self.hidden.append(hidden_tools)
         self.health.append(health_stats)
         self.location.append(location_access)
@@ -445,6 +448,8 @@ async def test_allowances_become_grants_on_the_runs_own_chat_for_the_window() ->
     assert executor.health == [HealthStatsPass(allowed=False, task=True, food=True)]
     # Location history too, until the task's own switch is on.
     assert executor.location == [LocationPass(allowed=False, task=True)]
+    # With neither on, Box vitals may show what the turn writes.
+    assert executor.walled == [False]
 
 
 @pytest.mark.asyncio
@@ -455,6 +460,8 @@ async def test_a_task_with_health_statistics_on_reads_them() -> None:
     await runner.run(OWNER, task, trigger="manual")
     assert not HEALTH_TOOLS & executor.hidden[0]
     assert executor.health == [HealthStatsPass(allowed=True, task=True, food=True)]
+    # What those tools read stays off Box vitals: the turn's calls are walled.
+    assert executor.walled == [True]
 
 
 @pytest.mark.asyncio
@@ -466,6 +473,7 @@ async def test_a_task_with_location_history_on_reads_it_and_nothing_else_opt_in(
     assert not LOCATION_TOOLS & executor.hidden[0]
     assert executor.location == [LocationPass(allowed=True, task=True)]
     assert executor.health == [HealthStatsPass(allowed=False, task=True, food=True)]
+    assert executor.walled == [True]
 
 
 @pytest.mark.asyncio

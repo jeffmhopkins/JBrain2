@@ -13,29 +13,37 @@
 // note, I can't see the thinking trace" — there was nothing to see because the screen
 // denied the pass was happening.
 
+//
+// The pass itself streams now (REAL_STREAMING_PLAN.md S5): the worker publishes its events
+// and the api mirrors the turn, announces it on GET /api/chat/events and serves it as any
+// live turn, so the open conversation attaches and shows the thinking as it is written. This
+// hook reads the thread's state when the note opens, again whenever a turn in its chat
+// starts or ends, and on a clock only while the note has no thread at all.
+
 import { useCallback, useEffect, useState } from "react";
 import { type NoteThreadOut, api } from "../api/client";
+import type { RunAnnouncement } from "./types";
 
-/** How often to re-ask while a pass is in flight. The unattended pass is tens of seconds
- * (23s on the owner's box for a short note), so this is the resolution at which "it is
- * working" becomes "here is what it found" without polling being the expensive part. */
-const RUNNING_POLL_MS = 2000;
+/** How often to re-ask about a note that has NO thread yet: a note captured seconds ago,
+ * still queued behind its own ingest. It reads the thread's state, never what was written;
+ * once the thread exists, its turns announce themselves. */
+const PENDING_POLL_MS = 2000;
 
 /** How long to keep watching a note that has NO thread yet before giving up and showing
  * the static copy. A thread normally appears within a pass or two of the note being
  * ingested, but it can legitimately never arrive — the worker quiesced by Ops → Update, a
  * dropped `note.ingested`, a note older than note conversations — and an unbounded watch
- * would poll that note every two seconds for as long as the screen is open. A pass in
- * flight is NOT capped: that one is known to be running and known to end. */
+ * would poll that note every two seconds for as long as the screen is open. */
 const PENDING_WATCH_MS = 120_000;
 
-/** How often to re-ask once the thread has SETTLED. Slower than a live pass, and not
- * zero: a settled note thread is not finished being written to. The owner replies, the
- * append re-ingests the note, and the re-reading lands in this same thread from the
- * worker — with nothing streaming to this client either time. Without this arm the
- * conversation only caught up when he left and came back, which is what he reported
- * about his reply as well as about the first pass. Visible-and-open only. */
-const SETTLED_POLL_MS = 5000;
+/** How long a dropped announcement stream waits before it opens again. */
+const EVENTS_RETRY_MS = 3000;
+
+/** While a pass is running, how often its state is checked anyway. A pass can end with no
+ * turn to announce it (the reclaim of one a killed worker left `running`, a pass that failed
+ * before it began writing), or between the first read and the announcements opening. The
+ * state only: what the pass writes arrives on its stream. */
+const STATE_CHECK_MS = 15_000;
 
 /** The thread states the route reports (`models/note_conversation.py`). `running` and
  * `waiting_on_owner` are the live pair; a pass is only IN FLIGHT on the first. */
@@ -52,7 +60,7 @@ export interface NoteSession {
   state: NoteThreadState;
   /** When the thread last moved, as the server reports it — "" when it has none. The
    * screen watches THIS to know the transcript may have grown, because `state` alone
-   * misses a pass that starts and finishes between two polls (settled → running →
+   * misses a pass that starts and finishes between two reads (settled → running →
    * settled reads `settled` both times). */
   movedAt: string;
   /** A pass is running on this note right now. The reason the state is carried at all:
@@ -77,6 +85,7 @@ const BLANK: NoteSession = {
 export function useNoteSession(
   noteId: string | null,
   lookup: (noteId: string) => Promise<NoteThreadOut | null> = api.noteThread,
+  events: (signal?: AbortSignal) => AsyncIterable<RunAnnouncement> = api.chatEvents,
 ): NoteSession {
   const [state, setState] = useState<NoteSession>(BLANK);
 
@@ -123,38 +132,78 @@ export function useNoteSession(
     };
   }, [noteId, read]);
 
-  // The poll. It runs for as long as this note's conversation is the open view, because
-  // every way this thread gains turns is one this client cannot watch: the unattended
-  // pass runs in the worker, and so does the re-reading his own reply triggers. The
-  // cadence says which of those is expected — fast while something is known to be in
-  // flight, slow while the thread is merely open. `document.hidden` means nobody is
-  // watching it change, so nothing is asked.
-  const fast = state.analysing || state.pending;
+  // A note with no thread yet: re-asked until it has one, so the half of the wait he sees
+  // FIRST (he writes a note and looks at it) turns into the pass on its own. Capped, because
+  // a thread that never arrives would otherwise be asked about forever.
   useEffect(() => {
-    if (noteId === null || !state.looked) return;
+    if (noteId === null || !state.looked || !state.pending) return;
     let stale = false;
     const alive = (): boolean => !stale;
-    // The ceiling applies to the PENDING watch alone — a note whose thread never arrives
-    // (the worker quiesced by Ops → Update, a dropped `note.ingested`) would otherwise be
-    // asked about forever. A pass in flight is known to end, and a settled thread's slow
-    // arm costs one request every five seconds for exactly as long as he is looking.
-    const until = state.pending ? Date.now() + PENDING_WATCH_MS : Number.POSITIVE_INFINITY;
-    const timer = window.setInterval(
-      () => {
-        if (Date.now() > until) {
-          window.clearInterval(timer);
-          return;
-        }
-        if (document.visibilityState === "hidden") return;
-        void read(noteId, alive);
-      },
-      fast ? RUNNING_POLL_MS : SETTLED_POLL_MS,
-    );
+    const until = Date.now() + PENDING_WATCH_MS;
+    const timer = window.setInterval(() => {
+      if (Date.now() > until) {
+        window.clearInterval(timer);
+        return;
+      }
+      if (document.visibilityState === "hidden") return;
+      void read(noteId, alive);
+    }, PENDING_POLL_MS);
     return () => {
       stale = true;
       window.clearInterval(timer);
     };
-  }, [noteId, state.looked, state.pending, fast, read]);
+  }, [noteId, state.looked, state.pending, read]);
+
+  // Every way this thread gains turns runs somewhere this client did not start them: the
+  // unattended pass in the worker, and the re-reading his own reply triggers. Each one is
+  // announced as it starts and ends, so the state is read then, and once more whenever the
+  // announcements come back after a drop or the screen is looked at again, for a turn that
+  // went by unheard.
+  const sessionId = state.sessionId;
+  useEffect(() => {
+    if (noteId === null || sessionId === null) return;
+    let stale = false;
+    const alive = (): boolean => !stale;
+    const controller = new AbortController();
+    let retry: number | undefined;
+    const listen = async (): Promise<void> => {
+      // Read as the announcements open, so a turn that ended before they did is caught.
+      void read(noteId, alive);
+      try {
+        for await (const ev of events(controller.signal)) {
+          if (ev.session_id === sessionId) void read(noteId, alive);
+        }
+      } catch {
+        // Dropped or refused: listen again below, and catch up when it is back.
+      }
+      if (!stale) retry = window.setTimeout(() => void listen(), EVENTS_RETRY_MS);
+    };
+    void listen();
+    const onVisible = (): void => {
+      if (document.visibilityState === "visible") void read(noteId, alive);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      stale = true;
+      controller.abort();
+      if (retry !== undefined) window.clearTimeout(retry);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [noteId, sessionId, events, read]);
+
+  const analysing = state.analysing;
+  useEffect(() => {
+    if (noteId === null || !analysing) return;
+    let stale = false;
+    const alive = (): boolean => !stale;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "hidden") void read(noteId, alive);
+    }, STATE_CHECK_MS);
+    return () => {
+      stale = true;
+      window.clearInterval(timer);
+    };
+  }, [noteId, analysing, read]);
 
   return state;
 }

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A JBrain widget (homewidget/HomeWidget.kt). Android redraws it every 30 minutes at the most
+     often, which is as often as updatePeriodMillis allows; the refresh button draws it at once. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:configure="com.jbrain.app.homewidget.HomeWidgetPick"
+    android:description="@string/home_widget_description"
+    android:initialLayout="@layout/home_widget"
+    android:minWidth="110dp"
+    android:minHeight="80dp"
+    android:minResizeWidth="110dp"
+    android:minResizeHeight="80dp"
+    android:previewLayout="@layout/home_widget_preview"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellWidth="4"
+    android:targetCellHeight="2"
+    android:updatePeriodMillis="1800000"
+    android:widgetCategory="home_screen"
+    android:widgetFeatures="reconfigurable" />

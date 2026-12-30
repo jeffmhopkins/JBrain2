@@ -75,7 +75,7 @@ class _Html:
 
 
 class _Router:
-    def __init__(self, model: str = "qwen3.8-flash-next-gufo", fails: bool = False) -> None:
+    def __init__(self, model: str = "qwen4-35b-a3b-v35-gufo", fails: bool = False) -> None:
         self.model = model
         self.fails = fails
         self.calls: list[dict] = []
@@ -787,7 +787,7 @@ async def test_a_look_box_in_the_gutter_reads_as_the_content_box_corner(monkeypa
     # position only bought a clamp note on the next op.
     class _Boxing:
         async def effective_spec(self, task: str, strength=None, spec_override=None):
-            return "local", "qwen3.8-flash-next-gufo"
+            return "local", "qwen4-35b-a3b-v35-gufo"
 
         async def complete(self, task: str, **kw: Any) -> Any:
             return type("R", (), {"text": '[{"bbox_2d": [0, 0, 500, 500], "label": "title"}]'})()

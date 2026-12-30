@@ -1163,10 +1163,18 @@ button.chip-ask {
   outline: none;
   resize: none;
   /* JS grows this to fit; min-height is the two-line floor (border-box, so the
-     min includes the top padding). Hidden overflow keeps the box, not the
-     field, in charge of scrolling. */
+     min includes the top padding). No height is held back for the destination row:
+     one line felt too small, the old handed-back band too tall (owner, 2026-12-30).
+     The grow stops at the cap and the field scrolls itself from there: uncapped, a long
+     paste pushed the tabs off the top of the screen and nothing could scroll back to
+     them (owner, 2026-12-30). dvh, so with the keyboard up (the viewport resizes for
+     it) the cap shrinks with the screen. */
   min-height: calc(2 * 1.4em + 14px * var(--font-scale));
-  overflow: hidden;
+  max-height: 40dvh;
+  overflow-y: auto;
+  /* BoxFade's fading copy has no scrollbar; a desktop's classic one would wrap the field's
+     text narrower than the copy's and land the fading words on the wrong lines. */
+  scrollbar-width: none;
   color: var(--text);
   font-size: var(--fs-composer);
   line-height: 1.4;
@@ -1174,23 +1182,13 @@ button.chip-ask {
   border-radius: 0;
 }
 
-/* No destination row to occupy space — hand that height back to the field so
-   the overall box keeps the same minimum across every mode. The handed-back
-   height has to travel with the text-size setting like the row it stands in
-   for; left at a flat 38px it was the void under the placeholder at 75%. */
-.omnibox:not(:has(.dest-row)) .composer-input {
-  min-height: calc(2 * 1.4em + (14px + 38px) * var(--font-scale));
-}
-
-/* A phone on its side is about 400px tall: the two-line floor (plus the handed-back row
-   height) and an unbounded grow left the transcript above a sliver. On a short viewport the
-   field floors at one line and scrolls itself once it passes a third of the screen. */
+/* A phone on its side is about 400px tall: the two-line floor and an unbounded grow left the
+   transcript above a sliver. On a short viewport the field floors at one line and scrolls
+   itself sooner, once it passes a third of the screen. */
 @media (max-height: 500px) {
-  .composer-input,
-  .omnibox:not(:has(.dest-row)) .composer-input {
+  .composer-input {
     min-height: calc(1.4em + 14px * var(--font-scale));
     max-height: 33dvh;
-    overflow-y: auto;
   }
 }
 
@@ -1281,7 +1279,8 @@ button.chip-ask {
 
 /* ===== Hold-to-dictate (docs/mocks/hold-to-dictate/) =====
    Send and Stop take a hold as well as a tap, so neither may select text or raise the
-   long-press menu; the ring fills while held and closes when listening latches on. */
+   long-press menu; the ring shows a second into a hold and closes as it fires
+   (RING_DELAY_MS and RING_MS in DictationStrip.tsx). */
 .send-btn,
 .stop-btn {
   position: relative;
@@ -1302,7 +1301,7 @@ button.chip-ask {
   inset: 0;
   border-radius: 50%;
   border: 2px solid var(--steel);
-  animation: dictate-hold 500ms linear forwards;
+  animation: dictate-hold 400ms linear forwards;
 }
 
 @keyframes dictate-hold {
@@ -1688,6 +1687,70 @@ button.chip-ask {
   border-radius: var(--r-pill);
   overflow: hidden;
   background: var(--surface-2);
+}
+
+/* The Context sheet's two views: the live pool and Gufo's starting prompts on the SSD. */
+.ctxs-tabs {
+  margin-bottom: 12px;
+}
+
+.ctxs-total {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ctxs-total-value {
+  font-size: var(--fs-hero);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.ctxs-total-value.ctxs-total-small {
+  font-size: var(--fs-screen);
+}
+
+.ctxs-seg-mine,
+.ctxs-key-mine {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.ctxs-seg-other,
+.ctxs-key-other {
+  background: var(--text-3);
+}
+
+.ctxs-dim {
+  color: var(--text-2);
+}
+
+.pdisk-about {
+  margin: 12px 0 0;
+  line-height: 1.45;
+}
+
+/* A week of SSD writes, one bar a day, today last. */
+.pdisk-week {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 40px;
+  margin: 8px 0 2px;
+}
+
+.pdisk-week i {
+  flex: 1;
+  border-radius: 3px 3px 0 0;
+  background: var(--steel);
+}
+
+.pdisk-days {
+  display: flex;
+  justify-content: space-between;
+  color: var(--text-3);
+  font-size: var(--fs-micro);
 }
 
 .ctxs-legend {
@@ -11226,6 +11289,17 @@ button.small {
   height: var(--live-runway, 0);
   margin-top: calc(-8px * var(--font-scale));
 }
+/* Room a shrink at the foot leaves under the turns while it eases shut (`ShrinkCushion`,
+   footFollow.ts); the negative margin takes back the chat's own gap, so no room adds nothing. */
+.fb-shell .fb-chat[data-follow] {
+  overflow-anchor: none;
+}
+.fb-shell .fb-chat::after {
+  content: "";
+  flex: none;
+  height: var(--settle-room, 0);
+  margin-top: calc(-10px * var(--font-scale));
+}
 /* Pins a short thread to the bottom, the way `.stream-inner` pins a short stream —
    `margin-top: auto` on the first child rather than `justify-content: flex-end` on the
    scroller, which breaks scrolling back up. Without it the notes list hung its content
@@ -12192,6 +12266,18 @@ button.small {
 :is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-webcite-btn-on {
   background: var(--accent-tint);
 }
+/* a page cited without being read in full: the same pill, hollowed to a dashed outline, so
+   a glance tells it from a page jerv read. Provenance, not a warning, so no amber and no
+   icon; dimmed by token, not opacity, so the number keeps its contrast on light. */
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-webcite-unopened .md-webcite-btn {
+  box-sizing: border-box;
+  border: 1px dashed var(--steel);
+  background: transparent;
+  color: var(--text-2);
+}
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-webcite-unopened .md-webcite-btn-on {
+  background: var(--accent-tint);
+}
 :is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-cite-n {
   font-variant-numeric: tabular-nums;
 }
@@ -13003,6 +13089,21 @@ button.small {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* Live text the eased height has not reached yet (`LiveRunway`, footFollow.ts) is clipped to
+   it, so a burst of lines grows the box by the pixel instead of pushing what is under it down
+   at once; the lines it holds back rise into view through a fade as deep as what is hidden. */
+.fb-shell .fb-chat .bubble.ai .md[data-live-clip],
+.fb-shell .fb-chat .fb-hw-trace[data-live-clip] {
+  flex: none;
+  height: var(--live-clip);
+  overflow-y: clip;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    #000 calc(100% - var(--live-clip-fade, 0px)),
+    transparent
+  );
+  mask-image: linear-gradient(to bottom, #000 calc(100% - var(--live-clip-fade, 0px)), transparent);
+}
 /* A helper's live thinking carries the chat's eased runway, as a live answer does. */
 .fb-shell .fb-chat .fb-hw-trace[data-live-runway]::after {
   content: "";
@@ -13509,271 +13610,6 @@ button.small {
 .fb-shell .fb-sa-g.run i:nth-child(3) {
   animation-delay: 0.3s;
 }
-/* Helpers beside jerv (JERV_HELPERS_PLAN H2): compact lanes in place of the accordion while
-   they run. The same semantic colors as the fan. */
-.fb-shell .fb-hl {
-  margin-top: calc(8px * var(--font-scale));
-}
-.fb-shell .fb-hl-sr {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-}
-/* Helpers as hooks off jerv's card (owner 2026-12-24, pick A of docs/mocks/helper-hooks/,
-   after the desk's hook line, pick E of docs/mocks/desk-refresh/): no boxes, a curved stroke
-   per helper into a name line and its newest work, and each desk file hooked again under the
-   helper it belongs to. */
-.fb-shell .fb-hl-lanes {
-  display: flex;
-  flex-direction: column;
-}
-.fb-shell .fb-hl-hook {
-  flex: none;
-  width: calc(12px * var(--font-scale));
-  height: calc(20px * var(--font-scale));
-  border-left: 1.5px solid var(--text-3);
-  border-bottom: 1.5px solid var(--text-3);
-  border-bottom-left-radius: calc(10px * var(--font-scale));
-}
-.fb-shell .fb-hl-lane {
-  display: flex;
-  align-items: flex-start;
-  gap: calc(8px * var(--font-scale));
-  width: 100%;
-  min-height: 44px;
-  padding: 0 0 calc(6px * var(--font-scale)) calc(16px * var(--font-scale));
-  border: 0;
-  background: none;
-  text-align: left;
-  font: inherit;
-  color: var(--text);
-  cursor: pointer;
-}
-.fb-shell .fb-hl-lane:focus-visible,
-.fb-shell .fb-hl-fl:focus-visible,
-.fb-shell .fb-hl-fl-more:focus-visible,
-.fb-shell .fb-hl-desk button:focus-visible {
-  outline: 2px solid var(--steel);
-  outline-offset: 2px;
-  border-radius: 6px;
-}
-.fb-shell .fb-hl-body {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: calc(2px * var(--font-scale));
-  padding-top: calc(8px * var(--font-scale));
-}
-.fb-shell .fb-hl-top {
-  display: flex;
-  align-items: center;
-  gap: calc(6px * var(--font-scale));
-  min-width: 0;
-}
-.fb-shell .fb-hl-nm {
-  font-size: var(--fs-secondary);
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.fb-shell .fb-hl-role {
-  flex: none;
-  font-size: var(--fs-micro);
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--violet-text);
-}
-.fb-shell .fb-hl-role.b {
-  color: var(--warn-text);
-}
-.fb-shell .fb-hl-st {
-  flex: none;
-  margin-left: auto;
-  font-size: var(--fs-micro);
-  color: var(--steel-text);
-}
-.fb-shell .fb-hl-lane.done .fb-hl-st {
-  color: var(--text-3);
-}
-.fb-shell .fb-hl-lane.failed .fb-hl-st {
-  color: var(--danger-text);
-}
-.fb-shell .fb-hl-file {
-  font-family: var(--font-mono);
-  font-size: var(--fs-micro);
-  color: var(--warn-text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.fb-shell .fb-hl-tx {
-  font-size: var(--fs-micro);
-  color: var(--text-2);
-  line-height: 1.35;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-/* A short underline, not a full bar: how far into its step budget a working helper is. */
-.fb-shell .fb-hl-pr {
-  display: block;
-  width: calc(90px * var(--font-scale));
-  height: calc(3px * var(--font-scale));
-  margin-top: calc(2px * var(--font-scale));
-  border-radius: 2px;
-  background: var(--surface-2);
-  overflow: hidden;
-}
-.fb-shell .fb-hl-pr i {
-  display: block;
-  height: 100%;
-  background: var(--steel);
-  transition: width 0.4s ease;
-}
-.fb-shell .fb-hl-lane.done .fb-hl-pr,
-.fb-shell .fb-hl-lane.failed .fb-hl-pr {
-  display: none;
-}
-/* A helper's desk files, hooked a step further in under it. */
-.fb-shell .fb-hl-files {
-  display: flex;
-  flex-direction: column;
-  padding-left: calc(36px * var(--font-scale));
-  margin-top: calc(-6px * var(--font-scale));
-}
-.fb-shell .fb-hl-fl,
-.fb-shell .fb-hl-fl-more {
-  display: flex;
-  align-items: flex-start;
-  gap: calc(7px * var(--font-scale));
-  width: 100%;
-  min-height: 44px;
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  font-size: var(--fs-micro);
-  color: var(--text);
-  text-align: left;
-  cursor: pointer;
-}
-.fb-shell .fb-hl-fl > :not(.fb-hl-hook) {
-  padding-top: calc(10px * var(--font-scale));
-}
-.fb-shell .fb-hl-fl-ic {
-  flex: none;
-  color: var(--text-3);
-}
-.fb-shell .fb-hl-fl-nm {
-  min-width: 0;
-  font-family: var(--font-mono);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  text-decoration: underline;
-  text-decoration-color: var(--text-3);
-  text-underline-offset: 3px;
-}
-.fb-shell .fb-hl-fl-by {
-  flex: none;
-  max-width: 50%;
-  color: var(--text-3);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.fb-shell .fb-hl-fl-more {
-  padding-left: calc(19px * var(--font-scale));
-  padding-top: calc(10px * var(--font-scale));
-  color: var(--steel-text);
-}
-/* jerv's own line after the crew: the desk files no helper has picked up yet. */
-.fb-shell .fb-hl-desk {
-  display: flex;
-  align-items: flex-start;
-  gap: calc(6px * var(--font-scale));
-  padding-left: calc(16px * var(--font-scale));
-  font-size: var(--fs-micro);
-  color: var(--text-2);
-}
-.fb-shell .fb-hl-desk .fb-hl-hook {
-  margin-right: calc(2px * var(--font-scale));
-}
-.fb-shell .fb-hl-desk-w,
-.fb-shell .fb-hl-desk-by {
-  flex: none;
-  padding-top: calc(10px * var(--font-scale));
-  white-space: nowrap;
-}
-.fb-shell .fb-hl-desk-by {
-  color: var(--text-3);
-}
-.fb-shell .fb-hl-desk-nm,
-.fb-shell .fb-hl-desk-all {
-  display: flex;
-  align-items: flex-start;
-  /* The 44px tap floor, both ways, never scales (DESIGN.md "Principles"). */
-  min-width: 44px;
-  min-height: 44px;
-  padding: calc(10px * var(--font-scale)) calc(2px * var(--font-scale)) 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  cursor: pointer;
-}
-.fb-shell .fb-hl-desk-nm {
-  flex: 0 1 auto;
-  min-width: 0;
-  color: var(--text);
-  font-family: var(--font-mono);
-}
-.fb-shell .fb-hl-desk-nm span {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  text-decoration: underline;
-  text-decoration-color: var(--text-3);
-  text-underline-offset: 3px;
-}
-.fb-shell .fb-hl-desk-all {
-  flex: none;
-  justify-content: center;
-  margin-left: auto;
-  padding-right: calc(4px * var(--font-scale));
-  color: var(--steel-text);
-}
-.fb-shell .fb-hl-g {
-  flex: none;
-  font-size: var(--fs-micro);
-}
-.fb-shell .fb-hl-g.done {
-  color: var(--green);
-}
-.fb-shell .fb-hl-g.bad {
-  color: var(--rose);
-}
-.fb-shell .fb-hl-g.live {
-  display: inline-flex;
-  gap: calc(2px * var(--font-scale));
-}
-.fb-shell .fb-hl-g.live i {
-  width: calc(4px * var(--font-scale));
-  height: calc(4px * var(--font-scale));
-  border-radius: 50%;
-  background: var(--steel);
-  animation: fb-sa-bounce 1s infinite;
-}
-.fb-shell .fb-hl-g.live i:nth-child(2) {
-  animation-delay: 0.15s;
-}
-.fb-shell .fb-hl-g.live i:nth-child(3) {
-  animation-delay: 0.3s;
-}
 /* Where jerv started its helpers, while they run (owner's pick A of
    docs/mocks/helper-start-marker/): one line pointing to the lanes under the turn. */
 .fb-shell .fb-hsm {
@@ -13887,22 +13723,7 @@ button.small {
   font-size: var(--fs-secondary);
   cursor: pointer;
 }
-.fb-shell .fb-hl-less {
-  margin-top: calc(4px * var(--font-scale));
-  min-height: 44px;
-  border: 0;
-  background: none;
-  color: var(--steel-text);
-  font: inherit;
-  font-size: var(--fs-micro);
-  cursor: pointer;
-}
 @media (prefers-reduced-motion: reduce) {
-  .fb-shell .fb-hl-g.live i {
-    animation: none;
-    opacity: 0.85;
-  }
-  .fb-shell .fb-hl-pr i,
   .fb-shell .fb-hsm-segs i {
     transition: none;
   }
@@ -35540,6 +35361,24 @@ button.wf-sigpill {
   background: var(--amber);
 }
 
+/* Ops → Engine's line for Gufo's starting prompts on the SSD, under Chat checkpoints. */
+.eng-ssd {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.eng-ssd-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.eng-ssd small {
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+
 /* Gufo's model list in the engine Sheet (docs/mocks/flash-model/a-model-row-sheet.html). */
 .fmodel-list {
   display: flex;
@@ -42977,8 +42816,31 @@ button.lyc-pill {
 .wg-chip.stale {
   color: var(--warn-text);
 }
-.wg-chip.spin {
+/* Busy: only the arrow turns. Not `.spin`, which is the app's own 9px amber spinner and once
+   shrank and spun the whole chip (owner, 2026-12-29). */
+.wg-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.wg-chip > svg {
+  flex: none;
+}
+.wg-chip.wg-busy {
   opacity: 0.6;
+}
+.wg-chip.wg-busy > svg {
+  animation: wg-turn 0.9s linear infinite;
+}
+@keyframes wg-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wg-chip.wg-busy > svg {
+    animation: none;
+  }
 }
 .wg-foot {
   margin: 0 4px;
@@ -44341,6 +44203,13 @@ span.cm-link {
   font-size: var(--fs-body);
 }
 .shelve-text small {
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+  line-height: 1.4;
+}
+/* The big-paste question's one line of why, in the send-or-shelve sheet's own look. */
+.paste-note {
+  margin: 0;
   color: var(--text-2);
   font-size: var(--fs-secondary);
   line-height: 1.4;
@@ -46129,13 +45998,6 @@ button.msgref:focus-visible,
   font-size: var(--fs-secondary);
   font-weight: 500;
   cursor: pointer;
-}
-
-/* The sheet's box floats over another app: one line to start (it grows as words come), not the
-   chat's two-line floor, which left a blank band above a screenshot's chips. */
-.assist-box .composer-input,
-.assist-box .omnibox:not(:has(.dest-row)) .composer-input {
-  min-height: calc(1.4em + 14px * var(--font-scale));
 }
 
 /* The window comes and goes without Android's slide (that moved the screenshot under the glass

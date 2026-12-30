@@ -11,14 +11,18 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import re
+from collections.abc import AsyncIterator
 from typing import Any
 
+import httpx
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.minecraft import client as mc
-from jbrain.minecraft import markers, places, spawnpoints
+from jbrain.minecraft import markers, places, render, spawnpoints, textures
 
 DIMS = ("overworld", "nether", "the_end")
 # The pack takes at most this many. Past it a collect is refused, never cut short.
@@ -34,20 +38,43 @@ WAIT_MAX_S = 20.0
 PROTECT_TIMEOUT_S = 60.0
 # The observe that fixes where the protected points are sent for answers in a tick or two.
 OBSERVE_WAIT_S = 5.0
+# A look's box is read in under 2 s of ticks; past this the server is struggling.
+LOOK_WAIT_S = 8.0
+# One look at a time box-wide (the pack reads one at a time), and one render at a time
+# (a chase frame is a second or two of a core on the shared box), whoever asks: the debug
+# route, the model's bot_look, a goal's time-lapse. A caller that can't get its turn
+# soon gets a 429 rather than a queue.
+_look_lock = asyncio.Lock()
+_render_lock = asyncio.Lock()
+CAMERA_WAIT_S = 10.0
+
+
+# The bot's own gamertag (BDS adds "(2)" on a clash). Its respawn point is its own bed,
+# which its home's chests go beside, so it protects nothing from the bot (§B2b). Only
+# without an xuid, as the bot has none: a signed-in player of that name stays protected.
+_BOT_GAMERTAG = re.compile(r"^JB-Bot(\(\d+\))?$")
+
+
+def _is_bot(spawn: dict[str, Any]) -> bool:
+    xuid = str(spawn.get("xuid") or "")
+    return xuid.startswith("name:") and bool(
+        _BOT_GAMERTAG.fullmatch(str(spawn.get("gamertag") or ""))
+    )
 
 
 def protected_points(
     saved: list[dict[str, Any]], marks: dict[str, Any], spawns: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
     """One {dim, x, y, z} per protected point, deduplicated. A place saved without a
-    height has `y` None, and the pack protects its whole column."""
+    height has `y` None, and the pack protects its whole column. The bot's own respawn
+    point is left out."""
     seen: set[tuple[Any, ...]] = set()
     out: list[dict[str, Any]] = []
     rows = [
         *saved,
         *marks.get("beacons", []),
         *marks.get("gates", []),
-        *(s for s in spawns if s.get("kind") != "none"),
+        *(s for s in spawns if s.get("kind") != "none" and not _is_bot(s)),
     ]
     for r in rows:
         if r.get("dim") not in DIMS or r.get("x") is None or r.get("z") is None:
@@ -182,9 +209,10 @@ async def send_verb(
     args: dict[str, Any],
 ) -> dict[str, Any]:
     """Send one verb as the debug route and the bot's tools both do: `go_to {place, by?}`
-    becomes the saved place's coordinates, and a `collect` or `place` sends the protected
-    points first. Answers the wrapper's id and the pack's first answer. 404/409/422 for a
-    place that can't be named, and the wrapper's own refusals pass through."""
+    becomes the saved place's coordinates, and a `collect`, `place`, `strip_mine`,
+    `mine_to` or `shear` sends the protected points first (a `go_to` tries to, for its
+    climbs). Answers the wrapper's id and the pack's first answer. 404/409/422 for a place
+    that can't be named, and the wrapper's own refusals pass through."""
     args = dict(args)
     if verb == "go_to" and "place" in args:
         name, by = args.pop("place"), args.pop("by", None)
@@ -197,6 +225,51 @@ async def send_verb(
             raise HTTPException(404, str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
-    if verb in ("collect", "place"):
+    if verb in ("collect", "place", "strip_mine", "mine_to", "shear"):
         await send_protected(settings, maker, folder)
+    elif verb == "go_to":
+        # A trip digs a step into a face it can't jump only where the points were sent.
+        # A walk needs none, so a trip with them unsent still goes, and never digs.
+        # Any failure to send: a refusal, the sidecar erroring, or a body that isn't JSON.
+        with contextlib.suppress(HTTPException, httpx.HTTPError, ValueError):
+            await send_protected(settings, maker, folder)
     return await mc.call(settings, "POST", "/bot/verb", json={"verb": verb, "args": args})
+
+
+async def look(settings: Any, args: dict[str, Any] | None = None) -> dict[str, Any]:
+    """A fresh view of the blocks around the bot (§B3): sends a `look`, waits for the pack
+    to read and send its box, and answers the wrapper's checked view with its flat
+    colors. 409 when it couldn't (no bot, too varied); the wrapper checks the box's
+    sizes."""
+    async with _turn(_look_lock):
+        sent = await mc.call(
+            settings, "POST", "/bot/verb", json={"verb": "look", "args": args or {}}
+        )
+        vid = sent.get("id")
+        if not isinstance(vid, str) or not re.fullmatch(VERB_ID, vid):
+            raise HTTPException(502, "the wrapper didn't take the look")
+        got = await result(settings, vid, LOOK_WAIT_S)
+        if got.get("status") != "done":
+            raise HTTPException(409, f"no view: {got.get('why') or got.get('status')}")
+        return await mc.call(settings, "GET", f"/bot/view/{vid}")
+
+
+@contextlib.asynccontextmanager
+async def _turn(lock: asyncio.Lock) -> AsyncIterator[None]:
+    try:
+        await asyncio.wait_for(lock.acquire(), CAMERA_WAIT_S)
+    except TimeoutError as exc:
+        raise HTTPException(429, "the bot's camera is busy; try again in a moment") from exc
+    try:
+        yield
+    finally:
+        lock.release()
+
+
+async def picture(
+    view: dict[str, Any], camera: str, fmt: str = "PNG", atlas: textures.Atlas | None = None
+) -> bytes:
+    """A view drawn from `camera` (`pov` or `chase`), off the event loop, one at a time;
+    textured when `atlas` is given (`textures.atlas`), flat colors when not."""
+    async with _turn(_render_lock):
+        return await asyncio.to_thread(render.render_bytes, view, camera, fmt, atlas)

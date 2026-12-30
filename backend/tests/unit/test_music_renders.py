@@ -712,7 +712,7 @@ async def test_a_failed_render_and_a_refused_one_are_sentences(scoped: None) -> 
     key = out.view.data["music_id"]
     await renders.wait(uuid.UUID(key), 5)
     failed = await tools["music_status"]({"music_id": key}, _ctx())
-    assert isinstance(failed, ToolOutput) and failed.result_brief == "failed"
+    assert isinstance(failed, ToolOutput) and failed.result_brief == "failed" and failed.failed
     assert failed.startswith("Not enough memory.")
     # A full queue starts nothing and hands the crew's cap place back.
     gate = asyncio.Event()

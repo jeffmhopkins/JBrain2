@@ -91,6 +91,8 @@ async def test_search_lists_slugs_and_surfaces_page_sources() -> None:
         "https://grokipedia.com/page/Elon_Musk",
         "https://grokipedia.com/page/SpaceX",
     ]
+    # A search hit is a snippet, not a read of the article.
+    assert not any(s.read for s in out.web_sources)
 
 
 async def test_search_needs_a_query() -> None:
@@ -107,6 +109,7 @@ async def test_outline_returns_numbered_toc_without_body() -> None:
     assert "last updated 2026-04-22" in out
     assert "Born in 1971" not in out  # the body text is NOT in the outline
     assert out.web_sources[0].url == "https://grokipedia.com/page/Elon_Musk"
+    assert out.web_sources[0].read
 
 
 # --- action=section ---------------------------------------------------------------
@@ -136,6 +139,8 @@ async def test_section_detailed_appends_citations_and_links() -> None:
     assert "SpaceX" in out  # the linked article this section points at
     urls = {s.url for s in out.web_sources}
     assert "https://www.britannica.com/biography/Elon-Musk" in urls
+    # The article was read; the sources it cites were only listed.
+    assert [s.url for s in out.web_sources if s.read] == ["https://grokipedia.com/page/Elon_Musk"]
 
 
 async def test_section_unknown_section_lists_available() -> None:

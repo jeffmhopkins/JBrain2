@@ -16,12 +16,16 @@ location sharing is off, as the watch itself rests then.
 
 from __future__ import annotations
 
+import asyncio
 import ipaddress
+import json
 import unicodedata
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
 from jbrain.api.deps import OwnerDep, SettingsDep
@@ -38,6 +42,7 @@ from jbrain.lanwatch.devices import (
     TooManyDevicesError,
     online_seconds,
 )
+from jbrain.lanwatch.events import LanEvents
 from jbrain.lanwatch.mac import normal_mac
 from jbrain.lanwatch.watch import sharing_allows
 
@@ -48,6 +53,11 @@ RANGES = {"24h": _DAY, "7d": 7 * _DAY}
 # A device's page reads a week; a month is plenty for any later view, and bounds the read.
 MAX_HISTORY = 31 * _DAY
 MAX_WAIT_S = 86400
+# A comment down a quiet stream this often, under Caddy's and the tunnel's idle cuts.
+HEARTBEAT_S = 25.0
+# A stream ends after this and the screen reopens it (as api/rpg_games.py does): a
+# forgotten tab, or a token revoked meanwhile, doesn't hold a stream for good.
+STREAM_S = 30 * 60.0
 
 
 def store_of(request: Request) -> SqlLanDevices:
@@ -83,12 +93,21 @@ class DeviceIn(BaseModel):
     offline_after_s: int = Field(
         default=DEFAULT_OFFLINE_AFTER_S, ge=MIN_OFFLINE_AFTER_S, le=MAX_WAIT_S
     )
-    notify: bool = False
+    # A push when it leaves the Wi-Fi, and when it is back on it; both on unless said.
+    notify_offline: bool | None = None
+    notify_online: bool | None = None
+    # The one switch an older PWA still sends: both ways at once, unless one is named.
+    notify: bool | None = None
 
     @field_validator("name")
     @classmethod
     def _name(cls, v: str) -> str:
         return _clean_name(v)
+
+    def pushes(self) -> tuple[bool, bool]:
+        """(notify_offline, notify_online) for a new device."""
+        off, on = _each_way(self.notify_offline, self.notify_online, self.notify)
+        return (True if off is None else off), (True if on is None else on)
 
     @field_validator("mac")
     @classmethod
@@ -102,12 +121,24 @@ class DeviceIn(BaseModel):
 class DevicePatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=60)
     offline_after_s: int | None = Field(default=None, ge=MIN_OFFLINE_AFTER_S, le=MAX_WAIT_S)
+    notify_offline: bool | None = None
+    notify_online: bool | None = None
     notify: bool | None = None
 
     @field_validator("name")
     @classmethod
     def _name(cls, v: str | None) -> str | None:
         return None if v is None else _clean_name(v)
+
+    def pushes(self) -> tuple[bool | None, bool | None]:
+        """(notify_offline, notify_online) to change; None leaves that way as it is."""
+        return _each_way(self.notify_offline, self.notify_online, self.notify)
+
+
+def _each_way(
+    offline: bool | None, online: bool | None, both: bool | None
+) -> tuple[bool | None, bool | None]:
+    return (both if offline is None else offline), (both if online is None else online)
 
 
 def span_json(s: Span) -> dict[str, Any]:
@@ -134,7 +165,10 @@ def device_json(d: Device, spans: list[Span], now: datetime, since: datetime) ->
         "private": private_mac(d.mac),
         "last_ip": d.last_ip,
         "offline_after_s": d.offline_after_s,
-        "notify": d.notify,
+        "notify_offline": d.notify_offline,
+        "notify_online": d.notify_online,
+        # For a PWA cached from before the two switches, which reads one.
+        "notify": d.notify_offline or d.notify_online,
         "online": d.online,
         "state_since": d.state_since,
         "last_seen_at": d.last_seen_at,
@@ -174,16 +208,69 @@ async def list_devices(
     return {"now": now, "range": range, "devices": devices, "watch": watch_json(request)}
 
 
+async def stream_events(
+    events: LanEvents,
+    is_disconnected: Callable[[], Awaitable[bool]],
+    *,
+    heartbeat_s: float = HEARTBEAT_S,
+    stream_s: float = STREAM_S,
+) -> AsyncGenerator[bytes, None]:
+    """SSE frames for one screen until it goes or `stream_s` passes: an opening comment (it
+    flushes the headers past a buffering proxy), each event, and a heartbeat comment when
+    quiet. A subscriber the broadcaster dropped for falling behind gets its stream ended,
+    and reconnects. Subscribed here, inside the generator, so a response never iterated
+    never holds one of the places."""
+    q = events.subscribe()
+    if q is None:
+        return
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + stream_s
+    try:
+        yield b": connected\n\n"
+        while not await is_disconnected():
+            left = deadline - loop.time()
+            if left <= 0:
+                return
+            try:
+                event = await asyncio.wait_for(q.get(), timeout=min(heartbeat_s, left))
+            except TimeoutError:
+                yield b": heartbeat\n\n"
+                continue
+            if event is None:
+                return
+            yield f"data: {json.dumps(event)}\n\n".encode()
+    finally:
+        events.unsubscribe(q)
+
+
+@router.get("/events")
+async def device_events(request: Request, principal: OwnerDep) -> StreamingResponse:
+    """The watch's changes as they happen, for the open screens to re-read on (owner only).
+    An event names a device and which way it went, or the watch's new status; nothing else."""
+    events = getattr(request.app.state, "lan_events", None)
+    if events is None:
+        raise HTTPException(503, "the device watch hasn't started on this box")
+    if events.full:
+        raise HTTPException(429, "as many screens are following the watch as it allows")
+    return StreamingResponse(
+        stream_events(events, request.is_disconnected),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
 @router.post("", status_code=201)
 async def add_device(request: Request, principal: OwnerDep, body: DeviceIn) -> dict[str, Any]:
     """Watch a device by its MAC. Its history starts at its first check."""
+    off, on = body.pushes()
     try:
         d = await store_of(request).add(
             ctx_for(principal),
             name=body.name,
             mac=body.mac,
             offline_after_s=body.offline_after_s,
-            notify=body.notify,
+            notify_offline=off,
+            notify_online=on,
         )
     except (DuplicateDeviceError, TooManyDevicesError) as exc:
         raise HTTPException(409, str(exc)) from exc
@@ -197,8 +284,14 @@ async def change_device(
 ) -> dict[str, Any]:
     store = store_of(request)
     ctx = ctx_for(principal)
+    off, on = body.pushes()
     d = await store.update(
-        ctx, device_id, name=body.name, offline_after_s=body.offline_after_s, notify=body.notify
+        ctx,
+        device_id,
+        name=body.name,
+        offline_after_s=body.offline_after_s,
+        notify_offline=off,
+        notify_online=on,
     )
     if d is None:
         raise HTTPException(404, "no such watched device")

@@ -237,6 +237,8 @@ class _Env:
     narrations: NarrationJobs = field(default_factory=NarrationJobs)
     # Set to hold every TTS call until released, so a background narration can be seen mid-way.
     gate: asyncio.Event | None = None
+    # Each line's puppet mouth cues by its words; a line not here gets none.
+    mouths: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
 
     def tool(self):
         async def analyze(_data: bytes, *, bpm_hint: float | None = None) -> AudioAnalysis:
@@ -254,6 +256,9 @@ class _Env:
         async def probe(_path: Path):
             return self.probe
 
+        async def mouth(_wav: bytes, text: str) -> list[dict[str, Any]] | None:
+            return self.mouths.get(text)
+
         return vat.build_video_asset_handlers(
             blobs=cast(Any, self.blobs),
             maker=cast(Any, None),
@@ -264,6 +269,7 @@ class _Env:
             settings_store=cast(Any, None),
             tts_url=self.tts_url,
             tts_fetch=fetch,
+            mouth_fetch=mouth,
             analyze=analyze,
             probe_clip=probe,
             drafts=cast(Any, self.drafts),
@@ -749,6 +755,14 @@ async def test_recorded_lines_come_back_as_one_card_of_only_the_new_lines(env: _
     assert (await env.call(audio=ATT_SONG)).view is None
 
 
+async def test_a_line_keeps_its_puppet_mouth_cues(env: _Env) -> None:
+    env.mouths["Tom here."] = [{"start": 0.0, "end": 0.3, "value": "C"}]
+    await env.call(narration=["Tom here.", "No lips."])
+    first, second = env.manifest()["narration"]
+    assert first["mouth"] == [{"start": 0.0, "end": 0.3, "value": "C"}]
+    assert "mouth" not in second
+
+
 async def test_narration_without_a_track_spreads_over_its_own_length(env: _Env) -> None:
     out = await env.call(narration="Hello there.")
     (line,) = env.manifest()["narration"]
@@ -1160,7 +1174,8 @@ async def test_more_audio_follows_the_soundtrack_as_track2(env: _Env) -> None:
     assert m["track"]["name"] == "track.mp3"
     [more] = m["more_tracks"]
     assert more["name"] == "track2.flac" and more["duration_s"] == m["track"]["duration_s"]
-    assert "audio_data_sha256" not in more  # only the soundtrack drives audio reactions
+    # Each song keeps its own audio data, so a master mixed at build can lay its sung lines out.
+    assert env.blobs.data[more["audio_data_sha256"]].startswith(b"window.__audio=")
     assert "Then: track2.flac" in out and "the mix crossfades each join" in out
     # Kept by a later call that gathers something else, cleared by an empty list.
     _image(env, _jpeg(50, 40), IMG1)
@@ -1174,3 +1189,16 @@ async def test_more_audio_needs_a_soundtrack(env: _Env) -> None:
     env.attachments.add(ATT_SONG2, env.blobs.add(b"fLaC bytes"), "audio/flac", size=10)
     out = await env.call(more_audio=[ATT_SONG2])
     assert "give `audio` first" in out
+
+
+async def test_ids_with_the_chats_kind_tag_are_read(env: _Env) -> None:
+    """find_artifacts names an upload `att:<id>`, and the model copies it so: on the box the
+    first video_assets call of a song video refused both tracks (2026-12-29)."""
+    env.attachments.add(ATT_SONG, env.blobs.add(b"ID3 mp3 bytes"), "audio/mpeg", size=13)
+    env.attachments.add(ATT_SONG2, env.blobs.add(b"fLaC bytes"), "audio/flac", size=10)
+
+    await env.call(audio=f"att:{ATT_SONG}", more_audio=[f"att:{ATT_SONG2}"])
+
+    m = env.manifest()
+    assert m["track"]["name"] == "track.mp3"
+    assert [t["name"] for t in m["more_tracks"]] == ["track2.flac"]

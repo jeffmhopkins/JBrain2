@@ -1,5 +1,5 @@
 // node --test: the bot pack's bot.js end to end against the fake server and the fake
-// server-gametest (plan MINECRAFT_BOT_PLAN §B0, §B1a, §B1b). Laid out and run by the supervisor's
+// server-gametest (plan MINECRAFT_BOT_PLAN §B0, §B1a, §B1b, §B1c). Laid out and run by the supervisor's
 // test_minecraft_jbrain_bot.py, which copies the pack to ./bot.
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
@@ -36,6 +36,8 @@ const protectNone = () => send({ op: "protect", id: "pn", mode: "replace", cente
 beforeEach(() => {
   send({ op: "stop", id: "cleanup-stop" });
   send({ op: "despawn", id: "cleanup" });
+  // A replace with no last chunk: no test starts with another's protected points loaded.
+  send({ op: "protect", id: "cleanup-protect", mode: "replace", center: [0, 0, 0], points: [] });
   // Not sim.reset(): that drops pending timeouts, and the pack's step loop is one.
   sim.logs.length = 0;
   sim.props.clear();
@@ -54,7 +56,12 @@ test("spawn makes one survival JB-Bot, records its id, tells the stable pack, an
   assert.equal(world.getDynamicProperty("jb:bot:id"), bot.id);
   assert.deepEqual(last(), { ev: "bot", id: "s", status: "done", entity: bot.id, at: { x: 0, y: 64, z: 0 }, restored: 0 });
   assert.deepEqual(bodies, [{ message: JSON.stringify({ entity: bot.id }), source: "Server" }]);
-  assert.deepEqual(sim.overworld.commands, ["tickingarea remove jb_bot", "tickingarea add circle 0 64 0 4 jb_bot"]);
+  // A last body's areas cleared, then its own a tick on (the game won't re-add a name the
+  // same tick it removes it).
+  // In every dimension: a remove acts only in its own (the test's dimensions are one).
+  assert.deepEqual(sim.overworld.commands, Array(3).fill(["tickingarea remove jb_bot", "tickingarea remove jb_bot_b"]).flat());
+  loops(1);
+  assert.deepEqual(sim.overworld.commands.slice(6), ["tickingarea add circle 0 64 0 4 jb_bot"]);
   send({ op: "spawn", id: "s2" });
   assert.equal(gametest.spawned.length, 1);
   assert.deepEqual(last(), { ev: "bot", id: "s2", status: "failed", why: "already spawned" });
@@ -62,14 +69,44 @@ test("spawn makes one survival JB-Bot, records its id, tells the stable pack, an
 
 test("the ticking area follows the bot once it nears the edge, and goes with a despawn", () => {
   const bot = spawn();
+  loops(1);
   bot.location = { x: 40, y: 64, z: 0 };
   loops(1);
-  assert.equal(sim.overworld.commands.length, 2);
+  assert.equal(sim.overworld.commands.length, 7);
+  // Moved: the next added under the other name before the last goes, so it always has one.
   bot.location = { x: 50, y: 70, z: 0 };
   loops(1);
-  assert.deepEqual(sim.overworld.commands.slice(2), ["tickingarea remove jb_bot", "tickingarea add circle 50 70 0 4 jb_bot"]);
+  assert.deepEqual(sim.overworld.commands.slice(7), ["tickingarea add circle 50 70 0 4 jb_bot_b", "tickingarea remove jb_bot"]);
+  bot.location = { x: 100, y: 70, z: 0 };
+  loops(1);
+  assert.deepEqual(sim.overworld.commands.slice(9), ["tickingarea add circle 100 70 0 4 jb_bot", "tickingarea remove jb_bot_b"]);
+  assert.equal([...sim.areas.values()].filter((a) => a.live).length, 1);
   send({ op: "despawn", id: "d" });
   assert.equal(sim.overworld.commands.at(-1), "tickingarea remove jb_bot");
+  assert.equal([...sim.areas.values()].filter((a) => a.live).length, 0);
+});
+
+test("a ticking area the game refuses is tried again a while on, not every tick", () => {
+  const bot = spawn();
+  sim.areasMax = 0;
+  loops(5);
+  const adds = () => sim.overworld.commands.filter((c) => c.startsWith("tickingarea add")).length;
+  assert.equal(adds(), 1);
+  sim.areasMax = 10;
+  loops(120);
+  assert.equal(adds(), 2);
+  assert.equal([...sim.areas.values()].filter((a) => a.live).length, 1);
+  assert.ok(bot);
+});
+
+test("a name the game holds that the pack lost track of is passed over for the other", () => {
+  spawn();
+  // Left by a body somewhere the clears didn't reach: the first add under it is refused.
+  sim.areas.set("jb_bot", { live: true, line: "stale" });
+  loops(1);
+  loops(110);
+  const adds = sim.overworld.commands.filter((c) => c.startsWith("tickingarea add"));
+  assert.deepEqual(adds, ["tickingarea add circle 0 64 0 4 jb_bot", "tickingarea add circle 0 64 0 4 jb_bot_b"]);
 });
 
 test("despawn keeps the inventory, and the next spawn puts it back", () => {
@@ -199,7 +236,7 @@ test("a direct move that arrives carries the trip on, hop by hop", () => {
   assert.equal(final("g").outcome, "arrived");
 });
 
-test("a direct move jumps a 1-block step once it stalls there, never a 2-block wall", () => {
+test("a direct move jumps a 1-block step once it stalls there, and only climbs a 2-block wall", () => {
   const bot = direct();
   sim.overworld.setBlockAt({ x: 1, y: 64, z: 0 }, "minecraft:stone");
   send({ op: "go_to", id: "g", to: { x: 50, z: 0 } });
@@ -211,10 +248,172 @@ test("a direct move jumps a 1-block step once it stalls there, never a 2-block w
   assert.equal(bot.jumps, 1);
   send({ op: "stop", id: "st" });
   sim.overworld.setBlockAt({ x: 1, y: 65, z: 0 }, "minecraft:stone");
+  const n0 = bot.navigations.length;
   send({ op: "go_to", id: "g2", to: { x: 50, z: 0 } });
   toDirect();
-  loops(10);
-  assert.deepEqual([bot.moves.length, bot.jumps], [2, 1]);
+  loops(4);
+  // No protected points and no pickaxe: the wall isn't dug, and the length's try is over.
+  assert.deepEqual([bot.jumps, bot.breaking.length], [1, 0]);
+  assert.equal(bot.navigations[n0 + R.DETOUR_TURNS.length].x, 8);
+});
+
+// A 2-block stone face one column east of a bot at (0, 64, 0) on the plain ground.
+const face = () => {
+  const bot = direct();
+  sim.overworld.setBlockAt({ x: 1, y: 64, z: 0 }, "minecraft:stone");
+  sim.overworld.setBlockAt({ x: 1, y: 65, z: 0 }, "minecraft:stone");
+  bot.inventory.setItem(20, new ItemStack("minecraft:wooden_pickaxe", 1));
+  return bot;
+};
+
+test("a direct move stalled at a 2-block face digs a step into it and climbs on", () => {
+  const bot = face();
+  protectNone();
+  send({ op: "go_to", id: "g", to: { x: 50, z: 0 } });
+  toDirect();
+  loops(3);
+  // Only the block in the way: the headroom over the bot and the one above it are open.
+  assert.deepEqual(bot.breaking, [{ x: 1, y: 65, z: 0 }]);
+  assert.equal(bot.inventory.getItem(8).typeId, "minecraft:wooden_pickaxe");
+  assert.equal(sim.overworld.getBlock({ x: 1, y: 65, z: 0 }).typeId, "minecraft:air");
+  const [jumps, moves] = [bot.jumps, bot.moves.length];
+  loops(1);
+  // Then the jump onto the step, and the straight walk again.
+  assert.deepEqual([bot.jumps, bot.moves.length], [jumps + 1, moves + 1]);
+  assert.equal(bot.moves.at(-1).x, 16);
+  assert.equal(final("g"), undefined);
+});
+
+test("a climb never digs a player's block, near a protected point, without a pickaxe, or by lava", () => {
+  // First: a despawn keeps the inventory, so a later body comes back with the pickaxe.
+  const cases = [
+    ["no pickaxe", (bot) => { bot.inventory.setItem(20, undefined); protectNone(); }],
+    ["cobblestone", (bot) => { sim.overworld.setBlockAt({ x: 1, y: 65, z: 0 }, "minecraft:cobblestone"); protectNone(); }],
+    ["protected", () => send({ op: "protect", id: "pp", mode: "replace", center: [0, 0, 0], points: [[3, 65, 3, 0]], done: true })],
+    ["lava", () => { sim.overworld.setBlockAt({ x: 1, y: 66, z: 0 }, "minecraft:lava"); protectNone(); }],
+    ["not sent", () => {}],
+    // Points from long before the trip may lack a bed or a place saved since.
+    ["stale", () => { protectNone(); sim.advance(R.PROTECT_FRESH_TICKS + R.LOOP_TICKS); }],
+  ];
+  for (const [name, set] of cases) {
+    const bot = face();
+    set(bot);
+    send({ op: "go_to", id: "g", to: { x: 50, z: 0 } });
+    toDirect();
+    loops(4);
+    assert.deepEqual(bot.breaking, [], name);
+    assert.equal(bot.navigations[R.DETOUR_TURNS.length].x, 8, name);
+    send({ op: "stop", id: "st" });
+    send({ op: "despawn", id: "d" });
+  }
+});
+
+test("a climb digs again what falls back in, checking it first", () => {
+  const bot = face();
+  protectNone();
+  send({ op: "go_to", id: "g", to: { x: 50, z: 0 } });
+  toDirect();
+  loops(3);
+  assert.deepEqual(bot.breaking, [{ x: 1, y: 65, z: 0 }]);
+  // Gravel falls into the cleared block before the climb's next loop.
+  sim.overworld.setBlockAt({ x: 1, y: 65, z: 0 }, "minecraft:gravel");
+  const jumps = bot.jumps;
+  loops(1);
+  assert.equal(bot.breaking.length, 2);
+  assert.equal(bot.jumps, jumps);
+  loops(1);
+  assert.equal(bot.jumps, jumps + 1);
+  // The same kind falling back in looks like a dig still going: it is dug again once no
+  // dig would take that long.
+  send({ op: "stop", id: "st0" });
+  sim.overworld.setBlockAt({ x: 1, y: 65, z: 0 }, "minecraft:stone");
+  protectNone();
+  const n0 = bot.breaking.length;
+  send({ op: "go_to", id: "g1", to: { x: 50, z: 0 } });
+  toDirect();
+  loops(3);
+  const n1 = bot.breaking.length;
+  assert.equal(n1, n0 + 1);
+  sim.overworld.setBlockAt({ x: 1, y: 65, z: 0 }, "minecraft:stone");
+  loops(1);
+  assert.equal(bot.breaking.length, n1);
+  sim.advance(R.REDIG_TICKS);
+  assert.equal(bot.breaking.length, n1 + 1);
+  // What falls back in is checked like the first: a player's block is left, and the try ends.
+  send({ op: "stop", id: "st" });
+  sim.overworld.setBlockAt({ x: 1, y: 65, z: 0 }, "minecraft:stone");
+  protectNone();
+  send({ op: "go_to", id: "g2", to: { x: 50, z: 0 } });
+  toDirect();
+  loops(3);
+  sim.overworld.setBlockAt({ x: 1, y: 65, z: 0 }, "minecraft:cobblestone");
+  const broke = bot.breaking.length;
+  loops(2);
+  assert.equal(bot.breaking.length, broke);
+});
+
+test("a direct move on a canopy digs the leaf underfoot instead of walking off its edge", () => {
+  const bot = direct();
+  // Standing on leaves at y 70 over open air down to the ground at 63... too far, then
+  // a lower layer 2 under the leaf.
+  for (let x = -2; x <= 2; x++) for (let y = 64; y <= 69; y++) sim.overworld.setBlockAt({ x, y, z: 0 }, "minecraft:air");
+  sim.overworld.setBlockAt({ x: 0, y: 69, z: 0 }, "minecraft:oak_leaves");
+  sim.overworld.setBlockAt({ x: 0, y: 67, z: 0 }, "minecraft:oak_leaves");
+  bot.location = { x: 0.5, y: 70, z: 0.5 };
+  protectNone();
+  send({ op: "go_to", id: "g", to: { x: 50, z: 0 } });
+  toDirect();
+  loops(2);
+  assert.deepEqual(bot.breaking, [{ x: 0, y: 69, z: 0 }]);
+  const jumps = bot.jumps;
+  loops(1);
+  // Dug and dropped: no jump, the straight walk again.
+  assert.equal(bot.jumps, jumps);
+  assert.equal(final("g"), undefined);
+  // Without fresh points it never digs: the drop ends the try.
+  send({ op: "stop", id: "st" });
+  sim.overworld.setBlockAt({ x: 0, y: 69, z: 0 }, "minecraft:oak_leaves");
+  send({ op: "protect", id: "pz", mode: "replace", center: [0, 0, 0], points: [] });
+  const n = bot.breaking.length;
+  send({ op: "go_to", id: "g2", to: { x: 50, z: 0 } });
+  toDirect();
+  loops(3);
+  assert.equal(bot.breaking.length, n);
+});
+
+test("leaves at head height over open feet are dug, and the walk goes on with no jump", () => {
+  const bot = direct();
+  sim.overworld.setBlockAt({ x: 1, y: 65, z: 0 }, "minecraft:oak_leaves");
+  protectNone();
+  send({ op: "go_to", id: "g", to: { x: 50, z: 0 } });
+  toDirect();
+  loops(3);
+  assert.deepEqual(bot.breaking, [{ x: 1, y: 65, z: 0 }]);
+  const [jumps, moves] = [bot.jumps, bot.moves.length];
+  loops(1);
+  assert.deepEqual([bot.jumps, bot.moves.length], [jumps, moves + 1]);
+});
+
+test("a direct move never wades into water 2 deep", () => {
+  const bot = direct();
+  for (const y of [62, 63]) sim.overworld.setBlockAt({ x: 1, y, z: 0 }, "minecraft:water");
+  send({ op: "go_to", id: "g", to: { x: 50, z: 0 } });
+  toDirect();
+  assert.equal(bot.moves.length, 0);
+});
+
+test("a climb gives up on a face it can't clear", () => {
+  const bot = face();
+  protectNone();
+  bot.breaks = false;
+  send({ op: "go_to", id: "g", to: { x: 50, z: 0 } });
+  toDirect();
+  loops(3);
+  assert.equal(bot.breaking.length, 1);
+  // The break never takes: the climb's time runs out and the try is over.
+  sim.advance(R.CLIMB_TICKS + 2 * R.LOOP_TICKS);
+  assert.ok(bot.stoppedBreaking >= 1);
+  assert.equal(bot.navigations[R.DETOUR_TURNS.length].x, 8);
 });
 
 test("in water a direct move jumps every step while it swims on, and stop ends it", () => {
@@ -355,7 +554,7 @@ test("one verb at a time: a second waits for stop", () => {
   assert.deepEqual(last(), { ev: "bot", id: "x", status: "done", stopped: "g" });
   assert.ok(bot.stopped >= 1);
   send({ op: "go_to", id: "g3", to: { x: 1, z: 0 } });
-  assert.equal(last().status, "running");
+  assert.equal(last().status, "running", JSON.stringify(last()));
 });
 
 test("collect waits for the protected points, then takes the nearest unprotected natural block", () => {
@@ -375,7 +574,7 @@ test("collect waits for the protected points, then takes the nearest unprotected
   // Something a player dropped when they died: not the bot's to take.
   sim.overworld.dropItem(new ItemStack("minecraft:diamond", 3), { x: 6, y: 64, z: 9 });
   send({ op: "collect", id: "c", block: "minecraft:oak_log", count: 2 });
-  assert.equal(last().status, "running");
+  assert.equal(last().status, "running", JSON.stringify(last()));
   loops(30);
   const done = final("c");
   assert.deepEqual(strip(done), {
@@ -440,11 +639,93 @@ test("craft uses our own recipes, needs a table for 3x3, and names what is missi
   send({ op: "craft", id: "w2", item: "wooden_pickaxe", count: 1 });
   assert.equal(last().status, "done");
   assert.equal(last().obs.inv.wooden_pickaxe, 1);
-  assert.equal(last().obs.inv.oak_planks, 7);
+  // At a table with no weapon, it arms itself from two of the planks and a stick.
+  assert.equal(last().armed, "wooden_sword");
+  assert.equal(last().obs.inv.wooden_sword, 1);
+  assert.equal(last().obs.inv.oak_planks, 5);
+  send({ op: "craft", id: "s2", item: "stick", count: 4 });
+  assert.equal(last().armed, undefined);
   send({ op: "craft", id: "f", item: "furnace", count: 1 });
   assert.match(last().why, /missing 8 cobble \(has 0\)/);
   send({ op: "craft", id: "d", item: "diamond_pickaxe", count: 1 });
   assert.equal(last().why, "no recipe for diamond_pickaxe");
+});
+
+test("arming never spends what a craft just made", () => {
+  const bot = spawn();
+  sim.overworld.setBlockAt({ x: 2, y: 64, z: 1 }, "minecraft:crafting_table");
+  bot.inventory.setItem(0, new ItemStack("minecraft:oak_log", 1));
+  send({ op: "craft", id: "p", item: "planks", count: 4 });
+  // The 4 planks were what was asked for, and nothing else can make a sword.
+  assert.deepEqual([last().status, last().armed, last().obs.inv.oak_planks], ["done", undefined, 4]);
+  bot.inventory.setItem(1, new ItemStack("minecraft:oak_log", 1));
+  send({ op: "craft", id: "t", item: "crafting_table", count: 1 });
+  // A log left over: that makes the sword, and the table stays.
+  assert.deepEqual([last().armed, last().obs.inv.crafting_table, last().obs.inv.wooden_sword], ["wooden_sword", 1, 1]);
+});
+
+test("arming waits for room: a full inventory never makes a sword from dropped planks", () => {
+  const bot = spawn();
+  sim.overworld.setBlockAt({ x: 2, y: 64, z: 1 }, "minecraft:crafting_table");
+  for (let i = 0; i < bot.inventory.size; i++) bot.inventory.setItem(i, new ItemStack("minecraft:cobblestone", 64));
+  bot.inventory.setItem(0, new ItemStack("minecraft:oak_log", 1));
+  bot.inventory.setItem(1, new ItemStack("minecraft:oak_log", 1));
+  send({ op: "craft", id: "p", item: "planks", count: 4 });
+  assert.equal(last().status, "done");
+  assert.equal(last().armed, undefined);
+  assert.equal(last().obs.inv.wooden_sword, undefined);
+});
+
+test("an unarmed bot arms itself from a log when it places a crafting table", () => {
+  const bot = spawn();
+  protectNone();
+  bot.inventory.setItem(3, new ItemStack("minecraft:crafting_table", 1));
+  bot.inventory.setItem(4, new ItemStack("minecraft:spruce_log", 1));
+  sim.overworld.setBlockAt({ x: 0, y: 63, z: -1 }, "minecraft:grass_block");
+  send({ op: "place", id: "t", block: "crafting_table" });
+  loops(3);
+  const got = final("t");
+  assert.deepEqual([got.status, got.placed, got.armed], ["done", "crafting_table", "wooden_sword"]);
+  assert.equal(got.obs.inv.wooden_sword, 1);
+  assert.equal(got.obs.inv.spruce_log, undefined);
+  assert.equal(got.obs.inv.spruce_planks, undefined);
+  assert.equal(got.obs.inv.stick, 3);
+});
+
+test("place replaces leaf litter, and tries the next spot when the game places nothing", () => {
+  const bot = spawn();
+  protectNone();
+  bot.inventory.setItem(3, new ItemStack("minecraft:dirt", 4));
+  for (const [x, z] of [[0, -1], [1, 0], [-1, 0], [0, 1]]) {
+    sim.overworld.setBlockAt({ x, y: 63, z }, "minecraft:grass_block");
+  }
+  // Ahead holds leaf litter: the litter itself is used, and the block takes its place.
+  sim.overworld.setBlockAt({ x: 0, y: 64, z: -1 }, "minecraft:leaf_litter");
+  send({ op: "place", id: "a", block: "dirt" });
+  loops(3);
+  assert.deepEqual(strip(final("a")), { ev: "bot", id: "a", status: "done", placed: "dirt", at: { x: 0, y: 64, z: -1 } });
+  assert.deepEqual(bot.uses.at(-1).loc, { x: 0, y: 64, z: -1 });
+  // Leaf litter the game won't replace: the block under it is used next.
+  sim.overworld.setBlockAt({ x: 1, y: 64, z: 0 }, "minecraft:leaf_litter");
+  bot.refuseOnCover = true;
+  send({ op: "place", id: "r", block: "dirt" });
+  loops(6);
+  assert.deepEqual(strip(final("r")), { ev: "bot", id: "r", status: "done", placed: "dirt", at: { x: 1, y: 64, z: 0 } });
+  assert.deepEqual(bot.uses.slice(-2).map((u) => u.loc), [{ x: 1, y: 64, z: 0 }, { x: 1, y: 63, z: 0 }]);
+  bot.refuseOnCover = false;
+  sim.overworld.setBlockAt({ x: 1, y: 64, z: 0 }, "minecraft:air");
+  // The game takes the use on its right and places nothing: it goes to the left.
+  bot.placesNothingAt = new Set(["1,64,0"]);
+  send({ op: "place", id: "b", block: "dirt" });
+  loops(6);
+  assert.deepEqual(strip(final("b")), { ev: "bot", id: "b", status: "done", placed: "dirt", at: { x: -1, y: 64, z: 0 } });
+  // Nowhere takes: the failure says what was under the last spot it tried.
+  bot.placesNothingAt = new Set(["1,64,0", "0,64,1"]);
+  send({ op: "place", id: "c", block: "dirt" });
+  loops(8);
+  assert.deepEqual(strip(final("c")), {
+    ev: "bot", id: "c", status: "failed", why: "the game didn't place it", at: { x: 0, y: 64, z: 1 }, tried: 2, under: "grass_block",
+  });
 });
 
 test("place waits for the protected points, and never places near one", () => {
@@ -468,7 +749,7 @@ test("place puts a block ahead, and refuses fire, a full spot, and a container i
   bot.inventory.setItem(4, new ItemStack("minecraft:tnt", 1));
   sim.overworld.setBlockAt({ x: 0, y: 63, z: -1 }, "minecraft:grass_block");
   send({ op: "place", id: "p", block: "dirt" });
-  assert.equal(last().status, "running");
+  assert.equal(last().status, "running", JSON.stringify(last()));
   loops(3);
   assert.deepEqual(strip(final("p")), { ev: "bot", id: "p", status: "done", placed: "dirt", at: { x: 0, y: 64, z: -1 } });
   send({ op: "place", id: "p2", block: "dirt" });
@@ -539,7 +820,7 @@ test("eat takes the best food, and says when there is none or no need", () => {
   assert.equal(last().why, "not hungry");
   bot.hunger.currentValue = 10;
   send({ op: "eat", id: "e" });
-  assert.equal(last().status, "running");
+  assert.equal(last().status, "running", JSON.stringify(last()));
   sim.advance(R.EAT_TICKS + 2 * R.LOOP_TICKS);
   assert.deepEqual(strip(final("e")), { ev: "bot", id: "e", status: "done", ate: "cooked_beef", hunger: 18 });
 });
@@ -730,11 +1011,13 @@ test("unreadable hunger reads as null, and the reflex says once that it is off",
 
 test("a body that went away some other way takes its ticking area with it", () => {
   const bot = spawn();
+  loops(1);
   bot.isValid = false;
   loops(1);
   assert.equal(sim.overworld.commands.at(-1), "tickingarea remove jb_bot");
   loops(2);
-  assert.equal(sim.overworld.commands.filter((c) => c.startsWith("tickingarea remove")).length, 2);
+  // The spawn's six clears and this one: never again once it's gone.
+  assert.equal(sim.overworld.commands.filter((c) => c.startsWith("tickingarea remove")).length, 7);
 });
 
 test("a collect's chain stays within range of where it began and inside the protected window", () => {
@@ -1214,4 +1497,528 @@ test("collect's walk has no direct move", () => {
   loops(10);
   assert.equal(bot.moves.length, 0);
   assert.equal(final("c").status, "failed");
+});
+
+// §B1c: a strip mine on the plain ground (grass down to 63), with the points just sent.
+const mine = (args = {}) => {
+  const bot = spawn();
+  sim.overworld.solidGround = true;
+  bot.straight = true;
+  protectNone();
+  send({ op: "strip_mine", id: "m", dir: "east", down: 2, length: 3, branch_every: 0, branch_len: 0, ...args });
+  return bot;
+};
+
+test("a strip mine digs its stair and tunnel block by block, notes ores, and walks back", () => {
+  sim.overworld.setBlockAt({ x: 3, y: 61, z: -1 }, "minecraft:iron_ore");
+  const bot = mine();
+  for (let i = 0; i < 80 && !final("m"); i++) loops(1);
+  const got = final("m");
+  assert.equal(got.status, "done", JSON.stringify(got));
+  assert.equal(got.outcome, "finished");
+  // 1 + 2 on the stair (air above the ground is passed over), 2 a tunnel block.
+  assert.equal(got.broken, 9);
+  assert.deepEqual(got.ores, [{ block: "iron_ore", at: { x: 3, y: 61, z: -1 } }]);
+  assert.equal(sim.overworld.getBlock({ x: 4, y: 63, z: -1 }).typeId, "minecraft:air");
+  // Back where it began.
+  assert.deepEqual([Math.floor(bot.location.x), bot.location.y, Math.floor(bot.location.z)], [0, 64, 0]);
+});
+
+test("a strip mine stops and comes back at water, a build, a cave or a protected point", () => {
+  const cases = [
+    ["water", () => sim.overworld.setBlockAt({ x: 2, y: 61, z: -1 }, "minecraft:water"), /water/],
+    ["build", () => sim.overworld.setBlockAt({ x: 3, y: 62, z: -1 }, "minecraft:cobblestone"), /digs only/],
+    ["cave", () => sim.overworld.setBlockAt({ x: 3, y: 61, z: -1 }, "minecraft:air"), /cave/],
+  ];
+  for (const [name, set, why] of cases) {
+    set();
+    mine();
+    for (let i = 0; i < 80 && !final("m"); i++) loops(1);
+    assert.equal(final("m").status, "done", name);
+    assert.match(final("m").outcome, why, name);
+    send({ op: "despawn", id: "d" });
+    sim.overworld = new Dimension();
+    sim.logs.length = 0;
+  }
+  const bot = spawn();
+  sim.overworld.solidGround = true;
+  send({ op: "protect", id: "pp", mode: "replace", center: [0, 0, 0], points: [[4, 62, -1, 0]], done: true });
+  send({ op: "strip_mine", id: "m", dir: "east", down: 2, length: 3, branch_every: 0, branch_len: 0 });
+  bot.straight = true;
+  for (let i = 0; i < 80 && !final("m"); i++) loops(1);
+  assert.match(final("m").outcome, /protected point/);
+});
+
+test("a strip mine needs points sent for it, and stop ends it", () => {
+  const bot = spawn();
+  sim.overworld.solidGround = true;
+  send({ op: "strip_mine", id: "m", dir: "east", down: 2, length: 3, branch_every: 0, branch_len: 0 });
+  assert.equal(final("m").status, "refused");
+  protectNone();
+  send({ op: "strip_mine", id: "m2", dir: "east", down: 2, length: 3, branch_every: 0, branch_len: 0 });
+  loops(1);
+  const stopped = bot.stopped;
+  send({ op: "stop", id: "st" });
+  assert.ok(bot.stopped > stopped);
+  assert.match(final("m2").why, /stopped/);
+});
+
+test("a mine a reflex cuts short keeps its stair out, and leave_mine climbs it", () => {
+  const bot = mine({ length: 6 });
+  // Down the stair (two below the grass) and a step into the tunnel.
+  for (let i = 0; i < 80 && bot.location.y > 62.5; i++) loops(1);
+  loops(2);
+  assert.equal(bot.location.y, 62, JSON.stringify(bot.location));
+  sim.overworld.spawnEntity("minecraft:creeper", { x: bot.location.x + 2, y: bot.location.y, z: bot.location.z });
+  loops(1);
+  const cut = final("m");
+  assert.match(cut.why, /^interrupted:/);
+  assert.equal(cut.way_out, true);
+  assert.ok(cut.broken > 0, JSON.stringify(cut));
+  sim.overworld.entities.length = 0;
+  for (let i = 0; i < 40 && !of(null).some((l) => l.reflex === "flee" && l.result); i++) loops(1);
+  send({ op: "leave_mine", id: "out" });
+  for (let i = 0; i < 80 && !final("out"); i++) loops(1);
+  assert.deepEqual([final("out").status, final("out").outcome], ["done", "out"], JSON.stringify(final("out")));
+  assert.deepEqual([Math.floor(bot.location.x), bot.location.y, Math.floor(bot.location.z)], [0, 64, 0]);
+  // Out once: there's no way out left to walk.
+  send({ op: "leave_mine", id: "again" });
+  assert.equal(final("again").status, "failed");
+});
+
+test("a mine that ends on its own, or a new body, leaves no way out", () => {
+  mine();
+  for (let i = 0; i < 80 && !final("m"); i++) loops(1);
+  assert.equal(final("m").status, "done");
+  send({ op: "leave_mine", id: "l" });
+  assert.equal(final("l").status, "failed");
+  send({ op: "despawn", id: "d0" });
+  sim.logs.length = 0;
+  const bot = mine({ length: 6 });
+  for (let i = 0; i < 80 && bot.location.y > 62.5; i++) loops(1);
+  send({ op: "stop", id: "st" });
+  assert.equal(final("m").way_out, true);
+  send({ op: "despawn", id: "d" });
+  spawn();
+  send({ op: "leave_mine", id: "l2" });
+  assert.equal(final("l2").status, "failed");
+});
+
+test("a strip mine fills a one-block gap under a stair step once, with a plain block", () => {
+  sim.overworld.solidGround = true;
+  sim.overworld.setBlockAt({ x: 0, y: 62, z: -1 }, "minecraft:air");
+  const bot = mine();
+  bot.inventory.setItem(5, new ItemStack("minecraft:dirt", 3));
+  for (let i = 0; i < 80 && !final("m"); i++) loops(1);
+  assert.equal(final("m").outcome, "finished", JSON.stringify(final("m")));
+  assert.equal(sim.overworld.getBlock({ x: 0, y: 62, z: -1 }).typeId, "minecraft:dirt");
+  // Two open blocks under the step is a drop, never filled.
+  send({ op: "despawn", id: "d" });
+  sim.overworld = new Dimension();
+  sim.logs.length = 0;
+  sim.overworld.solidGround = true;
+  for (const y of [62, 61]) sim.overworld.setBlockAt({ x: 0, y, z: -1 }, "minecraft:air");
+  const again = mine();
+  again.inventory.setItem(5, new ItemStack("minecraft:dirt", 3));
+  for (let i = 0; i < 80 && !final("m"); i++) loops(1);
+  assert.match(final("m").outcome, /cave or a drop/);
+  assert.equal(sim.overworld.getBlock({ x: 0, y: 62, z: -1 }).typeId, "minecraft:air");
+});
+
+test("a strip mine digs falling gravel again, and out of time it still walks home", () => {
+  sim.overworld.solidGround = true;
+  const bot = mine({ down: 0, length: 2 });
+  const gravel = { x: 1, y: 64, z: 0 };
+  sim.overworld.setBlockAt(gravel, "minecraft:gravel");
+  // Twice more gravel falls into the dug block, then it stays open.
+  let refills = 2;
+  const breakBlock = bot.breakBlock.bind(bot);
+  bot.breakBlock = (loc) => {
+    const was = sim.overworld.getBlock(loc).typeId;
+    breakBlock(loc);
+    if (was === "minecraft:gravel" && refills-- > 0) sim.overworld.setBlockAt(loc, "minecraft:gravel");
+    return true;
+  };
+  for (let i = 0; i < 200 && !final("m"); i++) loops(1);
+  assert.equal(final("m").outcome, "finished", JSON.stringify(final("m")));
+  assert.equal(sim.overworld.getBlock(gravel).typeId, "minecraft:air");
+  // Gravel that never stops: the mine runs out of time first, and comes home.
+  send({ op: "despawn", id: "d" });
+  sim.overworld = new Dimension();
+  sim.logs.length = 0;
+  sim.overworld.solidGround = true;
+  const again = mine({ down: 0, length: 1 });
+  sim.overworld.setBlockAt(gravel, "minecraft:gravel");
+  const brk = again.breakBlock.bind(again);
+  again.breakBlock = (loc) => {
+    brk(loc);
+    sim.overworld.setBlockAt(loc, "minecraft:gravel");
+    return true;
+  };
+  for (let i = 0; i < 400 && !final("m"); i++) loops(1);
+  assert.equal(final("m").status, "done", JSON.stringify(final("m")));
+  assert.match(final("m").outcome, /out of time|kept falling/);
+  assert.deepEqual([Math.floor(again.location.x), Math.floor(again.location.z)], [0, 0]);
+});
+
+test("a strip mine stuck mid-stair walks home from the step it last stood on", () => {
+  sim.overworld.solidGround = true;
+  const bot = mine({ down: 3, length: 2 });
+  const plan = R.stripPlan({ x: 0, y: 64, z: 0 }, { dir: "east", down: 3, length: 2 });
+  const third = plan[2].to;
+  const move = bot.moveToLocation.bind(bot);
+  // The third stair step: the bot drops in, then never gets its feet there.
+  bot.moveToLocation = (to, o) => {
+    if (Math.floor(to.x) === third.x && Math.floor(to.z) === third.z && to.y === third.y) {
+      bot.location = { x: third.x + 0.9, y: third.y + 0.4, z: third.z + 0.5 };
+      return;
+    }
+    move(to, o);
+  };
+  for (let i = 0; i < 200 && !final("m"); i++) loops(1);
+  assert.equal(final("m").status, "done", JSON.stringify(final("m")));
+  assert.match(final("m").outcome, /couldn't step/);
+  assert.deepEqual([Math.floor(bot.location.x), bot.location.y, Math.floor(bot.location.z)], [0, 64, 0]);
+});
+
+// §B3: the camera's look, an op beside any verb.
+const viewOf = (id) => {
+  const parts = lines().filter((l) => l.ev === "view" && l.id === id).sort((a, b) => a.part - b.part);
+  return parts.length && parts.length === parts[0].of ? JSON.parse(parts.map((p) => p.data).join("")) : null;
+};
+const decodeView = (v) => {
+  const out = [];
+  for (let i = 0; i < v.r.length; ) {
+    const c = R.PAL.indexOf(v.r[i++]);
+    let len = "";
+    while (i < v.r.length && /[0-9a-z]/.test(v.r[i])) len += v.r[i++];
+    for (let k = 0; k < (len ? parseInt(len, 36) : 1); k++) out.push(v.p[c]);
+  }
+  return out;
+};
+
+test("a look reads the box around the bot over a few ticks and sends it as view parts", () => {
+  const bot = spawn();
+  sim.overworld.solidGround = true;
+  sim.overworld.setBlockAt({ x: 2, y: 64, z: -3 }, "minecraft:oak_log");
+  sim.overworld.spawnEntity("minecraft:zombie", { x: 1, y: 64, z: -2 });
+  const friend = sim.player("Quorra", "-9");
+  friend.location = { x: -1, y: 64, z: -1 };
+  bot.view = { x: 0, y: 0, z: -1 };
+  // Beside a running verb, never "busy".
+  send({ op: "go_to", id: "g", to: { x: 0, z: -40 } });
+  send({ op: "look", id: "l", ahead: 40 });
+  assert.equal(last().status, "running", JSON.stringify(last()));
+  send({ op: "look", id: "l2" });
+  assert.match(final("l2").why, /already being read/);
+  loops(1);
+  assert.equal(final("l"), undefined, "a big box takes more than one tick");
+  for (let i = 0; i < 10 && !final("l"); i++) loops(1);
+  assert.equal(final("l").status, "done");
+  const v = viewOf("l");
+  assert.equal(final("l").count, lines().filter((x) => x.ev === "view" && x.id === "l").length);
+  const ids = decodeView(v);
+  assert.equal(ids.length, v.s[0] * v.s[1] * v.s[2]);
+  const at = (x, y, z) => ids[((y - v.o[1]) * v.s[2] + (z - v.o[2])) * v.s[0] + (x - v.o[0])];
+  assert.equal(at(2, 64, -3), "oak_log");
+  assert.equal(at(0, 63, 0), "grass_block");
+  assert.equal(at(0, 65, 0), "air");
+  assert.deepEqual(v.bot.d, [0, 0, -1]);
+  assert.equal(typeof v.t, "number");
+  // Kinds and places only: the player is "player", never Quorra.
+  assert.ok(v.ents.some((e) => e.k === "zombie" && e.x === 1 && e.z === -2));
+  assert.ok(v.ents.some((e) => e.k === "player" && e.x === -1 && e.z === -1));
+  for (const e of v.ents) assert.deepEqual(Object.keys(e).sort(), ["k", "x", "y", "z"]);
+  assert.ok(!JSON.stringify(v).includes("Quorra"));
+  for (const l of sim.logs.filter((x) => x.includes('"ev":"view"'))) assert.ok(l.length < R.VIEW_PART_MAX + 200);
+  assert.equal(final("g"), undefined, "the walk is still going");
+});
+
+// ---- B2b: the bot's own chests and bed ------------------------------------------------
+
+const ownBlocks = (...entries) =>
+  world.setDynamicProperty("jb:bot:placed", JSON.stringify(entries.map(([l, id]) => [l.x, l.y, l.z, "minecraft:overworld", id])));
+
+test("deposit puts all but the kit in its own chest, and withdraw takes some back", () => {
+  const bot = spawn();
+  bot.inventory.setItem(0, new ItemStack("minecraft:stone_pickaxe", 1));
+  bot.inventory.setItem(1, new ItemStack("minecraft:cobblestone", 40));
+  bot.inventory.setItem(2, new ItemStack("minecraft:bread", 3));
+  bot.inventory.setItem(3, new ItemStack("minecraft:raw_iron", 5));
+  const at = { x: 2, y: 64, z: 0 };
+  const chest = sim.overworld.placeChest(at);
+  // Not on the record: never its chest.
+  send({ op: "deposit", id: "d0", items: "all_but_kit" });
+  assert.match(last().why, /needs a chest it placed/);
+  ownBlocks([at, "chest"]);
+  send({ op: "deposit", id: "d", items: "all_but_kit" });
+  assert.deepEqual(strip(last()), { ev: "bot", id: "d", status: "done", moved: { cobblestone: 40, raw_iron: 5 }, at });
+  assert.deepEqual([last().obs.inv.stone_pickaxe, last().obs.inv.bread, last().obs.inv.cobblestone], [1, 3, undefined]);
+  assert.equal(chest.getItem(0).typeId, "minecraft:cobblestone");
+  send({ op: "deposit", id: "d2", items: ["cobblestone"] });
+  assert.equal(last().why, "nothing to put away");
+  send({ op: "withdraw", id: "w", item: "raw_iron", count: 2 });
+  assert.deepEqual(strip(last()), { ev: "bot", id: "w", status: "done", item: "raw_iron", count: 2, at });
+  assert.equal(last().obs.inv.raw_iron, 2);
+  send({ op: "withdraw", id: "w2", item: "diamond", count: 1 });
+  assert.match(last().why, /no diamond in the chest/);
+  // What comes back is the stack itself: its enchantments come with it.
+  const pick = new ItemStack("minecraft:iron_pickaxe", 1);
+  pick.enchants = ["efficiency"];
+  chest.setItem(5, pick);
+  send({ op: "withdraw", id: "w3", item: "iron_pickaxe", count: 1 });
+  assert.equal(last().status, "done");
+  const back = [...Array(bot.inventory.size).keys()].map((i) => bot.inventory.getItem(i)).find((it) => it?.typeId === "minecraft:iron_pickaxe");
+  assert.deepEqual(back.enchants, ["efficiency"]);
+  // A full chest keeps the rest in the bot's inventory and says so.
+  for (let i = 0; i < chest.size; i++) chest.setItem(i, new ItemStack("minecraft:dirt", 64));
+  send({ op: "deposit", id: "d3", items: ["raw_iron"] });
+  assert.deepEqual([last().status, last().why], ["failed", "the chest is full"]);
+});
+
+test("sleep lies down in its own bed at night, and the night passes", () => {
+  const bot = spawn();
+  const at = { x: 1, y: 64, z: 0 };
+  send({ op: "sleep", id: "s0" });
+  assert.match(last().why, /needs a bed it placed/);
+  sim.overworld.setBlockAt(at, "minecraft:bed");
+  ownBlocks([at, "bed"]);
+  // By day the game won't have it.
+  send({ op: "sleep", id: "s1" });
+  sim.advance(R.SLEEP_START_TICKS + 2 * R.LOOP_TICKS);
+  assert.match(final("s1").why, /only at night/);
+  sim.timeOfDay = 18000;
+  const z = sim.overworld.spawnMob("minecraft:zombie", { x: 5, y: 64, z: 0 });
+  send({ op: "sleep", id: "s2" });
+  assert.match(last().why, /hostile mob is within 8/);
+  z.loc.x = 40;
+  send({ op: "sleep", id: "s3" });
+  sim.advance(sim.sleepTicks + 3 * R.LOOP_TICKS);
+  assert.deepEqual(strip(final("s3")), { ev: "bot", id: "s3", status: "done", outcome: "slept", skipped: true, at });
+  assert.deepEqual(bot.uses.at(-1), { interact: at, face: "Up" });
+  // With players still up, it waits in bed and says so.
+  sim.timeOfDay = 18000;
+  sim.nightSkips = false;
+  send({ op: "sleep", id: "s4" });
+  sim.advance(R.SLEEP_WAIT_TICKS + 2 * R.LOOP_TICKS);
+  assert.deepEqual([final("s4").status, final("s4").why, final("s4").skipped], ["failed", "the night goes on: players still up", false]);
+  // Never left in bed: the next walk starts on its feet.
+  assert.equal(bot.isSleeping, false);
+  // Woken before the night passed (a hit, the bed broken): not "slept".
+  send({ op: "sleep", id: "s5" });
+  sim.advance(2 * R.LOOP_TICKS);
+  assert.equal(bot.isSleeping, true);
+  bot.inBedSince = undefined;
+  sim.advance(2 * R.LOOP_TICKS);
+  assert.deepEqual([final("s5").status, final("s5").why], ["failed", "woken before the night passed"]);
+  // A stop gets it out of bed too.
+  send({ op: "sleep", id: "s6" });
+  sim.advance(2 * R.LOOP_TICKS);
+  send({ op: "stop", id: "st" });
+  assert.equal(bot.isSleeping, false);
+  sim.nightSkips = true;
+  sim.timeOfDay = 1000;
+});
+
+test("the bot opens only a single chest of its own, and never places one to join another", () => {
+  const bot = spawn();
+  protectNone();
+  bot.inventory.setItem(0, new ItemStack("minecraft:cobblestone", 4));
+  bot.inventory.setItem(1, new ItemStack("minecraft:chest", 1));
+  const at = { x: 2, y: 64, z: 0 };
+  sim.overworld.placeChest(at, 54);
+  ownBlocks([at, "chest"]);
+  send({ op: "deposit", id: "d", items: ["cobblestone"] });
+  assert.match(last().why, /joined to another chest/);
+  // Ahead (north) and left are beside a player's chest: it goes elsewhere.
+  for (const [x, z] of [[0, -1], [1, 0], [-1, 0], [0, 1]]) sim.overworld.setBlockAt({ x, y: 63, z }, "minecraft:grass_block");
+  sim.overworld.setBlockAt({ x: -1, y: 64, z: -1 }, "minecraft:chest");
+  send({ op: "place", id: "p", block: "chest" });
+  loops(3);
+  const at2 = final("p").at;
+  assert.equal(final("p").status, "done");
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    assert.notEqual(sim.overworld.getBlock({ x: at2.x + dx, y: 64, z: at2.z + dz })?.typeId, "minecraft:chest");
+  }
+});
+
+test("a bed's head half gets the same checks as its foot", () => {
+  const bot = spawn();
+  bot.inventory.setItem(0, new ItemStack("minecraft:bed", 1));
+  for (const [x, z] of [[0, -1], [1, 0], [-1, 0], [0, 1]]) sim.overworld.setBlockAt({ x, y: 63, z }, "minecraft:grass_block");
+  // Facing north: ahead's head would be on (0, 64, -2), which is full.
+  sim.overworld.setBlockAt({ x: 0, y: 64, z: -2 }, "minecraft:stone");
+  protectNone();
+  send({ op: "place", id: "b", block: "bed" });
+  loops(3);
+  assert.notDeepEqual(final("b").at, { x: 0, y: 64, z: -1 });
+});
+
+test("a bed it places is where it respawns, beside the bed where it stood", () => {
+  const bot = spawn();
+  bot.inventory.setItem(0, new ItemStack("minecraft:bed", 1));
+  for (const z of [-1, -2]) sim.overworld.setBlockAt({ x: 0, y: 63, z }, "minecraft:grass_block");
+  protectNone();
+  send({ op: "place", id: "bh", block: "bed" });
+  loops(3);
+  assert.equal(final("bh").status, "done", JSON.stringify(of("bh")));
+  assert.equal(final("bh").spawn, true);
+  assert.deepEqual([bot.spawnPoint.x, bot.spawnPoint.y, bot.spawnPoint.z], [0, 64, 0]);
+  assert.equal(bot.spawnPoint.dimension, bot.dimension);
+});
+
+test("shear walks to the nearest sheep it may shear, shears it and picks up its wool", () => {
+  const bot = spawn();
+  bot.auto = true;
+  send({ op: "shear", id: "n" });
+  assert.equal(last().why, "needs shears");
+  bot.inventory.setItem(3, new ItemStack("minecraft:shears", 1));
+  send({ op: "shear", id: "np" });
+  assert.match(last().why, /protected points aren't loaded/);
+  protectNone();
+  const named = sim.overworld.spawnMob("minecraft:sheep", { x: 2, y: 64, z: 0 }, { nameTag: "Fluffy" });
+  const lamb = sim.overworld.spawnMob("minecraft:sheep", { x: 3, y: 64, z: 0 }, { baby: true });
+  send({ op: "shear", id: "none" });
+  assert.match(last().why, /no sheep the bot may shear/);
+  const sheep = sim.overworld.spawnMob("minecraft:sheep", { x: 8, y: 64, z: 0 }, { color: "red" });
+  // Wool already lying by it is someone else's: never walked to, never counted.
+  sim.overworld.dropItem(new ItemStack("minecraft:blue_wool", 5), { x: 9.5, y: 64, z: 1 });
+  sim.shearGives = 2;
+  send({ op: "shear", id: "sh" });
+  for (let i = 0; i < 40 && !final("sh"); i++) loops(1);
+  assert.deepEqual([final("sh").status, final("sh").outcome, final("sh").count], ["done", "sheared", 2]);
+  assert.equal(sheep.sheared, true);
+  assert.equal(sheep.health, 20, "never hit");
+  assert.ok(!named.sheared && !lamb.sheared);
+  assert.equal(final("sh").obs.inv.red_wool, 2);
+  assert.equal(final("sh").obs.inv.blue_wool, undefined);
+  // Sheared already: none left to shear.
+  send({ op: "shear", id: "again" });
+  assert.match(last().why, /no sheep the bot may shear/);
+});
+
+test("shear leaves a sheep by a protected point, and fails when the game won't shear", () => {
+  const bot = spawn();
+  bot.auto = true;
+  bot.inventory.setItem(0, new ItemStack("minecraft:shears", 1));
+  send({ op: "protect", id: "pp", mode: "replace", center: [0, 0, 0], points: [[3, 64, 0, 0]], done: true });
+  const penned = sim.overworld.spawnMob("minecraft:sheep", { x: 2, y: 64, z: 0 });
+  send({ op: "shear", id: "pen" });
+  assert.match(last().why, /no sheep the bot may shear/);
+  assert.equal(penned.sheared, undefined);
+  protectNone();
+  sim.shearRefused = true;
+  send({ op: "shear", id: "sh" });
+  for (let i = 0; i < 12 && !final("sh"); i++) loops(1);
+  sim.shearRefused = false;
+  assert.deepEqual([final("sh").status, final("sh").outcome], ["failed", "the game didn't shear it"]);
+  // Wandered into a pen mid-walk: left alone.
+  sim.overworld.entities = sim.overworld.entities.filter((e) => e !== penned);
+  bot.auto = false;
+  const wanderer = sim.overworld.spawnMob("minecraft:sheep", { x: 6, y: 64, z: 0 });
+  send({ op: "shear", id: "wander" });
+  send({ op: "protect", id: "pp2", mode: "replace", center: [0, 0, 0], points: [[20, 64, 0, 0]], done: true });
+  wanderer.loc = { x: 18, y: 64, z: 0 };
+  loops(2);
+  assert.deepEqual([final("wander").status, final("wander").outcome], ["failed", "the sheep went near a protected point"]);
+  assert.equal(wanderer.sheared, undefined);
+  sim.overworld.entities = sim.overworld.entities.filter((e) => e !== wanderer);
+  protectNone();
+  bot.auto = true;
+  // Gone mid-walk: a failure, said so.
+  sim.overworld.spawnMob("minecraft:sheep", { x: 12, y: 64, z: 0 });
+  bot.auto = false;
+  send({ op: "shear", id: "gone" });
+  sim.overworld.entities = sim.overworld.entities.filter((e) => e.id !== "minecraft:sheep");
+  loops(2);
+  assert.deepEqual([final("gone").status, final("gone").outcome], ["failed", "the sheep went away"]);
+});
+
+test("the bot's home is its last bed and the chests it placed beside it", () => {
+  spawn();
+  send({ op: "observe", id: "o0" });
+  assert.equal(last().obs.home, undefined);
+  for (const [l, id] of [[{ x: 9, y: 64, z: 9 }, "minecraft:bed"], [{ x: 3, y: 64, z: 0 }, "minecraft:bed"], [{ x: 5, y: 64, z: 0 }, "minecraft:chest"], [{ x: 20, y: 64, z: 0 }, "minecraft:chest"]]) {
+    sim.overworld.setBlockAt(l, id);
+  }
+  ownBlocks([{ x: 9, y: 64, z: 9 }, "minecraft:bed"], [{ x: 3, y: 64, z: 0 }, "minecraft:bed"], [{ x: 5, y: 64, z: 0 }, "minecraft:chest"], [{ x: 20, y: 64, z: 0 }, "minecraft:chest"]);
+  send({ op: "observe", id: "o" });
+  assert.deepEqual(last().obs.home, { bed: [3, 64, 0], chests: 1, chest: [5, 64, 0] });
+});
+
+test("mine_to digs a stair down to a buried ore, breaks it, picks it up and comes back", () => {
+  const bot = spawn();
+  sim.overworld.solidGround = true;
+  bot.straight = true;
+  bot.inventory.setItem(0, new ItemStack("minecraft:stone_pickaxe", 1));
+  protectNone();
+  const ore = { x: 5, y: 58, z: 2 };
+  sim.overworld.setBlockAt(ore, "minecraft:iron_ore");
+  send({ op: "mine_to", id: "mt", to: ore });
+  for (let i = 0; i < 200 && !final("mt"); i++) loops(1);
+  const got = final("mt");
+  assert.equal(got.status, "done", JSON.stringify(got));
+  assert.deepEqual([got.outcome, got.reached], ["finished", true]);
+  assert.equal(sim.overworld.getBlock(ore).typeId, "minecraft:air");
+  assert.equal(got.picked.raw_iron, 1);
+  assert.deepEqual([Math.floor(bot.location.x), bot.location.y, Math.floor(bot.location.z)], [0, 64, 0]);
+});
+
+test("mine_to refuses a block too far or right where it stands, and stops at water like a mine", () => {
+  const bot = spawn();
+  sim.overworld.solidGround = true;
+  bot.straight = true;
+  send({ op: "mine_to", id: "np", to: { x: 3, y: 60, z: 0 } });
+  assert.match(final("np").why, /protected points weren't sent/);
+  protectNone();
+  for (const [to, why] of [
+    [{ x: 30, y: 60, z: 0 }, /more than 24 blocks away/],
+    [{ x: 2, y: 70, z: 0 }, /too steeply above/],
+    [{ x: 0, y: 63, z: 0 }, /already at that block/],
+  ]) {
+    send({ op: "mine_to", id: "r", to });
+    assert.match(final("r").why, why);
+    sim.logs.length = 0;
+  }
+  sim.overworld.setBlockAt({ x: 2, y: 62, z: 0 }, "minecraft:water");
+  send({ op: "mine_to", id: "w", to: { x: 5, y: 60, z: 0 } });
+  for (let i = 0; i < 200 && !final("w"); i++) loops(1);
+  assert.equal(final("w").status, "done");
+  assert.match(final("w").outcome, /water/);
+  assert.equal(final("w").reached, false);
+  assert.deepEqual([Math.floor(bot.location.x), bot.location.y, Math.floor(bot.location.z)], [0, 64, 0]);
+});
+
+test("mine_to never digs head room with sand or gravel on top, and never digs into a build", () => {
+  const setup = () => {
+    const bot = spawn();
+    sim.overworld.solidGround = true;
+    bot.straight = true;
+    bot.inventory.setItem(0, new ItemStack("minecraft:stone_pickaxe", 1));
+    bot.inventory.setItem(1, new ItemStack("minecraft:stone_shovel", 1));
+    protectNone();
+    return bot;
+  };
+  // A stair up from inside a hill: the first dig is over its own head, under gravel.
+  let bot = setup();
+  for (let x = -1; x <= 4; x++) for (let y = 64; y <= 68; y++) sim.overworld.setBlockAt({ x, y, z: 0 }, "minecraft:stone");
+  for (const y of [64, 65]) sim.overworld.setBlockAt({ x: 0, y, z: 0 }, "minecraft:air");
+  sim.overworld.setBlockAt({ x: 0, y: 67, z: 0 }, "minecraft:gravel");
+  send({ op: "mine_to", id: "up", to: { x: 3, y: 65, z: 0 } });
+  for (let i = 0; i < 100 && !final("up"); i++) loops(1);
+  assert.deepEqual([final("up").outcome, final("up").reached], ["sand or gravel is over the head room", false]);
+  assert.equal(sim.overworld.getBlock({ x: 0, y: 66, z: 0 }).typeId, "minecraft:stone");
+  send({ op: "despawn", id: "d" });
+  sim.overworld = new Dimension();
+  sim.logs.length = 0;
+  // A chest buried as the target: the natural-blocks rule stops it short.
+  bot = setup();
+  sim.overworld.setBlockAt({ x: 3, y: 62, z: 0 }, "minecraft:chest");
+  send({ op: "mine_to", id: "ch", to: { x: 3, y: 62, z: 0 } });
+  for (let i = 0; i < 100 && !final("ch"); i++) loops(1);
+  assert.equal(final("ch").reached, false);
+  assert.equal(sim.overworld.getBlock({ x: 3, y: 62, z: 0 }).typeId, "minecraft:chest");
+  assert.deepEqual([Math.floor(bot.location.x), bot.location.y, Math.floor(bot.location.z)], [0, 64, 0]);
+  send({ op: "mine_to", id: "un", to: { x: 0, y: 62, z: 0 } });
+  assert.match(final("un").why, /step a block aside/);
 });

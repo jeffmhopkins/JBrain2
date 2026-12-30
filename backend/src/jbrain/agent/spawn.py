@@ -46,6 +46,7 @@ from jbrain.agent.chat_images import handover_key
 from jbrain.agent.clock import now_block
 from jbrain.agent.contracts import (
     ChatEvent,
+    ReasoningDelta,
     SubagentDeltaEvent,
     SubagentDoneEvent,
     SubagentNoteEvent,
@@ -53,6 +54,9 @@ from jbrain.agent.contracts import (
     SubagentSpawnedEvent,
     SubagentToolEvent,
     SubagentUsageEvent,
+    TextDelta,
+    ToolCallEvent,
+    ToolResultEvent,
     ToolViewEvent,
     ViewPayload,
     WebSource,
@@ -77,6 +81,7 @@ from jbrain.agent.tree import (
     MAX_PARALLEL,
     TreeState,
 )
+from jbrain.agent.turn_feed import feed_for
 from jbrain.db.session import SessionContext
 from jbrain.llm import LlmRouter, UserMessage
 from jbrain.llm import engine as engines
@@ -117,10 +122,10 @@ def _handover_for(given: object, role: str) -> list[str] | str:
     """A `handover` argument as grant keys, each once, or why it is refused. A builder takes
     every artifact a key names (owner 2026-12-23: "Builders should be able to take all
     artifacts"): pictures (`img:`, `att:`), tracks (`music:`), made videos (`genvideo:`) and
-    narration (`narr:`); a reviewer takes pictures, which it looks at; a plain helper holds no
-    tool that reads any. A refusal names the exact change, so one retry lands: jerv took three
-    launches to hand a canvas render to a check (2026-12-23), the first refusal saying only
-    who may take one."""
+    narration (`narr:`); a reviewer takes pictures and made videos, which it looks at and
+    watches; a plain helper holds no tool that reads any. A refusal names the exact change, so
+    one retry lands: jerv took three launches to hand a canvas render to a check (2026-12-23),
+    the first refusal saying only who may take one."""
     if not isinstance(given, list):
         return f"`handover` is a list of at most {_MAX_HANDOVER} keys."
     keys = [handover_key(k) for k in given]
@@ -139,22 +144,22 @@ def _handover_for(given: object, role: str) -> list[str] | str:
     granted = list(dict.fromkeys(k for k in keys if k is not None))
     if len(granted) > _MAX_HANDOVER:
         return f"`handover` is a list of at most {_MAX_HANDOVER} keys."
-    beyond_pictures = any(not k.startswith(("img:", "att:")) for k in granted)
+    beyond_looking = any(not k.startswith(("img:", "att:", "genvideo:")) for k in granted)
     if role == "helper" and granted:
-        if beyond_pictures:
+        if beyond_looking:
             return (
                 'a helper cannot read what is handed over: give this task `"role": "builder"`'
-                " to use a track, video or narration."
+                " to use a track or narration."
             )
         return (
             'a helper cannot read what is handed over: give this task `"role": "reviewer"` to'
-            ' check or proofread the pictures, or `"role": "builder"` to make something with'
-            " them."
+            ' check the pictures or watch the video, or `"role": "builder"` to make something'
+            " with them."
         )
-    if role == "reviewer" and beyond_pictures:
+    if role == "reviewer" and beyond_looking:
         return (
-            'a reviewer looks only at pictures: give this task `"role": "builder"` to use a'
-            " track, video or narration, or leave it out."
+            'a reviewer looks at pictures and watches videos only: give this task `"role":'
+            ' "builder"` to use a track or narration, or leave it out.'
         )
     return granted
 
@@ -447,6 +452,19 @@ class _ChildResult:
     desk: tuple[str, ...] = ()
 
 
+async def _watches_video(router: Any) -> tuple[bool, bool]:
+    """Whether a child's `agent.turn` model takes a clip, and whether it watches one as
+    pictures instead, as an owner's turn on it is told (`api/agent.py`). A probe failure counts
+    it unable, which hides `watch_video` rather than costing the child its run."""
+    try:
+        sees = bool(await router.supports_video("agent.turn", SYSTEM_STRENGTH))
+        watches = bool(await router.watches_video("agent.turn", SYSTEM_STRENGTH))
+    except Exception:  # noqa: BLE001 — a routing probe must not cost the child its run
+        log.warning("spawn.video_probe_failed", exc_info=True)
+        return False, False
+    return sees, watches and not sees
+
+
 async def _sees_images(router: Any) -> bool:
     """Whether a child's `agent.turn` model takes pictures, at the strength its loop calls it
     with; a probe failure counts it blind, which still leaves it `analyze_image`."""
@@ -512,6 +530,7 @@ _TOOL_ARG_KEY = {
     "time_at_place": "place",
     "where_are_my_tiles": "tile",
     "ring_tile": "tile",
+    "wifi_device_history": "device",
     "location_query": "place",
     "where_is": "subject",
     "weather": "location",
@@ -807,8 +826,8 @@ class SpawnService:
             )
         if handover and not beside:
             return _refuse(
-                "this turn's helpers run one at a time, and a helper reads pictures only "
-                "beside you; look at it yourself, or drop `handover`."
+                "this turn's helpers run one at a time, and a helper reads what is handed over "
+                "only beside you; look at it yourself, or drop `handover`."
             )
         for name, n in sorted(wanted.items()):
             role = ROLES[name]
@@ -1541,7 +1560,13 @@ class SpawnService:
             # loop counted it blind and hid `view_images`, and jerv's seeing turn had no
             # `analyze_image` to pass down, so a reviewer handed a render had no way to look
             # (owner 2026-12-23, "reviewer couldn't see an image").
-            loop.see_tool_images(await _sees_images(self._router))
+            sees_images = await _sees_images(self._router)
+            loop.see_tool_images(sees_images)
+            # Likewise a clip: without it the loop hid `watch_video`, and a reviewer handed a
+            # render to check could not watch it (owner 2026-12-29).
+            if sees_images:
+                sees_clip, watches_stills = await _watches_video(self._router)
+                loop.see_tool_videos(sees_clip, stills=watches_stills)
             # A spoken turn's helper answers into that spoken reply, so it refuses what the
             # turn itself would.
             loop.speak_aloud(ctx.spoken)
@@ -1554,6 +1579,17 @@ class SpawnService:
                     else brief_text + _crew_line(link, role.steps_for(plan.effort))
                 ),
             ]
+
+            # The helper is a turn of its own on Box vitals, with no live handle in the api:
+            # its words stream to the peek through the live hub (`agent/turn_feed.py`).
+            feed = feed_for(
+                self._runlog,
+                owner_ctx,
+                run_id=str(child_run),
+                session_id=str(child.id),
+                question=brief_text[:_STAMP_BRIEF_MAX],
+            )
+            fed_tools = [0]
 
             def _on_step(step: int, _cost: int) -> None:
                 shown["step"], shown["activity"] = step, ""
@@ -1605,12 +1641,16 @@ class SpawnService:
 
             def _on_text(text: str) -> None:
                 stats.on_text(text)
+                if feed is not None:
+                    feed.emit(TextDelta(text=text))
                 # Forward the child's live answer tokens onto the parent stream so the fan
                 # row shows it writing in real time (Wave S3 follow-up).
                 _emit(ctx, SubagentDeltaEvent(child_id=child.id, channel="answer", text=text))
 
             def _on_reasoning(text: str) -> None:
                 stats.on_reasoning(text)
+                if feed is not None:
+                    feed.emit(ReasoningDelta(text=text))
                 _emit(ctx, SubagentDeltaEvent(child_id=child.id, channel="reasoning", text=text))
 
             def _on_usage(inp: int, out: int) -> None:
@@ -1635,6 +1675,13 @@ class SpawnService:
 
             def _on_tool(name: str, args: dict, ok: bool) -> None:
                 shown["activity"] = ""
+                if feed is not None:
+                    # The loop reports a helper's step once it has run, so its call and its
+                    # result go out together.
+                    fed_tools[0] += 1
+                    call_id = f"helper-{fed_tools[0]}"
+                    feed.emit(ToolCallEvent(id=call_id, name=name, arguments=dict(args)))
+                    feed.emit(ToolResultEvent(tool_call_id=call_id, ok=ok, summary=""))
                 stats.on_tool(name, _tool_arg(name, args))
                 stats.renders = tree.renders_by.get(child.id, 0)
                 # Forward the child's tool step so the fan frame shows its work as a live
@@ -1660,6 +1707,8 @@ class SpawnService:
             child_timeout = role.wall_clock_s
             if _tree_left is not None:
                 child_timeout = min(role.wall_clock_s, _tree_left)
+            if feed is not None:
+                await feed.__aenter__()
             try:
                 # The child is a turn of its own on Box vitals; the scope spans the whole wait.
                 with model_calls.about(turn=child_run):
@@ -1778,6 +1827,9 @@ class SpawnService:
                 # cancellation was already delivered. The boot/age reaper is the net beyond it.
                 if not finished:
                     await _settle("error", "stranded")
+                if feed is not None:
+                    with contextlib.suppress(Exception):
+                        await asyncio.shield(feed.__aexit__(None, None, None))
             # A child is a success only if it produced a substantive answer. A clean
             # `end_turn`, or a step/budget-limited stop that still SYNTHESIZED an answer
             # (force_final_answer / a budget-cut partial), counts — it's real, just

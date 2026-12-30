@@ -42,6 +42,16 @@ class Sharing:
         return SimpleNamespace(allows=lambda _at: self.on)
 
 
+class Watched:
+    """The owner's watched devices, as the debug twin of the long poll reads them."""
+
+    def __init__(self, *macs: str) -> None:
+        self.macs = macs
+
+    async def list(self, _ctx: Any) -> list[Any]:
+        return [SimpleNamespace(mac=m) for m in self.macs]
+
+
 OWNER_ID = "11111111-1111-4111-8111-111111111111"
 
 
@@ -60,6 +70,7 @@ def _request(token: bytes | None = b"lan-tok", sharing: bool = True) -> Any:
                 lanwatch_secrets=Secrets(token),
                 location_app_source=Sharing(sharing),
                 session_maker=object(),
+                lan_devices=Watched(MAC),
             )
         ),
         state=SimpleNamespace(),
@@ -94,6 +105,53 @@ async def test_asks_with_the_minted_token(replies) -> None:
     assert seen[0].headers["authorization"] == "Bearer lan-tok"
     assert seen[0].url.path == "/presence"
     assert seen[0].read() == b'{"macs":["aa:bb:cc:dd:ee:01"],"hints":["10.0.0.5"],"sweep":true}'
+
+
+async def test_a_fast_look_asks_for_a_short_settle_and_never_queues(replies) -> None:
+    seen, _ = replies
+    car = sidecar.for_app(_request().app.state, SETTINGS)
+    await car.presence([MAC], ["10.0.0.5"], sweep=False, settle=1.5, wait=False)
+    assert seen[0].read() == (
+        b'{"macs":["aa:bb:cc:dd:ee:01"],"hints":["10.0.0.5"],"sweep":false,'
+        b'"settle":1.5,"wait":false}'
+    )
+    body = debug_lanwatch.PresenceIn(macs=[MAC], hints=["10.0.0.5"], settle=2)
+    await debug_lanwatch.lan_presence(_request(), SETTINGS, PRINCIPAL, body)
+    assert b'"settle":2.0' in seen[1].read()
+    with pytest.raises(ValueError):
+        debug_lanwatch.PresenceIn(macs=[MAC], settle=0.1)
+
+
+async def test_the_listeners_long_poll_and_its_debug_twin(replies) -> None:
+    seen, box = replies
+    box["reply"] = httpx.Response(200, json={"ok": True, "cursor": 2, "sightings": []})
+    car = sidecar.for_app(_request().app.state, SETTINGS)
+    assert (await car.seen([MAC], 1, 25))["cursor"] == 2
+    assert seen[0].url.path == "/seen"
+    assert seen[0].read() == b'{"macs":["aa:bb:cc:dd:ee:01"],"since":1,"timeout":25}'
+    body = debug_lanwatch.SeenIn(macs=["AA-BB-CC-DD-EE-01"], timeout=3)
+    await debug_lanwatch.lan_seen(_request(), SETTINGS, PRINCIPAL, body)
+    assert seen[1].read() == b'{"macs":["aa:bb:cc:dd:ee:01"],"since":0,"timeout":3.0}'
+    with pytest.raises(HTTPException) as err:
+        await debug_lanwatch.lan_seen(
+            _request(), SETTINGS, PRINCIPAL, debug_lanwatch.SeenIn(macs=["nope"])
+        )
+    assert err.value.status_code == 422
+    # A MAC the owner doesn't watch is never registered with the listener.
+    asked = len(seen)
+    with pytest.raises(HTTPException) as err:
+        await debug_lanwatch.lan_seen(
+            _request(), SETTINGS, PRINCIPAL, debug_lanwatch.SeenIn(macs=[MAC, "6a0000000002"])
+        )
+    assert err.value.status_code == 422 and "watched" in str(err.value.detail)
+    assert len(seen) == asked
+    with pytest.raises(HTTPException) as err:
+        await debug_lanwatch.lan_seen(_request(sharing=False), SETTINGS, PRINCIPAL, body)
+    assert err.value.status_code == 409
+    box["reply"] = httpx.Response(503, json={"error": "the listener can't hear the LAN"})
+    with pytest.raises(HTTPException) as err:
+        await debug_lanwatch.lan_seen(_request(), SETTINGS, PRINCIPAL, body)
+    assert err.value.status_code == 503 and "can't hear" in str(err.value.detail)
 
 
 async def test_presence_rests_while_location_sharing_is_off(replies) -> None:
@@ -179,14 +237,14 @@ class FakeStore:
     async def spans(self, ctx: Any, device_id: str, *, since: Any) -> list[Any]:
         return [self.span]
 
-    async def add(self, ctx: Any, *, name: str, mac: str, offline_after_s: int, notify: bool):
+    async def add(self, ctx: Any, *, name: str, mac: str, offline_after_s: int, **push: bool):
         from jbrain.lanwatch.devices import DuplicateDeviceError
 
         if any(d.mac == mac for d in self.devices.values()):
             raise DuplicateDeviceError("that device is already watched")
         d = self._Device(
-            str(len(self.devices) + 1), name, mac, None, offline_after_s, notify, None,
-            None, None, self._now,
+            str(len(self.devices) + 1), name, mac, None, offline_after_s,
+            push["notify_offline"], push["notify_online"], None, None, None, self._now,
         )  # fmt: skip
         self.devices[d.id] = d
         return d
@@ -222,9 +280,11 @@ async def test_debug_devices_add_list_change_remove() -> None:
     assert err.value.status_code == 409
     listed = await debug_lanwatch.lan_devices(req, PRINCIPAL)
     assert listed["devices"][0]["online_s_24h"] >= 0 and len(listed["devices"][0]["spans"]) == 1
-    patch = debug_lanwatch.DevicePatch(offline_after_s=60, name=" Phone ")
+    assert listed["devices"][0]["notify_offline"] and listed["devices"][0]["notify_online"]
+    patch = debug_lanwatch.DevicePatch(offline_after_s=60, name=" Phone ", notify_offline=False)
     changed = await debug_lanwatch.lan_change_device(req, PRINCIPAL, added["id"], patch)
     assert changed["offline_after_s"] == 60 and changed["name"] == "Phone"
+    assert (changed["notify_offline"], changed["notify_online"]) == (False, True)
     with pytest.raises(HTTPException):
         await debug_lanwatch.lan_change_device(req, PRINCIPAL, "nope", patch)
     await debug_lanwatch.lan_remove_device(req, PRINCIPAL, added["id"])

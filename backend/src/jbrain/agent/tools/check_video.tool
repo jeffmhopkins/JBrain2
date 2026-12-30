@@ -1,6 +1,6 @@
 ---
 name: check_video
-version: 25
+version: 27
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -24,9 +24,12 @@ params:
           find: {type: string}
           replace: {type: string}
         required: [find, replace]
+    presenter:
+      type: object
+      description: "With draft_id: make_video's presenter, put on this page (hand-written too) over its voiceover."
     recipe:
       type: string
-      description: "Make a recipe's page (slideshow, title_card, lyrics, spectrum, parallax, chart_story) into a draft, to hand-tune it."
+      description: "Make a recipe's page (slideshow, title_card, lyrics, spectrum, parallax, chart_story, puppet) into a draft, to hand-tune it."
     params:
       type: object
       description: The recipe's options, as make_video takes them.

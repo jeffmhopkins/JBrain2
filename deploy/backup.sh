@@ -185,8 +185,11 @@ cd "$src"
 # A find error must fail the backup: a short list would restore as a short volume.
 # ns-phone-models holds the phone speech model, 660 MB the box can fetch again from its pin;
 # ns-food-refs and ns-medical-refs only ever hold a food or medical table download while it is
-# read in (FOOD_TRACKER F7a, MEDICAL_REFS.md).
-find . \( -path ./ns-phone-models -o -path ./ns-food-refs -o -path ./ns-medical-refs \) -prune \
+# read in (FOOD_TRACKER F7a, MEDICAL_REFS.md). ns-minecraft-textures holds the Mojang block
+# textures, fetched again from their pin, and ns-minecraft-media the bot time-lapses, 2 GB a
+# sweep keeps turning over (MINECRAFT_BOT_PLAN §B3): a restore shows those goals without them.
+find . \( -path ./ns-phone-models -o -path ./ns-food-refs -o -path ./ns-medical-refs \
+  -o -path ./ns-minecraft-textures -o -path ./ns-minecraft-media \) -prune \
   -o -type f ! -name "*.tmp" \
   -print > "$out/.blobs-$stamp.raw.tmp"
 LC_ALL=C sort "$out/.blobs-$stamp.raw.tmp" > "$out/.blobs-$stamp.sorting.tmp"
@@ -324,12 +327,27 @@ drop_copied_cache() {
   echo "page cache cleared"
 }
 
+# When the backups live on their own drive (bind-mounted over ./backups), a missing drive
+# leaves the empty folder underneath, and a backup written there quietly fills the main
+# drive while the owner believes it is on the other one. So the owner opts in with
+# `backups.drive` beside the folder, and the drive's copy of the folder holds the marker:
+# with the flag and no marker, refuse. The marker is in the folder, not the flag, so it
+# vanishes exactly when the drive does.
+require_backup_drive() { # DIR
+  [ -e "$1.drive" ] || return 0
+  [ -e "$1/.jbrain-backup-drive" ] && return 0
+  echo "ERROR: backups go on the backup drive ($1.drive is set), but $1 holds no" \
+    ".jbrain-backup-drive marker: the drive is not mounted. Nothing was backed up." >&2
+  return 1
+}
+
 # Sourced by the tests for the functions above; nothing below runs.
 if [ "${BACKUP_LIB_ONLY:-}" = 1 ]; then
   return 0 2>/dev/null || exit 0
 fi
 
 cd "${JBRAIN_DIR:-/opt/jbrain2}"
+require_backup_drive backups || exit 1
 mkdir -p backups
 
 # One backup at a time: the nightly cron, an update, an import and a reset can all start one,

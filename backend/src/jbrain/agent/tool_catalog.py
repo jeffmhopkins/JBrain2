@@ -156,7 +156,7 @@ AUTHORED: dict[str, str] = {
     ),
     "query_server_metrics": (
         "How the server is doing: 'how's the box', 'is it running hot'. CPU, memory, disk, "
-        "GPU, fans."
+        "GPU, fans, temperatures."
     ),
     "read_artifact": (
         "Re-read a page you already fetched this chat, or keep reading a long one from where "

@@ -35,12 +35,13 @@ import {
   FootFollower,
   type Growth,
   LiveRunway,
+  ShrinkCushion,
   shiftBySubpixel,
   useFootFollow,
   useStickToFoot,
 } from "../footFollow";
 import { useStreamFrameMeter } from "../frameMeter";
-import { useHeightGlide } from "../heightGlide";
+import { growthEasing, stepGrowth, useHeightGlide } from "../heightGlide";
 import { DOMAIN_COLOR } from "../notes/modes";
 import { safeHref } from "../safeHref";
 import { TOOL_FADE_MS, useStreamFade } from "../streamFade";
@@ -111,6 +112,7 @@ import {
 import { type BackRef, type MessageLinks, ago, messageLinks, steadyLinks } from "./messageRefs";
 import { REREAD_MARK, REREAD_TURN, noteDomain, unframeNote } from "./noteFrame";
 import { OpenChatContext, withoutChatLinks } from "./openChat";
+import { openedPages, pageKey } from "./openedPages";
 import { ShareModeContext } from "./shareMode";
 import {
   type AgentStatus,
@@ -342,6 +344,15 @@ function liveAnswer(el: HTMLElement): HTMLElement | null {
   return live[live.length - 1] ?? null;
 }
 
+// The newest turn's last stretch of answer, live or settled: the line a settling turn keeps in
+// place as what is above it changes.
+function lastAnswer(el: HTMLElement): HTMLElement | null {
+  const all = [...el.querySelectorAll<HTMLElement>(".bubble.ai .md")].filter(
+    (md) => !md.closest(OWN_FOLLOW),
+  );
+  return all[all.length - 1] ?? null;
+}
+
 // A helper's own chat draws its live thinking whole in the chat, not in a box of its own, so it
 // is eased the way the answer is, on a runway of its own: shared with the answer, the runway
 // was dropped in one frame when the answer took over, and the chat jumped.
@@ -353,7 +364,16 @@ function liveTrace(el: HTMLElement): HTMLElement | null {
 // How long after a wheel turn, a scrolling key or a finger lifting the chat's scroll is still
 // the reader's: a key's smooth scroll and a fling run on past the input that started them.
 const READER_SCROLL_MS = 400;
+// How long after a turn settles a shrink of the chat is still its settling.
+const SETTLE_SHRINK_MS = 1500;
 const SCROLL_KEYS = new Set(["ArrowUp", "PageUp", "Home", " "]);
+
+// While the chat follows its foot the browser's scroll anchoring is off: it kept some line in
+// place as the turn above it changed, and moved the view by a quarter of the screen against the
+// follow as a settling turn's lanes stood down. A reader scrolled up keeps it.
+function markFollow(el: HTMLElement, on: boolean): void {
+  if (el.hasAttribute("data-follow") !== on) el.toggleAttribute("data-follow", on);
+}
 
 function bothGrowth(a: Growth | null, b: Growth | null): Growth | null {
   if (!a || !b) return a ?? b;
@@ -398,49 +418,6 @@ export function AgentTranscript({
   runway.current ??= new LiveRunway();
   const traceRunway = useRef<LiveRunway | null>(null);
   traceRunway.current ??= new LiveRunway();
-  // Overlays opened from a turn (a computation's popover, a sheet, a confirm) mount here,
-  // beside the chat rather than inside it: the chat is shifted by part of a pixel while a reply
-  // streams, and a transformed chat would place anything `position: fixed` inside it against
-  // itself instead of the screen (components/overlayRoot.tsx).
-  const [overlayRoot, setOverlayRoot] = useState<HTMLElement | null>(null);
-  const openChat = useOpenChat(fb, onAskChat);
-  const followFoot = useCallback((el: HTMLElement, now = false) => {
-    if (follower.current?.box !== el) {
-      follower.current?.cancel();
-      follower.current = new FootFollower(
-        el,
-        // Not handed over as live text: the answer's runway already holds the unwritten part
-        // of its line, so the chat's target is its foot.
-        () => null,
-        (top) => {
-          lastTopRef.current = top;
-        },
-        () => stickRef.current,
-        (at) => {
-          const md = liveAnswer(el);
-          const trace = liveTrace(el);
-          if (at !== null)
-            return bothGrowth(
-              runway.current?.step(md, at) ?? null,
-              traceRunway.current?.step(trace, at) ?? null,
-            );
-          runway.current?.jump(md);
-          traceRunway.current?.jump(trace);
-          return null;
-        },
-        (px) => shiftBySubpixel(el, px),
-      );
-    }
-    if (now) follower.current.snap();
-    else follower.current.request();
-  }, []);
-  const followedSession = useRef<string | undefined>(undefined);
-  // This device's waiting mid-turn messages already seen, so only a new one re-pins the chat.
-  const ownNotes = useRef<ReadonlySet<string>>(new Set());
-  // How many questions the open chat held at the last commit, so only a new one re-pins it.
-  const askedCount = useRef(0);
-  const askedSession = useRef<string | undefined>(undefined);
-  const ghostHeight = useRef(0);
   // Whether the reader has a hand on the chat: a finger or a mouse button down on it, or a
   // wheel turn or a scrolling key a moment ago. A move up lets go only then. Read off the
   // scroll alone, a clamp (the box shrinking as the composer empties, the status room easing
@@ -449,6 +426,80 @@ export function AgentTranscript({
   // scroll after I asked this").
   const readerHeld = useRef(false);
   const readerAt = useRef(Number.NEGATIVE_INFINITY);
+  const cushion = useRef<ShrinkCushion | null>(null);
+  // When the newest turn last streamed: a shrink while it does, or in the moment it settles
+  // (the helpers' lanes stand down a few frames after the answer does), is the turn's own and
+  // is eased; one later is the reader's doing or a different chat, and lands as it is.
+  const liveAt = useRef(Number.NEGATIVE_INFINITY);
+  const holdShrink = useCallback((el: HTMLElement) => {
+    markFollow(el, stickRef.current);
+    if (cushion.current?.box !== el) cushion.current = new ShrinkCushion(el, () => lastAnswer(el));
+    if (!stickRef.current) {
+      cushion.current.reset();
+      return;
+    }
+    const now = performance.now();
+    // A hand on the chat makes any move the reader's: the view is never put back under it.
+    const reader = readerHeld.current || now - readerAt.current < READER_SCROLL_MS;
+    const live = !reader && now - liveAt.current < SETTLE_SHRINK_MS;
+    cushion.current.hold(follower.current?.box === el ? follower.current.wrote : null, live);
+  }, []);
+  // Overlays opened from a turn (a computation's popover, a sheet, a confirm) mount here,
+  // beside the chat rather than inside it: the chat is shifted by part of a pixel while a reply
+  // streams, and a transformed chat would place anything `position: fixed` inside it against
+  // itself instead of the screen (components/overlayRoot.tsx).
+  const [overlayRoot, setOverlayRoot] = useState<HTMLElement | null>(null);
+  const openChat = useOpenChat(fb, onAskChat);
+  const followFoot = useCallback(
+    (el: HTMLElement, now = false) => {
+      if (follower.current?.box !== el) {
+        follower.current?.cancel();
+        follower.current = new FootFollower(
+          el,
+          // Not handed over as live text: the answer's runway already holds the unwritten part
+          // of its line, so the chat's target is its foot.
+          () => null,
+          (top) => {
+            lastTopRef.current = top;
+          },
+          () => stickRef.current,
+          (at) => {
+            const md = liveAnswer(el);
+            const trace = liveTrace(el);
+            if (at !== null) {
+              // Every box easing its growth takes its frame first, so the foot read next is
+              // where they all stand this frame.
+              stepGrowth(at);
+              const room = cushion.current?.box === el ? cushion.current.step(at) : null;
+              return bothGrowth(
+                bothGrowth(
+                  runway.current?.step(md, at) ?? null,
+                  traceRunway.current?.step(trace, at) ?? null,
+                ),
+                bothGrowth(room, growthEasing() ? { deficit: 0, moving: true } : null),
+              );
+            }
+            runway.current?.jump(md);
+            traceRunway.current?.jump(trace);
+            cushion.current?.reset();
+            return null;
+          },
+          (px) => shiftBySubpixel(el, px),
+          () => holdShrink(el),
+        );
+      }
+      if (now) follower.current.snap();
+      else follower.current.request();
+    },
+    [holdShrink],
+  );
+  const followedSession = useRef<string | undefined>(undefined);
+  // This device's waiting mid-turn messages already seen, so only a new one re-pins the chat.
+  const ownNotes = useRef<ReadonlySet<string>>(new Set());
+  // How many questions the open chat held at the last commit, so only a new one re-pins it.
+  const askedCount = useRef(0);
+  const askedSession = useRef<string | undefined>(undefined);
+  const ghostHeight = useRef(0);
   const readerStart = useCallback(() => {
     readerHeld.current = true;
     readerAt.current = performance.now();
@@ -502,8 +553,12 @@ export function AgentTranscript({
     lastTopRef.current = el.scrollTop;
     const fromFoot = el.scrollHeight - el.scrollTop - el.clientHeight;
     const reader = readerHeld.current || performance.now() - readerAt.current < READER_SCROLL_MS;
-    if (movedUp && fromFoot > 1 && reader) stickRef.current = false;
-    else if (fromFoot <= 64) stickRef.current = true;
+    if (movedUp && fromFoot > 1 && reader) {
+      stickRef.current = false;
+      // The room a settle left goes at once: easing on, it closed under the reader.
+      cushion.current?.reset();
+    } else if (fromFoot <= 64) stickRef.current = true;
+    markFollow(el, stickRef.current);
   }
 
   // A fresh session snaps to its newest turn regardless of where the last one
@@ -537,21 +592,30 @@ export function AgentTranscript({
     askedSession.current = fb.active?.id;
     askedCount.current = asked;
     // Sized here too, not only by the follow: the commit paints before the follow's next frame,
-    // so the text this delta added comes out of the runway and the frame moves nothing. A
-    // reader scrolled up has no follow running, and gets the runway landed.
+    // so the text this delta added comes out of the runway and the frame moves nothing, for a
+    // reader scrolled up too: the follow's frames still ease it for them.
     if (el) {
-      if (stickRef.current) {
-        runway.current?.hold(liveAnswer(el), ghostHeight.current);
-        traceRunway.current?.hold(liveTrace(el));
-      } else {
-        runway.current?.jump(liveAnswer(el));
-        traceRunway.current?.jump(liveTrace(el));
-      }
+      runway.current?.hold(liveAnswer(el), ghostHeight.current);
+      traceRunway.current?.hold(liveTrace(el));
       // Kept for the commit that puts the answer's first words where the ghost lines were.
       ghostHeight.current =
         el.lastElementChild?.querySelector(".fb-ghost")?.getBoundingClientRect().height ?? 0;
     }
-    if (!el || !stickRef.current) return;
+    if (fb.messages[fb.messages.length - 1]?.streaming === true) liveAt.current = performance.now();
+    // A different chat is no shrink of this one's.
+    if (el && followedSession.current !== fb.active?.id) cushion.current?.reset();
+    else if (el) holdShrink(el);
+    if (!el) return;
+    // A reader scrolled up is not followed, but what grows under them still eases.
+    if (!stickRef.current) {
+      if (follower.current?.box === el) follower.current.request();
+      else {
+        // No follow owns this chat yet to ease it: what grew lands.
+        runway.current?.jump(liveAnswer(el));
+        traceRunway.current?.jump(liveTrace(el));
+      }
+      return;
+    }
     // A chat just opened lands on its newest turn at once; a growing one is followed.
     const opened = followedSession.current !== fb.active?.id;
     followedSession.current = fb.active?.id;
@@ -603,6 +667,7 @@ export function AgentTranscript({
       let ro: ResizeObserver | null = null;
       if (el && typeof ResizeObserver !== "undefined") {
         ro = new ResizeObserver(() => {
+          holdShrink(el);
           if (stickRef.current) followFoot(el);
         });
         ro.observe(el);
@@ -617,13 +682,14 @@ export function AgentTranscript({
             // An observer holds what it watches: a swapped-out turn would stay in memory.
             for (const n of r.removedNodes) if (n instanceof Element) ro?.unobserve(n);
           }
+          holdShrink(el);
           if (stickRef.current) followFoot(el);
         });
         mo.observe(el, { childList: true, subtree: true, characterData: true });
         chatMutations.current = mo;
       }
     },
-    [followFoot],
+    [followFoot, holdShrink],
   );
 
   // Keep a text selection penned inside the single bubble it started in. On mobile
@@ -737,6 +803,15 @@ export function AgentTranscript({
     readAloud,
   );
   const streaming = fb.messages[fb.messages.length - 1]?.streaming === true;
+  // Pages read anywhere in this chat: jerv has an earlier turn's fetch in its context, so a
+  // later citation of the same page's search hit is not "not read" (save_report agrees).
+  // Keyed by its contents, so a streaming delta (a new messages array, the same pages) hands
+  // every settled turn the same set and redraws none of them.
+  const openedKey = useMemo(
+    () => [...openedPages(fb.messages.flatMap((m) => m.tools))].sort().join("\n"),
+    [fb.messages],
+  );
+  const chatOpened = useMemo(() => new Set(openedKey ? openedKey.split("\n") : []), [openedKey]);
   useStreamFrameMeter(streaming, fb.messages.length, fb.active?.id);
   const skipOffScreen = useLaidOut(fb.active?.id, fb.messages.length) && streaming;
 
@@ -759,37 +834,39 @@ export function AgentTranscript({
                 onMouseDown={readerStart}
                 onWheel={readerNudge}
               >
-                {fb.messages.map((m, i) => {
-                  // A card's tap starts a turn the owner never typed: the card shows the answer.
-                  if (m.role === "user" && m.cardAnswer) return null;
-                  const isLast = i === fb.messages.length - 1;
-                  const next = fb.messages[i + 1];
-                  return (
-                    <TranscriptRow
-                      // Append-only but for an edit's rerun, which `turnKey` marks with a new generation.
-                      key={fb.turnKey(i)}
-                      turnKey={fb.turnKey(i)}
-                      index={i}
-                      message={m}
-                      isLast={isLast}
-                      replyText={next?.role === "user" ? next.text : undefined}
-                      // Only the last turn's questions are live, so only it re-renders as they fill.
-                      answers={isLast ? fb.answers : NO_ANSWERS}
-                      isHelperTurn={helperTurn === i}
-                      isHelperBrief={isHelperChat && i === 0 && m.role === "user"}
-                      busy={fb.busy}
-                      chatBusy={fb.busy || fb.activeTurns.length >= MAX_LIVE_TURNS}
-                      chatId={fb.active?.id}
-                      noteDomainCode={threadDomain}
-                      readAloud={rowReadAloud}
-                      actions={actions}
-                      refTargets={links.targets[i]}
-                      backs={links.backs[i]}
-                      onJump={jumpTo}
-                      editing={editing?.index === i ? editing.row : null}
-                    />
-                  );
-                })}
+                <OpenedPagesContext.Provider value={chatOpened}>
+                  {fb.messages.map((m, i) => {
+                    // A card's tap starts a turn the owner never typed: the card shows the answer.
+                    if (m.role === "user" && m.cardAnswer) return null;
+                    const isLast = i === fb.messages.length - 1;
+                    const next = fb.messages[i + 1];
+                    return (
+                      <TranscriptRow
+                        // Append-only but for an edit's rerun, which `turnKey` marks with a new generation.
+                        key={fb.turnKey(i)}
+                        turnKey={fb.turnKey(i)}
+                        index={i}
+                        message={m}
+                        isLast={isLast}
+                        replyText={next?.role === "user" ? next.text : undefined}
+                        // Only the last turn's questions are live, so only it re-renders as they fill.
+                        answers={isLast ? fb.answers : NO_ANSWERS}
+                        isHelperTurn={helperTurn === i}
+                        isHelperBrief={isHelperChat && i === 0 && m.role === "user"}
+                        busy={fb.busy}
+                        chatBusy={fb.busy || fb.activeTurns.length >= MAX_LIVE_TURNS}
+                        chatId={fb.active?.id}
+                        noteDomainCode={threadDomain}
+                        readAloud={rowReadAloud}
+                        actions={actions}
+                        refTargets={links.targets[i]}
+                        backs={links.backs[i]}
+                        onJump={jumpTo}
+                        editing={editing?.index === i ? editing.row : null}
+                      />
+                    );
+                  })}
+                </OpenedPagesContext.Provider>
                 {fb.messages.length === 0 && emptyText && <p className="fb-empty">{emptyText}</p>}
                 {popover}
                 {/* A working helper's chat takes no message; this is its one control. */}
@@ -1786,6 +1863,8 @@ function focusComposer(): void {
 // The transcript row a bubble belongs to, set on its element so the chat's one long-press
 // listener knows which message was held (`useMessageLongPress`).
 const MsgIndexContext = createContext<number | undefined>(undefined);
+// The pages any turn of the open chat read (`openedPages`), for the "not read in full" pill.
+const OpenedPagesContext = createContext<ReadonlySet<string>>(new Set());
 /** Where an owner message's quotes point: they draw inside the top of its own bubble, so the
  * quote reads as part of that message and not as a line hanging off the reply above it. */
 const MsgRefsContext = createContext<{
@@ -1870,6 +1949,7 @@ function Bubble({
   /** The note's own domain, for the rule down turn 0's left edge. Null = no color. */
   noteDomainCode?: string | null | undefined;
 }): ReactNode {
+  const chatOpened = useContext(OpenedPagesContext);
   // The open computation popover, if any — one at a time per turn, because it is a glance
   // at one number rather than a panel you leave up.
   const [calc, setCalc] = useState<{ target: CalcTarget; anchor: () => Element | null } | null>(
@@ -2068,9 +2148,18 @@ function Bubble({
   // just notes); a web source (jerv) renders as a favicon that opens the page (handled
   // in Markdown). Within a tool, notes precede web precede entities, so a note-only
   // turn keeps its original numbering.
+  const opened = new Set([...chatOpened, ...openedPages(turn.tools)]);
   const citeTargets: CiteTarget[] = turn.tools.flatMap((t) => [
     ...(t.sources ?? []).map((s): CiteTarget => ({ kind: "note", noteId: s.noteId })),
-    ...(t.webSources ?? []).map((w): CiteTarget => ({ kind: "web", url: w.url, title: w.title })),
+    ...(t.webSources ?? []).map(
+      (w): CiteTarget => ({
+        kind: "web",
+        url: w.url,
+        title: w.title,
+        // Only a row that says it was not read: one stored before the flag claims nothing.
+        unopened: w.read === false && !opened.has(pageKey(w.url)),
+      }),
+    ),
     ...(t.entities ?? []).map((e): CiteTarget => ({ kind: "entity", entityId: e.entity_id })),
   ]);
   const calcTargets = computations(turn);
@@ -2923,7 +3012,13 @@ function ActivityLine({
   // Thought, Worked and closed swap in one panel; it glides between their heights so the
   // chat above moves by the pixel, not by the whole difference (heightGlide.ts).
   const bodyRef = useRef<HTMLDivElement | null>(null);
-  useHeightGlide(bodyRef, open);
+  // Growth while the turn streams (a reasoning line, a step) eases too, so what sits under the
+  // strip (the helpers' lanes) is never pushed down a line in a frame.
+  useHeightGlide(bodyRef, open, {
+    live: streaming,
+    natural: (el) => (open === "none" ? 0 : (el.firstElementChild?.scrollHeight ?? 0)),
+    content: (el) => el.firstElementChild?.children ?? [],
+  });
   // The view last shown stays laid out under a closed panel (clipped to nothing there), so
   // closing glides shut over what was showing rather than an emptied box; inert while closed,
   // so focus, a screen reader and find-in-page skip it as they did a hidden view.
@@ -4188,12 +4283,13 @@ function askState(
   send: (text: string) => void,
   sendCard: (text: string, answer: CardAnswer) => void,
 ): CoderAskState | null {
-  // The pronunciation picker's "More like B" chips answer the same way the Coder's ask does, and
-  // a refused future task's *Just remind me* sends the owner's ask for a plain reminder, and a
-  // widget's Allow sends his reply so Dave carries on.
+  // The pronunciation picker's "More like B" chips and a new puppet's Try again answer the same
+  // way the Coder's ask does, and a refused future task's *Just remind me* sends the owner's
+  // ask for a plain reminder, and a widget's Allow sends his reply so Dave carries on.
   const asks = (v: { view: string }) =>
     v.view === "coder_ask" ||
     v.view === "pronunciation_picker" ||
+    v.view === "puppet_draft" ||
     v.view === "future_task" ||
     v.view === "widget_approval";
   if (m.role !== "assistant" || !m.views.some(asks)) return null;

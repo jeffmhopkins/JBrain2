@@ -14,9 +14,17 @@ GrowBot creature's conversation counts as one of the owner's chats (owner, the s
 sends a read-ahead and then the turn, which part only at the last message, so without the
 checkpoint there Gufo read all of it again for every call, about 11 s.
 
-The disk tier holds prefixes, as the pooled engine's prefix store did, and not conversations, so a
-request writes its checkpoints to disk only inside `priming()`: the keeper's persona primes, whose
-whole prompt is a persona's prefix. Every other request says `cache_persist: false`.
+The disk tier holds starting prompts, as the pooled engine's prefix store did, and not
+conversations. Every request says `cache_persist: false`. A chat's agent turn of a persona whose
+prompt is fixed (jerv and the keeper's primed personas, `fixed_prompt`) and the keeper's prime of
+it add patch 0014's `cache_persist_prefix: true` (`starts_from_fixed_prompt`): Gufo writes only
+the checkpoint where the leading system turns and tools end, the prompt every chat with that
+persona repeats, and a start still on disk is read, not written again. Gufo writes whatever that
+prefix holds, so nothing else sends it: Minecraft Dave's prompt carries the chat's player and
+their memory, the note persona's the owner's standing instructions, the desk panel's and the
+pet's turns their transcript or memories, a sub-agent its brief, a game its state. Before 0014
+the keeper's primes wrote their whole prompt, and every resend wrote it again (box, 2026-12-29:
+about 26 GB a day).
 
 An engine restart (every update) empties both the sessions and the RAM cache, so the keeper reads
 those chats again while the box is idle (`rereading`), latest reply first and only those that fit.
@@ -48,6 +56,8 @@ from jbrain.llm import local_catalog
 
 _priming: ContextVar[bool] = ContextVar("jbrain_llm_gufo_priming", default=False)
 _rereading: ContextVar[bool] = ContextVar("jbrain_llm_gufo_rereading", default=False)
+# Set around a chat turn whose persona's prompt is fixed (`fixed_prompt`).
+_fixed_prompt: ContextVar[bool] = ContextVar("jbrain_llm_gufo_fixed_prompt", default=False)
 # The keeper's re-read of a chat in flight, for the owner's next request to cancel.
 _reread_task: asyncio.Task[Any] | None = None
 # When the owner last sent anything, on whichever model (monotonic).
@@ -178,7 +188,7 @@ def note_size(input_tokens: int) -> None:
 
 @contextlib.contextmanager
 def priming() -> Iterator[None]:
-    """Around a keeper prime: its checkpoints go to the disk tier, its session goes first."""
+    """Around a keeper prime: its session goes first, and only its starting prompt is kept."""
     token = _priming.set(True)
     try:
         yield
@@ -258,12 +268,39 @@ def owner_idle_s(served_model: str) -> float:
     return min(owner_quiet_s(served_model), time.monotonic() - _waiting_at)
 
 
+@contextlib.contextmanager
+def fixed_prompt(fixed: bool) -> Iterator[None]:
+    """Around a chat turn: whether its persona's system prompt is the same for every chat, so its
+    start may be kept on disk. A task started inside copies it."""
+    token = _fixed_prompt.set(fixed)
+    try:
+        yield
+    finally:
+        _fixed_prompt.reset(token)
+
+
+def starts_from_fixed_prompt(about: model_calls.About, payload: dict[str, Any]) -> bool:
+    """Whether a call's system prompt is a persona's fixed one, which Gufo may keep on disk: a
+    keeper prime, or the agent turn of a chat whose persona says so (`fixed_prompt`), never a
+    sub-agent or a helper it runs."""
+    if _priming.get():
+        return True
+    return (
+        _fixed_prompt.get()
+        and about.activity == model_calls.CHAT
+        and about.kind == "Chat"
+        and bool(payload.get("tools"))
+    )
+
+
 def apply(payload: dict[str, Any], *, keep_ram: bool = False) -> None:
     """Put this call's cache policy on a request bound for a self-caching (Gufo) model.
     `keep_ram` is `keeps_checkpoint`'s answer for an agent turn."""
     if not local_catalog.self_caches(str(payload.get("model", ""))):
         return
-    payload["cache_persist"] = _priming.get()
+    payload["cache_persist"] = False
+    if starts_from_fixed_prompt(model_calls.current(), payload):
+        payload["cache_persist_prefix"] = True
     payload["cache_ram"] = keep_ram
     if sacrificial(model_calls.current()):
         payload["cache_sacrificial"] = True

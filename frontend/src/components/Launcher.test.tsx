@@ -78,6 +78,15 @@ describe("Launcher tile navigation", () => {
     expect(onNavigate).toHaveBeenCalledWith("endpoints");
   });
 
+  // The widget library is its own door, no longer a row on Tasks (owner, 2026-12-29).
+  it("opens the widget library from its own Widgets tile", () => {
+    const onNavigate = vi.fn();
+    render(<Launcher open onClose={() => {}} onNavigate={onNavigate} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Widgets" }));
+    expect(onNavigate).toHaveBeenCalledWith("widgets");
+  });
+
   // Cast sits beside jpanel, and its badge counts the TVs that would take a notice now.
   it("routes the Cast card and badges the TVs that are ready", async () => {
     vi.spyOn(api, "castTvs").mockResolvedValue({

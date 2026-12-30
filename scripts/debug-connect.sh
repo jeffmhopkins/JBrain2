@@ -22,7 +22,7 @@
 #     (NATIVE_VIDEO_PLAN V0's instrument: one on-box clip sent natively to the routed
 #      `video.summarize` model — first 60 s, Motion-JPEG at the engine's --video-fps — or
 #      through the frame pipeline. Reports prompt_tokens, payload_bytes, transcode_ms and
-#      elapsed_ms beside the answer. --spec local:qwen3.8-flash-next-gufo targets one model for
+#      elapsed_ms beside the answer. --spec local:qwen4-35b-a3b-v35-gufo targets one model for
 #      this call only (native mode), without re-routing video.summarize. Runs as a job and
 #      polls, since a minute of video outlasts the tunnel's ~100 s edge limit.)
 #   scripts/debug-connect.sh sql "select code, name from app.domains"
@@ -73,6 +73,10 @@
 #   scripts/debug-connect.sh image-probe [--resolution tiny|small|medium|large] [--aspect A] [--model ID] "prompt"
 #   scripts/debug-connect.sh edit-probe --out out.png "prompt" first.png [ref.png [ref.png]]
 #     (One real render beside whatever is loaded, nothing stored; prints its memory cost.)
+#   scripts/debug-connect.sh puppet-draw [--model ID] [--seed N] [--out p.svg] "words"
+#     (One puppet drawn on a chosen local model the way the Puppets screen does, nothing
+#      saved; prints the time, the name and voice, the model's thinking, and with --out writes
+#      the rig fenced for a page. A job it polls, since a drawing takes minutes.)
 #   scripts/debug-connect.sh props <model_id>          # engine's own build / n_ctx / total_slots
 #   scripts/debug-connect.sh slots <model_id>          # per-slot state; is speculation drafting?
 #   scripts/debug-connect.sh spec-metrics <model_id>   # tokens/step + PROMPT-CACHE reuse
@@ -802,6 +806,10 @@ except Exception: print("")')
     _call GET "/api/debug/disk$q" | _pp
     ;;
 
+  drives) # every drive the host sees, mounted or not: partitions, filesystems, mounts
+    _call GET /api/debug/disk/devices | _pp
+    ;;
+
   disk-clean) # [--apply] [build_cache unused_images orphan_volumes] — dry run unless --apply
     dry=true
     [ "${1:-}" = "--apply" ] && { dry=false; shift; }
@@ -1497,6 +1505,44 @@ PY
       loaded=$((loaded + 1))
     done <<< "$plan"
     echo "$loaded item(s) loaded"
+    ;;
+
+  puppet-draw) # [--model ID] [--seed N] [--out p.svg] "words" — one unsaved drawing, polled
+    MODEL="" SEED="" OUT=""
+    while [ "${1:-}" != "" ]; do
+      case "$1" in
+        --model) MODEL="$2"; shift 2 ;;
+        --seed) SEED="$2"; shift 2 ;;
+        --out) OUT="$2"; shift 2 ;;
+        --) shift; break ;;
+        -*) echo "unknown flag: $1" >&2; exit 2 ;;
+        *) break ;;
+      esac
+    done
+    [ $# -ge 1 ] || { echo "usage: debug-connect.sh puppet-draw [--model ID] [--seed N] [--out p.svg] \"words\"" >&2; exit 2; }
+    body="$(MODEL="$MODEL" SEED="$SEED" WORDS="$*" python3 -c '
+import json, os
+b = {"words": os.environ["WORDS"]}
+if os.environ["MODEL"]: b["model"] = os.environ["MODEL"]
+if os.environ["SEED"]: b["seed"] = int(os.environ["SEED"])
+print(json.dumps(b))')"
+    res="$(mktemp)"; trap 'rm -f "$res"' EXIT
+    _call POST /api/debug/puppets/draw "$body" > "$res" || { cat "$res"; exit 1; }
+    id="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$res")"
+    while :; do
+      sleep 5
+      _call GET "/api/debug/puppets/draw/$id" "" > "$res" || { cat "$res"; exit 1; }
+      state="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["status"]); print("%ss, %s chars written" % (d["seconds"], d["written"]), file=sys.stderr)' "$res")"
+      [ "$state" = "drawing" ] || break
+    done
+    OUT="$OUT" python3 -c '
+import json, os, sys
+d = json.load(open(sys.argv[1]))
+svg, rig = d.pop("svg", ""), d.pop("rig", "")
+if os.environ["OUT"] and svg:
+    open(os.environ["OUT"], "w").write(svg)
+    d["written_to"] = os.environ["OUT"]
+print(json.dumps(d, indent=2))' "$res"
     ;;
 
   raw) # METHOD PATH [JSON_BODY] — escape hatch for anything not wrapped above

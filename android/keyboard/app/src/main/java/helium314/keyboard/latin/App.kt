@@ -25,6 +25,7 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         app = this
+        jbrain = this
         registerActivityLifecycleCallbacks(JBrainUnseen) // JBrain Keyboard
         val ctx: Context = this
         DebugFlags.init(this) // needed by several other inits, so do it first
@@ -63,6 +64,12 @@ class App : Application() {
     companion object {
         // used so JniUtils can access application once
         private var app: App? = null
+
+        /** JBrain Keyboard: the app, for any caller and every call. [getApp] hands it out once,
+         * to JniUtils, so code that asked it each word got null after the first (2026-12-29). */
+        @Volatile private var jbrain: App? = null
+        fun jbrain(): App? = jbrain
+
         fun getApp(): App? {
             val application = app
             app = null

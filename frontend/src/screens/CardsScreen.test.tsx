@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ApiError,
   type CardMatch,
@@ -7,6 +7,7 @@ import {
   type GeneratedVideoStatus,
   type StackCard,
   type TraceStep,
+  api,
 } from "../api/client";
 import { fmtMs, nowLine } from "./CardScanSteps";
 import {
@@ -163,7 +164,13 @@ async function openStack(d: CardsDeps) {
   await screen.findByText("Most valuable first");
 }
 
+beforeEach(() => {
+  // A scanning stack opens its live stream; a test that wants frames sets its own.
+  vi.spyOn(api, "cardStackLive").mockImplementation(async function* () {});
+});
+
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -609,9 +616,14 @@ describe("CardsScreen", () => {
           cards: [],
           state: "active",
           ms: null,
-          reasoning: "A full art Mewtwo ex, the number catches the light",
+          // What the poll stored lags the stream, and is never the running step's live view.
+          reasoning: "A full art",
         }),
       ],
+    });
+    vi.spyOn(api, "cardStackLive").mockImplementation(async function* () {
+      yield { type: "delta", step: 1, run: 1, offset: 0, text: "A full art Mewtwo ex, " };
+      yield { type: "delta", step: 1, run: 1, offset: 22, text: "the number catches the light" };
     });
     const d = deps({ list: vi.fn(async () => [live]), get: vi.fn(async () => live) });
     render(<CardsScreen deps={d} />);

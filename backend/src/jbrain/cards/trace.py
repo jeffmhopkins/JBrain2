@@ -5,7 +5,9 @@ scan looked stuck and a strange match had no why behind it (owner, 2026-12-28: "
 hide reasoning traces and the process and status of all that's going on"). Each step here is
 one thing the box did (pull stills from a clip, read a frame, zoom in on a number, look a card
 up), with the model's thinking as it streams. The job writes the list onto the stack as it
-grows, at most once a `every_s`, and it stays there after the scan.
+grows, at most once a `every_s`, and it stays there after the scan. The thinking also goes out
+live as each step writes it (`cards/live.py`): the stored list is the record, and a screen
+never re-reads it for the thinking of a step still running (DEVELOPMENT.md rule 4).
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ from typing import Any, Literal
 
 import structlog
 
+from jbrain.cards.live import StepFeed
 from jbrain.llm import live
 from jbrain.llm.types import ReasoningChunk, StreamPart
 
@@ -95,9 +98,12 @@ class ScanTrace:
     """The steps so far. `flush` stores them; without one the trace is only kept in memory
     (a debug scan, a test)."""
 
-    def __init__(self, flush: Flush | None = None, *, every_s: float = 1.0) -> None:
+    def __init__(
+        self, flush: Flush | None = None, *, every_s: float = 1.0, feed: StepFeed | None = None
+    ) -> None:
         self.steps: list[Step] = []
         self._flush = flush
+        self._feed = feed
         self._every_s = every_s
         self._last = 0.0
 
@@ -136,12 +142,18 @@ class ScanTrace:
         thinking into the step. A step the block marked failed stays failed; one the block
         raised out of reads failed with the error, and the error goes on up."""
         step = Step(kind, title, list(cards))
+        index = len(self.steps)
         self.steps.append(step)
         await self.flush(force=True)
+        feed = self._feed
 
         async def heard(part: StreamPart) -> None:
             if isinstance(part, ReasoningChunk) and part.text:
-                step.think(part.text)
+                text = _clean(part.text)
+                step.think(text)
+                if feed is not None:
+                    feed.push(index, text)
+                    await feed.flush(index)
                 await self.flush()
 
         try:
@@ -157,6 +169,8 @@ class ScanTrace:
             if step.state == "active":
                 step.state = "done"
             step.ms = round((time.perf_counter() - step._t0) * 1000)
+            if feed is not None:
+                await feed.flush(index, force=True)
             await self.flush(force=True)
 
     async def note(self, kind: StepKind, title: str, detail: str | None = None) -> None:

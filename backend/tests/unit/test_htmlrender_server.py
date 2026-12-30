@@ -359,3 +359,54 @@ def test_a_wide_viewport_is_accepted_when_the_output_fits(server: Any) -> None:
     body = server.RenderRequest(html="x", width=8000, height=6000, scale=0.25)
     assert body.width == 8000
     assert server._max_css_height(8000, 0.25) >= 6000
+
+
+class _EvalPage(_Page):
+    def __init__(self) -> None:
+        super().__init__()
+        self.evaluated: list[str] = []
+
+    async def evaluate(self, script: str) -> Any:
+        self.evaluated.append(script)
+        return 40
+
+
+@pytest.mark.parametrize(
+    ("bleed", "transparent", "pad", "asked"),
+    [
+        (True, False, 28, True),
+        (False, False, 28, False),
+        (True, True, 28, False),
+        (True, False, 0, False),
+    ],
+)
+async def test_bleed_drops_the_gutter_only_for_an_opaque_padded_render_that_asks(
+    server: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    bleed: bool,
+    transparent: bool,
+    pad: int,
+    asked: bool,
+) -> None:
+    # The widget card's gutter read as a frame once its picture was opened full screen
+    # (owner, 2026-12-29). The check runs before the measure, so the shot ends where the
+    # card does.
+    page = _EvalPage()
+    fake = _Browser(page)
+
+    async def browser() -> _Browser:
+        return fake
+
+    monkeypatch.setattr(server, "_get_browser", browser)
+    body = server.RenderRequest(
+        html="<div>x</div>", width=10, transparent=transparent, pad=pad, bleed=bleed
+    )
+    await server.render(body)
+    assert (server._BLEED in page.evaluated) is asked
+    assert page.evaluated[-1] == server._MEASURE
+    if asked:
+        assert page.evaluated.index(server._BLEED) < page.evaluated.index(server._MEASURE)
+
+
+def test_bleed_defaults_off(server: Any) -> None:
+    assert server.RenderRequest(html="x", width=10).bleed is False

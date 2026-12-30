@@ -1022,6 +1022,167 @@ def test_dockerfile_bakes_the_pinned_tagger(server: types.ModuleType) -> None:
     assert "hashlib.sha256(data).hexdigest() != sha" in dockerfile
 
 
+# --- Mouth cues: Rhubarb Lip Sync for talking puppets --------------------------------------
+
+
+def _fake_rhubarb(tmp_path: Path, *, code: int = 0) -> Path:
+    """A stand-in binary that records its argv and the dialog it was given, then prints
+    Rhubarb's JSON (one cue with a shape Rhubarb never emits, to be dropped)."""
+    seen = tmp_path / "argv.txt"
+    out = json.dumps(
+        {
+            "metadata": {"duration": 0.5},
+            "mouthCues": [
+                {"start": 0.0, "end": 0.12, "value": "X"},
+                {"start": 0.12, "end": 0.31, "value": "C"},
+                {"start": 0.31, "end": 0.4, "value": "Q"},
+                {"start": 0.4, "end": 0.5, "value": "A"},
+            ],
+        }
+    )
+    script = tmp_path / "rhubarb"
+    script.write_text(
+        "#!/bin/sh\n"
+        f'echo "$@" > {seen}\n'
+        'for a; do case "$prev" in -d) cat "$a" >> ' + str(seen) + ";; esac; prev=$a; done\n"
+        f"cat <<'JSON'\n{out}\nJSON\n"
+        f"exit {code}\n"
+    )
+    script.chmod(0o755)
+    return script
+
+
+def test_mouth_cues_come_from_rhubarb_with_the_words(
+    server: types.ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(server, "RHUBARB", _fake_rhubarb(tmp_path))
+    cues = server.mouth_cues(_pcm_wav([0] * 800), "Hello there")
+    assert cues == [
+        {"start": 0.0, "end": 0.12, "value": "X"},
+        {"start": 0.12, "end": 0.31, "value": "C"},
+        {"start": 0.4, "end": 0.5, "value": "A"},
+    ]
+    argv = (tmp_path / "argv.txt").read_text()
+    assert "-f json --extendedShapes GHX --threads 2 -d " in argv
+    assert argv.rstrip().endswith("Hello there")
+
+
+def test_a_cue_on_silence_rests_and_speech_keeps_its_shape(server: types.ModuleType) -> None:
+    # 0.1 s of silence, then 0.1 s of a loud tone, at 16 kHz.
+    wav = _pcm_wav([0] * 1600 + [8000 if i % 20 < 10 else -8000 for i in range(1600)])
+    cues = [
+        {"start": 0.0, "end": 0.1, "value": "C"},
+        {"start": 0.1, "end": 0.2, "value": "D"},
+        {"start": 0.0, "end": 0.1, "value": "A"},
+        {"start": 0.15, "end": 0.15, "value": "E"},
+        {"start": 0.2, "end": 0.4, "value": "C"},
+        {"start": 0.0, "end": 0.13, "value": "B"},
+    ]
+    rested = [c["value"] for c in server._rest_on_silence(cues, wav)]
+    assert rested == ["X", "D", "A", "E", "C", "X"]
+    unread = server._rest_on_silence([{"start": 0, "end": 1, "value": "C"}], b"nope")
+    assert unread[0]["value"] == "C"
+
+
+def test_mouth_cues_skip_the_dialog_without_words(
+    server: types.ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(server, "RHUBARB", _fake_rhubarb(tmp_path))
+    assert server.mouth_cues(_pcm_wav([0] * 800), "  ")
+    assert " -d " not in (tmp_path / "argv.txt").read_text()
+
+
+def test_mouth_cues_are_none_without_rhubarb_or_when_it_fails(
+    server: types.ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(server, "RHUBARB", tmp_path / "missing")
+    assert server.mouth_cues(b"wav", "hi") is None
+    monkeypatch.setattr(server, "RHUBARB", _fake_rhubarb(tmp_path, code=1))
+    assert server.mouth_cues(b"wav", "hi") is None
+
+
+def test_mouth_cues_are_none_when_rhubarb_prints_no_cue_list(
+    server: types.ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    script = tmp_path / "rhubarb"
+    script.write_text("#!/bin/sh\necho '{\"mouthCues\": null}'\n")
+    script.chmod(0o755)
+    monkeypatch.setattr(server, "RHUBARB", script)
+    assert server.mouth_cues(b"wav", "hi") is None
+
+
+def test_a_backlog_of_lip_reads_is_refused(
+    server: types.ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(server, "RHUBARB", _fake_rhubarb(tmp_path))
+    monkeypatch.setattr(server, "RHUBARB_LOCK_WAIT_S", 0.05)
+    server._rhubarb_lock.acquire()
+    try:
+        assert server.mouth_cues(_pcm_wav([0] * 800), "hi") is None
+    finally:
+        server._rhubarb_lock.release()
+    assert server.mouth_cues(_pcm_wav([0] * 800), "hi")
+
+
+def test_the_mouth_route_answers_cues_422_or_503(
+    server: types.ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from http.server import ThreadingHTTPServer
+    from threading import Thread
+    from urllib.error import HTTPError
+    from urllib.parse import quote
+    from urllib.request import Request, urlopen
+
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+    Thread(target=httpd.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{httpd.server_address[1]}/mouth"
+    wav = _pcm_wav([0] * 800)
+
+    def status(body: bytes, query: str = "") -> int:
+        with pytest.raises(HTTPError) as err:
+            urlopen(Request(url + query, data=body, method="POST"))
+        return err.value.code
+
+    try:
+        monkeypatch.setattr(server, "RHUBARB", tmp_path / "missing")
+        assert status(wav) == 503
+        assert status(b"") == 400
+        monkeypatch.setattr(server, "RHUBARB", _fake_rhubarb(tmp_path))
+        req = Request(f"{url}?text={quote('Tom here')}", data=wav, method="POST")
+        with urlopen(req) as resp:
+            assert [c["value"] for c in json.loads(resp.read())["cues"]] == ["X", "C", "A"]
+        assert (tmp_path / "argv.txt").read_text().rstrip().endswith("Tom here")
+        monkeypatch.setattr(server, "mouth_cues", lambda *_: (_ for _ in ()).throw(OSError()))
+        assert status(wav) == 422
+        monkeypatch.setattr(server, "MOUTH_MAX_BYTES", 10)
+        assert status(wav) == 413
+    finally:
+        httpd.shutdown()
+
+
+_REAL_RHUBARB = Path.home() / ".cache/jbrain/rhubarb/rhubarb"
+
+
+@pytest.mark.skipif(not _REAL_RHUBARB.is_file(), reason="scripts/dev-setup.sh fetches Rhubarb")
+def test_the_real_rhubarb_reads_a_clip(
+    server: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(server, "RHUBARB", _REAL_RHUBARB)
+    cues = server.mouth_cues(_pcm_wav([0] * 8000), "Hello")
+    assert cues and cues[0]["start"] == 0.0 and {c["value"] for c in cues} <= set("ABCDEFGHX")
+
+
+def test_dockerfile_bakes_the_pinned_rhubarb(server: types.ModuleType) -> None:
+    """/mouth works only if the image unpacks the binary and its model where the server looks,
+    from the pinned release checked by hash."""
+    dockerfile = _DOCKERFILE.read_text()
+    assert 'version = "1.14.0"' in dockerfile
+    assert "rhubarb-lip-sync/releases/download/" in dockerfile
+    assert 'Path("/opt/rhubarb")' in dockerfile and str(server.RHUBARB) == "/opt/rhubarb/rhubarb"
+    assert 'rel == "rhubarb" or rel.startswith("res/")' in dockerfile
+    assert "hashlib.sha256(data).hexdigest() != sha" in dockerfile
+
+
 # --- Text normalization: links, money shorthand, numeric dates, and the NeMo normalizer --------
 
 

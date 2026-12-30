@@ -30,9 +30,10 @@ _SSE_HEARTBEAT_SECONDS = 10.0
 
 _TURN_DONE = object()  # per-subscriber sentinel: the turn finished, no more frames
 
-# A memory backstop on one turn's live frame buffer. Set far above any real turn (a
-# heavy fan streams dozens-to-low-thousands of frames); it only bounds a pathological
-# runaway that streams for the whole wall-clock. Past it the oldest frames are evicted.
+# A memory backstop on one turn's live frame buffer. A long briefing write can stream tens of
+# thousands of delta frames, so a reattach must never depend on the earliest: it seeds from the
+# accumulator's snapshot (text, thinking and each running tool's progress) and resumes at the
+# snapshot's offset. Past the cap the oldest frames are evicted.
 _MAX_BUFFERED_FRAMES = 20000
 
 

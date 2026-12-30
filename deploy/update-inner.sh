@@ -80,6 +80,16 @@ COMFYUI_BUILD_TIMEOUT_S=1800
 #
 # Returns the command's exit status, or 124 when the ceiling fired — callers treat any
 # non-zero as failure, so a hang degrades to the same path as a genuine failure.
+# `sudo jbrain update` runs this from a terminal. Plain `timeout` moves its command into a
+# background process group, and the first time `docker compose` touches the terminal the
+# kernel stops it (SIGTTIN/SIGTTOU) — stopped, not running, so the ceiling never fires and
+# the update hangs forever (2026-12-30, at the model release). --foreground keeps the
+# command in the terminal's group; busybox's timeout (the PWA's updater, which has no
+# terminal) lacks the flag, so it is used only where it exists. stdin is /dev/null either
+# way: nothing here is interactive, and a read can't stop what has nothing to read.
+TIMEOUT_FG=""
+if timeout --foreground 1 true >/dev/null 2>&1; then TIMEOUT_FG="--foreground"; fi
+
 run_bounded() {
   _limit="$1"
   shift
@@ -87,7 +97,7 @@ run_bounded() {
   # before the assignment runs. It only survives today because every caller uses it where
   # -e is suspended (an `if` condition or the left side of `||`) — which is exactly the
   # kind of thing that breaks the moment someone calls it plainly.
-  if timeout "$_limit" "$@"; then
+  if timeout $TIMEOUT_FG "$_limit" "$@" </dev/null; then
     return 0
   else
     # Captured HERE, in the else. After a completed `if ...; fi`, `$?` is the status of the
@@ -107,6 +117,35 @@ run_bounded() {
     done
   fi
   return "$_rc"
+}
+
+# --- the api must answer before the update says "complete" ---------------------------------
+#
+# 2026-12-29: an update built an api that crash-looped at import (a 3.13-only name on the
+# image's 3.12), recreated the stack onto it and logged "complete". The PWA, Ops → Update
+# and the debug API all ride the api, so the box was unreachable without a terminal
+# (CLAUDE.md #10). Two gates now stand between a broken api image and the owner:
+#   1. before migrating, the new image must import the app — on failure the update stops and
+#      the running containers keep serving the old image, schema untouched;
+#   2. after the recreate, the api must answer its health check — on failure the api image is
+#      put back to the one this update replaced and the stack is recreated onto it.
+API_IMAGE="jbrain2-api:local"
+API_PREVIOUS_IMAGE="jbrain2-api:previous"
+API_HEALTH_TIMEOUT_S=240
+
+api_answers() {
+  run_bounded 20 docker compose exec -T api python -c \
+    "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/healthz', timeout=5)" \
+    >/dev/null 2>&1
+}
+
+wait_for_api() {
+  _api_deadline=$(( $(date +%s) + API_HEALTH_TIMEOUT_S ))
+  while [ "$(date +%s)" -lt "$_api_deadline" ]; do
+    if api_answers; then return 0; fi
+    sleep 5
+  done
+  return 1
 }
 
 # --- memory: measuring it, and actually making room --------------------------
@@ -563,7 +602,10 @@ if [ -n "$HOST_UPDATE" ]; then
     printf 'JBRAIN_LAN_ADDR=%s\n' "https://jbrain.local" >> .env
   fi
   if grep -q '^JBRAIN_LAN_ADDR=https' .env; then
-    JBRAIN_INSTALL_DIR=/opt/jbrain2 sh src/deploy/lan-setup.sh \
+    # bash, not sh: lan-setup.sh is a bash script (BASH_SOURCE, pipefail). Under dash its
+    # SCRIPT_DIR fell back to the cwd, so `install` copied avahi_alias.py onto itself and
+    # every terminal update logged "LAN setup skipped". It runs only on the real host.
+    JBRAIN_INSTALL_DIR=/opt/jbrain2 bash src/deploy/lan-setup.sh \
       || echo "[update] LAN setup skipped (run 'jbrain enable-lan' to retry)"
   fi
 fi
@@ -591,6 +633,19 @@ sed -i -E '/^WHISPER_(URL|ENABLED|MODEL|GPU|IMAGE)=/d' .env
 # are baked into the tts-stt image (deploy/Dockerfile.tts-stt), rebuilt
 # by the `docker compose build` below. It is driven entirely by the Settings toggle
 # (brain_read_aloud) at runtime — no env var, no host download, no provisioning step.
+
+# The api image this update is about to replace (the base refresh and the build below both
+# rebuild it), kept under its own tag so a new one that never answers can be rolled back.
+# Taken from the RUNNING api, not the :local tag: an update that built and then died before
+# its recreate leaves :local on an image that never ran, and that is no rollback target.
+# Re-tagged every update, so the one before it turns dangling and the final prune takes it.
+_api_running_image="$(docker inspect -f '{{.Image}}' "$(docker compose ps -q api 2>/dev/null)" \
+  2>/dev/null || true)"
+if [ -n "$_api_running_image" ]; then
+  docker image tag "$_api_running_image" "$API_PREVIOUS_IMAGE"
+elif docker image inspect "$API_IMAGE" >/dev/null 2>&1; then
+  docker image tag "$API_IMAGE" "$API_PREVIOUS_IMAGE"
+fi
 
 # ---- Base-image refresh ----------------------------------------------------------
 #
@@ -838,7 +893,7 @@ keep_engine_or_take_it_down
 #    it was doing so with none of this in place. Values mirror oom-hardening.sh, which
 #    is what makes them survive a reboot; a test pins the two together.
 if grep -q '^LOCAL_LLM_ENABLED=true' .env; then
-  if [ -n "$HOST_UPDATE" ] && sh src/deploy/oom-hardening.sh; then
+  if [ -n "$HOST_UPDATE" ] && bash src/deploy/oom-hardening.sh; then
     :
   else
     # Either the containerized caller (no apt, no /etc/sysctl.d) or a host run where the
@@ -972,6 +1027,19 @@ if [ -n "$LOCAL_LLM_RUNNING" ] && [ -z "$JBRAIN_ENGINE_KEPT" ]; then
 fi
 
 
+# Gate 1: the new image must import the app before anything is migrated or recreated.
+if ! run_bounded "$TOGGLE_TIMEOUT_S" docker compose run --rm --no-deps -T api \
+    python -c "import jbrain.main"; then
+  echo "[update] FAILED: the new api cannot start (its import error is above)."
+  # Point the tag back too, so nothing that recreates the api later lands on the broken one.
+  if docker image inspect "$API_PREVIOUS_IMAGE" >/dev/null 2>&1; then
+    docker image tag "$API_PREVIOUS_IMAGE" "$API_IMAGE"
+  fi
+  echo "[update]         Nothing was migrated or restarted: the box keeps running the previous"
+  echo "[update]         version. The fix is in the code; run Ops → Update once it lands."
+  exit 1
+fi
+
 # Migrations run as late as possible — immediately before the recreate that brings up the
 # code they are for, so the still-running OLD-image api never serves the owner's PWA against
 # a migrated schema for the length of the builds above. The reads the new image makes before
@@ -1008,6 +1076,34 @@ fi
 # profile-gated services it does not name (comfyui, the mqtt pair) so an update never
 # silently leaves a feature the operator enabled switched off.
 unquiesce_stack
+
+# Gate 2: the recreated api must answer. If it does not, put the api image back to the one
+# this update replaced and recreate onto it, so the PWA stays reachable to fix it from. Only
+# the api image rolls back: the migrations have run and are not undone (they are additive by
+# practice), and the other images keep their new build.
+echo "[update] waiting for the api to answer"
+if ! wait_for_api; then
+  echo "[update] the new api did not answer in ${API_HEALTH_TIMEOUT_S}s; its last log lines:"
+  docker compose logs --no-color --tail 40 api 2>&1 || true
+  if docker image inspect "$API_PREVIOUS_IMAGE" >/dev/null 2>&1; then
+    echo "[update] rolling the api back to the previous version"
+    docker image tag "$API_PREVIOUS_IMAGE" "$API_IMAGE"
+    docker compose $TUNNEL_PROFILE $SDR_PROFILE up -d --no-build \
+      || echo "[update] WARNING: the rollback recreate failed"
+    if wait_for_api; then
+      echo "[update] FAILED: the new api did not start, so the box was rolled back to the"
+      echo "[update]         previous api and is reachable again. Run Ops → Update once the fix lands."
+    else
+      echo "[update] FAILED: the new api did not start, and the previous one did not answer"
+      echo "[update]         after the rollback either. The box needs a look from a terminal."
+    fi
+  else
+    echo "[update] FAILED: the new api did not start and there is no previous image to roll"
+    echo "[update]         back to."
+  fi
+  exit 1
+fi
+echo "[update] the api answers"
 
 # Provision any locally-hosted LLM models the operator queued from the PWA (and
 # keep the current + recommended set present). Runs AFTER the stack is up so the

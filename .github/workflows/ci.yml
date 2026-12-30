@@ -212,7 +212,7 @@ jobs:
               # The jcontrol sidecar, for the same reason (test_jcontrol_sidecar.py).
               - 'deploy/jcontrol/**'
               - 'deploy/Dockerfile.jcontrol'
-              # The lanwatch sidecar, likewise (test_lanwatch_sidecar.py).
+              # The lanwatch sidecar, likewise (test_lanwatch_sidecar.py, test_lanwatch_hear.py).
               - 'deploy/lanwatch/**'
               - 'deploy/Dockerfile.lanwatch'
               # The house's DNS, likewise: its config pinning is tested here
@@ -309,6 +309,9 @@ jobs:
       # The Coder model route, its request checks, the MCP server and its web tools, the
       # network modes' checks, the ACP client, translator and its diff worker, and the
       # desktop viewer's ticket and socket, and Jerv's desktop calls (jbrain.coder.desktop), face a hostile sandbox: security paths, held at 100% line coverage by their own unit tests.
+      # The puppet rig fence (jbrain.video.puppets) is held to the same: a rig is drawn inline in the
+      # owner's browser and will come from a model (PUPPETS_PLAN.md §2). Its picture checks are
+      # tested beside the painter in test_puppet_picture.py.
       - run: >-
           uv run pytest -q -m "not integration" tests/unit/test_coder_request_check.py
           tests/unit/test_coder_llm_route.py tests/unit/test_coder_mcp.py
@@ -316,13 +319,15 @@ jobs:
           tests/unit/test_coder_netmode.py tests/unit/test_coder_web_tools.py
           tests/unit/test_coder_acp_client.py tests/unit/test_coder_acp_translate.py
           tests/unit/test_coder_subagents.py tests/unit/test_coder_vnc.py
-          tests/unit/test_jerv_desktop.py
+          tests/unit/test_jerv_desktop.py tests/unit/test_video_puppets.py
+          tests/unit/test_puppet_gen.py tests/unit/test_puppet_picture.py
           --cov=jbrain.coder.request_check --cov=jbrain.coder.llm_route
           --cov=jbrain.coder.mcp_route --cov=jbrain.coder.secrets
           --cov=jbrain.coder.pty_bridge --cov=jbrain.coder.netmode
           --cov=jbrain.coder.web_tools --cov=jbrain.coder.acp_client
           --cov=jbrain.coder.acp_translate --cov=jbrain.coder.diff_worker
           --cov=jbrain.coder.vnc_bridge --cov=jbrain.coder.desktop
+          --cov=jbrain.video.puppets
           --cov-report=term-missing --cov-fail-under=100
       # The pysandbox sidecar's image, built (not pushed) as a PR gate — the same reasoning
       # the supervisor job records for Dockerfile.sdr. It belongs here rather than in

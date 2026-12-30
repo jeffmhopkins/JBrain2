@@ -27,9 +27,10 @@ from jbrain.llm.admission import (
 )
 from jbrain.llm.ledger import Charge
 from jbrain.llm.residency import ResidencyCoordinator, ResidencyError, ResidencyWiring
+from tests.alt_gufo import ALT_GUFO_ID, FLASH_ID
 from tests.unit.fakes import FakeLocalGateway
 
-FLASH = local_catalog.GUFO_FLASH_NEXT_ID
+FLASH = FLASH_ID
 SMALL = local_catalog.GUFO_QWEN4_ID
 NAME = "coder:abcdefghijk"
 
@@ -188,8 +189,9 @@ def test_flash_is_the_pooled_sole_model() -> None:
     assert sole is not None and sole.served_model == FLASH
 
 
+@pytest.mark.usefixtures("alt_gufo_model")
 async def test_only_as_many_models_as_needed_are_evicted_biggest_first() -> None:
-    tiny = local_catalog.GUFO_QWEN4_Q8_ID
+    tiny = ALT_GUFO_ID
     gw = FakeLocalGateway(running={SMALL, tiny})
     ledger = Ledger([_row(SMALL, 100.0), _row(tiny, 2.0)], free_gb=12.0)
     coord, _ = _coord(gw, ledger)

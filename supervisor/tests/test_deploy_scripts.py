@@ -513,6 +513,74 @@ def test_sync_sweeps_stale_cache_partials() -> None:
     assert "realpath" in text, "the .cache sweep must realpath-check containment"
 
 
+def _sync_text() -> str:
+    return (DEPLOY / "local-models-sync.sh").read_text()
+
+
+def _prompt_cache_fn() -> str:
+    text = _sync_text()
+    start = text.index("retire_prompt_caches() {")
+    return text[start : text.index("\n}\n", start)]
+
+
+def test_sync_prunes_stale_prompt_caches_through_the_guarded_script() -> None:
+    # Gufo keeps a disk-tier folder of up to 32 GiB per served model in its cache
+    # volume, and nothing else removes one whose model is gone. The sync runs the same
+    # guarded prune over every folder there, in a container that mounts only that
+    # volume and the script, with no network, and never creates the volume when absent.
+    fn = _prompt_cache_fn()
+    assert 'docker volume inspect "$_vol"' in fn and "|| return 0" in fn
+    assert "--network none" in fn and '-e KEEP="$ids"' in fn
+    assert '-v "$_vol:/cache"' in fn
+    assert "prune-local-weights.sh:/prune.sh:ro" in fn
+    assert fn.count(" -v ") == 2, "only the cache volume and the script are mounted"
+
+
+def test_the_prompt_cache_sweep_runs_on_the_no_change_sync_too() -> None:
+    # A routine update takes the fast path, and a cache left by an earlier removal
+    # must still go; the full path skips it when the catalog read failed, since
+    # Gufo's config was then left serving whatever it served.
+    text = _sync_text()
+    fast = text[text.index("roster unchanged and weights present") :]
+    fast = fast[: fast.index("exit 0")]
+    assert "retire_prompt_caches" in fast
+    assert 'case "$gufo_answer" in yes|no) retire_prompt_caches ;; esac' in text
+
+
+def _run_prompt_cache_prune(
+    prompt: Path, keep: str
+) -> subprocess.CompletedProcess[str]:
+    text = _sync_text()
+    line = next(x for x in text.splitlines() if x.startswith("PROMPT_CACHE_PRUNE="))
+    script = line.split("=", 1)[1].strip("'")
+    script = script.replace("/cache/prompt", str(prompt)).replace(
+        "/prune.sh", str(DEPLOY / "prune-local-weights.sh")
+    )
+    env = {"PATH": os.environ["PATH"], "KEEP": keep, "PRUNE_WHAT": "cache"}
+    return subprocess.run(
+        ["sh", "-c", script], env=env, capture_output=True, text=True, check=True
+    )
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="no POSIX sh available")
+def test_the_prompt_cache_prune_keeps_only_the_kept_models(tmp_path: Path) -> None:
+    # The container's own command, run here against a scratch folder: a cache whose
+    # model is kept survives, one removed in an earlier run goes too, a link named
+    # for nothing kept but pointing at a kept cache deletes nothing, and a missing
+    # folder is not an error.
+    prompt = tmp_path / "prompt"
+    for name in ("kept-model", "gone-model", "older-gone"):
+        (prompt / name).mkdir(parents=True)
+        (prompt / name / "entry").write_text("x")
+    (prompt / "sneaky").symlink_to(prompt / "kept-model")
+    out = _run_prompt_cache_prune(prompt, "base kept-model")
+    assert sorted(p.name for p in prompt.iterdir()) == ["kept-model", "sneaky"]
+    assert (prompt / "kept-model" / "entry").exists()
+    assert "pruning cache: gone-model" in out.stdout
+    assert "skip (a link to another folder): sneaky" in out.stdout
+    _run_prompt_cache_prune(tmp_path / "absent", "kept-model")
+
+
 @pytest.mark.skipif(shutil.which("sh") is None, reason="no POSIX sh available")
 def test_prune_deletes_only_guarded_targets(tmp_path: Path) -> None:
     # Behavioral coverage for the destructive deleter: run the real script against a
@@ -2548,7 +2616,7 @@ def test_tts_stt_health_is_its_own_server_not_the_base_images_llama_swap() -> No
 # against a fake `docker` that records every call.
 
 LOCAL_ENGINE = DEPLOY / "local-engine.sh"
-GUFO_ID = "qwen4-35b-a3b-q8e-gufo"
+GUFO_ID = "qwen4-35b-a3b-v35-gufo"
 _GUFO_INSTALLED = {
     "gufo_catalog": "yes",
     "env_file": f'LOCAL_LLM_ENABLED=true\nLOCAL_MODELS=["{GUFO_ID}"]\n',
@@ -3242,7 +3310,7 @@ def test_an_orphaned_base_only_on_disk_is_still_pruned(tmp_path: Path) -> None:
 @pytest.mark.skipif(shutil.which("sh") is None, reason="no POSIX sh available")
 @pytest.mark.parametrize(
     ("current", "requested"),
-    [("qwen4-35b-a3b-q8e\nqwen4-35b-a3b-q8e-gufo", ""), ("qwen4-35b-a3b-q8e", GUFO_ID)],
+    [("qwen4-35b-a3b-q8e\nqwen4-35b-a3b-v35-gufo", ""), ("qwen4-35b-a3b-q8e", GUFO_ID)],
     ids=["reader-installed", "reader-queued"],
 )
 def test_a_base_with_a_reader_installed_or_queued_stays(
@@ -3308,14 +3376,14 @@ def test_the_queue_reads_run_under_set_eu_and_flag_a_failure(
     start = text.index("queues_read=1\n")
     end = text.index("\n", text.index("|| { removing=''; queues_read=''; }")) + 1
     script = (
-        f"docker() {{ echo qwen4-35b-a3b-q8e-gufo; return {rc}; }}\n"
+        f"docker() {{ echo qwen4-35b-a3b-v35-gufo; return {rc}; }}\n"
         + text[start:end]
         + 'echo "R=$requested Q=$queues_read"\n'
     )
     out = subprocess.run(
         ["sh", "-eu", "-c", script], capture_output=True, text=True, check=True
     ).stdout
-    want = "R=qwen4-35b-a3b-q8e-gufo Q=1" if rc == 0 else "R= Q="
+    want = "R=qwen4-35b-a3b-v35-gufo Q=1" if rc == 0 else "R= Q="
     assert out.strip().splitlines()[-1] == want
 
 
@@ -4839,3 +4907,183 @@ graft_mtp
 
     assert result.returncode == 0, result.stderr
     assert (tmp_path / ".jbrain-gufo-graft-owed").exists() is owed
+
+
+# A command that does what `docker compose` did under `sudo jbrain update`: touch the
+# terminal, then touch it again when the ceiling's SIGTERM lands. Under plain `timeout`
+# it is in a background process group: the kernel stops it, the ceiling's SIGCONT
+# wakes it to its trap, the trap's terminal touch stops it for good, and the ceiling
+# never ends it (2026-12-30: the update sat stopped at the model release).
+_TTY_TOUCHER = (
+    'trap "stty sane </dev/tty; exit 1" TERM; stty -echo </dev/tty; sleep 30 & wait'
+)
+
+_BOUNDED_RUNNERS = {
+    "local-engine": '. deploy/local-engine.sh; $(_le_timeout 2) sh -c "$CMD"',
+    "update-inner": (
+        'eval "$(sed -n \'/^TIMEOUT_FG=""/,/^}$/p\' deploy/update-inner.sh)"; '
+        'run_bounded 2 sh -c "$CMD"'
+    ),
+}
+
+
+@pytest.mark.skipif(
+    shutil.which("script") is None or shutil.which("timeout") is None,
+    reason="needs util-linux script(1) for a real terminal, and timeout(1)",
+)
+@pytest.mark.parametrize("runner", sorted(_BOUNDED_RUNNERS))
+def test_bounded_runner_times_out_under_a_terminal(runner: str) -> None:
+    # script(1) gives the run a real pty, and the interactive bash runs the POSIX sh as
+    # its foreground job, as `sudo jbrain update` execs update-inner.sh; a pipe would
+    # never stop the command and so would pass the broken runner too.
+    inner = f"{_BOUNDED_RUNNERS[runner]}; echo rc=$?"
+    result = subprocess.run(
+        ["script", "-qec", 'bash -i -c "sh -c \\"\\$INNER\\""', "/dev/null"],
+        cwd=DEPLOY.parent,
+        env={**os.environ, "CMD": _TTY_TOUCHER, "INNER": inner},
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    assert "rc=124" in result.stdout
+
+
+def test_update_runs_each_deploy_script_with_the_shell_it_is_written_for() -> None:
+    """`sh lan-setup.sh` ran a bash script under dash: its BASH_SOURCE was a "Bad
+    substitution", SCRIPT_DIR fell back to the cwd, and every terminal update logged
+    "LAN setup skipped". A bash script must be invoked with bash."""
+    text = (DEPLOY / "update-inner.sh").read_text()
+    calls = set(re.findall(r"\b(sh|bash) src/deploy/([\w-]+\.sh)", text))
+    assert calls, "update-inner.sh no longer runs scripts by path"
+    for shell, name in sorted(calls):
+        shebang = (DEPLOY / name).read_text().splitlines()[0]
+        wants = "bash" if "bash" in shebang else "sh"
+        assert shell == wants, f"{name} ({shebang}) is run with {shell}"
+
+
+@pytest.mark.skipif(shutil.which("timeout") is None, reason="needs timeout(1)")
+def test_ctrl_c_ends_a_bounded_step_under_a_terminal() -> None:
+    """Ctrl+C at a frozen `sudo jbrain update` did nothing: plain `timeout` had put the
+    step outside the terminal's foreground group, so SIGINT never reached it."""
+    import contextlib
+    import pty
+    import select
+    import time
+
+    inner = '. deploy/local-engine.sh; $(_le_timeout 60) sh -c "$CMD"; echo rc=$?'
+    pid, fd = pty.fork()
+    if pid == 0:  # pragma: no cover - the child execs
+        os.chdir(DEPLOY.parent)
+        os.environ["CMD"] = "echo READY; stty -echo </dev/tty; sleep 50 & wait"
+        os.environ["INNER"] = inner
+        os.execvp("bash", ["bash", "-i", "-c", 'sh -c "$INNER"'])
+
+    def reaped() -> bool:
+        return os.waitpid(pid, os.WNOHANG)[0] == pid
+
+    ended = False
+    try:
+        # Ctrl+C only once the step is running, or a pass would prove nothing.
+        seen, deadline = b"", time.monotonic() + 10
+        while b"READY" not in seen and time.monotonic() < deadline:
+            if select.select([fd], [], [], 0.2)[0]:
+                with contextlib.suppress(OSError):
+                    seen += os.read(fd, 4096)
+        assert b"READY" in seen, "the bounded step never started"
+        assert not reaped(), "the step ended before Ctrl+C; the test proves nothing"
+        os.write(fd, b"\x03")
+        deadline = time.monotonic() + 10
+        while not ended and time.monotonic() < deadline:
+            # Drain the pty so the step never blocks on it; read only when ready.
+            if select.select([fd], [], [], 0.2)[0]:
+                with contextlib.suppress(OSError):
+                    os.read(fd, 4096)
+            ended = reaped()
+    finally:
+        if not ended:
+            with contextlib.suppress(ProcessLookupError, ChildProcessError):
+                os.kill(pid, 9)
+                os.waitpid(pid, 0)
+        os.close(fd)
+    assert ended, "Ctrl+C did not end the bounded step"
+
+
+def test_update_gates_a_broken_api_before_migrating_and_after_recreating() -> None:
+    """2026-12-29: an api that crash-looped at import was recreated and the update said
+    "complete", leaving the box reachable only from a terminal. The previous image is
+    kept before anything rebuilds it, the new one must import before the migrations, and
+    the recreated api must answer before the update goes on."""
+    lines = (DEPLOY / "update-inner.sh").read_text().splitlines()
+    keep = _cmd_idx(
+        lines, 'docker image tag "$_api_running_image" "$API_PREVIOUS_IMAGE"'
+    )
+    refresh = _cmd_idx(lines, "build --pull")
+    build = _cmd_idx(lines, "if ! docker compose $TUNNEL_PROFILE $SDR_PROFILE build;")
+    gate = _cmd_idx(lines, 'python -c "import jbrain.main"')
+    migrate = _cmd_idx(lines, "docker compose run --rm migrate")
+    up = _cmd_idx(lines, "docker compose $TUNNEL_PROFILE $SDR_PROFILE up -d")
+    wait = _cmd_idx(lines, "if ! wait_for_api; then")
+    done = _cmd_idx(lines, 'echo "[update] complete"')
+    found = (keep, refresh, build, gate, migrate, up, wait, done)
+    assert None not in found, found
+    assert keep < refresh < build < gate < migrate < up < wait < done  # type: ignore[operator]
+
+
+def _run_health_gate(
+    tmp_path: Path, answers_after_rollback: bool
+) -> tuple[int, str, str]:
+    """Run update-inner.sh's gate-2 block against a fake docker whose api answers only
+    once the image has been rolled back (or never)."""
+    text = (DEPLOY / "update-inner.sh").read_text()
+    helpers = text[text.index("run_bounded() {") : text.index("# --- memory:")]
+    gate = text[text.index("# Gate 2:") : text.index('echo "[update] the api answers"')]
+    log = tmp_path / "docker.log"
+    rolled = tmp_path / "rolled"
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    answer = f'[ -f "{rolled}" ] && exit 0' if answers_after_rollback else ":"
+    (fake / "docker").write_text(
+        "#!/bin/sh\n"
+        f'echo "$*" >> "{log}"\n'
+        'case "$*" in\n'
+        f'  "image tag jbrain2-api:previous jbrain2-api:local") touch "{rolled}" ;;\n'
+        f'  *"exec -T api"*) {answer}; exit 1 ;;\n'
+        "esac\n"
+        "exit 0\n"
+    )
+    (fake / "sleep").write_text("#!/bin/sh\nexec /bin/sleep 0.05\n")
+    for f in fake.iterdir():
+        f.chmod(0o755)
+    script = (
+        'TIMEOUT_FG=""; TUNNEL_PROFILE=""; SDR_PROFILE=""\n'
+        + helpers
+        + "API_HEALTH_TIMEOUT_S=2\n"
+        + gate
+        + 'echo "[update] the api answers"\n'
+    )
+    result = subprocess.run(
+        ["sh", "-c", script],
+        env={**os.environ, "PATH": f"{fake}:{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    return result.returncode, result.stdout, log.read_text()
+
+
+def test_health_gate_rolls_a_dead_api_back_and_fails_the_update(tmp_path: Path) -> None:
+    rc, out, calls = _run_health_gate(tmp_path, answers_after_rollback=True)
+    assert rc == 1, "an update whose api never answered must not report success"
+    assert "image tag jbrain2-api:previous jbrain2-api:local" in calls
+    assert "compose up -d --no-build" in calls
+    assert "rolled back to the" in out
+    assert "the api answers" not in out
+
+
+def test_health_gate_says_so_when_the_rollback_does_not_answer_either(
+    tmp_path: Path,
+) -> None:
+    rc, out, _ = _run_health_gate(tmp_path, answers_after_rollback=False)
+    assert rc == 1
+    assert "after the rollback either" in out

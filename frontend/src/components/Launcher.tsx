@@ -42,6 +42,7 @@ import {
   GaugeIcon,
   GlobeIcon,
   GraphIcon,
+  GridIcon,
   ImageIcon,
   LayersIcon,
   LinkIcon,
@@ -58,6 +59,7 @@ import {
   SmartphoneIcon,
   SproutIcon,
   TargetIcon,
+  UserIcon,
   UsersIcon,
   UtensilsIcon,
   WebcamIcon,
@@ -91,6 +93,7 @@ export type LauncherTarget =
   | "growbot"
   | "cast"
   | "homenet"
+  | "puppets"
   | "cameras"
   | "drills"
   | "rpg"
@@ -101,7 +104,8 @@ export type LauncherTarget =
   | "minecraft"
   | "jshare"
   | "cards"
-  | "food";
+  | "food"
+  | "widgets";
 
 interface Tile {
   title: string;
@@ -157,6 +161,9 @@ const TILES: Tile[] = [
   // Notices on the house's TVs, beside jpanel: the same family of thing, a different door,
   // because what you reach for is "put this on the TV" (docs/mocks/jpanel-cast).
   { title: "Cast", icon: <CastIcon size={24} />, target: "cast" },
+  // The talking presenters a video can put on screen, and the box that draws new ones from
+  // words (docs/plans/PUPPETS_PLAN.md P3), beside Cast: both are what the house's screens show.
+  { title: "Puppets", icon: <UserIcon size={24} />, target: "puppets" },
   // What the house's devices look up and what the box's DNS refused them, TVs above all
   // (docs/archive/HOME_DNS_PLAN.md).
   { title: "Home network", icon: <ShieldCheckIcon size={24} />, target: "homenet" },
@@ -170,6 +177,8 @@ const TILES: Tile[] = [
   { title: "Endpoints", icon: <PinIcon size={24} />, target: "endpoints" },
   { title: "Workflow", icon: <ZapIcon size={24} />, target: "automations" },
   { title: "Tasks", icon: <CheckSquareIcon size={24} />, target: "tasks" },
+  // The box-wide widget library, its own door rather than a row on Tasks (owner, 2026-12-29).
+  { title: "Widgets", icon: <GridIcon size={24} />, target: "widgets" },
   { title: "Data", icon: <DatabaseIcon size={24} />, target: "data" },
   // The family's Bedrock server, lifted off Ops into its own screen the way Data was:
   // the waves after M1 (world slots, backups, remote play) all land there.

@@ -44,6 +44,7 @@ export function matchFavourites(text: string, favourites: Favourite[]): Favourit
 
 export function TypeSheet({
   guessed,
+  focusText = true,
   favourites,
   text,
   onText,
@@ -58,6 +59,8 @@ export function TypeSheet({
   onFavourite,
 }: {
   guessed: MealLabel;
+  /** Put the keyboard up on the words, as a typed meal wants; not where he came for a photo. */
+  focusText?: boolean;
   favourites: Favourite[];
   /** Kept by the screen, with the pictures, so the draft outlives the viewfinder. */
   text: string;
@@ -113,7 +116,12 @@ export function TypeSheet({
           <ul className="food-cmp-shots" aria-label="Photos">
             {photos.map((p, i) => (
               <li key={p.id} className="food-cmp-shot">
-                <img src={p.url} alt={`Shot ${i + 1}`} />
+                {p.url ? (
+                  <img src={p.url} alt={`Shot ${i + 1}`} />
+                ) : (
+                  // A shot whose picture is still being made holds its place.
+                  <span role="img" aria-label={`Shot ${i + 1}`} />
+                )}
                 <button
                   type="button"
                   className="food-cmp-x"
@@ -138,7 +146,7 @@ export function TypeSheet({
           rows={3}
           maxLength={500}
           // biome-ignore lint/a11y/noAutofocus: the owner opened this sheet to type.
-          autoFocus={!pictured}
+          autoFocus={focusText && !pictured}
           value={text}
           onChange={(e) => onText(e.target.value)}
         />

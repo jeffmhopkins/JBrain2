@@ -14,10 +14,14 @@ import httpx
 import pytest
 
 from jbrain import model_calls
+from jbrain.agent.agents import MINECRAFT_DAVE_AGENT
+from jbrain.agent.priming import FIXED_PROMPT_PERSONAS
+from jbrain.analysis.converse import NOTE_CONVERSE_AGENT
 from jbrain.llm import LlmRouter, UserMessage, gufo_cache, local_catalog, openai_compat
 from jbrain.llm.errors import LlmError
 from jbrain.llm.local_gateway import LocalGatewayClient
 from jbrain.llm.openai_slot_fit import strip_client_overrides
+from jbrain.llm.types import LlmTool
 from tests.unit.streamed import whole_answer
 
 
@@ -46,30 +50,40 @@ def _router(sent: list[dict[str, Any]], served: str) -> LlmRouter:
     return LlmRouter({"local": client}, {"agent.turn": ("local", served)})
 
 
+_TOOLS = [LlmTool("t", "a tool", {"type": "object", "properties": {}})]
+
+
 async def _turn(router: LlmRouter) -> None:
-    await router.converse("agent.turn", system="s", messages=[UserMessage(text="hi")])
+    await router.converse("agent.turn", system="s", messages=[UserMessage(text="hi")], tools=_TOOLS)
 
 
 async def test_a_chat_turn_stays_off_disk_and_keeps_its_session() -> None:
     sent: list[dict[str, Any]] = []
-    with model_calls.about(activity=model_calls.CHAT, kind="Chat", ref="chat:1"):
+    with (
+        model_calls.about(activity=model_calls.CHAT, kind="Chat", ref="chat:1"),
+        gufo_cache.fixed_prompt(True),
+    ):
         await _turn(_router(sent, GUFO))
     (body,) = sent
     assert body["cache_persist"] is False
+    assert body["cache_persist_prefix"] is True  # its persona's starting prompt only (patch 0014)
     assert "cache_sacrificial" not in body
 
 
 async def test_automated_work_gives_up_its_session_first() -> None:
-    for about in (
+    abouts: tuple[dict[str, Any], ...] = (
         {"activity": model_calls.JOBS, "kind": "Scheduled task"},
         {"activity": model_calls.JOBS, "kind": "Sub-agent"},
         {},
-    ):
+    )
+    for about in abouts:
         sent: list[dict[str, Any]] = []
         with model_calls.about(**about):
             await _turn(_router(sent, GUFO))
         assert sent[0]["cache_sacrificial"] is True, about
         assert sent[0]["cache_persist"] is False
+        # Its system prompt may carry its own brief or state, which Gufo would write whole.
+        assert "cache_persist_prefix" not in sent[0]
 
 
 async def test_a_chats_sub_agent_keeps_its_session_and_marks_the_owner_busy() -> None:
@@ -89,24 +103,66 @@ async def test_automated_work_leaves_the_owner_quiet() -> None:
     assert gufo_cache.owner_quiet_s(GUFO) == float("inf")
 
 
-async def test_a_keeper_prime_persists_its_prefix_and_yields_its_session() -> None:
+async def test_a_keeper_prime_writes_only_its_prefix_and_yields_its_session() -> None:
+    """Box, 2026-12-29: a prime that wrote its whole prompt wrote about 26 GB a day. It reaches
+    the disk as every call does, its starting prompt only."""
     sent: list[dict[str, Any]] = []
     with gufo_cache.priming():
         await _turn(_router(sent, GUFO))
-    assert sent[0]["cache_persist"] is True and sent[0]["cache_sacrificial"] is True
+    assert sent[0]["cache_persist"] is False and sent[0]["cache_persist_prefix"] is True
+    assert sent[0]["cache_sacrificial"] is True
+
+
+async def test_a_persona_whose_prompt_carries_the_chat_keeps_it_off_disk() -> None:
+    """Minecraft Dave's prompt carries the chat's player and their memory, the note persona's
+    the owner's standing instructions: Gufo would write them whole."""
+    for fixed in (False, None):
+        sent: list[dict[str, Any]] = []
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(model_calls.about(activity=model_calls.CHAT, kind="Chat"))
+            if fixed is not None:
+                stack.enter_context(gufo_cache.fixed_prompt(fixed))
+            await _turn(_router(sent, GUFO))
+        assert sent[0]["cache_persist"] is False and "cache_persist_prefix" not in sent[0]
+
+
+def test_only_personas_with_a_fixed_prompt_keep_it_on_disk() -> None:
+    assert "jerv" in FIXED_PROMPT_PERSONAS
+    assert not {MINECRAFT_DAVE_AGENT, NOTE_CONVERSE_AGENT, "curator"} & FIXED_PROMPT_PERSONAS
+
+
+async def test_a_chat_call_without_tools_keeps_its_prompt_off_disk() -> None:
+    """A chat's helpers (its title) are no persona's fixed prompt: they may carry the chat."""
+    sent: list[dict[str, Any]] = []
+    with (
+        model_calls.about(activity=model_calls.CHAT, kind="Chat", ref="chat:1"),
+        gufo_cache.fixed_prompt(True),
+    ):
+        await _router(sent, GUFO).converse(
+            "agent.turn", system="s", messages=[UserMessage(text="hi")]
+        )
+    assert sent[0]["cache_persist"] is False and "cache_persist_prefix" not in sent[0]
 
 
 async def test_a_model_outside_the_catalog_never_sees_gufos_fields() -> None:
     sent: list[dict[str, Any]] = []
     with gufo_cache.priming():
         await _turn(_router(sent, "an-operator-model"))
-    assert not {"cache_persist", "cache_sacrificial", "cache_ram"} & sent[0].keys()
+    assert (
+        not {
+            "cache_persist",
+            "cache_persist_prefix",
+            "cache_sacrificial",
+            "cache_ram",
+        }
+        & sent[0].keys()
+    )
 
 
 def test_a_relayed_clients_request_stays_off_gufos_disk() -> None:
     payload: dict[str, Any] = {"model": GUFO, "cache_persist": True}
     strip_client_overrides(payload)
-    assert payload["cache_persist"] is False
+    assert payload["cache_persist"] is False and "cache_persist_prefix" not in payload
 
 
 # --- The RAM cache: only chats the owner replied in, latest first (owner, 2026-12-22) ---------
@@ -122,9 +178,14 @@ def _fresh_replies() -> Iterator[None]:
 
 
 async def _chat_turn(router: LlmRouter, chat: str, *, task: str = "agent.turn", **about: str):
-    scope = {"activity": model_calls.CHAT, "kind": "Chat", "ref": f"chat:{chat}", **about}
-    with model_calls.about(**scope):
-        await router.converse(task, system="s", messages=[UserMessage(text="hi")])
+    scope: dict[str, Any] = {
+        "activity": model_calls.CHAT,
+        "kind": "Chat",
+        "ref": f"chat:{chat}",
+        **about,
+    }
+    with model_calls.about(**scope), gufo_cache.fixed_prompt(True):
+        await router.converse(task, system="s", messages=[UserMessage(text="hi")], tools=_TOOLS)
 
 
 @pytest.mark.usefixtures("_fresh_replies")
@@ -144,8 +205,18 @@ async def test_only_a_chat_the_owner_replied_in_keeps_a_checkpoint() -> None:
     with gufo_cache.priming():
         await _chat_turn(router, "a")
     assert [b["cache_ram"] for b in sent] == [False, True, True, False, False, False, False]
-    # No conversation reaches the disk, whatever the RAM cache holds.
-    assert [b["cache_persist"] for b in sent] == [False] * 6 + [True]
+    # No conversation reaches the disk, whatever the RAM cache holds: only the chat's starting
+    # prompt, never a sub-agent's, a browsing run's or a scheduled task's.
+    assert [b["cache_persist"] for b in sent] == [False] * 7
+    assert [b.get("cache_persist_prefix", False) for b in sent] == [
+        True,
+        True,
+        True,
+        False,
+        False,
+        False,
+        True,
+    ]
 
 
 @pytest.mark.usefixtures("_fresh_replies")

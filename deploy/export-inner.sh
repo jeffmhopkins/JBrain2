@@ -15,6 +15,10 @@ WORK="backups/.export-$STAMP"
 OUT="export-$STAMP.jbrain.tar"
 
 echo "[export] starting"
+# backup.sh's require_backup_drive, inlined: with the backups on their own drive
+# (docs/runbooks/BACKUP_DRIVE.md), a missing drive must not let this land on the main one.
+[ ! -e backups.drive ] || [ -e backups/.jbrain-backup-drive ] || {
+  echo "[export] the backup drive is not mounted (backups.drive is set); stopping" >&2; exit 1; }
 mkdir -p "$WORK"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -25,10 +29,12 @@ docker compose exec -T db pg_dump -U jbrain -Fc \
 
 echo "[export] archiving blobs"
 # Not the phone's speech model (ns-phone-models): 660 MB the box fetches again from its pin.
-# Nor a food or medical table's download mid-import (ns-food-refs, ns-medical-refs).
+# Nor a food or medical table's download mid-import (ns-food-refs, ns-medical-refs), nor the
+# Minecraft bot's textures (fetched again from their pin) and time-lapses (swept, up to 2 GB).
 docker run --rm -v jbrain_blobs:/blobs:ro -v "$(pwd)/$WORK:/out" alpine \
   tar czf /out/blobs.tar.gz --exclude=./ns-phone-models --exclude=./ns-food-refs \
-  --exclude=./ns-medical-refs -C /blobs .
+  --exclude=./ns-medical-refs --exclude=./ns-minecraft-textures \
+  --exclude=./ns-minecraft-media -C /blobs .
 
 SCHEMA="$(docker compose exec -T db psql -U jbrain -d jbrain -tA \
   -c 'SELECT version_num FROM alembic_version')"

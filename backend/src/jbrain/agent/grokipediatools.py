@@ -57,7 +57,9 @@ def _coerce_int(raw: object, default: int) -> int:
 
 
 def _page_source(article: GrokArticle) -> WebSource:
-    return WebSource(url=_page_url(article.slug), title=article.title)
+    """The article itself, from an outline or section read: its text came back, so it was read
+    (a citation of it is not marked unread, and save_report may cite it)."""
+    return WebSource(url=_page_url(article.slug), title=article.title, read=True)
 
 
 def _article_header(article: GrokArticle) -> str:

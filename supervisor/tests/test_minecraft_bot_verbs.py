@@ -67,6 +67,60 @@ def test_each_verb_takes_its_own_arguments_and_nothing_else() -> None:
     }
     assert bv.check_verb("attack", {"mob": "minecraft:zombie"}) == {"mob": "zombie"}
     assert bv.check_verb("follow", {"player": "Steve 42"}) == {"player": "Steve 42"}
+    assert bv.check_verb("strip_mine", {"dir": "west", "down": 10, "length": 20}) == {
+        "dir": "west",
+        "down": 10,
+        "length": 20,
+        "branch_every": 0,
+        "branch_len": 0,
+    }
+    mine = {"dir": "north", "down": 0, "length": 32, "branch_every": 4, "branch_len": 4}
+    assert bv.check_verb("strip_mine", mine) == mine
+    assert bv.check_verb("sleep", {}) == {}
+    assert bv.check_verb("shear", {}) == {}
+    assert bv.check_verb("mine_to", {"x": 5.7, "y": -12, "z": -3.2}) == {
+        "to": {"x": 5, "y": -12, "z": -4}
+    }
+    for bad_to in (
+        {"x": 1, "z": 2},
+        {"x": 1, "y": 900, "z": 2},
+        {"x": 1, "y": 2, "z": 2, "at": 1},
+    ):
+        with pytest.raises(ValueError):
+            bv.check_verb("mine_to", bad_to)
+    with pytest.raises(ValueError):
+        bv.check_verb("shear", {"mob": "cow"})
+    kit = {"items": "all_but_kit"}
+    assert bv.check_verb("deposit", kit) == kit
+    listed = {"items": ["Cobblestone", "minecraft:raw_iron"]}
+    assert bv.check_verb("deposit", listed) == {"items": ["cobblestone", "raw_iron"]}
+    for bad in ([], "all", ["x y"], ["dirt"] * 17):
+        with pytest.raises(ValueError):
+            bv.check_verb("deposit", {"items": bad})
+    assert bv.check_verb("withdraw", {"item": "bread", "count": 4}) == {
+        "item": "bread",
+        "count": 4,
+    }
+    with pytest.raises(ValueError):
+        bv.check_verb("sleep", {"bed": [1, 2, 3]})
+    with pytest.raises(ValueError):
+        bv.check_verb("deposit", {"items": {"dirt": 1}})
+    for bad_take in (
+        {"item": "bread", "count": 0},
+        {"item": "bread", "count": 65},
+        {"item": "x y", "count": 1},
+        {"item": "bread"},
+    ):
+        with pytest.raises(ValueError):
+            bv.check_verb("withdraw", bad_take)
+
+
+def test_the_strip_mine_caps_are_the_packs() -> None:
+    rules = (MC / "jbrain-bot" / "scripts" / "bot_rules.js").read_text()
+    for name in ("STRIP_DOWN_MAX", "STRIP_LENGTH_MAX", "BRANCH_LEN_MAX"):
+        got = re.search(rf"export const {name} = (\d+);", rules)
+        assert got and int(got.group(1)) == getattr(bv, name), name
+    assert "ORES_REPORTED = 32" in rules and bv.ORES_MAX == 32
 
 
 def test_the_attack_list_is_the_packs() -> None:
@@ -133,6 +187,17 @@ def test_the_attack_list_is_the_packs() -> None:
         ("follow", {"player": "x" * 33}),
         ("follow", {"player": ["Steve"]}),
         ("follow", {"player": "Steve", "x": 1}),
+        ("strip_mine", {}),
+        ("strip_mine", {"dir": "up", "down": 1, "length": 1}),
+        ("strip_mine", {"dir": "west", "down": 49, "length": 1}),
+        ("strip_mine", {"dir": "west", "down": -1, "length": 1}),
+        ("strip_mine", {"dir": "west", "down": 1, "length": 0}),
+        ("strip_mine", {"dir": "west", "down": 1, "length": 33}),
+        ("strip_mine", {"dir": "west", "down": 1.5, "length": 3}),
+        ("strip_mine", {"dir": "west", "down": True, "length": 3}),
+        ("strip_mine", {"dir": "west", "down": 1, "length": 3, "branch_every": 1}),
+        ("strip_mine", {"dir": "west", "down": 1, "length": 3, "branch_len": 5}),
+        ("strip_mine", {"dir": "west", "down": 1, "length": 3, "torches": True}),
     ],
 )
 def test_a_bad_verb_or_argument_is_refused(verb: str, args: Any) -> None:
@@ -227,10 +292,60 @@ def test_a_result_keeps_only_known_fields_of_the_right_type() -> None:
         "status": "done",
         **fight,
     }
+    stored = {"moved": {"cobblestone": 40, "raw_iron": 5}, "left": {"dirt": 3}}
+    assert bv.result_fields({"ev": "bot", "status": "done", **stored}) == {
+        "status": "done",
+        **stored,
+    }
+    wide = {f"item_{i}": 1 for i in range(bv.TALLY_MAX + 1)}
+    odd = {"moved": {"dirt": "lots", "x y": 2, "stone": 3}, "left": wide}
+    assert bv.result_fields({"ev": "bot", "status": "done", **odd}) == {
+        "status": "done",
+        "moved": {"stone": 3},
+    }
+    not_bool = {"status": "done", "skipped": "yes"}
+    assert bv.result_fields({"ev": "bot", **not_bool}) == {"status": "done"}
+    homed = {"placed": "bed", "spawn": True}
+    assert bv.result_fields({"ev": "bot", "status": "done", **homed}) == {
+        "status": "done",
+        **homed,
+    }
+    dug = {"outcome": "finished", "reached": True}
+    assert bv.result_fields({"ev": "bot", "status": "done", **dug}) == {
+        "status": "done",
+        **dug,
+    }
+    slept = {"outcome": "slept", "skipped": True}
+    assert bv.result_fields({"ev": "bot", "status": "done", **slept}) == {
+        "status": "done",
+        **slept,
+    }
+    armed = {"placed": "crafting_table", "armed": "wooden_sword"}
+    assert bv.result_fields({"ev": "bot", "status": "done", **armed}) == {
+        "status": "done",
+        **armed,
+    }
+    refused = {"why": "the game didn't place it", "tried": 2, "under": "grass_block"}
+    assert bv.result_fields({"ev": "bot", "status": "failed", **refused}) == {
+        "status": "failed",
+        **refused,
+    }
+    assert bv.result_fields({"ev": "bot", "status": "failed", "under": "a b"}) == {
+        "status": "failed"
+    }
     assert bv.result_fields({"ev": "bot", "status": "failed", "reflex": "retreat"}) == {
         "status": "failed",
         "reflex": "retreat",
     }
+    ore = {"block": "minecraft:iron_ore", "at": {"x": 1, "y": 12, "z": 2}}
+    mined = bv.result_fields(
+        {"ev": "bot", "status": "done", "ores": [ore, {"block": "x y"}, 3] * 20}
+    )
+    assert mined is not None
+    assert mined["ores"][0] == {"block": "iron_ore", "at": {"x": 1, "y": 12, "z": 2}}
+    assert len(mined["ores"]) == 11
+    no_ores = bv.result_fields({"ev": "bot", "status": "done", "ores": 3})
+    assert no_ores is not None and "ores" not in no_ores
     assert bv.result_fields({"ev": "death", "status": "done"}) is None
     assert bv.result_fields({"ev": "bot", "status": "won"}) is None
     assert bv.result_fields([]) is None
@@ -350,3 +465,133 @@ def test_bot_lines_never_reach_the_shared_event_ring(tmp_path: Path) -> None:
     # The shared ring still takes the pack's own events as before.
     b._record(PREFIX + json.dumps({"ev": "wreck", "phase": "done"}))
     assert [e["kind"] for e in b.events_after(0)] == ["wreck"]
+
+
+# ---- views (§B3) ---------------------------------------------------------------------
+
+
+def _view(**over: Any) -> dict[str, Any]:
+    # 2 x 2 x 3 = 12 blocks: 8 stone, 3 air, 1 oak_log, in the pack's encoding.
+    view: dict[str, Any] = {
+        "o": [0, 60, 0],
+        "s": [2, 2, 3],
+        "p": ["stone", "air", "oak_log"],
+        "r": f"{bv.PAL[0]}8{bv.PAL[1]}3{bv.PAL[2]}",
+        "bot": {"x": 0.5, "y": 61, "z": 0.5, "d": [0, 0, -1]},
+        "ents": [{"k": "zombie", "x": 1, "y": 61, "z": 1}],
+        "t": 6000,
+    }
+    view.update(over)
+    return view
+
+
+def _parts(vid: str, view: dict[str, Any], n: int) -> list[str]:
+    text = json.dumps(view, separators=(",", ":"))
+    step = -(-len(text) // n)
+    chunks = [text[i : i + step] for i in range(0, len(text), step)]
+    return [
+        PREFIX
+        + json.dumps(
+            {"ev": "view", "id": vid, "part": i, "of": len(chunks), "data": c},
+            separators=(",", ":"),
+        )
+        for i, c in enumerate(chunks)
+    ]
+
+
+def test_a_look_is_checked_like_the_packs() -> None:
+    assert bv.check_verb("look", {}) == {
+        "ahead": 32,
+        "behind": 8,
+        "side": 12,
+        "up": 10,
+        "down": 6,
+    }
+    assert bv.check_verb("look", {"ahead": 8})["ahead"] == 8
+    for bad in ({"ahead": 49}, {"side": 1}, {"up": True}, {"ahead": 48, "side": 16}):
+        with pytest.raises(ValueError):
+            bv.check_verb("look", bad)
+    rules = (MC / "jbrain-bot" / "scripts" / "bot_rules.js").read_text()
+    for name in ("LOOK_BLOCKS_MAX", "VIEW_PART_MAX", "VIEW_PARTS_MAX"):
+        got = re.search(rf"export const {name} = ([\d_]+);", rules)
+        assert got and int(got.group(1).replace("_", "")) == getattr(bv, name), name
+    assert len(bv.PAL) == 57 and not re.search(r'[0-9a-z"\\]', bv.PAL)
+
+
+def test_a_view_is_kept_only_whole_in_order_and_for_a_look_we_issued(
+    tmp_path: Path,
+) -> None:
+    b = _bds(tmp_path)
+    vid = b.bot.issue("look")
+    for line in _parts(vid, _view(), 3):
+        b._record(line)
+    got = b.bot.view(vid)
+    assert got is not None and got["p"] == ["stone", "air", "oak_log"]
+    assert got["ents"] == [{"k": "zombie", "x": 1, "y": 61, "z": 1}]
+    # Never in the log ring at full size: a stub stands in.
+    assert all('"ev":"view"' not in ln.text for ln in b.tail(50))
+    assert any("view part" in ln.text for ln in b.tail(50))
+    # Out of order, for another verb, or not issued: dropped.
+    v2 = b.bot.issue("look")
+    for line in reversed(_parts(v2, _view(), 3)):
+        b._record(line)
+    assert b.bot.view(v2) is None
+    obs = b.bot.issue("observe")
+    for line in _parts(obs, _view(), 2):
+        b._record(line)
+    assert b.bot.view(obs) is None
+    for line in _parts("v" + "0" * 16, _view(), 1):
+        b._record(line)
+    assert b.bot.view("v" + "0" * 16) is None
+    # A forged prefix never reaches the store.
+    v3 = b.bot.issue("look")
+    b._record("[jbrain] " + _parts(v3, _view(), 1)[0].split("[jbrain] ", 1)[1])
+    assert b.bot.view(v3) is None
+
+
+@pytest.mark.parametrize(
+    "over",
+    [
+        {"r": bv.PAL[0] + "7" + bv.PAL[1] + "3" + bv.PAL[2]},
+        {"r": bv.PAL[0] + "d"},
+        {"r": bv.PAL[5] + "c"},
+        {"p": ["stone", "a b", "oak_log"]},
+        {"s": [2, 2, 30_000]},
+        {"o": [0, 9999, 0]},
+        {"bot": {"x": 0, "y": 61, "z": 0, "d": [5, 0, 0]}},
+        {"bot": {"x": 0, "y": 61, "z": 0}},
+        {"o": [0, True, 0]},
+        {"bot": {"x": 0, "y": 61, "z": 0, "d": [0, 0, 0]}},
+        {"p": ["stone", "Bad:Id", "oak_log"]},
+    ],
+)
+def test_a_view_that_doesnt_check_out_is_dropped(over: dict[str, Any]) -> None:
+    assert bv.check_view(_view(**over)) is None
+
+
+def test_a_views_entities_keep_kind_and_place_only() -> None:
+    view = bv.check_view(
+        _view(ents=[{"k": "player", "x": 1, "y": 2, "z": 3, "name": "Quorra"}, 5])
+    )
+    assert view is not None
+    assert view["ents"] == [{"k": "player", "x": 1, "y": 2, "z": 3}]
+
+
+def test_a_view_keeps_the_boxs_own_blocks_and_survives_a_bad_entity_list(
+    tmp_path: Path,
+) -> None:
+    view = bv.check_view(_view(p=["stone", "jbrain:replicator", "minecraft:oak_log"]))
+    assert view is not None and view["p"] == ["stone", "jbrain:replicator", "oak_log"]
+    assert bv.check_view(_view(ents=7)) is not None
+    # Malformed, but never raised into the console reader.
+    b = _bds(tmp_path)
+    vid = b.bot.issue("look")
+    for line in _parts(vid, _view(bot=[1, 2]), 1):
+        b._record(line)
+    assert b.bot.view(vid) is None
+    # Out of order once, then sent again with another part count: taken.
+    v2 = b.bot.issue("look")
+    b._record(_parts(v2, _view(), 3)[1])
+    for line in _parts(v2, _view(), 2):
+        b._record(line)
+    assert b.bot.view(v2) is not None

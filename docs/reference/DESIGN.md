@@ -1,6 +1,6 @@
 # JBrain2 — GUI Design System
 
-> **Status:** Living · **Last verified:** 2026-12-29
+> **Status:** Living · **Last verified:** 2026-12-30
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/DESIGN.md`; later ones are in git.
 
@@ -658,13 +658,22 @@ fast it read and wrote.
   row reads tokens in (with the cached share), tokens out, and **prefill** and **decode**
   speed; a running call shows *reading the prompt…* or *writing · N t/s* live, from
   output counted every two seconds, and once it writes, **one line of its newest words**
-  (answer, thinking or a tool call's arguments) under that: the row holds the last ~600
-  characters while the call runs and drops them when it settles, and the card keeps the
-  line's end at the right edge, fading the start. Each read's new words **glide in from the
-  right edge like a ticker**, the line sliding left at a steady pace over the two seconds to
-  the next read and carrying on from wherever it is when that read lands, with no caret and
-  no word fade [decided, owner 2026-12-23: the old in-place fade was "really hard to read and
-  inconsistent"; still under reduced motion]. The call's **own page** shows the
+  (answer, thinking or a tool call's arguments) under that, **streamed as the model writes
+  it**: the router publishes each call's words through the live hub (`call:<turn>:<id>`,
+  ten slices a second) and every line on the page follows one stream,
+  `GET /api/ops/vitals/calls/live` (`vitalsCallsLive.ts`), which first replays the newest
+  ~2,000 characters of each running call; the card keeps the line's end at the right edge,
+  fading the start, and new words fade in as a chat reply's do [decided, owner 2026-12-30:
+  "disallow the chunked path"; until then the row's two-second narration glided in like a
+  ticker]. The row keeps none of the words. A call sends none of them when it runs inside a
+  chat that reads health, finance or location or is let read health statistics or location
+  that turn, a worker job (which can read any domain unsaid), or an intake; and the stream
+  sends a call only once its row reads under the caller's scope, its ref is not a job's or an
+  intake's, the row is not marked walled, and no chat it spoke for, or any chat above it, is
+  firewalled (reads health, finance or location, or has health statistics or location on).
+  A walled call says so on its row (`model_calls.walled`), and a turn's peek with any walled
+  call shows its numbers alone, never its transcript or live rounds; a chat a walled turn
+  spoke in stays walled, since what that turn read is still in its context. The call's **own page** shows the
   same words as a chat reply's **last four lines** instead, wrapped with its paragraph
   breaks, the newest line at the bottom pushing the oldest up under a fade, so the list's
   line tells what is active and the page is where it is read [decided, owner 2026-12-18:
@@ -675,7 +684,7 @@ fast it read and wrote.
   [decided, owner 2026-12-17]. A card also shows **the first two lines of what the turn
   was asked** under its title, muted and clamped at two lines, so a run of bare *assistant
   turn* cards can be told apart at a glance [decided, owner 2026-12-22]: the owner's own
-  message for a chat turn (never for a chat that reads a firewalled domain), a debug
+  message for a chat turn (never for a walled one), a debug
   probe's prompt; a group shows its newest, and the record drops them after seven days. The
   graph carries **no explanatory paragraph** under it (owner 2026-12-22: "just taking up
   real estate"). **A turn is one card, and opening it peeks into the turn** [decided, owner
@@ -692,8 +701,11 @@ fast it read and wrote.
   where the read left it (`frames`, `GET /api/chat/runs/{run}/stream?after=`), so thinking
   grows as its newest four lines and the words fade in as the chat's do, instead of being
   re-read every two seconds in blocks [decided, owner 2026-12-23: "blocky and kind of
-  stepping on itself"]; a turn with no stream to follow (a helper, a task) is re-read every
-  two seconds with its call's newest words under it. Under them the turn's calls, each
+  stepping on itself"]. A note's pass, a task and a helper are followed the same way: they
+  publish their events through the live hub and the api mirrors each as a live turn
+  (`agent/turn_feed.py`). A running turn with no stream of either kind is read again when
+  one of its calls starts or ends, with the call's newest words under it off the calls'
+  stream. Under them the turn's calls, each
   opening its own page. A chat that reads health, finance or location peeks as its calls'
   numbers alone, and shows no first lines on its card, since host telemetry holds no
   domain data; that holds for a task reading one, a helper whose parent does, and a chat
@@ -718,6 +730,11 @@ fast it read and wrote.
   prefill row, which feeds the chat's status line. A proxied client that asks
   for a whole body itself still gets one, and its row takes its first word from the
   engine's decode time, counted back from the end.
+- **What a screen shows of a call streams too** [decided, owner 2026-12-30: "I thought we
+  make it a rule to always use real streaming. Can we disallow the chunked path"]. A thinking
+  box or a draft pane is fed the call's deltas over a stream it holds open; it never re-reads
+  a stored snapshot on a clock, stitches and paces tails, or falls back to polling when the
+  stream drops. DEVELOPMENT.md rule 4; `archive/REAL_STREAMING_PLAN.md`.
 - **Prefill and decode are timed by the engine when it can** [decided, owner 2026-12-13].
   llama-server reports its own prompt and generation times; those win. Otherwise the call
   is split at its first token, which counts a cold model load as prefill, and the call's
@@ -1913,10 +1930,12 @@ frame they land in moves nothing; the runway then grows back by the pixel every 
 is the only motion. A runway sized straight off the newest line moved the chat a step with every
 word and a line or two with every slice of words (owner 2026-12-20: "it doesn't fluidly scroll,
 it kind of jitters"). The spring's time constant is 40 to 140 ms, as long as the reserve allows
-at the text's speed, and it is stepped by elapsed time, so a 120 Hz screen gets twice the frames
-of the same glide. Text that outruns the eased height (a paragraph break, a slice of several
-lines) leaves the chat short of its foot by that much until the ease catches up, never backing
-up. A browser lands a scroll on a whole CSS pixel, so while the runway eases the chat is shifted
+at the text's speed, and up to 180 ms (0.7 of the wait between slices) for text that lands in
+slices, so a burst every quarter second reads as one even rise; it is stepped by elapsed time,
+so a 120 Hz screen gets twice the frames of the same glide. Text that outruns the eased height
+(a paragraph break, a slice of several lines) is clipped to it (`data-live-clip`), its newest
+lines rising into view through a fade as deep as what is still hidden, at most a line; the card
+grows by the pixel however the words land. A browser lands a scroll on a whole CSS pixel, so while the runway eases the chat is shifted
 by the remainder to the nearest device pixel (`shiftBySubpixel`, a `translate` taken off the
 moment the follow rests). The shift does not depend on what the reader touches: overlays opened from a turn
 (a computation's popover, a `Sheet`, a `Dialog`) mount beside the chat, not inside it
@@ -1925,6 +1944,23 @@ placed against that box instead of the screen. When the stream ends the runway e
 Anything taller landing mid-answer is still eased by the follow. Prose with a card after it is
 done, so it keeps no runway, and the line under a code block or table cell still steps, since
 its lines do not wrap across the answer's width.
+
+**Nothing under a live turn is shoved and eased back** (owner 2026-12-29, a fast reply beside
+four helpers: "it gets super jumpy ... I don't want any of this jumpiness, it should just be
+smooth"). The answer sits above its foot panel and the helpers' lanes, so every burst of lines,
+every reasoning line wrapping and every step landing pushed all of that down at once, and the
+chat's follow eased it back up a few frames later. Each source now grows by the pixel instead:
+the answer's clip above; the foot panel's growth while the turn streams (`useHeightGlide`'s
+`grow`, held at what it painted and eased on a 90 ms spring, its new height read off its content
+so the chat is never laid out with the panel shut for a moment, which clamped the scroll); and
+the follow moves with a foot that grows by the pixel and eases only what it was still short of.
+While it follows its foot the chat's scroll anchoring is off (`data-follow`), since it moved the
+view against the follow. When the turn settles and its lanes and helper marker stand down, what
+went above the answer's last stretch is taken out of the view's place and what went under it is
+given back as room under the turns that eases shut (`ShrinkCushion`, `--settle-room`), so the
+chat slides down rather than dropping. A reader scrolled up is not followed, but the growth under
+them still eases. `npm run dev:mock` plays the turn on a message starting "stream test" ("stream
+test slices" for quarter-second slices), for checking this by eye or frame by frame.
 
 **A turn with a Thinking line glides like any other** (owner 2026-12-21: "still a little jittery
 in the vertical scrolling if both thinking and main agent reply"). Four things stood in the way.
@@ -2046,9 +2082,20 @@ local append with an amber "pending sync" chip until the outbox clears.
   entry sub-types (Medical / Financial); tapping it again morphs back.**
   The row is a full-width bordered rect with hairline dividers; the active
   segment takes its mode tint, colored icon, and bold label.
-- **Fixed box height across all modes** (~300px). Medical/Financial show a
-  destination row inside the box — mode icon, path (`notes/medical/`),
-  destination select, `+ New` — and the text area absorbs the difference.
+- **Two lines to type until you type more** (owner 2026-12-30, after a day at one line;
+  the phone's assistant sheet too, the same evening): the empty text area is two lines tall, the
+  placeholder on the first, and the box grows with what is typed, staged, or dictated, up
+  to 40% of the screen (a third on a phone on its side); past that the text scrolls inside
+  the box, so the tabs and the foot stay on screen even with the keyboard up.
+  Medical/Financial add their destination row inside the box — mode icon, path
+  (`notes/medical/`), destination select, `+ New` — on top of those two lines, so the box
+  is that row taller there.
+- **A big paste asks first** (owner 2026-12-30): in Research and Brain, a paste (the
+  browser's paste, such as long-press → Paste) of 2,000+ characters or 30+ lines opens a sheet, *Attach this paste as a text file?*, with its line and character count.
+  **Attach as file** (the default) stages it as `Pasted text.txt` (then `Pasted text 2.txt`…),
+  a text chip like one picked with the paperclip; **Paste as text** puts it in the box at the
+  caret. A capture mode (Entry, Medical, Financial) and a box with no paperclip just paste:
+  there the pasted text is the note, and a note needs words to save.
 - **Footer**: mode-colored dot + mode microcopy left ("Saved to your wiki ·
   no AI." / "Read-only — nothing gets written." / "Files to notes/medical/ ·
   PDFs staged."); right icons are paperclip + send (Research swaps the
@@ -2145,9 +2192,15 @@ local append with an amber "pending sync" chip until the outbox clears.
   chat's own prompt against its window. *Whole KV pool* reads Gufo's own gauges
   (`pool.engine_cache`, its `/metrics`; owner 2026-12-20: three helpers ran and the sheet showed
   only this chat): its sessions share one K/V block and an idle one keeps its prompt there
-  until a request needs the room, so the tile says how much is held and how much of that idle
-  sessions hold, and the pool bar is *Working* (violet), *Kept idle* (green) and *Free*; with
-  no gauges it falls back to the live `/slots` fill as *Working* and *Free*. Below, **Streams
+  until a request needs the room, so the tile says how much is held and how much of that is
+  running now, and the pool bar is *Running* (violet, the busy `/slots` fill), *Kept between
+  turns* (green, the rest of what is held) and *Free*; with no gauges it falls back to the live
+  `/slots` fill as *Running* and *Free*. Held less Gufo's reclaimable gauge is not what runs
+  (owner 2026-12-29: *Working 36k* with nothing in flight, beside a 389k chat): Gufo keeps a
+  small unreclaimable floor while idle, and its reclaimable gauge also counts room mapped past
+  a prompt's need, so the note under the bar says the kept part can exceed the listed streams
+  and that this chat's prompt can still be in it while it waits. A part of the pool never rounds up to
+  the pool's own size (*998k of 1M*, not *1M of 1M* beside 97%). Below, **Streams
   on this engine · last hour** lists every chat, helper, creature and job that ran on it
   (`pool.streams`, from the box's model-call record): this chat first (accent row, *this
   chat*), then its helpers (*helper*, named by their task), then everything else tagged by its
@@ -2229,12 +2282,18 @@ The one omnibox can be spoken into. *"If I hold down the send button, listen and
 turns on."* The mock predates the 2026-12-24 change below: where its spoken commands, command
 hint and mic-in-the-send-slot disagree with this section, this section wins.
 
-- **Starting.** A tap on send still only sends. Held for half a second (`HOLD_MS`), a
-  steel ring fills round it, the phone buzzes once and listening latches on, so the finger can
-  let go; held again, it turns listening off, leaving the words in the box unsent (owner,
-  2026-12-24). Send therefore stays live on an empty box wherever the browser can record
-  (`aria-disabled` and dimmed, not `disabled`). While a turn streams, Stop takes the same hold:
-  a tap still stops, a hold turns dictating on or off.
+- **Starting.** A tap on send still only sends. Held, send shows the mic beside it and
+  never starts listening (owner, 2026-12-29: *"I don't want the dictation button automatically
+  enabled. I just want it to hide and show the dictation button when I hold the send"*); held
+  again, it hides the mic, turning listening off if it was on and leaving the words in the box
+  unsent. Whether the mic shows is kept per device. Nothing shows for the first second of a
+  press (`RING_DELAY_MS`), so a normal send never flashes a ring (owner, 2026-12-29); then a
+  steel ring fills round it over `RING_MS`, the phone buzzes once and the hold fires. A tap on
+  the plain mic starts listening, and the mic turns to the listening disc at the tap, before
+  the phone has opened the microphone (owner, 2026-12-29: *"this weird delay"*); a tap while
+  it is still opening calls the open off. Send therefore stays live on an empty box wherever
+  the browser can record (`aria-disabled` and dimmed, not `disabled`). While a turn streams,
+  Stop takes the same hold: a tap still stops, a hold shows or hides the mic.
 - **Listening.** The box takes a steel edge and glow, and the mic says the rest, as the phone
   keyboard's does (owner, 2026-12-27: *"operate the same as my keyboard does. with the border
   that reacts to sound? and then we can remove that line that's above it"*). There is no strip
@@ -2247,7 +2306,7 @@ hint and mic-in-the-send-slot disagree with this section, this section wins.
   in the original spot"*), so a tap still sends and listening carries on (the send waits for
   the phrase being spoken and any still at the box, so the last words go with it); the filled
   mic sits just to its left (to the left of Stop while a turn streams) as listening's switch,
-  and holding Send again turns listening off.
+  and holding Send again hides it, turning listening off.
 - **Words land a phrase at a time, at the caret.** The phone cuts the mic at each ~0.7 s
   pause and the box transcribes each phrase (`POST /api/dictate`, Parakeet or whisper per
   Settings), so audio never leaves the box. A phrase goes where the caret is: a selection or a
@@ -2313,7 +2372,7 @@ whatever is on screen, not the app.
   not staged until the screen above is tapped; then it is `screen.jpg`, with the box's own ✕ and
   *Mark up* chips. The mic sits beside
   Send but off (`micAlways`: a plain icon like the paperclip, a tap to start listening, the filled
-  steel mic only while it listens); holding Send dictates as it does everywhere.
+  steel mic only while it listens). As the mic always shows here, holding Send does nothing.
 - **No snapshot says why** in the box's own placeholder, the only place left for it: *No
   screenshot: Android didn't share the screen. Ask anyway…*, or that the app blocks them, or that
   it came too late. Nothing when the page was opened without a hold.
@@ -2740,8 +2799,9 @@ Cancel; **Widgets** (*2 of 5*), titled **Widgets not watched** while any watch s
 widgets no watch runs, so a watched one shows once, each a 64-wide thumbnail, *Data as of …* and
 **↻ Run**, the row opening the card's controls sheet. The footnote starts *Tap a watch to jump to where
 you set it up in the chat.* when a watch shows. The Tasks page gets a green **Watching N** chip whose
-filter draws the same cards, each with *in <chat>*, and the same jump. The Tasks page has a *Widget library* row that opens Library B
-(`widget_library_save` section below); the chat's tab has no add, since Dave adds. A chat not yet saved shows a
+filter draws the same cards, each with *in <chat>*, and the same jump. The launcher's **Widgets** tile opens Library B
+(`widget_library_save` section below; it was a row on Tasks until the owner gave it its own door,
+2026-12-29); the chat's tab has no add, since Dave adds. A chat not yet saved shows a
 one-line empty state in Settings.
 
 **Artifacts panel** (`agent/ArtifactsPanel`, `.art-*`). Per conversation: it is
@@ -3188,8 +3248,10 @@ key says burned is drawn as a steady climb because Health Connect sends one runn
 that the usual burn by now is past days' totals scaled to the hour. The
 difference is the day's own arithmetic, never a deficit to act on: no goal or target appears.
 Then **Last night** (below), **weight** as a slim row (`food/WeightRow.tsx`: *Weight · 11:13a*,
-the weigh-in at 20px, *7-day avg 255.8 · level* or *· +0.3* on the right; *not weighed yet* at
-55% opacity; the row opens the weight sheet), and **Meals** in one card (`food/MealsCard.tsx`):
+the weigh-in at 20px, *7-day avg 255.8 · level* or *· +0.3* on the right. A day without a
+weigh-in shows the newest one before it, in `--text-2`, with its age: *Weight · yesterday*, *· 3 days
+ago*, *· 2 weeks ago*, or on a past day *· the day before*, *· 3 days before*. *not weighed yet* at
+55% opacity is only for no weigh-in at all; the row opens the weight sheet), and **Meals** in one card (`food/MealsCard.tsx`):
 *N entries · N estimating · N not estimated · N to review · N kcal* on the right; a strip of the
 waking day (6a, noon, 6p, mid) with a `--amber` dot per counted meal sized by its kcal and, on
 today, the day gone in `--text-3` up to a now dot; then one heading per slot, newest first, its meals
@@ -3200,11 +3262,12 @@ three lines' names, and a second line that is always the protein, with a `--stee
 favorite; the kcal on the right. A meal still being estimated shows a pulsing bar and
 *Estimating…*; one not yet approved reads *Needs review · tap to approve* in `--warn-text`. A held
 press makes a logged meal a favorite, as does *Make a favorite* in its sheet. An empty day
-reads *Nothing logged yet. Photo or Type below.* (*Nothing was logged this day.*). The
-**Photo** column of the docked bar (below) opens JBrain's own full-screen viewfinder (`components/PhotoCamera.tsx`): the picture edge to edge and always dark, X and a
+reads *Nothing logged yet. Tap Add below.* (*Nothing was logged this day.*). The composer's
+**Camera** (below), and the `/food/camera` shortcut, open JBrain's own full-screen viewfinder (`components/PhotoCamera.tsx`): the picture edge to edge and always dark, X and a
 **Phone camera** pill across the top, the lens's zoom stops (from 1× or its widest, among 0.5, 1,
 2, 5, 10, where the browser lets a page zoom) over a 76px shutter, and Flip beside it. On Food
-(`review`) the shutter freezes the frame as a still over the paused lens: the zoom stops, Phone
+(`review`) the shutter freezes the frame as a still over the paused lens, at once, the frame's own
+canvas with its JPEG made behind it (FOOD_TRACKER_PLAN.md "The shot without the waits"): the zoom stops, Phone
 camera and Flip give way to an 84px white **Use photo** check (`photo-camera-accept`, black
 `CheckIcon` 40, a 6px translucent ring, centered where the shutter was) with a 48px dark-glass
 **Retake** pill (`RefreshIcon`) to its left, above the safe area like the shutter. The check
@@ -3228,8 +3291,7 @@ is at its taken time (EXIF DateTimeOriginal with OffsetTimeOriginal, read on the
 `food/photoTime.ts`, else the file's date, never later than now), and Today moves to that day;
 one taken more than 3 days ago is logged now, and its hint reads *Photo taken Dec 19, logged now ·
 **Use that time*** (a `--steel-text` text button that moves it). Where the page can't open a
-camera, Photo opens an *Add a photo* sheet: **Camera** (primary) and **Choose from phone**, 48px
-each with their icons.
+camera, the composer's Camera hands straight off to the phone's.
 The review sheet carries an **Eaten** line under the words (*Eaten Yesterday 8:10 AM* in
 `--text-2`, *Change* in `--steel-text`, 44px tall): a tap opens a `datetime-local` with Cancel and
 Save (`PUT /meals/{id}/time`). Under it, for a chosen picture only, a `food-hint` says where the
@@ -3244,9 +3306,12 @@ right.*, or *The picture had no time on it. Set when you ate it.*).
   reload land on it. The title reads the day on Today, else the tab's name; the day chevrons show
   on Today only.
 - **The docked bar** (F4, frame 3 of the logging flow, the owner's pick 2026-12-27): a full-width
-  glass bar (`--surface` at 80% under a 24px blur, a hairline top) with four labeled columns in
-  the mock's order, **Weight**, **Favorites**, **Type** and **Photo**, the last the primary
-  (steel-text label over a steel-tint 52×34 pill). It keeps 24px clear of the gesture handle; the
+  glass bar (`--surface` at 80% under a 24px blur, a hairline top) with three labeled columns,
+  **Weight**, **Favorites** and **Add** (`PlusIcon`), the last the primary (steel-text label over
+  a steel-tint 52×34 pill) and the one way into a meal: it opens the composer, whose Camera takes
+  the pictures. The dock's **Photo** went on 2026-12-29 (owner: *"get rid of the camera button
+  ... that way I can actually type what I want easier"*), and **Type** became Add. Landing from
+  the Food shortcut where the phone's camera needs a tap, Add pulses (`food-fab-cue`). It keeps 24px clear of the gesture handle; the
   list fades into `--bg` behind it and is padded so the last entry scrolls clear. It shows on
   Today and Log, not Trends. It replaced F1's camera button and floating Weight pill.
 - **Approve before log** (F4): a photo or a typed meal is saved to the box at once but is not
@@ -3257,7 +3322,7 @@ right.*, or *The picture had no time on it. Set when you ate it.*).
   the meal's words), since an approved meal must count something. Its row then says
   *Logged* (below, "Said on the row").
 - **The composer, *Log a meal*** (F4's *Type a meal*, one sheet for Photo and Type since
-  2026-12-27; owner: *"attach the image to the text input … pull up the camera … more than one
+  2026-12-27, opened from the dock's **Add** since 2026-12-29; owner: *"attach the image to the text input … pull up the camera … more than one
   picture"*): a meal-slot chip (from the hour, or the first picture's time; a tap cycles it and
   then sticks), the pictures as a row of square thumbnails (four columns, `--r-input` corners,
   each with a dark disc ✕ in a 44px corner target), the sentence box, then **Camera** and
@@ -3352,8 +3417,9 @@ right.*, or *The picture had no time on it. Set when you ate it.*).
   *No meals estimated in this span*; a failed read says so with Try again.
 - **The "Food" home-screen shortcut** (manifest `shortcuts`, `/food/camera`) opens Food & weight
   on Today. A browser opens the file picker only inside a tap and a shortcut launch is not one,
-  so the camera button pulses (a steel ring; a static outline under reduced motion) until it is
-  tapped; it opens the picker directly only when the launch still carries user activation.
+  so Add pulses (a steel ring; a static outline under reduced motion) until it is tapped, and the
+  composer it opens doesn't focus the words, so the keyboard leaves Camera in reach; it opens the
+  picker directly only when the launch still carries user activation.
 - **Calories burned** (F3, from Android Health Connect through the phone app's `health.v1`
   bridge; `food/healthConnect.ts`): the energy hero's burned lane, shown only on a day the box
   holds a figure for. On a phone whose Health Connect has not granted
@@ -3379,7 +3445,8 @@ right.*, or *The picture had no time on it. Set when you ate it.*).
   bar (deep `--violet`, light `--violet` at 45%, REM `--teal`, awake `--amber`; Health Connect's
   *sleeping* and *unknown* read as light, *out of bed* and *awake in bed* as awake), a micro key
   with each band's minutes, bed and wake in micro `--text-3` at the bar's two ends, and the
-  hairline *Resting heart rate **58 bpm** · 7-day 61* line. The card hides until the phone has sent either. Trends gains a **Sleep** card as its
+  hairline *Resting heart rate **58 bpm** · 7-day 61* line. Every heart line (the Today card, the day sheet, the night) breaks at a silence of over
+  15 minutes (`HEART_GAP_MIN`, the watch off the wrist), with no fill or bridge across it. The card hides until the phone has sent either. Trends gains a **Sleep** card as its
   third row on the shared axis (*Nh MMm asleep · nightly avg*, `--violet` bars, a dashed 8h
   reference line, weekly averages past 90 days; a night is filed under the day it ended, so
   today's bar is last night), the readout reads *Day · Slept Nh MMm · Eaten … · Weight …*
@@ -3729,6 +3796,52 @@ It is **not** a chat surface: one quiet line says jerv will take track requests 
   of n* beside the elapsed clock once the box reports one; a box that restarted mid-render reads
   as a lost render, not as music being off. Closing the screen stops the polling, not the render,
   and the track still lands in the library.
+
+## Puppets — the talking presenters' screen (owner's pick E of `docs/mocks/puppets/`, 2026-12-29; plan `docs/plans/PUPPETS_PLAN.md` P3)
+
+A **card-launcher destination** (the Puppets tile, beside Cast) on one screen, top to bottom:
+the puppet on a stage, its name with **Locked** (Tom and Scout) or **New** (a drawing not kept
+yet, violet, the screen's one accent) and a play button; a **Say something** line; the prompt
+box and **Generate**; **Keep** and **Try again** while a new drawing shows; and the **Saved**
+strip. The prompt is open text and never a form of fixed choices, because the owner means to
+push the look in directions nobody listed (owner, 2026-12-29: "I want to make sure the prompt
+isn't locked down too hard").
+
+- **The stage runs the renderer's own `jb_puppet.js`**, so the mouth the owner checks here is
+  the one a video draws. It idles (blinks, a slow bob) and talks off the audio's own clock.
+- **Say something** speaks any typed line in the shown puppet's voice, a draft's too; play with
+  nothing typed has the puppet say its name.
+- **Generate** dims the stage under "Making a new puppet…" and the button reads Working. A
+  drawing always makes a new puppet; Try again throws away the unkept drawing it replaces.
+  Under the prompt, the model's **thinking streams live** while it draws, piece by piece off
+  `GET /api/puppets/jobs/{id}/live` (SSE) and painted once a frame, then folds to *How it
+  thought* (owner, 2026-12-30: Generate "doesn't give me the reasoning stream behind it";
+  "Reasoning traces need real streaming"). The poll carries only the result, never the
+  thinking; a feed that drops reconnects and its snapshot resyncs.
+  A failure says why in a sentence.
+- **Drawing / Clay** is a full-width two-tab switch above the prompt (Drawing by default). Clay
+  has the box's image model paint the named subject as a claymation face, then the same face
+  blinking and in seven mouth shapes; while it talks the screen swaps one painted mouth at a
+  time, timed as stop-motion replacement mouths, never two blended (owner, 2026-12-30: "this might be more to how to cross faded the
+  images"; "Kinda only liked the claymation version"). Each step streams into the thinking.
+  A painted puppet has no **What should change?** line, and Try again paints anew. Clay
+  refuses plainly on a box with no image model running.
+- **Today's drawings, not kept yet** is a second strip of the day's drafts, and **Recent tries**
+  lists the last drawings with their thinking and, for a failed one, the reason. A drawing
+  still running when the screen opens is picked back up, because one that finished while the
+  screen was closed used to vanish from it (owner, 2026-12-30: "the new puppet doesn't
+  appear").
+- **What should change?** sits under the actions for whatever puppet is on the stage: typed
+  words redraw that puppet with them as the change ("the collar looks funny"), as a new
+  draft. The first version stays in the drafts strip, so a worse second one loses nothing,
+  and Try again on the second redoes the same change on the same puppet, even after the
+  screen reopens (the phone remembers each version's base; a running job names it). The
+  words clear only once a version lands (owner, 2026-12-30:
+  "tell the model what was wrong with it so I can attempt a V2").
+- **The Saved strip**: a tap switches the stage, a long press opens rename and delete in a
+  sheet. Tom and Scout take neither.
+- Each puppet is inlined twice (stage and strip), so the box sends it under two keys and no two
+  parts on the screen share an id.
 
 ## Surface paradigms (which container for which job)
 
@@ -4427,6 +4540,11 @@ own frame reads as a bug:
   shot at its own content height, so a short card is short. A guessed height leaves a band of
   empty ground inside the frame, which is the same second-rectangle failure by another route. The
   gutter is the page's (`pad`, default 28) so the markup needs no padded outer `<div>` either.
+- **A widget's card runs edge to edge.** A widget renders with `bleed`: when its markup is one
+  element painting its own ground (a background color or image, or a picture), the sidecar drops
+  the gutter, since around a dark photo card it was a band of `--surface` that read as a frame
+  once the picture opened full screen on the black `Lightbox` (owner, 2026-12-29). Bare text or
+  several blocks keep the gutter. `widget.tool` tells Dave to pad the card's text himself.
 
 The tool contract states the matching rule for the markup: no outer border, panel, radius or
 shadow around the whole page. Inside that, the render is free — it is an image, and unlike the
@@ -5034,8 +5152,8 @@ now**; when the name is the library's already, an amber line and **Replace it** 
 Answered, it folds to a receipt line: *Saved to the library · Where's the ISS. Ask Dave in any
 chat to add it.* or *Not saved · … stays in this chat only*; a stale card's 409 shows its words.
 
-**Library B** (`agent/WidgetLibrary.tsx`, `.wl-*`, a `runs-screen` over the Tasks page, opened by
-its *Widget library* row, `.task-libline`): back, *Widget library*, *N saved*; a search field
+**Library B** (`agent/WidgetLibrary.tsx`, `.wl-*`, a `runs-screen` card of its own, opened by
+the launcher's **Widgets** tile): back, *Widget library*, *N saved*; a search field
 (`.wl-srch`, ranked as Dave's `library_find` ranks, so loose words and a typo find it), topic
 chips (the Tasks page's `.task-chip`), and one card of rows (`.wl-row`, each one button): a
 64-wide thumbnail of the widget's last picture, the title with a steel topic pill, the description,
@@ -5139,6 +5257,23 @@ who started a chat the box began (`.stat.made-by`, from `SessionOut.origin`: tas
 "scheduled", camera_alert → "camera", tool_review → "review", debug → "debug"; the owner's own
 chats and the Watch chat get none).
 
+### `puppet_cast` and `puppet_draft` tool-views
+
+jerv's `puppets` (with `show=true`) and `generate_puppet` (shown by default) post the Puppets
+screen's parts in a chat card (`agent/views/puppetCard.tsx`, DESIGN "Puppets"). Data-only
+slots: `puppet_cast` `{ids, focus}`, `puppet_draft` `{id, words, start_from?}` (Try again redraws from the same base). Each card reads its puppets
+fresh on mount, so one reopened after a draft was swept says the drawing is gone.
+
+- **`puppet_cast`**: a short stage with the focused puppet (or the first), its name, Locked or
+  Draft, and a play button that has it say its name; under it the strip, when there is more
+  than one, where a tap switches the stage.
+- **`puppet_draft`**: the drawing on the stage with **New** (violet) and play, then **Keep**,
+  which is the save through the Puppets screen's route and turns the badge to Kept. While the
+  card's turn is the chat's last, **Try again** sends *Try again: draw another puppet from
+  "…"* as the owner's next message.
+- Every stage takes a key of its own, because a chat can show Tom on several cards and the
+  driver finds parts by id. Playing claims the chat's one shared player.
+
 ### `pronunciation_picker` tool-view
 
 jerv's `pronunciation` tool (`agent/pronunciationtools.py`; binding mock
@@ -5237,7 +5372,13 @@ came from the children's tool calls, never model prose; #9). A synthesizer on **
 cites in its native harmony notation (`【410†L1-L8】`) instead of `[^n]`; the report render
 path opts into `harmonyToFootnotes` (`Markdown harmonyCitations`), which rewrites `【N†…】` →
 `[^N]` so those land on the same favicon path — a browse turn, where `【N†…】` is the model's
-private cursor, still strips it. The old `deep_research` pipeline (deleted in
+private cursor, still strips it. A pill whose page was never read in full in the chat (`WebSource.read`
+false: a search snippet, a listing row, a page the browser passed through; and no read of the
+same page, or working `web_fetch` sent to it, in any turn of the chat, `agent/openedPages.ts`)
+is drawn **hollow**: a dashed `--steel` outline, no fill and `--text-2` digits, no amber and no
+icon, since jerv's surface carries no ⚠ flags; its Open/Copy box labels it "Not read in full"
+(`.md-webcite-unopened`, 2026-12-29). A row stored
+before the flag claims nothing and draws as before. The old `deep_research` pipeline (deleted in
 `../plans/JERV_PLANS_AND_TASKS_PLAN.md` P4; its cards still render in old chats) streamed a live
 `ToolProgressEvent` phase line per stage (Planning → Researching → Cross-checking → Checking coverage
 → Filling gaps → Writing → Reviewing → Revising), rendered by `DeepResearchProgress` as a
@@ -5250,9 +5391,10 @@ so the owner watches the orchestration in one scannable column
 (`docs/archive/DEEP_RESEARCH_TOOL_PLAN.md` v8). A run that sends its own phase list (the news
 briefing's Gather / Read / Write, from the `news_briefing` tool) draws those stages on the same
 rail instead. The report and the thinking both arrive
-as frames (a half-second re-send of the draft, a sliding tail of the thinking), so the card
-fades each frame's new words in ("Streaming text fades in") and rebuilds the thinking from its
-overlapping tails (`useStitchedTail`). The thinking box follows its newest line unless the reader scrolled up in
+as deltas on `tool_progress` (`preview_delta`, `reasoning_delta`, and `restart` for a repair
+pass), appended in order like a chat turn's, and their new words fade in ("Streaming text fades
+in"); a reload mid-write seeds both from the live turn's snapshot (owner, 2026-12-30, retiring
+the half-second draft re-sends and stitched thinking tails). The thinking box follows its newest line unless the reader scrolled up in
 it, and shows about the last 6,000 characters, cut at a line break only when it outgrows 8,000
 so the box does not rewrap on every frame. A draft that replaces the last one (Revise after
 Write) shows whole, and only what it then adds fades in.
@@ -5915,14 +6057,22 @@ plan's "Execution model".
 `docs/mocks/jerv-helpers/index.html`; `../plans/JERV_HELPERS_PLAN.md` H2). When jerv's
 spawn starts helpers instead of blocking on them (its result line reads *N helpers
 started*), the fan renders as **lanes** (`HelperLanes.tsx`) instead of the accordion, so
-jerv's own stream stays the thing to read. Since 2026-12-24 (owner's pick A of
-`docs/mocks/helper-hooks/`, after the desk's hook line) they are **hooks, not boxes**: a curved
-`--text-3` stroke per helper (`.fb-hl-hook`) into a name line, the same stateful glyph (steel
-dots, green `✓`, rose `✕`, reduced motion honored), the label, the role mark beside it and a
-state word at the right (*working* in steel, *done* in `--text-3`, *failed* in rose), then the
-newest line of its work (its last search or read, else the tail of what it is writing, else its
-summary once settled) on one ellipsed line, and while it works a short 90px steel underline for
-its step budget. A tap opens **that
+jerv's own stream stays the thing to read. They are **a rail, not boxes** (owner's pick B of
+`docs/mocks/helper-rail/`, 2026-12-29, after pick A of `docs/mocks/helper-hooks/` gave each
+helper its own separate hook, which read as loose pieces with three builders): one `--text-3`
+stroke runs down from jerv's card with a tee into each helper (`.fb-hl-item`) and a curve into
+jerv's desk line where it ends, or into the last helper with no desk. Each helper is a name line,
+the same stateful glyph (steel dots, green `✓`, rose `✕`, reduced motion honored), the label, the
+role mark beside it and a state word at the right (*working* in steel, *done* in `--text-3`,
+*failed* in rose), then the newest line of its work (its last search or read, else the tail of
+what it is writing, else its summary once settled) on one ellipsed line as plain text (its
+markdown marks dropped), and while it works a short 90px steel underline for its step budget. A
+helper jerv started that has not begun (the crew runs a few at a time; its phase is still
+*queued* and it has streamed nothing) shows a hollow `--text-3` ring, *waiting*, and *Waiting to
+start*, with no underline. **The rail folds** (owner 2026-12-29: "collapsible if I click on
+it"): a strip down the rail's whole length (`.fb-hl-fold`, over the gutter) folds the tree to one
+line on a single curve, *3 builders · 2 working · 1 waiting · Desk 4* (`crewGist`; *helpers* when
+the crew is mixed) with a steel dot, green once all ended, and a tap on that line opens it again. A tap opens **that
 helper's own chat** (owner 2026-12-19: "the clicking of them brings to that entire chat
 view"): while it works nothing of it is stored yet, so its chat is drawn live from the
 parent's fan (`helperChat.ts`: its thinking with each search and fetch where it ran, then
@@ -5971,17 +6121,21 @@ marker or lanes, or once the last helper ends, leaving the marker in the answer 
 
 **The crew's desk** (`archive/BUILDER_AGENTS_PLAN.md` B1, mock 2 of
 `docs/mocks/builder-agents/`): once any file is on the desk (the chat's `desk/` pad files), each
-one hooks in under the helper it belongs to (owner 2026-12-24: "tabbed over to the helper it was
-shared to"; `deskPlaces`): the helper that owns it (saved it, or was handed it), else each
-helper that read a file jerv or the owner shared. A nested hook (`.fb-hl-fl`) reads ▤, the name
-in underlined mono, then *from jerv* when it came from someone else and its age (*4m*, ticking
-each minute); a helper shows its two newest, then **+N more ›**. A file nobody holds or has read
-sits on jerv's own hook after the crew (`.fb-hl-desk`, pick E of `docs/mocks/desk-refresh/`, in
-place of the B2 row and an earlier floating pill): *jerv shared* **name** *· 1m*, with **+N ›**
-for the rest of those (just **›** when none); with every file placed, the line reads **Desk · N
-›**, so the whole desk is always one tap away. Its two buttons keep the 44px floor in both
-directions. Every line keeps the 44px tap floor; the desk is re-read as a helper stashes and as
-jerv's own desk calls settle. A file opens the **Desk** sheet on it; a **+N** opens its list: *N
+one branches off the helper it belongs to (owner 2026-12-24: "tabbed over to the helper it was
+shared to"; `deskPlaces`): the helper that owns it (saved it, or was handed it), else the one
+helper that read a file jerv or the owner shared. A file two or more helpers read is the crew's
+common reference and shows once, on jerv's line, with *read by N* (owner 2026-12-29: the same
+page.html under every builder read as noise). A helper's files hang on a short rail of their own
+(`.fb-hl-files`), each row (`.fb-hl-fl`) ▤, the name in underlined mono, then *from jerv* when it
+came from someone else and its age (*4m*, ticking each minute); only its **newest** shows (owner
+2026-12-29), with **+N more ›** at the row's right, which unfolds the rest in place on that rail
+and ends in **Show less ‹**. While a builder's newest file shows on its branch, the lane no longer
+repeats that name in amber. The rail ends on jerv's own line (`.fb-hl-desk`, after pick E of
+`docs/mocks/desk-refresh/`): *jerv shared* **name** *· 1m · read by 2* for a file the crew
+shares (else the newest no single helper holds), then **+N · Desk · M ›** at the right (**Desk · M ›** with no others); with
+every file placed, it reads ▤ *Desk* … **M files ›**, so the line always has words on it and the
+whole desk is always one tap away. Its buttons keep the 44px floor in both directions. Every line keeps the 44px tap floor; the desk is re-read as a helper stashes and as
+jerv's own desk calls settle. A file opens the **Desk** sheet on it; jerv's **Desk** button opens its list: *N
 of 16 files · size*, one row a file with who saved it (a helper by its lane label, *shared by
 jerv*, *by you*), lines, size and version, then the one-writer rule as a `--text-3` foot. A tap
 reads the file with its versions (the Artifacts panel's file view), **‹ Desk** returning to the
@@ -5992,7 +6146,7 @@ list; an open sheet stays while it is read. The Artifacts panel lists desk files
 `docs/mocks/builder-agents/`): each lane carries a role mark beside its label (`.fb-hl-role`,
 *helper* and *reviewer* in violet, *builder* in amber, the one place the lanes take a non-semantic color), and a
 builder's lane names the desk file it last wrote in amber mono (`.fb-hl-file`, `--warn-text`
-like the mark's words, `--violet-text` for a helper's), its step bar steel as ever and filled
+like the mark's words, `--violet-text` for a helper's) until that file shows on its own branch below, its step bar steel as ever and filled
 against a builder's default 112 steps. The lane's label reads
 *Label, builder, state, on desk/file*. The settled roster's persona tag is amber for a builder
 and lists each member's desk files under its row (`.tv-syn-desk`). On the Artifacts shelf a
@@ -7506,11 +7660,44 @@ part, whose banners stay with it (`screens/LanDevices.tsx`, `screens/LanStrip.ts
 
 - **One clock for every device.** *Watched devices* with a *24 h | 7 days* `PickOne`; one card
   holds the axis (*6 AM · noon · 6 PM · now*, or the day names), every device as a lane (dot,
-  name, *Online 2 h 10 min* in its tone, *· 67%* faint, an 18 px strip), hairlines behind at
-  each tick or midnight and a 2 px steel **now** line at the right edge. Strip colors: green
+  name, *Online 2 h 10 min* in its tone, *· 67%* faint, an 18 px strip), hairlines at each
+  tick or midnight and a 2 px steel **now** line at the right edge, laid over each lane's bar
+  only: run down the whole lane they crossed the name and *Online 8 h 51 min · 99%* (owner,
+  2026-12-29). Strip colors: green
   answered, rose at 0.32 checked and absent, the surface before it was watched and after now,
   amber from the check it just missed (*Missed a check · offline at … unless it answers*), gray
-  while the box can't look. A share counts only from when the device was added.
+  while the box can't look. A share counts only from when the device was added, and says so:
+  the hint reads *The share is over the last 24 hours; for Jeff's Pixel, since you started
+  watching it.* for a device added inside the range (a phone watched nine hours read *99%*
+  under "over the last 24 hours", owner 2026-12-29), and a device's page says *since you
+  started watching it* under its share in place of *this week*.
+- **Both graphs pinch and drag; *24 h* and *7 days* are presets** [decided] (owner,
+  2026-12-29: "on both of these graphs they should be zoomable with the pinch zoom type
+  gestures and Panable"). Box vitals' pattern (`components/usePlotGestures.ts`, shared with
+  the GPU graph, over `components/plotView.ts`; the window math is `screens/lanWindow.ts`):
+  two fingers pinch the window's width between 15 minutes and 7 days, one finger drags it
+  back through the week the overview reads (a window reaching past a day reads `range=7d`),
+  and a tapped preset puts it back on the preset at now. While the window is
+  away from now, a row under the lanes reads its start and end (*yesterday 6:03 PM · Back to
+  now · 2:03 AM*), no preset is lit, the ticks re-space to the width (5 minutes to 12 hours,
+  day names past two days) and each share is over the time shown. A device's **Each day**
+  lanes zoom together on the clock: the top lane holds the window, a day wide at most, and
+  each lane below shows the same clock times a day earlier, named by its day; a drag past
+  midnight walks every lane back a day, as far as the stretches kept (31 days), read again
+  with `spans?since=` once the bottom lane leaves what was loaded; *Back to now* and a double
+  tap return to today midnight to midnight, and the picked day's stretches stay its whole day.
+  A lane is a button, so a finger is captured only once it drags or a second lands, and the
+  click a drag ends in is swallowed (never a keyboard's): a tap still opens a device or picks
+  a day. On the overview a tap opens the device, so a tapped preset or *Back to now* is the
+  way back there.
+  Vertical drags stay the page's (`touch-action: pan-y`); ctrl + wheel zooms and a sideways
+  scroll drags on a desktop.
+- **The screen's parts may not shrink** [decided]. `.hn-screen` is a column flex container
+  inside `.screen-body`'s definite height, and a card's `overflow: hidden` makes its automatic
+  minimum height zero, so the cards shrank to fit: *Each day* showed Today to a clipped Fri,
+  the day's stretches a thin strip, and *Settings* ended at the wait hint, hiding the push
+  switch, *Name* and the device's tasks (owner's Pixel, 2026-12-29). Every child is
+  `flex: none` and overflows into the scroller, as on Box vitals and Cast.
 - **Then the dashed *Watch a device*** and **Comings and goings**: the last 24 hours newest
   first, seven then *Show N more*; an offline row adds *Last seen … · noticed …* (the wait is
   the gap). The first check finding a new device is not a "came back online".
@@ -7519,24 +7706,52 @@ part, whose banners stay with it (`screens/LanDevices.tsx`, `screens/LanStrip.ts
   over 150 s old) or *Location sharing is off* (steel; nothing is checked while it is). Either
   way the lanes turn gray from the last check that looked, and that gray is left out of every
   share rather than counted as away.
+- **Downtime is the watched time it wasn't online** [decided] (owner, 2026-12-29: "Wi-Fi devices
+  should also show the amount of downtime in hours too"). Each lane's share reads *· 43% · 2h
+  35m off*, a day lane has it under its share, and the picked day says it in full. Time before
+  watching began (the device's first check, when that came within 90 s of adding it, else
+  when it was added), and the gray, count as neither online nor offline, so a device online
+  since its first check reads 100% with no offline row. Downtime under a minute is not
+  shown; with a minute or more the share never reads 100% (`pct` holds it at 99%), so the
+  share and the *off* text always agree, and Brain's Wi-Fi tools read it the same way. The
+  share, the downtime, the day's totals and the rows always add up: one pass over the
+  stretches, merged where they overlap (`lanTime.watchedTime` and `gaps`).
 - **A device** (back chevron, its name, a rename pencil): a head card (kind tile, the state word
   in its tone with its line, the week's share large on the right); **Each day**, seven day lanes
-  midnight to midnight with each day's share, today first and picked (steel tint), tap a day;
-  **{Day} · online**, its stretches *12:50 PM → 2:05 PM* with their length (*→ now* in green for
-  the open one); **Settings**: *Wait before offline* as a `PickOne` of 1, 2, 3, 5, 10, 15 min
-  (*checked every 30 s*; phones 5, other devices 1; the box's floor is 60 s), *Push when it
-  leaves or comes back* as a switch row, *Name*, a row per task that uses it (opens it in
+  midnight to midnight with each day's share, and its time offline small under it in muted rose
+  (*2h 35m*; a dash for a day it wasn't watched), today first and picked (steel tint), tap a
+  day; **{Day}** with *1 h 58 min online · 2 h 35 min offline*, then its stretches *12:50 PM →
+  2:05 PM* each with an *online* word in muted green and its length (*→ now* in green for the
+  open one), and between them each gap a minute or longer as an *offline* row (rose dot, the
+  word in muted rose), newest first: one alternating timeline, like a person's day of home
+  and traveling; **Settings**: *Wait before offline* as a `PickOne` of 1, 2, 3, 5, 10, 15 min
+  (*checked every 30 s*; phones 5, other devices 1; the box's floor is 60 s), two switch
+  rows, one push each way (owner, 2026-12-29: "I want options for push on off and on network
+  separate"): *Left the Wi-Fi* and *Back on the Wi-Fi*, each *A push to this phone* or
+  *No push · history is still kept*, *Name*, a row per task that uses it (opens it in
   Tasks), the MAC, *private address* and last address in mono; then **Stop watching**, the
   two-tap destructive button (*Tap again: stop and delete its history*). The mock turned a
   device's tasks to On demand; the box keeps them on the device kind, never running, so the
   hint says *Its task stays, but won't run until you give it another device*.
+- **The screens are live** [decided]. While the page is visible, the overview and a device's
+  page hold the box's event stream open (`GET /api/lan-devices/events`; owner, 2026-12-29: "do
+  this via push, at least for the pushing out to the UI aspect") and re-read on each change
+  or watch-status event (a burst of events within 250 ms is one re-read, and an event
+  during a read is one more after it), with a read a minute behind it; while the stream is
+  down they re-read every 5 s and reopen it on a backoff that resets only once a stream has
+  stayed up 30 s. A change of range keeps the stream; the box ends a stream after 30
+  minutes, and the screen reopens it. They read at once when the page comes back
+  (`visibilitychange`, focus) and close the stream while hidden: the watch notices a device
+  back on the Wi-Fi within a few seconds, and the page opened from that push must not show
+  what it read before the phone was put away (owner, 2026-12-29: still *Offline since 9:28
+  AM*, and *Missed a check* on the overview, after the online push).
 - **Watch a device is a Sheet** with two tabs: *On the network now* (sweeps on open, *Look
   again*; *This box* and *The router* and watched devices listed but not pickable; a
   *private address* pill; a row is its hostname, else its address in mono with *no hostname*;
   the box keeps no list of it, though its reverse lookups may show in the home DNS's log;
   refused while location sharing is off) and *Type a MAC* (any common spelling; a wrong one says what a
-  MAC looks like). Either leads to *Watch this device*: name (required), wait, push, *Start
-  watching*, then its page opens with a *Watching {name}* toast.
+  MAC looks like). Either leads to *Watch this device*: name (required), wait, the same two push
+  switches (both on to start), *Start watching*, then its page opens with a *Watching {name}* toast.
 - **The task trigger reads as a sentence** (`tasks/DeviceTrigger.tsx`, the Schedule sheet's
   *Device* tab, Jerv or Curator only, like Place, and it turns the same location yes on):
   *When* over a `PickOne` of the watched devices (each with its state dot; past nine, a select)

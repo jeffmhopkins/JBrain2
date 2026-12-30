@@ -29,7 +29,7 @@ pytestmark = [
 ]
 
 # The load path sizes a charge from the catalog, so a real entry: Qwen4 on Gufo (~63 GB host).
-MODEL = "qwen4-35b-a3b-q8e-gufo"
+MODEL = "qwen4-35b-a3b-v35-gufo"
 
 
 @pytest.fixture(autouse=True)

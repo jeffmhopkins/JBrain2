@@ -22,13 +22,13 @@ import html as htmllib
 import json
 import math
 import re
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from html.parser import HTMLParser
 from string import Template
 from typing import Any, TypeGuard
 
-from jbrain.video import finish, page_root
+from jbrain.video import finish, page_root, puppets
 from jbrain.video import narration as speech
 from jbrain.video.mix import CROSSFADE_S, SEAM_JOIN_S
 
@@ -39,6 +39,7 @@ RECIPES: tuple[str, ...] = (
     "spectrum",
     "parallax",
     "chart_story",
+    "puppet",
 )
 
 MIN_SECONDS = 5.0
@@ -144,6 +145,8 @@ class _Assets:
     narration: list[dict[str, Any]]
     # The songs that follow the track, in order, when the video outruns it.
     more_tracks: tuple[dict[str, Any], ...] = ()
+    # The owner's saved puppets the caller looked up by id, for the puppet recipe.
+    cast: Mapping[str, puppets.Puppet] = field(default_factory=dict)
 
 
 def _songs(track: dict[str, Any] | None, more: object) -> list[tuple[str, float]]:
@@ -340,7 +343,8 @@ def _length(
     if songs and assets.more_tracks and _track_s(assets.track) > 0:
         # Songs given to follow the track are meant to be heard: a show of pictures runs
         # through them all, as they play once the mix has crossed each join inside the music.
-        # A title card or a visualizer (which reads only the first song) stays on the track.
+        # So does a visualizer, whose bars read the master out of every song (`video.master`).
+        # A title card stays on the track.
         length = max(MIN_SECONDS, min(_songs_s(assets), MAX_SECONDS))
     elif (track_s := _track_s(assets.track)) > 0:
         length = max(MIN_SECONDS, min(track_s, AUTO_CAP_S))
@@ -1459,7 +1463,7 @@ def _spectrum(params: dict[str, object], assets: _Assets, f: _Frame) -> tuple[st
     kind, value = _color_or_picture(p, "background", assets)
     color = _colors(p, "color")
     title = p.text("title", limit=MAX_TITLE)
-    length, _ = _length(p, assets, DEFAULT_S)
+    length, _ = _length(p, assets, DEFAULT_S, songs=True)
     u = f.u
     bg_body, bg_js, root_bg = _background(kind, value, assets, f, length, dim=0.42)
     c1, c2 = color or ("#8ad8ff", "#b48cff")
@@ -1667,6 +1671,54 @@ def _chart_story(params: dict[str, object], assets: _Assets, f: _Frame) -> tuple
 
 
 # ---------------------------------------------------------------------------------------------
+# Puppet: a full-frame talking character (PUPPETS_PLAN.md §4)
+
+
+def _puppet(params: dict[str, object], assets: _Assets, f: _Frame) -> tuple[str, float]:
+    p = _Params("puppet", params, ["puppet", "background", "title", "seconds"])
+    names = {**assets.cast, **puppets.builtins()}
+    key = params.get("puppet") or "tom"
+    if not isinstance(key, str) or key not in names:
+        raise RecipeError(puppets.unknown_puppet(key))
+    if not assets.narration:
+        raise RecipeError("puppet speaks the narration; gather narration lines first.")
+    title = p.text("title", limit=MAX_TITLE)
+    kind, value = _color_or_picture(p, "background", assets)
+    # Its length is the narration's own (plus the tail), or the track's, never a silent minute.
+    length, asked = _length(p, assets, MIN_SECONDS, narration=True)
+    bg_body, bg_js, root_bg = _background(kind, value, assets, f, length, dim=0.7)
+    audio, _ = _audio(assets, length, narration=True, asked=asked)
+    u = f.u
+    css = (
+        f"#stage{{position:absolute;left:0;right:0;top:auto;bottom:0;height:{78 if title else 92}%;"
+        "display:flex;"
+        "justify-content:center}#stage .pp{height:100%;aspect-ratio:0.85}"
+        f"#ttl{{position:absolute;left:0;right:0;top:{_px(5 * u)};margin:0;text-align:center;"
+        f"font-weight:700;font-size:{_px(5.4 * u)};text-shadow:0 {_px(0.3 * u)} {_px(2 * u)}"
+        " rgba(0,0,0,.5)}"
+    )
+    puppet = names[key]
+    body = (
+        bg_body
+        + f'<div id="stage" class="clip" data-scene="puppet" data-text="{_esc(puppet.name)}"'
+        f' data-start="0" data-duration="{_num(length)}"><div class="pp">'
+        + puppets.rig_for_page(puppet.rig, "pp1")
+        + "</div></div>"
+        + (
+            f'<h1 id="ttl" data-scene="title" data-text="{_esc(title)}" data-start="0"'
+            f' data-duration="{_num(length)}">{_esc(title)}</h1>'
+            if title
+            else ""
+        )
+        + audio
+    )
+    page = _shell("puppet", f, length, css=css, body=body, js=bg_js, bg=root_bg)
+    lines = puppets.spoken_lines(page, {"narration": assets.narration})
+    script = puppets.mount_script(puppet, "pp1", lines, length)
+    return puppets.place(page, "", script), length
+
+
+# ---------------------------------------------------------------------------------------------
 # Public API
 
 _BUILDERS: dict[str, Callable[[dict[str, object], _Assets, _Frame], tuple[str, float]]] = {
@@ -1674,6 +1726,7 @@ _BUILDERS: dict[str, Callable[[dict[str, object], _Assets, _Frame], tuple[str, f
     "lyrics": _lyrics,
     "spectrum": _spectrum,
     "chart_story": _chart_story,
+    "puppet": _puppet,
 }
 
 
@@ -1684,22 +1737,34 @@ def build_recipe(
     *,
     width: int,
     height: int,
+    cast: Mapping[str, puppets.Puppet] | None = None,
 ) -> RecipePage:
-    """The page for `recipe`, filled from `params` and the chat's asset manifest."""
+    """The page for `recipe`, filled from `params` and the chat's asset manifest. `cast` is
+    the owner's saved puppets, by id, that a presenter or the puppet recipe may name."""
     if recipe not in RECIPES:
         raise RecipeError(f"There is no {recipe!r} recipe; the recipes are {', '.join(RECIPES)}.")
     if not (64 <= width <= 4096 and 64 <= height <= 4096):
         raise RecipeError("The video size must be between 64 and 4096 pixels a side.")
     frame = _Frame(width, height, min(width, height) / 100)
-    assets = _assets(manifest)
+    assets = replace(_assets(manifest), cast=dict(cast or {}))
     if params is not None and not isinstance(params, dict):
         raise RecipeError(f"params for {recipe} must be an object.")
     params = dict(params or {})
     look = params.pop("finish", None)
+    presenter = params.pop("presenter", None)
     if recipe in ("slideshow", "parallax"):
         page, length = _slideshow(recipe, params, assets, frame)
     else:
         page, length = _BUILDERS[recipe](params, assets, frame)
+    if presenter is not None:
+        if recipe == "puppet":
+            raise RecipeError("puppet is already a talking character; it takes no presenter.")
+        try:
+            page = puppets.with_presenter(
+                page, presenter, {"narration": assets.narration}, assets.cast
+            )
+        except (puppets.PresenterError, puppets.RigError) as exc:
+            raise RecipeError(str(exc)) from None
     if look is not None:
         page = _with_finish(page, look)
     return RecipePage(html=page, duration_s=length, outline=outline_from_html(page))

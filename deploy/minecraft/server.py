@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import collections
 import contextlib
+import hashlib
 import hmac
 import io
 import ipaddress
@@ -34,6 +35,7 @@ from pathlib import Path
 from collections.abc import Callable
 from typing import Any
 
+import blockcolors
 import blocks
 import bds
 import botapi
@@ -43,6 +45,7 @@ import entities
 import install
 import mapping
 import structure_sweep
+import textures
 import worlds
 
 DATA = Path(os.environ.get("MC_DATA_DIR", "/data"))
@@ -59,6 +62,8 @@ PLAYER_IDS = DATA / "player-ids.json"
 UPLOAD_DIR = DATA / "uploads"
 # The saved structure sweeps (§M8), one file per world folder.
 STRUCTURE_DIR = DATA / "structures"
+# Bedrock's block textures for the bot's camera (§B3), fetched like BDS, never shipped.
+TEXTURE_DIR = DATA / "textures"
 # A sweep that failed (the server stopped mid-way) is retried by a view no sooner than this.
 SWEEP_RETRY_S = 900.0
 PORT = int(os.environ.get("MC_PORT", "8000"))
@@ -120,6 +125,11 @@ WRECK_PACK_DIR = "jbrain_wreck"
 # It goes only into a test world whose level.dat carries the Beta APIs flag.
 BOT_PACK_SRC = Path(__file__).resolve().parent / "jbrain-bot"
 BOT_PACK_DIR = "jbrain_bot"
+# What a debug push may replace in the installed bot pack: its scripts, never its
+# manifest, whose modules and API pins this sidecar owns. A name is one plain file in
+# scripts/, so nothing lands outside the pack.
+BOT_PUSH_NAME = re.compile(r"^scripts/[a-z][a-z0-9_]{0,40}\.js$")
+BOT_PUSH_MAX_BYTES = 512 * 1024
 # How long a brand-new armed world's first start may take to generate (a slow box), and
 # then how long its pack has to say it loaded.
 WRECK_START_S = 600.0
@@ -152,6 +162,23 @@ TRACK_KEPT = 20000
 _DIMENSIONS = {0: "overworld", 1: "nether", 2: "the_end"}
 
 
+
+def check_push(files: Any) -> dict[str, str]:
+    """A debug push's files, checked: a non-empty map of BOT_PUSH_NAME paths to script
+    text, BOT_PUSH_MAX_BYTES at most in all."""
+    if not isinstance(files, dict) or not files:
+        raise ValueError("files is a map of scripts/<name>.js to its text")
+    total = 0
+    for name, text in files.items():
+        if not isinstance(name, str) or not BOT_PUSH_NAME.match(name):
+            raise ValueError(f"{name!r} isn't a script the bot's pack may take")
+        if not isinstance(text, str):
+            raise ValueError(f"{name} must be text")
+        total += len(text.encode("utf-8"))
+    if total > BOT_PUSH_MAX_BYTES:
+        raise ValueError(f"{total} bytes is over the {BOT_PUSH_MAX_BYTES} a push may send")
+    return dict(files)
+
 class Rig:
     def __init__(self, env: dict[str, str] | None = None) -> None:
         self.env = dict(os.environ if env is None else env)
@@ -170,6 +197,10 @@ class Rig:
         # world has no bot.
         self.bot_resolver = botapi.Resolver()
         self.bot_api: dict[str, Any] | None = None
+        # The scripts a debug push put in the loaded world's bot pack (name -> sha256),
+        # until the next install puts the shipped ones back.
+        self.bot_pushed: dict[str, str] | None = None
+        self.textures = textures.Textures(TEXTURE_DIR)
         self.update_state: dict[str, Any] = {"state": "idle"}
         # One lifecycle at a time: first-boot install, Start/Stop/Restart, an update,
         # the probe pack. `_busy` names the holder so a refusal can say why.
@@ -430,6 +461,7 @@ class Rig:
             "snapshots": len(self.index.listing()),
             "pending_restart": self.pending_restart(),
             "bot_api": self.bot_api,
+            "textures": self.textures.status(),
             "last_job": self.last_job,
             "job": {
                 "what": self._busy,
@@ -1321,6 +1353,7 @@ class Rig:
             self.slots.update(rec["id"], bot=False)
         if not want:
             self.bot_api = None
+        self.bot_pushed = None
         try:
             self.install_pack(BOT_PACK_SRC, BOT_PACK_DIR, want)
             if want:
@@ -1372,7 +1405,47 @@ class Rig:
             "position": obs.get("pos"),
             "running": self.bot.running(),
             "bot_api": self.bot_api,
+            "pushed": self.bot_pushed,
         }
+
+    def bot_push(self, files: Any, reset: Any) -> dict[str, Any]:
+        """Replace scripts in the loaded test world's bot pack and reload them, so the
+        bot's body is tried on the box without an update (owner, 2026-12-29). Only where
+        the bot is on, which is only a test world; `reset` puts the shipped scripts back
+        instead. Any start or world load reinstalls the shipped pack, so an update
+        always undoes a push. Under the lifecycle lock, checked again inside it, so a
+        world load can't swap the folder written to."""
+        checked = None if reset is True else check_push(files)
+        if reset is True and files:
+            raise ValueError("send files or reset, not both")
+        with self._locked():
+            self._bot_ready()
+            dest = self.world_dir() / "behavior_packs" / BOT_PACK_DIR
+            if not (dest / "manifest.json").is_file():
+                raise RuntimeError("the bot's pack isn't installed in the loaded world")
+            if checked is None:
+                self.install_pack(BOT_PACK_SRC, BOT_PACK_DIR, True)
+                self._pin_bot_api()
+                self.bot_pushed = None
+            else:
+                pushed = dict(self.bot_pushed or {})
+                try:
+                    for name, text in checked.items():
+                        target = dest / name
+                        tmp = target.with_suffix(".js.tmp")
+                        try:
+                            tmp.write_text(text, encoding="utf-8")
+                            tmp.replace(target)
+                        finally:
+                            tmp.unlink(missing_ok=True)
+                        pushed[name] = hashlib.sha256(text.encode()).hexdigest()
+                finally:
+                    # A push cut off partway still shows the files it did replace.
+                    self.bot_pushed = pushed
+            lines = self.bds.command("reload", wait_s=5.0)
+            # The pack starts over: its body and the verb it ran are gone.
+            self.bot.lost("the bot's scripts were reloaded")
+        return {"pushed": self.bot_pushed, "reload": lines}
 
     def bot_verb(self, verb: Any, args: Any) -> dict[str, Any]:
         """Check a verb, give it a fresh id, and send it to the pack. The pack's first
@@ -1390,8 +1463,11 @@ class Rig:
         return {"id": vid, "verb": verb, "result": self.bot.wait(vid, 0.0)}
 
     def _bot_send(self, op: str, vid: str, fields: dict[str, Any]) -> None:
+        # A look is read over ticks beside the running verb: its sender doesn't wait a
+        # second for a reply it doesn't need (a frame every few seconds).
+        wait_s = 0.0 if op == "look" else 1.0
         try:
-            self.bds.command(botverbs.scriptevent(op, vid, fields), wait_s=1.0)
+            self.bds.command(botverbs.scriptevent(op, vid, fields), wait_s=wait_s)
         except (bds.ConsoleError, ValueError):
             self.bot.forget(vid)
             raise
@@ -1411,6 +1487,22 @@ class Rig:
         if pos is None or pos.get("dim") != "overworld":
             raise ValueError(f"can't tell where {real} is in the overworld")
         return real, {"x": pos["x"], "y": pos["y"], "z": pos["z"]}
+
+    def bot_look_view(self, vid: str) -> dict[str, Any]:
+        """A finished look's view, with each palette id's flat color (`blockcolors`;
+        None to see through, or unknown), for the backend's renderer."""
+        if not botverbs.is_verb_id(vid):
+            raise KeyError(vid)
+        view = self.bot.view(vid)
+        if view is None:
+            raise KeyError(vid)
+        colors: list[list[int] | None] = []
+        for name in view["p"]:
+            rgb = blockcolors.color(name)
+            seen = rgb is not None and rgb != blockcolors.CLEAR
+            colors.append(list(rgb) if seen and rgb is not None else None)
+        clear = [blockcolors.color(n) == blockcolors.CLEAR for n in view["p"]]
+        return {**view, "c": colors, "clear": clear}
 
     def bot_result(self, vid: str, wait_s: float) -> dict[str, Any]:
         if not botverbs.is_verb_id(vid):
@@ -2739,6 +2831,22 @@ class Handler(BaseHTTPRequestHandler):
             )
         elif url.path == "/bot":
             self._send(200, rig.bot_view())
+        elif url.path == "/bot/textures":
+            try:
+                data = rig.textures.data()
+            except FileNotFoundError:
+                self._send(404, {"detail": "no textures kept; POST /bot/textures fetches"})
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+        elif m := _BOT_VIEW.match(url.path):
+            try:
+                self._send(200, rig.bot_look_view(m.group(1)))
+            except KeyError:
+                self._send(404, {"detail": "no such view, or it has expired"})
         elif m := _BOT_RESULT.match(url.path):
             try:
                 wait_s = float(query.get("wait_s", ["0"])[0])
@@ -2885,6 +2993,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, rig.set_bot(m.group(1), body.get("on")))
             elif self.path == "/bot/verb":
                 self._send(200, rig.bot_verb(body.get("verb"), body.get("args")))
+            elif self.path == "/bot/pack":
+                self._send(200, rig.bot_push(body.get("files"), body.get("reset")))
+            elif self.path == "/bot/textures":
+                self._send(200, rig.textures.start(force=True))
             elif self.path == "/bot/protect":
                 self._send(200, rig.bot_protect(body.get("points"), body.get("center")))
             else:
@@ -2968,6 +3080,7 @@ _WORLD_IMPORT = re.compile(r"^/worlds/(slot\d+)/import$")
 _WORLD_EXPERIMENTS = re.compile(r"^/worlds/(slot\d+)/experiments$")
 _WORLD_BOT = re.compile(r"^/worlds/(slot\d+)/bot$")
 _BOT_RESULT = re.compile(r"^/bot/result/([A-Za-z0-9_-]{1,40})$")
+_BOT_VIEW = re.compile(r"^/bot/view/([A-Za-z0-9_-]{1,40})$")
 _BLOCK_NAME = re.compile(r"^(minecraft:)?[a-z0-9_]{2,60}$")
 # An item id, its namespace optional (the box's own items are `jbrain:`).
 _ITEM_NAME = re.compile(r"^([a-z0-9_]{1,32}:)?[a-z0-9_]{2,64}$")
@@ -3088,6 +3201,8 @@ def main() -> None:
 
     signal.signal(signal.SIGTERM, _term)
     signal.signal(signal.SIGINT, _term)
+    # Beside the install, never in its way: a box without textures renders flat colors.
+    rig.textures.start()
     rig.bring_up()
 
     def _tracker() -> None:

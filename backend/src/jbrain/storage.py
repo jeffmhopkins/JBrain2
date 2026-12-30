@@ -86,8 +86,11 @@ class FsBlobStore:
         (GrowBot's visual memories: faces). Its digests address nothing in this store, so no
         attachment can name one, and its deletes need consult only its own feature's rows,
         not `blob_refs`. It lives on the same volume, so it is backed up and exported with
-        everything else, save `ns-phone-models` (`jbrain.phone_models`), which the box can fetch
-        again. `ns-` cannot collide with a shard directory, which is two hex digits.
+        everything else, save what `deploy/backup.sh` names: `ns-phone-models`
+        (`jbrain.phone_models`) and `ns-minecraft-textures`, which the box can fetch again,
+        `ns-food-refs` and `ns-medical-refs`, scratch by design, and `ns-minecraft-media`, the
+        bot's swept time-lapses. `ns-` cannot collide with a shard directory, which is two hex
+        digits.
         """
         if not re.fullmatch(r"[a-z][a-z0-9-]{0,40}", name):
             raise ValueError(f"not a namespace name: {name!r}")
@@ -169,6 +172,16 @@ class FsBlobStore:
             return existed
 
         return await asyncio.to_thread(_unlink)
+
+    def digests(self) -> list[tuple[str, float]]:
+        """Every blob this store holds, by digest, with when it was written: for a namespace
+        that collects its own garbage (`minecraft.timelapse`), whose rows can go without it."""
+        out: list[tuple[str, float]] = []
+        if self._root.exists():
+            for path in self._root.glob("??/??/*"):
+                if _DIGEST_RE.fullmatch(path.name) and path.is_file():
+                    out.append((path.name, path.stat().st_mtime))
+        return out
 
     def usage(self) -> tuple[int, int]:
         count = 0

@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import type { SessionContextView } from "../api/client";
+import type { ContextStream, SessionContextView } from "../api/client";
 import { ContextSheet, fmtCells, fmtSpan } from "./ContextSheet";
 
 const POOL_CELLS = 1_572_864;
@@ -84,12 +84,14 @@ describe("ContextSheet", () => {
   });
 
   it("lists every stream on Gufo and reads its pool from Gufo's own gauges", async () => {
-    // A chat waiting on three helpers: idle sessions held most of the pool while nothing ran.
+    // A chat waiting on three helpers: sessions keep most of the pool while nothing runs.
     render(<ContextSheet sessionId="s" usage={USAGE} onClose={vi.fn()} load={async () => VIEW} />);
     const whole = (await screen.findByText("Whole KV pool")).parentElement as HTMLElement;
     expect(whole).toHaveTextContent("90%");
-    expect(whole).toHaveTextContent("1.4M of 1.5M held, 1.2M by idle sessions");
-    expect(document.querySelector(".ctxs-legend")).toHaveTextContent("Kept idle 1.2M");
+    // The helper's call is on record as running before any slot has a fill.
+    expect(whole).toHaveTextContent("1.4M of 1.5M held, a request starting");
+    expect(screen.queryByText(/While this chat waits for you/)).toBeNull();
+    expect(document.querySelector(".ctxs-legend")).toHaveTextContent("Kept between turns 1.4M");
     const list = screen.getByRole("list", { name: "Streams on this engine" });
     const rows = within(list).getAllByRole("listitem");
     expect(rows.map((r) => r.querySelector(".ctxs-title")?.textContent)).toEqual([
@@ -107,6 +109,106 @@ describe("ContextSheet", () => {
     );
   });
 
+  it("reads nothing running when Gufo's unreclaimable floor is all that is not idle", async () => {
+    // The box at 21:16 UTC on 2026-12-29: a 1M pool, 998k held, 962k reclaimable, no request
+    // in flight. It read "Working 36k" beside "1M of 1M held".
+    const cells = 1_048_576;
+    const per = 12_694;
+    const view: SessionContextView = {
+      ...VIEW,
+      pool: {
+        n_ctx: cells,
+        now: 1000,
+        slots: [
+          { used: 0, busy: false },
+          { used: 0, busy: false },
+        ],
+        engine_cache: {
+          shared_bytes: cells * per,
+          held_bytes: 1_021_952 * per,
+          idle_bytes: 985_088 * per,
+          ram_bytes: null,
+          reused_tokens: null,
+          prompt_tokens: null,
+          disk_tier: true,
+        },
+        streams: (VIEW.pool?.streams ?? []).map((st) => ({ ...st, running: false })),
+      },
+    };
+    render(<ContextSheet sessionId="s" usage={USAGE} onClose={vi.fn()} load={async () => view} />);
+    const whole = (await screen.findByText("Whole KV pool")).parentElement as HTMLElement;
+    expect(whole).toHaveTextContent("97%");
+    expect(whole).toHaveTextContent("998k of 1M held, nothing running now");
+    const legend = document.querySelector(".ctxs-legend") as HTMLElement;
+    expect(legend).toHaveTextContent("Running 0");
+    expect(legend).toHaveTextContent("Kept between turns 998k");
+    expect(legend).toHaveTextContent("Free 26k");
+    expect(screen.getByText(/its prompt can still be in the kept part/)).toBeInTheDocument();
+  });
+
+  it("counts a fill from a server too old to send busy, and never rounds a part up to the pool", async () => {
+    const cells = 1_048_576;
+    const view: SessionContextView = {
+      ...VIEW,
+      pool: {
+        n_ctx: cells,
+        now: 1000,
+        slots: [{ used: 1_022_000 }],
+        // The gauge lags a request still reading its prompt.
+        engine_cache: {
+          shared_bytes: cells * 10,
+          held_bytes: 500 * 1024 * 10,
+          idle_bytes: 0,
+          ram_bytes: null,
+          reused_tokens: null,
+          prompt_tokens: null,
+          disk_tier: false,
+        },
+        streams: [],
+      },
+    };
+    render(<ContextSheet sessionId="s" usage={USAGE} onClose={vi.fn()} load={async () => view} />);
+    const whole = (await screen.findByText("Whole KV pool")).parentElement as HTMLElement;
+    expect(whole).toHaveTextContent("998k of 1M held, 998k running now");
+    const legend = document.querySelector(".ctxs-legend") as HTMLElement;
+    expect(legend).toHaveTextContent("Running 998k");
+    expect(legend).toHaveTextContent("Kept between turns 0");
+    expect(screen.queryByText(/While this chat waits for you/)).toBeNull();
+  });
+
+  it("reads the running part from the busy slots, and the rest of what is held as kept", async () => {
+    const cells = 1_048_576;
+    const view: SessionContextView = {
+      ...VIEW,
+      pool: {
+        n_ctx: cells,
+        now: 1000,
+        // A finished slot an older engine still reports a fill for is not running.
+        slots: [
+          { used: 400_000, busy: true },
+          { used: 50_000, busy: false },
+        ],
+        engine_cache: {
+          shared_bytes: cells * 10,
+          held_bytes: 900 * 1024 * 10,
+          idle_bytes: 0,
+          ram_bytes: null,
+          reused_tokens: null,
+          prompt_tokens: null,
+          disk_tier: false,
+        },
+        streams: [{ ...(VIEW.pool?.streams?.[0] as ContextStream), running: true }],
+      },
+    };
+    render(<ContextSheet sessionId="s" usage={USAGE} onClose={vi.fn()} load={async () => view} />);
+    const whole = (await screen.findByText("Whole KV pool")).parentElement as HTMLElement;
+    expect(whole).toHaveTextContent("900k of 1M held, 391k running now");
+    const legend = document.querySelector(".ctxs-legend") as HTMLElement;
+    expect(legend).toHaveTextContent("Running 391k");
+    expect(legend).toHaveTextContent("Kept between turns 509k");
+    expect(screen.queryByText(/While this chat waits for you/)).toBeNull();
+  });
+
   it("reads a pool with no gauges and no streams, and tolerates a server that sends slot rows", async () => {
     const bare: SessionContextView = {
       ...VIEW,
@@ -114,11 +216,11 @@ describe("ContextSheet", () => {
     };
     render(<ContextSheet sessionId="s" usage={USAGE} onClose={vi.fn()} load={async () => bare} />);
     expect(await screen.findByText(/Nothing has run on this engine/)).toBeInTheDocument();
-    expect(document.querySelector(".ctxs-legend")).toHaveTextContent("Working");
+    expect(document.querySelector(".ctxs-legend")).toHaveTextContent("Running");
     expect(screen.getByText(/keeps its own prompt cache/)).toBeInTheDocument();
   });
 
-  it("names Gufo's disk tier when its model saves persona prefixes to the SSD", async () => {
+  it("names Gufo's disk tier when its model saves starting prompts to the SSD", async () => {
     const pool = VIEW.pool as NonNullable<SessionContextView["pool"]>;
     const cache = pool.engine_cache as NonNullable<typeof pool.engine_cache>;
     const view = {
@@ -126,7 +228,7 @@ describe("ContextSheet", () => {
       pool: { ...pool, engine_cache: { ...cache, disk_tier: true } },
     };
     render(<ContextSheet sessionId="s" usage={USAGE} onClose={vi.fn()} load={async () => view} />);
-    expect(await screen.findByText(/persona prefixes saved to the SSD/)).toBeInTheDocument();
+    expect(await screen.findByText(/starting prompts saved to the SSD/)).toBeInTheDocument();
     expect(screen.queryByText(/not saved to the SSD/)).toBeNull();
   });
 

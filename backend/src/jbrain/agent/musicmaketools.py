@@ -500,7 +500,9 @@ def build_music_make_handlers(
                 result_brief="stopped",
             )
         if found.state == "failed" or found.row is None:
-            return ToolOutput(found.error or "The render failed.", result_brief="failed")
+            return ToolOutput(
+                found.error or "The render failed.", result_brief="failed", failed=True
+            )
         row = found.row
         heard = await _measure(row)
         if lyric_checker is None or not lyric_checker.wants(row):

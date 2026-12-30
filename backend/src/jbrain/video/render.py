@@ -3,7 +3,8 @@
 `build_project` turns a page and its asset manifest into the project layout the v1 contract
 fixes: every asset fetched through the BlobStore (rule 2) into `assets/`, and, when there is
 a track, `audio/audio-data.js` and `vendor/jb-audio.js` with their script tags first in the
-page's head, and always `vendor/jb-fx.js`, which a page loads itself. A page that reaches for
+page's head, always `vendor/jb-fx.js`, which a page loads itself, and `vendor/jb-puppet.js`
+when the page names it (a puppet recipe or presenter). A page that reaches for
 the internet is refused here, before the sidecar sees it.
 
 `VideoRenderService` runs the render as an api background task: the CPU work is the sidecar's,
@@ -57,7 +58,7 @@ from jbrain.models.video import (
 )
 from jbrain.notify import Notification, NotifyBus, notify_owner
 from jbrain.storage import BlobStore
-from jbrain.video import finish, page_root
+from jbrain.video import finish, page_root, puppets
 from jbrain.video.audio_data import (
     AUDIO_DATA_PATH,
     DOWNBEAT_TRUST,
@@ -66,6 +67,7 @@ from jbrain.video.audio_data import (
     jb_audio_js,
     jb_fx_js,
 )
+from jbrain.video.master import master_data
 from jbrain.video.mix import LoudnessError, apply_mix, audio_check, measure_file
 from jbrain.video.recipes import with_track
 from jbrain.videorender import (
@@ -203,7 +205,8 @@ class VideoBusyError(VideoProjectError):
 
 
 class _Stopped(Exception):
-    """A render ended for a reason the row states in `message`; `detail` goes to the log."""
+    """A render ended for a reason the row states in `message`; `detail` goes to the log, and
+    a lint refusal's finding from it to the row too (`lint_refusal`)."""
 
     def __init__(self, message: str, detail: str = "") -> None:
         super().__init__(detail or message)
@@ -492,8 +495,9 @@ async def build_project(
     depth: DepthFn | None = None,
     step: Callable[[], None] | None = None,
 ) -> dict[str, bytes]:
-    """The project's files (path -> bytes), laid out as the v1 contract says. `jb_audio` and
-    `jb_fx` override the packaged helpers, for tests and for a build that ships them elsewhere;
+    """The project's files (path -> bytes), laid out as the v1 contract says (with the puppet
+    helper when the page loads it). `jb_audio` and `jb_fx` override the packaged helpers, for
+    tests and for a build that ships them elsewhere;
     `depth` makes the depth maps for pictures marked data-depth (None leaves them flat).
     `step` is called between the build's long steps and may raise to stop it there: a render
     stopped while it packs frees the renderer at the next one, not after the whole build."""
@@ -521,10 +525,17 @@ async def build_project(
     tick()
     html, _ = await apply_mix(html, files, stored=stored, bars=_track_bars(manifest))
     tick()
+    # Read after the mix, which moves the joins: the reactions follow what is heard.
+    master = await master_data(html, manifest, files, blobs, stored=stored)
+    if master is not None:
+        files[AUDIO_DATA_PATH] = master
+    tick()
     if manifest and manifest.get("track"):
         files[JB_AUDIO_PATH] = jb_audio if jb_audio is not None else _helper()
         html = inject_audio_scripts(html)
     files[JB_FX_PATH] = jb_fx if jb_fx is not None else _fx()
+    if puppets.JB_PUPPET_PATH in html:
+        files[puppets.JB_PUPPET_PATH] = puppets.jb_puppet_js()
     files["index.html"] = page_root.canonical_root(html).encode()
     return files
 
@@ -712,11 +723,30 @@ def splice_misfit(row: GeneratedVideo, *, width: int, height: int, fps: int, sec
     return ""
 
 
+# The finding runs to the CLI's "Run hyperframes lint" trailer, its diagnostic line or a blank
+# line, whichever comes first: never into the diagnostic's JSON, which names work paths.
+_LINT_REFUSAL = re.compile(
+    r"Cannot render: [^.]*\.\s*(.+?)(?:\s*Run hyperframes lint|\s*@hf-diagnostic|\n\s*\n|$)",
+    re.S,
+)
+
+
+def lint_refusal(detail: str) -> str | None:
+    """The finding HyperFrames' strict lint refused the page for, from the render's output:
+    the model fixes a page it can read the reason for, where "could not make" alone left it
+    guessing (a puppet page, 2026-12-29)."""
+    found = _LINT_REFUSAL.search(detail)
+    if found is None:
+        return None
+    return " ".join(found.group(1).split())[:300] or None
+
+
 def _row_message(exc: BaseException) -> str:
     if isinstance(exc, VideoProjectError):
         return str(exc)
     if isinstance(exc, _Stopped):
-        return exc.message
+        why = lint_refusal(str(exc)) if exc.message == FAILED else None
+        return f"{FAILED}: its lint refused the page. {why}" if why else exc.message
     if isinstance(exc, VideoRenderError):
         if exc.status == 404:
             return RESTARTED  # the sidecar lost the job: it was recreated under the render

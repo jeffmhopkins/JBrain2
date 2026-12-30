@@ -49,6 +49,7 @@ install = _load("install", "install.py")
 worlds = _load("worlds", "worlds.py")
 bds = _load("bds", "bds.py")
 server = _load("mc_server", "server.py")
+botverbs = sys.modules["botverbs"]
 
 
 JBRAIN_PACK_ID = json.loads(
@@ -3070,6 +3071,7 @@ def test_the_bot_view_shows_its_body_place_and_running_verb(
         "position": None,
         "running": None,
         "bot_api": None,
+        "pushed": None,
     }
     replies["spawn"] = {"status": "done", "entity": "-9"}
     rig.bot_verb("spawn", {})
@@ -3077,6 +3079,70 @@ def test_the_bot_view_shows_its_body_place_and_running_verb(
     rig.bot_verb("observe", {})
     view = rig.bot_view()
     assert (view["spawned"], view["entity"], view["position"]) == (True, "-9", {"x": 4})
+
+
+def test_a_push_replaces_the_bot_packs_scripts_and_reloads_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rig, sent, _ = _bot_rig(monkeypatch, on=False)
+    with pytest.raises(RuntimeError, match="isn't on"):
+        rig.bot_push({"scripts/bot.js": "x"}, None)
+    rig.set_bot("slot1", True)
+    with pytest.raises(RuntimeError, match="isn't installed"):
+        rig.bot_push({"scripts/bot.js": "x"}, None)
+    monkeypatch.setattr(rig, "_pin_bot_api", lambda: None)
+    rig.install_pack(server.BOT_PACK_SRC, server.BOT_PACK_DIR, True)
+    rig.bot.entity = "-9"
+    walking = rig.bot_verb("go_to", {"x": 10, "z": 0})
+    scripts = rig.world_dir() / "behavior_packs/jbrain_bot/scripts"
+    shipped = (server.BOT_PACK_SRC / "scripts/bot.js").read_text()
+    got = rig.bot_push(
+        {"scripts/bot.js": "// new body", "scripts/extra.js": "export {}"}, None
+    )
+    assert (scripts / "bot.js").read_text() == "// new body"
+    assert (scripts / "extra.js").read_text() == "export {}"
+    assert sent[-1] == "reload"
+    # The reload restarted the pack: the body and a running verb are gone.
+    assert rig.bot_view()["spawned"] is False
+    assert rig.bot_result(walking["id"], 0)["status"] == "failed"
+    assert "reloaded" in rig.bot_result(walking["id"], 0)["why"]
+    assert set(got["pushed"]) == {"scripts/bot.js", "scripts/extra.js"}
+    assert rig.bot_view()["pushed"] == got["pushed"]
+    assert not list(scripts.glob("*.tmp"))
+    # Reset puts the shipped scripts back, and so does any install (a start, a load).
+    assert rig.bot_push(None, True)["pushed"] is None
+    assert (scripts / "bot.js").read_text() == shipped
+    assert not (scripts / "extra.js").exists()
+    rig.bot_push({"scripts/bot.js": "// again"}, None)
+    rig._install_bot()
+    assert (scripts / "bot.js").read_text() == shipped
+    assert rig.bot_view()["pushed"] is None
+    with pytest.raises(ValueError, match="not both"):
+        rig.bot_push({"scripts/bot.js": "x"}, True)
+    # Another world action holds the lock: the push writes nothing.
+    with rig._locked(), pytest.raises(RuntimeError, match="busy"):
+        rig.bot_push({"scripts/bot.js": "// late"}, None)
+    assert (scripts / "bot.js").read_text() == shipped
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        None,
+        {},
+        "scripts/bot.js",
+        {"manifest.json": "{}"},
+        {"scripts/../manifest.json": "{}"},
+        {"scripts/sub/bot.js": "x"},
+        {"/etc/passwd": "x"},
+        {"scripts/Bot.js": "x"},
+        {"scripts/bot.js": 3},
+        {"scripts/bot.js": "x" * (server.BOT_PUSH_MAX_BYTES + 1)},
+    ],
+)
+def test_a_push_takes_only_plain_scripts_within_the_cap(files: Any) -> None:
+    with pytest.raises(ValueError):
+        server.check_push(files)
 
 
 def test_travel_sampling_skips_the_bot_by_its_id() -> None:
@@ -3126,10 +3192,77 @@ def test_the_bot_routes(monkeypatch: pytest.MonkeyPatch) -> None:
         assert code == 200 and got["status"] == "done"
         code, got = call(f"/bot/result/{vid}?wait_s=soon")
         assert code == 400
+        # A look's view, with the flat colors the renderer draws when it has no
+        # textures: None to see through.
+        assert call("/bot/view/v0000000000000000")[0] == 404
+        look = rig.bot.issue("look")
+        view = {
+            "o": [0, 60, 0],
+            "s": [1, 1, 2],
+            "p": ["stone", "glass"],
+            "r": botverbs.PAL[0] + botverbs.PAL[1],
+            "bot": {"x": 0, "y": 61, "z": 0, "d": [0, 0, 1]},
+            "ents": [],
+            "t": 100,
+        }
+        part = {"ev": "view", "id": look, "part": 0, "of": 1}
+        rig.bot.offer_view(json.dumps({**part, "data": json.dumps(view)}))
+        code, got = call(f"/bot/view/{look}")
+        assert code == 200 and got["p"] == ["stone", "glass"]
+        assert got["c"][0] is not None and got["c"][1] is None
+        assert got["clear"] == [False, True]
         monkeypatch.setattr(rig, "_bot_ready", lambda: None)
         code, got = call("/bot/verb", {"verb": "collect", "args": {"count": 99}})
         assert code == 400 and "block" in got["detail"]
         assert call("/bot/protect", {"points": "everything"})[0] == 400
         assert call("/bot/protect", {"points": []})[0] == 400  # no center
+        code, got = call("/bot/pack", {"files": {"scripts/bot.js": "x"}})
+        assert code == 409 and "isn't installed" in got["detail"]
+    finally:
+        httpd.shutdown()
+
+
+def test_the_texture_routes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    import urllib.error
+    import urllib.request
+
+    textures = sys.modules["textures"]
+    httpd, _get = _serve(monkeypatch, "s3cret")
+    base = f"http://127.0.0.1:{httpd.server_port}"
+
+    def call(path: str, body: dict[str, Any] | None = None) -> tuple[int, bytes]:
+        data = json.dumps(body).encode() if body is not None else None
+        req = urllib.request.Request(
+            base + path, data=data, headers={"Authorization": "Bearer s3cret"}
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                return resp.status, resp.read()
+        except urllib.error.HTTPError as exc:
+            return exc.code, exc.read()
+
+    try:
+        rig = server.RIG
+        assert rig is not None
+        started: list[bool] = []
+        rig.textures = textures.Textures(tmp_path / "textures")
+        monkeypatch.setattr(rig.textures, "_fetch", lambda: started.append(True))
+        code, body = call("/bot/textures")
+        assert code == 404 and b"POST /bot/textures" in body
+        assert json.loads(call("/status")[1])["textures"]["state"] == "missing"
+        code, body = call("/bot/textures", {})
+        assert code == 200 and json.loads(body)["state"] in ("fetching", "missing")
+        for th in threading.enumerate():
+            if th.name == "textures":
+                th.join(5)
+        assert started == [True]
+        (tmp_path / "textures").mkdir()
+        (tmp_path / "textures" / textures.BUNDLE).write_bytes(b"PK zip")
+        (tmp_path / "textures" / textures.META).write_text(
+            json.dumps({"tag": textures.TAG, "sha256": "ab", "files": 1})
+        )
+        code, body = call("/bot/textures")
+        assert code == 200 and body == b"PK zip"
+        assert json.loads(call("/status")[1])["textures"]["state"] == "ok"
     finally:
         httpd.shutdown()

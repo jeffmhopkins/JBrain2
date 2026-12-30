@@ -44,6 +44,9 @@ MAX_MEDIA_S = 1800
 #: no length the box knows. This is only the ceiling on when the box quits it (if it is
 #: still our video on the screen): a launch's coverage runs for hours.
 MAX_YOUTUBE_S = 12 * 3600
+#: A clip set to loop plays until it is stopped: bounded like a YouTube video, so a
+#: forgotten song never holds a TV for days, and its file stays on offer that long.
+MAX_LOOP_S = 12 * 3600
 #: A camera's live picture has no end of its own: "until I stop" is bounded here, so a
 #: forgotten porch never holds a TV all night (LAN_CAMERAS_PLAN.md W3d).
 MAX_LIVE_S = 2 * 3600
@@ -72,6 +75,10 @@ def clamp_media_seconds(seconds: int) -> int:
 
 def clamp_youtube_seconds(seconds: int) -> int:
     return max(MIN_TEST_S, min(MAX_YOUTUBE_S, seconds))
+
+
+def clamp_loop_seconds(seconds: int) -> int:
+    return max(MIN_TEST_S, min(MAX_LOOP_S, seconds))
 
 
 def clamp_live_seconds(seconds: int) -> int:

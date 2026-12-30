@@ -1,5 +1,6 @@
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useStitchedTail, useTailWindow } from "../agent/useStitchedTail";
+import { useTailWindow } from "../agent/tailWindow";
+import { useStitchedTail } from "../agent/useStitchedTail";
 import {
   ApiError,
   type BoxHealth,
@@ -1030,8 +1031,8 @@ function VitalsCard({
   );
 }
 
-// Matches the box health check's warning line: Tctl sits in the low 90s through a long
-// build, so a lower mark would call routine load hot.
+// Matches the box health check's warning line, where the firmware starts to throttle; a
+// lower mark would call a long build's routine heat hot.
 const HOT_C = 95;
 
 function Temp({ c }: { c: number | undefined }) {

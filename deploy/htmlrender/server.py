@@ -91,6 +91,35 @@ _MEASURE = """(() => {
   return Math.ceil(Math.max(b.scrollHeight, r.height, overflowed));
 })()"""
 
+# Whether the markup is one card that paints its own ground (a background color or image,
+# or a picture), and if so, the page gutter dropped so that card runs to the image's edges.
+# A widget is such a card nearly always, and the gutter around it was a band of page
+# ground that read as a frame once the picture was opened full screen on a black
+# backdrop (owner, 2026-12-29). Markup that is bare text, or several blocks, keeps the
+# gutter, since it is all that stands between its words and the edge. Playwright's own
+# evaluate, like the measure, so it runs with page scripts off. A lone inline element (a
+# <span> with a background paints only behind its line), one that paints nothing itself
+# (`display: contents`, hidden, taken out of flow) or a ground with no alpha is no card.
+# Any surprise keeps the gutter: the check must never turn a good render into a failed one.
+_BLEED = """(() => { try {
+  const b = document.querySelector("html > body");
+  const quiet = new Set(["STYLE", "LINK", "META", "TITLE", "SCRIPT", "TEMPLATE", "BR"]);
+  const kids = [...b.children].filter((e) => !quiet.has(e.tagName.toUpperCase()));
+  const words = [...b.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+  if (kids.length !== 1 || words) return false;
+  const card = kids[0];
+  const s = getComputedStyle(card);
+  const picture = ["IMG", "SVG", "PICTURE", "VIDEO", "CANVAS"].includes(card.tagName.toUpperCase());
+  if (s.display === "none" || s.display === "contents") return false;
+  if (s.display.startsWith("inline") && !picture) return false;
+  if (s.position === "absolute" || s.position === "fixed") return false;
+  const ground = s.backgroundColor.replace(/\s+/g, "");
+  const clear = ground === "transparent" || /[,/]0(\.0+)?%?\)$/.test(ground);
+  if (!picture && s.backgroundImage === "none" && clear) return false;
+  b.style.padding = "0";
+  return true;
+} catch (e) { return false; } })()"""
+
 # Opaque page grounds, keyed by a NAME rather than taking a color string: nothing a caller
 # sends is interpolated into our stylesheet, and each ground comes paired with an ink that
 # has real contrast against it (the render is read by a VISION MODEL as well as by the
@@ -129,6 +158,9 @@ class RenderRequest(BaseModel):
     # caller's markup so a card does not need an outer padded <div> — that wrapper is
     # how model-authored markup grows a second visible edge inside the app's card.
     pad: int = Field(default=0, ge=0, le=256)
+    # Drop `pad` when the markup is one card painting its own ground (`_BLEED`), so the card
+    # runs edge to edge; anything else keeps it. Opaque renders only.
+    bleed: bool = False
     # Extra settling time for webfont-free layout/animation. Bounded; the page has no
     # network, so nothing legitimate needs to be waited on for long.
     wait_ms: int = Field(default=0, ge=0, le=3000)
@@ -305,6 +337,8 @@ async def _render_in_slot(body: RenderRequest, ceiling: int) -> RenderResponse:
         await page.set_content(_document(body), wait_until="load", timeout=RENDER_TIMEOUT_MS)
         if body.wait_ms:
             await page.wait_for_timeout(body.wait_ms)
+        if body.bleed and body.pad and not body.transparent:
+            await page.evaluate(_BLEED)
         shot: dict = {}
         if body.height is None:
             measured = int(await page.evaluate(_MEASURE))

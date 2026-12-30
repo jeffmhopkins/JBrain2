@@ -1,6 +1,6 @@
 # Minecraft bot — the box's own model plays on our Bedrock server
 
-> **Status:** In progress · **Last verified:** 2026-12-29 · **Waves:** B0✅ B1◻️ B1c◻️ B2◻️ B2b◻️ B2c◻️ B3◻️ B4◻️ B5◻️
+> **Status:** In progress · **Last verified:** 2026-12-30 · **Waves:** B0✅ B1◻️ B1c◻️ B2◻️ B2b◻️ B2c◻️ B3◻️ B4◻️ B5◻️
 
 The owner wants the box's local model (Qwen4 35B-A3B on Gufo: native vision, about 90 tokens
 a second for one chat) to **actually play Minecraft on our own Bedrock server** (owner,
@@ -472,7 +472,7 @@ What B0 found on the box shapes the body:
     `moveToLocation` and jump, and swim across shallow water. It is built ahead of B1c,
     whose tunnels need it too: see "Built (walking fallback)" below.
   - Still to see: the client join (5), which waits on the owner.
-- **Built (walking fallback, 2026-12-29; waiting for the box):**
+- **Built (walking fallback, 2026-12-29; run on the box the same morning, below):**
   - When every heading at a length came back without a full path, and before the hop is
     halved, the walker tries one more heading: a **direct move** at the straight-line hop
     target with `moveToLocation(to, {faceTarget: true})`, which walks straight with no
@@ -505,7 +505,88 @@ What B0 found on the box shapes the body:
     and after a `jump()`; that a `jump()` every 5 ticks keeps a body swimming at the
     surface; and that `stopMoving` ends a `moveToLocation`.
   - On the box: the home test's B1b step 6 retakes the four trips that ended `stuck`.
-- **Built (B1b, 2026-12-28; waiting for the box):**
+- **What the box answered for B1b and the walking fallback (2026-12-29, test world slot 4,
+  nobody online, peaceful and then easy):**
+  - **`place` of a furnace** went to the bot's side, because the spot ahead was full: the
+    side fallback works.
+  - **`smelt raw_iron 3`** with coal made 3 iron ingots in 31 s. So a furnace answers
+    `minecraft:inventory`, a script-filled furnace lights and cooks, and the slot guess
+    (0 input, 1 fuel, 2 output) is right.
+  - **`attack husk`** killed a summoned husk in 5 hits and 6 s with a wooden sword; the bot
+    kept 18.5 health. `navigateToEntity` and `attackEntity` work under those names, and
+    `killed` came from a real death. `attack cow` and `attack villager` were refused.
+  - **The defend reflex**, with the bot standing idle, killed a husk that hit it, in 4
+    hits. So `entityHurt` names the mob as `damagingEntity`.
+  - **`follow`** is untested: it needs a real player online.
+  - **The walking fallback:** the same 4 trips again gave 1 of 4 arrived, as with the
+    detours alone. The other three stopped against stone faces 2 or more blocks high,
+    which a jump can't climb, after 16 to 40 blocks. So the next walking step is
+    climbing: dig a step into a face, or pillar up with a placed block, which B1c needs
+    anyway.
+- **Built (climbing, 2026-12-29):** a direct move stalled at a face of 2 or more blocks
+  (a swept column solid at foot and head height) **digs a step** into it, as a player
+  stairs up a hill. It clears the headroom over itself and the two blocks above the face's
+  foot block, in the next column along the heading's larger axis, then jumps onto the
+  step and walks on (`climbPlan`, `climbRefusal`, the walker's `climbStart` and
+  `climbStep`). One level a climb, at most 8 in a hop and 30 s of digging in one, and
+  sand or gravel that falls in is dug again.
+  - **It digs** only what `collect` may break: a natural block (no cobblestone, planks or
+    anything a player builds with), with the tool that gets its drop, outside the
+    protected radius and inside the window the points were sent for. Every block is
+    checked before the first is dug and again just before it is. A block with lava, fire
+    or water beside it is never dug, so nothing pours into the step.
+  - **So a `go_to` now sends the protected points first,** as `collect` and `place` do,
+    and climbs only with points that landed in the last 10 s: an older set may lack a bed
+    or a place saved since. When they can't be sent (the bot can't be observed, too many
+    points are near, the sidecar errs), the trip still goes, and a face it meets is a
+    failed try, as before. The flee and retreat reflexes and `collect`'s walk never dig.
+  - It won't dig headroom with sand or gravel over it, which would fall on the bot, and it
+    counts kelp, seagrass and a waterlogged block as water. Sand or gravel that falls back
+    into the step is checked again before it is dug: another kind at once, the same kind
+    once 6 s pass with it unchanged, longer than any natural block takes with its tool.
+  - The window is the 40 blocks around where the points were sent from, so a trip
+    longer than that climbs only in its first part. Sending the points again partway is
+    later work, and so is pillaring out of a hole with no face to dig into (B1c).
+  - **On the box (2026-12-29, after the update, test world slot 4, peaceful, a stone
+    pickaxe and shovel given):** 4 trips of 60 blocks from spawn, one each way: **3 of 4
+    arrived**, against 1 of 4 before. The bot dug through 9 logs and some dirt on the
+    way. The fourth, north into a dark oak forest, ended `stuck` 37 blocks along, standing
+    on the canopy's leaves at y 75 with every way down a drop of more than 3. Getting down
+    from a canopy (dig the leaves under it, or step down a trunk) is the next walking fix.
+- **Built (the forest, 2026-12-29, tried on the box by pack push before the PR):**
+  - **Off a canopy:** a direct move that would walk off a drop of more than 3 digs the
+    leaf block holding it up (under its center, or under a corner of its body at an
+    edge) when the fall is at most 3 and lands on neither deep water nor, under any
+    column its body overlaps, a hazard, and drops a level (`descendPlan`). Same checks as
+    a climb, and it counts as one.
+  - **Leaves at head height** over open feet (under a low canopy) are a wall now: the
+    climb digs just that block and walks on with no jump.
+  - **Vines, glow lichen and hanging roots** are walked through, as ground cover is; a
+    dark oak forest hangs them in every gap, and the walk read them as walls.
+  - **Water 2 or more deep is never walked into** (nor a lake level with the shore): on
+    the box a swimmer jumping every step still sank in a lake and drowned. One already
+    swimming swims on, so it can reach the shore. Wading 1 deep stays.
+  - Vines being ground cover, `place` may set a block where one hangs, as a player can.
+  - **On the box, from spawn:** the three open-ground trips of 60 blocks still arrive.
+    The three into the dark oak forest north and west each get further, with dozens of
+    climbs on the way, but still end `stuck` or `timeout`: the bot climbs up vines it
+    walks into, and a 2×2 dark oak trunk turns it back and forth. Walking a dark forest
+    well (cut through a trunk, or route around the grove) is later work. Box trials after
+    a push must find the bot's name with `list`: a reload makes it `JB-Bot(2)`, so a
+    `tp JB-Bot` there quietly moves nobody.
+- **Built (pushing the pack without an update, 2026-12-29, owner's ask):** the bot's body
+  is the pack's scripts, so a change to it no longer waits on an Ops → Update.
+  `POST /api/debug/minecraft/bot/pack` sends new `scripts/*.js` to the sidecar, which
+  writes them into the loaded test world's installed bot pack and runs `reload`;
+  `{"reset": true}` puts the shipped ones back. Never the manifest (its modules and API
+  pins are the sidecar's), only where the bot is on (a `test` world), and every install
+  of the shipped pack (a start, a world load, an update) undoes it, so main always wins.
+  A box test of a pack change is then: push the branch's scripts, run the trials, and
+  merge the PR as usual. The brain, the tools and the backend still ship in an update.
+  - **On the box (2026-12-29):** a push of `bot_rules.js` and a reset each reloaded the
+    pack in under a second, and `pushed` showed the file's sha256 as sent.
+
+- **Built (B1b, 2026-12-28; run on the box 2026-12-29, below):**
   - **`smelt {item, count}`** takes an input (`raw_iron`) or an output (`iron_ingot`, read
     as the input the bot has most of). Our table: iron, gold and copper ores and raw metals
     to ingots, sand and red sand to glass, cobblestone to stone, logs to charcoal, and raw
@@ -561,6 +642,28 @@ What B0 found on the box shapes the body:
     into a fight, and the eat reflex waits for one to end. A reflex that can't start is
     quiet for 10 s, per kind: an eat with nothing to eat never mutes the flee or defend,
     and a quiet defend still leaves the retreat.
+  - **Arming, and the night it was for (2026-12-29).** A recorded goal on Test 42 ran
+    from dusk to dawn in the dark oak forest with no weapon. Every hit started a
+    retreat, the zombie followed, and the bot died three times. The model sent 9 verbs
+    that came back "busy with flee" or "busy with retreat", and it never crafted the
+    sword its primer asks for. So the pack now arms the bot itself:
+    - A bot with no sword or axe that crafts or places at a crafting table makes a wooden
+      sword from what it carries (`armIfBare`, `armPlan`: planks and a stick, else sticks
+      from planks, else planks from a log). The answer says `armed`.
+    - It never spends what that craft just made, so "craft planks, then a table" still
+      gets its table, and with a sword the defend reflex fights back.
+    - The backend holds a verb that comes back busy with a reflex. It waits up to 12 s,
+      reading `running` from fresh observes, and sends the verb once more, so the model
+      no longer spends a call on each.
+  - **A place the game took and didn't do.** The same goal's crafting table, aimed at
+    the block under a forest-floor spot, was used and never appeared.
+    - Where the spot holds ground cover, the pack now uses the item on the cover itself,
+      as a player does when clicking leaf litter, then on the block under it, then on the
+      bot's other sides.
+    - A failure says how many spots it `tried` and what was `under` the last one.
+    - Pushed to the box with `POST /bot/pack`, the table placed on the forest floor at
+      once. In the same test, the bot crafted planks and armed itself from the log it
+      had left over.
   - The debug verb route takes the three verbs (`DEBUG_ACCESS.md`), and the on-box steps
     are `MINECRAFT_HOME_TEST.md`, "The bot (B1b)".
   - **Guesses for the box to confirm:** that a furnace block answers
@@ -601,11 +704,42 @@ After B1b, since it builds on B1a's verbs (owner's direction, 2026-12-28).
 - **Done when** a 64-block tunnel with branches finishes on the box, and its ore list
   matches what was mined.
 
+**The first cut (shipped 2026-12-29).** `strip_mine {dir, down, length, branch_every,
+branch_len}` and the `bot_strip_mine` tool:
+- From the block the bot stands on, it digs a 2×2 spiral stair `down` blocks (at most 48),
+  then a 1×2 tunnel `length` blocks `dir`ward (at most 32), with 1×2 side branches of
+  `branch_len` (at most 4) to each side every `branch_every` blocks. Then it walks back up
+  the stair to where it began. The plan is pure (`bot_rules.js` `stripPlan`,
+  `stripHome`), and the pack digs it block by block.
+- Before each block, it checks the same things as a climb: the block is one a strip mine
+  digs (stone and its kinds, dirt, gravel, clay and ores; never sand, which falls, or
+  anything placed), no lava, fire or water is beside it, the block is inside the window
+  the protected points were sent for and not near a protected point, and the bot has a
+  tool that gets its drop. Before each step it checks the floor: a one-block gap (the
+  ground sloping away at the start) is filled once with a plain block the bot carries,
+  and a deeper drop or a cave ends the mine. Any of these, a full inventory or a stuck
+  step, ends the mine, and the bot walks home and says why. Gravel that falls back in is
+  dug again a few times. Running out of time ends the digging, not the walk home, which
+  has its own allowance. The stair starts at whichever corner of its 2×2 makes it end at
+  the front corner, so the tunnel never runs through a step.
+- It answers with what it broke and picked up, and every ore it dug or saw beside the
+  tunnel (at most 32), with coordinates.
+- **What it leaves for later:** torches, sealing a fluid face with cobblestone, swapping
+  pickaxes before one wears out, pillaring out of a hole, handing the haul over, and
+  tunnels past 32. A longer tunnel needs the protected set sent for its own bounding box,
+  not B1a's window around the bot; until then the caps keep every block in that window.
+- **On the box** (test world, by pack push): a mine 8 down with an 8-block tunnel and
+  branches finished and came home (53 blocks, 43 cobblestone). A mine 30 down with a
+  16-block tunnel and branches dug 132 blocks, found and dug a lapis vein at y 35 (25
+  lapis), and came home when its stone pickaxe wore out. Two earlier tries ended on
+  zombies in the dark oak forest at night, and the trial finished on peaceful. The
+  first try showed the start problem the floor fill and the stand-block check fix.
+
 ### B2 — The brain: a goal becomes one agent turn on Qwen4
 
 - **A `Minecraft_Bot` agent** (`agents.py`) whose only tools are the verbs (`bot_go`,
   `bot_collect`, `bot_craft`, `bot_smelt`, `bot_place`, `bot_attack`, `bot_eat`,
-  `bot_follow`, `bot_say`, `bot_stop`) and `bot_observe`. It has no notes, web, admin or
+  `bot_follow`, `bot_say`, `bot_stop`, since the first box goal `bot_respawn`, and since B1c `bot_strip_mine`) and `bot_observe`. It has no notes, web, admin or
   console tools, and reads no scopes (§2). It is kept out of the owner's chat agents (the
   engine-only set in `agents.py`, or a new one).
   Each tool is a `.tool` sidecar with a `toolSummary.ts` entry (the `test_tool_step_polish`
@@ -703,6 +837,34 @@ After B1b, since it builds on B1a's verbs (owner's direction, 2026-12-28).
     - `bot_attack` checks only the id's shape. The mob list stays the wrapper's and the
       pack's, which already refuse a mob off it.
 
+- **The first goal on the box (2026-12-29, test world slot 4, daylight, empty inventory,
+  `"alone": true`):** *"get 10 oak logs, make a crafting table and a wooden pickaxe."*
+  - **Run 1, at easy:** it collected 6 logs, made 12 planks, then wandered south-west
+    looking for more trees, was mobbed by zombies under the canopy and died. It had no
+    verb to respawn with, so it ended there (45 steps, 23 model calls, 237 s, 11,460
+    cost tokens) with a correct account of where it stopped.
+  - **Run 2, at peaceful:** it **finished**. It collected 10 logs over 6 trips (the trees
+    near spawn ran out, so it walked about 130 blocks), crafted planks, sticks and a
+    table, placed the table and crafted the pickaxe. 51 steps, 25 model calls, 379 s
+    (6.3 minutes), 13,116 cost tokens. That is inside the Done-when's 40 calls and 10
+    minutes.
+  - **Run 3, at normal, with `bot_respawn`:** it **finished** in 276 s (4.6 minutes), 57
+    steps, 29 model calls and 16,531 cost tokens, holding a wooden pickaxe, sticks, planks
+    and logs. That makes two of three runs inside the Done-when. Eleven seconds after it
+    ended, idle, a mob killed it (an enderman, a skeleton and a spider were within 13
+    blocks at daylight), so a finished goal should leave the bot somewhere safe; B2b's
+    home base is where that belongs.
+  - **What it changed:** a `bot_respawn` tool (the `respawn` verb, which B1a already had),
+    and two primer lines: respawn and go back for your drops, and craft a wooden sword
+    early where mobs are about. Prompt `agent-minecraft-bot-v2`.
+  - The box's CPU sensor read 97 to 98 °C throughout, at 4 % load, with the GPU at 35 to
+    56 °C. Another thread is looking at that reading; the bot made no difference to it.
+
+- **First on the box (2026-12-29):** the first goal ended `paused` in half a second,
+  because nobody but the bot was online, exactly as written. A goal the owner sends
+  through the debug route can now say `"alone": true` to play an empty test world. That
+  is a one-goal say-so with the same caps, not B2b's standing switch.
+
 ### B2b — Home base: a bot that lives in the world (owner, 2026-12-28)
 
 The owner's goal: *"survive, collect enough to make a bed and chests, put all the inventory
@@ -782,6 +944,146 @@ sleep in a bed at all.
   - the model made at most 20 calls over the run.
   - The numbers are written here.
 
+- **The box check before it starts (2026-12-30): a SimulatedPlayer can sleep.**
+  - On Test 42 at night, `interactWithBlock` on a bed the bot had placed put it to sleep at
+    once (`isSleeping` true within a second).
+  - With no real player on, the night passed within 5 s (`playersSleepingPercentage`
+    counts the bot alone).
+- **Built, step 1 (the home's verbs):**
+  - `sleep`, `deposit {items | "all_but_kit"}` and `withdraw {item, count}`.
+  - Each works only on a bed or chest within 4 blocks that the bot placed (on the record).
+  - The kit a deposit keeps is the best pickaxe, axe, shovel and sword, all food, and
+    torches. A full chest leaves the rest in the inventory and says what's `left`.
+  - A chest joined to another is refused, since the other half may be a player's, and
+    the bot never places a chest beside one. A withdraw moves the chest's own stack, so
+    enchantments, wear and contents come with it.
+  - `sleep` is refused with a hostile mob within 8 blocks. It answers `slept` only when
+    the night passed (the clock jumped further than the time in bed). Woken early, or
+    still in bed after 10 s with players up, it fails, and it gets out of bed first, as
+    it does on a `stop` or a reflex, so no walk starts from a bed. The eat reflex
+    never wakes it. It fails when the game won't let the bot lie down, by day.
+  - A bed's head half gets the same checks as the foot the bot clicks.
+  - `craft` gains the bed, shears and the iron tools. The bed takes any 3 wool, mixed
+    colors too, because the script crafts it, not the game's table; the bed is white.
+  - Known gap, older than this step: a block the bot placed stays on its record until
+    the bot itself breaks it. Broken by anything else and replaced by a player's chest
+    or furnace on the same spot, it would still count as the bot's. The home record
+    (step 2) checks this.
+- **The box check for step 2 (2026-12-30): a SimulatedPlayer can shear.** On Test 42,
+  `interactWithEntity` on a summoned sheep with shears in hand sheared it, and the bot
+  walked over 3 wool. With the verb itself, the game answered `true` and the shear came
+  back `sheared` with `count` 2, then 1.
+- **The night it was armed for (2026-12-30, Test 42, after B1b's arming shipped):** a
+  model goal to survive a night from dusk. It lived to dawn at full health with its
+  wooden sword in hand (the night before it died 3 times). It escaped a group of
+  zombies, a skeleton and a drowned up into the canopy, where its attacks couldn't reach
+  them (0 hits) and it couldn't climb back down. About 35,000 tokens over 9 minutes.
+  Walking down from a tree is a gap for the routine.
+- **Built, step 2 (the home and wool, in review):**
+  - `shear` takes no arguments: the nearest grown, unsheared sheep within 16 blocks that
+    no one named or tamed, and never one within 8 blocks of a protected point (a sheep
+    in a pen by a player's bed or saved place is theirs), so the route sends the points
+    first, as for `collect`. It walks to it and uses shears on it (never a hit). Only the
+    game answering yes counts as its shear. It then walks over the wool that fell, for
+    up to 3 s, never wool that already lay there, and answers `count`, the wool gained.
+    A sheep that wanders near a protected point while the bot walks after it is left.
+  - The home is derived, not stored: the bed the bot placed last in its dimension, and
+    its chests within 4 blocks of it. Every observation carries it as `home {bed,
+    chests}`, so the routine and the model read the same one, and a broken bed (off the
+    record) moves home to the one before or to none.
+  - The bot's own respawn point (`JB-Bot`'s, in the respawn records) is no longer sent as
+    a protected point, so its bed doesn't keep it away from its own home. Every other
+    player's point still is.
+  - The routine (step 3) is next.
+- **The iron pickaxe goal (2026-12-30, Test 42): it failed, and why.** A model goal to
+  mine iron and coal, smelt 3 ingots and craft an iron pickaxe ran its 17 minutes to the
+  verb cap with no iron, and the bot died 6 times. Two causes:
+  - `collect` takes only a block with a face open to the air, so the iron ore its
+    observation named a few blocks away, buried in stone, was out of reach ("no more
+    iron_ore in reach"). A strip mine reported ores beside its tunnel, then walked home,
+    and a `collect` of them failed the same way.
+  - The goal ran into the night. Each death left the bot an empty inventory (its drops lie
+    where it died), and bare-handed in the dark it died again within a minute. The
+    routine's dusk rule (home and sleep, or shelter) and its own-drops pickup are the fix.
+- **Built, step 2b (digging to a block, in review):** `mine_to {x, y, z}` digs to one block
+  the bot knows of, by strip mine's rules and with its body (the same per-block checks,
+  stops, deadline and way home). The plan stairs down or up a block a step along the
+  longer way across and tunnels the rest at the block's height. Steeper than a stair can
+  go, it spirals down first. Of the ways tried, the shortest that never digs out a floor
+  it stood on wins, so the way home is always there. It reaches up to 24 blocks across, 48
+  down and 8 up (a stair up no steeper than one a step). It breaks the block, steps into
+  its spot (picking up the drop), walks back, and answers `reached`. The model has it as
+  `bot_mine_to`, and the prompt (v5) says to use it for an ore buried in stone, and lists
+  the iron tools, bed and shears.
+  - They're debug verbs for now; the routine (step 3) is what will use them.
+- **Built, step 3 (the routine):** the standing work loop is ordinary backend
+  code (`jbrain/minecraft/routine.py`) with no model calls: each step it observes, picks one
+  verb by a fixed policy, sends it through the same checks as a debug verb, and learns from
+  the answer. By day it strip mines, each mine from its own site: parallel lanes north and
+  south of the home, 11 blocks apart and alternating east and west of it (a stair dug
+  beside another's digs out its floors, so mines never share a spot). It digs to the iron, coal, gold and diamond
+  ores a mine passes (up to three a mine, with `mine_to`), and goes home with a full pack.
+  From dusk it walks home, puts all but its kit in the chests and sleeps through the night,
+  waiting at home if a player is still up. It takes a pickaxe from a chest (the best first) or
+  crafts a stone one when its own breaks, respawns after a death, and stops (with why) when a verb fails
+  three times in a row, when it has no home, when it can't put things away (the chests full,
+  none, or out of reach), or when its hours run out, home with things put away. An ore past
+  `mine_to`'s reach from the mine's start is never a trip. The observation keeps the
+  bot's tools when it trims a long bag, so the loop never thinks its pickaxe gone.
+  The "work while nobody's on" switch is `alone`: off, it pauses while no player
+  is online. One routine at a time, never beside a goal. The debug API starts it for a
+  quarter hour to 24 hours (`/minecraft/bot/routine`).
+  - A backend restart (an Ops → Update's included) ends a running routine today, so it
+    is started again after one.
+  - First box trial (Test 42, 2026-12-30, a quarter hour, alone): the first mine broke 145
+    blocks and found four coal ores before its stone pickaxe wore out. The walk home then
+    fell into the mine's own stair, which opened between the start and the bed, and was
+    stuck three times, so the routine stopped. Each mine now stairs down up to 3 blocks
+    less, so the pack turns its stair square to the far side of the start from home. A
+    worn-out pickaxe with an empty chest and no sticks still stops it ("no pickaxe"),
+    which the first-day bootstrap is for.
+  - Second trial (same day, after the stair fix, on fresh ground away from the first
+    trial's holes): the first site was under a tree (a dark oak log in the way, so on to
+    the next), and the second mine broke 134 blocks before an ore that needs an iron
+    pickaxe stopped it. Then a creeper made the bot flee three times from its ore trips,
+    each counted as a failure, so the routine stopped. Now an interruption by a reflex
+    is waited out and never a failure, and the bot walks back to the mine's start before
+    the next ore trip. The go_to walker still can't climb out of a pit two blocks deep,
+    which a scarred test area showed: the next thing to design out.
+  - Third trial (same day, after that fix): the second trial's home had been wrecked by a
+    creeper and was swarming with mobs, so the bot got a fresh home. Its second mine went
+    down to y 19, where a zombie villager killed it. It came back at the world's spawn,
+    200 blocks from home, since a bed sets a respawn point only once slept in, and it
+    died twice more walking home at night. Now a bed the bot places sets its respawn
+    point beside the bed (`place` answers `spawn`), and four deaths in one run stop the
+    routine. Surviving mobs underground (armor, torches, fighting back in a tunnel) is
+    the gap these trials keep showing.
+  - Fourth trial (same day, after that fix): the bed it placed answered `spawn: true`.
+    Its first mine broke 249 blocks; home at dusk, it stood on the bed's far side, out of
+    reach of the chest beside the bed, so putting away failed and the routine stopped (as
+    it should for a chest out of reach). The observation's `home` now carries the newest
+    chest's spot (`chest`), and the routine walks to it before putting away or taking a
+    pickaxe. The trial also showed the bot's chunks may not load after a teleport with
+    no player near (blocks read as unloaded), which a ticking area around the test home
+    worked around. The cause, found on the box with a pushed debug script: the pack moved
+    its own ticking area by removing it and adding it again under the same name in one
+    tick, which the game refuses (the add answers a count of 0), so after any move far
+    enough the bot had none. The area now moves by adding the next under the other of
+    two names before removing the last, a refused add is tried again 100 ticks on, and a
+    spawn clears a last body's areas a tick before adding its own.
+  - Fifth trial (same day, with that area fix pushed): the bot's ground stayed loaded the
+    whole way down. Its first mine met a cave under the next spot; its second dug for
+    about four minutes, then a creeper made it flee down in the tunnel, and the walks back
+    and home (go_to, which can't climb a stair) were stuck three times, so the routine
+    stopped. Now a mine a reflex or a stop cuts short keeps its way out, the spots it
+    stood on back to its start (`way_out: true` on the answer, which also counts what it
+    broke), and the routine's first step after one is `leave_mine`, which walks that way
+    out from the spot on it nearest the bot, before any walk.
+  - Not built yet: the switch and timer kept on the world's slot record (so a restart
+    keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
+    tools, bed and chest from nothing); picking up its own drops after a death; and the
+    model planner (at most 6 an hour and 60 a day) for anything the policy can't do.
+
 ### B2c — Building: the model designs, code places (owner, 2026-12-28)
 
 The owner asked for a house and simple builds: *"plan out block structures for a house and
@@ -855,16 +1157,248 @@ picture needs B3, so until B3 lands the preview is the text layers alone.
     B2's caps);
   - the eval's numbers are written here.
 
-### B3 — Vision: does a picture help?
+### B3 — The camera: our own renderer, the bot's view, and time-lapses (owner, 2026-12-29)
 
-The bot has no camera, so the pictures are drawn from world data:
+Owner's ask: "a way to capture a picture every x seconds and record video of the bot's
+actions … a time lapse", rendered by our own engine ("let's try our own rendering
+engine"), and "allowing the llm to view a camera POV view if it wants".
 
-- **A map tile**: the existing map renderer (`mapping.py`) cropped to 64 blocks around the
-  bot, with the bot and mobs marked, attached to `bot_observe` when the model asks to look.
-- **A first-person sketch**: a coarse view rendered from the block data in front of the bot
-  (column heights and block colors from `blockcolors.py`). Built only if the map tile helps.
-- Tool results can already carry pictures (`ToolOutput.images`). **Measure** the B2 goals with and without pictures (success,
-  steps, tokens), keep pictures on only where they win, and write the numbers here.
+The server has no camera and Bedrock has no Linux client, so the box draws its own
+frames from block data the bot reads live. One renderer makes three things: a picture
+the model asks for, the frames of a goal's time-lapse, and a picture the owner asks for.
+
+**What the bot sends (pack and wrapper).**
+- A `look {ahead, side, up, down}` **op**. Like `observe`, it runs while a verb is
+  going and is never refused `busy`, so a time-lapse frame can be taken in the middle of
+  a long `collect`. It is not in `VERBS`. One look runs at a time; a second is refused.
+- It reads a box that leans toward the bot's facing: by default 32 ahead, 8 behind,
+  12 to each side, 6 down and 10 up (41 × 17 × 25, about 17,000 blocks); at most 48
+  ahead and 25,600 blocks. It reads at most 1,024 `getBlock`s a tick (about 17 ticks for
+  the default box, at most 25), so the server never stalls. An unloaded block or one past the build height counts as air.
+- Beside the box: the bot's position, facing and pitch, the time of day, and the mobs
+  and players in the box by kind and position only. **No name, name tag, chat or sign
+  text**: a sim test holds the entity list to that.
+- The box goes back y-major as a palette and one run string: a palette character (one
+  of the 57 printable ASCII characters that is not a base36 digit, `"` or `\`), then a
+  lowercase base36 length when over 1. At most 57 palette ids: past that the rarest go
+  out as `other` (a neutral color), and a view never fails for it. Each part is at most
+  `VIEW_PART_MAX` characters (`bot_rules.js`, 1,700 to start), at most 32 parts, or the
+  look is refused `too varied`. Estimated on synthetic terrain, the default box is 2 to
+  4 parts.
+- Parts are `{"ev":"view", id, part, of, …}` lines. They get their own strict pattern in
+  `bds.py` (the same full BDS prefix as `_BOT_LINE`) and their own bounded store,
+  `botverbs.Views`: a few views, a part cap, a byte cap and the results' TTL. It takes
+  parts only for an outstanding `look` id the wrapper issued. A view counts only once its
+  last part has arrived and every field checks out (palette ids, run lengths that fill
+  the box, coordinates in range). The `look` result line (`ev:"bot"`, `done`) follows
+  the last part.
+- View parts never fill the log: `_record` keeps them out of `_lines` (the debug
+  `/logs` ring), out of command replies and out of the printed container log, and keeps
+  a one-line stub instead (`[jbrain] view v… part 3/5, 1,700 chars`).
+- The wrapper adds each palette id's flat color from `blockcolors.color` (and `CLEAR`
+  for see-through blocks) to the view it serves on `GET /bot/view/{id}`. So the backend
+  needs no color table of its own.
+- **B3a's box check (answered 2026-12-29, by pack push in the test world):** a
+  4,700-character `console.log` line came through BDS's log whole, so 1,700 is well
+  inside what survives. Parts stay at 1,700 for now. The default box at the test world's
+  spawn (dark oak forest) was 40 palette ids and 3 parts, read and sent in under a
+  second, and the renderer drew it from those parts.
+
+**The renderer (backend, `jbrain/minecraft/render.py`).**
+- A vectorized numpy ray caster (DDA through the box's grid) and Pillow. It lights the
+  first solid face by its side (top, north/south, east/west) from the sky, darkens its
+  corners where blocks close them in (per-corner ambient occlusion, as the game's smooth
+  lighting), and adds the sun's or moon's light on faces turned to it that a shadow ray
+  finds open to the sky (`render.sun`, `render.shadowed`). Distance haze fades far blocks
+  toward the sky, so depth reads at a glance; no blur, which would hide far blocks from the
+  model. Fluids and glass are see-through with a tint. A ray that leaves the box draws sky
+  or fog, never a void.
+- Time of day tints the sky and lowers brightness to a floor of about 60%, never to
+  dark. The renderer has no torch light, and night work (B2b) must still show.
+- **POV camera:** from the bot's eyes, along its facing and pitch, 70° wide, 384 × 216.
+  **Chase camera:** behind and above the bot, looking at it, 640 × 360. Underground or
+  indoors it pulls in to the first open cell between the bot and its spot, and blocks
+  more than 2 over the bot's head between the camera and the bot are cut away. So a
+  strip mine's frames show the bot, not stone.
+- The bot is a simple box with a marker; mobs and players are small colored boxes.
+- It runs in the api with `asyncio.to_thread`, one render at a time, with a time cap.
+  Measured on synthetic boxes: POV 0.02–0.04 s, chase 0.26–0.30 s; textures may double
+  it. At a frame every 10 s that is under 5% of a core. The sidecar shares a 2 GB
+  container with BDS's tick and has no numpy, so it never renders.
+
+**Textures.**
+- Faces use Bedrock's own block textures where the box has them, and the view's flat
+  colors where it doesn't. Mojang publishes the textures in `Mojang/bedrock-samples`
+  under the Minecraft EULA, so they are **never committed to this repo**. Tests use
+  synthetic 16 × 16 PNGs, never Mojang's.
+- The sidecar (`deploy/minecraft/textures.py`) downloads one pinned `bedrock-samples`
+  tag's tarball (sha256-pinned, and large, so streamed with stdlib `tarfile`, never
+  unpacked whole) into its data volume, on its start when the pinned tag isn't kept (so a
+  new pin arrives with Ops → Update), beside the BDS install rather than in its way. It
+  keeps only `textures/blocks/` (color pictures, no PBR maps), `blocks.json` and
+  `terrain_texture.json`, as one zip of about 1.3 MB written in one rename once the whole
+  stream matched the pin, and serves it on `GET /bot/textures`.
+- The backend (`jbrain/minecraft/textures.py`) maps blocks to face textures (top, side,
+  bottom) with those two JSON files. It prefers a block's `carried_textures`, which come
+  already tinted, crops a flipbook's first frame (lava, magma), tints the gray grass,
+  leaves and vines that have no carried picture with the plains colors, as the wreck
+  spike's `prep_tex.py` does, and fills a leaf's see-through texels with its own color,
+  darker, since the camera draws every solid block as a cube. Water keeps the renderer's
+  see-through tint. The zip is cached through the storage abstraction (namespace
+  `minecraft-textures`, by its digest) and the atlas is built from it in memory, in about
+  0.2 s.
+- `GET /minecraft` reports `textures: ok|fetching|missing|failed`, and a debug route fetches
+  them again. A box without them still renders, in flat colors.
+
+**The model's view: `bot_look`.**
+- A tool that sends `look`, renders the POV and answers with the picture
+  (`ToolOutput.images`) and one line on what the view holds (blocks of note, mobs).
+  Qwen4 reads images natively. The tool shows nothing in the chat, so it needs no
+  data-only option.
+- A `.tool` sidecar, in `TOOL_VERBS` and the `minecraft_bot` profile, and in
+  `toolregistry.VISION_ONLY`, so a route without vision hides it rather than handing
+  back text alone.
+- **Cost.** On a llama.cpp-served Qwen4 the picture floor is 2,048 tokens
+  (`local_catalog.image_min_tokens`), and slot admission charges a flat 4,096 an image.
+  So through the LLM adapter (rule 1), `MINECRAFT_BOT_TASK` asks for a 256 floor where
+  the serving entry has one, as GrowBot does (`api/growbot_llm.py`), and the slot fit
+  charges at that floor (`openai_slot_fit.estimate_prompt_tokens(image_floor=…)`). That
+  is a new adapter field: `LlmImage` and `openai_compat` carry no floor today. On the
+  Gufo engine, which has no floor and rejects unknown fields, the field is left out and
+  the charge uses Gufo's own image counts. Either way a 384 × 216 look costs a few
+  hundred tokens; B3c measures it on the box and writes it here. Images stay in the append-only context until the goal's one compaction,
+  which drops them.
+- A look counts against the goal's 80 tool calls and has its own cap of 8 a goal. The
+  prompt says when a look helps (a build, a place it can't name, being lost) and when
+  the observation is enough.
+
+**Time-lapses.**
+- A goal can record. Every `every_s` seconds (default 10, 5 to 60) and after each verb,
+  a recorder takes a `look` and renders a chase frame, captioned with the time and the
+  verb running ("collect oak_log ×10"). It makes no model calls.
+- The recorder is its own asyncio task beside the goal's turn, since the bot's tools
+  block in `run_verb`'s long-poll. It shares one backend look lock with `bot_look` and
+  the debug look: a frame taken while a model look is running reuses that look. The
+  wrapper sends a `look` with `wait_s=0` (not `_bot_send`'s 1 s), so a frame never holds
+  the console lock.
+- At most 240 frames a goal. When the goal ends, a worker job stitches them into an MP4
+  at 4 frames a second, through a new `jbrain.media` helper: its input-protocol and
+  demuxer guards, an image2 input from a temp directory, `nice`, a time cap, and
+  `media.ffmpeg_available()` to skip cleanly. ffmpeg, numpy and Pillow are already in
+  the api image and `dev-setup.sh`.
+- Recording is on by default for debug-API goals and a toggle for others. B2b's "work
+  while nobody's on" timer records too, so the owner can watch the night's work in the
+  morning.
+
+**Storage.**
+- Frames and videos are blobs in their own storage namespace, `minecraft-media`
+  (`jbrain.minecraft.timelapse`), listed in a new `app.bot_media` table: run_id (→
+  `app.runs`, ON DELETE CASCADE), kind (`frame` or `video`), n, sha256, bytes, at. That is
+  migration 0428 (merged through `premerge-migrations.py`), owner RLS with an isolation
+  test (rule 3). A namespace rather than the attachment store, so no
+  `blob_refs.BLOB_REFERENCES` row: no other feature can name one of its digests, and a
+  delete asks only `app.bot_media` whether another row still holds it (identical frames
+  share a blob). Backups and exports leave the namespace out, as they do
+  `minecraft-textures`: the sweep turns it over, and a restore shows those goals without
+  their pictures.
+- The run log has no retention of its own, so B3 adds a sweep, run after each recorded
+  goal. It keeps the newest 30 recorded goals' media, under a 2 GB cap. Once a goal's
+  video is made it keeps 8 of its frames, evenly spread. The owner can delete a run's
+  media from the debug API.
+
+**Where the owner sees them.**
+- Debug routes (rule 10): `POST /api/debug/minecraft/bot/look` renders a picture now
+  (POV or chase); `GET …/bot/runs/{id}/video` and `…/frames/{n}`; the texture status and
+  fetch; media delete. Each gets a `DEBUG_ACCESS.md` row.
+- The PWA has no bot screen yet. Playing the video there goes through the GUI gate
+  (three mocks, `PROCESS.md`) or lands with B4's Bot card. Until then the debug routes
+  serve it. The textures switch
+  starts as a debug-set setting, then joins `MinecraftServerSettings`.
+
+**Limits:** test world only until B5, like every op of the bot pack. One look at a time.
+No player text in a view.
+
+**B3a's first cut (shipped).** The `look` op, the wrapper's `Views` store (parts kept off
+the log ring, the console replies and the printed log), `GET /bot/view/{id}` with flat
+colors, the renderer with both cameras (block edges drawn darker so flat colors read as
+blocks; the chase camera backs off at head height, then up, and cuts away whole blocks
+from the bot's feet up that stand between it and the bot), and
+`POST /api/debug/minecraft/bot/look`. The debug verb list also gains `strip_mine`, which
+B1c left out.
+
+**B3b, the textures (shipped).** The sidecar's fetch and `GET`/`POST /bot/textures`,
+the backend's atlas, textured faces in both cameras (the darker block edges stay for
+flat-colored blocks only), `GET`/`POST /api/debug/minecraft/bot/textures`, and the debug
+look's `textures` switch. Every block in the test world's spawn look (39, besides air)
+draws textured; `blocks.json` keys a few blocks by old names (`seaLantern`), which an
+alias table covers. Rendering costs the same with textures as without. Review folded in:
+the stream is bounded (bytes and a deadline) before the pin is checked, one fetch runs at
+a time, the backend caps the zip's JSON, unpacked size and picture count, Pillow decodes
+PNG and TGA only, a set that won't build draws flat (and isn't rebuilt on every look),
+looks stay textured during a refetch, and side faces read unmirrored.
+
+**B3c, `bot_look` (shipped).** The tool (no arguments; the POV from the bot's eyes,
+textured when the box keeps the set), its one line (notable blocks by id, nearby mobs
+and players by kind, never a name), the cap of 8 a goal on top of the 80 calls, the
+prompt's line on when a look helps (v4), and `bot_look` in `VISION_ONLY`. The line names
+what the look's box holds, seen or not (the box reaches behind and below the bot), and
+says so. The image-floor field is left out of this step. The router's in-process slot
+admission books every picture at its flat 4,096 tokens, on any engine, while the model's
+usage counts what a picture really cost. So the goal's one compaction (`BotCompaction`)
+comes early by 4,096 for each picture still in the context, so looks can't push the
+booked prompt past the 64k `MINECRAFT_BOT` cap before it; after it, which drops the
+pictures and is the goal's only one, a goal holds at most 3 more. A per-picture charge sized
+from the picture, for the engines that take a floor and for Gufo's own counts, is the
+proper fix and a later step. On the box (2026-12-29, Test 42), a goal told to look first
+did, described the spawn correctly from the picture (the tree ahead, the ore in the
+hollow, the base behind), and went on to its logs; the model step right after a look cost
+a few hundred tokens in the run log, so a 384 × 216 picture is far under the flat 4,096
+the router books for it.
+
+**B3c's follow-up: the look's data (owner, 2026-12-29: "when passing something like a
+image for look to the local model, make sure it also passes the actual blocks data
+structure").** `bot_look` answers with the picture and, beside it, the same look as data
+(`botbrain.view_data`): where the bot is and faces, the box read, each block id in it
+with its count and nearest three spots in world coordinates, and the mobs and players by
+kind and spot. The test world's spawn look is about 3,100 characters of it, some 1,000
+tokens.
+
+**B3d, the time-lapses (shipped).** The recorder (`timelapse.Recorder`, its own task
+beside the goal's turn: a chase frame at the start, every `every_s` and after each verb,
+captioned with the goal's clock and the verb running, skipped when the camera is busy, at
+most 240), the MP4 made when the goal ends (`media.frames_to_mp4`: an image2 input of
+numbered files in a temp directory, local files only, H.264 at 4 frames a second, `nice`,
+a five-minute cap; skipped cleanly without ffmpeg), the stills and the sweep, migration
+0428, and the debug routes. The video is made in the api right after the goal's run row
+closes, not in a worker job: it is a few seconds of one niced ffmpeg, and the frames are
+already there, in a task of its own so the goal reads as over (a new one may start) while
+it is made; a stopped goal keeps its frames only. A caption never carries what a player
+wrote (a gamertag, a saved place's name, a say's line). The rows go with their run when its
+chat is deleted or lapses, so the sweep also collects the namespace's files no row names
+once they are an hour old (`Media.collect_orphans`). Debug goals record by default
+(`record`, `every_s` 5 to 60).
+
+**B3e, the lighting (owner, 2026-12-29: "we have constant lighting in these screenshots
+... better lighting to give more depth").** Ambient occlusion, sun and moon shadows and
+stronger distance haze in the renderer (above). The sun crosses east to west with the day
+clock, a little to the south, and fades in and out at the horizon; the moon is dimmer.
+The bot and the mobs are never darkened by corners, so they stand out. A frame costs
+about a fifth more to draw (the chase about 1.4 s on the dev box at the test spawn).
+
+**Built in steps:** B3a the `look` op, the wrapper's view store and the renderer in flat
+colors, with the debug look route and the line-length check; B3b textures; B3c
+`bot_look` and the image floor; B3d recording, the video, `app.bot_media` and its sweep;
+B3e lighting.
+
+**Done when:**
+- the line-length check is answered and written here (done);
+- a goal on the box makes a time-lapse the owner can play;
+- a strip mine's time-lapse shows the bot, not stone;
+- a goal where the model calls `bot_look` answers with something only the picture
+  showed.
+
+Measure goals with and without `bot_look` (success, steps, tokens), and write the numbers
+here.
 
 ### B4 — Players and the owner's screen
 

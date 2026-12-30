@@ -15,8 +15,10 @@ import {
   api,
   libraryPreviewUrl,
 } from "../api/client";
-import { ChevronLeftIcon, GridIcon, SearchIcon } from "../components/icons";
+import { useBackLayer } from "../backLayers";
+import { ChevronLeftIcon, GridIcon, RefreshIcon, SearchIcon } from "../components/icons";
 import { ARM_MS } from "./FutureTasks";
+import { WidgetShareSheet } from "./WidgetShareSheet";
 import { Lightbox } from "./views/Lightbox";
 
 const ALL = "All";
@@ -224,6 +226,10 @@ export function LibraryDetailView({
   const [refreshing, setRefreshing] = useState(false);
   const [failed, setFailed] = useState("");
   const [zoom, setZoom] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  // The library is a launcher card of its own, so back from a widget's page goes to the list,
+  // not out of the card.
+  useBackLayer(onBack);
   useEffect(() => {
     let live = true;
     api.widgetLibraryItem(id).then(
@@ -316,13 +322,13 @@ export function LibraryDetailView({
               <span className="wl-age">{item.has_preview ? pictureAge(item) : ""}</span>
               <button
                 type="button"
-                className={`wg-chip${refreshing ? " spin" : ""}`}
+                className={`wg-chip${refreshing ? " wg-busy" : ""}`}
                 disabled={refreshing}
                 aria-busy={refreshing}
                 aria-label={refreshing ? `Refreshing ${item.title}` : `Refresh ${item.title}`}
                 onClick={() => void refresh()}
               >
-                <span aria-hidden="true">↻</span> {refreshing ? "Refreshing…" : "Refresh"}
+                <RefreshIcon size={15} /> {refreshing ? "Refreshing…" : "Refresh"}
               </button>
             </div>
             {failed && <RefreshFailed error={failed} />}
@@ -373,6 +379,16 @@ export function LibraryDetailView({
               Ask Dave to add it to a chat: “put the {item.title} widget here”.
             </p>
             <div className="wl-acts">
+              {item.domain === "general" && (
+                <button
+                  type="button"
+                  className="wl-btn"
+                  aria-label={`Share ${item.title}`}
+                  onClick={() => setSharing(true)}
+                >
+                  Share
+                </button>
+              )}
               <button
                 type="button"
                 className={`wl-btn danger${armed ? " armed" : ""}`}
@@ -384,8 +400,11 @@ export function LibraryDetailView({
               </button>
             </div>
             <p className="wl-fn">
-              Removing it from the library leaves the copies already in chats.
+              {item.domain === "general"
+                ? "Removing it from the library leaves the copies already in chats, and turns off its share links."
+                : `Removing it from the library leaves the copies already in chats. It was saved from a ${item.domain} chat, so it can't be shared outside the box.`}
             </p>
+            {sharing && <WidgetShareSheet item={item} onClose={() => setSharing(false)} />}
           </>
         )}
       </div>
@@ -416,7 +435,7 @@ export function WidgetLibraryPage({ onClose }: { onClose: () => void }): ReactNo
   return (
     <section className="runs-screen wl-page" aria-label="Widget library">
       <header className="runs-bar">
-        <button type="button" className="icon-btn" onClick={onClose} aria-label="Back to Tasks">
+        <button type="button" className="icon-btn" onClick={onClose} aria-label="Back">
           <ChevronLeftIcon size={22} />
         </button>
         <h2 className="runs-bar-title">Widget library</h2>

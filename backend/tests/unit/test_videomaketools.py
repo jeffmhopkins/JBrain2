@@ -14,7 +14,8 @@ import io
 import re
 import uuid
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -38,11 +39,13 @@ from jbrain.agent.videomaketools import (
     page_source,
     snapshot_times,
     video_watch,
+    without_placeholder_draft,
 )
 from jbrain.db.session import SessionContext
 from jbrain.models.video import VideoAssets, VideoDraft
-from jbrain.video import render
+from jbrain.video import puppets, render
 from jbrain.video.audio_data import jb_fx_reference
+from jbrain.video.puppet_store import StoredPuppet
 from jbrain.video.recipes import RecipeError, RecipePage
 from jbrain.video.render import VideoBusyError, VideoRenderService
 from jbrain.videorender import VideoRenderClient
@@ -204,7 +207,35 @@ class Rig:
         return started, status
 
 
-def _rig(*, url: str = "http://videorender", narrations: NarrationJobs | None = None) -> Rig:
+class FakePuppets:
+    """The owner's saved puppets, by id, as `PuppetRepo.get` hands them back."""
+
+    def __init__(self) -> None:
+        self.rows: dict[str, StoredPuppet] = {}
+        self.asked: list[str] = []
+
+    def add(self, name: str = "Captain Kelp") -> str:
+        key = str(uuid.uuid4())
+        tom = puppets.builtins()["tom"]
+        self.rows[key] = StoredPuppet(
+            puppet=replace(tom, key=key, name=name, locked=False),
+            prompt="a seaweed captain",
+            kept=False,
+            created_at=datetime.now(UTC),
+        )
+        return key
+
+    async def get(self, ctx: object, puppet_id: str) -> StoredPuppet | None:
+        self.asked.append(puppet_id)
+        return self.rows.get(puppet_id)
+
+
+def _rig(
+    *,
+    url: str = "http://videorender",
+    narrations: NarrationJobs | None = None,
+    saved: FakePuppets | None = None,
+) -> Rig:
     sidecar = Sidecar()
     blobs = MemBlobs()
     videos, assets, drafts, pad = FakeVideos(), Assets(), Drafts(), FakePad()
@@ -229,6 +260,7 @@ def _rig(*, url: str = "http://videorender", narrations: NarrationJobs | None = 
         videos=videos,  # type: ignore[arg-type]
         pad=pad,  # type: ignore[arg-type]
         narrations=narrations,
+        puppet_repo=saved or FakePuppets(),  # type: ignore[arg-type]
     )
     return Rig(tools, service, sidecar, videos, assets, drafts, blobs, pad)
 
@@ -237,9 +269,24 @@ def _rig(*, url: str = "http://videorender", narrations: NarrationJobs | None = 
 def recipe_calls(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     calls: list[dict[str, Any]] = []
 
-    def fake(recipe: str, params: dict, manifest: dict | None, *, width: int, height: int):
+    def fake(
+        recipe: str,
+        params: dict,
+        manifest: dict | None,
+        *,
+        width: int,
+        height: int,
+        cast: dict | None = None,
+    ):
         calls.append(
-            {"recipe": recipe, "params": params, "manifest": manifest, "size": (width, height)}
+            {
+                "recipe": recipe,
+                "params": params,
+                "manifest": manifest,
+                "size": (width, height),
+            }
+            # Only a call that named a saved puppet carries one, so the rest compare as before.
+            | ({"cast": cast} if cast else {})
         )
         if params.get("bad"):
             raise RecipeError("bad is not a slideshow option; use order or title.")
@@ -705,7 +752,34 @@ async def test_a_failed_render_says_why_and_what_next(recipe_calls: list) -> Non
     # A recipe's fix is new params, not a page to lint.
     assert "make_video recipe=slideshow again" in out
     assert "check_video" not in out and "use a recipe" not in out
-    assert isinstance(out, ToolOutput) and out.result_brief == "failed"
+    # A failed render is a failed step on the strip, though video_status itself worked.
+    assert isinstance(out, ToolOutput) and out.result_brief == "failed" and out.failed
+
+
+async def test_a_page_the_lint_refused_says_which_finding(recipe_calls: list) -> None:
+    # What the box's renderer said of every puppet page before jb_puppet.js was fixed.
+    said = (
+        "\u2717  Cannot render: 1 error(s), 1 warning(s). template_literal_selector:"
+        " querySelector uses a template literal variable (e.g. `${compId}`). Use a hardcoded"
+        " string instead. Run hyperframes lint for details.\n@hf-diagnostic {}"
+    )
+    rig = _rig()
+    rig.sidecar.scripts.append([{"state": "failed", "error": said}])
+    _, out = await rig.render({"recipe": "slideshow"})
+    assert (
+        "could not make this video: its lint refused the page. template_literal_selector:"
+        " querySelector uses a template literal variable" in out
+    )
+    assert "Run hyperframes lint" not in out and "@hf-diagnostic" not in out
+    assert "instead.." not in out
+
+
+def test_only_a_lint_refusal_is_named() -> None:
+    assert render.lint_refusal("chrome died") is None
+    assert render.lint_refusal("Cannot render: 1 error(s). ") is None
+    assert render.lint_refusal("Cannot render: 2 error(s). a: b.") == "a: b."
+    bare = 'Cannot render: 1 error(s). bad_rule: x\n@hf-diagnostic {"path": "/work/j/index.html"}'
+    assert render.lint_refusal(bare) == "bad_rule: x"
 
 
 @pytest.mark.parametrize(
@@ -834,8 +908,9 @@ def test_the_reference_names_every_helper_the_library_checks() -> None:
 def test_check_video_tool_text_stays_small() -> None:
     # The JBFX catalog moved to `reference=true` (2026-12-23): the tool text rides on every
     # turn of every chat, so it holds the page rules and the helper names only.
+    # v27 added `presenter` (one line, its options in make_video's text).
     tool = Path(videomaketools.__file__).parent / "tools" / "check_video.tool"
-    assert len(tool.read_bytes()) < 7_000
+    assert len(tool.read_bytes()) < 7_200
 
 
 async def test_editor_only_warnings_are_counted_in_one_line_not_listed() -> None:
@@ -869,6 +944,66 @@ async def test_edits_revise_the_draft_and_take_fresh_stills() -> None:
     assert draft.rounds == 1 and ">deux<" in rig.blobs.data[draft.html_sha256].decode()
     assert isinstance(out, ToolOutput) and len(out.images) == 4
     assert len(rig.sidecar.snapshot_calls) == 2
+
+
+async def test_a_presenter_joins_a_hand_written_draft() -> None:
+    rig = _rig()
+    await rig.call("check_video", {"html": PAGE})
+    (draft,) = rig.drafts.rows.values()
+    first = draft.html_sha256
+    none = await rig.call("check_video", {"draft_id": str(draft.id), "presenter": "tom"})
+    assert "voiceover lines" in none and "Nothing was changed." in none
+    assert draft.html_sha256 == first
+    voice = '<audio src="assets/n1.wav" data-audio-group="voiceover" data-start="1"'
+    voice += ' data-duration="3"></audio>'
+    voice += "<script>window.__timelines = {main: gsap.timeline({paused: true})};</script>"
+    out = await rig.call(
+        "check_video",
+        {
+            "draft_id": str(draft.id),
+            "edits": [{"find": ">two</div>", "replace": f">two</div>{voice}"}],
+            "presenter": {"puppet": "tom", "corner": "bottom_left"},
+        },
+    )
+    assert out.startswith(f"Draft {draft.id} stored.")
+    page = rig.blobs.data[draft.html_sha256].decode()
+    assert 'data-scene="presenter"' in page and "JBPuppet.mount(tl," in page
+    refused = await rig.call("check_video", {"html": PAGE, "presenter": "tom"})
+    assert "presenter goes with a draft_id" in refused
+
+
+async def test_a_saved_puppet_presents_by_its_id() -> None:
+    saved = FakePuppets()
+    kelp = saved.add()
+    rig = _rig(saved=saved)
+    voice = '<audio src="assets/n1.wav" data-audio-group="voiceover" data-start="1"'
+    voice += ' data-duration="3"></audio>'
+    voice += "<script>window.__timelines = {main: gsap.timeline({paused: true})};</script>"
+    await rig.call("check_video", {"html": PAGE.replace(">two</div>", f">two</div>{voice}")})
+    (draft,) = rig.drafts.rows.values()
+    gone = await rig.call(
+        "check_video", {"draft_id": str(draft.id), "presenter": str(uuid.uuid4())}
+    )
+    assert "no saved puppet" in gone and "Nothing was changed." in gone
+    out = await rig.call("check_video", {"draft_id": str(draft.id), "presenter": kelp})
+    assert out.startswith(f"Draft {draft.id} stored.")
+    page = rig.blobs.data[draft.html_sha256].decode()
+    assert 'data-text="Captain Kelp"' in page
+    # Tom and Scout, and words that are no id, are never looked up.
+    await rig.call("check_video", {"draft_id": str(draft.id), "presenter": "bob"})
+    assert saved.asked.count(kelp) == 1 and "bob" not in saved.asked
+
+
+async def test_a_recipe_gets_the_saved_puppets_it_names(recipe_calls: list) -> None:
+    saved = FakePuppets()
+    kelp = saved.add()
+    rig = _rig(saved=saved)
+    rig.assets.add({"pictures": [], "clips": [], "narration": [], "track": None})
+    await rig.call("check_video", {"recipe": "puppet", "params": {"puppet": kelp}})
+    await rig.call("make_video", {"recipe": "slideshow", "params": {"presenter": {"puppet": kelp}}})
+    await rig.call("make_video", {"recipe": "slideshow", "params": {"presenter": "tom"}})
+    assert [set(c.get("cast", ())) for c in recipe_calls] == [{kelp}, {kelp}, set()]
+    assert recipe_calls[0]["cast"][kelp].name == "Captain Kelp"
 
 
 async def test_a_find_must_occur_exactly_once_and_nothing_lands_otherwise() -> None:
@@ -1001,8 +1136,12 @@ async def test_check_video_failures_on_the_way_are_sentences() -> None:
     rig.sidecar.lint_status = 403
     assert "could not lint it" in await rig.call("check_video", {"html": PAGE})
     rig.sidecar.lint_status = 200
-    bad_at = await rig.call("check_video", {"html": PAGE, "at": [1]})
-    assert "at takes 3 to 8 times" in bad_at
+    # Too few times are topped up rather than refused, so the stills are still taken.
+    one_at = await rig.call("check_video", {"html": PAGE, "at": [1]})
+    assert "Stills at 1, 1.5, 4.5 s" in one_at
+    # A placeholder draft_id beside a new page is no draft_id, not a bad one.
+    placeholder = await rig.call("check_video", {"html": PAGE, "draft_id": "none"})
+    assert placeholder.startswith("Draft ") and "stored" in placeholder
     gone = rig.drafts.add("f" * 64)
     out = await rig.call(
         "check_video", {"draft_id": str(gone.id), "edits": [{"find": "a", "replace": "b"}]}
@@ -1193,9 +1332,34 @@ async def test_read_video_an_ambiguous_prefix_and_a_lost_page() -> None:
 def test_snapshot_times_default_and_clamp() -> None:
     assert snapshot_times({}, 8.0) == [1.0, 3.0, 5.0, 7.0]
     assert snapshot_times({"at": [-1, 4, 50]}, 10.0) == [0.0, 4.0, 9.95]
-    for bad in ([1, 2], list(range(9)), ["a", 1, 2], [True, 1, 2], "1,2,3"):
+    for bad in (["a", 1, 2], [True, 1, 2], "1,2,3"):
         with pytest.raises(ValueError):
             snapshot_times({"at": bad}, 10.0)
+
+
+def test_snapshot_times_fit_a_count_outside_three_to_eight() -> None:
+    # Twelve times thin to eight, keeping the first and the last.
+    twelve = [6, 40, 105, 175, 240, 300, 340, 420, 500, 580, 630, 655]
+    thinned = snapshot_times({"at": twelve}, 660.0)
+    assert len(thinned) == 8 and thinned[0] == 6.0 and thinned[-1] == 655.0
+    assert thinned == sorted(thinned) and set(thinned) <= {float(t) for t in twelve}
+    # One time keeps it, topped up from the default spread to three.
+    assert snapshot_times({"at": [505]}, 600.0) == [75.0, 225.0, 505.0]
+    # Times past the end fold onto one frame, and the stills come back in order.
+    folded = snapshot_times({"at": [30, 1, 29, 2, 28, 3, 27, 4, 26, 5, 25, 6]}, 10.0)
+    assert folded == [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 9.95]
+    assert snapshot_times({"at": [50, 60, 70]}, 10.0) == [1.25, 3.75, 9.95]
+    # A given time that is already one of the spread is not doubled.
+    assert snapshot_times({"at": [1, 3]}, 8.0) == [1.0, 3.0, 5.0]
+
+
+def test_a_placeholder_draft_id_reads_as_none() -> None:
+    assert without_placeholder_draft({"html": "pad:v.html", "draft_id": "none"}) == {
+        "html": "pad:v.html"
+    }
+    assert without_placeholder_draft({"draft_id": " Null "}) == {}
+    kept = {"draft_id": "6f1c2a9e"}
+    assert without_placeholder_draft(kept) is kept
 
 
 def test_edits_and_durations() -> None:

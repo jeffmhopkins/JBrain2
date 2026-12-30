@@ -1,6 +1,6 @@
 # Gufo only: retire the Standard and Pooled engines
 
-> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** W1✅ W2✅ W3◻️
+> **Status:** In progress · **Last verified:** 2026-12-30 · **Waves:** W1✅ W2✅ W3◻️
 
 The owner decided on 2026-12-21: "there's no point maintaining the other engines besides
 gufo. Let's go ahead and deprecate those now", and then, of the models: "We should only
@@ -15,14 +15,25 @@ dropped, not carried: each measured or tuned an engine that no longer exists.
 
 ## 1. What remains
 
-One on-box LLM engine, Gufo, with these models:
+One on-box LLM engine, Gufo, with one model:
 
 | Model | Served name |
 |---|---|
-| Qwen4-35B-A3B, Q4 weights + Q8 engram | `qwen4-35b-a3b-q8e-gufo` (jcode's default) |
-| Qwen4-35B-A3B, Q8 weights | `qwen4-35b-a3b-q8-gufo` |
-| Qwen3.8-Flash-Next, Q4 | `qwen3.8-flash-next-gufo` |
-| Qwen3.8-Flash-Next, Q4 + Q8 engram | `qwen3.8-flash-next-q8e-gufo` |
+| Qwen4-35B-A3B, Unsloth's v3.5 Q4 + Q8 engram | `qwen4-35b-a3b-v35-gufo` (jcode's default) |
+
+On 2026-12-30 the owner asked to "reduce engines and models all to our current": the box served
+the v3.5 build, so the older Qwen4 Q4 (`qwen4-35b-a3b-q8e-gufo`), the Q8 weights
+(`qwen4-35b-a3b-q8-gufo`) and both Flash-Next builds (`qwen3.8-flash-next-gufo`,
+`qwen3.8-flash-next-q8e-gufo`, neither installed) joined `RETIRED_IDS`. The next update prunes
+their weights, and every update, the no-change one included, removes each folder of Gufo's
+prompt cache whose model is not kept (`<gufo_cache>/prompt/<id>`, up to 32 GiB each;
+`retire_prompt_caches` in `deploy/local-models-sync.sh`).
+
+The engine's model choice, the install queues and residency still handle more than one Gufo
+entry. Their unit tests run against test-only entries (`backend/tests/alt_gufo.py`): a pair
+shaped like the retired Flash-Next builds, present in every backend test, and a Qwen4 copy that a
+test asks for (`alt_gufo_model`). The Gufo patches written for Flash-Next's shape
+(`deploy/patches/gufo/0006-flash-next-options.patch` among them) stay with the engine build.
 
 `qwen4-35b-a3b-q8e` stays in the catalog only as the hidden weights base that Gufo's Qwen4
 reads through `weights_from`. It cannot be selected or served. It is installed and kept only
@@ -53,7 +64,7 @@ Shipped in the PR that adds this plan.
 - `engine.SELECTABLE` holds Gufo alone. A stored engine setting naming a retired engine
   normalizes to `gufo`. The retired names stayed in `ENGINES` so old rows still parsed, until W2.
 - The catalog retires the four models in §2 (`RETIRED_IDS`, pruned on the next update).
-  jcode's default model is `qwen4-35b-a3b-q8e-gufo`.
+  jcode's default model was `qwen4-35b-a3b-q8e-gufo` (since 2026-12-30, `qwen4-35b-a3b-v35-gufo`).
 - Ops → Update removes leftover `local-llm` / `flash-next` containers and images
   (`local_engine_retire` in `deploy/local-engine.sh`). The supervisor refuses to start,
   restart, refresh or rebuild either retired service.

@@ -5,6 +5,7 @@
 
 import {
   type CSSProperties,
+  type ClipboardEvent,
   Fragment,
   type ReactNode,
   type PointerEvent as ReactPointerEvent,
@@ -19,6 +20,7 @@ import { ComposerRefRows } from "../agent/MessageMenu";
 import { attachmentKind } from "../agent/attachmentKind";
 import { type CompactOverride, compactLevels } from "../agent/compaction";
 import type { ComposerRef } from "../agent/messageRefs";
+import { isLargePaste, lineCount, pastedFile } from "../agent/pasteFile";
 import { asksBeforeSending } from "../agent/shelf";
 import type { AppointmentRef } from "../agent/types";
 import type { ContextUsage } from "../agent/useFullBrain";
@@ -32,13 +34,7 @@ import { usePublishHeight } from "../publishHeight";
 import { useDictation } from "../useDictation";
 import { BoxFade } from "./BoxFade";
 import { ContextSheet, fmtContext } from "./ContextSheet";
-import {
-  DictatePill,
-  DictationStrip,
-  keepsFocus,
-  micLook,
-  useHoldToDictate,
-} from "./DictationStrip";
+import { DictatePill, DictationStrip, keepsFocus, micLook, useHold } from "./DictationStrip";
 import { Sheet } from "./Sheet";
 import {
   BotIcon,
@@ -72,6 +68,25 @@ const LONG_PRESS_MS = 450;
 const LONG_PRESS_SLOP_PX = 10;
 // How long Stop stays inert after the box empties under the owner's finger.
 const STOP_SETTLE_MS = 1000;
+// Whether a hold on Send has put the mic beside it, kept per device so it stays put.
+const MIC_SHOWN_KEY = "jbrain.omniboxMicShown";
+
+function readMicShown(): boolean {
+  try {
+    return localStorage.getItem(MIC_SHOWN_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function saveMicShown(shown: boolean): void {
+  try {
+    if (shown) localStorage.setItem(MIC_SHOWN_KEY, "1");
+    else localStorage.removeItem(MIC_SHOWN_KEY);
+  } catch {
+    // A private window without storage just forgets it at reload.
+  }
+}
 
 // The composer-foot plan pill's labels, keyed by `plan_status`. The status is a flag
 // enum the theme colors (`.plan-pill.flag-*`) — never a model-sent color. The three
@@ -270,6 +285,8 @@ export function Omnibox({
   // about one chat only: another chat, or none, drops the question rather than shelving there.
   const [asking, setAsking] = useState<File[]>([]);
   const canShelve = onShelve !== undefined;
+  // A big paste held while the owner says how it goes: as a text file, or into the box.
+  const [pasting, setPasting] = useState<HeldPaste | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the chat and the shelf are the triggers
   useEffect(() => setAsking([]), [contextSessionId, canShelve]);
   // Remember the chosen destination per mode so flipping modes keeps it.
@@ -400,7 +417,18 @@ export function Omnibox({
     },
     onLive: showLiveWords,
   });
-  const hold = useHoldToDictate(dictation);
+  // Holding Send (or Stop) shows the mic beside it, or hides it, and never starts listening:
+  // the tap on the mic does that (owner, 2026-12-29). Hiding it while it listens turns it off,
+  // keeping the words so far in the box. Where the mic always shows, there is nothing to hold.
+  const [micShown, setMicShown] = useState(readMicShown);
+  const micLive = dictation.state !== "off" || dictation.opening;
+  const canHold = dictation.supported && !micAlways;
+  const hold = useHold(canHold, () => {
+    const hide = micShown || micLive;
+    if (hide && micLive) dictation.stop();
+    setMicShown(!hide);
+    saveMicShown(!hide);
+  });
 
   // Put the caret back after the phrase just placed: setting a textarea's value moves it to
   // the end, which would make the next phrase skip past the words after it.
@@ -566,6 +594,33 @@ export function Omnibox({
       settling.current = false;
       if (mountedRef.current && chatRef.current === chat) sendRef.current();
     });
+  }
+
+  function onPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
+    // Only where a message goes to jerv: a capture mode's paste is the note itself, and a
+    // note can't be saved with a file and no words. No paperclip (vision off, or a box that
+    // takes no files) means no chips either, so the paste just goes in as text there.
+    if (!conversing || !attachEnabled) return;
+    const pasted = event.clipboardData.getData("text/plain");
+    if (!isLargePaste(pasted)) return;
+    event.preventDefault();
+    const el = event.currentTarget;
+    setPasting({ text: pasted, at: textRef.current, s: el.selectionStart, e: el.selectionEnd });
+  }
+
+  function pasteAsText(held: HeldPaste) {
+    // Dictation can go on while the sheet is up, so the caret saved at the paste may no longer
+    // fit the box: live words make way as they do for a phrase (pasting inside them would see
+    // the paste thrown out with them), and a box that changed takes the caret where it is now.
+    const shown = liveIntact();
+    liveShown.current = null;
+    const base = shown ? shown.base : textRef.current;
+    const sel = shown
+      ? { s: shown.selStart, e: shown.selEnd }
+      : base === held.at
+        ? { s: held.s, e: held.e }
+        : selection();
+    setPlaced(base.slice(0, sel.s) + held.text + base.slice(sel.e), sel.s + held.text.length);
   }
 
   function stageFiles(list: FileList | null) {
@@ -814,8 +869,8 @@ export function Omnibox({
           <textarea
             ref={inputRef}
             className={`composer-input${queued ? " composer-queued" : ""}`}
-            // The CSS floor decides the empty height (two lines in the chat, one in the phone's
-            // sheet); the browser's default of two rows would otherwise outvote a lower one.
+            // The CSS floor decides the empty height (two lines, one on a short landscape
+            // screen); the browser's default of two rows would otherwise outvote a lower one.
             rows={1}
             // Held only once the keyboard is actually changing a word (an update), not on a
             // bare compositionstart: Gboard opens one just for a caret resting in a word,
@@ -828,6 +883,7 @@ export function Omnibox({
               setTimeout(() => flushHeld(), 0);
             }}
             onBlur={() => flushHeld()}
+            onPaste={onPaste}
             placeholder={
               composerRefs?.some((r) => r.kind === "fix")
                 ? "Fix it here, then send…"
@@ -983,7 +1039,7 @@ export function Omnibox({
                   <ClipIcon size={24} />
                 </button>
               )}
-              {dictation.state === "off" && micAlways && dictation.supported && (
+              {!micLive && (micAlways || micShown) && dictation.supported && (
                 <button
                   key="mic"
                   type="button"
@@ -997,19 +1053,24 @@ export function Omnibox({
                   <MicIcon size={22} />
                 </button>
               )}
-              {dictation.state !== "off" && (
-                // Once a hold has turned listening on, the mic sits beside Send as its
-                // switch: a tap pauses (the words so far stay put) and another resumes. Send
-                // keeps its spot, so a turn goes with one tap whether or not the mic is on.
+              {micLive && (
+                // Once listening, the mic sits beside Send as its switch: a tap pauses (the
+                // words so far stay put) and another resumes. Send keeps its spot, so a turn
+                // goes with one tap whether or not the mic is on. It shows listening from the
+                // tap, before the mic has opened, and a tap then calls the open off.
                 <button
                   key="mic"
                   type="button"
                   {...micLook(dictation)}
-                  aria-label={dictation.state === "paused" ? "Resume listening" : "Pause listening"}
-                  aria-pressed={dictation.state === "listening"}
+                  aria-label={
+                    dictation.state === "paused" && !dictation.opening
+                      ? "Resume listening"
+                      : "Pause listening"
+                  }
+                  aria-pressed={dictation.state === "listening" || dictation.opening}
                   {...keepsFocus}
                   onClick={() => {
-                    if (dictation.state === "paused") dictation.resume();
+                    if (dictation.state === "paused" && !dictation.opening) dictation.resume();
                     else dictation.pause();
                   }}
                 >
@@ -1019,8 +1080,8 @@ export function Omnibox({
               {showStop && (
                 // While a turn streams an empty box's send button becomes Stop — one tap
                 // aborts the run (the partial answer above stays put, settled as "Stopped").
-                // Held, it turns dictating on (or off) instead, so the next turn can be
-                // spoken while this one is still being written.
+                // Held, it shows (or hides) the mic instead, so the next turn can be spoken
+                // while this one is still being written.
                 <button
                   key="stop"
                   type="button"
@@ -1033,8 +1094,8 @@ export function Omnibox({
                 </button>
               )}
               {!showStop && (
-                // Held half a second, send latches dictation on, or off again, so it stays live on an
-                // empty box wherever the browser can dictate (aria-disabled says it has
+                // Held, send shows the mic beside it, or hides it again, so it stays live on
+                // an empty box wherever the browser can dictate (aria-disabled says it has
                 // nothing to send); a tap still only sends.
                 <button
                   key="send"
@@ -1044,7 +1105,7 @@ export function Omnibox({
                     sendMidTurn ? "Send to jerv now" : busy ? "Send when jerv finishes" : "Send"
                   }
                   aria-disabled={nothingToSend || undefined}
-                  disabled={(busy && nothingToSend) || (nothingToSend && !dictation.supported)}
+                  disabled={(busy && nothingToSend) || (nothingToSend && !canHold)}
                   {...hold.props(tapSend)}
                 >
                   <SendIcon size={24} />
@@ -1063,6 +1124,33 @@ export function Omnibox({
               e.target.value = "";
             }}
           />
+          {pasting &&
+            // Out of the composer's stacking context, like ShelveChoice below.
+            createPortal(
+              <PasteChoice
+                text={pasting.text}
+                onAttach={() => {
+                  const file = pastedFile(
+                    pasting.text,
+                    files.map((f) => f.name),
+                  );
+                  setFiles((prev) => [...prev, file]);
+                  setPasting(null);
+                  // The sheet took focus; give it back so the phone's keyboard stays up.
+                  inputRef.current?.focus();
+                }}
+                onPaste={() => {
+                  pasteAsText(pasting);
+                  setPasting(null);
+                  inputRef.current?.focus();
+                }}
+                onCancel={() => {
+                  setPasting(null);
+                  inputRef.current?.focus();
+                }}
+              />,
+              document.body,
+            )}
           {asking.length > 0 &&
             onShelve &&
             // Out of the composer's stacking context, so the sheet covers the whole screen.
@@ -1219,6 +1307,53 @@ function ContextMeter({
         {fmt(usage.used)}/{fmt(usage.window)} · {pct}%
       </span>
     </button>
+  );
+}
+
+/** A paste held for the big-paste question: its text, the box as it was then, and the selection
+ * it would have replaced. */
+interface HeldPaste {
+  text: string;
+  at: string;
+  s: number;
+  e: number;
+}
+
+/** A big paste: as a text file staged with the message (the default), or into the box as typed
+ * text. Either way jerv reads it this turn; the file keeps the box short and the bubble tidy. */
+function PasteChoice({
+  text,
+  onAttach,
+  onPaste,
+  onCancel,
+}: {
+  text: string;
+  onAttach: () => void;
+  onPaste: () => void;
+  onCancel: () => void;
+}) {
+  const lines = lineCount(text);
+  return (
+    <Sheet title="Attach this paste as a text file?" onClose={onCancel}>
+      <ul className="shelve-files">
+        <li>
+          {lines.toLocaleString()} {lines === 1 ? "line" : "lines"} · {text.length.toLocaleString()}{" "}
+          characters
+        </li>
+      </ul>
+      <p className="paste-note">
+        jerv reads it either way. As a file it rides with your message as a chip, and the box stays
+        short.
+      </p>
+      <div className="shelve-btns">
+        <button type="button" className="shelve-btn" onClick={onPaste}>
+          Paste as text
+        </button>
+        <button type="button" className="shelve-btn shelve-btn-go" onClick={onAttach}>
+          Attach as file
+        </button>
+      </div>
+    </Sheet>
   );
 }
 

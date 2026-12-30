@@ -308,8 +308,8 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
         // is ready the dictionaries answer, but only with Google's library loaded: the open engine
         // has no gesture code, and its batch-mode lookup dereferences a missing traversal and takes
         // the keyboard down.
-        val app = App.getApp()
-        val engine = app?.let { JBrainFutoSwipe.engine(it, it.prefs()) } ?: JBrainFutoSwipe.ENGINE_GOOGLE
+        val app = App.jbrain()
+        val engine = swipeEngine()
         val ours = engine != JBrainFutoSwipe.ENGINE_GOOGLE
         val suggestionResults = (when (engine) {
                 JBrainFutoSwipe.ENGINE_FUTO -> JBrainFutoSwipe.suggestions(app!!, wordComposer.composedDataSnapshot,
@@ -391,9 +391,25 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
             autocorrectCapitalization, false, inputStyle, sequenceNumber)
     }
 
+    /** JBrain Keyboard: the swipe engine a swipe goes to, logged when it changes, so the log says
+     * which one runs. It once read the app through App.getApp(), empty by the first swipe, and every
+     * swipe went to Google's library whatever was chosen, with nothing logged (2026-12-29). */
+    fun swipeEngine(): String {
+        val app = App.jbrain()
+        val engine = if (app == null) JBrainFutoSwipe.ENGINE_GOOGLE else JBrainFutoSwipe.engine(app, app.prefs())
+        if (engine != loggedEngine) {
+            loggedEngine = engine
+            if (app == null) Log.w(TAG, "no app yet, so swipes go to Google's library")
+            else Log.i(TAG, "swipe engine: $engine")
+        }
+        return engine
+    }
+
+    @Volatile private var loggedEngine: String? = null
+
     private fun offerEmoji(suggestions: MutableList<SuggestedWordInfo>, vararg words: String?) {
         if (!Settings.getValues().mSuggestEmojis) return
-        val app = App.getApp() ?: return
+        val app = App.jbrain() ?: return
         val locale = mDictionaryFacilitator.mainLocale
         val emoji = words.firstNotNullOfOrNull { word ->
             word?.let { JBrainEmoji.forWord(app, it, locale) }?.takeIf { it.isNotEmpty() }

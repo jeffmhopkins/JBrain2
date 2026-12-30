@@ -107,6 +107,13 @@ One always-on container serving the box's **speech I/O**:
   SHA-256; without them `/tag` answers 503 and `/tts/health` reports `tagger_available: false`.
   Its only caller is the GrowBot sidecar (`growbot/server/serve.py`), which turns the tags into
   words (`growbot/README.md`).
+- **Mouth cues (`POST :8801/mouth`).** **Rhubarb Lip Sync** (MIT, v1.14) reads a narration line's
+  WAV (the body) and its words (`?text=`) and answers `{"cues": [{start, end, value}, …]}`, each
+  value a mouth shape A-H or X (rest), for a talking puppet (`docs/plans/PUPPETS_PLAN.md`). About
+  0.6 s of CPU per second of speech, one clip at a time on two threads. The binary and its `res`
+  model are baked at `/opt/rhubarb` from the pinned release, checked by SHA-256; without them
+  `/mouth` answers 503 and narration is saved without cues. Its only caller is the video
+  narration (`backend/src/jbrain/video/narration.py`).
 - **Voiceprints (`POST :8801/voiceprint`).** **CAM++** (`voiceprint.py`; 3D-Speaker's
   `iic/speech_campplus_sv_en_voxceleb_16k`, Apache-2.0, 29.6 MB of ONNX on the same onnxruntime)
   turns a 16-bit WAV clip into `{"voiceprint": [512 floats, unit length], "seconds": s}`, so the

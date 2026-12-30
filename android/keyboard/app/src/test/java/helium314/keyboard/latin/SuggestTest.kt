@@ -2,6 +2,8 @@
 package helium314.keyboard.latin
 
 import androidx.core.content.edit
+import helium314.keyboard.latin.utils.JBrainFutoSwipe
+import helium314.keyboard.latin.utils.JniUtils
 import helium314.keyboard.ShadowBinaryDictionaryUtils
 import helium314.keyboard.ShadowInputMethodManager2
 import helium314.keyboard.ShadowLocaleManagerCompat
@@ -32,6 +34,7 @@ import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowLog
 import java.util.*
+import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -63,11 +66,18 @@ class SuggestTest {
             clear()
             putBoolean(Settings.PREF_CENTER_SUGGESTION_TEXT_TO_ENTER, false)
             putBoolean(Settings.PREF_SUGGEST_EMOJIS, false)
+            // Upstream's swipe cases are the dictionaries' answers, which only Google's engine gives.
+            putString(JBrainFutoSwipe.PREF_ENGINE, JBrainFutoSwipe.ENGINE_GOOGLE)
         }
+        JniUtils.sHaveGoogleGestureLib = true
         currentTypingLocale = Locale.ENGLISH
         tapTypingSuggestions = suggestionResults(emptyList())
         glideTypingSuggestions = suggestionResults(emptyList())
         nextWordSuggestions = suggestionResults(emptyList())
+    }
+
+    @AfterTest fun resetEngine() {
+        JniUtils.sHaveGoogleGestureLib = false
     }
 
     @Test fun `'on' to 'in' if 'in' was used before in this context`() {
@@ -292,6 +302,26 @@ class SuggestTest {
         // index 0 is not shown; 1 is the middle, 2 its left and 3 its right
         assertEquals(listOf("Lol", "Lol", "Lil", "😂", "🤣", "😆", "Look", "All"), results.suggestedWordInfoList.map { it.word })
         assert(!results.willAutoCorrect)
+    }
+
+    @Test fun `JBrain - every word gets its emoji, not only the first one typed`() {
+        // 2026-12-29: the list was read through App.getApp(), which hands the app out once, so
+        // on the phone no word after the first ever got an emoji.
+        latinIME.prefs().edit { clear() }
+        App.getApp()
+        tapTypingSuggestions = suggestionResults(listOf(suggestion("Lil", 1000), suggestion("Look", 935)))
+        repeat(2) {
+            assertEquals("😂", getSuggestedWords(false, "Lol", CapsMode.OFF).suggestedWordInfoList[3].word)
+        }
+    }
+
+    @Test fun `JBrain - every swipe goes to the chosen engine, not only the first`() {
+        // 2026-12-29: the engine was picked through App.getApp(), which JniUtils had already
+        // emptied, so every swipe on the phone went to Google's library whatever was chosen.
+        // CleverKeys': the test build packs its model, not FUTO's.
+        latinIME.prefs().edit { clear(); putString(JBrainFutoSwipe.PREF_ENGINE, JBrainFutoSwipe.ENGINE_CLEVERKEYS) }
+        App.getApp()
+        repeat(2) { assertEquals(JBrainFutoSwipe.ENGINE_CLEVERKEYS, suggest.swipeEngine()) }
     }
 
     @Test fun `JBrain - no emoji for a word that has none, or with emoji suggestions off`() {
