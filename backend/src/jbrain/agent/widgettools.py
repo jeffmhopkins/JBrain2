@@ -23,7 +23,7 @@ import json
 import re
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Final
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -530,6 +530,12 @@ class WidgetRunner:
         """Fetch the sources (their slots filled from `url_values`, always the owner's checked
         values for approved controls), hand the code its inputs and run it once. `keep_pad`
         False never writes the pad back, whatever the code changed."""
+        if widget.research is None and widget.library_id is not None:
+            # A widget added from the library reads its item's research, which the widget it
+            # was saved from keeps current; the copy itself books no helper.
+            carried = await self._repo.library_research(scoped, widget.library_id)
+            if carried is not None:
+                widget = replace(widget, research=carried[0], research_snapshot=carried[1])
         shelved = await self._shelf(widget, action, url_values, code_values)
         if isinstance(shelved, _Executed):
             return shelved
@@ -1337,13 +1343,6 @@ def build_widget_handlers(
                 " once it runs.",
                 result_brief="refused",
             )
-        if widget.research is not None:
-            # A copy would get the code but not the helper that fills its file (W3 brings it).
-            return ToolOutput(
-                f"{widget.name} has a research helper, and library copies don't carry one yet,"
-                " so it can't be saved to the library.",
-                result_brief="refused",
-            )
         title = check_title(arguments.get("title")) or widget.shown_title
         description = check_description(arguments.get("description"))
         topic = check_topic(arguments.get("topic"))
@@ -1366,6 +1365,11 @@ def build_widget_handlers(
             if widget.pad
             else ""
         )
+        if widget.research is not None:
+            left_out += (
+                " Its research helper stays in this chat; the copy reads the helper's newest"
+                " result, which this widget's runs keep current, and books no research itself."
+            )
         existing = await library.repo.named(scoped, domain, slug(title, widget.name))
         same = (
             f" The library already has {existing.title!r}; the card offers to replace it."

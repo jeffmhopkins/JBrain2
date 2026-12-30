@@ -137,7 +137,7 @@ def test_the_page_shows_the_item_hardened_and_counts_one_view(box: Box) -> None:
     assert body["title"] == ITEM.title
     assert body["has_picture"] is True
     # Nothing about how it is made reaches a visitor.
-    assert set(body) == {"title", "description", "has_picture", "drawn_at", "width"}
+    assert set(body) == {"title", "description", "has_picture", "drawn_at", "width", "research"}
     assert res.headers["referrer-policy"] == "no-referrer"
     assert res.headers["x-robots-tag"] == "noindex, nofollow"
     assert res.headers["cache-control"] == "no-store"

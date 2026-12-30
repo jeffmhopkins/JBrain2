@@ -1,6 +1,6 @@
 ---
 name: widget
-version: 15
+version: 16
 permission: web
 side_effecting: true
 # No `enum` on `action`: a flat object of many optional properties, like canvas.tool (an enum
@@ -266,15 +266,17 @@ the widget's schedule (web search, news, fetch; no pad, files or memory; 10 step
 then fills exactly the declared fields from the pages it read, each row citing one of them. The
 code reads `artifacts/<name>` as {"items": [...each row's fields and its source host...],
 "note", "hosts", "produced_at"}, and `meta.json` gains `research_at`, `stale` (older than
-max_age_h, or none yet) and `research_missing`: draw the rows when there, and say they are
+max_age_h, or none yet), `research_missing` and `research_stopped` (a library copy whose
+widget is gone): draw the rows when there, and say they are
 stale or missing when not. Give the widget a schedule, or it never researches; the owner can
 also tap Update now. Keep live numbers in sources: research is for words and judgments. In a
 health, finance or location chat the helper is `fixed`: no model searches; the box news-searches
 each query word for word and reads the top pages, so the queries are the only words that leave
 the box and must hold nothing private. An everyday widget may ask for `fixed` too. A box
 holds 8 widgets with helpers. A new or changed helper asks the owner like a new source. A widget
-with a helper can't go to the library yet, and its alert words carry only numbers, yes or no
-and its enum values.
+with a helper goes to the library with its newest result, which its runs keep current on every
+copy (the phone and share pages too); the helper itself stays with it. Its alert words carry
+only numbers, yes or no and its enum values.
 
 The box keeps a **widget library** every chat can add from. When a widget works and the owner
 may want it elsewhere, or asks to keep it, `widget library_save` it with a title, a one-line
