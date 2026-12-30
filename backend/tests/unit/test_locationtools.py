@@ -20,7 +20,7 @@ import pytest
 
 from jbrain.agent import pad_export
 from jbrain.agent.contracts import ProposalRef
-from jbrain.agent.locationtools import build_location_handlers
+from jbrain.agent.locationtools import _when, build_location_handlers
 from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.agent.proposals import ProposalSpec
 from jbrain.db.session import SessionContext
@@ -134,6 +134,7 @@ class FakeLocations:
         fixes: list[FixPoint] | None = None,
         places: list[PlaceGeofence] | None = None,
         dwells: list[Dwell] | None = None,
+        before: list[FixPoint] | None = None,
     ) -> None:
         self._latest = latest
         self._near = near
@@ -143,6 +144,8 @@ class FakeLocations:
         self._fixes = fixes or []
         self._places = places or []
         self._dwells = dwells or []
+        # The fixes before a history window, read by the look back for a stay's real start.
+        self._before = before or []
         self.nearby_calls: list[dict] = []
         self.latest_subjects: list[str] = []
         self.within_calls: list[dict] = []
@@ -161,6 +164,8 @@ class FakeLocations:
                 "limit": limit,
             }
         )
+        if len(self.within_calls) > 1 and until == self.within_calls[-2]["since"]:
+            return list(self._before)
         return list(self._fixes)
 
     async def places(self, ctx):  # noqa: ANN001
@@ -641,7 +646,7 @@ async def test_stops_say_where_the_window_cut_them_and_a_long_silence() -> None:
         "location_history"
     ]({"show": True, "hours": 3.1}, FULL_OWNER)
     assert "(already there when the window starts) (20 min): Home" in out
-    assert "(still there at the last fix) (2 h 30 min, no fixes for 2 h 30 min of it)" in out
+    assert "(still there at the last fix) (2 h 30 min, no fixes for 2 h 30 min of it, " in out
     assert isinstance(out, ToolOutput) and out.view is not None
     rows = out.view.data["stops"]
     assert rows[0]["from_window_start"] and rows[-1]["to_last_fix"]
@@ -660,6 +665,71 @@ async def test_a_stay_after_a_long_silence_is_not_told_as_already_there() -> Non
     assert isinstance(out, ToolOutput) and out.view is not None
     assert not out.view.data["stops"][0]["from_window_start"]
     assert out.view.data["stops_total"] == 1
+
+
+def _fixes_at(lat: float, *offsets_min: int) -> list[FixPoint]:
+    """Fixes at one spot, each `offsets_min` minutes from now (negative is the past)."""
+    return [
+        FixPoint(
+            captured_at=_NOW + timedelta(minutes=m),
+            latitude=lat,
+            longitude=-105.0,
+            accuracy_m=None,
+            battery_pct=None,
+        )
+        for m in offsets_min
+    ]
+
+
+async def test_a_stay_under_way_when_the_window_opens_keeps_its_real_arrival() -> None:
+    # Arrived 13 h ago, a few fixes, then the phone went quiet for 2 h. A 12-hour window's
+    # first fix is 11 h ago, which must not be told as the arrival: the stay looks back past
+    # the window and says when it really began, and when the silence was.
+    devices = FakeDevices(owner_subjects=["s-me"])
+    arrived = _fixes_at(41.0, -800, -795, -790) + _fixes_at(40.0, -780, -775, -770, -765)
+    window = _fixes_at(40.0, *range(-645, 0, 30), -1)
+    loc = FakeLocations(fixes=window, before=arrived, places=[_fence("Workshop")])
+    out = await _handlers(locations=loc, devices=devices)["location_history"](
+        {"show": True, "hours": 12}, FULL_OWNER
+    )
+    began = _when(_NOW - timedelta(minutes=780), None)
+    assert f"since {began} (began before the window; still there at the last fix)" in out
+    quiet_from = _when(_NOW - timedelta(minutes=765), None)
+    quiet_to = _when(_NOW - timedelta(minutes=645), None)
+    assert f"no fixes for 2 h of it, {quiet_from} to {quiet_to}): Workshop" in out
+    lookback = loc.within_calls[1]
+    assert lookback["until"] == loc.within_calls[0]["since"]
+    assert lookback["since"] == lookback["until"] - timedelta(hours=24)
+    assert isinstance(out, ToolOutput) and out.view is not None
+    assert out.view.data["stops"][0]["from_window_start"]
+
+
+async def test_a_stay_with_nothing_before_it_is_first_seen_not_arrived() -> None:
+    # Nothing in the look back either: the stay starts when the record does, so it is told as
+    # first seen, with how long the record was silent before it, never as an arrival.
+    devices = FakeDevices(owner_subjects=["s-me"])
+    loc = FakeLocations(fixes=_fixes_at(40.0, -600, -550, -500, -1), places=[_fence("Workshop")])
+    out = await _handlers(locations=loc, devices=devices)["location_history"](
+        {"hours": 12}, FULL_OWNER
+    )
+    seen = _when(_NOW - timedelta(minutes=600), None)
+    # About 26 h: the 24 h look back plus the 2 h of window before it (`_NOW` is import time).
+    assert f"first seen {seen}, maybe there earlier: no fixes in the " in out
+    assert "before it (still there at the last fix)" in out
+    assert f"since {seen}" not in out
+
+
+async def test_a_stay_that_ended_before_the_window_is_not_listed() -> None:
+    devices = FakeDevices(owner_subjects=["s-me"])
+    loc = FakeLocations(
+        fixes=_fixes_at(41.0, -300, -200, -1),
+        before=_fixes_at(40.0, -900, -880, -860),
+        places=[_fence("Workshop")],
+    )
+    out = await _handlers(locations=loc, devices=devices)["location_history"](
+        {"hours": 12}, FULL_OWNER
+    )
+    assert "Workshop" not in out and "Stops of 5 minutes or more (1)" in out
 
 
 async def test_a_stop_takes_the_closest_saved_place_holding_it() -> None:

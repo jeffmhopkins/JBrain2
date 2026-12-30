@@ -1224,8 +1224,7 @@ async def test_run_stream_emits_tool_call_and_result_around_dispatch() -> None:
     router, _ = stream_router_with(turns, stream_chunks=[["let me ", "check"], ["the answer"]])
     events = await collect(AgentLoop(router, registry_with(make_tool("search", search))))
     # `search` here surfaces no sources (a plain str), so the grounding corpus is
-    # empty; the substantive answer therefore tails with the neutral general-
-    # knowledge label after `done`.
+    # empty, but the answer followed a lookup, so no general-knowledge label tails it.
     assert events == [
         TextDelta(text="let me "),
         TextDelta(text="check"),
@@ -1236,7 +1235,6 @@ async def test_run_stream_emits_tool_call_and_result_around_dispatch() -> None:
         # The stretch after a tool round starts its own paragraph (`_ProseBreaks`).
         TextDelta(text="\n\nthe answer"),
         DoneEvent(stop_reason="end_turn"),
-        GeneralKnowledgeEvent(),
     ]
 
 
@@ -3698,3 +3696,37 @@ async def test_a_turn_that_reads_health_is_held_to_the_box(
         ]
         assert (seen[0].get("local_only") is True) is held, scopes
         assert ("slot_role" in seen[0]) is (slot is not None)
+
+
+async def test_an_answer_read_off_a_tool_is_not_labeled_general_knowledge() -> None:
+    # A figure read off the owner's location trail: the tool surfaced no note, so the corpus is
+    # empty, but the answer came from a lookup, and "from general knowledge" would tell the owner
+    # the opposite of where it came from.
+    turns = [
+        LlmTurn("", (ToolCall("c1", "search", {"q": "trail"}),), "tool_use", LlmUsage(1, 1)),
+        LlmTurn("You have been there 12 hours.", (), "end_turn", LlmUsage(1, 1)),
+    ]
+    router, _ = stream_router_with(turns)
+    events = await collect(AgentLoop(router, registry_with(make_tool("search", search))))
+    assert isinstance(events[-1], DoneEvent)
+    assert not any(isinstance(e, GeneralKnowledgeEvent) for e in events)
+
+
+async def test_a_buffered_answer_read_off_a_tool_is_not_labeled_general_knowledge() -> None:
+    router, _ = router_with(
+        [
+            LlmTurn("", (ToolCall("c1", "search", {"q": "trail"}),), "tool_use", LlmUsage(1, 1)),
+            LlmTurn("You have been there 12 hours.", (), "end_turn", LlmUsage(1, 1)),
+        ]
+    )
+    events = await collect_buffered(AgentLoop(router, registry_with(make_tool("search", search))))
+    assert any(isinstance(e, ToolResultEvent) and e.ok for e in events)
+    assert not any(isinstance(e, GeneralKnowledgeEvent) for e in events)
+
+
+async def test_a_buffered_answer_with_no_lookup_is_still_labeled_general_knowledge() -> None:
+    router, _ = router_with(
+        [LlmTurn("Jeff is a short form of Jeffrey.", (), "end_turn", LlmUsage(1, 1))]
+    )
+    events = await collect_buffered(AgentLoop(router, registry_with(make_tool("search", search))))
+    assert isinstance(events[-1], GeneralKnowledgeEvent)

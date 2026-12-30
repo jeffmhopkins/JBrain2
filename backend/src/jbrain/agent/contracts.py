@@ -686,7 +686,9 @@ class GeneralKnowledgeEvent(BaseModel):
     exclusive with the amber verdict (a turn that retrieved nothing can't be
     grounding-flagged; a turn that retrieved evidence is judged by the verifiers
     instead). The PWA renders a calm "from general knowledge — not your notes" chip.
-    A greeting / acknowledgment (no substantive claim) emits nothing. Ephemeral —
+    A greeting / acknowledgment (no substantive claim) emits nothing, and nor does a turn
+    where a tool answered: a location trail surfaces no note, yet its figures are the
+    owner's own data, not general knowledge. Ephemeral —
     never persisted (Loop 1 writes nothing)."""
 
     type: Literal["general_knowledge"] = "general_knowledge"

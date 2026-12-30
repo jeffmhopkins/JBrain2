@@ -247,8 +247,15 @@ class LocationService : Service() {
         if (!state.sharing.recording(now)) return stopListening()
         val accuracy = if (fix.hasAccuracy()) fix.accuracy.toInt() else null
         val wanted = policy.onFix(fix.latitude, fix.longitude, fix.time, (accuracy ?: 0).toDouble())
+        val still = listening == policy.stationaryParams
         if (wanted != listening) listen(wanted)
-        if (!FixGate.accept(accuracy, tuned.maxAccuracyM)) return
+        if (!FixGate.accept(accuracy, tuned.maxAccuracyM)) {
+            // Only while still, where one fix comes each heartbeat: a still phone that stores
+            // nothing for hours either got only fixes this gate drops, or got none at all, and
+            // without this line the two look the same from the box.
+            if (still) Trail.of(this).note("location.gated", "accuracy_m" to accuracy)
+            return
+        }
         val report = LocationReport(
             lat = fix.latitude,
             lon = fix.longitude,

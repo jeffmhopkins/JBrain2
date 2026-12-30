@@ -82,6 +82,9 @@ log = structlog.get_logger()
 _HISTORY_DEFAULT_HOURS = 24.0
 _HISTORY_MAX_HOURS = 31 * 24.0
 _HISTORY_FIX_LIMIT = 50_000
+# How far before a history window its stops look for their real start: a workday or a night,
+# the stays a phone that reports sparsely while still is most likely to be quiet through.
+_STOP_LOOKBACK = timedelta(hours=24)
 _QUERY_DEFAULT_HOURS = 24.0
 _QUERY_MAX_HOURS = 31 * 24.0
 _QUERY_DEFAULT_RADIUS_M = 150.0
@@ -515,12 +518,11 @@ def _town_name(stay: Stay, cities: "CityGeocoder | None") -> str:
     return "an unsaved spot"
 
 
-def _longest_quiet(stay: Stay, fixes: list[FixPoint]) -> float:
-    """The longest silence between the fixes inside a stay, in seconds."""
+def _longest_quiet(stay: Stay, fixes: list[FixPoint]) -> tuple[datetime, datetime] | None:
+    """The longest silence between the fixes inside a stay, as the fixes either side of it."""
     inside = [f.captured_at for f in fixes if stay.started_at <= f.captured_at <= stay.ended_at]
-    return max(
-        ((b - a).total_seconds() for a, b in zip(inside, inside[1:], strict=False)), default=0.0
-    )
+    pairs = list(zip(inside, inside[1:], strict=False))
+    return max(pairs, key=lambda p: p[1] - p[0], default=None)
 
 
 def _stay(seconds: float) -> str:
@@ -550,19 +552,42 @@ def _stop_row(stop: Stay, name: str, *, first: bool, last: bool) -> dict[str, An
 
 
 def _stop_line(
-    stop: Stay, name: str, tz: str | None, quiet: float, *, first: bool, last: bool
+    stop: Stay,
+    name: str,
+    tz: str | None,
+    quiet: tuple[datetime, datetime] | None,
+    *,
+    first: bool,
+    last: bool,
+    earlier: bool = False,
+    unseen: timedelta | None = None,
 ) -> str:
-    if first and last:
+    """One stop as the model reads it. `earlier` is a stay that began before the window, told
+    from its real arrival; `first` alone is one already under way at the earliest fix there
+    is, whose arrival is not on record. `unseen` is how long the record was silent before a stay
+    that opens it: its arrival may be anywhere in that silence, so it is never told as one."""
+    if earlier:
+        upto = "still there at the last fix" if last else f"until {_when(stop.ended_at, tz)}"
+        span = f"since {_when(stop.started_at, tz)} (began before the window; {upto})"
+    elif first and last:
         span = f"the whole window, {_when(stop.started_at, tz)} to {_when(stop.ended_at, tz)}"
     elif first:
         span = f"until {_when(stop.ended_at, tz)} (already there when the window starts)"
+    elif unseen is not None:
+        upto = "still there at the last fix" if last else f"until {_when(stop.ended_at, tz)}"
+        span = (
+            f"first seen {_when(stop.started_at, tz)}, maybe there earlier: no fixes in the"
+            f" {_stay(unseen.total_seconds())} before it ({upto})"
+        )
     elif last:
         span = f"since {_when(stop.started_at, tz)} (still there at the last fix)"
     else:
         span = f"{_when(stop.started_at, tz)} to {_when(stop.ended_at, tz)}"
     extra = ""
-    if quiet > _QUIET_TOLD_SECONDS:
-        extra = f", no fixes for {_stay(quiet)} of it"
+    if quiet is not None and (quiet[1] - quiet[0]).total_seconds() > _QUIET_TOLD_SECONDS:
+        # When, not only how long: a silence is checked against what the owner was doing.
+        gap = (quiet[1] - quiet[0]).total_seconds()
+        extra = f", no fixes for {_stay(gap)} of it, {_when(quiet[0], tz)} to {_when(quiet[1], tz)}"
     return f"- {span} ({_stay(stop.seconds)}{extra}): {name}"
 
 
@@ -577,9 +602,11 @@ def _stops_told(
     fixes: list[FixPoint],
     since: datetime,
     tz: str | None,
+    looked_from: datetime | None = None,
 ) -> tuple[str, list[dict[str, Any]]]:
     """The stops as prose (newest last) and as card rows. The model reads "an unsaved
-    spot" as a place it can't name, not as nowhere."""
+    spot" as a place it can't name, not as nowhere. `looked_from` is how far back `fixes`
+    were fetched, which can be before the window (`since`)."""
     if not named:
         return " No stops of 5 minutes or more.", []
     lines: list[str] = []
@@ -588,12 +615,20 @@ def _stops_told(
     good = usable(fixes) or fixes
     edges = (good[0].captured_at, good[-1].captured_at)
     for stop, name, from_map in named:
-        first = stop.started_at == edges[0] and edges[0] - since <= _EDGE_SLACK
+        at_edge = stop.started_at == edges[0]
+        # Began before the window, and not at the earliest fix fetched: its arrival is known.
+        earlier = stop.started_at < since and not at_edge
+        first = at_edge and edges[0] - since <= _EDGE_SLACK
+        unseen = edges[0] - (looked_from or since) if at_edge and not first else None
         last = stop.ended_at == edges[1]
         quiet = _longest_quiet(stop, fixes)
         prose, shown = _told_name(name, from_map)
-        lines.append(_stop_line(stop, prose, tz, quiet, first=first, last=last))
-        rows.append(_stop_row(stop, shown, first=first, last=last))
+        lines.append(
+            _stop_line(
+                stop, prose, tz, quiet, first=first, last=last, earlier=earlier, unseen=unseen
+            )
+        )
+        rows.append(_stop_row(stop, shown, first=first or earlier, last=last))
     head = f"\nStops of 5 minutes or more ({total}"
     head += f", the newest {len(named)} listed):" if total > len(named) else "):"
     return "\n".join([head, *lines]), rows
@@ -1031,10 +1066,24 @@ def build_location_handlers(
         data = trail_view_data(trail, timezone=ctx.timezone)
         summary = _format_trail_summary(label, data, ctx.timezone)
         if not trail.is_empty:
-            visits = name_stays(segment(fixes), await _stay_fences(locations, ctx))
-            stays = [v for v in visits if isinstance(v, Stay)]
+            # The stops are found over the fixes just before the window too, so a stay already
+            # under way when the window opens keeps its real arrival. Without them, a phone that
+            # went quiet at the place told its first fix in the window as the arrival: "since
+            # 07:40" for a stay that began at 05:46, which the model then reported as fact.
+            before = await locations.fixes_within(
+                ctx.session,
+                subject_id=sid,
+                since=since - _STOP_LOOKBACK,
+                until=since,
+                limit=_HISTORY_FIX_LIMIT,
+            )
+            seen = before + fixes
+            visits = name_stays(segment(seen), await _stay_fences(locations, ctx))
+            stays = [v for v in visits if isinstance(v, Stay) and v.ended_at >= since]
             named = await _name_stops(stays, cities, map_places, ctx.session)
-            told, data["stops"] = _stops_told(named, len(stays), fixes, since, ctx.timezone)
+            told, data["stops"] = _stops_told(
+                named, len(stays), seen, since, ctx.timezone, since - _STOP_LOOKBACK
+            )
             data["stops_total"] = len(stays)
             summary += told
         if trail.is_empty:

@@ -2186,6 +2186,9 @@ class AgentLoop:
         # makes an arithmetic turn critique-worthy at all (see `critique_worthy`).
         seen_texts: list[str] = [_user_text(conversation)]
         computed = False
+        # Whether any tool answered: an answer built on a lookup (a location trail, a
+        # calendar) is not "general knowledge" even when the tool surfaced no note.
+        looked_up = False
         # The live meter's mid-stream base: the EXACT prompt size we last knew — the prior
         # turn's persisted fill to start (context_seed), then each completed step's real input.
         # Seeding with a real number (never a char-count estimate) is what keeps the meter from
@@ -2401,6 +2404,7 @@ class AgentLoop:
                     general_knowledge_label,
                     seen_texts,
                     computed,
+                    looked_up=looked_up,
                 ):
                     yield ev
                 return
@@ -2586,6 +2590,7 @@ class AgentLoop:
                     general_knowledge_label,
                     seen_texts,
                     computed,
+                    looked_up=looked_up,
                 ):
                     yield ev
                 return
@@ -2599,6 +2604,7 @@ class AgentLoop:
                     general_knowledge_label,
                     seen_texts,
                     computed,
+                    looked_up=looked_up,
                 ):
                     yield ev
                 return
@@ -2612,6 +2618,7 @@ class AgentLoop:
                     general_knowledge_label,
                     seen_texts,
                     computed,
+                    looked_up=looked_up,
                 ):
                     yield ev
                 return
@@ -2682,6 +2689,7 @@ class AgentLoop:
                 if dispatched.model_result.videos:
                     videos[call.id] = tuple(dispatched.model_result.videos)
                 any_error = any_error or dispatched.result.is_error
+                looked_up = looked_up or not dispatched.result.is_error
                 surfaced_sources.extend(dispatched.sources)
                 surfaced_entities.extend(dispatched.entities)
                 seen_texts.append(dispatched.result.content or "")
@@ -2844,6 +2852,7 @@ class AgentLoop:
                     general_knowledge_label,
                     seen_texts,
                     computed,
+                    looked_up=looked_up,
                 ):
                     yield ev
                 return
@@ -2862,6 +2871,7 @@ class AgentLoop:
                     general_knowledge_label,
                     seen_texts,
                     computed,
+                    looked_up=looked_up,
                 ):
                     yield ev
                 return
@@ -2877,6 +2887,7 @@ class AgentLoop:
                     general_knowledge_label,
                     seen_texts,
                     computed,
+                    looked_up=looked_up,
                 ):
                     yield ev
                 return
@@ -2890,6 +2901,7 @@ class AgentLoop:
             general_knowledge_label,
             seen_texts,
             computed,
+            looked_up=looked_up,
         ):
             yield ev
 
@@ -2997,7 +3009,8 @@ class AgentLoop:
             # Only a knowledge-base agent gets the "from general knowledge — not your
             # notes" label; for a non-KB agent (jerv, teacher) there are no notes to
             # contrast with, so the provenance chip is meaningless and is suppressed.
-            if general_knowledge_label and has_substantive_claim(kept.answer):
+            looked_up = any(isinstance(ev, ToolResultEvent) and ev.ok for ev in kept.events)
+            if general_knowledge_label and not looked_up and has_substantive_claim(kept.answer):
                 yield GeneralKnowledgeEvent()
         elif (
             general_knowledge_label and not kept_verdict.passed and _buffered_critique_worthy(kept)
@@ -3273,6 +3286,7 @@ class AgentLoop:
         general_knowledge_label: bool = True,
         seen_texts: Sequence[str] = (),
         computed: bool = False,
+        looked_up: bool = False,
     ) -> AsyncIterator[ChatEvent]:
         """Close the stream: emit the terminal `DoneEvent`, then exactly one of two
         mutually-exclusive tail annotations (or nothing). The answer the user saw
@@ -3283,7 +3297,10 @@ class AgentLoop:
           corpus) with a checkable claim, so we surface calm provenance ("not your
           notes"). This is independent of `critique_worthy` (such a turn is never
           critique-worthy, but we still label it). A greeting / acknowledgment (no
-          substantive claim) is left silent. Suppressed entirely when
+          substantive claim) is left silent, and so is a turn where a tool answered
+          (`looked_up`): a figure read off the owner's location trail surfaces no note,
+          yet calling it general knowledge tells him the opposite of where it came from.
+          Suppressed entirely when
           `general_knowledge_label` is False — a non-KB agent (jerv, teacher) has no
           notes to contrast with, so the provenance chip would be meaningless.
         - **Retrieval + a critique-worthy turn whose claim failed grounding →** the
@@ -3323,7 +3340,11 @@ class AgentLoop:
             # *unverifiable*, not ungrounded: never an amber flag. But a substantive
             # answer here came purely from the model's own knowledge — label it, unless
             # the agent has no notes to contrast with (a non-KB agent: jerv, teacher).
-            if general_knowledge_label and has_substantive_claim("".join(answer_parts)):
+            if (
+                general_knowledge_label
+                and not looked_up
+                and has_substantive_claim("".join(answer_parts))
+            ):
                 yield GeneralKnowledgeEvent()
             return
         if not general_knowledge_label:
