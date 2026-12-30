@@ -157,9 +157,15 @@ out as noise, so he spoke 44% of a line at rest. Rhubarb laid vowels over pauses
 service now turns a cue that is mostly silence into a rest. Wide-grown patches carried each
 edit's redrawn beard and mustache, which boiled on every swap; patches now hug the lips. The
 backdrop is cut away so a painted puppet presents over a page's corner with the page around
-it: the face is painted on a plain backdrop of a color unlike the character's, the backdrop is
-filled from the top and sides, and the rig clips its pictures to the outline that leaves (no
-cut when what's left isn't a character's share of the picture). It is marked as a test until the owner has
+it. The painting is moved onto a flat green screen by its own edit (magenta for a mostly green
+character), so the screen never recolors the character. The screen is filled from the edges
+on a 256-px copy, and the outline that leaves is smoothed (a median drops notches, a mean
+rounds steps). Backdrop left inside it, beside a neck, is cut back out as even-odd holes, and
+the rig masks its pictures with that outline through a small blur, so the edge is soft. There
+is no cut when what's left isn't a character's share of the picture. Each edit is also looked
+over by the vision model against the face (owner, 2026-12-30: a mouth edit gave a clean-shaven
+man a mustache). One that changed more than its mouth or eyelids is painted once more with
+the next seed, and a mouth that still fails is left out. It is marked as a test until the owner has
 tried it. The first picture mode's few
 puppets (that morning, eyes drawn through a `<pattern>` the fence no longer keeps) are refused
 on read and drop from the list; they were test drafts, and painting again remakes them.
