@@ -901,7 +901,7 @@ button.chip-ask {
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  /* No fixed height: the box is sized by its content, floored at one line of
+  /* No fixed height: the box is sized by its content, floored at two lines of
      typing room (see .composer-input) and growing from there. */
   box-shadow: var(--shadow-card);
 }
@@ -1172,6 +1172,9 @@ button.chip-ask {
   min-height: calc(2 * 1.4em + 14px * var(--font-scale));
   max-height: 40dvh;
   overflow-y: auto;
+  /* BoxFade's fading copy has no scrollbar; a desktop's classic one would wrap the field's
+     text narrower than the copy's and land the fading words on the wrong lines. */
+  scrollbar-width: none;
   color: var(--text);
   font-size: var(--fs-composer);
   line-height: 1.4;
