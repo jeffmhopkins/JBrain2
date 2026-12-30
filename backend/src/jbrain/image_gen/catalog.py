@@ -459,7 +459,8 @@ CATALOG: tuple[ImageModel, ...] = (
         steps=0,
         recommended=False,
         note="A read-aloud voice engine to try beside Kokoro: nine Qwen3 voices, on the GPU or "
-        "the NPU, picked in Settings → Voice. Unloads after 10 idle minutes. Apache-2.0.",
+        "the NPU, picked in Settings → Voice. A GPU voice holds about 8 GB beside the chat "
+        "model until 10 idle minutes pass; an NPU voice leaves the GPU alone. Apache-2.0.",
         backend="gufo-tts",
     ),
 )

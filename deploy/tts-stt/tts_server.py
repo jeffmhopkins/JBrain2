@@ -269,9 +269,10 @@ QWEN_NPU_INFIX = "npu-"
 QWEN_SPEAKERS: tuple[str, ...] = (
     "ryan", "aiden", "vivian", "serena", "uncle_fu", "dylan", "eric", "ono_anna", "sohee",
 )
-# A cold start loads ~4.5 GB of weights (about 2 s measured upstream) before the first audio, and
-# a long chunk is ~60 s of speech at a little over real time on the NPU.
-QWEN_TIMEOUT_S = float(os.environ.get("BRAIN_QWEN_TTS_TIMEOUT_S", "120"))
+# Under the api's and the wall's 30 s read on /tts, with room for the Kokoro fallback: a render
+# that takes longer would reach the phone as a 503 and speak in its native voice instead. A cold
+# start loads ~4.5 GB (about 2 s upstream) and a capped chunk is about a minute of speech.
+QWEN_TIMEOUT_S = float(os.environ.get("BRAIN_QWEN_TTS_TIMEOUT_S", "20"))
 # How long a reachability answer stands, so Settings' voice list costs one probe, not one a call.
 _QWEN_PROBE_TTL_S = 30.0
 _qwen_probe: dict[str, float | bool] = {"at": 0.0, "up": False}
@@ -348,8 +349,8 @@ def _qwen_wav(
             data = resp.read()
         with wave.open(io.BytesIO(data), "rb") as w:
             sample_rate = w.getframerate()
-            phases["audio_s"] = round(w.getnframes() / sample_rate, 2)
-    except (OSError, ValueError, wave.Error, EOFError) as exc:
+            phases["audio_s"] = round(w.getnframes() / max(sample_rate, 1), 2)
+    except Exception as exc:  # noqa: BLE001 — a truncated body or a bad header is a fallback too
         detail = ""
         if isinstance(exc, urllib.error.HTTPError):
             detail = exc.read()[:300].decode("utf-8", "replace")
@@ -367,8 +368,7 @@ def _qwen_wav(
         mark = time.monotonic()
         data = _apply_fx(data, sample_rate, pit, cho, rob)
         phases["fx_ms"] = _ms_since(mark)
-    print(f"[tts] timing {QWEN_ID_PREFIX}{speaker} chars={len(text)} {_timing_header()}",
-          file=sys.stderr)
+    print(f"[tts] timing {model}/{speaker} chars={len(text)} {_timing_header()}", file=sys.stderr)
     lead = LEAD_MS if lead_ms is None else lead_ms
     trail = KOKORO_TRAIL_MS if trail_ms is None else trail_ms
     return _pad(data, lead, trail)
@@ -1058,7 +1058,8 @@ def tts_wav(
         wav = _qwen_wav(text, *qwen, lead_ms, trail_ms, pitch, chorus, robot)
         if wav is not None:
             return wav
-        _phases()["fallback"] = "kokoro"
+        _phases()["engine"] = "kokoro"
+        _phases()["fallback"] = voice
         print(f"[tts] {voice!r} unavailable, speaking with Kokoro's default voice", file=sys.stderr)
     return _kokoro_wav(
         text, _resolve_kokoro_voice(voice), lead_ms, speed, trail_ms, pitch, chorus, robot

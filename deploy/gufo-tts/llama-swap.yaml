@@ -3,7 +3,8 @@
 # threads, the GPU left to the LLM). llama-swap runs one at a time, so a voice on the other
 # device swaps it, in about two seconds. A 10 min idle ttl returns the ~8 GB when read-aloud goes
 # quiet; Gufo's server has no idle unload of its own.
-healthCheckTimeout: 300
+# A start that is not ready in a minute is failing; tts-stt has long since spoken with Kokoro.
+healthCheckTimeout: 60
 models:
   qwen3-tts:
     cmd: >

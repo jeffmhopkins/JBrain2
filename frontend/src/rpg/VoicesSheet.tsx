@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError, type RpgVoices, type RpgVoicesIn, api } from "../api/client";
 import { Sheet } from "../components/Sheet";
 import { PlayIcon } from "../components/icons";
-import { voiceLabel } from "../voices";
+import { isQwenVoice, voiceLabel } from "../voices";
 import { errorText } from "./bits";
 
 const SAVE_MS = 600;
@@ -128,7 +128,8 @@ export function VoicesSheet({ onClose }: { onClose: () => void }) {
       .catch((e: unknown) => setError(errorText(e)));
     api
       .brainVoices()
-      .then(setBox)
+      // Qwen3 voices stay read-aloud's for now (CharacterVoice says why).
+      .then((v) => setBox(v.filter((x) => !isQwenVoice(x))))
       .catch(() => setError("Couldn't reach the box's voices."));
   }, []);
 

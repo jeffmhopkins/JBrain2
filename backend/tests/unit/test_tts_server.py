@@ -9,6 +9,7 @@ trailing silence), and the engine-agnostic _speakable_text normalizer. Piper was
 Kokoro is the sole on-box engine, with the caller's device voice as the only fallback.
 """
 
+import http.client
 import importlib.util
 import io
 import json
@@ -1379,7 +1380,8 @@ def _fake_gufo_tts(
             return _FakeResp(b"OK")
         calls.append({"url": url, "body": json.loads(req.data), "timeout": timeout})
         if fail:
-            raise OSError("model failed to start")
+            # Not an OSError: llama-swap cutting the body short on a swap.
+            raise http.client.IncompleteRead(b"RIFF")
         return _FakeResp(_qwen_wav_bytes())
 
     monkeypatch.setattr(mod, "QWEN_TTS_URL", "http://gufo-tts:8080")
@@ -1431,7 +1433,8 @@ def test_a_failed_qwen_render_speaks_with_kokoro_instead(
     wav = kokoro_server.tts_wav("Hello there.", "qwen3-aiden")
     assert wav is not None and len(calls) == 1
     assert _FakeKokoro.last_create["voice"] == "af_heart"
-    assert "fallback=kokoro" in kokoro_server._timing_header()
+    header = kokoro_server._timing_header()
+    assert "engine=kokoro" in header and "fallback=qwen3-aiden" in header
 
 
 def test_an_unknown_qwen_speaker_never_reaches_the_service(
