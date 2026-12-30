@@ -10,6 +10,11 @@ It runs on every embed, not only when a rig is made, so a tightened list covers 
 The parser is the standard library's, after refusing any `<!` declaration and `<?` instruction:
 without a DOCTYPE there are no entities to expand, which is what makes it safe to parse.
 
+A painted puppet (picture mode, `puppet_picture`) is the same rig around two pictures: its
+face as the image model painted it, and the same face blinking. A picture enters only as an
+`<image>` whose href is a base64 JPEG or PNG `data:` URI whose bytes are checked to be that
+picture, never a URL, an SVG or anything that loads or runs, and a rig holds at most two.
+
 `with_presenter` puts a puppet on any recipe page as a corner presenter, its mouth driven by the
 narration lines the page plays: it reads each line's `<audio>` start from the page and its cues
 from the manifest, so it needs no help from the recipe that built the page.
@@ -19,6 +24,8 @@ Pure: no I/O beyond reading the built-in rigs shipped beside this file.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import html as htmllib
 import json
 import re
@@ -57,6 +64,7 @@ _ELEMENTS = frozenset(
         "text", "tspan", "title", "desc", "linearGradient", "radialGradient", "stop",
         "clipPath", "mask", "use", "filter", "feGaussianBlur", "feOffset", "feFlood",
         "feComposite", "feMerge", "feMergeNode", "feColorMatrix", "feBlend", "feDropShadow",
+        "image", "pattern",
     }
 )  # fmt: skip
 _TEXT_ELEMENTS = frozenset({"text", "tspan", "title", "desc"})
@@ -73,6 +81,7 @@ _ATTRS = frozenset(
         "font-style", "text-anchor", "dominant-baseline", "letter-spacing", "href",
         "stdDeviation", "in", "in2", "result", "dx", "dy", "flood-color", "flood-opacity",
         "operator", "k1", "k2", "k3", "k4", "mode", "values", "type", "style",
+        "patternUnits",
     }
 )  # fmt: skip
 # The only properties an inline `style` may set: paint and text, nothing that positions or
@@ -113,6 +122,18 @@ MAX_FILTERS = 8
 MAX_PRIMITIVES = 8
 MAX_FILTERED = 64
 MAX_USES = 64
+# A painted puppet's two pictures (its face and its blink), and what one may weigh decoded.
+MAX_PICTURES = 2
+MAX_PICTURE_BYTES = 60_000
+# A picture's own size, read from its header: a tiny PNG can declare 20000 x 20000 and cost
+# the browser gigabytes to decode. Painting makes 512.
+MAX_PICTURE_SIDE = 1024
+# Shapes filled from patterns, and a tile's least side: a pattern redraws its picture for
+# every shape and every tile, which is what barring a <use> of a picture was to stop.
+MAX_PATTERN_FILLS = 4
+MIN_PATTERN_TILE = 16.0
+_PICTURE = re.compile(r"^data:image/(jpeg|png);base64,([A-Za-z0-9+/]+={0,2})$")
+_MAGIC = {"jpeg": b"\xff\xd8\xff", "png": b"\x89PNG\r\n\x1a\n"}
 # A filter's region is its default (10% past the shape); a rig may not widen it.
 _FILTER_DROP = frozenset({"x", "y", "width", "height", "filterUnits", "primitiveUnits"})
 _FILTER_PRIMITIVES = frozenset(
@@ -304,6 +325,62 @@ def _value(name: str, value: str, refs: list[str]) -> str:
     return value
 
 
+def _picture(value: str | None) -> str | None:
+    """An `<image>` href: a base64 JPEG or PNG whose own bytes say it is one, else None and
+    the element is dropped, as every other unsafe element is. An SVG picture could carry
+    script, and a URL would load from outside the rig."""
+    m = _PICTURE.match((value or "").strip())
+    if m is None:
+        return None
+    if len(m.group(2)) > -(-MAX_PICTURE_BYTES // 3) * 4:
+        raise RigError(f"A picture in the rig is over {MAX_PICTURE_BYTES // 1000} KB.")
+    try:
+        data = base64.b64decode(m.group(2), validate=True)
+    except (binascii.Error, ValueError):
+        return None
+    if not data.startswith(_MAGIC[m.group(1)]):
+        return None
+    size = _png_size(data) if m.group(1) == "png" else _jpeg_size(data)
+    if size is None:
+        return None
+    if max(size) > MAX_PICTURE_SIDE or min(size) < 1:
+        raise RigError(f"A picture in the rig is over {MAX_PICTURE_SIDE} pixels a side.")
+    return f"data:image/{m.group(1)};base64,{m.group(2)}"
+
+
+def _png_size(data: bytes) -> tuple[int, int] | None:
+    if len(data) < 24 or data[12:16] != b"IHDR":
+        return None
+    return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+
+
+def _jpeg_size(data: bytes) -> tuple[int, int] | None:
+    """The first start-of-frame's height and width, walking the marker segments. A JPEG
+    whose segments don't lead to one is not a picture this rig keeps."""
+    i = 2
+    while i + 4 <= len(data):
+        if data[i] != 0xFF:
+            return None
+        marker = data[i + 1]
+        if marker == 0xFF:
+            i += 1
+            continue
+        if marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7:
+            i += 2
+            continue
+        length = int.from_bytes(data[i + 2 : i + 4], "big")
+        if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
+            if i + 9 > len(data):
+                return None
+            h = int.from_bytes(data[i + 5 : i + 7], "big")
+            w = int.from_bytes(data[i + 7 : i + 9], "big")
+            return w, h
+        if length < 2:
+            return None
+        i += 2 + length
+    return None
+
+
 def _style(value: str, refs: list[str]) -> str:
     kept: list[str] = []
     for decl in value.split(";"):
@@ -327,6 +404,10 @@ def _attrs(tag: str, raw: dict[str, str], refs: list[str], *, root: bool) -> dic
         if root and name != "viewBox":
             continue
         if tag == "filter" and name in _FILTER_DROP:
+            continue
+        if name == "href" and tag == "image":
+            # Checked to be a picture by _walk before the element was kept.
+            out[name] = _picture(value) or ""
             continue
         if name == "href":
             if tag != "use" or not value.startswith("#") or not _ID.match(value[1:]):
@@ -369,6 +450,8 @@ def _walk(el: ET.Element, depth: int, count: list[int]) -> _Node | None:
     tag = _local(el.tag)
     if tag not in _ELEMENTS:
         return None
+    if tag == "image" and _picture(el.attrib.get("href") or el.attrib.get(_XLINK)) is None:
+        return None
     count[0] += 1
     if count[0] > MAX_ELEMENTS:
         raise RigError(f"The rig has over {MAX_ELEMENTS} elements; simplify it.")
@@ -396,7 +479,7 @@ def _write(node: _Node, rename: dict[str, str] | None = None) -> str:
         if rename is not None:
             if name == "id":
                 value = rename[value]
-            elif name == "href":
+            elif name == "href" and value.startswith("#"):
                 value = "#" + rename[value[1:]]
             else:
                 value = _URL_REF.sub(lambda m: f"url(#{rename[m.group(1)]})", value)
@@ -443,6 +526,22 @@ def _ids(node: _Node, into: dict[str, list[str]], path: list[str]) -> None:
         _ids(child, into, [*path, ident or ""])
 
 
+def _fills_from_pattern(nodes: list[_Node], by_id: dict[str, _Node]) -> bool:
+    return any(by_id[r].tag == "pattern" for n in nodes for r in n.refs)
+
+
+def _check_tile(pattern: _Node) -> None:
+    if pattern.attrs.get("patternUnits") != "userSpaceOnUse":
+        raise RigError('A rig\'s pattern must set patternUnits="userSpaceOnUse".')
+    for side in ("width", "height"):
+        try:
+            got = float(pattern.attrs.get(side, "0"))
+        except ValueError:
+            got = 0.0
+        if got < MIN_PATTERN_TILE:
+            raise RigError(f"A pattern tile in the rig is under {MIN_PATTERN_TILE:g} a side.")
+
+
 def _check_cost(root: _Node, by_id: dict[str, _Node]) -> None:
     """What the rig costs to draw, not just to store. Every reference is drawn again where
     it is used: a <use> copy, a mask or clip path (each a whole drawing), a filter, so a
@@ -453,8 +552,23 @@ def _check_cost(root: _Node, by_id: dict[str, _Node]) -> None:
     if len(uses) > MAX_USES:
         raise RigError(f"The rig has over {MAX_USES} <use> copies; draw the parts instead.")
     for use in uses:
-        if any(n.tag == "use" for n in _nodes(by_id[use.attrs["href"][1:]])):
+        copied = _nodes(by_id[use.attrs["href"][1:]])
+        if any(n.tag == "use" for n in copied):
             raise RigError("A rig's <use> may not copy something that itself uses a copy.")
+        if any(n.tag == "image" for n in copied) or _fills_from_pattern(copied, by_id):
+            raise RigError("A rig's <use> may not copy a picture.")
+    if sum(1 for n in every if n.tag == "image") > MAX_PICTURES:
+        raise RigError(f"A rig holds at most {MAX_PICTURES} pictures.")
+    fills = sum(1 for n in every for r in n.refs if by_id[r].tag == "pattern")
+    if fills > MAX_PATTERN_FILLS:
+        raise RigError(f"A rig fills at most {MAX_PATTERN_FILLS} shapes from patterns.")
+    for n in every:
+        if n.tag == "pattern":
+            _check_tile(n)
+        # A mask or clip is drawn again for each shape that uses it, so a pattern fill in
+        # one would escape the fill count.
+        if n.tag in ("mask", "clipPath") and _fills_from_pattern(_nodes(n), by_id):
+            raise RigError("A rig's mask or clip path may not fill from a pattern.")
     filters = [n for n in every if n.tag == "filter"]
     if len(filters) > MAX_FILTERS:
         raise RigError(f"The rig has over {MAX_FILTERS} filters.")

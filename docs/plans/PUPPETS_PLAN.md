@@ -1,6 +1,6 @@
 # Talking puppets — build plan
 
-> **Status:** In progress · **Last verified:** 2026-12-30 (the drawing's thinking streams piece by piece) · **Waves:** P0✅ P1✅ P2🟡 P3✅ P4◻️
+> **Status:** In progress · **Last verified:** 2026-12-30 (picture mode paints a puppet with the image model) · **Waves:** P0✅ P1✅ P2🟡 P3✅ P4🟡
 
 The owner wants a character that speaks the owner's narration in the videos Jerv makes, and asked
 for a puppet look over a lifelike talking head (2026-12-29: "a puppet might be the best
@@ -128,10 +128,17 @@ task runs on the box's own models), so P2 measures the box's models it can load 
 across styles and reports to the owner before choosing a default. The pick is the
 `puppet.draw` task's model in LLM settings, not fixed in code.
 
-**Picture mode (P4, test feature).** For a richer, painted look, the box's image editor
-(FLUX.2 klein through `edit_image`) repaints a still of the puppet from the owner's words,
-and the helper draws the mouth and eyes live on top at the rig's anchors. It is marked as
-a test until the owner has tried it.
+**Picture mode (P4, test feature).** A Drawing / Picture switch beside Generate. Picture
+asks the box's image model (FLUX.2 klein) for the face from the owner's words, which also
+set the art style, then edits that face into the same face blinking. The difference of the
+two finds the eyes; a vision read on the face finds the mouth (with a guess from the eyes if
+it can't). The rig is the open face as a picture, each eye an ellipse filled from the blink
+picture's twin, and the usual live mouth on top, its line and fill colored from the fur
+around it so it stays locked to the face for every word. The sanitizer keeps an `<image>`
+only for a base64 JPEG or PNG whose bytes match, at most two, each under 60 KB, so the rig
+is still one self-contained SVG in the `rig` column (no blob). The language model can't
+redraw a painting, so a painted puppet has no change line; Try again paints anew. It is
+marked as a test until the owner has tried it.
 
 ## 4. Storage and tools
 
@@ -212,7 +219,7 @@ a test until the owner has tried it.
   token through `POST /api/debug/puppets/draw` (`debug-connect.sh puppet-draw`).
   The screen's **What should change?** line redraws the shown puppet from the owner's words
   through the same `start_from` path jerv's `generate_puppet` already had.
-- **P4 — picture mode.** The `edit_image` path as a test switch on the screen.
+- **P4 — picture mode.** 🟡 Built as a test switch on the screen (face, blink, locked live mouth); waits on the owner's try across styles.
 
 ## 6. Risks
 

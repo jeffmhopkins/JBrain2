@@ -388,3 +388,14 @@ async def test_keep_and_look_on_a_built_in_still_looks() -> None:
         {"puppet_id": "tom", "keep": True, "look": True}, replace(_ctx(), can_see_images=True)
     )
     assert isinstance(out, ToolOutput) and len(out.images) == 1
+
+
+async def test_a_painted_puppet_is_not_redrawn_as_a_drawing() -> None:
+    router = _Router(_answer())
+    tools, repo = _tools(router)
+    key = repo.add("Painted fox", kept=True)
+    repo.rows[key] = replace(
+        repo.rows[key], puppet=replace(repo.rows[key].puppet, rig="<svg><image/></svg>")
+    )
+    out = await tools["generate_puppet"]({"words": "greener", "start_from": key}, _ctx())
+    assert "painted" in out and "Nothing was drawn." in out and router.calls == []

@@ -285,6 +285,11 @@ def build_puppet_handlers(
                     " the puppets tool listed. Nothing was drawn."
                 )
             base = found if isinstance(found, puppets.Puppet) else found.puppet
+            if "<image" in base.rig:
+                return (
+                    f"{base.name} is painted, and a painting can't be redrawn as a drawing;"
+                    " draw a new puppet instead. Nothing was drawn."
+                )
         # Checked before the model spends minutes on a drawing that could not be saved.
         if await saved.count(ctx.session) >= puppet_store.MAX_PUPPETS:
             return PuppetLimit.sentence()
