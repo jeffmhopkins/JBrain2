@@ -389,6 +389,26 @@ async def _write(sql: str, params: dict[str, Any]) -> None:
         log.warning("model_calls.write_failed", exc_info=True)
 
 
+async def walled_before(ref: str) -> bool:
+    """Whether a call under `ref` ran walled within RETENTION: what that turn read is still in
+    the chat's context, so the chat's later turns are walled too. Fails closed."""
+    if _maker is None or not ref:
+        return False
+    try:
+        async with asyncio.timeout(_WRITE_TIMEOUT_SECONDS):
+            async with scoped_session(_maker, _CTX) as session:
+                found = await session.execute(
+                    text(
+                        "SELECT EXISTS (SELECT 1 FROM app.model_calls WHERE walled AND ref = :ref)"
+                    ),
+                    {"ref": ref},
+                )
+                return bool(found.scalar())
+    except Exception:  # noqa: BLE001 - a lookup that fails walls the turn, never breaks it
+        log.warning("model_calls.walled_lookup_failed", exc_info=True)
+        return True
+
+
 # The most pairs a call's trace keeps. Past it the trace keeps every other reading and only
 # takes every second one after (then every fourth...), so a long call stays evenly spaced at
 # a coarser step instead of thinning its start ever further than its end.

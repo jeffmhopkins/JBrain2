@@ -268,10 +268,10 @@ def _chat_of(ref: str) -> str:
 async def _firewalled(session: AsyncSession, chats: set[str]) -> bool:
     """Whether any of `chats`, or a chat above it, reads a firewalled domain.
 
-    Every chat reads `general`, so only the firewalled scopes count, and a chat with health
-    statistics or location access on. A helper's own session
-    reads nothing firewalled, but its brief was written by its parent, which may have, so
-    the parents up to the root count too. Fails closed: a chat named but not found here (a
+    Every chat reads `general`, so only the firewalled scopes count, a chat with health
+    statistics or location access on, and a chat an earlier walled turn spoke in. A helper's
+    own session reads nothing firewalled, but its brief was written by its parent, which may
+    have, so the parents up to the root count too. Fails closed: a chat named but not found here (a
     bad id, a row gone) is walled.
     """
     if not chats:
@@ -299,6 +299,16 @@ async def _firewalled(session: AsyncSession, chats: set[str]) -> bool:
         )
     ).all()
     if not set(ids) <= {r.id for r in found}:
+        return True
+    # A chat an earlier walled turn spoke in stays walled: what that turn read (a "just once"
+    # pass, a switch since turned off) is still in the chat's context.
+    spoke_walled = (
+        await session.execute(
+            text("SELECT EXISTS (SELECT 1 FROM app.model_calls WHERE walled AND ref = ANY(:refs))"),
+            {"refs": [f"chat:{r.id}" for r in found]},
+        )
+    ).scalar()
+    if spoke_walled:
         return True
     # A chat with health statistics or location on reads those domains through its tools,
     # whatever its scopes say.

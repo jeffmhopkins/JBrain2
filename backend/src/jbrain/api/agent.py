@@ -2980,8 +2980,14 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # Box vitals shows a walled turn's numbers, never what it was asked or its calls write,
     # live or kept: a chat that reads a firewalled domain (every chat reads `general`, so only
     # those count), or one let read health statistics or location this turn, whose rounds
-    # can say what those passes read.
-    walled = not SENSITIVE_SCOPES.isdisjoint(session.domain_scopes) or health_on or location_on
+    # can say what those passes read, or one an earlier walled turn spoke in: what it read
+    # (a "just once" pass, a switch since turned off) is still in this turn's context.
+    walled = (
+        not SENSITIVE_SCOPES.isdisjoint(session.domain_scopes)
+        or health_on
+        or location_on
+        or await model_calls.walled_before(f"chat:{session.id}")
+    )
     with model_calls.about(
         activity=model_calls.CHAT,
         kind="Chat",

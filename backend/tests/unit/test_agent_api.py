@@ -814,9 +814,18 @@ class _ScopeSpyClient(FakeLlmClient):
 
 
 def test_a_chat_turns_model_calls_list_under_its_chat(
-    client: TestClient, repo: FakeAuthRepo, sessions_store: FakeAgentSessions
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     login(client, repo)
+
+    async def never_walled(_ref: str) -> bool:
+        return False
+
+    # The app's record here has no database; one that fails walls the turn.
+    monkeypatch.setattr(model_calls, "walled_before", never_walled)
     sessions_store.add(
         AgentSessionInfo("sess-1", "Garden plans", "active", ("general",), (), NOW, NOW)
     )
@@ -868,6 +877,30 @@ def test_a_chat_let_read_health_or_location_keeps_its_words_off_box_vitals(
     )
     assert client.post("/api/chat", json={"session_id": "sess-1", "message": "hi"}).is_success
     # Its scopes read only `general`, but its passes read the firewalled domain.
+    assert [(scope.preview, scope.walled) for scope in spy.scopes] == [("", True)]
+
+
+def test_a_chat_an_earlier_walled_turn_spoke_in_stays_off_box_vitals(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("sess-1", "Walks", "active", ("general",), (), NOW, NOW))
+    asked: list[str] = []
+
+    async def walled_before(ref: str) -> bool:
+        asked.append(ref)
+        return True
+
+    monkeypatch.setattr(model_calls, "walled_before", walled_before)
+    spy = _ScopeSpyClient()
+    client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
+        {"local": spy}, {"agent.turn": ("local", "test-model")}
+    )
+    assert client.post("/api/chat", json={"session_id": "sess-1", "message": "hi"}).is_success
+    assert asked == ["chat:sess-1"]
     assert [(scope.preview, scope.walled) for scope in spy.scopes] == [("", True)]
 
 

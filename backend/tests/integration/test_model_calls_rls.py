@@ -1167,3 +1167,29 @@ async def test_an_intake_s_call_never_reaches_vitals_live(
             pass
     await _settled()
     assert await vitals_turns.call_shown(wired, OWNER, await _call_of(wired, run)) is False
+
+
+async def test_a_chat_a_walled_turn_spoke_in_stays_walled(wired: async_sessionmaker) -> None:
+    """A "just once" health pass is spent when claimed, so the chat's next turn runs unwalled,
+    but what the pass read is still in its context: that turn is walled as well."""
+    chat, first = await _chat_turn(wired, ["general"], walled=True)
+    assert await model_calls.walled_before(f"chat:{chat}") is True
+    assert await model_calls.walled_before(f"chat:{uuid.uuid4()}") is False
+    later = str(uuid.uuid4())
+    owner = await owner_ctx(wired)
+    async with scoped_session(wired, owner) as s:
+        await s.execute(
+            text(
+                "INSERT INTO app.runs (id, session_id, kind, status, stop_reason, step_count,"
+                " cost_tokens, prompt_version) VALUES (CAST(:id AS uuid), CAST(:sid AS uuid),"
+                " 'agent', 'running', NULL, 0, 0, 'v1')"
+            ),
+            {"id": later, "sid": chat},
+        )
+    with model_calls.about(kind="Chat", ref=f"chat:{chat}", turn=later):
+        async with model_calls.track(model_calls.ASSISTANT, "assistant turn", model="m"):
+            pass
+    await _settled()
+    assert _calls_alone(await vitals_turns.peek(wired, OWNER, later))
+    assert await vitals_turns.call_shown(wired, OWNER, await _call_of(wired, later)) is False
+    assert first != later

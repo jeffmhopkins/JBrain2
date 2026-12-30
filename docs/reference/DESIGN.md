@@ -672,7 +672,8 @@ fast it read and wrote.
   intake's, the row is not marked walled, and no chat it spoke for, or any chat above it, is
   firewalled (reads health, finance or location, or has health statistics or location on).
   A walled call says so on its row (`model_calls.walled`), and a turn's peek with any walled
-  call shows its numbers alone, never its transcript or live rounds. The call's **own page** shows the
+  call shows its numbers alone, never its transcript or live rounds; a chat a walled turn
+  spoke in stays walled, since what that turn read is still in its context. The call's **own page** shows the
   same words as a chat reply's **last four lines** instead, wrapped with its paragraph
   breaks, the newest line at the bottom pushing the oldest up under a fade, so the list's
   line tells what is active and the page is where it is read [decided, owner 2026-12-18:

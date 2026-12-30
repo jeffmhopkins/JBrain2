@@ -1196,3 +1196,13 @@ def test_a_hub_key_that_is_not_a_call_s_names_none() -> None:
     assert model_calls.call_of(model_calls.call_key("", call_id)) == ("", call_id)
     assert model_calls.call_of("call:t:not-an-id") is None
     assert model_calls.call_of("meal-1") is None
+
+
+async def test_a_walled_lookup_that_fails_walls_the_turn(monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(*_a: Any, **_k: Any) -> Any:
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(model_calls, "_maker", object())
+    monkeypatch.setattr(model_calls, "scoped_session", broken)
+    assert await model_calls.walled_before("chat:x") is True
+    assert await model_calls.walled_before("") is False
