@@ -27,6 +27,8 @@ function defaultDeviceLabel(): string {
   return `${browser} on ${platform}`;
 }
 
+const RETRY_MS = 5000;
+
 interface LoginScreenProps {
   onLogin: (principal: Principal) => void;
 }
@@ -36,20 +38,35 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
   const [deviceLabel, setDeviceLabel] = useState(defaultDeviceLabel);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  // The box takes the key only from home; null until it says. A failed check still shows the
-  // field, and the box refuses the key itself wherever it must.
+  // The box takes the key only from home; null until it says. The field shows only once the
+  // box has said yes: a page that can't reach the box can't sign in anyway, and offering the
+  // field there reads as the public site taking the key.
   const [here, setHere] = useState<SignInHere | null>(null);
+  const [unreachable, setUnreachable] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` is the trigger to ask again
   useEffect(() => {
     let live = true;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     api.signInHere().then(
-      (said) => live && setHere(said),
-      () => live && setHere({ allowed: true, seen: "" }),
+      (said) => {
+        if (!live) return;
+        setUnreachable(false);
+        setHere(said);
+      },
+      () => {
+        if (!live) return;
+        setUnreachable(true);
+        // The box comes back on its own after an update or restart; meet it there.
+        retry = setTimeout(() => setAttempt((n) => n + 1), RETRY_MS);
+      },
     );
     return () => {
       live = false;
+      clearTimeout(retry);
     };
-  }, []);
+  }, [attempt]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -81,7 +98,13 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
       <h1 className="wordmark login-wordmark">
         JBrain<i>.</i>
       </h1>
-      {here?.allowed === false ? (
+      {here === null ? (
+        unreachable ? (
+          <Unreachable onRetry={() => setAttempt((n) => n + 1)} />
+        ) : (
+          <p className="muted">Checking the connection…</p>
+        )
+      ) : here.allowed === false ? (
         <AwayFromHome seen={here.seen} />
       ) : (
         <form onSubmit={submit}>
@@ -114,6 +137,20 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
         </form>
       )}
     </main>
+  );
+}
+
+function Unreachable({ onRetry }: { onRetry: () => void }) {
+  return (
+    <>
+      <p role="alert">
+        Can't reach JBrain right now. It may be restarting or updating. This page tries again on its
+        own.
+      </p>
+      <button type="button" onClick={onRetry}>
+        Try again
+      </button>
+    </>
   );
 }
 

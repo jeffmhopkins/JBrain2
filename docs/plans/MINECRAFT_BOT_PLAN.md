@@ -995,6 +995,26 @@ sleep in a bed at all.
     a protected point, so its bed doesn't keep it away from its own home. Every other
     player's point still is.
   - The routine (step 3) is next.
+- **The iron pickaxe goal (2026-12-30, Test 42): it failed, and why.** A model goal to
+  mine iron and coal, smelt 3 ingots and craft an iron pickaxe ran its 17 minutes to the
+  verb cap with no iron, and the bot died 6 times. Two causes:
+  - `collect` takes only a block with a face open to the air, so the iron ore its
+    observation named a few blocks away, buried in stone, was out of reach ("no more
+    iron_ore in reach"). A strip mine reported ores beside its tunnel, then walked home,
+    and a `collect` of them failed the same way.
+  - The goal ran into the night. Each death left the bot an empty inventory (its drops lie
+    where it died), and bare-handed in the dark it died again within a minute. The
+    routine's dusk rule (home and sleep, or shelter) and its own-drops pickup are the fix.
+- **Built, step 2b (digging to a block, in review):** `mine_to {x, y, z}` digs to one block
+  the bot knows of, by strip mine's rules and with its body (the same per-block checks,
+  stops, deadline and way home). The plan stairs down or up a block a step along the
+  longer way across and tunnels the rest at the block's height. Steeper than a stair can
+  go, it spirals down first. Of the ways tried, the shortest that never digs out a floor
+  it stood on wins, so the way home is always there. It reaches up to 24 blocks across, 48
+  down and 8 up (a stair up no steeper than one a step). It breaks the block, steps into
+  its spot (picking up the drop), walks back, and answers `reached`. The model has it as
+  `bot_mine_to`, and the prompt (v5) says to use it for an ore buried in stone, and lists
+  the iron tools, bed and shears.
   - They're debug verbs for now; the routine (step 3) is what will use them. `shear`,
     the home record and the routine come next.
 

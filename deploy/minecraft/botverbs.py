@@ -49,6 +49,7 @@ VERBS = (
     "deposit",
     "withdraw",
     "shear",
+    "mine_to",
 )
 STATUSES = ("running", "done", "failed", "refused")
 FINAL = ("done", "failed", "refused")
@@ -199,6 +200,7 @@ _ARGS: dict[str, frozenset[str]] = {
     "look": frozenset(LOOK_RANGE),
     "deposit": frozenset({"items"}),
     "withdraw": frozenset({"item", "count"}),
+    "mine_to": frozenset({"x", "y", "z"}),
 }
 
 
@@ -265,6 +267,10 @@ def check_verb(verb: Any, args: Any) -> dict[str, Any]:
             "item": _item(args.get("item"), "item"),
             "count": _count(args.get("count")),
         }
+    if verb == "mine_to":
+        # A block: whole coordinates, as the pack's observations and ores name them.
+        to = point(args, "to")
+        return {"to": {k: math.floor(v) for k, v in to.items()}}
     return {}
 
 
@@ -517,6 +523,7 @@ _FIELDS: dict[str, Callable[[Any], Any]] = {
     "left": _tally,
     "skipped": _flag,
     "ores": _ores,
+    "reached": _flag,
 }
 
 
