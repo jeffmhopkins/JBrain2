@@ -199,3 +199,33 @@ def test_what_the_code_reads_and_when_it_is_stale() -> None:
     assert failed["run_id"] == "r2" and len(failed["error"]) == 200
     assert wr.tried_at(failed) == NOW + timedelta(hours=1)
     assert wr.failed_snapshot(None, now=NOW, run_id=None, error="e")["items"] == []
+
+
+@pytest.mark.parametrize(
+    "dirty",
+    [
+        "see evil\u3002com now",
+        "see \uff45\uff56\uff49\uff4c\uff0e\uff43\uff4f\uff4d now",
+        "see //evil.com now",
+        "see mailto:me@evil.com now",
+        "see me@evil.com now",
+        "see javascript:alert(1) now",
+        "see b\u00fccher.de now",
+    ],
+)
+def test_cleaning_drops_every_spelling_of_a_site(dirty: str) -> None:
+    assert wr.clean(dirty, 100) == "see now"
+
+
+def test_a_block_naming_a_site_is_refused() -> None:
+    with pytest.raises(ResearchError, match="no site"):
+        wr.parse({**BLOCK, "brief": "Read evil.com for the outlook"}, domain="general")
+    with pytest.raises(ResearchError, match="no site"):
+        wr.parse({**BLOCK, "queries": ["site:evil.com nvda"]}, domain="general")
+
+
+def test_a_helped_widgets_push_slots_take_only_numbers_yes_no_and_its_enum() -> None:
+    block = spec()
+    assert wr.push_safe(block, "3.5%") and wr.push_safe(block, "true")
+    assert wr.push_safe(block, "up") and not wr.push_safe(block, "Call 555 now")
+    assert wr.push_safe(None, "anything at all")

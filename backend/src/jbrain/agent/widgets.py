@@ -715,6 +715,14 @@ def _clear_ask(row: ChatWidget) -> None:
     row.proposed_research = None
 
 
+def _set_research(row: ChatWidget, research: dict[str, Any] | None) -> None:
+    """A new block drops the old one's result: its rows, keyed by the old fields, would read as
+    current under the new name until the helper runs again."""
+    if (row.research or None) != research:
+        row.research_snapshot = None
+    row.research = research
+
+
 def change_of(widget: Widget) -> str:
     """What an open ask was about, in the approval card's words (`widgettools.approval_view`)."""
     if not widget.approved:
@@ -986,7 +994,7 @@ class WidgetRepo:
                 row.files = kept_files
                 row.code_by_owner = True
                 row.alert_template, row.alert_hold = alert_template, alert_hold
-                row.research = research
+                _set_research(row, research)
                 _clear_ask(row)
                 outcome = "saved"
             elif row.approved_at is not None:
@@ -1006,7 +1014,7 @@ class WidgetRepo:
                 row.files = kept_files
                 row.code_by_owner = outright
                 row.alert_template, row.alert_hold = alert_template, alert_hold
-                row.research = research
+                _set_research(row, research)
                 row.proposed_research = None
                 row.proposed_sources = row.proposed_code = row.proposed_controls = None
                 row.proposed_pad = row.proposed_alert_template = row.proposed_alert_hold = None
@@ -1137,7 +1145,7 @@ class WidgetRepo:
                 if row.proposed_files is not None:
                     row.files = row.proposed_files
                 if row.proposed_research is not None:
-                    row.research = row.proposed_research.get("research")
+                    _set_research(row, row.proposed_research.get("research"))
             _clear_ask(row)
             row.approved_at, row.approved_by, row.updated_at = now, "owner_card", now
             _note_answer(session, row, "allowed", change, now)
@@ -1330,7 +1338,11 @@ class WidgetRepo:
         query = (
             select(func.count())
             .select_from(ChatWidget)
-            .where((ChatWidget.research.is_not(None)) | (ChatWidget.proposed_research.is_not(None)))
+            .where(
+                ChatWidget.research.is_not(None)
+                # An ask carries `{"research": null}` when it sets no block: not a helper.
+                | (func.jsonb_typeof(ChatWidget.proposed_research["research"]) == "object")
+            )
         )
         if besides is not None:
             query = query.where(ChatWidget.id != uuid.UUID(besides))

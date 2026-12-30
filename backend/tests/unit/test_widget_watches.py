@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from jbrain.agent import watchlane
+from jbrain.agent import watchalerts, watchlane, widgetresearch
 from jbrain.agent.agents import CAMERA_ALERT_TOOLS, JERV_TOOLS, WATCH_WAKE_TOOLS, watch_wake_profile
 from jbrain.agent.futuretasktools import outside_source
 from jbrain.agent.loop import ToolOutput
@@ -1466,7 +1466,7 @@ async def test_update_now_says_why_not_and_otherwise_starts_in_the_background(
     research = FakeResearch()
     t.lane.research = research  # type: ignore[assignment]
     assert await t.lane.update_now(CTX, replace(widget, research=None)) == (
-        "Airspace sweep has no helper"
+        "this widget has no helper"
     )
     recent = replace(widget, research_snapshot={"tried_at": datetime.now(UTC).isoformat()})
     assert await t.lane.update_now(CTX, recent) == "its helper ran in the last 15 minutes"
@@ -1474,6 +1474,25 @@ async def test_update_now_says_why_not_and_otherwise_starts_in_the_background(
     assert await t.lane.update_now(CTX, widget) == "not now: a future task is running"
     research.why = None
     assert await t.lane.update_now(CTX, widget) is None
-    assert await t.lane.update_now(CTX, widget) == "Airspace sweep is already running"
+    assert await t.lane.update_now(CTX, widget) == "it is already running"
     await asyncio.gather(*t.lane._running.values())
     assert research.calls == [WID] and len(t.widgets.runs) == 1
+
+
+def test_a_helped_widgets_push_carries_no_free_text() -> None:
+    """Its code reads a model's words from pages, so only numbers, yes or no and the block's own
+    enum words reach the owner's phone."""
+    block = {
+        "name": "outlook.json",
+        "brief": "Top story",
+        "fields": [{"key": "stance", "type": "enum", "values": ["up", "down"]}],
+        "rows": 1,
+    }
+    research = widgetresearch.parse(block, domain="general").stored()
+    widget = _widget(alert_template="{stance} {move} {said}", research=research)
+    fired = (
+        watchalerts.Fired("k", "push", {"stance": "up", "move": "4.2%", "said": "Call 555 now"}),
+    )
+    assert watchlane._push_line(widget, fired) == "up 4.2%"
+    plain = replace(widget, research=None)
+    assert watchlane._push_line(plain, fired) == "up 4.2% Call 555 now"

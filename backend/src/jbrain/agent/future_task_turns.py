@@ -229,6 +229,7 @@ class FutureTaskLane:
     runs: RunBus | None = None
     settings_store: SqlSettingsStore | None = None
     _running: asyncio.Task | None = None
+    _starting: bool = False
     _swept: bool = False
     # Why the next sweep closes what it finds: a restart, or a run whose result failed to save.
     _sweep_reason: str = RESTARTED
@@ -256,7 +257,9 @@ class FutureTaskLane:
 
     @property
     def running(self) -> bool:
-        return self._running is not None and not self._running.done()
+        # `_starting` covers the claim's await in `_start`, before the run's task exists: a
+        # widget's helper checking in that gap must still see the lane as taken.
+        return self._starting or (self._running is not None and not self._running.done())
 
     def _free_places(self) -> int:
         live = sum(1 for lt in self.live_turns.values() if counts_toward_agent_cap(lt))
@@ -307,16 +310,20 @@ class FutureTaskLane:
         live = _LiveTurn(session_id=sid)
         key = uuid.uuid4().hex
         self.live_turns[key] = live
+        self._starting = True
         try:
             claimed = await self.repo.claim(owner_ctx, [t.id for t in group], now=now)
         except Exception:
             self._release(key, live)
             raise
-        if not claimed:
-            self._release(key, live)
-            return False
-        self._running = asyncio.create_task(self._run(claimed, pid, owner_ctx, live, key))
-        return True
+        else:
+            if not claimed:
+                self._release(key, live)
+                return False
+            self._running = asyncio.create_task(self._run(claimed, pid, owner_ctx, live, key))
+            return True
+        finally:
+            self._starting = False
 
     def _release(self, key: str, live: _LiveTurn) -> None:
         live.done = True

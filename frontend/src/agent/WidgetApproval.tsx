@@ -72,14 +72,67 @@ function fileSize(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 1000))} KB`;
 }
 
+/** What the widget's research helper looks for and hands its code, word for word, with the
+ * limits every run keeps: the block the Allow binds. */
+interface Research {
+  name: string;
+  brief: string;
+  queries: string[];
+  fields: { key: string; type: string; max: number; values: string[] }[];
+  rows: number;
+  maxAgeH: number;
+  steps: number;
+  minutes: number;
+}
+
+function researchOf(raw: unknown): Research | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const word = (v: unknown): string => (typeof v === "string" ? v : "");
+  const num = (v: unknown, d: number) => (typeof v === "number" ? v : d);
+  const fields = (Array.isArray(r.fields) ? r.fields : []).flatMap((f) => {
+    if (!f || typeof f !== "object") return [];
+    const row = f as Record<string, unknown>;
+    if (typeof row.key !== "string") return [];
+    return [
+      {
+        key: row.key,
+        type: word(row.type),
+        max: num(row.max, 0),
+        values: Array.isArray(row.values) ? row.values.filter((v) => typeof v === "string") : [],
+      },
+    ];
+  });
+  if (!word(r.brief)) return null;
+  return {
+    name: word(r.name),
+    brief: word(r.brief),
+    queries: Array.isArray(r.queries) ? r.queries.filter((q) => typeof q === "string") : [],
+    fields,
+    rows: num(r.rows, 0),
+    maxAgeH: num(r.max_age_h, 24),
+    steps: num(r.steps, 10),
+    minutes: num(r.minutes, 6),
+  };
+}
+
+function fieldLine(f: Research["fields"][number]): string {
+  if (f.type === "enum") return `${f.key}: one of ${f.values.join(", ")}`;
+  if (f.type === "string") return `${f.key}: text${f.max ? `, ${f.max} characters at most` : ""}`;
+  if (f.type === "boolean") return `${f.key}: yes or no`;
+  return `${f.key}: ${f.type === "integer" ? "a whole number" : "a number"}`;
+}
+
 interface CardData {
   sessionId: string;
   widgetId: string;
   name: string;
   /** The name the owner reads (its title, else its slug prettified). */
   title: string;
-  change: "new" | "sources" | "controls" | "files" | "pad" | "alert" | "code" | "hold";
+  change: "new" | "sources" | "controls" | "files" | "pad" | "alert" | "code" | "hold" | "research";
   files: ChatFile[];
+  /** The helper the Allow sets, or null for none (on a `research` change: removing it). */
+  research: Research | null;
   pad: boolean;
   /** How many runs in a row an alert must last before a watch pushes, 1 to 3. */
   alertHold: number;
@@ -214,10 +267,12 @@ function parse(data: Record<string, unknown>): CardData | null {
       data.change === "pad" ||
       data.change === "alert" ||
       data.change === "code" ||
-      data.change === "hold"
+      data.change === "hold" ||
+      data.change === "research"
         ? data.change
         : "new",
     files,
+    research: researchOf(data.research),
     pad: data.pad === true,
     alertHold: typeof data.alert_hold === "number" ? data.alert_hold : 1,
     alertTemplate: str(data.alert_template),
@@ -390,7 +445,13 @@ export function WidgetApprovalCard({ data }: ViewProps): ReactNode {
         <output className="ft-chip amb">Needs you</output>
       </div>
       <p className="ft-words wg-words">
-        {card.change === "code" ? (
+        {card.change === "research" ? (
+          card.research ? (
+            <>Dave wants to change what the research helper looks for in </>
+          ) : (
+            <>Dave wants to remove the research helper from </>
+          )
+        ) : card.change === "code" ? (
           <>
             Dave wants to change the code of a watched widget, which decides when it pushes and
             wakes him,{" "}
@@ -478,6 +539,39 @@ export function WidgetApprovalCard({ data }: ViewProps): ReactNode {
         </>
       )}
       {card.pad && <p className="ft-fine">Each run also reads and saves this chat’s pad.</p>}
+      {card.research && (
+        <section className="wg-research" aria-label="Its research helper">
+          <p className="ft-fine">
+            A research helper also searches the web for it on its schedule (web search, news and
+            pages only; no pad, files or memory; {card.research.steps} steps and{" "}
+            {card.research.minutes} minutes at most). It looks for:
+          </p>
+          <p className="ft-fine">
+            <q className="wg-askq">{card.research.brief}</q>
+          </p>
+          {card.research.queries.length > 0 && (
+            <p className="ft-fine">
+              Starting with{" "}
+              {card.research.queries.map((q, i) => (
+                <span key={q}>
+                  {i > 0 && ", "}
+                  <q className="wg-askq">{q}</q>
+                </span>
+              ))}
+              .
+            </p>
+          )}
+          <p className="ft-fine">
+            It hands the code up to {card.research.rows} row{card.research.rows === 1 ? "" : "s"} in{" "}
+            {card.research.name}, each citing a page it read, kept {card.research.maxAgeH} h:
+          </p>
+          <ul className="wg-ctls" aria-label="What each row holds">
+            {card.research.fields.map((f) => (
+              <li key={f.key}>{fieldLine(f)}</li>
+            ))}
+          </ul>
+        </section>
+      )}
       <p className="ft-fine">{why(card.reason)}</p>
       <div className="ft-ask-acts">
         <button

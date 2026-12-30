@@ -162,3 +162,32 @@ async def test_helpers_are_counted_and_the_helpers_chat_goes_with_its_widget(
     assert await repo.delete(ctx, session_id, "h1")
     assert await sessions.get(owner, helper.id) is None
     assert await repo.helpers(ctx) == before + 1
+
+
+async def test_an_ask_without_a_block_counts_no_helper_and_a_new_block_drops_the_old_rows(
+    repo: WidgetRepo,  # noqa: F811
+    sessions: AgentSessionRepo,  # noqa: F811
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    _, owner = await _owner(maker)
+    session_id, ctx, domain = await _chat(repo, sessions, owner, ())
+    before = await repo.helpers(ctx)
+    plain = (await _save(repo, ctx, session_id, domain, name="plain")).widget
+    # An ask that changes only the code still carries `{"research": null}`: not a helper.
+    await _save_helped(repo, ctx, session_id, domain, research=None, outright=False, name="plain")
+    asked = await repo.get(ctx, session_id, plain.id)
+    assert asked is not None and asked.proposed_research == {"research": None}
+    assert await repo.helpers(ctx) == before
+    made = (
+        await _save_helped(repo, ctx, session_id, domain, research=BLOCK, outright=True, name="s")
+    ).widget
+    await repo.record_research(ctx, made.id, {"items": [{"headline": "old"}]})
+    # The same block keeps its rows; another block's rows would read as current, so they go.
+    await _save_helped(repo, ctx, session_id, domain, research=BLOCK, outright=True, name="s")
+    same = await repo.get(ctx, session_id, made.id)
+    assert same is not None and same.research_snapshot == {"items": [{"headline": "old"}]}
+    other = {**BLOCK, "brief": "Today's analyst view on NVDA"}
+    await _save_helped(repo, ctx, session_id, domain, research=other, outright=True, name="s")
+    changed = await repo.get(ctx, session_id, made.id)
+    assert changed is not None and changed.research == other
+    assert changed.research_snapshot is None

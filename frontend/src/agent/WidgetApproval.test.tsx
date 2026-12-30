@@ -349,3 +349,41 @@ describe("widget_approval card, a watched widget's code and hold (W3)", () => {
     expect(send).not.toHaveBeenCalled();
   });
 });
+
+describe("widget_approval card, the research helper (W2)", () => {
+  const research = {
+    name: "outlook.json",
+    brief: "Today's top stories about NVDA",
+    queries: ["NVDA stock news today"],
+    fields: [
+      { key: "headline", type: "string", max: 100 },
+      { key: "stance", type: "enum", values: ["up", "down", "mixed"] },
+    ],
+    rows: 5,
+    max_age_h: 24,
+    mode: "agent",
+    steps: 10,
+    minutes: 6,
+  };
+
+  it("shows the helper's brief, searches, rows and limits word for word", async () => {
+    vi.spyOn(api, "widget").mockResolvedValue(state());
+    render(<ToolView payload={view({ ...base, change: "research", research })} />);
+    expect(
+      screen.getByText(/Dave wants to change what the research helper looks for/),
+    ).toBeTruthy();
+    expect(screen.getByText("Today's top stories about NVDA")).toBeTruthy();
+    expect(screen.getByText("NVDA stock news today")).toBeTruthy();
+    expect(screen.getByText(/10 steps and 6 minutes at most/)).toBeTruthy();
+    expect(screen.getByText(/up to 5 rows in outlook\.json/)).toBeTruthy();
+    expect(screen.getByText("headline: text, 100 characters at most")).toBeTruthy();
+    expect(screen.getByText("stance: one of up, down, mixed")).toBeTruthy();
+  });
+
+  it("names removing the helper as its own change", async () => {
+    vi.spyOn(api, "widget").mockResolvedValue(state());
+    render(<ToolView payload={view({ ...base, change: "research", research: null })} />);
+    expect(screen.getByText(/Dave wants to remove the research helper from/)).toBeTruthy();
+    expect(screen.queryByLabelText("Its research helper")).toBeNull();
+  });
+});

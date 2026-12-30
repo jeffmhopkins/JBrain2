@@ -2432,10 +2432,10 @@ async def test_a_save_with_a_helper_keeps_its_block_and_hands_the_try_the_file(
     assert json.loads(files["outlook.json"])["items"] == []
     meta = json.loads(files["meta.json"])
     assert meta["research_missing"] is True and meta["stale"] is True
-    # A re-save that names no research keeps it; "none" removes it.
+    # A re-save that names no research keeps it; research_off removes it.
     await tool(base, _ctx())
     assert repo.saved[-1]["research"] == stored
-    await tool({**base, "research": "none"}, _ctx())
+    await tool({**base, "research_off": True}, _ctx())
     assert repo.saved[-1]["research"] is None
     listed = await tool({"action": "list"}, _ctx())
     assert "helper" not in listed
@@ -2507,3 +2507,46 @@ def test_the_block_is_bound_into_the_allow() -> None:
         asked.asked_research is None
         and asked.digest == replace(plain, proposed_sources=plain.sources).digest
     )
+
+
+async def test_a_brain_chat_gets_no_helper(owners_turn: None) -> None:
+    repo = FakeRepo()
+    base = {"action": "save", "name": "stocks", "sources": [], "code": "print(1)"}
+    out = await _tool(repo)(
+        {**base, "research": RESEARCH}, _ctx(agent_tools=frozenset({"widget", "pad_read"}))
+    )
+    assert isinstance(out, ToolOutput) and out.result_brief == "refused"
+    assert "no internet" in out and repo.saved == []
+
+
+async def test_an_owner_resave_keeps_the_allowed_block_never_one_only_asked(
+    owners_turn: None,
+) -> None:
+    asked = {**RESEARCH, "brief": "Another brief", "mode": "agent", "queries": []}
+    pending = _widget(
+        name="stocks",
+        research=None,
+        proposed_sources=(),
+        proposed_at=NOW,
+        proposed_research={"research": asked},
+    )
+    base = {"action": "save", "name": "stocks", "sources": [], "code": "print(1)"}
+    repo = FakeRepo()
+    repo.widgets["stocks"] = pending
+    await _tool(repo)(base, _ctx())
+    assert repo.saved[-1]["outright"] is True and repo.saved[-1]["research"] is None
+    # A save after outside text carries the asked block on, so its card asks the same.
+    repo = FakeRepo()
+    repo.widgets["stocks"] = pending
+    await _tool(repo)(base, _ctx(outside_reads=["web_fetch"]))
+    assert repo.saved[-1]["research"] == asked
+
+
+async def test_a_widget_with_a_helper_stays_off_the_library() -> None:
+    repo, library = FakeRepo(), FakeLibrary()
+    repo.widgets["airspace-sweep"] = _widget(research=dict(RESEARCH))
+    out = await _lib_tool(repo, library)(
+        {"action": "library_save", "name": "airspace-sweep"}, _ctx()
+    )
+    assert isinstance(out, ToolOutput) and out.result_brief == "refused"
+    assert "research helper" in out

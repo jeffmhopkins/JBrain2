@@ -298,3 +298,60 @@ async def test_a_widget_without_a_block_does_nothing() -> None:
     runner, p = _runner()
     assert await runner.research(OWNER, OWNER, _helped(research=None)) == "none"
     assert p.executor.calls == []
+
+
+def test_the_helpers_step_and_token_limits_are_pinned() -> None:
+    profile = helper_profile()
+    assert profile.turn_steps == widgethelper.widgetresearch.MAX_STEPS
+    assert profile.turn_cost_tokens == widgethelper.widgetresearch.MAX_COST_TOKENS
+
+
+async def test_no_helper_runs_before_allow_or_once_its_chat_left_the_general_domain() -> None:
+    runner, p = _runner()
+    assert await runner.research(OWNER, OWNER, _helped(approved_at=None)) == "refused"
+    p.sessions.rows["chat-1"].domain_scopes = ("health",)
+    assert await runner.research(OWNER, OWNER, _helped()) == "refused"
+    assert p.executor.calls == [] and p.sessions.made == []
+
+
+async def test_the_owner_can_stop_a_running_helper_and_the_cap_frees_first() -> None:
+    gate = asyncio.Event()
+
+    class Held(Executor):
+        async def run_turn(self, **kw: Any):  # type: ignore[no-untyped-def]
+            await gate.wait()
+            return await super().run_turn(**kw)
+
+    class Watching(Transcript):
+        async def record_answer(self, ctx, **kw):  # type: ignore[no-untyped-def]
+            # The live turn is off the cap before the answer is written.
+            self.live_then = dict(parts.live)
+            await super().record_answer(ctx, **kw)
+
+    runner, parts = _runner(executor=Held())
+    parts.transcript = Watching()
+    runner.transcript = parts.transcript  # type: ignore[assignment]
+    run = asyncio.create_task(runner.research(OWNER, OWNER, _helped()))
+    for _ in range(5):
+        await asyncio.sleep(0)
+    [live] = parts.live.values()
+    assert isinstance(live, _LiveTurn) and "NVDA" in live.question
+    assert live.task is not None
+    live.task.cancel()
+    assert await run == "failed"
+    [(_, snap, _)] = parts.widgets.recorded
+    assert snap["error"] == "the owner stopped the helper"
+    assert (
+        parts.transcript.live_then == {} and parts.runlog.finished[0]["stop_reason"] == "cancelled"
+    )
+    assert not runner.running
+
+
+def test_a_snapshot_is_cut_to_fit_its_column() -> None:
+    big = {
+        "items": [{"headline": "x" * 300} for _ in range(10)],
+        "fill_reasoning": "r" * 200_000,
+    }
+    fitted = widgethelper.widgetresearch.fits(big)
+    assert fitted["fill_reasoning"] == "" and len(fitted["items"]) == 10
+    assert len(json.dumps(fitted).encode()) <= widgethelper.widgetresearch.SNAPSHOT_BYTES

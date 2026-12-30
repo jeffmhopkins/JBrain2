@@ -1330,6 +1330,13 @@ def build_widget_handlers(
                 " once it runs.",
                 result_brief="refused",
             )
+        if widget.research is not None:
+            # A copy would get the code but not the helper that fills its file (W3 brings it).
+            return ToolOutput(
+                f"{widget.name} has a research helper, and library copies don't carry one yet,"
+                " so it can't be saved to the library.",
+                result_brief="refused",
+            )
         title = check_title(arguments.get("title")) or widget.shown_title
         description = check_description(arguments.get("description"))
         topic = check_topic(arguments.get("topic"))
@@ -1636,8 +1643,20 @@ def build_widget_handlers(
         alert_hold = check_hold(arguments.get("alert_hold"))
         title = check_title(arguments.get("title"))
         allowed = await repo.named(scoped, session_id, name)
+        outright = may_save(ctx)
+        given = arguments.get("research")
+        off = arguments.get("research_off") is True
+        if given is not None and not off and not holds_web(ctx):
+            # A Brain chat's widgets stay on the box: a helper's brief, written by a model that
+            # read this chat, must never become an outbound search.
+            return ToolOutput(
+                "This chat has no internet, so a widget here gets no research helper.",
+                result_brief="refused",
+            )
         try:
-            research = await _research_of(arguments.get("research"), allowed, scoped, domain)
+            research = await _research_of(
+                None if off else given, allowed, scoped, domain, outright=outright, off=off
+            )
         except widgetresearch.ResearchError as exc:
             return ToolOutput(f"research: {exc}", result_brief="refused")
         if arguments.get("sources") and not holds_web(ctx):
@@ -1655,9 +1674,8 @@ def build_widget_handlers(
         )
         pad = arguments.get("pad") is True
         width = _width(arguments.get("width"))
-        # Decided before the try: what the try reads comes from feeds, and must not turn a
-        # clean owner turn's save into an ask.
-        outright = may_save(ctx)
+        # `outright` was decided before the try: what the try reads comes from feeds, and must
+        # not turn a clean owner turn's save into an ask.
         if research is not None and research["name"] in {s.name for s in sources} | {
             f.name for f in files
         }:
@@ -1678,7 +1696,13 @@ def build_widget_handlers(
             control_values=dict(allowed.control_values) if allowed is not None else {},
             files=files,
             research=research,
-            research_snapshot=allowed.research_snapshot if allowed is not None else None,
+            # The last result only for the same block: another block's rows, keyed by other
+            # fields, would read as current.
+            research_snapshot=(
+                allowed.research_snapshot
+                if allowed is not None and allowed.research == research
+                else None
+            ),
         )
         tried = await runner.dry_run(ctx, scoped, candidate, allowed)
         if tried.error is not None:
@@ -1773,15 +1797,24 @@ def build_widget_handlers(
         )
 
     async def _research_of(
-        raw: object, allowed: Widget | None, scoped: SessionContext, domain: str
+        raw: object,
+        allowed: Widget | None,
+        scoped: SessionContext,
+        domain: str,
+        *,
+        outright: bool,
+        off: bool,
     ) -> dict[str, object] | None:
-        """The block the save sets: the widget's own when the save names none (a re-save of
-        its code keeps its helper), none for "none", else a checked new one within the box's
-        limit of helpers."""
-        if raw is None:
-            return allowed.asked_research if allowed is not None else None
-        if raw == "none":
+        """The block the save sets: none for `research_off`; when the save names none, the
+        widget's approved block on an outright save (a block another turn only asked for is
+        never taken up unseen) and the asked one otherwise, so a re-save asks the same; else a
+        checked new one within the box's limit of helpers."""
+        if off:
             return None
+        if raw is None:
+            if allowed is None:
+                return None
+            return allowed.research if outright else allowed.asked_research
         block = widgetresearch.parse(raw, domain=domain).stored()
         had = allowed is not None and allowed.asked_research is not None
         if not had:
@@ -1789,7 +1822,7 @@ def build_widget_handlers(
             if others >= widgetresearch.MAX_HELPERS:
                 raise widgetresearch.ResearchError(
                     f"{others} of {widgetresearch.MAX_HELPERS} widget helpers are set on this box;"
-                    ' remove one first (save that widget with research: "none").'
+                    " remove one first (save that widget with research_off: true)."
                 )
         return block
 

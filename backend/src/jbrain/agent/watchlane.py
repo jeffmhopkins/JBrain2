@@ -597,14 +597,17 @@ class WatchLane:
         background, at most every `UPDATE_EVERY`. Why it can't, or None once it started."""
         if self.research is None:
             return "this box has no research helper"
+        # Fixed words: the reason goes back to the app, and a title is the model's.
         if widget.research is None:
-            return f"{widget.shown_title} has no helper"
+            return "this widget has no helper"
+        if not widget.approved:
+            return "it isn't allowed yet"
         tried = widgetresearch.tried_at(widget.research_snapshot)
         now = datetime.now(UTC)
         if tried is not None and now - tried < widgetresearch.UPDATE_EVERY:
             return "its helper ran in the last 15 minutes"
         if widget.id in self._running:
-            return f"{widget.shown_title} is already running"
+            return "it is already running"
         why = await self.research.why_not(owner_ctx)
         if why is not None:
             return f"not now: {why}"
@@ -848,17 +851,28 @@ def _push_line(widget: Widget, fired: tuple[watchalerts.Fired, ...]) -> str:
     whole filled line is checked again: two clean slots can still spell one (`{a}.{b}` with
     evil and com), and then the box's own plain words go instead."""
     plain = f"{widget.shown_title} crossed its alert line"
-    line = watchalerts.line(widget.alert_template, _siteless(fired), plain)
+    line = watchalerts.line(widget.alert_template, _siteless(fired, widget), plain)
     if names_a_site(line):
         return watchalerts.line(None, fired, plain)
     return line
 
 
-def _siteless(fired: tuple[watchalerts.Fired, ...]) -> tuple[watchalerts.Fired, ...]:
+def _siteless(
+    fired: tuple[watchalerts.Fired, ...], widget: Widget
+) -> tuple[watchalerts.Fired, ...]:
     """The fields with any value that still reads as a site blanked: cleaning keeps dots, so a
-    feed could spell evil.com into a slot, and a phone links that."""
+    feed could spell evil.com into a slot, and a phone links that. A widget with a helper keeps
+    only numbers, yes or no, and its block's own enum words: its code reads a model's text, and
+    a page could have written that text to the owner's phone."""
+    spec = widgetresearch.stored(widget.research)
     return tuple(
-        replace(f, fields={k: ("" if names_a_site(v) else v) for k, v in f.fields.items()})
+        replace(
+            f,
+            fields={
+                k: ("" if names_a_site(v) or not widgetresearch.push_safe(spec, v) else v)
+                for k, v in f.fields.items()
+            },
+        )
         for f in fired
     )
 

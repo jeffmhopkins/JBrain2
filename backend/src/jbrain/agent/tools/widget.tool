@@ -1,6 +1,6 @@
 ---
 name: widget
-version: 13
+version: 14
 permission: web
 side_effecting: true
 # No `enum` on `action`: a flat object of many optional properties, like canvas.tool (an enum
@@ -159,7 +159,11 @@ params:
         "fields": [{"key": "headline", "type": "string", "max": 100}, {"key": "stance", "type":
         "enum", "values": ["up", "down", "mixed"]}] (string, number, integer, boolean or enum;
         12 at most), "rows": 1 to 10, "max_age_h": 1 to 72}. Saving again without research
-        keeps it; research "none" removes it. Asked like a new source. Everyday chats only.
+        keeps it. Asked like a new source. Everyday chats with internet only; the brief and
+        queries name no site.
+    research_off:
+      type: boolean
+      description: For save, true removes the widget's research helper.
     freq:
       type: string
       description: For schedule, daily, weekdays or weekly.
@@ -263,7 +267,9 @@ code reads `artifacts/<name>` as {"items": [...each row's fields and its source 
 max_age_h, or none yet) and `research_missing`: draw the rows when there, and say they are
 stale or missing when not. Give the widget a schedule, or it never researches; the owner can
 also tap Update now. Keep live numbers in sources: research is for words and judgments. A box
-holds 8 widgets with helpers. A new or changed helper asks the owner like a new source.
+holds 8 widgets with helpers. A new or changed helper asks the owner like a new source. A widget
+with a helper can't go to the library yet, and its alert words carry only numbers, yes or no
+and its enum values.
 
 The box keeps a **widget library** every chat can add from. When a widget works and the owner
 may want it elsewhere, or asks to keep it, `widget library_save` it with a title, a one-line

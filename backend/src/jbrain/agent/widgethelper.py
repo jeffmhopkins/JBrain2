@@ -20,7 +20,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -37,7 +37,7 @@ from jbrain.agent.run_bus import RunBus, announce
 from jbrain.agent.session import read_context
 from jbrain.agent.transcript_accumulator import TranscriptAccumulator
 from jbrain.agent.widgetresearch import FillError, Page, Research
-from jbrain.agent.widgets import Widget, WidgetRepo
+from jbrain.agent.widgets import Widget, WidgetRepo, widget_domain
 from jbrain.db.session import SessionContext
 from jbrain.llm import UserMessage
 from jbrain.llm.promptfile import load_prompt
@@ -67,7 +67,13 @@ _FILL = load_prompt(Path(__file__).parent / "widget_research_fill.prompt")
 def helper_profile() -> AgentProfile:
     """The research persona narrowed to the web, at the shared step cap, with no extra grants."""
     return replace(
-        agent_for(HELPER_AGENT), tools=HELPER_TOOLS, extra_tools=frozenset(), budget_multiplier=1
+        agent_for(HELPER_AGENT),
+        tools=HELPER_TOOLS,
+        extra_tools=frozenset(),
+        budget_multiplier=1,
+        # Pinned, not left to the effort's guardrails: the card told the owner this bound.
+        turn_steps=widgetresearch.MAX_STEPS,
+        turn_cost_tokens=widgetresearch.MAX_COST_TOKENS,
     )
 
 
@@ -145,10 +151,14 @@ class ResearchRunner:
         tz: str | None = None,
     ) -> str:
         """Run the widget's helper once and keep what it found: `done`, `failed`, `none` (no
-        block), or `deferred` (it couldn't start now)."""
+        block), `refused` (not allowed, or its chat left the general domain), or `deferred`
+        (it couldn't start now)."""
         spec = widgetresearch.stored(widget.research)
         if spec is None:
             return "none"
+        if not widget.approved:
+            # A new widget's block is only asked for until the owner's Allow.
+            return "refused"
         if await self.why_not(owner_ctx) is not None:
             return "deferred"
         # Taken before the first await below, so a second caller sees it.
@@ -167,17 +177,23 @@ class ResearchRunner:
         tz: str | None,
     ) -> str:
         pid = owner_ctx.principal_id
-        child, scopes = await self._helper_session(owner_ctx, widget)
+        parent = await self.sessions.get(owner_ctx, widget.session_id)
+        if parent is None or widget_domain(parent.domain_scopes) != "general":
+            # Checked again at every run: a chat re-scoped into a firewall since the save gets
+            # no searching model inside it.
+            return "refused"
+        child, scopes = await self._helper_session(owner_ctx, widget, parent.domain_scopes)
         profile = helper_profile()
         run_id = await self.runlog.start(
             owner_ctx, session_id=child, prompt_version=profile.version
         )
+        asked = frame(widget, spec)
         live = _LiveTurn(session_id=child)
+        live.question = asked
         self.live_turns[run_id] = live
         announce(self.runs, pid, child, run_id, "started")
         acc = TranscriptAccumulator()
         live.acc = acc
-        asked = frame(widget, spec)
         status, stop_reason, steps, cost = "error", "error", 0, 0
         error: str | None = None
         findings, tools, reasoning = "", [], ""
@@ -191,9 +207,12 @@ class ResearchRunner:
                 kind="Widget",
                 ref=f"widget:{widget.id}",
                 purpose=f"Researching for {widget.shown_title}",
+                turn=run_id,
             ):
-                async with asyncio.timeout(widgetresearch.WALL_SECONDS):
-                    executed = await self.executor.run_turn(
+                # Its own task, held on the live turn, so the owner's Stop in the helper's chat
+                # (and the api's shutdown) cancels it.
+                turn_task = asyncio.ensure_future(
+                    self.executor.run_turn(
                         profile=profile,
                         read_ctx=read_context(pid, scopes),
                         read_scopes=scopes,
@@ -205,19 +224,31 @@ class ResearchRunner:
                         on_event=lambda ev: live.emit(f"data: {ev.model_dump_json()}\n\n".encode()),
                         root_tree=True,
                     )
+                )
+            live.task = turn_task
+            async with asyncio.timeout(widgetresearch.WALL_SECONDS):
+                executed = await turn_task
             findings, tools, reasoning = executed.result.text, executed.tools, executed.reasoning
             status, stop_reason = "done", executed.result.stop_reason
             steps, cost = executed.result.steps, executed.result.cost_tokens
         except TimeoutError:
             error, stop_reason = "the helper ran past its time", "timeout"
         except asyncio.CancelledError:
-            raise
+            current = asyncio.current_task()
+            if current is not None and current.cancelling() > 0:
+                raise
+            error, stop_reason = "the owner stopped the helper", "cancelled"
         except Exception as exc:  # noqa: BLE001 — a failed run keeps the old snapshot
             log.warning("widget.research_failed", widget_id=widget.id, error=repr(exc))
             error = "the helper's run failed"
         finally:
             if not tools:
                 findings, tools, reasoning = acc.answer_text, acc.tool_steps(), acc.reasoning_text
+            # Off the cap first: an await below may be cut by a second cancel.
+            live.done = True
+            live.finish()
+            self.live_turns.pop(run_id, None)
+            announce(self.runs, pid, child, run_id, "ended")
             with contextlib.suppress(Exception):
                 await self.transcript.record_answer(
                     owner_ctx,
@@ -227,10 +258,6 @@ class ResearchRunner:
                     tools=tools,
                     reasoning=reasoning,
                 )
-            live.done = True
-            live.finish()
-            self.live_turns.pop(run_id, None)
-            announce(self.runs, pid, child, run_id, "ended")
             with contextlib.suppress(Exception):
                 await self.runlog.finish(
                     owner_ctx,
@@ -259,7 +286,7 @@ class ResearchRunner:
                     # never streamed, so it is never shown as if live.
                     snap["fill_reasoning"] = thought[: widgetresearch.FILL_REASONING_CHARS]
                     await self.widgets.record_research(
-                        scoped, widget.id, snap, helper_session_id=child
+                        scoped, widget.id, widgetresearch.fits(snap), helper_session_id=child
                     )
                     return "done"
         await self.widgets.record_research(
@@ -306,12 +333,11 @@ class ResearchRunner:
         raise AssertionError("unreachable")
 
     async def _helper_session(
-        self, owner_ctx: SessionContext, widget: Widget
+        self, owner_ctx: SessionContext, widget: Widget, parent_scopes: Sequence[str]
     ) -> tuple[str, tuple[str, ...]]:
         """The widget's helper chat (made on its first run) and the scopes it reads under: its
-        widget's chat's own."""
-        parent = await self.sessions.get(owner_ctx, widget.session_id)
-        scopes = tuple(parent.domain_scopes) if parent is not None else ()
+        widget's chat's own, as they are now."""
+        scopes = tuple(parent_scopes)
         if widget.research_session_id is not None:
             found = await self.sessions.get(owner_ctx, widget.research_session_id)
             if found is not None:

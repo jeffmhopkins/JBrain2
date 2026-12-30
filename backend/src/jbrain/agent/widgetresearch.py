@@ -47,6 +47,7 @@ DEFAULT_AGE_H: Final = 24
 MAX_PAGES: Final = 40
 # The helper's run: the loop's step cap for its persona, and a wall clock.
 MAX_STEPS: Final = 10
+MAX_COST_TOKENS: Final = 200_000
 WALL_SECONDS: Final = 360
 # The owner's Update now, at most this often per widget.
 UPDATE_EVERY: Final = timedelta(minutes=15)
@@ -167,6 +168,10 @@ def parse(raw: object, *, domain: str) -> Research:
     if not isinstance(given, list) or len(given) > MAX_QUERIES:
         raise ResearchError(f"research takes up to {MAX_QUERIES} starting queries.")
     queries = tuple(_line(q, QUERY_CHARS) for q in given if _line(q, 1))
+    # The frame reads as the owner's words, so a site in it would be one the helper may fetch:
+    # the helper finds its own pages by searching, never from an address in the block.
+    if any(_sitey(w) for text in (brief, *queries) for w in text.split()):
+        raise ResearchError("research's brief and queries must name no site or address.")
     raw_fields = raw.get("fields")
     if not isinstance(raw_fields, list) or not 1 <= len(raw_fields) <= MAX_FIELDS:
         raise ResearchError(f"research needs 1 to {MAX_FIELDS} fields.")
@@ -257,19 +262,37 @@ def gathered(steps: Sequence[Mapping[str, Any]]) -> list[Page]:
     return list(out.values())
 
 
-_URLISH: Final = re.compile(r"(?i)\b(?:https?://|www\.)\S+")
+_URLISH: Final = re.compile(r"(?i)(?:[a-z][a-z0-9+.-]*:|//|\bwww\.)\S*")
+# Dots a page can spell a site with that a reader still reads as one.
+_DOTS: Final = str.maketrans({"\u3002": ".", "\uff0e": ".", "\uff61": ".", "\u2024": "."})
+
+
+def _sitey(word: str) -> bool:
+    """Whether a word reads as a site, an address or a mail address, in any spelling a reader
+    would still follow: an international name is checked folded to ASCII too."""
+    if "@" in word or "/" in word:
+        return True
+    folded = unicodedata.normalize("NFKD", word).encode("ascii", "ignore").decode()
+    parts = (word, folded, *_PARTS.split(word), *_PARTS.split(folded))
+    return any(names_a_site(p) for p in parts if p)
+
+
+# What a site can hide behind inside one word: `site:evil.com`, `(evil.com)`, `q=evil.com`.
+_PARTS: Final = re.compile(r"[:=,;()\[\]<>\"'*!?]+")
 
 
 def clean(text: object, limit: int) -> str:
-    """A model's string as the card may draw it: NFC, with control, format (bidi and zero-width)
-    characters gone, and every word that names a site dropped, then cut."""
-    value = unicodedata.normalize("NFC", str(text))
+    """A model's string as the card may draw it: NFKC (full-width letters and dots folded), with
+    control and format (bidi, zero-width) characters gone, and every word that names a site, a
+    path or a mail address dropped; cut first, so the cut can't join two halves into one."""
+    value = unicodedata.normalize("NFKC", str(text)).translate(_DOTS)
     value = "".join(
         " " if unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp") else c for c in value
     )
     value = _URLISH.sub(" ", value)
-    words = [w for w in value.split() if not names_a_site(w)]
-    return " ".join(words)[:limit]
+    words = [w for w in value.split() if not _sitey(w)]
+    cut = " ".join(words)[:limit]
+    return " ".join(w for w in cut.split() if not _sitey(w))
 
 
 def _value(f: Field, raw: object, row: int) -> object:
@@ -348,6 +371,34 @@ def shape_words(research: Research) -> str:
 
 
 # --- what the widget's code reads -----------------------------------------------------------
+
+
+def push_safe(research: Research | None, value: str) -> bool:
+    """Whether a value may fill a push slot on a widget with a helper: a number, a yes or no, or
+    one of the block's own enum words, never free text a page could have written."""
+    if research is None:
+        return True
+    if _NUMBERISH.fullmatch(value) or value in ("true", "false", "True", "False"):
+        return True
+    return any(value in f.values for f in research.fields if f.type == "enum")
+
+
+_NUMBERISH: Final = re.compile(r"[-+]?\d+(?:[.,]\d+)*%?")
+# What the snapshot keeps within its CHECK: the fill's reasoning is dropped first.
+SNAPSHOT_BYTES: Final = 120_000
+
+
+def fits(snap: Mapping[str, Any]) -> dict[str, Any]:
+    """The snapshot cut to fit its column: the reasoning goes, then rows from the end."""
+    kept = dict(snap)
+    while len(json.dumps(kept, ensure_ascii=False).encode()) > SNAPSHOT_BYTES:
+        if kept.get("fill_reasoning"):
+            kept["fill_reasoning"] = ""
+        elif kept.get("items"):
+            kept["items"] = list(kept["items"])[:-1]
+        else:
+            break
+    return kept
 
 
 def snapshot(filled: Filled, *, now: datetime, run_id: str | None) -> dict[str, Any]:
