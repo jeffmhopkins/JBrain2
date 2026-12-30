@@ -50,6 +50,7 @@ VERBS = (
     "withdraw",
     "shear",
     "mine_to",
+    "leave_mine",
 )
 STATUSES = ("running", "done", "failed", "refused")
 FINAL = ("done", "failed", "refused")
@@ -526,6 +527,8 @@ _FIELDS: dict[str, Callable[[Any], Any]] = {
     "reached": _flag,
     # A placed bed set the bot's respawn point beside it.
     "spawn": _flag,
+    # A mine cut short kept its stair out, for a leave_mine.
+    "way_out": _flag,
 }
 
 

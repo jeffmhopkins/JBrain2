@@ -6,7 +6,7 @@
 
 export const VERBS = new Set([
   "go_to", "collect", "craft", "place", "say", "eat", "respawn", "smelt", "attack", "follow",
-  "strip_mine", "sleep", "deposit", "withdraw", "shear", "mine_to",
+  "strip_mine", "sleep", "deposit", "withdraw", "shear", "mine_to", "leave_mine",
 ]);
 export const OPS = new Set(["spawn", "despawn", "observe", "stop", "protect", "look", ...VERBS]);
 export const BOT_NAME = "JB-Bot";
@@ -782,6 +782,15 @@ export const mineToPlan = (start, to) => {
   }
   return null;
 };
+
+/** Where on a mine's way out (`spots`, the last its start) to begin from `pos`: the
+ * nearest spot, as a reflex may have moved the bot along the tunnel. */
+export const wayOutFrom = (spots, pos) => {
+  let best = 0;
+  for (let i = 1; i < spots.length; i++) if (dist(pos, center(spots[i])) < dist(pos, center(spots[best]))) best = i;
+  return best;
+};
+const center = (s) => ({ x: s.x + 0.5, y: s.y, z: s.z + 0.5 });
 
 /** The way back: every spot stood at, newest first, ending where the mine began, with
  * the branches' out-and-back left out (they end where they started). */
