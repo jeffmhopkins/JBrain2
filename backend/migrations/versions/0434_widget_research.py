@@ -11,15 +11,15 @@ are kept for the owner to watch live and read after; a deleted chat leaves it nu
 Columns of `chat_widgets`, whose `has_domain_scope` policy already covers every column of its
 rows, so no policy changes.
 
-Revision ID: 0433
-Revises: 0432
+Revision ID: 0434
+Revises: 0433
 Create Date: 2026-12-30
 """
 
 from alembic import op
 
-revision = "0433"
-down_revision = "0432"
+revision = "0434"
+down_revision = "0433"
 branch_labels = None
 depends_on = None
 

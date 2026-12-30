@@ -98,7 +98,7 @@ using `tasks/schedule.py`'s `ScheduleSpec` and `next_run_after`.
 
 ## 3. The helper's first job: research (W2 and W3)
 
-**As built in W2b** (`agent/widgetresearch.py`, `agent/widgethelper.py`, migration 0433), where
+**As built in W2b** (`agent/widgetresearch.py`, `agent/widgethelper.py`, the `widget_research` migration), where
 it differs from the design below:
 
 - **The snapshot lives on the row** (`chat_widgets.research_snapshot`, JSONB with a 128 kB
