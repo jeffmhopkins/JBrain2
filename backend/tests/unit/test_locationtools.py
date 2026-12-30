@@ -719,7 +719,7 @@ async def test_a_stay_with_nothing_before_it_is_first_seen_not_arrived() -> None
     assert f"since {seen}" not in out
 
 
-async def test_a_stay_that_opens_the_look_back_is_first_seen_not_the_whole_window() -> None:
+async def test_a_stay_that_opens_the_look_back_is_a_floor_not_the_whole_window() -> None:
     # The earliest fix the look back found is already at the place: its arrival is no more
     # known than after a silence, so it is "first seen", never "the whole window".
     devices = FakeDevices(owner_subjects=["s-me"])
@@ -732,8 +732,10 @@ async def test_a_stay_that_opens_the_look_back_is_first_seen_not_the_whole_windo
         {"show": True, "hours": 12}, FULL_OWNER
     )
     seen = _when(_NOW - timedelta(minutes=1000), None)
-    assert f"first seen {seen}, maybe there earlier" in out
-    assert "the whole window" not in out
+    assert f"there since at least {seen}, the earliest fix read" in out
+    assert "arrival not on record (still there at the last fix)" in out
+    # Fixes before the earliest one read may exist: no silence is claimed for it.
+    assert "no fixes in the" not in out and "the whole window" not in out
     assert isinstance(out, ToolOutput) and out.view is not None
     assert out.view.data["stops"][0]["from_window_start"]
 

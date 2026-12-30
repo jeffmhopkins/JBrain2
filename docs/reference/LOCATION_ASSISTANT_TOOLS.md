@@ -78,7 +78,8 @@ This is a **reference list** — only the ✅ items are slated to build now
   began ("since 05:46 (began before the window; …)"), never from the window's first fix. A
   phone sitting still can go quiet for hours, and the 12-hour window's first fix was told as
   the arrival, two hours late (2026-12-30). A stay that opens the record, with nothing in the
-  look back, is "first seen …, maybe there earlier", with the silence before it. A silence of
+  look back, is "first seen …, maybe there earlier", with the silence before it; one that
+  opens the look back itself is "there since at least …", a floor, with no silence claimed. A silence of
   over an hour inside a stay is told with its times.
 - **Stop names come from a map kept on the box.** Server settings → The assistant → Map
   places downloads a US state's places from Overture Maps (`jbrain/mapplaces`, migration

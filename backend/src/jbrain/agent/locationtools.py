@@ -565,7 +565,8 @@ def _stop_line(
     """One stop as the model reads it. `earlier` is a stay that began before the window, told
     from its real arrival; `first` alone is one already under way at the earliest fix there
     is, whose arrival is not on record. `unseen` is how long the record was silent before a stay
-    that opens it: its arrival may be anywhere in that silence, so it is never told as one."""
+    that opens it: its arrival may be anywhere in that silence, so it is never told as one.
+    Negative, the stay opens the look back itself and its start is only a floor."""
     if earlier:
         upto = "still there at the last fix" if last else f"until {_when(stop.ended_at, tz)}"
         span = f"since {_when(stop.started_at, tz)} (began before the window; {upto})"
@@ -573,6 +574,12 @@ def _stop_line(
         span = f"the whole window, {_when(stop.started_at, tz)} to {_when(stop.ended_at, tz)}"
     elif first:
         span = f"until {_when(stop.ended_at, tz)} (already there when the window starts)"
+    elif unseen is not None and unseen < timedelta(0):
+        upto = "still there at the last fix" if last else f"until {_when(stop.ended_at, tz)}"
+        span = (
+            f"there since at least {_when(stop.started_at, tz)}, the earliest fix read"
+            f" ({_stay(-unseen.total_seconds())} before the window); arrival not on record ({upto})"
+        )
     elif unseen is not None:
         upto = "still there at the last fix" if last else f"until {_when(stop.ended_at, tz)}"
         span = (
@@ -622,7 +629,11 @@ def _stops_told(
         # earliest fix the look back found, where the arrival is no more known than after a
         # silence in the window.
         first = at_edge and timedelta(0) <= edges[0] - since <= _EDGE_SLACK
-        unseen = edges[0] - (looked_from or since) if at_edge and not first else None
+        # Negative for a stay that opens the look back: how far before the window it was read
+        # from, not a silence, since the fixes before it were never read.
+        unseen = None
+        if at_edge and not first:
+            unseen = edges[0] - since if edges[0] < since else edges[0] - (looked_from or since)
         last = stop.ended_at == edges[1]
         quiet = _longest_quiet(stop, fixes)
         prose, shown = _told_name(name, from_map)
@@ -1034,6 +1045,7 @@ def build_location_handlers(
         return ToolOutput(
             _format_nearby(places),
             result_brief=f"{len(places)} place{'' if len(places) == 1 else 's'}",
+            own_data=True,
         )
 
     async def location_history_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
@@ -1378,7 +1390,7 @@ def build_location_handlers(
             log.warning("agent.tile_read_failed", error=repr(exc))
             return ToolOutput("Couldn't read the Tile trackers just now.", failed=True)
         if not linked:
-            return ToolOutput(_NO_TILES, result_brief="none linked")
+            return ToolOutput(_NO_TILES, result_brief="none linked", own_data=True)
         raw = arguments.get("tile")
         want = raw.strip().casefold() if isinstance(raw, str) else ""
         picked = [t for t in linked if want in t[0].casefold()] if want else linked
@@ -1387,6 +1399,7 @@ def build_location_handlers(
             return ToolOutput(
                 f"No linked Tile is named like that. The linked ones: {names}.",
                 result_brief="no such Tile",
+                own_data=True,
             )
         now = datetime.now(UTC)
         fences = await _stay_fences(locations, ctx)
@@ -1397,6 +1410,7 @@ def build_location_handlers(
         return ToolOutput(
             "\n".join(["Your Tile Bluetooth trackers:", *lines, _TILE_RANGE]),
             result_brief=f"{len(picked)} Tile{'' if len(picked) == 1 else 's'}",
+            own_data=True,
         )
 
     handlers: dict[str, ToolHandler] = {
