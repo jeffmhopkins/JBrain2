@@ -1642,6 +1642,29 @@ test("recover walks back to where it died and picks up only its own things", () 
   assert.equal(final("r2").why, "nothing of its own to pick up");
 });
 
+test("killed on a walk, recover walks to its things, never down an older mine's way", () => {
+  const bot = mine({ length: 6 });
+  for (let i = 0; i < 80 && bot.location.y > 62.5; i++) loops(1);
+  send({ op: "stop", id: "st" });
+  assert.equal(final("m").way_out, true);
+  bot.inventory.setItem(0, new ItemStack("minecraft:stone_pickaxe", 1));
+  bot.location = { x: 20, y: 64, z: 0 };
+  loops(1);
+  send({ op: "go_to", id: "g", to: { x: 40, z: 0 } });
+  sim.die(bot);
+  bot.inventory.setItem(0, undefined);
+  sim.overworld.dropItem(new ItemStack("minecraft:stone_pickaxe", 1), { x: 20.5, y: 64, z: 0.5 });
+  send({ op: "respawn", id: "rs" });
+  sim.flush();
+  bot.auto = true;
+  send({ op: "recover", id: "r" });
+  for (let i = 0; i < 40 && !final("r"); i++) loops(1);
+  const got = final("r");
+  assert.equal(got.status, "done", JSON.stringify(got));
+  assert.equal(got.way_out, undefined);
+  assert.equal(bot.location.y, 64);
+});
+
 test("killed down a mine, recover goes back in by the mine's own way and keeps it for leave_mine", () => {
   const bot = mine({ length: 6 });
   bot.inventory.setItem(0, new ItemStack("minecraft:stone_pickaxe", 1));

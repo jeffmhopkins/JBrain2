@@ -2215,6 +2215,9 @@ world.afterEvents.entityDie.subscribe((ev) => {
     task = undefined;
     try {
       // A dig cut by the death keeps its way out, as for a reflex: the way back in too.
+      // Only this cut's: an older mine's, left by a leave_mine that got stuck, would send
+      // recover down a stair to drops lying elsewhere.
+      wayOut = undefined;
       t.cut?.(b);
       way = wayOut?.spots;
     } catch {
