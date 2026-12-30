@@ -5,15 +5,18 @@ route's auth is the debug console's own, pinned in its tests."""
 from __future__ import annotations
 
 import asyncio
+import base64
+import io
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from fastapi import HTTPException
+from PIL import Image
 
 from jbrain.api import debug_puppets
 from jbrain.llm import local_catalog
-from jbrain.video import puppet_gen
+from jbrain.video import puppet_gen, puppet_picture
 from tests.unit.test_puppet_gen import _answer, _Router
 
 PRINCIPAL: Any = SimpleNamespace(id="x", label="l", kind="capability_token")
@@ -84,3 +87,105 @@ async def test_refuses_an_unknown_model_a_busy_hold_and_a_gone_probe() -> None:
     with pytest.raises(HTTPException) as none:
         await debug_puppets.start_draw(debug_puppets.DrawProbeBody(words="x"), no_router, PRINCIPAL)
     assert none.value.status_code == 409
+
+
+class _Seeing:
+    """The vision model, answering one verdict and keeping what it was shown."""
+
+    def __init__(self, answer: str) -> None:
+        self.answer = answer
+        self.calls: list[dict[str, Any]] = []
+
+    async def complete(self, task: str, **kw: Any) -> Any:
+        self.calls.append({"task": task, **kw})
+        return SimpleNamespace(text=self.answer)
+
+
+def _b64(color: str) -> str:
+    out = io.BytesIO()
+    Image.new("RGB", (64, 64), color).save(out, format="PNG")
+    return base64.b64encode(out.getvalue()).decode()
+
+
+async def _checked(check_id: str) -> dict[str, Any]:
+    for _ in range(200):
+        out = await debug_puppets.mouth_check_status(check_id, PRINCIPAL)
+        if out["status"] != "checking":
+            return out
+        await asyncio.sleep(0.01)
+    raise AssertionError("the check never finished")
+
+
+async def test_a_mouth_check_with_a_reference_shows_it_last_and_says_so() -> None:
+    seeing = _Seeing('{"same": false, "changed": "the lips are shut"}')
+    body = debug_puppets.MouthCheckBody(
+        face=_b64("red"),
+        other=_b64("blue"),
+        shape="ah",
+        teeth=_b64("white"),
+        reference=_b64("gray"),
+    )
+    started = await debug_puppets.start_mouth_check(body, _request(seeing), PRINCIPAL)
+    out = await _checked(started["id"])
+    assert out["status"] == "done" and out["same"] is False
+    assert out["changed"] == "the lips are shut" and "same" in out["text"]
+    call = seeing.calls[0]
+    assert len(call["images"]) == 4 and call["local_only"] is True
+    assert puppet_picture.REFERENCE_CHECK in call["user_text"]
+    assert puppet_picture.TEETH_CHECK in call["user_text"]
+
+
+async def test_a_mouth_check_without_a_reference_is_the_shipped_check() -> None:
+    seeing = _Seeing('{"same": true}')
+    body = debug_puppets.MouthCheckBody(face=_b64("red"), other=_b64("blue"), shape="oo")
+    out = await _checked(
+        (await debug_puppets.start_mouth_check(body, _request(seeing), PRINCIPAL))["id"]
+    )
+    assert out["same"] is True and out["changed"] is None
+    call = seeing.calls[0]
+    assert len(call["images"]) == 2
+    assert call["user_text"] == puppet_picture.MOUTH_CHECK.format(
+        want=puppet_picture.LOOKS["oo"], teeth=""
+    )
+    # Another wording is sent as it is.
+    body = debug_puppets.MouthCheckBody(face=_b64("red"), other=_b64("blue"), ask="Same?")
+    await _checked((await debug_puppets.start_mouth_check(body, _request(seeing), PRINCIPAL))["id"])
+    assert seeing.calls[1]["user_text"] == "Same?"
+
+
+async def test_a_mouth_check_refuses_what_it_cannot_check() -> None:
+    seeing = _Seeing("{}")
+    bad = [
+        ({"look": "watercolor"}, 422),
+        ({"look": "felt", "shape": "oo"}, 422),
+        ({"other": "not base64!"}, 400),
+        ({"other": base64.b64encode(b"not a picture").decode()}, 400),
+    ]
+    for over, status in bad:
+        fields: dict[str, Any] = {"face": _b64("red"), "other": _b64("blue"), "shape": "ah"}
+        body = debug_puppets.MouthCheckBody(**{**fields, **over})
+        with pytest.raises(HTTPException) as err:
+            await debug_puppets.start_mouth_check(body, _request(seeing), PRINCIPAL)
+        assert err.value.status_code == status
+    with pytest.raises(HTTPException) as err:
+        await debug_puppets.mouth_check_status("nope", PRINCIPAL)
+    assert err.value.status_code == 404
+    no_router: Any = SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace()), state=SimpleNamespace()
+    )
+    body = debug_puppets.MouthCheckBody(face=_b64("red"), other=_b64("blue"))
+    with pytest.raises(HTTPException) as err:
+        await debug_puppets.start_mouth_check(body, no_router, PRINCIPAL)
+    assert err.value.status_code == 409
+
+
+async def test_a_mouth_check_that_dies_says_why() -> None:
+    class _Broken:
+        async def complete(self, task: str, **kw: Any) -> Any:
+            raise RuntimeError("the model fell over")
+
+    body = debug_puppets.MouthCheckBody(face=_b64("red"), other=_b64("blue"), shape="ah")
+    out = await _checked(
+        (await debug_puppets.start_mouth_check(body, _request(_Broken()), PRINCIPAL))["id"]
+    )
+    assert out["status"] == "failed" and "fell over" in out["error"]

@@ -201,6 +201,13 @@ LOOKS = {
     "oo": "lips pushed forward into a small round opening",
     "fv": "upper front teeth resting on the lower lip, jaw nearly shut",
 }
+# A picture of the shape asked for, on another face, as a reference for the mouth check
+# (owner, 2026-12-30: "maybe with reference images for each?"). Measured through the debug
+# probe before any puppet is checked against one.
+REFERENCE_CHECK = (
+    " The last picture is a different face making that mouth shape, for its shape only: judge"
+    " the second picture's mouth against it, never its character, colors or style."
+)
 # The shapes that show the upper teeth, in the order they are painted, so the first kept, which
 # the rest are held to, is one open enough to show the teeth's whole edge.
 TEETH = ("eh", "ah", "ee", "fv")
@@ -852,13 +859,40 @@ async def changed_more(
     With no `shape` it is a blink, checked for changing only the eyelids; with one it is that
     mouth, checked for being its shape and, given the `teeth` of an earlier mouth, for keeping
     them."""
+    changed, _text = await mouth_read(
+        router, face, other, local_only=local_only, shape=shape, teeth=teeth, look=look
+    )
+    return changed
+
+
+async def mouth_read(
+    router: LlmRouter,
+    face: Image.Image,
+    other: Image.Image,
+    *,
+    local_only: bool,
+    shape: str | None = None,
+    teeth: Image.Image | None = None,
+    look: Look = CLAY,
+    reference: Image.Image | None = None,
+    ask: str | None = None,
+) -> tuple[str | None, str]:
+    """`changed_more`'s read with what the model said: the debug probe's instrument, which can
+    add a `reference` picture of the shape or try another `ask`."""
     held = teeth is not None and shape in look.teeth
     pictures = [face, other, teeth] if held and teeth is not None else [face, other]
-    ask = (
-        SAME_ASK
-        if shape is None
-        else MOUTH_CHECK.format(want=look.looks[shape], teeth=TEETH_CHECK if held else "")
-    )
+    if ask is None:
+        ask = (
+            SAME_ASK
+            if shape is None
+            else MOUTH_CHECK.format(
+                want=look.looks[shape],
+                teeth=(TEETH_CHECK if held else "")
+                + (REFERENCE_CHECK if reference is not None else ""),
+            )
+        )
+    if reference is not None and shape is not None:
+        pictures.append(reference)
     try:
         result = await router.complete(
             "agent.vision",
@@ -871,18 +905,18 @@ async def changed_more(
         )
     except LlmError as exc:
         log.info("puppet_picture.same_unread", error=type(exc).__name__)
-        return None
+        return None, ""
     text = result.text or ""
     said: object = None
     # A malformed answer, or none, leaves `said` unset: the check could not say.
     with contextlib.suppress(ValueError):
         said, _end = json.JSONDecoder().raw_decode(text, text.index("{"))
     if not isinstance(said, dict):
-        return None
+        return None, text
     same = said.get("same")
     if same is not False and str(same).lower() != "false":
-        return None
-    return puppets.plain(str(said.get("changed") or "something else"))[:120]
+        return None, text
+    return puppets.plain(str(said.get("changed") or "something else"))[:120], text
 
 
 def greenish(face: Image.Image) -> bool:

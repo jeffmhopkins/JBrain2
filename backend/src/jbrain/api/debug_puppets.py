@@ -6,23 +6,31 @@ model the way the Puppets screen does, through the same one-at-a-time hold, and 
 the rig, how long it took, and the model's thinking. Nothing is stored: a drawing that is
 worth keeping is drawn again from the screen. A drawing takes minutes, past the tunnel's edge
 limit, so it runs in the background and is polled.
+
+`/mouth-check` runs the painted puppet's mouth check (`puppet_picture.mouth_read`) on
+pictures the caller sends, with or without a reference picture of the shape, so whether a
+reference helps the box's vision model is measured before any puppet is checked with one.
 """
 
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
+import io
 import time
 import uuid
 from typing import Any, cast
 
 from fastapi import APIRouter, HTTPException, Request
+from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel, Field
 
 from jbrain.api.deps import DebugDep
 from jbrain.api.puppets import DrawJob, _model_spec, page_key
 from jbrain.llm import LlmRouter
 from jbrain.llm import live as live_parts
-from jbrain.video import puppet_gen, puppets
+from jbrain.video import puppet_gen, puppet_picture, puppets
 from jbrain.video.puppet_gen import WORDS_MAX, DrawError, draw
 
 router = APIRouter(prefix="/debug/puppets")
@@ -124,3 +132,110 @@ async def draw_status(probe_id: str, _p: DebugDep) -> dict[str, Any]:
     if probe is None:
         raise HTTPException(status_code=404, detail="no such drawing (it may have aged out)")
     return probe.out()
+
+
+# One picture of the check, as base64: a 512-pixel face is a few tens of KB.
+_PICTURE_B64_MAX = 4_000_000
+_PICTURE_PIXELS = 2048 * 2048
+
+
+class MouthCheckBody(BaseModel):
+    face: str = Field(min_length=1, max_length=_PICTURE_B64_MAX)
+    other: str = Field(min_length=1, max_length=_PICTURE_B64_MAX)
+    # A mouth shape (mm, ee, eh, ah, oh, oo, fv); none is a blink, checked as `SAME_ASK`.
+    shape: str | None = Field(default=None, max_length=8)
+    look: str = Field(default="clay", max_length=16)
+    teeth: str | None = Field(default=None, max_length=_PICTURE_B64_MAX)
+    reference: str | None = Field(default=None, max_length=_PICTURE_B64_MAX)
+    # Another wording of the check to try; empty is the shipped one.
+    ask: str | None = Field(default=None, max_length=4000)
+
+
+def _picture(data: str, what: str) -> Image.Image:
+    try:
+        img = Image.open(io.BytesIO(base64.b64decode(data, validate=True)))
+        if img.width * img.height > _PICTURE_PIXELS:
+            raise HTTPException(status_code=400, detail=f"the {what} picture is too big")
+        return img.convert("RGB")
+    except (binascii.Error, UnidentifiedImageError, OSError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=f"the {what} picture can't be read") from exc
+
+
+class _Check:
+    def __init__(self) -> None:
+        self.id = uuid.uuid4().hex
+        self.status = "checking"
+        self.started = time.monotonic()
+        self.seconds: float | None = None
+        self.changed: str | None = None
+        self.text = ""
+        self.error = ""
+
+    def out(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "status": self.status,
+            "seconds": self.seconds
+            if self.seconds is not None
+            else round(time.monotonic() - self.started, 1),
+            "same": self.changed is None,
+            "changed": self.changed,
+            "text": self.text,
+            "error": self.error,
+        }
+
+
+_CHECKS: dict[str, _Check] = {}
+
+
+@router.post("/mouth-check", status_code=202)
+async def start_mouth_check(body: MouthCheckBody, request: Request, _p: DebugDep) -> dict[str, Any]:
+    """Run one mouth check on the box's vision model; poll `GET /mouth-check/{id}`."""
+    request.state.debug_detail = f"puppet mouth check {body.shape or 'blink'}"
+    llm = getattr(request.app.state, "llm_router", None)
+    if llm is None:
+        raise HTTPException(status_code=409, detail="this box has no model router")
+    look = puppet_picture.LOOKS_BY_NAME.get(body.look)
+    if look is None:
+        raise HTTPException(status_code=422, detail=f"no look {body.look!r}")
+    if body.shape is not None and body.shape not in look.looks:
+        raise HTTPException(status_code=422, detail=f"{body.look} has no mouth {body.shape!r}")
+    face, other = _picture(body.face, "face"), _picture(body.other, "other")
+    teeth = _picture(body.teeth, "teeth") if body.teeth else None
+    reference = _picture(body.reference, "reference") if body.reference else None
+    check = _Check()
+    _CHECKS[check.id] = check
+    while len(_CHECKS) > _KEPT:
+        del _CHECKS[next(iter(_CHECKS))]
+
+    async def run() -> None:
+        try:
+            check.changed, check.text = await puppet_picture.mouth_read(
+                cast(LlmRouter, llm),
+                face,
+                other,
+                local_only=True,
+                shape=body.shape,
+                teeth=teeth,
+                look=look,
+                reference=reference,
+                ask=body.ask or None,
+            )
+            check.status = "done"
+        except Exception as exc:  # noqa: BLE001 - a probe that dies must not read as checking
+            check.status, check.error = "failed", f"{type(exc).__name__}: {exc}"
+        finally:
+            check.seconds = round(time.monotonic() - check.started, 1)
+
+    task = asyncio.create_task(run())
+    _TASKS.add(task)
+    task.add_done_callback(_TASKS.discard)
+    return check.out()
+
+
+@router.get("/mouth-check/{check_id}")
+async def mouth_check_status(check_id: str, _p: DebugDep) -> dict[str, Any]:
+    check = _CHECKS.get(check_id)
+    if check is None:
+        raise HTTPException(status_code=404, detail="no such check (it may have aged out)")
+    return check.out()
