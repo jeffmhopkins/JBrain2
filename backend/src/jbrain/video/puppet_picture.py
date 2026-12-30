@@ -897,6 +897,255 @@ def greenish(face: Image.Image) -> bool:
     return green > 0.3 * (middle.width * middle.height)
 
 
+class _Painter:
+    """One painting's edits: each from the same picture, each looked over against its face
+    and, for a mouth, against the first teeth kept."""
+
+    def __init__(
+        self,
+        render: _Render,
+        router: LlmRouter,
+        png: bytes,
+        look: Look,
+        say: Callable[[str], Awaitable[None]],
+        seed: int | None,
+        local_only: bool,
+    ) -> None:
+        self.render, self.router, self.look, self.say = render, router, look, say
+        self.seed, self.local_only = seed, local_only
+        self.use(png)
+        self.teeth: list[Image.Image] = []
+
+    def use(self, png: bytes) -> None:
+        self.png, self.face = png, square(png)
+
+    async def edit(self, prompt: str, again: int = 0) -> Image.Image:
+        out, *_ = await self.render.render_edit(
+            prompt=prompt,
+            source_bytes=self.png,
+            resolution="medium",
+            seed=None if self.seed is None else self.seed + again,
+        )
+        return square(out)
+
+    async def checked(self, what: str, prompt: str, shape: str | None) -> tuple[Image.Image, bool]:
+        async def verdict(img: Image.Image) -> str | None:
+            return await changed_more(
+                self.router,
+                self.face,
+                img,
+                local_only=self.local_only,
+                shape=shape,
+                teeth=self.teeth[0] if self.teeth else None,
+                look=self.look,
+            )
+
+        img = await self.edit(prompt)
+        seen = await verdict(img)
+        if seen is None:
+            return img, True
+        await self.say(f"The {what} isn't right ({seen}); painting it again…\n")
+        img = await self.edit(prompt, again=1)
+        return img, await verdict(img) is None
+
+    async def mouths(self, names: tuple[str, ...], change: str = "") -> dict[str, Image.Image]:
+        """Each named mouth painted and looked over, the ones that never pass left out. A
+        `change` the owner typed rides on each mouth's own ask."""
+        extra = f" Also: {change}." if change else ""
+        edits: dict[str, Image.Image] = {}
+        for name in names:
+            await self.say(self.look.said[name])
+            img, ok = await self.checked(
+                f"“{name}” mouth", self.look.shapes[name] + extra + KEEP, name
+            )
+            if ok:
+                edits[name] = img
+                if name in self.look.teeth and not self.teeth:
+                    self.teeth.append(img)
+            else:
+                await self.say(f"The “{name}” mouth still isn't right, so it is left out.\n")
+        return edits
+
+
+async def _finish(p: _Painter, *, cutout: Cutout | None) -> str:
+    """The rig from a painted face: cut out, blinked, every mouth painted and placed."""
+    say, look = p.say, p.look
+    matte = None
+    if cutout is not None:
+        await say("Taking the background off…\n")
+        matte = await cutout(p.face)
+        if matte is not None and not usable_matte(matte):
+            matte = None
+    if matte is None:
+        # No cutout model, or it kept nothing like a face: the older way, a painted screen.
+        color = SCREENS[1] if greenish(p.face) else SCREENS[0]
+        await say(f"Putting it on a {color} screen to cut out…\n")
+        png, *_ = await p.render.render_edit(
+            prompt=SCREEN.format(color=color), source_bytes=p.png, resolution="medium", seed=p.seed
+        )
+        p.use(png)
+    face = p.face
+    await say("Painting it blinking…\n")
+    # A blink the check never passes is still the best read of where the eyes are.
+    blink, _ok = await p.checked("blink", BLINK, None)
+    edits = await p.mouths(look.order)
+    eyes = find_eyes(face, blink)
+    await say("Finding the mouth…\n")
+    found = mouth_from_edits(face, edits, eyes)
+    if found is None:
+        found = await find_mouth(p.router, face, local_only=p.local_only)
+    if found is None:
+        await say("No mouth found, so it goes where a face this size keeps one.\n")
+        found = guess_mouth(eyes)
+    area = mouth_area(found, look.jaw)
+    if area.w < 24 or area.h < 24:
+        # A read off the picture's edge leaves too little to cut a mouth from.
+        area = mouth_area(guess_mouth(eyes), look.jaw)
+    shapes = {name: cut for name, img in edits.items() if (cut := shape_patch(face, img, area))}
+    if not shapes:
+        raise PaintError("The image model didn't open the mouth in any of its edits; try again.")
+    try:
+        # A screened face is despilled only for the picture shown; every comparison above
+        # used the face as the edits saw it, so a changed rim is never read as a moved eye.
+        if matte is not None:
+            closed = eyes_patch(face, blink, eyes)
+            return build_rig(
+                face, closed, eyes, area, shapes, matte=matte, patch_bytes=look.patch_bytes
+            )
+        shown = despill(face)
+        closed = eyes_patch(shown, blink, eyes)
+        return build_rig(
+            shown, closed, eyes, area, shapes, outline(face), patch_bytes=look.patch_bytes
+        )
+    except puppets.RigError as exc:
+        raise PaintError(f"The painting could not be made into a puppet: {exc}") from None
+
+
+# A painted puppet is changed from its own pictures, read back out of its rig: the rig is this
+# module's own output after the fence, so its shape is known.
+_RIG_FACE = re.compile(r'<g id="head"[^>]*><image href="(data:image/(?:jpeg|png);base64,([^"]+))"')
+_RIG_PART = re.compile(r'<image id="((?:eye-[lr])|mouth-[a-z]+)"[^>]*>(?:</image>)?')
+_RIG_DEFS = re.compile(r"<defs>.*?</defs>", re.S)
+_RIG_AREA = re.compile(
+    r'<rect id="mouth" x="(-?[\d.]+)" y="(-?[\d.]+)" width="([\d.]+)" height="([\d.]+)"'
+)
+# What the owner types to change a painted puppet, as an edit of its face (owner, 2026-12-30:
+# the Edit tab, "after a puppet is made, I need a separate edit puppet").
+CHANGE = "Change the character: {change}. Keep everything else about it exactly the same."
+
+
+@dataclass
+class RigParts:
+    face: Image.Image
+    face_href: str
+    defs: str
+    eyes: str
+    mouths: dict[str, str]
+    area: Box
+
+
+def parts_of(rig: str) -> RigParts:
+    """A painted rig's face picture, its cutout, its eye patches as written and its mouth
+    patches by name, and the mouth's area in the picture's pixels."""
+    face, area = _RIG_FACE.search(rig), _RIG_AREA.search(rig)
+    if face is None or area is None:
+        raise PaintError("That puppet wasn't painted, so it can't be repainted.")
+    try:
+        picture = square(base64.b64decode(face.group(2)))
+    except (OSError, ValueError):
+        raise PaintError("That puppet's picture can't be read back.") from None
+    x, y, w, h = (round(float(v)) for v in area.groups())
+    eyes, mouths = "", {}
+    for m in _RIG_PART.finditer(rig):
+        if m.group(1).startswith("eye-"):
+            eyes += m.group(0)
+        else:
+            mouths[m.group(1)[len("mouth-") :]] = m.group(0)
+    defs = _RIG_DEFS.search(rig)
+    return RigParts(
+        picture,
+        face.group(1),
+        defs.group(0) if defs else "",
+        eyes,
+        mouths,
+        Box(x, y - TOP, x + w, y - TOP + h),
+    )
+
+
+def look_of(rig: str) -> Look:
+    """The look a painted rig was made in, as far as its mouths say: felt paints only its two."""
+    return FELT if not any(f'"mouth-{n}"' in rig for n in ("mm", "ah", "oh", "oo", "fv")) else CLAY
+
+
+def _assemble(parts: RigParts, mouths: dict[str, str], area: Box) -> str:
+    clip = ' mask="url(#cut)"' if 'id="cut"' in parts.defs else ""
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {SIDE} {VIEW_H}">{parts.defs}'
+        f'<g id="head"{clip}><image href="{parts.face_href}" x="0" y="{TOP}"'
+        f' width="{SIDE}" height="{SIDE}"/>{parts.eyes}{"".join(mouths.values())}'
+        f'<rect id="mouth" x="{area.x1}" y="{area.y1 + TOP}" width="{area.w}"'
+        f' height="{area.h}" fill="none"/></g></svg>'
+    )
+    return puppets.sanitize_rig(svg)
+
+
+async def repaint(
+    render: _Render,
+    router: LlmRouter,
+    rig: str,
+    words: str,
+    *,
+    say: Callable[[str], Awaitable[None]],
+    mouth: str | None = None,
+    area: Box | None = None,
+    seed: int | None = None,
+    local_only: bool = True,
+    cutout: Cutout | None = None,
+) -> str:
+    """A painted puppet's rig changed as the owner asked: one `mouth` repainted with the words
+    as its change, every mouth repainted where `area` moves it, or with neither the whole face
+    changed by the words and painted through again. The puppet it came from is left as it
+    was; the caller saves the new rig as a new version."""
+    change = " ".join(words.split())[:WORDS_MAX]
+    parts = parts_of(rig)
+    look = look_of(rig)
+    out = io.BytesIO()
+    parts.face.save(out, format="PNG")
+    p = _Painter(render, router, out.getvalue(), look, say, seed, local_only)
+    if mouth is None and area is None:
+        if not change:
+            raise PaintError("Say what should change.")
+        await say("Changing the face…\n")
+        png, *_ = await render.render_edit(
+            prompt=CHANGE.format(change=change), source_bytes=p.png, resolution="medium", seed=seed
+        )
+        p.use(png)
+        return await _finish(p, cutout=cutout)
+    if mouth is not None and mouth not in look.shapes:
+        raise PaintError("That puppet has no such mouth.")
+    where = parts.area
+    if area is not None:
+        where = Box(max(0, area.x1), max(0, area.y1), min(SIDE, area.x2), min(SIDE, area.y2))
+        if where.w < 24 or where.h < 24:
+            raise PaintError("Give the mouth a bigger box.")
+    # One mouth alone has no other painting to hold its teeth to; every mouth moved together
+    # is held to its first teeth as a new painting is.
+    edits = await p.mouths((mouth,) if mouth is not None else look.order, change)
+    if not edits:
+        raise PaintError("The repainted mouth still wasn't right; try other words.")
+    mouths = dict(parts.mouths) if mouth is not None else {}
+    for name, img in edits.items():
+        cut = shape_patch(p.face, img, where)
+        if cut is not None:
+            mouths[name] = _cut(cut, where, f"mouth-{name}", look.patch_bytes)
+    if not mouths:
+        raise PaintError("The image model didn't open the mouth there; try a different box.")
+    try:
+        return _assemble(parts, mouths, where)
+    except puppets.RigError as exc:
+        raise PaintError(f"The painting could not be made into a puppet: {exc}") from None
+
+
 async def paint(
     render: _Render,
     router: LlmRouter,
@@ -934,97 +1183,7 @@ async def paint(
             resolution="medium",
             seed=seed,
         )
-    matte = None
-    if cutout is not None:
-        await say("Taking the background off…\n")
-        matte = await cutout(square(png))
-        if matte is not None and not usable_matte(matte):
-            matte = None
-    if matte is None:
-        # No cutout model, or it kept nothing like a face: the older way, a painted screen.
-        color = SCREENS[1] if greenish(square(png)) else SCREENS[0]
-        await say(f"Putting it on a {color} screen to cut out…\n")
-        png, *_ = await render.render_edit(
-            prompt=SCREEN.format(color=color), source_bytes=png, resolution="medium", seed=seed
-        )
-    face = square(png)
-
-    async def edit(prompt: str, again: int = 0) -> Image.Image:
-        out, *_ = await render.render_edit(
-            prompt=prompt,
-            source_bytes=png,
-            resolution="medium",
-            seed=None if seed is None else seed + again,
-        )
-        return square(out)
-
-    teeth: list[Image.Image] = []
-
-    async def checked(what: str, prompt: str, shape: str | None) -> tuple[Image.Image, bool]:
-        async def verdict(img: Image.Image) -> str | None:
-            return await changed_more(
-                router,
-                face,
-                img,
-                local_only=local_only,
-                shape=shape,
-                teeth=teeth[0] if teeth else None,
-                look=look,
-            )
-
-        img = await edit(prompt)
-        seen = await verdict(img)
-        if seen is None:
-            return img, True
-        await say(f"The {what} isn't right ({seen}); painting it again…\n")
-        img = await edit(prompt, again=1)
-        return img, await verdict(img) is None
-
-    await say("Painting it blinking…\n")
-    # A blink the check never passes is still the best read of where the eyes are.
-    blink, _ok = await checked("blink", BLINK, None)
-    edits: dict[str, Image.Image] = {}
-    for name in look.order:
-        ask = look.shapes[name]
-        await say(look.said[name])
-        img, ok = await checked(f"“{name}” mouth", ask + KEEP, name)
-        if ok:
-            edits[name] = img
-            if name in look.teeth and not teeth:
-                teeth.append(img)
-        else:
-            await say(f"The “{name}” mouth still isn't right, so it is left out.\n")
-    eyes = find_eyes(face, blink)
-    await say("Finding the mouth…\n")
-    found = mouth_from_edits(face, edits, eyes)
-    if found is None:
-        found = await find_mouth(router, face, local_only=local_only)
-    if found is None:
-        await say("No mouth found, so it goes where a face this size keeps one.\n")
-        found = guess_mouth(eyes)
-    area = mouth_area(found, look.jaw)
-    if area.w < 24 or area.h < 24:
-        # A read off the picture's edge leaves too little to cut a mouth from.
-        area = mouth_area(guess_mouth(eyes), look.jaw)
-    shapes = {name: cut for name, img in edits.items() if (cut := shape_patch(face, img, area))}
-    if not shapes:
-        raise PaintError("The image model didn't open the mouth in any of its edits; try again.")
-    try:
-        # A screened face is despilled only for the picture shown; every comparison above
-        # used the face as the edits saw it, so a changed rim is never read as a moved eye.
-        if matte is not None:
-            closed = eyes_patch(face, blink, eyes)
-            rig = build_rig(
-                face, closed, eyes, area, shapes, matte=matte, patch_bytes=look.patch_bytes
-            )
-        else:
-            shown = despill(face)
-            closed = eyes_patch(shown, blink, eyes)
-            rig = build_rig(
-                shown, closed, eyes, area, shapes, outline(face), patch_bytes=look.patch_bytes
-            )
-    except puppets.RigError as exc:
-        raise PaintError(f"The painting could not be made into a puppet: {exc}") from None
+    rig = await _finish(_Painter(render, router, png, look, say, seed, local_only), cutout=cutout)
     return puppets.Puppet(
         key="painted",
         name=name_from(subject) if subject else "Photo puppet",

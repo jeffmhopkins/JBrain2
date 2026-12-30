@@ -395,11 +395,30 @@ async def test_a_puppet_is_painted_in_picture_mode(
         # The hold was let go: another can start.
         assert puppet_gen.claim()
         puppet_gen.release()
-        # The language model can't redraw a painting.
+        # The language model can't redraw a painting; the image model changes it instead.
         redrawn = client.post(
             "/api/puppets/generate", json={"words": "greener", "start_from": draft["id"]}
         )
         assert redrawn.status_code == 422 and "painted" in redrawn.text
+        assert puppet_gen.claim()
+        puppet_gen.release()
+        edit = {"mode": "picture", "start_from": draft["id"]}
+        assert client.post("/api/puppets/generate", json=edit).status_code == 422
+        stray = {"mode": "picture", "mouth": "ah", "words": "x"}
+        assert client.post("/api/puppets/generate", json=stray).status_code == 422
+        drawn_base = {**edit, "start_from": "tom", "words": "greener"}
+        assert client.post("/api/puppets/generate", json=drawn_base).status_code == 422
+        one = _drawn_job(client, {**edit, "mouth": "ah", "words": "show less teeth"})
+        assert one["status"] == "done", one
+        again = one["puppet"]
+        assert again["id"] != draft["id"] and again["name"] == draft["name"]
+        assert again["voice"] == draft["voice"] and "mouth-ah" in again["rig"]
+        assert client.get(f"/api/puppets/{draft['id']}").json()["rig"] == draft["rig"]
+        moved = _drawn_job(client, {**edit, "area": [180, 280, 330, 400]})
+        assert moved["status"] == "done", moved
+        assert 'y="368"' in moved["puppet"]["rig"]
+        hatted = _drawn_job(client, {**edit, "words": "add a red hat"})
+        assert hatted["status"] == "done" and "Changing the face" in hatted["thinking"]
         # A box with no room says so as the try's reason.
         app.state.image_render = _PaintRender(refuse=NoRoomError("needs 26 GB, 10 free"))
         refused = _drawn_job(client, body)

@@ -428,10 +428,12 @@ class _Render:
             return _png(_face()), None
         if kw["prompt"].startswith(pp.PHOTO.split("{")[0]):
             return _png(_face()), None
+        if kw["prompt"].startswith(pp.CHANGE.split("{")[0]):
+            return _png(_face()), None
         if kw["prompt"] == pp.BLINK:
             return _png(_face(closed=True)), None
         asks = [*pp.SHAPES.items(), *pp.FELT_SHAPES.items()]
-        name = next(n for n, ask in asks if kw["prompt"] == ask + pp.KEEP)
+        name = next(n for n, ask in asks if kw["prompt"].startswith(ask))
         return _png(_face(mouth=name) if self.shapes else _face()), None
 
 
@@ -889,3 +891,63 @@ async def test_cartoon_paints_clay_s_mouths_in_its_own_style() -> None:
     got = await pp.paint(render, _Vision(), "a dog", say=_quiet, look=pp.CARTOON)  # type: ignore[arg-type]
     assert pp.CARTOON_STYLE in render.calls[0][1]["prompt"]
     assert all(f"mouth-{n}" in got.rig for n in ("mm", "ah", "fv"))
+
+
+# ------------------------------------------------------------------ changing a painted puppet
+
+
+async def _painted(look: pp.Look = pp.CLAY) -> str:
+    cut, _ = _cutout(_matte())
+    return (await pp.paint(_Render(), _Vision(), "a fox", say=_quiet, look=look, cutout=cut)).rig  # type: ignore[arg-type]
+
+
+async def test_a_painted_rig_is_read_back_into_its_parts() -> None:
+    rig = await _painted()
+    parts = pp.parts_of(rig)
+    assert parts.face.size == (pp.SIDE, pp.SIDE) and 'id="cut"' in parts.defs
+    assert parts.eyes.count("<image") == 2 and "mm" in parts.mouths and "fv" in parts.mouths
+    assert parts.area.y1 >= 0 and parts.area.h > 24
+    assert pp.look_of(rig) is pp.CLAY and pp.look_of(await _painted(pp.FELT)) is pp.FELT
+    with pytest.raises(pp.PaintError, match="wasn't painted"):
+        pp.parts_of(_rig())
+
+
+async def test_one_mouth_is_repainted_with_the_words_and_the_rest_kept() -> None:
+    rig = await _painted()
+    render, said = _Render(), []
+
+    async def say(text: str) -> None:
+        said.append(text)
+
+    new = await pp.repaint(render, _Vision(), rig, "show less teeth", say=say, mouth="ah")
+    (call,) = render.calls
+    assert call[1]["prompt"] == pp.SHAPES["ah"] + " Also: show less teeth." + pp.KEEP
+    before, after = pp.parts_of(rig), pp.parts_of(new)
+    assert after.mouths["mm"] == before.mouths["mm"] and after.eyes == before.eyes
+    assert after.area == before.area and after.face_href == before.face_href
+    assert said == [pp.SAID["ah"]]
+
+
+async def test_moving_the_mouth_repaints_every_mouth_in_the_new_box() -> None:
+    rig = await _painted()
+    render = _Render()
+    box = pp.Box(190, 290, 330, 400)
+    new = await pp.repaint(render, _Vision(), rig, "", say=_quiet, area=box)
+    assert len(render.calls) == len(pp.SHAPES)
+    after = pp.parts_of(new)
+    assert after.area == box and set(after.mouths) <= set(pp.SHAPES)
+    with pytest.raises(pp.PaintError, match="bigger box"):
+        await pp.repaint(_Render(), _Vision(), rig, "", say=_quiet, area=pp.Box(10, 10, 20, 20))
+
+
+async def test_words_alone_change_the_face_and_paint_it_through_again() -> None:
+    rig = await _painted()
+    render = _Render()
+    cut, seen = _cutout(_matte())
+    new = await pp.repaint(render, _Vision(), rig, "add a red hat", say=_quiet, cutout=cut)
+    assert render.calls[0][1]["prompt"] == pp.CHANGE.format(change="add a red hat")
+    assert len(seen) == 1 and "mouth-fv" in new
+    with pytest.raises(pp.PaintError, match="what should change"):
+        await pp.repaint(_Render(), _Vision(), rig, " ", say=_quiet)
+    with pytest.raises(pp.PaintError, match="no such mouth"):
+        await pp.repaint(_Render(), _Vision(), rig, "x", say=_quiet, mouth="zz")

@@ -20,7 +20,7 @@ import json
 import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal, cast
 
@@ -274,6 +274,12 @@ class GenerateBody(BaseModel):
     # A photo to make the painted puppet from, as base64 (12 MB of picture at most).
     photo: str | None = Field(default=None, max_length=17_000_000)
 
+    # Changing a painted puppet (`start_from`) in the Edit tab: repaint only this mouth, with
+    # the words as its change, or move the mouth to this box (x1, y1, x2, y2 in the
+    # picture's 512 pixels) and repaint every mouth there.
+    mouth: str | None = Field(default=None, max_length=8)
+    area: tuple[int, int, int, int] | None = None
+
     @property
     def painted(self) -> bool:
         return self.mode != "drawing"
@@ -393,7 +399,10 @@ async def generate(
     # The one drawing's hold, shared with jerv's generate_puppet, claimed before the first
     # await so a second tap arriving meanwhile sees it; the drawing lets it go.
     render = cast("ImageRenderService | None", getattr(request.app.state, "image_render", None))
-    if not body.words.strip() and body.photo is None:
+    if (body.mouth is not None or body.area is not None) and not body.start_from:
+        raise HTTPException(status_code=422, detail="a mouth is changed on a puppet")
+    reshaped = body.mouth is not None or body.area is not None
+    if not body.words.strip() and body.photo is None and not reshaped:
         raise HTTPException(status_code=422, detail="say what the puppet should look like")
     if body.photo is not None and not body.painted:
         raise HTTPException(
@@ -406,8 +415,8 @@ async def generate(
         except ValueError:
             raise HTTPException(status_code=422, detail="the photo isn't base64") from None
     if body.painted:
-        if body.start_from:
-            raise HTTPException(status_code=422, detail="a painted puppet starts fresh")
+        if body.start_from and body.photo is not None:
+            raise HTTPException(status_code=422, detail="a painted puppet is changed in words")
         if render is None:
             raise HTTPException(status_code=409, detail="this box has no image model running")
     if not puppet_gen.claim():
@@ -422,11 +431,13 @@ async def generate(
             base = await find(repo, ctx, body.start_from)
             if base is None:
                 raise HTTPException(status_code=404, detail="no such puppet to start from")
-            # The language model can't redraw pictures; a painted puppet is painted anew.
-            if "<image" in base.rig:
+            # The language model can't redraw pictures, nor the image model a drawing.
+            if "<image" in base.rig and not body.painted:
                 raise HTTPException(
-                    status_code=422, detail="a painted puppet can't be redrawn; paint a new one"
+                    status_code=422, detail="a painted puppet is changed by painting"
                 )
+            if "<image" not in base.rig and body.painted:
+                raise HTTPException(status_code=422, detail="a drawing is changed by drawing")
         # Checked before the model spends minutes on a drawing that could not be saved.
         if await repo.count(ctx) >= puppet_store.MAX_PUPPETS:
             raise HTTPException(status_code=409, detail=PuppetLimit.sentence())
@@ -444,15 +455,30 @@ async def generate(
                 assert render is not None  # refused above
                 try:
                     tts = settings.brain_tts_url
-                    drawn = await puppet_picture.paint(
-                        render,
-                        llm,
-                        body.words,
-                        say=job.say,
-                        look=puppet_picture.LOOKS_BY_NAME.get(body.mode, puppet_picture.CLAY),
-                        photo=photo,
-                        cutout=puppet_picture.cutout_fetcher(tts) if tts else None,
-                    )
+                    cutout = puppet_picture.cutout_fetcher(tts) if tts else None
+                    if base is not None:
+                        a = body.area
+                        rig = await puppet_picture.repaint(
+                            render,
+                            llm,
+                            base.rig,
+                            body.words,
+                            say=job.say,
+                            mouth=body.mouth,
+                            area=puppet_picture.Box(*a) if a is not None else None,
+                            cutout=cutout,
+                        )
+                        drawn = replace(base, key="painted", rig=rig, locked=False)
+                    else:
+                        drawn = await puppet_picture.paint(
+                            render,
+                            llm,
+                            body.words,
+                            say=job.say,
+                            look=puppet_picture.LOOKS_BY_NAME.get(body.mode, puppet_picture.CLAY),
+                            photo=photo,
+                            cutout=cutout,
+                        )
                 finally:
                     # paint is not draw: nothing lets the hold go for it but this.
                     puppet_gen.release()
