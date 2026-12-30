@@ -574,6 +574,36 @@ def test_an_ore_no_whole_day_could_reach_and_back_is_never_kept() -> None:
     assert st.ores == [near]
 
 
+def test_a_death_with_its_things_left_lying_goes_back_for_them_once_by_day() -> None:
+    st = r.State()
+    r.learn(r.Step("respawn"), {"status": "done", "restored": 0, "drops": 5}, st)
+    assert r.decide(obs(), st) == r.Step("recover")
+    r.learn(r.Step("recover"), {"status": "failed", "why": "busy with eat"}, st)
+    assert st.recover and st.pause
+    cut = {"status": "failed", "why": "interrupted: a zombie hit it", "way_out": True}
+    r.learn(r.Step("recover"), cut, st)
+    assert st.recover and st.leave
+    assert r.decide(obs(), st) == r.Step("leave_mine")
+    r.learn(r.Step("leave_mine"), {"status": "done", "outcome": "out"}, st)
+    assert r.decide(obs(), st) == r.Step("recover")
+    r.learn(r.Step("recover"), {"status": "done", "recovered": 5, "lying": 0, "way_out": True}, st)
+    assert not st.recover and st.leave and st.fails == 0
+    r.learn(r.Step("leave_mine"), {"status": "done", "outcome": "out"}, st)
+    assert r.decide(obs(), st).verb != "recover"
+
+
+def test_its_things_are_left_after_a_death_by_night_or_with_none_lying() -> None:
+    st = r.State()
+    r.learn(r.Step("respawn"), {"status": "done", "restored": 0, "drops": 0}, st)
+    assert not st.recover
+    r.learn(r.Step("respawn"), {"status": "done", "restored": 0, "drops": 3}, st)
+    assert r.decide(obs(time={"tick": 15000}), st).verb != "recover"
+    assert not st.recover
+    r.learn(r.Step("respawn"), {"status": "done", "drops": 3}, st)
+    r.learn(r.Step("recover"), {"status": "failed", "outcome": "stuck on the way back"}, st)
+    assert not st.recover and not st.leave and st.fails == 0
+
+
 def test_walking_back_and_forth_with_nothing_else_stops_it() -> None:
     st = r.State()
     walk = r.Step("go_to", {"x": 1, "z": 1}, why=r.BACK_TO_MINE)

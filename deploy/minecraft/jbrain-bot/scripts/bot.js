@@ -28,6 +28,12 @@ let wayOut;
 // The hole the bot is in for the night, once it's down it: { plan, dim }.
 let hole;
 let died;
+// What the last death left on the ground, read at respawn from what it lost: { kinds,
+// way, dim }. `way` is the way out of a dig it died in, the way back to its things.
+let lostKit;
+// Its own drops for recover: { ids, at, dim, way }. Only these item entities, never
+// anything else lying there (another player's drops).
+let drops;
 let area;
 let lastSay;
 let scanAt = 0;
@@ -674,6 +680,80 @@ const leaveMineTask = (b, tick) => {
     },
     cancel(b) {
       b.stopMoving();
+    },
+  };
+};
+
+/** recover: back to where it died for its own drops (only the item entities read at
+ * respawn), by the dig's way in when it died in one, as a walk can't take a stair. It
+ * never digs. Ended in a mine, the way out is kept for leave_mine. */
+const recoverTask = (b, tick) => {
+  const d = drops;
+  if (!d || d.dim !== b.dimension.id) return { fail: "nothing of its own to pick up" };
+  // The way out runs from the deep end to the mine's start: walked the other way in.
+  const way = d.way?.length ? [...d.way].reverse() : [];
+  const entry = way[0] ? { x: way[0].x + 0.5, y: way[0].y, z: way[0].z + 0.5 } : d.at;
+  const deadline = tick + R.goToTicks(b.location, entry) + R.homeTicks(way.length) + R.RECOVER_PICK_TICKS * 2;
+  const walk = walker(entry, (p) => R.dist(p, entry) <= (way.length ? 1 : R.DEATH_DROP_REACH), R.HOP_TRIES, R.DETOUR_TURNS, true, false);
+  const s = { phase: "walk", j: 0, moveAt: tick, pickAt: tick, seen: Infinity, entered: false };
+  const owned = (b) => itemsNear(b, d.at, R.DEATH_DROP_REACH + 2).filter(([e]) => d.ids.has(e.id));
+  const end = (b, status, outcome) => {
+    b.stopMoving();
+    const left = owned(b).length;
+    // Its things picked up or gone: nothing to come back for.
+    if (status === "done") drops = undefined;
+    if (s.entered && d.way?.length) wayOut = { spots: d.way, dim: d.dim };
+    return [status, { outcome, recovered: d.ids.size - left, lying: left, at: at(b), ...(wayOut ? { way_out: true } : {}) }];
+  };
+  const steps = {
+    walk(b, tick) {
+      const r = walk(b, tick);
+      if (r === "stuck") return end(b, "failed", "stuck on the way back to its things");
+      if (r === "arrived") Object.assign(s, { phase: way.length ? "in" : "pick", moveAt: tick, pickAt: tick });
+      return null;
+    },
+    in(b, tick) {
+      const to = way[s.j];
+      if (!to) {
+        Object.assign(s, { phase: "pick", pickAt: tick });
+        return null;
+      }
+      s.entered = true;
+      const p = b.location;
+      if (Math.abs(p.x - (to.x + 0.5)) < 0.4 && Math.abs(p.z - (to.z + 0.5)) < 0.4 && Math.abs(p.y - to.y) < 0.6) {
+        s.j += 1;
+        s.moveAt = tick;
+        return null;
+      }
+      if (tick - s.moveAt > R.STRIP_MOVE_TICKS) return end(b, "failed", "stuck on the way into the mine");
+      b.moveToLocation({ x: to.x + 0.5, y: to.y, z: to.z + 0.5 }, { faceTarget: true });
+      if (to.y > Math.floor(p.y) && tick - s.moveAt > R.JUMP_STALL_TICKS / 2) b.jump();
+      return null;
+    },
+    pick(b, tick) {
+      const here = owned(b);
+      if (!here.length) return end(b, "done", "picked up");
+      if (here.length < s.seen) s.pickAt = tick;
+      s.seen = here.length;
+      if (tick - s.pickAt > R.RECOVER_PICK_TICKS) return end(b, "done", "some out of reach");
+      const [[nearest]] = here.sort(([a], [c]) => R.dist(b.location, a.location) - R.dist(b.location, c.location));
+      b.navigateToLocation(nearest.location);
+      return null;
+    },
+  };
+  return {
+    kind: "recover",
+    step(b, tick) {
+      if (tick >= deadline) return end(b, "failed", "out of time");
+      return steps[s.phase](b, tick);
+    },
+    cancel(b) {
+      b.stopMoving();
+    },
+    // Cut short (a reflex): its things are still there, and a way out if it went in.
+    cut(b) {
+      if (s.entered && d.way?.length) wayOut = { spots: d.way, dim: d.dim };
+      return wayOut ? { way_out: true } : {};
     },
   };
 };
@@ -1910,6 +1990,7 @@ const verbs = {
   strip_mine: (q, b, tick) => start(q, stripMineTask(q, b, tick)),
   mine_to: (q, b, tick) => start(q, mineToTask(q, b, tick)),
   leave_mine: (q, b, tick) => start(q, leaveMineTask(b, tick)),
+  recover: (q, b, tick) => start(q, recoverTask(b, tick)),
   hole_up: (q, b, tick) => start(q, holeUpTask(b, tick)),
   place: (q, b) => start(q, placeTask(q, b)),
   eat: (q, b, tick) => start(q, eatTask(b, tick)),
@@ -1938,14 +2019,19 @@ const verbs = {
   },
   respawn(q, b) {
     if (!died) return reply(q.id, "failed", { why: "the bot isn't dead" });
-    b.respawn();
     const where = died;
+    // Read before the body leaves, while the spot is still loaded: what lies there now of
+    // the kinds it had, as it fell (the game drops it a tick on, not in the death event).
+    const lost = lostKit && lostKit.dim === b.dimension.id ? itemsNear(b, where, R.DEATH_DROP_REACH).filter(([, t]) => lostKit.kinds.has(t)) : [];
+    drops = lost.length ? { ids: new Set(lost.map(([e]) => e.id)), at: where, dim: b.dimension.id, way: lostKit.way } : undefined;
+    lostKit = undefined;
+    b.respawn();
     died = undefined;
     // Back at its bed: a way out of where it died leads nowhere.
     wayOut = undefined;
     hole = undefined;
     const restored = restoreInventory(b);
-    reply(q.id, "done", { died_at: where, restored, obs: observe(b) });
+    reply(q.id, "done", { died_at: where, restored, drops: lost.length, obs: observe(b) });
   },
 };
 
@@ -2118,14 +2204,25 @@ world.afterEvents.entityDie.subscribe((ev) => {
   if (!b || ev.deadEntity?.id !== b.id || ev.deadEntity.id !== world.getDynamicProperty(BOT_ID)) return;
   const { x, y, z } = b.location;
   died = { x, y, z };
+  const kept = Boolean(world.gameRules?.keepInventory);
+  const kinds = new Set(R.unpackInventory(world.getDynamicProperty(BOT_INV) ?? "[]").map((s) => s.typeId));
   // The game dropped everything where it died (unless keepInventory is on, when the body
   // keeps it): giving it all back on respawn as well would duplicate it.
-  if (!world.gameRules?.keepInventory) world.setDynamicProperty(BOT_INV, undefined);
+  if (!kept) world.setDynamicProperty(BOT_INV, undefined);
+  let way;
   if (task) {
     const t = task;
     task = undefined;
+    try {
+      // A dig cut by the death keeps its way out, as for a reflex: the way back in too.
+      t.cut?.(b);
+      way = wayOut?.spots;
+    } catch {
+      // A dead body's reads can throw: then there's no way in, only a walk.
+    }
     if (t.id) reply(t.id, "failed", { why: "the bot died", died_at: died });
   }
+  lostKit = kept || !kinds.size ? undefined : { kinds, way, dim: b.dimension.id };
   reply(null, "died", { at: died, cause: ev.damageSource?.cause ?? null });
 });
 

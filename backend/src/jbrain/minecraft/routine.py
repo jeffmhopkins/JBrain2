@@ -129,6 +129,9 @@ class State:
     hole_next: bool = False
     # The bot is down its hole: it stays until the pack climbs out at sunup.
     in_hole: bool = False
+    # A respawn saw its own things lying where it died: it goes back for them once, by
+    # day (trial 8 lost two pickaxes and its whole kit and stopped for want of one).
+    recover: bool = False
     # The bed the run began with: a bed put back near it is taken as the home.
     home: list[int] | None = None
     # Set to why when the routine can't go on (the chests are full): it stops.
@@ -235,6 +238,12 @@ def decide(obs: dict[str, Any], st: State, *, winding_down: bool = False) -> Ste
     now = phase(tick)
     at_home = _dist(pos, home) <= HOME_NEAR
     go_home = Step("go_to", {"x": home[0] + 0.5, "y": home[1], "z": home[2] + 0.5})
+    if st.recover:
+        if winding_down or now != "day":
+            # Not out in the dark to where it just died: its things are left.
+            st.recover = False
+        else:
+            return Step("recover")
     chests = (obs.get("home") or {}).get("chests")
     to_chest = _to_chest(obs, pos)
     if winding_down or now != "day" or st.full:
@@ -394,6 +403,20 @@ def learn(step: Step, answer: dict[str, Any], st: State) -> None:
             st.leave = bool(answer.get("way_out"))
         if step.verb == "strip_mine":
             st.mines += 1
+        if step.verb == "recover":
+            # Cut short inside the mine it went back into: out its way, then back again.
+            st.leave = bool(answer.get("way_out"))
+        return
+    if step.verb == "recover":
+        if outcome.startswith("busy with"):
+            st.pause = True
+            return
+        # Once only, got or not: a walk it can't make is no fault, and things left lying
+        # aren't worth a second death. Ended down a mine, it climbs out its way first.
+        st.recover = False
+        st.leave = bool(answer.get("way_out"))
+        if status == "done":
+            st.interrupts = 0
         return
     if step.verb == "leave_mine":
         if outcome.startswith("busy with"):
@@ -448,6 +471,7 @@ def learn(step: Step, answer: dict[str, Any], st: State) -> None:
         st.leave = False
         st.in_hole = False
         st.hole_next = False
+        st.recover = bool(answer.get("drops"))
         if st.deaths >= DEATHS_MAX:
             st.halt = f"it died {st.deaths} times: somewhere safer, or armor and torches first"
     elif step.verb == "deposit":

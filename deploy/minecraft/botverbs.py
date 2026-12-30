@@ -52,6 +52,7 @@ VERBS = (
     "mine_to",
     "leave_mine",
     "hole_up",
+    "recover",
 )
 STATUSES = ("running", "done", "failed", "refused")
 FINAL = ("done", "failed", "refused")
@@ -622,6 +623,10 @@ _FIELDS: dict[str, Callable[[Any], Any]] = {
     "way_out": _flag,
     # A hole_up's answer: whether the bot is still down its hole.
     "hole": _flag,
+    # A respawn's count of its own drops it saw where it died; a recover's tally of them.
+    "drops": _int,
+    "recovered": _int,
+    "lying": _int,
 }
 
 
