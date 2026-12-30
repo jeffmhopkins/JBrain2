@@ -42,15 +42,19 @@ asking, and nothing told him to find the API behind the page. As built:
 
 - **The save's try reads new addresses too.** `check_sources` has already admitted each address
   by the rule `web_fetch` applies to a URL the model wrote (site provenance, https, a public
-  host, `position_gate` on the arguments), so the try fetches nothing that turn couldn't fetch
-  itself. A new address's slots fill **only from the save's declared defaults**, never the
+  host; the loop's `position_gate` checks the call's arguments), and a host that answered 429
+  this turn is left alone (`host_throttle`), so the try fetches nothing that turn couldn't fetch
+  itself. If `web_fetch` ever gains a taint-time limit, the try must follow it. A new address's slots fill **only from the save's declared defaults**, never the
   owner's stored control values (a holding, a home station). A new address that fails to fetch
   fails the try: nothing is saved, nothing is asked, and Dave gets the error (and the turn counts
   as having read outside text, as any failed try does). A feed the owner already allowed that is
-  down still doesn't block a code-only save.
+  down doesn't block the save, whether or not it adds an address. The code gets the same
+  defaults its URLs were filled with.
 - **Box facts, not prose.** The save's result tells Dave what each source answered (*quote.json
-  answered 200 (application/json, 3 kB)*), and the ask card shows the same under each address
-  (*Tried: answered 200, application/json, 3 kB*, `frontend/src/agent/WidgetApproval.tsx`).
+  answered 200 (JSON, 3 kB)*), and the ask card shows the same under each address (*Tried:
+  answered 200, JSON, 3 kB*, `frontend/src/agent/WidgetApproval.tsx`). The type is one of a
+  closed set of words (JSON, CSV, XML, HTML, text, other), never the server's header: a clean try
+  marks no outside read, so free header text would be a stranger's words in the box's voice.
 - **The prompt** (`widget.tool` v11): find the feed, not the page; web_search for the site's API
   or a free JSON feed, web_fetch it to see the body, never scrape HTML or class names.
 

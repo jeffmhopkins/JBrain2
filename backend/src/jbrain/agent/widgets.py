@@ -114,6 +114,15 @@ class WidgetRefused(Exception):
     """A save, run or answer that a limit refused; `str(exc)` says which, in words for jerv."""
 
 
+class SourceFailed(WidgetRefused):
+    """A source that could not be fetched or read, naming which one, so a save's try can tell a
+    new address that doesn't work from an allowed feed that is down for a moment."""
+
+    def __init__(self, message: str, source: str) -> None:
+        super().__init__(message)
+        self.source = source
+
+
 class StaleProposal(WidgetRefused):
     """The owner answered a card whose addresses are no longer the ones waiting."""
 
@@ -1284,20 +1293,23 @@ async def fetch_sources(
                 url, max_bytes=MAX_SOURCE_BYTES, page_bytes=MAX_SOURCE_BYTES
             )
         except WebFetchError as exc:
-            raise WidgetRefused(f"source {source.name} ({url}): {exc}") from exc
+            raise SourceFailed(f"source {source.name} ({url}): {exc}", source.name) from exc
         if urlsplit(got.final_url).scheme != "https":
-            raise WidgetRefused(
+            raise SourceFailed(
                 f"source {source.name} redirected to a plain http address ({got.final_url});"
-                " a widget fetches over https only."
+                " a widget fetches over https only.",
+                source.name,
             )
         if got.truncated:
-            raise WidgetRefused(
+            raise SourceFailed(
                 f"source {source.name} is over {MAX_SOURCE_BYTES // 1_000_000} MB; a widget reads"
-                " a feed, so pick a narrower address."
+                " a feed, so pick a narrower address.",
+                source.name,
             )
         if not _textual(got.content_type):
-            raise WidgetRefused(
-                f"source {source.name} answered {got.content_type!r}; a widget reads JSON or text."
+            raise SourceFailed(
+                f"source {source.name} answered {got.content_type!r}; a widget reads JSON or text.",
+                source.name,
             )
         return Fetched(
             source,

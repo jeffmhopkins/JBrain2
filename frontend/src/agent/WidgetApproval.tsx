@@ -47,7 +47,13 @@ function triedOf(raw: unknown): Tried | null {
 }
 
 function triedLine(t: Tried): string {
-  const size = t.bytes === null ? "" : `, ${Math.max(1, Math.round(t.bytes / 1000))} kB`;
+  const size =
+    t.bytes === null
+      ? ""
+      : t.bytes < 1000
+        ? `, ${t.bytes} B`
+        : `, ${Math.round(t.bytes / 1000)} kB`;
+  // The box sends one word (JSON, CSV, XML, HTML, text, other), never the server's header.
   const kind = t.contentType ? `, ${t.contentType}` : "";
   return `Tried: answered ${t.status ?? "?"}${kind}${size}`;
 }

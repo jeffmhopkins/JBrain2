@@ -72,14 +72,20 @@ describe("widget_approval card", () => {
           name: "near.json",
           url: FEED,
           added: false,
-          tried: { status: 200, content_type: "application/json", bytes: 3400 },
+          tried: { status: 200, content_type: "JSON", bytes: 3400 },
         },
-        { name: "launch.html", url: LAUNCH, added: true },
+        {
+          name: "launch.html",
+          url: LAUNCH,
+          added: true,
+          tried: { status: null, content_type: "other", bytes: 0 },
+        },
       ],
     };
     render(<ToolView payload={view(tried)} />);
-    expect(screen.getByText("Tried: answered 200, application/json, 3 kB")).toBeTruthy();
-    expect(screen.getAllByText(/^Tried:/)).toHaveLength(1);
+    expect(screen.getByText("Tried: answered 200, JSON, 3 kB")).toBeTruthy();
+    // An empty body reads as empty, not rounded up to a kilobyte.
+    expect(screen.getByText("Tried: answered ?, other, 0 B")).toBeTruthy();
   });
 
   it("Don't on a new widget folds to Not allowed", async () => {

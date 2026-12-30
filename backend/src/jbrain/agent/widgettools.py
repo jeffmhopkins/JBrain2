@@ -10,9 +10,10 @@ chat's routes (`api/widgets.py`). The card's refresh and controls run the same `
 from the owner's routes, with no turn.
 
 Every save is tried once first (`WidgetRunner.dry_run`), so the owner is never asked to allow
-code that doesn't run: against fresh copies of sources he already allowed, never a new address,
-with nothing kept (no picture, no run stamps, no pad write). A save that fails its try is not
-saved, and the error goes back to Dave to fix.
+code that doesn't run: against fresh copies of its sources, a new address included (admitted by
+`web_fetch`'s own rule, its slots filled from the save's defaults), with nothing kept (no
+picture, no run stamps, no pad write). A save that fails its try is not saved, and the error goes
+back to Dave to fix.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from urllib.parse import urlsplit
 
 import structlog
 
+from jbrain.agent import host_throttle
 from jbrain.agent.briefs import FEED_TAG, neutralize_boundary
 from jbrain.agent.chat_images import (
     ImageTooLarge,
@@ -88,6 +90,7 @@ from jbrain.agent.widgets import (
     HostCheck,
     Result,
     Source,
+    SourceFailed,
     Widget,
     WidgetBusy,
     WidgetFile,
@@ -215,9 +218,29 @@ class _Tried:
         status, kind, size = meta.get("status"), meta.get("content_type"), meta.get("bytes")
         return cls(
             status if isinstance(status, int) else None,
-            str(kind or "").split(";")[0].strip()[:60],
+            _kind_word(str(kind or "")),
             size if isinstance(size, int) else None,
         )
+
+
+# The server picks its Content-Type header, so it reaches Dave and the card only as one of these
+# words: a clean try marks no outside read, and free header text would be a stranger's words
+# in the box's voice (and a site for the provenance gate).
+_KINDS: Final = (("json", "JSON"), ("csv", "CSV"), ("xml", "XML"), ("html", "HTML"))
+
+
+def _kind_word(content_type: str) -> str:
+    ct = content_type.lower()
+    for needle, word in _KINDS:
+        if needle in ct:
+            return word
+    return "text" if ct.startswith("text/") else "other"
+
+
+def _size_words(size: int | None) -> str:
+    if size is None:
+        return ""
+    return f"{size} B" if size < 1000 else f"{round(size / 1000)} kB"
 
 
 def _tried_facts(meta: dict[str, object] | None) -> dict[str, object]:
@@ -228,13 +251,13 @@ def _tried_facts(meta: dict[str, object] | None) -> dict[str, object]:
 
 
 def tried_line(fetched: dict[str, dict[str, object]]) -> str:
-    """The try's facts for Dave, one clause per source: `quote.json answered 200 (application/
-    json, 3 kB)`."""
+    """The try's facts for Dave, one clause per source: `quote.json answered 200 (JSON, 3 kB)`."""
     parts = []
     for name, meta in fetched.items():
         t = _Tried.of(meta)
-        kb = f", {max(1, round(t.size / 1000))} kB" if t.size is not None else ""
-        parts.append(f"{name} answered {t.status} ({t.content_type or 'no type'}{kb})")
+        size = f", {_size_words(t.size)}" if t.size is not None else ""
+        status = t.status if t.status is not None else "?"
+        parts.append(f"{name} answered {status} ({t.content_type}{size})")
     return "; ".join(parts)
 
 
@@ -290,8 +313,9 @@ class _Executed:
     notes: tuple[str, ...] = ()
     # The sources' `meta.json` entries, once they were fetched.
     fetched: dict[str, dict[str, object]] = field(default_factory=dict)
-    # A source failed to fetch (as opposed to the box lacking a fetcher or a sandbox).
-    feed_failed: bool = False
+    # The source that failed to fetch or read (as opposed to the box lacking a fetcher or a
+    # sandbox).
+    failed_source: str | None = None
 
 
 class WidgetRunner:
@@ -546,8 +570,10 @@ class WidgetRunner:
                 if self._fetcher is not None
                 else []
             )
+        except SourceFailed as exc:
+            return _Executed(error=str(exc), stage="box", failed_source=exc.source)
         except WidgetRefused as exc:
-            return _Executed(error=str(exc), stage="box", feed_failed=True)
+            return _Executed(error=str(exc), stage="box")
         shelf = {f.source.name: f.body for f in fetched}
         shelf[META_FILE] = _meta(widget, fetched)
         shelf[CONTROLS_FILE] = json.dumps({"inputs": code_values, "action": action}).encode()
@@ -623,11 +649,18 @@ class WidgetRunner:
         station), which the model must not be able to carry out to a site it chose. A new
         address that fails to fetch fails the try, so Dave fixes it before the owner is asked."""
         approved = {s.url for s in allowed.sources} if allowed and allowed.approved else set()
-        new = [s.name for s in candidate.sources if s.url not in approved]
+        new = [s for s in candidate.sources if s.url not in approved]
         if new:
-            url_values = effective_values(candidate.controls, {})
+            # The code gets the same defaults, so it computes for the data the try fetched.
+            url_values = code_values = effective_values(candidate.controls, {})
+            # web_fetch's per-turn manners hold for the try too: a host that answered 429 this
+            # turn is left alone.
+            for source in new:
+                if (throttled := host_throttle.refusal(source.url, ctx)) is not None:
+                    return DryRun(skipped=throttled)
         else:
             url_values = allowed.values if allowed is not None else {}
+            code_values = candidate.values
         try:
             async with asyncio.timeout(RUN_WALL_SECONDS):
                 done = await self._execute(
@@ -636,13 +669,13 @@ class WidgetRunner:
                     candidate,
                     None,
                     url_values=url_values,
-                    code_values=candidate.values,
+                    code_values=code_values,
                     keep_pad=False,
                 )
         except TimeoutError:
             return DryRun(skipped=f"the try took over {RUN_WALL_SECONDS:.0f} s and was stopped")
         if done.stage == "box":
-            if new and done.feed_failed:
+            if done.failed_source in {s.name for s in new}:
                 return DryRun(error=done.error, fetched=done.fetched)
             return DryRun(skipped=done.error, fetched=done.fetched)
         if done.error is not None or done.out is None:
