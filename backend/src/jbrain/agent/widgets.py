@@ -114,6 +114,19 @@ class WidgetRefused(Exception):
     """A save, run or answer that a limit refused; `str(exc)` says which, in words for jerv."""
 
 
+class SourceFailed(WidgetRefused):
+    """Sources that could not be fetched or read, naming every one that failed, so a save's try
+    can tell a new address that doesn't work from an allowed feed that is down for a moment.
+    `safe` is the same failure in the box's words alone: the message may quote what the server
+    chose (its Content-Type, where it redirected), and a try that is merely skipped hands its
+    words to Dave unfenced."""
+
+    def __init__(self, message: str, sources: frozenset[str], safe: str | None = None) -> None:
+        super().__init__(message)
+        self.sources = sources
+        self.safe = safe if safe is not None else message
+
+
 class StaleProposal(WidgetRefused):
     """The owner answered a card whose addresses are no longer the ones waiting."""
 
@@ -1284,20 +1297,27 @@ async def fetch_sources(
                 url, max_bytes=MAX_SOURCE_BYTES, page_bytes=MAX_SOURCE_BYTES
             )
         except WebFetchError as exc:
-            raise WidgetRefused(f"source {source.name} ({url}): {exc}") from exc
+            raise SourceFailed(
+                f"source {source.name} ({url}): {exc}", frozenset({source.name})
+            ) from exc
         if urlsplit(got.final_url).scheme != "https":
-            raise WidgetRefused(
+            raise SourceFailed(
                 f"source {source.name} redirected to a plain http address ({got.final_url});"
-                " a widget fetches over https only."
+                " a widget fetches over https only.",
+                frozenset({source.name}),
+                safe=f"source {source.name} redirected to a plain http address",
             )
         if got.truncated:
-            raise WidgetRefused(
+            raise SourceFailed(
                 f"source {source.name} is over {MAX_SOURCE_BYTES // 1_000_000} MB; a widget reads"
-                " a feed, so pick a narrower address."
+                " a feed, so pick a narrower address.",
+                frozenset({source.name}),
             )
         if not _textual(got.content_type):
-            raise WidgetRefused(
-                f"source {source.name} answered {got.content_type!r}; a widget reads JSON or text."
+            raise SourceFailed(
+                f"source {source.name} answered {got.content_type!r}; a widget reads JSON or text.",
+                frozenset({source.name}),
+                safe=f"source {source.name} answered something other than JSON or text",
             )
         return Fetched(
             source,
@@ -1314,11 +1334,26 @@ async def fetch_sources(
 
     try:
         async with asyncio.timeout(FETCH_WALL_SECONDS):
-            return list(await asyncio.gather(*(one(s) for s in widget.sources)))
+            got = await asyncio.gather(*(one(s) for s in widget.sources), return_exceptions=True)
     except TimeoutError:
-        raise WidgetRefused(
-            f"the sources took over {FETCH_WALL_SECONDS:.0f} s to answer, so nothing ran."
+        # Which source hung is unknown, so every one is named: a try with a new address fails.
+        raise SourceFailed(
+            f"the sources took over {FETCH_WALL_SECONDS:.0f} s to answer, so nothing ran.",
+            frozenset(s.name for s in widget.sources),
         ) from None
+    failed = [g for g in got if isinstance(g, BaseException)]
+    if not failed:
+        return [g for g in got if isinstance(g, Fetched)]
+    first = failed[0]
+    if not all(isinstance(f, SourceFailed) for f in failed):
+        raise next(f for f in failed if not isinstance(f, SourceFailed))
+    assert isinstance(first, SourceFailed)
+    # Every failing source is named, so an allowed feed failing first can't hide a new one.
+    raise SourceFailed(
+        str(first),
+        frozenset().union(*(f.sources for f in failed if isinstance(f, SourceFailed))),
+        safe=first.safe,
+    ) from first
 
 
 @dataclass(frozen=True)

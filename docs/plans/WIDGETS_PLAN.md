@@ -1,6 +1,6 @@
 # Widgets: saved fetch-and-draw jobs, refresh with one tap, and watches that wake only on change
 
-> **Status:** In progress · **Last verified:** 2026-12-29 · **Waves:** W0✅ W1✅ W2✅ W3✅ W4◻️ W5✅ W6✅
+> **Status:** In progress · **Last verified:** 2026-12-30 · **Waves:** W0✅ W1✅ W2✅ W3✅ W4◻️ W5✅ W6✅
 
 On 2026-12-26 the owner had Dave (jerv, the agent behind the Research tab) watch the airspace around SLC-4E
 before a Falcon 9 launch: two tail numbers, a radius sweep on the free adsb.lol feed, and a map
@@ -748,8 +748,10 @@ picture's corner. Fixed:
 
 1. **A save is tried once before it is kept or asked about** (`WidgetRunner.dry_run`): against
    fresh copies of sources the owner already allowed (the same literal address, its slots filled
-   from his values for the approved controls), never a new one, so a save that adds an address
-   is not tried and says so. A code error or a result the contract refuses saves nothing and
+   from his values for the approved controls). Since `plans/WIDGET_HELPERS_PLAN.md` W1 a new
+   address is tried too, its slots filled from the save's declared defaults only, and one that
+   fails to fetch fails the try; the result and the ask card say what each address answered
+   (status, type, size). A code error or a result the contract refuses saves nothing and
    asks nothing; the error goes back to Dave to fix. A feed that is down, or the sandbox, does
    not block the save. The try draws no picture, leaves the run stamps alone and loads the pad
    without ever writing it back. Whether the save may go through outright is decided before the

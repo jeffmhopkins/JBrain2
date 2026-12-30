@@ -1,6 +1,6 @@
 ---
 name: widget
-version: 10
+version: 11
 permission: web
 side_effecting: true
 # No `enum` on `action`: a flat object of many optional properties, like canvas.tool (an enum
@@ -179,11 +179,19 @@ fails or is over 2 MB stops the run, and the result says why. Test the logic wit
 first if it is long. A chat holds at most 5 widgets. The 20 kB cap is for code: data the card
 needs goes in `files` (this chat's own files) or the pad.
 
-Every save is tried once before it is kept: the box runs the new code on fresh copies of the
-sources the owner already allowed (no picture, nothing kept). If it fails, nothing is saved and
-the owner is not asked; you get the error to fix, so save again once it is fixed. A save that
-adds a new address can't be tried (the box fetches only allowed addresses), so check its first
-run once the owner allows it.
+**Find the feed, not the page.** A widget reads JSON or CSV. Before saving, find the data
+endpoint behind what the owner wants: web_search for the site's API or a free JSON feed for it
+(a quote, a forecast, a gauge), then web_fetch that address to see its body as the widget will.
+Never regex-scrape a web page's HTML or its CSS class names: page markup changes without
+notice and breaks the widget silently. An address must have come from a search, a fetched page
+or the owner before it can be a source.
+
+Every save is tried once before it is kept: the box fetches fresh copies of its sources, new
+addresses included, and runs the new code on them (no picture, nothing kept). A new address's
+`{slot}` is filled from the control's default for the try. The result tells you what each
+address answered (status, type, size), and the owner's card shows the same. If the try fails, a
+new address included, nothing is saved and the owner is not asked; you get the error to fix,
+so save again once it is fixed.
 
 In the owner's own turn before anything outside was read, a save takes effect at once.
 Otherwise (a reminder's turn, or after a fetch or search this turn, which is the usual case)

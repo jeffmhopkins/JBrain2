@@ -42718,7 +42718,8 @@ button.lyc-pill {
 .wg-urls li.added {
   color: var(--warn-text);
 }
-.wg-slot {
+.wg-slot,
+.wg-tried {
   display: block;
   font-family: inherit;
   color: var(--text-3);

@@ -21,11 +21,41 @@ interface Slot {
   options?: string[];
 }
 
+/** What an address answered on the save's try: the box's own facts, never page text. */
+interface Tried {
+  status: number | null;
+  contentType: string;
+  bytes: number | null;
+}
+
 interface Source {
   name: string;
   url: string;
   added: boolean;
   slots: Slot[];
+  tried: Tried | null;
+}
+
+function triedOf(raw: unknown): Tried | null {
+  if (!raw || typeof raw !== "object") return null;
+  const t = raw as Record<string, unknown>;
+  return {
+    status: typeof t.status === "number" ? t.status : null,
+    contentType: typeof t.content_type === "string" ? t.content_type : "",
+    bytes: typeof t.bytes === "number" ? t.bytes : null,
+  };
+}
+
+function triedLine(t: Tried): string {
+  const size =
+    t.bytes === null
+      ? ""
+      : t.bytes < 1000
+        ? `, ${t.bytes} B`
+        : `, ${Math.round(t.bytes / 1000)} kB`;
+  // The box sends one word (JSON, CSV, XML, HTML, text, other), never the server's header.
+  const kind = t.contentType ? `, ${t.contentType}` : "";
+  return `Tried: answered ${t.status ?? "?"}${kind}${size}`;
 }
 
 /** One of the chat's files each run would read, by the name its code opens it under. */
@@ -150,6 +180,7 @@ function parse(data: Record<string, unknown>): CardData | null {
             url: str(row.url),
             added: row.added === true,
             slots: slotsOf(row.slots),
+            tried: triedOf(row.tried),
           },
         ]
       : [];
@@ -407,6 +438,7 @@ export function WidgetApprovalCard({ data }: ViewProps): ReactNode {
                   {`{${slot.name}}`} is your pick: {slotRange(slot)}
                 </span>
               ))}
+              {s.tried && <span className="wg-tried">{triedLine(s.tried)}</span>}
             </li>
           ))}
         </ul>
