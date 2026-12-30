@@ -718,10 +718,15 @@ services:
   gufo-tts:
     logging: *logbound
     profiles: [gufo-tts]
-    image: jbrain2-gufo-music:local
+    # The music image's recipe on a newer Gufo: v0.45.0 made Qwen3-TTS about 1.5x faster than the
+    # v0.43.0 YuE2 is measured on (2.7x real time on this box, against ~3.9x published), so
+    # speech moves ahead alone and music keeps its digest until it is measured again.
+    image: jbrain2-gufo-tts:local
     build:
       context: ./src
       dockerfile: deploy/Dockerfile.gufo-music
+      args:
+        GUFO_MUSIC_RUNTIME_IMAGE: ghcr.io/gufo-org/toolboxes/gufo-runtime@sha256:1a01863b63d4342e5c0f2ca0fc2be33e152421cee1f3f1ffc2b1a37603d25946
     command: ["llama-swap", "--listen", ":8080", "--config", "/etc/gufo-tts/llama-swap.yaml"]
     restart: unless-stopped
     devices:
