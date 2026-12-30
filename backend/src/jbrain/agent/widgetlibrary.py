@@ -43,7 +43,7 @@ import structlog
 from sqlalchemy import Text, cast, delete, distinct, func, select
 from sqlalchemy.exc import IntegrityError
 
-from jbrain.agent import url_provenance
+from jbrain.agent import url_provenance, widgetresearch
 from jbrain.agent.chat_images import ImageTooLarge, UndecodableImage, persist_chat_image
 from jbrain.agent.contracts import ViewPayload
 from jbrain.agent.widgetcontrols import Control, actions_of, inputs_of
@@ -60,6 +60,7 @@ from jbrain.agent.widgets import (
     _sources,
     check_title,
     library_digest,
+    library_snapshot,
     utcnow,
 )
 from jbrain.db.session import SessionContext, scoped_session
@@ -166,6 +167,9 @@ class LibraryItem:
     updated_at: datetime
     # When the picture was drawn: at its save, or by the library page's Refresh since.
     preview_at: datetime | None = None
+    # The saved widget's research block and newest result, which its runs keep current.
+    research: dict[str, Any] | None = None
+    research_snapshot: dict[str, Any] | None = None
 
     @property
     def hosts(self) -> list[str]:
@@ -196,6 +200,10 @@ def _item(row: WidgetLibraryItem) -> LibraryItem:
         created_at=row.created_at,
         updated_at=row.updated_at,
         preview_at=row.preview_at,
+        research=dict(row.research) if row.research is not None else None,
+        research_snapshot=library_snapshot(row.research_snapshot, row.source_widget_id)
+        if row.research is not None
+        else None,
     )
 
 
@@ -531,6 +539,9 @@ class LibraryRepo:
             "source_session_id": uuid.UUID(widget.session_id),
             "source_widget_id": uuid.UUID(widget.id),
             "source_digest": source_digest or library_digest(widget),
+            # Only an allowed widget is saved, so its block is the approved one.
+            "research": widget.research,
+            "research_snapshot": widget.research_snapshot if widget.research is not None else None,
             "updated_at": now,
         }
         async with scoped_session(self._maker, ctx) as session:
@@ -967,6 +978,8 @@ class WidgetLibrary:
             theme=item.theme,
             controls=item.controls,
             approved_at=item.updated_at,
+            research=item.research,
+            research_snapshot=item.research_snapshot,
         )
         ran = await runner.run_detached(loose, artifacts=artifacts, pad=pad)
         if ran.png is None:
@@ -1034,6 +1047,12 @@ def what_goes(
         "inputs": len(inputs),
         "buttons": len(actions_of(widget.controls)),
         "alert": widget.alert_template is not None,
+        # Its helper stays with the widget; its newest result goes, and stays current.
+        "research": (
+            {"name": research.name, "hosts": (widget.research_snapshot or {}).get("hosts") or []}
+            if (research := widgetresearch.stored(widget.research)) is not None
+            else None
+        ),
     }
 
 

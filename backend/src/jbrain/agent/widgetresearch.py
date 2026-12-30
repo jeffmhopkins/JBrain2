@@ -475,11 +475,27 @@ def shelf_file(research: Research, snap: Mapping[str, Any] | None, now: datetime
 
 
 def meta_facts(research: Research, snap: Mapping[str, Any] | None, now: datetime) -> dict:
-    """`meta.json`'s research facts: when it was produced, whether it is past its age, and
-    whether there is none yet, so the code decides what to draw."""
+    """`meta.json`'s research facts: when it was produced, whether it is past its age, whether
+    there is none yet, and whether a library copy's helper is gone (`research_stopped`), so the
+    code decides what to draw."""
     produced = _when((snap or {}).get("produced_at"))
     return {
         "research_at": produced.isoformat() if produced is not None else None,
         "stale": produced is None or now - produced > timedelta(hours=research.max_age_h),
         "research_missing": produced is None,
+        "research_stopped": bool((snap or {}).get("stopped")),
+    }
+
+
+def label(snap: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """The box's own words for research shown off the chat (a share page): the cited hosts
+    and when it was produced, from the snapshot, never anything the model wrote."""
+    produced = _when((snap or {}).get("produced_at"))
+    if produced is None:
+        return None
+    hosts = [str(h) for h in (snap or {}).get("hosts") or [] if isinstance(h, str)][:3]
+    return {
+        "hosts": hosts,
+        "at": produced.isoformat(),
+        "stopped": bool((snap or {}).get("stopped")),
     }

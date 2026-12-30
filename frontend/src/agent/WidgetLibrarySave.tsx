@@ -22,6 +22,8 @@ interface Goes {
   inputs: number;
   buttons: number;
   alert: boolean;
+  /** Its helper's result file and cited hosts: the result goes, the helper stays. */
+  research: { name: string; hosts: string[] } | null;
 }
 
 interface SaveData {
@@ -47,6 +49,10 @@ function list<T>(v: unknown, pick: (row: Record<string, unknown>) => T): T[] {
   return Array.isArray(v)
     ? v.flatMap((r) => (r && typeof r === "object" ? [pick(r as Record<string, unknown>)] : []))
     : [];
+}
+
+function strings(v: unknown): string[] {
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 }
 
 export function parseSave(data: Record<string, unknown>): SaveData | null {
@@ -79,6 +85,13 @@ export function parseSave(data: Record<string, unknown>): SaveData | null {
       inputs: num(g.inputs),
       buttons: num(g.buttons),
       alert: g.alert === true,
+      research:
+        g.research && typeof g.research === "object"
+          ? {
+              name: str((g.research as Record<string, unknown>).name),
+              hosts: strings((g.research as Record<string, unknown>).hosts),
+            }
+          : null,
     },
     existing:
       existing && typeof existing.id === "string"
@@ -262,6 +275,11 @@ export function WidgetLibrarySaveCard({ data }: ViewProps): ReactNode {
         )}
         <Ok note="defaults, not your settings">{controlsLine(g)}</Ok>
         {g.alert && <Ok>A watch’s push words</Ok>}
+        {g.research && (
+          <Ok note="kept current; the helper stays here">
+            {`Its helper’s newest result (${g.research.name})`}
+          </Ok>
+        )}
       </ul>
       {g.pad && (
         <p className="wl-fn">

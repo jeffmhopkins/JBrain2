@@ -62,7 +62,13 @@ from jbrain.agent.widgetcontrols import (
 )
 from jbrain.agent.widgetschedule import Schedule
 from jbrain.db.session import SessionContext, scoped_session
-from jbrain.models.agent import AgentSession, ChatReminder, ChatWidget, ChatWidgetAnswer
+from jbrain.models.agent import (
+    AgentSession,
+    ChatReminder,
+    ChatWidget,
+    ChatWidgetAnswer,
+    WidgetLibraryItem,
+)
 from jbrain.pysandbox import Ran
 from jbrain.web.fetch import FetchedFile, WebFetchError, guard_public_host
 from jbrain.web.netguard import is_public_ip
@@ -455,6 +461,16 @@ def _widget(row: ChatWidget) -> Widget:
             str(row.research_session_id) if row.research_session_id is not None else None
         ),
     )
+
+
+def library_snapshot(
+    snapshot: Mapping[str, Any] | None, source_widget_id: object
+) -> dict[str, Any] | None:
+    """A library copy's research result as its code reads it: `stopped` once the widget whose
+    helper fed it is gone, so the code can say so rather than draw old research as current."""
+    if source_widget_id is not None:
+        return dict(snapshot) if snapshot is not None else None
+    return {**(snapshot or {}), "stopped": True}
 
 
 def library_digest(widget: Widget) -> str:
@@ -1400,7 +1416,43 @@ class WidgetRepo:
             stmt = stmt.where(ChatWidget.research == cast(dict(block), JSONB()))
         async with scoped_session(self._maker, ctx) as session:
             done = await session.execute(stmt.values(**values).returning(ChatWidget.id))
-            return done.first() is not None
+            if done.first() is None:
+                return False
+            # Its library copies read the same result, while they carry the block it came from:
+            # a copy saved before a change keeps its last result rather than one of another
+            # shape. Under the chat's own context, so RLS keeps the copies to its domain.
+            await session.execute(
+                update(WidgetLibraryItem)
+                .where(
+                    WidgetLibraryItem.source_widget_id == uuid.UUID(widget_id),
+                    WidgetLibraryItem.research
+                    == select(ChatWidget.research)
+                    .where(ChatWidget.id == uuid.UUID(widget_id))
+                    .scalar_subquery(),
+                )
+                .values(research_snapshot=snapshot)
+            )
+            return True
+
+    async def library_research(
+        self, ctx: SessionContext, library_id: str
+    ) -> tuple[dict[str, Any], dict[str, Any] | None] | None:
+        """The research a library item carries, for a widget added from it: its block and its
+        newest result, marked `stopped` once the widget it came from is gone. None when it has
+        none, or `ctx` can't see it."""
+        async with scoped_session(self._maker, ctx) as session:
+            row = (
+                await session.execute(
+                    select(
+                        WidgetLibraryItem.research,
+                        WidgetLibraryItem.research_snapshot,
+                        WidgetLibraryItem.source_widget_id,
+                    ).where(WidgetLibraryItem.id == uuid.UUID(library_id))
+                )
+            ).first()
+        if row is None or row.research is None:
+            return None
+        return dict(row.research), library_snapshot(row.research_snapshot, row.source_widget_id)
 
     async def delete(self, ctx: SessionContext, session_id: str, name: str) -> bool:
         async with scoped_session(self._maker, ctx) as session:
