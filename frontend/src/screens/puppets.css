@@ -231,3 +231,70 @@
   margin: 0;
   font-size: var(--fs-secondary);
 }
+/* The drawing's thinking (owner, 2026-12-30): mono, short, scrolled to the latest line. */
+.pup-think {
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  background: var(--surface-2);
+  padding: 8px 12px;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+}
+.pup-think summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.pup-think pre {
+  margin: 8px 0 0;
+  max-height: 180px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  line-height: 1.5;
+}
+.pup-think p {
+  margin: 8px 0 0;
+}
+.pup-tries {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: var(--fs-secondary);
+}
+.pup-tries details {
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  padding: 8px 12px;
+  background: var(--surface-2);
+}
+.pup-tries summary {
+  cursor: pointer;
+  color: var(--text-2);
+}
+.pup-tries p {
+  margin: 8px 0 0;
+}
+.pup-bad {
+  color: var(--danger-text);
+  font-weight: 600;
+}
+.pup-good {
+  color: var(--ok-text);
+  font-weight: 600;
+}
+.pup-think-text {
+  margin: 8px 0 0;
+  max-height: 220px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  line-height: 1.5;
+  color: var(--text-2);
+}

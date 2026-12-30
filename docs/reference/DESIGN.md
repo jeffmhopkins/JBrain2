@@ -3777,6 +3777,14 @@ isn't locked down too hard").
   nothing typed has the puppet say its name.
 - **Generate** dims the stage under "Making a new puppet…" and the button reads Working. A
   drawing always makes a new puppet; Try again throws away the unkept drawing it replaces.
+  Under the prompt, the model's **thinking streams live** while it draws, then folds to *How
+  it thought* (owner, 2026-12-30: Generate "doesn't give me the reasoning stream behind it").
+  A failure says why in a sentence.
+- **Today's drawings, not kept yet** is a second strip of the day's drafts, and **Recent tries**
+  lists the last drawings with their thinking and, for a failed one, the reason. A drawing
+  still running when the screen opens is picked back up, because one that finished while the
+  screen was closed used to vanish from it (owner, 2026-12-30: "the new puppet doesn't
+  appear").
 - **The Saved strip**: a tap switches the stage, a long press opens rename and delete in a
   sheet. Tom and Scout take neither.
 - Each puppet is inlined twice (stage and strip), so the box sends it under two keys and no two
