@@ -332,3 +332,45 @@ async def test_a_recount_of_a_waiting_meal_drops_its_correction(
 
 def _after_bytes() -> bytes:
     return _jpeg_of("gray")
+
+
+async def test_new_numbers_land_and_the_owners_edits_mid_pass_win(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    client = await _client(database_url, maker, tmp_path)
+    try:
+        meal = await _logged(client, maker, tmp_path)
+        eggs_id, toast_id = (i["id"] for i in meal["items"])
+        # Same food, same weight, new numbers: the numbers land, not the old row.
+        _adjust(client, meal["id"], "fried in olive oil")
+        richer = {**EGGS, "grams": 100, "kcal": 220, "fat_g": 19}
+        plain_toast = {**WHOLE_WHEAT, "name": "toast", "kcal": 110, "protein_g": 4}
+        plain_toast |= {"carbs_g": 20, "fat_g": 2}
+        await _run_adjusts(maker, tmp_path, {"items": [richer, plain_toast], "summary": "oil"})
+        done = client.get(f"/api/food/meals/{meal['id']}").json()
+        eggs, toast = done["items"]
+        assert eggs["id"] != eggs_id and eggs["kcal"] == 220
+        assert toast["id"] == toast_id
+        eggs_id = eggs["id"]
+
+        # The owner edits while the model runs: the edited line keeps their numbers, a deleted
+        # one stays gone, and one they added stays.
+        _adjust(client, meal["id"], "it was rye toast")
+        food = FoodRepo(maker)
+        ctx = await _queued_ctx(maker, meal["id"])
+        inp = await food.adjust_input(ctx, meal["id"])
+        assert inp is not None
+        client.patch(f"/api/food/items/{eggs_id}", json={"grams": 50})
+        client.delete(f"/api/food/items/{toast_id}")
+        client.post(f"/api/food/meals/{meal['id']}/items", json={"name": "juice", "kcal": 80})
+        rye = ItemDraft("rye toast", 40, 100, 4, 18, 1, "model")
+        whites = ItemDraft("egg whites", 100, 52, 11, 1, 0, "model")
+        out = await food.apply_adjust(ctx, inp, [(0, whites), (1, rye)], "rye")
+        assert out is not None
+        names = [(i["name"], i["kcal"]) for i in out.model_dump()["items"]]
+        assert names == [("fried eggs", 110.0), ("juice", 80.0)]
+        assert [i.position for i in out.items] == [0, 1]
+    finally:
+        client.__exit__(None, None, None)

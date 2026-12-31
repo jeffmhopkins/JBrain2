@@ -389,7 +389,7 @@ function Adjust({
             onChange={(e) => onDraft(e.target.value)}
           />
           <p className="food-hint">
-            JBrain counts just that part again. Lines you fixed keep their amounts.
+            JBrain counts just that part again. Foods you weighed keep their weight.
           </p>
           <div className="food-hc-row">
             <button type="button" className="food-btn" disabled={busy} onClick={onCancel}>

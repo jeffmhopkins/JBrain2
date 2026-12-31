@@ -1660,7 +1660,10 @@ As built (`food/adjust.py`, `food/prompts/vision_meal_adjust.prompt`, migration 
 - **Only what the correction touches changes** (`FoodRepo.apply_adjust`). A line handed back with
   the same name and weight keeps its own row, so its source (*fixed by you*, *usual*), its food
   table basis and any leftovers stay. A line the owner weighed that comes back as another food at
-  the same weight (beef swapped for turkey) still says *fixed by you*. A line left out is gone.
+  the same weight (beef swapped for turkey) still says *fixed by you*. A line left out is gone,
+  and one handed back with new numbers under the same name takes them. The owner's own edits
+  while the pass runs win: a line changed since it was read keeps their numbers, one they deleted
+  stays gone, and one they added stays.
 - **`adjust_status` runs apart from `status`**, like the leftovers pass, so a logged meal stays on
   the day, counted as it was, until the new lines land. The pass checks it is still wanted before
   it writes: the same correction (a newer one overtakes it), the meal still `ready`, and the same

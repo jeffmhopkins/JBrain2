@@ -454,6 +454,8 @@ class AdjustLine:
     # an after photo is judged against the new lines again.
     served: Line
     source: str
+    # The line's (grams, kcal) as read: one the owner changed while the pass ran keeps theirs.
+    now: tuple[float, float] = (0.0, 0.0)
 
 
 @dataclass(frozen=True)
@@ -520,6 +522,18 @@ def _adjust_refusal(meal: FoodMeal) -> None:
         raise FoodConflict("only a meal in the food log can be adjusted")
     if meal.status != "ready" or not meal.items:
         raise FoodConflict("the meal needs its count before it can be adjusted")
+
+
+def _unchanged(draft: ItemDraft, was: AdjustLine) -> bool:
+    """The line handed back as it was: same food, same weight, same numbers."""
+    same = draft.name.strip().lower() == was.name.strip().lower()
+    served = was.served
+    numbers = zip(
+        (draft.grams, draft.kcal, draft.protein_g, draft.carbs_g, draft.fat_g),
+        (served.grams, served.kcal, served.protein_g, served.carbs_g, served.fat_g),
+        strict=True,
+    )
+    return same and all(abs(a - b) < 0.5 for a, b in numbers)
 
 
 def _draft_item(meal: FoodMeal, draft: ItemDraft, position: int, source: str) -> FoodItem:
@@ -1151,7 +1165,13 @@ class FoodRepo:
                 tz_offset_minutes=meal.tz_offset_minutes,
                 photos=await _meal_photos(session, meal),
                 lines=[
-                    AdjustLine(item_id=str(i.id), name=i.name, served=_served(i), source=i.source)
+                    AdjustLine(
+                        item_id=str(i.id),
+                        name=i.name,
+                        served=_served(i),
+                        source=i.source,
+                        now=(i.grams, i.kcal),
+                    )
                     for i in meal.items
                 ],
                 usuals=await _usuals_for(session, meal),
@@ -1169,6 +1189,7 @@ class FoodRepo:
         for (0-based, into `inp.lines`) or None for a new food. A line handed back unchanged
         keeps its own row, with the owner's fixes, its source and any leftovers on it; one the
         owner weighed keeps saying so while its weight stands. A line left out is gone. The
+        owner's edits while the model ran win over its answer, as in `apply_leftovers`. The
         meal's `estimate_run` moves on, so a leftovers pass over the old lines writes nothing,
         and one with an after photo is judged again against the new lines."""
         async with scoped_session(self._maker, ctx) as session:
@@ -1176,23 +1197,34 @@ class FoodRepo:
             if meal is None:
                 return None
             by_id = {str(i.id): i for i in meal.items}
+            read = {line.item_id: line.now for line in inp.lines}
+            # The owner's own edits while the model ran win: a line changed since the read
+            # keeps their numbers, one deleted stays gone, and one added stays.
+            touched = {
+                key
+                for key, item in by_id.items()
+                if key in read and read[key] != (item.grams, item.kcal)
+            }
             kept: set[str] = set()
             rows: list[FoodItem] = []
-            for position, (place, draft) in enumerate(drafts):
+            for place, draft in drafts:
                 was = inp.lines[place] if place is not None else None
-                old = by_id.get(was.item_id) if was is not None else None
-                if was is not None and old is not None and was.item_id not in kept:
-                    same_food = draft.name.strip().lower() == was.name.strip().lower()
-                    same_weight = abs(draft.grams - was.served.grams) < 0.5
-                    if same_food and same_weight:
-                        kept.add(was.item_id)
-                        old.position = position
-                        rows.append(old)
-                        continue
-                    source = "owner" if was.source == "owner" and same_weight else draft.source
-                    rows.append(_draft_item(meal, draft, position, source))
+                if was is None:
+                    rows.append(_draft_item(meal, draft, 0, draft.source))
                     continue
-                rows.append(_draft_item(meal, draft, position, draft.source))
+                old = by_id.get(was.item_id)
+                if old is None or was.item_id in kept:
+                    continue
+                if was.item_id in touched or _unchanged(draft, was):
+                    kept.add(was.item_id)
+                    rows.append(old)
+                    continue
+                same_weight = abs(draft.grams - was.served.grams) < 0.5
+                source = "owner" if was.source == "owner" and same_weight else draft.source
+                rows.append(_draft_item(meal, draft, 0, source))
+            rows += [i for key, i in by_id.items() if key not in read]
+            for position, row in enumerate(rows):
+                row.position = position
             meal.items[:] = rows
             meal.estimate_run += 1
             meal.adjust_status = "ready"
