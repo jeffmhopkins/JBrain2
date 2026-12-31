@@ -77,7 +77,7 @@ function fromBase64(b64: string): Blob {
   return new Blob([bytes], { type: "audio/wav" });
 }
 
-type AddMode = "rec" | "up" | "describe";
+export type AddMode = "rec" | "up" | "describe";
 
 interface AddProps {
   record?: StartLine | undefined;
@@ -86,6 +86,8 @@ interface AddProps {
   canDescribe?: boolean;
   design?: typeof api.designVoice;
   describe?: typeof api.describeVoice;
+  /** Which way in the sheet opens on: the Voice card has a button for each. */
+  initialMode?: AddMode;
   onClose: () => void;
   onSaved: (c: VoiceClone) => void;
 }
@@ -97,10 +99,13 @@ export function AddVoiceSheet({
   canDescribe = designReady(),
   design = api.designVoice,
   describe = api.describeVoice,
+  initialMode = "rec",
   onClose,
   onSaved,
 }: AddProps) {
-  const [mode, setMode] = useState<AddMode>("rec");
+  const [mode, setMode] = useState<AddMode>(
+    initialMode === "describe" && !canDescribe ? "rec" : initialMode,
+  );
   const [description, setDescription] = useState("");
   const [designing, setDesigning] = useState(false);
   const [writing, setWriting] = useState<"random" | "expand" | null>(null);
