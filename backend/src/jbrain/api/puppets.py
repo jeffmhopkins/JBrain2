@@ -92,16 +92,21 @@ def puppet_speaker(
     the box has no speech service. A dependency, so a test swaps in a fake."""
     if not settings.brain_tts_url:
         return None
-    tts_url = settings.brain_tts_url
     store = getattr(request.app.state, "settings_store", None)
+    return speaker_for(ctx_for(principal), store, clones, settings.brain_tts_url)
+
+
+def speaker_for(ctx: SessionContext, store: Any, clones: vc.VoiceCloneRepo, tts_url: str) -> Say:
+    """How the owner's puppets speak a line: the screen's Say, and the debug read of what a
+    line's mouth does (`/api/debug/puppets/{id}/say`), so both hear the same thing."""
 
     async def say(puppet: puppets.Puppet, words: str) -> Said:
-        params = await puppet_params(store, ctx_for(principal), puppet)
+        params = await puppet_params(store, ctx, puppet)
         clips = await speech.synthesize(
             [words],
             voice=Voice(params=params, lexicon={}),
             tts_url=tts_url,
-            reference=await clones.reference_for(ctx_for(principal), puppet.voice),
+            reference=await clones.reference_for(ctx, puppet.voice),
         )
         return clips[0].wav, clips[0].duration_s, clips[0].mouth
 
