@@ -317,6 +317,8 @@ class CardOut(BaseModel):
     helper: HelperLine | None = None
     # When a code-only save replaced the code, for the card's "Dave changed the code · Undo".
     undo_at: str | None = None
+    # The newest canvas figure shown for the widget, for the card's "Open the big view".
+    big_view_id: str | None = None
 
     @classmethod
     def of(
@@ -352,6 +354,7 @@ class CardOut(BaseModel):
             schedule=ScheduleLine.of(w),
             helper=HelperLine.of(w),
             undo_at=undo_time(w) if w.approved else None,
+            big_view_id=w.big_view_id,
         )
 
 

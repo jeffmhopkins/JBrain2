@@ -1147,6 +1147,14 @@ sleep in a bed at all.
     world, so a push of a new policy takes effect at the next step, and a body the push's
     reload took is spawned back where it stood, once a load. The Python policy runs
     only for a pack with no `plan` op, and goes once every box runs one that has it.
+  - Ninth trial (2026-12-31, from trial 8's home): 275 blocks over two mines and an ore
+    dug. Underground it fought and killed a zombie with its pickaxe, and `recover` twice
+    picked up everything it had dropped. On the surface it "got away" from zombies six
+    times running and died to them four times, which stopped the run. A mob that hurts
+    from up close (`CLOSE_RANGE`: zombies, spiders, slimes and their kin) is as fast as the
+    bot, so it is now fought anywhere with what it holds, down to `LOW_HEALTH`; one that
+    shoots is still fought only armed and at `DEFEND_HEALTH`, or underground. This was
+    the first fix tried with a pack push alone, mid-trial.
   - Fighting back underground (after trial 8): with natural rock in the three blocks over
     its head (never a roof, glass or a canopy), the defend reflex fights a listed mob that
     hurt it down to `LOW_HEALTH` (6), armed or not, as running down a tunnel one block

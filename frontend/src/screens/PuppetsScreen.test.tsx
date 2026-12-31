@@ -797,7 +797,14 @@ describe("PuppetsScreen editing a painted puppet", () => {
   beforeEach(() => {
     vi.mocked(api.puppets).mockResolvedValue({
       puppets: [CLAY],
-      voices: ["kokoro-am_michael", "kokoro-af_heart", "qwen3-ryan", "kokoro-bm_george"],
+      voices: [
+        "kokoro-am_michael",
+        "kokoro-af_heart",
+        "qwen3-ryan",
+        "kokoro-bm_george",
+        "qwen3-clone-0b9c2d4e-1111-4222-8333-444455556666",
+      ],
+      names: { "qwen3-clone-0b9c2d4e-1111-4222-8333-444455556666": "My voice" },
     });
   });
 
@@ -897,7 +904,7 @@ describe("PuppetsScreen editing a painted puppet", () => {
     );
   });
 
-  it("picks a voice of its own, or a random one, never Qwen's yet", async () => {
+  it("picks a voice of its own, Kokoro's, Qwen3's or the owner's, or a random one", async () => {
     const update = vi
       .spyOn(api, "puppetUpdate")
       .mockImplementation(async (_id, change) => ({ ...CLAY, voice: change.voice ?? CLAY.voice }));
@@ -908,7 +915,9 @@ describe("PuppetsScreen editing a painted puppet", () => {
     expect([...voice.querySelectorAll("option")].map((o) => o.textContent)).toEqual([
       "Michael · American M",
       "Heart · American F",
+      "Ryan · English · GPU",
       "George · British M",
+      "My voice · GPU",
     ]);
     fireEvent.change(voice, { target: { value: "kokoro-af_heart" } });
     await waitFor(() => expect(update).toHaveBeenCalledWith(CLAY.id, { voice: "kokoro-af_heart" }));

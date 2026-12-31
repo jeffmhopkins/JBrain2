@@ -408,3 +408,82 @@ describe("MealSheet's correction in words (F9b)", () => {
     expect(screen.queryByRole("button", { name: "Something different? Tell JBrain" })).toBeNull();
   });
 });
+
+describe("MealSheet's suggested change (F9c)", () => {
+  const waiting = (over: Partial<Meal> = {}) => {
+    const meal = lunch();
+    return lunch({
+      adjust_status: "proposed",
+      adjust_text: "turkey, not beef",
+      adjust_note: "Swapped the beef for turkey.",
+      adjust_proposal: {
+        items: [
+          {
+            name: "stroganoff with turkey",
+            grams: 400,
+            kcal: (meal.kcal ?? 0) - 90,
+            protein_g: (meal.protein_g ?? 0) + 4,
+            carbs_g: meal.carbs_g ?? 0,
+            fat_g: (meal.fat_g ?? 0) - 11,
+            change: "changed",
+          },
+        ],
+        removed: ["milk"],
+        kcal: (meal.kcal ?? 0) - 90,
+        protein_g: (meal.protein_g ?? 0) + 4,
+        carbs_g: meal.carbs_g ?? 0,
+        fat_g: (meal.fat_g ?? 0) - 11,
+      },
+      ...over,
+    });
+  };
+
+  function proposalSheet(meal: Meal) {
+    const approve = vi.fn(async () => {});
+    const dismiss = vi.fn(async () => {});
+    render(
+      <MealSheet
+        meal={meal}
+        photo="/before.jpg"
+        saving={false}
+        unsaved={false}
+        stale={false}
+        refusal={null}
+        onClose={() => {}}
+        onFix={() => {}}
+        onRetry={async () => {}}
+        onDelete={async () => {}}
+        onAfterPhoto={async () => {}}
+        onAdjust={async () => {}}
+        onApproveAdjust={approve}
+        onDismissAdjust={dismiss}
+      />,
+    );
+    return { approve, dismiss };
+  }
+
+  it("shows the suggested lines and how the totals move, changing nothing yet", () => {
+    proposalSheet(waiting());
+    const card = screen.getByRole("region", { name: "Suggested change" });
+    expect(card).toHaveTextContent('For "turkey, not beef", JBrain suggests: Swapped the beef');
+    expect(card).toHaveTextContent("stroganoff with turkey");
+    expect(card).toHaveTextContent("changed");
+    expect(card).toHaveTextContent("milk");
+    expect(card).toHaveTextContent("removed");
+    expect(card).toHaveTextContent("−90 kcal");
+    expect(card).toHaveTextContent("protein +4 g");
+    expect(card).toHaveTextContent("carbs no change");
+    expect(card).toHaveTextContent("fat −11 g");
+    // No second correction or "just say it" while one waits.
+    expect(screen.queryByRole("button", { name: "Something different? Tell JBrain" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Or just say what you ate" })).toBeNull();
+  });
+
+  it("applies it on Approve and drops it on Dismiss", async () => {
+    const { approve, dismiss } = proposalSheet(waiting());
+    fireEvent.click(screen.getByRole("button", { name: "Approve change" }));
+    await waitFor(() => expect(approve).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    await waitFor(() => expect(dismiss).toHaveBeenCalled());
+  });
+});

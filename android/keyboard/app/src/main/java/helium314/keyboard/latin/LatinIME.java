@@ -1345,6 +1345,8 @@ public class LatinIME extends InputMethodService implements
             // follows the key (back to letters from the symbols).
             mKeyboardSwitcher.onEvent(event, getCurrentAutoCapsState(), getCurrentRecapitalizeState());
             return;
+        } else if (event.getKeyCode() == KeyCode.DELETE || event.getKeyCode() == KeyCode.DELETE_WORD) {
+            mJBrainVoice.erasing(); // JBrain Keyboard: backspace erases live words, not the phrase
         } else {
             mJBrainVoice.typing(); // JBrain Keyboard: live words step aside for a key
         }
@@ -1612,8 +1614,10 @@ public class LatinIME extends InputMethodService implements
         // JBrain Keyboard: a hardware key that types or moves, like a soft one (not volume or back).
         if (keyEvent.isPrintingKey() || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_DEL
                 || keyCode == KeyEvent.KEYCODE_FORWARD_DEL
-                || (keyCode >= KeyEvent.KEYCODE_DPAD_UP && keyCode <= KeyEvent.KEYCODE_DPAD_RIGHT))
-            mJBrainVoice.typing();
+                || (keyCode >= KeyEvent.KEYCODE_DPAD_UP && keyCode <= KeyEvent.KEYCODE_DPAD_RIGHT)) {
+            if (keyCode == KeyEvent.KEYCODE_DEL) mJBrainVoice.erasing();
+            else mJBrainVoice.typing();
+        }
         if (mKeyboardActionListener.onKeyDown(keyCode, keyEvent))
             return true;
         return super.onKeyDown(keyCode, keyEvent);

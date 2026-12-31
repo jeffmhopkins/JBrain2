@@ -1,6 +1,6 @@
 ---
 name: widget
-version: 17
+version: 19
 permission: web
 side_effecting: true
 # No `enum` on `action`: a flat object of many optional properties, like canvas.tool (an enum
@@ -19,10 +19,16 @@ params:
         removes one; rename sets its title (the owner has no rename button: you do it). watch reruns it on a schedule with no turn of yours, pushing the owner's
         phone when its alert crosses; unwatch stops that; pause and resume hold and restart it.
         schedule runs it every day, weekday or chosen weekday at set local times, for good;
-        unschedule stops that.
+        unschedule stops that. desk puts its latest values on the desk for a builder.
         library_save offers to save this chat's widget to the box's widget library (the owner
         taps Save on the card); library_find finds library widgets from loose words; library_add
         adds one to this chat by its id. You are the one who adds: the owner asks you.
+    from:
+      type: string
+      description: >-
+        For save, a builder's draft on the desk, e.g. "desk:widget-stock-prices.json": its
+        name, title, sources, research, code, controls, width and theme are the save's (give none
+        of those here too); the draft is removed once saved or asked.
     name:
       type: string
       description: >-
@@ -277,6 +283,18 @@ holds 8 widgets with helpers. A new or changed helper asks the owner like a new 
 with a helper goes to the library with its newest result, which its runs keep current on every
 copy (the phone and share pages too); the helper itself stays with it. Its alert words carry
 only numbers, yes or no and its enum values.
+
+**A heavy card** (a map, a big chart): hand the code to a builder. Ask it to write
+desk/widget-<name>.json, an object with name, title, sources (the URLs it used, which its report
+lists), research, code and controls, testing the code in run_python first; then `widget save
+from="desk:widget-<name>.json"`, which runs and asks like any save after outside text. Only in an
+everyday chat: in a health, finance or location chat, write the code yourself.
+
+**Its big view and files.** For a bigger map, a week's chart or a CSV of a widget's values,
+`widget desk` puts its latest values on the desk as desk/latest-<name>.json; brief a builder to
+read that and write the figure's markup or the file to the desk, then place it yourself: a
+`canvas` figure with `widget: "<name>"` and `show: true` becomes the card's *Open the big view*,
+and `save_file` keeps a file. The builder never saves the widget. Only in an everyday chat.
 
 **Fixing a failed card.** The owner's *Ask Dave to fix it* tap starts a turn that says "Fix
 the widget <name>: <why>", the why in the box's words. Run it to see the failure, then fix it:

@@ -98,17 +98,38 @@ function leftOver(meal: Meal): Meal {
 }
 
 /** The mock's adjust pass: the first line takes the correction's words and a tenth fewer kcal. */
-function adjusted(meal: Meal): Meal {
+function adjustedItems(meal: Meal): Meal["items"] {
   const said = meal.adjust_text ?? "";
-  const items = meal.items.map((it, i) =>
+  return meal.items.map((it, i) =>
     i === 0 ? { ...it, name: `${it.name} (${said})`, kcal: Math.round((it.kcal ?? 0) * 0.9) } : it,
   );
+}
+
+/** Its proposal, waiting for Approve (F9c): nothing on the meal changes yet. */
+function adjusted(meal: Meal): Meal {
+  const items = adjustedItems(meal);
+  const sum = (k: "kcal" | "protein_g" | "carbs_g" | "fat_g") =>
+    items.reduce((n, it) => n + (it[k] ?? 0), 0);
   return {
     ...meal,
-    items,
-    kcal: items.reduce((n, it) => n + (it.kcal ?? 0), 0),
-    adjust_status: "ready",
+    adjust_status: "proposed",
     adjust_note: `Changed the ${meal.items[0]?.name ?? "meal"}: about 10% fewer kcal.`,
+    adjust_proposal: {
+      items: items.map((it, i) => ({
+        name: it.name,
+        grams: it.grams ?? 0,
+        kcal: it.kcal ?? 0,
+        protein_g: it.protein_g ?? 0,
+        carbs_g: it.carbs_g ?? 0,
+        fat_g: it.fat_g ?? 0,
+        change: i === 0 ? ("changed" as const) : ("same" as const),
+      })),
+      removed: [],
+      kcal: sum("kcal"),
+      protein_g: sum("protein_g"),
+      carbs_g: sum("carbs_g"),
+      fat_g: sum("fat_g"),
+    },
   };
 }
 
@@ -888,7 +909,7 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
   }
 
   const mealPath = path.match(
-    /^\/api\/food\/meals\/([^/]+)(\/estimate|\/items|\/approve|\/note|\/time|\/after|\/leftovers|\/adjust)?$/,
+    /^\/api\/food\/meals\/([^/]+)(\/estimate|\/items|\/approve|\/note|\/time|\/after|\/leftovers|\/adjust|\/adjust\/approve)?$/,
   );
   if (mealPath) {
     const id = decodeURIComponent(mealPath[1] ?? "");
@@ -988,6 +1009,31 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
         return json({ detail: "the meal needs its count before it can be adjusted" }, 409);
       return json(
         replace({ ...found, adjust_status: "estimating", adjust_text: said, adjust_note: null }),
+      );
+    }
+    if (tail === "/adjust/approve" && method === "POST") {
+      if (found.adjust_status !== "proposed")
+        return json({ detail: "there is no change waiting on this meal" }, 409);
+      const items = adjustedItems(found);
+      return json(
+        replace({
+          ...found,
+          items,
+          kcal: items.reduce((n, it) => n + (it.kcal ?? 0), 0),
+          adjust_status: "ready",
+          adjust_proposal: null,
+        }),
+      );
+    }
+    if (tail === "/adjust" && method === "DELETE") {
+      return json(
+        replace({
+          ...found,
+          adjust_status: null,
+          adjust_text: null,
+          adjust_note: null,
+          adjust_proposal: null,
+        }),
       );
     }
     if (tail === "/leftovers" && method === "POST") {

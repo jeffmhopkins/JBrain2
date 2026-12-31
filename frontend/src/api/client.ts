@@ -234,6 +234,8 @@ export interface WidgetCardState {
   helper?: WidgetHelperLine | null;
   /** When Dave's code-only save replaced the code, while the card's Undo still applies. */
   undo_at?: string | null;
+  /** The chat image of the newest canvas figure Dave showed for it, its "big view". */
+  big_view_id?: string | null;
 }
 
 /** One widget with a schedule or a helper, under its chat, for the Tasks page's Widgets view. */
@@ -9078,6 +9080,8 @@ export type PuppetLook = "drawing" | "picture" | "felt" | "cartoon";
 export interface PuppetList {
   puppets: Puppet[];
   voices: string[];
+  /** The owner's cloned or designed voices' names, by voice id. */
+  names?: Record<string, string>;
 }
 
 /** One piece of a drawing's live feed (GET /api/puppets/jobs/{id}/live). */
@@ -16209,6 +16213,22 @@ export const api = {
       `/api/food/meals/${encodeURIComponent(id)}/adjust`,
       jsonInit("POST", { text }),
     );
+    return (await response.json()) as Meal;
+  },
+
+  /** Apply the correction's proposed lines (F9c); 409 with nothing waiting or once stale. */
+  async foodApproveAdjust(id: string): Promise<Meal> {
+    const response = await request(`/api/food/meals/${encodeURIComponent(id)}/adjust/approve`, {
+      method: "POST",
+    });
+    return (await response.json()) as Meal;
+  },
+
+  /** Drop the correction: the meal stays as it is. */
+  async foodDismissAdjust(id: string): Promise<Meal> {
+    const response = await request(`/api/food/meals/${encodeURIComponent(id)}/adjust`, {
+      method: "DELETE",
+    });
     return (await response.json()) as Meal;
   },
 

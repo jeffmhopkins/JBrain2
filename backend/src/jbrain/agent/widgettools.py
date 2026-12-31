@@ -43,6 +43,7 @@ from jbrain.agent.contracts import ViewPayload
 from jbrain.agent.futuretasktools import outside_source
 from jbrain.agent.htmltools import DEFAULT_PAD, RENDER_SCALE
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
+from jbrain.agent.padtools import DESK_REF
 from jbrain.agent.pythontools import load_chat_pad, save_chat_pad
 from jbrain.agent.remindertools import owner_turn
 from jbrain.agent.sandbox_inputs import upload_name
@@ -103,6 +104,7 @@ from jbrain.agent.widgets import (
     check_name,
     check_sources,
     check_title,
+    copy_snapshot,
     drop_lock,
     fetch_sources,
     html_key,
@@ -118,7 +120,7 @@ from jbrain.agent.widgets import (
 )
 from jbrain.db.session import scoped_session
 from jbrain.htmlrender import HtmlRenderClient, HtmlRenderError
-from jbrain.models.pad import PadRepo
+from jbrain.models.pad import DESK, JERV_SCOPE, PadError, PadRepo
 from jbrain.pysandbox import PySandboxClient, PySandboxError, Ran
 
 if TYPE_CHECKING:
@@ -628,6 +630,77 @@ class WidgetRunner:
         shelf[CONTROLS_FILE] = json.dumps({"inputs": code_values, "action": action}).encode()
         return shelf, started.isoformat() if fetched else None
 
+    async def desk_draft(
+        self, scoped: SessionContext, session_id: str, arguments: dict
+    ) -> tuple[str, dict] | str:
+        """A builder's draft on the desk (`from: "desk:widget-<name>.json"`), merged into the
+        save's arguments: the desk file's name and the arguments as one save. Why not, when the
+        draft is missing, isn't one, or a field is given both there and here."""
+        ref = DESK_REF.fullmatch(str(arguments.get("from") or ""))
+        if ref is None or ref.group(2) is not None:
+            return 'from names a desk draft, like "desk:widget-stock-prices.json".'
+        file = DESK + ref.group(1)
+        async with scoped_session(self._maker, scoped) as session:
+            text_ = await self._pads.get(session, uuid.UUID(session_id), file, scope=JERV_SCOPE)
+        if text_ is None:
+            return f"There's no {file} on the desk; the builder may not have written it yet."
+        try:
+            body = json.loads(text_)
+        except ValueError:
+            return f"{file} isn't JSON; ask the builder to write it again."
+        if not isinstance(body, dict):
+            return f"{file} isn't a widget draft: it holds no object."
+        fields = {k: body[k] for k in DRAFT_FIELDS if k in body}
+        if not fields.get("code"):
+            return f"{file} has no code."
+        # The file names the widget it drafts, so a draft can't quietly re-save another one.
+        named = ref.group(1).removeprefix("widget-").removesuffix(".json")
+        if not ref.group(1).startswith("widget-") or fields.get("name", named) != named:
+            return (
+                f"{file} must be desk/widget-<name>.json for the widget it drafts, and its name"
+                " the same."
+            )
+        fields["name"] = named
+        # Naming the same widget the file drafts is no clash.
+        both = sorted(
+            k for k in fields if k in arguments and not (k == "name" and arguments[k] == named)
+        )
+        if both:
+            return f"Give {', '.join(both)} in the draft or in the save, not both."
+        merged = {k: v for k, v in arguments.items() if k != "from"} | fields
+        return file, merged
+
+    async def put_latest(self, scoped: SessionContext, session_id: str, widget: Widget) -> str:
+        """The widget's newest values on the desk (`desk/latest-<name>.json`), for a builder
+        making its big view or a file from them (§4.3): it reads the desk, never the pad or the
+        chat's files. The file's name, or why it couldn't be written."""
+        file = f"{DESK}latest-{widget.name}.json"
+        body = {
+            "widget": widget.name,
+            "title": widget.shown_title,
+            "ok_at": widget.last_ok_at.isoformat() if widget.last_ok_at else None,
+            "result": widget.last_result,
+            # The helper's reasoning and error are the box's, not the widget's values.
+            "research": copy_snapshot(widget.research_snapshot),
+        }
+        try:
+            async with scoped_session(self._maker, scoped) as session:
+                await self._pads.put(
+                    session,
+                    uuid.UUID(session_id),
+                    file,
+                    json.dumps(body, ensure_ascii=False, indent=1),
+                    note=f"{widget.name}'s latest values",
+                    scope=JERV_SCOPE,
+                )
+        except PadError as exc:
+            raise WidgetRefused(f"Couldn't put it on the desk: {exc}") from exc
+        return file
+
+    async def drop_draft(self, scoped: SessionContext, session_id: str, file: str) -> None:
+        async with scoped_session(self._maker, scoped) as session:
+            await self._pads.delete(session, uuid.UUID(session_id), file, scope=JERV_SCOPE)
+
     async def run_detached(
         self, widget: Widget, *, artifacts: dict[str, bytes], pad: dict[str, str]
     ) -> DetachedRun:
@@ -1130,6 +1203,9 @@ def _local(when: datetime, tz: str | None) -> str:
 
 
 _LIBRARY_ACTIONS: Final = ("library_save", "library_find", "library_add")
+# What a builder's desk draft holds (WIDGET_HELPERS_PLAN.md §4.1): the widget itself. The rest
+# of a save (its pad, files, alert words) stays jerv's to give.
+DRAFT_FIELDS: Final = ("name", "title", "sources", "research", "code", "controls", "width", "theme")
 _ACTIONS: Final = (
     "save",
     "run",
@@ -1142,6 +1218,7 @@ _ACTIONS: Final = (
     "resume",
     "schedule",
     "unschedule",
+    "desk",
     *_LIBRARY_ACTIONS,
 )
 
@@ -1196,6 +1273,22 @@ def build_widget_handlers(
                 return f"action must be one of {', '.join(_ACTIONS)}, not {action!r}."
             if action in _LIBRARY_ACTIONS:
                 return await _library(action, arguments, ctx, scoped, session_id, domain)
+            draft: str | None = None
+            if action == "save" and arguments.get("from") is not None:
+                if domain != "general":
+                    # A builder runs with no private reads; a firewalled chat's widget is
+                    # written in this turn, where its domain's rules hold.
+                    return ToolOutput(
+                        "A builder's draft saves only in an everyday chat; write this one's"
+                        " code yourself.",
+                        result_brief="refused",
+                    )
+                drafted = await runner.desk_draft(scoped, session_id, arguments)
+                if isinstance(drafted, str):
+                    return ToolOutput(drafted, result_brief="refused")
+                draft, arguments = drafted
+                # The crew wrote it: a save from it asks like one after any outside read.
+                ctx.outside_reads.append("desk")
             name = check_name(arguments.get("name"))
             if action in ("watch", "unwatch", "pause", "resume"):
                 return await _watch(action, arguments, ctx, scoped, session_id, domain, name)
@@ -1203,6 +1296,8 @@ def build_widget_handlers(
                 return await _rename(arguments, ctx, scoped, session_id, name)
             if action in ("schedule", "unschedule"):
                 return await _schedule(action, arguments, ctx, scoped, session_id, name)
+            if action == "desk":
+                return await _desk(ctx, scoped, session_id, domain, name)
             if action == "delete":
                 if not await repo.delete(scoped, session_id, name):
                     return f"No widget {name!r} in this chat."
@@ -1238,9 +1333,39 @@ def build_widget_handlers(
                     view=card_view(widget, ran, ran_at) if shown else None,
                     result_brief=_brief(ran),
                 )
-            return await _save(arguments, ctx, scoped, session_id, domain, name)
+            out = await _save(arguments, ctx, scoped, session_id, domain, name)
+            saved = isinstance(out, ToolOutput) and out.result_brief in ("saved", "asked")
+            if draft is not None and saved:
+                # Gone once saved or asked, so no `pad: true` run ever loads the draft.
+                await runner.drop_draft(scoped, session_id, draft)
+            return out
         except (WidgetRefused, WatchRefused) as exc:
             return ToolOutput(str(exc), result_brief="refused")
+
+    async def _desk(
+        ctx: ToolContext, scoped: SessionContext, session_id: str, domain: str, name: str
+    ) -> ToolOutput | str:
+        if domain != "general":
+            # The builder that reads the desk has no private reads; a firewalled chat's values
+            # stay in this turn.
+            return ToolOutput(
+                "Only an everyday chat's widget goes on the desk; draw this one yourself.",
+                result_brief="refused",
+            )
+        widget = await repo.named(scoped, session_id, name)
+        if widget is None:
+            return f"No widget {name!r} in this chat (widget list shows them)."
+        if widget.last_result is None:
+            return f"{name} has no values yet: run it first."
+        # Its values came from its feeds, so what follows from them asks as after outside text.
+        ctx.outside_reads.append("widget")
+        file = await runner.put_latest(scoped, session_id, widget)
+        return ToolOutput(
+            f"Put {name}'s latest values on the desk as {file}. Brief the builder to read it and"
+            f" write what it makes to the desk; then place it yourself (canvas with widget"
+            f' "{name}", save_file).',
+            result_brief="put",
+        )
 
     async def _library(
         action: str,

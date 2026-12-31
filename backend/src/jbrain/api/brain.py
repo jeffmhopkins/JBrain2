@@ -25,7 +25,7 @@ import base64
 import binascii
 import re
 from collections.abc import AsyncIterator
-from typing import Annotated, cast
+from typing import Annotated, Any, cast
 
 import anyio
 import httpx
@@ -95,16 +95,14 @@ def qwen_installed(settings: Settings, model_id: str) -> bool:
     return model is not None and weights.is_provisioned(settings.comfyui_models_dir, model)
 
 
-@router.get("/brain/voices")
-async def brain_voices(
-    principal: PrincipalDep, request: Request, settings: SettingsDep, clones: ClonesDep
-) -> JSONResponse:
+async def voice_roster(
+    request: Request, settings: Settings, clones: vc.VoiceCloneRepo, principal: PrincipalInfo
+) -> dict[str, Any]:
     """The installed voice ids ("kokoro-<voice>", and "qwen3-…" while Qwen3-TTS answers),
-    proxied from the tts-stt service's GET /tts/voices as `{"voices": [...]}`. While Qwen3
-    answers, the named speakers stay only if their model is installed, and with Base installed
-    `clones` is true and the owner's cloned voices follow, GPU then NPU, with `names` giving
-    each its label. 503 when the service is unconfigured or unreachable so the picker can fall
-    back to "no voices" (and read-aloud to the device voice)."""
+    from the tts-stt service's GET /tts/voices. While Qwen3 answers, the named speakers stay
+    only if their model is installed, and with Base installed `clones` is true and the owner's
+    cloned voices follow, GPU then NPU, with `names` giving each its label. HTTPException 503
+    when the service is unconfigured or unreachable. Shared with the puppets' Voice picker."""
     base = _brain_base(request)
     if not base:
         raise HTTPException(status_code=503, detail="tts service not configured")
@@ -116,7 +114,9 @@ async def brain_voices(
         body = resp.json()
     except (httpx.HTTPError, ValueError) as exc:
         raise HTTPException(status_code=503, detail="tts service unreachable") from exc
-    voices = body.get("voices") if isinstance(body, dict) else None
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=503, detail="tts service unavailable")
+    voices = body.get("voices")
     if isinstance(voices, list) and any(str(v).startswith("qwen3-") for v in voices):
         if not qwen_installed(settings, "qwen3-tts-1.7b"):
             voices[:] = [v for v in voices if not str(v).startswith("qwen3-")]
@@ -132,7 +132,16 @@ async def brain_voices(
                     voices.append(vid)
                     names[vid] = clone.name
         body["names"] = names
-    return JSONResponse(body)
+    return body
+
+
+@router.get("/brain/voices")
+async def brain_voices(
+    principal: PrincipalDep, request: Request, settings: SettingsDep, clones: ClonesDep
+) -> JSONResponse:
+    """`voice_roster` as `{"voices": [...]}`; 503 so the picker can fall back to "no voices"
+    (and read-aloud to the device voice)."""
+    return JSONResponse(await voice_roster(request, settings, clones, principal))
 
 
 @router.get("/brain/tts/health")

@@ -29,9 +29,13 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from jbrain.api.brain import ClonesDep, voice_roster
 from jbrain.api.deps import PrincipalDep, SettingsDep, owner_only
 from jbrain.api.notes import SessionMakerDep, ctx_for
 from jbrain.api.panel_agent import Voice
+from jbrain.audio import voice_clones as vc
+from jbrain.auth.service import PrincipalInfo
+from jbrain.config import Settings
 from jbrain.db.session import SessionContext
 from jbrain.image_gen.render import (
     ImageRenderService,
@@ -64,18 +68,23 @@ def _repo(maker: SessionMakerDep) -> PuppetRepo:
 RepoDep = Annotated[PuppetRepo, Depends(_repo)]
 
 
-def puppet_speaker(settings: SettingsDep) -> Say | None:
-    """A line in a puppet's own voice on the box's Kokoro, with Rhubarb's cues; None when
-    the box has no speech service. A dependency, so a test swaps in a fake."""
+def puppet_speaker(settings: SettingsDep, clones: ClonesDep, principal: PrincipalDep) -> Say | None:
+    """A line in a puppet's own voice on the box's speech service (Kokoro, a Qwen3 speaker, or
+    one of the owner's cloned voices), with Rhubarb's cues; None when the box has no speech
+    service. A dependency, so a test swaps in a fake."""
     if not settings.brain_tts_url:
         return None
+    tts_url = settings.brain_tts_url
 
     async def say(puppet: puppets.Puppet, words: str) -> Said:
         params = {"voice": puppet.voice}
         if puppet.speed != 1.0:
             params["speed"] = str(puppet.speed)
         clips = await speech.synthesize(
-            [words], voice=Voice(params=params, lexicon={}), tts_url=settings.brain_tts_url
+            [words],
+            voice=Voice(params=params, lexicon={}),
+            tts_url=tts_url,
+            reference=await clones.reference_for(ctx_for(principal), puppet.voice),
         )
         return clips[0].wav, clips[0].duration_s, clips[0].mouth
 
@@ -157,14 +166,42 @@ def _owned(puppet_id: str) -> str:
     return puppet_id
 
 
+async def _voices(
+    request: Request, settings: Settings, clones: vc.VoiceCloneRepo, principal: PrincipalInfo
+) -> dict[str, Any]:
+    """The voices a puppet can take, as Settings' read-aloud picker lists them: Kokoro's, then
+    Qwen3's and the owner's own while Qwen3-TTS is installed, with `names` labeling the owner's.
+    Kokoro's roster alone when the speech service can't be asked."""
+    try:
+        roster = await voice_roster(request, settings, clones, principal)
+    except HTTPException:
+        return {"voices": list(puppets.VOICES), "names": {}}
+    listed = roster.get("voices")
+    voices = (
+        [v for v in listed if isinstance(v, str) and puppets.voice_ok(v)]
+        if isinstance(listed, list)
+        else []
+    )
+    names = roster.get("names")
+    return {
+        "voices": voices or list(puppets.VOICES),
+        "names": {k: v for k, v in names.items() if k in voices} if isinstance(names, dict) else {},
+    }
+
+
 @router.get("")
 async def list_puppets(
-    principal: PrincipalDep, repo: RepoDep, drafts: bool = False
+    principal: PrincipalDep,
+    repo: RepoDep,
+    request: Request,
+    settings: SettingsDep,
+    clones: ClonesDep,
+    drafts: bool = False,
 ) -> dict[str, Any]:
     mine = await repo.list(ctx_for(principal), drafts=drafts)
     return {
         "puppets": [_out(p) for p in puppets.builtins().values()] + [_stored(p) for p in mine],
-        "voices": list(puppets.VOICES),
+        **(await _voices(request, settings, clones, principal)),
     }
 
 
@@ -250,9 +287,9 @@ async def job_live(job_id: str, request: Request) -> StreamingResponse:
 class UpdateBody(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=puppets.NAME_MAX)
     kept: bool | None = None
-    # One of the roster's voices (the list's `voices`); an id outside it would speak in the
-    # speech service's default voice instead, so it is refused rather than kept.
-    voice: str | None = Field(default=None, max_length=40)
+    # One of the voices the list carries (`voices`); an id outside it would speak in the speech
+    # service's default voice instead, so it is refused rather than kept.
+    voice: str | None = Field(default=None, max_length=64)
 
 
 @router.get("/{puppet_id}")
@@ -566,9 +603,20 @@ async def stop_job(job_id: str, request: Request) -> dict[str, Any]:
 
 @router.patch("/{puppet_id}")
 async def update_puppet(
-    puppet_id: str, body: UpdateBody, principal: PrincipalDep, repo: RepoDep
+    puppet_id: str,
+    body: UpdateBody,
+    principal: PrincipalDep,
+    repo: RepoDep,
+    request: Request,
+    settings: SettingsDep,
+    clones: ClonesDep,
 ) -> dict[str, Any]:
-    if body.voice is not None and body.voice not in puppets.VOICES:
+    # Held to the voices the box lists now: a Qwen3 speaker whose model is gone, or a clone
+    # that is not the owner's, would speak in Kokoro's default voice instead.
+    if body.voice is not None and (
+        not puppets.voice_ok(body.voice)
+        or body.voice not in (await _voices(request, settings, clones, principal))["voices"]
+    ):
         raise HTTPException(status_code=422, detail="no such voice")
     stored = await repo.update(
         ctx_for(principal), _owned(puppet_id), name=body.name, kept=body.kept, voice=body.voice

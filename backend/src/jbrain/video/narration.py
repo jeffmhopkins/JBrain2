@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 import structlog
 
+from jbrain.audio import voice_clones as vc
 from jbrain.video.audio_data import DOWNBEAT_TRUST
 
 if TYPE_CHECKING:
@@ -104,6 +105,26 @@ def _fetcher(tts_url: str) -> TtsFetch:
     return fetch
 
 
+def _clone_fetcher(tts_url: str, reference: tuple[bytes, str], *, npu: bool) -> TtsFetch:
+    base = tts_url.rstrip("/")
+
+    async def fetch(params: dict[str, str]) -> bytes:
+        started = time.monotonic()
+        resp = await vc.render_clone(base, params["text"], reference, npu=npu, params=params)
+        resp.raise_for_status()
+        # The timing header names a fallback to Kokoro, the one sign a line left the voice.
+        log.info(
+            "narration.line_spoken",
+            chars=len(params.get("text", "")),
+            round_trip_ms=int((time.monotonic() - started) * 1000),
+            tts_timing=resp.headers.get("x-tts-timing", ""),
+            voice="clone",
+        )
+        return resp.content
+
+    return fetch
+
+
 def _mouth_fetcher(tts_url: str) -> MouthFetch:
     base = tts_url.rstrip("/")
 
@@ -158,13 +179,17 @@ async def synthesize(
     fetch: TtsFetch | None = None,
     on_line: Callable[[], None] | None = None,
     mouth: MouthFetch | None = None,
+    reference: tuple[bytes, str] | None = None,
 ) -> list[NarrationClip]:
     """Speak each line in `voice` (`panel_agent.owner_voice`; None is Kokoro's default),
     through `tts_url` (`settings.brain_tts_url`) or `fetch`, CONCURRENT_LINES at a time, the
     clips returned in the lines' order. The first failure cancels the lines still speaking.
     `on_line` is called as each line lands, so a narration spoken in the background can say
     how far it has got. Each line also gets its puppet mouth cues from `mouth` (by default the
-    speech service's `/mouth` when `tts_url` is used), best effort."""
+    speech service's `/mouth` when `tts_url` is used), best effort. A cloned or designed voice
+    ("qwen3-clone-<uuid>") speaks from its recording, `reference` (`voice_clones.reference_for`):
+    `/tts` alone does not know it and spoke Kokoro's default voice instead (owner, 2026-12-31:
+    "the puppet used a female voice")."""
     from jbrain.api import panel_agent  # noqa: PLC0415 - the api imports this module
 
     words = [line.strip() for line in lines]
@@ -176,13 +201,24 @@ async def synthesize(
         raise NarrationError("A narration line is empty.")
     if any(len(w) > LINE_CHARS for w in words):
         raise NarrationError(f"A narration line is over {LINE_CHARS} characters.")
+    clone = None
     if fetch is None:
         if not tts_url:
             raise NarrationError("This box has no speech service configured.")
-        fetch = _fetcher(tts_url)
+        clone = vc.parse_clone_id(voice.params.get("voice", "")) if voice is not None else None
+        if clone is not None:
+            if reference is None:
+                raise NarrationError(
+                    "That voice is gone (deleted on another device); pick another one."
+                )
+            fetch = _clone_fetcher(tts_url, reference, npu=clone[1])
+        else:
+            fetch = _fetcher(tts_url)
         mouth = mouth or _mouth_fetcher(tts_url)
     speak, lips = fetch, mouth  # bound for the closure below, where pyright can't narrow them
-    gate = asyncio.Semaphore(CONCURRENT_LINES)
+    # A cloned voice renders on Qwen3 one line at a time, and a line kept waiting past its
+    # timeout there is spoken in Kokoro's default voice: so they are sent one by one.
+    gate = asyncio.Semaphore(1 if clone is not None else CONCURRENT_LINES)
     lip_gate = asyncio.Semaphore(1)
 
     async def one(w: str) -> NarrationClip:

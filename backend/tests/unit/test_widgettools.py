@@ -46,6 +46,7 @@ from jbrain.agent.widgettools import (
 from jbrain.db.session import SessionContext
 from jbrain.htmlrender import HtmlRenderError, Rendered
 from jbrain.llm import FakeLlmClient, LlmRouter, LlmTurn, LlmUsage, ToolCall, UserMessage
+from jbrain.models.pad import PadError
 from jbrain.pysandbox import PySandboxError, Ran
 from jbrain.web.fetch import FetchedFile, WebFetchError
 from tests.unit.test_agent_loop import _turns_back, make_tool, registry_with
@@ -2618,3 +2619,173 @@ async def test_a_copy_from_the_library_reads_its_items_research_and_books_none(
     assert json.loads(shelf[META_FILE])["research_stopped"] is True
     # The copy itself has no helper: nothing on its row says research.
     assert repo.widgets[w.name].research is None
+
+
+# --- a builder's desk draft (WIDGET_HELPERS_PLAN.md §4.1) ------------------------------------
+
+
+class _DeskPads:
+    def __init__(self, files: dict[str, str]) -> None:
+        self.files = files
+        self.deleted: list[str] = []
+
+    async def get(self, session, chat, name, *, scope):  # type: ignore[no-untyped-def]
+        return self.files.get(name)
+
+    async def delete(self, session, chat, name, *, scope):  # type: ignore[no-untyped-def]
+        self.deleted.append(name)
+        return self.files.pop(name, None) is not None
+
+    async def put(self, session, chat, name, content, note="", *, scope):  # type: ignore[no-untyped-def]
+        if len(content) > 200:
+            raise PadError("the pad is full")
+        self.files[name] = content
+        return 1
+
+
+def _desk_runner(repo: FakeRepo, pads: _DeskPads, monkeypatch: pytest.MonkeyPatch) -> WidgetRunner:
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def no_db(maker, ctx):  # type: ignore[no-untyped-def]
+        yield None
+
+    monkeypatch.setattr(widgettools, "scoped_session", no_db)
+    return WidgetRunner(
+        repo,  # type: ignore[arg-type]
+        FakeFetcher(),
+        FakeSandbox(),  # type: ignore[arg-type]
+        FakeRender(),  # type: ignore[arg-type]
+        maker=None,  # type: ignore[arg-type]
+        blobs=None,  # type: ignore[arg-type]
+        images=None,  # type: ignore[arg-type]
+        pads=pads,  # type: ignore[arg-type]
+    )
+
+
+async def test_a_builders_draft_saves_as_one_save_asks_and_goes_from_the_desk(
+    owners_turn: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    draft = {
+        "name": "iss-map",
+        "title": "Where's the ISS",
+        "sources": [{"name": "near.json", "url": FEED}],
+        "code": "print(1)",
+        "notes": "anything else in the draft is ignored",
+    }
+    pads = _DeskPads({"desk/widget-iss-map.json": json.dumps(draft)})
+    repo = FakeRepo()
+    tool = _tool(repo, _desk_runner(repo, pads, monkeypatch))
+    ctx = _ctx()
+    out = await tool({"action": "save", "from": "desk:widget-iss-map.json"}, ctx)
+    assert isinstance(out, ToolOutput)
+    saved = repo.saved[-1]
+    assert saved["name"] == "iss-map" and saved["code"] == "print(1)"
+    # The crew wrote it: the save counts as after outside text, so the owner is asked.
+    assert "desk" in ctx.outside_reads and saved["outright"] is False
+    assert pads.deleted == ["desk/widget-iss-map.json"]
+
+
+@pytest.mark.parametrize(
+    ("files", "args", "words"),
+    [
+        ({}, {"from": "desk:widget-x.json"}, "There's no desk/widget-x.json"),
+        ({"desk/widget-x.json": "not json"}, {"from": "desk:widget-x.json"}, "isn't JSON"),
+        ({"desk/widget-x.json": "[1]"}, {"from": "desk:widget-x.json"}, "holds no object"),
+        ({"desk/widget-x.json": '{"name": "x"}'}, {"from": "desk:widget-x.json"}, "no code"),
+        (
+            {"desk/widget-x.json": '{"name": "x", "code": "print(1)"}'},
+            {"from": "desk:widget-x.json", "code": "print(2)"},
+            "not both",
+        ),
+        ({}, {"from": "pad:notes.md"}, "names a desk draft"),
+        ({}, {"from": "desk:widget-x.json@2"}, "names a desk draft"),
+        ({"desk/x.json": '{"code": "print(1)"}'}, {"from": "desk:x.json"}, "widget-<name>"),
+        (
+            {"desk/widget-x.json": '{"name": "weather", "code": "print(1)"}'},
+            {"from": "desk:widget-x.json"},
+            "its name the same",
+        ),
+    ],
+)
+async def test_a_draft_that_isnt_one_is_refused_and_kept(
+    owners_turn: None,
+    monkeypatch: pytest.MonkeyPatch,
+    files: dict[str, str],
+    args: dict[str, Any],
+    words: str,
+) -> None:
+    pads = _DeskPads(dict(files))
+    repo = FakeRepo()
+    out = await _tool(repo, _desk_runner(repo, pads, monkeypatch))(
+        {"action": "save", **args}, _ctx()
+    )
+    assert isinstance(out, ToolOutput) and out.result_brief == "refused"
+    assert words in out and repo.saved == [] and pads.deleted == []
+
+
+async def test_a_firewalled_chat_takes_no_builders_draft(
+    owners_turn: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Health(FakeRepo):
+        async def chat(self, ctx, session_id):  # type: ignore[no-untyped-def]
+            return (ctx, "health")
+
+    pads = _DeskPads({"desk/widget-x.json": '{"name": "x", "code": "print(1)"}'})
+    repo = Health()
+    out = await _tool(repo, _desk_runner(repo, pads, monkeypatch))(
+        {"action": "save", "from": "desk:widget-x.json"}, _ctx()
+    )
+    assert isinstance(out, ToolOutput) and out.result_brief == "refused"
+    assert "everyday chat" in out and repo.saved == [] and pads.deleted == []
+
+
+async def test_desk_puts_a_widgets_latest_values_for_the_builder(
+    owners_turn: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = FakeRepo()
+    snapshot = {"rows": [1], "fill_reasoning": "why", "error": None}
+    repo.widgets["airspace-sweep"] = _widget(
+        last_result={"as_of": "19:58Z"}, research_snapshot=snapshot
+    )
+    pads = _DeskPads({})
+    ctx = _ctx()
+    out = await _tool(repo, _desk_runner(repo, pads, monkeypatch))(
+        {"action": "desk", "name": "airspace-sweep"}, ctx
+    )
+    assert isinstance(out, ToolOutput) and out.result_brief == "put"
+    body = json.loads(pads.files["desk/latest-airspace-sweep.json"])
+    assert body["result"] == {"as_of": "19:58Z"} and body["widget"] == "airspace-sweep"
+    # The helper's reasoning is the box's, not a value the builder draws.
+    assert "fill_reasoning" not in body["research"]
+    assert "widget" in ctx.outside_reads
+
+
+@pytest.mark.parametrize(
+    ("widget", "domain", "words"),
+    [
+        (None, "general", "No widget"),
+        ({}, "general", "run it first"),
+        ({"last_result": {"as_of": "x" * 300}}, "general", "Couldn't put it"),
+        ({"last_result": {"as_of": "1"}}, "health", "everyday chat"),
+    ],
+)
+async def test_desk_puts_nothing_it_shouldnt(
+    owners_turn: None,
+    monkeypatch: pytest.MonkeyPatch,
+    widget: dict[str, Any] | None,
+    domain: str,
+    words: str,
+) -> None:
+    class Repo(FakeRepo):
+        async def chat(self, ctx, session_id):  # type: ignore[no-untyped-def]
+            return (ctx, domain)
+
+    repo = Repo()
+    if widget is not None:
+        repo.widgets["airspace-sweep"] = _widget(**widget)
+    pads = _DeskPads({})
+    out = await _tool(repo, _desk_runner(repo, pads, monkeypatch))(
+        {"action": "desk", "name": "airspace-sweep"}, _ctx()
+    )
+    assert words in str(out) and pads.files == {}

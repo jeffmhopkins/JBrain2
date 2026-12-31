@@ -735,4 +735,19 @@ describe("widget_card, after Remove helper", () => {
     await waitFor(() => expect(run).toHaveBeenCalled());
     await waitFor(() => expect(screen.queryByText(/Dave changed the code/)).toBeNull());
   });
+
+  it("opens the big view Dave drew for it", async () => {
+    vi.spyOn(api, "widgetCard").mockResolvedValue(state({ big_view_id: "img-big" }));
+    render(<ToolView payload={view(payload)} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Open the big view" }));
+    const big = await screen.findByAltText(/the big view/);
+    expect(big.getAttribute("src")).toContain("img-big");
+  });
+
+  it("offers no big view when there is none", async () => {
+    vi.spyOn(api, "widgetCard").mockResolvedValue(state());
+    render(<ToolView payload={view(payload)} />);
+    expect(await screen.findByRole("button", { name: /Open / })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Open the big view" })).toBeNull();
+  });
 });
