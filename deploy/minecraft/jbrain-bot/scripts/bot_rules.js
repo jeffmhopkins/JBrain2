@@ -866,6 +866,35 @@ export const holePlan = (start, idAt) => {
 // open side that the bot closes behind it at dusk and opens in the morning.
 export const WALL_RADIUS = 3;
 export const WALL_BLOCK_TICKS = 40;
+
+/** The walk's legs through the home's gate, when it crosses the wall: the gate's inner then
+ * outer spot going out, the other way coming in, and none when it stays one side. Trial
+ * 13's bot, walled in with its gate open, walked into the wall toward a mine three times.
+ * A spot that isn't out past the gate's side is reached round the ring's outside corners,
+ * one for a spot beside it, two for one behind it, as a straight line from the gate would
+ * cross the home. `rec` is the wall record ({ bed, gateIn, gateOut }); `pos` and `to` are
+ * {x, z}. */
+export const gateLegs = (rec, pos, to) => {
+  const [bx, by, bz] = rec.bed;
+  const rel = (p) => [p.x - bx - 0.5, p.z - bz - 0.5];
+  const inside = (p) => Math.max(...rel(p).map(Math.abs)) < WALL_RADIUS;
+  const mid = (l) => ({ x: l.x + 0.5, y: l.y, z: l.z + 0.5 });
+  const from = inside(pos);
+  if (from === inside(to)) return [];
+  const out = rel(from ? to : pos);
+  const g = [Math.sign(rec.gateOut.x - bx), Math.sign(rec.gateOut.z - bz)];
+  const side = [g[1], g[0]].map(Math.abs);
+  const lateral = out[0] * side[0] + out[1] * side[1];
+  const l = lateral < 0 ? -1 : 1;
+  const ahead = out[0] * g[0] + out[1] * g[1];
+  const far = WALL_RADIUS + 2;
+  // No height: the walker reads the ground's at each corner.
+  const corner = (k) => ({ x: bx + 0.5 + far * (k * g[0] + l * side[0]), z: bz + 0.5 + far * (k * g[1] + l * side[1]) });
+  const behind = ahead < 0 && Math.abs(lateral) < WALL_RADIUS + 1;
+  const round = ahead >= WALL_RADIUS + 1 ? [] : behind ? [corner(1), corner(-1)] : [corner(1)];
+  const legs = [mid(rec.gateIn), mid(rec.gateOut), ...round];
+  return from ? legs : legs.reverse();
+};
 export const WALL_STAND_REACH = 2.5;
 // A block a mob can't walk through, or a full one of the bot's own home: one standing in
 // the ring is part of the wall. Anything else (a flower, a slab, a fence) is no wall and
@@ -1533,6 +1562,8 @@ const KIT_TOOLS = ["pickaxe", "axe", "shovel", "sword"];
 // What the routine's armor work reads in the observation, often a single item: a trim
 // that dropped the bag's only furnace had it make another.
 const ARMOR_MAKING = new Set(["crafting_table", "furnace", "iron_ingot", "raw_iron", "coal", "charcoal"]);
+// A pickaxe's sticks too: a lone log trimmed away would be fetched again and again.
+const MAKING = (id) => ARMOR_MAKING.has(id) || id === "stick" || /_(log|planks)$/.test(id);
 const isTool = (id) => KIT_TOOLS.some((k) => bare(id).endsWith(`_${k}`)) || bare(id) === "shears";
 
 /** The slots the bot keeps on a deposit of all but its kit: the best of each tool kind,
@@ -1842,7 +1873,7 @@ export const observation = (o) => {
     // Tools last: a single pickaxe is the rarest stack, and a loop that reads the bag
     // must not think it has none.
     () => {
-      const rare = Object.entries(obs.inv).filter(([id]) => !isTool(id) && !ARMOR_MAKING.has(id)).sort((a, b) => a[1] - b[1]);
+      const rare = Object.entries(obs.inv).filter(([id]) => !isTool(id) && !MAKING(id)).sort((a, b) => a[1] - b[1]);
       return Object.keys(obs.inv).length > 8 && rare.length > 0 && delete obs.inv[rare[0][0]];
     },
     () => obs.mobs.length > 0 && obs.mobs.pop(),

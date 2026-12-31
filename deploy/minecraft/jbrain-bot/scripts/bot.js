@@ -1227,16 +1227,28 @@ const homeWallTask = (q, b, tick) => {
 
 const goToTask = (q, b, tick) => {
   const target = q.to;
-  const deadline = tick + R.goToTicks(b.location, target);
+  // Across its own wall: by the gate, if it's open (a shut one is the routine's to open).
+  const rec = wallRecord();
+  const legs = rec && rec.dim === b.dimension.id && !shutBy(rec) ? R.gateLegs(rec, b.location, target) : [];
+  const deadline = tick + R.goToTicks(b.location, target) + legs.length * R.homeTicks(1);
   // Only with points sent for this trip: the backend sends them just before a go_to, and
-  // an older set may lack a bed or a place saved since. A reflex's walk never digs.
+  // an older set may lack a bed or a place saved since. A reflex's walk never digs. Never
+  // through its wall on the way to its gate.
   const fresh = protect.loaded && tick - protect.loadedAt <= R.PROTECT_FRESH_TICKS;
-  const step = walker(target, (pos) => R.dist(pos, target) <= R.ARRIVE_BLOCKS, R.HOP_TRIES, R.DETOUR_TURNS, true, fresh);
+  // The gate's spots exactly; a corner (no height) roughly, and one it can't reach is passed by.
+  const leg = (to) => walker(to, (pos) => Math.hypot(pos.x - to.x, pos.z - to.z) < (to.y === undefined ? R.ARRIVE_BLOCKS : 0.7), R.HOP_TRIES, R.DETOUR_TURNS, true, false);
+  const steps = [...legs.map(leg), walker(target, (pos) => R.dist(pos, target) <= R.ARRIVE_BLOCKS, R.HOP_TRIES, R.DETOUR_TURNS, true, fresh)];
+  let n = 0;
   return {
     kind: "go_to",
     step(b, tick) {
       if (tick >= deadline) return ["failed", { outcome: "timeout", at: at(b) }];
-      const r = step(b, tick);
+      const r = steps[n](b, tick);
+      const corner = n < legs.length && legs[n].y === undefined;
+      if ((r === "arrived" || (r === "stuck" && corner)) && n < steps.length - 1) {
+        n += 1;
+        return null;
+      }
       if (r === "arrived") return ["done", { outcome: "arrived", at: at(b) }];
       if (r === "stuck") return ["failed", { outcome: "stuck", at: at(b) }];
       return null;

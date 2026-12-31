@@ -128,6 +128,10 @@ export const freshState = () => ({
   armor_done: false,
   // What it asked the chest for toward armor this morning: each kind once.
   armor_asked: [],
+  // Kinds of log it looked for by home today and found none of: each is looked for once.
+  wood_tried: [],
+  // Set once it put down a crafting table toward a pickaxe today.
+  wood_placed: false,
   // Armor work under way: it goes on away from the bed, by its table or furnace.
   armor_on: false,
   // The stations it placed this morning: one still not its home's isn't placed again.
@@ -160,6 +164,31 @@ export const freshState = () => ({
  * walk to a dig site, which mine's. `start`: for a strip mine, where it starts, which its
  * ores' trips are measured from. */
 export const step = (verb, args = {}, extra = {}) => ({ verb, args, why: "", site: null, start: null, ...extra });
+
+export const WOODS = ["oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry", "pale_oak"];
+
+/** A new stone pickaxe's next step, cobblestone in hand: sticks from planks, planks from a
+ * log, a log from a tree by home (each kind looked for once a day), and a crafting table
+ * made and set down by the bed if the home has none. Null when there is no way to one. */
+export const pickaxeStep = (obs, inv, st) => {
+  const tag = { wood: true };
+  const home = obs.home ?? {};
+  const pos = obs.pos ?? {};
+  const planks = WOODS.reduce((n, w) => n + (inv[`${w}_planks`] ?? 0), 0);
+  const sticks = inv.stick ?? 0;
+  if (sticks >= 2 && home.table) return toBlock(home.table, pos, tag) ?? step("craft", { item: "stone_pickaxe", count: 1 }, tag);
+  if (sticks >= 2 && inv.crafting_table) {
+    // Set down once a day: one the home still doesn't count was put down out of its reach.
+    if (st.wood_placed) return null;
+    return step("place", { block: "crafting_table", at: "ahead" }, tag);
+  }
+  if (sticks < 2 && planks >= 2) return step("craft", { item: "stick", count: 4 }, tag);
+  if (sticks >= 2 && planks >= 4) return step("craft", { item: "crafting_table", count: 1 }, tag);
+  const log = WOODS.find((w) => (inv[`${w}_log`] ?? 0) > 0);
+  if (log) return step("craft", { item: `${log}_planks`, count: 4 }, tag);
+  const look = WOODS.find((w) => !st.wood_tried.includes(w));
+  return look ? step("collect", { block: `${look}_log`, count: 2 }, tag) : null;
+};
 
 export const phase = (tick) => {
   const t = mod(tick, DAY_TICKS);
@@ -201,11 +230,11 @@ const toChest = (obs, pos) => {
 };
 
 /** A walk to within reach of one of the home's blocks (`at`, [x, y, z]), or null. */
-const toBlock = (at, pos) => {
+const toBlock = (at, pos, tag = { armor: true }) => {
   if (!Array.isArray(at) || at.length !== 3 || !pos || pos.x === undefined) return null;
   const far = Math.max(Math.abs(pos.x - at[0] - 0.5), Math.abs(pos.z - at[2] - 0.5));
   if (far <= CHEST_NEAR && Math.abs(pos.y - at[1]) <= CHEST_NEAR) return null;
-  return step("go_to", { x: at[0] + 0.5, y: at[1], z: at[2] + 0.5 }, { armor: true });
+  return step("go_to", { x: at[0] + 0.5, y: at[1], z: at[2] + 0.5 }, tag);
 };
 
 /** The morning's next step toward iron armor, at home, or null when there is none to take
@@ -394,7 +423,10 @@ export const decide = (obs, st, windingDown = false) => {
     if (chests && left.length && chestWalk) return chestWalk;
     if (!atHome && !(chests && left.length && obs.home?.chest)) return goHome;
     if (chests && left.length) return step("withdraw", { item: left[0], count: 1 });
-    if ((inv.cobblestone ?? 0) >= 3 && (inv.stick ?? 0) >= 2) return step("craft", { item: "stone_pickaxe", count: 1 });
+    // From the trees by home (trial 13: its one pickaxe wore out with cobblestone to spare,
+    // and the run stopped for want of two sticks, then of the table a creeper took).
+    const w = (inv.cobblestone ?? 0) >= 3 && pickaxeStep(obs, inv, st);
+    if (w) return w;
     return step("stop", {}, { why: "no pickaxe, and nothing to make one with" });
   }
   if (st.ores.length) {
@@ -478,6 +510,20 @@ export const learn = (s, answer, st) => {
     if (status === "done" && s.verb !== "go_to") st.fails = 0;
     return;
   }
+  if (s.wood && outcome.startsWith("busy with")) {
+    st.pause = true;
+    return;
+  }
+  if (s.wood && s.verb === "place" && status === "done") st.wood_placed = true;
+  if (s.wood && s.verb === "collect" && !outcome.startsWith("interrupted:")) {
+    // None of that kind in reach is no fault: the next kind is looked for.
+    // Broken but none picked up (lost, or a full pack) counts as none: no stripping the
+    // trees round home for logs that never arrive.
+    const picked = int(answer.picked?.[String(s.args.block)] ?? 0) || 0;
+    if (status !== "done" || picked < 1) st.wood_tried.push(String(s.args.block).replace(/_log$/, ""));
+    else st.fails = 0;
+    return;
+  }
   if (outcome.startsWith("interrupted:")) {
     // A reflex took the body (fleeing a creeper, eating, fighting back): no fault, and it
     // may have run off. Wait, walk back to the site, and dig to the same ore again; a mine
@@ -545,7 +591,8 @@ export const learn = (s, answer, st) => {
     fail(st, outcome || status);
   }
   if (s.verb === "withdraw") st.withdrawn.push(String(s.args.item));
-  else if (["strip_mine", "mine_to", "craft"].includes(s.verb)) st.withdrawn = [];
+  // A wood craft toward a pickaxe makes none: the chest's pickaxes aren't asked again.
+  else if (["strip_mine", "mine_to", "craft"].includes(s.verb) && !s.wood) st.withdrawn = [];
   // Any other walk (home, mostly) leaves the site: the next mine walks back to it.
   if (s.verb === "go_to" && status === "done") st.at_site = s.site ?? -1;
   // A working day: tonight's putting away is still to come.
@@ -581,6 +628,8 @@ export const learn = (s, answer, st) => {
     st.armor_done = false;
     st.armor_asked = [];
     st.armor_placed = [];
+    st.wood_tried = [];
+    st.wood_placed = false;
     st.wall_tried = false;
     st.wall_asked = 0;
     st.gate_tried = false;
@@ -593,6 +642,8 @@ export const learn = (s, answer, st) => {
       st.armor_done = false;
       st.armor_asked = [];
       st.armor_placed = [];
+      st.wood_tried = [];
+      st.wood_placed = false;
       st.wall_tried = false;
       st.wall_asked = 0;
       st.gate_tried = false;

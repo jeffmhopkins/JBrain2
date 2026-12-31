@@ -409,6 +409,7 @@ test("an observation is structured, marks player-written text, and stays under i
     items: [
       ...Array.from({ length: 300 }, (_, i) => ({ typeId: `minecraft:item_${i}`, amount: (i % 7) + 1 })),
       { typeId: "minecraft:stone_pickaxe", amount: 1 },
+      { typeId: "minecraft:oak_log", amount: 1 },
     ],
     mobs: Array.from({ length: 50 }, (_, i) => ({ typeId: "minecraft:zombie", d: i, nameTag: "x".repeat(200) })),
     players: Array.from({ length: 30 }, (_, i) => ({ name: `P${i}`, d: i })),
@@ -419,6 +420,8 @@ test("an observation is structured, marks player-written text, and stays under i
   assert.equal(big.cut, true);
   // The rarest stack, but a tool: it outlasts the other stacks' trim.
   assert.equal(big.inv.stone_pickaxe, 1);
+  // So does a lone log, a pickaxe's sticks.
+  assert.equal(big.inv.oak_log, 1);
   assert.equal(big.mobs[0]?.tag?.untrusted?.length ?? 0, big.mobs.length ? 32 : 0);
 });
 
@@ -992,4 +995,23 @@ test("a hole is three down under the bot, covered at the top, with a stair out t
   assert.equal(r.holeDaylight(200), false);
   assert.equal(r.holeDaylight(1000), true);
   assert.equal(r.holeDaylight(13000), false);
+});
+
+test("a walk across the home's wall goes by its gate, out and in", () => {
+  const rec = { bed: [0, 64, 0], gateIn: { x: 0, y: 64, z: 2 }, gateOut: { x: 0, y: 64, z: 4 } };
+  const inn = { x: 0.5, z: 0.5 };
+  const out = { x: 0.5, z: -9.5 };
+  const gin = { x: 0.5, y: 64, z: 2.5 };
+  const gout = { x: 0.5, y: 64, z: 4.5 };
+  // Behind the home from the south gate: round both of one side's corners.
+  const back = [gin, gout, { x: 5.5, z: 5.5 }, { x: 5.5, z: -4.5 }];
+  assert.deepEqual(r.gateLegs(rec, inn, out), back);
+  assert.deepEqual(r.gateLegs(rec, out, inn), [...back].reverse());
+  // Beside it, round one corner, on its side; past the gate, straight on.
+  assert.deepEqual(r.gateLegs(rec, inn, { x: -9.5, z: 0.5 }), [gin, gout, { x: -4.5, z: 5.5 }]);
+  assert.deepEqual(r.gateLegs(rec, inn, { x: 0.5, z: 9.5 }), [gin, gout]);
+  // Behind the bed's line but off to the side: one corner does it.
+  assert.deepEqual(r.gateLegs(rec, inn, { x: 9.5, z: -2.5 }), [gin, gout, { x: 5.5, z: 5.5 }]);
+  assert.deepEqual(r.gateLegs(rec, inn, { x: 1.5, z: -0.5 }), []);
+  assert.deepEqual(r.gateLegs(rec, out, { x: 9.5, z: 9.5 }), []);
 });

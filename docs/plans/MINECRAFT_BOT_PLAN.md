@@ -1216,7 +1216,12 @@ sleep in a bed at all.
     over open air read as a bank (a tree two up and higher no longer counts), and the bot
     stood on the chest to build a corner it couldn't reach (it never stands on a station
     now, and a block that won't go in gets one more try from its spot's center). Then it
-    built all 50 blocks and shut and opened its gate.
+    built all 50 blocks and shut and opened its gate. Mining from there, its one pickaxe
+    wore out after 148 blocks and the run stopped for want of two sticks: it now cuts a
+    tree by home for planks and sticks, makes and sets down a crafting table if the home
+    has none, and crafts a stone pickaxe (seen on the box, end to end). Walled in with the
+    gate open, its walk to the next mine ran into the wall three times: a walk across
+    the wall now goes by the gate's inner and outer spots.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the
