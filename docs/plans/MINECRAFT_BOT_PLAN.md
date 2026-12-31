@@ -942,6 +942,8 @@ sleep in a bed at all.
     shears from two iron ingots, wool shorn from sheep (eight tries a run, a minute's wait for wool to grow back when none near has any), planks from a
     log (cut from the trees near if it has none), then a bed at a crafting table in sight, which it then settles with as before.
     Creepers blew up its bed in trials 17 to 22 (2026-12-31), and each run stopped there.
+    A death while homeless is picked up after by day first, as with a home: trial 23 was
+    shot down cutting wood for the bed, and its wool lay where it fell.
   - **A creeper fought with a sword:** with a sword in the pack and health 14 or more, a
     creeper within 4 sets off a `strike` reflex in place of the flee: hit it, back off
     (away from home, as a flee bends) until it is 7 out or 2 s pass, close in, hit again,
