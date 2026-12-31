@@ -9086,10 +9086,18 @@ export interface PuppetList {
 
 /** One piece of a drawing's live feed (GET /api/puppets/jobs/{id}/live). */
 export type PuppetLiveEvent =
-  | { type: "snapshot"; thinking: string; written: number; picture?: string }
+  | {
+      type: "snapshot";
+      thinking: string;
+      written: number;
+      picture?: string;
+      description?: string;
+    }
   | { type: "thinking"; text: string }
   | { type: "picture"; picture: string }
   | { type: "written"; written: number }
+  /** A voice description's words as the model writes them (a "describe" job). */
+  | { type: "description"; text: string }
   | { type: "end"; status: string };
 
 /** A drawing the box is making; the screen polls it until it is done or failed. */
@@ -9107,6 +9115,11 @@ export interface PuppetJob {
   written?: number;
   started_at?: string;
   seconds?: number;
+  /** "draw" for a drawing, "describe" for a voice being described, "voice" for one being
+   *  made; absent from a box older than made voices, where every job is a drawing. */
+  kind?: "draw" | "describe" | "voice";
+  /** A "describe" job's description so far, whole once it is done. */
+  description?: string;
 }
 
 /** A line in a puppet's voice: the WAV as base64, its length, and Rhubarb's mouth cues. */
@@ -11793,6 +11806,26 @@ export const api = {
     const response = await request(`/api/puppets/jobs/${encodeURIComponent(jobId)}/stop`, {
       method: "POST",
     });
+    return (await response.json()) as PuppetJob;
+  },
+
+  /** Describe a voice that fits the puppet (POST /api/puppets/{id}/voice/describe): a job
+   *  whose live feed streams the description; `idea`, if given, steers it. */
+  async puppetVoiceDescribe(id: string, idea = ""): Promise<PuppetJob> {
+    const response = await request(
+      `/api/puppets/${encodeURIComponent(id)}/voice/describe`,
+      jsonInit("POST", idea ? { idea } : {}),
+    );
+    return (await response.json()) as PuppetJob;
+  },
+
+  /** Make the described voice and give it to the puppet (POST /api/puppets/{id}/voice/design):
+   *  a job whose `puppet`, once done, carries its new voice. */
+  async puppetVoiceDesign(id: string, description: string): Promise<PuppetJob> {
+    const response = await request(
+      `/api/puppets/${encodeURIComponent(id)}/voice/design`,
+      jsonInit("POST", { description }),
+    );
     return (await response.json()) as PuppetJob;
   },
 

@@ -1,6 +1,6 @@
 # Talking puppets — build plan
 
-> **Status:** In progress · **Last verified:** 2026-12-31 (picture mode is clay with painted mouth shapes, cut out by a model) · **Waves:** P0✅ P1✅ P2🟡 P3✅ P4🟡
+> **Status:** In progress · **Last verified:** 2026-12-31 (a voice can be made for a puppet from a streamed description) · **Waves:** P0✅ P1✅ P2🟡 P3✅ P4🟡
 
 The owner wants a character that speaks the owner's narration in the videos Jerv makes, and asked
 for a puppet look over a lifelike talking head (2026-12-29: "a puppet might be the best
@@ -186,7 +186,13 @@ nearly shut one. A photo can stand in for the words: one edit turns whoever is i
 look, kept recognizable ("Can a puppet take a picture reference?"), set first on a square
 plain border with room around it so a close-up keeps its whole head and beard ("Stayed too
 zoomed in"). A puppet's voice is picked
-from the roster (`PATCH voice`). A painted puppet is changed from its own pictures, read back
+from the roster (`PATCH voice`), or made for it (owner, 2026-12-31: "an option to
+auto-generate a voice ... a description that matches the puppet"): `POST
+/{id}/voice/describe` is a job whose live feed streams `description` events as the model
+writes a voice from the puppet's name and words (`voice_describe`), and `POST
+/{id}/voice/design` makes the edited description with VoiceDesign, keeps it as one of the
+owner's voices and sets it as the puppet's. Both hold the one-at-a-time drawing hold, so the
+painter and the voice models never load over each other. A painted puppet is changed from its own pictures, read back
 out of its rig (`puppet_picture.repaint`), each change saved as a new draft so the one before
 is kept as a version: typed words edit the face and paint it through again; one mouth is
 repainted with the words as its change; or the mouth's box is moved and every mouth repainted

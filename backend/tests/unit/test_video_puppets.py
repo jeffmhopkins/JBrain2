@@ -714,7 +714,13 @@ async def test_the_live_feed_streams_each_piece_then_ends() -> None:
     job.status = "done"
     job.close()
     await asyncio.wait_for(reader, 2)
-    assert got[0] == {"type": "snapshot", "thinking": "A fox ", "written": 0, "picture": ""}
+    assert got[0] == {
+        "type": "snapshot",
+        "thinking": "A fox ",
+        "written": 0,
+        "picture": "",
+        "description": "",
+    }
     assert [g.get("text") for g in got[1:3]] == ["needs ", "a tail."]
     assert got[3] == {"type": "written", "written": 4}
     assert got[-1] == {"type": "end", "status": "done"} and job.watchers == []
@@ -908,3 +914,58 @@ async def test_a_narration_in_a_voice_that_is_gone_says_so() -> None:
     gone = Voice(params={"voice": "qwen3-clone-0b9c2d4e-1111-4222-8333-444455556666"}, lexicon={})
     with pytest.raises(narration.NarrationError, match="gone"):
         await narration.synthesize(["Hi."], voice=gone, tts_url="http://tts")
+
+
+# ------------------------------------------------------------------ a voice made for a puppet
+
+
+@pytest.mark.parametrize(
+    ("raw", "said"),
+    [
+        ("", ""),
+        ('{"descr', ""),
+        ('{"description": "A gravelly', "A gravelly"),
+        ('{"description": "An old \\"sea\\" dog\\nwho', 'An old "sea" dog who'),
+        ('{"description": "caf\\u00e9 sing', "café sing"),
+        ('{"description": "half an escape \\', "half an escape "),
+        ('{"description": "done."}', "done."),
+    ],
+)
+def test_a_voice_description_is_read_from_its_json_as_it_streams(raw: str, said: str) -> None:
+    from jbrain.api.puppets import partial_description
+
+    assert partial_description(raw) == said
+
+
+async def test_a_described_voice_streams_word_by_word() -> None:
+    from jbrain.api.puppets import DrawJob
+    from jbrain.llm.types import TextChunk
+
+    job = DrawJob(id="j", words="a voice", kind="describe")
+    queue = job.watch()
+    for piece in ('{"descrip', 'tion": "A warm', " old", ' voice"}'):
+        await job.heard(TextChunk(piece))
+    told = []
+    while not queue.empty():
+        told.append(queue.get_nowait())
+    assert [t["text"] for t in told if t and t["type"] == "description"] == [
+        "A warm",
+        " old",
+        " voice",
+    ]
+    assert job.description == "A warm old voice"
+    # A drawing's answer is a rig, never read as a description.
+    drawing = DrawJob(id="d", words="a fox")
+    await drawing.heard(TextChunk('{"description": "x"}'))
+    assert drawing.description == ""
+
+
+def test_a_voice_is_grown_from_the_puppet_or_the_owners_words() -> None:
+    from jbrain.api.puppets import puppet_idea
+
+    tom = pp.Puppet(key="k", name="Captain Kettle", rig="", mouth={})
+    assert puppet_idea(tom, "a grumpy sea captain", "") == (
+        "The voice of a puppet named Captain Kettle. a grumpy sea captain"
+    )
+    assert puppet_idea(tom, "Captain Kettle", "") == "The voice of a puppet named Captain Kettle."
+    assert puppet_idea(tom, "a grumpy sea captain", "squeaky") == "squeaky"
