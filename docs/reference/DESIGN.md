@@ -3902,8 +3902,10 @@ The card is its own scroller (`screen-body`), so it reaches the foot on a phone.
   the names line up; a narrator following read-aloud says *same as reading* in its subtitle
   (owner, 2026-12-31). A tap opens that role's **voice picker** (owner, 2026-12-31: "it should
   bring up a picker that I can choose from voices"): a sheet listing Yours, Best, Fast and, for
-  reading, the phone's voice, each a row that picks it (and closes) with a play button that
-  tries it on the deck sheet's words; the narrator's list starts with *Same as reading to you*.
+  reading, the phone's voice, each a row that picks it (and closes) with a play button. **What it
+  says** sits on top, the same words as the deck sheet's, so voices are compared on the owner's
+  own text; closing the picker stops its sample. The narrator's list starts with *Same as
+  reading to you*.
 - **Picked on their own pages**: Tabletop game, GrowBot personas and Puppets, each a row that
   opens its card; each speaks with its voice's sound from here.
 - **Voices**: a three-column grid of pads (All / Yours / Best / Fast / Phone), each with its

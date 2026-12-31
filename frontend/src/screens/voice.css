@@ -578,9 +578,6 @@
 .vo-role:last-child {
   border-bottom: 0;
 }
-.vo-role.sel {
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-}
 .vo-role:disabled {
   cursor: default;
   opacity: 0.6;
@@ -598,10 +595,6 @@
   display: grid;
   place-items: center;
   flex: none;
-}
-.vo-role.sel .vo-role-ic {
-  background: var(--steel-tint);
-  color: var(--steel-text);
 }
 .vo-role-t {
   display: flex;

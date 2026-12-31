@@ -202,8 +202,32 @@ describe("VoiceScreen", () => {
     });
     fireEvent.keyDown(window, { key: "Escape" });
     fireEvent.click(screen.getByRole("button", { name: "Reading to you: Heart" }));
+    const list = picker("Reading to you");
+    // The same words, editable right in the picker.
+    expect(list.getByRole("textbox", { name: "What it says" })).toHaveValue("Dinner is at six.");
+    fireEvent.change(list.getByRole("textbox", { name: "What it says" }), {
+      target: { value: "Bedtime in ten." },
+    });
+    fireEvent.click(list.getByRole("button", { name: "Hear Ryan" }));
+    expect(tts.mock.calls.at(-1)?.[1]).toBe("Bedtime in ten.");
+  });
+
+  it("closing the picker stops the sample it was playing", async () => {
+    setUp(settings({ brain_answer_voice: "kokoro-af_heart" }));
+    vi.spyOn(api, "brainTts").mockResolvedValue(new Blob(["RIFF"]));
+    const pause = vi.fn();
+    vi.stubGlobal("URL", { ...URL, createObjectURL: () => "blob:x", revokeObjectURL: () => {} });
+    vi.stubGlobal(
+      "Audio",
+      vi.fn(() => ({ play: vi.fn().mockResolvedValue(undefined), pause })),
+    );
+    render(<VoiceScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: "Reading to you: Heart" }));
     fireEvent.click(picker("Reading to you").getByRole("button", { name: "Hear Ryan" }));
-    expect(tts.mock.calls.at(-1)?.[1]).toBe("Dinner is at six.");
+    await screen.findByRole("button", { name: "Stop Ryan" });
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(pause).toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Hear Heart" })).toBeInTheDocument();
   });
   it("with the phone reading, the narrator row names the box voice that narrates", async () => {
     setUp(settings({ brain_read_aloud_engine: "native", brain_answer_voice: "kokoro-af_heart" }));

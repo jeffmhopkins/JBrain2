@@ -444,6 +444,7 @@ export function VoiceScreen({
     <button
       type="button"
       className="vo-role"
+      aria-haspopup="dialog"
       disabled={!loaded}
       aria-label={loaded ? `${title}: ${nameOf(id)}${note ? `, ${note}` : ""}` : title}
       onClick={() => setPicking(kind)}
@@ -460,12 +461,40 @@ export function VoiceScreen({
     </button>
   );
 
+  // The words every play speaks, in the deck sheet and the picker alike.
+  const sayField = (
+    <div className="vo-say">
+      <span className="vo-shape-lab">
+        <span>What it says</span>
+        {line !== SAMPLE_TEXT && (
+          <button type="button" className="vo-link" onClick={() => setLine(SAMPLE_TEXT)}>
+            Sample line
+          </button>
+        )}
+      </span>
+      <textarea
+        aria-label="What it says"
+        rows={2}
+        maxLength={500}
+        value={line}
+        placeholder={SAMPLE_TEXT}
+        onChange={(e) => setLine(e.target.value)}
+      />
+    </div>
+  );
+
+  /** Close the picker, and any sample it was playing, which nothing else could stop. */
+  function closePicker() {
+    if (playing?.startsWith("pick:")) stop();
+    setPicking(null);
+  }
+
   /** Give the role being picked `id` ("" sets the narrator back to following read-aloud). */
   function pick(id: string) {
     if (picking === "read") {
       if (id !== readingId) readWith(id);
     } else if (id !== (narrator ? narratorId : "")) narrateWith(id);
-    setPicking(null);
+    closePicker();
   }
 
   const pickRow = (id: string, name: string, sub: string, hear: string) => {
@@ -490,7 +519,7 @@ export function VoiceScreen({
           <button
             type="button"
             className={`vo-pick-hear${playing === key ? " on" : ""}`}
-            aria-label={playing === key ? "Stop" : `Hear ${name}`}
+            aria-label={playing === key ? `Stop ${name}` : `Hear ${name}`}
             onClick={() => (playing === key ? stop() : render(hear, spoken, () => setPlaying(key)))}
           >
             {playing === key ? <StopIcon size={16} /> : <PlayIcon size={16} />}
@@ -713,24 +742,7 @@ export function VoiceScreen({
                 The phone speaks it itself, so it can't be heard here.
               </span>
             ) : (
-              <div className="vo-say">
-                <span className="vo-shape-lab">
-                  <span>What it says</span>
-                  {line !== SAMPLE_TEXT && (
-                    <button type="button" className="vo-link" onClick={() => setLine(SAMPLE_TEXT)}>
-                      Sample line
-                    </button>
-                  )}
-                </span>
-                <textarea
-                  aria-label="What it says"
-                  rows={2}
-                  maxLength={500}
-                  value={line}
-                  placeholder={SAMPLE_TEXT}
-                  onChange={(e) => setLine(e.target.value)}
-                />
-              </div>
+              sayField
             )}
 
             <div className="vo-divider" />
@@ -835,19 +847,16 @@ export function VoiceScreen({
       {picking && (
         <Sheet
           title={picking === "read" ? "Reading to you" : "Video narrator"}
-          onClose={() => setPicking(null)}
+          onClose={closePicker}
         >
           <div className="vo-pick">
+            {sayField}
             {picking === "narrate" &&
               pickRow("", "Same as reading to you", `Now ${nameOf(followId)}`, followId)}
             {pickGroup("Yours", mine)}
             {pickGroup("Best", best)}
             {pickGroup("Fast", fast)}
             {picking === "read" && pickGroup("Phone", [PHONE])}
-            <p className="sl-hint">
-              Play says “{spoken.length > 60 ? `${spoken.slice(0, 60)}…` : spoken}” in each voice;
-              change the words in any voice's sound.
-            </p>
             {(error || v.syncError) && (
               <p className="settings-meta settings-error" role="alert">
                 {v.syncError ?? error}
