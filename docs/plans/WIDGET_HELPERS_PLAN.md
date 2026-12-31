@@ -1,6 +1,6 @@
 # Widget helpers: a widget with its own sub-agent that researches and builds for it
 
-> **Status:** In progress · **Last verified:** 2026-12-31 · **Waves:** W1✅ W2✅ (W2a✅ W2b✅ W2c✅) W3✅ (W3a✅ W3b✅ W3c✅) W4 (W4a✅ W4b◻️ W4c◻️) W5◻️
+> **Status:** In progress · **Last verified:** 2026-12-31 · **Waves:** W1✅ W2✅ (W2a✅ W2b✅ W2c✅) W3✅ (W3a✅ W3b✅ W3c✅) W4 (W4a✅ W4b✅ W4c◻️) W5◻️
 
 The owner asked on 2026-12-30: "a widget might be able to include a sub agent task... so it can
 research and do things for the widget", then for a dedicated agent to research "the best way to
@@ -307,6 +307,16 @@ For a heavy card (a map, a big SVG), jerv may hand the code to the existing `BUI
   (`agent/crewroles.py:46`).
 - Crew children have an empty read scope (`agent/spawn.py:17`): web, nothing private. In a
   non-`general` chat, jerv builds it himself.
+
+**As built in W4b:** `widget save` takes `from: "desk:widget-<name>.json"`
+(`WidgetRunner.desk_draft`). The draft's `name`, `title`, `sources`, `research`, `code`,
+`controls`, `width` and `theme` are the save's; a field given both there and in the call is
+refused, and anything else in the draft is ignored. The file must be `widget-<name>.json` for the
+widget it drafts. Reading it marks the turn as having read outside text (`desk`), so the save goes
+as one after outside text: a new widget or new sources ask on the card, even in the owner's turn,
+and a code-only change saves with Undo (a watched widget's asks). The draft is deleted once the
+save is saved or asked. A health, finance or location chat refuses a draft.
+`widget.tool` v18 tells jerv how to brief the builder.
 
 ### 4.2 Fixing, only when the owner asks
 
