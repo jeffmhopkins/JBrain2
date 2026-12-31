@@ -1235,7 +1235,8 @@ const goToTask = (q, b, tick) => {
   // an older set may lack a bed or a place saved since. A reflex's walk never digs. Never
   // through its wall on the way to its gate.
   const fresh = protect.loaded && tick - protect.loadedAt <= R.PROTECT_FRESH_TICKS;
-  const leg = (to) => walker(to, (pos) => Math.hypot(pos.x - to.x, pos.z - to.z) < 0.7, R.HOP_TRIES, R.DETOUR_TURNS, true, false);
+  // The gate's spots exactly; a corner (no height) roughly, and one it can't reach is passed by.
+  const leg = (to) => walker(to, (pos) => Math.hypot(pos.x - to.x, pos.z - to.z) < (to.y === undefined ? R.ARRIVE_BLOCKS : 0.7), R.HOP_TRIES, R.DETOUR_TURNS, true, false);
   const steps = [...legs.map(leg), walker(target, (pos) => R.dist(pos, target) <= R.ARRIVE_BLOCKS, R.HOP_TRIES, R.DETOUR_TURNS, true, fresh)];
   let n = 0;
   return {
@@ -1243,7 +1244,8 @@ const goToTask = (q, b, tick) => {
     step(b, tick) {
       if (tick >= deadline) return ["failed", { outcome: "timeout", at: at(b) }];
       const r = steps[n](b, tick);
-      if (r === "arrived" && n < steps.length - 1) {
+      const corner = n < legs.length && legs[n].y === undefined;
+      if ((r === "arrived" || (r === "stuck" && corner)) && n < steps.length - 1) {
         n += 1;
         return null;
       }

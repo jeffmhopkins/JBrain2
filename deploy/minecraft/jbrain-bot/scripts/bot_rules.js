@@ -888,8 +888,10 @@ export const gateLegs = (rec, pos, to) => {
   const l = lateral < 0 ? -1 : 1;
   const ahead = out[0] * g[0] + out[1] * g[1];
   const far = WALL_RADIUS + 2;
-  const corner = (k) => ({ x: bx + 0.5 + far * (k * g[0] + l * side[0]), y: rec.gateOut.y, z: bz + 0.5 + far * (k * g[1] + l * side[1]) });
-  const round = ahead >= WALL_RADIUS + 1 ? [] : ahead < 0 ? [corner(1), corner(-1)] : [corner(1)];
+  // No height: the walker reads the ground's at each corner.
+  const corner = (k) => ({ x: bx + 0.5 + far * (k * g[0] + l * side[0]), z: bz + 0.5 + far * (k * g[1] + l * side[1]) });
+  const behind = ahead < 0 && Math.abs(lateral) < WALL_RADIUS + 1;
+  const round = ahead >= WALL_RADIUS + 1 ? [] : behind ? [corner(1), corner(-1)] : [corner(1)];
   const legs = [mid(rec.gateIn), mid(rec.gateOut), ...round];
   return from ? legs : legs.reverse();
 };
