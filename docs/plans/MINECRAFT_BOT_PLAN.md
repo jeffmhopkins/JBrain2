@@ -939,7 +939,7 @@ sleep in a bed at all.
     a home with no chest gets the one in the pack. Under a dark oak canopy on 2026-12-31,
     mobs killed it twice by day and a creeper took the bed within ten minutes.
   - **A bed made when its home is lost:** with no home and no bed, the routine makes one:
-    shears from two iron ingots, wool shorn from sheep (eight tries a run, a minute's wait for wool to grow back when none near has any), planks from a
+    shears from two iron ingots, wool shorn from sheep (eight tries a run, a minute's wait for wool to grow back when the sheep in sight are shorn, a walk 32 out a new way each time when none is in sight), planks from a
     log (cut from the trees near if it has none), then a bed at a crafting table in sight, which it then settles with as before.
     Creepers blew up its bed in trials 17 to 22 (2026-12-31), and each run stopped there.
     A death while homeless is picked up after by day first, as with a home: trial 23 was
