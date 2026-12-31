@@ -638,3 +638,14 @@ test("no home and no bed: shears from iron, wool shorn, planks, then a bed at a 
   assert.deepEqual([s.verb, s.args], ["craft", { item: "bed", count: 1 }]);
   assert.match(r.decide(lost({}), st).why, /give it a bed/);
 });
+
+test("no home after a death: its things picked up by day before a bed is made", () => {
+  const st = state({ recover: true });
+  assert.equal(r.decide(obs({ home: null, inv: {} }), st).verb, "recover");
+  r.learn(r.step("recover"), { status: "done", outcome: "picked up 8" }, st);
+  assert.match(r.decide(obs({ home: null, inv: {} }), st).why, /give it a bed/);
+  // By night, not out to where it died.
+  const night = state({ recover: true });
+  assert.match(r.decide(obs({ home: null, inv: {}, time: NIGHT }), night).why, /give it a bed/);
+  assert.equal(night.recover, false);
+});

@@ -579,7 +579,13 @@ export const decide = (obs, st, windingDown = false) => {
   // fail there.
   if (obs.running) return step("wait", {}, { why: `the bot is busy (${obs.running})` });
   const home = obs.home?.bed;
-  if (!Array.isArray(home) || home.length !== 3) return settleStep(obs, st);
+  if (!Array.isArray(home) || home.length !== 3) {
+    // Its things first, by day: trial 23 (2026-12-31) was shot down cutting wood for a new
+    // bed, and the wool it had shorn lay where it fell while the run stopped for want of it.
+    if (st.recover && !windingDown && phase(int(obs.time?.tick ?? 0) || 0) === "day") return step("recover");
+    st.recover = false;
+    return settleStep(obs, st);
+  }
   if (st.home && dist({ x: home[0], y: home[1], z: home[2] }, st.home) > HOME_MOVED) {
     return step("stop", {}, { why: `its bed at [${st.home.join(", ")}] is gone: place it a new one there` });
   }
