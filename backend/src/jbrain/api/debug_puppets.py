@@ -33,7 +33,7 @@ from pydantic import BaseModel, Field
 from jbrain.api.debug_tts import _levels as levels_of
 from jbrain.api.debug_tts import _owner_store
 from jbrain.api.deps import DebugDep, SettingsDep
-from jbrain.api.puppets import DrawJob, _model_spec, find, page_key, speaker_for
+from jbrain.api.puppets import SAY_MAX, DrawJob, _model_spec, find, page_key, speaker_for
 from jbrain.audio import voice_clones as vc
 from jbrain.llm import LlmRouter
 from jbrain.llm import live as live_parts
@@ -283,7 +283,7 @@ async def mouth_check_status(check_id: str, _p: DebugDep) -> dict[str, Any]:
 
 
 class SayProbeBody(BaseModel):
-    text: str = Field(min_length=1, max_length=500)
+    text: str = Field(min_length=1, max_length=SAY_MAX)
 
 
 @router.post("/{puppet_id}/say")
@@ -295,6 +295,9 @@ async def say_probe(
     cloned voice is that person saying it (owner, 2026-12-31: "no mouth movement, when though
     there are images for it")."""
     request.state.debug_detail = f"puppet say {puppet_id}"
+    words = " ".join(body.text.split())
+    if not words:
+        raise HTTPException(status_code=422, detail="say something for the puppet to say")
     if not settings.brain_tts_url:
         raise HTTPException(status_code=503, detail="this box has no speech service")
     ctx, store = await _owner_store(request)
@@ -302,9 +305,11 @@ async def say_probe(
     puppet = await find(PuppetRepo(maker), ctx, puppet_id)
     if puppet is None:
         raise HTTPException(status_code=404, detail="no such puppet")
+    # The voice too: a token speaking in a cloned voice is that person's words.
+    request.state.debug_detail = f"puppet say {puppet_id} in {puppet.voice}"
     say = speaker_for(ctx, store, vc.VoiceCloneRepo(maker), settings.brain_tts_url)
     try:
-        wav, duration, cues = await say(puppet, " ".join(body.text.split()))
+        wav, duration, cues = await say(puppet, words)
     except speech.NarrationError as e:
         raise HTTPException(status_code=502, detail=str(e)) from None
     shapes: dict[str, int] = {}

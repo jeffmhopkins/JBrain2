@@ -856,6 +856,20 @@ describe("PuppetsScreen when things go sideways", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("couldn't play that line");
   });
 
+  it("a line stopped before it starts is no fault of the phone's", async () => {
+    vi.spyOn(api, "puppetSay").mockResolvedValue(SAID);
+    vi.mocked(HTMLMediaElement.prototype.play).mockRejectedValueOnce(
+      new DOMException("paused", "AbortError"),
+    );
+    render(<PuppetsScreen />);
+    await screen.findByText("On stage: Tinker Tom");
+    editTab();
+    fireEvent.click(screen.getByRole("button", { name: "Play" }));
+    await waitFor(() => expect(HTMLMediaElement.prototype.play).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Play" })).toBeEnabled());
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("a line voiced for one puppet never plays on the next", async () => {
     let answer: (v: typeof SAID) => void = () => undefined;
     vi.spyOn(api, "puppetSay").mockReturnValue(

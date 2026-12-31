@@ -600,8 +600,13 @@ export function PuppetsScreen() {
         if (err instanceof DOMException && err.name === "NotAllowedError" && alive.current) {
           held.current = { id: asked, el, out };
           setError("The phone held the sound back. Tap play to hear it.");
-        } else if (alive.current) {
-          // Any other refusal ended the line unheard and unmoved with no word of why.
+        } else if (
+          alive.current &&
+          shownId.current === asked &&
+          !(err instanceof DOMException && err.name === "AbortError")
+        ) {
+          // Any other refusal ended the line unheard and unmoved with no word of why; a Stop or
+          // a move to another puppet aborts the start, and that is the owner's own doing.
           setError("The phone couldn't play that line.");
         }
       }

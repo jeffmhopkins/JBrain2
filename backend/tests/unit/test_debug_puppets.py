@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import io
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -16,7 +17,8 @@ from PIL import Image
 
 from jbrain.api import debug_puppets
 from jbrain.llm import local_catalog
-from jbrain.video import puppet_gen, puppet_picture
+from jbrain.video import narration as speech
+from jbrain.video import puppet_gen, puppet_picture, puppets
 from tests.unit.test_puppet_gen import _answer, _Router
 
 PRINCIPAL: Any = SimpleNamespace(id="x", label="l", kind="capability_token")
@@ -237,6 +239,8 @@ async def test_a_puppet_s_line_is_read_for_its_mouth_never_its_audio(
 
     def speaker(ctx: Any, store: Any, clones: Any, tts_url: str) -> Any:
         async def say(puppet: Any, words: str) -> Any:
+            if words == "fail":
+                raise speech.NarrationError("That voice is gone")
             heard.append(words)
             cues = [
                 {"start": 0.0, "end": 0.2, "value": "X"},
@@ -256,8 +260,35 @@ async def test_a_puppet_s_line_is_read_for_its_mouth_never_its_audio(
     body = debug_puppets.SayProbeBody(text="  hello   there ")
     out = await debug_puppets.say_probe("tom", body, request, settings, PRINCIPAL)  # type: ignore[arg-type]
     assert heard == ["hello there"] and out["shapes"] == {"X": 2, "C": 1}
-    assert out["duration_s"] == 0.5 and out["levels"] is not None and "audio" not in out
+    assert out["duration_s"] == 0.5 and out["levels"] is not None
+    # Every field named: one that carried the audio would fail here.
+    assert set(out) == {"voice", "duration_s", "cues", "shapes", "painted_mouths", "levels"}
     assert out["painted_mouths"] == []
+    painted = replace(
+        puppets.builtins()["tom"],
+        rig='<svg><image id="mouth-oh" href="#"/><image id="mouth-mm" href="#"/></svg>',
+    )
+
+    async def found(repo: Any, ctx: Any, puppet_id: str) -> Any:
+        return painted
+
+    monkeypatch.setattr(debug_puppets, "find", found)
+    got = await debug_puppets.say_probe("x", body, request, settings, PRINCIPAL)
+    assert got["painted_mouths"] == ["mm", "oh"]
+    assert request.state.debug_detail == f"puppet say x in {painted.voice}"
+    with pytest.raises(HTTPException) as failed:
+        await debug_puppets.say_probe(
+            "x", debug_puppets.SayProbeBody(text="fail"), request, settings, PRINCIPAL
+        )
+    assert failed.value.status_code == 502
+    with pytest.raises(HTTPException) as blank:
+        await debug_puppets.say_probe(
+            "x", debug_puppets.SayProbeBody(text="   "), request, settings, PRINCIPAL
+        )
+    assert blank.value.status_code == 422
+    monkeypatch.undo()
+    monkeypatch.setattr(debug_puppets, "_owner_store", owner)
+    monkeypatch.setattr(debug_puppets, "speaker_for", speaker)
     with pytest.raises(HTTPException) as gone:
         await debug_puppets.say_probe("nobody", body, request, settings, PRINCIPAL)  # type: ignore[arg-type]
     assert gone.value.status_code == 404
