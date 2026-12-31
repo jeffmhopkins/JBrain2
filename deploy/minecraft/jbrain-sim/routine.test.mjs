@@ -189,7 +189,7 @@ test("mornings at home go to iron armor, from the chest's raw iron, before minin
   assert.deepEqual([s.verb, s.args], ["withdraw", { item: "raw_iron", count: 24 }]);
   r.learn(s, { status: "done", item: "raw_iron", count: 15 }, st);
   s = r.decide(at({ raw_iron: 15 }), st);
-  assert.deepEqual([s.verb, s.args], ["withdraw", { item: "coal", count: 2 }]);
+  assert.deepEqual([s.verb, s.args], ["withdraw", { item: "coal", count: 4 }]);
   r.learn(s, { status: "done" }, st);
   s = r.decide(at({ raw_iron: 15, coal: 2 }), st);
   assert.deepEqual([s.verb, s.args], ["smelt", { item: "raw_iron", count: 8 }]);
@@ -244,6 +244,8 @@ test("a station it lacks is placed or made, and a failed step leaves armor till 
   assert.deepEqual(r.decide(obs({ home, inv: { stone_pickaxe: 1, furnace: 1 } }), st).args, { item: "iron_ingot", count: 24 });
   // Nothing toward it: no armor work, and none by night or with iron on.
   assert.equal(r.decide(obs(), state()).verb, "go_to");
+  const odd = { Head: "carved_pumpkin", Chest: "elytra", Legs: "iron_leggings", Feet: "diamond_boots" };
+  assert.equal(r.decide(obs({ worn: odd, inv: { stone_pickaxe: 1, crafting_table: 1 } }), state()).verb, "go_to");
   const full = { Head: "iron_helmet", Chest: "diamond_chestplate", Legs: "iron_leggings", Feet: "iron_boots" };
   assert.equal(r.decide(obs({ worn: full, inv: { stone_pickaxe: 1, crafting_table: 1 } }), state()).verb, "go_to");
   assert.notEqual(r.decide(obs({ time: NIGHT, inv: { stone_pickaxe: 1, crafting_table: 1 } }), state()).verb, "place");

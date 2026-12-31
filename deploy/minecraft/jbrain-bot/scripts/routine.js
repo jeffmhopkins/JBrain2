@@ -70,6 +70,9 @@ export const PICKAXES = ["diamond_pickaxe", "iron_pickaxe", "stone_pickaxe", "wo
 export const IRON_ARMOR = [["iron_chestplate", 8], ["iron_leggings", 7], ["iron_helmet", 5], ["iron_boots", 4]];
 const ARMOR_SLOT = { helmet: "Head", chestplate: "Chest", leggings: "Legs", boots: "Feet" };
 const STRONG = /^(iron|diamond|netherite)_/;
+// Worn armor the routine replaces; anything else worn in a slot (iron up, or an elytra
+// or a pumpkin the pack leaves on) covers it.
+const WEAK = /^(leather|golden|chainmail)_/;
 // One coal (or charcoal) smelts this many.
 export const COAL_SMELTS = 8;
 export const FURNACE_COBBLE = 8;
@@ -202,7 +205,7 @@ export const armorStep = (obs, st) => {
   // A piece carried counts as worn: the pack puts it on within a second, maybe after this
   // observation was read.
   const covered = (kind) =>
-    STRONG.test(String(worn[ARMOR_SLOT[kind]] ?? "")) || Object.keys(inv).some((id) => STRONG.test(id) && id.endsWith(`_${kind}`));
+    (worn[ARMOR_SLOT[kind]] && !WEAK.test(String(worn[ARMOR_SLOT[kind]]))) || Object.keys(inv).some((id) => STRONG.test(id) && id.endsWith(`_${kind}`));
   const missing = IRON_ARMOR.filter(([id]) => !covered(id.split("_")[1]));
   if (!missing.length) return null;
   const [piece, cost] = missing[0];
@@ -250,7 +253,8 @@ export const armorStep = (obs, st) => {
   // One kind in the furnace's fuel slot: the larger of the two is what covers it, never
   // the sum, or the pack would burn its sticks.
   const coal = Math.max(inv.coal ?? 0, inv.charcoal ?? 0);
-  if (coal * COAL_SMELTS < need) return ask("coal", Math.ceil(Math.min(raw, smelts) / COAL_SMELTS) - coal);
+  // Each piece is its own smelt, of 8 or fewer: a coal apiece.
+  if (coal * COAL_SMELTS < need) return ask("coal", missing.length - coal);
   return toBlock(home.furnace, pos) ?? step("smelt", { item: "raw_iron", count: need }, armor);
 };
 

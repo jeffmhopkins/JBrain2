@@ -212,7 +212,7 @@ const wearBest = (b) => {
 
 const keepInventory = (b) => {
   // Worn armor too, in slots below 0 (-1 for the first armor slot): a despawn or a death
-  // takes it with the rest. Only its id, as for the rest, so it comes back unworn.
+  // takes it with the rest. Only its id, as for the rest, so it comes back undamaged.
   const on = Object.entries(worn(b)).map(([slot, typeId]) => ({ slot: -1 - R.ARMOR_SLOTS.indexOf(slot), typeId, amount: 1 }));
   const packed = R.packInventory([...slots(b), ...on]);
   if (world.getDynamicProperty(BOT_INV) !== packed) world.setDynamicProperty(BOT_INV, packed);
