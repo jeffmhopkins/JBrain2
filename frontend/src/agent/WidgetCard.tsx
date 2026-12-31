@@ -27,6 +27,7 @@ import {
   type WidgetControl,
   type WidgetValue,
   type WidgetWatchLine,
+  api,
   generatedImageSmallUrl,
   generatedImageUrl,
 } from "../api/client";
@@ -38,6 +39,7 @@ import { Lightbox } from "./views/Lightbox";
 import {
   type LiveWidget,
   VIEW_PING_MS,
+  changeLiveWidget,
   getLiveWidget,
   loadLiveWidget,
   runLiveWidget,
@@ -53,6 +55,11 @@ import { watchTitle } from "./watchWords";
  * as having read outside text (`widget_ask`). Resolves false when the chat refused it (busy). */
 export type WidgetAsk = (text: string, widgetId: string) => Promise<boolean>;
 export const WidgetAskContext = createContext<WidgetAsk | null>(null);
+
+/** Starts the owner's *Ask Dave to fix it* turn for a failed widget, by its slug: the box writes
+ * the words from the widget's own failure. Absent, a failed card offers no fix. */
+export type WidgetFix = (name: string) => Promise<boolean>;
+export const WidgetFixContext = createContext<WidgetFix | null>(null);
 
 /** With no watch, a card older than this reads as stale (§5); a watched one, after twice its
  * cadence. */
@@ -240,6 +247,7 @@ export function WidgetCardView({ data }: ViewProps): ReactNode {
   }, [id, elsewhere]);
   const [sheet, setSheet] = useState<SheetTab | null>(null);
   const [zoom, setZoom] = useState(false);
+  const fix = useContext(WidgetFixContext);
   const watching = live?.state.watch?.state === "watching";
   const everyMs =
     watching && live ? Math.max(60, live.state.watch?.every_seconds ?? 0) * 1000 : null;
@@ -315,6 +323,29 @@ export function WidgetCardView({ data }: ViewProps): ReactNode {
         <p className="wg-foot wg-hfail">{helperFailed(state.helper)}</p>
       )}
       {failed && <FailedLine error={failed} shownAt={state.image_id ? goodTime(state) : null} />}
+      {failed && fix && !running && (
+        <p className="wg-foot wg-fix">
+          <button type="button" className="wg-fix-btn" onClick={() => void fix(state.name)}>
+            Ask Dave to fix it
+          </button>
+        </p>
+      )}
+      {state.undo_at && !running && (
+        <p className="wg-foot wg-undo">
+          Dave changed the code ·{" "}
+          <button
+            type="button"
+            className="wg-fix-btn"
+            onClick={() =>
+              void changeLiveWidget(id, () => api.undoWidgetCode(id)).then(
+                (ok) => ok && void runLiveWidget(id),
+              )
+            }
+          >
+            Undo
+          </button>
+        </p>
+      )}
       {refused && (
         <p className="wg-err" role="alert">
           {refused}

@@ -306,6 +306,8 @@ class Widget:
     schedule: dict[str, Any] | None = None
     next_run_at: datetime | None = None
     schedule_failures: int = 0
+    # The code a code-only save replaced, for the card's Undo: `{code, code_sha, at}`.
+    previous: dict[str, Any] | None = None
     # Its research helper (`agent/widgetresearch.py`): the approved block's stored form; an open
     # ask's `{"research": block or null}`; the newest result and its facts; the helper's chat.
     research: dict[str, Any] | None = None
@@ -452,6 +454,7 @@ def _widget(row: ChatWidget) -> Widget:
         schedule=dict(row.schedule) if row.schedule is not None else None,
         next_run_at=row.next_run_at,
         schedule_failures=row.schedule_failures or 0,
+        previous=dict(row.previous) if row.previous is not None else None,
         research=dict(row.research) if row.research is not None else None,
         proposed_research=(
             dict(row.proposed_research) if row.proposed_research is not None else None
@@ -463,6 +466,25 @@ def _widget(row: ChatWidget) -> Widget:
             str(row.research_session_id) if row.research_session_id is not None else None
         ),
     )
+
+
+def _sha(code: str) -> str:
+    return hashlib.sha256(code.encode()).hexdigest()
+
+
+def undo_time(widget: Widget) -> str | None:
+    """When a code-only save replaced the code, while its Undo still applies."""
+    prev = widget.previous or {}
+    if not isinstance(prev.get("code"), str) or prev.get("code_sha") != _sha(widget.code):
+        return None
+    at = prev.get("at")
+    return at if isinstance(at, str) else None
+
+
+def undo_of(old: str, new: str, now: datetime) -> dict[str, Any]:
+    """What the card's Undo puts back after a code-only save: the old code, bound to the new
+    code's digest so an Undo after a later change is refused, and when."""
+    return {"code": old, "code_sha": _sha(new), "at": now.isoformat()}
 
 
 def library_snapshot(
@@ -1063,12 +1085,16 @@ class WidgetRepo:
                 if row.code != code:
                     # A watch card says so when a turn not the owner's last set the code.
                     row.code_by_owner = outright
+                    # The card's Undo puts this back, while the new code is still the one run.
+                    row.previous = undo_of(row.code, code, now)
                 row.code, row.alert_hold = code, alert_hold
                 outcome = "saved"
             elif row.approved_at is not None and outright:
                 # The owner's own clean turn sets new sources: his word now supersedes an ask
                 # still open about other ones.
                 row.approved_at, row.approved_by = now, "owner_turn"
+                # New sources: the old code may not fit them, so there is no Undo to it.
+                row.previous = None
                 row.sources, row.code, row.controls, row.pad = listed, code, declared, pad
                 row.files = kept_files
                 row.code_by_owner = True
@@ -1090,6 +1116,7 @@ class WidgetRepo:
                 row.proposed_research = {"research": research}
                 outcome = "asked"
             else:
+                row.previous = None
                 row.sources, row.code, row.controls, row.pad = listed, code, declared, pad
                 row.files = kept_files
                 row.code_by_owner = outright
@@ -1214,6 +1241,7 @@ class WidgetRepo:
                 )
             change = change_of(_widget(row))
             if row.proposed_sources is not None:
+                row.previous = None
                 row.sources, row.code = row.proposed_sources, row.proposed_code or row.code
                 row.code_by_owner = True
                 if row.proposed_controls is not None:
@@ -1231,6 +1259,28 @@ class WidgetRepo:
             _clear_ask(row)
             row.approved_at, row.approved_by, row.updated_at = now, "owner_card", now
             _note_answer(session, row, "allowed", change, now)
+            await session.flush()
+            return _widget(row)
+
+    async def undo(
+        self, ctx: SessionContext, session_id: str, widget_id: str, *, now: datetime
+    ) -> Widget | None:
+        """The card's Undo: the code a code-only save replaced, back in one tap. None when the
+        widget is gone; WidgetRefused when there is nothing to undo, or the code changed again
+        since (an Undo never lands on a change the owner didn't see it for)."""
+        async with scoped_session(self._maker, ctx) as session:
+            row = await self._row(session, session_id, widget_id=widget_id, lock=True)
+            if row is None:
+                return None
+            prev = row.previous or {}
+            old = prev.get("code")
+            if not isinstance(old, str) or prev.get("code_sha") != _sha(row.code):
+                row.previous = None
+                await session.flush()
+                raise WidgetRefused("There's nothing to undo: the code changed again since.")
+            row.code, row.previous, row.updated_at = old, None, now
+            # The old code was saved under the same sources; whose turn wrote it isn't known.
+            row.code_by_owner = False
             await session.flush()
             return _widget(row)
 

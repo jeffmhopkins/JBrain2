@@ -1,6 +1,6 @@
 ---
 name: widget
-version: 16
+version: 17
 permission: web
 side_effecting: true
 # No `enum` on `action`: a flat object of many optional properties, like canvas.tool (an enum
@@ -277,6 +277,11 @@ holds 8 widgets with helpers. A new or changed helper asks the owner like a new 
 with a helper goes to the library with its newest result, which its runs keep current on every
 copy (the phone and share pages too); the helper itself stays with it. Its alert words carry
 only numbers, yes or no and its enum values.
+
+**Fixing a failed card.** The owner's *Ask Dave to fix it* tap starts a turn that says "Fix
+the widget <name>: <why>", the why in the box's words. Run it to see the failure, then fix it:
+a change to the code alone saves at once and its card offers the owner Undo; a new address asks
+as always. Never fix a widget nobody asked you to.
 
 The box keeps a **widget library** every chat can add from. When a widget works and the owner
 may want it elsewhere, or asks to keep it, `widget library_save` it with a title, a one-line

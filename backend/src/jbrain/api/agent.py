@@ -139,7 +139,9 @@ from jbrain.agent.transcript_store import (
 from jbrain.agent.tree import TreeState
 from jbrain.agent.turn_feed import RemoteTurns
 from jbrain.agent.url_provenance import names_a_site
+from jbrain.agent.watchlane import error_words
 from jbrain.agent.widgetcontrols import ask_of, fill_message
+from jbrain.agent.widgets import NAME_RE
 from jbrain.analysis.clarify import (
     NOTE_CONVERSE_AGENT,
     OwnerReply,
@@ -1637,14 +1639,34 @@ async def _check_widget_ask(
         )
 
 
+async def _fix_why(
+    request: Request, owner_ctx: SessionContext, session_id: str, name: str | None
+) -> str | None:
+    """A failed widget's cause in the box's words, for *Ask Dave to fix it*: read from the
+    widget's last run under its chat's own context, never from anything the client sent."""
+    widgets = getattr(request.app.state, "widgets", None)
+    if widgets is None or name is None or NAME_RE.fullmatch(name) is None:
+        return None
+    resolved = await widgets.chat(owner_ctx, session_id)
+    if resolved is None:
+        return None
+    widget = await widgets.named(resolved[0], session_id, name)
+    if widget is None or widget.last_error is None:
+        return None
+    return error_words(widget.last_error)
+
+
 @router.post("/chat")
 async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> StreamingResponse:
     if body.card_answer is not None:
         # First, so nothing below ever reads the client's text for a tap.
         if body.widget_ask or body.edit_of is not None or not body.owner_authored:
             raise HTTPException(status_code=422, detail="a card's answer is its own turn")
+        why = None
+        if body.card_answer == "widget_fix":
+            why = await _fix_why(request, ctx_for(principal), body.session_id, body.card_name)
         try:
-            body.message = card_words(body.card_answer, body.card_name)
+            body.message = card_words(body.card_answer, body.card_name, why)
         except CardAnswerError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         body.refs, body.answers, body.attachment_ids = [], [], []

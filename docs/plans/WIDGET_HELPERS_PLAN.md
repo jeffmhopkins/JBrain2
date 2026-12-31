@@ -1,6 +1,6 @@
 # Widget helpers: a widget with its own sub-agent that researches and builds for it
 
-> **Status:** In progress · **Last verified:** 2026-12-30 · **Waves:** W1✅ W2✅ (W2a✅ W2b✅ W2c✅) W3✅ (W3a✅ W3b✅ W3c✅) W4◻️ W5◻️
+> **Status:** In progress · **Last verified:** 2026-12-30 · **Waves:** W1✅ W2✅ (W2a✅ W2b✅ W2c✅) W3✅ (W3a✅ W3b✅ W3c✅) W4 (W4a✅ W4b◻️ W4c◻️) W5◻️
 
 The owner asked on 2026-12-30: "a widget might be able to include a sub agent task... so it can
 research and do things for the widget", then for a dedicated agent to research "the best way to
@@ -322,6 +322,16 @@ which ASSISTANT.md invariant 10 forbids.
   *Dave changed the code · Undo* (owner, 2026-12-30). A new
   address or query still asks, with box facts; a watched widget's code change still asks.
 - **Undo** restores the `previous` column in one tap.
+
+**As built in W4a** (migration `0436_widget_previous`): the fix tap is the `widget_fix` card
+answer. The box reads the widget's last error under its chat's context and writes *Fix the
+widget stock-prices: source quote.json answered 404* (`api/agent.py` `_fix_why`), and the turn is
+the owner's own with no bubble. Every code-only save (the branch that already saved at once,
+since the code never changes what leaves the box) keeps `previous = {code, code_sha, at}`; the card
+shows *Dave changed the code · Undo* while the current code still hashes to `code_sha`, and
+`POST /api/agent/widgets/{id}/undo` puts the old code back once and the app runs it again. New
+sources, an Allow or an outright re-save clear it. The restored code is marked not the owner's
+(`code_by_owner` false), since whose turn wrote it isn't kept.
 
 ### 4.3 Artifact control: the builder makes and updates the widget's artifacts
 

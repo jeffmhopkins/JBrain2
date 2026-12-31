@@ -11,7 +11,8 @@ export type CardAnswerKind =
   | "location_chat"
   | "widget_allow"
   | "widget_kept"
-  | "widget_declined";
+  | "widget_declined"
+  | "widget_fix";
 
 export interface CardAnswer {
   kind: CardAnswerKind;
@@ -45,6 +46,7 @@ const KINDS = new Set<string>([
   "widget_allow",
   "widget_kept",
   "widget_declined",
+  "widget_fix",
 ]);
 
 /** The tap a stored user turn carries: its mark, or for an older chat its exact words. */
