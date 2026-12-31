@@ -38,8 +38,9 @@ never at render time. Its cues are saved beside each line in the narration manif
 A read that comes back as one shape held over the line (a shape over a second long, or fewer
 than two a second of speech) is read again with Rhubarb's phonetic recognizer, and dropped when
 that is no better, so the puppet babbles in time instead of holding its mouth shut: on one of
-the owner's cloned voices the word recognizer held a "B" for a whole 1.5 s line ("Just the
-custom voice made in the puppet screen doesn't work"). `/api/debug/puppets/{id}/say` reads a
+the owner's cloned voices the word recognizer held a "B" over all 1.5 s of "Hello how are you
+today" (the owner's report: "Just the custom voice made in the puppet screen doesn't work").
+Pauses are rested before a read is judged, and both reads share the one budget. `/api/debug/puppets/{id}/say` reads a
 line's cues on the box without its audio.
 
 Rhubarb goes in the `tts-stt` container as `POST /mouth` (a WAV plus the line's text in,

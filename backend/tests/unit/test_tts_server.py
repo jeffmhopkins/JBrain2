@@ -1164,6 +1164,55 @@ def test_a_line_that_never_moves_either_way_has_no_cues(
     assert server.mouth_cues(_pcm_wav([0] * 800), "Hello how are you today") is None
 
 
+def test_a_vowel_laid_over_a_pause_is_rested_before_the_read_is_judged(
+    server: types.ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Speech, 1.5 s of quiet that Rhubarb painted "D", then speech: one read, not a retry.
+    loud = [8000 if i % 20 < 10 else -8000 for i in range(3200)]
+    wav = _pcm_wav(loud + [0] * 24000 + loud)
+    body = json.dumps(
+        {
+            "mouthCues": [
+                {"start": 0.0, "end": 0.2, "value": "C"},
+                {"start": 0.2, "end": 1.7, "value": "D"},
+                {"start": 1.7, "end": 1.9, "value": "E"},
+            ]
+        }
+    )
+    script = tmp_path / "rhubarb"
+    script.write_text(
+        f"#!/bin/sh\necho \"$@\" >> {tmp_path / 'argv.txt'}\ncat <<'JSON'\n{body}\nJSON\n"
+    )
+    script.chmod(0o755)
+    monkeypatch.setattr(server, "RHUBARB", script)
+    cues = server.mouth_cues(wav, "Hi ... there")
+    assert cues is not None and [c["value"] for c in cues] == ["C", "X", "E"]
+    assert len((tmp_path / "argv.txt").read_text().splitlines()) == 1
+
+
+def test_a_held_read_with_no_time_left_is_not_read_again(
+    server: types.ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Both reads share one budget, so a retry that would outlast the caller is skipped.
+    monkeypatch.setattr(server, "RHUBARB", _held_rhubarb(tmp_path, phonetic_moves=True))
+    monkeypatch.setattr(server, "RHUBARB_TIMEOUT_S", 0)
+    assert server.mouth_cues(_pcm_wav([0] * 800), "Hello how are you today") is None
+    assert len((tmp_path / "argv.txt").read_text().splitlines()) == 1
+
+
+def test_a_read_that_runs_out_of_time_has_no_cues(
+    server: types.ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    script = tmp_path / "rhubarb"
+    script.write_text("#!/bin/sh\nsleep 5\n")
+    script.chmod(0o755)
+    monkeypatch.setattr(server, "RHUBARB", script)
+    monkeypatch.setattr(server, "RHUBARB_TIMEOUT_S", 0)
+    assert server.mouth_cues(_pcm_wav([0] * 800), "Hello") is None
+    assert server._rhubarb_lock.acquire(blocking=False)
+    server._rhubarb_lock.release()
+
+
 def test_a_held_read_is_one_long_shape_or_too_few_for_the_speech(
     server: types.ModuleType,
 ) -> None:
