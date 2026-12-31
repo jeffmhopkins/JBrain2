@@ -862,8 +862,8 @@ export const holePlan = (start, idAt) => {
 
 // The home's wall (§B2b, after trial 10, 2026-12-31: three zombies at once at the bed by a
 // rainy day killed it in minutes). A ring of plain blocks WALL_RADIUS out from the bed,
-// two over the ground outside it (up to four over the bed's floor), with a gate on its south side that the bot closes behind
-// it at dusk and opens in the morning.
+// two over the ground outside it (up to four over the bed's floor), with a gate on its first
+// open side that the bot closes behind it at dusk and opens in the morning.
 export const WALL_RADIUS = 3;
 export const WALL_BLOCK_TICKS = 40;
 export const WALL_STAND_REACH = 2.5;
