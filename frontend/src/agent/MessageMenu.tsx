@@ -447,14 +447,10 @@ export function Backlinks({
     <div className={mine ? "msgref-backs mine" : "msgref-backs"}>
       {links.map((b, i) => {
         const when = ago(b.at);
+        const go = () => onJump(b.from, b.note);
         return (
           // biome-ignore lint/suspicious/noArrayIndexKey: backlinks follow transcript order
-          <button
-            key={i}
-            type="button"
-            className="msgref back"
-            onClick={() => onJump(b.from, b.note)}
-          >
+          <button key={i} type="button" className="msgref back" onClick={go}>
             <span className="msgref-hook" aria-hidden="true" />
             <span className="msgref-text">
               {edited && i === 0 ? "edited · " : ""}
