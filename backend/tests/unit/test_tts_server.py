@@ -1110,6 +1110,74 @@ def test_a_cue_on_silence_rests_and_speech_keeps_its_shape(server: types.ModuleT
     assert unread[0]["value"] == "C"
 
 
+def _held_rhubarb(tmp_path: Path, *, phonetic_moves: bool) -> Path:
+    """A stand-in that holds one "B" over the line, as Rhubarb's word recognizer did on one of
+    the owner's cloned voices, and with `-r phonetic` moves only when told to."""
+    held = json.dumps(
+        {
+            "mouthCues": [
+                {"start": 0.0, "end": 0.41, "value": "X"},
+                {"start": 0.41, "end": 1.89, "value": "B"},
+                {"start": 1.89, "end": 1.92, "value": "X"},
+            ]
+        }
+    )
+    moving = json.dumps(
+        {
+            "mouthCues": [
+                {"start": 0.0, "end": 0.4, "value": "X"},
+                *(
+                    {"start": 0.4 + i * 0.15, "end": 0.55 + i * 0.15, "value": "CEDB"[i % 4]}
+                    for i in range(10)
+                ),
+            ]
+        }
+    )
+    phonetic = moving if phonetic_moves else held
+    script = tmp_path / "rhubarb"
+    script.write_text(
+        "#!/bin/sh\n"
+        f'echo "$@" >> {tmp_path / "argv.txt"}\n'
+        'case "$*" in *"-r phonetic"*)\n'
+        f"cat <<'JSON'\n{phonetic}\nJSON\n;;\n"
+        f"*) cat <<'JSON'\n{held}\nJSON\n;;\nesac\n"
+    )
+    script.chmod(0o755)
+    return script
+
+
+def test_a_line_read_as_one_held_shape_is_read_again_phonetically(
+    server: types.ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(server, "RHUBARB", _held_rhubarb(tmp_path, phonetic_moves=True))
+    cues = server.mouth_cues(_pcm_wav([0] * 800), "Hello how are you today")
+    assert cues is not None and len({c["value"] for c in cues}) > 2
+    runs = (tmp_path / "argv.txt").read_text().splitlines()
+    assert " -d " in runs[0] and "-r phonetic" in runs[1] and " -d " not in runs[1]
+
+
+def test_a_line_that_never_moves_either_way_has_no_cues(
+    server: types.ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # None, so the puppet babbles in time with it rather than holding its mouth shut.
+    monkeypatch.setattr(server, "RHUBARB", _held_rhubarb(tmp_path, phonetic_moves=False))
+    assert server.mouth_cues(_pcm_wav([0] * 800), "Hello how are you today") is None
+
+
+def test_a_held_read_is_one_long_shape_or_too_few_for_the_speech(
+    server: types.ModuleType,
+) -> None:
+    def cue(start: float, end: float, value: str = "C") -> dict[str, object]:
+        return {"start": start, "end": end, "value": value}
+
+    assert server._held([cue(0, 1.2)])
+    assert server._held([cue(0, 0.9), cue(0.9, 1.8, "D")])
+    # Real speech: a shape every 0.15 s; a short line; a long pause.
+    assert not server._held([cue(i * 0.15, (i + 1) * 0.15) for i in range(12)])
+    assert not server._held([cue(0, 0.5)])
+    assert not server._held([cue(0, 0.2), cue(0.2, 3.0, "X"), cue(3.0, 3.2, "D")])
+
+
 def test_mouth_cues_skip_the_dialog_without_words(
     server: types.ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
