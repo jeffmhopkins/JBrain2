@@ -163,6 +163,9 @@ export const freshState = () => ({
   // Set once today's chest for a home without one was tried.
   chest_tried: false,
   camp_placed: false,
+  // Shears tried on sheep toward a bed this run, found or not.
+  shear_tries: 0,
+  shear_why: "",
   camp_tried: false,
   // The time of day a rest at home began (null: not resting), and whether today's rest
   // ran out without healing.
@@ -495,12 +498,43 @@ const restStep = (obs, st, tick, atHome, goHome) => {
   return step("wait", {}, { why: `resting at home (health ${Math.round(health)})`, rest: true });
 };
 
+const SHEAR_TRIES = 4;
+
+/** A bed made when it has none: three wool (shorn, with shears made from two iron ingots)
+ * and three planks at a crafting table. Trials 17 to 22 (2026-12-31): creepers blew up its
+ * bed again and again, and each time the run stopped for want of one. Null when there's
+ * no way to one. */
+export const bedMakeStep = (obs, st) => {
+  const inv = obs.inv ?? {};
+  const pos = obs.pos ?? {};
+  const tag = { bedmake: true };
+  const wool = Object.entries(inv).reduce((n, [id, c]) => n + (/(^|_)wool$/.test(id) ? c : 0), 0);
+  if (wool >= 3) {
+    const planks = WOODS.reduce((n, w) => n + (inv[`${w}_planks`] ?? 0), 0);
+    if (planks < 3) {
+      const log = WOODS.find((w) => (inv[`${w}_log`] ?? 0) > 0);
+      return log ? step("craft", { item: `${log}_planks`, count: 4 }, tag) : null;
+    }
+    const table = obs.blocks?.crafting_table;
+    if (!table) return null;
+    return toBlock(table, pos, tag) ?? step("craft", { item: "bed", count: 1 }, tag);
+  }
+  if (inv.shears) return st.shear_tries < SHEAR_TRIES ? step("shear", {}, tag) : null;
+  if ((inv.iron_ingot ?? 0) >= 2) return step("craft", { item: "shears", count: 1 }, tag);
+  return null;
+};
+
 /** No home: with a bed in the pack, to the open ground the pack found (homeSpot) and the
  * bed put down there; else a stop. */
 const settleStep = (obs, st) => {
   // Never a straw bed: it sets no respawn, and the pack never takes one as the home.
   const bed = Object.keys(obs.inv ?? {}).find((id) => /(^|_)bed$/.test(id) && id !== "straw_bed");
-  if (!bed) return step("stop", {}, { why: "the bot has no home: give it a bed, or place it one" });
+  if (!bed) {
+    const make = bedMakeStep(obs, st);
+    if (make) return make;
+    const sheared = st.shear_tries ? ` (no wool after ${st.shear_tries} shears: ${st.shear_why})` : "";
+    return step("stop", {}, { why: `the bot has no home: give it a bed, or place it one${sheared}` });
+  }
   if (!st.settle && obs.home_spot) st.settle = obs.home_spot;
   const spot = st.settle;
   if (!spot) return step("stop", {}, { why: "no open, level ground near for a home" });
@@ -725,6 +759,17 @@ export const learn = (s, answer, st) => {
   }
   if (s.upgrade && !outcome.startsWith("interrupted:") && !outcome.startsWith("busy with")) {
     if (s.verb === "craft" || status !== "done") st.upgrade_tried = true;
+    return;
+  }
+  if (s.bedmake && s.verb === "shear" && !outcome.startsWith("interrupted:")) {
+    if (outcome.startsWith("busy with")) {
+      st.pause = true;
+      return;
+    }
+    // Each try counts, a sheep found or not: no sheep near is no reason to stop yet.
+    st.shear_tries += 1;
+    st.shear_why = outcome || status;
+    st.fails = 0;
     return;
   }
   if (s.camp && s.verb === "place" && !outcome.startsWith("interrupted:")) {
