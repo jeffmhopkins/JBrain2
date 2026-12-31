@@ -590,7 +590,10 @@ test("a listed mob that hurt the bot close by is fought back, armed and healthy,
   assert.equal(r.reflex({ hurt, health: 20, armed: true }), "defend");
   // A zombie is as fast as the bot: fought with what it holds, down to LOW_HEALTH.
   assert.equal(r.reflex({ hurt, health: 9, armed: true }), "defend");
-  assert.equal(r.reflex({ hurt, health: 20, armed: false }), "defend");
+  assert.equal(r.reflex({ hurt, health: 20, armed: false, melee: true }), "defend");
+  // Bare-handed it can't win one: away, unless underground.
+  assert.equal(r.reflex({ hurt, health: 20, armed: false, melee: false }), "retreat");
+  assert.equal(r.reflex({ hurt, health: 20, armed: false, melee: false, underground: true }), "defend");
   assert.equal(r.reflex({ hurt, health: 5, armed: true }), "retreat");
   // One that shoots is fought only armed and well.
   const shot = { ...hurt, type: "minecraft:skeleton" };

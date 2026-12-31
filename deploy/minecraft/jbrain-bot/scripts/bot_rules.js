@@ -1482,15 +1482,16 @@ const ESCAPING = new Set(["flee", "retreat"]);
  * fled. `underground`: rock overhead, where it fights with what it holds down to
  * LOW_HEALTH, as getting away down a tunnel one wide is no way out (trial 8, 2026-12-30:
  * a zombie followed it and killed it at y 29). */
-export const reflex = ({ hunger, hasFood, creeper, running, hurt, health, armed, underground, fightingCreeper, quiet = new Set() }) => {
+export const reflex = ({ hunger, hasFood, creeper, running, hurt, health, armed, melee, underground, fightingCreeper, quiet = new Set() }) => {
   // `quiet` holds the kinds that failed to start a moment ago: one failing never mutes another.
   if (creeper !== undefined && creeper <= CREEPER_NEAR && running !== "flee" && !fightingCreeper && !quiet.has("flee")) return "flee";
   // A fight that can't start right now still leaves getting away.
   // A mob that fights up close is as fast as the bot and follows it: trial 9 (2026-12-31)
   // "got away" from zombies six times running and died to them four times. So one is
   // fought with what the bot holds, down to LOW_HEALTH; one that shoots is fought only
-  // armed and well, as before, or underground.
-  const close = CLOSE_RANGE.has(bare(hurt?.type ?? ""));
+  // armed and well, as before, or underground. Bare-handed (no weapon, pickaxe or shovel:
+  // `melee`) a zombie outlasts it, so on open ground it runs.
+  const close = CLOSE_RANGE.has(bare(hurt?.type ?? "")) && (melee ?? armed);
   const fight = hurt?.ok && !quiet.has("defend") && (underground || close ? health >= LOW_HEALTH : armed && health >= DEFEND_HEALTH);
   const answer = fight ? "defend" : "retreat";
   if (
