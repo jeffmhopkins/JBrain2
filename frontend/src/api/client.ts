@@ -12788,13 +12788,13 @@ export const api = {
     return (await (await request(path, { method: "POST" })).json()) as WidgetCardState;
   },
 
-  /** The Helper tab's Remove helper: the owner's own route, so it goes at once. */
   /** The card's Undo after Dave changed the code: the code before, back. */
   async undoWidgetCode(id: string): Promise<WidgetCardState> {
     const path = `/api/agent/widgets/${encodeURIComponent(id)}/undo`;
     return (await (await request(path, { method: "POST" })).json()) as WidgetCardState;
   },
 
+  /** The Helper tab's Remove helper: the owner's own route, so it goes at once. */
   async removeWidgetResearch(id: string): Promise<WidgetCardState> {
     const path = `/api/agent/widgets/${encodeURIComponent(id)}/research`;
     return (await (await request(path, { method: "DELETE" })).json()) as WidgetCardState;

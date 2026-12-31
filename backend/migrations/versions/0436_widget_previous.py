@@ -29,7 +29,7 @@ def upgrade() -> None:
             ADD COLUMN previous jsonb,
             ADD CONSTRAINT chat_widgets_previous_shape CHECK (
                 previous IS NULL
-                OR (jsonb_typeof(previous) = 'object' AND octet_length(previous::text) <= 65536)
+                OR (jsonb_typeof(previous) = 'object' AND octet_length(previous::text) <= 131072)
             )
         """
     )

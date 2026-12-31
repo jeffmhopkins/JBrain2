@@ -481,10 +481,19 @@ def undo_time(widget: Widget) -> str | None:
     return at if isinstance(at, str) else None
 
 
-def undo_of(old: str, new: str, now: datetime) -> dict[str, Any]:
-    """What the card's Undo puts back after a code-only save: the old code, bound to the new
-    code's digest so an Undo after a later change is refused, and when."""
-    return {"code": old, "code_sha": _sha(new), "at": now.isoformat()}
+def undo_of(
+    old: str, new: str, now: datetime, *, hold: int = 1, by_owner: bool = False
+) -> dict[str, Any]:
+    """What the card's Undo puts back after a code-only save: the old code with the alert hold
+    and the authorship it had (they were saved as a pair), bound to the new code's digest so an
+    Undo after a later change is refused, and when."""
+    return {
+        "code": old,
+        "alert_hold": hold,
+        "by_owner": by_owner,
+        "code_sha": _sha(new),
+        "at": now.isoformat(),
+    }
 
 
 def library_snapshot(
@@ -1086,7 +1095,9 @@ class WidgetRepo:
                     # A watch card says so when a turn not the owner's last set the code.
                     row.code_by_owner = outright
                     # The card's Undo puts this back, while the new code is still the one run.
-                    row.previous = undo_of(row.code, code, now)
+                    row.previous = undo_of(
+                        row.code, code, now, hold=row.alert_hold, by_owner=row.code_by_owner
+                    )
                 row.code, row.alert_hold = code, alert_hold
                 outcome = "saved"
             elif row.approved_at is not None and outright:
@@ -1278,9 +1289,17 @@ class WidgetRepo:
                 row.previous = None
                 await session.flush()
                 raise WidgetRefused("There's nothing to undo: the code changed again since.")
+            if await self._watched(session, row.id, now):
+                # A watch's code decides when the owner's phone is pushed, and this code may
+                # never have run under the watch: changing it there goes through Dave and the card.
+                raise WidgetRefused(
+                    "It's being watched, so Undo can't change its code; ask Dave to put it back."
+                )
             row.code, row.previous, row.updated_at = old, None, now
-            # The old code was saved under the same sources; whose turn wrote it isn't known.
-            row.code_by_owner = False
+            hold = prev.get("alert_hold")
+            if isinstance(hold, int) and 1 <= hold <= 3:
+                row.alert_hold = hold
+            row.code_by_owner = prev.get("by_owner") is True
             await session.flush()
             return _widget(row)
 

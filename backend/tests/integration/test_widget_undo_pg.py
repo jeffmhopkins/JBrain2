@@ -42,6 +42,8 @@ async def test_a_code_only_save_can_be_undone_once(
     assert undo_time(fixed) == NOW.isoformat()
     back = await repo.undo(ctx, session_id, made.id, now=NOW)
     assert back is not None and back.code == "print(1)" and back.previous is None
+    # The owner's own turn wrote print(1), and the Undo says so still.
+    assert back.code_by_owner is True
     with pytest.raises(WidgetRefused, match="nothing to undo"):
         await repo.undo(ctx, session_id, made.id, now=NOW)
 

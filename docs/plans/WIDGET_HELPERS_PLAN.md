@@ -1,6 +1,6 @@
 # Widget helpers: a widget with its own sub-agent that researches and builds for it
 
-> **Status:** In progress · **Last verified:** 2026-12-30 · **Waves:** W1✅ W2✅ (W2a✅ W2b✅ W2c✅) W3✅ (W3a✅ W3b✅ W3c✅) W4 (W4a✅ W4b◻️ W4c◻️) W5◻️
+> **Status:** In progress · **Last verified:** 2026-12-31 · **Waves:** W1✅ W2✅ (W2a✅ W2b✅ W2c✅) W3✅ (W3a✅ W3b✅ W3c✅) W4 (W4a✅ W4b◻️ W4c◻️) W5◻️
 
 The owner asked on 2026-12-30: "a widget might be able to include a sub agent task... so it can
 research and do things for the widget", then for a dedicated agent to research "the best way to
@@ -330,8 +330,8 @@ the owner's own with no bubble. Every code-only save (the branch that already sa
 since the code never changes what leaves the box) keeps `previous = {code, code_sha, at}`; the card
 shows *Dave changed the code · Undo* while the current code still hashes to `code_sha`, and
 `POST /api/agent/widgets/{id}/undo` puts the old code back once and the app runs it again. New
-sources, an Allow or an outright re-save clear it. The restored code is marked not the owner's
-(`code_by_owner` false), since whose turn wrote it isn't kept.
+sources, an Allow or an outright re-save clear it. The restored code keeps its alert hold and whether the owner's turn
+wrote it, and Undo is refused while a watch is open, since a watch's code decides its pushes.
 
 ### 4.3 Artifact control: the builder makes and updates the widget's artifacts
 
