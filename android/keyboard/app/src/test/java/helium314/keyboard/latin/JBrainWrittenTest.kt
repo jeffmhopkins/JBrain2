@@ -104,6 +104,12 @@ class JBrainWrittenTest {
         val more = JBrainVoice.Companion.SentWith()
         more.sent(1, "remind me to call the plumber", 0, 0)
         assertEquals("tomorrow morning.", more.lands(1, "Remind me to call the plumber tomorrow morning.", 1_500))
+        // A phrase still out when the words were kept is not the box's yet: it lands whole, and
+        // the kept phrase after it still drops what was erased.
+        val earlier = JBrainVoice.Companion.SentWith()
+        earlier.sent(1, "and then the dentist", 1, 0, kept = true)
+        assertEquals("Call the plumber.", earlier.lands(1, "Call the plumber.", 500))
+        assertNull(earlier.lands(1, "And then the dentist.", 1_000))
     }
 
     @Test fun afterSentFindsWhatCameAfter() {

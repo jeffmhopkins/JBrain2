@@ -661,7 +661,9 @@ class JBrainVoice(private val ime: LatinIME) {
         // what is said shows in the next one.
         val text = sentWith.forLive(listen, heard, SystemClock.uptimeMillis())
         if (text.isBlank()) return clearLive()
-        livePrefix = heard.substring(0, heard.length - text.length)
+        // Not while paused: nothing new shows, and a prefix moved under what the box holds would
+        // read an erased box as a send ([showsPhrase]).
+        if (!livePaused) livePrefix = heard.substring(0, heard.length - text.length)
         val connection = ime.mInputLogic.mConnection
         if (livePaused || !connection.isConnected || keepsOut(ime.currentInputEditorInfo?.inputType ?: 0)) return
         if (liveShown && !stillShown()) return forgetLive("live")
@@ -839,7 +841,7 @@ class JBrainVoice(private val ime: LatinIME) {
         ime.mInputLogic.mConnection.finishComposingText()
         noted("live_kept", "chars" to liveText.length, "waiting" to transcribing)
         val before = if (liveEnded) maxOf(0, transcribing - 1) else transcribing
-        if (words.isNotEmpty()) sentWith.sent(listening, words, before, SystemClock.uptimeMillis())
+        if (words.isNotEmpty()) sentWith.sent(listening, words, before, SystemClock.uptimeMillis(), kept = true)
         livePrefix = phraseShown
         liveShown = false
     }
@@ -1296,6 +1298,7 @@ class JBrainVoice(private val ime: LatinIME) {
             private var listen = -1
             private var waiting = 0
             private var until = 0L
+            private var kept = false
             var dropped = 0
                 private set
 
@@ -1305,8 +1308,9 @@ class JBrainVoice(private val ime: LatinIME) {
 
             /** [shown] the open phrase's words the sent box held (empty for none), [waiting] how
              * many phrases were still being heard. */
-            fun sent(listening: Int, shown: String, waiting: Int, now: Long) {
+            fun sent(listening: Int, shown: String, waiting: Int, now: Long, kept: Boolean = false) {
                 words = shown
+                this.kept = kept
                 listen = listening
                 this.waiting = waiting
                 until = now + SENT_FOR_MS
@@ -1362,7 +1366,10 @@ class JBrainVoice(private val ime: LatinIME) {
                     words = null
                     return Landing(rest.ifBlank { null }, landing.length - rest.length)
                 }
-                // An earlier phrase still out, said before the send: it was in the box already.
+                // An earlier phrase still out, said before the send: it was in the box already. Kept
+                // words (a backspace, [keepLive]) leave it in the field, where the next phrase's live words
+                // had taken its place, so it still lands.
+                if (kept) return Landing(landing, 0, earlier = true)
                 return Landing(null, landing.length, earlier = true)
             }
         }
