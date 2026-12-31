@@ -323,14 +323,17 @@ export const torchStep = (obs, st) => {
   const sticks = (inv.stick ?? 0) >= 1;
   if (coal && sticks) return step("craft", { item: "torch", count: 4 }, tag);
   if (coal && planks >= 2) return step("craft", { item: "stick", count: 4 }, tag);
+  const log = WOODS.find((w) => (inv[`${w}_log`] ?? 0) > 0);
+  if (coal && log) return step("craft", { item: `${log}_planks`, count: 4 }, tag);
   // A night's putting away leaves neither in the pack (only tools, food and torches are
   // kit): each asked of the chest once a day.
-  const want = !coal ? "coal" : !sticks && planks < 2 ? "stick" : null;
-  if (want && home.chests && !st.torch_asked.includes(want)) {
+  const want = !coal ? "coal" : "stick";
+  if (home.chests && !st.torch_asked.includes(want)) {
     const walk = toChest(obs, pos);
     return walk ? { ...walk, ...tag } : step("withdraw", { item: want, count: want === "coal" ? 2 : 4 }, tag);
   }
-  st.torch_done = true;
+  // Short of it for now, not for the day: a mine brings coal, a pickaxe's wood leaves
+  // sticks (trial 18, 2026-12-31: none in the chest at sunup, two in hand by noon).
   return null;
 };
 
@@ -684,8 +687,8 @@ export const learn = (s, answer, st) => {
     }
     // None of it a fault. A corner lit is done for the day, counted or not (one the pack
     // didn't count would be lit again till the coal ran out); a spot that won't take one
-    // is passed by for the next height or corner; a walk that fails, a craft that fails,
-    // or a chest without it leaves the torches for tomorrow.
+    // is passed by for the next height or corner; a walk or a craft that fails leaves the
+    // torches for tomorrow, and a chest without it, for what the day brings.
     if (s.verb === "place") {
       const [x, , z] = String(s.corner).split(",");
       if (status === "done") st.torch_lit.push(`${x},${z}`);

@@ -467,8 +467,9 @@ test("a dark home is lit at two inner corners: coal and sticks from the chest, t
   assert.deepEqual([s.verb, s.args], ["withdraw", { item: "stick", count: 4 }]);
   r.learn(s, { status: "done" }, st);
   assert.deepEqual(st.torch_asked, ["coal", "stick"]);
-  // Planks do for sticks.
+  // Planks do for sticks, and a log for planks.
   assert.deepEqual(at({ coal: 2, oak_planks: 2 }).args, { item: "stick", count: 4 });
+  assert.deepEqual(at({ coal: 2, birch_log: 1 }).args, { item: "birch_planks", count: 4 });
   s = at({ coal: 2, stick: 4 });
   assert.deepEqual([s.verb, s.args], ["craft", { item: "torch", count: 4 }]);
   // The nearest corner from where it stands, 2 in from the wall's ring.
@@ -491,11 +492,13 @@ test("a dark home is lit at two inner corners: coal and sticks from the chest, t
   assert.equal(st.torch_on, false);
 });
 
-test("torches that can't be had wait for tomorrow, and are no fault", () => {
-  // No coal, and the chest already asked: nothing more today.
-  const st = state({ torch_asked: ["coal"] });
+test("torches wait for what they lack, give up on a failure till tomorrow, and are no fault", () => {
+  // No coal, and the chest already asked: nothing for now, but coal a mine brings later
+  // still lights it today.
+  const st = state({ torch_asked: ["coal", "stick"] });
   assert.notEqual(r.decide(obs({ home: DARK }), st).torch, true);
-  assert.equal(st.torch_done, true);
+  assert.equal(st.torch_done, false);
+  assert.equal(r.decide(obs({ home: DARK, inv: { stone_pickaxe: 1, coal: 3, stick: 2 } }), st).args.item, "torch");
   r.learn(r.step("sleep"), { status: "done" }, st);
   assert.deepEqual([st.torch_done, st.torch_asked, st.torch_tried, st.torch_lit], [false, [], [], []]);
   // A craft or a walk that fails ends today's torches, no fault.
