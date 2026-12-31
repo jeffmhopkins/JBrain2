@@ -1014,6 +1014,28 @@ def test_a_voice_is_grown_from_the_puppet_or_the_owners_words() -> None:
     assert puppet_idea(tom, "a grumpy sea captain", "squeaky") == "squeaky"
 
 
+@pytest.mark.parametrize(
+    ("who", "voice"),
+    [
+        ("a young woman with a buzz cut", pp.WOMANS_VOICE),
+        ("My Grandma", pp.WOMANS_VOICE),
+        ("a little girl", pp.WOMANS_VOICE),
+        ("a bald older man", pp.DEFAULT_VOICE),
+        ("a small brown dog", pp.DEFAULT_VOICE),
+        # Whole words: "manhattan" and "shepherd" are not "man" and "her".
+        ("a German shepherd from Manhattan", pp.DEFAULT_VOICE),
+        ("", pp.DEFAULT_VOICE),
+    ],
+)
+def test_a_painted_puppet_s_voice_is_of_who_it_is(who: str, voice: str) -> None:
+    assert pp.kokoro_for(who) == voice
+    # And its Qwen3 speaker is of the same kind.
+    roster = ["qwen3-ryan", "qwen3-vivian"]
+    assert pp.qwen_voice(pp.kokoro_for(who), 0, roster) == (
+        "qwen3-vivian" if voice == pp.WOMANS_VOICE else "qwen3-ryan"
+    )
+
+
 def test_a_new_puppet_takes_a_qwen_speaker_of_its_kind_while_the_box_has_them() -> None:
     roster = ["kokoro-am_michael", "qwen3-ryan", "qwen3-aiden", "qwen3-vivian", "qwen3-sohee"]
     assert pp.qwen_voice("kokoro-am_michael", 0, roster) == "qwen3-ryan"

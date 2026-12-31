@@ -30,7 +30,7 @@ from jbrain.config import Settings
 from jbrain.db.session import SessionContext, device_context, scoped_session
 from jbrain.llm import local_catalog
 from jbrain.main import create_app
-from jbrain.video import puppet_gen, puppet_store
+from jbrain.video import puppet_gen, puppet_picture, puppet_store
 from jbrain.video import puppets as pp
 from jbrain.video.puppet_store import PuppetLimit, PuppetRepo
 from tests.conftest import docker_available
@@ -603,6 +603,13 @@ async def test_a_felt_puppet_is_painted_from_a_photo(
         assert "Turning the photo into the puppet" in made["thinking"]
         assert puppet_gen.claim()
         puppet_gen.release()
+        # A voice for it is grown from who its face shows, not from "Photo puppet".
+        router = cast(_VisionRouter, app.state.llm_router)
+        router.reply = '{"description": "A bright, quick voice."}'
+        asked = client.post(f"/api/puppets/{draft['id']}/voice/describe", json={})
+        described = _wait(client, asked.json()["job_id"])
+        assert described["status"] == "done" and "Looking at who it is" in described["thinking"]
+        assert any(c["user_text"] == puppet_picture.WHO_ASK for c in router.calls)
         cartoon = _drawn_job(client, {"mode": "cartoon", "words": "a dog"})
         assert cartoon["status"] == "done" and "mouth-fv" in cartoon["puppet"]["rig"], cartoon
         assert puppet_gen.claim()

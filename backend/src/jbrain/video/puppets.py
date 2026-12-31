@@ -190,6 +190,23 @@ QWEN_MEN = ("qwen3-ryan", "qwen3-aiden", "qwen3-dylan", "qwen3-eric", "qwen3-unc
 QWEN_WOMEN = ("qwen3-vivian", "qwen3-serena", "qwen3-ono_anna", "qwen3-sohee")
 
 
+# The words that say a painted puppet is a woman or a girl. A painting has no voice of its own
+# to pick, so it took Kokoro's default man's voice whoever it showed (owner, 2026-12-31: a
+# voice "that matches the puppet").
+_WOMAN = re.compile(
+    r"\b(woman|women|girl|girls|lady|ladies|female|mother|mom|mum|grandmother|grandma|aunt|"
+    r"sister|daughter|queen|princess|wife|she|her)\b",
+    re.IGNORECASE,
+)
+WOMANS_VOICE = "kokoro-af_heart"
+
+
+def kokoro_for(who: str) -> str:
+    """The Kokoro voice for a puppet that is `who`: a woman's when the words say a woman or a
+    girl, else the default; a new puppet's Qwen3 speaker is then picked of the same kind."""
+    return WOMANS_VOICE if _WOMAN.search(who) else DEFAULT_VOICE
+
+
 def qwen_voice(kokoro: str, seed: int, roster: list[str]) -> str | None:
     """The Qwen3 speaker for a new puppet the drawing gave `kokoro`, picked by its seed among
     those the box has, or None when it has none of that kind."""

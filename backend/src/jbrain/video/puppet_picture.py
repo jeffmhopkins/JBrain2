@@ -991,10 +991,9 @@ async def facial_hair(router: LlmRouter, face: Image.Image, *, local_only: bool)
     return re.sub(r"[^\w ,'-]", "", first).strip(" ,-")[:HAIR_MAX].strip()
 
 
-async def who_is(router: LlmRouter, photo: bytes, *, local_only: bool) -> str:
-    """Who or what the framed `photo` shows in a few plain words, or "" for an unread one."""
-    with Image.open(io.BytesIO(photo)) as opened:
-        seen = _jpeg(opened)
+async def who_is(router: LlmRouter, picture: Image.Image, *, local_only: bool) -> str:
+    """Who or what the `picture` shows in a few plain words, or "" for an unread one."""
+    seen = _jpeg(picture)
     try:
         result = await router.complete(
             "agent.vision",
@@ -1406,6 +1405,15 @@ def parts_of(rig: str) -> RigParts:
     )
 
 
+async def who_painted(router: LlmRouter, rig: str, *, local_only: bool) -> str:
+    """Who a painted rig's face shows, read as a photo is; "" for a drawing or an unread one."""
+    try:
+        face = parts_of(rig).face
+    except PaintError:
+        return ""
+    return await who_is(router, face, local_only=local_only)
+
+
 def look_of(rig: str) -> Look:
     """The look a painted rig was made in, as far as its mouths say: felt paints only its two."""
     return FELT if not any(f'"mouth-{n}"' in rig for n in ("mm", "ah", "oh", "oo", "fv")) else CLAY
@@ -1503,7 +1511,7 @@ async def paint(
     """A puppet of the subject in `words`, or of who is in the `photo`, painted in the `look`
     and saying each step as it starts. The words name who or what it is; the style is the
     look's own (owner, 2026-12-30: "Need a way to give style and subject prompts
-    differently")."""
+    differently"). Its voice is of the kind of who it is, as said or as read off the photo."""
     subject = " ".join(words.split())[:WORDS_MAX]
     if not subject and photo is None:
         raise PaintError("Say what the puppet should look like, or attach a photo.")
@@ -1512,7 +1520,12 @@ async def paint(
         # Decoding a phone's photo takes a while; the server keeps answering meanwhile.
         source = await asyncio.to_thread(photo_source, photo)
         # The owner's words say who it is; without them the photo is read for it.
-        who = subject or await who_is(router, source, local_only=local_only)
+        if subject:
+            who = subject
+        else:
+            with Image.open(io.BytesIO(source)) as framed:
+                framed.load()
+                who = await who_is(router, framed, local_only=local_only)
         said = f"It is {who}. " if who else ""
         png, *_ = await render.render_edit(
             prompt=PHOTO.format(style=look.style, said=said, framing=PHOTO_FRAMING),
@@ -1521,6 +1534,7 @@ async def paint(
             seed=seed,
         )
     else:
+        who = subject
         await say("Painting the face…\n")
         png, *_ = await render.render_generate(
             prompt=f"{subject}, {look.style}. {FRAMING}",
@@ -1538,4 +1552,5 @@ async def paint(
         # A picture nods as one piece, so it nods gently or its corners swing.
         motion={"bob": 0.15, "blink": 0.5, "brow": 0.0},
         seed=seed if seed is not None else 7,
+        voice=puppets.kokoro_for(who),
     )
