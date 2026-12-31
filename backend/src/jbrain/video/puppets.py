@@ -182,6 +182,21 @@ QWEN_VOICE = re.compile(
     r"^qwen3-(npu-)?([a-z_]{1,40}|clone-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$"
 )
 DEFAULT_VOICE = "kokoro-am_michael"
+# A new puppet speaks in a Qwen3 speaker while the box has them: puppets and narrators lean on
+# the newer engine, and everyday speech stays on Kokoro (owner, 2026-12-31: "things like
+# puppets and narrators, we might have go through the new TTS engine"). The Kokoro voice the
+# drawing picked says which: a man's or a woman's, the English speakers first.
+QWEN_MEN = ("qwen3-ryan", "qwen3-aiden", "qwen3-dylan", "qwen3-eric", "qwen3-uncle_fu")
+QWEN_WOMEN = ("qwen3-vivian", "qwen3-serena", "qwen3-ono_anna", "qwen3-sohee")
+
+
+def qwen_voice(kokoro: str, seed: int, roster: list[str]) -> str | None:
+    """The Qwen3 speaker for a new puppet the drawing gave `kokoro`, picked by its seed among
+    those the box has, or None when it has none of that kind."""
+    kind = QWEN_WOMEN if kokoro.removeprefix("kokoro-")[1:2] == "f" else QWEN_MEN
+    # The first two of each speak English best; the rest are spares when neither is there.
+    picks = [v for v in kind[:2] if v in roster] or [v for v in kind if v in roster]
+    return picks[seed % len(picks)] if picks else None
 
 
 def voice_ok(voice: str) -> bool:

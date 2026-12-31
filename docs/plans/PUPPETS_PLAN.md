@@ -185,7 +185,9 @@ limited mouth", "an almost closed for this like s f w"), the driver sending an f
 nearly shut one. A photo can stand in for the words: one edit turns whoever is in it into the
 look, kept recognizable ("Can a puppet take a picture reference?"), set first on a square
 plain border with room around it so a close-up keeps its whole head and beard ("Stayed too
-zoomed in"). A puppet's voice is picked
+zoomed in"). A new puppet speaks in a Qwen3 speaker of the kind its Kokoro pick was (a man's or
+a woman's) while the box has them, as puppets and narrators lean on the newer engine and
+everyday speech stays on Kokoro (`puppets.qwen_voice`). A puppet's voice is picked
 from the roster (`PATCH voice`), or made for it (owner, 2026-12-31: "an option to
 auto-generate a voice ... a description that matches the puppet"): `POST
 /{id}/voice/describe` is a job whose live feed streams `description` events as the model

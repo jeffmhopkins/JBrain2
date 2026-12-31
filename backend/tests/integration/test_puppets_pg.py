@@ -334,6 +334,14 @@ async def test_the_puppets_api_end_to_end(
             client.post(f"/api/puppets/{draft['id']}/say", json={"text": "   "}).status_code == 422
         )
 
+        # With Qwen3 on the box, a new puppet speaks in one of its speakers.
+        async def qwen_roster(*_: object) -> dict[str, object]:
+            return {"voices": ["kokoro-bm_george", "qwen3-ryan", "qwen3-vivian"], "names": {}}
+
+        monkeypatch.setattr(puppets_api, "_voices", qwen_roster)
+        qwen = _drawn_job(client, {"words": "a second kettle captain"})["puppet"]
+        assert qwen["voice"] in ("qwen3-ryan", "qwen3-vivian")
+
         router.reply = "not json"
         bad = _drawn_job(client, {"words": "a robot"})
         assert bad["status"] == "failed" and "failed twice" in bad["error"]

@@ -995,3 +995,12 @@ def test_a_voice_is_grown_from_the_puppet_or_the_owners_words() -> None:
     )
     assert puppet_idea(tom, "Captain Kettle", "") == "The voice of a puppet named Captain Kettle."
     assert puppet_idea(tom, "a grumpy sea captain", "squeaky") == "squeaky"
+
+
+def test_a_new_puppet_takes_a_qwen_speaker_of_its_kind_while_the_box_has_them() -> None:
+    roster = ["kokoro-am_michael", "qwen3-ryan", "qwen3-aiden", "qwen3-vivian", "qwen3-sohee"]
+    assert pp.qwen_voice("kokoro-am_michael", 0, roster) == "qwen3-ryan"
+    assert pp.qwen_voice("kokoro-bm_george", 1, roster) == "qwen3-aiden"
+    assert pp.qwen_voice("kokoro-af_heart", 3, roster) == "qwen3-vivian"
+    assert pp.qwen_voice("kokoro-af_heart", 0, ["qwen3-sohee"]) == "qwen3-sohee"
+    assert pp.qwen_voice("kokoro-am_adam", 0, ["kokoro-am_adam"]) is None
