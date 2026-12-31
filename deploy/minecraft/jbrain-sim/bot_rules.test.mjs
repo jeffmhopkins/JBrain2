@@ -1050,3 +1050,31 @@ test("a flee from a creeper near home bends away from the bed, never toward the 
   // Down a mine under home: straight along its tunnel.
   assert.ok(near(r.fleeFrom({ x: 0, y: 40, z: 0 }, { x: 2, z: 0 }, [-9, 64, 0]), { x: -8, z: 0 }));
 });
+
+test("a home goes on open, level ground: never under a canopy, on a slope or unloaded", () => {
+  const flat = () => ({ y: 64, id: "minecraft:grass_block" });
+  assert.deepEqual(r.homeSpot({ x: 0.5, y: 65, z: 0.5 }, flat), { x: 0, y: 65, z: 0 });
+  // Leaves over everything within 6 of the start: the nearest spot whose square clears them.
+  const canopy = (x, z) => (Math.max(Math.abs(x), Math.abs(z)) <= 6 ? { y: 70, id: "minecraft:dark_oak_leaves" } : flat());
+  const s = r.homeSpot({ x: 0, y: 65, z: 0 }, canopy);
+  assert.equal(Math.max(Math.abs(s.x), Math.abs(s.z)), 11, JSON.stringify(s));
+  // A step of 1 is level enough, of 2 isn't; nothing loaded, nothing found.
+  const step1 = (x) => ({ y: x > 0 ? 65 : 64, id: "grass_block" });
+  assert.notEqual(r.homeSpot({ x: 0, y: 65, z: 0 }, step1), null);
+  const cliff = (x) => ({ y: Math.floor(x / 2) * 2, id: "grass_block" });
+  assert.equal(r.homeSpot({ x: 0, y: 65, z: 0 }, cliff), null);
+  assert.equal(r.homeSpot({ x: 0, y: 65, z: 0 }, () => null), null);
+  assert.equal(r.homeSpot({ x: 0, y: 65, z: 0 }, () => ({ y: 62, id: "water" })), null);
+});
+
+test("a home spot keeps its four sides level for the bed's head, and passes the pack's checks", () => {
+  const flat = () => ({ y: 64, id: "minecraft:grass_block" });
+  // A step right beside the start: not there, where a head that way would fail.
+  const step1 = (x) => ({ y: x > 0 ? 65 : 64, id: "grass_block" });
+  const s = r.homeSpot({ x: 0, y: 65, z: 0 }, step1);
+  for (const [i, j] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) assert.equal(step1(s.x + i).y, 64, JSON.stringify(s));
+  // A spot (or a side) the pack would refuse is passed by for the next.
+  const near = r.homeSpot({ x: 0, y: 65, z: 0 }, flat, (p) => Math.abs(p.x) + Math.abs(p.z) > 3);
+  assert.ok(Math.abs(near.x) + Math.abs(near.z) > 4, JSON.stringify(near));
+  assert.equal(r.homeSpot({ x: 0, y: 65, z: 0 }, flat, () => false), null);
+});

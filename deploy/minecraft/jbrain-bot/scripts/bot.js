@@ -324,6 +324,33 @@ const standAt = (dimension, col) => {
   return R.standingY(top.location.y, idAt);
 };
 
+/** The nearest spot for a home on open ground (bot_rules homeSpot), or null. */
+const homeSpotNear = (b) => {
+  const d = b.dimension;
+  const groundAt = (x, z) => {
+    try {
+      const top = d.getTopmostBlock({ x, z });
+      if (!top) return null;
+      if (!R.isCover(top.typeId)) return { y: top.location.y, id: top.typeId };
+      const under = d.getBlock({ x, y: top.location.y - 1, z });
+      return under ? { y: top.location.y - 1, id: under.typeId } : null;
+    } catch {
+      return null;
+    }
+  };
+  // As placeCheck and the gateway refuse them, for the bed and its head.
+  // The window only once points were sent: the backend sends them before each step, the
+  // place included, not before a plan.
+  const wall = wallRecord();
+  const points = protectedPoints(b);
+  const allowed = (spot) => {
+    const at = { ...spot, dim: d.id };
+    if (protect.loaded && !R.inWindow(protect.center, at)) return false;
+    return !R.isProtected(at, points) && !(wall?.dim === d.id && R.inGateway(wall, spot));
+  };
+  return R.homeSpot(b.location, groundAt, allowed);
+};
+
 /** What lies in every column a direct move sweeps next, and whether its target stands on a
  * hazard. */
 const lookAhead = (b, to) => {
@@ -2663,6 +2690,11 @@ const ops = {
       next = Routine.step("wait", {}, { why: `a moment after ${st.last_verb}` });
     } else {
       const obs = { ...observe(b), dead: Boolean(died), running: task ? (task.id ?? task.kind) : null };
+      // No home yet and a bed to make one: where on open ground, found once (the routine
+      // keeps it).
+      // Not while busy, dead or underground, where the routine doesn't settle.
+      const settling = !obs.home && !st.settle && !obs.running && !died && !st.leave && !st.in_hole;
+      if (settling && Object.keys(obs.inv ?? {}).some(R.isBed)) obs.home_spot = homeSpotNear(b);
       next = Routine.decide(obs, st, q.winding_down);
       // A wait is the routine choosing to stay: walks around it (home after a flee)
       // aren't a back-and-forth.

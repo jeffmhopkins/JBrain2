@@ -1864,6 +1864,55 @@ export const homeOf = (entries, dim) => {
   return home;
 };
 
+// ---- choosing a home ------------------------------------------------------------------
+
+// A bed goes down on open, level ground: under a canopy mobs live by day (trial 20, the
+// box, 2026-12-31: a dark oak forest killed it twice in daylight and a creeper took the bed
+// in ten minutes), and the wall wants a ring within a block of the bed's height.
+export const SETTLE_RADIUS = 16;
+const SETTLE_CLEAR = WALL_RADIUS + 1;
+const GROUND = /^(grass_block|dirt|coarse_dirt|podzol|rooted_dirt|mycelium|moss_block|mud|sand|red_sand|gravel|stone|andesite|diorite|granite|tuff|deepslate)$/;
+
+/** The nearest spot within SETTLE_RADIUS of `center` for a bed: every column of the square
+ * SETTLE_CLEAR round it topped by plain ground under open sky, within a block of the spot's
+ * height, and its four sides at that height, where the bed's head may go. `groundAt(x, z)`
+ * is a column's topmost block under its ground cover, { y, id }, or null (unloaded);
+ * `allowed(spot)` a spot the pack would place on (no protected point, no gateway). The
+ * bed's spot, { x, y, z }, or null. */
+export const homeSpot = (center, groundAt, allowed = () => true) => {
+  const cx = Math.floor(center.x);
+  const cz = Math.floor(center.z);
+  const cols = new Map();
+  const col = (x, z) => {
+    const k = `${x},${z}`;
+    if (!cols.has(k)) {
+      const g = groundAt(x, z);
+      cols.set(k, g && GROUND.test(bare(g.id)) ? g.y : null);
+    }
+    return cols.get(k);
+  };
+  const spots = [];
+  for (let dx = -SETTLE_RADIUS; dx <= SETTLE_RADIUS; dx++) {
+    for (let dz = -SETTLE_RADIUS; dz <= SETTLE_RADIUS; dz++) spots.push([cx + dx, cz + dz, dx * dx + dz * dz]);
+  }
+  spots.sort((a, b) => a[2] - b[2]);
+  for (const [x, z] of spots) {
+    const y0 = col(x, z);
+    if (y0 === null) continue;
+    let ok = true;
+    for (let i = -SETTLE_CLEAR; ok && i <= SETTLE_CLEAR; i++) {
+      for (let j = -SETTLE_CLEAR; ok && j <= SETTLE_CLEAR; j++) {
+        const y = col(x + i, z + j);
+        ok = y !== null && Math.abs(y - y0) <= 1;
+      }
+    }
+    ok = ok && [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([i, j]) => col(x + i, z + j) === y0);
+    const spot = { x, y: y0 + 1, z };
+    if (ok && allowed(spot) && [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([i, j]) => allowed({ x: x + i, y: y0 + 1, z: z + j }))) return spot;
+  }
+  return null;
+};
+
 /** The observation (§2): structured fields, never player text outside `untrusted`, and at
  * most OBS_MAX characters once stringified, cutting the least useful parts first. */
 export const observation = (o) => {
@@ -1905,7 +1954,8 @@ export const observation = (o) => {
     // Tools last: a single pickaxe is the rarest stack, and a loop that reads the bag
     // must not think it has none.
     () => {
-      const rare = Object.entries(obs.inv).filter(([id]) => !isTool(id) && !MAKING(id)).sort((a, b) => a[1] - b[1]);
+      // A bed or chest in the pack is a home to make (routine settleStep).
+      const rare = Object.entries(obs.inv).filter(([id]) => !isTool(id) && !MAKING(id) && !isBed(id) && id !== "chest").sort((a, b) => a[1] - b[1]);
       return Object.keys(obs.inv).length > 8 && rare.length > 0 && delete obs.inv[rare[0][0]];
     },
     () => obs.mobs.length > 0 && obs.mobs.pop(),

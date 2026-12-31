@@ -1737,11 +1737,23 @@ test("a mine that ends on its own, or a new body, leaves no way out", () => {
   assert.equal(final("l2").status, "failed");
 });
 
+test("plan finds a homeless bot with a bed open ground, under no canopy", () => {
+  const bot = spawn();
+  bot.inventory.setItem(0, new ItemStack("minecraft:white_bed", 1));
+  // Leaves over the start: the spot is clear of them.
+  for (let x = -6; x <= 6; x++) for (let z = -6; z <= 6; z++) sim.overworld.setBlockAt({ x, y: 70, z }, "minecraft:oak_leaves");
+  send({ op: "plan", id: "h", fresh: true });
+  const s = final("h").step;
+  assert.equal(s.verb, "go_to");
+  assert.equal(Math.max(Math.abs(Math.floor(s.args.x)), Math.abs(Math.floor(s.args.z))), 11);
+  assert.equal(s.args.y, 64);
+});
+
 // §B2b: the routine's policy in the pack (routine.js), asked step by step.
 test("plan answers the routine's next step, learned from the pack's own answers", () => {
   const bot = spawn();
   send({ op: "plan", id: "p0", fresh: true });
-  assert.deepEqual(final("p0").step, { verb: "stop", args: {}, why: "the bot has no home: place it a bed first" });
+  assert.deepEqual(final("p0").step, { verb: "stop", args: {}, why: "the bot has no home: give it a bed, or place it one" });
   sim.die(bot);
   send({ op: "plan", id: "p1", fresh: true });
   assert.equal(final("p1").step.verb, "respawn");

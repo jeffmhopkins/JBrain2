@@ -931,6 +931,11 @@ sleep in a bed at all.
     stands on one. A dark ring is where mobs spawned by the bed: on
     2026-12-31 it died four times inside its own wall in one night, and then a creeper took
     the bed.
+  - **Its own home on open ground:** a homeless bot with a bed in its pack puts it down on
+    the nearest spot within 16 where every column 4 round is plain ground under open sky,
+    within a block of the bed's height. The pack finds the spot when the routine plans, and
+    a home with no chest gets the one in the pack. Under a dark oak canopy on 2026-12-31,
+    mobs killed it twice by day and a creeper took the bed within ten minutes.
   - **A creeper flee bends away from home:** at the bed's level, a flee that would end within
     10 of the bed turns up to 90 degrees off straight-away, so a blast that follows it misses
     the bed and chest. When no bend gets that far, and down a mine, it flees straight.

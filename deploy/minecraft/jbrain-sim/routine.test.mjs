@@ -21,7 +21,7 @@ test("the clock reads as day, dusk and night", () => {
 
 test("dead respawns, and no home stops", () => {
   assert.equal(r.decide({ dead: true }, state()).verb, "respawn");
-  assert.deepEqual(brief(r.decide(obs({ home: null }), state())), { verb: "stop", args: {}, why: "the bot has no home: place it a bed first" });
+  assert.deepEqual(brief(r.decide(obs({ home: null }), state())), { verb: "stop", args: {}, why: "the bot has no home: give it a bed, or place it one" });
 });
 
 test("by day each mine walks to its own lane and mines away from home", () => {
@@ -523,4 +523,40 @@ test("torches wait for what they lack, give up on a failure till tomorrow, and a
   const busy = state();
   r.learn(r.step("craft", {}, { torch: true }), { status: "failed", why: "busy with flee" }, busy);
   assert.deepEqual([busy.torch_done, busy.pause], [false, true]);
+});
+
+test("with no home and a bed, it walks to the open ground found and puts the bed down", () => {
+  const st = state();
+  const spot = { x: 120, y: 65, z: 210 };
+  const homeless = (kw = {}) => obs({ home: null, inv: { stone_pickaxe: 1, white_bed: 1 }, ...kw });
+  let s = r.decide(homeless({ home_spot: spot }), st);
+  assert.deepEqual([s.verb, s.args, s.settle], ["go_to", { x: 120.5, y: 65, z: 210.5 }, true]);
+  assert.deepEqual(st.settle, spot);
+  // Kept: the pack finds it once.
+  s = r.decide(homeless({ pos: { x: 118.5, y: 65, z: 210.5 } }), st);
+  assert.deepEqual([s.verb, s.args], ["place", { block: "white_bed", at: spot }]);
+  r.learn(s, { status: "failed", why: "the game refused the placement" }, st);
+  assert.equal(st.halt, "");
+  r.learn(s, { status: "failed", why: "the game refused the placement" }, st);
+  assert.match(st.halt, /couldn't put its bed down/);
+  const ok = state({ settle: spot });
+  r.learn(s, { status: "done", placed: "white_bed" }, ok);
+  assert.deepEqual([ok.settle, ok.halt], [null, ""]);
+  // Standing in the spot: a step off first.
+  assert.deepEqual(r.decide(homeless({ pos: { x: 120.5, y: 65, z: 210.5 } }), state({ settle: spot })).args, { x: 124.5, y: 65, z: 210.5 });
+  // No open ground, or no bed: a stop with why.
+  assert.match(r.decide(homeless(), state()).why, /no open, level ground/);
+  assert.match(r.decide(obs({ home: null }), state()).why, /give it a bed/);
+});
+
+test("a home without a chest gets the one in the pack, once a day", () => {
+  const st = state();
+  const bare = { bed: [100, 64, 200], chests: 0, torches: 2 };
+  const s = r.decide(obs({ home: bare, inv: { stone_pickaxe: 1, chest: 1 } }), st);
+  assert.deepEqual([s.verb, s.args, s.chest], ["place", { block: "chest", at: "ahead" }, true]);
+  r.learn(s, { status: "failed", why: "that spot is the home's gateway" }, st);
+  assert.deepEqual([st.chest_tried, st.fails], [true, 0]);
+  assert.notEqual(r.decide(obs({ home: bare, inv: { stone_pickaxe: 1, chest: 1 } }), st).chest, true);
+  r.learn(r.step("sleep"), { status: "done" }, st);
+  assert.equal(st.chest_tried, false);
 });
