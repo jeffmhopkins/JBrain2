@@ -49,7 +49,7 @@ export function mouthBox(svg: string, key: string): Box | null {
 }
 
 /** A painted puppet's look, as near as its rig tells: felt holds only its two mouths, and
- *  clay and cartoon hold the same seven, so Try again paints those in clay. A clay puppet can
+ *  clay, cartoon and comic hold the same seven, so Try again paints those in clay. A clay puppet can
  *  miss a mouth the image model barely changed, so any of felt's missing five says clay, as
  *  the box's own look_of reads it. */
 export function lookOf(svg: string, key: string): "picture" | "felt" {

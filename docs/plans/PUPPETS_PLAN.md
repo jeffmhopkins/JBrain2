@@ -1,6 +1,6 @@
 # Talking puppets — build plan
 
-> **Status:** In progress · **Last verified:** 2026-12-31 (a blink is never read off the mouth; a photo grows no hair; a voice can be recorded or made for a puppet, and a new one speaks Qwen3) · **Waves:** P0✅ P1✅ P2🟡 P3✅ P4🟡
+> **Status:** In progress · **Last verified:** 2026-12-31 (a Comic look; a photo with no words is read for who it shows) · **Waves:** P0✅ P1✅ P2🟡 P3✅ P4🟡
 
 The owner wants a character that speaks the owner's narration in the videos Jerv makes, and asked
 for a puppet look over a lifelike talking head (2026-12-29: "a puppet might be the best
@@ -182,16 +182,20 @@ man a mustache). A mouth is also checked against a short description of its own 
 each shape that shows the upper teeth is shown beside the first such shape kept, so teeth that
 moved, grew or changed fail it (owner, 2026-12-30: "tell the local model what it should be
 looking at for each mouth position"; "teeth are moving positions"). One that fails is painted
-once more with the next seed, and a mouth that still fails is left out. Three looks share
+once more with the next seed, and a mouth that still fails is left out. Four looks share
 the pipeline (`puppet_picture.Look`): Clay; Cartoon, a flat 2D animated look with clay's seven
-mouths ("maybe add a full cartoon style too"); and Felt, a foam-and-fleece TV hand puppet
+mouths ("maybe add a full cartoon style too"); Comic, an inked comic-book hero with the same
+seven ("something like heavily... comic book hero style"), at the middle of three strengths
+the owner was shown painted from test faces; and Felt, a foam-and-fleece TV hand puppet
 whose hinged jaw has only a nearly shut and a modest open mouth ("muppets should have more
 limited mouth", "an almost closed for this like s f w"), the driver sending an f or a w to the
 nearly shut one. A photo can stand in for the words: one edit turns whoever is in it into the
 look, kept recognizable ("Can a puppet take a picture reference?"), set first on a square
 plain border with room around it so a close-up keeps its whole head and beard ("Stayed too
 zoomed in"), asked for the whole head but never for "all of its hair", which grew hair on bald
-heads ("ended up getting a lot more hair"). A new puppet speaks in a Qwen3 speaker of the kind its Kokoro pick was (a man's or
+heads ("ended up getting a lot more hair"). With no words beside it, the photo is read first
+for who it shows ("a young woman with a buzz cut") and the edit is told: without that, a
+buzz-cut woman came out a man in cartoon and comic alike. A new puppet speaks in a Qwen3 speaker of the kind its Kokoro pick was (a man's or
 a woman's) while the box has them, as puppets and narrators lean on the newer engine and
 everyday speech stays on Kokoro (`puppets.qwen_voice`). A puppet's voice is picked
 from the roster (`PATCH voice`), or made for it (owner, 2026-12-31: "an option to
@@ -206,7 +210,7 @@ is kept as a version: typed words edit the face and paint it through again; one 
 repainted with the words as its change; or the mouth's box is moved and every mouth repainted
 there (owner, 2026-12-30: "I need a separate edit puppet", "need to be able to edit mouth
 position too"). The screen splits into New puppet and Edit puppet tabs (DESIGN.md
-"Puppets"): the Look switch (Drawing, Clay, Felt, Cartoon) and Add a photo in New; the change
+"Puppets"): the Look switch (Drawing, Clay, Felt, Cartoon, Comic) and Add a photo in New; the change
 line, a grid of mouth close-ups with Repaint, a box dragged on the stage to move the mouth,
 versions, name, and a voice picker with Randomize in Edit. A mouth edit that misses only its shape is kept over
 none after up to three paintings, and one that changed the face is left out and shown as

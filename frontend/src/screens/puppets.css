@@ -249,8 +249,8 @@
   line-height: 1.35;
   color: var(--text-2);
 }
-/* The looks: four cards two to a row (four across wrapped their lines on a phone), each its
-   name over what it is. */
+/* The looks: cards two to a row (four across wrapped their lines on a phone), each its name
+   over what it is; Drawing spans the first row, so the four painted looks sit two by two. */
 .pup-looks {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -276,6 +276,9 @@
 }
 .pup-looks span {
   font-size: 11px;
+}
+.pup-looks button:first-child {
+  grid-column: 1 / -1;
 }
 .pup-looks button.on {
   background: var(--violet-tint);

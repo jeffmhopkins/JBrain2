@@ -9102,8 +9102,8 @@ export interface Puppet {
 }
 
 /** How a puppet is made: drawn as SVG by the language model, or painted by the image model
- *  in clay ("picture"), felt or cartoon. */
-export type PuppetLook = "drawing" | "picture" | "felt" | "cartoon";
+ *  in clay ("picture"), felt, cartoon or comic. */
+export type PuppetLook = "drawing" | "picture" | "felt" | "cartoon" | "comic";
 
 export interface PuppetList {
   puppets: Puppet[];
