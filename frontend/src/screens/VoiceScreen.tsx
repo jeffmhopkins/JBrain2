@@ -441,15 +441,10 @@ export function VoiceScreen({
       </span>
       <span className="vo-role-t">
         <span className="vo-role-n">{title}</span>
-        <span className="vo-role-s">{sub}</span>
+        {/* The note rides the subtitle so every role's voice lines up on the right. */}
+        <span className="vo-role-s">{note && loaded ? `${sub} · ${note}` : sub}</span>
       </span>
-      {loaded && avatar(id, "xs")}
-      {loaded && (
-        <span className="vo-role-v">
-          <span>{nameOf(id)}</span>
-          {note && <span className="vo-role-s">{note}</span>}
-        </span>
-      )}
+      {loaded && <span className="vo-role-v">{nameOf(id)}</span>}
     </button>
   );
 
@@ -496,7 +491,7 @@ export function VoiceScreen({
           "Video narrator",
           "Tells a video's story",
           narratorId,
-          narrator ? null : "Same as reading",
+          narrator ? null : "same as reading",
         )}
       </div>
 

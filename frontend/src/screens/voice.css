@@ -623,8 +623,7 @@
   background: var(--steel-tint);
   color: var(--steel-text);
 }
-.vo-role-t,
-.vo-role-v {
+.vo-role-t {
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -644,8 +643,6 @@
   font-size: var(--fs-secondary);
   font-weight: 600;
   max-width: 40%;
-}
-.vo-role-v > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

@@ -3898,8 +3898,9 @@ cards (owner, 2026-12-31: "between the C mock and B mock"; `docs/mocks/voice-uni
 The card is its own scroller (`screen-body`), so it reaches the foot on a phone.
 
 - **Who speaks**: a row per part of the app picked here, *Reading to you* (chat answers and the
-  wall) and *Video narrator*, each with the voice it uses (the narrator says *Same as reading*
-  while it follows read-aloud). A tap puts that voice in the player.
+  wall) and *Video narrator*, each with the voice it uses by name on the right, no avatar, so
+  the names line up; a narrator following read-aloud says *same as reading* in its subtitle
+  (owner, 2026-12-31). A tap puts that voice in the player.
 - **Picked on their own pages**: Tabletop game, GrowBot personas and Puppets, each a row that
   opens its card; each speaks with its voice's sound from here.
 - **Voices**: a three-column grid of pads (All / Yours / Best / Fast / Phone), each with its
