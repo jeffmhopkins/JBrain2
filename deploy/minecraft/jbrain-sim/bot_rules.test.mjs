@@ -1015,3 +1015,10 @@ test("a walk across the home's wall goes by its gate, out and in", () => {
   assert.deepEqual(r.gateLegs(rec, inn, { x: 1.5, z: -0.5 }), []);
   assert.deepEqual(r.gateLegs(rec, out, { x: 9.5, z: 9.5 }), []);
 });
+
+test("a home counts its own torches inside the wall's ring", () => {
+  const o = "minecraft:overworld";
+  const rec = [[5, 64, 5, o, "minecraft:bed"], [7, 64, 7, o, "minecraft:torch"], [3, 64, 3, o, "torch"], [8, 64, 5, o, "minecraft:torch"], [6, 64, 6, "minecraft:nether", "minecraft:torch"]];
+  assert.equal(r.homeOf(rec, o).torches, 2);
+  assert.equal("torches" in r.homeOf(rec.slice(0, 1), o), false);
+});

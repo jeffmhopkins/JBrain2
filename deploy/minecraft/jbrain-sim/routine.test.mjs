@@ -5,7 +5,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as r from "../jbrain-bot/scripts/routine.js";
 
-const HOME = { bed: [100, 64, 200], chests: 1 };
+// Lit: its torches have their own tests.
+const HOME = { bed: [100, 64, 200], chests: 1, torches: 2 };
 const DAY = { tick: 1000 };
 const DUSK = { tick: 11500 };
 const NIGHT = { tick: 15000 };
@@ -451,4 +452,54 @@ test("a rest meal a reflex cut short is an interruption, not a rest given up", (
   const st = state();
   r.learn(r.step("eat", {}, { rest: true }), { status: "failed", outcome: "interrupted: a zombie hurt the bot, fighting back" }, st);
   assert.deepEqual([st.rest_done, st.pause, st.interrupts], [false, true, 1]);
+});
+
+const DARK = { bed: [100, 64, 200], chests: 1, chest: [101, 64, 201] };
+
+test("a dark home is lit at two inner corners: coal from the chest, sticks, torches, placed", () => {
+  const st = state();
+  const at = (inv, kw = {}) => r.decide(obs({ home: DARK, inv: { stone_pickaxe: 1, ...inv }, ...kw }), st);
+  let s = at({});
+  assert.deepEqual([s.verb, s.args, s.torch], ["withdraw", { item: "coal", count: 2 }, true]);
+  r.learn(s, { status: "done" }, st);
+  assert.equal(st.torch_asked, true);
+  s = at({ coal: 2, oak_planks: 2 });
+  assert.deepEqual([s.verb, s.args], ["craft", { item: "stick", count: 4 }]);
+  s = at({ coal: 2, stick: 4 });
+  assert.deepEqual([s.verb, s.args], ["craft", { item: "torch", count: 4 }]);
+  // The nearest corner from where it stands, 2 in from the wall's ring.
+  s = at({ torch: 4 });
+  assert.deepEqual([s.verb, s.args, s.corner], ["place", { block: "torch", at: { x: 102, y: 64, z: 202 } }, "102,64,202"]);
+  r.learn(s, { status: "done", placed: "torch" }, st);
+  s = at({ torch: 3 }, { home: { ...DARK, torches: 1 } });
+  // The next nearest out of reach: a walk toward it first, once.
+  assert.deepEqual([s.verb, s.args], ["go_to", { x: 101.5, y: 64, z: 199.5 }]);
+  r.learn(s, { status: "done", outcome: "arrived" }, st);
+  s = at({ torch: 3 }, { home: { ...DARK, torches: 1 } });
+  assert.deepEqual([s.verb, s.args.at], ["place", { x: 102, y: 64, z: 198 }]);
+  // Lit: on to the day.
+  assert.notEqual(r.decide(obs({ home: { ...DARK, torches: 2 } }), st).torch, true);
+});
+
+test("torches that can't be had wait for tomorrow, and are no fault", () => {
+  // No coal, and the chest already asked: nothing more today.
+  const st = state({ torch_asked: true });
+  assert.notEqual(r.decide(obs({ home: DARK }), st).torch, true);
+  assert.equal(st.torch_done, true);
+  r.learn(r.step("sleep"), { status: "done" }, st);
+  assert.deepEqual([st.torch_done, st.torch_asked, st.torch_tried], [false, false, []]);
+  // A craft that fails ends today's torches; a corner that won't take one is passed by.
+  const cr = state();
+  r.learn(r.step("craft", { item: "torch" }, { torch: true }), { status: "failed", why: "no coal" }, cr);
+  assert.deepEqual([cr.torch_done, cr.fails], [true, 0]);
+  const pl = state();
+  for (const c of ["102,64,202", "98,64,198", "102,64,198", "98,64,202"]) {
+    r.learn(r.step("place", {}, { torch: true, corner: c }), { status: "failed", why: "that spot is the home's gateway" }, pl);
+  }
+  assert.notEqual(r.decide(obs({ home: DARK, inv: { stone_pickaxe: 1, torch: 4 } }), pl).torch, true);
+  assert.equal(pl.torch_done, true);
+  // A reflex had the body: tried again after the wait.
+  const busy = state();
+  r.learn(r.step("craft", {}, { torch: true }), { status: "failed", why: "busy with flee" }, busy);
+  assert.deepEqual([busy.torch_done, busy.pause], [false, true]);
 });

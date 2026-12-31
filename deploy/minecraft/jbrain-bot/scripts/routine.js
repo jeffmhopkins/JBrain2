@@ -72,6 +72,14 @@ export const REST_BELOW = 12;
 export const REST_UNTIL = 18;
 export const REGEN_HUNGER = 18;
 export const REST_MAX_TICKS = 2400;
+// Torches kept inside the home's wall, at its inner corners: a dark ring is where mobs
+// spawn by the bed (trial 17, 2026-12-31: four deaths inside its own wall in one night,
+// then a creeper took the bed). Two at opposite corners light all of it.
+export const HOME_TORCHES = 2;
+// The pack places within 3 of the bot (bot_rules PLACE_REACH), measured to the spot's
+// center with its height: a little under, on the flat.
+const PLACE_NEAR = 2.8;
+const COALS = ["coal", "charcoal"];
 // A verb that failed this many times in a row stops the routine, rather than loop on it.
 export const FAILS_MAX = 3;
 export const PICKAXES = ["diamond_pickaxe", "iron_pickaxe", "stone_pickaxe", "wooden_pickaxe"];
@@ -148,6 +156,12 @@ export const freshState = () => ({
   // ran out without healing.
   rest_from: null,
   rest_done: false,
+  // Today's torches: the corners a placing failed at, the corner last walked toward, coal
+  // asked of the chest, and whether there is no more to do until tomorrow.
+  torch_tried: [],
+  torch_walked: "",
+  torch_asked: false,
+  torch_done: false,
   // Set once today's wooden-to-stone pickaxe craft was tried, made or not.
   upgrade_tried: false,
   // Armor work under way: it goes on away from the bed, by its table or furnace.
@@ -260,6 +274,47 @@ const toBlock = (at, pos, tag = { armor: true }) => {
   const far = Math.max(Math.abs(pos.x - at[0] - 0.5), Math.abs(pos.z - at[2] - 0.5));
   if (far <= CHEST_NEAR && Math.abs(pos.y - at[1]) <= CHEST_NEAR) return null;
   return step("go_to", { x: at[0] + 0.5, y: at[1], z: at[2] + 0.5 }, tag);
+};
+
+/** The next step toward the home's torches, at home, or null: placed at an inner corner
+ * of the wall's ring, crafted from coal and a stick (no table: a 2x2 recipe), the coal
+ * asked of the chest once a day. */
+export const torchStep = (obs, st) => {
+  const home = obs.home ?? {};
+  const bed = home.bed;
+  if (st.torch_done || !Array.isArray(bed) || (home.torches ?? 0) >= HOME_TORCHES) return null;
+  const inv = obs.inv ?? {};
+  const pos = obs.pos ?? {};
+  const tag = { torch: true };
+  if (inv.torch) {
+    const r = WALL_RADIUS - 1;
+    const corners = [[r, r], [-r, -r], [r, -r], [-r, r]]
+      .map(([dx, dz]) => [bed[0] + dx, bed[1], bed[2] + dz])
+      .filter((c) => !st.torch_tried.includes(c.join(",")));
+    if (!corners.length || pos.x === undefined) {
+      st.torch_done = true;
+      return null;
+    }
+    corners.sort((a, b) => dist(pos, a) - dist(pos, b));
+    const c = corners[0];
+    const key = c.join(",");
+    // Out of reach: a walk toward it from the bed's side, once a corner.
+    if (dist(pos, c) > PLACE_NEAR && st.torch_walked !== key) {
+      st.torch_walked = key;
+      return step("go_to", { x: (bed[0] + c[0]) / 2 + 0.5, y: bed[1], z: (bed[2] + c[2]) / 2 + 0.5 }, tag);
+    }
+    return step("place", { block: "torch", at: { x: c[0], y: c[1], z: c[2] } }, { ...tag, corner: key });
+  }
+  const coal = COALS.find((k) => (inv[k] ?? 0) > 0);
+  const planks = WOODS.reduce((n, w) => n + (inv[`${w}_planks`] ?? 0), 0);
+  if (coal && (inv.stick ?? 0) >= 1) return step("craft", { item: "torch", count: 4 }, tag);
+  if (coal && planks >= 2) return step("craft", { item: "stick", count: 4 }, tag);
+  if (!coal && home.chests && !st.torch_asked) {
+    const walk = toChest(obs, pos);
+    return walk ? { ...walk, ...tag } : step("withdraw", { item: "coal", count: 2 }, tag);
+  }
+  st.torch_done = true;
+  return null;
 };
 
 /** The morning's next step toward iron armor, at home, or null when there is none to take
@@ -482,6 +537,10 @@ export const decide = (obs, st, windingDown = false) => {
     }
     st.wall_tried = true;
   }
+  if (atHome && !st.armor_on) {
+    const t = torchStep(obs, st);
+    if (t) return t;
+  }
   if (atHome || st.armor_on) {
     // Begun from home (the morning, mostly), never a walk back for it; once begun it goes
     // on by its table, furnace and chest, which can stand out of the bed's reach.
@@ -596,6 +655,20 @@ export const learn = (s, answer, st) => {
   }
   if (s.upgrade && !outcome.startsWith("interrupted:") && !outcome.startsWith("busy with")) {
     if (s.verb === "craft" || status !== "done") st.upgrade_tried = true;
+    return;
+  }
+  if (s.torch && s.verb !== "go_to" && !outcome.startsWith("interrupted:")) {
+    if (outcome.startsWith("busy with")) {
+      st.pause = true;
+      return;
+    }
+    // None of it a fault: a corner is tried once a day, lit or not (one the pack didn't
+    // count would be lit again till the coal ran out), and short of coal, sticks or a
+    // chest to ask, the torches wait for tomorrow.
+    if (s.verb === "place") st.torch_tried.push(String(s.corner));
+    else if (s.verb === "withdraw") st.torch_asked = true;
+    else if (status !== "done") st.torch_done = true;
+    if (status === "done") st.fails = 0;
     return;
   }
   if (s.rest && s.verb === "eat" && !outcome.startsWith("interrupted:")) {
@@ -728,6 +801,10 @@ export const learn = (s, answer, st) => {
     st.upgrade_tried = false;
     st.rest_done = false;
     st.rest_from = null;
+    st.torch_tried = [];
+    st.torch_walked = "";
+    st.torch_asked = false;
+    st.torch_done = false;
     st.wall_tried = false;
     st.wall_asked = 0;
     st.gate_tried = false;
@@ -745,6 +822,10 @@ export const learn = (s, answer, st) => {
       st.upgrade_tried = false;
       st.rest_done = false;
       st.rest_from = null;
+      st.torch_tried = [];
+      st.torch_walked = "";
+      st.torch_asked = false;
+      st.torch_done = false;
       st.wall_tried = false;
       st.wall_asked = 0;
       st.gate_tried = false;

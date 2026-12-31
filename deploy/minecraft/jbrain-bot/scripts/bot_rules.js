@@ -1829,6 +1829,11 @@ export const homeOf = (entries, dim) => {
   const furnace = station(isFurnace);
   if (table) home.table = table.slice(0, 3);
   if (furnace) home.furnace = furnace.slice(0, 3);
+  // Its torches inside the wall's ring: a dark ring is where mobs spawn by the bed.
+  const torches = entries.filter(
+    (e) => e[3] === dim && bare(e[4]) === "torch" && Math.max(Math.abs(e[0] - bed[0]), Math.abs(e[1] - bed[1]), Math.abs(e[2] - bed[2])) < WALL_RADIUS,
+  ).length;
+  if (torches) home.torches = torches;
   return home;
 };
 
