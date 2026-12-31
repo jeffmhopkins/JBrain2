@@ -1,0 +1,32 @@
+# Spoken punctuation, engine text then what is typed, a tab between. \n is a new line.
+# Read by SpokenTest.kt (the phone's keyboard) and spoken.test.ts (the Omnibox): one set of cases
+# for the two ports of the same rules, so they can't drift apart.
+# Spoken marks become marks.
+Hello comma how are you question mark	Hello, how are you?
+I'm here exclamation point	I'm here!
+Wow exclamation mark	Wow!
+Buy milk period	Buy milk.
+Buy milk full stop	Buy milk.
+Dear Sam colon	Dear Sam:
+first semicolon second	first; second
+# The engine's own mark beside a spoken one is not doubled.
+Hello, comma, how are you? Question mark.	Hello, how are you?
+Buy milk. Period.	Buy milk.
+# Ordinary words stay words.
+It was a long period of time.	It was a long period of time.
+The colon is part of the gut.	The colon is part of the gut.
+I need a full stop sign	I need a full stop sign
+It is a question, mark it down.	It is a question, mark it down.
+# A mark before a new sentence counts, but not before I.
+Done period Then we left	Done. Then we left
+See you period I mean it	See you period I mean it
+# Lines and paragraphs.
+Dear Sam comma new line thanks for coming	Dear Sam,\nThanks for coming
+End of part one new paragraph part two	End of part one\n\nPart two
+# A phrase that is only a mark.
+Comma.	,
+Question mark.	?
+New line.	\n
+# Nothing to change.
+  Testing one, two, three.  	Testing one, two, three.
+	

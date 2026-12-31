@@ -120,6 +120,11 @@ export class LiveListening {
     };
   }
 
+  /** The phrase whose live words show now, if any. */
+  get shownPhrase(): number | null {
+    return this.showing;
+  }
+
   /** Phrase [n]'s words have landed (or it was dropped): its live words go, and a late update
    *  for it never shows again. */
   landed(n: number): void {
