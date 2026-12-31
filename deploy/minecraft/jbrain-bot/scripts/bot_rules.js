@@ -923,13 +923,13 @@ export const wallPlan = (bed, idAt, gate) => {
     return y;
   };
   // The ground beside it outside, counted high: the highest full block, over a cave or not.
-  // A tree's leaves and trunk over the floor are no bank (trial 13's home sits under an oak),
+  // A tree's leaves and trunk from two up are no bank (trial 13's home sits under an oak),
   // and three up counts only on ground two up: a stray block up there is no bank either.
   const outsideTop = (x, z) => {
     let top = by - 3;
     for (let y = by - 2; y <= by + 3; y++) {
       const id = idAt(loc(x, y, z));
-      if (!wallSolid(id) || (y >= by && TREE.test(bare(id))) || (y === by + 3 && top !== by + 2)) continue;
+      if (!wallSolid(id) || (y >= by + 2 && TREE.test(bare(id))) || (y === by + 3 && top !== by + 2)) continue;
       top = y;
     }
     return top;
