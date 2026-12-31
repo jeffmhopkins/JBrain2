@@ -2259,7 +2259,10 @@ const underground = (b) => {
 
 const nearOwnBed = (b) => {
   const bed = R.homeOf(placedSpots(b), b.dimension.id)?.bed;
-  return Boolean(bed) && Math.max(Math.abs(b.location.x - bed[0] - 0.5), Math.abs(b.location.z - bed[2] - 0.5)) < R.HOME_KEEP;
+  // As fleeFrom measures it, so a flee that ends HOME_KEEP out is past it; and only at the
+  // bed's level, as a blast down a mine under home can't reach it.
+  const p = b.location;
+  return Boolean(bed) && Math.abs(p.y - bed[1]) <= R.HOME_LEVEL && Math.hypot(p.x - bed[0] - 0.5, p.z - bed[2] - 0.5) < R.HOME_KEEP;
 };
 
 const reflexes = (b, tick) => {
@@ -2295,7 +2298,7 @@ const reflexes = (b, tick) => {
     melee: Boolean(R.bestMelee(slots(b))),
     sword: R.bestWeapon(slots(b))?.kind === "sword",
     // Read only with a creeper close: the record's a dynamic property.
-    byBed: creeper ? nearOwnBed(b) : false,
+    byBed: creeper && task?.kind !== "flee" && !task?.creeper ? nearOwnBed(b) : false,
     // Only read when something hurt it: three block reads every step otherwise.
     underground: Boolean(hurt) && underground(b),
     fightingCreeper: Boolean(task?.creeper),
