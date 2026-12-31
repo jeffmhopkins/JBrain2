@@ -12,15 +12,18 @@ import {
   type PuppetJob,
   type PuppetLook,
   type PuppetSaid,
+  type VoiceClone,
   api,
 } from "../api/client";
 import { Dialog } from "../components/Dialog";
+import { AddVoiceSheet } from "../components/VoiceClones";
 import {
   CheckIcon,
   ChevronRightIcon,
   DiceIcon,
   ImageIcon,
   LockIcon,
+  MicIcon,
   PencilIcon,
   PlaySolidIcon,
   RefreshIcon,
@@ -192,6 +195,12 @@ export function PuppetsScreen() {
   const [tries, setTries] = useState<PuppetJob[]>([]);
   // The puppet a voice is being made for, its maker open under Voice.
   const [voiceFor, setVoiceFor] = useState<string | null>(null);
+  // Recording a voice: for the puppet being made ("new") or a shown one, by its id.
+  const [recording, setRecording] = useState<string | null>(null);
+  // A voice recorded for the puppet being made, given to it once it is painted; a ref too, so
+  // the drawing's watch reads the one recorded while it painted.
+  const [newVoice, setNewVoice] = useState<VoiceClone | null>(null);
+  const pendingVoice = useRef<VoiceClone | null>(null);
   const following = useRef<string | null>(null);
   // The photos this session's drafts were painted from, for Try again on each.
   const photos = useRef(new Map<string, string>());
@@ -344,6 +353,12 @@ export function PuppetsScreen() {
       }
       setFresh(made);
       setFreshAsk(ask);
+      if (pendingVoice.current && !made.locked) {
+        const recorded = pendingVoice.current;
+        pendingVoice.current = null;
+        setNewVoice(null);
+        void revoice(made, recorded.voice);
+      }
       setDrafts((list) => [made, ...list.filter((d) => d.id !== made.id && d.id !== discard?.id)]);
       // Try again replaces the drawing it was shown instead of piling up unkept drafts.
       if (discard) void api.puppetDelete(discard.id).catch(() => undefined);
@@ -622,6 +637,31 @@ export function PuppetsScreen() {
   function voiceMade(p: Puppet) {
     replaced(p);
     setVoiceFor(null);
+    refreshVoices();
+  }
+
+  /** A voice recorded here (owner, 2026-12-31: "a button to record a custom voice right in
+   *  the same window", so the person in the photo can read the line on the spot): given to
+   *  the shown puppet, or held for the one being painted and given to it when it lands. */
+  function voiceRecorded(c: VoiceClone) {
+    const forWhom = recording;
+    setRecording(null);
+    rememberVoiceNames({ [c.voice]: c.name });
+    refreshVoices();
+    if (forWhom === "new") {
+      if (!drawing && fresh && !fresh.locked) {
+        void revoice(fresh, c.voice);
+        return;
+      }
+      pendingVoice.current = c;
+      setNewVoice(c);
+      return;
+    }
+    const p = [fresh, current].find((x) => x?.id === forWhom);
+    if (p) void revoice(p, c.voice);
+  }
+
+  function refreshVoices() {
     api.puppets(true).then(
       (list) => {
         if (!alive.current) return;
@@ -818,6 +858,13 @@ export function PuppetsScreen() {
 
   return (
     <main className="screen-body pup-screen">
+      {recording !== null && (
+        <AddVoiceSheet
+          initialMode="rec"
+          onClose={() => setRecording(null)}
+          onSaved={voiceRecorded}
+        />
+      )}
       {saved.length > 0 && (
         <div className="pup-field">
           <span className="pup-label">Saved puppets</span>
@@ -948,6 +995,41 @@ export function PuppetsScreen() {
                     : "Optional. A face to base it on."}
                 </span>
               </div>
+            </div>
+          </div>
+          <div className="pup-field">
+            <span className="pup-label">Its voice</span>
+            <div className="pup-card-row">
+              {newVoice ? (
+                <span className="pup-chip">
+                  <MicIcon size={13} />
+                  <span>{newVoice.name}</span>
+                  <button
+                    type="button"
+                    className="pup-x"
+                    aria-label="Don't use the recorded voice"
+                    onClick={() => {
+                      pendingVoice.current = null;
+                      setNewVoice(null);
+                    }}
+                  >
+                    <XIcon size={13} />
+                  </button>
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  className="pup-attach"
+                  onClick={() => setRecording("new")}
+                >
+                  <MicIcon size={18} />
+                  Record its voice
+                </button>
+              )}
+              <span className="pup-hint">
+                Optional. They read one line, even while it paints. Only clone voices of people
+                who said yes.
+              </span>
             </div>
           </div>
           <button
@@ -1238,6 +1320,15 @@ export function PuppetsScreen() {
                 )}
                 {voiceFor === shown.id && (
                   <VoiceMaker puppet={shown} onMade={voiceMade} onClose={() => setVoiceFor(null)} />
+                )}
+                {voiceFor !== shown.id && (
+                  <button
+                    type="button"
+                    className="pup-ghost pup-make-voice"
+                    onClick={() => setRecording(shown.id)}
+                  >
+                    <MicIcon size={16} /> Record a voice
+                  </button>
                 )}
               </div>
             </div>
