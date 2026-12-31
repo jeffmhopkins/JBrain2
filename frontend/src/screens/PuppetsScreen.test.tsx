@@ -913,7 +913,7 @@ function paintedRig(key: string, mouths: string[]): string {
 const CLAY_MOUTHS = ["mm", "ee", "eh", "ah", "oh", "oo", "fv"];
 
 describe("PuppetsScreen's looks and photos", () => {
-  it("offers four looks, and Felt and Cartoon paint in theirs", async () => {
+  it("offers five looks, and Felt paints in its own", async () => {
     const generate = vi.spyOn(api, "puppetGenerate").mockResolvedValue(job());
     vi.spyOn(api, "puppetJob").mockResolvedValue(job());
     render(<PuppetsScreen />);
@@ -921,13 +921,26 @@ describe("PuppetsScreen's looks and photos", () => {
     const looks = screen.getByRole("radiogroup", { name: "Look" });
     expect(
       [...looks.querySelectorAll("[role=radio]")].map((t) => t.getAttribute("aria-label")),
-    ).toEqual(["Drawing", "Clay", "Felt", "Cartoon"]);
-    fireEvent.click(screen.getByRole("radio", { name: "Felt" }));
+    ).toEqual(["Drawing", "Clay", "Felt", "Cartoon", "Comic"]);
     fireEvent.change(screen.getByLabelText("Describe a new puppet"), {
       target: { value: "a frog" },
     });
+    fireEvent.click(screen.getByRole("radio", { name: "Felt" }));
     fireEvent.click(screen.getByRole("button", { name: /Generate/ }));
     await waitFor(() => expect(generate).toHaveBeenCalledWith("a frog", undefined, "felt", {}));
+  });
+
+  it("paints a comic-book puppet in its look", async () => {
+    const generate = vi.spyOn(api, "puppetGenerate").mockResolvedValue(job());
+    vi.spyOn(api, "puppetJob").mockResolvedValue(job());
+    render(<PuppetsScreen />);
+    await screen.findByText("On stage: Tinker Tom");
+    fireEvent.click(screen.getByRole("radio", { name: "Comic" }));
+    fireEvent.change(screen.getByLabelText("Describe a new puppet"), {
+      target: { value: "a hero" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Generate/ }));
+    await waitFor(() => expect(generate).toHaveBeenCalledWith("a hero", undefined, "comic", {}));
   });
 
   it("a photo is painted, with or without words, and never drawn", async () => {

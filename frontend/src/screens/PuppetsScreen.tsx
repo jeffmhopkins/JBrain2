@@ -91,6 +91,7 @@ const LOOKS: [PuppetLook, string, string][] = [
   ["picture", "Clay", "stop-motion"],
   ["felt", "Felt", "hand puppet"],
   ["cartoon", "Cartoon", "painted 2D"],
+  ["comic", "Comic", "inked hero"],
 ];
 
 /** The voices a puppet can take: Kokoro's, Qwen3's and the owner's own, as the box lists them
@@ -165,7 +166,7 @@ export function PuppetsScreen() {
   const [tab, setTab] = useState<"new" | "edit">("new");
   const [change, setChange] = useState("");
   // How a new puppet is made: drawn as SVG by the language model, or painted by the image
-  // model in clay, felt (a TV hand puppet) or cartoon (owner, 2026-12-30).
+  // model in clay, felt (a TV hand puppet), cartoon or comic (owner, 2026-12-30/31).
   const [mode, setMode] = useState<PuppetLook>("drawing");
   const [photo, setPhoto] = useState<{ name: string; data: string } | null>(null);
   const [voices, setVoices] = useState<string[]>([]);

@@ -262,6 +262,14 @@ CARTOON_STYLE = (
     "a classic 2D animated cartoon character, clean bold outlines, flat cel-shaded colors,"
     " simple expressive shapes, hand-drawn animation style"
 )
+# A comic-book hero look, the owner's fourth (2026-12-31: "something like heavily... comic book
+# hero style"), named generically, never an artist or a hero. Of three strengths painted on the
+# box from test faces the owner picked this middle one: it reads as inked comic art and still
+# looks like the person, where the heaviest's colored rim light shifted between pictures.
+COMIC_STYLE = (
+    "a classic comic book superhero illustration, heavy black inks, strong shadows, halftone"
+    " dot shading, bold saturated colors"
+)
 # A photo the owner attaches is turned into the puppet by one edit, so it is the person or pet
 # in it, in the look (owner, 2026-12-30: "Can a puppet take a picture reference?"). Tried on
 # the box's image model: clay kept a man's glasses, beard and hair.
@@ -284,6 +292,17 @@ PHOTO_FRAMING = (
     " above the head, centered, facing straight at the viewer, eyes open, mouth closed and"
     " relaxed. Paint the plain gray border as a plain uncluttered background."
 )
+# Who a photo shows, read before it is painted when the owner gave no words: tried on the box,
+# a young woman with a buzz cut came out a young man in cartoon and comic alike, and "It is a
+# young woman with a buzz cut." kept her on every seed. Her hair is asked for too: told only
+# "a young woman", one seed grew her a ponytail.
+WHO_ASK = (
+    "Say who or what this photo shows, in a few plain words a puppet maker would use: for a"
+    " person, their age group, whether a man, woman, boy or girl, and their hair; for an animal"
+    ' or a thing, what it is. Never a name. Answer only with JSON like {"who": "a young woman'
+    ' with a buzz cut"} or {"who": "a small brown dog"}.'
+)
+WHO_MAX = 80
 PHOTO_ROOM = 1.25
 PHOTO_BORDER = (128, 128, 128)
 PHOTO_BYTES = 12 * 1024 * 1024
@@ -338,7 +357,8 @@ class Look:
 CLAY = Look(STYLE, SHAPES, SAID, LOOKS, TEETH, PATCH_BYTES)
 FELT = Look(FELT_STYLE, FELT_SHAPES, FELT_SAID, FELT_LOOKS, (), FELT_PATCH_BYTES, jaw=90)
 CARTOON = Look(CARTOON_STYLE, SHAPES, SAID, LOOKS, TEETH, PATCH_BYTES)
-LOOKS_BY_NAME = {"clay": CLAY, "felt": FELT, "cartoon": CARTOON}
+COMIC = Look(COMIC_STYLE, SHAPES, SAID, LOOKS, TEETH, PATCH_BYTES)
+LOOKS_BY_NAME = {"clay": CLAY, "felt": FELT, "cartoon": CARTOON, "comic": COMIC}
 
 
 class _Render(Protocol):
@@ -970,6 +990,36 @@ async def facial_hair(router: LlmRouter, face: Image.Image, *, local_only: bool)
     return re.sub(r"[^\w ,'-]", "", first).strip(" ,-")[:HAIR_MAX].strip()
 
 
+async def who_is(router: LlmRouter, photo: bytes, *, local_only: bool) -> str:
+    """Who or what the framed `photo` shows in a few plain words, or "" for an unread one."""
+    with Image.open(io.BytesIO(photo)) as opened:
+        seen = _jpeg(opened)
+    try:
+        result = await router.complete(
+            "agent.vision",
+            system=MOUTH_SYSTEM,
+            user_text=WHO_ASK,
+            images=[LlmImage(media_type="image/jpeg", data=seen)],
+            strength="vision",
+            max_tokens=4096,
+            local_only=local_only,
+        )
+    except LlmError as exc:
+        log.info("puppet_picture.who_unread", error=type(exc).__name__)
+        return ""
+    text = result.text or ""
+    said: object = None
+    with contextlib.suppress(ValueError):
+        said, _end = json.JSONDecoder().raw_decode(text, text.index("{"))
+    who = said.get("who") if isinstance(said, dict) else None
+    if not isinstance(who, str):
+        return ""
+    # Read off a picture, so cut as the facial hair is: writing in the photo must not ride
+    # into the edit's prompt as an instruction.
+    first = re.split(r"[.:;!?\n]", puppets.plain(who).strip(), maxsplit=1)[0]
+    return re.sub(r"[^\w ,'-]", "", first).strip(" ,-")[:WHO_MAX].strip()
+
+
 async def find_mouth(router: LlmRouter, face: Image.Image, *, local_only: bool) -> Box | None:
     """The mouth's box from a vision read, in the picture's pixels; None when the read
     found none or could not be placed."""
@@ -1456,11 +1506,14 @@ async def paint(
         raise PaintError("Say what the puppet should look like, or attach a photo.")
     if photo is not None:
         await say("Turning the photo into the puppet…\n")
-        said = f"It is {subject}. " if subject else ""
+        # Decoding a phone's photo takes a while; the server keeps answering meanwhile.
+        source = await asyncio.to_thread(photo_source, photo)
+        # The owner's words say who it is; without them the photo is read for it.
+        who = subject or await who_is(router, source, local_only=local_only)
+        said = f"It is {who}. " if who else ""
         png, *_ = await render.render_edit(
             prompt=PHOTO.format(style=look.style, said=said, framing=PHOTO_FRAMING),
-            # Decoding a phone's photo takes a while; the server keeps answering meanwhile.
-            source_bytes=await asyncio.to_thread(photo_source, photo),
+            source_bytes=source,
             resolution="medium",
             seed=seed,
         )

@@ -316,8 +316,9 @@ class GenerateBody(BaseModel):
     model: str | None = Field(default=None, max_length=100)
     # drawing: the language model writes the rig. picture: the image model paints the face in
     # clay, with its blink and mouth shapes (PUPPETS_PLAN P4); felt: the same as a foam-and-
-    # fleece hand puppet with a hinged mouth; cartoon: as a flat 2D animated cartoon.
-    mode: Literal["drawing", "picture", "felt", "cartoon"] = "drawing"
+    # fleece hand puppet with a hinged mouth; cartoon: as a flat 2D animated cartoon; comic: as
+    # an inked comic-book hero.
+    mode: Literal["drawing", "picture", "felt", "cartoon", "comic"] = "drawing"
     # A photo to make the painted puppet from, as base64 (12 MB of picture at most).
     photo: str | None = Field(default=None, max_length=17_000_000)
 

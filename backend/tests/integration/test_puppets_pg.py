@@ -607,6 +607,10 @@ async def test_a_felt_puppet_is_painted_from_a_photo(
         assert cartoon["status"] == "done" and "mouth-fv" in cartoon["puppet"]["rig"], cartoon
         assert puppet_gen.claim()
         puppet_gen.release()
+        comic = _drawn_job(client, {"mode": "comic", "words": "a hero"})
+        assert comic["status"] == "done" and "mouth-fv" in comic["puppet"]["rig"], comic
+        assert puppet_gen.claim()
+        puppet_gen.release()
 
 
 async def test_a_painting_asks_the_speech_service_for_its_cutout(

@@ -3832,10 +3832,12 @@ the New chip on a draft. The prompt is open text and never a form of fixed choic
 - Idle, the stage only says who is on it ("On stage: Tinker Tom"). A draft brings its name
   with **New**, a round play button and **Say something**, then **Keep** (violet) and **Try
   again**, then a whole row, **Something off? Edit this draft**, that opens the Edit tab on it.
-- **Look**: four cards two to a row (a radio group), each its name over what it is (Drawing, drawn shapes; Clay,
-  stop-motion; Felt, hand puppet, never a trademarked name; Cartoon, painted 2D). Drawing has
-  the language model write the rig; the other three have the image model paint the face, then
-  the same face blinking and in its mouths: seven for clay and cartoon, a nearly shut and a
+- **Look**: five cards in a radio group, each its name over what it is (Drawing, drawn shapes,
+  across the first row; then two to a row Clay, stop-motion; Felt, hand puppet, never a
+  trademarked name; Cartoon, painted 2D; Comic, inked hero, never an artist's or a hero's
+  name). Drawing has the language model write the rig; the other four have the image model
+  paint the face, then the same face blinking and in its mouths: seven for clay, cartoon and
+  comic, a nearly shut and a
   modest open one for felt (owner, 2026-12-30: "muppets should have more limited mouth").
 - **Who or what**: the words, with a dashed **Add a photo** under them ("Optional. A face to
   base it on."). The phone shrinks a photo to 1024 pixels; it moves the look off Drawing and
