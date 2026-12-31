@@ -423,6 +423,27 @@
   flex-direction: column;
   gap: 8px;
 }
+/* A correction waiting for approval (F9c): its lines, changed ones marked, and the totals. */
+.food-proposal {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--steel);
+  border-radius: 14px;
+}
+.food-proposal-line.changed .food-item-nm,
+.food-proposal-line.changed .food-item-k {
+  color: var(--steel-text);
+}
+.food-proposal-line.removed {
+  color: var(--text-3);
+}
+.food-proposal-sum {
+  margin: 0;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+}
 .food-after-pair {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(0, 1fr));

@@ -2,10 +2,10 @@
 
 The owner tells the meal what the count got wrong ("I used ground turkey instead of beef"),
 and this pass shows the vision model the meal's photos, its note, the numbered lines as served
-and the correction, and asks for the meal's lines again with only that change made. Lines it
-hands back unchanged keep their own rows, so the owner's fixes survive (`FoodRepo.apply_adjust`);
-a meal with an after photo is then judged against the new lines in the same job, so it never
-sits counted whole when part of it was left.
+and the correction, and asks for the meal's lines again with only that change made. What it
+would do is kept on the meal as a proposal (`FoodRepo.propose_adjust`) and nothing changes until
+the owner approves it (F9c, `FoodRepo.approve_adjust`), where lines it handed back unchanged keep
+their own rows, so the owner's fixes survive.
 
 One `vision.meal` call, `local_only` like the estimate: the photos never leave the box. Runs as
 the `food_adjust` worker action, narrowed to the tracker's domain. A failure marks the pass
@@ -22,7 +22,6 @@ import structlog
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.db.session import SessionContext
-from jbrain.food.leftovers import FoodLeftovers
 from jbrain.food.logic import local_time, parse_adjust
 from jbrain.food.repo import AdjustInput, FoodRepo
 from jbrain.ingest.imageprep import downscale_for_vision
@@ -90,7 +89,6 @@ class FoodAdjuster:
         self._repo = FoodRepo(maker)
         self._blobs = blobs
         self._router = router
-        self._leftovers = FoodLeftovers(maker, blobs, router)
 
     async def run(self, payload: dict[str, Any], ctx: SessionContext) -> None:
         meal_id = str(payload["meal_id"])
@@ -115,11 +113,8 @@ class FoodAdjuster:
             if parsed is None:
                 raise ValueError("the answer had no lines")
             drafts, note = parsed
-            meal = await self._repo.apply_adjust(ctx, inp, drafts, note)
+            await self._repo.propose_adjust(ctx, inp, drafts, note)
         except Exception as exc:  # noqa: BLE001 — any failure is the sheet's Try again
             log.warning("food.adjust_failed", meal_id=meal_id, error=repr(exc))
             # Never left `estimating`: the sheet would wait on a pass that is not coming.
             await self._repo.fail_adjust(ctx, inp)
-            return
-        if meal is not None and meal.leftovers_status == "estimating":
-            await self._leftovers.work_out(ctx, meal_id)

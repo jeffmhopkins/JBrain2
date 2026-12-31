@@ -1897,6 +1897,7 @@ const reflexes = (b, tick) => {
     hurt,
     health: healthOf(b),
     armed: Boolean(R.bestWeapon(slots(b))),
+    melee: Boolean(R.bestMelee(slots(b))),
     // Only read when something hurt it: three block reads every step otherwise.
     underground: Boolean(hurt) && underground(b),
     fightingCreeper: Boolean(task?.creeper),

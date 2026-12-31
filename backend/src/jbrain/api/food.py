@@ -551,8 +551,8 @@ async def adjust_meal(
 ) -> MealOut:
     """The owner's correction of a counted meal in words ("I used ground turkey, not beef",
     F9b): the adjust pass recounts its lines from it, keeping what the correction doesn't
-    touch. A logged meal stays counted as it was until the new lines land; 409 until the meal
-    is counted, and for a meal moved out of the food log."""
+    touch, and keeps what it would do for the owner to approve (F9c): the meal stays counted as
+    it was until then. 409 until the meal is counted, and for a meal moved out of the food log."""
     text = body.text.strip()
     if not text:
         raise HTTPException(status_code=422, detail="say what to change")
@@ -564,6 +564,33 @@ async def adjust_meal(
     if meal is None:
         raise HTTPException(status_code=404, detail="meal not found")
     await capture.enqueue_adjust(jobs, ctx, principal.id, meal_id)
+    return meal
+
+
+@router.post("/meals/{meal_id}/adjust/approve")
+async def approve_adjust(
+    meal_id: str, principal: PrincipalDep, food: FoodRepoDep, jobs: JobQueueDep
+) -> MealOut:
+    """Apply the correction's proposed lines (F9c). A meal with an after photo has them judged
+    against it again. 409 with nothing waiting, or once a recount made the proposal stale."""
+    ctx = ctx_for(principal)
+    try:
+        meal = await food.approve_adjust(ctx, meal_id)
+    except FoodConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    if meal is None:
+        raise HTTPException(status_code=404, detail="meal not found")
+    if meal.leftovers_status == "estimating":
+        await capture.enqueue_leftovers(jobs, ctx, principal.id, meal_id)
+    return meal
+
+
+@router.delete("/meals/{meal_id}/adjust")
+async def dismiss_adjust(meal_id: str, principal: PrincipalDep, food: FoodRepoDep) -> MealOut:
+    """Drop the correction waiting, failed or still running: the meal stays as it is."""
+    meal = await food.dismiss_adjust(ctx_for(principal), meal_id)
+    if meal is None:
+        raise HTTPException(status_code=404, detail="meal not found")
     return meal
 
 

@@ -1327,20 +1327,31 @@ test("under rock an unarmed bot fights back with its pickaxe, as a tunnel is no 
   assert.equal(bot.selectedSlotIndex, 3);
   for (let i = 0; i < 60 && !z.dead; i++) loops(1);
   assert.equal(z.dead, true);
-  // Under its own roof the way off is open: away, as before.
+  // Under its own roof the way off is open: from one that shoots, away, as before.
   bot.location = { x: 0, y: 64, z: 0 };
   bot.inventory.setItem(3, undefined);
   sim.overworld.setBlockAt({ x: 0, y: 66, z: 0 }, "minecraft:oak_planks");
-  const z2 = sim.overworld.spawnMob("minecraft:zombie", { x: 2, y: 64, z: 0 });
+  const z2 = sim.overworld.spawnMob("minecraft:skeleton", { x: 2, y: 64, z: 0 });
   sim.hurt(bot, sim.overworld.handle(z2));
   loops(2);
   assert.equal(of(null).filter((l) => l.status === "reflex" && !l.result).at(-1).reflex, "retreat");
 });
 
+test("on open ground an unarmed bot fights a zombie with its pickaxe, as it can't outrun one", () => {
+  const bot = spawn();
+  bot.inventory.setItem(3, new ItemStack("minecraft:stone_pickaxe", 1));
+  const z = sim.overworld.spawnMob("minecraft:zombie", { x: 2, y: 64, z: 0 });
+  sim.hurt(bot, sim.overworld.handle(z));
+  loops(1);
+  assert.equal(of(null).filter((l) => l.status === "reflex" && !l.result).at(-1).reflex, "defend");
+  for (let i = 0; i < 60 && !z.dead; i++) loops(1);
+  assert.equal(z.dead, true);
+});
+
 test("an unarmed, hurt or named attacker is fled instead, idle or not, and a far one is no reason", () => {
   const bot = spawn();
   bot.auto = true;
-  const z = sim.overworld.spawnMob("minecraft:husk", { x: 2, y: 64, z: 0 });
+  const z = sim.overworld.spawnMob("minecraft:skeleton", { x: 2, y: 64, z: 0 });
   sim.hurt(bot, sim.overworld.handle(z));
   loops(1);
   assert.ok(of(null).some((l) => l.status === "reflex" && l.reflex === "retreat" && !l.result));
