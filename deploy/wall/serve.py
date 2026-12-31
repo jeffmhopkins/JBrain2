@@ -592,7 +592,7 @@ class Handler(BaseHTTPRequestHandler):
         # opted in, an LLM turn ({"kind": "llm_input"|"llm_output", "text": ...} —
         # the real prompt/answer text). A running workflow/task posts
         # {"kind": "task_start"|"task_stop", "text": name} to hold/retire a teal popup, and
-        # the read-aloud setting pushes {"kind": "read_aloud", "on": bool} — a held flag, not
+        # the chat's read-aloud switch pushes {"kind": "read_aloud", "on": bool} — a held flag, not
         # a tendril, latched below and surfaced in /stats to show/hide the voice panel.
         # We queue it for the next /stats drain (-> a tendril; the llm kinds stream their
         # text along it + fade an answer popup; the task kinds hold a named popup).
