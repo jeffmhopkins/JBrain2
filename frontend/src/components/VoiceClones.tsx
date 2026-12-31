@@ -646,8 +646,9 @@ export function VoiceCloneList({ current, onUse, onChanged, onCurrentDeleted, re
       ) : (
         <ItemList label="Your voices">
           {clones.length === 0 && (
-            <p className="sl-hint">
-              No voices yet. Record ten seconds of anyone, and read-aloud can sound like them.
+            <p className="sl-hint sl-ilist-empty">
+              No voices yet. Record someone, upload a clip
+              {designReady() ? ", or describe a voice" : ""}.
             </p>
           )}
           {clones.map((c) => (
