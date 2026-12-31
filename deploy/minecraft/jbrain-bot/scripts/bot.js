@@ -1093,7 +1093,8 @@ const homeWallTask = (q, b, tick) => {
       const [x, y, z] = k.split(",").map(Number);
       return !R.passable(idAt({ x, y, z }));
     });
-    const theirs = rec.gate.filter((l) => !R.isOpen(idAt(l)) && !mine.includes(spotKey(l)));
+    // Water run in is no one's block: passable, as the record's own test.
+    const theirs = rec.gate.filter((l) => !R.passable(idAt(l)) && !mine.includes(spotKey(l)));
     if (mine.length !== (rec.mine ?? []).length) save({ ...rec, mine });
     if (theirs.length) return { fail: "something it didn't put there fills the gate" };
     if (q.gate === "open") {
@@ -1168,10 +1169,11 @@ const homeWallTask = (q, b, tick) => {
       const done = gateOpen ? R.passable(id) : !R.isOpen(id);
       if (done) {
         // The record follows each gate block as it goes in or comes out.
+        // A spot filled before its own try (a player, while it walked there) isn't its.
         if (q.gate) {
           const k = spotKey(job.at);
           const rest = (rec.mine ?? []).filter((m) => m !== k);
-          save({ ...rec, mine: gateOpen ? rest : [...rest, k] });
+          save({ ...rec, mine: gateOpen || !tried ? rest : [...rest, k] });
         }
         if (gateOpen) tookBlock(b, job.at, tick);
         i += 1;
