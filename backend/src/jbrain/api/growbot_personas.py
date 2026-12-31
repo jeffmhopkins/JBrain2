@@ -28,12 +28,15 @@ import uuid
 from datetime import UTC, datetime
 from typing import Annotated, Any, cast
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response
 from pydantic import BaseModel, Field
 
+from jbrain.api.brain import ClonesDep
 from jbrain.api.deps import DebugDep, OwnerDep
 from jbrain.api.growbot import PHONE_RE
 from jbrain.api.internal_auth import require_growbot
+from jbrain.audio import voice_clones as vc
 from jbrain.db.session import SessionContext
 from jbrain.growbot import memories, prefs, souls
 from jbrain.growbot.personas import (
@@ -832,6 +835,50 @@ async def soul_state(request: Request, body: PhoneIn) -> StateOut:
         prefs=got.prefs,
         explore=got.explore,
         brain=got.brain,
+    )
+
+
+class CloneLineIn(PhoneIn):
+    voice: str = Field(max_length=80)
+    # The line as the sidecar will have it said: its respellings are already applied.
+    text: str = Field(min_length=1, max_length=2000)
+    lead: int = Field(default=0, ge=0, le=2000)
+
+
+@internal_router.post("/tts/clone")
+async def clone_line(request: Request, body: CloneLineIn, clones: ClonesDep) -> Response:
+    """One creature line in the owner's own voice, the WAV tts-stt's `/tts/clone` renders. The
+    recording a clone speaks from stays here, never with the sidecar: the sidecar names the
+    persona and phone it signed the session for, and only the voice that persona is set to is
+    spoken, so a phone can't make any other of the owner's voices say a word. 404 when it is not
+    the persona's voice or the clone is gone, 409 `moved` when another phone holds the persona,
+    503 when tts-stt fails: the sidecar then speaks the line in the box's default voice."""
+    if not _phone_ok(body):
+        raise HTTPException(status_code=401, detail="unauthorized")
+    clone = vc.parse_clone_id(body.voice)
+    got = await _repo(request).pull(_SYSTEM_OWNER, body.persona, body.phone, with_soul=False)
+    if isinstance(got, str):
+        raise _away(got)
+    if clone is None or got.voice != body.voice:
+        raise HTTPException(status_code=404, detail="not this persona's voice")
+    reference = await clones.reference(_SYSTEM_OWNER, clone[0])
+    if reference is None:
+        raise HTTPException(status_code=404, detail="no such voice")
+    base = getattr(request.app.state, "brain_tts_base_url", "")
+    if not isinstance(base, str) or not base:
+        raise HTTPException(status_code=503, detail="tts service not configured")
+    try:
+        resp = await vc.render_clone(
+            base, body.text, reference, npu=clone[1], params={"lead": str(body.lead)}
+        )
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=503, detail="tts service unreachable") from exc
+    if resp.status_code != 200 or not resp.content:
+        raise HTTPException(status_code=503, detail="tts failed")
+    return Response(
+        content=resp.content,
+        media_type="audio/wav",
+        headers={"Cache-Control": "no-store", "X-TTS-Timing": resp.headers.get("X-TTS-Timing", "")},
     )
 
 

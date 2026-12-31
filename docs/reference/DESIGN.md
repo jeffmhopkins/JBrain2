@@ -6444,7 +6444,8 @@ another phone* and a persona's page with *Soul*, *Memories*, *Checkpoints* and *
     sent its settings it is disabled under *Open <name> on a phone once, then pick its camera
     here.*, since that first phone makes the box's copy from its own. Then *Voice* (owner, 2026-11-12): a
     dropdown of the box's installed voices (`/api/brain/voices`, named like Settings' read-aloud
-    picker: *Puck · American M*) headed by *Box default (Heart)*, with *Play* beside it saying a
+    picker: *Puck · American M*; Qwen3's speakers and the owner's own voices too, owner
+    2026-12-31) headed by *Box default (Heart)*, with *Play* beside it saying a
     line in the shown voice (*Hi, I'm <name>…*) so it can be heard before it is picked. Saved as
     it is picked and, like the face, not a soul write: the toast says it speaks in it from its
     next line on its phone, or next time it opens. A box with no voices says the creature shows
