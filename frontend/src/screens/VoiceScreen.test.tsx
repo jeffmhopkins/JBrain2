@@ -73,7 +73,10 @@ describe("VoiceScreen", () => {
     setUp(settings({ brain_answer_voice: GRANDPA.voice_npu }));
     render(<VoiceScreen />);
     expect(await screen.findByText("Qwen3 · AI chip")).toBeInTheDocument();
-    fireEvent.click(await screen.findByRole("button", { name: /^Use Ryan/ }));
+    const tts = vi.spyOn(api, "brainTts").mockReturnValue(new Promise(() => {}));
+    fireEvent.click(await screen.findByRole("button", { name: "Hear Ryan" }));
+    expect(tts.mock.calls[0]?.[0]).toBe("qwen3-npu-ryan");
+    fireEvent.click(screen.getByRole("button", { name: /^Use Ryan/ }));
     expect(update).toHaveBeenCalledWith({ brain_answer_voice: "qwen3-npu-ryan" });
   });
 
@@ -86,6 +89,14 @@ describe("VoiceScreen", () => {
       brain_answer_voice: GRANDPA.voice,
       brain_read_aloud_engine: "piper",
     });
+  });
+
+  it("a save the box refuses says so on the card", async () => {
+    setUp(settings());
+    update.mockRejectedValue(new Error("offline"));
+    render(<VoiceScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Use Ryan/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't save that");
   });
 
   it("the switch turns read-aloud off", async () => {
@@ -115,6 +126,9 @@ describe("VoiceScreen", () => {
     });
     await waitFor(() => expect(play).toHaveBeenCalled());
     expect(screen.getByRole("button", { name: "Stop Ryan" })).toBeInTheDocument();
+    tts.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Stop Ryan" }));
+    expect(tts).not.toHaveBeenCalled();
     unmount();
   });
 

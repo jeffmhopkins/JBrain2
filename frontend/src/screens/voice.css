@@ -54,13 +54,13 @@
   display: grid;
   place-items: center;
   flex: none;
-  font-size: 22px;
+  font-size: var(--fs-title);
   font-weight: 600;
 }
 .vo-avatar.sm {
   width: 40px;
   height: 40px;
-  font-size: 16px;
+  font-size: var(--fs-body);
 }
 .vo-avatar.steel {
   background: var(--steel-tint);
@@ -211,10 +211,10 @@
 }
 .vo-pbtn {
   position: absolute;
-  top: 12px;
-  right: 10px;
-  width: 40px;
-  height: 40px;
+  top: 10px;
+  right: 8px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
   border: 0;
   background: var(--surface-2);

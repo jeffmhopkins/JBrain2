@@ -50,6 +50,12 @@ const WAVE = Array.from(
   (_, i) => 5 + Math.round(18 * Math.abs(Math.sin(i * 0.9 + 2))),
 );
 
+/** A voice's own name: "Ryan" of "Ryan · GPU", "Narrator" of the blend "Kokoro · Narrator". */
+function shortName(id: string): string {
+  const parts = voiceLabel(id).split(" · ");
+  return (parts[0] === "Kokoro" ? parts[parts.length - 1] : parts[0]) ?? id;
+}
+
 interface Card {
   /** The voice id read-aloud saves (the GPU id for Qwen3; the chip is applied on use). */
   id: string;
@@ -99,6 +105,12 @@ export function VoiceScreen({ record }: { record?: StartLine } = {}): ReactNode 
       });
   }
 
+  // Each pushed page has its own player: the card's sample stops before one opens.
+  function openPage(p: "sound" | "mine") {
+    stop();
+    setPage(p);
+  }
+
   function changed() {
     loadClones();
     v.loadVoices();
@@ -116,17 +128,25 @@ export function VoiceScreen({ record }: { record?: StartLine } = {}): ReactNode 
   // Each voice reads the same line with the owner's speed and effects, so a tap here is what
   // read-aloud will sound like.
   function play(id: string) {
-    if (playing === id) {
+    const key = isQwenVoice(id) ? onChip(id, false) : id;
+    if (playing === key) {
       stop();
       return;
     }
     stop();
     setError("");
     const seq = playSeq.current;
-    setPlaying(id);
+    setPlaying(key);
     const fx = { pitch: v.pitch ?? 0, chorus: v.chorus ?? false, robot: v.robot ?? false };
     api
-      .brainTts(id, SAMPLE_TEXT, undefined, v.speed ?? 1, undefined, fx)
+      .brainTts(
+        isQwenVoice(id) ? onChip(id, npu) : id,
+        SAMPLE_TEXT,
+        undefined,
+        v.speed ?? 1,
+        undefined,
+        fx,
+      )
       .then((blob) => {
         if (seq !== playSeq.current) return;
         const u = URL.createObjectURL(blob);
@@ -182,12 +202,12 @@ export function VoiceScreen({ record }: { record?: StartLine } = {}): ReactNode 
   // The built-ins of the engine in use; Kokoro's when the phone's own voice reads.
   const builtIns: Card[] = (qwen ? v.qwenVoices : v.kokoroVoices)
     .filter((id) => !isCloneVoice(id) && !isNpuVoice(id))
-    .map((id) => ({ id, name: voiceLabel(id).split(" · ")[0] ?? id, clone: false }));
+    .map((id) => ({ id, name: shortName(id), clone: false }));
 
   const native = v.model === "native";
   const currentName = native
     ? "Phone voice"
-    : (cloneOf(current)?.name ?? (current ? (voiceLabel(current).split(" · ")[0] ?? "") : "…"));
+    : (cloneOf(current)?.name ?? (current ? shortName(current) : "…"));
   const currentSub = native
     ? "This phone's own voice. Pick a voice below to read on the box."
     : qwen
@@ -195,7 +215,8 @@ export function VoiceScreen({ record }: { record?: StartLine } = {}): ReactNode 
       : v.model === "kokoro"
         ? "Kokoro"
         : "";
-  const canAdd = clonesReady() || mine.length > 0;
+  const canAdd = clonesReady();
+  const showMine = canAdd || mine.length > 0;
   const effects = [v.chorus && "chorus", v.robot && "robot"].filter(Boolean).join(" + ");
   const soundSummary = [
     `${(v.speed ?? 1).toFixed(2)}×`,
@@ -237,7 +258,7 @@ export function VoiceScreen({ record }: { record?: StartLine } = {}): ReactNode 
     );
   };
 
-  const heroPlaying = playing !== null && playing === current;
+  const heroPlaying = playing !== null && playing === gpuCurrent;
   return (
     <div className="vo">
       <section className="vo-card vo-hero" aria-label="Reading to you">
@@ -283,18 +304,23 @@ export function VoiceScreen({ record }: { record?: StartLine } = {}): ReactNode 
           </span>
         </button>
       </section>
-      {error && (
+      {(error || v.syncError) && (
         <p className="settings-meta settings-error" role="alert">
-          {error}
+          {v.syncError ?? error}
         </p>
       )}
 
-      {canAdd && (
+      {showMine && (
         <>
           <div className="vo-sec">
             <span className="vo-lab">Your voices</span>
             {mine.length > 0 && (
-              <button type="button" className="vo-link" onClick={() => setPage("mine")}>
+              <button
+                type="button"
+                className="vo-link"
+                aria-label="Edit your voices"
+                onClick={() => openPage("mine")}
+              >
                 Edit
               </button>
             )}
@@ -308,6 +334,10 @@ export function VoiceScreen({ record }: { record?: StartLine } = {}): ReactNode 
           ) : (
             <div className="vo-rail">{mine.map(card)}</div>
           )}
+        </>
+      )}
+      {canAdd && (
+        <>
           <div className="vo-sec">
             <span className="vo-lab">Add a voice</span>
           </div>
@@ -350,7 +380,7 @@ export function VoiceScreen({ record }: { record?: StartLine } = {}): ReactNode 
         <p className="sl-hint">No voices on the box right now, so the phone's own voice reads.</p>
       )}
 
-      <button type="button" className="vo-card vo-row" onClick={() => setPage("sound")}>
+      <button type="button" className="vo-card vo-row" onClick={() => openPage("sound")}>
         <SlidersIcon size={20} />
         <span className="vo-row-t">
           <span>How it sounds</span>
