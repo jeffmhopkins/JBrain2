@@ -68,6 +68,11 @@ def user_text(inp: LeftoversInput) -> str:
         )
     if inp.note_text:
         parts.append(f"What the owner said they had:\n<note>\n{inp.note_text}\n</note>")
+    if inp.after_note:
+        parts.append(
+            "What the owner said, after eating, about what they ate or left. Where it and the"
+            f" after photo disagree, go by what they said:\n<after>\n{inp.after_note}\n</after>"
+        )
     listed = "\n".join(
         f"{n}. {line.name}: {line.grams:g} g served, {line.kcal:g} kcal"
         for n, line in enumerate(inp.lines, start=1)

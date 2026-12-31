@@ -16114,15 +16114,28 @@ export const api = {
     return (await response.json()) as Meal;
   },
 
-  /** The plate after eating, when the owner didn't finish it: the box works out what was left
-   *  and counts each line as eaten. Replaces an earlier after photo; 409 until counted. */
-  async foodAddAfterPhoto(id: string, photo: Blob): Promise<Meal> {
+  /** The plate after eating, when the owner didn't finish it, and optionally what they say they
+   *  ate or left: the box works out what was left and counts each line as eaten. Replaces an
+   *  earlier after photo; 409 until counted. */
+  async foodAddAfterPhoto(id: string, photo: Blob, note?: string): Promise<Meal> {
     const form = new FormData();
+    // What the owner ate or left, said beside the picture: the box reads both.
+    if (note?.trim()) form.append("note", note.trim());
     form.append("photo", photo, "after.jpg");
     const response = await request(`/api/food/meals/${encodeURIComponent(id)}/after`, {
       method: "POST",
       body: form,
     });
+    return (await response.json()) as Meal;
+  },
+
+  /** Correct a counted meal in words (F9b): the box recounts only what the correction is about
+   *  and keeps the meal's count until the new lines land. 409 until counted. */
+  async foodAdjustMeal(id: string, text: string): Promise<Meal> {
+    const response = await request(
+      `/api/food/meals/${encodeURIComponent(id)}/adjust`,
+      jsonInit("POST", { text }),
+    );
     return (await response.json()) as Meal;
   },
 

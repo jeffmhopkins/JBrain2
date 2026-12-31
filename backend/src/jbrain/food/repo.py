@@ -231,6 +231,10 @@ def meal_out(meal: FoodMeal, *, analysis: bool = True) -> MealOut:
         ),
         leftovers_status=meal.leftovers_status,  # type: ignore[arg-type]  # CHECK-constrained
         leftovers_note=meal.leftovers_note,
+        after_note=meal.after_note,
+        adjust_status=meal.adjust_status,  # type: ignore[arg-type]  # CHECK-constrained
+        adjust_text=meal.adjust_text,
+        adjust_note=meal.adjust_note,
     )
 
 
@@ -290,11 +294,16 @@ def _after_refusal(meal: FoodMeal) -> None:
         raise FoodConflict("the meal needs its count before an after photo")
 
 
+def _forget_adjust(meal: FoodMeal) -> None:
+    meal.adjust_status = meal.adjust_text = meal.adjust_note = None
+
+
 def _release(meal: FoodMeal) -> None:
     """The meal without its after photo: every line as served, nothing left over."""
     meal.after_photo_attachment_id = None
     meal.leftovers_status = None
     meal.leftovers_note = None
+    meal.after_note = None
     for item in meal.items:
         _unscale(item)
     _retotal(meal)
@@ -433,6 +442,34 @@ class LeftoversInput:
     lines: list[LeftoversLine]
     # The meal's `estimate_run` as read: a recount since replaced the lines this judged.
     run: int = 0
+    # What the owner said they ate or left, sent with the after photo.
+    after_note: str | None = None
+
+
+@dataclass(frozen=True)
+class AdjustLine:
+    item_id: str
+    name: str
+    # As plated, like `LeftoversLine`: the recount is of the meal as served, and a meal with
+    # an after photo is judged against the new lines again.
+    served: Line
+    source: str
+
+
+@dataclass(frozen=True)
+class AdjustInput:
+    """What the adjust pass needs, read in one short transaction like `EstimateInput`."""
+
+    meal_id: str
+    # The owner's correction, as read: a newer one since makes this pass's answer stale.
+    text: str
+    note_text: str | None
+    eaten_at: datetime
+    tz_offset_minutes: int
+    photos: list[tuple[str, str]]
+    lines: list[AdjustLine]
+    usuals: list[UsualRef]
+    run: int = 0
 
 
 async def _usual_by_name(session: AsyncSession, name: str, domain: str) -> FoodUsual | None:
@@ -446,6 +483,61 @@ async def _usual_by_name(session: AsyncSession, name: str, domain: str) -> FoodU
             )
         )
     ).scalar_one_or_none()
+
+
+async def _meal_photos(session: AsyncSession, meal: FoodMeal) -> list[tuple[str, str]]:
+    """Each of the meal's own pictures' (sha256, media type), the first first."""
+    ids = [uuid.UUID(i) for i in _photo_ids(meal)][:MAX_MEAL_PHOTOS]
+    found = (
+        (await session.execute(select(Attachment).where(Attachment.id.in_(ids)))).scalars().all()
+    )
+    by_id = {a.id: a for a in found}
+    return [(by_id[i].sha256, by_id[i].media_type) for i in ids if i in by_id]
+
+
+async def _usuals_for(session: AsyncSession, meal: FoodMeal) -> list[UsualRef]:
+    if meal.domain_code != USUALS_DOMAIN:
+        return []
+    rows = (
+        await session.execute(
+            select(FoodUsual).where(FoodUsual.domain_code == USUALS_DOMAIN).order_by(FoodUsual.name)
+        )
+    ).scalars()
+    return [usual_ref(u) for u in rows]
+
+
+async def _note_alive(session: AsyncSession, meal: FoodMeal) -> bool:
+    note = (
+        await session.execute(select(Note).where(Note.id == meal.source_note_id))
+    ).scalar_one_or_none()
+    return note is not None and note.deleted_at is None
+
+
+def _adjust_refusal(meal: FoodMeal) -> None:
+    """Only a counted meal has lines to adjust, and only one in the tracker's domain can be
+    seen by the narrowed job."""
+    if meal.domain_code != USUALS_DOMAIN:
+        raise FoodConflict("only a meal in the food log can be adjusted")
+    if meal.status != "ready" or not meal.items:
+        raise FoodConflict("the meal needs its count before it can be adjusted")
+
+
+def _draft_item(meal: FoodMeal, draft: ItemDraft, position: int, source: str) -> FoodItem:
+    return FoodItem(
+        position=position,
+        name=draft.name,
+        grams=draft.grams,
+        kcal=draft.kcal,
+        protein_g=draft.protein_g,
+        carbs_g=draft.carbs_g,
+        fat_g=draft.fat_g,
+        source=source,
+        usual_id=uuid.UUID(draft.usual_id) if draft.usual_id else None,
+        ref_source=draft.ref_source,
+        ref_id=draft.ref_id,
+        ref_name=draft.ref_name,
+        domain_code=meal.domain_code,
+    )
 
 
 class _Unset:
@@ -711,6 +803,9 @@ class FoodRepo:
                 meal.status = "estimating"
                 meal.analysis = ""
                 meal.estimate_run += 1
+                # Counted afresh from the words: a correction of the old lines is moot, and
+                # its pass, finding the meal estimating, writes nothing.
+                _forget_adjust(meal)
             return meal_out(meal), recount
 
     async def retime_meal(
@@ -748,33 +843,14 @@ class FoodRepo:
             ).scalar_one_or_none()
             if note is None or note.deleted_at is not None:
                 return None
-            ids = [uuid.UUID(i) for i in _photo_ids(meal)][:MAX_MEAL_PHOTOS]
-            found = (
-                (await session.execute(select(Attachment).where(Attachment.id.in_(ids))))
-                .scalars()
-                .all()
-            )
-            by_id = {a.id: a for a in found}
-            photos = [(by_id[i].sha256, by_id[i].media_type) for i in ids if i in by_id]
-            usuals = (
-                (
-                    await session.execute(
-                        select(FoodUsual)
-                        .where(FoodUsual.domain_code == USUALS_DOMAIN)
-                        .order_by(FoodUsual.name)
-                    )
-                ).scalars()
-                if meal.domain_code == USUALS_DOMAIN
-                else []
-            )
             return EstimateInput(
                 meal_id=str(meal.id),
                 domain=meal.domain_code,
                 note_text=meal.note_text,
                 eaten_at=meal.eaten_at,
                 tz_offset_minutes=meal.tz_offset_minutes,
-                photos=photos,
-                usuals=[usual_ref(u) for u in usuals],
+                photos=await _meal_photos(session, meal),
+                usuals=await _usuals_for(session, meal),
                 run=meal.estimate_run,
             )
 
@@ -826,6 +902,7 @@ class FoodRepo:
                 )
             meal.status = "ready"
             meal.model = model
+            _forget_adjust(meal)
             if analysis is not None:
                 meal.analysis = _clean(analysis)
             if meal.after_photo_attachment_id is not None:
@@ -853,6 +930,7 @@ class FoodRepo:
         filename: str,
         media_type: str,
         size_bytes: int,
+        note: str | None = None,
     ) -> MealOut | None:
         """Hang a stored picture on the meal's note as its after photo and start the leftovers
         pass, unlinking the after photo it replaces. One transaction: a picture that is on the
@@ -876,6 +954,7 @@ class FoodRepo:
             await session.flush()
             old = meal.after_photo_attachment_id
             meal.after_photo_attachment_id = attachment.id
+            meal.after_note = note
             meal.leftovers_status = "estimating"
             meal.leftovers_note = None
             meal.updated_at = datetime.now(UTC)
@@ -951,6 +1030,7 @@ class FoodRepo:
             return LeftoversInput(
                 meal_id=str(meal.id),
                 note_text=meal.note_text,
+                after_note=meal.after_note,
                 before=[(by_id[i].sha256, by_id[i].media_type) for i in ids if i in by_id],
                 after=(after.sha256, after.media_type),
                 after_id=str(after_id),
@@ -1026,6 +1106,110 @@ class FoodRepo:
             meal.leftovers_status = "estimating"
             meal.updated_at = datetime.now(UTC)
             return meal_out(meal)
+
+    async def start_adjust(self, ctx: SessionContext, meal_id: str, text: str) -> MealOut | None:
+        """The owner's correction of a counted meal in words: the adjust pass recounts its
+        lines from it. A newer correction replaces one still running, whose answer is then
+        dropped. The meal keeps its count, on the day if logged, until the new lines land."""
+        async with scoped_session(self._maker, ctx) as session:
+            meal = await self._meal(session, meal_id, lock=True)
+            if meal is None:
+                return None
+            _adjust_refusal(meal)
+            meal.adjust_text = text
+            meal.adjust_status = "estimating"
+            meal.adjust_note = None
+            meal.updated_at = datetime.now(UTC)
+            return meal_out(meal)
+
+    async def _awaiting_adjust(
+        self, session: AsyncSession, meal_id: str, text: str | None = None, run: int | None = None
+    ) -> FoodMeal | None:
+        """The meal, row-locked, while this correction's pass is still wanted: a newer
+        correction (`text`), a recount since (`run`), or a duplicate job finds it otherwise."""
+        meal = await self._meal(session, meal_id, lock=True)
+        if meal is None or meal.adjust_status != "estimating" or meal.status != "ready":
+            return None
+        if text is not None and meal.adjust_text != text:
+            return None
+        if run is not None and meal.estimate_run != run:
+            return None
+        return meal
+
+    async def adjust_input(self, ctx: SessionContext, meal_id: str) -> AdjustInput | None:
+        async with scoped_session(self._maker, ctx) as session:
+            meal = await self._awaiting_adjust(session, meal_id)
+            if meal is None or not meal.items or not meal.adjust_text:
+                return None
+            if not await _note_alive(session, meal):
+                return None
+            return AdjustInput(
+                meal_id=str(meal.id),
+                text=meal.adjust_text,
+                note_text=meal.note_text,
+                eaten_at=meal.eaten_at,
+                tz_offset_minutes=meal.tz_offset_minutes,
+                photos=await _meal_photos(session, meal),
+                lines=[
+                    AdjustLine(item_id=str(i.id), name=i.name, served=_served(i), source=i.source)
+                    for i in meal.items
+                ],
+                usuals=await _usuals_for(session, meal),
+                run=meal.estimate_run,
+            )
+
+    async def apply_adjust(
+        self,
+        ctx: SessionContext,
+        inp: AdjustInput,
+        drafts: Sequence[tuple[int | None, ItemDraft]],
+        note: str | None,
+    ) -> MealOut | None:
+        """The meal's lines as the correction left them. Each draft names the line it stands
+        for (0-based, into `inp.lines`) or None for a new food. A line handed back unchanged
+        keeps its own row, with the owner's fixes, its source and any leftovers on it; one the
+        owner weighed keeps saying so while its weight stands. A line left out is gone. The
+        meal's `estimate_run` moves on, so a leftovers pass over the old lines writes nothing,
+        and one with an after photo is judged again against the new lines."""
+        async with scoped_session(self._maker, ctx) as session:
+            meal = await self._awaiting_adjust(session, inp.meal_id, inp.text, inp.run)
+            if meal is None:
+                return None
+            by_id = {str(i.id): i for i in meal.items}
+            kept: set[str] = set()
+            rows: list[FoodItem] = []
+            for position, (place, draft) in enumerate(drafts):
+                was = inp.lines[place] if place is not None else None
+                old = by_id.get(was.item_id) if was is not None else None
+                if was is not None and old is not None and was.item_id not in kept:
+                    same_food = draft.name.strip().lower() == was.name.strip().lower()
+                    same_weight = abs(draft.grams - was.served.grams) < 0.5
+                    if same_food and same_weight:
+                        kept.add(was.item_id)
+                        old.position = position
+                        rows.append(old)
+                        continue
+                    source = "owner" if was.source == "owner" and same_weight else draft.source
+                    rows.append(_draft_item(meal, draft, position, source))
+                    continue
+                rows.append(_draft_item(meal, draft, position, draft.source))
+            meal.items[:] = rows
+            meal.estimate_run += 1
+            meal.adjust_status = "ready"
+            meal.adjust_note = note
+            if meal.after_photo_attachment_id is not None:
+                meal.leftovers_status = "estimating"
+                meal.leftovers_note = None
+            _retotal(meal)
+            await session.flush()
+            return meal_out(meal)
+
+    async def fail_adjust(self, ctx: SessionContext, inp: AdjustInput) -> None:
+        async with scoped_session(self._maker, ctx) as session:
+            meal = await self._awaiting_adjust(session, inp.meal_id, inp.text, inp.run)
+            if meal is not None:
+                meal.adjust_status = "failed"
+                meal.updated_at = datetime.now(UTC)
 
     async def _item(self, session: AsyncSession, item_id: str) -> FoodItem | None:
         iid = _uuid(item_id)

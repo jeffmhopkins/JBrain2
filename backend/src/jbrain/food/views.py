@@ -114,6 +114,13 @@ class MealOut(BaseModel):
     after_photo_attachment_id: str | None = None
     leftovers_status: LeftoversStatus | None = None
     leftovers_note: str | None = None
+    # What the owner said they ate or left, sent with the after photo.
+    after_note: str | None = None
+    # The owner's correction in words of a counted meal (F9b), the recount from it, and what
+    # that changed: None when never adjusted.
+    adjust_status: LeftoversStatus | None = None
+    adjust_text: str | None = None
+    adjust_note: str | None = None
 
 
 class WeightOut(BaseModel):

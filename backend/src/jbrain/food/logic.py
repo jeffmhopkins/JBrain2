@@ -277,3 +277,42 @@ def parse_leftovers(parsed: object, count: int) -> tuple[dict[int, float], str |
     if isinstance(summary, str) and summary.strip():
         note = " ".join(summary.split())[:MAX_LEFTOVERS_NOTE]
     return shares, note
+
+
+MAX_ADJUST_NOTE = 600
+
+
+def parse_adjust(
+    parsed: object, count: int, usuals: Sequence[UsualRef]
+) -> tuple[list[tuple[int | None, ItemDraft]], str | None] | None:
+    """The adjust answer as the meal's new lines, each with the 0-based place of the line it
+    stands for (None for a new food), and the model's sentence; None for an answer with no
+    lines at all, which is a failed pass: a correction never empties a counted meal. Each line
+    is clamped and snapped to a usual as an estimate's is; a place out of range is a new food."""
+    if not isinstance(parsed, Mapping) or not isinstance(parsed.get("items"), list):
+        return None
+    out: list[tuple[int | None, ItemDraft]] = []
+    for row in parsed["items"]:
+        if not isinstance(row, Mapping):
+            continue
+        drafts = parse_estimate({"items": [dict(row)]}, usuals)
+        if not drafts:
+            continue
+        number = row.get("line")
+        place: int | None = None
+        if (
+            not isinstance(number, bool)
+            and isinstance(number, int | float)
+            and math.isfinite(number)
+            and number == int(number)
+            and 1 <= int(number) <= count
+        ):
+            place = int(number) - 1
+        out.append((place, drafts[0]))
+    if not out:
+        return None
+    summary = parsed.get("summary")
+    note = None
+    if isinstance(summary, str) and summary.strip():
+        note = " ".join(summary.split())[:MAX_ADJUST_NOTE]
+    return out, note

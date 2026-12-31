@@ -48,6 +48,7 @@ from jbrain.external.research_corpus import (
     TITLE_RESEARCH_REPORT_SPEC,
 )
 from jbrain.food import refs as food_refs
+from jbrain.food.adjust import FOOD_ADJUST_SPEC, FoodAdjuster
 from jbrain.food.analyze import searxng_search
 from jbrain.food.estimate import FOOD_ESTIMATE_SPEC, FoodEstimator
 from jbrain.food.leftovers import FOOD_LEFTOVERS_SPEC, FoodLeftovers
@@ -129,6 +130,7 @@ _JOB_ABOUT: dict[str, tuple[str, str]] = {
     "emr_parse": ("Medical records", "Reading medical records"),
     "food_estimate": ("JHealth", "Estimating a meal"),
     "food_leftovers": ("JHealth", "Working out what was left of a meal"),
+    "food_adjust": ("JHealth", "Adjusting a meal from your correction"),
     "title_research_report": ("Research report", "Titling a report"),
     "triage_inbox": ("Inbox triage", "Sorting the inbox"),
     "entity_hygiene": ("Entity cleanup", "Tidying entities"),
@@ -1072,6 +1074,8 @@ async def run() -> None:
         ).estimate,
         # What was left of a counted meal, from the photo the owner took after it.
         "food_leftovers": FoodLeftovers(maker, blobs, router).run,
+        # A counted meal recounted from the owner's correction in words.
+        "food_adjust": FoodAdjuster(maker, blobs, router).run,
         # The card scan (docs/plans/CARD_VALUES_PLAN.md), enqueued by /api/cards narrowed to
         # general: read and price every card in a stack's video or photos.
         "card_scan": CardScanJob(
@@ -1207,6 +1211,7 @@ async def run() -> None:
             EMR_PARSE_SPEC,
             FOOD_ESTIMATE_SPEC,
             FOOD_LEFTOVERS_SPEC,
+            FOOD_ADJUST_SPEC,
             CARD_SCAN_SPEC,
             GRAPH_REBUILD_SPEC,
             NOTE_CONVERSE_SPEC,
