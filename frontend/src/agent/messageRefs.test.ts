@@ -9,8 +9,10 @@ import {
   plain,
   refTarget,
   refsIn,
+  refsOf,
   shownRefs,
   steadyLinks,
+  wordedRefs,
 } from "./messageRefs";
 
 describe("messageRefs", () => {
@@ -72,6 +74,74 @@ describe("messageRefs", () => {
     ).toBe(
       "(Correcting my earlier message: “Monday”)\n(Quoting your earlier message: “the vet”)\nTuesday",
     );
+  });
+
+  it("reads a note's worded references back as hooks over what the owner wrote", () => {
+    const text = midTurnText("Tuesday", [
+      { kind: "fix", role: "user", text: "Monday" },
+      { kind: "quote", role: "assistant", text: "the vet" },
+    ]);
+    expect(wordedRefs(text)).toEqual({
+      refs: [
+        { kind: "fix", role: "user", seq: null, at: null, excerpt: "Monday" },
+        { kind: "quote", role: "assistant", seq: null, at: null, excerpt: "the vet" },
+      ],
+      body: "Tuesday",
+    });
+    expect(wordedRefs("(Quoting my earlier message: “a “b” c”)\nok").refs[0]).toMatchObject({
+      kind: "quote",
+      role: "user",
+      excerpt: "a “b” c",
+    });
+    // Only a leading run counts: the same words further down are his own.
+    expect(wordedRefs("hi\n(Correcting my earlier message: “x”)")).toEqual({
+      refs: [],
+      body: "hi\n(Correcting my earlier message: “x”)",
+    });
+    expect(refsOf({ role: "assistant", text })).toEqual({ refs: [], body: text });
+    expect(refsOf({ role: "user", text }).body).toBe("Tuesday");
+  });
+
+  it("links a mid-turn correction to the message it fixes, and back", () => {
+    const sentAt = Date.parse("2026-12-31T13:30:00Z");
+    const ms = [
+      { role: "user", text: "She be the widget for this", seq: 1 },
+      {
+        role: "assistant",
+        text: "",
+        notes: [
+          {
+            id: "n1",
+            text: midTurnText("Show me the widget for this", [
+              { kind: "fix", role: "user", text: "She be the widget for this" },
+            ]),
+            sentAt,
+          },
+          { id: "n2", text: "plain", sentAt },
+          { id: "n3", text: "(Correcting my earlier message: “x”)", sentAt, relay: {} },
+        ],
+      },
+    ];
+    const links = messageLinks(ms);
+    expect(links.notes[1]).toEqual({ n1: [0] });
+    expect(links.backs[0]).toEqual([{ from: 1, kind: "fix", at: "2026-12-31T13:30:00.000Z" }]);
+    const again = steadyLinks(links, messageLinks(ms));
+    expect(again.notes[1]).toBe(links.notes[1]);
+    const moved = steadyLinks(
+      links,
+      messageLinks([ms[0] as (typeof ms)[0], ms[0] as (typeof ms)[0], ms[1] as (typeof ms)[1]]),
+    );
+    expect(moved.notes[2]).toEqual({ n1: [1] });
+  });
+
+  it("hooks a late note's worded correction on the message it became", () => {
+    const links = messageLinks([
+      { role: "user", text: "Monday", seq: 1 },
+      { role: "assistant", text: "ok" },
+      { role: "user", text: "(Correcting my earlier message: “Monday”)\nTuesday" },
+    ]);
+    expect(links.targets[2]).toEqual([0]);
+    expect(links.backs[0]).toEqual([{ from: 2, kind: "fix", at: undefined }]);
   });
 
   it("says how long ago, briefly", () => {
