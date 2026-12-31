@@ -1348,7 +1348,17 @@ describe("GrowbotScreen a persona's page", () => {
       UP,
       pageRoutes((path, init) => {
         if (path === "/api/brain/voices") {
-          return json({ voices: ["kokoro-af_heart", "kokoro-am_puck", "kokoro-bm_fable"] });
+          return json({
+            voices: [
+              "kokoro-af_heart",
+              "kokoro-am_puck",
+              "kokoro-bm_fable",
+              "qwen3-ryan",
+              "qwen3-clone-1b673002-6f1f-4ab4-89e0-fef617c7f5f6",
+            ],
+            names: { "qwen3-clone-1b673002-6f1f-4ab4-89e0-fef617c7f5f6": "Grandpa" },
+            clones: true,
+          });
         }
         if (path.startsWith("/api/brain/tts?")) return new Response(new Blob(["RIFF"]));
         if (path === `/api/growbot/personas/${SPROUT}` && init?.method === "PATCH") {
@@ -1364,6 +1374,9 @@ describe("GrowbotScreen a persona's page", () => {
     await waitFor(() => expect(box.disabled).toBe(false));
     expect(box.value).toBe("");
     expect(within(box).getByRole("option", { name: "Puck · American M" })).toBeTruthy();
+    // Qwen3's speakers and the owner's own voices too: the box speaks a line in any of them.
+    expect(within(box).getByRole("option", { name: /^Ryan/ })).toBeTruthy();
+    expect(within(box).getByRole("option", { name: "Grandpa · GPU" })).toBeTruthy();
 
     // Play says the sample in the voice shown; the box's default is Heart.
     fireEvent.click(screen.getByRole("button", { name: "Play" }));

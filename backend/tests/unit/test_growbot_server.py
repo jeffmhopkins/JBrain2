@@ -74,6 +74,8 @@ class _Fake(BaseHTTPRequestHandler):
     stt_status = 200
     root_cert: bytes = b"-----BEGIN CERTIFICATE-----\nAAA\n-----END CERTIFICATE-----\n"
     tts_status = 200
+    # The api's line in the owner's own voice: (status, body) for POST /internal/growbot/tts/clone.
+    clone_reply: tuple[int, bytes] = (200, b"RIFFclone")
     # The owner's pronunciation list: (status, body) for GET /internal/growbot/pronunciation.
     lexicon_reply: tuple[int, bytes] = (404, b"{}")
     llm_status = 200
@@ -264,6 +266,9 @@ class _Fake(BaseHTTPRequestHandler):
                 default = (200, {"n": 1, "text": "- (2026-11-03) the furnace filter is 16x25"})
             status, reply = _Fake.soul.get(self.path, default)
             self._reply(status, json.dumps(reply).encode())
+        elif self.path == "/internal/growbot/tts/clone":
+            status, out = _Fake.clone_reply if authed else (401, b"{}")
+            self._reply(status, out, "audio/wav" if status == 200 else "application/json")
         elif self.path == "/internal/growbot/robot/verify":
             ok = authed and json.loads(body) == {"code": "gb-abc123", "key": "right-key"}
             self._reply(200 if ok else 401, json.dumps({"ok": ok}).encode())
@@ -399,6 +404,7 @@ def fake() -> Iterator[str]:
     _Fake.voiceturns_reply = (404, b"{}")
     _Fake.match_replies = []
     _Fake.tts_status = 200
+    _Fake.clone_reply = (200, b"RIFFclone")
     _Fake.lexicon_reply = (404, b"{}")
     _Fake.llm_status = 200
     _Fake.llm_sleep = 0.0
@@ -2040,6 +2046,143 @@ def test_fish_tts_speaks_through_kokoro(run: _Running) -> None:
         )
         assert "voice" not in query
         assert query["speed"] == ["2.000"] and query["pitch"] == ["-2.000"]
+
+
+_CLONE = "qwen3-clone-1b673002-6f1f-4ab4-89e0-fef617c7f5f6"
+
+
+def _as_persona(run: _Running) -> dict[str, str]:
+    return {"Cookie": f"gb_session={run.app.sessions.mint(persona=_PERSONA, phone=_PHONE)}"}
+
+
+def _tts_asks() -> list[dict[str, list[str]]]:
+    return [
+        urllib.parse.parse_qs(s["path"].partition("?")[2])
+        for s in list(_Fake.seen)
+        if s["path"].startswith("/tts?")
+    ]
+
+
+def test_fish_tts_speaks_a_qwen3_speaker_through_tts_stt(run: _Running) -> None:
+    for voice in ("qwen3-ryan", "qwen3-npu-uncle_fu"):
+        body = json.dumps({"text": "hello there", "voice": voice}).encode()
+        resp = run.request("POST", "/api/fish-tts", body)
+        assert resp.status == 200
+        assert urllib.parse.parse_qs(resp.read()[4:].decode())["voice"] == [voice]
+    rows = _logged("tts", 2)
+    assert [r["model"] for r in rows] == ["qwen3", "qwen3"]
+
+
+def test_fish_tts_speaks_the_owners_own_voice_through_the_api(run: _Running) -> None:
+    """The recording stays with the api: the sidecar names the persona and phone it signed."""
+    body = json.dumps({"text": "Hi.", "voice": _CLONE, "cont": 1}).encode()
+    resp = run.request("POST", "/api/fish-tts", body, _as_persona(run))
+    assert resp.status == 200 and resp.read() == b"RIFFclone"
+    (call,) = [s for s in _Fake.seen if s["path"] == "/internal/growbot/tts/clone"]
+    assert call["auth"] == f"Bearer {_TOKEN}"
+    sent = json.loads(call["body"])
+    assert sent == {
+        "persona": _PERSONA,
+        "phone": _PHONE,
+        "voice": _CLONE,
+        "text": "Hi.",
+        "lead": 320,
+    }
+    assert not _tts_asks()
+    (row,) = _logged("tts")
+    assert row["model"] == "qwen3-clone" and row["detail"]["voice"] == _CLONE
+
+
+@pytest.mark.parametrize("status", [404, 409, 503])
+def test_a_clone_the_api_wont_speak_is_the_boxs_default_voice(run: _Running, status: int) -> None:
+    """Three failed lines and upstream's page gives up on the voice, so the creature still
+    speaks, in the box's default voice."""
+    _Fake.clone_reply = (status, b'{"detail":"no"}')
+    body = json.dumps({"text": "Hi.", "voice": _CLONE}).encode()
+    resp = run.request("POST", "/api/fish-tts", body, _as_persona(run))
+    assert resp.status == 200
+    assert "voice" not in urllib.parse.parse_qs(resp.read()[4:].decode())
+    (row,) = _logged("tts")
+    assert row["model"] == "kokoro" and row["detail"]["voice"] == ""
+
+
+def test_a_clone_without_a_persona_is_never_asked_for(run: _Running) -> None:
+    body = json.dumps({"text": "Hi.", "voice": _CLONE}).encode()
+    resp = run.request("POST", "/api/fish-tts", body)
+    assert resp.status == 200
+    assert "voice" not in urllib.parse.parse_qs(resp.read()[4:].decode())
+    assert not [s for s in _Fake.seen if s["path"] == "/internal/growbot/tts/clone"]
+
+
+def _warms() -> list[dict[str, Any]]:
+    return [
+        s
+        for s in list(_Fake.seen)
+        if (s["path"].startswith("/tts?") and "Hm." in urllib.parse.unquote_plus(s["path"]))
+        or (s["path"] == "/internal/growbot/tts/clone" and b'"Hm."' in s["body"])
+    ]
+
+
+def _wait_for(n: int, got: Callable[[], list[Any]]) -> list[Any]:
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline and len(got()) < n:
+        time.sleep(0.02)
+    return got()
+
+
+@pytest.mark.parametrize("voice", ["qwen3-ryan", _CLONE])
+def test_a_turns_start_warms_the_personas_qwen3_voice_once(run: _Running, voice: str) -> None:
+    """The model loads on a quiet voice's first line; a turn's start loads it instead, while
+    speech-to-text and the first sentence take their time. Within a few minutes of a line it
+    is loaded anyway, and another render would only take the GPU from the reply."""
+    cookie = _as_persona(run)
+    _Fake.soul = {"/internal/growbot/soul/state": (200, {"version": 3, "voice": voice})}
+    assert run.request("GET", "/api/box/persona/state", None, cookie).status == 200
+    run.request("POST", "/api/llm?target=openrouter", _chat("x"), cookie).read()
+    assert len(_wait_for(1, _warms)) == 1
+    _Fake.stt_reply = json.dumps({"text": "hi"}).encode()
+    body, ctype = _multipart({"model": "w"}, _wav(1.0))
+    run.request(
+        "POST", "/api/llm?target=groq-audio", body, {**cookie, "Content-Type": ctype}
+    ).read()
+    run.request("POST", "/api/llm?target=openrouter", _chat("x"), cookie).read()
+    time.sleep(0.2)
+    assert len(_warms()) == 1
+    # Quiet past the window, the next turn warms it again.
+    run.app._voice_used = {}
+    run.request("POST", "/api/llm?target=openrouter", _chat("x"), cookie).read()
+    assert len(_wait_for(2, _warms)) == 2
+
+
+def test_kokoro_and_a_g2_session_are_never_warmed(run: _Running) -> None:
+    cookie = _as_persona(run)
+    say = json.dumps({"text": "Hi.", "voice": "kokoro-bm_lewis"}).encode()
+    run.request("POST", "/api/fish-tts", say, cookie).read()
+    run.request("POST", "/api/llm?target=openrouter", _chat("x"), cookie).read()
+    say = json.dumps({"text": "Hi.", "voice": "qwen3-ryan"}).encode()
+    run.request("POST", "/api/fish-tts", say).read()
+    run.app._voice_used = {}
+    run.request("POST", "/api/llm?target=openrouter", _chat("x")).read()
+    time.sleep(0.2)
+    assert not _warms()
+
+
+def test_a_line_keeps_its_voice_warm(run: _Running) -> None:
+    cookie = _as_persona(run)
+    say = json.dumps({"text": "Hi.", "voice": "qwen3-ryan"}).encode()
+    run.request("POST", "/api/fish-tts", say, cookie).read()
+    run.request("POST", "/api/llm?target=openrouter", _chat("x"), cookie).read()
+    time.sleep(0.2)
+    assert not _warms()
+
+
+def test_qwen_engine_names_each_voices_model(gb: types.ModuleType) -> None:
+    assert gb.qwen_engine("qwen3-ryan") == "qwen3-tts"
+    assert gb.qwen_engine("qwen3-npu-ryan") == "qwen3-tts-npu"
+    assert gb.qwen_engine(_CLONE) == "qwen3-tts-base"
+    assert gb.qwen_engine(_CLONE.replace("qwen3-", "qwen3-npu-")) == "qwen3-tts-base-npu"
+    for other in ("", "kokoro-af_heart", "qwen3-Ryan", "qwen3-clone-x", "qwen3-ryan\n"):
+        assert gb.qwen_engine(other) is None
 
 
 @pytest.mark.parametrize(
