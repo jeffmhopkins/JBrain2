@@ -1222,6 +1222,11 @@ export const ATTACKABLE = new Set([
   "wither_skeleton", "piglin_brute",
 ]);
 const NEVER_ATTACK = /^(player|villager|villager_v2|wandering_trader)$/;
+// The listed mobs that hurt from up close, never from range.
+export const CLOSE_RANGE = new Set([
+  "zombie", "zombie_villager", "zombie_villager_v2", "husk", "drowned", "spider", "cave_spider",
+  "slime", "magma_cube", "silverfish", "endermite",
+]);
 
 /** Why the bot may not shear this entity, or null if it may. `e` is { typeId, nameTag,
  * tamed, sheared, baby }: a grown, unsheared sheep that no one named. */
@@ -1477,11 +1482,17 @@ const ESCAPING = new Set(["flee", "retreat"]);
  * fled. `underground`: rock overhead, where it fights with what it holds down to
  * LOW_HEALTH, as getting away down a tunnel one wide is no way out (trial 8, 2026-12-30:
  * a zombie followed it and killed it at y 29). */
-export const reflex = ({ hunger, hasFood, creeper, running, hurt, health, armed, underground, fightingCreeper, quiet = new Set() }) => {
+export const reflex = ({ hunger, hasFood, creeper, running, hurt, health, armed, melee, underground, fightingCreeper, quiet = new Set() }) => {
   // `quiet` holds the kinds that failed to start a moment ago: one failing never mutes another.
   if (creeper !== undefined && creeper <= CREEPER_NEAR && running !== "flee" && !fightingCreeper && !quiet.has("flee")) return "flee";
   // A fight that can't start right now still leaves getting away.
-  const fight = hurt?.ok && !quiet.has("defend") && (underground ? health >= LOW_HEALTH : armed && health >= DEFEND_HEALTH);
+  // A mob that fights up close is as fast as the bot and follows it: trial 9 (2026-12-31)
+  // "got away" from zombies six times running and died to them four times. So one is
+  // fought with what the bot holds, down to LOW_HEALTH; one that shoots is fought only
+  // armed and well, as before, or underground. Bare-handed (no weapon, pickaxe or shovel:
+  // `melee`) a zombie outlasts it, so on open ground it runs.
+  const close = CLOSE_RANGE.has(bare(hurt?.type ?? "")) && (melee ?? armed);
+  const fight = hurt?.ok && !quiet.has("defend") && (underground || close ? health >= LOW_HEALTH : armed && health >= DEFEND_HEALTH);
   const answer = fight ? "defend" : "retreat";
   if (
     !quiet.has(answer) && hurt && hurt.d <= DEFEND_NEAR && ATTACKABLE.has(bare(hurt.type)) && bare(hurt.type) !== "creeper" &&
