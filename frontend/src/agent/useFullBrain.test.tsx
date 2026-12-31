@@ -1767,6 +1767,31 @@ describe("useFullBrain — messaging jerv mid-turn", () => {
     expect(result.current.messages.some((m) => m.notes?.length)).toBe(false);
   });
 
+  it("sends an unread correction on with its words, leaving the composer's quotes", async () => {
+    const turn = heldTurn(null);
+    const sendOwnerNote = vi.fn(async () => ({ id: "n1", sentAt: 1000 }));
+    const d = deps({ chat: turn.chat, sendOwnerNote });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.active?.id).toBe("A"));
+    await act(async () => {
+      await result.current.send("She be the widget");
+    });
+    await waitFor(() => expect(result.current.canMessageMidTurn).toBe(true));
+    await act(async () => {
+      await result.current.correctLast("She be the widget", "Show me the widget");
+    });
+    await waitFor(() => expect(result.current.messages.at(-1)?.notes).toHaveLength(1));
+    act(() => result.current.addComposerRef({ kind: "quote", role: "assistant", text: "later" }));
+    await act(async () => turn.release());
+    await waitFor(() => expect(turn.bodies).toHaveLength(2));
+    const words = "(Correcting my earlier message: “She be the widget”)\nShow me the widget";
+    expect(turn.bodies[1]?.message).toBe(words);
+    // Its correction is in its words; the quote waits for the owner's own next message.
+    expect(turn.bodies[1]?.refs).toBeUndefined();
+    expect(result.current.messages.findLast((m) => m.role === "user")?.refs ?? []).toEqual([]);
+    expect(result.current.composerRefs).toHaveLength(1);
+  });
+
   it("hands unread words back to the box on Stop instead of starting a turn", async () => {
     const turn = heldTurn(null);
     const sendOwnerNote = vi.fn(async () => ({ id: "n1", sentAt: 1000 }));
@@ -2080,6 +2105,23 @@ describe("useFullBrain — the message menu", () => {
     await waitFor(() => expect(result.current.busy).toBe(false));
     expect(turn.bodies[1]?.refs).toBeUndefined();
     expect(result.current.composerRefs).toHaveLength(1);
+  });
+
+  it("keeps a late note's worded correction on it when it is edited", async () => {
+    const turn = answering();
+    const d = deps({ chat: turn.chat });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.active?.id).toBe("A"));
+    const lead = "(Correcting my earlier message: “Monday”)\n";
+    await act(async () => {
+      await result.current.send(`${lead}Tuesday`);
+    });
+    await waitFor(() => expect(result.current.busy).toBe(false));
+    await act(async () => {
+      await result.current.editLast("Wednesday");
+    });
+    await waitFor(() => expect(result.current.busy).toBe(false));
+    expect(turn.bodies[1]?.message).toBe(`${lead}Wednesday`);
   });
 
   it("drops one reference by its place and keeps the rest", async () => {

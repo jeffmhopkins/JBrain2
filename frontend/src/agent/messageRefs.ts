@@ -101,13 +101,22 @@ export function wordedRefs(text: string): { refs: MessageRef[]; body: string } {
 }
 
 /** A message's hooks: its own record when it has one, else any it carries as words (a
- * mid-turn note that reached jerv only after the turn ended went on as a message). */
+ * mid-turn note that reached jerv only after the turn ended went on as a message). The words
+ * never show either way: they are the model's copy of what the hooks say. */
 export function refsOf(m: { role: string; text: string; refs?: MessageRef[] }): {
   refs: MessageRef[];
   body: string;
 } {
-  if (m.refs?.length || m.role !== "user") return { refs: m.refs ?? [], body: m.text };
-  return wordedRefs(m.text);
+  if (m.role !== "user") return { refs: m.refs ?? [], body: m.text };
+  const worded = wordedRefs(m.text);
+  return m.refs?.length ? { refs: m.refs, body: worded.body } : worded;
+}
+
+/** The leading worded-reference lines of `text` (with their newline), so an edit of the words
+ * under them can put them back on: the box knows them only as words. */
+export function wordedLead(text: string): string {
+  const { refs, body } = wordedRefs(text);
+  return refs.length ? text.slice(0, text.length - body.length) : "";
 }
 
 /** "1m", "3h", "2d": how long ago a quoted message was written. */
@@ -146,6 +155,8 @@ export interface BackRef {
   from: number;
   kind: "quote" | "fix";
   at: string | null | undefined;
+  /** Set when the later message is a mid-turn note inside turn `from`: the jump goes to it. */
+  note?: string;
 }
 
 export type NoteTargets = Readonly<Record<string, readonly number[]>>;
@@ -192,6 +203,7 @@ export function messageLinks(
             from: i,
             kind: refs[k]?.kind ?? "quote",
             at: new Date(n.sentAt).toISOString(),
+            note: n.id,
           });
       });
     }
@@ -227,7 +239,11 @@ export function steadyLinks(prev: MessageLinks | null, next: MessageLinks): Mess
       same(prev.targets[i], t, (x, y) => x === y) ? prev.targets[i] : t,
     ),
     backs: next.backs.map((b, i) =>
-      same(prev.backs[i], b, (x, y) => x.from === y.from && x.kind === y.kind && x.at === y.at)
+      same(
+        prev.backs[i],
+        b,
+        (x, y) => x.from === y.from && x.kind === y.kind && x.at === y.at && x.note === y.note,
+      )
         ? prev.backs[i]
         : b,
     ),

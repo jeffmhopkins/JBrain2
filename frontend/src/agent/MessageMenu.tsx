@@ -437,7 +437,7 @@ export function Backlinks({
   edited = false,
 }: {
   links: readonly BackRef[];
-  onJump: (index: number) => void;
+  onJump: (index: number, note?: string) => void;
   /** Under the owner's own message: on his side, the hook mirrored to curve up into it. */
   mine?: boolean;
   /** That message was also edited: one line says both, not a second label stacked over it. */
@@ -449,7 +449,12 @@ export function Backlinks({
         const when = ago(b.at);
         return (
           // biome-ignore lint/suspicious/noArrayIndexKey: backlinks follow transcript order
-          <button key={i} type="button" className="msgref back" onClick={() => onJump(b.from)}>
+          <button
+            key={i}
+            type="button"
+            className="msgref back"
+            onClick={() => onJump(b.from, b.note)}
+          >
             <span className="msgref-hook" aria-hidden="true" />
             <span className="msgref-text">
               {edited && i === 0 ? "edited · " : ""}

@@ -12,6 +12,7 @@ import {
   refsOf,
   shownRefs,
   steadyLinks,
+  wordedLead,
   wordedRefs,
 } from "./messageRefs";
 
@@ -100,6 +101,11 @@ describe("messageRefs", () => {
     });
     expect(refsOf({ role: "assistant", text })).toEqual({ refs: [], body: text });
     expect(refsOf({ role: "user", text }).body).toBe("Tuesday");
+    // A message with its own record still hides the words: they repeat what its hooks say.
+    const own = [{ kind: "fix" as const, role: "user" as const, seq: 1, at: null, excerpt: "M" }];
+    expect(refsOf({ role: "user", text, refs: own })).toEqual({ refs: own, body: "Tuesday" });
+    expect(wordedLead(text)).toBe(text.slice(0, -"Tuesday".length));
+    expect(wordedLead("plain")).toBe("");
   });
 
   it("links a mid-turn correction to the message it fixes, and back", () => {
@@ -124,7 +130,9 @@ describe("messageRefs", () => {
     ];
     const links = messageLinks(ms);
     expect(links.notes[1]).toEqual({ n1: [0] });
-    expect(links.backs[0]).toEqual([{ from: 1, kind: "fix", at: "2026-12-31T13:30:00.000Z" }]);
+    expect(links.backs[0]).toEqual([
+      { from: 1, kind: "fix", at: "2026-12-31T13:30:00.000Z", note: "n1" },
+    ]);
     const again = steadyLinks(links, messageLinks(ms));
     expect(again.notes[1]).toBe(links.notes[1]);
     const moved = steadyLinks(

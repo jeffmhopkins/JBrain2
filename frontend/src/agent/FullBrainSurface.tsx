@@ -1078,7 +1078,7 @@ const TranscriptRow = memo(function TranscriptRow({
   noteTargets?: NoteTargets | undefined;
   /** The later messages that quote this one. */
   backs?: readonly BackRef[] | undefined;
-  onJump: (index: number) => void;
+  onJump: (index: number, note?: string) => void;
   /** The owner is editing this message in place: the editor stands where its bubble was. */
   editing?: EditingRow | null;
   message: TranscriptMessage;
@@ -1103,18 +1103,20 @@ const TranscriptRow = memo(function TranscriptRow({
   // the last piece is the turn as the rest of this code knows it.
   const refsHere = useMemo(() => ({ targets: refTargets, onJump }), [refTargets, onJump]);
   const parts = isHelperTurn ? [{ message: m, notes: m.notes ?? [] }] : splitAtNotes(m);
-  if (editing)
+  if (editing) {
+    const { refs, body } = refsOf(m);
     return (
       <>
-        {m.refs?.length ? <RefHooks refs={m.refs} targets={refTargets} onJump={onJump} /> : null}
+        {refs.length ? <RefHooks refs={refs} targets={refTargets} onJump={onJump} /> : null}
         <InlineEdit
-          initial={m.text}
+          initial={body}
           midTurn={editing.midTurn}
           onCancel={editing.onCancel}
           onSave={editing.onSave}
         />
       </>
     );
+  }
   return (
     <MsgIndexContext.Provider value={index}>
       <MsgRefsContext.Provider value={refsHere}>
@@ -1736,7 +1738,7 @@ function useMessageMenu(
   readAloud: Props["readAloud"],
 ): {
   links: MessageLinks;
-  jumpTo: (index: number) => void;
+  jumpTo: (index: number, note?: string) => void;
   editing: { index: number; row: EditingRow } | null;
   popover: ReactNode;
 } {
@@ -1766,8 +1768,10 @@ function useMessageMenu(
     return next;
   }, [on, fb.messages]);
   const jumpTo = useCallback(
-    (index: number) => {
-      const el = chat?.querySelector<HTMLElement>(`[data-msg="${index}"]`);
+    (index: number, note?: string) => {
+      const el =
+        (note && chat?.querySelector<HTMLElement>(`[data-note="${CSS.escape(note)}"]`)) ||
+        chat?.querySelector<HTMLElement>(`[data-msg="${index}"]`);
       if (!el) return;
       const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
       el.scrollIntoView({ block: "center", behavior: still ? "auto" : "smooth" });
@@ -1787,7 +1791,7 @@ function useMessageMenu(
             midTurn: fb.busy,
             onCancel: () => setEditIndex(null),
             onSave: (text: string) => {
-              const old = fb.messages[editIndex]?.text ?? "";
+              const old = refsOf(fb.messages[editIndex] ?? { role: "user", text: "" }).body;
               setEditIndex(null);
               // Words that could not go (a turn started meanwhile, the chat not loaded yet) come
               // down to the composer rather than vanish with the editor.
@@ -1817,13 +1821,17 @@ function useMessageMenu(
     const inPlace = rerun && i === lastUser && (!fb.busy || fb.canMessageMidTurn);
     // A Coder chat's sandbox keeps its own conversation: nothing in it can be quoted or edited.
     const coder = agent === "coder";
+    // What the owner wrote, without the worded refs a late note carries for the model. A ref
+    // with no seq yet is found on the box by the stored words, so it keeps them.
+    const words = refsOf(m).body;
+    const refText = m.seq !== undefined ? words : m.text;
     popover = (
       <MessageMenu
         open={menu}
         chat={chat}
         mine={mine}
         who={when ? `${name} · ${when}` : name}
-        text={m.text}
+        text={words}
         canEdit={mine && !fb.helperRunning && !coder}
         canQuote={!coder}
         reading={readAloud ? readAloud.playing === fb.turnKey(i) : null}
@@ -1835,7 +1843,7 @@ function useMessageMenu(
           fb.addComposerRef({
             kind: "quote",
             role: m.role,
-            text: m.text,
+            text: refText,
             ...(m.seq !== undefined ? { seq: m.seq } : {}),
             ...(m.at !== undefined ? { at: m.at } : {}),
           });
@@ -1853,11 +1861,11 @@ function useMessageMenu(
           fb.addComposerRef({
             kind: "fix",
             role: "user",
-            text: m.text,
+            text: refText,
             ...(m.seq !== undefined ? { seq: m.seq } : {}),
             ...(m.at !== undefined ? { at: m.at } : {}),
           });
-          fb.fillComposer(m.text);
+          fb.fillComposer(words);
           focusComposer();
         }}
         onSelect={() => {

@@ -11,7 +11,14 @@ import { isForeground } from "../visibility";
 import { type AskedQuestion, answerList, openAsk, openQuestions, ownerTurnText } from "./asked";
 import { type CardAnswer, type CardAnswerKind, storedCardAnswer } from "./cardAnswers";
 import { findHelper, helperBrief, helperTranscript } from "./helperChat";
-import { type ComposerRef, addRef, midTurnText, refsIn, shownRefs } from "./messageRefs";
+import {
+  type ComposerRef,
+  addRef,
+  midTurnText,
+  refsIn,
+  shownRefs,
+  wordedLead,
+} from "./messageRefs";
 import { shelfHistorySuffix, takeKnownShelf } from "./shelf";
 import {
   type TranscriptMessage,
@@ -1454,8 +1461,12 @@ export function useFullBrain(
       !opts?.deferredOutcome && !opts?.proposalOutcome && !chatSearchAsk && !cardAnswer;
     // An edit leaves the composer's references for the composer's own next message: what the
     // edited message itself quoted rides its rerun from the box's record (`editRefs` shows it).
+    // A late note's references are already in its words (`midTurnText`): the composer's own
+    // wait for the composer's next message.
     const menuRefs =
-      ownSend && active && opts?.editOf === undefined ? (refsBySession[active.id] ?? []) : [];
+      ownSend && !opts?.lateNote && active && opts?.editOf === undefined
+        ? (refsBySession[active.id] ?? [])
+        : [];
     const bubbleRefs = opts?.editOf !== undefined ? (opts.editRefs ?? []) : shownRefs(menuRefs);
     // Returns whether the turn actually STARTED — a caller (the inline-approval card)
     // relies on this to know its outcome message was really delivered, not dropped by
@@ -2137,7 +2148,8 @@ export function useFullBrain(
     if (sent === null) return false;
     if (turnsRef.current.get(sessionId) !== turn) {
       // The turn settled before the answer came back, and another may have started: this
-      // note was never read, so it goes on as its own message.
+      // note was never read, so it goes on as its own message, its references in its words.
+      if (!ownRefs && composed.length) setRefsBySession(({ [sessionId]: _sent, ...rest }) => rest);
       void send(text, { lateNote: true, uploaded }).then(
         (started) => started || handBack(),
         handBack,
@@ -2160,8 +2172,9 @@ export function useFullBrain(
   async function editLast(textRaw: string): Promise<boolean> {
     const last = messages.findLast((m) => m.role === "user");
     if (!last || busy) return false;
-    // The old message's files go with the new wording: the rewind hands them back unbound.
-    return send(textRaw, {
+    // The old message's files go with the new wording: the rewind hands them back unbound. A
+    // late note's worded references stay on it, since the box holds them only as words.
+    return send(wordedLead(last.text) + textRaw.trim(), {
       editOf: last.text,
       ...(last.refs?.length ? { editRefs: last.refs } : {}),
       ...(last.attachments?.length ? { uploaded: last.attachments.filter((a) => !a.shelved) } : {}),
