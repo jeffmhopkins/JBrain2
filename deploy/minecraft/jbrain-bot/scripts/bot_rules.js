@@ -1557,6 +1557,10 @@ export const isFurnace = (id) => /^(lit_)?furnace$/.test(bare(id));
 export const isChest = (id) => bare(id ?? "") === "chest";
 export const isWool = (id) => WOOLS.includes(bare(id));
 export const isBed = (id) => /(^|_)bed$/.test(bare(id));
+// A straw bed (26.3) skips a night and breaks on waking, and sets no respawn point: slept
+// in away from home, never a home.
+export const isStrawBed = (id) => bare(id) === "straw_bed";
+export const isHomeBed = (id) => isBed(id) && !isStrawBed(id);
 
 // ---- the kit and the chests (B2b) -----------------------------------------------------
 
@@ -1834,7 +1838,7 @@ const phaseOf = (t) => (t < 12000 ? "day" : t < 13000 ? "dusk" : t < 23000 ? "ni
 /** The bot's home, from its placement record: the bed it placed last in `dim`, and how
  * many of its chests are within reach of it. null with no bed of its own there. */
 export const homeOf = (entries, dim) => {
-  const bed = entries.filter((e) => e[3] === dim && isBed(e[4])).at(-1);
+  const bed = entries.filter((e) => e[3] === dim && isHomeBed(e[4])).at(-1);
   if (!bed) return null;
   const near = entries.filter(
     (e) => e[3] === dim && isChest(e[4]) && Math.max(Math.abs(e[0] - bed[0]), Math.abs(e[1] - bed[1]), Math.abs(e[2] - bed[2])) <= TABLE_REACH,

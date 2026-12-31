@@ -1638,7 +1638,7 @@ const placeTask = (q, b) => {
       // Until it sleeps the game's spawn is the world's, and on the box (2026-12-30) a
       // bot that died 200 blocks from home walked back at night and died twice more.
       let spawn;
-      if (R.isBed(placed)) {
+      if (R.isHomeBed(placed)) {
         // A bed it placed is the home a run takes: the last run's is forgotten, which is
         // how a home moves on purpose (a fresh run keeps it otherwise).
         const st = loadRoutine();
@@ -1817,7 +1817,8 @@ const hostileNear = (b, d) => {
  * sleeps), or it stays in bed for the players still up. Box check 2026-12-30: a
  * SimulatedPlayer's bed use put it to sleep and, alone, skipped the night. */
 const sleepTask = (b, tick) => {
-  const bed = ownBlock(b, ["bed"], R.isBed);
+  // Its home bed or a straw bed it put down for the night, the nearer.
+  const bed = ownBlock(b, ["bed", "straw_bed"], R.isBed);
   if (!bed) return { fail: `needs a bed it placed within ${R.TABLE_REACH} blocks` };
   if (hostileNear(b, R.SLEEP_HOSTILE_NEAR)) return { fail: `a hostile mob is within ${R.SLEEP_HOSTILE_NEAR} blocks` };
   b.interactWithBlock(bed, Direction.Up);
@@ -2694,7 +2695,7 @@ const ops = {
       // keeps it).
       // Not while busy, dead or underground, where the routine doesn't settle.
       const settling = !obs.home && !st.settle && !obs.running && !died && !st.leave && !st.in_hole;
-      if (settling && Object.keys(obs.inv ?? {}).some(R.isBed)) obs.home_spot = homeSpotNear(b);
+      if (settling && Object.keys(obs.inv ?? {}).some(R.isHomeBed)) obs.home_spot = homeSpotNear(b);
       next = Routine.decide(obs, st, q.winding_down);
       // A wait is the routine choosing to stay: walks around it (home after a flee)
       // aren't a back-and-forth.
