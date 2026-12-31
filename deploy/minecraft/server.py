@@ -3222,12 +3222,17 @@ def parse_querytarget(
         return None
     if not isinstance(data, list):
         return None
+    # BDS 1.26 gives both: `id`, the entity id the pack reports as the bot's body, and
+    # `uniqueId`, a UUID. Either names the target.
+    def ids(t: dict[str, Any]) -> set[str]:
+        return {str(t[k]) for k in ("id", "uniqueId") if k in t}
+
     targets = [
         t
         for t in data
         if isinstance(t, dict)
-        and str(t.get("uniqueId", t.get("id", ""))) not in skip
-        and (only is None or str(t.get("uniqueId", t.get("id", ""))) == only)
+        and not ids(t) & skip
+        and (only is None or only in ids(t))
     ]
     if not targets:
         return None

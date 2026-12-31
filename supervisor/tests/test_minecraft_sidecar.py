@@ -3223,6 +3223,19 @@ def test_travel_sampling_skips_the_bot_by_its_id() -> None:
     assert [t["name"] for t in rig.track_after(0)] == [server.BOT_PLAYER]
 
 
+def test_the_bot_is_found_by_its_entity_id_beside_a_uuid() -> None:
+    # As BDS 1.26 answers on the box: the pack's body id is `id`, `uniqueId` a UUID.
+    reply = [
+        "[x INFO] Target data: [",
+        '{"dimension":0,"id":-176093659134,"position":{"x":-30.7,"y":64.6,"z":-5.6},',
+        '"uniqueId":"e6383d27-0c54-4efe-96bc-d5315ea4b25f","yRot":153.2}',
+        "]",
+    ]
+    assert server.parse_querytarget(reply, only="-176093659134")["x"] == -30.7
+    assert server.parse_querytarget(reply, skip=frozenset({"-176093659134"})) is None
+    assert server.parse_querytarget(reply, only="-5") is None
+
+
 def test_the_bot_is_a_player_on_the_map_and_in_the_sessions() -> None:
     rig = _world_rig(running=True)
     rig.bds.state = "running"
