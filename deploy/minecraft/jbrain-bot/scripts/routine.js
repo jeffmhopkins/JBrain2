@@ -152,6 +152,12 @@ export const freshState = () => ({
   wood_placed: false,
   // The last walk home ended at its shut gate, outside: it opens it from there.
   at_gate: false,
+  // Where a homeless bot puts its bed down (the pack's homeSpot), and how many times it
+  // couldn't.
+  settle: null,
+  settle_fails: 0,
+  // Set once today's chest for a home without one was tried.
+  chest_tried: false,
   // The time of day a rest at home began (null: not resting), and whether today's rest
   // ran out without healing.
   rest_from: null,
@@ -483,6 +489,23 @@ const restStep = (obs, st, tick, atHome, goHome) => {
   return step("wait", {}, { why: `resting at home (health ${Math.round(health)})`, rest: true });
 };
 
+/** No home: with a bed in the pack, to the open ground the pack found (homeSpot) and the
+ * bed put down there; else a stop. */
+const settleStep = (obs, st) => {
+  const bed = Object.keys(obs.inv ?? {}).find((id) => /(^|_)bed$/.test(id));
+  if (!bed) return step("stop", {}, { why: "the bot has no home: give it a bed, or place it one" });
+  if (!st.settle && obs.home_spot) st.settle = obs.home_spot;
+  const spot = st.settle;
+  if (!spot) return step("stop", {}, { why: "no open, level ground near for a home" });
+  const pos = obs.pos ?? {};
+  const tag = { settle: true };
+  const feet = Math.floor(pos.x) === spot.x && Math.floor(pos.z) === spot.z;
+  // Standing in it, the pack won't place there: a step off first.
+  if (feet) return step("go_to", { x: spot.x + 2.5, y: spot.y, z: spot.z + 0.5 }, tag);
+  if (dist(pos, [spot.x, spot.y, spot.z]) > PLACE_NEAR) return step("go_to", { x: spot.x + 0.5, y: spot.y, z: spot.z + 0.5 }, tag);
+  return step("place", { block: bed, at: { x: spot.x, y: spot.y, z: spot.z } }, tag);
+};
+
 /** The next step from the last observation. `windingDown`: the timer ran out: home, put
  * things away, then stop. */
 export const decide = (obs, st, windingDown = false) => {
@@ -495,7 +518,7 @@ export const decide = (obs, st, windingDown = false) => {
   // fail there.
   if (obs.running) return step("wait", {}, { why: `the bot is busy (${obs.running})` });
   const home = obs.home?.bed;
-  if (!Array.isArray(home) || home.length !== 3) return step("stop", {}, { why: "the bot has no home: place it a bed first" });
+  if (!Array.isArray(home) || home.length !== 3) return settleStep(obs, st);
   if (st.home && dist({ x: home[0], y: home[1], z: home[2] }, st.home) > HOME_MOVED) {
     return step("stop", {}, { why: `its bed at [${st.home.join(", ")}] is gone: place it a new one there` });
   }
@@ -543,6 +566,8 @@ export const decide = (obs, st, windingDown = false) => {
   }
   const rest = restStep(obs, st, tick, atHome, goHome);
   if (rest) return rest;
+  // A home with no chest and one in the pack: down beside the bed, once a day.
+  if (atHome && !chests && inv.chest && !st.chest_tried) return step("place", { block: "chest", at: "ahead" }, { settle: true, chest: true });
   // A home not yet walled is gone back to first: trial 11 (2026-12-31) started out at a
   // fight by the bed, went straight to mine, and died three times before building it.
   if (!walled && !atHome && chests && st.wall_refused !== home.join(",") && !st.wall_tried) return { ...goHome, ...wall };
@@ -678,6 +703,21 @@ export const learn = (s, answer, st) => {
   }
   if (s.upgrade && !outcome.startsWith("interrupted:") && !outcome.startsWith("busy with")) {
     if (s.verb === "craft" || status !== "done") st.upgrade_tried = true;
+    return;
+  }
+  if (s.chest && s.verb === "place" && !outcome.startsWith("interrupted:") && !outcome.startsWith("busy with")) {
+    st.chest_tried = true;
+    if (status === "done") st.fails = 0;
+    return;
+  }
+  if (s.settle && s.verb === "place" && !outcome.startsWith("interrupted:") && !outcome.startsWith("busy with")) {
+    // Down: the observation's home is the bed from now on. Refused twice: a stop with why,
+    // as a walk round and round a spot it can't use is no help.
+    if (status === "done") {
+      st.settle = null;
+      st.settle_fails = 0;
+      st.fails = 0;
+    } else if (++st.settle_fails >= 2) st.halt = `it couldn't put its bed down: ${outcome}`;
     return;
   }
   if (s.torch && !outcome.startsWith("interrupted:")) {
@@ -837,6 +877,7 @@ export const learn = (s, answer, st) => {
     st.torch_asked = [];
     st.torch_done = false;
     st.torch_on = false;
+    st.chest_tried = false;
     st.wall_tried = false;
     st.wall_asked = 0;
     st.gate_tried = false;
@@ -860,6 +901,7 @@ export const learn = (s, answer, st) => {
       st.torch_asked = [];
       st.torch_done = false;
       st.torch_on = false;
+      st.chest_tried = false;
     st.torch_on = false;
       st.wall_tried = false;
       st.wall_asked = 0;
