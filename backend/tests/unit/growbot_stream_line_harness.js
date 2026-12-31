@@ -40,6 +40,15 @@ const ac = {
 };
 const store = { gb_vstream: scenario === "off" ? "0" : "1" };
 global.window = { actx: ac, FISH_WA: 0, FISH_WA_GAIN: 1, _fishWaLn: null };
+if (scenario === "frz") window._fishWaWhy = () => "frz";
+if (scenario === "arm1") {
+  // An iPhone: the page routes Web Audio through its element, which must be playing first.
+  window._fishWaWhy = () => "";
+  window.FISH_WA = 1;
+  window._fishWaOut = () => { log.push("out"); return {}; };
+  window._fishWaTickOn = () => log.push("tick");
+  window._fishWaEl = { paused: true, play() { log.push("el-play"); return Promise.resolve(); } };
+}
 global.localStorage = { getItem: (k) => (k in store ? store[k] : null) };
 global.AbortController = class { constructor() { this.signal = {}; } abort() { log.push("abort"); } };
 
@@ -62,6 +71,8 @@ global.fetch = (url, opts) => {
   const reader = {
     read() {
       if (scenario === "silent") return new Promise(() => {});
+      if (scenario === "cut" && i === 2) return Promise.reject(new Error("reset"));
+      if (scenario === "stale" && i === 2) mine = false;
       if (i < parts.length) return Promise.resolve({ done: false, value: parts[i++] });
       return Promise.resolve({ done: true });
     },
@@ -73,9 +84,10 @@ global.ReadableStream = function () {};
 eval(code);
 
 let mine = true;
+let seen = null;
 const h = {
   mine: () => mine,
-  started: () => log.push("started"),
+  started: () => { log.push("started"); seen = window._fishWaLn; },
   done: () => log.push("done"),
   fallback: () => log.push("fallback"),
 };
@@ -90,6 +102,7 @@ const took = window.__gbStreamLine({ text: "Hi.", voice, stream: 1 }, "box", h);
     if (ln && ln.st === 1) { ln.st = 2; ln.src.onended = null; ln.src.stop(); }
   }
   if (scenario === "silent") runTimers(5000);
+  if (scenario === "watchdog") runTimers(10000); // a context that never says a frame ended
   for (const s of sources.slice()) { runTimers(s.at * 1000 + s.buffer.duration * 1000); if (!s.stopped && s.onended) s.onended(); }
   for (let k = 0; k < 20; k++) await Promise.resolve();
   console.log(JSON.stringify({
@@ -98,5 +111,9 @@ const took = window.__gbStreamLine({ text: "Hi.", voice, stream: 1 }, "box", h);
     durs: sources.map((s) => Math.round(s.buffer.duration * 1000)),
     stopped: sources.filter((s) => s.stopped).length,
     line: window._fishWaLn === null,
+    arm: seen ? seen.arm : null,
+    when: seen && seen.src ? Math.round(seen.src.when * 1000) : null,
+    env: seen && seen.src && seen.src.env ? seen.src.env.length : null,
+    tail: typeof window._fishWaTail === "number",
   }));
 })();

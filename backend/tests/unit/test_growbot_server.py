@@ -2232,6 +2232,19 @@ def test_a_persona_following_read_aloud_takes_its_effects(run: _Running) -> None
     assert query["speed"] == ["1.200"] and "pitch" not in query and "robot" not in query
 
 
+def test_a_soul_pull_brings_the_read_aloud_effects_before_any_state_poll(run: _Running) -> None:
+    cookie = _as_persona(run)
+    fx = {"pitch": -2.0}
+    pulled = {"soul": {}, "version": 1, "voice_fx": fx}
+    _Fake.soul = {"/internal/growbot/soul/pull": (200, pulled)}
+    assert run.request("GET", "/api/box/persona", None, cookie).status == 200
+    say = json.dumps({"text": "Hi.", "voice": "kokoro-bm_lewis"}).encode()
+    query = urllib.parse.parse_qs(
+        run.request("POST", "/api/fish-tts", say, cookie).read()[4:].decode()
+    )
+    assert query["pitch"] == ["-2.000"]
+
+
 def test_a_streamed_first_line_is_relayed_as_tts_stt_renders_it(run: _Running) -> None:
     say = json.dumps({"text": "Hi.", "voice": "qwen3-ryan", "stream": 1}).encode()
     resp = run.request("POST", "/api/fish-tts", say)

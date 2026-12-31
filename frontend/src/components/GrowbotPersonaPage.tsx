@@ -55,6 +55,8 @@ import { GrowbotMemoryGrid } from "./GrowbotMemories";
 import { GrowbotMemoryEditor } from "./GrowbotMemoryEditor";
 import { GrowbotTabs, type Say } from "./GrowbotPersonaSheets";
 import { Sheet } from "./Sheet";
+import { useArm } from "./growbotArm";
+import { ChevronLeftIcon } from "./icons";
 
 /** A persona's voice that follows read-aloud (migration 0443): the box says each line in the
  *  read-aloud voice, at its speed and pitch, as Settings has it when the line is said. */
@@ -67,8 +69,6 @@ interface ReadAloudVoice {
   chorus?: boolean;
   robot?: boolean;
 }
-import { useArm } from "./growbotArm";
-import { ChevronLeftIcon } from "./icons";
 
 type PTab = "soul" | "map" | "vm" | "cps" | "manage";
 
@@ -700,9 +700,10 @@ export function GrowbotPersonaPage({
     setSampling(true);
     const line = `Hi, I'm ${p.name}. This is how I sound when I talk to you.`;
     const ra = voice === READ_ALOUD ? readAloud : null;
+    // Read-aloud picked before Settings has loaded plays the box default, not "read-aloud".
     const said = ra
       ? api.brainTts(ra.voice, line, undefined, ra.speed, undefined, ra)
-      : api.brainTts(voice || BOX_DEFAULT_VOICE, line);
+      : api.brainTts(voice && voice !== READ_ALOUD ? voice : BOX_DEFAULT_VOICE, line);
     said.then(
       (blob) => {
         if (closed.current) return;

@@ -2386,6 +2386,9 @@ class GrowBot:
             if req.method == "GET" and state:
                 extra["da"] = 1 if await self._art(claims) else 0
                 self._keep_voice(claims.persona, got.get("voice"))
+            if req.method == "GET":
+                # A pull carries the read-aloud effects too, so a line said before the first
+                # state poll already has them.
                 fx = got.get("voice_fx")
                 self._persona_fx[claims.persona] = fx if isinstance(fx, dict) else {}
             return json_response(200, {**got, **extra, "persona": claims.persona}, headers)
@@ -4010,7 +4013,12 @@ async def relay_audio(
         put(("end", None))
 
     executor.submit(work)
-    _, status = await queue.get()
+    try:
+        _, status = await queue.get()
+    except BaseException:
+        # The phone went away before the head came: the thread stops at its first read.
+        stop.set()
+        raise
     if status != 200:
         return status, None
 

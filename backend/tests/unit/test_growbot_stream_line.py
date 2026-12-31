@@ -1,7 +1,8 @@
 """A reply's first line in a Qwen3 voice played as the box renders it (growbot-box.js
 `__gbStreamLine`). The player runs in node against a fake Web Audio context and a fake stream
 (growbot_stream_line_harness.js): it schedules the frames back to back, hands the line back to
-the page's whole-clip path when nothing has played, and a stop silences every frame."""
+the page's whole-clip path when nothing has played, a stop silences every frame, and the
+mouth follows it."""
 
 from __future__ import annotations
 
@@ -65,4 +66,40 @@ def test_a_stop_silences_every_frame_and_ends_nothing() -> None:
 @pytest.mark.parametrize("scenario", ["kokoro", "off"])
 def test_kokoro_and_a_persona_without_the_switch_keep_the_whole_clip(scenario: str) -> None:
     got = _run(scenario)
+    assert got["took"] is False and got["sent"] is None
+
+
+def test_the_mouth_reads_the_line_from_its_start_as_it_grows() -> None:
+    """growbot-face.js reads a streamed line's `when` and `env` (one level per 20 ms)."""
+    got = _run("play")
+    assert got["when"] == got["starts"][0]
+    assert got["env"] == 50  # the whole second, one stand-in for the whole line
+    face = (_GROWBOT / "patches" / "growbot-face.js").read_text(encoding="utf-8")
+    assert "ln.src.env || envelope(ln.src.buffer)" in face
+
+
+def test_a_context_that_never_ends_a_frame_still_ends_the_line() -> None:
+    got = _run("watchdog")
+    assert got["log"][-1] == "done" and got["tail"] is True
+
+
+def test_a_stream_cut_after_the_first_sound_plays_out_what_came() -> None:
+    got = _run("cut")
+    assert "fallback" not in got["log"] and got["log"][-1] == "done"
+    assert len(got["starts"]) == 2
+
+
+def test_a_stale_line_is_silenced_and_still_ends() -> None:
+    got = _run("stale")
+    assert got["log"][-1] == "done" and got["tail"] is False
+
+
+def test_an_iphone_waits_for_the_element_route_before_the_first_frame() -> None:
+    got = _run("arm1")
+    assert got["arm"] == 1
+    assert got["log"][:4] == ["out", "el-play", "tick", "started"]
+
+
+def test_a_frozen_context_keeps_the_whole_clip() -> None:
+    got = _run("frz")
     assert got["took"] is False and got["sent"] is None
