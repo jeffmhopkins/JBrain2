@@ -165,6 +165,7 @@ export const freshState = () => ({
   camp_placed: false,
   // Shears tried on sheep toward a bed this run, found or not.
   shear_tries: 0,
+  shear_why: "",
   camp_tried: false,
   // The time of day a rest at home began (null: not resting), and whether today's rest
   // ran out without healing.
@@ -497,8 +498,6 @@ const restStep = (obs, st, tick, atHome, goHome) => {
   return step("wait", {}, { why: `resting at home (health ${Math.round(health)})`, rest: true });
 };
 
-/** No home: with a bed in the pack, to the open ground the pack found (homeSpot) and the
- * bed put down there; else a stop. */
 const SHEAR_TRIES = 4;
 
 /** A bed made when it has none: three wool (shorn, with shears made from two iron ingots)
@@ -525,13 +524,16 @@ export const bedMakeStep = (obs, st) => {
   return null;
 };
 
+/** No home: with a bed in the pack, to the open ground the pack found (homeSpot) and the
+ * bed put down there; else a stop. */
 const settleStep = (obs, st) => {
   // Never a straw bed: it sets no respawn, and the pack never takes one as the home.
   const bed = Object.keys(obs.inv ?? {}).find((id) => /(^|_)bed$/.test(id) && id !== "straw_bed");
   if (!bed) {
     const make = bedMakeStep(obs, st);
     if (make) return make;
-    return step("stop", {}, { why: "the bot has no home: give it a bed, or place it one" });
+    const sheared = st.shear_tries ? ` (no wool after ${st.shear_tries} shears: ${st.shear_why})` : "";
+    return step("stop", {}, { why: `the bot has no home: give it a bed, or place it one${sheared}` });
   }
   if (!st.settle && obs.home_spot) st.settle = obs.home_spot;
   const spot = st.settle;
@@ -766,6 +768,7 @@ export const learn = (s, answer, st) => {
     }
     // Each try counts, a sheep found or not: no sheep near is no reason to stop yet.
     st.shear_tries += 1;
+    st.shear_why = outcome || status;
     st.fails = 0;
     return;
   }

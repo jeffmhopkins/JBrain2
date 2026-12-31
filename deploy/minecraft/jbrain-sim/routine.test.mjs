@@ -619,7 +619,7 @@ test("no home and no bed: shears from iron, wool shorn, planks, then a bed at a 
   r.learn(s, { status: "failed", why: "no sheep the bot may shear within 16 blocks" }, st);
   assert.deepEqual([st.shear_tries, st.fails], [1, 0]);
   st.shear_tries = 4;
-  assert.match(r.decide(lost({ shears: 1 }), st).why, /give it a bed/);
+  assert.match(r.decide(lost({ shears: 1 }), st).why, /give it a bed.*no wool after 4 shears: no sheep/);
   s = r.decide(lost({ white_wool: 2, black_wool: 1, oak_log: 1 }), st);
   assert.deepEqual(s.args, { item: "oak_planks", count: 4 });
   assert.match(r.decide(lost({ white_wool: 3, oak_planks: 4 }), st).why, /give it a bed/);
