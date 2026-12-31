@@ -1,6 +1,6 @@
 # Owner debug console (assistant access for live prompt iteration)
 
-> **Status:** Living · **Last verified:** 2026-12-30
+> **Status:** Living · **Last verified:** 2026-12-31
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/DEBUG_ACCESS.md`; later ones are in git.
 

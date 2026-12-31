@@ -41,8 +41,9 @@ fi
 # --- 1. Kernel boot parameters (unified-memory sizing + GPU perf) ------------
 # amd_iommu=off: a benchmark tweak (about 5-12% faster prompt processing), contested upstream —
 # kept only because it is already deployed here. It also keeps the XDNA NPU from starting
-# (amdxdna will not run without an IOMMU), so the NPU voices need iommu=pt instead. `amdgpu.gttsize` is DEPRECATED (the kernel prints a warning pointing at
-# ttm.pages_limit) and is no longer written.
+# (amdxdna will not run without an IOMMU), so the NPU voices need iommu=pt instead.
+# `amdgpu.gttsize` is DEPRECATED (the kernel prints a warning pointing at ttm.pages_limit) and
+# is no longer written.
 #
 # `ttm.pages_limit` is the one that has to be RIGHT, not just large, and the mechanism is
 # worth naming precisely because two comments in this repo used to get it wrong.
