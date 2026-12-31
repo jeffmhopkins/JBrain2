@@ -196,7 +196,14 @@ async def live_events(job: DrawJob) -> AsyncIterator[bytes]:
     # Watched before the snapshot, with no await between, so no piece falls in the gap.
     queue = job.watch()
     try:
-        yield _sse({"type": "snapshot", "thinking": job.thinking, "written": job.written})
+        yield _sse(
+            {
+                "type": "snapshot",
+                "thinking": job.thinking,
+                "written": job.written,
+                "picture": job.picture,
+            }
+        )
         loop = asyncio.get_running_loop()
         quiet = loop.time()
         # Read to the end mark, not to the status: the pieces the model wrote last are still
@@ -294,13 +301,16 @@ LIVE_TICK_S = 1.0
 LIVE_KEEPALIVE_S = 10.0
 # A watcher's backlog past this is a phone that stopped reading: it is dropped, not grown.
 LIVE_BACKLOG = 4096
+# A canceled render answers within a ComfyUI interrupt's round trip; past this, Stop answers
+# anyway and the job reads "stopped" once it lets go.
+STOP_WAIT_S = 10.0
 
 
 @dataclass
 class DrawJob:
     id: str
     words: str
-    status: str = "drawing"  # drawing, done or failed
+    status: str = "drawing"  # drawing, done, failed or stopped
     puppet: dict[str, Any] | None = None
     error: str = ""
     # The puppet a change redraws, so a screen that picks the drawing back up can try the
@@ -311,6 +321,8 @@ class DrawJob:
     # "doesn't give me the reasoning stream behind it").
     thinking: str = ""
     written: int = 0
+    # The picture the painter is on now, a data URL, so a screen that joins late shows it too.
+    picture: str = ""
     started: float = field(default_factory=time.time)
     ended: float | None = None
     task: asyncio.Task[None] | None = field(default=None, repr=False)
@@ -362,6 +374,11 @@ class DrawJob:
         merged = self.thinking + text
         self.thinking = merged if len(merged) <= THINKING_MAX else "…" + merged[-THINKING_MAX:]
         self._tell({"type": "thinking", "text": text})
+
+    async def show(self, jpeg: bytes) -> None:
+        """A picture as it is painted, sent live; only the newest is kept."""
+        self.picture = "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()
+        self._tell({"type": "picture", "picture": self.picture})
 
     async def heard(self, part: StreamPart) -> None:
         if isinstance(part, ReasoningChunk) and part.text:
@@ -469,6 +486,7 @@ async def generate(
                             base.rig,
                             body.words,
                             say=job.say,
+                            show=job.show,
                             mouth=body.mouth,
                             area=puppet_picture.Box(*a) if a is not None else None,
                             cutout=cutout,
@@ -480,6 +498,7 @@ async def generate(
                             llm,
                             body.words,
                             say=job.say,
+                            show=job.show,
                             look=puppet_picture.LOOKS_BY_NAME.get(body.mode, puppet_picture.CLAY),
                             photo=photo,
                             cutout=cutout,
@@ -503,6 +522,11 @@ async def generate(
         except Exception as e:  # noqa: BLE001 - the router's typed refusals and faults alike
             log.warning("puppets.generate_failed", error=type(e).__name__)
             job.status, job.error = "failed", "The model could not draw it; try again."
+        except asyncio.CancelledError:
+            # Stop, or the box shutting down. The canceled render interrupts ComfyUI itself, so
+            # the GPU is free for the next one.
+            job.status = "stopped"
+            raise
         finally:
             job.ended = time.time()
             job.close()
@@ -511,7 +535,32 @@ async def generate(
             if not entered:
                 puppet_gen.release()
 
+    def never_ran(task: asyncio.Task[None]) -> None:
+        # Canceled before its first step, `run` never reached its `finally`: the hold claimed
+        # above would stay taken and every later Generate refused until a restart.
+        if task.cancelled() and job.status == "drawing":
+            job.status, job.ended = "stopped", time.time()
+            job.close()
+            puppet_gen.release()
+
     job.task = asyncio.create_task(run())
+    job.task.add_done_callback(never_ran)
+    return job.out()
+
+
+@router.post("/jobs/{job_id}/stop")
+async def stop_job(job_id: str, request: Request) -> dict[str, Any]:
+    """Stop a drawing on the box, not just stop watching it (owner, 2026-12-31: "we need a stop
+    button too in the puppets"): its model call or render is canceled, and nothing is saved."""
+    job = _jobs(request).get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="no such drawing; the box may have restarted")
+    task = job.task
+    if job.status == "drawing" and task is not None and not task.done():
+        task.cancel()
+        # Waited for, so the answer says "stopped" and the next Generate finds the hold free;
+        # `wait` never raises the task's cancel, so a cancel of this request still lands.
+        await asyncio.wait({task}, timeout=STOP_WAIT_S)
     return job.out()
 
 

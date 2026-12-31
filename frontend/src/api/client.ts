@@ -9082,8 +9082,9 @@ export interface PuppetList {
 
 /** One piece of a drawing's live feed (GET /api/puppets/jobs/{id}/live). */
 export type PuppetLiveEvent =
-  | { type: "snapshot"; thinking: string; written: number }
+  | { type: "snapshot"; thinking: string; written: number; picture?: string }
   | { type: "thinking"; text: string }
+  | { type: "picture"; picture: string }
   | { type: "written"; written: number }
   | { type: "end"; status: string };
 
@@ -9091,7 +9092,7 @@ export type PuppetLiveEvent =
 export interface PuppetJob {
   job_id: string;
   words: string;
-  status: "drawing" | "done" | "failed";
+  status: "drawing" | "done" | "failed" | "stopped";
   puppet: Puppet | null;
   error: string;
   /** The puppet a change redraws ("" for a fresh drawing); absent from an older box. */
@@ -11773,6 +11774,15 @@ export const api = {
   async puppetJobs(): Promise<PuppetJob[]> {
     const response = await request("/api/puppets/jobs");
     return ((await response.json()) as { jobs: PuppetJob[] }).jobs;
+  },
+
+  /** Stop a drawing on the box (POST /api/puppets/jobs/{id}/stop): its model call or render
+   *  is canceled and nothing is saved; returns the job, "stopped". */
+  async puppetStop(jobId: string): Promise<PuppetJob> {
+    const response = await request(`/api/puppets/jobs/${encodeURIComponent(jobId)}/stop`, {
+      method: "POST",
+    });
+    return (await response.json()) as PuppetJob;
   },
 
   async puppetJob(jobId: string): Promise<PuppetJob> {

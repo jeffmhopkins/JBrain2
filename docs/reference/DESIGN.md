@@ -3817,8 +3817,15 @@ the New chip on a draft. The prompt is open text and never a form of fixed choic
 - **The thinking streams live** while the box works, piece by piece off
   `GET /api/puppets/jobs/{id}/live` (SSE) and painted once a frame, then folds to *How it
   thought* (owner, 2026-12-30: "Reasoning traces need real streaming"). The poll carries only
-  the result, never the thinking; a feed that drops reconnects and its snapshot resyncs. The
-  stage dims under "Making a new puppet…" (New) or "Changing the puppet…" (Edit).
+  the result, never the thinking; a feed that drops reconnects and its snapshot resyncs. A
+  painted puppet streams each picture as it is painted (the face, its blink, every mouth try,
+  as a `picture` event, the newest in the snapshot), and the stage shows it in place of the old
+  puppet with a small "Painting the new puppet…" chip (owner, 2026-12-31: "it should show it in
+  the main preview screen"); before the first picture, and for a drawing, the stage dims under
+  "Making a new puppet…" (New) or "Changing the puppet…" (Edit). A **Stop** on the stage ends
+  the drawing on the box (`POST /api/puppets/jobs/{id}/stop`: the render or model call is
+  canceled, ComfyUI interrupted and the image model let go, so the next painting loads it cold;
+  nothing saved) and puts the stage back, the try listed as Stopped.
 
 **New puppet**
 
