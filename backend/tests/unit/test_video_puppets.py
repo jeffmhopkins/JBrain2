@@ -1039,6 +1039,8 @@ def test_a_blink_painted_over_the_mouth_is_emptied_and_the_rig_still_holds() -> 
         )
 
     good = painted(250)
+    # A rig with no mouth rect or no eyes has nothing to mend.
+    assert pp.mend_rig("<svg/>") == "<svg/>"
     # An eye patch whose bottom reaches just under the mouth rect's top is still above the mouth.
     assert pp.mend_rig(painted(270)) == painted(270)
     assert pp.mend_rig(good) == good

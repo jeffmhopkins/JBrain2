@@ -1762,11 +1762,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # the chat's pages, videos and narration words, for a turn that cannot see their ids.
         # v3: up to 200 pictures, was 40. v4: pages are listed without revisions left. v5: a
         # narration over a minute speaks in the background, and stop_narration drops it.
-        # v6: more_audio, songs that follow the soundtrack, crossfaded in turn.
+        # v6: more_audio, songs that follow the soundtrack, crossfaded in turn. v7: voice_of, a
+        # puppet whose voice speaks the lines, so a presenter never mouths another voice.
         "video_assets.tool": (
             "video_assets",
-            6,
-            "4df6d98cbe222c16c714e0936f7157afe7ef10e982516acd6f98088cfe803e0d",
+            7,
+            "73b511f9e0e8f1e764f94aeb8cf07214e8cdaf15ce828aa44d1be64d3027243e",
         ),
         # v3: spectrum takes two colors to blend ("purple and cyan"). v4: no longer says the
         # render cannot be watched; the result says whether it can. v5: returns as the render
