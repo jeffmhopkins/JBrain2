@@ -1812,3 +1812,12 @@ def test_the_design_route_answers_a_wav_or_says_it_cannot(
         assert err.value.code == 503
     finally:
         httpd.shutdown()
+
+
+def test_a_design_that_runs_past_a_clones_length_is_cut_off(
+    kokoro_server: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Greedy decoding can fail to stop; the request is dropped rather than read to the end.
+    _fake_gufo_tts(kokoro_server, monkeypatch)
+    monkeypatch.setattr(kokoro_server, "DESIGN_MAX_PCM", len(_QWEN_PCM) - 2)
+    assert kokoro_server.design_wav("an old man", "Hello there.") is None

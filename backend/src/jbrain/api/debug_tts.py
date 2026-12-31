@@ -358,7 +358,11 @@ async def design_tts_voice(
     (503 when the designer is not installed or cannot run), saved as a clone when `name` is
     given."""
     request.state.debug_detail = "tts design"
-    if not qwen_installed(settings, "qwen3-tts-1.7b-design"):
+    # Base speaks the sample once it is kept, so a design without it makes a voice nothing says.
+    if not (
+        qwen_installed(settings, "qwen3-tts-1.7b-design")
+        and qwen_installed(settings, "qwen3-tts-1.7b-base")
+    ):
         raise HTTPException(status_code=503, detail="the voice designer is not installed")
     out = await design_out(_base(request), body.description)
     made = None

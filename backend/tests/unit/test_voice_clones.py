@@ -480,6 +480,11 @@ def test_the_design_route_says_why_it_cannot_run(
     monkeypatch.setattr(brain, "qwen_installed", lambda settings, model_id: False)
     off = client.post("/api/brain/voice-clones/design", json={"description": "an old man"})
     assert off.status_code == 503 and "not installed" in off.json()["detail"]
+    monkeypatch.setattr(
+        brain, "qwen_installed", lambda settings, model_id: model_id == "qwen3-tts-1.7b-design"
+    )
+    alone = client.post("/api/brain/voice-clones/design", json={"description": "an old man"})
+    assert alone.status_code == 503, "without Base a kept sample is a voice nothing says"
 
     async def boom(base: str, description: str) -> tuple[bytes, float]:
         raise vc.DesignFailed("the voice designer is not running")

@@ -119,6 +119,8 @@ export function AddVoiceSheet({
   const cap = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mounted = useRef(true);
   const sampleAudio = useRef<HTMLAudioElement | null>(null);
+  // The sample's object URL, revoked however the sheet closes.
+  const sampleUrl = useRef<string | null>(null);
 
   // However the sheet closes, the mic goes off.
   useEffect(() => {
@@ -126,6 +128,7 @@ export function AddVoiceSheet({
     return () => {
       mounted.current = false;
       sampleAudio.current?.pause();
+      if (sampleUrl.current) URL.revokeObjectURL(sampleUrl.current);
       if (cap.current) clearTimeout(cap.current);
       rec.current?.cancel();
       rec.current = null;
@@ -153,10 +156,9 @@ export function AddVoiceSheet({
     setHearing(false);
     setText("");
     sampleAudio.current?.pause();
-    setSample((url) => {
-      if (url) URL.revokeObjectURL(url);
-      return null;
-    });
+    if (sampleUrl.current) URL.revokeObjectURL(sampleUrl.current);
+    sampleUrl.current = null;
+    setSample(null);
   }
 
   async function makeSample() {
@@ -172,7 +174,8 @@ export function AddVoiceSheet({
       const wav = fromBase64(made.audio);
       setTake({ wav, seconds: made.seconds });
       setText(made.transcript);
-      setSample(URL.createObjectURL(wav));
+      sampleUrl.current = URL.createObjectURL(wav);
+      setSample(sampleUrl.current);
       if (!name) setName("Designed voice");
     } catch (e) {
       if (mounted.current) setError(`The box couldn't make that voice: ${message(e)}`);

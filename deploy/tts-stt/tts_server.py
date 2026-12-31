@@ -1318,6 +1318,10 @@ QWEN_DESIGN_MODEL = "qwen3-tts-design"
 DESIGN_MAX_DESCRIPTION = 500
 # Base clones from 3 to 30 s (app.voice_clones); the PWA's sample line reads in about 12-18 s.
 DESIGN_MAX_TEXT = 600
+# A clone keeps at most 30 s. Gufo's greedy decode can fail to stop, and llama-swap serves one
+# model at a time, so a sample past this is cut off here (closing the request stops the render)
+# rather than holding read-aloud behind it.
+DESIGN_MAX_PCM = 30 * 2 * 24000
 
 
 def parse_design_request(raw: bytes) -> tuple[str, str] | None:
@@ -1357,8 +1361,8 @@ def design_wav(description: str, text: str) -> bytes | None:
     )
     try:
         with urllib.request.urlopen(req, timeout=QWEN_TIMEOUT_S) as resp:
-            pcm = resp.read(_QWEN_MAX_BYTES + 1)
-        if len(pcm) > _QWEN_MAX_BYTES or len(pcm) < 2:
+            pcm = resp.read(DESIGN_MAX_PCM + 1)
+        if len(pcm) > DESIGN_MAX_PCM or len(pcm) < 2:
             raise ValueError("no usable audio")
     except Exception as exc:  # noqa: BLE001 — the class and status only, as _qwen_wav logs
         status = f" HTTP {exc.code}" if isinstance(exc, urllib.error.HTTPError) else ""

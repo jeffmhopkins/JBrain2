@@ -162,7 +162,8 @@ describe("AddVoiceSheet · Describe", () => {
   });
 
   it("makes a sample from the description, plays it, and saves it with its words", async () => {
-    vi.stubGlobal("URL", { ...URL, createObjectURL: () => "blob:x", revokeObjectURL: () => {} });
+    const revoke = vi.fn();
+    vi.stubGlobal("URL", { ...URL, createObjectURL: () => "blob:x", revokeObjectURL: revoke });
     const play = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal(
       "Audio",
@@ -173,7 +174,9 @@ describe("AddVoiceSheet · Describe", () => {
       .mockResolvedValue({ audio: btoa("RIFF old"), seconds: 14, transcript: SAID });
     const add = vi.spyOn(api, "addVoiceClone").mockResolvedValue(clone({ name: "Grandpa" }));
     const onSaved = vi.fn();
-    render(<AddVoiceSheet canDescribe design={design} onClose={() => {}} onSaved={onSaved} />);
+    const { unmount } = render(
+      <AddVoiceSheet canDescribe design={design} onClose={() => {}} onSaved={onSaved} />,
+    );
     fireEvent.click(screen.getByRole("button", { name: "Describe" }));
     const box = screen.getByLabelText("What should it sound like?") as HTMLTextAreaElement;
     expect(box.placeholder).toBe(DESIGN_HINT);
@@ -192,6 +195,8 @@ describe("AddVoiceSheet · Describe", () => {
     expect(name).toBe("Grandpa");
     expect(words).toBe(SAID);
     expect(atob(audio ?? "")).toBe("RIFF old");
+    unmount();
+    expect(revoke).toHaveBeenCalledWith("blob:x");
   });
 
   it("says why the box couldn't make the voice, and keeps nothing to save", async () => {

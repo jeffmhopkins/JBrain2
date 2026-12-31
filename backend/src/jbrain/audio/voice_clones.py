@@ -56,7 +56,8 @@ DESIGN_SCRIPT = (
     "some days it's a long story, and now and then a question I'm still thinking about. "
     "Either way, I'm glad to help."
 )
-# VoiceDesign's cold load (~2-3 s) and a 15 s sample at about 4x, inside tts-stt's own 20 s.
+# tts-stt answers once the whole sample is rendered: a cold load (~2-3 s) and a 15 s sample at
+# about 4x real time fit with room; its own 20 s bounds only Gufo's first answer.
 DESIGN_TIMEOUT_S = 30.0
 
 
@@ -257,6 +258,8 @@ async def design_sample(
             resp = await client.post(f"{base}/tts/design", json=body)
     except httpx.HTTPError as exc:
         raise DesignFailed("the speech service did not answer") from exc
+    if resp.status_code in (400, 413):
+        raise DesignFailed("the speech service refused the request")
     if resp.status_code != 200:
         raise DesignFailed("the voice designer is not running")
     try:

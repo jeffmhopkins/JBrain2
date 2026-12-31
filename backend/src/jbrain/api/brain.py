@@ -462,7 +462,11 @@ async def design_clone(
 ) -> DesignOut:
     """A sample of a voice made from the owner's description, for them to hear and then save
     with POST /brain/voice-clones. Nothing is kept here: a design they don't like costs nothing."""
-    if not qwen_installed(settings, "qwen3-tts-1.7b-design"):
+    # Base speaks the sample once it is kept, so a design without it makes a voice nothing says.
+    if not (
+        qwen_installed(settings, "qwen3-tts-1.7b-design")
+        and qwen_installed(settings, "qwen3-tts-1.7b-base")
+    ):
         raise HTTPException(status_code=503, detail="the voice designer is not installed")
     return await design_out(_brain_base(request), body.description)
 
