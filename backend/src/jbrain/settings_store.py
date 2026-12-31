@@ -513,6 +513,11 @@ BRAIN_READ_ALOUD_DEFAULT = False
 BRAIN_ANSWER_VOICE_KEY = "brain_answer_voice"
 BRAIN_ANSWER_VOICE_DEFAULT = "kokoro-af_heart"
 
+# The voice a video's narration speaks in, apart from read-aloud: narrators lean on Qwen3 while
+# everyday speech stays on Kokoro (owner, 2026-12-31). Empty, the default, follows read-aloud's
+# voice; a puppet's lines are always its own voice either way.
+VIDEO_NARRATOR_VOICE_KEY = "video_narrator_voice"
+
 
 # Which engine the PWA read-aloud renders with: "piper" (a legacy marker meaning ON-BOX — Kokoro
 # in the brain_answer_voice above; falls back to the device's native voice when the box is
@@ -1582,6 +1587,11 @@ class SqlSettingsStore:
         a valid voice."""
         raw = await self.get(ctx, BRAIN_ANSWER_VOICE_KEY, BRAIN_ANSWER_VOICE_DEFAULT)
         return raw if isinstance(raw, str) and raw else BRAIN_ANSWER_VOICE_DEFAULT
+
+    async def video_narrator_voice(self, ctx: SessionContext) -> str:
+        """The voice id a video's narration speaks in, or "" to follow read-aloud's."""
+        raw = await self.get(ctx, VIDEO_NARRATOR_VOICE_KEY, "")
+        return raw.strip() if isinstance(raw, str) else ""
 
     async def brain_read_aloud_engine(self, ctx: SessionContext) -> ReadAloudEngine:
         """Which engine the PWA read-aloud renders with — "piper" (on-box, native

@@ -221,6 +221,16 @@ def _analysis(duration: float = 120.0, bpm: float = 96.0, confidence: float = 0.
 
 
 @dataclass
+class _NarratorStore:
+    """The one setting narration reads off the store itself; the rest is owner_voice's."""
+
+    narrator: str = ""
+
+    async def video_narrator_voice(self, _ctx: object) -> str:
+        return self.narrator
+
+
+@dataclass
 class _Env:
     blobs: _Blobs
     images: _ById
@@ -239,6 +249,7 @@ class _Env:
     gate: asyncio.Event | None = None
     # Each line's puppet mouth cues by its words; a line not here gets none.
     mouths: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    store: _NarratorStore = field(default_factory=_NarratorStore)
 
     def tool(self):
         async def analyze(_data: bytes, *, bpm_hint: float | None = None) -> AudioAnalysis:
@@ -266,7 +277,7 @@ class _Env:
             images=cast(Any, self.images),
             music=cast(Any, self.music),
             assets=cast(Any, self.assets),
-            settings_store=cast(Any, None),
+            settings_store=cast(Any, self.store),
             tts_url=self.tts_url,
             tts_fetch=fetch,
             mouth_fetch=mouth,
@@ -753,6 +764,17 @@ async def test_a_puppet_speaks_its_lines_in_its_own_voice(env: _Env) -> None:
     assert "Nothing was gathered." in refused
 
 
+async def test_a_narrator_of_its_own_speaks_a_video_apart_from_read_aloud(env: _Env) -> None:
+    env.store.narrator = "qwen3-ryan"
+    await env.call(narration=["Our story."])
+    assert {p["voice"] for p in env.spoken} == {"qwen3-ryan"}
+    # Read-aloud's speed and effects were set for its own voice, not the narrator's.
+    assert all("pitch" not in p for p in env.spoken)
+    # A puppet's own voice still wins.
+    await env.call(narration=["Ahoy."], voice_of="tom")
+    assert env.spoken[-1]["voice"] != "qwen3-ryan"
+
+
 async def test_recorded_lines_come_back_as_one_card_of_only_the_new_lines(env: _Env) -> None:
     first = await env.call(narration=["First line."])
     assert first.view is not None and first.view.view == "narration_lines"
@@ -808,7 +830,7 @@ async def test_no_speech_service_is_a_sentence_and_saves_nothing(env: _Env) -> N
         images=cast(Any, env.images),
         music=cast(Any, env.music),
         assets=cast(Any, env.assets),
-        settings_store=cast(Any, None),
+        settings_store=cast(Any, _NarratorStore()),
         tts_url="",
     )["video_assets"]
     out = await tool({"narration": ["Hi."]}, cast(ToolContext, _Ctx()))
@@ -1082,7 +1104,7 @@ async def test_a_background_narration_that_fails_says_so_once(env: _Env) -> None
         images=cast(Any, env.images),
         music=cast(Any, env.music),
         assets=cast(Any, env.assets),
-        settings_store=cast(Any, None),
+        settings_store=cast(Any, _NarratorStore()),
         tts_url="http://tts",
         tts_fetch=broken,
         narrations=env.narrations,
@@ -1108,7 +1130,7 @@ async def test_a_long_narration_is_refused_up_front_without_a_speech_service(env
         images=cast(Any, env.images),
         music=cast(Any, env.music),
         assets=cast(Any, env.assets),
-        settings_store=cast(Any, None),
+        settings_store=cast(Any, _NarratorStore()),
         tts_url="",
         narrations=env.narrations,
     )["video_assets"]

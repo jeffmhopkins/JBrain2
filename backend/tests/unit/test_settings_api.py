@@ -61,6 +61,7 @@ def test_get_settings_defaults(
         "chat_retention_action": "archive",
         "brain_read_aloud": False,
         "brain_answer_voice": "kokoro-af_heart",
+        "video_narrator_voice": "",
         "brain_read_aloud_engine": "piper",
         "brain_answer_speed": 1.0,
         "brain_answer_pitch": 0.0,
@@ -105,6 +106,7 @@ def test_put_settings_round_trips_the_timezone(
         "chat_retention_action": "archive",
         "brain_read_aloud": False,
         "brain_answer_voice": "kokoro-af_heart",
+        "video_narrator_voice": "",
         "brain_read_aloud_engine": "piper",
         "brain_answer_speed": 1.0,
         "brain_answer_pitch": 0.0,
@@ -185,6 +187,21 @@ def test_put_settings_round_trips_brain_answer_voice(
     assert resp.json()["brain_answer_voice"] == "kokoro-am_michael"
     assert store.values["brain_answer_voice"] == "kokoro-am_michael"
     assert c.get("/api/settings").json()["brain_answer_voice"] == "kokoro-am_michael"
+
+
+def test_a_video_narrator_is_its_own_voice_and_blank_follows_read_aloud(
+    client: tuple[TestClient, FakeSettingsStore],
+) -> None:
+    c, store = client
+    assert c.get("/api/settings").json()["video_narrator_voice"] == ""
+    resp = c.put("/api/settings", json={"video_narrator_voice": " qwen3-ryan "})
+    assert resp.json()["video_narrator_voice"] == "qwen3-ryan"
+    assert store.values["video_narrator_voice"] == "qwen3-ryan"
+    assert (
+        c.put("/api/settings", json={"video_narrator_voice": ""}).json()["video_narrator_voice"]
+        == ""
+    )
+    assert c.put("/api/settings", json={"video_narrator_voice": "x" * 200}).status_code == 422
 
 
 def test_put_settings_rejects_blank_brain_answer_voice(
@@ -333,6 +350,7 @@ def test_put_settings_with_empty_patch_changes_nothing(
         "chat_retention_action": "archive",
         "brain_read_aloud": False,
         "brain_answer_voice": "kokoro-af_heart",
+        "video_narrator_voice": "",
         "brain_read_aloud_engine": "piper",
         "brain_answer_speed": 1.0,
         "brain_answer_pitch": 0.0,

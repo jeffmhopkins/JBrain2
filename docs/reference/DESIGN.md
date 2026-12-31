@@ -3901,6 +3901,9 @@ settings → Voice keeps every line unchanged, and the card's last row pushes th
 - **Add a voice**: three buttons, *Describe* (only with the voice designer installed),
   *Record* and *Upload*, each opening the Add a voice sheet on that way in. A saved voice is
   put to use at once.
+- **Video narrator**: a row with a picker of every box voice and the owner's own, first
+  **Same as read-aloud**: who tells a video's story apart from read-aloud, while a puppet in a
+  video always speaks in its own voice (owner, 2026-12-31).
 - **How it sounds**: one row with the speed, pitch and effects summary that pushes Server
   settings → Voice's lines (engine, chip, sliders, effects, how to say a word).
 

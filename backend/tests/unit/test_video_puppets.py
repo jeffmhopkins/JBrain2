@@ -1020,6 +1020,8 @@ def test_a_new_puppet_takes_a_qwen_speaker_of_its_kind_while_the_box_has_them() 
     assert pp.qwen_voice("kokoro-af_heart", 3, roster) == "qwen3-vivian"
     assert pp.qwen_voice("kokoro-af_heart", 0, ["qwen3-sohee"]) == "qwen3-sohee"
     assert pp.qwen_voice("kokoro-am_adam", 0, ["kokoro-am_adam"]) is None
+
+
 def test_a_blink_painted_over_the_mouth_is_emptied_and_the_rig_still_holds() -> None:
     from tests.unit.test_puppet_picture import _jpeg_uri
 

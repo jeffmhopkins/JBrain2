@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type AppSettings, type VoiceClone, api } from "../api/client";
 import { rememberVoiceNames } from "../voices";
@@ -89,6 +89,24 @@ describe("VoiceScreen", () => {
       brain_answer_voice: GRANDPA.voice,
       brain_read_aloud_engine: "piper",
     });
+  });
+
+  it("picks a video narrator apart from read-aloud, and blank follows read-aloud", async () => {
+    setUp(settings({ video_narrator_voice: "" }));
+    render(<VoiceScreen />);
+    const pick = await screen.findByLabelText(/Video narrator/);
+    await waitFor(() => expect(pick).toBeEnabled());
+    expect(pick).toHaveValue("");
+    // Every box voice is there, on the graphics chip only, and the owner's own by name.
+    const options = within(pick)
+      .getAllByRole("option")
+      .map((o) => o.getAttribute("value"));
+    expect(options).toContain("qwen3-ryan");
+    expect(options).not.toContain("qwen3-npu-ryan");
+    expect(options).toContain(GRANDPA.voice);
+    fireEvent.change(pick, { target: { value: "qwen3-ryan" } });
+    expect(update).toHaveBeenCalledWith({ video_narrator_voice: "qwen3-ryan" });
+    expect(pick).toHaveValue("qwen3-ryan");
   });
 
   it("a save the box refuses says so on the card", async () => {

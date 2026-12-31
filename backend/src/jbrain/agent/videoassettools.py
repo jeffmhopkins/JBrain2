@@ -510,15 +510,18 @@ def build_video_asset_handlers(
         )
 
     async def _voice(ctx: ToolContext, voice_of: str = "") -> Voice:
-        """The owner's read-aloud voice, or with `voice_of` that puppet's own: a puppet always
-        talks in its own voice (owner, 2026-12-31: "Puppets should always use their own
-        voice"), with the owner's respellings either way."""
+        """The owner's video narrator, else their read-aloud voice, or with `voice_of` that
+        puppet's own: a puppet always talks in its own voice (owner, 2026-12-31: "Puppets
+        should always use their own voice"), with the owner's respellings either way."""
         # Imported here: the api package imports the agent tools at startup.
         from jbrain.api.panel_agent import Voice, owner_voice  # noqa: PLC0415
 
         owner = await owner_voice(settings_store, ctx.session)
         if not voice_of:
-            return owner
+            # A narrator of its own when the owner picked one, plain: read-aloud's speed and
+            # effects were set for that voice, not this one.
+            narrator = await settings_store.video_narrator_voice(ctx.session)
+            return Voice(params={"voice": narrator}, lexicon=owner.lexicon) if narrator else owner
         puppet = puppets.builtins().get(voice_of)
         if puppet is None and puppets.is_saved_id(voice_of):
             stored = await PuppetRepo(maker).get(ctx.session, voice_of)

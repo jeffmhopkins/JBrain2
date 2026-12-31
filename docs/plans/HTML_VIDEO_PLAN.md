@@ -44,7 +44,9 @@ and one red-teaming. Their findings are folded in below. The largest changes the
   the voice name. A puppet speaks in its own voice: `video_assets voice_of` speaks the lines in
   that puppet's voice and speed, each line records the voice it was spoken in, and a presenter
   or the `puppet` recipe refuses lines spoken in another (owner, 2026-12-31: "Puppets should
-  always use their own voice"). Three lines speak at once (`narration.CONCURRENT_LINES`), each on its own
+  always use their own voice"). Other lines speak in the owner's video narrator when one is
+  picked (Settings → Voice, `video_narrator_voice`), plainly, without read-aloud's speed and
+  effects, which were set for read-aloud's own voice. Three lines speak at once (`narration.CONCURRENT_LINES`), each on its own
   Kokoro session in `tts-stt`, and each line logs the service's phase times
   (`narration.line_spoken`). Speech is CPU work, and a 40-line news script held the turn for
   minutes (owner, 2026-12-24), so a script predicted at over a minute of speech

@@ -1869,6 +1869,7 @@ const SETTINGS: AppSettings = {
   chat_retention_action: "archive",
   brain_read_aloud: false,
   brain_answer_voice: "kokoro-af_heart",
+  video_narrator_voice: "",
   // The opaque "on-box" engine marker (Kokoro on the box, native fallback).
   brain_read_aloud_engine: "piper",
   brain_answer_speed: 1.0,

@@ -44,6 +44,7 @@ from jbrain.settings_store import (
     OWNER_CALLSIGN_KEY,
     OWNER_TIMEZONE_KEY,
     PLANS_AUTO_APPROVE_KEY,
+    VIDEO_NARRATOR_VOICE_KEY,
     SqlSettingsStore,
     is_valid_timezone,
 )
@@ -96,6 +97,9 @@ class SettingsOut(BaseModel):
     # PWA renders its per-turn read-aloud on the box in this voice, and its Settings picker
     # writes it. Defaults to af_heart.
     brain_answer_voice: str = BRAIN_ANSWER_VOICE_DEFAULT
+    # The voice a video's narration speaks in (VIDEO_NARRATOR_VOICE_KEY); "" follows
+    # brain_answer_voice.
+    video_narrator_voice: str = ""
     # Which engine the PWA read-aloud renders with — "piper" (a legacy marker meaning on-box
     # Kokoro, with a device-native fallback) or "native" (the browser's own voice). Defaults to
     # on-box.
@@ -154,6 +158,8 @@ class SettingsPatch(BaseModel):
     # A voice id from the live installed picker; bounded so a junk value can't bloat the
     # row. Empty/blank is rejected below rather than stored (it would read as the default).
     brain_answer_voice: Annotated[str, Field(max_length=128)] | None = None
+    # A voice id from the live picker, or "" to follow read-aloud's again.
+    video_narrator_voice: Annotated[str, Field(max_length=128)] | None = None
     brain_read_aloud_engine: Literal["piper", "native"] | None = None
     # Voice effects — bounded to the box's ranges at the edge so a junk value is a 422, not a
     # clamp-on-read surprise. Speed 0.5–2.0×, pitch ±12 semitones, chorus on/off.
@@ -187,6 +193,7 @@ async def _read(ctx, store: SqlSettingsStore) -> SettingsOut:
         chat_retention_action=cast(Literal["archive", "delete"], retention[1]),
         brain_read_aloud=await store.brain_read_aloud(ctx),
         brain_answer_voice=await store.brain_answer_voice(ctx),
+        video_narrator_voice=await store.video_narrator_voice(ctx),
         brain_read_aloud_engine=await store.brain_read_aloud_engine(ctx),
         brain_answer_speed=await store.brain_answer_speed(ctx),
         brain_answer_pitch=await store.brain_answer_pitch(ctx),
@@ -229,6 +236,8 @@ async def apply_read_aloud(
         if not voice:
             raise HTTPException(status_code=422, detail="empty voice")
         await store.upsert(ctx, BRAIN_ANSWER_VOICE_KEY, voice)
+    if body.video_narrator_voice is not None:
+        await store.upsert(ctx, VIDEO_NARRATOR_VOICE_KEY, body.video_narrator_voice.strip())
     if body.brain_read_aloud_engine is not None:
         await store.upsert(ctx, BRAIN_READ_ALOUD_ENGINE_KEY, body.brain_read_aloud_engine)
     # Voice effects: store, then push to the wall (best-effort, like read_aloud) so the on-box
