@@ -1896,7 +1896,8 @@ const SETTLE_CLEAR = WALL_RADIUS + 1;
 // a spot's check reads no blocks.
 export const TREES_NEAR = 20;
 const TREES_STEP = 3;
-const TREE_TOP = /(_log|_leaves|_stem)$/;
+// Logs, leaves and the nether fungi's stems: a pumpkin or melon stem is a farm.
+const TREE_TOP = /(_log|_leaves|^crimson_stem|^warped_stem)$/;
 const GROUND = /^(grass_block|dirt|coarse_dirt|podzol|rooted_dirt|mycelium|moss_block|mud|sand|red_sand|gravel|stone|andesite|diorite|granite|tuff|deepslate)$/;
 
 /** The nearest spot within SETTLE_RADIUS of `center` for a bed: every column of the square
@@ -1927,35 +1928,35 @@ export const homeSpot = (center, groundAt, allowed = () => true) => {
     }
   }
   const treed = (x, z) => trees.some(([tx, tz]) => Math.max(Math.abs(tx - x), Math.abs(tz - z)) <= TREES_NEAR);
-  let first = null;
   const spots = [];
   for (let dx = -SETTLE_RADIUS; dx <= SETTLE_RADIUS; dx++) {
     for (let dz = -SETTLE_RADIUS; dz <= SETTLE_RADIUS; dz++) spots.push([cx + dx, cz + dz, dx * dx + dz * dz]);
   }
   spots.sort((a, b) => a[2] - b[2]);
   const sides = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]];
-  for (const [x, z] of spots) {
-    const y0 = col(x, z);
-    if (y0 === null) continue;
-    // The spot's own rules before its square: near protected ground every level spot would
-    // otherwise scan 81 columns, which at 40 out is seconds of one tick.
-    if (!sides.every(([i, j]) => allowed({ x: x + i, y: y0 + 1, z: z + j }))) continue;
-    let ok = true;
-    for (let i = -SETTLE_CLEAR; ok && i <= SETTLE_CLEAR; i++) {
-      for (let j = -SETTLE_CLEAR; ok && j <= SETTLE_CLEAR; j++) {
-        const y = col(x + i, z + j);
-        ok = y !== null && Math.abs(y - y0) <= 1;
+  // First only spots with a tree in reach, a check that reads nothing, before their square;
+  // then, none found, any open spot.
+  const scan = (needTree) => {
+    for (const [x, z] of spots) {
+      if (needTree && !treed(x, z)) continue;
+      const y0 = col(x, z);
+      if (y0 === null) continue;
+      // The spot's own rules before its square: near protected ground every level spot
+      // would otherwise scan 81 columns, which at 40 out is seconds of one tick.
+      if (!sides.every(([i, j]) => allowed({ x: x + i, y: y0 + 1, z: z + j }))) continue;
+      let ok = true;
+      for (let i = -SETTLE_CLEAR; ok && i <= SETTLE_CLEAR; i++) {
+        for (let j = -SETTLE_CLEAR; ok && j <= SETTLE_CLEAR; j++) {
+          const y = col(x + i, z + j);
+          ok = y !== null && Math.abs(y - y0) <= 1;
+        }
       }
+      ok = ok && [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([i, j]) => col(x + i, z + j) === y0);
+      if (ok) return { x, y: y0 + 1, z };
     }
-    ok = ok && [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([i, j]) => col(x + i, z + j) === y0);
-    if (!ok) continue;
-    const spot = { x, y: y0 + 1, z };
-    if (treed(x, z)) return spot;
-    first ??= spot;
-    // No tree anywhere in reach: the nearest open spot, without looking on.
-    if (!trees.length) break;
-  }
-  return first;
+    return null;
+  };
+  return (trees.length ? scan(true) : null) ?? scan(false);
 };
 
 /** The observation (§2): structured fields, never player text outside `untrusted`, and at

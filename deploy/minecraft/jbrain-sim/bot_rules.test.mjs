@@ -1078,7 +1078,7 @@ test("a home goes on open, level ground: never under a canopy, on a slope or unl
   // near any, the nearest.
   const tree = (x, z) => (Math.abs(x - 30) <= 2 && Math.abs(z) <= 2 ? { y: 70, id: "minecraft:oak_leaves" } : flat());
   const t = r.homeSpot({ x: 0.5, y: 65, z: 0.5 }, tree);
-  assert.ok(Math.hypot(t.x - 30, t.z) <= r.TREES_NEAR * Math.SQRT2 && t.x > 0, JSON.stringify(t));
+  assert.deepEqual(t, { x: 10, y: 65, z: 0 });
   const far = (x, z) => (x === 200 ? { y: 70, id: "minecraft:oak_log" } : flat());
   assert.deepEqual(r.homeSpot({ x: 0.5, y: 65, z: 0.5 }, far), { x: 0, y: 65, z: 0 });
   const cliff = (x) => ({ y: Math.floor(x / 2) * 2, id: "grass_block" });
