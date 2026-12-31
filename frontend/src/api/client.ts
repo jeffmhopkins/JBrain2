@@ -2399,7 +2399,24 @@ export interface AppSettings {
   // The owner's read-aloud respelling map {word: "say it like"} — the api applies it as
   // a whole-word substitution before a clip renders. Empty by default.
   pronunciation_lexicon: Record<string, string>;
+  /** Each voice's own sound by voice id ("native" for the phone's voice; a Qwen3 voice by its
+   *  GPU id, shared by both chips). A voice not listed speaks with the default sound. The voice
+   *  reading to you always matches the brain_answer_* sound above. Absent from an older box. */
+  voice_sounds?: Record<string, VoiceSound>;
 }
+
+/** How one voice sounds wherever it speaks (Voice → the deck). */
+export interface VoiceSound {
+  speed: number;
+  pitch: number;
+  chorus: boolean;
+  robot: boolean;
+}
+
+/** A settings save. `voice_sounds` merges: a sound sets that voice's, null resets it. */
+export type SettingsPatch = Partial<Omit<AppSettings, "voice_sounds">> & {
+  voice_sounds?: Record<string, VoiceSound | null>;
+};
 
 /** The on-box read-aloud engine's health (GET /api/brain/tts/health), driving the
  * Pronunciations panel's voice-engine chip. `g2p` is the grapheme-to-phoneme backend
@@ -9308,7 +9325,7 @@ export const api = {
     return (await response.json()) as AppSettings;
   },
 
-  async updateSettings(patch: Partial<AppSettings>): Promise<AppSettings> {
+  async updateSettings(patch: SettingsPatch): Promise<AppSettings> {
     const response = await request("/api/settings", jsonInit("PUT", patch));
     return (await response.json()) as AppSettings;
   },

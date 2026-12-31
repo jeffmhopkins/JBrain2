@@ -1878,6 +1878,7 @@ const SETTINGS: AppSettings = {
   brain_answer_robot: false,
   base_image_refresh: true,
   pronunciation_lexicon: {},
+  voice_sounds: {},
 };
 
 // The Context sheet's Live tab on Gufo's 2M shared pool: sessions float, so the sheet reads the
@@ -8824,6 +8825,25 @@ export const mockFetch: typeof fetch = async (input, init) => {
       } else if (key === "brain_read_aloud_engine") {
         if (value !== "piper" && value !== "native") return json({ detail: "bad engine" }, 422);
         SETTINGS.brain_read_aloud_engine = value;
+      } else if (
+        key === "brain_answer_speed" ||
+        key === "brain_answer_pitch" ||
+        key === "brain_answer_chorus" ||
+        key === "brain_answer_robot"
+      ) {
+        (SETTINGS as unknown as Record<string, unknown>)[key] = value;
+      } else if (key === "voice_sounds") {
+        if (typeof value !== "object" || value === null || Array.isArray(value)) {
+          return json({ detail: "bad voice_sounds" }, 422);
+        }
+        const sounds = { ...(SETTINGS.voice_sounds ?? {}) };
+        for (const [id, sound] of Object.entries(value as Record<string, unknown>)) {
+          const k = id.replace(/^qwen3-npu-/, "qwen3-");
+          if (sound === null) delete sounds[k];
+          else
+            sounds[k] = { speed: 1, pitch: 0, chorus: false, robot: false, ...(sound as object) };
+        }
+        SETTINGS.voice_sounds = sounds;
       } else if (key === "pronunciation_lexicon") {
         if (typeof value !== "object" || value === null || Array.isArray(value)) {
           return json({ detail: "bad pronunciation_lexicon" }, 422);
@@ -8838,6 +8858,28 @@ export const mockFetch: typeof fetch = async (input, init) => {
         return json({ detail: `unknown key ${key}` }, 422);
       }
     }
+    // As the box: the voice reading to you and read-aloud's live sound are one.
+    const reading =
+      SETTINGS.brain_read_aloud_engine === "native"
+        ? "native"
+        : SETTINGS.brain_answer_voice.replace(/^qwen3-npu-/, "qwen3-");
+    const sounds = { ...(SETTINGS.voice_sounds ?? {}) };
+    if (
+      Object.keys(patch).some((k) => k.startsWith("brain_answer_") && k !== "brain_answer_voice")
+    ) {
+      sounds[reading] = {
+        speed: SETTINGS.brain_answer_speed,
+        pitch: SETTINGS.brain_answer_pitch,
+        chorus: SETTINGS.brain_answer_chorus,
+        robot: SETTINGS.brain_answer_robot,
+      };
+      SETTINGS.voice_sounds = sounds;
+    }
+    const live = sounds[reading] ?? { speed: 1, pitch: 0, chorus: false, robot: false };
+    SETTINGS.brain_answer_speed = live.speed;
+    SETTINGS.brain_answer_pitch = live.pitch;
+    SETTINGS.brain_answer_chorus = live.chorus;
+    SETTINGS.brain_answer_robot = live.robot;
     return json(SETTINGS);
   }
 

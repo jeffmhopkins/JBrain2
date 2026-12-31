@@ -341,6 +341,30 @@ async def test_pronunciation_lexicon_round_trips_and_sanitizes(
     assert await store.pronunciation_lexicon(OWNER) == {}
 
 
+async def test_each_voice_sound_round_trips_through_the_real_store(
+    maker: async_sessionmaker[AsyncSession],
+) -> None:
+    from jbrain import voice_sounds as vs
+
+    store = SqlSettingsStore(maker)
+    # The database is shared with the read-aloud tests above, so start from the default sound.
+    for key, value in (
+        ("brain_answer_voice", "kokoro-af_heart"),
+        ("brain_answer_speed", 1.0),
+        ("brain_answer_pitch", 0.0),
+        ("brain_answer_chorus", False),
+        ("brain_answer_robot", False),
+        (vs.VOICE_SOUNDS_KEY, {}),
+    ):
+        await store.upsert(OWNER, key, value)
+    assert await vs.voice_sounds(store, OWNER) == {}
+    await vs.save(store, OWNER, {"qwen3-ryan": vs.VoiceSound(pitch=2.5, robot=True)})
+    assert await vs.sound_of(store, OWNER, "qwen3-npu-ryan") == vs.VoiceSound(pitch=2.5, robot=True)
+    # The reading voice carries read-aloud's live sound.
+    await store.upsert(OWNER, "brain_answer_speed", 1.2)
+    assert (await vs.voice_sounds(store, OWNER))["kokoro-af_heart"].speed == 1.2
+
+
 async def test_owner_timezone_round_trip_and_rejects_unknown_zones(
     maker: async_sessionmaker[AsyncSession],
 ) -> None:

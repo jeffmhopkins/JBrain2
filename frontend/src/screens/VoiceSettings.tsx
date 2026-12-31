@@ -5,19 +5,18 @@
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type ReadAloudPatch, emitReadAloudSettings } from "../agent/readAloudBus";
-import { type AppSettings, type BrainTtsHealth, api } from "../api/client";
-import { PickOne } from "../components/PickOne";
 import {
-  AddForm,
-  AddRow,
-  ItemList,
-  ItemRow,
-  SettingHint,
-  SettingSlider,
-  SettingSwitch,
-} from "../components/SettingsControls";
+  type AppSettings,
+  type BrainTtsHealth,
+  type SettingsPatch,
+  type VoiceSound,
+  api,
+} from "../api/client";
+import { PickOne } from "../components/PickOne";
+import { SettingHint, SettingSlider, SettingSwitch } from "../components/SettingsControls";
 import { SettingLine } from "../components/SettingsList";
 import { VoiceCloneList } from "../components/VoiceClones";
+import { WordList } from "../components/WordList";
 import {
   BOX_DEFAULT_VOICE,
   clonesReady,
@@ -62,6 +61,7 @@ export function useVoiceSettings() {
   const [chorus, setChorus] = useState<boolean | null>(null);
   const [robot, setRobot] = useState<boolean | null>(null);
   const [lexicon, setLexicon] = useState<Record<string, string> | null>(null);
+  const [voiceSounds, setVoiceSounds] = useState<Record<string, VoiceSound>>({});
   const [ttsHealth, setTtsHealth] = useState<BrainTtsHealth | null>(null);
   const [voices, setVoices] = useState<string[] | null>(null);
   // The fire-and-forget save used to swallow failures, so a change silently reverted on the
@@ -69,6 +69,12 @@ export function useVoiceSettings() {
   const [syncError, setSyncError] = useState<string | null>(null);
 
   const voicesSeq = useRef(0);
+  // The latest save that can change read-aloud's sound: an older answer must not undo a newer pick.
+  const seq = useRef(0);
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const inFlight = useRef(0);
+  // The voice whose sound is being shaped right now (a save is still to go), if any.
+  const held = useRef<string | null>(null);
   function loadVoices() {
     const seq = ++voicesSeq.current;
     api
@@ -102,6 +108,7 @@ export function useVoiceSettings() {
     setPitch(s.brain_answer_pitch);
     setChorus(s.brain_answer_chorus);
     setRobot(s.brain_answer_robot);
+    setVoiceSounds(s.voice_sounds ?? {});
   }
 
   function apply(s: AppSettings) {
@@ -125,20 +132,74 @@ export function useVoiceSettings() {
 
   // Broadcast to the always-mounted chat hook (HomeScreen), then save; the caller has already
   // set the optimistic value.
-  function commit(patch: ReadAloudPatch & { brain_llm_stream?: boolean }) {
+  function commit(
+    patch: ReadAloudPatch & Pick<SettingsPatch, "voice_sounds"> & { brain_llm_stream?: boolean },
+  ) {
     setSyncError(null);
-    const { brain_llm_stream: _stream, ...readPatch } = patch;
+    const { brain_llm_stream: _stream, voice_sounds: sounds, ...readPatch } = patch;
     if (Object.keys(readPatch).length) emitReadAloudSettings(readPatch);
-    void api.updateSettings(patch).catch(() => {
-      setSyncError(SAVE_FAILED);
-      void api
-        .getSettings()
-        .then((s) => {
-          setStream(s.brain_llm_stream);
-          applyReadAloud(s);
-        })
-        .catch(() => {});
-    });
+    // Picking a voice, an engine or a voice's sound can change read-aloud's live sound on the
+    // box (it is the reading voice's), so the answer's sound is taken and passed on. A legacy
+    // slider tunes the reading voice: its answer refreshes the map alone, mid-drag safe.
+    const resound =
+      sounds !== undefined ||
+      patch.brain_answer_voice !== undefined ||
+      patch.brain_read_aloud_engine !== undefined;
+    const retune = Object.keys(patch).some(
+      (k) => k.startsWith("brain_answer_") && k !== "brain_answer_voice",
+    );
+    if (resound) seq.current++;
+    const mine = seq.current;
+    // One save at a time, in order: the box reads the map, changes it and writes it back, so
+    // two at once could each undo the other.
+    const save =
+      inFlight.current > 0
+        ? queue.current.then(() => api.updateSettings(patch))
+        : api.updateSettings(patch);
+    inFlight.current++;
+    queue.current = save.then(
+      () => {
+        inFlight.current--;
+      },
+      () => {
+        inFlight.current--;
+      },
+    );
+    void save
+      .then((s) => {
+        if (mine !== seq.current || !(resound || retune)) return;
+        const live = held.current;
+        if (!resound || live) {
+          // A voice still being shaped keeps what is on screen, so its slider never snaps back.
+          setVoiceSounds((prev) => {
+            const next = { ...(s.voice_sounds ?? {}) };
+            if (live) {
+              const mineNow = prev[live];
+              if (mineNow) next[live] = mineNow;
+              else delete next[live];
+            }
+            return next;
+          });
+          return;
+        }
+        applyReadAloud(s);
+        emitReadAloudSettings({
+          brain_answer_speed: s.brain_answer_speed,
+          brain_answer_pitch: s.brain_answer_pitch,
+          brain_answer_chorus: s.brain_answer_chorus,
+          brain_answer_robot: s.brain_answer_robot,
+        });
+      })
+      .catch(() => {
+        setSyncError(SAVE_FAILED);
+        void api
+          .getSettings()
+          .then((s) => {
+            setStream(s.brain_llm_stream);
+            applyReadAloud(s);
+          })
+          .catch(() => {});
+      });
   }
 
   const kokoroVoices = (voices ?? []).filter((v) => v.startsWith("kokoro-"));
@@ -161,6 +222,8 @@ export function useVoiceSettings() {
     chorus,
     robot,
     lexicon,
+    voiceSounds,
+    heldSound: held,
     ttsHealth,
     voices,
     kokoroVoices,
@@ -177,6 +240,7 @@ export function useVoiceSettings() {
     setChorus,
     setRobot,
     setLexicon,
+    setVoiceSounds,
     setStream,
     loadVoices,
   };
@@ -250,9 +314,6 @@ export function VoiceLines({ v: hook }: { v: VoiceSettings }): ReactNode {
   const [readTextOpen, setReadTextOpen] = useState(false);
   // Which row is auditioning (a word, or "" for the add form), so only its Test shows playing.
   const [playingKey, setPlayingKey] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
-  const [word, setWord] = useState("");
-  const [say, setSay] = useState("");
   // Sliders save on a trailing debounce: a drag's flood of values coalesces to one PUT, and a
   // release the browser doesn't deliver still saves. A release or blur flushes it at once.
   const speedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -394,22 +455,6 @@ export function VoiceLines({ v: hook }: { v: VoiceSettings }): ReactNode {
     v.setLexicon(next);
     emitReadAloudSettings({ pronunciation_lexicon: next });
     void api.updateSettings({ pronunciation_lexicon: next }).catch(() => {});
-  }
-
-  function addWord() {
-    const w = word.trim();
-    const s = say.trim();
-    if (!w || !s) return;
-    saveLexicon({ ...(v.lexicon ?? {}), [w]: s });
-    setWord("");
-    setSay("");
-    setAdding(false);
-  }
-
-  function removeWord(w: string) {
-    const next = { ...(v.lexicon ?? {}) };
-    delete next[w];
-    saveLexicon(next);
   }
 
   // Either box engine: both render on the box, so the voice picker and the effects apply.
@@ -666,84 +711,13 @@ export function VoiceLines({ v: hook }: { v: VoiceSettings }): ReactNode {
         }
       >
         <SettingHint>Spell it how it sounds, with spaces between chunks: “GIF → jiff”.</SettingHint>
-        <ItemList label="Pronunciations">
-          {Object.entries(v.lexicon ?? {}).map(([w, s]) => (
-            <ItemRow
-              key={w}
-              name={w}
-              sub={<em>{s}</em>}
-              action={
-                playingKey === w
-                  ? { icon: "stop", on: true, label: `Stop ${w}`, onClick: stopPlaying }
-                  : { icon: "play", label: `Test ${w}`, onClick: () => playWord(s, w) }
-              }
-              remove={{ onRemove: () => removeWord(w) }}
-            />
-          ))}
-          {adding ? (
-            <AddForm>
-              <label className="settings-field">
-                Word
-                <input
-                  value={word}
-                  placeholder="Titusville"
-                  aria-label="Word"
-                  onChange={(e) => setWord(e.target.value)}
-                />
-              </label>
-              <label className="settings-field">
-                Say it like
-                <input
-                  value={say}
-                  placeholder="Tight us ville"
-                  aria-label="Say it like"
-                  onChange={(e) => setSay(e.target.value)}
-                />
-              </label>
-              <div className="sl-btns">
-                <button
-                  type="button"
-                  className={`sl-icon-btn play${playingKey === "" ? " on" : ""}`}
-                  aria-label={playingKey === "" ? "Stop" : "Test it"}
-                  disabled={!say.trim()}
-                  onClick={() => (playingKey === "" ? stopPlaying() : playWord(say, ""))}
-                >
-                  <span>
-                    <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-                      {playingKey === "" ? (
-                        <rect x="3.5" y="3.5" width="9" height="9" rx="1.5" />
-                      ) : (
-                        <path d="M5 3.2v9.6a.6.6 0 0 0 .9.5l7.6-4.8a.6.6 0 0 0 0-1L5.9 2.7a.6.6 0 0 0-.9.5z" />
-                      )}
-                    </svg>
-                  </span>
-                </button>
-                <span className="sl-btns-gap" />
-                <button
-                  type="button"
-                  className="sl-btn-sm ghost"
-                  onClick={() => {
-                    setAdding(false);
-                    setWord("");
-                    setSay("");
-                  }}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  className="sl-btn-sm"
-                  disabled={!word.trim() || !say.trim()}
-                  onClick={addWord}
-                >
-                  Save
-                </button>
-              </div>
-            </AddForm>
-          ) : (
-            <AddRow label="Add a pronunciation" onClick={() => setAdding(true)} />
-          )}
-        </ItemList>
+        <WordList
+          lexicon={v.lexicon}
+          onSave={saveLexicon}
+          playingKey={playingKey}
+          onPlay={playWord}
+          onStop={stopPlaying}
+        />
         {sampleError && <p className="settings-meta settings-error">{sampleError}</p>}
       </SettingLine>
 

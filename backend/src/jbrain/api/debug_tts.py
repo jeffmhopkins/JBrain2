@@ -41,7 +41,7 @@ from jbrain.api.brain import (
     qwen_installed,
 )
 from jbrain.api.deps import DebugDep, SettingsDep
-from jbrain.api.settings import SettingsPatch, apply_read_aloud
+from jbrain.api.settings import SettingsPatch, VoiceSoundIn, apply_read_aloud
 from jbrain.audio import levels as lv
 from jbrain.audio import voice_clones as vc
 from jbrain.auth.owner import owner_principal_id
@@ -49,6 +49,7 @@ from jbrain.db.session import SessionContext
 from jbrain.ingest.video import transcribe_audio_chunked
 from jbrain.settings_store import SqlSettingsStore
 from jbrain.transcribe import STT_MODEL, SttClient
+from jbrain.voice_sounds import voice_sounds
 
 router = APIRouter(prefix="/debug/tts")
 
@@ -281,6 +282,8 @@ class VoiceSettingsOut(BaseModel):
     brain_answer_pitch: float
     brain_answer_chorus: bool
     brain_answer_robot: bool
+    # Each voice's own sound by voice id, as Settings reads it.
+    voice_sounds: dict[str, VoiceSoundIn] = {}
 
 
 class VoiceSettingsPatch(BaseModel):
@@ -297,6 +300,8 @@ class VoiceSettingsPatch(BaseModel):
     brain_answer_pitch: float | None = None
     brain_answer_chorus: bool | None = None
     brain_answer_robot: bool | None = None
+    # Voices whose sound changes; null resets one. Checked by Settings' own patch.
+    voice_sounds: dict[str, dict[str, Any] | None] | None = None
 
 
 async def _owner_store(request: Request) -> tuple[SessionContext, SqlSettingsStore]:
@@ -319,6 +324,9 @@ async def _voice_settings(ctx: SessionContext, store: SqlSettingsStore) -> Voice
         brain_answer_pitch=await store.brain_answer_pitch(ctx),
         brain_answer_chorus=await store.brain_answer_chorus(ctx),
         brain_answer_robot=await store.brain_answer_robot(ctx),
+        voice_sounds={
+            k: VoiceSoundIn(**v.as_json()) for k, v in (await voice_sounds(store, ctx)).items()
+        },
     )
 
 
@@ -339,7 +347,11 @@ async def set_tts_settings(
     up when Settings or a chat next reads it."""
     request.state.debug_detail = f"tts settings {sorted(body.model_dump(exclude_none=True))}"
     try:
-        patch = SettingsPatch.model_validate(body.model_dump(exclude_none=True))
+        fields = body.model_dump(exclude_none=True)
+        if body.voice_sounds is not None:
+            # A null sound is a reset, so it must survive the dump that drops unset fields.
+            fields["voice_sounds"] = body.voice_sounds
+        patch = SettingsPatch.model_validate(fields)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     ctx, store = await _owner_store(request)

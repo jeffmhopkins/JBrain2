@@ -3886,28 +3886,41 @@ puppet, and name, voice and delete do not show.
 - Each puppet is inlined under a key of its own wherever it shows (stage, strips, the still
   mouth), so no two parts on the screen share an id.
 
-## Voice — how jerv sounds reading to you (owner's pick A of `docs/mocks/voice-studio/`, 2026-12-31)
+## Voice — a studio where every voice keeps its own sound (owner's pick C of `docs/mocks/voice-unified/`, 2026-12-31)
 
-A **Voice** tile in the launcher, beside Puppets, opens one scrolling card
-(`frontend/src/screens/VoiceScreen.tsx`). It is the friendly front of read-aloud; Server
-settings → Voice keeps every line unchanged, and the card's last row pushes that same page.
+A **Voice** tile in the launcher, beside Puppets, opens one screen
+(`frontend/src/screens/VoiceScreen.tsx`) that replaced the old Voice card and its separate
+*How it sounds* page (owner, 2026-12-31: "These two screens need integrated … a better overall
+feeling of a unified system"). The mocks were drawn from a requirements list alone, without the
+old screens (`docs/mocks/voice-unified/README.md`).
 
-- **Reading to you** on top: the current voice's name and where it runs (Qwen3 · graphics chip
-  or AI chip, Kokoro, or the phone's own voice), a big play button that reads one short,
-  content-free line with the owner's speed and effects. Whether a chat reads aloud is not here:
-  it is that chat's own *Read answers aloud* switch (below).
-- **Your voices** and **Built in**: rows of voice cards you swipe sideways. A tap on a card uses
-  it (on the chip Qwen3 is on now, and back on the box if the phone's voice was reading); its
-  own play button auditions it. The card in use has a steel border. *Edit* pushes the Your
-  voices list (rename, delete).
-- **Add a voice**: three buttons, *Describe* (only with the voice designer installed),
-  *Record* and *Upload*, each opening the Add a voice sheet on that way in. A saved voice is
-  put to use at once.
-- **Video narrator**: a row with a picker of every box voice and the owner's own, first
-  **Same as read-aloud**: who tells a video's story apart from read-aloud, while a puppet in a
-  video always speaks in its own voice (owner, 2026-12-31).
-- **How it sounds**: one row with the speed, pitch and effects summary that pushes Server
-  settings → Voice's lines (engine, chip, sliders, effects, how to say a word).
+- **The deck** on top holds one voice: at first the one reading to you, then whichever pad was
+  tapped. Its name and kind (Kokoro box voice, Qwen3 box voice, Your voice, the phone's), a big
+  play button that reads one short, content-free line *with that voice's own sound*, and a level
+  line that moves while it plays. Three readouts (Speed, Pitch, Effects) and **Shape *name*'s
+  sound** open the controls in place: Speed (0.5–2×; grayed out with a note on a Qwen3 voice,
+  which sets its own pace), Pitch (±12 in quarter semitones), Effects (Chorus, Robot; the phone's
+  voice takes none), **Runs on** (Graphics card / AI chip) for a Qwen3 voice that is reading, and
+  **Reset to default**. A change saves with that voice (`voice_sounds`), never globally.
+- **Speaks for**: two plug toggles on the deck, *Reading to you* and *Video narrator*. Plugging
+  in reads or narrates with the deck voice; unplugging the narrator sends it back to following
+  read-aloud. A note says puppets, tabletop games and GrowBot personas pick their voice on their
+  own pages, and those that follow read-aloud speak with the reading voice's sound.
+- **Voices**: a three-column grid of pads (All / Yours / Best / Fast / Phone), each with its
+  sound summary and a steel dot per part of the app it speaks for. *Make a voice* opens
+  Describe (with the voice designer installed), Record and Upload; *Manage yours* pushes the
+  rename and delete list. The fast (Kokoro) voices show eight, then *+N more*.
+- **Who's plugged in where**: Reading to you and Video narrator; a tap puts that voice on the deck.
+- **How to say a word**: the respelling list, for every voice, on the same screen.
+
+**Each voice's sound** (`backend/src/jbrain/voice_sounds.py`): one `voice_sounds` setting maps a
+voice id (a Qwen3 voice by its GPU id, shared by both chips; `native` for the phone's voice) to
+its speed, pitch, chorus and robot. The `brain_answer_*` keys stay read-aloud's live sound, read
+by the PWA read-aloud, the wall, the panel and a GrowBot persona that follows read-aloud; the box
+keeps them equal to the reading voice's sound, so switching voices brings that voice's sound
+along, and Server settings → Voice's sliders tune the reading voice. A video narrator of its
+own speaks with its voice's sound. A box that had one global sound shows it on the voice it was
+set for.
 
 **Read answers aloud, per chat** (owner, 2026-12-31): the switch left Server settings → Voice
 for a chat panel Settings tab of its own, under **Hearing it**. It gives that chat's answers
@@ -3916,8 +3929,8 @@ re-sent each turn from the chat being had). A new chat starts on; migration 0441
 that existed the global switch's value. A helper or debug chat has none. Surfaces with no chat
 (a research report) always offer play.
 
-Nothing technical sits on the card itself. Your voices and Add a voice show only while the
-box can clone (Qwen3 Base installed) or already holds a voice.
+Nothing technical sits on the screen itself. Make a voice shows only while the box can clone
+(Qwen3 Base installed).
 
 ## Surface paradigms (which container for which job)
 

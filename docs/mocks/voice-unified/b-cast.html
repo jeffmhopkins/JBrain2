@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Voice — B · Cast</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html{background:var(--bg)}
+body{background:var(--bg);color:var(--text);font-family:inherit;font-size:var(--fs-body);line-height:1.4;-webkit-font-smoothing:antialiased}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none}
+.app{width:430px;margin:0 auto;padding-bottom:48px;min-height:100vh}
+.top{padding:22px 16px 6px}
+.top h1{font-size:var(--fs-hero);font-weight:680;letter-spacing:-.01em}
+.top p{color:var(--text-2);font-size:var(--fs-note);margin-top:2px}
+.sec{font-size:var(--fs-head);color:var(--text-3);text-transform:uppercase;letter-spacing:.07em;font-weight:650;padding:22px 16px 8px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.sec .aside{text-transform:none;letter-spacing:0;font-weight:500;color:var(--text-3)}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-card);box-shadow:var(--shadow-card)}
+.list{background:var(--surface);border-top:1px solid var(--border);border-bottom:1px solid var(--border)}
+.row{display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 16px;border-bottom:1px solid var(--border)}
+.row:last-child{border-bottom:0}
+.grow{flex:1;min-width:0}
+.name{font-size:var(--fs-body);font-weight:620;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meta{font-size:var(--fs-secondary);color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.faint{color:var(--text-3)}
+.btn{min-height:44px;border-radius:var(--r-input);padding:0 14px;background:var(--accent-tint);color:var(--steel-text);font-weight:620;font-size:var(--fs-body);display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+.btn.ghost{background:transparent;color:var(--text-2);border:1px solid var(--border)}
+.btn.danger{background:var(--danger-tint);color:var(--danger-text)}
+.btn.sm{min-height:44px;padding:0 12px;font-size:var(--fs-secondary)}
+.ibtn{width:44px;height:44px;border-radius:var(--r-input);display:grid;place-items:center;color:var(--text-2);flex:none}
+.play{width:44px;height:44px;border-radius:50%;background:var(--accent-tint);color:var(--steel-text);display:grid;place-items:center;flex:none;position:relative}
+.play.on{box-shadow:inset 0 0 0 1.5px var(--accent)}
+.play.sm{width:44px;height:44px}
+.badge{display:inline-flex;align-items:center;gap:4px;font-size:var(--fs-micro);font-weight:600;padding:2px 8px;border-radius:var(--r-pill);background:var(--accent-tint);color:var(--steel-text);white-space:nowrap;line-height:1.5}
+.badge.violet{background:var(--violet-tint);color:var(--violet-text)}
+.badge.green{background:var(--green-tint);color:var(--ok-text)}
+.badge.amber{background:var(--amber-tint);color:var(--warn-text)}
+.badge.gray{background:var(--surface-2);color:var(--text-2)}
+.badges{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.av{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:var(--fs-secondary);flex:none}
+.av.kokoro{background:var(--steel-tint);color:var(--steel-text)}
+.av.qwen{background:var(--violet-tint);color:var(--violet-text)}
+.av.native{background:var(--amber-tint);color:var(--warn-text)}
+.av.own{background:var(--green-tint);color:var(--ok-text)}
+.seg{display:flex;background:var(--surface-2);border-radius:var(--r-seg);padding:3px;gap:3px;min-height:44px}
+.seg button{flex:1;border-radius:11px;font-size:var(--fs-secondary);font-weight:600;color:var(--text-2);min-height:38px;white-space:nowrap;padding:0 8px}
+.seg button.on{background:var(--surface);color:var(--text);box-shadow:0 0 0 1px var(--border)}
+.field{background:var(--surface-2);border:1px solid transparent;border-radius:var(--r-input);min-height:44px;padding:0 12px;width:100%;font-size:var(--fs-body);color:var(--text)}
+.sw{width:44px;height:26px;border-radius:13px;background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--border);position:relative;flex:none}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:var(--text-3);transition:.2s}
+.sw.on{background:var(--accent-tint);box-shadow:inset 0 0 0 1px var(--accent)}
+.sw.on::after{left:21px;background:var(--accent)}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:44px;background:transparent;display:block}
+input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:linear-gradient(to right,var(--surface-2) var(--a),var(--accent) var(--a),var(--accent) var(--b),var(--surface-2) var(--b))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;border-radius:50%;background:var(--text);margin-top:-9px;box-shadow:0 0 0 4px var(--bg)}
+input[type=range]:disabled::-webkit-slider-runnable-track{background:repeating-linear-gradient(90deg,var(--surface-2) 0 6px,transparent 6px 9px)}
+input[type=range]:disabled::-webkit-slider-thumb{background:var(--text-3)}
+.rng{position:relative}
+.rng .tick{position:absolute;top:13px;width:2px;height:18px;border-radius:1px;background:var(--text-3);transform:translateX(-1px);pointer-events:none;opacity:.6}
+.err{display:flex;align-items:center;gap:8px;color:var(--danger-text);font-size:var(--fs-secondary);padding:8px 12px;background:var(--danger-tint);border-radius:var(--r-input)}
+.err .grow{white-space:normal}
+.err button{color:var(--danger-text);font-weight:650;min-height:32px;padding:0 4px;text-decoration:underline;text-underline-offset:2px}
+.note{font-size:var(--fs-secondary);color:var(--text-2);display:flex;gap:8px;align-items:flex-start;line-height:1.4}
+.note svg{flex:none;margin-top:1px}
+.bar{height:4px;border-radius:2px;background:var(--surface-2);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent);border-radius:2px}
+
+/* sound panel */
+.sp{display:flex;flex-direction:column;gap:14px}
+.sp-preview{display:flex;gap:8px;align-items:center}
+.sp-lab{display:flex;justify-content:space-between;align-items:baseline;font-size:var(--fs-body);font-weight:620}
+.sp-lab b{font-weight:650;font-variant-numeric:tabular-nums;color:var(--text)}
+.sp-lab b small{font-size:var(--fs-micro);color:var(--text-3);font-weight:500;margin-left:3px}
+.sp-scale{display:flex;justify-content:space-between;font-size:var(--fs-micro);color:var(--text-3);margin-top:-6px}
+.fxs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}
+.fx{min-height:44px;border-radius:var(--r-input);background:var(--surface-2);color:var(--text-2);font-size:var(--fs-secondary);font-weight:600;display:flex;align-items:center;justify-content:center;gap:5px;box-shadow:inset 0 0 0 1px transparent}
+.fx.on{background:var(--accent-tint);color:var(--steel-text);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 45%,transparent)}
+.fx.dis{opacity:.45}
+.sp-foot{display:flex;gap:8px;justify-content:space-between;align-items:center;flex-wrap:wrap}
+.pron .say{color:var(--text-2)}
+.pron .w{font-weight:650}
+.arrow{color:var(--text-3);margin:0 6px}
+.mono{font-family:var(--font-mono)}
+.wave{display:flex;align-items:center;gap:2px;height:18px}
+.wave i{display:block;width:3px;border-radius:2px;background:var(--accent)}
+</style>
+<style>
+.roles{display:flex;flex-direction:column;gap:10px;padding:0 16px}
+.role{padding:14px}
+.rh{display:flex;align-items:center;gap:10px}
+.rh .ic{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;background:var(--surface-2);color:var(--text-2);flex:none}
+.rh .t{font-size:var(--fs-title);font-weight:650}
+.rh .d{font-size:var(--fs-secondary);color:var(--text-2)}
+.cast{display:flex;align-items:center;gap:12px;margin-top:12px;padding:10px 10px 10px 12px;background:var(--surface-2);border-radius:var(--r-input)}
+.cast.dim{opacity:.55}
+.cast .snd{font-size:var(--fs-secondary);color:var(--text-2)}
+.follow{display:flex;align-items:center;gap:10px;margin-top:10px;min-height:44px;font-size:var(--fs-secondary);color:var(--text-2)}
+.role.hero{border-color:color-mix(in srgb,var(--accent) 35%,var(--border))}
+.role.hero .cast{padding:12px}
+.role.hero .av{width:48px;height:48px;font-size:var(--fs-body)}
+.stack{display:flex}
+.stack .av{width:30px;height:30px;font-size:var(--fs-micro);margin-left:-8px;box-shadow:0 0 0 2px var(--surface)}
+.stack .av:first-child{margin-left:0}
+.filter{padding:0 16px 12px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;padding:0 16px}
+.tile{padding:12px;display:flex;flex-direction:column;gap:8px;min-height:150px;position:relative}
+.tile .th{display:flex;justify-content:space-between;align-items:flex-start}
+.tile .snd{font-size:var(--fs-secondary);color:var(--text-2);display:flex;gap:5px;align-items:center}
+.tile .snd svg{color:var(--text-3)}
+.tile .badges{margin-top:auto}
+.tile.new{border-style:dashed;background:transparent;justify-content:center;gap:6px}
+.tile.new .btn{justify-content:flex-start;min-height:44px}
+.tile.off{opacity:.5}
+.sheet-scrim{position:fixed;inset:0;background:var(--scrim);backdrop-filter:blur(2px)}
+.sheet{position:fixed;left:0;right:0;bottom:0;width:430px;margin:0 auto;background:var(--surface);border:1px solid var(--border);border-bottom:0;border-radius:20px 20px 0 0;padding:8px 16px 24px;max-height:92vh;overflow:auto}
+.grab{width:36px;height:5px;border-radius:3px;background:var(--border);margin:0 auto 10px}
+.sh-h{display:flex;align-items:center;gap:12px}
+.sh-h .av{width:52px;height:52px;font-size:var(--fs-title)}
+.sh-sec{font-size:var(--fs-head);color:var(--text-3);text-transform:uppercase;letter-spacing:.07em;font-weight:650;margin:18px 0 8px}
+.usedrow{display:flex;gap:6px;flex-wrap:wrap}
+.usedrow .badge{font-size:var(--fs-micro);padding:4px 10px}
+</style></head>
+<body><div class="app" id="app"></div>
+<script>
+const S=(p,w=18)=>`<svg viewBox="0 0 24 24" width="${w}" height="${w}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+const I={
+  play:w=>`<svg viewBox="0 0 24 24" width="${w||18}" height="${w||18}"><path d="M8 5.2v13.6L19 12z" fill="currentColor"/></svg>`,
+  stop:w=>`<svg viewBox="0 0 24 24" width="${w||18}" height="${w||18}"><rect x="6.5" y="6.5" width="11" height="11" rx="2.2" fill="currentColor"/></svg>`,
+  chev:()=>S('<path d="M9 6l6 6-6 6"/>',16),
+  down:()=>S('<path d="M6 9l6 6 6-6"/>',18),
+  up:()=>S('<path d="M6 15l6-6 6 6"/>',18),
+  plus:()=>S('<path d="M12 5v14M5 12h14"/>'),
+  mic:()=>S('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0013 0M12 17.5V21"/>'),
+  upload:()=>S('<path d="M12 15V4M7.5 8.5L12 4l4.5 4.5M5 15v3a2 2 0 002 2h10a2 2 0 002-2v-3"/>'),
+  spark:()=>S('<path d="M12 3.5l1.7 4.8 4.8 1.7-4.8 1.7L12 16.5l-1.7-4.8L5.5 10l4.8-1.7z"/><path d="M18.5 16l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/>'),
+  reset:()=>S('<path d="M4.5 12a7.5 7.5 0 102.2-5.3L4.5 9"/><path d="M4.5 4.5V9H9"/>',16),
+  trash:()=>S('<path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5h9L17.5 7"/>',16),
+  pencil:()=>S('<path d="M15 5l4 4L8.5 19.5H4.5v-4z"/>',16),
+  warn:()=>S('<path d="M12 4l9 16H3z"/><path d="M12 10v4.5M12 17.2v.3"/>',16),
+  info:()=>S('<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8v.3"/>',16),
+  check:()=>S('<path d="M5 12.5l4.5 4.5L19 7.5"/>',14),
+  more:()=>`<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/></svg>`,
+  x:()=>S('<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>'),
+  chat:()=>S('<path d="M5 5.5h14v10H10l-4 3.5v-3.5H5z"/>'),
+  film:()=>S('<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 5v14M16 5v14M4 9.5h4M16 9.5h4M4 14.5h4M16 14.5h4"/>'),
+  dice:()=>S('<rect x="4.5" y="4.5" width="15" height="15" rx="3"/><circle cx="9" cy="9" r=".8" fill="currentColor"/><circle cx="15" cy="15" r=".8" fill="currentColor"/><circle cx="12" cy="12" r=".8" fill="currentColor"/>'),
+  leaf:()=>S('<path d="M5 19c0-8 5-13 14-14-1 9-6 14-14 14z"/><path d="M5 19l7-7"/>'),
+  puppet:()=>S('<circle cx="12" cy="9" r="4.5"/><path d="M6 20c.5-3.5 3-5.5 6-5.5s5.5 2 6 5.5M12 2.5v2"/>'),
+  link:()=>S('<path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/>',16),
+  phone:()=>S('<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/>',16),
+  sliders:()=>S('<path d="M5 7h9M18 7h1M5 17h3M12 17h7"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',16),
+  speaker:()=>S('<path d="M5 9.5h3.5L13 5.5v13l-4.5-4H5z"/><path d="M16.5 9a4.5 4.5 0 010 6M19 6.5a8 8 0 010 11"/>',16),
+};
+const VOICES=[
+  {id:'sammy',name:'Sammy',engine:'Qwen3',own:'Described',desc:'“A cheerful kid, a little raspy”',speed:1,pitch:3,fx:[],runs:'GPU',roles:['1 puppet']},
+  {id:'jeff',name:'Jeff',engine:'Qwen3',own:'Recorded',desc:'Recorded · 0:42 clip',speed:1,pitch:0,fx:['Robot'],runs:'NPU',roles:['GrowBot']},
+  {id:'jeff2',name:'Jeff 2',engine:'Qwen3',own:'Recorded',desc:'Recorded · 1:10 clip',making:62,speed:1,pitch:0,fx:[],runs:'GPU',roles:[]},
+  {id:'oldman',name:'Old Man',engine:'Qwen3',own:'Uploaded',desc:'Uploaded · grandpa.m4a',speed:1,pitch:-4,fx:['Chorus','Robot'],runs:'GPU',roles:['1 puppet']},
+  {id:'ryan',name:'Ryan',engine:'Qwen3',desc:'American · male',speed:1,pitch:0,fx:[],runs:'GPU',roles:['Tabletop game']},
+  {id:'lewis',name:'Lewis',engine:'Kokoro',desc:'British · male',speed:1.1,pitch:-1,fx:['Chorus'],roles:['Reading to you','Narrator']},
+  {id:'heart',name:'Heart',engine:'Kokoro',desc:'American · female',speed:1,pitch:0,fx:[],roles:[]},
+  {id:'bella',name:'Bella',engine:'Kokoro',desc:'American · female',speed:1.05,pitch:2,fx:[],roles:['2 puppets']},
+  {id:'nicole',name:'Nicole',engine:'Kokoro',desc:'American · female, soft',speed:.95,pitch:0,fx:[],roles:[]},
+  {id:'phone',name:'Phone voice',engine:'Native',desc:'This phone’s own voice',speed:1.2,pitch:0,fx:[],roles:[]},
+];
+const V=id=>VOICES.find(v=>v.id===id);
+const PRON=[['GIF','jiff'],['Qwen','chwen'],['JBrain','jay brain'],['nginx','engine x']];
+const FX=['Chorus','Robot','Echo','Radio','Whisper'];
+const ini=n=>n.split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase();
+const avc=v=>v.own?'own':v.engine==='Kokoro'?'kokoro':v.engine==='Native'?'native':'qwen';
+const av=(v,cls='')=>`<div class="av ${avc(v)} ${cls}">${ini(v.name)}</div>`;
+const fmtS=s=>s.toFixed(2)+'×';
+const fmtP=p=>p===0?'0':(p>0?'+':'−')+Math.abs(p);
+function summary(v){
+  const p=[];
+  if(v.engine!=='Qwen3'&&v.speed!==1)p.push(fmtS(v.speed));
+  if(v.pitch!==0)p.push('pitch '+fmtP(v.pitch));
+  p.push(...v.fx);
+  return p.length?p.join(' · '):'Default sound';
+}
+const engineLabel=v=>v.own?`Your voice · ${v.own}`:v.engine==='Native'?'Phone':`${v.engine} box voice`;
+function rng(min,max,val,def,step,dis){
+  const p=(val-min)/(max-min)*100,d=(def-min)/(max-min)*100;
+  // thumb travel is inset by half its width, so the fill/tick is mapped the same way
+  const m=x=>`calc(12px + (100% - 24px) * ${x/100})`;
+  return `<div class="rng"><input type="range" min="${min}" max="${max}" step="${step}" value="${val}" ${dis?'disabled':''} style="--a:${m(Math.min(p,d))};--b:${m(Math.max(p,d))}"><span class="tick" style="left:${m(d)}"></span></div>`;
+}
+function badgesFor(v){
+  return v.roles.map(r=>`<span class="badge ${r.includes('puppet')?'amber':r==='Reading to you'?'':'gray'}">${r}</span>`).join('');
+}
+function soundPanel(v,o={}){
+  const q=v.engine==='Qwen3',n=v.engine==='Native';
+  const speed=q?`<div><div class="sp-lab"><span>Speed</span><b class="faint">Its own pace</b></div>${rng(.5,2,1,1,.05,true)}<div class="note">${I.info()}<span>${v.name} sets its own pace — Qwen3 voices don’t take a speed.</span></div></div>`
+    :`<div><div class="sp-lab"><span>Speed</span><b>${fmtS(v.speed)}</b></div>${rng(.5,2,v.speed,1,.05)}<div class="sp-scale"><span>0.5× slower</span><span>faster 2×</span></div></div>`;
+  const pitch=`<div><div class="sp-lab"><span>Pitch</span><b>${fmtP(v.pitch)}<small>semitones</small></b></div>${rng(-12,12,v.pitch,0,.25)}<div class="sp-scale"><span>Lower</span><span>Higher</span></div></div>`;
+  const fx=n?`<div><div class="sp-lab"><span>Effects</span></div><div class="note" style="margin-top:6px">${I.phone()}<span>The phone’s voice can’t take effects. Speed and pitch go straight to it.</span></div></div>`
+    :`<div><div class="sp-lab"><span>Effects</span><span class="faint" style="font-size:var(--fs-micro);font-weight:500">Mix any</span></div><div class="fxs">${FX.map(f=>`<button class="fx ${v.fx.includes(f)?'on':''}">${v.fx.includes(f)?I.check():''}${f}</button>`).join('')}<button class="fx" style="color:var(--text-3)">${I.plus()}</button></div></div>`;
+  const runs=q?`<div><div class="sp-lab" style="margin-bottom:8px"><span>Runs on</span></div><div class="seg"><button class="${v.runs==='GPU'?'on':''}">Graphics card (GPU)</button><button class="${v.runs==='NPU'?'on':''}">AI chip (NPU)</button></div></div>`:'';
+  const prev=o.noPreview?'':`<div class="sp-preview"><button class="play ${o.playing?'on':''}">${o.playing?I.stop():I.play()}</button><input class="field" value="Good morning! Here’s your day."></div>`;
+  return `<div class="sp">${prev}${speed}${pitch}${fx}${runs}${o.foot===false?'':`<div class="sp-foot"><button class="btn ghost sm">${I.reset()}Reset to default</button>${o.extra||''}</div>`}</div>`;
+}
+const wave=(n=14,seed=3)=>`<span class="wave">${Array.from({length:n},(_,i)=>`<i style="height:${4+Math.abs(Math.sin(i*1.7+seed))*14}px"></i>`).join('')}</span>`;
+const $=s=>document.querySelector(s);
+const state=location.hash.slice(1);
+</script>
+<script>
+const castBlock=(v,o={})=>`<div class="cast ${o.dim?'dim':''}">${av(v)}<div class="grow"><div class="name">${v.name}${o.same?' <span class="faint" style="font-weight:400">· from reading to you</span>':''}</div><div class="snd">${o.playing?wave(16,2):summary(v)}</div></div><button class="play ${o.playing?'on':''}">${o.playing?I.stop():I.play()}</button>${o.dim?'':`<button class="ibtn" aria-label="Change">${I.chev()}</button>`}</div>`;
+const tile=v=>{
+  if(v.making!=null) return `<div class="card tile"><div class="th">${av(v)}<span class="badge violet">${v.making}%</span></div><div><div class="name">${v.name}</div><div class="meta">Being made from your clip</div></div><div class="bar" style="margin-top:auto"><i style="width:${v.making}%"></i></div><div class="meta faint">About 40 s left</div></div>`;
+  return `<div class="card tile ${v.off?'off':''}"><div class="th">${av(v)}<button class="play">${I.play()}</button></div><div><div class="name">${v.name}</div><div class="meta">${v.own?v.own:v.engine==='Native'?'On this phone':v.engine} · ${v.desc.replace(/^“.*”$/,'kid, raspy').replace(/^(Recorded|Uploaded) · /,'')}</div></div><div class="snd">${I.sliders()}${summary(v)}</div><div class="badges">${badgesFor(v)||'<span class="badge gray">Free</span>'}</div></div>`;
+};
+const v=V('oldman');
+$('#app').innerHTML=`
+<div class="top"><h1>Voice</h1><p>Your cast: who speaks for each part of the app, and how they sound.</p></div>
+<div class="sec">Who speaks</div>
+<div class="roles">
+  <div class="card role hero"><div class="rh"><span class="ic">${I.chat()}</span><div class="grow"><div class="t">Reading to you</div><div class="d">Chat answers and the wall display</div></div></div>${castBlock(V('lewis'),{playing:true})}</div>
+  <div class="card role"><div class="rh"><span class="ic">${I.film()}</span><div class="grow"><div class="t">Video narrator</div><div class="d">Tells a video’s story</div></div><span class="badge gray">${I.link()}Same</span></div>
+    <div class="follow"><span class="grow">Same as reading to you</span><span class="sw on"></span></div>${castBlock(V('lewis'),{dim:true,same:true})}</div>
+  <div class="card role"><div class="rh"><span class="ic">${I.dice()}</span><div class="grow"><div class="t">Tabletop game</div><div class="d">Game master · 5 characters keep their own pitch</div></div></div>
+    <div class="follow"><span class="grow">Same as reading to you</span><span class="sw"></span></div>${castBlock(V('ryan'))}</div>
+  <div class="card role"><div class="rh"><span class="ic">${I.leaf()}</span><div class="grow"><div class="t">GrowBot personas</div><div class="d">Plant check-ins</div></div></div>
+    <div class="follow"><span class="grow">Same as reading to you</span><span class="sw"></span></div>${castBlock(V('jeff'))}</div>
+  <div class="card role"><div class="rh"><span class="ic">${I.puppet()}</span><div class="grow"><div class="t">Puppets</div><div class="d">4 puppets · each picks a voice on its own page</div></div><div class="stack">${av(V('bella'))}${av(V('bella'))}${av(V('sammy'))}${av(V('oldman'))}</div><span class="faint">${I.chev()}</span></div></div>
+</div>
+
+<div class="sec">The cast <span class="aside">Tap a voice to shape its sound</span></div>
+<div class="filter"><div class="seg"><button class="on">All</button><button>Yours</button><button>Box</button><button>Phone</button></div></div>
+<div class="grid">
+  <div class="card tile new"><div class="name" style="padding:0 2px 2px">Make a voice</div><button class="btn sm">${I.spark()}Describe it</button><button class="btn sm">${I.mic()}Record</button><button class="btn sm">${I.upload()}Upload</button></div>
+  ${['sammy','jeff','jeff2','oldman','ryan','lewis','heart','bella','nicole','phone'].map(i=>tile(V(i))).join('')}
+</div>
+<div style="padding:10px 16px 0"><button class="btn ghost" style="width:100%">Show all 28 fast box voices</button></div>
+
+<div class="sec">How to say a word <span class="aside">Every voice</span></div>
+<div class="list pron">${PRON.map(([w,s])=>`<div class="row"><div class="grow"><span class="w">${w}</span><span class="arrow">→</span><span class="say">“${s}”</span></div><button class="play">${I.play()}</button><button class="ibtn">${I.more()}</button></div>`).join('')}
+<div class="row" style="color:var(--steel-text);font-weight:600;gap:8px">${I.plus()}Add a word</div></div>
+${state==='voice'?`<div class="sheet-scrim"></div><div class="sheet"><div class="grab"></div>
+  <div class="sh-h">${av(v)}<div class="grow"><div style="font-size:var(--fs-screen);font-weight:680">${v.name}</div><div class="meta">Your voice · Uploaded from grandpa.m4a</div></div><button class="ibtn">${I.pencil()}</button><button class="ibtn">${I.x()}</button></div>
+  <div class="sh-sec">Speaks for</div>
+  <div class="usedrow"><span class="badge amber">${I.puppet()}Captain Bolt (puppet)</span><button class="badge gray">${I.plus()}Use for a role</button></div>
+  <div class="sh-sec">Sound <span style="text-transform:none;letter-spacing:0;font-weight:500">· saved with ${v.name}</span></div>
+  ${soundPanel(v,{playing:true,extra:`<button class="btn danger sm">${I.trash()}Delete voice</button>`})}
+  <div class="err" style="margin-top:12px">${I.warn()}<span class="grow">Couldn’t save — the box isn’t answering.</span><button>Try again</button></div>
+</div>`:''}
+`;
+</script></body></html>

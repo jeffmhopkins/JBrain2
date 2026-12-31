@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type AppSettings, type VoiceClone, api } from "../api/client";
 import { rememberVoiceNames } from "../voices";
@@ -30,11 +30,13 @@ function settings(over: Partial<AppSettings> = {}): AppSettings {
   } as AppSettings;
 }
 
+const SOUND = { speed: 1, pitch: -2, chorus: true, robot: false };
+
 let update: ReturnType<typeof vi.fn>;
 
 function setUp(s: AppSettings, voices = ["kokoro-af_heart", "qwen3-ryan", "qwen3-npu-ryan"]) {
   vi.spyOn(api, "getSettings").mockResolvedValue(s);
-  update = vi.fn().mockResolvedValue({});
+  update = vi.fn().mockResolvedValue(s);
   vi.spyOn(api, "updateSettings").mockImplementation(update);
   vi.spyOn(api, "brainVoices").mockResolvedValue([...voices, GRANDPA.voice, GRANDPA.voice_npu]);
   vi.spyOn(api, "brainTtsHealth").mockResolvedValue({
@@ -57,75 +59,119 @@ afterEach(() => {
 });
 
 describe("VoiceScreen", () => {
-  it("says who reads to you and lists your voices beside the built-in ones", async () => {
-    setUp(settings());
+  it("puts the voice reading to you on the deck, with its own sound", async () => {
+    setUp(settings({ voice_sounds: { [GRANDPA.voice]: SOUND } }));
     render(<VoiceScreen />);
     expect(await screen.findByText("Grandpa storyteller", { selector: ".vo-big" })).toBeVisible();
-    expect(screen.getByText("Qwen3 · graphics chip")).toBeInTheDocument();
-    expect(
-      await screen.findByRole("button", { name: "Grandpa storyteller, reading to you" }),
-    ).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: /^Use Ryan/ })).toBeInTheDocument();
-    expect(screen.getByText("1.25× · pitch -2")).toBeInTheDocument();
+    expect(screen.getByText("Your voice · Qwen3")).toBeInTheDocument();
+    // Qwen3 sets its own pace; pitch and effects are its own.
+    expect(screen.getByText("Own pace")).toBeInTheDocument();
+    expect(screen.getByText("−2")).toBeInTheDocument();
+    expect(screen.getByText("Chorus")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reading to you" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    // Every voice is a pad: yours, Qwen3's on the graphics chip only, Kokoro's, the phone's.
+    expect(await screen.findByRole("button", { name: /^Ryan, Default sound/ })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /^Ryan,/ })).toHaveLength(1);
+    expect(screen.getByRole("button", { name: /^Heart,/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Phone voice,/ })).toBeInTheDocument();
   });
 
-  it("a tap on a voice reads in it, on the chip Qwen3 is on", async () => {
+  it("a pad puts a voice on the deck, and plugging it in reads with it on the chip in use", async () => {
     setUp(settings({ brain_answer_voice: GRANDPA.voice_npu }));
     render(<VoiceScreen />);
-    expect(await screen.findByText("Qwen3 · AI chip")).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: /^Ryan,/ }));
+    expect(screen.getByText("Ryan", { selector: ".vo-big" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Reading to you" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
     const tts = vi.spyOn(api, "brainTts").mockReturnValue(new Promise(() => {}));
-    fireEvent.click(await screen.findByRole("button", { name: "Hear Ryan" }));
+    fireEvent.click(screen.getByRole("button", { name: "Hear Ryan" }));
     expect(tts.mock.calls[0]?.[0]).toBe("qwen3-npu-ryan");
-    fireEvent.click(screen.getByRole("button", { name: /^Use Ryan/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Reading to you" }));
     expect(update).toHaveBeenCalledWith({ brain_answer_voice: "qwen3-npu-ryan" });
   });
 
-  it("with the phone's voice reading, a tap moves read-aloud back to the box", async () => {
+  it("plugging the phone's voice in reads with it, and a box voice brings the box back", async () => {
     setUp(settings({ brain_read_aloud_engine: "native", brain_answer_voice: "kokoro-af_heart" }));
     render(<VoiceScreen />);
-    expect(await screen.findByText("Phone voice")).toBeInTheDocument();
-    fireEvent.click(await screen.findByRole("button", { name: "Use Grandpa storyteller" }));
+    expect(await screen.findByText("Phone voice", { selector: ".vo-big" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Video narrator" })).toBeDisabled();
+    fireEvent.click(await screen.findByRole("button", { name: /^Grandpa storyteller,/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Reading to you" }));
     expect(update).toHaveBeenCalledWith({
       brain_answer_voice: GRANDPA.voice,
       brain_read_aloud_engine: "piper",
     });
   });
 
-  it("picks a video narrator apart from read-aloud, and blank follows read-aloud", async () => {
+  it("plugs a voice in as the video narrator, and unplugging follows read-aloud again", async () => {
     setUp(settings({ video_narrator_voice: "" }));
     render(<VoiceScreen />);
-    const pick = await screen.findByLabelText(/Video narrator/);
-    await waitFor(() => expect(pick).toBeEnabled());
-    expect(pick).toHaveValue("");
-    // Every box voice is there, on the graphics chip only, and the owner's own by name.
-    const options = within(pick)
-      .getAllByRole("option")
-      .map((o) => o.getAttribute("value"));
-    expect(options).toContain("qwen3-ryan");
-    expect(options).not.toContain("qwen3-npu-ryan");
-    expect(options).toContain(GRANDPA.voice);
-    fireEvent.change(pick, { target: { value: "qwen3-ryan" } });
+    expect(await screen.findByText("Same as reading to you")).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: /^Ryan,/ }));
+    const narrator = screen.getByRole("button", { name: "Video narrator" });
+    await waitFor(() => expect(narrator).toBeEnabled());
+    fireEvent.click(narrator);
     expect(update).toHaveBeenCalledWith({ video_narrator_voice: "qwen3-ryan" });
-    expect(pick).toHaveValue("qwen3-ryan");
+    expect(narrator).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(narrator);
+    expect(update).toHaveBeenCalledWith({ video_narrator_voice: "" });
+  });
+
+  it("shapes the deck voice's own sound and saves it with that voice", async () => {
+    setUp(settings({ brain_answer_voice: "qwen3-ryan" }));
+    render(<VoiceScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Heart,/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Shape Heart's sound" }));
+    fireEvent.click(screen.getByRole("button", { name: "Robot" }));
+    expect(update).toHaveBeenCalledWith({
+      voice_sounds: { "kokoro-af_heart": { speed: 1, pitch: 0, chorus: false, robot: true } },
+    });
+    expect(screen.getByRole("button", { name: "Robot" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Reset to default" }));
+    // One save at a time: the reset goes once the first answers.
+    await waitFor(() =>
+      expect(update).toHaveBeenCalledWith({ voice_sounds: { "kokoro-af_heart": null } }),
+    );
+  });
+
+  it("a Qwen3 voice on the deck takes no speed, and says why", async () => {
+    setUp(settings({ brain_answer_voice: "qwen3-ryan" }));
+    render(<VoiceScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: "Shape Ryan's sound" }));
+    expect(screen.getByText(/Qwen3 voices don't take a speed/)).toBeInTheDocument();
+    expect(screen.getByRole("slider", { name: "Speed" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "AI chip" }));
+    expect(update).toHaveBeenCalledWith({ brain_answer_voice: "qwen3-npu-ryan" });
   });
 
   it("a save the box refuses says so on the card", async () => {
     setUp(settings());
     update.mockRejectedValue(new Error("offline"));
     render(<VoiceScreen />);
-    fireEvent.click(await screen.findByRole("button", { name: /^Use Ryan/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Ryan,/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Reading to you" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't save that");
   });
 
   it("leaves Read answers aloud to each chat's own Settings", async () => {
     setUp(settings());
     render(<VoiceScreen />);
-    expect(await screen.findByRole("button", { name: /^Use Ryan/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^Ryan,/ })).toBeInTheDocument();
     expect(screen.queryByRole("switch")).toBeNull();
   });
 
-  it("plays a voice reading the sample line at the owner's speed and pitch", async () => {
-    setUp(settings());
+  it("plays the deck voice reading the sample line with that voice's own sound", async () => {
+    setUp(
+      settings({
+        brain_answer_voice: "kokoro-af_heart",
+        voice_sounds: { "kokoro-af_heart": { speed: 1.1, pitch: 3, chorus: false, robot: true } },
+      }),
+    );
     const tts = vi.spyOn(api, "brainTts").mockResolvedValue(new Blob(["RIFF"]));
     const play = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal("URL", { ...URL, createObjectURL: () => "blob:x", revokeObjectURL: () => {} });
@@ -134,42 +180,61 @@ describe("VoiceScreen", () => {
       vi.fn(() => ({ play, pause: () => {} })),
     );
     const { unmount } = render(<VoiceScreen />);
-    fireEvent.click(await screen.findByRole("button", { name: "Hear Ryan" }));
-    expect(tts).toHaveBeenCalledWith("qwen3-ryan", SAMPLE_TEXT, undefined, 1.25, undefined, {
-      pitch: -2,
+    fireEvent.click(await screen.findByRole("button", { name: "Hear Heart" }));
+    expect(tts).toHaveBeenCalledWith("kokoro-af_heart", SAMPLE_TEXT, undefined, 1.1, undefined, {
+      pitch: 3,
       chorus: false,
-      robot: false,
+      robot: true,
     });
     await waitFor(() => expect(play).toHaveBeenCalled());
-    expect(screen.getByRole("button", { name: "Stop Ryan" })).toBeInTheDocument();
     tts.mockClear();
-    fireEvent.click(screen.getByRole("button", { name: "Stop Ryan" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
     expect(tts).not.toHaveBeenCalled();
     unmount();
   });
 
-  it("each Add button opens the sheet on its own way in", async () => {
+  it("Make a voice opens each way in", async () => {
     setUp(settings());
     render(<VoiceScreen />);
-    fireEvent.click(await screen.findByRole("button", { name: "Describe" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Make a voice/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Describe" }));
     expect(await screen.findByLabelText("What should it sound like?")).toBeInTheDocument();
   });
 
-  it("hides Describe and Add when the box can't clone", async () => {
+  it("hides Make a voice when the box can't clone", async () => {
     rememberVoiceNames({}, false, false);
     setUp(settings({ brain_answer_voice: "qwen3-ryan" }));
     vi.spyOn(api, "voiceClones").mockResolvedValue([]);
     render(<VoiceScreen />);
-    expect(await screen.findByRole("button", { name: /Ryan, reading to you/ })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Describe" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Record" })).toBeNull();
+    expect(await screen.findByText("Ryan", { selector: ".vo-big" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Make a voice/ })).toBeNull();
   });
 
-  it("How it sounds opens every other read-aloud setting", async () => {
-    setUp(settings());
+  it("keeps how to say a word for every voice on the same screen", async () => {
+    setUp(settings({ pronunciation_lexicon: { GIF: "jiff" } }));
     render(<VoiceScreen />);
-    fireEvent.click(await screen.findByRole("button", { name: /How it sounds/ }));
-    expect(await screen.findByText("Speed and pitch")).toBeInTheDocument();
-    expect(screen.getByText("How to say a word")).toBeInTheDocument();
+    expect(await screen.findByText("GIF")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add a pronunciation" })).toBeInTheDocument();
+  });
+});
+
+describe("VoiceScreen saves", () => {
+  it("a slider's save that answers mid-drag never snaps the voice back", async () => {
+    setUp(settings({ brain_answer_voice: "kokoro-af_heart" }));
+    let answer: (s: AppSettings) => void = () => {};
+    update.mockImplementation(
+      () =>
+        new Promise<AppSettings>((r) => {
+          answer = r;
+        }),
+    );
+    render(<VoiceScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: "Shape Heart's sound" }));
+    fireEvent.click(screen.getByRole("button", { name: "Robot" }));
+    const pitch = screen.getByRole("slider", { name: "Pitch" });
+    fireEvent.input(pitch, { target: { value: "4" } });
+    // The Robot save answers with the box's older pitch while the drag is still going.
+    answer(settings({ voice_sounds: { "kokoro-af_heart": { ...SOUND, pitch: 0, robot: true } } }));
+    await waitFor(() => expect(screen.getByText("+4 semitones")).toBeInTheDocument());
   });
 });

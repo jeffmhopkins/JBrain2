@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Any
 
 import structlog
 
+from jbrain import voice_sounds
 from jbrain.agent.chat_images import (
     CREW_MISS,
     CREW_TRACK_MISS,
@@ -518,10 +519,12 @@ def build_video_asset_handlers(
 
         owner = await owner_voice(settings_store, ctx.session)
         if not voice_of:
-            # A narrator of its own when the owner picked one, plain: read-aloud's speed and
-            # effects were set for that voice, not this one.
+            # A narrator of its own when the owner picked one, with that voice's own sound.
             narrator = await settings_store.video_narrator_voice(ctx.session)
-            return Voice(params={"voice": narrator}, lexicon=owner.lexicon) if narrator else owner
+            if not narrator:
+                return owner
+            sound = await voice_sounds.sound_of(settings_store, ctx.session, narrator)
+            return Voice(params={"voice": narrator, **sound.params()}, lexicon=owner.lexicon)
         puppet = puppets.builtins().get(voice_of)
         if puppet is None and puppets.is_saved_id(voice_of):
             stored = await PuppetRepo(maker).get(ctx.session, voice_of)
