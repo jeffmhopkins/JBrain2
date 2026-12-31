@@ -329,3 +329,10 @@ def test_any_box_voice_can_read_at_the_table(ok: str) -> None:
 def test_a_voice_that_is_no_box_voice_is_refused(bad: str) -> None:
     with pytest.raises(VoiceError):
         voice.check_voice(bad)
+
+
+def test_the_npc_pools_stay_kokoro() -> None:
+    with pytest.raises(VoiceError):
+        voice.check_pool(["kokoro-af_bella", "qwen3-vivian"], "female")
+    with pytest.raises(VoiceError):
+        voice.check_voice("kokoro-af_bella\n")

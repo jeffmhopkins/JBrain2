@@ -124,7 +124,7 @@ def crew_default(voices: Voices, character_id: int | None) -> str:
 
 
 def check_voice(value: Any) -> str:
-    if not isinstance(value, str) or not VOICE_RE.match(value):
+    if not isinstance(value, str) or not VOICE_RE.fullmatch(value):
         raise VoiceError(
             "A voice is one of the box's voices, such as kokoro-af_heart or qwen3-ryan."
         )
@@ -162,7 +162,10 @@ def check_pool(raw: Any, gender: str) -> tuple[str, ...]:
         raise VoiceError(f"The {gender} NPC voices are 1 to {POOL_MAX} voices.")
     out: list[str] = []
     for v in raw:
-        if check_voice(v) not in out:
+        # The pools are Kokoro's: the PWA sorts them by its accent prefixes.
+        if not check_voice(v).startswith("kokoro-"):
+            raise VoiceError("The NPC voices are Kokoro voices, such as kokoro-af_bella.")
+        if v not in out:
             out.append(v)
     return tuple(out)
 
