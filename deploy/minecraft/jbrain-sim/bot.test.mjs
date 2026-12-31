@@ -1872,10 +1872,17 @@ test("home_wall rings the bed with cobblestone round its inside, then shuts and 
   send({ op: "go_to", id: "out", to: { x: 0.5, z: -9.5 } });
   for (let i = 0; i < 200 && !final("out"); i++) loops(1);
   assert.equal(final("out").status, "done", JSON.stringify(final("out")));
+  // Out the gate and round the ring's outside, never across it.
+  const across = (ms) => ms.slice(1).some((m, i) => Math.max(Math.abs(m.x - 0.5), Math.abs(m.z - 0.5)) > 3.5 && Math.max(Math.abs(ms[i].x - 0.5), Math.abs(ms[i].z - 0.5)) > 3.5 && Math.sign(m.z - 0.5) !== Math.sign(ms[i].z - 0.5) && Math.abs(m.x - 0.5) < 3.5);
   assert.ok(bot.moves.some((m) => Math.abs(m.x - 0.5) < 0.6 && m.z > 4), JSON.stringify(bot.moves));
+  assert.ok(bot.moves.some((m) => m.x > 4 && m.z < -3), JSON.stringify(bot.moves));
+  assert.equal(across(bot.moves), false, JSON.stringify(bot.moves));
+  bot.moves = [];
   send({ op: "go_to", id: "in", to: { x: 0.5, z: 0.5 } });
   for (let i = 0; i < 200 && !final("in"); i++) loops(1);
   assert.equal(final("in").status, "done", JSON.stringify(final("in")));
+  assert.ok(bot.moves.some((m) => Math.abs(m.x - 0.5) < 0.6 && m.z > 4), JSON.stringify(bot.moves));
+  assert.equal(across(bot.moves), false, JSON.stringify(bot.moves));
   assert.ok(Math.max(Math.abs(bot.location.x - 0.5), Math.abs(bot.location.z - 0.5)) < 3, "back inside");
   // A close cut after its first block: that stub is its own, and the gate reads shut.
   bot.placesNothingAt = new Set(["0,65,3"]);

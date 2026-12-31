@@ -517,7 +517,10 @@ export const learn = (s, answer, st) => {
   if (s.wood && s.verb === "place" && status === "done") st.wood_placed = true;
   if (s.wood && s.verb === "collect" && !outcome.startsWith("interrupted:")) {
     // None of that kind in reach is no fault: the next kind is looked for.
-    if (status !== "done") st.wood_tried.push(String(s.args.block).replace(/_log$/, ""));
+    // Broken but none picked up (lost, or a full pack) counts as none: no stripping the
+    // trees round home for logs that never arrive.
+    const picked = int(answer.picked?.[String(s.args.block)] ?? 0) || 0;
+    if (status !== "done" || picked < 1) st.wood_tried.push(String(s.args.block).replace(/_log$/, ""));
     else st.fails = 0;
     return;
   }
@@ -588,7 +591,8 @@ export const learn = (s, answer, st) => {
     fail(st, outcome || status);
   }
   if (s.verb === "withdraw") st.withdrawn.push(String(s.args.item));
-  else if (["strip_mine", "mine_to", "craft"].includes(s.verb)) st.withdrawn = [];
+  // A wood craft toward a pickaxe makes none: the chest's pickaxes aren't asked again.
+  else if (["strip_mine", "mine_to", "craft"].includes(s.verb) && !s.wood) st.withdrawn = [];
   // Any other walk (home, mostly) leaves the site: the next mine walks back to it.
   if (s.verb === "go_to" && status === "done") st.at_site = s.site ?? -1;
   // A working day: tonight's putting away is still to come.

@@ -120,6 +120,15 @@ test("without a pickaxe it takes one from its chest or makes one", () => {
   assert.deepEqual(r.decide(obs({ inv: { cobblestone: 3, birch_planks: 2 } }), st).args, { item: "stick", count: 4 });
   assert.deepEqual(r.decide(obs({ inv: { cobblestone: 3, spruce_log: 1 } }), st).args, { item: "spruce_planks", count: 4 });
   const woodless = obs({ inv: { cobblestone: 3 } });
+  // Logs broken but none picked up: that kind counts as looked for.
+  const lost = r.decide(woodless, st);
+  r.learn(lost, { status: "done", broken: 2, picked: { oak_log: 0 } }, st);
+  assert.equal(r.decide(woodless, st).args.block, "spruce_log");
+  st.wood_tried = [];
+  // A wood craft doesn't send it back to the chest for pickaxes it hasn't.
+  const planked = r.decide(obs({ inv: { cobblestone: 3, oak_log: 1 } }), st);
+  r.learn(planked, { status: "done" }, st);
+  assert.equal(st.withdrawn.length, r.PICKAXES.length);
   for (const w of r.WOODS) {
     const s = r.decide(woodless, st);
     assert.deepEqual([s.verb, s.args], ["collect", { block: `${w}_log`, count: 2 }]);

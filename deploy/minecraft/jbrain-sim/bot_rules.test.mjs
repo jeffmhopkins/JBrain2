@@ -1001,8 +1001,15 @@ test("a walk across the home's wall goes by its gate, out and in", () => {
   const rec = { bed: [0, 64, 0], gateIn: { x: 0, y: 64, z: 2 }, gateOut: { x: 0, y: 64, z: 4 } };
   const inn = { x: 0.5, z: 0.5 };
   const out = { x: 0.5, z: -9.5 };
-  assert.deepEqual(r.gateLegs(rec, inn, out), [{ x: 0.5, y: 64, z: 2.5 }, { x: 0.5, y: 64, z: 4.5 }]);
-  assert.deepEqual(r.gateLegs(rec, out, inn), [{ x: 0.5, y: 64, z: 4.5 }, { x: 0.5, y: 64, z: 2.5 }]);
+  const gin = { x: 0.5, y: 64, z: 2.5 };
+  const gout = { x: 0.5, y: 64, z: 4.5 };
+  // Behind the home from the south gate: round both of one side's corners.
+  const back = [gin, gout, { x: 5.5, y: 64, z: 5.5 }, { x: 5.5, y: 64, z: -4.5 }];
+  assert.deepEqual(r.gateLegs(rec, inn, out), back);
+  assert.deepEqual(r.gateLegs(rec, out, inn), [...back].reverse());
+  // Beside it, round one corner, on its side; past the gate, straight on.
+  assert.deepEqual(r.gateLegs(rec, inn, { x: -9.5, z: 0.5 }), [gin, gout, { x: -4.5, y: 64, z: 5.5 }]);
+  assert.deepEqual(r.gateLegs(rec, inn, { x: 0.5, z: 9.5 }), [gin, gout]);
   assert.deepEqual(r.gateLegs(rec, inn, { x: 1.5, z: -0.5 }), []);
   assert.deepEqual(r.gateLegs(rec, out, { x: 9.5, z: 9.5 }), []);
 });

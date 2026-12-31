@@ -870,13 +870,28 @@ export const WALL_BLOCK_TICKS = 40;
 /** The walk's legs through the home's gate, when it crosses the wall: the gate's inner then
  * outer spot going out, the other way coming in, and none when it stays one side. Trial
  * 13's bot, walled in with its gate open, walked into the wall toward a mine three times.
- * `rec` is the wall record ({ bed, gateIn, gateOut }); `pos` and `to` are {x, z}. */
+ * A spot that isn't out past the gate's side is reached round the ring's outside corners,
+ * one for a spot beside it, two for one behind it, as a straight line from the gate would
+ * cross the home. `rec` is the wall record ({ bed, gateIn, gateOut }); `pos` and `to` are
+ * {x, z}. */
 export const gateLegs = (rec, pos, to) => {
-  const inside = (p) => Math.max(Math.abs(p.x - rec.bed[0] - 0.5), Math.abs(p.z - rec.bed[2] - 0.5)) < WALL_RADIUS;
+  const [bx, by, bz] = rec.bed;
+  const rel = (p) => [p.x - bx - 0.5, p.z - bz - 0.5];
+  const inside = (p) => Math.max(...rel(p).map(Math.abs)) < WALL_RADIUS;
   const mid = (l) => ({ x: l.x + 0.5, y: l.y, z: l.z + 0.5 });
   const from = inside(pos);
   if (from === inside(to)) return [];
-  return from ? [mid(rec.gateIn), mid(rec.gateOut)] : [mid(rec.gateOut), mid(rec.gateIn)];
+  const out = rel(from ? to : pos);
+  const g = [Math.sign(rec.gateOut.x - bx), Math.sign(rec.gateOut.z - bz)];
+  const side = [g[1], g[0]].map(Math.abs);
+  const lateral = out[0] * side[0] + out[1] * side[1];
+  const l = lateral < 0 ? -1 : 1;
+  const ahead = out[0] * g[0] + out[1] * g[1];
+  const far = WALL_RADIUS + 2;
+  const corner = (k) => ({ x: bx + 0.5 + far * (k * g[0] + l * side[0]), y: rec.gateOut.y, z: bz + 0.5 + far * (k * g[1] + l * side[1]) });
+  const round = ahead >= WALL_RADIUS + 1 ? [] : ahead < 0 ? [corner(1), corner(-1)] : [corner(1)];
+  const legs = [mid(rec.gateIn), mid(rec.gateOut), ...round];
+  return from ? legs : legs.reverse();
 };
 export const WALL_STAND_REACH = 2.5;
 // A block a mob can't walk through, or a full one of the bot's own home: one standing in
