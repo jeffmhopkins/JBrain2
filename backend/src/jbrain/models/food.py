@@ -9,6 +9,7 @@ shortcuts the owner saved: no note stands behind those.
 
 import uuid
 from datetime import date, datetime
+from typing import Any
 
 from sqlalchemy import (
     Boolean,
@@ -85,6 +86,8 @@ class FoodMeal(Base):
     adjust_status: Mapped[str | None] = mapped_column(Text, nullable=True)
     adjust_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     adjust_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # What the pass would do, waiting for the owner's approval (`proposed`, migration 0438).
+    adjust_proposal: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     eaten_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     tz_offset_minutes: Mapped[int] = mapped_column(Integer, default=0)
     meal_label: Mapped[str] = mapped_column(Text)

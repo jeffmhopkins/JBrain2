@@ -695,6 +695,16 @@ export function FoodScreen({
     passStarted(await api.foodAdjustMeal(id, text));
   }
 
+  /** The owner's yes to the correction: its lines replace the meal's; an after photo is judged
+   *  against them again, so that pass is polled. */
+  async function approveAdjust(id: string) {
+    passStarted(await api.foodApproveAdjust(id));
+  }
+
+  async function dismissAdjust(id: string) {
+    putMeal(await api.foodDismissAdjust(id));
+  }
+
   async function removeAfter(id: string) {
     putMeal(await api.foodRemoveAfterPhoto(id));
   }
@@ -1084,6 +1094,8 @@ export function FoodScreen({
           }
           onAfterPhoto={(file, note) => addAfter(openMeal.id, file, note)}
           onAdjust={(text) => adjust(openMeal.id, text)}
+          onApproveAdjust={() => approveAdjust(openMeal.id)}
+          onDismissAdjust={() => dismissAdjust(openMeal.id)}
           onRemoveAfter={() => removeAfter(openMeal.id)}
           onRetryLeftovers={() => retryLeftovers(openMeal.id)}
         />

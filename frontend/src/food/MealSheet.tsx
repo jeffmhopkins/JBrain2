@@ -56,6 +56,9 @@ interface MealSheetProps {
   onAfterPhoto?: ((photo: File, note?: string) => Promise<void>) | undefined;
   /** Correct the counted meal in words (F9b): the box recounts just what it is about. */
   onAdjust?: ((text: string) => Promise<void>) | undefined;
+  /** Apply the correction's proposed lines, or drop it and keep the meal as it is (F9c). */
+  onApproveAdjust?: (() => Promise<void>) | undefined;
+  onDismissAdjust?: (() => Promise<void>) | undefined;
   /** Drop the after photo: the meal counts whole again. */
   onRemoveAfter?: (() => Promise<void>) | undefined;
   /** Work out what was left again, after that failed or stalled. */
@@ -326,6 +329,87 @@ const ATE_PLACEHOLDER = "e.g. I only ate about half the noodles";
 
 /** A counted meal corrected in words (F9b): what was said, the recount from it and what it
  *  changed, and a box to say something else. The lines stay counted until the new ones land. */
+/** "+12 g" or "−5 g": a change said with its sign, nothing for none. */
+function delta(now: number, next: number, unit: string): string {
+  const d = Math.round(next) - Math.round(now);
+  if (d === 0) return "no change";
+  return `${d > 0 ? "+" : "−"}${Math.abs(d)}${unit}`;
+}
+
+/** What approving the correction would do (F9c): the meal's lines after it, those it drops,
+ *  and how the totals move, with Approve and Dismiss. Nothing changes until Approve. */
+function Proposal({
+  meal,
+  busy,
+  onApprove,
+  onDismiss,
+}: {
+  meal: Meal;
+  busy: boolean;
+  onApprove?: (() => void) | undefined;
+  onDismiss?: (() => void) | undefined;
+}) {
+  const p = meal.adjust_proposal;
+  if (!p) return null;
+  const said = meal.adjust_text?.trim() ?? "";
+  return (
+    <section className="food-proposal" aria-label="Suggested change">
+      <p className="food-hint">
+        For "{said}", JBrain suggests{meal.adjust_note ? `: ${meal.adjust_note}` : ":"}
+      </p>
+      <div className="food-items">
+        {p.items.map((it, i) => (
+          <div
+            // biome-ignore lint/suspicious/noArrayIndexKey: the proposal's lines have no ids.
+            key={i}
+            className={`food-item food-proposal-line${it.change === "same" ? "" : " changed"}`}
+          >
+            <span className="food-item-nm">
+              {it.name}
+              <span className="food-item-g">
+                {grams(it.grams)}
+                {it.change === "changed" ? " · changed" : it.change === "new" ? " · new" : ""}
+              </span>
+            </span>
+            <span className="food-item-k">{kcalText(it.kcal)}</span>
+          </div>
+        ))}
+        {p.removed.map((name) => (
+          <div key={`gone-${name}`} className="food-item food-proposal-line removed">
+            <span className="food-item-nm">
+              <s>{name}</s>
+              <span className="food-item-g">removed</span>
+            </span>
+          </div>
+        ))}
+      </div>
+      <p className="food-proposal-sum">
+        {kcalText(meal.kcal)} → <b>{kcalText(p.kcal)} kcal</b> (
+        {delta(meal.kcal ?? 0, p.kcal, " kcal")}) · protein{" "}
+        {delta(meal.protein_g ?? 0, p.protein_g, " g")} · carbs{" "}
+        {delta(meal.carbs_g ?? 0, p.carbs_g, " g")} · fat {delta(meal.fat_g ?? 0, p.fat_g, " g")}
+      </p>
+      <div className="food-hc-row">
+        {onDismiss && (
+          <button type="button" className="food-btn" disabled={busy} onClick={onDismiss}>
+            Dismiss
+          </button>
+        )}
+        {onApprove && (
+          <button
+            type="button"
+            className="food-btn food-btn-primary"
+            disabled={busy}
+            onClick={onApprove}
+          >
+            Approve change
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}
+
 function Adjust({
   meal,
   stale,
@@ -336,6 +420,8 @@ function Adjust({
   onDraft,
   onCancel,
   onSend,
+  onApprove,
+  onDismiss,
 }: {
   meal: Meal;
   stale: boolean;
@@ -346,13 +432,22 @@ function Adjust({
   onDraft: (text: string) => void;
   onCancel: () => void;
   onSend: (text: string) => void;
+  onApprove?: (() => void) | undefined;
+  onDismiss?: (() => void) | undefined;
 }) {
   const status = meal.adjust_status ?? null;
   const said = meal.adjust_text?.trim() ?? "";
   const working = status === "estimating";
+  if (status === "proposed" && meal.adjust_proposal) {
+    return (
+      <div className="food-adjust">
+        <Proposal meal={meal} busy={busy} onApprove={onApprove} onDismiss={onDismiss} />
+      </div>
+    );
+  }
   return (
     <div className="food-adjust">
-      {status && said && (
+      {status && status !== "proposed" && said && (
         <>
           <p className="food-hint" aria-live="polite">
             {working
@@ -444,6 +539,8 @@ export function MealSheet({
   after = null,
   onAfterPhoto,
   onAdjust,
+  onApproveAdjust,
+  onDismissAdjust,
   onRemoveAfter,
   onRetryLeftovers,
 }: MealSheetProps) {
@@ -774,6 +871,8 @@ export function MealSheet({
             }}
             onDraft={setFixing}
             onCancel={() => setFixing(null)}
+            onApprove={onApproveAdjust ? () => void run(onApproveAdjust) : undefined}
+            onDismiss={onDismissAdjust ? () => void run(onDismissAdjust) : undefined}
             onSend={(text) =>
               void run(async () => {
                 await onAdjust?.(text);
@@ -806,7 +905,9 @@ export function MealSheet({
                 busy={busy}
                 onPick={() => afterInput.current?.click()}
                 onSay={
-                  canAdjust && meal.adjust_status !== "estimating"
+                  canAdjust &&
+                  meal.adjust_status !== "estimating" &&
+                  meal.adjust_status !== "proposed"
                     ? () => {
                         setFixHint(ATE_PLACEHOLDER);
                         setFixing("");
