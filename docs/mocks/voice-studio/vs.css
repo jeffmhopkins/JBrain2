@@ -1,0 +1,50 @@
+/* Voice studio mocks: chrome from ../voice-cloning/vc.css, plus what these screens add. */
+
+.hero { padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+.hero .who { display: flex; align-items: center; gap: 14px; }
+.avatar { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; flex: none; font-size: 22px; font-weight: 600; }
+.avatar.sm { width: 40px; height: 40px; font-size: 16px; }
+.av-steel { background: var(--steel-tint); color: var(--steel-text); }
+.av-violet { background: var(--violet-tint); color: var(--violet-text); }
+.av-amber { background: var(--amber-tint); color: var(--warn-text); }
+.av-green { background: var(--green-tint); color: var(--ok-text); }
+.av-rose { background: var(--rose-tint); color: var(--danger-text); }
+.big { font-size: var(--fs-title); font-weight: 600; }
+.wave { display: flex; align-items: center; gap: 3px; height: 28px; }
+.wave i { display: block; width: 3px; border-radius: 2px; background: var(--steel); opacity: .8; }
+.wave.off i { background: var(--text-3); }
+.playbig { width: 52px; height: 52px; border-radius: 50%; border: 0; background: var(--steel-tint); color: var(--steel-text); display: grid; place-items: center; cursor: pointer; flex: none; }
+.playbig .ic { width: 22px; height: 22px; }
+.sec { display: flex; align-items: baseline; justify-content: space-between; padding: 6px 4px 0; }
+.sec .lab { padding: 0; }
+.rail { display: flex; gap: 10px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.rail::-webkit-scrollbar { display: none; }
+.vcard { width: 128px; flex: none; padding: 12px; display: flex; flex-direction: column; gap: 8px; cursor: pointer; }
+.vcard.cur { border-color: var(--steel); }
+.vcard .nm { font-size: var(--fs-note); font-weight: 500; }
+.tiles { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+.tile { padding: 14px 8px; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; cursor: pointer; font-size: var(--fs-secondary); }
+.tile .ic { width: 26px; height: 26px; }
+.tile.steel { color: var(--steel-text); } .tile.violet { color: var(--violet-text); } .tile.amber { color: var(--warn-text); }
+.tile span { color: var(--text); }
+.lrow { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 6px 14px; border-top: 1px solid var(--border); cursor: pointer; }
+.lrow:first-child { border-top: 0; }
+.lrow .v { color: var(--text-2); font-size: var(--fs-secondary); }
+.tabs { display: flex; gap: 4px; padding: 0 16px 8px; flex: none; }
+.tabs button { flex: 1; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--text-2); font: inherit; font-size: var(--fs-note); min-height: 44px; cursor: pointer; }
+.tabs button.on { color: var(--steel-text); border-bottom-color: var(--steel); font-weight: 600; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.gcard { padding: 12px; display: flex; flex-direction: column; gap: 10px; cursor: pointer; position: relative; }
+.gcard.cur { border-color: var(--steel); }
+.gcard .top { display: flex; align-items: center; gap: 10px; }
+.gcard .badge { position: absolute; top: 10px; right: 10px; }
+.slider { display: flex; flex-direction: column; gap: 6px; }
+.slider .track { height: 6px; background: var(--surface-2); border-radius: 3px; position: relative; }
+.slider .track i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--steel); border-radius: 3px; }
+.slider .track b { position: absolute; top: 50%; width: 22px; height: 22px; border-radius: 50%; background: var(--steel); transform: translate(-50%, -50%); }
+.slider .ends { display: flex; justify-content: space-between; font-size: var(--fs-micro); color: var(--text-3); }
+.q { font-size: var(--fs-hero); font-weight: 600; line-height: 1.2; padding: 8px 4px 0; }
+.choice { padding: 14px; display: flex; align-items: center; gap: 14px; cursor: pointer; }
+.choice .ic.lg { width: 28px; height: 28px; }
+.pill-on { background: var(--green-tint); color: var(--ok-text); }
+.divider { height: 1px; background: var(--border); margin: 4px 0; }

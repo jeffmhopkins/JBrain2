@@ -1,0 +1,26 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Voice A · One page</title>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="../voice-cloning/vc.css"><link rel="stylesheet" href="vs.css"></head><body>
+<p class="dir">Voice A · One friendly page</p>
+<p class="dirsub">A <b>Voice</b> tile in the launcher opens one scrolling card. On top: who is reading to you, a big play button, and the on/off switch. Below: your voices as a row of cards you swipe (tap to use, hold for more), three big buttons to add one (<b>Describe</b>, <b>Record</b>, <b>Upload</b>), and one <b>How it sounds</b> row that holds speed, pitch, the engine and which chip runs it. Nothing technical is on the main page. Try: tap a voice, tap Describe → Surprise me → Make a take, open How it sounds.</p>
+<div class="frames">
+  <div><p class="cap"><b>Dark</b> · the Voice card.</p><div class="phone" data-theme="dark" data-mock></div></div>
+  <div><p class="cap"><b>Light</b> · the same card.</p><div class="phone" data-theme="light" data-mock></div></div>
+  <div><p class="cap"><b>Describing</b> · after Surprise me and two takes.</p><div class="phone" data-theme="dark" data-mock data-open="describe"></div></div>
+</div>
+<script src="../voice-cloning/vc.js"></script><script src="vs.js"></script>
+<script>
+VC.boot('Voice', (api, body) => {
+  const { icon } = api, { VOICES, S, initials, kindChip, wave } = VS;
+  const mine = VOICES.filter((v) => v.kind !== 'built-in'), built = VOICES.filter((v) => v.kind === 'built-in');
+  const card = (v) => `<div class="card vcard ${S.cur === v.id ? 'cur' : ''}" data-use="${v.id}"><div class="row"><div class="avatar sm ${v.av}">${initials(v.name)}</div><span class="grow"></span><button class="pbtn" data-play="${v.id}" aria-label="Hear ${v.name}">${icon('play')}</button></div><div class="nm ell">${v.name}</div>${kindChip(v.kind)}</div>`;
+  body.innerHTML = `${VS.hero(api)}
+    <div class="sec"><span class="lab">Your voices</span><button class="linkbtn" data-voice="${S.cur}">Edit</button></div>
+    <div class="rail">${mine.map(card).join('')}</div>
+    <div class="sec"><span class="lab">Add a voice</span></div>
+    <div class="tiles"><div class="card tile amber" data-add="describe">${icon('spark')}<span>Describe</span></div><div class="card tile violet" data-add="rec">${icon('mic')}<span>Record</span></div><div class="card tile steel" data-add="up">${icon('upload')}<span>Upload</span></div></div>
+    <div class="sec"><span class="lab">Built in</span></div>
+    <div class="rail">${built.map(card).join('')}</div>
+    <div class="card"><div class="lrow" data-sound>${icon('wave')}<span class="grow">How it sounds</span><span class="v">${S.speed}× · pitch ${S.pitch} · ${S.chip}</span>${icon('chev')}</div></div>`;
+  VS.wireCommon(api, body);
+});
+</script></body></html>

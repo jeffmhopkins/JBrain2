@@ -3872,6 +3872,28 @@ puppet, and name, voice and delete do not show.
 - Each puppet is inlined under a key of its own wherever it shows (stage, strips, the still
   mouth), so no two parts on the screen share an id.
 
+## Voice — how jerv sounds reading to you (owner's pick A of `docs/mocks/voice-studio/`, 2026-12-31)
+
+A **Voice** tile in the launcher, beside Puppets, opens one scrolling card
+(`frontend/src/screens/VoiceScreen.tsx`). It is the friendly front of read-aloud; Server
+settings → Voice keeps every line unchanged, and the card's last row pushes that same page.
+
+- **Reading to you** on top: the current voice's name and where it runs (Qwen3 · graphics chip
+  or AI chip, Kokoro, or the phone's own voice), a big play button that reads one short,
+  content-free line with the owner's speed and effects, and the *Read answers aloud* switch.
+- **Your voices** and **Built in**: rows of voice cards you swipe sideways. A tap on a card uses
+  it (on the chip Qwen3 is on now, and back on the box if the phone's voice was reading); its
+  own play button auditions it. The card in use has a steel border. *Edit* pushes the Your
+  voices list (rename, delete).
+- **Add a voice**: three buttons, *Describe* (only with the voice designer installed),
+  *Record* and *Upload*, each opening the Add a voice sheet on that way in. A saved voice is
+  put to use at once.
+- **How it sounds**: one row with the speed, pitch and effects summary that pushes Server
+  settings → Voice's lines (engine, chip, sliders, effects, how to say a word).
+
+Nothing technical sits on the card itself. Your voices and Add a voice show only while the
+box can clone (Qwen3 Base installed) or already holds a voice.
+
 ## Surface paradigms (which container for which job)
 
 | Job | Paradigm |
