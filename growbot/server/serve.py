@@ -3369,7 +3369,8 @@ class GrowBot:
                     "text": params["text"],
                     "lead": int(params["lead"]),
                 },
-                timeout=timeout,
+                # Past the api's own 30 s render budget it has already answered 503.
+                timeout=min(timeout, 35.0),
             )
             if up.status == 200 and up.body:
                 self._spoke(engine, up)
