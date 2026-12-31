@@ -406,7 +406,9 @@ const HAZARDS = new Set(["lava", "flowing_lava", "fire", "soul_fire", "magma"]);
 export const isHazard = (id) => HAZARDS.has(bare(id));
 const WATER = /^(flowing_)?water$/;
 // What a body walks through: air, ground cover and water.
-export const passable = (id) => AIRS.has(bare(id)) || COVER.has(bare(id)) || WATER.test(bare(id));
+// A torch is walked through, never stood on: the home's own light its corners (routine.js).
+const TORCHES = /^(wall_|soul_|soul_wall_|copper_|copper_wall_)?torch$/;
+export const passable = (id) => AIRS.has(bare(id)) || COVER.has(bare(id)) || WATER.test(bare(id)) || TORCHES.test(bare(id));
 
 /** One column ahead of a direct move, read as `idAt(dy)` from foot height: { hazard } for
  * lava, fire or magma at the feet, the head or the floor it would land on; `deep` for

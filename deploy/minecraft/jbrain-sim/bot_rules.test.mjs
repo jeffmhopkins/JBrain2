@@ -1022,3 +1022,14 @@ test("a home counts its own torches inside the wall's ring", () => {
   assert.equal(r.homeOf(rec, o).torches, 2);
   assert.equal("torches" in r.homeOf(rec.slice(0, 1), o), false);
 });
+
+test("torches are walked through, never stood on: a home lit at its inner corners still walls", () => {
+  for (const t of ["torch", "minecraft:wall_torch", "soul_torch"]) assert.equal(r.passable(t), true, t);
+  assert.equal(r.isOpen("minecraft:torch"), false);
+  const lit = new Set(["2,64,2", "-2,64,-2", "2,64,-2", "-2,64,2"]);
+  const idAt = (l) => (lit.has(`${l.x},${l.y},${l.z}`) ? "minecraft:torch" : l.y < 64 ? "minecraft:grass_block" : "minecraft:air");
+  const plan = r.wallPlan([0, 64, 0], idAt);
+  assert.equal(plan.refuse, undefined);
+  // No stand on top of a torch.
+  for (const f of plan.fill) assert.ok(f.from.y === 64, JSON.stringify(f.from));
+});
