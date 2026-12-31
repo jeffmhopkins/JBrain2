@@ -100,6 +100,15 @@ export function wordedRefs(text: string): { refs: MessageRef[]; body: string } {
   return refs.length ? { refs, body: lines.slice(k).join("\n") } : { refs, body: text };
 }
 
+const FOLDED_LEAD =
+  /^(?:\((?:Correcting my earlier message|Quoting (?:my|your) earlier message): “.*?”\)\s*)+/;
+
+/** A hook's excerpt without a late note's worded lines: the box clips an excerpt from the
+ * stored turn, folded onto one line, so they can open it. */
+export function hookText(excerpt: string): string {
+  return plain(excerpt).replace(FOLDED_LEAD, "") || plain(excerpt);
+}
+
 /** A message's hooks: its own record when it has one, else any it carries as words (a
  * mid-turn note that reached jerv only after the turn ended went on as a message). The words
  * never show either way: they are the model's copy of what the hooks say. */
@@ -145,7 +154,9 @@ export function refTarget(
   const head = plain(ref.excerpt).replace(/…$/, "");
   for (let i = end - 1; i >= 0; i--) {
     const m = messages[i];
-    if (m?.role === ref.role && plain(m.text).startsWith(head)) return i;
+    if (m?.role !== ref.role) continue;
+    // A mid-turn ref is seq-less and names a late note by the words under its worded lines.
+    if (plain(m.text).startsWith(head) || plain(refsOf(m).body).startsWith(head)) return i;
   }
   return -1;
 }

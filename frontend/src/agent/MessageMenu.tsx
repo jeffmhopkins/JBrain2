@@ -5,7 +5,7 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CheckIcon, CopyIcon, PencilIcon, SpeakerIcon } from "../components/icons";
-import { type BackRef, type ComposerRef, ago, plain } from "./messageRefs";
+import { type BackRef, type ComposerRef, ago, hookText, plain } from "./messageRefs";
 import type { MessageRef } from "./types";
 
 /** How long a press is held before the menu opens; a phone's own long-press comes later. */
@@ -416,12 +416,12 @@ export function RefHooks({
         return go ? (
           // biome-ignore lint/suspicious/noArrayIndexKey: a message's refs never change
           <button key={i} type="button" className={`msgref ${r.kind}`} onClick={go}>
-            <RefLine kind={r.kind} text={plain(r.excerpt)} by={refBy(r.kind, r.role, r.at)} />
+            <RefLine kind={r.kind} text={hookText(r.excerpt)} by={refBy(r.kind, r.role, r.at)} />
           </button>
         ) : (
           // biome-ignore lint/suspicious/noArrayIndexKey: a message's refs never change
           <div key={i} className={`msgref gone ${r.kind}`}>
-            <RefLine kind={r.kind} text={plain(r.excerpt)} by={refBy(r.kind, r.role, r.at)} />
+            <RefLine kind={r.kind} text={hookText(r.excerpt)} by={refBy(r.kind, r.role, r.at)} />
           </div>
         );
       })}

@@ -4,6 +4,7 @@ import {
   addRef,
   ago,
   excerpt,
+  hookText,
   messageLinks,
   midTurnText,
   plain,
@@ -140,6 +141,27 @@ describe("messageRefs", () => {
       messageLinks([ms[0] as (typeof ms)[0], ms[0] as (typeof ms)[0], ms[1] as (typeof ms)[1]]),
     );
     expect(moved.notes[2]).toEqual({ n1: [1] });
+  });
+
+  it("finds a late note by its own words when a mid-turn ref names it", () => {
+    const late = "(Correcting my earlier message: “Monday”)\nTuesday";
+    const ms = [
+      { role: "user", text: late, seq: 1 },
+      {
+        role: "assistant",
+        text: "",
+        notes: [
+          {
+            id: "n",
+            text: midTurnText("Wednesday", [{ kind: "fix", role: "user", text: "Tuesday" }]),
+            sentAt: 0,
+          },
+        ],
+      },
+    ];
+    expect(messageLinks(ms).notes[1]).toEqual({ n: [0] });
+    expect(hookText("(Correcting my earlier message: “Monday”) Tuesday")).toBe("Tuesday");
+    expect(hookText("Tuesday")).toBe("Tuesday");
   });
 
   it("hooks a late note's worded correction on the message it became", () => {
