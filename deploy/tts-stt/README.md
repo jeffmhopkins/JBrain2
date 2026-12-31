@@ -47,6 +47,12 @@ One always-on container serving the box's **speech I/O**:
   `qwen3-tts-base-npu` with the same cleanup, effects, padding and Kokoro fallback as the named
   voices. The api keeps the recordings (`app.voice_clones`, owner-only) and sends one with each
   clip; this service stores nothing.
+- **Designed voices (Qwen3-TTS VoiceDesign).** `POST /tts/design` takes JSON `{description,
+  text}` (at most 500 and 600 characters) and answers `text` in a voice `qwen3-tts-design` makes
+  from the description, as a 24 kHz mono 16-bit WAV with no padding, or 503 (never Kokoro: a
+  sample in another voice would be saved as the design). VoiceDesign invents the voice afresh on
+  every render, so read-aloud never speaks with it: the owner keeps one sample as a cloned voice,
+  and Base speaks in that.
 - **Kokoro pronunciation (misaki G2P).** Kokoro phonemizes through **misaki** (`_load_g2p`,
   `trf=False` → the small `en_core_web_sm` spaCy model to bound RAM) with an **espeak fallback**
   for out-of-vocabulary words — better English than espeak alone (POS-based homographs like

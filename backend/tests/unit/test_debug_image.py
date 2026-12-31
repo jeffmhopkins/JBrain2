@@ -163,6 +163,7 @@ async def test_status_reports_models_and_the_room_above_the_floor(tmp_path: Path
         "yue2-3b": False,
         "qwen3-tts-1.7b": False,
         "qwen3-tts-1.7b-base": False,
+        "qwen3-tts-1.7b-design": False,
     }
     assert out.free_gb == 34.0 and out.room_gb == 28.0
 

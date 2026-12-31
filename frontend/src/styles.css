@@ -2510,6 +2510,10 @@ fieldset.settings-field > legend {
 .sl-ilist > * + * {
   border-top: 1px solid var(--border);
 }
+/* An empty list's line sits where a row's name would, not against the border. */
+.sl-ilist-empty {
+  padding: calc(14px * var(--font-scale));
+}
 .sl-irow {
   display: flex;
   align-items: center;

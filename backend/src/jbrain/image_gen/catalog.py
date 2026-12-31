@@ -301,6 +301,9 @@ QWEN3_TTS_DIR = "gufo/Qwen3-TTS-12Hz-1.7B-CustomVoice"
 # The Base variant: the same files and size, but it speaks in a voice cloned from a recording
 # (app.voice_clones) instead of one of the nine named speakers.
 QWEN3_TTS_BASE_DIR = "gufo/Qwen3-TTS-12Hz-1.7B-Base"
+# The VoiceDesign variant: the same files and size, and a voice made from a description. Each
+# render invents the voice afresh, so it only makes the sample a cloned voice is saved from.
+QWEN3_TTS_DESIGN_DIR = "gufo/Qwen3-TTS-12Hz-1.7B-VoiceDesign"
 
 
 def _qwen3_tts_files(repo: str, revision: str, folder: str) -> tuple[ImageFile, ...]:
@@ -336,6 +339,11 @@ _QWEN3_TTS_BASE_FILES = _qwen3_tts_files(
     "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
     "fd4b254389122332181a7c3db7f27e918eec64e3",
     QWEN3_TTS_BASE_DIR,
+)
+_QWEN3_TTS_DESIGN_FILES = _qwen3_tts_files(
+    "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign",
+    "5ecdb67327fd37bb2e042aab12ff7391903235d3",
+    QWEN3_TTS_DESIGN_DIR,
 )
 _QWEN3_TTS_SIZE_GB = 4.5
 # Gufo's published peak (7.9 GiB with a cloned voice, 7.1-7.7 with CustomVoice, gfx1151 on
@@ -488,6 +496,22 @@ CATALOG: tuple[ImageModel, ...] = (
         note="Read-aloud in a voice you clone from a 10 to 30 second recording, added in "
         "Settings → Voice. On the GPU or the NPU, holding memory like the nine-voice model. "
         "Apache-2.0.",
+        backend="gufo-tts",
+    ),
+    ImageModel(
+        id="qwen3-tts-1.7b-design",
+        label="Qwen3-TTS 1.7B · voice designer",
+        kind="speech",
+        workflow="",
+        files=_QWEN3_TTS_DESIGN_FILES,
+        size_gb=_QWEN3_TTS_SIZE_GB,
+        vram_gb=_QWEN3_TTS_RESIDENT_GB,
+        coload_gb=_QWEN3_TTS_COLOAD_GB,
+        steps=0,
+        recommended=False,
+        note='Make a voice from a description ("an old man with a deep, slow voice") in '
+        "Settings → Voice → Add a voice → Describe, kept as one of your voices. Needs the "
+        "your-voices model too, which speaks it. Apache-2.0.",
         backend="gufo-tts",
     ),
 )

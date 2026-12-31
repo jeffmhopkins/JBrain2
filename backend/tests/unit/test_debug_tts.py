@@ -48,6 +48,8 @@ class _Speech:
         self.calls.append(request)
         if request.url.path == "/tts/voices":
             return httpx.Response(200, json={"voices": ["kokoro-af_heart", "qwen3-npu-ryan"]})
+        if request.url.path == "/tts/design":
+            return httpx.Response(self.status, content=_wav(12.0))
         if request.url.path == "/tts/health":
             return httpx.Response(200, json={"qwen_tts": {"configured": True, "reachable": True}})
         timing = "normalize_ms=3 engine=qwen3-tts-npu qwen_ms=640 audio_s=1.5"
@@ -208,3 +210,28 @@ def test_the_token_never_takes_a_cloned_voices_audio_away(rig: Any) -> None:
     ).json()
     resp = client.post("/api/debug/tts/probe", json={"voice": made["voice"], "include_wav": True})
     assert resp.status_code == 400 and speech.calls == []
+
+
+def test_a_designed_voice_is_sampled_and_saved_as_a_clone_from_the_token(
+    rig: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, speech, _ = rig
+    monkeypatch.setattr(debug_tts, "qwen_installed", lambda settings, model_id: True)
+    just = client.post("/api/debug/tts/design", json={"description": "an old man"})
+    assert just.status_code == 200, just.text
+    assert just.json()["clone"] is None and just.json()["seconds"] == 12.0
+    assert client.get("/api/debug/tts/clones").json() == []
+    kept = client.post(
+        "/api/debug/tts/design", json={"description": "an old man", "name": "Grandpa"}
+    ).json()
+    assert kept["clone"]["name"] == "Grandpa"
+    assert [c["name"] for c in client.get("/api/debug/tts/clones").json()] == ["Grandpa"]
+    assert json.loads(speech.calls[0].content)["description"] == "an old man"
+
+
+def test_the_token_cannot_design_without_the_model(
+    rig: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, _, _ = rig
+    monkeypatch.setattr(debug_tts, "qwen_installed", lambda settings, model_id: False)
+    assert client.post("/api/debug/tts/design", json={"description": "x"}).status_code == 503

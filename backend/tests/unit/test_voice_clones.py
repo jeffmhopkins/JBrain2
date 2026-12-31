@@ -196,6 +196,7 @@ def test_the_clone_routes_need_the_owner() -> None:
         app.state.auth_repo = FakeAuthRepo()
         assert anon.get("/api/brain/voice-clones").status_code == 401
         assert anon.post("/api/brain/voice-clones", json={}).status_code == 401
+        assert anon.post("/api/brain/voice-clones/design", json={}).status_code == 401
         assert anon.delete(f"/api/brain/voice-clones/{ID}").status_code == 401
         assert anon.get(f"/api/brain/voice-clones/{ID}/audio").status_code == 401
 
@@ -418,3 +419,93 @@ def test_qwen_installed_reads_the_catalogs_weights(tmp_path: object) -> None:
     settings = Settings(comfyui_models_dir="")
     assert brain.qwen_installed(settings, "qwen3-tts-1.7b-base") is False
     assert brain.qwen_installed(settings, "nope") is False
+
+
+async def test_a_design_sends_the_description_and_the_script_and_checks_the_sample() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(req)
+        return httpx.Response(200, content=_wav(12.0))
+
+    audio, seconds = await vc.design_sample(
+        "http://tts-stt:8801", "an old man", transport=httpx.MockTransport(handler)
+    )
+    assert seconds == 12.0 and audio == _wav(12.0)
+    (req,) = seen
+    assert str(req.url) == "http://tts-stt:8801/tts/design"
+    assert json.loads(req.content) == {"description": "an old man", "text": vc.DESIGN_SCRIPT}
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [httpx.Response(503, content=b"no"), httpx.Response(200, content=_wav(1.0))],
+)
+async def test_a_design_that_cannot_run_or_comes_out_unusable_fails(
+    answer: httpx.Response,
+) -> None:
+    with pytest.raises(vc.DesignFailed):
+        await vc.design_sample(
+            "http://tts-stt:8801", "an old man", transport=httpx.MockTransport(lambda _: answer)
+        )
+
+
+def test_the_design_route_returns_a_sample_ready_to_save_and_keeps_nothing(
+    client: TestClient, repo: _FakeRepo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[tuple[str, str]] = []
+
+    async def fake(base: str, description: str) -> tuple[bytes, float]:
+        asked.append((base, description))
+        return _wav(12.0), 12.0
+
+    monkeypatch.setattr(vc, "design_sample", fake)
+    monkeypatch.setattr(brain, "qwen_installed", lambda settings, model_id: True)
+    resp = client.post("/api/brain/voice-clones/design", json={"description": "  an old man "})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert asked == [("http://tts-stt:8801", "an old man")]
+    assert body["seconds"] == 12.0 and body["transcript"] == vc.DESIGN_SCRIPT
+    assert asyncio.run(repo.list(None)) == []
+    saved = client.post(
+        "/api/brain/voice-clones",
+        json={"name": "Grandpa", "transcript": body["transcript"], "audio": body["audio"]},
+    )
+    assert saved.status_code == 201
+
+
+def test_the_design_route_says_why_it_cannot_run(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(brain, "qwen_installed", lambda settings, model_id: False)
+    off = client.post("/api/brain/voice-clones/design", json={"description": "an old man"})
+    assert off.status_code == 503 and "not installed" in off.json()["detail"]
+    monkeypatch.setattr(
+        brain, "qwen_installed", lambda settings, model_id: model_id == "qwen3-tts-1.7b-design"
+    )
+    alone = client.post("/api/brain/voice-clones/design", json={"description": "an old man"})
+    assert alone.status_code == 503, "without Base a kept sample is a voice nothing says"
+
+    async def boom(base: str, description: str) -> tuple[bytes, float]:
+        raise vc.DesignFailed("the voice designer is not running")
+
+    monkeypatch.setattr(brain, "qwen_installed", lambda settings, model_id: True)
+    monkeypatch.setattr(vc, "design_sample", boom)
+    down = client.post("/api/brain/voice-clones/design", json={"description": "an old man"})
+    assert down.status_code == 503
+    blank = client.post("/api/brain/voice-clones/design", json={"description": "   "})
+    assert blank.status_code == 422
+
+
+def test_designing_is_offered_only_beside_base(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fake_voices(monkeypatch, ["kokoro-af_heart", "qwen3-ryan"])
+    for installed, design in (
+        ({"qwen3-tts-1.7b-design"}, False),
+        ({"qwen3-tts-1.7b-base", "qwen3-tts-1.7b-design"}, True),
+    ):
+        monkeypatch.setattr(
+            brain, "qwen_installed", lambda s, m, installed=installed: m in installed
+        )
+        assert client.get("/api/brain/voices").json()["design"] is design

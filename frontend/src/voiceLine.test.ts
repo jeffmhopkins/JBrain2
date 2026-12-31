@@ -1,6 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { RATE } from "./dictation";
-import { CLIP_EVERY_S, CLIP_S, ClipCutter, SpeechCount, takeToWav } from "./voiceLine";
+import {
+  CLIP_EVERY_S,
+  CLIP_S,
+  CLONE_RATE,
+  ClipCutter,
+  SpeechCount,
+  startCloneLine,
+  startLine,
+  takeToWav,
+} from "./voiceLine";
 
 // A line read to teach a voice: what the box is sent (a 16 kHz mono 16-bit WAV, leveled) and
 // the sheet's count of seconds of speech, which only a voice moves.
@@ -98,5 +107,76 @@ describe("ClipCutter", () => {
       if (Math.abs(v.getInt16(i, true)) > peak * 0.3) loud++;
     }
     expect(loud / n).toBeGreaterThan(0.55);
+  });
+});
+
+describe("startCloneLine", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  // A 48 kHz mic: what the take is sampled down to, and what the browser was asked for.
+  function rig() {
+    const asked: MediaStreamConstraints[] = [];
+    let feed: ((buf: Float32Array) => void) | null = null;
+    class Ctx {
+      sampleRate = 48_000;
+      destination = {};
+      createMediaStreamSource() {
+        return { connect: () => {}, disconnect: () => {} };
+      }
+      createScriptProcessor() {
+        const tap = {
+          onaudioprocess: null as null | ((ev: unknown) => void),
+          connect: () => {},
+          disconnect: () => {},
+        };
+        feed = (buf) => tap.onaudioprocess?.({ inputBuffer: { getChannelData: () => buf } });
+        return tap;
+      }
+      resume() {
+        return Promise.resolve();
+      }
+      close() {
+        return Promise.resolve();
+      }
+    }
+    vi.stubGlobal("AudioContext", Ctx);
+    vi.stubGlobal("navigator", {
+      mediaDevices: {
+        getUserMedia: async (c: MediaStreamConstraints) => {
+          asked.push(c);
+          return { getTracks: () => [{ stop: () => {} }] };
+        },
+      },
+    });
+    return { asked, push: (b: Float32Array) => feed?.(b) };
+  }
+
+  it("takes the mic as it hears, at Qwen3's 24 kHz", async () => {
+    const { asked, push } = rig();
+    const rec = await startCloneLine(
+      () => {},
+      () => {},
+    );
+    push(new Float32Array(48_000).fill(0.1));
+    const v = new DataView(await read(rec.stop().wav));
+    expect(asked[0]?.audio).toEqual({
+      echoCancellation: false,
+      noiseSuppression: false,
+      autoGainControl: false,
+    });
+    expect(v.getUint32(24, true)).toBe(CLONE_RATE);
+    expect((v.byteLength - 44) / 2).toBe(CLONE_RATE);
+  });
+
+  it("leaves a GrowBot line at 16 kHz with the browser's cleanup", async () => {
+    const { asked, push } = rig();
+    const rec = await startLine(
+      () => {},
+      () => {},
+    );
+    push(new Float32Array(48_000).fill(0.1));
+    const v = new DataView(await read(rec.stop().wav));
+    expect(asked[0]?.audio).toBe(true);
+    expect(v.getUint32(24, true)).toBe(RATE);
   });
 });

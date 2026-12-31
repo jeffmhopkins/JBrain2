@@ -1309,6 +1309,76 @@ def parse_clone_request(raw: bytes) -> dict[str, Any] | None:
     }
 
 
+# --- Qwen3-TTS VoiceDesign: a voice made from a description -------------------------------
+# VoiceDesign speaks in a voice it invents from a few words ("an old man with a deep, slow
+# voice"), but each render invents it afresh, so read-aloud never speaks with it directly: the
+# owner designs once, keeps the sample as a cloned voice (app.voice_clones), and Base speaks every
+# answer in that one voice. GPU only: it renders a handful of samples, never read-aloud.
+QWEN_DESIGN_MODEL = "qwen3-tts-design"
+DESIGN_MAX_DESCRIPTION = 500
+# Base clones from 3 to 30 s (app.voice_clones); the PWA's sample line reads in about 12-18 s.
+DESIGN_MAX_TEXT = 600
+# A clone keeps at most 30 s. Gufo's greedy decode can fail to stop, and llama-swap serves one
+# model at a time, so a sample past this is cut off here (closing the request stops the render)
+# rather than holding read-aloud behind it.
+DESIGN_MAX_PCM = 30 * 2 * 24000
+
+
+def parse_design_request(raw: bytes) -> tuple[str, str] | None:
+    """The /tts/design body's (description, text), bounded, or None when it is not valid."""
+    try:
+        body = json.loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(body, dict):
+        return None
+    desc, text = body.get("description"), body.get("text")
+    if not (isinstance(desc, str) and isinstance(text, str)):
+        return None
+    desc, text = desc.strip(), text.strip()
+    if not desc or not text or len(desc) > DESIGN_MAX_DESCRIPTION or len(text) > DESIGN_MAX_TEXT:
+        return None
+    return desc, text
+
+
+def design_wav(description: str, text: str) -> bytes | None:
+    """`text` in a voice VoiceDesign makes from `description`, as a 24 kHz mono PCM16 WAV with no
+    padding (what a clone is saved from), or None, logged, when it fails. No Kokoro fallback: a
+    sample in some other voice would be saved as the design."""
+    _render_timing.phases = {}
+    if not QWEN_TTS_URL:
+        return None
+    started = time.monotonic()
+    request = {
+        "model": QWEN_DESIGN_MODEL, "input": _normalize_text(_speakable_text(text)),
+        "instructions": description, "language": "english", "response_format": "pcm",
+    }
+    req = urllib.request.Request(
+        f"{QWEN_TTS_URL}/upstream/{QWEN_DESIGN_MODEL}/v1/audio/speech",
+        data=json.dumps(request).encode(),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=QWEN_TIMEOUT_S) as resp:
+            pcm = resp.read(DESIGN_MAX_PCM + 1)
+        if len(pcm) > DESIGN_MAX_PCM or len(pcm) < 2:
+            raise ValueError("no usable audio")
+    except Exception as exc:  # noqa: BLE001 — the class and status only, as _qwen_wav logs
+        status = f" HTTP {exc.code}" if isinstance(exc, urllib.error.HTTPError) else ""
+        print(f"[tts] design failed: {type(exc).__name__}{status}", file=sys.stderr)
+        return None
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(QWEN_PCM_RATE)
+        w.writeframes(pcm[: len(pcm) - len(pcm) % 2])
+    _phases()["qwen_ms"] = _ms_since(started)
+    _phases()["audio_s"] = round(len(pcm) / 2 / QWEN_PCM_RATE, 2)
+    return out.getvalue()
+
+
 # --- CED-tiny: the box's sound tagger (Apache-2.0) ------------------------------------------
 # No model on the box could hear a sound: the brain takes text and images only, and Parakeet
 # writes words. CED-tiny (mispeech/ced-tiny, 6.7 MB of ONNX) scores a clip against AudioSet's 527
@@ -1717,6 +1787,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.split("?", 1)[0] == "/tts/clone":
             self._clone()
             return
+        if self.path.split("?", 1)[0] == "/tts/design":
+            self._design()
+            return
         if self.path.split("?", 1)[0] == "/mouth":
             self._mouth()
             return
@@ -1772,6 +1845,25 @@ class Handler(BaseHTTPRequestHandler):
             self._send(400, b"bad clone request", "text/plain")
             return
         self._send_render(clone_wav(**req), req["lead_ms"], req["trail_ms"])
+
+    def _design(self) -> None:
+        try:
+            n = int(self.headers.get("Content-Length", 0))
+        except ValueError:
+            n = -1
+        if n <= 0 or n > 16 * 1024:
+            self.close_connection = True
+            self._send(413 if n > 0 else 400, b"bad design request", "text/plain")
+            return
+        req = parse_design_request(self.rfile.read(n))
+        if req is None:
+            self._send(400, b"bad design request", "text/plain")
+            return
+        wav = design_wav(*req)
+        if wav is None:
+            self._send(503, b"voice design unavailable", "text/plain")
+        else:
+            self._send(200, wav, "audio/wav", timing=_timing_header())
 
     def _send_render(
         self, out: bytes | Iterator[bytes] | None, lead_ms: int | None, trail_ms: int | None

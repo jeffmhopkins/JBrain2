@@ -21,6 +21,7 @@ import { VoiceCloneList } from "../components/VoiceClones";
 import {
   BOX_DEFAULT_VOICE,
   clonesReady,
+  designReady,
   isCloneVoice,
   isNpuVoice,
   isQwenVoice,
@@ -564,7 +565,11 @@ export function VoiceLines({ v: hook }: { v: VoiceSettings }): ReactNode {
           id="clones"
           title="Your voices"
           value={clones.length === 0 ? "None yet" : `${clones.length}`}
-          hint="Qwen3 can speak in a voice cloned from 10 to 30 seconds of someone talking."
+          hint={
+            designReady()
+              ? "Qwen3 can speak in a voice cloned from 10 to 30 seconds of someone talking, or in one you describe."
+              : "Qwen3 can speak in a voice cloned from 10 to 30 seconds of someone talking."
+          }
         >
           <VoiceCloneList
             current={v.answerVoice}

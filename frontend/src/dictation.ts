@@ -269,8 +269,8 @@ export class Downsampler {
   private pos = 0;
   private last = 0;
 
-  constructor(fromRate: number) {
-    this.step = fromRate / RATE;
+  constructor(fromRate: number, toRate: number = RATE) {
+    this.step = fromRate / toRate;
   }
 
   push(input: Float32Array): Float32Array {

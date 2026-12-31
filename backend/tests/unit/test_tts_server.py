@@ -1742,3 +1742,82 @@ def test_dockerfile_bakes_the_pinned_cutout_model(server: types.ModuleType) -> N
     assert 'd = Path("/opt/birefnet")' in dockerfile and 'd / "model.onnx"' in dockerfile
     assert str(server.BIREFNET) == "/opt/birefnet/model.onnx"
     assert "digest.hexdigest() != sha" in dockerfile
+
+
+def test_a_design_is_rendered_on_voicedesign_from_its_description_as_a_pcm16_wav(
+    kokoro_server: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _fake_gufo_tts(kokoro_server, monkeypatch)
+    req = kokoro_server.parse_design_request(
+        json.dumps({"description": " an old man ", "text": "Hello there."}).encode()
+    )
+    assert req == ("an old man", "Hello there.")
+    wav = kokoro_server.design_wav(*req)
+    assert wav is not None
+    with wave.open(io.BytesIO(wav), "rb") as w:
+        assert (w.getnchannels(), w.getsampwidth(), w.getframerate()) == (1, 2, 24000)
+        assert w.getnframes() == len(_QWEN_PCM) // 2, "no padding: the clone is saved from it"
+    (call,) = calls
+    assert call["url"] == "http://gufo-tts:8080/upstream/qwen3-tts-design/v1/audio/speech"
+    assert call["body"]["instructions"] == "an old man" and "voice" not in call["body"]
+    assert _FakeKokoro.last_create == {}, "a design never falls back to another voice"
+
+
+def test_a_failed_design_is_none_not_kokoro(
+    kokoro_server: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fake_gufo_tts(kokoro_server, monkeypatch, fail=True)
+    assert kokoro_server.design_wav("an old man", "Hello there.") is None
+    assert _FakeKokoro.last_create == {}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b"not json",
+        b"[]",
+        json.dumps({"description": "  ", "text": "Hi."}).encode(),
+        json.dumps({"description": "x", "text": ""}).encode(),
+        json.dumps({"description": "x" * 501, "text": "Hi."}).encode(),
+        json.dumps({"description": 7, "text": "Hi."}).encode(),
+    ],
+)
+def test_a_bad_design_request_is_refused(server: types.ModuleType, body: bytes) -> None:
+    assert server.parse_design_request(body) is None
+
+
+def test_the_design_route_answers_a_wav_or_says_it_cannot(
+    kokoro_server: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from http.server import ThreadingHTTPServer
+    from threading import Thread
+    from urllib.error import HTTPError
+    from urllib.request import Request, urlopen
+
+    real_urlopen = urlopen
+    _fake_gufo_tts(kokoro_server, monkeypatch)
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), kokoro_server.Handler)
+    Thread(target=httpd.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{httpd.server_address[1]}/tts/design"
+    good = json.dumps({"description": "an old man", "text": "Hello there."}).encode()
+    try:
+        with real_urlopen(Request(url, data=good, method="POST")) as resp:
+            assert resp.headers["Content-Type"] == "audio/wav" and resp.read()[:4] == b"RIFF"
+        with pytest.raises(HTTPError) as err:
+            real_urlopen(Request(url, data=b"[]", method="POST"))
+        assert err.value.code == 400
+        _fake_gufo_tts(kokoro_server, monkeypatch, fail=True)
+        with pytest.raises(HTTPError) as err:
+            real_urlopen(Request(url, data=good, method="POST"))
+        assert err.value.code == 503
+    finally:
+        httpd.shutdown()
+
+
+def test_a_design_that_runs_past_a_clones_length_is_cut_off(
+    kokoro_server: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Greedy decoding can fail to stop; the request is dropped rather than read to the end.
+    _fake_gufo_tts(kokoro_server, monkeypatch)
+    monkeypatch.setattr(kokoro_server, "DESIGN_MAX_PCM", len(_QWEN_PCM) - 2)
+    assert kokoro_server.design_wav("an old man", "Hello there.") is None

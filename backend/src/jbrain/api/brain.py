@@ -119,6 +119,8 @@ async def brain_voices(
         if not qwen_installed(settings, "qwen3-tts-1.7b"):
             voices[:] = [v for v in voices if not str(v).startswith("qwen3-")]
         body["clones"] = qwen_installed(settings, "qwen3-tts-1.7b-base")
+        # Designing makes a sample Base speaks in, so it is offered only beside Base.
+        body["design"] = body["clones"] and qwen_installed(settings, "qwen3-tts-1.7b-design")
         names: dict[str, str] = {}
         if body["clones"]:
             mine = await clones.list(ctx_for(principal))
@@ -388,6 +390,35 @@ class ClonePatch(BaseModel):
     transcript: str | None = Field(default=None, min_length=1, max_length=vc.TRANSCRIPT_MAX)
 
 
+class DesignIn(BaseModel):
+    #: What the voice should sound like, in the owner's words.
+    description: str = Field(min_length=1, max_length=vc.DESCRIPTION_MAX)
+
+
+class DesignOut(BaseModel):
+    #: The sample as base64 WAV, ready to save as it stands with `transcript` as its words.
+    audio: str
+    seconds: float
+    transcript: str
+
+
+async def design_out(base: str, description: str) -> DesignOut:
+    """VoiceDesign's sample for `description`; 422 for an empty one, 503 when it cannot run."""
+    words = description.strip()
+    if not words:
+        raise HTTPException(status_code=422, detail="describe the voice")
+    if not base:
+        raise HTTPException(status_code=503, detail="tts service not configured")
+    try:
+        audio, seconds = await vc.design_sample(base, words)
+    except vc.DesignFailed as exc:
+        log.warning("voice_clone.design_failed", error=str(exc))
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return DesignOut(
+        audio=base64.b64encode(audio).decode(), seconds=seconds, transcript=vc.DESIGN_SCRIPT
+    )
+
+
 class TranscribeIn(BaseModel):
     audio: str = Field(min_length=1, max_length=_AUDIO_B64_MAX)
 
@@ -423,6 +454,21 @@ async def add_clone(principal: PrincipalDep, clones: ClonesDep, body: CloneIn) -
     if not name or not transcript:
         raise HTTPException(status_code=422, detail="a voice needs a name and its words")
     return clone_out(await clones.add(ctx_for(principal), name, transcript, audio, seconds))
+
+
+@router.post("/brain/voice-clones/design")
+async def design_clone(
+    principal: PrincipalDep, request: Request, settings: SettingsDep, body: DesignIn
+) -> DesignOut:
+    """A sample of a voice made from the owner's description, for them to hear and then save
+    with POST /brain/voice-clones. Nothing is kept here: a design they don't like costs nothing."""
+    # Base speaks the sample once it is kept, so a design without it makes a voice nothing says.
+    if not (
+        qwen_installed(settings, "qwen3-tts-1.7b-design")
+        and qwen_installed(settings, "qwen3-tts-1.7b-base")
+    ):
+        raise HTTPException(status_code=503, detail="the voice designer is not installed")
+    return await design_out(_brain_base(request), body.description)
 
 
 @router.post("/brain/voice-clones/transcribe")
