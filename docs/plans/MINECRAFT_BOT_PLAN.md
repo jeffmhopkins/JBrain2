@@ -1221,7 +1221,10 @@ sleep in a bed at all.
     tree by home for planks and sticks, makes and sets down a crafting table if the home
     has none, and crafts a stone pickaxe (seen on the box, end to end). Walled in with the
     gate open, its walk to the next mine ran into the wall three times: a walk across
-    the wall now goes by the gate's inner and outer spots.
+    the wall now goes by the gate's inner and outer spots. Left over from it: a flee after
+    dark that takes the bot past a shut gate. Its walk home now stops at the gate's outer
+    spot and the routine opens the gate from there, at any hour, shutting it again from
+    inside at dusk.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the
