@@ -1205,6 +1205,11 @@ sleep in a bed at all.
     the bot places itself forgets it, which is how a home moves on purpose. A wall
     column fills every open spot up from its unbroken ground, so a leaf overhead leaves
     no gap, and a gate low in a dip is passed over for another side.
+  - Twelfth trial (same day, pushed with no update): four mines and 81 blocks; it died
+    once in a mine and `recover` picked up all 12 things. The wall was refused again,
+    the home's ground rising to a bank on one side, so a ring column may now stand four
+    over the bed's floor (ground three up beside it). A restart then stopped at once,
+    "the chests are full": the test world's home chest holds eight trials' worth.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the

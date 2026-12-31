@@ -921,7 +921,7 @@ export const wallPlan = (bed, idAt, gate) => {
   // The ground beside it outside, counted high: the highest full block, over a cave or not.
   const outsideTop = (x, z) => {
     let top = by - 3;
-    for (let y = by - 2; y <= by + 2; y++) if (wallSolid(idAt(loc(x, y, z)))) top = y;
+    for (let y = by - 2; y <= by + 3; y++) if (wallSolid(idAt(loc(x, y, z)))) top = y;
     return top;
   };
   // How high a ring column stands: two over the highest ground beside it outside, and
@@ -968,7 +968,8 @@ export const wallPlan = (bed, idAt, gate) => {
       const z = bz + dz;
       if (isGate(x, z)) continue;
       const top = topAt(x, z, dx, dz);
-      if (top > by + 3) return no(`the ground beside ${x}, ${z} is a bank: the wall wants flatter ground`);
+      // Up to four over the floor: the test world's home sits on a slope (trial 12).
+      if (top > by + 4) return no(`the ground beside ${x}, ${z} is a bank: the wall wants flatter ground`);
       const base = groundTop(x, z);
       if (base < by - 2) return no(`the ground drops away at ${x}, ${z}: the wall wants flatter ground`);
       for (let y = by - 1; y <= top; y++) {
