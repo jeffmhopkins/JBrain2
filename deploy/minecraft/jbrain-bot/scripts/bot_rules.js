@@ -866,6 +866,18 @@ export const holePlan = (start, idAt) => {
 // open side that the bot closes behind it at dusk and opens in the morning.
 export const WALL_RADIUS = 3;
 export const WALL_BLOCK_TICKS = 40;
+
+/** The walk's legs through the home's gate, when it crosses the wall: the gate's inner then
+ * outer spot going out, the other way coming in, and none when it stays one side. Trial
+ * 13's bot, walled in with its gate open, walked into the wall toward a mine three times.
+ * `rec` is the wall record ({ bed, gateIn, gateOut }); `pos` and `to` are {x, z}. */
+export const gateLegs = (rec, pos, to) => {
+  const inside = (p) => Math.max(Math.abs(p.x - rec.bed[0] - 0.5), Math.abs(p.z - rec.bed[2] - 0.5)) < WALL_RADIUS;
+  const mid = (l) => ({ x: l.x + 0.5, y: l.y, z: l.z + 0.5 });
+  const from = inside(pos);
+  if (from === inside(to)) return [];
+  return from ? [mid(rec.gateIn), mid(rec.gateOut)] : [mid(rec.gateOut), mid(rec.gateIn)];
+};
 export const WALL_STAND_REACH = 2.5;
 // A block a mob can't walk through, or a full one of the bot's own home: one standing in
 // the ring is part of the wall. Anything else (a flower, a slab, a fence) is no wall and
@@ -1533,6 +1545,8 @@ const KIT_TOOLS = ["pickaxe", "axe", "shovel", "sword"];
 // What the routine's armor work reads in the observation, often a single item: a trim
 // that dropped the bag's only furnace had it make another.
 const ARMOR_MAKING = new Set(["crafting_table", "furnace", "iron_ingot", "raw_iron", "coal", "charcoal"]);
+// A pickaxe's sticks too: a lone log trimmed away would be fetched again and again.
+const MAKING = (id) => ARMOR_MAKING.has(id) || id === "stick" || /_(log|planks)$/.test(id);
 const isTool = (id) => KIT_TOOLS.some((k) => bare(id).endsWith(`_${k}`)) || bare(id) === "shears";
 
 /** The slots the bot keeps on a deposit of all but its kit: the best of each tool kind,
@@ -1842,7 +1856,7 @@ export const observation = (o) => {
     // Tools last: a single pickaxe is the rarest stack, and a loop that reads the bag
     // must not think it has none.
     () => {
-      const rare = Object.entries(obs.inv).filter(([id]) => !isTool(id) && !ARMOR_MAKING.has(id)).sort((a, b) => a[1] - b[1]);
+      const rare = Object.entries(obs.inv).filter(([id]) => !isTool(id) && !MAKING(id)).sort((a, b) => a[1] - b[1]);
       return Object.keys(obs.inv).length > 8 && rare.length > 0 && delete obs.inv[rare[0][0]];
     },
     () => obs.mobs.length > 0 && obs.mobs.pop(),

@@ -1867,6 +1867,16 @@ test("home_wall rings the bed with cobblestone round its inside, then shuts and 
   protectNone();
   send({ op: "home_wall", id: "o1", gate: "open" });
   for (let i = 0; i < 40 && !final("o1"); i++) loops(1);
+  // Out to a spot past the north wall and back: by the south gate both ways.
+  bot.moves = [];
+  send({ op: "go_to", id: "out", to: { x: 0.5, z: -9.5 } });
+  for (let i = 0; i < 200 && !final("out"); i++) loops(1);
+  assert.equal(final("out").status, "done", JSON.stringify(final("out")));
+  assert.ok(bot.moves.some((m) => Math.abs(m.x - 0.5) < 0.6 && m.z > 4), JSON.stringify(bot.moves));
+  send({ op: "go_to", id: "in", to: { x: 0.5, z: 0.5 } });
+  for (let i = 0; i < 200 && !final("in"); i++) loops(1);
+  assert.equal(final("in").status, "done", JSON.stringify(final("in")));
+  assert.ok(Math.max(Math.abs(bot.location.x - 0.5), Math.abs(bot.location.z - 0.5)) < 3, "back inside");
   // A close cut after its first block: that stub is its own, and the gate reads shut.
   bot.placesNothingAt = new Set(["0,65,3"]);
   protectNone();

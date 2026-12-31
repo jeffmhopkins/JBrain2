@@ -107,7 +107,26 @@ test("without a pickaxe it takes one from its chest or makes one", () => {
   }
   assert.equal(st.fails, 0);
   assert.equal(r.decide(bare, st).verb, "stop");
-  assert.deepEqual(r.decide(obs({ inv: { cobblestone: 3, stick: 2 } }), st).args, { item: "stone_pickaxe", count: 1 });
+  const tabled = { ...HOME, table: HOME.bed };
+  st.armor_done = true;
+  assert.deepEqual(r.decide(obs({ home: tabled, inv: { cobblestone: 3, stick: 2 } }), st).args, { item: "stone_pickaxe", count: 1 });
+  // No table at home: one made from planks and set down, once a day.
+  assert.deepEqual(r.decide(obs({ inv: { cobblestone: 3, stick: 2, oak_planks: 4 } }), st).args, { item: "crafting_table", count: 1 });
+  const put = r.decide(obs({ inv: { cobblestone: 3, stick: 2, crafting_table: 1 } }), st);
+  assert.deepEqual([put.verb, put.args.block], ["place", "crafting_table"]);
+  r.learn(put, { status: "done" }, st);
+  assert.equal(r.decide(obs({ inv: { cobblestone: 3, stick: 2, crafting_table: 1 } }), st).verb, "stop");
+  // Short of sticks with cobblestone to spare: planks, then a log, then a tree by home.
+  assert.deepEqual(r.decide(obs({ inv: { cobblestone: 3, birch_planks: 2 } }), st).args, { item: "stick", count: 4 });
+  assert.deepEqual(r.decide(obs({ inv: { cobblestone: 3, spruce_log: 1 } }), st).args, { item: "spruce_planks", count: 4 });
+  const woodless = obs({ inv: { cobblestone: 3 } });
+  for (const w of r.WOODS) {
+    const s = r.decide(woodless, st);
+    assert.deepEqual([s.verb, s.args], ["collect", { block: `${w}_log`, count: 2 }]);
+    r.learn(s, { status: "failed", outcome: "none in reach" }, st);
+  }
+  assert.equal(st.fails, 0);
+  assert.equal(r.decide(woodless, st).verb, "stop");
 });
 
 test("winding down goes home, puts away and stops", () => {
