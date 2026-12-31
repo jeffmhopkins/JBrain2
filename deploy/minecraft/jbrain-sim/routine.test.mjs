@@ -1,0 +1,177 @@
+// The bot's standing routine (routine.js, §B2b step 3): the policy as a pure function of
+// an observation and what each outcome teaches it. The same cases as the backend's
+// test_minecraft_routine.py, whose Python policy runs a pack from before the plan op.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import * as r from "../jbrain-bot/scripts/routine.js";
+
+const HOME = { bed: [100, 64, 200], chests: 1 };
+const DAY = { tick: 1000 };
+const DUSK = { tick: 11500 };
+const NIGHT = { tick: 15000 };
+const obs = (kw = {}) => ({ pos: { x: 101.5, y: 64, z: 201.5 }, inv: { stone_pickaxe: 1 }, time: DAY, home: HOME, ...kw });
+const state = (kw = {}) => ({ ...r.freshState(), ...kw });
+const brief = (s) => ({ verb: s.verb, args: s.args, why: s.why });
+
+test("the clock reads as day, dusk and night", () => {
+  assert.deepEqual([0, 10999, 11000, 12542, 23459, 23460, 24000 + 13000].map(r.phase), ["day", "day", "dusk", "night", "night", "day", "night"]);
+});
+
+test("dead respawns, and no home stops", () => {
+  assert.equal(r.decide({ dead: true }, state()).verb, "respawn");
+  assert.deepEqual(brief(r.decide(obs({ home: null }), state())), { verb: "stop", args: {}, why: "the bot has no home: place it a bed first" });
+});
+
+test("by day each mine walks to its own lane and mines away from home", () => {
+  const st = state();
+  let s = r.decide(obs(), st);
+  assert.deepEqual([s.verb, s.args, s.site], ["go_to", { x: 100.5, z: 194.5 }, 0]);
+  r.learn(s, { status: "done", outcome: "arrived" }, st);
+  s = r.decide(obs(), st);
+  assert.deepEqual([s.verb, s.args], ["strip_mine", { dir: "north", down: 45, length: r.MINE_LENGTH, branch_every: r.BRANCH_EVERY, branch_len: r.BRANCH_LEN }]);
+  r.learn(s, { status: "done", outcome: "finished" }, st);
+  s = r.decide(obs(), st);
+  assert.deepEqual([s.verb, s.args, s.site], ["go_to", { x: 100.5, z: 206.5 }, 1]);
+  r.learn(s, { status: "done", outcome: "arrived" }, st);
+  assert.equal(r.decide(obs(), st).args.dir, "south");
+  const starts = [...Array(10).keys()].map((n) => r.site([0, 64, 0], n));
+  assert.deepEqual(starts.map((p) => p.x), [0, 0, 11, 11, -11, -11, 22, 22, -22, -22]);
+  assert.deepEqual(starts.map((p) => p.z), [-6, 6, -6, 6, -6, 6, -6, 6, -6, 6]);
+  const at = state({ at_site: 0 });
+  assert.equal(r.decide(obs({ pos: { x: 101.5, y: 100, z: 201.5 } }), at).args.down, 45);
+  assert.equal(r.decide(obs({ pos: { x: 101.5, y: 10, z: 201.5 } }), at).args.down, 0);
+});
+
+test("ores a mine saw are dug to before the next mine", () => {
+  const st = state();
+  const mine = r.step("strip_mine", {}, { start: { x: 1, y: 30, z: 20 } });
+  const ores = [
+    { block: "iron_ore", at: { x: 1, y: 20, z: 2 } },
+    { block: "copper_ore", at: { x: 2, y: 20, z: 2 } },
+    { block: "coal_ore", at: { x: 3, y: 20, z: 2 } },
+    // Past the pack's reach from the mine's start: across, down, up, steep, beneath.
+    { block: "iron_ore", at: { x: 26, y: 20, z: 20 } },
+    { block: "iron_ore", at: { x: 1, y: -19, z: 22 } },
+    { block: "iron_ore", at: { x: 1, y: 39, z: 2 } },
+    { block: "iron_ore", at: { x: 2, y: 33, z: 21 } },
+    { block: "iron_ore", at: { x: 1, y: 28, z: 20 } },
+    { block: "gold_ore", at: "nowhere" },
+  ];
+  r.learn(mine, { status: "done", outcome: "finished", broken: 90, ores }, st);
+  assert.deepEqual([st.mines, st.blocks], [1, 90]);
+  assert.deepEqual(st.ores.map((o) => o.block), ["iron_ore", "coal_ore"]);
+  const next = r.decide(obs({ pos: { x: 1.5, y: 30, z: 20.5 } }), st);
+  assert.deepEqual([next.verb, next.args], ["mine_to", { x: 1, y: 20, z: 2 }]);
+  r.learn(next, { status: "done", reached: true, broken: 12 }, st);
+  assert.deepEqual([st.ores_dug, st.blocks, st.ores.length], [1, 102, 1]);
+  r.learn(next, { status: "refused", why: "protected" }, st);
+  assert.deepEqual([st.fails, st.ores.length], [0, 0]);
+});
+
+test("dusk sends it home to put things away and night to bed, a mob about no fault", () => {
+  const st = state();
+  let s = r.decide(obs({ time: DUSK, pos: { x: 140, y: 64, z: 200 } }), st);
+  assert.deepEqual([s.verb, s.args], ["go_to", { x: 100.5, y: 64, z: 200.5 }]);
+  s = r.decide(obs({ time: DUSK }), st);
+  assert.deepEqual([s.verb, s.args], ["deposit", { items: "all_but_kit" }]);
+  r.learn(s, { status: "done" }, st);
+  assert.equal(r.decide(obs({ time: DUSK }), st).verb, "wait");
+  s = r.decide(obs({ time: NIGHT }), st);
+  assert.equal(s.verb, "sleep");
+  r.learn(s, { status: "refused", why: "a hostile mob is within 8 blocks" }, st);
+  assert.deepEqual([st.fails, st.pause, st.hole_next], [0, true, true]);
+  st.pause = false;
+  assert.equal(r.decide(obs({ time: NIGHT }), st).verb, "hole_up");
+  r.learn(s, { status: "failed", why: "the game didn't let it sleep" }, st);
+  assert.equal(st.fails, 1);
+});
+
+test("full chests stop it, and a blip is tried again", () => {
+  let st = state({ full: true });
+  r.learn(r.step("deposit"), { status: "failed", why: "the chest is full" }, st);
+  assert.equal(r.decide(obs(), st).why, "the chests are full: give the home another chest");
+  st = state({ full: true });
+  r.learn(r.step("deposit"), { status: "failed", why: "no answer from the pack" }, st);
+  assert.deepEqual([st.halt, st.fails], ["", 1]);
+  assert.equal(r.decide(obs(), st).verb, "deposit");
+});
+
+test("without a pickaxe it takes one from its chest or makes one", () => {
+  const st = state();
+  const bare = obs({ inv: {} });
+  for (const kind of r.PICKAXES) {
+    const s = r.decide(bare, st);
+    assert.deepEqual([s.verb, s.args], ["withdraw", { item: kind, count: 1 }]);
+    r.learn(s, { status: "failed", why: `no ${kind} in its chest` }, st);
+  }
+  assert.equal(st.fails, 0);
+  assert.equal(r.decide(bare, st).verb, "stop");
+  assert.deepEqual(r.decide(obs({ inv: { cobblestone: 3, stick: 2 } }), st).args, { item: "stone_pickaxe", count: 1 });
+});
+
+test("winding down goes home, puts away and stops", () => {
+  const st = state();
+  assert.equal(r.decide(obs({ pos: { x: 150, y: 64, z: 150 } }), st, true).verb, "go_to");
+  assert.equal(r.decide(obs(), st, true).verb, "deposit");
+  st.stored_tonight = true;
+  assert.equal(r.decide(obs(), st, true).why, "the time is up: home, things put away");
+});
+
+test("a reflex cut is waited out, a dig cut underground climbs out first, and too many stop it", () => {
+  const st = state({ at_site: 0 });
+  const cut = { status: "failed", why: "interrupted: a creeper is close, getting away", broken: 6, way_out: true };
+  r.learn(r.step("strip_mine", {}, { start: { x: 1, y: 64, z: 1 } }), cut, st);
+  assert.deepEqual([st.pause, st.at_site, st.leave, st.mines, st.blocks, st.fails], [true, -1, true, 1, 6, 0]);
+  assert.equal(r.decide(obs(), st).verb, "leave_mine");
+  const st2 = state();
+  for (let i = 0; i < r.INTERRUPTS_MAX; i++) r.learn(r.step("go_to"), { status: "failed", why: "interrupted: hungry, eating" }, st2);
+  assert.match(r.decide(obs(), st2).why, /^reflexes keep cutting in/);
+});
+
+test("a late ore trip goes home without the walk to the mine, and one no day could fit is dropped", () => {
+  const start = { x: 130, y: 64, z: 201 };
+  const st = state({ ores: [{ block: "coal_ore", at: { x: 131, y: 20, z: 206 } }], ores_from: start });
+  const late = { tick: 8000 };
+  const home = r.decide(obs({ time: late, pos: { x: 130.5, y: 64, z: 201.5 } }), st);
+  assert.equal(home.verb, "go_to");
+  assert.notEqual(home.why, r.BACK_TO_MINE);
+  assert.equal(r.decide(obs({ time: late }), st).why, "too late in the day for an ore trip");
+  const st2 = state();
+  const near = { block: "iron_ore", at: { x: 131, y: 20, z: 205 } };
+  const far = { block: "iron_ore", at: { x: 150, y: 16, z: 225 } };
+  r.learn(r.step("strip_mine", {}, { start }), { status: "done", ores: [far, near] }, st2);
+  assert.deepEqual(st2.ores, [near]);
+});
+
+test("a death with its things lying goes back for them once, by day", () => {
+  const st = state();
+  r.learn(r.step("respawn"), { status: "done", drops: 5 }, st);
+  assert.equal(r.decide(obs(), st).verb, "recover");
+  r.learn(r.step("recover"), { status: "done", recovered: 5, way_out: true }, st);
+  assert.deepEqual([st.recover, st.leave], [false, true]);
+  const st2 = state();
+  r.learn(r.step("respawn"), { status: "done", drops: 3 }, st2);
+  assert.notEqual(r.decide(obs({ time: NIGHT }), st2).verb, "recover");
+  assert.equal(st2.recover, false);
+});
+
+test("walks in a row with nothing else stop it, dying again and again stops it, and a moved bed stops it", () => {
+  const st = state();
+  for (let i = 0; i < r.WALKS_MAX; i++) r.learn(r.step("go_to", { x: 1, z: 1 }, { why: r.BACK_TO_MINE }), { status: "done" }, st);
+  assert.match(st.halt, /^it walked 12 times in a row/);
+  const st2 = state();
+  for (let i = 0; i < r.DEATHS_MAX; i++) r.learn(r.step("respawn"), { status: "done" }, st2);
+  assert.match(r.decide(obs(), st2).why, /^it died 4 times/);
+  const st3 = state();
+  r.decide(obs(), st3);
+  assert.match(r.decide(obs({ home: { bed: [140, 64, 200], chests: 1 } }), st3).why, /^its bed at \[100, 64, 200\] is gone/);
+});
+
+test("nothing is decided while a reflex has the body, and every stair opens away from home", () => {
+  assert.deepEqual(brief(r.decide(obs({ running: "flee" }), state())), { verb: "wait", args: {}, why: "the bot is busy (flee)" });
+  // North mines open east of the start at 1 and west at 2; south mines the other way.
+  assert.equal(r.stairs(45, 0, 0), 45);
+  assert.equal(r.stairs(45, 0, -11), 42);
+  assert.equal(r.stairs(45, 1, 11), 42);
+  assert.equal(r.stairs(1, 1, 11), 0);
+});

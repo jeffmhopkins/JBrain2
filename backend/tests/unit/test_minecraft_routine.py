@@ -246,6 +246,9 @@ class Body:
         self.now = 0.0
 
     async def send(self, verb: str, args: dict[str, Any]) -> dict[str, Any]:
+        if verb == "plan":
+            # A pack from before the plan op: the runner decides here (`_local_loop`).
+            return {"status": "refused", "why": "unknown op"}
         self.sent.append(verb)
         self.now += 60
         return self.answers.get(verb, {"status": "done"})
@@ -345,6 +348,82 @@ async def test_a_sidecar_that_wont_answer_stops_it_with_the_reason_not_no_home()
     await run.wait()
     assert run.stopped_why == "observe failed 3 times: the minecraft service is restarting"
     assert body.sent == [] and body.slept == [r.IDLE_S, r.IDLE_S]
+
+
+class Pack:
+    """A fake pack with the plan op: each plan answers the next of `steps`, and every
+    verb answers done."""
+
+    def __init__(self, steps: list[dict[str, Any]]) -> None:
+        self.steps = steps
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.answers: dict[str, dict[str, Any]] = {}
+        self.slept: list[float] = []
+
+    async def send(self, verb: str, args: dict[str, Any]) -> dict[str, Any]:
+        self.calls.append((verb, args))
+        if verb == "plan":
+            return self.steps.pop(0)
+        return self.answers.get(verb, {"status": "done"})
+
+    async def sleep(self, s: float) -> None:
+        self.slept.append(s)
+        await asyncio.sleep(0)
+
+    def routine(self) -> r.Routine:
+        async def nobody_asked() -> dict[str, Any]:
+            raise AssertionError("the pack observes for itself")
+
+        async def on() -> bool:
+            return True
+
+        return r.Routine(self.send, nobody_asked, on, clock=lambda: 0.0, sleep=self.sleep)
+
+
+def plan(verb: str, args: dict[str, Any] | None = None, why: str = "") -> dict[str, Any]:
+    tally = {"mines": 2, "blocks": 90, "ores_dug": 1, "deaths": 0}
+    return {
+        "status": "done",
+        "step": {"verb": verb, "args": args or {}, "why": why},
+        "tally": tally,
+    }
+
+
+async def test_with_a_pack_that_plans_the_runner_runs_its_steps_and_its_stop() -> None:
+    pack = Pack(
+        [
+            plan("go_to", {"x": 1.5, "z": 2.5}),
+            plan("wait", why="the bot is busy (flee)"),
+            plan("strip_mine", {"dir": "north", "down": 9, "length": 8}),
+            plan("stop", why="the time is up: home, things put away"),
+        ]
+    )
+    pack.answers["strip_mine"] = {
+        "status": "failed",
+        "why": "the sidecar didn't answer",
+        "blip": True,
+    }
+    run = pack.routine()
+    run.start(1, alone=True)
+    await run.wait()
+    assert run.stopped_why == "the time is up: home, things put away"
+    assert [v for v, _ in pack.calls] == ["plan", "go_to", "plan", "plan", "strip_mine", "plan"]
+    plans = [a for v, a in pack.calls if v == "plan"]
+    # The first starts the pack's state over; one after a step it never answered says why.
+    assert plans[0]["fresh"] is True and plans[1]["fresh"] is False
+    assert plans[1]["blip"] == "" and plans[3]["blip"] == "the sidecar didn't answer"
+    assert pack.slept == [r.IDLE_S]
+    assert run.status()["mines"] == 2 and run.status()["blocks"] == 90
+
+
+async def test_a_plan_that_wont_answer_stops_it_with_the_reason() -> None:
+    down = {"status": "failed", "why": "the minecraft service is restarting"}
+    pack = Pack([down, down, down])
+    run = pack.routine()
+    run.start(1, alone=True)
+    await run.wait()
+    assert run.stopped_why == "plan failed 3 times: the minecraft service is restarting"
+    assert all(a["fresh"] for _, a in pack.calls)
 
 
 # The pack's first three stair steps from a start at 0,0 (bot_rules.js stripPlan), by

@@ -6,10 +6,28 @@
 import { BlockVolume, Direction, GameMode, ItemStack, ScriptEventSource, system, world } from "@minecraft/server";
 import { spawnSimulatedPlayer } from "@minecraft/server-gametest";
 import * as R from "./bot_rules.js";
+import * as Routine from "./routine.js";
 
 // Every line goes through JSON.stringify, so no text reaches the console unescaped.
 const emit = (ev) => console.log(`[jbrain] ${JSON.stringify(ev)}`);
-const reply = (id, status, fields) => emit(R.botLine(id, status, fields));
+// The verbs sent and not yet answered, by id, and the last answer to one: what the
+// routine's next `plan` learns from (its own word, never one passed back through the
+// backend, which a console line couldn't hold with a mine's ores).
+const issued = new Map();
+let lastFinal;
+let finalSeq = 0;
+const reply = (id, status, fields) => {
+  if (id && issued.has(id) && ["done", "failed", "refused"].includes(status)) {
+    finalSeq += 1;
+    lastFinal = { op: issued.get(id), seq: finalSeq, answer: { status, ...fields } };
+    issued.delete(id);
+  }
+  emit(R.botLine(id, status, fields));
+};
+// The routine's state (routine.js), kept on the world: a pack push mid-run reloads the
+// scripts, and the run carries on where it was.
+const ROUTINE = "jb:routine";
+const ISSUED_MAX = 32;
 
 // The bot is known by its entity id, never its name or a tag, which an operator could
 // copy with /tag or a renamed player. The id outlives a script reload; the handle doesn't.
@@ -1920,6 +1938,16 @@ const scanStep = (b) => {
   }
 };
 
+const loadRoutine = () => {
+  try {
+    const st = JSON.parse(world.getDynamicProperty(ROUTINE) ?? "null");
+    if (st && typeof st === "object") return { ...Routine.freshState(), ...st };
+  } catch {
+    // A record this build can't read starts the run's state over.
+  }
+  return Routine.freshState();
+};
+
 const loop = () => {
   try {
     const b = live();
@@ -2183,6 +2211,42 @@ const ops = {
     if (!b) return reply(q.id, "failed", { why: "no bot" });
     reply(q.id, "done", { entity: b.id, dead: Boolean(died), running: task ? (task.id ?? task.kind) : null, obs: observe(b) });
   },
+  // The routine's next step (routine.js): first what the last one's answer taught it,
+  // then a decision from the body as it is now. `blip`: why the backend got no answer to
+  // that step from the pack (the sidecar didn't answer), when it got none.
+  plan(q) {
+    const b = live();
+    if (!b) {
+      // A push of new scripts reloads the pack, and the body goes with it: back where it
+      // stood, its things restored, and the run carries on.
+      const was = q.fresh ? undefined : loadRoutine().last_at;
+      if (!was) return reply(q.id, "failed", { why: "no bot" });
+      return reply(q.id, "done", { step: { verb: "spawn", args: { at: was }, why: "the pack reloaded" } });
+    }
+    const st = q.fresh ? Routine.freshState() : loadRoutine();
+    st.last_at = { x: Math.floor(b.location.x) + 0.5, y: Math.floor(b.location.y + 0.01), z: Math.floor(b.location.z) + 0.5 };
+    if (st.pending) {
+      const p = st.pending;
+      const got = lastFinal && lastFinal.seq > p.seq && lastFinal.op === p.step.verb ? lastFinal.answer : { status: "failed", why: q.blip || "no answer from the pack" };
+      st.pending = null;
+      Routine.learn(p.step, got, st);
+    }
+    let next;
+    if (st.fails >= Routine.FAILS_MAX) next = Routine.step("stop", {}, { why: `${st.last_verb} failed ${st.fails} times: ${st.fail_why}` });
+    else if (st.pause) {
+      st.pause = false;
+      next = Routine.step("wait", {}, { why: `a moment after ${st.last_verb}` });
+    } else {
+      const obs = { ...observe(b), dead: Boolean(died), running: task ? (task.id ?? task.kind) : null };
+      next = Routine.decide(obs, st, q.winding_down);
+      // A wait is the routine choosing to stay: walks around it (home after a flee)
+      // aren't a back-and-forth.
+      if (next.verb === "wait") st.walks = 0;
+      else if (next.verb !== "stop") st.pending = { step: next, seq: finalSeq };
+    }
+    world.setDynamicProperty(ROUTINE, JSON.stringify(st));
+    reply(q.id, "done", { step: { verb: next.verb, args: next.args, why: next.why }, tally: Routine.tally(st) });
+  },
   stop(q) {
     const b = live();
     const was = task ? (task.id ?? task.kind) : null;
@@ -2290,6 +2354,10 @@ system.afterEvents.scriptEventReceive.subscribe((ev) => {
     q = R.parseBot(ev.message);
   } catch (e) {
     return reply(R.idOf(ev.message), "refused", { why: String(e.message ?? e) });
+  }
+  if (R.VERBS.has(q.op)) {
+    issued.set(q.id, q.op);
+    if (issued.size > ISSUED_MAX) issued.delete(issued.keys().next().value);
   }
   try {
     if (ops[q.op]) return ops[q.op](q);

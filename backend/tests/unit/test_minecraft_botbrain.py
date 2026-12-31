@@ -1306,15 +1306,17 @@ async def test_a_looks_text_carries_its_data(wrapper: Wrapper) -> None:
 
 async def test_the_routine_runs_on_the_bots_body_and_never_beside_a_goal(wrapper: Wrapper) -> None:
     brain, _ = _brain(RecordingExecutor())
-    # The fake's bot has no home: the routine reads it, says why, and ends.
+    # The pack's plan: the bot has no home, so it says why, and the routine ends.
+    no_home = "the bot has no home: place it a bed first"
+    wrapper.outcomes["plan"] = {"status": "done", "step": {"verb": "stop", "why": no_home}}
     got = await brain.start_routine(1, alone=True)
     assert got["running"] is True and got["alone"] is True
     with pytest.raises(botbrain.GoalRefused) as exc:
         await brain.start("get wood")
     assert exc.value.status == 409
     await brain.routine.wait()
-    assert brain.routine.stopped_why == "the bot has no home: place it a bed first"
-    assert wrapper.verbs() == ["observe"]
+    assert brain.routine.stopped_why == no_home
+    assert wrapper.verbs() == ["plan"]
     with pytest.raises(botbrain.GoalRefused) as exc:
         await brain.start_routine(30, alone=True)
     assert exc.value.status == 422
@@ -1340,6 +1342,7 @@ async def test_a_routine_verb_the_wrapper_refuses_is_a_failed_step(
     assert await brain._routine_send("observe", {}) == {
         "status": "failed",
         "why": "the bot isn't on",
+        "blip": True,
     }
 
 

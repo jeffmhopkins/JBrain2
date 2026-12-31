@@ -53,6 +53,7 @@ _NO_DIG = frozenset(
         "withdraw",
         "leave_mine",
         "recover",
+        "plan",
         "look",
     }
 )
