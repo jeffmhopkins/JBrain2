@@ -28,11 +28,13 @@ One always-on container serving the box's **speech I/O**:
 - **Qwen3-TTS (opt-in, beside Kokoro).** When Settings → Models → Catalog → Qwen3-TTS is
   downloaded, `deploy/gufo-tts-service.sh` starts the `gufo-tts` service (Gufo's speech server
   behind llama-swap, on the gatewayless `speech` network), and `/tts/voices` adds its nine
-  speakers twice: `qwen3-<speaker>` on the GPU and `qwen3-npu-<speaker>` on the XDNA NPU. The
+  speakers as `qwen3-<speaker>`, on the GPU. A `qwen3-npu-<speaker>` id, or a clone's `npu` flag,
+  saved while the XDNA NPU was offered is spoken on the GPU: the NPU needs the IOMMU on, which
+  slows the chat model, so it was dropped (owner, 2026-12-31). The
   list follows whether `BRAIN_QWEN_TTS_URL` answers (`/health`, cached 30 s), and `/tts/health`
   reports `qwen_tts`. A Qwen3 render gets the same text cleanup, effects and padding as Kokoro,
   but not `KOKORO_LEXICON` (it takes text, not phonemes) or the speed control (Gufo supports
-  1.0 only). Its timing line carries `engine=qwen3-tts[-npu]` and `qwen_ms`; a failed render
+  1.0 only). Its timing line carries `engine=qwen3-tts` and `qwen_ms`; a failed render
   logs why and speaks with Kokoro's default voice (`fallback=kokoro`), so read-aloud never goes
   quiet. The first render after 10 idle minutes loads the model again (about 2 s upstream).
 - **Streamed Qwen3 (`/tts?stream=1`, or `"stream": true` on `/tts/clone`).** A Qwen3 voice with

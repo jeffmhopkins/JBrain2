@@ -254,7 +254,9 @@ def test_an_npu_on_a_kernel_booted_with_the_iommu_off_names_that(tmp_path: Path)
     (tmp_path / "cmdline").write_text("BOOT_IMAGE=/vmlinuz ro amd_iommu=off ttm.pages_limit=1\n")
     npu = check_npu(tmp_path, tmp_path)
     assert npu is not None and npu.ok is False
-    assert "IOMMU is off" in npu.current and "iommu=pt" in npu.remedy
+    # The IOMMU stays off for prompt speed: nothing uses the NPU, so nothing is asked of the owner.
+    assert "IOMMU is off" in npu.current and npu.remedy.startswith("Nothing to do")
+    assert "iommu=pt" not in npu.remedy
     (tmp_path / "cmdline").write_text("BOOT_IMAGE=/vmlinuz ro iommu=pt\n")
     passthrough = check_npu(tmp_path, tmp_path)
     assert passthrough is not None and "not bound" in passthrough.current

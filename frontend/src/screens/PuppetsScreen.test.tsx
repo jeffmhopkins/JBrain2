@@ -1145,9 +1145,9 @@ describe("PuppetsScreen editing a painted puppet", () => {
     expect([...voice.querySelectorAll("option")].map((o) => o.textContent)).toEqual([
       "Michael · American M",
       "Heart · American F",
-      "Ryan · English · GPU",
+      "Ryan · English",
       "George · British M",
-      "My voice · GPU",
+      "My voice",
     ]);
     fireEvent.change(voice, { target: { value: "kokoro-af_heart" } });
     await waitFor(() => expect(update).toHaveBeenCalledWith(CLAY.id, { voice: "kokoro-af_heart" }));

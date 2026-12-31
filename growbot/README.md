@@ -573,7 +573,7 @@ It speaks in its own voice the same way (`growbot_personas.voice`, migrations 02
 `""` is the box's default): `growbot-box.js` keeps it in `__gbBoxVoice` from the state read and
 every poll, and both speech paths (the page's fish lane and the `speechSynthesis` stand-in) send
 it, ahead of any voice the phone kept, so a new pick is the next line's voice. The voice may be
-Kokoro's, a Qwen3 speaker (`qwen3-ryan`, `qwen3-npu-…` on the NPU), one of the owner's cloned
+Kokoro's, a Qwen3 speaker (`qwen3-ryan`; a `qwen3-npu-…` saved while the NPU was offered speaks on the GPU), one of the owner's cloned
 or designed voices (`qwen3-clone-<uuid>`), or `read-aloud` (migration 0443): the api answers the
 phone's poll with read-aloud's voice (`brain_answer_voice`) and its effects (`voice_fx`: speed,
 pitch, chorus, robot), read each time, so a change in Settings → Voice is the next line. The

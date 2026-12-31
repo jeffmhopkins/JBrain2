@@ -257,10 +257,11 @@ def tts_voices() -> list[str]:
 
 # --- Qwen3-TTS: the opt-in engine in the `gufo-tts` service ----------------------------------
 # Qwen3-TTS 12Hz 1.7B CustomVoice on Gufo's speech server, behind llama-swap in its own service
-# (deploy/gufo-tts), installed from Settings → Models. Voice ids are "qwen3-<speaker>" on the GPU
-# and "qwen3-npu-<speaker>" on the XDNA NPU (llama-swap's `qwen3-tts-npu` entry), so the owner can
-# hear both from the same picker. Our text cleanup runs first, as for Kokoro; KOKORO_LEXICON's
-# phonemes do not apply, since Qwen3-TTS takes text. A failed render speaks with Kokoro's default
+# (deploy/gufo-tts), installed from Settings → Models. Voice ids are "qwen3-<speaker>", on the GPU.
+# A "qwen3-npu-<speaker>" id was the XDNA NPU's while it was offered; the NPU needs the IOMMU on,
+# which slows the chat model, so the owner dropped it (2026-12-31). Such an id, saved by a puppet, a
+# persona or read-aloud, is spoken on the GPU, never on the NPU. Our text cleanup runs first, as
+# for Kokoro; KOKORO_LEXICON's phonemes do not apply, since Qwen3-TTS takes text. A failed render speaks with Kokoro's default
 # voice instead, so trying Qwen3 never leaves read-aloud silent.
 QWEN_TTS_URL = os.environ.get("BRAIN_QWEN_TTS_URL", "").strip().rstrip("/")
 QWEN_ID_PREFIX = "qwen3-"
@@ -303,23 +304,20 @@ def _qwen_reachable() -> bool:
 
 
 def qwen_voices() -> list[str]:
-    """The Qwen3-TTS voice ids, GPU then NPU, while the service answers; [] otherwise."""
+    """The Qwen3-TTS voice ids while the service answers; [] otherwise."""
     if not _qwen_reachable():
         return []
-    gpu = [f"{QWEN_ID_PREFIX}{s}" for s in QWEN_SPEAKERS]
-    npu = [f"{QWEN_ID_PREFIX}{QWEN_NPU_INFIX}{s}" for s in QWEN_SPEAKERS]
-    return gpu + npu
+    return [f"{QWEN_ID_PREFIX}{s}" for s in QWEN_SPEAKERS]
 
 
 def _parse_qwen_voice(voice: str) -> tuple[str, str] | None:
-    """("qwen3-tts" or "qwen3-tts-npu", speaker) for a Qwen3 voice id, None for anything else."""
+    """("qwen3-tts", speaker) for a Qwen3 voice id, an old NPU one included; None otherwise."""
     if not voice.startswith(QWEN_ID_PREFIX):
         return None
     name = voice[len(QWEN_ID_PREFIX) :]
-    model = "qwen3-tts"
     if name.startswith(QWEN_NPU_INFIX):
-        name, model = name[len(QWEN_NPU_INFIX) :], "qwen3-tts-npu"
-    return (model, name) if name in QWEN_SPEAKERS else None
+        name = name[len(QWEN_NPU_INFIX) :]
+    return ("qwen3-tts", name) if name in QWEN_SPEAKERS else None
 
 
 def _qwen_wav(
@@ -1251,7 +1249,9 @@ def clone_wav(
     mark = time.monotonic()
     text = _normalize_text(_speakable_text(text))
     _phases()["normalize_ms"] = _ms_since(mark)
-    model = QWEN_CLONE_MODEL + ("-npu" if npu else "")
+    # `npu` is still taken from an older api, and ignored: every clone speaks on the GPU.
+    del npu
+    model = QWEN_CLONE_MODEL
     if QWEN_TTS_URL and stream and not _fx_on(pitch, chorus, robot):
         pcm = _qwen_pcm(text, model, "clone", reference=(reference_audio, reference_text))
         if pcm is not None:

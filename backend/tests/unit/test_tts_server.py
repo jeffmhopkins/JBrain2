@@ -1554,13 +1554,14 @@ def test_qwen_voices_are_listed_only_while_the_service_answers(
     _fake_gufo_tts(kokoro_server, monkeypatch, up=True)
     voices = kokoro_server.tts_voices()
     assert voices[0] == "kokoro-af_heart", "Kokoro stays first, so the default never moves"
-    assert "qwen3-ryan" in voices and "qwen3-npu-ryan" in voices
-    assert len([v for v in voices if v.startswith("qwen3-")]) == 18
+    # The NPU is no longer offered (it needs the IOMMU on, which slows the chat model).
+    assert "qwen3-ryan" in voices and not any(v.startswith("qwen3-npu-") for v in voices)
+    assert len([v for v in voices if v.startswith("qwen3-")]) == 9
 
 
 @pytest.mark.parametrize(
     ("voice", "model", "speaker"),
-    [("qwen3-ryan", "qwen3-tts", "ryan"), ("qwen3-npu-ono_anna", "qwen3-tts-npu", "ono_anna")],
+    [("qwen3-ryan", "qwen3-tts", "ryan"), ("qwen3-npu-ono_anna", "qwen3-tts", "ono_anna")],
 )
 def test_a_qwen_voice_renders_through_gufo_tts_with_the_cleaned_text(
     kokoro_server: types.ModuleType,
@@ -1702,9 +1703,7 @@ def _clone_body(**over: object) -> bytes:
     return json.dumps(body).encode()
 
 
-@pytest.mark.parametrize(
-    ("npu", "model"), [(False, "qwen3-tts-base"), (True, "qwen3-tts-base-npu")]
-)
+@pytest.mark.parametrize(("npu", "model"), [(False, "qwen3-tts-base"), (True, "qwen3-tts-base")])
 def test_a_cloned_voice_renders_on_base_with_its_recording_and_no_speaker(
     kokoro_server: types.ModuleType, monkeypatch: pytest.MonkeyPatch, npu: bool, model: str
 ) -> None:

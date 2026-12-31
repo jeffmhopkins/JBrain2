@@ -477,9 +477,9 @@ CATALOG: tuple[ImageModel, ...] = (
         coload_gb=_QWEN3_TTS_COLOAD_GB,
         steps=0,
         recommended=False,
-        note="A read-aloud voice engine to try beside Kokoro: nine Qwen3 voices, on the GPU or "
-        "the NPU, picked in Settings → Voice. A GPU voice holds about 8 GB beside the chat "
-        "model until 10 idle minutes pass; an NPU voice leaves the GPU alone. Apache-2.0.",
+        note="A read-aloud voice engine to try beside Kokoro: nine Qwen3 voices on the GPU, "
+        "picked in Settings → Voice. A voice holds about 8 GB beside the chat model until 10 "
+        "idle minutes pass. Apache-2.0.",
         backend="gufo-tts",
     ),
     ImageModel(
@@ -494,7 +494,7 @@ CATALOG: tuple[ImageModel, ...] = (
         steps=0,
         recommended=False,
         note="Read-aloud in a voice you clone from a 10 to 30 second recording, added in "
-        "Settings → Voice. On the GPU or the NPU, holding memory like the nine-voice model. "
+        "Settings → Voice. On the GPU, holding memory like the nine-voice model. "
         "Apache-2.0.",
         backend="gufo-tts",
     ),

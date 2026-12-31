@@ -88,7 +88,7 @@ describe("VoiceScreen", () => {
     expect(screen.queryByText(/Use Grandpa storyteller for/)).toBeNull();
   });
 
-  it("a role opens a picker, which reads with the voice picked on the chip in use", async () => {
+  it("a role opens a picker; a voice saved on the NPU, and what replaces it, speak on the GPU", async () => {
     setUp(settings({ brain_answer_voice: GRANDPA.voice_npu }));
     render(<VoiceScreen />);
     fireEvent.click(
@@ -100,10 +100,11 @@ describe("VoiceScreen", () => {
     ).toBeVisible();
     const tts = vi.spyOn(api, "brainTts").mockReturnValue(new Promise(() => {}));
     fireEvent.click(list.getByRole("button", { name: "Hear Ryan" }));
-    expect(tts.mock.calls[0]?.[0]).toBe("qwen3-npu-ryan");
+    expect(tts.mock.calls[0]?.[0]).toBe("qwen3-ryan");
     expect(tts.mock.calls[0]?.[1]).toBe(SAMPLE_TEXT);
+    // The box still lists "qwen3-npu-ryan" here; the NPU is not offered, so Ryan is one pad.
     fireEvent.click(list.getByRole("button", { name: /^Ryan,/ }));
-    expect(update).toHaveBeenCalledWith({ brain_answer_voice: "qwen3-npu-ryan" });
+    expect(update).toHaveBeenCalledWith({ brain_answer_voice: "qwen3-ryan" });
     expect(screen.queryByRole("dialog", { name: "Reading to you" })).toBeNull();
   });
 
@@ -162,8 +163,7 @@ describe("VoiceScreen", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Shape Ryan's sound" }));
     expect(screen.getByText(/Qwen3 voices don't take a speed/)).toBeInTheDocument();
     expect(screen.getByRole("slider", { name: "Speed" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "AI chip" }));
-    expect(update).toHaveBeenCalledWith({ brain_answer_voice: "qwen3-npu-ryan" });
+    expect(screen.queryByRole("button", { name: "AI chip" })).toBeNull();
   });
 
   it("a save the box refuses says so", async () => {

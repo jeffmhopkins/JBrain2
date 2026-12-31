@@ -11,8 +11,9 @@ from the owner's description (tts-stt's `POST /tts/design`), and that sample is 
 a recording. VoiceDesign invents the voice afresh on every render, so read-aloud never speaks
 with it directly; Base copies the one sample the owner kept.
 
-A cloned voice's id is `qwen3-clone-<uuid>` (GPU) or `qwen3-npu-clone-<uuid>` (NPU), beside
-the named Qwen3 voices' `qwen3-<speaker>` and `qwen3-npu-<speaker>`.
+A cloned voice's id is `qwen3-clone-<uuid>`, beside the named Qwen3 voices' `qwen3-<speaker>`.
+`qwen3-npu-clone-<uuid>` and `qwen3-npu-<speaker>` were the NPU's while it was offered; one saved
+then still parses, and tts-stt speaks it on the GPU.
 """
 
 from __future__ import annotations
@@ -34,6 +35,9 @@ from jbrain.db.session import SessionContext, scoped_session
 
 CLONE_PREFIX = "qwen3-clone-"
 CLONE_NPU_PREFIX = "qwen3-npu-clone-"
+# Every NPU voice id, named or cloned. The NPU is no longer offered; tts-stt speaks these on the
+# GPU so a pick saved while it was keeps its voice.
+NPU_PREFIX = "qwen3-npu-"
 UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 _ID = re.compile(rf"^qwen3-(npu-)?clone-({UUID})$")
 

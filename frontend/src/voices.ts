@@ -1,6 +1,8 @@
 // The box's voices (deploy/tts-stt/tts_server.py), named for people: shared by the read-aloud
 // picker in Settings and each GrowBot persona's voice picker. Kokoro's are "kokoro-<voice>";
-// Qwen3-TTS's (the opt-in engine) are "qwen3-<speaker>" on the GPU, "qwen3-npu-<speaker>" on the NPU.
+// Qwen3-TTS's (the opt-in engine) are "qwen3-<speaker>". A "qwen3-npu-<speaker>" id is one saved
+// while the NPU was offered (owner, 2026-12-31: it slowed the chat model); the box speaks it on
+// the GPU.
 // A voice the owner cloned from a recording is "qwen3-clone-<uuid>" / "qwen3-npu-clone-<uuid>",
 // named by the owner: its name comes with the box's voice list (rememberVoiceNames).
 
@@ -78,24 +80,24 @@ export function clonesReady(): boolean {
   return canClone;
 }
 
-/** "qwen3-uncle_fu" -> "Uncle Fu · Chinese · GPU", "qwen3-npu-ryan" -> "Ryan · English · NPU". */
+/** "qwen3-uncle_fu" -> "Uncle Fu · Chinese". A voice saved while the NPU was offered,
+ *  "qwen3-npu-ryan", reads as its GPU twin, which is what speaks it now. */
 function qwenLabel(id: string): string {
   let code = id.slice(QWEN_PREFIX.length);
-  const npu = code.startsWith("npu-");
-  if (npu) code = code.slice("npu-".length);
+  if (code.startsWith("npu-")) code = code.slice("npu-".length);
   const name = code
     .split("_")
     .map((w) => (w ? w.charAt(0).toUpperCase() + w.slice(1) : w))
     .join(" ");
   const native = QWEN_NATIVE[code];
-  return [name || id, native, npu ? "NPU" : "GPU"].filter(Boolean).join(" · ");
+  return [name || id, native].filter(Boolean).join(" · ");
 }
 
 /** "kokoro-af_heart" -> "Heart · American F". An id without the accent prefix (a blend such
  *  as "kokoro-narrator") reads as "Kokoro · Narrator". */
 export function voiceLabel(id: string): string {
   if (isCloneVoice(id)) {
-    return [cloneNames.get(id) ?? "Your voice", isNpuVoice(id) ? "NPU" : "GPU"].join(" · ");
+    return cloneNames.get(id) ?? cloneNames.get(onChip(id, false)) ?? "Your voice";
   }
   if (isQwenVoice(id)) return qwenLabel(id);
   const code = id.startsWith("kokoro-") ? id.slice("kokoro-".length) : id;

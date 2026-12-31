@@ -7,10 +7,11 @@ describe("voiceLabel", () => {
     expect(voiceLabel("kokoro-narrator")).toBe("Kokoro · Narrator");
   });
 
-  it("names a Qwen3 voice by its native language and its device", () => {
-    expect(voiceLabel("qwen3-ryan")).toBe("Ryan · English · GPU");
-    expect(voiceLabel("qwen3-npu-uncle_fu")).toBe("Uncle Fu · Chinese · NPU");
-    expect(voiceLabel("qwen3-ono_anna")).toBe("Ono Anna · Japanese · GPU");
+  it("names a Qwen3 voice by its native language", () => {
+    expect(voiceLabel("qwen3-ryan")).toBe("Ryan · English");
+    // Saved while the NPU was offered: it speaks, and reads, as its GPU twin.
+    expect(voiceLabel("qwen3-npu-uncle_fu")).toBe("Uncle Fu · Chinese");
+    expect(voiceLabel("qwen3-ono_anna")).toBe("Ono Anna · Japanese");
     expect(isQwenVoice("qwen3-npu-sohee")).toBe(true);
     expect(isQwenVoice("kokoro-af_heart")).toBe(false);
   });
@@ -19,14 +20,15 @@ describe("voiceLabel", () => {
 describe("cloned voices", () => {
   const id = "0b7e1f4a-3c2d-4e5f-8a9b-1c2d3e4f5a6b";
 
-  it("are Qwen3 voices named by the owner, on either chip", () => {
+  it("are Qwen3 voices named by the owner", () => {
     expect(isCloneVoice(`qwen3-clone-${id}`)).toBe(true);
     expect(isCloneVoice(`qwen3-npu-clone-${id}`)).toBe(true);
     expect(isCloneVoice("qwen3-ryan")).toBe(false);
     expect(isQwenVoice(`qwen3-clone-${id}`)).toBe(true);
-    expect(voiceLabel(`qwen3-clone-${id}`)).toBe("Your voice · GPU");
-    rememberVoiceNames({ [`qwen3-npu-clone-${id}`]: "Dad" });
-    expect(voiceLabel(`qwen3-npu-clone-${id}`)).toBe("Dad · NPU");
+    expect(voiceLabel(`qwen3-clone-${id}`)).toBe("Your voice");
+    // Named by its GPU id alone, a clone saved on the NPU still takes the same name.
+    rememberVoiceNames({ [`qwen3-clone-${id}`]: "Dad" });
+    expect(voiceLabel(`qwen3-npu-clone-${id}`)).toBe("Dad");
   });
 
   it("move between the chips and leave a Kokoro voice alone", () => {

@@ -276,9 +276,9 @@ def check_npu(sys_path: Path = Path("/sys"), proc: Path = Path("/proc")) -> Host
     elif _iommu_off(proc):
         current, remedy = (
             f"{device.name}: the IOMMU is off (amd_iommu=off), which amdxdna will not run without",
-            "Trade-off: the IOMMU off makes the chat model's prompt processing about 5-12% "
-            "faster. To use the NPU, replace amd_iommu=off with iommu=pt in /etc/default/grub, "
-            "run update-grub and reboot; strix-halo-host-setup.sh sets it off again if re-run.",
+            "Nothing to do: the IOMMU off makes the chat model's prompt processing about 5-12% "
+            "faster, and nothing on the box uses the NPU (its voices were dropped for that "
+            "speed, owner 2026-12-31).",
         )
     elif driver is None and not loaded:
         current, remedy = (
@@ -305,9 +305,9 @@ def check_npu(sys_path: Path = Path("/sys"), proc: Path = Path("/proc")) -> Host
         expected="amdxdna bound, /dev/accel/accel0",
         ok=ok,
         impact=(
-            "The NPU voices (Qwen3 on the XDNA NPU) can run."
+            "The XDNA NPU is ready, though nothing on the box uses it now."
             if ok
-            else "The NPU voices cannot run; read-aloud speaks them with Kokoro instead."
+            else "None: no voice runs on the NPU now; one saved on it speaks on the GPU."
         ),
         remedy=remedy,
         needs_host=not ok,

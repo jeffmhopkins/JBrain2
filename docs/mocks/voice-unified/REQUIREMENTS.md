@@ -16,7 +16,7 @@ theme by default; light must also work. Use only the tokens in `tokens.css`.
 ### Engines
 - **Kokoro** — built-in box voices (e.g. Heart, Bella, Nicole, Lewis · British M, …), ~20–50 of them.
 - **Qwen3** — higher-quality box voices (e.g. Ryan, Uncle Fu…), plus the owner's own voices.
-  Qwen3 voices can run on **GPU or NPU** (a per-voice "Runs on" choice).
+  Qwen3 voices run on the GPU (the NPU and its "Runs on" choice were dropped, owner 2026-12-31).
   **Qwen3 ignores speed** (it speaks at its own pace); pitch and effects do apply.
 - **Native** — the phone's own speech voice. No effects; speed and pitch map onto the phone voice.
 
