@@ -21,9 +21,11 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import Annotated, Any, cast
 
+import structlog
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from pydantic import BaseModel, Field, StrictBool
 
+from jbrain import voice_sounds
 from jbrain.api.deps import DebugDep, OwnerDep
 from jbrain.audio import voice_clones as vc
 from jbrain.db.session import SessionContext
@@ -97,12 +99,45 @@ class VoicesIn(BaseModel):
     characters: dict[str, dict[str, Any] | None] | None = Field(default=None, max_length=200)
 
 
+_log = structlog.get_logger(__name__)
+
+
 class PartOut(BaseModel):
     who: str
     voice: str
+    # The part's own pitch on top of its voice's own sound (Voice → the deck), and its speed
+    # (the voice's own when the game sets none).
     pitch: float
     speed: float
     text: str
+    chorus: bool = False
+    robot: bool = False
+
+
+async def _sounds(request: Request, ctx: SessionContext) -> dict[str, voice_sounds.VoiceSound]:
+    """Each voice's own sound, or none when the store can't be read: a game still speaks."""
+    store = getattr(request.app.state, "settings_store", None)
+    if store is None:
+        return {}
+    try:
+        return await voice_sounds.voice_sounds(store, ctx)
+    except Exception as exc:  # noqa: BLE001 — the voices plain rather than a silent table
+        _log.warning("rpg.voice_sound_unavailable", error=repr(exc))
+        return {}
+
+
+def _part_out(p: voice.Part, sounds: dict[str, voice_sounds.VoiceSound]) -> PartOut:
+    sound = sounds.get(voice_sounds.sound_key(p.voice), voice_sounds.VoiceSound())
+    top = voice_sounds.PITCH_MAX_ST
+    return PartOut(
+        who=p.who,
+        voice=p.voice,
+        pitch=max(-top, min(top, p.pitch + sound.pitch)),
+        speed=p.speed if p.speed != 1.0 else sound.speed,
+        text=p.text,
+        chorus=sound.chorus,
+        robot=sound.robot,
+    )
 
 
 class LineOut(BaseModel):
@@ -277,19 +312,13 @@ def _routes(r: APIRouter, who: Callable[..., SessionContext], debug: bool) -> No
         lines = made.lines
         if on and lines:
             await _want_voices(request, ctx, row.campaign_id, made, voices, gm_seat, crew, npcs)
+        sounds = await _sounds(request, ctx) if lines else {}
         return ScriptOut(
             available=_can_speak(request),
             on=on,
             next=made.next,
             lines=[
-                LineOut(
-                    at=ln.at,
-                    parts=[
-                        PartOut(who=p.who, voice=p.voice, pitch=p.pitch, speed=p.speed, text=p.text)
-                        for p in ln.parts
-                    ],
-                )
-                for ln in lines
+                LineOut(at=ln.at, parts=[_part_out(p, sounds) for p in ln.parts]) for ln in lines
             ],
         )
 

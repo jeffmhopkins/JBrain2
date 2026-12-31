@@ -890,8 +890,11 @@ async def test_a_puppet_in_a_cloned_voice_speaks_through_the_clone(
 
     wav = _wav(0.5)
 
+    params_sent: list[Any] = []
+
     async def render(base: str, words: str, ref: object, *, npu: bool, params: object) -> Any:
         sent.append((words, npu))
+        params_sent.append(params)
         return httpx.Response(200, content=wav, request=httpx.Request("POST", base))
 
     async def lips(got: bytes, words: str) -> list[dict[str, Any]]:
@@ -900,7 +903,17 @@ async def test_a_puppet_in_a_cloned_voice_speaks_through_the_clone(
 
     monkeypatch.setattr(narration.vc, "render_clone", render)
     monkeypatch.setattr(narration, "_mouth_fetcher", lambda url: lips)
+    from tests.unit.fakes import FakeSettingsStore
+
+    # The voice's own sound comes with it (Voice → the deck), on either chip.
+    sounds = {f"qwen3-clone-{cid}": {"pitch": -3.0, "robot": True}}
+    request = SimpleNamespace(
+        app=SimpleNamespace(
+            state=SimpleNamespace(settings_store=FakeSettingsStore(values={"voice_sounds": sounds}))
+        )
+    )
     say = api.puppet_speaker(
+        request,  # type: ignore[arg-type]
         Settings(brain_tts_url="http://tts"),
         _Clones(),  # type: ignore[arg-type]
         SimpleNamespace(id="owner", kind="user"),  # type: ignore[arg-type]
@@ -909,6 +922,7 @@ async def test_a_puppet_in_a_cloned_voice_speaks_through_the_clone(
     puppet = pp_.Puppet(key="k", name="n", rig="", mouth={}, voice=f"qwen3-npu-clone-{cid}")
     got, seconds, cues = await say(puppet, "Hello there")
     assert got == wav and seconds == pytest.approx(0.5) and cues and sent == [("Hello there", True)]
+    assert params_sent[-1]["pitch"] == "-3.0" and params_sent[-1]["robot"] == "1"
     gone = pp_.Puppet(key="k", name="n", rig="", mouth={}, voice="qwen3-clone-" + "f" * 8 + cid[8:])
     with pytest.raises(narration.NarrationError, match="gone"):
         await say(gone, "Hi")
@@ -1083,3 +1097,29 @@ def test_a_blink_painted_over_the_mouth_is_emptied_and_the_rig_still_holds() -> 
     assert mended != bad and _jpeg_uri() not in mended.split('id="eye-l"')[1].split(">")[0]
     # Still a rig: sanitized again it stands, and mending it twice changes nothing.
     assert pp.mend_rig(pp.sanitize_rig(mended)) == pp.sanitize_rig(mended)
+
+
+async def test_a_puppet_s_own_speed_wins_over_its_voice_s_and_a_failed_read_is_plain() -> None:
+    from jbrain.api.puppets import puppet_params
+    from jbrain.video import puppets as pp_
+    from tests.unit.fakes import FakeSettingsStore
+
+    store = FakeSettingsStore(
+        values={"voice_sounds": {"kokoro-af_bella": {"speed": 1.3, "pitch": 2.0}}}
+    )
+    ctx = SimpleNamespace()
+    plain = pp_.Puppet(key="k", name="n", rig="", mouth={}, voice="kokoro-af_bella")
+    assert await puppet_params(store, ctx, plain) == {  # type: ignore[arg-type]
+        "voice": "kokoro-af_bella",
+        "speed": "1.3",
+        "pitch": "2.0",
+    }
+    quick = pp_.Puppet(key="k", name="n", rig="", mouth={}, voice="kokoro-af_bella", speed=1.6)
+    assert (await puppet_params(store, ctx, quick))["speed"] == "1.6"  # type: ignore[arg-type]
+
+    class _Broken(FakeSettingsStore):
+        async def get(self, ctx: object, key: str, default: object = None) -> object:
+            raise RuntimeError("db down")
+
+    assert await puppet_params(_Broken(), ctx, plain) == {"voice": "kokoro-af_bella"}  # type: ignore[arg-type]
+    assert await puppet_params(None, ctx, plain) == {"voice": "kokoro-af_bella"}  # type: ignore[arg-type]

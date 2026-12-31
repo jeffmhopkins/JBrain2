@@ -47,6 +47,7 @@ import {
   where,
   words,
 } from "../growbot";
+import { loadVoiceSounds, soundOf } from "../voiceSounds";
 import { BOX_DEFAULT_VOICE, voiceLabel } from "../voices";
 import { Dialog } from "./Dialog";
 import { GrowbotCheckpoints } from "./GrowbotCheckpoints";
@@ -701,9 +702,14 @@ export function GrowbotPersonaPage({
     const line = `Hi, I'm ${p.name}. This is how I sound when I talk to you.`;
     const ra = voice === READ_ALOUD ? readAloud : null;
     // Read-aloud picked before Settings has loaded plays the box default, not "read-aloud".
+    const own = voice && voice !== READ_ALOUD ? voice : BOX_DEFAULT_VOICE;
+    // A voice of its own speaks with that voice's sound, as the creature will say it.
     const said = ra
       ? api.brainTts(ra.voice, line, undefined, ra.speed, undefined, ra)
-      : api.brainTts(voice && voice !== READ_ALOUD ? voice : BOX_DEFAULT_VOICE, line);
+      : loadVoiceSounds().then((sounds) => {
+          const fx = soundOf(sounds, own);
+          return api.brainTts(own, line, undefined, fx.speed, undefined, fx);
+        });
     said.then(
       (blob) => {
         if (closed.current) return;

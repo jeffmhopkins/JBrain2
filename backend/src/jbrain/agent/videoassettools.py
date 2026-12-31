@@ -523,7 +523,11 @@ def build_video_asset_handlers(
             narrator = await settings_store.video_narrator_voice(ctx.session)
             if not narrator:
                 return owner
-            sound = await voice_sounds.sound_of(settings_store, ctx.session, narrator)
+            try:
+                sound = await voice_sounds.sound_of(settings_store, ctx.session, narrator)
+            except Exception as exc:  # noqa: BLE001 — the narrator plain, not a failed narration
+                log.warning("video.narrator_sound_unavailable", error=repr(exc))
+                sound = voice_sounds.VoiceSound()
             return Voice(params={"voice": narrator, **sound.params()}, lexicon=owner.lexicon)
         puppet = puppets.builtins().get(voice_of)
         if puppet is None and puppets.is_saved_id(voice_of):
@@ -531,9 +535,10 @@ def build_video_asset_handlers(
             puppet = stored.puppet if stored is not None else None
         if puppet is None:
             raise _Refused(f"{puppets.unknown_puppet(voice_of)} Nothing was gathered.")
-        params = {"voice": puppet.voice}
-        if puppet.speed != 1.0:
-            params["speed"] = str(puppet.speed)
+        # The puppet's voice with that voice's own sound, as the Puppets screen speaks it.
+        from jbrain.api.puppets import puppet_params  # noqa: PLC0415
+
+        params = await puppet_params(settings_store, ctx.session, puppet)
         return Voice(params=params, lexicon=owner.lexicon)
 
     async def _track(source: _Source, ctx: ToolContext, *, number: int = 1) -> dict:

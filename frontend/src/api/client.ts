@@ -8341,6 +8341,9 @@ export interface RpgVoicePart {
   pitch: number;
   speed: number;
   text: string;
+  /** The voice's own effects (Voice → the deck); absent from an older box. */
+  chorus?: boolean;
+  robot?: boolean;
 }
 
 /** The lines from a transcript index on, as parts to read aloud one after another. */

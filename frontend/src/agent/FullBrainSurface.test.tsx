@@ -4731,7 +4731,9 @@ describe("FullBrainSurface", () => {
 
   it("sets a chat's retention in Settings, forever by default, and puts it back on a refusal", async () => {
     // The server's copy: a reload after a save reads back what was stored.
-    let row = session({ id: "s1", title: "Plan", last_active_at: "2026-12-01T12:00:00Z" });
+    // Active yesterday, so 30 days on is always ahead: a fixed date made this a time bomb.
+    const yesterday = new Date(Date.now() - 86_400_000).toISOString();
+    let row = session({ id: "s1", title: "Plan", last_active_at: yesterday });
     const setSessionPolicy = vi.fn(async (_id: string, p: SessionPolicy) => {
       row = { ...row, ...p };
     });

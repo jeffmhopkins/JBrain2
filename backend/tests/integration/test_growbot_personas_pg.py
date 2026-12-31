@@ -1280,3 +1280,41 @@ async def test_a_persona_can_follow_the_read_aloud_voice(
     gone = "0b7c2f4e-1a2b-4c3d-8e9f-0a1b2c3d4e5f"
     nobody = c.put(f"/api/debug/growbot/personas/{gone}/voice", json={"voice": ""})
     assert nobody.status_code == 404
+
+
+class _WithSounds(_ReadAloud):
+    """Read-aloud plus each voice's own sound (Voice → the deck)."""
+
+    def __init__(self, sounds: dict[str, Any]) -> None:
+        super().__init__("kokoro-bm_lewis")
+        self.sounds = sounds
+
+    async def get(self, ctx: SessionContext, key: str, default: Any = None) -> Any:
+        return self.sounds if key == "voice_sounds" else default
+
+    async def brain_read_aloud_engine(self, ctx: SessionContext) -> str:
+        return "piper"
+
+
+async def test_a_persona_in_a_voice_of_its_own_speaks_with_that_voices_sound(
+    maker: async_sessionmaker,
+) -> None:
+    _, sprout, _ = await _world(maker)
+    c = _client(maker)
+    c.app.state.session_maker = maker  # type: ignore[attr-defined]
+    c.app.state.settings_store = _WithSounds(  # type: ignore[attr-defined]
+        {"qwen3-ryan": {"pitch": 3.0, "chorus": True}}
+    )
+    who = {"persona": sprout, "phone": PHONE_A}
+    assert c.patch(f"/api/growbot/personas/{sprout}", json={"voice": "qwen3-npu-ryan"}).is_success
+    state = c.post("/internal/growbot/soul/state", json=who).json()
+    assert state["voice"] == "qwen3-npu-ryan"
+    # One voice on either chip, one sound.
+    assert state["voice_fx"] == {"pitch": 3.0, "chorus": True}
+    # A voice with no sound of its own speaks plain.
+    assert c.patch(f"/api/growbot/personas/{sprout}", json={"voice": "kokoro-af_heart"}).is_success
+    assert c.post("/internal/growbot/soul/state", json=who).json()["voice_fx"] == {}
+    # A store that can't be read leaves the voice plain, never silent.
+    c.app.state.settings_store = _ReadAloud("kokoro-bm_lewis")  # type: ignore[attr-defined]
+    state = c.post("/internal/growbot/soul/state", json=who).json()
+    assert state["voice"] == "kokoro-af_heart" and state["voice_fx"] == {}

@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError, type RpgVoices, type RpgVoicesIn, api } from "../api/client";
 import { Sheet } from "../components/Sheet";
 import { PlayIcon } from "../components/icons";
+import { loadVoiceSounds, soundOf } from "../voiceSounds";
 import { voiceLabel } from "../voices";
 import { MakeVoice } from "./MakeVoice";
 import { errorText } from "./bits";
@@ -26,10 +27,19 @@ export function voiceGender(id: string): Gender | null {
   return m[1] === "f" ? "female" : "male";
 }
 
-/** Says `text` on the box; resolves once it has played, or at once when it can't. */
+/** Says `text` on the box as the table will: the game's pitch on top of the voice's own sound,
+ *  the voice's speed where the game sets none. Resolves once it has played, or at once when it
+ *  can't. */
 export function sample(voice: string, text: string, pitch: number, speed = 1): Promise<void> {
-  return api
-    .brainTts(voice, text, undefined, speed, undefined, { pitch })
+  return loadVoiceSounds()
+    .then((sounds) => {
+      const own = soundOf(sounds, voice);
+      return api.brainTts(voice, text, undefined, speed !== 1 ? speed : own.speed, undefined, {
+        pitch: Math.max(-12, Math.min(12, pitch + own.pitch)),
+        chorus: own.chorus,
+        robot: own.robot,
+      });
+    })
     .then(
       (blob) =>
         new Promise<void>((resolve) => {

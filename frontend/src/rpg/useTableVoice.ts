@@ -100,6 +100,8 @@ export function useTableVoice(id: number, lines: number, lastGm: number): TableV
       clip.blob = Promise.race([
         api.brainTts(p.voice, p.text, clip.first ? undefined : 0, p.speed, undefined, {
           pitch: p.pitch,
+          chorus: p.chorus ?? false,
+          robot: p.robot ?? false,
         }),
         deadline,
       ]).finally(() => clearTimeout(timer));
