@@ -147,8 +147,8 @@ def test_put_settings_round_trips_brain_read_aloud_and_pushes_flag(
     client: tuple[TestClient, FakeSettingsStore],
 ) -> None:
     c, store = client
-    # The PUT also fire-and-forget pushes the flag to the wall so the voice panel shows/
-    # hides on the toggle without a chat turn; capture those pushes.
+    # The retired global switch is stored for an older client but never reaches the wall: the
+    # wall's flag is each chat's own (migration 0441).
     pushes: list[tuple[str, bool]] = []
     c.app.state.brain_flag_emit = lambda kind, on: pushes.append((kind, on))  # type: ignore[attr-defined]
 
@@ -157,11 +157,11 @@ def test_put_settings_round_trips_brain_read_aloud_and_pushes_flag(
     assert resp.json()["brain_read_aloud"] is True
     assert store.values["brain_read_aloud"] is True
     assert c.get("/api/settings").json()["brain_read_aloud"] is True
-    assert pushes == [("read_aloud", True)]
+    assert pushes == []
 
     off = c.put("/api/settings", json={"brain_read_aloud": False})
     assert off.json()["brain_read_aloud"] is False
-    assert pushes == [("read_aloud", True), ("read_aloud", False)]
+    assert pushes == []
 
 
 def test_put_settings_rejects_non_bool_brain_read_aloud(
