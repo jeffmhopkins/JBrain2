@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import json
 import re
+import wave
 from dataclasses import replace
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -787,3 +791,120 @@ async def test_a_dropped_watcher_s_feed_ends_without_an_end_so_the_screen_reconn
         await job.heard(ReasoningChunk("x"))
     kinds = [_json.loads(raw.decode().removeprefix("data: "))["type"] async for raw in feed]
     assert kinds == ["thinking"] * api.LIVE_BACKLOG and job.watchers == []
+
+
+# ------------------------------------------------------------------ Qwen3 voices
+
+
+@pytest.mark.parametrize(
+    ("voice", "ok"),
+    [
+        ("kokoro-am_michael", True),
+        ("kokoro-nobody", False),
+        ("qwen3-ryan", True),
+        ("qwen3-npu-uncle_fu", True),
+        ("qwen3-clone-0b9c2d4e-1111-4222-8333-444455556666", True),
+        ("qwen3-npu-clone-0b9c2d4e-1111-4222-8333-444455556666", True),
+        ("qwen3-clone-nope", False),
+        ("qwen3-Ryan", False),
+        ("elevenlabs-x", False),
+        ("qwen3-ryan\n", False),
+    ],
+)
+def test_a_puppet_can_take_kokoro_and_qwen3_voices(voice: str, ok: bool) -> None:
+    from jbrain.video import puppets as pp_
+
+    assert pp_.voice_ok(voice) is ok
+    # A stored or drawn puppet keeps a voice it can take, and falls back from one it can't.
+    kept = pp_.checked_fields({"name": "x", "voice": voice})["voice"]
+    assert kept == (voice if ok else pp_.DEFAULT_VOICE)
+
+
+async def test_the_voice_picker_lists_the_read_aloud_voices_or_kokoros_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from fastapi import HTTPException
+
+    from jbrain.api import puppets as api
+    from jbrain.video import puppets as pp_
+
+    clone = "qwen3-clone-0b9c2d4e-1111-4222-8333-444455556666"
+
+    async def roster(*_a: object) -> dict[str, object]:
+        return {
+            "voices": ["kokoro-af_heart", "qwen3-ryan", clone, "piper-x", 7],
+            "names": {clone: "Dad", "gone": "x"},
+        }
+
+    monkeypatch.setattr(api, "voice_roster", roster)
+    got = await api._voices(None, None, None, None)  # type: ignore[arg-type]
+    assert got == {"voices": ["kokoro-af_heart", "qwen3-ryan", clone], "names": {clone: "Dad"}}
+
+    async def down(*_a: object) -> dict[str, object]:
+        raise HTTPException(status_code=503)
+
+    monkeypatch.setattr(api, "voice_roster", down)
+    got = await api._voices(None, None, None, None)  # type: ignore[arg-type]
+    assert got == {"voices": list(pp_.VOICES), "names": {}}
+
+
+async def test_a_puppet_in_a_cloned_voice_speaks_through_the_clone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import httpx
+
+    from jbrain.api import puppets as api
+    from jbrain.config import Settings
+    from jbrain.video import narration
+    from jbrain.video import puppets as pp_
+
+    cid = "0b9c2d4e-1111-4222-8333-444455556666"
+    sent: list[tuple[str, bool]] = []
+
+    class _Clones:
+        async def reference_for(self, _ctx: object, voice: str) -> tuple[bytes, str] | None:
+            return (b"ref", "words") if voice.endswith(cid) else None
+
+    wav = _wav(0.5)
+
+    async def render(base: str, words: str, ref: object, *, npu: bool, params: object) -> Any:
+        sent.append((words, npu))
+        return httpx.Response(200, content=wav, request=httpx.Request("POST", base))
+
+    async def lips(got: bytes, words: str) -> list[dict[str, Any]]:
+        assert got == wav
+        return [{"start": 0.0, "end": 0.5, "value": "B"}]
+
+    monkeypatch.setattr(narration.vc, "render_clone", render)
+    monkeypatch.setattr(narration, "_mouth_fetcher", lambda url: lips)
+    say = api.puppet_speaker(
+        Settings(brain_tts_url="http://tts"),
+        _Clones(),  # type: ignore[arg-type]
+        SimpleNamespace(id="owner", kind="user"),  # type: ignore[arg-type]
+    )
+    assert say is not None
+    puppet = pp_.Puppet(key="k", name="n", rig="", mouth={}, voice=f"qwen3-npu-clone-{cid}")
+    got, seconds, cues = await say(puppet, "Hello there")
+    assert got == wav and seconds == pytest.approx(0.5) and cues and sent == [("Hello there", True)]
+    gone = pp_.Puppet(key="k", name="n", rig="", mouth={}, voice="qwen3-clone-" + "f" * 8 + cid[8:])
+    with pytest.raises(narration.NarrationError, match="gone"):
+        await say(gone, "Hi")
+
+
+def _wav(seconds: float) -> bytes:
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16000)
+        w.writeframes(b"\x00\x00" * int(16000 * seconds))
+    return out.getvalue()
+
+
+async def test_a_narration_in_a_voice_that_is_gone_says_so() -> None:
+    from jbrain.api.panel_agent import Voice
+    from jbrain.video import narration
+
+    gone = Voice(params={"voice": "qwen3-clone-0b9c2d4e-1111-4222-8333-444455556666"}, lexicon={})
+    with pytest.raises(narration.NarrationError, match="gone"):
+        await narration.synthesize(["Hi."], voice=gone, tts_url="http://tts")

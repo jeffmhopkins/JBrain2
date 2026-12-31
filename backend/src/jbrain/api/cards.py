@@ -27,6 +27,7 @@ from jbrain.api import jshare as jshare_api
 from jbrain.api.deps import PrincipalDep, SettingsDep, owner_only
 from jbrain.api.notes import BlobStoreDep, JobQueueDep, SessionMakerDep, ctx_for
 from jbrain.api.panel_agent import owner_voice
+from jbrain.audio.voice_clones import VoiceCloneRepo
 from jbrain.blob_refs import free_unreferenced
 from jbrain.cards.catalog import Match, finish_of
 from jbrain.cards.graded import GradedPrices, OutOfCredits
@@ -1064,7 +1065,11 @@ async def reread_card(
 
 
 def reel_speaker(
-    request: Request, settings: SettingsDep, principal: PrincipalDep, blobs: BlobStoreDep
+    request: Request,
+    settings: SettingsDep,
+    principal: PrincipalDep,
+    blobs: BlobStoreDep,
+    maker: SessionMakerDep,
 ) -> Speak | None:
     """The reel's voice: the owner's read-aloud voice on the box's TTS, or None when the box
     has none (the reel is made silent). A dependency, so a test swaps in a fake voice."""
@@ -1075,7 +1080,10 @@ def reel_speaker(
 
     async def speak(lines: list[str]) -> list[dict[str, Any]]:
         voice = await owner_voice(store, ctx)
-        clips = await speech.synthesize(lines, voice=voice, tts_url=settings.brain_tts_url)
+        reference = await VoiceCloneRepo(maker).reference_for(ctx, voice.params.get("voice", ""))
+        clips = await speech.synthesize(
+            lines, voice=voice, tts_url=settings.brain_tts_url, reference=reference
+        )
         return [
             {"sha256": await blobs.put(c.wav), "text": c.text, "duration_s": c.duration_s}
             for c in clips

@@ -174,6 +174,22 @@ VOICES: tuple[str, ...] = tuple(
         "bf_isabella", "bf_alice", "bf_lily", "bm_george", "bm_fable", "bm_daniel", "bm_lewis",
     )
 )  # fmt: skip
+# Qwen3's speakers ("qwen3-ryan", on the NPU "qwen3-npu-ryan") and the owner's cloned or
+# designed voices ("qwen3-clone-<uuid>"): a puppet's mouth follows Rhubarb, which reads any
+# voice's audio (owner, 2026-12-31: "Puppet voices need to be able to use the Qwen voices"). The
+# speech service speaks an unknown Qwen3 speaker in Kokoro's default voice, never silence.
+QWEN_VOICE = re.compile(
+    r"^qwen3-(npu-)?([a-z_]{1,40}|clone-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$"
+)
+DEFAULT_VOICE = "kokoro-am_michael"
+
+
+def voice_ok(voice: str) -> bool:
+    """Whether a puppet can speak in `voice`: the Kokoro roster, or a Qwen3 voice."""
+    # fullmatch: `$` alone lets a trailing newline through, which the table's check refuses.
+    return voice in VOICES or QWEN_VOICE.fullmatch(voice) is not None
+
+
 SPEED_RANGE = (0.7, 1.4)
 NAME_MAX = 40
 _MOUTH_DEFAULTS = {"line": "#3e2718", "fill": "#4a1616", "tongue": "#c9605a"}
@@ -212,14 +228,14 @@ def checked_fields(raw: dict[str, Any]) -> dict[str, Any]:
         motion_in = {}
     motion = {k: _clamp(motion_in.get(k), 0.0, 1.0, 0.5) for k in ("bob", "blink", "brow")}
     voice = raw.get("voice")
-    if isinstance(voice, str) and not voice.startswith("kokoro-"):
+    if isinstance(voice, str) and not voice.startswith(("kokoro-", "qwen3-")):
         voice = f"kokoro-{voice}"
     name = plain(raw.get("name") or "")[:NAME_MAX] or "New puppet"
     return {
         "name": name,
         "mouth": mouth,
         "motion": motion,
-        "voice": voice if voice in VOICES else "kokoro-am_michael",
+        "voice": voice if isinstance(voice, str) and voice_ok(voice) else DEFAULT_VOICE,
         "speed": _clamp(raw.get("speed"), *SPEED_RANGE, 1.0),
     }
 

@@ -9078,6 +9078,8 @@ export type PuppetLook = "drawing" | "picture" | "felt" | "cartoon";
 export interface PuppetList {
   puppets: Puppet[];
   voices: string[];
+  /** The owner's cloned or designed voices' names, by voice id. */
+  names?: Record<string, string>;
 }
 
 /** One piece of a drawing's live feed (GET /api/puppets/jobs/{id}/live). */

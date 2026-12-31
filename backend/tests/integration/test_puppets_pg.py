@@ -195,6 +195,7 @@ async def test_the_puppets_api_end_to_end(
     database_url: str,  # noqa: F811
     maker: async_sessionmaker,  # noqa: F811
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     key = await service.rotate_owner_key(SqlAuthRepo(maker))
     app = create_app(
@@ -290,6 +291,31 @@ async def test_the_puppets_api_end_to_end(
         assert "kokoro-bm_george" in voices
         stray = client.patch(f"/api/puppets/{draft['id']}", json={"voice": "kokoro-nobody"})
         assert stray.status_code == 422
+        # A Qwen3 speaker or one of the owner's own voices the box lists is kept too, past the
+        # table's check; one it doesn't list (a model gone, a clone not the owner's) is not.
+        mine = "qwen3-npu-clone-" + str(uuid.uuid4())
+
+        async def roster(*_a: object) -> dict[str, Any]:
+            return {"voices": [*pp.VOICES, "qwen3-ryan", "qwen3-npu-ryan", mine], "names": {}}
+
+        monkeypatch.setattr(puppets_api, "voice_roster", roster)
+        assert "qwen3-ryan" in client.get("/api/puppets").json()["voices"]
+        unlisted = client.patch(f"/api/puppets/{draft['id']}", json={"voice": "qwen3-dylan"})
+        assert unlisted.status_code == 422
+        for qwen in ("qwen3-ryan", "qwen3-npu-ryan", mine):
+            took = client.patch(f"/api/puppets/{draft['id']}", json={"voice": qwen})
+            assert took.status_code == 200 and took.json()["voice"] == qwen
+            assert client.get(f"/api/puppets/{draft['id']}").json()["voice"] == qwen
+        for bad in ("qwen3-Ryan!", "qwen3-clone-nope", "elevenlabs-x"):
+            assert (
+                client.patch(f"/api/puppets/{draft['id']}", json={"voice": bad}).status_code == 422
+            )
+        assert (
+            client.patch(f"/api/puppets/{draft['id']}", json={"voice": "kokoro-af_sky"}).json()[
+                "voice"
+            ]
+            == "kokoro-af_sky"
+        )
 
         spoken = client.post(f"/api/puppets/{draft['id']}/say", json={"text": " Hello  there "})
         assert spoken.status_code == 200

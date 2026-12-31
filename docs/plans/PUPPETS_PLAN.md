@@ -1,6 +1,6 @@
 # Talking puppets — build plan
 
-> **Status:** In progress · **Last verified:** 2026-12-30 (picture mode is clay with painted mouth shapes, cut out by a model) · **Waves:** P0✅ P1✅ P2🟡 P3✅ P4🟡
+> **Status:** In progress · **Last verified:** 2026-12-31 (picture mode is clay with painted mouth shapes, cut out by a model) · **Waves:** P0✅ P1✅ P2🟡 P3✅ P4🟡
 
 The owner wants a character that speaks the owner's narration in the videos Jerv makes, and asked
 for a puppet look over a lifelike talking head (2026-12-29: "a puppet might be the best
@@ -113,8 +113,9 @@ through the LLM adapter as one call with a dedicated prompt file. The prompt car
 rig contract, Tom's and Scout's SVG as worked examples, and a note that the examples show
 the format, not a style to copy. The answer is sanitized and checked for the rig's
 required parts. The other fields are untrusted too: the voice must be one of the box's Kokoro
-voices, speed and motion are clamped to their ranges, and the name is escaped wherever it
-lands in a page. One failure is retried once with the checker's message, and a second
+voices (the owner may later give it a Qwen3 speaker or one of their own cloned or designed
+voices, which speak from the clone's recording, also in a video's narration), speed and
+motion are clamped to their ranges, and the name is escaped wherever it lands in a page. One failure is retried once with the checker's message, and a second
 failure tells the owner what went wrong.
 
 A generated puppet is saved at once as a draft row on the server; **Keep** marks it kept, and

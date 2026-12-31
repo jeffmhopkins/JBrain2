@@ -48,6 +48,7 @@ from jbrain.agent.chat_images import (
 from jbrain.agent.contracts import ViewPayload
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.agent.narrationjobs import NarrationJob, NarrationJobs, where
+from jbrain.audio.voice_clones import VoiceCloneRepo
 from jbrain.db.session import scoped_session
 from jbrain.media import INPUT_PROTOCOLS, probe_duration_s, run_media_proc
 from jbrain.music import levels
@@ -447,7 +448,7 @@ def build_video_asset_handlers(
             if lines:
                 if ctx.emit_progress is not None:
                     ctx.emit_progress(0, 0, None, f"Speaking {len(lines)} narration line(s)")
-                said = _add_lines(manifest, await _speak(lines, voice))
+                said = _add_lines(manifest, await _speak(lines, voice, ctx))
             else:
                 said = len(manifest["narration"])
         except _Refused as exc:
@@ -482,7 +483,7 @@ def build_video_asset_handlers(
                 job.spoken += 1
 
             try:
-                clips = await _speak(lines, voice, on_line=landed)
+                clips = await _speak(lines, voice, ctx, on_line=landed)
             except _Refused as exc:
                 return str(exc)
             said = _add_lines(manifest, clips)
@@ -553,8 +554,18 @@ def build_video_asset_handlers(
         return entry
 
     async def _speak(
-        lines: list[str], voice: Voice | None, *, on_line: Callable[[], None] | None = None
+        lines: list[str],
+        voice: Voice | None,
+        ctx: ToolContext,
+        *,
+        on_line: Callable[[], None] | None = None,
     ) -> list[dict[str, Any]]:
+        # The owner's own voice (cloned or designed) speaks from its recording.
+        reference = (
+            await VoiceCloneRepo(maker).reference_for(ctx.session, voice.params.get("voice", ""))
+            if voice is not None
+            else None
+        )
         try:
             clips = await narration.synthesize(
                 lines,
@@ -563,6 +574,7 @@ def build_video_asset_handlers(
                 fetch=tts_fetch,
                 on_line=on_line,
                 mouth=mouth_fetch,
+                reference=reference,
             )
         except narration.NarrationError as exc:
             raise _Refused(f"{exc} {_WITHOUT_NARRATION}") from None

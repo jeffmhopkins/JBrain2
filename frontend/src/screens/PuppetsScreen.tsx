@@ -40,7 +40,7 @@ import {
   mouthsOf,
   readPhoto,
 } from "../puppets/rig";
-import { voiceLabel } from "../voices";
+import { rememberVoiceNames, voiceLabel } from "../voices";
 import "./puppets.css";
 
 const POLL_MS = 1500;
@@ -89,11 +89,11 @@ const LOOKS: [PuppetLook, string, string][] = [
   ["cartoon", "Cartoon", "painted 2D"],
 ];
 
-/** The voices a puppet can take. Qwen's are left out for now: the puppet's mouth follows
- *  Kokoro's timings. The puppet's own voice stays listed whatever it is. */
+/** The voices a puppet can take: Kokoro's, Qwen3's and the owner's own, as the box lists them
+ *  (its mouth follows Rhubarb, which reads any voice). The puppet's own voice stays listed
+ *  whatever it is. */
 function voicesFor(all: string[], own: string): string[] {
-  const list = all.filter((v) => !v.startsWith("qwen"));
-  return list.includes(own) ? list : [own, ...list];
+  return all.includes(own) ? all : [own, ...all];
 }
 
 /** One ask of the box, kept so Try again asks it again exactly. */
@@ -205,6 +205,8 @@ export function PuppetsScreen() {
         const kept = list.puppets.filter((p) => p.kept);
         setSaved(kept);
         setDrafts(list.puppets.filter((p) => !p.kept));
+        // The owner's own voices are named by the box, as Settings' picker names them.
+        if (list.names) rememberVoiceNames(list.names);
         setVoices(list.voices);
         setCurrent((c) => c ?? kept[0] ?? null);
       },
