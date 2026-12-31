@@ -287,10 +287,13 @@ PHOTO = (
 # "all of its hair": tried on five faces on the box, that grew a full head of dark hair on both
 # bald men and thickened thin gray hair (owner, 2026-12-31: "ended up getting a lot more
 # hair"), and spelling out "as short or as thin as in the photo" grew hair and a beard too.
+# From the shoulders up: a close-up selfie asked only for the head came back in clay as a
+# sculpted head on a stand (owner, 2026-12-31: "Claymation heads often get no shoulders?"),
+# and named shoulders gave it a body on two cropped faces on the box.
 PHOTO_FRAMING = (
-    "Show one character with the whole head in view, and a little space"
-    " above the head, centered, facing straight at the viewer, eyes open, mouth closed and"
-    " relaxed. Paint the plain gray border as a plain uncluttered background."
+    "Show one character from the shoulders up, the whole head and the shoulders in view, a"
+    " little space above the head, centered, facing straight at the viewer, eyes open, mouth"
+    " closed and relaxed. Paint the plain gray border as a plain uncluttered background."
 )
 # Who a photo shows, read before it is painted when the owner gave no words: tried on the box,
 # a young woman with a buzz cut came out a young man in cartoon and comic alike, and "It is a

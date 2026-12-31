@@ -1000,6 +1000,11 @@ def test_a_photo_prompt_names_nothing_the_photo_may_lack() -> None:
     assert not words & {"beard", "mustache", "facial", "glasses", "hat", "hats"}
 
 
+def test_a_photo_is_asked_for_its_shoulders_too() -> None:
+    # Asked only for the head, a close-up selfie came back in clay as a head on a stand.
+    assert "shoulders up" in pp.PHOTO_FRAMING
+
+
 def test_a_close_up_selfie_is_set_whole_with_room_around_it() -> None:
     # A portrait selfie, the shape that came back with its head and beard cut square.
     with Image.open(
