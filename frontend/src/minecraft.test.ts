@@ -81,6 +81,14 @@ describe("confirms", () => {
     );
   });
 
+  it("the bot, listed as a player, is no one a stop puts out", () => {
+    const bot = confirmContext(
+      mcStatus(mcServer({ players: [{ name: "JB-Bot", xuid: "", joined_at: 0, bot: true }] })),
+      mcVersion(),
+    );
+    expect(bot.online).toEqual([]);
+  });
+
   it("one player reads in the singular", () => {
     const one = confirmContext(
       mcStatus(mcServer({ players: [{ name: "Steve42", xuid: "1", joined_at: 0 }] })),

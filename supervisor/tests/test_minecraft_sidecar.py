@@ -1372,6 +1372,27 @@ def test_positions_are_kept_only_after_a_real_move() -> None:
     assert rig.sample_positions() == 0
 
 
+def test_a_server_start_forgets_the_bots_body(tmp_path: Path) -> None:
+    # A simulated player never outlives its server: no phantom JB-Bot after a restart.
+    b = bds.Bds(tmp_path)
+    s = b.bot.issue("spawn")
+    b.bot.offer(json.dumps({"ev": "bot", "id": s, "status": "done", "entity": "-77"}))
+    assert b.bot.entity == "-77"
+    b._record("[x INFO] Server started.")
+    assert b.bot.entity is None
+    rig = _world_rig(running=True)
+    rig.bds.state = "running"
+    rig.bds.command = lambda c, **_k: []  # type: ignore[attr-defined]
+    t = rig.bot.issue("spawn")
+    rig.bot.offer(json.dumps({"ev": "bot", "id": t, "status": "done", "entity": "-9"}))
+    rig.sample_positions()
+    assert [p["name"] for p in rig._bot_player()] == [server.BOT_PLAYER]
+    rig.bot.lost("the server restarted")
+    rig.sample_positions()
+    assert rig._bot_player() == []
+    assert [k for k, *_ in rig.bds.noted] == ["join", "leave"]
+
+
 def test_the_pack_reports_deaths_and_respawns_as_events(tmp_path: Path) -> None:
     b = bds.Bds(tmp_path)
     b.world = "slot2"

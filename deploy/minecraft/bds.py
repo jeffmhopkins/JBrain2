@@ -252,6 +252,9 @@ class Bds:
             elif _STARTED.fullmatch(text):
                 self.state = "running"
                 self._event("server_start", "", "")
+                # A simulated player never outlives its server: the body on record is
+                # gone, and listing it would show a bot that isn't there.
+                self.bot.lost("the server restarted")
             elif not self.version and (m := _VERSION.match(text)):
                 self.version = m.group(1)
             elif m := _CONNECTED.match(text):

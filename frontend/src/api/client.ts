@@ -1266,6 +1266,8 @@ export interface MinecraftOnlinePlayer {
   name: string;
   xuid: string;
   joined_at: number;
+  /** The bot's own body: listed like a player, but no one a stop or a load puts out. */
+  bot?: boolean;
 }
 
 export interface MinecraftServer {

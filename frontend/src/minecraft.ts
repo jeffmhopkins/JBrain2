@@ -241,7 +241,7 @@ export function confirmContext(
   const server = status?.server ?? null;
   const update = server?.update;
   return {
-    online: (server?.players ?? []).map((p) => p.name),
+    online: (server?.players ?? []).filter((p) => !p.bot).map((p) => p.name),
     running: server?.version ?? version?.running ?? null,
     latest: version?.latest ?? null,
     restartUpdates:

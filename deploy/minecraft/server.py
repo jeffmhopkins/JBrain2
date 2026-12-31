@@ -1646,9 +1646,10 @@ class Rig:
     def _bot_player(self) -> list[dict[str, Any]]:
         """The bot as a player for /status, marked `bot` so a check for who is
         playing (a world swap, an update) can pass it over."""
-        if self._bot_joined is None:
+        joined = self._bot_joined
+        if joined is None:
             return []
-        return [{"name": BOT_PLAYER, "xuid": "", "joined_at": self._bot_joined, "bot": True}]
+        return [{"name": BOT_PLAYER, "xuid": "", "joined_at": joined, "bot": True}]
 
     def note_bot(self) -> None:
         """A join or leave for the bot's body as it comes and goes: a simulated
