@@ -3234,6 +3234,14 @@ def test_the_bot_is_found_by_its_entity_id_beside_a_uuid() -> None:
     assert server.parse_querytarget(reply, only="-176093659134")["x"] == -30.7
     assert server.parse_querytarget(reply, skip=frozenset({"-176093659134"})) is None
     assert server.parse_querytarget(reply, only="-5") is None
+    both = [
+        "[x INFO] Target data: [",
+        '{"dimension":0,"id":-5,"position":{"x":1,"y":64,"z":1},"uniqueId":"aa-1"},',
+        '{"dimension":0,"id":-176093659134,"position":{"x":9,"y":64,"z":9},"uniqueId":"bb-2"}',
+        "]",
+    ]
+    assert server.parse_querytarget(both, only="-176093659134")["x"] == 9.0
+    assert server.parse_querytarget(both, skip=frozenset({"-176093659134"}))["x"] == 1.0
 
 
 def test_the_bot_is_a_player_on_the_map_and_in_the_sessions() -> None:

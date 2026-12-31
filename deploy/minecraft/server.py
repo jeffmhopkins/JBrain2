@@ -3211,8 +3211,8 @@ def parse_querytarget(
     """`querytarget` answers with a JSON list that BDS 1.26 pretty-prints over many
     console lines, the first tagged: `[… INFO] Target data: [` … `]`. Only the first
     line carries the log prefix, so the reply is re-joined and decoded from there.
-    An entry whose unique id is in `skip` (the bot's body) is passed over; with `only`,
-    every entry but the one with that id is."""
+    An entry whose `id` or `uniqueId` is in `skip` (the bot's body) is passed over;
+    with `only`, every entry but the one with that id is."""
     text = "\n".join(lines)
     at = text.find("Target data:")
     body = text[at + len("Target data:") :] if at >= 0 else text[max(text.find("[{"), 0) :]
