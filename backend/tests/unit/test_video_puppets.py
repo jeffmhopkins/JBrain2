@@ -934,6 +934,7 @@ async def test_a_narration_in_a_voice_that_is_gone_says_so() -> None:
         ('{"description": "a grin \\ud83d', "a grin "),
         ('{"description": "a grin \\ud83d\\ude', "a grin "),
         ('{"description": "lone \\ude00 half', "lone \ufffd half"),
+        ('{"description": "a \\u-123 b', "a \ufffd b"),
         # The router's second ask starts over in the same feed: the last answer is read.
         ('{"description": "first try {"description": "second', "second"),
     ],

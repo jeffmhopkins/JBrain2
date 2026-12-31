@@ -497,15 +497,16 @@ def partial_description(raw: str) -> str:
     return "".join(out)
 
 
+_HEX = frozenset("0123456789abcdefABCDEF")
+
+
 def _hex4(raw: str, at: int) -> int | None:
     """The four hex digits of a `\\u` escape at `at`; None while they aren't all written."""
     digits = raw[at : at + 4]
     if len(digits) < 4:
         return None
-    try:
-        return int(digits, 16)
-    except ValueError:
-        return 0xFFFD
+    # int() would also take a sign, a space or an underscore, and chr() refuses what it gives.
+    return int(digits, 16) if all(c in _HEX for c in digits) else 0xFFFD
 
 
 def _jobs(request: Request) -> dict[str, DrawJob]:

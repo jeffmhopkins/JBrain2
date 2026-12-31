@@ -66,6 +66,8 @@ def description_from(raw: str) -> str:
     text = got.get("description") if isinstance(got, dict) else None
     if not isinstance(text, str):
         return ""
+    # JSON decodes a lone half of an emoji, which no UTF-8 answer or feed can then carry.
+    text = text.encode("utf-8", "replace").decode()
     return " ".join(text.split()).strip().strip("\"'“”")[:DESCRIPTION_MAX]
 
 

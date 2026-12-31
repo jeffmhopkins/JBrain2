@@ -77,6 +77,7 @@ export function VoiceMaker({
   const [jobId, setJobId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const alive = useRef(true);
+  const running = useRef(false);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -102,6 +103,9 @@ export function VoiceMaker({
   }, [puppet.id]);
 
   async function run(kind: "describe" | "voice", resumed?: PuppetJob) {
+    // One run at a time: a tap while a resumed job is still being looked up waits it out.
+    if (running.current) return;
+    running.current = true;
     setBusy(kind);
     setError(null);
     setSteps("");
@@ -143,6 +147,7 @@ export function VoiceMaker({
     } catch (err) {
       if (alive.current) setError(errorText(err, "The box didn't answer."));
     } finally {
+      running.current = false;
       if (alive.current) {
         setBusy("");
         setJobId(null);
