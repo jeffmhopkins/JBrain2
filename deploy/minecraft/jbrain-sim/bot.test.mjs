@@ -1356,6 +1356,38 @@ test("with a sword the bot fights a creeper, and the creeper reflex leaves that 
   assert.ok(!of(null).some((l) => l.reflex === "flee"));
 });
 
+test("a creeper close by with a sword in the pack: hit, backed off from, and killed", () => {
+  const bot = spawn();
+  bot.inventory.setItem(0, new ItemStack("minecraft:stone_sword", 1));
+  const c = sim.overworld.spawnMob("minecraft:creeper", { x: 2, y: 64, z: 0 });
+  loops(1);
+  assert.ok(of(null).some((l) => l.reflex === "strike"));
+  assert.equal(bot.attacks, 1);
+  // Backed off after the hit, not straight in again.
+  const after = bot.attacks;
+  loops(1);
+  assert.equal(bot.attacks, after);
+  for (let i = 0; i < 40 && !c.dead; i++) {
+    c.loc = { x: bot.location.x + 2, y: 64, z: bot.location.z };
+    loops(1);
+  }
+  assert.equal(c.dead, true);
+  loops(1);
+  assert.ok(!of(null).some((l) => l.reflex === "flee"));
+  const end = of(null).find((l) => l.reflex === "strike" && l.result);
+  assert.deepEqual([end.result, end.outcome], ["done", "killed"]);
+});
+
+test("a creeper close by with a sword but hurt: fled, not fought", () => {
+  const bot = spawn();
+  bot.inventory.setItem(0, new ItemStack("minecraft:stone_sword", 1));
+  bot.getComponent("minecraft:health").currentValue = 10;
+  sim.overworld.spawnMob("minecraft:creeper", { x: 2, y: 64, z: 0 });
+  loops(1);
+  assert.ok(of(null).some((l) => l.reflex === "flee"));
+  assert.ok(!of(null).some((l) => l.reflex === "strike"));
+});
+
 test("follow stays within 3 blocks of a real player, and ends when they leave", () => {
   const bot = spawn();
   bot.auto = true;
