@@ -1,0 +1,281 @@
+/* The Voice card (docs/mocks/voice-studio/voice-a-one-page.html). */
+.vo {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 24px;
+}
+.vo-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  box-shadow: var(--shadow-card);
+  color: var(--text);
+}
+.vo-lab {
+  font-size: var(--fs-micro);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-weight: 600;
+  color: var(--text-3);
+}
+.vo-sub {
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+}
+.vo-hero {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.vo-who {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.vo-who-t {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.vo-big {
+  font-size: var(--fs-title);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vo-avatar {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex: none;
+  font-size: var(--fs-title);
+  font-weight: 600;
+}
+.vo-avatar.sm {
+  width: 40px;
+  height: 40px;
+  font-size: var(--fs-body);
+}
+.vo-avatar.steel {
+  background: var(--steel-tint);
+  color: var(--steel-text);
+}
+.vo-avatar.violet {
+  background: var(--violet-tint);
+  color: var(--violet-text);
+}
+.vo-playbig {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--steel-tint);
+  color: var(--steel-text);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex: none;
+}
+.vo-playbig.on {
+  background: var(--steel);
+  color: var(--bg);
+}
+.vo-playbig:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.vo-wave {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 28px;
+  overflow: hidden;
+}
+.vo-wave i {
+  display: block;
+  width: 3px;
+  flex: none;
+  border-radius: 2px;
+  background: var(--steel);
+  opacity: 0.8;
+}
+.vo-wave.off i {
+  background: var(--text-3);
+}
+.vo-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  font-size: var(--fs-body);
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+}
+.vo-switch-row:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.vo-sec {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 4px 0;
+  min-height: 32px;
+}
+.vo-link {
+  background: none;
+  border: 0;
+  color: var(--steel-text);
+  font: inherit;
+  font-size: var(--fs-secondary);
+  cursor: pointer;
+  min-height: 44px;
+  padding: 0 4px;
+}
+.vo-empty {
+  padding: 0 4px;
+}
+.vo-rail {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+  margin: 0 -16px;
+  padding-left: 16px;
+  padding-right: 16px;
+  scroll-padding: 0 16px;
+}
+.vo-rail::-webkit-scrollbar {
+  display: none;
+}
+.vo-vcard {
+  width: 132px;
+  flex: none;
+  position: relative;
+}
+.vo-vcard.on {
+  border-color: var(--steel);
+}
+.vo-vcard-use {
+  width: 100%;
+  background: none;
+  border: 0;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  border-radius: inherit;
+}
+.vo-vcard-name {
+  font-size: var(--fs-note);
+  font-weight: 500;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vo-vcard.on .vo-vcard-name {
+  color: var(--steel-text);
+  font-weight: 600;
+}
+.vo-chip {
+  display: inline-flex;
+  border-radius: var(--r-pill);
+  padding: 3px 9px;
+  font-size: var(--fs-micro);
+  font-weight: 500;
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+.vo-chip.violet {
+  background: var(--violet-tint);
+  color: var(--violet-text);
+}
+.vo-pbtn {
+  position: absolute;
+  top: 10px;
+  right: 8px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--surface-2);
+  color: var(--text-2);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.vo-pbtn.on {
+  background: var(--steel-tint);
+  color: var(--steel-text);
+}
+.vo-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+.vo-tile {
+  padding: 14px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  font: inherit;
+  font-size: var(--fs-secondary);
+  cursor: pointer;
+  min-height: 84px;
+  justify-content: center;
+}
+.vo-tile.amber svg {
+  color: var(--warn-text);
+}
+.vo-tile.violet svg {
+  color: var(--violet-text);
+}
+.vo-tile.steel svg {
+  color: var(--steel-text);
+}
+.vo-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  padding: 8px 14px;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  width: 100%;
+}
+.vo-row svg {
+  color: var(--text-2);
+  flex: none;
+}
+.vo-row-t {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.vo-row-v {
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+  white-space: nowrap;
+}

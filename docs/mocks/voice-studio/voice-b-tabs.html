@@ -1,0 +1,47 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Voice B · Three tabs</title>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="../voice-cloning/vc.css"><link rel="stylesheet" href="vs.css"></head><body>
+<p class="dir">Voice B · Three tabs: Listen, Voices, Make</p>
+<p class="dirsub">The Voice card splits into three tabs so each one does one job. <b>Listen</b> is what's reading now plus the switch and the sound controls laid open (no sheet). <b>Voices</b> is a two-column gallery of every voice with a filter (All, Mine, Built in); tap to use, ⋯ to rename or delete. <b>Make</b> is a full page for a new voice, Describe first, with Record and Upload one tap away. Try each tab.</p>
+<div class="frames">
+  <div><p class="cap"><b>Listen</b></p><div class="phone" data-theme="dark" data-mock data-tab="listen"></div></div>
+  <div><p class="cap"><b>Voices</b></p><div class="phone" data-theme="dark" data-mock data-tab="voices"></div></div>
+  <div><p class="cap"><b>Make</b> · light</p><div class="phone" data-theme="light" data-mock data-tab="make"></div></div>
+</div>
+<script src="../voice-cloning/vc.js"></script><script src="vs.js"></script>
+<script>
+const slider = (lab, val, pct, lo, hi) => `<div class="slider"><div class="row"><span class="grow">${lab}</span><span class="mono dim">${val}</span></div><div class="track"><i style="width:${pct}%"></i><b style="left:${pct}%"></b></div><div class="ends"><span>${lo}</span><span>${hi}</span></div></div>`;
+VC.boot('Voice', (api, body) => {
+  const { icon, phone } = api, { VOICES, S, initials, kindChip } = VS;
+  const tab = phone._tab || (phone._tab = phone.dataset.tab);
+  if (!phone.querySelector('.tabs')) { const t = document.createElement('div'); t.className = 'tabs'; phone.querySelector('.topbar').after(t); }
+  const tabs = phone.querySelector('.tabs');
+  tabs.innerHTML = ['listen', 'voices', 'make'].map((k) => `<button class="${tab === k ? 'on' : ''}" data-tab="${k}">${k[0].toUpperCase() + k.slice(1)}</button>`).join('');
+  tabs.querySelectorAll('button').forEach((b) => (b.onclick = () => { phone._tab = b.dataset.tab; api.redraw(); }));
+  const f = phone._filter || 'All';
+  if (tab === 'listen') body.innerHTML = `${VS.hero(api)}
+    <div class="card cardpad">${slider('Speed', S.speed.toFixed(2) + '×', 55, 'Slower', 'Faster')}${slider('Pitch', S.pitch + ' st', 33, 'Lower', 'Higher')}</div>
+    <div class="card cardpad"><span class="lab">Runs on</span><div class="seg"><button class="on">Graphics chip</button><button>AI chip</button></div><span class="xs dim3">Graphics chip starts talking in about a tenth of a second.</span></div>
+    <div class="card"><div class="lrow"><span class="grow">Engine</span><span class="v">Qwen3</span>${icon('chev')}</div><div class="lrow"><span class="grow">Read alarms and reminders aloud</span><span class="swhit"><span class="sw on"></span></span></div></div>`;
+  if (tab === 'voices') {
+    const list = VOICES.filter((v) => f === 'All' || (f === 'Mine' ? v.kind !== 'built-in' : v.kind === 'built-in'));
+    body.innerHTML = `<div class="chips">${['All', 'Mine', 'Built in'].map((k) => `<button class="${f === k ? 'on' : ''}" data-f="${k}">${k}</button>`).join('')}</div>
+      <div class="grid2">${list.map((v) => `<div class="card gcard ${S.cur === v.id ? 'cur' : ''}" data-use="${v.id}">${S.cur === v.id ? `<span class="chip pill-on badge">${icon('check')}In use</span>` : ''}<div class="avatar ${v.av}">${initials(v.name)}</div><div><div class="ell">${v.name}</div><div class="xs dim ell">${v.note}</div></div><div class="row"><button class="pbtn" data-play="${v.id}">${icon('play')}</button><span class="grow"></span><button class="ibtn" data-voice="${v.id}" aria-label="More">${icon('dots')}</button></div></div>`).join('')}
+      <div class="card gcard" style="align-items:center;justify-content:center;border-style:dashed" data-goto="make">${icon('plus')}<span class="sm dim">New voice</span></div></div>`;
+    body.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => { phone._filter = b.dataset.f; api.redraw(); }));
+  }
+  if (tab === 'make') {
+    body.innerHTML = `<div class="q">Who should read to you?</div><div class="sm dim" style="padding:0 4px">Describe a voice in your own words, or let it surprise you. You'll hear a take before you keep it.</div>
+      <textarea class="input" data-desc placeholder="An old man, deep and slow…" style="min-height:120px"></textarea>
+      <div class="row"><button class="btn ghost grow" data-surp>${icon('spark')}Surprise me</button><button class="btn ghost grow" data-exp>${icon('pencil')}Expand</button></div>
+      <button class="btn primary block" data-mk>Make a take</button>
+      <div class="divider"></div><div class="sm dim" style="padding:0 4px">Or copy a real voice</div>
+      <div class="grid2"><div class="card choice" data-add="rec">${icon('mic', 'lg')}<span>Record</span></div><div class="card choice" data-add="up">${icon('upload', 'lg')}<span>Upload</span></div></div>`;
+    const d = body.querySelector('[data-desc]');
+    body.querySelector('[data-surp]').onclick = () => (d.value = 'A retired sea captain in his seventies, deep and weathered, speaking slowly with a dry chuckle.');
+    body.querySelector('[data-exp]').onclick = () => d.value && (d.value += ', in his late seventies, low and warm, a little rough, slow and kind.');
+    body.querySelector('[data-mk]').onclick = () => VS.describeSheet(api, d.value || 'An old man, deep and slow.', 1);
+  }
+  body.querySelectorAll('[data-goto]').forEach((b) => (b.onclick = () => { phone._tab = b.dataset.goto; api.redraw(); }));
+  VS.wireCommon(api, body);
+});
+</script></body></html>

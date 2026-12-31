@@ -57,6 +57,7 @@ import {
   ShieldCheckIcon,
   SigmaIcon,
   SmartphoneIcon,
+  SpeakerIcon,
   SproutIcon,
   TargetIcon,
   UserIcon,
@@ -94,6 +95,7 @@ export type LauncherTarget =
   | "cast"
   | "homenet"
   | "puppets"
+  | "voice"
   | "cameras"
   | "drills"
   | "rpg"
@@ -164,6 +166,10 @@ const TILES: Tile[] = [
   // The talking presenters a video can put on screen, and the box that draws new ones from
   // words (docs/plans/PUPPETS_PLAN.md P3), beside Cast: both are what the house's screens show.
   { title: "Puppets", icon: <UserIcon size={24} />, target: "puppets" },
+  // How jerv sounds reading to you, and the voices it can read in: its own door rather than a
+  // category in Server settings (owner, 2026-12-31; docs/mocks/voice-studio), beside Puppets,
+  // the other place voices live.
+  { title: "Voice", icon: <SpeakerIcon size={24} />, target: "voice" },
   // What the house's devices look up and what the box's DNS refused them, TVs above all
   // (docs/archive/HOME_DNS_PLAN.md).
   { title: "Home network", icon: <ShieldCheckIcon size={24} />, target: "homenet" },

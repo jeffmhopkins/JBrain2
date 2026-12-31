@@ -74,6 +74,7 @@ import { type ServerCategory, ServerSettingsScreen } from "./screens/ServerSetti
 import { TalkScreen } from "./screens/TalkScreen";
 import { TasksScreen } from "./screens/TasksScreen";
 import { TURN_FROM_CALL, VitalsScreen } from "./screens/VitalsScreen";
+import { VoiceScreen } from "./screens/VoiceScreen";
 import { WikiLandingScreen } from "./screens/WikiLandingScreen";
 import { WikiScreen } from "./screens/WikiScreen";
 import {
@@ -121,6 +122,7 @@ type Card =
   | "growbot"
   | "cast"
   | "puppets"
+  | "voice"
   | "homenet"
   | "cameras"
   | "drills"
@@ -178,6 +180,7 @@ const SCREEN_TITLES: Record<
   growbot: "GrowBot",
   cast: "Cast",
   puppets: "Puppets",
+  voice: "Voice",
   homenet: "Home network",
   cameras: "Cameras",
   drills: "Drills",
@@ -949,6 +952,7 @@ export function App() {
               {card === "data" && <DataScreen />}
               {card === "cast" && <CastScreen />}
               {card === "puppets" && <PuppetsScreen />}
+              {card === "voice" && <VoiceScreen />}
               {card === "homenet" && (
                 <HomeNetworkScreen
                   onOpenTask={(id) => {

@@ -1,0 +1,32 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Voice C · Player first</title>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="../voice-cloning/vc.css"><link rel="stylesheet" href="vs.css"></head><body>
+<p class="dir">Voice C · Player first, like picking a station</p>
+<p class="dirsub">The card feels like a music player. The current voice fills the top with a big play button and a sample line you can change. Swipe left and right (or tap the arrows) to flip through voices and hear each one, the way you'd flip radio stations; <b>Use this one</b> makes it stick. A round <b>+</b> adds a voice (Describe, Record or Upload in one sheet), and the sliders icon opens How it sounds. Try: the arrows, the play button, +.</p>
+<div class="frames">
+  <div><p class="cap"><b>Dark</b></p><div class="phone" data-theme="dark" data-mock></div></div>
+  <div><p class="cap"><b>Light</b></p><div class="phone" data-theme="light" data-mock></div></div>
+  <div><p class="cap"><b>Adding</b> · the + sheet.</p><div class="phone" data-theme="dark" data-mock data-open="add"></div></div>
+</div>
+<script src="../voice-cloning/vc.js"></script><script src="vs.js"></script>
+<script>
+VC.boot('Voice', (api, body) => {
+  const { icon, phone } = api, { VOICES, S, initials, kindChip, wave } = VS;
+  let i = phone._i ?? VOICES.findIndex((v) => v.id === S.cur); i = (i + VOICES.length) % VOICES.length; phone._i = i;
+  const v = VOICES[i], using = S.cur === v.id;
+  body.innerHTML = `<div class="card hero" style="align-items:center;text-align:center;padding:28px 16px">
+      <div class="row" style="width:100%"><button class="ibtn" data-prev aria-label="Previous">${icon('back')}</button><span class="grow"></span><div class="avatar ${v.av}" style="width:120px;height:120px;font-size:42px">${initials(v.name)}</div><span class="grow"></span><button class="ibtn" data-next aria-label="Next">${icon('chev')}</button></div>
+      <div class="big">${v.name}</div><div class="sm dim">${v.note}</div>${kindChip(v.kind)}
+      ${wave(40, i)}
+      <button class="playbig" style="width:72px;height:72px" data-play="${v.id}">${icon('play')}</button>
+      <div class="xs dim3">${i + 1} of ${VOICES.length} · “Here's what I found in your notes today.”</div>
+      <button class="btn ${using ? 'ghost' : 'primary'} block" data-use="${v.id}">${using ? `${icon('check')}Reading to you now` : 'Use this one'}</button>
+    </div>
+    <div class="row"><div class="card row grow" style="padding:4px 4px 4px 14px"><span class="grow">Read answers aloud</span><span class="swhit" data-toggle><span class="sw ${S.on ? 'on' : ''}"></span></span></div>
+      <button class="playbig" data-sound aria-label="How it sounds" style="background:var(--surface-2);color:var(--text-2)">${icon('wave')}</button>
+      <button class="playbig" data-add="menu" aria-label="Add a voice">${icon('plus')}</button></div>
+    <div class="note">${S.speed}× · pitch ${S.pitch} · ${S.chip}</div>`;
+  body.querySelector('[data-prev]').onclick = () => { phone._i = i - 1; api.redraw(); };
+  body.querySelector('[data-next]').onclick = () => { phone._i = i + 1; api.redraw(); };
+  VS.wireCommon(api, body);
+});
+</script></body></html>
