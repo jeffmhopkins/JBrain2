@@ -2389,6 +2389,26 @@ test("a bed it places is where it respawns, beside the bed where it stood", () =
   assert.equal(bot.spawnPoint.dimension, bot.dimension);
 });
 
+test("a straw bed it places is slept in, and moves neither its home nor its respawn", () => {
+  const bot = spawn();
+  bot.inventory.setItem(0, new ItemStack("minecraft:straw_bed", 1));
+  for (const z of [-1, -2]) sim.overworld.setBlockAt({ x: 0, y: 63, z }, "minecraft:grass_block");
+  world.setDynamicProperty("jb:routine", JSON.stringify({ home: [500, 64, 500], mines: 3 }));
+  protectNone();
+  const before = bot.spawnPoint;
+  send({ op: "place", id: "sb", block: "straw_bed" });
+  loops(3);
+  assert.equal(final("sb").status, "done", JSON.stringify(of("sb")));
+  assert.equal("spawn" in final("sb"), false);
+  assert.deepEqual(JSON.parse(world.getDynamicProperty("jb:routine")).home, [500, 64, 500]);
+  assert.deepEqual(bot.spawnPoint, before);
+  sim.timeOfDay = 18000;
+  send({ op: "sleep", id: "ss" });
+  sim.advance(sim.sleepTicks + 3 * R.LOOP_TICKS);
+  assert.deepEqual([final("ss").outcome, final("ss").at], ["slept", final("sb").at]);
+  sim.timeOfDay = 1000;
+});
+
 test("shear walks to the nearest sheep it may shear, shears it and picks up its wool", () => {
   const bot = spawn();
   bot.auto = true;

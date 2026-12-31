@@ -14,6 +14,10 @@ export const NIGHT = 12542;
 export const MORNING = 23460;
 // Home is where the bed is: within this, the bot is home.
 export const HOME_NEAR = 3;
+// Farther than this from its bed at nightfall, with a straw bed in the pack (26.3: one
+// night, breaks on waking, no respawn point), it sleeps where it is rather than walk home
+// through the dark: trial 16 (2026-12-31) died twice walking 300 blocks home.
+export const CAMP_FAR = 32;
 // The home's wall stands this far out from the bed (bot_rules WALL_RADIUS).
 const WALL_RADIUS = 3;
 // Within this of its chest on every axis, the pack can open it (its reach is 4, and a walk
@@ -158,6 +162,8 @@ export const freshState = () => ({
   settle_fails: 0,
   // Set once today's chest for a home without one was tried.
   chest_tried: false,
+  camp_placed: false,
+  camp_tried: false,
   // The time of day a rest at home began (null: not resting), and whether today's rest
   // ran out without healing.
   rest_from: null,
@@ -547,6 +553,15 @@ export const decide = (obs, st, windingDown = false) => {
   }
   const chests = obs.home?.chests;
   const chestWalk = toChest(obs, pos);
+  if (!windingDown && !st.full && now !== "day" && dist(pos, home) > CAMP_FAR) {
+    if (st.camp_placed && !st.camp_tried) return step("sleep", {}, { camp: true });
+    if (inv.straw_bed && !st.camp_tried) {
+      if (now === "dusk") return step("wait", {}, { why: "night falls far from home: it sleeps out here" });
+      return step("place", { block: "straw_bed", at: "ahead" }, { camp: true });
+    }
+    // Its straw bed refused or slept in short: dug in where it is, not the long walk.
+    if (st.camp_tried && st.hole_next && now === "night") return step("hole_up");
+  }
   if (windingDown || now !== "day" || st.full) {
     // A rest dusk cut short is over: the next day's is timed from its own start.
     st.rest_from = null;
@@ -706,6 +721,17 @@ export const learn = (s, answer, st) => {
     if (s.verb === "craft" || status !== "done") st.upgrade_tried = true;
     return;
   }
+  if (s.camp && s.verb === "place" && !outcome.startsWith("interrupted:")) {
+    if (outcome.startsWith("busy with")) {
+      st.pause = true;
+      return;
+    }
+    // Not placed: the night is the walk home, as without one.
+    if (status === "done") st.camp_placed = true;
+    else st.camp_tried = true;
+    return;
+  }
+  if (s.camp && s.verb === "sleep" && status !== "done" && !outcome.startsWith("interrupted:")) st.camp_tried = true;
   if (s.chest && s.verb === "place" && !outcome.startsWith("interrupted:")) {
     if (outcome.startsWith("busy with")) {
       st.pause = true;
@@ -854,6 +880,8 @@ export const learn = (s, answer, st) => {
     st.hole_next = false;
     st.armor_on = false;
     st.torch_on = false;
+    // Back at the home bed: the straw one it left is no use from here.
+    st.camp_placed = false;
     st.recover = Boolean(answer.drops);
     if (st.deaths >= DEATHS_MAX) st.halt = `it died ${st.deaths} times: somewhere safer, or armor and torches first`;
   } else if (s.verb === "deposit") {
@@ -883,6 +911,8 @@ export const learn = (s, answer, st) => {
     st.torch_done = false;
     st.torch_on = false;
     st.chest_tried = false;
+    st.camp_placed = false;
+    st.camp_tried = false;
     st.wall_tried = false;
     st.wall_asked = 0;
     st.gate_tried = false;
@@ -907,6 +937,8 @@ export const learn = (s, answer, st) => {
       st.torch_done = false;
       st.torch_on = false;
       st.chest_tried = false;
+      st.camp_placed = false;
+      st.camp_tried = false;
     st.torch_on = false;
       st.wall_tried = false;
       st.wall_asked = 0;

@@ -1135,6 +1135,15 @@ sleep in a bed at all.
     is; the answer's `hole` says whether the bot is still down, and the routine sends
     `hole_up` before anything else until it's out. A hole it can't dig is a fault, and the
     next night tries the bed first again.
+  - **Built, a night out on a straw bed** (owner, 2026-12-31: "maybe it needs to take a bed
+    with it"): the straw bed from the 26.3 update is in our version (the box handed one
+    over by `give` on 1.26.71). It skips a night, breaks on waking and sets no respawn
+    point, so the bot carries straw beds and keeps its real bed at home. Farther than 32
+    blocks from home as dusk falls, with one in the pack, the routine waits where it is,
+    puts it down ahead at night and sleeps in it (the nearer of its own beds); it never
+    counts as the home, and a death still respawns by the home bed. A straw bed it can't
+    put down sends it home as before; one it couldn't sleep in (a mob about) has it hole
+    up right there.
   - Seventh trial (same day, a fresh home 70 blocks west): the first mine broke 324
     blocks, and with more pickaxes given a second broke 312 more. That second mine began
     near noon and took 7 minutes, so it was still out at night; a creeper cut it short by

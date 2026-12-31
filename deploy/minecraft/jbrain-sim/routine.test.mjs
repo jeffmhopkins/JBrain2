@@ -560,3 +560,36 @@ test("a home without a chest gets the one in the pack, once a day", () => {
   r.learn(r.step("sleep"), { status: "done" }, st);
   assert.equal(st.chest_tried, false);
 });
+
+test("night far from home with a straw bed: slept in where it is, not the walk home", () => {
+  const st = state();
+  const far = { pos: { x: 160.5, y: 64, z: 200.5 }, inv: { stone_pickaxe: 1, straw_bed: 2 } };
+  assert.equal(r.decide(obs({ ...far, time: DUSK }), st).verb, "wait");
+  let s = r.decide(obs({ ...far, time: NIGHT }), st);
+  assert.deepEqual([s.verb, s.args, s.camp], ["place", { block: "straw_bed", at: "ahead" }, true]);
+  r.learn(s, { status: "done" }, st);
+  s = r.decide(obs({ ...far, time: NIGHT }), st);
+  assert.deepEqual([s.verb, s.camp], ["sleep", true]);
+  r.learn(s, { status: "done", outcome: "slept" }, st);
+  assert.deepEqual([st.camp_placed, st.camp_tried], [false, false]);
+  // Close to home, or without one, the night is home as before.
+  assert.equal(r.decide(obs({ time: NIGHT, pos: { x: 120.5, y: 64, z: 200.5 }, inv: { straw_bed: 1 } }), state()).verb, "go_to");
+  assert.equal(r.decide(obs({ time: NIGHT, pos: far.pos }), state()).verb, "go_to");
+});
+
+test("a straw bed refused or a camp night cut short: dug in there, then home the next", () => {
+  const st = state();
+  const far = { pos: { x: 160.5, y: 64, z: 200.5 }, inv: { stone_pickaxe: 1, straw_bed: 1 }, time: NIGHT };
+  let s = r.decide(obs(far), st);
+  r.learn(s, { status: "failed", why: "nothing solid under that spot" }, st);
+  assert.deepEqual([st.camp_tried, st.fails], [true, 0]);
+  assert.equal(r.decide(obs(far), st).verb, "go_to");
+  const st2 = state({ camp_placed: true });
+  s = r.decide(obs(far), st2);
+  r.learn(s, { status: "refused", why: "a hostile mob is within 8 blocks" }, st2);
+  st2.pause = false;
+  assert.equal(r.decide(obs(far), st2).verb, "hole_up");
+  // A death puts it back at the home bed: the straw one is left where it was.
+  r.learn(r.step("respawn"), { status: "done" }, st2);
+  assert.equal(st2.camp_placed, false);
+});

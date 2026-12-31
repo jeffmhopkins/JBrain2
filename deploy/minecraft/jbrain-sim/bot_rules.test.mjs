@@ -818,6 +818,9 @@ test("home is the last bed placed in the dimension, with its chests in reach", (
   ];
   assert.deepEqual(r.homeOf(rec, o), { bed: [5, 64, 5], chests: 2, chest: [9, 65, 9] });
   assert.deepEqual(r.homeOf(rec, "minecraft:nether"), { bed: [1, 64, 1], chests: 0 });
+  // A straw bed slept in out on a night away is never the home: no respawn point.
+  assert.deepEqual(r.homeOf([...rec, [90, 64, 90, o, "minecraft:straw_bed"]], o).bed, [5, 64, 5]);
+  assert.deepEqual([r.isBed("straw_bed"), r.isHomeBed("minecraft:straw_bed"), r.isHomeBed("red_bed")], [true, false, true]);
   // Its own table and furnace a little further out count too, the newest of each.
   const stations = [
     ...rec,
