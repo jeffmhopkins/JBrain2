@@ -1911,6 +1911,7 @@ test("home_wall rings the bed with cobblestone round its inside, then shuts and 
   for (let i = 0; i < 200 && !final("home"); i++) loops(1);
   assert.deepEqual([final("home").status, final("home").outcome], ["done", "at its gate, shut"], JSON.stringify(final("home")));
   assert.ok(bot.location.z > 3, JSON.stringify(bot.location));
+  assert.ok(bot.moves.some((m) => m.x > 4 && m.z < -3) && bot.moves.some((m) => m.x > 4 && m.z > 4), JSON.stringify(bot.moves));
   protectNone();
   send({ op: "home_wall", id: "oo", gate: "open" });
   for (let i = 0; i < 40 && !final("oo"); i++) loops(1);

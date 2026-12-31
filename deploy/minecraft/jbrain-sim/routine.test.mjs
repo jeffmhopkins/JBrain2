@@ -349,8 +349,13 @@ test("shut out of its wall after dark, it goes to the gate and opens it from out
   const night = { tick: 18000 };
   const far = r.decide(obs({ home: shut, time: night, pos: { x: 100.5, y: 64, z: 185.5 } }), st);
   assert.deepEqual([far.verb, far.args.x, far.args.z], ["go_to", 100.5, 200.5]);
-  const near = r.decide(obs({ home: shut, time: night, pos: { x: 100.5, y: 64, z: 205 } }), st);
-  assert.deepEqual([near.verb, near.args], ["home_wall", { gate: "open" }]);
+  // Close by but beside the ring: still a walk, which goes round to the gate.
+  const beside = obs({ home: shut, time: night, pos: { x: 105.5, y: 64, z: 200.5 } });
+  const walk = r.decide(beside, st);
+  assert.equal(walk.verb, "go_to");
+  r.learn(walk, { status: "done", outcome: "at its gate, shut" }, st);
+  const atGate = obs({ home: shut, time: night, pos: { x: 100.5, y: 64, z: 205 } });
+  assert.deepEqual([r.decide(atGate, st).verb, r.decide(atGate, st).args], ["home_wall", { gate: "open" }]);
   // Inside and shut at night, it stays in.
   assert.notEqual(r.decide(obs({ home: shut, time: night, pos: { x: 100.5, y: 64, z: 200.5 } }), st).args?.gate, "open");
 });

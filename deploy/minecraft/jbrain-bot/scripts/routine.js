@@ -134,6 +134,8 @@ export const freshState = () => ({
   wood_tried: [],
   // Set once it put down a crafting table toward a pickaxe today.
   wood_placed: false,
+  // The last walk home ended at its shut gate, outside: it opens it from there.
+  at_gate: false,
   // Armor work under way: it goes on away from the bed, by its table or furnace.
   armor_on: false,
   // The stations it placed this morning: one still not its home's isn't placed again.
@@ -375,9 +377,10 @@ export const decide = (obs, st, windingDown = false) => {
   const shut = obs.home?.wall === "shut";
   const wall = { wall: true };
   // Shut out, any hour (a flee took it past the wall after dark): to the gate, which the
-  // bot's walk home stops at, then opened from outside; in, it is shut again at dusk.
+  // bot's walk home goes round the ring to and stops at, then opened from there; in, it is
+  // shut again at dusk. Only from the gate: the open's own walk is a straight line.
   const outside = pos.x !== undefined && Math.max(Math.abs(pos.x - home[0] - 0.5), Math.abs(pos.z - home[2] - 0.5)) >= WALL_RADIUS;
-  if (shut && outside) return dist(pos, home) > WALL_RADIUS + 4 ? goHome : step("home_wall", { gate: "open" }, wall);
+  if (shut && outside) return st.at_gate ? step("home_wall", { gate: "open" }, wall) : goHome;
   // Out of the home's wall before anything by day, a recover's walk included.
   if (shut && !windingDown && now === "day") return step("home_wall", { gate: "open" }, wall);
   if (st.recover) {
@@ -480,6 +483,7 @@ export const learn = (s, answer, st) => {
   const outcome = String(answer.outcome || answer.why || "");
   const broken = int(answer.broken || 0) || 0;
   st.last_verb = s.verb;
+  st.at_gate = s.verb === "go_to" && outcome === "at its gate, shut";
   st.walks = s.verb === "go_to" ? st.walks + 1 : 0;
   if (st.walks >= WALKS_MAX) {
     st.halt = `it walked ${st.walks} times in a row and did nothing else: ${s.why || JSON.stringify(s.args)}`;
