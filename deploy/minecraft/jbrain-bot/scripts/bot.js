@@ -193,6 +193,7 @@ const worn = (b) => {
 // How often it checks its pack for armor to put on: whatever brought a piece in (a
 // pickup, a craft, a withdraw, a respawn's kit), it is worn within a second.
 const WEAR_EVERY = 20;
+let wornAt = 0;
 
 /** Puts on the best armor it carries, the piece it had on going back into the pack. */
 const wearBest = (b) => {
@@ -2276,7 +2277,12 @@ const loop = () => {
     const tick = system.currentTick;
     followArea(b);
     if (tick - leftAt >= LEFT_EVERY || tick < leftAt) sweepLeftovers();
-    if (tick % WEAR_EVERY === 0) wearBest(b);
+    // By elapsed ticks: the loop runs every LOOP_TICKS from whatever tick the pack loaded
+    // on, so a multiple of WEAR_EVERY might never come round after a reload.
+    if (tick - wornAt >= WEAR_EVERY || tick < wornAt) {
+      wornAt = tick;
+      wearBest(b);
+    }
     keepInventory(b);
     scanStep(b);
     reflexes(b, tick);
