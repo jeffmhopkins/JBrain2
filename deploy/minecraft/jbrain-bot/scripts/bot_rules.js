@@ -919,11 +919,14 @@ export const wallPlan = (bed, idAt, gate) => {
     return y;
   };
   // The ground beside it outside, counted high: the highest full block, over a cave or not.
+  // Over the floor a block counts only on a full block under it: a canopy over open air is
+  // no bank (trial 13's home sits under an oak, leaves from two up over air).
   const outsideTop = (x, z) => {
     let top = by - 3;
-    for (let y = by - 2; y <= by + 2; y++) if (wallSolid(idAt(loc(x, y, z)))) top = y;
-    // Three up counts only on solid ground under it: a leaf or a branch up there is no bank.
-    if (top === by + 2 && wallSolid(idAt(loc(x, by + 3, z)))) top = by + 3;
+    for (let y = by - 2; y <= by + 3; y++) {
+      if (!wallSolid(idAt(loc(x, y, z)))) continue;
+      if (y < by || top === y - 1) top = y;
+    }
     return top;
   };
   // How high a ring column stands: two over the highest ground beside it outside, and
