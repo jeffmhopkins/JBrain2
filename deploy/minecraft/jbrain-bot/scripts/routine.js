@@ -130,16 +130,15 @@ export const freshState = () => ({
   armor_on: false,
   // The stations it placed this morning: one still not its home's isn't placed again.
   armor_placed: [],
-  // The home's wall (bot_rules wallPlan): the bed it stands around ("x,y,z"), or one the
-  // ground there refused; the plain blocks a build asked for; whether today's build was
-  // tried and the chest asked for blocks; whether the gate is shut, and tonight's close
-  // was tried.
-  wall: "",
+  // The home's wall (bot_rules wallPlan). Whether it stands and its gate is shut is the
+  // pack's word (the observation's home.wall), as this state starts again each run. Kept
+  // here: a bed whose ground refused one, the plain blocks a build asked for, whether
+  // today's build (a repair, once it stands) was tried and the chest asked for blocks,
+  // and whether tonight's close was tried.
   wall_refused: "",
   wall_need: 0,
   wall_tried: false,
   wall_asked: false,
-  gate_closed: false,
   gate_tried: false,
   // Set to why when the routine can't go on (the chests are full): it stops.
   halt: "",
@@ -339,10 +338,11 @@ export const decide = (obs, st, windingDown = false) => {
   const now = phase(tick);
   const atHome = dist(pos, home) <= HOME_NEAR;
   const goHome = step("go_to", { x: home[0] + 0.5, y: home[1], z: home[2] + 0.5 });
-  const walled = st.wall === home.join(",");
+  const walled = Boolean(obs.home?.wall);
+  const shut = obs.home?.wall === "shut";
   const wall = { wall: true };
   // Out of the home's wall before anything by day, a recover's walk included.
-  if (st.gate_closed && walled && !windingDown && now === "day") return step("home_wall", { gate: "open" }, wall);
+  if (shut && !windingDown && now === "day") return step("home_wall", { gate: "open" }, wall);
   if (st.recover) {
     // Not out in the dark to where it just died: its things are left.
     if (windingDown || now !== "day") st.recover = false;
@@ -359,17 +359,22 @@ export const decide = (obs, st, windingDown = false) => {
       return step("deposit", { items: "all_but_kit" });
     }
     if (!atHome) return goHome;
-    if (walled && !st.gate_closed && !st.gate_tried && !st.full) return step("home_wall", { gate: "close" }, wall);
+    // Not when its time is up: a run that ends shuts nothing behind it.
+    if (walled && !shut && !st.gate_tried && !st.full && !windingDown) return step("home_wall", { gate: "close" }, wall);
     if (st.full) return step("stop", {}, { why: "the pack is full and the home has no chest" });
     if (windingDown) return step("stop", {}, { why: "the time is up: home, things put away" });
     if (now === "night") return st.hole_next ? step("hole_up") : step("sleep");
     return step("wait", {}, { why: "home for the night; waiting for it to fall" });
   }
-  if (atHome && !walled && st.wall_refused !== home.join(",") && !st.wall_tried) {
-    // The wall before the armor: a home three zombies can't reach the bed of.
+  if (atHome && st.wall_refused !== home.join(",") && !st.wall_tried) {
+    // The wall before the armor: a home three zombies can't reach the bed of. Sent each
+    // morning once it stands, as a repair: a creeper's hole or its own dig is filled.
     const short = st.wall_need - plain(inv);
     if (short <= 0) return step("home_wall", {}, wall);
-    if (chests && !st.wall_asked) return toChest(obs, pos) ?? step("withdraw", { item: "cobblestone", count: Math.min(64, short) }, wall);
+    if (chests && !st.wall_asked) {
+      const walk = toChest(obs, pos);
+      return walk ? { ...walk, ...wall } : step("withdraw", { item: "cobblestone", count: Math.min(64, short) }, wall);
+    }
     st.wall_tried = true;
   }
   if (atHome || st.armor_on) {
@@ -628,24 +633,25 @@ const learnWall = (s, answer, st, status, outcome) => {
   }
   const gate = s.args?.gate;
   if (gate === "open") {
-    if (status === "done" || outcome.startsWith("nothing to open") || outcome.startsWith("no wall")) st.gate_closed = false;
-    else {
+    // The pack's record says shut until it's open: the next observation shows which.
+    if (status !== "done" && !outcome.startsWith("nothing to open") && !outcome.startsWith("no wall")) {
       fail(st, `its gate won't open: ${outcome}`);
       st.pause = true;
     }
     return;
   }
   if (gate === "close") {
-    if (status === "done" || outcome.startsWith("nothing to close")) st.gate_closed = true;
-    else st.gate_tried = true;
+    if (status !== "done") st.gate_tried = true;
     return;
   }
   if (status === "done" || answer.walled) {
-    st.wall = key;
+    // Built or whole: no more till tomorrow's look.
+    st.wall_tried = true;
     st.wall_need = 0;
-    st.gate_closed = false;
   } else if (status === "refused") {
-    st.wall_refused = key;
+    // Only the ground or the home's own blocks rule it out for good.
+    if (answer.lasting) st.wall_refused = key;
+    else st.wall_tried = true;
   } else if (answer.need && !st.wall_asked) {
     st.wall_need = int(answer.need);
   } else {

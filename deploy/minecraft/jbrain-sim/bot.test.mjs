@@ -1822,17 +1822,34 @@ test("home_wall rings the bed with cobblestone round its inside, then shuts and 
   send({ op: "home_wall", id: "c", gate: "close" });
   for (let i = 0; i < 40 && !final("c"); i++) loops(1);
   assert.equal(final("c").status, "done", JSON.stringify(final("c")));
+  send({ op: "observe", id: "obs" });
+  assert.equal(final("obs").obs.home.wall, "shut");
   assert.deepEqual([id(0, 64, 3), id(0, 65, 3)], ["minecraft:cobblestone", "minecraft:cobblestone"]);
   protectNone();
   send({ op: "home_wall", id: "o", gate: "open" });
   for (let i = 0; i < 40 && !final("o"); i++) loops(1);
   assert.equal(final("o").status, "done", JSON.stringify(final("o")));
   assert.deepEqual([id(0, 64, 3), id(0, 65, 3)], ["minecraft:air", "minecraft:air"]);
-  // Only its own plain blocks are ever dug from the gate.
-  sim.overworld.setBlockAt({ x: 0, y: 64, z: 3 }, "minecraft:chest");
+  send({ op: "observe", id: "ob" });
+  assert.equal(final("ob").obs.home.wall, "open");
+  // Only its own blocks are ever dug from the gate: a player's filling it stays put.
+  sim.overworld.setBlockAt({ x: 0, y: 64, z: 3 }, "minecraft:cobblestone");
+  protectNone();
+  send({ op: "home_wall", id: "c2", gate: "close" });
+  assert.match(final("c2").why, /something it didn't put there/);
   protectNone();
   send({ op: "home_wall", id: "o2", gate: "open" });
-  assert.match(final("o2").why, /something other than its own block/);
+  assert.match(final("o2").why, /something it didn't put there/);
+  assert.equal(id(0, 64, 3), "minecraft:cobblestone");
+  // And nothing else goes in its gateway: a table placed from inside it goes aside.
+  sim.overworld.setBlockAt({ x: 0, y: 64, z: 3 }, "minecraft:air");
+  bot.location = { x: 0.5, y: 64, z: 1.5 };
+  bot.view = { x: 0, y: 0, z: 1 };
+  bot.inventory.setItem(7, new ItemStack("minecraft:crafting_table", 1));
+  protectNone();
+  send({ op: "place", id: "p", block: "crafting_table", at: "ahead" });
+  for (let i = 0; i < 5 && !final("p"); i++) loops(1);
+  assert.notDeepEqual(final("p").at, { x: 0, y: 64, z: 2 }, JSON.stringify(final("p")));
 });
 
 // §B2b: a night out of bed in a covered hole.

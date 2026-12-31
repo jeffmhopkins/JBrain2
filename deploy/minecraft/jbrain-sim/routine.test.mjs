@@ -264,35 +264,53 @@ test("a home is walled in before the armor, its gate shut by night and opened by
   s = r.decide(obs({ inv: { stone_pickaxe: 1, dirt: 6, cobblestone: 40 } }), st);
   assert.equal(s.verb, "home_wall");
   r.learn(s, { status: "done", walled: true, blocks: 46, of: 46 }, st);
-  assert.equal(st.wall, "100,64,200");
-  // Off to mine; at dusk home, put away, then the gate shut before the night.
-  assert.equal(r.decide(obs(), st).verb, "go_to");
+  // The pack's word on the wall from here: off to mine, and home at dusk to put away.
+  const walled = { ...HOME, wall: "open" };
+  assert.equal(r.decide(obs({ home: walled }), st).verb, "go_to");
   st.stored_tonight = true;
-  s = r.decide(obs({ time: NIGHT }), st);
+  s = r.decide(obs({ home: walled, time: NIGHT }), st);
   assert.deepEqual([s.verb, s.args], ["home_wall", { gate: "close" }]);
   r.learn(s, { status: "done", gate: "close" }, st);
-  assert.equal(r.decide(obs({ time: NIGHT }), st).verb, "sleep");
+  const shut = { ...HOME, wall: "shut" };
+  assert.equal(r.decide(obs({ home: shut, time: NIGHT }), st).verb, "sleep");
   r.learn(r.step("sleep"), { status: "done" }, st);
-  s = r.decide(obs(), st);
+  s = r.decide(obs({ home: shut }), st);
   assert.deepEqual([s.verb, s.args], ["home_wall", { gate: "open" }]);
   // A gate that won't open is a fault: the bot is shut in.
   r.learn(s, { status: "failed", why: "a gate block wouldn't break" }, st);
   assert.equal(st.fails, 1);
   r.learn(s, { status: "done", gate: "open" }, st);
-  assert.equal(r.decide(obs(), st).verb, "go_to");
+  // Each morning the standing wall is looked over once, then the day goes on.
+  s = r.decide(obs({ home: walled }), st);
+  assert.deepEqual([s.verb, s.args], ["home_wall", {}]);
+  r.learn(s, { status: "failed", why: "nothing to build: the wall stands", walled: true }, st);
+  assert.equal(r.decide(obs({ home: walled }), st).verb, "go_to");
+});
+
+test("a run begun with the gate shut opens it first, and one whose time is up leaves it open", () => {
+  const st = r.freshState();
+  assert.deepEqual(r.decide(obs({ home: { ...HOME, wall: "shut" } }), st).args, { gate: "open" });
+  const ending = state({ stored_tonight: true });
+  assert.equal(r.decide(obs({ home: { ...HOME, wall: "open" }, time: NIGHT }), ending, true).verb, "stop");
 });
 
 test("a wall the ground refuses is never tried again for that bed, and one short of blocks waits a day", () => {
   const st = state({ wall_refused: "" });
-  const s = r.decide(obs(), st);
-  r.learn(s, { status: "refused", why: "the ground drops away" }, st);
-  assert.equal(st.wall_refused, "100,64,200");
+  let s = r.decide(obs(), st);
+  r.learn(s, { status: "refused", why: "the protected points weren't sent for this wall" }, st);
+  assert.equal(st.wall_refused, "");
   assert.equal(r.decide(obs(), st).verb, "go_to");
+  const st2 = state({ wall_refused: "" });
+  s = r.decide(obs(), st2);
+  r.learn(s, { status: "refused", why: "the ground drops away", lasting: true }, st2);
+  assert.equal(st2.wall_refused, "100,64,200");
+  r.learn(r.step("sleep"), { status: "done" }, st2);
+  assert.equal(r.decide(obs(), st2).verb, "go_to");
   const short = state({ wall_refused: "", wall_need: 46, wall_asked: true });
   assert.equal(r.decide(obs(), short).verb, "go_to");
   assert.equal(short.wall_tried, true);
   // A close that fails leaves the night to the bed as before.
-  const night = state({ wall_refused: "", wall: "100,64,200", stored_tonight: true });
+  const night = state({ wall_refused: "", stored_tonight: true });
   r.learn(r.step("home_wall", { gate: "close" }, { wall: true }), { status: "failed", why: "couldn't get to where it builds from" }, night);
-  assert.equal(r.decide(obs({ time: NIGHT }), night).verb, "sleep");
+  assert.equal(r.decide(obs({ home: { ...HOME, wall: "open" }, time: NIGHT }), night).verb, "sleep");
 });

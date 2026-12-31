@@ -654,6 +654,8 @@ _FIELDS: dict[str, Callable[[Any], Any]] = {
     "blocks": _int,
     "of": _int,
     "gate": lambda v: v if v in ("open", "close") else None,
+    # A refusal the ground or the home's own blocks make, which a later try won't change.
+    "lasting": _flag,
     # A plan's answer: the routine's next step, and its progress.
     "step": lambda v: _step(v),
     "tally": _tally,

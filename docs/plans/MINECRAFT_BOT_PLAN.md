@@ -1175,16 +1175,22 @@ sleep in a bed at all.
     within 8 blocks of the bed (`homeOf`), and it walks to each before using it.
     Only the pack's policy does this; the Python fallback doesn't.
   - The home's wall (`home_wall`, after trial 10): a ring of plain blocks three out from
-    the bed (`wallPlan`), two high over the bed's floor, a third where the ring's ground
-    is a block higher and a one-block dip under it filled first, with a gate on the
-    south side. The pack builds it from inside the ring, walking round, and refuses it
-    for ground that drops away, water or lava, a bank at the gate, or anything in the
-    ring that isn't a full block (a flower, a fence). Its record (`jb:bot:wall`) names
-    the gate, and only plain blocks there are ever dug. By day at home, before the armor,
-    the routine sends it; short of blocks, it asks the chest for cobblestone once, then
-    waits for the next morning, and a refusal is final for that bed. At dusk, once things
-    are put away, it shuts the gate from inside; by day the gate opens before anything
+    the bed (`wallPlan`), each column two over the highest ground beside it outside (so
+    nothing walks or jumps over), a one-block dip under it filled first, with a two-high
+    gate on the south side. The pack builds it from inside the ring, walking round, and
+    refuses it for ground that drops away or banks up, water or lava, its own chest,
+    furnace, table or bed in the ring, or anything there that isn't a full block (a
+    flower, a fence). Its record (`jb:bot:wall`) names the gate and whether the bot shut
+    it; only blocks it put there are ever dug, never by a protected point, and nothing
+    else it places goes in the gateway. The observation's `home.wall` (open or shut) is
+    the routine's word on the wall, as the routine's own state starts again each run.
+    Each morning at home, before the armor, the routine sends it once, a repair once it
+    stands; short of blocks, it asks the chest for cobblestone once, and a refusal of the
+    ground's is final for that bed. At dusk, once things are put away, it shuts the gate
+    from inside (not when the run's time is up); by day the gate opens before anything
     else, and a gate that won't open is the one wall fault that counts toward the stop.
+    The inside is open to the sky and unlit, and spiders climb: a torch and a lip are
+    for later.
     It needs the wrapper's update (a new verb), so it can't be tried by a pack push alone.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
