@@ -8,15 +8,15 @@ the Qwen3 speakers ("qwen3-ryan", "qwen3-npu-ryan") and the owner's cloned or de
 
 The column rides `growbot_personas`' owner-only RLS; no new table, so no new isolation test.
 
-Revision ID: 0441
-Revises: 0440
+Revision ID: 0442
+Revises: 0441
 Create Date: 2026-12-31
 """
 
 from alembic import op
 
-revision = "0441"
-down_revision = "0440"
+revision = "0442"
+down_revision = "0441"
 branch_labels = None
 depends_on = None
 

@@ -335,7 +335,7 @@ PWA_HOST_RE = re.compile(r"[a-z0-9-]+(\.[a-z0-9-]+)*")
 KOKORO_VOICE_RE = re.compile(r"kokoro-[a-z0-9_]{1,40}")
 # A Qwen3-TTS speaker ("qwen3-ryan", or "qwen3-npu-ryan" on the NPU), which tts-stt's `/tts`
 # speaks, and one of the owner's cloned or designed voices, which only the api can (it holds
-# the recording): migration 0441's shapes.
+# the recording): migration 0442's shapes.
 QWEN_VOICE_RE = re.compile(r"qwen3-(npu-)?[a-z_]{1,40}")
 CLONE_VOICE_RE = re.compile(r"qwen3-(npu-)?clone-" + UUID_RE.pattern)
 LANG_RE = re.compile(r"[a-z]{2,3}")

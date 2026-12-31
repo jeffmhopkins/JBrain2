@@ -134,7 +134,7 @@ class Pulled:
 PushResult = int | Literal["moved", "newer", "gone"]
 # The faces growbot-face.js draws (migration 0264's CHECK); lantern is the default.
 Face = Literal["lantern", "ostrich", "robot", "ember", "pixel"]
-# A tts-stt voice id (migration 0441's CHECK, and the shapes the sidecar's /api/fish-tts
+# A tts-stt voice id (migration 0442's CHECK, and the shapes the sidecar's /api/fish-tts
 # speaks): Kokoro's, a Qwen3 speaker, or one of the owner's cloned or designed voices; or ""
 # for the box's default voice.
 VOICE_RE: Final = (

@@ -569,7 +569,7 @@ buffer at the context's clock, and on `fishAud` or the box voice's own element
 the element through Web Audio, which a suspended iOS context would mute. The ember face
 (Dave's lens) shows that loudness as its light.
 
-It speaks in its own voice the same way (`growbot_personas.voice`, migrations 0265 and 0441;
+It speaks in its own voice the same way (`growbot_personas.voice`, migrations 0265 and 0442;
 `""` is the box's default): `growbot-box.js` keeps it in `__gbBoxVoice` from the state read and
 every poll, and both speech paths (the page's fish lane and the `speechSynthesis` stand-in) send
 it, ahead of any voice the phone kept, so a new pick is the next line's voice. The voice may be

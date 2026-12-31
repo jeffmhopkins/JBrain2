@@ -1129,7 +1129,7 @@ def _clip_wav(seconds: float = 3.0) -> bytes:
 async def test_a_persona_speaks_in_qwen3_or_the_owners_own_voice(
     maker: async_sessionmaker, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Migration 0441: the persona's voice takes Qwen3's speakers and the owner's own voices. A
+    """Migration 0442: the persona's voice takes Qwen3's speakers and the owner's own voices. A
     line in the owner's voice is rendered here, from the recording only the api holds, and only
     in the voice the persona is set to, for the phone that holds it."""
     _, sprout, _ = await _world(maker)
