@@ -1157,7 +1157,7 @@ async def test_the_facial_hair_is_read_once_in_plain_words(text: str, hair: str)
 )
 async def test_who_a_photo_shows_is_read_in_plain_words(text: str, who: str) -> None:
     vision = _Vision(text)
-    photo = pp.photo_source(_png(Image.new("RGB", (300, 400), (90, 60, 30))))
+    photo = Image.new("RGB", (300, 400), (90, 60, 30))
     assert await pp.who_is(vision, photo, local_only=True) == who  # type: ignore[arg-type]
     call = vision.calls[0]
     assert call["user_text"] == pp.WHO_ASK and call["local_only"] is True
@@ -1165,8 +1165,10 @@ async def test_who_a_photo_shows_is_read_in_plain_words(text: str, who: str) -> 
 
 
 async def test_an_unread_photo_says_nothing_of_who_it_shows() -> None:
-    photo = pp.photo_source(_png(Image.new("RGB", (30, 30))))
+    photo = Image.new("RGB", (30, 30))
     assert await pp.who_is(_Vision(fails=True), photo, local_only=True) == ""  # type: ignore[arg-type]
+    # A drawing has no face picture to read.
+    assert await pp.who_painted(_Vision("{}"), "<svg/>", local_only=True) == ""  # type: ignore[arg-type]
 
 
 async def test_a_photo_without_words_is_painted_as_who_it_shows() -> None:
@@ -1177,6 +1179,11 @@ async def test_a_photo_without_words_is_painted_as_who_it_shows() -> None:
     prompt = render.calls[0][1]["prompt"]
     assert "It is a young woman with a buzz cut. " in prompt and pp.COMIC_STYLE in prompt
     assert vision.calls[0]["user_text"] == pp.WHO_ASK and got.name == "Photo puppet"
+    # She speaks in a woman's voice, where every painting took the default man's.
+    assert got.voice == puppets.WOMANS_VOICE
+    # Read back off the puppet's own face, for a voice made for it later.
+    again = _Vision('{"who": "a young woman with a buzz cut"}')
+    assert await pp.who_painted(again, got.rig, local_only=True) == "a young woman with a buzz cut"  # type: ignore[arg-type]
     # The owner's own words say who it is, and the photo is not read for it.
     render, vision = _Render(), _Vision('{"who": "a man"}')
     await pp.paint(render, vision, "my aunt", say=_quiet, photo=photo)  # type: ignore[arg-type]

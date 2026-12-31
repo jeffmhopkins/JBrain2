@@ -68,6 +68,16 @@ def test_a_clip_gufo_would_refuse_is_refused_at_save(data: bytes, why: str) -> N
         vc.check_wav(data)
 
 
+def test_a_clone_speaks_from_its_clip_leveled_and_an_unreadable_clip_as_it_is() -> None:
+    clip = _wav()
+    assert vc.leveled(clip) != clip
+    body = vc.clone_body("Hi.", (clip, "Hello."), npu=False, params={})
+    assert body["reference_audio"] == _b64(vc.leveled(clip))
+    raw = vc.clone_body("Hi.", (clip, "Hello."), npu=False, params={}, level=False)
+    assert raw["reference_audio"] == _b64(clip)
+    assert vc.leveled(b"RIFFclip") == b"RIFFclip"
+
+
 def test_clone_ids_round_trip_and_nothing_else_parses_as_one() -> None:
     gpu, npu = vc.clone_ids(ID)
     assert (gpu, npu) == (f"qwen3-clone-{ID}", f"qwen3-npu-clone-{ID}")
@@ -346,7 +356,8 @@ def test_streamed_read_aloud_in_a_cloned_voice_relays_the_render_as_it_comes(
     (req,) = seen
     body = json.loads(req.content)
     assert req.url.path == "/tts/clone" and body["stream"] is True and body["npu"] is False
-    assert body["reference_audio"] == _b64(clip)
+    # Read-aloud speaks from the clip leveled; the stored recording itself is left as it was.
+    assert body["reference_audio"] == _b64(vc.leveled(clip))
 
 
 def test_read_aloud_in_a_deleted_clone_is_a_404_and_a_failed_render_a_502(

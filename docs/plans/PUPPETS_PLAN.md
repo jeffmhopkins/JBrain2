@@ -1,6 +1,6 @@
 # Talking puppets — build plan
 
-> **Status:** In progress · **Last verified:** 2026-12-31 (a Comic look; a photo with no words is read for who it shows) · **Waves:** P0✅ P1✅ P2🟡 P3✅ P4🟡
+> **Status:** In progress · **Last verified:** 2026-12-31 (a Comic look; a photo with no words is read for who it shows, and its voice matches) · **Waves:** P0✅ P1✅ P2🟡 P3✅ P4🟡
 
 The owner wants a character that speaks the owner's narration in the videos Jerv makes, and asked
 for a puppet look over a lifelike talking head (2026-12-29: "a puppet might be the best
@@ -195,7 +195,9 @@ plain border with room around it so a close-up keeps its whole head and beard ("
 zoomed in"), asked for the whole head but never for "all of its hair", which grew hair on bald
 heads ("ended up getting a lot more hair"). With no words beside it, the photo is read first
 for who it shows ("a young woman with a buzz cut") and the edit is told: without that, a
-buzz-cut woman came out a man in cartoon and comic alike. A new puppet speaks in a Qwen3 speaker of the kind its Kokoro pick was (a man's or
+buzz-cut woman came out a man in cartoon and comic alike. A painted puppet's first voice is of the kind its words or that read say (a woman's for a
+woman or a girl, where every painting took the default man's), and a voice made for a photo
+puppet with no words is grown from its face read the same way. A new puppet speaks in a Qwen3 speaker of the kind its Kokoro pick was (a man's or
 a woman's) while the box has them, as puppets and narrators lean on the newer engine and
 everyday speech stays on Kokoro (`puppets.qwen_voice`). A puppet's voice is picked
 from the roster (`PATCH voice`), or made for it (owner, 2026-12-31: "an option to

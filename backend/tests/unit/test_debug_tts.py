@@ -260,7 +260,7 @@ def _tone(seconds: float, amp: float) -> bytes:
     return out.getvalue()
 
 
-def test_a_clones_levels_are_numbers_and_a_probe_can_speak_from_a_leveled_clip(rig: Any) -> None:
+def test_a_clones_levels_are_numbers_and_a_probe_speaks_leveled_unless_raw(rig: Any) -> None:
     client, speech, _ = rig
     clip = _tone(6.0, 0.02)
     made = client.post(
@@ -275,11 +275,13 @@ def test_a_clones_levels_are_numbers_and_a_probe_can_speak_from_a_leveled_clip(r
     assert "audio" not in out.text and _b64(clip) not in out.text
     assert client.get("/api/debug/tts/clones/not-a-uuid/levels").status_code == 404
 
-    probe = client.post(
-        "/api/debug/tts/probe",
-        json={"text": "Hi.", "voice": made["voice"], "level_reference": True},
-    )
-    assert probe.status_code == 200, probe.text
-    assert probe.json()["levels"] is not None
-    (call,) = speech.calls
-    assert json.loads(call.content)["reference_audio"] != _b64(clip)
+    for raw in (False, True):
+        probe = client.post(
+            "/api/debug/tts/probe",
+            json={"text": "Hi.", "voice": made["voice"], "raw_reference": raw},
+        )
+        assert probe.status_code == 200, probe.text
+        assert probe.json()["levels"] is not None
+    leveled, as_recorded = (json.loads(c.content)["reference_audio"] for c in speech.calls)
+    assert leveled != _b64(clip)
+    assert as_recorded == _b64(clip)

@@ -30,7 +30,7 @@ from jbrain.config import Settings
 from jbrain.db.session import SessionContext, device_context, scoped_session
 from jbrain.llm import local_catalog
 from jbrain.main import create_app
-from jbrain.video import puppet_gen, puppet_store
+from jbrain.video import puppet_gen, puppet_picture, puppet_store
 from jbrain.video import puppets as pp
 from jbrain.video.puppet_store import PuppetLimit, PuppetRepo
 from tests.conftest import docker_available
@@ -603,6 +603,37 @@ async def test_a_felt_puppet_is_painted_from_a_photo(
         assert "Turning the photo into the puppet" in made["thinking"]
         assert puppet_gen.claim()
         puppet_gen.release()
+        # A voice for it is grown from who its face shows, not from "Photo puppet", and still
+        # after it is renamed.
+        renamed = client.patch(f"/api/puppets/{draft['id']}", json={"name": "Nan"})
+        assert renamed.status_code == 200
+        router = cast(_VisionRouter, app.state.llm_router)
+        router.calls.clear()
+        router.reply = '{"who": "an old woman", "description": "A bright, quick voice."}'
+        asked = client.post(f"/api/puppets/{draft['id']}/voice/describe", json={})
+        described = _wait(client, asked.json()["job_id"])
+        assert described["status"] == "done" and "Looking at who it is" in described["thinking"]
+        read, grown = router.calls[0], router.calls[-1]
+        assert read["user_text"] == puppet_picture.WHO_ASK
+        assert "an old woman" in grown["user_text"] and "Nan" in grown["user_text"]
+        # The owner's own idea is grown from as it is, with no read.
+        router.calls.clear()
+        own = client.post(f"/api/puppets/{draft['id']}/voice/describe", json={"idea": "sly"})
+        assert _wait(client, own.json()["job_id"])["status"] == "done"
+        assert all(c["user_text"] != puppet_picture.WHO_ASK for c in router.calls)
+        # A read that breaks leaves the voice grown from the name.
+        router.calls.clear()
+        real = router.complete
+
+        async def broken(task: str, **kw: Any) -> Any:
+            if kw.get("user_text") == puppet_picture.WHO_ASK:
+                raise RuntimeError("the vision model fell over")
+            return await real(task, **kw)
+
+        router.complete = broken  # type: ignore[method-assign]
+        fell = client.post(f"/api/puppets/{draft['id']}/voice/describe", json={})
+        assert _wait(client, fell.json()["job_id"])["status"] == "done"
+        router.complete = real  # type: ignore[method-assign]
         cartoon = _drawn_job(client, {"mode": "cartoon", "words": "a dog"})
         assert cartoon["status"] == "done" and "mouth-fv" in cartoon["puppet"]["rig"], cartoon
         assert puppet_gen.claim()

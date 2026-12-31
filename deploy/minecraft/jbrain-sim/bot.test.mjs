@@ -1681,6 +1681,17 @@ test("plan answers the routine's next step, learned from the pack's own answers"
   send({ op: "respawn", id: "rs2" });
   send({ op: "plan", id: "p5", fresh: true });
   assert.equal(final("p5").tally.deaths, 0);
+  // All but its home: a bed lost since the last run isn't swapped for an older one far off.
+  const home = JSON.parse(world.getDynamicProperty("jb:routine"));
+  world.setDynamicProperty("jb:routine", JSON.stringify({ ...home, home: [500, 64, 500] }));
+  world.setDynamicProperty("jb:bot:placed", JSON.stringify([[0, 63, 0, "minecraft:overworld", "bed"]]));
+  sim.overworld.setBlockAt({ x: 0, y: 63, z: 0 }, "minecraft:bed");
+  send({ op: "plan", id: "p5h", fresh: true });
+  assert.match(final("p5h").step.why, /its bed at \[500, 64, 500\] is gone/);
+  world.setDynamicProperty("jb:routine", JSON.stringify({ ...home, home: null }));
+  world.setDynamicProperty("jb:bot:placed", undefined);
+  sim.overworld.setBlockAt({ x: 0, y: 63, z: 0 }, "minecraft:air");
+  send({ op: "plan", id: "p5b", fresh: true });
   // A plan whose answer was lost: asked again, the same step, nothing learned.
   sim.die(bot);
   send({ op: "plan", id: "p8" });
@@ -2226,10 +2237,13 @@ test("a bed it places is where it respawns, beside the bed where it stood", () =
   const bot = spawn();
   bot.inventory.setItem(0, new ItemStack("minecraft:bed", 1));
   for (const z of [-1, -2]) sim.overworld.setBlockAt({ x: 0, y: 63, z }, "minecraft:grass_block");
+  world.setDynamicProperty("jb:routine", JSON.stringify({ home: [500, 64, 500], mines: 3 }));
   protectNone();
   send({ op: "place", id: "bh", block: "bed" });
   loops(3);
   assert.equal(final("bh").status, "done", JSON.stringify(of("bh")));
+  // The routine's last home is forgotten: this bed is the next run's.
+  assert.equal(JSON.parse(world.getDynamicProperty("jb:routine")).home, null);
   assert.equal(final("bh").spawn, true);
   assert.deepEqual([bot.spawnPoint.x, bot.spawnPoint.y, bot.spawnPoint.z], [0, 64, 0]);
   assert.equal(bot.spawnPoint.dimension, bot.dimension);

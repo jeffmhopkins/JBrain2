@@ -80,9 +80,9 @@ class ProbeRequest(BaseModel):
     # Ask as read-aloud does with streaming on: a Qwen3 voice's frames as Gufo renders them, and
     # `first_audio_s` says when the first one arrived.
     stream: bool = False
-    # A clone spoken from its reference clip leveled first (`jbrain.audio.levels.level`), to
-    # hear whether an even clip makes an even voice. Nothing is saved.
-    level_reference: bool = False
+    # Every render speaks a clone from its clip leveled (`voice_clones.leveled`); this speaks it
+    # from the clip as recorded instead, to hear what the leveling changes. Nothing is saved.
+    raw_reference: bool = False
 
 
 class LevelsOut(BaseModel):
@@ -199,11 +199,6 @@ async def tts_probe(
         reference = await _repo(request).reference(ctx, clone[0])
         if reference is None:
             raise HTTPException(status_code=404, detail="no such cloned voice")
-        if body.level_reference:
-            try:
-                reference = (lv.level(reference[0]), reference[1])
-            except (ValueError, wave.Error, EOFError) as exc:
-                raise HTTPException(status_code=422, detail=f"can't level it: {exc}") from exc
     params = {"text": body.text, "voice": body.voice, "lead": "0", "trail": "0"}
     if body.stream:
         params["stream"] = "1"
@@ -216,7 +211,13 @@ async def tts_probe(
                 req = client.build_request(
                     "POST",
                     f"{base}/tts/clone",
-                    json=vc.clone_body(body.text, reference, npu=clone[1], params=params),
+                    json=vc.clone_body(
+                        body.text,
+                        reference,
+                        npu=clone[1],
+                        params=params,
+                        level=not body.raw_reference,
+                    ),
                 )
             else:
                 req = client.build_request("GET", f"{base}/tts", params=params)
