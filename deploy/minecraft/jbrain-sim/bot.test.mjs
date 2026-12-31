@@ -1656,6 +1656,8 @@ test("plan answers the routine's next step, learned from the pack's own answers"
   assert.deepEqual([final("p9").step.verb, final("p9").tally.deaths], ["respawn", 0]);
   assert.equal(JSON.parse(world.getDynamicProperty("jb:routine")).fails, 0);
   send({ op: "respawn", id: "rs3" });
+  // Another verb between (the owner's): the step's own answer is still the one learned.
+  send({ op: "say", id: "hi", text: "hello" });
   send({ op: "plan", id: "p10" });
   assert.equal(final("p10").tally.deaths, 1);
   // The body gone in this same load (a despawn): the run stops, never brings it back.

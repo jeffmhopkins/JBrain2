@@ -14,15 +14,17 @@ const emit = (ev) => console.log(`[jbrain] ${JSON.stringify(ev)}`);
 // routine's next `plan` learns from (its own word, never one passed back through the
 // backend, which a console line couldn't hold with a mine's ores).
 const issued = new Map();
-let lastFinal;
 // Verbs taken since this load, and which load this is: a push reloads the pack, which
-// starts the count over, so a plan's step is matched by both.
+// starts the count over, so a plan's step is matched by both. By op: a verb of another's
+// sent between (the owner's `say`) is never taken for the routine's step.
 let sentSeq = 0;
-let lastSent;
+const sentBy = new Map();
+const finalBy = new Map();
 const LOAD = `${Date.now().toString(36)}${Math.floor(Math.random() * 1e9).toString(36)}`;
 const reply = (id, status, fields) => {
   if (id && issued.has(id) && ["done", "failed", "refused"].includes(status)) {
-    lastFinal = { ...issued.get(id), answer: { status, ...fields } };
+    const was = issued.get(id);
+    finalBy.set(was.op, { seq: was.seq, answer: { status, ...fields } });
     issued.delete(id);
   }
   emit(R.botLine(id, status, fields));
@@ -2234,9 +2236,11 @@ const ops = {
     st.last_at = { x: Math.floor(b.location.x) + 0.5, y: Math.floor(b.location.y + 0.01), z: Math.floor(b.location.z) + 0.5 };
     const p = st.pending;
     if (p) {
-      const sentSince = p.load === LOAD && lastSent && lastSent.seq > p.seq && lastSent.op === p.step.verb;
-      const answered = sentSince && lastFinal && lastFinal.seq === lastSent.seq;
-      if (answered) Routine.learn(p.step, lastFinal.answer, st);
+      const sent = sentBy.get(p.step.verb) ?? 0;
+      const sentSince = p.load === LOAD && sent > p.seq;
+      const final = finalBy.get(p.step.verb);
+      const answered = sentSince && final?.seq === sent;
+      if (answered) Routine.learn(p.step, final.answer, st);
       // Sent and never answered, or the backend says it failed short of the pack (the
       // wrapper refused it, the sidecar didn't answer): that failure.
       else if (sentSince || q.blip) Routine.learn(p.step, { status: q.refused ? "refused" : "failed", why: q.blip || "no answer from the pack" }, st);
@@ -2377,8 +2381,8 @@ system.afterEvents.scriptEventReceive.subscribe((ev) => {
   }
   if (R.VERBS.has(q.op)) {
     sentSeq += 1;
-    lastSent = { op: q.op, seq: sentSeq };
-    issued.set(q.id, lastSent);
+    sentBy.set(q.op, sentSeq);
+    issued.set(q.id, { op: q.op, seq: sentSeq });
     if (issued.size > ISSUED_MAX) issued.delete(issued.keys().next().value);
   }
   try {
