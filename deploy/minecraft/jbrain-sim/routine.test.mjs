@@ -622,6 +622,10 @@ test("no home and no bed: shears from iron, wool shorn, planks, then a bed at a 
   assert.match(r.decide(lost({ shears: 1 }), st).why, /give it a bed.*no wool after 4 shears: no sheep/);
   s = r.decide(lost({ white_wool: 2, black_wool: 1, oak_log: 1 }), st);
   assert.deepEqual(s.args, { item: "oak_planks", count: 4 });
+  s = r.decide(lost({ white_wool: 3 }), st);
+  assert.deepEqual([s.verb, s.args, s.wood], ["collect", { block: "oak_log", count: 2 }, true]);
+  r.learn(s, { status: "failed", why: "no oak_log in reach" }, st);
+  assert.equal(r.decide(lost({ white_wool: 3 }), st).args.block, "spruce_log");
   assert.match(r.decide(lost({ white_wool: 3, oak_planks: 4 }), st).why, /give it a bed/);
   const table = { blocks: { crafting_table: [110, 64, 200] } };
   s = r.decide(lost({ white_wool: 3, oak_planks: 4 }, table), st);
