@@ -1728,11 +1728,14 @@ const ESCAPING = new Set(["flee", "retreat"]);
  * fled. `underground`: rock overhead, where it fights with what it holds down to
  * LOW_HEALTH, as getting away down a tunnel one wide is no way out (trial 8, 2026-12-30:
  * a zombie followed it and killed it at y 29). */
-export const reflex = ({ hunger, hasFood, creeper, running, hurt, health, armed, melee, sword, underground, fightingCreeper, quiet = new Set() }) => {
+export const reflex = ({ hunger, hasFood, creeper, running, hurt, health, armed, melee, sword, byBed, underground, fightingCreeper, quiet = new Set() }) => {
   // `quiet` holds the kinds that failed to start a moment ago: one failing never mutes another.
   if (creeper !== undefined && creeper <= CREEPER_NEAR && running !== "flee" && !fightingCreeper) {
-    // With a sword and the health for a blast, fought: a flee only leads it on.
-    if (sword && health >= STRIKE_HEALTH && !quiet.has("strike")) return "strike";
+    // With a sword and the health for a blast, fought: a flee only leads it on. Not by the
+    // bed (`byBed`: within HOME_KEEP of it), where the blast takes the bed (trial 24,
+    // 2026-12-31: one hit, and the creeper blew up the new bed beside the bot); there the
+    // flee bends away from home, and the creeper that follows is fought out there.
+    if (sword && health >= STRIKE_HEALTH && !byBed && !quiet.has("strike")) return "strike";
     if (!quiet.has("flee")) return "flee";
   }
   // A fight that can't start right now still leaves getting away.

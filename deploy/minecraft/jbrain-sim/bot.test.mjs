@@ -1407,6 +1407,19 @@ test("a strike that times out is quieted: the next is a flee", () => {
   assert.ok(of(null).some((l) => l.reflex === "flee"));
 });
 
+test("a creeper by its own bed is fled from, sword or not: a blast there takes the bed", () => {
+  const bot = spawn();
+  bot.inventory.setItem(0, new ItemStack("minecraft:stone_sword", 1));
+  sim.advance(R.REFLEX_QUIET_TICKS + R.LOOP_TICKS);
+  const at = { x: 3, y: 64, z: 0 };
+  sim.overworld.setBlockAt(at, "minecraft:bed");
+  ownBlocks([at, "bed"]);
+  sim.overworld.spawnMob("minecraft:creeper", { x: -2, y: 64, z: 0 });
+  loops(1);
+  assert.ok(of(null).some((l) => l.reflex === "flee"));
+  assert.ok(!of(null).some((l) => l.reflex === "strike"));
+});
+
 test("a creeper close by with a sword but hurt: fled, not fought", () => {
   const bot = spawn();
   bot.inventory.setItem(0, new ItemStack("minecraft:stone_sword", 1));
