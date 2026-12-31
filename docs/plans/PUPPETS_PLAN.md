@@ -1,6 +1,6 @@
 # Talking puppets — build plan
 
-> **Status:** In progress · **Last verified:** 2026-12-31 (a photo is painted from the shoulders up; a photo with no words is read for who it shows, and its voice matches) · **Waves:** P0✅ P1✅ P2🟡 P3✅ P4🟡
+> **Status:** In progress · **Last verified:** 2026-12-31 (a lip read held on one shape is read again, or babbles) · **Waves:** P0✅ P1✅ P2🟡 P3✅ P4🟡
 
 The owner wants a character that speaks the owner's narration in the videos Jerv makes, and asked
 for a puppet look over a lifelike talking head (2026-12-29: "a puppet might be the best
@@ -35,6 +35,13 @@ Rhubarb Lip Sync (MIT, v1.14) reads a WAV and its text and returns mouth cues: a
 `{start, end, value}` with values A to H and X (rest). Measured in a sandbox with 4 cores,
 14 s of Kokoro speech took 8.4 s, so it runs once per narration line at narration time and
 never at render time. Its cues are saved beside each line in the narration manifest.
+A read that comes back as one shape held over the line (a shape over a second long, or fewer
+than two a second of speech) is read again with Rhubarb's phonetic recognizer, and dropped when
+that is no better, so the puppet babbles in time instead of holding its mouth shut: on one of
+the owner's cloned voices the word recognizer held a "B" over all 1.5 s of "Hello how are you
+today" (the owner's report: "Just the custom voice made in the puppet screen doesn't work").
+Pauses are rested before a read is judged, and both reads share the one budget. `/api/debug/puppets/{id}/say` reads a
+line's cues on the box without its audio.
 
 Rhubarb goes in the `tts-stt` container as `POST /mouth` (a WAV plus the line's text in,
 the cues out), because that container already holds every narration WAV's voice and runs

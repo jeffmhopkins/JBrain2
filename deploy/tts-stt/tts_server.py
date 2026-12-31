@@ -1550,10 +1550,12 @@ def _voice_kind(samples: list[float], spans: list[dict[str, Any]]) -> str:
 # answers /mouth with 503 and the puppet's mouth babbles in time with the line.
 RHUBARB = Path(os.environ.get("BRAIN_RHUBARB", "/opt/rhubarb/rhubarb"))
 RHUBARB_THREADS = 2
-# The read's own budget plus the wait for the one before it stay inside the client's 120 s
-# (narration._MOUTH_TIMEOUT_S), so nothing is read for a caller that already gave up.
+# A line's reads (the word read, and the phonetic one when that held) share one budget, which
+# with the wait for the line before stays inside the client's 120 s (narration._MOUTH_TIMEOUT_S),
+# so nothing is read for a caller that already gave up. A retry needs a few seconds to be worth it.
 RHUBARB_TIMEOUT_S = 100
 RHUBARB_LOCK_WAIT_S = 10
+RHUBARB_RETRY_MIN_S = 5
 MOUTH_MAX_BYTES = 16 * 1024 * 1024
 MOUTH_TEXT_CHARS = 2000
 MOUTH_SHAPES = frozenset("ABCDEFGHX")
@@ -1563,6 +1565,10 @@ MOUTH_SHAPES = frozenset("ABCDEFGHX")
 # that runs from a word's tail into the pause after it still sits on silence.
 MOUTH_QUIET_RMS = 0.01
 MOUTH_QUIET_WINDOW = CED_RATE // 50
+# What a read that never moved looks like (`_held`).
+MOUTH_HELD_S = 1.0
+MOUTH_MIN_SPEECH_S = 0.8
+MOUTH_MIN_RATE = 2
 _rhubarb_lock = threading.Lock()
 
 
@@ -1572,29 +1578,60 @@ def rhubarb_available() -> bool:
 
 def mouth_cues(wav: bytes, text: str) -> list[dict[str, Any]] | None:
     """`[{"start", "end", "value"}]` for a WAV, `value` one of A-H or X (rest), or None when
-    Rhubarb is missing or fails. The words steer its recognizer toward what was really said."""
+    Rhubarb is missing or fails. The words steer its recognizer toward what was really said.
+    A read that came back as one shape held over the line is read again with Rhubarb's
+    phonetic recognizer, and None when that is no better, so the puppet babbles in time: on
+    one of the owner's cloned voices the word recognizer held a "B" for all 1.5 s of
+    "Hello how are you today", and the mouth never opened (owner, 2026-12-31: "Just the custom
+    voice made in the puppet screen doesn't work")."""
     if not rhubarb_available():
         return None
-    with tempfile.TemporaryDirectory(prefix="mouth-") as work:
-        clip, words = Path(work) / "line.wav", Path(work) / "line.txt"
-        clip.write_bytes(wav)
-        cmd = [str(RHUBARB), "-q", "-f", "json", "--extendedShapes", "GHX"]
-        cmd += ["--threads", str(RHUBARB_THREADS)]
-        if text.strip():
-            words.write_text(text[:MOUTH_TEXT_CHARS], encoding="utf-8")
-            cmd += ["-d", str(words)]
-        cmd.append(str(clip))
-        # A caller that gave up has no way to cancel its read, so a backlog is refused here
-        # rather than read for nobody.
-        if not _rhubarb_lock.acquire(timeout=RHUBARB_LOCK_WAIT_S):
-            print("[mouth] lip sync busy; refused", file=sys.stderr)
-            return None
-        try:
-            done = subprocess.run(  # noqa: S603 - a fixed binary and our own temp files
-                cmd, capture_output=True, timeout=RHUBARB_TIMEOUT_S, check=False
-            )
-        finally:
-            _rhubarb_lock.release()
+    # A caller that gave up has no way to cancel its read, so a backlog is refused here
+    # rather than read for nobody, and both reads of a line share one budget under one hold.
+    if not _rhubarb_lock.acquire(timeout=RHUBARB_LOCK_WAIT_S):
+        print("[mouth] lip sync busy; refused", file=sys.stderr)
+        return None
+    try:
+        deadline = time.monotonic() + RHUBARB_TIMEOUT_S
+        with tempfile.TemporaryDirectory(prefix="mouth-") as work:
+            clip, words = Path(work) / "line.wav", Path(work) / "line.txt"
+            clip.write_bytes(wav)
+            if text.strip():
+                words.write_text(text[:MOUTH_TEXT_CHARS], encoding="utf-8")
+            cues = _rhubarb(clip, words if text.strip() else None, deadline)
+            if cues is None or not _held(cues := _rest_on_silence(cues, wav)):
+                return cues
+            if deadline - time.monotonic() < RHUBARB_RETRY_MIN_S:
+                return None
+            print("[mouth] one shape held over the line; read phonetically", file=sys.stderr)
+            again = _rhubarb(clip, None, deadline, phonetic=True)
+            if again is None or _held(again := _rest_on_silence(again, wav)):
+                return None
+            return again
+    finally:
+        _rhubarb_lock.release()
+
+
+def _rhubarb(
+    clip: Path, words: Path | None, deadline: float, *, phonetic: bool = False
+) -> list[dict[str, Any]] | None:
+    cmd = [str(RHUBARB), "-q", "-f", "json", "--extendedShapes", "GHX"]
+    cmd += ["--threads", str(RHUBARB_THREADS)]
+    if phonetic:
+        cmd += ["-r", "phonetic"]
+    if words is not None:
+        cmd += ["-d", str(words)]
+    cmd.append(str(clip))
+    try:
+        done = subprocess.run(  # noqa: S603 - a fixed binary and our own temp files
+            cmd,
+            capture_output=True,
+            timeout=max(1.0, deadline - time.monotonic()),
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        print("[mouth] rhubarb ran out of time", file=sys.stderr)
+        return None
     if done.returncode != 0:
         print(f"[mouth] rhubarb exited {done.returncode}: {done.stderr[-300:]!r}", file=sys.stderr)
         return None
@@ -1608,7 +1645,18 @@ def mouth_cues(wav: bytes, text: str) -> list[dict[str, Any]] | None:
             continue
         start, end = round(float(cue["start"]), 3), round(float(cue["end"]), 3)
         cues.append({"start": start, "end": end, "value": value})
-    return _rest_on_silence(cues, wav)
+    return cues
+
+
+def _held(cues: list[dict[str, Any]]) -> bool:
+    """Whether a read is one shape held where speech should change it: a shape over a second
+    long, or a line of speech with fewer than MOUTH_MIN_RATE shapes a second. Rhubarb read the
+    box's Kokoro and Qwen3 voices at five to seven a second, its longest shape half a second."""
+    said = [c for c in cues if c["value"] != "X"]
+    if any(c["end"] - c["start"] > MOUTH_HELD_S for c in said):
+        return True
+    seconds = sum(c["end"] - c["start"] for c in said)
+    return seconds >= MOUTH_MIN_SPEECH_S and len(said) < seconds * MOUTH_MIN_RATE
 
 
 def _rest_on_silence(cues: list[dict[str, Any]], wav: bytes) -> list[dict[str, Any]]:
