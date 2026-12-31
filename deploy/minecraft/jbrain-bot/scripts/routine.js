@@ -498,7 +498,8 @@ const restStep = (obs, st, tick, atHome, goHome) => {
 /** No home: with a bed in the pack, to the open ground the pack found (homeSpot) and the
  * bed put down there; else a stop. */
 const settleStep = (obs, st) => {
-  const bed = Object.keys(obs.inv ?? {}).find((id) => /(^|_)bed$/.test(id));
+  // Never a straw bed: it sets no respawn, and the pack never takes one as the home.
+  const bed = Object.keys(obs.inv ?? {}).find((id) => /(^|_)bed$/.test(id) && id !== "straw_bed");
   if (!bed) return step("stop", {}, { why: "the bot has no home: give it a bed, or place it one" });
   if (!st.settle && obs.home_spot) st.settle = obs.home_spot;
   const spot = st.settle;
@@ -553,6 +554,11 @@ export const decide = (obs, st, windingDown = false) => {
   }
   const chests = obs.home?.chests;
   const chestWalk = toChest(obs, pos);
+  // Each night's camp is its own: a night that ended in a walk home or a death leaves none.
+  if (now === "day") {
+    st.camp_placed = false;
+    st.camp_tried = false;
+  }
   if (!windingDown && !st.full && now !== "day" && dist(pos, home) > CAMP_FAR) {
     if (st.camp_placed && !st.camp_tried) return step("sleep", {}, { camp: true });
     if (inv.straw_bed && !st.camp_tried) {
@@ -731,6 +737,10 @@ export const learn = (s, answer, st) => {
     else st.camp_tried = true;
     return;
   }
+  if (s.camp && s.verb === "sleep" && outcome.startsWith("busy with")) {
+    st.pause = true;
+    return;
+  }
   if (s.camp && s.verb === "sleep" && status !== "done" && !outcome.startsWith("interrupted:")) st.camp_tried = true;
   if (s.chest && s.verb === "place" && !outcome.startsWith("interrupted:")) {
     if (outcome.startsWith("busy with")) {
@@ -882,6 +892,7 @@ export const learn = (s, answer, st) => {
     st.torch_on = false;
     // Back at the home bed: the straw one it left is no use from here.
     st.camp_placed = false;
+    st.camp_tried = false;
     st.recover = Boolean(answer.drops);
     if (st.deaths >= DEATHS_MAX) st.halt = `it died ${st.deaths} times: somewhere safer, or armor and torches first`;
   } else if (s.verb === "deposit") {

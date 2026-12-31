@@ -593,3 +593,18 @@ test("a straw bed refused or a camp night cut short: dug in there, then home the
   r.learn(r.step("respawn"), { status: "done" }, st2);
   assert.equal(st2.camp_placed, false);
 });
+
+test("a camp is each night's own, a busy sleep sent again, and a straw bed never the home", () => {
+  const st = state({ camp_placed: true, camp_tried: true });
+  r.decide(obs(), st);
+  assert.deepEqual([st.camp_placed, st.camp_tried], [false, false]);
+  const far = { pos: { x: 160.5, y: 64, z: 200.5 }, inv: { stone_pickaxe: 1, straw_bed: 1 }, time: NIGHT };
+  const st2 = state({ camp_placed: true });
+  const s = r.decide(obs(far), st2);
+  r.learn(s, { status: "failed", why: "busy with flee" }, st2);
+  assert.deepEqual([st2.pause, st2.camp_tried, st2.hole_next], [true, false, false]);
+  const spot = { x: 120, y: 65, z: 210 };
+  const p = r.decide(obs({ home: null, home_spot: spot, pos: { x: 121.5, y: 65, z: 211.5 }, inv: { straw_bed: 1, red_bed: 1 } }), state({ settle: spot }));
+  assert.deepEqual([p.verb, p.args.block], ["place", "red_bed"]);
+  assert.match(r.decide(obs({ home: null, inv: { straw_bed: 1 } }), state()).why, /give it a bed/);
+});
