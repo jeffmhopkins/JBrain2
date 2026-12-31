@@ -528,6 +528,116 @@ describe("PuppetsScreen", () => {
     expect(screen.getByText("Tinker Tom", { selector: ".pup-name" })).toBeInTheDocument();
   });
 
+  it("makes a voice for a puppet: the description streams in, can be changed, then is made", async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    let feeds = 0;
+    vi.spyOn(api, "puppetJobLive").mockImplementation(async function* () {
+      feeds += 1;
+      if (feeds === 1) {
+        yield { type: "snapshot", thinking: "", written: 0, description: "" } as const;
+        yield { type: "description", text: "A gravelly " } as const;
+        yield { type: "description", text: "old voice" } as const;
+        await held;
+      } else {
+        yield {
+          type: "thinking",
+          text: "Making the voice: the voice designer loads first\n",
+        } as const;
+        await new Promise(() => undefined);
+      }
+      yield { type: "end", status: "done" } as const;
+    });
+    const describe = vi
+      .spyOn(api, "puppetVoiceDescribe")
+      .mockResolvedValue(job({ job_id: "v1", kind: "describe" }));
+    let described = false;
+    let made = false;
+    const voiced = { ...WALT, voice: "qwen3-clone-6f1c0e7a-1b2c-4d3e-8f90-a1b2c3d4e5f6" };
+    vi.spyOn(api, "puppetJob").mockImplementation(async (id) => {
+      if (id === "v1")
+        return job(
+          described
+            ? {
+                job_id: "v1",
+                kind: "describe",
+                status: "done",
+                description: "A gravelly old voice",
+              }
+            : { job_id: "v1", kind: "describe" },
+        );
+      return job(
+        made ? { job_id: "v2", kind: "voice", status: "done", puppet: voiced } : { job_id: "v2" },
+      );
+    });
+    const design = vi
+      .spyOn(api, "puppetVoiceDesign")
+      .mockResolvedValue(job({ job_id: "v2", kind: "voice" }));
+    render(<PuppetsScreen />);
+    await screen.findByText("On stage: Tinker Tom");
+    editTab();
+    fireEvent.click(screen.getByText("Grandpa Walt", { selector: ".pup-th span" }));
+    fireEvent.click(screen.getByRole("button", { name: "Make a voice for it" }));
+    fireEvent.click(screen.getByRole("button", { name: "Write it for me" }));
+    await waitFor(() => expect(describe).toHaveBeenCalledWith(WALT.id));
+    const words = screen.getByLabelText("How it sounds");
+    await waitFor(() => expect(words).toHaveValue("A gravelly old voice"));
+    described = true;
+    release();
+    await waitFor(
+      () => expect(screen.getByRole("button", { name: "Make this voice" })).toBeEnabled(),
+      {
+        timeout: 3000,
+      },
+    );
+    fireEvent.change(words, { target: { value: "A gravelly old sea voice" } });
+    fireEvent.click(screen.getByRole("button", { name: "Make this voice" }));
+    await waitFor(() => expect(design).toHaveBeenCalledWith(WALT.id, "A gravelly old sea voice"));
+    expect(await screen.findByText(/the voice designer loads first/)).toBeInTheDocument();
+    made = true;
+    await waitFor(() => expect(screen.getByLabelText("Voice")).toHaveValue(voiced.voice), {
+      timeout: 3000,
+    });
+    expect(screen.queryByLabelText("How it sounds")).toBeNull();
+  });
+
+  it("a voice the box couldn't make says why and keeps the words", async () => {
+    vi.spyOn(api, "puppetVoiceDesign").mockResolvedValue(job({ job_id: "v2", kind: "voice" }));
+    vi.spyOn(api, "puppetJob").mockResolvedValue(
+      job({
+        job_id: "v2",
+        kind: "voice",
+        status: "failed",
+        error: "The voice designer couldn't make it.",
+      }),
+    );
+    render(<PuppetsScreen />);
+    await screen.findByText("On stage: Tinker Tom");
+    editTab();
+    fireEvent.click(screen.getByText("Grandpa Walt", { selector: ".pup-th span" }));
+    fireEvent.click(screen.getByRole("button", { name: "Make a voice for it" }));
+    fireEvent.change(screen.getByLabelText("How it sounds"), { target: { value: "squeaky" } });
+    fireEvent.click(screen.getByRole("button", { name: "Make this voice" }));
+    expect(
+      await screen.findByText("The voice designer couldn't make it.", undefined, { timeout: 3000 }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("How it sounds")).toHaveValue("squeaky");
+  });
+
+  it("a voice being made is never listed as a drawing's try", async () => {
+    vi.mocked(api.puppetJobs).mockResolvedValue([
+      job({ job_id: "v9", kind: "voice", status: "drawing" }),
+      job({ job_id: "v8", kind: "describe", status: "done" }),
+    ]);
+    render(<PuppetsScreen />);
+    await screen.findByText("On stage: Tinker Tom");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByText(/Recent tries/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  });
+
   it("a tap on a thumbnail switches the preview", async () => {
     render(<PuppetsScreen />);
     await screen.findByText("On stage: Tinker Tom");

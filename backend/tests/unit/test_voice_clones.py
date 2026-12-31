@@ -550,3 +550,11 @@ def test_a_voice_is_described_at_random_or_from_the_owners_idea(client: TestClie
 def test_a_description_is_kept_inside_what_the_designer_takes() -> None:
     long = json.dumps({"description": "word " * 200})
     assert len(voice_describe.description_from(long)) == vc.DESCRIPTION_MAX
+
+
+def test_a_lone_half_of_an_emoji_never_reaches_the_screen() -> None:
+    from jbrain.voice_describe import description_from
+
+    said = description_from('{"description": "a sly grin \\ud83d"}')
+    said.encode()
+    assert said.startswith("a sly grin")

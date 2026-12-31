@@ -17,6 +17,7 @@ import asyncio
 import base64
 import functools
 import json
+import re
 import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -29,7 +30,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from jbrain.api.brain import ClonesDep, voice_roster
+from jbrain import voice_describe
+from jbrain.api.brain import ClonesDep, qwen_installed, voice_roster
 from jbrain.api.deps import PrincipalDep, SettingsDep, owner_only
 from jbrain.api.notes import SessionMakerDep, ctx_for
 from jbrain.api.panel_agent import Voice
@@ -239,6 +241,7 @@ async def live_events(job: DrawJob) -> AsyncIterator[bytes]:
                 "thinking": job.thinking,
                 "written": job.written,
                 "picture": job.picture,
+                "description": job.description,
             }
         )
         loop = asyncio.get_running_loop()
@@ -360,6 +363,11 @@ class DrawJob:
     written: int = 0
     # The picture the painter is on now, a data URL, so a screen that joins late shows it too.
     picture: str = ""
+    # "draw" for a puppet, "describe" for a voice description, "voice" for a designed voice.
+    kind: str = "draw"
+    # A described voice as the model writes it, decoded from its JSON answer as it streams.
+    description: str = ""
+    raw: str = field(default="", repr=False)
     started: float = field(default_factory=time.time)
     ended: float | None = None
     task: asyncio.Task[None] | None = field(default=None, repr=False)
@@ -402,6 +410,8 @@ class DrawJob:
             "start_from": self.start_from,
             "thinking": self.thinking,
             "written": self.written,
+            "kind": self.kind,
+            "description": self.description,
             "started_at": datetime.fromtimestamp(self.started, UTC).isoformat(),
             "seconds": round((self.ended or time.time()) - self.started, 1),
         }
@@ -425,6 +435,78 @@ class DrawJob:
         elif isinstance(part, TextChunk) and part.text:
             self.written += len(part.text)
             self._tell({"type": "written", "written": self.written})
+            if self.kind == "describe":
+                self.raw += part.text
+                said = partial_description(self.raw)
+                if said.startswith(self.description):
+                    if len(said) > len(self.description):
+                        self._tell({"type": "description", "text": said[len(self.description) :]})
+                else:
+                    # A second answer started over: the screen is told to start over with it.
+                    self._tell({"type": "description", "text": said, "reset": True})
+                self.description = said
+
+
+_DESCRIPTION_KEY = re.compile(r'"description"\s*:\s*"')
+_ESCAPES = {"n": " ", "t": " ", "r": " ", '"': '"', "\\": "\\", "/": "/", "b": "", "f": ""}
+
+
+def partial_description(raw: str) -> str:
+    """The `description` string of a JSON answer still being written, decoded as far as it
+    goes, so the screen shows the voice being described word by word rather than raw JSON.
+    The last answer's: the router asks again when a first answer doesn't parse, and both reach
+    the same feed."""
+    keys = list(_DESCRIPTION_KEY.finditer(raw))
+    if not keys:
+        return ""
+    out: list[str] = []
+    i = keys[-1].end()
+    while i < len(raw) and len(out) < vc.DESCRIPTION_MAX:
+        c = raw[i]
+        if c == '"':
+            break
+        if c != "\\":
+            out.append(c)
+            i += 1
+            continue
+        if i + 1 >= len(raw):
+            break
+        if raw[i + 1] != "u":
+            out.append(_ESCAPES.get(raw[i + 1], raw[i + 1]))
+            i += 2
+            continue
+        code = _hex4(raw, i + 2)
+        if code is None:
+            break
+        if 0xD800 <= code < 0xDC00:
+            # Half of an emoji: wait for its other half, since a lone half can't be sent as
+            # UTF-8 and would break the feed and the poll alike.
+            if i + 12 > len(raw):
+                break
+            low = _hex4(raw, i + 8) if raw[i + 6 : i + 8] == "\\u" else None
+            if low is not None and 0xDC00 <= low < 0xE000:
+                out.append(chr(0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00)))
+                i += 12
+                continue
+            out.append("\ufffd")
+        elif 0xDC00 <= code < 0xE000:
+            out.append("\ufffd")
+        else:
+            out.append(chr(code))
+        i += 6
+    return "".join(out)
+
+
+_HEX = frozenset("0123456789abcdefABCDEF")
+
+
+def _hex4(raw: str, at: int) -> int | None:
+    """The four hex digits of a `\\u` escape at `at`; None while they aren't all written."""
+    digits = raw[at : at + 4]
+    if len(digits) < 4:
+        return None
+    # int() would also take a sign, a space or an underscore, and chr() refuses what it gives.
+    return int(digits, 16) if all(c in _HEX for c in digits) else 0xFFFD
 
 
 def _jobs(request: Request) -> dict[str, DrawJob]:
@@ -661,3 +743,157 @@ async def say_line(
         "duration_s": duration,
         "cues": cues or [],
     }
+
+
+# ---- a voice made for a puppet --------------------------------------------------------------
+# The owner picks a voice from the list, or has one made for the puppet (owner, 2026-12-31: "an
+# option to auto-generate a voice ... it should make a description that matches the puppet"):
+# the language model describes a voice that fits the puppet, streamed as it writes, the owner
+# edits it, and VoiceDesign makes it, saved as one of the owner's voices and given to the
+# puppet. Each is a job like a drawing, holding the same one-at-a-time hold, so the painter
+# and the voice models never load over each other, and saying each step as it starts.
+
+
+class VoiceDescribeBody(BaseModel):
+    #: Words of the owner's own to steer it; empty, the puppet's name and look are the idea.
+    idea: str = Field(default="", max_length=voice_describe.IDEA_MAX)
+
+
+class VoiceDesignBody(BaseModel):
+    description: str = Field(min_length=1, max_length=vc.DESCRIPTION_MAX)
+
+
+def puppet_idea(puppet: puppets.Puppet, prompt: str, idea: str) -> str:
+    """What the voice is grown from: the owner's words when given, else who the puppet is."""
+    if idea.strip():
+        return idea
+    who = prompt if prompt and prompt != puppet.name else ""
+    return " ".join(f"The voice of a puppet named {puppet.name}. {who}".split())[
+        : voice_describe.IDEA_MAX
+    ]
+
+
+def _voice_job(request: Request, kind: str, words: str, puppet_id: str) -> DrawJob:
+    if not puppet_gen.claim():
+        raise HTTPException(status_code=409, detail="the box is already making a puppet or a voice")
+    jobs = _jobs(request)
+    job = DrawJob(id=uuid.uuid4().hex, words=words, start_from=puppet_id, kind=kind)
+    for old in list(jobs)[: max(0, len(jobs) - JOBS_KEPT + 1)]:
+        del jobs[old]
+    jobs[job.id] = job
+    return job
+
+
+def _start(job: DrawJob, work: Callable[[], Awaitable[None]]) -> dict[str, Any]:
+    async def run() -> None:
+        try:
+            await work()
+            job.status = "done"
+        except HTTPException as e:
+            job.status, job.error = "failed", str(e.detail)
+        except vc.DesignFailed as e:
+            job.status, job.error = "failed", f"The voice designer couldn't make it: {e}"
+        except Exception as e:  # noqa: BLE001 - the router's typed refusals and faults alike
+            log.warning("puppets.voice_failed", kind=job.kind, error=type(e).__name__)
+            job.status, job.error = "failed", "That didn't work; try again."
+        except asyncio.CancelledError:
+            job.status = "stopped"
+            raise
+        finally:
+            job.ended = time.time()
+            job.close()
+            puppet_gen.release()
+
+    def never_ran(task: asyncio.Task[None]) -> None:
+        if task.cancelled() and job.status == "drawing":
+            job.status, job.ended = "stopped", time.time()
+            job.close()
+            puppet_gen.release()
+
+    job.task = asyncio.create_task(run())
+    job.task.add_done_callback(never_ran)
+    return job.out()
+
+
+async def _owned_stored(repo: PuppetRepo, ctx: SessionContext, puppet_id: str) -> StoredPuppet:
+    stored = await repo.get(ctx, _owned(puppet_id))
+    if stored is None:
+        raise HTTPException(status_code=404, detail="no such puppet")
+    return stored
+
+
+@router.post("/{puppet_id}/voice/describe", status_code=202)
+async def describe_voice(
+    puppet_id: str,
+    body: VoiceDescribeBody,
+    request: Request,
+    principal: PrincipalDep,
+    repo: RepoDep,
+) -> dict[str, Any]:
+    """Start describing a voice that fits the puppet; its words stream on the job's live feed
+    (`description` events), its thinking too, and the job ends with the whole description."""
+    stored = await _owned_stored(repo, ctx_for(principal), puppet_id)
+    idea = puppet_idea(stored.puppet, stored.prompt, body.idea)
+    llm = cast(LlmRouter, request.app.state.llm_router)
+    job = _voice_job(request, "describe", f"a voice for {stored.puppet.name}", puppet_id)
+
+    async def work() -> None:
+        await job.say("Describing a voice that fits it…\n")
+        with live_parts.watching(job.heard):
+            text = await voice_describe.describe(llm, idea)
+        if not text:
+            raise HTTPException(status_code=503, detail="Couldn't think of a voice right now.")
+        job.description = text
+
+    return _start(job, work)
+
+
+@router.post("/{puppet_id}/voice/design", status_code=202)
+async def design_voice(
+    puppet_id: str,
+    body: VoiceDesignBody,
+    request: Request,
+    principal: PrincipalDep,
+    repo: RepoDep,
+    settings: SettingsDep,
+    clones: ClonesDep,
+) -> dict[str, Any]:
+    """Make the described voice with VoiceDesign, save it as one of the owner's voices named for
+    the puppet, and give it to the puppet; the job's `puppet` is the puppet with its new voice."""
+    ctx = ctx_for(principal)
+    stored = await _owned_stored(repo, ctx, puppet_id)
+    words = body.description.strip()
+    if not words:
+        raise HTTPException(status_code=422, detail="describe the voice")
+    # Base speaks the sample once it is kept, so a design without it makes a voice nothing says.
+    if not (
+        qwen_installed(settings, "qwen3-tts-1.7b-design")
+        and qwen_installed(settings, "qwen3-tts-1.7b-base")
+    ):
+        raise HTTPException(status_code=503, detail="the voice designer is not installed")
+    base = (settings.brain_tts_url or "").rstrip("/")
+    if not base:
+        raise HTTPException(status_code=503, detail="this box has no speech service")
+    job = _voice_job(request, "voice", words, puppet_id)
+    name = stored.puppet.name
+
+    async def work() -> None:
+        await job.say("Making the voice: the voice designer loads first, so this takes a bit…\n")
+        # A Stop here drops the request, but the speech service finishes the sample it began,
+        # so the hold frees before its GPU does. Accepted: the window is the rest of one sample
+        # of a few seconds (DESIGN_TIMEOUT_S at most).
+        audio, seconds = await vc.design_sample(base, words)
+        await job.say(f"Saving it as {name}'s voice…\n")
+        clone = await clones.add(ctx, name, vc.DESIGN_SCRIPT, audio, seconds)
+        given = None
+        try:
+            given = await repo.update(ctx, puppet_id, voice=vc.clone_ids(clone.id)[0])
+        finally:
+            # A voice no puppet has (deleted meanwhile, or stopped here) isn't left in the list.
+            if given is None:
+                await asyncio.shield(clones.delete(ctx, clone.id))
+        if given is None:
+            raise HTTPException(status_code=404, detail="the puppet was deleted meanwhile")
+        job.puppet = _stored(given)
+
+    return _start(job, work)

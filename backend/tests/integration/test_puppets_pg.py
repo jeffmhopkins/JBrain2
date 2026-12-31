@@ -36,7 +36,7 @@ from jbrain.video.puppet_store import PuppetLimit, PuppetRepo
 from tests.conftest import docker_available
 from tests.integration.test_location_rls import _device, maker  # noqa: F401
 from tests.integration.test_rls import OWNER, UNSCOPED, database_url, scoped_owner  # noqa: F401
-from tests.unit.test_video_puppets import RIG
+from tests.unit.test_video_puppets import RIG, _wav
 
 pytestmark = [
     pytest.mark.integration,
@@ -353,6 +353,92 @@ async def test_the_puppets_api_end_to_end(
         login = client.post("/api/auth/session", json={"owner_key": key, "device_label": "t"})
         assert login.status_code < 300, login.text
         assert client.post("/api/puppets/tom/say", json={"text": "hi"}).status_code == 503
+
+
+async def test_a_voice_is_described_and_made_for_a_puppet(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from jbrain.audio import voice_clones as vc
+
+    key = await service.rotate_owner_key(SqlAuthRepo(maker))
+    app = create_app(
+        Settings(
+            secure_cookies=False,
+            database_url=database_url,
+            blob_dir=str(tmp_path),
+            brain_tts_url="http://tts",
+        )
+    )
+    designed: list[str] = []
+
+    async def design(base: str, description: str) -> tuple[bytes, float]:
+        designed.append(description)
+        return _wav(14.0), 14.0
+
+    monkeypatch.setattr(vc, "design_sample", design)
+    monkeypatch.setattr(puppets_api, "qwen_installed", lambda settings, model_id: True)
+    with TestClient(app) as client:
+        login = client.post("/api/auth/session", json={"owner_key": key, "device_label": "t"})
+        assert login.status_code < 300, login.text
+        router = _Router(_answer())
+        app.state.llm_router = router
+        draft = _drawn_job(client, {"words": "a kettle captain"})["puppet"]
+
+        router.reply = '{"description": "A gravelly old sea captain, slow and warm."}'
+        started = client.post(f"/api/puppets/{draft['id']}/voice/describe", json={})
+        assert started.status_code == 202 and started.json()["kind"] == "describe"
+        described = _wait(client, started.json()["job_id"])
+        assert described["status"] == "done"
+        assert described["description"] == "A gravelly old sea captain, slow and warm."
+        # Grown from who the puppet is when the owner gave no words of their own.
+        assert draft["name"] in router.calls[-1]["user_text"]
+
+        made = client.post(
+            f"/api/puppets/{draft['id']}/voice/design",
+            json={"description": "A gravelly old sea captain."},
+        )
+        assert made.status_code == 202
+        done = _wait(client, made.json()["job_id"])
+        assert done["status"] == "done", done
+        assert designed == ["A gravelly old sea captain."]
+        voice = done["puppet"]["voice"]
+        assert voice.startswith("qwen3-clone-")
+        assert client.get(f"/api/puppets/{draft['id']}").json()["voice"] == voice
+        mine = client.get("/api/brain/voice-clones").json()
+        assert [c["name"] for c in mine] == [draft["name"]]
+
+        # A puppet deleted while its voice is made leaves no voice behind.
+        router.reply = _answer()
+        doomed = _drawn_job(client, {"words": "a doomed captain"})["puppet"]
+
+        async def design_then_delete(base: str, description: str) -> tuple[bytes, float]:
+            assert client.delete(f"/api/puppets/{doomed['id']}").status_code == 204
+            return _wav(14.0), 14.0
+
+        monkeypatch.setattr(vc, "design_sample", design_then_delete)
+        lost = client.post(f"/api/puppets/{doomed['id']}/voice/design", json={"description": "x"})
+        assert _wait(client, lost.json()["job_id"])["status"] == "failed"
+        assert len(client.get("/api/brain/voice-clones").json()) == 1
+
+        # A locked puppet keeps its voice; a gone one is a 404; nothing to make is refused.
+        assert client.post("/api/puppets/tom/voice/describe", json={}).status_code == 409
+        gone = "00000000-0000-0000-0000-000000000000"
+        assert client.post(f"/api/puppets/{gone}/voice/describe", json={}).status_code == 404
+        empty = {"description": "   "}
+        assert (
+            client.post(f"/api/puppets/{draft['id']}/voice/design", json=empty).status_code == 422
+        )
+        monkeypatch.setattr(puppets_api, "qwen_installed", lambda settings, model_id: False)
+        refused = client.post(f"/api/puppets/{draft['id']}/voice/design", json={"description": "x"})
+        assert refused.status_code == 503
+        # A description the model couldn't write fails the job with a sentence.
+        router.reply = "not json"
+        failed = client.post(f"/api/puppets/{draft['id']}/voice/describe", json={"idea": "sly"})
+        assert _wait(client, failed.json()["job_id"])["status"] == "failed"
+        assert router.calls[-1]["user_text"].count("sly") == 1
 
 
 async def test_only_the_owner_reaches_the_puppets(

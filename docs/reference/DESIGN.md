@@ -3866,7 +3866,13 @@ puppet, and name, voice and delete do not show.
   saves as it is left; the voice is the box's voices by name, as Settings' read-aloud picker
   lists them (Kokoro's, then Qwen3's and the owner's cloned or designed voices while Qwen3-TTS
   is installed; the mouth follows Rhubarb, which reads any voice), with a dice button that
-  randomizes it, never to the voice it has.
+  randomizes it, never to the voice it has. **Make a voice for it** opens a bordered panel
+  under it: **Write it for me** has the box's model describe a voice that fits the puppet, its
+  words streamed into the **How it sounds** box as they are written (and editable once done,
+  or typed from scratch); **Make this voice** has the voice designer make it, saved as one of
+  the owner's voices named for the puppet and set as its voice. The box's steps show under the
+  words in mono as it works, since the models swap on the GPU, with **Stop** while it runs
+  (owner, 2026-12-31: "an option to auto-generate a voice").
 - **Versions**: pills, v1 first draft, then each change by its words; a tap shows one.
 - **Delete**, full width in rose, asks in the shared confirm dialog.
 - Each puppet is inlined under a key of its own wherever it shows (stage, strips, the still

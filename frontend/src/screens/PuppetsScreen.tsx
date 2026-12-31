@@ -31,6 +31,7 @@ import {
 } from "../components/icons";
 import { MouthTile, MoveBox } from "../puppets/PuppetParts";
 import { PuppetStage, Thumb } from "../puppets/PuppetStage";
+import { VoiceMaker } from "../puppets/VoiceMaker";
 import {
   type Box,
   isPainted,
@@ -189,6 +190,8 @@ export function PuppetsScreen() {
   const [jobId, setJobId] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Puppet[]>([]);
   const [tries, setTries] = useState<PuppetJob[]>([]);
+  // The puppet a voice is being made for, its maker open under Voice.
+  const [voiceFor, setVoiceFor] = useState<string | null>(null);
   const following = useRef<string | null>(null);
   // The photos this session's drafts were painted from, for Try again on each.
   const photos = useRef(new Map<string, string>());
@@ -217,10 +220,16 @@ export function PuppetsScreen() {
     api.puppetJobs().then(
       (jobs) => {
         if (!alive.current) return;
-        setTries(jobs);
+        // Voices made for puppets share the list; only drawings are tries.
+        const drawings = jobs.filter((j) => (j.kind ?? "draw") === "draw");
+        setTries(drawings);
         // A change that finished while the screen was closed was never followed here.
-        for (const j of jobs) if (j.puppet && j.start_from) rememberBase(j.puppet.id, j.start_from);
-        const running = jobs.find((j) => j.status === "drawing");
+        for (const j of drawings)
+          if (j.puppet && j.start_from) rememberBase(j.puppet.id, j.start_from);
+        const running = drawings.find((j) => j.status === "drawing");
+        // A voice still being made opens its maker, which follows it again.
+        const voicing = jobs.find((j) => j.status === "drawing" && j.kind !== "draw" && j.kind);
+        if (voicing?.start_from) setVoiceFor(voicing.start_from);
         if (running) void follow(running);
       },
       () => undefined,
@@ -607,6 +616,20 @@ export function PuppetsScreen() {
     } catch (err) {
       setError(errorText(err, "That voice didn't save."));
     }
+  }
+
+  /** A voice made for the puppet is one of the owner's own now, so the list learns its name. */
+  function voiceMade(p: Puppet) {
+    replaced(p);
+    setVoiceFor(null);
+    api.puppets(true).then(
+      (list) => {
+        if (!alive.current) return;
+        if (list.names) rememberVoiceNames(list.names);
+        setVoices(list.voices);
+      },
+      () => undefined,
+    );
   }
 
   function randomVoice(p: Puppet) {
@@ -1203,6 +1226,19 @@ export function PuppetsScreen() {
                     <DiceIcon size={18} />
                   </button>
                 </div>
+                {voiceFor !== shown.id && (
+                  <button
+                    type="button"
+                    className="pup-ghost pup-make-voice"
+                    disabled={drawing}
+                    onClick={() => setVoiceFor(shown.id)}
+                  >
+                    Make a voice for it
+                  </button>
+                )}
+                {voiceFor === shown.id && (
+                  <VoiceMaker puppet={shown} onMade={voiceMade} onClose={() => setVoiceFor(null)} />
+                )}
               </div>
             </div>
           )}
