@@ -893,9 +893,12 @@ export const wallPlan = (bed, idAt, gate) => {
   const no = (why) => ({ refuse: why, lasting: true });
   // Where a column can be stood on, the bed's own floor first, a block up or down next:
   // ground on the box is rarely flat (trial 11, 2026-12-31).
+  // Never on the home's chest, bed or stations: the bot can't path up onto a chest
+  // (trial 13 built 46 of 50 and stuck on the last four, from the chest's top).
   const standAt = (x, z) => {
     for (const y of [by, by + 1, by - 1]) {
-      if (open(loc(x, y, z)) && open(loc(x, y + 1, z)) && !passable(idAt(loc(x, y - 1, z)))) return loc(x, y, z);
+      const under = idAt(loc(x, y - 1, z));
+      if (open(loc(x, y, z)) && open(loc(x, y + 1, z)) && !passable(under) && !STATIONS.test(bare(under))) return loc(x, y, z);
     }
     return null;
   };

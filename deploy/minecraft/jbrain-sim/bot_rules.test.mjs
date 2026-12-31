@@ -871,6 +871,9 @@ test("the wall stands two over the ground outside it, fills a dip, and leaves a 
   assert.equal(r.wallPlan([0, 64, 0], (l) => (`${l.x},${l.y},${l.z}` === "4,67,1" ? "minecraft:oak_leaves" : idAt(l))).refuse, undefined);
   const canopy = (l) => (l.x === 4 && l.z === 1 && l.y >= 66 && l.y <= 68 ? "minecraft:oak_leaves" : l.x === 4 && l.z === 1 && l.y >= 64 ? "minecraft:air" : idAt(l));
   assert.deepEqual(r.wallPlan([0, 64, 0], canopy).fill.filter((f) => f.at.x === 3 && f.at.z === 1).map((f) => f.at.y), [64, 65]);
+  // The home's chest is never stood on to build from.
+  const chested = r.wallPlan([0, 64, 0], (l) => (`${l.x},${l.y},${l.z}` === "-2,64,2" ? "minecraft:chest" : idAt(l)));
+  assert.equal(chested.fill.some((f) => f.from.x === -2 && f.from.z === 2), false);
   const leaf = r.wallPlan([0, 64, 0], (l) => (`${l.x},${l.y},${l.z}` === "3,66,1" ? "minecraft:oak_leaves" : idAt(l)));
   assert.deepEqual(leaf.fill.filter((f) => f.at.x === 3 && f.at.z === 1).map((f) => f.at.y), [64, 65]);
   // A bank over a cave counts as ground beside; a cave under the floor block is no drop.
