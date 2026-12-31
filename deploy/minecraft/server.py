@@ -3211,8 +3211,8 @@ def parse_querytarget(
     """`querytarget` answers with a JSON list that BDS 1.26 pretty-prints over many
     console lines, the first tagged: `[… INFO] Target data: [` … `]`. Only the first
     line carries the log prefix, so the reply is re-joined and decoded from there.
-    An entry whose unique id is in `skip` (the bot's body) is passed over; with `only`,
-    every entry but the one with that id is."""
+    An entry whose `id` or `uniqueId` is in `skip` (the bot's body) is passed over;
+    with `only`, every entry but the one with that id is."""
     text = "\n".join(lines)
     at = text.find("Target data:")
     body = text[at + len("Target data:") :] if at >= 0 else text[max(text.find("[{"), 0) :]
@@ -3222,12 +3222,17 @@ def parse_querytarget(
         return None
     if not isinstance(data, list):
         return None
+    # BDS 1.26 gives both: `id`, the entity id the pack reports as the bot's body, and
+    # `uniqueId`, a UUID. Either names the target.
+    def ids(t: dict[str, Any]) -> set[str]:
+        return {str(t[k]) for k in ("id", "uniqueId") if k in t}
+
     targets = [
         t
         for t in data
         if isinstance(t, dict)
-        and str(t.get("uniqueId", t.get("id", ""))) not in skip
-        and (only is None or str(t.get("uniqueId", t.get("id", ""))) == only)
+        and not ids(t) & skip
+        and (only is None or only in ids(t))
     ]
     if not targets:
         return None
