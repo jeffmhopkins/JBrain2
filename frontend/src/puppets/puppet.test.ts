@@ -83,6 +83,10 @@ describe("jb_puppet painted style", () => {
     const sparse = mount(["oo", "fv"], [[0, 1, "C"]]);
     sparse.draw(0.5);
     expect(shown()).toEqual(["oo"]);
+    // A B without "ee" takes the nearly shut f/v, never an open vowel.
+    const noEe = mount(["ah", "fv"], [[0, 1, "B"]]);
+    noEe.draw(0.5);
+    expect(shown()).toEqual(["fv"]);
   });
 
   // The frame each swap is read at, after the driver's lead, on 2s at 30 fps.
