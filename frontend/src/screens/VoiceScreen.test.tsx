@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type AppSettings, type VoiceClone, api } from "../api/client";
 import { rememberVoiceNames } from "../voices";
@@ -33,6 +33,9 @@ function settings(over: Partial<AppSettings> = {}): AppSettings {
 const SOUND = { speed: 1, pitch: -2, chorus: true, robot: false };
 
 let update: ReturnType<typeof vi.fn>;
+
+/** The voice picker open over the card. */
+const picker = (name: string) => within(screen.getByRole("dialog", { name }));
 
 function setUp(s: AppSettings, voices = ["kokoro-af_heart", "qwen3-ryan", "qwen3-npu-ryan"]) {
   vi.spyOn(api, "getSettings").mockResolvedValue(s);
@@ -81,61 +84,62 @@ describe("VoiceScreen", () => {
     ).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Shape Grandpa storyteller's sound" }));
     expect(screen.getByText("Your voice · Qwen3")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Reading to you" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    // Every voice is a pad: yours, Qwen3's on the graphics chip only, Kokoro's, the phone's.
-    expect(await screen.findByRole("button", { name: /^Ryan, Default sound/ })).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: /^Ryan,/ })).toHaveLength(1);
-    expect(screen.getByRole("button", { name: /^Heart,/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Phone voice,/ })).toBeInTheDocument();
+    // Who a voice speaks for is picked from the roles, not in its sound.
+    expect(screen.queryByText(/Use Grandpa storyteller for/)).toBeNull();
   });
 
-  it("a pad puts a voice on the deck, and plugging it in reads with it on the chip in use", async () => {
+  it("a role opens a picker, which reads with the voice picked on the chip in use", async () => {
     setUp(settings({ brain_answer_voice: GRANDPA.voice_npu }));
     render(<VoiceScreen />);
-    fireEvent.click(await screen.findByRole("button", { name: /^Ryan,/ }));
-    expect(screen.getByText("Ryan", { selector: ".vo-big" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Reading to you" })).toHaveAttribute(
-      "aria-pressed",
-      "false",
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Reading to you: Grandpa storyteller" }),
     );
+    const list = picker("Reading to you");
+    expect(
+      list.getByRole("button", { name: /^Grandpa storyteller,/, pressed: true }),
+    ).toBeVisible();
     const tts = vi.spyOn(api, "brainTts").mockReturnValue(new Promise(() => {}));
-    fireEvent.click(screen.getByRole("button", { name: "Hear Ryan" }));
+    fireEvent.click(list.getByRole("button", { name: "Hear Ryan" }));
     expect(tts.mock.calls[0]?.[0]).toBe("qwen3-npu-ryan");
-    fireEvent.click(screen.getByRole("button", { name: "Reading to you" }));
+    expect(tts.mock.calls[0]?.[1]).toBe(SAMPLE_TEXT);
+    fireEvent.click(list.getByRole("button", { name: /^Ryan,/ }));
     expect(update).toHaveBeenCalledWith({ brain_answer_voice: "qwen3-npu-ryan" });
+    expect(screen.queryByRole("dialog", { name: "Reading to you" })).toBeNull();
   });
 
-  it("plugging the phone's voice in reads with it, and a box voice brings the box back", async () => {
+  it("picking a box voice over the phone's brings the box back", async () => {
     setUp(settings({ brain_read_aloud_engine: "native", brain_answer_voice: "kokoro-af_heart" }));
     render(<VoiceScreen />);
-    expect(await screen.findByText("Phone voice", { selector: ".vo-big" })).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Shape Phone voice's sound" }));
-    expect(screen.getByRole("button", { name: "Video narrator" })).toBeDisabled();
-    fireEvent.click(await screen.findByRole("button", { name: /^Grandpa storyteller,/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Reading to you" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Reading to you: Phone voice" }));
+    const list = picker("Reading to you");
+    expect(list.getByRole("button", { name: /^Phone voice,/, pressed: true })).toBeVisible();
+    expect(list.queryByRole("button", { name: "Hear Phone voice" })).toBeNull();
+    fireEvent.click(list.getByRole("button", { name: /^Grandpa storyteller,/ }));
     expect(update).toHaveBeenCalledWith({
       brain_answer_voice: GRANDPA.voice,
       brain_read_aloud_engine: "piper",
     });
   });
 
-  it("plugs a voice in as the video narrator, and unplugging follows read-aloud again", async () => {
+  it("picks the video narrator, and Same as reading follows read-aloud again", async () => {
     setUp(settings({ video_narrator_voice: "" }));
     render(<VoiceScreen />);
     expect(await screen.findByText("Tells a video's story · same as reading")).toBeInTheDocument();
-    fireEvent.click(await screen.findByRole("button", { name: /^Ryan,/ }));
-    const narrator = screen.getByRole("button", { name: "Video narrator" });
-    await waitFor(() => expect(narrator).toBeEnabled());
-    fireEvent.click(narrator);
+    fireEvent.click(screen.getByRole("button", { name: /^Video narrator:/ }));
+    const list = picker("Video narrator");
+    expect(
+      list.getByRole("button", { name: /^Same as reading to you,/, pressed: true }),
+    ).toBeVisible();
+    // The phone can't narrate, so it is no choice here.
+    expect(list.queryByRole("button", { name: /^Phone voice,/ })).toBeNull();
+    fireEvent.click(list.getByRole("button", { name: /^Ryan,/ }));
     expect(update).toHaveBeenCalledWith({ video_narrator_voice: "qwen3-ryan" });
-    expect(narrator).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(narrator);
+    fireEvent.click(await screen.findByRole("button", { name: "Video narrator: Ryan" }));
+    fireEvent.click(
+      picker("Video narrator").getByRole("button", { name: /^Same as reading to you,/ }),
+    );
     expect(update).toHaveBeenCalledWith({ video_narrator_voice: "" });
   });
-
   it("shapes the deck voice's own sound and saves it with that voice", async () => {
     setUp(settings({ brain_answer_voice: "qwen3-ryan" }));
     render(<VoiceScreen />);
@@ -162,27 +166,45 @@ describe("VoiceScreen", () => {
     expect(update).toHaveBeenCalledWith({ brain_answer_voice: "qwen3-npu-ryan" });
   });
 
-  it("a save the box refuses says so on the card", async () => {
+  it("a save the box refuses says so", async () => {
     setUp(settings());
     update.mockRejectedValue(new Error("offline"));
     render(<VoiceScreen />);
-    fireEvent.click(await screen.findByRole("button", { name: /^Ryan,/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Reading to you" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Reading to you: Grandpa storyteller" }),
+    );
+    fireEvent.click(picker("Reading to you").getByRole("button", { name: /^Ryan,/ }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't save that");
   });
 
-  it("a role puts its voice in the player, and a card that picks its own opens", async () => {
-    setUp(settings({ video_narrator_voice: "qwen3-ryan" }));
+  it("a card that picks its own voice opens from the lineup", async () => {
+    setUp(settings());
     const onOpen = vi.fn();
     render(<VoiceScreen onOpen={onOpen} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Video narrator: Ryan" }));
-    expect(screen.getByText("Ryan", { selector: ".vo-big" })).toBeVisible();
-    // A role only loads the player; the sheet opens on Shape or a voice.
-    expect(screen.queryByRole("slider", { name: "Pitch" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /^Puppets/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Puppets/ }));
     expect(onOpen).toHaveBeenCalledWith("puppets");
   });
 
+  it("tries a voice on words of the owner's own, here and in the picker", async () => {
+    setUp(settings({ brain_answer_voice: "kokoro-af_heart" }));
+    const tts = vi.spyOn(api, "brainTts").mockReturnValue(new Promise(() => {}));
+    render(<VoiceScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: "Shape Heart's sound" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "What it says" }), {
+      target: { value: "Dinner is at six." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Hear Heart" }));
+    expect(tts.mock.calls[0]?.[1]).toBe("Dinner is at six.");
+    fireEvent.click(screen.getByRole("button", { name: "Sample line" }));
+    expect(screen.getByRole("textbox", { name: "What it says" })).toHaveValue(SAMPLE_TEXT);
+    fireEvent.change(screen.getByRole("textbox", { name: "What it says" }), {
+      target: { value: "Dinner is at six." },
+    });
+    fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: "Reading to you: Heart" }));
+    fireEvent.click(picker("Reading to you").getByRole("button", { name: "Hear Ryan" }));
+    expect(tts.mock.calls.at(-1)?.[1]).toBe("Dinner is at six.");
+  });
   it("with the phone reading, the narrator row names the box voice that narrates", async () => {
     setUp(settings({ brain_read_aloud_engine: "native", brain_answer_voice: "kokoro-af_heart" }));
     render(<VoiceScreen />);

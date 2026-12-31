@@ -119,6 +119,10 @@ export function VoiceScreen({
   // The voice on the deck; null follows whichever voice reads to you.
   const [deckId, setDeckId] = useState<string | null>(null);
   const [deckOpen, setDeckOpen] = useState(false);
+  // The role whose voice is being picked from the list.
+  const [picking, setPicking] = useState<"read" | "narrate" | null>(null);
+  // What a voice says when tried, the owner's own words or the sample line.
+  const [line, setLine] = useState(SAMPLE_TEXT);
   const [filter, setFilter] = useState<Filter>("all");
   const [moreFast, setMoreFast] = useState(false);
   const [making, setMaking] = useState(false);
@@ -186,6 +190,8 @@ export function VoiceScreen({
     : native
       ? soundKey(v.answerVoice ?? BOX_DEFAULT_VOICE)
       : readingId;
+  const spoken = line.trim() || SAMPLE_TEXT;
+  const followId = native ? soundKey(v.answerVoice ?? BOX_DEFAULT_VOICE) : readingId;
   // Until the box answers, the roles would name the default voice, not the real one.
   const loaded = narrator !== null;
   const sound = (id: string): VoiceSound => v.voiceSounds[id] ?? DEFAULT_SOUND;
@@ -258,7 +264,7 @@ export function VoiceScreen({
       stop();
       return;
     }
-    render(deck, SAMPLE_TEXT, () => setPlaying(deck));
+    render(deck, spoken, () => setPlaying(deck));
   }
 
   function playWord(text: string, key: string) {
@@ -391,7 +397,6 @@ export function VoiceScreen({
   const deckPhone = deck === PHONE;
   const deckPlaying = playing === deck;
   const reads = deck === readingId;
-  const narrates = !deckPhone && deck === narratorId;
 
   const pad = (id: string) => {
     const roles = [id === readingId, id === narratorId && id !== PHONE].filter(Boolean).length;
@@ -428,13 +433,20 @@ export function VoiceScreen({
     </span>
   );
 
-  const role = (icon: ReactNode, title: string, sub: string, id: string, note: string | null) => (
+  const role = (
+    kind: "read" | "narrate",
+    icon: ReactNode,
+    title: string,
+    sub: string,
+    id: string,
+    note: string | null,
+  ) => (
     <button
       type="button"
-      className={`vo-role${loaded && id === deck ? " sel" : ""}`}
+      className="vo-role"
       disabled={!loaded}
       aria-label={loaded ? `${title}: ${nameOf(id)}${note ? `, ${note}` : ""}` : title}
-      onClick={() => putOnDeck(id)}
+      onClick={() => setPicking(kind)}
     >
       <span className="vo-role-ic" aria-hidden="true">
         {icon}
@@ -447,6 +459,56 @@ export function VoiceScreen({
       {loaded && <span className="vo-role-v">{nameOf(id)}</span>}
     </button>
   );
+
+  /** Give the role being picked `id` ("" sets the narrator back to following read-aloud). */
+  function pick(id: string) {
+    if (picking === "read") {
+      if (id !== readingId) readWith(id);
+    } else if (id !== (narrator ? narratorId : "")) narrateWith(id);
+    setPicking(null);
+  }
+
+  const pickRow = (id: string, name: string, sub: string, hear: string) => {
+    const on = picking === "read" ? id === readingId : id === (narrator ? narratorId : "");
+    const key = `pick:${id}`;
+    return (
+      <div key={id || "follow"} className={`vo-pick-row${on ? " on" : ""}`}>
+        <button
+          type="button"
+          className="vo-pick-use"
+          aria-pressed={on}
+          aria-label={`${name}, ${sub}`}
+          onClick={() => pick(id)}
+        >
+          <span className="vo-route-dot">{on && <CheckIcon size={12} />}</span>
+          <span className="vo-role-t">
+            <span className="vo-role-n">{name}</span>
+            <span className="vo-role-s">{sub}</span>
+          </span>
+        </button>
+        {hear !== PHONE && (
+          <button
+            type="button"
+            className={`vo-pick-hear${playing === key ? " on" : ""}`}
+            aria-label={playing === key ? "Stop" : `Hear ${name}`}
+            onClick={() => (playing === key ? stop() : render(hear, spoken, () => setPlaying(key)))}
+          >
+            {playing === key ? <StopIcon size={16} /> : <PlayIcon size={16} />}
+          </button>
+        )}
+      </div>
+    );
+  };
+
+  const pickGroup = (title: string, ids: string[]) =>
+    ids.length > 0 && (
+      <div className="vo-pick-group" key={title}>
+        <span className="vo-lab">{title}</span>
+        <div className="vo-card vo-roles">
+          {ids.map((id) => pickRow(id, nameOf(id), summary(id, sound(id)), id))}
+        </div>
+      </div>
+    );
 
   const elsewhere = (icon: ReactNode, title: string, sub: string, card: VoiceElsewhere) => (
     <button type="button" className="vo-role" disabled={!onOpen} onClick={() => onOpen?.(card)}>
@@ -466,10 +528,11 @@ export function VoiceScreen({
   return (
     <main className="screen-body vo">
       <p className="vo-intro">
-        Who speaks for each part of the app. Tap one to load it below, or a voice to shape it.
+        Who speaks for each part of the app. Tap one to pick its voice, or tap a voice to shape how
+        it sounds.
       </p>
       {/* While the sheet is up, its own copy speaks, not one behind the scrim. */}
-      {(error || v.syncError) && !deckOpen && (
+      {(error || v.syncError) && !deckOpen && !picking && (
         <p className="settings-meta settings-error" role="alert">
           {v.syncError ?? error}
         </p>
@@ -480,6 +543,7 @@ export function VoiceScreen({
       </div>
       <div className="vo-card vo-roles">
         {role(
+          "read",
           <ChatIcon size={18} />,
           "Reading to you",
           "Chat answers and the wall",
@@ -487,6 +551,7 @@ export function VoiceScreen({
           null,
         )}
         {role(
+          "narrate",
           <VideoIcon size={18} />,
           "Video narrator",
           "Tells a video's story",
@@ -585,7 +650,7 @@ export function VoiceScreen({
 
       {/* Sticky, not fixed: it rides the card's own scroller, so it never covers the words. */}
       {/* Hidden under the sheet, so its play button never doubles the sheet's. */}
-      {!deckOpen && (
+      {!deckOpen && !picking && (
         <section className="vo-player" aria-label={`${deckName} on the deck`}>
           <button
             type="button"
@@ -643,11 +708,30 @@ export function VoiceScreen({
                 <i key={i} style={{ height: h, animationDelay: `${(i % 11) * 70}ms` }} />
               ))}
             </div>
-            <span className="vo-line">
-              {deckPhone
-                ? "The phone speaks it itself, so it can't be heard here."
-                : `“${SAMPLE_TEXT}”`}
-            </span>
+            {deckPhone ? (
+              <span className="vo-line">
+                The phone speaks it itself, so it can't be heard here.
+              </span>
+            ) : (
+              <div className="vo-say">
+                <span className="vo-shape-lab">
+                  <span>What it says</span>
+                  {line !== SAMPLE_TEXT && (
+                    <button type="button" className="vo-link" onClick={() => setLine(SAMPLE_TEXT)}>
+                      Sample line
+                    </button>
+                  )}
+                </span>
+                <textarea
+                  aria-label="What it says"
+                  rows={2}
+                  maxLength={500}
+                  value={line}
+                  placeholder={SAMPLE_TEXT}
+                  onChange={(e) => setLine(e.target.value)}
+                />
+              </div>
+            )}
 
             <div className="vo-divider" />
             <div className="vo-shape">
@@ -739,36 +823,31 @@ export function VoiceScreen({
               </div>
             </div>
 
-            <div className="vo-divider" />
-            <div className="vo-shape-lab">
-              <span>Use {deckName} for</span>
-              <span className="vo-aside">Tap to plug in</span>
-            </div>
-            <div className="vo-routes">
-              <button
-                type="button"
-                className={`vo-route${reads ? " on" : ""}`}
-                aria-pressed={reads}
-                onClick={() => !reads && readWith(deck)}
-              >
-                <span className="vo-route-dot">{reads && <CheckIcon size={12} />}</span>
-                <span className="vo-route-l">Reading to you</span>
-              </button>
-              <button
-                type="button"
-                className={`vo-route${narrates ? " on" : ""}`}
-                aria-pressed={narrates}
-                disabled={deckPhone || narrator === null}
-                onClick={() => {
-                  // On: back to following read-aloud, unless that is already how it got here.
-                  if (!narrates) narrateWith(deck);
-                  else if (narrator) narrateWith("");
-                }}
-              >
-                <span className="vo-route-dot">{narrates && <CheckIcon size={12} />}</span>
-                <span className="vo-route-l">Video narrator</span>
-              </button>
-            </div>
+            {(error || v.syncError) && (
+              <p className="settings-meta settings-error" role="alert">
+                {v.syncError ?? error}
+              </p>
+            )}
+          </div>
+        </Sheet>
+      )}
+
+      {picking && (
+        <Sheet
+          title={picking === "read" ? "Reading to you" : "Video narrator"}
+          onClose={() => setPicking(null)}
+        >
+          <div className="vo-pick">
+            {picking === "narrate" &&
+              pickRow("", "Same as reading to you", `Now ${nameOf(followId)}`, followId)}
+            {pickGroup("Yours", mine)}
+            {pickGroup("Best", best)}
+            {pickGroup("Fast", fast)}
+            {picking === "read" && pickGroup("Phone", [PHONE])}
+            <p className="sl-hint">
+              Play says “{spoken.length > 60 ? `${spoken.slice(0, 60)}…` : spoken}” in each voice;
+              change the words in any voice's sound.
+            </p>
             {(error || v.syncError) && (
               <p className="settings-meta settings-error" role="alert">
                 {v.syncError ?? error}
