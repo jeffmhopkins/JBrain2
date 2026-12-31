@@ -952,7 +952,7 @@ export function App() {
               {card === "data" && <DataScreen />}
               {card === "cast" && <CastScreen />}
               {card === "puppets" && <PuppetsScreen />}
-              {card === "voice" && <VoiceScreen />}
+              {card === "voice" && <VoiceScreen onOpen={openCard} />}
               {card === "homenet" && (
                 <HomeNetworkScreen
                   onOpenTask={(id) => {

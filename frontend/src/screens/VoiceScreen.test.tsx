@@ -71,11 +71,16 @@ describe("VoiceScreen", () => {
     setUp(settings({ voice_sounds: { [GRANDPA.voice]: SOUND } }));
     render(<VoiceScreen />);
     expect(await screen.findByText("Grandpa storyteller", { selector: ".vo-big" })).toBeVisible();
+    // Qwen3 sets its own pace, so the player names only its pitch and effects.
+    expect(screen.getByText("pitch −2 · Chorus", { selector: ".vo-player .vo-sub" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Reading to you: Grandpa storyteller" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Video narrator: Grandpa storyteller, same as reading" }),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Shape Grandpa storyteller's sound" }));
     expect(screen.getByText("Your voice · Qwen3")).toBeInTheDocument();
-    // Qwen3 sets its own pace; pitch and effects are its own.
-    expect(screen.getByText("Own pace")).toBeInTheDocument();
-    expect(screen.getByText("−2")).toBeInTheDocument();
-    expect(screen.getByText("Chorus")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Reading to you" })).toHaveAttribute(
       "aria-pressed",
       "true",
@@ -107,6 +112,7 @@ describe("VoiceScreen", () => {
     setUp(settings({ brain_read_aloud_engine: "native", brain_answer_voice: "kokoro-af_heart" }));
     render(<VoiceScreen />);
     expect(await screen.findByText("Phone voice", { selector: ".vo-big" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Shape Phone voice's sound" }));
     expect(screen.getByRole("button", { name: "Video narrator" })).toBeDisabled();
     fireEvent.click(await screen.findByRole("button", { name: /^Grandpa storyteller,/ }));
     fireEvent.click(screen.getByRole("button", { name: "Reading to you" }));
@@ -119,7 +125,7 @@ describe("VoiceScreen", () => {
   it("plugs a voice in as the video narrator, and unplugging follows read-aloud again", async () => {
     setUp(settings({ video_narrator_voice: "" }));
     render(<VoiceScreen />);
-    expect(await screen.findByText("Same as reading to you")).toBeInTheDocument();
+    expect(await screen.findByText("Tells a video's story · same as reading")).toBeInTheDocument();
     fireEvent.click(await screen.findByRole("button", { name: /^Ryan,/ }));
     const narrator = screen.getByRole("button", { name: "Video narrator" });
     await waitFor(() => expect(narrator).toBeEnabled());
@@ -134,7 +140,6 @@ describe("VoiceScreen", () => {
     setUp(settings({ brain_answer_voice: "qwen3-ryan" }));
     render(<VoiceScreen />);
     fireEvent.click(await screen.findByRole("button", { name: /^Heart,/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Shape Heart's sound" }));
     fireEvent.click(screen.getByRole("button", { name: "Robot" }));
     expect(update).toHaveBeenCalledWith({
       voice_sounds: { "kokoro-af_heart": { speed: 1, pitch: 0, chorus: false, robot: true } },
@@ -164,6 +169,35 @@ describe("VoiceScreen", () => {
     fireEvent.click(await screen.findByRole("button", { name: /^Ryan,/ }));
     fireEvent.click(screen.getByRole("button", { name: "Reading to you" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't save that");
+  });
+
+  it("a role puts its voice in the player, and a card that picks its own opens", async () => {
+    setUp(settings({ video_narrator_voice: "qwen3-ryan" }));
+    const onOpen = vi.fn();
+    render(<VoiceScreen onOpen={onOpen} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Video narrator: Ryan" }));
+    expect(screen.getByText("Ryan", { selector: ".vo-big" })).toBeVisible();
+    // A role only loads the player; the sheet opens on Shape or a voice.
+    expect(screen.queryByRole("slider", { name: "Pitch" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Puppets/ }));
+    expect(onOpen).toHaveBeenCalledWith("puppets");
+  });
+
+  it("with the phone reading, the narrator row names the box voice that narrates", async () => {
+    setUp(settings({ brain_read_aloud_engine: "native", brain_answer_voice: "kokoro-af_heart" }));
+    render(<VoiceScreen />);
+    expect(
+      await screen.findByRole("button", { name: "Video narrator: Heart, same as reading" }),
+    ).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Reading to you: Phone voice" })).toBeEnabled();
+  });
+
+  it("the roles name no voice until the box answers", async () => {
+    setUp(settings());
+    vi.spyOn(api, "getSettings").mockReturnValue(new Promise(() => {}));
+    render(<VoiceScreen />);
+    expect(await screen.findByRole("button", { name: "Reading to you" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Video narrator" })).toBeDisabled();
   });
 
   it("leaves Read answers aloud to each chat's own Settings", async () => {

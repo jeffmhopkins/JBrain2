@@ -1,8 +1,9 @@
-// The Voice card as a studio (owner's pick 2026-12-31, /mnt/project-files/voice-unified/
-// c-studio.html): one voice sits on the deck, where it plays, takes its own speed, pitch and
-// effects, and plugs into the parts of the app it speaks for. Below, every voice is a pad that
-// puts it on the deck, then who speaks where, then how to say a word. Each voice keeps its own
-// sound on the box (voice_sounds); the voice reading to you drives read-aloud's live sound.
+// The Voice card as a lineup (owner's pick 2026-12-31, docs/mocks/voice-unified/blend/
+// d-lineup.html): who speaks for each part of the app comes first, every voice right after, and
+// a slim player docked at the foot holds the voice on the deck. Tapping a voice, or Shape, opens
+// the full deck as a sheet, where it plays, takes its own speed, pitch and effects, and plugs
+// into the parts of the app it speaks for. Each voice keeps its own sound on the box
+// (voice_sounds); the voice reading to you drives read-aloud's live sound.
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { ReadAloudPatch } from "../agent/readAloudBus";
@@ -11,11 +12,14 @@ import { type VoiceClone, type VoiceSound, api } from "../api/client";
 import { PageLayer } from "../components/PageLayer";
 import { PickOne } from "../components/PickOne";
 import { SettingSlider } from "../components/SettingsControls";
+import { Sheet } from "../components/Sheet";
 import { type AddMode, AddVoiceSheet, VoiceCloneList } from "../components/VoiceClones";
 import { WordList } from "../components/WordList";
 import {
   ChatIcon,
   CheckIcon,
+  ChevronRightIcon,
+  DiceIcon,
   InfoIcon,
   MicIcon,
   PersonIcon,
@@ -23,6 +27,7 @@ import {
   PlusIcon,
   SlidersIcon,
   SmartphoneIcon,
+  SproutIcon,
   StarIcon,
   StopIcon,
   UndoIcon,
@@ -85,10 +90,6 @@ function sameSound(a: VoiceSound, b: VoiceSound): boolean {
   return a.speed === b.speed && a.pitch === b.pitch && a.chorus === b.chorus && a.robot === b.robot;
 }
 
-function effectsOf(s: VoiceSound): string {
-  return [s.chorus && "Chorus", s.robot && "Robot"].filter(Boolean).join(", ");
-}
-
 /** "1.10× · pitch −1 · Chorus", or "Default sound". Qwen3 sets its own pace, so no speed. */
 function summary(id: string, s: VoiceSound): string {
   const parts = [
@@ -105,13 +106,19 @@ const SCOPE = Array.from({ length: 44 }, (_, i) =>
   Math.round(8 + Math.abs(Math.sin(i * 0.55) * Math.cos(i * 0.21)) * 30),
 );
 
-export function VoiceScreen({ record }: { record?: StartLine } = {}): ReactNode {
+/** The cards that pick a voice of their own, opened from the lineup. */
+export type VoiceElsewhere = "rpg" | "growbot" | "puppets";
+
+export function VoiceScreen({
+  record,
+  onOpen,
+}: { record?: StartLine; onOpen?: (card: VoiceElsewhere) => void } = {}): ReactNode {
   const v = useVoiceSettings();
   const [clones, setClones] = useState<VoiceClone[] | null>(null);
   const [narrator, setNarrator] = useState<string | null>(null);
   // The voice on the deck; null follows whichever voice reads to you.
   const [deckId, setDeckId] = useState<string | null>(null);
-  const [shaping, setShaping] = useState(false);
+  const [deckOpen, setDeckOpen] = useState(false);
   const [filter, setFilter] = useState<Filter>("all");
   const [moreFast, setMoreFast] = useState(false);
   const [making, setMaking] = useState(false);
@@ -173,7 +180,14 @@ export function VoiceScreen({ record }: { record?: StartLine } = {}): ReactNode 
     deckId && (!isCloneVoice(deckId) || clones === null || mine.includes(deckId))
       ? deckId
       : readingId;
-  const narratorId = narrator ? soundKey(narrator) : readingId;
+  // The phone can't narrate: following read-aloud, the box narrates in the box voice set for it.
+  const narratorId = narrator
+    ? soundKey(narrator)
+    : native
+      ? soundKey(v.answerVoice ?? BOX_DEFAULT_VOICE)
+      : readingId;
+  // Until the box answers, the roles would name the default voice, not the real one.
+  const loaded = narrator !== null;
   const sound = (id: string): VoiceSound => v.voiceSounds[id] ?? DEFAULT_SOUND;
   const deckSound = sound(deck);
 
@@ -343,11 +357,11 @@ export function VoiceScreen({ record }: { record?: StartLine } = {}): ReactNode 
     v.commit({ brain_answer_voice: target });
   }
 
-  function putOnDeck(id: string) {
+  function putOnDeck(id: string, open = false) {
     flushSound();
     if (playing && playing !== id) stop();
     setDeckId(id);
-    setShaping(false);
+    if (open) setDeckOpen(true);
   }
 
   // The pads: your voices, Qwen3's built-ins, Kokoro's, the phone's. Qwen3 by its GPU id.
@@ -389,7 +403,7 @@ export function VoiceScreen({ record }: { record?: StartLine } = {}): ReactNode 
         className={`vo-card vo-pad${id === deck ? " sel" : ""}`}
         aria-pressed={id === deck}
         aria-label={`${name}, ${summary(id, sound(id))}`}
-        onClick={() => putOnDeck(id)}
+        onClick={() => putOnDeck(id, true)}
       >
         <span className={`vo-avatar xs ${tone(id)}`} aria-hidden="true">
           {id === PHONE ? <SmartphoneIcon size={16} /> : initials(name)}
@@ -408,48 +422,233 @@ export function VoiceScreen({ record }: { record?: StartLine } = {}): ReactNode 
     );
   };
 
+  const avatar = (id: string, size?: "xs") => (
+    <span className={`vo-avatar${size ? ` ${size}` : ""} ${tone(id)}`} aria-hidden="true">
+      {id === PHONE ? <SmartphoneIcon size={size ? 16 : 24} /> : initials(nameOf(id))}
+    </span>
+  );
+
+  const role = (icon: ReactNode, title: string, sub: string, id: string, note: string | null) => (
+    <button
+      type="button"
+      className={`vo-role${loaded && id === deck ? " sel" : ""}`}
+      disabled={!loaded}
+      aria-label={loaded ? `${title}: ${nameOf(id)}${note ? `, ${note}` : ""}` : title}
+      onClick={() => putOnDeck(id)}
+    >
+      <span className="vo-role-ic" aria-hidden="true">
+        {icon}
+      </span>
+      <span className="vo-role-t">
+        <span className="vo-role-n">{title}</span>
+        {/* The note rides the subtitle so every role's voice lines up on the right. */}
+        <span className="vo-role-s">{note && loaded ? `${sub} · ${note}` : sub}</span>
+      </span>
+      {loaded && <span className="vo-role-v">{nameOf(id)}</span>}
+    </button>
+  );
+
+  const elsewhere = (icon: ReactNode, title: string, sub: string, card: VoiceElsewhere) => (
+    <button type="button" className="vo-role" disabled={!onOpen} onClick={() => onOpen?.(card)}>
+      <span className="vo-role-ic" aria-hidden="true">
+        {icon}
+      </span>
+      <span className="vo-role-t">
+        <span className="vo-role-n">{title}</span>
+        <span className="vo-role-s">{sub}</span>
+      </span>
+      <ChevronRightIcon size={18} />
+    </button>
+  );
+
   // screen-body is the card's own scroller: without it the page is clipped at the screen's
-  // foot once the deck and pads outgrow a phone.
+  // foot once the lineup and pads outgrow a phone.
   return (
     <main className="screen-body vo">
       <p className="vo-intro">
-        Tune a voice, then plug it into the parts of the app it speaks for.
+        Who speaks for each part of the app. Tap one to load it below, or a voice to shape it.
       </p>
+      {/* While the sheet is up, its own copy speaks, not one behind the scrim. */}
+      {(error || v.syncError) && !deckOpen && (
+        <p className="settings-meta settings-error" role="alert">
+          {v.syncError ?? error}
+        </p>
+      )}
 
-      <section className="vo-card vo-deck" aria-label={`${deckName} on the deck`}>
-        <div className="vo-who">
-          <span className={`vo-avatar ${tone(deck)}`} aria-hidden="true">
-            {deckPhone ? <SmartphoneIcon size={24} /> : initials(deckName)}
-          </span>
-          <div className="vo-who-t">
-            <span className="vo-lab">On the deck</span>
-            <span className="vo-big">{deckName}</span>
-            <span className="vo-sub">{kindOf(deck)}</span>
-          </div>
+      <div className="vo-sec">
+        <span className="vo-lab">Who speaks</span>
+      </div>
+      <div className="vo-card vo-roles">
+        {role(
+          <ChatIcon size={18} />,
+          "Reading to you",
+          "Chat answers and the wall",
+          readingId,
+          null,
+        )}
+        {role(
+          <VideoIcon size={18} />,
+          "Video narrator",
+          "Tells a video's story",
+          narratorId,
+          narrator ? null : "same as reading",
+        )}
+      </div>
+
+      <div className="vo-sec">
+        <span className="vo-lab">Picked on their own pages</span>
+      </div>
+      <div className="vo-card vo-roles">
+        {elsewhere(<DiceIcon size={18} />, "Tabletop game", "Each character's voice", "rpg")}
+        {elsewhere(<SproutIcon size={18} />, "GrowBot personas", "Plant check-ins", "growbot")}
+        {elsewhere(<PersonIcon size={18} />, "Puppets", "Each puppet picks its own", "puppets")}
+      </div>
+      <p className="sl-hint vo-empty">Each speaks with its voice's sound from here.</p>
+
+      <div className="vo-sec">
+        <span className="vo-lab">Voices</span>
+        {mine.length > 0 ? (
+          <button type="button" className="vo-link" onClick={() => setManaging(true)}>
+            Manage yours
+          </button>
+        ) : (
+          <span className="vo-aside">Tap one to shape it</span>
+        )}
+      </div>
+      <PickOne label="Show voices" value={filter} options={filters} onPick={setFilter} />
+      <div className="vo-pads">
+        {canAdd && (filter === "all" || filter === "yours") && (
           <button
             type="button"
-            className={`vo-playbig${deckPlaying ? " on" : ""}`}
+            className="vo-card vo-pad new"
+            aria-expanded={making}
+            onClick={() => setMaking((m) => !m)}
+          >
+            <PlusIcon size={20} />
+            <span className="vo-pad-name">Make a voice</span>
+            <span className="vo-pad-meta">
+              {designReady() ? "Describe · Record · Upload" : "Record · Upload"}
+            </span>
+          </button>
+        )}
+        {pads.map(pad)}
+        {filter === "all" && hiddenFast > 0 && (
+          <button
+            type="button"
+            className="vo-card vo-pad new more"
+            onClick={() => setMoreFast(true)}
+          >
+            <span className="vo-pad-name">+{hiddenFast} more</span>
+            <span className="vo-pad-meta">fast voices</span>
+          </button>
+        )}
+      </div>
+      {making && canAdd && (
+        <div className="vo-make">
+          {designReady() && (
+            <button type="button" className="vo-btn" onClick={() => setAdding("describe")}>
+              <StarIcon size={16} />
+              Describe
+            </button>
+          )}
+          <button type="button" className="vo-btn" onClick={() => setAdding("rec")}>
+            <MicIcon size={16} />
+            Record
+          </button>
+          <button type="button" className="vo-btn" onClick={() => setAdding("up")}>
+            <UploadIcon size={16} />
+            Upload
+          </button>
+        </div>
+      )}
+      {v.voices !== null && v.voices.length === 0 && (
+        <p className="sl-hint">No voices on the box right now, so the phone's own voice reads.</p>
+      )}
+      <div className="vo-legend" aria-hidden="true">
+        <i /> Speaks for a part of the app
+      </div>
+
+      <div className="vo-sec">
+        <span className="vo-lab">How to say a word</span>
+        <span className="vo-aside">Every voice</span>
+      </div>
+      <p className="sl-hint vo-empty">
+        Spell it how it sounds, with spaces between chunks: “GIF → jiff”.
+      </p>
+      <WordList
+        lexicon={v.lexicon}
+        onSave={saveLexicon}
+        playingKey={playingWord}
+        onPlay={playWord}
+        onStop={stop}
+      />
+
+      {/* Sticky, not fixed: it rides the card's own scroller, so it never covers the words. */}
+      {/* Hidden under the sheet, so its play button never doubles the sheet's. */}
+      {!deckOpen && (
+        <section className="vo-player" aria-label={`${deckName} on the deck`}>
+          <button
+            type="button"
+            className={`vo-playbig sm${deckPlaying ? " on" : ""}`}
             aria-label={deckPlaying ? "Stop" : `Hear ${deckName}`}
             disabled={deckPhone}
             onClick={playDeck}
           >
-            {deckPlaying ? <StopIcon size={22} /> : <PlayIcon size={22} />}
+            {deckPlaying ? <StopIcon size={18} /> : <PlayIcon size={18} />}
           </button>
-        </div>
-        <div className={`vo-scope${deckPlaying ? " live" : ""}`} aria-hidden="true">
-          {SCOPE.map((h, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: a fixed decorative row
-            <i key={i} style={{ height: h, animationDelay: `${(i % 11) * 70}ms` }} />
-          ))}
-        </div>
-        <span className="vo-line">
-          {deckPhone
-            ? "The phone speaks it itself, so it can't be heard here."
-            : `“${SAMPLE_TEXT}”`}
-        </span>
+          <span className="vo-player-t">
+            <span className="vo-big sm">{deckName}</span>
+            <span className="vo-sub">{summary(deck, deckSound)}</span>
+          </span>
+          <span className={`vo-scope mini${deckPlaying ? " live" : ""}`} aria-hidden="true">
+            {SCOPE.slice(0, 18).map((h, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: a fixed decorative row
+              <i key={i} style={{ height: h / 2, animationDelay: `${(i % 11) * 70}ms` }} />
+            ))}
+          </span>
+          <button
+            type="button"
+            className="vo-btn tune sm"
+            aria-label={`Shape ${deckName}'s sound`}
+            onClick={() => setDeckOpen(true)}
+          >
+            <SlidersIcon size={16} />
+            Shape
+          </button>
+        </section>
+      )}
 
-        {shaping ? (
-          <>
+      {deckOpen && (
+        <Sheet title={`${deckName}'s sound`} onClose={() => setDeckOpen(false)}>
+          <div className="vo-deck">
+            <div className="vo-who">
+              {avatar(deck)}
+              <div className="vo-who-t">
+                <span className="vo-big">{deckName}</span>
+                <span className="vo-sub">{kindOf(deck)}</span>
+              </div>
+              <button
+                type="button"
+                className={`vo-playbig${deckPlaying ? " on" : ""}`}
+                aria-label={deckPlaying ? "Stop" : `Hear ${deckName}`}
+                disabled={deckPhone}
+                onClick={playDeck}
+              >
+                {deckPlaying ? <StopIcon size={22} /> : <PlayIcon size={22} />}
+              </button>
+            </div>
+            <div className={`vo-scope${deckPlaying ? " live" : ""}`} aria-hidden="true">
+              {SCOPE.map((h, i) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: a fixed decorative row
+                <i key={i} style={{ height: h, animationDelay: `${(i % 11) * 70}ms` }} />
+              ))}
+            </div>
+            <span className="vo-line">
+              {deckPhone
+                ? "The phone speaks it itself, so it can't be heard here."
+                : `“${SAMPLE_TEXT}”`}
+            </span>
+
             <div className="vo-divider" />
             <div className="vo-shape">
               <div>
@@ -537,183 +736,47 @@ export function VoiceScreen({ record }: { record?: StartLine } = {}): ReactNode 
                   <UndoIcon size={16} />
                   Reset to default
                 </button>
-                <button type="button" className="vo-link" onClick={() => setShaping(false)}>
-                  Done
-                </button>
               </div>
             </div>
-          </>
-        ) : (
-          <>
-            <div className="vo-knobs">
-              <div className="vo-knob">
-                <span className="vo-knob-k">Speed</span>
-                <span className="vo-knob-v">
-                  {deckQwen ? "Own pace" : `${deckSound.speed.toFixed(2)}×`}
-                </span>
-              </div>
-              <div className="vo-knob">
-                <span className="vo-knob-k">Pitch</span>
-                <span className="vo-knob-v">{signed(deckSound.pitch)}</span>
-              </div>
-              <div className="vo-knob wide">
-                <span className="vo-knob-k">Effects</span>
-                <span className="vo-knob-v">
-                  {deckPhone ? "None" : effectsOf(deckSound) || "None"}
-                </span>
-              </div>
+
+            <div className="vo-divider" />
+            <div className="vo-shape-lab">
+              <span>Use {deckName} for</span>
+              <span className="vo-aside">Tap to plug in</span>
             </div>
-            <button type="button" className="vo-btn tune" onClick={() => setShaping(true)}>
-              <SlidersIcon size={16} />
-              Shape {deckName}'s sound
-            </button>
-          </>
-        )}
-
-        <div className="vo-divider" />
-        <div className="vo-shape-lab">
-          <span>{deckName} speaks for</span>
-          <span className="vo-aside">Tap to plug in</span>
-        </div>
-        <div className="vo-routes">
-          <button
-            type="button"
-            className={`vo-route${reads ? " on" : ""}`}
-            aria-pressed={reads}
-            onClick={() => !reads && readWith(deck)}
-          >
-            <span className="vo-route-dot">{reads && <CheckIcon size={12} />}</span>
-            <span className="vo-route-l">Reading to you</span>
-          </button>
-          <button
-            type="button"
-            className={`vo-route${narrates ? " on" : ""}`}
-            aria-pressed={narrates}
-            disabled={deckPhone || narrator === null}
-            onClick={() => {
-              // On: back to following read-aloud, unless that is already how it got here.
-              if (!narrates) narrateWith(deck);
-              else if (narrator) narrateWith("");
-            }}
-          >
-            <span className="vo-route-dot">{narrates && <CheckIcon size={12} />}</span>
-            <span className="vo-route-l">Video narrator</span>
-          </button>
-        </div>
-        <p className="vo-note">
-          <PersonIcon size={16} />
-          <span>
-            Puppets, tabletop games and GrowBot personas pick a voice on their own pages, and each
-            speaks with its voice's sound from here.
-          </span>
-        </p>
-      </section>
-      {(error || v.syncError) && (
-        <p className="settings-meta settings-error" role="alert">
-          {v.syncError ?? error}
-        </p>
+            <div className="vo-routes">
+              <button
+                type="button"
+                className={`vo-route${reads ? " on" : ""}`}
+                aria-pressed={reads}
+                onClick={() => !reads && readWith(deck)}
+              >
+                <span className="vo-route-dot">{reads && <CheckIcon size={12} />}</span>
+                <span className="vo-route-l">Reading to you</span>
+              </button>
+              <button
+                type="button"
+                className={`vo-route${narrates ? " on" : ""}`}
+                aria-pressed={narrates}
+                disabled={deckPhone || narrator === null}
+                onClick={() => {
+                  // On: back to following read-aloud, unless that is already how it got here.
+                  if (!narrates) narrateWith(deck);
+                  else if (narrator) narrateWith("");
+                }}
+              >
+                <span className="vo-route-dot">{narrates && <CheckIcon size={12} />}</span>
+                <span className="vo-route-l">Video narrator</span>
+              </button>
+            </div>
+            {(error || v.syncError) && (
+              <p className="settings-meta settings-error" role="alert">
+                {v.syncError ?? error}
+              </p>
+            )}
+          </div>
+        </Sheet>
       )}
-
-      <div className="vo-sec">
-        <span className="vo-lab">Voices</span>
-        {mine.length > 0 ? (
-          <button type="button" className="vo-link" onClick={() => setManaging(true)}>
-            Manage yours
-          </button>
-        ) : (
-          <span className="vo-aside">Tap one to put it on the deck</span>
-        )}
-      </div>
-      <PickOne label="Show voices" value={filter} options={filters} onPick={setFilter} />
-      <div className="vo-pads">
-        {canAdd && (filter === "all" || filter === "yours") && (
-          <button
-            type="button"
-            className="vo-card vo-pad new"
-            aria-expanded={making}
-            onClick={() => setMaking((m) => !m)}
-          >
-            <PlusIcon size={20} />
-            <span className="vo-pad-name">Make a voice</span>
-            <span className="vo-pad-meta">
-              {designReady() ? "Describe · Record · Upload" : "Record · Upload"}
-            </span>
-          </button>
-        )}
-        {pads.map(pad)}
-        {filter === "all" && hiddenFast > 0 && (
-          <button
-            type="button"
-            className="vo-card vo-pad new more"
-            onClick={() => setMoreFast(true)}
-          >
-            <span className="vo-pad-name">+{hiddenFast} more</span>
-            <span className="vo-pad-meta">fast voices</span>
-          </button>
-        )}
-      </div>
-      {making && canAdd && (
-        <div className="vo-make">
-          {designReady() && (
-            <button type="button" className="vo-btn" onClick={() => setAdding("describe")}>
-              <StarIcon size={16} />
-              Describe
-            </button>
-          )}
-          <button type="button" className="vo-btn" onClick={() => setAdding("rec")}>
-            <MicIcon size={16} />
-            Record
-          </button>
-          <button type="button" className="vo-btn" onClick={() => setAdding("up")}>
-            <UploadIcon size={16} />
-            Upload
-          </button>
-        </div>
-      )}
-      {v.voices !== null && v.voices.length === 0 && (
-        <p className="sl-hint">No voices on the box right now, so the phone's own voice reads.</p>
-      )}
-      <div className="vo-legend" aria-hidden="true">
-        <i /> Speaks for a part of the app
-      </div>
-
-      <div className="vo-sec">
-        <span className="vo-lab">Who's plugged in where</span>
-      </div>
-      <div className="vo-card vo-list">
-        <button type="button" className="vo-lrow" onClick={() => putOnDeck(readingId)}>
-          <ChatIcon size={18} />
-          <span className="vo-lrow-t">Reading to you</span>
-          <span className="vo-lrow-v">{nameOf(readingId)}</span>
-        </button>
-        <button
-          type="button"
-          className="vo-lrow"
-          disabled={narrator === null}
-          onClick={() => putOnDeck(narratorId)}
-        >
-          <VideoIcon size={18} />
-          <span className="vo-lrow-t">Video narrator</span>
-          <span className="vo-lrow-v">
-            {narrator ? nameOf(narratorId) : "Same as reading to you"}
-          </span>
-        </button>
-      </div>
-
-      <div className="vo-sec">
-        <span className="vo-lab">How to say a word</span>
-        <span className="vo-aside">Every voice</span>
-      </div>
-      <p className="sl-hint vo-empty">
-        Spell it how it sounds, with spaces between chunks: “GIF → jiff”.
-      </p>
-      <WordList
-        lexicon={v.lexicon}
-        onSave={saveLexicon}
-        playingKey={playingWord}
-        onPlay={playWord}
-        onStop={stop}
-      />
 
       {adding !== null && (
         <AddVoiceSheet
@@ -726,7 +789,7 @@ export function VoiceScreen({ record }: { record?: StartLine } = {}): ReactNode 
             setClones((list) => [...(list ?? []), c]);
             loadClones();
             v.loadVoices();
-            putOnDeck(c.voice);
+            putOnDeck(c.voice, true);
           }}
         />
       )}
