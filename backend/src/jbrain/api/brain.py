@@ -25,7 +25,7 @@ import base64
 import binascii
 import re
 from collections.abc import AsyncIterator
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 
 import anyio
 import httpx
@@ -35,6 +35,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
+from jbrain import voice_describe
 from jbrain.api.deps import PrincipalDep, SettingsDep, owner_only
 from jbrain.api.notes import SessionMakerDep, ctx_for
 from jbrain.audio import voice_clones as vc
@@ -42,6 +43,7 @@ from jbrain.auth.service import PrincipalInfo
 from jbrain.config import Settings
 from jbrain.image_gen import catalog, weights
 from jbrain.ingest.video import transcribe_audio_chunked
+from jbrain.llm import LlmRouter
 from jbrain.transcribe import STT_MODEL, SttClient
 
 log = structlog.get_logger()
@@ -404,6 +406,15 @@ class DesignIn(BaseModel):
     description: str = Field(min_length=1, max_length=vc.DESCRIPTION_MAX)
 
 
+class DescribeIn(BaseModel):
+    #: The owner's few words to grow into a description; empty for a random voice.
+    idea: str = Field(default="", max_length=voice_describe.IDEA_MAX)
+
+
+class DescribeOut(BaseModel):
+    description: str
+
+
 class DesignOut(BaseModel):
     #: The sample as base64 WAV, ready to save as it stands with `transcript` as its words.
     audio: str
@@ -478,6 +489,23 @@ async def design_clone(
     ):
         raise HTTPException(status_code=503, detail="the voice designer is not installed")
     return await design_out(_brain_base(request), body.description)
+
+
+@router.post("/brain/voice-clones/describe")
+async def describe_voice(
+    principal: PrincipalDep, request: Request, body: DescribeIn
+) -> DescribeOut:
+    """A description for the voice designer, written by the language model: grown from `idea`,
+    or a random voice when it is empty. Nothing is kept; 503 when the model can't answer."""
+    try:
+        llm = cast(LlmRouter, request.app.state.llm_router)
+        text = await voice_describe.describe(llm, body.idea)
+    except Exception as e:  # noqa: BLE001 - the router's typed refusals and faults alike
+        log.warning("voice_clone.describe_failed", error=type(e).__name__)
+        text = ""
+    if not text:
+        raise HTTPException(status_code=503, detail="Couldn't think of a voice right now.")
+    return DescribeOut(description=text)
 
 
 @router.post("/brain/voice-clones/transcribe")

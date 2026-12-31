@@ -10,12 +10,14 @@ import uuid
 import wave
 from collections.abc import Iterator
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from jbrain import voice_describe
 from jbrain.api import brain
 from jbrain.api.deps import get_settings
 from jbrain.audio import voice_clones as vc
@@ -197,6 +199,7 @@ def test_the_clone_routes_need_the_owner() -> None:
         assert anon.get("/api/brain/voice-clones").status_code == 401
         assert anon.post("/api/brain/voice-clones", json={}).status_code == 401
         assert anon.post("/api/brain/voice-clones/design", json={}).status_code == 401
+        assert anon.post("/api/brain/voice-clones/describe", json={}).status_code == 401
         assert anon.delete(f"/api/brain/voice-clones/{ID}").status_code == 401
         assert anon.get(f"/api/brain/voice-clones/{ID}/audio").status_code == 401
 
@@ -509,3 +512,41 @@ def test_designing_is_offered_only_beside_base(
             brain, "qwen_installed", lambda s, m, installed=installed: m in installed
         )
         assert client.get("/api/brain/voices").json()["design"] is design
+
+
+class _FakeLlm:
+    def __init__(self, text: object) -> None:
+        self.text = text
+        self.calls: list[dict[str, Any]] = []
+
+    async def complete(self, task: str, **kw: Any) -> Any:
+        self.calls.append({"task": task, **kw})
+        if isinstance(self.text, Exception):
+            raise self.text
+        return type("R", (), {"text": self.text})()
+
+
+def test_a_voice_is_described_at_random_or_from_the_owners_idea(client: TestClient) -> None:
+    app = cast(FastAPI, client.app)
+    llm = _FakeLlm(json.dumps({"description": "  An old man,\n deep and   slow. "}))
+    app.state.llm_router = llm
+    url = "/api/brain/voice-clones/describe"
+    assert client.post(url, json={}).json() == {"description": "An old man, deep and slow."}
+    assert client.post(url, json={"idea": "old  sailor"}).status_code == 200
+    first, second = llm.calls
+    assert first["task"] == second["task"] == "voice.describe"
+    assert json.loads(first["user_text"])["idea"] == ""
+    assert json.loads(second["user_text"])["idea"] == "old sailor"
+    assert json.loads(second["user_text"])["seed_word"] in voice_describe._SEEDS
+    for broken in ("not json", '{"description": 7}', RuntimeError("model is off")):
+        app.state.llm_router = _FakeLlm(broken)
+        assert client.post(url, json={}).status_code == 503
+    # Expand takes a full Surprise me description back in, so the idea fits what the box holds.
+    app.state.llm_router = _FakeLlm(json.dumps({"description": "A sea captain."}))
+    assert client.post(url, json={"idea": "x" * vc.DESCRIPTION_MAX}).status_code == 200
+    assert client.post(url, json={"idea": "x" * (vc.DESCRIPTION_MAX + 1)}).status_code == 422
+
+
+def test_a_description_is_kept_inside_what_the_designer_takes() -> None:
+    long = json.dumps({"description": "word " * 200})
+    assert len(voice_describe.description_from(long)) == vc.DESCRIPTION_MAX

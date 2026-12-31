@@ -199,6 +199,33 @@ describe("AddVoiceSheet · Describe", () => {
     expect(revoke).toHaveBeenCalledWith("blob:x");
   });
 
+  it("writes a random description, or grows the owner's words into one", async () => {
+    const describe = vi
+      .fn()
+      .mockResolvedValueOnce("A cheerful old fisherman, low and gravelly, slow and warm.")
+      .mockResolvedValueOnce("An old sailor in his seventies with a deep, weathered voice.");
+    render(<AddVoiceSheet canDescribe describe={describe} onClose={() => {}} onSaved={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Describe" }));
+    const box = screen.getByLabelText("What should it sound like?") as HTMLTextAreaElement;
+    expect(screen.getByRole("button", { name: "Expand" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Surprise me" }));
+    expect(describe).toHaveBeenLastCalledWith("");
+    await waitFor(() => expect(box.value).toContain("fisherman"));
+    fireEvent.change(box, { target: { value: " old sailor " } });
+    fireEvent.click(screen.getByRole("button", { name: "Expand" }));
+    expect(describe).toHaveBeenLastCalledWith("old sailor");
+    await waitFor(() => expect(box.value).toContain("weathered"));
+  });
+
+  it("says why the box couldn't write a description", async () => {
+    const describe = vi.fn().mockRejectedValue(new Error("Couldn't think of a voice right now."));
+    render(<AddVoiceSheet canDescribe describe={describe} onClose={() => {}} onSaved={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Describe" }));
+    fireEvent.click(screen.getByRole("button", { name: "Surprise me" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("couldn't write one");
+    expect(screen.getByRole("button", { name: "Surprise me" })).not.toBeDisabled();
+  });
+
   it("says why the box couldn't make the voice, and keeps nothing to save", async () => {
     const design = vi.fn().mockRejectedValue(new Error("the voice designer is not running"));
     render(<AddVoiceSheet canDescribe design={design} onClose={() => {}} onSaved={() => {}} />);
