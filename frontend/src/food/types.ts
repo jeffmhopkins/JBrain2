@@ -64,6 +64,14 @@ export interface Meal {
   leftovers_status?: MealStatus | null;
   /** The model's sentence on what it saw left. */
   leftovers_note?: string | null;
+  /** What the owner said they ate or left, sent with the after photo. */
+  after_note?: string | null;
+  /** The owner's correction of the counted meal in words ("I used turkey, not beef"), the
+   *  box's recount from it, and its sentence on what changed (F9b). The meal keeps its count
+   *  until the new lines land. Absent from an older box; null when never adjusted. */
+  adjust_status?: MealStatus | null;
+  adjust_text?: string | null;
+  adjust_note?: string | null;
 }
 
 /** The owner's own last 7 complete days at this hour (box `food/typical.py`): never a goal. */

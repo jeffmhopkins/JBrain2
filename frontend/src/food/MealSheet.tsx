@@ -51,8 +51,11 @@ interface MealSheetProps {
   taken?: Taken | undefined;
   /** The picture of what was left (F9), or null with none. */
   after?: string | null;
-  /** Send a picture of the plate after eating: the box counts only what was eaten. */
-  onAfterPhoto?: ((photo: File) => Promise<void>) | undefined;
+  /** Send a picture of the plate after eating, and what the owner says they ate or left: the
+   *  box counts only what was eaten. */
+  onAfterPhoto?: ((photo: File, note?: string) => Promise<void>) | undefined;
+  /** Correct the counted meal in words (F9b): the box recounts just what it is about. */
+  onAdjust?: ((text: string) => Promise<void>) | undefined;
   /** Drop the after photo: the meal counts whole again. */
   onRemoveAfter?: (() => Promise<void>) | undefined;
   /** Work out what was left again, after that failed or stalled. */
@@ -183,6 +186,7 @@ function AfterPhoto({
   stale,
   busy,
   onPick,
+  onSay,
   onRemove,
   onRetry,
 }: {
@@ -192,6 +196,8 @@ function AfterPhoto({
   stale: boolean;
   busy: boolean;
   onPick: () => void;
+  /** Say what was eaten in words instead of a picture: the meal's correction box. */
+  onSay?: (() => void) | undefined;
   onRemove?: (() => void) | undefined;
   onRetry?: (() => void) | undefined;
 }) {
@@ -201,7 +207,17 @@ function AfterPhoto({
         <button type="button" className="food-btn food-btn-block" disabled={busy} onClick={onPick}>
           Didn't finish? Add an after photo
         </button>
-        <p className="food-hint">JBrain works out what was left and counts only what you ate.</p>
+        <p className="food-hint">
+          JBrain works out what was left and counts only what you ate.
+          {onSay && (
+            <>
+              {" "}
+              <button type="button" className="food-est-when-use" disabled={busy} onClick={onSay}>
+                Or just say what you ate
+              </button>
+            </>
+          )}
+        </p>
       </div>
     );
   }
@@ -220,6 +236,7 @@ function AfterPhoto({
           <figcaption>After</figcaption>
         </figure>
       </div>
+      {meal.after_note?.trim() && <p className="food-est-note">"{meal.after_note.trim()}"</p>}
       <p className="food-hint" aria-live="polite">
         {status === "estimating"
           ? stale
@@ -253,6 +270,157 @@ function AfterPhoto({
   );
 }
 
+/** The after picture just taken, before it goes: what the owner ate or left can be said beside
+ *  it, and the box reads both. */
+function AfterCompose({
+  url,
+  busy,
+  onSend,
+  onCancel,
+}: {
+  url: string;
+  busy: boolean;
+  onSend: (note: string) => void;
+  onCancel: () => void;
+}) {
+  const [note, setNote] = useState("");
+  return (
+    <div className="food-after">
+      <div className="food-after-pair">
+        <figure className="food-after-shot">
+          <img src={url} alt="What was left" />
+          <figcaption>After</figcaption>
+        </figure>
+      </div>
+      <textarea
+        className="food-est-input"
+        aria-label="What you ate or left"
+        placeholder="Anything to add? e.g. ate all the noodles, left most of the meat"
+        value={note}
+        maxLength={ADJUST_MAX}
+        rows={2}
+        onChange={(e) => setNote(e.target.value)}
+      />
+      <div className="food-hc-row">
+        <button type="button" className="food-btn" disabled={busy} onClick={onCancel}>
+          Cancel
+        </button>
+        <button
+          type="button"
+          className="food-btn food-btn-primary"
+          disabled={busy}
+          onClick={() => onSend(note.trim())}
+        >
+          Send
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** The box's caps on the owner's words about a counted meal (api/food.py AFTER_NOTE_MAX). */
+const ADJUST_MAX = 1000;
+
+const ADJUST_PLACEHOLDER = "e.g. I used ground turkey instead of beef";
+const ATE_PLACEHOLDER = "e.g. I only ate about half the noodles";
+
+/** A counted meal corrected in words (F9b): what was said, the recount from it and what it
+ *  changed, and a box to say something else. The lines stay counted until the new ones land. */
+function Adjust({
+  meal,
+  stale,
+  busy,
+  draft,
+  placeholder,
+  onOpen,
+  onDraft,
+  onCancel,
+  onSend,
+}: {
+  meal: Meal;
+  stale: boolean;
+  busy: boolean;
+  draft: string | null;
+  placeholder: string;
+  onOpen: () => void;
+  onDraft: (text: string) => void;
+  onCancel: () => void;
+  onSend: (text: string) => void;
+}) {
+  const status = meal.adjust_status ?? null;
+  const said = meal.adjust_text?.trim() ?? "";
+  const working = status === "estimating";
+  return (
+    <div className="food-adjust">
+      {status && said && (
+        <>
+          <p className="food-hint" aria-live="polite">
+            {working
+              ? stale
+                ? "This is taking longer than usual."
+                : `Adjusting for "${said}"…`
+              : status === "failed"
+                ? `Couldn't make that change ("${said}"). The meal is as it was.`
+                : `You said "${said}". ${meal.adjust_note ?? "Counted again."}`}
+          </p>
+          {(status === "failed" || (working && stale)) && (
+            <button
+              type="button"
+              className="food-btn food-btn-primary"
+              disabled={busy}
+              onClick={() => onSend(said)}
+            >
+              Try again
+            </button>
+          )}
+        </>
+      )}
+      {draft !== null ? (
+        <div className="food-est-edit">
+          <textarea
+            className="food-est-input"
+            aria-label="What to change"
+            placeholder={placeholder}
+            value={draft}
+            maxLength={ADJUST_MAX}
+            rows={3}
+            // biome-ignore lint/a11y/noAutofocus: the owner just asked to say what changed.
+            autoFocus
+            onChange={(e) => onDraft(e.target.value)}
+          />
+          <p className="food-hint">
+            JBrain counts just that part again. Foods you weighed keep their weight.
+          </p>
+          <div className="food-hc-row">
+            <button type="button" className="food-btn" disabled={busy} onClick={onCancel}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="food-btn food-btn-primary"
+              disabled={busy || draft.trim() === ""}
+              onClick={() => onSend(draft.trim())}
+            >
+              Count it again
+            </button>
+          </div>
+        </div>
+      ) : (
+        !working && (
+          <button
+            type="button"
+            className="food-btn food-btn-block"
+            disabled={busy}
+            onClick={onOpen}
+          >
+            Something different? Tell JBrain
+          </button>
+        )
+      )}
+    </div>
+  );
+}
+
 export function MealSheet({
   meal,
   photo,
@@ -275,10 +443,22 @@ export function MealSheet({
   taken,
   after = null,
   onAfterPhoto,
+  onAdjust,
   onRemoveAfter,
   onRetryLeftovers,
 }: MealSheetProps) {
   const afterInput = useRef<HTMLInputElement>(null);
+  // The after picture just taken, held here until Send so words can go with it.
+  const [picked, setPicked] = useState<{ file: File; url: string } | null>(null);
+  // The correction being written, or null while the box is closed.
+  const [fixing, setFixing] = useState<string | null>(null);
+  const [fixHint, setFixHint] = useState(ADJUST_PLACEHOLDER);
+  useEffect(
+    () => () => {
+      if (picked) URL.revokeObjectURL(picked.url);
+    },
+    [picked],
+  );
   const [armed, setArmed] = useState(false);
   // The description being retyped, or null while it is shown as said.
   const [draft, setDraft] = useState<string | null>(null);
@@ -314,8 +494,9 @@ export function MealSheet({
   const canEdit = !logged && !saving && !unsaved && meal.status !== "estimating";
   const analysis = meal.analysis?.trim() ?? "";
   const served = ready ? servedKcal(items) : null;
-  // Only a counted meal has lines to judge the leftovers against.
+  // Only a counted meal has lines to judge the leftovers against, or to correct.
   const canAfter = onAfterPhoto !== undefined && ready && items.length > 0 && !saving;
+  const canAdjust = onAdjust !== undefined && ready && items.length > 0 && !saving;
   // While it counts, the account streams in like a chat reply; the stored one is the record.
   const working = useMealLive(
     meal.id,
@@ -580,18 +761,62 @@ export function MealSheet({
           </>
         )}
 
+        {canAdjust && (
+          <Adjust
+            meal={meal}
+            stale={stale}
+            busy={busy}
+            draft={fixing}
+            placeholder={fixHint}
+            onOpen={() => {
+              setFixHint(ADJUST_PLACEHOLDER);
+              setFixing("");
+            }}
+            onDraft={setFixing}
+            onCancel={() => setFixing(null)}
+            onSend={(text) =>
+              void run(async () => {
+                await onAdjust?.(text);
+                setFixing(null);
+              })
+            }
+          />
+        )}
+
         {canAfter && (
           <>
-            <AfterPhoto
-              meal={meal}
-              before={photo}
-              after={after}
-              stale={stale}
-              busy={busy}
-              onPick={() => afterInput.current?.click()}
-              onRemove={onRemoveAfter ? () => void run(onRemoveAfter) : undefined}
-              onRetry={onRetryLeftovers ? () => void run(onRetryLeftovers) : undefined}
-            />
+            {picked ? (
+              <AfterCompose
+                url={picked.url}
+                busy={busy}
+                onCancel={() => setPicked(null)}
+                onSend={(note) =>
+                  void run(async () => {
+                    await onAfterPhoto?.(picked.file, note || undefined);
+                    setPicked(null);
+                  })
+                }
+              />
+            ) : (
+              <AfterPhoto
+                meal={meal}
+                before={photo}
+                after={after}
+                stale={stale}
+                busy={busy}
+                onPick={() => afterInput.current?.click()}
+                onSay={
+                  canAdjust && meal.adjust_status !== "estimating"
+                    ? () => {
+                        setFixHint(ATE_PLACEHOLDER);
+                        setFixing("");
+                      }
+                    : undefined
+                }
+                onRemove={onRemoveAfter ? () => void run(onRemoveAfter) : undefined}
+                onRetry={onRetryLeftovers ? () => void run(onRetryLeftovers) : undefined}
+              />
+            )}
             <input
               ref={afterInput}
               type="file"
@@ -602,7 +827,7 @@ export function MealSheet({
               onChange={(e) => {
                 const file = e.target.files?.[0];
                 e.target.value = "";
-                if (file) void run(async () => onAfterPhoto?.(file));
+                if (file) setPicked({ file, url: URL.createObjectURL(file) });
               }}
             />
           </>

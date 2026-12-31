@@ -97,6 +97,21 @@ function leftOver(meal: Meal): Meal {
   };
 }
 
+/** The mock's adjust pass: the first line takes the correction's words and a tenth fewer kcal. */
+function adjusted(meal: Meal): Meal {
+  const said = meal.adjust_text ?? "";
+  const items = meal.items.map((it, i) =>
+    i === 0 ? { ...it, name: `${it.name} (${said})`, kcal: Math.round((it.kcal ?? 0) * 0.9) } : it,
+  );
+  return {
+    ...meal,
+    items,
+    kcal: items.reduce((n, it) => n + (it.kcal ?? 0), 0),
+    adjust_status: "ready",
+    adjust_note: `Changed the ${meal.items[0]?.name ?? "meal"}: about 10% fewer kcal.`,
+  };
+}
+
 // GETs a meal answers as still estimating, so the sheet's poll is visible.
 const pollsLeft = new Map<string, number>();
 let seq = 0;
@@ -873,7 +888,7 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
   }
 
   const mealPath = path.match(
-    /^\/api\/food\/meals\/([^/]+)(\/estimate|\/items|\/approve|\/note|\/time|\/after|\/leftovers)?$/,
+    /^\/api\/food\/meals\/([^/]+)(\/estimate|\/items|\/approve|\/note|\/time|\/after|\/leftovers|\/adjust)?$/,
   );
   if (mealPath) {
     const id = decodeURIComponent(mealPath[1] ?? "");
@@ -886,6 +901,7 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
       return new Response(null, { status: 204 });
     }
     if (tail === "" && method === "GET") {
+      if (found.adjust_status === "estimating") return json(replace(adjusted(found)));
       if (found.leftovers_status === "estimating") return json(replace(leftOver(found)));
       if (found.status !== "estimating") return json(found);
       const left = (pollsLeft.get(id) ?? 0) - 1;
@@ -928,12 +944,15 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
     if (tail === "/after" && method === "POST") {
       if (found.status !== "ready" || found.items.length === 0)
         return json({ detail: "the meal needs its count before an after photo" }, 409);
-      const sent = init?.body instanceof FormData ? init.body.get("photo") : null;
+      const form = init?.body instanceof FormData ? init.body : null;
+      const sent = form?.get("photo") ?? null;
+      const said = form?.get("note");
       if (sent instanceof Blob) keepMockFoodPhoto(`after-${id}`, URL.createObjectURL(sent));
       return json(
         replace({
           ...found,
           after_photo_attachment_id: `after-${id}`,
+          after_note: typeof said === "string" && said.trim() ? said.trim() : null,
           leftovers_status: "estimating",
           leftovers_note: null,
         }),
@@ -956,9 +975,19 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
           })),
           kcal: whole.reduce((n, it) => n + (it.kcal ?? 0), 0),
           after_photo_attachment_id: null,
+          after_note: null,
           leftovers_status: null,
           leftovers_note: null,
         }),
+      );
+    }
+    if (tail === "/adjust" && method === "POST") {
+      const said = String((body as { text?: unknown }).text ?? "").trim();
+      if (!said) return json({ detail: "say what to change" }, 422);
+      if (found.status !== "ready" || found.items.length === 0)
+        return json({ detail: "the meal needs its count before it can be adjusted" }, 409);
+      return json(
+        replace({ ...found, adjust_status: "estimating", adjust_text: said, adjust_note: null }),
       );
     }
     if (tail === "/leftovers" && method === "POST") {

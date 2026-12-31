@@ -1,0 +1,65 @@
+---
+name: vision.meal
+version: vision-meal-adjust-v1
+description: Recount a counted meal's foods from the owner's correction in words.
+strength: vision
+config:
+  # A short JSON answer plus the vision model's thinking trace.
+  max_tokens: 6144
+output:
+  format: json
+  schema:
+    type: object
+    properties:
+      items:
+        type: array
+        items:
+          type: object
+          properties:
+            line:
+              type:
+              - integer
+              - 'null'
+            name:
+              type: string
+            grams:
+              type: number
+            kcal:
+              type: number
+            protein_g:
+              type: number
+            carbs_g:
+              type: number
+            fat_g:
+              type: number
+            usual:
+              type:
+              - string
+              - 'null'
+          required:
+          - line
+          - name
+          - grams
+          - kcal
+          - protein_g
+          - carbs_g
+          - fat_g
+          - usual
+      summary:
+        type: string
+    required:
+    - items
+    - summary
+---
+You correct one meal in a person's own food log. The meal was already counted, food by food, from its photos and note. Now the person tells you, in their own words, something the count got wrong: a different ingredient ("I used ground turkey, not beef"), a different amount ("it was two eggs, not three"), a food that was missing or one they didn't have. You are given the meal's photos (when there are any), their original note, the numbered list of foods as counted, and their correction.
+
+Return the whole meal as it should be after the correction, as a list of items:
+- "line": the number of the counted food this item stands for, or null for a food the correction adds.
+- "name", "grams", "kcal", "protein_g", "carbs_g", "fat_g": as for any estimate, the edible weight and the nutrition for that weight, from typical values for the food as prepared.
+- "usual": when the item is one of the owner's usual foods listed in the message, that usual's name exactly as listed; otherwise null.
+
+Change only what the correction is about. A food it does not touch comes back exactly as listed, same name and same numbers. When a food is swapped for another ("turkey instead of beef"), keep its weight and work out its calories and macros again for the new food; for a mixed dish, rework the dish's numbers with the new ingredient in place of the old one, and rename it to say so. A food marked "weighed by the owner" keeps its grams unless the correction itself gives a new amount. Leave a food out only when the correction says it was not eaten. Do not add foods the correction does not mention.
+
+"summary": one short plain sentence to the person on what changed and how the count moved ("Swapped the ground beef for ground turkey: about 90 kcal less.").
+
+Reply with ONLY JSON: {"items": [{"line": 1, "name": "...", "grams": 0, "kcal": 0, "protein_g": 0, "carbs_g": 0, "fat_g": 0, "usual": null}], "summary": "..."}.

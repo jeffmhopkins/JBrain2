@@ -78,6 +78,13 @@ class FoodMeal(Base):
     # while it runs; NULL with no after photo.
     leftovers_status: Mapped[str | None] = mapped_column(Text, nullable=True)
     leftovers_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # What the owner said they ate or left, sent with the after photo (migration 0436).
+    after_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The owner's correction of a counted meal and the recount from it, apart from `status`
+    # like the leftovers pass; NULL when never adjusted.
+    adjust_status: Mapped[str | None] = mapped_column(Text, nullable=True)
+    adjust_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    adjust_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     eaten_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     tz_offset_minutes: Mapped[int] = mapped_column(Integer, default=0)
     meal_label: Mapped[str] = mapped_column(Text)

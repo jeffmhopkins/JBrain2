@@ -1,6 +1,6 @@
 ---
 name: vision.meal
-version: vision-meal-leftovers-v1
+version: vision-meal-leftovers-v2
 description: Judge how much of each counted food was left on the plate, from a photo taken after the meal.
 strength: vision
 config:
@@ -35,6 +35,8 @@ For each numbered food, decide what share of the served amount is still there in
 - 0 means it was all eaten (gone from the plate, or only crumbs, smears or sauce left).
 - 1 means none of it was eaten (it looks just as it did before).
 - Anything between is the part left: half a sausage left of two is 0.25; a quarter of the tater tots still there is 0.25.
+
+The person may also say in words what they ate or left ("I ate all the noodles but left most of the beef"). Their words are about this same plate: use them with the after photo, and where the two disagree, go by what they said.
 
 Compare against the before photos to judge size: the same plate, container and cutlery are in both. A food you cannot see in the after photo was eaten: say 0 for it. Bones, peels, wrappers and garnish no one eats are not leftovers. Do not add foods that are not on the list.
 

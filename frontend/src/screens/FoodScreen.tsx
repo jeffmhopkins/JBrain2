@@ -311,7 +311,9 @@ export function FoodScreen({
   const waitingIds = meals
     .filter(
       (m) =>
-        (m.status === "estimating" || m.leftovers_status === "estimating") &&
+        (m.status === "estimating" ||
+          m.leftovers_status === "estimating" ||
+          m.adjust_status === "estimating") &&
         !m.id.startsWith(PENDING) &&
         !stale.has(m.id) &&
         !refused.has(m.id),
@@ -669,8 +671,9 @@ export function FoodScreen({
     putMeal(meal);
   }
 
-  /** A pass over the meal's after photo started: poll it anew, past any earlier give-up. */
-  function leftoversStarted(meal: Meal) {
+  /** A pass over a counted meal started (its after photo, or a correction): poll it anew, past
+   *  any earlier give-up. */
+  function passStarted(meal: Meal) {
     pollStart.current.set(meal.id, Date.now());
     setStale((s) => {
       if (!s.has(meal.id)) return s;
@@ -681,9 +684,15 @@ export function FoodScreen({
     putMeal(meal);
   }
 
-  /** The plate after eating: shrunk like any meal photo, then judged on the box. */
-  async function addAfter(id: string, file: File) {
-    leftoversStarted(await api.foodAddAfterPhoto(id, await shrink(file)));
+  /** The plate after eating, and what the owner said of it: shrunk like any meal photo, then
+   *  judged on the box. */
+  async function addAfter(id: string, file: File, note?: string) {
+    passStarted(await api.foodAddAfterPhoto(id, await shrink(file), note));
+  }
+
+  /** The owner's correction in words: the box recounts the meal from it. */
+  async function adjust(id: string, text: string) {
+    passStarted(await api.foodAdjustMeal(id, text));
   }
 
   async function removeAfter(id: string) {
@@ -691,7 +700,7 @@ export function FoodScreen({
   }
 
   async function retryLeftovers(id: string) {
-    leftoversStarted(await api.foodRetryLeftovers(id));
+    passStarted(await api.foodRetryLeftovers(id));
   }
 
   function dropPhoto(id: string) {
@@ -1073,7 +1082,8 @@ export function FoodScreen({
               ? foodPhotoUrl(openMeal.after_photo_attachment_id)
               : null
           }
-          onAfterPhoto={(file) => addAfter(openMeal.id, file)}
+          onAfterPhoto={(file, note) => addAfter(openMeal.id, file, note)}
+          onAdjust={(text) => adjust(openMeal.id, text)}
           onRemoveAfter={() => removeAfter(openMeal.id)}
           onRetryLeftovers={() => retryLeftovers(openMeal.id)}
         />

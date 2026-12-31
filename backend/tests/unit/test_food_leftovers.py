@@ -2,6 +2,7 @@
 answer is read, how a line is scaled, and what the vision call is told."""
 
 import math
+from dataclasses import replace
 
 from jbrain.food.leftovers import user_text
 from jbrain.food.logic import Line, eaten, parse_leftovers
@@ -71,3 +72,11 @@ def test_the_call_is_told_which_photo_is_after_and_the_lines_as_served() -> None
 
     alone = user_text(_input(before=0, note=None))
     assert "no photo from before eating" in alone and "<note>" not in alone
+
+
+def test_what_the_owner_said_after_is_told_beside_the_photo() -> None:
+    plain = user_text(_input())
+    assert "<after>" not in plain
+    said = user_text(replace(_input(), after_note="left the crusts"))
+    assert "<after>\nleft the crusts\n</after>" in said
+    assert "go by what they said" in said

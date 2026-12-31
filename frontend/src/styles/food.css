@@ -414,9 +414,11 @@
   object-fit: cover;
   display: block;
 }
-/* What was left (F9): the before and after pictures side by side, each captioned. */
+/* What was left (F9): the before and after pictures side by side, each captioned. A
+   correction in words (F9b) stacks the same way. */
 .food-after,
-.food-after-add {
+.food-after-add,
+.food-adjust {
   display: flex;
   flex-direction: column;
   gap: 8px;

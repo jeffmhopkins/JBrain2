@@ -15,6 +15,7 @@ from datetime import datetime
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.db.session import SessionContext
+from jbrain.food.adjust import FOOD_ADJUST_KIND
 from jbrain.food.estimate import FOOD_ESTIMATE_KIND
 from jbrain.food.leftovers import FOOD_LEFTOVERS_KIND
 from jbrain.food.logic import ItemDraft
@@ -85,6 +86,18 @@ async def enqueue_leftovers(
     await jobs.enqueue(
         ctx,
         FOOD_LEFTOVERS_KIND,
+        {"meal_id": meal_id},
+        principal_id=principal_id,
+        domain_code=FOOD_DOMAIN,
+    )
+
+
+async def enqueue_adjust(
+    jobs: JobEnqueuer, ctx: SessionContext, principal_id: str, meal_id: str
+) -> None:
+    await jobs.enqueue(
+        ctx,
+        FOOD_ADJUST_KIND,
         {"meal_id": meal_id},
         principal_id=principal_id,
         domain_code=FOOD_DOMAIN,

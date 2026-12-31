@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
 import { MealSheet } from "./MealSheet";
@@ -197,6 +197,9 @@ describe("MealSheet header and favorite", () => {
 });
 
 describe("MealSheet's after photo (F9)", () => {
+  // jsdom has no object URLs: the picked picture's preview needs one.
+  URL.createObjectURL = vi.fn(() => "blob:after");
+  URL.revokeObjectURL = vi.fn();
   function afterSheet(
     meal: Meal,
     after: string | null,
@@ -227,12 +230,48 @@ describe("MealSheet's after photo (F9)", () => {
   }
 
   it("offers an after photo on a counted meal and sends the picture taken", async () => {
-    const send = vi.fn(async (_f: File) => {});
+    const send = vi.fn(async (_f: File, _note?: string) => {});
     afterSheet(lunch(), null, { onAfterPhoto: send });
     expect(screen.getByRole("button", { name: "Didn't finish? Add an after photo" })).toBeVisible();
     const file = new File(["x"], "after.jpg", { type: "image/jpeg" });
     fireEvent.change(screen.getByTestId("food-after-input"), { target: { files: [file] } });
-    await waitFor(() => expect(send).toHaveBeenCalledWith(file));
+    // Held until Send, so words can go with it; none said is none sent.
+    expect(screen.getByRole("textbox", { name: "What you ate or left" })).toBeVisible();
+    expect(send).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(send).toHaveBeenCalledWith(file, undefined));
+  });
+
+  it("sends what was said with the after photo, and shows it after", async () => {
+    const send = vi.fn(async (_f: File, _note?: string) => {});
+    afterSheet(lunch(), null, { onAfterPhoto: send });
+    const file = new File(["x"], "after.jpg", { type: "image/jpeg" });
+    fireEvent.change(screen.getByTestId("food-after-input"), { target: { files: [file] } });
+    fireEvent.change(screen.getByRole("textbox", { name: "What you ate or left" }), {
+      target: { value: "  left the crusts " },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(send).toHaveBeenCalledWith(file, "left the crusts"));
+    cleanup();
+    afterSheet(
+      lunch({
+        after_photo_attachment_id: "att-after",
+        leftovers_status: "ready",
+        after_note: "left the crusts",
+      }),
+      "/after.jpg",
+    );
+    expect(screen.getByText('"left the crusts"')).toBeInTheDocument();
+  });
+
+  it("drops a picked after photo on Cancel", () => {
+    const send = vi.fn(async (_f: File, _note?: string) => {});
+    afterSheet(lunch(), null, { onAfterPhoto: send });
+    const file = new File(["x"], "after.jpg", { type: "image/jpeg" });
+    fireEvent.change(screen.getByTestId("food-after-input"), { target: { files: [file] } });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("button", { name: "Didn't finish? Add an after photo" })).toBeVisible();
+    expect(send).not.toHaveBeenCalled();
   });
 
   it("offers none while the meal is still being counted", () => {
@@ -285,5 +324,87 @@ describe("MealSheet's after photo (F9)", () => {
     expect(screen.getByText(/Couldn't work out what was left/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(retry).toHaveBeenCalled());
+  });
+});
+
+describe("MealSheet's correction in words (F9b)", () => {
+  function adjustSheet(meal: Meal, onAdjust = vi.fn(async (_t: string) => {}), stale = false) {
+    render(
+      <MealSheet
+        meal={meal}
+        photo="/before.jpg"
+        saving={false}
+        unsaved={false}
+        stale={stale}
+        refusal={null}
+        onClose={() => {}}
+        onFix={() => {}}
+        onRetry={async () => {}}
+        onDelete={async () => {}}
+        onAfterPhoto={async () => {}}
+        onAdjust={onAdjust}
+      />,
+    );
+    return onAdjust;
+  }
+
+  it("sends the correction typed and closes the box", async () => {
+    const send = adjustSheet(lunch());
+    fireEvent.click(screen.getByRole("button", { name: "Something different? Tell JBrain" }));
+    const box = screen.getByRole("textbox", { name: "What to change" });
+    expect(box).toHaveAttribute("placeholder", "e.g. I used ground turkey instead of beef");
+    const go = screen.getByRole("button", { name: "Count it again" });
+    expect(go).toBeDisabled();
+    fireEvent.change(box, { target: { value: " turkey, not beef " } });
+    fireEvent.click(go);
+    await waitFor(() => expect(send).toHaveBeenCalledWith("turkey, not beef"));
+    await waitFor(() =>
+      expect(screen.queryByRole("textbox", { name: "What to change" })).toBeNull(),
+    );
+  });
+
+  it("opens the same box to say what was eaten without a photo", () => {
+    adjustSheet(lunch());
+    fireEvent.click(screen.getByRole("button", { name: "Or just say what you ate" }));
+    expect(screen.getByRole("textbox", { name: "What to change" })).toHaveAttribute(
+      "placeholder",
+      "e.g. I only ate about half the noodles",
+    );
+  });
+
+  it("says what it is adjusting for, and offers no second box meanwhile", () => {
+    adjustSheet(lunch({ adjust_status: "estimating", adjust_text: "turkey" }));
+    expect(screen.getByText('Adjusting for "turkey"…')).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Something different? Tell JBrain" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Or just say what you ate" })).toBeNull();
+  });
+
+  it("says what changed once it lands", () => {
+    adjustSheet(
+      lunch({ adjust_status: "ready", adjust_text: "turkey", adjust_note: "About 90 kcal less." }),
+    );
+    expect(screen.getByText('You said "turkey". About 90 kcal less.')).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Something different? Tell JBrain" })).toBeVisible();
+  });
+
+  it("sends the same words again on Try again after a failure or a stall", async () => {
+    const send = adjustSheet(lunch({ adjust_status: "failed", adjust_text: "turkey" }));
+    expect(screen.getByText(/Couldn't make that change \("turkey"\)/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(send).toHaveBeenCalledWith("turkey"));
+    cleanup();
+    const again = adjustSheet(
+      lunch({ adjust_status: "estimating", adjust_text: "turkey" }),
+      undefined,
+      true,
+    );
+    expect(screen.getByText("This is taking longer than usual.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(again).toHaveBeenCalledWith("turkey"));
+  });
+
+  it("offers no correction before the meal is counted", () => {
+    adjustSheet(lunch({ status: "estimating", items: [], approved_at: null }));
+    expect(screen.queryByRole("button", { name: "Something different? Tell JBrain" })).toBeNull();
   });
 });
