@@ -176,12 +176,20 @@ VOICE_LEAD_MS = 80
 VOICE_PAUSE_MS = 320
 # A Qwen3 voice's model loads on its first line, about 3 s when it was out of memory and as long
 # again on a swap (llama-swap runs one Qwen3 model at a time, and unloads one idle for 10 min).
-# So a turn's start (its words heard, or its brain asked) warms the persona's voice with a word
-# nobody hears, while speech-to-text and the model's first sentence take their own time. Within
+# So a turn's start (its brain asked) warms the persona's voice with a word nobody hears, while
+# the model writes its first sentence. Within
 # this of a line the model is loaded anyway, and a warm render would only take the GPU from the
 # reply being written.
 VOICE_WARM_IDLE_S = 240.0
 VOICE_WARM_TEXT = "Hm."
+# A warm render nobody waits on, and the default voice after the owner's own failed: neither
+# holds a stream worker as long as a line the page is waiting for may take.
+VOICE_SHORT_TIMEOUT_S = 15.0
+# The owner's own voice says whatever the phone holding the persona sends (the trust is the
+# phone's signed session, which only the owner's ticket mints). A reply or a book read aloud is
+# paced by playback, well under this many lines a minute; past it a line is the default voice,
+# so a copied session can't turn the owner's voice into a bulk generator.
+CLONE_LINES_PER_MIN = 60
 # The owner's pronunciation list: an edit in Settings reaches the creature's next line within
 # this; a failed read keeps the last good list and asks again after the retry.
 LEXICON_CACHE_S = 30.0
@@ -1488,6 +1496,7 @@ class GrowBot:
         self._persona_voice: dict[str, str] = {}
         self._voice_used: dict[str, float] = {}
         self._warming: set[asyncio.Task[None]] = set()
+        self._clone_lines: dict[str, collections.deque[float]] = {}
         self._cals: dict[str, tuple[float, Any]] = {}
         self._policies: dict[str, tuple[float, bytes]] = {}
         self._wears: dict[tuple[str, str, str], tuple[float, bool]] = {}
@@ -3138,7 +3147,6 @@ class GrowBot:
         return _tags(up.body) if up.status == 200 else None
 
     async def stt(self, req: Request) -> Response:
-        self.warm_voice(req)
         parts = parse_multipart(req.body, req.header("content-type"))
         audio = next((p for p in parts if p.name == "file" and p.data), None)
         if audio is None:
@@ -3280,6 +3288,8 @@ class GrowBot:
         claims = self._claims(req)
         if claims is not None and claims.persona:
             self._keep_voice(claims.persona, voice)
+            if CLONE_VOICE_RE.fullmatch(voice) and not self._clone_ok(claims.persona):
+                voice = ""
         for key, lo, hi in (("speed", 0.5, 2.0), ("pitch", -12.0, 12.0)):
             value = body.get(key)
             if (
@@ -3323,8 +3333,24 @@ class GrowBot:
             return json_response(503, {"error": "tts unavailable"})
         return Response(200, up.body, "audio/wav", [("Cache-Control", "no-store")])
 
+    def _clone_ok(self, persona: str) -> bool:
+        """Whether this persona has a line left this minute in the owner's own voice."""
+        now = time.monotonic()
+        lines = self._clone_lines.setdefault(persona, collections.deque())
+        while lines and now - lines[0] > 60.0:
+            lines.popleft()
+        if len(lines) >= CLONE_LINES_PER_MIN:
+            _warn_once("clone:rate", "a persona passed its lines a minute in a cloned voice")
+            return False
+        lines.append(now)
+        return True
+
     def _speak(
-        self, claims: Claims | None, voice: str, params: dict[str, str]
+        self,
+        claims: Claims | None,
+        voice: str,
+        params: dict[str, str],
+        timeout: float = 60.0,
     ) -> tuple[Upstream, str, str]:
         """One line in `voice`: the answer, the engine family it went to (the log's model) and
         the voice it was sent in. Kokoro's and Qwen3's own speakers go to tts-stt's `/tts`,
@@ -3333,8 +3359,6 @@ class GrowBot:
         voice; a refusal or a failure there is the box's default voice, so the creature still
         speaks (three failed lines in a row and upstream's page gives up on the voice)."""
         engine = qwen_engine(voice)
-        if engine is not None:
-            self._voice_used[engine] = time.monotonic()
         if CLONE_VOICE_RE.fullmatch(voice) and claims is not None and claims.persona:
             up = self._api_post(
                 "/internal/growbot/tts/clone",
@@ -3345,27 +3369,40 @@ class GrowBot:
                     "text": params["text"],
                     "lead": int(params["lead"]),
                 },
-                timeout=60.0,
+                timeout=timeout,
             )
             if up.status == 200 and up.body:
+                self._spoke(engine, up)
                 return up, "qwen3-clone", voice
             _warn_once(f"clone:{up.status}", f"a cloned voice failed ({up.status} {up.why})")
-            voice = ""
+            voice, timeout = "", min(timeout, VOICE_SHORT_TIMEOUT_S)
         sent = dict(params)
         # Anything else (upstream's fish voice ids, a clone with no persona) is the default.
         if KOKORO_VOICE_RE.fullmatch(voice) or QWEN_VOICE_RE.fullmatch(voice):
             sent["voice"] = voice
         url = self.config.tts_url + "/tts?" + urllib.parse.urlencode(sent)
         model = "qwen3" if "voice" in sent and engine is not None else "kokoro"
-        return http_call(url, None, None, "GET", 60.0), model, sent.get("voice", "")
+        up = http_call(url, None, None, "GET", timeout)
+        if model == "qwen3":
+            self._spoke(engine, up)
+        return up, model, sent.get("voice", "")
+
+    def _spoke(self, engine: str | None, up: Upstream) -> None:
+        """Mark `engine` loaded when it, not Kokoro standing in, spoke the line. Written from a
+        stream worker and read on the loop: a single dict store, so the worst is a stale time."""
+        if engine is None or up.status != 200 or "fallback=" in up.timing:
+            return
+        if "engine=qwen3" in up.timing or not up.timing:
+            self._voice_used[engine] = time.monotonic()
 
     def _keep_voice(self, persona: str, voice: Any) -> None:
         if isinstance(voice, str):
             self._persona_voice[persona] = voice if qwen_engine(voice) is not None else ""
 
     def warm_voice(self, req: Request) -> None:
-        """At a turn's start, load the persona's Qwen3 model if it has been quiet a while, so
-        the reply's first line isn't the one that waits for it. Off the turn's path: nothing
+        """At a turn's start (its brain asked: not while speech-to-text shares tts-stt), load
+        the persona's Qwen3 model if it has been quiet a while, so the reply's first line isn't
+        the one that waits for it. Off the turn's path: nothing
         waits on it, and its word is never heard."""
         claims = self._claims(req)
         if claims is None or not claims.persona:
@@ -3380,7 +3417,9 @@ class GrowBot:
         self._voice_used[engine] = now
         params = {"text": VOICE_WARM_TEXT, "lead": "0"}
         task = asyncio.ensure_future(
-            self._call(self._speak, claims, voice, params, pool=self._streams)
+            self._call(
+                self._speak, claims, voice, params, VOICE_SHORT_TIMEOUT_S, pool=self._streams
+            )
         )
         self._warming.add(task)
         task.add_done_callback(self._warming.discard)

@@ -74,6 +74,8 @@ class _Fake(BaseHTTPRequestHandler):
     stt_status = 200
     root_cert: bytes = b"-----BEGIN CERTIFICATE-----\nAAA\n-----END CERTIFICATE-----\n"
     tts_status = 200
+    # tts-stt's X-TTS-Timing line on a /tts answer.
+    tts_timing = ""
     # The api's line in the owner's own voice: (status, body) for POST /internal/growbot/tts/clone.
     clone_reply: tuple[int, bytes] = (200, b"RIFFclone")
     # The owner's pronunciation list: (status, body) for GET /internal/growbot/pronunciation.
@@ -176,7 +178,13 @@ class _Fake(BaseHTTPRequestHandler):
             if _Fake.tts_status != 200:
                 self._reply(_Fake.tts_status, b"down", "text/plain")
                 return
-            self._reply(200, b"RIFF" + query.encode(), "audio/wav")
+            self.send_response(200)
+            self.send_header("Content-Type", "audio/wav")
+            self.send_header("X-TTS-Timing", _Fake.tts_timing)
+            out = b"RIFF" + query.encode()
+            self.send_header("Content-Length", str(len(out)))
+            self.end_headers()
+            self.wfile.write(out)
         else:
             self._reply(404, b"{}")
 
@@ -404,6 +412,7 @@ def fake() -> Iterator[str]:
     _Fake.voiceturns_reply = (404, b"{}")
     _Fake.match_replies = []
     _Fake.tts_status = 200
+    _Fake.tts_timing = ""
     _Fake.clone_reply = (200, b"RIFFclone")
     _Fake.lexicon_reply = (404, b"{}")
     _Fake.llm_status = 200
@@ -2174,6 +2183,30 @@ def test_a_line_keeps_its_voice_warm(run: _Running) -> None:
     run.request("POST", "/api/llm?target=openrouter", _chat("x"), cookie).read()
     time.sleep(0.2)
     assert not _warms()
+
+
+def test_a_line_kokoro_stood_in_for_leaves_the_voice_cold(run: _Running) -> None:
+    """tts-stt spoke Kokoro for a Qwen3 voice it couldn't reach: the model is not loaded, so
+    the next turn still warms it."""
+    _Fake.tts_timing = "engine=kokoro fallback=qwen3-ryan"
+    cookie = _as_persona(run)
+    say = json.dumps({"text": "Hi.", "voice": "qwen3-ryan"}).encode()
+    run.request("POST", "/api/fish-tts", say, cookie).read()
+    (row,) = _logged("tts")
+    assert row["detail"]["engine"] == "kokoro" and row["detail"]["fallback"] == "qwen3-ryan"
+    run.request("POST", "/api/llm?target=openrouter", _chat("x"), cookie).read()
+    assert len(_wait_for(1, _warms)) == 1
+
+
+def test_the_owners_voice_is_held_to_a_reading_pace(run: _Running, gb: types.ModuleType) -> None:
+    cookie = _as_persona(run)
+    say = json.dumps({"text": "Hi.", "voice": _CLONE}).encode()
+    for _ in range(gb.CLONE_LINES_PER_MIN):
+        assert run.request("POST", "/api/fish-tts", say, cookie).read() == b"RIFFclone"
+    past = run.request("POST", "/api/fish-tts", say, cookie).read()
+    assert past.startswith(b"RIFF") and "voice" not in urllib.parse.parse_qs(past[4:].decode())
+    clones = [s for s in _Fake.seen if s["path"] == "/internal/growbot/tts/clone"]
+    assert len(clones) == gb.CLONE_LINES_PER_MIN
 
 
 def test_qwen_engine_names_each_voices_model(gb: types.ModuleType) -> None:

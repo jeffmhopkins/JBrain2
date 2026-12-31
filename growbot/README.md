@@ -578,11 +578,15 @@ or designed voices (`qwen3-clone-<uuid>`). The page is unchanged: it still asks 
 a time while the model is writing and fetches the next while one plays, so only a reply's first
 line waits on a render. A Qwen3 speaker goes to `tts-stt`'s `/tts` like Kokoro; an owner's voice
 goes to the api (`POST /internal/growbot/tts/clone`), which holds the recording and speaks only
-the voice that persona is set to, for the phone holding it. Anything the api won't speak is the
-box's default voice, so the creature still talks. A Qwen3 model loads on its first line (about
-3 s, again on a swap between the speakers' model and Base, and after 10 idle minutes), so a
-turn's start (its clip heard, or its brain asked) warms the persona's Qwen3 voice with a word
-nobody hears, unless that model spoke in the last 4 minutes. Measured on the box (2026-12-31,
+the voice that persona is set to, for the phone holding it. What it says is what that phone
+sends, so the trust is the phone's signed session, which only the owner's ticket mints; past
+`CLONE_LINES_PER_MIN` lines a minute (well above a reply's or a read-aloud book's pace) a line
+is the default voice, so a copied session can't mass-produce the owner's voice. Anything the
+api won't speak is the box's default voice, so the creature still talks. A Qwen3 model loads on
+its first line (about 3 s, again on a swap between the speakers' model and Base, and after 10
+idle minutes), so a turn's start (its brain asked) warms the persona's Qwen3 voice with a word
+nobody hears, unless that model spoke in the last 4 minutes. Read-aloud and puppets share the
+models, so one of them swapping it out inside that window still leaves the next line cold. Measured on the box (2026-12-31,
 a 3 s line): Kokoro 0.5-0.8 s, Qwen3 warm 0.8 s and 1.2 s with the chat model writing, a cloned
 voice 0.8 s and 1.2-1.6 s, either one cold 3.2-5.1 s.
 
