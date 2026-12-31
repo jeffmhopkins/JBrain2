@@ -190,6 +190,37 @@ QWEN_MEN = ("qwen3-ryan", "qwen3-aiden", "qwen3-dylan", "qwen3-eric", "qwen3-unc
 QWEN_WOMEN = ("qwen3-vivian", "qwen3-serena", "qwen3-ono_anna", "qwen3-sohee")
 
 
+# The words that say a painted puppet is a woman or a girl, or a man or a boy. A painting has no
+# voice of its own to pick, so it took Kokoro's default man's voice whoever it showed (owner,
+# 2026-12-31: a voice "that matches the puppet"). The first one said wins: "a boy and his
+# sister" is a boy.
+_WOMAN = re.compile(
+    r"\b(\w*wom[ae]n|\w*girls?|lad(y|ies)|female|(grand)?(mother|mom|mum|ma|mama)s?|grann(y|ies)|nana"
+    r"|aunts?|nieces?|sisters?|daughters?|queens?|princess(es)?|wi(fe|ves)|brides?|nuns?"
+    r"|witch(es)?|mermaids?|(actr|waitr|empr|host|duch|count|steward|seamstr|sorcer|godd|heir"
+    r"|lion|tigr)ess(es)?|ballerinas?|heroines?|madam|mrs|gal"
+    r"|she|her|hers|herself)\b",
+    re.IGNORECASE,
+)
+_MAN = re.compile(
+    # Not woman, human, German or Roman, which end in "man" too.
+    r"\b(\w*(?<!wo)(?<!hu)(?<!ger)(?<!ro)m[ae]n|\w*boys?|guys?|male|(grand)?(father|dad|pa)s?|grandpa|uncles?|nephews?"
+    r"|brothers?|sons?|kings?|princes?|knights?|husbands?|grooms?|monks?|wizards?|mermen|\w*gods?|heroes?"
+    r"|mr|sir|he|him|his|himself)\b",
+    re.IGNORECASE,
+)
+WOMANS_VOICE = "kokoro-af_heart"
+
+
+def kokoro_for(who: str) -> str:
+    """The Kokoro voice for a puppet that is `who`: a woman's when the words say a woman or a
+    girl, else the default; a new puppet's Qwen3 speaker is then picked of the same kind."""
+    woman, man = _WOMAN.search(who), _MAN.search(who)
+    if woman is None or (man is not None and man.start() < woman.start()):
+        return DEFAULT_VOICE
+    return WOMANS_VOICE
+
+
 def qwen_voice(kokoro: str, seed: int, roster: list[str]) -> str | None:
     """The Qwen3 speaker for a new puppet the drawing gave `kokoro`, picked by its seed among
     those the box has, or None when it has none of that kind."""

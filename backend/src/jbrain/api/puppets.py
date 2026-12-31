@@ -844,11 +844,24 @@ async def describe_voice(
     """Start describing a voice that fits the puppet; its words stream on the job's live feed
     (`description` events), its thinking too, and the job ends with the whole description."""
     stored = await _owned_stored(repo, ctx_for(principal), puppet_id)
-    idea = puppet_idea(stored.puppet, stored.prompt, body.idea)
     llm = cast(LlmRouter, request.app.state.llm_router)
     job = _voice_job(request, "describe", f"a voice for {stored.puppet.name}", puppet_id)
 
     async def work() -> None:
+        prompt = stored.prompt
+        # A puppet painted from a photo with no words has only "Photo puppet" to go on, kept as
+        # its words through a rename, and a voice grown from that fits nobody (owner,
+        # 2026-12-31: "a description that matches the puppet"), so its face is read for who
+        # it shows.
+        wordless = prompt in ("", stored.puppet.name, puppet_picture.PHOTO_NAME)
+        if not body.idea.strip() and wordless and "<image" in stored.puppet.rig:
+            await job.say("Looking at who it is…\n")
+            try:
+                prompt = await puppet_picture.who_painted(llm, stored.puppet.rig, local_only=True)
+            except Exception as e:  # noqa: BLE001 - a read is a nicety; the voice is still grown
+                log.info("puppets.who_unread", error=type(e).__name__)
+                prompt = ""
+        idea = puppet_idea(stored.puppet, prompt, body.idea)
         await job.say("Describing a voice that fits it…\n")
         with live_parts.watching(job.heard):
             text = await voice_describe.describe(llm, idea)
