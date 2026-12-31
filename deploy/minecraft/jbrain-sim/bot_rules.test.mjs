@@ -839,6 +839,15 @@ test("armor: the best carried piece for each slot that beats the one worn", () =
   ];
   assert.deepEqual(r.armorToWear(items, { Legs: "minecraft:diamond_leggings" }), [{ slot: "Head", from: 4 }, { slot: "Feet", from: 5 }]);
   assert.deepEqual(r.armorToWear(items, { Head: "iron_helmet", Feet: "iron_boots", Legs: "iron_leggings" }), []);
+  // An elytra or a pumpkin was put on for a reason: left on.
+  assert.deepEqual(r.armorToWear(items, { Head: "carved_pumpkin", Legs: "iron_leggings", Feet: "iron_boots" }), []);
+  // A table and a furnace not yet placed stay through the night's putting away.
+  const bag = [
+    { slot: 0, typeId: "minecraft:crafting_table" },
+    { slot: 1, typeId: "minecraft:furnace" },
+    { slot: 2, typeId: "minecraft:raw_iron" },
+  ];
+  assert.deepEqual(r.depositSlots(bag, "all_but_kit"), [2]);
   const plan = r.planCraft("iron_chestplate", 1, new Map([["iron_ingot", 8]]));
   assert.deepEqual([plan.grid, plan.take], [3, [["iron_ingot", 8]]]);
   const obs = r.observation({ pos: { x: 0, y: 64, z: 0 }, worn: { Head: "minecraft:iron_helmet", Feet: undefined } });

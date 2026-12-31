@@ -122,6 +122,8 @@ export const freshState = () => ({
   armor_asked: [],
   // Armor work under way: it goes on away from the bed, by its table or furnace.
   armor_on: false,
+  // The stations it placed this morning: one still not its home's isn't placed again.
+  armor_placed: [],
   // Set to why when the routine can't go on (the chests are full): it stops.
   halt: "",
   // Why the last failed verb failed, for the stop after FAILS_MAX of them.
@@ -201,31 +203,54 @@ export const armorStep = (obs, st) => {
   // observation was read.
   const covered = (kind) =>
     STRONG.test(String(worn[ARMOR_SLOT[kind]] ?? "")) || Object.keys(inv).some((id) => STRONG.test(id) && id.endsWith(`_${kind}`));
-  const next = IRON_ARMOR.find(([id]) => !covered(id.split("_")[1]));
-  if (!next) return null;
-  const [piece, cost] = next;
+  const missing = IRON_ARMOR.filter(([id]) => !covered(id.split("_")[1]));
+  if (!missing.length) return null;
+  const [piece, cost] = missing[0];
+  // What the whole set still takes: asked of the chest at once, as each kind is asked
+  // only once a morning.
+  const total = missing.reduce((n, [, c]) => n + c, 0);
   const pos = obs.pos ?? {};
   const home = obs.home ?? {};
   const armor = { armor: true };
-  if (!home.table) return inv.crafting_table ? step("place", { block: "crafting_table", at: "ahead" }, armor) : null;
+  const ask = (item, count) => {
+    if (count < 1 || !home.chests || st.armor_asked.includes(item)) return null;
+    return toBlock(home.chest, pos) ?? step("withdraw", { item, count }, armor);
+  };
+  // A station goes down from beside the bed only, where homeOf counts it: one placed from
+  // further off went uncounted, and another was made and placed, over and over. One
+  // placed this morning that still isn't counted ends the armor work for the day.
+  const bed = home.bed;
+  const place = (block) => {
+    if (st.armor_placed.includes(block)) {
+      st.armor_done = true;
+      return null;
+    }
+    if (dist(pos, bed) <= HOME_NEAR) return step("place", { block, at: "ahead" }, armor);
+    return step("go_to", { x: bed[0] + 0.5, y: bed[1], z: bed[2] + 0.5 }, armor);
+  };
+  // A table carried is kept through the night's putting away (kitSlots), so one never
+  // given is no armor work at all.
+  if (!home.table) return inv.crafting_table ? place("crafting_table") : null;
   const ingots = inv.iron_ingot ?? 0;
   if (ingots >= cost) return toBlock(home.table, pos) ?? step("craft", { item: piece, count: 1 }, armor);
+  const kept = ask("iron_ingot", total - ingots);
+  if (kept) return kept;
   if (!home.furnace) {
-    if (inv.furnace) return step("place", { block: "furnace", at: "ahead" }, armor);
+    if (inv.furnace) return place("furnace");
     const cobble = (inv.cobblestone ?? 0) + (inv.cobbled_deepslate ?? 0);
     if (cobble >= FURNACE_COBBLE) return toBlock(home.table, pos) ?? step("craft", { item: "furnace", count: 1 }, armor);
-    return null;
+    return ask("cobblestone", FURNACE_COBBLE - cobble);
   }
-  const need = cost - ingots;
   const raw = inv.raw_iron ?? 0;
-  const coal = (inv.coal ?? 0) + (inv.charcoal ?? 0);
-  const chest = Boolean(obs.home?.chests);
-  const ask = (item, count) => {
-    if (!chest || st.armor_asked.includes(item)) return null;
-    return toBlock(obs.home.chest, pos) ?? step("withdraw", { item, count }, armor);
-  };
-  if (raw < need) return ask("raw_iron", need - raw);
-  if (coal * COAL_SMELTS < need) return ask("coal", Math.ceil(need / COAL_SMELTS) - coal);
+  const smelts = total - ingots;
+  const more = ask("raw_iron", smelts - raw);
+  if (more) return more;
+  const need = cost - ingots;
+  if (raw < need) return null;
+  // One kind in the furnace's fuel slot: the larger of the two is what covers it, never
+  // the sum, or the pack would burn its sticks.
+  const coal = Math.max(inv.coal ?? 0, inv.charcoal ?? 0);
+  if (coal * COAL_SMELTS < need) return ask("coal", Math.ceil(Math.min(raw, smelts) / COAL_SMELTS) - coal);
   return toBlock(home.furnace, pos) ?? step("smelt", { item: "raw_iron", count: need }, armor);
 };
 
@@ -391,8 +416,14 @@ export const learn = (s, answer, st) => {
     // sidecar blip) is no word: the bot may well still be sealed in.
     if ("hole" in answer) st.in_hole = Boolean(answer.hole);
   }
-  if (s.armor && !outcome.startsWith("interrupted:") && !outcome.startsWith("busy with")) {
+  if (s.armor && outcome.startsWith("busy with")) {
+    // A reflex still had the body: sent again after the wait, no fault.
+    st.pause = true;
+    return;
+  }
+  if (s.armor && !outcome.startsWith("interrupted:")) {
     if (s.verb === "withdraw") st.armor_asked.push(String(s.args.item));
+    else if (s.verb === "place" && status === "done") st.armor_placed.push(String(s.args.block));
     // Short of something, or a station it can't use: the armor waits for tomorrow, and
     // the day goes to mining as before.
     else if (status !== "done") st.armor_done = true;
@@ -406,6 +437,8 @@ export const learn = (s, answer, st) => {
     // from one creeper stopped the routine).
     st.pause = true;
     st.at_site = -1;
+    // Run off from home: armor waits until it's back by the bed.
+    st.armor_on = false;
     st.interrupts += 1;
     if (st.interrupts >= INTERRUPTS_MAX) st.halt = `reflexes keep cutting in: ${outcome}`;
     if (s.verb === "strip_mine" || s.verb === "mine_to") {
@@ -482,6 +515,7 @@ export const learn = (s, answer, st) => {
     st.leave = false;
     st.in_hole = false;
     st.hole_next = false;
+    st.armor_on = false;
     st.recover = Boolean(answer.drops);
     if (st.deaths >= DEATHS_MAX) st.halt = `it died ${st.deaths} times: somewhere safer, or armor and torches first`;
   } else if (s.verb === "deposit") {
@@ -498,6 +532,7 @@ export const learn = (s, answer, st) => {
     st.stored_tonight = false;
     st.armor_done = false;
     st.armor_asked = [];
+    st.armor_placed = [];
   } else if (s.verb === "hole_up") {
     // Out at sunup is a night done; a hole it couldn't dig or leave is a fault, and the
     // next night starts with the bed again.
@@ -506,6 +541,7 @@ export const learn = (s, answer, st) => {
       st.stored_tonight = false;
       st.armor_done = false;
       st.armor_asked = [];
+      st.armor_placed = [];
     }
     else st.pause = true;
   } else if (s.verb === "strip_mine") {

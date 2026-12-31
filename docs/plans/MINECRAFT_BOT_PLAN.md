@@ -1166,9 +1166,10 @@ sleep in a bed at all.
     never a turtle shell or an elytra), whatever brought it in, and keeps what it wears
     with its inventory, so a despawn, a reload or a death's pickup gives it back. Each
     morning at home the routine works toward iron armor before mining, chestplate first:
-    it places a crafting table it carries, crafts a furnace from 8 cobblestone and
-    places it, asks its chest for the raw iron and coal its mines put away (each once a
-    morning), smelts what the next piece takes, and crafts it. Those steps are marked
+    it places a crafting table it carries (kept through the night's putting away, as is a
+    furnace), crafts a furnace from 8 cobblestone and places it, both from beside the
+    bed, asks its chest once a morning for each of ingots, raw iron and coal (the whole
+    set's worth), and smelts and crafts piece by piece. Those steps are marked
     `armor`, so one that fails or lacks what it needs leaves armor for the next morning,
     never a fault that stops the routine. The home's table and furnace are its own,
     within 8 blocks of the bed (`homeOf`), and it walks to each before using it.

@@ -1374,6 +1374,9 @@ export const isBed = (id) => /(^|_)bed$/.test(bare(id));
 // ---- the kit and the chests (B2b) -----------------------------------------------------
 
 const KIT_TOOLS = ["pickaxe", "axe", "shovel", "sword"];
+// What the routine's armor work reads in the observation, often a single item: a trim
+// that dropped the bag's only furnace had it make another.
+const ARMOR_MAKING = new Set(["crafting_table", "furnace", "iron_ingot", "raw_iron", "coal", "charcoal"]);
 const isTool = (id) => KIT_TOOLS.some((k) => bare(id).endsWith(`_${k}`)) || bare(id) === "shears";
 
 /** The slots the bot keeps on a deposit of all but its kit: the best of each tool kind,
@@ -1390,6 +1393,11 @@ export const kitSlots = (items) => {
     if (!best[m[2]] || rank > best[m[2]].rank) best[m[2]] = { slot: it.slot, rank };
   }
   for (const k of KIT_TOOLS) if (best[k]) keep.add(best[k].slot);
+  // A table and a furnace not yet placed, for the morning's armor work at home.
+  for (const id of ["crafting_table", "furnace"]) {
+    const it = items.find((i) => bare(i.typeId) === id);
+    if (it) keep.add(it.slot);
+  }
   return keep;
 };
 
@@ -1423,6 +1431,8 @@ export const armorOf = (id) => {
 export const armorToWear = (items, worn) => {
   const out = [];
   for (const slot of ARMOR_SLOTS) {
+    // Something worn there that isn't armor (an elytra, a pumpkin) was put on for a reason.
+    if (worn?.[slot] && !armorOf(worn[slot])) continue;
     let best = armorOf(worn?.[slot])?.tier ?? 0;
     let from;
     for (const it of items) {
@@ -1676,7 +1686,7 @@ export const observation = (o) => {
     // Tools last: a single pickaxe is the rarest stack, and a loop that reads the bag
     // must not think it has none.
     () => {
-      const rare = Object.entries(obs.inv).filter(([id]) => !isTool(id)).sort((a, b) => a[1] - b[1]);
+      const rare = Object.entries(obs.inv).filter(([id]) => !isTool(id) && !ARMOR_MAKING.has(id)).sort((a, b) => a[1] - b[1]);
       return Object.keys(obs.inv).length > 8 && rare.length > 0 && delete obs.inv[rare[0][0]];
     },
     () => obs.mobs.length > 0 && obs.mobs.pop(),
