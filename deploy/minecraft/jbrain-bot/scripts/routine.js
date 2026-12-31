@@ -76,6 +76,11 @@ const WEAK = /^(leather|golden|chainmail)_/;
 // One coal (or charcoal) smelts this many.
 export const COAL_SMELTS = 8;
 export const FURNACE_COBBLE = 8;
+// The blocks a wall is built of, as the pack's FILL.
+const PLAIN = ["cobblestone", "cobbled_deepslate", "dirt", "stone", "deepslate", "tuff", "granite", "diorite", "andesite"];
+// Stacks of cobblestone asked of the chest a morning: a wall on a slope takes over 64.
+export const WALL_ASKS = 2;
+const plain = (inv) => PLAIN.reduce((n, id) => n + (inv[id] ?? 0), 0);
 
 /** What the routine remembers between steps. */
 export const freshState = () => ({
@@ -127,6 +132,16 @@ export const freshState = () => ({
   armor_on: false,
   // The stations it placed this morning: one still not its home's isn't placed again.
   armor_placed: [],
+  // The home's wall (bot_rules wallPlan). Whether it stands and its gate is shut is the
+  // pack's word (the observation's home.wall), as this state starts again each run. Kept
+  // here: a bed whose ground refused one, the plain blocks a build asked for, whether
+  // today's build (a repair, once it stands) was tried and the chest asked for blocks,
+  // and whether tonight's close was tried.
+  wall_refused: "",
+  wall_need: 0,
+  wall_tried: false,
+  wall_asked: 0,
+  gate_tried: false,
   // Set to why when the routine can't go on (the chests are full): it stops.
   halt: "",
   // Why the last failed verb failed, for the stop after FAILS_MAX of them.
@@ -325,6 +340,11 @@ export const decide = (obs, st, windingDown = false) => {
   const now = phase(tick);
   const atHome = dist(pos, home) <= HOME_NEAR;
   const goHome = step("go_to", { x: home[0] + 0.5, y: home[1], z: home[2] + 0.5 });
+  const walled = Boolean(obs.home?.wall);
+  const shut = obs.home?.wall === "shut";
+  const wall = { wall: true };
+  // Out of the home's wall before anything by day, a recover's walk included.
+  if (shut && !windingDown && now === "day") return step("home_wall", { gate: "open" }, wall);
   if (st.recover) {
     // Not out in the dark to where it just died: its things are left.
     if (windingDown || now !== "day") st.recover = false;
@@ -341,10 +361,23 @@ export const decide = (obs, st, windingDown = false) => {
       return step("deposit", { items: "all_but_kit" });
     }
     if (!atHome) return goHome;
+    // Not when its time is up: a run that ends shuts nothing behind it.
+    if (walled && !shut && !st.gate_tried && !st.full && !windingDown) return step("home_wall", { gate: "close" }, wall);
     if (st.full) return step("stop", {}, { why: "the pack is full and the home has no chest" });
     if (windingDown) return step("stop", {}, { why: "the time is up: home, things put away" });
     if (now === "night") return st.hole_next ? step("hole_up") : step("sleep");
     return step("wait", {}, { why: "home for the night; waiting for it to fall" });
+  }
+  if (atHome && st.wall_refused !== home.join(",") && !st.wall_tried) {
+    // The wall before the armor: a home three zombies can't reach the bed of. Sent each
+    // morning once it stands, as a repair: a creeper's hole or its own dig is filled.
+    const short = st.wall_need - plain(inv);
+    if (short <= 0) return step("home_wall", {}, wall);
+    if (chests && st.wall_asked < WALL_ASKS) {
+      const walk = toChest(obs, pos);
+      return walk ? { ...walk, ...wall } : step("withdraw", { item: "cobblestone", count: Math.min(64, short) }, wall);
+    }
+    st.wall_tried = true;
   }
   if (atHome || st.armor_on) {
     // Begun from home (the morning, mostly), never a walk back for it; once begun it goes
@@ -419,6 +452,14 @@ export const learn = (s, answer, st) => {
     // Its word on where the body is, a cut short night or not. An answer without it (a
     // sidecar blip) is no word: the bot may well still be sealed in.
     if ("hole" in answer) st.in_hole = Boolean(answer.hole);
+  }
+  if (s.wall && outcome.startsWith("busy with")) {
+    st.pause = true;
+    return;
+  }
+  if (s.wall && !outcome.startsWith("interrupted:")) {
+    learnWall(s, answer, st, status, outcome);
+    return;
   }
   if (s.armor && outcome.startsWith("busy with")) {
     // A reflex still had the body: sent again after the wait, no fault.
@@ -537,6 +578,9 @@ export const learn = (s, answer, st) => {
     st.armor_done = false;
     st.armor_asked = [];
     st.armor_placed = [];
+    st.wall_tried = false;
+    st.wall_asked = 0;
+    st.gate_tried = false;
   } else if (s.verb === "hole_up") {
     // Out at sunup is a night done; a hole it couldn't dig or leave is a fault, and the
     // next night starts with the bed again.
@@ -546,6 +590,9 @@ export const learn = (s, answer, st) => {
       st.armor_done = false;
       st.armor_asked = [];
       st.armor_placed = [];
+      st.wall_tried = false;
+      st.wall_asked = 0;
+      st.gate_tried = false;
     }
     else st.pause = true;
   } else if (s.verb === "strip_mine") {
@@ -571,6 +618,46 @@ export const learn = (s, answer, st) => {
       st.full = true;
       st.ores = [];
     }
+  }
+};
+
+/** What a wall step's outcome teaches: never a fault, but for a gate that won't open,
+ * which leaves the bot shut in. */
+const learnWall = (s, answer, st, status, outcome) => {
+  const key = Array.isArray(st.home) ? st.home.join(",") : "";
+  if (s.verb === "withdraw") {
+    st.wall_asked += 1;
+    return;
+  }
+  if (s.verb === "go_to") {
+    if (status !== "done") st.wall_tried = true;
+    return;
+  }
+  const gate = s.args?.gate;
+  if (gate === "open") {
+    // The pack's record says shut until it's open: the next observation shows which.
+    if (status !== "done" && !outcome.startsWith("nothing to open") && !outcome.startsWith("no wall")) {
+      fail(st, `its gate won't open: ${outcome}`);
+      st.pause = true;
+    }
+    return;
+  }
+  if (gate === "close") {
+    if (status !== "done") st.gate_tried = true;
+    return;
+  }
+  if (status === "done" || answer.walled) {
+    // Built or whole: no more till tomorrow's look.
+    st.wall_tried = true;
+    st.wall_need = 0;
+  } else if (status === "refused") {
+    // Only the ground or the home's own blocks rule it out for good.
+    if (answer.lasting) st.wall_refused = key;
+    else st.wall_tried = true;
+  } else if (answer.need && st.wall_asked < WALL_ASKS) {
+    st.wall_need = int(answer.need);
+  } else {
+    st.wall_tried = true;
   }
 };
 

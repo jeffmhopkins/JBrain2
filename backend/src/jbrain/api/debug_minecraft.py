@@ -441,6 +441,7 @@ BotVerb = Literal[
     "leave_mine",
     "hole_up",
     "recover",
+    "home_wall",
     "plan",
 ]
 _VERB_ID = mc_bot.VERB_ID
