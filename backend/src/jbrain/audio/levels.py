@@ -21,16 +21,18 @@ _FLOOR_DB = -60.0
 # Speech leveled to here sits well under clipping with room for the louder syllables.
 TARGET_DB = -20.0
 _PEAK_DB = -1.0
-# The leveler's reach: enough to undo a phone moved a hand's width, not enough to raise breath
-# and room noise to speech level.
-_MAX_BOOST_DB = 12.0
+# The leveler's reach: enough to undo a phone moved from the mouth to arm's length, not enough
+# to raise a whisper of room noise to speech level.
+_MAX_BOOST_DB = 18.0
 _MAX_CUT_DB = 12.0
 _FRAME_S = 0.05
-# Slow enough to even out sentences and leave the rise and fall inside one alone.
-_ENVELOPE_S = 1.5
+# Long enough to leave a sentence's own rise and fall alone, short enough to follow a phone
+# moved between two sentences (a 1.5 s window left most of such a swing in place).
+_ENVELOPE_S = 1.0
 _GAIN_GLIDE_S = 0.2
-_OVER_FLOOR_DB = 12.0
-_SPEECH_RANGE_DB = 25.0
+_OVER_FLOOR_DB = 10.0
+_HOLD_S = 0.3
+_NO_PAUSE_DB = 6.0
 _SILENT_DB = -55.0
 _PAD_S = 0.15
 
@@ -98,19 +100,21 @@ def measure(wav: bytes) -> Levels:
 
 
 def level(wav: bytes) -> bytes:
-    """The clip with its silent ends trimmed and its speech brought to one steady level: a slow
-    gain that follows the voice from sentence to sentence, capped both ways, never raised
-    between words, then a peak ceiling."""
+    """The clip with its silent ends trimmed and its speech brought to one steady level: a gain
+    that follows the voice's loudness over the last second or so, capped both ways, raised only
+    on speech and the short gaps between its words, then a peak ceiling."""
     pcm, rate = _read(wav)
     size = int(rate * _FRAME_S)
     rms = _frame_rms(pcm, size)
     if len(pcm) < size * 4 or rms.max() <= 1e-6:
         return wav
     frame_db = _db(rms)
-    # Speech stands well clear of the room: a phone's noise floor and breaths can sit within
-    # 30 dB of the loudest syllable, and boosting those would make the clone copy the hiss.
+    # Speech is told from the room by the room's own floor alone: a phone held at arm's length
+    # for one sentence puts it 15 dB under the loudest one, and that sentence is what needs
+    # lifting most. A clip with no pauses at all has no floor to stand over; its loudest
+    # stretch is speech.
     floor = float(np.percentile(frame_db, 10))
-    speech = frame_db > max(floor + _OVER_FLOOR_DB, float(frame_db.max()) - _SPEECH_RANGE_DB)
+    speech = frame_db > min(floor + _OVER_FLOOR_DB, float(frame_db.max()) - _NO_PAUSE_DB)
     # Only digital-quiet ends go: a soft last word stays, so the clip still matches its words.
     keep = np.flatnonzero(frame_db > _SILENT_DB)
     pad = int(_PAD_S / _FRAME_S)
@@ -118,17 +122,28 @@ def level(wav: bytes) -> bytes:
     hi = min(int(keep[-1]) + pad + 1, len(rms)) if len(keep) else len(rms)
     pcm = pcm[lo * size : hi * size]
     frame_db, speech = frame_db[lo:hi], speech[lo:hi]
-    # The voice's envelope, carried through pauses so a gap is held at the speech's gain.
-    env = np.copy(frame_db)
-    last = float(np.median(frame_db[speech])) if speech.any() else float(frame_db.max())
-    for i in range(len(env)):
-        if speech[i]:
-            last = float(env[i])
+    if not speech.any():
+        return wav
+    # The speech's own loudness around each frame, its pauses left out of the average.
+    k = int(_ENVELOPE_S / _FRAME_S)
+    power = np.convolve(np.where(speech, 10 ** (frame_db / 10), 0.0), np.ones(k), "same")
+    count = np.convolve(speech.astype(np.float64), np.ones(k), "same")
+    local = np.full(len(frame_db), np.nan)
+    heard = count > 0
+    local[heard] = 10 * np.log10(power[heard] / count[heard])
+    # A pause longer than the window keeps the gain the speech before it had.
+    last = float(np.nanmedian(local))
+    for i in range(len(local)):
+        if np.isnan(local[i]):
+            local[i] = last
         else:
-            env[i] = last
-    env = _smooth(env, int(_ENVELOPE_S / _FRAME_S))
-    gain_db = np.clip(TARGET_DB - env, -_MAX_CUT_DB, _MAX_BOOST_DB)
-    gain_db[~speech] = np.minimum(gain_db[~speech], 0.0)
+            last = float(local[i])
+    gain_db = np.clip(TARGET_DB - local, -_MAX_CUT_DB, _MAX_BOOST_DB)
+    # A short gap between words keeps its sentence's gain, so word onsets aren't swallowed by
+    # the glide; a long pause is never raised, so breath and hiss stay where they were.
+    hold = int(_HOLD_S / _FRAME_S)
+    near = np.convolve(speech.astype(np.float64), np.ones(2 * hold + 1), "same") > 0
+    gain_db[~near] = np.minimum(gain_db[~near], 0.0)
     gain_db = _smooth(gain_db, int(_GAIN_GLIDE_S / _FRAME_S))
     centers = (np.arange(len(gain_db)) + 0.5) * size
     out = pcm * 10 ** (np.interp(np.arange(len(pcm)), centers, gain_db) / 20)

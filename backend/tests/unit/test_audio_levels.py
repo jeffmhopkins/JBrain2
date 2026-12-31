@@ -65,3 +65,13 @@ def test_a_phones_room_noise_is_not_raised_toward_the_speech() -> None:
 def test_a_soft_last_word_is_kept_so_the_clip_still_matches_its_words() -> None:
     clip = _speech([0.4, 0.4, 0.01])
     assert levels.measure(levels.level(_wav(clip))).seconds > len(clip) / 24000 - 1.2
+
+
+def test_a_sentence_recorded_at_arms_length_is_brought_up_to_the_rest() -> None:
+    # 16 dB under the others, and well clear of the room: the speech a phone moved away records.
+    rng = np.random.default_rng(3)
+    voice = _speech([0.3, 0.3, 0.048, 0.048, 0.3, 0.3], each_s=2.0)
+    clip = _wav(voice + rng.normal(0, 0.0012, len(voice)))
+    before, after = levels.measure(clip), levels.measure(levels.level(clip))
+    assert before.spread_db > 12
+    assert after.spread_db < before.spread_db / 2
