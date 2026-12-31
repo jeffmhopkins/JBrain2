@@ -1817,8 +1817,21 @@ test("home_wall rings the bed with cobblestone round its inside, then shuts and 
   assert.deepEqual([final("w0").status, final("w0").need, final("w0").have], ["failed", 46, 10]);
   bot.inventory.setItem(6, new ItemStack("minecraft:cobblestone", 64));
   send({ op: "home_wall", id: "w" });
+  // One block the game won't take from where the bot first stops (trial 13: the chest's edge)
+  // goes in on a second try, from its spot's center.
+  const realUse = bot.useItemInSlotOnBlock.bind(bot);
+  let refused = 0;
+  bot.useItemInSlotOnBlock = (slot, loc, face) => {
+    if (loc.x === 3 && loc.y === 63 && loc.z === 0 && refused === 0) {
+      refused += 1;
+      return false;
+    }
+    return realUse(slot, loc, face);
+  };
   for (let i = 0; i < 200 && !final("w"); i++) loops(1);
   assert.deepEqual([final("w").status, final("w").walled, final("w").blocks], ["done", true, 46], JSON.stringify(final("w")));
+  assert.equal(refused, 1);
+  bot.useItemInSlotOnBlock = realUse;
   const id = (x, y, z) => sim.overworld.getBlock({ x, y, z }).typeId;
   for (const [x, z] of [[-3, -3], [3, 0], [1, 3], [-1, 3], [0, -3]]) {
     assert.deepEqual([id(x, 64, z), id(x, 65, z)], ["minecraft:cobblestone", "minecraft:cobblestone"], `${x}, ${z}`);

@@ -1139,6 +1139,9 @@ const homeWallTask = (q, b, tick) => {
   let moveAt = tick;
   let since = tick;
   let tried = false;
+  // A block that won't go in gets one more try from the stand spot's center: trial 13's bot,
+  // stopped at its spot's edge by the chest, couldn't place the one beyond it.
+  let recentered = false;
   const deadline = tick + todo.length * R.WALL_BLOCK_TICKS + R.homeTicks(8);
   const fields = (extra = {}) => ({ blocks: i, of: todo.length, ...extra });
   return {
@@ -1154,7 +1157,9 @@ const homeWallTask = (q, b, tick) => {
       if (phase === "walk") {
         const p = b.location;
         const to = job.from;
-        if (Math.hypot(p.x - (to.x + 0.5), p.z - (to.z + 0.5)) < 0.5 && Math.abs(p.y - to.y) < 1) {
+        const near = Math.hypot(p.x - (to.x + 0.5), p.z - (to.z + 0.5)) < (recentered ? 0.2 : 0.5) && Math.abs(p.y - to.y) < 1;
+        // Recentering only ever gets as close as it can, then tries again from there.
+        if (near || (recentered && tick - moveAt > R.STRIP_MOVE_TICKS)) {
           b.stopMoving();
           phase = "work";
           tried = false;
@@ -1181,10 +1186,19 @@ const homeWallTask = (q, b, tick) => {
         phase = next && !same(next.from, job.from) ? "walk" : "work";
         moveAt = tick;
         tried = false;
+        recentered = false;
         return null;
       }
       if (tried) {
         if (tick - since < (gateOpen ? R.BREAK_MAX_TICKS : R.WALL_BLOCK_TICKS / 2)) return null;
+        // A gate block that won't break is no footing problem: no walk for it.
+        if (!recentered && !gateOpen) {
+          recentered = true;
+          phase = "walk";
+          moveAt = tick;
+          tried = false;
+          return null;
+        }
         return ["failed", { why: gateOpen ? "a gate block wouldn't break" : "the game didn't place a wall block", at: job.at, ...fields() }];
       }
       b.lookAtBlock?.(job.at);

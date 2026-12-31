@@ -862,8 +862,8 @@ export const holePlan = (start, idAt) => {
 
 // The home's wall (§B2b, after trial 10, 2026-12-31: three zombies at once at the bed by a
 // rainy day killed it in minutes). A ring of plain blocks WALL_RADIUS out from the bed,
-// two high over the bed's floor, with a gate on its south side that the bot closes behind
-// it at dusk and opens in the morning.
+// two over the ground outside it (up to four over the bed's floor), with a gate on its first
+// open side that the bot closes behind it at dusk and opens in the morning.
 export const WALL_RADIUS = 3;
 export const WALL_BLOCK_TICKS = 40;
 export const WALL_STAND_REACH = 2.5;
@@ -872,6 +872,7 @@ export const WALL_STAND_REACH = 2.5;
 // no place for one.
 const WALL_SOLID = /(stone|cobble|deepslate|dirt|grass_block|podzol|mycelium|mud|clay|sand|gravel|_log$|_wood$|planks|leaves|tuff|granite|diorite|andesite|bricks?$|_ore$|terracotta|concrete|chest|furnace|crafting_table|bookshelf|glass$|calcite|basalt|blackstone|obsidian)/;
 const NOT_WALL = /slab|stairs|_wall$|fence|door|button|pressure|sign|carpet|torch|rail|banner|pane|bed$|pointed/;
+const TREE = /leaves|_log$|_wood$/;
 const wallSolid = (id) => WALL_SOLID.test(bare(id)) && !NOT_WALL.test(bare(id));
 // The home's own blocks it opens: never part of a wall, which would bury or block them.
 const STATIONS = /^(chest|trapped_chest|barrel|(lit_)?furnace|crafting_table|(.*_)?bed)$/;
@@ -893,9 +894,12 @@ export const wallPlan = (bed, idAt, gate) => {
   const no = (why) => ({ refuse: why, lasting: true });
   // Where a column can be stood on, the bed's own floor first, a block up or down next:
   // ground on the box is rarely flat (trial 11, 2026-12-31).
+  // Never on the home's chest, bed or stations: the bot can't path up onto a chest
+  // (trial 13 built 46 of 50 and stuck on the last four, from the chest's top).
   const standAt = (x, z) => {
     for (const y of [by, by + 1, by - 1]) {
-      if (open(loc(x, y, z)) && open(loc(x, y + 1, z)) && !passable(idAt(loc(x, y - 1, z)))) return loc(x, y, z);
+      const under = idAt(loc(x, y - 1, z));
+      if (open(loc(x, y, z)) && open(loc(x, y + 1, z)) && !passable(under) && !STATIONS.test(bare(under))) return loc(x, y, z);
     }
     return null;
   };
@@ -919,9 +923,15 @@ export const wallPlan = (bed, idAt, gate) => {
     return y;
   };
   // The ground beside it outside, counted high: the highest full block, over a cave or not.
+  // A tree's leaves and trunk from two up are no bank (trial 13's home sits under an oak),
+  // and three up counts only on ground two up: a stray block up there is no bank either.
   const outsideTop = (x, z) => {
     let top = by - 3;
-    for (let y = by - 2; y <= by + 2; y++) if (wallSolid(idAt(loc(x, y, z)))) top = y;
+    for (let y = by - 2; y <= by + 3; y++) {
+      const id = idAt(loc(x, y, z));
+      if (!wallSolid(id) || (y >= by + 2 && TREE.test(bare(id))) || (y === by + 3 && top !== by + 2)) continue;
+      top = y;
+    }
     return top;
   };
   // How high a ring column stands: two over the highest ground beside it outside, and
@@ -968,7 +978,8 @@ export const wallPlan = (bed, idAt, gate) => {
       const z = bz + dz;
       if (isGate(x, z)) continue;
       const top = topAt(x, z, dx, dz);
-      if (top > by + 3) return no(`the ground beside ${x}, ${z} is a bank: the wall wants flatter ground`);
+      // Up to four over the floor: the test world's home sits on a slope (trial 12).
+      if (top > by + 4) return no(`the ground beside ${x}, ${z} is a bank: the wall wants flatter ground`);
       const base = groundTop(x, z);
       if (base < by - 2) return no(`the ground drops away at ${x}, ${z}: the wall wants flatter ground`);
       for (let y = by - 1; y <= top; y++) {
