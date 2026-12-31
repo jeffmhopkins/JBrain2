@@ -67,6 +67,33 @@ test("spawn makes one survival JB-Bot, records its id, tells the stable pack, an
   assert.deepEqual(last(), { ev: "bot", id: "s2", status: "failed", why: "already spawned" });
 });
 
+test("with a bed of its own it spawns by it and respawns there, else at the world's spawn", () => {
+  sim.overworld.setBlockAt({ x: 40, y: 70, z: -12 }, "minecraft:bed");
+  world.setDynamicProperty("jb:bot:placed", JSON.stringify([[40, 70, -12, "minecraft:overworld", "bed"]]));
+  const bot = spawn();
+  assert.deepEqual(bot.location, { x: 40.5, y: 71, z: -11.5 });
+  assert.deepEqual([bot.spawnPoint.x, bot.spawnPoint.y, bot.spawnPoint.z, bot.spawnPoint.dimension], [40, 71, -12, bot.dimension]);
+  assert.deepEqual([last().at, last().spawn], [{ x: 40.5, y: 71, z: -11.5 }, true]);
+  send({ op: "despawn", id: "d" });
+  // A spot asked for wins, and leaves the spawn point as the game has it.
+  send({ op: "spawn", id: "s2", at: { x: 3, y: 64, z: 3 } });
+  const there = gametest.spawned.at(-1);
+  assert.deepEqual([there.location, there.spawnPoint, "spawn" in last()], [{ x: 3, y: 64, z: 3 }, undefined, false]);
+  send({ op: "despawn", id: "d2" });
+  // Its bed gone: the world's spawn, as before.
+  sim.overworld.setBlockAt({ x: 40, y: 70, z: -12 }, "minecraft:air");
+  assert.deepEqual(spawn().location, { x: 0, y: 64, z: 0 });
+});
+
+test("a bed whose ground won't take the body falls back to the world's spawn, keeping its respawn", () => {
+  sim.overworld.setBlockAt({ x: 40, y: 70, z: -12 }, "minecraft:bed");
+  world.setDynamicProperty("jb:bot:placed", JSON.stringify([[40, 70, -12, "minecraft:overworld", "bed"]]));
+  sim.refuseSpawnAt = (w) => w.x === 40.5;
+  const bot = spawn();
+  sim.refuseSpawnAt = undefined;
+  assert.deepEqual([bot.location, bot.spawnPoint, last().spawn], [{ x: 0, y: 64, z: 0 }, { x: 40, y: 71, z: -12, dimension: bot.dimension }, true]);
+});
+
 test("the ticking area follows the bot once it nears the edge, and goes with a despawn", () => {
   const bot = spawn();
   loops(1);
@@ -133,7 +160,8 @@ test("it puts on the best armor it carries, and wears it again after a despawn",
   bot.equipment.Head = new ItemStack("minecraft:leather_helmet", 1);
   bot.inventory.setItem(2, new ItemStack("minecraft:iron_helmet", 1));
   bot.inventory.setItem(3, new ItemStack("minecraft:iron_chestplate", 1));
-  loops(2);
+  // Within a second (bot.js WEAR_EVERY), wherever the test's clock stands.
+  loops(4);
   assert.equal(bot.equipment.Head.typeId, "minecraft:iron_helmet");
   assert.equal(bot.equipment.Chest.typeId, "minecraft:iron_chestplate");
   assert.equal(bot.inventory.getItem(3), undefined);
