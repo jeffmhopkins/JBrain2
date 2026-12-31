@@ -209,6 +209,11 @@ rest of the plan rests on, and the answers are written back into this section.
      `world.getAllPlayers()`, or in the `jbrain` pack's join, death and respawn hooks? Each
      one that sees it needs to skip it (B1): the sidecar's players list, T1's travel log, the
      welcome and the Tricorder beam-in, the death log, and the deep-scan quota.
+     The owner since asked for the bot to show as a player (2026-12-31): BDS writes no
+     `Player connected` for it, so the sidecar notes a join and a leave as its body comes
+     and goes, samples it by its id into T1's travel log, and lists it in `/status` as
+     `JB-Bot` with `bot: true`. A check for who is playing (a world load or reset over the
+     debug token) passes it over; Dave's and the routine's real-player checks already did.
   4. Does it survive a server restart? Does it keep its inventory across `despawn`/`spawn`?
      Does it unload when no real player is near (simulation distance)?
   5. Can a Windows and an Xbox client still join a world with Beta APIs on (§3c)? Does the

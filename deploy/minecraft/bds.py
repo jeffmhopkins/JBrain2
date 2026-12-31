@@ -265,6 +265,13 @@ class Bds:
             self._cv.notify_all()
         print(text, flush=True)
 
+    def note_event(self, kind: str, name: str, xuid: str, **extra: Any) -> None:
+        """An event from outside the console's own lines: the bot's body coming and
+        going, which BDS never writes a `Player connected` line for."""
+        with self._cv:
+            self._event(kind, name, xuid, **extra)
+            self._cv.notify_all()
+
     def _event(self, kind: str, name: str, xuid: str, **extra: Any) -> None:
         # Caller holds self._cv.
         self._event_id += 1

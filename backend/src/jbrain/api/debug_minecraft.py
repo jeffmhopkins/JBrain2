@@ -303,7 +303,8 @@ async def _nobody_on(settings: Settings, what: str) -> None:
     # A load or a reset of the loaded world restarts the server, which would put the
     # owner's family out of the game for a test.
     status = await _sidecar(settings, "GET", "/status")
-    names = [str(p.get("name", "")) for p in status.get("players") or []]
+    # The bot is listed as a player (map, travel log) but is no one to put out.
+    names = [str(p.get("name", "")) for p in status.get("players") or [] if not p.get("bot")]
     if names:
         raise HTTPException(409, f"{', '.join(names)} on the server — not {what} now")
 
