@@ -224,8 +224,11 @@
     if (ln && ln.st === 1 && ln.src && ln.src.buffer && ac && typeof ac.currentTime === "number") {
       if (wa.src !== ln.src) {
         var ol = ac.outputLatency, lag = (isFinite(ol) && ol > 0 ? ol : 0) + (ln.arm === 1 ? WA_EL_LAG : 0);
-        wa = { src: ln.src, t0: ac.currentTime + lag, data: null, tail: window._fishWaTail };
-        try { wa.data = envelope(ln.src.buffer); } catch (e) {}
+        // A streamed line (growbot-box.js __gbStreamLine) says when it starts, and its levels
+        // grow as its frames come; any other is read from its whole buffer, starting now.
+        var when = typeof ln.src.when === "number" ? ln.src.when : ac.currentTime;
+        wa = { src: ln.src, t0: when + lag, data: null, tail: window._fishWaTail };
+        try { wa.data = ln.src.env || envelope(ln.src.buffer); } catch (e) {}
       }
       return wa.data ? at(wa.data, ac.currentTime - wa.t0) : null;
     }

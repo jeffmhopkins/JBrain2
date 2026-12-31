@@ -185,6 +185,11 @@ VOICE_WARM_TEXT = "Hm."
 # A warm render nobody waits on, and the default voice after the owner's own failed: neither
 # holds a stream worker as long as a line the page is waiting for may take.
 VOICE_SHORT_TIMEOUT_S = 15.0
+# A streamed line's wait for its next frame: tts-stt's own Qwen3 budget.
+VOICE_STREAM_TIMEOUT_S = 20.0
+# How far a streamed line's render may run ahead of the phone reading it, in 64 KB reads:
+# about 10 s of 24 kHz audio.
+RELAY_CHUNKS_AHEAD = 8
 # The owner's own voice says whatever the phone holding the persona sends (the trust is the
 # phone's signed session, which only the owner's ticket mints). A reply or a book read aloud is
 # paced by playback, well under this many lines a minute; past it a line is the default voice,
@@ -1494,6 +1499,9 @@ class GrowBot:
         # Each persona's voice, as its phone's poll and lines name it, so a turn's start can
         # warm a Qwen3 model; and when each Qwen3 model last spoke or was warmed.
         self._persona_voice: dict[str, str] = {}
+        # Read-aloud's speed, pitch and effects, for a persona that follows read-aloud: its
+        # poll carries them (`voice_fx`), and its lines to tts-stt take them.
+        self._persona_fx: dict[str, dict[str, Any]] = {}
         self._voice_used: dict[str, float] = {}
         self._warming: set[asyncio.Task[None]] = set()
         self._clone_lines: dict[str, collections.deque[float]] = {}
@@ -2381,6 +2389,11 @@ class GrowBot:
             if req.method == "GET" and state:
                 extra["da"] = 1 if await self._art(claims) else 0
                 self._keep_voice(claims.persona, got.get("voice"))
+            if req.method == "GET":
+                # A pull carries the read-aloud effects too, so a line said before the first
+                # state poll already has them.
+                fx = got.get("voice_fx")
+                self._persona_fx[claims.persona] = fx if isinstance(fx, dict) else {}
             return json_response(200, {**got, **extra, "persona": claims.persona}, headers)
         if up.status in (400, 404, 409, 413):
             try:
@@ -3290,14 +3303,22 @@ class GrowBot:
             self._keep_voice(claims.persona, voice)
             if CLONE_VOICE_RE.fullmatch(voice) and not self._clone_ok(claims.persona):
                 voice = ""
+        fx = self._persona_fx.get(claims.persona, {}) if claims is not None else {}
         for key, lo, hi in (("speed", 0.5, 2.0), ("pitch", -12.0, 12.0)):
             value = body.get(key)
-            if (
-                isinstance(value, (int, float))
-                and not isinstance(value, bool)
-                and math.isfinite(value)
-            ):
+            own = fx.get(key)
+            if _finite(own):
+                # Read-aloud's speed scales the page's own (its mood); its pitch is the voice's.
+                value = value * own if key == "speed" and _finite(value) else own
+            if _finite(value):
                 params[key] = f"{max(lo, min(hi, float(value))):.3f}"
+        for key in ("chorus", "robot"):
+            if fx.get(key) is True:
+                params[key] = "1"
+        # A reply's first line, asked for streamed by a page that can play it as it comes
+        # (growbot-box.js `__gbStreamLine`): only a Qwen3 voice renders that way.
+        if body.get("stream") == 1 and qwen_engine(voice) is not None:
+            return await self._stream_line(req, claims, voice, params, text)
         started = time.monotonic()
         up, model, sent = await self._call(
             self._speak, claims, voice, params, pool=self._streams
@@ -3332,6 +3353,68 @@ class GrowBot:
             # Never 401/402: upstream latches the voice dead for the session on those.
             return json_response(503, {"error": "tts unavailable"})
         return Response(200, up.body, "audio/wav", [("Cache-Control", "no-store")])
+
+    async def _stream_line(
+        self,
+        req: Request,
+        claims: Claims | None,
+        voice: str,
+        params: dict[str, str],
+        text: str,
+    ) -> Response:
+        """One line relayed as tts-stt renders it. A refused render is a 503, and so is a 200
+        that is not audio once the page reads its header: either way the page asks again the
+        whole-clip way, which has its own fallbacks. A stream cut after its first sound is the
+        line ending early, as a dropped clip would."""
+        engine = qwen_engine(voice)
+        clone = CLONE_VOICE_RE.fullmatch(voice) is not None
+        if clone and (claims is None or not claims.persona):
+            return json_response(503, {"error": "tts unavailable"})
+        if clone and claims is not None:
+            url = self.config.api_url + "/internal/growbot/tts/clone"
+            payload = {
+                "persona": claims.persona,
+                "phone": claims.phone,
+                "voice": voice,
+                "text": params["text"],
+                "lead": int(params["lead"]),
+                "stream": True,
+            }
+            data: bytes | None = json.dumps(payload).encode()
+            headers = {"Content-Type": "application/json", **self._auth()}
+        else:
+            sent = {**params, "voice": voice, "stream": "1"}
+            url = self.config.tts_url + "/tts?" + urllib.parse.urlencode(sent)
+            data, headers = None, {}
+        started = time.monotonic()
+        status, timing, audio = await relay_audio(
+            url, data, headers, executor=self._streams, read_timeout=VOICE_STREAM_TIMEOUT_S
+        )
+        head = round((time.monotonic() - started) * 1000)
+        # As the whole-clip path does: a render tts-stt gave to its fallback voice leaves the
+        # Qwen3 model cold, so the next reply still warms it.
+        fell = dict(kv.split("=", 1) for kv in timing.split() if "=" in kv).get("fallback", "")
+        if audio is not None and engine is not None and not fell:
+            self._voice_used[engine] = time.monotonic()
+        self.log_call(
+            {
+                "kind": "tts",
+                "ok": audio is not None,
+                "total_ms": head,
+                "model": "qwen3-clone" if clone else "qwen3",
+                "error": "" if audio is not None else f"tts HTTP {status} (streamed)",
+                "text": text,
+                "detail": {"voice": voice, "streamed": True}
+                | ({"fallback": fell[:60]} if fell else {}),
+                # The whole line's time isn't known when the phone starts hearing it: this
+                # row's time is to the render's answer, which tts-stt sends with its first frame.
+                "timings": {"upstream_ms": head, "head_ms": head},
+                **self._who(req),
+            }
+        )
+        if audio is None:
+            return json_response(503, {"error": "tts unavailable"})
+        return Response(200, ctype="audio/wav", stream=audio)
 
     def _clone_ok(self, persona: str) -> bool:
         """Whether this persona has a line left this minute in the owner's own voice."""
@@ -3892,6 +3975,83 @@ async def _file_chunks(
         handle.close()
 
 
+async def relay_audio(
+    url: str,
+    body: bytes | None,
+    headers: dict[str, str],
+    *,
+    executor: Executor,
+    read_timeout: float,
+) -> tuple[int, str, AsyncGenerator[bytes, None] | None]:
+    """GET (or POST `body`) a render and hand back its status and, for a 200, the audio as it
+    arrives: a Qwen3 voice's frames reach the phone while tts-stt is still writing the rest. The
+    blocking read runs on a pool thread that stops when the phone goes away. The render's
+    X-TTS-Timing line comes back too, as the head says which engine spoke."""
+    loop = asyncio.get_running_loop()
+    queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
+    stop = threading.Event()
+    room = threading.Semaphore(RELAY_CHUNKS_AHEAD)
+
+    def put(item: tuple[str, Any]) -> None:
+        try:
+            loop.call_soon_threadsafe(queue.put_nowait, item)
+        except RuntimeError:
+            stop.set()
+
+    def work() -> None:
+        req = urllib.request.Request(
+            url, data=body, headers=headers, method="POST" if body is not None else "GET"
+        )
+        try:
+            resp = _OPENER.open(req, timeout=read_timeout)
+        except urllib.error.HTTPError as exc:
+            put(("head", (exc.code, "")))
+            return
+        except (OSError, ValueError):
+            put(("head", (503, "")))
+            return
+        with resp:
+            put(("head", (resp.status, resp.headers.get("X-TTS-Timing", ""))))
+            try:
+                while not stop.is_set():
+                    chunk = resp.read1(65536)
+                    if not chunk:
+                        break
+                    # A phone reading slowly holds the render back here rather than in
+                    # memory; one gone stops it at once, and a response never read at all
+                    # gives the thread back after the read timeout.
+                    if not room.acquire(timeout=read_timeout) or stop.is_set():
+                        break
+                    put(("data", chunk))
+            except (OSError, ValueError):
+                pass
+        put(("end", None))
+
+    executor.submit(work)
+    try:
+        _, (status, timing) = await queue.get()
+    except BaseException:
+        # The phone went away before the head came: the thread stops at its first read.
+        stop.set()
+        raise
+    if status != 200:
+        return status, timing, None
+
+    async def chunks() -> AsyncGenerator[bytes, None]:
+        try:
+            while True:
+                kind, value = await queue.get()
+                if kind == "end":
+                    return
+                room.release()
+                yield value
+        finally:
+            stop.set()
+            room.release(RELAY_CHUNKS_AHEAD)  # a thread waiting for room wakes and stops
+
+    return status, timing, chunks()
+
+
 async def stream_upstream(
     url: str,
     body: bytes,
@@ -4212,6 +4372,14 @@ def speaker_guess(tags: list[tuple[str, float]]) -> str:
     scores = dict(tags)
     best = max(TAG_SPEAKERS, key=lambda pair: scores.get(pair[0], 0.0))
     return best[1] if scores.get(best[0], 0.0) > 0.0 else ""
+
+
+def _finite(value: Any) -> bool:
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+    )
 
 
 def qwen_engine(voice: str) -> str | None:

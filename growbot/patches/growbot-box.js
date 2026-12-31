@@ -159,6 +159,224 @@
   window.__growbotBoxVoice = true;
 })();
 
+/* A reply's first line in a Qwen3 voice, played as the box renders it. The page asks for each
+   line whole and plays it once it is all in, so the first sound waited on the whole first
+   sentence: about 0.8 s for a 3 s line whose first frames are ready in under 0.1 s. This takes
+   only that first line (the page fetches every later one while the one before plays), and only
+   while gb_vstream is "1", a box-kept setting (the prefs KEYS), so it is switched per persona
+   from the box and off again without a phone. It plays on the page's own AudioContext, on the
+   route the page itself would pick (_fishWaWhy: arm 1's element on an iPhone), and stands in as
+   the page's Web Audio line for the whole line, so the mouth follows it (growbot-face.js reads
+   its `when` and growing `env`) and a stop silences it. Anything that fails before a sound
+   gives the line back to the page's whole-clip path; after one, what came plays out. */
+(function () {
+  "use strict";
+  var FIRST_S = 0.12, NEXT_S = 0.3, LOW_S = 0.08, LEAD_S = 0.04, STEP = 0.02;
+  var FIRST_WAIT_MS = 4000, STALL_MS = 6000, END_SLACK_MS = 1500;
+
+  function on() {
+    try { return localStorage.getItem("gb_vstream") === "1"; } catch (e) { return false; }
+  }
+
+  // The WAV header's sample rate and where its samples start; null until it is all in, false
+  // for anything but mono 16-bit PCM.
+  function header(b) {
+    if (b.length < 12) return null;
+    if (String.fromCharCode(b[0], b[1], b[2], b[3]) !== "RIFF") return false;
+    var v = new DataView(b.buffer, b.byteOffset, b.byteLength), o = 12, rate = 0, bits = 0, ch = 0;
+    while (o + 8 <= b.length) {
+      var id = String.fromCharCode(b[o], b[o + 1], b[o + 2], b[o + 3]), n = v.getUint32(o + 4, true);
+      if (id === "fmt ") {
+        if (o + 24 > b.length) return null;
+        ch = v.getUint16(o + 10, true); rate = v.getUint32(o + 12, true); bits = v.getUint16(o + 22, true);
+      } else if (id === "data") {
+        return ch === 1 && bits === 16 && rate > 0 ? { rate: rate, at: o + 8 } : false;
+      }
+      o += 8 + n + (n & 1);
+    }
+    return null;
+  }
+
+  window.__gbStreamLine = function (body, key, h) {
+    var ac = window.actx;
+    if (!on() || !/^qwen3-/.test(String(body.voice || "")) || !ac || ac.state !== "running") return false;
+    if (typeof fetch !== "function" || typeof ReadableStream !== "function") return false;
+    // The page's own route check: a fleet kill, a frozen context, a hidden page or an error
+    // keeps the whole-clip path; "" is an iPhone the Web Audio route (arm 1) suits; any other
+    // reason (a desk or an Android phone) plays straight to the context.
+    if (!window.FISH_WA) return false; // a kept ?fishwa=0 (the kill) sends every line to fishAud
+    var why = typeof window._fishWaWhy === "function" ? window._fishWaWhy() : "x";
+    if (why === "cfg" || why === "frz" || why === "hid" || why === "err") return false;
+    var arm = why === "" && window.FISH_WA === 1 && typeof window._fishWaOut === "function" ? 1 : 0;
+    var abort = typeof AbortController === "function" ? new AbortController() : null;
+    var srcs = [], next = 0, heard = false, done = false, ended = false, stall = 0;
+    var g = null, hdr = null, ready = null, pend = new Uint8Array(0), reader = null, peak = 0.05;
+    var stand = { buffer: null, when: 0, env: [], onended: null, stop: function () { stopAll(); } };
+    var ln = { arm: arm, st: 1, src: null, g: null, wd: 0, fin: function () {} };
+
+    function stopAll() {
+      if (ended) return;
+      ended = true;
+      clearTimeout(stall);
+      clearTimeout(ln.wd);
+      srcs.forEach(function (s) { try { s.onended = null; s.stop(); } catch (e) {} });
+      if (abort) { try { abort.abort(); } catch (e) {} }
+      // An aborted stream's cancel rejects; unhandled, the page would log it as an error.
+      if (reader) { try { var c = reader.cancel(); if (c && c.catch) c.catch(function () {}); } catch (e) {} }
+      try { if (g) g.disconnect(); } catch (e) {}
+      if (window._fishWaLn === ln) window._fishWaLn = null;
+      ln.st = 2;
+    }
+    // Stale (a new reply, a new voice): silenced, and the page's line still ends, as its own
+    // stale lines do; only its _fishWaKill (a stop mid-line) ends one with no onDone.
+    function stale() {
+      if (h.mine()) return false;
+      stopAll();
+      h.done();
+      return true;
+    }
+    function finished() {
+      if (ended) return;
+      stopAll();
+      window._fishWaTail = Date.now() + (typeof window.FISH_WA_TAIL === "number" ? window.FISH_WA_TAIL : 1200);
+      h.done();
+    }
+    // The stream is over: what came plays out, and the line ends with its last frame, or a
+    // little after where it should have if the context never says (a suspended iPhone).
+    function close() {
+      done = true;
+      clearTimeout(stall);
+      if (hdr) take(true);
+      // A header and no sound: the line goes back to the page (fail() is shut once done).
+      if (!srcs.length) { if (heard) finished(); else { stopAll(); h.fallback(); } return; }
+      // Its last frame already played (a render near real time): the line is over now.
+      if (next <= ac.currentTime) { finished(); return; }
+      clearTimeout(ln.wd);
+      ln.wd = setTimeout(finished, Math.max(0, next - ac.currentTime) * 1000 + END_SLACK_MS);
+    }
+    function fail() {
+      if (ended || done || stale()) return;
+      if (heard) {
+        // What came plays out, and nothing that comes later is scheduled past the line's end.
+        if (reader) { try { var c = reader.cancel(); if (c && c.catch) c.catch(function () {}); } catch (e) {} }
+        reader = null;
+        close();
+        return;
+      }
+      stopAll();
+      h.fallback();
+    }
+    function graph() {
+      g = ac.createGain();
+      g.gain.value = (window.FISH_WA_GAIN || 1) * (typeof window.gbVolGain === "function" ? window.gbVolGain() : 1);
+      g.connect(arm === 1 ? window._fishWaOut() : ac.destination);
+      ln.g = g;
+      ready = Promise.resolve();
+      var el = window._fishWaEl;
+      if (arm === 1 && el && el.paused) {
+        // Nothing is scheduled until the element carries the route, or its first words are lost.
+        var p = el.play();
+        if (typeof window._fishWaTickOn === "function") window._fishWaTickOn();
+        if (p && typeof p.then === "function") ready = p;
+      }
+    }
+    function levels(samples, at) {
+      var env = stand.env, from = Math.round((at - stand.when) / STEP), n = Math.max(1, Math.round(hdr.rate * STEP));
+      // A flush ends mid-level; trimming to where this frame starts keeps the mouth on time.
+      if (env.length > from) env.length = from;
+      while (env.length < from) env.push(0);
+      for (var i = 0; i < samples.length; i += n) {
+        var sum = 0, end = Math.min(samples.length, i + n);
+        for (var j = i; j < end; j++) sum += samples[j] * samples[j];
+        var rms = Math.sqrt(sum / Math.max(1, end - i));
+        if (rms > peak) peak = rms;
+        var v = Math.sqrt(rms / peak);
+        env.push(v < 0.15 ? 0 : v);
+      }
+    }
+    function play(samples) {
+      if (ended || stale()) return;
+      var buf = ac.createBuffer(1, samples.length, hdr.rate);
+      buf.getChannelData(0).set(samples);
+      var s = ac.createBufferSource();
+      s.buffer = buf;
+      s.connect(g);
+      var at = Math.max(next, ac.currentTime + LEAD_S);
+      s.start(at);
+      next = at + buf.duration;
+      srcs.push(s);
+      if (!stand.buffer) {
+        stand.buffer = buf;
+        stand.when = at;
+        ln.src = stand;
+        window._fishWaLn = ln;
+      }
+      levels(samples, at);
+      s.onended = function () { if (done && s === srcs[srcs.length - 1]) finished(); };
+      if (!heard) { heard = true; h.started(); }
+    }
+    function take(final) {
+      for (;;) {
+        var need = Math.round(hdr.rate * (heard ? NEXT_S : FIRST_S)) * 2;
+        // Running low (a render near real time): play what there is rather than leave a gap.
+        var low = heard && next - ac.currentTime < LOW_S;
+        var n = pend.length >= need ? need : (final || low) ? pend.length - (pend.length & 1) : 0;
+        if (n < 2) return;
+        var v = new DataView(pend.buffer, pend.byteOffset, n), out = new Float32Array(n / 2);
+        for (var i = 0; i < out.length; i++) out[i] = v.getInt16(i * 2, true) / 32768;
+        pend = pend.slice(n);
+        play(out);
+        if (ended) return;
+      }
+    }
+    function more(chunk) {
+      var joined = new Uint8Array(pend.length + chunk.length);
+      joined.set(pend); joined.set(chunk, pend.length); pend = joined;
+      if (!hdr) {
+        var got = header(pend);
+        if (got === false) { fail(); return null; }
+        if (!got) return Promise.resolve();
+        hdr = got; pend = pend.slice(got.at);
+        graph();
+      }
+      return ready;
+    }
+    function pump() {
+      if (!reader || done) return;
+      clearTimeout(stall);
+      stall = setTimeout(fail, heard ? STALL_MS : FIRST_WAIT_MS);
+      reader.read().then(function (r) {
+        if (ended || done || stale()) return;
+        if (r.done) {
+          if (!hdr) { fail(); return; }
+          ready.then(close, fail);
+          return;
+        }
+        var go = more(r.value);
+        if (!go) return;
+        go.then(function () {
+          if (ended || done || stale()) return;
+          if (hdr) take(false);
+          if (!ended) pump();
+        }, fail);
+      }, fail);
+    }
+    stall = setTimeout(fail, FIRST_WAIT_MS);
+    fetch("/api/fish-tts", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-fish-key": key || "box" },
+      body: JSON.stringify(body),
+      signal: abort ? abort.signal : undefined,
+    }).then(function (r) {
+      if (ended || stale()) return;
+      if (r.status !== 200 || !r.body || typeof r.body.getReader !== "function") { fail(); return; }
+      reader = r.body.getReader();
+      pump();
+    }, fail);
+    return true;
+  };
+})();
+
 /* The installed app (Android's Install app): the manifest names /start, and this worker only
    answers when the box is out of reach. Registered here, not in the page, so no inline script
    (and no new CSP hash) is needed. */
@@ -563,6 +781,8 @@
     gb_low_power: 1, gb_next_log: 1, pb2_journal: 1, gb_nx_sid: 1, gb_getup: 1, gb_ftdial: 1, gb_ftdial_set: 1,
     gb_fishwa: 1, gb_asfix: 1, gb_judge0: 1, gb_bodysnd: 1, gb_listen: 1, gb_stt: 1,
     gb_rest: 1, gb_rest_stand: 1, gb_legslew: 1, gb_talk: 1,
+    // A reply's first line in a Qwen3 voice played as it renders (__gbStreamLine): "1" is on.
+    gb_vstream: 1,
     // Upstream's creature settings since 2026-12-21 (GROWBOT_UPSTREAM_CATCHUP_PLAN.md 3.2).
     gb_bargein: 1, gb_bodyvoice: 1, gb_chips_done: 1, gb_dreampix: 1, gb_earpad: 1,
     gb_eyepick: 1, gb_face_style: 1, gb_gainctl: 1, gb_gu_off: 1, gb_longwalk: 1, gb_mouth: 1,

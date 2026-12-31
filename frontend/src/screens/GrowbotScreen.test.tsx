@@ -1334,6 +1334,7 @@ describe("GrowbotScreen a persona's page", () => {
       constructor(public src: string) {}
       play() {
         played.push(this.src);
+        setTimeout(() => this.onended?.(), 0);
         return Promise.resolve();
       }
       pause() {}
@@ -1361,8 +1362,12 @@ describe("GrowbotScreen a persona's page", () => {
           });
         }
         if (path.startsWith("/api/brain/tts?")) return new Response(new Blob(["RIFF"]));
+        if (path === "/api/settings") {
+          return json({ brain_answer_voice: "kokoro-bm_lewis", brain_answer_pitch: -2 });
+        }
         if (path === `/api/growbot/personas/${SPROUT}` && init?.method === "PATCH") {
-          return json({ persona: detail({ voice: "kokoro-am_puck" }), checkpoint: null });
+          const voice = JSON.parse(String(init.body)).voice as string;
+          return json({ persona: detail({ voice }), checkpoint: null });
         }
         return null;
       }),
@@ -1392,6 +1397,27 @@ describe("GrowbotScreen a persona's page", () => {
     ).toBeTruthy();
     expect(s.calls.find((c) => c.method === "PATCH")?.body).toEqual({ voice: "kokoro-am_puck" });
     expect(box.value).toBe("kokoro-am_puck");
+
+    // Same as read-aloud: named for the voice read-aloud speaks in now, and its sample takes
+    // read-aloud's pitch too.
+    const same = within(box).getByRole("option", { name: "Same as read-aloud (Lewis)" });
+    fireEvent.change(box, { target: { value: (same as HTMLOptionElement).value } });
+    expect(
+      await screen.findByText(
+        "Sprout speaks in your read-aloud voice from its next line on Pixel 6a.",
+      ),
+    ).toBeTruthy();
+    expect(s.calls.filter((c) => c.method === "PATCH").at(-1)?.body).toEqual({
+      voice: "read-aloud",
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Play" }));
+    await waitFor(() =>
+      expect(s.calls.filter((c) => c.path.startsWith("/api/brain/tts?")).length).toBe(2),
+    );
+    const sample = s.calls.filter((c) => c.path.startsWith("/api/brain/tts?")).at(-1);
+    const sq = new URLSearchParams(sample?.path.split("?")[1]);
+    expect(sq.get("voice")).toBe("kokoro-bm_lewis");
+    expect(sq.get("pitch")).toBe("-2");
   });
 
   it("lets a persona explore on its own when it's quiet, on until the owner turns it off", async () => {

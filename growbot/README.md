@@ -569,12 +569,16 @@ buffer at the context's clock, and on `fishAud` or the box voice's own element
 the element through Web Audio, which a suspended iOS context would mute. The ember face
 (Dave's lens) shows that loudness as its light.
 
-It speaks in its own voice the same way (`growbot_personas.voice`, migrations 0265 and 0442;
+It speaks in its own voice the same way (`growbot_personas.voice`, migrations 0265, 0442 and 0443;
 `""` is the box's default): `growbot-box.js` keeps it in `__gbBoxVoice` from the state read and
 every poll, and both speech paths (the page's fish lane and the `speechSynthesis` stand-in) send
 it, ahead of any voice the phone kept, so a new pick is the next line's voice. The voice may be
-Kokoro's, a Qwen3 speaker (`qwen3-ryan`, `qwen3-npu-…` on the NPU) or one of the owner's cloned
-or designed voices (`qwen3-clone-<uuid>`). The page is unchanged: it still asks for one line at
+Kokoro's, a Qwen3 speaker (`qwen3-ryan`, `qwen3-npu-…` on the NPU), one of the owner's cloned
+or designed voices (`qwen3-clone-<uuid>`), or `read-aloud` (migration 0443): the api answers the
+phone's poll with read-aloud's voice (`brain_answer_voice`) and its effects (`voice_fx`: speed,
+pitch, chorus, robot), read each time, so a change in Settings → Voice is the next line. The
+sidecar puts read-aloud's pitch and effects on each line and scales the page's own speed by
+read-aloud's; a cloned line gets them from the api, all but speed, which Qwen3 doesn't take. The page is unchanged: it still asks for one line at
 a time while the model is writing and fetches the next while one plays, so only a reply's first
 line waits on a render. A Qwen3 speaker goes to `tts-stt`'s `/tts` like Kokoro; an owner's voice
 goes to the api (`POST /internal/growbot/tts/clone`), which holds the recording and speaks only
@@ -586,7 +590,23 @@ api won't speak is the box's default voice, so the creature still talks. A Qwen3
 its first line (about 3 s, again on a swap between the speakers' model and Base, and after 10
 idle minutes), so a turn's start (its brain asked) warms the persona's Qwen3 voice with a word
 nobody hears, unless that model spoke in the last 4 minutes. Read-aloud and puppets share the
-models, so one of them swapping it out inside that window still leaves the next line cold. Measured on the box (2026-12-31,
+models, so one of them swapping it out inside that window still leaves the next line cold.
+
+A reply's first line in a Qwen3 voice can play as the box renders it (`growbot-box.js`
+`__gbStreamLine`, while the persona's box-kept `gb_vstream` pref is `"1"`; `PATCH
+/api/debug/growbot/personas/{id}/prefs` turns it on or off with no phone). The page sends that
+line with `stream: 1`; the sidecar relays tts-stt's chunked WAV (`/tts?stream=1`, or the api's
+`/internal/growbot/tts/clone` with `stream` for an owner's voice) as it arrives, and the player
+turns each frame into an `AudioBuffer` on the page's own `actx` and route (arm 1's element on an
+iPhone), scheduled back to back: a 0.12 s first frame, 0.3 s after, and whatever has come when less
+than 80 ms is left queued. One stand-in for the whole line is the page's Web Audio line
+(`_fishWaLn`), carrying its start (`when`) and a level per 20 ms that grows as frames come
+(`env`), so the mouth follows it and `fishStop` silences it. The render runs at most about 10 s
+ahead of the phone reading it; the log row's time is to tts-stt's answer (`head_ms`). Only
+that first line streams; every later one is fetched whole while the one before plays, as
+before. Anything that fails before a sound (a 503, no frame in 4 s, a context not running) gives
+the line back to the whole-clip path. Measured on the box (2026-12-31): a warm Qwen3 voice's
+first frame in 0.03-0.06 s, against 0.8 s for the whole 3 s line. For the whole line (2026-12-31,
 a 3 s line): Kokoro 0.5-0.8 s, Qwen3 warm 0.8 s and 1.2 s with the chat model writing, a cloned
 voice 0.8 s and 1.2-1.6 s, either one cold 3.2-5.1 s.
 

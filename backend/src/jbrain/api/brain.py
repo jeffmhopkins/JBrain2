@@ -217,7 +217,7 @@ async def brain_tts(
     params.update(_effects(lead, trail, pitch, chorus, robot))
     if stream:
         params["stream"] = "1"
-        return await _relay_audio(voice, "GET", f"{base}/tts", params=params)
+        return await relay_audio(voice, "GET", f"{base}/tts", params=params)
     try:
         async with httpx.AsyncClient(timeout=30.0) as client:
             resp = await client.get(f"{base}/tts", params=params)
@@ -273,7 +273,7 @@ async def _clone_tts(
         raise HTTPException(status_code=404, detail="no such voice")
     if effects.get("stream") == "1":
         body = vc.clone_body(words, reference, npu=npu, params=effects)
-        return await _relay_audio(
+        return await relay_audio(
             "clone", "POST", f"{_brain_base(request)}/tts/clone", json_body=body
         )
     try:
@@ -297,7 +297,7 @@ async def _clone_tts(
     )
 
 
-async def _relay_audio(
+async def relay_audio(
     voice: str,
     method: str,
     url: str,

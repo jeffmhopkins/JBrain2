@@ -29,7 +29,7 @@ import urllib.parse
 from collections.abc import Callable, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 import yaml
@@ -2207,6 +2207,135 @@ def test_the_owners_voice_is_held_to_a_reading_pace(run: _Running, gb: types.Mod
     assert past.startswith(b"RIFF") and "voice" not in urllib.parse.parse_qs(past[4:].decode())
     clones = [s for s in _Fake.seen if s["path"] == "/internal/growbot/tts/clone"]
     assert len(clones) == gb.CLONE_LINES_PER_MIN
+
+
+def test_a_persona_following_read_aloud_takes_its_effects(run: _Running) -> None:
+    """Read-aloud's pitch and effects reach every line; its speed scales the page's own."""
+    cookie = _as_persona(run)
+    fx = {"speed": 1.5, "pitch": -2.0, "robot": True}
+    _Fake.soul = {
+        "/internal/growbot/soul/state": (200, {"voice": "kokoro-bm_lewis", "voice_fx": fx})
+    }
+    assert run.request("GET", "/api/box/persona/state", None, cookie).status == 200
+    say = json.dumps({"text": "Hi.", "voice": "kokoro-bm_lewis", "speed": 1.2}).encode()
+    query = urllib.parse.parse_qs(
+        run.request("POST", "/api/fish-tts", say, cookie).read()[4:].decode()
+    )
+    assert query["speed"] == ["1.800"] and query["pitch"] == ["-2.000"]
+    assert query["robot"] == ["1"] and "chorus" not in query
+    # A persona with a voice of its own speaks plain.
+    _Fake.soul = {"/internal/growbot/soul/state": (200, {"voice": "kokoro-bm_lewis"})}
+    run.request("GET", "/api/box/persona/state", None, cookie).read()
+    query = urllib.parse.parse_qs(
+        run.request("POST", "/api/fish-tts", say, cookie).read()[4:].decode()
+    )
+    assert query["speed"] == ["1.200"] and "pitch" not in query and "robot" not in query
+
+
+def test_a_soul_pull_brings_the_read_aloud_effects_before_any_state_poll(run: _Running) -> None:
+    cookie = _as_persona(run)
+    fx = {"pitch": -2.0}
+    pulled = {"soul": {}, "version": 1, "voice_fx": fx}
+    _Fake.soul = {"/internal/growbot/soul/pull": (200, pulled)}
+    assert run.request("GET", "/api/box/persona", None, cookie).status == 200
+    say = json.dumps({"text": "Hi.", "voice": "kokoro-bm_lewis"}).encode()
+    query = urllib.parse.parse_qs(
+        run.request("POST", "/api/fish-tts", say, cookie).read()[4:].decode()
+    )
+    assert query["pitch"] == ["-2.000"]
+
+
+def test_a_streamed_first_line_is_relayed_as_tts_stt_renders_it(run: _Running) -> None:
+    say = json.dumps({"text": "Hi.", "voice": "qwen3-ryan", "stream": 1}).encode()
+    resp = run.request("POST", "/api/fish-tts", say)
+    assert resp.status == 200 and resp.getheader("Content-Type") == "audio/wav"
+    assert resp.getheader("Transfer-Encoding") == "chunked"
+    query = urllib.parse.parse_qs(resp.read()[4:].decode())
+    assert query["stream"] == ["1"] and query["voice"] == ["qwen3-ryan"]
+    (row,) = _logged("tts")
+    assert row["ok"] and row["detail"] == {"voice": "qwen3-ryan", "streamed": True}
+    assert row["timings"]["head_ms"] >= 0
+    assert "qwen3-tts" in run.app._voice_used
+
+
+def test_a_streamed_line_kokoro_spoke_for_leaves_the_qwen_voice_cold(run: _Running) -> None:
+    run.app._voice_used = {}
+    _Fake.tts_timing = "engine=kokoro fallback=qwen3-ryan"
+    say = json.dumps({"text": "Hi.", "voice": "qwen3-ryan", "stream": 1}).encode()
+    assert run.request("POST", "/api/fish-tts", say).status == 200
+    (row,) = _logged("tts")
+    assert row["detail"]["fallback"] == "qwen3-ryan"
+    assert run.app._voice_used == {}
+
+
+class _EndlessRender:
+    """A tts-stt render that never ends: `reads` counts how far it was read."""
+
+    status = 200
+    headers: ClassVar[dict[str, str]] = {"X-TTS-Timing": "engine=qwen3"}
+
+    def __init__(self) -> None:
+        self.reads = 0
+
+    def __enter__(self) -> _EndlessRender:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+    def read1(self, n: int = -1) -> bytes:
+        self.reads += 1
+        return b"x" * 10
+
+
+def test_a_relayed_render_never_runs_far_ahead_of_its_reader(
+    gb: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A phone that stops reading (or a response never read) holds the render back in the
+    pool thread, which gives up after its read timeout, rather than buffering it all."""
+    render = _EndlessRender()
+    monkeypatch.setattr(gb, "_OPENER", types.SimpleNamespace(open=lambda req, timeout: render))
+
+    async def go() -> tuple[int, str]:
+        pool = concurrent.futures.ThreadPoolExecutor(1)
+        status, timing, audio = await gb.relay_audio(
+            "http://tts/x", None, {}, executor=pool, read_timeout=0.2
+        )
+        assert audio is not None
+        pool.shutdown(wait=True)  # returns once the thread has given up
+        return status, timing
+
+    assert asyncio.run(go()) == (200, "engine=qwen3")
+    assert render.reads == gb.RELAY_CHUNKS_AHEAD + 1
+
+
+def test_a_streamed_line_in_the_owners_voice_streams_from_the_api(run: _Running) -> None:
+    say = json.dumps({"text": "Hi.", "voice": _CLONE, "stream": 1}).encode()
+    resp = run.request("POST", "/api/fish-tts", say, _as_persona(run))
+    assert resp.status == 200 and resp.read() == b"RIFFclone"
+    (call,) = [s for s in _Fake.seen if s["path"] == "/internal/growbot/tts/clone"]
+    sent = json.loads(call["body"])
+    assert sent["stream"] is True and sent["voice"] == _CLONE and sent["phone"] == _PHONE
+
+
+def test_a_streamed_line_that_fails_first_is_a_503_the_page_asks_again_for(
+    run: _Running,
+) -> None:
+    _Fake.tts_status = 500
+    say = json.dumps({"text": "Hi.", "voice": "qwen3-ryan", "stream": 1}).encode()
+    assert run.request("POST", "/api/fish-tts", say).status == 503
+    _Fake.clone_reply = (404, b"{}")
+    say = json.dumps({"text": "Hi.", "voice": _CLONE, "stream": 1}).encode()
+    assert run.request("POST", "/api/fish-tts", say, _as_persona(run)).status == 503
+    # No persona, no owner's voice: never asked of the api.
+    assert run.request("POST", "/api/fish-tts", say).status == 503
+
+
+def test_kokoro_is_never_streamed(run: _Running) -> None:
+    say = json.dumps({"text": "Hi.", "voice": "kokoro-bm_lewis", "stream": 1}).encode()
+    resp = run.request("POST", "/api/fish-tts", say)
+    assert resp.status == 200 and resp.getheader("Content-Length") is not None
+    assert "stream" not in urllib.parse.parse_qs(resp.read()[4:].decode())
 
 
 def test_qwen_engine_names_each_voices_model(gb: types.ModuleType) -> None:
@@ -5245,3 +5374,23 @@ def test_the_sidecar_respells_by_the_boxs_rule(gb: types.ModuleType) -> None:
     lexicon = {"Bluey": "Blue ee", "C++": "see plus plus", "Zoë": "Zo ee", "Merritt": "Mare it"}
     for text in ("Bluey, BLUEY! Blueys", "C++ and c++x", "Zoë's Zoëy", "Merritt-Island", ""):
         assert gb.apply_pronunciation(text, lexicon) == apply_pronunciation(text, lexicon)
+
+
+def test_a_relay_whose_phone_goes_away_stops_its_thread_at_once(
+    gb: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    render = _EndlessRender()
+    monkeypatch.setattr(gb, "_OPENER", types.SimpleNamespace(open=lambda req, timeout: render))
+
+    async def go() -> float:
+        pool = concurrent.futures.ThreadPoolExecutor(1)
+        _, _, audio = await gb.relay_audio("http://tts/x", None, {}, executor=pool, read_timeout=30)
+        assert audio is not None
+        await audio.__anext__()
+        await asyncio.sleep(0.1)  # the thread fills its room and waits
+        await audio.aclose()
+        began = time.monotonic()
+        pool.shutdown(wait=True)
+        return time.monotonic() - began
+
+    assert asyncio.run(go()) < 5

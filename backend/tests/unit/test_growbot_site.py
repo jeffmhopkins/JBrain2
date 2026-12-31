@@ -1242,11 +1242,18 @@ def test_the_creatures_new_settings_ride_with_the_persona() -> None:
     shim = (_SITE / "growbot-box.js").read_text(encoding="utf-8")
     body = shim[shim.index("  var KEYS = {") : shim.index("  };", shim.index("  var KEYS = {"))]
     keys = re.findall(r"\b((?:gb|pb2?)_[a-z0-9_]+): 1", body)
-    assert len(keys) == len(set(keys)) == 48
+    assert len(keys) == len(set(keys)) == 49
     from jbrain.growbot import prefs
 
     assert len(keys) <= 64 < prefs.MAX_KEYS
-    for key in ("gb_bargein", "gb_dreampix", "gb_eyepick", "gb_face_style", "gb_voicectl"):
+    for key in (
+        "gb_bargein",
+        "gb_dreampix",
+        "gb_eyepick",
+        "gb_face_style",
+        "gb_voicectl",
+        "gb_vstream",
+    ):
         assert key in keys, key
     assert '"gb_ft_latch:", "gb_ft_latch_by:"]' in shim
     # The face's name and his pixel face's style no longer share a key.
