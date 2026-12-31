@@ -509,7 +509,7 @@ def build_canvas_handlers(
         if show:
             caption = str(arguments.get("caption", "")).strip()[:MAX_CAPTION_CHARS]
             shown = await _show(ctx, scene, shot, caption)
-            # ToolOutput is a str too, so the card is told apart first.
+            # A shown card comes back with its image id, for the widget's big view.
             if isinstance(shown, tuple):
                 card, image_id = shown
                 text += "\n\n" + str(card)
