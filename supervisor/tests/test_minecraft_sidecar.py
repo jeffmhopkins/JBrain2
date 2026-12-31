@@ -421,6 +421,9 @@ class _FakeBds:
     def events_after(self, _after: int) -> list[dict[str, Any]]:
         return []  # a new world's first-start watch (§SW2) reads these
 
+    def note_event(self, kind: str, name: str, xuid: str, **extra: Any) -> None:
+        self.noted = [*getattr(self, "noted", []), (kind, name, xuid, extra)]
+
     def stop(self) -> None:
         self.calls.append("stop")
         self.running = False
@@ -1367,6 +1370,27 @@ def test_positions_are_kept_only_after_a_real_move() -> None:
     assert rig.track_after(got[0]["id"]) == [got[1]]
     rig.maintenance = True  # a world operation owns the console
     assert rig.sample_positions() == 0
+
+
+def test_a_server_start_forgets_the_bots_body(tmp_path: Path) -> None:
+    # A simulated player never outlives its server: no phantom JB-Bot after a restart.
+    b = bds.Bds(tmp_path)
+    s = b.bot.issue("spawn")
+    b.bot.offer(json.dumps({"ev": "bot", "id": s, "status": "done", "entity": "-77"}))
+    assert b.bot.entity == "-77"
+    b._record("[x INFO] Server started.")
+    assert b.bot.entity is None
+    rig = _world_rig(running=True)
+    rig.bds.state = "running"
+    rig.bds.command = lambda c, **_k: []  # type: ignore[attr-defined]
+    t = rig.bot.issue("spawn")
+    rig.bot.offer(json.dumps({"ev": "bot", "id": t, "status": "done", "entity": "-9"}))
+    rig.sample_positions()
+    assert [p["name"] for p in rig._bot_player()] == [server.BOT_PLAYER]
+    rig.bot.lost("the server restarted")
+    rig.sample_positions()
+    assert rig._bot_player() == []
+    assert [k for k, *_ in rig.bds.noted] == ["join", "leave"]
 
 
 def test_the_pack_reports_deaths_and_respawns_as_events(tmp_path: Path) -> None:
@@ -3194,7 +3218,47 @@ def test_travel_sampling_skips_the_bot_by_its_id() -> None:
     rig.bds.command = lambda c, **_k: reply  # type: ignore[attr-defined]
     s = rig.bot.issue("spawn")
     rig.bot.offer(json.dumps({"ev": "bot", "id": s, "status": "done", "entity": "-77"}))
-    assert rig.sample_positions() == 0
+    # Not as Steve42: the body is sampled as itself, the bot.
+    assert rig.sample_positions() == 1
+    assert [t["name"] for t in rig.track_after(0)] == [server.BOT_PLAYER]
+
+
+def test_the_bot_is_a_player_on_the_map_and_in_the_sessions() -> None:
+    rig = _world_rig(running=True)
+    rig.bds.state = "running"
+    rig.bds.players = {"Steve42": {"xuid": "111", "joined_at": 1.0}}
+    reply = [
+        '[x INFO] Target data: [{"dimension":0,"position":{"x":1,"y":64,"z":1},'
+        '"uniqueId":"-5"},{"dimension":0,"position":{"x":40,"y":70,"z":-3},'
+        '"uniqueId":"-77"}]'
+    ]
+    asked: list[str] = []
+
+    def command(c: str, **_k: Any) -> list[str]:
+        asked.append(c)
+        return reply
+
+    rig.bds.command = command  # type: ignore[attr-defined]
+    rig.sample_positions()
+    assert getattr(rig.bds, "noted", []) == []
+    s = rig.bot.issue("spawn")
+    rig.bot.offer(json.dumps({"ev": "bot", "id": s, "status": "done", "entity": "-77"}))
+    asked.clear()
+    rig.sample_positions()
+    assert "querytarget @a" in asked
+    bot = [t for t in rig.track_after(0) if t["name"] == server.BOT_PLAYER]
+    assert [(t["x"], t["z"], t["xuid"]) for t in bot] == [(40.0, -3.0, "")]
+    assert rig.bds.noted == [("join", server.BOT_PLAYER, "", {"bot": True})]
+    listed = rig._bot_player()
+    assert [(p["name"], p["bot"]) for p in listed] == [(server.BOT_PLAYER, True)]
+    # Once only, and a leave when the body goes.
+    rig.sample_positions()
+    assert len(rig.bds.noted) == 1
+    d = rig.bot.issue("despawn")
+    rig.bot.offer(json.dumps({"ev": "bot", "id": d, "status": "done"}))
+    rig.sample_positions()
+    assert rig.bds.noted[-1] == ("leave", server.BOT_PLAYER, "", {"bot": True})
+    assert rig._bot_player() == []
 
 
 def test_the_bot_routes(monkeypatch: pytest.MonkeyPatch) -> None:

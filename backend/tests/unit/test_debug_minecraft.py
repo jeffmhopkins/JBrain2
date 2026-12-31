@@ -597,6 +597,10 @@ async def test_a_load_needs_a_world_and_nobody_playing(sidecar) -> None:
     with pytest.raises(HTTPException) as exc:
         await mc.minecraft_load_world("slot1", req, SETTINGS, PRINCIPAL)
     assert exc.value.status_code == 409 and "BlockyFox" in str(exc.value.detail)
+    # The bot, listed as a player for the map and the sessions, is no one to put out.
+    bot = {"name": "JB-Bot", "xuid": "", "bot": True}
+    replies["/status"] = httpx.Response(200, json={"players": [bot]})
+    await mc.minecraft_load_world("slot1", req, SETTINGS, PRINCIPAL)
 
 
 async def test_an_idle_test_worlds_reset_doesnt_wait_on_players(sidecar) -> None:

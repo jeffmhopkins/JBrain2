@@ -158,6 +158,9 @@ PORTALS_MAX = 64
 # says a traveller arrives.
 PORTAL_BLOCK_REACH = 4
 TRACK_MIN_MOVE = 4.0
+# The bot's name as a player on the map, in the travel log and the play sessions: one
+# name for every body, whatever "(2)" the game gave a second (botverbs' own name check).
+BOT_PLAYER = "JB-Bot"
 TRACK_KEPT = 20000
 _DIMENSIONS = {0: "overworld", 1: "nether", 2: "the_end"}
 
@@ -221,6 +224,9 @@ class Rig:
         )
         self._track_id = 0
         self._last_pos: dict[str, dict[str, Any]] = {}
+        # When the bot's body came into the world, while it is in: the owner wants it
+        # on the map, in the travel log and in the play sessions like any player.
+        self._bot_joined: float | None = None
         self._track_lock = threading.Lock()
         # The last event note_wreck() has read, and each world's latest build phase (for
         # the PWA's "building — the pod" while it's armed).
@@ -447,7 +453,8 @@ class Rig:
             "players": [
                 {"name": n, "xuid": p["xuid"], "joined_at": p["joined_at"]}
                 for n, p in sorted(b.players.items())
-            ],
+            ]
+            + self._bot_player(),
             "boot_id": bds.BOOT_ID,
             "lan_ip": lan_ip(),
             "public_ip": self.public_ip,
@@ -1636,10 +1643,31 @@ class Rig:
                 with contextlib.suppress(bds.ConsoleError):
                     self.bds.command(pack_config(rec))
 
+    def _bot_player(self) -> list[dict[str, Any]]:
+        """The bot as a player for /status, marked `bot` so a check for who is
+        playing (a world swap, an update) can pass it over."""
+        joined = self._bot_joined
+        if joined is None:
+            return []
+        return [{"name": BOT_PLAYER, "xuid": "", "joined_at": joined, "bot": True}]
+
+    def note_bot(self) -> None:
+        """A join or leave for the bot's body as it comes and goes: a simulated
+        player gets no `Player connected` line from BDS, so its play sessions are
+        written from here."""
+        here = self.bot.entity is not None and self.bds.state == "running"
+        if here == (self._bot_joined is not None):
+            return
+        self.bds.note_event("join" if here else "leave", BOT_PLAYER, "", bot=True)
+        self._bot_joined = time.time() if here else None
+        if not here:
+            self._last_pos.pop(BOT_PLAYER, None)
+
     def sample_positions(self) -> int:
-        """One travel-log pass: ask the console where each online player is. A player
-        who moved less than TRACK_MIN_MOVE since their last kept sample is skipped.
-        Returns how many samples were kept."""
+        """One travel-log pass: ask the console where each online player is, the bot
+        among them. A player who moved less than TRACK_MIN_MOVE since their last kept
+        sample is skipped. Returns how many samples were kept."""
+        self.note_bot()
         if self.bds.state != "running" or self.maintenance:
             return 0
         kept = 0
@@ -1654,34 +1682,49 @@ class Rig:
                 return kept  # stopping under us; the next pass tries again
             if pos is None:
                 continue
-            last = self._last_pos.get(name)
-            if (
-                last is not None
-                and last["dim"] == pos["dim"]
-                and math.dist(
-                    (last["x"], last["y"], last["z"]), (pos["x"], pos["y"], pos["z"])
+            kept += self._keep_sample(name, p.get("xuid", ""), pos)
+        body = self.bot.entity
+        if body is not None and self._bot_joined is not None:
+            # Its name can carry a "(2)" a game gave a second body: found by its id.
+            try:
+                pos = parse_querytarget(
+                    self.bds.command("querytarget @a", wait_s=2.0), only=body
                 )
-                < TRACK_MIN_MOVE
-            ):
-                continue
-            with self._track_lock:
-                self._track_id += 1
-                self._track.append(
-                    {
-                        "id": self._track_id,
-                        "at": time.time(),
-                        "name": name,
-                        "xuid": p.get("xuid", ""),
-                        "world": self.active_folder(),
-                        **pos,
-                    }
-                )
-            self._last_pos[name] = pos
-            kept += 1
-        for gone in set(self._last_pos) - set(self.bds.players):
+            except bds.ConsoleError:
+                return kept
+            if pos is not None:
+                kept += self._keep_sample(BOT_PLAYER, "", pos)
+        for gone in set(self._last_pos) - set(self.bds.players) - {BOT_PLAYER}:
             # Rejoining starts a fresh trail point even if they logged out in place.
             del self._last_pos[gone]
         return kept
+
+    def _keep_sample(self, name: str, xuid: str, pos: dict[str, Any]) -> int:
+        """Kept once it moved TRACK_MIN_MOVE from the last kept one: 1, else 0."""
+        last = self._last_pos.get(name)
+        if (
+            last is not None
+            and last["dim"] == pos["dim"]
+            and math.dist(
+                (last["x"], last["y"], last["z"]), (pos["x"], pos["y"], pos["z"])
+            )
+            < TRACK_MIN_MOVE
+        ):
+            return 0
+        with self._track_lock:
+            self._track_id += 1
+            self._track.append(
+                {
+                    "id": self._track_id,
+                    "at": time.time(),
+                    "name": name,
+                    "xuid": xuid,
+                    "world": self.active_folder(),
+                    **pos,
+                }
+            )
+        self._last_pos[name] = pos
+        return 1
 
     def track_after(self, after: int) -> list[dict[str, Any]]:
         with self._track_lock:
@@ -3163,12 +3206,13 @@ _MAP_TILE = re.compile(r"^/map/tile/(overworld|nether|the_end)/(\d)/(-?\d+)/(-?\
 
 
 def parse_querytarget(
-    lines: list[str], skip: frozenset[str] = frozenset()
+    lines: list[str], skip: frozenset[str] = frozenset(), only: str | None = None
 ) -> dict[str, Any] | None:
     """`querytarget` answers with a JSON list that BDS 1.26 pretty-prints over many
     console lines, the first tagged: `[… INFO] Target data: [` … `]`. Only the first
     line carries the log prefix, so the reply is re-joined and decoded from there.
-    An entry whose unique id is in `skip` (the bot's body) is passed over."""
+    An entry whose unique id is in `skip` (the bot's body) is passed over; with `only`,
+    every entry but the one with that id is."""
     text = "\n".join(lines)
     at = text.find("Target data:")
     body = text[at + len("Target data:") :] if at >= 0 else text[max(text.find("[{"), 0) :]
@@ -3181,7 +3225,9 @@ def parse_querytarget(
     targets = [
         t
         for t in data
-        if isinstance(t, dict) and str(t.get("uniqueId", t.get("id", ""))) not in skip
+        if isinstance(t, dict)
+        and str(t.get("uniqueId", t.get("id", ""))) not in skip
+        and (only is None or str(t.get("uniqueId", t.get("id", ""))) == only)
     ]
     if not targets:
         return None
