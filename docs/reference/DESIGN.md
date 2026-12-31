@@ -3905,7 +3905,7 @@ old screens (`docs/mocks/voice-unified/README.md`).
 - **Speaks for**: two plug toggles on the deck, *Reading to you* and *Video narrator*. Plugging
   in reads or narrates with the deck voice; unplugging the narrator sends it back to following
   read-aloud. A note says puppets, tabletop games and GrowBot personas pick their voice on their
-  own pages, and those that follow read-aloud speak with the reading voice's sound.
+  own pages, and each speaks with its voice's sound from here.
 - **Voices**: a three-column grid of pads (All / Yours / Best / Fast / Phone), each with its
   sound summary and a steel dot per part of the app it speaks for. *Make a voice* opens
   Describe (with the voice designer installed), Record and Upload; *Manage yours* pushes the
@@ -3918,8 +3918,11 @@ voice id (a Qwen3 voice by its GPU id, shared by both chips; `native` for the ph
 its speed, pitch, chorus and robot. The `brain_answer_*` keys stay read-aloud's live sound, read
 by the PWA read-aloud, the wall, the panel and a GrowBot persona that follows read-aloud; the box
 keeps them equal to the reading voice's sound, so switching voices brings that voice's sound
-along, and Server settings → Voice's sliders tune the reading voice. A video narrator of its
-own speaks with its voice's sound. A box that had one global sound shows it on the voice it was
+along, and Server settings → Voice's sliders tune the reading voice. Everything that speaks
+in a saved voice takes that voice's sound: a video narrator of its own, a puppet (its own speed,
+when set, over the voice's), a tabletop game's parts (the game's pitch on top of the voice's,
+held to ±12; the voice's speed where the game sets none) and a GrowBot persona in a voice of its
+own. A box that had one global sound shows it on the voice it was
 set for.
 
 **Read answers aloud, per chat** (owner, 2026-12-31): the switch left Server settings → Voice

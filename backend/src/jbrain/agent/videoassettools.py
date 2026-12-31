@@ -531,9 +531,10 @@ def build_video_asset_handlers(
             puppet = stored.puppet if stored is not None else None
         if puppet is None:
             raise _Refused(f"{puppets.unknown_puppet(voice_of)} Nothing was gathered.")
-        params = {"voice": puppet.voice}
-        if puppet.speed != 1.0:
-            params["speed"] = str(puppet.speed)
+        # The puppet's voice with that voice's own sound, as the Puppets screen speaks it.
+        from jbrain.api.puppets import puppet_params  # noqa: PLC0415
+
+        params = await puppet_params(settings_store, ctx.session, puppet)
         return Voice(params=params, lexicon=owner.lexicon)
 
     async def _track(source: _Source, ctx: ToolContext, *, number: int = 1) -> dict:

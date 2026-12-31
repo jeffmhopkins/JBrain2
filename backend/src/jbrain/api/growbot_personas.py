@@ -33,6 +33,7 @@ import structlog
 from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response
 from pydantic import BaseModel, Field
 
+from jbrain import voice_sounds
 from jbrain.api.brain import ClonesDep, relay_audio
 from jbrain.api.deps import DebugDep, OwnerDep
 from jbrain.api.growbot import PHONE_RE
@@ -788,14 +789,31 @@ class BodyOut(BaseModel):
     phone: str | None
 
 
+_PLAIN: dict[str, float | bool] = {"speed": 1.0, "pitch": 0.0, "chorus": False, "robot": False}
+
+
 async def _spoken(request: Request, voice: str) -> tuple[str, dict[str, float | bool]]:
     """The voice id a persona's lines are said in, and the effects they take. A persona that
     follows read-aloud speaks in `brain_answer_voice`, at its speed and pitch and with its
     chorus and robot, read on every ask so a change in Settings is its next line; any other
-    persona speaks in its own voice, plain. An unreadable store is the box's default voice."""
-    if voice != READ_ALOUD:
-        return voice, {}
+    persona speaks in its own voice with that voice's own sound (Voice → the deck). An
+    unreadable store is the box's default voice."""
     store = getattr(request.app.state, "settings_store", None)
+    if voice != READ_ALOUD:
+        if store is None:
+            return voice, {}
+        try:
+            sound = await voice_sounds.sound_of(store, _SYSTEM_OWNER, voice)
+        except Exception as exc:  # noqa: BLE001 — a settings blip is the voice plain, not silence
+            log.warning("growbot.voice_sound_unavailable", error=repr(exc))
+            return voice, {}
+        own: dict[str, float | bool] = {
+            "speed": sound.speed,
+            "pitch": sound.pitch,
+            "chorus": sound.chorus,
+            "robot": sound.robot,
+        }
+        return voice, {k: v for k, v in own.items() if v != _PLAIN[k]}
     if store is None:
         return "", {}
     try:
@@ -810,8 +828,7 @@ async def _spoken(request: Request, voice: str) -> tuple[str, dict[str, float | 
         log.warning("growbot.read_aloud_voice_unavailable", error=repr(exc))
         return "", {}
     # Only what changes the sound, so a plain read-aloud voice reads as plain.
-    plain = {"speed": 1.0, "pitch": 0.0, "chorus": False, "robot": False}
-    return said, {k: v for k, v in fx.items() if v != plain[k]}
+    return said, {k: v for k, v in fx.items() if v != _PLAIN[k]}
 
 
 def _away(why: str) -> HTTPException:

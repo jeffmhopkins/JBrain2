@@ -601,8 +601,8 @@ export function VoiceScreen({ record }: { record?: StartLine } = {}): ReactNode 
         <p className="vo-note">
           <PersonIcon size={16} />
           <span>
-            Puppets, tabletop games and GrowBot personas pick a voice on their own pages.
-            {reads && " Any that follow reading to you speak with this sound."}
+            Puppets, tabletop games and GrowBot personas pick a voice on their own pages, and each
+            speaks with its voice's sound from here.
           </span>
         </p>
       </section>

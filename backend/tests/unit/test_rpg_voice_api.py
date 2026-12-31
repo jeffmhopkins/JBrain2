@@ -353,3 +353,22 @@ def test_a_slider_moved_on_a_stale_sheet_keeps_the_voice_stored_now() -> None:
     ).json()
     assert got["gm"]["voice"] == made and got["gm"]["pitch"] == -2 and got["gm"]["locked"]
     assert store.saved.crew[4] == voice.CrewVoice(made, 1.0, 3.0)
+
+
+def test_each_part_speaks_with_its_voice_s_own_sound_under_its_own_pitch() -> None:
+    from tests.unit.fakes import FakeSettingsStore
+
+    store = Store()
+    app = app_with(store)
+    gm = voice.Voices().gm.voice
+    app.state.settings_store = FakeSettingsStore(
+        values={"voice_sounds": {gm: {"pitch": 11.0, "speed": 1.3, "robot": True}}}
+    )
+    got = TestClient(app).get("/api/rpg/games/3/voice").json()
+    vesper = got["lines"][0]["parts"][0]
+    assert vesper["voice"] == gm and vesper["robot"] is True and vesper["chorus"] is False
+    # The game's pitch rides on the voice's own, held to the box's range.
+    assert vesper["pitch"] == min(12.0, voice.Voices().gm.pitch + 11.0)
+    # A voice with no sound of its own reads as the game set it.
+    sela = got["lines"][0]["parts"][1]
+    assert sela["robot"] is False and sela["pitch"] == 0.0

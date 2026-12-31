@@ -30,7 +30,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from jbrain import voice_describe
+from jbrain import voice_describe, voice_sounds
 from jbrain.api.brain import ClonesDep, qwen_installed, voice_roster
 from jbrain.api.deps import PrincipalDep, SettingsDep, owner_only
 from jbrain.api.notes import SessionMakerDep, ctx_for
@@ -70,18 +70,33 @@ def _repo(maker: SessionMakerDep) -> PuppetRepo:
 RepoDep = Annotated[PuppetRepo, Depends(_repo)]
 
 
-def puppet_speaker(settings: SettingsDep, clones: ClonesDep, principal: PrincipalDep) -> Say | None:
+async def puppet_params(store: Any, ctx: SessionContext, puppet: puppets.Puppet) -> dict[str, str]:
+    """The `/tts` query a puppet speaks with: its voice, that voice's own sound (Voice → the
+    deck), and the puppet's own speed over the voice's when it has one."""
+    sound = voice_sounds.VoiceSound()
+    if store is not None:
+        try:
+            sound = await voice_sounds.sound_of(store, ctx, puppet.voice)
+        except Exception as exc:  # noqa: BLE001 — a settings blip is the voice plain, not silence
+            log.warning("puppets.voice_sound_unavailable", error=repr(exc))
+    if puppet.speed != 1.0:
+        sound = replace(sound, speed=puppet.speed)
+    return {"voice": puppet.voice, **sound.params()}
+
+
+def puppet_speaker(
+    request: Request, settings: SettingsDep, clones: ClonesDep, principal: PrincipalDep
+) -> Say | None:
     """A line in a puppet's own voice on the box's speech service (Kokoro, a Qwen3 speaker, or
-    one of the owner's cloned voices), with Rhubarb's cues; None when the box has no speech
-    service. A dependency, so a test swaps in a fake."""
+    one of the owner's cloned voices), with that voice's own sound and Rhubarb's cues; None when
+    the box has no speech service. A dependency, so a test swaps in a fake."""
     if not settings.brain_tts_url:
         return None
     tts_url = settings.brain_tts_url
+    store = getattr(request.app.state, "settings_store", None)
 
     async def say(puppet: puppets.Puppet, words: str) -> Said:
-        params = {"voice": puppet.voice}
-        if puppet.speed != 1.0:
-            params["speed"] = str(puppet.speed)
+        params = await puppet_params(store, ctx_for(principal), puppet)
         clips = await speech.synthesize(
             [words],
             voice=Voice(params=params, lexicon={}),

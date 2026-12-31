@@ -322,3 +322,22 @@ describe("voiced play", () => {
     expect(voiceGender("kokoro-narrator")).toBeNull();
   });
 });
+
+describe("a voice's own sound at the table", () => {
+  it("reads a part with the effects its voice carries", async () => {
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+      const res = await base(input, init);
+      const url = new URL(input, "http://box");
+      if (!/^\/api\/rpg\/games\/\d+\/voice$/.test(url.pathname) || init?.method) return res;
+      const script = await res.json();
+      for (const line of script.lines ?? [])
+        for (const part of line.parts) Object.assign(part, { robot: true });
+      return json(script);
+    });
+    await openGame("The Lantern job");
+    fireEvent.click(await screen.findByRole("button", { name: "Voice" }));
+    await waitFor(() => expect(tts().length).toBeGreaterThan(0));
+    expect(new URLSearchParams(tts()[0]?.query).get("robot")).toBe("1");
+  });
+});
