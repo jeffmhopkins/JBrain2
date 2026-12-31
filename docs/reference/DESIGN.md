@@ -3886,32 +3886,40 @@ puppet, and name, voice and delete do not show.
 - Each puppet is inlined under a key of its own wherever it shows (stage, strips, the still
   mouth), so no two parts on the screen share an id.
 
-## Voice — a studio where every voice keeps its own sound (owner's pick C of `docs/mocks/voice-unified/`, 2026-12-31)
+## Voice — a lineup where every voice keeps its own sound (owner's pick D of `docs/mocks/voice-unified/blend/`, 2026-12-31)
 
 A **Voice** tile in the launcher, beside Puppets, opens one screen
 (`frontend/src/screens/VoiceScreen.tsx`) that replaced the old Voice card and its separate
 *How it sounds* page (owner, 2026-12-31: "These two screens need integrated … a better overall
 feeling of a unified system"). The mocks were drawn from a requirements list alone, without the
-old screens (`docs/mocks/voice-unified/README.md`).
+old screens (`docs/mocks/voice-unified/README.md`). The owner first picked C (Studio); on a
+phone its deck ran long before the voices, so the next version blends C's deck with B's role
+cards (owner, 2026-12-31: "between the C mock and B mock"; `docs/mocks/voice-unified/blend/`).
+The card is its own scroller (`screen-body`), so it reaches the foot on a phone.
 
-- **The deck** on top holds one voice: at first the one reading to you, then whichever pad was
-  tapped. Its name and kind (Kokoro box voice, Qwen3 box voice, Your voice, the phone's), a big
-  play button that reads one short, content-free line *with that voice's own sound*, and a level
-  line that moves while it plays. Three readouts (Speed, Pitch, Effects) and **Shape *name*'s
-  sound** open the controls in place: Speed (0.5–2×; grayed out with a note on a Qwen3 voice,
-  which sets its own pace), Pitch (±12 in quarter semitones), Effects (Chorus, Robot; the phone's
-  voice takes none), **Runs on** (Graphics card / AI chip) for a Qwen3 voice that is reading, and
-  **Reset to default**. A change saves with that voice (`voice_sounds`), never globally.
-- **Speaks for**: two plug toggles on the deck, *Reading to you* and *Video narrator*. Plugging
-  in reads or narrates with the deck voice; unplugging the narrator sends it back to following
-  read-aloud. A note says puppets, tabletop games and GrowBot personas pick their voice on their
-  own pages, and each speaks with its voice's sound from here.
+- **Who speaks**: a row per part of the app picked here, *Reading to you* (chat answers and the
+  wall) and *Video narrator*, each with the voice it uses (the narrator says *Same as reading*
+  while it follows read-aloud). A tap puts that voice in the player.
+- **Picked on their own pages**: Tabletop game, GrowBot personas and Puppets, each a row that
+  opens its card; each speaks with its voice's sound from here.
 - **Voices**: a three-column grid of pads (All / Yours / Best / Fast / Phone), each with its
-  sound summary and a steel dot per part of the app it speaks for. *Make a voice* opens
-  Describe (with the voice designer installed), Record and Upload; *Manage yours* pushes the
-  rename and delete list. The fast (Kokoro) voices show eight, then *+N more*.
-- **Who's plugged in where**: Reading to you and Video narrator; a tap puts that voice on the deck.
+  sound summary and a steel dot per part of the app it speaks for. A tap puts it on the deck
+  and opens the deck sheet. *Make a voice* opens Describe (with the voice designer installed),
+  Record and Upload; *Manage yours* pushes the rename and delete list. The fast (Kokoro) voices
+  show eight, then *+N more*.
 - **How to say a word**: the respelling list, for every voice, on the same screen.
+- **The player**, docked at the card's foot (sticky inside its scroller, so it never covers the
+  last row): the voice on the deck, at first the one reading to you, with play, its sound
+  summary, a small level line, and **Shape**.
+- **The deck sheet** (the shared `Sheet`, titled *name's sound*): the voice's name and kind
+  (Kokoro box voice, Qwen3 box voice, Your voice, the phone's), a big play button that reads one
+  short, content-free line *with that voice's own sound*, a level line that moves while it
+  plays, then its controls: Speed (0.5–2×; grayed out with a note on a Qwen3 voice, which sets
+  its own pace), Pitch (±12 in quarter semitones), Effects (Chorus, Robot; the phone's voice
+  takes none), **Runs on** (Graphics card / AI chip) for a Qwen3 voice that is reading, and
+  **Reset to default**. A change saves with that voice (`voice_sounds`), never globally. **Use
+  *name* for** holds the plug toggles, *Reading to you* and *Video narrator*; unplugging the
+  narrator sends it back to following read-aloud.
 
 **Each voice's sound** (`backend/src/jbrain/voice_sounds.py`): one `voice_sounds` setting maps a
 voice id (a Qwen3 voice by its GPU id, shared by both chips; `native` for the phone's voice) to

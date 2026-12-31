@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Voice — E · Deck and cast</title>
+<link rel="stylesheet" href="../tokens.css">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html{background:var(--bg)}
+body{background:var(--bg);color:var(--text);font-family:inherit;font-size:var(--fs-body);line-height:1.4;-webkit-font-smoothing:antialiased}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;text-align:left}
+.app{width:100%;max-width:430px;margin:0 auto;padding-bottom:24px}
+.pad.new .meta{white-space:normal}
+.top{padding:20px 16px 4px;display:flex;align-items:flex-end;justify-content:space-between;gap:8px}
+.top h1{font-size:var(--fs-hero);font-weight:680;letter-spacing:-.01em}
+.top p{color:var(--text-2);font-size:var(--fs-note);margin-top:2px}
+.sec{font-size:var(--fs-head);color:var(--text-3);text-transform:uppercase;letter-spacing:.07em;font-weight:650;padding:20px 16px 8px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.sec .aside{text-transform:none;letter-spacing:0;font-weight:500}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-card);box-shadow:var(--shadow-card)}
+.grow{flex:1;min-width:0}
+.name{font-size:var(--fs-body);font-weight:620;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meta{font-size:var(--fs-secondary);color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.faint{color:var(--text-3)}
+.btn{min-height:44px;border-radius:var(--r-input);padding:0 14px;background:var(--accent-tint);color:var(--steel-text);font-weight:620;font-size:var(--fs-body);display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+.btn.ghost{background:transparent;color:var(--text-2);border:1px solid var(--border)}
+.btn.sm{font-size:var(--fs-secondary);padding:0 12px}
+.ibtn{width:44px;height:44px;border-radius:var(--r-input);display:grid;place-items:center;color:var(--text-2);flex:none}
+.play{width:44px;height:44px;border-radius:50%;background:var(--accent-tint);color:var(--steel-text);display:grid;place-items:center;flex:none}
+.play.on{box-shadow:inset 0 0 0 1.5px var(--accent)}
+.badge{display:inline-flex;align-items:center;gap:4px;font-size:var(--fs-micro);font-weight:600;padding:2px 8px;border-radius:var(--r-pill);background:var(--accent-tint);color:var(--steel-text);white-space:nowrap;line-height:1.5}
+.badge.gray{background:var(--surface-2);color:var(--text-2)}
+.badge.amber{background:var(--amber-tint);color:var(--warn-text)}
+.av{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:var(--fs-secondary);flex:none}
+.av.kokoro{background:var(--steel-tint);color:var(--steel-text)}
+.av.qwen{background:var(--violet-tint);color:var(--violet-text)}
+.av.native{background:var(--amber-tint);color:var(--warn-text)}
+.av.own{background:var(--green-tint);color:var(--ok-text)}
+.seg{display:flex;background:var(--surface-2);border-radius:var(--r-seg);padding:3px;gap:3px;min-height:44px}
+.seg button{flex:1;border-radius:11px;font-size:var(--fs-secondary);font-weight:600;color:var(--text-2);min-height:38px;white-space:nowrap;padding:0 8px;text-align:center}
+.seg button.on{background:var(--surface);color:var(--text);box-shadow:0 0 0 1px var(--border)}
+.field{background:var(--surface-2);border:1px solid transparent;border-radius:var(--r-input);min-height:44px;padding:0 12px;width:100%;font-size:var(--fs-body);color:var(--text)}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:44px;background:transparent;display:block}
+input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:linear-gradient(to right,var(--surface-2) var(--a),var(--accent) var(--a),var(--accent) var(--b),var(--surface-2) var(--b))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;border-radius:50%;background:var(--text);margin-top:-9px;box-shadow:0 0 0 4px var(--surface)}
+input[type=range]:disabled::-webkit-slider-runnable-track{background:repeating-linear-gradient(90deg,var(--border) 0 6px,transparent 6px 9px)}
+input[type=range]:disabled::-webkit-slider-thumb{background:var(--text-3)}
+.rng{position:relative}
+.rng .tick{position:absolute;top:13px;width:2px;height:18px;border-radius:1px;background:var(--text-3);transform:translateX(-1px);pointer-events:none;opacity:.6}
+.note{font-size:var(--fs-secondary);color:var(--text-2);display:flex;gap:8px;align-items:flex-start;line-height:1.4}
+.note svg{flex:none;margin-top:1px}
+.warnline{margin:0 12px 10px;display:flex;gap:8px;align-items:center;color:var(--warn-text);background:var(--amber-tint);border-radius:var(--r-input);padding:8px 12px;font-size:var(--fs-secondary)}
+.sp{display:flex;flex-direction:column;gap:14px}
+.sp-lab{display:flex;justify-content:space-between;align-items:baseline;font-size:var(--fs-body);font-weight:620}
+.sp-lab b{font-weight:650;font-variant-numeric:tabular-nums}
+.sp-lab b small{font-size:var(--fs-micro);color:var(--text-3);font-weight:500;margin-left:3px}
+.sp-scale{display:flex;justify-content:space-between;font-size:var(--fs-micro);color:var(--text-3);margin-top:-6px}
+.fxs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:8px}
+.fx{min-height:44px;border-radius:var(--r-input);background:var(--surface-2);color:var(--text-2);font-size:var(--fs-secondary);font-weight:600;display:flex;align-items:center;justify-content:center;gap:5px}
+.fx.on{background:var(--accent-tint);color:var(--steel-text);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 45%,transparent)}
+.fx.soon{color:var(--text-3);border:1px dashed var(--border);background:transparent}
+.sp-foot{display:flex;gap:8px;justify-content:space-between;align-items:center;flex-wrap:wrap}
+.off-pill{font-size:var(--fs-micro);font-weight:600;color:var(--text-3);background:var(--surface-2);border-radius:var(--r-pill);padding:2px 8px}
+.scope{display:flex;align-items:center;gap:3px;height:40px;padding:0 6px;background:var(--surface-2);border-radius:var(--r-input);overflow:hidden}
+.scope i{flex:1;border-radius:2px;background:var(--accent);opacity:.75}
+.scope .rest{background:var(--text-3);opacity:.35}
+.knobs{display:flex;gap:6px}
+.knob{flex:1;min-width:0;background:var(--surface-2);border-radius:var(--r-input);padding:7px 10px;min-height:48px}
+.knob .k{font-size:var(--fs-micro);color:var(--text-3);font-weight:600}
+.knob .v{font-size:var(--fs-secondary);font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.knob.dim .v{color:var(--text-3);font-weight:550}
+.pads{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:0 12px}
+.pad{padding:10px;min-height:104px;display:flex;flex-direction:column;gap:5px;position:relative;width:100%}
+.pad .av{width:34px;height:34px;font-size:var(--fs-micro)}
+.pad .name{font-size:var(--fs-secondary)}
+.pad .meta{font-size:var(--fs-micro)}
+.pad.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.pad .tag{position:absolute;top:9px;right:9px;font-size:var(--fs-micro);font-weight:650;color:var(--steel-text)}
+.pad.new{border-style:dashed;background:transparent;align-items:center;justify-content:center;color:var(--steel-text);font-weight:620;font-size:var(--fs-secondary);text-align:center}
+.pad .ring{position:absolute;top:8px;right:8px}
+.filter{padding:0 12px 10px}
+.list{background:var(--surface);border-top:1px solid var(--border);border-bottom:1px solid var(--border)}
+.row{display:flex;align-items:center;gap:12px;min-height:52px;padding:4px 16px;border-bottom:1px solid var(--border)}
+.row:last-child{border-bottom:0}
+.arrow{color:var(--text-3);margin:0 6px}
+.wave{display:inline-flex;align-items:center;gap:2px;height:16px}
+.wave i{display:block;width:3px;border-radius:2px;background:var(--accent)}
+.themebtn{min-height:44px;min-width:44px}
+.deck{margin:6px 12px 0;padding:14px;border-color:color-mix(in srgb,var(--accent) 30%,var(--border))}
+.dk-h{display:flex;align-items:center;gap:12px}
+.dk-h .av{width:52px;height:52px;font-size:var(--fs-title)}
+.dk-h .t{font-size:var(--fs-screen);font-weight:680}
+.dk-label{font-size:var(--fs-micro);color:var(--text-3);text-transform:uppercase;letter-spacing:.08em;font-weight:650}
+.big-play{width:56px;height:56px;border-radius:50%;background:var(--accent-tint);color:var(--steel-text);display:grid;place-items:center;flex:none}
+.big-play.on{box-shadow:inset 0 0 0 2px var(--accent)}
+.line{font-size:var(--fs-micro);color:var(--text-3);margin:6px 2px 10px}
+.shape-btn{width:100%;margin-top:8px;justify-content:space-between}
+.divider{height:1px;background:var(--border);margin:14px -14px}
+.cast{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px;margin-top:8px}
+.rt{background:var(--surface-2);border-radius:var(--r-input);padding:9px 10px;min-height:72px;display:flex;flex-direction:column;gap:6px;width:100%;box-shadow:inset 0 0 0 1px transparent}
+.rt .h{display:flex;align-items:center;gap:6px;font-size:var(--fs-secondary);font-weight:640;color:var(--text)}
+.rt .h svg{width:15px;height:15px;color:var(--text-3);flex:none}
+.rt .h span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rt .v{display:flex;align-items:center;gap:6px;font-size:var(--fs-micro);color:var(--text-2);font-weight:600;min-width:0}
+.rt .v .av{width:22px;height:22px;font-size:9px}
+.rt .v .av svg{width:12px;height:12px}
+.rt .v span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rt.on{background:var(--accent-tint);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 45%,transparent)}
+.rt.on .h svg{color:var(--steel-text)}
+.rt .ok{margin-left:auto;width:18px;height:18px;border-radius:50%;background:var(--accent);color:var(--bg);display:grid;place-items:center;flex:none}
+.rt .swap{color:var(--steel-text)}
+.rt.na{opacity:.5}
+.stack{display:flex}.stack .av{margin-left:-6px;box-shadow:0 0 0 2px var(--surface-2)}.stack .av:first-child{margin-left:0}
+.subhead{font-size:var(--fs-micro);color:var(--text-3);font-weight:600;margin:12px 0 0;display:flex;justify-content:space-between}
+.rt .ok svg{color:var(--bg)!important;width:12px;height:12px}
+.rt.wide{grid-column:1/-1;min-height:52px}
+</style></head>
+<body><div class="app" id="app"></div>
+<script>
+const S=(p,w=18)=>`<svg viewBox="0 0 24 24" width="${w}" height="${w}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+const I={
+  play:w=>`<svg viewBox="0 0 24 24" width="${w||18}" height="${w||18}"><path d="M8 5.2v13.6L19 12z" fill="currentColor"/></svg>`,
+  stop:w=>`<svg viewBox="0 0 24 24" width="${w||18}" height="${w||18}"><rect x="6.5" y="6.5" width="11" height="11" rx="2.2" fill="currentColor"/></svg>`,
+  chev:()=>S('<path d="M9 6l6 6-6 6"/>',16),
+  down:()=>S('<path d="M6 9l6 6 6-6"/>',16),
+  up:()=>S('<path d="M6 15l6-6 6 6"/>',16),
+  plus:()=>S('<path d="M12 5v14M5 12h14"/>'),
+  reset:()=>S('<path d="M4.5 12a7.5 7.5 0 102.2-5.3L4.5 9"/><path d="M4.5 4.5V9H9"/>',16),
+  more:()=>`<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/></svg>`,
+  warn:()=>S('<path d="M12 4l9 16H3z"/><path d="M12 10v4.5M12 17.2v.3"/>',16),
+  info:()=>S('<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8v.3"/>',16),
+  check:()=>S('<path d="M5 12.5l4.5 4.5L19 7.5"/>',14),
+  chat:()=>S('<path d="M5 5.5h14v10H10l-4 3.5v-3.5H5z"/>'),
+  film:()=>S('<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 5v14M16 5v14M4 9.5h4M16 9.5h4M4 14.5h4M16 14.5h4"/>'),
+  phone:()=>S('<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/>'),
+  dice:()=>S('<rect x="4.5" y="4.5" width="15" height="15" rx="3"/><circle cx="9" cy="9" r=".8" fill="currentColor"/><circle cx="15" cy="15" r=".8" fill="currentColor"/><circle cx="12" cy="12" r=".8" fill="currentColor"/>'),
+  leaf:()=>S('<path d="M5 19c0-8 5-13 14-14-1 9-6 14-14 14z"/><path d="M5 19l7-7"/>'),
+  puppet:()=>S('<circle cx="12" cy="9" r="4.5"/><path d="M6 20c.5-3.5 3-5.5 6-5.5s5.5 2 6 5.5M12 2.5v2"/>'),
+  link:()=>S('<path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/>',14),
+  sliders:()=>S('<path d="M5 7h9M18 7h1M5 17h3M12 17h7"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',16),
+  sun:()=>S('<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/>'),
+};
+const VOICES=[
+  {id:'dave',name:'Dave',engine:'Qwen3',own:'Described',desc:'“Calm satellite AI, warm, a bit dry”',pitch:-2,fx:['Robot'],runs:'GPU'},
+  {id:'sammy',name:'Sammy',engine:'Qwen3',own:'Described',desc:'“A cheerful kid, a little raspy”',pitch:3,fx:[],runs:'GPU'},
+  {id:'jeff',name:'Jeff',engine:'Qwen3',own:'Recorded',desc:'Recorded · 0:42 clip',pitch:0,fx:[],runs:'NPU'},
+  {id:'jeff2',name:'Jeff 2',engine:'Qwen3',own:'Recorded',desc:'Recorded · 1:10 clip',making:62,pitch:0,fx:[],runs:'GPU'},
+  {id:'quorra',name:'Quorra',engine:'Qwen3',own:'Uploaded',desc:'Uploaded · quorra.m4a',pitch:1.5,fx:['Chorus'],runs:'GPU'},
+  {id:'ryan',name:'Ryan',engine:'Qwen3',own:'Uploaded',desc:'Uploaded · ryan-reads.wav',pitch:0,fx:[],runs:'NPU'},
+  {id:'lewis',name:'Lewis',engine:'Kokoro',desc:'British · male',speed:1.1,pitch:-1,fx:['Chorus']},
+  {id:'emma',name:'Emma',engine:'Kokoro',desc:'British · female',speed:1,pitch:0,fx:[]},
+  {id:'heart',name:'Heart',engine:'Kokoro',desc:'American · female',speed:1,pitch:0,fx:[]},
+  {id:'michael',name:'Michael',engine:'Kokoro',desc:'American · male',speed:.95,pitch:0,fx:[]},
+  {id:'bella',name:'Bella',engine:'Kokoro',desc:'American · female',speed:1.05,pitch:2,fx:[]},
+  {id:'phone',name:'Phone voice',engine:'Native',desc:'This phone’s own voice',speed:1.2,pitch:0,fx:[]},
+];
+VOICES.forEach(v=>{if(v.speed==null)v.speed=1});
+const V=id=>VOICES.find(v=>v.id===id);
+// role → voice id; 'same' follows reading to you
+const ROLES=[
+  {id:'read',name:'Reading to you',d:'Chat answers and the wall display',ic:'chat',voice:'dave'},
+  {id:'narr',name:'Video narrator',d:'Tells a video’s story',ic:'film',voice:'same'},
+  {id:'phone',name:'Phone voice',d:'When the box can’t be reached',ic:'phone',voice:'phone'},
+  {id:'rpg',name:'Tabletop game',d:'Game master · 5 characters',ic:'dice',voice:'ryan',page:true},
+  {id:'grow',name:'GrowBot personas',d:'Plant check-ins',ic:'leaf',voice:'same',page:true},
+  {id:'pup',name:'Puppets',d:'Each puppet picks its own',ic:'puppet',voice:'multi',page:true,puppets:['sammy','jeff','bella','quorra']},
+];
+const roleVoice=r=>r.voice==='same'?V(ROLES[0].voice):r.voice==='multi'?null:V(r.voice);
+function usedBy(v){
+  const out=[];
+  ROLES.forEach(r=>{
+    if(r.puppets){const n=r.puppets.filter(p=>p===v.id).length;if(n)out.push(n+' puppet'+(n>1?'s':''));}
+    else if(roleVoice(r)===v)out.push(r.name);
+  });return out;
+}
+const PRON=[['GIF','jiff'],['Qwen','chwen'],['JBrain','jay brain'],['nginx','engine x']];
+const FX=['Chorus','Robot'];
+const ini=n=>n.split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase();
+const avc=v=>v.own?'own':v.engine==='Kokoro'?'kokoro':v.engine==='Native'?'native':'qwen';
+const av=(v,cls='')=>`<div class="av ${avc(v)} ${cls}">${v.engine==='Native'?I.phone():ini(v.name)}</div>`;
+const fmtS=s=>s.toFixed(2)+'×';
+const fmtP=p=>p===0?'0':(p>0?'+':'−')+Math.abs(p);
+function summary(v){
+  const p=[];
+  if(v.engine!=='Qwen3'&&v.speed!==1)p.push(fmtS(v.speed));
+  if(v.pitch!==0)p.push('pitch '+fmtP(v.pitch));
+  p.push(...v.fx);
+  return p.length?p.join(' · '):'Default sound';
+}
+const kind=v=>v.own?`Your voice · ${v.own}`:v.engine==='Native'?'The phone’s own voice':v.engine==='Kokoro'?`Fast box voice · ${v.desc}`:`Best box voice · ${v.desc}`;
+function rng(min,max,val,def,step,dis){
+  const p=(val-min)/(max-min)*100,d=(def-min)/(max-min)*100;
+  // thumb travel is inset by half its width, so the fill and tick are mapped the same way
+  const m=x=>`calc(12px + (100% - 24px) * ${x/100})`;
+  return `<div class="rng"><input type="range" min="${min}" max="${max}" step="${step}" value="${val}" ${dis?'disabled':''} style="--a:${m(Math.min(p,d))};--b:${m(Math.max(p,d))}"><span class="tick" style="left:${m(d)}"></span></div>`;
+}
+function soundPanel(v){
+  const q=v.engine==='Qwen3',n=v.engine==='Native';
+  const speed=q?`<div><div class="sp-lab"><span>Speed</span><span class="off-pill">Not available</span></div>${rng(.5,2,1,1,.05,true)}<div class="note">${I.info()}<span>${v.name} speaks at its own pace. Best-quality voices don’t take a speed.</span></div></div>`
+    :`<div><div class="sp-lab"><span>Speed</span><b>${fmtS(v.speed)}</b></div>${rng(.5,2,v.speed,1,.05)}<div class="sp-scale"><span>0.5× slower</span><span>faster 2×</span></div></div>`;
+  const pitch=`<div><div class="sp-lab"><span>Pitch</span><b>${fmtP(v.pitch)}<small>semitones</small></b></div>${rng(-12,12,v.pitch,0,.25)}<div class="sp-scale"><span>−12 lower</span><span>higher +12</span></div></div>`;
+  const fx=n?`<div><div class="sp-lab"><span>Effects</span><span class="off-pill">Not available</span></div><div class="note" style="margin-top:6px">${I.phone()}<span>The phone’s voice can’t take effects.</span></div></div>`
+    :`<div><div class="sp-lab"><span>Effects</span><span class="faint" style="font-size:var(--fs-micro);font-weight:500">Turn on any</span></div><div class="fxs">${FX.map(f=>`<button class="fx ${v.fx.includes(f)?'on':''}" data-fx="${f}">${v.fx.includes(f)?I.check():''}${f}</button>`).join('')}<button class="fx soon">More soon</button></div></div>`;
+  const runs=q?`<div><div class="sp-lab" style="margin-bottom:8px"><span>Runs on</span></div><div class="seg"><button class="${v.runs==='GPU'?'on':''}">Graphics card</button><button class="${v.runs==='NPU'?'on':''}">AI chip</button></div></div>`:'';
+  return `<div class="sp">${speed}${pitch}${fx}${runs}<div class="sp-foot"><button class="btn ghost sm">${I.reset()}Reset to default</button>${v.own?`<button class="btn ghost sm">Rename or delete</button>`:''}</div></div>`;
+}
+const scope=(on,seed=0)=>`<div class="scope">${Array.from({length:40},(_,i)=>{const h=6+Math.abs(Math.sin(i*.55+seed)*Math.cos(i*.21+seed))*26;const rest=on&&i>27;return `<i class="${rest||!on?'rest':''}" style="height:${rest?4:on?h:Math.max(4,h*.45)}px"></i>`}).join('')}</div>`;
+const knobs=v=>{const q=v.engine==='Qwen3';return `<div class="knobs"><div class="knob ${q?'dim':''}"><div class="k">Speed</div><div class="v">${q?'Own pace':fmtS(v.speed)}</div></div><div class="knob"><div class="k">Pitch</div><div class="v">${fmtP(v.pitch)}</div></div><div class="knob" style="flex:1.4"><div class="k">Effects</div><div class="v">${v.engine==='Native'?'—':v.fx.join(', ')||'None'}</div></div></div>`};
+function pad(x,sel){
+  if(x.making!=null) return `<div class="card pad">${av(x)}<svg class="ring" width="26" height="26" viewBox="0 0 26 26"><circle cx="13" cy="13" r="10" fill="none" stroke="var(--surface-2)" stroke-width="3"/><circle cx="13" cy="13" r="10" fill="none" stroke="var(--accent)" stroke-width="3" stroke-dasharray="${2*Math.PI*10*x.making/100} 99" transform="rotate(-90 13 13)" stroke-linecap="round"/></svg><div class="name">${x.name}</div><div class="meta">Being made · ${x.making}%</div></div>`;
+  const u=usedBy(x);
+  return `<button class="card pad ${sel?'sel':''}" data-voice="${x.id}">${av(x)}${u.length?`<span class="tag">${u.length}</span>`:''}<div class="name">${x.name}</div><div class="meta">${summary(x)}</div></button>`;
+}
+const pronBlock=()=>`<div class="sec">How to say a word <span class="aside">Every voice</span></div>
+<div class="list">${PRON.map(([w,s])=>`<div class="row"><div class="grow"><b style="font-weight:650">${w}</b><span class="arrow">→</span><span style="color:var(--text-2)">“${s}”</span></div><button class="play" aria-label="Test">${I.play()}</button><button class="ibtn" aria-label="Edit">${I.more()}</button></div>`).join('')}
+<button class="row" style="width:100%;color:var(--steel-text);font-weight:600;gap:8px">${I.plus()}Add a word</button></div>`;
+const themeBtn=()=>`<button class="ibtn themebtn" id="theme" aria-label="Switch theme">${I.sun()}</button>`;
+const $=s=>document.querySelector(s);
+function hashState(){const h=location.hash.slice(1).split('&');return {voice:h.includes('voice'),light:h.includes('light')};}
+let st=hashState();
+let cur=st.voice?'sammy':'dave', open=st.voice, playing=true;
+if(st.light)document.documentElement.dataset.theme='light';
+function tile(r,v){
+  const rv=roleVoice(r);
+  if(r.puppets){
+    const n=r.puppets.filter(p=>p===v.id).length;
+    return `<button class="rt wide ${n?'on':''}"><div class="h">${I[r.ic]()}<span>${r.name}</span><span class="faint" style="margin-left:auto">${I.chev()}</span></div><div class="v"><span class="stack">${r.puppets.slice(0,3).map(p=>av(V(p))).join('')}</span><span>${n?`${v.name} is ${n} of 4`:'4 puppets, on their page'}</span></div></button>`;
+  }
+  const na=r.id==='phone'&&v.engine!=='Native';
+  const on=rv===v;
+  const who=`${av(rv)}<span>${rv.name}${r.voice==='same'?' · same as reading':''}</span>`;
+  return `<button class="rt ${on?'on':''} ${na?'na':''} ${r.id==='phone'?'wide':''}" data-assign="${r.id}"><div class="h">${I[r.ic]()}<span>${r.name}</span>${on?`<span class="ok">${I.check()}</span>`:r.page?`<span class="faint" style="margin-left:auto">${I.chev()}</span>`:''}</div><div class="v">${on?who:na?`${who}<span class="faint">· only phone voices fit here</span>`:`${who}`}</div>${!on&&!na?`<div class="v swap"><span>Tap to use ${v.name}</span></div>`:''}</button>`;
+}
+function render(){
+  const v=V(cur);
+  const main=ROLES.filter(r=>!r.page),pg=ROLES.filter(r=>r.page);
+  const u=usedBy(v);
+  $('#app').innerHTML=`
+  <div class="top"><div><h1>Voice</h1><p>Hear and shape a voice, then choose where it speaks.</p></div>${themeBtn()}</div>
+  <div class="card deck">
+    <div class="dk-h">${av(v)}<div class="grow"><div class="dk-label">On the deck</div><div class="t">${v.name}</div><div class="meta">${kind(v)}</div></div><button class="big-play ${playing?'on':''}" data-play>${playing?I.stop(22):I.play(22)}</button></div>
+    <div style="margin-top:12px">${scope(playing,v.name.length)}</div>
+    <div class="line">“Good morning! Here’s your day.” · tap to change the line</div>
+    ${open?`${soundPanel(v)}<button class="btn ghost shape-btn" data-shape><span>Done shaping</span>${I.up()}</button>`
+      :`${knobs(v)}<button class="btn shape-btn" data-shape><span style="display:flex;gap:6px;align-items:center">${I.sliders()}Shape ${v.name}’s sound</span>${I.down()}</button>`}
+    <div class="divider"></div>
+    <div class="sp-lab"><span>Where ${v.name} speaks</span><span class="faint" style="font-size:var(--fs-micro);font-weight:500">${u.length?u.length+' place'+(u.length>1?'s':''):'Nowhere yet'}</span></div>
+    <div class="cast">${main.map(r=>tile(r,v)).join('')}</div>
+    <div class="subhead"><span>Picked on their own pages</span></div>
+    <div class="cast">${pg.map(r=>tile(r,v)).join('')}</div>
+  </div>
+  <div class="sec">Voices <span class="aside">Tap to put one on the deck</span></div>
+  <div class="filter"><div class="seg"><button class="on">All</button><button>Yours</button><button>Best</button><button>Fast</button><button>Phone</button></div></div>
+  <div class="pads">
+    <div class="card pad new">${I.plus()}Make a voice<span class="meta faint">Describe · Record · Upload</span></div>
+    ${VOICES.map(x=>pad(x,x.id===cur)).join('')}
+    <div class="card pad new" style="color:var(--text-2)">+23 more<span class="meta faint">fast box voices</span></div>
+  </div>
+  <div class="sec" style="padding-top:10px;text-transform:none;letter-spacing:0;font-weight:500">The number on a voice is how many places use it.</div>
+  ${pronBlock()}`;
+}
+document.addEventListener('click',e=>{
+  const t=e.target.closest('[data-voice],[data-shape],[data-play],[data-assign],#theme');if(!t)return;
+  if(t.id==='theme'){const r=document.documentElement;r.dataset.theme=r.dataset.theme==='light'?'':'light';return;}
+  if(t.dataset.voice){cur=t.dataset.voice;window.scrollTo({top:0,behavior:'smooth'});}
+  else if('shape' in t.dataset)open=!open;
+  else if('play' in t.dataset)playing=!playing;
+  else if(t.dataset.assign){const r=ROLES.find(x=>x.id===t.dataset.assign);if(r.id==='phone'&&V(cur).engine!=='Native')return;if(roleVoice(r)!==V(cur))r.voice=cur;}
+  render();
+});
+render();
+</script></body></html>

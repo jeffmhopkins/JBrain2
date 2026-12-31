@@ -1,6 +1,6 @@
 # GUI mock — Voice as one screen
 
-> **Status:** Living · **Last verified:** 2026-12-31 — the owner picked C, the studio (2026-12-31); it is the reference for `frontend/src/screens/VoiceScreen.tsx` and DESIGN.md "Voice". A and B stay as the rivals.
+> **Status:** Living · **Last verified:** 2026-12-31 — the owner picked C, the studio (2026-12-31), then a blend of C and B, `blend/d-lineup.html`, which is now the reference for `frontend/src/screens/VoiceScreen.tsx` and DESIGN.md "Voice" (`blend/README.md`). A, B and C stay as the record.
 
 The owner asked for every voice to keep its own speed, pitch and effects, and for the Voice card
 and its *How it sounds* page to become one screen that feels like one system (2026-12-31). These

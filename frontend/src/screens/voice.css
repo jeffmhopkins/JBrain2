@@ -324,7 +324,7 @@
   color: var(--warn-text);
 }
 .vo-deck {
-  padding: 16px;
+  padding: 0;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -371,35 +371,6 @@
 .vo-line {
   font-size: var(--fs-micro);
   color: var(--text-3);
-}
-.vo-knobs {
-  display: flex;
-  gap: 8px;
-}
-.vo-knob {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  background: var(--surface-2);
-  border-radius: var(--r-input);
-  padding: 8px 10px;
-}
-.vo-knob.wide {
-  flex: 1.4;
-}
-.vo-knob-k {
-  font-size: var(--fs-micro);
-  color: var(--text-3);
-  font-weight: 600;
-}
-.vo-knob-v {
-  font-size: var(--fs-body);
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .vo-btn {
   min-height: 44px;
@@ -603,18 +574,20 @@
   grid-auto-columns: minmax(0, 1fr);
   gap: 8px;
 }
-.vo-list {
+/* Who speaks: a role per row, its voice on the right. */
+.vo-roles {
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
-.vo-lrow {
+.vo-role {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 52px;
-  padding: 0 16px;
+  min-height: 60px;
+  padding: 8px 14px;
   border: 0;
+  border-radius: 0;
   border-bottom: 1px solid var(--border);
   background: none;
   color: var(--text);
@@ -622,19 +595,108 @@
   text-align: left;
   cursor: pointer;
 }
-.vo-lrow:last-child {
+.vo-role:last-child {
   border-bottom: 0;
 }
-.vo-lrow svg {
+.vo-role.sel {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.vo-role:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.vo-role > svg {
   color: var(--text-3);
   flex: none;
 }
-.vo-lrow-t {
+.vo-role-ic {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--r-input);
+  background: var(--surface-2);
+  color: var(--text-2);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.vo-role.sel .vo-role-ic {
+  background: var(--steel-tint);
+  color: var(--steel-text);
+}
+.vo-role-t,
+.vo-role-v {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.vo-role-t {
   flex: 1;
+}
+.vo-role-n {
+  font-size: var(--fs-body);
+  font-weight: 600;
+}
+.vo-role-s {
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+.vo-role-v {
+  font-size: var(--fs-secondary);
+  font-weight: 600;
+  max-width: 40%;
+}
+.vo-role-v > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The voice on the deck, docked at the card's foot; Shape opens the full deck as a sheet. */
+.vo-player {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  margin-top: 4px;
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
+  border-radius: var(--r-card);
+  box-shadow: var(--shadow-card);
+}
+.vo-playbig.sm {
+  width: 44px;
+  height: 44px;
+}
+.vo-player-t {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.vo-big.sm {
   font-size: var(--fs-body);
 }
-.vo-lrow-v {
-  font-size: var(--fs-secondary);
-  color: var(--text-2);
-  font-weight: 600;
+.vo-player-t > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vo-scope.mini {
+  width: 72px;
+  height: 32px;
+  flex: none;
+  gap: 2px;
+}
+.vo-btn.tune.sm {
+  width: auto;
+  min-height: 44px;
+  padding: 0 14px;
+  flex: none;
+}
+@media (max-width: 360px) {
+  .vo-scope.mini {
+    display: none;
+  }
 }
