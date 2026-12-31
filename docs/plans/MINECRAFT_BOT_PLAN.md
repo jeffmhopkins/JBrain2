@@ -1193,6 +1193,15 @@ sleep in a bed at all.
     The inside is open to the sky and unlit, and spiders climb: a torch and a lip are
     for later; so is a way home for a bot left outside a shut ring at night.
     It needs the wrapper's update (a new verb), so it can't be tried by a pack push alone.
+  - Eleventh trial (2026-12-31, after the update brought armor and the wall): the bot
+    began in a fight by the bed, went straight to mine, and died three times in four
+    minutes; back home, the wall was refused, as the test world's ground by the bed isn't
+    flat and the gate could only go south. Pushed mid-trial: a gate on the first side
+    with room for one, stands and the gate a block up or down, a wall's ground counted in
+    full blocks only (no gap under one over a flower), and an unwalled home walked back
+    to before anything else. A second try ended when a creeper had blown up the bed: the
+    fresh run took the record's older bed 300 blocks off as home and walked there. A
+    fresh run now keeps the last run's home, so that stops ("its bed … is gone").
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the

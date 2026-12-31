@@ -1681,6 +1681,17 @@ test("plan answers the routine's next step, learned from the pack's own answers"
   send({ op: "respawn", id: "rs2" });
   send({ op: "plan", id: "p5", fresh: true });
   assert.equal(final("p5").tally.deaths, 0);
+  // All but its home: a bed lost since the last run isn't swapped for an older one far off.
+  const home = JSON.parse(world.getDynamicProperty("jb:routine"));
+  world.setDynamicProperty("jb:routine", JSON.stringify({ ...home, home: [500, 64, 500] }));
+  world.setDynamicProperty("jb:bot:placed", JSON.stringify([[0, 63, 0, "minecraft:overworld", "bed"]]));
+  sim.overworld.setBlockAt({ x: 0, y: 63, z: 0 }, "minecraft:bed");
+  send({ op: "plan", id: "p5h", fresh: true });
+  assert.match(final("p5h").step.why, /its bed at \[500, 64, 500\] is gone/);
+  world.setDynamicProperty("jb:routine", JSON.stringify({ ...home, home: null }));
+  world.setDynamicProperty("jb:bot:placed", undefined);
+  sim.overworld.setBlockAt({ x: 0, y: 63, z: 0 }, "minecraft:air");
+  send({ op: "plan", id: "p5b", fresh: true });
   // A plan whose answer was lost: asked again, the same step, nothing learned.
   sim.die(bot);
   send({ op: "plan", id: "p8" });

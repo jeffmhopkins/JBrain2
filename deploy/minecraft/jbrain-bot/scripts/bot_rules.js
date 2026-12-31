@@ -891,29 +891,53 @@ export const wallPlan = (bed, idAt, gate) => {
   const wet = (l) => WATER.test(bare(idAt(l))) || isHazard(idAt(l));
   const loc = (x, y, z) => ({ x, y, z });
   const no = (why) => ({ refuse: why, lasting: true });
+  // Where a column can be stood on, the bed's own floor first, a block up or down next:
+  // ground on the box is rarely flat (trial 11, 2026-12-31).
+  const standAt = (x, z) => {
+    for (const y of [by, by + 1, by - 1]) {
+      if (open(loc(x, y, z)) && open(loc(x, y + 1, z)) && !passable(idAt(loc(x, y - 1, z)))) return loc(x, y, z);
+    }
+    return null;
+  };
   const stands = [];
   for (let dx = 1 - r; dx < r; dx++) {
     for (let dz = 1 - r; dz < r; dz++) {
-      const x = bx + dx;
-      const z = bz + dz;
-      if (open(loc(x, by, z)) && open(loc(x, by + 1, z)) && !passable(idAt(loc(x, by - 1, z)))) stands.push(loc(x, by, z));
+      const s = standAt(bx + dx, bz + dz);
+      if (s) stands.push(s);
     }
   }
   if (!stands.length) return no("no room inside the wall to build it from");
-  const gateIn = loc(bx, by, bz + r - 1);
-  const gateOut = loc(bx, by, bz + r + 1);
-  const standable = (l) => open(l) && open(loc(l.x, l.y + 1, l.z)) && !passable(idAt(loc(l.x, l.y - 1, l.z)));
-  if (!stands.some((s) => s.x === gateIn.x && s.z === gateIn.z)) return no("the spot inside the gate is taken: the bot closes it from there");
-  const gateSpots = gate ?? [loc(bx, by, bz + r), loc(bx, by + 1, bz + r)];
-  if (!gate) {
-    if (!gateSpots.every(open)) return no("the gate's way through isn't open two high");
-    if (!standable(gateOut)) return no("no ground to stand on outside the gate");
+  // The gate: on the first side, south then north, east and west, whose column is open two
+  // high over its ground and can be stood on just inside and just outside.
+  let gateSpots = gate;
+  let gateIn;
+  let gateOut;
+  const sides = [[0, 1], [0, -1], [1, 0], [-1, 0]];
+  for (const [sx, sz] of sides) {
+    const gx = bx + sx * r;
+    const gz = bz + sz * r;
+    const g = standAt(gx, gz);
+    const inner = standAt(gx - sx, gz - sz);
+    const outer = standAt(gx + sx, gz + sz);
+    if (gate) {
+      if (gate[0].x !== gx || gate[0].z !== gz) continue;
+      gateIn = inner ?? loc(gx - sx, gate[0].y, gz - sz);
+      gateOut = outer ?? loc(gx + sx, gate[0].y, gz + sz);
+      break;
+    }
+    if (!g || !inner || !outer) continue;
+    gateSpots = [g, loc(g.x, g.y + 1, g.z)];
+    gateIn = inner;
+    gateOut = outer;
+    break;
   }
+  if (!gateSpots || !gateIn) return no("no side of the home with room for a gate");
   const isGate = (x, z) => gateSpots.some((g) => g.x === x && g.z === z);
-  // The ground's top in a column, from the dip under the floor to well over the head.
+  // The ground's top in a column, from two under the floor to well over the head.
   const groundTop = (x, z) => {
-    let top = by - 2;
-    for (let y = by - 1; y <= by + 2; y++) if (!passable(idAt(loc(x, y, z)))) top = y;
+    let top = by - 3;
+    // Full blocks only: a flower or a slab is no ground for a wall, or a gap under one.
+    for (let y = by - 2; y <= by + 2; y++) if (wallSolid(idAt(loc(x, y, z)))) top = y;
     return top;
   };
   const fill = [];
@@ -928,18 +952,17 @@ export const wallPlan = (bed, idAt, gate) => {
       for (const ox of [-1, 0, 1]) for (const oz of [-1, 0, 1]) if (Math.max(Math.abs(dx + ox), Math.abs(dz + oz)) === r + 1) outside.push([x + ox, z + oz]);
       const top = Math.max(by + 1, ...outside.map(([ox, oz]) => groundTop(ox, oz) + 2));
       if (top > by + 3) return no(`the ground beside ${x}, ${z} is a bank: the wall wants flatter ground`);
-      const col = [];
-      const under = loc(x, by - 1, z);
-      if (open(under)) {
-        if (passable(idAt(loc(x, by - 2, z)))) return no(`the ground drops away at ${x}, ${z}: the wall wants flatter ground`);
-        col.push(under);
-      }
+      const base = groundTop(x, z);
+      if (base < by - 2) return no(`the ground drops away at ${x}, ${z}: the wall wants flatter ground`);
       for (let y = by - 1; y <= top; y++) {
+        const id = idAt(loc(x, y, z));
+        if (STATIONS.test(bare(id))) return no(`its ${bare(id)} stands where the wall goes`);
+      }
+      const col = [];
+      for (let y = base + 1; y <= top; y++) {
         const l = loc(x, y, z);
         if (wet(l)) return no(`water or lava at ${x}, ${y}, ${z} where the wall goes`);
         const id = idAt(l);
-        if (STATIONS.test(bare(id))) return no(`its ${bare(id)} stands where the wall goes`);
-        if (y < by) continue;
         if (open(l)) col.push(l);
         else if (!wallSolid(id)) return no(`a ${bare(id) || "block"} at ${x}, ${y}, ${z} where the wall goes`);
       }

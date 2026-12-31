@@ -855,8 +855,13 @@ test("the wall stands two over the ground outside it, fills a dip, and leaves a 
   blocks.delete("3,62,0");
   assert.match(refuse("-3,64,2", "minecraft:water"), /water/);
   assert.match(refuse("2,64,-3", "minecraft:poppy"), /poppy/);
-  assert.match(refuse("0,64,3", "minecraft:dirt"), /gate's way through/);
-  assert.match(refuse("0,63,4", "minecraft:air"), /outside the gate/);
+  // Uneven ground: a gate a block up, or on the next side when the south has no way in.
+  const up = r.wallPlan([0, 64, 0], (l) => (`${l.x},${l.y},${l.z}` === "0,64,3" ? "minecraft:dirt" : idAt(l)));
+  assert.deepEqual(up.gate, [{ x: 0, y: 65, z: 3 }, { x: 0, y: 66, z: 3 }]);
+  const tree = r.wallPlan([0, 64, 0], (l) => (l.x === 0 && l.z === 2 && l.y >= 64 && l.y <= 66 ? "minecraft:oak_log" : idAt(l)));
+  assert.deepEqual([tree.gate[0], tree.gateIn], [{ x: 0, y: 64, z: -3 }, { x: 0, y: 64, z: -2 }]);
+  const boxed = (l) => (Math.max(Math.abs(l.x), Math.abs(l.z)) === 2 && l.y >= 64 && l.y <= 66 && (l.x === 0 || l.z === 0) ? "minecraft:oak_log" : idAt(l));
+  assert.match(r.wallPlan([0, 64, 0], boxed).refuse, /no side/);
   assert.match(refuse("3,64,2", "minecraft:chest"), /its chest/);
   assert.equal(r.wallPlan([0, 64, 0], (l) => (`${l.x},${l.y},${l.z}` === "4,66,2" ? "minecraft:stone" : idAt(l))).lasting, true);
   // A wall built keeps its gate, shut or not.

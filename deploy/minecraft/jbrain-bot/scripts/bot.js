@@ -2505,7 +2505,10 @@ const ops = {
       world.setDynamicProperty(ROUTINE, JSON.stringify(st));
       return reply(q.id, "done", { step: { verb: "spawn", args: { at: st.last_at }, why: "the pack reloaded" } });
     }
-    const st = q.fresh ? Routine.freshState() : loadRoutine();
+    // A fresh run forgets all but its home: a bed blown up since the last run left an
+    // older one far off as the record's newest, and trial 11 (2026-12-31) walked 300
+    // blocks to it at night.
+    const st = q.fresh ? { ...Routine.freshState(), home: loadRoutine().home ?? null } : loadRoutine();
     st.last_at = { x: Math.floor(b.location.x) + 0.5, y: Math.floor(b.location.y + 0.01), z: Math.floor(b.location.z) + 0.5 };
     const p = st.pending;
     if (p) {
