@@ -29,7 +29,7 @@ import urllib.parse
 from collections.abc import Callable, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 import yaml
@@ -2268,26 +2268,36 @@ def test_a_streamed_line_kokoro_spoke_for_leaves_the_qwen_voice_cold(run: _Runni
     assert run.app._voice_used == {}
 
 
-def test_a_relayed_render_never_runs_far_ahead_of_its_reader(gb: types.ModuleType) -> None:
+class _EndlessRender:
+    """A tts-stt render that never ends: `reads` counts how far it was read."""
+
+    status = 200
+    headers: ClassVar[dict[str, str]] = {"X-TTS-Timing": "engine=qwen3"}
+
+    def __init__(self) -> None:
+        self.reads = 0
+
+    def __enter__(self) -> _EndlessRender:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+    def read1(self, n: int = -1) -> bytes:
+        self.reads += 1
+        return b"x" * 10
+
+
+def test_a_relayed_render_never_runs_far_ahead_of_its_reader(
+    gb: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A phone that stops reading (or a response never read) holds the render back in the
     pool thread, which gives up after its read timeout, rather than buffering it all."""
-    import asyncio
-    import io
-    from concurrent.futures import ThreadPoolExecutor
-
-    reads = 0
-
-    class _Resp(io.BytesIO):
-        status = 200
-        headers = {"X-TTS-Timing": "engine=qwen3"}
-
-        def read1(self, n: int = -1) -> bytes:
-            nonlocal reads
-            reads += 1
-            return b"x" * 10
+    render = _EndlessRender()
+    monkeypatch.setattr(gb, "_OPENER", types.SimpleNamespace(open=lambda req, timeout: render))
 
     async def go() -> tuple[int, str]:
-        pool = ThreadPoolExecutor(1)
+        pool = concurrent.futures.ThreadPoolExecutor(1)
         status, timing, audio = await gb.relay_audio(
             "http://tts/x", None, {}, executor=pool, read_timeout=0.2
         )
@@ -2295,13 +2305,8 @@ def test_a_relayed_render_never_runs_far_ahead_of_its_reader(gb: types.ModuleTyp
         pool.shutdown(wait=True)  # returns once the thread has given up
         return status, timing
 
-    real = gb._OPENER
-    gb._OPENER = types.SimpleNamespace(open=lambda req, timeout: _Resp())
-    try:
-        assert asyncio.run(go()) == (200, "engine=qwen3")
-    finally:
-        gb._OPENER = real
-    assert reads == gb.RELAY_CHUNKS_AHEAD + 1
+    assert asyncio.run(go()) == (200, "engine=qwen3")
+    assert render.reads == gb.RELAY_CHUNKS_AHEAD + 1
 
 
 def test_a_streamed_line_in_the_owners_voice_streams_from_the_api(run: _Running) -> None:
@@ -5371,33 +5376,21 @@ def test_the_sidecar_respells_by_the_boxs_rule(gb: types.ModuleType) -> None:
         assert gb.apply_pronunciation(text, lexicon) == apply_pronunciation(text, lexicon)
 
 
-def test_a_relay_whose_phone_goes_away_stops_its_thread_at_once(gb: types.ModuleType) -> None:
-    import asyncio
-    import io
-    import time as _time
-    from concurrent.futures import ThreadPoolExecutor
-
-    class _Resp(io.BytesIO):
-        status = 200
-        headers: dict[str, str] = {}
-
-        def read1(self, n: int = -1) -> bytes:
-            return b"x"
+def test_a_relay_whose_phone_goes_away_stops_its_thread_at_once(
+    gb: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    render = _EndlessRender()
+    monkeypatch.setattr(gb, "_OPENER", types.SimpleNamespace(open=lambda req, timeout: render))
 
     async def go() -> float:
-        pool = ThreadPoolExecutor(1)
+        pool = concurrent.futures.ThreadPoolExecutor(1)
         _, _, audio = await gb.relay_audio("http://tts/x", None, {}, executor=pool, read_timeout=30)
         assert audio is not None
         await audio.__anext__()
         await asyncio.sleep(0.1)  # the thread fills its room and waits
         await audio.aclose()
-        began = _time.monotonic()
+        began = time.monotonic()
         pool.shutdown(wait=True)
-        return _time.monotonic() - began
+        return time.monotonic() - began
 
-    real = gb._OPENER
-    gb._OPENER = types.SimpleNamespace(open=lambda req, timeout: _Resp())
-    try:
-        assert asyncio.run(go()) < 5
-    finally:
-        gb._OPENER = real
+    assert asyncio.run(go()) < 5
