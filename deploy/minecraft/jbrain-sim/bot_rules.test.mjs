@@ -1061,6 +1061,10 @@ test("a home goes on open, level ground: never under a canopy, on a slope or unl
   const canopy = (x, z) => (Math.max(Math.abs(x), Math.abs(z)) <= 6 ? { y: 70, id: "minecraft:dark_oak_leaves" } : flat());
   const s = r.homeSpot({ x: 0, y: 65, z: 0 }, canopy);
   assert.equal(Math.max(Math.abs(s.x), Math.abs(s.z)), 11, JSON.stringify(s));
+  // A forest round the start out to 30: still found, beyond it.
+  const forest = (x, z) => (Math.max(Math.abs(x), Math.abs(z)) <= 30 ? { y: 70, id: "minecraft:oak_leaves" } : flat());
+  const f = r.homeSpot({ x: 0, y: 65, z: 0 }, forest);
+  assert.equal(Math.max(Math.abs(f.x), Math.abs(f.z)), 35, JSON.stringify(f));
   // A step of 1 is level enough, of 2 isn't; nothing loaded, nothing found.
   const step1 = (x) => ({ y: x > 0 ? 65 : 64, id: "grass_block" });
   assert.notEqual(r.homeSpot({ x: 0, y: 65, z: 0 }, step1), null);

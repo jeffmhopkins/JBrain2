@@ -1873,7 +1873,9 @@ export const homeOf = (entries, dim) => {
 // A bed goes down on open, level ground: under a canopy mobs live by day (trial 20, the
 // box, 2026-12-31: a dark oak forest killed it twice in daylight and a creeper took the bed
 // in ten minutes), and the wall wants a ring within a block of the bed's height.
-export const SETTLE_RADIUS = 16;
+// As far as 40 out: trial 21 (same day) found no 9x9 within 16 of its forest spawn and
+// stopped. Nearest first, so a near spot costs no more than before.
+export const SETTLE_RADIUS = 40;
 const SETTLE_CLEAR = WALL_RADIUS + 1;
 const GROUND = /^(grass_block|dirt|coarse_dirt|podzol|rooted_dirt|mycelium|moss_block|mud|sand|red_sand|gravel|stone|andesite|diorite|granite|tuff|deepslate)$/;
 
@@ -1900,9 +1902,13 @@ export const homeSpot = (center, groundAt, allowed = () => true) => {
     for (let dz = -SETTLE_RADIUS; dz <= SETTLE_RADIUS; dz++) spots.push([cx + dx, cz + dz, dx * dx + dz * dz]);
   }
   spots.sort((a, b) => a[2] - b[2]);
+  const sides = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]];
   for (const [x, z] of spots) {
     const y0 = col(x, z);
     if (y0 === null) continue;
+    // The spot's own rules before its square: near protected ground every level spot would
+    // otherwise scan 81 columns, which at 40 out is seconds of one tick.
+    if (!sides.every(([i, j]) => allowed({ x: x + i, y: y0 + 1, z: z + j }))) continue;
     let ok = true;
     for (let i = -SETTLE_CLEAR; ok && i <= SETTLE_CLEAR; i++) {
       for (let j = -SETTLE_CLEAR; ok && j <= SETTLE_CLEAR; j++) {
@@ -1911,8 +1917,7 @@ export const homeSpot = (center, groundAt, allowed = () => true) => {
       }
     }
     ok = ok && [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([i, j]) => col(x + i, z + j) === y0);
-    const spot = { x, y: y0 + 1, z };
-    if (ok && allowed(spot) && [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([i, j]) => allowed({ x: x + i, y: y0 + 1, z: z + j }))) return spot;
+    if (ok) return { x, y: y0 + 1, z };
   }
   return null;
 };

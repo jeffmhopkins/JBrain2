@@ -932,7 +932,7 @@ sleep in a bed at all.
     2026-12-31 it died four times inside its own wall in one night, and then a creeper took
     the bed.
   - **Its own home on open ground:** a homeless bot with a bed in its pack puts it down on
-    the nearest spot within 16 where every column 4 round is plain ground under open sky,
+    the nearest spot within 40 (16 found none in trial 21's forest) where every column 4 round is plain ground under open sky,
     within a block of the bed's height. The pack finds the spot when the routine plans, and
     a home with no chest gets the one in the pack. Under a dark oak canopy on 2026-12-31,
     mobs killed it twice by day and a creeper took the bed within ten minutes.
