@@ -173,14 +173,14 @@ export const step = (verb, args = {}, extra = {}) => ({ verb, args, why: "", sit
 
 export const WOODS = ["oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry", "pale_oak"];
 
+// The recipe's cobble: any of the three stones a stone tool takes.
+const cobbleOf = (inv) => (inv.cobblestone ?? 0) + (inv.cobbled_deepslate ?? 0) + (inv.blackstone ?? 0);
+
 /** A new pickaxe's next step: stone with cobblestone in hand, else wood (trial 14 died down a
  * mine with all of it, and stopped with nothing to make one from). Sticks from planks,
  * planks from a log, a log from a tree by home (each kind looked for once a day), and a
  * crafting table made and set down by the bed if the home has none. Null when there is no
  * way to one. */
-// The recipe's cobble: any of the three stones a stone tool takes.
-const cobbleOf = (inv) => (inv.cobblestone ?? 0) + (inv.cobbled_deepslate ?? 0) + (inv.blackstone ?? 0);
-
 export const pickaxeStep = (obs, inv, st) => {
   const tag = { wood: true };
   const home = obs.home ?? {};
@@ -440,7 +440,7 @@ export const decide = (obs, st, windingDown = false) => {
   // at hand, a stone one, as wood can't take iron ore (the mine walks home at the first).
   const woodOnly = inv.wooden_pickaxe && !PICKAXES.some((p) => p !== "wooden_pickaxe" && inv[p]);
   // Tried once a day: a better pickaxe is no reason to stop the run.
-  if (woodOnly && atHome && !st.upgrade_tried && obs.home?.table && cobbleOf(inv) >= 3 && (inv.stick ?? 0) >= 2) {
+  if (woodOnly && (atHome || !toBlock(obs.home?.table, pos)) && !st.upgrade_tried && obs.home?.table && cobbleOf(inv) >= 3 && (inv.stick ?? 0) >= 2) {
     const up = { wood: true, upgrade: true };
     return toBlock(obs.home.table, pos, up) ?? step("craft", { item: "stone_pickaxe", count: 1 }, up);
   }
