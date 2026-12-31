@@ -1033,3 +1033,20 @@ test("torches are never stood on: a home lit at its inner corners still walls", 
   // No stand on top of a torch.
   for (const f of plan.fill) assert.ok(f.from.y === 64, JSON.stringify(f.from));
 });
+
+test("a flee from a creeper near home bends away from the bed, never toward the creeper", () => {
+  const near = (a, b) => Math.abs(a.x - b.x) < 1e-9 && Math.abs(a.z - b.z) < 1e-9;
+  // Far from home, or no home: straight away.
+  assert.ok(near(r.fleeFrom({ x: 0, z: 0 }, { x: 2, z: 0 }, [100, 64, 100]), { x: -8, z: 0 }));
+  assert.ok(near(r.fleeFrom({ x: 0, z: 0 }, { x: 2, z: 0 }), { x: -8, z: 0 }));
+  // Home straight behind it: the least bend that ends HOME_KEEP from the bed (90 nine
+  // blocks behind, 45 sixteen).
+  const s = r.fleeFrom({ x: 0, y: 64, z: 0 }, { x: 2, z: 0 }, [-9, 64, 0]);
+  assert.ok(near({ x: s.x, z: Math.abs(s.z) }, { x: 0, z: 8 }), JSON.stringify(s));
+  const s45 = r.fleeFrom({ x: 0, y: 64, z: 0 }, { x: 2, z: 0 }, [-16, 64, 0]);
+  assert.ok(near({ x: s45.x, z: Math.abs(s45.z) }, { x: -8 * Math.SQRT1_2, z: 8 * Math.SQRT1_2 }), JSON.stringify(s45));
+  // None far enough (by the bed): straight away.
+  assert.ok(near(r.fleeFrom({ x: 0, y: 64, z: 0 }, { x: 2, z: 0 }, [0, 64, 0]), { x: -8, z: 0 }));
+  // Down a mine under home: straight along its tunnel.
+  assert.ok(near(r.fleeFrom({ x: 0, y: 40, z: 0 }, { x: 2, z: 0 }, [-9, 64, 0]), { x: -8, z: 0 }));
+});

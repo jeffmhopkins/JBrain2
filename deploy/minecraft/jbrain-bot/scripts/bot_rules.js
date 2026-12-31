@@ -1748,12 +1748,33 @@ export const reflex = ({ hunger, hasFood, creeper, running, hurt, health, armed,
   return null;
 };
 
-/** A spot FLEE_TO blocks away from a creeper, straight away from it. */
-export const fleeFrom = (pos, threat) => {
+// A creeper's blast takes what is near the bot, its own bed and chest too: a flee that
+// would end this near home bends away from it (trial 19, 2026-12-31: a creeper followed it
+// through six flees and blew up its bed).
+export const HOME_KEEP = 10;
+export const HOME_LEVEL = 4;
+const FLEE_BENDS = [0, 45, -45, 90, -90];
+
+/** A spot FLEE_TO blocks away from a creeper: straight away from it, or with `home` (a bed,
+ * [x, y, z], near its level) up to 90 degrees off that, the first spot HOME_KEEP from it,
+ * else straight. Never toward the creeper. */
+export const fleeFrom = (pos, threat, home) => {
   const dx = pos.x - threat.x;
   const dz = pos.z - threat.z;
   const d = Math.hypot(dx, dz) || 1;
-  return { x: pos.x + (dx / d) * FLEE_TO, z: pos.z + (dz / d) * FLEE_TO };
+  const spot = (deg) => {
+    const a = (deg * Math.PI) / 180;
+    const ux = (dx / d) * Math.cos(a) - (dz / d) * Math.sin(a);
+    const uz = (dx / d) * Math.sin(a) + (dz / d) * Math.cos(a);
+    return { x: pos.x + ux * FLEE_TO, z: pos.z + uz * FLEE_TO };
+  };
+  // Well above or below it (a mine under home), a blast can't reach the bed, and a bend
+  // would walk a tunnel's flee into its wall.
+  if (!Array.isArray(home) || Math.abs((pos.y ?? home[1]) - home[1]) > HOME_LEVEL) return spot(0);
+  const off = (s) => Math.hypot(s.x - home[0] - 0.5, s.z - home[2] - 0.5);
+  // None far enough (it is by its bed): straight away, as a sideways flee gains nothing on
+  // a creeper that follows.
+  return FLEE_BENDS.map(spot).find((s) => off(s) >= HOME_KEEP) ?? spot(0);
 };
 
 // ---- the observation ------------------------------------------------------------------

@@ -1654,7 +1654,9 @@ const eatTask = (b, tick) => {
 };
 
 const fleeTask = (b, creeper, tick, kind = "flee") => {
-  const target = R.fleeFrom(b.location, creeper);
+  // From a creeper only: a zombie's fight harms no blocks.
+  const home = kind === "flee" ? R.homeOf(placedSpots(b), b.dimension.id)?.bed : undefined;
+  const target = R.fleeFrom(b.location, creeper, home);
   const step = walker(target, (pos) => R.dist(pos, target) <= R.ARRIVE_BLOCKS);
   const until = tick + R.FLEE_MAX_TICKS;
   return {
