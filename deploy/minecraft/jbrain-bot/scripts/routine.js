@@ -171,23 +171,27 @@ export const step = (verb, args = {}, extra = {}) => ({ verb, args, why: "", sit
 
 export const WOODS = ["oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry", "pale_oak"];
 
-/** A new stone pickaxe's next step, cobblestone in hand: sticks from planks, planks from a
- * log, a log from a tree by home (each kind looked for once a day), and a crafting table
- * made and set down by the bed if the home has none. Null when there is no way to one. */
+/** A new pickaxe's next step: stone with cobblestone in hand, else wood (trial 14 died down a
+ * mine with all of it, and stopped with nothing to make one from). Sticks from planks,
+ * planks from a log, a log from a tree by home (each kind looked for once a day), and a
+ * crafting table made and set down by the bed if the home has none. Null when there is no
+ * way to one. */
 export const pickaxeStep = (obs, inv, st) => {
   const tag = { wood: true };
   const home = obs.home ?? {};
   const pos = obs.pos ?? {};
   const planks = WOODS.reduce((n, w) => n + (inv[`${w}_planks`] ?? 0), 0);
   const sticks = inv.stick ?? 0;
-  if (sticks >= 2 && home.table) return toBlock(home.table, pos, tag) ?? step("craft", { item: "stone_pickaxe", count: 1 }, tag);
+  const pick = (inv.cobblestone ?? 0) >= 3 ? "stone_pickaxe" : "wooden_pickaxe";
+  const head = pick === "wooden_pickaxe" ? 3 : 0;
+  if (sticks >= 2 && home.table && planks >= head) return toBlock(home.table, pos, tag) ?? step("craft", { item: pick, count: 1 }, tag);
   if (sticks >= 2 && inv.crafting_table) {
     // Set down once a day: one the home still doesn't count was put down out of its reach.
     if (st.wood_placed) return null;
     return step("place", { block: "crafting_table", at: "ahead" }, tag);
   }
   if (sticks < 2 && planks >= 2) return step("craft", { item: "stick", count: 4 }, tag);
-  if (sticks >= 2 && planks >= 4) return step("craft", { item: "crafting_table", count: 1 }, tag);
+  if (sticks >= 2 && !home.table && planks >= 4) return step("craft", { item: "crafting_table", count: 1 }, tag);
   const log = WOODS.find((w) => (inv[`${w}_log`] ?? 0) > 0);
   if (log) return step("craft", { item: `${log}_planks`, count: 4 }, tag);
   const look = WOODS.find((w) => !st.wood_tried.includes(w));
@@ -434,7 +438,7 @@ export const decide = (obs, st, windingDown = false) => {
     if (chests && left.length) return step("withdraw", { item: left[0], count: 1 });
     // From the trees by home (trial 13: its one pickaxe wore out with cobblestone to spare,
     // and the run stopped for want of two sticks, then of the table a creeper took).
-    const w = (inv.cobblestone ?? 0) >= 3 && pickaxeStep(obs, inv, st);
+    const w = pickaxeStep(obs, inv, st);
     if (w) return w;
     return step("stop", {}, { why: "no pickaxe, and nothing to make one with" });
   }
