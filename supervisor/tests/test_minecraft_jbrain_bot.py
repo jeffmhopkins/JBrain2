@@ -73,6 +73,10 @@ def test_the_bot_rules_hold() -> None:
     _node_test(SIM / "bot_rules.test.mjs")
 
 
+def test_the_routine_policy_holds() -> None:
+    _node_test(SIM / "routine.test.mjs")
+
+
 def test_the_bot_script_spawns_walks_and_observes(tmp_path: Path) -> None:
     root = tmp_path / "run"
     shutil.copytree(PACK, root / "bot")

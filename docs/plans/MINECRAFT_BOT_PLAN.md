@@ -1136,6 +1136,17 @@ sleep in a bed at all.
     in by the dig's own way out, walked the other way, as a walk can't take a stair, and
     it keeps that way for `leave_mine`. It never digs. It is tried once, got or not, and
     a death at night leaves the things lying.
+  - The policy moved into the pack (owner, 2026-12-31: changes to it shouldn't wait on an
+    update). `jbrain-bot/scripts/routine.js` is the routine's `decide` and `learn`, the
+    same policy as `routine.py`'s, checked step for step against it over 60,000 random
+    steps before the move. The backend's runner asks the pack's `plan` op for each step,
+    runs it through `run_verb` as before (protected points and all), and asks again. The
+    pack learns from its own answer to that step, never one passed back through the
+    console, and is told why when the backend got none (`blip`); a step it was never sent
+    (the plan's answer lost) is answered again, not learned. Its state is kept on the
+    world, so a push of a new policy takes effect at the next step, and a body the push's
+    reload took is spawned back where it stood, once a load. The Python policy runs
+    only for a pack with no `plan` op, and goes once every box runs one that has it.
   - Fighting back underground (after trial 8): with natural rock in the three blocks over
     its head (never a roof, glass or a canopy), the defend reflex fights a listed mob that
     hurt it down to `LOW_HEALTH` (6), armed or not, as running down a tunnel one block

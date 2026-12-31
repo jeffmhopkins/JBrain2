@@ -661,3 +661,38 @@ def test_no_field_stands_in_for_the_messages_op_or_id() -> None:
     for key in ("op", "id"):
         with pytest.raises(ValueError):
             bv.scriptevent("collect", "v0123456789abcdef", {key: "despawn"})
+
+
+def test_a_plan_takes_its_flags_and_a_plain_why_and_answers_a_step() -> None:
+    asked = {"winding_down": True, "fresh": False, "blip": "a\nb§c", "refused": True}
+    assert bv.check_verb("plan", asked) == {
+        "winding_down": True,
+        "fresh": False,
+        "refused": True,
+        "blip": "a b",
+    }
+    with pytest.raises(ValueError):
+        bv.check_verb("plan", {"verb": "go_to"})
+    step = {"verb": "go_to", "args": {"x": 1.5, "z": 2.5}, "why": "back\nto the mine"}
+    line = {
+        "ev": "bot",
+        "status": "done",
+        "step": step,
+        "tally": {"mines": 2, "deaths": 1},
+    }
+    got = bv.result_fields(line)
+    assert got is not None
+    assert got["step"] == {
+        "verb": "go_to",
+        "args": {"x": 1.5, "z": 2.5},
+        "why": "back to the mine",
+    }
+    assert got["tally"] == {"mines": 2, "deaths": 1}
+    # A step that isn't one the routine runs, or too big to be one, is dropped.
+    for bad in (
+        {"verb": "despawn"},
+        {"verb": "plan"},
+        {"verb": "go_to", "args": {"x": "1" * 500}},
+    ):
+        got = bv.result_fields({"ev": "bot", "status": "done", "step": bad})
+        assert got is not None and "step" not in got

@@ -8,7 +8,7 @@ export const VERBS = new Set([
   "go_to", "collect", "craft", "place", "say", "eat", "respawn", "smelt", "attack", "follow",
   "strip_mine", "sleep", "deposit", "withdraw", "shear", "mine_to", "leave_mine", "hole_up", "recover",
 ]);
-export const OPS = new Set(["spawn", "despawn", "observe", "stop", "protect", "look", ...VERBS]);
+export const OPS = new Set(["spawn", "despawn", "observe", "stop", "protect", "look", "plan", ...VERBS]);
 export const BOT_NAME = "JB-Bot";
 export const DEPOSIT_ITEMS_MAX = 16;
 // sleep: refused with a hostile mob this close (as the game refuses a player); the verb
@@ -249,6 +249,12 @@ export const parseBot = (message) => {
     out.to = { x: Math.floor(to.x), y: Math.floor(to.y), z: Math.floor(to.z) };
   }
   if (raw.op === "look") Object.assign(out, lookArgs(raw));
+  if (raw.op === "plan") {
+    out.winding_down = raw.winding_down === true;
+    out.fresh = raw.fresh === true;
+    out.refused = raw.refused === true;
+    if (typeof raw.blip === "string") out.blip = raw.blip.replace(/[\u0000-\u001f\u007f§]/g, " ").slice(0, 160);
+  }
   if (raw.op === "smelt") Object.assign(out, { item: itemId(raw.item, "item"), count: count(raw.count) });
   if (raw.op === "attack") out.mob = itemId(raw.mob, "mob");
   if (raw.op === "deposit") {

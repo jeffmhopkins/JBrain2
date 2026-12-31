@@ -813,11 +813,15 @@ class BotBrain:
                 self._settings, self._maker, verb, args, self._routine_goal()
             )
         except HTTPException as exc:
-            return {"status": "failed", "why": str(exc.detail)[:200]}
+            return {"status": "failed", "why": str(exc.detail)[:200], "blip": True}
         except (httpx.HTTPError, ValueError) as exc:
             # A sidecar blip is one failed step: the routine's fail count decides, so a
-            # 24-hour run outlasts it.
-            return {"status": "failed", "why": f"the sidecar didn't answer: {exc!r}"[:200]}
+            # 24-hour run outlasts it. `blip`: no word from the pack, for its plan to learn.
+            return {
+                "status": "failed",
+                "why": f"the sidecar didn't answer: {exc!r}"[:200],
+                "blip": True,
+            }
         return answer
 
     async def _routine_observe(self) -> dict[str, Any]:

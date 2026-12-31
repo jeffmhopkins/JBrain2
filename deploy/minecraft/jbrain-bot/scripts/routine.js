@@ -1,0 +1,458 @@
+// The bot's standing routine (docs/plans/MINECRAFT_BOT_PLAN.md §B2b, step 3): mine from
+// home by day, walk home and put things away before dark, sleep, and again. Code decides
+// every step, never the model. It lives in the pack, not the backend, so a pack push
+// changes it with no update (the owner, 2026-12-31): the backend only asks the `plan` op
+// for the next step and runs it through the same wrapper and protected-points send as a
+// goal's. `decide` and `learn` are pure over the observation and this small state, which
+// the pack keeps on the world, so a reload mid-run carries on.
+
+// The game's clock: a day is 24,000 ticks; the routine heads home from DUSK and sleeps
+// from NIGHT (a bed works from 12,542) until the morning.
+export const DAY_TICKS = 24000;
+export const DUSK = 11000;
+export const NIGHT = 12542;
+export const MORNING = 23460;
+// Home is where the bed is: within this, the bot is home.
+export const HOME_NEAR = 3;
+// Within this of its chest on every axis, the pack can open it (its reach is 4, and a walk
+// ends within 2 of the spot asked for, so the chest is the walk's target).
+export const CHEST_NEAR = 3;
+// Each mine its own site, in parallel lanes running north and south away from home: a
+// stair spiraled down beside another's digs out its floors, and a tunnel across another's
+// runs into its stair. Lanes are a branch's reach either side apart, with room between,
+// and start this far out so the home's bed and chests are never dug near.
+export const LANE_STEP = 11;
+export const SITE_OUT = 6;
+export const MINE_LENGTH = 32;
+export const BRANCH_EVERY = 4;
+export const BRANCH_LEN = 4;
+// A mine's moves (a stair step, a tunnel or branch block) take about this long, stair and
+// walk back up included: trial 7 (2026-12-30) took 7 minutes for ~146. A mine that can't
+// be back by dusk is shortened, and one under MINE_LENGTH_MIN long isn't started: that
+// trial's second mine began at noon and was still out at night, where a creeper got it.
+export const MINE_MOVE_TICKS = 60;
+export const MINE_LENGTH_MIN = 8;
+// Mines aim for this height (iron is common around it), never more than strip_mine's 48
+// stairs down from where they start.
+export const MINE_Y = 16;
+export const STAIRS_MAX = 48;
+// Buried ores a mine reported, dug to afterward: the ones worth a trip, a few a mine.
+export const WANTED_ORES = new Set([
+  "iron_ore", "deepslate_iron_ore", "coal_ore", "deepslate_coal_ore",
+  "gold_ore", "deepslate_gold_ore", "diamond_ore", "deepslate_diamond_ore",
+]);
+export const ORE_TRIPS = 3;
+// A walk back to a mine's start for its ore trips, after a flee.
+export const BACK_TO_MINE = "back to the mine";
+// Interruptions in a row (nothing done between) that stop the routine.
+export const INTERRUPTS_MAX = 10;
+// Deaths in one run that stop it: a place where mobs keep killing it (the third box
+// trial, 2026-12-30, died three times in two minutes) is no place to work.
+export const DEATHS_MAX = 4;
+// The most walks in a row: a day's longest run is a few (to the site, home, the chest).
+export const WALKS_MAX = 12;
+// A bed this far from the one the run began with is another home, not the same one put
+// back: an older bed of the bot's, found once a blast took the newest (the box,
+// 2026-12-30: it walked 200 blocks to one at night and died on the way, four times).
+export const HOME_MOVED = 16;
+// A deposit's failures that every night would repeat (bot.js depositTask).
+const CHEST_LASTING = ["needs a chest it placed", "its chest is joined", "the chest's container"];
+// The pack's reach for `mine_to` (bot_rules.js MINE_TO_*): an ore past it is refused, so
+// it is never a trip.
+export const MINE_TO_SIDE = 24;
+export const MINE_TO_DOWN = 48;
+export const MINE_TO_UP = 8;
+// A verb that failed this many times in a row stops the routine, rather than loop on it.
+export const FAILS_MAX = 3;
+export const PICKAXES = ["diamond_pickaxe", "iron_pickaxe", "stone_pickaxe", "wooden_pickaxe"];
+
+/** What the routine remembers between steps. */
+export const freshState = () => ({
+  mines: 0,
+  stored_tonight: false,
+  // Set when a mine came back full: home to put things away before the next one.
+  full: false,
+  ores: [],
+  fails: 0,
+  last_verb: "",
+  // Set when a step can't be done yet (no sleeping with a mob near, players still up):
+  // the runner waits a while before deciding again.
+  pause: false,
+  // The mine whose site the bot last walked to: a walk ends near the spot, never on it,
+  // so arriving counts as being there.
+  at_site: -1,
+  // Set by a putting away, cleared once a dig breaks something: a pack still full with
+  // nothing broken since can't be emptied (all of it kit).
+  emptied: false,
+  // Pickaxes asked of the chest since the bot last had one: each is tried once.
+  withdrawn: [],
+  // Where the mine whose ores are pending started: their trips go from there.
+  ores_from: null,
+  // Reflexes that cut a verb short since the last one done: one that fires every verb
+  // (eating that fails, a creeper that follows) would otherwise loop for hours.
+  interrupts: 0,
+  // Walks in a row with nothing else between: a policy that sends it back and forth never
+  // fails a step, so this is what stops it.
+  walks: 0,
+  // Set when a dig cut short underground kept its stair out: the bot retraces it with
+  // leave_mine before any walk, which can't climb a stair (the box, 2026-12-30).
+  leave: false,
+  // Set when a night's sleep failed (a mob near, players up): the rest of the night is
+  // spent in a covered hole, as a home in the open is where trial 6 died four times.
+  hole_next: false,
+  // The bot is down its hole: it stays until the pack climbs out at sunup.
+  in_hole: false,
+  // A respawn saw its own things lying where it died: it goes back for them once, by day
+  // (trial 8 lost two pickaxes and its whole kit and stopped for want of one).
+  recover: false,
+  // The bed the run began with: a bed put back near it is taken as the home.
+  home: null,
+  // Set to why when the routine can't go on (the chests are full): it stops.
+  halt: "",
+  // Why the last failed verb failed, for the stop after FAILS_MAX of them.
+  fail_why: "",
+  // Where the body last stood, for a spawn back there once a reload took it.
+  last_at: null,
+  // The pack load that last planned: a body gone in another is one a push took.
+  load: "",
+  // The progress the status route shows.
+  blocks: 0,
+  ores_dug: 0,
+  deaths: 0,
+});
+
+/** One verb to send, or `wait` (nothing to do yet), or `stop` with why. `site`: for a
+ * walk to a dig site, which mine's. `start`: for a strip mine, where it starts, which its
+ * ores' trips are measured from. */
+export const step = (verb, args = {}, extra = {}) => ({ verb, args, why: "", site: null, start: null, ...extra });
+
+export const phase = (tick) => {
+  const t = mod(tick, DAY_TICKS);
+  if (NIGHT <= t && t < MORNING) return "night";
+  if (DUSK <= t && t < NIGHT) return "dusk";
+  return "day";
+};
+
+const mod = (a, n) => ((a % n) + n) % n;
+// Python's int(): toward zero, as the routine was first written and tested.
+const int = (v) => Math.trunc(Number(v));
+
+const dist = (a, b) => Math.hypot(a.x - b[0] - 0.5, a.z - b[2] - 0.5);
+
+export const mineDir = (n) => ["north", "south"][n % 2];
+
+/** How far mine `n` stairs down: `down` or up to 3 less, so the stair's open square lies
+ * on the far side of the bot's start from home. The pack turns the spiral by `down % 4`
+ * (bot_rules.js stripPlan); one between the start and home is a pit on the straight walk
+ * home, which the bot falls into and can't climb out of (seen on the box, 2026-12-30). A
+ * north mine's square is east of the start at 1 and west at 2; a south mine's the other
+ * way about. `lane` is the start's x less home's: 0 (the bed's own column) is safe either
+ * way, as the walk home never leaves it. */
+export const stairs = (down, n, lane) => {
+  const east = lane > 0;
+  const want = n % 2 ? (east ? 2 : 1) : lane >= 0 ? 1 : 2;
+  if (down < want) return 0;
+  return down - mod(down - want, 4);
+};
+
+/** A walk to the home's chest when the bot is out of its reach, or null. The pack opens a
+ * chest within TABLE_REACH (4, on every axis) of the bot. */
+const toChest = (obs, pos) => {
+  const chest = obs.home?.chest;
+  if (!Array.isArray(chest) || chest.length !== 3 || !pos || pos.x === undefined) return null;
+  const far = Math.max(Math.abs(pos.x - chest[0] - 0.5), Math.abs(pos.z - chest[2] - 0.5));
+  if (far <= CHEST_NEAR && Math.abs(pos.y - chest[1]) <= CHEST_NEAR) return null;
+  return step("go_to", { x: chest[0] + 0.5, y: chest[1], z: chest[2] + 0.5 });
+};
+
+/** Where mine `n` starts: a lane north then south of home, the lanes alternating east and
+ * west of it, further out each pair. */
+export const site = (home, n) => {
+  const k = Math.floor(n / 2);
+  const lane = LANE_STEP * Math.floor((k + 1) / 2) * (k % 2 ? 1 : -1);
+  return { x: home[0] + lane, z: home[2] + (n % 2 === 0 ? -SITE_OUT : SITE_OUT) };
+};
+
+/** Ticks to the coming dusk. The day phase starts before midnight's wrap (dawn), so a
+ * time past dusk is the morning before it. */
+const beforeDusk = (tick) => {
+  let t = mod(tick, DAY_TICKS);
+  if (t >= DUSK) t -= DAY_TICKS;
+  return DUSK - t;
+};
+
+/** The tunnel's length for a mine started at `tick` with a stair `down` deep: the
+ * longest, to MINE_LENGTH, whose moves (each tunnel block with its share of branches, out
+ * and back) fit before dusk. */
+export const mineLength = (tick, down) => {
+  const perBlock = 1 + (2 * BRANCH_LEN) / BRANCH_EVERY;
+  const left = beforeDusk(tick) / MINE_MOVE_TICKS - down;
+  return Math.max(0, Math.min(MINE_LENGTH, int(left / perBlock)));
+};
+
+/** Whether a mine_to from `start` to `at` (its stair down and tunnel across, then the
+ * same way back) is done by dusk. */
+export const tripFits = (tick, start, at) => {
+  if (!start || !at || typeof at !== "object") return true;
+  const down = Math.max(0, int(start.y) - int(at.y ?? start.y));
+  const across = Math.abs(int(at.x ?? start.x) - int(start.x)) + Math.abs(int(at.z ?? start.z) - int(start.z));
+  return 2 * (down + across) * MINE_MOVE_TICKS <= beforeDusk(tick);
+};
+
+/** Whether the pack would plan a `mine_to` to `at` from `start` (its refusals). */
+export const reachable = (start, at) => {
+  if (!start || !at || typeof at !== "object") return false;
+  const [dx, dy, dz] = ["x", "y", "z"].map((k) => int(at[k]) - start[k]);
+  if (![dx, dy, dz].every(Number.isFinite)) return false;
+  if (Math.abs(dx) > MINE_TO_SIDE || Math.abs(dz) > MINE_TO_SIDE || -dy > MINE_TO_DOWN) return false;
+  if (dy > MINE_TO_UP || dy > Math.abs(dx) + Math.abs(dz)) return false;
+  return !(dx === 0 && dz === 0 && dy >= -2 && dy <= 1);
+};
+
+/** The next step from the last observation. `windingDown`: the timer ran out: home, put
+ * things away, then stop. */
+export const decide = (obs, st, windingDown = false) => {
+  if (st.halt) return step("stop", {}, { why: st.halt });
+  if (obs.dead) return step("respawn");
+  if (st.leave) return step("leave_mine");
+  if (st.in_hole) return step("hole_up");
+  // A reflex has the body (a flee, a fight), or a verb a lost answer left running: where
+  // it ends up is unknown till done, and a step judged from here (a chest in reach) would
+  // fail there.
+  if (obs.running) return step("wait", {}, { why: `the bot is busy (${obs.running})` });
+  const home = obs.home?.bed;
+  if (!Array.isArray(home) || home.length !== 3) return step("stop", {}, { why: "the bot has no home: place it a bed first" });
+  if (st.home && dist({ x: home[0], y: home[1], z: home[2] }, st.home) > HOME_MOVED) {
+    return step("stop", {}, { why: `its bed at [${st.home.join(", ")}] is gone: place it a new one there` });
+  }
+  st.home = home;
+  const pos = obs.pos ?? {};
+  const inv = obs.inv ?? {};
+  const tick = int(obs.time?.tick ?? 0) || 0;
+  const now = phase(tick);
+  const atHome = dist(pos, home) <= HOME_NEAR;
+  const goHome = step("go_to", { x: home[0] + 0.5, y: home[1], z: home[2] + 0.5 });
+  if (st.recover) {
+    // Not out in the dark to where it just died: its things are left.
+    if (windingDown || now !== "day") st.recover = false;
+    else return step("recover");
+  }
+  const chests = obs.home?.chests;
+  const chestWalk = toChest(obs, pos);
+  if (windingDown || now !== "day" || st.full) {
+    // A full pack is put away even when tonight's putting away is done: a mine has
+    // filled it since.
+    if (chests && (st.full || !st.stored_tonight)) {
+      if (chestWalk) return chestWalk;
+      if (!atHome && !obs.home?.chest) return goHome;
+      return step("deposit", { items: "all_but_kit" });
+    }
+    if (!atHome) return goHome;
+    if (st.full) return step("stop", {}, { why: "the pack is full and the home has no chest" });
+    if (windingDown) return step("stop", {}, { why: "the time is up: home, things put away" });
+    if (now === "night") return st.hole_next ? step("hole_up") : step("sleep");
+    return step("wait", {}, { why: "home for the night; waiting for it to fall" });
+  }
+  if (!PICKAXES.some((p) => inv[p])) {
+    const left = PICKAXES.filter((p) => !st.withdrawn.includes(p));
+    if (chests && left.length && chestWalk) return chestWalk;
+    if (!atHome && !(chests && left.length && obs.home?.chest)) return goHome;
+    if (chests && left.length) return step("withdraw", { item: left[0], count: 1 });
+    if ((inv.cobblestone ?? 0) >= 3 && (inv.stick ?? 0) >= 2) return step("craft", { item: "stone_pickaxe", count: 1 });
+    return step("stop", {}, { why: "no pickaxe, and nothing to make one with" });
+  }
+  if (st.ores.length) {
+    const back = st.ores_from;
+    const ore = st.ores[0];
+    if (!tripFits(tick, back, ore.at)) {
+      // Out and back by dusk or not at all, judged before the walk to the mine: a walk
+      // there then home again was a loop all afternoon (trial 8, 2026-12-30). Kept for
+      // the morning, whose first step walks back to this mine's start.
+      if (!atHome) return goHome;
+      return step("wait", {}, { why: "too late in the day for an ore trip" });
+    }
+    if (back && dist(pos, [back.x, 0, back.z]) > HOME_NEAR) {
+      // Run off (a flee): the ores' reach was judged from the mine's start.
+      return step("go_to", { x: back.x + 0.5, y: back.y, z: back.z + 0.5 }, { why: BACK_TO_MINE });
+    }
+    return step("mine_to", { ...ore.at });
+  }
+  const depth = Math.max(0, Math.min(STAIRS_MAX, int(pos.y) - MINE_Y));
+  if (mineLength(tick, depth) < MINE_LENGTH_MIN) {
+    // Judged before the walk to the site: a mine too late to start is no reason to go.
+    if (!atHome) return goHome;
+    return step("wait", {}, { why: "too late in the day for another mine" });
+  }
+  const start = site(home, st.mines);
+  if (st.at_site !== st.mines && dist(pos, [start.x, 0, start.z]) > HOME_NEAR) {
+    return step("go_to", { x: start.x + 0.5, z: start.z + 0.5 }, { site: st.mines });
+  }
+  const here = { x: Math.floor(pos.x), y: Math.floor(pos.y), z: Math.floor(pos.z) };
+  // The side from where the bot stands, as the pack anchors the stair: a walk ends up to
+  // HOME_NEAR from the site, so the first lanes' bot is often east or west of home.
+  const down = stairs(depth, st.mines, here.x - home[0]);
+  // The stair as planned may be up to 3 shorter than judged above: never below the least.
+  const length = Math.max(MINE_LENGTH_MIN, mineLength(tick, down));
+  return step(
+    "strip_mine",
+    { dir: mineDir(st.mines), down, length, branch_every: BRANCH_EVERY, branch_len: BRANCH_LEN },
+    { start: here },
+  );
+};
+
+/** What a verb's outcome changes in the routine's state. */
+export const learn = (s, answer, st) => {
+  const status = answer.status;
+  const outcome = String(answer.outcome || answer.why || "");
+  const broken = int(answer.broken || 0) || 0;
+  st.last_verb = s.verb;
+  st.walks = s.verb === "go_to" ? st.walks + 1 : 0;
+  if (st.walks >= WALKS_MAX) {
+    st.halt = `it walked ${st.walks} times in a row and did nothing else: ${s.why || JSON.stringify(s.args)}`;
+  }
+  if (s.verb === "hole_up") {
+    // A reflex still running: the hole is as it was, and it's sent again.
+    if (outcome.startsWith("busy with")) {
+      st.pause = true;
+      return;
+    }
+    // Its word on where the body is, a cut short night or not. An answer without it (a
+    // sidecar blip) is no word: the bot may well still be sealed in.
+    if ("hole" in answer) st.in_hole = Boolean(answer.hole);
+  }
+  if (outcome.startsWith("interrupted:")) {
+    // A reflex took the body (fleeing a creeper, eating, fighting back): no fault, and it
+    // may have run off. Wait, walk back to the site, and dig to the same ore again; a mine
+    // cut short is left, as its stair is dug (seen on the box, 2026-12-30: three flees
+    // from one creeper stopped the routine).
+    st.pause = true;
+    st.at_site = -1;
+    st.interrupts += 1;
+    if (st.interrupts >= INTERRUPTS_MAX) st.halt = `reflexes keep cutting in: ${outcome}`;
+    if (s.verb === "strip_mine" || s.verb === "mine_to") {
+      // It dug before the cut: tonight's putting away is still to come.
+      st.stored_tonight = false;
+      st.withdrawn = [];
+      st.blocks += broken;
+      st.emptied = st.emptied && !broken;
+      st.leave = Boolean(answer.way_out);
+    }
+    if (s.verb === "strip_mine") st.mines += 1;
+    // Cut short inside the mine it went back into: out its way, then back again.
+    if (s.verb === "recover") st.leave = Boolean(answer.way_out);
+    return;
+  }
+  if (s.verb === "recover") {
+    if (outcome.startsWith("busy with")) {
+      st.pause = true;
+      return;
+    }
+    // Once only, got or not: a walk it can't make is no fault, and things left lying
+    // aren't worth a second death. Ended down a mine, it climbs out its way first.
+    st.recover = false;
+    st.leave = Boolean(answer.way_out);
+    if (status === "done") st.interrupts = 0;
+    return;
+  }
+  if (s.verb === "leave_mine") {
+    // A reflex still running (the creeper followed): it never started, so the way out is
+    // tried again after the wait, not lost to a walk that can't climb.
+    if (outcome.startsWith("busy with")) {
+      st.pause = true;
+      return;
+    }
+    // Out, or stuck on its own stair: either way the next step is a walk, and one stuck
+    // the same way counts its fails there.
+    st.leave = false;
+    if (status !== "done") fail(st, outcome);
+    return;
+  }
+  // Walks don't count: a cut dig, a walk back and the dig cut again is the loop.
+  if (status === "done" && s.verb !== "go_to") st.interrupts = 0;
+  if (s.why === BACK_TO_MINE && status !== "done") {
+    // Stuck in the mine's tunnel or on the way: those ores are left, not a fault.
+    st.ores = [];
+    st.ores_from = null;
+    return;
+  }
+  if (status === "done") {
+    // A walk is no progress in itself: mines that keep failing, each at its own site, or
+    // a craft that fails between walks to the chest and the bed, still add up.
+    if (s.verb !== "go_to") st.fails = 0;
+  } else if (!(s.verb === "mine_to" && status === "refused") && s.verb !== "withdraw") {
+    // An ore the pack won't plan a way to is skipped, and a pickaxe the chest hasn't is
+    // the next kind asked for: neither is a fault.
+    fail(st, outcome || status);
+  }
+  if (s.verb === "withdraw") st.withdrawn.push(String(s.args.item));
+  else if (["strip_mine", "mine_to", "craft"].includes(s.verb)) st.withdrawn = [];
+  // Any other walk (home, mostly) leaves the site: the next mine walks back to it.
+  if (s.verb === "go_to" && status === "done") st.at_site = s.site ?? -1;
+  // A working day: tonight's putting away is still to come.
+  if (s.verb === "strip_mine" || s.verb === "mine_to") st.stored_tonight = false;
+  if (s.verb === "sleep" && status !== "done") {
+    // A night with a mob about or players up is waited out, not a fault; a bed that won't
+    // work is one, so it stops in time rather than try all night.
+    if (["mob", "players", "woken"].some((w) => outcome.includes(w))) st.fails = 0;
+    st.hole_next = true;
+    st.pause = true;
+  } else if (s.verb === "respawn" && status === "done") {
+    // Back at the bed, its kit restored: any site walk is to start again.
+    st.deaths += 1;
+    st.at_site = -1;
+    st.leave = false;
+    st.in_hole = false;
+    st.hole_next = false;
+    st.recover = Boolean(answer.drops);
+    if (st.deaths >= DEATHS_MAX) st.halt = `it died ${st.deaths} times: somewhere safer, or armor and torches first`;
+  } else if (s.verb === "deposit") {
+    if (outcome === "the chest is full") st.halt = "the chests are full: give the home another chest";
+    // Its chest out of reach from where the walk home ended, joined to another: each
+    // night would fail the same way.
+    else if (CHEST_LASTING.some((c) => outcome.startsWith(c))) st.halt = `it can't put things away: ${outcome}`;
+    // A blip: tried again, and the fail count stops it if it lasts.
+    else if (status !== "done" && outcome !== "nothing to put away") return;
+    st.emptied = true;
+    st.stored_tonight = true;
+    st.full = false;
+  } else if (s.verb === "sleep" && status === "done") {
+    st.stored_tonight = false;
+  } else if (s.verb === "hole_up") {
+    // Out at sunup is a night done; a hole it couldn't dig or leave is a fault, and the
+    // next night starts with the bed again.
+    st.hole_next = false;
+    if (status === "done") st.stored_tonight = false;
+    else st.pause = true;
+  } else if (s.verb === "strip_mine") {
+    st.mines += 1;
+    st.blocks += broken;
+    st.emptied = st.emptied && !broken;
+    if (outcome === "inventory full") {
+      if (!broken && st.emptied) st.halt = "the pack is full and putting away didn't empty it";
+      st.full = true;
+    }
+    const ores = (Array.isArray(answer.ores) ? answer.ores : []).filter(
+      // One no whole day could fit would have it wait at home every afternoon.
+      (o) => WANTED_ORES.has(o?.block) && reachable(s.start, o.at) && tripFits(0, s.start, o.at),
+    );
+    st.ores = ores.slice(0, ORE_TRIPS);
+    st.ores_from = s.start;
+  } else if (s.verb === "mine_to") {
+    st.ores.shift();
+    st.blocks += broken;
+    st.emptied = st.emptied && !broken;
+    if (answer.reached) st.ores_dug += 1;
+    if (outcome === "inventory full") {
+      st.full = true;
+      st.ores = [];
+    }
+  }
+};
+
+const fail = (st, why) => {
+  st.fails += 1;
+  st.fail_why = String(why).slice(0, 160);
+};
+
+/** The status route's tally. */
+export const tally = (st) => ({ mines: st.mines, blocks: st.blocks, ores_dug: st.ores_dug, deaths: st.deaths });

@@ -3,9 +3,12 @@ home by day, walk home and put things away before dark, sleep, and again. Code d
 every step, never the model, so it costs no GPU and runs for hours. Each step is one
 verb through the same wrapper and protected-points send as a goal's (`botbrain.run_verb`).
 
-`decide` is the whole policy, a pure function of the last observation and the routine's
-own small state. `Routine` runs it: one at a time with a goal, for a set number of hours,
-and only while a real player is on unless the owner said it may work alone."""
+The policy lives in the bot's pack (`jbrain-bot/scripts/routine.js`), so a pack push
+changes it with no update (owner, 2026-12-31): `Routine` asks the pack's `plan` op for
+each step and runs it, one at a time with a goal, for a set number of hours, and only
+while a real player is on unless the owner said it may work alone. `decide` and `learn`
+here are the same policy for a pack that has no `plan` op (one from before it), until
+every box runs one that does."""
 
 from __future__ import annotations
 
@@ -554,6 +557,8 @@ class Routine:
         self.alone = False
         self.stopped_why = ""
         self.doing = ""
+        # The pack's progress, from its last plan.
+        self.tally: dict[str, Any] = {}
 
     def running(self) -> bool:
         return self.task is not None and not self.task.done()
@@ -564,6 +569,7 @@ class Routine:
         if not 0 < hours <= HOURS_MAX:
             raise ValueError(f"hours is more than 0 and at most {HOURS_MAX}")
         self.state = State()
+        self.tally = {}
         self.until = self._clock() + hours * 3600
         self.alone = alone
         self.stopped_why = ""
@@ -587,10 +593,10 @@ class Routine:
             "left_s": round(left),
             "doing": self.doing,
             "stopped": self.stopped_why,
-            "mines": st.mines,
-            "blocks": st.blocks,
-            "ores_dug": st.ores_dug,
-            "deaths": st.deaths,
+            "mines": int(self.tally.get("mines", st.mines)),
+            "blocks": int(self.tally.get("blocks", st.blocks)),
+            "ores_dug": int(self.tally.get("ores_dug", st.ores_dug)),
+            "deaths": int(self.tally.get("deaths", st.deaths)),
         }
 
     async def _run(self) -> None:
@@ -606,6 +612,54 @@ class Routine:
             self.doing = ""
 
     async def _loop(self) -> str:
+        unseen = 0
+        fresh = True
+        blip = ""
+        refused = False
+        while True:
+            over = self._clock() >= (self.until or 0)
+            if not self.alone and not await self._anyone_on() and not over:
+                self.doing = "paused: nobody is on"
+                await self._sleep(IDLE_S)
+                continue
+            asked = {"winding_down": over, "fresh": fresh, "blip": blip, "refused": refused}
+            got = await self._send("plan", asked)
+            # Said once: a retry after a lost answer must not teach the next step this one's.
+            blip, refused = "", False
+            why = str(got.get("why") or "")
+            if "unknown op" in why or "unknown verb: plan" in why:
+                # A pack from before the plan op: the same policy, run here.
+                return await self._local_loop()
+            step = got.get("step")
+            if got.get("status") != "done" or not isinstance(step, dict):
+                # The sidecar didn't answer (restarting, another world loaded): try again
+                # a little, then stop with its reason.
+                unseen += 1
+                if unseen >= FAILS_MAX:
+                    return f"plan failed {FAILS_MAX} times: {why or got.get('status')}"
+                await self._sleep(IDLE_S)
+                continue
+            unseen = 0
+            fresh = False
+            if isinstance(got.get("tally"), dict):
+                self.tally = got["tally"]
+            verb = str(step.get("verb"))
+            if verb == "stop":
+                return str(step.get("why") or "stopped")
+            if verb == "wait":
+                self.doing = str(step.get("why") or "waiting")
+                await self._sleep(IDLE_S)
+                continue
+            self.doing = verb
+            answer = await self._send(verb, step.get("args") or {})
+            # The pack learns from its own answer when it gave one; this is for when the
+            # step failed short of it (the wrapper refused it, the sidecar didn't answer).
+            if answer.get("status") != "done":
+                blip = str(answer.get("why") or answer.get("status") or "no answer")[:160]
+                refused = answer.get("status") == "refused"
+
+    async def _local_loop(self) -> str:
+        self.tally = {}
         unseen = 0
         while True:
             over = self._clock() >= (self.until or 0)

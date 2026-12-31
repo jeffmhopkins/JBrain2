@@ -1626,6 +1626,53 @@ test("a mine that ends on its own, or a new body, leaves no way out", () => {
   assert.equal(final("l2").status, "failed");
 });
 
+// §B2b: the routine's policy in the pack (routine.js), asked step by step.
+test("plan answers the routine's next step, learned from the pack's own answers", () => {
+  const bot = spawn();
+  send({ op: "plan", id: "p0", fresh: true });
+  assert.deepEqual(final("p0").step, { verb: "stop", args: {}, why: "the bot has no home: place it a bed first" });
+  sim.die(bot);
+  send({ op: "plan", id: "p1", fresh: true });
+  assert.equal(final("p1").step.verb, "respawn");
+  send({ op: "respawn", id: "rs" });
+  send({ op: "plan", id: "p2" });
+  assert.equal(final("p2").tally.deaths, 1);
+  // A step the pack never answered is learned as failed, with the backend's why.
+  sim.die(bot);
+  send({ op: "plan", id: "p3" });
+  assert.equal(final("p3").step.verb, "respawn");
+  send({ op: "plan", id: "p4", blip: "the sidecar didn't answer" });
+  assert.deepEqual([final("p4").step.verb, final("p4").tally.deaths], ["respawn", 1]);
+  const kept = JSON.parse(world.getDynamicProperty("jb:routine"));
+  assert.deepEqual([kept.fails, kept.fail_why], [1, "the sidecar didn't answer"]);
+  // Fresh starts the run's state over.
+  send({ op: "respawn", id: "rs2" });
+  send({ op: "plan", id: "p5", fresh: true });
+  assert.equal(final("p5").tally.deaths, 0);
+  // A plan whose answer was lost: asked again, the same step, nothing learned.
+  sim.die(bot);
+  send({ op: "plan", id: "p8" });
+  send({ op: "plan", id: "p9" });
+  assert.deepEqual([final("p9").step.verb, final("p9").tally.deaths], ["respawn", 0]);
+  assert.equal(JSON.parse(world.getDynamicProperty("jb:routine")).fails, 0);
+  send({ op: "respawn", id: "rs3" });
+  // Another verb between (the owner's): the step's own answer is still the one learned.
+  send({ op: "say", id: "hi", text: "hello" });
+  send({ op: "plan", id: "p10" });
+  assert.equal(final("p10").tally.deaths, 1);
+  // The body gone in this same load (a despawn): the run stops, never brings it back.
+  send({ op: "despawn", id: "d" });
+  send({ op: "plan", id: "p6" });
+  assert.equal(final("p6").why, "no bot");
+  // Gone with a reload (another load planned last): spawned back where it stood, once.
+  const kept2 = JSON.parse(world.getDynamicProperty("jb:routine"));
+  world.setDynamicProperty("jb:routine", JSON.stringify({ ...kept2, load: "an-older-load" }));
+  send({ op: "plan", id: "p7" });
+  assert.deepEqual(final("p7").step, { verb: "spawn", args: { at: { x: 0.5, y: 64, z: 0.5 } }, why: "the pack reloaded" });
+  send({ op: "plan", id: "p11" });
+  assert.equal(final("p11").why, "no bot");
+});
+
 // §B2b: back to where it died for its own things.
 const holds = (bot, id) => {
   for (let i = 0; i < bot.inventory.size; i++) if (bot.inventory.getItem(i)?.typeId === id) return true;

@@ -53,6 +53,8 @@ VERBS = (
     "leave_mine",
     "hole_up",
     "recover",
+    # Not a verb of the body's: the routine's next step, from the pack (routine.js).
+    "plan",
 )
 STATUSES = ("running", "done", "failed", "refused")
 FINAL = ("done", "failed", "refused")
@@ -204,6 +206,7 @@ _ARGS: dict[str, frozenset[str]] = {
     "deposit": frozenset({"items"}),
     "withdraw": frozenset({"item", "count"}),
     "mine_to": frozenset({"x", "y", "z"}),
+    "plan": frozenset({"winding_down", "fresh", "blip", "refused"}),
 }
 
 
@@ -357,6 +360,15 @@ def check_verb(verb: Any, args: Any) -> dict[str, Any]:
             "item": _item(args.get("item"), "item"),
             "count": _count(args.get("count")),
         }
+    if verb == "plan":
+        out: dict[str, Any] = {
+            k: args[k]
+            for k in ("winding_down", "fresh", "refused")
+            if isinstance(args.get(k), bool)
+        }
+        if isinstance(args.get("blip"), str):
+            out["blip"] = re.sub(r"§.?", "", _CONTROL.sub(" ", args["blip"]))[:160]
+        return out
     if verb == "mine_to":
         # A block: whole coordinates, as the pack's observations and ores name them.
         to = point(args, "to")
@@ -627,7 +639,26 @@ _FIELDS: dict[str, Callable[[Any], Any]] = {
     "drops": _int,
     "recovered": _int,
     "lying": _int,
+    # A plan's answer: the routine's next step, and its progress.
+    "step": lambda v: _step(v),
+    "tally": _tally,
 }
+
+# The routine's steps: a verb of the body's, or a wait or a stop with why.
+_STEP_VERBS = frozenset(VERBS) - {"plan", "observe", "despawn"} | {"wait", "stop"}
+_STEP_ARGS_MAX = 400
+
+
+def _step(v: Any) -> dict[str, Any] | None:
+    """A plan's step, held to its shape: the backend sends it on as a verb, which the
+    verb's own check holds to its args again."""
+    if not isinstance(v, dict) or v.get("verb") not in _STEP_VERBS:
+        return None
+    args = v.get("args", {})
+    if not isinstance(args, dict) or len(json.dumps(args)) > _STEP_ARGS_MAX:
+        return None
+    why = v.get("why") or ""
+    return {"verb": v["verb"], "args": args, "why": _CONTROL.sub(" ", str(why))[:240]}
 
 
 def result_fields(data: Any) -> dict[str, Any] | None:
