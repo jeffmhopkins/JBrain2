@@ -9,7 +9,7 @@ import re
 import wave
 from dataclasses import replace
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -271,15 +271,16 @@ def test_presenter_params_are_checked(raw: object, why: str) -> None:
 def test_a_puppet_never_speaks_lines_in_another_voice() -> None:
     page, manifest = _page()
     tom = pp.builtins()["tom"]
-    for line in manifest["narration"]:
+    lines = cast(list[dict[str, Any]], manifest["narration"])
+    for line in lines:
         line["voice"] = "kokoro-af_heart"
     with pytest.raises(pp.PresenterError, match="voice_of: 'tom'"):
         pp.with_presenter(page, "tom", manifest)
-    for line in manifest["narration"]:
+    for line in lines:
         line["voice"] = tom.voice
     assert "JBPuppet.mount" in pp.with_presenter(page, "tom", manifest)
     # Lines from before narration said its voice still play.
-    for line in manifest["narration"]:
+    for line in lines:
         del line["voice"]
     assert "JBPuppet.mount" in pp.with_presenter(page, "tom", manifest)
 

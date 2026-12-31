@@ -1017,18 +1017,14 @@ export function PuppetsScreen() {
                   </button>
                 </span>
               ) : (
-                <button
-                  type="button"
-                  className="pup-attach"
-                  onClick={() => setRecording("new")}
-                >
+                <button type="button" className="pup-attach" onClick={() => setRecording("new")}>
                   <MicIcon size={18} />
                   Record its voice
                 </button>
               )}
               <span className="pup-hint">
-                Optional. They read one line, even while it paints. Only clone voices of people
-                who said yes.
+                Optional. They read one line, even while it paints. Only clone voices of people who
+                said yes.
               </span>
             </div>
           </div>

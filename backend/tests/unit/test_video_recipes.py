@@ -4,7 +4,7 @@ escaping, and the outline read back from the page."""
 
 import json
 import re
-from typing import cast
+from typing import Any, cast
 
 import pytest
 
@@ -1022,7 +1022,7 @@ def test_an_unplayable_song_is_left_out_and_the_track_still_plays_first() -> Non
 
 def test_the_puppet_recipe_refuses_lines_spoken_in_another_voice() -> None:
     manifest = _manifest(narration=2)
-    for line in manifest["narration"]:
+    for line in cast(list[dict[str, Any]], manifest["narration"]):
         line["voice"] = "kokoro-af_heart"
     with pytest.raises(RecipeError, match="voice_of"):
         build_recipe("puppet", PARAMS["puppet"], manifest, width=1280, height=720)
