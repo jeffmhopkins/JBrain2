@@ -8,6 +8,8 @@ import { ApiError, type Puppet, type PuppetJob, api } from "../api/client";
 
 const POLL_MS = 1500;
 const LIVE_RETRY_MS = 1000;
+// Polls in a row that may fail (a phone waking, a blip) before the watch gives up.
+const POLL_MISSES = 8;
 
 function errorText(err: unknown, fallback: string): string {
   return err instanceof ApiError && err.message ? err.message : fallback;
@@ -20,8 +22,8 @@ async function runJob(
   alive: () => boolean,
   heard: (
     event:
-      | { type: "description" | "thinking"; text: string }
-      | { reset: string; description: string },
+      | { type: "description" | "thinking"; text: string; reset?: boolean }
+      | { snapshot: string; description: string },
   ) => void,
 ): Promise<PuppetJob> {
   const abort = new AbortController();
@@ -30,7 +32,7 @@ async function runJob(
       try {
         for await (const event of api.puppetJobLive(started.job_id, abort.signal)) {
           if (event.type === "snapshot")
-            heard({ reset: event.thinking, description: event.description ?? "" });
+            heard({ snapshot: event.thinking, description: event.description ?? "" });
           else if (event.type === "description" || event.type === "thinking") heard(event);
           else if (event.type === "end") return;
         }
@@ -41,10 +43,17 @@ async function runJob(
     }
   })();
   let job = started;
+  let misses = 0;
   try {
     while (job.status === "drawing" && alive()) {
       await new Promise((r) => setTimeout(r, POLL_MS));
-      job = await api.puppetJob(job.job_id);
+      try {
+        job = await api.puppetJob(job.job_id);
+        misses = 0;
+      } catch (err) {
+        misses += 1;
+        if ((err instanceof ApiError && err.status === 404) || misses >= POLL_MISSES) throw err;
+      }
     }
     return job;
   } finally {
@@ -75,16 +84,34 @@ export function VoiceMaker({
     };
   }, []);
 
-  async function run(kind: "describe" | "voice") {
+  // A voice still being made when the maker opens (the screen was left, or another puppet
+  // shown) is followed again, so its words and its result still land.
+  useEffect(() => {
+    api.puppetJobs().then(
+      (jobs) => {
+        const running = jobs.find(
+          (j) => j.status === "drawing" && j.kind !== "draw" && j.start_from === puppet.id,
+        );
+        if (running && alive.current && (running.kind === "voice" || running.kind === "describe")) {
+          if (running.kind === "voice") setDescription(running.words);
+          void run(running.kind, running);
+        }
+      },
+      () => undefined,
+    );
+  }, [puppet.id]);
+
+  async function run(kind: "describe" | "voice", resumed?: PuppetJob) {
     setBusy(kind);
     setError(null);
     setSteps("");
     if (kind === "describe") setDescription("");
     try {
       const started =
-        kind === "describe"
+        resumed ??
+        (kind === "describe"
           ? await api.puppetVoiceDescribe(puppet.id)
-          : await api.puppetVoiceDesign(puppet.id, description.trim());
+          : await api.puppetVoiceDesign(puppet.id, description.trim()));
       setJobId(started.job_id);
       let said = "";
       const job = await runJob(
@@ -92,9 +119,9 @@ export function VoiceMaker({
         () => alive.current,
         (event) => {
           if (!alive.current) return;
-          if ("reset" in event) {
+          if ("snapshot" in event) {
             // A (re)connect's snapshot is everything so far, so nothing is written twice.
-            setSteps(event.reset);
+            setSteps(event.snapshot);
             if (kind === "describe") {
               said = event.description;
               setDescription(said);
@@ -102,7 +129,8 @@ export function VoiceMaker({
           } else if (event.type === "thinking") {
             setSteps((s) => s + event.text);
           } else if (kind === "describe") {
-            said += event.text;
+            // A second answer, after one that didn't parse, starts the words over.
+            said = event.reset ? event.text : said + event.text;
             setDescription(said);
           }
         },

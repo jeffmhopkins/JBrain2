@@ -9097,7 +9097,7 @@ export type PuppetLiveEvent =
   | { type: "picture"; picture: string }
   | { type: "written"; written: number }
   /** A voice description's words as the model writes them (a "describe" job). */
-  | { type: "description"; text: string }
+  | { type: "description"; text: string; reset?: boolean }
   | { type: "end"; status: string };
 
 /** A drawing the box is making; the screen polls it until it is done or failed. */

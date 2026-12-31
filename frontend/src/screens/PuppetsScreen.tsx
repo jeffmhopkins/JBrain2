@@ -227,6 +227,9 @@ export function PuppetsScreen() {
         for (const j of drawings)
           if (j.puppet && j.start_from) rememberBase(j.puppet.id, j.start_from);
         const running = drawings.find((j) => j.status === "drawing");
+        // A voice still being made opens its maker, which follows it again.
+        const voicing = jobs.find((j) => j.status === "drawing" && j.kind !== "draw" && j.kind);
+        if (voicing?.start_from) setVoiceFor(voicing.start_from);
         if (running) void follow(running);
       },
       () => undefined,

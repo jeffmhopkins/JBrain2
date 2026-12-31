@@ -929,12 +929,28 @@ async def test_a_narration_in_a_voice_that_is_gone_says_so() -> None:
         ('{"description": "caf\\u00e9 sing', "café sing"),
         ('{"description": "half an escape \\', "half an escape "),
         ('{"description": "done."}', "done."),
+        ('{"description": "a grin \\ud83d\\ude00 then', "a grin \U0001f600 then"),
+        # An emoji's first half waits for its second rather than going out alone.
+        ('{"description": "a grin \\ud83d', "a grin "),
+        ('{"description": "a grin \\ud83d\\ude', "a grin "),
+        ('{"description": "lone \\ude00 half', "lone \ufffd half"),
+        # The router's second ask starts over in the same feed: the last answer is read.
+        ('{"description": "first try {"description": "second', "second"),
     ],
 )
 def test_a_voice_description_is_read_from_its_json_as_it_streams(raw: str, said: str) -> None:
     from jbrain.api.puppets import partial_description
 
     assert partial_description(raw) == said
+    # Whatever it reads goes out as UTF-8 on the feed.
+    said.encode()
+
+
+def test_a_runaway_description_is_cut_at_the_longest_a_voice_takes() -> None:
+    from jbrain.api.puppets import partial_description
+    from jbrain.audio.voice_clones import DESCRIPTION_MAX
+
+    assert len(partial_description('{"description": "' + "la " * 400)) == DESCRIPTION_MAX
 
 
 async def test_a_described_voice_streams_word_by_word() -> None:
@@ -954,6 +970,15 @@ async def test_a_described_voice_streams_word_by_word() -> None:
         " voice",
     ]
     assert job.description == "A warm old voice"
+    # A second answer, after one that didn't parse, starts the screen over.
+    await job.heard(TextChunk('{"description": "A thin'))
+    told = []
+    while not queue.empty():
+        told.append(queue.get_nowait())
+    assert [t for t in told if t and t["type"] == "description"] == [
+        {"type": "description", "text": "A thin", "reset": True}
+    ]
+    assert job.description == "A thin"
     # A drawing's answer is a rig, never read as a description.
     drawing = DrawJob(id="d", words="a fox")
     await drawing.heard(TextChunk('{"description": "x"}'))

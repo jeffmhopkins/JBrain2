@@ -410,6 +410,19 @@ async def test_a_voice_is_described_and_made_for_a_puppet(
         mine = client.get("/api/brain/voice-clones").json()
         assert [c["name"] for c in mine] == [draft["name"]]
 
+        # A puppet deleted while its voice is made leaves no voice behind.
+        router.reply = _answer()
+        doomed = _drawn_job(client, {"words": "a doomed captain"})["puppet"]
+
+        async def design_then_delete(base: str, description: str) -> tuple[bytes, float]:
+            assert client.delete(f"/api/puppets/{doomed['id']}").status_code == 204
+            return _wav(14.0), 14.0
+
+        monkeypatch.setattr(vc, "design_sample", design_then_delete)
+        lost = client.post(f"/api/puppets/{doomed['id']}/voice/design", json={"description": "x"})
+        assert _wait(client, lost.json()["job_id"])["status"] == "failed"
+        assert len(client.get("/api/brain/voice-clones").json()) == 1
+
         # A locked puppet keeps its voice; a gone one is a 404; nothing to make is refused.
         assert client.post("/api/puppets/tom/voice/describe", json={}).status_code == 409
         gone = "00000000-0000-0000-0000-000000000000"

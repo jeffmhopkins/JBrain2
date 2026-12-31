@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import contextlib
 import functools
 import json
 import re
@@ -439,9 +438,13 @@ class DrawJob:
             if self.kind == "describe":
                 self.raw += part.text
                 said = partial_description(self.raw)
-                if len(said) > len(self.description):
-                    self._tell({"type": "description", "text": said[len(self.description) :]})
-                    self.description = said
+                if said.startswith(self.description):
+                    if len(said) > len(self.description):
+                        self._tell({"type": "description", "text": said[len(self.description) :]})
+                else:
+                    # A second answer started over: the screen is told to start over with it.
+                    self._tell({"type": "description", "text": said, "reset": True})
+                self.description = said
 
 
 _DESCRIPTION_KEY = re.compile(r'"description"\s*:\s*"')
@@ -450,33 +453,59 @@ _ESCAPES = {"n": " ", "t": " ", "r": " ", '"': '"', "\\": "\\", "/": "/", "b": "
 
 def partial_description(raw: str) -> str:
     """The `description` string of a JSON answer still being written, decoded as far as it
-    goes, so the screen shows the voice being described word by word rather than raw JSON."""
-    m = _DESCRIPTION_KEY.search(raw)
-    if m is None:
+    goes, so the screen shows the voice being described word by word rather than raw JSON.
+    The last answer's: the router asks again when a first answer doesn't parse, and both reach
+    the same feed."""
+    keys = list(_DESCRIPTION_KEY.finditer(raw))
+    if not keys:
         return ""
     out: list[str] = []
-    i = m.end()
-    while i < len(raw):
+    i = keys[-1].end()
+    while i < len(raw) and len(out) < vc.DESCRIPTION_MAX:
         c = raw[i]
         if c == '"':
             break
-        if c == "\\":
-            if i + 1 >= len(raw):
-                break
-            nxt = raw[i + 1]
-            if nxt == "u":
-                if i + 6 > len(raw):
-                    break
-                with contextlib.suppress(ValueError):
-                    out.append(chr(int(raw[i + 2 : i + 6], 16)))
-                i += 6
-                continue
-            out.append(_ESCAPES.get(nxt, nxt))
+        if c != "\\":
+            out.append(c)
+            i += 1
+            continue
+        if i + 1 >= len(raw):
+            break
+        if raw[i + 1] != "u":
+            out.append(_ESCAPES.get(raw[i + 1], raw[i + 1]))
             i += 2
             continue
-        out.append(c)
-        i += 1
+        code = _hex4(raw, i + 2)
+        if code is None:
+            break
+        if 0xD800 <= code < 0xDC00:
+            # Half of an emoji: wait for its other half, since a lone half can't be sent as
+            # UTF-8 and would break the feed and the poll alike.
+            if i + 12 > len(raw):
+                break
+            low = _hex4(raw, i + 8) if raw[i + 6 : i + 8] == "\\u" else None
+            if low is not None and 0xDC00 <= low < 0xE000:
+                out.append(chr(0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00)))
+                i += 12
+                continue
+            out.append("\ufffd")
+        elif 0xDC00 <= code < 0xE000:
+            out.append("\ufffd")
+        else:
+            out.append(chr(code))
+        i += 6
     return "".join(out)
+
+
+def _hex4(raw: str, at: int) -> int | None:
+    """The four hex digits of a `\\u` escape at `at`; None while they aren't all written."""
+    digits = raw[at : at + 4]
+    if len(digits) < 4:
+        return None
+    try:
+        return int(digits, 16)
+    except ValueError:
+        return 0xFFFD
 
 
 def _jobs(request: Request) -> dict[str, DrawJob]:
@@ -745,7 +774,7 @@ def puppet_idea(puppet: puppets.Puppet, prompt: str, idea: str) -> str:
 
 def _voice_job(request: Request, kind: str, words: str, puppet_id: str) -> DrawJob:
     if not puppet_gen.claim():
-        raise HTTPException(status_code=409, detail="a puppet is already being drawn")
+        raise HTTPException(status_code=409, detail="the box is already making a puppet or a voice")
     jobs = _jobs(request)
     job = DrawJob(id=uuid.uuid4().hex, words=words, start_from=puppet_id, kind=kind)
     for old in list(jobs)[: max(0, len(jobs) - JOBS_KEPT + 1)]:
@@ -849,10 +878,19 @@ async def design_voice(
 
     async def work() -> None:
         await job.say("Making the voice: the voice designer loads first, so this takes a bit…\n")
+        # A Stop here drops the request, but the speech service finishes the sample it began,
+        # so the hold frees before its GPU does. Accepted: the window is the rest of one sample
+        # of a few seconds (DESIGN_TIMEOUT_S at most).
         audio, seconds = await vc.design_sample(base, words)
         await job.say(f"Saving it as {name}'s voice…\n")
         clone = await clones.add(ctx, name, vc.DESIGN_SCRIPT, audio, seconds)
-        given = await repo.update(ctx, puppet_id, voice=vc.clone_ids(clone.id)[0])
+        given = None
+        try:
+            given = await repo.update(ctx, puppet_id, voice=vc.clone_ids(clone.id)[0])
+        finally:
+            # A voice no puppet has (deleted meanwhile, or stopped here) isn't left in the list.
+            if given is None:
+                await asyncio.shield(clones.delete(ctx, clone.id))
         if given is None:
             raise HTTPException(status_code=404, detail="the puppet was deleted meanwhile")
         job.puppet = _stored(given)
