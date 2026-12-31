@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import httpx
+import numpy as np
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -235,3 +236,40 @@ def test_the_token_cannot_design_without_the_model(
     client, _, _ = rig
     monkeypatch.setattr(debug_tts, "qwen_installed", lambda settings, model_id: False)
     assert client.post("/api/debug/tts/design", json={"description": "x"}).status_code == 503
+
+
+def _tone(seconds: float, amp: float) -> bytes:
+    t = np.arange(int(24000 * seconds)) / 24000
+    pcm = (amp * np.sin(2 * np.pi * 150 * t) * 32767).astype("<i2")
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(24000)
+        w.writeframes(pcm.tobytes())
+    return out.getvalue()
+
+
+def test_a_clones_levels_are_numbers_and_a_probe_can_speak_from_a_leveled_clip(rig: Any) -> None:
+    client, speech, _ = rig
+    clip = _tone(6.0, 0.02)
+    made = client.post(
+        "/api/debug/tts/clones",
+        json={"name": "Test", "transcript": "The morning was quiet.", "audio": _b64(clip)},
+    ).json()
+    out = client.get(f"/api/debug/tts/clones/{made['id']}/levels")
+    assert out.status_code == 200, out.text
+    body = out.json()
+    assert set(body) == {"clip", "leveled"}
+    assert body["clip"]["seconds"] == 6.0 and "windows_db" in body["clip"]
+    assert "audio" not in out.text and _b64(clip) not in out.text
+    assert client.get("/api/debug/tts/clones/not-a-uuid/levels").status_code == 404
+
+    probe = client.post(
+        "/api/debug/tts/probe",
+        json={"text": "Hi.", "voice": made["voice"], "level_reference": True},
+    )
+    assert probe.status_code == 200, probe.text
+    assert probe.json()["levels"] is not None
+    (call,) = speech.calls
+    assert json.loads(call.content)["reference_audio"] != _b64(clip)

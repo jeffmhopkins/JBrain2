@@ -367,7 +367,8 @@ async def whoami(principal: DebugDep) -> WhoamiOut:
             # Switching the owner's read-aloud voice and effects (`PUT /tts/settings`), through
             # Settings' own validation and save; `GET /tts/settings` reads them.
             "tts.settings",
-            # The owner's cloned voices (`GET/POST /tts/clones`, `DELETE /tts/clones/{id}`), with
+            # The owner's cloned voices (`GET/POST /tts/clones`, `DELETE /tts/clones/{id}`, and
+            # `GET /tts/clones/{id}/levels`, numbers only), with
             # Settings' own checks, so a clone can be made from a test clip and probed, and a
             # voice designed from a description (`POST /tts/design`).
             "tts.clones",

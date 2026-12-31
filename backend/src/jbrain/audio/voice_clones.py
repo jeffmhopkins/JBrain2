@@ -71,7 +71,7 @@ class BadRecording(ValueError):
 
 def parse_clone_id(voice: str) -> tuple[str, bool] | None:
     """(clone uuid, on the NPU) for a cloned voice's id, None for any other voice."""
-    m = _ID.match(voice)
+    m = _ID.fullmatch(voice)
     return (m.group(2), m.group(1) is not None) if m else None
 
 

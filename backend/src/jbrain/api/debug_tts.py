@@ -42,6 +42,7 @@ from jbrain.api.brain import (
 )
 from jbrain.api.deps import DebugDep, SettingsDep
 from jbrain.api.settings import SettingsPatch, apply_read_aloud
+from jbrain.audio import levels as lv
 from jbrain.audio import voice_clones as vc
 from jbrain.auth.owner import owner_principal_id
 from jbrain.db.session import SessionContext
@@ -78,6 +79,25 @@ class ProbeRequest(BaseModel):
     # Ask as read-aloud does with streaming on: a Qwen3 voice's frames as Gufo renders them, and
     # `first_audio_s` says when the first one arrived.
     stream: bool = False
+    # A clone spoken from its reference clip leveled first (`jbrain.audio.levels.level`), to
+    # hear whether an even clip makes an even voice. Nothing is saved.
+    level_reference: bool = False
+
+
+class LevelsOut(BaseModel):
+    seconds: float
+    peak_db: float
+    speech_db: float
+    spread_db: float
+    windows_db: list[float]
+    clipped_pct: float
+
+
+def _levels(wav: bytes) -> LevelsOut | None:
+    try:
+        return LevelsOut(**vars(lv.measure(wav)))
+    except (ValueError, wave.Error, EOFError):
+        return None
 
 
 class ProbeOut(BaseModel):
@@ -94,6 +114,8 @@ class ProbeOut(BaseModel):
     transcript: str | None = None
     transcript_error: str | None = None
     wav_base64: str | None = None
+    #: How even the clip's loudness is: numbers only, so a clone's are reported too.
+    levels: LevelsOut | None = None
 
 
 def _base(request: Request) -> str:
@@ -176,6 +198,11 @@ async def tts_probe(
         reference = await _repo(request).reference(ctx, clone[0])
         if reference is None:
             raise HTTPException(status_code=404, detail="no such cloned voice")
+        if body.level_reference:
+            try:
+                reference = (lv.level(reference[0]), reference[1])
+            except (ValueError, wave.Error, EOFError) as exc:
+                raise HTTPException(status_code=422, detail=f"can't level it: {exc}") from exc
     params = {"text": body.text, "voice": body.voice, "lead": "0", "trail": "0"}
     if body.stream:
         params["stream"] = "1"
@@ -219,6 +246,7 @@ async def tts_probe(
         free_before_gb=free_before,
         free_after_gb=_free_gb(),
         wav_base64=base64.b64encode(wav).decode() if body.include_wav else None,
+        levels=_levels(wav),
     )
     if body.transcribe:
         if not settings.stt_url:
@@ -325,6 +353,29 @@ async def tts_clones(request: Request, _p: DebugDep) -> list[CloneOut]:
     request.state.debug_detail = "tts clones"
     ctx, _ = await _owner_store(request)
     return [clone_out(c) for c in await _repo(request).list(ctx)]
+
+
+class CloneLevelsOut(BaseModel):
+    clip: LevelsOut | None
+    #: The same clip after `jbrain.audio.levels.level`, to see what leveling would change.
+    leveled: LevelsOut | None
+
+
+@router.get("/clones/{clone_id}/levels")
+async def tts_clone_levels(clone_id: str, request: Request, _p: DebugDep) -> CloneLevelsOut:
+    """How even a cloned voice's reference clip is, as recorded and leveled: numbers, never
+    the clip."""
+    request.state.debug_detail = "tts clone levels"
+    ctx, _ = await _owner_store(request)
+    ids = vc.parse_clone_id(f"{vc.CLONE_PREFIX}{clone_id}")
+    reference = await _repo(request).reference(ctx, ids[0]) if ids is not None else None
+    if reference is None:
+        raise HTTPException(status_code=404, detail="no such cloned voice")
+    try:
+        leveled = _levels(lv.level(reference[0]))
+    except (ValueError, wave.Error, EOFError):
+        leveled = None
+    return CloneLevelsOut(clip=_levels(reference[0]), leveled=leveled)
 
 
 @router.post("/clones", status_code=201)
