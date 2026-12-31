@@ -157,6 +157,12 @@ class VoiceCloneRepo:
             ).one()
             return _clone(row)
 
+    async def reference_for(self, ctx: SessionContext, voice: str) -> tuple[bytes, str] | None:
+        """The recording a voice id speaks from when it is one of the owner's cloned or designed
+        voices, None for any other voice or a clone that is gone."""
+        clone = parse_clone_id(voice)
+        return await self.reference(ctx, clone[0]) if clone is not None else None
+
     async def reference(self, ctx: SessionContext, clone_id: str) -> tuple[bytes, str] | None:
         """(recording, transcript) for a render, or None when there is no such clone."""
         async with scoped_session(self._maker, ctx) as s:
