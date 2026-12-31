@@ -229,6 +229,11 @@
   gap: 6px;
   min-width: 0;
 }
+/* Name and Voice each take the full width: side by side, a voice's label ("Michael · American
+   M", "Uncle Fu · Chinese · GPU") was cut short on a phone. */
+.pup-pair {
+  flex-direction: column;
+}
 .pup-pair > .pup-field {
   flex: 1;
 }

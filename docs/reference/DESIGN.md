@@ -1,6 +1,6 @@
 # JBrain2 — GUI Design System
 
-> **Status:** Living · **Last verified:** 2026-12-30
+> **Status:** Living · **Last verified:** 2026-12-31
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/DESIGN.md`; later ones are in git.
 
@@ -3862,9 +3862,11 @@ puppet, and name, voice and delete do not show.
   again with no words needed (owner, 2026-12-30: "apparently it can just drop mouths?"). **Move
   the mouth: drag its box on the stage** lays a layer over the stage to drag a new box on (rose
   under the box's 24-pixel minimum or over its 300); **Repaint here** repaints every mouth there.
-- **Name** and **Voice** side by side: the name saves as it is left; the voice is the box's
-  voices by name with a dice button that randomizes it, never to the voice it has. Qwen's
-  voices are left out for now: the mouth follows Kokoro's timings.
+- **Name** over **Voice**, each the full width so a voice's label is never cut short: the name
+  saves as it is left; the voice is the box's voices by name, as Settings' read-aloud picker
+  lists them (Kokoro's, then Qwen3's and the owner's cloned or designed voices while Qwen3-TTS
+  is installed; the mouth follows Rhubarb, which reads any voice), with a dice button that
+  randomizes it, never to the voice it has.
 - **Versions**: pills, v1 first draft, then each change by its words; a tap shows one.
 - **Delete**, full width in rose, asks in the shared confirm dialog.
 - Each puppet is inlined under a key of its own wherever it shows (stage, strips, the still
