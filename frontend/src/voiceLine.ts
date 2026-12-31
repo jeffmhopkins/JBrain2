@@ -96,7 +96,7 @@ export class SpeechCount {
 interface LineOptions {
   /** The take's rate; the meter and the speech count stay at 16 kHz either way. */
   rate: number;
-  /** The mic as it hears, with the browser's echo cancelling, noise suppression and automatic
+  /** The mic as it hears, with the browser's echo canceling, noise suppression and automatic
    *  gain off: they reshape a voice, and a clone copies the reshaping. */
   raw: boolean;
 }
