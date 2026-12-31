@@ -33,6 +33,7 @@ _GAIN_GLIDE_S = 0.2
 _OVER_FLOOR_DB = 10.0
 _HOLD_S = 0.3
 _NO_PAUSE_DB = 6.0
+_MIN_SPEECH_S = 0.4
 _SILENT_DB = -55.0
 _PAD_S = 0.15
 
@@ -101,7 +102,7 @@ def measure(wav: bytes) -> Levels:
 
 def level(wav: bytes) -> bytes:
     """The clip with its silent ends trimmed and its speech brought to one steady level: a gain
-    that follows the voice's loudness over the last second or so, capped both ways, raised only
+    that follows the voice's loudness over the second around it, capped both ways, raised only
     on speech and the short gaps between its words, then a peak ceiling."""
     pcm, rate = _read(wav)
     size = int(rate * _FRAME_S)
@@ -124,10 +125,15 @@ def level(wav: bytes) -> bytes:
     frame_db, speech = frame_db[lo:hi], speech[lo:hi]
     if not speech.any():
         return wav
-    # The speech's own loudness around each frame, its pauses left out of the average.
+    # A lone rustle or click in a pause is louder than the room too: speech is only what has
+    # enough of itself nearby, or the gain would lift the click to the voice's level.
     k = int(_ENVELOPE_S / _FRAME_S)
-    power = np.convolve(np.where(speech, 10 ** (frame_db / 10), 0.0), np.ones(k), "same")
-    count = np.convolve(speech.astype(np.float64), np.ones(k), "same")
+    speech &= _window_sum(speech.astype(np.float64), k) >= _MIN_SPEECH_S / _FRAME_S
+    if not speech.any():
+        return wav
+    # The speech's own loudness around each frame, its pauses left out of the average.
+    power = _window_sum(np.where(speech, 10 ** (frame_db / 10), 0.0), k)
+    count = _window_sum(speech.astype(np.float64), k)
     local = np.full(len(frame_db), np.nan)
     heard = count > 0
     local[heard] = 10 * np.log10(power[heard] / count[heard])
@@ -142,7 +148,7 @@ def level(wav: bytes) -> bytes:
     # A short gap between words keeps its sentence's gain, so word onsets aren't swallowed by
     # the glide; a long pause is never raised, so breath and hiss stay where they were.
     hold = int(_HOLD_S / _FRAME_S)
-    near = np.convolve(speech.astype(np.float64), np.ones(2 * hold + 1), "same") > 0
+    near = _window_sum(speech.astype(np.float64), 2 * hold + 1) > 0
     gain_db[~near] = np.minimum(gain_db[~near], 0.0)
     gain_db = _smooth(gain_db, int(_GAIN_GLIDE_S / _FRAME_S))
     centers = (np.arange(len(gain_db)) + 0.5) * size
@@ -152,6 +158,12 @@ def level(wav: bytes) -> bytes:
     if peak > ceiling:
         out = out * (ceiling / peak)
     return _write(out, rate)
+
+
+def _window_sum(x: np.ndarray, k: int) -> np.ndarray:
+    """Each element's sum over the k around it, the same length as x however short x is."""
+    k = max(k, 1)
+    return np.convolve(np.pad(x, (k // 2, k - 1 - k // 2)), np.ones(k), mode="valid")
 
 
 def _smooth(x: np.ndarray, k: int) -> np.ndarray:

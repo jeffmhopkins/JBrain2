@@ -75,3 +75,29 @@ def test_a_sentence_recorded_at_arms_length_is_brought_up_to_the_rest() -> None:
     before, after = levels.measure(clip), levels.measure(levels.level(clip))
     assert before.spread_db > 12
     assert after.spread_db < before.spread_db / 2
+
+
+def test_a_lone_click_in_a_pause_is_not_lifted_to_the_voice() -> None:
+    rate = 24000
+    rng = np.random.default_rng(5)
+    t = np.arange(rate * 2) / rate
+    talk = 0.14 * np.sin(2 * np.pi * 150 * t)
+    pause = np.zeros(rate * 3)
+    pause[int(rate * 1.35) : int(rate * 1.65)] = 0.008 * np.sin(
+        2 * np.pi * 900 * t[: int(rate * 0.3)]
+    )
+    clip = np.concatenate([talk, pause, talk])
+    clip = clip + rng.normal(0, 0.001, len(clip))
+    out, _ = levels._read(levels.level(_wav(clip)))
+    win = levels._db(levels._frame_rms(out, int(rate * 0.1)))
+    talk_db, click_db = float(np.median(win[:15])), float(win[33])
+    assert talk_db - click_db > 15
+
+
+def test_a_clip_whose_speech_is_under_a_second_still_levels() -> None:
+    rate = 24000
+    t = np.arange(rate // 2) / rate
+    clip = np.concatenate(
+        [np.zeros(rate), 0.3 * np.sin(2 * np.pi * 150 * t), np.zeros(rate * 3 // 2)]
+    )
+    assert levels.measure(levels.level(_wav(clip))).seconds < 1.0
