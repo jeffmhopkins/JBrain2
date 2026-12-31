@@ -29,6 +29,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Any, cast
 
 import httpx
+import structlog
 from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response
 from pydantic import BaseModel, Field
 
@@ -43,6 +44,7 @@ from jbrain.growbot.personas import (
     NAME_MAX,
     PHONE_RESET,
     PHONE_UNDO,
+    READ_ALOUD,
     VOICE_RE,
     Checkpoint,
     Face,
@@ -56,6 +58,8 @@ from jbrain.growbot.souls import obj
 router = APIRouter(prefix="/growbot", tags=["growbot"])
 debug_router = APIRouter(prefix="/debug/growbot")
 internal_router = APIRouter(prefix="/growbot", dependencies=[Depends(require_growbot)])
+
+log = structlog.get_logger(__name__)
 
 _SYSTEM_OWNER = SessionContext(principal_kind="owner")
 _DEBUG_OWNER = SessionContext(principal_id="debug-console", principal_kind="owner")
@@ -706,6 +710,23 @@ async def debug_patch_prefs(
     return await _patch_prefs(request, _DEBUG_OWNER, pid, body)
 
 
+class VoiceIn(BaseModel):
+    voice: str = Field(pattern=VOICE_RE)
+
+
+class VoiceSetOut(BaseModel):
+    voice: str
+
+
+@debug_router.put("/personas/{pid}/voice")
+async def debug_set_voice(request: Request, _p: DebugDep, pid: Pid, body: VoiceIn) -> VoiceSetOut:
+    """A persona's voice, as its Manage tab's Voice picker sets it (CLAUDE.md #10)."""
+    request.state.debug_detail = f"growbot voice {pid} {body.voice}"
+    if not await _repo(request).set_voice(_DEBUG_OWNER, pid, body.voice):
+        raise HTTPException(status_code=404, detail="no such persona")
+    return VoiceSetOut(voice=body.voice)
+
+
 @debug_router.post("/personas/{pid}/checkpoints")
 async def debug_save_checkpoint(
     request: Request, _p: DebugDep, pid: Pid, body: CheckpointIn
@@ -748,6 +769,8 @@ class PulledOut(BaseModel):
     wearing: str | None
     face: str
     voice: str
+    # The read-aloud effects a persona following read-aloud takes (`_spoken`); {} otherwise.
+    voice_fx: dict[str, float | bool] = {}
     explore: bool
     # Whether this phone may use the owner's notes (the box checks again on every call).
     brain: bool = False
@@ -763,6 +786,32 @@ class PushedOut(BaseModel):
 class BodyOut(BaseModel):
     persona: str | None
     phone: str | None
+
+
+async def _spoken(request: Request, voice: str) -> tuple[str, dict[str, float | bool]]:
+    """The voice id a persona's lines are said in, and the effects they take. A persona that
+    follows read-aloud speaks in `brain_answer_voice`, at its speed and pitch and with its
+    chorus and robot, read on every ask so a change in Settings is its next line; any other
+    persona speaks in its own voice, plain. An unreadable store is the box's default voice."""
+    if voice != READ_ALOUD:
+        return voice, {}
+    store = getattr(request.app.state, "settings_store", None)
+    if store is None:
+        return "", {}
+    try:
+        fx: dict[str, float | bool] = {
+            "speed": await store.brain_answer_speed(_SYSTEM_OWNER),
+            "pitch": await store.brain_answer_pitch(_SYSTEM_OWNER),
+            "chorus": await store.brain_answer_chorus(_SYSTEM_OWNER),
+            "robot": await store.brain_answer_robot(_SYSTEM_OWNER),
+        }
+        said = await store.brain_answer_voice(_SYSTEM_OWNER)
+    except Exception as exc:  # noqa: BLE001 — a settings blip is the default voice, not silence
+        log.warning("growbot.read_aloud_voice_unavailable", error=repr(exc))
+        return "", {}
+    # Only what changes the sound, so a plain read-aloud voice reads as plain.
+    plain = {"speed": 1.0, "pitch": 0.0, "chorus": False, "robot": False}
+    return said, {k: v for k, v in fx.items() if v != plain[k]}
 
 
 def _away(why: str) -> HTTPException:
@@ -784,12 +833,14 @@ async def pull_soul(request: Request, body: PhoneIn) -> PulledOut:
     got = await _repo(request).pull(_SYSTEM_OWNER, body.persona, body.phone)
     if isinstance(got, str):
         raise _away(got)
+    voice, fx = await _spoken(request, got.voice)
     return PulledOut(
         version=got.version,
         soul=got.soul,
         wearing=got.wearing,
         face=got.face,
-        voice=got.voice,
+        voice=voice,
+        voice_fx=fx,
         explore=got.explore,
         brain=got.brain,
         picture=(
@@ -809,6 +860,7 @@ class StateOut(BaseModel):
     face: str
     # The voice it speaks in ("" is the box's default): its next line is in it.
     voice: str
+    voice_fx: dict[str, float | bool] = {}
     # Bumped by every change to its settings: the phone pulls them when it moves.
     prefs: int
     # Whether its quiet moments invite it to explore: its next quiet moment reads it.
@@ -826,12 +878,14 @@ async def soul_state(request: Request, body: PhoneIn) -> StateOut:
     got = await _repo(request).pull(_SYSTEM_OWNER, body.persona, body.phone, with_soul=False)
     if isinstance(got, str):
         raise _away(got)
+    voice, fx = await _spoken(request, got.voice)
     return StateOut(
         version=got.version,
         wearing=got.wearing,
         memories=got.memories,
         face=got.face,
-        voice=got.voice,
+        voice=voice,
+        voice_fx=fx,
         prefs=got.prefs,
         explore=got.explore,
         brain=got.brain,
@@ -859,7 +913,8 @@ async def clone_line(request: Request, body: CloneLineIn, clones: ClonesDep) -> 
     got = await _repo(request).pull(_SYSTEM_OWNER, body.persona, body.phone, with_soul=False)
     if isinstance(got, str):
         raise _away(got)
-    if clone is None or got.voice != body.voice:
+    voice, fx = await _spoken(request, got.voice)
+    if clone is None or voice != body.voice:
         raise HTTPException(status_code=404, detail="not this persona's voice")
     reference = await clones.reference(_SYSTEM_OWNER, clone[0])
     if reference is None:
@@ -868,9 +923,14 @@ async def clone_line(request: Request, body: CloneLineIn, clones: ClonesDep) -> 
     if not isinstance(base, str) or not base:
         raise HTTPException(status_code=503, detail="tts service not configured")
     try:
-        resp = await vc.render_clone(
-            base, body.text, reference, npu=clone[1], params={"lead": str(body.lead)}
-        )
+        # Qwen3 speaks at one speed, so of read-aloud's effects a clone takes all but speed.
+        params = {"lead": str(body.lead)}
+        if "pitch" in fx:
+            params["pitch"] = str(fx["pitch"])
+        for key in ("chorus", "robot"):
+            if fx.get(key) is True:
+                params[key] = "1"
+        resp = await vc.render_clone(base, body.text, reference, npu=clone[1], params=params)
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=503, detail="tts service unreachable") from exc
     if resp.status_code != 200 or not resp.content:

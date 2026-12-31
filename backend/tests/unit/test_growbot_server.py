@@ -2209,6 +2209,29 @@ def test_the_owners_voice_is_held_to_a_reading_pace(run: _Running, gb: types.Mod
     assert len(clones) == gb.CLONE_LINES_PER_MIN
 
 
+def test_a_persona_following_read_aloud_takes_its_effects(run: _Running) -> None:
+    """Read-aloud's pitch and effects reach every line; its speed scales the page's own."""
+    cookie = _as_persona(run)
+    fx = {"speed": 1.5, "pitch": -2.0, "robot": True}
+    _Fake.soul = {
+        "/internal/growbot/soul/state": (200, {"voice": "kokoro-bm_lewis", "voice_fx": fx})
+    }
+    assert run.request("GET", "/api/box/persona/state", None, cookie).status == 200
+    say = json.dumps({"text": "Hi.", "voice": "kokoro-bm_lewis", "speed": 1.2}).encode()
+    query = urllib.parse.parse_qs(
+        run.request("POST", "/api/fish-tts", say, cookie).read()[4:].decode()
+    )
+    assert query["speed"] == ["1.800"] and query["pitch"] == ["-2.000"]
+    assert query["robot"] == ["1"] and "chorus" not in query
+    # A persona with a voice of its own speaks plain.
+    _Fake.soul = {"/internal/growbot/soul/state": (200, {"voice": "kokoro-bm_lewis"})}
+    run.request("GET", "/api/box/persona/state", None, cookie).read()
+    query = urllib.parse.parse_qs(
+        run.request("POST", "/api/fish-tts", say, cookie).read()[4:].decode()
+    )
+    assert query["speed"] == ["1.200"] and "pitch" not in query and "robot" not in query
+
+
 def test_qwen_engine_names_each_voices_model(gb: types.ModuleType) -> None:
     assert gb.qwen_engine("qwen3-ryan") == "qwen3-tts"
     assert gb.qwen_engine("qwen3-npu-ryan") == "qwen3-tts-npu"

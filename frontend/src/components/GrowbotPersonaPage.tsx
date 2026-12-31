@@ -55,6 +55,18 @@ import { GrowbotMemoryGrid } from "./GrowbotMemories";
 import { GrowbotMemoryEditor } from "./GrowbotMemoryEditor";
 import { GrowbotTabs, type Say } from "./GrowbotPersonaSheets";
 import { Sheet } from "./Sheet";
+
+/** A persona's voice that follows read-aloud (migration 0443): the box says each line in the
+ *  read-aloud voice, at its speed and pitch, as Settings has it when the line is said. */
+const READ_ALOUD = "read-aloud";
+
+interface ReadAloudVoice {
+  voice: string;
+  speed: number;
+  pitch: number;
+  chorus?: boolean;
+  robot?: boolean;
+}
 import { useArm } from "./growbotArm";
 import { ChevronLeftIcon } from "./icons";
 
@@ -123,6 +135,7 @@ export function GrowbotPersonaPage({
   const [braining, setBraining] = useState<boolean | null>(null);
   // The box's voices, read when Manage first opens; null until they answer.
   const [voices, setVoices] = useState<string[] | null>(null);
+  const [readAloud, setReadAloud] = useState<ReadAloudVoice | null>(null);
   const [voicesError, setVoicesError] = useState(false);
   const [sampling, setSampling] = useState(false);
   const sample = useRef<HTMLAudioElement | null>(null);
@@ -203,6 +216,30 @@ export function GrowbotPersonaPage({
   useEffect(() => {
     if (ptab === "vm") void loadMems();
   }, [ptab, loadMems, persona.version, memAsk]);
+
+  useEffect(() => {
+    if (ptab !== "manage" || readAloud !== null) return;
+    let stale = false;
+    // What "Same as read-aloud" speaks in: its label and its sample.
+    api.getSettings().then(
+      (st) => {
+        if (stale) return;
+        setReadAloud({
+          voice: st.brain_answer_voice || BOX_DEFAULT_VOICE,
+          speed: st.brain_answer_speed ?? 1,
+          pitch: st.brain_answer_pitch ?? 0,
+          chorus: st.brain_answer_chorus === true,
+          robot: st.brain_answer_robot === true,
+        });
+      },
+      () => {
+        if (!stale) setReadAloud({ voice: BOX_DEFAULT_VOICE, speed: 1, pitch: 0 });
+      },
+    );
+    return () => {
+      stale = true;
+    };
+  }, [ptab, readAloud]);
 
   useEffect(() => {
     if (ptab !== "manage" || voices !== null) return;
@@ -638,7 +675,12 @@ export function GrowbotPersonaPage({
     setVoicing(voice);
     try {
       took(await api.setGrowbotPersonaVoice(p.id, voice));
-      const name = voice ? voiceLabel(voice).split(" · ")[0] : "the box's default voice";
+      const name =
+        voice === READ_ALOUD
+          ? "your read-aloud voice"
+          : voice
+            ? voiceLabel(voice).split(" · ")[0]
+            : "the box's default voice";
       say(
         p.phone
           ? `${p.name} speaks in ${name} from its next line ${onPhone(p.phone, pl)}.`
@@ -657,7 +699,11 @@ export function GrowbotPersonaPage({
     sample.current = null;
     setSampling(true);
     const line = `Hi, I'm ${p.name}. This is how I sound when I talk to you.`;
-    api.brainTts(voice || BOX_DEFAULT_VOICE, line).then(
+    const ra = voice === READ_ALOUD ? readAloud : null;
+    const said = ra
+      ? api.brainTts(ra.voice, line, undefined, ra.speed, undefined, ra)
+      : api.brainTts(voice || BOX_DEFAULT_VOICE, line);
+    said.then(
       (blob) => {
         if (closed.current) return;
         const url = URL.createObjectURL(blob);
@@ -702,8 +748,12 @@ export function GrowbotPersonaPage({
             onChange={(e) => void pickVoice(e.target.value)}
           >
             <option value="">Box default ({voiceLabel(BOX_DEFAULT_VOICE).split(" · ")[0]})</option>
+            <option value={READ_ALOUD}>
+              Same as read-aloud
+              {readAloud ? ` (${voiceLabel(readAloud.voice).split(" · ")[0]})` : ""}
+            </option>
             {/* Its saved voice stays shown when the box no longer lists it. */}
-            {current && !listed.includes(current) && (
+            {current && current !== READ_ALOUD && !listed.includes(current) && (
               <option value={current}>{voiceLabel(current)}</option>
             )}
             {listed.map((v) => (

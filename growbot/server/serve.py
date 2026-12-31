@@ -1494,6 +1494,9 @@ class GrowBot:
         # Each persona's voice, as its phone's poll and lines name it, so a turn's start can
         # warm a Qwen3 model; and when each Qwen3 model last spoke or was warmed.
         self._persona_voice: dict[str, str] = {}
+        # Read-aloud's speed, pitch and effects, for a persona that follows read-aloud: its
+        # poll carries them (`voice_fx`), and its lines to tts-stt take them.
+        self._persona_fx: dict[str, dict[str, Any]] = {}
         self._voice_used: dict[str, float] = {}
         self._warming: set[asyncio.Task[None]] = set()
         self._clone_lines: dict[str, collections.deque[float]] = {}
@@ -2381,6 +2384,8 @@ class GrowBot:
             if req.method == "GET" and state:
                 extra["da"] = 1 if await self._art(claims) else 0
                 self._keep_voice(claims.persona, got.get("voice"))
+                fx = got.get("voice_fx")
+                self._persona_fx[claims.persona] = fx if isinstance(fx, dict) else {}
             return json_response(200, {**got, **extra, "persona": claims.persona}, headers)
         if up.status in (400, 404, 409, 413):
             try:
@@ -3290,14 +3295,18 @@ class GrowBot:
             self._keep_voice(claims.persona, voice)
             if CLONE_VOICE_RE.fullmatch(voice) and not self._clone_ok(claims.persona):
                 voice = ""
+        fx = self._persona_fx.get(claims.persona, {}) if claims is not None else {}
         for key, lo, hi in (("speed", 0.5, 2.0), ("pitch", -12.0, 12.0)):
             value = body.get(key)
-            if (
-                isinstance(value, (int, float))
-                and not isinstance(value, bool)
-                and math.isfinite(value)
-            ):
+            own = fx.get(key)
+            if _finite(own):
+                # Read-aloud's speed scales the page's own (its mood); its pitch is the voice's.
+                value = value * own if key == "speed" and _finite(value) else own
+            if _finite(value):
                 params[key] = f"{max(lo, min(hi, float(value))):.3f}"
+        for key in ("chorus", "robot"):
+            if fx.get(key) is True:
+                params[key] = "1"
         started = time.monotonic()
         up, model, sent = await self._call(
             self._speak, claims, voice, params, pool=self._streams
@@ -4212,6 +4221,14 @@ def speaker_guess(tags: list[tuple[str, float]]) -> str:
     scores = dict(tags)
     best = max(TAG_SPEAKERS, key=lambda pair: scores.get(pair[0], 0.0))
     return best[1] if scores.get(best[0], 0.0) > 0.0 else ""
+
+
+def _finite(value: Any) -> bool:
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+    )
 
 
 def qwen_engine(voice: str) -> str | None:

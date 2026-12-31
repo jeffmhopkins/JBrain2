@@ -135,11 +135,13 @@ PushResult = int | Literal["moved", "newer", "gone"]
 # The faces growbot-face.js draws (migration 0264's CHECK); lantern is the default.
 Face = Literal["lantern", "ostrich", "robot", "ember", "pixel"]
 # A tts-stt voice id (migration 0442's CHECK, and the shapes the sidecar's /api/fish-tts
-# speaks): Kokoro's, a Qwen3 speaker, or one of the owner's cloned or designed voices; or ""
-# for the box's default voice.
+# speaks): Kokoro's, a Qwen3 speaker, or one of the owner's cloned or designed voices; "" for
+# the box's default voice; or READ_ALOUD, whatever read-aloud speaks in (0443).
+READ_ALOUD: Final = "read-aloud"
 VOICE_RE: Final = (
     r"^(kokoro-[a-z0-9_]{1,40}|qwen3-(npu-)?[a-z_]{1,40}"
-    r"|qwen3-(npu-)?clone-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?$"
+    r"|qwen3-(npu-)?clone-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+    r"|read-aloud)?$"
 )
 Away = Literal["moved", "gone"]
 # How a restore, reset or import treats the memories: keep them, clear them, or put back the

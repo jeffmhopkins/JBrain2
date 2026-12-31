@@ -754,6 +754,7 @@ async def test_routes_open_hand_over_and_who_wears_fish(maker: async_sessionmake
         "memories": 0,
         "face": "lantern",
         "voice": "",
+        "voice_fx": {},
         "prefs": 0,
         "explore": True,
         "brain": False,
@@ -1186,3 +1187,81 @@ async def test_a_persona_speaks_in_qwen3_or_the_owners_own_voice(
     assert c.post("/internal/growbot/tts/clone", json=line).status_code == 503
     assert await clones.delete(OWNER, mine.id)
     assert c.post("/internal/growbot/tts/clone", json=line).status_code == 404
+
+
+class _ReadAloud:
+    """The settings store's read-aloud fields, as Settings → Voice left them."""
+
+    def __init__(self, voice: str, pitch: float = 0.0, speed: float = 1.0) -> None:
+        self.voice, self.pitch, self.speed = voice, pitch, speed
+
+    async def brain_answer_voice(self, ctx: SessionContext) -> str:
+        return self.voice
+
+    async def brain_answer_speed(self, ctx: SessionContext) -> float:
+        return self.speed
+
+    async def brain_answer_pitch(self, ctx: SessionContext) -> float:
+        return self.pitch
+
+    async def brain_answer_chorus(self, ctx: SessionContext) -> bool:
+        return False
+
+    async def brain_answer_robot(self, ctx: SessionContext) -> bool:
+        return True
+
+
+async def test_a_persona_can_follow_the_read_aloud_voice(
+    maker: async_sessionmaker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Migration 0443: 'read-aloud' is whatever read-aloud speaks in, read on every ask, so a
+    change in Settings is the creature's next line; its pitch and effects come along."""
+    _, sprout, _ = await _world(maker)
+    clones = vc.VoiceCloneRepo(maker)
+    mine = await clones.add(OWNER, "Me", "the words I read", _clip_wav(), 3.0)
+    gpu = vc.clone_ids(mine.id)[0]
+    rendered: list[dict[str, Any]] = []
+
+    async def fake_render(base: str, words: str, reference: Any, **kw: Any) -> httpx.Response:
+        rendered.append(kw)
+        return httpx.Response(200, content=b"RIFFline")
+
+    monkeypatch.setattr(vc, "render_clone", fake_render)
+    c = _client(maker)
+    c.app.state.session_maker = maker  # type: ignore[attr-defined]
+    c.app.state.brain_tts_base_url = "http://tts.test"  # type: ignore[attr-defined]
+    store = _ReadAloud("kokoro-bm_lewis", pitch=-2.0)
+    c.app.state.settings_store = store  # type: ignore[attr-defined]
+    who = {"persona": sprout, "phone": PHONE_A}
+
+    assert c.patch(f"/api/growbot/personas/{sprout}", json={"voice": "read-aloud"}).is_success
+    assert c.get(f"/api/growbot/personas/{sprout}").json()["voice"] == "read-aloud"
+    state = c.post("/internal/growbot/soul/state", json=who).json()
+    assert state["voice"] == "kokoro-bm_lewis"
+    assert state["voice_fx"] == {"pitch": -2.0, "robot": True}
+    pulled = c.post("/internal/growbot/soul/pull", json=who).json()
+    assert (pulled["voice"], pulled["voice_fx"]) == (state["voice"], state["voice_fx"])
+
+    # Settings changes the voice; the next poll carries it, with no write to the persona.
+    store.voice, store.pitch = gpu, 0.0
+    state = c.post("/internal/growbot/soul/state", json=who).json()
+    assert state["voice"] == gpu and state["voice_fx"] == {"robot": True}
+    line = {**who, "voice": gpu, "text": "Hi.", "lead": 80}
+    assert c.post("/internal/growbot/tts/clone", json=line).status_code == 200
+    assert rendered[-1]["params"] == {"lead": "80", "robot": "1"}
+
+    # A store that can't be read is the box's default voice.
+    del c.app.state.settings_store  # type: ignore[attr-defined]
+    state = c.post("/internal/growbot/soul/state", json=who).json()
+    assert state["voice"] == "" and state["voice_fx"] == {}
+    assert c.post("/internal/growbot/tts/clone", json=line).status_code == 404
+
+    # The debug token sets a persona's voice as the picker does (CLAUDE.md #10).
+    put = c.put(f"/api/debug/growbot/personas/{sprout}/voice", json={"voice": "qwen3-ryan"})
+    assert put.json() == {"voice": "qwen3-ryan"}
+    assert c.get(f"/api/growbot/personas/{sprout}").json()["voice"] == "qwen3-ryan"
+    bad = c.put(f"/api/debug/growbot/personas/{sprout}/voice", json={"voice": "read aloud"})
+    assert bad.status_code == 422
+    gone = "0b7c2f4e-1a2b-4c3d-8e9f-0a1b2c3d4e5f"
+    nobody = c.put(f"/api/debug/growbot/personas/{gone}/voice", json={"voice": ""})
+    assert nobody.status_code == 404
