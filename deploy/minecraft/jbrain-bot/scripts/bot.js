@@ -1580,6 +1580,10 @@ const placeTask = (q, b) => {
       // bot that died 200 blocks from home walked back at night and died twice more.
       let spawn;
       if (R.isBed(placed)) {
+        // A bed it placed is the home a run takes: the last run's is forgotten, which is
+        // how a home moves on purpose (a fresh run keeps it otherwise).
+        const st = loadRoutine();
+        if (st.home) world.setDynamicProperty(ROUTINE, JSON.stringify({ ...st, home: null }));
         try {
           const at = b.location;
           b.setSpawnPoint({ x: Math.floor(at.x), y: Math.floor(at.y), z: Math.floor(at.z), dimension: b.dimension });
@@ -2505,7 +2509,10 @@ const ops = {
       world.setDynamicProperty(ROUTINE, JSON.stringify(st));
       return reply(q.id, "done", { step: { verb: "spawn", args: { at: st.last_at }, why: "the pack reloaded" } });
     }
-    const st = q.fresh ? Routine.freshState() : loadRoutine();
+    // A fresh run forgets all but its home: a bed blown up since the last run left an
+    // older one far off as the record's newest, and trial 11 (2026-12-31) walked 300
+    // blocks to it at night.
+    const st = q.fresh ? { ...Routine.freshState(), home: loadRoutine().home ?? null } : loadRoutine();
     st.last_at = { x: Math.floor(b.location.x) + 0.5, y: Math.floor(b.location.y + 0.01), z: Math.floor(b.location.z) + 0.5 };
     const p = st.pending;
     if (p) {

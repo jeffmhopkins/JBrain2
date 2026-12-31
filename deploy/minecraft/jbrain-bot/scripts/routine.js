@@ -368,6 +368,9 @@ export const decide = (obs, st, windingDown = false) => {
     if (now === "night") return st.hole_next ? step("hole_up") : step("sleep");
     return step("wait", {}, { why: "home for the night; waiting for it to fall" });
   }
+  // A home not yet walled is gone back to first: trial 11 (2026-12-31) started out at a
+  // fight by the bed, went straight to mine, and died three times before building it.
+  if (!walled && !atHome && chests && st.wall_refused !== home.join(",") && !st.wall_tried) return { ...goHome, ...wall };
   if (atHome && st.wall_refused !== home.join(",") && !st.wall_tried) {
     // The wall before the armor: a home three zombies can't reach the bed of. Sent each
     // morning once it stands, as a repair: a creeper's hole or its own dig is filled.
