@@ -151,6 +151,7 @@ _TASK_LABELS: dict[str, str] = {
     "music.lyrics": "checking a song's lyrics",
     "door.reply": "answering the door",
     "keyboard.rewrite": "rewriting text on the phone keyboard",
+    "voice.describe": "describing a voice",
     "agent.script_repair": "fixing a word in the wrong language",
     "pet.turn": "pet answering",
     "pet.thought": "pet daydreaming",

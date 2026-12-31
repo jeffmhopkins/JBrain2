@@ -9437,6 +9437,13 @@ export const api = {
     return (await response.json()) as { audio: string; seconds: number; transcript: string };
   },
 
+  /** A description for the voice designer, written by the box's model: grown from `idea`, or a
+   *  random voice when it is empty. Nothing is kept. */
+  async describeVoice(idea = ""): Promise<string> {
+    const response = await request("/api/brain/voice-clones/describe", jsonInit("POST", { idea }));
+    return ((await response.json()) as { description: string }).description;
+  },
+
   async updateVoiceClone(
     id: string,
     patch: { name?: string; transcript?: string },

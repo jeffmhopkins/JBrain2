@@ -85,6 +85,7 @@ interface AddProps {
   /** Whether Describe is offered: the box has the voice designer. */
   canDescribe?: boolean;
   design?: typeof api.designVoice;
+  describe?: typeof api.describeVoice;
   onClose: () => void;
   onSaved: (c: VoiceClone) => void;
 }
@@ -95,12 +96,14 @@ export function AddVoiceSheet({
   readFile = clipFromFile,
   canDescribe = designReady(),
   design = api.designVoice,
+  describe = api.describeVoice,
   onClose,
   onSaved,
 }: AddProps) {
   const [mode, setMode] = useState<AddMode>("rec");
   const [description, setDescription] = useState("");
   const [designing, setDesigning] = useState(false);
+  const [writing, setWriting] = useState<"random" | "expand" | null>(null);
   const [sample, setSample] = useState<string | null>(null);
   const [on, setOn] = useState(false);
   const [elapsed, setElapsed] = useState(0);
@@ -183,6 +186,20 @@ export function AddVoiceSheet({
       if (mounted.current) setError(`The box couldn't make that voice: ${message(e)}`);
     } finally {
       if (mounted.current) setDesigning(false);
+    }
+  }
+
+  /** Surprise me (no idea) or Expand (the words in the box), written by the box's model. */
+  async function write(kind: "random" | "expand") {
+    setError("");
+    setWriting(kind);
+    try {
+      const text = await describe(kind === "expand" ? description.trim() : "");
+      if (mounted.current) setDescription(text);
+    } catch (e) {
+      if (mounted.current) setError(`The box couldn't write one: ${message(e)}`);
+    } finally {
+      if (mounted.current) setWriting(null);
     }
   }
 
@@ -371,18 +388,37 @@ export function AddVoiceSheet({
               maxLength={500}
               value={description}
               placeholder={DESIGN_HINT}
-              disabled={designing || busy}
+              disabled={designing || busy || writing !== null}
               onChange={(e) => setDescription(e.target.value)}
             />
           </label>
+          <div className="settings-actions">
+            <button
+              type="button"
+              className="seg"
+              disabled={designing || busy || writing !== null}
+              onClick={() => void write("random")}
+            >
+              {writing === "random" ? "Thinking…" : "Surprise me"}
+            </button>
+            <button
+              type="button"
+              className="seg"
+              disabled={designing || busy || writing !== null || description.trim() === ""}
+              onClick={() => void write("expand")}
+            >
+              {writing === "expand" ? "Expanding…" : "Expand"}
+            </button>
+          </div>
           <p className="settings-meta">
-            Age, pitch, pace, accent, mood. Each sample is a new voice: keep the one you like.
+            Age, pitch, pace, accent, mood. Surprise me writes one; Expand fills out a few words.
+            Each sample is a new voice: keep the one you like.
           </p>
           <div className="settings-actions">
             <button
               type="button"
               className="seg"
-              disabled={designing || busy || description.trim() === ""}
+              disabled={designing || busy || writing !== null || description.trim() === ""}
               onClick={() => void makeSample()}
             >
               {designing ? "Making a sample…" : take ? "Try again" : "Make a sample"}

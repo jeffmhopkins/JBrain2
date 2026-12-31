@@ -34,6 +34,7 @@ EXPECTED_TASKS = {
     "browse.step",
     "door.reply",
     "keyboard.rewrite",
+    "voice.describe",
     "agent.tool_review",
     "intake.materialize",
     "wiki.rewrite",
