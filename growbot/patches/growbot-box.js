@@ -204,6 +204,7 @@
     // The page's own route check: a fleet kill, a frozen context, a hidden page or an error
     // keeps the whole-clip path; "" is an iPhone the Web Audio route (arm 1) suits; any other
     // reason (a desk or an Android phone) plays straight to the context.
+    if (!window.FISH_WA) return false; // a kept ?fishwa=0 (the kill) sends every line to fishAud
     var why = typeof window._fishWaWhy === "function" ? window._fishWaWhy() : "x";
     if (why === "cfg" || why === "frz" || why === "hid" || why === "err") return false;
     var arm = why === "" && window.FISH_WA === 1 && typeof window._fishWaOut === "function" ? 1 : 0;
@@ -220,7 +221,8 @@
       clearTimeout(ln.wd);
       srcs.forEach(function (s) { try { s.onended = null; s.stop(); } catch (e) {} });
       if (abort) { try { abort.abort(); } catch (e) {} }
-      if (reader) { try { reader.cancel(); } catch (e) {} }
+      // An aborted stream's cancel rejects; unhandled, the page would log it as an error.
+      if (reader) { try { var c = reader.cancel(); if (c && c.catch) c.catch(function () {}); } catch (e) {} }
       try { if (g) g.disconnect(); } catch (e) {}
       if (window._fishWaLn === ln) window._fishWaLn = null;
       ln.st = 2;
@@ -246,12 +248,20 @@
       clearTimeout(stall);
       if (hdr) take(true);
       if (!srcs.length) { if (heard) finished(); else fail(); return; }
+      // Its last frame already played (a render near real time): the line is over now.
+      if (next <= ac.currentTime) { finished(); return; }
       clearTimeout(ln.wd);
       ln.wd = setTimeout(finished, Math.max(0, next - ac.currentTime) * 1000 + END_SLACK_MS);
     }
     function fail() {
-      if (ended || stale()) return;
-      if (heard) { close(); return; }
+      if (ended || done || stale()) return;
+      if (heard) {
+        // What came plays out, and nothing that comes later is scheduled past the line's end.
+        if (reader) { try { var c = reader.cancel(); if (c && c.catch) c.catch(function () {}); } catch (e) {} }
+        reader = null;
+        close();
+        return;
+      }
       stopAll();
       h.fallback();
     }
@@ -271,6 +281,8 @@
     }
     function levels(samples, at) {
       var env = stand.env, from = Math.round((at - stand.when) / STEP), n = Math.max(1, Math.round(hdr.rate * STEP));
+      // A flush ends mid-level; trimming to where this frame starts keeps the mouth on time.
+      if (env.length > from) env.length = from;
       while (env.length < from) env.push(0);
       for (var i = 0; i < samples.length; i += n) {
         var sum = 0, end = Math.min(samples.length, i + n);
@@ -329,10 +341,11 @@
       return ready;
     }
     function pump() {
+      if (!reader || done) return;
       clearTimeout(stall);
       stall = setTimeout(fail, heard ? STALL_MS : FIRST_WAIT_MS);
       reader.read().then(function (r) {
-        if (ended || stale()) return;
+        if (ended || done || stale()) return;
         if (r.done) {
           if (!hdr) { fail(); return; }
           ready.then(close, fail);
@@ -341,7 +354,7 @@
         var go = more(r.value);
         if (!go) return;
         go.then(function () {
-          if (ended || stale()) return;
+          if (ended || done || stale()) return;
           if (hdr) take(false);
           if (!ended) pump();
         }, fail);

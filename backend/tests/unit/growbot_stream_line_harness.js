@@ -39,7 +39,7 @@ const ac = {
   },
 };
 const store = { gb_vstream: scenario === "off" ? "0" : "1" };
-global.window = { actx: ac, FISH_WA: 0, FISH_WA_GAIN: 1, _fishWaLn: null };
+global.window = { actx: ac, FISH_WA: 2, FISH_WA_GAIN: 1, _fishWaLn: null };
 if (scenario === "frz") window._fishWaWhy = () => "frz";
 if (scenario === "arm1") {
   // An iPhone: the page routes Web Audio through its element, which must be playing first.
@@ -62,8 +62,15 @@ function wav(samples, rate) {
   return new Uint8Array(b);
 }
 let sent = null;
-const whole = wav(24000, 24000); // one second
-const parts = [whole.slice(0, 30), whole.slice(30, 9000), whole.slice(9000)];
+let endAt = null;
+// One second; "late" is three whole frames (0.12 s and two of 0.3 s), so all of it is
+// scheduled before its end arrives.
+const whole = scenario === "late" ? wav(17280, 24000) : wav(24000, 24000);
+// "late": a render near real time, in odd-sized pieces, whose end comes after its last frame.
+const parts = scenario === "late"
+  ? [whole.slice(0, 30), whole.slice(30, 6000), whole.slice(6000, 20011), whole.slice(20011)]
+  : [whole.slice(0, 30), whole.slice(30, 9000), whole.slice(9000)];
+process.on("unhandledRejection", () => log.push("unhandled"));
 global.fetch = (url, opts) => {
   sent = { url, body: JSON.parse(opts.body), key: opts.headers["x-fish-key"] };
   if (scenario === "down") return Promise.resolve({ status: 503, body: null });
@@ -74,9 +81,14 @@ global.fetch = (url, opts) => {
       if (scenario === "cut" && i === 2) return Promise.reject(new Error("reset"));
       if (scenario === "stale" && i === 2) mine = false;
       if (i < parts.length) return Promise.resolve({ done: false, value: parts[i++] });
+      if (scenario === "late") {
+        // The end arrives once every frame has played and said so.
+        for (const s of sources.slice()) { runTimers(s.at * 1000 + s.buffer.duration * 1000); if (!s.stopped && s.onended) s.onended(); }
+        endAt = now;
+      }
       return Promise.resolve({ done: true });
     },
-    cancel() { log.push("cancel"); },
+    cancel() { log.push("cancel"); return Promise.reject(new Error("AbortError")); },
   };
   return Promise.resolve({ status: 200, body: { getReader: () => reader } });
 };
@@ -85,10 +97,11 @@ eval(code);
 
 let mine = true;
 let seen = null;
+let doneAt = null;
 const h = {
   mine: () => mine,
   started: () => { log.push("started"); seen = window._fishWaLn; },
-  done: () => log.push("done"),
+  done: () => { log.push("done"); doneAt = now; },
   fallback: () => log.push("fallback"),
 };
 const voice = scenario === "kokoro" ? "kokoro-bm_lewis" : "qwen3-ryan";
@@ -115,5 +128,7 @@ const took = window.__gbStreamLine({ text: "Hi.", voice, stream: 1 }, "box", h);
     when: seen && seen.src ? Math.round(seen.src.when * 1000) : null,
     env: seen && seen.src && seen.src.env ? seen.src.env.length : null,
     tail: typeof window._fishWaTail === "number",
+    doneAt: doneAt, endAt: endAt,
+    envMs: seen && seen.src && seen.src.env ? seen.src.env.length * 20 : null,
   }));
 })();

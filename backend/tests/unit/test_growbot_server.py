@@ -2254,7 +2254,54 @@ def test_a_streamed_first_line_is_relayed_as_tts_stt_renders_it(run: _Running) -
     assert query["stream"] == ["1"] and query["voice"] == ["qwen3-ryan"]
     (row,) = _logged("tts")
     assert row["ok"] and row["detail"] == {"voice": "qwen3-ryan", "streamed": True}
-    assert row["timings"]["first_ms"] >= 0
+    assert row["timings"]["head_ms"] >= 0
+    assert "qwen3-tts" in run.app._voice_used
+
+
+def test_a_streamed_line_kokoro_spoke_for_leaves_the_qwen_voice_cold(run: _Running) -> None:
+    run.app._voice_used = {}
+    _Fake.tts_timing = "engine=kokoro fallback=qwen3-ryan"
+    say = json.dumps({"text": "Hi.", "voice": "qwen3-ryan", "stream": 1}).encode()
+    assert run.request("POST", "/api/fish-tts", say).status == 200
+    (row,) = _logged("tts")
+    assert row["detail"]["fallback"] == "qwen3-ryan"
+    assert run.app._voice_used == {}
+
+
+def test_a_relayed_render_never_runs_far_ahead_of_its_reader(gb: types.ModuleType) -> None:
+    """A phone that stops reading (or a response never read) holds the render back in the
+    pool thread, which gives up after its read timeout, rather than buffering it all."""
+    import asyncio
+    import io
+    from concurrent.futures import ThreadPoolExecutor
+
+    reads = 0
+
+    class _Resp(io.BytesIO):
+        status = 200
+        headers = {"X-TTS-Timing": "engine=qwen3"}
+
+        def read1(self, n: int = -1) -> bytes:
+            nonlocal reads
+            reads += 1
+            return b"x" * 10
+
+    async def go() -> tuple[int, str]:
+        pool = ThreadPoolExecutor(1)
+        status, timing, audio = await gb.relay_audio(
+            "http://tts/x", None, {}, executor=pool, read_timeout=0.2
+        )
+        assert audio is not None
+        pool.shutdown(wait=True)  # returns once the thread has given up
+        return status, timing
+
+    real = gb._OPENER
+    gb._OPENER = types.SimpleNamespace(open=lambda req, timeout: _Resp())
+    try:
+        assert asyncio.run(go()) == (200, "engine=qwen3")
+    finally:
+        gb._OPENER = real
+    assert reads == gb.RELAY_CHUNKS_AHEAD + 1
 
 
 def test_a_streamed_line_in_the_owners_voice_streams_from_the_api(run: _Running) -> None:

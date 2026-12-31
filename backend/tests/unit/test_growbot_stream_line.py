@@ -103,3 +103,20 @@ def test_an_iphone_waits_for_the_element_route_before_the_first_frame() -> None:
 def test_a_frozen_context_keeps_the_whole_clip() -> None:
     got = _run("frz")
     assert got["took"] is False and got["sent"] is None
+
+
+def test_an_end_that_comes_after_the_last_frame_ends_the_line_at_once() -> None:
+    """A render near real time: its last frame has played when the stream says it is over,
+    and the next sentence must not wait on the watchdog's slack."""
+    got = _run("late")
+    assert got["doneAt"] == got["endAt"]
+
+
+@pytest.mark.parametrize("scenario", ["play", "late", "stop", "cut", "stale", "down"])
+def test_an_aborted_stream_never_leaves_an_unhandled_rejection(scenario: str) -> None:
+    assert "unhandled" not in _run(scenario)["log"]
+
+
+def test_the_mouths_levels_cover_the_line_frame_for_frame() -> None:
+    got = _run("late")
+    assert got["envMs"] == got["starts"][-1] + got["durs"][-1] - got["when"]

@@ -187,6 +187,9 @@ VOICE_WARM_TEXT = "Hm."
 VOICE_SHORT_TIMEOUT_S = 15.0
 # A streamed line's wait for its next frame: tts-stt's own Qwen3 budget.
 VOICE_STREAM_TIMEOUT_S = 20.0
+# How far a streamed line's render may run ahead of the phone reading it, in 64 KB reads:
+# about 10 s of 24 kHz audio.
+RELAY_CHUNKS_AHEAD = 8
 # The owner's own voice says whatever the phone holding the persona sends (the trust is the
 # phone's signed session, which only the owner's ticket mints). A reply or a book read aloud is
 # paced by playback, well under this many lines a minute; past it a line is the default voice,
@@ -3359,9 +3362,10 @@ class GrowBot:
         params: dict[str, str],
         text: str,
     ) -> Response:
-        """One line relayed as tts-stt renders it. Any failure before the first frame is a 503
-        and the page asks again the whole-clip way, which has its own fallbacks; a stream cut
-        after it is the line ending early, as a dropped clip would."""
+        """One line relayed as tts-stt renders it. A refused render is a 503, and so is a 200
+        that is not audio once the page reads its header: either way the page asks again the
+        whole-clip way, which has its own fallbacks. A stream cut after its first sound is the
+        line ending early, as a dropped clip would."""
         engine = qwen_engine(voice)
         clone = CLONE_VOICE_RE.fullmatch(voice) is not None
         if clone and (claims is None or not claims.persona):
@@ -3383,24 +3387,28 @@ class GrowBot:
             url = self.config.tts_url + "/tts?" + urllib.parse.urlencode(sent)
             data, headers = None, {}
         started = time.monotonic()
-        status, audio = await relay_audio(
+        status, timing, audio = await relay_audio(
             url, data, headers, executor=self._streams, read_timeout=VOICE_STREAM_TIMEOUT_S
         )
-        first = round((time.monotonic() - started) * 1000)
-        if audio is not None and engine is not None:
+        head = round((time.monotonic() - started) * 1000)
+        # As the whole-clip path does: a render tts-stt gave to its fallback voice leaves the
+        # Qwen3 model cold, so the next reply still warms it.
+        fell = dict(kv.split("=", 1) for kv in timing.split() if "=" in kv).get("fallback", "")
+        if audio is not None and engine is not None and not fell:
             self._voice_used[engine] = time.monotonic()
         self.log_call(
             {
                 "kind": "tts",
                 "ok": audio is not None,
-                "total_ms": first,
+                "total_ms": head,
                 "model": "qwen3-clone" if clone else "qwen3",
                 "error": "" if audio is not None else f"tts HTTP {status} (streamed)",
                 "text": text,
-                "detail": {"voice": voice, "streamed": True},
+                "detail": {"voice": voice, "streamed": True}
+                | ({"fallback": fell[:60]} if fell else {}),
                 # The whole line's time isn't known when the phone starts hearing it: this
-                # row's time is to its first frame.
-                "timings": {"upstream_ms": first, "first_ms": first},
+                # row's time is to the render's answer, which tts-stt sends with its first frame.
+                "timings": {"upstream_ms": head, "head_ms": head},
                 **self._who(req),
             }
         )
@@ -3974,13 +3982,15 @@ async def relay_audio(
     *,
     executor: Executor,
     read_timeout: float,
-) -> tuple[int, AsyncGenerator[bytes, None] | None]:
+) -> tuple[int, str, AsyncGenerator[bytes, None] | None]:
     """GET (or POST `body`) a render and hand back its status and, for a 200, the audio as it
     arrives: a Qwen3 voice's frames reach the phone while tts-stt is still writing the rest. The
-    blocking read runs on a pool thread that stops when the phone goes away."""
+    blocking read runs on a pool thread that stops when the phone goes away. The render's
+    X-TTS-Timing line comes back too, as the head says which engine spoke."""
     loop = asyncio.get_running_loop()
     queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
     stop = threading.Event()
+    room = threading.Semaphore(RELAY_CHUNKS_AHEAD)
 
     def put(item: tuple[str, Any]) -> None:
         try:
@@ -3995,17 +4005,21 @@ async def relay_audio(
         try:
             resp = _OPENER.open(req, timeout=read_timeout)
         except urllib.error.HTTPError as exc:
-            put(("head", exc.code))
+            put(("head", (exc.code, "")))
             return
         except (OSError, ValueError):
-            put(("head", 503))
+            put(("head", (503, "")))
             return
         with resp:
-            put(("head", resp.status))
+            put(("head", (resp.status, resp.headers.get("X-TTS-Timing", ""))))
             try:
                 while not stop.is_set():
                     chunk = resp.read1(65536)
                     if not chunk:
+                        break
+                    # A phone reading slowly, or a response never read at all, holds the
+                    # render back here rather than in memory, and gives the thread back.
+                    if not room.acquire(timeout=read_timeout):
                         break
                     put(("data", chunk))
             except (OSError, ValueError):
@@ -4014,13 +4028,13 @@ async def relay_audio(
 
     executor.submit(work)
     try:
-        _, status = await queue.get()
+        _, (status, timing) = await queue.get()
     except BaseException:
         # The phone went away before the head came: the thread stops at its first read.
         stop.set()
         raise
     if status != 200:
-        return status, None
+        return status, timing, None
 
     async def chunks() -> AsyncGenerator[bytes, None]:
         try:
@@ -4028,11 +4042,12 @@ async def relay_audio(
                 kind, value = await queue.get()
                 if kind == "end":
                     return
+                room.release()
                 yield value
         finally:
             stop.set()
 
-    return status, chunks()
+    return status, timing, chunks()
 
 
 async def stream_upstream(
