@@ -174,10 +174,11 @@ VOICES: tuple[str, ...] = tuple(
         "bf_isabella", "bf_alice", "bf_lily", "bm_george", "bm_fable", "bm_daniel", "bm_lewis",
     )
 )  # fmt: skip
-# Qwen3's speakers ("qwen3-ryan", on the NPU "qwen3-npu-ryan") and the owner's cloned or
-# designed voices ("qwen3-clone-<uuid>"): a puppet's mouth follows Rhubarb, which reads any
-# voice's audio (owner, 2026-12-31: "Puppet voices need to be able to use the Qwen voices"). The
-# speech service speaks an unknown Qwen3 speaker in Kokoro's default voice, never silence.
+# Qwen3's speakers ("qwen3-ryan"; "qwen3-npu-ryan" saved while the NPU was offered) and the
+# owner's cloned or designed voices ("qwen3-clone-<uuid>"): a puppet's mouth follows Rhubarb,
+# which reads any voice's audio (owner, 2026-12-31: "Puppet voices need to be able to use the
+# Qwen voices"). The speech service speaks an unknown Qwen3 speaker in Kokoro's default voice,
+# never silence.
 QWEN_VOICE = re.compile(
     r"^qwen3-(npu-)?([a-z_]{1,40}|clone-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$"
 )

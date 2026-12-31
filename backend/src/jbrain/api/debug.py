@@ -5079,8 +5079,8 @@ async def gpu(request: Request, _p: DebugDep) -> dict[str, object]:
         for c in check_host_settings()
         if c.key == "kernel" or c.key.startswith("gpu.") or c.key == "ttm.pages_limit"
     ]
-    # Not one of Ops' host checks: the NPU serves only the opt-in NPU voices, and a red row for
-    # a feature nobody turned on would teach the owner to ignore that screen.
+    # Not one of Ops' host checks: nothing uses the NPU since its voices were dropped (owner,
+    # 2026-12-31), and a red row for a feature nobody uses would teach the owner to ignore Ops.
     npu = check_npu()
     if npu is not None:
         rows.append(asdict(npu))

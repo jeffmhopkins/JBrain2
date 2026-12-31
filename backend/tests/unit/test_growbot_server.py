@@ -2340,9 +2340,10 @@ def test_kokoro_is_never_streamed(run: _Running) -> None:
 
 def test_qwen_engine_names_each_voices_model(gb: types.ModuleType) -> None:
     assert gb.qwen_engine("qwen3-ryan") == "qwen3-tts"
-    assert gb.qwen_engine("qwen3-npu-ryan") == "qwen3-tts-npu"
+    # Saved while the NPU was offered: tts-stt speaks it on the GPU, so it warms the GPU's model.
+    assert gb.qwen_engine("qwen3-npu-ryan") == "qwen3-tts"
     assert gb.qwen_engine(_CLONE) == "qwen3-tts-base"
-    assert gb.qwen_engine(_CLONE.replace("qwen3-", "qwen3-npu-")) == "qwen3-tts-base-npu"
+    assert gb.qwen_engine(_CLONE.replace("qwen3-", "qwen3-npu-")) == "qwen3-tts-base"
     for other in ("", "kokoro-af_heart", "qwen3-Ryan", "qwen3-clone-x", "qwen3-ryan\n"):
         assert gb.qwen_engine(other) is None
 

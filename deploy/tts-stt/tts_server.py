@@ -260,8 +260,8 @@ def tts_voices() -> list[str]:
 # (deploy/gufo-tts), installed from Settings → Models. Voice ids are "qwen3-<speaker>", on the GPU.
 # A "qwen3-npu-<speaker>" id was the XDNA NPU's while it was offered; the NPU needs the IOMMU on,
 # which slows the chat model, so the owner dropped it (2026-12-31). Such an id, saved by a puppet, a
-# persona or read-aloud, is spoken on the GPU, never on the NPU. Our text cleanup runs first, as for Kokoro; KOKORO_LEXICON's
-# phonemes do not apply, since Qwen3-TTS takes text. A failed render speaks with Kokoro's default
+# persona or read-aloud, is spoken on the GPU, never on the NPU. Our text cleanup runs first, as
+# for Kokoro; KOKORO_LEXICON's phonemes do not apply, since Qwen3-TTS takes text. A failed render speaks with Kokoro's default
 # voice instead, so trying Qwen3 never leaves read-aloud silent.
 QWEN_TTS_URL = os.environ.get("BRAIN_QWEN_TTS_URL", "").strip().rstrip("/")
 QWEN_ID_PREFIX = "qwen3-"

@@ -22,8 +22,8 @@ installed() {
 if installed Qwen3-TTS-12Hz-1.7B-CustomVoice || installed Qwen3-TTS-12Hz-1.7B-Base; then
   say "Qwen3-TTS is installed: building and starting the speech service"
   # The music service's recipe on its own Gufo runtime (docker-compose.yml); later builds are cached.
-  # /dev/accel is bound for the NPU voices; on a box without the NPU driver Docker makes the
-  # empty directory, and only those voices fail.
+  # /dev/accel is bound for the NPU entries, which nothing calls since the NPU voices were
+  # dropped; on a box without the NPU driver Docker makes the empty directory.
   timeout 3600 docker compose --profile gufo-tts build gufo-tts
   timeout 300 docker compose --profile gufo-tts up -d gufo-tts
   say "service up"

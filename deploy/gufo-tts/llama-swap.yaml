@@ -1,6 +1,7 @@
 # Qwen3-TTS on Gufo's speech server, read-aloud's opt-in engine beside Kokoro (tts-stt calls it).
 # Each read-aloud model has two entries: the GPU, and `--npu` (the XDNA NPU and four CPU threads,
-# the GPU left to the LLM). CustomVoice speaks as one of nine named speakers; Base speaks in a
+# the GPU left to the LLM). Nothing calls the NPU entries now: the NPU voices were dropped (owner,
+# 2026-12-31) to keep the IOMMU off for prompt speed, and tts-stt speaks a saved one on the GPU. CustomVoice speaks as one of nine named speakers; Base speaks in a
 # voice cloned from the recording each request carries (app.voice_clones); VoiceDesign makes that
 # recording from a description. An entry whose weights are not
 # installed fails to load, and tts-stt speaks with Kokoro instead. llama-swap runs one at a time, so a voice on the other

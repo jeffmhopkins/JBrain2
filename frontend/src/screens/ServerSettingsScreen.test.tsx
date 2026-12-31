@@ -836,6 +836,7 @@ describe("ServerSettingsScreen read-aloud voice", () => {
     await waitFor(() =>
       expect(within(select).getByRole("option", { name: "Dad" })).toBeInTheDocument(),
     );
+    expect(select.value).toBe("qwen3-ryan");
     expect(screen.getByText("Your voices")).toBeInTheDocument();
     fireEvent.change(select, { target: { value: `qwen3-clone-${id}` } });
     await waitFor(() => expect(puts).toContainEqual({ brain_answer_voice: `qwen3-clone-${id}` }));

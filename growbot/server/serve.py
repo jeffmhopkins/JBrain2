@@ -338,7 +338,8 @@ UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 PHONE_RE = re.compile(r"[A-Za-z0-9_-]{16,43}")
 PWA_HOST_RE = re.compile(r"[a-z0-9-]+(\.[a-z0-9-]+)*")
 KOKORO_VOICE_RE = re.compile(r"kokoro-[a-z0-9_]{1,40}")
-# A Qwen3-TTS speaker ("qwen3-ryan", or "qwen3-npu-ryan" on the NPU), which tts-stt's `/tts`
+# A Qwen3-TTS speaker ("qwen3-ryan", or "qwen3-npu-ryan" saved while the NPU was offered, now
+# spoken on the GPU), which tts-stt's `/tts`
 # speaks, and one of the owner's cloned or designed voices, which only the api can (it holds
 # the recording): migration 0442's shapes.
 QWEN_VOICE_RE = re.compile(r"qwen3-(npu-)?[a-z_]{1,40}")
@@ -4384,11 +4385,12 @@ def _finite(value: Any) -> bool:
 
 def qwen_engine(voice: str) -> str | None:
     """The Qwen3-TTS model a voice speaks on (llama-swap's entry, gufo-tts/llama-swap.yaml),
-    None for a voice that isn't Qwen3's."""
+    None for a voice that isn't Qwen3's. A `qwen3-npu-` id was saved while the NPU was offered;
+    tts-stt speaks it on the GPU, so it warms the GPU's model like its twin."""
     if CLONE_VOICE_RE.fullmatch(voice):
-        return "qwen3-tts-base-npu" if voice.startswith("qwen3-npu-") else "qwen3-tts-base"
+        return "qwen3-tts-base"
     if QWEN_VOICE_RE.fullmatch(voice):
-        return "qwen3-tts-npu" if voice.startswith("qwen3-npu-") else "qwen3-tts"
+        return "qwen3-tts"
     return None
 
 

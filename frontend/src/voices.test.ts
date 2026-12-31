@@ -26,7 +26,7 @@ describe("cloned voices", () => {
     expect(isCloneVoice("qwen3-ryan")).toBe(false);
     expect(isQwenVoice(`qwen3-clone-${id}`)).toBe(true);
     expect(voiceLabel(`qwen3-clone-${id}`)).toBe("Your voice");
-    // The box names only the GPU id now; a clone saved on the NPU takes the same name.
+    // Named by its GPU id alone, a clone saved on the NPU still takes the same name.
     rememberVoiceNames({ [`qwen3-clone-${id}`]: "Dad" });
     expect(voiceLabel(`qwen3-npu-clone-${id}`)).toBe("Dad");
   });
