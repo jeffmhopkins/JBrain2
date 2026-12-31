@@ -1,6 +1,6 @@
 ---
 name: canvas
-version: 18
+version: 19
 permission: web
 cost_class: standard
 # A call with `show: true` posts a card, so every canvas call counts as mutating for the
@@ -112,6 +112,10 @@ params:
     caption:
       type: string
       description: A short caption for the card when you show it, e.g. "Three plans compared".
+    widget:
+      type: string
+      description: >-
+        The name of a widget in this chat this figure is the big view of (a bigger map, a week's chart from its values). When shown, the widget's card opens it.
     look:
       type: string
       description: >-
@@ -177,6 +181,10 @@ show is a new card. A card with no height can show as it is written; if you can 
 a placed figure shows on its own call (`canvas_id`, `show: true`, no ops) after you checked
 it. Show again only for a real fault you fixed and checked. Never paste a link or read the
 figure back; say in a sentence what it shows.
+
+**A widget's big view.** A figure drawn from a widget's values (a bigger map, a week's chart)
+names it with `widget`, and once shown, the widget's card opens it. Show it again with the same
+`widget` when its values move on; the newest shown is the one the card opens.
 
 **Not for painting**: changing what a photo shows is `generate_image` / `edit_image`;
 reading an image is `ocr` or `view_images`.

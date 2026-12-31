@@ -247,6 +247,7 @@ export function WidgetCardView({ data }: ViewProps): ReactNode {
   }, [id, elsewhere]);
   const [sheet, setSheet] = useState<SheetTab | null>(null);
   const [zoom, setZoom] = useState(false);
+  const [big, setBig] = useState(false);
   const fix = useContext(WidgetFixContext);
   const watching = live?.state.watch?.state === "watching";
   const everyMs =
@@ -330,6 +331,13 @@ export function WidgetCardView({ data }: ViewProps): ReactNode {
           </button>
         </p>
       )}
+      {state.big_view_id && (
+        <p className="wg-foot wg-big">
+          <button type="button" className="wg-fix-btn" onClick={() => setBig(true)}>
+            Open the big view
+          </button>
+        </p>
+      )}
       {state.undo_at && !running && (
         <p className="wg-foot wg-undo">
           Dave changed the code ·{" "}
@@ -357,6 +365,13 @@ export function WidgetCardView({ data }: ViewProps): ReactNode {
           src={generatedImageUrl(state.image_id)}
           alt={alt}
           onClose={() => setZoom(false)}
+        />
+      )}
+      {big && state.big_view_id && (
+        <Lightbox
+          src={generatedImageUrl(state.big_view_id)}
+          alt={`${shown}, the big view`}
+          onClose={() => setBig(false)}
         />
       )}
     </div>

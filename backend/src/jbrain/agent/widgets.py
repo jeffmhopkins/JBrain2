@@ -308,6 +308,8 @@ class Widget:
     schedule_failures: int = 0
     # The code a code-only save replaced, for the card's Undo: `{code, code_sha, at}`.
     previous: dict[str, Any] | None = None
+    # The chat image of the newest canvas figure shown for it (§4.3).
+    big_view_id: str | None = None
     # Its research helper (`agent/widgetresearch.py`): the approved block's stored form; an open
     # ask's `{"research": block or null}`; the newest result and its facts; the helper's chat.
     research: dict[str, Any] | None = None
@@ -455,6 +457,7 @@ def _widget(row: ChatWidget) -> Widget:
         next_run_at=row.next_run_at,
         schedule_failures=row.schedule_failures or 0,
         previous=dict(row.previous) if row.previous is not None else None,
+        big_view_id=str(row.big_view_id) if row.big_view_id is not None else None,
         research=dict(row.research) if row.research is not None else None,
         proposed_research=(
             dict(row.proposed_research) if row.proposed_research is not None else None
@@ -1651,6 +1654,22 @@ class WidgetRepo:
                     last_image_id=uuid.UUID(image_id), last_html_sha=html_sha, pending_html=None
                 )
             )
+
+    async def set_big_view(
+        self, ctx: SessionContext, session_id: str, name: str, image_id: str
+    ) -> bool:
+        """A canvas figure shown for the widget `name` becomes its card's big view. False when
+        the chat has no such widget."""
+        async with scoped_session(self._maker, ctx) as session:
+            row = (
+                await session.execute(
+                    update(ChatWidget)
+                    .where(ChatWidget.session_id == uuid.UUID(session_id), ChatWidget.name == name)
+                    .values(big_view_id=uuid.UUID(image_id))
+                    .returning(ChatWidget.id)
+                )
+            ).first()
+        return row is not None
 
     async def mark_viewed(self, ctx: SessionContext, widget_id: str, *, now: datetime) -> None:
         """The card was on the owner's screen: a watch run in the next while draws its picture."""

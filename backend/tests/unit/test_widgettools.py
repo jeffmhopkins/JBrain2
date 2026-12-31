@@ -46,6 +46,7 @@ from jbrain.agent.widgettools import (
 from jbrain.db.session import SessionContext
 from jbrain.htmlrender import HtmlRenderError, Rendered
 from jbrain.llm import FakeLlmClient, LlmRouter, LlmTurn, LlmUsage, ToolCall, UserMessage
+from jbrain.models.pad import PadError
 from jbrain.pysandbox import PySandboxError, Ran
 from jbrain.web.fetch import FetchedFile, WebFetchError
 from tests.unit.test_agent_loop import _turns_back, make_tool, registry_with
@@ -2635,6 +2636,12 @@ class _DeskPads:
         self.deleted.append(name)
         return self.files.pop(name, None) is not None
 
+    async def put(self, session, chat, name, content, note="", *, scope):  # type: ignore[no-untyped-def]
+        if len(content) > 200:
+            raise PadError("the pad is full")
+        self.files[name] = content
+        return 1
+
 
 def _desk_runner(repo: FakeRepo, pads: _DeskPads, monkeypatch: pytest.MonkeyPatch) -> WidgetRunner:
     from contextlib import asynccontextmanager
@@ -2731,3 +2738,54 @@ async def test_a_firewalled_chat_takes_no_builders_draft(
     )
     assert isinstance(out, ToolOutput) and out.result_brief == "refused"
     assert "everyday chat" in out and repo.saved == [] and pads.deleted == []
+
+
+async def test_desk_puts_a_widgets_latest_values_for_the_builder(
+    owners_turn: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = FakeRepo()
+    snapshot = {"rows": [1], "fill_reasoning": "why", "error": None}
+    repo.widgets["airspace-sweep"] = _widget(
+        last_result={"as_of": "19:58Z"}, research_snapshot=snapshot
+    )
+    pads = _DeskPads({})
+    ctx = _ctx()
+    out = await _tool(repo, _desk_runner(repo, pads, monkeypatch))(
+        {"action": "desk", "name": "airspace-sweep"}, ctx
+    )
+    assert isinstance(out, ToolOutput) and out.result_brief == "put"
+    body = json.loads(pads.files["desk/latest-airspace-sweep.json"])
+    assert body["result"] == {"as_of": "19:58Z"} and body["widget"] == "airspace-sweep"
+    # The helper's reasoning is the box's, not a value the builder draws.
+    assert "fill_reasoning" not in body["research"]
+    assert "widget" in ctx.outside_reads
+
+
+@pytest.mark.parametrize(
+    ("widget", "domain", "words"),
+    [
+        (None, "general", "No widget"),
+        ({}, "general", "run it first"),
+        ({"last_result": {"as_of": "x" * 300}}, "general", "Couldn't put it"),
+        ({"last_result": {"as_of": "1"}}, "health", "everyday chat"),
+    ],
+)
+async def test_desk_puts_nothing_it_shouldnt(
+    owners_turn: None,
+    monkeypatch: pytest.MonkeyPatch,
+    widget: dict[str, Any] | None,
+    domain: str,
+    words: str,
+) -> None:
+    class Repo(FakeRepo):
+        async def chat(self, ctx, session_id):  # type: ignore[no-untyped-def]
+            return (ctx, domain)
+
+    repo = Repo()
+    if widget is not None:
+        repo.widgets["airspace-sweep"] = _widget(**widget)
+    pads = _DeskPads({})
+    out = await _tool(repo, _desk_runner(repo, pads, monkeypatch))(
+        {"action": "desk", "name": "airspace-sweep"}, _ctx()
+    )
+    assert words in str(out) and pads.files == {}
