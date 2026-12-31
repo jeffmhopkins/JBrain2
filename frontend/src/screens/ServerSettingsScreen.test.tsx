@@ -802,17 +802,14 @@ describe("ServerSettingsScreen read-aloud voice", () => {
     await waitFor(() => expect(puts).toContainEqual({ brain_answer_voice: "qwen3-ryan" }));
     tap("Voice");
     const select = (await screen.findByLabelText("Qwen3 voice")) as HTMLSelectElement;
-    // Each speaker once; the chip is Runs on's.
+    // Each speaker once: an NPU id an older box lists is not offered.
     expect(
       within(select)
         .getAllByRole("option")
         .map((o) => o.textContent),
     ).toEqual(["Ryan · English"]);
     expect(within(select).queryByRole("option", { name: "Heart · American F" })).toBeNull();
-    const chip = within(screen.getByLabelText("Runs on"));
-    expect(chip.getByRole("button", { name: "GPU" })).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(chip.getByRole("button", { name: "NPU" }));
-    await waitFor(() => expect(puts).toContainEqual({ brain_answer_voice: "qwen3-npu-ryan" }));
+    expect(screen.queryByLabelText("Runs on")).toBeNull();
     expect(select.value).toBe("qwen3-ryan");
     // No Base model on this box, so nothing offers to clone a voice.
     expect(screen.queryByText("Your voices")).toBeNull();
@@ -820,7 +817,7 @@ describe("ServerSettingsScreen read-aloud voice", () => {
     expect(cat("Voice")).toHaveTextContent("Qwen3 · Ryan");
   });
 
-  it("lists cloned voices under their names and keeps the chip when one is picked", async () => {
+  it("lists cloned voices under their names, and a pick saved on the NPU moves to the GPU", async () => {
     const id = "0b7e1f4a-3c2d-4e5f-8a9b-1c2d3e4f5a6b";
     const { puts } = stubSettingsFetch({
       voices: [
@@ -841,9 +838,7 @@ describe("ServerSettingsScreen read-aloud voice", () => {
     );
     expect(screen.getByText("Your voices")).toBeInTheDocument();
     fireEvent.change(select, { target: { value: `qwen3-clone-${id}` } });
-    await waitFor(() =>
-      expect(puts).toContainEqual({ brain_answer_voice: `qwen3-npu-clone-${id}` }),
-    );
+    await waitFor(() => expect(puts).toContainEqual({ brain_answer_voice: `qwen3-clone-${id}` }));
   });
 
   it("keeps a saved Kokoro voice selected on a box that doesn't list it", async () => {

@@ -3924,8 +3924,8 @@ The card is its own scroller (`screen-body`), so it reaches the foot on a phone.
   words every play speaks, the sample line until changed, with *Sample line* to go back, then
   its controls: Speed (0.5–2×; grayed out with a note on a Qwen3 voice, which sets
   its own pace), Pitch (±12 in quarter semitones), Effects (Chorus, Robot; the phone's voice
-  takes none), **Runs on** (Graphics card / AI chip) for a Qwen3 voice that is reading, and
-  **Reset to default**. A change saves with that voice (`voice_sounds`), never globally. Who a voice
+  takes none), and **Reset to default**. There is no chip choice: every Qwen3 voice runs on the
+  GPU (owner, 2026-12-31: the NPU needs the IOMMU on, which slows the chat model). A change saves with that voice (`voice_sounds`), never globally. Who a voice
   speaks for is picked from the role rows, not here.
 
 **Each voice's sound** (`backend/src/jbrain/voice_sounds.py`): one `voice_sounds` setting maps a

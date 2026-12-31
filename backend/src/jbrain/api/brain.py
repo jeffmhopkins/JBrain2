@@ -101,7 +101,9 @@ async def voice_roster(
     """The installed voice ids ("kokoro-<voice>", and "qwen3-…" while Qwen3-TTS answers),
     from the tts-stt service's GET /tts/voices. While Qwen3 answers, the named speakers stay
     only if their model is installed, and with Base installed `clones` is true and the owner's
-    cloned voices follow, GPU then NPU, with `names` giving each its label. HTTPException 503
+    cloned voices follow, with `names` giving each its label. The NPU ids are never listed (owner,
+    2026-12-31: the NPU needs the IOMMU on, which slows the chat model); one saved earlier still
+    speaks, on the GPU (tts-stt). HTTPException 503
     when the service is unconfigured or unreachable. Shared with the puppets' Voice picker."""
     base = _brain_base(request)
     if not base:
@@ -117,6 +119,8 @@ async def voice_roster(
     if not isinstance(body, dict):
         raise HTTPException(status_code=503, detail="tts service unavailable")
     voices = body.get("voices")
+    if isinstance(voices, list):
+        voices[:] = [v for v in voices if not str(v).startswith(vc.NPU_PREFIX)]
     if isinstance(voices, list) and any(str(v).startswith("qwen3-") for v in voices):
         if not qwen_installed(settings, "qwen3-tts-1.7b"):
             voices[:] = [v for v in voices if not str(v).startswith("qwen3-")]
@@ -126,11 +130,11 @@ async def voice_roster(
         names: dict[str, str] = {}
         if body["clones"]:
             mine = await clones.list(ctx_for(principal))
-            for which in (0, 1):
-                for clone in mine:
-                    vid = vc.clone_ids(clone.id)[which]
-                    voices.append(vid)
-                    names[vid] = clone.name
+            for clone in mine:
+                gpu, npu = vc.clone_ids(clone.id)
+                voices.append(gpu)
+                # Named, though not listed, so a pick saved on the NPU still shows its name.
+                names[gpu] = names[npu] = clone.name
         body["names"] = names
     return body
 

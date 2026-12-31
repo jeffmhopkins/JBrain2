@@ -1381,7 +1381,7 @@ describe("GrowbotScreen a persona's page", () => {
     expect(within(box).getByRole("option", { name: "Puck · American M" })).toBeTruthy();
     // Qwen3's speakers and the owner's own voices too: the box speaks a line in any of them.
     expect(within(box).getByRole("option", { name: /^Ryan/ })).toBeTruthy();
-    expect(within(box).getByRole("option", { name: "Grandpa · GPU" })).toBeTruthy();
+    expect(within(box).getByRole("option", { name: "Grandpa" })).toBeTruthy();
 
     // Play says the sample in the voice shown; the box's default is Heart.
     fireEvent.click(screen.getByRole("button", { name: "Play" }));

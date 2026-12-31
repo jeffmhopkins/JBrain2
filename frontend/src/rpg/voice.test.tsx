@@ -256,13 +256,13 @@ describe("voiced play", () => {
     });
     render(<VoicesSheet onClose={() => {}} />);
     const vesper = (await screen.findByLabelText("Vesper's voice")) as HTMLSelectElement;
-    await waitFor(() => expect(within(vesper).queryByText("Old man · GPU")).toBeTruthy());
-    expect(within(vesper).getByText("Ryan · English · GPU")).toBeTruthy();
+    await waitFor(() => expect(within(vesper).queryByText("Old man")).toBeTruthy());
+    expect(within(vesper).getByText("Ryan · English")).toBeTruthy();
     const women = screen.getByText("Women").parentElement as HTMLElement;
     expect(within(women).queryByRole("button", { name: /Ryan|Old man/ })).toBeNull();
     cleanup();
     render(<CharacterVoiceCard id={1} />);
-    await waitFor(() => expect(screen.queryByText("Old man · GPU")).toBeTruthy());
+    await waitFor(() => expect(screen.queryByText("Old man")).toBeTruthy());
   });
 
   it("makes an NPC a voice from their notes on the Cast sheet and keeps it for them", async () => {

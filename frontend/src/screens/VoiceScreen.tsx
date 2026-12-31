@@ -175,8 +175,6 @@ export function VoiceScreen({
   }
 
   const native = v.model === "native";
-  const qwenReading = v.model === "qwen3";
-  const npu = qwenReading && isNpuVoice(v.answerVoice ?? "");
   const readingId = native ? PHONE : soundKey(v.answerVoice ?? BOX_DEFAULT_VOICE);
   const mine = (clones ?? []).map((c) => c.voice);
   // A voice of yours deleted while on the deck leaves it to the reading voice.
@@ -228,7 +226,7 @@ export function VoiceScreen({
     onStart();
     const s = sound(id);
     api
-      .brainTts(isQwenVoice(id) ? onChip(id, npu) : id, text, undefined, s.speed, undefined, {
+      .brainTts(isQwenVoice(id) ? onChip(id, false) : id, text, undefined, s.speed, undefined, {
         pitch: s.pitch,
         chorus: s.chorus,
         robot: s.robot,
@@ -327,7 +325,7 @@ export function VoiceScreen({
     v.commit({ voice_sounds: { [id]: null } });
   }
 
-  /** Let `id` read to you: a box voice on the chip Qwen3 is on now, or the phone's own. */
+  /** Let `id` read to you: a box voice, or the phone's own. */
   function readWith(id: string) {
     flushSound();
     setError("");
@@ -336,7 +334,7 @@ export function VoiceScreen({
       v.commit({ brain_read_aloud_engine: "native" });
       return;
     }
-    const target = isQwenVoice(id) ? onChip(id, npu) : id;
+    const target = isQwenVoice(id) ? onChip(id, false) : id;
     const patch: ReadAloudPatch = { brain_answer_voice: target };
     if (v.engine !== "piper") {
       v.setEngine("piper");
@@ -356,13 +354,6 @@ export function VoiceScreen({
     });
   }
 
-  function moveChip(toNpu: boolean) {
-    if (!v.answerVoice) return;
-    const target = onChip(v.answerVoice, toNpu);
-    v.setAnswerVoice(target);
-    v.commit({ brain_answer_voice: target });
-  }
-
   function putOnDeck(id: string, open = false) {
     flushSound();
     if (playing && playing !== id) stop();
@@ -370,7 +361,8 @@ export function VoiceScreen({
     if (open) setDeckOpen(true);
   }
 
-  // The pads: your voices, Qwen3's built-ins, Kokoro's, the phone's. Qwen3 by its GPU id.
+  // The pads: your voices, Qwen3's built-ins, Kokoro's, the phone's. An NPU id an older box
+  // still lists is left out: the NPU is no longer offered.
   const best = v.qwenVoices.filter((id) => !isCloneVoice(id) && !isNpuVoice(id));
   const fast = v.kokoroVoices;
   const keep = new Set([deck, readingId, narratorId]);
@@ -396,7 +388,6 @@ export function VoiceScreen({
   const deckQwen = isQwenVoice(deck);
   const deckPhone = deck === PHONE;
   const deckPlaying = playing === deck;
-  const reads = deck === readingId;
 
   const pad = (id: string) => {
     const roles = [id === readingId, id === narratorId && id !== PHONE].filter(Boolean).length;
@@ -806,22 +797,6 @@ export function VoiceScreen({
                   </div>
                 )}
               </div>
-              {deckQwen && reads && (
-                <div>
-                  <div className="vo-shape-lab">
-                    <span>Runs on</span>
-                  </div>
-                  <PickOne
-                    label="Runs on"
-                    value={npu ? "npu" : "gpu"}
-                    options={[
-                      { key: "gpu", label: "Graphics card" },
-                      { key: "npu", label: "AI chip" },
-                    ]}
-                    onPick={(k) => moveChip(k === "npu")}
-                  />
-                </div>
-              )}
               <div className="vo-shape-foot">
                 <button
                   type="button"

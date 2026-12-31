@@ -389,7 +389,7 @@ def _fake_voices(monkeypatch: pytest.MonkeyPatch, voices: list[str]) -> None:
     monkeypatch.setattr("jbrain.api.brain.httpx", shim)
 
 
-def test_cloned_voices_join_the_list_only_while_qwen3_answers(
+def test_cloned_voices_join_the_list_only_while_qwen3_answers_and_never_on_the_npu(
     client: TestClient, repo: _FakeRepo, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(brain, "qwen_installed", lambda settings, model_id: True)
@@ -399,15 +399,17 @@ def test_cloned_voices_join_the_list_only_while_qwen3_answers(
     _fake_voices(monkeypatch, ["kokoro-af_heart", "qwen3-ryan", "qwen3-npu-ryan"])
     body = client.get("/api/brain/voices").json()
     gpu, npu = vc.clone_ids(cid)
-    assert body["voices"] == ["kokoro-af_heart", "qwen3-ryan", "qwen3-npu-ryan", gpu, npu]
+    # An older speech service may still list the NPU's voices; the NPU is not offered.
+    assert body["voices"] == ["kokoro-af_heart", "qwen3-ryan", gpu]
+    # Named on both ids, so a pick saved on the NPU still shows whose voice it is.
     assert body["names"] == {gpu: "Dad", npu: "Dad"} and body["clones"] is True
 
 
 @pytest.mark.parametrize(
     ("installed", "voices", "clones"),
     [
-        ({"qwen3-tts-1.7b"}, ["kokoro-af_heart", "qwen3-ryan", "qwen3-npu-ryan"], False),
-        ({"qwen3-tts-1.7b-base"}, ["kokoro-af_heart", "clone", "clone-npu"], True),
+        ({"qwen3-tts-1.7b"}, ["kokoro-af_heart", "qwen3-ryan"], False),
+        ({"qwen3-tts-1.7b-base"}, ["kokoro-af_heart", "clone"], True),
     ],
 )
 def test_only_an_installed_models_voices_are_offered(
@@ -422,10 +424,10 @@ def test_only_an_installed_models_voices_are_offered(
     nine speakers that never load, or clones that never render, without this."""
     monkeypatch.setattr(brain, "qwen_installed", lambda settings, model_id: model_id in installed)
     cid = asyncio.run(repo.add(None, "Dad", "words", _wav(5.0), 5.0)).id
-    gpu, npu = vc.clone_ids(cid)
+    gpu = vc.clone_ids(cid)[0]
     _fake_voices(monkeypatch, ["kokoro-af_heart", "qwen3-ryan", "qwen3-npu-ryan"])
     body = client.get("/api/brain/voices").json()
-    want = [gpu if v == "clone" else npu if v == "clone-npu" else v for v in voices]
+    want = [gpu if v == "clone" else v for v in voices]
     assert body["voices"] == want and body["clones"] is clones
 
 

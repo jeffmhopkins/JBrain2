@@ -34,6 +34,9 @@ from jbrain.db.session import SessionContext, scoped_session
 
 CLONE_PREFIX = "qwen3-clone-"
 CLONE_NPU_PREFIX = "qwen3-npu-clone-"
+# Every NPU voice id, named or cloned. The NPU is no longer offered; tts-stt speaks these on the
+# GPU so a pick saved while it was keeps its voice.
+NPU_PREFIX = "qwen3-npu-"
 UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 _ID = re.compile(rf"^qwen3-(npu-)?clone-({UUID})$")
 

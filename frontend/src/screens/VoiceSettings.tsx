@@ -462,16 +462,13 @@ export function VoiceLines({ v: hook }: { v: VoiceSettings }): ReactNode {
   const qwen = v.model === "qwen3";
   const models: ReadAloudModel[] =
     v.qwenVoices.length > 0 || qwen ? ["kokoro", "qwen3", "native"] : ["kokoro", "native"];
-  // Qwen3 voices are listed once, by their GPU id; "Runs on" moves the pick between the chips.
-  const npu = qwen && isNpuVoice(v.answerVoice ?? "");
+  // A voice saved while the NPU was offered shows, and speaks, as its GPU twin.
   const gpuQwen = v.qwenVoices.filter((id) => !isNpuVoice(id));
   const builtIn = gpuQwen.filter((id) => !isCloneVoice(id));
   const clones = gpuQwen.filter(isCloneVoice);
   const engineVoices = qwen ? builtIn : v.kokoroVoices;
   const shown = qwen && v.answerVoice ? onChip(v.answerVoice, false) : (v.answerVoice ?? "");
   const listed = qwen ? gpuQwen : (v.voices ?? []);
-  // In the Qwen3 picker the chip is "Runs on"'s, so the label leaves it out.
-  const label = (id: string) => (qwen ? voiceLabel(id).replace(/ · GPU$/, "") : voiceLabel(id));
   const words = v.lexicon ? Object.keys(v.lexicon).length : 0;
   const effects =
     v.chorus && v.robot ? "Chorus + robot" : v.chorus ? "Chorus" : v.robot ? "Robot" : "None";
@@ -485,7 +482,7 @@ export function VoiceLines({ v: hook }: { v: VoiceSettings }): ReactNode {
         value={v.model === null ? "…" : MODEL_LABEL[v.model]}
         hint={
           qwen
-            ? "Qwen3-TTS, a larger voice model on the box, to try beside Kokoro. On the GPU it shares the graphics chip with the chat model; on the NPU it uses the AI engine instead. If it can't speak, Kokoro reads."
+            ? "Qwen3-TTS, a larger voice model on the box, to try beside Kokoro. It shares the graphics chip with the chat model. If it can't speak, Kokoro reads."
             : kokoro
               ? "Kokoro makes natural voices on the box. If the box can't be reached, the phone's own voice reads instead."
               : "This phone's built-in voice. Works with no box, sounds flatter."
@@ -526,23 +523,25 @@ export function VoiceLines({ v: hook }: { v: VoiceSettings }): ReactNode {
               <select
                 aria-label={qwen ? "Qwen3 voice" : "Kokoro voice"}
                 value={shown}
-                onChange={(e) => pickVoice(qwen ? onChip(e.target.value, npu) : e.target.value)}
+                onChange={(e) => pickVoice(e.target.value)}
               >
                 {/* The saved voice, when this box doesn't list it, so the pick isn't blank. */}
-                {shown && !listed.includes(shown) && <option value={shown}>{label(shown)}</option>}
+                {shown && !listed.includes(shown) && (
+                  <option value={shown}>{voiceLabel(shown)}</option>
+                )}
                 {qwen && clones.length > 0 ? (
                   <>
                     <optgroup label="Built in">
                       {builtIn.map((id) => (
                         <option key={id} value={id}>
-                          {label(id)}
+                          {voiceLabel(id)}
                         </option>
                       ))}
                     </optgroup>
                     <optgroup label="Your voices">
                       {clones.map((id) => (
                         <option key={id} value={id}>
-                          {label(id)}
+                          {voiceLabel(id)}
                         </option>
                       ))}
                     </optgroup>
@@ -550,23 +549,12 @@ export function VoiceLines({ v: hook }: { v: VoiceSettings }): ReactNode {
                 ) : (
                   engineVoices.map((id) => (
                     <option key={id} value={id}>
-                      {label(id)}
+                      {voiceLabel(id)}
                     </option>
                   ))
                 )}
               </select>
             </label>
-            {qwen && (
-              <PickOne
-                label="Runs on"
-                value={npu ? "npu" : "gpu"}
-                onPick={(chip) => pickVoice(onChip(v.answerVoice ?? "", chip === "npu"))}
-                options={[
-                  { key: "gpu", label: "GPU" },
-                  { key: "npu", label: "NPU" },
-                ]}
-              />
-            )}
             <div className="settings-actions">
               <button
                 type="button"
@@ -604,14 +592,14 @@ export function VoiceLines({ v: hook }: { v: VoiceSettings }): ReactNode {
             current={v.answerVoice}
             onChanged={v.loadVoices}
             onCurrentDeleted={() => {
-              // A built-in Qwen3 voice on the same chip, else Kokoro's default.
-              const next = builtIn[0] ? onChip(builtIn[0], npu) : BOX_DEFAULT_VOICE;
+              // A built-in Qwen3 voice, else Kokoro's default.
+              const next = builtIn[0] ?? BOX_DEFAULT_VOICE;
               setSampleError(null);
               v.setAnswerVoice(next);
               v.commit({ brain_answer_voice: next });
             }}
             onUse={(c) => {
-              const id = npu ? c.voice_npu : c.voice;
+              const id = c.voice;
               const patch: ReadAloudPatch = { brain_answer_voice: id };
               if (v.engine !== "piper") {
                 v.setEngine("piper");
