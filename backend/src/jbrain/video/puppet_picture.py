@@ -265,17 +265,21 @@ CARTOON_STYLE = (
 # A photo the owner attaches is turned into the puppet by one edit, so it is the person or pet
 # in it, in the look (owner, 2026-12-30: "Can a puppet take a picture reference?"). Tried on
 # the box's image model: clay kept a man's glasses, beard and hair.
+# Nothing the photo may lack is named: an image model paints what a prompt names, so "any
+# glasses or facial hair" and "the whole beard if there is one" gave a beardless child a beard
+# and glasses (owner, 2026-12-31: "it made it with a beard").
 PHOTO = (
     "Turn the person, animal or thing in this photo into {style}. Keep who they are"
-    " recognizable: the same face shape, hair, and any glasses, hat or facial hair. {said}{framing}"
+    " recognizable: the same face, age and hair, and only what the photo shows; add nothing it"
+    " does not have. {said}{framing}"
 )
 # A photo is often a close-up: its framing held through the edit, and the puppet's square cut
 # took the top of the head and the beard (owner, 2026-12-30: "Stayed too zoomed in"). So the
 # photo is set on a square plain border with room around it, and asked to show it all.
 PHOTO_FRAMING = (
-    "Show one character with the whole head in view: all of its hair, the whole beard if"
-    " there is one, and a little space above the head, centered, facing straight at the"
-    " viewer, eyes open, mouth closed and relaxed. Paint the plain gray border as a plain"
+    "Show one character with the whole head and all of its hair in view, and a little space"
+    " above the head, centered, facing straight at the viewer, eyes open, mouth closed and"
+    " relaxed. Paint the plain gray border as a plain"
     " uncluttered background."
 )
 PHOTO_ROOM = 1.25

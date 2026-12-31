@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import base64
 import io
+import re
 from types import SimpleNamespace
 from typing import Any
 
@@ -912,6 +913,14 @@ async def test_a_photo_is_turned_into_the_puppet_by_an_edit() -> None:
 def test_a_photo_that_cant_be_read_is_a_sentence(raw: bytes, words: str) -> None:
     with pytest.raises(pp.PaintError, match=words):
         pp.photo_source(raw)
+
+
+def test_a_photo_prompt_names_nothing_the_photo_may_lack() -> None:
+    # An image model paints what it is told about: naming a beard or glasses "if any" gave a
+    # beardless face both.
+    asked = pp.PHOTO.format(style=pp.STYLE, said="", framing=pp.PHOTO_FRAMING).lower()
+    words = set(re.findall(r"[a-z]+", asked))
+    assert not words & {"beard", "mustache", "facial", "glasses", "hat", "hats"}
 
 
 def test_a_close_up_selfie_is_set_whole_with_room_around_it() -> None:
