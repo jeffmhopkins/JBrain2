@@ -687,8 +687,8 @@ export const learn = (s, answer, st) => {
     }
     // None of it a fault. A corner lit is done for the day, counted or not (one the pack
     // didn't count would be lit again till the coal ran out); a spot that won't take one
-    // is passed by for the next height or corner; a walk that fails, a craft that fails,
-    // or a chest without it leaves the torches for tomorrow.
+    // is passed by for the next height or corner; a walk or a craft that fails leaves the
+    // torches for tomorrow, and a chest without it, for what the day brings.
     if (s.verb === "place") {
       const [x, , z] = String(s.corner).split(",");
       if (status === "done") st.torch_lit.push(`${x},${z}`);

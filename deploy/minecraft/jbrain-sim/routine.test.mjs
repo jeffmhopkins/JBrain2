@@ -492,7 +492,7 @@ test("a dark home is lit at two inner corners: coal and sticks from the chest, t
   assert.equal(st.torch_on, false);
 });
 
-test("torches that can't be had wait for tomorrow, and are no fault", () => {
+test("torches wait for what they lack, give up on a failure till tomorrow, and are no fault", () => {
   // No coal, and the chest already asked: nothing for now, but coal a mine brings later
   // still lights it today.
   const st = state({ torch_asked: ["coal", "stick"] });
