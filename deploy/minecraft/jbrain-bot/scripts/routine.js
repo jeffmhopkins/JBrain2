@@ -168,6 +168,7 @@ export const freshState = () => ({
   shear_why: "",
   shear_wait: false,
   shear_from: null,
+  shear_roams: 0,
   camp_tried: false,
   // The time of day a rest at home began (null: not resting), and whether today's rest
   // ran out without healing.
@@ -505,6 +506,8 @@ const SHEAR_TRIES = 8;
 // then four tries in a row found none): a minute's wait, as a shorn sheep grows its wool
 // back eating grass, before the next.
 export const SHEAR_WAIT = 1200;
+// How far a look for sheep goes: past the shear's own reach of 16.
+export const SHEEP_ROAM = 32;
 
 /** A bed made when it has none: three wool (shorn, with shears made from two iron ingots)
  * and three planks at a crafting table. Trials 17 to 22 (2026-12-31): creepers blew up its
@@ -530,6 +533,15 @@ export const bedMakeStep = (obs, st) => {
   }
   if (inv.shears) {
     if (st.shear_tries >= SHEAR_TRIES) return null;
+    if (st.shear_wait && !(obs.mobs ?? []).some((m) => m.type === "sheep")) {
+      // No sheep in sight at all: out to look, a new way each time (trial 23's rerun waited
+      // out eight tries by sheep it had already shorn, and stopped).
+      st.shear_wait = false;
+      st.shear_from = null;
+      const [dx, dz] = [[1, 0], [0, 1], [-1, 0], [0, -1]][st.shear_roams % 4];
+      st.shear_roams += 1;
+      if (pos.x !== undefined) return step("go_to", { x: pos.x + dx * SHEEP_ROAM, z: pos.z + dz * SHEEP_ROAM }, { ...tag, roam: true });
+    }
     if (st.shear_wait) {
       const tick = int(obs.time?.tick ?? 0) || 0;
       st.shear_from ??= tick;
