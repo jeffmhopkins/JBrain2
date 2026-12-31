@@ -18,6 +18,7 @@ the named Qwen3 voices' `qwen3-<speaker>` and `qwen3-npu-<speaker>`.
 from __future__ import annotations
 
 import base64
+import functools
 import io
 import re
 import wave
@@ -28,6 +29,7 @@ import httpx
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from jbrain.audio import levels
 from jbrain.db.session import SessionContext, scoped_session
 
 CLONE_PREFIX = "qwen3-clone-"
@@ -209,17 +211,36 @@ class VoiceCloneRepo:
             return row is not None
 
 
+@functools.lru_cache(maxsize=16)
+def leveled(audio: bytes) -> bytes:
+    """The clip a clone speaks from, its loudness evened out (`levels.level`). Base copies the
+    clip's swings, so a phone recording that drifts near and far would speak loud and soft by
+    itself; leveling at render rather than at save mends the clips already kept, and the stored
+    recording stays as the owner made it. Cached: every sentence of an answer sends the same
+    clip."""
+    try:
+        return levels.level(audio)
+    except (ValueError, wave.Error, EOFError):
+        return audio
+
+
 def clone_body(
-    words: str, reference: tuple[bytes, str], *, npu: bool, params: dict[str, str]
+    words: str,
+    reference: tuple[bytes, str],
+    *,
+    npu: bool,
+    params: dict[str, str],
+    level: bool = True,
 ) -> dict[str, object]:
-    """tts-stt's `/tts/clone` body: the clip and its transcript, and the effects and padding
-    `/brain/tts` takes as query strings (`lead`, `trail`, `pitch`, `chorus`, `robot`, `stream`),
-    typed for JSON. `speed` is dropped: Qwen3 speaks at one speed."""
+    """tts-stt's `/tts/clone` body: the clip (leveled, unless `level` is False) and its
+    transcript, and the effects and padding `/brain/tts` takes as query strings (`lead`,
+    `trail`, `pitch`, `chorus`, `robot`, `stream`), typed for JSON. `speed` is dropped: Qwen3
+    speaks at one speed."""
     audio, transcript = reference
     body: dict[str, object] = {
         "text": words,
         "npu": npu,
-        "reference_audio": base64.b64encode(audio).decode(),
+        "reference_audio": base64.b64encode(leveled(audio) if level else audio).decode(),
         "reference_text": transcript,
     }
     for key in ("lead", "trail"):

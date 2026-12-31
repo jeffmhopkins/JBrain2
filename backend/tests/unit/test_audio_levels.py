@@ -65,3 +65,39 @@ def test_a_phones_room_noise_is_not_raised_toward_the_speech() -> None:
 def test_a_soft_last_word_is_kept_so_the_clip_still_matches_its_words() -> None:
     clip = _speech([0.4, 0.4, 0.01])
     assert levels.measure(levels.level(_wav(clip))).seconds > len(clip) / 24000 - 1.2
+
+
+def test_a_sentence_recorded_at_arms_length_is_brought_up_to_the_rest() -> None:
+    # 16 dB under the others, and well clear of the room: the speech a phone moved away records.
+    rng = np.random.default_rng(3)
+    voice = _speech([0.3, 0.3, 0.048, 0.048, 0.3, 0.3], each_s=2.0)
+    clip = _wav(voice + rng.normal(0, 0.0012, len(voice)))
+    before, after = levels.measure(clip), levels.measure(levels.level(clip))
+    assert before.spread_db > 12
+    assert after.spread_db < before.spread_db / 2
+
+
+def test_a_lone_click_in_a_pause_is_not_lifted_to_the_voice() -> None:
+    rate = 24000
+    rng = np.random.default_rng(5)
+    t = np.arange(rate * 2) / rate
+    talk = 0.14 * np.sin(2 * np.pi * 150 * t)
+    pause = np.zeros(rate * 3)
+    pause[int(rate * 1.35) : int(rate * 1.65)] = 0.008 * np.sin(
+        2 * np.pi * 900 * t[: int(rate * 0.3)]
+    )
+    clip = np.concatenate([talk, pause, talk])
+    clip = clip + rng.normal(0, 0.001, len(clip))
+    out, _ = levels._read(levels.level(_wav(clip)))
+    win = levels._db(levels._frame_rms(out, int(rate * 0.1)))
+    talk_db, click_db = float(np.median(win[:15])), float(win[33])
+    assert talk_db - click_db > 15
+
+
+def test_a_clip_whose_speech_is_under_a_second_still_levels() -> None:
+    rate = 24000
+    t = np.arange(rate // 2) / rate
+    clip = np.concatenate(
+        [np.zeros(rate), 0.3 * np.sin(2 * np.pi * 150 * t), np.zeros(rate * 3 // 2)]
+    )
+    assert levels.measure(levels.level(_wav(clip))).seconds < 1.0
