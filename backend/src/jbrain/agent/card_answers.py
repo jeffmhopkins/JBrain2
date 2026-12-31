@@ -25,6 +25,7 @@ CardAnswer = Literal[
     "widget_allow",
     "widget_kept",
     "widget_declined",
+    "widget_fix",
 ]
 
 # The words the turn carries, as the PWA sent them before (so a chat's earlier answers and new
@@ -38,6 +39,10 @@ _WORDS: Final[dict[str, str]] = {
     "widget_allow": "I allowed the widget {name}. Run it.",
     "widget_kept": "Don’t change the widget {name}. Keep what it fetched before.",
     "widget_declined": "Don’t add the widget {name}.",
+    # A failed card's *Ask Dave to fix it* (WIDGET_HELPERS_PLAN.md §4.2): `{why}` is the box's
+    # own words for the failure (`watchlane.error_words`), never the run's text, which can carry
+    # a feed's words.
+    "widget_fix": "Fix the widget {name}: {why}.",
 }
 
 META_KEY: Final = "card_answer"
@@ -47,8 +52,9 @@ class CardAnswerError(ValueError):
     pass
 
 
-def card_words(kind: str, name: str | None) -> str:
-    """The turn's words for a tap. A widget's answer needs its slug; nothing else takes one."""
+def card_words(kind: str, name: str | None, why: str | None = None) -> str:
+    """The turn's words for a tap. A widget's answer needs its slug; nothing else takes one. A
+    fix's `why` is the box's, which the caller reads from the widget's last run."""
     words = _WORDS.get(kind)
     if words is None:
         raise CardAnswerError(f"unknown card answer {kind!r}")
@@ -56,4 +62,4 @@ def card_words(kind: str, name: str | None) -> str:
         return words
     if name is None or NAME_RE.fullmatch(name) is None:
         raise CardAnswerError("a widget's answer names the widget by its slug")
-    return words.format(name=name)
+    return words.format(name=name, why=why or "it isn't drawing right")

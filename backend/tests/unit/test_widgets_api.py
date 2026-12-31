@@ -1148,3 +1148,39 @@ def test_the_tasks_page_lists_schedules_and_helpers_and_pauses_them_all(
     resumed = client.post("/api/agent/widget-tasks/helpers/resume").json()
     assert resumed["paused"] is False and store.paused is False
     assert client.post("/api/agent/widget-tasks/helpers/stop").status_code == 422
+
+
+def test_undo_puts_dave_s_code_back_and_says_when_it_can_t(
+    client: TestClient,  # noqa: F811
+    repo: FakeAuthRepo,  # noqa: F811
+    widgets: FakeWidgets,
+) -> None:
+    from jbrain.agent.widgets import WidgetRefused, undo_of
+
+    assert client.post(f"{_card()}/undo").status_code == 401
+    login(client, repo)
+    changed = replace(LIVE, previous=undo_of("print(0)", LIVE.code, NOW))
+    widgets.row = changed
+    card = client.get(_card()).json()
+    assert card["undo_at"] == NOW.isoformat()
+    # A later change makes the Undo stale: the card stops offering it.
+    widgets.row = replace(changed, code="print(2)")
+    assert client.get(_card()).json()["undo_at"] is None
+    widgets.row = changed
+
+    class Undoing(FakeWidgets):
+        refuse = False
+
+        async def undo(self, ctx, session_id, widget_id, *, now):  # type: ignore[no-untyped-def]
+            if self.refuse:
+                raise WidgetRefused("There's nothing to undo: the code changed again since.")
+            return replace(changed, code="print(0)", previous=None)
+
+    fake = Undoing()
+    fake.row = changed
+    client.app.state.widgets = fake  # type: ignore[attr-defined]
+    done = client.post(f"{_card()}/undo")
+    assert done.status_code == 200 and done.json()["undo_at"] is None
+    fake.refuse = True
+    stale = client.post(f"{_card()}/undo")
+    assert stale.status_code == 409 and "changed again" in stale.json()["detail"]

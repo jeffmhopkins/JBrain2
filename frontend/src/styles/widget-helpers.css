@@ -159,3 +159,15 @@
   background: var(--amber-tint);
   color: var(--text-2);
 }
+
+/* A failed card's Ask Dave to fix it, and the Undo after Dave changed the code (W4a). */
+.wg-fix-btn {
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--violet-text);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+}

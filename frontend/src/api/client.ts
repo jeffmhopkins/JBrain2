@@ -232,6 +232,8 @@ export interface WidgetCardState {
   schedule?: WidgetScheduleLine | null;
   /** Its research helper (api/widgets.py HelperLine), or null for none. */
   helper?: WidgetHelperLine | null;
+  /** When Dave's code-only save replaced the code, while the card's Undo still applies. */
+  undo_at?: string | null;
 }
 
 /** One widget with a schedule or a helper, under its chat, for the Tasks page's Widgets view. */
@@ -12797,6 +12799,12 @@ export const api = {
   /** The helper's Update now: 202 with the card while it starts; 409 says why it can't. */
   async updateWidgetResearch(id: string): Promise<WidgetCardState> {
     const path = `/api/agent/widgets/${encodeURIComponent(id)}/research`;
+    return (await (await request(path, { method: "POST" })).json()) as WidgetCardState;
+  },
+
+  /** The card's Undo after Dave changed the code: the code before, back. */
+  async undoWidgetCode(id: string): Promise<WidgetCardState> {
+    const path = `/api/agent/widgets/${encodeURIComponent(id)}/undo`;
     return (await (await request(path, { method: "POST" })).json()) as WidgetCardState;
   },
 

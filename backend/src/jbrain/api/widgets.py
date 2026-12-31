@@ -55,6 +55,7 @@ from jbrain.agent.widgets import (
     WidgetRefused,
     WidgetRepo,
     is_running,
+    undo_time,
 )
 from jbrain.agent.widgettools import WidgetRun, WidgetRunner
 from jbrain.api.deps import PrincipalDep, owner_only
@@ -314,6 +315,8 @@ class CardOut(BaseModel):
     watch: WatchLine | None = None
     schedule: ScheduleLine | None = None
     helper: HelperLine | None = None
+    # When a code-only save replaced the code, for the card's "Dave changed the code · Undo".
+    undo_at: str | None = None
 
     @classmethod
     def of(
@@ -348,6 +351,7 @@ class CardOut(BaseModel):
             watch=WatchLine.of(watch, today) if watch is not None and watch.open else None,
             schedule=ScheduleLine.of(w),
             helper=HelperLine.of(w),
+            undo_at=undo_time(w) if w.approved else None,
         )
 
 
@@ -513,6 +517,22 @@ async def clear_schedule(request: Request, principal: PrincipalDep, widget_id: s
     done = await _repo(request).set_schedule(
         scoped, widget.session_id, widget.id, None, now=datetime.now(UTC)
     )
+    if done is None:
+        raise HTTPException(status_code=404, detail="no such widget")
+    return CardOut.of(done)
+
+
+@cards.post("/{widget_id}/undo")
+async def undo_code(request: Request, principal: PrincipalDep, widget_id: str) -> CardOut:
+    """The card's Undo after Dave changed the code: the code before, back in one tap. 409 when
+    the code changed again since. The app runs it again after."""
+    scoped, widget = await _card(request, principal, widget_id)
+    try:
+        done = await _repo(request).undo(
+            scoped, widget.session_id, widget.id, now=datetime.now(UTC)
+        )
+    except WidgetRefused as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     if done is None:
         raise HTTPException(status_code=404, detail="no such widget")
     return CardOut.of(done)

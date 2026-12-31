@@ -80,7 +80,7 @@ import { ReminderStrip, clock, remindersSet } from "./ReminderStrip";
 import type { ReportReadAloud } from "./ReportPlayer";
 import { SessionsPanel } from "./SessionsPanel";
 import { SubagentFan } from "./SubagentFan";
-import { type WidgetAsk, WidgetAskContext } from "./WidgetCard";
+import { type WidgetAsk, WidgetAskContext, type WidgetFix, WidgetFixContext } from "./WidgetCard";
 import { type Anchored, type AnswerRun, answerRuns } from "./answerRuns";
 import {
   type AskedQuestion,
@@ -820,65 +820,67 @@ export function AgentTranscript({
       <OverlayRootContext.Provider value={overlayRoot}>
         <OpenChatContext.Provider value={openChat}>
           <WidgetAskContext.Provider value={actions.widgetAsk}>
-            {fb.active && <PinnedHelperMarkers chat={chatEl} crews={liveCrews} />}
-            {fb.active ? (
-              <main
-                // A helper's chat is read for its working, not its answer: its thinking trace runs
-                // the chat's full height rather than in the capped box a parent turn's foot keeps
-                // (owner, 2026-12-21).
-                className={`fb-chat${isHelperChat ? " fb-helper-chat" : ""}${skipOffScreen ? " fb-streaming" : ""}`}
-                aria-label="Conversation"
-                ref={attachChat}
-                onScroll={onChatScroll}
-                onTouchStart={readerStart}
-                onMouseDown={readerStart}
-                onWheel={readerNudge}
-              >
-                <OpenedPagesContext.Provider value={chatOpened}>
-                  {fb.messages.map((m, i) => {
-                    // A card's tap starts a turn the owner never typed: the card shows the answer.
-                    if (m.role === "user" && m.cardAnswer) return null;
-                    const isLast = i === fb.messages.length - 1;
-                    const next = fb.messages[i + 1];
-                    return (
-                      <TranscriptRow
-                        // Append-only but for an edit's rerun, which `turnKey` marks with a new generation.
-                        key={fb.turnKey(i)}
-                        turnKey={fb.turnKey(i)}
-                        index={i}
-                        message={m}
-                        isLast={isLast}
-                        replyText={next?.role === "user" ? next.text : undefined}
-                        // Only the last turn's questions are live, so only it re-renders as they fill.
-                        answers={isLast ? fb.answers : NO_ANSWERS}
-                        isHelperTurn={helperTurn === i}
-                        isHelperBrief={isHelperChat && i === 0 && m.role === "user"}
-                        busy={fb.busy}
-                        chatBusy={fb.busy || fb.activeTurns.length >= MAX_LIVE_TURNS}
-                        chatId={fb.active?.id}
-                        noteDomainCode={threadDomain}
-                        readAloud={rowReadAloud}
-                        actions={actions}
-                        refTargets={links.targets[i]}
-                        backs={links.backs[i]}
-                        onJump={jumpTo}
-                        editing={editing?.index === i ? editing.row : null}
-                      />
-                    );
-                  })}
-                </OpenedPagesContext.Provider>
-                {fb.messages.length === 0 && emptyText && <p className="fb-empty">{emptyText}</p>}
-                {popover}
-                {/* A working helper's chat takes no message; this is its one control. */}
-                {fb.helperRunning && (
-                  <button type="button" className="fb-helper-stop" onClick={fb.stop}>
-                    Stop this helper
-                  </button>
-                )}
-              </main>
-            ) : (
-              <div className="fb-empty">{noSessionText}</div>
-            )}
+            <WidgetFixContext.Provider value={actions.widgetFix}>
+              {fb.active && <PinnedHelperMarkers chat={chatEl} crews={liveCrews} />}
+              {fb.active ? (
+                <main
+                  // A helper's chat is read for its working, not its answer: its thinking trace runs
+                  // the chat's full height rather than in the capped box a parent turn's foot keeps
+                  // (owner, 2026-12-21).
+                  className={`fb-chat${isHelperChat ? " fb-helper-chat" : ""}${skipOffScreen ? " fb-streaming" : ""}`}
+                  aria-label="Conversation"
+                  ref={attachChat}
+                  onScroll={onChatScroll}
+                  onTouchStart={readerStart}
+                  onMouseDown={readerStart}
+                  onWheel={readerNudge}
+                >
+                  <OpenedPagesContext.Provider value={chatOpened}>
+                    {fb.messages.map((m, i) => {
+                      // A card's tap starts a turn the owner never typed: the card shows the answer.
+                      if (m.role === "user" && m.cardAnswer) return null;
+                      const isLast = i === fb.messages.length - 1;
+                      const next = fb.messages[i + 1];
+                      return (
+                        <TranscriptRow
+                          // Append-only but for an edit's rerun, which `turnKey` marks with a new generation.
+                          key={fb.turnKey(i)}
+                          turnKey={fb.turnKey(i)}
+                          index={i}
+                          message={m}
+                          isLast={isLast}
+                          replyText={next?.role === "user" ? next.text : undefined}
+                          // Only the last turn's questions are live, so only it re-renders as they fill.
+                          answers={isLast ? fb.answers : NO_ANSWERS}
+                          isHelperTurn={helperTurn === i}
+                          isHelperBrief={isHelperChat && i === 0 && m.role === "user"}
+                          busy={fb.busy}
+                          chatBusy={fb.busy || fb.activeTurns.length >= MAX_LIVE_TURNS}
+                          chatId={fb.active?.id}
+                          noteDomainCode={threadDomain}
+                          readAloud={rowReadAloud}
+                          actions={actions}
+                          refTargets={links.targets[i]}
+                          backs={links.backs[i]}
+                          onJump={jumpTo}
+                          editing={editing?.index === i ? editing.row : null}
+                        />
+                      );
+                    })}
+                  </OpenedPagesContext.Provider>
+                  {fb.messages.length === 0 && emptyText && <p className="fb-empty">{emptyText}</p>}
+                  {popover}
+                  {/* A working helper's chat takes no message; this is its one control. */}
+                  {fb.helperRunning && (
+                    <button type="button" className="fb-helper-stop" onClick={fb.stop}>
+                      Stop this helper
+                    </button>
+                  )}
+                </main>
+              ) : (
+                <div className="fb-empty">{noSessionText}</div>
+              )}
+            </WidgetFixContext.Provider>
           </WidgetAskContext.Provider>
         </OpenChatContext.Provider>
       </OverlayRootContext.Provider>
@@ -913,6 +915,7 @@ interface RowActions {
   stop: () => void;
   openSession: FullBrain["openChild"];
   widgetAsk: WidgetAsk;
+  widgetFix: WidgetFix;
 }
 
 /** One set of callbacks for as long as a chat is open, each reaching the newest `fb` of THAT
@@ -956,6 +959,9 @@ function useRowActions(now: {
       stop: () => box.now.fb.stop(),
       openSession: (id) => box.now.fb.openChild(id),
       widgetAsk: (text, widgetId) => box.now.fb.send(text, { widgetAsk: widgetId }),
+      // The box writes the turn's words from the widget's own failure; this text never counts.
+      widgetFix: (name) =>
+        box.now.fb.send(`Fix the widget ${name}.`, { cardAnswer: { kind: "widget_fix", name } }),
     }),
     [box, hasNote, hasEntity, hasEnacted],
   );

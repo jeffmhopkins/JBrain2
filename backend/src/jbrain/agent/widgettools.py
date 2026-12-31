@@ -112,6 +112,7 @@ from jbrain.agent.widgets import (
     resolve_public,
     run_lock,
     strip_result_file,
+    undo_time,
     utcnow,
     watch_wake,
 )
@@ -954,6 +955,16 @@ def _whole_or_short(prefix: str) -> bool:
     return True
 
 
+def _undo_note(widget: Widget) -> str:
+    """Said when a code-only save left the card an Undo, so Dave tells the owner it's there."""
+    if undo_time(widget) is None:
+        return ""
+    return (
+        " Only the code changed, so it saved at once; the card offers the owner Undo, which puts"
+        " the code before back. Tell them so in a few words."
+    )
+
+
 def _fetched_meta(shelf: dict[str, bytes]) -> dict[str, dict[str, object]]:
     """The sources' entries of the `meta.json` a run hands its code."""
     raw = shelf.get(META_FILE)
@@ -1784,6 +1795,8 @@ def build_widget_handlers(
             else ""
         )
         if saved.outcome == "saved":
+            changed = allowed is not None and allowed.code != widget.code
+            undo = _undo_note(widget) if changed else ""
             waits = (
                 " New sources asked about earlier still wait for the owner's answer on their"
                 " card; if they allow them, the code saved with that ask replaces this code."
@@ -1794,7 +1807,7 @@ def build_widget_handlers(
                 f"Saved the widget {widget.name}: {len(widget.sources)} source(s) from"
                 f" {_hosts(widget.sources)}{_files_note(widget.files)}.{checked} Run it with"
                 f" widget run name={widget.name}, now and whenever the card should be"
-                f" current.{waits}{renamed}{_helper_note(widget)}{dropped}",
+                f" current.{waits}{renamed}{_helper_note(widget)}{dropped}{undo}",
                 result_brief="saved",
             )
         outside = ""

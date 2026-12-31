@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, type WidgetCardState, api } from "../api/client";
-import { POLL_MS, STALE_MS, WidgetAskContext } from "./WidgetCard";
+import { POLL_MS, STALE_MS, WidgetAskContext, WidgetFixContext } from "./WidgetCard";
 import { OpenChatContext } from "./openChat";
 import type { ViewPayload } from "./types";
 import { resetLiveWidgets, runLiveWidget, seedLiveWidget } from "./views/liveWidget";
@@ -708,5 +708,31 @@ describe("widget_card, after Remove helper", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove it and its runs" }));
     expect(await screen.findByRole("button", { name: /^Refresh$/ })).toBeTruthy();
     expect(screen.queryByRole("tab")).toBeNull();
+  });
+
+  it("offers Ask Dave to fix it on a failed card, by its slug", async () => {
+    vi.spyOn(api, "widgetCard").mockResolvedValue(
+      state({ error: "source near.json answered 404" }),
+    );
+    const fix = vi.fn().mockResolvedValue(true);
+    render(
+      <WidgetFixContext.Provider value={fix}>
+        <ToolView payload={view({ ...payload, error: "source near.json answered 404" })} />
+      </WidgetFixContext.Provider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Ask Dave to fix it" }));
+    expect(fix).toHaveBeenCalledWith("airspace-sweep");
+  });
+
+  it("puts the code back on Undo after Dave changed it, then runs it", async () => {
+    vi.spyOn(api, "widgetCard").mockResolvedValue(state({ undo_at: NOW.toISOString() }));
+    const undo = vi.spyOn(api, "undoWidgetCode").mockResolvedValue(state({ undo_at: null }));
+    const run = vi.spyOn(api, "runWidget").mockResolvedValue(state());
+    render(<ToolView payload={view(payload)} />);
+    expect(await screen.findByText(/Dave changed the code/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(undo).toHaveBeenCalledWith("w1"));
+    await waitFor(() => expect(run).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByText(/Dave changed the code/)).toBeNull());
   });
 });

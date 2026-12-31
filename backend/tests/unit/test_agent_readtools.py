@@ -2176,11 +2176,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # (WIDGET_HELPERS_PLAN.md W1); v12: schedule and unschedule (W2); v13: research (W2b);
         # v14: research_off replaces research "none", and a helper keeps off library copies;
         # v15: fixed mode for health, finance and location widgets (W3);
-        # v16: library copies carry a helper's research (W3b).
+        # v16: library copies carry a helper's research (W3b);
+        # v17: Ask Dave to fix it, and a code-only save's Undo (W4a).
         "widget.tool": (
             "widget",
-            16,
-            "4deac2cf2ad6975a9df171fce478b991fe2db0020e388180f29bbdd3c34a1146",
+            17,
+            "8026bfe8bfc0b3339c9b6d327e1b120d2a4b0905658c3052430cddb49110fb38",
         ),
         # v11: the one figure tool (FIGURE_TOOL_PLAN F2): it absorbed render_html (a page,
         # flowing or fixed, of id'd html components and marks) and show_canvas (`show`),
