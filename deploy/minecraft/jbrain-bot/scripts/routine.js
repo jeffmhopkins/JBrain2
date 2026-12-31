@@ -166,6 +166,8 @@ export const freshState = () => ({
   // Shears tried on sheep toward a bed this run, found or not.
   shear_tries: 0,
   shear_why: "",
+  shear_wait: false,
+  shear_from: null,
   camp_tried: false,
   // The time of day a rest at home began (null: not resting), and whether today's rest
   // ran out without healing.
@@ -498,7 +500,11 @@ const restStep = (obs, st, tick, atHome, goHome) => {
   return step("wait", {}, { why: `resting at home (health ${Math.round(health)})`, rest: true });
 };
 
-const SHEAR_TRIES = 4;
+const SHEAR_TRIES = 8;
+// None to shear near (all shorn, trial 23 on the box 2026-12-31: two shears gave two wool,
+// then four tries in a row found none): a minute's wait, as a shorn sheep grows its wool
+// back eating grass, before the next.
+export const SHEAR_WAIT = 1200;
 
 /** A bed made when it has none: three wool (shorn, with shears made from two iron ingots)
  * and three planks at a crafting table. Trials 17 to 22 (2026-12-31): creepers blew up its
@@ -522,7 +528,17 @@ export const bedMakeStep = (obs, st) => {
     if (!table) return null;
     return toBlock(table, pos, tag) ?? step("craft", { item: "bed", count: 1 }, tag);
   }
-  if (inv.shears) return st.shear_tries < SHEAR_TRIES ? step("shear", {}, tag) : null;
+  if (inv.shears) {
+    if (st.shear_tries >= SHEAR_TRIES) return null;
+    if (st.shear_wait) {
+      const tick = int(obs.time?.tick ?? 0) || 0;
+      st.shear_from ??= tick;
+      if (mod(tick - st.shear_from, DAY_TICKS) < SHEAR_WAIT) return step("wait", {}, { why: "no sheep with wool near: waiting for it to grow back" });
+      st.shear_wait = false;
+      st.shear_from = null;
+    }
+    return step("shear", {}, tag);
+  }
   if ((inv.iron_ingot ?? 0) >= 2) return step("craft", { item: "shears", count: 1 }, tag);
   return null;
 };
@@ -772,6 +788,7 @@ export const learn = (s, answer, st) => {
     // Each try counts, a sheep found or not: no sheep near is no reason to stop yet.
     st.shear_tries += 1;
     st.shear_why = outcome || status;
+    st.shear_wait = outcome.startsWith("no sheep");
     st.fails = 0;
     return;
   }
