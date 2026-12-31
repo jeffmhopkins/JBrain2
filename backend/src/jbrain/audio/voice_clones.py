@@ -39,8 +39,8 @@ MAX_SECONDS = 30.0
 # Under this Base has too little to copy; Gufo's own guide asks for several seconds.
 MIN_SECONDS = 3.0
 # What tts-stt's /tts/clone forwards (CLONE_MAX_B64 is 2 MiB of base64, about 1.57 MB): 30 s of
-# 24 kHz mono PCM16 is 1.44 MB, and the PWA sends 16 kHz mono, under 1 MB. Kept here at save so a
-# clip the speech service would refuse on every render is never stored.
+# 24 kHz mono PCM16 is 1.44 MB, the rate the PWA records and uploads at (29.5 s at most). Kept
+# here at save so a clip the speech service would refuse on every render is never stored.
 MAX_BYTES = 1_500_000
 NAME_MAX = 40
 TRANSCRIPT_MAX = 1000
@@ -81,7 +81,7 @@ def clone_ids(clone_id: str) -> tuple[str, str]:
 
 def check_wav(data: bytes) -> float:
     """The clip's length in seconds, or BadRecording. PCM16 only: the PWA encodes every
-    recording and upload to 16 kHz mono PCM16 itself, so anything else did not come from it."""
+    recording and upload to 24 kHz mono PCM16 itself, so anything else did not come from it."""
     if len(data) > MAX_BYTES:
         raise BadRecording("the recording is too large")
     try:

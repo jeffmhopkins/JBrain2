@@ -10,7 +10,7 @@
  * meter and the speech count are needed while the person reads.
  */
 
-import { Downsampler, PhraseCutter, RATE } from "./dictation";
+import { Downsampler, type Gate, PhraseCutter, RATE } from "./dictation";
 import { wavFromPcm16 } from "./doorTalk";
 import { normalisingGain } from "./voiceMessage";
 
@@ -77,8 +77,13 @@ export function takeToWav(chunks: Float32Array[], rate: number = RATE): Blob {
 
 /** Seconds of speech in what the cutter has heard: every closed phrase plus the open one. */
 export class SpeechCount {
-  private readonly cutter = new PhraseCutter(0);
+  private readonly cutter: PhraseCutter;
   private closedMs = 0;
+
+  /** `gate` low for a raw mic: with the browser's gain off, a voice arrives quieter. */
+  constructor(gate?: Gate) {
+    this.cutter = new PhraseCutter(0, gate);
+  }
 
   push(samples: Float32Array): void {
     for (const p of this.cutter.push(samples)) this.closedMs += p.endMs - p.startMs;
@@ -129,19 +134,19 @@ function lineStarter({ rate, raw }: LineOptions): StartLine {
     }
     const down = new Downsampler(ctx.sampleRate);
     const keep = rate === RATE ? null : new Downsampler(ctx.sampleRate, rate);
-    const count = new SpeechCount();
+    const count = new SpeechCount(raw ? "low" : undefined);
     const chunks: Float32Array[] = [];
     let open = true;
     tap.onaudioprocess = (ev) => {
       if (!open) return;
-      const raw = ev.inputBuffer.getChannelData(0);
-      const s = down.push(raw);
+      const input = ev.inputBuffer.getChannelData(0);
+      const s = down.push(input);
       if (onSamples) {
         // A listener runs for minutes; it keeps its own few seconds, not the whole take.
         onSamples(s);
         return;
       }
-      chunks.push(keep ? keep.push(raw) : s);
+      chunks.push(keep ? keep.push(input) : s);
       count.push(s);
       onTick(count.level, count.speech);
     };
