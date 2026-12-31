@@ -1,6 +1,6 @@
 # Minecraft bot — the box's own model plays on our Bedrock server
 
-> **Status:** In progress · **Last verified:** 2026-12-30 · **Waves:** B0✅ B1◻️ B1c◻️ B2◻️ B2b◻️ B2c◻️ B3◻️ B4◻️ B5◻️
+> **Status:** In progress · **Last verified:** 2026-12-31 · **Waves:** B0✅ B1◻️ B1c◻️ B2◻️ B2b◻️ B2c◻️ B3◻️ B4◻️ B5◻️
 
 The owner wants the box's local model (Qwen4 35B-A3B on Gufo: native vision, about 90 tokens
 a second for one chat) to **actually play Minecraft on our own Bedrock server** (owner,
@@ -1160,6 +1160,20 @@ sleep in a bed at all.
     hurt it down to `LOW_HEALTH` (6), armed or not, as running down a tunnel one block
     wide was no escape and a zombie followed it.
     With no sword or axe a fight holds its best pickaxe, then a shovel (`bestMelee`).
+  - Armor (after trial 10, 2026-12-31: three zombies at once in the rain, where undead
+    don't burn by day, killed it in a few minutes with a pickaxe in hand). The pack puts
+    on the best armor it carries every second (`armorToWear`: leather up to netherite,
+    never a turtle shell or an elytra), whatever brought it in, and keeps what it wears
+    with its inventory, so a despawn, a reload or a death's pickup gives it back. Each
+    morning at home the routine works toward iron armor before mining, chestplate first:
+    it places a crafting table it carries (kept through the night's putting away, as is a
+    furnace), crafts a furnace from 8 cobblestone and places it, both from beside the
+    bed, asks its chest once a morning for each of ingots, raw iron and coal (the whole
+    set's worth), and smelts and crafts piece by piece. Those steps are marked
+    `armor`, so one that fails or lacks what it needs leaves armor for the next morning,
+    never a fault that stops the routine. The home's table and furnace are its own,
+    within 8 blocks of the bed (`homeOf`), and it walks to each before using it.
+    Only the pack's policy does this; the Python fallback doesn't.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the

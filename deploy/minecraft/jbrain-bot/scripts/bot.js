@@ -143,6 +143,7 @@ const observe = (b) => {
     time: world.getTimeOfDay?.(),
     held: held?.typeId,
     items: slots(b),
+    worn: worn(b),
     blocks: notable,
     home: R.homeOf(placedSpots(b), b.dimension.id),
     ...nearby(b),
@@ -156,8 +157,64 @@ const at = (b) => {
 
 // ---- the kept inventory and the ticking area ------------------------------------------
 
+// ---- armor ---------------------------------------------------------------------------
+
+const equipment = (b) => {
+  try {
+    return b.getComponent("minecraft:equippable");
+  } catch {
+    return undefined;
+  }
+};
+
+/** What it wears, by armor slot: { Head: "minecraft:iron_helmet" }. */
+const worn = (b) => {
+  const eq = equipment(b);
+  const out = {};
+  if (!eq) return out;
+  for (const slot of R.ARMOR_SLOTS) {
+    try {
+      const it = eq.getEquipment(slot);
+      if (it) out[slot] = it.typeId;
+    } catch {
+      // A slot this build won't read is left bare.
+    }
+  }
+  return out;
+};
+
+// How often it checks its pack for armor to put on: whatever brought a piece in (a
+// pickup, a craft, a withdraw, a respawn's kit), it is worn within a second.
+const WEAR_EVERY = 20;
+
+/** Puts on the best armor it carries, the piece it had on going back into the pack. */
+const wearBest = (b) => {
+  const eq = equipment(b);
+  const inv = inventory(b);
+  if (!eq || !inv) return;
+  for (const { slot, from } of R.armorToWear(slots(b), worn(b))) {
+    const piece = inv.getItem(from);
+    if (!piece) continue;
+    let off;
+    try {
+      off = eq.getEquipment(slot);
+      eq.setEquipment(slot, piece);
+    } catch {
+      continue;
+    }
+    inv.setItem(from, undefined);
+    if (off) {
+      const rest = inv.addItem(off);
+      if (rest) b.dimension.spawnItem(rest, b.location);
+    }
+  }
+};
+
 const keepInventory = (b) => {
-  const packed = R.packInventory(slots(b));
+  // Worn armor too, in slots below 0 (-1 for the first armor slot): a despawn or a death
+  // takes it with the rest. Only its id, as for the rest, so it comes back undamaged.
+  const on = Object.entries(worn(b)).map(([slot, typeId]) => ({ slot: -1 - R.ARMOR_SLOTS.indexOf(slot), typeId, amount: 1 }));
+  const packed = R.packInventory([...slots(b), ...on]);
   if (world.getDynamicProperty(BOT_INV) !== packed) world.setDynamicProperty(BOT_INV, packed);
 };
 
@@ -171,7 +228,9 @@ const restoreInventory = (b) => {
     if (!inv || slots(b).length) return;
     for (const s of kept) {
       try {
-        inv.setItem(s.slot, new ItemStack(s.typeId, s.amount));
+        const armorSlot = R.ARMOR_SLOTS[-1 - s.slot];
+        if (armorSlot) equipment(b)?.setEquipment(armorSlot, new ItemStack(s.typeId, s.amount));
+        else if (s.slot >= 0) inv.setItem(s.slot, new ItemStack(s.typeId, s.amount));
       } catch {
         // An item this build no longer knows is lost rather than stopping the spawn.
       }
@@ -1970,6 +2029,7 @@ const loop = () => {
     if (died) return;
     const tick = system.currentTick;
     followArea(b);
+    if (tick % WEAR_EVERY === 0) wearBest(b);
     keepInventory(b);
     scanStep(b);
     reflexes(b, tick);

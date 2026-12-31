@@ -128,6 +128,27 @@ test("despawn keeps the inventory, and the next spawn puts it back", () => {
   assert.deepEqual(last(), { ev: "bot", id: "d3", status: "failed", why: "no bot" });
 });
 
+test("it puts on the best armor it carries, and wears it again after a despawn", () => {
+  const bot = spawn();
+  bot.equipment.Head = new ItemStack("minecraft:leather_helmet", 1);
+  bot.inventory.setItem(2, new ItemStack("minecraft:iron_helmet", 1));
+  bot.inventory.setItem(3, new ItemStack("minecraft:iron_chestplate", 1));
+  loops(2);
+  assert.equal(bot.equipment.Head.typeId, "minecraft:iron_helmet");
+  assert.equal(bot.equipment.Chest.typeId, "minecraft:iron_chestplate");
+  assert.equal(bot.inventory.getItem(3), undefined);
+  const held = (b) => [...Array(b.inventory.size).keys()].map((i) => b.inventory.getItem(i)?.typeId).filter(Boolean);
+  assert.deepEqual(held(bot), ["minecraft:leather_helmet"]);
+  send({ op: "observe", id: "o" });
+  assert.deepEqual(final("o").obs.worn, { Head: "iron_helmet", Chest: "iron_chestplate" });
+  send({ op: "despawn", id: "d" });
+  const again = spawn();
+  assert.equal(last().restored, 3);
+  sim.flush();
+  assert.equal(again.equipment.Chest.typeId, "minecraft:iron_chestplate");
+  assert.deepEqual(held(again), ["minecraft:leather_helmet"]);
+});
+
 test("a body a script reload left behind is found by its id and removed first", () => {
   const old = { id: "-77", disconnected: false, disconnect() { this.disconnected = true; } };
   world.getEntity = (id) => (id === old.id ? old : undefined);

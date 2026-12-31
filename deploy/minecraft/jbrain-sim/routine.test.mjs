@@ -175,3 +175,78 @@ test("nothing is decided while a reflex has the body, and every stair opens away
   assert.equal(r.stairs(45, 1, 11), 42);
   assert.equal(r.stairs(1, 1, 11), 0);
 });
+
+test("mornings at home go to iron armor, from the chest's raw iron, before mining", () => {
+  const home = { ...HOME, table: [102, 64, 200], furnace: [98, 64, 200] };
+  const at = (inv, kw = {}) => obs({ home, inv: { stone_pickaxe: 1, ...inv }, ...kw });
+  const st = state();
+  // The whole set's worth, once each kind: ingots put away, then raw iron, then coal.
+  let s = r.decide(at({}), st);
+  assert.deepEqual([s.verb, s.args, s.armor], ["withdraw", { item: "iron_ingot", count: 24 }, true]);
+  r.learn(s, { status: "failed", why: "no iron_ingot in the chest" }, st);
+  assert.equal(st.fails, 0);
+  s = r.decide(at({}), st);
+  assert.deepEqual([s.verb, s.args], ["withdraw", { item: "raw_iron", count: 24 }]);
+  r.learn(s, { status: "done", item: "raw_iron", count: 15 }, st);
+  s = r.decide(at({ raw_iron: 15 }), st);
+  assert.deepEqual([s.verb, s.args], ["withdraw", { item: "coal", count: 4 }]);
+  r.learn(s, { status: "done" }, st);
+  s = r.decide(at({ raw_iron: 15, coal: 2 }), st);
+  assert.deepEqual([s.verb, s.args], ["smelt", { item: "raw_iron", count: 8 }]);
+  r.learn(s, { status: "done", made: 8 }, st);
+  s = r.decide(at({ iron_ingot: 8, raw_iron: 7, coal: 1 }), st);
+  assert.deepEqual([s.verb, s.args], ["craft", { item: "iron_chestplate", count: 1 }]);
+  r.learn(s, { status: "done" }, st);
+  // Made but not yet put on: that slot is done all the same, and the leggings follow.
+  s = r.decide(at({ iron_chestplate: 1, raw_iron: 7, coal: 1 }), st);
+  assert.deepEqual([s.verb, s.args], ["smelt", { item: "raw_iron", count: 7 }]);
+  r.learn(s, { status: "busy with defend" }, st);
+  assert.equal(st.fails, 0);
+  s = r.decide(at({ iron_chestplate: 1 }), st);
+  assert.equal(s.verb, "go_to", "nothing left to ask for: off to mine");
+  assert.equal(s.site, 0);
+  assert.equal(st.fails, 0);
+  // From its table, out of the bed's reach: the work it began goes on there.
+  const far = state({ armor_on: true });
+  s = r.decide(at({ iron_ingot: 7 }, { worn: { Chest: "iron_chestplate" }, pos: { x: 110.5, y: 64, z: 200.5 } }), far);
+  assert.deepEqual([s.verb, s.args.x], ["go_to", 102.5]);
+});
+
+test("a station it lacks is placed or made, and a failed step leaves armor till tomorrow", () => {
+  const st = state();
+  let s = r.decide(obs({ inv: { stone_pickaxe: 1, crafting_table: 1 } }), st);
+  assert.deepEqual([s.verb, s.args], ["place", { block: "crafting_table", at: "ahead" }]);
+  r.learn(s, { status: "done", placed: "crafting_table" }, st);
+  // Placed and still not counted as the home's: not made and placed again.
+  assert.equal(r.decide(obs({ inv: { stone_pickaxe: 1, crafting_table: 1 } }), st).verb, "go_to");
+  assert.equal(st.armor_done, true);
+  // From further off, a station is placed only once back beside the bed.
+  const far = state({ armor_on: true });
+  s = r.decide(obs({ inv: { stone_pickaxe: 1, crafting_table: 1 }, pos: { x: 106.5, y: 64, z: 200.5 } }), far);
+  assert.deepEqual([s.verb, s.args], ["go_to", { x: 100.5, y: 64, z: 200.5 }]);
+  const home = { ...HOME, table: [101, 64, 201] };
+  r.learn(r.step("sleep"), { status: "done" }, st);
+  s = r.decide(obs({ home, inv: { stone_pickaxe: 1, cobblestone: 5 } }), st);
+  assert.deepEqual([s.verb, s.args], ["withdraw", { item: "iron_ingot", count: 24 }]);
+  r.learn(s, { status: "failed" }, st);
+  s = r.decide(obs({ home, inv: { stone_pickaxe: 1, cobblestone: 5 } }), st);
+  assert.deepEqual([s.verb, s.args], ["withdraw", { item: "cobblestone", count: 3 }]);
+  r.learn(s, { status: "done" }, st);
+  s = r.decide(obs({ home, inv: { stone_pickaxe: 1, cobblestone: 9 } }), st);
+  assert.deepEqual([s.verb, s.args], ["craft", { item: "furnace", count: 1 }]);
+  s = r.decide(obs({ home, inv: { stone_pickaxe: 1, furnace: 1 } }), st);
+  assert.deepEqual([s.verb, s.args], ["place", { block: "furnace", at: "ahead" }]);
+  r.learn(s, { status: "failed", why: "the game refused the placement" }, st);
+  assert.equal(st.fails, 0);
+  assert.equal(r.decide(obs({ home, inv: { stone_pickaxe: 1, furnace: 1 } }), st).verb, "go_to");
+  // A night's sleep starts the next morning's try.
+  r.learn(r.step("sleep"), { status: "done" }, st);
+  assert.deepEqual(r.decide(obs({ home, inv: { stone_pickaxe: 1, furnace: 1 } }), st).args, { item: "iron_ingot", count: 24 });
+  // Nothing toward it: no armor work, and none by night or with iron on.
+  assert.equal(r.decide(obs(), state()).verb, "go_to");
+  const odd = { Head: "carved_pumpkin", Chest: "elytra", Legs: "iron_leggings", Feet: "diamond_boots" };
+  assert.equal(r.decide(obs({ worn: odd, inv: { stone_pickaxe: 1, crafting_table: 1 } }), state()).verb, "go_to");
+  const full = { Head: "iron_helmet", Chest: "diamond_chestplate", Legs: "iron_leggings", Feet: "iron_boots" };
+  assert.equal(r.decide(obs({ worn: full, inv: { stone_pickaxe: 1, crafting_table: 1 } }), state()).verb, "go_to");
+  assert.notEqual(r.decide(obs({ time: NIGHT, inv: { stone_pickaxe: 1, crafting_table: 1 } }), state()).verb, "place");
+});

@@ -65,6 +65,17 @@ export const MINE_TO_UP = 8;
 // A verb that failed this many times in a row stops the routine, rather than loop on it.
 export const FAILS_MAX = 3;
 export const PICKAXES = ["diamond_pickaxe", "iron_pickaxe", "stone_pickaxe", "wooden_pickaxe"];
+// The iron armor it makes at home, most protection first, with the ingots each takes. A
+// slot already in iron or better is done.
+export const IRON_ARMOR = [["iron_chestplate", 8], ["iron_leggings", 7], ["iron_helmet", 5], ["iron_boots", 4]];
+const ARMOR_SLOT = { helmet: "Head", chestplate: "Chest", leggings: "Legs", boots: "Feet" };
+const STRONG = /^(iron|diamond|netherite)_/;
+// Worn armor the routine replaces; anything else worn in a slot (iron up, or an elytra
+// or a pumpkin the pack leaves on) covers it.
+const WEAK = /^(leather|golden|chainmail)_/;
+// One coal (or charcoal) smelts this many.
+export const COAL_SMELTS = 8;
+export const FURNACE_COBBLE = 8;
 
 /** What the routine remembers between steps. */
 export const freshState = () => ({
@@ -107,6 +118,15 @@ export const freshState = () => ({
   recover: false,
   // The bed the run began with: a bed put back near it is taken as the home.
   home: null,
+  // Set once a morning's armor work is done or can't go on: the rest of the day is mining,
+  // and the next morning tries again.
+  armor_done: false,
+  // What it asked the chest for toward armor this morning: each kind once.
+  armor_asked: [],
+  // Armor work under way: it goes on away from the bed, by its table or furnace.
+  armor_on: false,
+  // The stations it placed this morning: one still not its home's isn't placed again.
+  armor_placed: [],
   // Set to why when the routine can't go on (the chests are full): it stops.
   halt: "",
   // Why the last failed verb failed, for the stop after FAILS_MAX of them.
@@ -163,6 +183,79 @@ const toChest = (obs, pos) => {
   const far = Math.max(Math.abs(pos.x - chest[0] - 0.5), Math.abs(pos.z - chest[2] - 0.5));
   if (far <= CHEST_NEAR && Math.abs(pos.y - chest[1]) <= CHEST_NEAR) return null;
   return step("go_to", { x: chest[0] + 0.5, y: chest[1], z: chest[2] + 0.5 });
+};
+
+/** A walk to within reach of one of the home's blocks (`at`, [x, y, z]), or null. */
+const toBlock = (at, pos) => {
+  if (!Array.isArray(at) || at.length !== 3 || !pos || pos.x === undefined) return null;
+  const far = Math.max(Math.abs(pos.x - at[0] - 0.5), Math.abs(pos.z - at[2] - 0.5));
+  if (far <= CHEST_NEAR && Math.abs(pos.y - at[1]) <= CHEST_NEAR) return null;
+  return step("go_to", { x: at[0] + 0.5, y: at[1], z: at[2] + 0.5 }, { armor: true });
+};
+
+/** The morning's next step toward iron armor, at home, or null when there is none to take
+ * (the slots are in iron, or it lacks what the next piece takes). Trial 10 (2026-12-31):
+ * three zombies at once in the rain killed it in a few minutes, pickaxe in hand. Raw iron
+ * comes from its mines, put away each night, so it is asked of the chest. Every step is
+ * marked `armor`: one that fails ends the morning's armor work, never the routine. */
+export const armorStep = (obs, st) => {
+  if (st.armor_done) return null;
+  const worn = obs.worn ?? {};
+  const inv = obs.inv ?? {};
+  // A piece carried counts as worn: the pack puts it on within a second, maybe after this
+  // observation was read.
+  const covered = (kind) =>
+    (worn[ARMOR_SLOT[kind]] && !WEAK.test(String(worn[ARMOR_SLOT[kind]]))) || Object.keys(inv).some((id) => STRONG.test(id) && id.endsWith(`_${kind}`));
+  const missing = IRON_ARMOR.filter(([id]) => !covered(id.split("_")[1]));
+  if (!missing.length) return null;
+  const [piece, cost] = missing[0];
+  // What the whole set still takes: asked of the chest at once, as each kind is asked
+  // only once a morning.
+  const total = missing.reduce((n, [, c]) => n + c, 0);
+  const pos = obs.pos ?? {};
+  const home = obs.home ?? {};
+  const armor = { armor: true };
+  const ask = (item, count) => {
+    if (count < 1 || !home.chests || st.armor_asked.includes(item)) return null;
+    return toBlock(home.chest, pos) ?? step("withdraw", { item, count }, armor);
+  };
+  // A station goes down from beside the bed only, where homeOf counts it: one placed from
+  // further off went uncounted, and another was made and placed, over and over. One
+  // placed this morning that still isn't counted ends the armor work for the day.
+  const bed = home.bed;
+  const place = (block) => {
+    if (st.armor_placed.includes(block)) {
+      st.armor_done = true;
+      return null;
+    }
+    if (dist(pos, bed) <= HOME_NEAR) return step("place", { block, at: "ahead" }, armor);
+    return step("go_to", { x: bed[0] + 0.5, y: bed[1], z: bed[2] + 0.5 }, armor);
+  };
+  // A table carried is kept through the night's putting away (kitSlots), so one never
+  // given is no armor work at all.
+  if (!home.table) return inv.crafting_table ? place("crafting_table") : null;
+  const ingots = inv.iron_ingot ?? 0;
+  if (ingots >= cost) return toBlock(home.table, pos) ?? step("craft", { item: piece, count: 1 }, armor);
+  const kept = ask("iron_ingot", total - ingots);
+  if (kept) return kept;
+  if (!home.furnace) {
+    if (inv.furnace) return place("furnace");
+    const cobble = (inv.cobblestone ?? 0) + (inv.cobbled_deepslate ?? 0);
+    if (cobble >= FURNACE_COBBLE) return toBlock(home.table, pos) ?? step("craft", { item: "furnace", count: 1 }, armor);
+    return ask("cobblestone", FURNACE_COBBLE - cobble);
+  }
+  const raw = inv.raw_iron ?? 0;
+  const smelts = total - ingots;
+  const more = ask("raw_iron", smelts - raw);
+  if (more) return more;
+  const need = cost - ingots;
+  if (raw < need) return null;
+  // One kind in the furnace's fuel slot: the larger of the two is what covers it, never
+  // the sum, or the pack would burn its sticks.
+  const coal = Math.max(inv.coal ?? 0, inv.charcoal ?? 0);
+  // Each piece is its own smelt, of 8 or fewer: a coal apiece.
+  if (coal * COAL_SMELTS < need) return ask("coal", missing.length - coal);
+  return toBlock(home.furnace, pos) ?? step("smelt", { item: "raw_iron", count: need }, armor);
 };
 
 /** Where mine `n` starts: a lane north then south of home, the lanes alternating east and
@@ -253,6 +346,13 @@ export const decide = (obs, st, windingDown = false) => {
     if (now === "night") return st.hole_next ? step("hole_up") : step("sleep");
     return step("wait", {}, { why: "home for the night; waiting for it to fall" });
   }
+  if (atHome || st.armor_on) {
+    // Begun from home (the morning, mostly), never a walk back for it; once begun it goes
+    // on by its table, furnace and chest, which can stand out of the bed's reach.
+    const a = armorStep(obs, st);
+    st.armor_on = Boolean(a);
+    if (a) return a;
+  }
   if (!PICKAXES.some((p) => inv[p])) {
     const left = PICKAXES.filter((p) => !st.withdrawn.includes(p));
     if (chests && left.length && chestWalk) return chestWalk;
@@ -320,6 +420,20 @@ export const learn = (s, answer, st) => {
     // sidecar blip) is no word: the bot may well still be sealed in.
     if ("hole" in answer) st.in_hole = Boolean(answer.hole);
   }
+  if (s.armor && outcome.startsWith("busy with")) {
+    // A reflex still had the body: sent again after the wait, no fault.
+    st.pause = true;
+    return;
+  }
+  if (s.armor && !outcome.startsWith("interrupted:")) {
+    if (s.verb === "withdraw") st.armor_asked.push(String(s.args.item));
+    else if (s.verb === "place" && status === "done") st.armor_placed.push(String(s.args.block));
+    // Short of something, or a station it can't use: the armor waits for tomorrow, and
+    // the day goes to mining as before.
+    else if (status !== "done") st.armor_done = true;
+    if (status === "done" && s.verb !== "go_to") st.fails = 0;
+    return;
+  }
   if (outcome.startsWith("interrupted:")) {
     // A reflex took the body (fleeing a creeper, eating, fighting back): no fault, and it
     // may have run off. Wait, walk back to the site, and dig to the same ore again; a mine
@@ -327,6 +441,8 @@ export const learn = (s, answer, st) => {
     // from one creeper stopped the routine).
     st.pause = true;
     st.at_site = -1;
+    // Run off from home: armor waits until it's back by the bed.
+    st.armor_on = false;
     st.interrupts += 1;
     if (st.interrupts >= INTERRUPTS_MAX) st.halt = `reflexes keep cutting in: ${outcome}`;
     if (s.verb === "strip_mine" || s.verb === "mine_to") {
@@ -403,6 +519,7 @@ export const learn = (s, answer, st) => {
     st.leave = false;
     st.in_hole = false;
     st.hole_next = false;
+    st.armor_on = false;
     st.recover = Boolean(answer.drops);
     if (st.deaths >= DEATHS_MAX) st.halt = `it died ${st.deaths} times: somewhere safer, or armor and torches first`;
   } else if (s.verb === "deposit") {
@@ -417,11 +534,19 @@ export const learn = (s, answer, st) => {
     st.full = false;
   } else if (s.verb === "sleep" && status === "done") {
     st.stored_tonight = false;
+    st.armor_done = false;
+    st.armor_asked = [];
+    st.armor_placed = [];
   } else if (s.verb === "hole_up") {
     // Out at sunup is a night done; a hole it couldn't dig or leave is a fault, and the
     // next night starts with the bed again.
     st.hole_next = false;
-    if (status === "done") st.stored_tonight = false;
+    if (status === "done") {
+      st.stored_tonight = false;
+      st.armor_done = false;
+      st.armor_asked = [];
+      st.armor_placed = [];
+    }
     else st.pause = true;
   } else if (s.verb === "strip_mine") {
     st.mines += 1;
