@@ -652,7 +652,18 @@ class WidgetRunner:
         fields = {k: body[k] for k in DRAFT_FIELDS if k in body}
         if not fields.get("code"):
             return f"{file} has no code."
-        both = sorted(k for k in fields if k in arguments)
+        # The file names the widget it drafts, so a draft can't quietly re-save another one.
+        named = ref.group(1).removeprefix("widget-").removesuffix(".json")
+        if not ref.group(1).startswith("widget-") or fields.get("name", named) != named:
+            return (
+                f"{file} must be desk/widget-<name>.json for the widget it drafts, and its name"
+                " the same."
+            )
+        fields["name"] = named
+        # Naming the same widget the file drafts is no clash.
+        both = sorted(
+            k for k in fields if k in arguments and not (k == "name" and arguments[k] == named)
+        )
         if both:
             return f"Give {', '.join(both)} in the draft or in the save, not both."
         merged = {k: v for k, v in arguments.items() if k != "from"} | fields

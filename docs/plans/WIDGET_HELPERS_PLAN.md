@@ -311,9 +311,11 @@ For a heavy card (a map, a big SVG), jerv may hand the code to the existing `BUI
 **As built in W4b:** `widget save` takes `from: "desk:widget-<name>.json"`
 (`WidgetRunner.desk_draft`). The draft's `name`, `title`, `sources`, `research`, `code`,
 `controls`, `width` and `theme` are the save's; a field given both there and in the call is
-refused, and anything else in the draft is ignored. Reading it marks the turn as having read
-outside text (`desk`), so the save asks on the card even in the owner's turn, and the draft is
-deleted once the save is saved or asked. A health, finance or location chat refuses a draft.
+refused, and anything else in the draft is ignored. The file must be `widget-<name>.json` for the
+widget it drafts. Reading it marks the turn as having read outside text (`desk`), so the save goes
+as one after outside text: a new widget or new sources ask on the card, even in the owner's turn,
+and a code-only change saves with Undo (a watched widget's asks). The draft is deleted once the
+save is saved or asked. A health, finance or location chat refuses a draft.
 `widget.tool` v18 tells jerv how to brief the builder.
 
 ### 4.2 Fixing, only when the owner asks

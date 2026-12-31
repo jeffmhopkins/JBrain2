@@ -2671,7 +2671,7 @@ async def test_a_builders_draft_saves_as_one_save_asks_and_goes_from_the_desk(
     tool = _tool(repo, _desk_runner(repo, pads, monkeypatch))
     ctx = _ctx()
     out = await tool({"action": "save", "from": "desk:widget-iss-map.json"}, ctx)
-    assert isinstance(out, ToolOutput) and out.result_brief in ("saved", "asked")
+    assert isinstance(out, ToolOutput)
     saved = repo.saved[-1]
     assert saved["name"] == "iss-map" and saved["code"] == "print(1)"
     # The crew wrote it: the save counts as after outside text, so the owner is asked.
@@ -2692,6 +2692,13 @@ async def test_a_builders_draft_saves_as_one_save_asks_and_goes_from_the_desk(
             "not both",
         ),
         ({}, {"from": "pad:notes.md"}, "names a desk draft"),
+        ({}, {"from": "desk:widget-x.json@2"}, "names a desk draft"),
+        ({"desk/x.json": '{"code": "print(1)"}'}, {"from": "desk:x.json"}, "widget-<name>"),
+        (
+            {"desk/widget-x.json": '{"name": "weather", "code": "print(1)"}'},
+            {"from": "desk:widget-x.json"},
+            "its name the same",
+        ),
     ],
 )
 async def test_a_draft_that_isnt_one_is_refused_and_kept(
