@@ -931,8 +931,9 @@ sleep in a bed at all.
     stands on one. A dark ring is where mobs spawned by the bed: on
     2026-12-31 it died four times inside its own wall in one night, and then a creeper took
     the bed.
-  - **A creeper flee bends away from home:** a flee that would end within 10 of its bed turns
-    up to 90 degrees off straight-away, so a blast that follows it misses the bed and chest.
+  - **A creeper flee bends away from home:** at the bed's level, a flee that would end within
+    10 of the bed turns up to 90 degrees off straight-away, so a blast that follows it misses
+    the bed and chest. When no bend gets that far, and down a mine, it flees straight.
 - **The model is the planner, not the driver.**
   - A routine call to Qwen4 happens only at a decision point: where to dig next, a step that
     failed twice, or a new night. There are **at most 6 calls an hour and 60 a day**.

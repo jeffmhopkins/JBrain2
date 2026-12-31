@@ -1039,12 +1039,14 @@ test("a flee from a creeper near home bends away from the bed, never toward the 
   // Far from home, or no home: straight away.
   assert.ok(near(r.fleeFrom({ x: 0, z: 0 }, { x: 2, z: 0 }, [100, 64, 100]), { x: -8, z: 0 }));
   assert.ok(near(r.fleeFrom({ x: 0, z: 0 }, { x: 2, z: 0 }), { x: -8, z: 0 }));
-  // Home straight behind it: the first bend that ends HOME_KEEP from the bed.
-  const s = r.fleeFrom({ x: 0, z: 0 }, { x: 2, z: 0 }, [-9, 64, 0]);
-  assert.ok(Math.hypot(s.x + 8.5, s.z - 0.5) >= r.HOME_KEEP, JSON.stringify(s));
-  assert.ok(s.x <= 0, "never toward the creeper");
-  assert.ok(Math.abs(Math.hypot(s.x, s.z) - r.FLEE_TO) < 1e-9);
-  // None far enough: the furthest of them.
-  const in_ = r.fleeFrom({ x: 0, z: 0 }, { x: 2, z: 0 }, [0, 64, 0]);
-  assert.ok(Math.abs(Math.hypot(in_.x, in_.z) - r.FLEE_TO) < 1e-9 && in_.x <= 1e-9);
+  // Home straight behind it: the least bend that ends HOME_KEEP from the bed (90 nine
+  // blocks behind, 45 sixteen).
+  const s = r.fleeFrom({ x: 0, y: 64, z: 0 }, { x: 2, z: 0 }, [-9, 64, 0]);
+  assert.ok(near({ x: s.x, z: Math.abs(s.z) }, { x: 0, z: 8 }), JSON.stringify(s));
+  const s45 = r.fleeFrom({ x: 0, y: 64, z: 0 }, { x: 2, z: 0 }, [-16, 64, 0]);
+  assert.ok(near({ x: s45.x, z: Math.abs(s45.z) }, { x: -8 * Math.SQRT1_2, z: 8 * Math.SQRT1_2 }), JSON.stringify(s45));
+  // None far enough (by the bed): straight away.
+  assert.ok(near(r.fleeFrom({ x: 0, y: 64, z: 0 }, { x: 2, z: 0 }, [0, 64, 0]), { x: -8, z: 0 }));
+  // Down a mine under home: straight along its tunnel.
+  assert.ok(near(r.fleeFrom({ x: 0, y: 40, z: 0 }, { x: 2, z: 0 }, [-9, 64, 0]), { x: -8, z: 0 }));
 });
