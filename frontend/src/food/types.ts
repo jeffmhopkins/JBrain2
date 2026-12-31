@@ -69,9 +69,33 @@ export interface Meal {
   /** The owner's correction of the counted meal in words ("I used turkey, not beef"), the
    *  box's recount from it, and its sentence on what changed (F9b). The meal keeps its count
    *  until the new lines land. Absent from an older box; null when never adjusted. */
-  adjust_status?: MealStatus | null;
+  adjust_status?: AdjustStatus | null;
   adjust_text?: string | null;
   adjust_note?: string | null;
+  /** While `proposed`: what approving the correction would do (F9c). Nothing on the meal
+   *  changes until the owner approves it. */
+  adjust_proposal?: AdjustProposal | null;
+}
+
+/** A correction's pass also waits, `proposed`, for the owner's approval. */
+export type AdjustStatus = MealStatus | "proposed";
+
+export interface AdjustProposal {
+  items: {
+    name: string;
+    grams: number;
+    kcal: number;
+    protein_g: number;
+    carbs_g: number;
+    fat_g: number;
+    change: "same" | "changed" | "new";
+  }[];
+  /** The lines approving it would drop, by name. */
+  removed: string[];
+  kcal: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
 }
 
 /** The owner's own last 7 complete days at this hour (box `food/typical.py`): never a goal. */

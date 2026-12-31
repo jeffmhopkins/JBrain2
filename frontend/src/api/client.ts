@@ -16207,6 +16207,22 @@ export const api = {
     return (await response.json()) as Meal;
   },
 
+  /** Apply the correction's proposed lines (F9c); 409 with nothing waiting or once stale. */
+  async foodApproveAdjust(id: string): Promise<Meal> {
+    const response = await request(`/api/food/meals/${encodeURIComponent(id)}/adjust/approve`, {
+      method: "POST",
+    });
+    return (await response.json()) as Meal;
+  },
+
+  /** Drop the correction: the meal stays as it is. */
+  async foodDismissAdjust(id: string): Promise<Meal> {
+    const response = await request(`/api/food/meals/${encodeURIComponent(id)}/adjust`, {
+      method: "DELETE",
+    });
+    return (await response.json()) as Meal;
+  },
+
   /** Drop the after photo: every line counts whole again, as served. */
   async foodRemoveAfterPhoto(id: string): Promise<Meal> {
     const response = await request(`/api/food/meals/${encodeURIComponent(id)}/after`, {

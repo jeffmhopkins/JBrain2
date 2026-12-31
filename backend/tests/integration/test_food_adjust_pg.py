@@ -62,6 +62,8 @@ WHOLE_WHEAT = {
     "fat_g": 1,
     "usual": None,
 }
+# The eggs handed back exactly as the estimate counted them.
+ANSWER_EGGS = {**ANSWER["items"][0], "line": 1}
 TOAST_SWAPPED = {"items": [EGGS, WHOLE_WHEAT], "summary": "Whole wheat toast: 10 kcal less."}
 
 
@@ -127,6 +129,12 @@ async def _queued_ctx(maker: async_sessionmaker, meal_id: str) -> SessionContext
     )
 
 
+def _approve(client: TestClient, meal_id: str) -> dict[str, Any]:
+    approved = client.post(f"/api/food/meals/{meal_id}/adjust/approve")
+    assert approved.status_code == 200, approved.text
+    return approved.json()
+
+
 def _adjust(client: TestClient, meal_id: str, said: str) -> Any:
     return client.post(f"/api/food/meals/{meal_id}/adjust", json={"text": said})
 
@@ -174,9 +182,23 @@ async def test_a_correction_recounts_only_what_it_is_about(
         assert "2. toast: 40 g, 110 kcal" in said
         assert "<correction>\nthe toast was whole wheat\n</correction>" in said
 
-        done = client.get(f"/api/food/meals/{meal['id']}").json()
-        assert done["adjust_status"] == "ready"
-        assert done["adjust_note"] == "Whole wheat toast: 10 kcal less."
+        # Nothing changes until the owner approves: the sheet shows what would.
+        waiting = client.get(f"/api/food/meals/{meal['id']}").json()
+        assert waiting["adjust_status"] == "proposed"
+        assert waiting["adjust_note"] == "Whole wheat toast: 10 kcal less."
+        assert [i["name"] for i in waiting["items"]] == ["fried eggs", "toast"]
+        assert waiting["kcal"] == 326.0 and _day(client)["totals"]["kcal"] == 326.0
+        proposal = waiting["adjust_proposal"]
+        assert [(i["name"], i["kcal"], i["change"]) for i in proposal["items"]] == [
+            ("fried eggs", 216.0, "same"),
+            ("whole wheat toast", 100.0, "changed"),
+        ]
+        assert proposal["removed"] == [] and proposal["kcal"] == 316.0
+
+        done = _approve(client, meal["id"])
+        assert done["adjust_status"] == "ready" and done["adjust_proposal"] is None
+        # Approved once: a second tap has nothing waiting.
+        assert client.post(f"/api/food/meals/{meal['id']}/adjust/approve").status_code == 409
         eggs, toast = done["items"]
         # Handed back unchanged: the same row, still the owner's.
         assert eggs["id"] == eggs_id and eggs["source"] == "owner"
@@ -211,7 +233,10 @@ async def test_a_swap_keeps_the_owners_weight_and_a_line_left_out_is_gone(
             "summary": "Egg whites, no toast.",
         }
         await _run_adjusts(maker, tmp_path, swapped)
-        done = client.get(f"/api/food/meals/{meal['id']}").json()
+        proposal = client.get(f"/api/food/meals/{meal['id']}").json()["adjust_proposal"]
+        assert proposal["removed"] == ["toast"]
+        assert [i["change"] for i in proposal["items"]] == ["changed", "new"]
+        done = _approve(client, meal["id"])
         whites, coffee = done["items"]
         # A new food at the owner's weight: still the weight they set.
         assert (whites["name"], whites["grams"], whites["source"]) == ("egg whites", 120, "owner")
@@ -250,11 +275,15 @@ async def test_a_failed_or_overtaken_pass_leaves_the_meal_as_it_was(
         assert inp is not None and inp.text == "whole wheat toast"
         _adjust(client, meal["id"], "rye toast")
         draft = ItemDraft("rye", 40, 100, 4, 18, 1, "model")
-        assert await food.apply_adjust(ctx, inp, [(1, draft)], "stale") is None
-        assert client.get(f"/api/food/meals/{meal['id']}").json()["kcal"] == 290.0
-        # The newer one's own job counts it.
+        assert await food.propose_adjust(ctx, inp, [(1, draft)], "stale") is None
+        assert client.get(f"/api/food/meals/{meal['id']}").json()["adjust_status"] == "estimating"
+        # The newer one's own job proposes it; Dismiss drops it and the meal is as it was.
         await _run_adjusts(maker, tmp_path, TOAST_SWAPPED)
-        assert client.get(f"/api/food/meals/{meal['id']}").json()["adjust_status"] == "ready"
+        assert client.get(f"/api/food/meals/{meal['id']}").json()["adjust_status"] == "proposed"
+        dropped = client.delete(f"/api/food/meals/{meal['id']}/adjust").json()
+        assert dropped["adjust_status"] is None and dropped["adjust_proposal"] is None
+        assert dropped["kcal"] == 290.0
+        assert client.post(f"/api/food/meals/{meal['id']}/adjust/approve").status_code == 409
     finally:
         client.__exit__(None, None, None)
 
@@ -284,18 +313,24 @@ async def test_an_after_note_is_read_and_an_adjusted_meal_is_judged_again(
         assert "<after>\nate the toast, left half the eggs\n</after>" in fake.calls[0]["user_text"]
         assert client.get(f"/api/food/meals/{meal['id']}").json()["kcal"] == 200.0
 
-        # The correction is of the plate as served, and the new lines are judged again in the
-        # same job, so the meal never counts whole when half the eggs were left.
+        # The correction is of the plate as served, and approving it has the new lines judged
+        # against the after photo again.
         _adjust(client, meal["id"], "the toast was whole wheat")
         fake = await _run_adjusts(
             maker,
             tmp_path,
             {"items": [{**EGGS, "grams": 100, "kcal": 180}, WHOLE_WHEAT], "summary": "ok"},
-            HALF_THE_EGGS,
         )
-        first, second = fake.calls
-        assert "1. fried eggs: 100 g, 180 kcal" in first["user_text"]
-        assert "LAST photo" in second["user_text"] and "<after>" in second["user_text"]
+        assert "1. fried eggs: 100 g, 180 kcal" in fake.calls[0]["user_text"]
+        # The preview counts what was eaten: half the new eggs line was left, as of the old.
+        proposal = client.get(f"/api/food/meals/{meal['id']}").json()["adjust_proposal"]
+        assert [i["kcal"] for i in proposal["items"]] == [90.0, 100.0]
+        assert proposal["kcal"] == 190.0
+        approved = _approve(client, meal["id"])
+        assert approved["leftovers_status"] == "estimating"
+        fake = await _run_leftovers(maker, tmp_path, HALF_THE_EGGS)
+        said = fake.calls[0]["user_text"]
+        assert "LAST photo" in said and "<after>" in said
         done = client.get(f"/api/food/meals/{meal['id']}").json()
         assert done["leftovers_status"] == "ready"
         assert done["items"][0]["left_share"] == 0.5
@@ -349,28 +384,71 @@ async def test_new_numbers_land_and_the_owners_edits_mid_pass_win(
         plain_toast = {**WHOLE_WHEAT, "name": "toast", "kcal": 110, "protein_g": 4}
         plain_toast |= {"carbs_g": 20, "fat_g": 2}
         await _run_adjusts(maker, tmp_path, {"items": [richer, plain_toast], "summary": "oil"})
-        done = client.get(f"/api/food/meals/{meal['id']}").json()
+        done = _approve(client, meal["id"])
         eggs, toast = done["items"]
         assert eggs["id"] != eggs_id and eggs["kcal"] == 220
         assert toast["id"] == toast_id
         eggs_id = eggs["id"]
 
-        # The owner edits while the model runs: the edited line keeps their numbers, a deleted
-        # one stays gone, and one they added stays.
+        # The owner edits before approving: the edited line keeps their numbers, a deleted one
+        # stays gone, and one they added stays.
         _adjust(client, meal["id"], "it was rye toast")
         food = FoodRepo(maker)
         ctx = await _queued_ctx(maker, meal["id"])
         inp = await food.adjust_input(ctx, meal["id"])
         assert inp is not None
+        rye = ItemDraft("rye toast", 40, 100, 4, 18, 1, "model")
+        whites = ItemDraft("egg whites", 100, 52, 11, 1, 0, "model")
+        assert await food.propose_adjust(ctx, inp, [(0, whites), (1, rye)], "rye") is not None
         client.patch(f"/api/food/items/{eggs_id}", json={"grams": 50})
         client.delete(f"/api/food/items/{toast_id}")
         client.post(f"/api/food/meals/{meal['id']}/items", json={"name": "juice", "kcal": 80})
-        rye = ItemDraft("rye toast", 40, 100, 4, 18, 1, "model")
-        whites = ItemDraft("egg whites", 100, 52, 11, 1, 0, "model")
-        out = await food.apply_adjust(ctx, inp, [(0, whites), (1, rye)], "rye")
-        assert out is not None
-        names = [(i["name"], i["kcal"]) for i in out.model_dump()["items"]]
-        assert names == [("fried eggs", 110.0), ("juice", 80.0)]
-        assert [i.position for i in out.items] == [0, 1]
+        preview = client.get(f"/api/food/meals/{meal['id']}").json()["adjust_proposal"]
+        assert [(i["name"], i["change"]) for i in preview["items"]] == [
+            ("fried eggs", "same"),
+            ("juice", "same"),
+        ]
+        out = _approve(client, meal["id"])
+        assert [(i["name"], i["kcal"]) for i in out["items"]] == [
+            ("fried eggs", 110.0),
+            ("juice", 80.0),
+        ]
+        assert [i["position"] for i in out["items"]] == [0, 1]
+
+        # A recount since the proposal was read makes it stale.
+        _adjust(client, meal["id"], "it was rye toast")
+        await _run_adjusts(maker, tmp_path, {"items": [{**EGGS, "line": 1}], "summary": "x"})
+        async with scoped_session(maker, ctx) as s:
+            await s.execute(
+                text("UPDATE app.food_meals SET estimate_run = estimate_run + 1 WHERE id = :m"),
+                {"m": meal["id"]},
+            )
+        stale = client.post(f"/api/food/meals/{meal['id']}/adjust/approve")
+        assert stale.status_code == 409
+    finally:
+        client.__exit__(None, None, None)
+
+
+async def test_an_after_photo_landing_while_a_change_waits_leaves_it_whole(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    client = await _client(database_url, maker, tmp_path)
+    try:
+        meal = await _logged(client, maker, tmp_path)
+        _adjust(client, meal["id"], "the toast was whole wheat")
+        await _run_adjusts(maker, tmp_path, TOAST_SWAPPED | {"items": [ANSWER_EGGS, WHOLE_WHEAT]})
+        added = client.post(
+            f"/api/food/meals/{meal['id']}/after",
+            files={"photo": ("after.jpg", _after_bytes(), "image/jpeg")},
+        )
+        assert added.status_code == 200
+        half_of_each = {"lines": [{"line": 1, "left": 0.5}, {"line": 2, "left": 0.5}]}
+        await _run_leftovers(maker, tmp_path, half_of_each | {"summary": "half left"})
+        # The leftovers moved the toast, not the owner: approving still swaps it.
+        done = _approve(client, meal["id"])
+        assert [i["name"] for i in done["items"]] == ["fried eggs", "whole wheat toast"]
+        assert done["leftovers_status"] == "estimating"
     finally:
         client.__exit__(None, None, None)

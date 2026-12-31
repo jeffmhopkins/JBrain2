@@ -1,6 +1,6 @@
 # Food and weight tracker: photo meals, weigh-ins, trends
 
-> **Status:** In progress · **Last verified:** 2026-12-31 · **Waves:** F1✅ F2✅ F3◻️ (calories burned ✅) F4✅ F5✅ F6✅ F7✅ F8✅ F9✅ F9b✅
+> **Status:** In progress · **Last verified:** 2026-12-31 · **Waves:** F1✅ F2✅ F3◻️ (calories burned ✅) F4✅ F5✅ F6✅ F7✅ F8✅ F9✅ F9b✅ F9c✅
 
 The owner, 2026-12-26: *"Let's make a food and weight tracker. … I plan on using pictures to
 estimate calories."* Picked from three directions (`../mocks/food-tracker/`): **B, the Today page,
@@ -135,7 +135,9 @@ policy `USING/WITH CHECK (app.has_domain_scope(domain_code))`, grants to `jbrain
 | `GET /meals/{id}/live` | SSE of the estimate's reasoning while it is `estimating`: a `snapshot` of the stored account, then `delta`s each with its `offset` into it, then `end`; `unavailable` when the box has no live feed. 404 for a meal the caller cannot read |
 | `POST /meals/{id}/estimate` | re-run the estimate (after `failed`) |
 | `POST /meals/{id}/after` (F9, multipart: one `photo`, optional `note` since F9b) | the plate after eating, and what the owner said they ate or left (`after_note`, read by the pass beside the picture): hung on the meal's note, it replaces any earlier after photo, sets `leftovers_status` to `estimating` and enqueues `food_leftovers`; 409 until the meal is counted (`ready` with lines) |
-| `POST /meals/{id}/adjust` (F9b, JSON `text`, 1-1000 characters) | the owner's correction of a counted meal in words: sets `adjust_status` to `estimating` and enqueues `food_adjust`, the meal staying counted as it was until the new lines land; 409 until the meal is counted and for a meal moved out of the food log |
+| `POST /meals/{id}/adjust` (F9b, JSON `text`, 1-1000 characters) | the owner's correction of a counted meal in words: sets `adjust_status` to `estimating` and enqueues `food_adjust`, whose answer waits as `proposed` with `adjust_proposal` (F9c); the meal stays counted as it was. 409 until the meal is counted and for a meal moved out of the food log |
+| `POST /meals/{id}/adjust/approve` (F9c) | applies the proposed lines; a meal with an after photo has them judged again (`food_leftovers` enqueued). 409 with nothing waiting, or once a recount made it stale |
+| `DELETE /meals/{id}/adjust` (F9c) | drops a waiting, failed or running correction; the meal stays as it is |
 | `DELETE /meals/{id}/after` (F9) | drops the after photo: every line back to what was served, the attachment unlinked and the note re-ingested |
 | `POST /meals/{id}/leftovers` (F9) | the leftovers pass again, after `failed`; 409 with no after photo or once `ready` |
 | `DELETE /meals/{id}` | deletes the meal's note, which purges the rows |
@@ -1681,6 +1683,33 @@ As built (`food/adjust.py`, `food/prompts/vision_meal_adjust.prompt`, migration 
   day, an owner's line kept, a swap at the owner's weight, a line dropped, a failed and an
   overtaken pass, the after words, a re-judged after photo, a recount dropping the correction),
   and the sheet tests (`MealSheet.test.tsx`).
+
+### F9c · A correction waits for the owner's approval (2026-12-31)
+
+The owner, 2026-12-31, after the stroganoff adjustment worked: *"we should have to approve
+adjustments that it recommends."*
+
+As built (migration `food_adjust_proposal`):
+
+- **The adjust pass proposes, it doesn't apply.** `FoodRepo.propose_adjust` keeps what it would
+  do in `food_meals.adjust_proposal` (the lines as read, with the numbers each had then, and the
+  lines handed back) and sets `adjust_status` to `proposed`; the meal's lines and totals don't
+  move. `MealOut.adjust_proposal` previews it: each line after the change marked `same`,
+  `changed` or `new`, the names it would drop, and the totals.
+- **The sheet shows it as a card**: *For "…", JBrain suggests: …*, the lines with changed and new
+  ones marked and dropped ones struck through, *"700 → 610 kcal (−90 kcal) · protein +4 g · …"*,
+  and **Dismiss** and **Approve change**. No second correction is offered while one waits.
+- **Approve** (`approve_adjust`) applies it as F9b did, reading the meal as it is then: a line the
+  owner changed since the pass read it keeps their numbers, one they deleted stays gone, one they
+  added stays. It bumps `estimate_run`, and a meal with an after photo is judged again. A recount
+  since (the run moved on) makes it stale: 409, say the change again. **Dismiss**
+  (`dismiss_adjust`) drops it and the meal stays as it was.
+- **The after photo still applies on its own.** Its pass only scales lines down by what the
+  picture (and the owner's words) show was left, with Remove one tap away, so an approval step
+  there would add a tap to every unfinished meal for little gain; it is the owner's call to add.
+- **Tests:** `tests/integration/test_food_adjust_pg.py` (nothing changes until approve, the
+  preview, approve and dismiss, a stale proposal, the owner's edits before approving, the after
+  photo judged again on approve) and `MealSheet.test.tsx`.
 
 ## 8. Open choices for the owner
 

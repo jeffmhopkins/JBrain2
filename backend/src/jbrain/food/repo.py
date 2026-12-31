@@ -7,7 +7,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, replace
+from dataclasses import astuple, dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
@@ -50,6 +50,8 @@ from jbrain.food.trends import (
     rolling_average,
 )
 from jbrain.food.views import (
+    AdjustLineOut,
+    AdjustProposalOut,
     DayOut,
     FavouriteItemOut,
     FavouriteOut,
@@ -235,6 +237,7 @@ def meal_out(meal: FoodMeal, *, analysis: bool = True) -> MealOut:
         adjust_status=meal.adjust_status,  # type: ignore[arg-type]  # CHECK-constrained
         adjust_text=meal.adjust_text,
         adjust_note=meal.adjust_note,
+        adjust_proposal=_proposal_out(meal),
     )
 
 
@@ -294,8 +297,23 @@ def _after_refusal(meal: FoodMeal) -> None:
         raise FoodConflict("the meal needs its count before an after photo")
 
 
+def _reread_proposal(meal: FoodMeal) -> None:
+    """A waiting correction re-reads the lines the after photo just moved, so Approve doesn't
+    take the leftovers' new numbers for the owner's own edits and keep every line as it was."""
+    raw = meal.adjust_proposal
+    if meal.adjust_status != "proposed" or not raw:
+        return
+    now = {str(i.id): [i.grams, i.kcal] for i in meal.items}
+    lines = [
+        {**line, "now": now.get(line.get("item_id"), line.get("now"))}
+        for line in raw.get("lines", [])
+    ]
+    meal.adjust_proposal = {**raw, "lines": lines}
+
+
 def _forget_adjust(meal: FoodMeal) -> None:
     meal.adjust_status = meal.adjust_text = meal.adjust_note = None
+    meal.adjust_proposal = None
 
 
 def _release(meal: FoodMeal) -> None:
@@ -306,6 +324,7 @@ def _release(meal: FoodMeal) -> None:
     meal.after_note = None
     for item in meal.items:
         _unscale(item)
+    _reread_proposal(meal)
     _retotal(meal)
 
 
@@ -522,6 +541,153 @@ def _adjust_refusal(meal: FoodMeal) -> None:
         raise FoodConflict("only a meal in the food log can be adjusted")
     if meal.status != "ready" or not meal.items:
         raise FoodConflict("the meal needs its count before it can be adjusted")
+
+
+_DRAFT_FIELDS = ("name", "grams", "kcal", "protein_g", "carbs_g", "fat_g", "source")
+_DRAFT_REFS = ("usual_id", "ref_source", "ref_id", "ref_name")
+
+
+def _proposal_json(
+    inp: AdjustInput, drafts: Sequence[tuple[int | None, ItemDraft]]
+) -> dict[str, Any]:
+    """What a correction would do, kept on the meal until the owner approves or drops it."""
+    return {
+        "run": inp.run,
+        "lines": [
+            {
+                "item_id": line.item_id,
+                "name": line.name,
+                "served": list(astuple(line.served)),
+                "source": line.source,
+                "now": list(line.now),
+            }
+            for line in inp.lines
+        ],
+        "drafts": [
+            {"place": place, **{k: getattr(d, k) for k in (*_DRAFT_FIELDS, *_DRAFT_REFS)}}
+            for place, d in drafts
+        ],
+    }
+
+
+def _proposal_read(meal: FoodMeal) -> tuple[AdjustInput, list[tuple[int | None, ItemDraft]]]:
+    raw = meal.adjust_proposal or {}
+    inp = AdjustInput(
+        meal_id=str(meal.id),
+        text=meal.adjust_text or "",
+        note_text=meal.note_text,
+        eaten_at=meal.eaten_at,
+        tz_offset_minutes=meal.tz_offset_minutes,
+        photos=[],
+        lines=[
+            AdjustLine(
+                item_id=line["item_id"],
+                name=line["name"],
+                served=Line(*line["served"]),
+                source=line["source"],
+                now=(line["now"][0], line["now"][1]),
+            )
+            for line in raw.get("lines", [])
+        ],
+        usuals=[],
+        run=int(raw.get("run", -1)),
+    )
+    drafts = [
+        (d["place"], ItemDraft(**{k: d[k] for k in (*_DRAFT_FIELDS, *_DRAFT_REFS)}))
+        for d in raw.get("drafts", [])
+    ]
+    return inp, drafts
+
+
+def _plan(
+    by_id: Mapping[str, FoodItem],
+    inp: AdjustInput,
+    drafts: Sequence[tuple[int | None, ItemDraft]],
+) -> list[tuple[FoodItem | None, ItemDraft, str, FoodItem | None]]:
+    """The meal's lines after the correction, in order: each a row kept as it is (with the
+    draft it came back as), or a draft to store, the source it would carry and the row it
+    replaces (None for a new food). The owner's own
+    edits since the read win: a line changed since keeps their numbers, one deleted stays gone,
+    and one added stays at the end."""
+    read = {line.item_id: line.now for line in inp.lines}
+    touched = {
+        key for key, item in by_id.items() if key in read and read[key] != (item.grams, item.kcal)
+    }
+    kept: set[str] = set()
+    plan: list[tuple[FoodItem | None, ItemDraft, str, FoodItem | None]] = []
+    for place, draft in drafts:
+        was = inp.lines[place] if place is not None and place < len(inp.lines) else None
+        if was is None:
+            plan.append((None, draft, draft.source, None))
+            continue
+        old = by_id.get(was.item_id)
+        if old is None or was.item_id in kept:
+            continue
+        if was.item_id in touched or _unchanged(draft, was):
+            kept.add(was.item_id)
+            plan.append((old, draft, old.source, None))
+            continue
+        same_weight = abs(draft.grams - was.served.grams) < 0.5
+        source = "owner" if was.source == "owner" and same_weight else draft.source
+        plan.append((None, draft, source, old))
+    for key, item in by_id.items():
+        if key not in read:
+            draft = ItemDraft(item.name, 0, 0, 0, 0, 0, item.source)
+            plan.append((item, draft, item.source, None))
+    return plan
+
+
+def _proposal_out(meal: FoodMeal) -> AdjustProposalOut | None:
+    """What approving the waiting correction would do, for the sheet to show beside the meal."""
+    if meal.adjust_status != "proposed" or not meal.adjust_proposal:
+        return None
+    try:
+        inp, drafts = _proposal_read(meal)
+    except (KeyError, TypeError, IndexError, ValueError):
+        # A proposal of a shape this code can't read shows nothing rather than failing the
+        # whole day; Approve refuses it and Dismiss clears it.
+        return None
+    by_id = {str(i.id): i for i in meal.items}
+    plan = _plan(by_id, inp, drafts)
+    places = {place for place, _ in drafts if place is not None}
+    lines: list[AdjustLineOut] = []
+    for row, draft, _source, replaces in plan:
+        if row is not None:
+            numbers = _line(row)
+            name, change = row.name, "same"
+        else:
+            numbers = Line(draft.grams, draft.kcal, draft.protein_g, draft.carbs_g, draft.fat_g)
+            if replaces is not None and replaces.left_share is not None:
+                # The answer is of the plate as served; what was left of the line it replaces
+                # is left of it too, until approving has the after photo judged again.
+                numbers = eaten(numbers, replaces.left_share)
+            name = draft.name
+            change = "changed" if replaces is not None else "new"
+        lines.append(
+            AdjustLineOut(
+                name=name,
+                grams=numbers.grams,
+                kcal=numbers.kcal,
+                protein_g=numbers.protein_g,
+                carbs_g=numbers.carbs_g,
+                fat_g=numbers.fat_g,
+                change=change,
+            )
+        )
+    removed = [
+        by_id[line.item_id].name
+        for n, line in enumerate(inp.lines)
+        if n not in places and line.item_id in by_id
+    ]
+    sums = totals(Line(o.grams, o.kcal, o.protein_g, o.carbs_g, o.fat_g) for o in lines)
+    return AdjustProposalOut(
+        items=lines,
+        removed=removed,
+        kcal=sums.kcal,
+        protein_g=sums.protein_g,
+        carbs_g=sums.carbs_g,
+        fat_g=sums.fat_g,
+    )
 
 
 def _unchanged(draft: ItemDraft, was: AdjustLine) -> bool:
@@ -1093,6 +1259,7 @@ class FoodRepo:
                 item.left_share = left
             meal.leftovers_status = "ready"
             meal.leftovers_note = note
+            _reread_proposal(meal)
             _retotal(meal)
             return meal_out(meal)
 
@@ -1133,6 +1300,7 @@ class FoodRepo:
             meal.adjust_text = text
             meal.adjust_status = "estimating"
             meal.adjust_note = None
+            meal.adjust_proposal = None
             meal.updated_at = datetime.now(UTC)
             return meal_out(meal)
 
@@ -1178,62 +1346,73 @@ class FoodRepo:
                 run=meal.estimate_run,
             )
 
-    async def apply_adjust(
+    async def propose_adjust(
         self,
         ctx: SessionContext,
         inp: AdjustInput,
         drafts: Sequence[tuple[int | None, ItemDraft]],
         note: str | None,
     ) -> MealOut | None:
-        """The meal's lines as the correction left them. Each draft names the line it stands
-        for (0-based, into `inp.lines`) or None for a new food. A line handed back unchanged
-        keeps its own row, with the owner's fixes, its source and any leftovers on it; one the
-        owner weighed keeps saying so while its weight stands. A line left out is gone. The
-        owner's edits while the model ran win over its answer, as in `apply_leftovers`. The
-        meal's `estimate_run` moves on, so a leftovers pass over the old lines writes nothing,
-        and one with an after photo is judged again against the new lines."""
+        """Keep what the correction would do for the owner to approve (F9c): the lines as the
+        pass read them and the lines it handed back. Nothing on the meal changes; a newer
+        correction or a recount since makes it stale, and this writes nothing."""
         async with scoped_session(self._maker, ctx) as session:
             meal = await self._awaiting_adjust(session, inp.meal_id, inp.text, inp.run)
             if meal is None:
                 return None
-            by_id = {str(i.id): i for i in meal.items}
-            read = {line.item_id: line.now for line in inp.lines}
-            # The owner's own edits while the model ran win: a line changed since the read
-            # keeps their numbers, one deleted stays gone, and one added stays.
-            touched = {
-                key
-                for key, item in by_id.items()
-                if key in read and read[key] != (item.grams, item.kcal)
-            }
-            kept: set[str] = set()
-            rows: list[FoodItem] = []
-            for place, draft in drafts:
-                was = inp.lines[place] if place is not None else None
-                if was is None:
-                    rows.append(_draft_item(meal, draft, 0, draft.source))
-                    continue
-                old = by_id.get(was.item_id)
-                if old is None or was.item_id in kept:
-                    continue
-                if was.item_id in touched or _unchanged(draft, was):
-                    kept.add(was.item_id)
-                    rows.append(old)
-                    continue
-                same_weight = abs(draft.grams - was.served.grams) < 0.5
-                source = "owner" if was.source == "owner" and same_weight else draft.source
-                rows.append(_draft_item(meal, draft, 0, source))
-            rows += [i for key, i in by_id.items() if key not in read]
+            meal.adjust_proposal = _proposal_json(inp, drafts)
+            meal.adjust_status = "proposed"
+            meal.adjust_note = note
+            meal.updated_at = datetime.now(UTC)
+            return meal_out(meal)
+
+    async def approve_adjust(self, ctx: SessionContext, meal_id: str) -> MealOut | None:
+        """Apply the correction the owner approved. A line handed back unchanged keeps its own
+        row, with the owner's fixes, its source and any leftovers on it; one the owner weighed
+        keeps saying so while its weight stands. A line left out is gone. The owner's edits
+        since the pass read the meal win over its answer, as in `apply_leftovers`. The meal's
+        `estimate_run` moves on, so a leftovers pass over the old lines writes nothing, and one
+        with an after photo is judged again against the new lines (the caller enqueues it)."""
+        async with scoped_session(self._maker, ctx) as session:
+            meal = await self._meal(session, meal_id, lock=True)
+            if meal is None:
+                return None
+            if meal.adjust_status != "proposed" or meal.adjust_proposal is None:
+                raise FoodConflict("there is no change waiting on this meal")
+            _adjust_refusal(meal)
+            try:
+                inp, drafts = _proposal_read(meal)
+            except (KeyError, TypeError, IndexError, ValueError):
+                raise FoodConflict("this change can't be read; say it again") from None
+            if meal.status != "ready" or meal.estimate_run != inp.run:
+                raise FoodConflict("the meal was counted again since; say the change again")
+            rows = [
+                row if row is not None else _draft_item(meal, draft, 0, source)
+                for row, draft, source, _ in _plan({str(i.id): i for i in meal.items}, inp, drafts)
+            ]
             for position, row in enumerate(rows):
                 row.position = position
             meal.items[:] = rows
             meal.estimate_run += 1
             meal.adjust_status = "ready"
-            meal.adjust_note = note
+            meal.adjust_proposal = None
             if meal.after_photo_attachment_id is not None:
                 meal.leftovers_status = "estimating"
                 meal.leftovers_note = None
             _retotal(meal)
             await session.flush()
+            return meal_out(meal)
+
+    async def dismiss_adjust(self, ctx: SessionContext, meal_id: str) -> MealOut | None:
+        """Drop a waiting, failed or running correction: the meal stays as it is, and a pass
+        still running finds nothing to write to."""
+        async with scoped_session(self._maker, ctx) as session:
+            meal = await self._meal(session, meal_id, lock=True)
+            if meal is None:
+                return None
+            if meal.adjust_status != "ready":
+                _forget_adjust(meal)
+                meal.updated_at = datetime.now(UTC)
             return meal_out(meal)
 
     async def fail_adjust(self, ctx: SessionContext, inp: AdjustInput) -> None:

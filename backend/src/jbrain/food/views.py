@@ -8,6 +8,8 @@ from pydantic import BaseModel
 
 MealStatus = Literal["estimating", "ready", "failed"]
 LeftoversStatus = Literal["estimating", "ready", "failed"]
+# A correction's pass also waits, `proposed`, for the owner to approve what it would do (F9c).
+AdjustStatus = Literal["estimating", "proposed", "ready", "failed"]
 ItemSource = Literal["model", "usual", "owner"]
 WeightUnit = Literal["lb", "kg"]
 # Health Connect's sleep stage types, by the names the phone bridge gives them.
@@ -56,6 +58,30 @@ class HeartSampleOut(BaseModel):
 
     at: datetime
     bpm: int
+
+
+class AdjustLineOut(BaseModel):
+    """A line as the correction would leave it: `same` as now, `changed`, or a `new` food."""
+
+    name: str
+    grams: float
+    kcal: float
+    protein_g: float
+    carbs_g: float
+    fat_g: float
+    change: Literal["same", "changed", "new"]
+
+
+class AdjustProposalOut(BaseModel):
+    """What approving the correction would do: the meal's lines and totals after it, and the
+    names of the lines it would drop."""
+
+    items: list[AdjustLineOut]
+    removed: list[str]
+    kcal: float
+    protein_g: float
+    carbs_g: float
+    fat_g: float
 
 
 class ItemOut(BaseModel):
@@ -118,9 +144,11 @@ class MealOut(BaseModel):
     after_note: str | None = None
     # The owner's correction in words of a counted meal (F9b), the recount from it, and what
     # that changed: None when never adjusted.
-    adjust_status: LeftoversStatus | None = None
+    adjust_status: AdjustStatus | None = None
     adjust_text: str | None = None
     adjust_note: str | None = None
+    # While `proposed`: what approving it would do; nothing changes until the owner says so.
+    adjust_proposal: AdjustProposalOut | None = None
 
 
 class WeightOut(BaseModel):
