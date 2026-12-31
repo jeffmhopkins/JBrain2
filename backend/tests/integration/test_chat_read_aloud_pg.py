@@ -102,15 +102,16 @@ async def test_every_chat_that_existed_took_the_global_switch(
     async def backfilled(value: object) -> bool:
         async with scoped_session(maker, owner) as s:
             await s.execute(text("UPDATE app.agent_sessions SET read_aloud = true"))
-            await s.execute(text("DELETE FROM app.settings WHERE key = 'brain_read_aloud'"))
-            if value is not None:
-                await s.execute(
-                    text(
-                        "INSERT INTO app.settings (key, value)"
-                        " VALUES ('brain_read_aloud', CAST(:v AS jsonb))"
-                    ),
-                    {"v": json.dumps(value)},
-                )
+            # The app role may not DELETE settings, so an unset switch is seeded as a stored null,
+            # which the backfill reads as off the same way.
+            await s.execute(
+                text(
+                    "INSERT INTO app.settings (key, value)"
+                    " VALUES ('brain_read_aloud', CAST(:v AS jsonb))"
+                    " ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value"
+                ),
+                {"v": json.dumps(value)},
+            )
             await s.execute(text(_migration().BACKFILL_READ_ALOUD))
         info = await repo.get(owner, sid)
         assert info is not None
