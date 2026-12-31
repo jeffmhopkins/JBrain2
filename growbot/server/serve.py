@@ -185,6 +185,8 @@ VOICE_WARM_TEXT = "Hm."
 # A warm render nobody waits on, and the default voice after the owner's own failed: neither
 # holds a stream worker as long as a line the page is waiting for may take.
 VOICE_SHORT_TIMEOUT_S = 15.0
+# A streamed line's wait for its next frame: tts-stt's own Qwen3 budget.
+VOICE_STREAM_TIMEOUT_S = 20.0
 # The owner's own voice says whatever the phone holding the persona sends (the trust is the
 # phone's signed session, which only the owner's ticket mints). A reply or a book read aloud is
 # paced by playback, well under this many lines a minute; past it a line is the default voice,
@@ -3307,6 +3309,10 @@ class GrowBot:
         for key in ("chorus", "robot"):
             if fx.get(key) is True:
                 params[key] = "1"
+        # A reply's first line, asked for streamed by a page that can play it as it comes
+        # (growbot-box.js `__gbStreamLine`): only a Qwen3 voice renders that way.
+        if body.get("stream") == 1 and qwen_engine(voice) is not None:
+            return await self._stream_line(req, claims, voice, params, text)
         started = time.monotonic()
         up, model, sent = await self._call(
             self._speak, claims, voice, params, pool=self._streams
@@ -3341,6 +3347,63 @@ class GrowBot:
             # Never 401/402: upstream latches the voice dead for the session on those.
             return json_response(503, {"error": "tts unavailable"})
         return Response(200, up.body, "audio/wav", [("Cache-Control", "no-store")])
+
+    async def _stream_line(
+        self,
+        req: Request,
+        claims: Claims | None,
+        voice: str,
+        params: dict[str, str],
+        text: str,
+    ) -> Response:
+        """One line relayed as tts-stt renders it. Any failure before the first frame is a 503
+        and the page asks again the whole-clip way, which has its own fallbacks; a stream cut
+        after it is the line ending early, as a dropped clip would."""
+        engine = qwen_engine(voice)
+        clone = CLONE_VOICE_RE.fullmatch(voice) is not None
+        if clone and (claims is None or not claims.persona):
+            return json_response(503, {"error": "tts unavailable"})
+        if clone and claims is not None:
+            url = self.config.api_url + "/internal/growbot/tts/clone"
+            payload = {
+                "persona": claims.persona,
+                "phone": claims.phone,
+                "voice": voice,
+                "text": params["text"],
+                "lead": int(params["lead"]),
+                "stream": True,
+            }
+            data: bytes | None = json.dumps(payload).encode()
+            headers = {"Content-Type": "application/json", **self._auth()}
+        else:
+            sent = {**params, "voice": voice, "stream": "1"}
+            url = self.config.tts_url + "/tts?" + urllib.parse.urlencode(sent)
+            data, headers = None, {}
+        started = time.monotonic()
+        status, audio = await relay_audio(
+            url, data, headers, executor=self._streams, read_timeout=VOICE_STREAM_TIMEOUT_S
+        )
+        first = round((time.monotonic() - started) * 1000)
+        if audio is not None and engine is not None:
+            self._voice_used[engine] = time.monotonic()
+        self.log_call(
+            {
+                "kind": "tts",
+                "ok": audio is not None,
+                "total_ms": first,
+                "model": "qwen3-clone" if clone else "qwen3",
+                "error": "" if audio is not None else f"tts HTTP {status} (streamed)",
+                "text": text,
+                "detail": {"voice": voice, "streamed": True},
+                # The whole line's time isn't known when the phone starts hearing it: this
+                # row's time is to its first frame.
+                "timings": {"upstream_ms": first, "first_ms": first},
+                **self._who(req),
+            }
+        )
+        if audio is None:
+            return json_response(503, {"error": "tts unavailable"})
+        return Response(200, ctype="audio/wav", stream=audio)
 
     def _clone_ok(self, persona: str) -> bool:
         """Whether this persona has a line left this minute in the owner's own voice."""
@@ -3899,6 +3962,69 @@ async def _file_chunks(
             yield chunk
     finally:
         handle.close()
+
+
+async def relay_audio(
+    url: str,
+    body: bytes | None,
+    headers: dict[str, str],
+    *,
+    executor: Executor,
+    read_timeout: float,
+) -> tuple[int, AsyncGenerator[bytes, None] | None]:
+    """GET (or POST `body`) a render and hand back its status and, for a 200, the audio as it
+    arrives: a Qwen3 voice's frames reach the phone while tts-stt is still writing the rest. The
+    blocking read runs on a pool thread that stops when the phone goes away."""
+    loop = asyncio.get_running_loop()
+    queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
+    stop = threading.Event()
+
+    def put(item: tuple[str, Any]) -> None:
+        try:
+            loop.call_soon_threadsafe(queue.put_nowait, item)
+        except RuntimeError:
+            stop.set()
+
+    def work() -> None:
+        req = urllib.request.Request(
+            url, data=body, headers=headers, method="POST" if body is not None else "GET"
+        )
+        try:
+            resp = _OPENER.open(req, timeout=read_timeout)
+        except urllib.error.HTTPError as exc:
+            put(("head", exc.code))
+            return
+        except (OSError, ValueError):
+            put(("head", 503))
+            return
+        with resp:
+            put(("head", resp.status))
+            try:
+                while not stop.is_set():
+                    chunk = resp.read1(65536)
+                    if not chunk:
+                        break
+                    put(("data", chunk))
+            except (OSError, ValueError):
+                pass
+        put(("end", None))
+
+    executor.submit(work)
+    _, status = await queue.get()
+    if status != 200:
+        return status, None
+
+    async def chunks() -> AsyncGenerator[bytes, None]:
+        try:
+            while True:
+                kind, value = await queue.get()
+                if kind == "end":
+                    return
+                yield value
+        finally:
+            stop.set()
+
+    return status, chunks()
 
 
 async def stream_upstream(

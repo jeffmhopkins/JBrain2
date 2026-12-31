@@ -2232,6 +2232,47 @@ def test_a_persona_following_read_aloud_takes_its_effects(run: _Running) -> None
     assert query["speed"] == ["1.200"] and "pitch" not in query and "robot" not in query
 
 
+def test_a_streamed_first_line_is_relayed_as_tts_stt_renders_it(run: _Running) -> None:
+    say = json.dumps({"text": "Hi.", "voice": "qwen3-ryan", "stream": 1}).encode()
+    resp = run.request("POST", "/api/fish-tts", say)
+    assert resp.status == 200 and resp.getheader("Content-Type") == "audio/wav"
+    assert resp.getheader("Transfer-Encoding") == "chunked"
+    query = urllib.parse.parse_qs(resp.read()[4:].decode())
+    assert query["stream"] == ["1"] and query["voice"] == ["qwen3-ryan"]
+    (row,) = _logged("tts")
+    assert row["ok"] and row["detail"] == {"voice": "qwen3-ryan", "streamed": True}
+    assert row["timings"]["first_ms"] >= 0
+
+
+def test_a_streamed_line_in_the_owners_voice_streams_from_the_api(run: _Running) -> None:
+    say = json.dumps({"text": "Hi.", "voice": _CLONE, "stream": 1}).encode()
+    resp = run.request("POST", "/api/fish-tts", say, _as_persona(run))
+    assert resp.status == 200 and resp.read() == b"RIFFclone"
+    (call,) = [s for s in _Fake.seen if s["path"] == "/internal/growbot/tts/clone"]
+    sent = json.loads(call["body"])
+    assert sent["stream"] is True and sent["voice"] == _CLONE and sent["phone"] == _PHONE
+
+
+def test_a_streamed_line_that_fails_first_is_a_503_the_page_asks_again_for(
+    run: _Running,
+) -> None:
+    _Fake.tts_status = 500
+    say = json.dumps({"text": "Hi.", "voice": "qwen3-ryan", "stream": 1}).encode()
+    assert run.request("POST", "/api/fish-tts", say).status == 503
+    _Fake.clone_reply = (404, b"{}")
+    say = json.dumps({"text": "Hi.", "voice": _CLONE, "stream": 1}).encode()
+    assert run.request("POST", "/api/fish-tts", say, _as_persona(run)).status == 503
+    # No persona, no owner's voice: never asked of the api.
+    assert run.request("POST", "/api/fish-tts", say).status == 503
+
+
+def test_kokoro_is_never_streamed(run: _Running) -> None:
+    say = json.dumps({"text": "Hi.", "voice": "kokoro-bm_lewis", "stream": 1}).encode()
+    resp = run.request("POST", "/api/fish-tts", say)
+    assert resp.status == 200 and resp.getheader("Content-Length") is not None
+    assert "stream" not in urllib.parse.parse_qs(resp.read()[4:].decode())
+
+
 def test_qwen_engine_names_each_voices_model(gb: types.ModuleType) -> None:
     assert gb.qwen_engine("qwen3-ryan") == "qwen3-tts"
     assert gb.qwen_engine("qwen3-npu-ryan") == "qwen3-tts-npu"

@@ -5648,6 +5648,24 @@ BRAIN_STREAM_PATCHES: list[tuple[str, str, str, int]] = [
         "var g=fishGen; gbFishGet(t,emo,k,vc,!first).then(",
         1,
     ),
+    # A reply's first line in a Qwen3 voice plays as the box renders it (growbot-box.js
+    # __gbStreamLine, while the persona's gb_vstream is on); one it can't take, or one whose
+    # stream fails before a sound, goes the whole-clip way as before.
+    (
+        "v3/next.html",
+        "var g=fishGen; gbFishGet(t,emo,k,vc,!first).then(function(url){ if(g!==fishGen){"
+        " try{ URL.revokeObjectURL(url); }catch(e){} callDone(); return; } play(url); })"
+        ".catch(callDone);",
+        "var g=fishGen; function gbWhole(){ gbFishGet(t,emo,k,vc,!first).then(function(url){"
+        " if(g!==fishGen){ try{ URL.revokeObjectURL(url); }catch(e){} callDone(); return; }"
+        " play(url); }).catch(callDone); }"
+        " if(first&&!_fishPend[k]&&typeof window.__gbStreamLine===\"function\"&&window.__gbStreamLine("
+        "(vc?_vcFish:Object)({text:t,voice:window.__gbBoxVoice||vtFish.voice||'',"
+        "model:vtFish.model||'s2.1-pro-free',speed:fishSpeed(emo),cont:0,stream:1},vc),vtFish.key,"
+        "{mine:mine,started:started,done:callDone,fallback:function(){ if(mine()) gbWhole(); }}))"
+        " return true; gbWhole();",
+        1,
+    ),
     # The box's voice service puts 400 ms of silence ahead of a clip unless told otherwise. A line
     # that follows another says so and gets the pause between sentences; a reply's first gets none.
     # The rest of a sentence already begun needs no pause either.

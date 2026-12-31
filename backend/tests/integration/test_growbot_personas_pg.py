@@ -18,7 +18,7 @@ from typing import Any
 
 import httpx
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
@@ -1181,6 +1181,21 @@ async def test_a_persona_speaks_in_qwen3_or_the_owners_own_voice(
     ]
     for body, status in refused:
         assert c.post("/internal/growbot/tts/clone", json=body).status_code == status, body
+    assert len(rendered) == 1
+
+    # Streamed, for a page that plays a reply's first line as it renders.
+    relayed: list[dict[str, Any]] = []
+
+    async def fake_relay(voice: str, method: str, url: str, **kw: Any) -> Response:
+        relayed.append({"url": url, **kw})
+        return Response(content=b"RIFFstream", media_type="audio/wav")
+
+    monkeypatch.setattr(growbot_personas, "relay_audio", fake_relay)
+    streamed = c.post("/internal/growbot/tts/clone", json={**line, "stream": True})
+    assert streamed.status_code == 200 and streamed.content == b"RIFFstream"
+    (relay,) = relayed
+    assert relay["url"] == "http://tts.test/tts/clone"
+    assert relay["json_body"]["stream"] is True and relay["json_body"]["text"] == "Hi there."
     assert len(rendered) == 1
 
     answer["status"] = 500

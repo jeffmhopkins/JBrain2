@@ -33,7 +33,7 @@ import structlog
 from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response
 from pydantic import BaseModel, Field
 
-from jbrain.api.brain import ClonesDep
+from jbrain.api.brain import ClonesDep, relay_audio
 from jbrain.api.deps import DebugDep, OwnerDep
 from jbrain.api.growbot import PHONE_RE
 from jbrain.api.internal_auth import require_growbot
@@ -897,6 +897,8 @@ class CloneLineIn(PhoneIn):
     # The line as the sidecar will have it said: its respellings are already applied.
     text: str = Field(min_length=1, max_length=2000)
     lead: int = Field(default=0, ge=0, le=2000)
+    # Relay the render as tts-stt writes it, for a page that plays a reply's first line so.
+    stream: bool = False
 
 
 @internal_router.post("/tts/clone")
@@ -930,6 +932,10 @@ async def clone_line(request: Request, body: CloneLineIn, clones: ClonesDep) -> 
         for key in ("chorus", "robot"):
             if fx.get(key) is True:
                 params[key] = "1"
+        if body.stream:
+            params["stream"] = "1"
+            render = vc.clone_body(body.text, reference, npu=clone[1], params=params)
+            return await relay_audio("clone", "POST", f"{base}/tts/clone", json_body=render)
         resp = await vc.render_clone(base, body.text, reference, npu=clone[1], params=params)
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=503, detail="tts service unreachable") from exc

@@ -590,7 +590,20 @@ api won't speak is the box's default voice, so the creature still talks. A Qwen3
 its first line (about 3 s, again on a swap between the speakers' model and Base, and after 10
 idle minutes), so a turn's start (its brain asked) warms the persona's Qwen3 voice with a word
 nobody hears, unless that model spoke in the last 4 minutes. Read-aloud and puppets share the
-models, so one of them swapping it out inside that window still leaves the next line cold. Measured on the box (2026-12-31,
+models, so one of them swapping it out inside that window still leaves the next line cold.
+
+A reply's first line in a Qwen3 voice can play as the box renders it (`growbot-box.js`
+`__gbStreamLine`, while the persona's box-kept `gb_vstream` pref is `"1"`; `PATCH
+/api/debug/growbot/personas/{id}/prefs` turns it on or off with no phone). The page sends that
+line with `stream: 1`; the sidecar relays tts-stt's chunked WAV (`/tts?stream=1`, or the api's
+`/internal/growbot/tts/clone` with `stream` for an owner's voice) as it arrives, and the player
+turns each frame into an `AudioBuffer` on the page's own `actx` and route (arm 1's element on an
+iPhone), scheduled back to back: a 0.12 s first frame, 0.3 s after. Each frame stands in as the
+page's Web Audio line (`_fishWaLn`), so the mouth follows it and `fishStop` silences it. Only
+that first line streams; every later one is fetched whole while the one before plays, as
+before. Anything that fails before a sound (a 503, no frame in 4 s, a context not running) gives
+the line back to the whole-clip path. Measured on the box (2026-12-31): a warm Qwen3 voice's
+first frame in 0.03-0.06 s, against 0.8 s for the whole 3 s line. Measured on the box (2026-12-31,
 a 3 s line): Kokoro 0.5-0.8 s, Qwen3 warm 0.8 s and 1.2 s with the chat model writing, a cloned
 voice 0.8 s and 1.2-1.6 s, either one cold 3.2-5.1 s.
 
