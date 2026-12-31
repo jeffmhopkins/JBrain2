@@ -219,7 +219,7 @@ def _npu(
 def test_an_npu_with_no_driver_loaded_names_the_module(tmp_path: Path) -> None:
     """What the box showed: Gufo could not open the NPU. The row names why."""
     _npu(tmp_path, driver=None, node=False)
-    npu = check_npu(tmp_path)
+    npu = check_npu(tmp_path, tmp_path)
     assert npu is not None and npu.ok is False and npu.needs_host is True
     assert "no driver loaded" in npu.current and "modprobe amdxdna" in npu.remedy
 
@@ -227,18 +227,18 @@ def test_an_npu_with_no_driver_loaded_names_the_module(tmp_path: Path) -> None:
 def test_a_loaded_driver_that_never_bound_points_at_the_firmware(tmp_path: Path) -> None:
     """amdxdna starts the NPU before binding, so a failed start leaves it loaded and unbound."""
     _npu(tmp_path, driver=None, node=False, loaded=True)
-    npu = check_npu(tmp_path)
+    npu = check_npu(tmp_path, tmp_path)
     assert npu is not None and npu.ok is False
     assert "not bound" in npu.current and "firmware" in npu.remedy
 
 
 def test_a_working_npu_passes_and_other_devices_get_no_row(tmp_path: Path) -> None:
     _npu(tmp_path / "a", driver="amdxdna", node=True)
-    npu = check_npu(tmp_path / "a")
+    npu = check_npu(tmp_path / "a", tmp_path)
     assert npu is not None and npu.ok is True and npu.current.endswith("/dev/accel/accel0")
     # The laptop sensor hub shares the NPU's PCI class; it is not the NPU.
     _npu(tmp_path / "b", driver="amd_sfh", node=False, device="0x15e4")
-    assert check_npu(tmp_path / "b") is None
+    assert check_npu(tmp_path / "b", tmp_path) is None
 
 
 def test_the_npu_is_not_one_of_ops_host_checks(tmp_path: Path) -> None:
@@ -246,3 +246,15 @@ def test_the_npu_is_not_one_of_ops_host_checks(tmp_path: Path) -> None:
     proc, sys_path = _host(tmp_path, pages_limit=105 * _PAGES_PER_GIB)
     _npu(sys_path, driver=None, node=False)
     assert all(c.key != "npu" for c in check_host_settings(proc, sys_path))
+
+
+def test_an_npu_on_a_kernel_booted_with_the_iommu_off_names_that(tmp_path: Path) -> None:
+    """What the box's kernel log said: "aie2_init: Running without IOMMU not supported"."""
+    _npu(tmp_path, driver=None, node=False, loaded=True)
+    (tmp_path / "cmdline").write_text("BOOT_IMAGE=/vmlinuz ro amd_iommu=off ttm.pages_limit=1\n")
+    npu = check_npu(tmp_path, tmp_path)
+    assert npu is not None and npu.ok is False
+    assert "IOMMU is off" in npu.current and "iommu=pt" in npu.remedy
+    (tmp_path / "cmdline").write_text("BOOT_IMAGE=/vmlinuz ro iommu=pt\n")
+    passthrough = check_npu(tmp_path, tmp_path)
+    assert passthrough is not None and "not bound" in passthrough.current

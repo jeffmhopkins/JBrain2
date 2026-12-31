@@ -39,8 +39,9 @@ if ! grep -qi 'AMD' /proc/cpuinfo 2>/dev/null; then
 fi
 
 # --- 1. Kernel boot parameters (unified-memory sizing + GPU perf) ------------
-# amd_iommu=off: a benchmark tweak, contested upstream — kept only because it is already
-# deployed here. `amdgpu.gttsize` is DEPRECATED (the kernel prints a warning pointing at
+# amd_iommu=off: a benchmark tweak (about 5-12% faster prompt processing), contested upstream —
+# kept only because it is already deployed here. It also keeps the XDNA NPU from starting
+# (amdxdna will not run without an IOMMU), so the NPU voices need iommu=pt instead. `amdgpu.gttsize` is DEPRECATED (the kernel prints a warning pointing at
 # ttm.pages_limit) and is no longer written.
 #
 # `ttm.pages_limit` is the one that has to be RIGHT, not just large, and the mechanism is
