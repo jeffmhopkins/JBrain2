@@ -310,7 +310,8 @@ export function useDictation(handlers: Handlers): Dictation {
               else if (liveShower.current !== live) return;
               // Which phrase the composer shows, for a backspace on it (`keepLive`): not one
               // it passed over (paused, or a keyboard composing).
-              if (hand.current.onLive?.(t) && t && live) shownLive.current = { live, n: live.shownPhrase };
+              if (hand.current.onLive?.(t) && t && live)
+                shownLive.current = { live, n: live.shownPhrase };
             })
           : null;
         const open = new Map<number, LiveStream>();
