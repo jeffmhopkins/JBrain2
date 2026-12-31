@@ -1238,6 +1238,37 @@ class SqlRpg:
             raw = got.scalar_one_or_none()
         return {str(k): str(v) for k, v in (raw or {}).items()}
 
+    async def set_npc_voice(
+        self,
+        ctx: SessionContext,
+        campaign: int,
+        key: str,
+        voice: str,
+        *,
+        replacing: str | None = None,
+    ) -> bool:
+        """An NPC's voice, picked by the owner or made for them. With `replacing`, only while
+        they still speak in that voice, so a voice the box made late never overwrites one the
+        owner picked meanwhile. False when nothing changed."""
+        params: dict[str, Any] = {"id": campaign, "key": key, "voice": voice}
+        guard = ""
+        if replacing is not None:
+            guard, params["replacing"] = (
+                " AND npc_voices ->> CAST(:key AS text) = CAST(:replacing AS text)",
+                replacing,
+            )
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    "UPDATE app.rpg_campaigns"
+                    " SET npc_voices = jsonb_set("
+                    "npc_voices, ARRAY[CAST(:key AS text)], to_jsonb(CAST(:voice AS text)))"
+                    f" WHERE id = :id{guard} RETURNING id"
+                ),
+                params,
+            )
+            return got.scalar_one_or_none() is not None
+
     async def add_picture(
         self, ctx: SessionContext, game: int, *, at: int, source: str, prompt: str
     ) -> int | None:

@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, type RpgCharacterVoice, type RpgGmVoice, api } from "../api/client";
 import { SpeakerIcon } from "../components/icons";
+import { MakeVoice } from "./MakeVoice";
 import { NARRATION_SAMPLE, SPEAKING_SAMPLE, Slider, VoicePick, sample } from "./VoicesSheet";
 import { errorText } from "./bits";
 
@@ -47,9 +48,10 @@ export function CharacterVoiceCard({ id }: { id: number }) {
     load();
     api
       .brainVoices()
-      // Every box voice, Qwen3 and cloned ones included (owner, 2026-12-31). The speech service
-      // runs one Qwen3 model at a time, so a cast mixing a named Qwen3 voice with a cloned one,
-      // or GPU with NPU, waits about two seconds for a swap between their lines.
+      // Every box voice, Qwen3 and the owner's own included (owner, 2026-12-31). Voices made or
+      // recorded all run on one Qwen3 model; a named Qwen3 voice is another, and the speech
+      // service swaps between them in about two seconds, so a cast of the owner's own voices
+      // never waits on a swap.
       .then(setBox)
       .catch(() => {
         // The pick still shows the saved voice; the box's list fills it in when it answers.
@@ -145,6 +147,14 @@ export function CharacterVoiceCard({ id }: { id: number }) {
           Test
         </button>
       </div>
+      <MakeVoice
+        who={mine.name}
+        idea={mine.idea ?? ""}
+        onMade={(v) => {
+          setBox((b) => (b.includes(v) ? b : [...b, v]));
+          change({ voice: v });
+        }}
+      />
       <Slider
         label="Narration pitch"
         value={mine.narration_pitch}

@@ -7,21 +7,30 @@
   lines from transcript index `n` on as parts to render, each in its speaker's voice. An NPC
   who speaks for the first time is given a voice here, for the rest of the campaign.
 - `PUT /games/{game}/voice/on`: the game's switch.
+- `GET /games/{game}/cast`: the campaign's NPCs, the voice each speaks in, and whose voices the
+  box is making now. `PUT /games/{game}/cast/{key}`: one NPC's voice, kept for the campaign.
+
+A voiced read also asks `rpg.voice_maker` to make a voice for each speaker in it who has none
+of their own: Vesper until her voice is locked, a crew character with none chosen, an NPC on a
+pool voice.
 
 The audio itself comes from `GET /api/brain/tts`, which the PWA already calls for read-aloud.
 """
 
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Annotated, Any, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from pydantic import BaseModel, Field, StrictBool
 
 from jbrain.api.deps import DebugDep, OwnerDep
+from jbrain.audio import voice_clones as vc
 from jbrain.db.session import SessionContext
 from jbrain.rpg import voice
 from jbrain.rpg.personas import table_label
 from jbrain.rpg.store import SqlRpg
+from jbrain.rpg.voice_maker import VESPER_IDEA, VoiceMaker, character_idea, npc_idea, wants
 
 router = APIRouter(prefix="/rpg", tags=["rpg"])
 debug_router = APIRouter(prefix="/debug/rpg")
@@ -34,6 +43,32 @@ class GmVoiceIO(BaseModel):
     voice: str
     pitch: float
     speed: float
+    locked: bool = False
+
+
+class GmVoiceOut(GmVoiceIO):
+    idea: str = ""
+
+
+class CastMemberOut(BaseModel):
+    key: str
+    name: str
+    voice: str
+    # One of the owner's voices: made for them, recorded, or picked.
+    own: bool
+    idea: str
+
+
+class CastOut(BaseModel):
+    npcs: list[CastMemberOut]
+    # Whether the box can make voices (VoiceDesign and Base are installed).
+    can_make: bool
+    # The speakers whose voices are being made now ("npc:<campaign>:<key>", "gm:0:gm", ...).
+    making: list[str]
+
+
+class CastVoiceIn(BaseModel):
+    voice: str
 
 
 class CharacterVoiceOut(BaseModel):
@@ -44,10 +79,12 @@ class CharacterVoiceOut(BaseModel):
     speaking_pitch: float
     # False while the character speaks in the voice picked for them by default.
     chosen: bool
+    # Who they are, for the voice designer: Describe starts from it.
+    idea: str = ""
 
 
 class VoicesOut(BaseModel):
-    gm: GmVoiceIO
+    gm: GmVoiceOut
     npc: dict[str, list[str]]
     characters: list[CharacterVoiceOut]
 
@@ -113,17 +150,30 @@ async def _voices_out(store: SqlRpg, ctx: SessionContext, v: voice.Voices) -> Vo
                 narration_pitch=cv.narration_pitch,
                 speaking_pitch=cv.speaking_pitch,
                 chosen=ch.id in v.crew,
+                idea=character_idea(ch.name, ch.story),
             )
         )
     return VoicesOut(
-        gm=GmVoiceIO(voice=v.gm.voice, pitch=v.gm.pitch, speed=v.gm.speed),
+        gm=GmVoiceOut(
+            voice=v.gm.voice,
+            pitch=v.gm.pitch,
+            speed=v.gm.speed,
+            locked=v.gm.locked,
+            idea=VESPER_IDEA,
+        ),
         npc={g: list(v.pools[g]) for g in voice.GENDERS},
         characters=chars,
     )
 
 
 def _merged(v: voice.Voices, body: VoicesIn, roster: set[int]) -> voice.Voices:
-    gm = voice.check_gm(body.gm) if body.gm is not None else v.gm
+    gm = v.gm
+    if body.gm is not None:
+        got = voice.check_gm(body.gm)
+        # Picking a voice locks it in; a pitch or speed alone leaves the lock as it was.
+        said = body.gm.get("locked")
+        locked = said if isinstance(said, bool) else v.gm.locked or got.voice != v.gm.voice
+        gm = replace(got, locked=locked)
     pools = dict(v.pools)
     if body.npc is not None:
         for g, raw in body.npc.items():
@@ -216,6 +266,8 @@ def _routes(r: APIRouter, who: Callable[..., SessionContext], debug: bool) -> No
             if any(kept.get(k) != v for k, v in made.new_npc_voices.items()):
                 made = build(kept)
         lines = made.lines
+        if on and lines:
+            await _want_voices(request, ctx, row.campaign_id, made, voices, gm_seat, crew, npcs)
         return ScriptOut(
             available=_can_speak(request),
             on=on,
@@ -232,6 +284,72 @@ def _routes(r: APIRouter, who: Callable[..., SessionContext], debug: bool) -> No
             ],
         )
 
+    @r.get("/games/{game}/cast")
+    async def game_cast(
+        request: Request, ctx: Annotated[SessionContext, Depends(who)], game: Id
+    ) -> CastOut:
+        """The campaign's NPCs and the voice each speaks in, for the Cast sheet."""
+        note(request, f"cast {game}")
+        store = _store(request)
+        row = await store.game(ctx, game)
+        if row is None:
+            raise HTTPException(404, "There is no such game.")
+        notes = await store.notes(ctx, row.campaign_id, "npc")
+        assigned = await store.npc_voices(ctx, row.campaign_id)
+        bodies: dict[str, list[dict[str, Any]]] = {}
+        for n in notes:
+            if isinstance(n.body, dict) and n.body.get("npc"):
+                bodies.setdefault(str(n.body["npc"]), []).append(n.body)
+        maker = getattr(request.app.state, "rpg_voice_maker", None)
+        made = maker if isinstance(maker, VoiceMaker) else None
+        return CastOut(
+            npcs=[
+                CastMemberOut(
+                    key=n.key,
+                    name=n.name,
+                    voice=assigned.get(n.key, ""),
+                    own=vc.parse_clone_id(assigned.get(n.key, "")) is not None,
+                    idea=npc_idea(n.name, n.gender, bodies.get(n.key, [])),
+                )
+                for n in voice.npcs_of(notes)
+            ],
+            can_make=made is not None and made.ready(),
+            making=sorted(made.making()) if made is not None else [],
+        )
+
+    @r.put("/games/{game}/cast/{key}")
+    async def set_cast_voice(
+        request: Request,
+        ctx: Annotated[SessionContext, Depends(who)],
+        game: Id,
+        key: Annotated[str, Path(min_length=1, max_length=80)],
+        body: CastVoiceIn,
+    ) -> CastMemberOut:
+        """One NPC's voice, picked or made by the owner: it stands for the rest of the
+        campaign."""
+        note(request, f"cast {game} {key}")
+        try:
+            picked = voice.check_voice(body.voice)
+        except voice.VoiceError as exc:
+            raise HTTPException(422, str(exc)) from None
+        store = _store(request)
+        row = await store.game(ctx, game)
+        if row is None:
+            raise HTTPException(404, "There is no such game.")
+        notes = await store.notes(ctx, row.campaign_id, "npc")
+        npc = next((n for n in voice.npcs_of(notes) if n.key == key), None)
+        if npc is None:
+            raise HTTPException(404, "There is no such NPC in this campaign.")
+        await store.set_npc_voice(ctx, row.campaign_id, key, picked)
+        bodies = [n.body for n in notes if isinstance(n.body, dict) and n.body.get("npc") == key]
+        return CastMemberOut(
+            key=key,
+            name=npc.name,
+            voice=picked,
+            own=vc.parse_clone_id(picked) is not None,
+            idea=npc_idea(npc.name, npc.gender, bodies),
+        )
+
     @r.put("/games/{game}/voice/on")
     async def switch_voice(
         request: Request, ctx: Annotated[SessionContext, Depends(who)], game: Id, body: SwitchIn
@@ -240,6 +358,46 @@ def _routes(r: APIRouter, who: Callable[..., SessionContext], debug: bool) -> No
         if not await _store(request).set_game_voice(ctx, game, on=body.on):
             raise HTTPException(404, "There is no such game.")
         return SwitchOut(on=body.on)
+
+
+async def _want_voices(
+    request: Request,
+    ctx: SessionContext,
+    campaign: int,
+    made: voice.Script,
+    voices: voice.Voices,
+    gm_seat: dict[str, Any],
+    crew: list[voice.Crew],
+    npcs: list[voice.Npc],
+) -> None:
+    """Ask for a voice to be made for each speaker in these lines who has none of their own."""
+    maker = getattr(request.app.state, "rpg_voice_maker", None)
+    if not isinstance(maker, VoiceMaker):
+        return
+    store = _store(request)
+    stories = {
+        ch.id: ch.story
+        for ch in await store.characters(ctx)
+        if any(c.character_id == ch.id for c in crew)
+    }
+    bodies: dict[str, list[dict[str, Any]]] = {}
+    for n in await store.notes(ctx, campaign, "npc"):
+        if isinstance(n.body, dict) and n.body.get("npc"):
+            bodies.setdefault(str(n.body["npc"]), []).append(n.body)
+    maker.want(
+        ctx,
+        wants(
+            made.lines,
+            voices=voices,
+            gm_name=table_label(gm_seat.get("persona")),
+            crew=crew,
+            npcs=npcs,
+            assigned=await store.npc_voices(ctx, campaign),
+            stories=stories,
+            npc_bodies=bodies,
+            campaign=campaign,
+        ),
+    )
 
 
 def _owner_ctx(owner: OwnerDep) -> SessionContext:

@@ -7,6 +7,7 @@
 // `app.rpg_hidden_rolls` on the box: a read of the game can never carry one.
 
 import type {
+  RpgCastMember,
   RpgCharacter,
   RpgEntry,
   RpgGame,
@@ -414,6 +415,24 @@ function mockVoices(): RpgVoices {
   };
 }
 
+// The campaign's NPCs, as the Cast sheet reads them.
+let cast = mockCast();
+
+function mockCast(): Map<string, RpgCastMember> {
+  return new Map([
+    [
+      "mara-voss",
+      {
+        key: "mara-voss",
+        name: "Mara Voss",
+        voice: "kokoro-af_bella",
+        own: false,
+        idea: "The voice of Mara Voss, a woman in a science-fiction game.",
+      },
+    ],
+  ]);
+}
+
 function voicesRoute(method: string, init: RequestInit | undefined, json: Json): Response {
   if (method === "PUT") {
     const body = JSON.parse(String(init?.body ?? "{}")) as RpgVoicesIn;
@@ -440,6 +459,23 @@ function voiceRoute(
   if (rest === "voice/on" && method === "PUT") {
     voiceOn.set(game.id, (JSON.parse(String(init?.body ?? "{}")) as { on: boolean }).on);
     return json({ on: voiceOn.get(game.id) });
+  }
+  if (rest === "cast" && method === "GET") {
+    return json({
+      npcs: [...cast.values()],
+      can_make: true,
+      making: [],
+    });
+  }
+  const castKey = /^cast\/([^/]+)$/.exec(rest)?.[1];
+  if (castKey && method === "PUT") {
+    const key = decodeURIComponent(castKey);
+    const had = cast.get(key);
+    if (!had) return json({ detail: "There is no such NPC in this campaign." }, 404);
+    const { voice } = JSON.parse(String(init?.body ?? "{}")) as { voice: string };
+    const next = { ...had, voice, own: voice.startsWith("qwen3-") && voice.includes("clone-") };
+    cast.set(key, next);
+    return json(next);
   }
   if (rest !== "voice" || method !== "GET") return null;
   const start = Number(url.searchParams.get("start") ?? 0);
@@ -473,6 +509,7 @@ function voiceRoute(
 export function resetMockRpg(): void {
   voiceOn = new Map();
   voices = mockVoices();
+  cast = mockCast();
   pictures = new Map();
   tables = null;
   links = [];

@@ -185,7 +185,8 @@ def test_the_stored_row_keeps_what_passes_and_defaults_the_rest() -> None:
             "characters": {"4": {"voice": "kokoro-am_adam", "speaking_pitch": 2}, "x": {}, "5": 3},
         }
     )
-    assert got.gm == GmVoice("kokoro-af_nicole", -1.0, 0.9)
+    # A row from before the lock: a Vesper the owner moved off the default is their pick.
+    assert got.gm == GmVoice("kokoro-af_nicole", -1.0, 0.9, locked=True)
     assert got.pools["female"] == ("kokoro-af_sky",)
     assert got.pools["male"] == voice.DEFAULT_POOLS["male"]
     assert got.crew == {4: CrewVoice("kokoro-am_adam", 0.0, 2.0)}

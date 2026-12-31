@@ -74,3 +74,21 @@ async def test_no_one_but_the_owner_reaches_the_voices(maker: async_sessionmaker
     assert (await rpg.voices(OWNER)).gm == voice.GmVoice("kokoro-af_nicole")
     assert await rpg.game_voice_on(OWNER, game)
     assert await rpg.npc_voices(OWNER, camp) == {"ivo": "kokoro-am_puck"}
+
+
+async def test_an_npc_voice_is_set_and_a_late_made_one_never_overwrites(
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    rpg = SqlRpg(maker)
+    _, camp, _, _ = await seeded(rpg)
+    await rpg.add_npc_voices(OWNER, camp, {"ivo": "kokoro-am_puck"})
+    made = "qwen3-clone-0b9c2d4e-1111-4222-8333-444455556666"
+    # Made while Ivo still speaks in his stand-in: it takes.
+    assert await rpg.set_npc_voice(OWNER, camp, "ivo", made, replacing="kokoro-am_puck")
+    assert (await rpg.npc_voices(OWNER, camp))["ivo"] == made
+    # The owner picked another meanwhile: a late voice is refused.
+    assert not await rpg.set_npc_voice(OWNER, camp, "ivo", "qwen3-ryan", replacing="kokoro-am_puck")
+    # The owner's own pick always lands, a new NPC's too.
+    assert await rpg.set_npc_voice(OWNER, camp, "sela", "qwen3-serena")
+    assert await rpg.npc_voices(OWNER, camp) == {"ivo": made, "sela": "qwen3-serena"}
+    assert not await rpg.set_npc_voice(OWNER, 999_999, "ivo", made)

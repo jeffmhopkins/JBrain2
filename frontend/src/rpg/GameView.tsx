@@ -27,6 +27,7 @@ import { Sheet } from "../components/Sheet";
 import { CheckIcon, ImageIcon, SpeakerIcon } from "../components/icons";
 import { easeIntoView } from "../footFollow";
 import { useForeground } from "../visibility";
+import { CastSheet } from "./CastSheet";
 import { DiceSheet } from "./DiceSheet";
 import { MOVE_MODES, RpgComposer } from "./RpgComposer";
 import { RpgContextMeter, RpgContextSheet } from "./RpgContext";
@@ -290,6 +291,7 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
 
   const tv = useTableVoice(id, entries.length, lastGm);
   const [voicesOpen, setVoicesOpen] = useState(false);
+  const [castOpen, setCastOpen] = useState(false);
 
   async function askPicture() {
     setPicError("");
@@ -653,9 +655,14 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
             setCtxOpen(false);
             setVoicesOpen(true);
           }}
+          onCast={() => {
+            setCtxOpen(false);
+            setCastOpen(true);
+          }}
         />
       )}
       {voicesOpen && <VoicesSheet onClose={() => setVoicesOpen(false)} />}
+      {castOpen && <CastSheet game={id} onClose={() => setCastOpen(false)} />}
 
       {peek &&
         (() => {

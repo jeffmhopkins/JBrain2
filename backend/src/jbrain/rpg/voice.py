@@ -58,6 +58,8 @@ class GmVoice:
     voice: str = "kokoro-bf_emma"
     pitch: float = 0.0
     speed: float = 1.0
+    # The owner picked this voice: the box never makes Vesper one of her own over it.
+    locked: bool = False
 
 
 @dataclass(frozen=True)
@@ -101,7 +103,12 @@ class Voices:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "gm": {"voice": self.gm.voice, "pitch": self.gm.pitch, "speed": self.gm.speed},
+            "gm": {
+                "voice": self.gm.voice,
+                "pitch": self.gm.pitch,
+                "speed": self.gm.speed,
+                "locked": self.gm.locked,
+            },
             "npc": {g: list(self.pools[g]) for g in GENDERS},
             "characters": {
                 str(k): {
@@ -150,10 +157,14 @@ def check_speed(value: Any) -> float:
 def check_gm(raw: Any) -> GmVoice:
     if not isinstance(raw, dict):
         raise VoiceError("Vesper's voice is a voice, a pitch and a speed.")
+    picked = check_voice(raw.get("voice"))
+    # A row saved before the lock was kept is the owner's pick when it is not the default.
+    locked = raw.get("locked", picked != GmVoice.voice)
     return GmVoice(
-        check_voice(raw.get("voice")),
+        picked,
         check_pitch(raw.get("pitch", 0.0)),
         check_speed(raw.get("speed", 1.0)),
+        locked is True,
     )
 
 

@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { asTravellerLists, resetMockRpg, rpgRoute } from "../api/mockRpg";
 import { RpgScreen } from "../screens/RpgScreen";
+import { CastSheet } from "./CastSheet";
 import { CharacterVoiceCard } from "./CharacterVoice";
 import { VoicesSheet, voiceGender } from "./VoicesSheet";
 
@@ -260,6 +261,57 @@ describe("voiced play", () => {
     cleanup();
     render(<CharacterVoiceCard id={1} />);
     await waitFor(() => expect(screen.queryByText("Old man · GPU")).toBeTruthy());
+  });
+
+  it("makes an NPC a voice from their notes on the Cast sheet and keeps it for them", async () => {
+    const made = "qwen3-clone-0b9c2d4e-1111-4222-8333-444455556666";
+    vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+      const url = new URL(input, "http://box");
+      const method = init?.method ?? "GET";
+      calls.push({
+        path: url.pathname,
+        method,
+        body: init?.body ? JSON.parse(String(init.body)) : null,
+        query: url.search,
+      });
+      if (url.pathname === "/api/brain/voices") {
+        return json({ voices: ["kokoro-af_bella"], names: {}, clones: true, design: true });
+      }
+      if (url.pathname === "/api/brain/voice-clones/design") {
+        return json({ audio: btoa("RIFF"), seconds: 12, transcript: "Hello there." });
+      }
+      if (url.pathname === "/api/brain/voice-clones" && method === "POST") {
+        return json({
+          id: "0b9c2d4e-1111-4222-8333-444455556666",
+          name: "Mara Voss",
+          transcript: "Hello there.",
+          seconds: 12,
+          created_at: "2026-12-31T00:00:00Z",
+          voice: made,
+          voice_npu: made.replace("qwen3-", "qwen3-npu-"),
+        });
+      }
+      return asTravellerLists(
+        url.pathname,
+        method,
+        rpgRoute(url.pathname, method, url, init, json),
+      );
+    });
+    URL.createObjectURL = vi.fn(() => "blob:sample");
+    const game = 1;
+    render(<CastSheet game={game} onClose={() => {}} />);
+    await screen.findByLabelText("Mara Voss's voice");
+    fireEvent.click(await screen.findByRole("button", { name: "Describe a voice" }));
+    const box = (await screen.findByLabelText("What should it sound like?")) as HTMLTextAreaElement;
+    expect(box.value).toContain("Mara Voss");
+    fireEvent.click(screen.getByRole("button", { name: "Make a sample" }));
+    const save = await screen.findByRole("button", { name: "Save voice" });
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Mara Voss");
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(calls.find((c) => c.path.endsWith("/cast/mara-voss"))?.body).toEqual({ voice: made }),
+    );
+    expect(await screen.findByText(/their own voice/)).toBeTruthy();
   });
 
   it("sorts box voices into pools by their accent prefix", () => {

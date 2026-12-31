@@ -94,6 +94,19 @@ class Store:
         self.npc = {**new, **self.race, **self.npc}
         return dict(self.npc)
 
+    async def set_npc_voice(
+        self,
+        ctx: SessionContext,
+        campaign: int,
+        key: str,
+        voice: str,
+        *,
+        replacing: str | None = None,
+    ) -> bool:
+        self.seen.append(("set_npc_voice", ctx))
+        self.npc[key] = voice
+        return True
+
     async def notes(self, ctx: SessionContext, campaign: int, kind: str) -> list[Any]:
         return [
             SimpleNamespace(kind="npc", body={"npc": "sela", "name": "Sela", "voice": "female"})
@@ -123,6 +136,8 @@ ROUTES: list[tuple[str, str, dict[str, Any] | None]] = [
     ("PUT", "/voices", {}),
     ("GET", "/games/3/voice", None),
     ("PUT", "/games/3/voice/on", {"on": True}),
+    ("GET", "/games/3/cast", None),
+    ("PUT", "/games/3/cast/sela", {"voice": "qwen3-serena"}),
 ]
 
 
@@ -144,7 +159,13 @@ def test_an_unwired_box_is_a_503(method: str, path: str, body: dict[str, Any] | 
 def test_the_settings_read_lists_every_character_with_their_voice() -> None:
     store = Store()
     got = TestClient(app_with(store)).get("/api/rpg/voices").json()
-    assert got["gm"] == {"voice": "kokoro-bf_emma", "pitch": 0.0, "speed": 1.0}
+    assert got["gm"] == {
+        "voice": "kokoro-bf_emma",
+        "pitch": 0.0,
+        "speed": 1.0,
+        "locked": False,
+        "idea": rpg_voice.VESPER_IDEA,
+    }
     assert got["npc"]["female"] == list(voice.DEFAULT_POOLS["female"])
     (rin,) = got["characters"]
     assert rin["id"] == 4 and not rin["chosen"] and rin["voice"].startswith("kokoro-")
@@ -219,3 +240,79 @@ def test_the_switch_is_set_and_a_missing_game_is_a_404() -> None:
     assert store.on
     assert client.put("/api/rpg/games/4/voice/on", json={"on": True}).status_code == 404
     assert client.put("/api/rpg/games/3/voice/on", json={"on": "yes"}).status_code == 422
+
+
+def test_picking_vesper_s_voice_locks_it_and_a_pitch_alone_does_not() -> None:
+    store = Store()
+    client = TestClient(app_with(store))
+    got = client.put("/api/rpg/voices", json={"gm": {"voice": "kokoro-bf_emma", "pitch": 2}})
+    assert not got.json()["gm"]["locked"]
+    got = client.put("/api/rpg/voices", json={"gm": {"voice": "qwen3-ryan", "pitch": 2}})
+    assert got.json()["gm"]["locked"] and store.saved.gm.locked
+    got = client.put("/api/rpg/voices", json={"gm": {"voice": "qwen3-ryan", "pitch": 1}})
+    assert got.json()["gm"]["locked"]
+    got = client.put("/api/rpg/voices", json={"gm": {"voice": "qwen3-ryan", "locked": False}})
+    assert not got.json()["gm"]["locked"]
+
+
+class Maker:
+    def __init__(self) -> None:
+        self.asked: list[tuple[SessionContext, list[Any]]] = []
+
+    def ready(self) -> bool:
+        return True
+
+    def making(self) -> set[str]:
+        return {"npc:7:sela"}
+
+    def want(self, ctx: SessionContext, wants: list[Any]) -> None:
+        self.asked.append((ctx, wants))
+
+
+def _with_maker(store: Store, maker: Maker) -> FastAPI:
+    app = app_with(store)
+    app.state.rpg_voice_maker = maker
+    return app
+
+
+def test_a_voiced_read_asks_for_voices_for_whoever_has_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(rpg_voice, "VoiceMaker", Maker)
+    store, maker = Store(), Maker()
+    client = TestClient(_with_maker(store, maker))
+    # Voice off: nothing is made.
+    client.get("/api/rpg/games/3/voice")
+    assert maker.asked == []
+    store.on = True
+    client.get("/api/rpg/games/3/voice")
+    ((ctx, wants),) = maker.asked
+    assert ctx.principal_kind == "owner"
+    assert [(w.kind, w.key) for w in wants] == [("gm", "gm"), ("crew", "4"), ("npc", "sela")]
+    # The tail of the transcript reads nothing and asks for nothing.
+    client.get("/api/rpg/games/3/voice?start=9")
+    assert len(maker.asked) == 1
+
+
+def test_the_cast_lists_each_npc_and_keeps_a_voice_picked_for_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(rpg_voice, "VoiceMaker", Maker)
+    store = Store()
+    store.npc = {"sela": "kokoro-af_bella"}
+    client = TestClient(_with_maker(store, Maker()))
+    got = client.get("/api/rpg/games/3/cast").json()
+    assert got["can_make"] and got["making"] == ["npc:7:sela"]
+    (sela,) = got["npcs"]
+    assert sela["key"] == "sela" and sela["voice"] == "kokoro-af_bella" and not sela["own"]
+    assert "Sela" in sela["idea"] and "a woman" in sela["idea"]
+    made = "qwen3-clone-0b9c2d4e-1111-4222-8333-444455556666"
+    got = client.put("/api/rpg/games/3/cast/sela", json={"voice": made}).json()
+    assert got["own"] and store.npc["sela"] == made
+    assert client.put("/api/rpg/games/3/cast/nobody", json={"voice": made}).status_code == 404
+    assert client.put("/api/rpg/games/9/cast/sela", json={"voice": made}).status_code == 404
+    assert client.put("/api/rpg/games/3/cast/sela", json={"voice": "nope"}).status_code == 422
+    assert client.get("/api/rpg/games/9/cast").status_code == 404
+    # Without a voice maker, the sheet says the box can't make one.
+    plain = TestClient(app_with(Store())).get("/api/debug/rpg/games/3/cast").json()
+    assert not plain["can_make"] and plain["making"] == []

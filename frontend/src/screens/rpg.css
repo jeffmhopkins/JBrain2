@@ -2455,6 +2455,14 @@ fieldset.tv-pick {
   flex-direction: column;
   gap: 6px;
 }
+.rpg-vc-make {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.rpg-vc-npc {
+  gap: 6px;
+}
 .rpg-voices-btn {
   display: inline-flex;
   align-items: center;

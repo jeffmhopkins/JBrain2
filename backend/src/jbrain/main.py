@@ -305,12 +305,14 @@ from jbrain.api import tile_settings as tile_settings_api
 from jbrain.api import widget_library as widget_library_api
 from jbrain.api import widget_share as widget_share_api
 from jbrain.api import widgets as widgets_api
+from jbrain.api.brain import qwen_installed
 from jbrain.api.debug_activity import DebugActivity
 from jbrain.api.research_service import ResearchLibrary
 from jbrain.api.same_site import SameSiteGuard
 from jbrain.appointments.repo import SqlAppointmentsRepo
 from jbrain.audio.tagger import SoundTagger
 from jbrain.audio.tts import speak as tts_speak
+from jbrain.audio.voice_clones import VoiceCloneRepo
 from jbrain.audio.voiceprint import VoiceprintClient
 from jbrain.auth.owner import owner_principal_id
 from jbrain.auth.repo import SqlAuthRepo
@@ -476,6 +478,7 @@ from jbrain.rpg.seat_links import SqlSeatLinks
 from jbrain.rpg.store import SqlRpg
 from jbrain.rpg.traveller.books import SqlBooks
 from jbrain.rpg.traveller.pack import RulesLibrary
+from jbrain.rpg.voice_maker import VoiceMaker as RpgVoiceMaker
 from jbrain.sdr.aprslog import AprsLog, run_aprs_backfill_loop, run_aprs_log_loop
 from jbrain.sdr.gate import CommandGate, heard_from_row
 from jbrain.sdr.resolve import for_purpose
@@ -2490,6 +2493,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # The RPG (docs/plans/SCIFI_RPG_PLAN.md): one store for the roster, campaigns and games,
         # and the portraits' own blob namespace.
         app.state.rpg = SqlRpg(maker)
+        # Voices made for whoever speaks at a voiced table with none of their own.
+        app.state.rpg_voice_maker = RpgVoiceMaker(
+            llm=app.state.llm_router,
+            clones=VoiceCloneRepo(maker),
+            rpg=app.state.rpg,
+            tts_base=settings.brain_tts_url,
+            ready=lambda: (
+                qwen_installed(settings, "qwen3-tts-1.7b-design")
+                and qwen_installed(settings, "qwen3-tts-1.7b-base")
+            ),
+        )
         app.state.rpg_intakes = SqlIntakes(maker)
         # Seat share links (SCIFI_RPG_PLAN §3b): a guest plays one seat with no login, so its
         # routes are bounded per address (a scanner) and per link (one eager guest).
