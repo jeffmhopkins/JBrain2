@@ -2569,7 +2569,9 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         brain_flag_emit = getattr(request.app.state, "brain_flag_emit", None)
         if brain_flag_emit is not None:
             with contextlib.suppress(Exception):
-                brain_flag_emit("read_aloud", session.read_aloud)  # display panel -> the wall
+                # A helper or a debug chat has no switch of its own: it leaves the wall be.
+                if session.parent_session_id is None and session.origin != "debug":
+                    brain_flag_emit("read_aloud", session.read_aloud)  # display panel -> the wall
                 # A live debug-console token means an owner-authorized debug session is open,
                 # so switch on the verbose per-clip TTS trace for its duration (no env
                 # flag/restart). The trace lives in the tts-stt renderer now, so the flag is

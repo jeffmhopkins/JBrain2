@@ -1079,6 +1079,24 @@ def test_chat_resyncs_read_aloud_flag_to_the_wall_display(
     assert tts_flags == [("tts_debug", False)]  # tts-stt renderer
 
 
+def test_a_helper_or_debug_chats_turn_leaves_the_walls_read_aloud_be(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+) -> None:
+    login(client, repo)
+    sessions_store.add(
+        AgentSessionInfo("dbg-1", "", "active", ("general",), (), NOW, NOW, origin="debug")
+    )
+    flags: list[tuple[str, bool]] = []
+    client.app.state.brain_emit = lambda kind, text=None: None  # type: ignore[attr-defined]
+    client.app.state.brain_flag_emit = lambda kind, on: flags.append((kind, on))  # type: ignore[attr-defined]
+    resp = client.post("/api/chat", json={"session_id": "dbg-1", "message": "hi"})
+    assert resp.status_code == 200
+    _ = resp.text
+    assert flags == []
+
+
 def test_chat_pushes_tts_debug_flag_while_a_debug_token_is_live(
     client: TestClient,
     repo: FakeAuthRepo,
@@ -7228,9 +7246,13 @@ def test_a_chats_read_aloud_starts_on_and_is_its_own_switch(
     def row() -> dict[str, Any]:
         return next(s for s in client.get("/api/sessions").json() if s["id"] == sid)
 
+    flags: list[tuple[str, bool]] = []
+    client.app.state.brain_flag_emit = lambda kind, on: flags.append((kind, on))  # type: ignore[attr-defined]
     assert row()["read_aloud"] is True
     assert client.patch(f"/api/sessions/{sid}", json={"read_aloud": False}).status_code == 204
     assert row()["read_aloud"] is False
+    # The wall hears at once, not at the chat's next turn.
+    assert flags == [("read_aloud", False)]
     gone = client.patch(f"/api/sessions/{uuid.uuid4()}", json={"read_aloud": True})
     assert gone.status_code == 404
 

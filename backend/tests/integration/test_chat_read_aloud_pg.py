@@ -6,7 +6,10 @@ stranger can't flip the owner's chat.
 
 from __future__ import annotations
 
+import importlib.util
+import json
 from collections.abc import AsyncIterator
+from pathlib import Path
 
 import pytest
 from sqlalchemy import text
@@ -79,3 +82,42 @@ async def test_a_helper_or_a_debug_chat_has_no_switch(
     debug = (await repo.create(owner, domain_scopes=["general"], agent="jerv", origin="debug")).id
     for sid in (helper, debug):
         assert await repo.set_read_aloud(owner, sid, False) is False
+
+
+def _migration():  # type: ignore[no-untyped-def]
+    path = Path(__file__).parents[2] / "migrations/versions/0441_chat_read_aloud.py"
+    spec = importlib.util.spec_from_file_location("m0441", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+async def test_every_chat_that_existed_took_the_global_switch(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    repo = AgentSessionRepo(maker)
+    sid = (await repo.create(owner, domain_scopes=["general"], agent="jerv", origin="pwa")).id
+
+    async def backfilled(value: object) -> bool:
+        async with scoped_session(maker, owner) as s:
+            await s.execute(text("UPDATE app.agent_sessions SET read_aloud = true"))
+            await s.execute(text("DELETE FROM app.settings WHERE key = 'brain_read_aloud'"))
+            if value is not None:
+                await s.execute(
+                    text(
+                        "INSERT INTO app.settings (key, value)"
+                        " VALUES ('brain_read_aloud', CAST(:v AS jsonb))"
+                    ),
+                    {"v": json.dumps(value)},
+                )
+            await s.execute(text(_migration().BACKFILL_READ_ALOUD))
+        info = await repo.get(owner, sid)
+        assert info is not None
+        return info.read_aloud
+
+    assert await backfilled(True) is True
+    # Off by default, and only an explicit true was ever on.
+    assert await backfilled(None) is False
+    assert await backfilled(False) is False
+    assert await backfilled("yes") is False

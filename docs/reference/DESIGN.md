@@ -2248,8 +2248,9 @@ local append with an amber "pending sync" chip until the outbox clears.
 - **A chat's Memory card reads the composer meter**: the Settings tab's *Memory used* line is
   the meter's own reading in the meter's units (binary k on a local window), so the two
   never disagree (*73k of 1M · 7%* beside *73k/1M · 7%*).
-- **Read-aloud (per turn)**: when the owner has enabled read-aloud (the
-  `brain_read_aloud` setting), each settled answer carries a **three-state** play
+- **Read-aloud (per turn)**: when the open chat's *Read answers aloud* is on (its
+  Settings tab, migration 0441; a helper follows its parent, a note's conversation always
+  reads), each settled answer carries a **three-state** play
   control just left of its copy button. Tapping it speaks that one turn and the glyph
   flips to **pause**; tapping pause (or playing another turn, or leaving the surface)
   stops it. A **long-press** arms **auto-play** (a violet loop-marked triangle — the
@@ -2596,9 +2597,8 @@ There is no Service settings screen: a service's own settings stay on its launch
   *Suggest compacting at* and *Compact by itself at*, Default or a level, for every chat; all
   moved in W2 from the Models screen's Engine card and the chat's Context sheet; then the
   *GrowBot goes first* switch, which pauses background work for the model, so it sits with the
-  engine rather than a category of its own). *The assistant*: Voice (the *Read answers
-  aloud* switch is `brain_read_aloud`, which is both the play button on chat answers and the
-  wall's speaking; the voice, speed and pitch sliders, effects, and *How to say a word* — an
+  engine rather than a category of its own). *The assistant*: Voice (the *Read answers aloud* switch moved to each chat's Settings tab, 2026-12-31;
+  the voice, speed and pitch sliders, effects, and *How to say a word* — an
   item list of word over spelling, ▶ to hear it, the two-tap trash, *+ Add a pronunciation* last,
   and under it the box's *Pronunciation engine* (misaki, or espeak (basic)), named apart from the
   Voice engine), Wall display (the *Show chats on the wall* switch is `brain_llm_stream` alone,

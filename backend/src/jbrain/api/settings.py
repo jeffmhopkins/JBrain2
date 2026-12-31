@@ -89,9 +89,8 @@ class SettingsOut(BaseModel):
     # (CHAT_RETENTION_DEFAULT_KEY; 90 days then archive until the owner picks).
     chat_retention_days: int | None = None
     chat_retention_action: Literal["archive", "delete"] = "archive"
-    # Read the streamed wall-display turns aloud (piper TTS on the box). OFF by
-    # default — the runtime companion to brain_llm_stream (BRAIN_READ_ALOUD_KEY),
-    # same localhost-bound / box-monitor-only caveat.
+    # The retired global Read answers aloud: each chat has its own now (migration 0441), which
+    # took this value. Kept for older clients; nothing in the PWA shows it.
     brain_read_aloud: bool = False
     # The Kokoro voice id the read-aloud speaks answers in (BRAIN_ANSWER_VOICE_KEY) — the
     # PWA renders its per-turn read-aloud on the box in this voice, and its Settings picker

@@ -18,19 +18,19 @@ down_revision = "0440"
 branch_labels = None
 depends_on = None
 
+# The global switch read only an explicit true as on (settings_store.brain_read_aloud). Named so
+# the integration test runs the same statement over seeded rows.
+BACKFILL_READ_ALOUD = """
+UPDATE app.agent_sessions SET read_aloud = false
+WHERE NOT EXISTS (
+    SELECT 1 FROM app.settings WHERE key = 'brain_read_aloud' AND value = 'true'::jsonb
+)
+"""
+
 
 def upgrade() -> None:
     op.execute("ALTER TABLE app.agent_sessions ADD COLUMN read_aloud boolean NOT NULL DEFAULT true")
-    # The global switch read only an explicit true as on (settings_store.brain_read_aloud).
-    op.execute(
-        """
-        UPDATE app.agent_sessions SET read_aloud = false
-        WHERE NOT EXISTS (
-            SELECT 1 FROM app.settings
-            WHERE key = 'brain_read_aloud' AND value = 'true'::jsonb
-        )
-        """
-    )
+    op.execute(BACKFILL_READ_ALOUD)
 
 
 def downgrade() -> None:

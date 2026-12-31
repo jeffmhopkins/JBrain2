@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { chatReadsAloud } from "../screens/HomeScreen";
 import { ReadAloudSwitch } from "./ChatPanel";
 import type { AgentSession } from "./types";
 
@@ -30,5 +31,16 @@ describe("a chat's Read answers aloud", () => {
     expect(screen.getByText(/the wall stays quiet/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("switch"));
     expect(setPolicy).toHaveBeenCalledWith("s1", { read_aloud: true });
+  });
+});
+
+describe("which chat's switch the open chat reads by", () => {
+  const off = { ...CHAT, read_aloud: false };
+  const helper = { ...CHAT, id: "h1", parent_session_id: "s1", read_aloud: true };
+  it("its own, a helper's parent's, and a note's conversation always reads", () => {
+    expect(chatReadsAloud(false, off, [off])).toBe(false);
+    expect(chatReadsAloud(false, helper, [off, helper])).toBe(false);
+    expect(chatReadsAloud(true, off, [off])).toBe(true);
+    expect(chatReadsAloud(false, null, [])).toBe(true);
   });
 });

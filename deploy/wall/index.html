@@ -1801,7 +1801,7 @@ function speakAnswer(text) { enqueueTTS('answer', text); }
 // the first available. The picker still lists every installed voice, so adding voices just works.
 const DEFAULT_VOICE = { prompt: 'kokoro-am_michael', answer: 'kokoro-af_heart' };
 // The panel shows only when Kokoro voices are installed on the box AND the owner has
-// turned on the brain_read_aloud setting (surfaced as /stats.read_aloud). Either alone is
+// turned on the chat's Read answers aloud (surfaced as /stats.read_aloud). Either alone is
 // not enough: no voices means nothing to speak; setting off means the owner hasn't opted in.
 let voicesAvailable = false;
 let readAloudOn = false;
@@ -2077,7 +2077,7 @@ async function pollStats() {
     if (!liveOk) { liveOk = true; if (modelTag) modelTag.textContent = '— live —'; }
     failCount = 0;
     ServerBrain.update(s);
-    // Read-aloud is a held display-config flag (brain_read_aloud), not a queued event:
+    // Read-aloud is a held display-config flag (the chat's read_aloud), not a queued event:
     // show/hide the voice panel on it (gated too by Kokoro voices being installed).
     if (readAloudOn !== !!s.read_aloud) { readAloudOn = !!s.read_aloud; updateVoicePanel(); }
     // Hold the read-aloud effects for the next clip (defaults keep a plain read).

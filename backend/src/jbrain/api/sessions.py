@@ -314,10 +314,15 @@ async def update_session(
         ctx, session_id, body.location_access
     ):
         raise HTTPException(status_code=404, detail="no such chat")
-    if body.read_aloud is not None and not await repo.set_read_aloud(
-        ctx, session_id, body.read_aloud
-    ):
-        raise HTTPException(status_code=404, detail="no such chat")
+    if body.read_aloud is not None:
+        if not await repo.set_read_aloud(ctx, session_id, body.read_aloud):
+            raise HTTPException(status_code=404, detail="no such chat")
+        # At once, as the old global switch did: a chat turned quiet stops the wall now, not at
+        # its next turn. Best-effort display config.
+        flag_emit = getattr(request.app.state, "brain_flag_emit", None)
+        if flag_emit is not None:
+            with contextlib.suppress(Exception):
+                flag_emit("read_aloud", body.read_aloud)
     if body.searchable is not None:
         try:
             await repo.set_searchable(ctx, session_id, body.searchable)
