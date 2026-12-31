@@ -2506,13 +2506,14 @@ const ops = {
     // By its bed, as a player whose bed it is would come back: the game keeps a spawn point
     // only as long as the body, so after a restart the next one came back at the world's
     // spawn, and on the box (2026-12-31) died twice walking 300 blocks home empty-handed.
-    const bed = q.at ? undefined : bedSpot(dimension);
+    // A spot asked for (back where a pack push took it) still respawns by the bed.
+    const bed = bedSpot(dimension);
     let where = spawnPoint(q.at ?? bed, dimension);
     try {
       bot = spawnSimulatedPlayer({ dimension, ...where }, R.BOT_NAME, GameMode.Survival);
     } catch (e) {
       // Its bed's ground not loaded: the world's spawn, as before.
-      if (!bed) throw e;
+      if (q.at || !bed) throw e;
       where = spawnPoint(undefined, dimension);
       bot = spawnSimulatedPlayer({ dimension, ...where }, R.BOT_NAME, GameMode.Survival);
     }
