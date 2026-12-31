@@ -310,7 +310,7 @@ from jbrain.api.research_service import ResearchLibrary
 from jbrain.api.same_site import SameSiteGuard
 from jbrain.appointments.repo import SqlAppointmentsRepo
 from jbrain.audio.tagger import SoundTagger
-from jbrain.audio.tts import speak_wav
+from jbrain.audio.tts import speak as tts_speak
 from jbrain.audio.voiceprint import VoiceprintClient
 from jbrain.auth.owner import owner_principal_id
 from jbrain.auth.repo import SqlAuthRepo
@@ -1025,6 +1025,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.embed_client = TeiEmbedClient(settings.embed_url)
         settings_store = SqlSettingsStore(maker)
         app.state.settings_store = settings_store
+
+        async def _owner_speak(words: str) -> bytes:
+            # A camera's speaker and door talk, in the owner's read-aloud voice (a cloned one
+            # included), resolved per line so a change in Settings is heard at once.
+            owner_id = await owner_principal_id(maker)
+            voice = (
+                await panel_agent.owner_voice(
+                    settings_store, SessionContext(principal_id=owner_id, principal_kind="owner")
+                )
+                if owner_id is not None
+                else None
+            )
+            return await tts_speak(settings.brain_tts_url, voice, words)
 
         async def _tile_names(ctx: SessionContext) -> dict[str, str]:
             return {t["tile_uuid"]: t["name"] for t in await settings_store.tile_trackers(ctx)}
@@ -1955,21 +1968,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             ),
         )
         if app.state.camera_audio is not None:
-
-            async def _camera_tts(words: str) -> dict[str, str]:
-                owner_id = await owner_principal_id(maker)
-                if owner_id is None:
-                    return panel_agent.tts_params(None, words)
-                voice = await panel_agent.owner_voice(
-                    settings_store, SessionContext(principal_id=owner_id, principal_kind="owner")
-                )
-                return panel_agent.tts_params(voice, words)
-
             camera_handlers |= build_camera_audio_handlers(
                 lambda: app.state.settings_store,
                 app.state.camera_audio,
-                tts_url=settings.brain_tts_url,
-                tts_params=_camera_tts,
+                speak=_owner_speak,
                 tagger=app.state.sound_tagger,
                 stt=app.state.camera_stt,
                 grants=app.state.camera_talk_grants,
@@ -3139,24 +3141,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     SessionContext(principal_id=door_owner, principal_kind="owner")
                 )
         if app.state.camera_audio is not None:
-
-            async def _door_voice(words: str) -> bytes:
-                owner_id = await owner_principal_id(maker)
-                voice = (
-                    await panel_agent.owner_voice(
-                        settings_store,
-                        SessionContext(principal_id=owner_id, principal_kind="owner"),
-                    )
-                    if owner_id is not None
-                    else None
-                )
-                return await speak_wav(settings.brain_tts_url, panel_agent.tts_params(voice, words))
-
             app.state.door_talks = DoorTalks(
                 audio=app.state.camera_audio,
                 repo=app.state.door_talk_repo,
                 router=app.state.llm_router,
-                speak=_door_voice,
+                speak=_owner_speak,
                 stt=app.state.camera_stt,
                 blobs=app.state.blob_store,
                 notify=app.state.notify_bus,

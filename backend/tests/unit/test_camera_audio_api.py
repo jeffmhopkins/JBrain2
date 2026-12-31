@@ -103,11 +103,11 @@ def _voice(monkeypatch: pytest.MonkeyPatch) -> None:
     async def owner_voice(store: Any, ctx: Any) -> None:
         return None
 
-    async def speak(url: str, params: dict[str, str], **_k: Any) -> bytes:
+    async def speak(url: str, voice: Any, words: str, **_k: Any) -> bytes:
         return wav_bytes(b"\x00\x00" * 160)
 
     monkeypatch.setattr(api.panel_agent, "owner_voice", owner_voice)
-    monkeypatch.setattr(api, "speak_wav", speak)
+    monkeypatch.setattr(api, "speak", speak)
 
 
 async def _holders(req: Any) -> list[tuple[str, str]]:

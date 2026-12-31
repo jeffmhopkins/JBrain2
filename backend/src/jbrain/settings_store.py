@@ -822,6 +822,10 @@ class SqlSettingsStore:
     def __init__(self, maker: async_sessionmaker[AsyncSession]):
         self._maker = maker
 
+    @property
+    def maker(self) -> async_sessionmaker[AsyncSession]:
+        return self._maker
+
     async def get(self, ctx: SessionContext, key: str, default: Any = None) -> Any:
         # value::text + json.loads — the queue's jsonb pattern; raw asyncpg
         # rows would otherwise hand back the JSON as an undecoded string.

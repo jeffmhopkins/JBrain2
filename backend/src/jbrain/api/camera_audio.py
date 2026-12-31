@@ -36,7 +36,7 @@ from jbrain.api.deps import DebugDep, OwnerDep, owner_only
 from jbrain.api.internal_auth import require_camaudio
 from jbrain.api.notes import ctx_for
 from jbrain.audio.hearing import Heard, hear
-from jbrain.audio.tts import SpeechUnavailable, speak_wav
+from jbrain.audio.tts import SpeechUnavailable, speak
 from jbrain.auth.owner import owner_principal_id
 from jbrain.cameras.audio import CameraAudio, CameraAudioError
 from jbrain.cameras.chat_switches import ChatCameras
@@ -160,9 +160,7 @@ async def _say(request: Request, ctx: SessionContext, camera_id: str, text: str)
     voice = await panel_agent.owner_voice(store, ctx)
     words = " ".join(text.split())
     try:
-        wav = await speak_wav(
-            request.app.state.settings.brain_tts_url, panel_agent.tts_params(voice, words)
-        )
+        wav = await speak(request.app.state.settings.brain_tts_url, voice, words)
         said = await _audio(request).say(camera, wav)
     except (SpeechUnavailable, CameraAudioError) as exc:
         raise HTTPException(502, f"{camera.name}: {exc}") from exc

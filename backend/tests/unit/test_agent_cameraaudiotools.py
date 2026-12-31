@@ -107,21 +107,18 @@ class Rig:
         self.grants = TalkGrants()
         self.proposals = proposals if proposals is not None else FakeProposals()
         self.spoken: list[dict[str, str]] = []
+        self.speech: Any = None
 
-        async def speak(url: str, params: dict[str, str], **_kw: Any) -> bytes:
-            self.spoken.append(params)
+        async def speak(words: str) -> bytes:
+            if self.speech is not None:
+                return await self.speech(words)
+            self.spoken.append({"text": words, "voice": "bf_emma"})
             return wav_bytes(b"\x00\x00" * 1600)
-
-        monkeypatch.setattr("jbrain.agent.cameraaudiotools.speak_wav", speak)
-
-        async def params(words: str) -> dict[str, str]:
-            return {"text": words, "voice": "bf_emma"}
 
         self.handlers = build_camera_audio_handlers(
             lambda: self.store,
             self.audio,  # type: ignore[arg-type]
-            tts_url="http://tts",
-            tts_params=params,
+            speak=speak,
             tagger=FakeTagger(tags),  # type: ignore[arg-type]
             stt=FakeStt(transcript),
             grants=self.grants,
@@ -205,9 +202,8 @@ async def test_a_failed_saying_is_an_observation(monkeypatch: pytest.MonkeyPatch
     async def down(*_a: Any, **_k: Any) -> bytes:
         raise tts.SpeechUnavailable("the speech service failed")
 
-    monkeypatch.setattr("jbrain.agent.cameraaudiotools.speak_wav", down)
     ok = Rig(monkeypatch)
-    monkeypatch.setattr("jbrain.agent.cameraaudiotools.speak_wav", down)
+    ok.speech = down
     await ok.hold()
     assert "speech service failed" in await ok.say({"text": "Hi"})
 

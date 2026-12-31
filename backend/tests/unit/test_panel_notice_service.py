@@ -147,9 +147,40 @@ async def test_the_real_fetch_calls_the_tts_service(monkeypatch: pytest.MonkeyPa
 
     transport = httpx.MockTransport(handler)
     real = httpx.AsyncClient
-    monkeypatch.setattr(svc_mod.httpx, "AsyncClient", lambda **kw: real(transport=transport, **kw))
+    monkeypatch.setattr(
+        svc_mod.httpx, "AsyncClient", lambda **kw: real(**{**kw, "transport": transport})
+    )
     pcm = await service(tts_url="http://tts/").speak("hi")
     assert N.pcm_ms(pcm) > 0
+
+
+async def test_a_cloned_voice_speaks_from_its_recording(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A notice and a TV announcement in the owner's cloned voice, never Kokoro's default.
+    from jbrain.api.panel_agent import Voice
+
+    paths: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        paths.append(f"{request.method} {request.url.path}")
+        return httpx.Response(200, content=wav(tone(400)))
+
+    transport = httpx.MockTransport(handler)
+    real = httpx.AsyncClient
+    monkeypatch.setattr(
+        svc_mod.httpx, "AsyncClient", lambda **kw: real(**{**kw, "transport": transport})
+    )
+
+    async def cloned() -> Voice:
+        return Voice(
+            params={"voice": "qwen3-clone-0b9c2d4e-1111-4222-8333-444455556666"},
+            lexicon={},
+            reference=(b"WAVE", "hello there"),
+        )
+
+    svc = service(tts_url="http://tts/", voice=cloned)
+    assert N.pcm_ms(await svc.speak("hi")) > 0
+    assert await svc.voice_wav("hi")
+    assert paths == ["POST /tts/clone", "POST /tts/clone"]
 
 
 # ---- panel_notify ------------------------------------------------------------------------

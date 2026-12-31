@@ -31,6 +31,7 @@ import structlog
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from jbrain.audio import tts
 from jbrain.blob_refs import blob_referenced
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.jpanel import debug_relay as relay
@@ -120,7 +121,7 @@ class NoticeService:
         # The PWA's read-aloud voice (`panel_agent.owner_voice`), resolved per send so a voice
         # changed in Settings is the one the next notice speaks in.
         self._voice = voice
-        self._tts_fetch = tts_fetch or self._fetch_tts
+        self._tts_fetch = tts_fetch
         self._can_speak = bool(self._tts_url) or tts_fetch is not None
 
     # ---- which panel ------------------------------------------------------------------
@@ -321,7 +322,6 @@ class NoticeService:
 
     async def speak(self, words: str) -> bytes:
         """`words` in the PWA's read-aloud voice, as the panel plays it."""
-        from jbrain.api import panel_agent  # noqa: PLC0415 - the API imports this module
         from jbrain.api.endpoint import (  # noqa: PLC0415
             _pcm_from_wav,
             _to_panel_rate,
@@ -333,16 +333,9 @@ class NoticeService:
             raise N.NoticeRefused("too_long", 422, field="say", max_chars=N.SAY_CHARS)
         if not self._can_speak:
             raise N.NoticeRefused("tts_unavailable", 503)
-        voice = None
-        if self._voice is not None:
-            try:
-                voice = await self._voice()
-            except Exception as exc:  # noqa: BLE001 — the default voice is still a voice
-                log.warning("panel.notice_voice_unavailable", error=repr(exc))
         try:
-            wav = await self._tts_fetch(panel_agent.tts_params(voice, words))
-            raw, rate = _pcm_from_wav(wav)
-        except (httpx.HTTPError, ValueError) as exc:
+            raw, rate = _pcm_from_wav(await self._render(words))
+        except (httpx.HTTPError, tts.SpeechUnavailable, ValueError) as exc:
             log.warning("panel.notice_tts_error", error=repr(exc))
             raise N.NoticeRefused("tts_unavailable", 503) from None
         pcm = _trim_to_speech(_to_panel_rate(raw, rate), lead_ms=30, tail_ms=120)
@@ -356,27 +349,28 @@ class NoticeService:
     async def voice_wav(self, words: str) -> bytes:
         """`words` in the read-aloud voice as the TTS's own WAV, whole: a TV announcement
         (agent/casttools.py) is not held to the panel's eight-second clip."""
-        from jbrain.api import panel_agent  # noqa: PLC0415 - the API imports this module
-
         if not self._can_speak:
             raise N.NoticeRefused("tts_unavailable", 503)
+        try:
+            return await self._render(words.strip())
+        except (httpx.HTTPError, tts.SpeechUnavailable) as exc:
+            log.warning("cast.tts_error", error=repr(exc))
+            raise N.NoticeRefused("tts_unavailable", 503) from None
+
+    async def _render(self, words: str) -> bytes:
+        """`words` in the read-aloud voice, resolved now, as tts-stt's WAV (`audio.tts.speak`,
+        which also speaks the owner's cloned voices)."""
+        from jbrain.api import panel_agent  # noqa: PLC0415 - the API imports this module
+
         voice = None
         if self._voice is not None:
             try:
                 voice = await self._voice()
             except Exception as exc:  # noqa: BLE001 — the default voice is still a voice
                 log.warning("panel.notice_voice_unavailable", error=repr(exc))
-        try:
-            return await self._tts_fetch(panel_agent.tts_params(voice, words.strip()))
-        except httpx.HTTPError as exc:
-            log.warning("cast.tts_error", error=repr(exc))
-            raise N.NoticeRefused("tts_unavailable", 503) from None
-
-    async def _fetch_tts(self, params: dict[str, str]) -> bytes:
-        async with httpx.AsyncClient(timeout=30.0) as http:
-            resp = await http.get(f"{self._tts_url}/tts", params=params)
-        resp.raise_for_status()
-        return resp.content
+        if self._tts_fetch is not None:
+            return await self._tts_fetch(panel_agent.tts_params(voice, words))
+        return await tts.speak(self._tts_url, voice, words, timeout_s=30.0)
 
     # ---- reading and waiting ----------------------------------------------------------
 

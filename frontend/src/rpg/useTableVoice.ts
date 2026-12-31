@@ -1,5 +1,5 @@
 // Voiced play (backend rpg/voice.py): with a game's Voice switch on, each new line at the table
-// is read aloud on the box's Kokoro, Vesper narrating and every NPC and crew member in a voice
+// is read aloud on the box, Vesper narrating and every NPC and crew member in a voice
 // of their own. The box splits each line into parts by speaker; this plays them in order, one
 // render ahead so the next part is ready when the one playing ends.
 //
