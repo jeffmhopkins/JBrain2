@@ -1873,7 +1873,9 @@ export const homeOf = (entries, dim) => {
 // A bed goes down on open, level ground: under a canopy mobs live by day (trial 20, the
 // box, 2026-12-31: a dark oak forest killed it twice in daylight and a creeper took the bed
 // in ten minutes), and the wall wants a ring within a block of the bed's height.
-export const SETTLE_RADIUS = 16;
+// As far as 40 out: trial 21 (same day) found no 9x9 within 16 of its forest spawn and
+// stopped. Nearest first, so a near spot costs no more than before.
+export const SETTLE_RADIUS = 40;
 const SETTLE_CLEAR = WALL_RADIUS + 1;
 const GROUND = /^(grass_block|dirt|coarse_dirt|podzol|rooted_dirt|mycelium|moss_block|mud|sand|red_sand|gravel|stone|andesite|diorite|granite|tuff|deepslate)$/;
 
