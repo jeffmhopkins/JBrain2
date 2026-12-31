@@ -323,7 +323,7 @@ which ASSISTANT.md invariant 10 forbids.
   address or query still asks, with box facts; a watched widget's code change still asks.
 - **Undo** restores the `previous` column in one tap.
 
-**As built in W4a** (migration `0436_widget_previous`): the fix tap is the `widget_fix` card
+**As built in W4a** (migration `0437_widget_previous`): the fix tap is the `widget_fix` card
 answer. The box reads the widget's last error under its chat's context and writes *Fix the
 widget stock-prices: source quote.json answered 404* (`api/agent.py` `_fix_why`), and the turn is
 the owner's own with no bubble. Every code-only save (the branch that already saved at once,

@@ -527,7 +527,7 @@ class ChatWidget(Base):
         UUID(as_uuid=True), ForeignKey("app.agent_sessions.id", ondelete="SET NULL"), nullable=True
     )
     schedule_failures: Mapped[int] = mapped_column(SmallInteger, default=0, server_default="0")
-    # The code a code-only save replaced (0436), for the card's Undo: `{code, code_sha, at}`.
+    # The code a code-only save replaced (0437), for the card's Undo: `{code, code_sha, at}`.
     previous: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     # The library item it was added from (0408), for the library's "used in N chats"; a
     # removed item clears it and leaves the widget.

@@ -9,15 +9,15 @@ approval. Any save that changes the sources, or a second code change, writes ove
 A column of `chat_widgets`, whose `has_domain_scope` policy already covers every column of its
 rows, so no policy changes.
 
-Revision ID: 0436
-Revises: 0435
+Revision ID: 0437
+Revises: 0436
 Create Date: 2026-12-30
 """
 
 from alembic import op
 
-revision = "0436"
-down_revision = "0435"
+revision = "0437"
+down_revision = "0436"
 branch_labels = None
 depends_on = None
 
