@@ -39,7 +39,7 @@ def test_leveling_evens_the_speech_trims_the_ends_and_keeps_its_peaks_under_the_
     raw = _wav(_speech([0.4, 0.05, 0.3, 0.04, 0.4, 0.06]))
     out = levels.measure(levels.level(raw))
     before = levels.measure(raw)
-    assert out.spread_db < before.spread_db / 2
+    assert out.spread_db < before.spread_db * 0.7
     assert abs(out.speech_db - levels.TARGET_DB) < 4
     assert out.peak_db <= -0.9
     assert out.seconds < before.seconds - 0.6
@@ -49,3 +49,19 @@ def test_silence_and_a_too_short_clip_pass_through() -> None:
     quiet = _wav(np.zeros(24000))
     assert levels.level(quiet) == quiet
     assert levels.measure(_wav(np.zeros(0))).seconds == 0
+
+
+def test_a_phones_room_noise_is_not_raised_toward_the_speech() -> None:
+    rng = np.random.default_rng(7)
+    voice = _speech([0.4, 0.1, 0.35, 0.08])
+    noisy = voice + rng.normal(0, 0.004, len(voice))
+    before = levels.measure(_wav(noisy))
+    after = levels.measure(levels.level(_wav(noisy)))
+    # The pauses' level against the speech's: leveling keeps the hiss as far under it.
+    assert min(after.windows_db) - after.speech_db <= min(before.windows_db) - before.speech_db + 3
+    assert after.spread_db < before.spread_db
+
+
+def test_a_soft_last_word_is_kept_so_the_clip_still_matches_its_words() -> None:
+    clip = _speech([0.4, 0.4, 0.01])
+    assert levels.measure(levels.level(_wav(clip))).seconds > len(clip) / 24000 - 1.2

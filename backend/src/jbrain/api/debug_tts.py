@@ -199,7 +199,10 @@ async def tts_probe(
         if reference is None:
             raise HTTPException(status_code=404, detail="no such cloned voice")
         if body.level_reference:
-            reference = (lv.level(reference[0]), reference[1])
+            try:
+                reference = (lv.level(reference[0]), reference[1])
+            except (ValueError, wave.Error, EOFError) as exc:
+                raise HTTPException(status_code=422, detail=f"can't level it: {exc}") from exc
     params = {"text": body.text, "voice": body.voice, "lead": "0", "trail": "0"}
     if body.stream:
         params["stream"] = "1"
@@ -368,7 +371,11 @@ async def tts_clone_levels(clone_id: str, request: Request, _p: DebugDep) -> Clo
     reference = await _repo(request).reference(ctx, ids[0]) if ids is not None else None
     if reference is None:
         raise HTTPException(status_code=404, detail="no such cloned voice")
-    return CloneLevelsOut(clip=_levels(reference[0]), leveled=_levels(lv.level(reference[0])))
+    try:
+        leveled = _levels(lv.level(reference[0]))
+    except (ValueError, wave.Error, EOFError):
+        leveled = None
+    return CloneLevelsOut(clip=_levels(reference[0]), leveled=leveled)
 
 
 @router.post("/clones", status_code=201)

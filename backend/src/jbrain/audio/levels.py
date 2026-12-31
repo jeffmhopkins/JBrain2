@@ -26,7 +26,12 @@ _PEAK_DB = -1.0
 _MAX_BOOST_DB = 12.0
 _MAX_CUT_DB = 12.0
 _FRAME_S = 0.05
-_SMOOTH_S = 0.3
+# Slow enough to even out sentences and leave the rise and fall inside one alone.
+_ENVELOPE_S = 1.5
+_GAIN_GLIDE_S = 0.2
+_OVER_FLOOR_DB = 12.0
+_SPEECH_RANGE_DB = 25.0
+_SILENT_DB = -55.0
 _PAD_S = 0.15
 
 
@@ -47,8 +52,8 @@ def _read(wav: bytes) -> tuple[np.ndarray, int]:
     with wave.open(io.BytesIO(wav), "rb") as w:
         rate, width, channels = w.getframerate(), w.getsampwidth(), w.getnchannels()
         frames = w.readframes(w.getnframes())
-    if width != 2:
-        raise ValueError("only 16-bit audio is measured")
+    if width != 2 or rate < 8000:
+        raise ValueError("only 16-bit audio at 8 kHz or more is measured")
     pcm = np.frombuffer(frames, dtype="<i2").astype(np.float64) / 32768.0
     if channels > 1:
         pcm = pcm.reshape(-1, channels).mean(axis=1)
@@ -77,7 +82,7 @@ def _frame_rms(pcm: np.ndarray, size: int) -> np.ndarray:
 
 def measure(wav: bytes) -> Levels:
     pcm, rate = _read(wav)
-    if len(pcm) == 0:
+    if len(pcm) < int(rate * _WINDOW_S):
         return Levels(0.0, _FLOOR_DB, _FLOOR_DB, 0.0, [], 0.0)
     win = np.maximum(_db(_frame_rms(pcm, int(rate * _WINDOW_S))), _FLOOR_DB)
     voiced = win[win > win.max() - _VOICED_BELOW_LOUDEST_DB]
@@ -94,37 +99,47 @@ def measure(wav: bytes) -> Levels:
 
 def level(wav: bytes) -> bytes:
     """The clip with its silent ends trimmed and its speech brought to one steady level: a slow
-    gain that follows the voice's envelope, capped both ways, then a peak ceiling."""
+    gain that follows the voice from sentence to sentence, capped both ways, never raised
+    between words, then a peak ceiling."""
     pcm, rate = _read(wav)
-    size = max(int(rate * _FRAME_S), 1)
+    size = int(rate * _FRAME_S)
     rms = _frame_rms(pcm, size)
-    if len(pcm) < size or rms.max() <= 1e-6:
+    if len(pcm) < size * 4 or rms.max() <= 1e-6:
         return wav
     frame_db = _db(rms)
-    voiced = frame_db > frame_db.max() - _VOICED_BELOW_LOUDEST_DB
-    # Trim to the first and last voiced frame, keeping a breath of room either side.
-    idx = np.flatnonzero(voiced)
+    # Speech stands well clear of the room: a phone's noise floor and breaths can sit within
+    # 30 dB of the loudest syllable, and boosting those would make the clone copy the hiss.
+    floor = float(np.percentile(frame_db, 10))
+    speech = frame_db > max(floor + _OVER_FLOOR_DB, float(frame_db.max()) - _SPEECH_RANGE_DB)
+    # Only digital-quiet ends go: a soft last word stays, so the clip still matches its words.
+    keep = np.flatnonzero(frame_db > _SILENT_DB)
     pad = int(_PAD_S / _FRAME_S)
-    lo, hi = max(int(idx[0]) - pad, 0), min(int(idx[-1]) + pad + 1, len(rms))
+    lo = max(int(keep[0]) - pad, 0) if len(keep) else 0
+    hi = min(int(keep[-1]) + pad + 1, len(rms)) if len(keep) else len(rms)
     pcm = pcm[lo * size : hi * size]
-    frame_db, voiced = frame_db[lo:hi], voiced[lo:hi]
-    # The voice's envelope, carried through pauses so a gap isn't boosted like quiet speech.
+    frame_db, speech = frame_db[lo:hi], speech[lo:hi]
+    # The voice's envelope, carried through pauses so a gap is held at the speech's gain.
     env = np.copy(frame_db)
-    last = float(np.median(frame_db[voiced]))
+    last = float(np.median(frame_db[speech])) if speech.any() else float(frame_db.max())
     for i in range(len(env)):
-        if voiced[i]:
+        if speech[i]:
             last = float(env[i])
         else:
             env[i] = last
-    k = max(int(_SMOOTH_S / _FRAME_S), 1)
-    kernel = np.ones(k) / k
-    env = np.convolve(np.pad(env, (k // 2, k - 1 - k // 2), mode="edge"), kernel, mode="valid")
+    env = _smooth(env, int(_ENVELOPE_S / _FRAME_S))
     gain_db = np.clip(TARGET_DB - env, -_MAX_CUT_DB, _MAX_BOOST_DB)
+    gain_db[~speech] = np.minimum(gain_db[~speech], 0.0)
+    gain_db = _smooth(gain_db, int(_GAIN_GLIDE_S / _FRAME_S))
     centers = (np.arange(len(gain_db)) + 0.5) * size
-    gain = 10 ** (np.interp(np.arange(len(pcm)), centers, gain_db) / 20)
-    out = pcm * gain
+    out = pcm * 10 ** (np.interp(np.arange(len(pcm)), centers, gain_db) / 20)
     ceiling = 10 ** (_PEAK_DB / 20)
     peak = np.abs(out).max()
     if peak > ceiling:
         out = out * (ceiling / peak)
     return _write(out, rate)
+
+
+def _smooth(x: np.ndarray, k: int) -> np.ndarray:
+    k = max(k, 1)
+    padded = np.pad(x, (k // 2, k - 1 - k // 2), mode="edge")
+    return np.convolve(padded, np.ones(k) / k, mode="valid")
