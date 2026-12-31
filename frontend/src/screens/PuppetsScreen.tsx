@@ -991,7 +991,7 @@ export function PuppetsScreen() {
                 )}
                 <span className="pup-hint">
                   {mode === "drawing"
-                    ? "Optional. A photo is painted in Clay, Felt or Cartoon."
+                    ? "Optional. A photo is painted in Clay, Felt, Cartoon or Comic."
                     : "Optional. A face to base it on."}
                 </span>
               </div>

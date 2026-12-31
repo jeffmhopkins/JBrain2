@@ -303,6 +303,7 @@ WHO_ASK = (
     ' with a buzz cut"} or {"who": "a small brown dog"}.'
 )
 WHO_MAX = 80
+WHO_WORDS = 12
 PHOTO_ROOM = 1.25
 PHOTO_BORDER = (128, 128, 128)
 PHOTO_BYTES = 12 * 1024 * 1024
@@ -1014,10 +1015,12 @@ async def who_is(router: LlmRouter, photo: bytes, *, local_only: bool) -> str:
     who = said.get("who") if isinstance(said, dict) else None
     if not isinstance(who, str):
         return ""
-    # Read off a picture, so cut as the facial hair is: writing in the photo must not ride
-    # into the edit's prompt as an instruction.
+    # Read off a picture, so cut harder than the facial hair: writing in the photo must not
+    # ride into the edit's prompt as an instruction, so one clause of plain English words, a
+    # dozen at most.
     first = re.split(r"[.:;!?\n]", puppets.plain(who).strip(), maxsplit=1)[0]
-    return re.sub(r"[^\w ,'-]", "", first).strip(" ,-")[:WHO_MAX].strip()
+    words = re.sub(r"[^A-Za-z ,'-]", "", first).split()[:WHO_WORDS]
+    return " ".join(words).strip(" ,-")[:WHO_MAX].strip()
 
 
 async def find_mouth(router: LlmRouter, face: Image.Image, *, local_only: bool) -> Box | None:

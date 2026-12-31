@@ -549,7 +549,7 @@ async def generate(
         raise HTTPException(status_code=422, detail="say what the puppet should look like")
     if body.photo is not None and not body.painted:
         raise HTTPException(
-            status_code=422, detail="a photo is painted: pick Clay, Felt or Cartoon"
+            status_code=422, detail="a photo is painted: pick Clay, Felt, Cartoon or Comic"
         )
     photo = None
     if body.photo is not None:
