@@ -1748,12 +1748,29 @@ export const reflex = ({ hunger, hasFood, creeper, running, hurt, health, armed,
   return null;
 };
 
-/** A spot FLEE_TO blocks away from a creeper, straight away from it. */
-export const fleeFrom = (pos, threat) => {
+// A creeper's blast takes what is near the bot, its own bed and chest too: a flee that
+// would end this near home bends away from it (trial 19, 2026-12-31: a creeper followed it
+// through six flees and blew up its bed).
+export const HOME_KEEP = 10;
+const FLEE_BENDS = [0, 45, -45, 90, -90];
+
+/** A spot FLEE_TO blocks away from a creeper: straight away from it, or with `home` (a bed,
+ * [x, y, z]) up to 90 degrees off that, the first spot HOME_KEEP from it, else the
+ * furthest. Never toward the creeper. */
+export const fleeFrom = (pos, threat, home) => {
   const dx = pos.x - threat.x;
   const dz = pos.z - threat.z;
   const d = Math.hypot(dx, dz) || 1;
-  return { x: pos.x + (dx / d) * FLEE_TO, z: pos.z + (dz / d) * FLEE_TO };
+  const spot = (deg) => {
+    const a = (deg * Math.PI) / 180;
+    const ux = (dx / d) * Math.cos(a) - (dz / d) * Math.sin(a);
+    const uz = (dx / d) * Math.sin(a) + (dz / d) * Math.cos(a);
+    return { x: pos.x + ux * FLEE_TO, z: pos.z + uz * FLEE_TO };
+  };
+  if (!Array.isArray(home)) return spot(0);
+  const off = (s) => Math.hypot(s.x - home[0] - 0.5, s.z - home[2] - 0.5);
+  const tries = FLEE_BENDS.map(spot);
+  return tries.find((s) => off(s) >= HOME_KEEP) ?? tries.reduce((a, b) => (off(b) > off(a) ? b : a));
 };
 
 // ---- the observation ------------------------------------------------------------------

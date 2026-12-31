@@ -1033,3 +1033,18 @@ test("torches are never stood on: a home lit at its inner corners still walls", 
   // No stand on top of a torch.
   for (const f of plan.fill) assert.ok(f.from.y === 64, JSON.stringify(f.from));
 });
+
+test("a flee from a creeper near home bends away from the bed, never toward the creeper", () => {
+  const near = (a, b) => Math.abs(a.x - b.x) < 1e-9 && Math.abs(a.z - b.z) < 1e-9;
+  // Far from home, or no home: straight away.
+  assert.ok(near(r.fleeFrom({ x: 0, z: 0 }, { x: 2, z: 0 }, [100, 64, 100]), { x: -8, z: 0 }));
+  assert.ok(near(r.fleeFrom({ x: 0, z: 0 }, { x: 2, z: 0 }), { x: -8, z: 0 }));
+  // Home straight behind it: the first bend that ends HOME_KEEP from the bed.
+  const s = r.fleeFrom({ x: 0, z: 0 }, { x: 2, z: 0 }, [-9, 64, 0]);
+  assert.ok(Math.hypot(s.x + 8.5, s.z - 0.5) >= r.HOME_KEEP, JSON.stringify(s));
+  assert.ok(s.x <= 0, "never toward the creeper");
+  assert.ok(Math.abs(Math.hypot(s.x, s.z) - r.FLEE_TO) < 1e-9);
+  // None far enough: the furthest of them.
+  const in_ = r.fleeFrom({ x: 0, z: 0 }, { x: 2, z: 0 }, [0, 64, 0]);
+  assert.ok(Math.abs(Math.hypot(in_.x, in_.z) - r.FLEE_TO) < 1e-9 && in_.x <= 1e-9);
+});
