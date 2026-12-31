@@ -347,6 +347,16 @@ async def test_each_voice_sound_round_trips_through_the_real_store(
     from jbrain import voice_sounds as vs
 
     store = SqlSettingsStore(maker)
+    # The database is shared with the read-aloud tests above, so start from the default sound.
+    for key, value in (
+        ("brain_answer_voice", "kokoro-af_heart"),
+        ("brain_answer_speed", 1.0),
+        ("brain_answer_pitch", 0.0),
+        ("brain_answer_chorus", False),
+        ("brain_answer_robot", False),
+        (vs.VOICE_SOUNDS_KEY, {}),
+    ):
+        await store.upsert(OWNER, key, value)
     assert await vs.voice_sounds(store, OWNER) == {}
     await vs.save(store, OWNER, {"qwen3-ryan": vs.VoiceSound(pitch=2.5, robot=True)})
     assert await vs.sound_of(store, OWNER, "qwen3-npu-ryan") == vs.VoiceSound(pitch=2.5, robot=True)
