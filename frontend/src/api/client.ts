@@ -16311,6 +16311,15 @@ export const api = {
     return (await response.json()) as Meal;
   },
 
+  /** Scale the whole meal (F9d): every line by the same factor, 1 as counted. */
+  async foodScaleMeal(id: string, portion: number): Promise<Meal> {
+    const response = await request(
+      `/api/food/meals/${encodeURIComponent(id)}/portion`,
+      jsonInit("PUT", { portion }),
+    );
+    return (await response.json()) as Meal;
+  },
+
   /** Apply the correction's proposed lines (F9c); 409 with nothing waiting or once stale. */
   async foodApproveAdjust(id: string): Promise<Meal> {
     const response = await request(`/api/food/meals/${encodeURIComponent(id)}/adjust/approve`, {

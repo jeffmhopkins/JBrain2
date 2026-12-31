@@ -1,6 +1,6 @@
 # Food and weight tracker: photo meals, weigh-ins, trends
 
-> **Status:** In progress · **Last verified:** 2026-12-31 · **Waves:** F1✅ F2✅ F3◻️ (calories burned ✅) F4✅ F5✅ F6✅ F7✅ F8✅ F9✅ F9b✅ F9c✅
+> **Status:** In progress · **Last verified:** 2026-12-31 · **Waves:** F1✅ F2✅ F3◻️ (calories burned ✅) F4✅ F5✅ F6✅ F7✅ F8✅ F9✅ F9b✅ F9c✅ F9d✅
 
 The owner, 2026-12-26: *"Let's make a food and weight tracker. … I plan on using pictures to
 estimate calories."* Picked from three directions (`../mocks/food-tracker/`): **B, the Today page,
@@ -136,6 +136,7 @@ policy `USING/WITH CHECK (app.has_domain_scope(domain_code))`, grants to `jbrain
 | `POST /meals/{id}/estimate` | re-run the estimate (after `failed`) |
 | `POST /meals/{id}/after` (F9, multipart: one `photo`, optional `note` since F9b) | the plate after eating, and what the owner said they ate or left (`after_note`, read by the pass beside the picture): hung on the meal's note, it replaces any earlier after photo, sets `leftovers_status` to `estimating` and enqueues `food_leftovers`; 409 until the meal is counted (`ready` with lines) |
 | `POST /meals/{id}/adjust` (F9b, JSON `text`, 1-1000 characters) | the owner's correction of a counted meal in words: sets `adjust_status` to `estimating` and enqueues `food_adjust`, whose answer waits as `proposed` with `adjust_proposal` (F9c); the meal stays counted as it was. 409 until the meal is counted and for a meal moved out of the food log |
+| `PUT /meals/{id}/portion` (F9d, JSON `portion`, 0.25-4) | scales every line by `portion` over the meal's current one, no model call; a line with leftovers scales what was served and keeps its share left. 409 before the count, and while the leftovers pass runs or a correction runs or waits |
 | `POST /meals/{id}/adjust/approve` (F9c) | applies the proposed lines; a meal with an after photo has them judged again (`food_leftovers` enqueued). 409 with nothing waiting, or once a recount made it stale |
 | `DELETE /meals/{id}/adjust` (F9c) | drops a waiting, failed or running correction; the meal stays as it is |
 | `DELETE /meals/{id}/after` (F9) | drops the after photo: every line back to what was served, the attachment unlinked and the note re-ingested |
@@ -1710,6 +1711,38 @@ As built (migration `food_adjust_proposal`):
 - **Tests:** `tests/integration/test_food_adjust_pg.py` (nothing changes until approve, the
   preview, approve and dismiss, a stale proposal, the owner's edits before approving, the after
   photo judged again on approve) and `MealSheet.test.tsx`.
+
+### F9d · The whole meal's portion (2026-12-31)
+
+The owner, 2026-12-31, with a nine-line breakfast open: *"Need an overall meal increase portion.
+Where like I trust ratio, but want to increase entire meal."*
+
+As built (migration `food_portion`):
+
+- **Under the lines, *Whole meal* − ¾× 1× 1.25× +.** It steps through ¼× to 4×. While a portion
+  is chosen, the kcal, macros and every line on the sheet follow it live; nothing is saved until
+  **Save portion**, and Cancel puts it back (as does a recount, or a pass hiding the control).
+  Once saved, **Back to 1×** undoes it.
+- **`food_meals.portion`** is the factor the owner set, 1 as counted. `FoodRepo.scale_meal` moves
+  every line's grams, kcal and macros by the new portion over the old, so the ratio between the
+  foods stays the estimate's. It is arithmetic only: no model call, and amounts are kept to a
+  thousandth so Back to 1× restores even a trace macro. A portion that would push any line past
+  its caps is refused (409) rather than clamped out of ratio. The owner's own fixed lines scale
+  with the rest and keep *fixed by you*; usual and food-table lines keep their marks. A line the
+  owner sets, adds or removes after a portion, or an approved correction, is what they ate, so
+  the portion starts again at 1 and Back to 1× never rescales their edit.
+- **Leftovers:** a line an after photo scaled has what was served scaled and its share left kept,
+  so a later after photo still judges the plate as plated. The portion is refused (409) while the
+  leftovers pass runs, and while a correction runs or waits for approval, since their answers are
+  of the lines as read; the sheet hides the control then.
+- **Waiting meals** (*Needs review*) take a portion too. A recount from retyped words starts the
+  portion at 1 again; approving a correction keeps it.
+- **What JBrain learns:** nothing new. A portion changes only this meal; usuals are still set
+  per line (*Remember*), so a habitually bigger plate is the owner's to save as a usual or favorite.
+- **Tests:** `tests/integration/test_food_portion_pg.py` (refused before the count and out of
+  range, every line scaled with the owner's fix, back to 1, a recount resetting it, leftovers
+  scaled as served, waiting for the after photo and for a correction),
+  `tests/unit/test_food_logic.py`, and `MealSheet.test.tsx`.
 
 ## 8. Open choices for the owner
 

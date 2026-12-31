@@ -26,8 +26,10 @@ from jbrain.food.logic import (
     Line,
     UsualRef,
     eaten,
+    fits_scaled,
     meal_label,
     regram,
+    scaled,
     to_unit,
     totals,
     weight_body,
@@ -238,6 +240,7 @@ def meal_out(meal: FoodMeal, *, analysis: bool = True) -> MealOut:
         adjust_text=meal.adjust_text,
         adjust_note=meal.adjust_note,
         adjust_proposal=_proposal_out(meal),
+        portion=meal.portion if meal.portion is not None else 1.0,
     )
 
 
@@ -309,6 +312,12 @@ def _reread_proposal(meal: FoodMeal) -> None:
         for line in raw.get("lines", [])
     ]
     meal.adjust_proposal = {**raw, "lines": lines}
+
+
+def _owners_lines(meal: FoodMeal) -> None:
+    """A line the owner set, added or removed is what they ate, not part of the counted plate a
+    portion scaled: the portion starts again at 1, so Back to 1x never rescales their edit."""
+    meal.portion = 1.0
 
 
 def _forget_adjust(meal: FoodMeal) -> None:
@@ -1083,6 +1092,8 @@ class FoodRepo:
             meal.status = "ready"
             meal.model = model
             _forget_adjust(meal)
+            # Fresh lines, as counted: a portion set on the old ones doesn't carry over.
+            meal.portion = 1.0
             if analysis is not None:
                 meal.analysis = _clean(analysis)
             if meal.after_photo_attachment_id is not None:
@@ -1396,6 +1407,8 @@ class FoodRepo:
             meal.estimate_run += 1
             meal.adjust_status = "ready"
             meal.adjust_proposal = None
+            # The corrected lines are the meal's count now: a portion of the old ones is spent.
+            meal.portion = 1.0
             if meal.after_photo_attachment_id is not None:
                 meal.leftovers_status = "estimating"
                 meal.leftovers_note = None
@@ -1421,6 +1434,42 @@ class FoodRepo:
             if meal is not None:
                 meal.adjust_status = "failed"
                 meal.updated_at = datetime.now(UTC)
+
+    async def scale_meal(self, ctx: SessionContext, meal_id: str, portion: float) -> MealOut | None:
+        """Set the whole meal's portion (F9d): every line's grams, kcal and macros move by the
+        same factor, so the ratio between its foods stays the estimate's, and the owner's own
+        fixes scale with the rest. A line with leftovers scales what was served and keeps the
+        share left, so an after photo still judges the plate as plated. Refused while a pass
+        over the lines is running or a correction waits, whose answer is of the lines as read."""
+        async with scoped_session(self._maker, ctx) as session:
+            meal = await self._meal(session, meal_id, lock=True)
+            if meal is None:
+                return None
+            if meal.status != "ready" or not meal.items:
+                raise FoodConflict("the meal needs its count before its portion can change")
+            if meal.leftovers_status == "estimating":
+                raise FoodConflict("still working out what was left; try again in a moment")
+            if meal.adjust_status in ("estimating", "proposed"):
+                raise FoodConflict("a change to this meal is waiting; approve or dismiss it first")
+            current = meal.portion or 1.0
+            factor = portion / current
+            if abs(factor - 1.0) < 1e-9:
+                return meal_out(meal)
+            # Each amount clamped on its own would break the line's ratio for good.
+            if any(not fits_scaled(_served(i), factor) for i in meal.items):
+                raise FoodConflict("a line would pass its limit at that portion")
+            for item in meal.items:
+                if item.left_share is None:
+                    _set_line(item, scaled(_line(item), factor))
+                    continue
+                served = scaled(_served(item), factor)
+                _set_line(item, eaten(served, item.left_share))
+                item.served_grams, item.served_kcal = served.grams, served.kcal
+                item.served_protein_g = served.protein_g
+                item.served_carbs_g, item.served_fat_g = served.carbs_g, served.fat_g
+            meal.portion = portion
+            _retotal(meal)
+            return meal_out(meal)
 
     async def _item(self, session: AsyncSession, item_id: str) -> FoodItem | None:
         iid = _uuid(item_id)
@@ -1471,6 +1520,7 @@ class FoodRepo:
                 item.usual_id = await self._remember(session, item)
             meal = await self._meal(session, str(item.meal_id))
             assert meal is not None  # the item's own meal, same scope, same transaction
+            _owners_lines(meal)
             _retotal(meal)
             return meal_out(meal)
 
@@ -1524,6 +1574,7 @@ class FoodRepo:
             assert meal is not None
             meal.items.remove(item)
             await session.flush()
+            _owners_lines(meal)
             _retotal(meal)
             return meal_out(meal)
 
@@ -1573,6 +1624,7 @@ class FoodRepo:
                 )
             )
             await session.flush()
+            _owners_lines(meal)
             _retotal(meal)
             return meal_out(meal)
 

@@ -143,3 +143,15 @@ def test_clamp_fits_macros_inside_the_lines_weight() -> None:
     assert draft.protein_g == 75.0 and draft.carbs_g == 25.0 and draft.fat_g == 0.0
     weightless = clamp_draft({"name": "sauce", "grams": 0, "protein_g": 4})
     assert weightless is not None and weightless.protein_g == 4.0
+
+
+def test_a_line_scales_every_amount_and_stays_in_bounds() -> None:
+    from jbrain.food.logic import Line, fits_scaled, scaled
+
+    assert scaled(Line(40, 110, 4, 20, 2), 1.5) == Line(60, 165, 6, 30, 3)
+    # A trace amount survives a quarter portion and comes back whole.
+    assert scaled(scaled(Line(10, 3, 0.1, 0.5, 0.1), 0.25), 4) == Line(10, 3, 0.1, 0.5, 0.1)
+    assert fits_scaled(Line(40, 1250, 4, 20, 2), 4)
+    assert not fits_scaled(Line(40, 1500, 4, 20, 2), 4)
+    assert not fits_scaled(Line(800, 100, 4, 20, 2), 4)
+    assert not fits_scaled(Line(800, 100, 4, 800, 2), 3.9)

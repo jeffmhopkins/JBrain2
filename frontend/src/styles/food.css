@@ -423,6 +423,36 @@
   flex-direction: column;
   gap: 8px;
 }
+/* The whole meal's portion (F9d): a label, a stepper and the save. */
+.food-portion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.food-portion-lbl {
+  color: var(--text-2);
+}
+.food-portion-step {
+  display: flex;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  align-items: center;
+  gap: 8px;
+}
+.food-portion-step .food-btn {
+  min-width: 44px;
+}
+.food-portion-val {
+  min-width: 48px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.food-portion .food-hc-row {
+  flex-basis: 100%;
+}
 /* A correction waiting for approval (F9c): its lines, changed ones marked, and the totals. */
 .food-proposal {
   display: flex;

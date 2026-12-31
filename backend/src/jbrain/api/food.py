@@ -47,7 +47,9 @@ from jbrain.food.logic import (
     MAX_GRAMS,
     MAX_KCAL,
     MAX_MEAL_PHOTOS,
+    MAX_PORTION,
     MAX_WEIGHT,
+    MIN_PORTION,
     MIN_WEIGHT,
     meal_time_refusal,
     weight_body,
@@ -564,6 +566,26 @@ async def adjust_meal(
     if meal is None:
         raise HTTPException(status_code=404, detail="meal not found")
     await capture.enqueue_adjust(jobs, ctx, principal.id, meal_id)
+    return meal
+
+
+class MealPortion(BaseModel):
+    portion: float = Field(ge=MIN_PORTION, le=MAX_PORTION)
+
+
+@router.put("/meals/{meal_id}/portion")
+async def scale_meal(
+    meal_id: str, body: MealPortion, principal: PrincipalDep, food: FoodRepoDep
+) -> MealOut:
+    """Set the whole meal's portion (F9d), 1 as counted: every line scales by the same
+    factor, no model call. 409 before the count, and while a pass over the lines runs or a
+    correction waits."""
+    try:
+        meal = await food.scale_meal(ctx_for(principal), meal_id, body.portion)
+    except FoodConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    if meal is None:
+        raise HTTPException(status_code=404, detail="meal not found")
     return meal
 
 

@@ -75,6 +75,9 @@ export interface Meal {
   /** While `proposed`: what approving the correction would do (F9c). Nothing on the meal
    *  changes until the owner approves it. */
   adjust_proposal?: AdjustProposal | null;
+  /** How much the owner scaled every line by together (F9d): 1 as counted. Absent from an
+   *  older box. */
+  portion?: number;
 }
 
 /** A correction's pass also waits, `proposed`, for the owner's approval. */
