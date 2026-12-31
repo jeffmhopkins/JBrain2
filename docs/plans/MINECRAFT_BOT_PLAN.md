@@ -933,7 +933,9 @@ sleep in a bed at all.
     the bed.
   - **Its own home on open ground:** a homeless bot with a bed in its pack puts it down on
     the nearest spot within 40 (16 found none in trial 21's forest) where every column 4 round is plain ground under open sky,
-    within a block of the bed's height. The pack finds the spot when the routine plans, and
+    within a block of the bed's height, the nearest with a tree within 20 first (trial 21
+    settled on bare plains, wore out its pickaxes and had no wood within 32 to make
+    another), else the nearest. The pack finds the spot when the routine plans, and
     a home with no chest gets the one in the pack. Under a dark oak canopy on 2026-12-31,
     mobs killed it twice by day and a creeper took the bed within ten minutes.
   - **A creeper fought with a sword:** with a sword in the pack and health 14 or more, a

@@ -1074,6 +1074,13 @@ test("a home goes on open, level ground: never under a canopy, on a slope or unl
   // A step of 1 is level enough, of 2 isn't; nothing loaded, nothing found.
   const step1 = (x) => ({ y: x > 0 ? 65 : 64, id: "grass_block" });
   assert.notEqual(r.homeSpot({ x: 0, y: 65, z: 0 }, step1), null);
+  // A tree's crown 30 east: the open spot nearest it within reach wins over the nearest one; none
+  // near any, the nearest.
+  const tree = (x, z) => (Math.abs(x - 30) <= 2 && Math.abs(z) <= 2 ? { y: 70, id: "minecraft:oak_leaves" } : flat());
+  const t = r.homeSpot({ x: 0.5, y: 65, z: 0.5 }, tree);
+  assert.deepEqual(t, { x: 10, y: 65, z: 0 });
+  const far = (x, z) => (x === 200 ? { y: 70, id: "minecraft:oak_log" } : flat());
+  assert.deepEqual(r.homeSpot({ x: 0.5, y: 65, z: 0.5 }, far), { x: 0, y: 65, z: 0 });
   const cliff = (x) => ({ y: Math.floor(x / 2) * 2, id: "grass_block" });
   assert.equal(r.homeSpot({ x: 0, y: 65, z: 0 }, cliff), null);
   assert.equal(r.homeSpot({ x: 0, y: 65, z: 0 }, () => null), null);
