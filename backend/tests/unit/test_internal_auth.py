@@ -127,6 +127,13 @@ GROWBOT_ROUTES: list[tuple[str, str, dict[str, object] | None, int]] = [
         {"persona": _PID, "phone": _PHONE, "op": "x", "base": 1},
         400,
     ),
+    # Not this persona's voice (it has none of the owner's): refused before any recording is read.
+    (
+        "POST",
+        "/internal/growbot/tts/clone",
+        {"persona": _PID, "phone": _PHONE, "voice": "kokoro-af_heart", "text": "hi"},
+        404,
+    ),
     ("GET", "/internal/growbot/body/gb-x", None, 200),
     ("GET", "/internal/growbot/robots/gb-x/cal", None, 200),
     ("GET", f"/internal/growbot/policies/{_POLICY}", None, 200),
