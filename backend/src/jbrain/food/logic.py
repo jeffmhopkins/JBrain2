@@ -221,13 +221,23 @@ MAX_PORTION = 4.0
 
 
 def scaled(line: Line, factor: float) -> Line:
-    """Every amount of the line times `factor`, its ratios kept, clamped like any line."""
+    """Every amount of the line times `factor`, its ratios kept. Kept to a thousandth, not the
+    tenth a model's line is, so a trace amount survives a small portion and Back to 1x
+    restores it."""
     return Line(
-        grams=round(min(MAX_GRAMS, line.grams * factor), 1),
-        kcal=round(min(MAX_KCAL, line.kcal * factor), 1),
-        protein_g=round(min(MAX_MACRO_G, line.protein_g * factor), 1),
-        carbs_g=round(min(MAX_MACRO_G, line.carbs_g * factor), 1),
-        fat_g=round(min(MAX_MACRO_G, line.fat_g * factor), 1),
+        *(
+            round(v * factor, 3)
+            for v in (line.grams, line.kcal, line.protein_g, line.carbs_g, line.fat_g)
+        )
+    )
+
+
+def fits_scaled(line: Line, factor: float) -> bool:
+    """Whether the line stays inside every cap at `factor`, so `scaled` need clamp nothing."""
+    return (
+        line.grams * factor <= MAX_GRAMS
+        and line.kcal * factor <= MAX_KCAL
+        and max(line.protein_g, line.carbs_g, line.fat_g) * factor <= MAX_MACRO_G
     )
 
 

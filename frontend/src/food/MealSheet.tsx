@@ -329,8 +329,6 @@ const ADJUST_MAX = 1000;
 const ADJUST_PLACEHOLDER = "e.g. I used ground turkey instead of beef";
 const ATE_PLACEHOLDER = "e.g. I only ate about half the noodles";
 
-/** A counted meal corrected in words (F9b): what was said, the recount from it and what it
- *  changed, and a box to say something else. The lines stay counted until the new ones land. */
 /** The portions the sheet steps through: the box takes any from a quarter to four times. */
 export const PORTIONS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4] as const;
 
@@ -496,6 +494,8 @@ function Proposal({
   );
 }
 
+/** A counted meal corrected in words (F9b): what was said, the recount from it and what it
+ *  changed, and a box to say something else. The lines stay counted until the new ones land. */
 function Adjust({
   meal,
   stale,
@@ -677,7 +677,7 @@ export function MealSheet({
   const showItems = (ready || meal.status === "failed") && items.length > 0;
   const canEdit = !logged && !saving && !unsaved && meal.status !== "estimating";
   const analysis = meal.analysis?.trim() ?? "";
-  const served = ready ? servedKcal(items) : null;
+  const servedAll = ready ? servedKcal(items) : null;
   // Only a counted meal has lines to judge the leftovers against, or to correct.
   const canAfter = onAfterPhoto !== undefined && ready && items.length > 0 && !saving;
   const canAdjust = onAdjust !== undefined && ready && items.length > 0 && !saving;
@@ -692,9 +692,15 @@ export function MealSheet({
     meal.adjust_status !== "proposed";
   const savedPortion = meal.portion ?? 1;
   const [portionDraft, setPortionDraft] = useState<number | null>(null);
-  // While a portion is being chosen everything shown scales with it, before it is saved.
-  const scale = portionDraft === null ? 1 : portionDraft / savedPortion;
+  // A portion chosen but not saved is of these lines: a recount, another meal or a saved
+  // portion from elsewhere starts it again.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each of these is a fresh set of lines.
+  useEffect(() => setPortionDraft(null), [meal.id, savedPortion, meal.estimate_run]);
+  // While a portion is being chosen everything shown scales with it, before it is saved; once
+  // the control hides (a pass started), so does the preview.
+  const scale = canPortion && portionDraft !== null ? portionDraft / savedPortion : 1;
   const sc = (n: number | null) => (n === null ? null : n * scale);
+  const served = sc(servedAll);
   // While it counts, the account streams in like a chat reply; the stored one is the record.
   const working = useMealLive(
     meal.id,

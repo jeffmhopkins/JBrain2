@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
 import { MealSheet } from "./MealSheet";
+import { kcalText } from "./format";
 import { item, lunch } from "./testMeals";
 import type { Meal, MealLiveEvent } from "./types";
 
@@ -535,6 +536,30 @@ describe("MealSheet's whole meal portion (F9d)", () => {
     const save = portionSheet(lunch({ portion: 1.5 }));
     fireEvent.click(screen.getByRole("button", { name: "Back to 1×" }));
     await waitFor(() => expect(save).toHaveBeenCalledWith(1));
+  });
+
+  it("drops an unsaved portion's preview once the control hides", () => {
+    const meal = lunch();
+    const props = {
+      photo: null,
+      saving: false,
+      unsaved: false,
+      stale: false,
+      refusal: null,
+      onClose: () => {},
+      onFix: () => {},
+      onRetry: async () => {},
+      onDelete: async () => {},
+      onPortion: async () => {},
+    };
+    const { rerender } = render(<MealSheet meal={meal} {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Bigger portion" }));
+    const whole = kcalText(meal.kcal);
+    expect(screen.getByText("kcal").parentElement).not.toHaveTextContent(whole);
+    rerender(
+      <MealSheet meal={{ ...meal, adjust_status: "estimating", adjust_text: "x" }} {...props} />,
+    );
+    expect(screen.getByText("kcal").parentElement).toHaveTextContent(whole);
   });
 
   it("holds still while a correction waits or the count is running", () => {

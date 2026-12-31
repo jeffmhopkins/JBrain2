@@ -26,6 +26,7 @@ from jbrain.food.logic import (
     Line,
     UsualRef,
     eaten,
+    fits_scaled,
     meal_label,
     regram,
     scaled,
@@ -311,6 +312,12 @@ def _reread_proposal(meal: FoodMeal) -> None:
         for line in raw.get("lines", [])
     ]
     meal.adjust_proposal = {**raw, "lines": lines}
+
+
+def _owners_lines(meal: FoodMeal) -> None:
+    """A line the owner set, added or removed is what they ate, not part of the counted plate a
+    portion scaled: the portion starts again at 1, so Back to 1x never rescales their edit."""
+    meal.portion = 1.0
 
 
 def _forget_adjust(meal: FoodMeal) -> None:
@@ -1400,6 +1407,8 @@ class FoodRepo:
             meal.estimate_run += 1
             meal.adjust_status = "ready"
             meal.adjust_proposal = None
+            # The corrected lines are the meal's count now: a portion of the old ones is spent.
+            meal.portion = 1.0
             if meal.after_photo_attachment_id is not None:
                 meal.leftovers_status = "estimating"
                 meal.leftovers_note = None
@@ -1446,6 +1455,9 @@ class FoodRepo:
             factor = portion / current
             if abs(factor - 1.0) < 1e-9:
                 return meal_out(meal)
+            # Each amount clamped on its own would break the line's ratio for good.
+            if any(not fits_scaled(_served(i), factor) for i in meal.items):
+                raise FoodConflict("a line would pass its limit at that portion")
             for item in meal.items:
                 if item.left_share is None:
                     _set_line(item, scaled(_line(item), factor))
@@ -1508,6 +1520,7 @@ class FoodRepo:
                 item.usual_id = await self._remember(session, item)
             meal = await self._meal(session, str(item.meal_id))
             assert meal is not None  # the item's own meal, same scope, same transaction
+            _owners_lines(meal)
             _retotal(meal)
             return meal_out(meal)
 
@@ -1561,6 +1574,7 @@ class FoodRepo:
             assert meal is not None
             meal.items.remove(item)
             await session.flush()
+            _owners_lines(meal)
             _retotal(meal)
             return meal_out(meal)
 
@@ -1610,6 +1624,7 @@ class FoodRepo:
                 )
             )
             await session.flush()
+            _owners_lines(meal)
             _retotal(meal)
             return meal_out(meal)
 

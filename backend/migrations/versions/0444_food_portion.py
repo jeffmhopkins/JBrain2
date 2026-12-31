@@ -21,7 +21,7 @@ depends_on = None
 def upgrade() -> None:
     op.execute(
         "ALTER TABLE app.food_meals ADD COLUMN portion double precision NOT NULL DEFAULT 1"
-        " CHECK (portion > 0 AND portion <= 10)"
+        " CHECK (portion >= 0.25 AND portion <= 4)"
     )
 
 

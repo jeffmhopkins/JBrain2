@@ -146,7 +146,12 @@ def test_clamp_fits_macros_inside_the_lines_weight() -> None:
 
 
 def test_a_line_scales_every_amount_and_stays_in_bounds() -> None:
-    from jbrain.food.logic import MAX_KCAL, Line, scaled
+    from jbrain.food.logic import Line, fits_scaled, scaled
 
     assert scaled(Line(40, 110, 4, 20, 2), 1.5) == Line(60, 165, 6, 30, 3)
-    assert scaled(Line(40, 3000, 4, 20, 2), 4).kcal == MAX_KCAL
+    # A trace amount survives a quarter portion and comes back whole.
+    assert scaled(scaled(Line(10, 3, 0.1, 0.5, 0.1), 0.25), 4) == Line(10, 3, 0.1, 0.5, 0.1)
+    assert fits_scaled(Line(40, 1250, 4, 20, 2), 4)
+    assert not fits_scaled(Line(40, 1500, 4, 20, 2), 4)
+    assert not fits_scaled(Line(800, 100, 4, 20, 2), 4)
+    assert not fits_scaled(Line(800, 100, 4, 800, 2), 3.9)

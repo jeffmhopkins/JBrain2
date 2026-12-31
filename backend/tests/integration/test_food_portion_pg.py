@@ -58,6 +58,14 @@ async def test_a_portion_scales_every_line_together_and_sets_back(
         back = client.put(url, json={"portion": 1}).json()
         assert back["portion"] == 1.0
         assert [(i["grams"], i["kcal"]) for i in back["items"]] == [(120.0, 216.0), (40.0, 110.0)]
+        # A line the owner sets after a portion is what they ate: the portion starts at 1.
+        client.put(url, json={"portion": 2})
+        after_fix = client.patch(f"/api/food/items/{eggs_id}", json={"grams": 150}).json()
+        assert after_fix["portion"] == 1.0 and after_fix["items"][0]["grams"] == 150.0
+        # A portion that would pass a line's limit is refused, never clamped out of ratio.
+        assert client.put(url, json={"portion": 4}).status_code == 200
+        client.patch(f"/api/food/items/{eggs_id}", json={"kcal": 1500})
+        assert client.put(url, json={"portion": 4}).status_code == 409
         # A retyped description counts it afresh, at 1.
         client.put(url, json={"portion": 2})
         client.put(f"/api/food/meals/{meal['id']}/note", json={"note": "eggs and toast"})

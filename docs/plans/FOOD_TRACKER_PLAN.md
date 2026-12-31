@@ -1721,11 +1721,16 @@ As built (migration `food_portion`):
 
 - **Under the lines, *Whole meal* − ¾× 1× 1.25× +.** It steps through ¼× to 4×. While a portion
   is chosen, the kcal, macros and every line on the sheet follow it live; nothing is saved until
-  **Save portion**, and Cancel puts it back. Once saved, **Back to 1×** undoes it.
+  **Save portion**, and Cancel puts it back (as does a recount, or a pass hiding the control).
+  Once saved, **Back to 1×** undoes it.
 - **`food_meals.portion`** is the factor the owner set, 1 as counted. `FoodRepo.scale_meal` moves
   every line's grams, kcal and macros by the new portion over the old, so the ratio between the
-  foods stays the estimate's. It is arithmetic only: no model call. The owner's own fixed lines
-  scale with the rest and keep *fixed by you*; usual and food-table lines keep their marks.
+  foods stays the estimate's. It is arithmetic only: no model call, and amounts are kept to a
+  thousandth so Back to 1× restores even a trace macro. A portion that would push any line past
+  its caps is refused (409) rather than clamped out of ratio. The owner's own fixed lines scale
+  with the rest and keep *fixed by you*; usual and food-table lines keep their marks. A line the
+  owner sets, adds or removes after a portion, or an approved correction, is what they ate, so
+  the portion starts again at 1 and Back to 1× never rescales their edit.
 - **Leftovers:** a line an after photo scaled has what was served scaled and its share left kept,
   so a later after photo still judges the plate as plated. The portion is refused (409) while the
   leftovers pass runs, and while a correction runs or waits for approval, since their answers are
