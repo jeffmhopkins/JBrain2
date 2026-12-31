@@ -1225,6 +1225,10 @@ sleep in a bed at all.
     dark that takes the bot past a shut gate. Its walk home now stops at the gate's outer
     spot and the routine opens the gate from there, at any hour, shutting it again from
     inside at dusk.
+  - Fourteenth trial (same day, cut short for an update): three mines and 94 blocks, then a
+    skeleton killed it 45 down; it couldn't climb back to its things, and with no
+    cobblestone left it stopped. With none, it now makes a wooden pickaxe from a tree by
+    home, which mines the stone for the next.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the

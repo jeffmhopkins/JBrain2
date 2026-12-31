@@ -136,6 +136,8 @@ export const freshState = () => ({
   wood_placed: false,
   // The last walk home ended at its shut gate, outside: it opens it from there.
   at_gate: false,
+  // Set once today's wooden-to-stone pickaxe craft was tried, made or not.
+  upgrade_tried: false,
   // Armor work under way: it goes on away from the bed, by its table or furnace.
   armor_on: false,
   // The stations it placed this morning: one still not its home's isn't placed again.
@@ -171,23 +173,30 @@ export const step = (verb, args = {}, extra = {}) => ({ verb, args, why: "", sit
 
 export const WOODS = ["oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry", "pale_oak"];
 
-/** A new stone pickaxe's next step, cobblestone in hand: sticks from planks, planks from a
- * log, a log from a tree by home (each kind looked for once a day), and a crafting table
- * made and set down by the bed if the home has none. Null when there is no way to one. */
+// The recipe's cobble: any of the three stones a stone tool takes.
+const cobbleOf = (inv) => (inv.cobblestone ?? 0) + (inv.cobbled_deepslate ?? 0) + (inv.blackstone ?? 0);
+
+/** A new pickaxe's next step: stone with cobblestone in hand, else wood (trial 14 died down a
+ * mine with all of it, and stopped with nothing to make one from). Sticks from planks,
+ * planks from a log, a log from a tree by home (each kind looked for once a day), and a
+ * crafting table made and set down by the bed if the home has none. Null when there is no
+ * way to one. */
 export const pickaxeStep = (obs, inv, st) => {
   const tag = { wood: true };
   const home = obs.home ?? {};
   const pos = obs.pos ?? {};
   const planks = WOODS.reduce((n, w) => n + (inv[`${w}_planks`] ?? 0), 0);
   const sticks = inv.stick ?? 0;
-  if (sticks >= 2 && home.table) return toBlock(home.table, pos, tag) ?? step("craft", { item: "stone_pickaxe", count: 1 }, tag);
-  if (sticks >= 2 && inv.crafting_table) {
+  const pick = cobbleOf(inv) >= 3 ? "stone_pickaxe" : "wooden_pickaxe";
+  const head = pick === "wooden_pickaxe" ? 3 : 0;
+  if (sticks >= 2 && home.table && planks >= head) return toBlock(home.table, pos, tag) ?? step("craft", { item: pick, count: 1 }, tag);
+  if (sticks >= 2 && inv.crafting_table && !home.table) {
     // Set down once a day: one the home still doesn't count was put down out of its reach.
     if (st.wood_placed) return null;
     return step("place", { block: "crafting_table", at: "ahead" }, tag);
   }
   if (sticks < 2 && planks >= 2) return step("craft", { item: "stick", count: 4 }, tag);
-  if (sticks >= 2 && planks >= 4) return step("craft", { item: "crafting_table", count: 1 }, tag);
+  if (sticks >= 2 && !home.table && planks >= 4) return step("craft", { item: "crafting_table", count: 1 }, tag);
   const log = WOODS.find((w) => (inv[`${w}_log`] ?? 0) > 0);
   if (log) return step("craft", { item: `${log}_planks`, count: 4 }, tag);
   const look = WOODS.find((w) => !st.wood_tried.includes(w));
@@ -427,6 +436,14 @@ export const decide = (obs, st, windingDown = false) => {
     st.armor_on = Boolean(a);
     if (a) return a;
   }
+  // A wooden pickaxe is for the stone only: with cobblestone, sticks and the home's table
+  // at hand, a stone one, as wood can't take iron ore (the mine walks home at the first).
+  const woodOnly = inv.wooden_pickaxe && !PICKAXES.some((p) => p !== "wooden_pickaxe" && inv[p]);
+  // Tried once a day: a better pickaxe is no reason to stop the run.
+  if (woodOnly && (atHome || !toBlock(obs.home?.table, pos)) && !st.upgrade_tried && obs.home?.table && cobbleOf(inv) >= 3 && (inv.stick ?? 0) >= 2) {
+    const up = { wood: true, upgrade: true };
+    return toBlock(obs.home.table, pos, up) ?? step("craft", { item: "stone_pickaxe", count: 1 }, up);
+  }
   if (!PICKAXES.some((p) => inv[p])) {
     const left = PICKAXES.filter((p) => !st.withdrawn.includes(p));
     if (chests && left.length && chestWalk) return chestWalk;
@@ -434,7 +451,7 @@ export const decide = (obs, st, windingDown = false) => {
     if (chests && left.length) return step("withdraw", { item: left[0], count: 1 });
     // From the trees by home (trial 13: its one pickaxe wore out with cobblestone to spare,
     // and the run stopped for want of two sticks, then of the table a creeper took).
-    const w = (inv.cobblestone ?? 0) >= 3 && pickaxeStep(obs, inv, st);
+    const w = pickaxeStep(obs, inv, st);
     if (w) return w;
     return step("stop", {}, { why: "no pickaxe, and nothing to make one with" });
   }
@@ -522,6 +539,10 @@ export const learn = (s, answer, st) => {
   }
   if (s.wood && outcome.startsWith("busy with")) {
     st.pause = true;
+    return;
+  }
+  if (s.upgrade && !outcome.startsWith("interrupted:") && !outcome.startsWith("busy with")) {
+    if (s.verb === "craft" || status !== "done") st.upgrade_tried = true;
     return;
   }
   if (s.wood && s.verb === "place" && status === "done") st.wood_placed = true;
@@ -640,6 +661,7 @@ export const learn = (s, answer, st) => {
     st.armor_placed = [];
     st.wood_tried = [];
     st.wood_placed = false;
+    st.upgrade_tried = false;
     st.wall_tried = false;
     st.wall_asked = 0;
     st.gate_tried = false;
@@ -654,6 +676,7 @@ export const learn = (s, answer, st) => {
       st.armor_placed = [];
       st.wood_tried = [];
       st.wood_placed = false;
+      st.upgrade_tried = false;
       st.wall_tried = false;
       st.wall_asked = 0;
       st.gate_tried = false;
