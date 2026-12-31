@@ -1,6 +1,6 @@
 # New Android app: the PWA in a phone shell, paired by a scanned code, direct at home (scheduled)
 
-> **Status:** Scheduled · **Last verified:** 2026-12-27 · **Waves:** H◻️ T✅ N✅ L◻️
+> **Status:** Scheduled · **Last verified:** 2026-12-30 · **Waves:** H◻️ T✅ N✅ L◻️
 
 The owner, 2026-12-22: delete the current Android app and build a new one that embeds the PWA;
 show a pairing code and scan it; a direct connection on the home network, a
@@ -109,7 +109,7 @@ any owner session can fetch it.
    every connection in the tunnel, the notification stream included, is ended once it has been quiet for six seconds (or, after half a minute, for one) and is dialed again at home. Same origin on both paths, so cookies and storage carry over.
    The box takes only the post-quantum key exchange, which the WebView has but the platform's TLS may not, so the app's
    own connections (notifications, location, the search at home) speak a bundled Conscrypt that offers
-   X25519MLKEM768 first (`BoxTls`). Without it Caddy refused every one with a single alert (2026-12-23). A machine
+   X25519MLKEM768 and nothing else (`BoxTls`). Without it Caddy refused every one with a single alert (2026-12-23). A machine
    that turns a handshake down anyway is tried by the page alone, until it hangs up on that too.
 5. **Native bridge.** Today no JS interface exists. Use `addWebMessageListener`, owner origin and main frame only,
    with a small fixed command list. "This phone" is a native screen; the page can only open it.

@@ -1,6 +1,6 @@
 # LAN P-384 — the last P-256 certificates and key exchanges leave the box
 
-> **Status:** In progress · **Last verified:** 2026-12-30 · **Waves:** K0🟡 K1◻️ K2◻️ K3◻️ K4◻️
+> **Status:** In progress · **Last verified:** 2026-12-30 · **Waves:** K0🟡 K1🟡 K2◻️ K3◻️ K4◻️
 
 **Scheduled 2026-12-30 (owner: "Good to write the plan").** Revised the same day after two cold
 reviews, one technical and one security (§8). The plan follows the US government's
@@ -52,7 +52,7 @@ reviews, one technical and one security (§8). The plan follows the US governmen
 - **Order of work.** The `cloudflared` check in K0 and K1 is the biggest confidentiality win, and
   it costs one line.
 
-Out of scope: Cloudflare's edge certificate (Cloudflare's), and the GrowBot_Training and jcampaigns
+Out of scope: the public site in direct mode, when `JBRAIN_SITE_ADDR` is a bare domain with its own Let's Encrypt certificate rather than the tunnel's `http://` address. It keeps Caddy's default curves, and this box doesn't run that way. Also out of scope: Cloudflare's edge certificate (Cloudflare's), and the GrowBot_Training and jcampaigns
 repos. JStream is a client the box dials (`jstream/link.py`), so the box picks the groups there.
 K0 records what JStream's certificate uses.
 
@@ -82,10 +82,10 @@ warnings only). The census is therefore taken from each client's TLS stack, read
 
 | Client | Stack | Groups it offers | Lands on after K1 |
 |---|---|---|---|
-| Room panels (both trees) | ESP-IDF mbedTLS, `tls_trust.c` `s_groups` | P-384, X25519, P-256, P-521 | P-384 |
+| Room panels (both trees) | ESP-IDF mbedTLS, TLS 1.2 (sdkconfig leaves 1.3 off), `tls_trust.c` `s_groups` | P-384, X25519, P-256, P-521 | P-384 |
 | GrowBot | MicroPython 1.28.0 mbedTLS (`extmod/mbedtls/mbedtls_config_common.h`), TLS 1.2 | P-192 to P-521 and the Koblitz curves; no X25519 | P-384 (P-256 today) |
 | Owner's browsers, the GrowBot app page, a robot's signed-out phone | Chromium, Firefox, Safari | ML-KEM hybrid (current releases), always P-384 | `x25519mlkem768`, or P-384 on an older Safari |
-| Phone app enrollment over `jbrain.local` | Bundled Conscrypt, `BoxTls` | `X25519MLKEM768` first | `x25519mlkem768` |
+| Phone and watch enrollment over `jbrain.local` | The platform's TLS (`BoxClient.kt`, `Joining.kt`), not `BoxTls` | X25519, P-256, P-384 | P-384 |
 | A tablet or TV page on `jbrain.local` | Android WebView or Chromium | ML-KEM since Chromium 131, always P-384 | either |
 
 Every listed client offers P-384 or ML-KEM, so K1's list refuses none of them. GrowBot's
@@ -109,22 +109,36 @@ API). Post-quantum is preferred but P-256 is still allowed, so K1 makes it requi
 
 ### K1 — Trim key exchange (small, reversible)
 
+Built 2026-12-30. It merges only while the owner is home, because a tunnel that refuses the edge
+would cut off away access until an Ops → Update undoes it.
+
 - `proxy-lan-conf.sh`: `curves x25519mlkem768 secp384r1` on `jbrain.local`, with the same block
   added to `:8444`. A browser without ML-KEM (older Safari) still has P-384.
-- `cloudflared`: post-quantum key agreement made mandatory (`--post-quantum`, or its environment
-  variable), unless K0 shows it is already enforced.
-- `BoxTls.GROUPS` = `X25519MLKEM768` alone.
-- **Firmware:**
-  - `attach_box_root` gets its own group list, `{SECP384R1}`.
-  - The bundle path keeps the full list.
-  - A comment records the bundle path's fallbacks as an accepted gap.
-  - The `tls_trust.c` comment is corrected: in TLS 1.3, Go picks a group the client sent a key share
-    for, in Go's own order, not the client's.
+- `cloudflared`: `TUNNEL_POST_QUANTUM: "true"` (its `--post-quantum` flag, which switches it from
+  preferring a hybrid post-quantum group to requiring one: `X25519MLKEM768`, or the deprecated
+  Kyber draft, on QUIC and on the HTTP/2 fallback).
+- `BoxTls.GROUPS` = `X25519MLKEM768` alone. An installed app keeps its fallback until its next
+  update, which does no harm, because the owner site never offered X25519.
+- **Firmware moves to K2.** Under TLS 1.2 a client's groups also bound the certificate's curve.
+  Caddy's internal leaf is P-256, so a pinned-path list of P-384 alone would refuse the box's own
+  certificate. The pinned list can lose X25519 and P-521 in K2, since that wave updates panels
+  anyway, and P-256 at K4, once the leaf is P-384. The `tls_trust.c` comment is corrected there
+  too: Go picks the group, in its own order, from those the client sent a key share for.
 - **Tests:**
-  - `test_lan_proxy.py` asserts the exact curve line for both sites, plus the tunnel's flag;
-  - `BoxTlsTest` asserts the single group;
-  - the firmware host tests assert each path's group list.
-- **Rollback:** one line per site.
+  - `test_lan_proxy.py` asserts the curve line on both sites and the tunnel's setting.
+  - `test_owner_site.py` runs the real Caddy (2.10.2) against OpenSSL clients shaped like a
+    panel (TLS 1.3, P-384 first) and like GrowBot (TLS 1.2, P-256 first, no X25519). Both land on
+    P-384 on both sites, and X25519 or P-256 alone is refused. On the old curve list, GrowBot
+    landed on P-256.
+  - `BoxTlsTest` asserts the single group.
+- **GrowBot's watchdog.** Its handshake runs without a watchdog feed (`WDT_MS = 8000` in
+  `relay_chip.py`), and P-384 in software on the RP2350 costs roughly two to three times P-256.
+  If it came near 8 seconds the robot would reboot in a loop, so its Ops row is watched right
+  after the update, and the rollback below is the fix.
+- **Rollback:** one line per site, then an Ops → Update.
+- **After the update:** `GET /api/debug/endpoint/reach` shows each panel still reporting,
+  GrowBot's Ops row shows it reconnecting, and the `cloudflared` log shows its connections
+  registering.
 
 ### K2 — Panels learn to hold a trust list
 

@@ -104,6 +104,10 @@ services:
     environment:
       # Never `--token`: a command line is readable by every process list on the host.
       TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+      # The link to Cloudflare's edge carries every public request, so it takes only the
+      # hybrid post-quantum key exchange (ML-KEM, or the old Kyber draft); unset, cloudflared prefers it but still falls back
+      # to P-256 (docs/plans/LAN_P384_PLAN.md K1).
+      TUNNEL_POST_QUANTUM: "true"
     networks: [edge]
     depends_on: [proxy]
 

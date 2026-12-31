@@ -398,17 +398,78 @@ def test_no_site_lets_a_client_choose_its_headers(stack: _Stack, tmp_path: Path)
     assert (owner["x-jbrain-ingress"], owner["x-jbrain-device"]) == ("owner-tunnel", signed[2])
 
 
-@pytest.mark.parametrize("group", ["secp384r1", "X25519", "prime256v1"])
-def test_lan_site_takes_p384_and_still_takes_the_256_bit_groups(stack: _Stack, group: str) -> None:
-    # The room panels offer P-384 alone first (firmware tls_trust.c), which Caddy's default
-    # groups do not include; the 256-bit groups stay so no panel or browser is cut off.
+def _negotiated(port: int, groups: str, tls: str, sni: str | None = "jbrain.local") -> str:
+    """The key exchange OpenSSL's client lands on when it offers `groups`, or "" if refused.
+    Python's ssl offers one curve at most, and GrowBot's point is that it offers several."""
+    out = subprocess.run(
+        [
+            "openssl",
+            "s_client",
+            "-connect",
+            f"127.0.0.1:{port}",
+            *(["-servername", sni] if sni else ["-noservername"]),
+            "-groups",
+            groups,
+            f"-{tls}",
+            "-brief",
+        ],
+        input="",
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    text = out.stderr + out.stdout
+    if "Protocol version:" not in text:
+        # A refusal, and only a refusal: a usage error or a bad group name must not pass.
+        assert out.returncode != 0 and "alert" in text, text[-500:]
+        return ""
+    # OpenSSL 3.0: "ECDH, secp384r1, 384 bits" or "X25519, 253 bits"; 3.5 names the group.
+    match = re.search(
+        r"(?:(?:Server|Peer) Temp Key: (?:ECDH, )?|Negotiated TLS1\.3 group: )([^,\s]+)", text
+    )
+    return match.group(1) if match else "unknown"
+
+
+@pytest.mark.parametrize("site", ["lan", "growbot"])
+@pytest.mark.parametrize(
+    ("groups", "tls"),
+    [
+        # A room panel: P-384 first, then X25519 and P-256 (firmware tls_trust.c). ESP-IDF's
+        # mbedTLS is TLS 1.2 unless sdkconfig turns 1.3 on, which ours does not; both are run.
+        ("P-384:X25519:P-256:P-521", "tls1_2"),
+        ("P-384:X25519:P-256:P-521", "tls1_3"),
+        # GrowBot, MicroPython 1.28 mbedTLS: TLS 1.2 and the NIST curves, no X25519. Under
+        # TLS 1.2 these groups also bound the certificate's curve, and Caddy's internal leaf
+        # is still P-256 until the LAN CA moves to P-384 (LAN_P384_PLAN.md K3).
+        ("P-256:P-384:P-521", "tls1_2"),
+    ],
+)
+def test_lan_sites_land_every_known_client_on_p384(
+    stack: _Stack, site: str, groups: str, tls: str
+) -> None:
     stack.start()
-    lan_tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    lan_tls.check_hostname = False
-    lan_tls.verify_mode = ssl.CERT_NONE
-    lan_tls.set_ecdh_curve(group)
-    lan = stack.get("lan", f"jbrain.local:{stack.ports['lan']}", tls=lan_tls)
-    assert lan["x-jbrain-ingress"] == "lan"
+    assert _negotiated(stack.ports[site], groups, tls) in {"secp384r1", "P-384"}
+
+
+@pytest.mark.parametrize("site", ["lan", "growbot"])
+@pytest.mark.parametrize("tls", ["tls1_2", "tls1_3"])
+@pytest.mark.parametrize("groups", ["X25519", "P-256", "X25519:P-256"])
+def test_lan_sites_refuse_the_256_bit_groups(
+    stack: _Stack, site: str, tls: str, groups: str
+) -> None:
+    # The 2026-12-30 PQC statement names P-256 and X25519 among the curves to leave.
+    stack.start()
+    assert _negotiated(stack.ports[site], groups, tls) == ""
+
+
+@pytest.mark.parametrize("sni", [None, "elsewhere.example"])
+def test_a_hello_for_no_lan_name_gets_no_256_bit_group_either(
+    stack: _Stack, sni: str | None
+) -> None:
+    # Caddy answers a hello that names none of its sites from a catch-all policy, which must
+    # not be where the default curves still live.
+    stack.start()
+    assert _negotiated(stack.ports["lan"], "X25519:P-256", "tls1_3", sni) == ""
 
 
 def test_owner_site_refuses_a_client_without_an_enrolled_cert(
