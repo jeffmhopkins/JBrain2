@@ -1,6 +1,6 @@
 # Location assistant — tool catalog (reference)
 
-> **Status:** Living · **Last verified:** 2026-12-28
+> **Status:** Living · **Last verified:** 2026-12-30
 
 Candidate AI-assistant tools, inline UI components, and automations for the Phase 7
 **location** domain, so the assistant can answer questions ("what was Jeff's battery
@@ -73,6 +73,14 @@ This is a **reference list** — only the ✅ items are slated to build now
   the saved place holding them, else the nearest shop on the on-box map (below), else
   the nearest town (offline), in the tool's prose and on the card above the folded legs
   list.
+- **A stop keeps its real arrival.** The stays are found over the window's fixes plus the
+  24 hours before it, so a stay already under way when the window opens is told from when it
+  began ("since 05:46 (began before the window; …)"), never from the window's first fix. A
+  phone sitting still can go quiet for hours, and the 12-hour window's first fix was told as
+  the arrival, two hours late (2026-12-30). A stay that opens the record, with nothing in the
+  look back, is "first seen …, maybe there earlier", with the silence before it; one that
+  opens the look back itself is "there since at least …", a floor, with no silence claimed. A silence of
+  over an hour inside a stay is told with its times.
 - **Stop names come from a map kept on the box.** Server settings → The assistant → Map
   places downloads a US state's places from Overture Maps (`jbrain/mapplaces`, migration
   0385: `app.map_places` and `app.map_regions`, both owner-only). A stay off every saved place is told

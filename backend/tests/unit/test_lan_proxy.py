@@ -81,6 +81,8 @@ def test_lan_conf_renders_internal_tls_site_when_addr_set(tmp_path: Path) -> Non
     # Internal CA (no Let's Encrypt / inbound) and reuse of the shared handlers.
     assert "tls internal" in rendered
     assert "import app" in rendered
+    # No 256-bit key exchange (LAN_P384_PLAN.md K1); the real handshakes are test_owner_site's.
+    assert "\t\tcurves x25519mlkem768 secp384r1\n" in rendered
 
 
 def test_lan_conf_renders_nothing_and_clears_stale_when_unset(tmp_path: Path) -> None:
@@ -132,7 +134,7 @@ def test_lan_conf_renders_the_growbot_site_on_its_own_port(tmp_path: Path) -> No
         )
         rendered = (tmp_path / "growbot.caddy").read_text()
         assert rendered.startswith("https://jbrain.local:8444 {\n"), (addr, rendered)
-    assert "tls internal" in rendered
+    assert "tls internal {\n\t\tcurves x25519mlkem768 secp384r1\n\t}" in rendered
     assert "reverse_proxy growbot:8810" in rendered
     # Rebuilt, not filtered: the owner's session can never ride along, present or not.
     assert 'header_up Cookie "gb_session={http.request.cookie.gb_session}"' in rendered
@@ -164,3 +166,10 @@ def test_the_growbot_port_offers_no_http3_it_cannot_answer() -> None:
     assert not any(str(p).endswith("8444:8444/udp") for p in ports)
     block = re.search(r"servers :8444 \{(.*?)\}", _CADDYFILE.read_text(), re.S)
     assert block is not None and "protocols h1 h2" in block.group(1)
+
+
+def test_the_tunnel_takes_only_post_quantum_key_exchange() -> None:
+    # Unset, cloudflared prefers X25519MLKEM768 but still falls back to P-256 (its own log on
+    # the box, 2026-12-30); TUNNEL_POST_QUANTUM is its --post-quantum flag (LAN_P384_PLAN.md K1).
+    env = yaml.safe_load(_COMPOSE.read_text())["services"]["cloudflared"]["environment"]
+    assert env["TUNNEL_POST_QUANTUM"] == "true"

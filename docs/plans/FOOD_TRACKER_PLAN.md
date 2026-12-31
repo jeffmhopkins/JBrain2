@@ -1,6 +1,6 @@
 # Food and weight tracker: photo meals, weigh-ins, trends
 
-> **Status:** In progress · **Last verified:** 2026-12-30 · **Waves:** F1✅ F2✅ F3◻️ (calories burned ✅) F4✅ F5✅ F6✅ F7✅ F8✅ F9✅
+> **Status:** In progress · **Last verified:** 2026-12-31 · **Waves:** F1✅ F2✅ F3◻️ (calories burned ✅) F4✅ F5✅ F6✅ F7✅ F8✅ F9✅ F9b✅
 
 The owner, 2026-12-26: *"Let's make a food and weight tracker. … I plan on using pictures to
 estimate calories."* Picked from three directions (`../mocks/food-tracker/`): **B, the Today page,
@@ -134,7 +134,8 @@ policy `USING/WITH CHECK (app.has_domain_scope(domain_code))`, grants to `jbrain
 | `GET /meals/{id}` | one meal with items (the sheet polls this while `estimating`) |
 | `GET /meals/{id}/live` | SSE of the estimate's reasoning while it is `estimating`: a `snapshot` of the stored account, then `delta`s each with its `offset` into it, then `end`; `unavailable` when the box has no live feed. 404 for a meal the caller cannot read |
 | `POST /meals/{id}/estimate` | re-run the estimate (after `failed`) |
-| `POST /meals/{id}/after` (F9, multipart: one `photo`) | the plate after eating: hung on the meal's note, it replaces any earlier after photo, sets `leftovers_status` to `estimating` and enqueues `food_leftovers`; 409 until the meal is counted (`ready` with lines) |
+| `POST /meals/{id}/after` (F9, multipart: one `photo`, optional `note` since F9b) | the plate after eating, and what the owner said they ate or left (`after_note`, read by the pass beside the picture): hung on the meal's note, it replaces any earlier after photo, sets `leftovers_status` to `estimating` and enqueues `food_leftovers`; 409 until the meal is counted (`ready` with lines) |
+| `POST /meals/{id}/adjust` (F9b, JSON `text`, 1-1000 characters) | the owner's correction of a counted meal in words: sets `adjust_status` to `estimating` and enqueues `food_adjust`, the meal staying counted as it was until the new lines land; 409 until the meal is counted and for a meal moved out of the food log |
 | `DELETE /meals/{id}/after` (F9) | drops the after photo: every line back to what was served, the attachment unlinked and the note re-ingested |
 | `POST /meals/{id}/leftovers` (F9) | the leftovers pass again, after `failed`; 409 with no after photo or once `ready` |
 | `DELETE /meals/{id}` | deletes the meal's note, which purges the rows |
@@ -1635,6 +1636,51 @@ As built (`food/leftovers.py`, `food/prompts/vision_leftovers.prompt`, migration
   is told) and `tests/integration/test_food_after_photo_pg.py` (refused before the count, the
   logged meal kept on the day, the scaling, a replacing photo, an owner fix, removal, a failed and
   retried pass, a stale job, a recount), and the sheet tests (`MealSheet.test.tsx`).
+
+### F9b · Adjusting a counted meal in words, and words with the after photo (2026-12-31)
+
+The owner, 2026-12-30, with a logged Hamburger Helper open: *"I want a way to adjust things after
+I've already calculated the calories. … I wanted to say that I actually use turkey meat instead of
+hamburger"*, and *"the after picture should also have a text entry place so I can say what I ate
+or didn't eat as well as the picture."*
+
+As built (`food/adjust.py`, `food/prompts/vision_meal_adjust.prompt`, migration `food_adjust`):
+
+- **A counted meal's sheet offers *Something different? Tell JBrain*** under its lines. The box
+  takes a correction ("I used ground turkey instead of beef") and *Count it again* sends it to
+  `POST /meals/{id}/adjust`. The sheet says *Adjusting for "…"…* while it runs, then *You said
+  "…"* and the model's sentence on what changed; a failure says the meal is as it was and offers
+  Try again with the same words. The after photo's button gains *Or just say what you ate*, which
+  opens the same box, so "I only ate half the noodles" works without a picture.
+- **The adjust pass is one `vision.meal` call**, `local_only`. It is shown the meal's own pictures,
+  its note, the numbered lines as served (each with its macros, and *weighed by the owner* on a
+  line the owner fixed), the owner's usuals and the correction, and hands back the whole meal, each
+  line naming the counted line it stands for or none for a new food, plus one sentence. An answer
+  with no lines fails the pass: a correction never empties a meal (Delete does that).
+- **Only what the correction touches changes** (`FoodRepo.apply_adjust`). A line handed back with
+  the same name and weight keeps its own row, so its source (*fixed by you*, *usual*), its food
+  table basis and any leftovers stay. A line the owner weighed that comes back as another food at
+  the same weight (beef swapped for turkey) still says *fixed by you*. A line left out is gone,
+  and one handed back with new numbers under the same name takes them. The owner's own edits
+  while the pass runs win: a line changed since it was read keeps their numbers, one they deleted
+  stays gone, and one they added stays.
+- **`adjust_status` runs apart from `status`**, like the leftovers pass, so a logged meal stays on
+  the day, counted as it was, until the new lines land. The pass checks it is still wanted before
+  it writes: the same correction (a newer one overtakes it), the meal still `ready`, and the same
+  `estimate_run`. Writing bumps `estimate_run`, so a leftovers pass over the old lines writes
+  nothing, and a meal with an after photo has its new lines judged again in the same job. A recount
+  of a waiting meal from retyped words drops the correction. No model text is shown while it runs,
+  so there is nothing to stream.
+- **The after photo takes words.** A picked picture is held on the sheet with *What you ate or
+  left* beside it until Send, and the words go up as the form's `note` (`after_note`). The
+  leftovers pass is told them, and to go by them where they and the picture disagree; the sheet
+  quotes them under the pictures, and removing the after photo drops them.
+- **Tests:** `tests/unit/test_food_adjust.py` (reading the answer, what the call is told),
+  `tests/unit/test_food_leftovers.py` (the after words in the call),
+  `tests/integration/test_food_adjust_pg.py` (refused before the count, the logged meal kept on the
+  day, an owner's line kept, a swap at the owner's weight, a line dropped, a failed and an
+  overtaken pass, the after words, a re-judged after photo, a recount dropping the correction),
+  and the sheet tests (`MealSheet.test.tsx`).
 
 ## 8. Open choices for the owner
 

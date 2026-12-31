@@ -801,6 +801,8 @@ async def test_run_registers_all_job_handlers(
         "food_estimate",
         # What was left of a counted meal, from its after photo (FOOD_TRACKER_PLAN.md F9).
         "food_leftovers",
+        # A counted meal recounted from the owner's correction (FOOD_TRACKER_PLAN.md F9b).
+        "food_adjust",
         # The card scan (docs/plans/CARD_VALUES_PLAN.md) — in-code only; /api/cards enqueues
         # it directly, narrowed to general.
         "card_scan",

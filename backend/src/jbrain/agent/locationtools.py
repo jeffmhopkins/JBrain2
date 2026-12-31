@@ -82,6 +82,9 @@ log = structlog.get_logger()
 _HISTORY_DEFAULT_HOURS = 24.0
 _HISTORY_MAX_HOURS = 31 * 24.0
 _HISTORY_FIX_LIMIT = 50_000
+# How far before a history window its stops look for their real start: a workday or a night,
+# the stays a phone that reports sparsely while still is most likely to be quiet through.
+_STOP_LOOKBACK = timedelta(hours=24)
 _QUERY_DEFAULT_HOURS = 24.0
 _QUERY_MAX_HOURS = 31 * 24.0
 _QUERY_DEFAULT_RADIUS_M = 150.0
@@ -515,12 +518,11 @@ def _town_name(stay: Stay, cities: "CityGeocoder | None") -> str:
     return "an unsaved spot"
 
 
-def _longest_quiet(stay: Stay, fixes: list[FixPoint]) -> float:
-    """The longest silence between the fixes inside a stay, in seconds."""
+def _longest_quiet(stay: Stay, fixes: list[FixPoint]) -> tuple[datetime, datetime] | None:
+    """The longest silence between the fixes inside a stay, as the fixes either side of it."""
     inside = [f.captured_at for f in fixes if stay.started_at <= f.captured_at <= stay.ended_at]
-    return max(
-        ((b - a).total_seconds() for a, b in zip(inside, inside[1:], strict=False)), default=0.0
-    )
+    pairs = list(zip(inside, inside[1:], strict=False))
+    return max(pairs, key=lambda p: p[1] - p[0], default=None)
 
 
 def _stay(seconds: float) -> str:
@@ -550,19 +552,49 @@ def _stop_row(stop: Stay, name: str, *, first: bool, last: bool) -> dict[str, An
 
 
 def _stop_line(
-    stop: Stay, name: str, tz: str | None, quiet: float, *, first: bool, last: bool
+    stop: Stay,
+    name: str,
+    tz: str | None,
+    quiet: tuple[datetime, datetime] | None,
+    *,
+    first: bool,
+    last: bool,
+    earlier: bool = False,
+    unseen: timedelta | None = None,
 ) -> str:
-    if first and last:
+    """One stop as the model reads it. `earlier` is a stay that began before the window, told
+    from its real arrival; `first` alone is one already under way at the earliest fix there
+    is, whose arrival is not on record. `unseen` is how long the record was silent before a stay
+    that opens it: its arrival may be anywhere in that silence, so it is never told as one.
+    Negative, the stay opens the look back itself and its start is only a floor."""
+    if earlier:
+        upto = "still there at the last fix" if last else f"until {_when(stop.ended_at, tz)}"
+        span = f"since {_when(stop.started_at, tz)} (began before the window; {upto})"
+    elif first and last:
         span = f"the whole window, {_when(stop.started_at, tz)} to {_when(stop.ended_at, tz)}"
     elif first:
         span = f"until {_when(stop.ended_at, tz)} (already there when the window starts)"
+    elif unseen is not None and unseen < timedelta(0):
+        upto = "still there at the last fix" if last else f"until {_when(stop.ended_at, tz)}"
+        span = (
+            f"there since at least {_when(stop.started_at, tz)}, the earliest fix read"
+            f" ({_stay(-unseen.total_seconds())} before the window); arrival not on record ({upto})"
+        )
+    elif unseen is not None:
+        upto = "still there at the last fix" if last else f"until {_when(stop.ended_at, tz)}"
+        span = (
+            f"first seen {_when(stop.started_at, tz)}, maybe there earlier: no fixes in the"
+            f" {_stay(unseen.total_seconds())} before it ({upto})"
+        )
     elif last:
         span = f"since {_when(stop.started_at, tz)} (still there at the last fix)"
     else:
         span = f"{_when(stop.started_at, tz)} to {_when(stop.ended_at, tz)}"
     extra = ""
-    if quiet > _QUIET_TOLD_SECONDS:
-        extra = f", no fixes for {_stay(quiet)} of it"
+    if quiet is not None and (quiet[1] - quiet[0]).total_seconds() > _QUIET_TOLD_SECONDS:
+        # When, not only how long: a silence is checked against what the owner was doing.
+        gap = (quiet[1] - quiet[0]).total_seconds()
+        extra = f", no fixes for {_stay(gap)} of it, {_when(quiet[0], tz)} to {_when(quiet[1], tz)}"
     return f"- {span} ({_stay(stop.seconds)}{extra}): {name}"
 
 
@@ -577,9 +609,11 @@ def _stops_told(
     fixes: list[FixPoint],
     since: datetime,
     tz: str | None,
+    looked_from: datetime | None = None,
 ) -> tuple[str, list[dict[str, Any]]]:
     """The stops as prose (newest last) and as card rows. The model reads "an unsaved
-    spot" as a place it can't name, not as nowhere."""
+    spot" as a place it can't name, not as nowhere. `looked_from` is how far back `fixes`
+    were fetched, which can be before the window (`since`)."""
     if not named:
         return " No stops of 5 minutes or more.", []
     lines: list[str] = []
@@ -588,12 +622,28 @@ def _stops_told(
     good = usable(fixes) or fixes
     edges = (good[0].captured_at, good[-1].captured_at)
     for stop, name, from_map in named:
-        first = stop.started_at == edges[0] and edges[0] - since <= _EDGE_SLACK
+        at_edge = stop.started_at == edges[0]
+        # Began before the window, and not at the earliest fix fetched: its arrival is known.
+        earlier = stop.started_at < since and not at_edge
+        # "Already there" only from a first fix just inside the window. One before it is the
+        # earliest fix the look back found, where the arrival is no more known than after a
+        # silence in the window.
+        first = at_edge and timedelta(0) <= edges[0] - since <= _EDGE_SLACK
+        # Negative for a stay that opens the look back: how far before the window it was read
+        # from, not a silence, since the fixes before it were never read.
+        unseen = None
+        if at_edge and not first:
+            unseen = edges[0] - since if edges[0] < since else edges[0] - (looked_from or since)
         last = stop.ended_at == edges[1]
         quiet = _longest_quiet(stop, fixes)
         prose, shown = _told_name(name, from_map)
-        lines.append(_stop_line(stop, prose, tz, quiet, first=first, last=last))
-        rows.append(_stop_row(stop, shown, first=first, last=last))
+        lines.append(
+            _stop_line(
+                stop, prose, tz, quiet, first=first, last=last, earlier=earlier, unseen=unseen
+            )
+        )
+        before_window = stop.started_at < since
+        rows.append(_stop_row(stop, shown, first=first or before_window, last=last))
     head = f"\nStops of 5 minutes or more ({total}"
     head += f", the newest {len(named)} listed):" if total > len(named) else "):"
     return "\n".join([head, *lines]), rows
@@ -949,6 +999,7 @@ def build_location_handlers(
         return ToolOutput(
             _format_where(label, place, near, ctx.timezone, now=now),
             result_brief=_brief_where(place, near),
+            own_data=True,
         )
 
     async def device_status_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
@@ -964,6 +1015,7 @@ def build_location_handlers(
         return ToolOutput(
             _format_device_status(labeled, ctx.timezone, now=now),
             result_brief=f"{fresh} of {len(labeled)} fresh",
+            own_data=True,
         )
 
     async def home_status_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
@@ -973,6 +1025,7 @@ def build_location_handlers(
         return ToolOutput(
             _format_home_status(roster, ctx.timezone, now=now),
             result_brief=f"{home} of {len(roster)} home",
+            own_data=True,
         )
 
     async def nearby_now_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
@@ -992,6 +1045,7 @@ def build_location_handlers(
         return ToolOutput(
             _format_nearby(places),
             result_brief=f"{len(places)} place{'' if len(places) == 1 else 's'}",
+            own_data=True,
         )
 
     async def location_history_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
@@ -1031,20 +1085,35 @@ def build_location_handlers(
         data = trail_view_data(trail, timezone=ctx.timezone)
         summary = _format_trail_summary(label, data, ctx.timezone)
         if not trail.is_empty:
-            visits = name_stays(segment(fixes), await _stay_fences(locations, ctx))
-            stays = [v for v in visits if isinstance(v, Stay)]
+            # The stops are found over the fixes just before the window too, so a stay already
+            # under way when the window opens keeps its real arrival. Without them, a phone that
+            # went quiet at the place told its first fix in the window as the arrival: "since
+            # 07:40" for a stay that began at 05:46, which the model then reported as fact.
+            before = await locations.fixes_within(
+                ctx.session,
+                subject_id=sid,
+                since=since - _STOP_LOOKBACK,
+                until=since,
+                limit=_HISTORY_FIX_LIMIT,
+            )
+            seen = before + fixes
+            visits = name_stays(segment(seen), await _stay_fences(locations, ctx))
+            stays = [v for v in visits if isinstance(v, Stay) and v.ended_at >= since]
             named = await _name_stops(stays, cities, map_places, ctx.session)
-            told, data["stops"] = _stops_told(named, len(stays), fixes, since, ctx.timezone)
+            told, data["stops"] = _stops_told(
+                named, len(stays), seen, since, ctx.timezone, since - _STOP_LOOKBACK
+            )
             data["stops_total"] = len(stays)
             summary += told
         if trail.is_empty:
             # No fixes → answer in prose, no empty map (the view would draw nothing).
-            return ToolOutput(summary, result_brief="no fixes")
+            return ToolOutput(summary, result_brief="no fixes", own_data=True)
         data.update(_freshness(data, now=now))
         return ToolOutput(
             summary,
             view=_trail_view(data) if _shown(arguments) else None,
             result_brief=f"{len(fixes)} fix{'' if len(fixes) == 1 else 'es'}",
+            own_data=True,
         )
 
     async def location_query_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
@@ -1112,7 +1181,7 @@ def build_location_handlers(
         agg = _aggregate(fixes)
         text = _format_query(place_name, agg, ctx.timezone, fixes)
         if agg["count"] == 0:
-            return ToolOutput(text, result_brief="never there")
+            return ToolOutput(text, result_brief="never there", own_data=True)
         trail = build_trail(fixes)
         data = trail_view_data(trail, timezone=ctx.timezone)
         data.update(_freshness(data, now=now))
@@ -1120,6 +1189,7 @@ def build_location_handlers(
             text,
             view=_trail_view(data) if _shown(arguments) else None,
             result_brief=f"{agg['count']} fix{'' if agg['count'] == 1 else 'es'}",
+            own_data=True,
         )
 
     async def _resolve_dwell_subject(
@@ -1184,7 +1254,9 @@ def build_location_handlers(
         when_from = _when(since, ctx.timezone)
         if not dwells:
             return ToolOutput(
-                f"No recorded time at {place.name} since {when_from}.", result_brief="no time there"
+                f"No recorded time at {place.name} since {when_from}.",
+                result_brief="no time there",
+                own_data=True,
             )
         lead = (
             f"{label} spent {_format_duration(total)} at {place.name} across {len(dwells)}"
@@ -1199,7 +1271,7 @@ def build_location_handlers(
                 f" Of {nights} night{'' if nights == 1 else 's'}, {away} away from"
                 f" {place.name} (by local calendar date)."
             )
-        return ToolOutput(lead, result_brief=_format_duration(total))
+        return ToolOutput(lead, result_brief=_format_duration(total), own_data=True)
 
     async def find_when_at_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
         place_q = str(arguments.get("place", "")).strip()
@@ -1232,7 +1304,9 @@ def build_location_handlers(
         )
         if not dwells:
             return ToolOutput(
-                f"No recorded visits to {place.name} on record.", result_brief="no visits"
+                f"No recorded visits to {place.name} on record.",
+                result_brief="no visits",
+                own_data=True,
             )
         # `dwells` come back entered-ascending; the last is the most recent visit.
         last = dwells[-1]
@@ -1241,6 +1315,7 @@ def build_location_handlers(
             f"{label} last visited {place.name} on {last_when} — {len(dwells)}"
             f" visit{'' if len(dwells) == 1 else 's'} since {_when(since, ctx.timezone)}.",
             result_brief=f"last {last_when}",
+            own_data=True,
         )
 
     async def save_place_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
@@ -1315,7 +1390,7 @@ def build_location_handlers(
             log.warning("agent.tile_read_failed", error=repr(exc))
             return ToolOutput("Couldn't read the Tile trackers just now.", failed=True)
         if not linked:
-            return ToolOutput(_NO_TILES, result_brief="none linked")
+            return ToolOutput(_NO_TILES, result_brief="none linked", own_data=True)
         raw = arguments.get("tile")
         want = raw.strip().casefold() if isinstance(raw, str) else ""
         picked = [t for t in linked if want in t[0].casefold()] if want else linked
@@ -1324,6 +1399,7 @@ def build_location_handlers(
             return ToolOutput(
                 f"No linked Tile is named like that. The linked ones: {names}.",
                 result_brief="no such Tile",
+                own_data=True,
             )
         now = datetime.now(UTC)
         fences = await _stay_fences(locations, ctx)
@@ -1334,6 +1410,7 @@ def build_location_handlers(
         return ToolOutput(
             "\n".join(["Your Tile Bluetooth trackers:", *lines, _TILE_RANGE]),
             result_brief=f"{len(picked)} Tile{'' if len(picked) == 1 else 's'}",
+            own_data=True,
         )
 
     handlers: dict[str, ToolHandler] = {

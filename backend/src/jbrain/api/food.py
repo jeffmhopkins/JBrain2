@@ -487,7 +487,8 @@ async def add_after_photo(
     blobs: BlobStoreDep,
     jobs: JobQueueDep,
 ) -> MealOut:
-    """Multipart `photo`: the plate after eating, when the owner didn't finish it (F9). Hung on
+    """Multipart `photo` and an optional `note` of what the owner ate or left, which the pass
+    reads beside the picture: the plate after eating, when the owner didn't finish it (F9). Hung on
     the meal's note beside its other pictures, it replaces any earlier after photo, and the
     leftovers pass scales each line to what was eaten. 409 until the meal is counted, and for
     a meal moved out of the food log."""
@@ -505,7 +506,12 @@ async def add_after_photo(
         raise HTTPException(status_code=409, detail=str(exc)) from None
     if meal is None:
         raise HTTPException(status_code=404, detail="meal not found")
-    async with request.form(max_files=2, max_fields=2) as form:
+    async with request.form(max_files=2, max_fields=3) as form:
+        note = (_form_text(form, "note") or "").strip() or None
+        if note is not None and len(note) > AFTER_NOTE_MAX:
+            raise HTTPException(
+                status_code=422, detail=f"say it in {AFTER_NOTE_MAX} characters or fewer"
+            )
         checked = await _checked_photos(form)
         if len(checked) != 1:
             raise HTTPException(status_code=422, detail="send one photo")
@@ -519,6 +525,7 @@ async def add_after_photo(
             filename=stored.filename,
             media_type=stored.media_type,
             size_bytes=stored.size_bytes,
+            note=note,
         )
     except FoodConflict as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
@@ -528,6 +535,36 @@ async def add_after_photo(
     # A logged note re-ingests with its new picture; ingest refuses a held one.
     await jobs.enqueue(ctx, "ingest_note", {"note_id": meal.note_id})
     return updated
+
+
+# The owner's words on a counted meal: a sentence or two, as the columns' CHECKs hold them.
+AFTER_NOTE_MAX = 1000
+
+
+class MealAdjust(BaseModel):
+    text: str = Field(min_length=1, max_length=AFTER_NOTE_MAX)
+
+
+@router.post("/meals/{meal_id}/adjust")
+async def adjust_meal(
+    meal_id: str, body: MealAdjust, principal: PrincipalDep, food: FoodRepoDep, jobs: JobQueueDep
+) -> MealOut:
+    """The owner's correction of a counted meal in words ("I used ground turkey, not beef",
+    F9b): the adjust pass recounts its lines from it, keeping what the correction doesn't
+    touch. A logged meal stays counted as it was until the new lines land; 409 until the meal
+    is counted, and for a meal moved out of the food log."""
+    text = body.text.strip()
+    if not text:
+        raise HTTPException(status_code=422, detail="say what to change")
+    ctx = ctx_for(principal)
+    try:
+        meal = await food.start_adjust(ctx, meal_id, text)
+    except FoodConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    if meal is None:
+        raise HTTPException(status_code=404, detail="meal not found")
+    await capture.enqueue_adjust(jobs, ctx, principal.id, meal_id)
+    return meal
 
 
 @router.delete("/meals/{meal_id}/after")
