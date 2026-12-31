@@ -36,6 +36,7 @@ import base64
 import json
 import uuid
 from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING
 
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -105,6 +106,9 @@ from jbrain.llm import LlmImage, LlmRouter
 from jbrain.llm.errors import LlmError
 from jbrain.models.images import GeneratedImageRepo
 from jbrain.storage import BlobStore
+
+if TYPE_CHECKING:
+    from jbrain.agent.widgets import WidgetRepo
 
 log = structlog.get_logger()
 
@@ -182,6 +186,7 @@ def build_canvas_handlers(
     attachments: TurnAttachmentRepo,
     router: LlmRouter,
     htmlrender: HtmlRenderClient,
+    widgets: WidgetRepo | None = None,
 ) -> dict[str, ToolHandler]:
     """Wire the canvas handler to its collaborators (main.py owns construction)."""
 
@@ -505,9 +510,10 @@ def build_canvas_handlers(
             caption = str(arguments.get("caption", "")).strip()[:MAX_CAPTION_CHARS]
             shown = await _show(ctx, scene, shot, caption)
             # ToolOutput is a str too, so the card is told apart first.
-            if isinstance(shown, ToolOutput):
-                card = shown
+            if isinstance(shown, tuple):
+                card, image_id = shown
                 text += "\n\n" + str(card)
+                text += await _big_view(ctx, str(arguments.get("widget") or "").strip(), image_id)
             else:
                 text += f"\n\nNot shown: {shown}"
 
@@ -532,6 +538,8 @@ def build_canvas_handlers(
         elif isinstance(shot, _Shot) and question:
             text += await _look(ctx, scene, shot, question)
 
+        if card is None and not held and str(arguments.get("widget") or "").strip():
+            text += "\n\nA figure becomes its widget's big view only once it is shown."
         if card is None and not held:
             if ctx.figure_gate.shows.get(scene.canvas_id):
                 text += (
@@ -588,10 +596,22 @@ def build_canvas_handlers(
         )
         return Scene(canvas_id=canvas_id, background=background, v=SCENE_VERSION), opened
 
+    async def _big_view(ctx: ToolContext, name: str, image_id: str) -> str:
+        """The shown figure becomes the card's big view of the widget `name` in this chat
+        (WIDGET_HELPERS_PLAN.md §4.3): words for the model, "" when no widget was named."""
+        if not name or widgets is None or not ctx.agent_session_id:
+            return ""
+        resolved = await widgets.chat(ctx.session, ctx.agent_session_id)
+        if resolved is None or not await widgets.set_big_view(
+            resolved[0], ctx.agent_session_id, name, image_id
+        ):
+            return f"\nNo widget {name!r} in this chat, so this figure is no widget's big view."
+        return f"\nThe {name} widget's card now opens this figure as its big view."
+
     async def _show(
         ctx: ToolContext, scene: Scene, shot: _Shot | str | None, caption: str
-    ) -> ToolOutput | str:
-        """Post the figure as a card: the rendered PNG persisted as a chat image."""
+    ) -> tuple[ToolOutput, str] | str:
+        """Post the figure as a card: the rendered PNG persisted as a chat image, with its id."""
         if not scene.elements:
             return "the figure is empty — add something before showing it."
         if isinstance(shot, str) or shot is None:
@@ -646,7 +666,7 @@ def build_canvas_handlers(
         if shot.clipped:
             summary += f"\n{CLIPPED_NOTE}"
         brief = "shown, clipped" if shot.clipped else "shown"
-        return ToolOutput(summary, view=chat_image_view(row), result_brief=brief)
+        return ToolOutput(summary, view=chat_image_view(row), result_brief=brief), str(row.id)
 
     return {"canvas": canvas_tool}
 

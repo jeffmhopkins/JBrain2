@@ -104,6 +104,7 @@ from jbrain.agent.widgets import (
     check_name,
     check_sources,
     check_title,
+    copy_snapshot,
     drop_lock,
     fetch_sources,
     html_key,
@@ -119,7 +120,7 @@ from jbrain.agent.widgets import (
 )
 from jbrain.db.session import scoped_session
 from jbrain.htmlrender import HtmlRenderClient, HtmlRenderError
-from jbrain.models.pad import DESK, JERV_SCOPE, PadRepo
+from jbrain.models.pad import DESK, JERV_SCOPE, PadError, PadRepo
 from jbrain.pysandbox import PySandboxClient, PySandboxError, Ran
 
 if TYPE_CHECKING:
@@ -669,6 +670,33 @@ class WidgetRunner:
         merged = {k: v for k, v in arguments.items() if k != "from"} | fields
         return file, merged
 
+    async def put_latest(self, scoped: SessionContext, session_id: str, widget: Widget) -> str:
+        """The widget's newest values on the desk (`desk/latest-<name>.json`), for a builder
+        making its big view or a file from them (§4.3): it reads the desk, never the pad or the
+        chat's files. The file's name, or why it couldn't be written."""
+        file = f"{DESK}latest-{widget.name}.json"
+        body = {
+            "widget": widget.name,
+            "title": widget.shown_title,
+            "ok_at": widget.last_ok_at.isoformat() if widget.last_ok_at else None,
+            "result": widget.last_result,
+            # The helper's reasoning and error are the box's, not the widget's values.
+            "research": copy_snapshot(widget.research_snapshot),
+        }
+        try:
+            async with scoped_session(self._maker, scoped) as session:
+                await self._pads.put(
+                    session,
+                    uuid.UUID(session_id),
+                    file,
+                    json.dumps(body, ensure_ascii=False, indent=1),
+                    note=f"{widget.name}'s latest values",
+                    scope=JERV_SCOPE,
+                )
+        except PadError as exc:
+            raise WidgetRefused(f"Couldn't put it on the desk: {exc}") from exc
+        return file
+
     async def drop_draft(self, scoped: SessionContext, session_id: str, file: str) -> None:
         async with scoped_session(self._maker, scoped) as session:
             await self._pads.delete(session, uuid.UUID(session_id), file, scope=JERV_SCOPE)
@@ -1190,6 +1218,7 @@ _ACTIONS: Final = (
     "resume",
     "schedule",
     "unschedule",
+    "desk",
     *_LIBRARY_ACTIONS,
 )
 
@@ -1267,6 +1296,8 @@ def build_widget_handlers(
                 return await _rename(arguments, ctx, scoped, session_id, name)
             if action in ("schedule", "unschedule"):
                 return await _schedule(action, arguments, ctx, scoped, session_id, name)
+            if action == "desk":
+                return await _desk(ctx, scoped, session_id, domain, name)
             if action == "delete":
                 if not await repo.delete(scoped, session_id, name):
                     return f"No widget {name!r} in this chat."
@@ -1310,6 +1341,31 @@ def build_widget_handlers(
             return out
         except (WidgetRefused, WatchRefused) as exc:
             return ToolOutput(str(exc), result_brief="refused")
+
+    async def _desk(
+        ctx: ToolContext, scoped: SessionContext, session_id: str, domain: str, name: str
+    ) -> ToolOutput | str:
+        if domain != "general":
+            # The builder that reads the desk has no private reads; a firewalled chat's values
+            # stay in this turn.
+            return ToolOutput(
+                "Only an everyday chat's widget goes on the desk; draw this one yourself.",
+                result_brief="refused",
+            )
+        widget = await repo.named(scoped, session_id, name)
+        if widget is None:
+            return f"No widget {name!r} in this chat (widget list shows them)."
+        if widget.last_result is None:
+            return f"{name} has no values yet: run it first."
+        # Its values came from its feeds, so what follows from them asks as after outside text.
+        ctx.outside_reads.append("widget")
+        file = await runner.put_latest(scoped, session_id, widget)
+        return ToolOutput(
+            f"Put {name}'s latest values on the desk as {file}. Brief the builder to read it and"
+            f" write what it makes to the desk; then place it yourself (canvas with widget"
+            f' "{name}", save_file).',
+            result_brief="put",
+        )
 
     async def _library(
         action: str,

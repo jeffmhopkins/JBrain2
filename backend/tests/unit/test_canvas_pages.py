@@ -799,3 +799,48 @@ async def test_a_look_box_in_the_gutter_reads_as_the_content_box_corner(monkeypa
         _ctx(canvas_look_budget=ToolCallBudget(limit=6)),
     )
     assert "title x=0 y=0 w=600 h=450" in out
+
+
+class _Widgets:
+    """The widget repo's two calls the big view makes: the chat's narrowed context, then the
+    write, which finds the widget or doesn't."""
+
+    def __init__(self, names: set[str]) -> None:
+        self.names = names
+        self.set: list[tuple[str, str, str]] = []
+
+    async def chat(self, ctx: Any, session_id: str) -> tuple[Any, str]:
+        return ctx, "general"
+
+    async def set_big_view(self, ctx: Any, session_id: str, name: str, image_id: str) -> bool:
+        if name not in self.names:
+            return False
+        self.set.append((session_id, name, image_id))
+        return True
+
+
+def _build_with(monkeypatch: pytest.MonkeyPatch, widgets: _Widgets):
+    canvas, _r, _p = _build(monkeypatch)
+    handlers = build_canvas_handlers(
+        *cast(Any, (None, _Blobs(), _Artifacts(), None, None, _Router(), _Html(), widgets))
+    )
+    return handlers["canvas"]
+
+
+@pytest.mark.asyncio
+async def test_a_shown_figure_naming_its_widget_becomes_the_cards_big_view(monkeypatch) -> None:
+    widgets = _Widgets({"stock-prices"})
+    canvas = _build_with(monkeypatch, widgets)
+    out = await canvas({"ops": [_card()], "show": True, "widget": "stock-prices"}, _ctx())
+    assert widgets.set == [("sess-1", "stock-prices", "img1")]
+    assert "opens this figure as its big view" in out
+
+
+@pytest.mark.asyncio
+async def test_a_figure_is_no_big_view_unless_shown_and_its_widget_is_here(monkeypatch) -> None:
+    widgets = _Widgets({"stock-prices"})
+    canvas = _build_with(monkeypatch, widgets)
+    out = await canvas({"ops": [_card()], "widget": "stock-prices"}, _ctx())
+    assert widgets.set == [] and "only once it is shown" in out
+    out = await canvas({"ops": [_card()], "show": True, "widget": "weather"}, _ctx())
+    assert widgets.set == [] and "No widget 'weather'" in out

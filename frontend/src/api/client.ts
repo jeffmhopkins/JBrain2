@@ -234,6 +234,8 @@ export interface WidgetCardState {
   helper?: WidgetHelperLine | null;
   /** When Dave's code-only save replaced the code, while the card's Undo still applies. */
   undo_at?: string | null;
+  /** The chat image of the newest canvas figure Dave showed for it, its "big view". */
+  big_view_id?: string | null;
 }
 
 /** One widget with a schedule or a helper, under its chat, for the Tasks page's Widgets view. */

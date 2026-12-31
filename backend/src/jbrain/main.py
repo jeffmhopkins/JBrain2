@@ -2149,6 +2149,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.turn_attachments,
             app.state.llm_router,
             app.state.htmlrender,
+            app.state.widgets,
         )
         # `make_pdf` (agent/pdftools.py) prints through the same sidecar: a report, a document
         # or a laid-out page, kept in the chat as a PDF attachment the app's viewer opens.

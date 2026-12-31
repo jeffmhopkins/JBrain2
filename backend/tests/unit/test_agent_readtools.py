@@ -2179,10 +2179,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v16: library copies carry a helper's research (W3b);
         # v17: Ask Dave to fix it, and a code-only save's Undo (W4a);
         # v18: save from a builder's desk draft (W4b).
+        # v19: widget desk puts its latest values on the desk; its big view is a named canvas.
         "widget.tool": (
             "widget",
-            18,
-            "398cabdc7f63f6529c2e47bef16c00c0c8625d343fc7378efecb14ee60a36013",
+            19,
+            "f1901846baeea7e4f12709d3b823a2de53c19a75ec19b196d97b0603e21fefd4",
         ),
         # v11: the one figure tool (FIGURE_TOOL_PLAN F2): it absorbed render_html (a page,
         # flowing or fixed, of id'd html components and marks) and show_canvas (`show`),
@@ -2194,10 +2195,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v16: which ops need a measured model or a height, and the per-figure show cap.
         # v17: scripts do not run (the renderer turns JavaScript off).
         # v18: long markup goes in the pad first and is changed by pad_edit, never retyped.
+        # v19: a figure names its widget (`widget`) and becomes the card's big view.
         "canvas.tool": (
             "canvas",
-            18,
-            "122fe965cf43a0ec44b51de1dedd3ce6a1bdecf35e217e3fcf7c4b37ced79a8c",
+            19,
+            "1a05261e0a61db607d7412b3f3d2efa10256e1d976a8dd66870c9704846b8aec",
         ),
         "crop_regions.tool": (
             "crop_regions",

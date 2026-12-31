@@ -1184,3 +1184,15 @@ def test_undo_puts_dave_s_code_back_and_says_when_it_can_t(
     fake.refuse = True
     stale = client.post(f"{_card()}/undo")
     assert stale.status_code == 409 and "changed again" in stale.json()["detail"]
+
+
+def test_the_card_names_its_big_view(
+    client: TestClient,  # noqa: F811
+    repo: FakeAuthRepo,  # noqa: F811
+    widgets: FakeWidgets,
+) -> None:
+    login(client, repo)
+    widgets.row = LIVE
+    assert client.get(_card()).json()["big_view_id"] is None
+    widgets.row = replace(LIVE, big_view_id="img-big")
+    assert client.get(_card()).json()["big_view_id"] == "img-big"

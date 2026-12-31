@@ -1,6 +1,6 @@
 # Widget helpers: a widget with its own sub-agent that researches and builds for it
 
-> **Status:** In progress · **Last verified:** 2026-12-31 · **Waves:** W1✅ W2✅ (W2a✅ W2b✅ W2c✅) W3✅ (W3a✅ W3b✅ W3c✅) W4 (W4a✅ W4b✅ W4c◻️) W5◻️
+> **Status:** In progress · **Last verified:** 2026-12-31 · **Waves:** W1✅ W2✅ (W2a✅ W2b✅ W2c✅) W3✅ (W3a✅ W3b✅ W3c✅) W4✅ (W4a✅ W4b✅ W4c✅) W5◻️
 
 The owner asked on 2026-12-30: "a widget might be able to include a sub agent task... so it can
 research and do things for the widget", then for a dedicated agent to research "the best way to
@@ -360,6 +360,15 @@ turn, never a background agent:
 - **What it never does.** Rewrite a widget's sources or code (that is the save, which only jerv
   makes), touch another chat's artifacts, or run on the clock. Data still flows to the library
   and phone copies on its own (section 3.6), since that needs no agent.
+
+**As built in W4c:** `widget desk` puts the widget's latest values on the desk as
+`desk/latest-<name>.json` (its title, last good result and time, and the research snapshot
+without the helper's reasoning or error), and marks the turn as having read outside text. Only
+an everyday chat's widget goes there. The builder reads that, writes markup or a file to the desk,
+and jerv places it: `canvas` takes `widget: "<name>"`, and a shown figure that names a widget in
+this chat sets `chat_widgets.big_view_id` (migration 0439) to its chat image, so the card's
+*Open the big view* opens the newest one in the image viewer. Files go through `save_file` as
+before. `canvas.tool` v19 and `widget.tool` v19 say how.
 
 ## 5. Security and privacy
 
