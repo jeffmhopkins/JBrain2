@@ -1716,7 +1716,7 @@ export const bestFood = (items) => {
 };
 
 // The tasks a reflex never cuts into: another reflex already on it, or a fight.
-const FIGHTING = new Set(["attack", "defend"]);
+const FIGHTING = new Set(["attack", "defend", "strike"]);
 const ESCAPING = new Set(["flee", "retreat"]);
 
 /** Which reflex fires now, if any: getting away from a creeper first, then answering a mob
@@ -1725,9 +1725,13 @@ const ESCAPING = new Set(["flee", "retreat"]);
  * fled. `underground`: rock overhead, where it fights with what it holds down to
  * LOW_HEALTH, as getting away down a tunnel one wide is no way out (trial 8, 2026-12-30:
  * a zombie followed it and killed it at y 29). */
-export const reflex = ({ hunger, hasFood, creeper, running, hurt, health, armed, melee, underground, fightingCreeper, quiet = new Set() }) => {
+export const reflex = ({ hunger, hasFood, creeper, running, hurt, health, armed, melee, sword, underground, fightingCreeper, quiet = new Set() }) => {
   // `quiet` holds the kinds that failed to start a moment ago: one failing never mutes another.
-  if (creeper !== undefined && creeper <= CREEPER_NEAR && running !== "flee" && !fightingCreeper && !quiet.has("flee")) return "flee";
+  if (creeper !== undefined && creeper <= CREEPER_NEAR && running !== "flee" && !fightingCreeper) {
+    // With a sword and the health for a blast, fought: a flee only leads it on.
+    if (sword && health >= STRIKE_HEALTH && !quiet.has("strike")) return "strike";
+    if (!quiet.has("flee")) return "flee";
+  }
   // A fight that can't start right now still leaves getting away.
   // A mob that fights up close is as fast as the bot and follows it: trial 9 (2026-12-31)
   // "got away" from zombies six times running and died to them four times. So one is
@@ -1756,6 +1760,14 @@ export const reflex = ({ hunger, hasFood, creeper, running, hurt, health, armed,
 // would end this near home bends away from it (trial 19, 2026-12-31: a creeper followed it
 // through six flees and blew up its bed).
 export const HOME_KEEP = 10;
+
+// A creeper fled from follows: trials 19 and 20 (2026-12-31) it followed the bot through six
+// flees and blew up the bed. With a sword it is hit, then backed off from, until dead: each
+// hit knocks it back, and a creeper whose target gets beyond 7 stops hissing. A blast it
+// still sets off is taken from a few blocks out, so not under STRIKE_HEALTH.
+export const STRIKE_HEALTH = 14;
+export const STRIKE_OFF = 7;
+export const STRIKE_OFF_TICKS = 40;
 export const HOME_LEVEL = 4;
 const FLEE_BENDS = [0, 45, -45, 90, -90];
 

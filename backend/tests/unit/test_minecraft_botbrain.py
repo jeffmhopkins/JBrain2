@@ -1422,3 +1422,8 @@ async def test_the_routine_sees_a_running_reflex_and_a_dead_body(
     monkeypatch.setattr(botbrain, "run_verb", observed)
     seen = await brain._routine_observe()
     assert (seen["running"], seen["dead"], seen["pos"]) == ("flee", False, {})
+
+
+def test_a_creeper_strike_is_a_reflex_a_verb_waits_out() -> None:
+    assert botbrain._BUSY_REFLEX.search("busy with strike")
+    assert "strike" in botbrain._REFLEXES

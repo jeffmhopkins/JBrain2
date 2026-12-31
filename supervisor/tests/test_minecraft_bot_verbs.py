@@ -337,6 +337,10 @@ def test_a_result_keeps_only_known_fields_of_the_right_type() -> None:
         "status": "failed",
         "reflex": "retreat",
     }
+    assert bv.result_fields({"ev": "bot", "status": "done", "reflex": "strike"}) == {
+        "status": "done",
+        "reflex": "strike",
+    }
     ore = {"block": "minecraft:iron_ore", "at": {"x": 1, "y": 12, "z": 2}}
     mined = bv.result_fields(
         {"ev": "bot", "status": "done", "ores": [ore, {"block": "x y"}, 3] * 20}

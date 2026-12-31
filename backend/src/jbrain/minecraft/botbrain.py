@@ -396,8 +396,8 @@ async def run_verb(
     return answer, out_of_time
 
 
-_BUSY_REFLEX = re.compile(r"busy with (flee|retreat|defend|eat)")
-_REFLEXES = frozenset({"flee", "retreat", "defend", "eat"})
+_BUSY_REFLEX = re.compile(r"busy with (flee|retreat|defend|strike|eat)")
+_REFLEXES = frozenset({"flee", "retreat", "defend", "strike", "eat"})
 REFLEX_WAIT_S = 12.0
 REFLEX_POLL_S = 1.0
 _sleep = asyncio.sleep

@@ -936,6 +936,12 @@ sleep in a bed at all.
     within a block of the bed's height. The pack finds the spot when the routine plans, and
     a home with no chest gets the one in the pack. Under a dark oak canopy on 2026-12-31,
     mobs killed it twice by day and a creeper took the bed within ten minutes.
+  - **A creeper fought with a sword:** with a sword in the pack and health 14 or more, a
+    creeper within 4 sets off a `strike` reflex in place of the flee: hit it, back off
+    (away from home, as a flee bends) until it is 7 out or 2 s pass, close in, hit again,
+    until it dies, blows up, is lost or health runs under 6. A fled creeper followed the bot
+    through six flees and blew up its bed (trials 19 and 20, 2026-12-31). Hurt or with no
+    sword, it still flees.
   - **A creeper flee bends away from home:** at the bed's level, a flee that would end within
     10 of the bed turns up to 90 degrees off straight-away, so a blast that follows it misses
     the bed and chest. When no bend gets that far, and down a mine, it flees straight.

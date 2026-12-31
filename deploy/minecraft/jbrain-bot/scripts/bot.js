@@ -2012,6 +2012,57 @@ const fightTask = (b, target, tick, kind = "attack") => {
   };
 };
 
+/** A creeper hit with a sword, then backed off from out of its fuse's reach (away from home,
+ * as a flee goes), and closed on again: until it dies, blows up, is lost or health runs low. */
+const strikeTask = (b, target, tick) => {
+  const weapon = R.bestWeapon(slots(b));
+  if (weapon?.kind !== "sword") return { fail: "no sword" };
+  if (R.targetRefusal(facts(b, target))) return { fail: R.targetRefusal(facts(b, target)) };
+  toHotbar(b, weapon.slot);
+  const home = R.homeOf(placedSpots(b), b.dimension.id)?.bed;
+  const s = { hits: 0, out: null, since: tick, nav: -Infinity, start: tick, died: false };
+  const id = target.id;
+  return {
+    kind: "strike",
+    creeper: true,
+    onDeath(deadId) {
+      if (deadId === id) s.died = true;
+    },
+    step(b, tick) {
+      const valid = Boolean(target.isValid);
+      const dead = s.died || (valid && !alive(target));
+      const up = valid && !dead;
+      const d = up ? R.dist(b.location, target.location) : 0;
+      // Gone without a death after a hit: blown up, which ends it as well.
+      if (!valid && !s.died) return ["done", { outcome: "it blew up", mob: "creeper", hits: s.hits }];
+      const end = R.fightStep({ alive: up, dead, d, health: healthOf(b), elapsed: tick - s.start });
+      if (end) return [end.status, { outcome: end.outcome, mob: "creeper", hits: s.hits }];
+      // Hurt past what a blast leaves it alive at: the reflex flees from here on.
+      if (healthOf(b) < R.STRIKE_HEALTH) return ["failed", { outcome: "health low", mob: "creeper", hits: s.hits }];
+      if (s.out) {
+        const r = s.out(b, tick);
+        if (d < R.STRIKE_OFF && r === null && tick - s.since < R.STRIKE_OFF_TICKS) return null;
+        b.stopMoving?.();
+        s.out = null;
+        s.nav = -Infinity;
+      }
+      if (d > R.ATTACK_REACH) {
+        if (tick - s.nav >= R.RENAV_TICKS) {
+          chase(b, target);
+          s.nav = tick;
+        }
+        return null;
+      }
+      b.lookAtEntity?.(target);
+      if (b.attackEntity(target)) s.hits += 1;
+      const away = R.fleeFrom(b.location, target.location, home);
+      s.out = walker(away, (pos) => R.dist(pos, away) <= R.ARRIVE_BLOCKS);
+      s.since = tick;
+      return null;
+    },
+  };
+};
+
 const attackTask = (q, b, tick) => {
   const weapon = R.bestWeapon(slots(b));
   const refusal = R.attackRefusal(q.mob, weapon);
@@ -2167,6 +2218,9 @@ const finish = (b, status, fields) => {
   task = undefined;
   if (t.id) reply(t.id, status, { ...fields, obs: observe(b) });
   else reply(null, "reflex", { reflex: t.kind, result: status, ...fields });
+  // A creeper it couldn't finish (out of reach, a ledge, a wall): fled next, not struck
+  // again and again while the routine waits on it.
+  if (!t.id && t.kind === "strike" && status !== "done") reflexQuietUntil.strike = system.currentTick + R.REFLEX_QUIET_TICKS;
 };
 
 const interrupt = (b, why, extra = {}) => {
@@ -2234,6 +2288,7 @@ const reflexes = (b, tick) => {
     health: healthOf(b),
     armed: Boolean(R.bestWeapon(slots(b))),
     melee: Boolean(R.bestMelee(slots(b))),
+    sword: R.bestWeapon(slots(b))?.kind === "sword",
     // Only read when something hurt it: three block reads every step otherwise.
     underground: Boolean(hurt) && underground(b),
     fightingCreeper: Boolean(task?.creeper),
@@ -2244,6 +2299,7 @@ const reflexes = (b, tick) => {
   const why = {
     eat: "hungry, eating",
     flee: "a creeper is close, getting away",
+    strike: "a creeper is close, fighting it with a sword",
     defend: `a ${mob} hurt the bot, fighting back`,
     retreat: `a ${mob} hurt the bot, getting away`,
   }[kind];
@@ -2253,6 +2309,7 @@ const reflexes = (b, tick) => {
   const t = {
     eat: () => eatTask(b, tick),
     flee: () => fleeTask(b, creeper.location, tick),
+    strike: () => strikeTask(b, creeper, tick),
     defend: () => fightTask(b, by, tick, "defend"),
     retreat: () => fleeTask(b, by.location, tick, "retreat"),
   }[kind]();
