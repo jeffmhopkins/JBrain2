@@ -75,10 +75,11 @@ test("with a bed of its own it spawns by it and respawns there, else at the worl
   assert.deepEqual([bot.spawnPoint.x, bot.spawnPoint.y, bot.spawnPoint.z, bot.spawnPoint.dimension], [40, 71, -12, bot.dimension]);
   assert.deepEqual([last().at, last().spawn], [{ x: 40.5, y: 71, z: -11.5 }, true]);
   send({ op: "despawn", id: "d" });
-  // A spot asked for wins, and leaves the spawn point as the game has it.
+  // A spot asked for (a pack push's spawn back where it stood) wins, and the respawn is
+  // still by the bed.
   send({ op: "spawn", id: "s2", at: { x: 3, y: 64, z: 3 } });
   const there = gametest.spawned.at(-1);
-  assert.deepEqual([there.location, there.spawnPoint, "spawn" in last()], [{ x: 3, y: 64, z: 3 }, undefined, false]);
+  assert.deepEqual([there.location, there.spawnPoint.z, last().spawn], [{ x: 3, y: 64, z: 3 }, -12, true]);
   send({ op: "despawn", id: "d2" });
   // Its bed gone: the world's spawn, as before.
   sim.overworld.setBlockAt({ x: 40, y: 70, z: -12 }, "minecraft:air");
