@@ -295,11 +295,12 @@ does not re-bake** — restarting reuses the existing image, so use `jbrain upda
 `docker compose build tts-stt && docker compose up -d tts-stt`) for a voice bump, not the Ops
 "restart all".
 
-**One switch — the toggle.** The voice panel shows only when the owner turns on **Server settings → Voice &
-wall display → Read answers aloud** (the `brain_read_aloud` app setting, **off by default**; the same
-flag is the play button on chat answers, so it speaks on the wall only while *Show chats on the wall* is Show). The app pushes the setting to this service as a held flag
-(`{"kind": "read_aloud", "on": …}` to `POST /event`, surfaced in `/stats.read_aloud`) on the toggle
-and again each chat turn, so flipping it shows/hides the panel live with no redeploy; the display is
+**One switch — the chat's.** The voice panel shows only while the chat being had has **Read answers
+aloud** on (each chat's own switch in its Settings tab, migration 0441, on for a new chat; the same
+switch is the play button on that chat's answers, so it speaks on the wall only while *Show chats on
+the wall* is Show). The app pushes it to this service as a held flag (`{"kind": "read_aloud", "on":
+…}` to `POST /event`, surfaced in `/stats.read_aloud`) when a chat's switch is flipped and again each
+chat turn, so flipping it shows/hides the panel live with no redeploy; the display is
 ephemeral, so it stays off until the next push after a restart. Like *Stream LLM*, it only speaks the
 streamed prompt/answer text, so enable it only for a localhost-bound / box-monitor-only display.
 

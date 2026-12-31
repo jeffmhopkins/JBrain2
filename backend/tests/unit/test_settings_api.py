@@ -143,7 +143,7 @@ def test_put_settings_rejects_non_bool_brain_llm_stream(
     assert "brain_llm_stream" not in store.values
 
 
-def test_put_settings_round_trips_brain_read_aloud_and_pushes_flag(
+def test_put_settings_round_trips_brain_read_aloud_and_never_pushes_flag(
     client: tuple[TestClient, FakeSettingsStore],
 ) -> None:
     c, store = client

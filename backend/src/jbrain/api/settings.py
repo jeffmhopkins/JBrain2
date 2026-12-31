@@ -227,7 +227,7 @@ async def apply_read_aloud(
         await store.upsert(ctx, BRAIN_ANSWER_VOICE_KEY, voice)
     if body.brain_read_aloud_engine is not None:
         await store.upsert(ctx, BRAIN_READ_ALOUD_ENGINE_KEY, body.brain_read_aloud_engine)
-    # Voice effects: store, then push to the wall (best-effort, like read_aloud) so the on-box
+    # Voice effects: store, then push to the wall (best-effort) so the on-box
     # display reads at the chosen speed/pitch/chorus live, without waiting for a redeploy.
     value_emit = getattr(request.app.state, "brain_value_emit", None)
     if body.brain_answer_speed is not None:
