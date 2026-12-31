@@ -248,7 +248,15 @@ def _npu_devices(sys_path: Path) -> list[Path]:
     )
 
 
-def check_npu(sys_path: Path = Path("/sys")) -> HostSetting | None:
+def _iommu_off(proc: Path) -> bool:
+    """Whether the kernel was booted with the IOMMU off. amdxdna refuses to start without one
+    ("Running without IOMMU not supported"), and scripts/strix-halo-host-setup.sh sets
+    `amd_iommu=off` for a few percent of prompt speed, so on this box that is the usual cause."""
+    words = (_read(proc / "cmdline") or "").split()
+    return "amd_iommu=off" in words or "iommu=off" in words
+
+
+def check_npu(sys_path: Path = Path("/sys"), proc: Path = Path("/proc")) -> HostSetting | None:
     """Whether the NPU the NPU voices need is usable. None where the box has no NPU at all.
 
     Each step names the next one missing, since every one is a host step: the device on the bus,
@@ -265,6 +273,13 @@ def check_npu(sys_path: Path = Path("/sys")) -> HostSetting | None:
     ok = driver == "amdxdna" and bool(nodes)
     if ok:
         current, remedy = f"{device.name}: amdxdna, /dev/accel/{nodes[0]}", "Nothing to do."
+    elif _iommu_off(proc):
+        current, remedy = (
+            f"{device.name}: the IOMMU is off (amd_iommu=off), which amdxdna will not run without",
+            "Trade-off: the IOMMU off makes the chat model's prompt processing about 5-12% "
+            "faster. To use the NPU, replace amd_iommu=off with iommu=pt in /etc/default/grub, "
+            "run update-grub and reboot; strix-halo-host-setup.sh sets it off again if re-run.",
+        )
     elif driver is None and not loaded:
         current, remedy = (
             f"{device.name}: no driver loaded",
