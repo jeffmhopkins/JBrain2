@@ -430,3 +430,25 @@ test("the routine's foods are the pack's", async () => {
   const R = await import("../jbrain-bot/scripts/bot_rules.js");
   assert.deepEqual([...r.FOOD_IDS].sort(), Object.keys(R.FOOD).sort());
 });
+
+test("a rest is timed across dawn, and one dusk cut short leaves the next day's whole", () => {
+  // Out of a hole at MORNING, hurt: the wrap to tick 0 is no time at all.
+  const st = state();
+  assert.equal(r.decide(obs({ health: 6, hunger: 20, time: { tick: 23600 } }), st).verb, "wait");
+  assert.equal(r.decide(obs({ health: 7, hunger: 20, time: { tick: 100 } }), st).verb, "wait");
+  assert.equal(st.rest_done, false);
+  // Begun just before dusk: the night drops it, and the morning's rest starts afresh.
+  const late = state();
+  assert.equal(r.decide(obs({ health: 6, hunger: 20, time: { tick: 10500 } }), late).verb, "wait");
+  r.decide(obs({ health: 6, hunger: 20, time: DUSK }), late);
+  assert.equal(late.rest_from, null);
+  r.learn(r.step("sleep"), { status: "done" }, late);
+  assert.equal(r.decide(obs({ health: 6, hunger: 20, time: { tick: 500 } }), late).verb, "wait");
+  assert.equal(late.rest_done, false);
+});
+
+test("a rest meal a reflex cut short is an interruption, not a rest given up", () => {
+  const st = state();
+  r.learn(r.step("eat", {}, { rest: true }), { status: "failed", outcome: "interrupted: a zombie hurt the bot, fighting back" }, st);
+  assert.deepEqual([st.rest_done, st.pause, st.interrupts], [false, true, 1]);
+});

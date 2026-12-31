@@ -398,7 +398,8 @@ const restStep = (obs, st, tick, atHome, goHome) => {
   }
   if (!atHome) return { ...goHome, why: "hurt: home to rest", rest: true };
   if (st.rest_from === null) st.rest_from = tick;
-  if (tick < st.rest_from || tick - st.rest_from > REST_MAX_TICKS) {
+  // Across the dawn wrap too: a hole_up night ends at MORNING, just short of tick 0.
+  if (mod(tick - st.rest_from, DAY_TICKS) > REST_MAX_TICKS) {
     st.rest_done = true;
     st.rest_from = null;
     return null;
@@ -448,6 +449,8 @@ export const decide = (obs, st, windingDown = false) => {
   const chests = obs.home?.chests;
   const chestWalk = toChest(obs, pos);
   if (windingDown || now !== "day" || st.full) {
+    // A rest dusk cut short is over: the next day's is timed from its own start.
+    st.rest_from = null;
     // A full pack is put away even when tonight's putting away is done: a mine has
     // filled it since.
     if (chests && (st.full || !st.stored_tonight)) {
@@ -595,7 +598,7 @@ export const learn = (s, answer, st) => {
     if (s.verb === "craft" || status !== "done") st.upgrade_tried = true;
     return;
   }
-  if (s.rest && s.verb === "eat") {
+  if (s.rest && s.verb === "eat" && !outcome.startsWith("interrupted:")) {
     if (outcome.startsWith("busy with")) {
       st.pause = true;
       return;
@@ -724,6 +727,7 @@ export const learn = (s, answer, st) => {
     st.wood_placed = false;
     st.upgrade_tried = false;
     st.rest_done = false;
+    st.rest_from = null;
     st.wall_tried = false;
     st.wall_asked = 0;
     st.gate_tried = false;
@@ -740,6 +744,8 @@ export const learn = (s, answer, st) => {
       st.wood_placed = false;
       st.upgrade_tried = false;
       st.rest_done = false;
+      st.rest_from = null;
+    st.rest_from = null;
       st.wall_tried = false;
       st.wall_asked = 0;
       st.gate_tried = false;
