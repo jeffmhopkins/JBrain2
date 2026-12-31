@@ -21,6 +21,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import Annotated, Any, cast
 
+import structlog
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from pydantic import BaseModel, Field, StrictBool
 
@@ -98,6 +99,9 @@ class VoicesIn(BaseModel):
     characters: dict[str, dict[str, Any] | None] | None = Field(default=None, max_length=200)
 
 
+_log = structlog.get_logger(__name__)
+
+
 class PartOut(BaseModel):
     who: str
     voice: str
@@ -117,7 +121,8 @@ async def _sounds(request: Request, ctx: SessionContext) -> dict[str, voice_soun
         return {}
     try:
         return await voice_sounds.voice_sounds(store, ctx)
-    except Exception:  # noqa: BLE001 — the voices plain rather than a silent table
+    except Exception as exc:  # noqa: BLE001 — the voices plain rather than a silent table
+        _log.warning("rpg.voice_sound_unavailable", error=repr(exc))
         return {}
 
 

@@ -523,7 +523,11 @@ def build_video_asset_handlers(
             narrator = await settings_store.video_narrator_voice(ctx.session)
             if not narrator:
                 return owner
-            sound = await voice_sounds.sound_of(settings_store, ctx.session, narrator)
+            try:
+                sound = await voice_sounds.sound_of(settings_store, ctx.session, narrator)
+            except Exception as exc:  # noqa: BLE001 — the narrator plain, not a failed narration
+                log.warning("video.narrator_sound_unavailable", error=repr(exc))
+                sound = voice_sounds.VoiceSound()
             return Voice(params={"voice": narrator, **sound.params()}, lexicon=owner.lexicon)
         puppet = puppets.builtins().get(voice_of)
         if puppet is None and puppets.is_saved_id(voice_of):

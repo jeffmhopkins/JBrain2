@@ -1097,3 +1097,29 @@ def test_a_blink_painted_over_the_mouth_is_emptied_and_the_rig_still_holds() -> 
     assert mended != bad and _jpeg_uri() not in mended.split('id="eye-l"')[1].split(">")[0]
     # Still a rig: sanitized again it stands, and mending it twice changes nothing.
     assert pp.mend_rig(pp.sanitize_rig(mended)) == pp.sanitize_rig(mended)
+
+
+async def test_a_puppet_s_own_speed_wins_over_its_voice_s_and_a_failed_read_is_plain() -> None:
+    from jbrain.api.puppets import puppet_params
+    from jbrain.video import puppets as pp_
+    from tests.unit.fakes import FakeSettingsStore
+
+    store = FakeSettingsStore(
+        values={"voice_sounds": {"kokoro-af_bella": {"speed": 1.3, "pitch": 2.0}}}
+    )
+    ctx = SimpleNamespace()
+    plain = pp_.Puppet(key="k", name="n", rig="", mouth={}, voice="kokoro-af_bella")
+    assert await puppet_params(store, ctx, plain) == {  # type: ignore[arg-type]
+        "voice": "kokoro-af_bella",
+        "speed": "1.3",
+        "pitch": "2.0",
+    }
+    quick = pp_.Puppet(key="k", name="n", rig="", mouth={}, voice="kokoro-af_bella", speed=1.6)
+    assert (await puppet_params(store, ctx, quick))["speed"] == "1.6"  # type: ignore[arg-type]
+
+    class _Broken(FakeSettingsStore):
+        async def get(self, ctx: object, key: str, default: object = None) -> object:
+            raise RuntimeError("db down")
+
+    assert await puppet_params(_Broken(), ctx, plain) == {"voice": "kokoro-af_bella"}  # type: ignore[arg-type]
+    assert await puppet_params(None, ctx, plain) == {"voice": "kokoro-af_bella"}  # type: ignore[arg-type]

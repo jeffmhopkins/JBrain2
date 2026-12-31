@@ -3922,7 +3922,9 @@ along, and Server settings → Voice's sliders tune the reading voice. Everythin
 in a saved voice takes that voice's sound: a video narrator of its own, a puppet (its own speed,
 when set, over the voice's), a tabletop game's parts (the game's pitch on top of the voice's,
 held to ±12; the voice's speed where the game sets none) and a GrowBot persona in a voice of its
-own. A box that had one global sound shows it on the voice it was
+own. A puppet's or game's speed of exactly 1.0 reads as "none set", so it cannot hold a voice
+saved faster at normal speed. The previews (a tabletop voice's sample, a persona's) play the
+same way, from `frontend/src/voiceSounds.ts`. A box that had one global sound shows it on the voice it was
 set for.
 
 **Read answers aloud, per chat** (owner, 2026-12-31): the switch left Server settings → Voice

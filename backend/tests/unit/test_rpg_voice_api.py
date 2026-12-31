@@ -372,3 +372,21 @@ def test_each_part_speaks_with_its_voice_s_own_sound_under_its_own_pitch() -> No
     # A voice with no sound of its own reads as the game set it.
     sela = got["lines"][0]["parts"][1]
     assert sela["robot"] is False and sela["pitch"] == 0.0
+
+
+def test_a_store_that_fails_leaves_the_table_plain_and_a_low_pitch_is_held() -> None:
+    from tests.unit.fakes import FakeSettingsStore
+
+    class _Broken(FakeSettingsStore):
+        async def get(self, ctx: object, key: str, default: object = None) -> object:
+            raise RuntimeError("db down")
+
+    store = Store()
+    app = app_with(store)
+    app.state.settings_store = _Broken()
+    vesper = TestClient(app).get("/api/rpg/games/3/voice").json()["lines"][0]["parts"][0]
+    assert vesper["robot"] is False and vesper["pitch"] == voice.Voices().gm.pitch
+    gm = voice.Voices().gm.voice
+    app.state.settings_store = FakeSettingsStore(values={"voice_sounds": {gm: {"pitch": -12.0}}})
+    vesper = TestClient(app).get("/api/rpg/games/3/voice").json()["lines"][0]["parts"][0]
+    assert vesper["pitch"] == max(-12.0, voice.Voices().gm.pitch - 12.0)

@@ -1314,3 +1314,7 @@ async def test_a_persona_in_a_voice_of_its_own_speaks_with_that_voices_sound(
     # A voice with no sound of its own speaks plain.
     assert c.patch(f"/api/growbot/personas/{sprout}", json={"voice": "kokoro-af_heart"}).is_success
     assert c.post("/internal/growbot/soul/state", json=who).json()["voice_fx"] == {}
+    # A store that can't be read leaves the voice plain, never silent.
+    c.app.state.settings_store = _ReadAloud("kokoro-bm_lewis")  # type: ignore[attr-defined]
+    state = c.post("/internal/growbot/soul/state", json=who).json()
+    assert state["voice"] == "kokoro-af_heart" and state["voice_fx"] == {}
