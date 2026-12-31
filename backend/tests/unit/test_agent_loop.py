@@ -3698,3 +3698,54 @@ async def test_a_turn_that_reads_health_is_held_to_the_box(
         ]
         assert (seen[0].get("local_only") is True) is held, scopes
         assert ("slot_role" in seen[0]) is (slot is not None)
+
+
+async def own_records(arguments: dict, ctx: ToolContext) -> ToolOutput:
+    return ToolOutput("12h at the workshop", result_brief="12h", own_data=True)
+
+
+async def test_an_answer_read_off_the_owners_records_is_not_labeled_general_knowledge() -> None:
+    # A figure read off the owner's location trail: the tool surfaced no note, so the corpus is
+    # empty, but "from general knowledge" would tell the owner the opposite of where it came from.
+    turns = [
+        LlmTurn("", (ToolCall("c1", "trail", {}),), "tool_use", LlmUsage(1, 1)),
+        LlmTurn("You have been there 12 hours.", (), "end_turn", LlmUsage(1, 1)),
+    ]
+    router, _ = stream_router_with(turns)
+    events = await collect(AgentLoop(router, registry_with(make_tool("trail", own_records))))
+    assert isinstance(events[-1], DoneEvent)
+    assert not any(isinstance(e, GeneralKnowledgeEvent) for e in events)
+
+
+async def test_a_search_that_found_nothing_still_labels_general_knowledge() -> None:
+    # The KB agent searches first; found nothing, it answers from its own knowledge, which is
+    # just what the label is for. Only a tool that read the owner's records lifts it.
+    turns = [
+        LlmTurn("", (ToolCall("c1", "search", {"q": "jeff"}),), "tool_use", LlmUsage(1, 1)),
+        LlmTurn("Jeff is a short form of Jeffrey.", (), "end_turn", LlmUsage(1, 1)),
+    ]
+    router, _ = stream_router_with(turns)
+    events = await collect(AgentLoop(router, registry_with(make_tool("search", search))))
+    assert isinstance(events[-1], GeneralKnowledgeEvent)
+
+
+async def test_a_buffered_answer_read_off_the_owners_records_is_not_labeled() -> None:
+    router, _ = router_with(
+        [
+            LlmTurn("", (ToolCall("c1", "trail", {}),), "tool_use", LlmUsage(1, 1)),
+            LlmTurn("You have been there 12 hours.", (), "end_turn", LlmUsage(1, 1)),
+        ]
+    )
+    events = await collect_buffered(
+        AgentLoop(router, registry_with(make_tool("trail", own_records)))
+    )
+    assert any(isinstance(e, ToolResultEvent) and e.ok for e in events)
+    assert not any(isinstance(e, GeneralKnowledgeEvent) for e in events)
+
+
+async def test_a_buffered_answer_with_no_lookup_is_still_labeled_general_knowledge() -> None:
+    router, _ = router_with(
+        [LlmTurn("Jeff is a short form of Jeffrey.", (), "end_turn", LlmUsage(1, 1))]
+    )
+    events = await collect_buffered(AgentLoop(router, registry_with(make_tool("search", search))))
+    assert isinstance(events[-1], GeneralKnowledgeEvent)
