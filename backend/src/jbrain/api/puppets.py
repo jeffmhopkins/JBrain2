@@ -849,12 +849,18 @@ async def describe_voice(
 
     async def work() -> None:
         prompt = stored.prompt
-        # A puppet painted from a photo with no words has only "Photo puppet" to go on, and a
-        # voice grown from that fits nobody (owner, 2026-12-31: "a description that matches
-        # the puppet"), so its face is read for who it shows.
-        if not body.idea.strip() and not (prompt and prompt != stored.puppet.name):
+        # A puppet painted from a photo with no words has only "Photo puppet" to go on, kept as
+        # its words through a rename, and a voice grown from that fits nobody (owner,
+        # 2026-12-31: "a description that matches the puppet"), so its face is read for who
+        # it shows.
+        wordless = prompt in ("", stored.puppet.name, puppet_picture.PHOTO_NAME)
+        if not body.idea.strip() and wordless and "<image" in stored.puppet.rig:
             await job.say("Looking at who it is…\n")
-            prompt = await puppet_picture.who_painted(llm, stored.puppet.rig, local_only=True)
+            try:
+                prompt = await puppet_picture.who_painted(llm, stored.puppet.rig, local_only=True)
+            except Exception as e:  # noqa: BLE001 - a read is a nicety; the voice is still grown
+                log.info("puppets.who_unread", error=type(e).__name__)
+                prompt = ""
         idea = puppet_idea(stored.puppet, prompt, body.idea)
         await job.say("Describing a voice that fits it…\n")
         with live_parts.watching(job.heard):

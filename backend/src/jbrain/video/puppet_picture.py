@@ -304,6 +304,8 @@ WHO_ASK = (
 )
 WHO_MAX = 80
 WHO_WORDS = 12
+# What a photo puppet with no words is called, and stored as its words until it has some.
+PHOTO_NAME = "Photo puppet"
 PHOTO_ROOM = 1.25
 PHOTO_BORDER = (128, 128, 128)
 PHOTO_BYTES = 12 * 1024 * 1024
@@ -1408,7 +1410,8 @@ def parts_of(rig: str) -> RigParts:
 async def who_painted(router: LlmRouter, rig: str, *, local_only: bool) -> str:
     """Who a painted rig's face shows, read as a photo is; "" for a drawing or an unread one."""
     try:
-        face = parts_of(rig).face
+        # Decoding the picture back takes a moment; the server keeps answering meanwhile.
+        face = (await asyncio.to_thread(parts_of, rig)).face
     except PaintError:
         return ""
     return await who_is(router, face, local_only=local_only)
@@ -1546,7 +1549,7 @@ async def paint(
     rig = await _finish(painter, cutout=cutout)
     return puppets.Puppet(
         key="painted",
-        name=name_from(subject) if subject else "Photo puppet",
+        name=name_from(subject) if subject else PHOTO_NAME,
         rig=rig,
         mouth={"style": "painted"},
         # A picture nods as one piece, so it nods gently or its corners swing.

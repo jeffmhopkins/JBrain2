@@ -1024,6 +1024,18 @@ def test_a_voice_is_grown_from_the_puppet_or_the_owners_words() -> None:
         ("a small brown dog", pp.DEFAULT_VOICE),
         # Whole words: "manhattan" and "shepherd" are not "man" and "her".
         ("a German shepherd from Manhattan", pp.DEFAULT_VOICE),
+        ("a cowgirl", pp.WOMANS_VOICE),
+        ("two sisters", pp.WOMANS_VOICE),
+        ("a businesswoman", pp.WOMANS_VOICE),
+        ("a German woman", pp.WOMANS_VOICE),
+        ("the actress", pp.WOMANS_VOICE),
+        # The first one said wins.
+        ("a boy and his sister", pp.DEFAULT_VOICE),
+        ("a man walking her dog", pp.DEFAULT_VOICE),
+        ("grandma and grandpa", pp.WOMANS_VOICE),
+        # Words that only end like one.
+        ("a press photographer in a dress", pp.DEFAULT_VOICE),
+        ("a Roman soldier", pp.DEFAULT_VOICE),
         ("", pp.DEFAULT_VOICE),
     ],
 )
