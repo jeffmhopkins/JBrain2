@@ -1191,7 +1191,8 @@ const homeWallTask = (q, b, tick) => {
       }
       if (tried) {
         if (tick - since < (gateOpen ? R.BREAK_MAX_TICKS : R.WALL_BLOCK_TICKS / 2)) return null;
-        if (!recentered) {
+        // A gate block that won't break is no footing problem: no walk for it.
+        if (!recentered && !gateOpen) {
           recentered = true;
           phase = "walk";
           moveAt = tick;

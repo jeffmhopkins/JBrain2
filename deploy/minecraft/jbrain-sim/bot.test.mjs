@@ -1818,7 +1818,7 @@ test("home_wall rings the bed with cobblestone round its inside, then shuts and 
   bot.inventory.setItem(6, new ItemStack("minecraft:cobblestone", 64));
   send({ op: "home_wall", id: "w" });
   // One block the game won't take from where the bot first stops (trial 13: the chest's edge)
-  // goes in once it walks back to its spot's center.
+  // goes in on a second try, from its spot's center.
   const realUse = bot.useItemInSlotOnBlock.bind(bot);
   let refused = 0;
   bot.useItemInSlotOnBlock = (slot, loc, face) => {

@@ -872,6 +872,7 @@ export const WALL_STAND_REACH = 2.5;
 // no place for one.
 const WALL_SOLID = /(stone|cobble|deepslate|dirt|grass_block|podzol|mycelium|mud|clay|sand|gravel|_log$|_wood$|planks|leaves|tuff|granite|diorite|andesite|bricks?$|_ore$|terracotta|concrete|chest|furnace|crafting_table|bookshelf|glass$|calcite|basalt|blackstone|obsidian)/;
 const NOT_WALL = /slab|stairs|_wall$|fence|door|button|pressure|sign|carpet|torch|rail|banner|pane|bed$|pointed/;
+const TREE = /leaves|_log$|_wood$/;
 const wallSolid = (id) => WALL_SOLID.test(bare(id)) && !NOT_WALL.test(bare(id));
 // The home's own blocks it opens: never part of a wall, which would bury or block them.
 const STATIONS = /^(chest|trapped_chest|barrel|(lit_)?furnace|crafting_table|(.*_)?bed)$/;
@@ -922,13 +923,14 @@ export const wallPlan = (bed, idAt, gate) => {
     return y;
   };
   // The ground beside it outside, counted high: the highest full block, over a cave or not.
-  // Over the floor a block counts only on a full block under it: a canopy over open air is
-  // no bank (trial 13's home sits under an oak, leaves from two up over air).
+  // A tree's leaves and trunk over the floor are no bank (trial 13's home sits under an oak),
+  // and three up counts only on ground two up: a stray block up there is no bank either.
   const outsideTop = (x, z) => {
     let top = by - 3;
     for (let y = by - 2; y <= by + 3; y++) {
-      if (!wallSolid(idAt(loc(x, y, z)))) continue;
-      if (y < by || top === y - 1) top = y;
+      const id = idAt(loc(x, y, z));
+      if (!wallSolid(id) || (y >= by && TREE.test(bare(id))) || (y === by + 3 && top !== by + 2)) continue;
+      top = y;
     }
     return top;
   };
