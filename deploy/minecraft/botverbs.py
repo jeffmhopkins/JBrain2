@@ -144,7 +144,7 @@ ATTACKABLE = frozenset(
         "piglin_brute",
     }
 )
-REFLEXES = ("eat", "flee", "defend", "retreat")
+REFLEXES = ("eat", "flee", "defend", "retreat", "strike")
 
 
 def _num(v: Any, what: str) -> float:

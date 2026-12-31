@@ -2034,14 +2034,17 @@ const strikeTask = (b, target, tick) => {
       const up = valid && !dead;
       const d = up ? R.dist(b.location, target.location) : 0;
       // Gone without a death after a hit: blown up, which ends it as well.
-      if (!valid && !s.died && s.hits) return ["done", { outcome: "it blew up", mob: "creeper", hits: s.hits }];
+      if (!valid && !s.died) return ["done", { outcome: "it blew up", mob: "creeper", hits: s.hits }];
       const end = R.fightStep({ alive: up, dead, d, health: healthOf(b), elapsed: tick - s.start });
       if (end) return [end.status, { outcome: end.outcome, mob: "creeper", hits: s.hits }];
+      // Hurt past what a blast leaves it alive at: the reflex flees from here on.
+      if (healthOf(b) < R.STRIKE_HEALTH) return ["failed", { outcome: "health low", mob: "creeper", hits: s.hits }];
       if (s.out) {
         const r = s.out(b, tick);
         if (d < R.STRIKE_OFF && r === null && tick - s.since < R.STRIKE_OFF_TICKS) return null;
         b.stopMoving?.();
         s.out = null;
+        s.nav = -Infinity;
       }
       if (d > R.ATTACK_REACH) {
         if (tick - s.nav >= R.RENAV_TICKS) {
@@ -2215,6 +2218,9 @@ const finish = (b, status, fields) => {
   task = undefined;
   if (t.id) reply(t.id, status, { ...fields, obs: observe(b) });
   else reply(null, "reflex", { reflex: t.kind, result: status, ...fields });
+  // A creeper it couldn't finish (out of reach, a ledge, a wall): fled next, not struck
+  // again and again while the routine waits on it.
+  if (!t.id && t.kind === "strike" && status !== "done") reflexQuietUntil.strike = system.currentTick + R.REFLEX_QUIET_TICKS;
 };
 
 const interrupt = (b, why, extra = {}) => {
