@@ -635,10 +635,19 @@ test("no home and no bed: shears from iron, wool shorn, planks, then a bed at a 
   assert.equal(s.verb, "shear");
   r.learn(s, { status: "failed", why: "no sheep the bot may shear within 16 blocks" }, st);
   assert.deepEqual([st.shear_tries, st.fails], [1, 0]);
-  // None near: a minute's wait for wool to grow back, then the next try.
-  assert.equal(r.decide(lost({ shears: 1 }, { time: { tick: 2000 } }), st).verb, "wait");
-  assert.equal(r.decide(lost({ shears: 1 }, { time: { tick: 2000 + r.SHEAR_WAIT - 1 } }), st).verb, "wait");
-  assert.equal(r.decide(lost({ shears: 1 }, { time: { tick: 2000 + r.SHEAR_WAIT } }), st).verb, "shear");
+  // No sheep in sight at all: out 32 to look, a new way each time.
+  let roam = r.decide(lost({ shears: 1 }), st);
+  assert.deepEqual([roam.verb, roam.args, roam.roam], ["go_to", { x: 101.5 + r.SHEEP_ROAM, z: 201.5 }, true]);
+  assert.equal(r.decide(lost({ shears: 1 }), st).verb, "shear");
+  r.learn(s, { status: "failed", why: "no sheep the bot may shear within 16 blocks" }, st);
+  roam = r.decide(lost({ shears: 1 }), st);
+  assert.deepEqual(roam.args, { x: 101.5, z: 201.5 + r.SHEEP_ROAM });
+  r.learn(s, { status: "failed", why: "no sheep the bot may shear within 16 blocks" }, st);
+  // Shorn sheep in sight: a minute's wait for wool to grow back, then the next try.
+  const sheep = { mobs: [{ type: "sheep", d: 3, hostile: false }] };
+  assert.equal(r.decide(lost({ shears: 1 }, { ...sheep, time: { tick: 2000 } }), st).verb, "wait");
+  assert.equal(r.decide(lost({ shears: 1 }, { ...sheep, time: { tick: 2000 + r.SHEAR_WAIT - 1 } }), st).verb, "wait");
+  assert.equal(r.decide(lost({ shears: 1 }, { ...sheep, time: { tick: 2000 + r.SHEAR_WAIT } }), st).verb, "shear");
   st.shear_tries = 8;
   assert.match(r.decide(lost({ shears: 1 }), st).why, /give it a bed.*no wool after 8 shears: no sheep/);
   s = r.decide(lost({ white_wool: 2, black_wool: 1, oak_log: 1 }), st);
