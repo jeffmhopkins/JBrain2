@@ -513,7 +513,10 @@ export const bedMakeStep = (obs, st) => {
     const planks = WOODS.reduce((n, w) => n + (inv[`${w}_planks`] ?? 0), 0);
     if (planks < 3) {
       const log = WOODS.find((w) => (inv[`${w}_log`] ?? 0) > 0);
-      return log ? step("craft", { item: `${log}_planks`, count: 4 }, tag) : null;
+      if (log) return step("craft", { item: `${log}_planks`, count: 4 }, tag);
+      // A log from the trees near, each kind looked for once a day, as a pickaxe's is.
+      const look = WOODS.find((w) => !st.wood_tried.includes(w));
+      return look ? step("collect", { block: `${look}_log`, count: 2 }, { ...tag, wood: true }) : null;
     }
     const table = obs.blocks?.crafting_table;
     if (!table) return null;

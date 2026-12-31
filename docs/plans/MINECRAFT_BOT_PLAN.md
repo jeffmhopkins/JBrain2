@@ -940,7 +940,7 @@ sleep in a bed at all.
     mobs killed it twice by day and a creeper took the bed within ten minutes.
   - **A bed made when its home is lost:** with no home and no bed, the routine makes one:
     shears from two iron ingots, wool shorn from sheep (four tries a run), planks from a
-    log, then a bed at a crafting table in sight, which it then settles with as before.
+    log (cut from the trees near if it has none), then a bed at a crafting table in sight, which it then settles with as before.
     Creepers blew up its bed in trials 17 to 22 (2026-12-31), and each run stopped there.
   - **A creeper fought with a sword:** with a sword in the pack and health 14 or more, a
     creeper within 4 sets off a `strike` reflex in place of the flee: hit it, back off
