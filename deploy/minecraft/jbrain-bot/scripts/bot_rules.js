@@ -862,7 +862,7 @@ export const holePlan = (start, idAt) => {
 
 // The home's wall (§B2b, after trial 10, 2026-12-31: three zombies at once at the bed by a
 // rainy day killed it in minutes). A ring of plain blocks WALL_RADIUS out from the bed,
-// two high over the bed's floor, with a gate on its south side that the bot closes behind
+// two over the ground outside it (up to four over the bed's floor), with a gate on its south side that the bot closes behind
 // it at dusk and opens in the morning.
 export const WALL_RADIUS = 3;
 export const WALL_BLOCK_TICKS = 40;
@@ -921,7 +921,9 @@ export const wallPlan = (bed, idAt, gate) => {
   // The ground beside it outside, counted high: the highest full block, over a cave or not.
   const outsideTop = (x, z) => {
     let top = by - 3;
-    for (let y = by - 2; y <= by + 3; y++) if (wallSolid(idAt(loc(x, y, z)))) top = y;
+    for (let y = by - 2; y <= by + 2; y++) if (wallSolid(idAt(loc(x, y, z)))) top = y;
+    // Three up counts only on solid ground under it: a leaf or a branch up there is no bank.
+    if (top === by + 2 && wallSolid(idAt(loc(x, by + 3, z)))) top = by + 3;
     return top;
   };
   // How high a ring column stands: two over the highest ground beside it outside, and

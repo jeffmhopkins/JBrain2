@@ -863,10 +863,12 @@ test("the wall stands two over the ground outside it, fills a dip, and leaves a 
   const boxed = (l) => (Math.max(Math.abs(l.x), Math.abs(l.z)) === 2 && l.y >= 64 && l.y <= 66 && (l.x === 0 || l.z === 0) ? "minecraft:oak_log" : idAt(l));
   assert.match(r.wallPlan([0, 64, 0], boxed).refuse, /no side/);
   assert.match(refuse("3,64,2", "minecraft:chest"), /its chest/);
-  // A bank outside (ground three up) is refused; a leaf or a ledge over air is no ground,
+  // A bank outside four up is refused, three up stands a taller column; a leaf at three up
+  // over open air is no bank; a leaf or a ledge over air is no ground,
   // and the gap under one is filled.
   assert.equal(r.wallPlan([0, 64, 0], (l) => (l.x === 4 && l.z === 2 && l.y <= 67 ? "minecraft:stone" : idAt(l))).lasting, true);
   assert.equal(r.wallPlan([0, 64, 0], (l) => (l.x === 4 && l.z === 2 && l.y <= 66 ? "minecraft:stone" : idAt(l))).fill.filter((f) => f.at.x === 3 && f.at.z === 2).length, 5);
+  assert.equal(r.wallPlan([0, 64, 0], (l) => (`${l.x},${l.y},${l.z}` === "4,67,1" ? "minecraft:oak_leaves" : idAt(l))).refuse, undefined);
   const leaf = r.wallPlan([0, 64, 0], (l) => (`${l.x},${l.y},${l.z}` === "3,66,1" ? "minecraft:oak_leaves" : idAt(l)));
   assert.deepEqual(leaf.fill.filter((f) => f.at.x === 3 && f.at.z === 1).map((f) => f.at.y), [64, 65]);
   // A bank over a cave counts as ground beside; a cave under the floor block is no drop.
