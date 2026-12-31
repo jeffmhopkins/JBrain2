@@ -6,7 +6,9 @@ import assert from "node:assert/strict";
 import * as r from "../jbrain-bot/scripts/routine.js";
 
 // Lit: its torches have their own tests.
-const HOME = { bed: [100, 64, 200], chests: 1, torches: 2 };
+// Lit round too: the ring outside the wall.
+const RING = [[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]].map(([i, j]) => [100 + 8 * i, 200 + 8 * j]);
+const HOME = { bed: [100, 64, 200], chests: 1, torches: 2, lit: RING };
 const DAY = { tick: 1000 };
 const DUSK = { tick: 11500 };
 const NIGHT = { tick: 15000 };
@@ -432,6 +434,28 @@ test("the routine's foods are the pack's", async () => {
   assert.deepEqual([...r.FOOD_IDS].sort(), Object.keys(R.FOOD).sort());
 });
 
+test("the torch ring is the pack's, and lit once the inner corners are", async () => {
+  const R = await import("../jbrain-bot/scripts/bot_rules.js");
+  assert.equal(r.TORCH_RING, R.TORCH_RING);
+  const st = state();
+  const inner = { bed: [100, 64, 200], chests: 1, torches: 2, lit: [[102, 202], [98, 198]] };
+  let s = r.decide(obs({ home: inner, inv: { stone_pickaxe: 1, torch: 4 } }), st);
+  assert.deepEqual([s.verb, s.args, s.torch], ["go_to", { x: 108.5, y: 64, z: 200.5 }, true]);
+  s = r.decide(obs({ home: inner, inv: { stone_pickaxe: 1, torch: 4 }, pos: { x: 106.5, y: 64, z: 200.5 } }), st);
+  assert.deepEqual([s.verb, s.args.at], ["place", { x: 108, y: 64, z: 200 }]);
+  // Two steps up or down on the ring, as its ground falls away from the bed.
+  for (const y of [64, 65, 63, 66]) r.learn(r.step("place", {}, { torch: true, corner: `108,${y},200` }), { status: "failed", why: "nothing solid under that spot" }, st);
+  s = r.decide(obs({ home: inner, inv: { stone_pickaxe: 1, torch: 4 }, pos: { x: 106.5, y: 64, z: 200.5 } }), st);
+  assert.deepEqual(s.args.at, { x: 108, y: 62, z: 200 });
+  // One inner corner lit and the rest refusing every height: the ring all the same.
+  const one = { ...inner, torches: 1, lit: [[102, 202]] };
+  const st2 = state();
+  for (const [x, z] of [[98, 198], [102, 198], [98, 202]]) {
+    for (const y of [64, 65, 63]) st2.torch_tried.push(`${x},${y},${z}`);
+  }
+  assert.deepEqual(r.decide(obs({ home: one, inv: { stone_pickaxe: 1, torch: 4 } }), st2).args, { x: 108.5, y: 64, z: 200.5 });
+});
+
 test("a rest is timed across dawn, and one dusk cut short leaves the next day's whole", () => {
   // Out of a hole at MORNING, hurt: the wrap to tick 0 is no time at all.
   const st = state();
@@ -507,10 +531,15 @@ test("torches wait for what they lack, give up on a failure till tomorrow, and a
     r.learn(r.step(verb, {}, { torch: true }), { status: "failed", why: "stuck" }, f);
     assert.deepEqual([verb, f.torch_done, f.fails], [verb, true, 1]);
   }
-  // Every height of every corner refused: done for today.
+  // Every height of every corner refused: on to the ring, and every height of that refused
+  // too, done for today.
   const pl = state();
   for (const x of [98, 102]) for (const z of [198, 202]) for (const y of [63, 64, 65]) {
     r.learn(r.step("place", {}, { torch: true, corner: `${x},${y},${z}` }), { status: "failed", why: "that spot isn't empty" }, pl);
+  }
+  assert.equal(r.decide(obs({ home: DARK, inv: { stone_pickaxe: 1, torch: 4 } }), pl).torch, true);
+  for (const [i, j] of [[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
+    for (const dy of [0, 1, -1, 2, -2]) pl.torch_tried.push(`${100 + 8 * i},${64 + dy},${200 + 8 * j}`);
   }
   assert.notEqual(r.decide(obs({ home: DARK, inv: { stone_pickaxe: 1, torch: 4 } }), pl).torch, true);
   assert.equal(pl.torch_done, true);

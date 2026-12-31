@@ -20,6 +20,8 @@ export const HOME_NEAR = 3;
 export const CAMP_FAR = 32;
 // The home's wall stands this far out from the bed (bot_rules WALL_RADIUS).
 const WALL_RADIUS = 3;
+// The ring of torches outside the wall (bot_rules TORCH_RING).
+export const TORCH_RING = 8;
 // Within this of its chest on every axis, the pack can open it (its reach is 4, and a walk
 // ends within 2 of the spot asked for, so the chest is the walk's target).
 export const CHEST_NEAR = 3;
@@ -303,22 +305,37 @@ const toBlock = (at, pos, tag = { armor: true }) => {
 export const torchStep = (obs, st) => {
   const home = obs.home ?? {};
   const bed = home.bed;
-  if (st.torch_done || !Array.isArray(bed) || (home.torches ?? 0) >= HOME_TORCHES) return null;
+  if (st.torch_done || !Array.isArray(bed)) return null;
+  // The inner corners first (two of them); then a ring outside the wall, TORCH_RING out.
+  // An inner corner every height of which refused one today is passed by for the ring.
+  const ri = WALL_RADIUS - 1;
+  const lit = new Set((Array.isArray(home.lit) ? home.lit : []).map((c) => String(c)));
+  const innerOpen = [[ri, ri], [-ri, -ri], [ri, -ri], [-ri, ri]].some(
+    ([dx, dz]) =>
+      !lit.has(`${bed[0] + dx},${bed[2] + dz}`) &&
+      [0, 1, -1].some((dy) => !st.torch_tried.includes(`${bed[0] + dx},${bed[1] + dy},${bed[2] + dz}`)),
+  );
+  const inner = (home.torches ?? 0) < HOME_TORCHES && innerOpen;
+  const r = inner ? WALL_RADIUS - 1 : TORCH_RING;
+  const spots = inner
+    ? [[r, r], [-r, -r], [r, -r], [-r, r]]
+    : [[r, 0], [0, r], [-r, 0], [0, -r], [r, r], [-r, -r], [r, -r], [-r, r]];
+  const heights = inner ? [0, 1, -1] : [0, 1, -1, 2, -2];
+  const dark = spots.filter(([dx, dz]) => !lit.has(`${bed[0] + dx},${bed[2] + dz}`));
+  if (!dark.length) return null;
   const inv = obs.inv ?? {};
   const pos = obs.pos ?? {};
   const tag = { torch: true };
   if (inv.torch) {
     if (pos.x === undefined) return null;
-    const r = WALL_RADIUS - 1;
     const feet = `${Math.floor(pos.x)},${Math.floor(pos.z)}`;
-    const lit = new Set((Array.isArray(home.lit) ? home.lit : []).map((c) => String(c)));
-    // Each inner corner's column, at the bed's height and then a step up or down (a home
-    // on a slope, as the wall's stands allow): its first height not yet tried today. Never
-    // the column the bot stands in, which the pack refuses.
-    const columns = [[r, r], [-r, -r], [r, -r], [-r, r]]
+    // Each spot's column, at the bed's height and then a step up or down (a home on a
+    // slope): its first height not yet tried today. Never the column the bot stands in,
+    // which the pack refuses.
+    const columns = dark
       .map(([dx, dz]) => [bed[0] + dx, bed[2] + dz])
-      .filter(([x, z]) => !st.torch_lit.includes(`${x},${z}`) && `${x},${z}` !== feet && !lit.has(`${x},${z}`))
-      .map(([x, z]) => [x, [0, 1, -1].map((dy) => bed[1] + dy).find((y) => !st.torch_tried.includes(`${x},${y},${z}`)), z])
+      .filter(([x, z]) => !st.torch_lit.includes(`${x},${z}`) && `${x},${z}` !== feet)
+      .map(([x, z]) => [x, heights.map((dy) => bed[1] + dy).find((y) => !st.torch_tried.includes(`${x},${y},${z}`)), z])
       .filter(([, y]) => y !== undefined);
     if (!columns.length) {
       st.torch_done = true;
