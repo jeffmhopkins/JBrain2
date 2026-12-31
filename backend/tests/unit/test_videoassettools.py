@@ -222,12 +222,38 @@ def _analysis(duration: float = 120.0, bpm: float = 96.0, confidence: float = 0.
 
 @dataclass
 class _NarratorStore:
-    """The one setting narration reads off the store itself; the rest is owner_voice's."""
+    """The settings narration reads off the store itself (the narrator and each voice's sound);
+    the rest is owner_voice's. Read-aloud reads in Heart with a sound of its own."""
 
     narrator: str = ""
+    values: dict[str, Any] = field(default_factory=dict)
 
     async def video_narrator_voice(self, _ctx: object) -> str:
         return self.narrator
+
+    async def get(self, _ctx: object, key: str, default: Any = None) -> Any:
+        return self.values.get(key, default)
+
+    async def upsert(self, _ctx: object, key: str, value: Any) -> None:
+        self.values[key] = value
+
+    async def brain_answer_voice(self, _ctx: object) -> str:
+        return "kokoro-af_heart"
+
+    async def brain_read_aloud_engine(self, _ctx: object) -> str:
+        return "piper"
+
+    async def brain_answer_speed(self, _ctx: object) -> float:
+        return 1.3
+
+    async def brain_answer_pitch(self, _ctx: object) -> float:
+        return -2.0
+
+    async def brain_answer_chorus(self, _ctx: object) -> bool:
+        return True
+
+    async def brain_answer_robot(self, _ctx: object) -> bool:
+        return False
 
 
 @dataclass
@@ -768,8 +794,14 @@ async def test_a_narrator_of_its_own_speaks_a_video_apart_from_read_aloud(env: _
     env.store.narrator = "qwen3-ryan"
     await env.call(narration=["Our story."])
     assert {p["voice"] for p in env.spoken} == {"qwen3-ryan"}
-    # Read-aloud's speed and effects were set for its own voice, not the narrator's.
-    assert all("pitch" not in p for p in env.spoken)
+    # Read-aloud's sound is its own voice's, not the narrator's.
+    assert all("pitch" not in p and "chorus" not in p for p in env.spoken)
+    # The narrator speaks with its own voice's sound, on either chip.
+    env.store.values["voice_sounds"] = {"qwen3-ryan": {"pitch": 3.0, "robot": True}}
+    env.store.narrator = "qwen3-npu-ryan"
+    await env.call(narration=["Chapter two."])
+    assert env.spoken[-1]["pitch"] == "3.0" and env.spoken[-1]["robot"] == "1"
+    assert "chorus" not in env.spoken[-1]
     # A puppet's own voice still wins.
     await env.call(narration=["Ahoy."], voice_of="tom")
     assert env.spoken[-1]["voice"] != "qwen3-ryan"

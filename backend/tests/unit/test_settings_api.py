@@ -71,6 +71,7 @@ def test_get_settings_defaults(
         "llm_compact_suggest_tokens": None,
         "llm_compact_force_tokens": None,
         "pronunciation_lexicon": {},
+        "voice_sounds": {},
     }
 
 
@@ -116,6 +117,7 @@ def test_put_settings_round_trips_the_timezone(
         "llm_compact_suggest_tokens": None,
         "llm_compact_force_tokens": None,
         "pronunciation_lexicon": {},
+        "voice_sounds": {},
     }
     assert store.values["owner_timezone"] == "America/New_York"
 
@@ -361,6 +363,7 @@ def test_put_settings_with_empty_patch_changes_nothing(
         "llm_compact_suggest_tokens": None,
         "llm_compact_force_tokens": None,
         "pronunciation_lexicon": {},
+        "voice_sounds": {},
     }
 
 
@@ -514,3 +517,83 @@ def test_new_chats_are_archived_after_90_days_until_the_owner_sets_a_default(
     store.values["chat_retention_default"] = {"days": "30", "action": "shred"}
     got = c.get("/api/settings").json()
     assert (got["chat_retention_days"], got["chat_retention_action"]) == (None, "archive")
+
+
+def test_each_voice_keeps_its_own_sound_and_the_reading_voice_drives_read_aloud(
+    client: tuple[TestClient, FakeSettingsStore],
+) -> None:
+    c, store = client
+    pushes: list[tuple[str, float | bool]] = []
+    c.app.state.brain_value_emit = lambda kind, value: pushes.append((kind, value))  # type: ignore[attr-defined]
+    # A box that set one global sound before voices had their own: it is the reading voice's.
+    store.values["brain_answer_voice"] = "kokoro-bm_lewis"
+    store.values["brain_answer_speed"] = 1.15
+    store.values["brain_answer_pitch"] = -2.0
+    got = c.get("/api/settings").json()
+    assert got["voice_sounds"] == {
+        "kokoro-bm_lewis": {"speed": 1.15, "pitch": -2.0, "chorus": False, "robot": False}
+    }
+
+    # Tuning another voice leaves read-aloud alone.
+    body = c.put(
+        "/api/settings",
+        json={"voice_sounds": {"qwen3-npu-ryan": {"pitch": 3.0, "robot": True}}},
+    ).json()
+    assert body["voice_sounds"]["qwen3-ryan"] == {
+        "speed": 1.0,
+        "pitch": 3.0,
+        "chorus": False,
+        "robot": True,
+    }
+    assert body["brain_answer_pitch"] == -2.0
+    assert pushes == []
+
+    # Switching to it brings its sound to read-aloud and the wall; Lewis keeps his.
+    body = c.put("/api/settings", json={"brain_answer_voice": "qwen3-ryan"}).json()
+    assert (body["brain_answer_speed"], body["brain_answer_pitch"]) == (1.0, 3.0)
+    assert body["brain_answer_robot"] is True
+    assert body["voice_sounds"]["kokoro-bm_lewis"]["speed"] == 1.15
+    assert pushes == [("answer_speed", 1.0), ("answer_pitch", 3.0), ("answer_robot", True)]
+
+    # Server settings' sliders tune the reading voice.
+    c.put("/api/settings", json={"brain_answer_chorus": True})
+    assert c.get("/api/settings").json()["voice_sounds"]["qwen3-ryan"]["chorus"] is True
+
+    # A reset of the reading voice puts read-aloud back to the default sound.
+    pushes.clear()
+    body = c.put("/api/settings", json={"voice_sounds": {"qwen3-ryan": None}}).json()
+    assert "qwen3-ryan" not in body["voice_sounds"]
+    assert body["brain_answer_pitch"] == 0.0 and body["brain_answer_robot"] is False
+    assert ("answer_pitch", 0.0) in pushes
+
+    # Back to Lewis: his sound returns.
+    body = c.put("/api/settings", json={"brain_answer_voice": "kokoro-bm_lewis"}).json()
+    assert body["brain_answer_speed"] == 1.15
+
+
+def test_the_phone_voice_has_a_sound_of_its_own(
+    client: tuple[TestClient, FakeSettingsStore],
+) -> None:
+    c, _ = client
+    c.put("/api/settings", json={"voice_sounds": {"native": {"speed": 1.4}}})
+    assert c.get("/api/settings").json()["brain_answer_speed"] == 1.0
+    body = c.put("/api/settings", json={"brain_read_aloud_engine": "native"}).json()
+    assert body["brain_answer_speed"] == 1.4
+    body = c.put("/api/settings", json={"brain_read_aloud_engine": "piper"}).json()
+    assert body["brain_answer_speed"] == 1.0
+
+
+def test_a_voice_sound_is_bounded_and_keyed_by_a_voice_id(
+    client: tuple[TestClient, FakeSettingsStore],
+) -> None:
+    c, store = client
+    bad = [
+        {"voice_sounds": {"kokoro-af_heart": {"speed": 3.0}}},
+        {"voice_sounds": {"kokoro-af_heart": {"pitch": -13}}},
+        {"voice_sounds": {"kokoro-af_heart": {"echo": True}}},
+        {"voice_sounds": {"../etc": {"pitch": 1}}},
+        {"voice_sounds": {"": {"pitch": 1}}},
+    ]
+    for patch in bad:
+        assert c.put("/api/settings", json=patch).status_code == 422, patch
+    assert "voice_sounds" not in store.values

@@ -1,6 +1,6 @@
 # GUI mock — Voice launcher card
 
-> **Status:** Living · **Last verified:** 2026-12-31 — the owner picked A (2026-12-31); it is the reference for `frontend/src/screens/VoiceScreen.tsx` and DESIGN.md "Voice". B and C stay as the rivals.
+> **Status:** Living · **Last verified:** 2026-12-31 — the owner picked A (2026-12-31) and built it; it was then replaced by the studio of `../voice-unified/` (owner's pick C, 2026-12-31), which is now the reference for `frontend/src/screens/VoiceScreen.tsx`. These stay as history.
 
 Three clickable options for moving voice out of Settings into its own **Voice** tile in the
 card launcher (`docs/reference/DESIGN.md` "Navigation: the card launcher"), with a friendlier

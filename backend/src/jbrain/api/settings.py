@@ -49,6 +49,16 @@ from jbrain.settings_store import (
     is_valid_timezone,
 )
 from jbrain.video import puppets
+from jbrain.voice_sounds import (
+    NATIVE_KEY,
+    VoiceSound,
+    current_key,
+    live_sound,
+    sound_key,
+    valid_voice_key,
+    voice_sounds,
+)
+from jbrain.voice_sounds import save as save_voice_sounds
 
 # Owner-only at the router, so a route added here cannot admit a member, share or intake
 # cookie by being written against bare PrincipalDep (tests/unit/test_route_auth_matrix.py).
@@ -72,6 +82,17 @@ def _compact_level(tokens: int) -> int:
 
 
 CompactLevel = Annotated[int, AfterValidator(_compact_level)]
+
+
+class VoiceSoundIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    speed: Annotated[float, Field(ge=BRAIN_ANSWER_SPEED_MIN, le=BRAIN_ANSWER_SPEED_MAX)] = 1.0
+    pitch: Annotated[float, Field(ge=-BRAIN_ANSWER_PITCH_MAX_ST, le=BRAIN_ANSWER_PITCH_MAX_ST)] = (
+        0.0
+    )
+    chorus: bool = False
+    robot: bool = False
 
 
 class SettingsOut(BaseModel):
@@ -121,6 +142,9 @@ class SettingsOut(BaseModel):
     # The owner's read-aloud respelling map {word: "say it like"} — applied as a whole-word text
     # substitution before a clip is rendered (jbrain.api.brain). Empty by default.
     pronunciation_lexicon: dict[str, str] = {}
+    # Each voice's own sound by voice id ("native" for the phone's voice); a voice not listed
+    # speaks with the default sound. The voice reading to you matches brain_answer_* above.
+    voice_sounds: dict[str, VoiceSoundIn] = {}
 
 
 # A callsign is letters, digits and an optional -SSID, upper-cased because that is how it
@@ -178,6 +202,9 @@ class SettingsPatch(BaseModel):
     # The full respelling map to store (replace semantics). The store sanitizes/bounds it; the
     # Field caps the raw payload so a client can't post an unbounded body.
     pronunciation_lexicon: Annotated[dict[str, str], Field(max_length=200)] | None = None
+    # Voices whose sound changes, merged into the stored map: a sound sets it, null resets that
+    # voice to the default sound. Keyed by voice id, "native" for the phone's own voice.
+    voice_sounds: Annotated[dict[str, VoiceSoundIn | None], Field(max_length=50)] | None = None
 
 
 async def _read(ctx, store: SqlSettingsStore) -> SettingsOut:
@@ -204,6 +231,9 @@ async def _read(ctx, store: SqlSettingsStore) -> SettingsOut:
         llm_compact_suggest_tokens=compact.suggest,
         llm_compact_force_tokens=compact.force,
         pronunciation_lexicon=await store.pronunciation_lexicon(ctx),
+        voice_sounds={
+            k: VoiceSoundIn(**v.as_json()) for k, v in (await voice_sounds(store, ctx)).items()
+        },
     )
 
 
@@ -222,6 +252,8 @@ async def apply_read_aloud(
 ) -> None:
     """Store the read-aloud fields `body` names and push the wall's live copies. Shared with
     the debug voice controls (`debug_tts`), so a voice switched there behaves as Settings'."""
+    # Read ahead of the voice change: the voice that stops reading keeps the sound it had.
+    before = await voice_sounds(store, ctx)
     if body.brain_read_aloud is not None:
         # The retired global switch, stored for an older client and nothing else: the wall's
         # flag is each chat's own now (migration 0441), so this never pushes it over theirs.
@@ -242,25 +274,56 @@ async def apply_read_aloud(
         await store.upsert(ctx, VIDEO_NARRATOR_VOICE_KEY, narrator)
     if body.brain_read_aloud_engine is not None:
         await store.upsert(ctx, BRAIN_READ_ALOUD_ENGINE_KEY, body.brain_read_aloud_engine)
-    # Voice effects: store, then push to the wall (best-effort) so the on-box
-    # display reads at the chosen speed/pitch/chorus live, without waiting for a redeploy.
+    await _apply_sounds(ctx, body, request, store, before)
+
+
+async def _apply_sounds(
+    ctx: SessionContext,
+    body: SettingsPatch,
+    request: Request,
+    store: SqlSettingsStore,
+    before: dict[str, VoiceSound],
+) -> None:
+    """Change voices' sounds, then make the live brain_answer_* keys the sound of whichever voice
+    reads to you now, pushing each change to the wall so it reads with it at once. `before` is
+    every voice's sound as it was ahead of this patch, the old reading voice's included."""
+    sounds = dict(before)
+    key = await current_key(store, ctx)
+    legacy = {
+        "speed": body.brain_answer_speed,
+        "pitch": body.brain_answer_pitch,
+        "chorus": body.brain_answer_chorus,
+        "robot": body.brain_answer_robot,
+    }
+    given = {k: v for k, v in legacy.items() if v is not None}
+    if given:
+        # An older client, or Server settings, tunes "read-aloud": that is the reading voice.
+        sounds[key] = VoiceSound(**{**sounds.get(key, VoiceSound()).as_json(), **given})
+    for raw, sound in (body.voice_sounds or {}).items():
+        voice = raw.strip()
+        if voice != NATIVE_KEY and not valid_voice_key(voice):
+            raise HTTPException(status_code=422, detail="not a voice")
+        if sound is None:
+            sounds.pop(sound_key(voice), None)
+        else:
+            sounds[sound_key(voice)] = VoiceSound(**sound.model_dump())
+    if sounds != before or given:
+        await save_voice_sounds(store, ctx, sounds)
+    was = await live_sound(store, ctx)
+    now = sounds.get(key, VoiceSound())
     value_emit = getattr(request.app.state, "brain_value_emit", None)
-    if body.brain_answer_speed is not None:
-        await store.upsert(ctx, BRAIN_ANSWER_SPEED_KEY, body.brain_answer_speed)
+    for name, setting, emit in (
+        ("speed", BRAIN_ANSWER_SPEED_KEY, "answer_speed"),
+        ("pitch", BRAIN_ANSWER_PITCH_KEY, "answer_pitch"),
+        ("chorus", BRAIN_ANSWER_CHORUS_KEY, "answer_chorus"),
+        ("robot", BRAIN_ANSWER_ROBOT_KEY, "answer_robot"),
+    ):
+        value = getattr(now, name)
+        if value == getattr(was, name) and name not in given:
+            continue
+        await store.upsert(ctx, setting, value)
         if value_emit is not None:
-            value_emit("answer_speed", body.brain_answer_speed)
-    if body.brain_answer_pitch is not None:
-        await store.upsert(ctx, BRAIN_ANSWER_PITCH_KEY, body.brain_answer_pitch)
-        if value_emit is not None:
-            value_emit("answer_pitch", body.brain_answer_pitch)
-    if body.brain_answer_chorus is not None:
-        await store.upsert(ctx, BRAIN_ANSWER_CHORUS_KEY, body.brain_answer_chorus)
-        if value_emit is not None:
-            value_emit("answer_chorus", body.brain_answer_chorus)
-    if body.brain_answer_robot is not None:
-        await store.upsert(ctx, BRAIN_ANSWER_ROBOT_KEY, body.brain_answer_robot)
-        if value_emit is not None:
-            value_emit("answer_robot", body.brain_answer_robot)
+            value_emit(emit, value)
 
 
 @router.put("/settings")

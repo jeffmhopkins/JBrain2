@@ -289,3 +289,347 @@
   max-width: 45%;
   min-height: 44px;
 }
+
+/* The studio (owner's pick 2026-12-31, /mnt/project-files/voice-unified/c-studio.html): the
+   deck, the voice pads, who speaks where. */
+.vo-intro {
+  margin: 0;
+  padding: 0 4px;
+  font-size: var(--fs-note);
+  color: var(--text-2);
+}
+.vo-aside {
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.vo-avatar.xs {
+  width: 34px;
+  height: 34px;
+  font-size: var(--fs-micro);
+}
+.vo-avatar.green {
+  background: var(--green-tint);
+  color: var(--ok-text);
+}
+.vo-avatar.amber {
+  background: var(--amber-tint);
+  color: var(--warn-text);
+}
+.vo-deck {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
+}
+.vo-deck .vo-big {
+  font-size: var(--fs-screen);
+}
+.vo-scope {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 44px;
+  padding: 0 4px;
+  background: var(--surface-2);
+  border-radius: var(--r-input);
+  overflow: hidden;
+}
+.vo-scope i {
+  flex: 1;
+  border-radius: 2px;
+  background: var(--text-3);
+  opacity: 0.45;
+  transform-origin: center;
+}
+.vo-scope.live i {
+  background: var(--accent);
+  opacity: 0.8;
+  animation: vo-scope 0.8s ease-in-out infinite alternate;
+}
+@keyframes vo-scope {
+  from {
+    transform: scaleY(0.35);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vo-scope.live i {
+    animation: none;
+  }
+}
+.vo-line {
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+.vo-knobs {
+  display: flex;
+  gap: 8px;
+}
+.vo-knob {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-2);
+  border-radius: var(--r-input);
+  padding: 8px 10px;
+}
+.vo-knob.wide {
+  flex: 1.4;
+}
+.vo-knob-k {
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  font-weight: 600;
+}
+.vo-knob-v {
+  font-size: var(--fs-body);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vo-btn {
+  min-height: 44px;
+  border-radius: var(--r-input);
+  border: 0;
+  padding: 0 14px;
+  background: var(--accent-tint);
+  color: var(--steel-text);
+  font: inherit;
+  font-weight: 600;
+  font-size: var(--fs-body);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.vo-btn.ghost {
+  background: transparent;
+  color: var(--text-2);
+  border: 1px solid var(--border);
+  font-size: var(--fs-secondary);
+}
+.vo-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.vo-btn.tune {
+  width: 100%;
+}
+.vo-divider {
+  height: 1px;
+  background: var(--border);
+  margin: 6px -16px;
+}
+.vo-shape {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.vo-shape-lab {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: var(--fs-body);
+  font-weight: 600;
+}
+.vo-note {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 4px 0 0;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+}
+.vo-note svg {
+  flex: none;
+  margin-top: 1px;
+}
+.vo-fxs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 8px;
+}
+.vo-fx,
+.vo-route {
+  min-height: 44px;
+  border: 0;
+  border-radius: var(--r-input);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-secondary);
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.vo-fx {
+  justify-content: center;
+}
+.vo-fx.on,
+.vo-route.on {
+  background: var(--accent-tint);
+  color: var(--steel-text);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.vo-shape-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.vo-routes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 6px;
+}
+.vo-route {
+  padding: 0 10px;
+  text-align: left;
+}
+.vo-route:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.vo-route-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px currentColor;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.vo-route.on .vo-route-dot {
+  background: var(--accent);
+  box-shadow: none;
+  color: var(--bg);
+}
+.vo-route-l {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vo-pads {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.vo-pad {
+  position: relative;
+  min-height: 108px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.vo-pad.sel {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.vo-pad.new {
+  border-style: dashed;
+  background: transparent;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: var(--steel-text);
+}
+.vo-pad.new.more {
+  color: var(--text-2);
+}
+.vo-pad-name {
+  font-size: var(--fs-secondary);
+  font-weight: 600;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vo-pad-meta {
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+}
+.vo-pad.new .vo-pad-meta {
+  color: var(--text-3);
+}
+.vo-dots {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: flex;
+  gap: 3px;
+}
+.vo-dots i,
+.vo-legend i {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.vo-legend {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 4px;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+.vo-make {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.vo-list {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.vo-lrow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 0 16px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.vo-lrow:last-child {
+  border-bottom: 0;
+}
+.vo-lrow svg {
+  color: var(--text-3);
+  flex: none;
+}
+.vo-lrow-t {
+  flex: 1;
+  font-size: var(--fs-body);
+}
+.vo-lrow-v {
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+  font-weight: 600;
+}
