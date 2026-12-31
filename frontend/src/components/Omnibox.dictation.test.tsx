@@ -11,7 +11,10 @@ const fake = {
   level: 0.5,
   writing: 0,
   error: "",
-  handlers: null as null | { onText: (t: string) => void; onLive?: (t: string) => void },
+  handlers: null as null | {
+    onText: (t: string) => void;
+    onLive?: (t: string) => boolean | undefined;
+  },
   start: vi.fn(),
   stop: vi.fn(),
   pause: vi.fn(),

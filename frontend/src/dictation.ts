@@ -12,6 +12,7 @@
  * text, "send" and "stop" included; the composer's buttons send, pause and resume.
  */
 
+import { splitsMark } from "./spoken";
 import { PANEL_RATE } from "./voiceMessage";
 
 export const RATE = PANEL_RATE;
@@ -437,7 +438,16 @@ export function typedOverLive(
  *  revises a word here and there ("gonna" to "going to"), so most of them in order is enough, and
  *  one heard too differently to line up loses as many words off its front as were kept. */
 export function afterKept(kept: string, landing: string): string {
-  return afterSent(kept, landing) ?? afterWords(landing, (kept.match(/\S+/g) ?? []).length);
+  const rest = afterSent(kept, landing) ?? afterWords(landing, (kept.match(/\S+/g) ?? []).length);
+  // Kept words that stopped inside a two-word mark ("... question" of "question mark"): its
+  // first word goes back with the rest, so the mark is still read as one.
+  const last =
+    landing
+      .slice(0, landing.length - rest.length)
+      .trim()
+      .split(/\s+/)
+      .at(-1) ?? "";
+  return rest !== "" && splitsMark(last, rest.split(/\s+/)[0] ?? "") ? `${last} ${rest}` : rest;
 }
 
 function afterWords(text: string, n: number): string {

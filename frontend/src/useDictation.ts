@@ -67,7 +67,7 @@ interface Handlers {
   onText: (text: string) => void;
   /** The words of the phrase being said, so far, to show until its own words land; "" to show
    *  none. Only from a box whose live engine is chosen, in a browser that can stream. */
-  onLive?: (text: string) => void;
+  onLive?: (text: string) => boolean | undefined;
 }
 
 interface Slot {
@@ -137,6 +137,8 @@ export function useDictation(handlers: Handlers): Dictation {
   const liveShower = useRef<LiveListening | null>(null);
   // Live words a backspace kept in the composer, with the phrase they were the words of.
   const kept = useRef<{ live: LiveListening; n: number; words: string } | null>(null);
+  // The phrase whose live words the composer last put up.
+  const shownLive = useRef<{ live: LiveListening; n: number | null } | null>(null);
 
   const setState = useCallback((s: DictationState) => {
     stateRef.current = s;
@@ -306,7 +308,9 @@ export function useDictation(handlers: Handlers): Dictation {
           ? new LiveListening((t) => {
               if (t) liveShower.current = live;
               else if (liveShower.current !== live) return;
-              hand.current.onLive?.(t);
+              // Which phrase the composer shows, for a backspace on it (`keepLive`): not one
+              // it passed over (paused, or a keyboard composing).
+              if (hand.current.onLive?.(t) && t && live) shownLive.current = { live, n: live.shownPhrase };
             })
           : null;
         const open = new Map<number, LiveStream>();
@@ -515,9 +519,8 @@ export function useDictation(handlers: Handlers): Dictation {
     settle,
     dismissError: () => setError(""),
     keepLive: (words) => {
-      const live = liveShower.current;
-      const n = live?.shownPhrase;
-      if (live && n !== null && n !== undefined) kept.current = { live, n, words };
+      const shown = shownLive.current;
+      if (shown && shown.n !== null) kept.current = { live: shown.live, n: shown.n, words };
     },
   };
 }

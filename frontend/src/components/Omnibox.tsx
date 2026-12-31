@@ -373,7 +373,8 @@ export function Omnibox({
     setPlaced(placed.text, placed.caret);
   }
 
-  function showLiveWords(words: string) {
+  // Whether the words went up, so a backspace on them is matched to their phrase.
+  function showLiveWords(words: string): boolean {
     const shown = liveShown.current;
     if (!words) {
       // The phrase's own words have landed (or it was dropped): live words may show again.
@@ -381,18 +382,19 @@ export function Omnibox({
       const intact = liveIntact();
       liveShown.current = null;
       if (intact) setPlaced(intact.base, intact.selStart, intact.selEnd);
-      return;
+      return false;
     }
-    if (livePaused.current || composing.current) return;
+    if (livePaused.current || composing.current) return false;
     if (shown && !liveIntact()) {
       liveShown.current = null;
       livePaused.current = true;
-      return;
+      return false;
     }
     const sel = shown ? { s: shown.selStart, e: shown.selEnd } : selection();
     const next = showLive(shown ? shown.base : textRef.current, sel.s, sel.e, words);
     liveShown.current = next;
     setPlaced(next.text, next.caret);
+    return true;
   }
 
   function typed(value: string, caret: number) {

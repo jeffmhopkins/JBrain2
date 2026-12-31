@@ -110,3 +110,11 @@ function ending(tokens: Token[], next: number, engineAfter: string): boolean {
   const word = (tokens[next] as Token).word;
   return isUpper(word[0]) && word !== "I" && !word.startsWith("I'");
 }
+
+/** [first] and [second] are the two words of one spoken mark ("question" and "mark"). */
+export function splitsMark(first: string, second: string): boolean {
+  const a = token(first);
+  if (a.after !== "") return false;
+  const b = token(second).bare;
+  return MARKS.some((m) => m.words.length === 2 && m.words[0] === a.bare && m.words[1] === b);
+}

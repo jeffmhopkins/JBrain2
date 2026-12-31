@@ -345,6 +345,16 @@ describe("a phrase's words after the live words a backspace kept", () => {
     expect(afterKept("buy si", "Buy six eggs.")).toBe("eggs.");
   });
 
+  it("keep a two-word mark whole when the kept words stopped inside it", () => {
+    expect(afterKept("is this working question", "Is this working question mark")).toBe(
+      "question mark",
+    );
+    expect(afterKept("call the plumber new", "Call the plumber new line tomorrow")).toBe(
+      "new line tomorrow",
+    );
+    expect(afterKept("it's a question", "It's a question, mark it.")).toBe("mark it.");
+  });
+
   it("lose as many words as were kept when the hearing differs too much", () => {
     expect(afterKept("plant hostas", "Paint hosts there.")).toBe("there.");
   });

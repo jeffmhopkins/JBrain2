@@ -133,7 +133,7 @@ afterEach(() => {
 
 async function listen() {
   const onText = vi.fn();
-  const hook = renderHook(() => useDictation({ onText }));
+  const hook = renderHook(() => useDictation({ onText, onLive: () => true }));
   expect(hook.result.current.supported).toBe(true);
   await act(async () => {
     hook.result.current.start();
@@ -208,6 +208,23 @@ describe("useDictation", () => {
     play("quiet", 1200);
     await settle();
     expect(onText.mock.calls).toEqual([["working?"]]);
+  });
+
+  it("keeps nothing for live words the composer passed over", async () => {
+    streaming = true;
+    streamAnswer = "Is this working";
+    const onText = vi.fn();
+    const hook = renderHook(() => useDictation({ onText, onLive: () => false }));
+    await act(async () => {
+      hook.result.current.start();
+      await Promise.resolve();
+    });
+    play("voice", 600);
+    liveShows[0]?.("Is this");
+    act(() => hook.result.current.keepLive("Is this"));
+    play("quiet", 1200);
+    await settle();
+    expect(onText.mock.calls).toEqual([["Is this working"]]);
   });
 
   it("writes command words down like any others", async () => {
