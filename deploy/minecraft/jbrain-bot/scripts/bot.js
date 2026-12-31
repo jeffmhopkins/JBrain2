@@ -193,6 +193,7 @@ const worn = (b) => {
 // How often it checks its pack for armor to put on: whatever brought a piece in (a
 // pickup, a craft, a withdraw, a respawn's kit), it is worn within a second.
 const WEAR_EVERY = 20;
+let wornAt = 0;
 
 /** Puts on the best armor it carries, the piece it had on going back into the pack. */
 const wearBest = (b) => {
@@ -2275,7 +2276,13 @@ const loop = () => {
     if (died) return;
     const tick = system.currentTick;
     followArea(b);
-    if (tick % WEAR_EVERY === 0) wearBest(b);
+    if (tick - leftAt >= LEFT_EVERY || tick < leftAt) sweepLeftovers();
+    // By elapsed ticks: the loop runs every LOOP_TICKS from whatever tick the pack loaded
+    // on, so a multiple of WEAR_EVERY might never come round after a reload.
+    if (tick - wornAt >= WEAR_EVERY || tick < wornAt) {
+      wornAt = tick;
+      wearBest(b);
+    }
     keepInventory(b);
     scanStep(b);
     reflexes(b, tick);
@@ -2308,20 +2315,69 @@ system.runTimeout(loop, R.LOOP_TICKS);
 
 // ---- the ops --------------------------------------------------------------------------
 
-const removeLeftover = () => {
-  const id = world.getDynamicProperty(BOT_ID);
-  if (typeof id !== "string") return undefined;
-  world.setDynamicProperty(BOT_ID, undefined);
-  const old = world.getEntity?.(id);
-  if (!old) return undefined;
+// Bodies a reload left that couldn't be found yet: an id read back from an unloaded chunk
+// is no entity, and forgotten, that body stood at the world's spawn for good (the box,
+// 2026-12-31). Kept as [id, tick] and tried again at each spawn and every LEFT_EVERY
+// ticks. Ids are handed out again after a server restart, so one kept from before it (the
+// tick it was kept at is past the restarted clock) is dropped, never taken away.
+const BOT_LEFT = "jb:bot:left";
+// The tick the recorded body spawned at, for telling this session's from a past one's.
+const BOT_ID_AT = "jb:bot:id:at";
+const LEFT_EVERY = 200;
+const LEFT_MAX = 4;
+let leftAt = 0;
+
+const readLeft = () => {
+  let left;
   try {
-    // A SimulatedPlayer handle has disconnect; a plain entity read back has remove.
+    left = JSON.parse(String(world.getDynamicProperty(BOT_LEFT) ?? "[]"));
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(left)) return [];
+  const now = system.currentTick;
+  return left.filter((e) => Array.isArray(e) && typeof e[0] === "string" && Number.isFinite(e[1]) && e[1] <= now);
+};
+
+const takeAway = (id) => {
+  // Never the body it has now, whatever the record says.
+  if (id === bot?.id || id === world.getDynamicProperty(BOT_ID)) return false;
+  try {
+    const old = world.getEntity?.(id);
+    if (!old || old.typeId !== "minecraft:player") return false;
+    // A SimulatedPlayer handle has disconnect; one read back has remove (a real player's
+    // throws).
     if (typeof old.disconnect === "function") old.disconnect();
     else old.remove();
   } catch {
-    return undefined;
+    return false;
   }
-  return id;
+  return true;
+};
+
+/** Takes away the bodies left behind that can be found now: the ids taken, oldest first. */
+const sweepLeftovers = () => {
+  leftAt = system.currentTick;
+  const left = readLeft();
+  const taken = left.filter(([id]) => takeAway(id)).map(([id]) => id);
+  const kept = left.filter(([id]) => !taken.includes(id));
+  world.setDynamicProperty(BOT_LEFT, kept.length ? JSON.stringify(kept) : undefined);
+  return taken;
+};
+
+const removeLeftover = () => {
+  const id = world.getDynamicProperty(BOT_ID);
+  const since = world.getDynamicProperty(BOT_ID_AT);
+  world.setDynamicProperty(BOT_ID, undefined);
+  world.setDynamicProperty(BOT_ID_AT, undefined);
+  // Kept only from this session: a body from before a restart is gone, and its id may be
+  // another's now.
+  if (typeof id === "string" && Number.isFinite(since) && since <= system.currentTick) {
+    const left = readLeft().filter(([l]) => l !== id);
+    world.setDynamicProperty(BOT_LEFT, JSON.stringify([...left, [id, system.currentTick]].slice(-LEFT_MAX)));
+  }
+  const taken = sweepLeftovers();
+  return taken.includes(id) ? id : taken[0];
 };
 
 /** Where the bot stands by its own newest bed (the home the routine keeps), or undefined. */
@@ -2519,6 +2575,7 @@ const ops = {
     }
     const spawn = bed ? setBedSpawn(bot, bed) : undefined;
     world.setDynamicProperty(BOT_ID, bot.id);
+    world.setDynamicProperty(BOT_ID_AT, system.currentTick);
     died = undefined;
     // The stable jbrain pack skips this body by its id (its welcome, Tricorder, death
     // and spawn-point hooks). Dynamic properties are per pack, so it can't read ours.
@@ -2543,6 +2600,7 @@ const ops = {
     if (b && !died) keepInventory(b);
     dropArea(b);
     world.setDynamicProperty(BOT_ID, undefined);
+    world.setDynamicProperty(BOT_ID_AT, undefined);
     bot = undefined;
     died = undefined;
     if (!b) return reply(q.id, "failed", { why: "no bot" });
