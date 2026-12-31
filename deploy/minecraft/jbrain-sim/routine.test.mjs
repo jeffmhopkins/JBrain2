@@ -342,3 +342,15 @@ test("a wall the ground refuses is never tried again for that bed, and one short
   r.learn(r.step("home_wall", { gate: "close" }, { wall: true }), { status: "failed", why: "couldn't get to where it builds from" }, night);
   assert.equal(r.decide(obs({ home: { ...HOME, wall: "open" }, time: NIGHT }), night).verb, "sleep");
 });
+
+test("shut out of its wall after dark, it goes to the gate and opens it from outside", () => {
+  const st = state();
+  const shut = { ...HOME, wall: "shut" };
+  const night = { tick: 18000 };
+  const far = r.decide(obs({ home: shut, time: night, pos: { x: 100.5, y: 64, z: 185.5 } }), st);
+  assert.deepEqual([far.verb, far.args.x, far.args.z], ["go_to", 100.5, 200.5]);
+  const near = r.decide(obs({ home: shut, time: night, pos: { x: 100.5, y: 64, z: 205 } }), st);
+  assert.deepEqual([near.verb, near.args], ["home_wall", { gate: "open" }]);
+  // Inside and shut at night, it stays in.
+  assert.notEqual(r.decide(obs({ home: shut, time: night, pos: { x: 100.5, y: 64, z: 200.5 } }), st).args?.gate, "open");
+});

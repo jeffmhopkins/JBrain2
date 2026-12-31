@@ -1902,6 +1902,24 @@ test("home_wall rings the bed with cobblestone round its inside, then shuts and 
   send({ op: "home_wall", id: "c4", gate: "close" });
   for (let i = 0; i < 40 && !final("c4"); i++) loops(1);
   assert.deepEqual([id(0, 64, 3), id(0, 65, 3)], ["minecraft:cobblestone", "minecraft:cobblestone"]);
+  // Shut out behind the home: the walk home goes round to the gate and stops there, and
+  // the gate opens from outside.
+  const inside = { ...bot.location };
+  bot.location = { x: 0.5, y: 64, z: -9.5 };
+  bot.moves = [];
+  send({ op: "go_to", id: "home", to: { x: 0.5, y: 64, z: 0.5 } });
+  for (let i = 0; i < 200 && !final("home"); i++) loops(1);
+  assert.deepEqual([final("home").status, final("home").outcome], ["done", "at its gate, shut"], JSON.stringify(final("home")));
+  assert.ok(bot.location.z > 3, JSON.stringify(bot.location));
+  protectNone();
+  send({ op: "home_wall", id: "oo", gate: "open" });
+  for (let i = 0; i < 40 && !final("oo"); i++) loops(1);
+  assert.equal(final("oo").status, "done", JSON.stringify(final("oo")));
+  bot.location = inside;
+  protectNone();
+  send({ op: "home_wall", id: "c5", gate: "close" });
+  for (let i = 0; i < 40 && !final("c5"); i++) loops(1);
+  assert.equal(final("c5").status, "done", JSON.stringify(final("c5")));
   protectNone();
   send({ op: "home_wall", id: "o", gate: "open" });
   for (let i = 0; i < 40 && !final("o"); i++) loops(1);

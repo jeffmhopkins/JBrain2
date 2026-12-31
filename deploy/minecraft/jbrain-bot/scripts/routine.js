@@ -14,6 +14,8 @@ export const NIGHT = 12542;
 export const MORNING = 23460;
 // Home is where the bed is: within this, the bot is home.
 export const HOME_NEAR = 3;
+// The home's wall stands this far out from the bed (bot_rules WALL_RADIUS).
+const WALL_RADIUS = 3;
 // Within this of its chest on every axis, the pack can open it (its reach is 4, and a walk
 // ends within 2 of the spot asked for, so the chest is the walk's target).
 export const CHEST_NEAR = 3;
@@ -372,6 +374,10 @@ export const decide = (obs, st, windingDown = false) => {
   const walled = Boolean(obs.home?.wall);
   const shut = obs.home?.wall === "shut";
   const wall = { wall: true };
+  // Shut out, any hour (a flee took it past the wall after dark): to the gate, which the
+  // bot's walk home stops at, then opened from outside; in, it is shut again at dusk.
+  const outside = pos.x !== undefined && Math.max(Math.abs(pos.x - home[0] - 0.5), Math.abs(pos.z - home[2] - 0.5)) >= WALL_RADIUS;
+  if (shut && outside) return dist(pos, home) > WALL_RADIUS + 4 ? goHome : step("home_wall", { gate: "open" }, wall);
   // Out of the home's wall before anything by day, a recover's walk included.
   if (shut && !windingDown && now === "day") return step("home_wall", { gate: "open" }, wall);
   if (st.recover) {

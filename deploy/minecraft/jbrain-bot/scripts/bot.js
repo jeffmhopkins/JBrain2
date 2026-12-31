@@ -1226,10 +1226,15 @@ const homeWallTask = (q, b, tick) => {
 };
 
 const goToTask = (q, b, tick) => {
-  const target = q.to;
-  // Across its own wall: by the gate, if it's open (a shut one is the routine's to open).
+  // Across its own wall: by the gate. Shut, it walks from outside to the gate's outer spot
+  // and no further, for the routine to open it from there (a flee after dark left the bot
+  // shut out, and every walk home ran into the wall); from inside, a shut gate is no way.
   const rec = wallRecord();
-  const legs = rec && rec.dim === b.dimension.id && !shutBy(rec) ? R.gateLegs(rec, b.location, target) : [];
+  const across = rec && rec.dim === b.dimension.id ? R.gateLegs(rec, b.location, q.to) : [];
+  const comingIn = across.length > 0 && across.at(-1).x === rec.gateIn.x + 0.5 && across.at(-1).z === rec.gateIn.z + 0.5;
+  const shutOut = shutBy(rec) && comingIn;
+  const legs = !shutBy(rec) ? across : shutOut ? across.slice(0, -2) : [];
+  const target = shutOut ? across.at(-2) : q.to;
   const deadline = tick + R.goToTicks(b.location, target) + legs.length * R.homeTicks(1);
   // Only with points sent for this trip: the backend sends them just before a go_to, and
   // an older set may lack a bed or a place saved since. A reflex's walk never digs. Never
@@ -1237,7 +1242,7 @@ const goToTask = (q, b, tick) => {
   const fresh = protect.loaded && tick - protect.loadedAt <= R.PROTECT_FRESH_TICKS;
   // The gate's spots exactly; a corner (no height) roughly, and one it can't reach is passed by.
   const leg = (to) => walker(to, (pos) => Math.hypot(pos.x - to.x, pos.z - to.z) < (to.y === undefined ? R.ARRIVE_BLOCKS : 0.7), R.HOP_TRIES, R.DETOUR_TURNS, true, false);
-  const steps = [...legs.map(leg), walker(target, (pos) => R.dist(pos, target) <= R.ARRIVE_BLOCKS, R.HOP_TRIES, R.DETOUR_TURNS, true, fresh)];
+  const steps = [...legs.map(leg), walker(target, (pos) => R.dist(pos, target) <= R.ARRIVE_BLOCKS, R.HOP_TRIES, R.DETOUR_TURNS, true, fresh && !shutOut)];
   let n = 0;
   return {
     kind: "go_to",
@@ -1249,7 +1254,7 @@ const goToTask = (q, b, tick) => {
         n += 1;
         return null;
       }
-      if (r === "arrived") return ["done", { outcome: "arrived", at: at(b) }];
+      if (r === "arrived") return ["done", { outcome: shutOut ? "at its gate, shut" : "arrived", at: at(b) }];
       if (r === "stuck") return ["failed", { outcome: "stuck", at: at(b) }];
       return null;
     },
