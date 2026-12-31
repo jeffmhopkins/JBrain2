@@ -38,7 +38,7 @@ from jbrain.agent.proposals import (
 )
 from jbrain.audio.hearing import hear
 from jbrain.audio.tagger import SoundTagger, Tag
-from jbrain.audio.tts import SpeechUnavailable, speak_wav
+from jbrain.audio.tts import SpeechUnavailable
 from jbrain.cameras.audio import CameraAudio, CameraAudioError
 from jbrain.cameras.chat_switches import ChatCameras
 from jbrain.cameras.config import CameraConfig, CameraStore, load_cameras
@@ -56,9 +56,9 @@ MAX_LISTEN_S = 30.0
 DEFAULT_LISTEN_S = 8.0
 SHOWN_TAGS = 4
 
-# The read-aloud voice's /tts query for a line (`panel_agent.tts_params` over the owner's
-# voice), resolved per saying so a voice change in Settings is heard at once.
-TtsParams = Callable[[str], Awaitable[dict[str, str]]]
+# A line as a WAV in the owner's read-aloud voice (`audio.tts.speak` over `owner_voice`),
+# resolved per saying so a voice change in Settings is heard at once.
+Speak = Callable[[str], Awaitable[bytes]]
 
 
 def _seconds(raw: object) -> float:
@@ -79,8 +79,7 @@ def build_camera_audio_handlers(
     store: Callable[[], CameraStore],
     audio: CameraAudio,
     *,
-    tts_url: str,
-    tts_params: TtsParams,
+    speak: Speak,
     tagger: SoundTagger | None,
     stt: TranscribeClient | None,
     grants: TalkGrants,
@@ -152,7 +151,7 @@ def build_camera_audio_handlers(
         if (asked := await _not_held(camera, ctx)) is not None:
             return asked
         try:
-            wav = await speak_wav(tts_url, await tts_params(words))
+            wav = await speak(words)
             said = await audio.say(camera, wav)
         except (SpeechUnavailable, CameraAudioError) as exc:
             return f"Couldn't speak through camera {camera.name}: {exc}."

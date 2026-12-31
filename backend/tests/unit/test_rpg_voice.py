@@ -306,3 +306,26 @@ def test_an_npc_is_not_carried_over_a_crew_member_s_line() -> None:
     ]
     lines = said([gm('Dax nods to Rin. "Go," Rin says. "Now."')], npcs=npcs)
     assert lines[-1][1:3] == ("Vesper", "Now.")
+
+
+@pytest.mark.parametrize(
+    "ok",
+    [
+        "kokoro-bf_emma",
+        "qwen3-ryan",
+        "qwen3-npu-uncle_fu",
+        "qwen3-clone-0b9c2d4e-1111-4222-8333-444455556666",
+        "qwen3-npu-clone-0b9c2d4e-1111-4222-8333-444455556666",
+    ],
+)
+def test_any_box_voice_can_read_at_the_table(ok: str) -> None:
+    # Vesper and the crew take Qwen3 and cloned voices too (owner, 2026-12-31).
+    assert voice.check_voice(ok) == ok
+
+
+@pytest.mark.parametrize(
+    "bad", ["qwen3-", "qwen3-clone-nope", "qwen3-Ryan", "piper-amy", "qwen3-clone-../x"]
+)
+def test_a_voice_that_is_no_box_voice_is_refused(bad: str) -> None:
+    with pytest.raises(VoiceError):
+        voice.check_voice(bad)

@@ -2,7 +2,9 @@
 endpointer that takes turns at the door, the CED tagger's client and the door's sounds, and
 Kokoro to a WAV. Pure, or against an httpx MockTransport."""
 
+import base64
 import io
+import json
 import math
 import wave
 
@@ -207,3 +209,68 @@ async def test_a_failed_transcript_still_reports_the_sounds() -> None:
         stt=_Stt(fail=True),
     )
     assert heard.stt_failed and heard.transcript is None and heard.tags
+
+
+CLONE_ID = "0b9c2d4e-1111-4222-8333-444455556666"
+
+
+async def test_speak_sends_a_cloned_voice_with_its_recording() -> None:
+    from jbrain.api.panel_agent import Voice
+
+    seen: list[httpx.Request] = []
+
+    def answer(req: httpx.Request) -> httpx.Response:
+        seen.append(req)
+        return httpx.Response(200, content=b"RIFF-clone")
+
+    voice = Voice(
+        params={"voice": f"qwen3-npu-clone-{CLONE_ID}", "pitch": "-2.0", "speed": "1.2"},
+        lexicon={"Titusville": "Tight us ville"},
+        reference=(b"WAVE", "hello there"),
+    )
+    wav = await tts.speak(
+        "http://tts", voice, "Off to Titusville.", transport=httpx.MockTransport(answer)
+    )
+    assert wav == b"RIFF-clone"
+    (req,) = seen
+    assert req.method == "POST" and req.url.path == "/tts/clone"
+    body = json.loads(req.content)
+    assert body["text"] == "Off to Tight us ville." and body["npu"] is True
+    assert body["reference_text"] == "hello there" and body["pitch"] == -2.0
+    assert base64.b64decode(body["reference_audio"]) == b"WAVE" and "speed" not in body
+
+
+async def test_speak_renders_every_other_voice_on_tts() -> None:
+    from jbrain.api.panel_agent import Voice
+
+    seen: list[httpx.Request] = []
+
+    def answer(req: httpx.Request) -> httpx.Response:
+        seen.append(req)
+        return httpx.Response(200, content=b"RIFF")
+
+    mock = httpx.MockTransport(answer)
+    named = Voice(params={"voice": "qwen3-ryan"}, lexicon={})
+    gone = Voice(params={"voice": f"qwen3-clone-{CLONE_ID}"}, lexicon={})
+    assert await tts.speak("http://tts", named, "hi", transport=mock) == b"RIFF"
+    assert await tts.speak("http://tts", gone, "hi", transport=mock) == b"RIFF"
+    assert await tts.speak("http://tts", None, "hi", transport=mock) == b"RIFF"
+    assert [(r.method, r.url.path, r.url.params.get("voice")) for r in seen] == [
+        ("GET", "/tts", "qwen3-ryan"),
+        ("GET", "/tts", f"qwen3-clone-{CLONE_ID}"),
+        ("GET", "/tts", None),
+    ]
+
+
+async def test_speak_reports_a_failed_clone_render() -> None:
+    from jbrain.api.panel_agent import Voice
+
+    voice = Voice(
+        params={"voice": f"qwen3-clone-{CLONE_ID}"}, lexicon={}, reference=(b"WAVE", "hi")
+    )
+    with pytest.raises(tts.SpeechUnavailable):
+        await tts.speak(
+            "http://tts", voice, "x", transport=httpx.MockTransport(lambda _r: httpx.Response(502))
+        )
+    with pytest.raises(tts.SpeechUnavailable):
+        await tts.speak("", voice, "x")

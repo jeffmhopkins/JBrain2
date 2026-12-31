@@ -1,6 +1,6 @@
 # Door talk: jerv hears and speaks through the cameras, and talks to visitors at the door
 
-> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** A0✅ A1✅ A1b✅ A1c◻️ A2✅ A3✅ A3b✅ A4✅ A5◻️
+> **Status:** In progress · **Last verified:** 2026-12-31 · **Waves:** A0✅ A1✅ A1b✅ A1c◻️ A2✅ A3✅ A3b✅ A4✅ A5◻️
 
 Jeff (2026-12-22): *"We want tools for audio for both the back end and for agents. I'm
 thinking motion is detected at the front door, jerv prompts the pedestrian, who responds and
@@ -75,7 +75,7 @@ Thingino maintainers), which ffmpeg cannot send. [go2rtc](https://github.com/Ale
 
 Both jerv-only, in `NEVER_CREW_TOOLS` and the *Cameras* task tool group, like `camera_look`:
 
-- **`camera_say`** (camera, text up to 400 characters): Kokoro in the read-aloud voice, then
+- **`camera_say`** (camera, text up to 400 characters): the read-aloud voice (a Qwen3 or cloned one too), then
   the camera's speaker. One saying at a time per camera.
 - **`camera_listen`** (camera, 2 to 30 seconds): what was heard: the transcript if there was
   English speech (fenced as untrusted data), the top sound tags, and how loud it was. The audio

@@ -1,5 +1,6 @@
-"""Voiced play (owner, 2026-12-14): the table read aloud on the box's Kokoro, each speaker in a
-voice of their own.
+"""Voiced play (owner, 2026-12-14): the table read aloud on the box, each speaker in a voice of
+their own: Vesper and the crew in any box voice (Kokoro, Qwen3 or a cloned one), NPCs from
+Kokoro pools.
 
 Vesper reads the narration. Each crew character has a voice and two pitches: the narration
 pitch reads what their turn says they do, and the speaking pitch reads the lines they say in
@@ -28,7 +29,13 @@ from typing import Any, Final
 from jbrain.rpg.table import taken_back
 
 KEY: Final = "rpg_voices"
-VOICE_RE: Final = re.compile(r"^kokoro-[a-z0-9_]{1,40}$")
+# Any box voice: Kokoro's, a named Qwen3 one on either chip, or one of the owner's cloned voices.
+# The PWA renders each part through `/api/brain/tts`, which speaks all three.
+VOICE_RE: Final = re.compile(
+    r"^(kokoro-[a-z0-9_]{1,40}"
+    r"|qwen3-(npu-)?[a-z_]{1,40}"
+    r"|qwen3-(npu-)?clone-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$"
+)
 PITCH_MIN: Final = -12.0
 PITCH_MAX: Final = 12.0
 SPEED_MIN: Final = 0.5
@@ -118,7 +125,9 @@ def crew_default(voices: Voices, character_id: int | None) -> str:
 
 def check_voice(value: Any) -> str:
     if not isinstance(value, str) or not VOICE_RE.match(value):
-        raise VoiceError("A voice is one of the box's Kokoro voices, such as kokoro-af_heart.")
+        raise VoiceError(
+            "A voice is one of the box's voices, such as kokoro-af_heart or qwen3-ryan."
+        )
     return value
 
 

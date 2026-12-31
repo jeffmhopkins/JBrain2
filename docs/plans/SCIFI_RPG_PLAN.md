@@ -1,6 +1,6 @@
 # Sci-fi RPG: Jerv runs a game on the drill engine
 
-> **Status:** In progress · **Last verified:** 2026-12-15 · **Waves:** R0✅ R1✅ R2◻️ R3🟡 R4◻️ R5✅
+> **Status:** In progress · **Last verified:** 2026-12-31 · **Waves:** R0✅ R1✅ R2◻️ R3🟡 R4◻️ R5✅
 
 The owner, after the crisis drills (`CRISIS_DRILL_PLAN.md`), asked (2026-12-08) for a
 role-playing game the local agent runs: science fiction, not D&D, "not too mathy, but there
@@ -353,7 +353,11 @@ female voices for NPCs, a toggle turns it on or off, and each player gets a "nar
 and a "speaking pitch"). `rpg/voice.py` holds the rules:
 
 - **Vesper** reads all narration, in her voice, pitch and speed. She also reads any quoted
-  line with nobody named near it.
+  line with nobody named near it. Vesper and each crew character can take any box voice:
+  Kokoro, a named Qwen3 voice, or one the owner cloned or designed (owner, 2026-12-31). The NPC
+  pools stay Kokoro's, sorted by its accent prefixes. The speech service runs one Qwen3 model
+  at a time, so a cast that mixes a named Qwen3 voice with a cloned one waits a couple of
+  seconds for the swap between their lines.
 - **A crew character** has a voice and two pitches. On their turn, what they say they do is
   read at the narration pitch, and anything in quotes (or a line marked `said`) at the speaking
   pitch. A character nobody has voiced yet gets a voice from the NPC pools that is not

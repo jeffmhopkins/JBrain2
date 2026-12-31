@@ -478,3 +478,50 @@ def test_jt1_keeps_its_condensed_words_while_jt2_gets_the_whole_answer(
     answer = _turn()
     assert len(answer.words.encode()) <= panel_agent.REPLY_BYTES
     assert answer.full == prose
+
+
+CLONE = "qwen3-npu-clone-0b9c2d4e-1111-4222-8333-444455556666"
+
+
+def test_a_cloned_voice_brings_its_recording(monkeypatch: pytest.MonkeyPatch) -> None:
+    # tts-stt's GET /tts speaks Kokoro's default for a clone id, so the recording rides along.
+    asked: list[str] = []
+
+    class Repo:
+        def __init__(self, maker: Any) -> None:
+            assert maker == "maker"
+
+        async def reference_for(self, ctx: Any, voice: str) -> tuple[bytes, str] | None:
+            asked.append(voice)
+            return (b"RIFF", "hello there") if voice == CLONE else None
+
+    monkeypatch.setattr(panel_agent, "VoiceCloneRepo", Repo)
+    store = _Store(voice=CLONE)
+    store.maker = "maker"  # type: ignore[attr-defined]
+    v = asyncio.run(panel_agent.owner_voice(cast(Any, store), SessionContext()))
+    assert v.reference == (b"RIFF", "hello there") and asked == [CLONE]
+    assert "RIFF" not in repr(v)
+    # A Kokoro or named Qwen3 voice never reads the clones table.
+    for plain in ("kokoro-af_heart", "qwen3-ryan"):
+        store = _Store(voice=plain)
+        store.maker = "maker"  # type: ignore[attr-defined]
+        assert (
+            asyncio.run(panel_agent.owner_voice(cast(Any, store), SessionContext())).reference
+            is None
+        )
+    assert asked == [CLONE]
+
+
+def test_a_clone_that_cannot_be_read_still_speaks(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Broken:
+        def __init__(self, maker: Any) -> None:
+            pass
+
+        async def reference_for(self, ctx: Any, voice: str) -> tuple[bytes, str] | None:
+            raise RuntimeError("db down")
+
+    monkeypatch.setattr(panel_agent, "VoiceCloneRepo", Broken)
+    store = _Store(voice=CLONE)
+    store.maker = None  # type: ignore[attr-defined]
+    v = asyncio.run(panel_agent.owner_voice(cast(Any, store), SessionContext()))
+    assert v.reference is None and v.params["voice"] == CLONE
