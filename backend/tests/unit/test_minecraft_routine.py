@@ -412,6 +412,7 @@ async def test_with_a_pack_that_plans_the_runner_runs_its_steps_and_its_stop() -
     # The first starts the pack's state over; one after a step it never answered says why.
     assert plans[0]["fresh"] is True and plans[1]["fresh"] is False
     assert plans[1]["blip"] == "" and plans[3]["blip"] == "the sidecar didn't answer"
+    assert plans[3]["refused"] is False
     assert pack.slept == [r.IDLE_S]
     assert run.status()["mines"] == 2 and run.status()["blocks"] == 90
 

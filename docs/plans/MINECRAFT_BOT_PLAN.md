@@ -1142,8 +1142,10 @@ sleep in a bed at all.
     steps before the move. The backend's runner asks the pack's `plan` op for each step,
     runs it through `run_verb` as before (protected points and all), and asks again. The
     pack learns from its own answer to that step, never one passed back through the
-    console, and is told why when the backend got none (`blip`). Its state is kept on the
-    world, so a push of a new policy takes effect at the next step. The Python policy runs
+    console, and is told why when the backend got none (`blip`); a step it was never sent
+    (the plan's answer lost) is answered again, not learned. Its state is kept on the
+    world, so a push of a new policy takes effect at the next step, and a body the push's
+    reload took is spawned back where it stood, once a load. The Python policy runs
     only for a pack with no `plan` op, and goes once every box runs one that has it.
   - Fighting back underground (after trial 8): with natural rock in the three blocks over
     its head (never a roof, glass or a canopy), the defend reflex fights a listed mob that

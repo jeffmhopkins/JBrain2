@@ -15,11 +15,14 @@ const emit = (ev) => console.log(`[jbrain] ${JSON.stringify(ev)}`);
 // backend, which a console line couldn't hold with a mine's ores).
 const issued = new Map();
 let lastFinal;
-let finalSeq = 0;
+// Verbs taken since this load, and which load this is: a push reloads the pack, which
+// starts the count over, so a plan's step is matched by both.
+let sentSeq = 0;
+let lastSent;
+const LOAD = `${Date.now().toString(36)}${Math.floor(Math.random() * 1e9).toString(36)}`;
 const reply = (id, status, fields) => {
   if (id && issued.has(id) && ["done", "failed", "refused"].includes(status)) {
-    finalSeq += 1;
-    lastFinal = { op: issued.get(id), seq: finalSeq, answer: { status, ...fields } };
+    lastFinal = { ...issued.get(id), answer: { status, ...fields } };
     issued.delete(id);
   }
   emit(R.botLine(id, status, fields));
@@ -2218,19 +2221,36 @@ const ops = {
     const b = live();
     if (!b) {
       // A push of new scripts reloads the pack, and the body goes with it: back where it
-      // stood, its things restored, and the run carries on.
-      const was = q.fresh ? undefined : loadRoutine().last_at;
-      if (!was) return reply(q.id, "failed", { why: "no bot" });
-      return reply(q.id, "done", { step: { verb: "spawn", args: { at: was }, why: "the pack reloaded" } });
+      // stood, its things restored, and the run carries on. Once a load, and only for a
+      // body lost to one: a despawn or a body that won't spawn there stops the run.
+      const st = q.fresh ? undefined : loadRoutine();
+      if (!st?.last_at || st.load === LOAD || q.winding_down) return reply(q.id, "failed", { why: "no bot" });
+      st.load = LOAD;
+      st.pending = null;
+      world.setDynamicProperty(ROUTINE, JSON.stringify(st));
+      return reply(q.id, "done", { step: { verb: "spawn", args: { at: st.last_at }, why: "the pack reloaded" } });
     }
     const st = q.fresh ? Routine.freshState() : loadRoutine();
     st.last_at = { x: Math.floor(b.location.x) + 0.5, y: Math.floor(b.location.y + 0.01), z: Math.floor(b.location.z) + 0.5 };
-    if (st.pending) {
-      const p = st.pending;
-      const got = lastFinal && lastFinal.seq > p.seq && lastFinal.op === p.step.verb ? lastFinal.answer : { status: "failed", why: q.blip || "no answer from the pack" };
+    const p = st.pending;
+    if (p) {
+      const sentSince = p.load === LOAD && lastSent && lastSent.seq > p.seq && lastSent.op === p.step.verb;
+      const answered = sentSince && lastFinal && lastFinal.seq === lastSent.seq;
+      if (answered) Routine.learn(p.step, lastFinal.answer, st);
+      // Sent and never answered, or the backend says it failed short of the pack (the
+      // wrapper refused it, the sidecar didn't answer): that failure.
+      else if (sentSince || q.blip) Routine.learn(p.step, { status: q.refused ? "refused" : "failed", why: q.blip || "no answer from the pack" }, st);
+      // A reload since: whatever the step did, its answer is gone.
+      else if (p.load !== LOAD) Routine.learn(p.step, { status: "failed", why: "the pack reloaded" }, st);
+      else {
+        // Never sent (this plan's answer to the last one was lost): the same step again.
+        st.load = LOAD;
+        world.setDynamicProperty(ROUTINE, JSON.stringify(st));
+        return reply(q.id, "done", { step: { verb: p.step.verb, args: p.step.args, why: p.step.why }, tally: Routine.tally(st) });
+      }
       st.pending = null;
-      Routine.learn(p.step, got, st);
     }
+    st.load = LOAD;
     let next;
     if (st.fails >= Routine.FAILS_MAX) next = Routine.step("stop", {}, { why: `${st.last_verb} failed ${st.fails} times: ${st.fail_why}` });
     else if (st.pause) {
@@ -2242,7 +2262,7 @@ const ops = {
       // A wait is the routine choosing to stay: walks around it (home after a flee)
       // aren't a back-and-forth.
       if (next.verb === "wait") st.walks = 0;
-      else if (next.verb !== "stop") st.pending = { step: next, seq: finalSeq };
+      else if (next.verb !== "stop") st.pending = { step: next, seq: sentSeq, load: LOAD };
     }
     world.setDynamicProperty(ROUTINE, JSON.stringify(st));
     reply(q.id, "done", { step: { verb: next.verb, args: next.args, why: next.why }, tally: Routine.tally(st) });
@@ -2356,7 +2376,9 @@ system.afterEvents.scriptEventReceive.subscribe((ev) => {
     return reply(R.idOf(ev.message), "refused", { why: String(e.message ?? e) });
   }
   if (R.VERBS.has(q.op)) {
-    issued.set(q.id, q.op);
+    sentSeq += 1;
+    lastSent = { op: q.op, seq: sentSeq };
+    issued.set(q.id, lastSent);
     if (issued.size > ISSUED_MAX) issued.delete(issued.keys().next().value);
   }
   try {

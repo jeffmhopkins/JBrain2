@@ -664,11 +664,11 @@ def test_no_field_stands_in_for_the_messages_op_or_id() -> None:
 
 
 def test_a_plan_takes_its_flags_and_a_plain_why_and_answers_a_step() -> None:
-    assert bv.check_verb(
-        "plan", {"winding_down": True, "fresh": False, "blip": "a\nb§c"}
-    ) == {
+    asked = {"winding_down": True, "fresh": False, "blip": "a\nb§c", "refused": True}
+    assert bv.check_verb("plan", asked) == {
         "winding_down": True,
         "fresh": False,
+        "refused": True,
         "blip": "a b",
     }
     with pytest.raises(ValueError):

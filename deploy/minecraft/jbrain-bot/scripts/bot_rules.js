@@ -252,6 +252,7 @@ export const parseBot = (message) => {
   if (raw.op === "plan") {
     out.winding_down = raw.winding_down === true;
     out.fresh = raw.fresh === true;
+    out.refused = raw.refused === true;
     if (typeof raw.blip === "string") out.blip = raw.blip.replace(/[\u0000-\u001f\u007f§]/g, " ").slice(0, 160);
   }
   if (raw.op === "smelt") Object.assign(out, { item: itemId(raw.item, "item"), count: count(raw.count) });

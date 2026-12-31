@@ -615,13 +615,17 @@ class Routine:
         unseen = 0
         fresh = True
         blip = ""
+        refused = False
         while True:
             over = self._clock() >= (self.until or 0)
             if not self.alone and not await self._anyone_on() and not over:
                 self.doing = "paused: nobody is on"
                 await self._sleep(IDLE_S)
                 continue
-            got = await self._send("plan", {"winding_down": over, "fresh": fresh, "blip": blip})
+            asked = {"winding_down": over, "fresh": fresh, "blip": blip, "refused": refused}
+            got = await self._send("plan", asked)
+            # Said once: a retry after a lost answer must not teach the next step this one's.
+            blip, refused = "", False
             why = str(got.get("why") or "")
             if "unknown op" in why or "unknown verb: plan" in why:
                 # A pack from before the plan op: the same policy, run here.
@@ -637,7 +641,6 @@ class Routine:
                 continue
             unseen = 0
             fresh = False
-            blip = ""
             if isinstance(got.get("tally"), dict):
                 self.tally = got["tally"]
             verb = str(step.get("verb"))
@@ -649,11 +652,14 @@ class Routine:
                 continue
             self.doing = verb
             answer = await self._send(verb, step.get("args") or {})
-            # The pack learns from its own answer; this is only for when it gave none.
-            if answer.get("status") not in ("done", "failed", "refused") or answer.get("blip"):
+            # The pack learns from its own answer when it gave one; this is for when the
+            # step failed short of it (the wrapper refused it, the sidecar didn't answer).
+            if answer.get("status") != "done":
                 blip = str(answer.get("why") or answer.get("status") or "no answer")[:160]
+                refused = answer.get("status") == "refused"
 
     async def _local_loop(self) -> str:
+        self.tally = {}
         unseen = 0
         while True:
             over = self._clock() >= (self.until or 0)

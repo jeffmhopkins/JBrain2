@@ -206,7 +206,7 @@ _ARGS: dict[str, frozenset[str]] = {
     "deposit": frozenset({"items"}),
     "withdraw": frozenset({"item", "count"}),
     "mine_to": frozenset({"x", "y", "z"}),
-    "plan": frozenset({"winding_down", "fresh", "blip"}),
+    "plan": frozenset({"winding_down", "fresh", "blip", "refused"}),
 }
 
 
@@ -362,7 +362,9 @@ def check_verb(verb: Any, args: Any) -> dict[str, Any]:
         }
     if verb == "plan":
         out: dict[str, Any] = {
-            k: args[k] for k in ("winding_down", "fresh") if isinstance(args.get(k), bool)
+            k: args[k]
+            for k in ("winding_down", "fresh", "refused")
+            if isinstance(args.get(k), bool)
         }
         if isinstance(args.get("blip"), str):
             out["blip"] = re.sub(r"§.?", "", _CONTROL.sub(" ", args["blip"]))[:160]

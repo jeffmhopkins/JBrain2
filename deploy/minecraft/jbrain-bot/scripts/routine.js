@@ -113,6 +113,8 @@ export const freshState = () => ({
   fail_why: "",
   // Where the body last stood, for a spawn back there once a reload took it.
   last_at: null,
+  // The pack load that last planned: a body gone in another is one a push took.
+  load: "",
   // The progress the status route shows.
   blocks: 0,
   ores_dug: 0,
