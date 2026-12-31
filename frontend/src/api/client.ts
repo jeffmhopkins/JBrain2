@@ -8305,11 +8305,12 @@ export interface RpgVoices {
 /** A change to the voices: each part named is replaced whole; a character set to null goes
  *  back to their default voice. */
 export interface RpgVoicesIn {
-  gm?: RpgGmVoice;
+  /** A part left out keeps what is stored. */
+  gm?: Partial<Pick<RpgGmVoice, "voice" | "pitch" | "speed">>;
   npc?: { female?: string[]; male?: string[] };
   characters?: Record<
     string,
-    { voice: string; narration_pitch: number; speaking_pitch: number } | null
+    { voice?: string; narration_pitch?: number; speaking_pitch?: number } | null
   >;
 }
 

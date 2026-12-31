@@ -114,10 +114,11 @@ def wants(
     stories: Mapping[int, Mapping[str, Any]],
     npc_bodies: Mapping[str, Sequence[Mapping[str, Any]]],
     campaign: int,
+    picked: frozenset[str] | set[str] = frozenset(),
 ) -> list[Want]:
     """Who spoke in these lines with no voice of their own: Vesper while her voice is not
-    locked, a crew character with no row of their own, and an NPC still on a pool voice.
-    Pure, for the tests."""
+    locked, a crew character with no row of their own, and an NPC still on the pool voice they
+    were given (`picked` are the NPCs whose voice the owner chose). Pure, for the tests."""
     spoke = {p.who for ln in lines for p in ln.parts}
     out: list[Want] = []
     if gm_name in spoke and not voices.gm.locked and not vc.parse_clone_id(voices.gm.voice):
@@ -129,7 +130,7 @@ def wants(
     pooled = {v for g in GENDERS for v in voices.pools[g]}
     for n in npcs:
         now = assigned.get(n.key, "")
-        if n.name in spoke and now in pooled:
+        if n.name in spoke and now in pooled and n.key not in picked:
             idea = npc_idea(n.name, n.gender, npc_bodies.get(n.key, []))
             out.append(Want("npc", n.key, n.name, idea, campaign=campaign, stand_in=now))
     return out
@@ -208,12 +209,21 @@ class VoiceMaker:
             puppet_gen.release()
         clone = await self._clones.add(ctx, voice_name(w.name), vc.DESIGN_SCRIPT, audio, seconds)
         made = vc.clone_ids(clone.id)[0]
-        if not await self._give(ctx, w, made):
-            # The owner picked a voice while this one was made: theirs stands, this one goes.
-            with contextlib.suppress(Exception):
-                await self._clones.delete(ctx, clone.id)
+        given = False
+        try:
+            given = await self._give(ctx, w, made)
+        finally:
+            if not given:
+                await self._drop(ctx, clone.id)
+        if not given:
+            # The owner picked a voice while this one was made: theirs stands.
             return
         log.info("rpg.voice_made", kind=w.kind, seconds=round(seconds, 1))
+
+    async def _drop(self, ctx: SessionContext, clone_id: str) -> None:
+        # A made voice nobody speaks in is taken back out of the owner's list.
+        with contextlib.suppress(Exception):
+            await self._clones.delete(ctx, clone_id)
 
     async def _give(self, ctx: SessionContext, w: Want, made: str) -> bool:
         if w.kind == "npc":

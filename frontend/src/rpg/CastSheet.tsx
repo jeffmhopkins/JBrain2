@@ -11,7 +11,7 @@ import { MakeVoice } from "./MakeVoice";
 import { SPEAKING_SAMPLE, VoicePick, sample } from "./VoicesSheet";
 import { errorText } from "./bits";
 
-// While a voice is being made the sheet looks again this often, so it shows when it lands.
+// While the box is making a voice the sheet looks again this often, so it shows when it lands.
 const MAKING_POLL_MS = 5000;
 
 export function CastSheet({ game, onClose }: { game: number; onClose: () => void }) {
@@ -19,18 +19,34 @@ export function CastSheet({ game, onClose }: { game: number; onClose: () => void
   const [box, setBox] = useState<string[]>([]);
   const [error, setError] = useState("");
   const alive = useRef(true);
+  // Bumped by each pick, so a read sent before it never puts the old voice back.
+  const picks = useRef(0);
+  const making = (cast?.making.length ?? 0) > 0;
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: read is rebuilt each render
+  useEffect(() => {
+    if (!making) return;
+    const timer = setInterval(() => void read(), MAKING_POLL_MS);
+    return () => clearInterval(timer);
+  }, [making, game]);
+
+  function read(): Promise<void> {
+    const at = picks.current;
+    return api
+      .rpgCast(game)
+      .then((c) => {
+        if (!alive.current || at !== picks.current) return;
+        setCast(c);
+        setError("");
+      })
+      .catch((e: unknown) => {
+        if (alive.current) setError(errorText(e));
+      });
+  }
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new game is a new read
   useEffect(() => {
     alive.current = true;
-    const read = () =>
-      api
-        .rpgCast(game)
-        .then((c) => {
-          if (alive.current) setCast(c);
-        })
-        .catch((e: unknown) => {
-          if (alive.current) setError(errorText(e));
-        });
     void read();
     api
       .brainVoices()
@@ -40,17 +56,14 @@ export function CastSheet({ game, onClose }: { game: number; onClose: () => void
       .catch(() => {
         // Each pick still shows the voice the NPC has.
       });
-    const timer = setInterval(() => {
-      if (alive.current) void read();
-    }, MAKING_POLL_MS);
     return () => {
       alive.current = false;
-      clearInterval(timer);
     };
   }, [game]);
 
   async function pick(key: string, voice: string) {
     if (!cast) return;
+    picks.current += 1;
     setError("");
     try {
       const got = await api.rpgSetCastVoice(game, key, voice);

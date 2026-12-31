@@ -436,7 +436,7 @@ function mockCast(): Map<string, RpgCastMember> {
 function voicesRoute(method: string, init: RequestInit | undefined, json: Json): Response {
   if (method === "PUT") {
     const body = JSON.parse(String(init?.body ?? "{}")) as RpgVoicesIn;
-    if (body.gm) voices.gm = body.gm;
+    if (body.gm) voices.gm = { ...voices.gm, ...body.gm };
     if (body.npc) voices.npc = { ...voices.npc, ...body.npc };
     for (const [id, v] of Object.entries(body.characters ?? {})) {
       voices.characters = voices.characters.map((c) =>

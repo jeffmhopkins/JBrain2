@@ -77,6 +77,15 @@ def _clean(value: Any) -> Any:
     return value
 
 
+# `rpg_campaigns.npc_voices` also marks each NPC whose voice the owner picked, under this
+# prefix, so the marks travel with the map; a roster key is a name slug and never has a colon.
+NPC_PICKED: Final = "picked:"
+
+
+def _npc_map(raw: Any) -> dict[str, str]:
+    return {str(k): str(v) for k, v in (raw or {}).items() if not str(k).startswith(NPC_PICKED)}
+
+
 def _dump(value: Any) -> str:
     # A model writes some of this (stories, transcripts), and jsonb takes neither a NUL nor a
     # lone surrogate.
@@ -1220,7 +1229,17 @@ class SqlRpg:
                 text("SELECT npc_voices FROM app.rpg_campaigns WHERE id = :id"), {"id": campaign}
             )
             raw = got.scalar_one_or_none()
-        return {str(k): str(v) for k, v in (raw or {}).items()}
+        return _npc_map(raw)
+
+    async def npc_picked(self, ctx: SessionContext, campaign: int) -> set[str]:
+        """The NPCs whose voice the owner picked on the Cast sheet: the box never makes them
+        one over it."""
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text("SELECT npc_voices FROM app.rpg_campaigns WHERE id = :id"), {"id": campaign}
+            )
+            raw = got.scalar_one_or_none()
+        return {str(k)[len(NPC_PICKED) :] for k in raw or {} if str(k).startswith(NPC_PICKED)}
 
     async def add_npc_voices(
         self, ctx: SessionContext, campaign: int, new: dict[str, str]
@@ -1236,7 +1255,7 @@ class SqlRpg:
                 {"id": campaign, "new": _dump(new)},
             )
             raw = got.scalar_one_or_none()
-        return {str(k): str(v) for k, v in (raw or {}).items()}
+        return _npc_map(raw)
 
     async def set_npc_voice(
         self,
@@ -1246,11 +1265,17 @@ class SqlRpg:
         voice: str,
         *,
         replacing: str | None = None,
+        picked: bool = False,
     ) -> bool:
-        """An NPC's voice, picked by the owner or made for them. With `replacing`, only while
-        they still speak in that voice, so a voice the box made late never overwrites one the
-        owner picked meanwhile. False when nothing changed."""
+        """An NPC's voice, picked by the owner (`picked`, kept beside it as `picked:<key>` so the
+        box never makes one over it) or made for them. With `replacing`, only while they still
+        speak in that voice, so a voice the box made late never overwrites one the owner picked
+        meanwhile. False when nothing changed."""
         params: dict[str, Any] = {"id": campaign, "key": key, "voice": voice}
+        value = "jsonb_set(npc_voices, ARRAY[CAST(:key AS text)], to_jsonb(CAST(:voice AS text)))"
+        if picked:
+            value = f"jsonb_set({value}, ARRAY[CAST(:mark AS text)], '\"1\"'::jsonb)"
+            params["mark"] = f"{NPC_PICKED}{key}"
         guard = ""
         if replacing is not None:
             guard, params["replacing"] = (
@@ -1260,9 +1285,7 @@ class SqlRpg:
         async with scoped_session(self._maker, ctx) as session:
             got = await session.execute(
                 text(
-                    "UPDATE app.rpg_campaigns"
-                    " SET npc_voices = jsonb_set("
-                    "npc_voices, ARRAY[CAST(:key AS text)], to_jsonb(CAST(:voice AS text)))"
+                    f"UPDATE app.rpg_campaigns SET npc_voices = {value}"
                     f" WHERE id = :id{guard} RETURNING id"
                 ),
                 params,

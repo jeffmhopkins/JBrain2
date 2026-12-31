@@ -20,6 +20,9 @@ export function CharacterVoiceCard({ id }: { id: number }) {
   const [error, setError] = useState("");
   const [testing, setTesting] = useState(false);
   const pending = useRef<RpgCharacterVoice | null>(null);
+  // Whether the owner changed the voice itself since the last save: a pitch alone never sends
+  // the voice this card read, which the box may have since made them.
+  const voiceMoved = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // Saves run one at a time, so a slow one never lands after the edit that followed it.
   const chain = useRef<Promise<void>>(Promise.resolve());
@@ -63,16 +66,20 @@ export function CharacterVoiceCard({ id }: { id: number }) {
       const c = pending.current;
       pending.current = null;
       if (!c) return;
+      const moved = voiceMoved.current;
+      voiceMoved.current = false;
       try {
-        await api.rpgSetVoices({
+        const saved = await api.rpgSetVoices({
           characters: {
             [String(c.id)]: {
-              voice: c.voice,
+              ...(moved ? { voice: c.voice } : {}),
               narration_pitch: c.narration_pitch,
               speaking_pitch: c.speaking_pitch,
             },
           },
         });
+        const now = saved.characters.find((x) => x.id === c.id);
+        if (now && !pending.current && asked.current === c.id) setMine(now);
         setError("");
       } catch (e) {
         // A refusal would be refused again: show what is stored. Anything else waits for the
@@ -81,6 +88,7 @@ export function CharacterVoiceCard({ id }: { id: number }) {
           load();
           setError(`Not saved: ${errorText(e)}`);
         } else {
+          if (moved) voiceMoved.current = true;
           pending.current ??= c;
           setError(`Not saved: ${errorText(e)}. It tries again with your next change.`);
         }
@@ -101,6 +109,7 @@ export function CharacterVoiceCard({ id }: { id: number }) {
 
   function change(c: Partial<RpgCharacterVoice>) {
     if (!mine) return;
+    if (c.voice !== undefined) voiceMoved.current = true;
     const next = { ...mine, ...c, chosen: true };
     setMine(next);
     pending.current = next;

@@ -63,6 +63,23 @@ def test_a_voice_the_owner_picked_or_one_already_made_is_left_alone() -> None:
     )
     unlocked = Voices(gm=GmVoice(made))
     assert _wants([_line("Vesper")], unlocked, {}) == []
+    # An NPC the owner put on a pool voice keeps it.
+    on_pool = {"ivo": "kokoro-am_michael"}
+    assert (
+        vm.wants(
+            [_line("Ivo")],
+            voices=Voices(gm=GmVoice(made)),
+            gm_name="Vesper",
+            crew=[],
+            npcs=[Npc("ivo", "Ivo", "male")],
+            assigned=on_pool,
+            stories={},
+            npc_bodies={},
+            campaign=7,
+            picked={"ivo"},
+        )
+        == []
+    )
     # Silent speakers are not asked for.
     assert _wants([_line("Rook")], Voices(), {"ivo": "kokoro-am_michael"})[0].kind == "crew"
 
@@ -221,3 +238,17 @@ async def test_the_puppets_hold_is_waited_for_and_let_go(monkeypatch: pytest.Mon
     await _drain(maker)
     assert len(clones.added) == 1 and vm.puppet_gen.claim()
     vm.puppet_gen.release()
+
+
+async def test_a_made_voice_that_could_not_be_given_is_taken_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Broken(_Rpg):
+        async def update_voices(self, ctx: Any, change: Any) -> Voices:
+            raise RuntimeError("db down")
+
+    rpg, clones = Broken(Voices()), _Clones()
+    maker = _maker(monkeypatch, rpg, clones)
+    maker.want(OWNER, [vm.Want("gm", "gm", "Vesper", "idea")])
+    await _drain(maker)
+    assert clones.deleted == [CLONE]

@@ -169,7 +169,10 @@ async def _voices_out(store: SqlRpg, ctx: SessionContext, v: voice.Voices) -> Vo
 def _merged(v: voice.Voices, body: VoicesIn, roster: set[int]) -> voice.Voices:
     gm = v.gm
     if body.gm is not None:
-        got = voice.check_gm(body.gm)
+        # A part left out keeps what is stored: a sheet opened before the box made Vesper a
+        # voice sends only the slider it moved, never the voice it read then.
+        now = {"voice": v.gm.voice, "pitch": v.gm.pitch, "speed": v.gm.speed}
+        got = voice.check_gm({**now, **body.gm})
         # Picking a voice locks it in; a pitch or speed alone leaves the lock as it was.
         said = body.gm.get("locked")
         locked = said if isinstance(said, bool) else v.gm.locked or got.voice != v.gm.voice
@@ -188,7 +191,13 @@ def _merged(v: voice.Voices, body: VoicesIn, roster: set[int]) -> voice.Voices:
         if raw is None:
             crew.pop(cid, None)
         else:
-            crew[cid] = voice.check_crew(raw)
+            cur = v.for_character(cid)
+            now = {
+                "voice": cur.voice,
+                "narration_pitch": cur.narration_pitch,
+                "speaking_pitch": cur.speaking_pitch,
+            }
+            crew[cid] = voice.check_crew({**now, **raw} if isinstance(raw, dict) else raw)
     return voice.Voices(gm, pools, crew)
 
 
@@ -314,7 +323,11 @@ def _routes(r: APIRouter, who: Callable[..., SessionContext], debug: bool) -> No
                 for n in voice.npcs_of(notes)
             ],
             can_make=made is not None and made.ready(),
-            making=sorted(made.making()) if made is not None else [],
+            making=sorted(
+                m
+                for m in (made.making() if made else ())
+                if m.startswith(f"npc:{row.campaign_id}:")
+            ),
         )
 
     @r.put("/games/{game}/cast/{key}")
@@ -340,7 +353,7 @@ def _routes(r: APIRouter, who: Callable[..., SessionContext], debug: bool) -> No
         npc = next((n for n in voice.npcs_of(notes) if n.key == key), None)
         if npc is None:
             raise HTTPException(404, "There is no such NPC in this campaign.")
-        await store.set_npc_voice(ctx, row.campaign_id, key, picked)
+        await store.set_npc_voice(ctx, row.campaign_id, key, picked, picked=True)
         bodies = [n.body for n in notes if isinstance(n.body, dict) and n.body.get("npc") == key]
         return CastMemberOut(
             key=key,
@@ -372,7 +385,7 @@ async def _want_voices(
 ) -> None:
     """Ask for a voice to be made for each speaker in these lines who has none of their own."""
     maker = getattr(request.app.state, "rpg_voice_maker", None)
-    if not isinstance(maker, VoiceMaker):
+    if not isinstance(maker, VoiceMaker) or not maker.ready():
         return
     store = _store(request)
     stories = {
@@ -396,6 +409,7 @@ async def _want_voices(
             stories=stories,
             npc_bodies=bodies,
             campaign=campaign,
+            picked=await store.npc_picked(ctx, campaign),
         ),
     )
 

@@ -127,7 +127,8 @@ describe("voiced play", () => {
     await waitFor(() => expect(calls.some((c) => c.method === "PUT")).toBe(true));
     const puts = calls.filter((c) => c.path === "/api/rpg/voices" && c.method === "PUT");
     expect(puts).toHaveLength(1);
-    expect(puts[0]?.body).toEqual({ gm: { voice: "kokoro-bf_emma", pitch: -2, speed: 0.9 } });
+    // Only what moved: the voice this sheet read may be one the box has since made.
+    expect(puts[0]?.body).toEqual({ gm: { pitch: -2, speed: 0.9 } });
     // A pool keeps its last voice; adding one plays it.
     const women = screen.getByText("Women").parentElement as HTMLElement;
     fireEvent.click(within(women).getByRole("button", { name: "Heart" }));
@@ -196,7 +197,7 @@ describe("voiced play", () => {
     });
     await waitFor(() =>
       expect(calls.filter((c) => c.method === "PUT").at(-1)?.body).toEqual({
-        gm: { voice: "kokoro-bf_emma", pitch: -2, speed: 1 },
+        gm: { pitch: -2 },
         npc: {
           female: ["kokoro-af_bella", "kokoro-bf_isabella", "kokoro-af_heart"],
           male: ["kokoro-am_michael", "kokoro-bm_george"],
@@ -220,7 +221,8 @@ describe("voiced play", () => {
       expect(calls.filter((c) => c.method === "PUT").map((c) => c.body)).toEqual([
         {
           characters: {
-            "1": { voice: "kokoro-am_fenrir", narration_pitch: -1, speaking_pitch: 2 },
+            // The voice itself didn't move, so it isn't sent.
+            "1": { narration_pitch: -1, speaking_pitch: 2 },
           },
         },
       ]),

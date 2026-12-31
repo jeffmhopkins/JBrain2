@@ -110,7 +110,10 @@ export function VoicePick({
 
 /** `later` over `earlier`: each part is sent whole, so the newer one wins. */
 function merge(earlier: RpgVoicesIn, later: RpgVoicesIn): RpgVoicesIn {
-  return { ...earlier, ...later };
+  const out = { ...earlier, ...later };
+  // Vesper's parts are sent only as they change, so a pitch after a voice keeps the voice.
+  if (earlier.gm && later.gm) out.gm = { ...earlier.gm, ...later.gm };
+  return out;
 }
 
 export function VoicesSheet({ onClose }: { onClose: () => void }) {
@@ -193,10 +196,12 @@ export function VoicesSheet({ onClose }: { onClose: () => void }) {
     const next = { ...gm, ...g };
     // Picking a voice locks it in on the box; a pitch or speed leaves the lock as it was.
     const locked = next.locked || next.voice !== gm.voice;
-    change(
-      { ...voices, gm: { ...next, locked } },
-      { gm: { voice: next.voice, pitch: next.pitch, speed: next.speed } },
-    );
+    // Only what moved: the voice this sheet read may be one the box has since replaced.
+    const part: NonNullable<RpgVoicesIn["gm"]> = {};
+    if (g.voice !== undefined) part.voice = g.voice;
+    if (g.pitch !== undefined) part.pitch = g.pitch;
+    if (g.speed !== undefined) part.speed = g.speed;
+    change({ ...voices, gm: { ...next, locked } }, { gm: part });
   };
 
   function togglePool(gender: Gender, v: string) {
