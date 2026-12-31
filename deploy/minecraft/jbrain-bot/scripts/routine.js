@@ -307,13 +307,20 @@ export const torchStep = (obs, st) => {
   const bed = home.bed;
   if (st.torch_done || !Array.isArray(bed)) return null;
   // The inner corners first (two of them); then a ring outside the wall, TORCH_RING out.
-  const inner = (home.torches ?? 0) < HOME_TORCHES;
+  // An inner corner every height of which refused one today is passed by for the ring.
+  const ri = WALL_RADIUS - 1;
+  const lit = new Set((Array.isArray(home.lit) ? home.lit : []).map((c) => String(c)));
+  const innerOpen = [[ri, ri], [-ri, -ri], [ri, -ri], [-ri, ri]].some(
+    ([dx, dz]) =>
+      !lit.has(`${bed[0] + dx},${bed[2] + dz}`) &&
+      [0, 1, -1].some((dy) => !st.torch_tried.includes(`${bed[0] + dx},${bed[1] + dy},${bed[2] + dz}`)),
+  );
+  const inner = (home.torches ?? 0) < HOME_TORCHES && innerOpen;
   const r = inner ? WALL_RADIUS - 1 : TORCH_RING;
   const spots = inner
     ? [[r, r], [-r, -r], [r, -r], [-r, r]]
     : [[r, 0], [0, r], [-r, 0], [0, -r], [r, r], [-r, -r], [r, -r], [-r, r]];
   const heights = inner ? [0, 1, -1] : [0, 1, -1, 2, -2];
-  const lit = new Set((Array.isArray(home.lit) ? home.lit : []).map((c) => String(c)));
   const dark = spots.filter(([dx, dz]) => !lit.has(`${bed[0] + dx},${bed[2] + dz}`));
   if (!dark.length) return null;
   const inv = obs.inv ?? {};
