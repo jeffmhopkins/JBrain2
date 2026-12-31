@@ -867,6 +867,9 @@ export const holePlan = (start, idAt) => {
 // two over the ground outside it (up to four over the bed's floor), with a gate on its first
 // open side that the bot closes behind it at dusk and opens in the morning.
 export const WALL_RADIUS = 3;
+// The ring of torches outside the wall: creepers that blew up the bed came from the dark
+// beyond it (trials 17 to 22, 2026-12-31).
+export const TORCH_RING = 8;
 export const WALL_BLOCK_TICKS = 40;
 
 /** The walk's legs through the home's gate, when it crosses the wall: the gate's inner then
@@ -1872,11 +1875,13 @@ export const homeOf = (entries, dim) => {
   const torches = entries.filter(
     (e) => e[3] === dim && bare(e[4]) === "torch" && Math.max(Math.abs(e[0] - bed[0]), Math.abs(e[1] - bed[1]), Math.abs(e[2] - bed[2])) < WALL_RADIUS,
   );
-  if (torches.length) {
-    home.torches = torches.length;
-    // Their columns, which the routine doesn't light again.
-    home.lit = torches.map((e) => [e[0], e[2]]);
-  }
+  if (torches.length) home.torches = torches.length;
+  // Its torches round the home too, out to past the ring the routine lights outside the
+  // wall: their columns, which it doesn't light again.
+  const round = entries.filter(
+    (e) => e[3] === dim && bare(e[4]) === "torch" && Math.max(Math.abs(e[0] - bed[0]), Math.abs(e[2] - bed[2])) <= TORCH_RING + 2 && Math.abs(e[1] - bed[1]) <= 6,
+  );
+  if (round.length) home.lit = round.map((e) => [e[0], e[2]]);
   return home;
 };
 
