@@ -13,19 +13,28 @@ class HearingTest {
     private class FakeBox(
         // Each phrase's answer, by the first byte it streamed.
         val answers: Map<Byte, () -> String>,
+        // The line carrying the phrase that begins with byte 1 fails as it is written.
         val failFirstLine: Boolean = false,
     ) : Hearing.Box {
         val streamed = Collections.synchronizedList(mutableListOf<ByteArray>())
         val wholes = Collections.synchronizedList(mutableListOf<ByteArray>())
         val cancelled = Collections.synchronizedList(mutableListOf<Int>())
         private var opened = 0
+        private val failing = java.util.concurrent.atomic.AtomicBoolean(false)
 
         override fun open(): Hearing.Line {
             val n = synchronized(this) { opened++ }
             val got = java.io.ByteArrayOutputStream()
             return object : Hearing.Line {
+                var failed = false
+
                 override fun write(pcm: ByteArray) {
-                    if (failFirstLine && n == 0) throw IOException("road changed")
+                    // The line of the phrase begun with byte 1, not the first opened: lines open on a
+                    // pool, so a later phrase's can open first.
+                    if (failFirstLine && pcm.firstOrNull() == 1.toByte() && failing.compareAndSet(false, true)) {
+                        failed = true
+                    }
+                    if (failed) throw IOException("road changed")
                     got.write(pcm)
                 }
 
