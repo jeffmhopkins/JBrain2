@@ -18,6 +18,7 @@ const fake = {
   resume: vi.fn(),
   settle: vi.fn(() => Promise.resolve()),
   dismissError: vi.fn(),
+  keepLive: vi.fn(),
 };
 vi.mock("../useDictation", () => ({
   useDictation: (h: typeof fake.handlers): Dictation => {
@@ -35,6 +36,7 @@ vi.mock("../useDictation", () => ({
       resume: fake.resume,
       settle: fake.settle,
       dismissError: fake.dismissError,
+      keepLive: fake.keepLive,
     };
   },
 }));
@@ -494,5 +496,18 @@ describe("live words", () => {
     liveWords("");
     liveWords("ferns");
     expect(composer().value).toBe("Plant x ferns");
+  });
+
+  it("stay as typed under a backspace, which the phrase's own words are told of", () => {
+    render(box());
+    fireEvent.change(composer(), { target: { value: "Plant " } });
+    composer().setSelectionRange(6, 6);
+    liveWords("hostas and");
+    fireEvent.change(composer(), { target: { value: "Plant hostas an", selectionStart: 15 } });
+    expect(composer().value).toBe("Plant hostas an");
+    expect(fake.keepLive).toHaveBeenCalledWith("hostas and");
+    // Still paused for that phrase: its later guesses don't refill what was erased.
+    liveWords("hostas and ferns");
+    expect(composer().value).toBe("Plant hostas an");
   });
 });

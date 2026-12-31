@@ -15,6 +15,7 @@ vi.mock("./liveDictation", () => ({
   canStreamUploads: () => streaming,
   LiveListening: class {
     landedN: number[] = [];
+    shownPhrase: number | null = 1;
     constructor(show: (t: string) => void) {
       liveShows.push(show);
     }
@@ -186,6 +187,27 @@ describe("useDictation", () => {
     play("quiet", 900);
     await settle();
     expect(onText).toHaveBeenCalledWith("Plant ferns.");
+  });
+
+  it("turns said punctuation into marks, as the keyboard does", async () => {
+    dictate.mockResolvedValue("Is it raining question mark");
+    const { onText } = await listen();
+    play("voice", 600);
+    play("quiet", 900);
+    await settle();
+    expect(onText).toHaveBeenCalledWith("Is it raining?");
+  });
+
+  it("lands only what was said after live words a backspace kept", async () => {
+    streaming = true;
+    streamAnswer = "Is this working question mark";
+    const { hook, onText } = await listen();
+    play("voice", 600);
+    liveShows[0]?.("Is this");
+    act(() => hook.result.current.keepLive("Is this"));
+    play("quiet", 1200);
+    await settle();
+    expect(onText.mock.calls).toEqual([["working?"]]);
   });
 
   it("writes command words down like any others", async () => {

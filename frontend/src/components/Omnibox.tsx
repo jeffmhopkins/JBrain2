@@ -401,6 +401,7 @@ export function Omnibox({
     liveShown.current = null;
     livePaused.current = true;
     const kept = typedOverLive(shown, value, caret);
+    if (kept.kept) dictation.keepLive(shown.words);
     // Left as typed when nothing needs taking out: a rewrite mid-word can upset a keyboard's
     // composing.
     if (kept.text === value) return setText(value);

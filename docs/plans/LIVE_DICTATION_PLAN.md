@@ -79,6 +79,17 @@ the text back as it was when the phrase's own words land, and steps aside when t
 (`typedOverLive`), as the keyboard does. A stream that fails sends the phrase whole, so the
 words always come.
 
+The composer takes a phrase the way the keyboard does (owner, 2026-12-31: dictation in the
+omnibox "doesn't seem to handle things like question marks as well as my keyboard does").
+`spoken.ts` ports the phone's `Spoken.kt` (said "comma", "question mark", "new line" become the
+mark, without doubling the engine's own), and the two suites read one set of cases,
+`android/app/src/test/resources/spoken_cases.tsv`. `placePhrase` spaces a phrase as
+`JBrainVoice.place` does: a mark said on its own sits against the word before, and no space or
+doubled full stop goes before a mark that follows. A backspace into live words keeps them as
+typed, and the phrase's own words land without them (`afterKept`, the keyboard's `afterSent`), so
+erased words don't come back. Not carried over: the keyboard lowercases a phrase's first word
+mid-sentence only when its dictionary knows the word, and the composer has no dictionary.
+
 Known gaps, for L2 on a real device:
 
 - Leaving a field mid-phrase: the framework may commit the field's composing text on the way out

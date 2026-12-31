@@ -324,11 +324,14 @@ function place(
   }
   const before = text.slice(0, from);
   const after = text.slice(to);
-  const lead = before === "" || /\s$/.test(before) ? "" : " ";
-  const trail = after === "" || /^\s/.test(after) ? "" : " ";
-  // An engine ends every phrase with a full stop; dropped into the middle of a sentence, it
-  // would split the sentence in two.
-  const words = /^\s*[\p{L}\p{N}]/u.test(after) ? phrase.replace(/\.$/, "") : phrase;
+  // Spaced as JBrain Keyboard spaces a phrase (`JBrainVoice.place`): a mark said on its own
+  // ("comma") or a new line sits against what came before, and no space goes before a mark
+  // that follows.
+  const lead = before === "" || /\s$/.test(before) || /^[.,?!;:\n]/.test(phrase) ? "" : " ";
+  const trail = after === "" || /^[\s.,?!;:]/.test(after) ? "" : " ";
+  // An engine ends every phrase with a full stop; dropped into the middle of a sentence, or
+  // before a mark, it would split the sentence in two or double the mark.
+  const words = /^[ \t]*[\p{L}\p{N}.,?!;:]/u.test(after) ? phrase.replace(/\.$/, "") : phrase;
   const head = before + lead + words;
   return {
     text: head + trail + after,
@@ -347,6 +350,8 @@ function isWord(ch: string | undefined): boolean {
  *  field: placed where the phrase will land, over the text as it was (`base`), and taken away
  *  again unchanged when its own words land (or when the owner types). */
 export interface LiveShown {
+  /** The live words themselves. */
+  words: string;
   base: string;
   selStart: number;
   selEnd: number;
@@ -362,6 +367,7 @@ export interface LiveShown {
 export function showLive(base: string, selStart: number, selEnd: number, words: string): LiveShown {
   const p = place(base, selStart, selEnd, words);
   return {
+    words,
     base,
     selStart,
     selEnd,
@@ -375,13 +381,17 @@ export function showLive(base: string, selStart: number, selEnd: number, words: 
 
 /** The owner edited the composer while live words showed (`value` is its new text, `caret` its
  *  cursor): the live words go, and the edit stays, on the text as it was without them. Typed
- *  just after them, as a person does, it goes where they were about to land. An edit into the
- *  live words themselves (a backspace on them) only takes them away. */
+ *  just after them, as a person does, it goes where they were about to land.
+ *
+ *  A backspace into the live words keeps them as typed text, less what it erased (`kept`), as
+ *  JBrain Keyboard does: the caller has the phrase's own words come back without them
+ *  (`afterKept`). Taking them all away at one press only had the phrase type them all back as
+ *  it landed (owner, 2026-12-31: "I backspace it all ... and it refills it"). */
 export function typedOverLive(
   shown: LiveShown,
   value: string,
   caret: number,
-): { text: string; caret: number } {
+): { text: string; caret: number; kept?: true } {
   const old = shown.text;
   const { base, from, to, end } = shown;
   // Read the plainest way first: the edit sits wholly before the live words, wholly after them,
@@ -409,11 +419,73 @@ export function typedOverLive(
   )
     suf++;
   const cutEnd = old.length - suf;
-  // Inside the live words (a backspace on them): only they go.
-  if (pre >= from && cutEnd <= end) return { text: base, caret: from };
+  if (pre >= from && cutEnd <= end) {
+    // Erased inside the live words (a backspace on them): the rest of them stay, as typed.
+    if (value.length < old.length) return { text: value, caret, kept: true };
+    // Typed inside them: they go, as for any other key.
+    return { text: base, caret: from };
+  }
   // Across them (a selection replaced): the edit, on the text as it was around them.
   const added = value.slice(pre, value.length - suf);
   const start = Math.min(pre, from);
   const rest = cutEnd > end ? to + (cutEnd - end) : to;
   return { text: base.slice(0, start) + added + base.slice(rest), caret: start + added.length };
+}
+
+/** [landing], a phrase's own words, without the live words of it a backspace kept (`kept`): only
+ *  what was said after them. Ported from JBrain Keyboard (`SentWith.afterSent`): a final hearing
+ *  revises a word here and there ("gonna" to "going to"), so most of them in order is enough, and
+ *  one heard too differently to line up loses as many words off its front as were kept. */
+export function afterKept(kept: string, landing: string): string {
+  return afterSent(kept, landing) ?? afterWords(landing, (kept.match(/\S+/g) ?? []).length);
+}
+
+function afterWords(text: string, n: number): string {
+  const tokens = [...text.matchAll(/\S+/g)];
+  return n >= tokens.length ? "" : text.slice(tokens[n]?.index);
+}
+
+const plainWord = (w: string) => w.toLowerCase().replace(/[^\p{L}\p{N}']/gu, "");
+
+const alike = (a: string, b: string) =>
+  a !== "" && b !== "" && (b.startsWith(a) || a.slice(0, 2) === b.slice(0, 2));
+
+function afterSent(sent: string, landing: string): string | null {
+  const was = sent.split(/\s+/).map(plainWord).filter(Boolean);
+  if (was.length === 0) return null;
+  const tokens = [...landing.matchAll(/\S+/g)];
+  const now = tokens.map((t) => plainWord(t[0]));
+  let i = 0;
+  let j = 0;
+  let matched = 0;
+  while (i < was.length && j < now.length) {
+    const w = was[i] as string;
+    const h = now[j] as string;
+    if (h === "") j++;
+    else if (w === h || (j + 1 < now.length && w === now[j + 1])) {
+      j += w === h ? 1 : 2;
+      i++;
+      matched++;
+    } else if (i + 1 < was.length && was[i + 1] === h) {
+      i += 2;
+      j++;
+      matched++;
+    } else if (i === was.length - 1 && alike(w, h)) {
+      // The last live word, cut short or heard again ("si" to "six"), is that word.
+      i++;
+      j++;
+      matched++;
+    } else if (i === was.length - 1) {
+      // Dropped or merged by the final hearing ("uh"), it takes no new word with it.
+      i++;
+    } else {
+      i++;
+      j++;
+    }
+  }
+  // A short run can't spare a word in ten: one word of three may differ, none of two.
+  const need =
+    was.length <= 2 ? was.length : was.length === 3 ? 2 : Math.floor((was.length * 7 + 9) / 10);
+  if (matched < need) return null;
+  return j >= tokens.length ? "" : landing.slice(tokens[j]?.index);
 }
