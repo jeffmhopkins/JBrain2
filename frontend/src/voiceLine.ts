@@ -53,8 +53,12 @@ export function lineSupported(): boolean {
   );
 }
 
+/** A cloned voice's recording rate: Qwen3-TTS hears at 24 kHz, and a 16 kHz take loses the top
+ *  of the voice (its breath and edge), which a clone then cannot copy. */
+export const CLONE_RATE = 24000;
+
 /** The samples heard, as the 16-bit WAV the box takes, leveled as a voice message is. */
-export function takeToWav(chunks: Float32Array[]): Blob {
+export function takeToWav(chunks: Float32Array[], rate: number = RATE): Blob {
   const n = chunks.reduce((a, c) => a + c.length, 0);
   const all = new Float32Array(n);
   let at = 0;
@@ -68,7 +72,7 @@ export function takeToWav(chunks: Float32Array[]): Blob {
     const v = (all[i] ?? 0) * gain;
     pcm[i] = Math.round((v > 1 ? 1 : v < -1 ? -1 : v) * 32767);
   }
-  return wavFromPcm16(pcm.buffer, RATE);
+  return wavFromPcm16(pcm.buffer, rate);
 }
 
 /** Seconds of speech in what the cutter has heard: every closed phrase plus the open one. */
@@ -89,72 +93,93 @@ export class SpeechCount {
   }
 }
 
-/** Ask for the mic and start a take. Rejects when the mic is refused; the caller says so. */
-export const startLine: StartLine = async (onTick, onLost, onSamples) => {
-  const Ctx = audioCtor();
-  if (!Ctx) throw new Error("This browser can't record");
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-  const release = () => {
-    for (const t of stream.getTracks()) t.stop();
-  };
-  let ctx: AudioContext | null = null;
-  let source: MediaStreamAudioSourceNode;
-  let tap: ScriptProcessorNode;
-  try {
-    ctx = new Ctx();
-    source = ctx.createMediaStreamSource(stream);
-    // A ScriptProcessor, as dictation's: one chunk at a time is all a meter needs.
-    tap = ctx.createScriptProcessor(4096, 1, 1);
-  } catch (e) {
-    // A browser out of audio contexts (iOS caps them) must not keep the mic it granted.
-    release();
-    void ctx?.close();
-    throw e;
-  }
-  const down = new Downsampler(ctx.sampleRate);
-  const count = new SpeechCount();
-  const chunks: Float32Array[] = [];
-  let open = true;
-  tap.onaudioprocess = (ev) => {
-    if (!open) return;
-    const s = down.push(ev.inputBuffer.getChannelData(0));
-    if (onSamples) {
-      // A listener runs for minutes; it keeps its own few seconds, not the whole take.
-      onSamples(s);
-      return;
-    }
-    chunks.push(s);
-    count.push(s);
-    onTick(count.level, count.speech);
-  };
-  source.connect(tap);
-  // A processor that reaches no destination is never run by Chrome; its output is silence.
-  tap.connect(ctx.destination);
-  void ctx.resume?.();
-  const close = () => {
-    if (!open) return;
-    open = false;
-    tap.onaudioprocess = null;
-    source.disconnect();
-    tap.disconnect();
-    release();
-    void ctx?.close();
-  };
-  for (const t of stream.getTracks()) {
-    t.addEventListener?.("ended", () => {
-      if (!open) return;
-      close();
-      onLost();
+interface LineOptions {
+  /** The take's rate; the meter and the speech count stay at 16 kHz either way. */
+  rate: number;
+  /** The mic as it hears, with the browser's echo cancelling, noise suppression and automatic
+   *  gain off: they reshape a voice, and a clone copies the reshaping. */
+  raw: boolean;
+}
+
+function lineStarter({ rate, raw }: LineOptions): StartLine {
+  return async (onTick, onLost, onSamples) => {
+    const Ctx = audioCtor();
+    if (!Ctx) throw new Error("This browser can't record");
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: raw
+        ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+        : true,
     });
-  }
-  return {
-    cancel: close,
-    stop: () => {
-      close();
-      return { wav: takeToWav(chunks), speech: count.speech };
-    },
+    const release = () => {
+      for (const t of stream.getTracks()) t.stop();
+    };
+    let ctx: AudioContext | null = null;
+    let source: MediaStreamAudioSourceNode;
+    let tap: ScriptProcessorNode;
+    try {
+      ctx = new Ctx();
+      source = ctx.createMediaStreamSource(stream);
+      // A ScriptProcessor, as dictation's: one chunk at a time is all a meter needs.
+      tap = ctx.createScriptProcessor(4096, 1, 1);
+    } catch (e) {
+      // A browser out of audio contexts (iOS caps them) must not keep the mic it granted.
+      release();
+      void ctx?.close();
+      throw e;
+    }
+    const down = new Downsampler(ctx.sampleRate);
+    const keep = rate === RATE ? null : new Downsampler(ctx.sampleRate, rate);
+    const count = new SpeechCount();
+    const chunks: Float32Array[] = [];
+    let open = true;
+    tap.onaudioprocess = (ev) => {
+      if (!open) return;
+      const raw = ev.inputBuffer.getChannelData(0);
+      const s = down.push(raw);
+      if (onSamples) {
+        // A listener runs for minutes; it keeps its own few seconds, not the whole take.
+        onSamples(s);
+        return;
+      }
+      chunks.push(keep ? keep.push(raw) : s);
+      count.push(s);
+      onTick(count.level, count.speech);
+    };
+    source.connect(tap);
+    // A processor that reaches no destination is never run by Chrome; its output is silence.
+    tap.connect(ctx.destination);
+    void ctx.resume?.();
+    const close = () => {
+      if (!open) return;
+      open = false;
+      tap.onaudioprocess = null;
+      source.disconnect();
+      tap.disconnect();
+      release();
+      void ctx?.close();
+    };
+    for (const t of stream.getTracks()) {
+      t.addEventListener?.("ended", () => {
+        if (!open) return;
+        close();
+        onLost();
+      });
+    }
+    return {
+      cancel: close,
+      stop: () => {
+        close();
+        return { wav: takeToWav(chunks, rate), speech: count.speech };
+      },
+    };
   };
-};
+}
+
+/** Ask for the mic and start a take. Rejects when the mic is refused; the caller says so. */
+export const startLine: StartLine = lineStarter({ rate: RATE, raw: false });
+
+/** startLine for a cloned voice: a 24 kHz take of the mic as it hears. */
+export const startCloneLine: StartLine = lineStarter({ rate: CLONE_RATE, raw: true });
 
 /** A clip of whoever is talking now, for *Test recognition*. */
 export interface HeardClip {

@@ -6,12 +6,12 @@
  *  that voice sends both to the speech service. */
 import { useEffect, useRef, useState } from "react";
 import { type VoiceClone, api } from "../api/client";
-import { RATE } from "../dictation";
 import {
+  CLONE_RATE,
   type LineRecorder,
   type StartLine,
   lineSupported,
-  startLine,
+  startCloneLine,
   takeToWav,
 } from "../voiceLine";
 import { designReady } from "../voices";
@@ -19,8 +19,10 @@ import { AddRow, ItemList, ItemRow } from "./SettingsControls";
 import { Sheet } from "./Sheet";
 import { MicIcon, StopIcon } from "./icons";
 
+// About 20 seconds read aloud, with a question and an exclamation: Base copies a voice more
+// closely from more of it, and from more than one tone of it.
 export const CLONE_SCRIPT =
-  "The morning was quiet, so I made coffee and read for a while. Then the phone rang, and the whole day changed.";
+  "The morning was quiet, so I made coffee and read for a while. Then the phone rang, and the whole day changed. Was it good news? Honestly, I wasn't sure at first. But by lunch we were laughing about it, and I'm still smiling now!";
 
 /** The box refuses a clip under this (jbrain.audio.voice_clones.MIN_SECONDS). */
 export const MIN_CLIP_S = 3;
@@ -42,7 +44,7 @@ function toBase64(blob: Blob): Promise<string> {
   });
 }
 
-/** An uploaded clip as the box's WAV: mono, RATE Hz, 16-bit, its first MAX_CLIP_S seconds. */
+/** An uploaded clip as the box's WAV: mono, CLONE_RATE Hz, 16-bit, its first MAX_CLIP_S seconds. */
 export async function clipFromFile(file: Blob): Promise<{ wav: Blob; seconds: number }> {
   const Ctx =
     window.AudioContext ??
@@ -52,14 +54,14 @@ export async function clipFromFile(file: Blob): Promise<{ wav: Blob; seconds: nu
   try {
     const decoded = await ctx.decodeAudioData(await file.arrayBuffer());
     const seconds = Math.min(decoded.duration, MAX_CLIP_S);
-    const frames = Math.max(1, Math.round(seconds * RATE));
-    const offline = new OfflineAudioContext(1, frames, RATE);
+    const frames = Math.max(1, Math.round(seconds * CLONE_RATE));
+    const offline = new OfflineAudioContext(1, frames, CLONE_RATE);
     const src = offline.createBufferSource();
     src.buffer = decoded;
     src.connect(offline.destination);
     src.start();
     const rendered = await offline.startRendering();
-    return { wav: takeToWav([rendered.getChannelData(0)]), seconds };
+    return { wav: takeToWav([rendered.getChannelData(0)], CLONE_RATE), seconds };
   } finally {
     void ctx.close();
   }
@@ -89,7 +91,7 @@ interface AddProps {
 
 /** The Add a voice sheet. */
 export function AddVoiceSheet({
-  record = startLine,
+  record = startCloneLine,
   readFile = clipFromFile,
   canDescribe = designReady(),
   design = api.designVoice,
@@ -199,8 +201,8 @@ export function AddVoiceSheet({
     if (cap.current) clearTimeout(cap.current);
     cap.current = null;
     const got = r.stop();
-    // The take's own length: a 44-byte header, then 16-bit mono at RATE.
-    const seconds = Math.max(0, (got.wav.size - 44) / (2 * RATE));
+    // The take's own length: a 44-byte header, then 16-bit mono at CLONE_RATE.
+    const seconds = Math.max(0, (got.wav.size - 44) / (2 * CLONE_RATE));
     setOn(false);
     setBars(Array(BARS).fill(0));
     if (got.speech < MIN_CLIP_S) {
@@ -296,7 +298,7 @@ export function AddVoiceSheet({
   const modes: AddMode[] = canDescribe ? ["rec", "up", "describe"] : ["rec", "up"];
   const modeLabel = { rec: "Record", up: "Upload a clip", describe: "Describe" } as const;
   const clock = `0:${String(Math.floor(take && !on ? take.seconds : elapsed)).padStart(2, "0")}`;
-  const canRecord = record !== startLine || lineSupported();
+  const canRecord = record !== startCloneLine || lineSupported();
 
   return (
     <Sheet title="Add a voice" onClose={onClose}>
@@ -324,7 +326,7 @@ export function AddVoiceSheet({
           <p className="vc-lab">Read this out loud</p>
           <p className="vc-script">{CLONE_SCRIPT}</p>
           <p className="settings-meta">
-            Somewhere quiet, at your normal pace. 10 to 20 seconds is plenty.
+            Somewhere quiet, close to the phone, at your normal pace. About 20 seconds.
           </p>
           {canRecord ? (
             <div className="vc-rec">
