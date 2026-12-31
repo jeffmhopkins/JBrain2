@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -100,12 +101,16 @@ class _Clones:
     def __init__(self) -> None:
         self.added: list[tuple[str, str, bytes, float]] = []
         self.deleted: list[str] = []
+        self.extra: list[Any] = []
 
     async def add(
         self, ctx: Any, name: str, transcript: str, audio: bytes, seconds: float
     ) -> _Clone:
         self.added.append((name, transcript, audio, seconds))
         return _Clone(CLONE)
+
+    async def list(self, ctx: Any) -> list[Any]:
+        return [SimpleNamespace(name=a[0]) for a in self.added] + self.extra
 
     async def delete(self, ctx: Any, clone_id: str) -> bool:
         self.deleted.append(clone_id)
@@ -252,3 +257,13 @@ async def test_a_made_voice_that_could_not_be_given_is_taken_back(
     maker.want(OWNER, [vm.Want("gm", "gm", "Vesper", "idea")])
     await _drain(maker)
     assert clones.deleted == [CLONE]
+
+
+async def test_past_the_cap_no_more_voices_are_made(monkeypatch: pytest.MonkeyPatch) -> None:
+    rpg, clones = _Rpg(Voices()), _Clones()
+    clones.extra = [SimpleNamespace(name=f"NPC {i} (RPG)") for i in range(vm.MADE_MAX)]
+    clones.extra.append(SimpleNamespace(name="Me"))
+    maker = _maker(monkeypatch, rpg, clones)
+    maker.want(OWNER, [vm.Want("gm", "gm", "Vesper", "idea")])
+    await _drain(maker)
+    assert clones.added == [] and rpg.voices.gm == GmVoice()

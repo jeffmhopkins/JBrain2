@@ -46,6 +46,10 @@ HOLD_WAIT_S: Final = 300.0
 _HOLD_POLL_S: Final = 5.0
 # At most this many voices wait to be made; more speakers past it are asked again next read.
 QUEUE_MAX: Final = 12
+# Past this many made voices in the owner's list the box stops making more: a long campaign's
+# crowd would otherwise fill Settings → Voice. The owner can still make one by hand.
+MADE_MAX: Final = 60
+_MADE_SUFFIX: Final = " (RPG)"
 
 
 @dataclass(frozen=True)
@@ -138,7 +142,7 @@ def wants(
 
 def voice_name(name: str) -> str:
     """The kept voice's name in Settings → Voice, so the owner knows where it came from."""
-    return f"{_clip(name, vc.NAME_MAX - 6)} (RPG)"
+    return f"{_clip(name, vc.NAME_MAX - len(_MADE_SUFFIX))}{_MADE_SUFFIX}"
 
 
 class VoiceMaker:
@@ -193,6 +197,11 @@ class VoiceMaker:
                 self._pending.discard(w.target)
 
     async def _make(self, ctx: SessionContext, w: Want) -> None:
+        made_so_far = sum(c.name.endswith(_MADE_SUFFIX) for c in await self._clones.list(ctx))
+        if made_so_far >= MADE_MAX:
+            log.info("rpg.voice_make_capped", made=made_so_far)
+            self._failed.add(w.target)
+            return
         waited = 0.0
         while not puppet_gen.claim():
             if waited >= HOLD_WAIT_S:
