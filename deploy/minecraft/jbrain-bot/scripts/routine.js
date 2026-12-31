@@ -745,7 +745,6 @@ export const learn = (s, answer, st) => {
       st.upgrade_tried = false;
       st.rest_done = false;
       st.rest_from = null;
-    st.rest_from = null;
       st.wall_tried = false;
       st.wall_asked = 0;
       st.gate_tried = false;
