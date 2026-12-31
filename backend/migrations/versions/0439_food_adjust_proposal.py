@@ -5,15 +5,15 @@ The adjust pass no longer changes a counted meal by itself: it stores what it wo
 `adjust_status` to the new `proposed`. Approving applies it; dismissing drops it and the meal
 stays as it was. No new table, so the meals' own RLS policy covers the column.
 
-Revision ID: 0438
-Revises: 0437
+Revision ID: 0439
+Revises: 0438
 Create Date: 2026-12-31
 """
 
 from alembic import op
 
-revision = "0438"
-down_revision = "0437"
+revision = "0439"
+down_revision = "0438"
 branch_labels = None
 depends_on = None
 
