@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { MidTurnNotes, READ_FADE_MS, READ_LINE_MS } from "./MidTurnNotes";
 
@@ -26,6 +26,42 @@ describe("MidTurnNotes", () => {
     expect(read).toHaveTextContent(/skip Estero.*Read by jerv · 2:41/);
     expect(waiting).toHaveClass("waiting");
     expect(screen.getByText("Sent · jerv reads it after this step")).toBeInTheDocument();
+  });
+});
+
+describe("a mid-turn correction", () => {
+  it("draws the corrected message as a hook, not the words the model reads", () => {
+    const onJump = vi.fn();
+    const { container } = render(
+      <MidTurnNotes
+        notes={[
+          {
+            id: "a",
+            text: "(Correcting my earlier message: “She be the widget for this”)\nShow me the widget for this",
+            sentAt: 0,
+          },
+        ]}
+        targets={{ a: [3] }}
+        onJump={onJump}
+      />,
+    );
+    const bubble = container.querySelector(".bubble.me.midturn");
+    expect(bubble).not.toHaveTextContent("Correcting my earlier message");
+    expect(bubble).toHaveTextContent(/Show me the widget for this/);
+    expect(bubble).toHaveTextContent("Sent · jerv reads it after this step");
+    const hook = screen.getByRole("button", { name: /She be the widget for this/ });
+    expect(hook).toHaveClass("msgref", "fix");
+    fireEvent.click(hook);
+    expect(onJump).toHaveBeenCalledWith(3);
+  });
+
+  it("shows the hook unlinked when the corrected message is not in this chat", () => {
+    const { container } = render(
+      <MidTurnNotes
+        notes={[{ id: "a", text: "(Correcting my earlier message: “x”)\ny", sentAt: 0 }]}
+      />,
+    );
+    expect(container.querySelector(".msgref.gone.fix")).toHaveTextContent("x");
   });
 });
 

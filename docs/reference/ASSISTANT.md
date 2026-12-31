@@ -1,6 +1,6 @@
 # JBrain2 — Assistant
 
-> **Status:** Living · **Last verified:** 2026-12-30
+> **Status:** Living · **Last verified:** 2026-12-31
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/ASSISTANT.md`; later ones are in git.
 
@@ -438,6 +438,12 @@ ways, both on `POST /api/chat` and both owner-authored only:
   updated, not saved twice); the edited message's own quotes ride again (`carried_refs`). The
   new owner turn is marked `meta.edited`; the old one's attachments go back to unbound and the
   PWA sends them again.
+
+A message sent while jerv is still working (a mid-turn note, `POST /chat/runs/{id}/notes`)
+carries no `refs`: it rides a tool result, so the PWA writes each quote or correction as a
+leading line of words (`(Correcting my earlier message: “…”)`, `midTurnText`). The PWA reads
+those lines back (`wordedRefs`) and draws them as the same hooks over the note's own words,
+with the "you corrected this" backlink under the message it names; the model keeps the words.
 
 A shared chat's visitor gets no turn `seq` (it counts the box's turns across every chat), time
 or `meta` (`api/chat_share.py`).

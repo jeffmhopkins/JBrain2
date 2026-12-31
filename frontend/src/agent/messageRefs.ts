@@ -76,6 +76,58 @@ export function midTurnText(text: string, refs: ComposerRef[]): string {
   return [...lines, text].filter((t) => t !== "").join("\n");
 }
 
+const WORDED_REF =
+  /^\((?:Correcting my earlier message|Quoting (my|your) earlier message): “(.*)”\)$/;
+
+/** `midTurnText` read back: a message whose references went in as words draws them as the
+ * same hooks a structured send does, and shows the owner only what he wrote under them. The
+ * words stay in the turn, since that is how the model reads them. */
+export function wordedRefs(text: string): { refs: MessageRef[]; body: string } {
+  const lines = text.split("\n");
+  const refs: MessageRef[] = [];
+  let k = 0;
+  for (; k < lines.length && refs.length < MAX_REFS; k++) {
+    const m = WORDED_REF.exec(lines[k] ?? "");
+    if (!m) break;
+    refs.push({
+      kind: m[1] === undefined ? "fix" : "quote",
+      role: m[1] === "your" ? "assistant" : "user",
+      seq: null,
+      at: null,
+      excerpt: m[2] ?? "",
+    });
+  }
+  return refs.length ? { refs, body: lines.slice(k).join("\n") } : { refs, body: text };
+}
+
+const FOLDED_LEAD =
+  /^(?:\((?:Correcting my earlier message|Quoting (?:my|your) earlier message): “.*?”\)\s*)+/;
+
+/** A hook's excerpt without a late note's worded lines: the box clips an excerpt from the
+ * stored turn, folded onto one line, so they can open it. */
+export function hookText(excerpt: string): string {
+  return plain(excerpt).replace(FOLDED_LEAD, "") || plain(excerpt);
+}
+
+/** A message's hooks: its own record when it has one, else any it carries as words (a
+ * mid-turn note that reached jerv only after the turn ended went on as a message). The words
+ * never show either way: they are the model's copy of what the hooks say. */
+export function refsOf(m: { role: string; text: string; refs?: MessageRef[] }): {
+  refs: MessageRef[];
+  body: string;
+} {
+  if (m.role !== "user") return { refs: m.refs ?? [], body: m.text };
+  const worded = wordedRefs(m.text);
+  return m.refs?.length ? { refs: m.refs, body: worded.body } : worded;
+}
+
+/** The leading worded-reference lines of `text` (with their newline), so an edit of the words
+ * under them can put them back on: the box knows them only as words. */
+export function wordedLead(text: string): string {
+  const { refs, body } = wordedRefs(text);
+  return refs.length ? text.slice(0, text.length - body.length) : "";
+}
+
 /** "1m", "3h", "2d": how long ago a quoted message was written. */
 export function ago(at: string | null | undefined, now: number = Date.now()): string {
   if (!at) return "";
@@ -102,7 +154,9 @@ export function refTarget(
   const head = plain(ref.excerpt).replace(/…$/, "");
   for (let i = end - 1; i >= 0; i--) {
     const m = messages[i];
-    if (m?.role === ref.role && plain(m.text).startsWith(head)) return i;
+    if (m?.role !== ref.role) continue;
+    // A mid-turn ref is seq-less and names a late note by the words under its worded lines.
+    if (plain(m.text).startsWith(head) || plain(refsOf(m).body).startsWith(head)) return i;
   }
   return -1;
 }
@@ -112,13 +166,19 @@ export interface BackRef {
   from: number;
   kind: "quote" | "fix";
   at: string | null | undefined;
+  /** Set when the later message is a mid-turn note inside turn `from`: the jump goes to it. */
+  note?: string;
 }
+
+export type NoteTargets = Readonly<Record<string, readonly number[]>>;
 
 export interface MessageLinks {
   /** Per message, where each of its refs points (-1: not in this chat). */
   targets: (readonly number[] | undefined)[];
   /** Per message, the later messages that point back at it. */
   backs: (readonly BackRef[] | undefined)[];
+  /** Per assistant turn, where each of its mid-turn notes' refs points, by note id. */
+  notes: (NoteTargets | undefined)[];
 }
 
 export function messageLinks(
@@ -128,23 +188,47 @@ export function messageLinks(
     seq?: number;
     refs?: MessageRef[];
     at?: string;
+    notes?: readonly { id: string; text: string; sentAt: number; relay?: unknown }[];
   }[],
 ): MessageLinks {
   const targets: (number[] | undefined)[] = [];
   const backs: (BackRef[] | undefined)[] = [];
+  const notes: (Record<string, number[]> | undefined)[] = [];
+  const back = (j: number, b: BackRef) => {
+    if (!backs[j]) backs[j] = [];
+    backs[j]?.push(b);
+  };
   messages.forEach((m, i) => {
-    if (!m.refs?.length) return;
-    const to = m.refs.map((r) => refTarget(messages, r, i));
+    for (const n of m.notes ?? []) {
+      if (n.relay) continue;
+      const { refs } = wordedRefs(n.text);
+      if (!refs.length) continue;
+      const to = refs.map((r) => refTarget(messages, r, i));
+      if (!notes[i]) notes[i] = {};
+      (notes[i] as Record<string, number[]>)[n.id] = to;
+      // A note sits under jerv's turn, never right under what it names, so every one it
+      // points at gets its way back: the "you corrected this" under the message he fixed.
+      to.forEach((j, k) => {
+        if (j >= 0)
+          back(j, {
+            from: i,
+            kind: refs[k]?.kind ?? "quote",
+            at: new Date(n.sentAt).toISOString(),
+            note: n.id,
+          });
+      });
+    }
+    const { refs } = refsOf(m);
+    if (!refs.length) return;
+    const to = refs.map((r) => refTarget(messages, r, i));
     targets[i] = to;
     to.forEach((j, k) => {
       // A quote of the message right above it needs no way back: the hook already shows it.
       if (j < 0 || j === i - 1) return;
-      const kind = m.refs?.[k]?.kind ?? "quote";
-      if (!backs[j]) backs[j] = [];
-      backs[j]?.push({ from: i, kind, at: m.at });
+      back(j, { from: i, kind: refs[k]?.kind ?? "quote", at: m.at });
     });
   });
-  return { targets, backs };
+  return { targets, backs, notes };
 }
 
 /** Keep the previous render's arrays where nothing changed, so a streamed token re-renders no
@@ -166,9 +250,22 @@ export function steadyLinks(prev: MessageLinks | null, next: MessageLinks): Mess
       same(prev.targets[i], t, (x, y) => x === y) ? prev.targets[i] : t,
     ),
     backs: next.backs.map((b, i) =>
-      same(prev.backs[i], b, (x, y) => x.from === y.from && x.kind === y.kind && x.at === y.at)
+      same(
+        prev.backs[i],
+        b,
+        (x, y) => x.from === y.from && x.kind === y.kind && x.at === y.at && x.note === y.note,
+      )
         ? prev.backs[i]
         : b,
     ),
+    notes: next.notes.map((n, i) => {
+      const was = prev.notes[i];
+      if (was === n || !was || !n) return n;
+      const ids = Object.keys(n);
+      return ids.length === Object.keys(was).length &&
+        ids.every((id) => same(was[id], n[id], (x, y) => x === y))
+        ? was
+        : n;
+    }),
   };
 }

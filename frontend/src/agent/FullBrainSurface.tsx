@@ -109,7 +109,15 @@ import {
   markSpots,
   stripModelCitations,
 } from "./markdown";
-import { type BackRef, type MessageLinks, ago, messageLinks, steadyLinks } from "./messageRefs";
+import {
+  type BackRef,
+  type MessageLinks,
+  type NoteTargets,
+  ago,
+  messageLinks,
+  refsOf,
+  steadyLinks,
+} from "./messageRefs";
 import { REREAD_MARK, REREAD_TURN, noteDomain, unframeNote } from "./noteFrame";
 import { OpenChatContext, withoutChatLinks } from "./openChat";
 import { openedPages, pageKey } from "./openedPages";
@@ -861,6 +869,7 @@ export function AgentTranscript({
                           readAloud={rowReadAloud}
                           actions={actions}
                           refTargets={links.targets[i]}
+                          noteTargets={links.notes[i]}
                           backs={links.backs[i]}
                           onJump={jumpTo}
                           editing={editing?.index === i ? editing.row : null}
@@ -1052,6 +1061,7 @@ const TranscriptRow = memo(function TranscriptRow({
   readAloud,
   actions,
   refTargets,
+  noteTargets,
   backs,
   onJump,
   editing,
@@ -1064,9 +1074,11 @@ const TranscriptRow = memo(function TranscriptRow({
   index: number;
   /** Where each message this one quotes sits in the chat (`messageLinks`). */
   refTargets?: readonly number[] | undefined;
+  /** Where each of this turn's mid-turn notes' refs points, by note id. */
+  noteTargets?: NoteTargets | undefined;
   /** The later messages that quote this one. */
   backs?: readonly BackRef[] | undefined;
-  onJump: (index: number) => void;
+  onJump: (index: number, note?: string) => void;
   /** The owner is editing this message in place: the editor stands where its bubble was. */
   editing?: EditingRow | null;
   message: TranscriptMessage;
@@ -1091,18 +1103,20 @@ const TranscriptRow = memo(function TranscriptRow({
   // the last piece is the turn as the rest of this code knows it.
   const refsHere = useMemo(() => ({ targets: refTargets, onJump }), [refTargets, onJump]);
   const parts = isHelperTurn ? [{ message: m, notes: m.notes ?? [] }] : splitAtNotes(m);
-  if (editing)
+  if (editing) {
+    const { refs, body } = refsOf(m);
     return (
       <>
-        {m.refs?.length ? <RefHooks refs={m.refs} targets={refTargets} onJump={onJump} /> : null}
+        {refs.length ? <RefHooks refs={refs} targets={refTargets} onJump={onJump} /> : null}
         <InlineEdit
-          initial={m.text}
+          initial={body}
           midTurn={editing.midTurn}
           onCancel={editing.onCancel}
           onSave={editing.onSave}
         />
       </>
     );
+  }
   return (
     <MsgIndexContext.Provider value={index}>
       <MsgRefsContext.Provider value={refsHere}>
@@ -1166,7 +1180,9 @@ const TranscriptRow = memo(function TranscriptRow({
               // biome-ignore lint/suspicious/noArrayIndexKey: a turn's pieces only grow
               <Fragment key={k}>
                 {bubble}
-                {p.notes.length > 0 && <MidTurnNotes notes={p.notes} />}
+                {p.notes.length > 0 && (
+                  <MidTurnNotes notes={p.notes} targets={noteTargets} onJump={onJump} />
+                )}
               </Fragment>
             );
           })}
@@ -1709,7 +1725,7 @@ function ask(
   };
 }
 
-const NO_LINKS: MessageLinks = { targets: [], backs: [] };
+const NO_LINKS: MessageLinks = { targets: [], backs: [], notes: [] };
 const FLASH_MS = 1600;
 
 /** The message menu's state for one chat: which message's menu is open, which message is being
@@ -1722,7 +1738,7 @@ function useMessageMenu(
   readAloud: Props["readAloud"],
 ): {
   links: MessageLinks;
-  jumpTo: (index: number) => void;
+  jumpTo: (index: number, note?: string) => void;
   editing: { index: number; row: EditingRow } | null;
   popover: ReactNode;
 } {
@@ -1752,8 +1768,10 @@ function useMessageMenu(
     return next;
   }, [on, fb.messages]);
   const jumpTo = useCallback(
-    (index: number) => {
-      const el = chat?.querySelector<HTMLElement>(`[data-msg="${index}"]`);
+    (index: number, note?: string) => {
+      const el =
+        (note && chat?.querySelector<HTMLElement>(`[data-note="${CSS.escape(note)}"]`)) ||
+        chat?.querySelector<HTMLElement>(`[data-msg="${index}"]`);
       if (!el) return;
       const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
       el.scrollIntoView({ block: "center", behavior: still ? "auto" : "smooth" });
@@ -1773,7 +1791,7 @@ function useMessageMenu(
             midTurn: fb.busy,
             onCancel: () => setEditIndex(null),
             onSave: (text: string) => {
-              const old = fb.messages[editIndex]?.text ?? "";
+              const old = refsOf(fb.messages[editIndex] ?? { role: "user", text: "" }).body;
               setEditIndex(null);
               // Words that could not go (a turn started meanwhile, the chat not loaded yet) come
               // down to the composer rather than vanish with the editor.
@@ -1803,13 +1821,17 @@ function useMessageMenu(
     const inPlace = rerun && i === lastUser && (!fb.busy || fb.canMessageMidTurn);
     // A Coder chat's sandbox keeps its own conversation: nothing in it can be quoted or edited.
     const coder = agent === "coder";
+    // What the owner wrote, without the worded refs a late note carries for the model. A ref
+    // with no seq yet is found on the box by the stored words, so it keeps them.
+    const words = refsOf(m).body;
+    const refText = m.seq !== undefined ? words : m.text;
     popover = (
       <MessageMenu
         open={menu}
         chat={chat}
         mine={mine}
         who={when ? `${name} · ${when}` : name}
-        text={m.text}
+        text={words}
         canEdit={mine && !fb.helperRunning && !coder}
         canQuote={!coder}
         reading={readAloud ? readAloud.playing === fb.turnKey(i) : null}
@@ -1821,7 +1843,7 @@ function useMessageMenu(
           fb.addComposerRef({
             kind: "quote",
             role: m.role,
-            text: m.text,
+            text: refText,
             ...(m.seq !== undefined ? { seq: m.seq } : {}),
             ...(m.at !== undefined ? { at: m.at } : {}),
           });
@@ -1839,11 +1861,11 @@ function useMessageMenu(
           fb.addComposerRef({
             kind: "fix",
             role: "user",
-            text: m.text,
+            text: refText,
             ...(m.seq !== undefined ? { seq: m.seq } : {}),
             ...(m.at !== undefined ? { at: m.at } : {}),
           });
-          fb.fillComposer(m.text);
+          fb.fillComposer(words);
           focusComposer();
         }}
         onSelect={() => {
@@ -2023,13 +2045,16 @@ function Bubble({
     // the pairs here too is not a smaller version of the same bug, it is the same bug:
     // the first attempt at this printed each answer a second time, under the row that
     // already had it.
+    // A late mid-turn note carries its correction as words (`midTurnText`): drawn as a hook,
+    // where the chat can draw one.
+    const hooked = quoted ? refsOf(message) : { refs: message.refs ?? [], body: message.text };
     const pairs = answersFromReply(message.text);
     const typed = pairs.length > 0 ? typedAside(message.text) : null;
     // A turn that was ONLY taps has nothing left for the bubble to say, and drops out
     // entirely — but only when it also carries no attachment. Returning early here would
     // skip the bubble below, and with it the `att-chips` a photo sent alongside his
     // answers rides in; losing his file to a rendering rule is not a tidier screen.
-    if (typed === "" && attachments.length === 0 && !message.refs?.length) return shelvedLines;
+    if (typed === "" && attachments.length === 0 && !hooked.refs.length) return shelvedLines;
     // Matched WHOLE, never by prefix: this branch sees every user message in every
     // session, so `startsWith` turned any message of his that happened to open with the
     // marker into a channel event with the marker stripped — his words, wearing the
@@ -2058,8 +2083,8 @@ function Bubble({
     }
     const bubble = (
       <div className="bubble me" data-msg={msgIndex}>
-        {quoted && message.refs?.length ? (
-          <RefHooks refs={message.refs} targets={quoted.targets} onJump={quoted.onJump} inBubble />
+        {quoted && hooked.refs.length ? (
+          <RefHooks refs={hooked.refs} targets={quoted.targets} onJump={quoted.onJump} inBubble />
         ) : null}
         {attachments.length > 0 && (
           <div className="att-chips">
@@ -2070,7 +2095,7 @@ function Bubble({
         )}
         {/* `typed` is the aside from an answered set (the block renders the pairs); null
             means this turn carried no pairs at all, so the text is his whole message. */}
-        {typed === null ? message.text : typed}
+        {typed === null ? hooked.body : typed}
         {message.lateNote && <LateNoteLine />}
       </div>
     );

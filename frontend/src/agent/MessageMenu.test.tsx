@@ -229,7 +229,7 @@ describe("the hook lines", () => {
     const onJump = vi.fn();
     render(<Backlinks links={[{ from: 7, kind: "fix", at: null }]} onJump={onJump} />);
     fireEvent.click(screen.getByText("✎ you corrected this"));
-    expect(onJump).toHaveBeenCalledWith(7);
+    expect(onJump).toHaveBeenCalledWith(7, undefined);
   });
 
   it("says edited and corrected on one line under the owner's own message", () => {

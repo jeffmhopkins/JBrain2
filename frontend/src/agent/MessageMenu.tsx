@@ -5,7 +5,7 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CheckIcon, CopyIcon, PencilIcon, SpeakerIcon } from "../components/icons";
-import { type BackRef, type ComposerRef, ago, plain } from "./messageRefs";
+import { type BackRef, type ComposerRef, ago, hookText, plain } from "./messageRefs";
 import type { MessageRef } from "./types";
 
 /** How long a press is held before the menu opens; a phone's own long-press comes later. */
@@ -416,12 +416,12 @@ export function RefHooks({
         return go ? (
           // biome-ignore lint/suspicious/noArrayIndexKey: a message's refs never change
           <button key={i} type="button" className={`msgref ${r.kind}`} onClick={go}>
-            <RefLine kind={r.kind} text={plain(r.excerpt)} by={refBy(r.kind, r.role, r.at)} />
+            <RefLine kind={r.kind} text={hookText(r.excerpt)} by={refBy(r.kind, r.role, r.at)} />
           </button>
         ) : (
           // biome-ignore lint/suspicious/noArrayIndexKey: a message's refs never change
           <div key={i} className={`msgref gone ${r.kind}`}>
-            <RefLine kind={r.kind} text={plain(r.excerpt)} by={refBy(r.kind, r.role, r.at)} />
+            <RefLine kind={r.kind} text={hookText(r.excerpt)} by={refBy(r.kind, r.role, r.at)} />
           </div>
         );
       })}
@@ -437,7 +437,7 @@ export function Backlinks({
   edited = false,
 }: {
   links: readonly BackRef[];
-  onJump: (index: number) => void;
+  onJump: (index: number, note?: string) => void;
   /** Under the owner's own message: on his side, the hook mirrored to curve up into it. */
   mine?: boolean;
   /** That message was also edited: one line says both, not a second label stacked over it. */
@@ -447,9 +447,10 @@ export function Backlinks({
     <div className={mine ? "msgref-backs mine" : "msgref-backs"}>
       {links.map((b, i) => {
         const when = ago(b.at);
+        const go = () => onJump(b.from, b.note);
         return (
           // biome-ignore lint/suspicious/noArrayIndexKey: backlinks follow transcript order
-          <button key={i} type="button" className="msgref back" onClick={() => onJump(b.from)}>
+          <button key={i} type="button" className="msgref back" onClick={go}>
             <span className="msgref-hook" aria-hidden="true" />
             <span className="msgref-text">
               {edited && i === 0 ? "edited · " : ""}

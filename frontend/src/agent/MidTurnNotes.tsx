@@ -9,6 +9,8 @@ import { CheckIcon, ClockIcon } from "../components/icons";
 import { useHeightGlide } from "../heightGlide";
 import { AttachmentChip } from "./AttachmentChip";
 import { RelayReadNote } from "./ChatMessage";
+import { RefHooks } from "./MessageMenu";
+import { type NoteTargets, wordedRefs } from "./messageRefs";
 import type { MidTurnNote } from "./transcript";
 
 function clock(ms: number): string {
@@ -49,17 +51,39 @@ function useReadPhase(readAt: number | undefined): ReadPhase {
   return phase;
 }
 
-export function MidTurnNotes({ notes }: { notes: readonly MidTurnNote[] }): ReactNode {
+const NOWHERE = (_: number) => {};
+
+export function MidTurnNotes({
+  notes,
+  targets,
+  onJump = NOWHERE,
+}: {
+  notes: readonly MidTurnNote[];
+  /** Where each note's quote or correction points (`messageLinks`), by note id. */
+  targets?: NoteTargets | undefined;
+  onJump?: (index: number) => void;
+}): ReactNode {
   return notes.map((n) =>
     n.relay ? (
       <RelayReadNote key={n.id} note={n.relay} text={n.text} />
     ) : (
-      <OwnNote key={n.id} n={n} />
+      <OwnNote key={n.id} n={n} targets={targets?.[n.id]} onJump={onJump} />
     ),
   );
 }
 
-function OwnNote({ n }: { n: MidTurnNote }): ReactNode {
+function OwnNote({
+  n,
+  targets,
+  onJump,
+}: {
+  n: MidTurnNote;
+  targets: readonly number[] | undefined;
+  onJump: (index: number) => void;
+}): ReactNode {
+  // A note rides a tool result, so a correction or quote goes in as words for the model; the
+  // owner sees it as the hook a send draws, over just what he wrote (owner, 2026-12-31).
+  const { refs, body } = wordedRefs(n.text);
   const box = useRef<HTMLDivElement | null>(null);
   const phase = useReadPhase(n.readAt);
   // Glides only for the line going, so the chat follows the bubble down by the pixel.
@@ -70,6 +94,7 @@ function OwnNote({ n }: { n: MidTurnNote }): ReactNode {
       className={`bubble me midturn${n.readAt === undefined ? " waiting" : ""}`}
       data-note={n.id}
     >
+      {refs.length > 0 && <RefHooks refs={refs} targets={targets} onJump={onJump} inBubble />}
       {n.files && n.files.length > 0 && (
         <div className="att-chips">
           {n.files.map((att) => (
@@ -77,7 +102,7 @@ function OwnNote({ n }: { n: MidTurnNote }): ReactNode {
           ))}
         </div>
       )}
-      {n.text}
+      {body}
       {phase !== "gone" && (
         <output className={`midturn-state${phase === "fading" ? " fading" : ""}`}>
           {n.readAt === undefined ? (
