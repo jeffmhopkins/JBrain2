@@ -65,9 +65,9 @@ let sent = null;
 let endAt = null;
 // One second; "late" is three whole frames (0.12 s and two of 0.3 s), so all of it is
 // scheduled before its end arrives.
-const whole = scenario === "late" ? wav(17280, 24000) : wav(24000, 24000);
+const whole = scenario === "late" ? wav(17280, 24000) : scenario === "empty" ? wav(0, 24000) : wav(24000, 24000);
 // "late": a render near real time, in odd-sized pieces, whose end comes after its last frame.
-const parts = scenario === "late"
+const parts = scenario === "empty" ? [whole] : scenario === "late"
   ? [whole.slice(0, 30), whole.slice(30, 6000), whole.slice(6000, 20011), whole.slice(20011)]
   : [whole.slice(0, 30), whole.slice(30, 9000), whole.slice(9000)];
 process.on("unhandledRejection", () => log.push("unhandled"));

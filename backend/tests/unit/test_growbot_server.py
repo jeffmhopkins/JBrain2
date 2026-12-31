@@ -5369,3 +5369,35 @@ def test_the_sidecar_respells_by_the_boxs_rule(gb: types.ModuleType) -> None:
     lexicon = {"Bluey": "Blue ee", "C++": "see plus plus", "Zoë": "Zo ee", "Merritt": "Mare it"}
     for text in ("Bluey, BLUEY! Blueys", "C++ and c++x", "Zoë's Zoëy", "Merritt-Island", ""):
         assert gb.apply_pronunciation(text, lexicon) == apply_pronunciation(text, lexicon)
+
+
+def test_a_relay_whose_phone_goes_away_stops_its_thread_at_once(gb: types.ModuleType) -> None:
+    import asyncio
+    import io
+    import time as _time
+    from concurrent.futures import ThreadPoolExecutor
+
+    class _Resp(io.BytesIO):
+        status = 200
+        headers: dict[str, str] = {}
+
+        def read1(self, n: int = -1) -> bytes:
+            return b"x"
+
+    async def go() -> float:
+        pool = ThreadPoolExecutor(1)
+        _, _, audio = await gb.relay_audio("http://tts/x", None, {}, executor=pool, read_timeout=30)
+        assert audio is not None
+        await audio.__anext__()
+        await asyncio.sleep(0.1)  # the thread fills its room and waits
+        await audio.aclose()
+        began = _time.monotonic()
+        pool.shutdown(wait=True)
+        return _time.monotonic() - began
+
+    real = gb._OPENER
+    gb._OPENER = types.SimpleNamespace(open=lambda req, timeout: _Resp())
+    try:
+        assert asyncio.run(go()) < 5
+    finally:
+        gb._OPENER = real

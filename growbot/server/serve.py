@@ -4017,9 +4017,10 @@ async def relay_audio(
                     chunk = resp.read1(65536)
                     if not chunk:
                         break
-                    # A phone reading slowly, or a response never read at all, holds the
-                    # render back here rather than in memory, and gives the thread back.
-                    if not room.acquire(timeout=read_timeout):
+                    # A phone reading slowly holds the render back here rather than in
+                    # memory; one gone stops it at once, and a response never read at all
+                    # gives the thread back after the read timeout.
+                    if not room.acquire(timeout=read_timeout) or stop.is_set():
                         break
                     put(("data", chunk))
             except (OSError, ValueError):
@@ -4046,6 +4047,7 @@ async def relay_audio(
                 yield value
         finally:
             stop.set()
+            room.release(RELAY_CHUNKS_AHEAD)  # a thread waiting for room wakes and stops
 
     return status, timing, chunks()
 

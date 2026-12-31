@@ -50,7 +50,7 @@ def test_a_first_line_plays_its_frames_back_to_back() -> None:
     assert got["line"] is True  # the page's Web Audio line is free again
 
 
-@pytest.mark.parametrize("scenario", ["down", "silent"])
+@pytest.mark.parametrize("scenario", ["down", "silent", "empty"])
 def test_a_line_with_no_sound_yet_goes_back_to_the_whole_clip(scenario: str) -> None:
     got = _run(scenario)
     assert got["log"][-1] == "fallback" and "started" not in got["log"]

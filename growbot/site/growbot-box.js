@@ -247,7 +247,8 @@
       done = true;
       clearTimeout(stall);
       if (hdr) take(true);
-      if (!srcs.length) { if (heard) finished(); else fail(); return; }
+      // A header and no sound: the line goes back to the page (fail() is shut once done).
+      if (!srcs.length) { if (heard) finished(); else { stopAll(); h.fallback(); } return; }
       // Its last frame already played (a render near real time): the line is over now.
       if (next <= ac.currentTime) { finished(); return; }
       clearTimeout(ln.wd);
