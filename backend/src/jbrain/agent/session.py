@@ -164,6 +164,8 @@ class AgentSessionInfo:
     food_log: bool = True
     # Location for Jerv: may this chat's turns read the owner's own location history.
     location_access: bool = False
+    # Read answers aloud: the play button on this chat's answers, and the wall speaking it.
+    read_aloud: bool = True
 
     @property
     def search_eligible(self) -> bool:
@@ -254,6 +256,7 @@ def _info(
         # debug chat starts with the column's default on but has no switch to turn it off.
         food_log=row.food_log and row.parent_session_id is None and row.origin != "debug",
         location_access=row.location_access,
+        read_aloud=row.read_aloud,
     )
 
 
@@ -798,6 +801,10 @@ class AgentSessionRepo:
     async def set_food_log(self, ctx: SessionContext, session_id: str, on: bool) -> bool:
         """The chat's Food log switch. No Just once of its own: the health card's covers it."""
         return await self._update_own_chat(ctx, session_id, food_log=on)
+
+    async def set_read_aloud(self, ctx: SessionContext, session_id: str, on: bool) -> bool:
+        """The chat's Read answers aloud switch (it moved here from Server settings → Voice)."""
+        return await self._update_own_chat(ctx, session_id, read_aloud=on)
 
     async def set_location_access(self, ctx: SessionContext, session_id: str, on: bool) -> bool:
         """The chat's Location switch, the health one's twin: off drops an unclaimed Just once."""

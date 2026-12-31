@@ -322,7 +322,7 @@ export function HomeScreen({
   // Local read-aloud: when the owner has enabled read-aloud, each settled answer in the
   // transcript gets a three-state play control (beside its copy button) that speaks that
   // turn on this device (browser TTS). Flipping away from a conversation tab stops it.
-  const readAloud = useReadAloud();
+  const readAloud = useReadAloud(fb.active?.read_aloud !== false);
   useEffect(() => {
     if (convMode === null) readAloud.stop();
   }, [convMode, readAloud.stop]);

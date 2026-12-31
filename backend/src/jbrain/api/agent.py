@@ -2564,12 +2564,12 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
                 brain_emit("llm_input", body.message)
         # Re-sync the wall's read-aloud flag each turn (its own switch, independent of the
         # text gate): the display is ephemeral and loses the flag on restart, so a turn is a
-        # natural resync point. Best-effort display config — never touches the turn.
+        # natural resync point, and the flag is this chat's own (migration 0441), so the wall
+        # speaks the chat being had. Best-effort display config — never touches the turn.
         brain_flag_emit = getattr(request.app.state, "brain_flag_emit", None)
         if brain_flag_emit is not None:
             with contextlib.suppress(Exception):
-                read_aloud = await get_settings_store(request).brain_read_aloud(owner_ctx)
-                brain_flag_emit("read_aloud", read_aloud)  # display panel -> the wall
+                brain_flag_emit("read_aloud", session.read_aloud)  # display panel -> the wall
                 # A live debug-console token means an owner-authorized debug session is open,
                 # so switch on the verbose per-clip TTS trace for its duration (no env
                 # flag/restart). The trace lives in the tts-stt renderer now, so the flag is

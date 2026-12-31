@@ -156,6 +156,8 @@ class SessionOut(BaseModel):
     # Location for Jerv: may this chat's turns read the owner's own location history
     # (agent/location_pass.py). Off by default; the Settings switch and the card's All chat.
     location_access: bool = False
+    # Read answers aloud: the play button on this chat's answers, and the wall speaking its turns.
+    read_aloud: bool = True
     # Who started the chat (pwa | panel | watch | task | camera_alert | tool_review | debug, or
     # null for old rows): the Chats row marks the ones the box began, not the owner.
     origin: str | None = None
@@ -207,6 +209,7 @@ def session_out(info: AgentSessionInfo) -> SessionOut:
         health_stats=info.health_stats,
         food_log=info.food_log,
         location_access=info.location_access,
+        read_aloud=info.read_aloud,
         origin=info.origin,
         from_assistant=info.from_assistant,
     )
@@ -287,6 +290,7 @@ class SessionPatch(BaseModel):
     health_stats: bool | None = None
     food_log: bool | None = None
     location_access: bool | None = None
+    read_aloud: bool | None = None
 
 
 @router.patch("/{session_id}")
@@ -308,6 +312,10 @@ async def update_session(
         raise HTTPException(status_code=404, detail="no such chat")
     if body.location_access is not None and not await repo.set_location_access(
         ctx, session_id, body.location_access
+    ):
+        raise HTTPException(status_code=404, detail="no such chat")
+    if body.read_aloud is not None and not await repo.set_read_aloud(
+        ctx, session_id, body.read_aloud
     ):
         raise HTTPException(status_code=404, detail="no such chat")
     if body.searchable is not None:

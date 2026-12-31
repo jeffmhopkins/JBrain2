@@ -158,6 +158,12 @@ class FakeAgentSessions:
         self._by_id[session_id] = replace(self._by_id[session_id], food_log=on)
         return True
 
+    async def set_read_aloud(self, ctx, session_id, on):  # type: ignore[no-untyped-def]
+        if session_id not in self._by_id:
+            return False
+        self._by_id[session_id] = replace(self._by_id[session_id], read_aloud=on)
+        return True
+
     async def set_location_access(self, ctx, session_id, on):  # type: ignore[no-untyped-def]
         if session_id not in self._by_id:
             return False
@@ -1051,10 +1057,14 @@ def test_chat_resyncs_read_aloud_flag_to_the_wall_display(
     repo: FakeAuthRepo,
     sessions_store: FakeAgentSessions,
 ) -> None:
-    # Each turn re-syncs two independent flags: read_aloud -> the wall (its display panel),
-    # and tts_debug -> the tts-stt renderer (False here since no debug token is live).
+    # Each turn re-syncs two independent flags: read_aloud -> the wall (its display panel), the
+    # chat's own switch (migration 0441), and tts_debug -> the tts-stt renderer (False here since
+    # no debug token is live).
     login(client, repo)
-    sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
+    sessions_store.add(
+        AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW, read_aloud=False)
+    )
+    # The old global switch no longer decides it.
     client.app.state.settings_store.values["brain_read_aloud"] = True  # type: ignore[attr-defined]
     flags: list[tuple[str, bool]] = []
     tts_flags: list[tuple[str, bool]] = []
@@ -1065,7 +1075,7 @@ def test_chat_resyncs_read_aloud_flag_to_the_wall_display(
     resp = client.post("/api/chat", json={"session_id": "sess-1", "message": "hi"})
     assert resp.status_code == 200
     _ = resp.text
-    assert flags == [("read_aloud", True)]  # wall
+    assert flags == [("read_aloud", False)]  # wall
     assert tts_flags == [("tts_debug", False)]  # tts-stt renderer
 
 
@@ -7205,6 +7215,23 @@ def test_the_food_log_is_on_by_default_and_its_own_switch(
     last = passes[-1]
     assert isinstance(last, HealthStatsPass) and not last.reads("read_food_log")
     gone = client.patch(f"/api/sessions/{uuid.uuid4()}", json={"food_log": True})
+    assert gone.status_code == 404
+
+
+def test_a_chats_read_aloud_starts_on_and_is_its_own_switch(
+    client: TestClient, repo: FakeAuthRepo
+) -> None:
+    """Owner, 2026-12-31: Read answers aloud moved from Server settings into each chat."""
+    login(client, repo)
+    sid = client.post("/api/sessions", json={"agent": "jerv"}).json()["id"]
+
+    def row() -> dict[str, Any]:
+        return next(s for s in client.get("/api/sessions").json() if s["id"] == sid)
+
+    assert row()["read_aloud"] is True
+    assert client.patch(f"/api/sessions/{sid}", json={"read_aloud": False}).status_code == 204
+    assert row()["read_aloud"] is False
+    gone = client.patch(f"/api/sessions/{uuid.uuid4()}", json={"read_aloud": True})
     assert gone.status_code == 404
 
 
