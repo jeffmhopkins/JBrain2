@@ -249,6 +249,21 @@ async def test_the_puppets_api_end_to_end(
         assert client.post("/api/puppets/generate", json={"words": "a cat"}).status_code == 409
         router.delay = 0.0
         assert _wait(client, first_tap.json()["job_id"])["status"] == "done"
+        # Stop ends the drawing on the box, saves nothing, and frees the hold for the next one.
+        before = len(client.get("/api/puppets", params={"drafts": True}).json()["puppets"])
+        router.delay = 30.0
+        long = client.post("/api/puppets/generate", json={"words": "a slow cat"}).json()
+        stopped = client.post(f"/api/puppets/jobs/{long['job_id']}/stop")
+        assert stopped.status_code == 200 and stopped.json()["status"] == "stopped"
+        assert stopped.json()["puppet"] is None
+        router.delay = 0.0
+        assert _drawn_job(client, {"words": "a quick cat"})["status"] == "done"
+        after = client.get("/api/puppets", params={"drafts": True}).json()["puppets"]
+        assert len(after) == before + 1
+        # Stopping one that already ended changes nothing.
+        again = client.post(f"/api/puppets/jobs/{long['job_id']}/stop").json()
+        assert again["status"] == "stopped"
+        assert client.post("/api/puppets/jobs/nope/stop").status_code == 404
         # jerv's generate_puppet holds the same one drawing: the screen is told, not queued.
         assert puppet_gen.claim()
         try:

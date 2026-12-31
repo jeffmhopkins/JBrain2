@@ -747,6 +747,21 @@ def _near(a: tuple[int, ...], b: tuple[int, ...], limit: int) -> bool:
 
 
 Cutout = Callable[[Image.Image], Awaitable[Image.Image | None]]
+# Each picture as it is painted, a small JPEG, so the screen's stage shows the puppet being
+# made rather than the old one under a spinner (owner, 2026-12-31: "while its painting new
+# poses for a puppet it should show it in the main preview screen").
+Show = Callable[[bytes], Awaitable[None]]
+PREVIEW_SIDE = 384
+PREVIEW_QUALITY = 80
+
+
+def preview(img: Image.Image) -> bytes:
+    """A painted picture as the small JPEG the stage shows while the puppet is made."""
+    small = img.convert("RGB")
+    small.thumbnail((PREVIEW_SIDE, PREVIEW_SIDE), Image.Resampling.LANCZOS)
+    out = io.BytesIO()
+    small.save(out, format="JPEG", quality=PREVIEW_QUALITY)
+    return out.getvalue()
 
 
 def cutout_fetcher(tts_url: str) -> Cutout:
@@ -1064,9 +1079,10 @@ class _Painter:
         say: Callable[[str], Awaitable[None]],
         seed: int | None,
         local_only: bool,
+        show: Show | None = None,
     ) -> None:
         self.render, self.router, self.look, self.say = render, router, look, say
-        self.seed, self.local_only = seed, local_only
+        self.seed, self.local_only, self.show = seed, local_only, show
         self.use(png)
         self.teeth: list[Image.Image] = []
         self.hair = ""
@@ -1081,7 +1097,15 @@ class _Painter:
             resolution="medium",
             seed=None if self.seed is None else self.seed + again,
         )
-        return square(out)
+        img = square(out)
+        await self.shown(img)
+        return img
+
+    async def shown(self, img: Image.Image) -> None:
+        """Every try is shown, the ones the look-over throws away too: what is on the stage is
+        what the painter is working on now."""
+        if self.show is not None:
+            await self.show(preview(img))
 
     async def checked(
         self, what: str, prompt: str, shape: str | None
@@ -1148,6 +1172,7 @@ class _Painter:
 async def _finish(p: _Painter, *, cutout: Cutout | None) -> str:
     """The rig from a painted face: cut out, blinked, every mouth painted and placed."""
     say, look = p.say, p.look
+    await p.shown(p.face)
     matte = None
     if cutout is not None:
         await say("Taking the background off…\n")
@@ -1286,6 +1311,7 @@ async def repaint(
     seed: int | None = None,
     local_only: bool = True,
     cutout: Cutout | None = None,
+    show: Show | None = None,
 ) -> str:
     """A painted puppet's rig changed as the owner asked: one `mouth` repainted with the words
     as its change, every mouth repainted where `area` moves it, or with neither the whole face
@@ -1296,7 +1322,7 @@ async def repaint(
     look = look_of(rig)
     out = io.BytesIO()
     parts.face.save(out, format="PNG")
-    p = _Painter(render, router, out.getvalue(), look, say, seed, local_only)
+    p = _Painter(render, router, out.getvalue(), look, say, seed, local_only, show)
     if mouth is None and area is None:
         if not change:
             raise PaintError("Say what should change.")
@@ -1319,6 +1345,7 @@ async def repaint(
             raise PaintError("Give the mouth a smaller box.")
     # One mouth alone has no other painting to hold its teeth to; every mouth moved together
     # is held to its first teeth as a new painting is.
+    await p.shown(p.face)
     p.hair = await facial_hair(p.router, p.face, local_only=local_only)
     edits = await p.mouths((mouth,) if mouth is not None else look.order, change)
     if not edits:
@@ -1347,6 +1374,7 @@ async def paint(
     cutout: Cutout | None = None,
     look: Look = CLAY,
     photo: bytes | None = None,
+    show: Show | None = None,
 ) -> puppets.Puppet:
     """A puppet of the subject in `words`, or of who is in the `photo`, painted in the `look`
     and saying each step as it starts. The words name who or what it is; the style is the
@@ -1373,7 +1401,8 @@ async def paint(
             resolution="medium",
             seed=seed,
         )
-    rig = await _finish(_Painter(render, router, png, look, say, seed, local_only), cutout=cutout)
+    painter = _Painter(render, router, png, look, say, seed, local_only, show)
+    rig = await _finish(painter, cutout=cutout)
     return puppets.Puppet(
         key="painted",
         name=name_from(subject) if subject else "Photo puppet",

@@ -710,10 +710,37 @@ async def test_the_live_feed_streams_each_piece_then_ends() -> None:
     job.status = "done"
     job.close()
     await asyncio.wait_for(reader, 2)
-    assert got[0] == {"type": "snapshot", "thinking": "A fox ", "written": 0}
+    assert got[0] == {"type": "snapshot", "thinking": "A fox ", "written": 0, "picture": ""}
     assert [g.get("text") for g in got[1:3]] == ["needs ", "a tail."]
     assert got[3] == {"type": "written", "written": 4}
     assert got[-1] == {"type": "end", "status": "done"} and job.watchers == []
+
+
+async def test_each_painted_picture_is_shown_live_and_kept_for_a_late_screen() -> None:
+    import json as _json
+
+    from jbrain.api.puppets import DrawJob, live_events
+
+    job = DrawJob(id="j", words="a fox")
+    await job.show(b"first")
+    feed = live_events(job)
+    got: list[dict] = []
+
+    async def read() -> None:
+        async for raw in feed:
+            got.append(_json.loads(raw.decode().removeprefix("data: ")))
+
+    reader = asyncio.create_task(read())
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    await job.show(b"second")
+    job.status = "done"
+    job.close()
+    await asyncio.wait_for(reader, 2)
+    # A screen that joins late gets the picture the painter is on in its snapshot.
+    assert got[0]["picture"] == "data:image/jpeg;base64,Zmlyc3Q="
+    assert got[1] == {"type": "picture", "picture": "data:image/jpeg;base64,c2Vjb25k"}
+    assert job.picture == got[1]["picture"]
 
 
 async def test_a_watcher_that_stops_reading_is_dropped_not_grown() -> None:

@@ -491,6 +491,20 @@ async def test_paint_says_each_step_and_makes_a_clay_puppet() -> None:
     ]
 
 
+async def test_each_picture_is_shown_as_it_is_painted() -> None:
+    shown: list[bytes] = []
+
+    async def show(jpeg: bytes) -> None:
+        shown.append(jpeg)
+
+    await pp.paint(_Render(), _Vision(), "a fox", say=_quiet, seed=3, show=show)  # type: ignore[arg-type]
+    # The face, its blink, then each of clay's seven mouths, each a small JPEG.
+    assert len(shown) == 2 + len(pp.ORDER)
+    for jpeg in shown:
+        with Image.open(io.BytesIO(jpeg)) as img:
+            assert img.format == "JPEG" and max(img.size) <= pp.PREVIEW_SIDE
+
+
 class _Checker(_Vision):
     """A vision model that looks each edit over: `verdicts` answer the same-face checks in
     turn, and any other read gets the bbox text."""

@@ -124,6 +124,13 @@ export function mockPuppets(url: URL, method: string, init?: RequestInit): Respo
   if (path === "/api/puppets/jobs" && method === "GET") {
     return json({ jobs: [...JOBS.values()].map((h) => h.job).reverse() });
   }
+  const stopMatch = path.match(/^\/api\/puppets\/jobs\/([^/]+)\/stop$/);
+  if (stopMatch && method === "POST") {
+    const held = JOBS.get(decodeURIComponent(stopMatch[1] ?? ""));
+    if (!held) return json({ detail: "No such drawing." }, 404);
+    held.job = { ...held.job, status: "stopped", puppet: null };
+    return json(held.job);
+  }
   const liveMatch = path.match(/^\/api\/puppets\/jobs\/([^/]+)\/live$/);
   if (liveMatch && method === "GET") {
     if (!JOBS.has(decodeURIComponent(liveMatch[1] ?? ""))) {

@@ -313,6 +313,68 @@ describe("PuppetsScreen", () => {
     release();
   });
 
+  it("shows each picture on the stage as the box paints it", async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    vi.spyOn(api, "puppetJobLive").mockImplementation(async function* () {
+      yield {
+        type: "snapshot",
+        thinking: "",
+        written: 0,
+        picture: "data:image/jpeg;base64,AA==",
+      } as const;
+      yield { type: "picture", picture: "data:image/jpeg;base64,BB==" } as const;
+      await held;
+      yield { type: "end", status: "done" } as const;
+    });
+    vi.spyOn(api, "puppetGenerate").mockResolvedValue(job());
+    vi.spyOn(api, "puppetJob").mockResolvedValue(job());
+    render(<PuppetsScreen />);
+    await screen.findByText("On stage: Tinker Tom");
+    fireEvent.change(screen.getByLabelText("Describe a new puppet"), {
+      target: { value: "a fox" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Generate/ }));
+    const img = await screen.findByAltText("The puppet as it is painted");
+    await waitFor(() => expect(img).toHaveAttribute("src", "data:image/jpeg;base64,BB=="));
+    // The note shrinks to a chip so the painting is never hidden under it.
+    expect(screen.getByText("Painting the new puppet…")).toBeInTheDocument();
+    expect(screen.queryByText("Making a new puppet…")).toBeNull();
+    release();
+  });
+
+  it("Stop ends the drawing on the box and puts the stage back", async () => {
+    vi.spyOn(api, "puppetJobLive").mockImplementation(async function* () {
+      await new Promise(() => undefined);
+    });
+    vi.spyOn(api, "puppetGenerate").mockResolvedValue(job());
+    let stopped = false;
+    vi.spyOn(api, "puppetJob").mockImplementation(async () =>
+      job(stopped ? { status: "stopped" } : {}),
+    );
+    const stop = vi.spyOn(api, "puppetStop").mockImplementation(async () => {
+      stopped = true;
+      return job({ status: "stopped" });
+    });
+    render(<PuppetsScreen />);
+    await screen.findByText("On stage: Tinker Tom");
+    fireEvent.change(screen.getByLabelText("Describe a new puppet"), {
+      target: { value: "a fox" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Generate/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
+    await waitFor(() => expect(stop).toHaveBeenCalledWith(job().job_id));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).toBeNull(), {
+      timeout: 3000,
+    });
+    expect(await screen.findByText("On stage: Tinker Tom")).toBeInTheDocument();
+    expect(screen.queryByText(/The drawing failed/)).toBeNull();
+    // The try is kept in the history as stopped, never as one that drew.
+    expect(screen.getByText("Stopped")).toBeInTheDocument();
+  });
+
   it("a live feed that drops reconnects and picks up from its snapshot", async () => {
     let calls = 0;
     vi.spyOn(api, "puppetJobLive").mockImplementation(async function* () {

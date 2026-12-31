@@ -182,6 +182,11 @@ export function PuppetsScreen() {
   const [keeping, setKeeping] = useState(false);
   // The drawing's work as it happens: the model's thinking and how much it has written.
   const [work, setWork] = useState<{ thinking: string; written: number } | null>(null);
+  // The picture the box is painting now, shown on the stage in place of the old puppet.
+  const [painting, setPainting] = useState("");
+  const [stopping, setStopping] = useState(false);
+  // The drawing Stop would end, known only once the box answered Generate.
+  const [jobId, setJobId] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Puppet[]>([]);
   const [tries, setTries] = useState<PuppetJob[]>([]);
   const following = useRef<string | null>(null);
@@ -286,6 +291,7 @@ export function PuppetsScreen() {
     if (following.current === started.job_id) return null;
     const base = ask?.from ?? (started.start_from || null);
     following.current = started.job_id;
+    setJobId(started.job_id);
     setDrawing(true);
     setWork({ thinking: started.thinking ?? "", written: started.written ?? 0 });
     const live = watchLive(started.job_id);
@@ -312,6 +318,8 @@ export function PuppetsScreen() {
       if (!alive.current) return null;
       const done = job;
       setTries((list) => [done, ...list.filter((t) => t.job_id !== done.job_id)]);
+      // Stopped by the owner: nothing to say beyond the stage going back to what it showed.
+      if (job.status === "stopped") return null;
       if (job.status === "failed" || !job.puppet) {
         const why = (job.error || "the model gave nothing usable").replace(/[.\s]+$/, "");
         setError(`The drawing failed: ${why}. Its thinking is below.`);
@@ -335,7 +343,23 @@ export function PuppetsScreen() {
     } finally {
       live.stop();
       if (following.current === started.job_id) following.current = null;
+      if (alive.current) setJobId(null);
       if (alive.current) setDrawing(false);
+    }
+  }
+
+  /** Stop the drawing on the box itself, so the GPU is free, not just stop watching it. The
+   *  follow loop then reads "stopped" and puts the stage back. */
+  async function stopDrawing() {
+    const id = jobId;
+    if (!id) return;
+    setStopping(true);
+    try {
+      await api.puppetStop(id);
+    } catch (err) {
+      setError(errorText(err, "The box didn't stop the drawing."));
+    } finally {
+      if (alive.current) setStopping(false);
     }
   }
 
@@ -347,10 +371,13 @@ export function PuppetsScreen() {
     const abort = new AbortController();
     let text = "";
     let written = 0;
+    let picture = "";
     let frame = 0;
     const paint = () => {
       frame = 0;
-      if (alive.current && !abort.signal.aborted) setWork({ thinking: text, written });
+      if (!alive.current || abort.signal.aborted) return;
+      setWork({ thinking: text, written });
+      setPainting(picture);
     };
     const soon = () => {
       if (!frame) frame = requestAnimationFrame(paint);
@@ -362,6 +389,9 @@ export function PuppetsScreen() {
             if (event.type === "snapshot") {
               text = event.thinking;
               written = event.written;
+              picture = event.picture ?? "";
+            } else if (event.type === "picture") {
+              picture = event.picture;
             } else if (event.type === "thinking") {
               text += event.text;
               if (text.length > THINKING_MAX) text = `…${text.slice(-THINKING_MAX)}`;
@@ -382,6 +412,7 @@ export function PuppetsScreen() {
         abort.abort();
         if (frame) cancelAnimationFrame(frame);
         frame = 0;
+        if (alive.current) setPainting("");
       },
     };
   }
@@ -646,7 +677,9 @@ export function PuppetsScreen() {
 
   const stage = (
     <div className="pup-stage">
-      {shown ? (
+      {drawing && painting ? (
+        <img className="pup-painting" src={painting} alt="The puppet as it is painted" />
+      ) : shown ? (
         stillMouth ? (
           <MouthTile puppet={shown} name={stillMouth} box={null} />
         ) : (
@@ -659,7 +692,24 @@ export function PuppetsScreen() {
       {tab === "edit" && moving && box && !drawing && (
         <MoveBox box={moveTo ?? box} onBox={setMoveTo} />
       )}
+      {drawing && painting && (
+        <output className="pup-painting-chip">
+          <div className="pup-spin" aria-hidden="true" />
+          {tab === "edit" ? "Changing the puppet…" : "Painting the new puppet…"}
+        </output>
+      )}
       {drawing && (
+        <button
+          type="button"
+          className="pup-stop"
+          disabled={stopping || !jobId}
+          onClick={() => void stopDrawing()}
+        >
+          <StopIcon size={14} />
+          {stopping ? "Stopping…" : "Stop"}
+        </button>
+      )}
+      {drawing && !painting && (
         <output className="pup-busy">
           <div>
             <div className="pup-spin" aria-hidden="true" />
@@ -922,8 +972,20 @@ export function PuppetsScreen() {
                     <li key={t.job_id}>
                       <details>
                         <summary>
-                          <span className={t.status === "failed" ? "pup-bad" : "pup-good"}>
-                            {t.status === "failed" ? "Failed" : "Drew"}
+                          <span
+                            className={
+                              t.status === "failed"
+                                ? "pup-bad"
+                                : t.status === "stopped"
+                                  ? "pup-stopped"
+                                  : "pup-good"
+                            }
+                          >
+                            {t.status === "failed"
+                              ? "Failed"
+                              : t.status === "stopped"
+                                ? "Stopped"
+                                : "Drew"}
                           </span>{" "}
                           {t.puppet ? `${t.puppet.name}, from ` : ""}“{t.words}”
                           {t.seconds !== undefined ? ` · ${Math.round(t.seconds)} s` : ""}
