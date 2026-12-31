@@ -919,6 +919,12 @@ sleep in a bed at all.
   exception to B1's pickup rule, it may collect its **own** drops: only around the death the
   pack logged for the bot's recorded entity id, within 30 blocks and under 4 minutes old,
   and nothing at all when another player's logged death is within that radius.
+  - The game keeps a spawn point only as long as the body, so a `spawn` with no spot puts
+    the bot by its own newest bed and sets its respawn point there (the world's spawn when
+    that ground won't load). After a server restart on 2026-12-31 it had come back at the
+    world's spawn, 300 blocks from home, and died twice on the walk back empty-handed.
+  - **Hurt by day** (under 12 health), it walks home, eats if it is too hungry to heal, and
+    waits there until it has 18 again, giving up for the day after two minutes without healing.
 - **The model is the planner, not the driver.**
   - A routine call to Qwen4 happens only at a decision point: where to dig next, a step that
     failed twice, or a new night. There are **at most 6 calls an hour and 60 a day**.

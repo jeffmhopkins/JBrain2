@@ -376,3 +376,57 @@ test("shut out of its wall after dark, it goes to the gate and opens it from out
   // Inside and shut at night, it stays in.
   assert.notEqual(r.decide(obs({ home: shut, time: night, pos: { x: 100.5, y: 64, z: 200.5 } }), st).args?.gate, "open");
 });
+
+test("hurt by day it walks home and rests there until healed, then goes on", () => {
+  const st = state();
+  const away = { x: 130.5, y: 64, z: 230.5 };
+  let s = r.decide(obs({ pos: away, health: 7, hunger: 20 }), st);
+  assert.deepEqual([s.verb, s.args, s.why, s.rest], ["go_to", { x: 100.5, y: 64, z: 200.5 }, "hurt: home to rest", true]);
+  s = r.decide(obs({ health: 7, hunger: 20 }), st);
+  assert.deepEqual([s.verb, s.why], ["wait", "resting at home (health 7)"]);
+  assert.equal(st.rest_from, DAY.tick);
+  // Over REST_BELOW but short of REST_UNTIL, a rest under way goes on.
+  assert.equal(r.decide(obs({ health: 14, hunger: 20, time: { tick: 1400 } }), st).verb, "wait");
+  s = r.decide(obs({ health: r.REST_UNTIL, hunger: 20, time: { tick: 1600 } }), st);
+  assert.equal(s.verb, "go_to");
+  assert.equal(st.rest_from, null);
+  // Not hurt enough to start one.
+  assert.equal(r.decide(obs({ health: r.REST_BELOW, hunger: 20 }), state()).verb, "go_to");
+  assert.equal(r.decide(obs({ health: r.REST_BELOW, hunger: 20 }), state()).why, "");
+});
+
+test("a rest eats first when it is too hungry to heal, and none without food", () => {
+  const st = state();
+  const fed = obs({ health: 5, hunger: 12, inv: { stone_pickaxe: 1, bread: 3 } });
+  let s = r.decide(fed, st);
+  assert.deepEqual([s.verb, s.why, s.rest], ["eat", "hurt: eating to heal", true]);
+  r.learn(s, { status: "done" }, st);
+  assert.equal(st.rest_done, false);
+  // A meal that won't go down gives up today's rest, and isn't a fault.
+  r.learn(s, { status: "failed", why: "no food" }, st);
+  assert.deepEqual([st.rest_done, st.fails], [true, 0]);
+  assert.equal(r.decide(fed, st).why, "");
+  // A reflex had the body: tried again after the wait.
+  const busy = state();
+  r.learn(s, { status: "failed", why: "busy with flee" }, busy);
+  assert.deepEqual([busy.rest_done, busy.pause], [false, true]);
+  // Starving with nothing to eat: a wait heals nothing, so it goes on.
+  assert.notEqual(r.decide(obs({ health: 5, hunger: 12 }), state()).why, "resting at home (health 5)");
+});
+
+test("a rest that doesn't heal is given up for the day, and tried again after sleep", () => {
+  const st = state();
+  assert.equal(r.decide(obs({ health: 6, hunger: 20 }), st).verb, "wait");
+  assert.equal(r.decide(obs({ health: 6, hunger: 20, time: { tick: DAY.tick + r.REST_MAX_TICKS + 1 } }), st).why, "");
+  assert.equal(st.rest_done, true);
+  assert.notEqual(r.decide(obs({ health: 6, hunger: 20 }), st).verb, "wait");
+  r.learn(r.step("sleep"), { status: "done" }, st);
+  assert.equal(st.rest_done, false);
+  // Unreadable health never rests.
+  assert.notEqual(r.decide(obs({ health: null, hunger: 20 }), state()).verb, "wait");
+});
+
+test("the routine's foods are the pack's", async () => {
+  const R = await import("../jbrain-bot/scripts/bot_rules.js");
+  assert.deepEqual([...r.FOOD_IDS].sort(), Object.keys(R.FOOD).sort());
+});

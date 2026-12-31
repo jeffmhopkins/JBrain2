@@ -216,6 +216,8 @@ export class SimulatedPlayer extends Player {
 export const gametest = { spawned: [] };
 
 export const spawnSimulatedPlayer = (where, name, gameMode) => {
+  // A test's unloaded ground: the game throws for a body spawned there.
+  if (sim.refuseSpawnAt?.(where)) throw new Error("LocationInUnloadedChunkError");
   const p = new SimulatedPlayer(name, where.dimension, gameMode);
   p.location = { x: where.x, y: where.y, z: where.z };
   gametest.spawned.push(p);

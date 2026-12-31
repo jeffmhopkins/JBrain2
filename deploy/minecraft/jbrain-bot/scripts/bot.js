@@ -2324,6 +2324,22 @@ const removeLeftover = () => {
   return id;
 };
 
+/** Where the bot stands by its own newest bed (the home the routine keeps), or undefined. */
+const bedSpot = (dimension) => {
+  const home = R.homeOf(placedSpots({ dimension }), dimension.id);
+  return home ? { x: home.bed[0] + 0.5, y: home.bed[1] + 1, z: home.bed[2] + 0.5 } : undefined;
+};
+
+/** Its respawn point by its bed: whether the game took it. */
+const setBedSpawn = (b, at) => {
+  try {
+    b.setSpawnPoint({ x: Math.floor(at.x), y: Math.floor(at.y), z: Math.floor(at.z), dimension: b.dimension });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 const spawnPoint = (at, dimension) => {
   if (at) return at;
   const s = world.getDefaultSpawnLocation();
@@ -2487,8 +2503,20 @@ const ops = {
     // its recorded id, it is taken away before a second JB-Bot appears.
     const left = removeLeftover();
     const dimension = world.getDimension("minecraft:overworld");
-    const where = spawnPoint(q.at, dimension);
-    bot = spawnSimulatedPlayer({ dimension, ...where }, R.BOT_NAME, GameMode.Survival);
+    // By its bed, as a player whose bed it is would come back: the game keeps a spawn point
+    // only as long as the body, so after a restart the next one came back at the world's
+    // spawn, and on the box (2026-12-31) died twice walking 300 blocks home empty-handed.
+    const bed = q.at ? undefined : bedSpot(dimension);
+    let where = spawnPoint(q.at ?? bed, dimension);
+    try {
+      bot = spawnSimulatedPlayer({ dimension, ...where }, R.BOT_NAME, GameMode.Survival);
+    } catch (e) {
+      // Its bed's ground not loaded: the world's spawn, as before.
+      if (!bed) throw e;
+      where = spawnPoint(undefined, dimension);
+      bot = spawnSimulatedPlayer({ dimension, ...where }, R.BOT_NAME, GameMode.Survival);
+    }
+    const spawn = bed ? setBedSpawn(bot, bed) : undefined;
     world.setDynamicProperty(BOT_ID, bot.id);
     died = undefined;
     // The stable jbrain pack skips this body by its id (its welcome, Tricorder, death
@@ -2503,6 +2531,7 @@ const ops = {
     wayOut = undefined;
     hole = undefined;
     const fields = { entity: bot.id, at: where, restored };
+    if (spawn !== undefined) fields.spawn = spawn;
     if (left) fields.removed = left;
     reply(q.id, "done", fields);
   },

@@ -64,6 +64,14 @@ const CHEST_LASTING = ["needs a chest it placed", "its chest is joined", "the ch
 export const MINE_TO_SIDE = 24;
 export const MINE_TO_DOWN = 48;
 export const MINE_TO_UP = 8;
+// Hurt under REST_BELOW by day, it rests at home until REST_UNTIL: a fight ends at the
+// pack's LOW_HEALTH (6), and a walk to work on that is one zombie from a death. It heals
+// only fed to REGEN_HUNGER (the game's), and gives up after REST_MAX_TICKS (a mob at the
+// bed keeps it from healing), once a day.
+export const REST_BELOW = 12;
+export const REST_UNTIL = 18;
+export const REGEN_HUNGER = 18;
+export const REST_MAX_TICKS = 2400;
 // A verb that failed this many times in a row stops the routine, rather than loop on it.
 export const FAILS_MAX = 3;
 export const PICKAXES = ["diamond_pickaxe", "iron_pickaxe", "stone_pickaxe", "wooden_pickaxe"];
@@ -136,6 +144,10 @@ export const freshState = () => ({
   wood_placed: false,
   // The last walk home ended at its shut gate, outside: it opens it from there.
   at_gate: false,
+  // The time of day a rest at home began (null: not resting), and whether today's rest
+  // ran out without healing.
+  rest_from: null,
+  rest_done: false,
   // Set once today's wooden-to-stone pickaxe craft was tried, made or not.
   upgrade_tried: false,
   // Armor work under way: it goes on away from the bed, by its table or furnace.
@@ -359,6 +371,42 @@ export const reachable = (start, at) => {
   return !(dx === 0 && dz === 0 && dy >= -2 && dy <= 1);
 };
 
+// The pack's FOOD (bot_rules.js), which the eat verb eats from.
+export const FOOD_IDS = new Set([
+  "golden_carrot", "cooked_beef", "cooked_porkchop", "rabbit_stew", "mushroom_stew", "beetroot_soup",
+  "cooked_mutton", "cooked_salmon", "cooked_chicken", "bread", "baked_potato", "cooked_cod", "cooked_rabbit",
+  "pumpkin_pie", "apple", "carrot", "beef", "porkchop", "mutton", "melon_slice", "sweet_berries", "cookie",
+  "potato", "beetroot", "dried_kelp", "cod", "salmon",
+]);
+
+/** Hurt by day: home, a meal if it isn't fed enough to heal, then a wait there until it
+ * has, or null to go on. */
+const restStep = (obs, st, tick, atHome, goHome) => {
+  // Unread (null) is unknown, never 0.
+  const health = obs.health == null ? Number.NaN : Number(obs.health);
+  const hunger = Number(obs.hunger ?? REGEN_HUNGER);
+  const healing = st.rest_from !== null && health < REST_UNTIL;
+  if (st.rest_done || !Number.isFinite(health) || !(health < REST_BELOW || healing)) {
+    st.rest_from = null;
+    return null;
+  }
+  const food = Object.keys(obs.inv ?? {}).some((id) => FOOD_IDS.has(id));
+  // Starving and with nothing to eat, a wait heals nothing.
+  if (hunger < REGEN_HUNGER && !food) {
+    st.rest_from = null;
+    return null;
+  }
+  if (!atHome) return { ...goHome, why: "hurt: home to rest", rest: true };
+  if (st.rest_from === null) st.rest_from = tick;
+  if (tick < st.rest_from || tick - st.rest_from > REST_MAX_TICKS) {
+    st.rest_done = true;
+    st.rest_from = null;
+    return null;
+  }
+  if (hunger < REGEN_HUNGER) return step("eat", {}, { why: "hurt: eating to heal", rest: true });
+  return step("wait", {}, { why: `resting at home (health ${Math.round(health)})`, rest: true });
+};
+
 /** The next step from the last observation. `windingDown`: the timer ran out: home, put
  * things away, then stop. */
 export const decide = (obs, st, windingDown = false) => {
@@ -415,6 +463,8 @@ export const decide = (obs, st, windingDown = false) => {
     if (now === "night") return st.hole_next ? step("hole_up") : step("sleep");
     return step("wait", {}, { why: "home for the night; waiting for it to fall" });
   }
+  const rest = restStep(obs, st, tick, atHome, goHome);
+  if (rest) return rest;
   // A home not yet walled is gone back to first: trial 11 (2026-12-31) started out at a
   // fight by the bed, went straight to mine, and died three times before building it.
   if (!walled && !atHome && chests && st.wall_refused !== home.join(",") && !st.wall_tried) return { ...goHome, ...wall };
@@ -545,6 +595,17 @@ export const learn = (s, answer, st) => {
     if (s.verb === "craft" || status !== "done") st.upgrade_tried = true;
     return;
   }
+  if (s.rest && s.verb === "eat") {
+    if (outcome.startsWith("busy with")) {
+      st.pause = true;
+      return;
+    }
+    // A meal that won't go down (none left, the game refused it) is no fault: the rest
+    // is given up for today, as a wait unfed heals nothing.
+    if (status === "done") st.fails = 0;
+    else st.rest_done = true;
+    return;
+  }
   if (s.wood && s.verb === "place" && status === "done") st.wood_placed = true;
   if (s.wood && s.verb === "collect" && !outcome.startsWith("interrupted:")) {
     // None of that kind in reach is no fault: the next kind is looked for.
@@ -662,6 +723,7 @@ export const learn = (s, answer, st) => {
     st.wood_tried = [];
     st.wood_placed = false;
     st.upgrade_tried = false;
+    st.rest_done = false;
     st.wall_tried = false;
     st.wall_asked = 0;
     st.gate_tried = false;
@@ -677,6 +739,7 @@ export const learn = (s, answer, st) => {
       st.wood_tried = [];
       st.wood_placed = false;
       st.upgrade_tried = false;
+      st.rest_done = false;
       st.wall_tried = false;
       st.wall_asked = 0;
       st.gate_tried = false;
