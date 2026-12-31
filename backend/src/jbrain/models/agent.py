@@ -529,7 +529,7 @@ class ChatWidget(Base):
     schedule_failures: Mapped[int] = mapped_column(SmallInteger, default=0, server_default="0")
     # The code a code-only save replaced (0437), for the card's Undo: `{code, code_sha, at}`.
     previous: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
-    # The newest canvas figure shown for it, for the card's "Open the big view" (0439).
+    # The newest canvas figure shown for it, for the card's "Open the big view" (0440).
     big_view_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     # The library item it was added from (0408), for the library's "used in N chats"; a
     # removed item clears it and leaves the widget.

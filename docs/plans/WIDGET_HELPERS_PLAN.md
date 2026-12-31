@@ -366,7 +366,7 @@ turn, never a background agent:
 without the helper's reasoning or error), and marks the turn as having read outside text. Only
 an everyday chat's widget goes there. The builder reads that, writes markup or a file to the desk,
 and jerv places it: `canvas` takes `widget: "<name>"`, and a shown figure that names a widget in
-this chat sets `chat_widgets.big_view_id` (migration 0439) to its chat image, so the card's
+this chat sets `chat_widgets.big_view_id` (migration 0440) to its chat image, so the card's
 *Open the big view* opens the newest one in the image viewer. Files go through `save_file` as
 before. `canvas.tool` v19 and `widget.tool` v19 say how.
 
