@@ -3,7 +3,7 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding-bottom: 24px;
+  padding-bottom: calc(24px + env(safe-area-inset-bottom));
 }
 /* .vo is also the card's scroller, a flex column of fixed height: an overflow-hidden child
    would shrink to fit and clip instead of scrolling. */
@@ -653,7 +653,7 @@
 /* The voice on the deck, docked at the card's foot; Shape opens the full deck as a sheet. */
 .vo-player {
   position: sticky;
-  bottom: 0;
+  bottom: env(safe-area-inset-bottom);
   z-index: 2;
   display: flex;
   align-items: center;

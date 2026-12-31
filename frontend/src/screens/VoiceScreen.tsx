@@ -180,7 +180,14 @@ export function VoiceScreen({
     deckId && (!isCloneVoice(deckId) || clones === null || mine.includes(deckId))
       ? deckId
       : readingId;
-  const narratorId = narrator ? soundKey(narrator) : readingId;
+  // The phone can't narrate: following read-aloud, the box narrates in the box voice set for it.
+  const narratorId = narrator
+    ? soundKey(narrator)
+    : native
+      ? soundKey(v.answerVoice ?? BOX_DEFAULT_VOICE)
+      : readingId;
+  // Until the box answers, the roles would name the default voice, not the real one.
+  const loaded = narrator !== null;
   const sound = (id: string): VoiceSound => v.voiceSounds[id] ?? DEFAULT_SOUND;
   const deckSound = sound(deck);
 
@@ -421,19 +428,12 @@ export function VoiceScreen({
     </span>
   );
 
-  const role = (
-    icon: ReactNode,
-    title: string,
-    sub: string,
-    id: string,
-    note: string | null,
-    disabled = false,
-  ) => (
+  const role = (icon: ReactNode, title: string, sub: string, id: string, note: string | null) => (
     <button
       type="button"
-      className={`vo-role${id === deck ? " sel" : ""}`}
-      disabled={disabled}
-      aria-label={`${title}: ${nameOf(id)}`}
+      className={`vo-role${loaded && id === deck ? " sel" : ""}`}
+      disabled={!loaded}
+      aria-label={loaded ? `${title}: ${nameOf(id)}${note ? `, ${note}` : ""}` : title}
       onClick={() => putOnDeck(id)}
     >
       <span className="vo-role-ic" aria-hidden="true">
@@ -443,11 +443,13 @@ export function VoiceScreen({
         <span className="vo-role-n">{title}</span>
         <span className="vo-role-s">{sub}</span>
       </span>
-      {avatar(id, "xs")}
-      <span className="vo-role-v">
-        <span>{nameOf(id)}</span>
-        {note && <span className="vo-role-s">{note}</span>}
-      </span>
+      {loaded && avatar(id, "xs")}
+      {loaded && (
+        <span className="vo-role-v">
+          <span>{nameOf(id)}</span>
+          {note && <span className="vo-role-s">{note}</span>}
+        </span>
+      )}
     </button>
   );
 
@@ -469,9 +471,10 @@ export function VoiceScreen({
   return (
     <main className="screen-body vo">
       <p className="vo-intro">
-        Who speaks for each part of the app. Tap one to hear it, or a voice to shape it.
+        Who speaks for each part of the app. Tap one to load it below, or a voice to shape it.
       </p>
-      {(error || v.syncError) && (
+      {/* While the sheet is up, its own copy speaks, not one behind the scrim. */}
+      {(error || v.syncError) && !deckOpen && (
         <p className="settings-meta settings-error" role="alert">
           {v.syncError ?? error}
         </p>
@@ -494,7 +497,6 @@ export function VoiceScreen({
           "Tells a video's story",
           narratorId,
           narrator ? null : "Same as reading",
-          narrator === null,
         )}
       </div>
 
@@ -587,31 +589,39 @@ export function VoiceScreen({
       />
 
       {/* Sticky, not fixed: it rides the card's own scroller, so it never covers the words. */}
-      <section className="vo-player" aria-label={`${deckName} on the deck`}>
-        <button
-          type="button"
-          className={`vo-playbig sm${deckPlaying ? " on" : ""}`}
-          aria-label={deckPlaying ? "Stop" : `Hear ${deckName}`}
-          disabled={deckPhone}
-          onClick={playDeck}
-        >
-          {deckPlaying ? <StopIcon size={18} /> : <PlayIcon size={18} />}
-        </button>
-        <span className="vo-player-t">
-          <span className="vo-big sm">{deckName}</span>
-          <span className="vo-sub">{summary(deck, deckSound)}</span>
-        </span>
-        <span className={`vo-scope mini${deckPlaying ? " live" : ""}`} aria-hidden="true">
-          {SCOPE.slice(0, 18).map((h, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: a fixed decorative row
-            <i key={i} style={{ height: h / 2, animationDelay: `${(i % 11) * 70}ms` }} />
-          ))}
-        </span>
-        <button type="button" className="vo-btn tune sm" onClick={() => setDeckOpen(true)}>
-          <SlidersIcon size={16} />
-          Shape
-        </button>
-      </section>
+      {/* Hidden under the sheet, so its play button never doubles the sheet's. */}
+      {!deckOpen && (
+        <section className="vo-player" aria-label={`${deckName} on the deck`}>
+          <button
+            type="button"
+            className={`vo-playbig sm${deckPlaying ? " on" : ""}`}
+            aria-label={deckPlaying ? "Stop" : `Hear ${deckName}`}
+            disabled={deckPhone}
+            onClick={playDeck}
+          >
+            {deckPlaying ? <StopIcon size={18} /> : <PlayIcon size={18} />}
+          </button>
+          <span className="vo-player-t">
+            <span className="vo-big sm">{deckName}</span>
+            <span className="vo-sub">{summary(deck, deckSound)}</span>
+          </span>
+          <span className={`vo-scope mini${deckPlaying ? " live" : ""}`} aria-hidden="true">
+            {SCOPE.slice(0, 18).map((h, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: a fixed decorative row
+              <i key={i} style={{ height: h / 2, animationDelay: `${(i % 11) * 70}ms` }} />
+            ))}
+          </span>
+          <button
+            type="button"
+            className="vo-btn tune sm"
+            aria-label={`Shape ${deckName}'s sound`}
+            onClick={() => setDeckOpen(true)}
+          >
+            <SlidersIcon size={16} />
+            Shape
+          </button>
+        </section>
+      )}
 
       {deckOpen && (
         <Sheet title={`${deckName}'s sound`} onClose={() => setDeckOpen(false)}>
@@ -765,7 +775,9 @@ export function VoiceScreen({
               </button>
             </div>
             {(error || v.syncError) && (
-              <p className="settings-meta settings-error">{v.syncError ?? error}</p>
+              <p className="settings-meta settings-error" role="alert">
+                {v.syncError ?? error}
+              </p>
             )}
           </div>
         </Sheet>

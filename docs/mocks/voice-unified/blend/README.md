@@ -18,8 +18,6 @@ follow right after, with a number on each voice for how many places use it. C's 
 as a slim player at the bottom of the screen (play, live waveform, Shape). Tapping a role or a
 pad loads that voice into it; Shape or tapping a pad raises the full deck as a sheet: waveform,
 speed, pitch, effects, Runs on, Reset, and "Use this voice for" toggles.
-Screens: `d-lineup.png` (full page), `d-lineup-screen.png` (first screen with the dock),
-`d-lineup-voice.png` (Quorra on the deck, sound open), `d-lineup-light.png`.
 
 ## E · Deck and cast (`e-deck.html`)
 C's deck stays on top, but shorter: voice, play, waveform, a speed/pitch/effects summary and
@@ -28,18 +26,9 @@ replaces both C's plug-in toggles and its "Who's plugged in where" list with B's
 every role is a tile showing the voice it uses now, lit with a check if it's the deck voice,
 otherwise "Tap to use Dave". Pads and pronunciations follow; tapping a pad loads it and jumps
 back to the deck.
-Screens: `e-deck.png` (full page), `e-deck-voice.png` (Sammy on the deck, sound open).
 
-## Recommendation: D · Lineup
-It answers the first question, "who's speaking where?", at a glance with no deck in the way,
-and the voices start about one screen down. Shaping lives in a sheet you open on purpose, so the
-page never grows. The docked player keeps C's best part (hear it, shape it) one tap away from
-anywhere on the page. E is closer to what's built, but once you open Shape the deck runs about
-1,000px before the voices, and that's the "long page" problem again.
-Open question: "Phone voice" as a role (used when the box can't be reached) came from the
-brief, not REQUIREMENTS.md. Drop the row if that isn't a real role.
-
-## Pick: D · Lineup
-It answers "who's speaking where?" first, with the voices right behind, and the page never
-grows: shaping happens in a sheet you open on purpose, while the docked player keeps the deck one
-tap away. E is closer to C, but once Shape is open its deck runs about 1,000px before the voices.
+## Pick: D · Lineup (owner, 2026-12-31)
+It answers "who's speaking where?" at a glance with no deck in the way, and the voices start
+about one screen down. Shaping lives in a sheet you open on purpose, so the page never grows,
+and the docked player keeps C's best part (hear it, shape it) one tap away. E is closer to C,
+but once Shape is open its deck runs about 1,000px before the voices.
