@@ -10,6 +10,9 @@ limit, so it runs in the background and is polled.
 `/mouth-check` runs the painted puppet's mouth check (`puppet_picture.mouth_read`) on
 pictures the caller sends, with or without a reference picture of the shape, so whether a
 reference helps the box's vision model is measured before any puppet is checked with one.
+
+`/{id}/say` speaks a line as the owner's puppet does and answers with its mouth cues and
+loudness, never its audio, so a mouth that won't move is read without the screen.
 """
 
 from __future__ import annotations
@@ -18,6 +21,7 @@ import asyncio
 import base64
 import binascii
 import io
+import re
 import time
 import uuid
 from typing import Any, cast
@@ -26,12 +30,17 @@ from fastapi import APIRouter, HTTPException, Request
 from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel, Field
 
-from jbrain.api.deps import DebugDep
-from jbrain.api.puppets import DrawJob, _model_spec, page_key
+from jbrain.api.debug_tts import _levels as levels_of
+from jbrain.api.debug_tts import _owner_store
+from jbrain.api.deps import DebugDep, SettingsDep
+from jbrain.api.puppets import DrawJob, _model_spec, find, page_key, speaker_for
+from jbrain.audio import voice_clones as vc
 from jbrain.llm import LlmRouter
 from jbrain.llm import live as live_parts
+from jbrain.video import narration as speech
 from jbrain.video import puppet_gen, puppet_picture, puppets
 from jbrain.video.puppet_gen import WORDS_MAX, DrawError, draw
+from jbrain.video.puppet_store import PuppetRepo
 
 router = APIRouter(prefix="/debug/puppets")
 _KEPT = 12
@@ -271,3 +280,42 @@ async def mouth_check_status(check_id: str, _p: DebugDep) -> dict[str, Any]:
     if check is None:
         raise HTTPException(status_code=404, detail="no such check (it may have aged out)")
     return check.out()
+
+
+class SayProbeBody(BaseModel):
+    text: str = Field(min_length=1, max_length=500)
+
+
+@router.post("/{puppet_id}/say")
+async def say_probe(
+    puppet_id: str, body: SayProbeBody, request: Request, settings: SettingsDep, _p: DebugDep
+) -> dict[str, Any]:
+    """What a line does to the owner's puppet, as its Say does it: the voice it spoke in, the
+    mouth cues and how many of each shape, and how loud it was. Never the audio: a line in a
+    cloned voice is that person saying it (owner, 2026-12-31: "no mouth movement, when though
+    there are images for it")."""
+    request.state.debug_detail = f"puppet say {puppet_id}"
+    if not settings.brain_tts_url:
+        raise HTTPException(status_code=503, detail="this box has no speech service")
+    ctx, store = await _owner_store(request)
+    maker = request.app.state.session_maker
+    puppet = await find(PuppetRepo(maker), ctx, puppet_id)
+    if puppet is None:
+        raise HTTPException(status_code=404, detail="no such puppet")
+    say = speaker_for(ctx, store, vc.VoiceCloneRepo(maker), settings.brain_tts_url)
+    try:
+        wav, duration, cues = await say(puppet, " ".join(body.text.split()))
+    except speech.NarrationError as e:
+        raise HTTPException(status_code=502, detail=str(e)) from None
+    shapes: dict[str, int] = {}
+    for cue in cues or []:
+        shapes[cue["value"]] = shapes.get(cue["value"], 0) + 1
+    painted = sorted(m[len("mouth-") :] for m in re.findall(r'id="(mouth-[a-z]+)"', puppet.rig))
+    return {
+        "voice": puppet.voice,
+        "duration_s": duration,
+        "cues": cues,
+        "shapes": shapes,
+        "painted_mouths": painted,
+        "levels": levels_of(wav),
+    }

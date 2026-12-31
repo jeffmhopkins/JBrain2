@@ -844,6 +844,18 @@ describe("PuppetsScreen when things go sideways", () => {
     expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
   });
 
+  it("a line the phone can't play says so instead of ending silently", async () => {
+    vi.spyOn(api, "puppetSay").mockResolvedValue(SAID);
+    vi.mocked(HTMLMediaElement.prototype.play).mockRejectedValueOnce(
+      new DOMException("bad clip", "NotSupportedError"),
+    );
+    render(<PuppetsScreen />);
+    await screen.findByText("On stage: Tinker Tom");
+    editTab();
+    fireEvent.click(screen.getByRole("button", { name: "Play" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("couldn't play that line");
+  });
+
   it("a line voiced for one puppet never plays on the next", async () => {
     let answer: (v: typeof SAID) => void = () => undefined;
     vi.spyOn(api, "puppetSay").mockReturnValue(

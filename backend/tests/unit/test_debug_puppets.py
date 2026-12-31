@@ -213,3 +213,60 @@ async def test_one_mouth_check_at_a_time_and_none_while_a_puppet_is_painted() ->
     with pytest.raises(HTTPException) as err:
         await debug_puppets.start_mouth_check(body, _request(_Slow()), PRINCIPAL)
     assert err.value.status_code == 409
+
+
+def _wav(seconds: float = 0.5) -> bytes:
+    import wave
+
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16000)
+        w.writeframes(b"\x10\x00" * int(16000 * seconds))
+    return out.getvalue()
+
+
+async def test_a_puppet_s_line_is_read_for_its_mouth_never_its_audio(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def owner(request: Any) -> Any:
+        return SimpleNamespace(principal_id="o"), SimpleNamespace()
+
+    heard: list[str] = []
+
+    def speaker(ctx: Any, store: Any, clones: Any, tts_url: str) -> Any:
+        async def say(puppet: Any, words: str) -> Any:
+            heard.append(words)
+            cues = [
+                {"start": 0.0, "end": 0.2, "value": "X"},
+                {"start": 0.2, "end": 0.4, "value": "C"},
+                {"start": 0.4, "end": 0.5, "value": "X"},
+            ]
+            return _wav(), 0.5, cues
+
+        return say
+
+    monkeypatch.setattr(debug_puppets, "_owner_store", owner)
+    monkeypatch.setattr(debug_puppets, "speaker_for", speaker)
+    request: Any = SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(session_maker=None)), state=SimpleNamespace()
+    )
+    settings: Any = SimpleNamespace(brain_tts_url="http://tts")
+    body = debug_puppets.SayProbeBody(text="  hello   there ")
+    out = await debug_puppets.say_probe("tom", body, request, settings, PRINCIPAL)  # type: ignore[arg-type]
+    assert heard == ["hello there"] and out["shapes"] == {"X": 2, "C": 1}
+    assert out["duration_s"] == 0.5 and out["levels"] is not None and "audio" not in out
+    assert out["painted_mouths"] == []
+    with pytest.raises(HTTPException) as gone:
+        await debug_puppets.say_probe("nobody", body, request, settings, PRINCIPAL)  # type: ignore[arg-type]
+    assert gone.value.status_code == 404
+    with pytest.raises(HTTPException) as mute:
+        await debug_puppets.say_probe(
+            "tom",
+            body,
+            request,
+            SimpleNamespace(brain_tts_url=""),  # type: ignore[arg-type]
+            PRINCIPAL,
+        )
+    assert mute.value.status_code == 503
