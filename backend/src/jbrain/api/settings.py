@@ -48,6 +48,7 @@ from jbrain.settings_store import (
     SqlSettingsStore,
     is_valid_timezone,
 )
+from jbrain.video import puppets
 
 # Owner-only at the router, so a route added here cannot admit a member, share or intake
 # cookie by being written against bare PrincipalDep (tests/unit/test_route_auth_matrix.py).
@@ -237,7 +238,12 @@ async def apply_read_aloud(
             raise HTTPException(status_code=422, detail="empty voice")
         await store.upsert(ctx, BRAIN_ANSWER_VOICE_KEY, voice)
     if body.video_narrator_voice is not None:
-        await store.upsert(ctx, VIDEO_NARRATOR_VOICE_KEY, body.video_narrator_voice.strip())
+        narrator = body.video_narrator_voice.strip()
+        # Checked as a voice id at the save, so a junk one is a 422 here rather than a
+        # narration that fails later.
+        if narrator and not puppets.voice_ok(narrator):
+            raise HTTPException(status_code=422, detail="not a voice")
+        await store.upsert(ctx, VIDEO_NARRATOR_VOICE_KEY, narrator)
     if body.brain_read_aloud_engine is not None:
         await store.upsert(ctx, BRAIN_READ_ALOUD_ENGINE_KEY, body.brain_read_aloud_engine)
     # Voice effects: store, then push to the wall (best-effort, like read_aloud) so the on-box

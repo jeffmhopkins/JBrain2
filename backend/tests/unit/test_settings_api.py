@@ -202,6 +202,7 @@ def test_a_video_narrator_is_its_own_voice_and_blank_follows_read_aloud(
         == ""
     )
     assert c.put("/api/settings", json={"video_narrator_voice": "x" * 200}).status_code == 422
+    assert c.put("/api/settings", json={"video_narrator_voice": "nobody"}).status_code == 422
 
 
 def test_put_settings_rejects_blank_brain_answer_voice(

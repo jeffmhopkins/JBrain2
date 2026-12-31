@@ -353,7 +353,8 @@ export function PuppetsScreen() {
       }
       setFresh(made);
       setFreshAsk(ask);
-      if (pendingVoice.current && !made.locked) {
+      // Only a puppet made from the form, not a change to one, takes the recorded voice.
+      if (pendingVoice.current && !base && !made.locked) {
         const recorded = pendingVoice.current;
         pendingVoice.current = null;
         setNewVoice(null);
@@ -649,10 +650,8 @@ export function PuppetsScreen() {
     rememberVoiceNames({ [c.voice]: c.name });
     refreshVoices();
     if (forWhom === "new") {
-      if (!drawing && fresh && !fresh.locked) {
-        void revoice(fresh, c.voice);
-        return;
-      }
+      // Held for the next puppet made from the form, never the draft still showing: that may
+      // be the last subject's (Record a voice on Edit gives one to it).
       pendingVoice.current = c;
       setNewVoice(c);
       return;

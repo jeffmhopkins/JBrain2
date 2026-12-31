@@ -632,7 +632,12 @@ async def generate(
                     entered = True
                     drawn = await draw(llm, body.words, base=base, model=spec, claimed=True)
             if base is None and drawn.voice.startswith("kokoro-"):
-                roster = (await _voices(request, settings, clones, principal))["voices"]
+                # A voice is a nicety; a puppet painted for minutes is never lost to one.
+                try:
+                    roster = (await _voices(request, settings, clones, principal))["voices"]
+                except Exception as e:  # noqa: BLE001 - any fault keeps the Kokoro voice
+                    log.info("puppets.qwen_roster_failed", error=type(e).__name__)
+                    roster = []
                 if qwen := puppets.qwen_voice(drawn.voice, drawn.seed, roster):
                     drawn = replace(drawn, voice=qwen)
             job.puppet = _stored(await repo.add_draft(ctx, drawn, body.words))

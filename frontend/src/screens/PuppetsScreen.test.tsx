@@ -625,6 +625,25 @@ describe("PuppetsScreen", () => {
     expect(screen.queryByLabelText("How it sounds")).toBeNull();
   });
 
+  it("a voice recorded from the form waits for the next puppet, not the draft on stage", async () => {
+    const clone = "qwen3-clone-6f1c0e7a-1b2c-4d3e-8f90-a1b2c3d4e5f6";
+    const first = puppet("0c7a5e21-6d2f-4b8a-9e1c-2f3a4b5c6d7e", "Dana", { kept: false });
+    vi.spyOn(api, "puppetGenerate").mockResolvedValue(job());
+    vi.spyOn(api, "puppetJob").mockResolvedValue(job({ status: "done", puppet: first }));
+    const update = vi.spyOn(api, "puppetUpdate").mockResolvedValue({ ...first, voice: clone });
+    render(<PuppetsScreen />);
+    await screen.findByText("On stage: Tinker Tom");
+    fireEvent.change(screen.getByLabelText("Describe a new puppet"), {
+      target: { value: "my friend" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Generate/ }));
+    await screen.findByRole("button", { name: /Keep/ }, { timeout: 3000 });
+    fireEvent.click(screen.getByRole("button", { name: "Record its voice" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save the recording" }));
+    expect(screen.getByText("Dana", { selector: ".pup-chip span" })).toBeInTheDocument();
+    expect(update).not.toHaveBeenCalled();
+  });
+
   it("records a voice for the shown puppet and gives it to it", async () => {
     const clone = "qwen3-clone-6f1c0e7a-1b2c-4d3e-8f90-a1b2c3d4e5f6";
     const update = vi.spyOn(api, "puppetUpdate").mockResolvedValue({ ...WALT, voice: clone });
