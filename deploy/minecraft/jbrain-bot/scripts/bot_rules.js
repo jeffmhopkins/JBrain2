@@ -1902,9 +1902,13 @@ export const homeSpot = (center, groundAt, allowed = () => true) => {
     for (let dz = -SETTLE_RADIUS; dz <= SETTLE_RADIUS; dz++) spots.push([cx + dx, cz + dz, dx * dx + dz * dz]);
   }
   spots.sort((a, b) => a[2] - b[2]);
+  const sides = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]];
   for (const [x, z] of spots) {
     const y0 = col(x, z);
     if (y0 === null) continue;
+    // The spot's own rules before its square: near protected ground every level spot would
+    // otherwise scan 81 columns, which at 40 out is seconds of one tick.
+    if (!sides.every(([i, j]) => allowed({ x: x + i, y: y0 + 1, z: z + j }))) continue;
     let ok = true;
     for (let i = -SETTLE_CLEAR; ok && i <= SETTLE_CLEAR; i++) {
       for (let j = -SETTLE_CLEAR; ok && j <= SETTLE_CLEAR; j++) {
@@ -1913,8 +1917,7 @@ export const homeSpot = (center, groundAt, allowed = () => true) => {
       }
     }
     ok = ok && [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([i, j]) => col(x + i, z + j) === y0);
-    const spot = { x, y: y0 + 1, z };
-    if (ok && allowed(spot) && [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([i, j]) => allowed({ x: x + i, y: y0 + 1, z: z + j }))) return spot;
+    if (ok) return { x, y: y0 + 1, z };
   }
   return null;
 };
