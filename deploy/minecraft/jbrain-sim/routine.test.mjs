@@ -543,7 +543,7 @@ test("with no home and a bed, it walks to the open ground found and puts the bed
   r.learn(s, { status: "done", placed: "white_bed" }, ok);
   assert.deepEqual([ok.settle, ok.halt], [null, ""]);
   // Standing in the spot: a step off first.
-  assert.deepEqual(r.decide(homeless({ pos: { x: 120.5, y: 65, z: 210.5 } }), state({ settle: spot })).args, { x: 122.5, y: 65, z: 210.5 });
+  assert.deepEqual(r.decide(homeless({ pos: { x: 120.5, y: 65, z: 210.5 } }), state({ settle: spot })).args, { x: 124.5, y: 65, z: 210.5 });
   // No open ground, or no bed: a stop with why.
   assert.match(r.decide(homeless(), state()).why, /no open, level ground/);
   assert.match(r.decide(obs({ home: null }), state()).why, /give it a bed/);

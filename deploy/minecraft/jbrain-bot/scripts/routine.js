@@ -501,7 +501,8 @@ const settleStep = (obs, st) => {
   const tag = { settle: true };
   const feet = Math.floor(pos.x) === spot.x && Math.floor(pos.z) === spot.z;
   // Standing in it, the pack won't place there: a step off first.
-  if (feet) return step("go_to", { x: spot.x + 2.5, y: spot.y, z: spot.z + 0.5 }, tag);
+  // Four off, as a walk ends within 2 of where it was sent.
+  if (feet) return step("go_to", { x: spot.x + 4.5, y: spot.y, z: spot.z + 0.5 }, tag);
   if (dist(pos, [spot.x, spot.y, spot.z]) > PLACE_NEAR) return step("go_to", { x: spot.x + 0.5, y: spot.y, z: spot.z + 0.5 }, tag);
   return step("place", { block: bed, at: { x: spot.x, y: spot.y, z: spot.z } }, tag);
 };
@@ -705,7 +706,11 @@ export const learn = (s, answer, st) => {
     if (s.verb === "craft" || status !== "done") st.upgrade_tried = true;
     return;
   }
-  if (s.chest && s.verb === "place" && !outcome.startsWith("interrupted:") && !outcome.startsWith("busy with")) {
+  if (s.chest && s.verb === "place" && !outcome.startsWith("interrupted:")) {
+    if (outcome.startsWith("busy with")) {
+      st.pause = true;
+      return;
+    }
     st.chest_tried = true;
     if (status === "done") st.fails = 0;
     return;

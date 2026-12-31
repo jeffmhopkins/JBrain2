@@ -1875,9 +1875,11 @@ const GROUND = /^(grass_block|dirt|coarse_dirt|podzol|rooted_dirt|mycelium|moss_
 
 /** The nearest spot within SETTLE_RADIUS of `center` for a bed: every column of the square
  * SETTLE_CLEAR round it topped by plain ground under open sky, within a block of the spot's
- * height. `groundAt(x, z)` is a column's topmost block under its ground cover, { y, id },
- * or null (unloaded). The bed's spot, { x, y, z }, or null. */
-export const homeSpot = (center, groundAt) => {
+ * height, and its four sides at that height, where the bed's head may go. `groundAt(x, z)`
+ * is a column's topmost block under its ground cover, { y, id }, or null (unloaded);
+ * `allowed(spot)` a spot the pack would place on (no protected point, no gateway). The
+ * bed's spot, { x, y, z }, or null. */
+export const homeSpot = (center, groundAt, allowed = () => true) => {
   const cx = Math.floor(center.x);
   const cz = Math.floor(center.z);
   const cols = new Map();
@@ -1904,7 +1906,9 @@ export const homeSpot = (center, groundAt) => {
         ok = y !== null && Math.abs(y - y0) <= 1;
       }
     }
-    if (ok) return { x, y: y0 + 1, z };
+    ok = ok && [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([i, j]) => col(x + i, z + j) === y0);
+    const spot = { x, y: y0 + 1, z };
+    if (ok && allowed(spot) && [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([i, j]) => allowed({ x: x + i, y: y0 + 1, z: z + j }))) return spot;
   }
   return null;
 };
@@ -1950,7 +1954,8 @@ export const observation = (o) => {
     // Tools last: a single pickaxe is the rarest stack, and a loop that reads the bag
     // must not think it has none.
     () => {
-      const rare = Object.entries(obs.inv).filter(([id]) => !isTool(id) && !MAKING(id)).sort((a, b) => a[1] - b[1]);
+      // A bed or chest in the pack is a home to make (routine settleStep).
+      const rare = Object.entries(obs.inv).filter(([id]) => !isTool(id) && !MAKING(id) && !isBed(id) && id !== "chest").sort((a, b) => a[1] - b[1]);
       return Object.keys(obs.inv).length > 8 && rare.length > 0 && delete obs.inv[rare[0][0]];
     },
     () => obs.mobs.length > 0 && obs.mobs.pop(),

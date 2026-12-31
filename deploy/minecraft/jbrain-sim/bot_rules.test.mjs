@@ -1066,3 +1066,15 @@ test("a home goes on open, level ground: never under a canopy, on a slope or unl
   assert.equal(r.homeSpot({ x: 0, y: 65, z: 0 }, () => null), null);
   assert.equal(r.homeSpot({ x: 0, y: 65, z: 0 }, () => ({ y: 62, id: "water" })), null);
 });
+
+test("a home spot keeps its four sides level for the bed's head, and passes the pack's checks", () => {
+  const flat = () => ({ y: 64, id: "minecraft:grass_block" });
+  // A step right beside the start: not there, where a head that way would fail.
+  const step1 = (x) => ({ y: x > 0 ? 65 : 64, id: "grass_block" });
+  const s = r.homeSpot({ x: 0, y: 65, z: 0 }, step1);
+  for (const [i, j] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) assert.equal(step1(s.x + i).y, 64, JSON.stringify(s));
+  // A spot (or a side) the pack would refuse is passed by for the next.
+  const near = r.homeSpot({ x: 0, y: 65, z: 0 }, flat, (p) => Math.abs(p.x) + Math.abs(p.z) > 3);
+  assert.ok(Math.abs(near.x) + Math.abs(near.z) > 4, JSON.stringify(near));
+  assert.equal(r.homeSpot({ x: 0, y: 65, z: 0 }, flat, () => false), null);
+});
