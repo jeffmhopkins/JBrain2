@@ -361,6 +361,14 @@ export function VoiceScreen({ record }: { record?: StartLine } = {}): ReactNode 
         <p className="sl-hint">No voices on the box right now, so the phone's own voice reads.</p>
       )}
 
+      <NarratorRow
+        voices={[
+          ...v.kokoroVoices,
+          ...v.qwenVoices.filter((id) => !isCloneVoice(id) && !isNpuVoice(id)),
+          ...mine.map((c) => c.id),
+        ]}
+      />
+
       <button type="button" className="vo-card vo-row" onClick={() => openPage("sound")}>
         <SlidersIcon size={20} />
         <span className="vo-row-t">
@@ -402,6 +410,58 @@ export function VoiceScreen({ record }: { record?: StartLine } = {}): ReactNode 
           />
         </PageLayer>
       )}
+    </div>
+  );
+}
+
+/** The voice a video's narration speaks in, apart from read-aloud (owner, 2026-12-31:
+ *  "things like puppets and narrators, we might have go through the new TTS engine").
+ *  A puppet in a video always speaks in its own voice, whatever this says. */
+function NarratorRow({ voices }: { voices: string[] }) {
+  const [narrator, setNarrator] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let live = true;
+    api.getSettings().then(
+      (s) => live && setNarrator(s.video_narrator_voice ?? ""),
+      () => live && setNarrator(""),
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+  function pick(id: string) {
+    const before = narrator;
+    setNarrator(id);
+    setError("");
+    api.updateSettings({ video_narrator_voice: id }).catch(() => {
+      setNarrator(before);
+      setError("That narrator didn't save.");
+    });
+  }
+  const listed = narrator && !voices.includes(narrator) ? [narrator, ...voices] : voices;
+  return (
+    <div className="vo-card vo-row vo-narrator">
+      <MicIcon size={20} />
+      <label className="vo-row-t" htmlFor="vo-narrator">
+        <span>Video narrator</span>
+        <span className="vo-sub">
+          {error || "Who tells a video's story. Puppets use their own."}
+        </span>
+      </label>
+      <select
+        id="vo-narrator"
+        value={narrator ?? ""}
+        disabled={narrator === null}
+        onChange={(e) => pick(e.target.value)}
+      >
+        <option value="">Same as read-aloud</option>
+        {listed.map((id) => (
+          <option key={id} value={id}>
+            {voiceLabel(id)}
+          </option>
+        ))}
+      </select>
     </div>
   );
 }

@@ -46,7 +46,7 @@ class StoredPuppet:
 
 def _row(r: Any) -> StoredPuppet | None:
     try:
-        rig = puppets.sanitize_rig(r.rig)
+        rig = puppets.mend_rig(puppets.sanitize_rig(r.rig))
     except puppets.RigError:
         # A rig the fence now refuses is not drawn anywhere; the row stays for the owner to
         # delete, but is never listed or embedded.

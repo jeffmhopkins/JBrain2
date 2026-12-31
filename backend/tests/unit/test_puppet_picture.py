@@ -268,6 +268,69 @@ def test_specks_the_edit_scattered_are_not_eyes() -> None:
     assert pp.find_eyes(_face(), specks) == pp._fallback_eyes()
 
 
+def _bearded(face: Image.Image, *, mustache: bool = True) -> Image.Image:
+    d = ImageDraw.Draw(face)
+    if mustache:
+        d.rectangle((186, 276, 326, 318), fill=(50, 30, 20))
+    return face
+
+
+def test_a_blink_that_took_the_mustache_off_still_finds_the_eyes_over_the_mouth() -> None:
+    # The blink shut the eyes and repainted the mustache bare: more change at the mustache than
+    # at the eyes, which once read the mustache as the eyes and flashed it at every blink.
+    face = _bearded(_face())
+    blink = _bearded(_face(closed=True), mustache=False)
+    edits = {name: _bearded(_face(mouth=name)) for name in pp.SHAPES}
+    # Read over the whole face, the mustache wins.
+    assert all(b.cy > 250 for b in pp.find_eyes(face, blink))
+    top = pp.mouth_top(face, edits)
+    assert top is not None and top < 300
+    eyes = pp.find_eyes(face, blink, above=top)
+    assert all(140 <= b.cy <= 200 for b in eyes)
+    assert not pp.eyes_over_mouth(eyes, pp.Box(226, 320, 286, 344))
+
+
+def test_no_mouth_change_gives_no_mouth_top() -> None:
+    face = _face()
+    assert pp.mouth_top(face, {}) is None
+    assert pp.mouth_top(face, {"ah": face.copy()}) is None
+
+
+def test_a_stray_or_a_nudged_lid_in_a_mouth_edit_leaves_the_eyes_found() -> None:
+    face = _bearded(_face())
+    blink = _bearded(_face(closed=True), mustache=False)
+    edits = {}
+    for name in pp.SHAPES:
+        edit = _bearded(_face(mouth=name))
+        d = ImageDraw.Draw(edit)
+        d.rectangle((100, 180, 112, 192), fill=(0, 0, 0))  # a strand of hair repainted
+        d.rectangle((300, 186, 344, 192), fill=(0, 0, 0))  # a lower lid nudged
+        edits[name] = edit
+    eyes = pp.find_eyes(face, blink, above=pp.mouth_top(face, edits))
+    assert all(140 <= b.cy <= 200 for b in eyes)
+
+
+def test_a_mouth_read_high_on_the_picture_leaves_the_usual_eyes() -> None:
+    assert pp.find_eyes(_face(), _face(closed=True), above=-40) == pp._fallback_eyes()
+
+
+def test_eyes_that_are_not_level_are_not_eyes() -> None:
+    blink = _face()
+    d = ImageDraw.Draw(blink)
+    d.rectangle((160, 160, 220, 180), fill=(20, 20, 20))
+    d.ellipse((290, 260, 350, 300), fill=(20, 20, 20))
+    assert pp.find_eyes(_face(), blink) == pp._fallback_eyes()
+
+
+def test_with_no_read_of_the_eyes_over_a_mouth_they_go_where_a_face_keeps_them() -> None:
+    mouth = pp.Box(226, 320, 286, 344)
+    left, right = pp._eyes_above(mouth)
+    assert left.cx < mouth.cx < right.cx and not pp.eyes_over_mouth((left, right), mouth)
+    # A wide mouth at the edge still gives boxes on the picture.
+    for b in pp._eyes_above(pp.Box(0, 300, 200, 340)) + pp._eyes_above(pp.Box(312, 300, 512, 340)):
+        assert 0 <= b.x1 < b.x2 <= pp.SIDE and 0 <= b.y1 < b.y2
+
+
 def test_one_eye_band_with_nothing_in_it_is_none() -> None:
     blank = Image.new("L", (100, 100), 0)
     assert pp._eye_in(blank, 0, 50) is None
@@ -1105,3 +1168,9 @@ async def test_the_facial_hair_is_named_in_every_mouth_edit() -> None:
     ]
     assert len(mouth_asks) == len(pp.SHAPES) and all(keep in a for a in mouth_asks)
     assert any("Keeping its a red handlebar mustache" in t for t in said)
+
+
+def test_the_photo_prompt_asks_for_no_more_hair_than_the_photo_has() -> None:
+    # "All of its hair" grew hair on bald heads on the box; the hair is only kept as it is.
+    prompt = pp.PHOTO.format(style=pp.CLAY.style, said="", framing=pp.PHOTO_FRAMING)
+    assert "all of its hair" not in prompt and prompt.count("hair") == 1

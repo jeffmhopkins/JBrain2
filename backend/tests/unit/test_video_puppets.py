@@ -9,7 +9,7 @@ import re
 import wave
 from dataclasses import replace
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -266,6 +266,23 @@ def test_a_presenter_goes_on_in_its_corner_and_talks() -> None:
 def test_presenter_params_are_checked(raw: object, why: str) -> None:
     with pytest.raises(pp.PresenterError, match=why):
         pp.presenter_spec(raw)
+
+
+def test_a_puppet_never_speaks_lines_in_another_voice() -> None:
+    page, manifest = _page()
+    tom = pp.builtins()["tom"]
+    lines = cast(list[dict[str, Any]], manifest["narration"])
+    for line in lines:
+        line["voice"] = "kokoro-af_heart"
+    with pytest.raises(pp.PresenterError, match="voice_of: 'tom'"):
+        pp.with_presenter(page, "tom", manifest)
+    for line in lines:
+        line["voice"] = tom.voice
+    assert "JBPuppet.mount" in pp.with_presenter(page, "tom", manifest)
+    # Lines from before narration said its voice still play.
+    for line in lines:
+        del line["voice"]
+    assert "JBPuppet.mount" in pp.with_presenter(page, "tom", manifest)
 
 
 def test_a_presenter_needs_narration_and_a_recipe_page() -> None:
@@ -995,3 +1012,40 @@ def test_a_voice_is_grown_from_the_puppet_or_the_owners_words() -> None:
     )
     assert puppet_idea(tom, "Captain Kettle", "") == "The voice of a puppet named Captain Kettle."
     assert puppet_idea(tom, "a grumpy sea captain", "squeaky") == "squeaky"
+
+
+def test_a_new_puppet_takes_a_qwen_speaker_of_its_kind_while_the_box_has_them() -> None:
+    roster = ["kokoro-am_michael", "qwen3-ryan", "qwen3-aiden", "qwen3-vivian", "qwen3-sohee"]
+    assert pp.qwen_voice("kokoro-am_michael", 0, roster) == "qwen3-ryan"
+    assert pp.qwen_voice("kokoro-bm_george", 1, roster) == "qwen3-aiden"
+    assert pp.qwen_voice("kokoro-af_heart", 3, roster) == "qwen3-vivian"
+    assert pp.qwen_voice("kokoro-af_heart", 0, ["qwen3-sohee"]) == "qwen3-sohee"
+    assert pp.qwen_voice("kokoro-am_adam", 0, ["kokoro-am_adam"]) is None
+
+
+def test_a_blink_painted_over_the_mouth_is_emptied_and_the_rig_still_holds() -> None:
+    from tests.unit.test_puppet_picture import _jpeg_uri
+
+    def painted(eye_y: int) -> str:
+        eyes = "".join(
+            f'<image id="eye-{s}" href="{_jpeg_uri()}" x="{x}" y="{eye_y}" width="100"'
+            ' height="80" opacity="0"/>'
+            for s, x in (("l", 150), ("r", 260))
+        )
+        return pp.sanitize_rig(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 600"><g id="head">'
+            f'<image href="{_jpeg_uri()}" x="0" y="88" width="512" height="512"/>{eyes}'
+            '<rect id="mouth" x="220" y="334" width="74" height="76" fill="none"/></g></svg>'
+        )
+
+    good = painted(250)
+    # A rig with no mouth rect or no eyes has nothing to mend.
+    assert pp.mend_rig("<svg/>") == "<svg/>"
+    # An eye patch whose bottom reaches just under the mouth rect's top is still above the mouth.
+    assert pp.mend_rig(painted(270)) == painted(270)
+    assert pp.mend_rig(good) == good
+    bad = painted(326)
+    mended = pp.mend_rig(bad)
+    assert mended != bad and _jpeg_uri() not in mended.split('id="eye-l"')[1].split(">")[0]
+    # Still a rig: sanitized again it stands, and mending it twice changes nothing.
+    assert pp.mend_rig(pp.sanitize_rig(mended)) == pp.sanitize_rig(mended)

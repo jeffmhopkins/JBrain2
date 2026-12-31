@@ -167,6 +167,9 @@ def test_settings_switch_the_owners_voice_through_settings_own_checks(rig: Any) 
     )
     typo = client.put("/api/debug/tts/settings", json={"brain_answer_speeed": 1.2})
     assert typo.status_code == 422
+    # The video narrator is set here too, with no terminal.
+    narrated = client.put("/api/debug/tts/settings", json={"video_narrator_voice": "qwen3-ryan"})
+    assert narrated.json()["video_narrator_voice"] == "qwen3-ryan"
 
 
 def test_a_clone_made_from_the_token_is_probed_on_base_and_deleted(rig: Any) -> None:

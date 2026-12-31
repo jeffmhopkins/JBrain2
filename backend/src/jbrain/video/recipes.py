@@ -1682,6 +1682,10 @@ def _puppet(params: dict[str, object], assets: _Assets, f: _Frame) -> tuple[str,
         raise RecipeError(puppets.unknown_puppet(key))
     if not assets.narration:
         raise RecipeError("puppet speaks the narration; gather narration lines first.")
+    try:
+        puppets.check_voice(names[key], assets.narration)
+    except puppets.PresenterError as exc:
+        raise RecipeError(str(exc)) from None
     title = p.text("title", limit=MAX_TITLE)
     kind, value = _color_or_picture(p, "background", assets)
     # Its length is the narration's own (plus the tail), or the track's, never a silent minute.

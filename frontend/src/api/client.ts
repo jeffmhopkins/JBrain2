@@ -2374,6 +2374,9 @@ export interface AppSettings {
   // brainVoices() (e.g. "kokoro-af_heart"). The in-chat read-aloud renders each turn
   // on the box in this voice.
   brain_answer_voice: string;
+  // The voice a video's narration speaks in, apart from read-aloud; "" follows
+  // brain_answer_voice. A puppet's lines are always its own voice.
+  video_narrator_voice: string;
   // Which engine the read-aloud renders with: "piper" (a legacy marker meaning on-box
   // Kokoro, falls back to the device's native voice when the box is unreachable) or
   // "native" (always the browser's own Web Speech voice).

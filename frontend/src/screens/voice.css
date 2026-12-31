@@ -279,3 +279,13 @@
   color: var(--text-2);
   white-space: nowrap;
 }
+
+/* The narrator row holds its picker in place of the summary, so it is no button. */
+.vo-narrator {
+  cursor: default;
+}
+.vo-narrator select {
+  flex: none;
+  max-width: 45%;
+  min-height: 44px;
+}

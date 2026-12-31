@@ -3840,6 +3840,11 @@ the New chip on a draft. The prompt is open text and never a form of fixed choic
 - **Who or what**: the words, with a dashed **Add a photo** under them ("Optional. A face to
   base it on."). The phone shrinks a photo to 1024 pixels; it moves the look off Drawing and
   holds Drawing off until it is removed.
+- **Its voice**: a dashed **Record its voice** opens Settings' own Add a voice sheet, so the
+  person in the photo reads its line on the spot ("Only clone voices of people who said yes."
+  under it); it works while the puppet paints, shows the voice as a chip, and gives it to the
+  puppet when it lands (owner, 2026-12-31: "a button to record a custom voice right in the
+  same window").
 - **Generate**, full width and violet. **Try again** redoes exactly the ask that made the
   draft, a mouth repaint or a moved mouth included (the phone keeps each draft's ask; a
   painted change whose ask it lost, or a photo it no longer holds, offers no Try again rather
@@ -3872,7 +3877,8 @@ puppet, and name, voice and delete do not show.
   or typed from scratch); **Make this voice** has the voice designer make it, saved as one of
   the owner's voices named for the puppet and set as its voice. The box's steps show under the
   words in mono as it works, since the models swap on the GPU, with **Stop** while it runs
-  (owner, 2026-12-31: "an option to auto-generate a voice").
+  (owner, 2026-12-31: "an option to auto-generate a voice"). **Record a voice** opens the
+  same Add a voice sheet and gives the saved voice to the puppet.
 - **Versions**: pills, v1 first draft, then each change by its words; a tap shows one.
 - **Delete**, full width in rose, asks in the shared confirm dialog.
 - Each puppet is inlined under a key of its own wherever it shows (stage, strips, the still
@@ -3895,6 +3901,9 @@ settings → Voice keeps every line unchanged, and the card's last row pushes th
 - **Add a voice**: three buttons, *Describe* (only with the voice designer installed),
   *Record* and *Upload*, each opening the Add a voice sheet on that way in. A saved voice is
   put to use at once.
+- **Video narrator**: a row with a picker of every box voice and the owner's own, first
+  **Same as read-aloud**: who tells a video's story apart from read-aloud, while a puppet in a
+  video always speaks in its own voice (owner, 2026-12-31).
 - **How it sounds**: one row with the speed, pitch and effects summary that pushes Server
   settings → Voice's lines (engine, chip, sliders, effects, how to say a word).
 

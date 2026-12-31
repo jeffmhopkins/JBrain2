@@ -331,6 +331,12 @@
   color: var(--text);
   cursor: pointer;
 }
+/* Record its voice is a button beside the photo's label, drawn the same. */
+button.pup-attach {
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+}
 .pup-attach input {
   position: absolute;
   width: 1px;

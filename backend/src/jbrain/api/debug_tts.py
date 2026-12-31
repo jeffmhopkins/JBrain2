@@ -275,6 +275,7 @@ class VoiceSettingsOut(BaseModel):
     brain_read_aloud: bool
     brain_read_aloud_engine: str
     brain_answer_voice: str
+    video_narrator_voice: str
     brain_answer_speed: float
     brain_answer_pitch: float
     brain_answer_chorus: bool
@@ -290,6 +291,7 @@ class VoiceSettingsPatch(BaseModel):
     brain_read_aloud: bool | None = None
     brain_read_aloud_engine: str | None = None
     brain_answer_voice: str | None = None
+    video_narrator_voice: str | None = None
     brain_answer_speed: float | None = None
     brain_answer_pitch: float | None = None
     brain_answer_chorus: bool | None = None
@@ -311,6 +313,7 @@ async def _voice_settings(ctx: SessionContext, store: SqlSettingsStore) -> Voice
         brain_read_aloud=await store.brain_read_aloud(ctx),
         brain_read_aloud_engine=await store.brain_read_aloud_engine(ctx),
         brain_answer_voice=await store.brain_answer_voice(ctx),
+        video_narrator_voice=await store.video_narrator_voice(ctx),
         brain_answer_speed=await store.brain_answer_speed(ctx),
         brain_answer_pitch=await store.brain_answer_pitch(ctx),
         brain_answer_chorus=await store.brain_answer_chorus(ctx),
