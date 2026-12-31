@@ -2257,6 +2257,11 @@ const underground = (b) => {
   return false;
 };
 
+const nearOwnBed = (b) => {
+  const bed = R.homeOf(placedSpots(b), b.dimension.id)?.bed;
+  return Boolean(bed) && Math.max(Math.abs(b.location.x - bed[0] - 0.5), Math.abs(b.location.z - bed[2] - 0.5)) < R.HOME_KEEP;
+};
+
 const reflexes = (b, tick) => {
   let creeper;
   try {
@@ -2289,6 +2294,8 @@ const reflexes = (b, tick) => {
     armed: Boolean(R.bestWeapon(slots(b))),
     melee: Boolean(R.bestMelee(slots(b))),
     sword: R.bestWeapon(slots(b))?.kind === "sword",
+    // Read only with a creeper close: the record's a dynamic property.
+    byBed: creeper ? nearOwnBed(b) : false,
     // Only read when something hurt it: three block reads every step otherwise.
     underground: Boolean(hurt) && underground(b),
     fightingCreeper: Boolean(task?.creeper),

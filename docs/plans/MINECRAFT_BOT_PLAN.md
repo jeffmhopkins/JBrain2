@@ -954,7 +954,9 @@ sleep in a bed at all.
     (away from home, as a flee bends) until it is 7 out or 2 s pass, close in, hit again,
     until it dies, blows up, is lost or health runs under 6. A fled creeper followed the bot
     through six flees and blew up its bed (trials 19 and 20, 2026-12-31). Hurt or with no
-    sword, it still flees.
+    sword, it still flees, and within 10 of its own bed too: there the flee bends away from
+    home and the creeper that follows is fought out past it (trial 24: one hit by the bed,
+    and the blast took the new bed).
   - **A creeper flee bends away from home:** at the bed's level, a flee that would end within
     10 of the bed turns up to 90 degrees off straight-away, so a blast that follows it misses
     the bed and chest. When no bend gets that far, and down a mine, it flees straight.

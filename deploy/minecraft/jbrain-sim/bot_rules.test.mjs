@@ -385,6 +385,7 @@ test("the best food, and reflexes: a close creeper first, then hunger", () => {
   // A sword and the health for a blast: the creeper is fought, else fled; never twice.
   assert.equal(r.reflex({ creeper: 3, sword: true, health: 20 }), "strike");
   assert.equal(r.reflex({ creeper: 3, sword: true, health: 13 }), "flee");
+  assert.equal(r.reflex({ creeper: 3, sword: true, health: 20, byBed: true }), "flee");
   assert.equal(r.reflex({ creeper: 3, sword: true, health: 20, quiet: new Set(["strike"]) }), "flee");
   assert.equal(r.reflex({ creeper: 3, sword: true, health: 20, fightingCreeper: true }), null);
   assert.equal(r.reflex({ creeper: 3, sword: true, health: 20, running: "strike", fightingCreeper: true, hunger: 2, hasFood: true }), null);
