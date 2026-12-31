@@ -91,6 +91,8 @@ export const PROTECT_CHUNK = 64;
 export const NEAR_BLOCKS = 48;
 export const WINDOW = NEAR_BLOCKS - PROTECT_RADIUS;
 export const TABLE_REACH = 4;
+// How far from its bed the bot's own table and furnace count as its home's.
+export const STATION_REACH = 8;
 export const PLACE_REACH = 3;
 export const SAY_MAX = 200;
 export const SAY_GAP_TICKS = 10 * TPS;
@@ -1083,6 +1085,10 @@ export const RECIPES = {
   // Bedrock's white bed is plain `bed`; any wool makes it here.
   bed: { out: 1, grid: 3, needs: [["wool", 3], ["planks", 3]] },
   shears: { out: 1, grid: 2, needs: [["iron_ingot", 2]] },
+  iron_helmet: { out: 1, grid: 3, needs: [["iron_ingot", 5]] },
+  iron_chestplate: { out: 1, grid: 3, needs: [["iron_ingot", 8]] },
+  iron_leggings: { out: 1, grid: 3, needs: [["iron_ingot", 7]] },
+  iron_boots: { out: 1, grid: 3, needs: [["iron_ingot", 4]] },
   furnace: { out: 1, grid: 3, needs: [["cobble", 8]] },
   torch: { out: 4, grid: 2, needs: [["stick", 1], ["coal", 1]] },
   chest: { out: 1, grid: 3, needs: [["planks", 8]] },
@@ -1397,6 +1403,40 @@ export const depositSlots = (items, what) => {
   return items.filter((it) => ids.has(bare(it.typeId))).map((it) => it.slot);
 };
 
+// ---- armor ---------------------------------------------------------------------------
+
+export const ARMOR_SLOTS = ["Head", "Chest", "Legs", "Feet"];
+const ARMOR_PIECES = { helmet: "Head", chestplate: "Chest", leggings: "Legs", boots: "Feet" };
+const ARMOR_TIERS = { leather: 1, golden: 2, chainmail: 3, iron: 4, diamond: 5, netherite: 6 };
+
+/** A piece of armor's slot and tier, or null for anything else (a turtle shell, an elytra:
+ * worn for more than protection, so never put on by the bot). */
+export const armorOf = (id) => {
+  const m = /^([a-z]+)_(helmet|chestplate|leggings|boots)$/.exec(bare(id ?? ""));
+  if (!m || !ARMOR_TIERS[m[1]]) return null;
+  return { slot: ARMOR_PIECES[m[2]], tier: ARMOR_TIERS[m[1]] };
+};
+
+/** What to put on: for each armor slot, the best piece carried that beats the one worn.
+ * `items` is [{slot, typeId}]; `worn` maps an armor slot to the id worn there. Answers
+ * [{ slot: "Head", from: inventory slot }]. */
+export const armorToWear = (items, worn) => {
+  const out = [];
+  for (const slot of ARMOR_SLOTS) {
+    let best = armorOf(worn?.[slot])?.tier ?? 0;
+    let from;
+    for (const it of items) {
+      const a = armorOf(it.typeId);
+      if (a?.slot === slot && a.tier > best) {
+        best = a.tier;
+        from = it.slot;
+      }
+    }
+    if (from !== undefined) out.push({ slot, from });
+  }
+  return out;
+};
+
 export const placedAt = (entries, loc, dim) =>
   entries.find((e) => e[0] === loc.x && e[1] === loc.y && e[2] === loc.z && e[3] === dim);
 
@@ -1583,6 +1623,15 @@ export const homeOf = (entries, dim) => {
   // The newest, the one a walk home goes to before putting away: from the bed's far
   // side a chest in reach of the bed can be out of the bot's (seen on the box, 2026-12-30).
   if (near.length) home.chest = near.at(-1).slice(0, 3);
+  // Its own table and furnace, for the armor it makes at home: the newest of each near the
+  // bed. Further out than a chest, as one placed from where a walk home ended can be; the
+  // routine walks to it before using it.
+  const station = (is) =>
+    entries.filter((e) => e[3] === dim && is(e[4]) && Math.max(Math.abs(e[0] - bed[0]), Math.abs(e[1] - bed[1]), Math.abs(e[2] - bed[2])) <= STATION_REACH).at(-1);
+  const table = station((id) => bare(id) === "crafting_table");
+  const furnace = station(isFurnace);
+  if (table) home.table = table.slice(0, 3);
+  if (furnace) home.furnace = furnace.slice(0, 3);
   return home;
 };
 
@@ -1616,6 +1665,9 @@ export const observation = (o) => {
     players,
   };
   if (o.home) obs.home = o.home;
+  const worn = {};
+  for (const [slot, id] of Object.entries(o.worn ?? {})) if (id) worn[slot] = bare(id);
+  if (Object.keys(worn).length) obs.worn = worn;
   const size = () => JSON.stringify(obs).length;
   // Far mobs and players, then the rarest stacks, then the farthest blocks, go first.
   const trims = [

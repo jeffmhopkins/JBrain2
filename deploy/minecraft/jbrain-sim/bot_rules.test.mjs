@@ -815,6 +815,35 @@ test("home is the last bed placed in the dimension, with its chests in reach", (
   ];
   assert.deepEqual(r.homeOf(rec, o), { bed: [5, 64, 5], chests: 2, chest: [9, 65, 9] });
   assert.deepEqual(r.homeOf(rec, "minecraft:nether"), { bed: [1, 64, 1], chests: 0 });
+  // Its own table and furnace a little further out count too, the newest of each.
+  const stations = [
+    ...rec,
+    [12, 64, 5, o, "crafting_table"],
+    [13, 64, 5, o, "crafting_table"],
+    [5, 64, 13, o, "lit_furnace"],
+    [5, 64, 14, o, "furnace"],
+  ];
+  assert.deepEqual(r.homeOf(stations, o), { bed: [5, 64, 5], chests: 2, chest: [9, 65, 9], table: [13, 64, 5], furnace: [5, 64, 13] });
+});
+
+test("armor: the best carried piece for each slot that beats the one worn", () => {
+  assert.deepEqual(r.armorOf("minecraft:iron_chestplate"), { slot: "Chest", tier: 4 });
+  assert.equal(r.armorOf("turtle_helmet"), null);
+  assert.equal(r.armorOf("iron_pickaxe"), null);
+  const items = [
+    { slot: 3, typeId: "minecraft:leather_helmet" },
+    { slot: 4, typeId: "minecraft:iron_helmet" },
+    { slot: 5, typeId: "minecraft:golden_boots" },
+    { slot: 6, typeId: "minecraft:iron_leggings" },
+    { slot: 7, typeId: "minecraft:stone_pickaxe" },
+  ];
+  assert.deepEqual(r.armorToWear(items, { Legs: "minecraft:diamond_leggings" }), [{ slot: "Head", from: 4 }, { slot: "Feet", from: 5 }]);
+  assert.deepEqual(r.armorToWear(items, { Head: "iron_helmet", Feet: "iron_boots", Legs: "iron_leggings" }), []);
+  const plan = r.planCraft("iron_chestplate", 1, new Map([["iron_ingot", 8]]));
+  assert.deepEqual([plan.grid, plan.take], [3, [["iron_ingot", 8]]]);
+  const obs = r.observation({ pos: { x: 0, y: 64, z: 0 }, worn: { Head: "minecraft:iron_helmet", Feet: undefined } });
+  assert.deepEqual(obs.worn, { Head: "iron_helmet" });
+  assert.equal("worn" in r.observation({ pos: { x: 0, y: 64, z: 0 }, worn: {} }), false);
 });
 
 test("mine_to's plan reaches the block a step at a time and never digs out a floor it stood on", () => {
