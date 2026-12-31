@@ -59,6 +59,8 @@ interface MealSheetProps {
   /** Apply the correction's proposed lines, or drop it and keep the meal as it is (F9c). */
   onApproveAdjust?: (() => Promise<void>) | undefined;
   onDismissAdjust?: (() => Promise<void>) | undefined;
+  /** Scale the whole meal to a portion, 1 as counted (F9d). */
+  onPortion?: ((portion: number) => Promise<void>) | undefined;
   /** Drop the after photo: the meal counts whole again. */
   onRemoveAfter?: (() => Promise<void>) | undefined;
   /** Work out what was left again, after that failed or stalled. */
@@ -329,6 +331,90 @@ const ATE_PLACEHOLDER = "e.g. I only ate about half the noodles";
 
 /** A counted meal corrected in words (F9b): what was said, the recount from it and what it
  *  changed, and a box to say something else. The lines stay counted until the new ones land. */
+/** The portions the sheet steps through: the box takes any from a quarter to four times. */
+export const PORTIONS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4] as const;
+
+/** "1.5×", "¾×": the portion as said on the sheet. */
+export function portionText(p: number): string {
+  const named: Record<string, string> = { "0.25": "¼", "0.5": "½", "0.75": "¾" };
+  return `${named[String(p)] ?? String(Math.round(p * 100) / 100)}×`;
+}
+
+/** The whole meal scaled at once (F9d): smaller or bigger by steps, the totals above following
+ *  live, and saved only on Save; Back to 1× undoes it. */
+function Portion({
+  saved,
+  draft,
+  busy,
+  onDraft,
+  onSave,
+}: {
+  saved: number;
+  draft: number;
+  busy: boolean;
+  onDraft: (p: number) => void;
+  onSave: (p: number) => void;
+}) {
+  // A portion between the steps (one saved some other way) steps to its neighbors.
+  const lower = [...PORTIONS].reverse().find((p) => p < draft - 1e-6);
+  const higher = PORTIONS.find((p) => p > draft + 1e-6);
+  const changed = Math.abs(draft - saved) > 1e-6;
+  return (
+    <div className="food-portion">
+      <span className="food-portion-lbl">Whole meal</span>
+      <fieldset className="food-portion-step" aria-label="Whole meal portion">
+        <button
+          type="button"
+          className="food-btn"
+          aria-label="Smaller portion"
+          disabled={busy || lower === undefined}
+          onClick={() => lower !== undefined && onDraft(lower)}
+        >
+          −
+        </button>
+        <output className="food-portion-val" aria-live="polite">
+          {portionText(draft)}
+        </output>
+        <button
+          type="button"
+          className="food-btn"
+          aria-label="Bigger portion"
+          disabled={busy || higher === undefined}
+          onClick={() => higher !== undefined && onDraft(higher)}
+        >
+          +
+        </button>
+      </fieldset>
+      {changed ? (
+        <div className="food-hc-row">
+          <button type="button" className="food-btn" disabled={busy} onClick={() => onDraft(saved)}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="food-btn food-btn-primary"
+            disabled={busy}
+            onClick={() => onSave(draft)}
+          >
+            Save portion
+          </button>
+        </div>
+      ) : (
+        Math.abs(saved - 1) > 1e-6 && (
+          <button
+            type="button"
+            className="food-est-when-use"
+            disabled={busy}
+            onClick={() => onSave(1)}
+          >
+            Back to 1×
+          </button>
+        )
+      )}
+    </div>
+  );
+}
+
 /** "+12 g" or "−5 g": a change said with its sign, nothing for none. */
 function delta(now: number, next: number, unit: string): string {
   const d = Math.round(next) - Math.round(now);
@@ -541,6 +627,7 @@ export function MealSheet({
   onAdjust,
   onApproveAdjust,
   onDismissAdjust,
+  onPortion,
   onRemoveAfter,
   onRetryLeftovers,
 }: MealSheetProps) {
@@ -594,6 +681,20 @@ export function MealSheet({
   // Only a counted meal has lines to judge the leftovers against, or to correct.
   const canAfter = onAfterPhoto !== undefined && ready && items.length > 0 && !saving;
   const canAdjust = onAdjust !== undefined && ready && items.length > 0 && !saving;
+  // A pass reading the lines, or a correction waiting on them, holds the portion still.
+  const canPortion =
+    onPortion !== undefined &&
+    ready &&
+    items.length > 0 &&
+    !saving &&
+    meal.leftovers_status !== "estimating" &&
+    meal.adjust_status !== "estimating" &&
+    meal.adjust_status !== "proposed";
+  const savedPortion = meal.portion ?? 1;
+  const [portionDraft, setPortionDraft] = useState<number | null>(null);
+  // While a portion is being chosen everything shown scales with it, before it is saved.
+  const scale = portionDraft === null ? 1 : portionDraft / savedPortion;
+  const sc = (n: number | null) => (n === null ? null : n * scale);
   // While it counts, the account streams in like a chat reply; the stored one is the record.
   const working = useMealLive(
     meal.id,
@@ -610,7 +711,7 @@ export function MealSheet({
           {/* What the row shows in the photo's place, so the sheet opens on the same meal. */}
           {!photo && <FoodIcon id={iconForMeal(meal)} className="food-est-icon" size={30} />}
           <span className="food-big">
-            {ready ? kcalText(meal.kcal) : "–"}
+            {ready ? kcalText(sc(meal.kcal)) : "–"}
             <small>kcal</small>
             {served !== null && <small className="food-served">of {kcalText(served)} served</small>}
           </span>
@@ -631,15 +732,15 @@ export function MealSheet({
         {ready && (
           <div className="food-macros">
             <span className="food-macro">
-              <b>{grams(meal.protein_g)}</b>
+              <b>{grams(sc(meal.protein_g))}</b>
               <span>protein</span>
             </span>
             <span className="food-macro">
-              <b>{grams(meal.carbs_g)}</b>
+              <b>{grams(sc(meal.carbs_g))}</b>
               <span>carbs</span>
             </span>
             <span className="food-macro">
-              <b>{grams(meal.fat_g)}</b>
+              <b>{grams(sc(meal.fat_g))}</b>
               <span>fat</span>
             </span>
           </div>
@@ -839,13 +940,13 @@ export function MealSheet({
                     {item.name}
                     <span className="food-item-g">
                       {item.source === "model" ? "~" : ""}
-                      {grams(item.grams)}
+                      {grams(sc(item.grams))}
                       {item.source === "usual" ? " · usual" : ""}
                       {item.source === "owner" ? " · fixed by you" : ""}
                       {ateText(item) ? ` · ${ateText(item)}` : ""}
                     </span>
                   </span>
-                  <span className="food-item-k">{kcalText(item.kcal)}</span>
+                  <span className="food-item-k">{kcalText(sc(item.kcal))}</span>
                   <span className="food-item-chev" aria-hidden="true">
                     <ChevronRightIcon size={18} />
                   </span>
@@ -856,6 +957,21 @@ export function MealSheet({
               Tap a line to fix it · about ±30% for a meal JBrain hasn't seen before
             </p>
           </>
+        )}
+
+        {canPortion && (
+          <Portion
+            saved={savedPortion}
+            draft={portionDraft ?? savedPortion}
+            busy={busy}
+            onDraft={(p) => setPortionDraft(Math.abs(p - savedPortion) < 1e-6 ? null : p)}
+            onSave={(p) =>
+              void run(async () => {
+                await onPortion?.(p);
+                setPortionDraft(null);
+              })
+            }
+          />
         )}
 
         {canAdjust && (

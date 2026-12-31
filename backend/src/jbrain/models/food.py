@@ -86,6 +86,8 @@ class FoodMeal(Base):
     adjust_status: Mapped[str | None] = mapped_column(Text, nullable=True)
     adjust_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     adjust_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # How much the owner scaled every line by together (migration 0444): 1 as counted.
+    portion: Mapped[float] = mapped_column(Float, default=1.0, server_default=text("1"))
     # What the pass would do, waiting for the owner's approval (`proposed`, migration 0439).
     adjust_proposal: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     eaten_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

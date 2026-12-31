@@ -143,3 +143,10 @@ def test_clamp_fits_macros_inside_the_lines_weight() -> None:
     assert draft.protein_g == 75.0 and draft.carbs_g == 25.0 and draft.fat_g == 0.0
     weightless = clamp_draft({"name": "sauce", "grams": 0, "protein_g": 4})
     assert weightless is not None and weightless.protein_g == 4.0
+
+
+def test_a_line_scales_every_amount_and_stays_in_bounds() -> None:
+    from jbrain.food.logic import MAX_KCAL, Line, scaled
+
+    assert scaled(Line(40, 110, 4, 20, 2), 1.5) == Line(60, 165, 6, 30, 3)
+    assert scaled(Line(40, 3000, 4, 20, 2), 4).kcal == MAX_KCAL

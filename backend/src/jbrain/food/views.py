@@ -147,6 +147,8 @@ class MealOut(BaseModel):
     adjust_status: AdjustStatus | None = None
     adjust_text: str | None = None
     adjust_note: str | None = None
+    # How much the owner scaled the whole meal by, every line together (F9d): 1 as counted.
+    portion: float = 1.0
     # While `proposed`: what approving it would do; nothing changes until the owner says so.
     adjust_proposal: AdjustProposalOut | None = None
 

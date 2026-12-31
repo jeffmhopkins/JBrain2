@@ -909,7 +909,7 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
   }
 
   const mealPath = path.match(
-    /^\/api\/food\/meals\/([^/]+)(\/estimate|\/items|\/approve|\/note|\/time|\/after|\/leftovers|\/adjust|\/adjust\/approve)?$/,
+    /^\/api\/food\/meals\/([^/]+)(\/estimate|\/items|\/approve|\/note|\/time|\/after|\/leftovers|\/adjust|\/adjust\/approve|\/portion)?$/,
   );
   if (mealPath) {
     const id = decodeURIComponent(mealPath[1] ?? "");
@@ -1009,6 +1009,35 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
         return json({ detail: "the meal needs its count before it can be adjusted" }, 409);
       return json(
         replace({ ...found, adjust_status: "estimating", adjust_text: said, adjust_note: null }),
+      );
+    }
+    if (tail === "/portion" && method === "PUT") {
+      const portion = Number((body as { portion?: unknown }).portion);
+      if (!(portion >= 0.25 && portion <= 4)) return json({ detail: "portion out of range" }, 422);
+      if (found.status !== "ready" || found.items.length === 0)
+        return json({ detail: "the meal needs its count before its portion can change" }, 409);
+      const f = portion / (found.portion ?? 1);
+      const by = (n: number | null) => (n === null ? null : Math.round(n * f * 10) / 10);
+      const items = found.items.map((it) => ({
+        ...it,
+        grams: by(it.grams),
+        kcal: by(it.kcal),
+        protein_g: by(it.protein_g),
+        carbs_g: by(it.carbs_g),
+        fat_g: by(it.fat_g),
+      }));
+      const sum = (k: "kcal" | "protein_g" | "carbs_g" | "fat_g") =>
+        items.reduce((n, it) => n + (it[k] ?? 0), 0);
+      return json(
+        replace({
+          ...found,
+          items,
+          portion,
+          kcal: sum("kcal"),
+          protein_g: sum("protein_g"),
+          carbs_g: sum("carbs_g"),
+          fat_g: sum("fat_g"),
+        }),
       );
     }
     if (tail === "/adjust/approve" && method === "POST") {

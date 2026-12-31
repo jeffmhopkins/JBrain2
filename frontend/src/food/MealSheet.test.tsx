@@ -487,3 +487,61 @@ describe("MealSheet's suggested change (F9c)", () => {
     await waitFor(() => expect(dismiss).toHaveBeenCalled());
   });
 });
+
+describe("MealSheet's whole meal portion (F9d)", () => {
+  function portionSheet(meal: Meal) {
+    const save = vi.fn(async (_p: number) => {});
+    render(
+      <MealSheet
+        meal={meal}
+        photo={null}
+        saving={false}
+        unsaved={false}
+        stale={false}
+        refusal={null}
+        onClose={() => {}}
+        onFix={() => {}}
+        onRetry={async () => {}}
+        onDelete={async () => {}}
+        onPortion={save}
+      />,
+    );
+    return save;
+  }
+
+  it("scales everything shown live and saves only on Save", async () => {
+    const meal = lunch();
+    const save = portionSheet(meal);
+    expect(screen.getByText("1×")).toBeInTheDocument();
+    const before = screen.getByText("kcal").parentElement?.textContent;
+    fireEvent.click(screen.getByRole("button", { name: "Bigger portion" }));
+    fireEvent.click(screen.getByRole("button", { name: "Bigger portion" }));
+    expect(screen.getByText("1.5×")).toBeInTheDocument();
+    const kcal = Math.round((meal.kcal ?? 0) * 1.5).toLocaleString("en-US");
+    expect(screen.getByText("kcal").parentElement).toHaveTextContent(kcal);
+    expect(screen.getByText("kcal").parentElement?.textContent).not.toBe(before);
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Save portion" }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith(1.5));
+  });
+
+  it("puts a chosen portion back on Cancel, and a saved one back to 1×", async () => {
+    portionSheet(lunch());
+    fireEvent.click(screen.getByRole("button", { name: "Smaller portion" }));
+    expect(screen.getByText("¾×")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByText("1×")).toBeInTheDocument();
+    cleanup();
+    const save = portionSheet(lunch({ portion: 1.5 }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to 1×" }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith(1));
+  });
+
+  it("holds still while a correction waits or the count is running", () => {
+    portionSheet(lunch({ adjust_status: "estimating", adjust_text: "x" }));
+    expect(screen.queryByRole("group", { name: "Whole meal portion" })).toBeNull();
+    cleanup();
+    portionSheet(lunch({ status: "estimating", items: [], approved_at: null }));
+    expect(screen.queryByRole("group", { name: "Whole meal portion" })).toBeNull();
+  });
+});

@@ -214,6 +214,23 @@ def regram(line: Line, grams: float) -> Line:
     )
 
 
+# A whole meal scaled at once (F9d): a quarter to four times the plate, and the sum of every
+# rescale held there, so repeated taps can't drift a meal to nothing or to absurd.
+MIN_PORTION = 0.25
+MAX_PORTION = 4.0
+
+
+def scaled(line: Line, factor: float) -> Line:
+    """Every amount of the line times `factor`, its ratios kept, clamped like any line."""
+    return Line(
+        grams=round(min(MAX_GRAMS, line.grams * factor), 1),
+        kcal=round(min(MAX_KCAL, line.kcal * factor), 1),
+        protein_g=round(min(MAX_MACRO_G, line.protein_g * factor), 1),
+        carbs_g=round(min(MAX_MACRO_G, line.carbs_g * factor), 1),
+        fat_g=round(min(MAX_MACRO_G, line.fat_g * factor), 1),
+    )
+
+
 def totals(lines: Iterable[Line]) -> Line:
     """Summed over a meal's lines; `grams` is the plate's weight."""
     acc = [0.0] * 5

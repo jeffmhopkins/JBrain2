@@ -701,6 +701,10 @@ export function FoodScreen({
     passStarted(await api.foodApproveAdjust(id));
   }
 
+  async function scaleMeal(id: string, portion: number) {
+    putMeal(await api.foodScaleMeal(id, portion));
+  }
+
   async function dismissAdjust(id: string) {
     putMeal(await api.foodDismissAdjust(id));
   }
@@ -1096,6 +1100,7 @@ export function FoodScreen({
           onAdjust={(text) => adjust(openMeal.id, text)}
           onApproveAdjust={() => approveAdjust(openMeal.id)}
           onDismissAdjust={() => dismissAdjust(openMeal.id)}
+          onPortion={(portion) => scaleMeal(openMeal.id, portion)}
           onRemoveAfter={() => removeAfter(openMeal.id)}
           onRetryLeftovers={() => retryLeftovers(openMeal.id)}
         />
