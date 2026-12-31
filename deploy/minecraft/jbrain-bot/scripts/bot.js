@@ -2321,6 +2321,8 @@ system.runTimeout(loop, R.LOOP_TICKS);
 // ticks. Ids are handed out again after a server restart, so one kept from before it (the
 // tick it was kept at is past the restarted clock) is dropped, never taken away.
 const BOT_LEFT = "jb:bot:left";
+// The tick the recorded body spawned at, for telling this session's from a past one's.
+const BOT_ID_AT = "jb:bot:id:at";
 const LEFT_EVERY = 200;
 const LEFT_MAX = 4;
 let leftAt = 0;
@@ -2365,8 +2367,12 @@ const sweepLeftovers = () => {
 
 const removeLeftover = () => {
   const id = world.getDynamicProperty(BOT_ID);
+  const since = world.getDynamicProperty(BOT_ID_AT);
   world.setDynamicProperty(BOT_ID, undefined);
-  if (typeof id === "string") {
+  world.setDynamicProperty(BOT_ID_AT, undefined);
+  // Kept only from this session: a body from before a restart is gone, and its id may be
+  // another's now.
+  if (typeof id === "string" && Number.isFinite(since) && since <= system.currentTick) {
     const left = readLeft().filter(([l]) => l !== id);
     world.setDynamicProperty(BOT_LEFT, JSON.stringify([...left, [id, system.currentTick]].slice(-LEFT_MAX)));
   }
@@ -2569,6 +2575,7 @@ const ops = {
     }
     const spawn = bed ? setBedSpawn(bot, bed) : undefined;
     world.setDynamicProperty(BOT_ID, bot.id);
+    world.setDynamicProperty(BOT_ID_AT, system.currentTick);
     died = undefined;
     // The stable jbrain pack skips this body by its id (its welcome, Tricorder, death
     // and spawn-point hooks). Dynamic properties are per pack, so it can't read ours.
@@ -2593,6 +2600,7 @@ const ops = {
     if (b && !died) keepInventory(b);
     dropArea(b);
     world.setDynamicProperty(BOT_ID, undefined);
+    world.setDynamicProperty(BOT_ID_AT, undefined);
     bot = undefined;
     died = undefined;
     if (!b) return reply(q.id, "failed", { why: "no bot" });

@@ -182,6 +182,7 @@ test("a body a script reload left behind is found by its id and removed first", 
   const old = { id: "-77", typeId: "minecraft:player", disconnected: false, disconnect() { this.disconnected = true; } };
   world.getEntity = (id) => (id === old.id ? old : undefined);
   world.setDynamicProperty("jb:bot:id", old.id); // the handle is gone, the id isn't
+  world.setDynamicProperty("jb:bot:id:at", 0);
   const bot = spawn();
   assert.equal(old.disconnected, true);
   assert.equal(world.getDynamicProperty("jb:bot:id"), bot.id);
@@ -194,6 +195,7 @@ test("a body left where it can't be found yet is kept and taken away once it can
   let loaded = false;
   world.getEntity = (id) => (id === old.id && loaded ? old : undefined);
   world.setDynamicProperty("jb:bot:id", old.id);
+  world.setDynamicProperty("jb:bot:id:at", 0);
   spawn();
   assert.equal("removed" in last(), false);
   assert.deepEqual(JSON.parse(world.getDynamicProperty("jb:bot:left")).map(([id]) => id), ["-78"]);
@@ -202,6 +204,23 @@ test("a body left where it can't be found yet is kept and taken away once it can
   loops(200 / R.LOOP_TICKS + 1);
   assert.equal(old.disconnected, true);
   assert.equal(world.getDynamicProperty("jb:bot:left"), undefined);
+  delete world.getEntity;
+});
+
+test("a recorded body from before a restart is forgotten, never looked for", () => {
+  let asked = 0;
+  world.getEntity = () => {
+    asked += 1;
+    return undefined;
+  };
+  for (const at of [undefined, Number.MAX_SAFE_INTEGER]) {
+    world.setDynamicProperty("jb:bot:id", "-4294967297");
+    world.setDynamicProperty("jb:bot:id:at", at);
+    spawn();
+    assert.equal(world.getDynamicProperty("jb:bot:left"), undefined);
+    send({ op: "despawn", id: "d" });
+  }
+  assert.equal(asked, 0);
   delete world.getEntity;
 });
 
