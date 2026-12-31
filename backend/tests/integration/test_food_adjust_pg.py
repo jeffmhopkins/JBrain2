@@ -62,6 +62,8 @@ WHOLE_WHEAT = {
     "fat_g": 1,
     "usual": None,
 }
+# The eggs handed back exactly as the estimate counted them.
+ANSWER_EGGS = {**ANSWER["items"][0], "line": 1}
 TOAST_SWAPPED = {"items": [EGGS, WHOLE_WHEAT], "summary": "Whole wheat toast: 10 kcal less."}
 
 
@@ -320,6 +322,10 @@ async def test_an_after_note_is_read_and_an_adjusted_meal_is_judged_again(
             {"items": [{**EGGS, "grams": 100, "kcal": 180}, WHOLE_WHEAT], "summary": "ok"},
         )
         assert "1. fried eggs: 100 g, 180 kcal" in fake.calls[0]["user_text"]
+        # The preview counts what was eaten: half the new eggs line was left, as of the old.
+        proposal = client.get(f"/api/food/meals/{meal['id']}").json()["adjust_proposal"]
+        assert [i["kcal"] for i in proposal["items"]] == [90.0, 100.0]
+        assert proposal["kcal"] == 190.0
         approved = _approve(client, meal["id"])
         assert approved["leftovers_status"] == "estimating"
         fake = await _run_leftovers(maker, tmp_path, HALF_THE_EGGS)
@@ -419,5 +425,30 @@ async def test_new_numbers_land_and_the_owners_edits_mid_pass_win(
             )
         stale = client.post(f"/api/food/meals/{meal['id']}/adjust/approve")
         assert stale.status_code == 409
+    finally:
+        client.__exit__(None, None, None)
+
+
+async def test_an_after_photo_landing_while_a_change_waits_leaves_it_whole(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    client = await _client(database_url, maker, tmp_path)
+    try:
+        meal = await _logged(client, maker, tmp_path)
+        _adjust(client, meal["id"], "the toast was whole wheat")
+        await _run_adjusts(maker, tmp_path, TOAST_SWAPPED | {"items": [ANSWER_EGGS, WHOLE_WHEAT]})
+        added = client.post(
+            f"/api/food/meals/{meal['id']}/after",
+            files={"photo": ("after.jpg", _after_bytes(), "image/jpeg")},
+        )
+        assert added.status_code == 200
+        half_of_each = {"lines": [{"line": 1, "left": 0.5}, {"line": 2, "left": 0.5}]}
+        await _run_leftovers(maker, tmp_path, half_of_each | {"summary": "half left"})
+        # The leftovers moved the toast, not the owner: approving still swaps it.
+        done = _approve(client, meal["id"])
+        assert [i["name"] for i in done["items"]] == ["fried eggs", "whole wheat toast"]
+        assert done["leftovers_status"] == "estimating"
     finally:
         client.__exit__(None, None, None)

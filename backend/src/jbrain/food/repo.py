@@ -297,6 +297,20 @@ def _after_refusal(meal: FoodMeal) -> None:
         raise FoodConflict("the meal needs its count before an after photo")
 
 
+def _reread_proposal(meal: FoodMeal) -> None:
+    """A waiting correction re-reads the lines the after photo just moved, so Approve doesn't
+    take the leftovers' new numbers for the owner's own edits and keep every line as it was."""
+    raw = meal.adjust_proposal
+    if meal.adjust_status != "proposed" or not raw:
+        return
+    now = {str(i.id): [i.grams, i.kcal] for i in meal.items}
+    lines = [
+        {**line, "now": now.get(line.get("item_id"), line.get("now"))}
+        for line in raw.get("lines", [])
+    ]
+    meal.adjust_proposal = {**raw, "lines": lines}
+
+
 def _forget_adjust(meal: FoodMeal) -> None:
     meal.adjust_status = meal.adjust_text = meal.adjust_note = None
     meal.adjust_proposal = None
@@ -310,6 +324,7 @@ def _release(meal: FoodMeal) -> None:
     meal.after_note = None
     for item in meal.items:
         _unscale(item)
+    _reread_proposal(meal)
     _retotal(meal)
 
 
@@ -532,7 +547,9 @@ _DRAFT_FIELDS = ("name", "grams", "kcal", "protein_g", "carbs_g", "fat_g", "sour
 _DRAFT_REFS = ("usual_id", "ref_source", "ref_id", "ref_name")
 
 
-def _proposal_json(inp: AdjustInput, drafts: Sequence[tuple[int | None, ItemDraft]]) -> dict:
+def _proposal_json(
+    inp: AdjustInput, drafts: Sequence[tuple[int | None, ItemDraft]]
+) -> dict[str, Any]:
     """What a correction would do, kept on the meal until the owner approves or drops it."""
     return {
         "run": inp.run,
@@ -586,9 +603,10 @@ def _plan(
     by_id: Mapping[str, FoodItem],
     inp: AdjustInput,
     drafts: Sequence[tuple[int | None, ItemDraft]],
-) -> list[tuple[FoodItem | None, ItemDraft, str]]:
+) -> list[tuple[FoodItem | None, ItemDraft, str, FoodItem | None]]:
     """The meal's lines after the correction, in order: each a row kept as it is (with the
-    draft it came back as), or a draft to store and the source it would carry. The owner's own
+    draft it came back as), or a draft to store, the source it would carry and the row it
+    replaces (None for a new food). The owner's own
     edits since the read win: a line changed since keeps their numbers, one deleted stays gone,
     and one added stays at the end."""
     read = {line.item_id: line.now for line in inp.lines}
@@ -596,25 +614,26 @@ def _plan(
         key for key, item in by_id.items() if key in read and read[key] != (item.grams, item.kcal)
     }
     kept: set[str] = set()
-    plan: list[tuple[FoodItem | None, ItemDraft, str]] = []
+    plan: list[tuple[FoodItem | None, ItemDraft, str, FoodItem | None]] = []
     for place, draft in drafts:
         was = inp.lines[place] if place is not None and place < len(inp.lines) else None
         if was is None:
-            plan.append((None, draft, draft.source))
+            plan.append((None, draft, draft.source, None))
             continue
         old = by_id.get(was.item_id)
         if old is None or was.item_id in kept:
             continue
         if was.item_id in touched or _unchanged(draft, was):
             kept.add(was.item_id)
-            plan.append((old, draft, old.source))
+            plan.append((old, draft, old.source, None))
             continue
         same_weight = abs(draft.grams - was.served.grams) < 0.5
         source = "owner" if was.source == "owner" and same_weight else draft.source
-        plan.append((None, draft, source))
+        plan.append((None, draft, source, old))
     for key, item in by_id.items():
         if key not in read:
-            plan.append((item, ItemDraft(item.name, 0, 0, 0, 0, 0, item.source), item.source))
+            draft = ItemDraft(item.name, 0, 0, 0, 0, 0, item.source)
+            plan.append((item, draft, item.source, None))
     return plan
 
 
@@ -622,19 +641,28 @@ def _proposal_out(meal: FoodMeal) -> AdjustProposalOut | None:
     """What approving the waiting correction would do, for the sheet to show beside the meal."""
     if meal.adjust_status != "proposed" or not meal.adjust_proposal:
         return None
-    inp, drafts = _proposal_read(meal)
+    try:
+        inp, drafts = _proposal_read(meal)
+    except (KeyError, TypeError, IndexError, ValueError):
+        # A proposal of a shape this code can't read shows nothing rather than failing the
+        # whole day; Approve refuses it and Dismiss clears it.
+        return None
     by_id = {str(i.id): i for i in meal.items}
     plan = _plan(by_id, inp, drafts)
     places = {place for place, _ in drafts if place is not None}
     lines: list[AdjustLineOut] = []
-    for row, draft, _source in plan:
+    for row, draft, _source, replaces in plan:
         if row is not None:
             numbers = _line(row)
             name, change = row.name, "same"
         else:
             numbers = Line(draft.grams, draft.kcal, draft.protein_g, draft.carbs_g, draft.fat_g)
+            if replaces is not None and replaces.left_share is not None:
+                # The answer is of the plate as served; what was left of the line it replaces
+                # is left of it too, until approving has the after photo judged again.
+                numbers = eaten(numbers, replaces.left_share)
             name = draft.name
-            change = "changed" if any(d is draft and p is not None for p, d in drafts) else "new"
+            change = "changed" if replaces is not None else "new"
         lines.append(
             AdjustLineOut(
                 name=name,
@@ -1231,6 +1259,7 @@ class FoodRepo:
                 item.left_share = left
             meal.leftovers_status = "ready"
             meal.leftovers_note = note
+            _reread_proposal(meal)
             _retotal(meal)
             return meal_out(meal)
 
@@ -1350,12 +1379,16 @@ class FoodRepo:
                 return None
             if meal.adjust_status != "proposed" or meal.adjust_proposal is None:
                 raise FoodConflict("there is no change waiting on this meal")
-            inp, drafts = _proposal_read(meal)
+            _adjust_refusal(meal)
+            try:
+                inp, drafts = _proposal_read(meal)
+            except (KeyError, TypeError, IndexError, ValueError):
+                raise FoodConflict("this change can't be read; say it again") from None
             if meal.status != "ready" or meal.estimate_run != inp.run:
                 raise FoodConflict("the meal was counted again since; say the change again")
             rows = [
                 row if row is not None else _draft_item(meal, draft, 0, source)
-                for row, draft, source in _plan({str(i.id): i for i in meal.items}, inp, drafts)
+                for row, draft, source, _ in _plan({str(i.id): i for i in meal.items}, inp, drafts)
             ]
             for position, row in enumerate(rows):
                 row.position = position
