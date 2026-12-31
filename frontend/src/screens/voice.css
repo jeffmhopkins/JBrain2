@@ -5,6 +5,11 @@
   gap: 12px;
   padding-bottom: 24px;
 }
+/* .vo is also the card's scroller, a flex column of fixed height: an overflow-hidden child
+   would shrink to fit and clip instead of scrolling. */
+.vo > * {
+  flex: none;
+}
 .vo-card {
   background: var(--surface);
   border: 1px solid var(--border);

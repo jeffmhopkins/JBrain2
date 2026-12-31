@@ -408,8 +408,10 @@ export function VoiceScreen({ record }: { record?: StartLine } = {}): ReactNode 
     );
   };
 
+  // screen-body is the card's own scroller: without it the page is clipped at the screen's
+  // foot once the deck and pads outgrow a phone.
   return (
-    <div className="vo">
+    <main className="screen-body vo">
       <p className="vo-intro">
         Tune a voice, then plug it into the parts of the app it speaks for.
       </p>
@@ -748,6 +750,6 @@ export function VoiceScreen({ record }: { record?: StartLine } = {}): ReactNode 
           />
         </PageLayer>
       )}
-    </div>
+    </main>
   );
 }

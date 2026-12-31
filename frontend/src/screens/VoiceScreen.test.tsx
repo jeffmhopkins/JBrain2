@@ -59,6 +59,14 @@ afterEach(() => {
 });
 
 describe("VoiceScreen", () => {
+  it("is its own scroller, so a phone reaches the voices below the deck", async () => {
+    setUp(settings());
+    const { container } = render(<VoiceScreen />);
+    await screen.findByText("Grandpa storyteller", { selector: ".vo-big" });
+    // The shell clips each card at the screen's height; screen-body is what scrolls it.
+    expect(container.firstElementChild).toHaveClass("screen-body");
+  });
+
   it("puts the voice reading to you on the deck, with its own sound", async () => {
     setUp(settings({ voice_sounds: { [GRANDPA.voice]: SOUND } }));
     render(<VoiceScreen />);
