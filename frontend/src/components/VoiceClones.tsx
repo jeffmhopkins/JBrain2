@@ -88,6 +88,11 @@ interface AddProps {
   describe?: typeof api.describeVoice;
   /** Which way in the sheet opens on: the Voice card has a button for each. */
   initialMode?: AddMode;
+  /** Describe's words to start from, such as an RPG character's sheet. */
+  initialDescription?: string;
+  /** The name it is kept under, such as the character it is for. */
+  initialName?: string;
+  title?: string;
   onClose: () => void;
   onSaved: (c: VoiceClone) => void;
 }
@@ -100,13 +105,16 @@ export function AddVoiceSheet({
   design = api.designVoice,
   describe = api.describeVoice,
   initialMode = "rec",
+  initialDescription = "",
+  initialName = "",
+  title = "Add a voice",
   onClose,
   onSaved,
 }: AddProps) {
   const [mode, setMode] = useState<AddMode>(
     initialMode === "describe" && !canDescribe ? "rec" : initialMode,
   );
-  const [description, setDescription] = useState("");
+  const [description, setDescription] = useState(initialDescription);
   const [designing, setDesigning] = useState(false);
   const [writing, setWriting] = useState<"random" | "expand" | null>(null);
   const [sample, setSample] = useState<string | null>(null);
@@ -117,7 +125,7 @@ export function AddVoiceSheet({
   const [take, setTake] = useState<{ wav: Blob; seconds: number; file?: string } | null>(null);
   const [text, setText] = useState("");
   const [hearing, setHearing] = useState(false);
-  const [name, setName] = useState("");
+  const [name, setName] = useState(initialName);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const rec = useRef<LineRecorder | null>(null);
@@ -323,7 +331,7 @@ export function AddVoiceSheet({
   const canRecord = record !== startCloneLine || lineSupported();
 
   return (
-    <Sheet title="Add a voice" onClose={onClose}>
+    <Sheet title={title} onClose={onClose}>
       <div className="seg-row" aria-label="How to add it">
         {modes.map((m) => (
           <button

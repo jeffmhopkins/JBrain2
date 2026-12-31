@@ -8257,6 +8257,10 @@ export interface RpgGmVoice {
   voice: string;
   pitch: number;
   speed: number;
+  /** The owner picked it: the box never makes Vesper a voice over it. */
+  locked?: boolean;
+  /** Who Vesper is, for the voice designer: Describe starts from it. */
+  idea?: string;
 }
 
 /** A crew character's voice: what their turn says they do is read at the narration pitch,
@@ -8269,6 +8273,26 @@ export interface RpgCharacterVoice {
   speaking_pitch: number;
   /** False while they speak in the voice picked for them by default. */
   chosen: boolean;
+  /** Who they are, from their sheet, for the voice designer: Describe starts from it. */
+  idea?: string;
+}
+
+/** A campaign NPC and the voice they speak in. `own` is one of the owner's voices (made for
+ *  them, recorded, or picked), which stands for the rest of the campaign. */
+export interface RpgCastMember {
+  key: string;
+  name: string;
+  voice: string;
+  own: boolean;
+  idea: string;
+}
+
+export interface RpgCast {
+  npcs: RpgCastMember[];
+  /** The box can make voices: the voice designer is installed. */
+  can_make: boolean;
+  /** Speakers whose voices are being made now, as "npc:<campaign>:<key>". */
+  making: string[];
 }
 
 /** Every voice at the table: Vesper's, her NPC pools, and each roster character's. */
@@ -8281,11 +8305,12 @@ export interface RpgVoices {
 /** A change to the voices: each part named is replaced whole; a character set to null goes
  *  back to their default voice. */
 export interface RpgVoicesIn {
-  gm?: RpgGmVoice;
+  /** A part left out keeps what is stored. */
+  gm?: Partial<Pick<RpgGmVoice, "voice" | "pitch" | "speed">>;
   npc?: { female?: string[]; male?: string[] };
   characters?: Record<
     string,
-    { voice: string; narration_pitch: number; speaking_pitch: number } | null
+    { voice?: string; narration_pitch?: number; speaking_pitch?: number } | null
   >;
 }
 
@@ -15281,6 +15306,20 @@ export const api = {
   async rpgVoiceScript(id: number, start: number): Promise<RpgVoiceScript> {
     const response = await request(`/api/rpg/games/${id}/voice?start=${start}`);
     return (await response.json()) as RpgVoiceScript;
+  },
+
+  /** The game's NPCs and their voices, for the Cast sheet. */
+  async rpgCast(id: number): Promise<RpgCast> {
+    return (await (await request(`/api/rpg/games/${id}/cast`)).json()) as RpgCast;
+  },
+
+  /** One NPC's voice, kept for the rest of the campaign. */
+  async rpgSetCastVoice(id: number, key: string, voice: string): Promise<RpgCastMember> {
+    const response = await request(
+      `/api/rpg/games/${id}/cast/${encodeURIComponent(key)}`,
+      jsonInit("PUT", { voice }),
+    );
+    return (await response.json()) as RpgCastMember;
   },
 
   /** The game's switch for reading the table aloud. */

@@ -91,6 +91,7 @@ export function RpgContextSheet({
   onThinking,
   onClose,
   onVoices,
+  onCast,
   save = api.rpgSetThinking,
 }: {
   game: RpgGame;
@@ -101,6 +102,8 @@ export function RpgContextSheet({
   onClose: () => void;
   /** Opens the table's voices, where the game reads aloud. */
   onVoices?: () => void;
+  /** Opens this campaign's NPCs and the voice each speaks in. */
+  onCast?: () => void;
   /** Injected in tests. */
   save?: typeof api.rpgSetThinking;
 }) {
@@ -132,6 +135,12 @@ export function RpgContextSheet({
         <button type="button" className="rpg-btn rpg-voices-btn" onClick={onVoices}>
           <SpeakerIcon size={16} />
           Voices: Vesper and NPCs
+        </button>
+      )}
+      {onCast && (
+        <button type="button" className="rpg-btn rpg-voices-btn" onClick={onCast}>
+          <SpeakerIcon size={16} />
+          Cast: this campaign's NPCs
         </button>
       )}
       <span className="rpg-label">Context, as of each one's last call</span>

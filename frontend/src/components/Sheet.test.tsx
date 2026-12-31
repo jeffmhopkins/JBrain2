@@ -72,3 +72,71 @@ describe("Sheet focus", () => {
     expect(document.activeElement).toBe(field);
   });
 });
+
+describe("Sheet stacked on another", () => {
+  it("closes only the top sheet on Escape and keeps the page locked until both close", () => {
+    const outer = vi.fn();
+    const inner = vi.fn();
+    const { rerender, unmount } = render(
+      <Sheet title="Voices" onClose={outer}>
+        <p>only</p>
+      </Sheet>,
+    );
+    // Add a voice opens from a button inside Voices, after it.
+    rerender(
+      <Sheet title="Voices" onClose={outer}>
+        <Sheet title="Add a voice" onClose={inner}>
+          <p>inside</p>
+        </Sheet>
+      </Sheet>,
+    );
+    expect(document.body.style.overflow).toBe("hidden");
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(inner).toHaveBeenCalledTimes(1);
+    expect(outer).not.toHaveBeenCalled();
+    rerender(
+      <Sheet title="Voices" onClose={outer}>
+        <p>again</p>
+      </Sheet>,
+    );
+    expect(document.body.style.overflow).toBe("hidden");
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(outer).toHaveBeenCalledTimes(1);
+    unmount();
+    expect(document.body.style.overflow).toBe("");
+  });
+
+  it("swipes away only the sheet the swipe started on", () => {
+    const outer = vi.fn();
+    const inner = vi.fn();
+    const { rerender } = render(
+      <Sheet title="Voices" onClose={outer}>
+        <p>only</p>
+      </Sheet>,
+    );
+    rerender(
+      <Sheet title="Voices" onClose={outer}>
+        <Sheet title="Add a voice" onClose={inner}>
+          <p>inside</p>
+        </Sheet>
+      </Sheet>,
+    );
+    const title = screen.getByText("Add a voice", { selector: ".sheet-title" });
+    fireEvent.touchStart(title, { touches: [{ clientY: 100 }] });
+    fireEvent.touchMove(title, { touches: [{ clientY: 300 }] });
+    expect(inner).toHaveBeenCalledTimes(1);
+    expect(outer).not.toHaveBeenCalled();
+  });
+
+  it("unlocks the page when both close at once", () => {
+    const { unmount } = render(
+      <Sheet title="Voices" onClose={() => {}}>
+        <Sheet title="Add a voice" onClose={() => {}}>
+          <p>inside</p>
+        </Sheet>
+      </Sheet>,
+    );
+    unmount();
+    expect(document.body.style.overflow).toBe("");
+  });
+});

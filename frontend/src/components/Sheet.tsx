@@ -12,6 +12,29 @@ import { useOverlayRoot } from "./overlayRoot";
 
 const SWIPE_DOWN_PX = 96;
 
+// Sheets open now, newest last: a sheet opened from inside another (Add a voice over an RPG
+// character's Voices) stacks, so Escape closes only the top one and the page stays locked
+// until the last one closes, however React orders their cleanups.
+const open: symbol[] = [];
+let lockedOverflow: string | null = null;
+
+function lockBody(me: symbol): void {
+  if (open.length === 0) {
+    lockedOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+  }
+  open.push(me);
+}
+
+function unlockBody(me: symbol): void {
+  const at = open.indexOf(me);
+  if (at >= 0) open.splice(at, 1);
+  if (open.length === 0 && lockedOverflow !== null) {
+    document.body.style.overflow = lockedOverflow;
+    lockedOverflow = null;
+  }
+}
+
 interface SheetProps {
   title: string;
   onClose: () => void;
@@ -22,6 +45,9 @@ export function Sheet({ title, onClose, children }: SheetProps) {
   const panelRef = useRef<HTMLDialogElement>(null);
   const touchStartY = useRef<number | null>(null);
   const inRoot = useOverlayRoot();
+  const me = useRef(Symbol("sheet")).current;
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
 
   // Back gesture pops this sheet before the screen under it (App reads the stack).
   useBackLayer(onClose);
@@ -40,25 +66,28 @@ export function Sheet({ title, onClose, children }: SheetProps) {
     panelRef.current?.focus();
   }, []);
 
+  // Once per open, so a caller's inline onClose (a new identity each render) never re-runs it.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape" && open[open.length - 1] === me) closeRef.current();
     };
     window.addEventListener("keydown", onKey);
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    lockBody(me);
     return () => {
       window.removeEventListener("keydown", onKey);
-      document.body.style.overflow = previousOverflow;
+      unlockBody(me);
     };
-  }, [onClose]);
+  }, [me]);
 
   function onTouchStart(event: TouchEvent) {
     // Arm swipe-to-dismiss ONLY when the gesture starts in the sheet's top grab area (the
     // handle + title) — never in the scrollable body. Otherwise scrolling down through long
     // content (a plan's step reports) past the threshold would dismiss the sheet mid-read.
     const target = event.target as Element | null;
-    const fromGrabArea = target?.closest(".sheet-grab, .sheet-title") != null;
+    // A sheet stacked on this one arms only its own swipe: React bubbles its touches here too.
+    const fromGrabArea =
+      target?.closest(".sheet") === panelRef.current &&
+      target?.closest(".sheet-grab, .sheet-title") != null;
     touchStartY.current = fromGrabArea ? (event.touches[0]?.clientY ?? null) : null;
   }
 

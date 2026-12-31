@@ -8,6 +8,7 @@ import { ApiError, type RpgVoices, type RpgVoicesIn, api } from "../api/client";
 import { Sheet } from "../components/Sheet";
 import { PlayIcon } from "../components/icons";
 import { voiceLabel } from "../voices";
+import { MakeVoice } from "./MakeVoice";
 import { errorText } from "./bits";
 
 const SAVE_MS = 600;
@@ -109,7 +110,10 @@ export function VoicePick({
 
 /** `later` over `earlier`: each part is sent whole, so the newer one wins. */
 function merge(earlier: RpgVoicesIn, later: RpgVoicesIn): RpgVoicesIn {
-  return { ...earlier, ...later };
+  const out = { ...earlier, ...later };
+  // Vesper's parts are sent only as they change, so a pitch after a voice keeps the voice.
+  if (earlier.gm && later.gm) out.gm = { ...earlier.gm, ...later.gm };
+  return out;
 }
 
 export function VoicesSheet({ onClose }: { onClose: () => void }) {
@@ -190,7 +194,14 @@ export function VoicesSheet({ onClose }: { onClose: () => void }) {
   const gm = voices.gm;
   const setGm = (g: Partial<typeof gm>) => {
     const next = { ...gm, ...g };
-    change({ ...voices, gm: next }, { gm: next });
+    // Picking a voice locks it in on the box; a pitch or speed leaves the lock as it was.
+    const locked = next.locked || next.voice !== gm.voice;
+    // Only what moved: the voice this sheet read may be one the box has since replaced.
+    const part: NonNullable<RpgVoicesIn["gm"]> = {};
+    if (g.voice !== undefined) part.voice = g.voice;
+    if (g.pitch !== undefined) part.pitch = g.pitch;
+    if (g.speed !== undefined) part.speed = g.speed;
+    change({ ...voices, gm: { ...next, locked } }, { gm: part });
   };
 
   function togglePool(gender: Gender, v: string) {
@@ -250,13 +261,27 @@ export function VoicesSheet({ onClose }: { onClose: () => void }) {
           unit="×"
           onChange={(v) => setGm({ speed: v })}
         />
+        <MakeVoice
+          who="Vesper"
+          idea={gm.idea ?? ""}
+          onMade={(v) => {
+            setBox((b) => (b.includes(v) ? b : [...b, v]));
+            setGm({ voice: v });
+          }}
+        />
+        {!gm.locked && (
+          <span className="rpg-f">
+            Until you pick one, the box makes Vesper a voice of her own the first time she reads.
+          </span>
+        )}
       </section>
 
       <span className="rpg-label">NPC voices</span>
       <section className="rpg-card rpg-rows rpg-vc">
         <span className="rpg-f">
-          A new NPC gets the least-used voice of their pool and keeps it for the campaign. Tap a
-          voice to add it (you'll hear it) or take it out.
+          A new NPC speaks in the least-used voice of their pool while the box makes them a voice of
+          their own from their notes, which they keep for the campaign. Change any of them from a
+          game's Cast. Tap a voice to add it to a pool (you'll hear it) or take it out.
         </span>
         {(["female", "male"] as Gender[]).map((g) => (
           <div key={g} className="rpg-vc-pool">

@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, type RpgCharacterVoice, type RpgGmVoice, api } from "../api/client";
 import { SpeakerIcon } from "../components/icons";
+import { MakeVoice } from "./MakeVoice";
 import { NARRATION_SAMPLE, SPEAKING_SAMPLE, Slider, VoicePick, sample } from "./VoicesSheet";
 import { errorText } from "./bits";
 
@@ -19,6 +20,9 @@ export function CharacterVoiceCard({ id }: { id: number }) {
   const [error, setError] = useState("");
   const [testing, setTesting] = useState(false);
   const pending = useRef<RpgCharacterVoice | null>(null);
+  // Whether the owner changed the voice itself since the last save: a pitch alone never sends
+  // the voice this card read, which the box may have since made them.
+  const voiceMoved = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // Saves run one at a time, so a slow one never lands after the edit that followed it.
   const chain = useRef<Promise<void>>(Promise.resolve());
@@ -47,9 +51,10 @@ export function CharacterVoiceCard({ id }: { id: number }) {
     load();
     api
       .brainVoices()
-      // Every box voice, Qwen3 and cloned ones included (owner, 2026-12-31). The speech service
-      // runs one Qwen3 model at a time, so a cast mixing a named Qwen3 voice with a cloned one,
-      // or GPU with NPU, waits about two seconds for a swap between their lines.
+      // Every box voice, Qwen3 and the owner's own included (owner, 2026-12-31). Voices made or
+      // recorded all run on one Qwen3 model; a named Qwen3 voice is another, and the speech
+      // service swaps between them in about two seconds, so a cast of the owner's own voices
+      // never waits on a swap.
       .then(setBox)
       .catch(() => {
         // The pick still shows the saved voice; the box's list fills it in when it answers.
@@ -61,16 +66,20 @@ export function CharacterVoiceCard({ id }: { id: number }) {
       const c = pending.current;
       pending.current = null;
       if (!c) return;
+      const moved = voiceMoved.current;
+      voiceMoved.current = false;
       try {
-        await api.rpgSetVoices({
+        const saved = await api.rpgSetVoices({
           characters: {
             [String(c.id)]: {
-              voice: c.voice,
+              ...(moved ? { voice: c.voice } : {}),
               narration_pitch: c.narration_pitch,
               speaking_pitch: c.speaking_pitch,
             },
           },
         });
+        const now = saved.characters.find((x) => x.id === c.id);
+        if (now && !pending.current && asked.current === c.id) setMine(now);
         setError("");
       } catch (e) {
         // A refusal would be refused again: show what is stored. Anything else waits for the
@@ -79,6 +88,7 @@ export function CharacterVoiceCard({ id }: { id: number }) {
           load();
           setError(`Not saved: ${errorText(e)}`);
         } else {
+          if (moved) voiceMoved.current = true;
           pending.current ??= c;
           setError(`Not saved: ${errorText(e)}. It tries again with your next change.`);
         }
@@ -99,6 +109,7 @@ export function CharacterVoiceCard({ id }: { id: number }) {
 
   function change(c: Partial<RpgCharacterVoice>) {
     if (!mine) return;
+    if (c.voice !== undefined) voiceMoved.current = true;
     const next = { ...mine, ...c, chosen: true };
     setMine(next);
     pending.current = next;
@@ -145,6 +156,14 @@ export function CharacterVoiceCard({ id }: { id: number }) {
           Test
         </button>
       </div>
+      <MakeVoice
+        who={mine.name}
+        idea={mine.idea ?? ""}
+        onMade={(v) => {
+          setBox((b) => (b.includes(v) ? b : [...b, v]));
+          change({ voice: v });
+        }}
+      />
       <Slider
         label="Narration pitch"
         value={mine.narration_pitch}

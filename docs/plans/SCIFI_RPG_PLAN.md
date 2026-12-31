@@ -358,6 +358,19 @@ and a "speaking pitch"). `rpg/voice.py` holds the rules:
   pools stay Kokoro's, sorted by its accent prefixes. The speech service runs one Qwen3 model
   at a time, so a cast that mixes a named Qwen3 voice with a cloned one waits a couple of
   seconds for the swap between their lines.
+- **Made voices** (owner, 2026-12-31: "RPG voices should go through the new engine and we
+  should be able to auto-generate using the described voices to make NPCs and characters").
+  Anyone who speaks at a voiced table with no voice of their own gets one made
+  (`rpg/voice_maker.py`): Vesper until the owner locks hers, a crew character with none chosen,
+  and an NPC still on a pool voice. The model describes a voice from who they are (Vesper's
+  part, the sheet's voice and look, the NPC's notes), VoiceDesign speaks a sample, and the
+  sample is kept as one of the owner's voices (`app.voice_clones`, named "<name> (RPG)"), so
+  Base speaks them in exactly that voice from then on. Every made voice runs on Base, so a
+  table of them never waits on a model swap; until theirs lands, each speaks in their Kokoro
+  voice, which runs on the CPU. One voice is made at a time, under the puppets' hold, and a
+  voice the owner picked meanwhile is never overwritten. Each character's Voice section, Vesper's
+  in Voices, and each NPC's row in the game's **Cast** sheet pick a saved voice, or open Add a
+  voice on Describe (the character's details already written) or Record.
 - **A crew character** has a voice and two pitches. On their turn, what they say they do is
   read at the narration pitch, and anything in quotes (or a line marked `said`) at the speaking
   pitch. A character nobody has voiced yet gets a voice from the NPC pools that is not
