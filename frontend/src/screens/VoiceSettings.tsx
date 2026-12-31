@@ -45,8 +45,8 @@ const MODEL_LABEL: Record<ReadAloudModel, string> = {
   native: "Native",
 };
 
-// Two switches over two flags, never one pick: `brain_read_aloud` is also the play button on
-// every chat answer, so read-aloud on with the wall off is the ordinary state, not a gap.
+// The wall shows chats by its own switch; whether it speaks one is that chat's Read answers aloud,
+// which is also the play button on its answers, so the two are never one pick.
 
 export const WALL_CAUTION =
   "That screen has no login: it shows your real prompts and answers. Use it only on the box's own monitor, never a screen others on the network can open.";
@@ -55,7 +55,6 @@ const SAVE_FAILED = "Couldn't save that — check the connection to the box, the
 
 export function useVoiceSettings() {
   const [stream, setStream] = useState<boolean | null>(null);
-  const [readAloud, setReadAloud] = useState<boolean | null>(null);
   const [answerVoice, setAnswerVoice] = useState<string | null>(null);
   const [engine, setEngine] = useState<"piper" | "native" | null>(null);
   const [speed, setSpeed] = useState<number | null>(null);
@@ -97,7 +96,6 @@ export function useVoiceSettings() {
   }, []);
 
   function applyReadAloud(s: AppSettings) {
-    setReadAloud(s.brain_read_aloud);
     setAnswerVoice(s.brain_answer_voice);
     setEngine(s.brain_read_aloud_engine);
     setSpeed(s.brain_answer_speed);
@@ -116,7 +114,6 @@ export function useVoiceSettings() {
   // every read-aloud control would stay disabled).
   function applyDefaults() {
     setStream(false);
-    setReadAloud(false);
     setAnswerVoice("kokoro-af_heart");
     setEngine("piper");
     setSpeed(1);
@@ -157,7 +154,6 @@ export function useVoiceSettings() {
 
   return {
     stream,
-    readAloud,
     answerVoice,
     engine,
     speed,
@@ -182,7 +178,6 @@ export function useVoiceSettings() {
     setRobot,
     setLexicon,
     setStream,
-    setReadAloud,
     loadVoices,
   };
 }
@@ -225,7 +220,7 @@ export function WallLines({ v }: { v: VoiceSettings }): ReactNode {
       <SyncError error={v.syncError} />
       <SettingSwitch
         title="Show chats on the wall"
-        sub="On the box's own neural-brain screen (:8800). With Read answers aloud on (in Voice), the box also speaks each turn."
+        sub="On the box's own neural-brain screen (:8800). The box also speaks the turns of a chat whose Read answers aloud is on (in its Settings)."
         checked={v.stream}
         onChange={pickStream}
       >
@@ -417,11 +412,6 @@ export function VoiceLines({ v: hook }: { v: VoiceSettings }): ReactNode {
     saveLexicon(next);
   }
 
-  function pickReadAloud(on: boolean) {
-    v.setReadAloud(on);
-    v.commit({ brain_read_aloud: on });
-  }
-
   // Either box engine: both render on the box, so the voice picker and the effects apply.
   const kokoro = v.model === "kokoro" || v.model === "qwen3";
   const qwen = v.model === "qwen3";
@@ -444,12 +434,6 @@ export function VoiceLines({ v: hook }: { v: VoiceSettings }): ReactNode {
   return (
     <>
       <SyncError error={v.syncError} />
-      <SettingSwitch
-        title="Read answers aloud"
-        sub="The play button on chat answers, and speaking on the wall when it shows chats."
-        checked={v.readAloud}
-        onChange={pickReadAloud}
-      />
       <SettingLine
         id="engine"
         title="Voice engine"

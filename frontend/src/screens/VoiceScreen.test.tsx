@@ -99,13 +99,11 @@ describe("VoiceScreen", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't save that");
   });
 
-  it("the switch turns read-aloud off", async () => {
+  it("leaves Read answers aloud to each chat's own Settings", async () => {
     setUp(settings());
     render(<VoiceScreen />);
-    const sw = await screen.findByRole("switch", { name: "Read answers aloud" });
-    await waitFor(() => expect(sw).toHaveAttribute("aria-checked", "true"));
-    fireEvent.click(sw);
-    expect(update).toHaveBeenCalledWith({ brain_read_aloud: false });
+    expect(await screen.findByRole("button", { name: /^Use Ryan/ })).toBeInTheDocument();
+    expect(screen.queryByRole("switch")).toBeNull();
   });
 
   it("plays a voice reading the sample line at the owner's speed and pitch", async () => {

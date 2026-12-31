@@ -139,6 +139,19 @@ function markDraftSeen(key: string): void {
   }
 }
 
+/** Whether the open chat offers play: its own switch, a helper's parent's, a note's always. */
+export function chatReadsAloud(
+  noteOpen: boolean,
+  active: AgentSession | null,
+  sessions: readonly AgentSession[],
+): boolean {
+  if (noteOpen || active === null) return true;
+  const own = active.parent_session_id
+    ? sessions.find((s) => s.id === active.parent_session_id)
+    : active;
+  return own?.read_aloud !== false;
+}
+
 export function HomeScreen({
   onScreen = true,
   notes,
@@ -319,10 +332,11 @@ export function HomeScreen({
     return false;
   });
 
-  // Local read-aloud: when the owner has enabled read-aloud, each settled answer in the
-  // transcript gets a three-state play control (beside its copy button) that speaks that
-  // turn on this device (browser TTS). Flipping away from a conversation tab stops it.
-  const readAloud = useReadAloud();
+  // Local read-aloud: when the open chat's Read answers aloud is on (its Settings tab), each
+  // settled answer in the transcript gets a three-state play control (beside its copy button)
+  // that speaks that turn. A helper reads by the chat it works for; a note's conversation has
+  // no Settings tab, so it always offers play. Flipping away from a conversation tab stops it.
+  const readAloud = useReadAloud(chatReadsAloud(noteOpen, fb.active, fb.sessions));
   useEffect(() => {
     if (convMode === null) readAloud.stop();
   }, [convMode, readAloud.stop]);

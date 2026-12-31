@@ -1,6 +1,6 @@
-// In-chat read-aloud for the chat surface: when the owner has turned on the
-// brain_read_aloud setting (the same switch that gates the wall display's piper
-// voices), each assistant turn gets a play control next to its copy button. The control
+// In-chat read-aloud for the chat surface: when the open chat's Read answers aloud is on
+// (its Settings tab, migration 0441; the same switch decides whether the wall speaks it),
+// each assistant turn gets a play control next to its copy button. The control
 // has three states:
 //   • play  — tap to speak this turn; long-press to arm auto-play
 //   • pause — this turn is speaking; tap to stop
@@ -149,8 +149,8 @@ interface PiperClip {
   blobP?: Promise<Blob | StreamedClip>;
 }
 
-export function useReadAloud(): ReadAloud {
-  const [settingOn, setSettingOn] = useState(false);
+/** `on`: the open chat's Read answers aloud; a surface with no chat (a research report) reads. */
+export function useReadAloud(on = true): ReadAloud {
   const [hasVoices, setHasVoices] = useState(false);
   const [engine, setEngine] = useState<ReadAloudEngine>("piper");
   const [playing, setPlaying] = useState<string | null>(null);
@@ -253,7 +253,6 @@ export function useReadAloud(): ReadAloud {
       .getSettings()
       .then((s) => {
         if (stale) return;
-        setSettingOn(s.brain_read_aloud);
         if (s.brain_answer_voice) answerVoiceRef.current = s.brain_answer_voice;
         fxRef.current = {
           speed: s.brain_answer_speed ?? 1.0,
@@ -283,7 +282,6 @@ export function useReadAloud(): ReadAloud {
   useEffect(
     () =>
       onReadAloudSettings((patch) => {
-        if (typeof patch.brain_read_aloud === "boolean") setSettingOn(patch.brain_read_aloud);
         if (patch.brain_answer_voice) answerVoiceRef.current = patch.brain_answer_voice;
         if (patch.brain_read_aloud_engine) {
           engineRef.current = patch.brain_read_aloud_engine;
@@ -798,8 +796,7 @@ export function useReadAloud(): ReadAloud {
 
   // Native covers any device that can speak; piper covers a device that can play audio
   // and a box that has voices. Either path being possible makes read-aloud available.
-  const available =
-    settingOn && (canSpeakNative() || (engine === "piper" && hasVoices && canPlayPiper()));
+  const available = on && (canSpeakNative() || (engine === "piper" && hasVoices && canPlayPiper()));
   // Disabling the whole feature stops any in-flight speech immediately.
   useEffect(() => {
     if (!available) stop();

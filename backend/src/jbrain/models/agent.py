@@ -92,6 +92,9 @@ class AgentSession(Base):
     # Food log (migration 0410): the food log alone, readable with Health statistics off. On by
     # default; Health statistics on covers it whatever this says.
     food_log: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    # Read answers aloud (migration 0441): the play button on this chat's answers, and the wall
+    # speaking its turns. On for a new chat.
+    read_aloud: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     # Location for Jerv (migration 0404): whether this chat's Jerv turns may read the owner's own
     # location history, and a Just once tapped and not yet claimed by a reply.
     location_access: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")

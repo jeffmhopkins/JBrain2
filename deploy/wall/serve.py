@@ -170,7 +170,7 @@ _posted: deque = deque(maxlen=64)
 _posted_lock = threading.Lock()
 
 # Persistent read-aloud switch, pushed by the app ({"kind": "read_aloud", "on": bool} to
-# /event) from the brain_read_aloud setting. Unlike the queued tendril events this is a
+# /event) from the read_aloud switch of the chat being had (migration 0441). Unlike the queued tendril events this is a
 # held boolean surfaced in every /stats, so the page shows/hides its voice panel on it (in
 # addition to Kokoro voices being installed). Default OFF: a fresh/restarted display speaks
 # nothing until the app re-pushes the flag (it does so on the setting change and each turn).
@@ -517,7 +517,7 @@ def _shape(util, mem, power, temp, load, uptime_h,
         "disk": {"readRate": round(disk_read, 4)},
         # web-tool calls -> reach-out tendrils (drained by the page each poll).
         "events": events or [],
-        # Persistent read-aloud switch (brain_read_aloud) — the page shows its voice panel
+        # Persistent read-aloud switch (the chat's read_aloud) — the page shows its voice panel
         # only when this is on AND Kokoro voices are installed.
         "read_aloud": bool(read_aloud),
         # Read-aloud voice effects the page appends to its /tts requests (held from the app's pushes).
@@ -635,7 +635,7 @@ class Handler(BaseHTTPRequestHandler):
         kind = ev.get("kind") if isinstance(ev, dict) else None
         if kind == "read_aloud":
             # A held display-config flag, not a tendril event: latch it (the app pushes it
-            # from the brain_read_aloud setting) so /stats reflects it until the next push.
+            # from the chat's read_aloud switch) so /stats reflects it until the next push.
             _read_aloud[0] = bool(ev.get("on"))
             self._send(204, b"", "text/plain")
             return

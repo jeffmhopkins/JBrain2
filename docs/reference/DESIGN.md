@@ -2248,8 +2248,9 @@ local append with an amber "pending sync" chip until the outbox clears.
 - **A chat's Memory card reads the composer meter**: the Settings tab's *Memory used* line is
   the meter's own reading in the meter's units (binary k on a local window), so the two
   never disagree (*73k of 1M · 7%* beside *73k/1M · 7%*).
-- **Read-aloud (per turn)**: when the owner has enabled read-aloud (the
-  `brain_read_aloud` setting), each settled answer carries a **three-state** play
+- **Read-aloud (per turn)**: when the open chat's *Read answers aloud* is on (its
+  Settings tab, migration 0441; a helper follows its parent, a note's conversation always
+  reads), each settled answer carries a **three-state** play
   control just left of its copy button. Tapping it speaks that one turn and the glyph
   flips to **pause**; tapping pause (or playing another turn, or leaving the surface)
   stops it. A **long-press** arms **auto-play** (a violet loop-marked triangle — the
@@ -2596,9 +2597,8 @@ There is no Service settings screen: a service's own settings stay on its launch
   *Suggest compacting at* and *Compact by itself at*, Default or a level, for every chat; all
   moved in W2 from the Models screen's Engine card and the chat's Context sheet; then the
   *GrowBot goes first* switch, which pauses background work for the model, so it sits with the
-  engine rather than a category of its own). *The assistant*: Voice (the *Read answers
-  aloud* switch is `brain_read_aloud`, which is both the play button on chat answers and the
-  wall's speaking; the voice, speed and pitch sliders, effects, and *How to say a word* — an
+  engine rather than a category of its own). *The assistant*: Voice (the *Read answers aloud* switch moved to each chat's Settings tab, 2026-12-31;
+  the voice, speed and pitch sliders, effects, and *How to say a word* — an
   item list of word over spelling, ▶ to hear it, the two-tap trash, *+ Add a pronunciation* last,
   and under it the box's *Pronunciation engine* (misaki, or espeak (basic)), named apart from the
   Voice engine), Wall display (the *Show chats on the wall* switch is `brain_llm_stream` alone,
@@ -3880,7 +3880,8 @@ settings → Voice keeps every line unchanged, and the card's last row pushes th
 
 - **Reading to you** on top: the current voice's name and where it runs (Qwen3 · graphics chip
   or AI chip, Kokoro, or the phone's own voice), a big play button that reads one short,
-  content-free line with the owner's speed and effects, and the *Read answers aloud* switch.
+  content-free line with the owner's speed and effects. Whether a chat reads aloud is not here:
+  it is that chat's own *Read answers aloud* switch (below).
 - **Your voices** and **Built in**: rows of voice cards you swipe sideways. A tap on a card uses
   it (on the chip Qwen3 is on now, and back on the box if the phone's voice was reading); its
   own play button auditions it. The card in use has a steel border. *Edit* pushes the Your
@@ -3890,6 +3891,13 @@ settings → Voice keeps every line unchanged, and the card's last row pushes th
   put to use at once.
 - **How it sounds**: one row with the speed, pitch and effects summary that pushes Server
   settings → Voice's lines (engine, chip, sliders, effects, how to say a word).
+
+**Read answers aloud, per chat** (owner, 2026-12-31): the switch left Server settings → Voice
+for a chat panel Settings tab of its own, under **Hearing it**. It gives that chat's answers
+their play button and decides whether the wall speaks that chat's turns (the wall's flag is
+re-sent each turn from the chat being had). A new chat starts on; migration 0441 gave every chat
+that existed the global switch's value. A helper or debug chat has none. Surfaces with no chat
+(a research report) always offer play.
 
 Nothing technical sits on the card itself. Your voices and Add a voice show only while the
 box can clone (Qwen3 Base installed) or already holds a voice.
