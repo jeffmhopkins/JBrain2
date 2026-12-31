@@ -47,7 +47,7 @@ import {
   where,
   words,
 } from "../growbot";
-import { BOX_DEFAULT_VOICE, isQwenVoice, voiceLabel } from "../voices";
+import { BOX_DEFAULT_VOICE, voiceLabel } from "../voices";
 import { Dialog } from "./Dialog";
 import { GrowbotCheckpoints } from "./GrowbotCheckpoints";
 import { GrowbotHouseMap } from "./GrowbotHouseMap";
@@ -209,8 +209,9 @@ export function GrowbotPersonaPage({
     let stale = false;
     api.brainVoices().then(
       (v) => {
-        // Qwen3 voices stay read-aloud's for now (rpg/CharacterVoice says why).
-        if (!stale) setVoices(v.filter((x) => !isQwenVoice(x)));
+        // Every voice the box lists, Qwen3's and the owner's own included: the box speaks each
+        // line through the persona's voice (growbot/server/serve.py), whatever its engine.
+        if (!stale) setVoices(v);
       },
       () => {
         if (stale) return;

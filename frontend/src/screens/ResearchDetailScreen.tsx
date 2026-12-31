@@ -35,7 +35,7 @@ export function ResearchDetailScreen({ kind, id, syncStatus, onClose }: Research
   const [state, setState] = useState<State>({ phase: "loading" });
   // Read-aloud for the opened report — the same TTS the deep-research card offers, so a report
   // reached through the Research Library can be played here without pasting it into chat. Gated on
-  // the brain_read_aloud setting + a usable engine (device voice or the box's piper voices); when
+  // a usable engine (device voice or the box's piper voices); when
   // unavailable the body simply renders no play control. Unmounting the layer stops any playback.
   const readAloud = useReadAloud();
 

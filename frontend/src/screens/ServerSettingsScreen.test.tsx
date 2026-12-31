@@ -418,32 +418,15 @@ describe("ServerSettingsScreen wall display and read-aloud", () => {
     expect(puts.every((p) => !("brain_read_aloud" in (p as object)))).toBe(true);
   });
 
-  it("keeps chat read-aloud on while the wall stays off", async () => {
-    const { state, puts } = stubSettingsFetch();
-    state.brainReadAloud = true;
+  // Read answers aloud moved to each chat's Settings tab (owner, 2026-12-31).
+  it("has no Read answers aloud switch under Voice or the wall", async () => {
+    stubSettingsFetch();
     setup("Voice");
-    await waitFor(() => expect(sw("Read answers aloud")).toHaveAttribute("aria-checked", "true"));
-    // Stream off with read-aloud on is the ordinary state: the wall reads Off.
-    expect(row("Wall display")).toHaveTextContent("Off");
+    expect(await screen.findByText("Speed and pitch")).toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "Read answers aloud" })).toBeNull();
     tap("Wall display");
-    fireEvent.click(sw("Show chats on the wall"));
-    await waitFor(() => expect(puts).toContainEqual({ brain_llm_stream: true }));
-    tap("Voice");
-    fireEvent.click(sw("Read answers aloud"));
-    await waitFor(() => expect(puts).toContainEqual({ brain_read_aloud: false }));
-    expect(puts).toEqual([{ brain_llm_stream: true }, { brain_read_aloud: false }]);
-  });
-
-  it("turns read-aloud on alone, and tells the chat hook", async () => {
-    const { puts } = stubSettingsFetch();
-    const heard: unknown[] = [];
-    const off = onReadAloudSettings((p) => heard.push(p));
-    setup("Voice");
-    await waitFor(() => expect(sw("Read answers aloud")).toHaveAttribute("aria-checked", "false"));
-    fireEvent.click(sw("Read answers aloud"));
-    await waitFor(() => expect(puts).toEqual([{ brain_read_aloud: true }]));
-    expect(heard).toContainEqual({ brain_read_aloud: true });
-    off();
+    expect(sw("Show chats on the wall")).toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "Read answers aloud" })).toBeNull();
   });
 
   // The no-login caution is about a choice, not something wrong: plain hint text under the
@@ -471,14 +454,6 @@ describe("ServerSettingsScreen wall display and read-aloud", () => {
     expect(sw("Show chats on the wall")).toHaveAttribute("aria-checked", "false");
     expect(await screen.findByText(/That screen has no login/)).toHaveClass("sl-hint");
     expect(document.querySelector(".sl-warn")).toBeNull();
-  });
-
-  it("keeps read-aloud under Voice, apart from the wall", () => {
-    setup("Voice");
-    expect(sw("Read answers aloud")).toBeInTheDocument();
-    expect(screen.queryByRole("switch", { name: "Show chats on the wall" })).toBeNull();
-    tap("Wall display");
-    expect(screen.queryByRole("switch", { name: "Read answers aloud" })).toBeNull();
   });
 });
 

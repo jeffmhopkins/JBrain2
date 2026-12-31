@@ -10,10 +10,13 @@ pulled; and the owner's routes, end to end over the real repo, checkpoint before
 from __future__ import annotations
 
 import asyncio
+import io
+import wave
 from collections.abc import AsyncIterator
 from types import SimpleNamespace
 from typing import Any
 
+import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -25,6 +28,7 @@ from sqlalchemy.pool import NullPool
 from jbrain.api import growbot, growbot_personas
 from jbrain.api.deps import current_debug_principal, owner_only
 from jbrain.api.internal_auth import require_growbot
+from jbrain.audio import voice_clones as vc
 from jbrain.auth.service import PrincipalInfo
 from jbrain.db.session import SessionContext, device_context, jshare_context, scoped_session
 from jbrain.growbot import prefs, souls
@@ -1110,3 +1114,75 @@ async def test_a_dream_picture_is_kept_with_the_persona_and_goes_with_its_brain(
                 text("UPDATE app.growbot_personas SET dream_pic = :d WHERE id = CAST(:p AS uuid)"),
                 {"d": png, "p": pid},
             )
+
+
+def _clip_wav(seconds: float = 3.0) -> bytes:
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16000)
+        w.writeframes(b"\x00\x00" * int(16000 * seconds))
+    return out.getvalue()
+
+
+async def test_a_persona_speaks_in_qwen3_or_the_owners_own_voice(
+    maker: async_sessionmaker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Migration 0442: the persona's voice takes Qwen3's speakers and the owner's own voices. A
+    line in the owner's voice is rendered here, from the recording only the api holds, and only
+    in the voice the persona is set to, for the phone that holds it."""
+    _, sprout, _ = await _world(maker)
+    clones = vc.VoiceCloneRepo(maker)
+    mine = await clones.add(OWNER, "Me", "the words I read", _clip_wav(), 3.0)
+    other = await clones.add(OWNER, "Sammy", "other words", _clip_wav(), 3.0)
+    gpu, npu = vc.clone_ids(mine.id)
+    rendered: list[dict[str, Any]] = []
+    answer = {"status": 200}
+
+    async def fake_render(base: str, words: str, reference: Any, **kw: Any) -> httpx.Response:
+        rendered.append({"base": base, "words": words, "reference": reference, **kw})
+        return httpx.Response(
+            answer["status"], content=b"RIFFline", headers={"X-TTS-Timing": "a=1"}
+        )
+
+    monkeypatch.setattr(vc, "render_clone", fake_render)
+    c = _client(maker)
+    c.app.state.session_maker = maker  # type: ignore[attr-defined]
+    c.app.state.brain_tts_base_url = "http://tts.test"  # type: ignore[attr-defined]
+
+    for voice in ("qwen3-ryan", "qwen3-npu-uncle_fu", npu, gpu):
+        assert c.patch(f"/api/growbot/personas/{sprout}", json={"voice": voice}).is_success
+    for bad in ("qwen3-Ryan", "qwen3-clone-123", f"{gpu}\n", "qwen3-" + "x" * 41):
+        assert c.patch(f"/api/growbot/personas/{sprout}", json={"voice": bad}).status_code == 422
+    with pytest.raises(DBAPIError):
+        async with scoped_session(maker, OWNER) as session:
+            await session.execute(text("UPDATE app.growbot_personas SET voice = 'qwen3-clone-x'"))
+
+    line = {"persona": sprout, "phone": PHONE_A, "voice": gpu, "text": "Hi there.", "lead": 80}
+    said = c.post("/internal/growbot/tts/clone", json=line)
+    assert said.status_code == 200 and said.content == b"RIFFline"
+    assert said.headers["content-type"] == "audio/wav"
+    assert said.headers["x-tts-timing"] == "a=1"
+    (got,) = rendered
+    assert got["base"] == "http://tts.test" and got["words"] == "Hi there."
+    assert got["reference"] == (_clip_wav(), "the words I read")
+    assert got["npu"] is False and got["params"] == {"lead": "80"}
+
+    # Only the persona's own voice, for the phone holding it.
+    refused = [
+        ({**line, "voice": vc.clone_ids(other.id)[0]}, 404),
+        ({**line, "voice": npu}, 404),
+        ({**line, "voice": "qwen3-ryan"}, 404),
+        ({**line, "phone": PHONE_B}, 409),
+        ({**line, "phone": "short"}, 401),
+        ({**line, "persona": "0b7c2f4e-1a2b-4c3d-8e9f-0a1b2c3d4e5f"}, 404),
+    ]
+    for body, status in refused:
+        assert c.post("/internal/growbot/tts/clone", json=body).status_code == status, body
+    assert len(rendered) == 1
+
+    answer["status"] = 500
+    assert c.post("/internal/growbot/tts/clone", json=line).status_code == 503
+    assert await clones.delete(OWNER, mine.id)
+    assert c.post("/internal/growbot/tts/clone", json=line).status_code == 404

@@ -861,6 +861,8 @@ export interface AgentSession {
   /** Jerv may read the owner's own location history in this chat; off, it asks first with a
    *  card (agent/location_pass.py). */
   location_access?: boolean;
+  /** Read answers aloud in this chat (migration 0441); absent from an older box reads on. */
+  read_aloud?: boolean;
   /** Kept this many days after the last message, then archived or deleted; null is forever
    * (docs/archive/CHAT_PANEL_TABS_PLAN.md W2). */
   retention_days?: number | null;
@@ -1087,6 +1089,7 @@ export interface SessionPolicy {
   health_stats?: boolean;
   food_log?: boolean;
   location_access?: boolean;
+  read_aloud?: boolean;
 }
 
 /** The owner's tap on the health statistics card: this reply only, or the whole chat. */

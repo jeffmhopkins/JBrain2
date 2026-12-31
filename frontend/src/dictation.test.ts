@@ -8,6 +8,7 @@ import {
   type Phrase,
   PhraseCutter,
   RATE,
+  afterKept,
   heardLevel,
   isGate,
   placePhrase,
@@ -317,6 +318,48 @@ describe("heardLevel", () => {
   });
 });
 
+describe("a phrase placed as the keyboard places it", () => {
+  it("puts a mark said on its own against the word before", () => {
+    expect(placePhrase("Is it raining", 13, 13, "?").text).toBe("Is it raining?");
+    expect(placePhrase("Dear Sam", 8, 8, ",").text).toBe("Dear Sam,");
+    expect(placePhrase("Dear Sam,", 9, 9, "\nThanks.").text).toBe("Dear Sam,\nThanks.");
+  });
+
+  it("puts no space before a mark that follows, nor doubles its full stop", () => {
+    expect(placePhrase("? And then", 0, 0, "Is it.").text).toBe("Is it? And then");
+  });
+
+  it("keeps the full stop before a new line", () => {
+    expect(placePhrase("\nMore", 0, 0, "Done.").text).toBe("Done.\nMore");
+  });
+});
+
+describe("a phrase's words after the live words a backspace kept", () => {
+  it("are what was said after them", () => {
+    expect(afterKept("is this", "Is this working?")).toBe("working?");
+    expect(afterKept("is this working", "Is this working?")).toBe("");
+  });
+
+  it("line up past a revised word", () => {
+    expect(afterKept("I'm gonna go to", "I'm going to go to the store.")).toBe("the store.");
+    expect(afterKept("buy si", "Buy six eggs.")).toBe("eggs.");
+  });
+
+  it("keep a two-word mark whole when the kept words stopped inside it", () => {
+    expect(afterKept("is this working question", "Is this working question mark")).toBe(
+      "question mark",
+    );
+    expect(afterKept("call the plumber new", "Call the plumber new line tomorrow")).toBe(
+      "new line tomorrow",
+    );
+    expect(afterKept("it's a question", "It's a question, mark it.")).toBe("mark it.");
+  });
+
+  it("lose as many words as were kept when the hearing differs too much", () => {
+    expect(afterKept("plant hostas", "Paint hosts there.")).toBe("there.");
+  });
+});
+
 describe("live words in the composer", () => {
   it("show where the phrase will land, over the text as it was", () => {
     const shown = showLive("Plant ", 6, 6, "hostas and");
@@ -342,9 +385,18 @@ describe("live words in the composer", () => {
     });
   });
 
-  it("go on a backspace into them, and nothing else does", () => {
+  it("stay as typed under a backspace into them, less what it erased", () => {
+    const shown = showLive("Plant ", 6, 6, "hostas and");
+    expect(typedOverLive(shown, "Plant hostas an", 15)).toEqual({
+      text: "Plant hostas an",
+      caret: 15,
+      kept: true,
+    });
+  });
+
+  it("go when a letter is typed inside them", () => {
     const shown = showLive("Plant ", 6, 6, "hostas");
-    expect(typedOverLive(shown, "Plant hosta", 11)).toEqual({ text: "Plant ", caret: 6 });
+    expect(typedOverLive(shown, "Plant hosxtas", 10)).toEqual({ text: "Plant ", caret: 6 });
   });
 
   it("keep a letter typed just before them", () => {

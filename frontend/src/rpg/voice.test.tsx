@@ -233,6 +233,35 @@ describe("voiced play", () => {
     expect(line?.get("pitch")).toBe("2");
   });
 
+  it("offers Qwen3 and cloned voices to Vesper and the crew, never to the NPC pools", async () => {
+    const clone = "qwen3-clone-0b9c2d4e-1111-4222-8333-444455556666";
+    vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+      const url = new URL(input, "http://box");
+      if (url.pathname === "/api/brain/voices") {
+        return json({
+          voices: ["kokoro-af_heart", "qwen3-ryan", clone],
+          names: { [clone]: "Old man" },
+          clones: true,
+        });
+      }
+      const method = init?.method ?? "GET";
+      return asTravellerLists(
+        url.pathname,
+        method,
+        rpgRoute(url.pathname, method, url, init, json),
+      );
+    });
+    render(<VoicesSheet onClose={() => {}} />);
+    const vesper = (await screen.findByLabelText("Vesper's voice")) as HTMLSelectElement;
+    await waitFor(() => expect(within(vesper).queryByText("Old man · GPU")).toBeTruthy());
+    expect(within(vesper).getByText("Ryan · English · GPU")).toBeTruthy();
+    const women = screen.getByText("Women").parentElement as HTMLElement;
+    expect(within(women).queryByRole("button", { name: /Ryan|Old man/ })).toBeNull();
+    cleanup();
+    render(<CharacterVoiceCard id={1} />);
+    await waitFor(() => expect(screen.queryByText("Old man · GPU")).toBeTruthy());
+  });
+
   it("sorts box voices into pools by their accent prefix", () => {
     expect(voiceGender("kokoro-af_heart")).toBe("female");
     expect(voiceGender("kokoro-bm_george")).toBe("male");

@@ -56,6 +56,7 @@ from jbrain.api import nudge, panel_agent, panel_stream, panel_ws
 from jbrain.api.deps import OwnerDep, PanelDep, SettingsDep
 from jbrain.api.devices import DeviceRepoDep
 from jbrain.api.notes import ctx_for
+from jbrain.audio import tts
 from jbrain.auth.service import PrincipalInfo
 from jbrain.config import Settings
 from jbrain.db.session import SessionContext, panel_context, scoped_session
@@ -2397,11 +2398,8 @@ async def _panel_speech(
     if not base:
         raise HTTPException(status_code=503, detail="speech synthesis not configured")
     try:
-        async with httpx.AsyncClient(timeout=30.0) as http:
-            resp = await http.get(f"{base}/tts", params=panel_agent.tts_params(voice, reply[:600]))
-        resp.raise_for_status()
-        wav_pcm, wav_rate = _pcm_from_wav(resp.content)
-    except (httpx.HTTPError, ValueError) as exc:
+        wav_pcm, wav_rate = _pcm_from_wav(await tts.speak(base, voice, reply[:600], timeout_s=30.0))
+    except (tts.SpeechUnavailable, ValueError) as exc:
         log.warning("endpoint.converse_tts_error", error=repr(exc))
         raise HTTPException(status_code=503, detail="could not speak") from exc
     out = _to_panel_rate(wav_pcm, wav_rate)

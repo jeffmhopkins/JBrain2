@@ -1,6 +1,6 @@
 # growbot — the desk robot's brain on the box
 
-> **Status:** Living · **Last verified:** 2026-12-26
+> **Status:** Living · **Last verified:** 2026-12-31
 
 The GrowBot (growbot.dev) is a Raspberry Pi Pico 2 W robot whose "creature" is a web app on a
 phone. Stock, it thinks, hears, speaks and relays its leg commands through upstream's cloud.
@@ -305,7 +305,7 @@ What the upstream app calls, and what answers on the box:
 | `/api/models` | `{simple, all}`: the box's installed models from the api, all free to run. |
 | `/api/llm?target=openrouter`, `/api/llm-stream?target=openrouter` | The api's `/internal/growbot/llm/v1/chat/completions`, body reduced to the engine fields; an unknown model becomes the default. The stream is passed through as SSE as it arrives. A chat carrying audio (the page's sound-naming ear) never reaches the brain, which cannot hear: its `input_audio` WAV goes to the speech service's sound tagger (`/tag`) and the answer is the ear's name for it, in the same chat shape. `SPEECH: someone is talking` when speech is the clip's clearest sound at 0.4 or more (the page then sends the clip to whisper), else up to two sounds at 0.3 or more, said as a likelihood ("a noise that might be bark or dog", or "what sounds like …" at 0.7 or more; place and family labels such as Inside or Animal dropped, a label inside one already said folded in), else empty, which the ear reads as silence. An `audio_url` is never fetched. A turn whose last user message carries a picture has the faces in its newest one named by the lane against the Voices tab's profile photos (`docs/plans/FACE_ID_PLAN.md`): one added line, and a maybe's photo after it to compare. |
 | `/api/llm?target=groq-audio\|deepinfra-audio` | Parakeet on `GROWBOT_TTS_URL`, the box's only speech-to-text, whatever language the page names (a phone set to another language is heard as English; the call log keeps the language it named). The request is rebuilt as `model=parakeet`, `response_format=verbose_json`, dropping upstream's whisper fields, and the answer normalized so `text` and every segment's `no_speech_prob` and `avg_logprob` exist (Parakeet gives no `no_speech_prob`, and a missing one reads as speech). 503 when it fails, never 429, with `error` saying which: not running, over 60 s, or the HTTP status it answered. A WAV clip is tagged alongside the transcription, and when the words are not empty, a sound other than the person's voice at 0.4 or more rides back as `gb_sounds` ("a noise that might be piano"); the page makes it the ear's newest hearing (`EAR_TAG_PATCHES`). Beside them the sidecar asks `tts-stt` for the clip's voiceprint and the api's `/internal/growbot/voices/match` for the family voice it matches (`docs/plans/VOICE_ID_PLAN.md`), and returns who spoke as `gb_voice` ("Quorra's voice, one you know", "a voice you don't know yet, maybe a woman's", or only the tagger's guess when no match could be had). A clip of 4 to 30 s is split where the voice changes (`tts-stt`'s `/voiceturns`), each voice matched (two prints of one named person are one voice), and Parakeet's word times say who said what ("2 voices took turns: Quorra's voice, one you know: \"hi Dave\"; then voice A, one you don't know, maybe a child's: \"can we play\""); the page puts it on the turn's sense lines for a minute (`VOICE_ID_PATCHES`), and the call log keeps it as `detail.voice`. |
-| `/api/fish-tts` | Kokoro `GET /tts` with the text, a `kokoro-*` voice (else Kokoro's default), speed and pitch; WAV back. A reply's first line gets 80 ms of silence ahead of it and a line that follows another (`cont`) 320 ms, not tts-stt's own 400 on every line. 503 when down, never 401/402, which upstream latches as a dead voice. |
+| `/api/fish-tts` | `tts-stt` `GET /tts` with the text, a `kokoro-*` or `qwen3-*` voice (else Kokoro's default), speed and pitch; WAV back. An owner's cloned voice (`qwen3-clone-*`) goes to the api's `POST /internal/growbot/tts/clone` instead, and is the default voice when the api won't speak it. A reply's first line gets 80 ms of silence ahead of it and a line that follows another (`cont`) 320 ms, not tts-stt's own 400 on every line. 503 when down, never 401/402, which upstream latches as a dead voice. |
 | `/api/device` | One owned device, nothing metered. |
 | `/api/redeem`, `/api/transfer` | 410: no credits on the box. |
 | `DELETE /api/journal`, `DELETE /api/episodes` | 200 `{"ok":true}` (the app's erase flow reads JSON); nothing is stored to erase. |
@@ -569,10 +569,26 @@ buffer at the context's clock, and on `fishAud` or the box voice's own element
 the element through Web Audio, which a suspended iOS context would mute. The ember face
 (Dave's lens) shows that loudness as its light.
 
-It speaks in its own voice the same way (`growbot_personas.voice`, migration 0265; `""` is the
-box's default): `growbot-box.js` keeps it in `__gbBoxVoice` from the state read and every poll,
-and both speech paths (the page's fish lane and the `speechSynthesis` stand-in) send it, ahead
-of any voice the phone kept, so a new pick is the next line's voice.
+It speaks in its own voice the same way (`growbot_personas.voice`, migrations 0265 and 0442;
+`""` is the box's default): `growbot-box.js` keeps it in `__gbBoxVoice` from the state read and
+every poll, and both speech paths (the page's fish lane and the `speechSynthesis` stand-in) send
+it, ahead of any voice the phone kept, so a new pick is the next line's voice. The voice may be
+Kokoro's, a Qwen3 speaker (`qwen3-ryan`, `qwen3-npu-…` on the NPU) or one of the owner's cloned
+or designed voices (`qwen3-clone-<uuid>`). The page is unchanged: it still asks for one line at
+a time while the model is writing and fetches the next while one plays, so only a reply's first
+line waits on a render. A Qwen3 speaker goes to `tts-stt`'s `/tts` like Kokoro; an owner's voice
+goes to the api (`POST /internal/growbot/tts/clone`), which holds the recording and speaks only
+the voice that persona is set to, for the phone holding it. What it says is what that phone
+sends, so the trust is the phone's signed session, which only the owner's ticket mints; past
+`CLONE_LINES_PER_MIN` lines a minute (well above a reply's or a read-aloud book's pace) a line
+is the default voice, so a copied session can't mass-produce the owner's voice. Anything the
+api won't speak is the box's default voice, so the creature still talks. A Qwen3 model loads on
+its first line (about 3 s, again on a swap between the speakers' model and Base, and after 10
+idle minutes), so a turn's start (its brain asked) warms the persona's Qwen3 voice with a word
+nobody hears, unless that model spoke in the last 4 minutes. Read-aloud and puppets share the
+models, so one of them swapping it out inside that window still leaves the next line cold. Measured on the box (2026-12-31,
+a 3 s line): Kokoro 0.5-0.8 s, Qwen3 warm 0.8 s and 1.2 s with the chat model writing, a cloned
+voice 0.8 s and 1.2-1.6 s, either one cold 3.2-5.1 s.
 
 Whether it explores when it's quiet is the persona's too (`growbot_personas.explore`, migration
 0266, on by default): `growbot-box.js` keeps it in `__gbBoxExplore`, and the page's ordinary

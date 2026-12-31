@@ -7,7 +7,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, type RpgCharacterVoice, type RpgGmVoice, api } from "../api/client";
 import { SpeakerIcon } from "../components/icons";
-import { isQwenVoice } from "../voices";
 import { NARRATION_SAMPLE, SPEAKING_SAMPLE, Slider, VoicePick, sample } from "./VoicesSheet";
 import { errorText } from "./bits";
 
@@ -48,9 +47,10 @@ export function CharacterVoiceCard({ id }: { id: number }) {
     load();
     api
       .brainVoices()
-      // Read-aloud's Qwen3 voices are a try-out for now: one model on one device at a time, so
-      // a cast mixing them would reload it between lines.
-      .then((v) => setBox(v.filter((x) => !isQwenVoice(x))))
+      // Every box voice, Qwen3 and cloned ones included (owner, 2026-12-31). The speech service
+      // runs one Qwen3 model at a time, so a cast mixing a named Qwen3 voice with a cloned one,
+      // or GPU with NPU, waits about two seconds for a swap between their lines.
+      .then(setBox)
       .catch(() => {
         // The pick still shows the saved voice; the box's list fills it in when it answers.
       });

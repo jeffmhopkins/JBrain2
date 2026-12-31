@@ -27,7 +27,7 @@ from __future__ import annotations
 import asyncio
 import re
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal, cast
 
 import structlog
@@ -43,6 +43,7 @@ from jbrain.agent.session import PANEL_PLACEHOLDER_TITLE, AgentSessionRepo
 from jbrain.api.brain import apply_pronunciation
 from jbrain.api.deps import DebugDep, OwnerDep, PanelDep
 from jbrain.api.notes import ctx_for
+from jbrain.audio.voice_clones import VoiceCloneRepo, parse_clone_id
 from jbrain.auth.owner import owner_principal_id
 from jbrain.auth.service import PrincipalInfo
 from jbrain.db.session import SessionContext, panel_context, scoped_session
@@ -276,6 +277,10 @@ class Voice:
     #: The PWA reads aloud with the phone's own voice when this is "native" — there is no box
     #: voice to match then, so the panel keeps the PWA's chosen Kokoro voice.
     native: bool = False
+    #: A cloned or designed voice's recording and transcript (`voice_clones.reference_for`):
+    #: tts-stt's `GET /tts` does not know a `qwen3-clone-…` id and speaks Kokoro's default
+    #: voice for it, so `audio.tts.speak` sends this to `/tts/clone` instead.
+    reference: tuple[bytes, str] | None = field(default=None, repr=False, compare=False)
 
 
 async def owner_voice(store: SqlSettingsStore, owner: SessionContext) -> Voice:
@@ -299,7 +304,27 @@ async def owner_voice(store: SqlSettingsStore, owner: SessionContext) -> Voice:
         log.warning("panel_agent.lexicon_unavailable", error=repr(exc))
         lexicon = {}
     native = await store.brain_read_aloud_engine(owner) == "native"
-    return Voice(params=params, lexicon=lexicon, native=native)
+    return Voice(
+        params=params,
+        lexicon=lexicon,
+        native=native,
+        reference=await _clone_reference(store, owner, params["voice"]),
+    )
+
+
+async def _clone_reference(
+    store: SqlSettingsStore, owner: SessionContext, voice: str
+) -> tuple[bytes, str] | None:
+    if parse_clone_id(voice) is None:
+        return None
+    try:
+        reference = await VoiceCloneRepo(store.maker).reference_for(owner, voice)
+    except Exception as exc:  # noqa: BLE001 — the default voice rather than none
+        log.warning("panel_agent.clone_unavailable", error=repr(exc))
+        return None
+    if reference is None:
+        log.warning("panel_agent.clone_gone", voice=voice)
+    return reference
 
 
 def tts_params(voice: Voice | None, words: str) -> dict[str, str]:

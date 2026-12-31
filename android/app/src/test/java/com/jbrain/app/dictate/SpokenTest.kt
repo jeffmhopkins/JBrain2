@@ -1,48 +1,25 @@
 package com.jbrain.app.dictate
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/** The cases live in `spoken_cases.tsv`, which the Omnibox's port (frontend `spoken.test.ts`) reads
+ * too: a rule changed here and not there fails one of the two suites. */
 class SpokenTest {
-    private fun said(engine: String, typed: String) = assertEquals(typed, Spoken.apply(engine))
-
-    @Test fun spoken_marks_become_marks() {
-        said("Hello comma how are you question mark", "Hello, how are you?")
-        said("I'm here exclamation point", "I'm here!")
-        said("Buy milk period", "Buy milk.")
-        said("Dear Sam colon", "Dear Sam:")
-        said("first semicolon second", "first; second")
+    private fun cases(): List<Pair<String, String>> {
+        val file = javaClass.getResourceAsStream("/spoken_cases.tsv") ?: error("spoken_cases.tsv missing")
+        return file.bufferedReader().readLines()
+            .filter { it.isNotEmpty() && !it.startsWith("#") }
+            .map { line ->
+                val (engine, typed) = line.split('\t', limit = 2)
+                engine.replace("\\n", "\n") to typed.replace("\\n", "\n")
+            }
     }
 
-    @Test fun the_engines_own_mark_beside_a_spoken_one_is_not_doubled() {
-        said("Hello, comma, how are you? Question mark.", "Hello, how are you?")
-        said("Buy milk. Period.", "Buy milk.")
-    }
-
-    @Test fun ordinary_words_stay_words() {
-        said("It was a long period of time.", "It was a long period of time.")
-        said("The colon is part of the gut.", "The colon is part of the gut.")
-        said("I need a full stop sign", "I need a full stop sign")
-    }
-
-    @Test fun a_mark_before_a_new_sentence_counts() {
-        said("Done period Then we left", "Done. Then we left")
-        said("See you period I mean it", "See you period I mean it")
-    }
-
-    @Test fun lines_and_paragraphs() {
-        said("Dear Sam comma new line thanks for coming", "Dear Sam,\nThanks for coming")
-        said("End of part one new paragraph part two", "End of part one\n\nPart two")
-    }
-
-    @Test fun a_phrase_that_is_only_a_mark() {
-        said("Comma.", ",")
-        said("Question mark.", "?")
-        said("New line.", "\n")
-    }
-
-    @Test fun nothing_to_change() {
-        said("  Testing one, two, three.  ", "Testing one, two, three.")
-        said("", "")
+    @Test fun every_shared_case() {
+        val cases = cases()
+        assertTrue(cases.size > 20)
+        for ((engine, typed) in cases) assertEquals("for \"$engine\"", typed, Spoken.apply(engine))
     }
 }

@@ -32,10 +32,12 @@ import {
   IDLE_OFF_MS,
   type Phrase,
   PhraseCutter,
+  afterKept,
   heardLevel,
 } from "./dictation";
 import { getDictationGate } from "./dictationGate";
 import { LiveListening, type LiveStream, canStreamUploads } from "./liveDictation";
+import { applySpoken } from "./spoken";
 
 export interface Dictation {
   supported: boolean;
@@ -56,13 +58,16 @@ export interface Dictation {
    *  included, so a tapped Send carries the last words instead of leaving them for the next. */
   settle: () => Promise<void>;
   dismissError: () => void;
+  /** A backspace kept these live words as typed text: their phrase's own words come back
+   *  without them, so what was erased stays erased (`typedOverLive`). */
+  keepLive: (words: string) => void;
 }
 
 interface Handlers {
   onText: (text: string) => void;
   /** The words of the phrase being said, so far, to show until its own words land; "" to show
    *  none. Only from a box whose live engine is chosen, in a browser that can stream. */
-  onLive?: (text: string) => void;
+  onLive?: (text: string) => boolean | undefined;
 }
 
 interface Slot {
@@ -130,6 +135,10 @@ export function useDictation(handlers: Handlers): Dictation {
   const liveNow = useRef<LiveListening | null>(null);
   // The listening whose live words show now.
   const liveShower = useRef<LiveListening | null>(null);
+  // Live words a backspace kept in the composer, with the phrase they were the words of.
+  const kept = useRef<{ live: LiveListening; n: number; words: string } | null>(null);
+  // The phrase whose live words the composer last put up.
+  const shownLive = useRef<{ live: LiveListening; n: number | null } | null>(null);
 
   const setState = useCallback((s: DictationState) => {
     stateRef.current = s;
@@ -176,7 +185,8 @@ export function useDictation(handlers: Handlers): Dictation {
 
   function drain() {
     while (queue.current.length > 0 && queue.current[0]?.text !== null) {
-      const words = (queue.current.shift() as Slot).text?.trim();
+      // Said punctuation ("question mark") becomes the mark, as on JBrain Keyboard.
+      const words = applySpoken((queue.current.shift() as Slot).text ?? "");
       if (words) hand.current.onText(words);
     }
     if (queue.current.length === 0) for (const done of settlers.current.splice(0)) done();
@@ -201,7 +211,14 @@ export function useDictation(handlers: Handlers): Dictation {
     // Streamed while it was said: its words come back on that stream, or, if it failed, the
     // phrase goes again whole. Either way its live words go before its own words land.
     const words = stream ? stream.end().then((t) => (t === null ? whole() : t)) : whole();
-    return words.finally(() => live?.landed(phrase.n));
+    return words
+      .then((t) => {
+        const k = kept.current;
+        if (!k || k.live !== live || k.n !== phrase.n) return t;
+        kept.current = null;
+        return afterKept(k.words, t);
+      })
+      .finally(() => live?.landed(phrase.n));
   }
 
   function fill(slot: Slot, phrases: Heard[]): Promise<void> {
@@ -291,7 +308,10 @@ export function useDictation(handlers: Handlers): Dictation {
           ? new LiveListening((t) => {
               if (t) liveShower.current = live;
               else if (liveShower.current !== live) return;
-              hand.current.onLive?.(t);
+              // Which phrase the composer shows, for a backspace on it (`keepLive`): not one
+              // it passed over (paused, or a keyboard composing).
+              if (hand.current.onLive?.(t) && t && live)
+                shownLive.current = { live, n: live.shownPhrase };
             })
           : null;
         const open = new Map<number, LiveStream>();
@@ -499,5 +519,9 @@ export function useDictation(handlers: Handlers): Dictation {
     resume,
     settle,
     dismissError: () => setError(""),
+    keepLive: (words) => {
+      const shown = shownLive.current;
+      if (shown && shown.n !== null) kept.current = { live: shown.live, n: shown.n, words };
+    },
   };
 }

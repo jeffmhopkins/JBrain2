@@ -1,8 +1,8 @@
 // The Voice card (docs/mocks/voice-studio/voice-a-one-page.html, owner's pick 2026-12-31):
 // read-aloud as one friendly page instead of a stack of settings lines. Who reads to you and
 // a play button on top, your voices and the built-in ones as cards to tap, a button for each
-// way to add a voice, and one row into everything else (Server settings → Voice's lines,
-// unchanged, so nothing that page can do is lost here).
+// way to add a voice, and one row into everything else (Server settings → Voice's lines). Whether
+// a chat reads aloud is that chat's own switch, in its Settings tab (migration 0441).
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { ReadAloudPatch } from "../agent/readAloudBus";
@@ -189,12 +189,6 @@ export function VoiceScreen({ record }: { record?: StartLine } = {}): ReactNode 
     v.commit(patch);
   }
 
-  function pickReadAloud() {
-    if (v.readAloud === null) return;
-    v.setReadAloud(!v.readAloud);
-    v.commit({ brain_read_aloud: !v.readAloud });
-  }
-
   const current = v.answerVoice ?? "";
   const gpuCurrent = isQwenVoice(current) ? onChip(current, false) : current;
   const cloneOf = (id: string) => (clones ?? []).find((c) => c.voice === id || c.voice_npu === id);
@@ -284,25 +278,12 @@ export function VoiceScreen({ record }: { record?: StartLine } = {}): ReactNode 
             {heroPlaying ? <StopIcon size={20} /> : <PlayIcon size={20} />}
           </button>
         </div>
-        <div className={`vo-wave${v.readAloud ? "" : " off"}`} aria-hidden="true">
+        <div className="vo-wave" aria-hidden="true">
           {WAVE.map((h, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: a fixed decorative row
             <i key={i} style={{ height: h }} />
           ))}
         </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={v.readAloud === true}
-          className="vo-switch-row"
-          disabled={v.readAloud === null}
-          onClick={pickReadAloud}
-        >
-          <span>Read answers aloud</span>
-          <span className={`settings-switch${v.readAloud ? " on" : ""}`} aria-hidden="true">
-            <span className="knob" />
-          </span>
-        </button>
       </section>
       {(error || v.syncError) && (
         <p className="settings-meta settings-error" role="alert">

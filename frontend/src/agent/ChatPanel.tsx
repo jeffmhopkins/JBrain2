@@ -27,7 +27,13 @@ import { type PastChats, PastChatsContext, SearchableSwitch } from "./PastChats"
 import { ScopeSheet, agentById, scopeKind } from "./SessionsPanel";
 import { SettingRow, SettingSheet } from "./SettingRow";
 import { SharedPadsSection } from "./SharedPads";
-import { type AgentSession, type ChatRelay, RETENTION_DAYS, type RetentionAction } from "./types";
+import {
+  type AgentSession,
+  type ChatRelay,
+  RETENTION_DAYS,
+  type RetentionAction,
+  type SessionPolicy,
+} from "./types";
 import type { ChatPanelTab, FullBrain } from "./useFullBrain";
 import { requestWatchJump } from "./watchJump";
 
@@ -198,6 +204,39 @@ function nextLapse(chat: AgentSession, days: number, action: RetentionAction): s
   return at.getTime() <= Date.now() ? `${verb} within the hour` : `${verb} ${DAY.format(at)}`;
 }
 
+/** Read answers aloud, this chat's own (it moved here from Server settings → Voice, owner
+ * 2026-12-31): the play button on its answers, and the wall speaking its turns. */
+export function ReadAloudSwitch({
+  chat,
+  setPolicy,
+}: {
+  chat: AgentSession;
+  setPolicy: (id: string, policy: SessionPolicy) => void;
+}): ReactNode {
+  const on = chat.read_aloud !== false;
+  return (
+    <div className="settings-switch-row cp-switch">
+      <span className="settings-meta">
+        <b>Read answers aloud</b>
+        <br />
+        {on
+          ? "A play button on each answer, and the wall speaks this chat."
+          : "No play button here, and the wall stays quiet for this chat."}
+      </span>
+      <button
+        type="button"
+        role="switch"
+        aria-label="Read answers aloud in this chat"
+        aria-checked={on}
+        className={`settings-switch${on ? " on" : ""}`}
+        onClick={() => setPolicy(chat.id, { read_aloud: !on })}
+      >
+        <span className="knob" />
+      </button>
+    </div>
+  );
+}
+
 function ChatSettings({
   fb,
   chat,
@@ -362,6 +401,15 @@ function ChatSettings({
           />
         )}
       </div>
+
+      {setPolicy && !chat.parent_session_id && (
+        <>
+          <p className="cp-sec">Hearing it</p>
+          <div className="cp-group">
+            <ReadAloudSwitch chat={chat} setPolicy={setPolicy} />
+          </div>
+        </>
+      )}
 
       <p className="cp-sec">Who can see it</p>
       <div className="cp-group">
