@@ -831,6 +831,19 @@ class JBrainVoice(private val ime: LatinIME) {
         if (shown) placed(liveStart)
     }
 
+    /** The live words left in the field as typed, and taken off the front of their phrase as a
+     * send's are ([sentWith]): its later guesses and its final hearing carry only what follows. */
+    private fun keepLive() {
+        main.removeCallbacks(easeOn)
+        val words = phraseShown
+        ime.mInputLogic.mConnection.finishComposingText()
+        noted("live_kept", "chars" to liveText.length, "waiting" to transcribing)
+        val before = if (liveEnded) maxOf(0, transcribing - 1) else transcribing
+        if (words.isNotEmpty()) sentWith.sent(listening, words, before, SystemClock.uptimeMillis())
+        livePrefix = phraseShown
+        liveShown = false
+    }
+
     // Punctuation pressed while a phrase's words were still coming in: it goes at that phrase's end,
     // where it was meant, not before words already said (owner, 2026-12-27).
     // With the live words it was pressed over, so an earlier phrase landing first doesn't take it,
@@ -915,6 +928,19 @@ class JBrainVoice(private val ime: LatinIME) {
     /** A key was pressed: live words step aside so the key lands where the owner meant. */
     fun typing() {
         clearLive()
+        afterKey()
+    }
+
+    /** Backspace (or delete-word) over live words: they become the field's own text, so the key
+     * erases them a letter at a time as anywhere else, and their phrase's final hearing brings
+     * back only the words said after them. Stepped aside, the whole phrase went at one press and
+     * then came back as it landed (owner, 2026-12-31: "I backspace it all ... and it refills it"). */
+    fun erasing() {
+        if (liveShown && ime.mInputLogic.mConnection.isConnected && stillShown()) keepLive() else clearLive()
+        afterKey()
+    }
+
+    private fun afterKey() {
         typeHeld()
         if (state != State.OFF || transcribing > 0) livePaused = true
     }

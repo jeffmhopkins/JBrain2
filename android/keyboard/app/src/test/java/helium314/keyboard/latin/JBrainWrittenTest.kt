@@ -95,6 +95,17 @@ class JBrainWrittenTest {
         assertEquals("Next.", sent.lands(1, "Next.", 400))
     }
 
+    @Test fun liveWordsErasedNeverComeBackWithTheirPhrase() {
+        // Backspace over the underlined words keeps them as typed (keepLive), and the owner erases
+        // them; the final hearing must not type them back, but brings what was said after.
+        val kept = JBrainVoice.Companion.SentWith()
+        kept.sent(1, "remind me to call the plumber", 0, 0)
+        assertNull(kept.lands(1, "Remind me to call the plumber.", 1_500))
+        val more = JBrainVoice.Companion.SentWith()
+        more.sent(1, "remind me to call the plumber", 0, 0)
+        assertEquals("tomorrow morning.", more.lands(1, "Remind me to call the plumber tomorrow morning.", 1_500))
+    }
+
     @Test fun afterSentFindsWhatCameAfter() {
         assertEquals("then home.", JBrainVoice.afterSent("going to the store", "Going to the store, then home."))
         assertEquals("", JBrainVoice.afterSent("going to the store", "Going to the store."))
