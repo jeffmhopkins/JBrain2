@@ -925,6 +925,12 @@ sleep in a bed at all.
     world's spawn, 300 blocks from home, and died twice on the walk back empty-handed.
   - **Hurt by day** (under 12 health), it walks home, eats if it is too hungry to heal, and
     waits there until it has 18 again, giving up for the day after two minutes without healing.
+  - **Torches at home:** each morning a home with fewer than 2 of its own torches inside the
+    wall's ring gets them at the ring's inner corners, a step up or down on a slope. It
+    crafts them from coal and a stick, asks the chest for each once a day, and never
+    stands on one. A dark ring is where mobs spawned by the bed: on
+    2026-12-31 it died four times inside its own wall in one night, and then a creeper took
+    the bed.
 - **The model is the planner, not the driver.**
   - A routine call to Qwen4 happens only at a decision point: where to dig next, a step that
     failed twice, or a new night. There are **at most 6 calls an hour and 60 a day**.

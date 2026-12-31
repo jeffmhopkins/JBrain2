@@ -1015,3 +1015,21 @@ test("a walk across the home's wall goes by its gate, out and in", () => {
   assert.deepEqual(r.gateLegs(rec, inn, { x: 1.5, z: -0.5 }), []);
   assert.deepEqual(r.gateLegs(rec, out, { x: 9.5, z: 9.5 }), []);
 });
+
+test("a home counts its own torches inside the wall's ring", () => {
+  const o = "minecraft:overworld";
+  const rec = [[5, 64, 5, o, "minecraft:bed"], [7, 64, 7, o, "minecraft:torch"], [3, 64, 3, o, "torch"], [8, 64, 5, o, "minecraft:torch"], [6, 64, 6, "minecraft:nether", "minecraft:torch"]];
+  assert.deepEqual([r.homeOf(rec, o).torches, r.homeOf(rec, o).lit], [2, [[7, 7], [3, 3]]]);
+  assert.equal("torches" in r.homeOf(rec.slice(0, 1), o), false);
+});
+
+test("torches are never stood on: a home lit at its inner corners still walls", () => {
+  // Still no gap to the gate's check: a torch someone put in the gateway fills it.
+  assert.equal(r.passable("minecraft:torch"), false);
+  const lit = new Set(["2,64,2", "-2,64,-2", "2,64,-2", "-2,64,2"]);
+  const idAt = (l) => (lit.has(`${l.x},${l.y},${l.z}`) ? "minecraft:torch" : l.y < 64 ? "minecraft:grass_block" : "minecraft:air");
+  const plan = r.wallPlan([0, 64, 0], idAt);
+  assert.equal(plan.refuse, undefined);
+  // No stand on top of a torch.
+  for (const f of plan.fill) assert.ok(f.from.y === 64, JSON.stringify(f.from));
+});
