@@ -2275,6 +2275,7 @@ const loop = () => {
     if (died) return;
     const tick = system.currentTick;
     followArea(b);
+    if (tick % LEFT_EVERY === 0) sweepLeftovers();
     if (tick % WEAR_EVERY === 0) wearBest(b);
     keepInventory(b);
     scanStep(b);
@@ -2308,20 +2309,56 @@ system.runTimeout(loop, R.LOOP_TICKS);
 
 // ---- the ops --------------------------------------------------------------------------
 
-const removeLeftover = () => {
-  const id = world.getDynamicProperty(BOT_ID);
-  if (typeof id !== "string") return undefined;
-  world.setDynamicProperty(BOT_ID, undefined);
+// Bodies a reload left that couldn't be found yet: an id read back from an unloaded chunk
+// is no entity, and forgotten, that body stood at the world's spawn for good (the box,
+// 2026-12-31). Kept and tried again at each spawn and every LEFT_EVERY ticks.
+const BOT_LEFT = "jb:bot:left";
+const LEFT_EVERY = 200;
+const LEFT_MAX = 4;
+
+const takeAway = (id) => {
   const old = world.getEntity?.(id);
-  if (!old) return undefined;
+  if (!old) return false;
   try {
     // A SimulatedPlayer handle has disconnect; a plain entity read back has remove.
     if (typeof old.disconnect === "function") old.disconnect();
     else old.remove();
   } catch {
-    return undefined;
+    return false;
   }
-  return id;
+  return true;
+};
+
+/** Takes away the bodies left behind that can be found now: the ids taken, oldest first. */
+const sweepLeftovers = () => {
+  let left;
+  try {
+    left = JSON.parse(String(world.getDynamicProperty(BOT_LEFT) ?? "[]"));
+  } catch {
+    left = [];
+  }
+  if (!Array.isArray(left) || !left.length) return [];
+  const taken = left.filter((id) => typeof id === "string" && takeAway(id));
+  const kept = left.filter((id) => typeof id === "string" && !taken.includes(id));
+  world.setDynamicProperty(BOT_LEFT, kept.length ? JSON.stringify(kept) : undefined);
+  return taken;
+};
+
+const removeLeftover = () => {
+  const id = world.getDynamicProperty(BOT_ID);
+  world.setDynamicProperty(BOT_ID, undefined);
+  if (typeof id === "string") {
+    let left;
+    try {
+      left = JSON.parse(String(world.getDynamicProperty(BOT_LEFT) ?? "[]"));
+    } catch {
+      left = [];
+    }
+    if (!Array.isArray(left)) left = [];
+    world.setDynamicProperty(BOT_LEFT, JSON.stringify([...left.filter((l) => l !== id), id].slice(-LEFT_MAX)));
+  }
+  const taken = sweepLeftovers();
+  return taken.includes(id) ? id : taken[0];
 };
 
 /** Where the bot stands by its own newest bed (the home the routine keeps), or undefined. */

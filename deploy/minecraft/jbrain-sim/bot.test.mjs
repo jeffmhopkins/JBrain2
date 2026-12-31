@@ -189,6 +189,22 @@ test("a body a script reload left behind is found by its id and removed first", 
   delete world.getEntity;
 });
 
+test("a body left where it can't be found yet is kept and taken away once it can be", () => {
+  const old = { id: "-78", disconnected: false, disconnect() { this.disconnected = true; } };
+  let loaded = false;
+  world.getEntity = (id) => (id === old.id && loaded ? old : undefined);
+  world.setDynamicProperty("jb:bot:id", old.id);
+  spawn();
+  assert.equal("removed" in last(), false);
+  assert.deepEqual(JSON.parse(world.getDynamicProperty("jb:bot:left")), ["-78"]);
+  // Its chunk loads: taken away within the sweep's period, and forgotten.
+  loaded = true;
+  loops(200 / R.LOOP_TICKS);
+  assert.equal(old.disconnected, true);
+  assert.equal(world.getDynamicProperty("jb:bot:left"), undefined);
+  delete world.getEntity;
+});
+
 test("a bot whose recorded id isn't its own is no bot: the name or a tag never counts", () => {
   spawn();
   world.setDynamicProperty("jb:bot:id", "someone-else");
