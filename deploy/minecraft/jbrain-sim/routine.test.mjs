@@ -306,7 +306,7 @@ test("a wall the ground refuses is never tried again for that bed, and one short
   assert.equal(st2.wall_refused, "100,64,200");
   r.learn(r.step("sleep"), { status: "done" }, st2);
   assert.equal(r.decide(obs(), st2).verb, "go_to");
-  const short = state({ wall_refused: "", wall_need: 46, wall_asked: true });
+  const short = state({ wall_refused: "", wall_need: 46, wall_asked: 2 });
   assert.equal(r.decide(obs(), short).verb, "go_to");
   assert.equal(short.wall_tried, true);
   // A close that fails leaves the night to the bed as before.

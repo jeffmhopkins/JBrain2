@@ -78,6 +78,8 @@ export const COAL_SMELTS = 8;
 export const FURNACE_COBBLE = 8;
 // The blocks a wall is built of, as the pack's FILL.
 const PLAIN = ["cobblestone", "cobbled_deepslate", "dirt", "stone", "deepslate", "tuff", "granite", "diorite", "andesite"];
+// Stacks of cobblestone asked of the chest a morning: a wall on a slope takes over 64.
+export const WALL_ASKS = 2;
 const plain = (inv) => PLAIN.reduce((n, id) => n + (inv[id] ?? 0), 0);
 
 /** What the routine remembers between steps. */
@@ -138,7 +140,7 @@ export const freshState = () => ({
   wall_refused: "",
   wall_need: 0,
   wall_tried: false,
-  wall_asked: false,
+  wall_asked: 0,
   gate_tried: false,
   // Set to why when the routine can't go on (the chests are full): it stops.
   halt: "",
@@ -371,7 +373,7 @@ export const decide = (obs, st, windingDown = false) => {
     // morning once it stands, as a repair: a creeper's hole or its own dig is filled.
     const short = st.wall_need - plain(inv);
     if (short <= 0) return step("home_wall", {}, wall);
-    if (chests && !st.wall_asked) {
+    if (chests && st.wall_asked < WALL_ASKS) {
       const walk = toChest(obs, pos);
       return walk ? { ...walk, ...wall } : step("withdraw", { item: "cobblestone", count: Math.min(64, short) }, wall);
     }
@@ -577,7 +579,7 @@ export const learn = (s, answer, st) => {
     st.armor_asked = [];
     st.armor_placed = [];
     st.wall_tried = false;
-    st.wall_asked = false;
+    st.wall_asked = 0;
     st.gate_tried = false;
   } else if (s.verb === "hole_up") {
     // Out at sunup is a night done; a hole it couldn't dig or leave is a fault, and the
@@ -589,7 +591,7 @@ export const learn = (s, answer, st) => {
       st.armor_asked = [];
       st.armor_placed = [];
       st.wall_tried = false;
-      st.wall_asked = false;
+      st.wall_asked = 0;
       st.gate_tried = false;
     }
     else st.pause = true;
@@ -624,7 +626,7 @@ export const learn = (s, answer, st) => {
 const learnWall = (s, answer, st, status, outcome) => {
   const key = Array.isArray(st.home) ? st.home.join(",") : "";
   if (s.verb === "withdraw") {
-    st.wall_asked = true;
+    st.wall_asked += 1;
     return;
   }
   if (s.verb === "go_to") {
@@ -652,7 +654,7 @@ const learnWall = (s, answer, st, status, outcome) => {
     // Only the ground or the home's own blocks rule it out for good.
     if (answer.lasting) st.wall_refused = key;
     else st.wall_tried = true;
-  } else if (answer.need && !st.wall_asked) {
+  } else if (answer.need && st.wall_asked < WALL_ASKS) {
     st.wall_need = int(answer.need);
   } else {
     st.wall_tried = true;

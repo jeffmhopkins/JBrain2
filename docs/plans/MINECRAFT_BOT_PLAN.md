@@ -1189,8 +1189,9 @@ sleep in a bed at all.
     ground's is final for that bed. At dusk, once things are put away, it shuts the gate
     from inside (not when the run's time is up); by day the gate opens before anything
     else, and a gate that won't open is the one wall fault that counts toward the stop.
+    A gate it shut around an older bed near this one (a bed moved) is still opened.
     The inside is open to the sky and unlit, and spiders climb: a torch and a lip are
-    for later.
+    for later; so is a way home for a bot left outside a shut ring at night.
     It needs the wrapper's update (a new verb), so it can't be tried by a pack push alone.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
