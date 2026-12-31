@@ -663,6 +663,39 @@ def _checked(svg: str) -> tuple[_Node, dict[str, list[str]]]:
     return node, seen
 
 
+_EYE_PART = re.compile(
+    r'<image id="eye-[lr]"[^>]*?\sy="(-?[\d.]+)"[^>]*?\sheight="([\d.]+)"[^>]*>(?:</image>)?'
+)
+_MOUTH_RECT = re.compile(r'<rect id="mouth"[^>]*?\sy="(-?[\d.]+)"')
+
+
+_HREF = re.compile(r'href="[^"]*"')
+# One clear pixel, so an emptied eye shows nothing when the blink shows it.
+_CLEAR = (
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAA"
+    "BQABpfZFQAAAAABJRU5ErkJggg=="
+)
+
+
+def mend_rig(rig: str) -> str:
+    """A painted rig with its blink taken out when the blink sits on the mouth. Puppets
+    painted before the eyes were checked against the mouth had a blink read off a mustache the
+    blink edit took away, which flashed a bare-lipped patch at rest (owner, 2026-12-31: "At
+    rest the puppet keeps on flashing"); one that never blinks is better than that, and a
+    repaint makes it a real blink."""
+    mouth = _MOUTH_RECT.search(rig)
+    eyes = list(_EYE_PART.finditer(rig))
+    if mouth is None or not eyes:
+        return rig
+    # The patches are cut 12 px wider than the eyes, and the mouth rect 14 px over the mouth:
+    # an eye whose own bottom reaches the mouth is no eye.
+    top = float(mouth.group(1)) + 14
+    if not any(float(e.group(1)) + float(e.group(2)) - 12 > top for e in eyes):
+        return rig
+    # Emptied, not removed: every rig carries its eyes, and a repaint reads them back.
+    return _EYE_PART.sub(lambda e: _HREF.sub(f'href="{_CLEAR}"', e.group(0)), rig)
+
+
 def sanitize_rig(svg: str) -> str:
     """The rig as safe SVG with its required parts checked (§2), or RigError with why."""
     node, _ = _checked(svg)
@@ -894,6 +927,7 @@ def add_presenter(
     if page.rfind(_TIMELINE + "\n</script>") > page.rfind('<div id="fin"></div>') >= 0:
         return with_presenter(page, raw, manifest, cast)
     puppet, corner, size = presenter_spec(raw, cast)
+    check_voice(puppet, (manifest or {}).get("narration"), page)
     lines = spoken_lines(page, manifest)
     if not lines:
         raise PresenterError(
@@ -941,6 +975,28 @@ def add_presenter(
     return page
 
 
+def check_voice(
+    puppet: Puppet, narration: list[dict[str, Any]] | None, page: str | None = None
+) -> None:
+    """Refuse a puppet speaking narration spoken in another voice: a puppet always talks in its
+    own (owner, 2026-12-31: "Puppets should always use their own voice"). Lines from before
+    narration said its voice pass, as nothing says they differ."""
+    voices = {
+        line["voice"]
+        for line in narration or []
+        if isinstance(line, dict)
+        and isinstance(line.get("voice"), str)
+        # Only the lines the page plays are the puppet's; the chat may hold others.
+        and (page is None or f"assets/{line.get('name')}" in page)
+    }
+    if voices and voices != {puppet.voice}:
+        raise PresenterError(
+            f"These narration lines were spoken in another voice, and {puppet.name} speaks in"
+            f" its own: gather them again with video_assets, keep: false, everything else again"
+            f" and voice_of: {puppet.key!r}."
+        )
+
+
 def with_presenter(
     page: str,
     raw: object,
@@ -949,6 +1005,7 @@ def with_presenter(
 ) -> str:
     """The recipe page with a puppet presenting in a corner, talking over its narration."""
     puppet, corner, size = presenter_spec(raw, cast)
+    check_voice(puppet, (manifest or {}).get("narration"), page)
     lines = spoken_lines(page, manifest)
     if not lines:
         raise PresenterError("A presenter speaks the narration, and this video has none.")

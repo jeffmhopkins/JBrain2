@@ -52,7 +52,8 @@ from jbrain.audio.voice_clones import VoiceCloneRepo
 from jbrain.db.session import scoped_session
 from jbrain.media import INPUT_PROTOCOLS, probe_duration_s, run_media_proc
 from jbrain.music import levels
-from jbrain.video import audio_data, mix, narration
+from jbrain.video import audio_data, mix, narration, puppets
+from jbrain.video.puppet_store import PuppetRepo
 from jbrain.video.recipes import AUTO_CAP_S
 from jbrain.video.render import MAX_ENTRIES
 
@@ -350,6 +351,7 @@ def build_video_asset_handlers(
             more_given = arguments.get("more_audio") is not None
             more_ids = _ids(arguments, "more_audio", MAX_MORE_TRACKS)
             lines = _lines(arguments)
+            voice_of = str(arguments.get("voice_of") or "").strip()
             keep = _keep(arguments)
             stop = _flag(arguments, "stop_narration")
         except _Refused as exc:
@@ -432,7 +434,7 @@ def build_video_asset_handlers(
                     await _track(more, ctx, number=i + 2) for i, more in enumerate(more_sources)
                 ]
 
-            voice = await _voice(ctx) if lines else None
+            voice = await _voice(ctx, voice_of) if lines else None
             predicted = predicted_speech_s(lines, voice)
             # A builder already runs beside jerv, and its chat is one nobody reads after it
             # hands back, so its lines are spoken inside the call as before.
@@ -507,11 +509,26 @@ def build_video_asset_handlers(
             result_brief=f"Speaking {n} lines in the background",
         )
 
-    async def _voice(ctx: ToolContext) -> Voice:
+    async def _voice(ctx: ToolContext, voice_of: str = "") -> Voice:
+        """The owner's read-aloud voice, or with `voice_of` that puppet's own: a puppet always
+        talks in its own voice (owner, 2026-12-31: "Puppets should always use their own
+        voice"), with the owner's respellings either way."""
         # Imported here: the api package imports the agent tools at startup.
-        from jbrain.api.panel_agent import owner_voice  # noqa: PLC0415
+        from jbrain.api.panel_agent import Voice, owner_voice  # noqa: PLC0415
 
-        return await owner_voice(settings_store, ctx.session)
+        owner = await owner_voice(settings_store, ctx.session)
+        if not voice_of:
+            return owner
+        puppet = puppets.builtins().get(voice_of)
+        if puppet is None and puppets.is_saved_id(voice_of):
+            stored = await PuppetRepo(maker).get(ctx.session, voice_of)
+            puppet = stored.puppet if stored is not None else None
+        if puppet is None:
+            raise _Refused(f"{puppets.unknown_puppet(voice_of)} Nothing was gathered.")
+        params = {"voice": puppet.voice}
+        if puppet.speed != 1.0:
+            params["speed"] = str(puppet.speed)
+        return Voice(params=params, lexicon=owner.lexicon)
 
     async def _track(source: _Source, ctx: ToolContext, *, number: int = 1) -> dict:
         """The manifest entry of a song: `track.<ext>` for the soundtrack, `track<number>`
@@ -584,6 +601,8 @@ def build_video_asset_handlers(
                 "text": c.text,
                 "duration_s": c.duration_s,
                 **({"mouth": c.mouth} if c.mouth else {}),
+                # Which voice spoke it, so a puppet never mouths lines in another's.
+                **({"voice": voice.params["voice"]} if voice and "voice" in voice.params else {}),
             }
             for c in clips
         ]

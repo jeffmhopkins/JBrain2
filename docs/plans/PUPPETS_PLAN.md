@@ -1,6 +1,6 @@
 # Talking puppets — build plan
 
-> **Status:** In progress · **Last verified:** 2026-12-31 (a voice can be made for a puppet from a streamed description) · **Waves:** P0✅ P1✅ P2🟡 P3✅ P4🟡
+> **Status:** In progress · **Last verified:** 2026-12-31 (a blink is never read off the mouth; a photo grows no hair; a voice can be recorded or made for a puppet, and a new one speaks Qwen3) · **Waves:** P0✅ P1✅ P2🟡 P3✅ P4🟡
 
 The owner wants a character that speaks the owner's narration in the videos Jerv makes, and asked
 for a puppet look over a lifelike talking head (2026-12-29: "a puppet might be the best
@@ -114,7 +114,8 @@ rig contract, Tom's and Scout's SVG as worked examples, and a note that the exam
 the format, not a style to copy. The answer is sanitized and checked for the rig's
 required parts. The other fields are untrusted too: the voice must be one of the box's Kokoro
 voices (the owner may later give it a Qwen3 speaker or one of their own cloned or designed
-voices, which speak from the clone's recording, also in a video's narration), speed and
+voices, which speak from the clone's recording, also in a video's narration; a puppet in a
+video always speaks in its own voice, `video_assets voice_of`), speed and
 motion are clamped to their ranges, and the name is escaped wherever it lands in a page. One failure is retried once with the checker's message, and a second
 failure tells the owner what went wrong.
 
@@ -138,7 +139,11 @@ between shapes. The rig is the face as one picture with those patches over it as
 pictures (`eye-l`, `eye-r`, `mouth-ee` …); `jb_puppet.js`'s `painted` mouth style shows one
 mouth at a time for each mouth cue, never a blend of two (the owner's first look at a
 crossfade: two mouths at once), and swaps the eyes for the blink. The edits' changes place
-the mouth; a vision read does only when they don't. The sanitizer keeps an `<image>` only
+the mouth; a vision read does only when they don't. The eyes are read off what the blink
+changed and the mouth edits didn't, and never at or under the mouth: a blink that took a
+mustache off once had the mustache read as the eyes, flashing bare lips at every blink
+("At rest the puppet keeps on flashing"); a stored rig whose blink sits on its mouth has the
+blink emptied as it is read (`puppets.mend_rig`). The sanitizer keeps an `<image>` only
 for a base64 JPEG or PNG whose bytes and header match, at most ten, so the rig is still one
 self-contained SVG in the `rig` column (no blob). The style is clay alone: on 2026-12-30 the
 owner tried photo, clay, comic and watercolor and liked only clay, and an early version that
@@ -185,7 +190,8 @@ limited mouth", "an almost closed for this like s f w"), the driver sending an f
 nearly shut one. A photo can stand in for the words: one edit turns whoever is in it into the
 look, kept recognizable ("Can a puppet take a picture reference?"), set first on a square
 plain border with room around it so a close-up keeps its whole head and beard ("Stayed too
-zoomed in"). A new puppet speaks in a Qwen3 speaker of the kind its Kokoro pick was (a man's or
+zoomed in"), asked for the whole head but never for "all of its hair", which grew hair on bald
+heads ("ended up getting a lot more hair"). A new puppet speaks in a Qwen3 speaker of the kind its Kokoro pick was (a man's or
 a woman's) while the box has them, as puppets and narrators lean on the newer engine and
 everyday speech stays on Kokoro (`puppets.qwen_voice`). A puppet's voice is picked
 from the roster (`PATCH voice`), or made for it (owner, 2026-12-31: "an option to

@@ -275,9 +275,12 @@ PHOTO = (
 )
 # A photo is often a close-up: its framing held through the edit, and the puppet's square cut
 # took the top of the head and the beard (owner, 2026-12-30: "Stayed too zoomed in"). So the
-# photo is set on a square plain border with room around it, and asked to show it all.
+# photo is set on a square plain border with room around it, and asked to show it all. Not
+# "all of its hair": tried on five faces on the box, that grew a full head of dark hair on both
+# bald men and thickened thin gray hair (owner, 2026-12-31: "ended up getting a lot more
+# hair"), and spelling out "as short or as thin as in the photo" grew hair and a beard too.
 PHOTO_FRAMING = (
-    "Show one character with the whole head and all of its hair in view, and a little space"
+    "Show one character with the whole head in view, and a little space"
     " above the head, centered, facing straight at the viewer, eyes open, mouth closed and"
     " relaxed. Paint the plain gray border as a plain uncluttered background."
 )
@@ -299,6 +302,11 @@ EYES_MAX_SHARE = 0.08
 DIFF_LEVEL = 40
 # How tall a band of rows an eye is looked for in, at SIDE.
 EYE_BAND = 70
+# The band of rows the lips' parting is looked for in, and how far over it an upper lip and a
+# mustache reach: the owner's beard had its lips at 290, mustache from 255 and eyes at 200, and
+# a cartoon scientist's eyes ended 63 over its lips (at SIDE).
+MOUTH_BAND = 40
+LIP_ROOM = 60
 
 
 class PaintError(ValueError):
@@ -412,15 +420,28 @@ def _fallback_eyes() -> tuple[Box, Box]:
     return Box(150, 150, 240, 215), Box(272, 150, 362, 215)
 
 
-def find_eyes(face: Image.Image, blink: Image.Image) -> tuple[Box, Box]:
+def find_eyes(
+    face: Image.Image, blink: Image.Image, *, above: int | None = None
+) -> tuple[Box, Box]:
     """Each eye, from where the blink changed the picture in its upper part: the changed
     pixels left and right of their middle. The face's usual spots when the blink changed
-    too little or too much to trust."""
+    too little or too much to trust.
+
+    A blink can repaint more than the eyelids: one took a beard's mustache off, a bigger change
+    than eyes shut behind glasses, so the mustache was read as the eyes and its bare-lipped
+    patch flashed over the mouth at every blink (owner, 2026-12-31: "At rest the puppet keeps
+    on flashing"). So with `above` (over the mouth, by `mouth_top`) nothing there is read, and
+    the two eyes must sit level."""
     diff = changed(face, blink)
     # The eyes are in the upper part; a mouth or collar the edit nudged is not an eye.
-    top = diff.crop((0, 0, SIDE, int(SIDE * 0.65)))
+    rows = int(SIDE * 0.65) if above is None else min(int(SIDE * 0.65), max(0, above))
+    if rows < EYE_BAND:
+        return _fallback_eyes()
+    top = diff.crop((0, 0, SIDE, rows))
     moved = top.histogram()[255]
-    if moved < EYES_MIN_PX or moved > EYES_MAX_SHARE * top.width * top.height:
+    # The cap is the whole upper part's, wherever the cut: a felt face's big eyes over a high
+    # mouth change as much as ever.
+    if moved < EYES_MIN_PX or moved > EYES_MAX_SHARE * SIDE * int(SIDE * 0.65):
         return _fallback_eyes()
     whole = top.getbbox()
     if whole is None:
@@ -433,7 +454,15 @@ def find_eyes(face: Image.Image, blink: Image.Image) -> tuple[Box, Box]:
     boxes = (left, right)
     if any(b.w < 6 or b.h < 4 for b in boxes):
         return _fallback_eyes()
+    # Two eyes sit level; a band that found an eye on one side and a cheek on the other is not.
+    if abs(left.cy - right.cy) > EYE_BAND / 2:
+        return _fallback_eyes()
     return boxes
+
+
+def eyes_over_mouth(eyes: tuple[Box, Box], mouth: Box) -> bool:
+    """Whether an eye reaches down into the mouth's rows: no face has its eyes there."""
+    return any(b.y2 > mouth.y1 for b in eyes)
 
 
 def _eye_in(diff: Image.Image, x1: int, x2: int) -> Box | None:
@@ -454,6 +483,43 @@ def _eye_in(diff: Image.Image, x1: int, x2: int) -> Box | None:
         return None
     top = max(0, peak - window)
     return Box(found[0] + x1, found[1] + top, found[2] + x1, found[3] + top)
+
+
+def mouth_top(face: Image.Image, edits: dict[str, Image.Image]) -> int | None:
+    """The row over which the eyes are looked for: the row where the opening edits changed the
+    most (the lips parting), less room for an upper lip and a mustache. Read without the eyes,
+    so a blink that repainted a mustache can't move the mouth down with them, and from the
+    busiest band of rows, so a strand of hair or a lid an edit also nudged doesn't move it.
+    None when they changed nothing in the picture's lower part. A known gap: a whole beard that
+    every mouth edit repainted outweighs the lips, and then a mustache the blink took away can
+    still be read as the eyes."""
+    union = Image.new("L", (SIDE, SIDE), 0)
+    for name in OPENERS:
+        if name in edits:
+            union = ImageChops.lighter(union, changed(face, edits[name], below=SIDE // 3))
+    px = union.load()
+    if px is None or union.getbbox() is None:
+        return None
+    rows = [sum(1 for x in range(SIDE) if px[x, y]) for y in range(SIDE)]
+    half = MOUTH_BAND // 2
+    lips = max(range(SIDE), key=lambda y: sum(rows[max(0, y - half) : y + half]))
+    return lips - LIP_ROOM
+
+
+def _eyes_above(mouth: Box) -> tuple[Box, Box]:
+    """Where a face's proportions put the eyes over a mouth found there: guess_mouth undone."""
+    span = max(40.0, mouth.w / 0.6)
+    cy = mouth.cy - span * 1.05
+    h = 32
+    y1, y2 = max(0, round(cy - h)), max(8, round(cy + h))
+
+    def eye(x1: float, x2: float) -> Box:
+        left = min(SIDE - 8, max(0, round(x1)))
+        return Box(left, y1, max(left + 8, min(SIDE, round(x2))), y2)
+
+    return eye(mouth.cx - span * 0.9, mouth.cx - span * 0.1), eye(
+        mouth.cx + span * 0.1, mouth.cx + span * 0.9
+    )
 
 
 def guess_mouth(eyes: tuple[Box, Box]) -> Box:
@@ -1195,7 +1261,7 @@ async def _finish(p: _Painter, *, cutout: Cutout | None) -> str:
     # A blink the check never passes is still the best read of where the eyes are.
     blink, _ok, _clean = await p.checked("blink", BLINK, None)
     edits = await p.mouths(look.order)
-    eyes = find_eyes(face, blink)
+    eyes = find_eyes(face, blink, above=mouth_top(face, edits))
     await say("Finding the mouth…\n")
     found = mouth_from_edits(face, edits, eyes)
     if found is None:
@@ -1203,6 +1269,11 @@ async def _finish(p: _Painter, *, cutout: Cutout | None) -> str:
     if found is None:
         await say("No mouth found, so it goes where a face this size keeps one.\n")
         found = guess_mouth(eyes)
+    if eyes_over_mouth(eyes, found):
+        # What sits just over a mouth is a lip or a mustache, never an eye.
+        eyes = find_eyes(face, blink, above=found.y1 - round(found.w / 2))
+        if eyes_over_mouth(eyes, found):
+            eyes = _eyes_above(found)
     area = mouth_area(found, look.jaw)
     if area.w < 24 or area.h < 24:
         # A read off the picture's edge leaves too little to cut a mouth from.

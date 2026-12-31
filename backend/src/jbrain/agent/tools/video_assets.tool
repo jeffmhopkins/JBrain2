@@ -1,6 +1,6 @@
 ---
 name: video_assets
-version: 6
+version: 7
 permission: web
 side_effecting: true
 cost_class: standard
@@ -29,9 +29,12 @@ params:
         type: string
     narration:
       type: array
-      description: "Lines to speak in the owner's read-aloud voice, one clip per line, in order (up to 40). Only for a story, or when the owner asks for narration. Over about a minute of speech in all, they are spoken in the background."
+      description: "Lines to speak in the owner's read-aloud voice (or with `voice_of`, a puppet's own), one clip per line, in order (up to 40). Only for a story, or when the owner asks for narration. Over about a minute of speech in all, they are spoken in the background."
       items:
         type: string
+    voice_of:
+      type: string
+      description: "The puppet that speaks or presents these narration lines, by the id make_video's `presenter` or the puppet recipe takes (tom, scout, or a saved puppet's id): they are spoken in that puppet's own voice. Give it whenever a puppet will talk in the video; a puppet never speaks lines in another voice."
     stop_narration:
       type: boolean
       description: "true: stop the narration this chat is speaking in the background and save nothing from that call, to gather again with a different script."
@@ -41,6 +44,7 @@ params:
 examples:
   - {pictures: ["3f2a9c1e", "b71d0e44", "0c9e5a12", "e4f81b07"], audio: "9a0c3d5e"}
   - {pictures: ["5d1e9f30"], narration: ["This is where it all began.", "Three summers later, the treehouse was done."]}
+  - {pictures: ["5d1e9f30"], narration: ["Ahoy! Welcome aboard."], voice_of: "tom"}
   - {clips: ["7b2e4c91"], keep: true}
   - {audio: "9a0c3d5e", more_audio: ["41be7a02", "c3d9f611"]}
   - {pictures: ["a1b2c3d4", "e5f6a7b8"], keep: false}

@@ -340,6 +340,7 @@ def test_tool_file_is_a_web_side_effecting_tool_with_no_enum() -> None:
         "narration",
         "keep",
         "stop_narration",
+        "voice_of",
     }
     assert '"enum"' not in json.dumps(tf.spec.params)
 
@@ -735,6 +736,21 @@ async def test_narration_speaks_in_the_owner_voice_and_lands_on_bars(env: _Env) 
     assert lines[0]["suggested_start_s"] < 60 < lines[1]["suggested_start_s"]
     assert "n1.wav 1.9 s suggested start" in out
     assert out.result_brief == "2 lines, track 2:00"
+
+
+async def test_a_puppet_speaks_its_lines_in_its_own_voice(env: _Env) -> None:
+    from jbrain.video import puppets
+
+    tom = puppets.builtins()["tom"]
+    await env.call(narration=["Ahoy there."], voice_of="tom")
+    assert {p["voice"] for p in env.spoken} == {tom.voice}
+    (line,) = env.manifest()["narration"]
+    assert line["voice"] == tom.voice
+    # A line in the owner's voice says so too, so a puppet can tell it isn't its own.
+    await env.call(narration=["Read aloud."])
+    assert env.manifest()["narration"][-1]["voice"] == "owner_voice"
+    refused = await env.call(narration=["Hi."], voice_of="nobody")
+    assert "Nothing was gathered." in refused
 
 
 async def test_recorded_lines_come_back_as_one_card_of_only_the_new_lines(env: _Env) -> None:
