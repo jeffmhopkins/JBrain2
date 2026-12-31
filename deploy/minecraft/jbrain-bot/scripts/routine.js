@@ -156,7 +156,7 @@ export const freshState = () => ({
   // ran out without healing.
   rest_from: null,
   rest_done: false,
-    // Today's torches: the corner spots a placing failed at, the corners lit (or placed
+  // Today's torches: the corner spots a placing failed at, the corners lit (or placed
   // and not counted), the corner last walked to, what was asked of the chest, and whether
   // there is no more to do until tomorrow.
   torch_tried: [],
@@ -293,12 +293,13 @@ export const torchStep = (obs, st) => {
     if (pos.x === undefined) return null;
     const r = WALL_RADIUS - 1;
     const feet = `${Math.floor(pos.x)},${Math.floor(pos.z)}`;
+    const lit = new Set((Array.isArray(home.lit) ? home.lit : []).map((c) => String(c)));
     // Each inner corner's column, at the bed's height and then a step up or down (a home
     // on a slope, as the wall's stands allow): its first height not yet tried today. Never
     // the column the bot stands in, which the pack refuses.
     const columns = [[r, r], [-r, -r], [r, -r], [-r, r]]
       .map(([dx, dz]) => [bed[0] + dx, bed[2] + dz])
-      .filter(([x, z]) => !st.torch_lit.includes(`${x},${z}`) && `${x},${z}` !== feet)
+      .filter(([x, z]) => !st.torch_lit.includes(`${x},${z}`) && `${x},${z}` !== feet && !lit.has(`${x},${z}`))
       .map(([x, z]) => [x, [0, 1, -1].map((dy) => bed[1] + dy).find((y) => !st.torch_tried.includes(`${x},${y},${z}`)), z])
       .filter(([, y]) => y !== undefined);
     if (!columns.length) {
@@ -832,6 +833,7 @@ export const learn = (s, answer, st) => {
     st.torch_walked = "";
     st.torch_asked = [];
     st.torch_done = false;
+    st.torch_on = false;
     st.wall_tried = false;
     st.wall_asked = 0;
     st.gate_tried = false;
@@ -854,6 +856,8 @@ export const learn = (s, answer, st) => {
       st.torch_walked = "";
       st.torch_asked = [];
       st.torch_done = false;
+      st.torch_on = false;
+    st.torch_on = false;
       st.wall_tried = false;
       st.wall_asked = 0;
       st.gate_tried = false;

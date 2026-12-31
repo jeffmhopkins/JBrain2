@@ -406,9 +406,9 @@ const HAZARDS = new Set(["lava", "flowing_lava", "fire", "soul_fire", "magma"]);
 export const isHazard = (id) => HAZARDS.has(bare(id));
 const WATER = /^(flowing_)?water$/;
 // What a body walks through: air, ground cover and water.
-// A torch is walked through, never stood on: the home's own light its corners (routine.js).
+export const passable = (id) => AIRS.has(bare(id)) || COVER.has(bare(id)) || WATER.test(bare(id));
+// A torch is never stood on: the home's own light its inner corners (routine.js).
 const TORCHES = /^(wall_|soul_|soul_wall_|copper_|copper_wall_)?torch$/;
-export const passable = (id) => AIRS.has(bare(id)) || COVER.has(bare(id)) || WATER.test(bare(id)) || TORCHES.test(bare(id));
 
 /** One column ahead of a direct move, read as `idAt(dy)` from foot height: { hazard } for
  * lava, fire or magma at the feet, the head or the floor it would land on; `deep` for
@@ -930,7 +930,7 @@ export const wallPlan = (bed, idAt, gate) => {
   const standAt = (x, z) => {
     for (const y of [by, by + 1, by - 1]) {
       const under = idAt(loc(x, y - 1, z));
-      if (open(loc(x, y, z)) && open(loc(x, y + 1, z)) && !passable(under) && !STATIONS.test(bare(under))) return loc(x, y, z);
+      if (open(loc(x, y, z)) && open(loc(x, y + 1, z)) && !passable(under) && !STATIONS.test(bare(under)) && !TORCHES.test(bare(under))) return loc(x, y, z);
     }
     return null;
   };
@@ -1834,8 +1834,12 @@ export const homeOf = (entries, dim) => {
   // Its torches inside the wall's ring: a dark ring is where mobs spawn by the bed.
   const torches = entries.filter(
     (e) => e[3] === dim && bare(e[4]) === "torch" && Math.max(Math.abs(e[0] - bed[0]), Math.abs(e[1] - bed[1]), Math.abs(e[2] - bed[2])) < WALL_RADIUS,
-  ).length;
-  if (torches) home.torches = torches;
+  );
+  if (torches.length) {
+    home.torches = torches.length;
+    // Their columns, which the routine doesn't light again.
+    home.lit = torches.map((e) => [e[0], e[2]]);
+  }
   return home;
 };
 

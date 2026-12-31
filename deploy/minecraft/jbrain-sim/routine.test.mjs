@@ -511,7 +511,9 @@ test("torches that can't be had wait for tomorrow, and are no fault", () => {
   }
   assert.notEqual(r.decide(obs({ home: DARK, inv: { stone_pickaxe: 1, torch: 4 } }), pl).torch, true);
   assert.equal(pl.torch_done, true);
-  // Never the corner it stands in.
+  // Never a corner already lit, or the one it stands in.
+  const one = r.decide(obs({ home: { ...DARK, torches: 1, lit: [[102, 202]] }, inv: { stone_pickaxe: 1, torch: 4 } }), state());
+  assert.notDeepEqual([one.args.at?.x, one.args.at?.z], [102, 202]);
   const on = r.decide(obs({ home: DARK, inv: { stone_pickaxe: 1, torch: 4 }, pos: { x: 102.5, y: 64, z: 202.5 } }), state());
   assert.notDeepEqual(on.args.at, { x: 102, y: 64, z: 202 });
   // A reflex had the body: tried again after the wait.
