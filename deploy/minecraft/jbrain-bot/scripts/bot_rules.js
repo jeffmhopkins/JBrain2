@@ -907,21 +907,29 @@ export const wallPlan = (bed, idAt, gate) => {
     }
   }
   if (!stands.length) return no("no room inside the wall to build it from");
-  // The ground's top in a column: full blocks up from two under the floor, as far as they
-  // go unbroken. Not a leaf or a ledge over open air, which would leave the gap under it.
-  // Full blocks only: a flower or a slab is no ground for a wall, or a gap under one.
+  // A ring column's ground: its floor block (the bed's floor level, or one down in a dip,
+  // any solid block) and the full blocks on it unbroken, not a leaf or a ledge over open
+  // air, which would leave the gap under it. by - 3 for none: the ground drops away.
   const groundTop = (x, z) => {
-    if (!wallSolid(idAt(loc(x, by - 2, z)))) return by - 3;
-    let y = by - 2;
+    let y;
+    if (!passable(idAt(loc(x, by - 1, z)))) y = by - 1;
+    else if (!passable(idAt(loc(x, by - 2, z)))) y = by - 2;
+    else return by - 3;
     while (y < by + 2 && wallSolid(idAt(loc(x, y + 1, z)))) y += 1;
     return y;
+  };
+  // The ground beside it outside, counted high: the highest full block, over a cave or not.
+  const outsideTop = (x, z) => {
+    let top = by - 3;
+    for (let y = by - 2; y <= by + 2; y++) if (wallSolid(idAt(loc(x, y, z)))) top = y;
+    return top;
   };
   // How high a ring column stands: two over the highest ground beside it outside, and
   // never under the inside's two.
   const topAt = (x, z, dx, dz) => {
     const outside = [];
     for (const ox of [-1, 0, 1]) for (const oz of [-1, 0, 1]) if (Math.max(Math.abs(dx + ox), Math.abs(dz + oz)) === r + 1) outside.push([x + ox, z + oz]);
-    return Math.max(by + 1, ...outside.map(([ox, oz]) => groundTop(ox, oz) + 2));
+    return Math.max(by + 1, ...outside.map(([ox, oz]) => outsideTop(ox, oz) + 2));
   };
   // The gate: on the first side, south then north, east and west, whose column is open two
   // high over its ground and can be stood on just inside and just outside.

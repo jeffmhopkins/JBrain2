@@ -868,6 +868,11 @@ test("the wall stands two over the ground outside it, fills a dip, and leaves a 
   assert.equal(r.wallPlan([0, 64, 0], (l) => (l.x === 4 && l.z === 2 && l.y <= 66 ? "minecraft:stone" : idAt(l))).lasting, true);
   const leaf = r.wallPlan([0, 64, 0], (l) => (`${l.x},${l.y},${l.z}` === "3,66,1" ? "minecraft:oak_leaves" : idAt(l)));
   assert.deepEqual(leaf.fill.filter((f) => f.at.x === 3 && f.at.z === 1).map((f) => f.at.y), [64, 65]);
+  // A bank over a cave counts as ground beside; a cave under the floor block is no drop.
+  const cave = (l) => (l.x === 4 && l.z === 1 && (l.y === 64 || l.y === 65) ? "minecraft:dirt" : l.x === 4 && l.z === 1 && l.y === 62 ? "minecraft:air" : idAt(l));
+  assert.deepEqual(r.wallPlan([0, 64, 0], cave).fill.filter((f) => f.at.x === 3 && f.at.z === 1).map((f) => f.at.y), [64, 65, 66, 67]);
+  const under = r.wallPlan([0, 64, 0], (l) => (`${l.x},${l.y},${l.z}` === "3,62,1" ? "minecraft:air" : idAt(l)));
+  assert.equal(under.refuse, undefined);
   // A gate low in a dip would be a step in: the next side has it.
   const dip = r.wallPlan([0, 64, 0], (l) => (`${l.x},${l.y},${l.z}` === "0,63,3" ? "minecraft:air" : idAt(l)));
   assert.deepEqual(dip.gate[0], { x: 0, y: 64, z: -3 });
