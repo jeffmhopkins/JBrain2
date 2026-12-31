@@ -2275,7 +2275,7 @@ const loop = () => {
     if (died) return;
     const tick = system.currentTick;
     followArea(b);
-    if (tick % LEFT_EVERY === 0) sweepLeftovers();
+    if (tick - leftAt >= LEFT_EVERY || tick < leftAt) sweepLeftovers();
     if (tick % WEAR_EVERY === 0) wearBest(b);
     keepInventory(b);
     scanStep(b);
@@ -2311,16 +2311,34 @@ system.runTimeout(loop, R.LOOP_TICKS);
 
 // Bodies a reload left that couldn't be found yet: an id read back from an unloaded chunk
 // is no entity, and forgotten, that body stood at the world's spawn for good (the box,
-// 2026-12-31). Kept and tried again at each spawn and every LEFT_EVERY ticks.
+// 2026-12-31). Kept as [id, tick] and tried again at each spawn and every LEFT_EVERY
+// ticks. Ids are handed out again after a server restart, so one kept from before it (the
+// tick it was kept at is past the restarted clock) is dropped, never taken away.
 const BOT_LEFT = "jb:bot:left";
 const LEFT_EVERY = 200;
 const LEFT_MAX = 4;
+let leftAt = 0;
+
+const readLeft = () => {
+  let left;
+  try {
+    left = JSON.parse(String(world.getDynamicProperty(BOT_LEFT) ?? "[]"));
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(left)) return [];
+  const now = system.currentTick;
+  return left.filter((e) => Array.isArray(e) && typeof e[0] === "string" && Number.isFinite(e[1]) && e[1] <= now);
+};
 
 const takeAway = (id) => {
-  const old = world.getEntity?.(id);
-  if (!old) return false;
+  // Never the body it has now, whatever the record says.
+  if (id === bot?.id || id === world.getDynamicProperty(BOT_ID)) return false;
   try {
-    // A SimulatedPlayer handle has disconnect; a plain entity read back has remove.
+    const old = world.getEntity?.(id);
+    if (!old || old.typeId !== "minecraft:player") return false;
+    // A SimulatedPlayer handle has disconnect; one read back has remove (a real player's
+    // throws).
     if (typeof old.disconnect === "function") old.disconnect();
     else old.remove();
   } catch {
@@ -2331,15 +2349,10 @@ const takeAway = (id) => {
 
 /** Takes away the bodies left behind that can be found now: the ids taken, oldest first. */
 const sweepLeftovers = () => {
-  let left;
-  try {
-    left = JSON.parse(String(world.getDynamicProperty(BOT_LEFT) ?? "[]"));
-  } catch {
-    left = [];
-  }
-  if (!Array.isArray(left) || !left.length) return [];
-  const taken = left.filter((id) => typeof id === "string" && takeAway(id));
-  const kept = left.filter((id) => typeof id === "string" && !taken.includes(id));
+  leftAt = system.currentTick;
+  const left = readLeft();
+  const taken = left.filter(([id]) => takeAway(id)).map(([id]) => id);
+  const kept = left.filter(([id]) => !taken.includes(id));
   world.setDynamicProperty(BOT_LEFT, kept.length ? JSON.stringify(kept) : undefined);
   return taken;
 };
@@ -2348,14 +2361,8 @@ const removeLeftover = () => {
   const id = world.getDynamicProperty(BOT_ID);
   world.setDynamicProperty(BOT_ID, undefined);
   if (typeof id === "string") {
-    let left;
-    try {
-      left = JSON.parse(String(world.getDynamicProperty(BOT_LEFT) ?? "[]"));
-    } catch {
-      left = [];
-    }
-    if (!Array.isArray(left)) left = [];
-    world.setDynamicProperty(BOT_LEFT, JSON.stringify([...left.filter((l) => l !== id), id].slice(-LEFT_MAX)));
+    const left = readLeft().filter(([l]) => l !== id);
+    world.setDynamicProperty(BOT_LEFT, JSON.stringify([...left, [id, system.currentTick]].slice(-LEFT_MAX)));
   }
   const taken = sweepLeftovers();
   return taken.includes(id) ? id : taken[0];
