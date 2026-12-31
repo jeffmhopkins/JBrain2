@@ -40,10 +40,12 @@
   // pressed shape or the face at rest, and a consonant (B, G) its own near-shut shape or
   // rest, never a vowel's open mouth: falling back to "eh" left the mouth half open most of
   // the time (owner, 2026-12-30: "Maybe need more consonant and vowel differentiation"). A
-  // felt puppet paints only "ee" and "eh", so an f or a w falls to its nearly shut "ee".
+  // felt puppet paints only "ee" and "eh", so an f or a w falls to its nearly shut "ee", and a
+  // puppet the image model left without "ee" shows its nearly shut f/v for a B: one cloned voice
+  // read as B for most of a line rested a clay puppet's mouth through it (2026-12-31).
   const PAINTED = ["mm", "ee", "eh", "ah", "oh", "oo", "fv"];
   const PAINT_OF = {
-    A: ["mm"], B: ["ee"], C: ["eh", "ah", "ee"], D: ["ah", "eh", "oh"], E: ["oh", "oo", "ah"],
+    A: ["mm"], B: ["ee", "fv"], C: ["eh", "ah", "ee"], D: ["ah", "eh", "oh"], E: ["oh", "oo", "ah"],
     F: ["oo", "oh", "ee", "eh"], G: ["fv", "ee"], H: ["eh", "ah", "ee"],
   };
   const SHUT = new Set(["A", "B", "G", "X"]);

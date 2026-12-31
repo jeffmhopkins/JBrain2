@@ -1,6 +1,6 @@
 # Talking puppets — build plan
 
-> **Status:** In progress · **Last verified:** 2026-12-31 (a lip read held on one shape is read again, or babbles) · **Waves:** P0✅ P1✅ P2🟡 P3✅ P4🟡
+> **Status:** In progress · **Last verified:** 2026-12-31 (a B with no ee mouth shows f/v) · **Waves:** P0✅ P1✅ P2🟡 P3✅ P4🟡
 
 The owner wants a character that speaks the owner's narration in the videos Jerv makes, and asked
 for a puppet look over a lifelike talking head (2026-12-29: "a puppet might be the best
@@ -158,7 +158,8 @@ laid the drawn puppets' cartoon mouth over the painting read as a sticker. The l
 model can't redraw a painting, so a painted puppet has no change line; Try again paints
 anew. The swaps follow replacement-mouth practice (Rhubarb's Hanna-Barbera set, Preston
 Blair; animators "never show a viseme for less than two frames", arxiv.org/abs/1910.08685):
-seven mouths, one per cue (mm for A, a near-shut slit for B, eh, ah, oh, oo, f/v); every
+seven mouths, one per cue (mm for A, a near-shut slit for B, f/v standing in for it on a
+puppet painted without it, eh, ah, oh, oo, f/v); every
 mouth held at least two frames at 30 fps and swapped on 2s; a closure never dropped and
 lengthened from the shape before it; a D under three frames shown as C; a long D easing shut
 through C; a closure opening into a long vowel through two frames of the near-shut mouth; one
