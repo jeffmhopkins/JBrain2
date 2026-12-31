@@ -55,6 +55,7 @@ from jbrain.voice_sounds import (
     current_key,
     live_sound,
     sound_key,
+    stored_sounds,
     valid_voice_key,
     voice_sounds,
 )
@@ -252,6 +253,11 @@ async def apply_read_aloud(
 ) -> None:
     """Store the read-aloud fields `body` names and push the wall's live copies. Shared with
     the debug voice controls (`debug_tts`), so a voice switched there behaves as Settings'."""
+    # Every voice id is checked before anything is written: a refused one must not leave a
+    # switched voice with the old voice's sound.
+    for raw in body.voice_sounds or {}:
+        if raw.strip() != NATIVE_KEY and not valid_voice_key(raw.strip()):
+            raise HTTPException(status_code=422, detail="not a voice")
     # Read ahead of the voice change: the voice that stops reading keeps the sound it had.
     before = await voice_sounds(store, ctx)
     if body.brain_read_aloud is not None:
@@ -297,17 +303,18 @@ async def _apply_sounds(
     }
     given = {k: v for k, v in legacy.items() if v is not None}
     if given:
-        # An older client, or Server settings, tunes "read-aloud": that is the reading voice.
+        # An older client, or Server settings, tunes "read-aloud": that is the reading voice,
+        # the one this same patch switched to if it switched.
         sounds[key] = VoiceSound(**{**sounds.get(key, VoiceSound()).as_json(), **given})
     for raw, sound in (body.voice_sounds or {}).items():
         voice = raw.strip()
-        if voice != NATIVE_KEY and not valid_voice_key(voice):
-            raise HTTPException(status_code=422, detail="not a voice")
         if sound is None:
             sounds.pop(sound_key(voice), None)
         else:
             sounds[sound_key(voice)] = VoiceSound(**sound.model_dump())
-    if sounds != before or given:
+    # Against what is stored, not `before`: a sound that lived only in the brain_answer_* keys
+    # (a box from before this map) must be saved before those keys take the next voice's.
+    if {k: v for k, v in sounds.items() if not v.is_default()} != await stored_sounds(store, ctx):
         await save_voice_sounds(store, ctx, sounds)
     was = await live_sound(store, ctx)
     now = sounds.get(key, VoiceSound())

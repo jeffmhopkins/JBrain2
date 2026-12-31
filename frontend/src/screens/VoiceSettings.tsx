@@ -69,8 +69,12 @@ export function useVoiceSettings() {
   const [syncError, setSyncError] = useState<string | null>(null);
 
   const voicesSeq = useRef(0);
-  // The latest save: an older save's answer must not undo a newer pick.
+  // The latest save that can change read-aloud's sound: an older answer must not undo a newer pick.
   const seq = useRef(0);
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const inFlight = useRef(0);
+  // The voice whose sound is being shaped right now (a save is still to go), if any.
+  const held = useRef<string | null>(null);
   function loadVoices() {
     const seq = ++voicesSeq.current;
     api
@@ -135,17 +139,49 @@ export function useVoiceSettings() {
     const { brain_llm_stream: _stream, voice_sounds: sounds, ...readPatch } = patch;
     if (Object.keys(readPatch).length) emitReadAloudSettings(readPatch);
     // Picking a voice, an engine or a voice's sound can change read-aloud's live sound on the
-    // box (it is the reading voice's), so the answer's sound is taken and passed on.
+    // box (it is the reading voice's), so the answer's sound is taken and passed on. A legacy
+    // slider tunes the reading voice: its answer refreshes the map alone, mid-drag safe.
     const resound =
       sounds !== undefined ||
       patch.brain_answer_voice !== undefined ||
       patch.brain_read_aloud_engine !== undefined;
-    seq.current++;
+    const retune = Object.keys(patch).some(
+      (k) => k.startsWith("brain_answer_") && k !== "brain_answer_voice",
+    );
+    if (resound) seq.current++;
     const mine = seq.current;
-    void api
-      .updateSettings(patch)
+    // One save at a time, in order: the box reads the map, changes it and writes it back, so
+    // two at once could each undo the other.
+    const save =
+      inFlight.current > 0
+        ? queue.current.then(() => api.updateSettings(patch))
+        : api.updateSettings(patch);
+    inFlight.current++;
+    queue.current = save.then(
+      () => {
+        inFlight.current--;
+      },
+      () => {
+        inFlight.current--;
+      },
+    );
+    void save
       .then((s) => {
-        if (!resound || mine !== seq.current) return;
+        if (mine !== seq.current || !(resound || retune)) return;
+        const live = held.current;
+        if (!resound || live) {
+          // A voice still being shaped keeps what is on screen, so its slider never snaps back.
+          setVoiceSounds((prev) => {
+            const next = { ...(s.voice_sounds ?? {}) };
+            if (live) {
+              const mineNow = prev[live];
+              if (mineNow) next[live] = mineNow;
+              else delete next[live];
+            }
+            return next;
+          });
+          return;
+        }
         applyReadAloud(s);
         emitReadAloudSettings({
           brain_answer_speed: s.brain_answer_speed,
@@ -187,6 +223,7 @@ export function useVoiceSettings() {
     robot,
     lexicon,
     voiceSounds,
+    heldSound: held,
     ttsHealth,
     voices,
     kokoroVoices,

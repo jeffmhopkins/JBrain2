@@ -597,3 +597,31 @@ def test_a_voice_sound_is_bounded_and_keyed_by_a_voice_id(
     for patch in bad:
         assert c.put("/api/settings", json=patch).status_code == 422, patch
     assert "voice_sounds" not in store.values
+
+
+def test_an_old_global_sound_survives_the_first_voice_switch(
+    client: tuple[TestClient, FakeSettingsStore],
+) -> None:
+    c, store = client
+    store.values["brain_answer_voice"] = "kokoro-bm_lewis"
+    store.values["brain_answer_speed"] = 1.15
+    body = c.put("/api/settings", json={"brain_answer_voice": "kokoro-af_heart"}).json()
+    assert body["brain_answer_speed"] == 1.0
+    body = c.put("/api/settings", json={"brain_answer_voice": "kokoro-bm_lewis"}).json()
+    assert body["brain_answer_speed"] == 1.15
+    # And over the phone's voice.
+    c.put("/api/settings", json={"brain_read_aloud_engine": "native"})
+    body = c.put("/api/settings", json={"brain_read_aloud_engine": "piper"}).json()
+    assert body["brain_answer_speed"] == 1.15
+
+
+def test_a_refused_voice_sound_writes_nothing(
+    client: tuple[TestClient, FakeSettingsStore],
+) -> None:
+    c, store = client
+    resp = c.put(
+        "/api/settings",
+        json={"brain_answer_voice": "qwen3-ryan", "voice_sounds": {"Bad Id": {"pitch": 1}}},
+    )
+    assert resp.status_code == 422
+    assert "brain_answer_voice" not in store.values

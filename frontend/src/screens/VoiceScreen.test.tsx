@@ -133,7 +133,10 @@ describe("VoiceScreen", () => {
     });
     expect(screen.getByRole("button", { name: "Robot" })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(screen.getByRole("button", { name: "Reset to default" }));
-    expect(update).toHaveBeenCalledWith({ voice_sounds: { "kokoro-af_heart": null } });
+    // One save at a time: the reset goes once the first answers.
+    await waitFor(() =>
+      expect(update).toHaveBeenCalledWith({ voice_sounds: { "kokoro-af_heart": null } }),
+    );
   });
 
   it("a Qwen3 voice on the deck takes no speed, and says why", async () => {
@@ -212,5 +215,26 @@ describe("VoiceScreen", () => {
     render(<VoiceScreen />);
     expect(await screen.findByText("GIF")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add a pronunciation" })).toBeInTheDocument();
+  });
+});
+
+describe("VoiceScreen saves", () => {
+  it("a slider's save that answers mid-drag never snaps the voice back", async () => {
+    setUp(settings({ brain_answer_voice: "kokoro-af_heart" }));
+    let answer: (s: AppSettings) => void = () => {};
+    update.mockImplementation(
+      () =>
+        new Promise<AppSettings>((r) => {
+          answer = r;
+        }),
+    );
+    render(<VoiceScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: "Shape Heart's sound" }));
+    fireEvent.click(screen.getByRole("button", { name: "Robot" }));
+    const pitch = screen.getByRole("slider", { name: "Pitch" });
+    fireEvent.input(pitch, { target: { value: "4" } });
+    // The Robot save answers with the box's older pitch while the drag is still going.
+    answer(settings({ voice_sounds: { "kokoro-af_heart": { ...SOUND, pitch: 0, robot: true } } }));
+    await waitFor(() => expect(screen.getByText("+4 semitones")).toBeInTheDocument());
   });
 });

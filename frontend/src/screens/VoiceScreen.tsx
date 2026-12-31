@@ -266,6 +266,7 @@ export function VoiceScreen({ record }: { record?: StartLine } = {}): ReactNode 
     soundTimer.current = null;
     const pending = pendingSound.current;
     pendingSound.current = null;
+    v.heldSound.current = null;
     if (pending) v.commit({ voice_sounds: { [pending.id]: pending.sound } });
   }
 
@@ -287,7 +288,10 @@ export function VoiceScreen({ record }: { record?: StartLine } = {}): ReactNode 
     pendingSound.current = { id, sound: next };
     if (soundTimer.current) clearTimeout(soundTimer.current);
     if (now) flushSound();
-    else soundTimer.current = setTimeout(flushSound, 350);
+    else {
+      v.heldSound.current = id;
+      soundTimer.current = setTimeout(flushSound, 350);
+    }
   }
 
   function resetSound() {
@@ -295,6 +299,7 @@ export function VoiceScreen({ record }: { record?: StartLine } = {}): ReactNode 
     if (soundTimer.current) clearTimeout(soundTimer.current);
     soundTimer.current = null;
     pendingSound.current = null;
+    v.heldSound.current = null;
     v.setVoiceSounds((all) => {
       const { [id]: _gone, ...rest } = all;
       return rest;

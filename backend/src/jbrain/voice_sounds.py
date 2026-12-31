@@ -13,6 +13,11 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from jbrain.db.session import SessionContext
+from jbrain.settings_store import (
+    BRAIN_ANSWER_PITCH_MAX_ST,
+    BRAIN_ANSWER_SPEED_MAX,
+    BRAIN_ANSWER_SPEED_MIN,
+)
 
 VOICE_SOUNDS_KEY = "voice_sounds"
 VOICE_SOUNDS_MAX = 200
@@ -20,8 +25,9 @@ VOICE_SOUNDS_MAX = 200
 #: The phone's own voice has no box id, so its sound is kept under this one.
 NATIVE_KEY = "native"
 
-SPEED_MIN, SPEED_MAX = 0.5, 2.0
-PITCH_MAX_ST = 12.0
+# Read-aloud's own bounds, so a stored sound always fits Settings' model of one.
+SPEED_MIN, SPEED_MAX = BRAIN_ANSWER_SPEED_MIN, BRAIN_ANSWER_SPEED_MAX
+PITCH_MAX_ST = BRAIN_ANSWER_PITCH_MAX_ST
 
 # Box voice ids are lower-case words with dashes and underscores ("kokoro-bm_lewis",
 # "qwen3-clone-<uuid>"); anything else is refused at the edge rather than stored.
@@ -132,10 +138,15 @@ async def current_key(store: _Store, ctx: SessionContext) -> str:
     return sound_key(await store.brain_answer_voice(ctx), await store.brain_read_aloud_engine(ctx))
 
 
+async def stored_sounds(store: _Store, ctx: SessionContext) -> dict[str, VoiceSound]:
+    """The map as saved, without the reading voice's live sound laid over it."""
+    return sanitize(await store.get(ctx, VOICE_SOUNDS_KEY, {}))
+
+
 async def voice_sounds(store: _Store, ctx: SessionContext) -> dict[str, VoiceSound]:
     """Every voice's sound. The voice reading to you always carries the live sound, so a box
     whose one global sound predates this map shows it on the voice it was set for."""
-    sounds = sanitize(await store.get(ctx, VOICE_SOUNDS_KEY, {}))
+    sounds = await stored_sounds(store, ctx)
     key = await current_key(store, ctx)
     live = await live_sound(store, ctx)
     if live.is_default():
