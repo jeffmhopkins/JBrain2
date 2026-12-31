@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Final
 
 from jbrain import model_calls
+from jbrain.audio.voice_clones import DESCRIPTION_MAX
 from jbrain.llm import LlmRouter
 from jbrain.llm.promptfile import load_prompt
 
@@ -22,9 +23,9 @@ TASK: Final = "voice.describe"
 _PROMPT = load_prompt(Path(__file__).parent / "voice_describe.prompt")
 # One short paragraph plus the model's thinking trace.
 _MAX_TOKENS: Final = 1536
-IDEA_MAX: Final = 300
-# What the voice designer takes (tts-stt's DESIGN_MAX_DESCRIPTION).
-DESCRIPTION_MAX: Final = 500
+# Expand is offered on whatever the description box holds, so an idea takes what a
+# description does.
+IDEA_MAX: Final = DESCRIPTION_MAX
 # A one-shot at a low effort answers alike each time; a random word to start from is what makes
 # two Surprise me taps two different voices.
 _SEEDS: Final = (

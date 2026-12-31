@@ -326,7 +326,7 @@ export function AddVoiceSheet({
             type="button"
             aria-pressed={mode === m}
             className={`seg${mode === m ? " seg-on" : ""}`}
-            disabled={on || busy || designing}
+            disabled={on || busy || designing || writing !== null}
             onClick={() => {
               setMode(m);
               clearTake();

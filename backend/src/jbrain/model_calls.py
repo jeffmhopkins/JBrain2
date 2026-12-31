@@ -181,6 +181,7 @@ _ASSISTANT_TASKS = frozenset(
         "session.title",
         "tasks.rule",
         "theme.ideas",
+        "voice.describe",
         "music.title",
         "music.lyrics",
         "agent.script_repair",

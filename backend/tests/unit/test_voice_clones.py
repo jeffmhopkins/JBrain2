@@ -541,9 +541,12 @@ def test_a_voice_is_described_at_random_or_from_the_owners_idea(client: TestClie
     for broken in ("not json", '{"description": 7}', RuntimeError("model is off")):
         app.state.llm_router = _FakeLlm(broken)
         assert client.post(url, json={}).status_code == 503
-    assert client.post(url, json={"idea": "x" * 301}).status_code == 422
+    # Expand takes a full Surprise me description back in, so the idea fits what the box holds.
+    app.state.llm_router = _FakeLlm(json.dumps({"description": "A sea captain."}))
+    assert client.post(url, json={"idea": "x" * vc.DESCRIPTION_MAX}).status_code == 200
+    assert client.post(url, json={"idea": "x" * (vc.DESCRIPTION_MAX + 1)}).status_code == 422
 
 
 def test_a_description_is_kept_inside_what_the_designer_takes() -> None:
     long = json.dumps({"description": "word " * 200})
-    assert len(voice_describe.description_from(long)) == voice_describe.DESCRIPTION_MAX
+    assert len(voice_describe.description_from(long)) == vc.DESCRIPTION_MAX
