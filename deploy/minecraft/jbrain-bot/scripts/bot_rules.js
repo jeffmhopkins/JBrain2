@@ -907,6 +907,22 @@ export const wallPlan = (bed, idAt, gate) => {
     }
   }
   if (!stands.length) return no("no room inside the wall to build it from");
+  // The ground's top in a column: full blocks up from two under the floor, as far as they
+  // go unbroken. Not a leaf or a ledge over open air, which would leave the gap under it.
+  // Full blocks only: a flower or a slab is no ground for a wall, or a gap under one.
+  const groundTop = (x, z) => {
+    if (!wallSolid(idAt(loc(x, by - 2, z)))) return by - 3;
+    let y = by - 2;
+    while (y < by + 2 && wallSolid(idAt(loc(x, y + 1, z)))) y += 1;
+    return y;
+  };
+  // How high a ring column stands: two over the highest ground beside it outside, and
+  // never under the inside's two.
+  const topAt = (x, z, dx, dz) => {
+    const outside = [];
+    for (const ox of [-1, 0, 1]) for (const oz of [-1, 0, 1]) if (Math.max(Math.abs(dx + ox), Math.abs(dz + oz)) === r + 1) outside.push([x + ox, z + oz]);
+    return Math.max(by + 1, ...outside.map(([ox, oz]) => groundTop(ox, oz) + 2));
+  };
   // The gate: on the first side, south then north, east and west, whose column is open two
   // high over its ground and can be stood on just inside and just outside.
   let gateSpots = gate;
@@ -926,6 +942,9 @@ export const wallPlan = (bed, idAt, gate) => {
       break;
     }
     if (!g || !inner || !outer) continue;
+    // Shut, its two blocks stand as high as a ring column there must: a gate low in a dip
+    // would be a step in.
+    if (g.y + 1 < topAt(gx, gz, sx * r, sz * r)) continue;
     gateSpots = [g, loc(g.x, g.y + 1, g.z)];
     gateIn = inner;
     gateOut = outer;
@@ -933,13 +952,6 @@ export const wallPlan = (bed, idAt, gate) => {
   }
   if (!gateSpots || !gateIn) return no("no side of the home with room for a gate");
   const isGate = (x, z) => gateSpots.some((g) => g.x === x && g.z === z);
-  // The ground's top in a column, from two under the floor to well over the head.
-  const groundTop = (x, z) => {
-    let top = by - 3;
-    // Full blocks only: a flower or a slab is no ground for a wall, or a gap under one.
-    for (let y = by - 2; y <= by + 2; y++) if (wallSolid(idAt(loc(x, y, z)))) top = y;
-    return top;
-  };
   const fill = [];
   for (let dx = -r; dx <= r; dx++) {
     for (let dz = -r; dz <= r; dz++) {
@@ -947,10 +959,7 @@ export const wallPlan = (bed, idAt, gate) => {
       const x = bx + dx;
       const z = bz + dz;
       if (isGate(x, z)) continue;
-      // Two over the highest ground outside it, and never under the inside's two.
-      const outside = [];
-      for (const ox of [-1, 0, 1]) for (const oz of [-1, 0, 1]) if (Math.max(Math.abs(dx + ox), Math.abs(dz + oz)) === r + 1) outside.push([x + ox, z + oz]);
-      const top = Math.max(by + 1, ...outside.map(([ox, oz]) => groundTop(ox, oz) + 2));
+      const top = topAt(x, z, dx, dz);
       if (top > by + 3) return no(`the ground beside ${x}, ${z} is a bank: the wall wants flatter ground`);
       const base = groundTop(x, z);
       if (base < by - 2) return no(`the ground drops away at ${x}, ${z}: the wall wants flatter ground`);

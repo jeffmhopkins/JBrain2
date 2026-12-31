@@ -1201,7 +1201,10 @@ sleep in a bed at all.
     full blocks only (no gap under one over a flower), and an unwalled home walked back
     to before anything else. A second try ended when a creeper had blown up the bed: the
     fresh run took the record's older bed 300 blocks off as home and walked there. A
-    fresh run now keeps the last run's home, so that stops ("its bed … is gone").
+    fresh run now keeps the last run's home, so that stops ("its bed … is gone"); a bed
+    the bot places itself forgets it, which is how a home moves on purpose. A wall
+    column fills every open spot up from its unbroken ground, so a leaf overhead leaves
+    no gap, and a gate low in a dip is passed over for another side.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the

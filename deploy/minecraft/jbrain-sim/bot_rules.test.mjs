@@ -863,7 +863,14 @@ test("the wall stands two over the ground outside it, fills a dip, and leaves a 
   const boxed = (l) => (Math.max(Math.abs(l.x), Math.abs(l.z)) === 2 && l.y >= 64 && l.y <= 66 && (l.x === 0 || l.z === 0) ? "minecraft:oak_log" : idAt(l));
   assert.match(r.wallPlan([0, 64, 0], boxed).refuse, /no side/);
   assert.match(refuse("3,64,2", "minecraft:chest"), /its chest/);
-  assert.equal(r.wallPlan([0, 64, 0], (l) => (`${l.x},${l.y},${l.z}` === "4,66,2" ? "minecraft:stone" : idAt(l))).lasting, true);
+  // A bank outside (ground three up) is refused; a leaf or a ledge over air is no ground,
+  // and the gap under one is filled.
+  assert.equal(r.wallPlan([0, 64, 0], (l) => (l.x === 4 && l.z === 2 && l.y <= 66 ? "minecraft:stone" : idAt(l))).lasting, true);
+  const leaf = r.wallPlan([0, 64, 0], (l) => (`${l.x},${l.y},${l.z}` === "3,66,1" ? "minecraft:oak_leaves" : idAt(l)));
+  assert.deepEqual(leaf.fill.filter((f) => f.at.x === 3 && f.at.z === 1).map((f) => f.at.y), [64, 65]);
+  // A gate low in a dip would be a step in: the next side has it.
+  const dip = r.wallPlan([0, 64, 0], (l) => (`${l.x},${l.y},${l.z}` === "0,63,3" ? "minecraft:air" : idAt(l)));
+  assert.deepEqual(dip.gate[0], { x: 0, y: 64, z: -3 });
   // A wall built keeps its gate, shut or not.
   const shut = (l) => (l.x === 0 && l.z === 3 && l.y >= 64 && l.y <= 65 ? "minecraft:cobblestone" : idAt(l));
   assert.deepEqual(r.wallPlan([0, 64, 0], shut, plan.gate).gate, plan.gate);

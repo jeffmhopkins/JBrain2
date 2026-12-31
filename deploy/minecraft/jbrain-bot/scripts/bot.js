@@ -1580,6 +1580,10 @@ const placeTask = (q, b) => {
       // bot that died 200 blocks from home walked back at night and died twice more.
       let spawn;
       if (R.isBed(placed)) {
+        // A bed it placed is the home a run takes: the last run's is forgotten, which is
+        // how a home moves on purpose (a fresh run keeps it otherwise).
+        const st = loadRoutine();
+        if (st.home) world.setDynamicProperty(ROUTINE, JSON.stringify({ ...st, home: null }));
         try {
           const at = b.location;
           b.setSpawnPoint({ x: Math.floor(at.x), y: Math.floor(at.y), z: Math.floor(at.z), dimension: b.dimension });
