@@ -1793,6 +1793,48 @@ test("killed down a mine, recover goes back in by the mine's own way and keeps i
   assert.equal(final("out").outcome, "out", JSON.stringify(final("out")));
 });
 
+// §B2b: the home's wall, after trial 10.
+test("home_wall rings the bed with cobblestone round its inside, then shuts and opens the gate", () => {
+  const bot = spawn();
+  sim.overworld.solidGround = true;
+  bot.straight = true;
+  sim.overworld.setBlockAt({ x: 0, y: 64, z: 0 }, "minecraft:bed");
+  world.setDynamicProperty("jb:bot:placed", JSON.stringify([[0, 64, 0, "minecraft:overworld", "bed"]]));
+  bot.inventory.setItem(5, new ItemStack("minecraft:cobblestone", 10));
+  protectNone();
+  send({ op: "home_wall", id: "w0" });
+  assert.deepEqual([final("w0").status, final("w0").need, final("w0").have], ["failed", 46, 10]);
+  bot.inventory.setItem(6, new ItemStack("minecraft:cobblestone", 64));
+  send({ op: "home_wall", id: "w" });
+  for (let i = 0; i < 200 && !final("w"); i++) loops(1);
+  assert.deepEqual([final("w").status, final("w").walled, final("w").blocks], ["done", true, 46], JSON.stringify(final("w")));
+  const id = (x, y, z) => sim.overworld.getBlock({ x, y, z }).typeId;
+  for (const [x, z] of [[-3, -3], [3, 0], [1, 3], [-1, 3], [0, -3]]) {
+    assert.deepEqual([id(x, 64, z), id(x, 65, z)], ["minecraft:cobblestone", "minecraft:cobblestone"], `${x}, ${z}`);
+  }
+  assert.deepEqual([id(0, 64, 3), id(0, 65, 3)], ["minecraft:air", "minecraft:air"]);
+  // It built from inside: never stood on the ring.
+  assert.ok(bot.moves.every((m) => Math.max(Math.abs(m.x - 0.5), Math.abs(m.z - 0.5)) < 3));
+  protectNone();
+  send({ op: "home_wall", id: "again" });
+  assert.deepEqual([final("again").status, final("again").walled], ["failed", true]);
+  protectNone();
+  send({ op: "home_wall", id: "c", gate: "close" });
+  for (let i = 0; i < 40 && !final("c"); i++) loops(1);
+  assert.equal(final("c").status, "done", JSON.stringify(final("c")));
+  assert.deepEqual([id(0, 64, 3), id(0, 65, 3)], ["minecraft:cobblestone", "minecraft:cobblestone"]);
+  protectNone();
+  send({ op: "home_wall", id: "o", gate: "open" });
+  for (let i = 0; i < 40 && !final("o"); i++) loops(1);
+  assert.equal(final("o").status, "done", JSON.stringify(final("o")));
+  assert.deepEqual([id(0, 64, 3), id(0, 65, 3)], ["minecraft:air", "minecraft:air"]);
+  // Only its own plain blocks are ever dug from the gate.
+  sim.overworld.setBlockAt({ x: 0, y: 64, z: 3 }, "minecraft:chest");
+  protectNone();
+  send({ op: "home_wall", id: "o2", gate: "open" });
+  assert.match(final("o2").why, /something other than its own block/);
+});
+
 // §B2b: a night out of bed in a covered hole.
 const holeUp = () => {
   const bot = spawn();

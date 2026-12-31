@@ -53,6 +53,7 @@ VERBS = (
     "leave_mine",
     "hole_up",
     "recover",
+    "home_wall",
     # Not a verb of the body's: the routine's next step, from the pack (routine.js).
     "plan",
 )
@@ -207,6 +208,7 @@ _ARGS: dict[str, frozenset[str]] = {
     "withdraw": frozenset({"item", "count"}),
     "mine_to": frozenset({"x", "y", "z"}),
     "plan": frozenset({"winding_down", "fresh", "blip", "refused"}),
+    "home_wall": frozenset({"gate"}),
 }
 
 
@@ -322,6 +324,12 @@ def check_verb(verb: Any, args: Any) -> dict[str, Any]:
             "item": _item(args.get("item"), "item"),
             "count": _count(args.get("count")),
         }
+    if verb == "home_wall":
+        if "gate" not in args:
+            return {}
+        if args["gate"] not in ("open", "close"):
+            raise ValueError("gate is open or close")
+        return {"gate": args["gate"]}
     if verb == "place":
         at = args.get("at", "ahead")
         return {
@@ -639,6 +647,13 @@ _FIELDS: dict[str, Callable[[Any], Any]] = {
     "drops": _int,
     "recovered": _int,
     "lying": _int,
+    # A home_wall's: the wall stands, the blocks it takes and has, and the gate it worked.
+    "walled": _flag,
+    "need": _int,
+    "have": _int,
+    "blocks": _int,
+    "of": _int,
+    "gate": lambda v: v if v in ("open", "close") else None,
     # A plan's answer: the routine's next step, and its progress.
     "step": lambda v: _step(v),
     "tally": _tally,

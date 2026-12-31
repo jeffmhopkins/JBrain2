@@ -7,6 +7,7 @@
 export const VERBS = new Set([
   "go_to", "collect", "craft", "place", "say", "eat", "respawn", "smelt", "attack", "follow",
   "strip_mine", "sleep", "deposit", "withdraw", "shear", "mine_to", "leave_mine", "hole_up", "recover",
+  "home_wall",
 ]);
 export const OPS = new Set(["spawn", "despawn", "observe", "stop", "protect", "look", "plan", ...VERBS]);
 export const BOT_NAME = "JB-Bot";
@@ -256,6 +257,10 @@ export const parseBot = (message) => {
     out.fresh = raw.fresh === true;
     out.refused = raw.refused === true;
     if (typeof raw.blip === "string") out.blip = raw.blip.replace(/[\u0000-\u001f\u007f§]/g, " ").slice(0, 160);
+  }
+  if (raw.op === "home_wall" && raw.gate !== undefined) {
+    if (!["open", "close"].includes(raw.gate)) throw new Error("gate is open or close");
+    out.gate = raw.gate;
   }
   if (raw.op === "smelt") Object.assign(out, { item: itemId(raw.item, "item"), count: count(raw.count) });
   if (raw.op === "attack") out.mob = itemId(raw.mob, "mob");
@@ -853,6 +858,88 @@ export const holePlan = (start, idAt) => {
     };
   }
   return { refuse: "no side to dig a way out of a hole to" };
+};
+
+// The home's wall (§B2b, after trial 10, 2026-12-31: three zombies at once at the bed by a
+// rainy day killed it in minutes). A ring of plain blocks WALL_RADIUS out from the bed,
+// two high over the bed's floor, with a gate on its south side that the bot closes behind
+// it at dusk and opens in the morning.
+export const WALL_RADIUS = 3;
+export const WALL_BLOCK_TICKS = 40;
+export const WALL_STAND_REACH = 2.5;
+// A block a mob can't walk through, or a full one of the bot's own home: one standing in
+// the ring is part of the wall. Anything else (a flower, a slab, a fence) is no wall and
+// no place for one.
+const WALL_SOLID = /(stone|cobble|deepslate|dirt|grass_block|podzol|mycelium|mud|clay|sand|gravel|_log$|_wood$|planks|leaves|tuff|granite|diorite|andesite|bricks?$|_ore$|terracotta|concrete|chest|furnace|crafting_table|bookshelf|glass$|calcite|basalt|blackstone|obsidian)/;
+const NOT_WALL = /slab|stairs|_wall$|fence|door|button|pressure|sign|carpet|torch|rail|banner|pane|bed$|pointed/;
+const wallSolid = (id) => WALL_SOLID.test(bare(id)) && !NOT_WALL.test(bare(id));
+
+/** The wall for the bed at `bed` ([x, y, z], the block the bed stands in), from what
+ * `idAt(loc)` reads: `fill`, the spots to place, each column bottom up (a one-block dip
+ * under the ring filled first); `gate`, the two spots left open; `stands`, the inside
+ * spots the bot can stand on, and for each fill spot the one it builds it from. A third
+ * block where the ring's ground is a block higher, so it is two high from outside too.
+ * { fill: [{ at, from }], gate: [loc, loc], gateIn, gateOut } or { refuse }. */
+export const wallPlan = (bed, idAt) => {
+  const [bx, by, bz] = bed;
+  const r = WALL_RADIUS;
+  const open = (l) => isOpen(idAt(l));
+  const wet = (l) => WATER.test(bare(idAt(l))) || isHazard(idAt(l));
+  const loc = (x, y, z) => ({ x, y, z });
+  const stands = [];
+  for (let dx = 1 - r; dx < r; dx++) {
+    for (let dz = 1 - r; dz < r; dz++) {
+      const x = bx + dx;
+      const z = bz + dz;
+      if (open(loc(x, by, z)) && open(loc(x, by + 1, z)) && !passable(idAt(loc(x, by - 1, z)))) stands.push(loc(x, by, z));
+    }
+  }
+  if (!stands.length) return { refuse: "no room inside the wall to build it from" };
+  const fill = [];
+  const gate = [];
+  for (let dx = -r; dx <= r; dx++) {
+    for (let dz = -r; dz <= r; dz++) {
+      if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+      const x = bx + dx;
+      const z = bz + dz;
+      const isGate = dx === 0 && dz === r;
+      const col = [];
+      for (const y of [by - 1, by, by + 1, by + 2]) {
+        const l = loc(x, y, z);
+        if (wet(l)) return { refuse: `water or lava at ${x}, ${y}, ${z} where the wall goes` };
+        const id = idAt(l);
+        if (!open(l) && !wallSolid(id) && y >= by) return { refuse: `a ${bare(id) || "block"} at ${x}, ${y}, ${z} where the wall goes` };
+      }
+      const under = loc(x, by - 1, z);
+      if (open(under)) {
+        if (passable(idAt(loc(x, by - 2, z)))) return { refuse: `the ground drops away at ${x}, ${z}: the wall wants flatter ground` };
+        col.push(under);
+      }
+      const raised = !open(loc(x, by, z));
+      const tops = raised ? [by + 1, by + 2] : [by, by + 1];
+      if (raised && !open(loc(x, by + 1, z))) {
+        if (isGate) return { refuse: "the gate's side is a bank: the wall wants flatter ground" };
+        continue;
+      }
+      for (const y of tops) {
+        const l = loc(x, y, z);
+        if (!open(l)) continue;
+        if (isGate) gate.push(l);
+        else col.push(l);
+      }
+      for (const at of col) {
+        const from = [...stands].sort((a, b) => Math.hypot(a.x - at.x, a.z - at.z) - Math.hypot(b.x - at.x, b.z - at.z))[0];
+        if (Math.hypot(from.x - at.x, from.z - at.z) > WALL_STAND_REACH) return { refuse: `no room inside the wall to build ${x}, ${z} from` };
+        fill.push({ at, from });
+      }
+    }
+  }
+  const gateIn = loc(bx, by, bz + r - 1);
+  if (!stands.some((s) => s.x === gateIn.x && s.z === gateIn.z)) return { refuse: "the spot inside the gate is taken: the bot closes it from there" };
+  // Round the ring, each column bottom up: the bot walks along the inside as it builds.
+  const turn = (l) => Math.atan2(l.at.z - bz, l.at.x - bx);
+  fill.sort((a, b) => turn(a) - turn(b) || a.at.y - b.at.y);
+  return { fill, gate, gateIn, gateOut: loc(bx, by, bz + r + 1) };
 };
 
 /** The way back: every spot stood at, newest first, ending where the mine began, with

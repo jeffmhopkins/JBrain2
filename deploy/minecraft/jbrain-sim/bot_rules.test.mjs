@@ -826,6 +826,35 @@ test("home is the last bed placed in the dimension, with its chests in reach", (
   assert.deepEqual(r.homeOf(stations, o), { bed: [5, 64, 5], chests: 2, chest: [9, 65, 9], table: [13, 64, 5], furnace: [5, 64, 13] });
 });
 
+test("the wall rings the bed two high, fills a dip, adds a block on raised ground, and leaves a gate", () => {
+  const blocks = new Map([
+    ["3,63,0", "minecraft:air"],
+    ["-3,64,1", "minecraft:grass_block"],
+    ["3,64,-3", "minecraft:cobblestone"],
+    ["3,65,-3", "minecraft:cobblestone"],
+  ]);
+  const idAt = (l) => blocks.get(`${l.x},${l.y},${l.z}`) ?? (l.y < 64 ? "minecraft:grass_block" : "minecraft:air");
+  const plan = r.wallPlan([0, 64, 0], idAt);
+  const at = (x, z) => plan.fill.filter((f) => f.at.x === x && f.at.z === z).map((f) => f.at.y);
+  assert.deepEqual(at(3, 0), [63, 64, 65]);
+  assert.deepEqual(at(-3, 1), [65, 66]);
+  assert.deepEqual(at(3, -3), []);
+  assert.deepEqual(at(0, 3), []);
+  assert.deepEqual(plan.gate, [{ x: 0, y: 64, z: 3 }, { x: 0, y: 65, z: 3 }]);
+  assert.deepEqual(plan.gateIn, { x: 0, y: 64, z: 2 });
+  for (const f of plan.fill) assert.ok(Math.max(Math.abs(f.from.x), Math.abs(f.from.z)) <= 2 && Math.hypot(f.from.x - f.at.x, f.from.z - f.at.z) <= r.WALL_STAND_REACH);
+  // Refused: a drop, water, a flower or a bank at the gate.
+  const refuse = (k, v) => r.wallPlan([0, 64, 0], (l) => (`${l.x},${l.y},${l.z}` === k ? v : idAt(l))).refuse;
+  blocks.set("3,62,0", "minecraft:air");
+  assert.match(r.wallPlan([0, 64, 0], idAt).refuse, /drops away/);
+  blocks.delete("3,62,0");
+  assert.match(refuse("-3,64,2", "minecraft:water"), /water/);
+  assert.match(refuse("2,64,-3", "minecraft:poppy"), /poppy/);
+  assert.match(refuse("0,64,3", "minecraft:dirt") ?? "", /^$/);
+  assert.equal(r.parseBot(JSON.stringify({ op: "home_wall", id: "w", gate: "close" })).gate, "close");
+  assert.throws(() => r.parseBot(JSON.stringify({ op: "home_wall", id: "w", gate: "ajar" })), /gate is open or close/);
+});
+
 test("armor: the best carried piece for each slot that beats the one worn", () => {
   assert.deepEqual(r.armorOf("minecraft:iron_chestplate"), { slot: "Chest", tier: 4 });
   assert.equal(r.armorOf("turtle_helmet"), null);
