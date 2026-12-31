@@ -1824,21 +1824,42 @@ test("home_wall rings the bed with cobblestone round its inside, then shuts and 
   assert.equal(final("c").status, "done", JSON.stringify(final("c")));
   send({ op: "observe", id: "obs" });
   assert.equal(final("obs").obs.home.wall, "shut");
-  // A bed moved while shut in: the old gate is still the one to open.
-  sim.overworld.setBlockAt({ x: 1, y: 64, z: 0 }, "minecraft:bed");
-  world.setDynamicProperty("jb:bot:placed", JSON.stringify([[1, 64, 0, "minecraft:overworld", "bed"]]));
+  // A bed moved while shut in: the old gate is still the one to open, from inside the old ring.
+  sim.overworld.setBlockAt({ x: 5, y: 64, z: 0 }, "minecraft:bed");
+  world.setDynamicProperty("jb:bot:placed", JSON.stringify([[5, 64, 0, "minecraft:overworld", "bed"]]));
   send({ op: "observe", id: "obs2" });
   assert.equal(final("obs2").obs.home.wall, "shut");
   protectNone();
   send({ op: "home_wall", id: "o0", gate: "open" });
   for (let i = 0; i < 40 && !final("o0"); i++) loops(1);
   assert.equal(final("o0").status, "done", JSON.stringify(final("o0")));
-  sim.overworld.setBlockAt({ x: 1, y: 64, z: 0 }, "minecraft:air");
+  assert.ok(bot.location.z < 3, "opened from inside");
+  sim.overworld.setBlockAt({ x: 5, y: 64, z: 0 }, "minecraft:air");
   world.setDynamicProperty("jb:bot:placed", JSON.stringify([[0, 64, 0, "minecraft:overworld", "bed"]]));
   protectNone();
   send({ op: "home_wall", id: "c1", gate: "close" });
   for (let i = 0; i < 40 && !final("c1"); i++) loops(1);
   assert.equal(final("c1").status, "done", JSON.stringify(final("c1")));
+  protectNone();
+  send({ op: "home_wall", id: "o1", gate: "open" });
+  for (let i = 0; i < 40 && !final("o1"); i++) loops(1);
+  // A close cut after its first block: that stub is its own, and the gate reads shut.
+  bot.placesNothingAt = new Set(["0,65,3"]);
+  protectNone();
+  send({ op: "home_wall", id: "c3", gate: "close" });
+  for (let i = 0; i < 40 && !final("c3"); i++) loops(1);
+  assert.equal(final("c3").status, "failed");
+  bot.placesNothingAt = undefined;
+  send({ op: "observe", id: "obs3" });
+  assert.equal(final("obs3").obs.home.wall, "shut");
+  protectNone();
+  send({ op: "home_wall", id: "o3", gate: "open" });
+  for (let i = 0; i < 40 && !final("o3"); i++) loops(1);
+  assert.equal(final("o3").status, "done", JSON.stringify(final("o3")));
+  assert.equal(id(0, 64, 3), "minecraft:air");
+  protectNone();
+  send({ op: "home_wall", id: "c4", gate: "close" });
+  for (let i = 0; i < 40 && !final("c4"); i++) loops(1);
   assert.deepEqual([id(0, 64, 3), id(0, 65, 3)], ["minecraft:cobblestone", "minecraft:cobblestone"]);
   protectNone();
   send({ op: "home_wall", id: "o", gate: "open" });

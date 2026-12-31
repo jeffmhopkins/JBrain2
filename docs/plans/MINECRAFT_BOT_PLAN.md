@@ -1180,9 +1180,9 @@ sleep in a bed at all.
     gate on the south side. The pack builds it from inside the ring, walking round, and
     refuses it for ground that drops away or banks up, water or lava, its own chest,
     furnace, table or bed in the ring, or anything there that isn't a full block (a
-    flower, a fence). Its record (`jb:bot:wall`) names the gate and whether the bot shut
-    it; only blocks it put there are ever dug, never by a protected point, and nothing
-    else it places goes in the gateway. The observation's `home.wall` (open or shut) is
+    flower, a fence). Its record (`jb:bot:wall`) names the gate and each gate block the bot
+    put in, written as it goes in; only those are ever dug, and nothing else it places
+    goes in the gateway. The observation's `home.wall` (open or shut) is
     the routine's word on the wall, as the routine's own state starts again each run.
     Each morning at home, before the armor, the routine sends it once, a repair once it
     stands; short of blocks, it asks the chest for cobblestone once, and a refusal of the

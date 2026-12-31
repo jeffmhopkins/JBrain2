@@ -1016,8 +1016,8 @@ const holeUpTask = (b, tick) => {
 // ---- the home's wall (§B2b, bot_rules wallPlan) ---------------------------------------
 
 // Where the wall it built stands, and its gate: { bed, dim, gate: [loc, loc], gateIn,
-// gateOut, shut }. `shut`: the bot closed the gate itself, so the plain blocks in it are
-// its own; only those are ever dug, a player's filling never.
+// gateOut, mine }. `mine`: the gate spots ("x,y,z") the bot filled itself, each written
+// as it goes in; only those are ever dug, a player's filling never. Any there: shut.
 const BOT_WALL = "jb:bot:wall";
 
 const wallRecord = () => {
@@ -1040,11 +1040,14 @@ const wallOf = (b, bed) => {
   return rec && bed && rec.dim === b.dimension.id && rec.bed.join() === bed.join() ? rec : undefined;
 };
 
+const spotKey = (l) => `${l.x},${l.y},${l.z}`;
+const shutBy = (rec) => Array.isArray(rec?.mine) && rec.mine.length > 0;
+
 /** A wall it shut around an older bed near this one (a bed moved or put back): its gate
  * is still to open, or the bot stays shut in behind it. */
 const shutNear = (b, bed) => {
   const rec = wallRecord();
-  if (!rec?.shut || !bed || rec.dim !== b.dimension.id) return undefined;
+  if (!shutBy(rec) || !bed || rec.dim !== b.dimension.id) return undefined;
   return Math.max(Math.abs(rec.bed[0] - bed[0]), Math.abs(rec.bed[2] - bed[2])) <= R.WALL_RADIUS * 4 ? rec : undefined;
 };
 
@@ -1052,7 +1055,7 @@ const shutNear = (b, bed) => {
 const gateState = (b, bed) => {
   const rec = wallOf(b, bed) ?? shutNear(b, bed);
   if (!rec) return undefined;
-  return rec.shut ? "shut" : "open";
+  return shutBy(rec) ? "shut" : "open";
 };
 const plainCount = (b) => slots(b).filter((it) => R.FILL.has(it.typeId.replace(/^minecraft:/, ""))).reduce((n, it) => n + it.amount, 0);
 
@@ -1068,44 +1071,46 @@ const homeWallTask = (q, b, tick) => {
   if (!home) return { fail: "no bed of its own to wall in" };
   const idAt = (l) => b.dimension.getBlock(l)?.typeId;
   const bed = home.bed;
-  if (R.dist(b.location, { x: bed[0] + 0.5, y: bed[1], z: bed[2] + 0.5 }) > R.WALL_RADIUS + 4) {
+  let rec = wallOf(b, bed);
+  if (!rec && q.gate === "open") rec = shutNear(b, bed);
+  // The wall's own bed, for a gate shut round an older one.
+  const base = rec?.bed ?? bed;
+  if (R.dist(b.location, { x: base[0] + 0.5, y: base[1], z: base[2] + 0.5 }) > R.WALL_RADIUS + 4) {
     return { fail: "too far from its bed to work on the wall" };
   }
-  let rec = wallOf(b, bed);
-  const save = (w) => world.setDynamicProperty(BOT_WALL, JSON.stringify(w));
+  const save = (w) => {
+    rec = w;
+    world.setDynamicProperty(BOT_WALL, JSON.stringify(w));
+  };
   const same = (a, c) => a.x === c.x && a.y === c.y && a.z === c.z;
   let todo;
   let gateOpen = false;
   let from;
   if (q.gate) {
-    if (!rec && q.gate === "open" && shutNear(b, bed)) rec = shutNear(b, bed);
     if (!rec) return { fail: "no wall of its own around this bed" };
-    const filled = rec.gate.filter((l) => !R.isOpen(idAt(l)));
+    // What it filled and is still filled: a spot dug or blown open since is no longer its.
+    const mine = (rec.mine ?? []).filter((k) => {
+      const [x, y, z] = k.split(",").map(Number);
+      return !R.passable(idAt({ x, y, z }));
+    });
+    const theirs = rec.gate.filter((l) => !R.isOpen(idAt(l)) && !mine.includes(spotKey(l)));
+    if (mine.length !== (rec.mine ?? []).length) save({ ...rec, mine });
+    if (theirs.length) return { fail: "something it didn't put there fills the gate" };
     if (q.gate === "open") {
       gateOpen = true;
-      todo = rec.gate.filter((l) => !R.passable(idAt(l)));
-      if (!todo.length) {
-        save({ ...rec, shut: false });
-        return { fail: "nothing to open: the gate is open" };
-      }
-      // Its own blocks only: a player who filled the gate keeps theirs. No protected point
-      // check, as for its other digs: these are the bot's own (shut by it, still plain),
-      // and a player's bed set near overnight would otherwise keep it shut in.
-      if (!rec.shut) return { fail: "something it didn't put there fills the gate" };
-      for (const l of todo) {
-        if (!R.FILL.has(String(idAt(l)).replace(/^minecraft:/, ""))) return { fail: "something it didn't put there fills the gate" };
-      }
-      // From whichever side the bot is on.
-      const inside = Math.max(Math.abs(b.location.x - bed[0] - 0.5), Math.abs(b.location.z - bed[2] - 0.5)) < R.WALL_RADIUS;
+      // Only the spots it filled, and still plain blocks. No protected point check: they
+      // are the bot's own, each on the record as it went in, and a player's bed set near
+      // overnight would otherwise keep it shut in.
+      todo = rec.gate.filter((l) => mine.includes(spotKey(l)) && R.FILL.has(String(idAt(l)).replace(/^minecraft:/, "")));
+      if (todo.length < mine.length) return { fail: "something it didn't put there fills the gate" };
+      if (!todo.length) return { fail: "nothing to open: the gate is open" };
+      // From whichever side the bot is on, of the wall's own bed.
+      const inside = Math.max(Math.abs(b.location.x - base[0] - 0.5), Math.abs(b.location.z - base[2] - 0.5)) < R.WALL_RADIUS;
       from = inside ? rec.gateIn : rec.gateOut;
     } else {
-      if (filled.length && !rec.shut) return { fail: "something it didn't put there fills the gate" };
       todo = rec.gate.filter((l) => R.isOpen(idAt(l)));
       if (!todo.length) return { fail: "nothing to close: the gate is shut" };
       from = rec.gateIn;
-      // Shut from the first block: a close cut after it leaves its own stub, which the
-      // morning's open digs and the next close finishes.
-      save({ ...rec, shut: true });
     }
     todo = todo.map((at) => ({ at, from }));
   } else {
@@ -1116,7 +1121,7 @@ const homeWallTask = (q, b, tick) => {
     const have = plainCount(b);
     if (todo.length && have < todo.length) return { fail: `needs ${todo.length} cobblestone or other plain blocks (has ${have})`, extra: { need: todo.length, have } };
     // Its record before the first block: a cut build is still its wall to carry on.
-    save({ bed, dim: b.dimension.id, gate: plan.gate, gateIn: plan.gateIn, gateOut: plan.gateOut, shut: Boolean(rec?.shut) });
+    save({ bed, dim: b.dimension.id, gate: plan.gate, gateIn: plan.gateIn, gateOut: plan.gateOut, mine: rec?.mine ?? [] });
     if (!todo.length) return { fail: "nothing to build: the wall stands", extra: { walled: true } };
   }
   if (!gateOpen) {
@@ -1142,10 +1147,7 @@ const homeWallTask = (q, b, tick) => {
       const job = todo[i];
       if (!job) {
         b.stopMoving();
-        if (q.gate) {
-          save({ ...rec, shut: q.gate === "close" });
-          return ["done", { gate: q.gate, ...fields() }];
-        }
+        if (q.gate) return ["done", { gate: q.gate, ...fields() }];
         return ["done", { walled: true, ...fields() }];
       }
       if (phase === "walk") {
@@ -1165,6 +1167,12 @@ const homeWallTask = (q, b, tick) => {
       const id = idAt(job.at);
       const done = gateOpen ? R.passable(id) : !R.isOpen(id);
       if (done) {
+        // The record follows each gate block as it goes in or comes out.
+        if (q.gate) {
+          const k = spotKey(job.at);
+          const rest = (rec.mine ?? []).filter((m) => m !== k);
+          save({ ...rec, mine: gateOpen ? rest : [...rest, k] });
+        }
         if (gateOpen) tookBlock(b, job.at, tick);
         i += 1;
         const next = todo[i];
