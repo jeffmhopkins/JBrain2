@@ -966,10 +966,18 @@ const holeUpTask = (b, tick) => {
   let cur = null;
   let since = tick;
   let moveAt = tick;
+  let redigs = 0;
   // Digs the next solid block of `list`: true once they're all open, a why if one won't go.
   const dig = (b, list, tick) => {
     if (cur) {
       if (!R.passable(idAt(cur))) {
+        // Sand fallen back in where it was just broken: broken again, as a mine does.
+        if (R.falls(idAt(cur)) && tick - since >= R.REDIG_TICKS && redigs < R.REDIGS_MAX) {
+          redigs += 1;
+          b.breakBlock(cur);
+          since = tick;
+          return false;
+        }
         if (tick - since < R.BREAK_MAX_TICKS) return false;
         return "a block wouldn't break";
       }

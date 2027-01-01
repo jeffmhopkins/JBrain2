@@ -680,7 +680,7 @@ const STRIP_DIRS = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] 
 // What a hole digs besides: a desert's or snowfield's ground. Trial 45 (2027-01-01) was
 // refused every hole on sand and died for want of one; a shaft's sand walls stand, and the
 // stair's falling sand is dug again as it comes down. Never ice, which leaves water.
-export const HOLE_SOFT = new Set(["sand", "red_sand", "sandstone", "red_sandstone", "snow_block", "snow", "mud", "moss_block", "mycelium", "rooted_dirt", "packed_mud"]);
+export const HOLE_SOFT = new Set(["sand", "red_sand", "sandstone", "red_sandstone", "snow", "mud", "moss_block", "mycelium", "rooted_dirt", "packed_mud"]);
 
 export const mineRefusal = (id, around, also = null) => {
   if (around.some((n) => isHazard(n))) return "lava or fire is next to the next block";
