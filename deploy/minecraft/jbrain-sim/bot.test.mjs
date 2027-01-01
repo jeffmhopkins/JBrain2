@@ -1055,7 +1055,7 @@ test("a new world's spawn at the build limit: spawned and respawned on the groun
     send({ op: "respawn", id: "r3" });
     sim.advance(3);
     assert.equal(bot.location.y, 64);
-    sim.advance(9);
+    sim.advance(2 * R.SET_DOWN_GAP);
     sim.overworld.getTopmostBlock = real;
     assert.deepEqual(bot.location, { x: 0.5, y: 71, z: 0.5 });
     for (let y = 64; y <= 70; y++) sim.overworld.setBlockAt({ x: 0, y, z: 0 }, undefined);

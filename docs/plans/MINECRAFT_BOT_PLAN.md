@@ -1367,6 +1367,10 @@ sleep in a bed at all.
     the set-down two ticks on still read no top. Now the set-down looks again, up to
     `SET_DOWN_TRIES` times, until the column reads. A body set in solid ground under the
     top goes up onto it.
+  - Trial 41 (slot5, seed 1630668266) still suffocated on its first spawn, in solid
+    stone at y 64 to 72. Ten looks two ticks apart weren't long enough for the column to
+    read. The looks now go on `SET_DOWN_GAP` ticks apart for about ten seconds, as long
+    as a buried body lasts at full health.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the
