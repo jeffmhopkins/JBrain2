@@ -379,7 +379,9 @@ local_engine_rebuild() {
   local_engine_say "building $LOCAL_ENGINE_SERVICE with no engine running (bounded)"
   _le_images=0
   _le_build_images || _le_images=$?
-  [ "$_le_images" -eq 0 ] || _le_brc=1
+  # A next build that failed alone leaves the current engine serving, and says so above: the
+  # refresh itself succeeded, as the update counts it.
+  [ "$_le_images" -ne 1 ] || _le_brc=1
   [ "$_le_images" -ne 1 ] \
     || local_engine_say "WARNING: $LOCAL_ENGINE_SERVICE did not build — keeping its previous image"
   if [ ! -e "$LOCAL_ENGINE_NEXT_MARKER" ] \

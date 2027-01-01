@@ -963,7 +963,10 @@ pin (`flake.lock` unchanged), so most of the second engine's closure is shared.
 It is built the way G8's was (PR 3048's image, switch and marker file, brought back): the image
 holds `gufo` at `PIN` and `gufo-next` at `deploy/patches/gufo-next/PIN`, and
 `POST /api/debug/llm/engine` `{"engine": "gufo", "build": "next"}` switches through the usual
-drain, load, smoke and rollback (`../runbooks/DEBUG_ACCESS.md`).
+drain, load, smoke and rollback (`../runbooks/DEBUG_ACCESS.md`). While the image holds both, an
+update that rebuilds the engine compiles two, each under its own time limit, so it runs longer with
+the model down. The next build's disk tier (`prompt-next/<id>`) follows the roster while it is
+built and is swept once the image holds no next build.
 
 **Box comparison** (debug console only), both builds on the served model and settings:
 1. Ops → Update; the log shows the next Gufo building beside the current one, and

@@ -46,21 +46,29 @@ retire_kvslots() {
 # Remove every folder of Gufo's prompt cache whose model is not in the kept roster `$ids`. Gufo
 # keeps one disk-tier folder per served model in its cache volume (`<volume>/prompt/<id>`, up to
 # 32 GiB each), and nothing else reads or removes one whose model is gone, whether this run
-# removed it or an earlier one did. Every folder goes through the weights prune script and its
-# guards, the keep set among them, in a throwaway container that mounts only that volume and the
-# script. Skipped when the volume does not exist, so it never creates one. Runs on the no-change
-# sync too, where `$ids` is the served roster. Best-effort: a cache only saves a re-prime.
+# removed it or an earlier one did. The next build (GUFO_ENGINE_PLAN G8, G9) keeps its own in
+# `<volume>/prompt-next/<id>`: those follow the same roster while the image holds that build
+# (deploy/local-engine.sh writes local-models/gufo-next.txt), and all go once it does not, so a
+# comparison that ends leaves no cache behind. Every folder goes through the weights prune
+# script and its guards, the keep set among them, in a throwaway container that mounts only that
+# volume and the script. Skipped when the volume does not exist, so it never creates one. Runs on
+# the no-change sync too, where `$ids` is the served roster. Best-effort: a cache only saves a
+# re-prime.
 retire_prompt_caches() {
   _vol="${COMPOSE_PROJECT_NAME:-jbrain}_gufo_cache"
   docker volume inspect "$_vol" >/dev/null 2>&1 || return 0
+  _next_keep=""
+  [ -f "$PWD/local-models/gufo-next.txt" ] && _next_keep="$ids"
   # shellcheck disable=SC2016  # the folder list is built inside the container.
-  docker run --rm --network none -e KEEP="$ids" -e PRUNE_WHAT="prompt cache" \
+  docker run --rm --network none -e KEEP="$ids" -e KEEP_NEXT="$_next_keep" \
+    -e PRUNE_WHAT="prompt cache" \
     -v "$_vol:/cache" \
     -v "$PWD/src/deploy/prune-local-weights.sh:/prune.sh:ro" \
     alpine sh -c "$PROMPT_CACHE_PRUNE" || true
 }
-# The container's command: each folder's own name, never a word-split listing.
-PROMPT_CACHE_PRUNE='set --; for d in /cache/prompt/*/; do [ -d "$d" ] && set -- "$@" "$(basename "$d")"; done; sh /prune.sh /cache/prompt "$@"'
+# The container's command: each folder's own name, never a word-split listing; the next build's
+# folders against their own keep set.
+PROMPT_CACHE_PRUNE='prune() { _dir="$1"; set --; for d in "$_dir"/*/; do [ -d "$d" ] && set -- "$@" "$(basename "$d")"; done; sh /prune.sh "$_dir" "$@"; }; prune /cache/prompt; KEEP="${KEEP_NEXT:-}"; prune /cache/prompt-next'
 
 # The ids of list $1 that are not in list $2, one per line (both whitespace-separated).
 drop_ids() {

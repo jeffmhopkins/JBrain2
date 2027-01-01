@@ -531,6 +531,9 @@ def test_sync_prunes_stale_prompt_caches_through_the_guarded_script() -> None:
     fn = _prompt_cache_fn()
     assert 'docker volume inspect "$_vol"' in fn and "|| return 0" in fn
     assert "--network none" in fn and '-e KEEP="$ids"' in fn
+    # The next build's caches follow the roster only while the image holds that build.
+    assert '-e KEEP_NEXT="$_next_keep"' in fn
+    assert '[ -f "$PWD/local-models/gufo-next.txt" ] && _next_keep="$ids"' in fn
     assert '-v "$_vol:/cache"' in fn
     assert "prune-local-weights.sh:/prune.sh:ro" in fn
     assert fn.count(" -v ") == 2, "only the cache volume and the script are mounted"
@@ -548,7 +551,7 @@ def test_the_prompt_cache_sweep_runs_on_the_no_change_sync_too() -> None:
 
 
 def _run_prompt_cache_prune(
-    prompt: Path, keep: str
+    prompt: Path, keep: str, keep_next: str = ""
 ) -> subprocess.CompletedProcess[str]:
     text = _sync_text()
     line = next(x for x in text.splitlines() if x.startswith("PROMPT_CACHE_PRUNE="))
@@ -556,7 +559,12 @@ def _run_prompt_cache_prune(
     script = script.replace("/cache/prompt", str(prompt)).replace(
         "/prune.sh", str(DEPLOY / "prune-local-weights.sh")
     )
-    env = {"PATH": os.environ["PATH"], "KEEP": keep, "PRUNE_WHAT": "cache"}
+    env = {
+        "PATH": os.environ["PATH"],
+        "KEEP": keep,
+        "KEEP_NEXT": keep_next,
+        "PRUNE_WHAT": "cache",
+    }
     return subprocess.run(
         ["sh", "-c", script], env=env, capture_output=True, text=True, check=True
     )
@@ -579,6 +587,23 @@ def test_the_prompt_cache_prune_keeps_only_the_kept_models(tmp_path: Path) -> No
     assert "pruning cache: gone-model" in out.stdout
     assert "skip (a link to another folder): sneaky" in out.stdout
     _run_prompt_cache_prune(tmp_path / "absent", "kept-model")
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="no POSIX sh available")
+def test_the_next_builds_prompt_caches_go_once_it_is_not_built(tmp_path: Path) -> None:
+    # The next Gufo (GUFO_ENGINE_PLAN G8, G9) keeps its own disk tier beside the current
+    # one's. While the image holds it, its caches follow the roster; once it does not,
+    # the sync passes an empty keep set and every one goes, the current's untouched.
+    prompt = tmp_path / "prompt"
+    following = tmp_path / "prompt-next"
+    for root in (prompt, following):
+        for name in ("kept-model", "gone-model"):
+            (root / name).mkdir(parents=True)
+    _run_prompt_cache_prune(prompt, "kept-model", "kept-model")
+    assert [p.name for p in following.iterdir()] == ["kept-model"]
+    _run_prompt_cache_prune(prompt, "kept-model", "")
+    assert list(following.iterdir()) == []
+    assert [p.name for p in prompt.iterdir()] == ["kept-model"]
 
 
 @pytest.mark.skipif(shutil.which("sh") is None, reason="no POSIX sh available")
