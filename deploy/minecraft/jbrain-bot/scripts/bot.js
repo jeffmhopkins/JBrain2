@@ -1350,12 +1350,19 @@ const throughGate = (b, to, last) => {
   };
 };
 
-/** A sheep the shear may take, within SHEEP_SIGHT. */
+/** Whether a sheep stands clear of every protected point, inside the window they were sent
+ * for. The points as they are now: a new set may land while the bot walks. */
+const sheepFree = (b, e) => {
+  const l = { x: Math.floor(e.location.x), y: Math.floor(e.location.y), z: Math.floor(e.location.z), dim: b.dimension.id };
+  return protect.loaded && R.inWindow(protect.center, l) && !R.isProtected(l, protectedPoints(b));
+};
+
+/** A sheep the shear would take, within SHEEP_SIGHT: a penned one would end every leg. */
 const sheepInSight = (b) => {
   try {
     return b.dimension
       .getEntities({ type: "minecraft:sheep", location: b.location, maxDistance: R.SHEEP_SIGHT })
-      .some((e) => alive(e) && !R.shearRefusal(sheepFacts(e)));
+      .some((e) => alive(e) && !R.shearRefusal(sheepFacts(e)) && sheepFree(b, e));
   } catch {
     return false;
   }
@@ -2267,11 +2274,7 @@ const shearTask = (b, tick) => {
   } catch {
     found = [];
   }
-  const free = (e) => {
-    const l = { x: Math.floor(e.location.x), y: Math.floor(e.location.y), z: Math.floor(e.location.z), dim: b.dimension.id };
-    // The points as they are now: a new set may land while the bot walks.
-    return protect.loaded && R.inWindow(protect.center, l) && !R.isProtected(l, protectedPoints(b));
-  };
+  const free = (e) => sheepFree(b, e);
   const [sheep] = found
     .filter((e) => alive(e) && !R.shearRefusal(sheepFacts(e)) && free(e))
     .sort((a, c) => R.dist(b.location, a.location) - R.dist(b.location, c.location));
