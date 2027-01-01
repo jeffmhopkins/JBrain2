@@ -570,6 +570,33 @@ def test_speakable_text_dates(server: types.ModuleType) -> None:
     assert server._speakable_text("April 21, 2010") == "April twenty first, twenty ten"
 
 
+def test_speakable_text_short_month_dates(server: types.ModuleType) -> None:
+    # A model reply writes "Dec 31" as often as "December 31"; read as letters it is "deck thirty
+    # one". The short month reads as the full one, with or without its period.
+    assert server._speakable_text("out today, Dec 31, though") == (
+        "out today, December thirty first, though"
+    )
+    assert server._speakable_text("Sept. 5, 2026") == "September fifth, twenty twenty six"
+    assert server._speakable_text("Sep 9 and Jan 2nd") == "September ninth and January second"
+    assert server._speakable_text("Feb. 30 or Mar 3 2027") == (
+        "February thirtieth or March third, twenty twenty seven"
+    )
+    # Not before a day: left alone, and a lowercase word is never a month.
+    assert server._speakable_text("Dec shipped it") == "Dec shipped it"
+    assert server._speakable_text("a mar 3 time") == "a mar 3 time"
+
+
+def test_speakable_text_number_ranges_say_to(server: types.ModuleType) -> None:
+    # The dash in a range goes silent in both voices ("twenty five forty percent").
+    assert server._speakable_text("about 25–40% faster") == "about 25 to 40 percent faster"
+    assert server._speakable_text("25-40% and 25%–40%") == "25 to 40 percent and 25 to 40 percent"
+    assert server._speakable_text("3–5 days") == "3 to 5 days"
+    assert server._speakable_text("$12k–15k") == "12 thousand dollars to 15 thousand dollars"
+    # A closed-up hyphen with no unit is a date, a phone number or a score, not a range.
+    for text in ("2026-08-10", "555-123-4567", "won 3-4", "-5%"):
+        assert server._speakable_text(text) == text
+
+
 def test_speakable_text_year_reading_styles(server: types.ModuleType) -> None:
     # The year-reading conventions that differ by era.
     assert server._year_words(2026) == "twenty twenty six"

@@ -349,18 +349,19 @@ const ABBREVIATIONS = [
   [/\bHon\.\s*(?=[A-Z])/g, "Honorable "],
   [/\bPres\.\s*(?=[A-Z])/g, "President "],
   // Month and "No."/"Vol." abbreviations only before a number, where they can't end a sentence;
-  // the full month name then flows into the date rule ("Jan. 5" → "January fifth").
-  [/\bJan\.\s*(?=\d)/g, "January "],
-  [/\bFeb\.\s*(?=\d)/g, "February "],
-  [/\bMar\.\s*(?=\d)/g, "March "],
-  [/\bApr\.\s*(?=\d)/g, "April "],
-  [/\bJun\.\s*(?=\d)/g, "June "],
-  [/\bJul\.\s*(?=\d)/g, "July "],
-  [/\bAug\.\s*(?=\d)/g, "August "],
-  [/\bSept?\.\s*(?=\d)/g, "September "],
-  [/\bOct\.\s*(?=\d)/g, "October "],
-  [/\bNov\.\s*(?=\d)/g, "November "],
-  [/\bDec\.\s*(?=\d)/g, "December "],
+  // the full month name then flows into the date rule ("Jan. 5" → "January fifth"). A month also
+  // expands with no period ("Dec 31"), which a voice would otherwise read as "deck thirty one".
+  [/\bJan(?:\.\s*|\s+)(?=\d)/g, "January "],
+  [/\bFeb(?:\.\s*|\s+)(?=\d)/g, "February "],
+  [/\bMar(?:\.\s*|\s+)(?=\d)/g, "March "],
+  [/\bApr(?:\.\s*|\s+)(?=\d)/g, "April "],
+  [/\bJun(?:\.\s*|\s+)(?=\d)/g, "June "],
+  [/\bJul(?:\.\s*|\s+)(?=\d)/g, "July "],
+  [/\bAug(?:\.\s*|\s+)(?=\d)/g, "August "],
+  [/\bSept?(?:\.\s*|\s+)(?=\d)/g, "September "],
+  [/\bOct(?:\.\s*|\s+)(?=\d)/g, "October "],
+  [/\bNov(?:\.\s*|\s+)(?=\d)/g, "November "],
+  [/\bDec(?:\.\s*|\s+)(?=\d)/g, "December "],
   [/\bNo\.\s*(?=\d)/g, "number "],
   [/\bVol\.\s*(?=\d)/g, "volume "],
   // These end a sentence about as often as they don't ("Acme Inc. said" vs "…at Acme Inc."):
@@ -600,6 +601,25 @@ export function toUtterance(prose, engine = "kokoro") {
   // Token normalization.
   s = s.replace(URL_RE, (_m, host) => domainWords(host));
   s = s.replace(WWW_RE, (_m, host) => domainWords(host));
+  // A range with its unit on the end ("25–40%", "$5–10 million") reads "twenty five to forty
+  // percent": the unit passes below would take the far number alone and leave the dash to go
+  // silent ("twenty five forty percent"). An amount with cents reads
+  // each end through the currency pass instead.
+  s = s.replace(
+    /([$€£¥])\s?(\d[\d,]*(?:\.\d+)?)(?:bn|[kKmMbBtT])?\s?[-–]\s?\1?(\d[\d,]*(?:\.\d+)?)(?:\s+(trillion|billion|million|thousand)\b|(bn|[kKmMbBtT])\b)?(?!\d|\.\d)/gi,
+    (_m, sym, a, b, word, suffix) => {
+      if (/\.\d{2}$/.test(a) || /\.\d{2}$/.test(b)) return `${sym}${a} to ${sym}${b}`;
+      const magnitude = word ?? (suffix && MONEY_SUFFIX[suffix.toLowerCase()]);
+      const unit = { $: "dollars", "€": "euros", "£": "pounds", "¥": "yen" }[sym];
+      const said = `${numberToWords(a.replace(/,/g, ""))} to ${numberToWords(b.replace(/,/g, ""))}`;
+      return magnitude ? `${said} ${magnitude.toLowerCase()} ${unit}` : `${said} ${unit}`;
+    },
+  );
+  s = s.replace(
+    /\b(\d[\d,]*(?:\.\d+)?)\s?%?\s?[-–]\s?(\d[\d,]*(?:\.\d+)?)\s?%/g,
+    (_m, a, b) =>
+      `${numberToWords(a.replace(/,/g, ""))} to ${numberToWords(b.replace(/,/g, ""))} percent`,
+  );
   // Currency: $1,250.50 → "... dollars and fifty cents"; $16.8 billion → "sixteen point eight
   // billion dollars"; $5 million → "five million dollars"; $16.8 → "sixteen point eight dollars".
   // The unit trails the amount, so a magnitude word (million/billion/…) and a non-cents decimal read
