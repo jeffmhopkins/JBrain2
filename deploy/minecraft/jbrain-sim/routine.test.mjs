@@ -155,13 +155,19 @@ test("without a pickaxe it takes one from its chest or makes one", () => {
   r.learn(out, { status: "done", outcome: "arrived" }, st);
   const away = { ...woodless, pos: { x: woodless.pos.x - r.WOOD_ROAM, y: 64, z: woodless.pos.z } };
   assert.deepEqual(r.decide(away, st).args, { block: "oak_log", count: 2 });
+  // Late in the day, a leg whose walk back wouldn't fit before dusk isn't started.
+  st.wood_tried = [...r.WOODS];
+  assert.equal(r.decide({ ...woodless, time: { tick: 11000 - 2 * 2 * r.WOOD_ROAM * r.WALK_BLOCK_TICKS + 200 } }, st).verb, "stop");
+  st.wood_tried = [];
   st.wood_roams = r.PICK_WOOD_ROAMS;
   assert.equal(r.decide(woodless, st).verb, "collect");
   st.wood_tried = [...r.WOODS];
   assert.equal(r.decide(woodless, st).verb, "stop");
   // A night's sleep: tomorrow's legs.
+  const heading = st.wood_heading;
   r.learn(r.step("sleep"), { status: "done" }, st);
   assert.equal(st.wood_roams, 0);
+  assert.equal(st.wood_heading, (heading + 1) % 4);
   st.wood_tried = [...r.WOODS];
   st.armor_done = true;
   // With no cobblestone, a wooden one: three more planks for its head first.

@@ -267,6 +267,11 @@ export const pickaxeStep = (obs, inv, st) => {
   if (log) return step("craft", { item: `${log}_planks`, count: 4 }, tag);
   // No tree by home: out along a line to look, a few legs a day. Trial 54 (2027-01-01, a
   // new world) wore out its first pickaxe with every kind looked for by home, and stopped.
+  const look = WOODS.find((w) => !st.wood_tried.includes(w));
+  if (look) return step("collect", { block: `${look}_log`, count: 2 }, tag);
+  // Out only while the walk there and back fits before dusk, at a block a second.
+  const tick = int(obs.time?.tick ?? 0) || 0;
+  if (2 * ((st.wood_roams ?? 0) + 1) * WOOD_ROAM * WALK_BLOCK_TICKS > beforeDusk(tick)) return null;
   return woodLook(obs, st, tag, false, PICK_WOOD_ROAMS);
 };
 
@@ -635,6 +640,7 @@ export const WOOD_ROAMS = 16;
 export const WOOD_ROAM = 64;
 // With a home: out and back by dusk, from legs walked a day.
 export const PICK_WOOD_ROAMS = 4;
+export const WALK_BLOCK_TICKS = 20;
 // West, then a quarter round each time the way is shut: north, east, south.
 const WOOD_HEADINGS = [[-1, 0], [0, -1], [1, 0], [0, 1]];
 
@@ -1240,6 +1246,8 @@ export const learn = (s, answer, st) => {
     st.armor_asked = [];
     st.armor_placed = [];
     st.wood_tried = [];
+    // Yesterday's line walked: a new way tomorrow.
+    if (st.wood_roams) st.wood_heading = ((st.wood_heading ?? 0) + 1) % 4;
     st.wood_roams = 0;
     st.wood_placed = false;
     st.upgrade_tried = false;
@@ -1267,6 +1275,8 @@ export const learn = (s, answer, st) => {
       st.armor_asked = [];
       st.armor_placed = [];
       st.wood_tried = [];
+      // Yesterday's line walked: a new way tomorrow.
+      if (st.wood_roams) st.wood_heading = ((st.wood_heading ?? 0) + 1) % 4;
       st.wood_roams = 0;
       st.wood_placed = false;
       st.upgrade_tried = false;
