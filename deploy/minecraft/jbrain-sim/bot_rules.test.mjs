@@ -1141,3 +1141,14 @@ test("a mangrove swamp's mud and roots may be dug through to climb, by hand", ()
     assert.equal(r.bestTool(id, []).slot, -1);
   }
 });
+
+test("on mud (its feet 0.875 up the block), a hole and a climb are planned from the level above it", () => {
+  const mud = (l) => (l.y <= 64 ? "minecraft:mud" : "minecraft:air");
+  const plan = r.holePlan({ x: 0.5, y: 64.875, z: 0.5 }, mud);
+  assert.equal(plan.refuse, undefined);
+  assert.deepEqual(plan.shaft[0], { x: 0, y: 64, z: 0 });
+  const step = (x, y, z) => (y <= 64 || (x === 1 && y <= 65) ? "minecraft:mud" : "minecraft:air");
+  assert.deepEqual(r.climbPlan({ x: 0.5, y: 64.875, z: 0.5 }, { x: 16, y: 66, z: 0 }, step).blocks, [{ x: 0, y: 67, z: 0 }, { x: 1, y: 66, z: 0 }, { x: 1, y: 67, z: 0 }]);
+  // Half high (a slab): still the block its feet are in.
+  assert.equal(r.feetY(64.5), 64);
+});

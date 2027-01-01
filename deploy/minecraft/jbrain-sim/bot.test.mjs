@@ -410,6 +410,9 @@ test("a climb never digs a player's block, near a protected point, without a pic
     ["not sent", () => {}],
     // Points from long before the trip may lack a bed or a place saved since.
     ["stale", () => { protectNone(); sim.advance(R.PROTECT_FRESH_TICKS + R.LOOP_TICKS); }],
+    // A block standing in water (a swamp's roots) would leave a source where it was: its
+    // own check, and the one on the blocks dug beside it.
+    ["waterlogged", () => { sim.overworld.waterlogged = new Set(["1,65,0"]); protectNone(); }],
   ];
   for (const [name, set] of cases) {
     const bot = face();
@@ -422,6 +425,7 @@ test("a climb never digs a player's block, near a protected point, without a pic
     send({ op: "stop", id: "st" });
     send({ op: "despawn", id: "d" });
   }
+  sim.overworld.waterlogged = undefined;
 });
 
 test("with no pickaxe, a hop's last try digs soft stone by hand to climb out", () => {

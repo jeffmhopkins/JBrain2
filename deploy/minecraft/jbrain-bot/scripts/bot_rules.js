@@ -560,9 +560,15 @@ export const isWet = (id) => WET.test(bare(id ?? ""));
  * along the heading's larger axis, and the blocks to clear in order (the headroom over
  * the bot, then the column's two above its foot block). Null when that column's foot
  * block is open, so there is no face to step onto. `idAt(x, y, z)` reads a block. */
+/** The level of the block the bot's feet are in. On mud, soul sand or farmland they are a
+ * little under the block's top, in the block it stands on: trial 55 (2027-01-01, a
+ * mangrove swamp) read every mud block ahead as a step up, and each leg out stuck a few
+ * blocks on. A slab or a bed (half high) is still the block its feet are in. */
+export const feetY = (y) => Math.floor(y + 0.25);
+
 export const climbPlan = (pos, to, idAt) => {
   const x = Math.floor(pos.x);
-  const y = Math.floor(pos.y);
+  const y = feetY(pos.y);
   const z = Math.floor(pos.z);
   const dx = to.x - pos.x;
   const dz = to.z - pos.z;
@@ -589,7 +595,7 @@ export const climbPlan = (pos, to, idAt) => {
  * bot stands on anything but leaves, or the fall would be longer. A drop ahead off a
  * canopy is otherwise a dead end: every way off it is a fall. */
 export const descendPlan = (pos, idAt) => {
-  const y = Math.floor(pos.y);
+  const y = feetY(pos.y);
   // Every column the body overlaps, half a body to each side: the one holding it up is
   // dug, and a hazard under any of them, where it may land, rules the drop out.
   const cols = [];
@@ -879,7 +885,7 @@ export const holeDaylight = (t) => t >= HOLE_OUT_TICKS && t < 11000;
 export const holePlan = (start, idAt, { slope = true } = {}) => {
   const x = Math.floor(start.x);
   const z = Math.floor(start.z);
-  const g = Math.floor(start.y + 0.01) - 1;
+  const g = feetY(start.y) - 1;
   const at = (dx, y, dz) => ({ x: x + dx, y, z: z + dz });
   const solid = (l) => !passable(idAt(l)) && !isHazard(idAt(l));
   const open = (l) => passable(idAt(l)) && !WATER.test(bare(idAt(l)));
