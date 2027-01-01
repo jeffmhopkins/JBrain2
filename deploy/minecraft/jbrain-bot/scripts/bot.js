@@ -937,14 +937,16 @@ const holeUpTask = (b, tick) => {
   } else {
     // Out of the last hole some other way (a walk, a flee): its record is no use.
     hole = undefined;
-    plan = R.holePlan(p, idAt);
+    // A hillside's stair dug out only with no wall of its own about: near the bed its far
+    // steps are the wall's ring, and a gap there lets the night in.
+    plan = R.holePlan(p, idAt, { slope: !wallRecord() });
     if (plan.refuse) return no("refuse", plan.refuse);
     // The shaft's own dirt or stone, once dug, is a cover too.
     const plain = (id) => R.FILL.has(String(id).replace(/^minecraft:/, "")) || /grass_block$/.test(String(id));
     if (!slots(b).some((it) => plain(it.typeId)) && !plan.shaft.some((l) => plain(idAt(l)))) {
       return no("fail", "needs a plain block (cobblestone, dirt) to cover the hole with");
     }
-    for (const l of [...plan.shaft, ...plan.out.dig]) {
+    for (const l of [...plan.clear, ...plan.shaft, ...plan.out.dig]) {
       const why = R.passable(idAt(l)) ? null : mineBlocked(b, l);
       if (why) return no("refuse", why);
     }
@@ -996,7 +998,8 @@ const holeUpTask = (b, tick) => {
   };
   const steps = {
     dig(b, tick) {
-      const r = dig(b, plan.shaft, tick);
+      // The stair's air on a slope first, from the ground, in reach.
+      const r = dig(b, [...(plan.clear ?? []), ...plan.shaft], tick);
       if (typeof r === "string") return ["failed", { why: r }];
       if (r) {
         s.phase = "sink";
