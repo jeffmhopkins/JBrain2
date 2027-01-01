@@ -588,15 +588,12 @@ describe("abbreviation pause screen", () => {
     );
     expect(speakable("Sept 5 and Mar 3")).toBe("September fifth and March third.");
     expect(speakable("Dec shipped it")).toBe("Dec shipped it.");
-  });
-
-  it("says 'to' in a range that ends in a unit", () => {
-    expect(speakable("about 25–40% faster")).toBe("about twenty five to forty percent faster.");
-    expect(speakable("25%–40%")).toBe("twenty five to forty percent.");
-    expect(speakable("$5-$10 million")).toBe("five to ten million dollars.");
-    expect(speakable("$12k–15k")).toBe("twelve to fifteen thousand dollars.");
-    expect(speakable("$1.50–2.00")).toContain("fifty cents to two dollars");
-    expect(speakable("555-123-4567")).toBe("five five five, one two three, four five six seven.");
+    expect(speakable("Oct 15–20 and Aug 1-3")).toBe(
+      "October fifteenth to twentieth and August first to third.",
+    );
+    // Bare "Jan" is a name unless a date's shape follows the day.
+    expect(speakable("I met Jan 3 times")).toBe("I met Jan three times.");
+    expect(speakable("Due Jan 5.")).toBe("Due January fifth.");
     expect(speakable("See Vol. 2, No. 3 today")).toBe("See volume two, number three today.");
     for (const md of ["It ships Dec. 24 this year.", "Ask for No. 9 at the counter."]) {
       const once = chunkStream(md, true).chunks;
@@ -605,5 +602,17 @@ describe("abbreviation pause screen", () => {
     }
     // A real sentence-ending "no." still commits as soon as the next sentence starts.
     expect(chunkStream("I said no. Then ", false).chunks).toEqual(["I said no."]);
+  });
+
+  it("says 'to' in a range that ends in a unit", () => {
+    expect(speakable("about 25–40% faster")).toBe("about twenty five to forty percent faster.");
+    expect(speakable("25%–40%")).toBe("twenty five to forty percent.");
+    expect(speakable("$20-30% off")).toBe("twenty to thirty percent off.");
+    expect(speakable("$5-$10 million")).toBe("five to ten million dollars.");
+    expect(speakable("$12k–15k")).toBe("twelve to fifteen thousand dollars.");
+    expect(speakable("$5k–10")).toBe("five to ten thousand dollars.");
+    expect(speakable("$1.50–2.00")).toContain("fifty cents to two dollars");
+    expect(speakable("$5 - 10 people came")).toBe("five dollars, ten people came.");
+    expect(speakable("555-123-4567")).toBe("five five five, one two three, four five six seven.");
   });
 });

@@ -1022,9 +1022,12 @@ _ORD_ONES = {1: "first", 2: "second", 3: "third", 4: "fourth", 5: "fifth", 6: "s
 _MONTH_ABBREVS = {"Jan": "January", "Feb": "February", "Mar": "March", "Apr": "April",
                   "Jun": "June", "Jul": "July", "Aug": "August", "Sept": "September",
                   "Sep": "September", "Oct": "October", "Nov": "November", "Dec": "December"}
+# Bare "Jan" is also a name ("I met Jan 3 times"), so without its period it needs a date's shape
+# after the day. A day range ("Dec 24–26") reads "December twenty fourth to twenty sixth".
 _DATE_RE = re.compile(
-    r"\b(" + "|".join(_MONTHS) + r"|(?:" + "|".join(_MONTH_ABBREVS) + r")\.?)"
-    r"\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?\b"
+    r"\b(" + "|".join(_MONTHS) + r"|Jan\.|(?:" + "|".join(a for a in _MONTH_ABBREVS if a != "Jan")
+    + r")\.?|Jan(?=\s+\d{1,2}(?:st|nd|rd|th)?(?:\s?[-–]\s?\d{1,2})?(?:[,.;:!?)]|\s+\d{4}\b|$)))"
+    r"\s+(\d{1,2})(?:st|nd|rd|th)?(?:\s?[-–]\s?(\d{1,2})(?:st|nd|rd|th)?)?(?:,?\s+(\d{4}))?\b"
 )
 
 
@@ -1059,11 +1062,16 @@ def _year_words(y: int) -> str:
 
 def _date_sub(m: "re.Match[str]") -> str:
     day = int(m.group(2))
+    end = int(m.group(3)) if m.group(3) else None
     if not 1 <= day <= 31:  # not a day-of-month — leave the text untouched
+        return m.group(0)
+    if end is not None and not day < end <= 31:
         return m.group(0)
     month = m.group(1).rstrip(".")
     out = f"{_MONTH_ABBREVS.get(month, month)} {_ordinal_day(day)}"
-    return f"{out}, {_year_words(int(m.group(3)))}" if m.group(3) else out
+    if end is not None:
+        out += f" to {_ordinal_day(end)}"
+    return f"{out}, {_year_words(int(m.group(4)))}" if m.group(4) else out
 
 
 # Links and email: a voice should say where, not spell the path. NeMo would read a URL out
@@ -1087,18 +1095,21 @@ _MONEY_MAGNITUDES = {"k": "thousand", "m": "million", "b": "billion", "bn": "bil
 _NUM = r"\d[\d,]*(?:\.\d+)?"
 _RANGE_RE = re.compile(
     rf"(?<![\w.])(\$?)({_NUM})((?:bn|[kKmMbBtT])\b)?(%?) ?([–-]) ?(\$?)({_NUM})"
-    r"((?:bn|[kKmMbBtT])\b)?(%?)(?![\d-])"
+    r"(?:\s+(trillion|billion|million|thousand)\b|((?:bn|[kKmMbBtT])\b))?(%?)(?![\d-])"
 )
 
 
 def _range_sub(m: re.Match[str]) -> str:
-    cur1, a, mag1, pct1, dash, cur2, b, mag2, pct2 = m.groups()
+    cur1, a, mag1, pct1, dash, cur2, b, word, mag2, pct2 = m.groups()
     cur, mag, pct = cur1 or cur2, mag2 or mag1, pct2 or pct1
     if dash == "-" and not (cur or pct):
         return m.group(0)
     if pct:
         return f"{a} to {b} percent"
-    return f"{cur}{a}{mag or ''} to {cur}{b}{mag or ''}"
+    if not cur:
+        return f"{a}{mag or ''} to {b}{mag or ''}{f' {word}' if word else ''}"
+    magnitude = word or (_MONEY_MAGNITUDES[mag.lower()] if mag else "")
+    return f"{a} to {b}{f' {magnitude}' if magnitude else ''} dollars"
 
 
 # US numeric date with a 4-digit year ("3/14/2025"); without a year it could be a fraction.
@@ -1155,6 +1166,7 @@ def _speakable_text(text: str) -> str:
     text = _WWW_RE.sub(_link_sub, text)
     text = _EMAIL_RE.sub(lambda m: f"{m.group(1)} at {_host_words(m.group(2))}", text)
     text = _BARE_DOMAIN_RE.sub(_link_sub, text)
+    text = _DATE_RE.sub(_date_sub, text)  # before ranges, which would take a day range's dash
     text = _RANGE_RE.sub(_range_sub, text)
     text = _MONEY_SUFFIX_RE.sub(
         lambda m: f"{m.group(1)} {_MONEY_MAGNITUDES[m.group(2).lower()]} dollars", text
@@ -1166,7 +1178,6 @@ def _speakable_text(text: str) -> str:
         text = pat.sub(word, text)
     text = _NUMBER_SIGN_RE.sub("number ", text)
     text = _SNAKE_RE.sub(" ", text)
-    text = _DATE_RE.sub(_date_sub, text)
     text = _DEGREE_RE.sub(lambda m: f" degrees {_DEGREE_UNITS[m.group(1)]}", text)
     text = text.replace("°", " degrees")
     text = _STATE_RE.sub(lambda m: m.group(1) + _STATE_NAMES[m.group(2)], text)
