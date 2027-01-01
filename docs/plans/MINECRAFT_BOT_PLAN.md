@@ -1434,6 +1434,10 @@ sleep in a bed at all.
     day, a quarter round when a leg can't be walked. A day whose legs run out digs in and
     looks again tomorrow, counted against `SHEEP_DAYS`. Only the last day's stop says "no
     trees".
+    Trial 52's bot then died in the dark three times, losing its wool. It had waited out
+    dusk, and was chased off every hole it began after dark. A homeless bot now digs in
+    from dusk, before the night's mobs are about. `HOLE_MAX_TICKS` is now 16000, which
+    covers a hole dug at dusk until it is out in daylight.
     On day 2 it had its three wool but stopped "stuck" on the leaves 5 blocks over its
     own crafting table: a hop to its own column is no move, and only a failed step
     sideways dug down. Standing over its goal, it now digs down through the canopy first.
