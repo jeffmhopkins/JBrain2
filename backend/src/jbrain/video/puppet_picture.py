@@ -162,8 +162,10 @@ CUT_SOFT = 1.6
 # the edit left the mouth alone.
 GROW = 9
 SHAPE_MIN_PX = 40
-# A mouth shape's picture is small, and seven of them sit in the rig with the face.
+# A mouth shape's picture is small, and seven of them sit in the rig with the face, which is
+# held to what it was before the rig's cap rose for waist-up puppets.
 PATCH_BYTES = 8_000
+FACE_BYTES = 60_000
 # The speech service's cutout model (BiRefNet-lite, tts_server.py /matte) works at this size
 # and takes about 10 s; the wait covers a second face queued behind it. Its coverage enters the
 # rig as one gray picture, a mask over the head, and is stepped down in size to fit.
@@ -964,7 +966,8 @@ def build_rig(
     clip = ' mask="url(#cut)"' if defs else ""
     svg = (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {SIDE} {VIEW_H}">{defs}'
-        f'<g id="head"{clip}><image href="data:image/jpeg;base64,{_jpeg(face)}" x="0" y="{TOP}"'
+        f'<g id="head"{clip}><image href="data:image/jpeg;base64,{_jpeg(face, FACE_BYTES)}"'
+        f' x="0" y="{TOP}"'
         f' width="{SIDE}" height="{SIDE}"/>{parts}'
         f'<rect id="mouth" x="{area.x1}" y="{area.y1 + TOP}" width="{area.w}"'
         f' height="{area.h}" fill="none"/></g></svg>'

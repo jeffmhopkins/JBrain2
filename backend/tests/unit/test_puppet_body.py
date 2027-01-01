@@ -471,3 +471,49 @@ async def test_a_cutout_that_kept_nothing_like_a_figure_is_not_used() -> None:
         )
     ).rig
     assert "pose-wave" in _ids(rig)
+
+
+async def test_a_pose_that_can_t_be_cut_out_over_a_cut_out_body_is_left_out() -> None:
+    said: list[str] = []
+
+    async def say(text: str) -> None:
+        said.append(text)
+
+    async def only_at_rest(img: Image.Image) -> Image.Image | None:
+        # The cutout holds for the figure at rest, and comes back empty for any pose.
+        rest = img.size == (W, H) or img.getpixel((580, 200)) == GROUND
+        return await _cutout(img) if rest else Image.new("L", (pp.SIDE, pp.SIDE), 0)
+
+    rig = (
+        await pb.paint(
+            _Render(), _vision(), "a man", say=say, cutout=only_at_rest, gestures=("wave",)
+        )
+    ).rig
+    assert "pose-wave" not in _ids(rig) and "pose-wave-mid" in _ids(rig)
+    assert "The wave pose couldn't be cut out, so it is left out.\n" in said
+
+
+async def test_a_blink_that_changed_more_than_the_eyes_is_painted_again_on_the_face() -> None:
+    class _NoBlink(_Vision):
+        def __init__(self) -> None:
+            super().__init__()
+            self.first = True
+
+        async def complete(self, task: str, **kw: Any) -> Any:
+            from types import SimpleNamespace
+
+            self.calls.append({"task": task, **kw})
+            if kw["user_text"] == pp.SAME_ASK and self.first:
+                self.first = False
+                return SimpleNamespace(text='{"same": false, "changed": "the brows moved"}')
+            return SimpleNamespace(text="")
+
+    render = _Render()
+    await pb.paint(render, cast(Any, _NoBlink()), "a man", say=_quiet, cutout=_cutout, gestures=())
+    assert [c[1]["prompt"] for c in render.calls].count(pp.BLINK) == 2
+
+
+async def test_a_waist_up_puppet_never_nods_and_its_face_patches_are_cut_out() -> None:
+    got = await _paint(gestures=())
+    assert got.motion["bob"] == 0
+    assert '<g mask="url(#cutface)"><image id="eye-l"' in got.rig

@@ -152,7 +152,8 @@ POSE_MIN_PX = 400
 # How far inside a pose's box its hole in the body is, in the picture's pixels.
 HOLE_IN = 2
 # A pose's picture and its mask, in bytes; the rig's caps (puppets.MAX_RIG_BYTES) hold ten.
-POSE_BYTES = 14_000
+# A pose's box shows over the body with a hard edge, so it keeps most of the body's quality.
+POSE_BYTES = 20_000
 POSE_MASK_BYTES = 6_000
 BODY_BYTES = 90_000
 BODY_MATTE_BYTES = 20_000
@@ -167,6 +168,8 @@ FACE_ASK = (
 # On a close-up at SIDE a face's box is about 300 px wide with its middle 250 px down.
 FACE_SPAN = 300 / pp.SIDE
 FACE_DOWN = 250 / pp.SIDE
+# How a waist-up puppet moves besides its mouth, blink and arms.
+BODY_MOTION = {"bob": 0.0, "blink": 0.5, "brow": 0.0}
 # A marker the rig carries so what reads a rig back knows a waist-up one.
 FIGURE = "figure"
 
@@ -378,9 +381,12 @@ def build_body_rig(
     face = pp.Place(fig.dx + frame.x1 * k, fig.dy + frame.y1 * k, k * frame.w / pp.SIDE)
     full = Box(0, 0, w, h)
     body_mask = matte if matte is not None else Image.new("L", body.size, 255)
+    cut = _gray(body_mask, BODY_MATTE_BYTES)
+    # The face's patches are cut out too, by their own copy: a mouth's area can run past the
+    # chin, and a rig's picture mask may have one user.
     defs = (
-        f'<mask id="cut"><image href="data:image/png;base64,{_gray(body_mask, BODY_MATTE_BYTES)}"'
-        f" {fig.rect(full)}/></mask>"
+        f'<mask id="cut"><image href="data:image/png;base64,{cut}" {fig.rect(full)}/></mask>'
+        f'<mask id="cutface"><image href="data:image/png;base64,{cut}" {fig.rect(full)}/></mask>'
         f'<mask id="holes"><rect x="0" y="0" width="{WIDTH}" height="{VIEW_H}" fill="#fff"/>'
     )
     for part in poses:
@@ -422,7 +428,7 @@ def build_body_rig(
         f"<defs>{defs}</defs>"
         f'<g id="head"><g id="{FIGURE}" mask="url(#cut)"><image'
         f' href="data:image/jpeg;base64,{pp._jpeg(body, BODY_BYTES)}" {fig.rect(full)}'
-        f' mask="url(#holes)"/></g>{laid}{parts}'
+        f' mask="url(#holes)"/></g>{laid}<g mask="url(#cutface)">{parts}</g>'
         f'<rect id="mouth" {face.rect(head.area)} fill="none"/></g></svg>'
     )
     return puppets.sanitize_rig(svg)
@@ -491,7 +497,12 @@ async def figure(
             raise pp.PaintError("The painter couldn't find the face on that figure; try again.")
         frame = frame_from_face(found, body.size)
     p.framed(body, frame)
-    head = await pp._head(p, cutout=None, backdrop=False, blink=p.head_of(blink))
+    closed = p.head_of(blink)
+    seen = await pp.mouth_verdict(p.router, p.face, closed, local_only=p.local_only)
+    # A blink that changed more than the eyelids is painted again, and checked, on the face.
+    head = await pp._head(
+        p, cutout=None, backdrop=False, blink=closed if seen.wrong is None else None
+    )
     face = in_body(frame, face_box(head))
     poses: list[PosePart] = []
     for name in gestures:
@@ -505,14 +516,18 @@ async def figure(
         for pose_name, img in ((name, full), (f"{name}-mid", mid)):
             if img is None:
                 continue
-            pose_matte = await _cut_body(cutout, img) if matte is not None else None
-            part = pose_part(
-                pose_name,
-                body,
-                img,
-                matte if matte is not None else Image.new("L", body.size, 255),
-                pose_matte if pose_matte is not None else Image.new("L", body.size, 255),
-            )
+            white = Image.new("L", body.size, 255)
+            pose_matte = white
+            if matte is not None:
+                cut_pose = await _cut_body(cutout, img)
+                if cut_pose is None:
+                    # Laid over a cut-out body, a pose with none of its own would show its
+                    # painted wall as a square around the arm.
+                    await say(f"The {pose_name} pose couldn't be cut out, so it is left out.\n")
+                    continue
+                pose_matte = cut_pose
+            base_matte = matte if matte is not None else white
+            part = pose_part(pose_name, body, img, base_matte, pose_matte)
             if part is not None:
                 poses.append(part)
     try:
@@ -555,8 +570,9 @@ async def paint(
         name=pp.name_from(subject),
         rig=rig,
         mouth={"style": "painted"},
-        # The whole figure nods as one piece, so barely.
-        motion={"bob": 0.08, "blink": 0.5, "brow": 0.0},
+        # No nod: the whole figure would tip as one piece and lift a corner of the body off the
+        # stage's bottom edge.
+        motion=dict(BODY_MOTION),
         seed=seed if seed is not None else 7,
         voice=puppets.kokoro_for(subject),
     )
@@ -590,7 +606,9 @@ async def add_arms(
     gestures: tuple[str, ...] = GESTURE_ORDER,
 ) -> str:
     """A head-only painted puppet's rig made waist-up: its face painted out to the hips, then
-    blinked, given its mouths and its gestures again on the new picture, since the face moved."""
+    blinked, given its mouths and its gestures again on the new picture, since the face moved.
+    The look is read off the rig, which tells felt from the rest: a cartoon or comic face is
+    given arms in clay, until a puppet keeps its look."""
     if is_body_rig(rig):
         raise pp.PaintError("That puppet already has arms.")
     parts = pp.parts_of(rig)

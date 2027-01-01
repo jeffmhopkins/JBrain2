@@ -95,8 +95,8 @@ Jerv writes a gesture in a narration line as a bracketed word before the word it
   mask from its own cutout, over a hole in the body's mask the driver opens with it, so the arm
   at rest never shows through. Its box has a hard edge, as both sides of it are the body's own
   pixels: a feathered box over a blurred hole let the page show where the two blurs differed.
-  The fence now holds 31 pictures, 100 KB each, in a rig of 640 KB. **Give it arms** paints a
-  head-only puppet's face out to the hips on a tall picture and makes it again from there. Not
+  The face's patches lie under a second copy of the cutout, as a mouth's area can run past the chin, and a pose that can't be cut out over a cut-out body is left out. The figure doesn't nod, since tipping it as one piece lifted a corner of the body off the stage's edge. The fence now holds 32 pictures, 100 KB each, in a rig of 640 KB; a head-only face keeps its 60 KB. **Give it arms** paints a
+  head-only puppet's face out to the hips on a tall picture and makes it again from there. A cartoon or comic face is given arms in clay, as the rig tells only felt from the rest. Not
   yet: repainting a waist-up puppet's face or mouths in Edit, and a photo painted waist up
   (paint it, then give it arms). A waist-up puppet talks and blinks at rest until G2.
 - **G2 ◻️ — the driver.** `jb_puppet.js` (and its byte-identical frontend copy) plays a `gestures` track: an in-between in, a hold, and

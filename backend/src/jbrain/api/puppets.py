@@ -576,6 +576,8 @@ async def generate(
         raise HTTPException(status_code=422, detail="only a painted puppet's mouth is repainted")
     waist = body.framing == "waist"
     arms = waist and bool(body.start_from)
+    if arms and body.words.strip():
+        raise HTTPException(status_code=422, detail="a puppet is given arms with no words")
     if not body.words.strip() and body.photo is None and not reshaped and not arms:
         raise HTTPException(status_code=422, detail="say what the puppet should look like")
     if body.photo is not None and not body.painted:
@@ -640,7 +642,13 @@ async def generate(
                         rig = await puppet_body.add_arms(
                             render, llm, base.rig, say=job.say, show=job.show, cutout=cutout
                         )
-                        drawn = replace(base, key="painted", rig=rig, locked=False)
+                        drawn = replace(
+                            base,
+                            key="painted",
+                            rig=rig,
+                            locked=False,
+                            motion=dict(puppet_body.BODY_MOTION),
+                        )
                     elif waist:
                         drawn = await puppet_body.paint(
                             render,

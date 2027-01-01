@@ -124,8 +124,9 @@ MAX_PRIMITIVES = 8
 MAX_FILTERED = 64
 MAX_USES = 64
 # A painted puppet's pictures (its face, its cutout, two closed eyes, seven mouth shapes, and
-# for a waist-up one up to ten arm poses, each with its mask), and what one may weigh decoded.
-MAX_PICTURES = 31
+# for a waist-up one up to ten arm poses, each with its mask, and its cutout again for the
+# face's patches), and what one may weigh decoded.
+MAX_PICTURES = 32
 MAX_PICTURE_BYTES = 100_000
 # A picture's own size, read from its header: a tiny PNG can declare 20000 x 20000 and cost
 # the browser gigabytes to decode. Painting makes 512.

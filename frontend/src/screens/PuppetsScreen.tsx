@@ -813,7 +813,7 @@ export function PuppetsScreen() {
   const talking = said !== null;
   const greeting = shown ? `Hi, I'm ${shown.name}.` : "";
   const paintedShown = shown !== null && isPainted(shown.svg);
-  const bodyShown = shown !== null && isBodyRig(shown.svg, shown.key);
+  const bodyShown = paintedShown && shown !== null && isBodyRig(shown.svg, shown.key);
   // A waist-up puppet's mouth box is in the stage's units, not its face's: it isn't moved here.
   const box = useMemo(
     () =>

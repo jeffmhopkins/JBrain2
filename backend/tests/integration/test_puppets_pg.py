@@ -674,6 +674,7 @@ async def test_a_waist_up_puppet_is_painted_and_a_head_only_one_given_arms(
             {"words": "a man", "framing": "waist"},
             {"words": "a man", "mode": "picture", "framing": "waist", "photo": "aGk="},
             {"mode": "picture", "framing": "waist", "start_from": head["id"], "mouth": "ah"},
+            {"mode": "picture", "framing": "waist", "start_from": head["id"], "words": "x"},
         ):
             assert client.post("/api/puppets/generate", json=wrong).status_code == 422, wrong
         assert puppet_gen.claim()
@@ -699,6 +700,7 @@ async def test_a_waist_up_puppet_is_painted_and_a_head_only_one_given_arms(
         given = arms["puppet"]
         # A change of the puppet, with its name and voice, saved over it or as a new one.
         assert given["change_of"] == head["id"] and given["voice"] == head["voice"]
+        assert given["motion"]["bob"] == 0
         assert (
             'id="figure"' in given["rig"] and "Painting the rest of the figure" in arms["thinking"]
         )
