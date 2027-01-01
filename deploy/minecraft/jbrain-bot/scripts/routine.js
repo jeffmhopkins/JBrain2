@@ -168,6 +168,9 @@ export const freshState = () => ({
   // Shears tried on sheep toward a bed this run, found or not.
   shear_tries: 0,
   shear_got: 0,
+  // Days whose look for sheep ran out of tries, and whether a night has passed since.
+  sheep_days: 0,
+  sheep_night: false,
   shear_why: "",
   shear_wait: false,
   shear_from: null,
@@ -533,6 +536,8 @@ const HOLE_STEP = 8;
 // Tries that got wool, spared from the count: a bed wants three, so past six something
 // (an observation that left its wool out) is wrong, and they count again.
 const SHEAR_GOT_MAX = 6;
+// Days it looks for sheep before the run stops for want of a bed.
+export const SHEEP_DAYS = 3;
 // None to shear near (all shorn, trial 23 on the box 2026-12-31: two shears gave two wool,
 // then four tries in a row found none): a minute's wait, as a shorn sheep grows its wool
 // back eating grass, before the next.
@@ -580,7 +585,8 @@ export const bedMakeStep = (obs, st) => {
     // Each leg longer by half a lap: a spiral out, not a square walked round and round
     // (trial 31, 2027-01-01, with the sheep near its old home all killed).
     const [dx, dz] = [[1, 0], [0, 1], [-1, 0], [0, -1]][st.shear_roams % 4];
-    const far = SHEEP_ROAM * (1 + Math.floor(st.shear_roams / 2));
+    // At most 128 a leg: a walk's time limit, and the days' looks go on from there.
+    const far = Math.min(SHEEP_ROAM * (1 + Math.floor(st.shear_roams / 2)), 4 * SHEEP_ROAM);
     st.shear_roams += 1;
     if (pos.x !== undefined) return step("go_to", { x: pos.x + dx * far, z: pos.z + dz * far }, { ...tag, roam: true });
   }
@@ -598,12 +604,18 @@ const isHomeBedId = (id) => /(^|_)bed$/.test(id) && id !== "straw_bed";
 
 /** No home: with a bed in the pack, to the open ground the pack found (homeSpot) and the
  * bed put down there; else a stop. */
-const settleStep = (obs, st) => {
+const settleStep = (obs, st, windingDown = false) => {
   // Never a straw bed: it sets no respawn, and the pack never takes one as the home.
   const bed = Object.keys(obs.inv ?? {}).find(isHomeBedId);
   if (!bed) {
     const make = bedMakeStep(obs, st);
     if (make) return make;
+    // Out of tries today: tomorrow's look, up to SHEEP_DAYS of them.
+    // By day only, and never as the run winds down: a night out of holes stops.
+    const day = phase(int(obs.time?.tick ?? 0) || 0) === "day";
+    if (day && !windingDown && st.shear_tries >= SHEAR_TRIES && st.sheep_days < SHEEP_DAYS - 1) {
+      return step("wait", {}, { why: "no sheep found today: it digs in at nightfall and looks again tomorrow" });
+    }
     const sheared = st.shear_tries ? ` (no wool after ${st.shear_tries} shears: ${st.shear_why})` : "";
     return step("stop", {}, { why: `the bot has no home: give it a bed, or place it one${sheared}` });
   }
@@ -642,7 +654,15 @@ export const decide = (obs, st, windingDown = false) => {
     if (night === "day") {
       st.homeless_holes = 0;
       st.homeless_moved = 0;
-    }
+      // A new day's look for sheep, the spiral going on from where it got to: trial 35
+      // (2027-01-01, a new world) found none in its first day's eight tries and stopped.
+      if (st.sheep_night) {
+        st.sheep_night = false;
+        if (st.shear_tries >= SHEAR_TRIES) st.sheep_days += 1;
+        st.shear_tries = 0;
+        st.shear_got = 0;
+      }
+    } else st.sheep_night = true;
     const hasBed = Object.keys(obs.inv ?? {}).some((id) => isHomeBedId(id));
     // A few spots tried: trial 33 (2027-01-01) was refused its hole in a ravine, hunted
     // sheep in the dark instead, and died four times. At dusk it stops and waits: a hole
@@ -658,7 +678,7 @@ export const decide = (obs, st, windingDown = false) => {
       }
       return step("hole_up", {}, { homeless: true });
     }
-    return settleStep(obs, st);
+    return settleStep(obs, st, windingDown);
   }
   if (st.home && dist({ x: home[0], y: home[1], z: home[2] }, st.home) > HOME_MOVED) {
     return step("stop", {}, { why: `its bed at [${st.home.join(", ")}] is gone: place it a new one there` });
