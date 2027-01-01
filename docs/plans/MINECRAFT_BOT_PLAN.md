@@ -1413,6 +1413,10 @@ sleep in a bed at all.
     `STRAIGHT_FROM` 80 blocks or more is now run straight at, hop by hop, sprinting. The
     pathed headings are the fallback for a hop the run can't make, and that costs no
     try. On the box, 94 blocks took 36 s that way.
+    Trial 49 spawned in a stone hollow by its spawn with no pickaxe and spent its day
+    "stuck". A hop's last try now climbs out by digging soft stone by hand (`byHand`:
+    stone, andesite, diorite, granite, tuff and the like), giving up the drop. Earlier
+    tries still need the tool.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the

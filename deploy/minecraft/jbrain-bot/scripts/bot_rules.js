@@ -534,6 +534,11 @@ export const PROTECT_FRESH_TICKS = 10 * TPS;
 // Longer than any natural block takes to dig with the tool for it (deepslate with a
 // wooden pickaxe, about 4.5 s): a block unchanged past this fell back in, the same kind.
 export const REDIG_TICKS = 6 * TPS;
+// Stone soft enough to dig bare-handed in a climb out of a pit (7.5 s a block at most by
+// hand, so the three a climb may dig fit its CLIMB_TICKS), and that dig's longer window.
+const HAND_DIG = new Set(["stone", "andesite", "diorite", "granite", "tuff", "calcite", "sandstone", "red_sandstone", "dripstone_block"]);
+export const byHand = (id) => HAND_DIG.has(bare(id));
+export const HAND_REDIG_TICKS = 9 * TPS;
 // Blocks that fall when what holds them up is dug.
 const GRAVITY = /(^|_)(sand|gravel|concrete_powder)$|anvil|pointed_dripstone|scaffolding/;
 export const falls = (id) => GRAVITY.test(bare(id));
