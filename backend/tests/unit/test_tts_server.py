@@ -18,6 +18,7 @@ import subprocess
 import sys
 import types
 import wave
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -172,6 +173,7 @@ def server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> types.ModuleType:
     _speakable_text normalizer are usable, and voice listing is empty (device-voice fallback)."""
     mod = _load_server()
     monkeypatch.setattr(mod, "KOKORO_DIR", tmp_path / "kokoro_absent")
+    monkeypatch.setattr(mod, "ALIGNER_DIR", tmp_path / "aligner_absent")
     return mod
 
 
@@ -1668,6 +1670,174 @@ def test_dockerfile_bakes_the_pinned_rhubarb(server: types.ModuleType) -> None:
     assert 'Path("/opt/rhubarb")' in dockerfile and str(server.RHUBARB) == "/opt/rhubarb/rhubarb"
     assert 'rel == "rhubarb" or rel.startswith("res/")' in dockerfile
     assert "hashlib.sha256(data).hexdigest() != sha" in dockerfile
+
+
+# --- The speech-sound aligner ----------------------------------------------------------------
+
+
+def _spiky(frames: int, spikes: dict[int, int], n: int) -> list[list[float]]:
+    """CTC log-probabilities over `frames`: blank everywhere but phone j at frame `spikes[f]`."""
+    rows = []
+    for t in range(frames):
+        row = [-9.0] * (n + 1)
+        row[1 + spikes[t] if t in spikes else 0] = -0.01
+        rows.append(row)
+    return rows
+
+
+def test_ctc_places_each_phone_at_its_frames(server: types.ModuleType) -> None:
+    logp = _spiky(20, {3: 0, 4: 0, 9: 1, 15: 2}, 3)
+    assert server._ctc_align(logp, [7, 8, 9]) == [(3, 5), (9, 10), (15, 16)]
+    # The same phone twice needs a blank between: its two touching frames are one phone held,
+    # and the second finds its own frame after the blank.
+    twice = _spiky(12, {3: 0, 4: 0, 8: 0}, 2)
+    for t in (3, 4, 8):
+        twice[t][2] = twice[t][1]
+    assert server._ctc_align(twice, [5, 5]) == [(3, 5), (8, 9)]
+    assert server._ctc_align(_spiky(2, {}, 3), [1, 2, 3]) is None
+    assert server._ctc_align(_spiky(5, {}, 0), []) is None
+
+
+def test_aligned_phones_become_mouths_that_rest_in_pauses(server: types.ModuleType) -> None:
+    """h takes its vowel's shape, a short i shows eh, and a long gap holds then rests."""
+    lead = server.ALIGNER_LEAD_S
+    phones = ["h", "ɪ", "m", "oʊ"]
+    spans = [(10, 11), (14, 15), (20, 21), (60, 61)]
+    cues = server._phone_cues(phones, spans, 2.0)
+    assert [c["value"] for c in cues] == ["X", "C", "A", "X", "E", "X"]
+    assert cues[1] == {"start": round(0.2 - lead, 3), "end": round(0.4 - lead, 3), "value": "C"}
+    assert cues[2]["end"] == round(0.4 - lead + server.ALIGNER_HOLD_S, 3)
+    assert cues[4]["start"] == round(1.2 - lead, 3) and cues[-1]["end"] == 2.0
+    assert all(a["end"] == b["start"] for a, b in zip(cues, cues[1:], strict=False))
+
+
+def test_espeak_phones_drop_stress_and_unknown_phones(
+    server: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[list[str]] = []
+
+    def run(argv: list[str], **kw: object) -> object:
+        seen.append(argv)
+        assert kw["input"] == "Hello"
+        return types.SimpleNamespace(stdout="h ə l ˈoʊ ʔ\n")
+
+    monkeypatch.setattr(server.subprocess, "run", run)
+    assert server._espeak_phones("Hello", {"h": 1, "ə": 2, "l": 3, "oʊ": 4}) == [
+        "h",
+        "ə",
+        "l",
+        "oʊ",
+    ]
+    assert seen[0][:2] == ["espeak-ng", "-q"] and "en-us" in seen[0]
+
+    def fail(argv: list[str], **kw: object) -> object:
+        raise server.subprocess.TimeoutExpired(argv, 1)
+
+    monkeypatch.setattr(server.subprocess, "run", fail)
+    assert server._espeak_phones("Hello", {"h": 1}) is None
+
+
+class _AlignerOrt(_FakeOrt):
+    """onnxruntime stand-in for the aligner: `_aligner_run` is faked, so the session is a token."""
+
+
+@pytest.fixture
+def aligner_server(
+    server: types.ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[types.ModuleType]:
+    adir = tmp_path / "aligner"
+    adir.mkdir()
+    (adir / server.ALIGNER_MODEL).write_bytes(b"onnx")
+    (adir / (server.ALIGNER_MODEL + ".data")).write_bytes(b"weights")
+    (adir / server.ALIGNER_VOCAB).write_text(json.dumps({"<pad>": 0, "h": 1, "ɛ": 2, "l": 3}))
+    monkeypatch.setattr(server, "ALIGNER_DIR", adir)
+    monkeypatch.setitem(sys.modules, "onnxruntime", _AlignerOrt())
+    monkeypatch.setattr(server, "_espeak_phones", lambda text, vocab: ["h", "ɛ", "l"])
+    monkeypatch.setattr(server, "RHUBARB", tmp_path / "missing")
+    runs: list[list[int]] = []
+
+    def run(session: object, samples: list[float], ids: list[int]) -> list[list[float]]:
+        runs.append(ids)
+        return _spiky(len(samples) // 320, {5: 0, 10: 1, 15: 2}, 3)
+
+    monkeypatch.setattr(server, "_aligner_run", run)
+    server.runs = runs  # type: ignore[attr-defined]
+    yield server
+    for timer in server._aligner_release:
+        timer.cancel()
+    server._aligner_holder.clear()
+
+
+def test_a_line_with_words_is_timed_by_the_aligner_without_rhubarb(
+    aligner_server: types.ModuleType,
+) -> None:
+    server = aligner_server
+    loud = _pcm_wav([8000 if (i // 40) % 2 else -8000 for i in range(8000)])
+    cues = server.mouth_cues(loud, "Hell")
+    assert cues and {c["value"] for c in cues} >= {"C", "H"}
+    assert server.runs == [[1, 2, 3]]
+    assert server.mouth_cues(loud, "Hell")
+    # Loaded once for both lines, and let go after the idle spell.
+    assert len(_FakeOrt.loads) == 1 and server._aligner_release
+    assert server.tts_health()["aligner_available"] is True
+    server._aligner_used[0] -= server.ALIGNER_IDLE_S
+    server._drop_aligner()
+    assert server._aligner_holder == []
+
+
+def test_a_line_the_aligner_cannot_place_goes_to_rhubarb(
+    aligner_server: types.ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server = aligner_server
+    monkeypatch.setattr(server, "RHUBARB", _fake_rhubarb(tmp_path))
+    wav = _pcm_wav([0] * 800)
+    monkeypatch.setattr(server, "_aligner_run", lambda *_: _spiky(1, {}, 3))
+    assert [c["value"] for c in server.mouth_cues(wav, "Hello there")] == ["X", "C", "A"]
+
+    def broken(*_: object) -> list[list[float]]:
+        raise RuntimeError("bad graph")
+
+    monkeypatch.setattr(server, "_aligner_run", broken)
+    assert [c["value"] for c in server.mouth_cues(wav, "Hello there")] == ["X", "C", "A"]
+    # Without words there is nothing to align.
+    assert server._aligned_cues(wav, "  ") is None
+    server._aligner_lock.acquire()
+    try:
+        monkeypatch.setattr(server, "ALIGNER_LOCK_WAIT_S", 0.01)
+        assert server._aligned_cues(wav, "Hello") is None
+    finally:
+        server._aligner_lock.release()
+
+
+def test_a_line_longer_than_the_aligner_reads_goes_to_rhubarb(
+    aligner_server: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(aligner_server, "ALIGNER_MAX_S", 1)
+    assert aligner_server._aligned_cues(_pcm_wav([0] * 16001), "Hello") is None
+    assert aligner_server._aligned_cues(_pcm_wav([0] * 15000), "Hello")
+
+
+def test_an_aligner_that_failed_to_load_reports_itself_off(
+    aligner_server: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Broken(_AlignerOrt):
+        @staticmethod
+        def InferenceSession(path: str, opts: object, providers: list[str]) -> object:  # noqa: N802
+            raise RuntimeError("out of memory")
+
+    monkeypatch.setitem(sys.modules, "onnxruntime", Broken())
+    assert aligner_server._aligned_cues(_pcm_wav([0] * 8000), "Hello") is None
+    assert aligner_server.tts_health()["aligner_available"] is False
+
+
+def test_dockerfile_bakes_the_pinned_aligner_upcast() -> None:
+    server = _load_server()
+    dockerfile = _DOCKERFILE.read_text()
+    assert "sadda-speech/wav2vec2-espeak-ctc/resolve/{rev}/{name}" in dockerfile
+    assert 'Path("/opt/aligner")' in dockerfile and str(server.ALIGNER_DIR) == "/opt/aligner"
+    assert f'"{server.ALIGNER_VOCAB}": "' in dockerfile
+    assert f'str(d / "{server.ALIGNER_MODEL}"), save_as_external_data=True' in dockerfile
+    assert "digest.hexdigest() != sha" in dockerfile
 
 
 # --- Text normalization: links, money shorthand, numeric dates, and the NeMo normalizer --------

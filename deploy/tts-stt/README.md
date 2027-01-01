@@ -129,11 +129,16 @@ One always-on container serving the box's **speech I/O**:
   SHA-256; without them `/tag` answers 503 and `/tts/health` reports `tagger_available: false`.
   Its only caller is the GrowBot sidecar (`growbot/server/serve.py`), which turns the tags into
   words (`growbot/README.md`).
-- **Mouth cues (`POST :8801/mouth`).** **Rhubarb Lip Sync** (MIT, v1.14) reads a narration line's
-  WAV (the body) and its words (`?text=`) and answers `{"cues": [{start, end, value}, …]}`, each
-  value a mouth shape A-H or X (rest), for a talking puppet (`docs/plans/PUPPETS_PLAN.md`). About
-  0.6 s of CPU per second of speech, one clip at a time on two threads. The binary and its `res`
-  model are baked at `/opt/rhubarb` from the pinned release, checked by SHA-256; without them
+- **Mouth cues (`POST :8801/mouth`).** Takes a narration line's WAV (the body) and its words
+  (`?text=`) and answers `{"cues": [{start, end, value}, …]}`, each value a mouth shape A-H or X
+  (rest), for a talking puppet (`docs/plans/PUPPETS_PLAN.md`). A line with words is timed by the
+  **speech-sound aligner** (`sadda-speech/wav2vec2-espeak-ctc`, Apache-2.0): espeak-ng's
+  phonemes of the words are placed in the audio at 20 ms, about three times faster than real
+  time on two threads (a line over 30 s goes to Rhubarb). It is baked at `/opt/aligner`, upcast from the pinned fp16 to fp32 (about
+  1.3 GB), loaded on first use and let go after five idle minutes; `/tts/health` reports
+  `aligner_available`. Otherwise **Rhubarb Lip Sync** (MIT, v1.14) reads the line: about 0.6 s
+  of CPU per second of speech, one clip at a time on two threads, the binary and its `res`
+  model baked at `/opt/rhubarb` from the pinned release, checked by SHA-256. Without either,
   `/mouth` answers 503 and narration is saved without cues. Its only caller is the video
   narration (`backend/src/jbrain/video/narration.py`).
 - **Cutout (`POST :8801/matte`).** **BiRefNet-lite** (`onnx-community/BiRefNet_lite-ONNX`, MIT,
