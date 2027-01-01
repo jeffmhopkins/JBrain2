@@ -16,8 +16,8 @@ gesture is one more edit of that picture that changes only the arms. Its changed
 as a patch.
 
 This was measured on the box on 2027-01-01 with the owner's clay puppet and FLUX.2 klein 4B edit
-(about 17 s an edit). The face came back pixel-identical in every pose, with 0% of the face's
-pixels changed past a difference of 40. So the mouth and blink patches, which sit on the face,
+(about 17 s an edit). The face held in every pose: none of the face box's pixels moved by more
+than 40 of 255 in any channel sum. So the mouth and blink patches, which sit on the face,
 still line up over any pose. The rejected alternative, cut-out arms that rotate at the shoulder and
 elbow, would move more smoothly. But a painting has no hidden torso behind its arms and no clean
 elbow, and the seams are unproven.
@@ -40,7 +40,8 @@ holds the gesture. Coming out is the reverse. All swaps land on 2s, like the mou
 that fails its check is left out, and a cue for it shows `explain` or nothing. Each pose edit is
 checked two ways:
 
-- **The face must not move.** This is a pixel check on the face's box. It is exact and free.
+- **The face must not move.** This is a pixel check on the face's box, at the same bar of 40.
+  It is free.
 - **The pose must be right.** The vision model reads the pose against its one-line description,
   the same way a mouth is checked against its shape.
 
@@ -61,7 +62,7 @@ checked two ways:
 
 Jerv writes a gesture in a narration line as a bracketed word before the word it lands on:
 
-> [wave] Hi, I'm Jeff. [explain] Here's what happened on the last night of the year.
+> [wave] Hi there. [explain] Here's what happened on the last night of the year.
 
 - The brackets are taken out before the line is spoken, so TTS never reads them, and `/mouth`
   reads the clean text.
@@ -83,9 +84,12 @@ Jerv writes a gesture in a narration line as a bracketed word before the word it
 - **G0 ✅ — the test and this plan.** Pose edits measured on the owner's clay puppet: a waist-up
   base, and wave, explain and point, plus the wave's in-between.
 - **G1 ◻️ — the painter.** Waist-up framing for a new painted puppet, the seven poses and their
-  in-betweens with both checks, the rig's pose patches through the sanitizer (raising its
-  picture cap), and Add arms for an existing puppet.
-- **G2 ◻️ — the driver.** `jb_puppet.js` plays a `gestures` track: an in-between in, a hold, and
+  in-betweens with both checks, and Add arms for an existing puppet. `puppet_picture.py` squares
+  every picture today (`SIDE`), and its eye and lip searches are fractions of that square, so
+  the 3:4 base needs its own geometry. The rig's pose patches go through the sanitizer, which
+  raises `MAX_PICTURES` and `MAX_RIG_BYTES`, and each pose patch gets a byte budget, like the
+  mouths' `PATCH_BYTES`.
+- **G2 ◻️ — the driver.** `jb_puppet.js` (and its byte-identical frontend copy) plays a `gestures` track: an in-between in, a hold, and
   a way back to rest on 2s. The recipes and the presenter box take the taller figure.
 - **G3 ◻️ — the script.** Bracket tags in `video_assets` narration and **Say something**, word
   times from Parakeet, `gestures` in the manifest, and Jerv's tool text teaching the tags.
@@ -96,5 +100,7 @@ Jerv writes a gesture in a narration line as a bracketed word before the word it
   so every pose is edited from the base, never from another pose.
 - **A hand in front of the face** (`think`). The pose patch draws over the mouth patch, so a
   hand at the chin hides the mouth where it covers it, as a real hand would.
-- **The rig grows.** It goes from about 10 pictures to 20 or more, and from about 60 KB to about
-  200 KB. The fence's caps rise with it, still priced by what it draws.
+- **The rig grows.** A painted rig holds up to 11 pictures now and is already over 100 KB, under
+  a 200 KB cap. Poses and in-betweens add about 12 pictures, each bigger than a mouth patch. The
+  caps rise with them, the rig is still priced by what it draws, and if it gets too big, the
+  in-betweens go first.
