@@ -480,7 +480,8 @@ const walker = (target, arrived, tries = R.HOP_TRIES, turns = R.DETOUR_TURNS, di
   const startDirect = (b, pos, tick) => {
     const to = plan(b, pos, 0);
     const first = R.directStep(R.directStart(to, pos, tick), { pos, tick, inWater: false, ...lookAhead(b, to) });
-    if (first.act === "fail" && first.why === "drop") {
+    // The straight run never digs its way: a drop or a face is pathed round instead.
+    if (first.act === "fail" && first.why === "drop" && s.turn !== -1) {
       s.hop = R.walkStart(to, pos, tick);
       s.move = R.directStart(to, pos, tick);
       if (goDown(b, tick)) return null;
@@ -520,12 +521,12 @@ const walker = (target, arrived, tries = R.HOP_TRIES, turns = R.DETOUR_TURNS, di
     }
     if (s.move) {
       const d = R.directStep(s.move, { pos, tick, inWater: Boolean(b.isInWater), ...lookAhead(b, s.hop.to) });
-      if (d.act === "fail" && d.why === "drop" && goDown(b, tick)) return null;
+      if (d.act === "fail" && d.why === "drop" && s.turn !== -1 && goDown(b, tick)) return null;
       if (d.act === "fail") return fail(b);
       s.move = d.walk;
       if (d.act === "jump") b.jump();
       if (d.act === "climb") {
-        const plan = climb && s.climbs < R.CLIMBS_MAX ? climbStart(b, s.hop.to, tick) : null;
+        const plan = climb && s.turn !== -1 && s.climbs < R.CLIMBS_MAX ? climbStart(b, s.hop.to, tick) : null;
         if (!plan) return fail(b);
         b.stopMoving();
         s.climbs += 1;
@@ -2607,6 +2608,9 @@ const loop = () => {
         finish(b, out[0], out[1]);
       }
     }
+    // A run is a long walk's only: never into a mine's steps, a chase, or the next task,
+    // and hunger goes several times faster at one.
+    if (task?.kind !== "go_to" && b.isSprinting) b.isSprinting = false;
   } catch (e) {
     const t = task;
     task = undefined;

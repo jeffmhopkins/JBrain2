@@ -269,6 +269,9 @@ test("a long trip is run straight at, hop by hop, pathing only where a run fails
   assert.equal(bot.navigations.length, 0);
   assert.ok(bot.moves.length >= 5);
   assert.ok(sprints.includes(true));
+  // Walked: no run left on for what comes next.
+  loops(1);
+  assert.equal(bot.isSprinting, false);
 });
 
 test("go_to stands past a tree's crown, and uses a given height as it is", () => {
