@@ -189,6 +189,10 @@ async def test_a_long_press_gives_a_chat_another_picture_and_a_new_chat_its_next
     got = await store.shuffle(CTX, "mine-a", None)
     assert got is not None and got != showing
     assert await store.pick(CTX, "mine-a", "s-new") == got
+    # What the phone shows is never given again either, though the box holds another.
+    held = await store.pick(CTX, "mine-a", "s1")
+    shown = next(i for i in (_uuid(1), _uuid(2), _uuid(3)) if i != held)
+    assert await store.shuffle(CTX, "mine-a", "s1", shown) not in (held, shown)
     # A set of one has nothing else to give, so it gives that one.
     await store.change_pictures(CTX, "mine-a", lambda _: [_uuid(9)])
     assert await store.shuffle(CTX, "mine-a", "s1") == _uuid(9)

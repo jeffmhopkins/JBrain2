@@ -299,7 +299,11 @@ class ThemeStore:
             return image
 
     async def shuffle(
-        self, ctx: SessionContext, theme_id: str, session_id: str | None
+        self,
+        ctx: SessionContext,
+        theme_id: str,
+        session_id: str | None,
+        showing: str | None = None,
     ) -> str | None:
         """A new picture at random from the set, never the one showing (long-press on the
         chat's background). A saved chat keeps it as its own; a chat not saved yet moves the
@@ -313,8 +317,14 @@ class ThemeStore:
             bg = theme.background
             picks = await self.picks(ctx)
             key = f"{theme_id}/{session_id}" if session_id else None
-            showing = picks.get(key) if key else bg.images[bg.next % len(bg.images)]
-            others = [i for i in bg.images if i != showing] or bg.images
+            held = picks.get(key) if key else bg.images[bg.next % len(bg.images)]
+            # Nor what the phone shows, which may not be the box's yet (a first pick still in
+            # flight, or another phone's shuffle), while the set has a third to give.
+            others = (
+                [i for i in bg.images if i not in (held, showing)]
+                or [i for i in bg.images if i != held]
+                or bg.images
+            )
             image = random.choice(others)  # noqa: S311 - a picture, not a secret
             if key:
                 picks.pop(key, None)

@@ -286,9 +286,17 @@ describe("HomeScreen mode scoping", () => {
       const shell = document.querySelector(".bg-shell") as HTMLElement;
       expect(shell).toHaveClass("has-bg");
       await waitFor(() => expect(asked).toEqual(["pick notes-list"]));
-      const empty = screen.getByText("Nothing captured yet — write your first entry below.");
       vi.useFakeTimers();
+      // The empty line is text to select, not the picture.
+      const empty = screen.getByText("Nothing captured yet — write your first entry below.");
       fireEvent.pointerDown(empty, { clientX: 5, clientY: 5 });
+      act(() => vi.advanceTimersByTime(600));
+      fireEvent.pointerUp(empty);
+      expect(asked).toEqual(["pick notes-list"]);
+      fireEvent.pointerDown(shell.querySelector(".stream") as HTMLElement, {
+        clientX: 5,
+        clientY: 5,
+      });
       act(() => vi.advanceTimersByTime(600));
       vi.useRealTimers();
       expect(asked).toEqual(["pick notes-list", "shuffle notes-list"]);

@@ -3,7 +3,7 @@
 // the first time it opens, and keeps it for good, on every phone. Picks are cached here so a
 // chat opens with its picture already painted.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, generatedImageUrl } from "./api/client";
 import { THEME_EVENT, currentThemeId, themeById } from "./theme";
 import type { Theme } from "./themeColors";
@@ -63,6 +63,9 @@ export function phoneSize(): { w: number; h: number } {
 export function useChatBackdrop(sessionId: string | null): Backdrop | null {
   const [theme, setTheme] = useState(wornTheme);
   const [, bump] = useState(0);
+  // Counts this chat's asks: an answer is kept only if no later ask went out, so a first pick
+  // landing after a shuffle, or the first of two quick shuffles, can't undo the newer one.
+  const asks = useRef(0);
   useEffect(() => {
     const on = () => setTheme(wornTheme());
     window.addEventListener(THEME_EVENT, on);
@@ -82,9 +85,11 @@ export function useChatBackdrop(sessionId: string | null): Backdrop | null {
     if (!theme || !key || !sessionId || images.length === 0 || !stale) return;
     let live = true;
     const fresh = cached === undefined;
+    const ask = ++asks.current;
     api
       .pickThemePicture(theme.id, sessionId)
       .then((imageId) => {
+        if (ask !== asks.current) return;
         keepPick(key, imageId);
         if (imageId) confirmed.add(`${key}:${imageId}`);
         if (live) bump((n) => n + 1);
@@ -101,12 +106,16 @@ export function useChatBackdrop(sessionId: string | null): Backdrop | null {
   }, [theme, key, sessionId, images.length, stale, cached]);
 
   const themeId = theme?.id;
+  // Before the box answers (or for a chat not saved yet), the one it will most likely give.
+  const imageId =
+    bg && images.length > 0 ? (cached ?? images[(bg.next ?? 0) % images.length]) : undefined;
   const shuffle = useCallback(() => {
     if (!themeId) return;
+    const ask = ++asks.current;
     api
-      .shuffleThemePicture(themeId, sessionId)
+      .shuffleThemePicture(themeId, sessionId, imageId)
       .then((imageId) => {
-        if (!imageId) return;
+        if (!imageId || ask !== asks.current) return;
         if (sessionId) {
           keepPick(`${themeId}/${sessionId}`, imageId);
           confirmed.add(`${themeId}/${sessionId}:${imageId}`);
@@ -119,10 +128,7 @@ export function useChatBackdrop(sessionId: string | null): Backdrop | null {
       .catch(() => {
         // Offline or the box is down: the picture stays.
       });
-  }, [themeId, sessionId]);
+  }, [themeId, sessionId, imageId]);
 
-  if (!bg || images.length === 0) return null;
-  // Before the box answers (or for a chat not saved yet), the one it will most likely give.
-  const imageId = cached ?? images[(bg.next ?? 0) % images.length];
-  return imageId ? { url: generatedImageUrl(imageId), dim: bg.dim, shuffle } : null;
+  return bg && imageId ? { url: generatedImageUrl(imageId), dim: bg.dim, shuffle } : null;
 }

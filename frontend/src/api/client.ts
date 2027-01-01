@@ -9453,10 +9453,17 @@ export const api = {
 
   /** Another picture from the set at random, never the one showing: kept by the chat, or
    * with no chat, made the set's next. */
-  async shuffleThemePicture(id: string, sessionId: string | null): Promise<string | null> {
+  async shuffleThemePicture(
+    id: string,
+    sessionId: string | null,
+    showing?: string,
+  ): Promise<string | null> {
     const response = await request(
       `/api/themes/${encodeURIComponent(id)}/background/shuffle`,
-      jsonInit("POST", sessionId ? { session_id: sessionId } : {}),
+      jsonInit("POST", {
+        ...(sessionId ? { session_id: sessionId } : {}),
+        ...(showing ? { showing } : {}),
+      }),
     );
     return ((await response.json()) as { image_id: string | null }).image_id;
   },

@@ -373,6 +373,9 @@ class ShuffleBody(BaseModel):
     session_id: str | None = Field(
         default=None, min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$"
     )
+    # The picture this phone shows, which may not be the box's yet (a first pick in flight,
+    # or another phone's shuffle): the new one is never it either.
+    showing: str | None = Field(default=None, pattern=IMAGE_ID_PATTERN)
 
 
 @router.post("/themes/{theme_id}/background/shuffle")
@@ -381,7 +384,8 @@ async def shuffle(
 ) -> Pick:
     """Another picture from the set for this conversation, at random (long-press on the
     chat's background); with no session, for the next new chat."""
-    return Pick(image_id=await store.shuffle(ctx_for(principal), theme_id, body.session_id))
+    image = await store.shuffle(ctx_for(principal), theme_id, body.session_id, body.showing)
+    return Pick(image_id=image)
 
 
 @router.get("/themes/backgrounds/picks")

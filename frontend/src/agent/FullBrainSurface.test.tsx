@@ -187,6 +187,11 @@ describe("FullBrainSurface", () => {
       fireEvent.pointerMove(shell, { clientX: 50, clientY: 80 });
       act(() => vi.advanceTimersByTime(600));
       expect(shuffle).not.toHaveBeenCalled();
+      // A touch scroll cancels the press.
+      fireEvent.pointerDown(shell, down);
+      fireEvent.pointerCancel(shell);
+      act(() => vi.advanceTimersByTime(600));
+      expect(shuffle).not.toHaveBeenCalled();
       // A press inside a panel is the panel's.
       fireEvent.pointerDown(shell.querySelector(".panel.left") as HTMLElement, down);
       act(() => vi.advanceTimersByTime(600));

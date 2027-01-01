@@ -577,7 +577,9 @@ export function HomeScreen({
               : undefined
           }
           modelLoad={modelLoad}
-          backdrop={backdrop}
+          // A note whose thread hasn't opened shows the set's next; a shuffle there would move
+          // the next new chat's picture, not the note's, so it waits for the thread.
+          backdrop={fb.active || !backdrop ? backdrop : { url: backdrop.url, dim: backdrop.dim }}
         />
       ) : conversational ? (
         // The open chat's past-chat search: its approval card sits in the transcript where jerv

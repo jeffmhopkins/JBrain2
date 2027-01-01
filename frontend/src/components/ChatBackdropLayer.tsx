@@ -113,18 +113,12 @@ export function ChatBackdropLayer({ backdrop }: { backdrop: Backdrop }): ReactNo
 // How far a held finger may drift before the press is a scroll, not a long-press.
 const BG_PRESS_SLOP_PX = 10;
 
-// A press on the bare background: a chat's or the notes list's scroller, its empty line, or
-// the shell around them. Anything inside a bubble, a card, or a panel is its own.
-const BARE = [
-  ".fb-shell",
-  ".fullbrain",
-  ".fb-chat",
-  ".fb-empty",
-  ".bg-shell",
-  ".stream",
-  ".stream-inner",
-  ".stream-empty",
-].join(", ");
+// A press on the bare background: a chat's or the notes list's scroller, or the shell around
+// them. Anything inside a bubble, a card, or a panel is its own.
+// An empty line is text: a long-press there selects a word, so it is left to do that.
+const BARE = [".fb-shell", ".fullbrain", ".fb-chat", ".bg-shell", ".stream", ".stream-inner"].join(
+  ", ",
+);
 
 function onBareBackground(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
