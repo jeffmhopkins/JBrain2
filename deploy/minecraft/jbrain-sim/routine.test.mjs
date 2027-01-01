@@ -819,6 +819,20 @@ test("no trees near: it walks a straight line out to look again, turning where i
   assert.equal(lost().verb, "go_to");
 });
 
+test("a sheep that ran off the points' area spends no try: the shear is sent again", () => {
+  const st = state({ shear_tries: 2 });
+  const s = r.step("shear", {}, { bedmake: true, seen: true });
+  r.learn(s, { status: "failed", outcome: "the sheep ran past the protected points' area" }, st);
+  assert.equal(st.shear_tries, 2);
+  r.learn(s, { status: "failed", outcome: "the sheep went near a protected point" }, st);
+  assert.equal(st.shear_tries, 3);
+  // A few a day: past that, each one counts.
+  for (let i = 1; i < r.RAN_PAST_FREE; i++) r.learn(s, { status: "failed", outcome: "the sheep ran past the protected points' area" }, st);
+  assert.equal(st.shear_tries, 3);
+  r.learn(s, { status: "failed", outcome: "the sheep ran past the protected points' area" }, st);
+  assert.equal(st.shear_tries, 4);
+});
+
 test("wool and no trees: the day's legs spent, it digs in and looks again tomorrow", () => {
   // Trial 52: three wool, a plain with no trees, and the run stopped at noon.
   const st = state({ shear_tries: 1, wood_tried: [...r.WOODS], wood_roams: r.WOOD_ROAMS });

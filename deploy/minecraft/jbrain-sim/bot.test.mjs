@@ -2882,6 +2882,13 @@ test("shear leaves a sheep by a protected point, and fails when the game won't s
   loops(2);
   assert.deepEqual([final("wander").status, final("wander").outcome], ["failed", "the sheep went near a protected point"]);
   assert.equal(wanderer.sheared, undefined);
+  // Off the edge of the points' area instead: told apart, as no pen.
+  protectNone();
+  wanderer.loc = { x: 6, y: 64, z: 0 };
+  send({ op: "shear", id: "off" });
+  wanderer.loc = { x: R.WINDOW + 5, y: 64, z: 0 };
+  loops(2);
+  assert.deepEqual([final("off").status, final("off").outcome], ["failed", "the sheep ran past the protected points' area"]);
   sim.overworld.entities = sim.overworld.entities.filter((e) => e !== wanderer);
   protectNone();
   bot.auto = true;

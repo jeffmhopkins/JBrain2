@@ -2334,7 +2334,13 @@ const shearTask = (b, tick) => {
       const why = R.shearRefusal(sheepFacts(sheep));
       if (why) return ["failed", { outcome: why }];
       // A sheep can wander into a pen while the bot walks after it.
-      if (!free(sheep)) return ["failed", { outcome: "the sheep went near a protected point" }];
+      if (!free(sheep)) {
+        // Past the area the points were sent for is no pen, only ground the bot knows
+        // nothing of yet: trial 53 lost two tries to sheep that ran off the edge when hit.
+        const l = { x: Math.floor(sheep.location.x), z: Math.floor(sheep.location.z), dim: b.dimension.id };
+        if (protect.loaded && !R.inWindow(protect.center, l)) return ["failed", { outcome: "the sheep ran past the protected points' area" }];
+        return ["failed", { outcome: "the sheep went near a protected point" }];
+      }
       if (R.dist(b.location, sheep.location) > R.SHEAR_REACH) {
         if (now - s.nav >= R.RENAV_TICKS) {
           chase(b, sheep);
