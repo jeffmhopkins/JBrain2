@@ -2027,8 +2027,9 @@ export const observation = (o) => {
     // Tools last: a single pickaxe is the rarest stack, and a loop that reads the bag
     // must not think it has none.
     () => {
-      // A bed or chest in the pack is a home to make (routine settleStep).
-      const rare = Object.entries(obs.inv).filter(([id]) => !isTool(id) && !MAKING(id) && !isBed(id) && id !== "chest").sort((a, b) => a[1] - b[1]);
+      // A bed or chest in the pack is a home to make (routine settleStep), and wool one to
+      // come: a cut one would have the bot kill sheep for wool it holds.
+      const rare = Object.entries(obs.inv).filter(([id]) => !isTool(id) && !MAKING(id) && !isBed(id) && !isWool(id) && id !== "chest").sort((a, b) => a[1] - b[1]);
       return Object.keys(obs.inv).length > 8 && rare.length > 0 && delete obs.inv[rare[0][0]];
     },
     () => obs.mobs.length > 0 && obs.mobs.pop(),

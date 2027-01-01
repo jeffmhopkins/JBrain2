@@ -167,6 +167,7 @@ export const freshState = () => ({
   camp_placed: false,
   // Shears tried on sheep toward a bed this run, found or not.
   shear_tries: 0,
+  shear_got: 0,
   shear_why: "",
   shear_wait: false,
   shear_from: null,
@@ -525,6 +526,9 @@ const restStep = (obs, st, tick, atHome, goHome) => {
 };
 
 const SHEAR_TRIES = 8;
+// Tries that got wool, spared from the count: a bed wants three, so past six something
+// (an observation that left its wool out) is wrong, and they count again.
+const SHEAR_GOT_MAX = 6;
 // None to shear near (all shorn, trial 23 on the box 2026-12-31: two shears gave two wool,
 // then four tries in a row found none): a minute's wait, as a shorn sheep grows its wool
 // back eating grass, before the next.
@@ -857,7 +861,7 @@ export const learn = (s, answer, st) => {
     // A try that got no wool counts, a sheep found or not: no sheep near is no reason to
     // stop yet. One that got some doesn't: a kill gives one wool, and trial 30
     // (2027-01-01) used its eight tries on two kills and six chases that timed out.
-    if (!(Number(answer.count) > 0)) st.shear_tries += 1;
+    if (!(Number(answer.count) > 0) || ++st.shear_got > SHEAR_GOT_MAX) st.shear_tries += 1;
     st.shear_why = outcome || status;
     st.shear_wait = outcome.startsWith("no sheep");
     st.fails = 0;
