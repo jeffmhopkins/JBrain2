@@ -1632,6 +1632,21 @@ MOUTH_PEAK_SPAN_S = 0.07
 MOUTH_PEAK_GAP_S = 0.09
 MOUTH_OPEN_B_S = 0.2
 MOUTH_OPEN_S = 0.12
+# Two syllables under one open shape read as one ("still like some syllables could be more
+# distinct", owner, 2027-01-01): 28% of neighboring syllables on that video showed one mouth
+# from peak to peak. Where the voice dips between two peaks under MOUTH_PART_DIP of the
+# softer one and a single open shape spans the dip, a near-shut B parts them for
+# MOUTH_PART_S, three frames, the shortest B the driver keeps inside open speech. Rhubarb often
+# put a B there already, but one or two frames long, and the driver merged it away as a blip:
+# such a B at a dip grows to MOUTH_PART_S.
+MOUTH_PART_GAP_S = 0.45
+MOUTH_PART_DIP = 0.6
+MOUTH_PART_S = 0.11
+# What an open shape keeps either side of a parting B: two frames, the driver's shortest hold.
+MOUTH_PART_KEEP_S = 0.07
+MOUTH_PART_NEAR_S = 0.06
+MOUTH_PART_MARGIN_S = 0.03
+MOUTH_OPEN_SHAPES = frozenset("CDEFH")
 # What a read that never moved looks like (`_held`).
 MOUTH_HELD_S = 1.0
 MOUTH_MIN_SPEECH_S = 0.8
@@ -1670,14 +1685,14 @@ def mouth_cues(wav: bytes, text: str) -> list[dict[str, Any]] | None:
             if cues is None:
                 return None
             if not _held(cues := _rest_on_silence(cues, levels)):
-                return _open_syllables(cues, levels)
+                return _part_syllables(_open_syllables(cues, levels), levels)
             if deadline - time.monotonic() < RHUBARB_RETRY_MIN_S:
                 return None
             print("[mouth] one shape held over the line; read phonetically", file=sys.stderr)
             again = _rhubarb(clip, None, deadline, phonetic=True)
             if again is None or _held(again := _rest_on_silence(again, levels)):
                 return None
-            return _open_syllables(again, levels)
+            return _part_syllables(_open_syllables(again, levels), levels)
     finally:
         _rhubarb_lock.release()
 
@@ -1803,9 +1818,9 @@ def _rest_on_silence(cues: list[dict[str, Any]], levels: Levels) -> list[dict[st
     return out
 
 
-def _syllable_peaks(levels: Levels) -> list[float]:
-    """The middle of each voiced syllable's loudest window, in seconds. Never under the quiet
-    bar, so a line that is mostly pause can't count its room tone."""
+def _peak_windows(levels: Levels) -> list[int]:
+    """Each voiced syllable's loudest window. Never under the quiet bar, so a line that is
+    mostly pause can't count its room tone."""
     floor = max(_loud_level(levels) * MOUTH_PEAK_SHARE, _quiet_bar(levels))
     span = round(MOUTH_PEAK_SPAN_S * CED_RATE / MOUTH_HOP)
     gap = round(MOUTH_PEAK_GAP_S * CED_RATE / MOUTH_HOP)
@@ -1820,7 +1835,16 @@ def _syllable_peaks(levels: Levels) -> list[float]:
                 peaks[-1] = k
             continue
         peaks.append(k)
-    return [(k * MOUTH_HOP + MOUTH_QUIET_WINDOW / 2) / CED_RATE for k in peaks]
+    return peaks
+
+
+def _window_s(k: int) -> float:
+    return (k * MOUTH_HOP + MOUTH_QUIET_WINDOW / 2) / CED_RATE
+
+
+def _syllable_peaks(levels: Levels) -> list[float]:
+    """The middle of each voiced syllable's loudest window, in seconds."""
+    return [_window_s(k) for k in _peak_windows(levels)]
 
 
 def _open_syllables(cues: list[dict[str, Any]], levels: Levels) -> list[dict[str, Any]]:
@@ -1851,6 +1875,94 @@ def _open_syllables(cues: list[dict[str, Any]], levels: Levels) -> list[dict[str
             at = hi
         if at < end or not opens:
             out.append({**cue, "start": at} if opens else dict(cue))
+    return out
+
+
+def _grow_parting(out: list[dict[str, Any]], at: int, lo: float, hi: float) -> bool:
+    """Grow the short B at `out[at]`, between two open shapes, to MOUTH_PART_S from their
+    spare, as far as each keeps MOUTH_PART_KEEP_S and the B stays inside `lo`..`hi`. Whether
+    the B is a parting now."""
+    if at == 0 or at == len(out) - 1:
+        return False
+    prev, cue, nxt = out[at - 1], out[at], out[at + 1]
+    need = MOUTH_PART_S - (cue["end"] - cue["start"])
+    if need <= 0:
+        return True
+    if prev["value"] not in MOUTH_OPEN_SHAPES or nxt["value"] not in MOUTH_OPEN_SHAPES:
+        return False
+    room_before = max(0.0, min(prev["end"] - prev["start"] - MOUTH_PART_KEEP_S, cue["start"] - lo))
+    room_after = max(0.0, min(nxt["end"] - nxt["start"] - MOUTH_PART_KEEP_S, hi - cue["end"]))
+    if room_before + room_after < need - 1e-6:
+        return False
+    before = min(need / 2, room_before)
+    after = min(need - before, room_after)
+    before = need - after
+    cue["start"] = prev["end"] = round(cue["start"] - before, 3)
+    cue["end"] = nxt["start"] = round(cue["end"] + after, 3)
+    return True
+
+
+def _look(value: str) -> str:
+    return "C" if value == "H" else value
+
+
+def _part_syllables(cues: list[dict[str, Any]], levels: Levels) -> list[dict[str, Any]]:
+    """`cues` with a B at the dip between two neighboring syllables that one open shape spans.
+    A parting stays MOUTH_PART_MARGIN_S clear of both peaks, so it never shuts a vowel."""
+    peaks = _peak_windows(levels) if levels else []
+    gap = MOUTH_PART_GAP_S * CED_RATE / MOUTH_HOP
+    dips: list[tuple[float, float, float]] = []
+    for a, b in zip(peaks, peaks[1:], strict=False):
+        if b - a > gap:
+            continue
+        low = min(range(a + 1, b), key=lambda k: levels[k][0], default=None)
+        if low is None or levels[low][0] >= MOUTH_PART_DIP * min(levels[a][0], levels[b][0]):
+            continue
+        dips.append((_window_s(a), _window_s(low), _window_s(b)))
+    out = [dict(c) for c in cues]
+    half = MOUTH_PART_S / 2
+    for first, dip, second in dips:
+        lo_bound, hi_bound = first + MOUTH_PART_MARGIN_S, second - MOUTH_PART_MARGIN_S
+        if hi_bound - lo_bound < MOUTH_PART_S:
+            continue
+        # Rhubarb's own B between the peaks, the one nearest the dip, grows first.
+        near = [
+            i
+            for i, c in enumerate(out)
+            if c["value"] == "B"
+            and c["start"] >= lo_bound - 1e-6
+            and c["end"] <= hi_bound + 1e-6
+            and abs((c["start"] + c["end"]) / 2 - dip) <= MOUTH_PART_NEAR_S
+        ]
+        if near:
+            best = min(near, key=lambda i: abs((out[i]["start"] + out[i]["end"]) / 2 - dip))
+            if _grow_parting(out, best, lo_bound, hi_bound):
+                continue
+        mid = min(max(dip, lo_bound + half), hi_bound - half)
+        at = next((i for i, c in enumerate(out) if c["start"] <= mid < c["end"]), None)
+        if at is None or out[at]["value"] not in MOUTH_OPEN_SHAPES:
+            continue
+        # Only where the mouth would not change between the peaks: the run of cues that
+        # look alike around the dip (C and H are one mouth) spans both.
+        look = _look(out[at]["value"])
+        lo_i, hi_i = at, at
+        while lo_i > 0 and _look(out[lo_i - 1]["value"]) == look:
+            lo_i -= 1
+        while hi_i < len(out) - 1 and _look(out[hi_i + 1]["value"]) == look:
+            hi_i += 1
+        if out[lo_i]["start"] > first or out[hi_i]["end"] <= second:
+            continue
+        cue = out[at]
+        lo, hi = round(mid - half, 3), round(mid + half, 3)
+        # The open shape keeps a hold on both sides, else the B would swallow a syllable's
+        # own mouth.
+        if lo - cue["start"] < MOUTH_PART_KEEP_S or cue["end"] - hi < MOUTH_PART_KEEP_S:
+            continue
+        out[at : at + 1] = [
+            {**cue, "end": lo},
+            {"start": lo, "end": hi, "value": "B"},
+            {**cue, "start": hi},
+        ]
     return out
 
 

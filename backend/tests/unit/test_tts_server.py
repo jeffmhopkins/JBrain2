@@ -1268,6 +1268,101 @@ def test_room_tone_on_a_mostly_silent_line_is_no_syllable(server: types.ModuleTy
     assert all(p > 1.8 for p in server._syllable_peaks(levels))
 
 
+def _two_syllables(dip: float) -> list[tuple[float, float]]:
+    # Peaks at windows 10 and 30 (0.11 s and 0.31 s), the voice falling to `dip` of them at 20.
+    levels = [(0.001, 0.05)] * 45
+    for k in range(5, 36):
+        levels[k] = (0.1 * (1 - (1 - dip) * max(0.0, 1 - abs(k - 20) / 10)), 0.05)
+    levels[10] = levels[30] = (0.11, 0.05)
+    return levels
+
+
+def test_two_syllables_under_one_open_shape_are_parted(server: types.ModuleType) -> None:
+    """Two syllables under one open mouth read as one (owner, 2027-01-01: "some syllables
+    could be more distinct")."""
+    parted = server._part_syllables(
+        [{"start": 0.0, "end": 0.45, "value": "C"}], _two_syllables(0.3)
+    )
+    assert [c["value"] for c in parted] == ["C", "B", "C"]
+    b = parted[1]
+    assert b["end"] - b["start"] == pytest.approx(server.MOUTH_PART_S, abs=0.002)
+    assert b["start"] < 0.21 < b["end"]
+
+
+def test_a_shallow_dip_or_a_changing_mouth_is_not_parted(server: types.ModuleType) -> None:
+    one = [{"start": 0.0, "end": 0.45, "value": "C"}]
+    assert server._part_syllables(one, _two_syllables(0.9)) == one
+    # C then E already changes the mouth between the peaks.
+    two = [{"start": 0.0, "end": 0.22, "value": "C"}, {"start": 0.22, "end": 0.45, "value": "E"}]
+    assert server._part_syllables(two, _two_syllables(0.3)) == two
+    # H looks like C, so H then C is one mouth and is parted.
+    alike = [{"start": 0.0, "end": 0.35, "value": "H"}, {"start": 0.35, "end": 0.45, "value": "C"}]
+    assert "B" in [c["value"] for c in server._part_syllables(alike, _two_syllables(0.3))]
+    assert server._part_syllables(one, []) == one
+
+
+def test_rhubarbs_short_b_near_the_dip_grows_to_a_parting(server: types.ModuleType) -> None:
+    """Rhubarb's own B between syllables, a frame or two long, was merged away by the driver
+    as a blip."""
+    cues = [
+        {"start": 0.0, "end": 0.2, "value": "C"},
+        {"start": 0.2, "end": 0.25, "value": "B"},
+        {"start": 0.25, "end": 0.45, "value": "D"},
+    ]
+    parted = server._part_syllables(cues, _two_syllables(0.3))
+    assert [c["value"] for c in parted] == ["C", "B", "D"]
+    assert parted[1]["end"] - parted[1]["start"] == pytest.approx(server.MOUTH_PART_S, abs=0.002)
+    assert parted[0]["end"] == parted[1]["start"] and parted[1]["end"] == parted[2]["start"]
+    # Between neighbors with no spare, it stays as it was.
+    tight = [
+        {"start": 0.13, "end": 0.2, "value": "C"},
+        {"start": 0.2, "end": 0.25, "value": "B"},
+        {"start": 0.25, "end": 0.32, "value": "D"},
+    ]
+    assert server._part_syllables(tight, _two_syllables(0.3)) == tight
+
+
+def test_rhubarbs_b_on_a_peak_is_not_grown_over_it(server: types.ModuleType) -> None:
+    cues = [
+        {"start": 0.0, "end": 0.26, "value": "C"},
+        {"start": 0.26, "end": 0.32, "value": "B"},
+        {"start": 0.32, "end": 0.45, "value": "D"},
+    ]
+    parted = server._part_syllables(cues, _two_syllables(0.3))
+    assert {"start": 0.26, "end": 0.32, "value": "B"} in parted
+    peak = server._syllable_peaks(_two_syllables(0.3))[1]
+    grown = [c for c in parted if c["value"] == "B" and c["start"] <= peak < c["end"]]
+    assert grown == [{"start": 0.26, "end": 0.32, "value": "B"}]
+
+
+def test_a_parting_never_covers_a_syllables_peak(server: types.ModuleType) -> None:
+    import random  # noqa: PLC0415 - this test alone
+
+    rng = random.Random(7)
+    for _ in range(1500):
+        # Syllables: swells at random spacing, each falling off over a few windows.
+        centers = sorted(rng.sample(range(3, 58), rng.randint(2, 6)))
+        levels = [
+            (0.002 + max(0.1 * max(0.0, 1 - abs(k - c) / rng.randint(3, 8)) for c in centers), 0.05)
+            for k in range(60)
+        ]
+        cues, t = [], 0.0
+        while t < 0.6:
+            step = round(rng.choice([0.03, 0.05, 0.07, 0.12, 0.2]), 3)
+            cues.append(
+                {"start": round(t, 3), "end": round(t + step, 3), "value": rng.choice("BCDEH")}
+            )
+            t += step
+        peaks = server._syllable_peaks(levels)
+        before = {(c["start"], c["end"]) for c in cues if c["value"] == "B"}
+        parted = server._part_syllables(cues, levels)
+        assert all(a["end"] == b["start"] for a, b in zip(parted, parted[1:], strict=False))
+        for c in parted:
+            if c["value"] != "B" or (c["start"], c["end"]) in before:
+                continue
+            assert not any(c["start"] <= p < c["end"] for p in peaks), (c, peaks)
+
+
 def _held_rhubarb(tmp_path: Path, *, phonetic_moves: bool) -> Path:
     """A stand-in that holds one "B" over the line, as Rhubarb's word recognizer did on one of
     the owner's cloned voices, and with `-r phonetic` moves only when told to."""
