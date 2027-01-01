@@ -1,6 +1,6 @@
 ---
 name: spawn_subagent
-version: 23
+version: 24
 permission: web
 cost_class: expensive
 params:
@@ -89,7 +89,10 @@ params:
               reasoning model. "high" is SLOW and expensive on local hardware (a
               high-effort child can run several minutes) — reserve it for a genuinely
               deep or analytical brief. Prefer "low" for a quick lookup or "medium" for
-              ordinary gathering. "none" skips the thinking trace. Ignored for a
+              ordinary gathering. "none" skips the thinking trace: use it for a brief
+              that only writes something out, with no tools (a long list, a draft), since
+              a child's thinking and its answer share one output budget and one that plans
+              a long output in its thinking runs out before it writes it. Ignored for a
               non-reasoning model. Omit to use the child's default.
         required: [brief]
     max_parallel:

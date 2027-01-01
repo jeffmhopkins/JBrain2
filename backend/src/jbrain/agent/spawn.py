@@ -442,6 +442,11 @@ class _ChildResult:
     # roster card can deep-link each row to the sub-agent's session on reopen.
     session_id: str
     truncated: bool = False
+    # The round that wrote its answer hit the output cap (`AgentResult.length_cut`). It still
+    # counts as finished (the cap is a cap, not a fault), but jerv is told, since a length-cut
+    # answer reads as whole: five helpers cut off mid-list came back looking complete
+    # (2027-01-01).
+    cut_off: bool = False
     # The web pages this child's internet tools actually reached (the real URLs, captured
     # from the tool calls — never parsed from prose). Carried up so the parent can cite the
     # pages behind a child's findings: the child's `[^n]` markers are local and die at this
@@ -1893,6 +1898,7 @@ class SpawnService:
                 ok=ok,
                 session_id=child.id,
                 truncated=truncated,
+                cut_off=result.length_cut,
                 # The real URLs the child reached — the favicon citation targets, carried
                 # up so the parent can keep them tied to the findings (see field doc).
                 web_sources=tuple(result.web_sources),
@@ -1930,6 +1936,15 @@ class SpawnService:
             )
 
 
+# Said after a length-cut child's summary, outside what it wrote, so jerv neither takes the
+# answer as whole nor starts a fresh helper when the one it has can carry on.
+_CUT_OFF_NOTE = (
+    "(It hit the output limit, so this may be incomplete or only a stand-in for the answer."
+    ' For the rest, `reopen` it with a smaller ask or effort "none": its thinking and its'
+    " answer share one output budget.)"
+)
+
+
 def _observation(results: list[_ChildResult]) -> str:
     """Fold the fan's summaries into one observation for the parent to synthesize —
     stable label order, each child framed as data. A failure is surfaced ([FAILED])."""
@@ -1939,6 +1954,8 @@ def _observation(results: list[_ChildResult]) -> str:
     for r in results:
         tag = "" if r.ok else " [FAILED]"
         block = f"## {r.label} ({r.persona}){tag}\n{r.summary}".rstrip()
+        if r.cut_off:
+            block += "\n" + _CUT_OFF_NOTE
         if r.desk:
             # The names are the helper's choosing, so they sit inside its framed block.
             block += "\nOn the desk: " + "; ".join(r.desk) + ". pad_read one to use it."

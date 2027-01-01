@@ -367,6 +367,65 @@ async def test_capped_child_with_a_synthesized_answer_is_not_truncated(
     assert view.view.data["truncated"] is False  # complete-but-deep, not a red ✕
 
 
+async def test_a_length_cut_child_is_ok_but_jerv_is_told_it_was_cut(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A child cut at the output cap still counts as finished, but its result says so and
+    points at `reopen`: five helpers cut off mid-list came back looking whole (2027-01-01).
+    The note is jerv's, outside the child's own words, so the roster card's summary is
+    untouched."""
+
+    class _LengthCutLoop(_FakeLoop):
+        async def run(self, **kw):  # noqa: ANN003
+            _FakeLoop.calls.append(kw)
+            return AgentResult(
+                text="7382\n149",
+                stop_reason="max_tokens",
+                steps=1,
+                cost_tokens=9,
+                length_cut=True,
+            )
+
+    _FakeLoop.calls = []
+    monkeypatch.setattr(spawn_mod, "AgentLoop", _LengthCutLoop)
+    svc = SpawnService(
+        router=_FakeRouter(),  # type: ignore[arg-type]
+        registry=object(),  # type: ignore[arg-type]
+        sessions=_FakeSessions(),  # type: ignore[arg-type]
+        runlog=_FakeRunLog(),  # type: ignore[arg-type]
+    )
+    captured: list = []
+    out = await svc.spawn_fan(
+        _capturing_ctx(captured), {"tasks": [{"persona": "research", "brief": "x", "label": "L"}]}
+    )
+    assert "[FAILED]" not in out
+    assert spawn_mod._CUT_OFF_NOTE in out and "`reopen`" in out
+    view = [e for e in captured if e.type == "tool_view"][-1]
+    assert view.view.data["children"][0]["summary"] == "7382\n149"
+
+
+async def test_a_budget_cut_child_gets_no_output_limit_note(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _CappedLoop(_FakeLoop):
+        async def run(self, **kw):  # noqa: ANN003
+            _FakeLoop.calls.append(kw)
+            return AgentResult(text="findings", stop_reason="budget", steps=4, cost_tokens=9)
+
+    _FakeLoop.calls = []
+    monkeypatch.setattr(spawn_mod, "AgentLoop", _CappedLoop)
+    svc = SpawnService(
+        router=_FakeRouter(),  # type: ignore[arg-type]
+        registry=object(),  # type: ignore[arg-type]
+        sessions=_FakeSessions(),  # type: ignore[arg-type]
+        runlog=_FakeRunLog(),  # type: ignore[arg-type]
+    )
+    out = await svc.spawn_fan(
+        _capturing_ctx([]), {"tasks": [{"persona": "research", "brief": "x", "label": "L"}]}
+    )
+    assert spawn_mod._CUT_OFF_NOTE not in out
+
+
 async def test_step_limited_child_with_a_forced_answer_is_ok_and_not_truncated(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

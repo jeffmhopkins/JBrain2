@@ -932,9 +932,10 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         ),
         # v24: image_search, for a brief that asks for pictures.
         # v25: Reddit threads are found by web_search, not Reddit's own search.
+        # v26: a brief that only writes something out is done directly, not refused.
         "research": (
-            "agent-research-v25",
-            "a0979ce26a956c404ce5346ed63861f0a845403c29a9b43bfe40646015bf7ec9",
+            "agent-research-v26",
+            "9029c2e8b215aab2734af2186e2d0a725181e5515a0be0d60058bebb1865b561",
         ),
         # A helper that looks at handed pictures and reports, never edits (owner 2026-12-23).
         # v2: image_search, as a helper has it. v3: watches a handed-over video.

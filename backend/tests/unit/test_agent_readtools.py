@@ -2032,10 +2032,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v21: American spelling, no change in what it does.
         # v22: a reviewer takes a made video (`genvideo:`) and watches it.
         # v23: eight helpers run at once, not five (owner 2027-01-01).
+        # v24: effort "none" for a brief that only writes something out.
         "spawn_subagent.tool": (
             "spawn_subagent",
-            23,
-            "cb027ecf2e3143c35397e7f346d2de49780af487b8146b8cffbb4f0fd997c26b",
+            24,
+            "a12e47956ecd1bcafc77de7a95710a60c492162d45889e17a379d17bd36cc680",
         ),
         # v2 takes `timeout_s`: a wait that runs out hands back what finished and how the
         # rest are doing, so jerv decides again instead of blocking.
