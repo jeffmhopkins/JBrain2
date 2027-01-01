@@ -10,7 +10,16 @@
 // fan: steel running, green done, rose failed (DESIGN.md "Sub-agent spawning surfaces"); the
 // role mark is the one exception, helper violet and builder amber (BUILDER_AGENTS_PLAN B3).
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import type { ReactNode } from "react";
 import type { PadFile } from "../api/client";
 import { DESK, DeskSheet, isDesk, savedBy, usePadFiles } from "./PadFiles";
@@ -245,6 +254,10 @@ export function deskPlaces(
       byChild.set(under, [...(byChild.get(under) ?? []), f]);
       continue;
     }
+    // Another crew's file that none of this crew read (an earlier set, in this turn or one
+    // before): it belongs on that crew's line, not repeated on every crew's after it (owner
+    // 2027-01-01). The desk link still counts it.
+    if (owner && read.length === 0) continue;
     loose.push(f);
     if (read.length > 1) readBy.set(f.name, read.length);
   }
@@ -307,6 +320,57 @@ export function crewGist(crew: readonly SubagentChild[], deskCount: number): str
   return [`${n} ${noun}${n === 1 ? "" : "s"}`, ...said, ...desk].join(" · ");
 }
 
+// Which crews' trays are slid shut, by their lanes' anchor. The tray and its start marker sit
+// apart in the turn (the marker in jerv's answer, the tray under it), and a shut tray leaves
+// nothing below the reply (owner 2027-01-01), so the marker is where it opens again: both read
+// this one store.
+const shutCrews = new Set<string>();
+// How many start markers for each crew are in the answer: with none, a shut tray keeps its
+// one-line gist, so it is never a dead end (a deep-research card nests its lanes with none).
+const markedCrews = new Map<string, number>();
+const crewListeners = new Set<() => void>();
+
+function crewsChanged(): void {
+  for (const l of crewListeners) l();
+}
+
+function subscribeCrews(l: () => void): () => void {
+  crewListeners.add(l);
+  return () => {
+    crewListeners.delete(l);
+  };
+}
+
+function setCrewShut(anchor: string, shut: boolean): void {
+  if (shutCrews.has(anchor) === shut) return;
+  if (shut) shutCrews.add(anchor);
+  else shutCrews.delete(anchor);
+  crewsChanged();
+}
+
+function useCrewShut(anchor: string): boolean {
+  return useSyncExternalStore(subscribeCrews, () => shutCrews.has(anchor));
+}
+
+function useCrewMarked(anchor: string): boolean {
+  return useSyncExternalStore(subscribeCrews, () => (markedCrews.get(anchor) ?? 0) > 0);
+}
+
+/** Counts this marker as a way back to its crew's tray while it is on screen. */
+function useMarksCrew(anchor: string, on: boolean): void {
+  useEffect(() => {
+    if (!on) return;
+    markedCrews.set(anchor, (markedCrews.get(anchor) ?? 0) + 1);
+    crewsChanged();
+    return () => {
+      const n = (markedCrews.get(anchor) ?? 1) - 1;
+      if (n > 0) markedCrews.set(anchor, n);
+      else markedCrews.delete(anchor);
+      crewsChanged();
+    };
+  }, [anchor, on]);
+}
+
 /** The id the lanes of one spawn call carry, so its start marker can scroll to them. */
 export function lanesAnchor(callId: string): string {
   return `fb-hl-${callId}`;
@@ -327,6 +391,10 @@ export function HelperStartMarker({
   pinned?: boolean | undefined;
 }): ReactNode {
   const children = fan.children;
+  const anchor = lanesAnchor(callId);
+  const shut = useCrewShut(anchor);
+  // The pinned copy shows only while this one is mounted, so only this one counts.
+  useMarksCrew(anchor, !pinned && children.length > 0);
   if (children.length === 0) return null;
   const ended = children.filter((c) => c.status !== "running").length;
   const n = children.length;
@@ -341,14 +409,22 @@ export function HelperStartMarker({
       className={`fb-hsm${pinned ? " pinned" : ""}`}
       // The copy in the answer is the one a pin looks for.
       data-hsm={pinned ? undefined : callId}
+      data-hsm-lanes={pinned ? undefined : anchor}
+      // Only a shut tray makes this a toggle; open, a press just scrolls to it.
+      aria-expanded={shut ? false : undefined}
       onClick={() => {
         const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-        document.getElementById(lanesAnchor(callId))?.scrollIntoView({
-          behavior: still ? "auto" : "smooth",
-          block: "nearest",
-        });
+        const reveal = () =>
+          document.getElementById(anchor)?.scrollIntoView({
+            behavior: still ? "auto" : "smooth",
+            block: "nearest",
+          });
+        if (!shut) return reveal();
+        // A shut tray opens first, and the scroll waits a frame for it to have a height.
+        setCrewShut(anchor, false);
+        requestAnimationFrame(reveal);
       }}
-      aria-label={`${head}, ${ended} of ${n} done. ${pinned ? "Show their live work" : allEnded ? "Show them below" : "Show their live work below"}`}
+      aria-label={`${head}, ${ended} of ${n} done. ${shut ? "Show the helpers" : pinned ? "Show their live work" : allEnded ? "Show them below" : "Show their live work below"}`}
     >
       <span className={`fb-hsm-dot${ended === n ? " done" : ""}`} aria-hidden="true" />
       <span className="fb-hsm-tx">
@@ -361,7 +437,15 @@ export function HelperStartMarker({
         ))}
       </span>
       <span className="fb-hsm-jump" aria-hidden="true">
-        {pinned ? "Live above ↑" : allEnded ? "Below ↓" : "Live below ↓"}
+        {shut
+          ? pinned
+            ? "Show ↑"
+            : "Show ↓"
+          : pinned
+            ? "Live above ↑"
+            : allEnded
+              ? "Below ↓"
+              : "Live below ↓"}
       </span>
     </button>
   );
@@ -385,7 +469,10 @@ function crewsAbove(chat: HTMLElement, crews: readonly LiveCrew[]): string[] {
     const marker = chat.querySelector(`[data-hsm="${CSS.escape(c.callId)}"]`);
     // No marker in the answer (a deep-research turn nests its fan instead): nothing to pin.
     if (!marker) continue;
-    const lanes = document.getElementById(lanesAnchor(c.callId));
+    // A shut tray has no box to measure: only its marker counts.
+    const lanes = shutCrews.has(lanesAnchor(c.callId))
+      ? null
+      : document.getElementById(lanesAnchor(c.callId));
     const bottom = Math.max(
       marker.getBoundingClientRect().bottom,
       lanes?.getBoundingClientRect().bottom ?? Number.NEGATIVE_INFINITY,
@@ -475,15 +562,36 @@ export function HelperLanes({
   const [files, reread] = usePadFiles(chatId, Boolean(chatId) && children.length > 0, stamp);
   // undefined: closed; null: the sheet's list; a name: that file, read in the sheet.
   const [sheet, setSheet] = useState<string | null | undefined>(undefined);
-  // The whole tree folded to one line (owner 2026-12-29: "collapsible if I click on it").
-  const [folded, setFolded] = useState(false);
+  // The tray slid shut (owner 2026-12-29: "collapsible if I click on it"), which leaves nothing
+  // under the reply; its start marker opens it again (owner 2027-01-01). Keyed by the anchor the
+  // marker knows; lanes with none (a test, say) keep their own key.
+  const ownKey = useId();
+  const key = anchor ?? ownKey;
+  const folded = useCrewShut(key);
+  const marked = useCrewMarked(key);
+  useEffect(() => () => setCrewShut(key, false), [key]);
   // Set by a slide and cleared when its ease ends, so only a slide eases the tray's contents
   // in, never a mount (coming back from the accordion, say).
   const [slid, setSlid] = useState(false);
-  const slide = (to: boolean) => {
-    setSlid(true);
-    setFolded(to);
+  const slide = (to: boolean, byKeyboard = false) => {
+    // From the keyboard the control goes with the tray, so focus moves to what opens it again.
+    // A tap leaves focus alone (a tap focuses the button it lands on too, so focus alone can't
+    // tell them apart): moving it would scroll the reader up to the marker.
+    if (to && byKeyboard) {
+      if (marked)
+        document
+          .querySelector<HTMLElement>(`[data-hsm-lanes="${CSS.escape(key)}"]`)
+          ?.focus({ preventScroll: true });
+      else refocus.current = ".fb-hl-folded";
+    }
+    setCrewShut(key, to);
   };
+  // Opening eases the lanes in from the lip, wherever it was opened from.
+  const wasShut = useRef(folded);
+  useEffect(() => {
+    if (wasShut.current && !folded) setSlid(true);
+    wasShut.current = folded;
+  }, [folded]);
   // The grab bar's press: where it started, and whether it traveled far enough to be a drag
   // (the click that follows a drag is then swallowed, so it doesn't undo the slide).
   const drag = useRef<{ y: number; dragged: boolean } | null>(null);
@@ -529,6 +637,34 @@ export function HelperLanes({
   const first = loose[0];
   const rest = loose.length - 1;
   const gist = crewGist(children, deskCount);
+  const sheetNode = chatId && sheet !== undefined && (
+    <DeskSheet
+      sessionId={chatId}
+      files={files}
+      labels={labels}
+      stamp={stamp}
+      initial={sheet}
+      onChanged={reread}
+      onClose={() => setSheet(undefined)}
+    />
+  );
+  const status = (
+    <output className="fb-hl-sr">
+      {live > 0
+        ? `${live} helper${live === 1 ? "" : "s"} running`
+        : `${children.length} helpers finished`}
+    </output>
+  );
+  // Shut: nothing under the reply but the anchor its marker scrolls to and the live count a
+  // screen reader hears.
+  if (folded && marked)
+    return (
+      // No landmark: an empty "Helpers" region would be a stop with nothing in it.
+      <section className="fb-hl-shut" id={anchor} ref={section}>
+        {status}
+        {sheetNode}
+      </section>
+    );
   return (
     <section
       className={`fb-hl${slid ? " slid" : ""}`}
@@ -540,11 +676,7 @@ export function HelperLanes({
       aria-label="Helpers"
       ref={section}
     >
-      <output className="fb-hl-sr">
-        {live > 0
-          ? `${live} helper${live === 1 ? "" : "s"} running`
-          : `${children.length} helpers finished`}
-      </output>
+      {status}
       {folded ? (
         <div className="fb-hl-lanes" key="folded">
           <button
@@ -574,11 +706,8 @@ export function HelperLanes({
             type="button"
             className="fb-hl-fold"
             aria-expanded
-            onClick={() => {
-              refocus.current = ".fb-hl-folded";
-              slide(true);
-            }}
-            aria-label={`Fold the helpers to one line: ${gist}`}
+            onClick={(e) => slide(true, e.detail === 0)}
+            aria-label={`Hide the helpers: ${gist}`}
           />
           {children.map((c) => {
             const builder = isBuilder(c);
@@ -710,52 +839,44 @@ export function HelperLanes({
           )}
         </div>
       )}
-      {/* The tray's grab bar (owner 2027-01-01: "more like a slidable tray"): a tap slides it
-        either way, a drag up closes it and a drag down opens it. Pointer-only: the fold strip
-        and the folded line already do the same from the keyboard and a screen reader, so a
-        third control saying it again would only be noise there. */}
-      <button
-        type="button"
-        className="fb-hl-handle"
-        tabIndex={-1}
-        aria-hidden="true"
-        onPointerDown={(e) => {
-          if (!e.isPrimary || e.button !== 0) return;
-          drag.current = { y: e.clientY, dragged: false };
-          e.currentTarget.setPointerCapture?.(e.pointerId);
-        }}
-        onPointerUp={(e) => {
-          const d = drag.current;
-          if (!d) return;
-          const dy = e.clientY - d.y;
-          if (Math.abs(dy) < DRAG_PX) return;
-          d.dragged = true;
-          slide(dy < 0);
-        }}
-        onPointerCancel={() => {
-          drag.current = null;
-        }}
-        onClick={() => {
-          // A touch that moved sends no click on some phones, so the next press starts fresh
-          // in onPointerDown either way.
-          const dragged = drag.current?.dragged;
-          drag.current = null;
-          if (!dragged) slide(!folded);
-        }}
-      >
-        <i />
-      </button>
-      {chatId && sheet !== undefined && (
-        <DeskSheet
-          sessionId={chatId}
-          files={files}
-          labels={labels}
-          stamp={stamp}
-          initial={sheet}
-          onChanged={reread}
-          onClose={() => setSheet(undefined)}
-        />
+      {/* The tray's grab bar (owner 2027-01-01: "more like a slidable tray"): a tap or a drag
+        up slides it shut. Pointer-only: the fold strip does the same from the keyboard and a
+        screen reader, so a second control saying it again would only be noise there. */}
+      {!folded && (
+        <button
+          type="button"
+          className="fb-hl-handle"
+          tabIndex={-1}
+          aria-hidden="true"
+          onPointerDown={(e) => {
+            if (!e.isPrimary || e.button !== 0) return;
+            drag.current = { y: e.clientY, dragged: false };
+            e.currentTarget.setPointerCapture?.(e.pointerId);
+          }}
+          onPointerUp={(e) => {
+            const d = drag.current;
+            if (!d) return;
+            const dy = e.clientY - d.y;
+            if (Math.abs(dy) < DRAG_PX) return;
+            // Down is a drag that goes nowhere: the tray is already open.
+            d.dragged = true;
+            if (dy < 0) slide(true);
+          }}
+          onPointerCancel={() => {
+            drag.current = null;
+          }}
+          onClick={() => {
+            // A touch that moved sends no click on some phones, so the next press starts fresh
+            // in onPointerDown either way.
+            const dragged = drag.current?.dragged;
+            drag.current = null;
+            if (!dragged) slide(true);
+          }}
+        >
+          <i />
+        </button>
       )}
+      {sheetNode}
     </section>
   );
 }
