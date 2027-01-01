@@ -438,6 +438,12 @@ def build_body_rig(
 is_body_rig = puppets.is_body_rig
 
 
+def body_pictures(look: pp.Look, gestures: tuple[str, ...]) -> int:
+    """The pictures `figure` paints after the figure itself: the blink, every mouth, and each
+    gesture with its in-between."""
+    return 1 + pp.head_pictures(look, screen=False, blink=False) + 2 * len(gestures)
+
+
 async def _cut_body(cutout: pp.Cutout | None, img: Image.Image) -> Image.Image | None:
     """The cutout of a whole picture at its own size, or None when there is none to be had or
     it kept nothing like a character."""
@@ -455,6 +461,8 @@ async def _pose(
     """One pose painted and looked over, once more with the next seed when it moved the face or
     missed; None when it never came right."""
     for again in range(2):
+        if again:
+            pp.expect(p.render, 1)
         img = await p.edit_whole(prompt + KEEP_ARMS, again)
         if face_moved(body, img, face):
             await p.say("That pose moved the face; painting it again…\n")
@@ -499,6 +507,8 @@ async def figure(
     p.framed(body, frame)
     closed = p.head_of(blink)
     seen = await pp.mouth_verdict(p.router, p.face, closed, local_only=p.local_only)
+    if seen.wrong is not None:
+        pp.expect(p.render, 1)
     # A blink that changed more than the eyelids is painted again, and checked, on the face.
     head = await pp._head(
         p, cutout=None, backdrop=False, blink=closed if seen.wrong is None else None
@@ -510,6 +520,7 @@ async def figure(
         await say(g.said)
         full = await _pose(p, body, face, g.prompt, g.look)
         if full is None:
+            pp.expect(p.render, -1)  # its in-between is never painted
             await say(f"The {name} pose never came right, so it is left out.\n")
             continue
         mid = await _pose(p, body, face, g.mid, MID_LOOK.format(want=g.look))
@@ -556,6 +567,7 @@ async def paint(
     subject = " ".join(words.split())[: pp.WORDS_MAX]
     if not subject:
         raise pp.PaintError("Say what the puppet should look like.")
+    pp.expect(render, 1 + body_pictures(look, gestures))
     await say("Painting the figure…\n")
     png, *_ = await render.render_generate(
         prompt=f"{subject}, {look.style}. {BODY_FRAMING}",
@@ -612,6 +624,7 @@ async def add_arms(
         raise pp.PaintError("That puppet already has arms.")
     parts = pp.parts_of(rig)
     look = await pp.look_for(router, rig, parts.face, local_only=local_only)
+    pp.expect(render, 1 + body_pictures(look, gestures))
     await say("Painting the rest of the figure…\n")
     png, *_ = await render.render_edit(
         prompt=ARMS.format(style=look.style) + pp.DRESSED,

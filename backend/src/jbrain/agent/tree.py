@@ -20,12 +20,13 @@ from dataclasses import dataclass, field
 # nesting was removed (the model wouldn't use it reliably and it carried the depth>=1
 # brief-laundering surface); multi-step work is a `plan`.
 MAX_DEPTH = 1
-MAX_CHILDREN_PER_PARENT = 6  # the largest fan a single spawn call may launch
-# The most children running at once across a whole root turn: five, so jerv's own stream makes
-# six (owner, 2026-12-23: "maybe we can go to 5x helpers", raised from 2026-12-19's three). Six
-# stays under the eight sessions Gufo batches per decode step, leaving room for a Dave call;
-# docs/plans/JERV_HELPERS_PLAN.md.
-MAX_PARALLEL = 5
+MAX_CHILDREN_PER_PARENT = 8  # the largest fan a single spawn call may launch: all of MAX_PARALLEL
+# The most children running at once across a whole root turn: eight, so jerv's own stream makes
+# nine (owner, 2027-01-01: "allow sub-helpers up to total quantity of eight", raised from
+# 2026-12-23's five and 2026-12-19's three). The box measured eight agents at ~196 tok/s
+# together (~25 each) that day, and the Qwen4 pool holds 14 warm slots, so nine streams still
+# leave room for a Dave call; docs/plans/JERV_HELPERS_PLAN.md.
+MAX_PARALLEL = 8
 MAX_TOTAL_AGENTS_PER_TREE = 12  # every child across the whole root turn, all depths
 
 # Per-child RUNTIME bounds. The original tight caps (10 steps / 180s) were sized for a

@@ -727,6 +727,14 @@ fast it read and wrote.
   page shows the whole prompt where a call shows where its time went. It has no tokens,
   so it is never in the speeds. A render inside a firewalled scope keeps no prompt, and a
   prompt is dropped with the previews once no range reaches it.
+- **A Qwen3 voice speaking lists the same way** [decided, 2027-01-01]. Every api path to a
+  Qwen3 voice (read-aloud, the panels, door talk, narration, a persona's voice, a clone or a
+  designed voice) opens a *speech* row (`audio/speech_calls.py`) for as long as the clip
+  takes, streamed clips until their relay closes. Its card reads *Qwen3 speech* or *Qwen3
+  voice design*, how many characters, and the voice; the words are never kept, since
+  read-aloud cannot tell whether they came from a firewalled chat. Kokoro speaks on the CPU
+  and is not listed. Not listed yet: a GrowBot creature's named Qwen3 voice and the wall
+  kiosk's read-aloud, which ask tts-stt directly without passing the api.
 - **Every model call streams, so every call is read the same way** [decided, owner
   2026-12-16: "force all calls through the same streaming path"; "close the other path
   too"]. The vitals row learns a call's first word and running output from its streamed
@@ -3831,7 +3839,14 @@ the New chip on a draft. The prompt is open text and never a form of fixed choic
   painted puppet streams each picture as it is painted (the face, its blink, every mouth try,
   as a `picture` event, the newest in the snapshot), and the stage shows it in place of the old
   puppet with a small "Painting the new puppet…" chip (owner, 2026-12-31: "it should show it in
-  the main preview screen"); before the first picture, and for a drawing, the stage dims under
+  the main preview screen"). Once the box counts its pictures, the chip gives way to a
+  painting's two bars along the stage's foot (owner,
+  2027-01-01: "for the whole puppet and for everything for each painting"), off the feed's
+  `progress` events (pictures painted of those the job expects, the one being painted's sampler
+  step of its steps, in the snapshot too): the whole puppet, "Picture 4 of 13" with the time left
+  at the pace of the pictures watched finish, and, thinner, "This picture: step 2 of 4", swept
+  under "Loading the image model…" before its first step. A repaint the check asks for adds
+  its picture to the count when it starts. Before the first picture, and for a drawing, the stage dims under
   "Making a new puppet…" (New) or "Changing the puppet…" (Edit). A **Stop** on the stage ends
   the drawing on the box (`POST /api/puppets/jobs/{id}/stop`: the render or model call is
   canceled, ComfyUI interrupted and the image model let go, so the next painting loads it cold;
@@ -6251,14 +6266,23 @@ edge (the chat's gap taken back, so the rail runs straight out of the card, not 
 gap), its sides and bottom bordered and rounded. It is a shade lighter than the card: a
 `--surface-2`/`--surface` mix on a plain chat, and over a chat picture its own glass, a lighter
 tint with less dimming than the bubble's (`--surface-2` at 58%, `blur(14px)`, `--glass-dim`
-+0.06; the owner asked for it "a little lighter"). **The tray slides** (owner: "more like a
-slidable tray"): a grab bar on its bottom lip (`.fb-hl-handle`, a 36×4 `--text-3` bar whose
-button reaches the 44 px floor) closes it to one line on a tap or a drag up and opens it on a
-tap or a drag down; only a slide, never a mount, eases the lanes in from the lip (reduced motion
-honored). **The rail folds** too (owner 2026-12-29: "collapsible if I click on
-it"): a strip down the rail's whole length (`.fb-hl-fold`, over the gutter) folds the tree to one
-line on a single curve, *3 builders · 2 working · 1 waiting · Desk 4* (`crewGist`; *helpers* when
-the crew is mixed) with a steel dot, green once all ended, and a tap on that line opens it again. A tap opens **that
++0.06; the owner asked for it "a little lighter"). **The tray slides shut** (owner: "more like a slidable tray"): a grab bar on its bottom lip
+(`.fb-hl-handle`, a 36×4 `--text-2` bar whose pointer-only button reaches the 44 px floor; a
+tap or a drag up), or a strip down the rail's whole length (`.fb-hl-fold`, over the gutter, the
+keyboard's way), shuts it. **Shut leaves nothing under the reply** (owner 2027-01-01): the lanes
+collapse to a bare anchor (`.fb-hl-shut`, `display: contents`), and the crew's start marker
+(below) is what opens it again. Its jump reads *Show ↓*, its `aria-expanded` is false, focus
+moves to it, and a tap opens the tray and scrolls to it. The two share one store keyed by the
+lanes' anchor. Only where no marker can open it (a deep-research card nests its lanes with
+none) does the shut tray keep its one line, *3 builders · 2 working · 1 waiting · Desk 4*
+(`crewGist`; *helpers* when the crew is mixed) with a steel dot, green once all ended, and a
+tap on that line opens it again. Only an opening, never a mount, eases the lanes in from the
+lip (reduced motion honored). **A turn that starts a second crew** stacks its tray flush under the
+first (owner 2027-01-01), so the crews read as one tray split by a hairline, each with its own
+grab bar and its own start marker, never a second box floating below with a rail cut off at
+its top; a shut tray between them leaves no box, so the next joins what is above it. A crew's
+desk line leaves out another crew's file that none of it read (an earlier set's file repeated
+on every set after it); the desk link still counts it. A tap on a helper opens **that
 helper's own chat** (owner 2026-12-19: "the clicking of them brings to that entire chat
 view"): while it works nothing of it is stored yet, so its chat is drawn live from the
 parent's fan (`helperChat.ts`: its thinking with each search and fetch where it ran, then

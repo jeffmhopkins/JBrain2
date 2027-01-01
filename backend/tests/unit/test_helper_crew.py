@@ -198,7 +198,9 @@ async def test_one_semaphore_caps_helpers_across_every_fan_of_the_turn(
     )
     crew = HelperCrew()
     ctx = _crew_ctx(crew, [])
-    tasks = [{"persona": "research", "brief": f"q{i}", "label": f"L{i}"} for i in range(3)]
+    # Two fans that together pass the cap, so only the shared semaphore holds the peak to it.
+    n = MAX_PARALLEL // 2 + 1
+    tasks = [{"persona": "research", "brief": f"q{i}", "label": f"L{i}"} for i in range(n)]
     await svc.spawn_fan(ctx, {"tasks": tasks})
     await svc.spawn_fan(ctx, {"tasks": tasks})
     await crew.collect()
@@ -780,10 +782,12 @@ async def test_a_helper_stopped_while_queued_still_hands_back_a_result(
     )
     crew = HelperCrew(call_id="spawn-1")
     ctx = _crew_ctx(crew, [])
-    # One more than the cap, so the last helper is still queued on the semaphore.
+    # One more than the cap, so the last helper is still queued on the semaphore. A fan may
+    # launch the whole cap, so the extra one is a second fan.
     n = MAX_PARALLEL + 1
     tasks = [{"persona": "research", "brief": f"q{i}", "label": f"L{i}"} for i in range(n)]
-    await svc.spawn_fan(ctx, {"tasks": tasks})
+    await svc.spawn_fan(ctx, {"tasks": tasks[:-1]})
+    await svc.spawn_fan(ctx, {"tasks": tasks[-1:]})
     await asyncio.sleep(0.01)
     out = await svc.stop_helper(ctx, {"id": f"L{n - 1}", "reason": "not needed"})
     assert "stopped before it started: not needed" in str(out)
