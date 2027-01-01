@@ -737,7 +737,7 @@ test("no home and no bed from dusk: dug in till sunup, a few spots tried", () =>
 });
 
 test("no sheep found in a day's tries: it looks again the next days, then stops", () => {
-  const st = state({ shear_tries: 8 });
+  const st = state({ shear_tries: 8, wood_roams: r.WOOD_ROAMS });
   // Its spare hours on wood for the bed and its table first, each kind looked for once.
   const bare = r.decide(obs({ home: null, inv: {} }), st);
   assert.deepEqual([bare.verb, bare.args, bare.wood], ["collect", { block: "oak_log", count: 2 }, true]);
@@ -755,6 +755,47 @@ test("no sheep found in a day's tries: it looks again the next days, then stops"
   // Winding down, or a night with no hole to be had: the stop, never a wait.
   assert.equal(r.decide(lost(), state({ shear_tries: 8 }), true).verb, "stop");
   assert.equal(r.decide(lost(NIGHT), state({ shear_tries: 8, homeless_holes: r.HOLE_SPOTS, sheep_night: true })).verb, "stop");
+});
+
+test("no trees near: it walks on to look again, a few legs a day", () => {
+  const st = state({ shear_tries: 8, wood_tried: [...r.WOODS] });
+  const lost = () => r.decide(obs({ home: null, inv: {} }), st);
+  for (let leg = 0; leg < r.WOOD_ROAMS; leg++) {
+    const walk = lost();
+    assert.deepEqual([walk.verb, walk.wood_roam], ["go_to", true]);
+    assert.equal(Math.hypot(walk.args.x - 101.5, walk.args.z - 201.5), r.WOOD_ROAM);
+    // Short of it is still somewhere new: no fault, and every kind looked for again.
+    r.learn(walk, { status: "failed", why: "no path there" }, st);
+    assert.equal(st.fails, 0);
+    assert.deepEqual(st.wood_tried, []);
+    assert.deepEqual(lost().args, { block: "oak_log", count: 2 });
+    st.wood_tried = [...r.WOODS];
+  }
+  assert.match(lost().why, /looks again tomorrow/);
+  // With wool for a bed and no wood: never a walk at night or as the run winds down.
+  const woolly = state({ wood_tried: [...r.WOODS], homeless_holes: r.HOLE_SPOTS });
+  assert.equal(r.decide(obs({ home: null, inv: { white_wool: 3 }, time: NIGHT }), woolly).verb, "stop");
+  assert.equal(r.decide(obs({ home: null, inv: { white_wool: 3 } }), woolly, true).verb, "stop");
+  assert.equal(r.decide(obs({ home: null, inv: { white_wool: 3 } }), woolly).verb, "go_to");
+  // A new day: the sheep looked for first, then the legs again.
+  r.decide(obs({ home: null, inv: {}, time: NIGHT }), st);
+  assert.equal(lost().verb, "shear");
+  Object.assign(st, { shear_tries: 8, wood_tried: [...r.WOODS] });
+  assert.equal(lost().verb, "go_to");
+});
+
+test("a homeless night's spots: each walk on is further than the last", () => {
+  const st = state({ shear_tries: 8 });
+  const dark = () => r.decide(obs({ home: null, inv: {}, time: NIGHT }), st);
+  const legs = [];
+  for (let i = 0; i < r.HOLE_SPOTS - 1; i++) {
+    const hole = dark();
+    assert.equal(hole.verb, "hole_up");
+    r.learn(hole, { status: "refused", why: "stand on solid ground to dig a hole" }, st);
+    const walk = dark();
+    legs.push(Math.hypot(walk.args.x - 101.5, walk.args.z - 201.5));
+  }
+  assert.deepEqual(legs, [8, 16, 24]);
 });
 
 test("no home: its spare hours make a table, then a wooden sword and pickaxe", () => {
@@ -783,7 +824,7 @@ test("no home: its spare hours make a table, then a wooden sword and pickaxe", (
   const st2 = state({ shear_tries: 8, bm_failed: true });
   assert.match(r.decide(obs({ home: null, inv: { oak_planks: 7 } }), st2).why, /looks again tomorrow/);
   // Every kind of wood tried: nothing left to make tools from.
-  const st3 = state({ shear_tries: 8, wood_tried: [...r.WOODS] });
+  const st3 = state({ shear_tries: 8, wood_tried: [...r.WOODS], wood_roams: r.WOOD_ROAMS });
   assert.match(r.decide(obs({ home: null, inv: {} }), st3).why, /looks again tomorrow/);
 });
 

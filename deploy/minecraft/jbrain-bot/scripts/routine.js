@@ -154,6 +154,7 @@ export const freshState = () => ({
   armor_asked: [],
   // Kinds of log it looked for by home today and found none of: each is looked for once.
   wood_tried: [],
+  wood_roams: 0,
   // Set once it put down a crafting table toward a pickaxe today.
   wood_placed: false,
   // The last walk home ended at its shut gate, outside: it opens it from there.
@@ -551,7 +552,7 @@ export const SHEEP_ROAM = 32;
  * and three planks at a crafting table. Trials 17 to 22 (2026-12-31): creepers blew up its
  * bed again and again, and each time the run stopped for want of one. Null when there's
  * no way to one. */
-export const bedMakeStep = (obs, st) => {
+export const bedMakeStep = (obs, st, windingDown = false) => {
   const inv = obs.inv ?? {};
   const pos = obs.pos ?? {};
   const tag = { bedmake: true };
@@ -562,8 +563,7 @@ export const bedMakeStep = (obs, st) => {
       const log = WOODS.find((w) => (inv[`${w}_log`] ?? 0) > 0);
       if (log) return step("craft", { item: `${log}_planks`, count: 4 }, tag);
       // A log from the trees near, each kind looked for once a day, as a pickaxe's is.
-      const look = WOODS.find((w) => !st.wood_tried.includes(w));
-      return look ? step("collect", { block: `${look}_log`, count: 2 }, { ...tag, wood: true }) : null;
+      return woodLook(obs, st, { ...tag, wood: true }, windingDown);
     }
     const table = obs.blocks?.crafting_table ?? st.bm_table;
     if (table) return toBlock(table, pos, tag) ?? step("craft", { item: "bed", count: 1 }, tag);
@@ -573,8 +573,7 @@ export const bedMakeStep = (obs, st) => {
     if (planks >= 7) return step("craft", { item: "crafting_table", count: 1 }, tag);
     const log = WOODS.find((w) => (inv[`${w}_log`] ?? 0) > 0);
     if (log) return step("craft", { item: `${log}_planks`, count: 4 }, tag);
-    const look = WOODS.find((w) => !st.wood_tried.includes(w));
-    return look ? step("collect", { block: `${look}_log`, count: 2 }, { ...tag, wood: true }) : null;
+    return woodLook(obs, st, { ...tag, wood: true }, windingDown);
   }
   // Wool from a sheep: shorn with shears, or else killed (the owner, 2027-01-01: "it
   // doesn't need shears, just kill the sheep").
@@ -602,6 +601,25 @@ export const bedMakeStep = (obs, st) => {
   return step("shear", {}, tag);
 };
 
+// Legs walked a day to look for trees past the collect's reach: trial 39 (2027-01-01, a
+// new world) spawned by a lake with none within 32 blocks, looked for each kind once, and
+// had no wood at all.
+export const WOOD_ROAMS = 3;
+export const WOOD_ROAM = 48;
+
+/** The next kind of log to look for near; each kind looked for, a walk on to look again. */
+const woodLook = (obs, st, tag, windingDown = false) => {
+  const look = WOODS.find((w) => !st.wood_tried.includes(w));
+  if (look) return step("collect", { block: `${look}_log`, count: 2 }, tag);
+  const pos = obs.pos ?? {};
+  if ((st.wood_roams ?? 0) >= WOOD_ROAMS || pos.x === undefined) return null;
+  // Never walked off in the dark, nor as the run winds down.
+  if (windingDown || phase(int(obs.time?.tick ?? 0) || 0) !== "day") return null;
+  const [dx, dz] = [[-1, 0], [0, -1], [1, 0]][st.wood_roams ?? 0];
+  st.wood_roams = (st.wood_roams ?? 0) + 1;
+  return step("go_to", { x: pos.x + dx * WOOD_ROAM, z: pos.z + dz * WOOD_ROAM }, { ...tag, wood: false, wood_roam: true });
+};
+
 /** A homeless bot's first tools, from its spare hours: a table set down where it is, then
  * a wooden sword and pickaxe, with the bed's planks kept back. Trial 37 (2027-01-01, a new
  * world) spent three days bare-handed and died four times. Null once it has both, or no
@@ -621,8 +639,7 @@ export const campStep = (obs, st) => {
   if (planks < need) {
     const log = WOODS.find((w) => (inv[`${w}_log`] ?? 0) > 0);
     if (log) return step("craft", { item: `${log}_planks`, count: 4 }, tag);
-    const look = WOODS.find((w) => !st.wood_tried.includes(w));
-    return look ? step("collect", { block: `${look}_log`, count: 2 }, tag) : null;
+    return woodLook(obs, st, tag);
   }
   if (!table) {
     if (inv.crafting_table) return step("place", { block: "crafting_table", at: "ahead" }, { ...tag, station: true });
@@ -640,7 +657,7 @@ const settleStep = (obs, st, windingDown = false) => {
   // Never a straw bed: it sets no respawn, and the pack never takes one as the home.
   const bed = Object.keys(obs.inv ?? {}).find(isHomeBedId);
   if (!bed) {
-    const make = bedMakeStep(obs, st);
+    const make = bedMakeStep(obs, st, windingDown);
     if (make) return make;
     // Out of tries today: tomorrow's look, up to SHEEP_DAYS of them.
     // By day only, and never as the run winds down: a night out of holes stops.
@@ -652,10 +669,10 @@ const settleStep = (obs, st, windingDown = false) => {
       if (tools) return tools;
       const inv = obs.inv ?? {};
       const wood = WOODS.reduce((n, w) => n + (inv[`${w}_planks`] ?? 0) + 4 * (inv[`${w}_log`] ?? 0), 0);
-      const look = WOODS.find((w) => !st.wood_tried.includes(w));
       // A table already down leaves only the bed's own 3.
       const want = obs.blocks?.crafting_table ?? st.bm_table ? 3 : BED_WOOD;
-      if (wood < want && look) return step("collect", { block: `${look}_log`, count: 2 }, { bedmake: true, wood: true });
+      const look = wood < want ? woodLook(obs, st, { bedmake: true, wood: true }) : null;
+      if (look) return look;
       return step("wait", {}, { why: "no sheep found today: it digs in at nightfall and looks again tomorrow" });
     }
     const sheared = st.shear_tries ? ` (no wool after ${st.shear_tries} shears: ${st.shear_why})` : "";
@@ -703,6 +720,7 @@ export const decide = (obs, st, windingDown = false) => {
         if (st.shear_tries >= SHEAR_TRIES) st.sheep_days += 1;
         st.shear_tries = 0;
         st.shear_got = 0;
+        st.wood_roams = 0;
       }
     } else st.sheep_night = true;
     const hasBed = Object.keys(obs.inv ?? {}).some((id) => isHomeBedId(id));
@@ -716,7 +734,10 @@ export const decide = (obs, st, windingDown = false) => {
       if (st.homeless_holes > 0 && st.homeless_moved < st.homeless_holes && pos.x !== undefined) {
         st.homeless_moved = st.homeless_holes;
         const [dx, dz] = [[1, 0], [0, 1], [-1, 0]][(st.homeless_holes - 1) % 3];
-        return step("go_to", { x: pos.x + dx * HOLE_STEP, z: pos.z + dz * HOLE_STEP }, { homeless: true });
+        // Each spot further on: trial 39 (2027-01-01) floated in a lake, and 8 blocks on was
+        // still water every time.
+        const far = HOLE_STEP * st.homeless_holes;
+        return step("go_to", { x: pos.x + dx * far, z: pos.z + dz * far }, { homeless: true });
       }
       return step("hole_up", {}, { homeless: true });
     }
@@ -1025,6 +1046,13 @@ export const learn = (s, answer, st) => {
     // is given up for today, as a wait unfed heals nothing.
     if (status === "done") st.fails = 0;
     else st.rest_done = true;
+    return;
+  }
+  // Walked on to new trees: every kind is looked for again there, and a walk that fell
+  // short is still a new place to look, never a fault.
+  if (s.wood_roam && !outcome.startsWith("interrupted:")) {
+    if (outcome.startsWith("busy with")) st.pause = true;
+    else st.wood_tried = [];
     return;
   }
   if (s.wood && s.verb === "place" && status === "done") st.wood_placed = true;
