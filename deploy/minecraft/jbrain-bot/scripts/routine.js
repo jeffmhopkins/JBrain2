@@ -703,7 +703,7 @@ const settleStep = (obs, st, windingDown = false) => {
       const look = wood < want ? woodLook(obs, st, { bedmake: true, wood: true }) : null;
       if (look) return look;
       const what = st.shear_tries >= SHEAR_TRIES ? "no sheep" : "no trees";
-      return step("wait", {}, { why: `${what} found today: it digs in at nightfall and looks again tomorrow` });
+      return step("wait", {}, { why: `${what} found today: it digs in at dusk and looks again tomorrow` });
     }
     const treeless = (st.wood_roams ?? 0) >= WOOD_ROAMS && st.shear_tries < SHEAR_TRIES;
     const sheared = treeless ? ` (no trees after ${st.wood_roams} walks out to look)` : st.shear_tries ? ` (no wool after ${st.shear_tries} shears: ${st.shear_why})` : "";
@@ -757,11 +757,11 @@ export const decide = (obs, st, windingDown = false) => {
     } else st.sheep_night = true;
     const hasBed = Object.keys(obs.inv ?? {}).some((id) => isHomeBedId(id));
     // A few spots tried: trial 33 (2027-01-01) was refused its hole in a ravine, hunted
-    // sheep in the dark instead, and died four times. At dusk it stops and waits: a hole
-    // dug then runs out its time before sunup.
+    // sheep in the dark instead, and died four times. Dug in from dusk, before the night's
+    // mobs are about: trial 52 waited out dusk, was chased off every hole it began after
+    // dark, and died three times.
     const holing = !hasBed && !windingDown && st.homeless_holes < HOLE_SPOTS;
-    if (night === "dusk" && holing) return step("wait", {}, { why: "dusk with no home: it digs in at nightfall" });
-    if (night === "night" && holing) {
+    if (night !== "day" && holing) {
       const pos = obs.pos ?? {};
       if (st.homeless_holes > 0 && st.homeless_moved < st.homeless_holes && pos.x !== undefined) {
         st.homeless_moved = st.homeless_holes;

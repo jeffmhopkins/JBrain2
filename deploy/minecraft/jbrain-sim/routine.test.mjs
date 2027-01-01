@@ -733,8 +733,8 @@ test("no home and no bed from dusk: dug in till sunup, a few spots tried", () =>
   const dark = obs({ home: null, inv: { raw_iron: 3 }, time: NIGHT });
   let s = r.decide(dark, st);
   assert.deepEqual([s.verb, s.homeless], ["hole_up", true]);
-  // At dusk it stops and waits for nightfall, as a hole dug then ends before sunup.
-  assert.match(r.decide(obs({ home: null, inv: {}, time: { tick: 12000 } }), state()).why, /digs in at nightfall/);
+  // From dusk, before the night's mobs are about (trial 52 waited for dark and died three times).
+  assert.equal(r.decide(obs({ home: null, inv: {}, time: { tick: 12000 } }), state()).verb, "hole_up");
   // Refused (trial 33: a ravine): 8 on, and another try there.
   r.learn(s, { status: "refused", why: "no side to dig a way out of a hole to" }, st);
   s = r.decide(dark, st);
@@ -823,7 +823,7 @@ test("wool and no trees: the day's legs spent, it digs in and looks again tomorr
   // Trial 52: three wool, a plain with no trees, and the run stopped at noon.
   const st = state({ shear_tries: 1, wood_tried: [...r.WOODS], wood_roams: r.WOOD_ROAMS });
   const wait = r.decide(obs({ home: null, inv: { white_wool: 3 } }), st);
-  assert.deepEqual([wait.verb, wait.why], ["wait", "no trees found today: it digs in at nightfall and looks again tomorrow"]);
+  assert.deepEqual([wait.verb, wait.why], ["wait", "no trees found today: it digs in at dusk and looks again tomorrow"]);
   // The night passes: a new day's legs, and a day counted toward SHEEP_DAYS.
   r.decide(obs({ home: null, inv: { white_wool: 3 }, time: NIGHT }), st);
   r.decide(obs({ home: null, inv: { white_wool: 3 } }), st);

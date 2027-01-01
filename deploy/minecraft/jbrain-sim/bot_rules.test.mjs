@@ -1024,8 +1024,8 @@ test("a hole is three down under the bot, covered at the top, with a stair out t
   assert.equal(r.holeDaylight(200), false);
   assert.equal(r.holeDaylight(1000), false);
   assert.equal(r.holeDaylight(2500), true);
-  // A hole dug at nightfall waits long enough to reach that.
-  assert.ok((12542 + r.HOLE_MAX_TICKS) % 24000 >= r.HOLE_OUT_TICKS);
+  // A hole dug at dusk, the earliest a homeless bot digs in, waits long enough to reach that.
+  assert.ok((11000 + r.HOLE_MAX_TICKS) % 24000 >= r.HOLE_OUT_TICKS);
   assert.equal(r.holeDaylight(13000), false);
 });
 
