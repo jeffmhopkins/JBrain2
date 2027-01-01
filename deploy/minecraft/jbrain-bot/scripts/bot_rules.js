@@ -62,6 +62,9 @@ export const STUCK_MOVE = 0.5;
 // B0 saw navigateToLocation arrive for every target 10 to 20 blocks away and refuse
 // every one 25 or more: a long trip is a chain of hops no longer than this.
 export const HOP_MAX = 16;
+// A trip this long or more is run straight at, hop by hop, before any pathing: the sheep
+// and the trees looked for far off (the owner, 2027-01-01: "as fast as possible").
+export const STRAIGHT_FROM = 80;
 // A hop that fails at this many lengths (each half the last) is stuck.
 export const HOP_TRIES = 3;
 // The headings tried at each length before it is halved, in degrees off the straight line.

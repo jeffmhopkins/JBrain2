@@ -1407,8 +1407,12 @@ sleep in a bed at all.
     straight line east, in `SHEEP_LEG` 96-block legs, up to `SHEEP_LEGS` a day. A leg it
     can't walk (an ocean, a cliff) turns it a quarter round, and that is never a fault.
     "No sheep near" no longer spends a try, but a chase that gets no wool still does.
-    Setting `isSprinting` on the simulated player made no difference on the box (about
-    60 s for 60 blocks either way), so the walks stay at the pathfinder's pace.
+    Setting `isSprinting` on its own made no difference on the box (about 60 s for 60
+    blocks either way). Timed position by position, the pathed walk moved at about 3
+    blocks a second but wound up to 20 blocks off the line, about 1.5 overall. A trip of
+    `STRAIGHT_FROM` 80 blocks or more is now run straight at, hop by hop, sprinting. The
+    pathed headings are the fallback for a hop the run can't make, and that costs no
+    try. On the box, 94 blocks took 36 s that way.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the
