@@ -344,6 +344,16 @@ export function HomeScreen({
   useEffect(() => {
     if (convMode === null) readAloud.stop();
   }, [convMode, readAloud.stop]);
+  // Turn keys are positions within a chat, so speech started in one chat must not carry on
+  // into another: the next chat's last turn can share the key and would be fed its text. A new
+  // chat getting its id on the first send (null → id) is the same conversation, so it keeps on.
+  const activeId = fb.active?.id ?? null;
+  const spokenChat = useRef(activeId);
+  useEffect(() => {
+    const prev = spokenChat.current;
+    spokenChat.current = activeId;
+    if (prev !== null && prev !== activeId) readAloud.stop();
+  }, [activeId, readAloud.stop]);
 
   // Auto-play: while armed, feed the newest assistant turn to the engine as it streams
   // so it starts speaking sentence-by-sentence without waiting for the whole answer,

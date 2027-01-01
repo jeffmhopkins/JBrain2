@@ -765,6 +765,36 @@ describe("HomeScreen read-aloud", () => {
     await screen.findByRole("button", { name: /Read response aloud/ });
   });
 
+  it("stops speaking when the owner moves to another chat", async () => {
+    // Turn keys are positions, so both chats' answers are turn "1": speech must not carry over.
+    const deps = fbDeps();
+    const [chat] = await deps.listSessions();
+    if (!chat) throw new Error("no chat");
+    const jerv = { ...chat, agent: "jerv", domain_scopes: [] };
+    deps.listSessions = vi.fn(async () => [
+      { ...jerv, id: "news", title: "News" },
+      { ...jerv, id: "pigs", title: "Pig video" },
+    ]);
+    deps.getTranscript = vi.fn(async (id: string) => [
+      { role: "user" as const, content: "hi", tools: [] },
+      {
+        role: "assistant" as const,
+        content: id === "news" ? "It was [Pig video](chat:pigs)." : "Pigs in mud.",
+        tools: [],
+      },
+    ]);
+    renderHome(deps);
+    await screen.findByText(/It was/);
+    fireEvent.click(await screen.findByRole("button", { name: /Read response aloud/ }));
+    await screen.findByRole("button", { name: "Pause reading aloud" });
+    synth.cancel.mockClear();
+
+    fireEvent.click(await screen.findByRole("link", { name: /Pig video/ }));
+    await screen.findByText("Pigs in mud.");
+    await waitFor(() => expect(synth.cancel).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: "Pause reading aloud" })).toBeNull();
+  });
+
   it("a tap on play mid-stream reads what is written and follows the rest", async () => {
     // Auto-play off: nothing speaks until the owner taps play on the live turn.
     let release: () => void = () => {};
