@@ -2497,7 +2497,19 @@ const surface = (b) => {
   } catch {
     return;
   }
-  if (!top || !R.isEarth(top.typeId) || R.isProtected({ ...roof, dim: b.dimension.id }, protectedPoints(b))) return;
+  // Only on a walk or idle: a mine's own break would be cut, and its tunnel roof dug into.
+  // Never sand or gravel, nor under it, which would fall on its head; and only with the
+  // protected points in hand, as a mine digs.
+  if (task && task.kind !== "go_to") return;
+  if (!top || !R.isEarth(top.typeId) || R.falls(top.typeId)) return;
+  let over;
+  try {
+    over = b.dimension.getBlock({ ...roof, y: roof.y + 1 })?.typeId;
+  } catch {
+    return;
+  }
+  const spot = { ...roof, dim: b.dimension.id };
+  if (R.falls(over ?? "") || !protect.loaded || !R.inWindow(protect.center, spot) || R.isProtected(spot, protectedPoints(b))) return;
   breath = { key, at: system.currentTick };
   b.lookAtBlock?.(roof);
   b.breakBlock(roof);
