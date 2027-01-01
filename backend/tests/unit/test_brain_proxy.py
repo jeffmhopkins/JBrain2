@@ -6,12 +6,14 @@ renders a clip. httpx is faked (no live box), and the routes require a session.
 """
 
 import asyncio
-from collections.abc import Callable, Iterator
+import contextlib
+from collections.abc import AsyncIterator, Callable, Iterator
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from jbrain import model_calls
 from jbrain.auth import service as auth_service
 from jbrain.config import Settings
 from jbrain.main import create_app
@@ -319,3 +321,63 @@ def test_a_streamed_tts_that_fails_to_start_is_a_502(
         "/api/brain/tts", params={"text": "Hello.", "voice": "qwen3-ryan", "stream": "1"}
     )
     assert resp.status_code == 502
+
+
+@pytest.fixture
+def listed(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, object]]:
+    """Each Qwen3 clip Box vitals was asked to list (`speech_calls`), and how it ended."""
+    seen: list[dict[str, object]] = []
+
+    @contextlib.asynccontextmanager
+    async def track(caller: str, label: str, **kw: object) -> AsyncIterator[model_calls.Call]:
+        row: dict[str, object] = {"caller": caller, **kw, "closed": False}
+        seen.append(row)
+        outcome: dict[str, object] = {"status": "ok", "error": ""}
+        try:
+            yield model_calls.Call(outcome)
+        finally:
+            row.update(outcome, closed=True)
+
+    monkeypatch.setattr(model_calls, "track", track)
+    return seen
+
+
+def test_a_qwen3_clip_is_listed_on_box_vitals_without_its_words(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, listed: list[dict[str, object]]
+) -> None:
+    """The owner, 2027-01-01: the Qwen3 voices are GPU work Box vitals did not show. The words
+    are not kept: read-aloud cannot tell whether they came from a firewalled chat."""
+    _install_streaming_tts(monkeypatch)
+    words = "My blood pressure was fine."
+    resp = client.get(
+        "/api/brain/tts", params={"text": words, "voice": "qwen3-ryan", "stream": "1"}
+    )
+    assert resp.status_code == 200
+    (clip,) = listed
+    assert (clip["caller"], clip["kind"], clip["model"]) == ("speech", "Qwen3 speech", "qwen3-tts")
+    assert clip["detail"] == f"{len(words)} characters · ryan"
+    assert words not in repr(clip)
+    assert clip["closed"] is True and clip["status"] == "ok"
+
+
+def test_a_qwen3_clip_that_fails_to_start_is_listed_failed(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, listed: list[dict[str, object]]
+) -> None:
+    _install_streaming_tts(monkeypatch, status=503)
+    client.get("/api/brain/tts", params={"text": "Hi.", "voice": "qwen3-ryan", "stream": "1"})
+    (clip,) = listed
+    assert (clip["status"], clip["error"], clip["closed"]) == (
+        "failed",
+        "tts-stt answered 503",
+        True,
+    )
+
+
+def test_a_kokoro_clip_is_not_listed(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, listed: list[dict[str, object]]
+) -> None:
+    """Kokoro speaks on the CPU, and Box vitals explains the GPU."""
+    _install_fake_httpx(monkeypatch, lambda url, params: _FakeResp(200, content=b"RIFFwav"))
+    resp = client.get("/api/brain/tts", params={"text": "Hi.", "voice": "kokoro-af_heart"})
+    assert resp.status_code == 200
+    assert listed == []

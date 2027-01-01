@@ -65,6 +65,11 @@ BACKGROUND = "background"
 # was asked and what asked for it, but it holds no language model, so it has no tokens and no
 # speeds, and its GPU time is drawn from the box's own render record (`attribution`).
 RENDER = "render"
+# A Qwen3 voice speaking (`audio.speech_calls`): on the GPU like a render, with no tokens either.
+SPEECH = "speech"
+# The callers that hold the GPU with no language model, left out of every speed.
+TOKENLESS = (RENDER, SPEECH)
+_TOKENLESS_SQL = ", ".join(f"'{c}'" for c in TOKENLESS)
 
 # What the page groups and colors by: the feature a call served, in the owner's words. Set
 # by an `about` scope where the work starts; a call outside any scope falls back on its caller.
@@ -81,6 +86,7 @@ MUSIC = "music"
 RENDER_LANES = (IMAGES, MUSIC)
 _CALLER_ACTIVITY = {
     RENDER: IMAGES,
+    SPEECH: CHAT,
     ASSISTANT: CHAT,
     CREATURE: GAMES,
     PET: GAMES,
@@ -990,12 +996,17 @@ async def track(
     activity: str = "",
     prompt: str = "",
     detail: str = "",
+    bare_errors: bool = False,
+    keep_preview: bool = True,
 ) -> AsyncIterator[Call]:
     """Record one model call for the duration of the block.
 
     `activity` overrides the scope's feature (a render is Images or Music whoever asked for
     it); `prompt` is kept whole and stands in for the scope's preview (a render's own prompt,
     not the chat message it came from), and `detail` is what else the work was (a size).
+    `bare_errors` keeps only a failure's type, for a call whose error text can quote what it
+    was asked (an HTTP error names its URL, and a speech URL carries the words), and
+    `keep_preview` False keeps none of the scope's preview either.
 
     Never awaits a write: the row is opened and settled by a background task, so the call
     pays for creating a task and nothing else. A call the caller abandons (an owner's Stop,
@@ -1030,6 +1041,8 @@ async def track(
         "prompt": "",
         "detail": _clip(detail),
     }
+    if not keep_preview:
+        row["preview"] = ""
     if prompt and not row["walled"]:
         row["prompt"] = prompt[:_PROMPT_MAX]
         row["preview"] = preview_of(prompt)
@@ -1048,7 +1061,9 @@ async def track(
         raise
     except BaseException as exc:
         outcome["status"] = "failed"
-        outcome["error"] = _clip(f"{type(exc).__name__}: {exc}")
+        outcome["error"] = (
+            type(exc).__name__ if bare_errors else _clip(f"{type(exc).__name__}: {exc}")
+        )
         raise
     finally:
         outcome["ended_at"] = datetime.now(tz=UTC)
@@ -1644,7 +1659,8 @@ async def speed(
         FROM app.model_calls m
         LEFT JOIN app.growbot_personas p ON p.id = m.persona_id
         WHERE m.started_at >= :start AND m.started_at < :now
-          AND m.ended_at IS NOT NULL AND m.status = 'ok' AND m.caller <> '{RENDER}'
+          AND m.ended_at IS NOT NULL AND m.status = 'ok'
+          AND m.caller NOT IN ({_TOKENLESS_SQL})
     """
     params = {"start": start, "now": moment}
     pct = "percentile_cont({q}) WITHIN GROUP (ORDER BY {col})"

@@ -30,7 +30,7 @@ import httpx
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from jbrain.audio import levels
+from jbrain.audio import levels, speech_calls
 from jbrain.db.session import SessionContext, scoped_session
 
 CLONE_PREFIX = "qwen3-clone-"
@@ -271,8 +271,14 @@ async def render_clone(
     """POST tts-stt's `/tts/clone` with clone_body's body. Raises httpx.HTTPError when tts-stt
     cannot be reached; any status comes back for the caller to judge."""
     body = clone_body(words, reference, npu=npu, params=params)
-    async with httpx.AsyncClient(timeout=budget_s, transport=transport) as client:
-        return await client.post(f"{base}/tts/clone", json=body)
+    async with (
+        speech_calls.speaking(CLONE_PREFIX, words) as call,
+        httpx.AsyncClient(timeout=budget_s, transport=transport) as client,
+    ):
+        resp = await client.post(f"{base}/tts/clone", json=body)
+        if call is not None and resp.status_code != 200:
+            call.failed(f"tts-stt answered {resp.status_code}")
+        return resp
 
 
 async def design_sample(
@@ -285,8 +291,13 @@ async def design_sample(
     checked as a recording is, so the sample can be saved as a clone as it stands."""
     body = {"description": description, "text": DESIGN_SCRIPT}
     try:
-        async with httpx.AsyncClient(timeout=DESIGN_TIMEOUT_S, transport=transport) as client:
+        async with (
+            speech_calls.designing(description) as call,
+            httpx.AsyncClient(timeout=DESIGN_TIMEOUT_S, transport=transport) as client,
+        ):
             resp = await client.post(f"{base}/tts/design", json=body)
+            if resp.status_code != 200:
+                call.failed(f"tts-stt answered {resp.status_code}")
     except httpx.HTTPError as exc:
         raise DesignFailed("the speech service did not answer") from exc
     if resp.status_code in (400, 413):

@@ -952,7 +952,9 @@ async def clone_line(request: Request, body: CloneLineIn, clones: ClonesDep) -> 
         if body.stream:
             params["stream"] = "1"
             render = vc.clone_body(body.text, reference, npu=clone[1], params=params)
-            return await relay_audio("clone", "POST", f"{base}/tts/clone", json_body=render)
+            return await relay_audio(
+                "clone", "POST", f"{base}/tts/clone", json_body=render, words=body.text
+            )
         resp = await vc.render_clone(base, body.text, reference, npu=clone[1], params=params)
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=503, detail="tts service unreachable") from exc

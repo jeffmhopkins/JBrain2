@@ -727,6 +727,14 @@ fast it read and wrote.
   page shows the whole prompt where a call shows where its time went. It has no tokens,
   so it is never in the speeds. A render inside a firewalled scope keeps no prompt, and a
   prompt is dropped with the previews once no range reaches it.
+- **A Qwen3 voice speaking lists the same way** [decided, 2027-01-01]. Every api path to a
+  Qwen3 voice (read-aloud, the panels, door talk, narration, a persona's voice, a clone or a
+  designed voice) opens a *speech* row (`audio/speech_calls.py`) for as long as the clip
+  takes, streamed clips until their relay closes. Its card reads *Qwen3 speech* or *Qwen3
+  voice design*, how many characters, and the voice; the words are never kept, since
+  read-aloud cannot tell whether they came from a firewalled chat. Kokoro speaks on the CPU
+  and is not listed. Not listed yet: a GrowBot creature's named Qwen3 voice and the wall
+  kiosk's read-aloud, which ask tts-stt directly without passing the api.
 - **Every model call streams, so every call is read the same way** [decided, owner
   2026-12-16: "force all calls through the same streaming path"; "close the other path
   too"]. The vitals row learns a call's first word and running output from its streamed

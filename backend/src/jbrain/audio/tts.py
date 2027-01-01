@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 import httpx
 import structlog
 
+from jbrain.audio import speech_calls
 from jbrain.audio import voice_clones as vc
 
 if TYPE_CHECKING:
@@ -35,15 +36,26 @@ async def speak_wav(
     *,
     transport: httpx.AsyncBaseTransport | None = None,
     timeout_s: float = TTS_TIMEOUT_S,
+    listed: bool = True,
 ) -> bytes:
     """tts-stt's `GET /tts` for `params` (`panel_agent.tts_params`). Prefer `speak`, which also
-    knows the owner's cloned voices."""
+    knows the owner's cloned voices. `listed` False keeps a clip off Box vitals that is not
+    what its voice id says (a clone with no recording, which tts-stt speaks with Kokoro)."""
     base = tts_url.rstrip("/")
     if not base:
         raise SpeechUnavailable("this box has no speech service configured")
     try:
-        async with httpx.AsyncClient(timeout=timeout_s, transport=transport) as http:
+        async with (
+            speech_calls.speaking(
+                params.get("voice", "") if listed else "", params.get("text", "")
+            ) as call,
+            httpx.AsyncClient(timeout=timeout_s, transport=transport) as http,
+        ):
             resp = await http.get(f"{base}/tts", params=params)
+            # Said here, not by raise_for_status inside the block: its message quotes the
+            # URL, and the URL carries the words the row must never keep.
+            if call is not None and resp.status_code != 200:
+                call.failed(f"tts-stt answered {resp.status_code}")
         resp.raise_for_status()
     except httpx.HTTPError as exc:
         raise SpeechUnavailable(f"the speech service failed: {type(exc).__name__}") from None
@@ -67,7 +79,9 @@ async def speak(
         if clone is not None:
             # A clone deleted on another device: tts-stt speaks its default voice for the id.
             log.warning("tts.clone_without_recording")
-        return await speak_wav(tts_url, params, transport=transport, timeout_s=timeout_s)
+        return await speak_wav(
+            tts_url, params, transport=transport, timeout_s=timeout_s, listed=clone is None
+        )
     base = tts_url.rstrip("/")
     if not base:
         raise SpeechUnavailable("this box has no speech service configured")

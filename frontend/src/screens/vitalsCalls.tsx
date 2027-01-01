@@ -42,10 +42,15 @@ export const ROW_CAP = 4;
 
 type Named = { kind: string; caller: string; who: string; label: string };
 
-/** An image or music render, listed beside the model calls: it holds the GPU but no language
- *  model, so it has a prompt and a size where a call has tokens and speeds. */
+/** GPU work with no language model, listed beside the model calls: an image or music render,
+ *  or a Qwen3 voice speaking. It has a size where a call has tokens and speeds. */
 export function isRender(c: { caller: string }): boolean {
-  return c.caller === "render";
+  return c.caller === "render" || isSpeech(c);
+}
+
+/** A Qwen3 voice speaking. Its words are never kept (`audio/speech_calls.py`). */
+export function isSpeech(c: { caller: string }): boolean {
+  return c.caller === "speech";
 }
 
 /** What a call is, in the owner's words. A described call says it itself ("Campaign GM");
@@ -250,7 +255,11 @@ function RunningCall({
         {call.purpose !== "" && <span className="vc-why">{call.purpose}</span>}
         <span className="vc-phase">
           {render ? (
-            "rendering…"
+            isSpeech(call) ? (
+              "speaking…"
+            ) : (
+              "rendering…"
+            )
           ) : reading ? (
             "reading the prompt…"
           ) : (
@@ -373,7 +382,7 @@ function GroupRow({
           <Preview text={group.preview} />
           <span className="vc-nums">
             <span>
-              <b>{group.calls}</b> {isRender(group) ? "render" : "call"}
+              <b>{group.calls}</b> {isSpeech(group) ? "clip" : isRender(group) ? "render" : "call"}
               {group.calls === 1 ? "" : "s"}
               {group.failed > 0 && `, ${group.failed} failed`}
             </span>
@@ -745,7 +754,9 @@ export function CallDetail({
           {call.error !== "" && <div className="vc-error">{call.error}</div>}
         </section>
 
-        {render ? (
+        {isSpeech(call) ? (
+          <SpeechDetail call={call} />
+        ) : render ? (
           <RenderDetail call={call} />
         ) : (
           <CallTime call={call} now={now} running={running} />
@@ -789,6 +800,21 @@ function RenderDetail({ call }: { call: ModelCall }) {
           </section>
         </>
       )}
+    </>
+  );
+}
+
+/** A Qwen3 clip: how much it spoke and in which voice, never the words. */
+function SpeechDetail({ call }: { call: ModelCall }) {
+  return (
+    <>
+      <div className="vitals-sec-head">Speech</div>
+      <section className="card vitals-kv">
+        {call.detail && <Field k="spoke" v={call.detail} />}
+      </section>
+      <p className="vitals-note">
+        The words are not kept: read-aloud cannot tell whether they came from a private chat.
+      </p>
     </>
   );
 }
