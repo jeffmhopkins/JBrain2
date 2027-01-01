@@ -1,6 +1,6 @@
 # Talking puppets — build plan
 
-> **Status:** In progress · **Last verified:** 2027-01-01 (a syllable's peak opens the mouth) · **Waves:** P0✅ P1✅ P2🟡 P3✅ P4🟡
+> **Status:** In progress · **Last verified:** 2027-01-01 · **Waves:** P0✅ P1✅ P2🟡 P3✅ P4🟡
 
 The owner wants a character that speaks the owner's narration in the videos Jerv makes, and asked
 for a puppet look over a lifelike talking head (2026-12-29: "a puppet might be the best
