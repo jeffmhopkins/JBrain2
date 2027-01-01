@@ -528,6 +528,7 @@ const GRAVITY = /(^|_)(sand|gravel|concrete_powder)$|anvil|pointed_dripstone|sca
 export const falls = (id) => GRAVITY.test(bare(id));
 // Water by another name: plants that only grow in it, and its current.
 const WET = /^(flowing_)?water$|kelp|seagrass|bubble_column|sea_pickle/;
+export const isWet = (id) => WET.test(bare(id ?? ""));
 
 /** Where a step is dug, from foot position `pos` toward `to`: `col`, the next column
  * along the heading's larger axis, and the blocks to clear in order (the headroom over
