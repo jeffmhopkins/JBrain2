@@ -73,6 +73,20 @@ describe("navigation_card", () => {
     expect(assign).toHaveBeenCalledTimes(1);
   });
 
+  it("a reload after a second card opens neither again", () => {
+    asApp(true);
+    const first = data();
+    const second = data({ url: `${URL_}&x=2`, issued_at: new Date(Date.now() + 1).toISOString() });
+    show(first);
+    cleanup();
+    show(second);
+    expect(assign).toHaveBeenCalledTimes(2);
+    cleanup();
+    show(first);
+    show(second);
+    expect(assign).toHaveBeenCalledTimes(2);
+  });
+
   it("never launches from a reopened chat or outside the app", () => {
     asApp(true);
     show(data({ issued_at: new Date(Date.now() - AUTO_OPEN_MS - 1000).toISOString() }));

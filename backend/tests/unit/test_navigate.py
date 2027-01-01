@@ -102,7 +102,8 @@ async def test_an_address_in_several_towns_goes_to_the_nearest_without_asking() 
     # Only the owner's words and the snapped square go out, never the fix itself.
     params = seen[0].url.params
     assert params["q"] == "6 Elm Street"
-    assert params["bounded"] == "0"
+    assert params["bounded"] == "1"
+    assert len(seen) == 1
     assert "35.2271" not in str(seen[0].url) and "-80.8431" not in str(seen[0].url)
     assert seen[0].headers["user-agent"].startswith("jbrain-navigate")
 
@@ -224,3 +225,55 @@ async def test_an_outage_says_try_again_and_nothing_found_asks_for_the_town() ->
 async def test_nothing_is_sent_when_both_lookups_are_off() -> None:
     out = await _tool(OverpassClient(""), NominatimSearchClient(""))({"to": "6 Elm Street"}, _ctx())
     assert out.view is None
+
+
+@pytest.mark.asyncio
+async def test_an_empty_square_widens_to_the_whole_map() -> None:
+    seen: list[httpx.Request] = []
+    answers = iter([[], [_hit(36.07, -79.79, "Greensboro")]])
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json=next(answers))
+
+    forward = NominatimSearchClient("https://nominatim.test", httpx.MockTransport(handle))
+    out = await _tool(forward=forward)({"to": "6 Elm Street"}, _ctx())
+    assert out.view is not None and "Greensboro" in out.view.data["address"]
+    assert [r.url.params["bounded"] for r in seen] == ["1", "0"]
+
+
+@pytest.mark.asyncio
+async def test_a_name_with_a_number_is_still_a_branch_to_find() -> None:
+    seen: list[str] = []
+    payload = {
+        "elements": [
+            {
+                "type": "node",
+                "lat": 35.228,
+                "lon": -80.842,
+                "tags": {"shop": "convenience", "name": "7-Eleven"},
+            }
+        ]
+    }
+    forward_seen: list[httpx.Request] = []
+    out = await _tool(_overpass(payload, seen), _nominatim([], forward_seen))(
+        {"to": "7-Eleven"}, _ctx()
+    )
+    assert out.view is not None and out.view.data["name"] == "7-Eleven"
+    assert seen and not forward_seen
+
+
+@pytest.mark.asyncio
+async def test_a_bare_street_name_is_an_address_not_a_business() -> None:
+    overpass_seen: list[str] = []
+    forward_seen: list[httpx.Request] = []
+    hits = [_hit(35.23, -80.84, "Charlotte", number=None)]
+    tool = _tool(_overpass({"elements": []}, overpass_seen), _nominatim(hits, forward_seen))
+    out = await tool({"to": "Elm Street"}, _ctx())
+    assert out.view is not None and not overpass_seen and forward_seen
+
+
+@pytest.mark.asyncio
+async def test_a_kind_with_the_place_search_off_says_it_is_off() -> None:
+    out = await _tool(OverpassClient(""), _nominatim([], []))({"to": "pharmacy"}, _ctx())
+    assert "turned off" in out

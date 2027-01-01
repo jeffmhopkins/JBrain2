@@ -61,6 +61,7 @@ _OWNER_READS = frozenset(
     {
         "current_location",
         "nearby_places",
+        "navigate",
         "aprs_recent",
         "weather",
         "query_server_metrics",

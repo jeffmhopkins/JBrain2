@@ -170,10 +170,25 @@ def _from_place(p: Place) -> _Destination:
     )
 
 
+_HOUSE_NUMBER = re.compile(r"^\d+[a-z]?\s+\w", re.IGNORECASE)
+_STREET_WORD = re.compile(
+    r"\b(?:street|st|avenue|ave|road|rd|boulevard|blvd|drive|dr|lane|ln|way|court|ct|"
+    r"highway|hwy|parkway|pkwy|place|pl|circle|cir|terrace|trail)\.?$",
+    re.IGNORECASE,
+)
+
+
+def _is_address(words: str) -> bool:
+    """A house number up front, or a street word at the end. A digit elsewhere is a name
+    ("7-Eleven", "Route 66 Diner"), which the nearest-branch search should get; a bare
+    street name must not, or "Elm Street" matches the Elm Street Cafe."""
+    return bool(_HOUSE_NUMBER.match(words) or _STREET_WORD.search(words))
+
+
 def _from_address(words: str, hit: AddressHit) -> _Destination:
     # A house number OSM lacks still matters: send the owner's words plus the town that
     # told this street from the others, and let Google find the number on it.
-    has_number = any(c.isdigit() for c in words)
+    has_number = bool(_HOUSE_NUMBER.match(words))
     target = f"{words}, {hit.locality}" if has_number and hit.locality else hit.label
     return _Destination(
         name=hit.label.split(",")[0] if not has_number else words,
@@ -313,8 +328,8 @@ def build_presence_handlers(
         show = arguments.get("show") is not False
         # With the chat's Location switch off, the fix is not ours to rank by.
         here = None if ctx.location_note else ctx.here
-        has_number = any(c.isdigit() for c in words)
-        kind = None if has_number else resolve_kind(words)
+        address = _is_address(words)
+        kind = None if address else resolve_kind(words)
         if kind is not None and here is None:
             note = ctx.location_note or _NO_FIX
             return ToolOutput(note, result_brief="location off" if ctx.location_note else "no fix")
@@ -324,7 +339,9 @@ def build_presence_handlers(
         # number) or anything OSM has no such place for goes to the address search.
         searchable = kind is not None or bool(clean_name(words))
         osm = overpass if overpass is not None and overpass.enabled else None
-        if not has_number and here is not None and osm is not None and searchable:
+        if kind is not None and osm is None:
+            return ToolOutput("Nearby place search is turned off on this box.", result_brief="off")
+        if not address and here is not None and osm is not None and searchable:
             elements = await osm.elements(
                 overpass_query(search_area(here[0], here[1], MAX_RADIUS_M), kind, words)
             )
@@ -333,11 +350,18 @@ def build_presence_handlers(
             if places:
                 dest = _from_place(places[0])
         if dest is None and kind is None and forward is not None and forward.enabled:
-            box = None
+            hits: list[AddressHit] | None = None
             if here is not None:
                 area = search_area(here[0], here[1], _NAV_BIAS_M)
                 box = (area.west, area.south, area.east, area.north)
-            hits = await forward.search(words, box)
+                # Inside the square first: a common address's local copy may not make
+                # Nominatim's top ten for the whole country.
+                hits = await forward.search(words, box, bounded=True)
+                lookup_failed = lookup_failed or hits is None
+                if not hits:
+                    hits = await forward.search(words, box)
+            else:
+                hits = await forward.search(words)
             lookup_failed = lookup_failed or hits is None
             if hits:
                 dest = _from_address(words, _nearest_hit(hits, here))

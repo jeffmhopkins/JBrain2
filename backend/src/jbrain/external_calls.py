@@ -75,6 +75,7 @@ SERVICES: dict[str, str] = {
     "www.nhc.noaa.gov": "noaa",
     "mapservices.weather.noaa.gov": "noaa",
     "overpass-api.de": "overpass",
+    "nominatim.openstreetmap.org": "nominatim",
     "gmail.googleapis.com": "gmail",
     "oauth2.googleapis.com": "google-auth",
     "accounts.google.com": "google-auth",

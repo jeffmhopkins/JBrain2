@@ -56,17 +56,22 @@ export function inOwnerApp(): boolean {
   return / JBrainOwner\/\d+/.test(navigator.userAgent);
 }
 
-function alreadyOpened(key: string): boolean {
+// Every card that opened in the window, not only the last: "take me to X", then "no, Y", then
+// a reload must not send the owner back to X.
+function openedKeys(): string[] {
   try {
-    return (localStorage.getItem(OPENED_KEY) ?? "") === key;
+    const raw: unknown = JSON.parse(localStorage.getItem(OPENED_KEY) ?? "[]");
+    return Array.isArray(raw) ? raw.filter((k): k is string => typeof k === "string") : [];
   } catch {
-    return false;
+    return [];
   }
 }
 
-function markOpened(key: string): void {
+function markOpened(key: string, now: number): void {
+  // A key starts with its card's issue time, so one past the window can never open again anyway.
+  const live = openedKeys().filter((k) => Math.abs(now - Number(k.split("|")[0])) <= AUTO_OPEN_MS);
   try {
-    localStorage.setItem(OPENED_KEY, key);
+    localStorage.setItem(OPENED_KEY, JSON.stringify([...live, key]));
   } catch {
     // Private mode: the freshness window still keeps a reopen from launching again.
   }
@@ -79,12 +84,13 @@ export function NavigationCard({ data }: { data: Record<string, unknown> }): Rea
   const issuedAt = nav?.issuedAt ?? 0;
   useEffect(() => {
     if (!url || !inOwnerApp()) return;
-    const age = Date.now() - issuedAt;
+    const now = Date.now();
+    const age = now - issuedAt;
     // Either side: the phone's clock and the box's can disagree by a little.
     if (Math.abs(age) > AUTO_OPEN_MS) return;
     const key = `${issuedAt}|${url}`;
-    if (alreadyOpened(key)) return;
-    markOpened(key);
+    if (openedKeys().includes(key)) return;
+    markOpened(key, now);
     setOpened(true);
     window.location.assign(url);
   }, [url, issuedAt]);

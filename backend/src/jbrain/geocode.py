@@ -147,10 +147,14 @@ class NominatimSearchClient:
         return bool(self._base_url)
 
     async def search(
-        self, query: str, viewbox: tuple[float, float, float, float] | None = None
+        self,
+        query: str,
+        viewbox: tuple[float, float, float, float] | None = None,
+        *,
+        bounded: bool = False,
     ) -> list[AddressHit] | None:
         """Every hit Nominatim gives (up to its top 10), or None on an outage. `viewbox` is
-        (west, south, east, north)."""
+        (west, south, east, north); `bounded` keeps the hits inside it, else it only ranks."""
         if not self._base_url:
             return None
         params: dict[str, str | int] = {
@@ -161,7 +165,7 @@ class NominatimSearchClient:
         }
         if viewbox is not None:
             params["viewbox"] = ",".join(f"{v:.6f}" for v in viewbox)
-            params["bounded"] = 0
+            params["bounded"] = 1 if bounded else 0
         try:
             async with httpx.AsyncClient(
                 base_url=self._base_url, timeout=_TIMEOUT, transport=self._transport
