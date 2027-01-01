@@ -11,6 +11,7 @@ import {
   type Puppet,
   type PuppetJob,
   type PuppetLook,
+  type PuppetProgress,
   type PuppetSaid,
   type VoiceClone,
   api,
@@ -197,6 +198,8 @@ export function PuppetsScreen() {
   const [work, setWork] = useState<{ thinking: string; written: number } | null>(null);
   // The picture the box is painting now, shown on the stage in place of the old puppet.
   const [painting, setPainting] = useState("");
+  // How far the painting is, and when this screen first saw it, for the time left.
+  const [bar, setBar] = useState<{ now: PuppetProgress; seen: Seen } | null>(null);
   const [stopping, setStopping] = useState(false);
   // The drawing Stop would end, known only once the box answered Generate.
   const [jobId, setJobId] = useState<string | null>(null);
@@ -424,12 +427,23 @@ export function PuppetsScreen() {
     let text = "";
     let written = 0;
     let picture = "";
+    let progress: PuppetProgress | null = null;
+    let seen: Seen | null = null;
     let frame = 0;
     const paint = () => {
       frame = 0;
       if (!alive.current || abort.signal.aborted) return;
       setWork({ thinking: text, written });
       setPainting(picture);
+      setBar(progress && seen ? { now: progress, seen } : null);
+    };
+    const gauge = (p: PuppetProgress | null | undefined) => {
+      progress = p ?? null;
+      // Timed from the first picture this screen sees finish, so a screen that joins late
+      // doesn't count the pictures painted before it opened as painted in no time.
+      if (progress && (!seen || progress.done < seen.done)) {
+        seen = { done: progress.done, part: share(progress), at: Date.now() };
+      }
     };
     const soon = () => {
       if (!frame) frame = requestAnimationFrame(paint);
@@ -442,6 +456,9 @@ export function PuppetsScreen() {
               text = event.thinking;
               written = event.written;
               picture = event.picture ?? "";
+              gauge(event.progress);
+            } else if (event.type === "progress") {
+              gauge(event);
             } else if (event.type === "picture") {
               picture = event.picture;
             } else if (event.type === "thinking") {
@@ -464,7 +481,10 @@ export function PuppetsScreen() {
         abort.abort();
         if (frame) cancelAnimationFrame(frame);
         frame = 0;
-        if (alive.current) setPainting("");
+        if (alive.current) {
+          setPainting("");
+          setBar(null);
+        }
       },
     };
   }
@@ -863,7 +883,8 @@ export function PuppetsScreen() {
       {tab === "edit" && moving && box && !drawing && (
         <MoveBox box={moveTo ?? box} onBox={setMoveTo} />
       )}
-      {drawing && painting && (
+      {drawing && bar && <PaintProgress now={bar.now} seen={bar.seen} />}
+      {drawing && painting && !bar && (
         <output className="pup-painting-chip">
           <div className="pup-spin" aria-hidden="true" />
           {tab === "edit" ? "Changing the puppet…" : "Painting the new puppet…"}
@@ -1626,6 +1647,91 @@ function newest(list: Puppet[], p: Puppet): Puppet[] {
 function clip(words: string): string {
   const w = words.trim();
   return w.length > 24 ? `${w.slice(0, 23)}…` : w;
+}
+
+/** When a screen first saw a painting's count: pictures done then, the share of the one
+ *  being painted, and the time. */
+interface Seen {
+  done: number;
+  part: number;
+  at: number;
+}
+
+const share = (p: PuppetProgress) => (p.steps > 0 ? p.step / p.steps : 0);
+
+/** The time left at the pace of the pictures this screen has watched finish, or "" before the
+ *  first one has. */
+export function timeLeft(now: PuppetProgress, seen: Seen, at: number): string {
+  // Measured in pictures with the one being painted as its share, so a screen that joins
+  // near a picture's end doesn't time that picture's last moments as the whole of it.
+  const part = share(now);
+  const finished = now.done + part - (seen.done + seen.part);
+  if (now.done <= seen.done || finished <= 0 || now.total <= now.done) return "";
+  const each = (at - seen.at) / finished;
+  const left = Math.max(0, each * (now.total - now.done - part)) / 1000;
+  if (left < 60) return "under a minute left";
+  const minutes = Math.round(left / 60);
+  return `about ${minutes} minute${minutes === 1 ? "" : "s"} left`;
+}
+
+/** A painting's two bars (owner, 2027-01-01: "for the whole puppet and for everything for each
+ *  painting"): the whole puppet, picture by picture with the one being painted counted by its
+ *  steps, and that one picture's own steps. */
+function PaintProgress({ now, seen }: { now: PuppetProgress; seen: Seen }) {
+  const total = Math.max(now.total, now.done, 1);
+  const part = now.steps > 0 ? now.step / now.steps : 0;
+  const whole = Math.min(
+    100,
+    Math.round(((now.done + (now.done < total ? part : 0)) / total) * 100),
+  );
+  const one = now.steps > 0 ? Math.round(part * 100) : null;
+  const picture = Math.min(now.done + 1, total);
+  const left = timeLeft(now, seen, Date.now());
+  return (
+    <output className="pup-progress" aria-live="polite">
+      <div className="pup-progress-row">
+        <b>
+          {now.done >= total ? "Putting the puppet together" : `Picture ${picture} of ${total}`}
+        </b>
+        <span>{left || `${whole}%`}</span>
+      </div>
+      {/* biome-ignore lint/a11y/useFocusableInteractive: a progressbar is a live status
+          region, not a focus target. */}
+      <div
+        className="tv-task-bar"
+        role="progressbar"
+        aria-label="The whole puppet"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={whole}
+      >
+        <div className="tv-task-fill" style={{ width: `${whole}%` }} />
+      </div>
+      {now.done < total && (
+        <>
+          <div className="pup-progress-row pup-progress-one">
+            <span>
+              {one === null
+                ? "Loading the image model…"
+                : `This picture: step ${now.step} of ${now.steps}`}
+            </span>
+          </div>
+          {/* biome-ignore lint/a11y/useFocusableInteractive: a progressbar is a live status
+              region, not a focus target. */}
+          <div
+            className={`tv-task-bar pup-progress-thin${one === null ? " is-indeterminate" : ""}`}
+            role="progressbar"
+            aria-label="This picture"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={one ?? undefined}
+          >
+            <div className="tv-task-fill" style={one === null ? undefined : { width: `${one}%` }} />
+          </div>
+        </>
+      )}
+    </output>
+  );
 }
 
 /** The model's thinking as it draws, kept to its latest lines and scrolled to the end, open

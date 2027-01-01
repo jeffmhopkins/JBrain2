@@ -1296,3 +1296,109 @@ async def test_a_repainted_puppet_keeps_its_look() -> None:
 def _router_of(text: str = "", **kw: Any) -> Any:
     """The vision fake, typed as the router a function wants."""
     return _Vision(text, **kw)
+
+
+class _Asked:
+    """A renderer that records the model each ask named, and can run only what it lists."""
+
+    def __init__(self, runs: set[str], full: bool = False) -> None:
+        self.runs: set[str] = runs
+        self.full = full
+        self.models: list[str | None] = []
+        self.asks: list[dict[str, Any]] = []
+
+    def resolved(self, kind: str, model: str | None = None) -> str | None:
+        return model if model in self.runs else None
+
+    async def render_generate(self, **kw: Any) -> tuple[bytes, Any, Any]:
+        self.models.append(kw["model"])
+        return b"g", None, None
+
+    async def render_edit(self, **kw: Any) -> tuple[bytes, Any]:
+        from jbrain.image_gen.render import NoRoomError
+
+        self.models.append(kw["model"])
+        self.asks.append(kw)
+        if self.full and kw["model"]:
+            raise NoRoomError("no room")
+        return b"e", None
+
+
+async def test_a_puppet_paints_on_the_high_def_model_and_falls_back_without_it() -> None:
+    hd = _Asked({"flux2-klein-9b", "flux2-klein-9b-edit"})
+    on = pp.OnHd(hd)
+    await on.render_generate(prompt="p", aspect="1:1", resolution="medium")
+    await on.render_edit(prompt="p", source_bytes=b"x", resolution="medium", seed=3)
+    assert hd.models == ["flux2-klein-9b", "flux2-klein-9b-edit"]
+    standard = _Asked(set())
+    off = pp.OnHd(standard)
+    await off.render_generate(prompt="p", aspect="1:1", resolution="medium")
+    await off.render_edit(prompt="p", source_bytes=b"x", resolution="medium")
+    assert standard.models == [None, None]
+    assert {k: v for k, v in hd.asks[0].items() if k != "on_progress"} == {
+        "prompt": "p",
+        "source_bytes": b"x",
+        "resolution": "medium",
+        "seed": 3,
+        "model": "flux2-klein-9b-edit",
+    }
+
+
+async def test_a_puppet_with_no_room_for_the_high_def_model_paints_on_the_standard() -> None:
+    full = _Asked({"flux2-klein-9b-edit"}, full=True)
+    on = pp.OnHd(full)
+    assert await on.render_edit(prompt="p", source_bytes=b"x", resolution="medium") == (
+        b"e",
+        None,
+    )
+    await on.render_edit(prompt="p", source_bytes=b"x", resolution="medium")
+    # Once full, the rest of the job stays on the standard model: one puppet, one look.
+    assert full.models == ["flux2-klein-9b-edit", None, None]
+
+
+class _Bar:
+    """The screen's bars, faked: every (done, total, step, steps) a job reported."""
+
+    def __init__(self) -> None:
+        self.seen: list[tuple[int, int, int, int]] = []
+
+    def __call__(self, done: int, total: int, step: int, steps: int) -> None:
+        self.seen.append((done, total, step, steps))
+
+
+async def test_a_painting_knows_its_pictures_up_front_and_counts_each_repaint() -> None:
+    yes, no = '{"same": true}', '{"same": false, "changed": "a mustache appeared"}'
+    off = '{"shape": false, "same": true, "changed": "the mouth is too wide"}'
+    # "mm" is painted twice, "oo" and "eh" three times each: five pictures no plan foresaw.
+    vision = _Checker([yes, no, yes, yes, off, off, off, no, f"Sure: {no}", no])
+    inner, bar = _Render(), _Bar()
+    await pp.paint(pp.OnHd(inner, bar), vision, "a fox", say=_quiet, seed=5)  # type: ignore[arg-type]
+    # Face, screen (no cutout model), blink, and seven mouths, before anything is painted.
+    assert bar.seen[0][:2] == (0, 3 + len(pp.CLAY.order))
+    assert bar.seen[-1][:2] == (len(inner.calls), len(inner.calls)) == (15, 15)
+    assert all(done <= total for done, total, *_ in bar.seen)
+
+
+async def test_a_picture_reports_its_steps_as_the_image_model_takes_them() -> None:
+    class Ticks:
+        def resolved(self, kind: str, model: str | None = None) -> str | None:
+            return None
+
+        async def render_edit(self, **kw: Any) -> tuple[bytes, Any]:
+            for step in (1, 2, 3, 4):
+                kw["on_progress"](step, 4, None)
+            return b"e", None
+
+    bar = _Bar()
+    on = pp.OnHd(Ticks(), bar)
+    on.expect(2)
+    await on.render_edit(prompt="p", source_bytes=b"x", resolution="medium")
+    assert bar.seen == [
+        (0, 2, 0, 0),
+        (0, 2, 0, 0),
+        (0, 2, 1, 4),
+        (0, 2, 2, 4),
+        (0, 2, 3, 4),
+        (0, 2, 4, 4),
+        (1, 2, 0, 0),
+    ]

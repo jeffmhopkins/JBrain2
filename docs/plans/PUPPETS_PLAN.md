@@ -187,8 +187,10 @@ across styles and reports to the owner before choosing a default. The pick is th
 `puppet.draw` task's model in LLM settings, not fixed in code.
 
 **Picture mode (P4, test feature).** A Drawing / Clay switch beside Generate. Clay asks the
-box's image model (FLUX.2 klein) for a close-up claymation face of the subject the owner
-names, then edits that face eight times: blinking, and the mouth in seven shapes (mm, ee, eh,
+box's image model (FLUX.2 klein, the 9B when it is installed and switched on, else the 4B:
+the owner's pick on 2027-01-01, after the 9B held a shrug and read its mouths clearer for
+about twice the time an edit; `puppet_picture.OnHd`) for a close-up claymation face of the
+subject the owner names, then edits that face eight times: blinking, and the mouth in seven shapes (mm, ee, eh,
 ah, oh, oo, f/v). Only the part each edit changed is kept, the eyes' for the blink and the
 mouth's for the rest, each toned to the face around it, so the expression never moves
 between shapes. The rig is the face as one picture with those patches over it as small

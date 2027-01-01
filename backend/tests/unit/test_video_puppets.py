@@ -769,6 +769,7 @@ async def test_the_live_feed_streams_each_piece_then_ends() -> None:
         "written": 0,
         "picture": "",
         "description": "",
+        "progress": None,
     }
     assert [g.get("text") for g in got[1:3]] == ["needs ", "a tail."]
     assert got[3] == {"type": "written", "written": 4}
@@ -1155,3 +1156,29 @@ async def test_a_puppet_s_own_speed_wins_over_its_voice_s_and_a_failed_read_is_p
 
     assert await puppet_params(_Broken(), ctx, plain) == {"voice": "kokoro-af_bella"}  # type: ignore[arg-type]
     assert await puppet_params(None, ctx, plain) == {"voice": "kokoro-af_bella"}  # type: ignore[arg-type]
+
+
+async def test_how_far_a_painting_is_streams_live_and_is_kept_for_a_late_screen() -> None:
+    import json as _json
+
+    from jbrain.api.puppets import DrawJob, live_events
+
+    job = DrawJob(id="j", words="a fox")
+    job.painted(2, 10, 0, 0)
+    feed = live_events(job)
+    got: list[dict] = []
+
+    async def read() -> None:
+        async for raw in feed:
+            got.append(_json.loads(raw.decode().removeprefix("data: ")))
+
+    reader = asyncio.create_task(read())
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    job.painted(2, 10, 3, 4)
+    job.status = "done"
+    job.close()
+    await asyncio.wait_for(reader, 2)
+    assert got[0]["progress"] == {"done": 2, "total": 10, "step": 0, "steps": 0}
+    assert got[1] == {"type": "progress", "done": 2, "total": 10, "step": 3, "steps": 4}
+    assert job.out()["progress"] == {"done": 2, "total": 10, "step": 3, "steps": 4}

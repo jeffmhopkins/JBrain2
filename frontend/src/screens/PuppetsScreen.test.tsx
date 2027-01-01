@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, type Puppet, type PuppetJob, api } from "../api/client";
 import { mountPuppet } from "../puppets/puppet";
-import { PuppetsScreen } from "./PuppetsScreen";
+import { PuppetsScreen, timeLeft } from "./PuppetsScreen";
 
 // The recorder is Settings' own Add a voice sheet, tested there; here it saves one at a tap.
 vi.mock("../components/VoiceClones", () => ({
@@ -365,6 +365,60 @@ describe("PuppetsScreen", () => {
     expect(screen.getByText("Painting the new puppet…")).toBeInTheDocument();
     expect(screen.queryByText("Making a new puppet…")).toBeNull();
     release();
+  });
+
+  it("shows how far the whole puppet and the picture being painted are", async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    vi.spyOn(api, "puppetJobLive").mockImplementation(async function* () {
+      yield {
+        type: "snapshot",
+        thinking: "",
+        written: 0,
+        progress: { done: 0, total: 10, step: 0, steps: 0 },
+      } as const;
+      await new Promise((r) => setTimeout(r, 20));
+      yield { type: "progress", done: 1, total: 10, step: 2, steps: 4 } as const;
+      await held;
+      yield { type: "end", status: "done" } as const;
+    });
+    vi.spyOn(api, "puppetGenerate").mockResolvedValue(job());
+    vi.spyOn(api, "puppetJob").mockResolvedValue(job());
+    render(<PuppetsScreen />);
+    await screen.findByText("On stage: Tinker Tom");
+    fireEvent.change(screen.getByLabelText("Describe a new puppet"), {
+      target: { value: "a fox" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Generate/ }));
+    await screen.findByText("Picture 2 of 10");
+    expect(screen.getByRole("progressbar", { name: "The whole puppet" })).toHaveAttribute(
+      "aria-valuenow",
+      "15",
+    );
+    expect(screen.getByText("This picture: step 2 of 4")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar", { name: "This picture" })).toHaveAttribute(
+      "aria-valuenow",
+      "50",
+    );
+    expect(screen.getByText("under a minute left")).toBeInTheDocument();
+    release();
+  });
+
+  it("gives the time left at the pace of the pictures it watched finish", () => {
+    const seen = { done: 2, part: 0, at: 0 };
+    expect(timeLeft({ done: 2, total: 10, step: 0, steps: 0 }, seen, 60_000)).toBe("");
+    // Two and a half pictures in two minutes, 48 s each; six and a half to go.
+    expect(timeLeft({ done: 4, total: 11, step: 2, steps: 4 }, seen, 120_000)).toBe(
+      "about 5 minutes left",
+    );
+    expect(timeLeft({ done: 10, total: 10, step: 0, steps: 0 }, seen, 120_000)).toBe("");
+    // Joined nine-tenths into a picture: its last tenth took 4 s, so each takes 40 s, not 4.
+    const late = { done: 2, part: 0.9, at: 0 };
+    expect(timeLeft({ done: 3, total: 10, step: 0, steps: 0 }, late, 4_000)).toBe(
+      "about 5 minutes left",
+    );
   });
 
   it("Stop ends the drawing on the box and puts the stage back", async () => {

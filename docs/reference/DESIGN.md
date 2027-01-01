@@ -3831,7 +3831,14 @@ the New chip on a draft. The prompt is open text and never a form of fixed choic
   painted puppet streams each picture as it is painted (the face, its blink, every mouth try,
   as a `picture` event, the newest in the snapshot), and the stage shows it in place of the old
   puppet with a small "Painting the new puppet…" chip (owner, 2026-12-31: "it should show it in
-  the main preview screen"); before the first picture, and for a drawing, the stage dims under
+  the main preview screen"). Once the box counts its pictures, the chip gives way to a
+  painting's two bars along the stage's foot (owner,
+  2027-01-01: "for the whole puppet and for everything for each painting"), off the feed's
+  `progress` events (pictures painted of those the job expects, the one being painted's sampler
+  step of its steps, in the snapshot too): the whole puppet, "Picture 4 of 13" with the time left
+  at the pace of the pictures watched finish, and, thinner, "This picture: step 2 of 4", swept
+  under "Loading the image model…" before its first step. A repaint the check asks for adds
+  its picture to the count when it starts. Before the first picture, and for a drawing, the stage dims under
   "Making a new puppet…" (New) or "Changing the puppet…" (Edit). A **Stop** on the stage ends
   the drawing on the box (`POST /api/puppets/jobs/{id}/stop`: the render or model call is
   canceled, ComfyUI interrupted and the image model let go, so the next painting loads it cold;
