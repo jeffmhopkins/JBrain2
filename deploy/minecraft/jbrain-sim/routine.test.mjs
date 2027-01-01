@@ -757,6 +757,14 @@ test("no sheep found in a day's tries: it looks again the next days, then stops"
   assert.equal(r.decide(lost(NIGHT), state({ shear_tries: 8, homeless_holes: r.HOLE_SPOTS, sheep_night: true })).verb, "stop");
 });
 
+test("under its bed in a mine's tunnel is not home: it walks up, not sleeps there", () => {
+  const st = state();
+  const under = r.decide(obs({ pos: { x: 100.5, y: 52, z: 200.3 }, time: NIGHT }), st);
+  assert.equal(under.verb, "go_to");
+  assert.equal(under.args.y, 64);
+  assert.equal(r.decide(obs({ pos: { x: 100.5, y: 64, z: 201.5 }, time: NIGHT }), state({ stored_tonight: true })).verb, "sleep");
+});
+
 test("no trees near: it walks on to look again, a few legs a day", () => {
   const st = state({ shear_tries: 8, wood_tried: [...r.WOODS] });
   const lost = () => r.decide(obs({ home: null, inv: {} }), st);

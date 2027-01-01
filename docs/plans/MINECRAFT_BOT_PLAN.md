@@ -1372,10 +1372,14 @@ sleep in a bed at all.
     read. The looks now go on `SET_DOWN_GAP` ticks apart for about ten seconds, as long
     as a buried body lasts at full health. Its night stopped the run too: all four hole
     spots on its hillside were refused ("no side to dig a way out"), as the stair out
-    wanted open air over every step. A side whose stair air is earth, topsoil or rock (never cobblestone), with
-    nothing over it that falls, is now taken when no open side is and no wall of its own
-    stands about, and that air is dug out
-    first, from the ground.
+    wanted open air over every step. A side whose stair air is earth, topsoil or rock
+    (never cobblestone), with nothing over it that falls, is now taken when no open side
+    is and no wall of its own stands about. That air is dug out first, from the ground.
+  - Trial 42 (slot4, seed 509671591), from nothing, had a bed, home, furnace, stone
+    pickaxe and two strip mines by the end of day 1, with no deaths. Its walk home came up
+    short in its mine's tunnel, twelve blocks under the bed. The routine measured home
+    flat, so it took that for home, and it failed its sleep (and its hole) there until
+    the run stopped. Home now also has to be within `HOME_RISE` of the bed's height.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the

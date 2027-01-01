@@ -14,6 +14,8 @@ export const NIGHT = 12542;
 export const MORNING = 23460;
 // Home is where the bed is: within this, the bot is home.
 export const HOME_NEAR = 3;
+// How far over or under the bed still counts as home: its floor, a step, a slab.
+export const HOME_RISE = 3;
 // Farther than this from its bed at nightfall, with a straw bed in the pack (26.3: one
 // night, breaks on waking, no respawn point), it sleeps where it is rather than walk home
 // through the dark: trial 16 (2026-12-31) died twice walking 300 blocks home.
@@ -751,7 +753,10 @@ export const decide = (obs, st, windingDown = false) => {
   const inv = obs.inv ?? {};
   const tick = int(obs.time?.tick ?? 0) || 0;
   const now = phase(tick);
-  const atHome = dist(pos, home) <= HOME_NEAR;
+  // Level with its bed too: trial 42 (2027-01-01) came up short of home in its mine's
+  // tunnel, twelve blocks under the bed, took that for home, and failed its sleep there
+  // all night.
+  const atHome = dist(pos, home) <= HOME_NEAR && Math.abs((pos.y ?? home[1]) - home[1]) <= HOME_RISE;
   const goHome = step("go_to", { x: home[0] + 0.5, y: home[1], z: home[2] + 0.5 });
   const walled = Boolean(obs.home?.wall);
   const shut = obs.home?.wall === "shut";
