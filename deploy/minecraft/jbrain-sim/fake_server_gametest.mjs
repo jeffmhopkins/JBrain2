@@ -38,6 +38,7 @@ export class SimulatedPlayer extends Player {
     // arrives at once (and picks up what lies there), as auto does for a path.
     this.moves = [];
     this.jumps = 0;
+    this.impulses = [];
     this.straight = false;
     this.isInWater = false;
   }
@@ -64,6 +65,9 @@ export class SimulatedPlayer extends Player {
   jump() {
     this.jumps += 1;
     return true;
+  }
+  applyImpulse(v) {
+    this.impulses.push({ ...v });
   }
   // As the game: an item entity within reach of the player goes into its inventory.
   pickUp() {

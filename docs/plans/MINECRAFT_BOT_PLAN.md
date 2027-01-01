@@ -1352,6 +1352,10 @@ sleep in a bed at all.
     and stopped after four deaths. A homeless bot's spare hours now make its first tools
     before the bed's wood: a table set down where it is, then a wooden sword and
     pickaxe, with the bed's 3 planks kept back.
+  - Trial 38 (slot4, seed 64494366, world spawn in a lake) drowned three times with the
+    swim fix in. Tried live: a simulated player's `jump()` answers false in water and it
+    sinks, while `applyImpulse` works on it. It now swims up with a push of
+    `SWIM_LIFT` each loop its head is wet.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the

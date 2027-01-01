@@ -980,18 +980,20 @@ test("a death ends the verb and blocks the next one, and respawn brings no copy 
 test("its head under water, it swims up whatever it's doing", () => {
   const bot = spawn();
   loops(1);
-  const before = bot.jumps;
+  const ups = () => bot.impulses.filter((v) => v.y > 0).length;
+  const before = ups();
   sim.overworld.setBlockAt({ x: 0, y: 65, z: 0 }, "minecraft:water");
   loops(1);
-  assert.ok(bot.jumps > before);
+  assert.ok(ups() > before);
+  assert.deepEqual(bot.impulses.at(-1), { x: 0, y: R.SWIM_LIFT, z: 0 });
   sim.overworld.setBlockAt({ x: 0, y: 65, z: 0 }, "minecraft:kelp_plant");
-  const kelp = bot.jumps;
+  const kelp = ups();
   loops(1);
-  assert.ok(bot.jumps > kelp);
+  assert.ok(ups() > kelp);
   sim.overworld.setBlockAt({ x: 0, y: 65, z: 0 }, "minecraft:air");
-  const dry = bot.jumps;
+  const dry = ups();
   loops(1);
-  assert.equal(bot.jumps, dry);
+  assert.equal(ups(), dry);
 });
 
 test("a new world's spawn at the build limit: spawned and respawned on the ground under it", () => {
