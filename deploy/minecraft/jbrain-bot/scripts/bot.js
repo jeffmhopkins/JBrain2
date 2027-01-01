@@ -491,6 +491,14 @@ const walker = (target, arrived, tries = R.HOP_TRIES, turns = R.DETOUR_TURNS, di
   };
   const startDirect = (b, pos, tick) => {
     const to = plan(b, pos, 0);
+    // Over its goal on a canopy (trial 51: on the leaves 5 over its own crafting table):
+    // no way sideways gets it down, and a straight move there is no move at all.
+    const over = target.y !== undefined && Math.hypot(target.x - pos.x, target.z - pos.z) < 1 && pos.y - target.y > R.ARRIVE_BLOCKS;
+    if (over && s.turn !== -1) {
+      s.hop = R.walkStart(to, pos, tick);
+      s.move = R.directStart(to, pos, tick);
+      if (goDown(b, tick)) return null;
+    }
     const first = R.directStep(R.directStart(to, pos, tick), { pos, tick, inWater: false, ...lookAhead(b, to) });
     // The straight run never digs its way: a drop or a face is pathed round instead.
     if (first.act === "fail" && first.why === "drop" && s.turn !== -1) {
