@@ -1391,7 +1391,9 @@ sleep in a bed at all.
     a hole. It climbed out at tick 500, into a zombie still standing by the hole, and was
     killed. A hole is now left at `HOLE_OUT_TICKS` 2000, once the night's zombies have
     burned, and its longest wait (`HOLE_MAX_TICKS`) covers a hole dug at nightfall until
-    then.
+    then. On night 2, all its hole spots were refused on sand and ice ("a strip mine digs
+    only stone, dirt and ores"), and the run stopped. A hole now also digs `HOLE_SOFT`: a
+    desert's or snowfield's ground, never ice.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the
