@@ -1,15 +1,16 @@
-# Jerv helpers — up to six streams in a chat turn
+# Jerv helpers — up to nine streams in a chat turn
 
-> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** H1✅ H2✅ C1✅ P1✅ H3◻️
+> **Status:** In progress · **Last verified:** 2027-01-01 · **Waves:** H1✅ H2✅ C1✅ P1✅ H3◻️
 
 The owner asked on 2026-12-19 to allow sub-agents again, cleanly: "I want to be able to run 4
 concurrent streams if it would be useful from within a chat from jerv coordinator", then "4
 agents at a time including the coordinator jerv". Three options were mocked up (the fan as it
 was, helpers beside jerv, parallel plan tasks), and the owner picked **helpers beside jerv**:
 `spawn_subagent` starts its children and returns at once, jerv keeps working in its own stream,
-and `wait_subagents` reads what they found. At most five helpers run at a time, so a turn is
-never more than six streams (raised from three helpers on 2026-12-23, owner: "maybe we can go
-to 5x helpers"). Six stays under the eight sessions Gufo batches in one decode step, and Gufo's
+and `wait_subagents` reads what they found. At most eight helpers run at a time, so a turn is
+never more than nine streams (raised from three helpers on 2026-12-23, owner: "maybe we can go
+to 5x helpers", then to eight on 2027-01-01, owner: "allow sub-helpers up to total quantity of
+eight"). The box measured eight agents at ~196 tok/s together (~25 each) that day, and Gufo's
 14 sessions leave room for a Dave call beside a full crew.
 
 Builders, a second kind of child that makes files and artifacts beside these helpers, and the
@@ -49,7 +50,7 @@ reads real helper sizes and brings a lower cap to the owner only if the pool is 
 
 | | |
 |---|---|
-| Streams | jerv plus five helpers (`tree.MAX_PARALLEL` 5, raised from 3 by the owner on 2026-12-23; one semaphore across every fan of the turn); twelve helpers a turn (`MAX_TOTAL_AGENTS_PER_TREE`). |
+| Streams | jerv plus eight helpers (`tree.MAX_PARALLEL` 8, raised from 3 to 5 by the owner on 2026-12-23 and to 8 on 2027-01-01; a single spawn call may start all eight, `MAX_CHILDREN_PER_PARENT`; one semaphore across every fan of the turn); twelve helpers a turn (`MAX_TOTAL_AGENTS_PER_TREE`). |
 | Lifetime | One turn. The turn cannot end with a helper unread, and Stop or any other end cancels every helper. Anything longer is a plan. |
 | Where parallel | Gufo and cloud routes. On any other local engine a helper beside jerv would be a second stream the engine cannot batch, so there `spawn_subagent` blocks as it always did. |
 | Plan steps | A plan continuation hop is a streaming root turn too, so it gets a crew; its helpers end with the hop, under the same caps. |
@@ -189,8 +190,8 @@ Nothing a helper can reach changes: the persona allowlist, the parent⊆child cl
 tree's agent and token caps, `no_memory` and no location all hold, and summaries are still data.
 New is lifetime: a helper now runs while jerv runs other tools, so the crew is closed in the
 turn's `finally`, and each child still settles its own run row on cancel. The root's own calls
-now draw on the tree budget while helpers do, so up to six calls can be in flight when the
-pool is crossed (five helpers and jerv); the total stays bounded. The review for H1
+now draw on the tree budget while helpers do, so up to nine calls can be in flight when the
+pool is crossed (eight helpers and jerv); the total stays bounded. The review for H1
 includes the security-only agent (`reference/PROCESS.md` "Review").
 
 C1 adds a channel from helpers into jerv. Everything a helper says (a question, a finding, a

@@ -2031,10 +2031,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v20: `label` may be left out; a role-less check of a desk file is a reviewer.
         # v21: American spelling, no change in what it does.
         # v22: a reviewer takes a made video (`genvideo:`) and watches it.
+        # v23: eight helpers run at once, not five (owner 2027-01-01).
         "spawn_subagent.tool": (
             "spawn_subagent",
-            22,
-            "f4da26183e2ed5b24eda61a70928556b8ca35e228d773932856c7267d58083ec",
+            23,
+            "cb027ecf2e3143c35397e7f346d2de49780af487b8146b8cffbb4f0fd997c26b",
         ),
         # v2 takes `timeout_s`: a wait that runs out hands back what finished and how the
         # rest are doing, so jerv decides again instead of blocking.
