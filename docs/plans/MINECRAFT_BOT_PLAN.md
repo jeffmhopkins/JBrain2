@@ -1342,6 +1342,10 @@ sleep in a bed at all.
     loaded ground but not within reach, and stopped. A day's tries that run out now
     wait for nightfall, dig in, and start again the next day, the spiral going on from
     where it got to, for up to three days before the run stops.
+  - Thirty-sixth trial (a second new world, from nothing): it dug in each nightfall and
+    lived through three nights, but found no sheep in three days of looking, and spent the
+    rest of each day standing still. Those spare hours now go on wood: it cuts logs until
+    it has the 7 planks' worth a bed and its table take, before it waits.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the

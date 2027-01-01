@@ -678,7 +678,8 @@ test("no home and no bed: wool from sheep (shears or none), planks, then a bed a
   assert.equal(r.decide(lost({ shears: 1 }, { ...sheep, time: { tick: 2000 + r.SHEAR_WAIT - 1 } }), st).verb, "wait");
   assert.equal(r.decide(lost({ shears: 1 }, { ...sheep, time: { tick: 2000 + r.SHEAR_WAIT } }), st).verb, "shear");
   st.shear_tries = 8;
-  assert.match(r.decide(lost({ shears: 1 }), st).why, /looks again tomorrow/);
+  assert.equal(r.decide(lost({ shears: 1 }), st).verb, "collect");
+  assert.match(r.decide(lost({ shears: 1, oak_log: 2 }), st).why, /looks again tomorrow/);
   st.sheep_days = 2;
   assert.match(r.decide(lost({ shears: 1 }), st).why, /give it a bed.*no wool after 8 shears: no sheep/);
   s = r.decide(lost({ white_wool: 2, black_wool: 1, oak_log: 1 }), st);
@@ -737,8 +738,13 @@ test("no home and no bed from dusk: dug in till sunup, a few spots tried", () =>
 
 test("no sheep found in a day's tries: it looks again the next days, then stops", () => {
   const st = state({ shear_tries: 8 });
+  // Its spare hours on wood for the bed and its table first, each kind looked for once.
+  const bare = r.decide(obs({ home: null, inv: {} }), st);
+  assert.deepEqual([bare.verb, bare.args, bare.wood], ["collect", { block: "oak_log", count: 2 }, true]);
+  st.wood_tried = [...r.WOODS];
   const lost = (time = DAY) => obs({ home: null, inv: {}, time });
   assert.match(r.decide(lost(), st).why, /looks again tomorrow/);
+  assert.match(r.decide(obs({ home: null, inv: { oak_log: 2 } }), state({ shear_tries: 8 })).why, /looks again tomorrow/);
   for (let day = 1; day < r.SHEEP_DAYS; day++) {
     assert.equal(r.decide(lost(NIGHT), st).verb, "hole_up");
     // A new day: its tries back.
