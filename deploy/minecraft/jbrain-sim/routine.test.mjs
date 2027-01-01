@@ -838,6 +838,8 @@ test("no sheep found in a day's tries: it looks again the next days, then stops"
   assert.equal(r.decide(lost(), state({ shear_tries: 8 }), true).verb, "stop");
   const holeless = state({ shear_tries: 8, homeless_holes: r.HOLE_SPOTS, sheep_night: true });
   assert.deepEqual([r.decide(lost(NIGHT), holeless).verb, r.decide(lost(NIGHT), holeless).why], ["wait", "no hole dug tonight: waiting out the night where it is"]);
+  // Sheep in sight after dark: still the wait, not a chase.
+  assert.equal(r.decide(obs({ home: null, inv: {}, time: NIGHT, mobs: [{ type: "sheep" }] }), holeless).verb, "wait");
   r.learn(r.step("respawn"), { status: "done" }, holeless);
   assert.equal(r.decide(lost(NIGHT), holeless).verb, "hole_up");
   // Its last day: a night with none stops.

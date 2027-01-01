@@ -701,8 +701,11 @@ const settleStep = (obs, st, windingDown = false) => {
   // Never a straw bed: it sets no respawn, and the pack never takes one as the home.
   const bed = Object.keys(obs.inv ?? {}).find(isHomeBedId);
   if (!bed) {
+    const dark = phase(int(obs.time?.tick ?? 0) || 0) !== "day";
     const make = bedMakeStep(obs, st, windingDown);
-    if (make) return make;
+    // After dark only what's done where it stands (a craft, a place): no chase after sheep
+    // or walk to a tree, as trial 33 (2027-01-01) died of.
+    if (make && !(dark && !windingDown && ["shear", "collect", "go_to"].includes(make.verb))) return make;
     // Out of tries today: tomorrow's look, up to SHEEP_DAYS of them.
     // By day only, and never as the run winds down.
     const day = phase(int(obs.time?.tick ?? 0) || 0) === "day";
