@@ -1020,6 +1020,7 @@ test("its head under water, it swims up whatever it's doing", () => {
 
 test("sunk in powder snow, it digs itself out, head first, and pushes up", () => {
   const bot = spawn();
+  protectNone();
   loops(1);
   sim.overworld.setBlockAt({ x: 0, y: 64, z: 0 }, "minecraft:powder_snow");
   sim.overworld.setBlockAt({ x: 0, y: 65, z: 0 }, "minecraft:powder_snow");

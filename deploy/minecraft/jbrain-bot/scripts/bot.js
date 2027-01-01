@@ -2472,8 +2472,6 @@ const loadRoutine = () => {
   return Routine.freshState();
 };
 
-/** Its head under water, whatever it's doing: a jump, the game's only swim up, each loop.
- * Trial 37 (2027-01-01, a new world) drowned twice at one lake, a walk ending in it. */
 /** Sunk in powder snow: dug out of it, head first, and pushed up. Trial 48 (2027-01-01,
  * a new world's snowy slopes) walked into it twice and froze to death both times; the
  * pathfinder walks over it as ground. */
@@ -2493,6 +2491,8 @@ const thaw = (b) => {
   } catch {
     b.jump();
   }
+  // A player's powder snow (a trap by their base) is never dug: only pushed up out of.
+  if (!protect.loaded || R.isProtected({ ...snow, dim: b.dimension.id }, protectedPoints(b))) return;
   const key = `${snow.x},${snow.y},${snow.z}`;
   if (thawing && thawing.key === key && system.currentTick - thawing.at < R.BREAK_MAX_TICKS) return;
   thawing = { key, at: system.currentTick };
@@ -2501,6 +2501,8 @@ const thaw = (b) => {
 };
 let thawing;
 
+/** Its head under water, whatever it's doing: pushed up each loop. Trial 37 (2027-01-01, a
+ * new world) drowned twice at one lake, a walk ending in it. */
 const surface = (b) => {
   const p = b.location;
   let block;
