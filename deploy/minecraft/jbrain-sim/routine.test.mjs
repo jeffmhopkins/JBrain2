@@ -656,21 +656,42 @@ test("no home and no bed: wool from sheep (shears or none), planks, then a bed a
   s = r.decide(lost({ shears: 1 }), st);
   assert.equal(s.verb, "shear");
   r.learn(s, { status: "failed", why: "no sheep the bot may shear within 16 blocks" }, st);
-  assert.deepEqual([st.shear_tries, st.fails], [1, 0]);
-  // A kill that got wool isn't a try spent.
+  // None in sight is no try spent: the line's legs count those.
+  assert.deepEqual([st.shear_tries, st.fails], [0, 0]);
+  // A kill that got wool isn't a try spent either; a chase that got none is.
   const got = state();
   r.learn(s, { status: "done", outcome: "killed", count: 1 }, got);
   assert.equal(got.shear_tries, 0);
-  // No sheep in sight at all: out 32 to look, a new way each time.
+  r.learn(s, { status: "failed", why: "the sheep got away" }, got);
+  assert.equal(got.shear_tries, 1);
+  // No sheep in sight at all: a straight line out, leg after leg the same way.
   let roam = r.decide(lost({ shears: 1 }), st);
-  assert.deepEqual([roam.verb, roam.args, roam.roam], ["go_to", { x: 101.5 + r.SHEEP_ROAM, z: 201.5 }, true]);
+  assert.deepEqual([roam.verb, roam.args, roam.roam], ["go_to", { x: 101.5 + r.SHEEP_LEG, z: 201.5 }, true]);
+  r.learn(roam, { status: "done", outcome: "arrived" }, st);
   assert.equal(r.decide(lost({ shears: 1 }), st).verb, "shear");
   r.learn(s, { status: "failed", why: "no sheep the bot may shear within 16 blocks" }, st);
   roam = r.decide(lost({ shears: 1 }), st);
-  assert.deepEqual(roam.args, { x: 101.5, z: 201.5 + r.SHEEP_ROAM });
-  // The next two legs longer: a spiral out.
-  const more = { ...st, shear_wait: true };
-  assert.deepEqual(r.decide(lost({ shears: 1 }), more).args, { x: 101.5 - 2 * r.SHEEP_ROAM, z: 201.5 });
+  assert.deepEqual(roam.args, { x: 101.5 + r.SHEEP_LEG, z: 201.5 });
+  // A leg it couldn't walk (an ocean): a quarter round, and no fault.
+  r.learn(roam, { status: "failed", outcome: "timeout" }, st);
+  assert.equal(st.fails, 0);
+  r.learn(s, { status: "failed", why: "no sheep the bot may shear within 16 blocks" }, st);
+  assert.deepEqual(r.decide(lost({ shears: 1 }), st).args, { x: 101.5, z: 201.5 + r.SHEEP_LEG });
+  // Never a leg at night or as the run winds down.
+  const dark = state({ shear_wait: true });
+  assert.notEqual(r.decide(lost({ shears: 1 }, { time: NIGHT }), dark, true).verb, "go_to");
+  assert.notEqual(r.decide(lost({ shears: 1 }), dark, true).verb, "go_to");
+  // Sheep in sight it may not take: each try spent, so the day's look ends.
+  const pen = state();
+  const penned = { mobs: [{ type: "sheep", d: 5, hostile: false }] };
+  const t = r.decide(lost({ shears: 1 }, penned), pen);
+  assert.equal(t.seen, true);
+  r.learn(t, { status: "failed", why: "no sheep the bot may shear within 16 blocks" }, pen);
+  assert.equal(pen.shear_tries, 1);
+  // The day's legs walked: the day's look is over.
+  const far = state({ shear_wait: true, sheep_legs: r.SHEEP_LEGS });
+  assert.notEqual(r.decide(lost({ shears: 1 }), far).verb, "go_to");
+  assert.equal(far.shear_tries, 8);
   r.learn(s, { status: "failed", why: "no sheep the bot may shear within 16 blocks" }, st);
   // Shorn sheep in sight: a minute's wait for wool to grow back, then the next try.
   const sheep = { mobs: [{ type: "sheep", d: 3, hostile: false }] };
