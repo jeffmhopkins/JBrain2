@@ -202,6 +202,20 @@ test("winding down goes home, puts away and stops", () => {
   assert.equal(r.decide(obs(), st, true).why, "the time is up: home, things put away");
 });
 
+test("a site walk that ends in a cave far under home's level skips that site", () => {
+  const st = state();
+  r.decide(obs(), st);
+  assert.deepEqual(st.home, HOME.bed);
+  const walk = r.step("go_to", { x: 90.5, z: 211.5 }, { site: 0 });
+  r.learn(walk, { status: "done", outcome: "arrived", at: { x: 90.5, y: HOME.bed[1] - r.SITE_BELOW - 1, z: 211.5 } }, st);
+  assert.deepEqual([st.at_site, st.mines], [-1, 1]);
+  // On ground a little lower, it mines there.
+  const st2 = state();
+  r.decide(obs(), st2);
+  r.learn(walk, { status: "done", outcome: "arrived", at: { x: 90.5, y: HOME.bed[1] - 3, z: 211.5 } }, st2);
+  assert.deepEqual([st2.at_site, st2.mines], [0, 0]);
+});
+
 test("a reflex cut is waited out, a dig cut underground climbs out first, and too many stop it", () => {
   const st = state({ at_site: 0 });
   const cut = { status: "failed", why: "interrupted: a creeper is close, getting away", broken: 6, way_out: true };

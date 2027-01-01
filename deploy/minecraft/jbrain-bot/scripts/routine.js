@@ -14,6 +14,8 @@ export const NIGHT = 12542;
 export const MORNING = 23460;
 // Home is where the bed is: within this, the bot is home.
 export const HOME_NEAR = 3;
+// How far under home's level a site walk may end and still be ground to mine from.
+export const SITE_BELOW = 8;
 // How far over or under the bed still counts as home: its floor, a step, a slab.
 export const HOME_RISE = 3;
 // Farther than this from its bed at nightfall, with a straw bed in the pack (26.3: one
@@ -1208,6 +1210,14 @@ export const learn = (s, answer, st) => {
   else if (["strip_mine", "mine_to", "craft"].includes(s.verb) && !s.wood) st.withdrawn = [];
   // Any other walk (home, mostly) leaves the site: the next mine walks back to it.
   if (s.verb === "go_to" && status === "done") st.at_site = s.site ?? -1;
+  // A site walk that ended far under home's level fell into a cave on the way: no mine
+  // there, the next site instead. Trial 56 (2027-01-01, a new world) fell 25 blocks at its
+  // fourth site, mined from the cave's floor, wore its pickaxe out there and was stuck.
+  const fell = Array.isArray(st.home) && Number(answer.at?.y) < st.home[1] - SITE_BELOW;
+  if (s.verb === "go_to" && status === "done" && s.site != null && s.site >= 0 && fell) {
+    st.at_site = -1;
+    st.mines += 1;
+  }
   // A working day: tonight's putting away is still to come.
   if (s.verb === "strip_mine" || s.verb === "mine_to") st.stored_tonight = false;
   if (s.verb === "sleep" && status !== "done") {
