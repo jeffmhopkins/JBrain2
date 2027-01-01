@@ -1,6 +1,6 @@
 # JBrain2 — Assistant
 
-> **Status:** Living · **Last verified:** 2026-12-31
+> **Status:** Living · **Last verified:** 2027-01-01
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/ASSISTANT.md`; later ones are in git.
 
@@ -988,8 +988,10 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   jerv's next turn as a data-framed line; `chat_widgets`, `../plans/WIDGETS_PLAN.md`), and
   the owner-approved `current_location`, and **no knowledge-base tools** — it runs with empty read
   scopes and writes no episodic memory, so it calls no knowledge
-  tool and reads no note, entity, list, appointment, lab or record. The one exception is the
-  owner's own statistics: food (with the watch's calories burned), weight, sleep and heart rate,
+  tool and reads no note, entity, list, appointment, lab or record. The exceptions, each read
+  as the owner narrowed to `general` alone: the owner's saved puppets (`video/puppet_store._reader`,
+  owner, 2027-01-01: a Research chat answered that none were saved), the owner's cards
+  (`agent/cardtools._cards_session`), and the owner's own statistics: food (with the watch's calories burned), weight, sleep and heart rate,
   in `general` since FOOD_TRACKER_PLAN F5 (owner, 2026-12-27: "this is just personal statistics …
   fully accessible by jerv"; `health` is for medical records). `read_food_log`, `read_weight`,
   `read_sleep` and `read_heart_rate` are named in `JERV_TOOLS`, and because jerv's turns carry no

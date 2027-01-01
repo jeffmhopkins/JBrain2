@@ -1,6 +1,6 @@
 # Talking puppets — build plan
 
-> **Status:** In progress · **Last verified:** 2026-12-31 (a B with no ee mouth shows f/v) · **Waves:** P0✅ P1✅ P2🟡 P3✅ P4🟡
+> **Status:** In progress · **Last verified:** 2027-01-01 (a Research chat sees saved puppets) · **Waves:** P0✅ P1✅ P2🟡 P3✅ P4🟡
 
 The owner wants a character that speaks the owner's narration in the videos Jerv makes, and asked
 for a puppet look over a lifelike talking head (2026-12-29: "a puppet might be the best
@@ -234,7 +234,9 @@ on read and drop from the list; they were test drafts, and painting again remake
 ## 4. Storage and tools
 
 - **`puppets` table**: box-wide under the `general` domain's policy (the box has one owner),
-  RLS-fenced with its isolation test. Columns: id, name, prompt, rig (sanitized SVG text),
+  RLS-fenced with its isolation test. An owner chat that reads no domains (Research, a spoken
+  turn) reads puppets as the owner narrowed to `general`, as the food log and cards do, so Jerv
+  there lists the owner's saved puppets rather than only Tom and Scout. Columns: id, name, prompt, rig (sanitized SVG text),
   mouth style and colors, voice and speed, motion, seed, source (`generated` or `picture`),
   kept, created and updated times; picture mode (P4) adds its picture's blob through the
   storage abstraction. Tom and Scout are not rows: they ship as files
