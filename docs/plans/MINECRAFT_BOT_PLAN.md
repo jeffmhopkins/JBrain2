@@ -1334,7 +1334,9 @@ sleep in a bed at all.
     Turning Beta APIs on at generation, in one step, is the gap to design out. On the
     first new world (seed 437413341) the world spawn stood at y 320, the build limit. The
     bot, spawned and respawned there with no bed, fell and died three times. A spawn or
-    respawn more than 3 over its column's top block is now set down on it.
+    respawn more than 3 over its column's top block is now set down on it. On the
+    second new world the column under the spawn couldn't be read before the body was
+    there, so a spawn with no bed is also checked two ticks on and set down then.
   - Thirty-fifth trial (the new world, from nothing): its look for sheep spiraled out
     about 90 blocks in a day's eight tries, found one sheep in 200 blocks' worth of
     loaded ground but not within reach, and stopped. A day's tries that run out now
