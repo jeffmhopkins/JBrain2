@@ -5496,6 +5496,22 @@ else its link copied) and **Download** (`<title>.pdf`). Past 125% the 2560px dra
 type stays sharp. A file the box can't read (locked, broken, over 200 MB) says why and offers
 *Open it outside the app*; one past 500 pages says it shows the first 500.
 
+### `navigation_card` tool-view (no mock gate: the document card's head and one full-width button, no new pattern)
+
+jerv's `navigate` (`agent/presencetools.py`) picks the match nearest the owner for an address or
+a kind of place and sends `{name, address, distance_m, bearing, mode, url, issued_at}`, `url` a
+Google Maps directions link the box built (`https://www.google.com/maps/dir/?…&dir_action=navigate`;
+the card renders nothing for any other link). The card is the document card's head row on a
+steel tile with a map pin: the place, its address, and *2.5 mi NE* (plus the travel mode when it
+isn't driving), over one full-width **Start navigation** button, a link that opens Maps in a new
+tab. In the owner's Android app (`JBrainOwner/` in the user agent) the card also opens that link
+by itself when it arrives (owner, 2027-01-01: "just auto pull up the address … and start a Google
+navigation request"): the app hands any off-box page to the phone, and Google Maps claims its own
+links. It launches once per card (remembered in `localStorage`) and only within two minutes of
+`issued_at`, so a reopened chat never re-launches Maps; the button then reads *Open Google Maps
+again*. A browser never launches it unasked, and a shared chat shows *Directions not included in
+shared chats*.
+
 ### `deep_research_report` tool-view (build plan `docs/archive/DEEP_RESEARCH_TOOL_PLAN.md`, Wave D3)
 
 Every saved research report shows as this registered view: `news_briefing`'s, and

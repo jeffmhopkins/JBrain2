@@ -133,7 +133,14 @@ with no other tool on that list and no relay back to another chat (`position_gat
 Brain chat), whose sandbox has no network, so a filter on the owner's own corner in a raw location
 export runs (2026-12-28). "What is near me" goes through `nearby_places` instead: it
 asks the Overpass server in `overpass_url` (empty turns it off) for a kind of place or a name
-inside a square snapped outward to a 0.05° grid, and ranks the answer on the box.
+inside a square snapped outward to a 0.05° grid, and ranks the answer on the box. "Take me
+there" goes through `navigate`, which never asks which one (owner, 2027-01-01): a kind or a
+business name is the nearest OpenStreetMap place from that same search, and an address (or a
+name OSM has no place for) goes to the Nominatim `/search` in `forward_geocoder_url` (empty turns
+it off) with only the destination's words and a grid-snapped square around the owner as a
+preference, and the box takes the hit nearest the fix. Its `navigation_card` opens Google Maps
+turn-by-turn on the owner's phone (DESIGN.md), and `show=false` returns only the address and the
+link.
 
 ## What we steal, and what we refuse
 

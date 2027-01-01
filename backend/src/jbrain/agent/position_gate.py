@@ -38,6 +38,8 @@ EGRESS_TOOLS: frozenset[str] = frozenset(
         "widget",
         # Its own query takes a kind or a name; the fix it searches around is never one.
         "nearby_places",
+        # Its destination's words go to the address search.
+        "navigate",
         "spawn_subagent",
         "message_helper",
         "tell_helper",

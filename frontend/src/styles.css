@@ -19707,6 +19707,15 @@ button.small {
   background: var(--rose-tint);
   color: var(--rose);
 }
+/* jerv's navigate card (agent/views/navigationCard.tsx): the destination in the document card's
+   head, and one full-width Start button, a link, so it keeps the button's look. */
+.fb-shell .tv-nav-ic {
+  background: var(--steel-tint);
+  color: var(--steel);
+}
+.fb-shell .tv-nav .tv-doc-btn {
+  text-decoration: none;
+}
 .fb-shell .tv-pdf .tv-doc-act {
   text-decoration: none;
 }

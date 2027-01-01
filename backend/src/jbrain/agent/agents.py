@@ -238,6 +238,9 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # Businesses and amenities near the owner from OpenStreetMap, in one step, so
         # "nearest gas station" is not a minute of map-site scraping (owner, 2026-12-23).
         "nearby_places",
+        # Opens Google Maps to the nearest match for an address or a kind of place, without
+        # asking which one (owner, 2027-01-01).
+        "navigate",
         # Forecast, history and the nearest tropical storm, picked by `when` (T1).
         "weather",
         "analyze_image",

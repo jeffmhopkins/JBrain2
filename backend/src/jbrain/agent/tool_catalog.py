@@ -108,6 +108,10 @@ AUTHORED: dict[str, str] = {
         "Businesses and amenities near the owner: 'nearest gas station', 'coffee near me', "
         "'is there a Publix close by'."
     ),
+    "navigate": (
+        "Start Google Maps navigation to the nearest match, no questions: 'navigate to 6 Elm "
+        "Street', 'take me to the nearest pharmacy'."
+    ),
     "current_time": (
         "The time right now, or the time somewhere else: 'what time is it in Tokyo'. Today's "
         "date is already in your context."
