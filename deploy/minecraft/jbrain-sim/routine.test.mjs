@@ -153,6 +153,12 @@ test("without a pickaxe it takes one from its chest or makes one", () => {
   const bareTable = { ...HOME, table: HOME.bed };
   assert.deepEqual(r.decide(obs({ home: bareTable, inv: { stick: 2, oak_planks: 3 } }), st).args, { item: "wooden_pickaxe", count: 1 });
   assert.deepEqual(r.decide(obs({ home: bareTable, inv: { stick: 2, oak_planks: 2, oak_log: 1 } }), st).args, { item: "oak_planks", count: 4 });
+  // A table six blocks from the bed: walked to, and the pickaxe made there, not sent home.
+  const farTable = { ...HOME, table: [HOME.bed[0] + 1, HOME.bed[1] + 1, HOME.bed[2] + 5] };
+  const kit = { stick: 3, oak_planks: 5, wooden_sword: 1 };
+  assert.deepEqual(r.decide(obs({ home: farTable, inv: kit }), st).args, { x: farTable.table[0] + 0.5, y: farTable.table[1], z: farTable.table[2] + 0.5 });
+  const atTable = { x: farTable.table[0] + 0.5, y: farTable.table[1], z: farTable.table[2] - 0.5 };
+  assert.deepEqual(r.decide(obs({ home: farTable, inv: kit, pos: atTable }), st).args, { item: "wooden_pickaxe", count: 1 });
   // A table carried while the home has one stays carried.
   assert.deepEqual(r.decide(obs({ home: bareTable, inv: { stick: 2, crafting_table: 1, oak_log: 1 } }), st).args, { item: "oak_planks", count: 4 });
   // Deepslate cobble makes a stone one too.

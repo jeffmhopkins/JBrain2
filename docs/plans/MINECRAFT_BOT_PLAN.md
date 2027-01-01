@@ -1447,6 +1447,9 @@ sleep in a bed at all.
     over open air: every walk read that as a drop and every hole as no ground to dig. A
     verb that plans from underfoot (go_to, collect, the mines, hole_up, home_wall) now
     first sets the bot on the middle of the block that holds it up.
+    Trial 54 made and placed its bed within minutes, then walked between its bed and its
+    table six blocks off twelve times: the pickaxe step sent it to the table, and away
+    from home the day's steps sent it back. A pickaxe craft at the table now happens there.
     On day 2 it had its three wool but stopped "stuck" on the leaves 5 blocks over its
     own crafting table: a hop to its own column is no move, and only a failed step
     sideways dug down. Standing over its goal, it now digs down through the canopy first.
