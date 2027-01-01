@@ -226,6 +226,8 @@ export function PuppetsScreen() {
         if (list.names) rememberVoiceNames(list.names);
         setVoices(list.voices);
         setCurrent((c) => c ?? kept[0] ?? null);
+        const opened = kept[0] && list.puppets.find((d) => d.change_of === kept[0]?.id);
+        if (opened) setFresh((f) => f ?? opened);
       },
       (err) => alive.current && setError(errorText(err, "The puppets didn't load.")),
     );
@@ -369,7 +371,17 @@ export function PuppetsScreen() {
         setNewVoice(null);
         void revoice(made, recorded.voice);
       }
-      setDrafts((list) => [made, ...list.filter((d) => d.id !== made.id && d.id !== discard?.id)]);
+      // A puppet has one change at a time: the box drops the one this replaces, and so does
+      // the screen.
+      setDrafts((list) => [
+        made,
+        ...list.filter(
+          (d) =>
+            d.id !== made.id &&
+            d.id !== discard?.id &&
+            !(made.change_of && d.change_of === made.change_of),
+        ),
+      ]);
       // Try again replaces the drawing it was shown instead of piling up unkept drafts.
       if (discard) void api.puppetDelete(discard.id).catch(() => undefined);
       return made;
@@ -490,17 +502,11 @@ export function PuppetsScreen() {
     return isPainted(p.svg) ? "picture" : "drawing";
   }
 
-  /** Whether a change is made on top of a change not saved yet, which it then replaces: the
-   *  puppet stays one puppet with one change, not a pile of them. */
-  function onChange(): boolean {
-    return Boolean(fresh?.change_of);
-  }
-
   async function redraw() {
     if (!shown || !change.trim()) return;
     const words = change;
     // Cleared only once a version lands: a refused or failed drawing keeps the words to retry.
-    const made = await generate({ words, from: shown.id, how: changeLook(shown) }, onChange());
+    const made = await generate({ words, from: shown.id, how: changeLook(shown) }, false);
     if (made && alive.current) setChange((c) => (c === words ? "" : c));
   }
 
@@ -509,16 +515,13 @@ export function PuppetsScreen() {
       shown !== null && mouth !== null && !mouthsOf(shown.svg, shown.key).includes(mouth);
     if (!shown || !mouth || (!gone && !mouthChange.trim())) return;
     const words = mouthChange;
-    const made = await generate({ words, from: shown.id, how: "picture", mouth }, onChange());
+    const made = await generate({ words, from: shown.id, how: "picture", mouth }, false);
     if (made && alive.current) setMouthChange((c) => (c === words ? "" : c));
   }
 
   async function moveMouth() {
     if (!shown || !moveTo) return;
-    const made = await generate(
-      { words: "", from: shown.id, how: "picture", area: moveTo },
-      onChange(),
-    );
+    const made = await generate({ words: "", from: shown.id, how: "picture", area: moveTo }, false);
     if (made && alive.current) {
       setMoving(false);
       setMoveTo(null);
@@ -529,7 +532,11 @@ export function PuppetsScreen() {
    *  holds no ask for, its words again. A painted change could have been a mouth or a move,
    *  and its stored words may be only the puppet's name, so none is guessed for it. */
   function retryOf(p: Puppet): Ask | null {
-    if (freshAsk) return freshAsk;
+    // A change made on a change started from one the box has since replaced; it is tried
+    // again from the puppet it changes.
+    const known = (id: string | null) => !id || [...saved, ...drafts].some((x) => x.id === id);
+    if (freshAsk && (known(freshAsk.from) || !p.change_of)) return freshAsk;
+    if (freshAsk && p.change_of) return { ...freshAsk, from: p.change_of };
     const from = baseOf(p.id);
     if (!isPainted(p.svg)) return { words: p.prompt || prompt, from, how: "drawing" };
     if (from || !p.prompt) return null;
@@ -555,12 +562,7 @@ export function PuppetsScreen() {
     try {
       const kept = await api.puppetUpdate(fresh.id, { kept: true });
       if (!alive.current) return;
-      // Where the box lists it on the next load: newest of the owner's, after Tom and Scout.
-      setSaved((list) => {
-        const rest = list.filter((x) => x.id !== kept.id);
-        const at = rest.findIndex((x) => !x.locked);
-        return at < 0 ? [...rest, kept] : [...rest.slice(0, at), kept, ...rest.slice(at)];
-      });
+      setSaved((list) => newest(list, kept));
       setDrafts((list) => list.filter((d) => d.id !== kept.id));
       setCurrent(kept);
       setFresh(null);
@@ -582,7 +584,7 @@ export function PuppetsScreen() {
       setSaved((list) =>
         list.some((x) => x.id === out.id)
           ? list.map((x) => (x.id === out.id ? out : x))
-          : [...list, out],
+          : newest(list, out),
       );
       setDrafts((list) => list.filter((d) => d.id !== change.id && d.id !== out.id));
       setCurrent(out);
@@ -602,7 +604,7 @@ export function PuppetsScreen() {
     try {
       const out = await api.puppetUpdate(change.id, { kept: true, detach: true, name });
       if (!alive.current) return;
-      setSaved((list) => [...list.filter((x) => x.id !== out.id), out]);
+      setSaved((list) => newest(list, out));
       setDrafts((list) => list.filter((d) => d.id !== out.id));
       setCurrent(out);
       setFresh(null);
@@ -700,6 +702,9 @@ export function PuppetsScreen() {
     }
     try {
       replaced(await api.puppetUpdate(p.id, { name: next }));
+      // Its change shows the same name, so the modified puppet on stage says it too.
+      const change = drafts.find((d) => d.change_of === p.id);
+      if (change) replaced(await api.puppetUpdate(change.id, { name: next }));
     } catch (err) {
       setNaming(p.name);
       setError(errorText(err, "That name didn't save."));
@@ -765,8 +770,9 @@ export function PuppetsScreen() {
       await api.puppetDelete(p.id);
       const rest = saved.filter((x) => x.id !== p.id);
       setSaved(rest);
-      setDrafts((list) => list.filter((x) => x.id !== p.id));
-      if (fresh?.id === p.id) {
+      // Its change went with it on the box.
+      setDrafts((list) => list.filter((x) => x.id !== p.id && x.change_of !== p.id));
+      if (fresh?.id === p.id || fresh?.change_of === p.id) {
         setFresh(null);
         setFreshAsk(null);
       } else if (current?.id === p.id && rest[0]) {
@@ -1412,7 +1418,7 @@ export function PuppetsScreen() {
                 className="pup-field"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  void rename(shown, naming);
+                  void rename(changed ?? shown, naming);
                 }}
               >
                 <label className="pup-label" htmlFor="pup-name">
@@ -1424,7 +1430,7 @@ export function PuppetsScreen() {
                   value={naming}
                   maxLength={NAME_MAX}
                   onChange={(e) => setNaming(e.target.value)}
-                  onBlur={() => void rename(shown, naming)}
+                  onBlur={() => void rename(changed ?? shown, naming)}
                 />
               </form>
               <div className="pup-field">
@@ -1492,13 +1498,14 @@ export function PuppetsScreen() {
               </button>
               {deleting && (
                 <Dialog
-                  title={`Delete ${shown.name}?`}
+                  title={`Delete ${(changed ?? shown).name}?`}
                   tone="danger"
                   confirmLabel="Delete"
                   onCancel={() => setDeleting(false)}
                   onConfirm={() => {
                     setDeleting(false);
-                    void remove(shown);
+                    // A modified puppet goes with its change, never only the change (Discard).
+                    void remove(changed ?? shown);
                   }}
                 >
                   A video that uses this puppet can't be made again once it is gone.
@@ -1512,7 +1519,15 @@ export function PuppetsScreen() {
   );
 }
 
-/** A version's change, short enough for its pill. */
+/** `list` with `p` where the box lists it on the next load: newest of the owner's, after Tom
+ *  and Scout. */
+function newest(list: Puppet[], p: Puppet): Puppet[] {
+  const rest = list.filter((x) => x.id !== p.id);
+  const at = rest.findIndex((x) => !x.locked);
+  return at < 0 ? [...rest, p] : [...rest.slice(0, at), p, ...rest.slice(at)];
+}
+
+/** A change's words, short enough for the Save card's line. */
 function clip(words: string): string {
   const w = words.trim();
   return w.length > 24 ? `${w.slice(0, 23)}…` : w;

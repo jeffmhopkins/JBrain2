@@ -82,10 +82,10 @@ class PuppetRepo:
         self._maker = maker
 
     async def list(self, ctx: SessionContext, *, drafts: bool = False) -> list[StoredPuppet]:
-        """Kept puppets newest first; with `drafts`, the unkept ones from the last day too."""
-        where = (
-            "kept" if not drafts else f"kept OR updated_at > now() - interval '{DRAFT_HOURS} hours'"
-        )
+        """Kept puppets newest first; with `drafts`, the unkept ones from the last day and every
+        puppet's change too, which the sweep never takes."""
+        fresh = f"updated_at > now() - interval '{DRAFT_HOURS} hours'"
+        where = "kept" if not drafts else f"kept OR parent_id IS NOT NULL OR {fresh}"
         async with scoped_session(self._maker, _reader(ctx)) as s:
             rows = await s.execute(
                 text(f"SELECT {_COLS} FROM app.puppets WHERE {where} ORDER BY created_at DESC")
@@ -112,8 +112,9 @@ class PuppetRepo:
     ) -> StoredPuppet:
         """Save a fresh drawing as a draft, sweeping old drafts first so they never pile up.
         `change_of` is the puppet it was changed from: the draft is that puppet modified, and a
-        change made to a change is still a change to the same puppet. One deleted meanwhile
-        leaves the draft a new puppet rather than failing a drawing that took minutes."""
+        change made to a change is still a change to the same puppet, which has one change at
+        a time, this one. A base that is a draft not kept, or one deleted meanwhile, leaves the
+        draft a new puppet rather than failing a drawing that took minutes."""
         rig = puppets.sanitize_rig(drawn.rig)
         fields = puppets.checked_fields(
             {
@@ -138,7 +139,8 @@ class PuppetRepo:
                         " seed, parent_id) VALUES (:name, :prompt, :rig, cast(:mouth AS jsonb),"
                         " :voice, :speed, cast(:motion AS jsonb), :seed,"
                         " (SELECT coalesce(b.parent_id, b.id) FROM app.puppets b"
-                        "  WHERE b.id = cast(:base AS uuid)))"
+                        "  WHERE b.id = cast(:base AS uuid)"
+                        "  AND (b.kept OR b.parent_id IS NOT NULL)))"
                         f" RETURNING {_COLS}"
                     ),
                     {
@@ -154,6 +156,14 @@ class PuppetRepo:
                     },
                 )
             ).one()
+            if row.parent is not None:
+                await s.execute(
+                    text(
+                        "DELETE FROM app.puppets WHERE parent_id = cast(:parent AS uuid)"
+                        " AND id <> cast(:id AS uuid) AND NOT kept"
+                    ),
+                    {"parent": row.parent, "id": row.id},
+                )
         stored = _row(row)
         assert stored is not None  # sanitized above, by the same fence
         return stored
@@ -237,9 +247,11 @@ class PuppetRepo:
 
     @staticmethod
     async def _sweep(s: AsyncSession) -> None:
+        # A puppet's change waits for Save or Discard however long: the puppet is modified,
+        # and a change gone on its own would lose the owner's work.
         await s.execute(
             text(
-                "DELETE FROM app.puppets WHERE NOT kept"
+                "DELETE FROM app.puppets WHERE NOT kept AND parent_id IS NULL"
                 f" AND updated_at < now() - interval '{DRAFT_HOURS} hours'"
             )
         )

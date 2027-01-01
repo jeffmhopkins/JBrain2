@@ -224,7 +224,8 @@ def build_puppet_handlers(
             # Keeping a change saves it over the puppet it changes, as the screen's Save does.
             if change is not None and change.parent:
                 kept = await saved.save_over(ctx.session, wanted)
-                wanted = change.parent
+                if kept is not None:
+                    wanted = change.parent
             else:
                 kept = (
                     await saved.update(ctx.session, wanted, kept=True)

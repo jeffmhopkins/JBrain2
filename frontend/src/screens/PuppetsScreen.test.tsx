@@ -1307,9 +1307,32 @@ describe("PuppetsScreen editing a painted puppet", () => {
     expect(screen.queryByLabelText("modified")).toBeNull();
   });
 
+  it("Delete on a modified puppet deletes the puppet, not only its change", async () => {
+    const del = vi.spyOn(api, "puppetDelete").mockResolvedValue();
+    await changed();
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(del).toHaveBeenCalledWith(CLAY.id));
+    await waitFor(() => expect(screen.queryByText("Modified")).toBeNull());
+  });
+
+  it("renames the puppet a change is to, and its change with it", async () => {
+    const update = vi
+      .spyOn(api, "puppetUpdate")
+      .mockImplementation(async (id, change) => ({ ...(id === CLAY.id ? CLAY : V2), ...change }));
+    await changed();
+    const name = screen.getByLabelText("Name");
+    fireEvent.change(name, { target: { value: "Hat Pete" } });
+    fireEvent.blur(name);
+    await waitFor(() => expect(update).toHaveBeenCalledWith(CLAY.id, { name: "Hat Pete" }));
+    await waitFor(() => expect(update).toHaveBeenCalledWith(V2.id, { name: "Hat Pete" }));
+  });
+
   it("opens a puppet with a change not saved yet as modified", async () => {
     vi.mocked(api.puppets).mockResolvedValue({ puppets: [CLAY, V2], voices: [] });
     render(<PuppetsScreen />);
+    // The first puppet opens modified.
+    expect(await screen.findByText("Modified")).toBeInTheDocument();
     fireEvent.click(await screen.findByText("Clay Pete", { selector: ".pup-th span" }));
     expect(await screen.findByText("Modified")).toBeInTheDocument();
     // A change is not one of today's new drafts.

@@ -163,12 +163,28 @@ async def test_a_change_is_saved_over_its_puppet_or_as_a_new_one(
     pup = await repo.add_draft(OWNER, _drawn("Pete"), "a clay man")
     await repo.update(OWNER, pup.puppet.key, kept=True)
     hat = replace(_drawn("Pete"), voice="kokoro-af_sky", seed=9)
-    change = await repo.add_draft(OWNER, hat, "a red hat", change_of=pup.puppet.key)
-    assert change.parent == pup.puppet.key and not change.kept
+    made = await repo.add_draft(OWNER, hat, "a red hat", change_of=pup.puppet.key)
+    assert made.parent == pup.puppet.key and not made.kept
     # A built-in or a puppet gone meanwhile starts a puppet rather than failing the drawing.
     assert (await repo.add_draft(OWNER, _drawn(), "x", change_of="tom")).parent is None
     gone = "00000000-0000-0000-0000-000000000000"
     assert (await repo.add_draft(OWNER, _drawn(), "x", change_of=gone)).parent is None
+    # One change at a time: a second replaces the first.
+    first = await repo.add_draft(OWNER, _drawn("Pete"), "a blue hat", change_of=pup.puppet.key)
+    change = await repo.add_draft(OWNER, hat, "a red hat", change_of=first.puppet.key)
+    assert change.parent == pup.puppet.key and await repo.get(OWNER, first.puppet.key) is None
+    # A draft not kept yet is no puppet to modify: its change is a new draft.
+    loose = await repo.add_draft(OWNER, _drawn("Loose"), "loose")
+    assert (await repo.add_draft(OWNER, _drawn(), "x", change_of=loose.puppet.key)).parent is None
+    # A change waits for Save or Discard: the sweep leaves it, and the list still shows it.
+    async with scoped_session(maker, OWNER) as s:
+        await s.execute(
+            text("UPDATE app.puppets SET updated_at = now() - interval '30 hours'"
+                 " WHERE id = cast(:id AS uuid)"),
+            {"id": change.puppet.key},
+        )  # fmt: skip
+    await repo.sweep(OWNER)
+    assert change.puppet.key in {p.puppet.key for p in await repo.list(OWNER, drafts=True)}
     # Save: the puppet keeps its id and name and takes the change's look and voice.
     over = await repo.save_over(OWNER, change.puppet.key)
     assert over is not None and over.puppet.key == pup.puppet.key and over.kept
@@ -184,6 +200,7 @@ async def test_a_change_is_saved_over_its_puppet_or_as_a_new_one(
     assert await repo.get(OWNER, other.puppet.key) is None
     # Save as new: a puppet of its own.
     base = await repo.add_draft(OWNER, _drawn("Base"), "base")
+    await repo.update(OWNER, base.puppet.key, kept=True)
     cape = await repo.add_draft(OWNER, _drawn("Base"), "a cape", change_of=base.puppet.key)
     own = await repo.update(OWNER, cape.puppet.key, kept=True, detach=True, name="Caped")
     assert own is not None and own.parent is None and own.puppet.name == "Caped"
@@ -341,6 +358,9 @@ async def test_the_puppets_api_end_to_end(
         assert saved.json()["name"] == "Kettle" and saved.json()["prompt"] == "bluer"
         assert client.get(f"/api/puppets/{again['id']}").status_code == 404
         assert client.post(f"/api/puppets/{draft['id']}/save").status_code == 404
+        # The change it replaced is gone: a puppet has one change at a time.
+        assert client.get(f"/api/puppets/{change['id']}").status_code == 404
+        change = _drawn_job(client, {"words": "a scarf", "start_from": draft["id"]})["puppet"]
         own = client.patch(
             f"/api/puppets/{change['id']}", json={"kept": True, "detach": True, "name": "Scarf"}
         ).json()

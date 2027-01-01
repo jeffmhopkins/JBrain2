@@ -243,8 +243,9 @@ on read and drop from the list; they were test drafts, and painting again remake
   yet. A puppet is saved or modified (owner, 2027-01-01): the screen shows it Modified with
   Save (`POST /api/puppets/{change}/save` writes the change over the puppet, which keeps its
   id and name, so a video made with it still finds it), Save as new (`PATCH detach`), or
-  Discard; a change to a change is still a change to the puppet, and deleting the puppet
-  takes its change with it. There are no version pills; picture mode (P4) adds its picture's blob through the
+  Discard. A puppet has one change at a time (a change to a change replaces it, the box
+  drops the old one), the sweep never takes a change, a draft not kept yet has no change (its
+  change is a new draft), and deleting the puppet takes its change with it. There are no version pills; picture mode (P4) adds its picture's blob through the
   storage abstraction. Tom and Scout are not rows: they ship as files
   in the backend and are always listed first, locked.
 - **Box API** for the screen: list, get, generate (a background job the screen polls, one at
