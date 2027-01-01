@@ -1002,6 +1002,17 @@ test("a hole is three down under the bot, covered at the top, with a stair out t
   blocks.delete("0,64,0");
   blocks.set("0,60,0", "minecraft:air");
   assert.match(r.holePlan({ x: 0.5, y: 64, z: 0.5 }, idAt).refuse, /cave or a drop/);
+  // On a hillside, ground rising to the north and nowhere else open: that stair's rock
+  // is dug out first, top down, and never from under gravel.
+  const hill = new Map();
+  const slope = (l) => hill.get(`${l.x},${l.y},${l.z}`) ?? (l.y <= 63 || (l.z <= -2 && l.y <= 65) ? "minecraft:stone" : "minecraft:air");
+  for (const [x, z] of [[1, 0], [-1, 0], [0, 1]]) hill.set(`${x},63,${z}`, "minecraft:air");
+  const cut = r.holePlan({ x: 0.5, y: 64, z: 0.5 }, slope);
+  assert.equal(cut.coverOn.face, "South");
+  assert.deepEqual(cut.clear, [{ x: 0, y: 65, z: -2 }, { x: 0, y: 65, z: -3 }, { x: 0, y: 64, z: -2 }, { x: 0, y: 64, z: -3 }]);
+  assert.deepEqual(r.holePlan({ x: 0.5, y: 64, z: 0.5 }, (l) => (l.y <= 63 ? "minecraft:dirt" : "minecraft:air")).clear, []);
+  hill.set("0,66,-3", "minecraft:gravel");
+  assert.match(r.holePlan({ x: 0.5, y: 64, z: 0.5 }, slope).refuse, /no side/);
   assert.equal(r.holeDaylight(200), false);
   assert.equal(r.holeDaylight(1000), true);
   assert.equal(r.holeDaylight(13000), false);

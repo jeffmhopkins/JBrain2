@@ -855,22 +855,28 @@ export const holePlan = (start, idAt) => {
   // Walled in below the cover: a side open at the body's height lets a mob in.
   const walls = [g - 1, g - 2].flatMap((y) => Object.values(STRIP_DIRS).map(([dx, dz]) => at(dx, y, dz)));
   if (!walls.every(solid)) return { refuse: "a cave is beside the hole" };
-  for (const [dir, [dx, dz]] of Object.entries(STRIP_DIRS)) {
-    const n = (k, y) => at(dx * k, y, dz * k);
-    // Each step's floor solid and the air over the top of the stair open.
-    // Each step's floor solid, the ground block the cover goes against solid, and the air
-    // over the top of the stair open: a jump up one needs three open over its floor.
-    const floors = [n(1, g - 2), n(2, g - 1), n(3, g), n(1, g)];
-    const air = [n(1, g + 1), n(2, g + 1), n(2, g + 2), n(3, g + 1), n(3, g + 2)];
-    if (!floors.every(solid) || !air.every(open)) continue;
-    // The cover sits in the shaft's top, placed against the first step's ground block.
-    return {
-      shaft,
-      bottom: at(0, g - 2, 0),
-      cover: at(0, g, 0),
-      coverOn: { at: n(1, g), face: HOLE_FACES[dir] },
-      out: { dig: [at(0, g, 0), n(1, g - 1), n(1, g), n(2, g)], steps: [n(1, g - 1), n(2, g), n(3, g + 1)] },
-    };
+  // A side with open air over its stair first; on a slope (trial 41, 2027-01-01: every
+  // spot on a hillside refused), one whose air is plain earth or rock, dug out before the
+  // shaft, with nothing over it that would fall in.
+  const clearable = (l) => open(l) || (ROCK.test(bare(idAt(l))) && !falls(idAt(l)) && !falls(idAt({ ...l, y: l.y + 1 })));
+  for (const fits of [open, clearable]) {
+    for (const [dir, [dx, dz]] of Object.entries(STRIP_DIRS)) {
+      const n = (k, y) => at(dx * k, y, dz * k);
+      // Each step's floor solid, the ground block the cover goes against solid, and the
+      // air over the top of the stair open: a jump up one needs three open over its floor.
+      const floors = [n(1, g - 2), n(2, g - 1), n(3, g), n(1, g)];
+      const air = [n(2, g + 2), n(3, g + 2), n(1, g + 1), n(2, g + 1), n(3, g + 1)];
+      if (!floors.every(solid) || !air.every(fits)) continue;
+      // The cover sits in the shaft's top, placed against the first step's ground block.
+      return {
+        shaft,
+        clear: air.filter((l) => !open(l)),
+        bottom: at(0, g - 2, 0),
+        cover: at(0, g, 0),
+        coverOn: { at: n(1, g), face: HOLE_FACES[dir] },
+        out: { dig: [at(0, g, 0), n(1, g - 1), n(1, g), n(2, g)], steps: [n(1, g - 1), n(2, g), n(3, g + 1)] },
+      };
+    }
   }
   return { refuse: "no side to dig a way out of a hole to" };
 };

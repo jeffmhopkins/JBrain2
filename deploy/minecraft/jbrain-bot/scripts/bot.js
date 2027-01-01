@@ -944,7 +944,7 @@ const holeUpTask = (b, tick) => {
     if (!slots(b).some((it) => plain(it.typeId)) && !plan.shaft.some((l) => plain(idAt(l)))) {
       return no("fail", "needs a plain block (cobblestone, dirt) to cover the hole with");
     }
-    for (const l of [...plan.shaft, ...plan.out.dig]) {
+    for (const l of [...plan.clear, ...plan.shaft, ...plan.out.dig]) {
       const why = R.passable(idAt(l)) ? null : mineBlocked(b, l);
       if (why) return no("refuse", why);
     }
@@ -996,7 +996,8 @@ const holeUpTask = (b, tick) => {
   };
   const steps = {
     dig(b, tick) {
-      const r = dig(b, plan.shaft, tick);
+      // The stair's air on a slope first, from the ground, in reach.
+      const r = dig(b, [...(plan.clear ?? []), ...plan.shaft], tick);
       if (typeof r === "string") return ["failed", { why: r }];
       if (r) {
         s.phase = "sink";

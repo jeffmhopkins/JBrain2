@@ -1370,7 +1370,11 @@ sleep in a bed at all.
   - Trial 41 (slot5, seed 1630668266) still suffocated on its first spawn, in solid
     stone at y 64 to 72. Ten looks two ticks apart weren't long enough for the column to
     read. The looks now go on `SET_DOWN_GAP` ticks apart for about ten seconds, as long
-    as a buried body lasts at full health.
+    as a buried body lasts at full health. Its night stopped the run too: all four hole
+    spots on its hillside were refused ("no side to dig a way out"), as the stair out
+    wanted open air over every step. A side whose stair air is plain earth or rock, with
+    nothing over it that falls, is now taken when no open side is, and that air is dug out
+    first, from the ground.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the
