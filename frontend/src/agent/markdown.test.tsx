@@ -14,6 +14,19 @@ describe("Markdown", () => {
     expect(out).toContain('<code class="md-code">x = 1</code>');
   });
 
+  it("renders an italic span inside bold, with no stray asterisks", () => {
+    const out = html("they **cannot write 1,000 *random* numbers** at all");
+    expect(out).toContain("<strong>cannot write 1,000 <em>random</em> numbers</strong>");
+    expect(out).not.toContain("*");
+  });
+
+  it("still ends bold at its first close when two bold spans share a line", () => {
+    const out = html("**a** and *b* and **c**");
+    expect(out).toContain("<strong>a</strong>");
+    expect(out).toContain("<em>b</em>");
+    expect(out).toContain("<strong>c</strong>");
+  });
+
   it("renders a safe link and drops an unsafe scheme to text", () => {
     const { container } = render(<Markdown text="see [docs](https://example.com)" />);
     const short = container.querySelector(".md-link-short") as HTMLElement;

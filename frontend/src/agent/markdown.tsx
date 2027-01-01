@@ -78,7 +78,9 @@ const DATE = new RegExp(
 // Inline markdown: code first (so ** inside code is literal), then math (so * and
 // _ inside a formula stay literal), then bold, italic, links, then `[^n]` source
 // citations, then a browsing model's bare-URL citation (【https://…】). Emphasis
-// can't hug a space (avoids "3 * 4 * 5"). Inline math comes in two delimiters: `$…$`
+// can't hug a space (avoids "3 * 4 * 5"). Bold may hold an italic span, as in
+// "**cannot write 1,000 *random* numbers**", which otherwise italicized the inner word and
+// left both `**` on screen (2027-01-01). Inline math comes in two delimiters: `$…$`
 // (guarded so it doesn't fire on currency — not adjacent to a digit, and content
 // can't open/close on a space) and `\(…\)`; `$$…$$` is display math that happened to
 // land mid-line.
@@ -91,7 +93,7 @@ const DATE = new RegExp(
 // inside a cell — without this it leaks as the literal text "<br>". It renders to a
 // real `<br>` node in every inline context (cells, list items, headings, prose).
 const INLINE_TOKENS =
-  /(`[^`]+`)|(\$\$(?! )[^\n]+?(?<! )\$\$)|((?<!\d)\$(?![ $])[^$\n]+?(?<! )\$(?!\d))|(\\\([^\n]+?\\\))|(\*\*(?! )[^*\n]+(?<! )\*\*)|(\*(?! )[^*\n]+(?<! )\*)|(\[[^\]\n]+\]\([^)\n]+\))|(\[\^\d+(?:[ \t][^\]\n]{1,40})?\])|(\[=\d+\])|(【\^?\d+】)|(【\s*https?:\/\/[^】\n]+】)|(<[bB][rR]\s*\/?>)/;
+  /(`[^`]+`)|(\$\$(?! )[^\n]+?(?<! )\$\$)|((?<!\d)\$(?![ $])[^$\n]+?(?<! )\$(?!\d))|(\\\([^\n]+?\\\))|(\*\*(?! )(?:[^*\n]|\*(?![ *])[^*\n]+(?<! )\*(?!\*))+?(?<! )\*\*)|(\*(?! )[^*\n]+(?<! )\*)|(\[[^\]\n]+\]\([^)\n]+\))|(\[\^\d+(?:[ \t][^\]\n]{1,40})?\])|(\[=\d+\])|(【\^?\d+】)|(【\s*https?:\/\/[^】\n]+】)|(<[bB][rR]\s*\/?>)/;
 // A bare URL comes last, so every token that can contain one (a markdown link, a citation
 // bracket, code) claims it first.
 const INLINE = new RegExp(`${INLINE_TOKENS.source}|(${BARE_URL_SRC})`);

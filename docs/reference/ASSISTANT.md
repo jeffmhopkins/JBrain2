@@ -393,7 +393,12 @@ own kept transcript; that reaches only the chat's own children (`AgentSessionRep
 helper cut off when its turn ends (a Stop, a shutdown, the turn clock) keeps its brief and what it
 had (its answer so far or the end of its thinking, and its last tool calls) on its transcript
 before the cancel propagates, so jerv can restart it from there instead of spawning a fresh one
-that redoes the work (owner 2026-12-24). An earlier turn's plan and handover are cut from the kept
+that redoes the work (owner 2026-12-24). A child cut at the output cap (`max_tokens`; its
+thinking and its answer share one budget) still counts as finished, but its result carries a
+note, outside its own words, that it may be incomplete and can be reopened with a smaller ask or
+effort "none"; one cut before any tool call and with no answer gets its forced final as a plain
+"write the answer now", never the research "use what you gathered" directive, which read as a
+contradiction and made helpers refuse (2027-01-01). An earlier turn's plan and handover are cut from the kept
 brief: jerv gives them again with the restart. jerv can also give a child a
 `plan` (step titles) that it works with its own `work_step` tool, with no approval: statuses,
 one-line results, comments and its own sub-steps; jerv hears of each finished step in the helper

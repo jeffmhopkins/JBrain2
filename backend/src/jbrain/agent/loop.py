@@ -406,6 +406,19 @@ FINAL_ANSWER_DIRECTIVE = (
     "call, a search query, or JSON — just the synthesized answer."
 )
 
+# The forced-final turn for a sub-agent that gathered NOTHING: a round that ended with no
+# usable answer (cut at the output cap, caught looping, or empty) and no tool step behind it. The
+# research directive above told such a child to answer "from what you have already gathered
+# above" with nothing above, so a helper briefed to write a list straight out read the two as
+# a contradiction and refused, citing its research role (2027-01-01: two of five helpers
+# asked for 1,000 numbers thought through all 16,384 tokens, then refused). The cut round's
+# thinking is not carried over, so this says only what is true: write the answer now.
+NOTHING_GATHERED_DIRECTIVE = (
+    "Your last reply ended before it gave a usable answer. "
+    "Do the brief above now: write the answer itself, directly, without planning it out "
+    "first, and no more than the brief asks for."
+)
+
 # Soft landing: a few steps before the HARD step cap, a force-final-eligible run (a
 # sub-agent) is nudged to stop searching and synthesize, so it ends cleanly on its own
 # (end_turn) instead of being force-cut at max_steps (which reads as "truncated"). The
@@ -1790,7 +1803,9 @@ class AgentLoop:
                 "".join(reasoning_parts),
             )
 
-        async def _forced_final(stop_reason: str, step_count: int) -> AgentResult:
+        async def _forced_final(
+            stop_reason: str, step_count: int, directive: str = FINAL_ANSWER_DIRECTIVE
+        ) -> AgentResult:
             """One final, tool-free synthesis turn so a force_final_answer run (a
             sub-agent) lands on a real answer instead of an empty "(no answer)". Shared
             by EVERY force_final_answer stop — the step cap AND the budget/tree caps,
@@ -1805,7 +1820,7 @@ class AgentLoop:
             well-formed; FINAL_ANSWER_DIRECTIVE keeps gpt-oss from emitting its next
             search as text instead of synthesizing."""
             nonlocal cost
-            final_messages = [*messages, UserMessage(text=FINAL_ANSWER_DIRECTIVE)]
+            final_messages = [*messages, UserMessage(text=directive)]
             final, _ = await self._converse_turn(
                 system_prompt,
                 final_messages,
@@ -1878,7 +1893,9 @@ class AgentLoop:
                 if force_final_answer and (
                     not turn.text.strip() or turn.stop_reason == "repetition"
                 ):
-                    return await _forced_final(_round_stop(turn), step + 1)
+                    gathered = bool(tool_steps)
+                    directive = FINAL_ANSWER_DIRECTIVE if gathered else NOTHING_GATHERED_DIRECTIVE
+                    return await _forced_final(_round_stop(turn), step + 1, directive)
                 return _result(turn.text, _round_stop(turn), step + 1)
             if self._tree_exhausted(tree, depth):
                 if force_final_answer:

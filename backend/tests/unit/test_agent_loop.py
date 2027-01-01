@@ -40,6 +40,7 @@ from jbrain.agent.contracts import (
 from jbrain.agent.loop import (
     AWAITING_APPROVAL,
     HELD_RESULT,
+    NOTHING_GATHERED_DIRECTIVE,
     SUPERVISED_MAX_COST_TOKENS,
     SUPERVISED_MAX_STEPS,
     SYSTEM_PROMPT,
@@ -631,6 +632,30 @@ async def test_force_final_answer_recovers_an_empty_final_turn() -> None:
     assert fake.converse_calls[-1]["tools"] == []  # the forced-final synthesis turn, no tools
     last_msg = fake.converse_calls[-1]["messages"][-1]
     assert isinstance(last_msg, UserMessage) and "no more tools" in last_msg.text.lower()
+
+
+async def test_a_child_cut_off_before_any_tool_is_not_told_to_use_what_it_gathered() -> None:
+    # 2027-01-01: helpers briefed to write 1,000 numbers with no tools thought through the
+    # whole output cap, then the forced final told them to answer "from what you have already
+    # gathered above" with nothing above, and two refused as research agents. A child with no
+    # tool step behind it is asked only to write the answer now.
+    turns = [
+        LlmTurn("", (), "max_tokens", LlmUsage(1, 16384)),
+        LlmTurn("7382\n149", (), "end_turn", LlmUsage(1, 1)),
+    ]
+    router, fake = router_with(turns)
+    result = await AgentLoop(router, registry_with(make_tool("search", search))).run(
+        session=OWNER,
+        scopes=("general",),
+        conversation=[UserMessage(text="write the numbers")],
+        force_final_answer=True,
+    )
+    assert result.text == "7382\n149"
+    assert result.stop_reason == "max_tokens"  # the caller still learns it was cut
+    last_msg = fake.converse_calls[-1]["messages"][-1]
+    assert isinstance(last_msg, UserMessage) and last_msg.text == NOTHING_GATHERED_DIRECTIVE
+    assert "gathered" not in last_msg.text.lower()
+    assert fake.converse_calls[-1]["tools"] == []
 
 
 async def test_root_turn_keeps_an_empty_end_turn_unchanged() -> None:
