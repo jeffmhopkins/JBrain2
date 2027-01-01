@@ -1401,6 +1401,14 @@ sleep in a bed at all.
     walked into powder snow twice and froze to death both times. The pathfinder walks
     over it as ground. Sunk in it (feet or head), the bot now digs it out, head first,
     and pushes up, except in a mine.
+  - The owner (2027-01-01): the bed comes first once it is alive. With no sheep near, it
+    "runs in a straight line as fast as possible until it achieves a biome or an area
+    that has a sheep", and an ocean may get in the way. The sheep search is now a
+    straight line east, in `SHEEP_LEG` 96-block legs, up to `SHEEP_LEGS` a day. A leg it
+    can't walk (an ocean, a cliff) turns it a quarter round, and that is never a fault.
+    "No sheep near" no longer spends a try, but a chase that gets no wool still does.
+    Setting `isSprinting` on the simulated player made no difference on the box (about
+    60 s for 60 blocks either way), so the walks stay at the pathfinder's pace.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the

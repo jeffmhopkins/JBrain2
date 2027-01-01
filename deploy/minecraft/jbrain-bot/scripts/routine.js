@@ -178,6 +178,8 @@ export const freshState = () => ({
   shear_wait: false,
   shear_from: null,
   shear_roams: 0,
+  sheep_legs: 0,
+  sheep_heading: 0,
   // A homeless bot's own table, once set down ([x, y, z]); whether setting it down
   // failed this run; tonight's holes that failed, and the spots moved to for them.
   bm_table: null,
@@ -550,7 +552,11 @@ const BED_WOOD = 7;
 // back eating grass, before the next.
 export const SHEAR_WAIT = 1200;
 // How far a look for sheep goes: past the shear's own reach of 16.
-export const SHEEP_ROAM = 32;
+// The straight line's legs: one walk's length, and how many a day.
+export const SHEEP_LEG = 96;
+export const SHEEP_LEGS = 16;
+// East, then a quarter round each time the way is shut: south, west, north.
+const HEADINGS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 
 /** A bed made when it has none: three wool (shorn, or from sheep it kills with no shears)
  * and three planks at a crafting table. Trials 17 to 22 (2026-12-31): creepers blew up its
@@ -587,13 +593,18 @@ export const bedMakeStep = (obs, st, windingDown = false) => {
     // out eight tries by sheep it had already shorn, and stopped).
     st.shear_wait = false;
     st.shear_from = null;
-    // Each leg longer by half a lap: a spiral out, not a square walked round and round
-    // (trial 31, 2027-01-01, with the sheep near its old home all killed).
-    const [dx, dz] = [[1, 0], [0, 1], [-1, 0], [0, -1]][st.shear_roams % 4];
-    // At most 128 a leg: a walk's time limit, and the days' looks go on from there.
-    const far = Math.min(SHEEP_ROAM * (1 + Math.floor(st.shear_roams / 2)), 4 * SHEEP_ROAM);
+    // A straight line out, leg after leg, till sheep are in sight: the owner (2027-01-01)
+    // "if there's no sheep nearby, it runs in a straight line as fast as possible until it
+    // achieves a biome or an area that has a sheep". A leg that can't be walked (an ocean,
+    // a cliff) turns it a quarter round. The day's legs used, the day's look is over.
+    if ((st.sheep_legs ?? 0) >= SHEEP_LEGS) {
+      st.shear_tries = SHEAR_TRIES;
+      return null;
+    }
+    const [dx, dz] = HEADINGS[(st.sheep_heading ?? 0) % 4];
+    st.sheep_legs = (st.sheep_legs ?? 0) + 1;
     st.shear_roams += 1;
-    if (pos.x !== undefined) return step("go_to", { x: pos.x + dx * far, z: pos.z + dz * far }, { ...tag, roam: true });
+    if (pos.x !== undefined) return step("go_to", { x: pos.x + dx * SHEEP_LEG, z: pos.z + dz * SHEEP_LEG }, { ...tag, roam: true });
   }
   if (st.shear_wait) {
     const tick = int(obs.time?.tick ?? 0) || 0;
@@ -725,6 +736,7 @@ export const decide = (obs, st, windingDown = false) => {
         st.shear_tries = 0;
         st.shear_got = 0;
         st.wood_roams = 0;
+        st.sheep_legs = 0;
       }
     } else st.sheep_night = true;
     const hasBed = Object.keys(obs.inv ?? {}).some((id) => isHomeBedId(id));
@@ -982,9 +994,11 @@ export const learn = (s, answer, st) => {
     // A try that got no wool counts, a sheep found or not: no sheep near is no reason to
     // stop yet. One that got some doesn't: a kill gives one wool, and trial 30
     // (2027-01-01) used its eight tries on two kills and six chases that timed out.
-    if (!(Number(answer.count) > 0) || ++st.shear_got > SHEAR_GOT_MAX) st.shear_tries += 1;
+    // None in sight isn't a try either: the straight line's legs count those.
+    const none = outcome.startsWith("no sheep");
+    if (!none && (!(Number(answer.count) > 0) || ++st.shear_got > SHEAR_GOT_MAX)) st.shear_tries += 1;
     st.shear_why = outcome || status;
-    st.shear_wait = outcome.startsWith("no sheep");
+    st.shear_wait = none;
     st.fails = 0;
     return;
   }
@@ -1053,6 +1067,13 @@ export const learn = (s, answer, st) => {
     // is given up for today, as a wait unfed heals nothing.
     if (status === "done") st.fails = 0;
     else st.rest_done = true;
+    return;
+  }
+  // A leg of the line to the sheep that couldn't be walked (an ocean, a cliff): a quarter
+  // round for the next. Never a fault.
+  if (s.roam && s.verb === "go_to" && !outcome.startsWith("interrupted:")) {
+    if (outcome.startsWith("busy with")) st.pause = true;
+    else if (status !== "done") st.sheep_heading = ((st.sheep_heading ?? 0) + 1) % 4;
     return;
   }
   // Walked on to new trees: every kind is looked for again there, and a walk that fell
