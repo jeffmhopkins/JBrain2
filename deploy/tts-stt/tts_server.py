@@ -1646,6 +1646,21 @@ MOUTH_PART_S = 0.11
 MOUTH_PART_KEEP_S = 0.07
 MOUTH_PART_NEAR_S = 0.06
 MOUTH_PART_MARGIN_S = 0.03
+# Every syllable opened about the same, where animators open the stressed one widest and the
+# rest less (research, 2027-01-01: Williams' accents, JALI's loudness-sized jaw). In each phrase
+# (peaks no more than MOUTH_PHRASE_GAP_S apart) the loudest quarter of the syllables open a
+# size up (eh to ah, oo to oh) and the quietest MOUTH_QUIET_PEAKS a size down (ah to eh, oh to
+# oo). A wide mouth needs MOUTH_WIDE_S to show: the driver turns a shorter D back into C.
+MOUTH_PHRASE_GAP_S = 0.5
+MOUTH_LOUD_PEAKS = 0.25
+MOUTH_QUIET_PEAKS = 0.4
+MOUTH_WIDE_S = 0.1
+MOUTH_UP = {"C": "D", "H": "D", "F": "E"}
+MOUTH_DOWN = {"D": "C", "E": "F"}
+# m/b/p and f/v held three frames, the 80-100 ms animators and Rhubarb give a closure to read,
+# the time taken from the sound before as Williams does, else from the one after; each
+# neighbor keeps MOUTH_PART_KEEP_S.
+MOUTH_CLOSE_S = 0.1
 MOUTH_OPEN_SHAPES = frozenset("CDEFH")
 # What a read that never moved looks like (`_held`).
 MOUTH_HELD_S = 1.0
@@ -1685,14 +1700,14 @@ def mouth_cues(wav: bytes, text: str) -> list[dict[str, Any]] | None:
             if cues is None:
                 return None
             if not _held(cues := _rest_on_silence(cues, levels)):
-                return _part_syllables(_open_syllables(cues, levels), levels)
+                return _shape_line(_open_syllables(cues, levels), levels)
             if deadline - time.monotonic() < RHUBARB_RETRY_MIN_S:
                 return None
             print("[mouth] one shape held over the line; read phonetically", file=sys.stderr)
             again = _rhubarb(clip, None, deadline, phonetic=True)
             if again is None or _held(again := _rest_on_silence(again, levels)):
                 return None
-            return _part_syllables(_open_syllables(again, levels), levels)
+            return _shape_line(_open_syllables(again, levels), levels)
     finally:
         _rhubarb_lock.release()
 
@@ -1878,6 +1893,11 @@ def _open_syllables(cues: list[dict[str, Any]], levels: Levels) -> list[dict[str
     return out
 
 
+def _keep(cue: dict[str, Any]) -> float:
+    # An accent's D shorter than its width falls back to C in the driver and never shows.
+    return MOUTH_WIDE_S if cue["value"] == "D" else MOUTH_PART_KEEP_S
+
+
 def _grow_parting(out: list[dict[str, Any]], at: int, lo: float, hi: float) -> bool:
     """Grow the short B at `out[at]`, between two open shapes, to MOUTH_PART_S from their
     spare, as far as each keeps MOUTH_PART_KEEP_S and the B stays inside `lo`..`hi`. Whether
@@ -1890,8 +1910,8 @@ def _grow_parting(out: list[dict[str, Any]], at: int, lo: float, hi: float) -> b
         return True
     if prev["value"] not in MOUTH_OPEN_SHAPES or nxt["value"] not in MOUTH_OPEN_SHAPES:
         return False
-    room_before = max(0.0, min(prev["end"] - prev["start"] - MOUTH_PART_KEEP_S, cue["start"] - lo))
-    room_after = max(0.0, min(nxt["end"] - nxt["start"] - MOUTH_PART_KEEP_S, hi - cue["end"]))
+    room_before = max(0.0, min(prev["end"] - prev["start"] - _keep(prev), cue["start"] - lo))
+    room_after = max(0.0, min(nxt["end"] - nxt["start"] - _keep(nxt), hi - cue["end"]))
     if room_before + room_after < need - 1e-6:
         return False
     before = min(need / 2, room_before)
@@ -1902,8 +1922,89 @@ def _grow_parting(out: list[dict[str, Any]], at: int, lo: float, hi: float) -> b
     return True
 
 
+def _shape_line(cues: list[dict[str, Any]], levels: Levels) -> list[dict[str, Any]]:
+    """The passes after a read's syllables are opened: sizes, partings, then closures."""
+    return _hold_closures(_part_syllables(_size_syllables(cues, levels), levels), levels)
+
+
+def _size_syllables(cues: list[dict[str, Any]], levels: Levels) -> list[dict[str, Any]]:
+    """`cues` with each phrase's loudest syllables a mouth size up and its quietest one down."""
+    peaks = _peak_windows(levels) if levels else []
+    gap = MOUTH_PHRASE_GAP_S * CED_RATE / MOUTH_HOP
+    phrases: list[list[int]] = []
+    for k in peaks:
+        if phrases and k - phrases[-1][-1] <= gap:
+            phrases[-1].append(k)
+        else:
+            phrases.append([k])
+    size: dict[float, int] = {}
+    for phrase in phrases:
+        ranked = sorted(phrase, key=lambda k: levels[k][0], reverse=True)
+        loud = max(1, round(len(ranked) * MOUTH_LOUD_PEAKS))
+        quiet = int(len(ranked) * MOUTH_QUIET_PEAKS) if len(ranked) > 2 else 0
+        for k in ranked[:loud]:
+            size[_window_s(k)] = 1
+        for k in ranked[len(ranked) - quiet :]:
+            size.setdefault(_window_s(k), -1)
+    out: list[dict[str, Any]] = []
+    half = MOUTH_WIDE_S / 2
+    for cue in cues:
+        start, end = cue["start"], cue["end"]
+        marks = {t: v for t, v in size.items() if start <= t < end}
+        if set(marks.values()) == {-1}:
+            out.append({**cue, "value": MOUTH_DOWN.get(cue["value"], cue["value"])})
+            continue
+        loud = [t for t, v in marks.items() if v == 1]
+        if len(loud) != 1 or cue["value"] not in MOUTH_UP or end - start < MOUTH_WIDE_S:
+            out.append(dict(cue))
+            continue
+        # Only the accent pops wide: the rest of a long cue keeps its size, as a mouth that
+        # held ah through a whole word read as shouting.
+        mid = min(max(loud[0], start + half), end - half)
+        lo, hi = round(mid - half, 3), round(mid + half, 3)
+        lo = start if lo - start < 0.02 else lo
+        hi = end if end - hi < 0.02 else hi
+        if lo > start:
+            out.append({**cue, "end": lo})
+        out.append({**cue, "start": lo, "end": hi, "value": MOUTH_UP[cue["value"]]})
+        if hi < end:
+            out.append({**cue, "start": hi})
+    return out
+
+
+def _hold_closures(cues: list[dict[str, Any]], levels: Levels) -> list[dict[str, Any]]:
+    """`cues` with each m/b/p (A) and f/v (G) held MOUTH_CLOSE_S where its neighbors spare it.
+    It borrows from the sound before, as far as that keeps its hold (an accent's D its full
+    width) and stays MOUTH_PART_MARGIN_S clear of its syllable's peak. It borrows forward
+    only from a rest: Rhubarb ends a closure on its release, and moving that into a vowel
+    would open the vowel late."""
+    peaks = [_window_s(k) for k in _peak_windows(levels)] if levels else []
+    out = [dict(c) for c in cues]
+    for i, cue in enumerate(out):
+        if cue["value"] not in "AG":
+            continue
+        need = MOUTH_CLOSE_S - (cue["end"] - cue["start"])
+        if need <= 1e-6:
+            continue
+        if i > 0:
+            prev = out[i - 1]
+            said = [t for t in peaks if prev["start"] <= t < prev["end"]]
+            floor = max([prev["start"] + _keep(prev)] + [t + MOUTH_PART_MARGIN_S for t in said])
+            take = min(need, max(0.0, prev["end"] - floor))
+            if take > 1e-6:
+                cue["start"] = prev["end"] = round(cue["start"] - take, 3)
+                need -= take
+        if need > 1e-6 and i < len(out) - 1 and out[i + 1]["value"] == "X":
+            nxt = out[i + 1]
+            take = min(need, max(0.0, nxt["end"] - nxt["start"] - MOUTH_PART_KEEP_S))
+            if take > 1e-6:
+                cue["end"] = nxt["start"] = round(cue["end"] + take, 3)
+    return out
+
+
 def _look(value: str) -> str:
-    return "C" if value == "H" else value
+    # An accent's D is its C popped wider, so a run of them is still one mouth to part.
+    return "C" if value in "HD" else value
 
 
 def _part_syllables(cues: list[dict[str, Any]], levels: Levels) -> list[dict[str, Any]]:
@@ -1942,8 +2043,8 @@ def _part_syllables(cues: list[dict[str, Any]], levels: Levels) -> list[dict[str
         at = next((i for i, c in enumerate(out) if c["start"] <= mid < c["end"]), None)
         if at is None or out[at]["value"] not in MOUTH_OPEN_SHAPES:
             continue
-        # Only where the mouth would not change between the peaks: the run of cues that
-        # look alike around the dip (C and H are one mouth) spans both.
+        # Only where the mouth would barely change between the peaks: the run of cues that
+        # look alike around the dip (C, H and D are one open mouth) spans both.
         look = _look(out[at]["value"])
         lo_i, hi_i = at, at
         while lo_i > 0 and _look(out[lo_i - 1]["value"]) == look:
@@ -1954,14 +2055,26 @@ def _part_syllables(cues: list[dict[str, Any]], levels: Levels) -> list[dict[str
             continue
         cue = out[at]
         lo, hi = round(mid - half, 3), round(mid + half, 3)
+        # Too near the edge of a cue whose run goes on (an accent's D next to it), the B
+        # slides to that edge, so the mouth on the far side keeps its whole hold.
+        keep = _keep(cue) - 1e-6
+        edge_lo, edge_hi = cue["end"] - MOUTH_PART_S, cue["start"] + MOUTH_PART_S
+        fits_end = lo_bound - 1e-6 <= edge_lo and cue["end"] <= hi_bound + 1e-6
+        fits_start = lo_bound - 1e-6 <= cue["start"] and edge_hi <= hi_bound + 1e-6
+        if cue["end"] - hi < keep and at < hi_i and fits_end:
+            lo, hi = round(edge_lo, 3), cue["end"]
+        elif lo - cue["start"] < keep and at > lo_i and fits_start:
+            lo, hi = cue["start"], round(edge_hi, 3)
         # The open shape keeps a hold on both sides, else the B would swallow a syllable's
         # own mouth.
-        if lo - cue["start"] < MOUTH_PART_KEEP_S or cue["end"] - hi < MOUTH_PART_KEEP_S:
+        keep_lo = lo == cue["start"] or lo - cue["start"] >= keep
+        keep_hi = hi == cue["end"] or cue["end"] - hi >= keep
+        if not (keep_lo and keep_hi):
             continue
         out[at : at + 1] = [
-            {**cue, "end": lo},
+            *([{**cue, "end": lo}] if lo > cue["start"] else []),
             {"start": lo, "end": hi, "value": "B"},
-            {**cue, "start": hi},
+            *([{**cue, "start": hi}] if hi < cue["end"] else []),
         ]
     return out
 
