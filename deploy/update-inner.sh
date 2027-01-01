@@ -1157,7 +1157,6 @@ if [ -n "$LOCAL_LLM_RUNNING" ]; then
       _ready_final=1
     fi
   fi
-  local_engine_drop_next
   drop_page_cache
   if [ -n "$JBRAIN_ENGINE_KEPT" ]; then echo "[update] checking the local engine is still up"
   else echo "[update] restarting the local engine"; fi

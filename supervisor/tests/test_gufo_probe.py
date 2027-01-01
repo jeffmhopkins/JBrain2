@@ -484,7 +484,8 @@ def test_stage_g1_builds_our_image_and_runs_every_check(tmp_path: Path) -> None:
     assert any("poolimage" in c for c in calls)
     assert any(
         c.startswith(
-            "build -f src/deploy/Dockerfile.gufo --build-arg GUFO_EXTENSIONS=*"
+            "build -f src/deploy/Dockerfile.gufo --target runtime"
+            " --build-arg GUFO_EXTENSIONS=*"
         )
         for c in calls
     )

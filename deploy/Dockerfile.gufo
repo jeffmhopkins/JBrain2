@@ -122,7 +122,7 @@ USER gufo
 CMD ["python3", "/opt/gufo-bundle/ctest_bundle.py", "run", "--bundle", \
      "/opt/gufo-bundle/checked", "--label", "qwen4exp", "--output", "/tmp/gufo-gputests"]
 
-FROM ${GUFO_RUNTIME_IMAGE}
+FROM ${GUFO_RUNTIME_IMAGE} AS runtime
 RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends ca-certificates; \
@@ -144,3 +144,74 @@ RUN set -eu; \
 ENV XDG_CACHE_HOME=/home/gufo/.cache
 USER gufo
 EXPOSE 8080
+
+# ---- the next Gufo, beside the one above (docs/plans/GUFO_ENGINE_PLAN.md G8) ----------------
+#
+# Upstream's main with the same patches made against it (deploy/patches/gufo-next), so the two
+# can be compared on the same weights. `--target with-next` is the image above plus `gufo-next`,
+# built by deploy/local-engine.sh after the plain image and over its tag only when it succeeds:
+# nothing here can cost the box the engine it already serves with. Its stages stay apart from
+# `build` for the same reason, and because a changed line up there would rebuild the current
+# engine too. The nix files are shared: both sources build with them.
+FROM ${GUFO_NIX_IMAGE} AS build-next
+ARG GUFO_EXTENSIONS="qwen4_35b_a3b;qwen38_flash_next"
+# The same constants as the `build` stage's; the flake check below holds for both.
+ENV GUFO_CACHE=https://gufo.cachix.org \
+    GUFO_CACHE_KEY=gufo.cachix.org-1:rfZe3n4lHINgyoACKzs5EthIZmBNvEyCCtufUpth0PE=
+ARG GUFO_REPO=https://github.com/gufo-org/gufo
+COPY deploy/patches/gufo/apply-gufo-patches.sh /jbrain/apply-gufo-patches.sh
+COPY deploy/patches/gufo-next/ /jbrain/patches/
+COPY deploy/gufo/ /jbrain/nix/
+RUN set -eux; \
+    { echo "experimental-features = nix-command flakes"; \
+      echo "sandbox = false"; \
+      echo "filter-syscalls = false"; \
+      echo "max-jobs = auto"; \
+      echo "extra-substituters = ${GUFO_CACHE}"; \
+      echo "extra-trusted-public-keys = ${GUFO_CACHE_KEY}"; \
+    } >> /etc/nix/nix.conf; \
+    pin="$(tr -d '[:space:]' < /jbrain/patches/PIN)"; \
+    git clone "${GUFO_REPO}" /src/gufo; \
+    git -C /src/gufo checkout --detach "$pin"; \
+    grep -Fqx "      \"${GUFO_CACHE_KEY}\"" /src/gufo/flake.nix \
+        || { echo "FATAL: Gufo's flake at $pin no longer names the cache key ${GUFO_CACHE_KEY}"; exit 1; }; \
+    bash /jbrain/apply-gufo-patches.sh /src/gufo /jbrain/patches
+
+RUN set -eux; \
+    nix build --impure -L -f /jbrain/nix/tests.nix --argstr src /src/gufo --out-link /tests; \
+    tail -n 3 /tests/ctest-mem-qwen4exp.log /tests/ctest-text-model-runner.log
+
+# The source file's first line, the upstream commit, is what the api shows for this build.
+RUN set -eux; \
+    nix build --impure -L -f /jbrain/nix/package.nix --argstr src /src/gufo \
+        --argstr extensions "${GUFO_EXTENSIONS}" --out-link /gufo; \
+    rocr="$(nix eval --impure --raw --expr \
+        "(builtins.getFlake \"git+file:///src/gufo\").packages.x86_64-linux.default.rocmRuntime.outPath")"; \
+    grep -Fq "${rocr}/lib" "$(readlink -f /gufo)/bin/gufo" \
+        || { echo "FATAL: the gufo wrapper does not load the patched ROCm runtime ${rocr}"; exit 1; }; \
+    mkdir -p /out/opt; \
+    ln -s "$(readlink -f /gufo)" /out/opt/gufo-next; \
+    printf '%s\n' "${rocr}" > /out/opt/gufo-next-rocr.txt; \
+    git -C /src/gufo log -1 --format='%H %s' HEAD~1 > /out/opt/gufo-next-source.txt; \
+    git -C /src/gufo log -1 --format='%H %s' >> /out/opt/gufo-next-source.txt
+
+# Only the store paths the current engine's closure lacks. Both sources pin one nixpkgs, so most
+# of ROCm is the same paths, and a second copy would double a multi-gigabyte layer.
+FROM build-next AS next-closure
+RUN --mount=type=bind,from=build,source=/out/nix/store,target=/current set -eu; \
+    mkdir -p /new/nix/store; \
+    for path in $(nix-store -qR /gufo); do \
+        [ -e "/current/${path##*/}" ] || cp -a "$path" /new/nix/store/; \
+    done; \
+    du -sh /new/nix/store
+
+FROM runtime AS with-next
+USER root
+COPY --from=next-closure /new/nix /nix
+COPY --from=build-next /out/opt /opt
+RUN set -eu; \
+    ln -s /opt/gufo-next/bin/gufo /usr/local/bin/gufo-next; \
+    gufo-next --version | head -n 3; \
+    gufo --version | head -n 3; \
+    cat /opt/gufo-next-source.txt
+USER gufo

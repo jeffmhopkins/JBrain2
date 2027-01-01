@@ -1,6 +1,6 @@
 # Gufo engine: Qwen4-35B-A3B on a Strix Halo engine, with a patched shared pool and the Q8 engram
 
-> **Status:** In progress · **Last verified:** 2026-12-30 (G4: patch 0014's `cache_persist_prefix` puts only a chat persona's system turns and tools on the disk tier, §G4; prior: Qwen4 is the v3.5 build alone, §G7; prior: G8: Gufo moved to upstream's main at `c887aed9` after an on-box comparison with the build before it; prior: G7: a fifth choice, Unsloth's Dynamic v3.5 re-upload of the Qwen4 Q4, offered beside the qualified build for an on-box comparison, §G7; prior: Gufo is the only on-box engine, no fallback, `GUFO_ONLY_ENGINE_PLAN.md`; G3 started: a Gufo call reads its own prefill from its stream, §G3; G4 started: Qwen4's RAM cache, sized by the owner, holds checkpoints for the chats they replied in, the disk tier holds the keeper's primed prefixes only, patch 0010's `cache_sacrificial` lets automated sessions go before the owner's chats, and the pool offers 2.5M and 3M, §G4; one-off calls keep only their prefix in Gufo's cache, `cache_capture`, §4; patch 0009 streams a Qwen call's list or object argument as it is written, §6; patch 0008 gives Gufo a video part, built and unit-tested, its GPU path owed a box check, §6; patch 0007, the MTP gates as serve options, dropped, G5; renders run beside Gufo on a kernel with the GPU eviction fixes, §3; G7: Gufo offers four models, each with its own pool) · **Waves:** G0✅ G1🟡 G2✅ G3🟡 G4🟡 G5◻️ G6◻️ G7🟡 G8✅
+> **Status:** In progress · **Last verified:** 2027-01-01 (G9: upstream's main at `69aac66a` built beside the pinned Gufo as `gufo-next`, with the thirteen patches ported, for an on-box comparison, §G9; prior: G4: patch 0014's `cache_persist_prefix` puts only a chat persona's system turns and tools on the disk tier, §G4; prior: Qwen4 is the v3.5 build alone, §G7; prior: G8: Gufo moved to upstream's main at `c887aed9` after an on-box comparison with the build before it; prior: G7: a fifth choice, Unsloth's Dynamic v3.5 re-upload of the Qwen4 Q4, offered beside the qualified build for an on-box comparison, §G7; prior: Gufo is the only on-box engine, no fallback, `GUFO_ONLY_ENGINE_PLAN.md`; G3 started: a Gufo call reads its own prefill from its stream, §G3; G4 started: Qwen4's RAM cache, sized by the owner, holds checkpoints for the chats they replied in, the disk tier holds the keeper's primed prefixes only, patch 0010's `cache_sacrificial` lets automated sessions go before the owner's chats, and the pool offers 2.5M and 3M, §G4; one-off calls keep only their prefix in Gufo's cache, `cache_capture`, §4; patch 0009 streams a Qwen call's list or object argument as it is written, §6; patch 0008 gives Gufo a video part, built and unit-tested, its GPU path owed a box check, §6; patch 0007, the MTP gates as serve options, dropped, G5; renders run beside Gufo on a kernel with the GPU eviction fixes, §3; G7: Gufo offers four models, each with its own pool) · **Waves:** G0✅ G1🟡 G2✅ G3🟡 G4🟡 G5◻️ G6◻️ G7🟡 G8✅ G9🟡
 
 The owner asked on 2026-12-17, after a day of slow full-page rewrites and a 226k-token chat
 that took minutes to re-read, whether Qwen4 should move to [Gufo](https://github.com/gufo-org/gufo).
@@ -935,6 +935,50 @@ twelve patches ported. Going back is a revert of this change.
 - **The owner's box** serves `qwen4-35b-a3b-v35-gufo` from 2026-12-28. On 2026-12-30 it became the
   only Gufo model (owner: "reduce engines and models all to our current"): G2's build, the Q8
   weights and both Flash-Next builds are retired (`GUFO_ONLY_ENGINE_PLAN.md` §1), so the table above is the history of the choice.
+
+### G9 — Upstream's main again, past v0.46.0, compared on the box 🟡 (built; box comparison owed)
+The owner asked on 2027-01-01 what upstream had done past our pin that was worth having, and then
+for it to be built. Upstream's main at `69aac66a` is 74 commits past `c887aed9` (v0.46.0 and a
+day). For Qwen4 on this box it brings:
+
+- **Decode** (gufo #2701, on #2662's step reader): the routed experts of a K-quant file run in
+  one launch, a side launch reads each decode step's weights ahead into the 32 MiB cache, and the
+  launches behind it load nontemporally. Upstream's numbers on our exact file (UD-Q4_K_XL at
+  `b068eecc`, F16 K/V, no power cap): tg256 70.9 → 78.7 tok/s, served with MTP 138.1 → 142.6. Ours
+  run q8 K/V at 85 W, so the comparison below is what counts.
+- **Host pressure** (#2756): below a reserve of max(CmaFree, 4 GiB) free, idle sessions, the page
+  pool and the RAM cache give memory back, which is the case whenever ComfyUI, music or TTS load
+  beside Gufo.
+- **Fixes**: a freed session buffer no longer shares a huge page with a neighbor, whose remap
+  could stop a GPU queue for good (#2725); live frontiers stay in the cache without a stable
+  fallback checkpoint (#2757); idle connections outlive the clients' own keep-alive (#2728); a
+  disk restore logs its checkpoint id (#2699).
+
+Nothing upstream replaces one of our patches. Twelve of the thirteen apply with at most a
+three-way merge; upstream moved the acquire log line into `LogAcquireResult`, so 0010 and 0011
+pass their `sacrificial` and `keep_ram` fields to it. Upstream's docs now show the Q8 engram by a
+symlink, but it edits the table file in place, so 0003 stays. The same nixpkgs and ROCm 10.1 as the
+pin (`flake.lock` unchanged), so most of the second engine's closure is shared.
+
+It is built the way G8's was (PR 3048's image, switch and marker file, brought back): the image
+holds `gufo` at `PIN` and `gufo-next` at `deploy/patches/gufo-next/PIN`, and
+`POST /api/debug/llm/engine` `{"engine": "gufo", "build": "next"}` switches through the usual
+drain, load, smoke and rollback (`../runbooks/DEBUG_ACCESS.md`). While the image holds both, an
+update that rebuilds the engine compiles two, each under its own time limit, so it runs longer with
+the model down. The next build's disk tier (`prompt-next/<id>`) follows the roster while it is
+built and is swept once the image holds no next build.
+
+**Box comparison** (debug console only), both builds on the served model and settings:
+1. Ops → Update; the log shows the next Gufo building beside the current one, and
+   `GET /llm/engine` answers `gufo_next_source` starting `69aac66a`.
+2. The same prompts and rounds as G8 on each build: decode, first token, four at once, and greedy
+   answers compared token for token.
+3. A render beside a chat on the next build: the new expert launch needs all its workgroups on the
+   GPU at once, and upstream's fix for two processes decoding was not measured beside ComfyUI.
+4. Tools, a picture and a video on the next build.
+
+**Exit:** the owner keeps one, as in G8; keeping the next one moves `PIN` and the patches to it and
+removes the second build again.
 
 ## 6. Risks
 
