@@ -43,7 +43,8 @@ def split(line: str) -> Scripted:
         name = m.group(1).lower()
         if name not in NAMES:
             continue
-        out.append(line[at : m.start()])
+        # A space where the tag was, so "Hello[wave]there" is still two words.
+        out.append(line[at : m.start()] + " ")
         at = m.end()
         marks.append((len("".join(out).split()), name))
     out.append(line[at:])
@@ -51,10 +52,6 @@ def split(line: str) -> Scripted:
     words = len(text.split())
     # A tag after the last word lands on that word: a gesture after the line is over never shows.
     return Scripted(text, tuple((min(i, max(0, words - 1)), n) for i, n in marks))
-
-
-def has_tags(line: str) -> bool:
-    return bool(split(line).marks)
 
 
 def _norm(word: str) -> str:
@@ -94,7 +91,10 @@ def timed(
             if near is not None
             else _by_letters(scripted.text, index, duration_s)
         )
-        start = round(min(max(0.0, start), max(0.0, duration_s)), 3)
+        # Never before the gesture scripted ahead of it: a heard time and a letters guess can
+        # cross, and the arms would play out of the script's order.
+        floor = times[-1][0] if times else 0.0
+        start = round(min(max(floor, start), max(0.0, duration_s)), 3)
         # Two tags on one word: the later one is the gesture.
         times = [t for t in times if t[0] != start] + [(start, name)]
-    return [{"start": s, "gesture": n} for s, n in sorted(times)]
+    return [{"start": s, "gesture": n} for s, n in times]

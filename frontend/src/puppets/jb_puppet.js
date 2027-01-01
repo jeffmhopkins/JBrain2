@@ -365,7 +365,6 @@
       }
     }
 
-
     const r = rng(seed), blinks = [], looks = [];
     const gap = 5.5 - 3.5 * blinkRate;
     for (let t = 0.6 + r(); t < 960; t += gap * (0.6 + r() * 0.8)) blinks.push(t);
@@ -431,7 +430,6 @@
     function draw(t) {
       if (moves.length) showPose(poseAt(moves, t));
       const p = mouthShape(t + LEAD_S);
-
       // D, the widest shape, opens 55: the brows and tilt follow the opening as a share of it.
       const talk = Math.min(1, (p.top + p.bot) / 42);
       if (mouth) mouth.innerHTML = drawMouth(style, p, st, clip);

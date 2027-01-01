@@ -53,7 +53,7 @@ from jbrain.audio.voice_clones import VoiceCloneRepo
 from jbrain.db.session import scoped_session
 from jbrain.media import INPUT_PROTOCOLS, probe_duration_s, run_media_proc
 from jbrain.music import levels
-from jbrain.video import audio_data, mix, narration, puppets
+from jbrain.video import audio_data, gesture_tags, mix, narration, puppets
 from jbrain.video.puppet_store import PuppetRepo
 from jbrain.video.recipes import AUTO_CAP_S
 from jbrain.video.render import MAX_ENTRIES
@@ -726,7 +726,7 @@ def predicted_speech_s(lines: list[str], voice: Voice | None) -> float:
         speed = float((voice.params if voice else {}).get("speed", 1.0))
     except ValueError:
         speed = 1.0
-    chars = sum(len(line.strip()) for line in lines)
+    chars = sum(len(gesture_tags.split(line.strip()).text) for line in lines)
     return chars / (_CHARS_PER_SPEECH_S * max(speed, 0.1))
 
 
@@ -737,7 +737,10 @@ def _speakable(lines: list[str], tts_url: str, fetch: object) -> None:
         raise _Refused(
             f"A video takes at most {narration.MAX_LINES} narration lines. {_WITHOUT_NARRATION}"
         )
-    if any(len(line.strip()) > narration.LINE_CHARS for line in lines):
+    spoken = [gesture_tags.split(line.strip()).text for line in lines]
+    if any(not line for line in spoken):
+        raise _Refused(f"A narration line is empty. {_WITHOUT_NARRATION}")
+    if any(len(line) > narration.LINE_CHARS for line in spoken):
         raise _Refused(
             f"A narration line is over {narration.LINE_CHARS} characters. {_WITHOUT_NARRATION}"
         )

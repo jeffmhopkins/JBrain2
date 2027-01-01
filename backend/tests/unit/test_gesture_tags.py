@@ -10,7 +10,8 @@ def test_tags_come_out_of_the_line_with_the_word_they_land_on() -> None:
     assert line.text == "Hello there, look over there. [sic]"
     # A tag after the last word lands on it; an unknown one stays in the words.
     assert line.marks == ((0, "wave"), (2, "point"), (5, "shrug"))
-    assert gt.has_tags("Hi [ explain ] you") and not gt.has_tags("Hi [sic] you")
+    assert gt.split("Hi [ explain ] you").marks == ((1, "explain"),)
+    assert gt.split("Hello[wave]there") == gt.Scripted("Hello there", ((1, "wave"),))
     assert gt.split("[wave]") == gt.Scripted("", ((0, "wave"),))
 
 
@@ -47,3 +48,12 @@ def test_two_tags_on_a_word_keep_the_later_and_times_stay_in_the_line() -> None:
     assert gt.timed(gt.Scripted("", ((0, "wave"),)), 1.0, None) == [
         {"start": 0.0, "gesture": "wave"}
     ]
+
+
+def test_gestures_keep_the_scripts_order_when_heard_and_guessed_times_cross() -> None:
+    line = gt.split("[wave] Hello there [point] friend")
+    # "hello" heard late, "friend" early: point may not come before wave.
+    out = gt.timed(line, 2.0, [("hello", 1.5), ("xyz", 1.6), ("abc", 1.7), ("q", 1.8)])
+    # point can't come first, so it waits for wave's word and, landing on the same moment,
+    # takes it: the script's last word on the arms is the one that shows.
+    assert out == [{"start": 1.5, "gesture": "point"}]

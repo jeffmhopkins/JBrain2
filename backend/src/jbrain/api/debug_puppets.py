@@ -37,8 +37,8 @@ from jbrain.api.puppets import SAY_MAX, DrawJob, _model_spec, find, page_key, sp
 from jbrain.audio import voice_clones as vc
 from jbrain.llm import LlmRouter
 from jbrain.llm import live as live_parts
+from jbrain.video import gesture_tags, puppet_gen, puppet_picture, puppets
 from jbrain.video import narration as speech
-from jbrain.video import puppet_gen, puppet_picture, puppets
 from jbrain.video.puppet_gen import WORDS_MAX, DrawError, draw
 from jbrain.video.puppet_store import PuppetRepo
 
@@ -296,7 +296,7 @@ async def say_probe(
     there are images for it")."""
     request.state.debug_detail = f"puppet say {puppet_id}"
     words = " ".join(body.text.split())
-    if not words:
+    if not gesture_tags.split(words).text:
         raise HTTPException(status_code=422, detail="say something for the puppet to say")
     if not settings.brain_tts_url:
         raise HTTPException(status_code=503, detail="this box has no speech service")

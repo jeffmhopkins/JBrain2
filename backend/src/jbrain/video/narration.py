@@ -48,6 +48,9 @@ CONCURRENT_LINES = 3
 # of them, and a dropped narration leaves no backlog on the service.
 _MOUTH_TIMEOUT_S = 120.0
 MOUTH_SHAPES = frozenset("ABCDEFGHX")
+# A busy Parakeet queues a clip, and the letters time a gesture well enough, so a tagged line
+# (Say something above all) never waits long on it.
+_WORDS_TIMEOUT_S = 8.0
 
 
 class NarrationError(RuntimeError):
@@ -168,7 +171,7 @@ def clean_cues(raw: object) -> list[dict[str, Any]] | None:
 def _words_fetcher(tts_url: str) -> gesture_tags.WordsFetch:
     from jbrain import transcribe  # noqa: PLC0415 - only a line with gesture tags needs it
 
-    client = transcribe.SttClient(transcribe.stt_url(tts_url), timeout=_MOUTH_TIMEOUT_S)
+    client = transcribe.SttClient(transcribe.stt_url(tts_url), timeout=_WORDS_TIMEOUT_S)
 
     async def fetch(wav: bytes) -> gesture_tags.HeardWords:
         heard = await client.transcribe(wav, filename="line.wav", media_type="audio/wav")
@@ -252,11 +255,8 @@ async def synthesize(
             fetch = _fetcher(tts_url)
         mouth = mouth or _mouth_fetcher(tts_url)
         words = words or _words_fetcher(tts_url)
-    speak, lips, hear = (
-        fetch,
-        mouth,
-        words,
-    )  # bound for the closure below, where pyright can't narrow them
+    # Bound for the closure below, where pyright can't narrow them.
+    speak, lips, hear = fetch, mouth, words
     # A cloned voice renders on Qwen3 one line at a time, and a line kept waiting past its
     # timeout there is spoken in Kokoro's default voice: so they are sent one by one.
     gate = asyncio.Semaphore(1 if clone is not None else CONCURRENT_LINES)
@@ -269,12 +269,16 @@ async def synthesize(
         duration = round(wav_duration_s(wav), 3)
         if on_line is not None:
             on_line()
-        cues = None
-        if lips is not None:
+
+        async def lip_read() -> list[dict[str, Any]] | None:
+            if lips is None:
+                return None
             # Outside the speech gate, so the next line speaks while this one is lip-read.
             async with lip_gate:
-                cues = await _mouth_of(lips, wav, w)
-        moves = await _gestures_of(hear, wav, line, duration)
+                return await _mouth_of(lips, wav, w)
+
+        # Heard for its word times while it is lip-read: both need only the WAV.
+        cues, moves = await asyncio.gather(lip_read(), _gestures_of(hear, wav, line, duration))
         return NarrationClip(text=w, wav=wav, duration_s=duration, mouth=cues, gestures=moves)
 
     started = time.monotonic()

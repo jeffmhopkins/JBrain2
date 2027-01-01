@@ -1182,6 +1182,12 @@ async def test_a_long_narration_is_refused_up_front_without_a_speech_service(env
     assert over == (
         "A narration line is over 1000 characters. The video can still be made without narration."
     )
+    # Counted as spoken, tags out: a tags-only line is empty, and tags never push one over.
+    empty = await env.call(narration=["x" * 1000, "[wave] [shrug]"] * 2)
+    assert empty == "A narration line is empty. The video can still be made without narration."
+    assert vat.predicted_speech_s(["[wave] " + "x" * 16], None) == vat.predicted_speech_s(
+        ["x" * 16], None
+    )
 
 
 async def test_a_builder_speaks_a_long_narration_inside_the_call(env: _Env) -> None:
