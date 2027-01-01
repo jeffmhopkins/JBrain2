@@ -887,7 +887,13 @@ export const decide = (obs, st, windingDown = false) => {
     const makings = [(inv.stick ?? 0) < 2 && "stick", ...(cobbleOf(inv) < 3 && (inv.iron_ingot ?? 0) < 3 ? ["cobblestone", "cobbled_deepslate"] : [])].filter(Boolean);
     const left = [...PICKAXES, ...makings].filter((p) => !st.withdrawn.includes(p));
     if (chests && left.length && chestWalk) return chestWalk;
-    if (!atHome && !(chests && left.length && obs.home?.chest)) return goHome;
+    if (!atHome && !(chests && left.length && obs.home?.chest)) {
+      // At its table already, a walk from home's pickaxe step's own making: crafted there.
+      // Trial 54 (2027-01-01, a new world) went to its table six blocks from the bed, was
+      // sent home from it, and back, twelve times.
+      const here = chests && left.length ? null : pickaxeStep(obs, inv, st);
+      return here?.verb === "craft" ? here : goHome;
+    }
     if (chests && left.length) return step("withdraw", { item: left[0], count: PICKAXES.includes(left[0]) ? 1 : 3 });
     // From the trees by home (trial 13: its one pickaxe wore out with cobblestone to spare,
     // and the run stopped for want of two sticks, then of the table a creeper took).
