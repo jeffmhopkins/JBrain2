@@ -512,6 +512,20 @@ test("a direct move on a canopy digs the leaf underfoot instead of walking off i
   assert.equal(bot.breaking.length, n);
 });
 
+test("on a canopy over its goal, it digs down through the leaves a level at a time", () => {
+  const bot = direct();
+  for (let y = 64; y <= 69; y++) sim.overworld.setBlockAt({ x: 0, y, z: 0 }, "minecraft:oak_leaves");
+  bot.location = { x: 0.5, y: 70, z: 0.5 };
+  protectNone();
+  send({ op: "go_to", id: "g", to: { x: 0.5, y: 64, z: 0.5 } });
+  for (let i = 0; i < 40 && bot.breaking.length < 2; i++) {
+    loops(1);
+    // As the game: the body falls into the leaf dug under it.
+    if (sim.overworld.getBlock({ x: 0, y: Math.floor(bot.location.y) - 1, z: 0 }).typeId === "minecraft:air") bot.location = { ...bot.location, y: bot.location.y - 1 };
+  }
+  assert.deepEqual(bot.breaking.slice(0, 2), [{ x: 0, y: 69, z: 0 }, { x: 0, y: 68, z: 0 }]);
+});
+
 test("leaves at head height over open feet are dug, and the walk goes on with no jump", () => {
   const bot = direct();
   sim.overworld.setBlockAt({ x: 1, y: 65, z: 0 }, "minecraft:oak_leaves");

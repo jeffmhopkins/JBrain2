@@ -1427,6 +1427,9 @@ sleep in a bed at all.
     Trial 51 chased one sheep it couldn't reach three times over. A sheep whose chase
     runs out of time is now passed over for `SHUN_TICKS` (3 minutes). It is left out of
     what the bot observes, so the routine walks on to look for others.
+    On day 2 it had its three wool but stopped "stuck" on the leaves 5 blocks over its
+    own crafting table: a hop to its own column is no move, and only a failed step
+    sideways dug down. Standing over its goal, it now digs down through the canopy first.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the
