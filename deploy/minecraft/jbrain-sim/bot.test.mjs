@@ -982,6 +982,15 @@ test("a new world's spawn at the build limit: spawned and respawned on the groun
   world.getDefaultSpawnLocation = () => ({ x: 0, y: 320, z: 0 });
   try {
     send({ op: "despawn", id: "d0" });
+    // The column unread at first, as a new world's is before the body loads it.
+    const real = sim.overworld.getTopmostBlock.bind(sim.overworld);
+    sim.overworld.getTopmostBlock = () => undefined;
+    const high = spawn();
+    sim.overworld.getTopmostBlock = real;
+    high.location = { x: 0.5, y: 280, z: 0.5 };
+    sim.advance(3);
+    assert.equal(high.location.y, 64);
+    send({ op: "despawn", id: "d1" });
     const bot = spawn();
     assert.equal(bot.location.y, 64);
     // The game's respawn, with no bed: at the world spawn, high over the ground.

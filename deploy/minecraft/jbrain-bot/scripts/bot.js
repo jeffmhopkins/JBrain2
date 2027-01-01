@@ -2605,6 +2605,19 @@ const spawnPoint = (at, dimension) => {
   return onGround(s, dimension);
 };
 
+/** Two ticks on, once its own chunk is loaded: set down on the ground if it stands high
+ * over it. The column under a spawn point can read wrong before anything is there (the
+ * box, 2027-01-01: a new world's spawn went in at y 320 and the bot fell to its death). */
+const setDownSoon = () =>
+  system.runTimeout(() => {
+    const me = live();
+    if (!me) return;
+    // One read: the game's location is a new object each time it's read.
+    const here = me.location;
+    const to = onGround(here, me.dimension);
+    if (to !== here) me.teleport(to);
+  }, 2);
+
 /** `at`, or the ground under it when it stands well over the column's top block. */
 const onGround = (at, dimension) => {
   let top;
@@ -2613,6 +2626,8 @@ const onGround = (at, dimension) => {
   } catch {
     top = undefined;
   }
+  // A top at the build limit is a column not yet read, as no top at all is.
+  if (top && top.location.y >= 300) top = undefined;
   if (top && at.y > top.location.y + R.FALL_SAFE) return { x: at.x, y: top.location.y + 1, z: at.z };
   if (!top && at.y > 300) return { x: at.x, y: 64, z: at.z };
   return at;
@@ -2673,14 +2688,7 @@ const verbs = {
     died = undefined;
     // With no bed the game puts it back at the world's spawn, which a new world keeps at
     // the build limit: set down on the ground below before the fall kills it again.
-    system.runTimeout(() => {
-      const me = live();
-      if (!me) return;
-      // One read: the game's location is a new object each time it's read.
-      const here = me.location;
-      const to = onGround(here, me.dimension);
-      if (to !== here) me.teleport(to);
-    }, 2);
+    setDownSoon();
     // Back at its bed: a way out of where it died leads nowhere.
     wayOut = undefined;
     hole = undefined;
@@ -2811,6 +2819,7 @@ const ops = {
     areaRetryAt = system.currentTick + 1;
     wayOut = undefined;
     hole = undefined;
+    if (!q.at && !bed) setDownSoon();
     const fields = { entity: bot.id, at: where, restored };
     if (spawn !== undefined) fields.spawn = spawn;
     if (left) fields.removed = left;
