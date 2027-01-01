@@ -90,6 +90,7 @@ SENSITIVE_TOOLS: dict[str, str] = {
     "read_encounters": "health",
     "current_location": "location",
     "nearby_places": "location",
+    "navigate": "location",
     "device_status": "location",
     "find_when_at": "location",
     "geocode_reverse": "location",

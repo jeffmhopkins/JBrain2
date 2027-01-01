@@ -61,3 +61,49 @@ async def test_external_reverse_none_on_error_or_miss() -> None:
         "http://geo", transport=httpx.MockTransport(lambda _r: httpx.Response(200, json={}))
     )
     assert await empty.reverse(0.0, 0.0) is None
+
+
+async def test_search_reads_hits_and_skips_broken_ones() -> None:
+    from jbrain.geocode import NominatimSearchClient
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/search"
+        assert request.url.params["viewbox"] == "-81.000000,35.000000,-80.500000,35.500000"
+        return httpx.Response(
+            200,
+            json=[
+                {"lat": "x", "lon": "1"},
+                {"lat": "35.2", "lon": "-80.8", "display_name": "  Somewhere,\n NC "},
+                {
+                    "lat": "35.3",
+                    "lon": "-80.7",
+                    "name": "Main Library",
+                    "address": {
+                        "house_number": "310",
+                        "road": "North Tryon Street",
+                        "city": "Charlotte",
+                        "state": "North Carolina",
+                        "postcode": "28202",
+                    },
+                },
+            ],
+        )
+
+    client = NominatimSearchClient("https://nominatim.test", httpx.MockTransport(handler))
+    hits = await client.search("library", (-81.0, 35.0, -80.5, 35.5))
+    assert hits is not None and [h.label for h in hits] == [
+        "Somewhere, NC",
+        "Main Library, 310 North Tryon Street, Charlotte, North Carolina 28202",
+    ]
+    assert hits[1].locality == "Charlotte, North Carolina 28202"
+    assert hits[0].locality == ""
+
+
+async def test_search_off_or_down_is_none() -> None:
+    from jbrain.geocode import NominatimSearchClient
+
+    assert await NominatimSearchClient("").search("x") is None
+    down = NominatimSearchClient(
+        "https://nominatim.test", httpx.MockTransport(lambda r: httpx.Response(500))
+    )
+    assert await down.search("x") is None

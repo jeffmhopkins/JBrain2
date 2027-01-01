@@ -443,6 +443,9 @@ class Settings(BaseSettings):
     # jerv's nearby_places (owner, 2026-12-23: "OpenStreetMap, coarse area only"). Only a
     # grid-snapped search square is sent (jbrain/nearbyplaces.py). Empty turns it off.
     overpass_url: str = "https://overpass-api.de/api/interpreter"
+    # jerv's navigate: the forward lookup that turns an address into a point (jbrain/geocode.py).
+    # It sends the asked-for words and the same grid-snapped square. Empty turns it off.
+    forward_geocoder_url: str = "https://nominatim.openstreetmap.org"
     # Cookies require HTTPS in production; tests and local dev run plain HTTP.
     secure_cookies: bool = True
     # With secure_cookies on, the session cookie is `__Host-<session_cookie>`; a request still

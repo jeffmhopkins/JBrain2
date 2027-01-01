@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
     from jbrain.citygeocode import CityGeocoder
-    from jbrain.geocode import NominatimReverseClient
+    from jbrain.geocode import NominatimReverseClient, NominatimSearchClient
     from jbrain.llm.router import LlmRouter
     from jbrain.nearbyplaces import OverpassClient
     from jbrain.settings_store import SqlSettingsStore
@@ -1282,6 +1282,7 @@ def build_registry(
     maker: "async_sessionmaker[AsyncSession]",
     external_reverse: "NominatimReverseClient | None" = None,
     overpass: "OverpassClient | None" = None,
+    forward_geocoder: "NominatimSearchClient | None" = None,
     router: "LlmRouter | None" = None,
     settings: "SqlSettingsStore | None" = None,
     feeds: "FeedClient | None" = None,
@@ -1394,8 +1395,9 @@ def build_registry(
             # jerv's owner-approved, jerv-only location read (a `web`-gated, opt-in
             # tool, never offered to the curator). It names the live PWA fix the turn
             # carried via the offline city geocoder (no saved-place / device read),
-            # escalating to the external geocoder only for a requested street address.
-            **build_presence_handlers(city_geocoder, external_reverse, overpass),
+            # escalating to the external geocoder only for a requested street address;
+            # `navigate` opens Google Maps to the nearest match for a place or an address.
+            **build_presence_handlers(city_geocoder, external_reverse, overpass, forward_geocoder),
             **build_wiki_handlers(wiki),
             # The owner-only host-telemetry read (query_server_metrics): RLS-gated
             # by the metrics tables' owner policy, so a non-owner session sees nothing.

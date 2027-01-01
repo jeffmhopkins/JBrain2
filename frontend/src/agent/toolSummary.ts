@@ -193,6 +193,7 @@ const STEP_LABELS: Record<string, string> = {
   // Location + time + home
   current_location: "Checked your location",
   nearby_places: "Looked up places nearby",
+  navigate: "Started navigation",
   current_time: "Checked the clock",
   wait: "Waited",
   reminder: "Set a reminder",
@@ -580,6 +581,7 @@ const PRESENT: Record<string, string> = {
   spawned: "spawning",
   spoke: "speaking",
   staged: "staging",
+  started: "starting",
   stopped: "stopping",
   summarized: "summarizing",
   switched: "switching",
@@ -773,6 +775,7 @@ const INLINE_ARGS: Record<string, readonly string[]> = {
   news_briefing: ["preset"],
   current_location: ["detail"],
   nearby_places: ["what"],
+  navigate: ["to"],
   current_time: ["timezone"],
   tool_explain: ["name"],
   wait: ["reason", "seconds"],

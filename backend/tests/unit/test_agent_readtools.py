@@ -878,6 +878,7 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         "web_fetch",
         "current_location",
         "nearby_places",
+        "navigate",
         "weather",
         "archivist_memory_read",
         "archivist_memory_write",
@@ -1490,6 +1491,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "nearby_places",
             2,
             "d66fa6982eadb25a85564b07aaaf4b2e9dd12c86472e5b26c239240dcfdadd52",
+        ),
+        # Google Maps navigation to the nearest match, no question back (owner, 2027-01-01).
+        "navigate.tool": (
+            "navigate",
+            1,
+            "240cacffc7f2053f627a9ec7f44ebb35594890d04e1477fcc280f71d68da38d0",
         ),
         # v5: Tavily became the primary index, so the tool exposes its controls — `sites`,
         # `exclude_sites`, `exact`, `depth` — and teaches when to reach for each instead of

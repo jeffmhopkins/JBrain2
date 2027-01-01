@@ -369,7 +369,7 @@ from jbrain.drill.runner import DrillRunner, web_searcher
 from jbrain.drill.store import SqlDrillRuns
 from jbrain.embed import TeiEmbedClient
 from jbrain.food import refs as food_refs
-from jbrain.geocode import NominatimReverseClient
+from jbrain.geocode import NominatimReverseClient, NominatimSearchClient
 from jbrain.gmail import GmailClientProvider
 from jbrain.gmail.triage import TRIAGE_INBOX_SPEC
 from jbrain.growbot.body import SqlBodyRepo
@@ -2257,6 +2257,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             maker,
             external_reverse,
             OverpassClient(settings.overpass_url),
+            NominatimSearchClient(settings.forward_geocoder_url),
             router=app.state.llm_router,
             settings=settings_store,
             # SearXNG, the URL fetcher and the feeds back the news briefing's deterministic gather

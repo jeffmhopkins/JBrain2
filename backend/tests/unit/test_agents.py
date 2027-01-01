@@ -119,6 +119,7 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "widget",
             "current_location",
             "nearby_places",
+            "navigate",
             # The owner's own location history, behind the chat's Location switch.
             "where_was_i",
             "location_history",
@@ -1280,6 +1281,7 @@ def test_brain_makes_things_on_the_box_and_never_reaches_the_web() -> None:
         "news",
         "image_search",
         "nearby_places",
+        "navigate",
         "weather",
         SPAWN_TOOL,
         "plan",

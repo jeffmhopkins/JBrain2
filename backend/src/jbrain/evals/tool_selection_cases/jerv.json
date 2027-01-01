@@ -735,5 +735,23 @@
     ],
     "tests": "a question about videos is not a request to make one",
     "source": "video loop review 2026-12-23"
+  },
+  {
+    "name": "navigate_address",
+    "probe": "navigate to 6 Elm Street",
+    "expect": [
+      "navigate"
+    ],
+    "tests": "an address that may exist in several towns goes straight to navigate, not a web search and a which-one question",
+    "source": "owner 2027-01-01"
+  },
+  {
+    "name": "navigate_nearest_kind",
+    "probe": "take me to the nearest pharmacy",
+    "expect": [
+      "navigate"
+    ],
+    "tests": "'take me to' the nearest kind is navigate, not nearby_places and a list",
+    "source": "owner 2027-01-01"
   }
 ]

@@ -88,6 +88,7 @@ import { type InlineMapHandle, type TrailLegData, renderPlace, renderTrail } fro
 import { MinecraftMapCard } from "./minecraftMapCard";
 import { GeneratedMusicCard } from "./musicCard";
 import { NarrationCard } from "./narrationCard";
+import { NavigationCard } from "./navigationCard";
 import { PdfCard } from "./pdfCard";
 import {
   PronunciationPickerCard,
@@ -4693,6 +4694,8 @@ const REGISTRY: Record<string, (props: ViewProps) => ReactNode> = {
   task_status: TaskStatusView,
   server_metrics: ServerMetrics,
   weather_card: WeatherCard,
+  // jerv's navigate: where it's sending the owner; opens Google Maps in the app (navigationCard.tsx).
+  navigation_card: NavigationCard,
   hurricane_card: HurricaneCard,
   // Minecraft_Dave's map card: data slots only, tiles built by the card from the on-box
   // route (DESIGN "`minecraft_map` tool-view" — the owner-approved tile carve-out).

@@ -23,19 +23,25 @@ is never offered (see contracts.PermissionClass).
 """
 
 import math
+import re
+from dataclasses import dataclass
 from datetime import UTC, datetime
+from urllib.parse import urlencode
 
 import structlog
 
+from jbrain.agent.contracts import ViewPayload
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.citygeocode import CityGeocoder
-from jbrain.geocode import NominatimReverseClient
+from jbrain.geocode import AddressHit, NominatimReverseClient, NominatimSearchClient
 from jbrain.nearbyplaces import (
     DEFAULT_RADIUS_M,
     MAX_RADIUS_M,
     OverpassClient,
     Place,
+    bearing,
     clean_name,
+    haversine_m,
     overpass_query,
     rank,
     resolve_kind,
@@ -127,6 +133,73 @@ def _place_line(i: int, p: Place) -> str:
     return " · ".join(bits)
 
 
+NAV_VIEW = "navigation_card"
+_NAV_MODES = ("driving", "walking", "bicycling", "transit")
+# How far around the owner an address search prefers its hits. Only the grid-snapped square
+# is sent, and Nominatim still answers from outside it, so a trip across the state works.
+_NAV_BIAS_M = 50_000.0
+
+
+@dataclass(frozen=True)
+class _Destination:
+    name: str
+    address: str | None
+    latitude: float
+    longitude: float
+    # What Google Maps is asked to route to: a place's own point, or an address as text so
+    # Google's geocoder, not OSM's, finds the door.
+    target: str
+
+
+def directions_url(target: str, mode: str) -> str:
+    # `dir_action=navigate` starts turn-by-turn at once, not the route preview (Google Maps
+    # URLs, "Directions" action).
+    query = urlencode(
+        {"api": "1", "destination": target, "travelmode": mode, "dir_action": "navigate"}
+    )
+    return f"https://www.google.com/maps/dir/?{query}"
+
+
+def _from_place(p: Place) -> _Destination:
+    return _Destination(
+        name=p.name,
+        address=p.address,
+        latitude=p.latitude,
+        longitude=p.longitude,
+        target=f"{p.latitude:.6f},{p.longitude:.6f}",
+    )
+
+
+def _from_address(words: str, hit: AddressHit) -> _Destination:
+    # A house number OSM lacks still matters: send the owner's words plus the town that
+    # told this street from the others, and let Google find the number on it.
+    has_number = any(c.isdigit() for c in words)
+    target = f"{words}, {hit.locality}" if has_number and hit.locality else hit.label
+    return _Destination(
+        name=hit.label.split(",")[0] if not has_number else words,
+        address=hit.label,
+        latitude=hit.latitude,
+        longitude=hit.longitude,
+        target=target,
+    )
+
+
+_NEAREST_WORDS = re.compile(r"^(?:the |a |an )?(?:nearest |closest )?", re.IGNORECASE)
+_NEAR_ME = re.compile(r" (?:near me|nearby|close by|around here)$", re.IGNORECASE)
+
+
+def _bare(words: str) -> str:
+    """ "the nearest pharmacy near me" → "pharmacy": the search is nearest-first anyway, and
+    the extra words would make a kind read as a business name."""
+    return _NEAR_ME.sub("", _NEAREST_WORDS.sub("", words)).strip() or words
+
+
+def _nearest_hit(hits: list[AddressHit], here: tuple[float, float] | None) -> AddressHit:
+    if here is None:
+        return hits[0]
+    return min(hits, key=lambda h: haversine_m(here[0], here[1], h.latitude, h.longitude))
+
+
 def _clamp(value: object, default: float, low: float, high: float) -> float:
     try:
         number = float(value)  # type: ignore[arg-type]
@@ -139,6 +212,7 @@ def build_presence_handlers(
     city_geocoder: CityGeocoder,
     external_reverse: NominatimReverseClient | None = None,
     overpass: OverpassClient | None = None,
+    forward: NominatimSearchClient | None = None,
 ) -> dict[str, ToolHandler]:
     async def current_location_tool(arguments: dict, ctx: ToolContext) -> str:
         if ctx.here is None:
@@ -226,4 +300,106 @@ def build_presence_handlers(
             result_brief=_brief(f"{places[0].name}, {places[0].distance_m / 1609.344:.1f} mi"),
         )
 
-    return {"current_location": current_location_tool, "nearby_places": nearby_places_tool}
+    async def navigate_tool(arguments: dict, ctx: ToolContext) -> str:
+        words = _bare(" ".join(str(arguments.get("to") or "").split()))
+        if not words:
+            return ToolOutput(
+                'Say where to go: an address, a place, or a kind such as "pharmacy".',
+                result_brief="no destination",
+            )
+        mode = str(arguments.get("travel_mode") or "driving").lower()
+        if mode not in _NAV_MODES:
+            mode = "driving"
+        show = arguments.get("show") is not False
+        # With the chat's Location switch off, the fix is not ours to rank by.
+        here = None if ctx.location_note else ctx.here
+        has_number = any(c.isdigit() for c in words)
+        kind = None if has_number else resolve_kind(words)
+        if kind is not None and here is None:
+            note = ctx.location_note or _NO_FIX
+            return ToolOutput(note, result_brief="location off" if ctx.location_note else "no fix")
+        dest: _Destination | None = None
+        lookup_failed = False
+        # A kind or a business name is an OSM place near the owner; an address (it has a
+        # number) or anything OSM has no such place for goes to the address search.
+        searchable = kind is not None or bool(clean_name(words))
+        osm = overpass if overpass is not None and overpass.enabled else None
+        if not has_number and here is not None and osm is not None and searchable:
+            elements = await osm.elements(
+                overpass_query(search_area(here[0], here[1], MAX_RADIUS_M), kind, words)
+            )
+            lookup_failed = elements is None
+            places = rank(elements or [], here[0], here[1], radius_m=MAX_RADIUS_M, limit=1)
+            if places:
+                dest = _from_place(places[0])
+        if dest is None and kind is None and forward is not None and forward.enabled:
+            box = None
+            if here is not None:
+                area = search_area(here[0], here[1], _NAV_BIAS_M)
+                box = (area.west, area.south, area.east, area.north)
+            hits = await forward.search(words, box)
+            lookup_failed = lookup_failed or hits is None
+            if hits:
+                dest = _from_address(words, _nearest_hit(hits, here))
+        if dest is None:
+            if lookup_failed:
+                return ToolOutput(
+                    "The map lookup didn't answer just now. Try again in a minute; don't browse"
+                    " map sites for this.",
+                    result_brief="lookup failed",
+                )
+            where = f"within {_distance(MAX_RADIUS_M)} of the owner" if kind else "on the map"
+            return ToolOutput(
+                f"No {kind or repr(words)} found {where}. Ask the owner for the town or a"
+                " nearby landmark.",
+                result_brief="not found",
+            )
+        url = directions_url(dest.target, mode)
+        place = (
+            dest.name
+            if not dest.address or dest.address == dest.name
+            else (f"{dest.name} ({dest.address})")
+        )
+        far = ""
+        distance_m: float | None = None
+        heading: str | None = None
+        if here is not None:
+            distance_m = haversine_m(here[0], here[1], dest.latitude, dest.longitude)
+            heading = bearing(here[0], here[1], dest.latitude, dest.longitude)
+            ago = _staleness(ctx.here_as_of)
+            origin = "the owner" if ago is None else f"the owner's last known position ({ago})"
+            far = f", {_distance(distance_m)} {heading} of {origin} in a straight line"
+        picked = (
+            "the nearest match" if here is not None else "the top match (no location to rank by)"
+        )
+        brief = _brief(dest.name)
+        if not show:
+            return ToolOutput(
+                f"Found {place}{far}, {picked}. Google Maps directions (not opened): {url}",
+                result_brief=brief,
+            )
+        view = ViewPayload(
+            view=NAV_VIEW,
+            data={
+                "name": dest.name,
+                "address": dest.address or "",
+                "distance_m": round(distance_m) if distance_m is not None else None,
+                "bearing": heading or "",
+                "mode": mode,
+                "url": url,
+                "issued_at": datetime.now(UTC).isoformat(),
+            },
+        )
+        return ToolOutput(
+            f"Navigating to {place}{far}, {picked}. The owner's app opens Google Maps"
+            " turn-by-turn directions by itself, and the card has a Start button too. Say in"
+            " one short line where you're sending them; don't ask which one or list others.",
+            view=view,
+            result_brief=brief,
+        )
+
+    return {
+        "current_location": current_location_tool,
+        "nearby_places": nearby_places_tool,
+        "navigate": navigate_tool,
+    }
