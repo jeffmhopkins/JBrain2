@@ -157,6 +157,7 @@ export const freshState = () => ({
   // Kinds of log it looked for by home today and found none of: each is looked for once.
   wood_tried: [],
   wood_roams: 0,
+  wood_heading: 0,
   // Set once it put down a crafting table toward a pickaxe today.
   wood_placed: false,
   // The last walk home ended at its shut gate, outside: it opens it from there.
@@ -624,8 +625,16 @@ export const bedMakeStep = (obs, st, windingDown = false) => {
 // Legs walked a day to look for trees past the collect's reach: trial 39 (2027-01-01, a
 // new world) spawned by a lake with none within 32 blocks, looked for each kind once, and
 // had no wood at all.
-export const WOOD_ROAMS = 3;
-export const WOOD_ROAM = 48;
+// Trial 52 (a plain with no tree in 32 blocks) walked its three 48-block legs and stopped.
+// Now a straight line as for sheep: legs of twice the collect's reach, so no tree along it
+// is passed unseen, a quarter round when one can't be walked.
+export const WOOD_ROAMS = 16;
+export const WOOD_ROAM = 64;
+// West, then a quarter round each time the way is shut: north, east, south.
+const WOOD_HEADINGS = [[-1, 0], [0, -1], [1, 0], [0, 1]];
+
+/** Whether today's looks for a bed are spent: the shears' tries, or the legs out to trees. */
+const outToday = (st) => st.shear_tries >= SHEAR_TRIES || (st.wood_roams ?? 0) >= WOOD_ROAMS;
 
 /** The next kind of log to look for near; each kind looked for, a walk on to look again. */
 const woodLook = (obs, st, tag, windingDown = false) => {
@@ -635,7 +644,7 @@ const woodLook = (obs, st, tag, windingDown = false) => {
   if ((st.wood_roams ?? 0) >= WOOD_ROAMS || pos.x === undefined) return null;
   // Never walked off in the dark, nor as the run winds down.
   if (windingDown || phase(int(obs.time?.tick ?? 0) || 0) !== "day") return null;
-  const [dx, dz] = [[-1, 0], [0, -1], [1, 0]][st.wood_roams ?? 0];
+  const [dx, dz] = WOOD_HEADINGS[(st.wood_heading ?? 0) % 4];
   st.wood_roams = (st.wood_roams ?? 0) + 1;
   return step("go_to", { x: pos.x + dx * WOOD_ROAM, z: pos.z + dz * WOOD_ROAM }, { ...tag, wood: false, wood_roam: true });
 };
@@ -682,7 +691,7 @@ const settleStep = (obs, st, windingDown = false) => {
     // Out of tries today: tomorrow's look, up to SHEEP_DAYS of them.
     // By day only, and never as the run winds down: a night out of holes stops.
     const day = phase(int(obs.time?.tick ?? 0) || 0) === "day";
-    if (day && !windingDown && st.shear_tries >= SHEAR_TRIES && st.sheep_days < SHEEP_DAYS - 1) {
+    if (day && !windingDown && outToday(st) && st.sheep_days < SHEEP_DAYS - 1) {
       // The day's spare hours on what the bed and its table take: trial 36 (2027-01-01)
       // stood a whole day waiting for the next look, with no wood for either.
       const tools = campStep(obs, st);
@@ -693,9 +702,11 @@ const settleStep = (obs, st, windingDown = false) => {
       const want = obs.blocks?.crafting_table ?? st.bm_table ? 3 : BED_WOOD;
       const look = wood < want ? woodLook(obs, st, { bedmake: true, wood: true }) : null;
       if (look) return look;
-      return step("wait", {}, { why: "no sheep found today: it digs in at nightfall and looks again tomorrow" });
+      const what = st.shear_tries >= SHEAR_TRIES ? "no sheep" : "no trees";
+      return step("wait", {}, { why: `${what} found today: it digs in at nightfall and looks again tomorrow` });
     }
-    const sheared = st.shear_tries ? ` (no wool after ${st.shear_tries} shears: ${st.shear_why})` : "";
+    const treeless = (st.wood_roams ?? 0) >= WOOD_ROAMS && st.shear_tries < SHEAR_TRIES;
+    const sheared = treeless ? ` (no trees after ${st.wood_roams} walks out to look)` : st.shear_tries ? ` (no wool after ${st.shear_tries} shears: ${st.shear_why})` : "";
     return step("stop", {}, { why: `the bot has no home: give it a bed, or place it one${sheared}` });
   }
   if (!st.settle && obs.home_spot) st.settle = obs.home_spot;
@@ -737,7 +748,7 @@ export const decide = (obs, st, windingDown = false) => {
       // (2027-01-01, a new world) found none in its first day's eight tries and stopped.
       if (st.sheep_night) {
         st.sheep_night = false;
-        if (st.shear_tries >= SHEAR_TRIES) st.sheep_days += 1;
+        if (outToday(st)) st.sheep_days += 1;
         st.shear_tries = 0;
         st.shear_got = 0;
         st.wood_roams = 0;
@@ -1085,7 +1096,10 @@ export const learn = (s, answer, st) => {
   // short is still a new place to look, never a fault.
   if (s.wood_roam && !outcome.startsWith("interrupted:")) {
     if (outcome.startsWith("busy with")) st.pause = true;
-    else st.wood_tried = [];
+    else {
+      st.wood_tried = [];
+      if (status !== "done") st.wood_heading = ((st.wood_heading ?? 0) + 1) % 4;
+    }
     return;
   }
   if (s.wood && s.verb === "place" && status === "done") st.wood_placed = true;

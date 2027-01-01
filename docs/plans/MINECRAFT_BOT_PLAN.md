@@ -1427,6 +1427,13 @@ sleep in a bed at all.
     Trial 51 chased one sheep it couldn't reach three times over. A sheep whose chase
     runs out of time is now passed over for `SHUN_TICKS` (3 minutes). It is left out of
     what the bot observes, so the routine walks on to look for others.
+    Trial 52 had its three wool by noon, on a plain with no tree within 32 blocks. It
+    walked its three 48-block legs and the run stopped, with a message blaming the wool.
+    The look for trees is now a straight line like the sheep's: legs of `WOOD_ROAM` 64
+    (twice the collect's reach, so no tree along it goes unseen), up to `WOOD_ROAMS` 16 a
+    day, a quarter round when a leg can't be walked. A day whose legs run out digs in and
+    looks again tomorrow, counted against `SHEEP_DAYS`. Only the last day's stop says "no
+    trees".
     On day 2 it had its three wool but stopped "stuck" on the leaves 5 blocks over its
     own crafting table: a hop to its own column is no move, and only a failed step
     sideways dug down. Standing over its goal, it now digs down through the canopy first.
