@@ -13,6 +13,7 @@ import httpx
 import pytest
 from PIL import Image, ImageDraw
 
+from jbrain import model_calls
 from jbrain.llm import LlmError
 from jbrain.video import puppet_picture as pp
 from jbrain.video import puppets
@@ -1354,6 +1355,22 @@ async def test_a_puppet_with_no_room_for_the_high_def_model_paints_on_the_standa
     await on.render_edit(prompt="p", source_bytes=b"x", resolution="medium")
     # Once full, the rest of the job stays on the standard model: one puppet, one look.
     assert full.models == ["flux2-klein-9b-edit", None, None]
+
+
+async def test_every_puppet_picture_is_named_on_box_vitals() -> None:
+    """Box vitals says what each render was for; a puppet's, through the one renderer every
+    puppet step paints with, including its fallback to the standard model."""
+    seen: list[str] = []
+
+    class _Scoped(_Asked):
+        async def render_edit(self, **kw: Any) -> tuple[bytes, Any]:
+            seen.append(model_calls.current().purpose)
+            return await super().render_edit(**kw)
+
+    on = pp.OnHd(_Scoped({"flux2-klein-9b-edit"}, full=True))
+    await on.render_edit(prompt="p", source_bytes=b"x", resolution="medium")
+    assert seen == [pp.PAINTING, pp.PAINTING]
+    assert model_calls.current().purpose == ""
 
 
 class _Bar:
