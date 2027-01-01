@@ -1475,6 +1475,11 @@ sleep in a bed at all.
     and those spots carry the bed's height, two over the ground there, where no walk ever
     arrives. A go_to's height over open air now walks to the ground under it (up to 3
     lower); a height under the column's top (a mine, a cave) is kept.
+    Trial 58 (seed 438271705) found no sheep on its first day, and at dusk every hole spot
+    by a lake was refused. It died once, tried again from its spawn, and the run stopped
+    for a night out of holes. Such a night is now waited out where it is, with its
+    reflexes fighting or running, and a death's respawn tries the night's holes again.
+    Only the last day's night, or the run winding down, still stops.
     On day 2 it had its three wool but stopped "stuck" on the leaves 5 blocks over its
     own crafting table: a hop to its own column is no move, and only a failed step
     sideways dug down. Standing over its goal, it now digs down through the canopy first.

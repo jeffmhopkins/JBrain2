@@ -16,6 +16,8 @@ export const MORNING = 23460;
 export const HOME_NEAR = 3;
 // How far under home's level a site walk may end and still be ground to mine from.
 export const SITE_BELOW = 8;
+// How far a homeless bot walks after dark to its table for the bed.
+export const CAMP_NEAR = 8;
 // Walks home tried from such a cave before the run stops.
 export const CAVE_TRIES = 3;
 // How far over or under the bed still counts as home: its floor, a step, a slab.
@@ -701,11 +703,23 @@ const settleStep = (obs, st, windingDown = false) => {
   // Never a straw bed: it sets no respawn, and the pack never takes one as the home.
   const bed = Object.keys(obs.inv ?? {}).find(isHomeBedId);
   if (!bed) {
+    const dark = phase(int(obs.time?.tick ?? 0) || 0) !== "day";
     const make = bedMakeStep(obs, st, windingDown);
-    if (make) return make;
+    // After dark only what's done where it stands (a craft, a place) or a few blocks off
+    // (its table, to make the bed that night): no chase after sheep or walk to a tree, as
+    // trial 33 (2027-01-01) died of.
+    const p = obs.pos ?? {};
+    const near = make?.verb === "go_to" && !make.roam && !make.wood_roam && p.x !== undefined && Math.hypot(make.args.x - p.x, make.args.z - p.z) <= CAMP_NEAR;
+    if (make && !(dark && !windingDown && !near && ["shear", "collect", "go_to"].includes(make.verb))) return make;
     // Out of tries today: tomorrow's look, up to SHEEP_DAYS of them.
-    // By day only, and never as the run winds down: a night out of holes stops.
+    // By day only, and never as the run winds down.
     const day = phase(int(obs.time?.tick ?? 0) || 0) === "day";
+    // A night out of holes is waited out where it is, its reflexes fighting or running
+    // from what comes: trial 58 (2027-01-01, a new world) had every spot by a lake refused
+    // and stopped at dusk, on its first day.
+    if (!day && !windingDown && st.sheep_days < SHEEP_DAYS - 1) {
+      return step("wait", {}, { why: "no hole dug tonight: waiting out the night where it is" });
+    }
     if (day && !windingDown && outToday(st) && st.sheep_days < SHEEP_DAYS - 1) {
       // The day's spare hours on what the bed and its table take: trial 36 (2027-01-01)
       // stood a whole day waiting for the next look, with no wood for either.
@@ -1244,6 +1258,9 @@ export const learn = (s, answer, st) => {
     st.hole_next = true;
     st.pause = true;
   } else if (s.verb === "respawn" && status === "done") {
+    // Somewhere new (its spawn): tonight's holes are tried again from there.
+    st.homeless_holes = 0;
+    st.homeless_moved = 0;
     // Back by its bed: out of any cave.
     st.in_cave = false;
     st.cave_tries = 0;
