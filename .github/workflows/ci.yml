@@ -173,7 +173,6 @@ jobs:
               - 'deploy/Dockerfile.coder-egress'
               # test_gufo_image.py pins the Gufo image's inputs and runs its patch script.
               - 'deploy/patches/gufo/**'
-              - 'deploy/patches/gufo-next/**'
               - 'deploy/gufo/**'
               - 'deploy/Dockerfile.gufo'
               # test_comfyui_image.py pins the ComfyUI image's base, SDK and runtime patch.
@@ -260,7 +259,6 @@ jobs:
               - '.github/workflows/ci.yml'
             gufo:
               - 'deploy/patches/gufo/**'
-              - 'deploy/patches/gufo-next/**'
               - 'deploy/gufo/**'
               - 'deploy/Dockerfile.gufo'
               - '.github/workflows/ci.yml'
@@ -704,14 +702,10 @@ jobs:
           persist-credentials: false
       - run: |
           set -euo pipefail
-          repo="$(sed -n 's/^ARG GUFO_REPO=//p' deploy/Dockerfile.gufo | head -n 1)"
+          repo="$(sed -n 's/^ARG GUFO_REPO=//p' deploy/Dockerfile.gufo)"
           git clone --filter=blob:none "$repo" "$RUNNER_TEMP/gufo"
           git -C "$RUNNER_TEMP/gufo" checkout --detach "$(tr -d '[:space:]' < deploy/patches/gufo/PIN)"
           bash deploy/patches/gufo/apply-gufo-patches.sh "$RUNNER_TEMP/gufo"
-          # The next build's (G8), against its own pin.
-          next="$PWD/deploy/patches/gufo-next"
-          git -C "$RUNNER_TEMP/gufo" checkout --detach "$(tr -d '[:space:]' < "$next/PIN")"
-          bash deploy/patches/gufo/apply-gufo-patches.sh "$RUNNER_TEMP/gufo" "$next"
 
   # ComfyUI's ROCm runtime patch (deploy/Dockerfile.comfyui). The image itself builds only on
   # the box (its base is 22 GB), so this is where a patch that stopped applying, or a copy that
@@ -740,7 +734,7 @@ jobs:
           git -C "$rs" checkout -q FETCH_HEAD
           git -C "$rs/projects/rocr-runtime" apply --check --whitespace=nowarn "$patch"
           gufo="$RUNNER_TEMP/gufo"
-          git clone -q --filter=blob:none "$(sed -n 's/^ARG GUFO_REPO=//p' deploy/Dockerfile.gufo | head -n 1)" "$gufo"
+          git clone -q --filter=blob:none "$(sed -n 's/^ARG GUFO_REPO=//p' deploy/Dockerfile.gufo)" "$gufo"
           git -C "$gufo" checkout -q --detach "$(tr -d '[:space:]' < deploy/patches/gufo/PIN)"
           cmp "$patch" "$gufo/.devops/nix/patches/rocr-fixed-cwsr-rocm10.patch" \
             || { echo "::error::the ComfyUI runtime patch no longer matches Gufo's at PIN"; exit 1; }
@@ -776,7 +770,7 @@ jobs:
           key: gufo-image-built-${{ steps.week.outputs.week }}-${{ hashFiles('deploy/Dockerfile.gufo', 'deploy/patches/gufo/**', 'deploy/gufo/**', '.github/workflows/ci.yml') }}
       - name: Build the Gufo image
         if: steps.built.outputs.cache-hit != 'true'
-        run: docker build -f deploy/Dockerfile.gufo --target runtime -t jbrain2-gufo:ci .
+        run: docker build -f deploy/Dockerfile.gufo -t jbrain2-gufo:ci .
       - name: Build the GPU-test image
         if: steps.built.outputs.cache-hit != 'true'
         run: docker build -f deploy/Dockerfile.gufo --target gputests -t jbrain2-gufo-gputests:ci .
@@ -794,48 +788,6 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: gufo-image-built
-          key: ${{ steps.built.outputs.cache-primary-key }}
-
-  # The same image with the next Gufo beside the current one (GUFO_ENGINE_PLAN G8), the way
-  # deploy/local-engine.sh builds it on the box. Its own job: it compiles both engines, and the
-  # one above must not wait for it.
-  gufo-next-image:
-    needs: changes
-    if: needs.changes.outputs.gufo == 'true' || needs.changes.outputs.full == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 120  # two Gufos on 4 cores
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-      - id: week
-        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
-      - id: built
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/cache/restore@v4
-        with:
-          path: gufo-next-image-built
-          key: gufo-next-image-built-${{ steps.week.outputs.week }}-${{ hashFiles('deploy/Dockerfile.gufo', 'deploy/patches/gufo/**', 'deploy/patches/gufo-next/**', 'deploy/gufo/**', '.github/workflows/ci.yml') }}
-      - name: Build the image with both engines
-        if: steps.built.outputs.cache-hit != 'true'
-        run: docker build -f deploy/Dockerfile.gufo --target with-next -t jbrain2-gufo:next .
-      - name: Check both engines run and the update can read the next one's source
-        if: steps.built.outputs.cache-hit != 'true'
-        run: |
-          set -euo pipefail
-          for gufo in gufo gufo-next; do
-            docker run --rm --entrypoint "$gufo" jbrain2-gufo:next --version > version.txt
-            head -n 3 version.txt
-          done
-          docker run --rm --network none --entrypoint head jbrain2-gufo:next -n 1 /opt/gufo-next-source.txt \
-            | grep "^$(tr -d '[:space:]' < deploy/patches/gufo-next/PIN) "
-          touch gufo-next-image-built
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.built.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: gufo-next-image-built
           key: ${{ steps.built.outputs.cache-primary-key }}
 
   # YuE2's music image (deploy/Dockerfile.gufo-music) is built on the box, so without this the

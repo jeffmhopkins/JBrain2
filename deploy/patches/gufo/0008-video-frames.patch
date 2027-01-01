@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Sat, 19 Dec 2026 15:41:17 +0000
-Subject: [PATCH] feat(chat): input_video parts, a video as its frames
+Subject: [PATCH 07/13] feat(chat): input_video parts, a video as its frames
 
 A chat content part {"type":"input_video","input_video":{"frames":[url,...],
 "fps":rate}} carries a video as its frames, each an image URL, in order.
@@ -15,27 +15,27 @@ image still fills both slots with itself, so image requests are unchanged.
 The frames of a pair must be one size after the image resize, and a part
 holds at most 256 frames. A TP peer is not sent a frame pair.
 ---
- src/ext/text.hpp                                   |   3 +
- .../qwen/qwen4exp_engine/image_context.cpp         |   4 +
- src/families/qwen/vision/device_input.hip          |   5 +-
- src/families/qwen/vision/encoder.hip               |  65 +++++++++++--
- src/families/qwen/vision/encoder.hpp               |  15 ++-
- src/families/qwen/vision/kernels.hip               |  62 ++++++++++++
- src/families/qwen/vision/kernels.hip.hpp           |   7 ++
- src/families/qwen/vision/prompt.cpp                |  41 ++++++--
- src/families/qwen/vision/prompt.hpp                |   4 +
- .../chat_request/include/gufo/chat_request.h       |   3 +
- src/protocol/chat_request/src/content.rs           |  64 +++++++++++-
- src/protocol/chat_request/src/draft.rs             |   6 ++
- src/protocol/chat_request/src/host.rs              |   1 +
- src/protocol/chat_request/src/tests.rs             | 107 +++++++++++++++++++++
- src/serving/text/chat_request.cpp                  |   5 +
- tests/families/qwen/vision_kernels_test.hip        |  27 ++++++
- tests/serving/text/chat_request_test.cpp           |  20 ++++
+ src/ext/text.hpp                              |   3 +
+ .../qwen/qwen4exp_engine/image_context.cpp    |   4 +
+ src/families/qwen/vision/device_input.hip     |   5 +-
+ src/families/qwen/vision/encoder.hip          |  65 +++++++++--
+ src/families/qwen/vision/encoder.hpp          |  15 ++-
+ src/families/qwen/vision/kernels.hip          |  62 ++++++++++
+ src/families/qwen/vision/kernels.hip.hpp      |   7 ++
+ src/families/qwen/vision/prompt.cpp           |  41 +++++--
+ src/families/qwen/vision/prompt.hpp           |   4 +
+ .../chat_request/include/gufo/chat_request.h  |   3 +
+ src/protocol/chat_request/src/content.rs      |  64 ++++++++++-
+ src/protocol/chat_request/src/draft.rs        |   6 +
+ src/protocol/chat_request/src/host.rs         |   1 +
+ src/protocol/chat_request/src/tests.rs        | 107 ++++++++++++++++++
+ src/serving/text/chat_request.cpp             |   5 +
+ tests/families/qwen/vision_kernels_test.hip   |  27 +++++
+ tests/serving/text/chat_request_test.cpp      |  20 ++++
  17 files changed, 413 insertions(+), 26 deletions(-)
 
 diff --git a/src/ext/text.hpp b/src/ext/text.hpp
-index a7220ff9b..01ad187b1 100644
+index 0ecba12a..4c3a775e 100644
 --- a/src/ext/text.hpp
 +++ b/src/ext/text.hpp
 @@ -542,6 +542,9 @@ struct ChatMessage {
@@ -49,7 +49,7 @@ index a7220ff9b..01ad187b1 100644
    std::vector<ImagePart> images;
  
 diff --git a/src/families/qwen/qwen4exp_engine/image_context.cpp b/src/families/qwen/qwen4exp_engine/image_context.cpp
-index 4c2ba199d..41746142f 100644
+index 4c2ba199..41746142 100644
 --- a/src/families/qwen/qwen4exp_engine/image_context.cpp
 +++ b/src/families/qwen/qwen4exp_engine/image_context.cpp
 @@ -66,6 +66,10 @@ std::vector<std::uint8_t> EncodeQwenImageContext(
@@ -64,7 +64,7 @@ index 4c2ba199d..41746142f 100644
      out.insert(out.end(), value.prefix_identity.begin(),
                 value.prefix_identity.end());
 diff --git a/src/families/qwen/vision/device_input.hip b/src/families/qwen/vision/device_input.hip
-index 9db41a44e..028ebf453 100644
+index 9db41a44..028ebf45 100644
 --- a/src/families/qwen/vision/device_input.hip
 +++ b/src/families/qwen/vision/device_input.hip
 @@ -136,7 +136,7 @@ void DeviceInput::Inject(float* hidden, std::uint32_t position,
@@ -88,7 +88,7 @@ index 9db41a44e..028ebf453 100644
  }
  }  // namespace gufo::models::qwen::vision
 diff --git a/src/families/qwen/vision/encoder.hip b/src/families/qwen/vision/encoder.hip
-index 2a999e0ad..1729b8f10 100644
+index 2a999e0a..1729b8f1 100644
 --- a/src/families/qwen/vision/encoder.hip
 +++ b/src/families/qwen/vision/encoder.hip
 @@ -166,6 +166,8 @@ struct Projection {
@@ -262,7 +262,7 @@ index 2a999e0ad..1729b8f10 100644
    observe("patch");
    ops::LaunchNorm(h, norm(block(0) + "ln1"), x, {0, total, total}, stream);
 diff --git a/src/families/qwen/vision/encoder.hpp b/src/families/qwen/vision/encoder.hpp
-index 13602fdad..65ee054ca 100644
+index 13602fda..65ee054c 100644
 --- a/src/families/qwen/vision/encoder.hpp
 +++ b/src/families/qwen/vision/encoder.hpp
 @@ -59,20 +59,27 @@ public:
@@ -298,7 +298,7 @@ index 13602fdad..65ee054ca 100644
    struct Impl;
    std::unique_ptr<Impl> impl_;
 diff --git a/src/families/qwen/vision/kernels.hip b/src/families/qwen/vision/kernels.hip
-index fd03eb4f2..ed1832d88 100644
+index fd03eb4f..ed1832d8 100644
 --- a/src/families/qwen/vision/kernels.hip
 +++ b/src/families/qwen/vision/kernels.hip
 @@ -683,6 +683,59 @@ __global__ __launch_bounds__(WM * WK * 32) void Patches(
@@ -378,7 +378,7 @@ index fd03eb4f2..ed1832d88 100644
                  Rows rows, hipStream_t stream) {
    Normalize<<<(rows.count + 15) / 16, 256, 0, stream>>>(hidden, norm, output,
 diff --git a/src/families/qwen/vision/kernels.hip.hpp b/src/families/qwen/vision/kernels.hip.hpp
-index e7b200443..d2ba6fb2d 100644
+index e7b20044..d2ba6fb2 100644
 --- a/src/families/qwen/vision/kernels.hip.hpp
 +++ b/src/families/qwen/vision/kernels.hip.hpp
 @@ -77,6 +77,13 @@ void LaunchPatches(const std::uint8_t* pixels, const std::uint16_t* weight,
@@ -396,7 +396,7 @@ index e7b200443..d2ba6fb2d 100644
  // A LayerNorm of kHidden columns. With `merge`, every four rows make one row of
  // kMergeHidden columns, of PaddedRows(total / 4).
 diff --git a/src/families/qwen/vision/prompt.cpp b/src/families/qwen/vision/prompt.cpp
-index debfe16b7..b32b9db08 100644
+index debfe16b..b32b9db0 100644
 --- a/src/families/qwen/vision/prompt.cpp
 +++ b/src/families/qwen/vision/prompt.cpp
 @@ -193,12 +193,20 @@ crypto::Sha256Hasher StartIdentity(std::string_view encoder_identity) {
@@ -477,7 +477,7 @@ index debfe16b7..b32b9db08 100644
    if (!out.images.empty()) {
      const auto digest = identity.Finish();
 diff --git a/src/families/qwen/vision/prompt.hpp b/src/families/qwen/vision/prompt.hpp
-index d47e7f5af..f08e0fd36 100644
+index d47e7f5a..f08e0fd3 100644
 --- a/src/families/qwen/vision/prompt.hpp
 +++ b/src/families/qwen/vision/prompt.hpp
 @@ -47,6 +47,10 @@ struct PreparedImage {
@@ -492,7 +492,7 @@ index d47e7f5af..f08e0fd36 100644
  
  struct Prompt {
 diff --git a/src/protocol/chat_request/include/gufo/chat_request.h b/src/protocol/chat_request/include/gufo/chat_request.h
-index 67bf63ad0..9d2aa8473 100644
+index 67bf63ad..9d2aa847 100644
 --- a/src/protocol/chat_request/include/gufo/chat_request.h
 +++ b/src/protocol/chat_request/include/gufo/chat_request.h
 @@ -160,6 +160,9 @@ typedef enum GufoChatOp {
@@ -506,7 +506,7 @@ index 67bf63ad0..9d2aa8473 100644
  
  typedef struct GufoChatEvent {
 diff --git a/src/protocol/chat_request/src/content.rs b/src/protocol/chat_request/src/content.rs
-index 28de8948e..6a99e3803 100644
+index 28de8948..6a99e380 100644
 --- a/src/protocol/chat_request/src/content.rs
 +++ b/src/protocol/chat_request/src/content.rs
 @@ -78,7 +78,11 @@ pub fn parts<'a>(
@@ -602,7 +602,7 @@ index 28de8948e..6a99e3803 100644
  
  /// `ReadTextContent` (src/serving/api/api_routes.cpp): `Ok(false)` where it
 diff --git a/src/protocol/chat_request/src/draft.rs b/src/protocol/chat_request/src/draft.rs
-index b153b88d0..9c80b0d2e 100644
+index b153b88d..9c80b0d2 100644
 --- a/src/protocol/chat_request/src/draft.rs
 +++ b/src/protocol/chat_request/src/draft.rs
 @@ -23,6 +23,9 @@ pub struct Image {
@@ -626,7 +626,7 @@ index b153b88d0..9c80b0d2e 100644
      for part in message.ordered_parts() {
          let end = i64::try_from(part.end).map_err(|_| crate::error::Failure::Internal)?;
 diff --git a/src/protocol/chat_request/src/host.rs b/src/protocol/chat_request/src/host.rs
-index 3c3fa9399..406f4af5f 100644
+index 3c3fa939..406f4af5 100644
 --- a/src/protocol/chat_request/src/host.rs
 +++ b/src/protocol/chat_request/src/host.rs
 @@ -49,6 +49,7 @@ pub enum Op {
@@ -638,7 +638,7 @@ index 3c3fa9399..406f4af5f 100644
  
  /// `GufoChatHostField`: a C++ helper and the value it reads.
 diff --git a/src/protocol/chat_request/src/tests.rs b/src/protocol/chat_request/src/tests.rs
-index 6324de4e9..0b5c7eede 100644
+index 6324de4e..0b5c7eed 100644
 --- a/src/protocol/chat_request/src/tests.rs
 +++ b/src/protocol/chat_request/src/tests.rs
 @@ -656,3 +656,110 @@ fn responses_later_thoughts_join_their_turn() {
@@ -753,7 +753,7 @@ index 6324de4e9..0b5c7eede 100644
 +    );
 +}
 diff --git a/src/serving/text/chat_request.cpp b/src/serving/text/chat_request.cpp
-index 73f4ae34c..ffd8447e7 100644
+index 73f4ae34..ffd8447e 100644
 --- a/src/serving/text/chat_request.cpp
 +++ b/src/serving/text/chat_request.cpp
 @@ -360,6 +360,11 @@ struct Decoder {
@@ -769,7 +769,7 @@ index 73f4ae34c..ffd8447e7 100644
          tokenization::ChatMessage::ToolCall call;
          call.id = std::move(text);
 diff --git a/tests/families/qwen/vision_kernels_test.hip b/tests/families/qwen/vision_kernels_test.hip
-index 40e384589..daf379f9c 100644
+index 40e38458..daf379f9 100644
 --- a/tests/families/qwen/vision_kernels_test.hip
 +++ b/tests/families/qwen/vision_kernels_test.hip
 @@ -493,6 +493,33 @@ void TestPatches(std::uint32_t height, std::uint32_t width) {
@@ -807,7 +807,7 @@ index 40e384589..daf379f9c 100644
  }  // namespace
  
 diff --git a/tests/serving/text/chat_request_test.cpp b/tests/serving/text/chat_request_test.cpp
-index 35fa583d9..9ebe74360 100644
+index 35fa583d..9ebe7436 100644
 --- a/tests/serving/text/chat_request_test.cpp
 +++ b/tests/serving/text/chat_request_test.cpp
 @@ -143,6 +143,8 @@ std::string Describe(const tokenization::ChatMessage& message) {
@@ -844,6 +844,3 @@ index 35fa583d9..9ebe74360 100644
        {"chat: assistant image",
         ChatApi::kChat,
         {},
--- 
-2.43.0
-

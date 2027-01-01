@@ -248,13 +248,6 @@ console, instead of needing a catalog edit, a release and an Ops → Update per 
   switch: on Qwen4 (`qwen4-35b-a3b-v35-gufo`) `1048576`,
   `1572864` or `2097152` (the default), with the per-request context 1M whatever the pool. An
   unsaved pool is priced at its default. `POST /llm/engine` with `"engine": "gufo", "model": "<id>"` serves another Gufo entry.
-- `POST /api/debug/llm/engine` `{"engine": "gufo", "build": "next"|"current"}` — which of the engine
-  image's two Gufo programs serves (`../plans/GUFO_ENGINE_PLAN.md` G8, G9): `current`, the pinned one, or
-  `next`, upstream's main with the same patches. Alone it keeps the model; with `model` it changes
-  both. The switch drains, reloads, smoke-tests and puts the previous build back on a failure. 409
-  when the image holds no next build (its last build failed, or no Ops → Update has made one).
-  `GET /llm/engine` answers `gufo_build` (what the gateway's config launches) and `gufo_next_source`
-  (the commit the next one was built from, null without one). `debug-connect.sh engine [next|current]`.
 - `POST` / `DELETE /api/debug/llm/local-models/{id}/install` and `…/uninstall` — On-box
   models' **Install** and **Uninstall** and their cancels, the PWA's own queue writes and
   refusals (404 unknown id, 409 already installed, no disk room, or a base another entry still
