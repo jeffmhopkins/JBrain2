@@ -81,8 +81,10 @@ export interface ReadAloud {
    * long-press on any play control; persisted across sessions (device-local). */
   autoPlay: boolean;
   /** Tap a turn's control: play it (markdown in; stripped to prose), or pause it if
-   * it's the turn already playing. Starting a turn stops any other in flight. */
-  toggle: (key: string, markdown: string) => void;
+   * it's the turn already playing. Starting a turn stops any other in flight. A turn still
+   * streaming passes `live` (its `sealedLength`): it speaks what is written so far and then
+   * follows the stream like auto-play, which the host keeps feeding while it is `playing`. */
+  toggle: (key: string, markdown: string, live?: number) => void;
   /** Long-press a control: flip auto-play mode. */
   toggleAutoPlay: () => void;
   /** Feed the live text of a streaming turn (auto-play path): speaks any newly-complete
@@ -632,8 +634,10 @@ export function useReadAloud(on = true): ReadAloud {
     [teardown, setPlay],
   );
 
+  // `toggle` hands a live turn to `feed`, which is declared after it.
+  const feedRef = useRef<ReadAloud["feed"]>(() => {});
   const toggle = useCallback(
-    (key: string, markdown: string) => {
+    (key: string, markdown: string, live?: number) => {
       if (!canVoice()) return;
       // A tap: the one moment a phone lets Web Audio start. Only a voice that streams needs it.
       if (isQwenVoice(answerVoiceRef.current)) primeStream();
@@ -655,6 +659,14 @@ export function useReadAloud(on = true): ReadAloud {
           return;
         }
         stop();
+        return;
+      }
+      // A tap on a turn still being written: take it over as a fed stream, so it reads what
+      // is there now and the host's `feed` carries on with each sentence that lands.
+      if (live !== undefined) {
+        suppressedRef.current.delete(key);
+        beginQueue(key);
+        feedRef.current(key, markdown, false, live);
         return;
       }
       // The whole turn is known — normalize + split it into speakable clips (flush), for the
@@ -787,6 +799,8 @@ export function useReadAloud(on = true): ReadAloud {
     },
     [beginQueue, speakChunk, stop, setPlay, canVoice],
   );
+
+  feedRef.current = feed;
 
   const autoPlayRef = useRef(autoPlay);
   autoPlayRef.current = autoPlay;
