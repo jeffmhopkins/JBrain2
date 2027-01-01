@@ -651,11 +651,43 @@ async def test_a_child_cut_off_before_any_tool_is_not_told_to_use_what_it_gather
         force_final_answer=True,
     )
     assert result.text == "7382\n149"
-    assert result.stop_reason == "max_tokens"  # the caller still learns it was cut
+    assert result.stop_reason == "max_tokens"  # the caller still learns why the chain ended
+    assert result.length_cut is False  # ...but the answer it got was written whole
     last_msg = fake.converse_calls[-1]["messages"][-1]
     assert isinstance(last_msg, UserMessage) and last_msg.text == NOTHING_GATHERED_DIRECTIVE
     assert "gathered" not in last_msg.text.lower()
     assert fake.converse_calls[-1]["tools"] == []
+
+
+async def test_a_forced_final_cut_mid_answer_is_marked_length_cut() -> None:
+    # The synthesis runs under the same output cap; a child capped on steps whose synthesis is
+    # then cut keeps "max_steps" as its stop, so the cut has to ride on its own flag.
+    turns = [
+        LlmTurn("", (ToolCall("c", "search", {}),), "tool_use", LlmUsage(1, 1)),
+        LlmTurn("half the li", (), "max_tokens", LlmUsage(1, 1)),
+    ]
+    router, fake = router_with(turns)
+    loop = AgentLoop(
+        router, registry_with(make_tool("search", search)), guardrails=Guardrails(max_steps=1)
+    )
+    result = await loop.run(
+        session=OWNER,
+        scopes=("general",),
+        conversation=[UserMessage(text="q")],
+        force_final_answer=True,
+    )
+    assert result.stop_reason == "max_steps"
+    assert result.length_cut is True
+    last_msg = fake.converse_calls[-1]["messages"][-1]
+    assert isinstance(last_msg, UserMessage) and last_msg.text != NOTHING_GATHERED_DIRECTIVE
+
+
+async def test_a_length_cut_answer_round_is_marked_length_cut() -> None:
+    router, _ = router_with([LlmTurn("half a sen", (), "max_tokens", LlmUsage(1, 1))])
+    result = await AgentLoop(router, registry_with()).run(
+        session=OWNER, scopes=("general",), conversation=[UserMessage(text="q")]
+    )
+    assert result.length_cut is True
 
 
 async def test_root_turn_keeps_an_empty_end_turn_unchanged() -> None:

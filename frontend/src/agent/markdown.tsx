@@ -93,7 +93,7 @@ const DATE = new RegExp(
 // inside a cell — without this it leaks as the literal text "<br>". It renders to a
 // real `<br>` node in every inline context (cells, list items, headings, prose).
 const INLINE_TOKENS =
-  /(`[^`]+`)|(\$\$(?! )[^\n]+?(?<! )\$\$)|((?<!\d)\$(?![ $])[^$\n]+?(?<! )\$(?!\d))|(\\\([^\n]+?\\\))|(\*\*(?! )(?:[^*\n]|\*(?![ *])[^*\n]+(?<! )\*(?!\*))+?(?<! )\*\*)|(\*(?! )[^*\n]+(?<! )\*)|(\[[^\]\n]+\]\([^)\n]+\))|(\[\^\d+(?:[ \t][^\]\n]{1,40})?\])|(\[=\d+\])|(【\^?\d+】)|(【\s*https?:\/\/[^】\n]+】)|(<[bB][rR]\s*\/?>)/;
+  /(`[^`]+`)|(\$\$(?! )[^\n]+?(?<! )\$\$)|((?<!\d)\$(?![ $])[^$\n]+?(?<! )\$(?!\d))|(\\\([^\n]+?\\\))|(\*\*(?! )(?:[^*\n]|\*(?![ *])[^*\n]+(?<! )\*(?:(?!\*)|(?=\*\*(?!\*))))+?(?<! )\*\*)|(\*(?! )[^*\n]+(?<! )\*)|(\[[^\]\n]+\]\([^)\n]+\))|(\[\^\d+(?:[ \t][^\]\n]{1,40})?\])|(\[=\d+\])|(【\^?\d+】)|(【\s*https?:\/\/[^】\n]+】)|(<[bB][rR]\s*\/?>)/;
 // A bare URL comes last, so every token that can contain one (a markdown link, a citation
 // bracket, code) claims it first.
 const INLINE = new RegExp(`${INLINE_TOKENS.source}|(${BARE_URL_SRC})`);

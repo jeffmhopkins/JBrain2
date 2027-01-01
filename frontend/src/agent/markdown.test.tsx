@@ -20,6 +20,12 @@ describe("Markdown", () => {
     expect(out).not.toContain("*");
   });
 
+  it("renders bold that ends on its italic span", () => {
+    const out = html("they **cannot write *random***, it seems");
+    expect(out).toContain("<strong>cannot write <em>random</em></strong>");
+    expect(out).not.toContain("*");
+  });
+
   it("still ends bold at its first close when two bold spans share a line", () => {
     const out = html("**a** and *b* and **c**");
     expect(out).toContain("<strong>a</strong>");

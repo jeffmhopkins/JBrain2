@@ -378,7 +378,13 @@ async def test_a_length_cut_child_is_ok_but_jerv_is_told_it_was_cut(
     class _LengthCutLoop(_FakeLoop):
         async def run(self, **kw):  # noqa: ANN003
             _FakeLoop.calls.append(kw)
-            return AgentResult(text="7382\n149", stop_reason="max_tokens", steps=1, cost_tokens=9)
+            return AgentResult(
+                text="7382\n149",
+                stop_reason="max_tokens",
+                steps=1,
+                cost_tokens=9,
+                length_cut=True,
+            )
 
     _FakeLoop.calls = []
     monkeypatch.setattr(spawn_mod, "AgentLoop", _LengthCutLoop)

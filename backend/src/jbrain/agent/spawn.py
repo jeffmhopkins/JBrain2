@@ -442,9 +442,10 @@ class _ChildResult:
     # roster card can deep-link each row to the sub-agent's session on reopen.
     session_id: str
     truncated: bool = False
-    # Its run hit the output cap (`max_tokens`). It still counts as finished (the cap is a
-    # cap, not a fault), but jerv is told, since a length-cut answer reads as whole: five
-    # helpers cut off mid-list came back looking complete (2027-01-01).
+    # The round that wrote its answer hit the output cap (`AgentResult.length_cut`). It still
+    # counts as finished (the cap is a cap, not a fault), but jerv is told, since a length-cut
+    # answer reads as whole: five helpers cut off mid-list came back looking complete
+    # (2027-01-01).
     cut_off: bool = False
     # The web pages this child's internet tools actually reached (the real URLs, captured
     # from the tool calls — never parsed from prose). Carried up so the parent can cite the
@@ -1897,7 +1898,7 @@ class SpawnService:
                 ok=ok,
                 session_id=child.id,
                 truncated=truncated,
-                cut_off=result.stop_reason == "max_tokens",
+                cut_off=result.length_cut,
                 # The real URLs the child reached — the favicon citation targets, carried
                 # up so the parent can keep them tied to the findings (see field doc).
                 web_sources=tuple(result.web_sources),

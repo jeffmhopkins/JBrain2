@@ -414,9 +414,9 @@ FINAL_ANSWER_DIRECTIVE = (
 # asked for 1,000 numbers thought through all 16,384 tokens, then refused). The cut round's
 # thinking is not carried over, so this says only what is true: write the answer now.
 NOTHING_GATHERED_DIRECTIVE = (
-    "Your last reply ended before it gave a usable answer. "
-    "Do the brief above now: write the answer itself, directly, without planning it out "
-    "first, and no more than the brief asks for."
+    "Your last reply ended before it gave a usable answer. Do the brief above now, with no "
+    "more tools: write the answer itself (not a tool call or JSON) directly, without "
+    "planning it out first, and no more than the brief asks for."
 )
 
 # Soft landing: a few steps before the HARD step cap, a force-final-eligible run (a
@@ -936,6 +936,10 @@ class AgentResult:
     # never persists them; additive, so every existing `AgentResult(...)` call is unaffected.
     tool_steps: tuple[dict[str, Any], ...] = ()
     reasoning: str = ""
+    # The round whose text this is was cut at the output cap. Not read off `stop_reason`, which
+    # names why the CHAIN stopped: a forced final cut mid-answer keeps its chain's "budget", and
+    # one that finished cleanly after a length-cut round keeps "max_tokens".
+    length_cut: bool = False
 
 
 # Cap a persisted child tool-step's result text so a run's stored trace stays bounded: a
@@ -1790,7 +1794,9 @@ class AgentLoop:
         tool_steps: list[dict[str, Any]] = []
         reasoning_parts: list[str] = []
 
-        def _result(text: str, stop_reason: str, step_count: int) -> AgentResult:
+        def _result(
+            text: str, stop_reason: str, step_count: int, *, length_cut: bool = False
+        ) -> AgentResult:
             """Every `run` exit builds its AgentResult here so the accumulated tool steps +
             reasoning ride out on all of them, not just the happy path."""
             return AgentResult(
@@ -1801,11 +1807,10 @@ class AgentLoop:
                 tuple(web_sources),
                 tuple(tool_steps),
                 "".join(reasoning_parts),
+                length_cut,
             )
 
-        async def _forced_final(
-            stop_reason: str, step_count: int, directive: str = FINAL_ANSWER_DIRECTIVE
-        ) -> AgentResult:
+        async def _forced_final(stop_reason: str, step_count: int) -> AgentResult:
             """One final, tool-free synthesis turn so a force_final_answer run (a
             sub-agent) lands on a real answer instead of an empty "(no answer)". Shared
             by EVERY force_final_answer stop — the step cap AND the budget/tree caps,
@@ -1820,6 +1825,8 @@ class AgentLoop:
             well-formed; FINAL_ANSWER_DIRECTIVE keeps gpt-oss from emitting its next
             search as text instead of synthesizing."""
             nonlocal cost
+            # A child with no tool step behind it has gathered nothing to synthesize from.
+            directive = FINAL_ANSWER_DIRECTIVE if tool_steps else NOTHING_GATHERED_DIRECTIVE
             final_messages = [*messages, UserMessage(text=directive)]
             final, _ = await self._converse_turn(
                 system_prompt,
@@ -1838,7 +1845,9 @@ class AgentLoop:
                 on_usage(final.usage.input_tokens, final.usage.output_tokens)
             await self._record(idx, "model", "converse", ok=True, cost_tokens=spent_final)
             reasoning_parts.append(final.reasoning)
-            return _result(final.text, stop_reason, step_count)
+            return _result(
+                final.text, stop_reason, step_count, length_cut=final.stop_reason == "max_tokens"
+            )
 
         for step in range(self._g.max_steps):
             # Soft landing (sub-agents only): a few steps before the hard cap, ask the
@@ -1893,10 +1902,13 @@ class AgentLoop:
                 if force_final_answer and (
                     not turn.text.strip() or turn.stop_reason == "repetition"
                 ):
-                    gathered = bool(tool_steps)
-                    directive = FINAL_ANSWER_DIRECTIVE if gathered else NOTHING_GATHERED_DIRECTIVE
-                    return await _forced_final(_round_stop(turn), step + 1, directive)
-                return _result(turn.text, _round_stop(turn), step + 1)
+                    return await _forced_final(_round_stop(turn), step + 1)
+                return _result(
+                    turn.text,
+                    _round_stop(turn),
+                    step + 1,
+                    length_cut=turn.stop_reason == "max_tokens",
+                )
             if self._tree_exhausted(tree, depth):
                 if force_final_answer:
                     return await _forced_final("tree_budget_exhausted", step + 1)
