@@ -709,7 +709,8 @@ test("no home and no bed from dusk: dug in till sunup, a few spots tried", () =>
   const dark = obs({ home: null, inv: { raw_iron: 3 }, time: NIGHT });
   let s = r.decide(dark, st);
   assert.deepEqual([s.verb, s.homeless], ["hole_up", true]);
-  assert.equal(r.decide(obs({ home: null, inv: {}, time: { tick: 12500 } }), state()).verb, "hole_up");
+  // At dusk it stops and waits for nightfall, as a hole dug then ends before sunup.
+  assert.match(r.decide(obs({ home: null, inv: {}, time: { tick: 12000 } }), state()).why, /digs in at nightfall/);
   // Refused (trial 33: a ravine): 8 on, and another try there.
   r.learn(s, { status: "refused", why: "no side to dig a way out of a hole to" }, st);
   s = r.decide(dark, st);
@@ -721,6 +722,8 @@ test("no home and no bed from dusk: dug in till sunup, a few spots tried", () =>
     r.learn(r.step("hole_up", {}, { homeless: true }), { status: "failed", why: "no room" }, st);
     if (i < r.HOLE_SPOTS - 1) assert.equal(r.decide(dark, st).verb, "go_to");
   }
+  // Never a fault: the run isn't stopped short of its last spot.
+  assert.equal(st.fails, 0);
   // All tried: on with the night's work, no hole again till the next dusk.
   assert.notEqual(r.decide(dark, st).verb, "hole_up");
   // A bed in the pack: put down at once, night or not.

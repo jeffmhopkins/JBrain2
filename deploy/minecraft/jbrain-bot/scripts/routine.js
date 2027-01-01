@@ -644,9 +644,12 @@ export const decide = (obs, st, windingDown = false) => {
       st.homeless_moved = 0;
     }
     const hasBed = Object.keys(obs.inv ?? {}).some((id) => isHomeBedId(id));
-    // From dusk, and a few spots tried: trial 33 (2027-01-01) was refused its hole in a
-    // ravine, hunted sheep in the dark instead, and died four times.
-    if (night !== "day" && !hasBed && !windingDown && st.homeless_holes < HOLE_SPOTS) {
+    // A few spots tried: trial 33 (2027-01-01) was refused its hole in a ravine, hunted
+    // sheep in the dark instead, and died four times. At dusk it stops and waits: a hole
+    // dug then runs out its time before sunup.
+    const holing = !hasBed && !windingDown && st.homeless_holes < HOLE_SPOTS;
+    if (night === "dusk" && holing) return step("wait", {}, { why: "dusk with no home: it digs in at nightfall" });
+    if (night === "night" && holing) {
       const pos = obs.pos ?? {};
       if (st.homeless_holes > 0 && st.homeless_moved < st.homeless_holes && pos.x !== undefined) {
         st.homeless_moved = st.homeless_holes;
@@ -861,7 +864,12 @@ export const learn = (s, answer, st) => {
     if (s.verb === "craft" || status !== "done") st.upgrade_tried = true;
     return;
   }
-  if (s.homeless && s.verb === "hole_up" && status !== "done" && !outcome.startsWith("interrupted:") && !outcome.startsWith("busy with")) st.homeless_holes += 1;
+  if (s.homeless && status !== "done" && !outcome.startsWith("interrupted:") && !outcome.startsWith("busy with")) {
+    // A spot that won't take a hole, or a walk to the next that fell short, is the next
+    // spot tried, never a fault: three of them stopped the run short of the fourth.
+    if (s.verb === "hole_up") st.homeless_holes += 1;
+    return;
+  }
   if (s.station && s.verb === "place" && !outcome.startsWith("interrupted:")) {
     if (outcome.startsWith("busy with")) {
       st.pause = true;
