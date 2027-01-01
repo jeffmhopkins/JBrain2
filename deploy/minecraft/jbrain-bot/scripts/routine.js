@@ -1275,9 +1275,12 @@ export const learn = (s, answer, st) => {
       st.armor_asked = [];
       st.armor_placed = [];
       st.wood_tried = [];
-      // Yesterday's line walked: a new way tomorrow.
-      if (st.wood_roams) st.wood_heading = ((st.wood_heading ?? 0) + 1) % 4;
-      st.wood_roams = 0;
+      // Yesterday's line walked: a new way tomorrow. Not a homeless hole's: its new day
+      // counts the treeless day first, and resets the legs itself.
+      if (!s.homeless) {
+        if (st.wood_roams) st.wood_heading = ((st.wood_heading ?? 0) + 1) % 4;
+        st.wood_roams = 0;
+      }
       st.wood_placed = false;
       st.upgrade_tried = false;
       st.rest_done = false;

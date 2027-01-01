@@ -865,10 +865,13 @@ test("wool and no trees: the day's legs spent, it digs in and looks again tomorr
   const st = state({ shear_tries: 1, wood_tried: [...r.WOODS], wood_roams: r.WOOD_ROAMS });
   const wait = r.decide(obs({ home: null, inv: { white_wool: 3 } }), st);
   assert.deepEqual([wait.verb, wait.why], ["wait", "no trees found today: it digs in at dusk and looks again tomorrow"]);
-  // The night passes: a new day's legs, and a day counted toward SHEEP_DAYS.
-  r.decide(obs({ home: null, inv: { white_wool: 3 }, time: NIGHT }), st);
+  // The night passes in a hole: a new day's legs, and a day counted toward SHEEP_DAYS.
+  const hole = r.decide(obs({ home: null, inv: { white_wool: 3 }, time: NIGHT }), st);
+  assert.equal(hole.verb, "hole_up");
+  r.learn(hole, { status: "done", outcome: "out" }, st);
   r.decide(obs({ home: null, inv: { white_wool: 3 } }), st);
-  assert.deepEqual([st.wood_roams, st.sheep_days], [1, 1]);
+  // (Its trees looked for again by the hole first: no leg walked yet.)
+  assert.deepEqual([st.wood_roams, st.sheep_days], [0, 1]);
   // The last day spent too: a stop that says why.
   Object.assign(st, { wood_roams: r.WOOD_ROAMS, sheep_days: r.SHEEP_DAYS - 1, wood_tried: [...r.WOODS] });
   assert.match(r.decide(obs({ home: null, inv: { white_wool: 3 } }), st).why, /no trees after 16 walks/);
