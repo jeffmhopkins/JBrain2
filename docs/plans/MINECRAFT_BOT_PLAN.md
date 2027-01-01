@@ -1362,6 +1362,11 @@ sleep in a bed at all.
     water. With every kind of log looked for, it now walks up to `WOOD_ROAMS` legs of
     `WOOD_ROAM` a day to look again. Each hole spot is further on than the last (8, 16,
     24 blocks).
+  - Trial 40 (slot4, seed 866434860) suffocated four times in six minutes. The world
+    spawn's column was unread, so the bot went in at the y 64 guess, inside a hill, and
+    the set-down two ticks on still read no top. Now the set-down looks again, up to
+    `SET_DOWN_TRIES` times, until the column reads. A body set in solid ground under the
+    top goes up onto it.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the

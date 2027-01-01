@@ -631,6 +631,9 @@ test("a direct move never walks off a drop of more than 3 blocks, and stops at o
 
 test("at the bottom of a hole, a direct move with no step to climb gives up soon", () => {
   const bot = direct();
+  // Past the spawn's set-down first: the sim's solid ground has no hole dug in it, so the
+  // body would read as set in the ground and be put back on top.
+  sim.advance(3);
   bot.location = { x: 0, y: 58, z: 0 };
   send({ op: "go_to", id: "g", to: { x: 50, z: 0 } });
   toDirect();
@@ -1038,6 +1041,24 @@ test("a new world's spawn at the build limit: spawned and respawned on the groun
     send({ op: "respawn", id: "r2" });
     sim.advance(3);
     assert.deepEqual([moved, bot.location.y], [0, 65]);
+    // Set in a hill (the guess for an unread column, inside it): up onto its top.
+    for (let y = 64; y <= 70; y++) sim.overworld.setBlockAt({ x: 0, y, z: 0 }, "minecraft:stone");
+    bot.respawn = function () {
+      this.respawned += 1;
+      this.location = { x: 0.5, y: 64, z: 0.5 };
+      return true;
+    };
+    // Its column unread for the first looks, as a new world's is.
+    let unread = 3;
+    sim.overworld.getTopmostBlock = (l) => (unread-- > 0 ? undefined : real(l));
+    sim.die(bot);
+    send({ op: "respawn", id: "r3" });
+    sim.advance(3);
+    assert.equal(bot.location.y, 64);
+    sim.advance(9);
+    sim.overworld.getTopmostBlock = real;
+    assert.deepEqual(bot.location, { x: 0.5, y: 71, z: 0.5 });
+    for (let y = 64; y <= 70; y++) sim.overworld.setBlockAt({ x: 0, y, z: 0 }, undefined);
   } finally {
     world.getDefaultSpawnLocation = was;
   }
@@ -2772,7 +2793,7 @@ test("mine_to never digs head room with sand or gravel on top, and never digs in
   // A stair up from inside a hill: the first dig is over its own head, under gravel.
   let bot = setup();
   for (let x = -1; x <= 4; x++) for (let y = 64; y <= 68; y++) sim.overworld.setBlockAt({ x, y, z: 0 }, "minecraft:stone");
-  for (const y of [64, 65]) sim.overworld.setBlockAt({ x: 0, y, z: 0 }, "minecraft:air");
+  for (const y of [64, 65]) sim.overworld.setBlockAt({ x: 0, y, z: 0 }, undefined);
   sim.overworld.setBlockAt({ x: 0, y: 67, z: 0 }, "minecraft:gravel");
   send({ op: "mine_to", id: "up", to: { x: 3, y: 65, z: 0 } });
   for (let i = 0; i < 100 && !final("up"); i++) loops(1);
