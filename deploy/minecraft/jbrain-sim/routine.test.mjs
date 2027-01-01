@@ -148,7 +148,28 @@ test("without a pickaxe it takes one from its chest or makes one", () => {
     r.learn(s, { status: "failed", outcome: "none in reach" }, st);
   }
   assert.equal(st.fails, 0);
+  // None by home: out on a line to trees, a few legs a day, and what's found there is cut
+  // there, not walked home first.
+  const out = r.decide(woodless, st);
+  assert.deepEqual([out.verb, out.wood_roam], ["go_to", true]);
+  r.learn(out, { status: "done", outcome: "arrived" }, st);
+  const away = { ...woodless, pos: { x: woodless.pos.x - r.WOOD_ROAM, y: 64, z: woodless.pos.z } };
+  assert.deepEqual(r.decide(away, st).args, { block: "oak_log", count: 2 });
+  // Late in the day, a leg whose walk back wouldn't fit before dusk isn't started.
+  st.wood_tried = [...r.WOODS];
+  assert.equal(r.decide({ ...woodless, time: { tick: 11000 - 2 * 2 * r.WOOD_ROAM * r.WALK_BLOCK_TICKS + 200 } }, st).verb, "stop");
+  st.wood_tried = [];
+  st.wood_roams = r.PICK_WOOD_ROAMS;
+  assert.equal(r.decide(woodless, st).verb, "collect");
+  st.wood_tried = [...r.WOODS];
   assert.equal(r.decide(woodless, st).verb, "stop");
+  // A night's sleep: tomorrow's legs.
+  const heading = st.wood_heading;
+  r.learn(r.step("sleep"), { status: "done" }, st);
+  assert.equal(st.wood_roams, 0);
+  assert.equal(st.wood_heading, (heading + 1) % 4);
+  st.wood_tried = [...r.WOODS];
+  st.armor_done = true;
   // With no cobblestone, a wooden one: three more planks for its head first.
   const bareTable = { ...HOME, table: HOME.bed };
   assert.deepEqual(r.decide(obs({ home: bareTable, inv: { stick: 2, oak_planks: 3 } }), st).args, { item: "wooden_pickaxe", count: 1 });
@@ -844,10 +865,13 @@ test("wool and no trees: the day's legs spent, it digs in and looks again tomorr
   const st = state({ shear_tries: 1, wood_tried: [...r.WOODS], wood_roams: r.WOOD_ROAMS });
   const wait = r.decide(obs({ home: null, inv: { white_wool: 3 } }), st);
   assert.deepEqual([wait.verb, wait.why], ["wait", "no trees found today: it digs in at dusk and looks again tomorrow"]);
-  // The night passes: a new day's legs, and a day counted toward SHEEP_DAYS.
-  r.decide(obs({ home: null, inv: { white_wool: 3 }, time: NIGHT }), st);
+  // The night passes in a hole: a new day's legs, and a day counted toward SHEEP_DAYS.
+  const hole = r.decide(obs({ home: null, inv: { white_wool: 3 }, time: NIGHT }), st);
+  assert.equal(hole.verb, "hole_up");
+  r.learn(hole, { status: "done", outcome: "out" }, st);
   r.decide(obs({ home: null, inv: { white_wool: 3 } }), st);
-  assert.deepEqual([st.wood_roams, st.sheep_days], [1, 1]);
+  // (Its trees looked for again by the hole first: no leg walked yet.)
+  assert.deepEqual([st.wood_roams, st.sheep_days], [0, 1]);
   // The last day spent too: a stop that says why.
   Object.assign(st, { wood_roams: r.WOOD_ROAMS, sheep_days: r.SHEEP_DAYS - 1, wood_tried: [...r.WOODS] });
   assert.match(r.decide(obs({ home: null, inv: { white_wool: 3 } }), st).why, /no trees after 16 walks/);
