@@ -11,6 +11,7 @@ import base64
 import json
 import time
 import uuid
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -71,11 +72,14 @@ async def test_only_a_general_scope_sees_or_writes_puppets(
     research = scoped_owner()
     assert mine.puppet.key in {p.puppet.key for p in await repo.list(research, drafts=True)}
     assert (await repo.add_draft(research, _drawn("Asked"), "x")).puppet.name == "Asked"
+    assert await repo.get(research, mine.puppet.key) is not None
 
     dev_pid, dev_sid = await _device(maker, "phone")
     others: list[SessionContext] = [
         scoped_owner("health"),
         UNSCOPED,
+        # Narrowed but not the owner: the widening is the owner's alone.
+        replace(scoped_owner(), principal_kind="device"),
         device_context(dev_pid, dev_sid),
     ]
     for ctx in others:
