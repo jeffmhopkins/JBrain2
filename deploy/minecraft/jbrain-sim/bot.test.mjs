@@ -674,6 +674,25 @@ test("a direct move never walks off a drop of more than 3 blocks, and stops at o
   assert.equal(bot.navigations.at(-1).x, 8);
 });
 
+test("on the corner of a block over open air, a walk first steps onto the block holding it", () => {
+  const bot = direct();
+  sim.advance(3);
+  for (let y = 40; y <= 63; y++) sim.overworld.setBlockAt({ x: 1, y, z: 0 }, "minecraft:air");
+  bot.location = { x: 1.2, y: 64, z: 0.5 };
+  send({ op: "go_to", id: "g", to: { x: -50, z: 0 } });
+  assert.deepEqual([bot.location.x, bot.location.z], [0.5, 0.5]);
+  send({ op: "stop", id: "st" });
+  // Its middle over ground: left where it stands.
+  bot.location = { x: 0.9, y: 64, z: 0.5 };
+  send({ op: "go_to", id: "g2", to: { x: -50, z: 0 } });
+  assert.equal(bot.location.x, 0.9);
+  send({ op: "stop", id: "st2" });
+  // Nothing under it at all (a fall): left to fall.
+  bot.location = { x: 1.5, y: 64, z: 0.5 };
+  send({ op: "go_to", id: "g3", to: { x: -50, z: 0 } });
+  assert.equal(bot.location.x, 1.5);
+});
+
 test("at the bottom of a hole, a direct move with no step to climb gives up soon", () => {
   const bot = direct();
   // Past the spawn's set-down first: the sim's solid ground has no hole dug in it, so the

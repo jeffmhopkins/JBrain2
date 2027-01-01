@@ -1443,6 +1443,10 @@ sleep in a bed at all.
     sheep ran past the protected points' area", which spends no try, and the shear is
     sent again with points centered on the bot. Three a day spend no try; after that
     each counts, so a sheep drifting back and forth over the edge can't hold the bot.
+    Trial 53 then stopped on the corner of a grass block at a ravine's edge, its middle
+    over open air: every walk read that as a drop and every hole as no ground to dig. A
+    verb that plans from underfoot (go_to, collect, the mines, hole_up, home_wall) now
+    first sets the bot on the middle of the block that holds it up.
     On day 2 it had its three wool but stopped "stuck" on the leaves 5 blocks over its
     own crafting table: a hop to its own column is no move, and only a failed step
     sideways dug down. Standing over its goal, it now digs down through the canopy first.

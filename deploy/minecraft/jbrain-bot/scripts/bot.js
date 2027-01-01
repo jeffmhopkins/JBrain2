@@ -2841,6 +2841,38 @@ const inGround = (at, dimension) =>
     }
   });
 
+// Verbs that plan from the block under the bot's middle.
+const FOOTED = new Set(["go_to", "collect", "strip_mine", "mine_to", "hole_up", "home_wall"]);
+
+/** The middle of the block that holds the bot up when its own middle is over open air,
+ * else null. Trial 53 (2027-01-01, a new world) stood on the corner of a grass block at a
+ * ravine's edge: every walk read the air under its middle as a drop, and every hole as no
+ * ground to dig, and it stopped there. */
+const perch = (b) => {
+  if (b.isOnGround === false) return null;
+  const p = b.location;
+  const y = Math.floor(p.y + 0.01);
+  const held = (x, z) => {
+    try {
+      const d = b.dimension;
+      const under = d.getBlock({ x, y: y - 1, z })?.typeId;
+      return Boolean(under) && !R.passable(under) && !R.isHazard(under) && [0, 1].every((dy) => R.passable(d.getBlock({ x, y: y + dy, z })?.typeId ?? "minecraft:stone"));
+    } catch {
+      return false;
+    }
+  };
+  const fx = Math.floor(p.x);
+  const fz = Math.floor(p.z);
+  if (held(fx, fz)) return null;
+  // The blocks under its hitbox's corners (the body is 0.6 wide).
+  for (const [dx, dz] of [[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]]) {
+    const x = Math.floor(p.x + dx);
+    const z = Math.floor(p.z + dz);
+    if ((x !== fx || z !== fz) && held(x, z)) return { x: x + 0.5, y: p.y, z: z + 0.5 };
+  }
+  return null;
+};
+
 // Starting a task: a refusal or failure answers at once; a task answers `running` now
 // and its outcome later, from the loop.
 const start = (q, made) => {
@@ -3238,6 +3270,10 @@ system.afterEvents.scriptEventReceive.subscribe((ev) => {
     if (died && q.op !== "respawn") return reply(q.id, "failed", { why: "the bot is dead: respawn it first" });
     // One verb at a time: a new one waits for `stop`, never cuts in.
     if (task) return reply(q.id, "failed", { why: `busy with ${task.id ?? task.kind}` });
+    if (FOOTED.has(q.op)) {
+      const on = perch(b);
+      if (on) b.teleport(on);
+    }
     verbs[q.op](q, b, system.currentTick);
   } catch (e) {
     reply(q.id, "failed", { why: String(e?.message ?? e).slice(0, 200) });
