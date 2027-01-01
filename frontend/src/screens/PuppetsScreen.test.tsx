@@ -557,9 +557,13 @@ describe("PuppetsScreen", () => {
     await waitFor(() => expect(say).toHaveBeenCalledWith("tom", "Hello there"));
     await waitFor(() => expect(HTMLMediaElement.prototype.play).toHaveBeenCalled());
     expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
+    // The one button stops the line it started; there is no second play button.
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(screen.getByRole("button", { name: "Say" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Play" })).toBeNull();
   });
 
-  it("play with nothing typed has the puppet introduce itself", async () => {
+  it("Say with nothing typed has the puppet introduce itself", async () => {
     const say = vi.spyOn(api, "puppetSay").mockResolvedValue({
       audio: "UklGRg==",
       media_type: "audio/wav",
@@ -569,7 +573,7 @@ describe("PuppetsScreen", () => {
     render(<PuppetsScreen />);
     await screen.findByText("On stage: Tinker Tom");
     editTab();
-    fireEvent.click(screen.getByRole("button", { name: "Play" }));
+    fireEvent.click(screen.getByRole("button", { name: "Say" }));
     await waitFor(() => expect(say).toHaveBeenCalledWith("tom", "Hi, I'm Tinker Tom."));
   });
 
@@ -889,10 +893,10 @@ describe("PuppetsScreen when things go sideways", () => {
     render(<PuppetsScreen />);
     await screen.findByText("On stage: Tinker Tom");
     editTab();
-    fireEvent.click(screen.getByRole("button", { name: "Play" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Tap play to hear it.");
+    fireEvent.click(screen.getByRole("button", { name: "Say" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Tap Say to hear it.");
     // The retry plays the held line inside the tap instead of asking the box again.
-    fireEvent.click(screen.getByRole("button", { name: "Play" }));
+    fireEvent.click(screen.getByRole("button", { name: "Say" }));
     expect(say).toHaveBeenCalledTimes(1);
     expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(2);
     expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
@@ -906,7 +910,7 @@ describe("PuppetsScreen when things go sideways", () => {
     render(<PuppetsScreen />);
     await screen.findByText("On stage: Tinker Tom");
     editTab();
-    fireEvent.click(screen.getByRole("button", { name: "Play" }));
+    fireEvent.click(screen.getByRole("button", { name: "Say" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("couldn't play that line");
   });
 
@@ -918,9 +922,9 @@ describe("PuppetsScreen when things go sideways", () => {
     render(<PuppetsScreen />);
     await screen.findByText("On stage: Tinker Tom");
     editTab();
-    fireEvent.click(screen.getByRole("button", { name: "Play" }));
+    fireEvent.click(screen.getByRole("button", { name: "Say" }));
     await waitFor(() => expect(HTMLMediaElement.prototype.play).toHaveBeenCalled());
-    await waitFor(() => expect(screen.getByRole("button", { name: "Play" })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Say" })).toBeEnabled());
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
@@ -934,7 +938,7 @@ describe("PuppetsScreen when things go sideways", () => {
     render(<PuppetsScreen />);
     await screen.findByText("On stage: Tinker Tom");
     editTab();
-    fireEvent.click(screen.getByRole("button", { name: "Play" }));
+    fireEvent.click(screen.getByRole("button", { name: "Say" }));
     fireEvent.click(screen.getByText("Scout", { selector: ".pup-th span" }));
     await act(async () => answer(SAID));
     expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();

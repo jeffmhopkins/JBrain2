@@ -1271,7 +1271,7 @@ def test_no_painting_prompt_names_a_feature_a_face_may_lack() -> None:
 
     prompts = [
         pp.FRAMING, pp.SCREEN, pp.KEEP, pp.BLINK, pp.PHOTO, pp.PHOTO_FRAMING, pp.CHANGE,
-        pp.DRESSED, pb.BODY_FRAMING, pb.ARMS, pb.KEEP_ARMS,
+        pp.DRESSED, pb.BODY_FRAMING, pb.ARMS, pb.ARMS_CLOTHES, pb.ARMS_WHO, pb.KEEP_ARMS,
         *pp.SHAPES.values(), *pp.FELT_SHAPES.values(),
         *(look.style for look in pp.LOOKS_BY_NAME.values()),
         *(g.prompt for g in pb.GESTURES.values()), *(g.mid for g in pb.GESTURES.values()),

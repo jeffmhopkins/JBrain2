@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import io
 import re
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
@@ -109,7 +110,7 @@ class _Render:
         prompt = kw["prompt"]
         with Image.open(io.BytesIO(kw["source_bytes"])) as src:
             size = src.size
-        if prompt.startswith(pb.ARMS.split("{")[0]):
+        if pb.ARMS.split("{")[0] in prompt:
             return _png(_figure()), None
         if prompt == pp.BLINK:
             img = _figure(closed=True)
@@ -431,7 +432,9 @@ async def test_a_head_only_puppet_is_given_arms_from_its_own_face() -> None:
     )
     assert pb.is_body_rig(rig) and "pose-wave" in _ids(rig)
     arms = render.calls[0][1]
-    assert arms["prompt"] == pb.ARMS.format(style=pp.STYLE) + pp.DRESSED and arms["seed"] == 2
+    # A face the vision model can't read says nothing of who it is.
+    want = pb.ARMS.format(style=pp.STYLE) + pb.ARMS_CLOTHES + pp.DRESSED
+    assert arms["prompt"] == want and arms["seed"] == 2
     assert "beard" not in arms["prompt"] and "glasses" not in arms["prompt"]
     # It carries its look, so a change to it is painted in the same one.
     assert pp.look_of(rig) is pp.CLAY
@@ -452,7 +455,8 @@ async def test_a_comic_puppet_is_given_arms_in_comic_not_clay() -> None:
     ):
         render = _Render()
         out = await pb.add_arms(render, vision, rig, say=_quiet, cutout=_cutout, gestures=())
-        assert render.calls[0][1]["prompt"] == pb.ARMS.format(style=pp.COMIC_STYLE) + pp.DRESSED
+        want = pb.ARMS.format(style=pp.COMIC_STYLE) + pb.ARMS_CLOTHES + pp.DRESSED
+        assert render.calls[0][1]["prompt"] == want
         assert pp.look_of(out) is pp.COMIC
 
 
@@ -546,3 +550,45 @@ async def test_a_waist_up_painting_counts_its_pictures_through_repaints_and_drop
     # Figure, blink, every mouth, and each gesture with its in-between, before any is painted.
     assert bar[0] == (0, 2 + len(pp.CLAY.order) + 2 * len(GESTURES))
     assert bar[-1] == (len(inner.calls), len(inner.calls))
+
+
+def test_a_face_a_pixel_or_two_off_is_held_but_a_moved_or_changed_one_is_not() -> None:
+    body = _figure()
+    face = pb.Box(284, 90, 484, 350)
+    # A painted face's fine detail, which a slide of a pixel or two shows all over.
+    grain = Image.effect_noise((20, 26), 120).resize((200, 260), Image.Resampling.NEAREST)
+    body.paste(Image.merge("RGB", (grain, grain, grain)), (284, 90))
+
+    def slid(dx: int) -> Image.Image:
+        return body.transform(body.size, Image.Transform.AFFINE, (1, 0, -dx, 0, 1, -1))
+
+    # The image model's picture, resized back, sits a pixel or two off the source.
+    assert not pb.face_moved(body, slid(2), face)
+    assert pb.face_moved(body, slid(8), face)
+    changed = body.copy()
+    ImageDraw.Draw(changed).rectangle((340, 150, 430, 230), fill=(20, 200, 40))
+    assert pb.face_moved(body, changed, face)
+
+
+async def test_arms_are_painted_on_who_the_face_reads_as() -> None:
+    """Told only "this character", the 9B painted a comic woman as a man (box, 2027-01-01):
+    who the face is, read off the puppet's own face, leads the ask."""
+    from tests.unit.test_puppet_picture import _Vision
+
+    class Reads(_Vision):
+        async def complete(self, task: str, **kw: Any) -> Any:
+            if kw.get("user_text") == pp.WHO_ASK:
+                self.calls.append({"task": task, **kw})
+                return SimpleNamespace(text='{"who": "a young woman with long blond hair"}')
+            return await super().complete(task, **kw)
+
+    face = _figure().crop((234, 40, 534, 340)).resize((pp.SIDE, pp.SIDE))
+    eyes = (pp.Box(150, 150, 240, 215), pp.Box(272, 150, 362, 215))
+    head = pp.mark_look(
+        pp.build_rig(face, face, eyes, pp.Box(200, 300, 312, 380), {"ah": face}), pp.COMIC
+    )
+    render = _Render()
+    await pb.add_arms(render, cast(Any, Reads()), head, say=_quiet, cutout=_cutout, gestures=())
+    prompt = render.calls[0][1]["prompt"]
+    assert prompt.startswith("The character is a young woman with long blond hair. ")
+    assert prompt.endswith(pb.ARMS_CLOTHES + pp.DRESSED)
