@@ -677,6 +677,17 @@ test("no home and no bed: wool from sheep (shears or none), planks, then a bed a
   assert.equal(st.fails, 0);
   r.learn(s, { status: "failed", why: "no sheep the bot may shear within 16 blocks" }, st);
   assert.deepEqual(r.decide(lost({ shears: 1 }), st).args, { x: 101.5, z: 201.5 + r.SHEEP_LEG });
+  // Never a leg at night or as the run winds down.
+  const dark = state({ shear_wait: true });
+  assert.notEqual(r.decide(lost({ shears: 1 }, { time: NIGHT }), dark, true).verb, "go_to");
+  assert.notEqual(r.decide(lost({ shears: 1 }), dark, true).verb, "go_to");
+  // Sheep in sight it may not take: each try spent, so the day's look ends.
+  const pen = state();
+  const penned = { mobs: [{ type: "sheep", d: 5, hostile: false }] };
+  const t = r.decide(lost({ shears: 1 }, penned), pen);
+  assert.equal(t.seen, true);
+  r.learn(t, { status: "failed", why: "no sheep the bot may shear within 16 blocks" }, pen);
+  assert.equal(pen.shear_tries, 1);
   // The day's legs walked: the day's look is over.
   const far = state({ shear_wait: true, sheep_legs: r.SHEEP_LEGS });
   assert.notEqual(r.decide(lost({ shears: 1 }), far).verb, "go_to");

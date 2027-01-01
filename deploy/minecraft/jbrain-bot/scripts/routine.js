@@ -589,6 +589,8 @@ export const bedMakeStep = (obs, st, windingDown = false) => {
   // doesn't need shears, just kill the sheep").
   if (st.shear_tries >= SHEAR_TRIES) return null;
   if (st.shear_wait && !(obs.mobs ?? []).some((m) => m.type === "sheep")) {
+    // By day only, and never as the run winds down: no legs walked in the dark.
+    if (windingDown || phase(int(obs.time?.tick ?? 0) || 0) !== "day") return null;
     // No sheep in sight at all: out to look, a new way each time (trial 23's rerun waited
     // out eight tries by sheep it had already shorn, and stopped).
     st.shear_wait = false;
@@ -613,7 +615,10 @@ export const bedMakeStep = (obs, st, windingDown = false) => {
     st.shear_wait = false;
     st.shear_from = null;
   }
-  return step("shear", {}, tag);
+  // Sheep in sight it may not take (shorn, named, a player's) still spend a try when none
+  // is taken: only an empty view is left to the line's legs.
+  const seen = (obs.mobs ?? []).some((m) => m.type === "sheep");
+  return step("shear", {}, { ...tag, seen });
 };
 
 // Legs walked a day to look for trees past the collect's reach: trial 39 (2027-01-01, a
@@ -995,10 +1000,10 @@ export const learn = (s, answer, st) => {
     // stop yet. One that got some doesn't: a kill gives one wool, and trial 30
     // (2027-01-01) used its eight tries on two kills and six chases that timed out.
     // None in sight isn't a try either: the straight line's legs count those.
-    const none = outcome.startsWith("no sheep");
+    const none = outcome.startsWith("no sheep") && !s.seen;
     if (!none && (!(Number(answer.count) > 0) || ++st.shear_got > SHEAR_GOT_MAX)) st.shear_tries += 1;
     st.shear_why = outcome || status;
-    st.shear_wait = none;
+    st.shear_wait = outcome.startsWith("no sheep");
     st.fails = 0;
     return;
   }
