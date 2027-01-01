@@ -1417,6 +1417,10 @@ sleep in a bed at all.
     "stuck". A hop's last try now climbs out by digging soft stone by hand (`byHand`:
     stone, andesite, diorite, granite, tuff and the like), giving up the drop. Earlier
     tries still need the tool.
+    Trial 50 walked 1,000 blocks by sheep 40 blocks off, as the bot only saw mobs within
+    16 and only looked at each leg's end. Sheep are now seen within `SHEEP_SIGHT` (40,
+    the protected window's reach), the shear chases from there, and a leg out to sheep
+    ends as soon as one it may take is in sight.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the

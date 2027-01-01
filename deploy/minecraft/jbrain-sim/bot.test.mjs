@@ -2769,6 +2769,33 @@ test("shear walks to the nearest sheep it may shear, shears it and picks up its 
   assert.match(last().why, /no sheep the bot may shear/);
 });
 
+test("a leg out to sheep stops once one is in sight, and sheep are seen past the mob range", () => {
+  const bot = spawn();
+  bot.auto = true;
+  protectNone();
+  world.setDynamicProperty("jb:routine", JSON.stringify({ pending: { step: { verb: "go_to", args: { x: 96, z: 0 }, roam: true } } }));
+  send({ op: "go_to", id: "g", to: { x: 96, z: 0 } });
+  loops(3);
+  assert.equal(final("g"), undefined);
+  // Outside the window the points were sent for: not one the shear may take.
+  assert.ok(bot.location.x + 30 > R.WINDOW);
+  const sx = bot.location.x + 30;
+  sim.overworld.spawnMob("minecraft:sheep", { x: sx, y: 64, z: 0 });
+  loops(3);
+  assert.equal(final("g"), undefined);
+  send({ op: "protect", id: "pp", mode: "replace", center: [sx, 0, 0], points: [], done: true });
+  for (let i = 0; i < 10 && !final("g"); i++) loops(1);
+  assert.deepEqual([final("g").status, final("g").outcome], ["done", "sheep in sight"]);
+  // Seen past the mob range, in what it observes.
+  sim.overworld.spawnMob("minecraft:sheep", { x: bot.location.x - 30, y: 64, z: 0 });
+  send({ op: "observe", id: "o" });
+  assert.ok(final("o").obs.mobs.some((m) => m.type === "sheep" && m.d > R.MOB_RANGE), JSON.stringify(final("o").obs.mobs));
+  // Any other walk goes on past it.
+  send({ op: "go_to", id: "h", to: { x: 200, z: 0 } });
+  loops(6);
+  assert.equal(final("h"), undefined);
+});
+
 test("shear with no shears kills the sheep and picks up the wool it drops", () => {
   const bot = spawn();
   bot.auto = true;

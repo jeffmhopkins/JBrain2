@@ -123,6 +123,12 @@ const nearby = (b) => {
     if (["minecraft:item", "minecraft:xp_orb", "minecraft:player"].includes(e.typeId) || e.id === b.id) continue;
     mobs.push({ typeId: e.typeId, d: R.dist(pos, e.location), nameTag: e.nameTag });
   }
+  // Sheep are seen further off: the bed waits on them, and trial 50 walked its legs past
+  // sheep 40 blocks away without a look.
+  for (const e of b.dimension.getEntities({ type: "minecraft:sheep", location: pos, maxDistance: R.SHEEP_SIGHT })) {
+    const d = R.dist(pos, e.location);
+    if (d > R.MOB_RANGE) mobs.push({ typeId: e.typeId, d, nameTag: e.nameTag });
+  }
   const players = world
     .getAllPlayers()
     .filter((p) => p.id !== b.id && p.dimension?.id === b.dimension.id)
@@ -1344,6 +1350,24 @@ const throughGate = (b, to, last) => {
   };
 };
 
+/** Whether a sheep stands clear of every protected point, inside the window they were sent
+ * for. The points as they are now: a new set may land while the bot walks. */
+const sheepFree = (b, e) => {
+  const l = { x: Math.floor(e.location.x), y: Math.floor(e.location.y), z: Math.floor(e.location.z), dim: b.dimension.id };
+  return protect.loaded && R.inWindow(protect.center, l) && !R.isProtected(l, protectedPoints(b));
+};
+
+/** A sheep the shear would take, within SHEEP_SIGHT: a penned one would end every leg. */
+const sheepInSight = (b) => {
+  try {
+    return b.dimension
+      .getEntities({ type: "minecraft:sheep", location: b.location, maxDistance: R.SHEEP_SIGHT })
+      .some((e) => alive(e) && !R.shearRefusal(sheepFacts(e)) && sheepFree(b, e));
+  } catch {
+    return false;
+  }
+};
+
 const goToTask = (q, b, tick) => {
   // Across its own wall: by the gate. Shut, it walks from outside to the gate's outer spot
   // and no further, for the routine to open it from there (a flee after dark left the bot
@@ -1363,11 +1387,19 @@ const goToTask = (q, b, tick) => {
   const leg = (to) => walker(to, (pos) => Math.hypot(pos.x - to.x, pos.z - to.z) < (to.y === undefined ? R.ARRIVE_BLOCKS : 0.7), R.HOP_TRIES, R.DETOUR_TURNS, true, false);
   const far = Math.hypot(target.x - b.location.x, target.z - b.location.z) >= R.STRAIGHT_FROM;
   const steps = [...legs.map(leg), walker(target, (pos) => R.dist(pos, target) <= R.ARRIVE_BLOCKS, R.HOP_TRIES, R.DETOUR_TURNS, true, fresh && !shutOut, far)];
+  // A leg of the routine's line out to sheep ends where sheep come in sight, not at its end.
+  const p = loadRoutine().pending?.step;
+  const looking = Boolean(p?.roam && p.verb === "go_to" && Math.abs(p.args.x - q.to.x) < 1 && Math.abs(p.args.z - q.to.z) < 1);
   let n = 0;
+  let glance = tick;
   return {
     kind: "go_to",
     step(b, tick) {
       if (tick >= deadline) return ["failed", { outcome: "timeout", at: at(b) }];
+      if (looking && tick - glance >= R.SIGHT_TICKS) {
+        glance = tick;
+        if (sheepInSight(b)) return ["done", { outcome: "sheep in sight", at: at(b) }];
+      }
       const r = steps[n](b, tick);
       const corner = n < legs.length && legs[n].y === undefined;
       if ((r === "arrived" || (r === "stuck" && corner)) && n < steps.length - 1) {
@@ -2238,19 +2270,15 @@ const shearTask = (b, tick) => {
   if (!protect.loaded) return { refuse: "protected points aren't loaded yet" };
   let found = [];
   try {
-    found = b.dimension.getEntities({ type: "minecraft:sheep", location: b.location, maxDistance: R.SHEAR_RANGE });
+    found = b.dimension.getEntities({ type: "minecraft:sheep", location: b.location, maxDistance: R.SHEEP_SIGHT });
   } catch {
     found = [];
   }
-  const free = (e) => {
-    const l = { x: Math.floor(e.location.x), y: Math.floor(e.location.y), z: Math.floor(e.location.z), dim: b.dimension.id };
-    // The points as they are now: a new set may land while the bot walks.
-    return protect.loaded && R.inWindow(protect.center, l) && !R.isProtected(l, protectedPoints(b));
-  };
+  const free = (e) => sheepFree(b, e);
   const [sheep] = found
     .filter((e) => alive(e) && !R.shearRefusal(sheepFacts(e)) && free(e))
     .sort((a, c) => R.dist(b.location, a.location) - R.dist(b.location, c.location));
-  if (!sheep) return { fail: `no sheep the bot may shear within ${R.SHEAR_RANGE} blocks` };
+  if (!sheep) return { fail: `no sheep the bot may shear within ${R.SHEEP_SIGHT} blocks` };
   const before = woolHeld(b);
   const s = { nav: -Infinity, shornAt: undefined, spot: undefined, lying: undefined, hit: -Infinity, hits: 0, last: undefined };
   const sheared = () => ["done", { outcome: kill ? "killed" : "sheared", count: Math.max(0, woolHeld(b) - before) }];
