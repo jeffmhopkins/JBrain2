@@ -1817,26 +1817,47 @@ const tally = (into, id, n) => {
   into[k] = (into[k] ?? 0) + n;
 };
 
-/** Everything it can of the slots into its chest. Moved and left by id. */
+const chestCobble = (items) => items.filter((it) => it.typeId === "minecraft:cobblestone").reduce((n, it) => n + it.amount, 0);
+
+/** Everything it can of the slots into its chest. Moved, left and thrown away by id. */
 const deposit = (q, b) => {
   const chest = ownChest(b);
   if (chest.fail) return ["failed", { why: chest.fail }];
   const inv = inventory(b);
   const moved = {};
   const left = {};
-  for (const slot of R.depositSlots(slots(b), q.items)) {
+  const thrown = {};
+  const box = chest.box;
+  const held = () => [...Array(box.size).keys()].map((slot) => ({ slot, it: box.getItem(slot) })).filter((e) => e.it).map((e) => ({ slot: e.slot, typeId: e.it.typeId, amount: e.it.amount }));
+  // Rubble last: what's worth more goes in first, into the room the chest's rubble makes.
+  const order = R.depositSlots(slots(b), q.items).sort((a, c) => Number(R.isRubble(inv.getItem(a)?.typeId)) - Number(R.isRubble(inv.getItem(c)?.typeId)));
+  for (const slot of order) {
     const it = inv.getItem(slot);
     if (!it) continue;
-    const rest = chest.box.addItem(it);
-    inv.setItem(slot, rest);
+    let rest = box.addItem(it);
+    // Full: rubble in the pack goes; anything else takes the place of the chest's rubble,
+    // as cobblestone does while the chest is short of its RUBBLE_KEEP.
+    const worth = (r) => !R.isRubble(r.typeId) || (r.typeId === "minecraft:cobblestone" && chestCobble(held()) < R.RUBBLE_KEEP);
+    while (rest && worth(rest)) {
+      const out = R.rubbleSlot(held());
+      if (out < 0) break;
+      const gone = box.getItem(out);
+      tally(thrown, gone.typeId, gone.amount);
+      box.setItem(out, undefined);
+      rest = box.addItem(rest);
+    }
+    const kept = rest && worth(rest) ? rest : undefined;
+    if (rest && !kept) tally(thrown, rest.typeId, rest.amount);
+    inv.setItem(slot, kept);
     tally(moved, it.typeId, it.amount - (rest?.amount ?? 0));
-    if (rest) tally(left, rest.typeId, rest.amount);
+    if (kept) tally(left, kept.typeId, kept.amount);
   }
   for (const k of Object.keys(moved)) if (!moved[k]) delete moved[k];
-  if (!Object.keys(moved).length) {
+  const extra = { ...(Object.keys(left).length ? { left } : {}), ...(Object.keys(thrown).length ? { thrown } : {}) };
+  if (!Object.keys(moved).length && !Object.keys(thrown).length) {
     return ["failed", { why: Object.keys(left).length ? "the chest is full" : "nothing to put away", at: chest.loc }];
   }
-  return ["done", { moved, ...(Object.keys(left).length ? { left } : {}), at: chest.loc }];
+  return ["done", { moved, ...extra, at: chest.loc }];
 };
 
 /** Up to `count` of an item from its chest. */

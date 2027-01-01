@@ -2395,7 +2395,8 @@ test("deposit puts all but the kit in its own chest, and withdraw takes some bac
   send({ op: "deposit", id: "d", items: "all_but_kit" });
   assert.deepEqual(strip(last()), { ev: "bot", id: "d", status: "done", moved: { cobblestone: 40, raw_iron: 5 }, at });
   assert.deepEqual([last().obs.inv.stone_pickaxe, last().obs.inv.bread, last().obs.inv.cobblestone], [1, 3, undefined]);
-  assert.equal(chest.getItem(0).typeId, "minecraft:cobblestone");
+  // What's worth more goes in first, rubble after.
+  assert.deepEqual([chest.getItem(0).typeId, chest.getItem(1).typeId], ["minecraft:raw_iron", "minecraft:cobblestone"]);
   send({ op: "deposit", id: "d2", items: ["cobblestone"] });
   assert.equal(last().why, "nothing to put away");
   send({ op: "withdraw", id: "w", item: "raw_iron", count: 2 });
@@ -2411,10 +2412,24 @@ test("deposit puts all but the kit in its own chest, and withdraw takes some bac
   assert.equal(last().status, "done");
   const back = [...Array(bot.inventory.size).keys()].map((i) => bot.inventory.getItem(i)).find((it) => it?.typeId === "minecraft:iron_pickaxe");
   assert.deepEqual(back.enchants, ["efficiency"]);
-  // A full chest keeps the rest in the bot's inventory and says so.
-  for (let i = 0; i < chest.size; i++) chest.setItem(i, new ItemStack("minecraft:dirt", 64));
+  // A chest full of rubble: the smallest stack of it is thrown out for what's worth more,
+  // and 128 cobblestone are always kept (trial 28, 2027-01-01).
+  for (let i = 0; i < chest.size; i++) chest.setItem(i, new ItemStack(i < 3 ? "minecraft:cobblestone" : "minecraft:dirt", 64));
+  chest.setItem(4, new ItemStack("minecraft:dirt", 10));
   send({ op: "deposit", id: "d3", items: ["raw_iron"] });
+  assert.deepEqual([last().status, last().moved, last().thrown], ["done", { raw_iron: 2 }, { dirt: 10 }]);
+  assert.equal(chest.getItem(4).typeId, "minecraft:raw_iron");
+  // Rubble in the pack, with no room: thrown away, not carried.
+  bot.inventory.addItem(new ItemStack("minecraft:granite", 20));
+  send({ op: "deposit", id: "d4", items: ["granite"] });
+  assert.deepEqual([last().status, last().moved, last().thrown], ["done", {}, { granite: 20 }]);
+  assert.equal(last().obs.inv.granite, undefined);
+  // Nothing but its keep of cobblestone and things worth more: the rest stays with the bot.
+  for (let i = 0; i < chest.size; i++) chest.setItem(i, new ItemStack(i < 2 ? "minecraft:cobblestone" : "minecraft:diamond", 64));
+  bot.inventory.addItem(new ItemStack("minecraft:raw_gold", 3));
+  send({ op: "deposit", id: "d5", items: ["raw_gold"] });
   assert.deepEqual([last().status, last().why], ["failed", "the chest is full"]);
+  assert.equal(last().obs.inv.raw_gold, 3);
 });
 
 test("sleep lies down in its own bed at night, and the night passes", () => {

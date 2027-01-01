@@ -1597,6 +1597,23 @@ export const kitSlots = (items) => {
   return keep;
 };
 
+// What a mine digs up by the hundred: thrown away once the chest is full, never anything
+// else, and never the last RUBBLE_KEEP of cobblestone, which walls, furnaces and pickaxes
+// take. Trial 28 (2027-01-01) stopped at once with its one chest full of it.
+export const RUBBLE = new Set(["cobblestone", "cobbled_deepslate", "dirt", "coarse_dirt", "stone", "deepslate", "tuff", "granite", "diorite", "andesite", "gravel", "netherrack", "calcite"]);
+export const RUBBLE_KEEP = 128;
+export const isRubble = (id) => RUBBLE.has(bare(id ?? ""));
+
+/** The chest slot to throw out for room, or -1: rubble, the smallest stack first, keeping
+ * RUBBLE_KEEP of cobblestone. `items` is the chest's [{slot, typeId, amount}]. */
+export const rubbleSlot = (items) => {
+  const cobble = items.filter((it) => bare(it.typeId) === "cobblestone").reduce((n, it) => n + it.amount, 0);
+  const out = items
+    .filter((it) => isRubble(it.typeId) && (bare(it.typeId) !== "cobblestone" || cobble - it.amount >= RUBBLE_KEEP))
+    .sort((a, b) => a.amount - b.amount)[0];
+  return out ? out.slot : -1;
+};
+
 /** The slots a deposit moves: every slot of the listed ids, or all but the kit. */
 export const depositSlots = (items, what) => {
   if (what === "all_but_kit") {
