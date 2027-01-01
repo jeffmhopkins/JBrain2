@@ -109,7 +109,7 @@ test("without a pickaxe it takes one from its chest or makes one", () => {
     r.learn(s, { status: "failed", why: `no ${kind} in its chest` }, st);
   }
   // Then what one is made of, put away at dusk with the rest (trial 27).
-  for (const kind of ["stick", "cobblestone"]) {
+  for (const kind of ["stick", "cobblestone", "cobbled_deepslate"]) {
     const s = r.decide(bare, st);
     assert.deepEqual([s.verb, s.args], ["withdraw", { item: kind, count: 3 }]);
     r.learn(s, { status: "failed", why: `no ${kind} in its chest` }, st);
@@ -140,7 +140,7 @@ test("without a pickaxe it takes one from its chest or makes one", () => {
   // A wood craft doesn't send it back to the chest for pickaxes it hasn't.
   const planked = r.decide(obs({ inv: { cobblestone: 3, oak_log: 1 } }), st);
   r.learn(planked, { status: "done" }, st);
-  assert.equal(st.withdrawn.length, r.PICKAXES.length + 2);
+  assert.equal(st.withdrawn.length, r.PICKAXES.length + 3);
   for (const w of r.WOODS) {
     const s = r.decide(woodless, st);
     assert.deepEqual([s.verb, s.args], ["collect", { block: `${w}_log`, count: 2 }]);
