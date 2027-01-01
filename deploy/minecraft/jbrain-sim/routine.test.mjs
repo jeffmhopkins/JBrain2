@@ -108,12 +108,20 @@ test("without a pickaxe it takes one from its chest or makes one", () => {
     assert.deepEqual([s.verb, s.args], ["withdraw", { item: kind, count: 1 }]);
     r.learn(s, { status: "failed", why: `no ${kind} in its chest` }, st);
   }
+  // Then what one is made of, put away at dusk with the rest (trial 27).
+  for (const kind of ["stick", "cobblestone", "cobbled_deepslate"]) {
+    const s = r.decide(bare, st);
+    assert.deepEqual([s.verb, s.args], ["withdraw", { item: kind, count: 3 }]);
+    r.learn(s, { status: "failed", why: `no ${kind} in its chest` }, st);
+  }
   assert.equal(st.fails, 0);
   // Nothing at all to make one from: a tree by home first, for a wooden one.
   assert.deepEqual(r.decide(bare, st).args, { block: "oak_log", count: 2 });
   const tabled = { ...HOME, table: HOME.bed };
   st.armor_done = true;
   assert.deepEqual(r.decide(obs({ home: tabled, inv: { cobblestone: 3, stick: 2 } }), st).args, { item: "stone_pickaxe", count: 1 });
+  // Ingots from the chest: iron, which iron ore wants.
+  assert.deepEqual(r.decide(obs({ home: tabled, inv: { cobblestone: 3, stick: 2, iron_ingot: 3 } }), st).args, { item: "iron_pickaxe", count: 1 });
   // No table at home: one made from planks and set down, once a day.
   assert.deepEqual(r.decide(obs({ inv: { cobblestone: 3, stick: 2, oak_planks: 4 } }), st).args, { item: "crafting_table", count: 1 });
   const put = r.decide(obs({ inv: { cobblestone: 3, stick: 2, crafting_table: 1 } }), st);
@@ -132,7 +140,7 @@ test("without a pickaxe it takes one from its chest or makes one", () => {
   // A wood craft doesn't send it back to the chest for pickaxes it hasn't.
   const planked = r.decide(obs({ inv: { cobblestone: 3, oak_log: 1 } }), st);
   r.learn(planked, { status: "done" }, st);
-  assert.equal(st.withdrawn.length, r.PICKAXES.length);
+  assert.equal(st.withdrawn.length, r.PICKAXES.length + 3);
   for (const w of r.WOODS) {
     const s = r.decide(woodless, st);
     assert.deepEqual([s.verb, s.args], ["collect", { block: `${w}_log`, count: 2 }]);

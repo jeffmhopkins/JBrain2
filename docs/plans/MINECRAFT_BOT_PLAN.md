@@ -1293,6 +1293,11 @@ sleep in a bed at all.
     skeleton killed it 45 down; it couldn't climb back to its things, and with no
     cobblestone left it stopped. With none, it now makes a wooden pickaxe from a tree by
     home, which mines the stone for the next.
+  - Twenty-seventh trial (2027-01-01): at dusk it put its sticks and 362 cobblestone in
+    the chest with the rest, found no pickaxe there next morning, found no tree it could
+    reach, and stopped with nothing to make one with. With no pickaxe in the chest it now
+    takes sticks and cobblestone out of it too, and three iron ingots at hand make an
+    iron pickaxe ahead of stone.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the
