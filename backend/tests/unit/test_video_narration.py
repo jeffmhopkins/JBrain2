@@ -418,3 +418,15 @@ async def test_tags_are_timed_by_the_speech_services_own_words() -> None:
     finally:
         mp.undo()
     assert clips[0].gestures == [{"start": 0.55, "gesture": "wave"}]
+
+
+async def test_a_gesture_timing_bug_never_costs_the_line(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fetch(params: dict[str, str]) -> bytes:
+        return kokoro_wav(0.5)
+
+    def broken(*_a: object) -> list[dict[str, object]]:
+        raise RuntimeError("bug")
+
+    monkeypatch.setattr(nar.gesture_tags, "timed", broken)
+    clips = await nar.synthesize(["Hi [wave] you"], voice=None, fetch=fetch)
+    assert clips[0].text == "Hi you" and clips[0].gestures is None

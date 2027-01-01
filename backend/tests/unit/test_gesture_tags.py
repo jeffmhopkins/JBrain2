@@ -12,6 +12,7 @@ def test_tags_come_out_of_the_line_with_the_word_they_land_on() -> None:
     assert line.marks == ((0, "wave"), (2, "point"), (5, "shrug"))
     assert gt.split("Hi [ explain ] you").marks == ((1, "explain"),)
     assert gt.split("Hello[wave]there") == gt.Scripted("Hello there", ((1, "wave"),))
+    assert gt.split("Hello[wave].") == gt.Scripted("Hello.", ((0, "wave"),))
     assert gt.split("[wave]") == gt.Scripted("", ((0, "wave"),))
 
 

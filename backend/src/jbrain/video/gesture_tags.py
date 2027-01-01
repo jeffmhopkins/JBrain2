@@ -43,8 +43,10 @@ def split(line: str) -> Scripted:
         name = m.group(1).lower()
         if name not in NAMES:
             continue
-        # A space where the tag was, so "Hello[wave]there" is still two words.
-        out.append(line[at : m.start()] + " ")
+        # A space where the tag was, so "Hello[wave]there" is still two words, but none
+        # before punctuation, which belongs to the word ahead of it.
+        after = line[m.end() : m.end() + 1]
+        out.append(line[at : m.start()] + ("" if after in ".,!?;:" else " "))
         at = m.end()
         marks.append((len("".join(out).split()), name))
     out.append(line[at:])

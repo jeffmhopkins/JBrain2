@@ -195,7 +195,11 @@ async def _gestures_of(
             heard = await words(wav)
         except Exception as exc:  # noqa: BLE001 - never worth a lost narration
             log.info("narration.words_failed", error=type(exc).__name__)
-    return gesture_tags.timed(scripted, duration_s, heard)
+    try:
+        return gesture_tags.timed(scripted, duration_s, heard)
+    except Exception as exc:  # noqa: BLE001 - a line is worth more than its arms
+        log.warning("narration.gestures_failed", error=type(exc).__name__)
+        return None
 
 
 async def _mouth_of(mouth: MouthFetch, wav: bytes, text: str) -> list[dict[str, Any]] | None:
