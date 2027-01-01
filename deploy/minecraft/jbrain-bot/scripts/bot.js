@@ -1270,6 +1270,8 @@ const throughGate = (b, to, last) => {
       n += 1;
       return null;
     }
+    // Its gate itself no way through (blocked, a mob in it): every log past it is the same.
+    if (n < legs.length && r === "stuck") return "gate";
     return r;
   };
 };
@@ -1413,6 +1415,7 @@ const collectTask = (q, b, tick) => {
     find,
     walk(b, tick) {
       const r = s.walk(b, tick);
+      if (r === "gate") return result(b, "its gate is blocked");
       if (r === "stuck") {
         skip.add(`${s.target.x},${s.target.y},${s.target.z}`);
         s.phase = "find";
