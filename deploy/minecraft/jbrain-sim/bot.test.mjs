@@ -1827,13 +1827,16 @@ test("plan finds a homeless bot with a bed open ground, under no canopy", () => 
 test("plan answers the routine's next step, learned from the pack's own answers", () => {
   const bot = spawn();
   send({ op: "plan", id: "p0", fresh: true });
-  assert.deepEqual(final("p0").step, { verb: "stop", args: {}, why: "the bot has no home: give it a bed, or place it one" });
+  // No home and no bed: out for a sheep's wool.
+  assert.deepEqual(final("p0").step, { verb: "shear", args: {}, why: "" });
+  send({ op: "shear", id: "s0" });
   sim.die(bot);
   send({ op: "plan", id: "p1", fresh: true });
   assert.equal(final("p1").step.verb, "respawn");
   send({ op: "respawn", id: "rs" });
   send({ op: "plan", id: "p2" });
   assert.equal(final("p2").tally.deaths, 1);
+  send({ op: "shear", id: "s2" });
   // A step the pack never answered is learned as failed, with the backend's why.
   sim.die(bot);
   send({ op: "plan", id: "p3" });
@@ -1857,6 +1860,7 @@ test("plan answers the routine's next step, learned from the pack's own answers"
   world.setDynamicProperty("jb:bot:placed", undefined);
   sim.overworld.setBlockAt({ x: 0, y: 63, z: 0 }, "minecraft:air");
   send({ op: "plan", id: "p5b", fresh: true });
+  send({ op: "shear", id: "s5" });
   // A plan whose answer was lost: asked again, the same step, nothing learned.
   sim.die(bot);
   send({ op: "plan", id: "p8" });
@@ -2549,8 +2553,6 @@ test("a straw bed it places is slept in, and moves neither its home nor its resp
 test("shear walks to the nearest sheep it may shear, shears it and picks up its wool", () => {
   const bot = spawn();
   bot.auto = true;
-  send({ op: "shear", id: "n" });
-  assert.equal(last().why, "needs shears");
   bot.inventory.setItem(3, new ItemStack("minecraft:shears", 1));
   send({ op: "shear", id: "np" });
   assert.match(last().why, /protected points aren't loaded/);
@@ -2574,6 +2576,29 @@ test("shear walks to the nearest sheep it may shear, shears it and picks up its 
   // Sheared already: none left to shear.
   send({ op: "shear", id: "again" });
   assert.match(last().why, /no sheep the bot may shear/);
+});
+
+test("shear with no shears kills the sheep and picks up the wool it drops", () => {
+  const bot = spawn();
+  bot.auto = true;
+  bot.inventory.setItem(2, new ItemStack("minecraft:stone_sword", 1));
+  protectNone();
+  const lamb = sim.overworld.spawnMob("minecraft:sheep", { x: 2, y: 64, z: 0 }, { baby: true });
+  const sheep = sim.overworld.spawnMob("minecraft:sheep", { x: 6, y: 64, z: 0 }, { color: "white" });
+  sim.overworld.dropItem(new ItemStack("minecraft:blue_wool", 5), { x: 8.5, y: 64, z: 1 });
+  // As the game: a sheep with its wool drops one on death.
+  const hit = bot.attackEntity.bind(bot);
+  bot.attackEntity = (e) => {
+    const r = hit(e);
+    if (e.record.dead) sim.overworld.dropItem(new ItemStack("minecraft:white_wool", 1), { ...e.record.loc });
+    return r;
+  };
+  send({ op: "shear", id: "k" });
+  for (let i = 0; i < 80 && !final("k"); i++) loops(1);
+  assert.deepEqual([final("k").status, final("k").outcome, final("k").count], ["done", "killed", 1], JSON.stringify(final("k")));
+  assert.ok(sheep.dead && !lamb.dead);
+  assert.equal(final("k").obs.inv.white_wool, 1);
+  assert.equal(final("k").obs.inv.blue_wool, undefined);
 });
 
 test("shear leaves a sheep by a protected point, and fails when the game won't shear", () => {

@@ -2194,12 +2194,12 @@ const itemsNear = (b, spot, reach) => {
   }
 };
 
-/** Shears the nearest sheep the bot may (§B2b): never one near a protected point (a
- * player's pen by their bed or place), walks to it, uses shears on it, then walks over the
- * wool that fell from it, never what already lay there. It never hits it. */
+/** Wool from the nearest sheep the bot may (§B2b): never one near a protected point (a
+ * player's pen by their bed or place). It walks to it and shears it, or with no shears
+ * kills it (the owner, 2027-01-01: "it doesn't need shears, just kill the sheep"), then
+ * walks over the wool that fell from it, never what already lay there. */
 const shearTask = (b, tick) => {
-  const shears = slots(b).find((it) => it.typeId === "minecraft:shears");
-  if (!shears) return { fail: "needs shears" };
+  const kill = !slots(b).some((it) => it.typeId === "minecraft:shears");
   if (!protect.loaded) return { refuse: "protected points aren't loaded yet" };
   let found = [];
   try {
@@ -2217,8 +2217,8 @@ const shearTask = (b, tick) => {
     .sort((a, c) => R.dist(b.location, a.location) - R.dist(b.location, c.location));
   if (!sheep) return { fail: `no sheep the bot may shear within ${R.SHEAR_RANGE} blocks` };
   const before = woolHeld(b);
-  const s = { nav: -Infinity, shornAt: undefined, spot: undefined, lying: new Set() };
-  const sheared = () => ["done", { outcome: "sheared", count: Math.max(0, woolHeld(b) - before) }];
+  const s = { nav: -Infinity, shornAt: undefined, spot: undefined, lying: undefined, hit: -Infinity, hits: 0, last: undefined };
+  const sheared = () => ["done", { outcome: kill ? "killed" : "sheared", count: Math.max(0, woolHeld(b) - before) }];
   return {
     kind: "shear",
     step(b, now) {
@@ -2236,6 +2236,12 @@ const shearTask = (b, tick) => {
         return null;
       }
       if (now - tick >= R.SHEAR_TICKS) return ["failed", { outcome: "timeout", at: at(b) }];
+      if (kill && s.hits > 0 && (!sheep.isValid || !alive(sheep))) {
+        // Dead where it was last hit: its wool lies there.
+        s.shornAt = now;
+        s.spot = s.last;
+        return null;
+      }
       if (!sheep.isValid || !alive(sheep)) return ["failed", { outcome: "the sheep went away" }];
       const why = R.shearRefusal(sheepFacts(sheep));
       if (why) return ["failed", { outcome: why }];
@@ -2249,12 +2255,24 @@ const shearTask = (b, tick) => {
         return null;
       }
       b.stopMoving();
+      // What lay about before it: never taken for the sheep's own wool.
+      s.lying ??= new Set(itemsNear(b, sheep.location, R.SHEAR_RANGE).map(([e]) => e.id));
+      if (kill) {
+        if (now - s.hit >= R.ATTACK_GAP_TICKS) {
+          const melee = R.bestMelee(slots(b));
+          if (melee) toHotbar(b, melee.slot);
+          b.lookAtEntity(sheep);
+          if (b.attackEntity(sheep)) s.hits += 1;
+          s.hit = now;
+          s.last = { ...sheep.location };
+        }
+        return null;
+      }
       const slot = slots(b).find((it) => it.typeId === "minecraft:shears");
       if (!slot) return ["failed", { outcome: "its shears are gone" }];
       toHotbar(b, slot.slot);
       b.lookAtEntity(sheep);
       const spot = sheep.location;
-      s.lying = new Set(itemsNear(b, spot, R.SHEAR_DROP_REACH).map(([e]) => e.id));
       // The game's own answer: true is this shear, never one a player made meanwhile.
       if (!b.interactWithEntity(sheep)) return ["failed", { outcome: "the game didn't shear it" }];
       s.shornAt = now;

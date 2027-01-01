@@ -899,7 +899,8 @@ sleep in a bed at all.
   - `sleep` uses a bed the bot placed. It is refused while a hostile mob is within 8 blocks.
     It reports whether the night was skipped: that happens only if `playersSleepingPercentage`
     counts the bot alone, which the box checks on the test world.
-  - `shear {mob}` shears a sheep (never a tamed or named one) for wool. It never attacks.
+  - `shear {mob}` shears a sheep (never a tamed or named one) for wool, or with no shears
+    kills it for the wool it drops (2027-01-01).
   - `craft`'s recipe table gains the bed (3 wool + 3 planks), shears (2 iron ingots) and the
     iron pickaxe, sword and axe.
 - **Home**
@@ -953,7 +954,7 @@ sleep in a bed at all.
     came from the dark outside the wall (trials 17 to 22, 2026-12-31; owner, the same day:
     "Time for torches too?").
   - **A bed made when its home is lost:** with no home and no bed, the routine makes one:
-    shears from two iron ingots, wool shorn from sheep (eight tries a run, a minute's wait for wool to grow back when the sheep in sight are shorn, a walk 32 out a new way each time when none is in sight), planks from a
+    wool from sheep, shorn or, with no shears, killed (eight tries a run, a minute's wait for wool to grow back when the sheep in sight are shorn, a walk 32 out a new way each time when none is in sight), planks from a
     log (cut from the trees near if it has none), then a bed at a crafting table in sight, which it then settles with as before.
     Creepers blew up its bed in trials 17 to 22 (2026-12-31), and each run stopped there.
     A death while homeless is picked up after by day first, as with a home: trial 23 was
@@ -1047,7 +1048,8 @@ sleep in a bed at all.
   - `shear` takes no arguments: the nearest grown, unsheared sheep within 16 blocks that
     no one named or tamed, and never one within 8 blocks of a protected point (a sheep
     in a pen by a player's bed or saved place is theirs), so the route sends the points
-    first, as for `collect`. It walks to it and uses shears on it (never a hit). Only the
+    first, as for `collect`. It walks to it and uses shears on it, or with none kills it
+    (since 2027-01-01) and takes the wool where it died. Only the
     game answering yes counts as its shear. It then walks over the wool that fell, for
     up to 3 s, never wool that already lay there, and answers `count`, the wool gained.
     A sheep that wanders near a protected point while the bot walks after it is left.
@@ -1308,10 +1310,11 @@ sleep in a bed at all.
   - Twenty-ninth trial (same night, after an update): its bed, chest and table were gone,
     blown away while it stood idle by them, and it stopped with no home and no bed. It had
     3 raw iron and 360 cobblestone. With no home and no bed it now digs in at night
-    (`hole_up`) instead of working in the dark. By day it makes the shears' two ingots
-    itself: it cuts a tree for planks, then makes a table and a furnace and sets them down
-    where it stands. It smelts with planks as fuel, then shears, and makes the bed at a
-    table it sets down if none is near. A station that won't go down ends that for the run.
+    (`hole_up`) instead of working in the dark. By day it gets wool with no shears at
+    all (Jeff, 2027-01-01: "it doesn't need shears, just kill the sheep"): `shear` without
+    shears kills the nearest grown, unsheared, unnamed sheep it may (never one by a
+    protected point) and picks up the wool it drops. It makes the bed at a table it sets
+    down if none is near. A table that won't go down ends that for the run.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the
