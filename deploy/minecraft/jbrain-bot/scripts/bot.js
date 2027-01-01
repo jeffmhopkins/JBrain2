@@ -2290,7 +2290,11 @@ const shearTask = (b, tick) => {
         const wool = itemsNear(b, s.spot, R.SHEAR_DROP_REACH)
           .filter(([e, id]) => R.isWool(id) && !s.lying.has(e.id))
           .sort((a, c) => R.dist(b.location, a[0].location) - R.dist(b.location, c[0].location));
-        if (!wool.length || now - s.shornAt >= R.SHEAR_PICKUP_TICKS) return sheared();
+        // A killed sheep drops its wool only once its death has played out, a second on (trial
+        // 50 on the box: a kill looked at once, found none and walked off with nothing).
+        const settled = !kill || now - s.shornAt >= R.DEATH_DROP_TICKS;
+        if ((!wool.length && settled) || now - s.shornAt >= R.SHEAR_PICKUP_TICKS + (kill ? R.DEATH_DROP_TICKS : 0)) return sheared();
+        if (!wool.length) return null;
         if (now - s.nav >= R.RENAV_TICKS) {
           const l = wool[0][0].location;
           b.navigateToLocation({ x: l.x, y: l.y, z: l.z });
@@ -2306,6 +2310,8 @@ const shearTask = (b, tick) => {
         return null;
       }
       if (!sheep.isValid || !alive(sheep)) return ["failed", { outcome: "the sheep went away" }];
+      // Where it is now: a hit knocks it back, and it dies where the last one sent it.
+      if (kill && s.hits > 0) s.last = { ...sheep.location };
       const why = R.shearRefusal(sheepFacts(sheep));
       if (why) return ["failed", { outcome: why }];
       // A sheep can wander into a pen while the bot walks after it.
