@@ -556,6 +556,8 @@ export const SHEAR_WAIT = 1200;
 // The straight line's legs: one walk's length, and how many a day.
 export const SHEEP_LEG = 96;
 export const SHEEP_LEGS = 16;
+// Sheep a day that may run off the points' area without spending a try.
+export const RAN_PAST_FREE = 3;
 // East, then a quarter round each time the way is shut: south, west, north.
 const HEADINGS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 
@@ -753,6 +755,7 @@ export const decide = (obs, st, windingDown = false) => {
         st.shear_got = 0;
         st.wood_roams = 0;
         st.sheep_legs = 0;
+        st.ran_past = 0;
       }
     } else st.sheep_night = true;
     const hasBed = Object.keys(obs.inv ?? {}).some((id) => isHomeBedId(id));
@@ -1011,9 +1014,11 @@ export const learn = (s, answer, st) => {
     // stop yet. One that got some doesn't: a kill gives one wool, and trial 30
     // (2027-01-01) used its eight tries on two kills and six chases that timed out.
     // None in sight isn't a try either: the straight line's legs count those.
-    // Nor one that ran off the area its points were sent for: sent again, the points come
-    // centered where the bot is now.
-    const none = (outcome.startsWith("no sheep") && !s.seen) || outcome.startsWith("the sheep ran past");
+    // Nor one that ran off the area its points were sent for, a few a day: sent again, the
+    // points come centered where the bot is now. Past that it counts, so a sheep drifting
+    // back and forth over the edge out of reach can't hold the bot all day.
+    const ranPast = outcome.startsWith("the sheep ran past") && (st.ran_past = (st.ran_past ?? 0) + 1) <= RAN_PAST_FREE;
+    const none = (outcome.startsWith("no sheep") && !s.seen) || ranPast;
     if (!none && (!(Number(answer.count) > 0) || ++st.shear_got > SHEAR_GOT_MAX)) st.shear_tries += 1;
     st.shear_why = outcome || status;
     st.shear_wait = outcome.startsWith("no sheep");

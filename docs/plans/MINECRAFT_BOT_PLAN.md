@@ -1441,7 +1441,8 @@ sleep in a bed at all.
     Trial 53 lost two shear tries to sheep 35 to 40 blocks off that ran past the edge
     of the area the protected points were sent for when hit. That now fails as "the
     sheep ran past the protected points' area", which spends no try, and the shear is
-    sent again with points centered on the bot.
+    sent again with points centered on the bot. Three a day spend no try; after that
+    each counts, so a sheep drifting back and forth over the edge can't hold the bot.
     On day 2 it had its three wool but stopped "stuck" on the leaves 5 blocks over its
     own crafting table: a hop to its own column is no move, and only a failed step
     sideways dug down. Standing over its goal, it now digs down through the canopy first.
