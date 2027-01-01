@@ -1236,3 +1236,42 @@ def test_the_photo_prompt_asks_for_no_more_hair_than_the_photo_has() -> None:
     # "All of its hair" grew hair on bald heads on the box; the hair is only kept as it is.
     prompt = pp.PHOTO.format(style=pp.CLAY.style, said="", framing=pp.PHOTO_FRAMING)
     assert "all of its hair" not in prompt and prompt.count("hair") == 1
+
+
+async def test_a_rig_carries_its_look_and_an_older_one_is_read_for_it() -> None:
+    comic = await _painted(pp.COMIC)
+    assert pp.look_of(comic) is pp.COMIC and comic.count("look-") == 1
+    # Marking again replaces the mark, and a page's prefixed ids still read.
+    again = pp.mark_look(comic, pp.CARTOON)
+    assert pp.look_of(again) is pp.CARTOON and again.count("look-") == 1
+    assert pp.look_of(puppets.rig_for_page(again, "pp1")) is pp.CARTOON
+    # A rig from before rigs carried their look: felt by its mouths, else its face is read.
+    old = re.sub(r'<g id="look-[a-z]+"(?:/>|></g>)', "", comic)
+    assert pp.look_of(old) is None
+    face = pp.parts_of(old).face
+    assert await pp.look_for(_Vision('{"look": "comic"}'), old, face, local_only=True) is pp.COMIC
+    assert await pp.look_for(_Vision('{"look": "oil"}'), old, face, local_only=True) is pp.CLAY
+    assert await pp.look_for(_Vision("no"), old, face, local_only=True) is pp.CLAY
+    assert await pp.look_for(_Vision(fails=True), old, face, local_only=True) is pp.CLAY
+    assert await pp.look_for(_Vision(), comic, face, local_only=True) is pp.COMIC
+    felt = re.sub(r'<g id="look-[a-z]+"(?:/>|></g>)', "", await _painted(pp.FELT))
+    assert await pp.look_for(_Vision('{"look": "comic"}'), felt, face, local_only=True) is pp.FELT
+
+
+def test_no_painting_prompt_names_a_feature_a_face_may_lack() -> None:
+    """An image model paints what a prompt names: prompts that named a beard and glasses to keep
+    gave faces without them a beard and glasses (owner, 2026-12-31 and 2027-01-01). The face's
+    own facial hair is named only when it is read off that face (HAIR_KEEP)."""
+    from jbrain.video import puppet_body as pb
+
+    prompts = [
+        pp.FRAMING, pp.SCREEN, pp.KEEP, pp.BLINK, pp.PHOTO, pp.PHOTO_FRAMING, pp.CHANGE,
+        pp.DRESSED, pb.BODY_FRAMING, pb.ARMS, pb.KEEP_ARMS,
+        *pp.SHAPES.values(), *pp.FELT_SHAPES.values(),
+        *(look.style for look in pp.LOOKS_BY_NAME.values()),
+        *(g.prompt for g in pb.GESTURES.values()), *(g.mid for g in pb.GESTURES.values()),
+    ]  # fmt: skip
+    named = re.compile(r"beard|mustache|moustache|goatee|stubble|glasses|spectacles|tattoo", re.I)
+    assert [p for p in prompts if named.search(p)] == []
+    # Whatever of a body shows is dressed: a puppet may be a real person's photo.
+    assert pp.DRESSED in pp.PHOTO_FRAMING and pp.DRESSED in pb.BODY_FRAMING

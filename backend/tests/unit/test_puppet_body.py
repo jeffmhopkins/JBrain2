@@ -431,7 +431,10 @@ async def test_a_head_only_puppet_is_given_arms_from_its_own_face() -> None:
     )
     assert pb.is_body_rig(rig) and "pose-wave" in _ids(rig)
     arms = render.calls[0][1]
-    assert arms["prompt"] == pb.ARMS.format(style=pp.STYLE) and arms["seed"] == 2
+    assert arms["prompt"] == pb.ARMS.format(style=pp.STYLE) + pp.DRESSED and arms["seed"] == 2
+    assert "beard" not in arms["prompt"] and "glasses" not in arms["prompt"]
+    # It carries its look, so a change to it is painted in the same one.
+    assert pp.look_of(rig) is pp.CLAY
     with Image.open(io.BytesIO(arms["source_bytes"])) as canvas:
         assert canvas.size == pb.ARMS_CANVAS
     with pytest.raises(pp.PaintError, match="already has arms"):

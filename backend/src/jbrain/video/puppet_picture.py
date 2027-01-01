@@ -71,11 +71,15 @@ SCREEN = (
     " colors, same pose, same position, same size, same lighting."
 )
 SCREENS = ("chroma-key green", "magenta")
+# Nothing a face may lack is named here: an image model paints what a prompt names, and a
+# prompt naming a beard or glasses to keep gave faces without them a beard and glasses (owner,
+# 2027-01-01: "some very weird stuff going on"). The face's own facial hair, when it has some,
+# is read off it and named in each mouth edit instead (HAIR_KEEP).
 KEEP = (
     " Change nothing else at all: same face, same eyes, same eyebrows, same expression, same"
-    " head shape, same pose, same position, same lighting, same colors, same style, same"
-    " background. Do not add or remove a mustache, beard or any other hair; keep any there"
-    " exactly as it is. No text, letters or writing anywhere."
+    " head shape, same hair, same pose, same position, same lighting, same colors, same style,"
+    " same background. Add nothing and take nothing away. No text, letters or writing"
+    " anywhere."
 )
 BLINK = "Close both of the character's eyes, as in a blink." + KEEP
 # KEEP's "do not remove a mustache" alone lost the facial hair on every mouth edit of a bearded
@@ -283,6 +287,15 @@ PHOTO = (
     " recognizable: the same face, age and hair, and only what the photo shows; add nothing it"
     " does not have. {said}{framing}"
 )
+# A puppet may be a real person's photo, so whatever of the body shows is always dressed: in
+# what the source shows them wearing, or plain everyday clothes where it shows none. A photo
+# cropped at bare shoulders came back a bare-chested figure when it was given arms (owner,
+# 2027-01-01). "Whatever the style": the comic look dressed a bare-shouldered comic face in a
+# superhero costume on the box.
+DRESSED = (
+    " A person is fully dressed: in the clothes the picture shows, or where it shows none, in"
+    " plain everyday clothes, whatever the style."
+)
 # A photo is often a close-up: its framing held through the edit, and the puppet's square cut
 # took the top of the head and the beard (owner, 2026-12-30: "Stayed too zoomed in"). So the
 # photo is set on a square plain border with room around it, and asked to show it all. Not
@@ -295,7 +308,7 @@ PHOTO = (
 PHOTO_FRAMING = (
     "Show one character from the shoulders up, the whole head and the shoulders in view, a"
     " little space above the head, centered, facing straight at the viewer, eyes open, mouth"
-    " closed and relaxed. Paint the plain gray border as a plain uncluttered background."
+    " closed and relaxed. Paint the plain gray border as a plain uncluttered background." + DRESSED
 )
 # Who a photo shows, read before it is painted when the owner gave no words: tried on the box,
 # a young woman with a buzz cut came out a young man in cartoon and comic alike, and "It is a
@@ -354,6 +367,8 @@ class Look:
     patch_bytes: int
     # How far below the mouth its shapes may change: a hinged jaw moves the lower face.
     jaw: int = 44
+    # The look's name, which its rigs carry (`mark_look`).
+    name: str = "clay"
 
     @property
     def order(self) -> tuple[str, ...]:
@@ -363,10 +378,21 @@ class Look:
 
 
 CLAY = Look(STYLE, SHAPES, SAID, LOOKS, TEETH, PATCH_BYTES)
-FELT = Look(FELT_STYLE, FELT_SHAPES, FELT_SAID, FELT_LOOKS, (), FELT_PATCH_BYTES, jaw=90)
-CARTOON = Look(CARTOON_STYLE, SHAPES, SAID, LOOKS, TEETH, PATCH_BYTES)
-COMIC = Look(COMIC_STYLE, SHAPES, SAID, LOOKS, TEETH, PATCH_BYTES)
+FELT = Look(
+    FELT_STYLE, FELT_SHAPES, FELT_SAID, FELT_LOOKS, (), FELT_PATCH_BYTES, jaw=90, name="felt"
+)
+CARTOON = Look(CARTOON_STYLE, SHAPES, SAID, LOOKS, TEETH, PATCH_BYTES, name="cartoon")
+COMIC = Look(COMIC_STYLE, SHAPES, SAID, LOOKS, TEETH, PATCH_BYTES, name="comic")
 LOOKS_BY_NAME = {"clay": CLAY, "felt": FELT, "cartoon": CARTOON, "comic": COMIC}
+# A rig painted before it carried its look is asked which it is, off its face.
+LOOK_ASK = (
+    "Which of these styles is this picture painted in? clay: a claymation figure of plasticine;"
+    " felt: a foam and fleece television hand puppet; cartoon: a flat 2D animated cartoon with"
+    " bold outlines; comic: a comic book illustration with heavy black inks and halftone dots."
+    ' Answer only with JSON like {"look": "comic"}.'
+)
+_LOOK_MARK = re.compile(r'id="(?:[a-z0-9]+-)?look-([a-z]+)"')
+_LOOK_GROUP = re.compile(r'<g id="(?:[a-z0-9]+-)?look-[a-z]+"\s*(?:/>|></g>)')
 
 
 class _Render(Protocol):
@@ -1497,9 +1523,47 @@ async def who_painted(router: LlmRouter, rig: str, *, local_only: bool) -> str:
     return await who_is(router, face, local_only=local_only)
 
 
-def look_of(rig: str) -> Look:
-    """The look a painted rig was made in, as far as its mouths say: felt paints only its two."""
-    return FELT if not any(f'"mouth-{n}"' in rig for n in ("mm", "ah", "oh", "oo", "fv")) else CLAY
+def mark_look(rig: str, look: Look) -> str:
+    """The rig carrying the name of the look it was painted in, as an empty group, so a change
+    to it (a repaint, its arms) is painted in that look and not another: a comic puppet given
+    arms came back in clay (owner, 2027-01-01)."""
+    rig = _LOOK_GROUP.sub("", rig)
+    end = rig.index(">") + 1
+    return puppets.sanitize_rig(rig[:end] + f'<g id="look-{look.name}"/>' + rig[end:])
+
+
+def look_of(rig: str) -> Look | None:
+    """The look a rig says it was painted in, or None for one painted before rigs said."""
+    found = _LOOK_MARK.search(rig)
+    return LOOKS_BY_NAME.get(found.group(1)) if found else None
+
+
+async def look_for(router: LlmRouter, rig: str, face: Image.Image, *, local_only: bool) -> Look:
+    """The look to paint a change to a rig in: the one it carries, else felt for a rig with only
+    felt's two mouths, else the one its face reads as, else clay."""
+    if (said := look_of(rig)) is not None:
+        return said
+    if not any(f'"mouth-{n}"' in rig for n in ("mm", "ah", "oh", "oo", "fv")):
+        return FELT
+    try:
+        result = await router.complete(
+            "agent.vision",
+            system=MOUTH_SYSTEM,
+            user_text=LOOK_ASK,
+            images=[LlmImage(media_type="image/jpeg", data=_jpeg(face))],
+            strength="vision",
+            max_tokens=4096,
+            local_only=local_only,
+        )
+    except LlmError as exc:
+        log.info("puppet_picture.look_unread", error=type(exc).__name__)
+        return CLAY
+    text = result.text or ""
+    answer: object = None
+    with contextlib.suppress(ValueError):
+        answer, _end = json.JSONDecoder().raw_decode(text, text.index("{"))
+    name = answer.get("look") if isinstance(answer, dict) else None
+    return LOOKS_BY_NAME.get(name, CLAY) if isinstance(name, str) else CLAY
 
 
 def _assemble(parts: RigParts, mouths: dict[str, str], area: Box) -> str:
@@ -1537,7 +1601,7 @@ async def repaint(
     if 'id="figure"' in rig:
         raise PaintError("A waist-up puppet can't be repainted yet; paint it again instead.")
     parts = parts_of(rig)
-    look = look_of(rig)
+    look = await look_for(router, rig, parts.face, local_only=local_only)
     out = io.BytesIO()
     parts.face.save(out, format="PNG")
     p = _Painter(render, router, out.getvalue(), look, say, seed, local_only, show)
@@ -1549,7 +1613,7 @@ async def repaint(
             prompt=CHANGE.format(change=change), source_bytes=p.png, resolution="medium", seed=seed
         )
         p.use(png)
-        return await _finish(p, cutout=cutout)
+        return mark_look(await _finish(p, cutout=cutout), look)
     if mouth is not None and mouth not in look.shapes:
         raise PaintError("That puppet has no such mouth.")
     where = parts.area
@@ -1576,7 +1640,7 @@ async def repaint(
     if not mouths:
         raise PaintError("The image model didn't open the mouth there; try a different box.")
     try:
-        return _assemble(parts, mouths, where)
+        return mark_look(_assemble(parts, mouths, where), look)
     except puppets.RigError as exc:
         raise PaintError(f"The painting could not be made into a puppet: {exc}") from None
 
@@ -1629,7 +1693,7 @@ async def paint(
             seed=seed,
         )
     painter = _Painter(render, router, png, look, say, seed, local_only, show)
-    rig = await _finish(painter, cutout=cutout)
+    rig = mark_look(await _finish(painter, cutout=cutout), look)
     return puppets.Puppet(
         key="painted",
         name=name_from(subject) if subject else PHOTO_NAME,
