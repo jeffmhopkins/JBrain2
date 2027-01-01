@@ -1059,6 +1059,20 @@ test("a new world's spawn at the build limit: spawned and respawned on the groun
     sim.overworld.getTopmostBlock = real;
     assert.deepEqual(bot.location, { x: 0.5, y: 71, z: 0.5 });
     for (let y = 64; y <= 70; y++) sim.overworld.setBlockAt({ x: 0, y, z: 0 }, undefined);
+    // On its bed under a roof: its feet in the bed, its head in the air, left there.
+    sim.overworld.setBlockAt({ x: 0, y: 64, z: 0 }, "minecraft:bed");
+    sim.overworld.setBlockAt({ x: 0, y: 68, z: 0 }, "minecraft:oak_planks");
+    bot.respawn = function () {
+      this.respawned += 1;
+      this.location = { x: 0.5, y: 64.5625, z: 0.5 };
+      return true;
+    };
+    sim.die(bot);
+    send({ op: "respawn", id: "r4" });
+    sim.advance(3);
+    assert.deepEqual(bot.location, { x: 0.5, y: 64.5625, z: 0.5 });
+    sim.overworld.setBlockAt({ x: 0, y: 64, z: 0 }, undefined);
+    sim.overworld.setBlockAt({ x: 0, y: 68, z: 0 }, undefined);
   } finally {
     world.getDefaultSpawnLocation = was;
   }

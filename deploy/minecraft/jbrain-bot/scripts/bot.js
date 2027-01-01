@@ -2668,10 +2668,12 @@ const onGround = (at, dimension, top = topOf(at, dimension)) => {
   return at;
 };
 
+// Feet and head both: a body on a slab or its bed has its feet in that block, and under a
+// roof or a tree that must not read as buried.
 const inGround = (at, dimension) =>
-  [0, 1].some((dy) => {
+  [0, 1].every((dy) => {
     try {
-      const b = dimension.getBlock({ x: Math.floor(at.x), y: Math.floor(at.y) + dy, z: Math.floor(at.z) });
+      const b = dimension.getBlock({ x: Math.floor(at.x), y: Math.floor(at.y + 0.01) + dy, z: Math.floor(at.z) });
       return Boolean(b) && !R.passable(b.typeId);
     } catch {
       return false;
