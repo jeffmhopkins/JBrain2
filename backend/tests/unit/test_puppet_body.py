@@ -431,11 +431,29 @@ async def test_a_head_only_puppet_is_given_arms_from_its_own_face() -> None:
     )
     assert pb.is_body_rig(rig) and "pose-wave" in _ids(rig)
     arms = render.calls[0][1]
-    assert arms["prompt"] == pb.ARMS.format(style=pp.STYLE) and arms["seed"] == 2
+    assert arms["prompt"] == pb.ARMS.format(style=pp.STYLE) + pp.DRESSED and arms["seed"] == 2
+    assert "beard" not in arms["prompt"] and "glasses" not in arms["prompt"]
+    # It carries its look, so a change to it is painted in the same one.
+    assert pp.look_of(rig) is pp.CLAY
     with Image.open(io.BytesIO(arms["source_bytes"])) as canvas:
         assert canvas.size == pb.ARMS_CANVAS
     with pytest.raises(pp.PaintError, match="already has arms"):
         await pb.add_arms(render, _vision(), rig, say=_quiet)
+
+
+async def test_a_comic_puppet_is_given_arms_in_comic_not_clay() -> None:
+    face = _figure().crop((234, 40, 534, 340)).resize((pp.SIDE, pp.SIDE))
+    eyes = (pp.Box(150, 150, 240, 215), pp.Box(272, 150, 362, 215))
+    head = pp.build_rig(face, face, eyes, pp.Box(200, 300, 312, 380), {"ah": face})
+    # One that says it is comic, and one from before rigs said, whose face reads as comic.
+    for rig, vision in (
+        (pp.mark_look(head, pp.COMIC), _vision()),
+        (head, _vision('{"look": "comic"}')),
+    ):
+        render = _Render()
+        out = await pb.add_arms(render, vision, rig, say=_quiet, cutout=_cutout, gestures=())
+        assert render.calls[0][1]["prompt"] == pb.ARMS.format(style=pp.COMIC_STYLE) + pp.DRESSED
+        assert pp.look_of(out) is pp.COMIC
 
 
 async def test_a_waist_up_puppet_is_not_repainted_as_a_face() -> None:

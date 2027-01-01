@@ -44,17 +44,18 @@ BODY_FRAMING = (
     "One character from the top of the head down to the hips, standing, centered, facing"
     " straight at the viewer, not too big in the frame, with room on both sides and a little"
     " above the head, both arms hanging relaxed at the sides with the hands in view, eyes open,"
-    " mouth closed and relaxed, plain uncluttered background."
+    " mouth closed and relaxed, plain uncluttered background." + pp.DRESSED
 )
 # A head-only puppet given arms: its face is set small at the top of a tall plain picture and
-# painted out to the hips around it. Tried on the box with the owner's clay puppet, it kept the
-# face, glasses and beard (2027-01-01).
+# painted out to the hips around it, in the look it was painted in. Nothing the face may lack
+# is named: "keep any glasses, beard or mustache", written while trying the owner's own puppet,
+# gave a woman's comic face a beard and glasses (owner, 2027-01-01).
 ARMS = (
-    "Turn this into {style}: the same character as the face here, shown from the top of the"
-    " head down to the hips, standing, centered, facing the camera, both arms hanging relaxed"
-    " at the sides with the hands in view. Keep its face, eyes, hair and any glasses, beard or"
-    " mustache exactly as they are. Paint the plain gray border as a plain uncluttered"
-    " background."
+    "Paint the rest of this character's body around its face, in the same style as the face"
+    " ({style}): the same character, shown from the top of the head down to the hips, standing,"
+    " centered, facing the camera, both arms hanging relaxed at the sides with the hands in"
+    " view. Keep the face and hair exactly as they are, and add nothing that is not in the"
+    " face already. Paint the plain gray border as a plain uncluttered background."
 )
 ARMS_CANVAS = (768, 1024)
 # Where the face goes on that picture, as shares of its width: the room asked for around a
@@ -563,7 +564,7 @@ async def paint(
         seed=seed,
     )
     p = pp._Painter(render, router, png, look, say, seed, local_only, show)
-    rig = await figure(p, png, cutout=cutout, gestures=gestures)
+    rig = pp.mark_look(await figure(p, png, cutout=cutout, gestures=gestures), look)
     return puppets.Puppet(
         key="painted",
         name=pp.name_from(subject),
@@ -606,18 +607,17 @@ async def add_arms(
 ) -> str:
     """A head-only painted puppet's rig made waist-up: its face painted out to the hips, then
     blinked, given its mouths and its gestures again on the new picture, since the face moved.
-    The look is read off the rig, which tells felt from the rest: a cartoon or comic face is
-    given arms in clay, until a puppet keeps its look."""
+    It is painted in the look the rig carries, or the one its face reads as (`look_for`)."""
     if is_body_rig(rig):
         raise pp.PaintError("That puppet already has arms.")
     parts = pp.parts_of(rig)
-    look = pp.look_of(rig)
+    look = await pp.look_for(router, rig, parts.face, local_only=local_only)
     await say("Painting the rest of the figure…\n")
     png, *_ = await render.render_edit(
-        prompt=ARMS.format(style=look.style),
+        prompt=ARMS.format(style=look.style) + pp.DRESSED,
         source_bytes=arms_canvas(parts.face),
         resolution="medium",
         seed=seed,
     )
     p = pp._Painter(render, router, png, look, say, seed, local_only, show)
-    return await figure(p, png, cutout=cutout, gestures=gestures)
+    return pp.mark_look(await figure(p, png, cutout=cutout, gestures=gestures), look)
