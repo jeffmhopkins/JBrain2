@@ -1390,12 +1390,22 @@ const goToTask = (q, b, tick) => {
   // Across its own wall: by the gate. Shut, it walks from outside to the gate's outer spot
   // and no further, for the routine to open it from there (a flee after dark left the bot
   // shut out, and every walk home ran into the wall); from inside, a shut gate is no way.
+  // A spot over open air, where the ground slopes away under it (a home on a hillside:
+  // its wall's ring, gate and torch corners sit a step or two under the bed), is walked to
+  // on the ground there. Trial 57 (2027-01-01, a new world) stood still at each, as a
+  // walk to a height over air never arrives. Never raised: a spot under the column's top
+  // (a mine, a cave, a roof) keeps its own height.
+  const ground = (t) => {
+    if (t?.y === undefined) return t;
+    const y = standAt(b.dimension, t);
+    return y != null && y < t.y && t.y - y <= R.SLOPE_DROP ? { ...t, y } : t;
+  };
   const rec = wallRecord();
-  const across = rec && rec.dim === b.dimension.id ? R.gateLegs(rec, b.location, q.to) : [];
+  const across = (rec && rec.dim === b.dimension.id ? R.gateLegs(rec, b.location, q.to) : []).map(ground);
   const comingIn = across.length > 0 && across.at(-1).x === rec.gateIn.x + 0.5 && across.at(-1).z === rec.gateIn.z + 0.5;
   const shutOut = shutBy(rec) && comingIn;
   const legs = !shutBy(rec) ? across : shutOut ? across.slice(0, -2) : [];
-  const target = shutOut ? across.at(-2) : q.to;
+  const target = shutOut ? across.at(-2) : ground(q.to);
   const deadline = tick + R.goToTicks(b.location, target) + legs.length * R.homeTicks(1);
   // Only with points sent for this trip: the backend sends them just before a go_to, and
   // an older set may lack a bed or a place saved since. A reflex's walk never digs. Never

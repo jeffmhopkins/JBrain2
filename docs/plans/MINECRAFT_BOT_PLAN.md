@@ -1470,6 +1470,11 @@ sleep in a bed at all.
     Trial 57 made and placed its bed, then stood on the top of a slope by it to set down its
     crafting table: every spot at its level ahead, beside and behind had open air under it,
     and three places failed. "Ahead" now also tries the four spots a step down.
+    Resumed, it dug 3 mines and 108 blocks, found 2 ores, made a furnace and slept in its
+    bed. Then it stood still at its torch corners and its gate: its home sits on a slope,
+    and those spots carry the bed's height, two over the ground there, where no walk ever
+    arrives. A go_to's height over open air now walks to the ground under it (up to 3
+    lower); a height under the column's top (a mine, a cave) is kept.
     On day 2 it had its three wool but stopped "stuck" on the leaves 5 blocks over its
     own crafting table: a hop to its own column is no move, and only a failed step
     sideways dug down. Standing over its goal, it now digs down through the canopy first.

@@ -716,6 +716,21 @@ test("on mud, its feet a little under the block's top, a direct move reads the g
   assert.equal(bot.jumps ?? 0, 0);
 });
 
+test("a go_to's height over open air, the ground sloping away under it, is walked to on that ground", () => {
+  const bot = direct();
+  bot.straight = true;
+  send({ op: "go_to", id: "g", to: { x: 12.5, y: 66, z: 0.5 } });
+  for (let i = 0; i < 60 && !final("g"); i++) loops(1);
+  assert.deepEqual([final("g")?.status, final("g")?.outcome], ["done", "arrived"]);
+  // The last hop was told the ground's height, not the one over the air.
+  assert.equal(bot.moves.at(-1).y, 64);
+  // Under the column's top (a mine, a cave) a height is kept: the move is told it.
+  send({ op: "go_to", id: "g2", to: { x: 0.5, y: 50, z: 0.5 } });
+  for (let i = 0; i < 6 && !final("g2"); i++) loops(1);
+  assert.equal(bot.moves.at(-1).y, 50);
+  send({ op: "stop", id: "st" });
+});
+
 test("at the bottom of a hole, a direct move with no step to climb gives up soon", () => {
   const bot = direct();
   // Past the spawn's set-down first: the sim's solid ground has no hole dug in it, so the
