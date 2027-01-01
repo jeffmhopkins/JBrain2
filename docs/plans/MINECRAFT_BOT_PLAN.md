@@ -1483,7 +1483,8 @@ sleep in a bed at all.
     Trial 59 (seed 63355296) had no pickaxe on a stony hill at dusk: all eight hole spots
     were refused with "needs a wooden_pickaxe". A hole now digs soft stone by hand, as a
     climb out of a pit does, and as stone dug by hand drops nothing, the cover then needs
-    a plain block in the pack.
+    a plain block in the pack: refused for one, a homeless night collects a little dirt
+    first, then tries again.
     On day 2 it had its three wool but stopped "stuck" on the leaves 5 blocks over its
     own crafting table: a hop to its own column is no move, and only a failed step
     sideways dug down. Standing over its goal, it now digs down through the canopy first.

@@ -773,6 +773,8 @@ export const decide = (obs, st, windingDown = false) => {
     if (night === "day") {
       st.homeless_holes = 0;
       st.homeless_moved = 0;
+      st.cover_need = false;
+      st.cover_tried = [];
       // A new day's look for sheep, the spiral going on from where it got to: trial 35
       // (2027-01-01, a new world) found none in its first day's eight tries and stopped.
       if (st.sheep_night) {
@@ -793,6 +795,11 @@ export const decide = (obs, st, windingDown = false) => {
     const holing = !hasBed && !windingDown && st.homeless_holes < HOLE_SPOTS;
     if (night !== "day" && holing) {
       const pos = obs.pos ?? {};
+      // Refused for want of a block to cover it (bare stone, a pack emptied by a death):
+      // a little dirt first, once a night, then the hole. Trial 59 (2027-01-01) respawned
+      // with nothing on a stony hill.
+      const kit = ["dirt", "grass_block"].find((k) => st.cover_need && !(st.cover_tried ?? []).includes(k));
+      if (kit) return step("collect", { block: kit, count: 2 }, { homeless: true, cover: kit });
       if (st.homeless_holes > 0 && st.homeless_moved < st.homeless_holes && pos.x !== undefined) {
         st.homeless_moved = st.homeless_holes;
         const [dx, dz] = [[1, 0], [0, 1], [-1, 0], [0, -1]][(st.homeless_holes - 1) % 4];
@@ -1036,7 +1043,17 @@ export const learn = (s, answer, st) => {
   if (s.homeless && status !== "done" && !outcome.startsWith("interrupted:") && !outcome.startsWith("busy with")) {
     // A spot that won't take a hole, or a walk to the next that fell short, is the next
     // spot tried, never a fault: three of them stopped the run short of the fourth.
-    if (s.verb === "hole_up") st.homeless_holes += 1;
+    if (s.verb === "hole_up") {
+      st.homeless_holes += 1;
+      if (/needs a plain block/.test(outcome)) st.cover_need = true;
+    }
+    if (s.cover) st.cover_tried = [...(st.cover_tried ?? []), s.cover];
+    return;
+  }
+  // Dirt in the pack: the hole can be covered, and the spot is tried again.
+  if (s.cover) {
+    st.cover_need = false;
+    st.cover_tried = [];
     return;
   }
   // A table it set down and lost (a creeper, a player): forgotten, so the next try makes
@@ -1260,6 +1277,7 @@ export const learn = (s, answer, st) => {
   } else if (s.verb === "respawn" && status === "done") {
     // Somewhere new (its spawn): tonight's holes are tried again from there.
     st.homeless_holes = 0;
+    st.cover_tried = [];
     st.homeless_moved = 0;
     // Back by its bed: out of any cave.
     st.in_cave = false;
