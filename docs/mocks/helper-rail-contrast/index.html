@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Helper rail over a chat picture</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+/* Mock chrome. The bubble's glass is the live recipe (styles.css ".fb-shell.has-bg .bubble"):
+   --surface at 62% + blur(12px) saturate(1.3) brightness(--glass-dim). */
+:root{--font-scale:1;--glass-dim:.72;--rail-c:var(--text-3)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#050506;color:var(--text);font:15px/1.45 system-ui,-apple-system,Roboto,sans-serif}
+.wrap{padding:16px 14px 24px}
+h1{font-size:22px;margin:0 2px 4px}.lede{color:var(--text-2);font-size:13.5px;margin:0 2px 14px;max-width:900px}
+.grid{display:grid;grid-template-columns:repeat(4,390px);gap:14px;align-items:start}
+.col h2{font-size:15px;margin:0 2px 2px}.col > p{font-size:12.5px;color:var(--text-2);margin:0 2px 8px;min-height:54px}
+.bglabel{font-size:11px;color:var(--text-3);margin:10px 2px 4px;text-transform:uppercase;letter-spacing:.05em}
+/* Two chat pictures: a bright misty one (the case that reads badly) and the teal hills from the screenshot. */
+.phone{position:relative;border-radius:22px;overflow:hidden;padding:12px 12px 14px;border:1px solid #222}
+.phone::before{content:"";position:absolute;inset:0;z-index:0}
+.phone > *{position:relative;z-index:1}
+.bright::before{background:
+  radial-gradient(120% 60% at 20% 30%,#f4f1e6 0,transparent 60%),
+  radial-gradient(90% 50% at 80% 70%,#dfeee6 0,transparent 65%),
+  radial-gradient(70% 40% at 40% 95%,#b9d4c6 0,transparent 70%),
+  linear-gradient(180deg,#e9efe9,#c8dccf 60%,#9fbfae);}
+.teal::before{background:
+  radial-gradient(80% 35% at 70% 55%,#2f8a78 0,transparent 70%),
+  radial-gradient(90% 40% at 20% 75%,#4fa593 0,transparent 70%),
+  radial-gradient(60% 25% at 60% 95%,#79bfae 0,transparent 70%),
+  linear-gradient(180deg,#0f2a28,#17514a 45%,#2b6f63 80%,#1b3f3a);}
+/* The theme's veil over the picture (chatBackdrop.ts --bg-dim, 55%). */
+.phone::after{content:"";position:absolute;inset:0;z-index:0;background:color-mix(in srgb,var(--bg) 20%,transparent)}
+.glass{background:color-mix(in srgb,var(--surface) 62%,transparent);-webkit-backdrop-filter:blur(12px) saturate(1.3) brightness(var(--glass-dim));backdrop-filter:blur(12px) saturate(1.3) brightness(var(--glass-dim))}
+.card{border:1px solid var(--border);border-radius:16px;padding:10px 12px;font-size:14px}
+.card .say{margin:0 0 8px}
+.tk{display:flex;gap:14px;align-items:center;font-size:12px;color:var(--text-2);border-top:1px solid var(--border);padding-top:8px}
+.status{display:inline-block;font-size:12px;color:var(--text-2);margin-top:10px;border-radius:999px;padding:3px 10px}.status b{color:var(--text)}
+.g{display:inline-flex;gap:2px;flex:none}.g i{width:4px;height:4px;border-radius:50%;background:var(--steel)}
+.g i:nth-child(2){opacity:.6}.g i:nth-child(3){opacity:.35}
+.ok{color:var(--green);font-size:12px}
+.top{display:flex;align-items:center;gap:6px;min-width:0}
+.nm{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.role{flex:none;font-size:11px;font-weight:700;letter-spacing:.04em;color:var(--violet-text)}
+.st{flex:none;margin-left:auto;font-size:12px;color:var(--steel-text)}.st.done{color:var(--text-3)}
+.tx{font-size:12px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pr{display:block;width:90px;height:3px;border-radius:2px;background:var(--surface-2);overflow:hidden;margin-top:3px}.pr i{display:block;height:100%;background:var(--steel)}
+/* The rail. Every option starts it AT the card's bottom edge: no gap (Jeff, 2027-01-01). */
+.rail{position:relative;margin-left:16px}
+.br{position:relative;padding-left:20px}
+.br:before{content:"";position:absolute;left:0;top:0;bottom:0;border-left:1.5px solid var(--rail-c)}
+.br:after{content:"";position:absolute;left:0;top:19px;width:12px;border-top:1.5px solid var(--rail-c)}
+.br:last-child:before{bottom:auto;height:20px;width:12px;border-bottom:1.5px solid var(--rail-c);border-bottom-left-radius:10px}
+.br:last-child:after{display:none}
+.hl{display:flex;flex-direction:column;gap:2px;min-height:44px;padding:9px 0 6px}
+
+/* Today, for reference: bare text on the picture, with an 8px gap under the card. */
+.now .rail{margin-top:8px}
+
+/* A: one glass tray hung under the card. The tray tucks up under the card's bottom corners so
+   the two read as one piece; the rail runs out of the card's edge into it. */
+.a .card{position:relative;z-index:2;border-bottom-left-radius:16px;border-bottom-right-radius:16px}
+.a .tray{margin:-1px 10px 0;border:1px solid var(--border);border-top:0;border-radius:0 0 14px 14px;padding:0 10px 4px 0}
+.a .rail{margin-left:6px}
+
+/* B: the helpers move INTO the card's foot, under a hairline, so they share the bubble's glass. */
+.b .foot{border-top:1px solid var(--border);margin:8px -12px -10px;padding:0 12px 4px 0}
+.b .rail{margin-left:4px}
+.b .br:first-child:before{top:-1px}
+
+/* C: no box. Each line gets a soft dark shadow under its glyphs and the rail gets an outline,
+   so the words hold on any picture while the picture stays fully visible. */
+.c .rail{--rail-c:var(--text-2)}
+.c .br:before,.c .br:after{filter:drop-shadow(0 0 1.5px rgba(0,0,0,.85))}
+.c .hl .nm,.c .hl .tx,.c .hl .st,.c .hl .role{text-shadow:0 0 3px rgba(0,0,0,.95),0 0 8px rgba(0,0,0,.7),0 1px 1px rgba(0,0,0,.9)}
+.c .hl .tx{color:#c4c7cc}
+.c .pr{background:rgba(0,0,0,.45)}
+.c .hl .top .g{filter:drop-shadow(0 0 2px rgba(0,0,0,.9))}
+
+/* D: each helper is its own small glass chip off the rail; the rail stays bare between them. */
+.d .rail{--rail-c:var(--text-2)}
+.d .br:before,.d .br:after{filter:drop-shadow(0 0 1.5px rgba(0,0,0,.7))}
+.d .br{padding-bottom:6px}
+.d .br:after{top:24px}.d .br:last-child:before{height:25px}
+.d .hl{border:1px solid var(--border);border-radius:12px;padding:7px 10px 7px;margin-top:4px}
+.note{font-size:12.5px;color:var(--text-3);margin:14px 4px 0;max-width:900px}
+</style></head><body>
+<div class="wrap">
+<h1>Helper rail over a chat picture</h1>
+<p class="lede">The helper rows sit straight on the chat picture today, so on a light picture the gray text and rail wash out. Each option below also hooks the rail to the card's actual bottom edge instead of leaving a gap. Dark theme, the real bubble glass.</p>
+<div class="grid" id="g"></div>
+<p class="note">Sample text. Backgrounds are stand-ins for a light picture and the teal picture from the screenshot.</p>
+</div>
+<script>
+const crew=[
+ {n:"Strix Halo limits",s:"run",p:22,line:"Reading · https://www.reddit.com/r/LocalLLaMA/comments/1v783ii/worlds_first_unde…"},
+ {n:"Second node market",s:"run",p:10,line:"…pecs. 6. If possible, check the Rubin/RTX successor generation situation. Batch execut…"},
+ {n:"Supporting hardware",s:"done",line:"Found 4 picks under $600, with the clustering caveats"},
+];
+const lane=b=>`<div class="br"><div class="hl"><span class="top">${b.s==="done"?'<span class="ok">✓</span>':'<span class="g"><i></i><i></i><i></i></span>'}<span class="nm">${b.n}</span><span class="role">HELPER</span><span class="st ${b.s==="done"?"done":""}">${b.s==="done"?"done":"working"}</span></span><span class="tx">${b.line}</span>${b.s==="run"?`<span class="pr"><i style="width:${b.p}%"></i></span>`:""}</div></div>`;
+const rail=()=>`<div class="rail">${crew.map(lane).join("")}</div>`;
+const say=`<p class="say">Good grounding. Let me see what the helpers found.</p><div class="tk"><span>⟨⟩ Thought</span><span>✲ Working · 10 steps</span></div>`;
+const V={
+ now:{t:"Today",d:"For reference. Bare text on the picture, and the rail starts 8px below the card.",
+   h:()=>`<div class="card glass">${say}</div>${rail()}`},
+ a:{t:"A · Glass tray under the card",d:"One frosted tray hangs off the card's bottom, a touch narrower, same glass as the bubble. The rail runs out of the card into it. Reads as a drawer.",
+   h:()=>`<div class="card glass">${say}</div><div class="tray glass">${rail()}</div>`},
+ b:{t:"B · Inside the card's foot",d:"The helpers live in the card itself, under a hairline, so they get the bubble's glass for free. Simplest and most legible, but the card gets taller.",
+   h:()=>`<div class="card glass">${say}<div class="foot">${rail()}</div></div>`},
+ c:{t:"C · No box, just a text halo",d:"Keeps today's open look. A soft dark shadow under every word and an outlined, brighter rail. Lightest change; holds on most pictures but not perfectly on very bright ones.",
+   h:()=>`<div class="card glass">${say}</div>${rail()}`},
+};
+const cols=["now","a","b","c"];
+document.getElementById("g").innerHTML=cols.map(k=>`<div class="col ${k}"><h2>${V[k].t}</h2><p>${V[k].d}</p>${["bright","teal"].map(bg=>`<div class="bglabel">${bg==="bright"?"Light picture":"Teal picture (screenshot)"}</div><div class="phone ${bg}">${V[k].h()}<div class="status glass">Using <b>wait_subagents</b>… 1m 55s</div></div>`).join("")}</div>`).join("");
+</script>
+</body></html>
