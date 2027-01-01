@@ -3855,7 +3855,9 @@ the New chip on a draft. The prompt is open text and never a form of fixed choic
 **New puppet**
 
 - Idle, the stage only says who is on it ("On stage: Tinker Tom"). A draft brings its name
-  with **New**, a round play button and **Say something**, then **Keep** (violet) and **Try
+  with **New** and **Say something**, whose one **Say** button speaks the line (the puppet's
+  hello when the box is empty), is **Stop** while it talks (Enter too), and plays a line the phone held back if the words are unchanged
+  (owner, 2027-01-01: "Play button and say seem redundant?"), then **Keep** (violet) and **Try
   again**, then a whole row, **Something off? Edit this draft**, that opens the Edit tab on it.
 - **Look**: five cards in a radio group, each its name over what it is (Drawing, drawn shapes,
   across the first row; then two to a row Clay, stop-motion; Felt, hand puppet, never a
@@ -3900,7 +3902,7 @@ puppet, and name, voice and delete do not show.
   **[together]**) to put before a word in Say something, whose placeholder names one, and shows
   neither What should change? nor Mouths, which repaint only a face for now.
 - **What should change?**: the words in a card with **Change** (violet) and what it will do
-  ("Repaints the face from this one, then the blink and mouths, about a minute"). A drawn
+  ("Repaints the face from this one, then the blink and mouths, about 6 minutes"). A drawn
   puppet is redrawn by the language model, a painted one repainted by the image model.
 - **Mouths** (painted puppets): every mouth the look paints, four to a row, Rest first. A tap
   shows that mouth still on the stage and opens its panel, outlined violet: its own change line

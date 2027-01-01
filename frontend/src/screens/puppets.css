@@ -113,7 +113,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.pup-row > .pup-round,
 .pup-row > .pup-play {
   margin-left: auto;
 }
@@ -132,16 +131,6 @@
   background: var(--violet-tint);
   color: var(--violet-text);
   border-color: transparent;
-}
-.pup-round {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text);
 }
 .pup-say,
 .pup-actions,

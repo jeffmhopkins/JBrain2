@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import io
 import re
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
@@ -109,7 +110,7 @@ class _Render:
         prompt = kw["prompt"]
         with Image.open(io.BytesIO(kw["source_bytes"])) as src:
             size = src.size
-        if prompt.startswith(pb.ARMS.split("{")[0]):
+        if pb.ARMS.split("{")[0] in prompt:
             return _png(_figure()), None
         if prompt == pp.BLINK:
             img = _figure(closed=True)
@@ -431,7 +432,9 @@ async def test_a_head_only_puppet_is_given_arms_from_its_own_face() -> None:
     )
     assert pb.is_body_rig(rig) and "pose-wave" in _ids(rig)
     arms = render.calls[0][1]
-    assert arms["prompt"] == pb.ARMS.format(style=pp.STYLE) + pp.DRESSED and arms["seed"] == 2
+    # A face the vision model can't read says nothing of who it is.
+    want = pb.ARMS.format(style=pp.STYLE) + pb.ARMS_CLOTHES + pp.DRESSED
+    assert arms["prompt"] == want and arms["seed"] == 2
     assert "beard" not in arms["prompt"] and "glasses" not in arms["prompt"]
     # It carries its look, so a change to it is painted in the same one.
     assert pp.look_of(rig) is pp.CLAY
@@ -452,7 +455,8 @@ async def test_a_comic_puppet_is_given_arms_in_comic_not_clay() -> None:
     ):
         render = _Render()
         out = await pb.add_arms(render, vision, rig, say=_quiet, cutout=_cutout, gestures=())
-        assert render.calls[0][1]["prompt"] == pb.ARMS.format(style=pp.COMIC_STYLE) + pp.DRESSED
+        want = pb.ARMS.format(style=pp.COMIC_STYLE) + pb.ARMS_CLOTHES + pp.DRESSED
+        assert render.calls[0][1]["prompt"] == want
         assert pp.look_of(out) is pp.COMIC
 
 
@@ -546,3 +550,60 @@ async def test_a_waist_up_painting_counts_its_pictures_through_repaints_and_drop
     # Figure, blink, every mouth, and each gesture with its in-between, before any is painted.
     assert bar[0] == (0, 2 + len(pp.CLAY.order) + 2 * len(GESTURES))
     assert bar[-1] == (len(inner.calls), len(inner.calls))
+
+
+def test_a_face_a_pixel_off_is_held_but_a_moved_or_redrawn_one_is_not() -> None:
+    """The 9B's picture, resized back, sits a pixel off and its fine lines a pixel over; a
+    drawn face's thin lines moved, or the whole face moved, still count."""
+
+    def drawn(brow: int = 0, mouth: int = 0, shift: int = 0) -> Image.Image:
+        img = Image.new("RGB", (240, 300), (230, 190, 160))
+        d = ImageDraw.Draw(img)
+        for cx in (80 + shift, 160 + shift):
+            d.line((cx - 25, 100 + brow, cx + 25, 100 + brow), fill=(20, 20, 20), width=3)
+            d.ellipse((cx - 12, 120, cx + 12, 144), outline=(20, 20, 20), width=3)
+        d.line((80 + shift, 220 + mouth, 160 + shift, 220 + mouth), fill=(20, 20, 20), width=3)
+        return img
+
+    face = pb.Box(20, 20, 220, 280)
+    body = drawn()
+    assert not pb.face_moved(body, drawn(shift=1), face)
+    assert not pb.face_moved(body, drawn(shift=2), face)
+    assert pb.face_moved(body, drawn(brow=-15, mouth=15), face)
+    assert pb.face_moved(body, drawn(shift=10), face)
+    # A clay face's fine texture, which a slide of two pixels shows all over when compared pixel
+    # for pixel.
+    grain = Image.effect_noise((24, 30), 120).resize((240, 300))
+    clay = Image.merge("RGB", (grain, grain, grain))
+    slid = clay.transform(clay.size, Image.Transform.AFFINE, (1, 0, -2, 0, 1, -1))
+    assert not pb.face_moved(clay, slid, face)
+    # Moved by 3, the textured face no longer lines up; and a face whose lines were painted over
+    # counts as changed, though every pixel of it matches the skin beside a line.
+    moved = clay.transform(clay.size, Image.Transform.AFFINE, (1, 0, -3, 0, 1, -3))
+    assert pb.face_moved(clay, moved, face)
+    bare = Image.new("RGB", body.size, (230, 190, 160))
+    assert pb.face_moved(body, bare, face)
+
+
+async def test_arms_are_painted_on_who_the_face_reads_as() -> None:
+    """Told only "this character", the 9B painted a comic woman as a man (box, 2027-01-01):
+    who the face is, read off the puppet's own face, leads the ask."""
+    from tests.unit.test_puppet_picture import _Vision
+
+    class Reads(_Vision):
+        async def complete(self, task: str, **kw: Any) -> Any:
+            if kw.get("user_text") == pp.WHO_ASK:
+                self.calls.append({"task": task, **kw})
+                return SimpleNamespace(text='{"who": "a young woman with long blond hair"}')
+            return await super().complete(task, **kw)
+
+    face = _figure().crop((234, 40, 534, 340)).resize((pp.SIDE, pp.SIDE))
+    eyes = (pp.Box(150, 150, 240, 215), pp.Box(272, 150, 362, 215))
+    head = pp.mark_look(
+        pp.build_rig(face, face, eyes, pp.Box(200, 300, 312, 380), {"ah": face}), pp.COMIC
+    )
+    render = _Render()
+    await pb.add_arms(render, cast(Any, Reads()), head, say=_quiet, cutout=_cutout, gestures=())
+    prompt = render.calls[0][1]["prompt"]
+    assert prompt.startswith("The character is a young woman with long blond hair. ")
+    assert prompt.endswith(pb.ARMS_CLOTHES + pp.DRESSED)

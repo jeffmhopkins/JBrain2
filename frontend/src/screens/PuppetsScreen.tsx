@@ -270,7 +270,12 @@ export function PuppetsScreen() {
 
   const shown = fresh ?? current;
   const shownId = useRef<string | null>(null);
-  const held = useRef<{ id: string; el: HTMLAudioElement; out: PuppetSaid } | null>(null);
+  const held = useRef<{
+    id: string;
+    el: HTMLAudioElement;
+    out: PuppetSaid;
+    words: string;
+  } | null>(null);
   shownId.current = shown?.id ?? null;
 
   // The Edit tab's picks belong to the puppet they were made on.
@@ -662,10 +667,12 @@ export function PuppetsScreen() {
     }
   }
 
-  function playHeld(): boolean {
+  /** Play the line the phone held back, if it is the one being asked for again: words typed
+   *  since are a new line, to be voiced. */
+  function playHeld(words: string): boolean {
     const line = held.current;
     held.current = null;
-    if (!line || line.id !== shown?.id) return false;
+    if (!line || line.id !== shown?.id || line.words !== words) return false;
     setError(null);
     setSaid(line.out);
     setAudio(line.el);
@@ -700,13 +707,13 @@ export function PuppetsScreen() {
         await el.play();
       } catch (err) {
         // A phone can refuse sound that starts after a wait; the stage must not freeze on it.
-        // The line is held, so the next tap on play starts it inside that tap, which a phone
+        // The line is held, so the next tap on Say starts it inside that tap, which a phone
         // allows, rather than asking the box again and waiting into the same refusal.
         setAudio(null);
         setSaid(null);
         if (err instanceof DOMException && err.name === "NotAllowedError" && alive.current) {
-          held.current = { id: asked, el, out };
-          setError("The phone held the sound back. Tap play to hear it.");
+          held.current = { id: asked, el, out, words };
+          setError("The phone held the sound back. Tap Say to hear it.");
         } else if (
           alive.current &&
           shownId.current === asked &&
@@ -930,21 +937,16 @@ export function PuppetsScreen() {
             </span>
           )
         )}
-        <button
-          type="button"
-          className="pup-round"
-          aria-label={talking ? "Stop" : "Play"}
-          disabled={saying}
-          onClick={() => (talking ? stop() : playHeld() || void say(line || greeting))}
-        >
-          {talking ? <StopIcon size={18} /> : <PlaySolidIcon size={18} />}
-        </button>
       </div>
+      {/* One button speaks, stops and plays a held line (owner, 2027-01-01: "Play button and
+          say seem redundant?"); with the box empty it says the puppet's hello. */}
       <form
         className="pup-say"
         onSubmit={(e) => {
           e.preventDefault();
-          void say(line);
+          const ask = line.trim() || greeting;
+          if (talking) stop();
+          else if (!playHeld(ask.slice(0, SAY_MAX))) void say(ask);
         }}
       >
         <input
@@ -957,8 +959,9 @@ export function PuppetsScreen() {
           aria-label="Say something"
           onChange={(e) => setLine(e.target.value)}
         />
-        <button type="submit" className="pup-ghost" disabled={saying || !line.trim()}>
-          {saying ? "Saying" : "Say"}
+        <button type="submit" className="pup-ghost" disabled={saying}>
+          {talking ? <StopIcon size={16} /> : <PlaySolidIcon size={16} />}
+          {talking ? "Stop" : saying ? "Saying" : "Say"}
         </button>
       </form>
     </>
@@ -1371,8 +1374,8 @@ export function PuppetsScreen() {
                 ) : (
                   <>
                     <span className="pup-hint">
-                      Paints it again from the waist up, with arms that wave, point and explain. A
-                      few minutes.
+                      Paints it again from the waist up, with arms that wave, point and explain.
+                      About 15 minutes.
                     </span>
                     <button
                       type="button"
@@ -1413,7 +1416,7 @@ export function PuppetsScreen() {
                 <div className="pup-card-row">
                   <span className="pup-hint">
                     {paintedShown
-                      ? "Repaints the face from this one, then the blink and mouths, about a minute."
+                      ? "Repaints the face from this one, then the blink and mouths, about 6 minutes."
                       : "Redraws it from this one, a few minutes."}
                   </span>
                   <button
