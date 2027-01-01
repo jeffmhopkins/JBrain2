@@ -54,6 +54,13 @@ around it. On that video this cut the peaks shown near-shut from 48% to 15%, mos
 being real closures. `watch_video` also says a watch can't judge lip sync: Jerv had told the
 owner the mouth was "synced to every line" from a silent 4 fps grid.
 
+The owner then found some syllables still ran together. On that video 28% of neighboring
+syllables showed one mouth from peak to peak. Rhubarb often put a B between them, but only a
+frame or two long, and the driver merges a B under three frames inside open speech as a blip.
+Where the voice dips under 0.6 of the softer of two peaks 0.45 s or less apart, a B near the
+dip now grows to 0.11 s from its open neighbors' spare, or, where one open look (C and H are
+one) spans both peaks, a B of 0.11 s goes in at the dip. That cut the one-mouth pairs to 15%.
+
 Rhubarb goes in the `tts-stt` container as `POST /mouth` (a WAV plus the line's text in,
 the cues out), because that container already holds every narration WAV's voice and runs
 on the CPU. The binary and its acoustic model are baked into the image like the Kokoro
