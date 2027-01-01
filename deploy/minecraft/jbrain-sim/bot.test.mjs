@@ -691,6 +691,13 @@ test("on the corner of a block over open air, a walk first steps onto the block 
   bot.location = { x: 1.5, y: 64, z: 0.5 };
   send({ op: "go_to", id: "g3", to: { x: -50, z: 0 } });
   assert.equal(bot.location.x, 1.5);
+  send({ op: "stop", id: "st3" });
+  // On farmland by a dip, its feet in the block it stands on: left there.
+  sim.overworld.setBlockAt({ x: 0, y: 64, z: 0 }, "minecraft:farmland");
+  sim.overworld.setBlockAt({ x: 1, y: 63, z: 0 }, "minecraft:stone");
+  bot.location = { x: 0.8, y: 64.9375, z: 0.5 };
+  send({ op: "go_to", id: "g4", to: { x: -50, z: 0 } });
+  assert.equal(bot.location.x, 0.8);
 });
 
 test("at the bottom of a hole, a direct move with no step to climb gives up soon", () => {

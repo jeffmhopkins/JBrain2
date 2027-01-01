@@ -2863,7 +2863,14 @@ const perch = (b) => {
   };
   const fx = Math.floor(p.x);
   const fz = Math.floor(p.z);
-  if (held(fx, fz)) return null;
+  // Only its middle truly over open air: on a slab, farmland, a path, a bed or in a gate
+  // its feet are in the block it stands on, and it stands fine.
+  const open = (dy) => R.passable(b.dimension.getBlock({ x: fx, y: y + dy, z: fz })?.typeId ?? "minecraft:stone");
+  try {
+    if (!open(-1) || !open(0)) return null;
+  } catch {
+    return null;
+  }
   // The blocks under its hitbox's corners (the body is 0.6 wide).
   for (const [dx, dz] of [[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]]) {
     const x = Math.floor(p.x + dx);
