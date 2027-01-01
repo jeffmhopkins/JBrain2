@@ -9,7 +9,9 @@
    the box, not start under a gap). It is a shade lighter than the card: a drawer under the
    reply, not more of it. */
 .fb-shell .fb-hl {
-  margin: calc(8px * var(--font-scale)) calc(12px * var(--font-scale)) 0;
+  /* In by the card's own corner radius (--r-card, unscaled like it), so the tray's top corners meet
+     the card's bottom edge where it is already straight, not partway up its curve. */
+  margin: calc(8px * var(--font-scale)) var(--r-card) 0;
   padding: 0 calc(10px * var(--font-scale)) 0 calc(4px * var(--font-scale));
   border: 1px solid var(--border);
   border-radius: 14px;

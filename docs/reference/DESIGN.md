@@ -6220,7 +6220,7 @@ helper jerv started that has not begun (the crew runs a few at a time; its phase
 *queued* and it has streamed nothing) shows a hollow `--text-3` ring, *waiting*, and *Waiting to
 start*, with no underline. **The lanes sit in a tray hung off jerv's card** (owner's pick A of
 `docs/mocks/helper-rail-contrast/`, 2027-01-01, after the bare lanes washed out on a light chat
-picture): `.fb-hl` is inset a little from the card's sides with its top flush on the card's bottom
+picture): `.fb-hl` is inset from the card's sides by its 16px corner radius with its top flush on the card's bottom
 edge (the chat's gap taken back, so the rail runs straight out of the card, not from under a
 gap), its sides and bottom bordered and rounded. It is a shade lighter than the card: a
 `--surface-2`/`--surface` mix on a plain chat, and over a chat picture its own glass, a lighter
