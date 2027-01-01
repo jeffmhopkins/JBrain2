@@ -403,6 +403,9 @@ export const walkStep = (walk, pos, tick, near = ARRIVE_BLOCKS) => {
 export const DROP_MAX = 3;
 // How far over its column's top block a spawn may stand before it's set down on it.
 export const FALL_SAFE = 3;
+/** The push up each loop its head is under water: on the box 0.3 rose it about 3 blocks in
+ * 5 seconds from a lake floor, against the water's pull down. */
+export const SWIM_LIFT = 0.3;
 // Horizontal progress this slow for this long, at a 1-block step, is a jump.
 export const JUMP_STALL_TICKS = 10;
 export const JUMP_STALL_MOVE = 0.2;
