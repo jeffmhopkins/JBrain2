@@ -411,42 +411,60 @@ class _Render(Protocol):
 # the standard one (owner's pick, 2027-01-01). Side by side on the box, the 9B held a shrug's
 # palms up where the 4B made fists, and its mouths read clearer, for about twice the time an
 # edit (38 s to 17 s for one picture). A puppet is painted once, so the wait is paid once.
-HD_GENERATE = "flux2-klein-9b"
-HD_EDIT = "flux2-klein-9b-edit"
-
-
 class OnHd:
     """The image renderer with each puppet step asked of the high-def model when the renderer
     can run it (`resolved`), and of its default otherwise, so a box without the 9B still
-    paints."""
+    paints. One is made for each puppet job: once the 9B finds no room beside the warm language
+    model, the rest of that job paints on the default too, rather than failing the puppet."""
 
     def __init__(self, render: Any) -> None:
         self._render = render
+        self._standard = False
 
-    def _model(self, kind: str, hd: str) -> str | None:
+    def _model(self, kind: str) -> str | None:
+        from jbrain.image_gen.render import EDIT_HD_MODEL, GEN_HD_MODEL
+
+        hd = GEN_HD_MODEL if kind == "generate" else EDIT_HD_MODEL
         resolved = getattr(self._render, "resolved", None)
-        return hd if resolved is not None and resolved(kind, hd) == hd else None
+        if self._standard or resolved is None or resolved(kind, hd) != hd:
+            return None
+        return hd
+
+    async def _on(self, kind: str, call: Any, **kw: Any) -> Any:
+        from jbrain.image_gen.render import NoRoomError
+
+        model = self._model(kind)
+        try:
+            return await call(model=model, **kw)
+        except NoRoomError:
+            if model is None:
+                raise
+            # The 9B wants room the warm language model may hold; the 4B fits beside it.
+            self._standard = True
+            return await call(model=None, **kw)
 
     async def render_generate(
         self, *, prompt: str, aspect: str | None, resolution: str | None, seed: object = None
     ) -> tuple[bytes, Any, Any]:
-        return await self._render.render_generate(
+        return await self._on(
+            "generate",
+            self._render.render_generate,
             prompt=prompt,
             aspect=aspect,
             resolution=resolution,
             seed=seed,
-            model=self._model("generate", HD_GENERATE),
         )
 
     async def render_edit(
         self, *, prompt: str, source_bytes: bytes, resolution: str | None, seed: object = None
     ) -> tuple[bytes, Any]:
-        return await self._render.render_edit(
+        return await self._on(
+            "edit",
+            self._render.render_edit,
             prompt=prompt,
             source_bytes=source_bytes,
             resolution=resolution,
             seed=seed,
-            model=self._model("edit", HD_EDIT),
         )
 
 

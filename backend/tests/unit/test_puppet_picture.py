@@ -1301,9 +1301,11 @@ def _router_of(text: str = "", **kw: Any) -> Any:
 class _Asked:
     """A renderer that records the model each ask named, and can run only what it lists."""
 
-    def __init__(self, runs: set[str]) -> None:
+    def __init__(self, runs: set[str], full: bool = False) -> None:
         self.runs: set[str] = runs
+        self.full = full
         self.models: list[str | None] = []
+        self.asks: list[dict[str, Any]] = []
 
     def resolved(self, kind: str, model: str | None = None) -> str | None:
         return model if model in self.runs else None
@@ -1313,7 +1315,12 @@ class _Asked:
         return b"g", None, None
 
     async def render_edit(self, **kw: Any) -> tuple[bytes, Any]:
+        from jbrain.image_gen.render import NoRoomError
+
         self.models.append(kw["model"])
+        self.asks.append(kw)
+        if self.full and kw["model"]:
+            raise NoRoomError("no room")
         return b"e", None
 
 
@@ -1328,3 +1335,22 @@ async def test_a_puppet_paints_on_the_high_def_model_and_falls_back_without_it()
     await off.render_generate(prompt="p", aspect="1:1", resolution="medium")
     await off.render_edit(prompt="p", source_bytes=b"x", resolution="medium")
     assert standard.models == [None, None]
+    assert hd.asks[0] == {
+        "prompt": "p",
+        "source_bytes": b"x",
+        "resolution": "medium",
+        "seed": 3,
+        "model": "flux2-klein-9b-edit",
+    }
+
+
+async def test_a_puppet_with_no_room_for_the_high_def_model_paints_on_the_standard() -> None:
+    full = _Asked({"flux2-klein-9b-edit"}, full=True)
+    on = pp.OnHd(full)
+    assert await on.render_edit(prompt="p", source_bytes=b"x", resolution="medium") == (
+        b"e",
+        None,
+    )
+    await on.render_edit(prompt="p", source_bytes=b"x", resolution="medium")
+    # Once full, the rest of the job stays on the standard model: one puppet, one look.
+    assert full.models == ["flux2-klein-9b-edit", None, None]
