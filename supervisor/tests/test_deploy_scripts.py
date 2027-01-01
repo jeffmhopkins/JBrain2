@@ -531,9 +531,8 @@ def test_sync_prunes_stale_prompt_caches_through_the_guarded_script() -> None:
     fn = _prompt_cache_fn()
     assert 'docker volume inspect "$_vol"' in fn and "|| return 0" in fn
     assert "--network none" in fn and '-e KEEP="$ids"' in fn
-    # The next build's caches follow the roster only while the image holds that build.
-    assert '-e KEEP_NEXT="$_next_keep"' in fn
-    assert '[ -f "$PWD/local-models/gufo-next.txt" ] && _next_keep="$ids"' in fn
+    # No image holds a next build now, so a leftover marker keeps none of its caches.
+    assert "gufo-next.txt" not in fn
     assert '-v "$_vol:/cache"' in fn
     assert "prune-local-weights.sh:/prune.sh:ro" in fn
     assert fn.count(" -v ") == 2, "only the cache volume and the script are mounted"
@@ -551,7 +550,7 @@ def test_the_prompt_cache_sweep_runs_on_the_no_change_sync_too() -> None:
 
 
 def _run_prompt_cache_prune(
-    prompt: Path, keep: str, keep_next: str = ""
+    prompt: Path, keep: str
 ) -> subprocess.CompletedProcess[str]:
     text = _sync_text()
     line = next(x for x in text.splitlines() if x.startswith("PROMPT_CACHE_PRUNE="))
@@ -562,7 +561,6 @@ def _run_prompt_cache_prune(
     env = {
         "PATH": os.environ["PATH"],
         "KEEP": keep,
-        "KEEP_NEXT": keep_next,
         "PRUNE_WHAT": "cache",
     }
     return subprocess.run(
@@ -590,18 +588,16 @@ def test_the_prompt_cache_prune_keeps_only_the_kept_models(tmp_path: Path) -> No
 
 
 @pytest.mark.skipif(shutil.which("sh") is None, reason="no POSIX sh available")
-def test_the_next_builds_prompt_caches_go_once_it_is_not_built(tmp_path: Path) -> None:
-    # The next Gufo (GUFO_ENGINE_PLAN G8, G9) keeps its own disk tier beside the current
-    # one's. While the image holds it, its caches follow the roster; once it does not,
-    # the sync passes an empty keep set and every one goes, the current's untouched.
+def test_the_next_builds_prompt_caches_all_go(tmp_path: Path) -> None:
+    # The next Gufo (GUFO_ENGINE_PLAN G8, G9) kept its own disk tier beside the
+    # current one's, and no image holds it now: every folder of it goes, even one
+    # named for a kept model, and the current build's kept cache stays.
     prompt = tmp_path / "prompt"
     following = tmp_path / "prompt-next"
     for root in (prompt, following):
         for name in ("kept-model", "gone-model"):
             (root / name).mkdir(parents=True)
-    _run_prompt_cache_prune(prompt, "kept-model", "kept-model")
-    assert [p.name for p in following.iterdir()] == ["kept-model"]
-    _run_prompt_cache_prune(prompt, "kept-model", "")
+    _run_prompt_cache_prune(prompt, "kept-model")
     assert list(following.iterdir()) == []
     assert [p.name for p in prompt.iterdir()] == ["kept-model"]
 
@@ -2888,6 +2884,10 @@ def test_launch_lines_naming_the_removed_second_gufo_name_the_one_left(
     drop = text.index("\n  local_engine_drop_next\n")
     assert text.index("\n  local_engine_select\n") < drop
     assert drop < text.index('local_engine_start "$_ready_final"')
+    # An update run by the script before this one never calls it, so the start does too.
+    engine = LOCAL_ENGINE.read_text()
+    start = engine.index("local_engine_start() {")
+    assert "  local_engine_drop_next\n" in engine[start : engine.index("\n}\n", start)]
 
 
 def test_retiring_is_a_quiet_no_op_on_a_clean_box(tmp_path: Path) -> None:

@@ -311,6 +311,9 @@ local_engine_start() {
   LOCAL_ENGINE_STARTED=''
   _le_ready="${1:-}"
   local_engine_retire
+  # Here too, not only in the update: an update started by the script before this one never
+  # calls it, and this is the last step before the engine reads its launch lines.
+  local_engine_drop_next
   case "$_le_ready" in
     1) ;;
     *)

@@ -979,11 +979,13 @@ compiled two, each under its own time limit.
   with both builds started the next one before any smoke test; and that update ran the old
   `update-inner.sh` against the new `local-engine.sh`, which no longer had
   `local_engine_drop_next`, so it stopped at its last steps (the engine came back; a second update
-  finished clean). A later comparison that brings the switch back should reset the stored choice.
+  finished clean). The box still stores `next` as that choice, read by nothing now: a later
+  comparison that brings the switch back must reset it first.
 
 The owner then asked for it to be the only engine: `PIN` and the patches are now those built as
 `gufo-next`, and the second build, its switch and its marker are removed again, as in G8. The next
-build's disk tier (`prompt-next/`) is swept by the first sync without a marker. Going back is a
+build's disk tier (`prompt-next/`) is swept by every sync now, and the engine's start rewrites launch
+lines that still name `gufo-next`, so the update that lands it needs neither step of the old script. Going back is a
 revert of that change.
 
 ## 6. Risks
