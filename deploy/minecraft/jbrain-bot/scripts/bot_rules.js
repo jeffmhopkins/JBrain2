@@ -24,6 +24,8 @@ export const SHEAR_RANGE = 16;
 export const SHEAR_REACH = 2.5;
 export const SHEAR_PICKUP_TICKS = 3 * 20;
 export const SHEAR_TICKS = 30 * 20;
+// A kill for the wool, with no shears: a hit sheep runs, and the chase takes longer.
+export const KILL_TICKS = 60 * 20;
 // The wool a shear walks over: only what lies this close to where the sheep stood.
 export const SHEAR_DROP_REACH = 3;
 

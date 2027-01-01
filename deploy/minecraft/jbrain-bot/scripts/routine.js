@@ -854,8 +854,10 @@ export const learn = (s, answer, st) => {
       st.pause = true;
       return;
     }
-    // Each try counts, a sheep found or not: no sheep near is no reason to stop yet.
-    st.shear_tries += 1;
+    // A try that got no wool counts, a sheep found or not: no sheep near is no reason to
+    // stop yet. One that got some doesn't: a kill gives one wool, and trial 30
+    // (2027-01-01) used its eight tries on two kills and six chases that timed out.
+    if (!(Number(answer.count) > 0)) st.shear_tries += 1;
     st.shear_why = outcome || status;
     st.shear_wait = outcome.startsWith("no sheep");
     st.fails = 0;
