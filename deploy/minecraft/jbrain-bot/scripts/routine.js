@@ -1011,7 +1011,9 @@ export const learn = (s, answer, st) => {
     // stop yet. One that got some doesn't: a kill gives one wool, and trial 30
     // (2027-01-01) used its eight tries on two kills and six chases that timed out.
     // None in sight isn't a try either: the straight line's legs count those.
-    const none = outcome.startsWith("no sheep") && !s.seen;
+    // Nor one that ran off the area its points were sent for: sent again, the points come
+    // centered where the bot is now.
+    const none = (outcome.startsWith("no sheep") && !s.seen) || outcome.startsWith("the sheep ran past");
     if (!none && (!(Number(answer.count) > 0) || ++st.shear_got > SHEAR_GOT_MAX)) st.shear_tries += 1;
     st.shear_why = outcome || status;
     st.shear_wait = outcome.startsWith("no sheep");
