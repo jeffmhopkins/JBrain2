@@ -2610,7 +2610,11 @@ const loop = () => {
     }
     // A run is a long walk's only: never into a mine's steps, a chase, or the next task,
     // and hunger goes several times faster at one.
-    if (task?.kind !== "go_to" && b.isSprinting) b.isSprinting = false;
+    if (task?.kind !== "go_to" && b.isSprinting) {
+      try {
+        b.isSprinting = false;
+      } catch {}
+    }
   } catch (e) {
     const t = task;
     task = undefined;
