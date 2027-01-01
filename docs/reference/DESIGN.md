@@ -527,11 +527,11 @@ fast it read and wrote.
   of `docs/mocks/vitals-lane-colors/`), the busiest four furthest apart, and every pair
   clears the color-blind and normal-vision separation floors in both themes [decided]. Each
   bucket's reading colored in proportion to the seconds each feature's local calls held a
-  model in it, or a render ran (`/api/ops/vitals/attribution`; renders come from the box's
-  `image_render` record, music told apart by its ACE-Step model, owner 2026-12-14), and only
+  model in it, or a render ran (`/api/ops/vitals/attribution`; a render is a row of the
+  model-call record with Images or Music as its feature, owner 2026-12-14, and one from
+  before renders had rows comes from the box's `image_render` record), and only
   up to how much of the bucket was held at all. The rest stays **gray**: a model load, work
-  nothing accounts for. Render lanes reach back only as far as the box's events are kept
-  (a day). A GPU
+  nothing accounts for. A GPU
   percentage cannot honestly be divided between concurrent calls; model-busy time can.
   Hovering a column with a mouse names the calls in flight in fine columns and each
   feature's share in wide ones.
@@ -717,6 +717,16 @@ fast it read and wrote.
   gateway proxies, Coder's route), cross-process, kept thirty days. Cloud calls carry a
   *cloud* chip and add no GPU time. The running list is every open call however old; a
   call cut off by a restart settles as *stopped*.
+- **Image and music renders list beside the calls** [decided, owner 2027-01-01: "image calls
+  show up … their prompt and where they're going, what model they're using"]. A render
+  opens a row of the same record (`caller` *render*, feature Images or Music, whatever
+  asked for it), so it counts in the legend's shares and sits on its chat's turn card when
+  a chat asked. Its card reads *image render*, *image edit* or *music render*, where it came
+  from (the chat's title) and what it was for (*Painting a theme background*, *jerv
+  painting a picture*), two lines of its prompt, its size and steps, and its model; its
+  page shows the whole prompt where a call shows where its time went. It has no tokens,
+  so it is never in the speeds. A render inside a firewalled scope keeps no prompt, and a
+  prompt is dropped with the previews once no range reaches it.
 - **Every model call streams, so every call is read the same way** [decided, owner
   2026-12-16: "force all calls through the same streaming path"; "close the other path
   too"]. The vitals row learns a call's first word and running output from its streamed

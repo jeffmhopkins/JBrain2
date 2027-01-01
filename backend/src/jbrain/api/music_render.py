@@ -33,6 +33,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from jbrain import model_calls
 from jbrain.agent.musicmaketools import music_view
 from jbrain.agent.musicrenders import ChatMusicRenders
 from jbrain.api import jshare as jshare_api
@@ -757,23 +758,24 @@ async def _render_one(
     on_progress: OnProgress | None,
 ) -> GeneratedMusic:
     source_id, window, extend_from = await _lineage(body, owner, request)
-    row = await _render(request).music(
-        ctx_for(owner),
-        prompt=body.prompt,
-        duration_s=body.duration_s,
-        bpm=body.bpm,
-        keyscale=body.keyscale,
-        timesignature=body.timesignature,
-        seed=body.seed,
-        lyrics=body.lyrics,
-        language=body.language,
-        model=body.model,
-        on_progress=on_progress,
-        score=body.score,
-        source_id=source_id,
-        window=window,
-        extend_from=extend_from,
-    )
+    with model_calls.about(purpose="Made on the Music screen"):
+        row = await _render(request).music(
+            ctx_for(owner),
+            prompt=body.prompt,
+            duration_s=body.duration_s,
+            bpm=body.bpm,
+            keyscale=body.keyscale,
+            timesignature=body.timesignature,
+            seed=body.seed,
+            lyrics=body.lyrics,
+            language=body.language,
+            model=body.model,
+            on_progress=on_progress,
+            score=body.score,
+            source_id=source_id,
+            window=window,
+            extend_from=extend_from,
+        )
     start_lyric_check(request, ctx_for(owner), row)
     return row
 
@@ -852,11 +854,12 @@ async def make_music_cover(music_id: str, owner: OwnerDep, request: Request) -> 
             detail="The box is rendering something else; make the cover once that's done.",
         )
     try:
-        png, _spec, _stats = await render.render_generate(
-            prompt=cover_prompt(row.prompt, row.lyrics, row.title),
-            aspect=_COVER_ASPECT,
-            resolution=_COVER_RESOLUTION,
-        )
+        with model_calls.about(purpose="Painting a song's cover"):
+            png, _spec, _stats = await render.render_generate(
+                prompt=cover_prompt(row.prompt, row.lyrics, row.title),
+                aspect=_COVER_ASPECT,
+                resolution=_COVER_RESOLUTION,
+            )
     except Exception as exc:
         status, detail = classify(exc)
         if status == 502:
@@ -924,15 +927,16 @@ async def paint_music_cover(music_id: str, owner: OwnerDep, request: Request) ->
     keeps it with `PUT /generated/{id}/cover`."""
     row = await _track(request, owner, music_id)
     render = _idle_render(request)
-    return _preview(
-        await _drawn(
-            render.render_generate(
-                prompt=cover_prompt(row.prompt, row.lyrics, row.title),
-                aspect=_COVER_ASPECT,
-                resolution=_COVER_RESOLUTION,
+    with model_calls.about(purpose="Painting a song's cover"):
+        return _preview(
+            await _drawn(
+                render.render_generate(
+                    prompt=cover_prompt(row.prompt, row.lyrics, row.title),
+                    aspect=_COVER_ASPECT,
+                    resolution=_COVER_RESOLUTION,
+                )
             )
         )
-    )
 
 
 @router.post("/generated/{music_id}/cover/edit")
@@ -959,15 +963,16 @@ async def edit_music_cover(
             status_code=409, detail="There is no cover to edit yet: paint one first."
         )
     render = _idle_render(request)
-    return _preview(
-        await _drawn(
-            render.render_edit(
-                prompt=cover_edit_prompt(prompt),
-                source_bytes=source,
-                resolution=_COVER_RESOLUTION,
+    with model_calls.about(purpose="Editing a song's cover"):
+        return _preview(
+            await _drawn(
+                render.render_edit(
+                    prompt=cover_edit_prompt(prompt),
+                    source_bytes=source,
+                    resolution=_COVER_RESOLUTION,
+                )
             )
         )
-    )
 
 
 @list_router.put("/generated/{music_id}/cover")
@@ -1140,17 +1145,18 @@ def _sketches(request: Request) -> RenderJobs[SketchOut]:
 async def _sketch(
     body: SketchRequest, request: Request, on_progress: OnProgress | None
 ) -> SketchOut:
-    result, _spec, _stats = await _render(request).render_gufo_music(
-        prompt=body.prompt,
-        lyrics=body.lyrics,
-        bpm=body.bpm,
-        keyscale=body.keyscale,
-        language=body.language,
-        seed=body.seed,
-        model=body.model,
-        plan_only=True,
-        on_progress=on_progress,
-    )
+    with model_calls.about(purpose="Sketched on the Music screen"):
+        result, _spec, _stats = await _render(request).render_gufo_music(
+            prompt=body.prompt,
+            lyrics=body.lyrics,
+            bpm=body.bpm,
+            keyscale=body.keyscale,
+            language=body.language,
+            seed=body.seed,
+            model=body.model,
+            plan_only=True,
+            on_progress=on_progress,
+        )
     header = score_header(result.score, MUSIC_BPM_RANGE)
     return SketchOut(
         score=result.score,

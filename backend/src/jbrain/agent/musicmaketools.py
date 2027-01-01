@@ -30,12 +30,13 @@ from typing import TYPE_CHECKING, Any
 import structlog
 from sqlalchemy import select
 
+from jbrain import model_calls
 from jbrain.agent.chat_images import CREW_TRACK_MISS, CrewReach, crew_reach, id_prefix
 from jbrain.agent.clock import NEWS_CAME_IN, unless_news, until_done_seconds, until_ended
 from jbrain.agent.contracts import ViewPayload
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.agent.musicrenders import ChatMusicRenders, MusicQueueFull, MusicRender, where
-from jbrain.agent.renderqueue import admit_render, refund_render, render_turn
+from jbrain.agent.renderqueue import admit_render, refund_render, render_purpose, render_turn
 from jbrain.db.session import scoped_session
 from jbrain.image_gen import catalog
 from jbrain.image_gen.comfyui import (
@@ -393,14 +394,15 @@ def build_music_make_handlers(
 
         async def run(on_progress: OnProgress) -> GeneratedMusic:
             try:
-                row = await render.music(
-                    ctx.session,
-                    **kw,
-                    on_progress=on_progress,
-                    in_library=False,
-                    agent_session_id=ctx.agent_session_id,
-                    row_id=row_id,
-                )
+                with model_calls.about(purpose=render_purpose(tool)):
+                    row = await render.music(
+                        ctx.session,
+                        **kw,
+                        on_progress=on_progress,
+                        in_library=False,
+                        agent_session_id=ctx.agent_session_id,
+                        row_id=row_id,
+                    )
             except _NOT_RENDERED:
                 # Refused before any GPU work: its place in the crew's caps goes back.
                 refund_render(ctx, tool)

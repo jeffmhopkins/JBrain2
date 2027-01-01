@@ -30,6 +30,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from jbrain import model_calls
 from jbrain.api.deps import OwnerDep
 from jbrain.api.images import MAX_IMAGE_BYTES, sniff_image_type
 from jbrain.api.notes import ctx_for
@@ -177,14 +178,15 @@ async def generate_image(
         if body.free_llm:
             await _render(request).image_model("generate", body.model)
         async with _lent(request, body.free_llm):
-            row = await _render(request).generate(
-                ctx_for(owner),
-                prompt=prompt,
-                aspect=body.aspect,
-                resolution=body.resolution,
-                seed=body.seed,
-                model=body.model,
-            )
+            with model_calls.about(purpose="Made on the Images screen"):
+                row = await _render(request).generate(
+                    ctx_for(owner),
+                    prompt=prompt,
+                    aspect=body.aspect,
+                    resolution=body.resolution,
+                    seed=body.seed,
+                    model=body.model,
+                )
     except (RenderValidationError, ModelNotInstalledError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except NoRoomError as exc:
@@ -276,16 +278,17 @@ async def edit_image(
         if body.free_llm:
             await _render(request).image_model("edit", body.model)
         async with _lent(request, body.free_llm):
-            row = await _render(request).edit(
-                ctx_for(owner),
-                prompt=prompt,
-                source_bytes=source_bytes,
-                source_sha=source_sha,
-                resolution=body.resolution,
-                extra_sources=extra_sources,
-                seed=body.seed,
-                model=body.model,
-            )
+            with model_calls.about(purpose="Made on the Images screen"):
+                row = await _render(request).edit(
+                    ctx_for(owner),
+                    prompt=prompt,
+                    source_bytes=source_bytes,
+                    source_sha=source_sha,
+                    resolution=body.resolution,
+                    extra_sources=extra_sources,
+                    seed=body.seed,
+                    model=body.model,
+                )
     except (RenderValidationError, ModelNotInstalledError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except NoRoomError as exc:

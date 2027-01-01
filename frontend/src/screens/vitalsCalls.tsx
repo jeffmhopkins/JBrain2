@@ -42,6 +42,12 @@ export const ROW_CAP = 4;
 
 type Named = { kind: string; caller: string; who: string; label: string };
 
+/** An image or music render, listed beside the model calls: it holds the GPU but no language
+ *  model, so it has a prompt and a size where a call has tokens and speeds. */
+export function isRender(c: { caller: string }): boolean {
+  return c.caller === "render";
+}
+
 /** What a call is, in the owner's words. A described call says it itself ("Campaign GM");
  *  one from before calls were described, or made outside any scope, falls back on its
  *  caller and task label. */
@@ -103,6 +109,14 @@ function cachedShare(input: number | null, cached: number | null): string {
  *  written, and both speeds. */
 function CallNumbers({ call }: { call: ModelCall }) {
   const written = call.output_tokens ?? call.live_tokens;
+  if (isRender(call)) {
+    return (
+      <span className="vc-nums">
+        {call.detail && <span>{call.detail}</span>}
+        <span>{call.model}</span>
+      </span>
+    );
+  }
   return (
     <span className="vc-nums">
       {call.input_tokens !== null && (
@@ -217,6 +231,7 @@ function RunningCall({
   onOpen: (call: ModelCall) => void;
 }) {
   const reading = call.first_token_ms === null;
+  const render = isRender(call);
   const where = callWhere(call);
   const live = useLiveCalls().get(call.id);
   return (
@@ -234,7 +249,9 @@ function RunningCall({
         <Preview text={call.preview} />
         {call.purpose !== "" && <span className="vc-why">{call.purpose}</span>}
         <span className="vc-phase">
-          {reading ? (
+          {render ? (
+            "rendering…"
+          ) : reading ? (
             "reading the prompt…"
           ) : (
             <>
@@ -356,7 +373,8 @@ function GroupRow({
           <Preview text={group.preview} />
           <span className="vc-nums">
             <span>
-              <b>{group.calls}</b> {group.calls === 1 ? "call" : "calls"}
+              <b>{group.calls}</b> {isRender(group) ? "render" : "call"}
+              {group.calls === 1 ? "" : "s"}
               {group.failed > 0 && `, ${group.failed} failed`}
             </span>
             {group.input_tokens > 0 && (
@@ -683,12 +701,8 @@ export function CallDetail({
   const running = call.ended_ms === null;
   const live = useLiveCalls().get(call.id);
   const end = call.ended_ms ?? now;
-  const first = call.first_token_ms;
-  const prefillMs = first !== null ? first - call.started_ms : end - call.started_ms;
-  const writeMs = first !== null ? end - first : 0;
   const where = callWhere(call);
-  const fresh =
-    call.input_tokens !== null ? Math.max(0, call.input_tokens - (call.cached_tokens ?? 0)) : null;
+  const render = isRender(call);
   const status = running
     ? "Running"
     : call.status === "ok"
@@ -721,7 +735,9 @@ export function CallDetail({
           </div>
           <div className="vc-hero-title">{callTitle(call)}</div>
           {where !== "" && <div className="vc-where">{where}</div>}
-          <Preview text={call.preview} />
+          {/* A render's whole prompt is its own section below: two lines of it here would
+              say it twice. */}
+          {!render && <Preview text={call.preview} />}
           {call.purpose !== "" && <div className="vc-why">{call.purpose}</div>}
           {running && live && live.text !== "" && (
             <LiveLine text={live.text} written={live.written} lines={4} />
@@ -729,56 +745,11 @@ export function CallDetail({
           {call.error !== "" && <div className="vc-error">{call.error}</div>}
         </section>
 
-        <div className="vitals-sec-head">Where the time went</div>
-        <section className="card vc-time">
-          <div className="vc-phases" aria-hidden="true">
-            <i className="prefill" style={{ flex: Math.max(prefillMs, 1) }} />
-            {writeMs > 0 && <i className="write" style={{ flex: writeMs }} />}
-          </div>
-          <div className="vc-phase-labels">
-            <span>
-              {first === null && running ? "reading the prompt… " : "prefill "}
-              {formatDuration(prefillMs)}
-            </span>
-            {writeMs > 0 && (
-              <span>
-                {running ? "writing " : "decode "}
-                {formatDuration(writeMs)}
-                {running ? "…" : ""}
-              </span>
-            )}
-          </div>
-          <div className="vc-metrics">
-            <Metric
-              k="Prompt in"
-              v={call.input_tokens === null ? "—" : formatCount(call.input_tokens)}
-            />
-            <Metric
-              k="From cache"
-              v={
-                call.input_tokens && call.cached_tokens !== null
-                  ? `${Math.round((call.cached_tokens / call.input_tokens) * 100)}%`
-                  : "—"
-              }
-            />
-            <Metric k="Prefill speed" v={formatRate(call.prefill_tps)} />
-            <Metric
-              k={running ? "Written so far" : "Written"}
-              v={formatCount(call.output_tokens ?? call.live_tokens ?? 0)}
-            />
-            <Metric k="Decode speed" v={formatRate(call.decode_tps)} />
-            <Metric
-              k="First word"
-              v={first === null ? "—" : formatDuration(first - call.started_ms)}
-            />
-          </div>
-          <CallSpeedGraph call={call} now={now} />
-          <p className="vitals-note">
-            {call.timed_by_engine
-              ? `Timed by the engine. Prefill read ${fresh === null ? "the" : formatCount(fresh)} fresh prompt tokens.`
-              : "Split at the first word, so a cold model load counts as prefill."}
-          </p>
-        </section>
+        {render ? (
+          <RenderDetail call={call} />
+        ) : (
+          <CallTime call={call} now={now} running={running} />
+        )}
 
         <div className="vitals-sec-head">Ran on</div>
         <section className="card vitals-kv">
@@ -792,6 +763,97 @@ export function CallDetail({
         {turnAction}
       </main>
     </div>
+  );
+}
+
+/** What a render was asked and made: its whole prompt, which the list shows two lines of, and
+ *  its size and steps (owner, 2027-01-01: "their prompt and where they're going"). */
+function RenderDetail({ call }: { call: ModelCall }) {
+  return (
+    <>
+      <div className="vitals-sec-head">Prompt</div>
+      <section className="card">
+        {call.prompt ? (
+          <p className="vc-prompt">{call.prompt}</p>
+        ) : (
+          <p className="vitals-note">
+            Not kept: it was made inside a private chat, or longer ago than any range here.
+          </p>
+        )}
+      </section>
+      {call.detail && (
+        <>
+          <div className="vitals-sec-head">Render</div>
+          <section className="card vitals-kv">
+            <Field k="size and steps" v={call.detail} />
+          </section>
+        </>
+      )}
+    </>
+  );
+}
+
+/** Where a model call's time went: reading the prompt, then writing the answer. */
+function CallTime({ call, now, running }: { call: ModelCall; now: number; running: boolean }) {
+  const end = call.ended_ms ?? now;
+  const first = call.first_token_ms;
+  const prefillMs = first !== null ? first - call.started_ms : end - call.started_ms;
+  const writeMs = first !== null ? end - first : 0;
+  const fresh =
+    call.input_tokens !== null ? Math.max(0, call.input_tokens - (call.cached_tokens ?? 0)) : null;
+  return (
+    <>
+      <div className="vitals-sec-head">Where the time went</div>
+      <section className="card vc-time">
+        <div className="vc-phases" aria-hidden="true">
+          <i className="prefill" style={{ flex: Math.max(prefillMs, 1) }} />
+          {writeMs > 0 && <i className="write" style={{ flex: writeMs }} />}
+        </div>
+        <div className="vc-phase-labels">
+          <span>
+            {first === null && running ? "reading the prompt… " : "prefill "}
+            {formatDuration(prefillMs)}
+          </span>
+          {writeMs > 0 && (
+            <span>
+              {running ? "writing " : "decode "}
+              {formatDuration(writeMs)}
+              {running ? "…" : ""}
+            </span>
+          )}
+        </div>
+        <div className="vc-metrics">
+          <Metric
+            k="Prompt in"
+            v={call.input_tokens === null ? "—" : formatCount(call.input_tokens)}
+          />
+          <Metric
+            k="From cache"
+            v={
+              call.input_tokens && call.cached_tokens !== null
+                ? `${Math.round((call.cached_tokens / call.input_tokens) * 100)}%`
+                : "—"
+            }
+          />
+          <Metric k="Prefill speed" v={formatRate(call.prefill_tps)} />
+          <Metric
+            k={running ? "Written so far" : "Written"}
+            v={formatCount(call.output_tokens ?? call.live_tokens ?? 0)}
+          />
+          <Metric k="Decode speed" v={formatRate(call.decode_tps)} />
+          <Metric
+            k="First word"
+            v={first === null ? "—" : formatDuration(first - call.started_ms)}
+          />
+        </div>
+        <CallSpeedGraph call={call} now={now} />
+        <p className="vitals-note">
+          {call.timed_by_engine
+            ? `Timed by the engine. Prefill read ${fresh === null ? "the" : formatCount(fresh)} fresh prompt tokens.`
+            : "Split at the first word, so a cold model load counts as prefill."}
+        </p>
+      </section>
+    </>
   );
 }
 

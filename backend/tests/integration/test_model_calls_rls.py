@@ -1193,3 +1193,105 @@ async def test_a_chat_a_walled_turn_spoke_in_stays_walled(wired: async_sessionma
     assert _calls_alone(await vitals_turns.peek(wired, OWNER, later))
     assert await vitals_turns.call_shown(wired, OWNER, await _call_of(wired, later)) is False
     assert first != later
+
+
+async def _render(prompt: str, **about: Any) -> None:
+    with model_calls.about(**about):
+        async with model_calls.track(
+            model_calls.RENDER,
+            "image render",
+            model="flux2-klein-4b",
+            kind="image render",
+            activity=model_calls.IMAGES,
+            prompt=prompt,
+            detail="1024×1024, 4 steps",
+        ):
+            await asyncio.sleep(0.01)
+    await _settled()
+
+
+async def test_a_render_lists_as_images_with_its_whole_prompt_and_no_speeds(
+    wired: async_sessionmaker,
+) -> None:
+    """Migration 0447: a render is listed like a call (owner, 2027-01-01: "their prompt and
+    where they're going, what model they're using"), under Images whoever asked, with its
+    whole prompt and its size, and never as a language model in the speeds."""
+    prompt = "a fox in snow\nwatercolor\nsoft light"
+    await _render(
+        prompt,
+        activity=model_calls.CHAT,
+        subject="Winter cards",
+        purpose="jerv painting a picture",
+        preview="make me a card",
+    )
+    found = await model_calls.window(wired, OWNER, seconds=60)
+    (call,) = found["calls"]
+    assert (call["caller"], call["activity"], call["kind"]) == ("render", "images", "image render")
+    assert (call["subject"], call["purpose"]) == ("Winter cards", "jerv painting a picture")
+    assert call["prompt"] == prompt
+    # The card's two lines are the render's own prompt, not the chat message it came from.
+    assert call["preview"] == "a fox in snow\nwatercolor"
+    assert call["detail"] == "1024×1024, 4 steps"
+    assert (call["input_tokens"], call["output_tokens"], call["decode_tps"]) == (None, None, None)
+    assert [a["activity"] for a in found["activities"]] == ["images"]
+    assert found["activities"][0]["busy_ms"] > 0
+    speed = await model_calls.speed(wired, OWNER, seconds=60, buckets=6)
+    assert speed["models"] == [] and speed["slowest"] == []
+
+
+async def test_a_render_in_a_firewalled_scope_keeps_no_prompt(wired: async_sessionmaker) -> None:
+    await _render("a picture of my bloodwork", walled=True)
+    (call,) = (await model_calls.window(wired, OWNER, seconds=60))["calls"]
+    assert (call["prompt"], call["preview"], call["detail"]) == ("", "", "1024×1024, 4 steps")
+
+
+async def test_prune_drops_a_renders_prompt_with_its_preview(wired: async_sessionmaker) -> None:
+    await _render("an old fox")
+    old = datetime.now(tz=UTC) - model_calls.PREVIEW_RETENTION - timedelta(minutes=1)
+    async with scoped_session(wired, OWNER) as session:
+        await session.execute(text("UPDATE app.model_calls SET started_at = :old"), {"old": old})
+    await model_calls.prune(wired, OWNER)
+    async with scoped_session(wired, OWNER) as session:
+        kept = (await session.execute(text("SELECT prompt, preview FROM app.model_calls"))).one()
+    assert tuple(kept) == ("", "")
+
+
+async def test_attribution_draws_a_render_from_its_row_once(wired: async_sessionmaker) -> None:
+    """A render with a row is drawn from the row, not again from the box's render record; one
+    from before renders had rows (no row beside its record) is still drawn from the record."""
+    now = datetime.now(tz=UTC).replace(second=0, microsecond=0)
+    async with scoped_session(wired, OWNER) as session:
+        await session.execute(text("DELETE FROM app.box_events"))
+        await session.execute(
+            text(
+                "INSERT INTO app.model_calls"
+                " (started_at, ended_at, caller, model, activity, local)"
+                " VALUES (:a, :b, 'render', 'flux2-klein-4b', 'images', true),"
+                " (:c, :d, 'render', 'yue2', 'music', true)"
+            ),
+            {
+                "a": now - timedelta(seconds=150),
+                "b": now - timedelta(seconds=90),
+                "c": now - timedelta(seconds=50),
+                "d": now - timedelta(seconds=20),
+            },
+        )
+        await session.execute(
+            text(
+                "INSERT INTO app.box_events (id, at, ended_at, kind, subject, status, source)"
+                " VALUES (gen_random_uuid(), :a, :b, 'image_render', 'flux2-klein-4b', 'ok',"
+                " 'api'),"
+                " (gen_random_uuid(), :c, :d, 'image_render', 'flux2-klein-4b', 'ok', 'api')"
+            ),
+            {
+                # The first is the row's own record; the second an older render with no row.
+                "a": now - timedelta(seconds=149),
+                "b": now - timedelta(seconds=90),
+                "c": now - timedelta(seconds=110),
+                "d": now - timedelta(seconds=100),
+            },
+        )
+    found = await model_calls.attribution(wired, OWNER, seconds=180, buckets=3, now=now)
+    assert [round(v) for v in found["busy_s"]["images"]] == [40, 0, 0]
+    # A YuE2 song is music by its row, though its model is not ACE-Step.
+    assert [round(v) for v in found["busy_s"]["music"]] == [0, 30, 0]

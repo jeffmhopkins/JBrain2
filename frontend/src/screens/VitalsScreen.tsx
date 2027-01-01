@@ -48,6 +48,7 @@ import {
   callTitle,
   formatDuration,
   formatRate,
+  isRender,
 } from "./vitalsCalls";
 import { type SpeedLine, buildSpeedLines, speedDuring } from "./vitalsSpeedLines";
 import { TurnPeek } from "./vitalsTurnPeek";
@@ -507,7 +508,10 @@ function VitalsPlot({
   // The lines follow one model, the busiest on the GPU: two models' speeds on one line
   // would read as the box speeding up and slowing down when it only switched models.
   // A call writing now leads over one that finished: it is what the owner is watching.
-  const writing = following ? (calls?.running ?? []).find((c) => c.local) : undefined;
+  // A render writes no tokens, so it has no speed line to follow.
+  const writing = following
+    ? (calls?.running ?? []).find((c) => c.local && !isRender(c))
+    : undefined;
   const lead =
     speed?.models.find((m) => m.local && m.model === writing?.model) ??
     speed?.models.find((m) => m.local) ??

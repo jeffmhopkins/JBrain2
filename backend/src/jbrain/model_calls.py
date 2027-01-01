@@ -61,6 +61,10 @@ CODE = "code"
 EXTERNAL = "external"
 PET = "pet"
 BACKGROUND = "background"
+# An image or music render (`image_gen.render`): listed like a call so the page can show what it
+# was asked and what asked for it, but it holds no language model, so it has no tokens and no
+# speeds, and its GPU time is drawn from the box's own render record (`attribution`).
+RENDER = "render"
 
 # What the page groups and colors by: the feature a call served, in the owner's words. Set
 # by an `about` scope where the work starts; a call outside any scope falls back on its caller.
@@ -69,13 +73,14 @@ GAMES = "games"
 CODER = "coder"
 JOBS = "jobs"
 ACTIVITIES = (CHAT, GAMES, CODER, JOBS)
-# Renders hold the GPU with no model call behind them, so the graph's lanes for them come from
-# the box's own record (`box_events` image_render rows), not from this table (owner,
-# 2026-12-14: "categories for images and music in the plot").
+# Renders hold the GPU with no language model behind them, and get lanes of their own in the
+# graph (owner, 2026-12-14: "categories for images and music in the plot"): their RENDER rows
+# carry one of these as their activity.
 IMAGES = "images"
 MUSIC = "music"
 RENDER_LANES = (IMAGES, MUSIC)
 _CALLER_ACTIVITY = {
+    RENDER: IMAGES,
     ASSISTANT: CHAT,
     CREATURE: GAMES,
     PET: GAMES,
@@ -314,6 +319,10 @@ def _clip(value: str) -> str:
     return value if len(value) <= _TEXT_MAX else value[: _TEXT_MAX - 1] + "…"
 
 
+# The most of a render's prompt a row keeps: every prompt the image and music screens take fits,
+# and a runaway one is still cut short of bloating a row the page reads every second.
+_PROMPT_MAX = 4000
+
 # A card shows two lines of a preview; a third is never read, so it is never kept.
 _PREVIEW_LINES = 2
 
@@ -330,10 +339,10 @@ def preview_of(text: str) -> str:
 _INSERT = """
     INSERT INTO app.model_calls
         (id, started_at, caller, label, task, model, local, persona_id, robot, source,
-         activity, kind, subject, ref, purpose, via, preview, turn, walled)
+         activity, kind, subject, ref, purpose, via, preview, turn, walled, prompt, detail)
     VALUES (:id, :started_at, :caller, :label, :task, :model, :local, :persona_id, :robot,
             :source, :activity, :kind, :subject, :ref, :purpose, :via, :preview, :turn,
-            :walled)
+            :walled, :prompt, :detail)
 """
 
 _LIVE = """
@@ -660,7 +669,7 @@ def _described(caller: str, **given: str) -> dict[str, Any]:
     """The row's description: what the call site says itself, over its ambient scope."""
     scope = current()
     return {
-        "activity": scope.activity or _CALLER_ACTIVITY.get(caller, JOBS),
+        "activity": given["activity"] or scope.activity or _CALLER_ACTIVITY.get(caller, JOBS),
         "kind": _clip(given["kind"] or scope.kind),
         "subject": _clip(given["subject"] or scope.subject),
         "ref": _clip(given["ref"] or scope.ref),
@@ -978,8 +987,15 @@ async def track(
     subject: str = "",
     ref: str = "",
     purpose: str = "",
+    activity: str = "",
+    prompt: str = "",
+    detail: str = "",
 ) -> AsyncIterator[Call]:
     """Record one model call for the duration of the block.
+
+    `activity` overrides the scope's feature (a render is Images or Music whoever asked for
+    it); `prompt` is kept whole and stands in for the scope's preview (a render's own prompt,
+    not the chat message it came from), and `detail` is what else the work was (a size).
 
     Never awaits a write: the row is opened and settled by a background task, so the call
     pays for creating a task and nothing else. A call the caller abandons (an owner's Stop,
@@ -1008,8 +1024,15 @@ async def track(
         "persona_id": persona_id,
         "robot": robot,
         "source": _source,
-        **_described(caller, kind=kind, subject=subject, ref=ref, purpose=purpose),
+        **_described(
+            caller, kind=kind, subject=subject, ref=ref, purpose=purpose, activity=activity
+        ),
+        "prompt": "",
+        "detail": _clip(detail),
     }
+    if prompt and not row["walled"]:
+        row["prompt"] = prompt[:_PROMPT_MAX]
+        row["preview"] = preview_of(prompt)
     outcome["walled"] = row["walled"]
     if not outcome["walled"]:
         outcome["live"] = LivePublisher(
@@ -1057,8 +1080,8 @@ async def prune(
         )
         await session.execute(
             text(
-                "UPDATE app.model_calls SET preview = '' WHERE preview <> ''"
-                " AND started_at < :shown"
+                "UPDATE app.model_calls SET preview = '', prompt = ''"
+                " WHERE (preview <> '' OR prompt <> '') AND started_at < :shown"
             ),
             {"shown": moment - PREVIEW_RETENTION},
         )
@@ -1081,7 +1104,8 @@ _ROW = f"""
     SELECT m.id, m.started_at, m.ended_at, m.caller, {_WHO} AS who, m.label, m.task, m.model,
            m.local, m.status, m.error, m.source, m.activity, m.kind, m.subject, m.ref,
            m.purpose, m.via, m.preview, m.turn, m.first_token_at, m.input_tokens,
-           m.cached_tokens, m.output_tokens, m.live_tokens, m.live_text, m.prompt_ms, m.decode_ms
+           m.cached_tokens, m.output_tokens, m.live_tokens, m.live_text, m.prompt_ms, m.decode_ms,
+           m.prompt, m.detail
 """
 
 # Seconds a call spent reading its prompt and writing its answer. The engine's own timings
@@ -1164,6 +1188,8 @@ def _call(r: Any, now: datetime | None = None) -> dict[str, Any]:
         "purpose": r.purpose,
         "via": r.via,
         "preview": r.preview,
+        "prompt": r.prompt,
+        "detail": r.detail,
         "turn": r.turn,
         "card": _card(r.turn, r.caller, r.id),
         "input_tokens": r.input_tokens,
@@ -1380,8 +1406,9 @@ async def attribution(
     The page colors its GPU graph with this: a bucket's height is the GPU reading, split
     between features by their share of model-busy seconds in it. A GPU reading cannot be
     divided between concurrent calls honestly, so the split is by time held, and what no
-    call accounts for (a load) stays uncolored. Image and music renders are lanes of their own,
-    read from the box's render record, since no model call covers them. Each call is expanded only
+    call accounts for (a load) stays uncolored. Image and music renders are lanes of their own:
+    their RENDER rows say which, and a render from before those rows existed (January 2027) is
+    read from the box's render record instead. Each call is expanded only
     into the buckets it overlaps, so the cost follows the rows, not rows x buckets. Cloud
     calls are left out: they hold no GPU."""
     moment = now or datetime.now(tz=UTC)
@@ -1414,6 +1441,12 @@ async def attribution(
                         WHERE e.kind = :render
                           AND (e.ended_at >= :start
                                OR (e.ended_at IS NULL AND e.at >= :render_stale))
+                          -- A render with its own row above is drawn from that row.
+                          AND NOT EXISTS (
+                              SELECT 1 FROM app.model_calls r
+                              WHERE r.caller = '{RENDER}' AND r.model = e.subject
+                                AND r.started_at BETWEEN e.at - interval '5 seconds'
+                                                     AND e.at + interval '5 seconds')
                     )
                     SELECT i, c.activity,
                            sum(LEAST(c.b, (i + 1) * :step) - GREATEST(c.a, i * :step)) AS s
@@ -1591,7 +1624,7 @@ async def speed(
         FROM app.model_calls m
         LEFT JOIN app.growbot_personas p ON p.id = m.persona_id
         WHERE m.started_at >= :start AND m.started_at < :now
-          AND m.ended_at IS NOT NULL AND m.status = 'ok'
+          AND m.ended_at IS NOT NULL AND m.status = 'ok' AND m.caller <> '{RENDER}'
     """
     params = {"start": start, "now": moment}
     pct = "percentile_cont({q}) WITHIN GROUP (ORDER BY {col})"

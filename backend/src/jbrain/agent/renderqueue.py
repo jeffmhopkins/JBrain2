@@ -18,6 +18,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
 
+from jbrain import model_calls
 from jbrain.image_gen.render import (
     ModelNotInstalledError,
     NoRoomError,
@@ -94,7 +95,29 @@ def refund_render(ctx: ToolContext, tool: str) -> None:
 async def render_turn(ctx: ToolContext, tool: str) -> AsyncIterator[None]:
     """Hold the turn's one render slot for the body (a render `tool` already admitted),
     saying where a waiting call stands. A cancel (its child stopped, or Stop) leaves the line
-    without holding anyone up."""
+    without holding anyone up. The render is named on Box vitals as the tool's."""
+    with model_calls.about(purpose=render_purpose(tool)):
+        async with _held(ctx, tool):
+            yield
+
+
+# What a chat's render is for, as Box vitals says it under the chat's name.
+_RENDER_PURPOSE = {
+    "generate_image": "jerv painting a picture",
+    "edit_image": "jerv editing a picture",
+    "generate_music": "jerv writing a song",
+    "edit_music": "jerv editing a song",
+    "make_loop": "jerv making a loop",
+}
+
+
+def render_purpose(tool: str) -> str:
+    """What a chat's render by `tool` is for, in the owner's words."""
+    return _RENDER_PURPOSE.get(tool, f"jerv's {tool} tool")
+
+
+@asynccontextmanager
+async def _held(ctx: ToolContext, tool: str) -> AsyncIterator[None]:
     tree = ctx.tree
     if tree is None:
         yield

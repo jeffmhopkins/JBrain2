@@ -3,9 +3,11 @@ validation and defaults, the installed gate, the co-load refusal, the row it sto
 ComfyUI graph the driver fills, and the debug probe's speed reading. FakeImageGen, no network."""
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import uuid
+from collections.abc import AsyncIterator
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -14,6 +16,7 @@ import httpx
 import pytest
 from fastapi import HTTPException
 
+from jbrain import model_calls
 from jbrain.api import debug_image
 from jbrain.db.session import SessionContext
 from jbrain.image_gen import catalog
@@ -750,3 +753,27 @@ async def test_usable_music_models_are_installed_switched_on_and_wired(tmp_path:
     assert await svc.usable_music_models() == [_XL]
     svc2, _, _, _ = _service(_provision(tmp_path / "b", MUSIC_MODEL))
     assert await svc2.usable_music_models() == [MUSIC_MODEL]
+
+
+async def test_a_track_is_listed_on_box_vitals_with_its_style_and_words(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A track is a Music render on Box vitals, its prompt the style and the words it sings."""
+    seen: list[dict[str, Any]] = []
+
+    @contextlib.asynccontextmanager
+    async def track(caller: str, label: str, **kw: Any) -> AsyncIterator[None]:
+        seen.append({"caller": caller, **kw})
+        yield
+
+    monkeypatch.setattr(model_calls, "track", track)
+    svc, _, _, _ = _service(_provision(tmp_path))
+    await svc.music(_OWNER, prompt="drones", duration_s=30, lyrics="la la")
+    (call,) = seen
+    assert (call["caller"], call["kind"], call["activity"]) == (
+        model_calls.RENDER,
+        "music render",
+        model_calls.MUSIC,
+    )
+    assert call["prompt"] == "drones\n\nLyrics:\nla la"
+    assert call["model"] == MUSIC_MODEL

@@ -1292,6 +1292,9 @@ class ModelCallOut(BaseModel):
     # Who set it going when it was not the owner's own app ("debug token"), else empty.
     via: str
     preview: str
+    # A render's whole prompt and its size and steps; empty for a model call.
+    prompt: str = ""
+    detail: str = ""
     card: str
     turn: str
     # What the server reported; null when it reported nothing (yet).

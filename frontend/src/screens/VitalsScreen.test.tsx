@@ -1179,6 +1179,42 @@ describe("every model call", () => {
     expect(await screen.findAllByText(/Port St\. John/)).toHaveLength(2);
   });
 
+  it("lists a render with its prompt, size and model, and opens it to the whole prompt", async () => {
+    // The owner, 2027-01-01: "image calls show up … their prompt and where they're going,
+    // what model they're using".
+    const prompt = "a fox in snow\nwatercolor\nsoft morning light";
+    const painting = call({
+      caller: "render",
+      who: "",
+      label: "image render",
+      kind: "image render",
+      model: "flux2-klein-9b",
+      activity: "images",
+      subject: "Winter cards",
+      ref: "chat:1",
+      purpose: "jerv painting a picture",
+      preview: "a fox in snow\nwatercolor",
+      prompt,
+      detail: "1024×1024, 4 steps",
+    });
+    opsVitalsCalls.mockResolvedValue(calls({ running: [painting] }));
+    const { unmount } = render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
+
+    expect(await screen.findByText("image render")).toBeInTheDocument();
+    expect(screen.getByText("Winter cards")).toBeInTheDocument();
+    expect(screen.getByText("jerv painting a picture")).toBeInTheDocument();
+    expect(screen.getByText("rendering…")).toBeInTheDocument();
+    expect(screen.getByText("1024×1024, 4 steps")).toBeInTheDocument();
+    expect(screen.queryByText("reading the prompt…")).not.toBeInTheDocument();
+    unmount();
+
+    render(<VitalsScreen selectedTurnId={`call:${painting.id}`} onSelectTurn={vi.fn()} />);
+    const whole = await screen.findByText(/soft morning light/);
+    expect(whole).toHaveClass("vc-prompt");
+    expect(whole.textContent).toBe(prompt);
+    expect(screen.queryByText("Where the time went")).not.toBeInTheDocument();
+  });
+
   it("shows a running call's own page the last four lines of its reply, breaks kept", async () => {
     // The owner, 2026-12-18: the list's one line tells what is active; the call's page is
     // where the writing is read, so it wraps like a chat reply and keeps four lines.

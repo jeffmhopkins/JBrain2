@@ -4,12 +4,14 @@ in-memory blob store and a scripted memory reading, no Postgres. The owner API's
 against real PG is in tests/integration/test_images_render_pg.py."""
 
 import asyncio
+import contextlib
 import hashlib
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from pathlib import Path
 
 import pytest
 
+from jbrain import model_calls
 from jbrain.db.session import SessionContext
 from jbrain.image_gen import catalog, stage
 from jbrain.image_gen.comfyui import (
@@ -1746,3 +1748,45 @@ async def test_a_new_picture_fits_where_the_box_had_room_beside_gufo(
     assert fake.last_gen is not None
     edit = catalog.get("flux2-klein-4b-edit")
     assert edit is not None and edit.coload_gb > 24.3 - 6.0 >= _COLOAD_GB
+
+
+@pytest.fixture
+def tracked(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, object]]:
+    """Every call `model_calls.track` was asked to record, by its arguments."""
+    seen: list[dict[str, object]] = []
+
+    @contextlib.asynccontextmanager
+    async def track(caller: str, label: str, **kw: object) -> AsyncIterator[None]:
+        seen.append({"caller": caller, "label": label, **kw, "scope": model_calls.current()})
+        yield
+
+    monkeypatch.setattr(model_calls, "track", track)
+    return seen
+
+
+async def test_a_render_is_listed_on_box_vitals_with_its_prompt_and_size(
+    tmp_path: Path, drops: list[str], tracked: list[dict[str, object]]
+) -> None:
+    """Box vitals lists a render like a model call: what it was asked, its model, its size,
+    and what asked for it (owner, 2027-01-01: "their prompt and where they're going")."""
+    svc, _, _, _ = _service(FakeImageGen(), _provision(tmp_path))
+    with model_calls.about(purpose="Painting a theme background"):
+        await svc.generate(_OWNER, prompt="a fox\nin snow", aspect="portrait", resolution="medium")
+    await svc.edit(_OWNER, prompt="add a hat", source_bytes=b"s", source_sha="s", resolution="tiny")
+
+    made, edited = tracked
+    assert made["caller"] == model_calls.RENDER
+    assert (made["kind"], made["model"], made["activity"]) == (
+        "image render",
+        GEN_MODEL,
+        model_calls.IMAGES,
+    )
+    assert made["prompt"] == "a fox\nin snow"
+    assert made["detail"] == "768×1024, 4 steps"
+    scope = made["scope"]
+    assert isinstance(scope, model_calls.About) and scope.purpose == "Painting a theme background"
+    assert (edited["kind"], edited["prompt"], edited["detail"]) == (
+        "image edit",
+        "add a hat",
+        "edit · 4 steps",
+    )
