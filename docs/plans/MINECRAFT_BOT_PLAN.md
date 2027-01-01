@@ -1396,7 +1396,7 @@ sleep in a bed at all.
     desert's or snowfield's ground, never ice.
   - Trial 46 (slot4, seed 1892221077) had all four hole spots refused in a wood on its
     first night (leaves over, a cave, water), and the run stopped. It now tries
-    `HOLE_SPOTS` 8, turning all four ways, each spot up to 32 blocks on.
+    `HOLE_SPOTS` 8, turning all four ways, each spot up to 48 blocks on.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the

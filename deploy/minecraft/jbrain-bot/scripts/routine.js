@@ -738,9 +738,9 @@ export const decide = (obs, st, windingDown = false) => {
       if (st.homeless_holes > 0 && st.homeless_moved < st.homeless_holes && pos.x !== undefined) {
         st.homeless_moved = st.homeless_holes;
         const [dx, dz] = [[1, 0], [0, 1], [-1, 0], [0, -1]][(st.homeless_holes - 1) % 4];
-        // Each spot further on, to 32: trial 39 (2027-01-01) floated in a lake, and 8 blocks
+        // Each spot further on, to 48 (a spiral, no spot twice): trial 39 (2027-01-01) floated in a lake, and 8 blocks
         // on was still water every time.
-        const far = HOLE_STEP * Math.min(st.homeless_holes, 4);
+        const far = HOLE_STEP * Math.min(st.homeless_holes, 6);
         return step("go_to", { x: pos.x + dx * far, z: pos.z + dz * far }, { homeless: true });
       }
       return step("hole_up", {}, { homeless: true });
