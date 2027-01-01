@@ -19,7 +19,7 @@ from typing import Any, cast
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import CursorResult, text
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from jbrain.api import puppets as puppets_api
@@ -135,6 +135,20 @@ async def test_drafts_are_kept_renamed_swept_and_deleted(
     await repo.sweep(OWNER)
     assert a.puppet.key in {p.puppet.key for p in await repo.list(OWNER, drafts=True)}
     assert await repo.update(OWNER, a.puppet.key, kept=True) is not None
+    # The table holds a rig as big as the fence does: a waist-up puppet's rig with its arm poses
+    # is over the 200,000 characters it once refused, and giving a puppet arms failed on save.
+    big = pp.MAX_RIG_BYTES - 1000
+    async with scoped_session(maker, OWNER) as s:
+        await s.execute(
+            text("UPDATE app.puppets SET rig = rig || repeat(' ', :n) WHERE id = cast(:a AS uuid)"),
+            {"a": a.puppet.key, "n": big},
+        )
+    async with scoped_session(maker, OWNER) as s:
+        with pytest.raises(IntegrityError):
+            await s.execute(
+                text("UPDATE app.puppets SET rig = repeat('x', :n) WHERE id = cast(:a AS uuid)"),
+                {"a": a.puppet.key, "n": 640_001},
+            )
     # A row the fence now refuses is never drawn.
     async with scoped_session(maker, OWNER) as s:
         await s.execute(
