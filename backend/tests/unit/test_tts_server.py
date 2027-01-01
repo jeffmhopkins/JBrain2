@@ -602,6 +602,9 @@ def test_speakable_text_number_ranges_say_to(server: types.ModuleType) -> None:
     assert server._speakable_text("$12k–15k") == "12 to 15 thousand dollars"
     assert server._speakable_text("$5–10 million") == "5 to 10 million dollars"
     assert server._speakable_text("$20-30% off") == "20 to 30 percent off"
+    assert server._speakable_text("£5–10 million") == "5 to 10 million pounds"
+    assert server._speakable_text("$3.99-$4.99 each") == "$3.99 to $4.99 each"
+    assert server._speakable_text("$5 - 10 people came") == "$5 - 10 people came"
     # A closed-up hyphen with no unit is a date, a phone number or a score, not a range.
     for text in ("2026-08-10", "555-123-4567", "won 3-4", "-5%"):
         assert server._speakable_text(text) == text

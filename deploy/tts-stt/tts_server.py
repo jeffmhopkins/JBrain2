@@ -1094,7 +1094,7 @@ _MONEY_MAGNITUDES = {"k": "thousand", "m": "million", "b": "billion", "bn": "bil
 # counts only beside a unit, since "2026-08-10" and "555-1234" are not ranges.
 _NUM = r"\d[\d,]*(?:\.\d+)?"
 _RANGE_RE = re.compile(
-    rf"(?<![\w.])(\$?)({_NUM})((?:bn|[kKmMbBtT])\b)?(%?) ?([–-]) ?(\$?)({_NUM})"
+    rf"(?<![\w.])([$€£¥]?)({_NUM})((?:bn|[kKmMbBtT])\b)?(%?)(-| ?– ?)([$€£¥]?)({_NUM})"
     r"(?:\s+(trillion|billion|million|thousand)\b|((?:bn|[kKmMbBtT])\b))?(%?)(?![\d-])"
 )
 
@@ -1108,8 +1108,12 @@ def _range_sub(m: re.Match[str]) -> str:
         return f"{a} to {b} percent"
     if not cur:
         return f"{a}{mag or ''} to {b}{mag or ''}{f' {word}' if word else ''}"
+    if re.search(r"\.\d\d$", a) or re.search(r"\.\d\d$", b):
+        # A price with cents stays a price at each end, for the readers' dollars-and-cents.
+        return f"{cur}{a} to {cur}{b}"
     magnitude = word or (_MONEY_MAGNITUDES[mag.lower()] if mag else "")
-    return f"{a} to {b}{f' {magnitude}' if magnitude else ''} dollars"
+    unit = {"$": "dollars", "€": "euros", "£": "pounds", "¥": "yen"}[cur]
+    return f"{a} to {b}{f' {magnitude}' if magnitude else ''} {unit}"
 
 
 # US numeric date with a 4-digit year ("3/14/2025"); without a year it could be a fraction.
