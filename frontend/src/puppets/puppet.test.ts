@@ -107,10 +107,29 @@ describe("jb_puppet painted style", () => {
       [23 * F, 40 * F, "B"],
     ]);
     expect(at(p, 10)).toEqual(["oh"]);
-    expect(at(p, 20)).toEqual(["mm"]);
+    // The closure, lengthened back to frame 19, shows a step early rather than a frame late.
+    expect(at(p, 18)).toEqual(["mm"]);
     // A D under 3 frames is only a C: the wide mouth is kept for accents.
-    expect(at(p, 22)).toEqual(["eh"]);
+    expect(at(p, 20)).toEqual(["eh"]);
     expect(at(p, 30)).toEqual(["ee"]);
+  });
+
+  it("lands each swap on its sound or early, never late", () => {
+    // A mouth starting just after a step's start used to wait for the next step.
+    for (const start of [10.2, 10.6, 11.2, 11.6, 12.2, 12.6]) {
+      document.body.innerHTML = rig(SHAPES);
+      const p = mount(SHAPES, [
+        [0, start * F, "E"],
+        [start * F, 30 * F, "D"],
+      ]);
+      const first = [...Array(30).keys()].find((f) => {
+        p.draw(f * F + 0.001);
+        return shown().join() === "ah";
+      });
+      expect(first).toBeDefined();
+      expect(first as number).toBeLessThanOrEqual(start);
+      expect(first as number).toBeGreaterThanOrEqual(start - 3);
+    }
   });
 
   it("opens a closure into a long vowel through the near-shut mouth, and eases a D shut", () => {

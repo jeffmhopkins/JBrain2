@@ -345,8 +345,11 @@
       const ln = speaking(t);
       if (!ln) return "X";
       // The epsilon keeps a time that is a whole step from rounding down a step, which held
-      // some mouths one frame and the next three.
-      const at = Math.floor((t - ln.start) / (2 * FRAME) + 1e-6) * 2 * FRAME, i = find(ln.swaps, at);
+      // some mouths one frame and the next three. Each step shows the swap at its middle, so
+      // with PAINT_LEAD a mouth lands on its sound or up to two frames early, never late: a
+      // step read at its start showed a mouth that began just after it a frame late, where
+      // the eye forgives early but not late (research, 2027-01-01: 45 ms late is noticed).
+      const at = Math.floor((t - ln.start) / (2 * FRAME) + 1e-6) * 2 * FRAME, i = find(ln.swaps, at + FRAME + 1e-6);
       return i < 0 ? "X" : ln.swaps[i][2];
     }
     function showShapes(t) {

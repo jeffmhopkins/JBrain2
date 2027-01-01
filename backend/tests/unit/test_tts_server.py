@@ -1363,6 +1363,62 @@ def test_a_parting_never_covers_a_syllables_peak(server: types.ModuleType) -> No
             assert not any(c["start"] <= p < c["end"] for p in peaks), (c, peaks)
 
 
+def _phrase(*peaks: float) -> list[tuple[float, float]]:
+    # One window each at the given loudness, 0.2 s apart from 0.2 s, over a quiet floor.
+    levels = [(0.001, 0.05)] * (20 * len(peaks) + 40)
+    for i, rms in enumerate(peaks):
+        levels[20 + 20 * i] = (rms, 0.05)
+    return levels
+
+
+def test_a_phrases_loudest_syllable_opens_wider_and_its_quietest_less(
+    server: types.ModuleType,
+) -> None:
+    """Every syllable opened the same, where the stressed one should open widest."""
+    levels = _phrase(0.05, 0.1, 0.06, 0.04, 0.05)
+    peaks = server._syllable_peaks(levels)
+    cues = [{"start": round(p - 0.1, 3), "end": round(p + 0.1, 3), "value": "C"} for p in peaks]
+    cues[3]["value"] = "D"
+    sized = server._size_syllables(cues, levels)
+    values = [c["value"] for c in sized]
+    # The loud one pops to D for MOUTH_WIDE_S around its peak; the rest of its cue stays C.
+    assert values[:4] == ["C", "C", "D", "C"]
+    wide = sized[2]
+    assert wide["end"] - wide["start"] == pytest.approx(server.MOUTH_WIDE_S, abs=0.002)
+    assert wide["start"] < peaks[1] < wide["end"]
+    # The two quietest (0.04, then a 0.05): the D drops to C.
+    assert "D" not in values[4:]
+    assert all(a["end"] == b["start"] for a, b in zip(sized, sized[1:], strict=False))
+
+
+def test_a_short_cue_or_a_closure_keeps_its_size(server: types.ModuleType) -> None:
+    levels = _phrase(0.05, 0.1)
+    peaks = server._syllable_peaks(levels)
+    short = [{"start": peaks[1] - 0.03, "end": peaks[1] + 0.03, "value": "C"}]
+    assert server._size_syllables(short, levels) == short
+    closure = [{"start": peaks[1] - 0.1, "end": peaks[1] + 0.1, "value": "A"}]
+    assert server._size_syllables(closure, levels) == closure
+    assert server._size_syllables(short, []) == short
+
+
+def test_a_closure_is_held_three_frames_from_the_sound_before(server: types.ModuleType) -> None:
+    cues = [
+        {"start": 0.0, "end": 0.3, "value": "C"},
+        {"start": 0.3, "end": 0.34, "value": "A"},
+        {"start": 0.34, "end": 0.6, "value": "D"},
+        {"start": 0.6, "end": 0.67, "value": "B"},
+        {"start": 0.67, "end": 0.72, "value": "G"},
+        {"start": 0.72, "end": 0.9, "value": "E"},
+    ]
+    held = server._hold_closures(cues)
+    assert held[1] == {"start": 0.24, "end": 0.34, "value": "A"}
+    # The B before the f/v has no spare, so the f/v takes its time from the E after it.
+    assert held[3] == {"start": 0.6, "end": 0.67, "value": "B"}
+    assert held[4] == {"start": 0.67, "end": 0.77, "value": "G"}
+    assert all(a["end"] == b["start"] for a, b in zip(held, held[1:], strict=False))
+    assert cues[1]["start"] == 0.3
+
+
 def _held_rhubarb(tmp_path: Path, *, phonetic_moves: bool) -> Path:
     """A stand-in that holds one "B" over the line, as Rhubarb's word recognizer did on one of
     the owner's cloned voices, and with `-r phonetic` moves only when told to."""
@@ -1439,7 +1495,8 @@ def test_a_vowel_laid_over_a_pause_is_rested_before_the_read_is_judged(
     script.chmod(0o755)
     monkeypatch.setattr(server, "RHUBARB", script)
     cues = server.mouth_cues(wav, "Hi ... there")
-    assert cues is not None and [c["value"] for c in cues] == ["C", "X", "E"]
+    # The pause rests; the first word, the louder peak of its phrase, pops wide at its start.
+    assert cues is not None and [c["value"] for c in cues] == ["D", "C", "X", "E"]
     assert len((tmp_path / "argv.txt").read_text().splitlines()) == 1
 
 

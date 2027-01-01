@@ -62,6 +62,16 @@ dip now grows to 0.11 s from its open neighbors' spare, or, where one open look 
 one) spans both peaks, a B of 0.11 s goes in at the dip. A parting stays 0.03 s clear of both
 peaks, so it never shuts a vowel. That cut the one-mouth pairs to 19%.
 
+Research the owner asked for the same day (Williams' dialogue chapter, Rhubarb's own timing
+rules, JALI, lip-reading and A/V-sync studies) found sync reads by rhythm and size more than by
+which vowel shows. Three rules came of it. In each phrase (syllable peaks 0.5 s or less apart)
+the loudest quarter of the syllables pop a size up for 0.1 s at their peak (eh to ah, oo to oh)
+and the quietest 40% drop one (ah to eh, oh to oo). An m/b/p or f/v holds three frames (100 ms),
+taken from the sound before, else the one after. And the driver reads each two-frame step at
+its middle, so with its one-frame lead a painted mouth lands on its sound or up to two frames
+early, never late: read at a step's start, a mouth that began just after it showed up to a
+frame late, and viewers notice sound ahead of picture at about 45 ms.
+
 Rhubarb goes in the `tts-stt` container as `POST /mouth` (a WAV plus the line's text in,
 the cues out), because that container already holds every narration WAV's voice and runs
 on the CPU. The binary and its acoustic model are baked into the image like the Kokoro
