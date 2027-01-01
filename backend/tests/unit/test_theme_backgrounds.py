@@ -218,6 +218,40 @@ async def test_a_view_is_not_given_any_of_its_last_three_again(store: ThemeStore
     assert len(set(brain)) == 3
 
 
+async def test_a_new_chat_gets_the_stand_in_its_view_showed(store: ThemeStore) -> None:
+    await store.put(CTX, "mine-a", _body(dim=40))
+    four = [_uuid(n) for n in range(1, 5)]
+    await store.change_pictures(CTX, "mine-a", lambda _: four)
+    for n in range(30):
+        view = ("research", "fullbrain", "notes")[n % 3]
+        shown = await store.stand_in(CTX, "mine-a", view)
+        assert shown == await store.stand_in(CTX, "mine-a", view)  # it holds until used
+        assert await store.pick(CTX, "mine-a", f"c{n}", view) == shown
+    # A long-press on a chat not saved yet moves that view's stand-in, and the first
+    # message keeps it, noted once among the view's three.
+    moved = await store.shuffle(CTX, "mine-a", None, None, "research")
+    assert moved is not None and moved == await store.stand_in(CTX, "mine-a", "research")
+    assert await store.pick(CTX, "mine-a", "fresh", "research") == moved
+    views = await store._views(CTX)  # noqa: SLF001 - the stored three
+    assert views.last["mine-a/research"].count(moved) == 1
+
+
+async def test_a_removed_picture_holds_none_of_the_three_places(store: ThemeStore) -> None:
+    await store.put(CTX, "mine-a", _body(dim=40))
+    await store.change_pictures(CTX, "mine-a", lambda _: [_uuid(n) for n in range(1, 6)])
+    given = [await store.pick(CTX, "mine-a", f"s{n}", "notes") for n in range(3)]
+    await store.change_pictures(CTX, "mine-a", lambda old: [i for i in old if i != given[0]])
+    for n in range(10):
+        image = await store.pick(CTX, "mine-a", f"t{n}", "notes")
+        assert image != given[0]
+        given.append(image or "")
+        assert image not in given[-4:-1]
+    # Removing the background takes the views' memory with it.
+    await store.clear_background(CTX, "mine-a")
+    views = await store._views(CTX)  # noqa: SLF001
+    assert views.last == {} and views.nexts == {}
+
+
 async def test_a_small_set_lets_the_oldest_of_the_three_back_first(store: ThemeStore) -> None:
     await store.put(CTX, "mine-a", _body(dim=40))
     await store.change_pictures(CTX, "mine-a", lambda _: [_uuid(1), _uuid(2), _uuid(3)])

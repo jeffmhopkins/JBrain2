@@ -103,11 +103,11 @@ import type { SdrRadios } from "../sdrRadios";
 import type { SdrListening, SdrRecordingState, SdrState } from "../sdrSession";
 import { rememberVoiceNames } from "../voices";
 
-/** Where an artifact stands in the work: a finished piece, an approved part a final was
- * built from, or (unmarked) a draft. */
 /** The surface a chat background is shown on: each skips the pictures it had lately. */
 export type BackdropView = "research" | "fullbrain" | "entry" | "notes";
 
+/** Where an artifact stands in the work: a finished piece, an approved part a final was
+ * built from, or (unmarked) a draft. */
 export type ArtifactRole = "" | "final" | "source";
 
 /** A name, note and Final / Source mark on one of a chat's artifacts (`agent/artifacts.ts`
@@ -9454,6 +9454,15 @@ export const api = {
     const response = await request(
       `/api/themes/${encodeURIComponent(id)}/background/pick`,
       jsonInit("POST", { session_id: sessionId, ...(view ? { view } : {}) }),
+    );
+    return ((await response.json()) as { image_id: string | null }).image_id;
+  },
+
+  /** The picture a chat not saved yet shows on `view`, and gets on its first message. */
+  async themeStandIn(id: string, view: BackdropView): Promise<string | null> {
+    const response = await request(
+      `/api/themes/${encodeURIComponent(id)}/background/stand-in`,
+      jsonInit("POST", { view }),
     );
     return ((await response.json()) as { image_id: string | null }).image_id;
   },

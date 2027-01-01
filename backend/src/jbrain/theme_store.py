@@ -36,10 +36,12 @@ from jbrain.theme_series import Palette, Vary
 # oldest first, since a jsonb object sorts its keys and the cap must drop the oldest.
 PICKS_KEY = "theme_bg_picks"
 PICKS_MAX = 2000
-# The last pictures each view was given under each theme ({"<theme id>/<view>": [image id,
-# newest first]}): a new pick skips them while the set has others (owner, 2027-01-01, "not one
-# of the last three backgrounds we have used on that same view"). A view is a surface (Research,
-# Brain, a note, the notes list), so switching chats there doesn't bring one straight back.
+# The last pictures each view was given under each theme, and the one it shows a chat not
+# saved yet (`_Views`): a new pick skips the last three while the set has others (owner,
+# 2027-01-01, "not one of the last three backgrounds we have used on that same view"). A view
+# is a surface (Research, Brain, a note, the notes list), so switching chats there doesn't
+# bring one straight back. Each view has its own stand-in, since the three it must skip are
+# its own: one shared by all views could be one of another's and change on a first message.
 RECENT_KEY = "theme_bg_recent"
 RECENT_KEPT = 3
 VIEW_PATTERN = r"^[a-z]{1,16}$"
@@ -247,6 +249,9 @@ class ThemeStore:
         kept = {k: v for k, v in picks.items() if not k.startswith(f"{theme_id}/")}
         if len(kept) != len(picks):
             await self._save_picks(ctx, kept)
+        state = await self._views(ctx)
+        if state.drop_theme(theme_id):
+            await self._save_views(ctx, state)
 
     async def clear_background(self, ctx: SessionContext, theme_id: str) -> list[str]:
         """Take the theme's background away, settings and pictures; returns the pictures."""
@@ -288,9 +293,9 @@ class ThemeStore:
     async def pick(
         self, ctx: SessionContext, theme_id: str, session_id: str, view: str | None = None
     ) -> str | None:
-        """The picture a conversation wears: the one it already has, or the theme's next,
-        unless the view had that one lately. The next is then drawn at random for the chat
-        after. None when the theme has no pictures."""
+        """The picture a conversation wears: the one it already has, or else the one its view
+        shows a chat not saved yet (`stand_in`), so a first message never changes it. Without
+        a view (an older phone), the theme's next. None when the theme has no pictures."""
         key = f"{theme_id}/{session_id}"
         async with self._lock:
             picks = await self.picks(ctx)
@@ -301,18 +306,32 @@ class ThemeStore:
             if theme is None or theme.background is None or not theme.background.images:
                 return None
             bg = theme.background
-            recent = await self._recent(ctx)
-            lately = recent.get(f"{theme_id}/{view}", []) if view else []
-            image = bg.images[bg.next % len(bg.images)]
-            if image in lately[:RECENT_KEPT]:
-                image = _choose(bg.images, set(), lately)
-            after = _choose(bg.images, {image}, lately)
-            theme.background = bg.model_copy(update={"next": bg.images.index(after)})
-            await self._save(ctx, themes)
+            if view:
+                state = await self._views(ctx)
+                image = state.stand_in(theme_id, view, bg.images)
+                state.given(theme_id, view, image, bg.images)
+                await self._save_views(ctx, state)
+            else:
+                image = bg.images[bg.next % len(bg.images)]
+                after = _choose(bg.images, {image}, [])
+                theme.background = bg.model_copy(update={"next": bg.images.index(after)})
+                await self._save(ctx, themes)
             picks[key] = image
             await self._save_picks(ctx, picks)
-            if view:
-                await self._note_recent(ctx, recent, f"{theme_id}/{view}", image)
+            return image
+
+    async def stand_in(self, ctx: SessionContext, theme_id: str, view: str) -> str | None:
+        """The picture a chat not saved yet shows on `view`, and will get when its first
+        message saves it: drawn at random, off the view's last three. None when the theme has
+        no pictures."""
+        async with self._lock:
+            themes = await self.themes(ctx)
+            theme = next((t for t in themes if t.id == theme_id), None)
+            if theme is None or theme.background is None or not theme.background.images:
+                return None
+            state = await self._views(ctx)
+            image = state.stand_in(theme_id, view, theme.background.images)
+            await self._save_views(ctx, state)
             return image
 
     async def shuffle(
@@ -323,10 +342,11 @@ class ThemeStore:
         showing: str | None = None,
         view: str | None = None,
     ) -> str | None:
-        """A new picture at random from the set, never the one showing (long-press on the
-        chat's background). A saved chat keeps it as its own; a chat not saved yet moves the
-        set's next, so the picture it shows is the one it will get. None when the theme has
-        no pictures."""
+        """A new picture at random from the set, never the one showing, nor one of the view's
+        last three while the set has others (long-press on the chat's background). A saved
+        chat keeps it as its own; a chat not saved yet takes it as its view's stand-in (or,
+        from an older phone, the set's next), so its first message keeps it. None when the
+        theme has no pictures."""
         async with self._lock:
             themes = await self.themes(ctx)
             theme = next((t for t in themes if t.id == theme_id), None)
@@ -334,43 +354,44 @@ class ThemeStore:
                 return None
             bg = theme.background
             picks = await self.picks(ctx)
+            state = await self._views(ctx)
             key = f"{theme_id}/{session_id}" if session_id else None
-            held = picks.get(key) if key else bg.images[bg.next % len(bg.images)]
+            if key:
+                held = picks.get(key)
+            elif view:
+                held = state.stand_in(theme_id, view, bg.images)
+            else:
+                held = bg.images[bg.next % len(bg.images)]
             # Nor what the phone shows, which may not be the box's yet (a first pick still in
             # flight, or another phone's shuffle), while the set has a third to give.
             avoid = {i for i in (held, showing) if i}
-            if len([i for i in bg.images if i not in avoid]) == 0:
+            if not [i for i in bg.images if i not in avoid]:
                 avoid = {held} if held else set()
-            recent = await self._recent(ctx)
-            lately = recent.get(f"{theme_id}/{view}", []) if view else []
-            image = _choose(bg.images, avoid, lately)
-            # An unsaved chat's is noted when its first message picks it, not now, or that
-            # pick would take it for one the view just had.
-            if view and key:
-                await self._note_recent(ctx, recent, f"{theme_id}/{view}", image)
+            image = _choose(bg.images, avoid, state.lately(theme_id, view, bg.images))
             if key:
+                if view:
+                    state.given(theme_id, view, image, bg.images)
+                    await self._save_views(ctx, state)
                 picks.pop(key, None)
                 picks[key] = image
                 await self._save_picks(ctx, picks)
+            elif view:
+                # Noted as given when the first message picks it, not now, or the view's
+                # three would count it twice.
+                state.nexts[f"{theme_id}/{view}"] = image
+                await self._save_views(ctx, state)
             else:
                 theme.background = bg.model_copy(update={"next": bg.images.index(image)})
                 await self._save(ctx, themes)
             return image
 
-    async def _recent(self, ctx: SessionContext) -> dict[str, list[str]]:
+    async def _views(self, ctx: SessionContext) -> _Views:
         raw = await self._settings().get(ctx, RECENT_KEY, {})
-        out: dict[str, list[str]] = {}
-        for k, v in cast(dict[Any, Any], raw).items() if isinstance(raw, dict) else []:
-            if isinstance(k, str) and isinstance(v, list):
-                out[k] = [i for i in cast(list[Any], v) if isinstance(i, str)][:RECENT_KEPT]
-        return out
+        return _Views.parse(raw)
 
-    async def _note_recent(
-        self, ctx: SessionContext, recent: dict[str, list[str]], key: str, image: str
-    ) -> None:
+    async def _save_views(self, ctx: SessionContext, state: _Views) -> None:
         # Held under the caller's lock.
-        recent[key] = [image, *(i for i in recent.get(key, []) if i != image)][:RECENT_KEPT]
-        await self._settings().upsert(ctx, RECENT_KEY, recent)
+        await self._settings().upsert(ctx, RECENT_KEY, state.dump())
 
     async def drop_picks(self, ctx: SessionContext, image_id: str) -> None:
         """Take a picture off every conversation wearing it; each gets the set's next."""
@@ -413,3 +434,60 @@ def _choose(images: list[str], avoid: set[str], lately: list[str]) -> str:
         if fresh:
             return random.choice(fresh)  # noqa: S311 - a picture, not a secret
     return random.choice(pool)  # noqa: S311
+
+
+class _Views:
+    """Each theme+view's last pictures (newest first) and its stand-in for a chat not saved
+    yet, as one settings value: {"last": {key: [ids]}, "next": {key: id}}."""
+
+    def __init__(self, last: dict[str, list[str]], nexts: dict[str, str]) -> None:
+        self.last = last
+        self.nexts = nexts
+
+    @classmethod
+    def parse(cls, raw: object) -> _Views:
+        last: dict[str, list[str]] = {}
+        nexts: dict[str, str] = {}
+        if isinstance(raw, dict):
+            body = cast(dict[str, Any], raw)
+            for k, v in cast(dict[Any, Any], body.get("last") or {}).items():
+                if isinstance(k, str) and isinstance(v, list):
+                    last[k] = [i for i in cast(list[Any], v) if isinstance(i, str)][:RECENT_KEPT]
+            for k, v in cast(dict[Any, Any], body.get("next") or {}).items():
+                if isinstance(k, str) and isinstance(v, str):
+                    nexts[k] = v
+        return cls(last, nexts)
+
+    def dump(self) -> dict[str, Any]:
+        return {"last": self.last, "next": self.nexts}
+
+    def lately(self, theme_id: str, view: str | None, images: list[str]) -> list[str]:
+        # A picture since taken out of the set holds none of the three places.
+        if not view:
+            return []
+        return [i for i in self.last.get(f"{theme_id}/{view}", []) if i in images]
+
+    def stand_in(self, theme_id: str, view: str, images: list[str]) -> str:
+        key = f"{theme_id}/{view}"
+        held = self.nexts.get(key)
+        if held not in images:
+            held = _choose(images, set(), self.lately(theme_id, view, images))
+            self.nexts[key] = held
+        return held
+
+    def given(self, theme_id: str, view: str, image: str, images: list[str]) -> None:
+        """`image` went to a chat on `view`: it joins the three, and a stand-in it now
+        clashes with is drawn again."""
+        key = f"{theme_id}/{view}"
+        self.last[key] = [image, *(i for i in self.lately(theme_id, view, images) if i != image)][
+            :RECENT_KEPT
+        ]
+        if self.nexts.get(key) in self.last[key] or self.nexts.get(key) not in images:
+            self.nexts[key] = _choose(images, set(), self.last[key])
+
+    def drop_theme(self, theme_id: str) -> bool:
+        keep = {k: v for k, v in self.last.items() if not k.startswith(f"{theme_id}/")}
+        nexts = {k: v for k, v in self.nexts.items() if not k.startswith(f"{theme_id}/")}
+        changed = len(keep) != len(self.last) or len(nexts) != len(self.nexts)
+        self.last, self.nexts = keep, nexts
+        return changed

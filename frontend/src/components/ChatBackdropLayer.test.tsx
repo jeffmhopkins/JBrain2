@@ -51,10 +51,12 @@ afterEach(() => {
 
 describe("ChatBackdropLayer", () => {
   it("fades in from the last view's picture when another view mounts its own", async () => {
-    const first = render(<ChatBackdropLayer backdrop={{ url: "/a", dim: 40 }} />);
-    first.unmount();
-    // Entry's notes list takes over from Research: it starts on Research's picture.
-    render(<ChatBackdropLayer backdrop={{ url: "/n", dim: 40 }} />);
+    // Entry's notes list takes over from Research in one commit: it starts on Research's
+    // picture.
+    const { rerender } = render(
+      <ChatBackdropLayer key="research" backdrop={{ url: "/a", dim: 40 }} />,
+    );
+    rerender(<ChatBackdropLayer key="notes" backdrop={{ url: "/n", dim: 40 }} />);
     expect(pics()).toEqual([{ url: "/a", shown: true }]);
     load("/n");
     await frames();
@@ -66,6 +68,14 @@ describe("ChatBackdropLayer", () => {
       vi.advanceTimersByTime(FADE_MS);
     });
     expect(pics()).toEqual([{ url: "/n", shown: true }]);
+  });
+
+  it("forgets the last picture once no layer is left", () => {
+    render(<ChatBackdropLayer backdrop={{ url: "/a", dim: 40 }} />);
+    cleanup();
+    // A theme without pictures came between: the next layer starts on its own.
+    render(<ChatBackdropLayer backdrop={{ url: "/z", dim: 40 }} />);
+    expect(pics()).toEqual([{ url: "/z", shown: true }]);
   });
 
   it("fades a new picture in over the old one only once it has loaded", async () => {

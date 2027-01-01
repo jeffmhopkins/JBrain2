@@ -395,6 +395,20 @@ async def shuffle(
     return Pick(image_id=image)
 
 
+class StandInBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    view: str = Field(pattern=VIEW_PATTERN)
+
+
+@router.post("/themes/{theme_id}/background/stand-in")
+async def stand_in(
+    theme_id: ThemeId, body: StandInBody, principal: PrincipalDep, store: ThemeStoreDep
+) -> Pick:
+    """The picture a chat not saved yet shows on this view, and gets on its first message."""
+    return Pick(image_id=await store.stand_in(ctx_for(principal), theme_id, body.view))
+
+
 @router.get("/themes/backgrounds/picks")
 async def picks(principal: PrincipalDep, store: ThemeStoreDep) -> dict[str, str]:
     """Every conversation's picture, as {"<theme id>/<session id>": image id}."""

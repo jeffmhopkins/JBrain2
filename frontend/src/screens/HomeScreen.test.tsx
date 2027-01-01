@@ -266,10 +266,12 @@ describe("HomeScreen mode scoping", () => {
       asked.push(`pick ${session} ${view}`);
       return pic(1);
     });
-    vi.spyOn(api, "shuffleThemePicture").mockImplementation(async (_id, session, _showing, view) => {
-      asked.push(`shuffle ${session} ${view}`);
-      return pic(2);
-    });
+    vi.spyOn(api, "shuffleThemePicture").mockImplementation(
+      async (_id, session, _showing, view) => {
+        asked.push(`shuffle ${session} ${view}`);
+        return pic(2);
+      },
+    );
     const theme = {
       id: "mine-a",
       name: "Night",

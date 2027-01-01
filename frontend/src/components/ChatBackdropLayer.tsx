@@ -62,6 +62,16 @@ export function ChatBackdropLayer({ backdrop }: { backdrop: Backdrop }): ReactNo
     const top = layers.findLast((l) => l.shown);
     if (top) lastShown = { url: top.url, dim: top.dim };
   }, [layers]);
+  // A view swapping for another does it in one commit: the new layer has read this during
+  // render before the old one's cleanup runs. So a layer going with none after it (a theme
+  // without pictures, a screen without a chat) forgets it, and a later layer never starts on
+  // a picture from another theme, or one since deleted.
+  useEffect(
+    () => () => {
+      lastShown = null;
+    },
+    [],
+  );
   const next = useRef(1);
   const want = useRef(backdrop.url);
 
