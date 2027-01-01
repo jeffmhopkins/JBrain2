@@ -49,7 +49,7 @@ from jbrain.llm import LlmRouter, local_catalog
 from jbrain.llm import live as live_parts
 from jbrain.llm.types import ReasoningChunk, StreamPart, TextChunk
 from jbrain.video import narration as speech
-from jbrain.video import puppet_gen, puppet_picture, puppet_store, puppets
+from jbrain.video import puppet_body, puppet_gen, puppet_picture, puppet_store, puppets
 from jbrain.video.puppet_gen import WORDS_MAX, DrawError, draw
 from jbrain.video.puppet_store import PuppetLimit, PuppetRepo, StoredPuppet
 
@@ -353,6 +353,9 @@ class GenerateBody(BaseModel):
     # picture's 512 pixels) and repaint every mouth there.
     mouth: str | None = Field(default=None, max_length=8)
     area: tuple[int, int, int, int] | None = None
+    # head: the face alone. waist: painted from the waist up with arms that gesture
+    # (PUPPET_GESTURES_PLAN.md); with `start_from` and no words, a head-only puppet given arms.
+    framing: Literal["head", "waist"] = "head"
 
     @property
     def painted(self) -> bool:
@@ -571,11 +574,21 @@ async def generate(
         raise HTTPException(status_code=422, detail="repaint one mouth or move the mouth, not both")
     if reshaped and not body.painted:
         raise HTTPException(status_code=422, detail="only a painted puppet's mouth is repainted")
-    if not body.words.strip() and body.photo is None and not reshaped:
+    waist = body.framing == "waist"
+    arms = waist and bool(body.start_from)
+    if arms and body.words.strip():
+        raise HTTPException(status_code=422, detail="a puppet is given arms with no words")
+    if not body.words.strip() and body.photo is None and not reshaped and not arms:
         raise HTTPException(status_code=422, detail="say what the puppet should look like")
     if body.photo is not None and not body.painted:
         raise HTTPException(
             status_code=422, detail="a photo is painted: pick Clay, Felt, Cartoon or Comic"
+        )
+    if waist and not body.painted:
+        raise HTTPException(status_code=422, detail="a waist-up puppet is painted")
+    if waist and (body.photo is not None or reshaped):
+        raise HTTPException(
+            status_code=422, detail="paint the puppet's face first, then give it arms"
         )
     photo = None
     if body.photo is not None:
@@ -625,7 +638,28 @@ async def generate(
                 try:
                     tts = settings.brain_tts_url
                     cutout = puppet_picture.cutout_fetcher(tts) if tts else None
-                    if base is not None:
+                    if base is not None and arms:
+                        rig = await puppet_body.add_arms(
+                            render, llm, base.rig, say=job.say, show=job.show, cutout=cutout
+                        )
+                        drawn = replace(
+                            base,
+                            key="painted",
+                            rig=rig,
+                            locked=False,
+                            motion=dict(puppet_body.BODY_MOTION),
+                        )
+                    elif waist:
+                        drawn = await puppet_body.paint(
+                            render,
+                            llm,
+                            body.words,
+                            say=job.say,
+                            show=job.show,
+                            look=puppet_picture.LOOKS_BY_NAME.get(body.mode, puppet_picture.CLAY),
+                            cutout=cutout,
+                        )
+                    elif base is not None:
                         a = body.area
                         rig = await puppet_picture.repaint(
                             render,

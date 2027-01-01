@@ -11867,7 +11867,12 @@ export const api = {
     words: string,
     startFrom?: string,
     mode?: PuppetLook,
-    more: { photo?: string; mouth?: string; area?: [number, number, number, number] } = {},
+    more: {
+      photo?: string;
+      mouth?: string;
+      area?: [number, number, number, number];
+      framing?: "head" | "waist";
+    } = {},
   ): Promise<PuppetJob> {
     const response = await request(
       "/api/puppets/generate",

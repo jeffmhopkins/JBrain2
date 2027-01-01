@@ -32,6 +32,12 @@ export function isPainted(svg: string): boolean {
   return svg.includes("<image");
 }
 
+/** A waist-up painted puppet, whose face lies in a square of its picture, has arm poses and
+ *  isn't repainted from the Edit tab yet. */
+export function isBodyRig(svg: string, key: string): boolean {
+  return svg.includes(`id="${key}-figure"`);
+}
+
 /** The mouths this painted rig holds, in the Edit tab's order: felt has only two. */
 export function mouthsOf(svg: string, key: string): string[] {
   return MOUTHS.map(([n]) => n).filter((n) => svg.includes(`id="${key}-mouth-${n}"`));

@@ -956,6 +956,29 @@ describe("PuppetsScreen's looks and photos", () => {
     await waitFor(() => expect(generate).toHaveBeenCalledWith("a frog", undefined, "felt", {}));
   });
 
+  it("paints a puppet from the waist up when asked, never a drawing or a photo", async () => {
+    const generate = vi.spyOn(api, "puppetGenerate").mockResolvedValue(job());
+    vi.spyOn(api, "puppetJob").mockResolvedValue(job());
+    render(<PuppetsScreen />);
+    await screen.findByText("On stage: Tinker Tom");
+    // A drawing has no framing to pick.
+    expect(screen.queryByRole("radiogroup", { name: "Framing" })).toBeNull();
+    fireEvent.click(screen.getByRole("radio", { name: "Clay" }));
+    const framing = screen.getByRole("radiogroup", { name: "Framing" });
+    expect(within(framing).getByRole("radio", { name: "Head" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    fireEvent.click(within(framing).getByRole("radio", { name: "Waist up" }));
+    fireEvent.change(screen.getByLabelText("Describe a new puppet"), {
+      target: { value: "a baker" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Generate/ }));
+    await waitFor(() =>
+      expect(generate).toHaveBeenCalledWith("a baker", undefined, "picture", { framing: "waist" }),
+    );
+  });
+
   it("paints a comic-book puppet in its look", async () => {
     const generate = vi.spyOn(api, "puppetGenerate").mockResolvedValue(job());
     vi.spyOn(api, "puppetJob").mockResolvedValue(job());
@@ -1036,6 +1059,33 @@ describe("PuppetsScreen editing a painted puppet", () => {
       ],
       names: { "qwen3-clone-0b9c2d4e-1111-4222-8333-444455556666": "My voice" },
     });
+  });
+
+  it("gives a head-only painted puppet arms, as a change to it", async () => {
+    const generate = vi.spyOn(api, "puppetGenerate").mockResolvedValue(job());
+    vi.spyOn(api, "puppetJob").mockResolvedValue(job());
+    render(<PuppetsScreen />);
+    await screen.findByText("On stage: Clay Pete");
+    editTab();
+    fireEvent.click(screen.getByRole("button", { name: "Give it arms" }));
+    await waitFor(() =>
+      expect(generate).toHaveBeenCalledWith("", CLAY.id, "picture", { framing: "waist" }),
+    );
+  });
+
+  it("a waist-up puppet says it has arms and offers no face or mouth repaint", async () => {
+    const body = paintedRig("pclay", CLAY_MOUTHS).replace(
+      '<g id="pclay-head">',
+      '<g id="pclay-head"><g id="pclay-figure"></g>',
+    );
+    vi.mocked(api.puppets).mockResolvedValue({ puppets: [{ ...CLAY, svg: body }], voices: [] });
+    render(<PuppetsScreen />);
+    await screen.findByText("On stage: Clay Pete");
+    editTab();
+    expect(screen.getByText(/Painted from the waist up/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Give it arms" })).toBeNull();
+    expect(screen.queryByText("What should change?")).toBeNull();
+    expect(document.querySelector(".pup-mouths")).toBeNull();
   });
 
   it("shows a tapped mouth on the stage and repaints it", async () => {
