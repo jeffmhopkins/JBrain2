@@ -446,9 +446,10 @@ describe("the rail", () => {
     fireEvent.animationEnd(tray.querySelector(".fb-hl-lanes") as HTMLElement);
     expect(tray).not.toHaveClass("slid");
     expect(marker().textContent).toContain("Live below ↓");
-    // A tap on the grab bar shuts it without pulling focus up to the marker.
-    marker().blur();
-    fireEvent.click(container.querySelector(".fb-hl-handle") as HTMLElement);
+    // A tap shuts it without pulling focus up to the marker, though a tap focuses what it hits.
+    const strip = screen.getByRole("button", { name: /^Hide the helpers/ });
+    strip.focus();
+    fireEvent.click(strip, { detail: 1 });
     expect(container.querySelector(".fb-hl")).toBeNull();
     expect(document.activeElement).not.toBe(marker());
   });

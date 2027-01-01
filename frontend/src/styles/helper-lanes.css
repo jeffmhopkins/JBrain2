@@ -21,19 +21,23 @@
    top. A turn that starts a second crew stacks its tray flush under the first, so the crews read
    as one tray split by a hairline, not a second box floating below with a rail cut off at its
    top (owner 2027-01-01). A shut tray has no box (`display: contents`), so the next one joins
-   whatever is above it. Anywhere else (under a question, inside deep research) a tray keeps its
-   own full border. */
-.fb-shell :is(.bubble.ai, .fb-hl, .fb-hl-shut) + .fb-hl {
+   the card or tray above it. Anywhere else (under a question, inside deep research) a tray keeps
+   its own full border. */
+.fb-shell .fb-chat > :is(.bubble.ai, .fb-hl) + .fb-hl,
+.fb-shell .fb-chat > :is(.bubble.ai, .fb-hl) + .fb-hl-shut + .fb-hl,
+.fb-shell .fb-chat > :is(.bubble.ai, .fb-hl) + .fb-hl-shut + .fb-hl-shut + .fb-hl {
   margin-top: calc(-10px * var(--font-scale));
   border-top: 0;
   border-radius: 0 0 14px 14px;
 }
-.fb-shell .fb-hl:has(+ .fb-hl, + .fb-hl-shut + .fb-hl) {
+.fb-shell
+  .fb-chat
+  > .fb-hl:has(+ .fb-hl, + .fb-hl-shut + .fb-hl, + .fb-hl-shut + .fb-hl-shut + .fb-hl) {
   border-bottom-left-radius: 0;
   border-bottom-right-radius: 0;
 }
 /* A short reply's card shrinks to its words; the tray would then hang out past it. */
-.fb-shell .fb-chat .bubble.ai:has(+ .fb-hl, + .fb-hl-shut) {
+.fb-shell .fb-chat .bubble.ai:has(+ .fb-hl, + .fb-hl-shut + .fb-hl) {
   align-self: stretch;
 }
 /* Over a picture the tray is glass, like the card, but a touch lighter (the owner: "slightly

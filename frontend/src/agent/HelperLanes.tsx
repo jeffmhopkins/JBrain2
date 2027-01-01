@@ -437,7 +437,15 @@ export function HelperStartMarker({
         ))}
       </span>
       <span className="fb-hsm-jump" aria-hidden="true">
-        {shut ? "Show ↓" : pinned ? "Live above ↑" : allEnded ? "Below ↓" : "Live below ↓"}
+        {shut
+          ? pinned
+            ? "Show ↑"
+            : "Show ↓"
+          : pinned
+            ? "Live above ↑"
+            : allEnded
+              ? "Below ↓"
+              : "Live below ↓"}
       </span>
     </button>
   );
@@ -565,12 +573,15 @@ export function HelperLanes({
   // Set by a slide and cleared when its ease ends, so only a slide eases the tray's contents
   // in, never a mount (coming back from the accordion, say).
   const [slid, setSlid] = useState(false);
-  const slide = (to: boolean) => {
+  const slide = (to: boolean, byKeyboard = false) => {
     // From the keyboard the control goes with the tray, so focus moves to what opens it again.
-    // A tap leaves focus alone: focusing the marker would scroll the reader up to it.
-    if (to && section.current?.contains(document.activeElement)) {
+    // A tap leaves focus alone (a tap focuses the button it lands on too, so focus alone can't
+    // tell them apart): moving it would scroll the reader up to the marker.
+    if (to && byKeyboard) {
       if (marked)
-        document.querySelector<HTMLElement>(`[data-hsm-lanes="${CSS.escape(key)}"]`)?.focus();
+        document
+          .querySelector<HTMLElement>(`[data-hsm-lanes="${CSS.escape(key)}"]`)
+          ?.focus({ preventScroll: true });
       else refocus.current = ".fb-hl-folded";
     }
     setCrewShut(key, to);
@@ -695,7 +706,7 @@ export function HelperLanes({
             type="button"
             className="fb-hl-fold"
             aria-expanded
-            onClick={() => slide(true)}
+            onClick={(e) => slide(true, e.detail === 0)}
             aria-label={`Hide the helpers: ${gist}`}
           />
           {children.map((c) => {
