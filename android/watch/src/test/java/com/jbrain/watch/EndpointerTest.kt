@@ -212,14 +212,21 @@ class EndpointerTest {
     }
 
     @Test
-    fun `the bars over a loud room still step with the mic setting`() {
+    fun `the bars over a loud room ease, and never tighten past the mic setting's own`() {
         fun bar(mic: WatchSettings.Mic): Double {
             val ep = Endpointer(mic = mic.levels)
             ep.run(List(300) { room(320) })
-            return ep.beginBar
+            return ep.beginBar / ep.roomLevel
         }
-        assertTrue(bar(WatchSettings.Mic.LOW) > bar(WatchSettings.Mic.MEDIUM))
-        assertTrue(bar(WatchSettings.Mic.MEDIUM) > bar(WatchSettings.Mic.HIGH))
+        // Low stays the strictest; Medium and High meet at the least over a room this loud.
+        assertTrue(bar(WatchSettings.Mic.LOW) > bar(WatchSettings.Mic.MEDIUM) + 0.3)
+        assertTrue(bar(WatchSettings.Mic.MEDIUM) >= bar(WatchSettings.Mic.HIGH) - 1e-9)
+        WatchSettings.Mic.entries.forEach { assertTrue("$it", bar(it) <= it.begin + 1e-9) }
+        // A bar already under the least (a tuned one) is left where it was.
+        val tuned = WatchSettings.Levels(1.2, 1.1, 100.0, 80.0, 2)
+        val ep = Endpointer(mic = tuned)
+        ep.run(List(300) { room(320) })
+        assertEquals(1.2, ep.beginBar / ep.roomLevel, 1e-9)
     }
 
     // The owner's Low, Medium and High: Low is the watch up to version 181, which wanted the wrist

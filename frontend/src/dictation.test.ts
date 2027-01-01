@@ -272,6 +272,19 @@ describe("PhraseCutter's gate", () => {
     expect(known.room.voice).toBeGreaterThan(0.06);
   });
 
+  it("keeps the room as heard in quiet, not as the voice lifted it", () => {
+    // Twenty seconds of talk, stopped mid-phrase: the floor inside it climbed toward the voice.
+    const c = new PhraseCutter(0, "medium");
+    const parts = [hiss(3_000, 0.004, 21)];
+    for (let k = 0; k < 10; k++) parts.push(voice(1_700, 0.1), hiss(300, 0.004, 30 + k));
+    feed(c, ...parts, voice(1_000, 0.1));
+    expect(c.room.floor).toBeLessThan(0.006);
+    // The next listening hears a sentence said from its first instant.
+    const next = new PhraseCutter(0, "medium", c.room);
+    const out = feed(next, voice(1_700, 0.1), hiss(1_000, 0.004, 50));
+    expect(out).toHaveLength(1);
+  });
+
   it("hears speech at once in a room that has gone quiet since", () => {
     const c = new PhraseCutter(0, "medium", { floor: 0.03, voice: 0.1 });
     expect(feed(c, silence(300), voice(500, 0.06), silence(1_000))).toHaveLength(1);

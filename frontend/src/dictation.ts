@@ -94,7 +94,7 @@ export function rememberRoom(room: Room, atMs: number = Date.now()): void {
 /** The room the last listening learned, if it ended within `ROOM_KEEP_MS`. Each listening used to
  *  start from a quiet room's guess, so in a loud one the first second of every dictation opened
  *  a phrase of the room itself and held it until the floor crept up to it, with the first words
- *  glued on. A room that has since gone quiet is unlearned in well under a second. */
+ *  glued on. A room that has since gone quiet is unlearned within a second of quiet. */
 export function recallRoom(atMs: number = Date.now()): Room | undefined {
   if (!lastRoom || atMs - lastRoom.atMs > ROOM_KEEP_MS || atMs < lastRoom.atMs) return undefined;
   return { ...lastRoom.room };
@@ -145,6 +145,10 @@ export class PhraseCutter {
   private readonly rule: GateRule;
   private floor: number;
   private voice = 0;
+  // The floor as last heard with nobody speaking for a while, which is what is kept for the next
+  // listening: in and just after a phrase the floor climbs on the voice on purpose, and a room
+  // saved from there put the next listening's bar over the owner's first words.
+  private quietFloor: number;
   private pending = new Float32Array(0);
   private preroll: Float32Array[] = [];
   private phrase: Float32Array[] | null = null;
@@ -163,6 +167,7 @@ export class PhraseCutter {
     this.rule = GATE_RULES[gate];
     this.floor = room?.floor ?? this.rule.minLevel / this.rule.overRoom;
     this.voice = room?.voice ?? 0;
+    this.quietFloor = this.floor;
     this.clock = startMs;
     this.lastEnd = startMs;
     // Nothing heard yet: the start of listening is not "soon after speech".
@@ -171,7 +176,7 @@ export class PhraseCutter {
 
   /** What has been learned of the room, for `rememberRoom`. */
   get room(): Room {
-    return { floor: this.floor, voice: this.voice };
+    return { floor: this.quietFloor, voice: this.voice };
   }
 
   /** When the last voiced frame was heard (or listening began). */
@@ -268,6 +273,7 @@ export class PhraseCutter {
       return null;
     }
 
+    if (now - this.lastVoiceMs >= NEAR_VOICE_MS) this.quietFloor = this.floor;
     this.preroll.push(copy);
     while (this.preroll.length * FRAME_MS > PREROLL_MS) this.preroll.shift();
     if (rms >= opens) {

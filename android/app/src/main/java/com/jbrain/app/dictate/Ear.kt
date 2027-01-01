@@ -117,6 +117,9 @@ object Ear {
     ) {
         private var floor = room?.floor ?: (gate.minLevel / gate.overRoom)
         private var voice = room?.voice ?: 0.0
+        // The floor as last heard with nobody speaking for a while, which is what is kept: in and
+        // just after a phrase it climbs on the voice on purpose, as the web app's.
+        private var quietFloor = floor
         // The quietest of the first frames, for a lifted mic only: a room louder than the gate's
         // start would otherwise open a phrase of noise at once and hold it.
         private var quietest = Double.MAX_VALUE
@@ -135,7 +138,7 @@ object Ear {
         var level = 0f
             private set
 
-        val room: Room get() = Room(floor, voice)
+        val room: Room get() = Room(quietFloor, voice)
         val lastVoiceMs: Long get() = max(lastVoice, lastEnd)
         val nowMs: Long get() = clock
 
@@ -206,6 +209,7 @@ object Ear {
                 }
                 return if (now - lastVoice >= PHRASE_END_MS || now - phraseStart >= MAX_PHRASE_MS) close(now) else null
             }
+            if (now - lastVoiceMs >= NEAR_VOICE_MS) quietFloor = floor
             preroll.addLast(f)
             while (preroll.size * FRAME_MS > PREROLL_MS) preroll.removeFirst()
             if (rms >= begins) {

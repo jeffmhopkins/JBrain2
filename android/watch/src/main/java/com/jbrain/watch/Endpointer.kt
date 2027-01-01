@@ -167,13 +167,14 @@ class Endpointer(
 
     /** A bar's multiple over the room. The Mic setting's is for the watch's own quiet room; a room
      * louder than that (a fan, the AC) does not make the owner louder by as much, so each doubling
-     * of the room past it asks ~3 dB more of him rather than 6, down to [least]. With the full
+     * of the room past it asks ~3 dB more of him rather than 6, down to [least] (a bar set lower
+     * than that, High's keep or a tuned one, is never raised). With the full
      * multiple over a fan, his voice at arm's length sat right at the bar and the talk went in and
      * out (owner, 2027-01-01: *"it doesn't know if it should be listening or not"*; cupping the
      * watch, which shuts the fan out, fixed it). A steady room barely moves from frame to frame, so
      * a bar this close over it is still never reached by the room alone. */
     private fun over(multiple: Double, least: Double): Double =
-        if (floor <= QUIET_ROOM) multiple else maxOf(least, multiple * sqrt(QUIET_ROOM / floor))
+        if (floor <= QUIET_ROOM) multiple else maxOf(minOf(multiple, least), multiple * sqrt(QUIET_ROOM / floor))
 
     /** The room's level falls fast to a quieter frame. It follows the room's own small drift up
      * quickly, and anything louder only slowly: a voice under the bar to begin used to be learned as

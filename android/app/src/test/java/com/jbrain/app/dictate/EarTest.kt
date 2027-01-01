@@ -60,6 +60,18 @@ class EarTest {
     }
 
     @Test
+    fun `the room is kept as heard in quiet, not as the voice lifted it`() {
+        val cutter = Ear.Cutter(gate = Ear.Gate.MEDIUM)
+        val parts = mutableListOf(room(3000, 0.004))
+        repeat(10) { parts += listOf(voice(1700, 0.1), room(300, 0.004)) }
+        parts += voice(1000, 0.1)
+        parts.forEach { cutter.push(it) }
+        assertTrue(cutter.room.floor < 0.006)
+        val next = Ear.Cutter(gate = Ear.Gate.MEDIUM, room = cutter.room)
+        assertEquals(1, (next.push(voice(1700, 0.1)) + next.push(room(1000, 0.004))).size)
+    }
+
+    @Test
     fun `a loud room the last listening learned is not a phrase`() {
         val rooms = Ear.RoomMemory()
         rooms.remember(Ear.Room(0.03, 0.0), 1_000)
