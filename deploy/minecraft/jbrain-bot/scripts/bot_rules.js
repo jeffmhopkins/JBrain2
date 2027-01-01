@@ -677,10 +677,15 @@ const STRIP_DIRS = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] 
 /** Why a strip mine may not dig this block, or null if it may (open blocks are passed
  * over by the caller): only MINE, and never with lava, fire or water beside it, which
  * ends the mine instead of flooding it. */
-export const mineRefusal = (id, around) => {
+// What a hole digs besides: a desert's or snowfield's ground. Trial 45 (2027-01-01) was
+// refused every hole on sand and died for want of one; a shaft's sand walls stand, and the
+// stair's falling sand is dug again as it comes down. Never ice, which leaves water.
+export const HOLE_SOFT = new Set(["sand", "red_sand", "sandstone", "red_sandstone", "snow_block", "snow", "mud", "moss_block", "mycelium", "rooted_dirt", "packed_mud"]);
+
+export const mineRefusal = (id, around, also = null) => {
   if (around.some((n) => isHazard(n))) return "lava or fire is next to the next block";
   if (around.some((n) => WET.test(bare(n)))) return "water is next to the next block";
-  if (!MINE.has(bare(id))) return `${bare(id)} is in the way, and a strip mine digs only stone, dirt and ores`;
+  if (!MINE.has(bare(id)) && !also?.has(bare(id))) return `${bare(id)} is in the way, and a strip mine digs only stone, dirt and ores`;
   return null;
 };
 

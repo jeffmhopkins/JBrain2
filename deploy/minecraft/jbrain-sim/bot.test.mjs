@@ -2289,6 +2289,27 @@ test("hole_up digs down three, covers itself, waits for the sun, and climbs out 
   assert.notEqual(final("h3").status, "running");
 });
 
+test("hole_up digs in a desert's sand, never through ice", () => {
+  const bot = spawn();
+  sim.overworld.solidGround = true;
+  bot.inventory.setItem(5, new ItemStack("minecraft:cobblestone", 4));
+  protectNone();
+  sim.timeOfDay = 14000;
+  for (let y = 61; y <= 63; y++) sim.overworld.setBlockAt({ x: 0, y, z: 0 }, "minecraft:sand");
+  send({ op: "hole_up", id: "s" });
+  assert.equal(last().status, "running", JSON.stringify(last()));
+  send({ op: "stop", id: "st" });
+  send({ op: "despawn", id: "d" });
+  const again = spawn();
+  sim.overworld.solidGround = true;
+  again.inventory.setItem(5, new ItemStack("minecraft:cobblestone", 4));
+  protectNone();
+  sim.overworld.setBlockAt({ x: 0, y: 63, z: 0 }, "minecraft:ice");
+  send({ op: "hole_up", id: "i" });
+  assert.match(final("i").why, /ice is in the way/);
+  for (let y = 61; y <= 63; y++) sim.overworld.setBlockAt({ x: 0, y, z: 0 }, undefined);
+});
+
 test("hole_up cut short mid-dig carries on down the same shaft", () => {
   const bot = holeUp();
   for (let i = 0; i < 80 && Math.floor(bot.location.y) > 62; i++) loops(1);

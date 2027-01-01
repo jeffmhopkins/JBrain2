@@ -534,13 +534,13 @@ const walker = (target, arrived, tries = R.HOP_TRIES, turns = R.DETOUR_TURNS, di
 
 /** Why a strip mine stops before digging `loc`, or null: B1a's protected points and
  * window, the mine's own block rules, and a tool that gets the block's drop. */
-const mineBlocked = (b, loc) => {
+const mineBlocked = (b, loc, also = null) => {
   // A new set half sent: home, rather than dig against points about to be replaced.
   if (!protect.loaded) return "the protected points are being replaced";
   const id = b.dimension.getBlock(loc)?.typeId;
   const near = R.FACES.map(([dx, dy, dz]) => b.dimension.getBlock({ x: loc.x + dx, y: loc.y + dy, z: loc.z + dz }));
   const around = near.map((n) => (n?.isWaterlogged ? "minecraft:water" : n?.typeId));
-  const why = R.mineRefusal(id, around);
+  const why = R.mineRefusal(id, around, also);
   if (why) return why;
   const spot = { ...loc, dim: b.dimension.id };
   if (!R.inWindow(protect.center, spot)) return "the next block is past the area the protected points cover";
@@ -947,7 +947,7 @@ const holeUpTask = (b, tick) => {
       return no("fail", "needs a plain block (cobblestone, dirt) to cover the hole with");
     }
     for (const l of [...plan.clear, ...plan.shaft, ...plan.out.dig]) {
-      const why = R.passable(idAt(l)) ? null : mineBlocked(b, l);
+      const why = R.passable(idAt(l)) ? null : mineBlocked(b, l, R.HOLE_SOFT);
       if (why) return no("refuse", why);
     }
     phase = "dig";
@@ -979,7 +979,7 @@ const holeUpTask = (b, tick) => {
     const next = list.find((l) => !R.passable(idAt(l)));
     if (!next) return true;
     // Its own cover is any plain block, cobblestone too, which a mine wouldn't dig.
-    const why = same(next, plan.cover) ? null : mineBlocked(b, next);
+    const why = same(next, plan.cover) ? null : mineBlocked(b, next, R.HOLE_SOFT);
     if (why) return why;
     toHotbar(b, R.bestTool(String(idAt(next)).replace(/^minecraft:/, ""), slots(b)).slot ?? -1);
     b.lookAtBlock?.(next);
