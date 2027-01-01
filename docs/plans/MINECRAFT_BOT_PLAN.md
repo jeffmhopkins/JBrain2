@@ -1467,6 +1467,9 @@ sleep in a bed at all.
     more than 8 blocks under home's level now skips that site: it walks home first, to
     home's height with its pickaxe whole so its climbs can dig, and a cave it cannot
     climb out of stops the run saying so.
+    Trial 57 made and placed its bed, then stood on the top of a slope by it to set down its
+    crafting table: every spot at its level ahead, beside and behind had open air under it,
+    and three places failed. "Ahead" now also tries the four spots a step down.
     On day 2 it had its three wool but stopped "stuck" on the leaves 5 blocks over its
     own crafting table: a hop to its own column is no move, and only a failed step
     sideways dug down. Standing over its goal, it now digs down through the canopy first.

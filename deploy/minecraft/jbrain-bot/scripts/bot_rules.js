@@ -1759,10 +1759,10 @@ export const placeSpot = (pos, view, at) => {
   const here = { x: Math.floor(pos.x), y: feetY(pos.y), z: Math.floor(pos.z) };
   if (at === "ahead") {
     const i = CARDINAL.indexOf(facing(view));
-    const spots = [0, 1, 3, 2].map((k) => {
-      const f = CARDINAL[(i + k) % 4];
-      return { x: here.x + f.dx, y: here.y, z: here.z + f.dz };
-    });
+    const round = [0, 1, 3, 2].map((k) => CARDINAL[(i + k) % 4]);
+    // Then a step down, the same way round: trial 57 (2027-01-01, a new world) stood on
+    // the top of a slope by its new bed, with open air under every spot at its level.
+    const spots = [0, -1].flatMap((dy) => round.map((f) => ({ x: here.x + f.dx, y: here.y + dy, z: here.z + f.dz })));
     return { spot: spots[0], spots };
   }
   const spot = { x: Math.floor(at.x), y: Math.floor(at.y), z: Math.floor(at.z) };
