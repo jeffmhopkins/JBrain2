@@ -433,14 +433,20 @@ describe("the rail", () => {
   it("slides the tray closed and open from its grab bar, by tap or drag", () => {
     const kids = [child({ childId: "a" }), child({ childId: "b", status: "done" })];
     const { container } = render(<HelperLanes fan={fan(kids)} running />);
-    const bar = () => screen.getByRole("button", { name: /^Slide the helpers/ });
-    expect(bar()).toHaveAttribute("aria-expanded", "true");
+    // Pointer-only: the fold strip and the folded line carry it for the keyboard.
+    const bar = () => container.querySelector(".fb-hl-handle") as HTMLElement;
+    expect(bar()).toHaveAttribute("aria-hidden", "true");
+    expect(bar()).toHaveAttribute("tabindex", "-1");
     // No slide yet: a mount never plays the drawer's ease.
     expect(container.querySelector(".fb-hl")).not.toHaveClass("slid");
     fireEvent.click(bar());
     expect(container.querySelectorAll(".fb-hl-lane")).toHaveLength(0);
-    expect(bar()).toHaveAccessibleName("Slide the helpers open: 2 helpers · 1 working · 1 done");
-    expect(container.querySelector(".fb-hl")).toHaveClass("slid");
+    expect(screen.getByRole("button", { name: /^2 helpers · 1 working · 1 done/ })).toBeVisible();
+    const tray = container.querySelector(".fb-hl") as HTMLElement;
+    expect(tray).toHaveClass("slid");
+    // The ease ends, and with it the mark: a later mount doesn't replay it.
+    fireEvent.animationEnd(tray.querySelector(".fb-hl-lanes") as HTMLElement);
+    expect(tray).not.toHaveClass("slid");
     // A drag down opens it; the click the drag ends in doesn't close it again.
     fireEvent.pointerDown(bar(), { clientY: 100 });
     fireEvent.pointerUp(bar(), { clientY: 140 });
@@ -453,6 +459,14 @@ describe("the rail", () => {
     expect(container.querySelectorAll(".fb-hl-lane")).toHaveLength(0);
     fireEvent.pointerDown(bar(), { clientY: 140 });
     fireEvent.pointerUp(bar(), { clientY: 100 });
+    fireEvent.click(bar());
+    expect(container.querySelectorAll(".fb-hl-lane")).toHaveLength(0);
+    // A drag whose click never comes (some phones send none) doesn't swallow the next tap.
+    fireEvent.pointerDown(bar(), { clientY: 100 });
+    fireEvent.pointerUp(bar(), { clientY: 140 });
+    expect(container.querySelectorAll(".fb-hl-lane")).toHaveLength(2);
+    fireEvent.pointerDown(bar(), { clientY: 100 });
+    fireEvent.pointerUp(bar(), { clientY: 104 });
     fireEvent.click(bar());
     expect(container.querySelectorAll(".fb-hl-lane")).toHaveLength(0);
     // A press that barely moves is a tap.

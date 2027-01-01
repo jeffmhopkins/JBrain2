@@ -34,14 +34,17 @@ globalThis.ResizeObserver = MockResizeObserver as unknown as typeof ResizeObserv
 // travel/slop check passes for the wrong reason. MouseEvent already implements the
 // coordinates these gestures use; this is the same class under the name the pointer
 // events are dispatched with. It also keeps `pointerId` and `pointerType`, so a two-finger
-// gesture is two pointers under test, as it is on a phone.
+// gesture is two pointers under test, as it is on a phone, and `isPrimary` (true unless a test
+// says otherwise, as for a lone finger), which a gesture that ignores a second finger reads.
 globalThis.PointerEvent = class PointerEventShim extends MouseEvent {
   pointerId: number;
   pointerType: string;
+  isPrimary: boolean;
   constructor(type: string, init: PointerEventInit = {}) {
     super(type, init);
     this.pointerId = init.pointerId ?? 1;
     this.pointerType = init.pointerType ?? "";
+    this.isPrimary = init.isPrimary ?? true;
   }
 } as unknown as typeof PointerEvent;
 

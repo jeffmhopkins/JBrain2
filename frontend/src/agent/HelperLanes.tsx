@@ -477,7 +477,8 @@ export function HelperLanes({
   const [sheet, setSheet] = useState<string | null | undefined>(undefined);
   // The whole tree folded to one line (owner 2026-12-29: "collapsible if I click on it").
   const [folded, setFolded] = useState(false);
-  // Set once the owner slides the tray, so only a slide eases its contents in, never a mount.
+  // Set by a slide and cleared when its ease ends, so only a slide eases the tray's contents
+  // in, never a mount (coming back from the accordion, say).
   const [slid, setSlid] = useState(false);
   const slide = (to: boolean) => {
     setSlid(true);
@@ -531,6 +532,10 @@ export function HelperLanes({
   return (
     <section
       className={`fb-hl${slid ? " slid" : ""}`}
+      onAnimationEnd={(e) => {
+        // The lanes' own ease; a helper's dots animate forever and never end one.
+        if ((e.target as Element).classList.contains("fb-hl-lanes")) setSlid(false);
+      }}
       id={anchor}
       aria-label="Helpers"
       ref={section}
@@ -541,7 +546,7 @@ export function HelperLanes({
           : `${children.length} helpers finished`}
       </output>
       {folded ? (
-        <div className="fb-hl-lanes">
+        <div className="fb-hl-lanes" key="folded">
           <button
             type="button"
             className="fb-hl-folded"
@@ -562,7 +567,7 @@ export function HelperLanes({
           </button>
         </div>
       ) : (
-        <div className="fb-hl-lanes">
+        <div className="fb-hl-lanes" key="lanes">
           {/* The rail itself folds the tree: a strip down its whole length, so it never needs a
             header of its own. */}
           <button
@@ -706,13 +711,16 @@ export function HelperLanes({
         </div>
       )}
       {/* The tray's grab bar (owner 2027-01-01: "more like a slidable tray"): a tap slides it
-        either way, a drag up closes it and a drag down opens it. */}
+        either way, a drag up closes it and a drag down opens it. Pointer-only: the fold strip
+        and the folded line already do the same from the keyboard and a screen reader, so a
+        third control saying it again would only be noise there. */}
       <button
         type="button"
         className="fb-hl-handle"
-        aria-expanded={!folded}
-        aria-label={`Slide the helpers ${folded ? "open" : "closed"}: ${gist}`}
+        tabIndex={-1}
+        aria-hidden="true"
         onPointerDown={(e) => {
+          if (!e.isPrimary || e.button !== 0) return;
           drag.current = { y: e.clientY, dragged: false };
           e.currentTarget.setPointerCapture?.(e.pointerId);
         }}
@@ -728,6 +736,8 @@ export function HelperLanes({
           drag.current = null;
         }}
         onClick={() => {
+          // A touch that moved sends no click on some phones, so the next press starts fresh
+          // in onPointerDown either way.
           const dragged = drag.current?.dragged;
           drag.current = null;
           if (!dragged) slide(!folded);
