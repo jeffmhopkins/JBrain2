@@ -6252,7 +6252,12 @@ lanes' anchor. Only where no marker can open it (a deep-research card nests its 
 none) does the shut tray keep its one line, *3 builders · 2 working · 1 waiting · Desk 4*
 (`crewGist`; *helpers* when the crew is mixed) with a steel dot, green once all ended, and a
 tap on that line opens it again. Only an opening, never a mount, eases the lanes in from the
-lip (reduced motion honored). A tap on a helper opens **that
+lip (reduced motion honored). **A turn that starts a second crew** stacks its tray flush under the
+first (owner 2027-01-01), so the crews read as one tray split by a hairline, each with its own
+grab bar and its own start marker, never a second box floating below with a rail cut off at
+its top; a shut tray between them leaves no box, so the next joins what is above it. A crew's
+desk line leaves out another crew's file that none of it read (an earlier set's file repeated
+on every set after it); the desk link still counts it. A tap on a helper opens **that
 helper's own chat** (owner 2026-12-19: "the clicking of them brings to that entire chat
 view"): while it works nothing of it is stored yet, so its chat is drawn live from the
 parent's fan (`helperChat.ts`: its thinking with each search and fetch where it ran, then

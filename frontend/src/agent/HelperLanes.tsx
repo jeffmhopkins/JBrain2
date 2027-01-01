@@ -254,6 +254,10 @@ export function deskPlaces(
       byChild.set(under, [...(byChild.get(under) ?? []), f]);
       continue;
     }
+    // Another crew's file that none of this crew read (an earlier set, in this turn or one
+    // before): it belongs on that crew's line, not repeated on every crew's after it (owner
+    // 2027-01-01). The desk link still counts it.
+    if (owner && read.length === 0) continue;
     loose.push(f);
     if (read.length > 1) readBy.set(f.name, read.length);
   }
@@ -321,23 +325,50 @@ export function crewGist(crew: readonly SubagentChild[], deskCount: number): str
 // nothing below the reply (owner 2027-01-01), so the marker is where it opens again: both read
 // this one store.
 const shutCrews = new Set<string>();
-const shutListeners = new Set<() => void>();
+// How many start markers for each crew are in the answer: with none, a shut tray keeps its
+// one-line gist, so it is never a dead end (a deep-research card nests its lanes with none).
+const markedCrews = new Map<string, number>();
+const crewListeners = new Set<() => void>();
+
+function crewsChanged(): void {
+  for (const l of crewListeners) l();
+}
+
+function subscribeCrews(l: () => void): () => void {
+  crewListeners.add(l);
+  return () => {
+    crewListeners.delete(l);
+  };
+}
 
 function setCrewShut(anchor: string, shut: boolean): void {
   if (shutCrews.has(anchor) === shut) return;
   if (shut) shutCrews.add(anchor);
   else shutCrews.delete(anchor);
-  for (const l of shutListeners) l();
+  crewsChanged();
 }
 
 function useCrewShut(anchor: string): boolean {
-  return useSyncExternalStore(
-    (l) => {
-      shutListeners.add(l);
-      return () => shutListeners.delete(l);
-    },
-    () => shutCrews.has(anchor),
-  );
+  return useSyncExternalStore(subscribeCrews, () => shutCrews.has(anchor));
+}
+
+function useCrewMarked(anchor: string): boolean {
+  return useSyncExternalStore(subscribeCrews, () => (markedCrews.get(anchor) ?? 0) > 0);
+}
+
+/** Counts this marker as a way back to its crew's tray while it is on screen. */
+function useMarksCrew(anchor: string, on: boolean): void {
+  useEffect(() => {
+    if (!on) return;
+    markedCrews.set(anchor, (markedCrews.get(anchor) ?? 0) + 1);
+    crewsChanged();
+    return () => {
+      const n = (markedCrews.get(anchor) ?? 1) - 1;
+      if (n > 0) markedCrews.set(anchor, n);
+      else markedCrews.delete(anchor);
+      crewsChanged();
+    };
+  }, [anchor, on]);
 }
 
 /** The id the lanes of one spawn call carry, so its start marker can scroll to them. */
@@ -362,6 +393,8 @@ export function HelperStartMarker({
   const children = fan.children;
   const anchor = lanesAnchor(callId);
   const shut = useCrewShut(anchor);
+  // The pinned copy shows only while this one is mounted, so only this one counts.
+  useMarksCrew(anchor, !pinned && children.length > 0);
   if (children.length === 0) return null;
   const ended = children.filter((c) => c.status !== "running").length;
   const n = children.length;
@@ -377,7 +410,8 @@ export function HelperStartMarker({
       // The copy in the answer is the one a pin looks for.
       data-hsm={pinned ? undefined : callId}
       data-hsm-lanes={pinned ? undefined : anchor}
-      aria-expanded={!shut}
+      // Only a shut tray makes this a toggle; open, a press just scrolls to it.
+      aria-expanded={shut ? false : undefined}
       onClick={() => {
         const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
         const reveal = () =>
@@ -427,7 +461,10 @@ function crewsAbove(chat: HTMLElement, crews: readonly LiveCrew[]): string[] {
     const marker = chat.querySelector(`[data-hsm="${CSS.escape(c.callId)}"]`);
     // No marker in the answer (a deep-research turn nests its fan instead): nothing to pin.
     if (!marker) continue;
-    const lanes = document.getElementById(lanesAnchor(c.callId));
+    // A shut tray has no box to measure: only its marker counts.
+    const lanes = shutCrews.has(lanesAnchor(c.callId))
+      ? null
+      : document.getElementById(lanesAnchor(c.callId));
     const bottom = Math.max(
       marker.getBoundingClientRect().bottom,
       lanes?.getBoundingClientRect().bottom ?? Number.NEGATIVE_INFINITY,
@@ -523,19 +560,17 @@ export function HelperLanes({
   const ownKey = useId();
   const key = anchor ?? ownKey;
   const folded = useCrewShut(key);
+  const marked = useCrewMarked(key);
   useEffect(() => () => setCrewShut(key, false), [key]);
   // Set by a slide and cleared when its ease ends, so only a slide eases the tray's contents
   // in, never a mount (coming back from the accordion, say).
   const [slid, setSlid] = useState(false);
-  // Shut with no start marker to open it again (a deep-research card nests its lanes with none):
-  // the tray keeps its one-line gist then, so it is never a dead end.
-  const [noMarker, setNoMarker] = useState(false);
   const slide = (to: boolean) => {
-    if (to) {
-      // The controls go with the tray: focus lands on the marker that opens it again.
-      const marker = document.querySelector<HTMLElement>(`[data-hsm-lanes="${CSS.escape(key)}"]`);
-      setNoMarker(!marker);
-      if (marker) marker.focus();
+    // From the keyboard the control goes with the tray, so focus moves to what opens it again.
+    // A tap leaves focus alone: focusing the marker would scroll the reader up to it.
+    if (to && section.current?.contains(document.activeElement)) {
+      if (marked)
+        document.querySelector<HTMLElement>(`[data-hsm-lanes="${CSS.escape(key)}"]`)?.focus();
       else refocus.current = ".fb-hl-folded";
     }
     setCrewShut(key, to);
@@ -611,9 +646,10 @@ export function HelperLanes({
   );
   // Shut: nothing under the reply but the anchor its marker scrolls to and the live count a
   // screen reader hears.
-  if (folded && !noMarker)
+  if (folded && marked)
     return (
-      <section className="fb-hl-shut" id={anchor} aria-label="Helpers" ref={section}>
+      // No landmark: an empty "Helpers" region would be a stop with nothing in it.
+      <section className="fb-hl-shut" id={anchor} ref={section}>
         {status}
         {sheetNode}
       </section>

@@ -340,9 +340,9 @@ describe("the crew's desk", () => {
     // Read twice under its old and new prefix, it still shows once.
     expect(byChild.get("r")?.map((f) => f.name)).toEqual(["desk/notes.md", "desk/plan.md"]);
     expect(byChild.get("b")?.map((f) => f.name)).toEqual(["desk/page.html"]);
-    // A failed read places nothing; an owner gone from the crew falls to jerv's line. Equal
-    // stamps order by name.
-    expect(loose.map((f) => f.name)).toEqual(["desk/bad.md", "desk/gone.md"]);
+    // A failed read places nothing. Another crew's file none of this one read stays off its line
+    // (owner 2027-01-01: an earlier set's file repeated on every set after it).
+    expect(loose.map((f) => f.name)).toEqual(["desk/bad.md"]);
     expect(files[0]?.name).toBe("desk/plan.md");
     expect(stepFile("pad:desk/a.md")).toBe("desk/a.md");
     expect(stepFile("notes.md")).toBe("");
@@ -422,14 +422,18 @@ describe("the rail", () => {
       </>,
     );
     const marker = () => screen.getByRole("button", { name: /^2 helpers working/ });
-    expect(marker()).toHaveAttribute("aria-expanded", "true");
-    fireEvent.click(screen.getByRole("button", { name: /^Hide the helpers/ }));
+    // Open, a press only scrolls to it, so it isn't a toggle yet.
+    expect(marker()).not.toHaveAttribute("aria-expanded");
+    const hide = screen.getByRole("button", { name: /^Hide the helpers/ });
+    hide.focus();
+    fireEvent.click(hide);
     // Nothing of the tray is left: no lanes, no gist line, no grab bar.
     expect(container.querySelector(".fb-hl")).toBeNull();
     expect(container.querySelector(".fb-hl-folded")).toBeNull();
     expect(container.querySelector(".fb-hl-handle")).toBeNull();
     expect(container.querySelector(`#${lanesAnchor("c1")}`)).toHaveClass("fb-hl-shut");
-    // The marker says so, and takes the focus the gone control had.
+    // The marker says so, and takes the focus the gone control had (from the keyboard; a tap
+    // leaves focus be, since focusing the marker would scroll the reader up to it).
     expect(marker()).toHaveAttribute("aria-expanded", "false");
     expect(marker()).toHaveAccessibleName("2 helpers working, 1 of 2 done. Show the helpers");
     expect(marker().textContent).toContain("Show ↓");
@@ -442,6 +446,26 @@ describe("the rail", () => {
     fireEvent.animationEnd(tray.querySelector(".fb-hl-lanes") as HTMLElement);
     expect(tray).not.toHaveClass("slid");
     expect(marker().textContent).toContain("Live below ↓");
+    // A tap on the grab bar shuts it without pulling focus up to the marker.
+    marker().blur();
+    fireEvent.click(container.querySelector(".fb-hl-handle") as HTMLElement);
+    expect(container.querySelector(".fb-hl")).toBeNull();
+    expect(document.activeElement).not.toBe(marker());
+  });
+
+  it("falls back to the gist line if its marker leaves while it is shut", () => {
+    const f = fan([child({ childId: "a" })]);
+    const both = (marker: boolean) => (
+      <>
+        {marker && <HelperStartMarker fan={f} callId="c2" />}
+        <HelperLanes fan={f} anchor={lanesAnchor("c2")} running />
+      </>
+    );
+    const { container, rerender } = render(both(true));
+    fireEvent.click(screen.getByRole("button", { name: /^Hide the helpers/ }));
+    expect(container.querySelector(".fb-hl-shut")).not.toBeNull();
+    rerender(both(false));
+    expect(screen.getByRole("button", { name: /Show the helpers$/ })).toBeVisible();
   });
 
   it("keeps the one-line gist when no start marker can open it again", () => {
@@ -452,7 +476,9 @@ describe("the rail", () => {
     ];
     const { container } = render(<HelperLanes fan={fan(kids)} running />);
     expect(container.querySelector(".fb-hl")).not.toHaveClass("slid");
-    fireEvent.click(screen.getByRole("button", { name: /^Hide the helpers/ }));
+    const hide = screen.getByRole("button", { name: /^Hide the helpers/ });
+    hide.focus();
+    fireEvent.click(hide);
     expect(container.querySelectorAll(".fb-hl-lane")).toHaveLength(0);
     const line = screen.getByRole("button", {
       name: "3 builders · 1 working · 1 waiting · 1 done. Show the helpers",
