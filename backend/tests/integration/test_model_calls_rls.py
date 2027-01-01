@@ -1295,3 +1295,31 @@ async def test_attribution_draws_a_render_from_its_row_once(wired: async_session
     assert [round(v) for v in found["busy_s"]["images"]] == [40, 0, 0]
     # A YuE2 song is music by its row, though its model is not ACE-Step.
     assert [round(v) for v in found["busy_s"]["music"]] == [0, 30, 0]
+
+
+async def test_a_render_a_chat_turn_made_counts_as_images_on_the_turns_card(
+    wired: async_sessionmaker,
+) -> None:
+    """A chat's render sits on its turn's card, whose feature is Chat, but the legend's shares
+    give its time to Images, and the card keeps what the turn was asked."""
+    with model_calls.about(activity=model_calls.CHAT, turn="run-paint", preview="paint a fox"):
+        async with model_calls.track(model_calls.ASSISTANT, "assistant turn", model="m"):
+            await asyncio.sleep(0.01)
+        await _settled()
+        await _render("a fox in snow")
+    found = await model_calls.window(wired, OWNER, seconds=60)
+    (card,) = found["groups"]
+    assert (card["card"], card["activity"], card["calls"]) == ("turn:run-paint", "chat", 2)
+    assert card["preview"] == "paint a fox"
+    shares = {a["activity"]: a for a in found["activities"]}
+    assert set(shares) == {"chat", "images"}
+    assert shares["images"]["calls"] == 1 and shares["images"]["busy_ms"] > 0
+
+
+async def test_a_firewalled_chats_peek_keeps_no_render_prompt(wired: async_sessionmaker) -> None:
+    """The chat's own firewall blanks a render's prompt even where the row slipped through."""
+    chat, run = await _chat_turn(wired, ["general", "health"])
+    await _render("a chart of my blood pressure", turn=run, ref=f"chat:{chat}")
+    found = await vitals_turns.peek(wired, OWNER, run)
+    assert found is not None
+    assert all(c["prompt"] == "" and c["preview"] == "" for c in found["calls"])

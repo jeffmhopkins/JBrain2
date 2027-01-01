@@ -1288,8 +1288,13 @@ async def window(
                                AS decode_tokens,
                            sum({_DECODE_S}) FILTER (WHERE {_DECODE_COUNTED}) AS decode_s,
                            max(m.started_at) AS last_at,
-                           (array_agg(m.preview ORDER BY m.started_at DESC)
-                               FILTER (WHERE m.preview <> ''))[1] AS preview
+                           -- A turn's card keeps what the turn was asked while a render
+                           -- it made runs; a render's own card shows its prompt.
+                           COALESCE((array_agg(m.preview ORDER BY m.started_at DESC)
+                                        FILTER (WHERE m.preview <> ''
+                                                AND m.caller <> '{RENDER}'))[1],
+                                    (array_agg(m.preview ORDER BY m.started_at DESC)
+                                        FILTER (WHERE m.preview <> ''))[1]) AS preview
                     FROM m
                     -- A turn or a lone assistant call is its own card; anything else is
                     -- grouped by what it is, as before turns were recorded.
@@ -1303,6 +1308,21 @@ async def window(
                              CASE WHEN m.card = '' THEN m.model END,
                              CASE WHEN m.card = '' THEN m.via END
                     ORDER BY last_at DESC
+                    """  # noqa: S608 - fixed SQL fragments, every value is bound
+                ),
+                params,
+            )
+        ).all()
+        activities = (
+            await session.execute(
+                text(
+                    f"""
+                    SELECT {activity} AS activity, count(*) AS calls,
+                           {busy} FILTER (WHERE m.local) AS busy_s,
+                           sum({_DECODE_TOKENS}) AS output_tokens,
+                           count(*) FILTER (WHERE NOT m.local) AS cloud
+                    {_WINDOW}
+                    GROUP BY 1
                     """  # noqa: S608 - fixed SQL fragments, every value is bound
                 ),
                 params,
@@ -1364,22 +1384,22 @@ async def window(
         }
         for g in groups
     ]
-    totals: dict[str, dict[str, Any]] = {}
-    for g in out_groups:
-        t = totals.setdefault(
-            g["activity"],
-            {"activity": g["activity"], "calls": 0, "busy_ms": 0, "output_tokens": 0, "cloud": 0},
-        )
-        t["calls"] += g["calls"]
-        t["output_tokens"] += g["output_tokens"]
-        # A call off the box (a legacy ledger row) holds no GPU: a call, never busy time.
-        if g["local"]:
-            t["busy_ms"] += g["busy_ms"]
-        else:
-            t["cloud"] += g["calls"]
+    # Per row's own feature, not per card: a render a chat turn made sits on the turn's card,
+    # whose feature is Chat, yet its time is Images'. A call off the box (a legacy ledger row)
+    # holds no GPU: a call, never busy time.
+    totals = [
+        {
+            "activity": a.activity,
+            "calls": int(a.calls),
+            "busy_ms": max(0, round(float(a.busy_s or 0) * 1000)),
+            "output_tokens": int(a.output_tokens or 0),
+            "cloud": int(a.cloud),
+        }
+        for a in activities
+    ]
     return {
         "groups": out_groups,
-        "activities": sorted(totals.values(), key=lambda t: -t["busy_ms"]),
+        "activities": sorted(totals, key=lambda t: -t["busy_ms"]),
         "running": [_call(r, moment) for r in running],
         "calls": [_call(r, moment) for r in rows],
     }

@@ -58,6 +58,7 @@ from jbrain.image_gen.gufo_music import (
 from jbrain.image_gen.llm_lend import LlmLender, app_lender
 from jbrain.image_gen.render import (
     MUSIC_BPM_RANGE,
+    MUSIC_SKETCH,
     ImageRenderService,
     ModelNotInstalledError,
     NoRoomError,
@@ -1156,6 +1157,7 @@ async def _sketch(
             model=body.model,
             plan_only=True,
             on_progress=on_progress,
+            work=MUSIC_SKETCH,
         )
     header = score_header(result.score, MUSIC_BPM_RANGE)
     return SketchOut(

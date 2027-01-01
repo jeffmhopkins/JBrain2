@@ -218,8 +218,9 @@ async def peek(
     if walled:
         # Host telemetry holds no domain data (the preview's rule, api/agent.py): a chat that
         # reads a firewalled domain shows its calls' numbers and nothing it said or read.
-        # Each call's own words go too: a running call's newest output and its preview.
-        bare = [{**r, "live_text": None, "preview": ""} for r in rows]
+        # Each call's own words go too: a running call's newest output, its preview, and a
+        # render's prompt.
+        bare = [{**r, "live_text": None, "preview": "", "prompt": ""} for r in rows]
         return _peek_out(turn, bare[0], bare, running, "", [], None, None, "calls")
     asked = live_question
     rounds: list[dict[str, Any]] = []

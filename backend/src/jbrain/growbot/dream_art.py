@@ -242,7 +242,8 @@ class DreamArt:
 
     async def _warm(self, render: ImageRenderService) -> None:
         try:
-            await render.warm(self.model())
+            with model_calls.about(purpose="Warming up for a creature's dream"):
+                await render.warm(self.model())
         except RenderBusyError:
             log.info("growbot.dream_art.warm_busy")
         except NoRoomError as exc:

@@ -23,6 +23,7 @@ from typing import Annotated, Literal, cast
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from jbrain import model_calls
 from jbrain.api.deps import DebugDep, SettingsDep
 from jbrain.api.image_settings import (
     COMFYUI_SERVICE,
@@ -188,13 +189,14 @@ async def image_probe(body: ProbeRequest, request: Request, _p: DebugDep) -> Pro
     if render is None:
         raise HTTPException(status_code=409, detail="image hosting is not enabled")
     try:
-        png, spec, stats = await render.render_generate(
-            prompt=body.prompt,
-            aspect=body.aspect,
-            resolution=body.resolution,
-            seed=body.seed,
-            model=body.model,
-        )
+        with model_calls.about(purpose="The debug console's render probe"):
+            png, spec, stats = await render.render_generate(
+                prompt=body.prompt,
+                aspect=body.aspect,
+                resolution=body.resolution,
+                seed=body.seed,
+                model=body.model,
+            )
     except (RenderValidationError, ModelNotInstalledError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except NoRoomError as exc:
@@ -271,14 +273,15 @@ async def image_edit_probe(body: EditProbeRequest, request: Request, _p: DebugDe
     first, *extra = [_image(i) for i in body.images_base64]
     started = time.monotonic()
     try:
-        png, spec = await render.render_edit(
-            prompt=body.prompt,
-            source_bytes=first,
-            extra_sources=extra,
-            resolution=body.resolution,
-            seed=body.seed,
-            model=body.model,
-        )
+        with model_calls.about(purpose="The debug console's render probe"):
+            png, spec = await render.render_edit(
+                prompt=body.prompt,
+                source_bytes=first,
+                extra_sources=extra,
+                resolution=body.resolution,
+                seed=body.seed,
+                model=body.model,
+            )
     except (RenderValidationError, ModelNotInstalledError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except NoRoomError as exc:
@@ -430,17 +433,18 @@ async def _probe(body: MusicProbeRequest, render: ImageRenderService | None) -> 
     if _is_gufo(body.model):
         return await _probe_gufo(body, render)
     try:
-        audio, spec, stats = await render.render_music(
-            prompt=body.prompt,
-            duration_s=30.0 if body.duration_s is None else body.duration_s,
-            bpm=body.bpm,
-            keyscale=body.keyscale,
-            timesignature=body.timesignature,
-            seed=body.seed,
-            lyrics=body.lyrics,
-            language=body.language,
-            model=body.model,
-        )
+        with model_calls.about(purpose="The debug console's render probe"):
+            audio, spec, stats = await render.render_music(
+                prompt=body.prompt,
+                duration_s=30.0 if body.duration_s is None else body.duration_s,
+                bpm=body.bpm,
+                keyscale=body.keyscale,
+                timesignature=body.timesignature,
+                seed=body.seed,
+                lyrics=body.lyrics,
+                language=body.language,
+                model=body.model,
+            )
     except (RenderValidationError, ModelNotInstalledError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except NoRoomError as exc:
@@ -474,18 +478,19 @@ async def _probe_gufo(body: MusicProbeRequest, render: ImageRenderService) -> Mu
     `probe_only` model. Its numbers are what the catalog's guessed `coload_gb` and per-minute
     cost are replaced by, and its tempo check is what Y4's beat-synced player needs."""
     try:
-        result, spec, stats = await render.render_gufo_music(
-            prompt=body.prompt,
-            lyrics=body.lyrics,
-            duration_s=body.duration_s,
-            bpm=body.bpm,
-            keyscale=body.keyscale,
-            language=body.language,
-            seed=body.seed,
-            score=body.score,
-            model=body.model or "",
-            allow_probe_only=True,
-        )
+        with model_calls.about(purpose="The debug console's render probe"):
+            result, spec, stats = await render.render_gufo_music(
+                prompt=body.prompt,
+                lyrics=body.lyrics,
+                duration_s=body.duration_s,
+                bpm=body.bpm,
+                keyscale=body.keyscale,
+                language=body.language,
+                seed=body.seed,
+                score=body.score,
+                model=body.model or "",
+                allow_probe_only=True,
+            )
     except (RenderValidationError, ModelNotInstalledError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except NoRoomError as exc:

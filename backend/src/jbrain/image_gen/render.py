@@ -377,6 +377,7 @@ IMAGE_RENDER = "image render"
 IMAGE_EDIT = "image edit"
 IMAGE_WARM_UP = "image model warm-up"
 MUSIC_RENDER = "music render"
+MUSIC_SKETCH = "music sketch"
 
 
 def _music_prompt(prompt: str, lyrics: str) -> str:
@@ -797,6 +798,7 @@ class ImageRenderService:
         allow_probe_only: bool = False,
         plan_only: bool = False,
         on_progress: OnProgress | None = None,
+        work: str = MUSIC_RENDER,
     ) -> tuple[GufoMusicResult, GufoMusicSpec, RenderStats]:
         """One YuE2 song within the co-load budget, without the store. YuE2 takes no tempo,
         key or language: tempo and key ride in the prompt as words, as Gufo's own example
@@ -849,7 +851,7 @@ class ImageRenderService:
             entry,
             detail,
             prompt=_music_prompt(spec.prompt, spec.lyrics),
-            work=MUSIC_RENDER,
+            work=work,
             extra_gb=length_gb(entry, longest),
         ) as stats:
             result = await self._gufo_music.generate(spec, on_progress)
@@ -1231,7 +1233,9 @@ class ImageRenderService:
                         work,
                         model=model.id,
                         kind=work,
-                        activity=model_calls.MUSIC if work == MUSIC_RENDER else model_calls.IMAGES,
+                        activity=model_calls.MUSIC
+                        if work in (MUSIC_RENDER, MUSIC_SKETCH)
+                        else model_calls.IMAGES,
                         prompt=prompt,
                         detail=detail,
                     ),
