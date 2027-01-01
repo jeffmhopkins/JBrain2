@@ -1965,6 +1965,8 @@ test("plan finds a homeless bot with a bed open ground, under no canopy", () => 
 // §B2b: the routine's policy in the pack (routine.js), asked step by step.
 test("plan answers the routine's next step, learned from the pack's own answers", () => {
   const bot = spawn();
+  // Armed, so its first step is the sheep, not its first tools.
+  bot.inventory.setItem(8, new ItemStack("minecraft:wooden_sword", 1));
   send({ op: "plan", id: "p0", fresh: true });
   // No home and no bed: out for a sheep's wool.
   assert.deepEqual(final("p0").step, { verb: "shear", args: {}, why: "" });
