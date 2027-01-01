@@ -2539,7 +2539,7 @@ describe("FullBrainSurface", () => {
     expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
   });
 
-  it("does not offer copy while the answer is still streaming", async () => {
+  it("offers copy of the text so far while the answer is still streaming", async () => {
     let resolve: () => void = () => {};
     const gate = new Promise<void>((r) => {
       resolve = r;
@@ -2555,7 +2555,40 @@ describe("FullBrainSurface", () => {
     fireEvent.click(screen.getByRole("button", { name: "send" }));
 
     await waitFor(() => expect(screen.getByText("partial…")).toBeInTheDocument());
-    expect(screen.queryByRole("button", { name: "Copy response" })).not.toBeInTheDocument();
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.assign(navigator, { clipboard: { writeText } });
+    fireEvent.click(screen.getByRole("button", { name: "Copy response" }));
+    expect(writeText).toHaveBeenCalledWith("partial…");
+    act(() => resolve());
+    await screen.findByRole("button", { name: "Copied" });
+  });
+
+  it("offers play on a streaming turn and asks to follow the stream when tapped", async () => {
+    const onToggle = vi.fn();
+    let resolve: () => void = () => {};
+    const gate = new Promise<void>((r) => {
+      resolve = r;
+    });
+    async function* answer(): AsyncGenerator<ChatEvent> {
+      yield { type: "text_delta", text: "still writing" };
+      await gate;
+      yield { type: "done", stop_reason: "end_turn" };
+    }
+    render(
+      <Harness
+        d={deps({ chat: answer })}
+        readAloud={{ playing: null, autoPlay: false, onToggle, onToggleAuto: vi.fn() }}
+      />,
+    );
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "go" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+
+    // Auto-play off and nothing speaking, yet the live turn still offers play; the tap passes
+    // the turn's sealed length so the player follows the stream rather than a snapshot.
+    const play = await screen.findByRole("button", { name: /Read response aloud/ });
+    fireEvent.click(play);
+    expect(onToggle).toHaveBeenCalledWith("1", "still writing", 0);
     act(() => resolve());
     await screen.findByRole("button", { name: "Copy response" });
   });
@@ -2586,7 +2619,7 @@ describe("FullBrainSurface", () => {
 
     // A quick tap asks the parent to play this turn (positional key "1": user turn is 0).
     fireEvent.click(play);
-    expect(onToggle).toHaveBeenCalledWith("1", "spoken answer");
+    expect(onToggle).toHaveBeenCalledWith("1", "spoken answer", undefined);
   });
 
   it("renders the play control as pause for the turn that is speaking", async () => {
@@ -2644,7 +2677,7 @@ describe("FullBrainSurface", () => {
       act(() => vi.advanceTimersByTime(100));
       fireEvent.pointerUp(ctrl);
       fireEvent.click(ctrl);
-      expect(onToggle).toHaveBeenCalledWith("1", "auto answer");
+      expect(onToggle).toHaveBeenCalledWith("1", "auto answer", undefined);
       expect(onToggleAuto).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
@@ -2674,11 +2707,9 @@ describe("FullBrainSurface", () => {
     fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "read it" } });
     fireEvent.click(screen.getByRole("button", { name: "send" }));
 
-    // The play control shows a pause (this turn is speaking) before the turn settles —
-    // and no copy button yet, since the answer isn't final.
+    // The play control shows a pause (this turn is speaking) before the turn settles.
     const pause = await screen.findByRole("button", { name: "Pause reading aloud" });
     expect(pause).toHaveAttribute("aria-pressed", "true");
-    expect(screen.queryByRole("button", { name: "Copy response" })).toBeNull();
 
     // Let the turn settle so the stream generator completes cleanly.
     act(() => resolveGate());

@@ -159,6 +159,7 @@ import type {
   WebSource,
 } from "./types";
 import { type FullBrain, MAX_LIVE_TURNS } from "./useFullBrain";
+import { sealedLength } from "./useReadAloud";
 import { PREVIEW_BLUR_FLOOR, STEP_VIEWS, ToolView, isShelfOnly } from "./views/registry";
 import { useWatchJump } from "./watchJump";
 
@@ -180,7 +181,12 @@ function formatElapsed(ms: number): string {
   return `${s}s`;
 }
 
-// Read-aloud control state for one settled answer: whether it's speaking, whether
+// A turn still streaming plays by following its stream from the written-so-far text.
+function liveSeal(m: FullBrain["messages"][number]): number | undefined {
+  return m.streaming ? sealedLength(m) : undefined;
+}
+
+// Read-aloud control state for one answer: whether it's speaking, whether
 // auto-play is armed (the control's third state), and the tap / long-press handlers.
 interface AudioControl {
   playing: boolean;
@@ -293,19 +299,19 @@ interface Props {
   /** Fired after a Proposal enacts — the home stream refreshes so a note the
    * enactment created shows without waiting for the poll. */
   onProposalEnacted?: (() => void) | undefined;
-  /** Read-aloud (piper) is enabled: each settled answer gets a three-state play
-   * control beside its copy button, and the copy button drops its label to save room.
-   * The control also shows on a still-streaming turn while auto-play is speaking it, so
-   * a long turn can be paused before it settles. `playing` is the key of the turn
-   * speaking now (null = silent); `autoPlay` is the armed auto-play mode (the control's
-   * third state). `onToggle` plays a turn by key (or pauses it if it's the one playing);
+  /** Read-aloud (piper) is enabled: each answer gets a three-state play control beside its
+   * copy button, and the copy button drops its label to save room. It shows on a turn still
+   * streaming too, so a long turn can be started or paused before it settles. `playing` is
+   * the key of the turn speaking now (null = silent); `autoPlay` is the armed auto-play mode
+   * (the control's third state). `onToggle` plays a turn by key (or pauses it if it's the
+   * one playing), passing a streaming turn's `sealedLength` so it follows the stream;
    * `onToggleAuto` (long-press) flips auto-play. Absent = no play control (read-aloud
    * off / unavailable). */
   readAloud?:
     | {
         playing: string | null;
         autoPlay: boolean;
-        onToggle: (key: string, markdown: string) => void;
+        onToggle: (key: string, markdown: string, live?: number) => void;
         onToggleAuto: () => void;
         playSections: ReportReadAloud["playSections"];
         progress: ReportReadAloud["progress"];
@@ -1163,7 +1169,7 @@ const TranscriptRow = memo(function TranscriptRow({
                       ? {
                           playing: readAloud.playing === turnKey,
                           autoPlay: readAloud.autoPlay,
-                          onToggle: () => readAloud.onToggle(turnKey, m.text),
+                          onToggle: () => readAloud.onToggle(turnKey, m.text, liveSeal(m)),
                           onToggleAuto: readAloud.onToggleAuto,
                         }
                       : undefined
@@ -1837,7 +1843,7 @@ function useMessageMenu(
         canQuote={!coder}
         reading={readAloud ? readAloud.playing === fb.turnKey(i) : null}
         onRead={() => {
-          readAloud?.onToggle(fb.turnKey(i), m.text);
+          readAloud?.onToggle(fb.turnKey(i), m.text, liveSeal(m));
           close();
         }}
         onQuote={() => {
@@ -2496,18 +2502,12 @@ function Bubble({
   // single disclosure line at the foot ("Thinking · Worked"), each expanding in place
   // (docs/archive/research/brain-tooluse-ux/A-disclosure-patterns.md). While thinking — before
   // any answer — the bubble is just that line with the trace open and auto-following.
-  // A settled answer also gets a copy affordance pinned to the right of that line, so
-  // the foot strip shows on every finished turn even with no reasoning or tools.
-  const settledAnswer = !message.streaming && message.text.trim() !== "";
-  // Read-aloud engaged with a turn that is still streaming: auto-play armed, or this
-  // turn already speaking (auto-play feeds it sentence-by-sentence before it settles).
-  // Surface the play control now — not just on settle — so a long turn can be paused
-  // mid-stream. A quiet streaming turn (auto-play off, silent) keeps its clean foot.
-  const streamingAudio =
-    message.streaming &&
-    message.text.trim() !== "" &&
-    audio !== undefined &&
-    (audio.autoPlay || audio.playing);
+  // An answer also gets copy and play pinned to the right of that line, so the foot strip
+  // shows on every turn with words in it even with no reasoning or tools.
+  // Copy and play show as soon as the answer has words, not only once it settles: the owner
+  // copies or starts listening to a long turn while it is still being written (owner,
+  // 2027-01-01). Copy takes what is written so far; play follows the stream from there.
+  const hasAnswer = message.text.trim() !== "";
   // The tool call the model is writing now, shown as it grows (`tool_call_delta`) at the
   // end of the thinking trace: a long argument is minutes of decoding that otherwise showed as
   // nothing at all, and it is the model's working, not its reply.
@@ -2542,7 +2542,7 @@ function Bubble({
   // A turn that only kept things on the shelf would otherwise settle to an empty bubble.
   const savedQuietly = !message.streaming && runs.length === 0 && message.views.some(isShelfOnly);
   const activityLine =
-    message.reasoning || draft || message.tools.length > 0 || settledAnswer || streamingAudio ? (
+    message.reasoning || draft || message.tools.length > 0 || hasAnswer ? (
       <ActivityLine
         reasoning={message.reasoning}
         draft={draft}
@@ -2552,8 +2552,8 @@ function Bubble({
         answerPending={answerPending}
         tools={message.tools}
         turnMs={message.streaming ? undefined : message.elapsedMs}
-        copyText={settledAnswer ? stripModelCitations(message.text) : ""}
-        audio={settledAnswer || streamingAudio ? audio : undefined}
+        copyText={hasAnswer ? stripModelCitations(message.text) : ""}
+        audio={hasAnswer ? audio : undefined}
         onOpenNote={onOpenNote}
         onOpenEntity={onOpenEntity}
         focus={markFocus}

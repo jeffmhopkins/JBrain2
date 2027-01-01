@@ -43,7 +43,7 @@ export interface NoteConversationProps {
     | {
         playing: string | null;
         autoPlay: boolean;
-        onToggle: (key: string, text: string) => void;
+        onToggle: (key: string, text: string, live?: number) => void;
         onToggleAuto: () => void;
         playSections: ReportReadAloud["playSections"];
         progress: ReportReadAloud["progress"];
