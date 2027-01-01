@@ -754,6 +754,8 @@ const mineTask = (b, tick, kind, planOf) => {
         const block = [to, { ...to, y: to.y + 1 }].find((l) => !R.passable(idAt(l)));
         if (block && s.clears < R.REDIGS_MAX && !R.isHazard(idAt(block)) && !mineBlocked(b, block)) {
           s.clears += 1;
+          // The way home's allowance is for walking: a dig gets its own time on top.
+          s.homeBy += R.STRIP_MOVE_TICKS + R.BREAK_MAX_TICKS;
           b.stopMoving();
           toHotbar(b, R.bestTool(String(idAt(block)).replace(/^minecraft:/, ""), slots(b)).slot ?? -1);
           b.lookAtBlock?.(block);
@@ -774,7 +776,10 @@ const mineTask = (b, tick, kind, planOf) => {
     kind,
     step(b, tick) {
       // Out of time digging: still walk home, on the way home's own allowance.
-      if (s.phase === "home" && tick >= s.homeBy) return result(b, "failed", `out of time on the way back (${s.stop})`);
+      if (s.phase === "home" && tick >= s.homeBy) {
+        if (s.clear) b.stopBreakingBlock?.();
+        return result(b, "failed", `out of time on the way back (${s.stop})`);
+      }
       if (s.phase !== "home" && tick >= deadline) {
         goHome(b, tick, "out of time");
         return null;
