@@ -2600,10 +2600,22 @@ const setBedSpawn = (b, at) => {
 const spawnPoint = (at, dimension) => {
   if (at) return at;
   const s = world.getDefaultSpawnLocation();
-  // Bedrock reports an unset spawn height as 32767: stand on the ground there instead.
-  if (s.y <= 320) return s;
-  const top = dimension.getTopmostBlock?.({ x: s.x, z: s.z });
-  return { x: s.x, y: top ? top.location.y + 1 : 64, z: s.z };
+  // Bedrock reports an unset spawn height as 32767, and a new world's as 320, the build
+  // limit (the box, 2027-01-01: spawned there, it fell and died): the ground there instead.
+  return onGround(s, dimension);
+};
+
+/** `at`, or the ground under it when it stands well over the column's top block. */
+const onGround = (at, dimension) => {
+  let top;
+  try {
+    top = dimension.getTopmostBlock?.({ x: at.x, z: at.z });
+  } catch {
+    top = undefined;
+  }
+  if (top && at.y > top.location.y + R.FALL_SAFE) return { x: at.x, y: top.location.y + 1, z: at.z };
+  if (!top && at.y > 320) return { x: at.x, y: 64, z: at.z };
+  return at;
 };
 
 // Starting a task: a refusal or failure answers at once; a task answers `running` now
@@ -2659,6 +2671,14 @@ const verbs = {
     lostKit = undefined;
     b.respawn();
     died = undefined;
+    // With no bed the game puts it back at the world's spawn, which a new world keeps at
+    // the build limit: set down on the ground below before the fall kills it again.
+    system.runTimeout(() => {
+      const me = live();
+      if (!me) return;
+      const to = onGround(me.location, me.dimension);
+      if (to !== me.location) me.teleport(to);
+    }, 2);
     // Back at its bed: a way out of where it died leads nowhere.
     wayOut = undefined;
     hole = undefined;

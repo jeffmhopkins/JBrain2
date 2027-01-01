@@ -401,6 +401,8 @@ export const walkStep = (walk, pos, tick, near = ARRIVE_BLOCKS) => {
 
 // The most a direct move steps down, as a player walks off a ledge without fall damage.
 export const DROP_MAX = 3;
+// How far over its column's top block a spawn may stand before it's set down on it.
+export const FALL_SAFE = 3;
 // Horizontal progress this slow for this long, at a 1-block step, is a jump.
 export const JUMP_STALL_TICKS = 10;
 export const JUMP_STALL_MOVE = 0.2;
