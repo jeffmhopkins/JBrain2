@@ -1572,8 +1572,9 @@ MOUTH_QUIET_SHARE = 1 / 8
 MOUTH_QUIET_WINDOW = CED_RATE // 50
 MOUTH_HOP = CED_RATE // 100
 MOUTH_TRIM_S = 0.06
-# A quiet run inside a cue rests only when it is this long: shorter ones are a stop's closure
-# inside a word, which the driver would merge away anyway.
+# A quiet run inside a cue rests only when it is this long between loud windows (a silence of
+# about 0.17 s, since the edge windows reach into it): shorter ones are a stop's closure inside
+# a word, which the driver would merge away anyway.
 MOUTH_PAUSE_S = 0.15
 # Rhubarb's word recognizer reads a cloned voice poorly: on that video it held B, its near-shut
 # consonant, through 47% of the loud voiced moments (the vowel at each syllable's peak), the
