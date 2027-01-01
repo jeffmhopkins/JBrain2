@@ -225,6 +225,8 @@ test("a site walk that ends in a cave far under home's level skips that site", (
     assert.equal(w.cave, true);
     r.learn(w, { status: "failed", outcome: "stuck", at: { x: 90.5, y: 40, z: 211.5 } }, st3);
   }
+  // Its own count: the walks' faults (which stop the run first) aren't spent.
+  assert.equal(st3.fails, 2);
   assert.match(r.decide(obs({ pos: { x: 90.5, y: 40, z: 211.5 } }), st3).why, /fell into a cave by its mine site/);
   // On ground a little lower, it mines there.
   const st2 = state();
