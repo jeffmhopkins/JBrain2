@@ -1410,7 +1410,7 @@ sleep in a bed at all.
     Setting `isSprinting` on its own made no difference on the box (about 60 s for 60
     blocks either way). Timed position by position, the pathed walk moved at about 3
     blocks a second but wound up to 20 blocks off the line, about 1.5 overall. A trip of
-    `STRAIGHT_FROM` 80 blocks or more is now run straight at, hop by hop, sprinting. The
+    `STRAIGHT_FROM` 60 blocks or more is now run straight at, hop by hop, sprinting. The
     pathed headings are the fallback for a hop the run can't make, and that costs no
     try. On the box, 94 blocks took 36 s that way.
     Trial 49 spawned in a stone hollow by its spawn with no pickaxe and spent its day
