@@ -441,6 +441,21 @@ async def test_a_head_only_puppet_is_given_arms_from_its_own_face() -> None:
         await pb.add_arms(render, _vision(), rig, say=_quiet)
 
 
+async def test_a_comic_puppet_is_given_arms_in_comic_not_clay() -> None:
+    face = _figure().crop((234, 40, 534, 340)).resize((pp.SIDE, pp.SIDE))
+    eyes = (pp.Box(150, 150, 240, 215), pp.Box(272, 150, 362, 215))
+    head = pp.build_rig(face, face, eyes, pp.Box(200, 300, 312, 380), {"ah": face})
+    # One that says it is comic, and one from before rigs said, whose face reads as comic.
+    for rig, vision in (
+        (pp.mark_look(head, pp.COMIC), _vision()),
+        (head, _vision('{"look": "comic"}')),
+    ):
+        render = _Render()
+        out = await pb.add_arms(render, vision, rig, say=_quiet, cutout=_cutout, gestures=())
+        assert render.calls[0][1]["prompt"] == pb.ARMS.format(style=pp.COMIC_STYLE) + pp.DRESSED
+        assert pp.look_of(out) is pp.COMIC
+
+
 async def test_a_waist_up_puppet_is_not_repainted_as_a_face() -> None:
     rig = (await _paint(gestures=())).rig
     with pytest.raises(pp.PaintError, match="waist-up puppet can't be repainted"):

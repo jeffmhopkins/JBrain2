@@ -55,12 +55,21 @@ WORDS_MAX = 600
 # clay ones alone ("Kinda only liked the claymation version"); the painted mouth shapes sit
 # in plasticine without looking laid on.
 STYLE = "a claymation figure, plasticine, studio lighting"
+# A puppet may be a real person's photo, so whatever of the body shows is always dressed: in
+# what the source shows them wearing, or plain everyday clothes where it shows none. A photo
+# cropped at bare shoulders came back a bare-chested figure when it was given arms (owner,
+# 2027-01-01). "Whatever the style": the comic look dressed a bare-shouldered comic face in a
+# superhero costume on the box.
+DRESSED = (
+    " A person is fully dressed: in the clothes the picture or the description gives them, or"
+    " where neither does, in plain everyday clothes, whatever the style."
+)
 # Close in, so the face and its mouth are big on the stage (owner, 2026-12-30: a bust of
 # shoulders left the face small).
 FRAMING = (
     "A close-up portrait of one character: the face fills most of the picture, facing"
     " straight at the viewer, centered, eyes open, mouth closed and relaxed, plain"
-    " uncluttered background."
+    " uncluttered background." + DRESSED
 )
 # The painting is then put on a flat screen to cut out, as a separate edit, so the screen never
 # colors the character (asked for a green screen up front, a green lizard came out brown). A
@@ -286,15 +295,6 @@ PHOTO = (
     "Turn the person, animal or thing in this photo into {style}. Keep who they are"
     " recognizable: the same face, age and hair, and only what the photo shows; add nothing it"
     " does not have. {said}{framing}"
-)
-# A puppet may be a real person's photo, so whatever of the body shows is always dressed: in
-# what the source shows them wearing, or plain everyday clothes where it shows none. A photo
-# cropped at bare shoulders came back a bare-chested figure when it was given arms (owner,
-# 2027-01-01). "Whatever the style": the comic look dressed a bare-shouldered comic face in a
-# superhero costume on the box.
-DRESSED = (
-    " A person is fully dressed: in the clothes the picture shows, or where it shows none, in"
-    " plain everyday clothes, whatever the style."
 )
 # A photo is often a close-up: its framing held through the edit, and the puppet's square cut
 # took the top of the head and the beard (owner, 2026-12-30: "Stayed too zoomed in"). So the

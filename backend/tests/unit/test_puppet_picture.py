@@ -1275,3 +1275,15 @@ def test_no_painting_prompt_names_a_feature_a_face_may_lack() -> None:
     assert [p for p in prompts if named.search(p)] == []
     # Whatever of a body shows is dressed: a puppet may be a real person's photo.
     assert pp.DRESSED in pp.PHOTO_FRAMING and pp.DRESSED in pb.BODY_FRAMING
+
+
+async def test_a_repainted_puppet_keeps_its_look() -> None:
+    comic = await _painted(pp.COMIC)
+    whole = await pp.repaint(_Render(), _Vision(), comic, "bigger ears", say=_quiet)
+    one = await pp.repaint(_Render(), _Vision(), comic, "wider", mouth="ah", say=_quiet)
+    assert pp.look_of(whole) is pp.COMIC and pp.look_of(one) is pp.COMIC
+    old = re.sub(r'<g id="look-[a-z]+"(?:/>|></g>)', "", comic)
+    read = await pp.repaint(
+        _Render(), _Vision('{"look": "cartoon"}'), old, "x", mouth="ah", say=_quiet
+    )
+    assert pp.look_of(read) is pp.CARTOON
