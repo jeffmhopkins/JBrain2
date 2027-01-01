@@ -6,6 +6,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useEffect, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
+import type { Backdrop } from "../chatBackdrop";
 import { NoteConversation } from "./NoteConversation";
 import { answeredCount } from "./asked";
 import type { AgentSession, ChatEvent, ChatRequest, TranscriptTurn } from "./types";
@@ -120,7 +121,15 @@ function deps(over: Partial<FullBrainDeps> = {}): FullBrainDeps {
  * and the omnibox that is its one submit — including the carry strip the composer derives
  * from the hook. (The omnibox itself is stood in for here; `HomeScreen.note.test.tsx`
  * proves the real one is what the screen mounts.) */
-function Thread({ d, analysing = false }: { d: FullBrainDeps; analysing?: boolean }) {
+function Thread({
+  d,
+  analysing = false,
+  backdrop,
+}: {
+  d: FullBrainDeps;
+  analysing?: boolean;
+  backdrop?: Backdrop;
+}) {
   const fb = useFullBrain("entry", d);
   const [text, setText] = useState("");
   // A note thread is never auto-opened — Entry opens exactly what it is asked for — so it
@@ -130,7 +139,7 @@ function Thread({ d, analysing = false }: { d: FullBrainDeps; analysing?: boolea
   const answered = answeredCount(fb.openQuestions, fb.answers);
   return (
     <>
-      <NoteConversation fb={fb} noThread={false} analysing={analysing} />
+      <NoteConversation fb={fb} noThread={false} analysing={analysing} backdrop={backdrop} />
       {/* A TEXTAREA, as the real composer is (`Omnibox.tsx`): an `<input>` drops the
           newlines out of whatever is typed into it, so the quoted-question reply this
           channel's sanitizer exists for could not be typed into the harness at all. */}
@@ -171,6 +180,25 @@ async function openThread(d: FullBrainDeps) {
   await waitFor(() => screen.getByLabelText("Conversation"));
   await screen.findByText("Which Dr. Chen?");
 }
+
+describe("the theme's picture", () => {
+  it("sits behind the note's conversation, and a long-press on it shuffles it", async () => {
+    const shuffle = vi.fn();
+    render(<Thread d={deps()} backdrop={{ url: "/api/images/generated/p1", dim: 50, shuffle }} />);
+    const chat = await waitFor(() => screen.getByLabelText("Conversation"));
+    const shell = chat.closest(".fb-shell") as HTMLElement;
+    expect(shell).toHaveClass("has-bg");
+    expect(shell.querySelector(".fb-bgl-pic")?.getAttribute("style")).toContain("p1");
+    vi.useFakeTimers();
+    try {
+      fireEvent.pointerDown(chat, { clientX: 5, clientY: 5 });
+      act(() => vi.advanceTimersByTime(600));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(shuffle).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe("turn 0", () => {
   it("shows the note, and not the fence addressed to the model", async () => {

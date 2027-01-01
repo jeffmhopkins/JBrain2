@@ -93,7 +93,7 @@ Dual theme, dark-first. Implementation:
   shows through (owner, 2026-12-28). Each conversation is given one picture from the set by the box
   the first time it opens (round robin, `POST /api/themes/{id}/background/pick`) and keeps it
   on every phone; a new chat not saved yet shows the set's next (the one the box will give
-  it). Whenever the picture changes (a new chat taking its own, switching chats or themes, a
+  it). A long-press on the chat's background (anywhere no bubble, button or text sits) gives it another picture from the set at random, never the one showing, with a short buzz (owner, 2027-01-01; `POST /api/themes/{id}/background/shuffle`): a saved chat keeps it as its own, and a chat not saved yet moves the set's next, so its first message keeps it. Entry wears the set too (owner, 2027-01-01): a note's conversation like any chat, and the notes list one picture of its own, kept under the fixed key `notes-list` and shuffled the same way, with its day cards in the bubbles' frosted glass. Whenever the picture changes (a new chat taking its own, switching chats or themes, a
   new set) the new one is loaded in full and then cross-fades in over the old in 900ms
   (`ChatBackdropLayer.tsx`); with reduced motion it simply replaces it. The theme's *Chat
   background* row (thumbs, then in place: the Darkness slider, the set as phone-shaped tiles

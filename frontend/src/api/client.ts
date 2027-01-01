@@ -9451,6 +9451,16 @@ export const api = {
     return ((await response.json()) as { image_id: string | null }).image_id;
   },
 
+  /** Another picture from the set at random, never the one showing: kept by the chat, or
+   * with no chat, made the set's next. */
+  async shuffleThemePicture(id: string, sessionId: string | null): Promise<string | null> {
+    const response = await request(
+      `/api/themes/${encodeURIComponent(id)}/background/shuffle`,
+      jsonInit("POST", sessionId ? { session_id: sessionId } : {}),
+    );
+    return ((await response.json()) as { image_id: string | null }).image_id;
+  },
+
   // The Kokoro voice ids installed on the box ("kokoro-<voice>"), proxied through the api from
   // the on-box display. Empty when the display is unconfigured/unreachable — read-aloud then has
   // no voices and falls back to the device's own voice.

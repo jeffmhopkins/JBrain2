@@ -3,7 +3,7 @@
 // the first time it opens, and keeps it for good, on every phone. Picks are cached here so a
 // chat opens with its picture already painted.
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api, generatedImageUrl } from "./api/client";
 import { THEME_EVENT, currentThemeId, themeById } from "./theme";
 import type { Theme } from "./themeColors";
@@ -18,6 +18,8 @@ export interface Backdrop {
   url: string;
   /** The theme's background laid over the picture, in percent. */
   dim: number;
+  /** Another picture from the set at random (long-press on the chat's background). */
+  shuffle?: () => void;
 }
 
 function readPicks(): Record<string, string> {
@@ -98,8 +100,29 @@ export function useChatBackdrop(sessionId: string | null): Backdrop | null {
     };
   }, [theme, key, sessionId, images.length, stale, cached]);
 
+  const themeId = theme?.id;
+  const shuffle = useCallback(() => {
+    if (!themeId) return;
+    api
+      .shuffleThemePicture(themeId, sessionId)
+      .then((imageId) => {
+        if (!imageId) return;
+        if (sessionId) {
+          keepPick(`${themeId}/${sessionId}`, imageId);
+          confirmed.add(`${themeId}/${sessionId}:${imageId}`);
+          bump((n) => n + 1);
+        } else {
+          // The set's next moved on the box; reading it back paints the stand-in.
+          void syncOwnThemes();
+        }
+      })
+      .catch(() => {
+        // Offline or the box is down: the picture stays.
+      });
+  }, [themeId, sessionId]);
+
   if (!bg || images.length === 0) return null;
   // Before the box answers (or for a chat not saved yet), the one it will most likely give.
   const imageId = cached ?? images[(bg.next ?? 0) % images.length];
-  return imageId ? { url: generatedImageUrl(imageId), dim: bg.dim } : null;
+  return imageId ? { url: generatedImageUrl(imageId), dim: bg.dim, shuffle } : null;
 }

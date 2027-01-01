@@ -14,6 +14,7 @@ painter appending a picture while a phone saves the theme's darkness must not lo
 from __future__ import annotations
 
 import asyncio
+import random
 from collections.abc import Callable
 from typing import Annotated, Any, Protocol, cast
 
@@ -295,6 +296,33 @@ class ThemeStore:
             await self._save(ctx, themes)
             picks[key] = image
             await self._save_picks(ctx, picks)
+            return image
+
+    async def shuffle(
+        self, ctx: SessionContext, theme_id: str, session_id: str | None
+    ) -> str | None:
+        """A new picture at random from the set, never the one showing (long-press on the
+        chat's background). A saved chat keeps it as its own; a chat not saved yet moves the
+        set's next, so the picture it shows is the one it will get. None when the theme has
+        no pictures."""
+        async with self._lock:
+            themes = await self.themes(ctx)
+            theme = next((t for t in themes if t.id == theme_id), None)
+            if theme is None or theme.background is None or not theme.background.images:
+                return None
+            bg = theme.background
+            picks = await self.picks(ctx)
+            key = f"{theme_id}/{session_id}" if session_id else None
+            showing = picks.get(key) if key else bg.images[bg.next % len(bg.images)]
+            others = [i for i in bg.images if i != showing] or bg.images
+            image = random.choice(others)  # noqa: S311 - a picture, not a secret
+            if key:
+                picks.pop(key, None)
+                picks[key] = image
+                await self._save_picks(ctx, picks)
+            else:
+                theme.background = bg.model_copy(update={"next": bg.images.index(image)})
+                await self._save(ctx, themes)
             return image
 
     async def drop_picks(self, ctx: SessionContext, image_id: str) -> None:

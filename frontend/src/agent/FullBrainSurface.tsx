@@ -27,7 +27,7 @@ import {
 import { type ModelLoad, api, faviconUrl } from "../api/client";
 import type { Backdrop } from "../chatBackdrop";
 import { TakeControlButton } from "../coder/JervDesktopSheet";
-import { ChatBackdropLayer } from "../components/ChatBackdropLayer";
+import { ChatBackdropLayer, useBackgroundLongPress } from "../components/ChatBackdropLayer";
 import { FadeIn } from "../components/FadeIn";
 import { ClockIcon, WatchIcon } from "../components/icons";
 import { OverlayRootContext } from "../components/overlayRoot";
@@ -1238,8 +1238,9 @@ export function FullBrainSurface({
   // The session's name lives in the top bar (HomeScreen owns it); the panels are
   // a swipe away on the omnibox — right for Sessions, left for Artifacts. Both open
   // full height, over the top bar and the omnibox, so only back closes them.
+  const bgPress = useBackgroundLongPress(backdrop?.shuffle);
   return (
-    <div className={`fb-shell${backdrop ? " has-bg" : ""}`}>
+    <div className={`fb-shell${backdrop ? " has-bg" : ""}`} {...bgPress}>
       {backdrop && <ChatBackdropLayer backdrop={backdrop} />}
       {fb.active ? (
         <ReminderStrip
