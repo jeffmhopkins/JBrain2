@@ -2635,7 +2635,8 @@ const spawnPoint = (at, dimension) => {
 const setDownSoon = (tries = R.SET_DOWN_TRIES, wait = 2) =>
   system.runTimeout(() => {
     const me = live();
-    if (!me) return;
+    // A death in the window ends the chain: the respawn starts its own.
+    if (!me || died) return;
     // One read: the game's location is a new object each time it's read.
     const here = me.location;
     const top = topOf(here, me.dimension);
