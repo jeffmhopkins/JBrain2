@@ -1460,6 +1460,13 @@ sleep in a bed at all.
     feet from a quarter block up, and mud, mangrove roots, moss and rooted dirt are natural
     blocks it digs by hand. Rerun live from the same spot, a leg that had stuck 4 blocks
     in went 79.
+    Trial 56 (seed 1356617376) had a home, a stone pickaxe and a furnace on day one, slept,
+    and dug four mines and 185 blocks with no deaths. Then its walk to the fourth site fell
+    25 blocks into a cave. It mined from the cave's floor and wore out its pickaxe there, a
+    creeper blast dropped it further, and its walks home were stuck. A site walk that ends
+    more than 8 blocks under home's level now skips that site: it walks home first, to
+    home's height with its pickaxe whole so its climbs can dig, and a cave it cannot
+    climb out of stops the run saying so.
     On day 2 it had its three wool but stopped "stuck" on the leaves 5 blocks over its
     own crafting table: a hop to its own column is no move, and only a failed step
     sideways dug down. Standing over its goal, it now digs down through the canopy first.

@@ -14,6 +14,10 @@ export const NIGHT = 12542;
 export const MORNING = 23460;
 // Home is where the bed is: within this, the bot is home.
 export const HOME_NEAR = 3;
+// How far under home's level a site walk may end and still be ground to mine from.
+export const SITE_BELOW = 8;
+// Walks home tried from such a cave before the run stops.
+export const CAVE_TRIES = 3;
 // How far over or under the bed still counts as home: its floor, a step, a slab.
 export const HOME_RISE = 3;
 // Farther than this from its bed at nightfall, with a straw bed in the pack (26.3: one
@@ -810,6 +814,7 @@ export const decide = (obs, st, windingDown = false) => {
   if (shut && outside) return st.at_gate ? step("home_wall", { gate: "open" }, wall) : goHome;
   // Out of the home's wall before anything by day, a recover's walk included.
   if (shut && !windingDown && now === "day") return step("home_wall", { gate: "open" }, wall);
+  if (st.in_cave) return { ...goHome, cave: true };
   if (st.recover) {
     // Not out in the dark to where it just died: its things are left.
     if (windingDown || now !== "day") st.recover = false;
@@ -934,19 +939,21 @@ export const decide = (obs, st, windingDown = false) => {
     if (!atHome) return goHome;
     return step("wait", {}, { why: "too late in the day for another mine" });
   }
-  const start = site(home, st.mines);
-  if (st.at_site !== st.mines && dist(pos, [start.x, 0, start.z]) > HOME_NEAR) {
-    return step("go_to", { x: start.x + 0.5, z: start.z + 0.5 }, { site: st.mines });
+  // The sites in turn, one that fell into a cave passed over.
+  const n = st.mines + (st.sites_skipped ?? 0);
+  const start = site(home, n);
+  if (st.at_site !== n && dist(pos, [start.x, 0, start.z]) > HOME_NEAR) {
+    return step("go_to", { x: start.x + 0.5, z: start.z + 0.5 }, { site: n });
   }
   const here = { x: Math.floor(pos.x), y: Math.floor(pos.y), z: Math.floor(pos.z) };
   // The side from where the bot stands, as the pack anchors the stair: a walk ends up to
   // HOME_NEAR from the site, so the first lanes' bot is often east or west of home.
-  const down = stairs(depth, st.mines, here.x - home[0]);
+  const down = stairs(depth, n, here.x - home[0]);
   // The stair as planned may be up to 3 shorter than judged above: never below the least.
   const length = Math.max(MINE_LENGTH_MIN, mineLength(tick, down));
   return step(
     "strip_mine",
-    { dir: mineDir(st.mines), down, length, branch_every: BRANCH_EVERY, branch_len: BRANCH_LEN },
+    { dir: mineDir(n), down, length, branch_every: BRANCH_EVERY, branch_len: BRANCH_LEN },
     { start: here },
   );
 };
@@ -958,6 +965,16 @@ export const learn = (s, answer, st) => {
   const broken = int(answer.broken || 0) || 0;
   st.last_verb = s.verb;
   st.at_gate = s.verb === "go_to" && outcome === "at its gate, shut";
+  // Out of a cave by the walk home, whose end has home's height: climbs allowed, as the
+  // pickaxe is still whole. Its own count, not the walks' faults: one it can't make stops
+  // the run saying why.
+  if (s.cave && s.verb === "go_to" && !outcome.startsWith("interrupted:") && !outcome.startsWith("busy with")) {
+    if (status === "done") {
+      st.in_cave = false;
+      st.cave_tries = 0;
+    } else if ((st.cave_tries = (st.cave_tries ?? 0) + 1) >= CAVE_TRIES) st.halt = `it fell into a cave by its mine site and couldn't climb out (${outcome})`;
+    return;
+  }
   st.walks = s.verb === "go_to" ? st.walks + 1 : 0;
   if (st.walks >= WALKS_MAX) {
     st.halt = `it walked ${st.walks} times in a row and did nothing else: ${s.why || JSON.stringify(s.args)}`;
@@ -1208,6 +1225,16 @@ export const learn = (s, answer, st) => {
   else if (["strip_mine", "mine_to", "craft"].includes(s.verb) && !s.wood) st.withdrawn = [];
   // Any other walk (home, mostly) leaves the site: the next mine walks back to it.
   if (s.verb === "go_to" && status === "done") st.at_site = s.site ?? -1;
+  // A site walk that ended far under home's level fell into a cave on the way: no mine
+  // there, the next site instead. Trial 56 (2027-01-01, a new world) fell 25 blocks at its
+  // fourth site, mined from the cave's floor, wore its pickaxe out there and was stuck.
+  const fell = Array.isArray(st.home) && Number(answer.at?.y) < st.home[1] - SITE_BELOW;
+  if (s.verb === "go_to" && status === "done" && s.site != null && s.site >= 0 && fell) {
+    st.at_site = -1;
+    st.sites_skipped = (st.sites_skipped ?? 0) + 1;
+    st.in_cave = true;
+  }
+
   // A working day: tonight's putting away is still to come.
   if (s.verb === "strip_mine" || s.verb === "mine_to") st.stored_tonight = false;
   if (s.verb === "sleep" && status !== "done") {
@@ -1217,6 +1244,9 @@ export const learn = (s, answer, st) => {
     st.hole_next = true;
     st.pause = true;
   } else if (s.verb === "respawn" && status === "done") {
+    // Back by its bed: out of any cave.
+    st.in_cave = false;
+    st.cave_tries = 0;
     // Back at the bed, its kit restored: any site walk is to start again.
     st.deaths += 1;
     st.at_site = -1;
