@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Helper tray, open and closed</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+/* Mock chrome. The card's glass is the live bubble recipe (styles.css ".fb-shell.has-bg .bubble"):
+   --surface at 62% + blur(12px) saturate(1.3) brightness(--glass-dim). The tray's is its own,
+   a shade off it (see .tray). */
+:root{--font-scale:1;--glass-dim:.72;--rail-c:var(--text-3)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#050506;color:var(--text);font:15px/1.45 system-ui,-apple-system,Roboto,sans-serif}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}
+.wrap{padding:16px 14px 24px}
+h1{font-size:22px;margin:0 2px 4px}.lede{color:var(--text-2);font-size:13.5px;margin:0 2px 14px;max-width:900px}
+.grid{display:grid;grid-template-columns:repeat(4,390px);gap:14px;align-items:start}
+.col h2{font-size:15px;margin:0 2px 2px}.col > p{font-size:12.5px;color:var(--text-2);margin:0 2px 8px;min-height:38px}
+.phone{position:relative;border-radius:22px;overflow:hidden;padding:12px 12px 14px;border:1px solid #222}
+.phone::before{content:"";position:absolute;inset:0;z-index:0}
+.phone::after{content:"";position:absolute;inset:0;z-index:0;background:color-mix(in srgb,var(--bg) 20%,transparent)}
+.phone > *{position:relative;z-index:1}
+.bright::before{background:
+  radial-gradient(120% 60% at 20% 30%,#f4f1e6 0,transparent 60%),
+  radial-gradient(90% 50% at 80% 70%,#dfeee6 0,transparent 65%),
+  radial-gradient(70% 40% at 40% 95%,#b9d4c6 0,transparent 70%),
+  linear-gradient(180deg,#e9efe9,#c8dccf 60%,#9fbfae);}
+.teal::before{background:
+  radial-gradient(80% 35% at 70% 55%,#2f8a78 0,transparent 70%),
+  radial-gradient(90% 40% at 20% 75%,#4fa593 0,transparent 70%),
+  radial-gradient(60% 25% at 60% 95%,#79bfae 0,transparent 70%),
+  linear-gradient(180deg,#0f2a28,#17514a 45%,#2b6f63 80%,#1b3f3a);}
+.glass{background:color-mix(in srgb,var(--surface) 62%,transparent);-webkit-backdrop-filter:blur(12px) saturate(1.3) brightness(var(--glass-dim));backdrop-filter:blur(12px) saturate(1.3) brightness(var(--glass-dim))}
+.card{position:relative;z-index:2;border:1px solid var(--border);border-radius:16px;padding:10px 12px;font-size:14px}
+.card .say{margin:0 0 8px}
+.tk{display:flex;gap:14px;align-items:center;font-size:12px;color:var(--text-2);border-top:1px solid var(--border);padding-top:8px}
+.status{display:inline-block;font-size:12px;color:var(--text-2);margin-top:10px;border-radius:999px;padding:3px 10px}.status b{color:var(--text)}
+.g{display:inline-flex;gap:2px;flex:none}.g i{width:4px;height:4px;border-radius:50%;background:var(--steel)}
+.g i:nth-child(2){opacity:.6}.g i:nth-child(3){opacity:.35}
+.ok{color:var(--green);font-size:12px}
+.top{display:flex;align-items:center;gap:6px;min-width:0}
+.nm{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.role{flex:none;font-size:11px;font-weight:700;letter-spacing:.04em;color:var(--violet-text)}
+.st{flex:none;margin-left:auto;font-size:12px;color:var(--steel-text)}.st.done{color:var(--text-3)}
+.tx{font-size:12px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pr{display:block;width:90px;height:3px;border-radius:2px;background:var(--surface-2);overflow:hidden;margin-top:3px}.pr i{display:block;height:100%;background:var(--steel)}
+.rail{position:relative;margin-left:6px}
+.br{position:relative;padding-left:20px}
+.br:before{content:"";position:absolute;left:0;top:0;bottom:0;border-left:1.5px solid var(--rail-c)}
+.br:after{content:"";position:absolute;left:0;top:19px;width:12px;border-top:1.5px solid var(--rail-c)}
+.br:last-child:before{bottom:auto;height:20px;width:12px;border-bottom:1.5px solid var(--rail-c);border-bottom-left-radius:10px}
+.br:last-child:after{display:none}
+.hl{display:flex;flex-direction:column;gap:2px;min-height:44px;padding:9px 0 6px}
+
+/* The tray: hung off the card's bottom edge, a touch narrower, tucked under its corners so the
+   rail runs straight out of the card. Its glass is a shade off the card's: more tint, a little
+   darker and cooler, so it reads as a layer beneath the reply rather than more of it. */
+.tray{margin:-1px 10px 0;border:1px solid var(--border);border-top:0;border-radius:0 0 14px 14px;
+  background:color-mix(in srgb,var(--bg) 74%,transparent);
+  -webkit-backdrop-filter:blur(18px) saturate(1.1) brightness(calc(var(--glass-dim) - .08));
+  backdrop-filter:blur(18px) saturate(1.1) brightness(calc(var(--glass-dim) - .08));
+  overflow:hidden;transition:max-height .28s ease}
+.tray .body{padding:0 10px 0 0}
+/* The handle: a grabber bar on the tray's bottom lip, the whole lip a 44px tap/drag target. */
+.handle{display:flex;align-items:center;justify-content:center;width:100%;min-height:22px;padding:6px 0 8px}
+.handle i{display:block;width:36px;height:4px;border-radius:2px;background:var(--text-3)}
+/* Closed: the tray slides up under the card to one summary line, still carrying the handle. */
+.sum{display:flex;align-items:center;gap:8px;min-height:36px;padding:0 12px 0 12px;font-size:12px;color:var(--text-2)}
+.sum .dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--steel)}
+.sum .segs{display:flex;gap:3px;margin-left:auto}
+.sum .segs i{width:14px;height:3px;border-radius:2px;background:var(--steel)}
+.sum .segs i.done{background:var(--green)}
+.closed .sum + .handle{min-height:16px;padding:0 0 7px}
+.note{font-size:12.5px;color:var(--text-3);margin:14px 4px 0;max-width:900px}
+.phone + .phone{margin-top:12px}
+</style></head><body>
+<div class="wrap">
+<h1>Helper tray, open and closed</h1>
+<p class="lede">Option A with a handle. The tray hangs straight off the reply card's bottom edge. Tap the handle, or drag it up, to slide the tray closed under the card; it keeps one line saying how many helpers are working. Tap or drag down to open it again. The tray's glass is a shade darker and blurrier than the card's, so it reads as a drawer under the reply. In this page, tap a handle to try it.</p>
+<div class="grid" id="g"></div>
+<p class="note">Sample text. Backgrounds stand in for a light picture and the teal one from the screenshot.</p>
+</div>
+<script>
+const crew=[
+ {n:"Strix Halo limits",s:"run",p:22,line:"Reading · https://www.reddit.com/r/LocalLLaMA/comments/1v783ii/worlds_first_unde…"},
+ {n:"Second node market",s:"run",p:10,line:"…pecs. 6. If possible, check the Rubin/RTX successor generation situation. Batch execut…"},
+ {n:"Supporting hardware",s:"done",line:"Found 4 picks under $600, with the clustering caveats"},
+];
+const lane=b=>`<div class="br"><div class="hl"><span class="top">${b.s==="done"?'<span class="ok">✓</span>':'<span class="g"><i></i><i></i><i></i></span>'}<span class="nm">${b.n}</span><span class="role">HELPER</span><span class="st ${b.s==="done"?"done":""}">${b.s==="done"?"done":"working"}</span></span><span class="tx">${b.line}</span>${b.s==="run"?`<span class="pr"><i style="width:${b.p}%"></i></span>`:""}</div></div>`;
+const say=`<p class="say">Good grounding. Let me see what the helpers found.</p><div class="tk"><span>⟨⟩ Thought</span><span>✲ Working · 10 steps</span></div>`;
+const running=crew.filter(b=>b.s==="run").length,done=crew.length-running;
+const tray=open=>open
+ ?`<div class="tray"><div class="body"><div class="rail">${crew.map(lane).join("")}</div></div><button class="handle" aria-label="Close helpers" aria-expanded="true"><i></i></button></div>`
+ :`<div class="tray closed"><button class="sum" aria-expanded="false"><span class="dot"></span><span>${running} helpers working · ${done} done</span><span class="segs">${crew.map(b=>`<i class="${b.s==="done"?"done":""}"></i>`).join("")}</span></button><button class="handle" aria-label="Open helpers"><i></i></button></div>`;
+const C=[
+ {t:"Open · light picture",d:"The rail comes straight out of the card's edge. Handle on the tray's bottom lip.",bg:"bright",open:true},
+ {t:"Closed · light picture",d:"Slid up under the card. One line: who's working, a tick per helper, the handle.",bg:"bright",open:false},
+ {t:"Open · teal picture",d:"Same tray over the screenshot's picture.",bg:"teal",open:true},
+ {t:"Closed · teal picture",d:"",bg:"teal",open:false},
+];
+function draw(){document.getElementById("g").innerHTML=C.map((c,i)=>`<div class="col"><h2>${c.t}</h2><p>${c.d}</p><div class="phone ${c.bg}" data-i="${i}"><div class="card glass">${say}</div>${tray(c.open)}<div class="status glass">Using <b>wait_subagents</b>… 1m 55s</div></div></div>`).join("");}
+draw();
+document.addEventListener("click",e=>{const h=e.target.closest(".handle,.sum");if(!h)return;const i=+h.closest(".phone").dataset.i;C[i].open=!C[i].open;draw();});
+</script>
+</body></html>
