@@ -552,7 +552,7 @@ export const SHEEP_ROAM = 32;
  * and three planks at a crafting table. Trials 17 to 22 (2026-12-31): creepers blew up its
  * bed again and again, and each time the run stopped for want of one. Null when there's
  * no way to one. */
-export const bedMakeStep = (obs, st) => {
+export const bedMakeStep = (obs, st, windingDown = false) => {
   const inv = obs.inv ?? {};
   const pos = obs.pos ?? {};
   const tag = { bedmake: true };
@@ -563,7 +563,7 @@ export const bedMakeStep = (obs, st) => {
       const log = WOODS.find((w) => (inv[`${w}_log`] ?? 0) > 0);
       if (log) return step("craft", { item: `${log}_planks`, count: 4 }, tag);
       // A log from the trees near, each kind looked for once a day, as a pickaxe's is.
-      return woodLook(obs, st, { ...tag, wood: true });
+      return woodLook(obs, st, { ...tag, wood: true }, windingDown);
     }
     const table = obs.blocks?.crafting_table ?? st.bm_table;
     if (table) return toBlock(table, pos, tag) ?? step("craft", { item: "bed", count: 1 }, tag);
@@ -573,7 +573,7 @@ export const bedMakeStep = (obs, st) => {
     if (planks >= 7) return step("craft", { item: "crafting_table", count: 1 }, tag);
     const log = WOODS.find((w) => (inv[`${w}_log`] ?? 0) > 0);
     if (log) return step("craft", { item: `${log}_planks`, count: 4 }, tag);
-    return woodLook(obs, st, { ...tag, wood: true });
+    return woodLook(obs, st, { ...tag, wood: true }, windingDown);
   }
   // Wool from a sheep: shorn with shears, or else killed (the owner, 2027-01-01: "it
   // doesn't need shears, just kill the sheep").
@@ -608,11 +608,13 @@ export const WOOD_ROAMS = 3;
 export const WOOD_ROAM = 48;
 
 /** The next kind of log to look for near; each kind looked for, a walk on to look again. */
-const woodLook = (obs, st, tag) => {
+const woodLook = (obs, st, tag, windingDown = false) => {
   const look = WOODS.find((w) => !st.wood_tried.includes(w));
   if (look) return step("collect", { block: `${look}_log`, count: 2 }, tag);
   const pos = obs.pos ?? {};
   if ((st.wood_roams ?? 0) >= WOOD_ROAMS || pos.x === undefined) return null;
+  // Never walked off in the dark, nor as the run winds down.
+  if (windingDown || phase(int(obs.time?.tick ?? 0) || 0) !== "day") return null;
   const [dx, dz] = [[-1, 0], [0, -1], [1, 0]][st.wood_roams ?? 0];
   st.wood_roams = (st.wood_roams ?? 0) + 1;
   return step("go_to", { x: pos.x + dx * WOOD_ROAM, z: pos.z + dz * WOOD_ROAM }, { ...tag, wood: false, wood_roam: true });
@@ -655,7 +657,7 @@ const settleStep = (obs, st, windingDown = false) => {
   // Never a straw bed: it sets no respawn, and the pack never takes one as the home.
   const bed = Object.keys(obs.inv ?? {}).find(isHomeBedId);
   if (!bed) {
-    const make = bedMakeStep(obs, st);
+    const make = bedMakeStep(obs, st, windingDown);
     if (make) return make;
     // Out of tries today: tomorrow's look, up to SHEEP_DAYS of them.
     // By day only, and never as the run winds down: a night out of holes stops.

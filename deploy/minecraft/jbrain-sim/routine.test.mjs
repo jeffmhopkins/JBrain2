@@ -772,6 +772,11 @@ test("no trees near: it walks on to look again, a few legs a day", () => {
     st.wood_tried = [...r.WOODS];
   }
   assert.match(lost().why, /looks again tomorrow/);
+  // With wool for a bed and no wood: never a walk at night or as the run winds down.
+  const woolly = state({ wood_tried: [...r.WOODS], homeless_holes: r.HOLE_SPOTS });
+  assert.equal(r.decide(obs({ home: null, inv: { white_wool: 3 }, time: NIGHT }), woolly).verb, "stop");
+  assert.equal(r.decide(obs({ home: null, inv: { white_wool: 3 } }), woolly, true).verb, "stop");
+  assert.equal(r.decide(obs({ home: null, inv: { white_wool: 3 } }), woolly).verb, "go_to");
   // A new day: the sheep looked for first, then the legs again.
   r.decide(obs({ home: null, inv: {}, time: NIGHT }), st);
   assert.equal(lost().verb, "shear");
