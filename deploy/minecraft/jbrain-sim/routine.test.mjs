@@ -833,9 +833,15 @@ test("no sheep found in a day's tries: it looks again the next days, then stops"
     st.shear_tries = 8;
   }
   assert.match(r.decide(lost(), st).why, /give it a bed.*no wool after 8/);
-  // Winding down, or a night with no hole to be had: the stop, never a wait.
+  // Winding down: the stop, never a wait. A night with no hole to be had is waited out
+  // where it is (trial 58), and tried again from the spawn after a death.
   assert.equal(r.decide(lost(), state({ shear_tries: 8 }), true).verb, "stop");
-  assert.equal(r.decide(lost(NIGHT), state({ shear_tries: 8, homeless_holes: r.HOLE_SPOTS, sheep_night: true })).verb, "stop");
+  const holeless = state({ shear_tries: 8, homeless_holes: r.HOLE_SPOTS, sheep_night: true });
+  assert.deepEqual([r.decide(lost(NIGHT), holeless).verb, r.decide(lost(NIGHT), holeless).why], ["wait", "no hole dug tonight: waiting out the night where it is"]);
+  r.learn(r.step("respawn"), { status: "done" }, holeless);
+  assert.equal(r.decide(lost(NIGHT), holeless).verb, "hole_up");
+  // Its last day: a night with none stops.
+  assert.equal(r.decide(lost(NIGHT), state({ shear_tries: 8, homeless_holes: r.HOLE_SPOTS, sheep_night: true, sheep_days: r.SHEEP_DAYS - 1 })).verb, "stop");
 });
 
 test("under its bed in a mine's tunnel is not home: it walks up, not sleeps there", () => {
@@ -869,7 +875,7 @@ test("no trees near: it walks a straight line out to look again, turning where i
   assert.match(lost().why, /looks again tomorrow/);
   // With wool for a bed and no wood: never a walk at night or as the run winds down.
   const woolly = state({ wood_tried: [...r.WOODS], homeless_holes: r.HOLE_SPOTS });
-  assert.equal(r.decide(obs({ home: null, inv: { white_wool: 3 }, time: NIGHT }), woolly).verb, "stop");
+  assert.equal(r.decide(obs({ home: null, inv: { white_wool: 3 }, time: NIGHT }), woolly).verb, "wait");
   assert.equal(r.decide(obs({ home: null, inv: { white_wool: 3 } }), woolly, true).verb, "stop");
   assert.equal(r.decide(obs({ home: null, inv: { white_wool: 3 } }), woolly).verb, "go_to");
   // A new day: the sheep looked for first, then the legs again.

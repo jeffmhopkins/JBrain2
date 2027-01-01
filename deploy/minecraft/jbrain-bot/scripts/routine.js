@@ -704,8 +704,14 @@ const settleStep = (obs, st, windingDown = false) => {
     const make = bedMakeStep(obs, st, windingDown);
     if (make) return make;
     // Out of tries today: tomorrow's look, up to SHEEP_DAYS of them.
-    // By day only, and never as the run winds down: a night out of holes stops.
+    // By day only, and never as the run winds down.
     const day = phase(int(obs.time?.tick ?? 0) || 0) === "day";
+    // A night out of holes is waited out where it is, its reflexes fighting or running
+    // from what comes: trial 58 (2027-01-01, a new world) had every spot by a lake refused
+    // and stopped at dusk, on its first day.
+    if (!day && !windingDown && st.sheep_days < SHEEP_DAYS - 1) {
+      return step("wait", {}, { why: "no hole dug tonight: waiting out the night where it is" });
+    }
     if (day && !windingDown && outToday(st) && st.sheep_days < SHEEP_DAYS - 1) {
       // The day's spare hours on what the bed and its table take: trial 36 (2027-01-01)
       // stood a whole day waiting for the next look, with no wood for either.
@@ -1244,6 +1250,9 @@ export const learn = (s, answer, st) => {
     st.hole_next = true;
     st.pause = true;
   } else if (s.verb === "respawn" && status === "done") {
+    // Somewhere new (its spawn): tonight's holes are tried again from there.
+    st.homeless_holes = 0;
+    st.homeless_moved = 0;
     // Back by its bed: out of any cave.
     st.in_cave = false;
     st.cave_tries = 0;
