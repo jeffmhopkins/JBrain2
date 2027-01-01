@@ -997,6 +997,25 @@ test("its head under water, it swims up whatever it's doing", () => {
   const dry = ups();
   loops(1);
   assert.equal(ups(), dry);
+  // Water to a roof of ground over its head: the roof dug through, once at a time, and
+  // only with the protected points in hand.
+  sim.overworld.setBlockAt({ x: 0, y: 65, z: 0 }, "minecraft:water");
+  sim.overworld.setBlockAt({ x: 0, y: 66, z: 0 }, "minecraft:grass_block");
+  const dug = () => bot.breaking.filter((l) => l.x === 0 && l.y === 66 && l.z === 0).length;
+  loops(2);
+  assert.equal(dug(), 0);
+  protectNone();
+  loops(2);
+  assert.equal(dug(), 1);
+  // Never a chest, a player's cobblestone, or sand that would fall on it.
+  for (const id of ["minecraft:chest", "minecraft:cobblestone", "minecraft:sand"]) {
+    sim.overworld.setBlockAt({ x: 0, y: 66, z: 0 }, id);
+    sim.advance(R.BREAK_MAX_TICKS);
+    const was = dug();
+    loops(2);
+    assert.equal(dug(), was);
+  }
+  for (const y of [65, 66]) sim.overworld.setBlockAt({ x: 0, y, z: 0 }, undefined);
 });
 
 test("a new world's spawn at the build limit: spawned and respawned on the ground under it", () => {
