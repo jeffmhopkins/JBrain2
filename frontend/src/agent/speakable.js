@@ -154,7 +154,7 @@ const MONTHS =
   "January|February|March|April|May|June|July|August|September|October|November|December";
 const MONTH_NAMES = MONTHS.split("|");
 const DATE_RE = new RegExp(
-  `\\b(${MONTHS})\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s+(\\d{4}))?\\b`,
+  `\\b(${MONTHS})\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:\\s?[-–]\\s?(\\d{1,2})(?:st|nd|rd|th)?)?(?:,?\\s+(\\d{4}))?\\b`,
   "g",
 );
 const ORD_ONES = {
@@ -228,10 +228,13 @@ function measuresToWords(s) {
         if (month < 1 || month > 12 || day < 1 || day > 31) return m;
         return `${MONTH_NAMES[month - 1]} ${ordinalDay(day)}, ${yearWords(Number(y))}`;
       })
-      .replace(DATE_RE, (m, month, dayStr, yearStr) => {
+      .replace(DATE_RE, (m, month, dayStr, endStr, yearStr) => {
         const day = Number(dayStr);
+        const end = endStr === undefined ? null : Number(endStr);
         if (day < 1 || day > 31) return m; // not a day-of-month — leave untouched
-        const said = `${month} ${ordinalDay(day)}`;
+        // A day range ("Dec 24–26") reads "December twenty fourth to twenty sixth".
+        if (end !== null && !(end > day && end <= 31)) return m;
+        const said = `${month} ${ordinalDay(day)}${end ? ` to ${ordinalDay(end)}` : ""}`;
         return yearStr ? `${said}, ${yearWords(Number(yearStr))}` : said;
       })
       // A bare year after a word that introduces one ("in 1999", "since 2026", "the 2024 race")
@@ -349,18 +352,23 @@ const ABBREVIATIONS = [
   [/\bHon\.\s*(?=[A-Z])/g, "Honorable "],
   [/\bPres\.\s*(?=[A-Z])/g, "President "],
   // Month and "No."/"Vol." abbreviations only before a number, where they can't end a sentence;
-  // the full month name then flows into the date rule ("Jan. 5" → "January fifth").
-  [/\bJan\.\s*(?=\d)/g, "January "],
-  [/\bFeb\.\s*(?=\d)/g, "February "],
-  [/\bMar\.\s*(?=\d)/g, "March "],
-  [/\bApr\.\s*(?=\d)/g, "April "],
-  [/\bJun\.\s*(?=\d)/g, "June "],
-  [/\bJul\.\s*(?=\d)/g, "July "],
-  [/\bAug\.\s*(?=\d)/g, "August "],
-  [/\bSept?\.\s*(?=\d)/g, "September "],
-  [/\bOct\.\s*(?=\d)/g, "October "],
-  [/\bNov\.\s*(?=\d)/g, "November "],
-  [/\bDec\.\s*(?=\d)/g, "December "],
+  // the full month name then flows into the date rule ("Jan. 5" → "January fifth"). A month also
+  // expands with no period ("Dec 31"), which a voice would otherwise read as "deck thirty one".
+  // Bare "Jan" is also a name ("I met Jan 3 times"), so it needs a date's shape after the day.
+  [
+    /\bJan(?:\.\s*(?=\d)|\s+(?=\d{1,2}(?:st|nd|rd|th)?(?:\s?[-–]\s?\d{1,2})?(?:[,.;:!?)]|\s+\d{4}\b|$)))/g,
+    "January ",
+  ],
+  [/\bFeb(?:\.\s*|\s+)(?=\d)/g, "February "],
+  [/\bMar(?:\.\s*|\s+)(?=\d)/g, "March "],
+  [/\bApr(?:\.\s*|\s+)(?=\d)/g, "April "],
+  [/\bJun(?:\.\s*|\s+)(?=\d)/g, "June "],
+  [/\bJul(?:\.\s*|\s+)(?=\d)/g, "July "],
+  [/\bAug(?:\.\s*|\s+)(?=\d)/g, "August "],
+  [/\bSept?(?:\.\s*|\s+)(?=\d)/g, "September "],
+  [/\bOct(?:\.\s*|\s+)(?=\d)/g, "October "],
+  [/\bNov(?:\.\s*|\s+)(?=\d)/g, "November "],
+  [/\bDec(?:\.\s*|\s+)(?=\d)/g, "December "],
   [/\bNo\.\s*(?=\d)/g, "number "],
   [/\bVol\.\s*(?=\d)/g, "volume "],
   // These end a sentence about as often as they don't ("Acme Inc. said" vs "…at Acme Inc."):
@@ -600,6 +608,26 @@ export function toUtterance(prose, engine = "kokoro") {
   // Token normalization.
   s = s.replace(URL_RE, (_m, host) => domainWords(host));
   s = s.replace(WWW_RE, (_m, host) => domainWords(host));
+  // A range with its unit on the end ("25–40%", "$5–10 million") reads "twenty five to forty
+  // percent": the unit passes below would take the far number alone and leave the dash to go
+  // silent ("twenty five forty percent"). An amount with cents reads
+  // each end through the currency pass instead.
+  s = s.replace(
+    /([$€£¥])\s?(\d[\d,]*(?:\.\d+)?)(bn|[kKmMbBtT])?(?:-|\s?–\s?)\1?(\d[\d,]*(?:\.\d+)?)(?:\s+(trillion|billion|million|thousand)\b|(bn|[kKmMbBtT])\b)?(?!\d|\.\d|\s?%)/gi,
+    (_m, sym, a, firstSuffix, b, word, lastSuffix) => {
+      const suffix = lastSuffix ?? firstSuffix;
+      if (/\.\d{2}$/.test(a) || /\.\d{2}$/.test(b)) return `${sym}${a} to ${sym}${b}`;
+      const magnitude = word ?? (suffix && MONEY_SUFFIX[suffix.toLowerCase()]);
+      const unit = { $: "dollars", "€": "euros", "£": "pounds", "¥": "yen" }[sym];
+      const said = `${numberToWords(a.replace(/,/g, ""))} to ${numberToWords(b.replace(/,/g, ""))}`;
+      return magnitude ? `${said} ${magnitude.toLowerCase()} ${unit}` : `${said} ${unit}`;
+    },
+  );
+  s = s.replace(
+    /(?:[$€£¥]\s?)?\b(\d[\d,]*(?:\.\d+)?)\s?%?\s?[-–]\s?(\d[\d,]*(?:\.\d+)?)\s?%/g,
+    (_m, a, b) =>
+      `${numberToWords(a.replace(/,/g, ""))} to ${numberToWords(b.replace(/,/g, ""))} percent`,
+  );
   // Currency: $1,250.50 → "... dollars and fifty cents"; $16.8 billion → "sixteen point eight
   // billion dollars"; $5 million → "five million dollars"; $16.8 → "sixteen point eight dollars".
   // The unit trails the amount, so a magnitude word (million/billion/…) and a non-cents decimal read

@@ -1015,8 +1015,17 @@ _ORD_ONES = {1: "first", 2: "second", 3: "third", 4: "fourth", 5: "fifth", 6: "s
              7: "seventh", 8: "eighth", 9: "ninth", 10: "tenth", 11: "eleventh", 12: "twelfth",
              13: "thirteenth", 14: "fourteenth", 15: "fifteenth", 16: "sixteenth",
              17: "seventeenth", 18: "eighteenth", 19: "nineteenth", 20: "twentieth", 30: "thirtieth"}
+# "Dec 31" / "Sept. 5" too: a model reply writes the short month as often as the long one, and
+# both voices otherwise say the letters ("deck thirty one").
+_MONTH_ABBREVS = {"Jan": "January", "Feb": "February", "Mar": "March", "Apr": "April",
+                  "Jun": "June", "Jul": "July", "Aug": "August", "Sept": "September",
+                  "Sep": "September", "Oct": "October", "Nov": "November", "Dec": "December"}
+# Bare "Jan" is also a name ("I met Jan 3 times"), so without its period it needs a date's shape
+# after the day. A day range ("Dec 24–26") reads "December twenty fourth to twenty sixth".
 _DATE_RE = re.compile(
-    r"\b(" + "|".join(_MONTHS) + r")\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?\b"
+    r"\b(" + "|".join(_MONTHS) + r"|Jan\.|(?:" + "|".join(a for a in _MONTH_ABBREVS if a != "Jan")
+    + r")\.?|Jan(?=\s+\d{1,2}(?:st|nd|rd|th)?(?:\s?[-–]\s?\d{1,2})?(?:[,.;:!?)]|\s+\d{4}\b|$)))"
+    r"\s+(\d{1,2})(?:st|nd|rd|th)?(?:\s?[-–]\s?(\d{1,2})(?:st|nd|rd|th)?)?(?:,?\s+(\d{4}))?\b"
 )
 
 
@@ -1051,10 +1060,16 @@ def _year_words(y: int) -> str:
 
 def _date_sub(m: "re.Match[str]") -> str:
     day = int(m.group(2))
+    end = int(m.group(3)) if m.group(3) else None
     if not 1 <= day <= 31:  # not a day-of-month — leave the text untouched
         return m.group(0)
-    out = f"{m.group(1)} {_ordinal_day(day)}"
-    return f"{out}, {_year_words(int(m.group(3)))}" if m.group(3) else out
+    if end is not None and not day < end <= 31:
+        return m.group(0)
+    month = m.group(1).rstrip(".")
+    out = f"{_MONTH_ABBREVS.get(month, month)} {_ordinal_day(day)}"
+    if end is not None:
+        out += f" to {_ordinal_day(end)}"
+    return f"{out}, {_year_words(int(m.group(4)))}" if m.group(4) else out
 
 
 # Links and email: a voice should say where, not spell the path. NeMo would read a URL out
@@ -1072,6 +1087,33 @@ _BARE_DOMAIN_RE = re.compile(
 _MONEY_SUFFIX_RE = re.compile(r"\$\s?(\d+(?:\.\d+)?)(bn|[kKmMbBtT])\b")
 _MONEY_MAGNITUDES = {"k": "thousand", "m": "million", "b": "billion", "bn": "billion",
                      "t": "trillion"}
+# A number range ("25–40%", "$5–10", "3–5 days"): the dash goes silent in both voices, so it
+# becomes "to", with the unit carried to each end for the readers after it. A closed-up hyphen
+# counts only beside a unit, since "2026-08-10" and "555-1234" are not ranges.
+_NUM = r"\d[\d,]*(?:\.\d+)?"
+_RANGE_RE = re.compile(
+    rf"(?<![\w.])([$€£¥]?)({_NUM})((?:bn|[kKmMbBtT])\b)?(%?)(-| ?– ?)([$€£¥]?)({_NUM})"
+    r"(?:\s+(trillion|billion|million|thousand)\b|((?:bn|[kKmMbBtT])\b))?(%?)(?![\d-])"
+)
+
+
+def _range_sub(m: re.Match[str]) -> str:
+    cur1, a, mag1, pct1, dash, cur2, b, word, mag2, pct2 = m.groups()
+    cur, mag, pct = cur1 or cur2, mag2 or mag1, pct2 or pct1
+    if dash == "-" and not (cur or pct):
+        return m.group(0)
+    if pct:
+        return f"{a} to {b} percent"
+    if not cur:
+        return f"{a}{mag or ''} to {b}{mag or ''}{f' {word}' if word else ''}"
+    if re.search(r"\.\d\d$", a) or re.search(r"\.\d\d$", b):
+        # A price with cents stays a price at each end, for the readers' dollars-and-cents.
+        return f"{cur}{a} to {cur}{b}"
+    magnitude = word or (_MONEY_MAGNITUDES[mag.lower()] if mag else "")
+    unit = {"$": "dollars", "€": "euros", "£": "pounds", "¥": "yen"}[cur]
+    return f"{a} to {b}{f' {magnitude}' if magnitude else ''} {unit}"
+
+
 # US numeric date with a 4-digit year ("3/14/2025"); without a year it could be a fraction.
 _NUMERIC_DATE_RE = re.compile(r"\b(\d{1,2})/(\d{1,2})/(\d{4})\b")
 # Version strings ("0.6.1", "v1.0") in words before NeMo, which reads "0.6.1" as "zero. six point
@@ -1126,6 +1168,8 @@ def _speakable_text(text: str) -> str:
     text = _WWW_RE.sub(_link_sub, text)
     text = _EMAIL_RE.sub(lambda m: f"{m.group(1)} at {_host_words(m.group(2))}", text)
     text = _BARE_DOMAIN_RE.sub(_link_sub, text)
+    text = _DATE_RE.sub(_date_sub, text)  # before ranges, which would take a day range's dash
+    text = _RANGE_RE.sub(_range_sub, text)
     text = _MONEY_SUFFIX_RE.sub(
         lambda m: f"{m.group(1)} {_MONEY_MAGNITUDES[m.group(2).lower()]} dollars", text
     )
@@ -1136,7 +1180,6 @@ def _speakable_text(text: str) -> str:
         text = pat.sub(word, text)
     text = _NUMBER_SIGN_RE.sub("number ", text)
     text = _SNAKE_RE.sub(" ", text)
-    text = _DATE_RE.sub(_date_sub, text)
     text = _DEGREE_RE.sub(lambda m: f" degrees {_DEGREE_UNITS[m.group(1)]}", text)
     text = text.replace("°", " degrees")
     text = _STATE_RE.sub(lambda m: m.group(1) + _STATE_NAMES[m.group(2)], text)
