@@ -442,7 +442,7 @@ export function PuppetsScreen() {
       // Timed from the first picture this screen sees finish, so a screen that joins late
       // doesn't count the pictures painted before it opened as painted in no time.
       if (progress && (!seen || progress.done < seen.done)) {
-        seen = { done: progress.done, at: Date.now() };
+        seen = { done: progress.done, part: share(progress), at: Date.now() };
       }
     };
     const soon = () => {
@@ -1649,19 +1649,25 @@ function clip(words: string): string {
   return w.length > 24 ? `${w.slice(0, 23)}…` : w;
 }
 
-/** When a screen first saw a painting's count: pictures done then, and the time. */
+/** When a screen first saw a painting's count: pictures done then, the share of the one
+ *  being painted, and the time. */
 interface Seen {
   done: number;
+  part: number;
   at: number;
 }
+
+const share = (p: PuppetProgress) => (p.steps > 0 ? p.step / p.steps : 0);
 
 /** The time left at the pace of the pictures this screen has watched finish, or "" before the
  *  first one has. */
 export function timeLeft(now: PuppetProgress, seen: Seen, at: number): string {
-  const finished = now.done - seen.done;
-  if (finished <= 0 || now.total <= now.done) return "";
+  // Measured in pictures with the one being painted as its share, so a screen that joins
+  // near a picture's end doesn't time that picture's last moments as the whole of it.
+  const part = share(now);
+  const finished = now.done + part - (seen.done + seen.part);
+  if (now.done <= seen.done || finished <= 0 || now.total <= now.done) return "";
   const each = (at - seen.at) / finished;
-  const part = now.steps > 0 ? now.step / now.steps : 0;
   const left = Math.max(0, each * (now.total - now.done - part)) / 1000;
   if (left < 60) return "under a minute left";
   const minutes = Math.round(left / 60);

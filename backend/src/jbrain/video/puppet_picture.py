@@ -407,10 +407,6 @@ class _Render(Protocol):
     ) -> tuple[bytes, Any]: ...
 
 
-# Every puppet step paints on the high-def klein when it is switched on and installed, else on
-# the standard one (owner's pick, 2027-01-01). Side by side on the box, the 9B held a shrug's
-# palms up where the 4B made fists, and its mouths read clearer, for about twice the time an
-# edit (38 s to 17 s for one picture). A puppet is painted once, so the wait is paid once.
 # How far a puppet job is: pictures painted, pictures it expects to paint, and the picture
 # being painted's sampler step of its steps (0 of 0 while the image model loads).
 Progress = Callable[[int, int, int, int], None]
@@ -432,6 +428,10 @@ def head_pictures(look: Look, *, screen: bool, blink: bool = True) -> int:
     return int(screen) + int(blink) + len(look.order)
 
 
+# Every puppet step paints on the high-def klein when it is switched on and installed, else on
+# the standard one (owner's pick, 2027-01-01). Side by side on the box, the 9B held a shrug's
+# palms up where the 4B made fists, and its mouths read clearer, for about twice the time an
+# edit (38 s to 17 s for one picture). A puppet is painted once, so the wait is paid once.
 class OnHd:
     """The image renderer with each puppet step asked of the high-def model when the renderer
     can run it (`resolved`), and of its default otherwise, so a box without the 9B still

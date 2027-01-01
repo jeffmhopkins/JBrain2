@@ -407,13 +407,18 @@ describe("PuppetsScreen", () => {
   });
 
   it("gives the time left at the pace of the pictures it watched finish", () => {
-    const seen = { done: 2, at: 0 };
+    const seen = { done: 2, part: 0, at: 0 };
     expect(timeLeft({ done: 2, total: 10, step: 0, steps: 0 }, seen, 60_000)).toBe("");
-    // Two pictures in two minutes; six and a half to go.
+    // Two and a half pictures in two minutes, 48 s each; six and a half to go.
     expect(timeLeft({ done: 4, total: 11, step: 2, steps: 4 }, seen, 120_000)).toBe(
-      "about 7 minutes left",
+      "about 5 minutes left",
     );
     expect(timeLeft({ done: 10, total: 10, step: 0, steps: 0 }, seen, 120_000)).toBe("");
+    // Joined nine-tenths into a picture: its last tenth took 4 s, so each takes 40 s, not 4.
+    const late = { done: 2, part: 0.9, at: 0 };
+    expect(timeLeft({ done: 3, total: 10, step: 0, steps: 0 }, late, 4_000)).toBe(
+      "about 5 minutes left",
+    );
   });
 
   it("Stop ends the drawing on the box and puts the stage back", async () => {
