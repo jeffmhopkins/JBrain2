@@ -148,7 +148,7 @@ def test_an_xml_declaration_is_allowed() -> None:
 
 def test_size_count_depth_and_blur_are_capped(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(pp.RigError, match="KB"):
-        pp.sanitize_rig(_rig("<rect/>" * 40_000))
+        pp.sanitize_rig(_rig("<rect/>" * (pp.MAX_RIG_BYTES // 7 + 1)))
     monkeypatch.setattr(pp, "MAX_ELEMENTS", 8)
     with pytest.raises(pp.RigError, match="elements"):
         pp.sanitize_rig(_rig("<rect/>" * 5))

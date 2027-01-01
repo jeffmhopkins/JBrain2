@@ -679,12 +679,33 @@ def _jpeg(img: Image.Image, budget: int | None = None) -> str:
     return base64.b64encode(data).decode()
 
 
-def _cut(img: Image.Image, box: Box, ident: str, budget: int = PATCH_BYTES) -> str:
+@dataclass(frozen=True)
+class Place:
+    """Where the face picture's pixels land in a rig: offset, then scaled."""
+
+    dx: float = 0.0
+    dy: float = TOP
+    scale: float = 1.0
+
+    def rect(self, box: Box) -> str:
+        k = self.scale
+        return (
+            f'x="{_n(self.dx + box.x1 * k)}" y="{_n(self.dy + box.y1 * k)}"'
+            f' width="{_n(box.w * k)}" height="{_n(box.h * k)}"'
+        )
+
+
+def _n(v: float) -> str:
+    return f"{v:.2f}".rstrip("0").rstrip(".")
+
+
+def _cut(
+    img: Image.Image, box: Box, ident: str, budget: int = PATCH_BYTES, at: Place | None = None
+) -> str:
     part = img.crop((box.x1, box.y1, box.x2, box.y2))
     return (
         f'<image id="{ident}" href="data:image/jpeg;base64,{_jpeg(part, budget)}"'
-        f' x="{box.x1}"'
-        f' y="{box.y1 + TOP}" width="{box.w}" height="{box.h}" opacity="0"/>'
+        f' {(at or Place()).rect(box)} opacity="0"/>'
     )
 
 
@@ -1212,8 +1233,39 @@ class _Painter:
 
     def use(self, png: bytes) -> None:
         self.png, self.face = png, square(png)
+        # A waist-up puppet's edits are made on its whole picture, at the size it is kept,
+        # and read through `frame`, the square around its head the face's steps work in.
+        self.frame: Box | None = None
+        self.body: Image.Image | None = None
+
+    def framed(self, body: Image.Image, frame: Box) -> None:
+        """Work on the head inside `frame` of the waist-up `body`: every edit is still made
+        on the whole picture, so it lines up with the body pixel for pixel."""
+        self.body, self.frame = body, frame
+        self.face = self.head_of(body)
+
+    def head_of(self, body: Image.Image) -> Image.Image:
+        assert self.frame is not None
+        f = self.frame
+        return body.crop((f.x1, f.y1, f.x2, f.y2)).resize((SIDE, SIDE), Image.Resampling.LANCZOS)
+
+    async def edit_whole(self, prompt: str, again: int = 0) -> Image.Image:
+        """One edit of a waist-up puppet's whole picture, at the picture's own size."""
+        assert self.body is not None
+        out, *_ = await self.render.render_edit(
+            prompt=prompt,
+            source_bytes=self.png,
+            resolution="medium",
+            seed=None if self.seed is None else self.seed + again,
+        )
+        with Image.open(io.BytesIO(out)) as opened:
+            img = opened.convert("RGB").resize(self.body.size, Image.Resampling.LANCZOS)
+        await self.shown(img)
+        return img
 
     async def edit(self, prompt: str, again: int = 0) -> Image.Image:
+        if self.frame is not None:
+            return self.head_of(await self.edit_whole(prompt, again))
         out, *_ = await self.render.render_edit(
             prompt=prompt,
             source_bytes=self.png,
@@ -1292,17 +1344,47 @@ class _Painter:
         return edits
 
 
+@dataclass
+class HeadParts:
+    """What the face's steps make, in the face picture's pixels: the face as shown, the face
+    with its eyes closed, where the eyes and the mouth are, each mouth shape laid on the face,
+    and the cutout or the outline it is cut to, when there is one."""
+
+    face: Image.Image
+    closed: Image.Image
+    eyes: tuple[Box, Box]
+    area: Box
+    shapes: dict[str, Image.Image]
+    matte: Image.Image | None = None
+    cut: str | None = None
+
+
 async def _finish(p: _Painter, *, cutout: Cutout | None) -> str:
     """The rig from a painted face: cut out, blinked, every mouth painted and placed."""
+    head = await _head(p, cutout=cutout)
+    try:
+        return build_rig(
+            head.face, head.closed, head.eyes, head.area, head.shapes, head.cut,
+            matte=head.matte, patch_bytes=p.look.patch_bytes,
+        )  # fmt: skip
+    except puppets.RigError as exc:
+        raise PaintError(f"The painting could not be made into a puppet: {exc}") from None
+
+
+async def _head(
+    p: _Painter, *, cutout: Cutout | None, backdrop: bool = True, blink: Image.Image | None = None
+) -> HeadParts:
+    """The face's parts: cut out (unless `backdrop` is False, when the caller cuts out the
+    whole picture itself), blinked (or given its `blink`), every mouth painted and placed."""
     say, look = p.say, p.look
     await p.shown(p.face)
     matte = None
-    if cutout is not None:
+    if backdrop and cutout is not None:
         await say("Taking the background off…\n")
         matte = await cutout(p.face)
         if matte is not None and not usable_matte(matte):
             matte = None
-    if matte is None:
+    if backdrop and matte is None:
         # No cutout model, or it kept nothing like a face: the older way, a painted screen.
         color = SCREENS[1] if greenish(p.face) else SCREENS[0]
         await say(f"Putting it on a {color} screen to cut out…\n")
@@ -1314,9 +1396,10 @@ async def _finish(p: _Painter, *, cutout: Cutout | None) -> str:
     p.hair = await facial_hair(p.router, face, local_only=p.local_only)
     if p.hair:
         await say(f"Keeping its {p.hair} in every mouth…\n")
-    await say("Painting it blinking…\n")
-    # A blink the check never passes is still the best read of where the eyes are.
-    blink, _ok, _clean = await p.checked("blink", BLINK, None)
+    if blink is None:
+        await say("Painting it blinking…\n")
+        # A blink the check never passes is still the best read of where the eyes are.
+        blink, _ok, _clean = await p.checked("blink", BLINK, None)
     edits = await p.mouths(look.order)
     eyes = find_eyes(face, blink, above=mouth_top(face, edits))
     await say("Finding the mouth…\n")
@@ -1338,21 +1421,12 @@ async def _finish(p: _Painter, *, cutout: Cutout | None) -> str:
     shapes = {name: cut for name, img in edits.items() if (cut := shape_patch(face, img, area))}
     if not shapes:
         raise PaintError("The image model didn't open the mouth in any of its edits; try again.")
-    try:
-        # A screened face is despilled only for the picture shown; every comparison above
-        # used the face as the edits saw it, so a changed rim is never read as a moved eye.
-        if matte is not None:
-            closed = eyes_patch(face, blink, eyes)
-            return build_rig(
-                face, closed, eyes, area, shapes, matte=matte, patch_bytes=look.patch_bytes
-            )
-        shown = despill(face)
-        closed = eyes_patch(shown, blink, eyes)
-        return build_rig(
-            shown, closed, eyes, area, shapes, outline(face), patch_bytes=look.patch_bytes
-        )
-    except puppets.RigError as exc:
-        raise PaintError(f"The painting could not be made into a puppet: {exc}") from None
+    # A screened face is despilled only for the picture shown; every comparison above used the
+    # face as the edits saw it, so a changed rim is never read as a moved eye.
+    if matte is not None or not backdrop:
+        return HeadParts(face, eyes_patch(face, blink, eyes), eyes, area, shapes, matte=matte)
+    shown = despill(face)
+    return HeadParts(shown, eyes_patch(shown, blink, eyes), eyes, area, shapes, cut=outline(face))
 
 
 # A painted puppet is changed from its own pictures, read back out of its rig: the rig is this
@@ -1456,6 +1530,9 @@ async def repaint(
     changed by the words and painted through again. The puppet it came from is left as it
     was; the caller saves the new rig as a new version."""
     change = " ".join(words.split())[:WORDS_MAX]
+    # A waist-up rig's face lies in a square of its picture, which these steps don't read back.
+    if 'id="figure"' in rig:
+        raise PaintError("A waist-up puppet can't be repainted yet; paint it again instead.")
     parts = parts_of(rig)
     look = look_of(rig)
     out = io.BytesIO()

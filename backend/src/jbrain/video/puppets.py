@@ -43,7 +43,7 @@ from jbrain.video import page_root
 
 JB_PUPPET_PATH = "vendor/jb-puppet.js"
 
-MAX_RIG_BYTES = 200_000
+MAX_RIG_BYTES = 640_000
 MAX_ELEMENTS = 4000
 MAX_DEPTH = 40
 MAX_BLUR = 20.0
@@ -123,10 +123,10 @@ MAX_FILTERS = 8
 MAX_PRIMITIVES = 8
 MAX_FILTERED = 64
 MAX_USES = 64
-# A painted puppet's pictures (its face, its cutout, two closed eyes, seven mouth shapes),
-# and what one may weigh decoded.
-MAX_PICTURES = 11
-MAX_PICTURE_BYTES = 60_000
+# A painted puppet's pictures (its face, its cutout, two closed eyes, seven mouth shapes, and
+# for a waist-up one up to ten arm poses, each with its mask), and what one may weigh decoded.
+MAX_PICTURES = 31
+MAX_PICTURE_BYTES = 100_000
 # A picture's own size, read from its header: a tiny PNG can declare 20000 x 20000 and cost
 # the browser gigabytes to decode. Painting makes 512.
 MAX_PICTURE_SIDE = 1024

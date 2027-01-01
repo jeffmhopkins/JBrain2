@@ -3839,6 +3839,11 @@ the New chip on a draft. The prompt is open text and never a form of fixed choic
   paint the face, then the same face blinking and in its mouths: seven for clay, cartoon and
   comic, a nearly shut and a
   modest open one for felt (owner, 2026-12-30: "muppets should have more limited mouth").
+- **Framing** (a painted look with no photo): two cards the same way, **Head** (a close-up,
+  the default) and **Waist up** (arms that gesture). Waist up paints the figure to the hips and
+  crops it like a TV medium shot, so the body runs off the stage's bottom edge and never
+  stands on a base (owner, 2027-01-01: "so it doesn't look like it's on a table"), then paints
+  its arm poses (`plans/PUPPET_GESTURES_PLAN.md`).
 - **Who or what**: the words, with a dashed **Add a photo** under them ("Optional. A face to
   base it on."). The phone shrinks a photo to 1024 pixels; it moves the look off Drawing and
   holds Drawing off until it is removed.
@@ -3864,6 +3869,9 @@ puppet replaces its change; opening a modified puppet shows its change. Tom and 
 puppet, and name, voice and delete do not show.
 
 - The stage, then the name row and **Say something**, as a draft's.
+- **Arms** (painted puppets): on a head-only one, **Give it arms** (violet) repaints it from
+  the waist up with its arm poses, as a change to save or discard. A waist-up one says so
+  instead, and shows neither What should change? nor Mouths, which repaint only a face for now.
 - **What should change?**: the words in a card with **Change** (violet) and what it will do
   ("Repaints the face from this one, then the blink and mouths, about a minute"). A drawn
   puppet is redrawn by the language model, a painted one repainted by the image model.

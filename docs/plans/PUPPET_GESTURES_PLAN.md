@@ -1,6 +1,6 @@
 # Waist-up puppets with scripted gestures — build plan
 
-> **Status:** In progress · **Last verified:** 2027-01-01 · **Waves:** G0✅ G1◻️ G2◻️ G3◻️
+> **Status:** In progress · **Last verified:** 2027-01-01 · **Waves:** G0✅ G1🟡 G2◻️ G3◻️
 
 The owner wants a painted puppet framed from the waist up, with arms that move, and wants those
 movements "scripted into the delivery" (2027-01-01: "I would prefer if we had a waist-high puppet,
@@ -31,7 +31,6 @@ The poses are a fixed set, so the driver and the script share one vocabulary:
 | `explain` | both forearms forward, palms up and out |
 | `point` | one arm out, pointing off to the side of the frame |
 | `shrug` | both palms up at the shoulders |
-| `think` | one hand at the chin |
 | `together` | hands clasped in front of the belly |
 
 Each gesture also gets one in-between pose, halfway from rest, which the test showed reads
@@ -83,12 +82,23 @@ Jerv writes a gesture in a narration line as a bracketed word before the word it
 
 - **G0 ✅ — the test and this plan.** Pose edits measured on the owner's clay puppet: a waist-up
   base, and wave, explain and point, plus the wave's in-between.
-- **G1 ◻️ — the painter.** Waist-up framing for a new painted puppet, the seven poses and their
-  in-betweens with both checks, and Add arms for an existing puppet. `puppet_picture.py` squares
-  every picture today (`SIDE`), and its eye and lip searches are fractions of that square, so
-  the 3:4 base needs its own geometry. The rig's pose patches go through the sanitizer, which
-  raises `MAX_PICTURES` and `MAX_RIG_BYTES`, and each pose patch gets a byte budget, like the
-  mouths' `PATCH_BYTES`.
+- **G1 🟡 — the painter.** Built (`video/puppet_body.py`): the figure painted head to hips on
+  a 3:4 picture and cropped to a medium shot from just over the head, so it sits on the stage's
+  bottom edge (asked for "waist up", the image model stood the body on a flat base). Every edit
+  is of that one picture, so each lines up with it: the blink finds the eyes, which place the
+  square the face steps (`puppet_picture._head`) work in, at a close-up's scale, and the mouths
+  are painted on the whole picture and read through that square. Five gestures (`wave`,
+  `explain`, `point`, `shrug`, `together`; `think` was dropped, as a hand at the chin sits
+  under the mouth patches), each with its in-between, checked for a face that moved (by the
+  channel that changed most, past 40) and by the vision read, and painted again once. A pose
+  is the pose's pixels where it changed the body, with the body's own around them, under a
+  mask from its own cutout, over a hole in the body's mask the driver opens with it, so the arm
+  at rest never shows through. Its box has a hard edge, as both sides of it are the body's own
+  pixels: a feathered box over a blurred hole let the page show where the two blurs differed.
+  The fence now holds 31 pictures, 100 KB each, in a rig of 640 KB. **Give it arms** paints a
+  head-only puppet's face out to the hips on a tall picture and makes it again from there. Not
+  yet: repainting a waist-up puppet's face or mouths in Edit, and a photo painted waist up
+  (paint it, then give it arms). A waist-up puppet talks and blinks at rest until G2.
 - **G2 ◻️ — the driver.** `jb_puppet.js` (and its byte-identical frontend copy) plays a `gestures` track: an in-between in, a hold, and
   a way back to rest on 2s. The recipes and the presenter box take the taller figure.
 - **G3 ◻️ — the script.** Bracket tags in `video_assets` narration and **Say something**, word
@@ -98,8 +108,8 @@ Jerv writes a gesture in a narration line as a bracketed word before the word it
 
 - **Pose drift.** A pose edited from an earlier pose drifted in the test, tinting the background,
   so every pose is edited from the base, never from another pose.
-- **A hand in front of the face** (`think`). The pose patch draws over the mouth patch, so a
-  hand at the chin hides the mouth where it covers it, as a real hand would.
+- **A hand in front of the face.** The mouth patches lie over the poses, so a hand at the chin
+  would show the mouth through it; no gesture puts one there (`think` was dropped for it).
 - **The rig grows.** A painted rig holds up to 11 pictures now and is already over 100 KB, under
   a 200 KB cap. Poses and in-betweens add about 12 pictures, each bigger than a mouth patch. The
   caps rise with them, the rig is still priced by what it draws, and if it gets too big, the

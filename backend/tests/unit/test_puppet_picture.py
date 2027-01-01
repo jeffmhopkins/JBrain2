@@ -125,8 +125,9 @@ def test_an_xlink_picture_is_read_too() -> None:
 
 def test_pictures_are_capped_in_number_and_size(monkeypatch: pytest.MonkeyPatch) -> None:
     uri = _jpeg_uri()
-    with pytest.raises(puppets.RigError, match="at most 11 pictures"):
-        puppets.sanitize_rig(_rig(*[uri] * 12))
+    cap = puppets.MAX_PICTURES
+    with pytest.raises(puppets.RigError, match=f"at most {cap} pictures"):
+        puppets.sanitize_rig(_rig(*[uri] * (cap + 1)))
     monkeypatch.setattr(puppets, "MAX_PICTURE_BYTES", 10)
     with pytest.raises(puppets.RigError, match="over 0 KB"):
         puppets.sanitize_rig(_rig(uri))

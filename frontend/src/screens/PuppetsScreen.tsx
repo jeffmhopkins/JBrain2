@@ -37,6 +37,7 @@ import { PuppetStage, Thumb } from "../puppets/PuppetStage";
 import { VoiceMaker } from "../puppets/VoiceMaker";
 import {
   type Box,
+  isBodyRig,
   isPainted,
   lookOf,
   mouthBox,
@@ -111,6 +112,7 @@ interface Ask {
   photo?: string;
   mouth?: string;
   area?: Box;
+  framing?: "waist";
 }
 
 // What each draft was asked with, so Try again redoes a mouth repaint or a moved mouth after
@@ -170,6 +172,8 @@ export function PuppetsScreen() {
   // How a new puppet is made: drawn as SVG by the language model, or painted by the image
   // model in clay, felt (a TV hand puppet), cartoon or comic (owner, 2026-12-30/31).
   const [mode, setMode] = useState<PuppetLook>("drawing");
+  // Painted from the waist up, with arms that gesture (PUPPET_GESTURES_PLAN.md).
+  const [waistUp, setWaistUp] = useState(false);
   const [photo, setPhoto] = useState<{ name: string; data: string } | null>(null);
   const [voices, setVoices] = useState<string[]>([]);
   // The Edit tab's pick: a mouth to show and repaint, or moving the mouth's box.
@@ -472,7 +476,7 @@ export function PuppetsScreen() {
   async function generate(ask: Ask, replace = true): Promise<Puppet | null> {
     const words = ask.words.trim();
     const reshaping = ask.mouth !== undefined || ask.area !== undefined;
-    if ((!words && !ask.photo && !reshaping) || drawing) return null;
+    if ((!words && !ask.photo && !reshaping && !ask.framing) || drawing) return null;
     stop();
     setError(null);
     // Busy from the tap, not from the box's answer, so a second tap can't start a second.
@@ -484,6 +488,7 @@ export function PuppetsScreen() {
         ...(ask.photo ? { photo: ask.photo } : {}),
         ...(ask.mouth ? { mouth: ask.mouth } : {}),
         ...(ask.area ? { area: ask.area } : {}),
+        ...(ask.framing ? { framing: ask.framing } : {}),
       });
     } catch (err) {
       if (alive.current) {
@@ -541,7 +546,12 @@ export function PuppetsScreen() {
     const from = known(stored) ? stored : (p.change_of ?? null);
     if (!isPainted(p.svg)) return { words: p.prompt || prompt, from, how: "drawing" };
     if (from || !p.prompt) return null;
-    return { words: p.prompt, from: null, how: lookOf(p.svg, p.key) };
+    return {
+      words: p.prompt,
+      from: null,
+      how: lookOf(p.svg, p.key),
+      ...(isBodyRig(p.svg, p.key) ? { framing: "waist" as const } : {}),
+    };
   }
 
   async function attach(file: File | undefined) {
@@ -803,8 +813,13 @@ export function PuppetsScreen() {
   const talking = said !== null;
   const greeting = shown ? `Hi, I'm ${shown.name}.` : "";
   const paintedShown = shown !== null && isPainted(shown.svg);
+  const bodyShown = shown !== null && isBodyRig(shown.svg, shown.key);
+  // A waist-up puppet's mouth box is in the stage's units, not its face's: it isn't moved here.
   const box = useMemo(
-    () => (shown && isPainted(shown.svg) ? mouthBox(shown.svg, shown.key) : null),
+    () =>
+      shown && isPainted(shown.svg) && !isBodyRig(shown.svg, shown.key)
+        ? mouthBox(shown.svg, shown.key)
+        : null,
     [shown],
   );
   const mouths = shown && paintedShown ? mouthsOf(shown.svg, shown.key) : [];
@@ -1114,6 +1129,34 @@ export function PuppetsScreen() {
               ))}
             </div>
           </div>
+          {mode !== "drawing" && photo === null && (
+            <div className="pup-field">
+              <span className="pup-label">Framing</span>
+              <div className="pup-looks" role="radiogroup" aria-label="Framing">
+                {(
+                  [
+                    [false, "Head", "a close-up"],
+                    [true, "Waist up", "arms that gesture"],
+                  ] as const
+                ).map(([on, label, note]) => (
+                  <button
+                    type="button"
+                    key={label}
+                    // biome-ignore lint/a11y/useSemanticElements: the same two-line card as a look's.
+                    role="radio"
+                    aria-label={label}
+                    aria-checked={waistUp === on}
+                    className={waistUp === on ? "on" : undefined}
+                    disabled={drawing}
+                    onClick={() => setWaistUp(on)}
+                  >
+                    <b>{label}</b>
+                    <span>{note}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="pup-field">
             <span className="pup-label">Who or what</span>
             <div className="pup-card-input">
@@ -1208,6 +1251,7 @@ export function PuppetsScreen() {
                 from: null,
                 how: mode,
                 ...(photo && mode !== "drawing" ? { photo: photo.data } : {}),
+                ...(waistUp && mode !== "drawing" && !photo ? { framing: "waist" as const } : {}),
               })
             }
           >
@@ -1291,7 +1335,41 @@ export function PuppetsScreen() {
           {thinking}
           {alert}
 
-          {shown && (
+          {shown && paintedShown && (
+            <div className="pup-field">
+              <span className="pup-label">Arms</span>
+              <div className="pup-card-row">
+                {bodyShown ? (
+                  <span className="pup-hint">
+                    Painted from the waist up, with its arm gestures. Its face and mouths can't be
+                    repainted here yet; make a new one to change them.
+                  </span>
+                ) : (
+                  <>
+                    <span className="pup-hint">
+                      Paints it again from the waist up, with arms that wave, point and explain. A
+                      few minutes.
+                    </span>
+                    <button
+                      type="button"
+                      className="pup-accent"
+                      disabled={drawing || keeping}
+                      onClick={() =>
+                        void generate(
+                          { words: "", from: shown.id, how: "picture", framing: "waist" },
+                          false,
+                        )
+                      }
+                    >
+                      Give it arms
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+
+          {shown && !bodyShown && (
             <div className="pup-field">
               <span className="pup-label">What should change?</span>
               <form

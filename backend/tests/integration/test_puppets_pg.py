@@ -650,6 +650,66 @@ async def test_a_puppet_is_painted_in_picture_mode(
         puppet_gen.release()
 
 
+async def test_a_waist_up_puppet_is_painted_and_a_head_only_one_given_arms(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    from tests.unit.test_puppet_body import _cutout
+    from tests.unit.test_puppet_body import _Render as _BodyRender
+
+    key = await service.rotate_owner_key(SqlAuthRepo(maker))
+    app = create_app(
+        Settings(secure_cookies=False, database_url=database_url, blob_dir=str(tmp_path))
+    )
+    with TestClient(app) as client:
+        login = client.post("/api/auth/session", json={"owner_key": key, "device_label": "t"})
+        assert login.status_code < 300, login.text
+        app.state.llm_router = _VisionRouter('[{"bbox_2d": [440, 620, 560, 680]}]')
+        app.state.image_render = _PaintRender()
+        head = _drawn_job(client, {"words": "a man", "mode": "picture"})["puppet"]
+        assert client.patch(f"/api/puppets/{head['id']}", json={"kept": True}).status_code == 200
+        # A drawing, a photo or a mouth change can't be waist up.
+        for wrong in (
+            {"words": "a man", "framing": "waist"},
+            {"words": "a man", "mode": "picture", "framing": "waist", "photo": "aGk="},
+            {"mode": "picture", "framing": "waist", "start_from": head["id"], "mouth": "ah"},
+        ):
+            assert client.post("/api/puppets/generate", json=wrong).status_code == 422, wrong
+        assert puppet_gen.claim()
+        puppet_gen.release()
+        body = _BodyRender()
+        app.state.image_render = body
+        import jbrain.video.puppet_picture as picture
+
+        real = picture.cutout_fetcher
+        picture.cutout_fetcher = lambda url: _cutout  # type: ignore[assignment]
+        try:
+            app.state.settings.brain_tts_url = "http://tts"
+            waist = _drawn_job(client, {"words": "a man", "mode": "picture", "framing": "waist"})
+            assert waist["status"] == "done", waist
+            assert 'id="figure"' in waist["puppet"]["rig"] and "pose-wave" in waist["puppet"]["rig"]
+            assert "Painting it waving" in waist["thinking"]
+            arms = _drawn_job(
+                client, {"mode": "picture", "framing": "waist", "start_from": head["id"]}
+            )
+        finally:
+            picture.cutout_fetcher = real  # type: ignore[assignment]
+        assert arms["status"] == "done", arms
+        given = arms["puppet"]
+        # A change of the puppet, with its name and voice, saved over it or as a new one.
+        assert given["change_of"] == head["id"] and given["voice"] == head["voice"]
+        assert (
+            'id="figure"' in given["rig"] and "Painting the rest of the figure" in arms["thinking"]
+        )
+        again = _drawn_job(
+            client, {"mode": "picture", "framing": "waist", "start_from": given["id"]}
+        )
+        assert again["status"] == "failed" and "already has arms" in again["error"]
+        assert puppet_gen.claim()
+        puppet_gen.release()
+
+
 async def test_a_felt_puppet_is_painted_from_a_photo(
     database_url: str,  # noqa: F811
     maker: async_sessionmaker,  # noqa: F811
