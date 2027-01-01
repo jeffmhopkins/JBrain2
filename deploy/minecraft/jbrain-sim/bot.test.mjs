@@ -2431,6 +2431,29 @@ test("hole_up digs in a desert's sand, never through ice", () => {
   for (let y = 61; y <= 63; y++) sim.overworld.setBlockAt({ x: 0, y, z: 0 }, undefined);
 });
 
+test("hole_up with no pickaxe digs soft stone by hand, with a plain block of its own to cover it", () => {
+  const stony = () => {
+    const bot = spawn();
+    sim.overworld.solidGround = true;
+    bot.inventory.setItem(20, undefined);
+    protectNone();
+    sim.timeOfDay = 14000;
+    for (let x = -4; x <= 4; x++) for (let z = -4; z <= 4; z++) for (let y = 58; y <= 63; y++) sim.overworld.setBlockAt({ x, y, z }, "minecraft:stone");
+    return bot;
+  };
+  // By hand stone drops nothing: with no plain block in the pack, no cover.
+  stony();
+  send({ op: "hole_up", id: "bare" });
+  assert.match(final("bare").why, /needs a plain block/);
+  send({ op: "despawn", id: "d" });
+  const bot = stony();
+  bot.inventory.setItem(5, new ItemStack("minecraft:cobblestone", 4));
+  send({ op: "hole_up", id: "h" });
+  assert.equal(last().status, "running", JSON.stringify(last()));
+  send({ op: "stop", id: "st" });
+  for (let x = -4; x <= 4; x++) for (let z = -4; z <= 4; z++) for (let y = 58; y <= 63; y++) sim.overworld.setBlockAt({ x, y, z }, undefined);
+});
+
 test("hole_up cut short mid-dig carries on down the same shaft", () => {
   const bot = holeUp();
   for (let i = 0; i < 80 && Math.floor(bot.location.y) > 62; i++) loops(1);

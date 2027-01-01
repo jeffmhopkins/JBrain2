@@ -576,7 +576,7 @@ const walker = (target, arrived, tries = R.HOP_TRIES, turns = R.DETOUR_TURNS, di
 
 /** Why a strip mine stops before digging `loc`, or null: B1a's protected points and
  * window, the mine's own block rules, and a tool that gets the block's drop. */
-const mineBlocked = (b, loc, also = null) => {
+const mineBlocked = (b, loc, also = null, hand = false) => {
   // A new set half sent: home, rather than dig against points about to be replaced.
   if (!protect.loaded) return "the protected points are being replaced";
   const id = b.dimension.getBlock(loc)?.typeId;
@@ -588,7 +588,7 @@ const mineBlocked = (b, loc, also = null) => {
   if (!R.inWindow(protect.center, spot)) return "the next block is past the area the protected points cover";
   if (R.isProtected(spot, protectedPoints(b))) return "the next block is near a protected point";
   const tool = R.bestTool(String(id).replace(/^minecraft:/, ""), slots(b));
-  return tool.missing ? `needs a ${tool.missing}` : null;
+  return tool.missing && !(hand && R.byHand(id)) ? `needs a ${tool.missing}` : null;
 };
 
 const stripMineTask = (q, b, tick) =>
@@ -983,13 +983,17 @@ const holeUpTask = (b, tick) => {
     // steps are the wall's ring, and a gap there lets the night in.
     plan = R.holePlan(p, idAt, { slope: !wallRecord() });
     if (plan.refuse) return no("refuse", plan.refuse);
-    // The shaft's own dirt or stone, once dug, is a cover too.
+    // The shaft's own dirt or stone, once dug, is a cover too: stone only with a pickaxe,
+    // as by hand it drops nothing.
     const plain = (id) => R.FILL.has(String(id).replace(/^minecraft:/, "")) || /grass_block$/.test(String(id));
-    if (!slots(b).some((it) => plain(it.typeId)) && !plan.shaft.some((l) => plain(idAt(l)))) {
+    const drops = (id) => !R.bestTool(String(id).replace(/^minecraft:/, ""), slots(b)).missing;
+    if (!slots(b).some((it) => plain(it.typeId)) && !plan.shaft.some((l) => plain(idAt(l)) && drops(idAt(l)))) {
       return no("fail", "needs a plain block (cobblestone, dirt) to cover the hole with");
     }
     for (const l of [...plan.clear, ...plan.shaft, ...plan.out.dig]) {
-      const why = R.passable(idAt(l)) ? null : mineBlocked(b, l, R.HOLE_SOFT);
+      // Stone soft enough by hand too: trial 59 (2027-01-01, a new world) had no pickaxe
+      // on a stony hill at dusk, and all eight spots were refused for want of one.
+      const why = R.passable(idAt(l)) ? null : mineBlocked(b, l, R.HOLE_SOFT, true);
       if (why) return no("refuse", why);
     }
     phase = "dig";
@@ -1029,7 +1033,7 @@ const holeUpTask = (b, tick) => {
     const next = list.find((l) => !R.passable(idAt(l)));
     if (!next) return true;
     // Its own cover is any plain block, cobblestone too, which a mine wouldn't dig.
-    const why = same(next, plan.cover) ? null : mineBlocked(b, next, R.HOLE_SOFT);
+    const why = same(next, plan.cover) ? null : mineBlocked(b, next, R.HOLE_SOFT, true);
     if (why) return why;
     toHotbar(b, R.bestTool(String(idAt(next)).replace(/^minecraft:/, ""), slots(b)).slot ?? -1);
     b.lookAtBlock?.(next);
