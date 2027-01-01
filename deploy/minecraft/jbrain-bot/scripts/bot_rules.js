@@ -24,6 +24,8 @@ export const SHEAR_RANGE = 16;
 export const SHEAR_REACH = 2.5;
 export const SHEAR_PICKUP_TICKS = 3 * 20;
 export const SHEAR_TICKS = 30 * 20;
+// A kill for the wool, with no shears: a hit sheep runs, and the chase takes longer.
+export const KILL_TICKS = 60 * 20;
 // The wool a shear walks over: only what lies this close to where the sheep stood.
 export const SHEAR_DROP_REACH = 3;
 
@@ -2025,8 +2027,9 @@ export const observation = (o) => {
     // Tools last: a single pickaxe is the rarest stack, and a loop that reads the bag
     // must not think it has none.
     () => {
-      // A bed or chest in the pack is a home to make (routine settleStep).
-      const rare = Object.entries(obs.inv).filter(([id]) => !isTool(id) && !MAKING(id) && !isBed(id) && id !== "chest").sort((a, b) => a[1] - b[1]);
+      // A bed or chest in the pack is a home to make (routine settleStep), and wool one to
+      // come: a cut one would have the bot kill sheep for wool it holds.
+      const rare = Object.entries(obs.inv).filter(([id]) => !isTool(id) && !MAKING(id) && !isBed(id) && !isWool(id) && id !== "chest").sort((a, b) => a[1] - b[1]);
       return Object.keys(obs.inv).length > 8 && rare.length > 0 && delete obs.inv[rare[0][0]];
     },
     () => obs.mobs.length > 0 && obs.mobs.pop(),
