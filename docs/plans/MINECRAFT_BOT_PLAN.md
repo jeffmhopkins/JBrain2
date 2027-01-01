@@ -1,6 +1,6 @@
 # Minecraft bot — the box's own model plays on our Bedrock server
 
-> **Status:** In progress · **Last verified:** 2026-12-31 · **Waves:** B0✅ B1◻️ B1c◻️ B2◻️ B2b◻️ B2c◻️ B3◻️ B4◻️ B5◻️
+> **Status:** In progress · **Last verified:** 2027-01-01 · **Waves:** B0✅ B1◻️ B1c◻️ B2◻️ B2b◻️ B2c◻️ B3◻️ B4◻️ B5◻️
 
 The owner wants the box's local model (Qwen4 35B-A3B on Gufo: native vision, about 90 tokens
 a second for one chat) to **actually play Minecraft on our own Bedrock server** (owner,
@@ -736,6 +736,11 @@ branch_len}` and the `bot_strip_mine` tool:
   dug again a few times. Running out of time ends the digging, not the walk home, which
   has its own allowance. The stair starts at whichever corner of its 2×2 makes it end at
   the front corner, so the tunnel never runs through a step.
+- A block in its way back (gravel fallen into the stair behind it) is dug out with
+  whatever it holds, a bare hand if its pickaxe wore out, a few times a trip, when it is
+  a block the mine may dig; one that won't break leaves it stuck, as before. Trial 26
+  (2026-12-31) wore out its last pickaxe down a mine, found its way back filled, and
+  stopped stuck at y 37, 34 blocks under its bed.
 - It answers with what it broke and picked up, and every ore it dug or saw beside the
   tunnel (at most 32), with coordinates.
 - **What it leaves for later:** torches, sealing a fluid face with cobblestone, swapping

@@ -587,7 +587,7 @@ const mineTask = (b, tick, kind, planOf) => {
   const deadline = tick + R.stripTicks(moves);
   const before = counts(b);
   // i: the move being made; cur/curId/since: the block being dug; home: the way back.
-  const s = { i: 0, phase: "center", cur: null, curId: null, since: tick, broken: 0, ores: new Map(), stop: null, home: null, homeBy: 0, j: 0, moveAt: tick, filled: false, redigs: 0 };
+  const s = { i: 0, phase: "center", cur: null, curId: null, since: tick, broken: 0, ores: new Map(), stop: null, home: null, homeBy: 0, j: 0, moveAt: tick, filled: false, redigs: 0, clear: null, clears: 0 };
   const idAt = (l) => b.dimension.getBlock(l)?.typeId;
   const noteOres = (l) => {
     for (const [dx, dy, dz] of R.FACES) {
@@ -732,8 +732,37 @@ const mineTask = (b, tick, kind, planOf) => {
         b.stopMoving();
         return result(b, "done", s.stop);
       }
+      if (s.clear) {
+        // A block in its own way back being broken: on once it's gone, or the way is stuck.
+        const gone = R.passable(idAt(s.clear));
+        if (!gone && tick - s.since < R.BREAK_MAX_TICKS) return null;
+        if (!gone) {
+          b.stopBreakingBlock?.();
+          return result(b, "failed", `stuck on the way back (${s.stop})`);
+        }
+        s.broken += 1;
+        tookBlock(b, s.clear, tick);
+        s.clear = null;
+        s.moveAt = tick;
+        return null;
+      }
       const r = stepTo(b, to, tick);
-      if (r === "stuck") return result(b, "failed", `stuck on the way back (${s.stop})`);
+      if (r === "stuck") {
+        // Gravel or sand fallen into its stair, or a block in the way: dug out with what it
+        // holds, hand or tool, a few times a trip. Trial 26 (2026-12-31) wore out its last
+        // pickaxe down a mine, found its stair filled, and stopped stuck at y 37.
+        const block = [to, { ...to, y: to.y + 1 }].find((l) => !R.passable(idAt(l)));
+        if (block && s.clears < R.REDIGS_MAX && !R.isHazard(idAt(block)) && !mineBlocked(b, block)) {
+          s.clears += 1;
+          b.stopMoving();
+          toHotbar(b, R.bestTool(String(idAt(block)).replace(/^minecraft:/, ""), slots(b)).slot ?? -1);
+          b.lookAtBlock?.(block);
+          b.breakBlock(block);
+          Object.assign(s, { clear: block, since: tick });
+          return null;
+        }
+        return result(b, "failed", `stuck on the way back (${s.stop})`);
+      }
       if (r === "there") {
         s.j += 1;
         s.moveAt = tick;
