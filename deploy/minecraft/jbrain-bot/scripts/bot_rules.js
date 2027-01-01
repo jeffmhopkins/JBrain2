@@ -834,8 +834,11 @@ export const isEarth = (id) => (ROCK.test(bare(id ?? "")) || TOPSOIL.test(bare(i
 // (the box, 2026-12-30: mobs about the home all night stopped the sleep and killed the bot
 // four times). Out once the sun is well up, by a stair of three steps dug to one side.
 export const HOLE_DEEP = 3;
-export const HOLE_OUT_TICKS = 500;
-export const HOLE_MAX_TICKS = 12000;
+// Out well after sunup, once the night's zombies have burned: trial 45 (2027-01-01)
+// climbed out at tick 500 into a zombie still standing by the hole and was killed. The
+// longest wait covers a hole dug at nightfall until then.
+export const HOLE_OUT_TICKS = 2000;
+export const HOLE_MAX_TICKS = 14000;
 export const HOLE_COVER_TICKS = 40;
 export const HOLE_FACES = { north: "South", south: "North", east: "West", west: "East" };
 

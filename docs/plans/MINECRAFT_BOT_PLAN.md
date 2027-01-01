@@ -1387,6 +1387,11 @@ sleep in a bed at all.
     spawn), and once drowned in a pocket of water under a grass bank, pushed up against
     it. With its head under water and plain ground (`isEarth`) right over it, it now digs
     through that roof.
+  - Trial 45 (slot5, seed 1666370039) walked on to find wood and spent its first night in
+    a hole. It climbed out at tick 500, into a zombie still standing by the hole, and was
+    killed. A hole is now left at `HOLE_OUT_TICKS` 2000, once the night's zombies have
+    burned, and its longest wait (`HOLE_MAX_TICKS`) covers a hole dug at nightfall until
+    then.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the

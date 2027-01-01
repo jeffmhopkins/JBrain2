@@ -2281,7 +2281,7 @@ test("hole_up digs down three, covers itself, waits for the sun, and climbs out 
   loops(5);
   assert.equal(final("h2"), undefined);
   assert.deepEqual(feetAt(bot), [0, 61, 0]);
-  sim.timeOfDay = 1000;
+  sim.timeOfDay = R.HOLE_OUT_TICKS + 500;
   for (let i = 0; i < 120 && !final("h2"); i++) loops(1);
   assert.deepEqual([final("h2").status, final("h2").outcome, final("h2").hole], ["done", "out", false], JSON.stringify(final("h2")));
   assert.deepEqual(feetAt(bot), [0, 64, -3]);
