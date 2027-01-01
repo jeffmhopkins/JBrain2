@@ -280,9 +280,11 @@ CARTOON_STYLE = (
 # A comic-book hero look, the owner's fourth (2026-12-31: "something like heavily... comic book
 # hero style"), named generically, never an artist or a hero. Of three strengths painted on the
 # box from test faces the owner picked this middle one: it reads as inked comic art and still
-# looks like the person, where the heaviest's colored rim light shifted between pictures.
+# looks like the person, where the heaviest's colored rim light shifted between pictures. Not
+# "superhero": the word put a superhero costume on a comic face given arms (2027-01-01), and a
+# puppet's clothes come only from its own picture or words.
 COMIC_STYLE = (
-    "a classic comic book superhero illustration, heavy black inks, strong shadows, halftone"
+    "a classic comic book illustration, heavy black inks, strong shadows, halftone"
     " dot shading, bold saturated colors"
 )
 # A photo the owner attaches is turned into the puppet by one edit, so it is the person or pet
