@@ -2266,6 +2266,42 @@ test("a strip mine digs falling gravel again, and out of time it still walks hom
   assert.deepEqual([Math.floor(again.location.x), Math.floor(again.location.z)], [0, 0]);
 });
 
+test("a strip mine digs out gravel fallen into its way back, with what it holds", () => {
+  // A walk into a solid block goes nowhere, as in the game.
+  const solid = (p) => {
+    const move = p.moveToLocation.bind(p);
+    p.moveToLocation = (loc, o) => {
+      const at = { x: Math.floor(loc.x), y: Math.floor(loc.y), z: Math.floor(loc.z) };
+      const body = [at, { ...at, y: at.y + 1 }].map((l) => sim.overworld.getBlock(l).typeId);
+      if (body.some((id) => id !== "minecraft:air")) return p.moves.push({ ...loc, ...o });
+      return move(loc, o);
+    };
+    return p;
+  };
+  const bot = solid(mine({ down: 0, length: 2 }));
+  const fallen = { x: 1, y: 64, z: 0 };
+  for (let i = 0; i < 80 && Math.floor(bot.location.x) < 2; i++) loops(1);
+  assert.equal(Math.floor(bot.location.x), 2);
+  // Gravel falls into the tunnel behind it, once the digging is done.
+  sim.overworld.setBlockAt(fallen, "minecraft:gravel");
+  for (let i = 0; i < 200 && !final("m"); i++) loops(1);
+  const got = final("m");
+  assert.equal(got.status, "done", JSON.stringify(got));
+  assert.equal(sim.overworld.getBlock(fallen).typeId, "minecraft:air");
+  assert.deepEqual([Math.floor(bot.location.x), Math.floor(bot.location.z)], [0, 0]);
+  // A block there that won't break: stuck on the way back, as before.
+  send({ op: "despawn", id: "d" });
+  sim.overworld = new Dimension();
+  sim.logs.length = 0;
+  const again = solid(mine({ down: 0, length: 2 }));
+  for (let i = 0; i < 80 && Math.floor(again.location.x) < 2; i++) loops(1);
+  sim.overworld.setBlockAt(fallen, "minecraft:gravel");
+  again.breaks = false;
+  for (let i = 0; i < 400 && !final("m"); i++) loops(1);
+  assert.equal(final("m").status, "failed", JSON.stringify(final("m")));
+  assert.match(final("m").outcome, /stuck on the way back/);
+});
+
 test("a strip mine stuck mid-stair walks home from the step it last stood on", () => {
   sim.overworld.solidGround = true;
   const bot = mine({ down: 3, length: 2 });
